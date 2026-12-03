@@ -202,6 +202,10 @@ export const Loading: Story = {
 	args: {},
 };
 
+export const VisualCheckThrowaway: Story = {
+	args: { label: 'Visual check' },
+};
+
 export const Link: Story = {
 	render: () => ({
 		components: { N8nButton },

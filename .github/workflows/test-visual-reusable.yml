@@ -1,0 +1,100 @@
+name: 'Test: Visual'
+
+# Compares the design-system screenshots of a PR with its base. A changed or
+# new screenshot fails the job until someone with write access who is not the
+# PR author adds the `visual:approved` label. The design-system README,
+# "Visual tests", tells how to read the result and approve it.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Commit to test: the PR merge commit.'
+        required: true
+        type: string
+      base-ref:
+        description: 'Commit to compare with: the base branch tip, the first parent of ref.'
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  visual-tests:
+    name: Visual tests
+    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    timeout-minutes: 30
+    # This job runs PR code, so its token only reads. `issues: read` gives the
+    # label events, and `actions: read` the stored baseline and the push time.
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      issues: read
+    steps:
+      - name: Checkout
+        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        with:
+          ref: ${{ inputs.ref }}
+          # The merge commit and its parents, so the base renders from the same clone.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: ''
+
+      - name: Find the stored baseline
+        id: baseline
+        uses: ./.github/actions/run-workflow-script
+        env:
+          BASE_REF: ${{ inputs.base-ref }}
+        with:
+          script: .github/scripts/visual/find-visual-baseline.mjs
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download the stored baseline
+        if: fromJSON(steps.baseline.outputs.result).runId != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ${{ fromJSON(steps.baseline.outputs.result).key }}
+          path: ${{ runner.temp }}/visual-references
+          run-id: ${{ fromJSON(steps.baseline.outputs.result).runId }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compare screenshots
+        id: compare
+        env:
+          BASE_REF: ${{ inputs.base-ref }}
+          BASELINE_RUN_ID: ${{ fromJSON(steps.baseline.outputs.result).runId }}
+          REFERENCE_DIR: ${{ runner.temp }}/visual-references
+          DIFF_ARTIFACT_DIR: ${{ runner.temp }}/visual-test-diffs
+        run: node .github/scripts/visual/compare-visual.mjs
+
+      - name: Upload diff images
+        if: steps.compare.outputs.changed != '0' || steps.compare.outputs.new != '0' || steps.compare.outputs.errors != '0'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: visual-test-diffs
+          path: ${{ runner.temp }}/visual-test-diffs
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Fail on render errors
+        if: steps.compare.outputs.errors != '0'
+        env:
+          ERRORS: ${{ steps.compare.outputs.errors }}
+        run: |
+          echo "::error::The head render has ${ERRORS} errors. The job summary lists them. The visual:approved label does not approve errors."
+          exit 1
+
+      - name: Check visual approval
+        if: steps.compare.outputs.changed != '0' || steps.compare.outputs.new != '0'
+        uses: ./.github/actions/run-workflow-script
+        env:
+          VISUAL_CHANGED: ${{ steps.compare.outputs.changed }}
+          VISUAL_NEW: ${{ steps.compare.outputs.new }}
+        with:
+          script: .github/scripts/visual/check-visual-approval.mjs
+          github-token: ${{ secrets.GITHUB_TOKEN }}

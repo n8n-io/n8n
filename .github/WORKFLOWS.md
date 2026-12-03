@@ -179,6 +179,7 @@ These only run if specific files changed:
 | `packages/@n8n/task-runner-python/**`                                  | `ci-python.yml`             | any        |
 | `packages/cli/src/databases/**`, `*.entity.ts`, `*.repository.ts`      | `test-db.yml`               | any        |
 | `packages/frontend/@n8n/storybook/**`, design-system, chat             | `release-storybook.yml` | master     |
+| The visual inputs in `.github/scripts/visual/visual-inputs-hash.mjs`   | `test-visual-baseline.yml` (stores the `master` screenshots, see [Visual tests](#visual-tests)) | master     |
 | `docs/backend/**`, `packages/@n8n/backend-docs-site/**`                | `release-docs-backend.yml` (PR preview, master deploys to n8n-backend-docs.pages.dev) | master     |
 | `docker/docker-bake.hcl`, `docker/images/n8n-base/Dockerfile`, `docker/images/n8n-base/Dockerfile.debian`, `.github/scripts/docker/base-debian-smoke-check.mjs`, `.github/scripts/docker/bake-inputs-changed.mjs` | `build-base-image.yml` (a push builds only the bases whose inputs changed; a `workflow_dispatch` builds all bases, or only the bake `targets` that it names; publishes from master only) | any        |
 | `docker/docker-bake.hcl`, `docker/images/node-pc/**`, `.github/scripts/docker/bake-inputs-changed.mjs` | `build-node-pc-image.yml` (builds compiled `-dev` images for pointer-compressed Node 26 as `n8nio/node-pc` and stock-configured Node 24 and 26 as `n8nio/node-patched` only when their own inputs changed; independent of `RUNTIME_IMAGE`; publishes from master only; a `workflow_dispatch` on master with `push: true` always builds and publishes all three variants) | any        |
@@ -307,6 +308,7 @@ the comment does not send a new notification.
 | `codespace-preview`   | `util-codespace-preview.yml` | Runs the PR in a Codespace, comments the URL        |
 | `preview:enterprise`  | `util-codespace-preview.yml` | Re-serves the instance with an enterprise licence   |
 | `preview:debug`       | `util-codespace-preview.yml` | Re-serves the instance with `N8N_LOG_LEVEL=debug`   |
+| `visual:approved`     | `ci-pr-quality.yml`          | Approves the visual changes of the head commit, see [Visual tests](#visual-tests) |
 
 **Why:** A reviewer gets a running instance of the PR without a Docker build or a
 cloud deploy. The workflow calls `scripts/codespace-preview/preview.mjs`, which keeps one codespace
@@ -468,6 +470,60 @@ to one repository either way.
 The job checks out the base branch, never the PR head, so a PR cannot supply the
 script that reads that token. A manual run checks out the branch chosen in the
 Run-workflow dropdown, which only a user with write access can pick.
+
+### Visual tests
+
+`Visual tests` (`test-visual-reusable.yml`, called by `ci-pull-requests.yml`)
+compares the screenshots of the design-system stories with the base branch. It
+runs when a PR changes the `visual` paths, and `Required Checks` needs it.
+
+1. The job computes a key from the visual inputs of the base branch tip
+   (`visual-inputs-hash.mjs`). It looks for an artifact with that key that a
+   `master` run of `test-visual-baseline.yml` in `n8n-io/n8n` uploaded
+   (`find-visual-baseline.mjs`). It ignores artifacts from other events,
+   branches, repositories and workflows.
+2. When no artifact matches, the job renders the base in a Git worktree, with
+   the base's own install (`compare-visual.mjs`). A base render failure never
+   fails the job: what the base cannot render shows as new.
+3. The job renders the head against those references. It sorts each screenshot
+   into changed, new or error, and writes the list to the job summary. The
+   `visual-test-diffs` artifact has `base.png`, `head.png` and `diff.png` for
+   each screenshot (14 days).
+4. An error fails the job. A changed or new screenshot fails the job, unless the
+   `visual:approved` label approves it (`check-visual-approval.mjs`).
+
+The label approves the head commit when all of these are true:
+
+- The person who added it has write access or more.
+- That person is not the PR author.
+- That person added it after the head commit was pushed.
+
+`handle-visual-approval-label` in `ci-pr-quality.yml` runs on the label events
+(`handle-visual-approval-label.mjs`). When a valid person adds the label, it
+re-runs `Visual tests`. When someone else adds it, it removes the label and
+fails with the reason. When someone removes it, it re-runs `Visual tests`. On
+a same-repo PR, a new push removes the label.
+
+**Fork PRs:** on `pull_request` events, a fork PR's token is read-only. The
+handler cannot re-run the job or remove the label, so it only writes its job
+summary. A maintainer re-runs the failed `Visual tests` job from the Checks tab
+after a valid person adds the label. A push does not remove the label either.
+The check rejects a label added before the last push, so after a push, a valid
+person removes the label and adds it again.
+
+**Merge queue:** `Visual tests` does not run on `merge_group`. `Required Checks`
+counts a skipped job as a pass. The PR's own `Required Checks` already passed,
+with each visual change approved.
+
+**Incremental runs:** a push that changes no visual path skips `Visual tests`,
+as other path-filtered jobs do. The last green run already checked or approved
+the screenshots, and the new commits do not change them.
+
+`test-visual-baseline.yml` stores the `master` screenshots as
+`visual-baseline-v1-<hash>` (14 days). It runs on a push to `master` that changes
+a visual input, every Monday, and by hand. It skips the render when a valid
+artifact for the key already exists. Its `paths:`, the `visual` filter and
+`VISUAL_INPUTS` must stay equal. `visual-inputs-hash.test.mjs` checks this.
 
 ### Other Manual Workflows
 
@@ -729,6 +785,7 @@ Push to master
 | Daily 08:00               | `build-v3-nightly.yml`            | Nightly v3 Docker images |
 | Monday 00:00              | `util-update-node-popularity.yml` | Node usage stats         |
 | Monday 02:00              | `test-e2e-coverage-weekly.yml`    | Weekly E2E coverage      |
+| Monday 05:00              | `test-visual-baseline.yml`        | Replace an expired `master` visual baseline |
 | Monday 06:00              | `test-link-check-weekly.yml`      | Broken links in `packages/` |
 | Monday every 2 hours at :15 | `ci-detect-new-packages.yml`   | Report unpublished npm packages in `#alerts-developer-platforms` and link the package setup workflow |
 | Wednesday 04:00           | `util-update-get-n8n-versions.yml` | get-n8n stable versions |
@@ -889,6 +946,7 @@ Workflows with `workflow_call` trigger:
 | `sbom-validation-callable.yml`     | `sha`                                         | Read-only SBOM validation |
 | `release-publish-new-package.yml`  | `package-path`                                | Set up npm trusted publishing for one package |
 | `test-single-instance-npm.yml`     | `scope`, `base-ref`, `base-branch`, `blocking`, `timeout-minutes` | Dependency duplication |
+| `test-visual-reusable.yml`         | `ref`, `base-ref`                             | Design-system visual tests |
 
 ---
 
@@ -949,6 +1007,11 @@ Scripts in `.github/scripts/`:
 | `quality/check-cubic-config.mjs` | Validate `cubic.yaml` against the vendored cubic schema; enforce its silent agent/character limits. `--refresh` re-pulls the schema | `test-workflow-scripts-reusable.yml`, `util-refresh-cubic-schema.yml` |
 | `glob.mjs`              | Builtin-only glob matcher for changed-file paths (`**`, `*`, dot segments) | `quality/check-pr-size.mjs` |
 | `probe-registry.mjs`    | Registry path throughput probe (temporary) | `util-probe-registry.yml` |
+| `visual/visual-inputs-hash.mjs` | The visual inputs, and the baseline key of a commit | `find-visual-baseline.mjs` |
+| `visual/find-visual-baseline.mjs` | Find the stored `master` visual baseline for a commit | `test-visual-reusable.yml`, `test-visual-baseline.yml` |
+| `visual/compare-visual.mjs` | Render base and head, sort the screenshots, build the diff artifact and summary | `test-visual-reusable.yml` |
+| `visual/check-visual-approval.mjs` | Check the `visual:approved` label of the head commit | `test-visual-reusable.yml`, `quality/handle-visual-approval-label.mjs` |
+| `quality/handle-visual-approval-label.mjs` | Re-run `Visual tests` or remove the `visual:approved` label | `ci-pr-quality.yml` |
 
 ### Preview Scripts
 

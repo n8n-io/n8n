@@ -49,6 +49,7 @@ jobs:
           || fromJSON(steps.ci-filter.outputs.results).e2e == true
           || contains(github.event.pull_request.labels.*.name, 'force-e2e')) }}
       instance_ai_workflow_eval: ${{ fromJSON(steps.ci-filter.outputs.results)['instance-ai-workflow-eval'] == true }}
+      visual: ${{ fromJSON(steps.ci-filter.outputs.results).visual == true }}
       commit_sha: ${{ steps.commit-sha.outputs.sha }}
       affected_base: ${{ steps.affected-base.outputs.sha }}
       affected_head: ${{ steps.affected-base.outputs.head }}
@@ -255,6 +256,23 @@ jobs:
               docs/generated/**
               .tbls.sqlite.yml
               .tbls.postgres.yml
+            # The first ten paths are VISUAL_INPUTS in
+            # .github/scripts/visual/visual-inputs-hash.mjs. Keep them equal.
+            visual:
+              packages/frontend/@n8n/design-system/**
+              packages/frontend/@n8n/storybook/**
+              packages/@n8n/utils/src/**
+              packages/frontend/@n8n/composables/src/**
+              packages/frontend/@n8n/frontend-utils/src/**
+              packages/frontend/@n8n/i18n/src/**
+              packages/frontend/@n8n/stores/src/**
+              packages/frontend/@n8n/chat/src/**
+              pnpm-lock.yaml
+              pnpm-workspace.yaml
+              .github/workflows/test-visual-reusable.yml
+              .github/workflows/test-visual-baseline.yml
+              .github/scripts/visual/**
+              .github/actions/setup-nodejs/**
             # Sub-filter of db. Lists the paths that can change a migration
             # test result. Gates the migration step inside each DB matrix leg.
             db-migrations:
@@ -674,6 +692,23 @@ jobs:
       branch: ${{ needs.install-and-build.outputs.commit_sha }}
     secrets: inherit
 
+  # Skipped in the merge queue: the PR's own `Required Checks` already passed
+  # with any visual change approved. `base-ref` is the base branch tip, also on
+  # an incremental run, where `affected_base` is an earlier PR commit.
+  visual-tests:
+    name: Visual tests
+    needs: [install-and-build, format-check]
+    if: needs.install-and-build.outputs.visual == 'true' && github.event_name != 'merge_group'
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      issues: read
+    uses: ./.github/workflows/test-visual-reusable.yml
+    with:
+      ref: ${{ needs.install-and-build.outputs.commit_sha }}
+      base-ref: ${{ needs.install-and-build.outputs.lockfile_base }}
+
   # This job is required by GitHub branch protection rules.
   # PRs cannot be merged unless this job passes.
   required-checks:
@@ -696,6 +731,7 @@ jobs:
         security-checks,
         workflow-scripts,
         validate-sbom,
+        visual-tests,
       ]
     if: always()
     runs-on: ubuntu-slim

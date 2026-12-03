@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+
+import { buildDiffArtifact, classify, renderSummary } from './compare-visual.mjs';
+
+const BUTTON = 'components/N8nButton/Button.stories.ts';
+const MISMATCH =
+	'Error: Screenshot does not match the stored reference.\n12 pixels (ratio 0.01) are different.';
+const MISSING = 'Error: No existing reference screenshot found.';
+
+const report = (...tests) => ({
+	numFailedTests: tests.filter((test) => test.status === 'failed').length,
+	testResults: [
+		{ name: `/repo/design-system/src/${BUTTON}`, status: 'failed', assertionResults: tests },
+	],
+});
+const failed = (fullName, ...failureMessages) => ({ status: 'failed', fullName, failureMessages });
+const summaryOf = (result, overrides = {}) =>
+	renderSummary({
+		result,
+		baseline: null,
+		baseRef: 'abc1234',
+		baseReportFound: true,
+		toolingChanges: [],
+		...overrides,
+	});
+
+describe('classify', () => {
+	it('sorts a mismatch as changed', () => {
+		const result = classify({
+			headReport: report(failed('Core/Button Default', MISMATCH)),
+			headExitCode: 1,
+			diffFiles: [
+				`${BUTTON}/core-button-default-light-actual-chromium-linux.png`,
+				`${BUTTON}/core-button-default-light-diff-chromium-linux.png`,
+			],
+		});
+		assert.deepEqual(result.changed, [
+			{
+				dir: BUTTON,
+				name: 'core-button-default-light',
+				referenceName: 'core-button-default-light-chromium-linux.png',
+				actual: `${BUTTON}/core-button-default-light-actual-chromium-linux.png`,
+				diff: `${BUTTON}/core-button-default-light-diff-chromium-linux.png`,
+			},
+		]);
+		assert.deepEqual(result.new, []);
+		assert.deepEqual(result.errors, []);
+	});
+
+	it('sorts an unstable screenshot as an error', () => {
+		const result = classify({
+			headReport: report(
+				failed(
+					'Core/Button Default',
+					'Error: Could not capture a stable screenshot within 5000ms.',
+				),
+			),
+			headExitCode: 1,
+			diffFiles: [],
+		});
+		assert.deepEqual(result.changed, []);
+		assert.deepEqual(result.errors, [
+			'Core/Button Default: Error: Could not capture a stable screenshot within 5000ms.',
+		]);
+	});
+
+	it('sorts a screenshot that the base could not render as new', () => {
+		const result = classify({
+			headReport: report(failed('Core/Button Loading', MISSING)),
+			headExitCode: 1,
+			diffFiles: [`${BUTTON}/core-button-loading-dark-reference-chromium-linux.png`],
+		});
+		assert.deepEqual(
+			result.new.map((shot) => shot.head),
+			[`${BUTTON}/core-button-loading-dark-reference-chromium-linux.png`],
+		);
+		assert.deepEqual(result.changed, []);
+		assert.deepEqual(result.errors, []);
+	});
+
+	it('keeps an error beside changed screenshots of the same test', () => {
+		const result = classify({
+			headReport: report(failed('Core/Button Default', MISMATCH, 'Error: locator not found')),
+			headExitCode: 1,
+			diffFiles: [`${BUTTON}/core-button-default-light-actual-chromium-linux.png`],
+		});
+		assert.equal(result.changed.length, 1);
+		assert.deepEqual(result.errors, ['Core/Button Default: Error: locator not found']);
+	});
+
+	it('gives an error when the head render wrote no report', () => {
+		const result = classify({ headReport: null, headExitCode: 1, diffFiles: [] });
+		assert.match(result.errors[0], /wrote no report/);
+	});
+
+	it('gives an error when the head render failed with no failed test', () => {
+		const result = classify({ headReport: report(), headExitCode: 1, diffFiles: [] });
+		assert.match(result.errors[0], /exited with 1, but no test failed/);
+	});
+
+	it('gives an error for a stories file that fails to load', () => {
+		const headReport = report();
+		headReport.testResults[0].message = 'SyntaxError: Unexpected token';
+		const result = classify({ headReport, headExitCode: 1, diffFiles: [] });
+		assert.match(result.errors[0], /Button\.stories\.ts: SyntaxError: Unexpected token/);
+	});
+
+	it('passes a clean run', () => {
+		const result = classify({ headReport: report(), headExitCode: 0, diffFiles: [] });
+		assert.deepEqual(result, { changed: [], new: [], errors: [] });
+	});
+});
+
+describe('renderSummary', () => {
+	const allNew = classify({
+		headReport: report(failed('Core/Button Default', MISSING)),
+		headExitCode: 1,
+		diffFiles: [`${BUTTON}/core-button-default-light-reference-chromium-linux.png`],
+	});
+
+	it('says that the job rendered the base', () => {
+		const summary = summaryOf({ changed: [], new: [], errors: [] });
+		assert.match(summary, /Baseline: rendered in this run from `abc1234`/);
+		assert.match(summary, /\| 0 \| 0 \| 0 \|/);
+		assert.doesNotMatch(summary, /artifact/);
+	});
+
+	it('links the stored baseline run', () => {
+		const summary = summaryOf(allNew, {
+			baseline: { runId: '42', url: 'https://github.com/n8n-io/n8n/actions/runs/42' },
+		});
+		assert.match(
+			summary,
+			/Baseline: `master` run \[42\]\(https:\/\/github\.com\/n8n-io\/n8n\/actions\/runs\/42\)/,
+		);
+	});
+
+	it('warns when there is no base report, so every screenshot is new', () => {
+		const summary = summaryOf(allNew, { baseReportFound: false });
+		assert.match(summary, /Base render failed: rerun before you approve/);
+		assert.match(
+			summary,
+			/### New\n\n- `components\/N8nButton\/Button\.stories\.ts\/core-button-default-light`/,
+		);
+		assert.match(summary, /`visual-test-diffs` artifact/);
+	});
+
+	it('warns when the PR changes the visual test tooling', () => {
+		const summary = summaryOf(allNew, {
+			toolingChanges: ['packages/frontend/@n8n/storybook/vitest.visual.config.ts'],
+		});
+		assert.match(
+			summary,
+			/changes the visual test tooling: `packages\/frontend\/@n8n\/storybook\/vitest\.visual\.config\.ts`/,
+		);
+	});
+
+	it('says that the label does not approve errors', () => {
+		const summary = summaryOf({ changed: [], new: [], errors: ['Core/Button Default: boom'] });
+		assert.match(summary, /### Errors\n\n- `Core\/Button Default: boom`/);
+		assert.match(summary, /label does not approve them/);
+	});
+});
+
+describe('buildDiffArtifact', () => {
+	it('copies base, head and diff of a change, and head of a new screenshot', () => {
+		const root = mkdtempSync(path.join(tmpdir(), 'visual-artifact-'));
+		try {
+			const diffDir = path.join(root, 'diffs');
+			const referenceDir = path.join(root, 'references');
+			const artifactDir = path.join(root, 'artifact');
+			const files = {
+				[path.join(diffDir, BUTTON, 'a-light-actual-chromium-linux.png')]: 'head',
+				[path.join(diffDir, BUTTON, 'a-light-diff-chromium-linux.png')]: 'diff',
+				[path.join(diffDir, BUTTON, 'b-light-reference-chromium-linux.png')]: 'new',
+				[path.join(referenceDir, BUTTON, 'a-light-chromium-linux.png')]: 'base',
+			};
+			for (const [file, content] of Object.entries(files)) {
+				mkdirSync(path.dirname(file), { recursive: true });
+				writeFileSync(file, content);
+			}
+			const result = classify({
+				headReport: report(failed('a', MISMATCH), failed('b', MISSING)),
+				headExitCode: 1,
+				diffFiles: [
+					`${BUTTON}/a-light-actual-chromium-linux.png`,
+					`${BUTTON}/a-light-diff-chromium-linux.png`,
+					`${BUTTON}/b-light-reference-chromium-linux.png`,
+				],
+			});
+
+			buildDiffArtifact({ result, diffDir, referenceDir, artifactDir });
+
+			assert.deepEqual(readdirSync(path.join(artifactDir, BUTTON, 'a-light')).sort(), [
+				'base.png',
+				'diff.png',
+				'head.png',
+			]);
+			assert.deepEqual(readdirSync(path.join(artifactDir, BUTTON, 'b-light')), ['head.png']);
+			assert.equal(existsSync(path.join(artifactDir, BUTTON, 'b-light', 'base.png')), false);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
