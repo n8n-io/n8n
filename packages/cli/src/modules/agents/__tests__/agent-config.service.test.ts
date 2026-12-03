@@ -303,6 +303,9 @@ describe('AgentConfigService', () => {
 		});
 
 		it('rejects a guardrail check workflow that does not exist', async () => {
+			// Tool guardrails ride the approvals module: the check workflow is only
+			// validated while the module is active.
+			vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
 			const { configPreparation, credentialsService } = makeService();
 			const finder = mock<WorkflowFinderService>();
 			finder.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
@@ -708,6 +711,89 @@ describe('AgentConfigService', () => {
 				);
 				expect(result.config.hitlConfigurations).toEqual([]);
 				expect((await service.getConfig(agentId, projectId)).hitlConfigurations).toEqual([]);
+			});
+		});
+
+		describe('Tool guardrails', () => {
+			const guardrail = {
+				kind: 'keywords' as const,
+				id: 'guard_1',
+				stage: 'before' as const,
+				keywords: ['secret'],
+			};
+			const guardedConfig: AgentJsonConfig = {
+				...baseConfig,
+				config: { guardrails: { tools: [guardrail] } },
+			};
+
+			beforeEach(() => {
+				vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(false);
+			});
+
+			it('rejects a new guardrail while the module is disabled', async () => {
+				const { service, agentRepository } = makeService();
+				const agent = makeAgent();
+				agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+
+				await expect(
+					service.updateConfig(agentId, projectId, guardedConfig, user, fencedOn(agent)),
+				).rejects.toThrow('not enabled');
+				expect(agentRepository.saveDraftFenced).not.toHaveBeenCalled();
+			});
+
+			it('rejects a changed guardrail while the module is disabled', async () => {
+				const { service, agentRepository } = makeService();
+				const agent = makeAgent({ schema: guardedConfig });
+				agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+
+				await expect(
+					service.updateConfig(
+						agentId,
+						projectId,
+						{
+							...guardedConfig,
+							config: { guardrails: { tools: [{ ...guardrail, keywords: ['other'] }] } },
+						},
+						user,
+						fencedOn(agent),
+					),
+				).rejects.toThrow('not enabled');
+				expect(agentRepository.saveDraftFenced).not.toHaveBeenCalled();
+			});
+
+			it('keeps stored guardrails during an unrelated edit', async () => {
+				const { service, agentRepository } = makeService();
+				const agent = makeAgent({ schema: guardedConfig });
+				agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+
+				const result = await service.updateConfig(
+					agentId,
+					projectId,
+					{ ...guardedConfig, instructions: 'Help users quickly' },
+					user,
+					fencedOn(agent),
+				);
+
+				expect(result.config.instructions).toBe('Help users quickly');
+				expect(result.config.config?.guardrails?.tools).toEqual([guardrail]);
+				expect(agentRepository.saveDraftFenced).toHaveBeenCalled();
+			});
+
+			it('removes stored guardrails while the module is disabled', async () => {
+				const { service, agentRepository } = makeService();
+				const agent = makeAgent({ schema: guardedConfig });
+				agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+
+				const result = await service.updateConfig(
+					agentId,
+					projectId,
+					{ ...guardedConfig, config: { guardrails: { tools: [] } } },
+					user,
+					fencedOn(agent),
+				);
+
+				expect(result.config.config?.guardrails?.tools).toEqual([]);
+				expect(agentRepository.saveDraftFenced).toHaveBeenCalled();
 			});
 		});
 

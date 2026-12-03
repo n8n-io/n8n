@@ -72,8 +72,9 @@ export class AgentsConfig {
 
 	/**
 	 * Comma-separated list of optional Agent features to enable. Set `human-review`
-	 * to route tool approvals through workflows or connected channels. An empty list
-	 * keeps these features off, and n8n rejects unknown feature names at startup.
+	 * to route tool approvals through workflows or connected channels, and to
+	 * turn on tool guardrails. An empty list keeps these features off, and n8n
+	 * rejects unknown feature names at startup.
 	 */
 	@Env('N8N_AGENTS_MODULES')
 	modules: AgentsModuleArray = [];
