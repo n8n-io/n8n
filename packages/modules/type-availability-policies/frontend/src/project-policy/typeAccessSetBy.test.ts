@@ -157,6 +157,38 @@ describe('projectChangeOf', () => {
 		},
 	);
 
+	it.each([
+		['a tool', 'n8n-nodes-base.gmailTool', 'n8n-nodes-base.gmail', 'deny'],
+		['a human review tool', 'n8n-nodes-base.slackHitlTool', 'n8n-nodes-base.slack', 'deny'],
+		['a tool', 'n8n-nodes-base.gmailTool', 'n8n-nodes-base.slack', 'inherit'],
+		['a node', 'n8n-nodes-base.slack', 'n8n-nodes-base.slack', 'deny'],
+	] as const)(
+		'checks %s %s against another allow rule that names %s',
+		(_label, name, otherName, change) => {
+			const variant = { ...allowedByProject('allow-variant'), name };
+			const rules: PolicyRule[] = [
+				{ id: 'allow-variant', action: 'allow', selector: { kind: 'name', value: name } },
+				{ id: 'allow-other', action: 'allow', selector: { kind: 'name', value: otherName } },
+			];
+
+			expect(projectChangeOf(variant, 'deny', 'node', rules)).toBe(change);
+		},
+	);
+
+	it.each([
+		['@n8n/n8n-nodes-langchain.agent', '@n8n/n8n-nodes-langchain', 'deny'],
+		['n8n-nodes-base.gmailTool', 'n8n-nodes-base', 'deny'],
+		['n8n-nodes-base.slack', 'n8n-nodes', 'inherit'],
+	] as const)('checks node type %s against an allow rule for package %s', (name, pkg, change) => {
+		const node = { ...allowedByProject('allow-node'), name };
+		const rules: PolicyRule[] = [
+			{ id: 'allow-node', action: 'allow', selector: { kind: 'name', value: name } },
+			{ id: 'allow-package', action: 'allow', selector: { kind: 'package', value: pkg } },
+		];
+
+		expect(projectChangeOf(node, 'deny', 'node', rules)).toBe(change);
+	});
+
 	it('restricts by name a credential type when the project allows what it extends', () => {
 		const rules: PolicyRule[] = [
 			nameRule,
