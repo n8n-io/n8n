@@ -286,6 +286,19 @@ describe('GymSimulationBackend', () => {
 		expect(reply).toEqual({ outcome: 'unavailable', detail: 'The test world is closed.' });
 	});
 
+	it('reports a closed world, not a failure, when the tenant fails after the world closes', async () => {
+		const { backend, tenants } = setup();
+		const world = await backend.openWorld(openInput);
+		vi.spyOn(tenants[0], 'handle').mockImplementation(async () => {
+			await backend.closeWorld(world.worldId);
+			throw new Error('tenant freed');
+		});
+
+		const reply = await world.handleRequest(post('failed after close'), call);
+
+		expect(reply).toEqual({ outcome: 'unavailable', detail: 'The test world is closed.' });
+	});
+
 	it('fails to open a world when the Gym cannot open a tenant', async () => {
 		const { backend, gym } = setup();
 		vi.mocked(gym.openTenant).mockRejectedValue(new Error('no free tenant slot'));

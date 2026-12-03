@@ -169,6 +169,8 @@ export class GymSimulationBackend implements SimulationBackend {
 			);
 		} catch (error) {
 			if (signal?.aborted) throw stoppedError();
+			// A world that closed during the request reports closed, not a failure.
+			if (!this.isOpen(tenant)) return WORLD_CLOSED;
 			this.logger.warn('The test world failed to answer a request', {
 				host,
 				error: error instanceof Error ? error.message : String(error),
