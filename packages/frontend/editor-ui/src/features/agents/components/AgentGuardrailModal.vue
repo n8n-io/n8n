@@ -15,12 +15,11 @@ import {
 	N8nIcon,
 	N8nInput,
 	N8nInputNumber,
-	N8nOption,
 	N8nSegmentControl,
-	N8nSelect,
 	N8nSwitch2,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { computed, nextTick, ref, watch } from 'vue';

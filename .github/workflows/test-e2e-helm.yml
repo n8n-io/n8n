@@ -10,13 +10,13 @@ on:
     paths:
       - '.github/workflows/test-e2e-helm.yml'
       - 'packages/quality/environments/containers/helm-*.ts'
-      - 'packages/quality/environments/containers/helm-values/**'
       - 'packages/quality/environments/containers/index.ts'
       - 'packages/quality/environments/containers/services/localstack.ts'
       - 'packages/quality/environments/containers/startup-deadline.ts'
       - 'packages/quality/environments/containers/test-containers.ts'
       - 'packages/quality/testing/playwright/playwright-projects.ts'
       - 'packages/quality/testing/playwright/playwright.config.ts'
+      - 'packages/quality/testing/playwright/tests/deployment/probe.ts'
       - 'packages/quality/testing/playwright/tests/helm/**'
   workflow_dispatch:
     inputs:
@@ -83,7 +83,6 @@ jobs:
       matrix:
         include:
           - profile: standalone
-            example: standalone
             test_project: e2e
             test_spec: tests/e2e/nodes/code-node-api.spec.ts
             helm_spec: ''
@@ -91,15 +90,13 @@ jobs:
             retries: '2'
             requires_license: false
           - profile: minimal
-            example: ''
             test_project: e2e
             test_spec: tests/e2e/nodes/code-node-api.spec.ts
-            helm_spec: tests/helm/queue.spec.ts
+            helm_spec: 'tests/helm/queue.spec.ts tests/helm/worker-replacement.spec.ts'
             reset_e2e_db: 'true'
             retries: '2'
             requires_license: false
           - profile: multi-main
-            example: ''
             test_project: helm
             test_spec: tests/helm/multi-main.spec.ts
             helm_spec: ''
@@ -107,15 +104,13 @@ jobs:
             retries: '0'
             requires_license: true
           - profile: webhook-processor
-            example: ''
             test_project: helm
             test_spec: tests/helm/webhook-processor.spec.ts
-            helm_spec: ''
+            helm_spec: tests/helm/webhook-processor-replacement.spec.ts
             reset_e2e_db: 'false'
             retries: '0'
             requires_license: false
           - profile: s3
-            example: ''
             test_project: helm
             test_spec: tests/helm/s3-binary-storage.spec.ts
             helm_spec: ''
@@ -123,7 +118,6 @@ jobs:
             retries: '0'
             requires_license: true
           - profile: upgrade
-            example: ''
             test_project: helm
             test_spec: tests/helm/upgrade-persistence.spec.ts
             helm_spec: ''
@@ -157,7 +151,6 @@ jobs:
         env:
           TESTCONTAINERS_RYUK_DISABLED: 'true'
           HELM_PROFILE: ${{ matrix.profile }}
-          HELM_EXAMPLE: ${{ matrix.example }}
           TEST_PROJECT: ${{ matrix.test_project }}
           N8N_LICENSE_ACTIVATION_KEY: ${{ matrix.requires_license && secrets.N8N_LICENSE_ACTIVATION_KEY || '' }}
           N8N_LICENSE_CERT: ${{ matrix.requires_license && secrets.N8N_LICENSE_CERT || '' }}
@@ -167,6 +160,7 @@ jobs:
           # must run via that package (root `npx tsx` stopped resolving when
           # shamefully-hoist was removed).
           STACK_ARGS=(
+            --profile "${HELM_PROFILE}"
             --url-file /tmp/n8n-helm-url.txt
             --kubeconfig-file /tmp/n8n-helm-kubeconfig.txt
             --info-file /tmp/n8n-helm-info.json
@@ -182,11 +176,6 @@ jobs:
               --env E2E_TESTS=true
               --env NODE_ENV=development
             )
-          fi
-          if [ -n "${HELM_EXAMPLE}" ]; then
-            STACK_ARGS+=(--example "${HELM_EXAMPLE}")
-          else
-            STACK_ARGS+=(--profile "${HELM_PROFILE}")
           fi
           if [ -n "${HELM_CHART_REF}" ]; then
             STACK_ARGS+=(--chart-ref "${HELM_CHART_REF}")
@@ -220,7 +209,7 @@ jobs:
             --retries="${TEST_RETRIES}" \
             --reporter=list,html
 
-      - name: Run Helm queue worker test
+      - name: Run additional Helm profile tests
         if: matrix.helm_spec != ''
         working-directory: packages/quality/testing/playwright
         env:
@@ -230,9 +219,10 @@ jobs:
           PLAYWRIGHT_HTML_OPEN: 'never'
         run: |
           set -euo pipefail
+          read -r -a HELM_SPECS <<< "${HELM_SPEC}"
           pnpm exec playwright test \
             --project=helm \
-            "${HELM_SPEC}" \
+            "${HELM_SPECS[@]}" \
             --workers=1 \
             --retries=0 \
             --reporter=list,html

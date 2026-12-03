@@ -1,6 +1,6 @@
 import { getN8nVersion, ModuleRegistry } from '@n8n/backend-common';
 import { EventService, loginIdOf } from '@n8n/backend-services';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 
 import { BadRequestError, ForbiddenError } from '@n8n/errors';
@@ -58,7 +58,6 @@ import {
 	ImportConflictPolicy,
 	WorkflowIdPolicy,
 	WorkflowPublishingPolicy,
-	type ExportPackageEventCounts,
 	type ExportPackageRequest,
 	type ExportPackageDirectoryResult,
 	type ExportPackageResult,
@@ -85,7 +84,7 @@ import type { PackageRequirements } from './spec/requirements.schema';
 
 interface WrittenExport {
 	manifest: PackageManifest;
-	counts: ExportPackageEventCounts & { preferences?: number };
+	counts: ExportPackageSummary['counts'];
 	agentIds: string[];
 	workflowIds: string[];
 	folderIds: string[];
@@ -136,6 +135,18 @@ const CHERRY_PICK_IMPORT_POLICY = {
 	| 'publishingPolicy'
 >;
 
+/**
+ * Removes the option that lets an import leave a credential unresolved. Only promotions set it,
+ * through `planPackage` and `planPackageSelection`. The public request types refuse the option.
+ * This removal covers a caller that the compiler does not check.
+ */
+function withoutUnresolvedCredentials<T extends { allowUnresolvedCredentialIds?: unknown }>(
+	request: T,
+): Omit<T, 'allowUnresolvedCredentialIds'> {
+	const { allowUnresolvedCredentialIds: _, ...rest } = request;
+	return rest;
+}
+
 @Service()
 export class N8nPackagesService {
 	constructor(
@@ -181,6 +192,7 @@ export class N8nPackagesService {
 				dataTables: result.counts.dataTables,
 				variables: result.counts.variables,
 				tags: result.counts.tags,
+				...(result.counts.skills !== undefined ? { skills: result.counts.skills } : {}),
 			},
 			credentialExportPolicy: result.credentialExportPolicy,
 			includeArchived: result.includeArchived,
@@ -362,6 +374,7 @@ export class N8nPackagesService {
 			// Routes project-owned credentials into their project namespace; others stay top-level.
 			projectTargetsById,
 			additionalCredentialIds: request.projectCredentialIds,
+			omitCredentialsOutsideExportedProjects: request.omitCredentialsOutsideExportedProjects,
 		});
 
 		const dataTableExportResult = await this.dataTableExporter.export({
@@ -408,13 +421,55 @@ export class N8nPackagesService {
 			projectTargetsById,
 		);
 		const agentEntries = agentExportResult?.agentEntries ?? [];
+		const selectedSkillIds = [...new Set(request.skillIds ?? [])];
+		let selectedSkillEntries: ManifestEntry[] = [];
+		if (request.includeSkills && !request.projectIds?.length) {
+			throw new BadRequestError('includeSkills requires at least one project ID.');
+		}
+		const exportProjectSkills = request.includeSkills && request.projectIds?.length;
+		const hasSkillSelection = selectedSkillIds.length > 0 || Boolean(exportProjectSkills);
+		if (hasSkillSelection) {
+			const { SkillAccessService, SkillService, SkillsGate } = await import('../skills/index.js');
+			if (!Container.get(SkillsGate).isEnabled) {
+				throw new BadRequestError(
+					'Skills are unavailable. The requested export cannot be completed.',
+				);
+			}
+			if (exportProjectSkills) {
+				const canRead = await Container.get(SkillAccessService).accessCheck(request.user, 'read');
+				if (request.projectIds?.some((projectId) => !canRead({ projectId }))) {
+					throw new ForbiddenError(
+						'You do not have permission to export Skills from every selected project.',
+					);
+				}
+				selectedSkillIds.push(
+					...(await Container.get(SkillService).findIdsInProjects(request.projectIds ?? [])),
+				);
+			}
+			const { SkillExporter } = await import('./entities/skill/skill.exporter.js');
+			selectedSkillEntries = await Container.get(SkillExporter).export({
+				user: request.user,
+				writer,
+				agents: [],
+				skillIds: selectedSkillIds.filter(
+					(id) => !agentExportResult?.skillEntries.some((entry) => entry.id === id),
+				),
+				projectTargetsById,
+			});
+		}
+		const skillEntries = this.dedupeManifestEntries([
+			...selectedSkillEntries,
+			...(agentExportResult?.skillEntries ?? []),
+		]);
 		const written = {
-			packageFormatVersion: preferencesIncluded ? EXTENDED_FORMAT_VERSION : FORMAT_VERSION,
+			packageFormatVersion:
+				preferencesIncluded || hasSkillSelection ? EXTENDED_FORMAT_VERSION : FORMAT_VERSION,
 			...(preferencesIncluded ? { preferences: preferenceEntries } : {}),
 			sourceN8nVersion: getN8nVersion(),
 			sourceId: this.instanceSettings.instanceId,
 			...(agentEntries.length > 0 ? { agents: agentEntries } : {}),
-			...(agentExportResult?.skillEntries.length ? { skills: agentExportResult.skillEntries } : {}),
+			...(hasSkillSelection || skillEntries.length ? { skills: skillEntries } : {}),
+			...(hasSkillSelection ? { selectedSkillIds: [...new Set(selectedSkillIds)] } : {}),
 			...(credentialExportResult.entries.length > 0
 				? { credentials: credentialExportResult.entries }
 				: {}),
@@ -434,8 +489,9 @@ export class N8nPackagesService {
 
 		await writer.writeFile('manifest.json', formatEntityFile(manifest));
 
-		const counts: ExportPackageEventCounts & { preferences?: number } = {
+		const counts: ExportPackageSummary['counts'] = {
 			...(preferencesIncluded ? { preferences: preferenceEntries.length } : {}),
+			...(hasSkillSelection || skillEntries.length ? { skills: skillEntries.length } : {}),
 			agents: agentEntries.length,
 			workflows: allWorkflowsInPackage.length,
 			folders: allFolders.length,
@@ -539,7 +595,8 @@ export class N8nPackagesService {
 		return { folderExportResult, workflowExportResult, projectExportResult, agentExportResult };
 	}
 
-	async importPackage(request: ImportPackageRequest): Promise<ImportResult> {
+	async importPackage(publicRequest: ImportPackageRequest): Promise<ImportResult> {
+		const request = withoutUnresolvedCredentials(publicRequest);
 		const reader = new TarPackageReader(request.packageBuffer, this.packageImportConfig);
 		const manifest = await this.readImportManifest(reader, { allowAgents: true });
 		assertPackageImportApiKeyScopes(request.apiKeyScopes, packageImportScopes(manifest));
@@ -596,9 +653,10 @@ export class N8nPackagesService {
 
 	/** Emit import telemetry for public API requests. Directory imports use the Git pull path. */
 	async importPackageSelection(
-		request: ImportPackageSelectionRequest,
+		publicRequest: ImportPackageSelectionRequest,
 		selection: ImportSelection,
 	): Promise<ImportResult> {
+		const request = withoutUnresolvedCredentials(publicRequest);
 		const reader = new TarPackageReader(request.packageBuffer, this.packageImportConfig);
 		const manifest = await this.readImportManifest(reader);
 		if (!isProjectPackage(manifest)) {
@@ -635,7 +693,6 @@ export class N8nPackagesService {
 				throw new BadRequestError('The Agents module is not enabled.');
 			}
 		}
-
 		if (!allowAgents && manifest.folders?.length) {
 			const prefixes = ['', ...(manifest.projects ?? []).map(({ target }) => `${target}/`)];
 
@@ -764,6 +821,9 @@ export class N8nPackagesService {
 			...(request.credentialPersonalRoute !== undefined
 				? { credentialPersonalRoute: request.credentialPersonalRoute }
 				: {}),
+			...(request.allowUnresolvedCredentialIds !== undefined
+				? { allowUnresolvedCredentialIds: request.allowUnresolvedCredentialIds }
+				: {}),
 			publishingPolicy: request.publishingPolicy ?? WorkflowPublishingPolicy.MatchSource,
 			selection,
 		};
@@ -853,6 +913,7 @@ function hasContentWithoutProjects(manifest: PackageManifest): boolean {
 	return (
 		[
 			manifest.preferences,
+			manifest.skills,
 			manifest.workflows,
 			manifest.folders,
 			manifest.credentials,

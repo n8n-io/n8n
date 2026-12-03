@@ -22,6 +22,10 @@
       "types": "./dist/tools-connection/index.d.ts",
       "import": "./dist/tools-connection/index.js"
     },
+    "./legacy": {
+      "types": "./dist/legacy.d.ts",
+      "import": "./dist/legacy.js"
+    },
     "./plugin": {
       "types": "./dist/plugin.d.ts",
       "import": "./dist/plugin.js"

@@ -59,6 +59,11 @@ const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
 		envVars: ['EVAL_GOOGLE_SHEETS_ACCESS_TOKEN'],
 		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
 	},
+	googleBigQueryOAuth2Api: {
+		defaultName: '[eval] Google BigQuery',
+		envVars: ['EVAL_GOOGLE_BIGQUERY_ACCESS_TOKEN'],
+		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
+	},
 	googleCalendarOAuth2Api: {
 		defaultName: '[eval] Google Calendar',
 		buildData: (token) => ({ oauthTokenData: { access_token: token } }),
@@ -215,6 +220,18 @@ const CREDENTIAL_TEMPLATES: Record<string, CredentialTemplate> = {
 			username: 'eval-user',
 			password,
 			url: 'https://blog.example.com',
+		}),
+	},
+	postgres: {
+		defaultName: '[eval] Postgres',
+		// A reserved top-level domain, so a run by the agent fails at the DNS lookup.
+		buildData: (password) => ({
+			host: 'eval-postgres.invalid',
+			database: 'eval',
+			user: 'eval-user',
+			password,
+			port: 5432,
+			ssl: 'disable',
 		}),
 	},
 };
