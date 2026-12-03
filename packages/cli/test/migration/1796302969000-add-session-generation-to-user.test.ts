@@ -21,10 +21,11 @@ describe('AddSessionGenerationToUser Migration', () => {
 	const projectId = uuidv7();
 
 	beforeAll(async () => {
-		const dbConnection = Container.get(DbConnection);
-		await dbConnection.init();
+		await Container.get(DbConnection).init();
 		dataSource = Container.get(DataSource);
+	});
 
+	beforeEach(async () => {
 		const setup = createTestMigrationContext(dataSource);
 		await setup.queryRunner.clearDatabase();
 		await setup.queryRunner.release();
@@ -47,9 +48,7 @@ describe('AddSessionGenerationToUser Migration', () => {
 		await context.queryRunner.release();
 
 		await runSingleMigration(MIGRATION_NAME);
-	});
 
-	beforeEach(() => {
 		context = createTestMigrationContext(dataSource);
 	});
 
