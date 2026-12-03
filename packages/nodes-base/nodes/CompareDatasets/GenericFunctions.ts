@@ -93,7 +93,7 @@ function compareItems(
 					!skipFields.some((field) => field === key)
 				) {
 					const skippedFieldsWithDotNotation = skipFields.filter(
-						(field) => field.startsWith(key) && field.includes('.'),
+						(field) => field.startsWith(`${key}.`),
 					);
 
 					input1 = cloneDeep(input1);
@@ -339,7 +339,13 @@ export function findMatches(
 
 			let isItemsEqual = true;
 			if (options.fuzzyCompare) {
-				for (const key of Object.keys(entryFromInput1)) {
+				// Check the union of keys: a non-empty field added only to input B
+				// must make the pair different regardless of input order.
+				const keysToCheck = new Set([
+					...Object.keys(entryFromInput1),
+					...Object.keys(entryFromInput2),
+				]);
+				for (const key of keysToCheck) {
 					if (!isEntriesEqual(entryFromInput1[key], entryFromInput2[key])) {
 						isItemsEqual = false;
 						break;
