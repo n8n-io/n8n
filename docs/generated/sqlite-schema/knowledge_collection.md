@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "knowledge_collection" ("id" varchar(16) PRIMARY KEY NOT NULL, "name" varchar(128) NOT NULL, "description" varchar(512), "slug" varchar(24) NOT NULL, "kind" varchar(16) NOT NULL, "projectId" varchar(36), "agentId" varchar(36), "isGlobal" boolean NOT NULL DEFAULT (false), "createdById" varchar, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_knowledge_collection_owner" CHECK ((("agentId" IS NULL) <> ("projectId" IS NULL)) AND (("kind" = 'agent') = ("agentId" IS NOT NULL)) AND ("agentId" IS NULL OR "isGlobal" = 0)), CONSTRAINT "FK_d99632e9dc75614f710319df742" FOREIGN KEY ("projectId") REFERENCES "project" ("id") ON DELETE CASCADE, CONSTRAINT "FK_2db6cab650ebf156debd84c3772" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, CONSTRAINT "FK_3dbb6554cfa9ce504a94274c64f" FOREIGN KEY ("createdById") REFERENCES "user" ("id") ON DELETE SET NULL)
+CREATE TABLE "knowledge_collection" ("id" varchar(16) PRIMARY KEY NOT NULL, "name" varchar(128) NOT NULL, "description" varchar(512), "slug" varchar(24) NOT NULL, "kind" varchar(16) NOT NULL, "projectId" varchar(36) NOT NULL, "agentId" varchar(36), "isGlobal" boolean NOT NULL DEFAULT (false), "createdById" varchar, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_knowledge_collection_owner" CHECK ((("kind" = 'agent') = ("agentId" IS NOT NULL)) AND ("agentId" IS NULL OR "isGlobal" = 0)), CONSTRAINT "FK_d99632e9dc75614f710319df742" FOREIGN KEY ("projectId") REFERENCES "project" ("id") ON DELETE CASCADE ON UPDATE NO ACTION, CONSTRAINT "FK_2db6cab650ebf156debd84c3772" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE ON UPDATE NO ACTION, CONSTRAINT "FK_3dbb6554cfa9ce504a94274c64f" FOREIGN KEY ("createdById") REFERENCES "user" ("id") ON DELETE SET NULL ON UPDATE NO ACTION)
 ```
 
 </details>
@@ -23,7 +23,7 @@ CREATE TABLE "knowledge_collection" ("id" varchar(16) PRIMARY KEY NOT NULL, "nam
 | isGlobal | boolean | false | false |  |  |  |
 | kind | varchar(16) |  | false |  |  |  |
 | name | varchar(128) |  | false |  |  |  |
-| projectId | varchar(36) |  | true |  | [project](project.md) |  |
+| projectId | varchar(36) |  | false |  | [project](project.md) |  |
 | slug | varchar(24) |  | false |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 
@@ -31,7 +31,7 @@ CREATE TABLE "knowledge_collection" ("id" varchar(16) PRIMARY KEY NOT NULL, "nam
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| - | CHECK | CHECK ((("agentId" IS NULL) <> ("projectId" IS NULL)) AND (("kind" = 'agent') = ("agentId" IS NOT NULL)) AND ("agentId" IS NULL OR "isGlobal" = 0)) |
+| - | CHECK | CHECK ((("kind" = 'agent') = ("agentId" IS NOT NULL)) AND ("agentId" IS NULL OR "isGlobal" = 0)) |
 | - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE |
 | - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
 | - (Foreign key ID: 2) | FOREIGN KEY | FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
@@ -58,7 +58,7 @@ erDiagram
 "knowledge_file" }o--|| "knowledge_collection" : "FOREIGN KEY (knowledgeCollectionId) REFERENCES knowledge_collection (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "knowledge_vector_store" }o--|| "knowledge_collection" : "FOREIGN KEY (knowledgeCollectionId) REFERENCES knowledge_collection (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "shared_knowledge_collection" |o--|| "knowledge_collection" : "FOREIGN KEY (knowledgeCollectionId) REFERENCES knowledge_collection (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"knowledge_collection" }o--o| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"knowledge_collection" }o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "knowledge_collection" {
   varchar_36_ agentId FK
