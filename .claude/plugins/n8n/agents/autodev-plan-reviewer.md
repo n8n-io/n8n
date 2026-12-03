@@ -1,7 +1,7 @@
 ---
 name: autodev-plan-reviewer
 description: Reviews an implementation plan for correctness and completeness before any coding starts — the lead lens of the parallel plan review. Use after the planner produces or revises a plan.
-model: sonnet
+model: inherit
 color: yellow
 tools: Read, Grep, Glob
 skills:

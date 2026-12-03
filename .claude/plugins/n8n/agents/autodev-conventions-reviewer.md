@@ -1,7 +1,7 @@
 ---
 name: autodev-conventions-reviewer
 description: Reviews a code diff for adherence to this project's coding standards, patterns, and conventions, and for general code-quality and best-practice issues. Use during the implementation review loop.
-model: sonnet
+model: inherit
 color: orange
 tools: Read, Grep, Glob, Bash
 skills:

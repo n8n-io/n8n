@@ -1,7 +1,7 @@
 ---
 name: autodev-architecture-reviewer
 description: Reviews an implementation plan or a code diff for architectural soundness — boundaries, coupling, abstractions, data flow, and consistency with the n8n codebase's structure. Use during the plan review or implementation review loop.
-model: sonnet
+model: inherit
 color: cyan
 tools: Read, Grep, Glob, Bash
 skills:

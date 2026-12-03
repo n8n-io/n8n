@@ -1,7 +1,7 @@
 ---
 name: autodev-vue-reviewer
 description: Reviews an implementation plan or a code diff for Vue 3 + Pinia correctness and n8n design-system/i18n conventions. Use during the plan review or implementation review loop when the work touches frontend code (.vue, editor-ui, or @n8n/design-system).
-model: sonnet
+model: inherit
 color: green
 tools: Read, Grep, Glob, Bash
 skills:

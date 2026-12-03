@@ -1,7 +1,7 @@
 ---
 name: autodev-test-reviewer
 description: Reviews an implementation plan's test strategy or a code diff's tests — identifies high-value missing tests and flags meaningless or misleading tests. Use during the plan review or implementation review loop.
-model: sonnet
+model: inherit
 color: purple
 tools: Read, Grep, Glob, Bash
 skills:
