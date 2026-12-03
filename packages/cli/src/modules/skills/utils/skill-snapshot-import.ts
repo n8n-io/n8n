@@ -111,7 +111,7 @@ export function planSkillSnapshotWrites(
 			content,
 			version: ++version,
 			originVersionId: identity,
-			versionNote: { type: 'imported' },
+			versionNote: { system: { type: 'imported' } },
 		});
 		lastHash = hash;
 	}
@@ -124,7 +124,7 @@ export function planSkillSnapshotWrites(
 			content: chosen,
 			version: version + 1,
 			originVersionId: null,
-			versionNote: { type: 'import-kept-current', previousVersion },
+			versionNote: { system: { type: 'import-kept-current', previousVersion } },
 		});
 	}
 	return { chosen, writes };

@@ -130,7 +130,7 @@ describe('Skill snapshot import', () => {
 		expect(latest.version).toMatchObject({
 			version: 10,
 			originVersionId: null,
-			versionNote: { type: 'import-kept-current', previousVersion: 7 },
+			versionNote: { system: { type: 'import-kept-current', previousVersion: 7 } },
 		});
 		expect(rowContent(latest)).toEqual(rowContent(before));
 		expect(latest.version.contentHash).toBe(before.version.contentHash);
@@ -140,7 +140,7 @@ describe('Skill snapshot import', () => {
 		const imported = await repository.findVersionByNumber(id, 8);
 		expect(imported?.version).toMatchObject({
 			originVersionId: historical.originVersionId,
-			versionNote: { type: 'imported' },
+			versionNote: { system: { type: 'imported' } },
 		});
 		expect(rowContent(imported!)).toEqual(toSkillContent(historical.skill, historical.frontmatter));
 		expect(result.mappings.get(historical.originVersionId)?.versionId).toBe(imported?.version.id);
@@ -395,25 +395,6 @@ describe('Skill snapshot import', () => {
 			),
 		).rejects.toThrow('That name is taken');
 		expect(await repository.findVersionList(id)).toHaveLength(3);
-	});
-
-	it('refuses ambiguous stored identities instead of selecting one', async () => {
-		const { id, versionId } = await createSkill();
-		await repository.insertSavedVersion(
-			id,
-			2,
-			toSkillContent(snapshot().skill),
-			owner.id,
-			{},
-			null,
-			{
-				originVersionId: versionId,
-				versionNote: { type: 'imported' },
-			},
-		);
-		await expect(service.findImportSnapshots(id, [versionId], { projectId: null })).rejects.toThrow(
-			'ambiguous',
-		);
 	});
 
 	it('rejects missing projects even with global create permission', async () => {

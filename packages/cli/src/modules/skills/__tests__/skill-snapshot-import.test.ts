@@ -66,7 +66,7 @@ it.each([
 	if (writes.length) expect(writes.at(-1)?.content).toEqual(chosen);
 	const copy = writes.find((write) => write.originVersionId === null);
 	if (copy)
-		expect(copy.versionNote).toEqual({
+		expect(copy.versionNote.system).toEqual({
 			type: 'import-kept-current',
 			previousVersion: reuse ? 2 : 7,
 		});

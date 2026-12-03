@@ -1,7 +1,7 @@
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
 export class AddSkillVersionTransferMetadata1796297763314 implements ReversibleMigration {
-	async up({ escape, runQuery, isPostgres, schemaBuilder: { createIndex } }: MigrationContext) {
+	async up({ escape, runQuery, isPostgres }: MigrationContext) {
 		const table = escape.tableName('skill_version');
 		const origin = escape.columnName('originVersionId');
 		const versionNote = escape.columnName('versionNote');
@@ -10,25 +10,22 @@ export class AddSkillVersionTransferMetadata1796297763314 implements ReversibleM
 		await runQuery(
 			`ALTER TABLE ${table} ADD COLUMN ${versionNote} ${isPostgres ? 'json' : 'text'}`,
 		);
-		await createIndex(
-			'skill_version',
-			['skillId', 'originVersionId'],
-			true,
-			undefined,
-			`${origin} IS NOT NULL`,
+		// Native and imported versions share one snapshot identity within each Skill.
+		await runQuery(
+			`CREATE UNIQUE INDEX ${escape.indexName('skill_version_snapshot_identity')} ON ${table} (${escape.columnName('skillId')}, COALESCE(${origin}, ${escape.columnName('id')}))`,
 		);
 		if (isPostgres) {
 			await runQuery(
 				`COMMENT ON COLUMN ${table}.${origin} IS 'Original snapshot UUID retained across imports. NULL for native versions and preservation copies. This ID can belong to another instance'`,
 			);
 			await runQuery(
-				`COMMENT ON COLUMN ${table}.${versionNote} IS 'Version explanation: user with text, imported, or import-kept-current with previousVersion. Excluded from content identity'`,
+				`COMMENT ON COLUMN ${table}.${versionNote} IS 'Optional user text and a typed system explanation. Both can coexist. Excluded from content identity'`,
 			);
 		}
 	}
 
-	async down({ escape, runQuery, schemaBuilder: { dropIndex } }: MigrationContext) {
-		await dropIndex('skill_version', ['skillId', 'originVersionId']);
+	async down({ escape, runQuery }: MigrationContext) {
+		await runQuery(`DROP INDEX ${escape.indexName('skill_version_snapshot_identity')}`);
 		// Rollback discards transfer identities and notes. Saved content, files and pins stay.
 		for (const name of ['versionNote', 'originVersionId']) {
 			await runQuery(

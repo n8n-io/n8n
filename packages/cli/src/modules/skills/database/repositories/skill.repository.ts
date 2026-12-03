@@ -11,7 +11,7 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { Brackets, DataSource, In, IsNull, type EntityManager } from '@n8n/typeorm';
+import { Brackets, DataSource, In, type EntityManager } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
 
@@ -528,13 +528,18 @@ export class SkillRepository {
 		return await inChunks(
 			originVersionIds,
 			async (ids) =>
-				await this.table.managerFor(ctx).find(SkillVersion, {
-					select: ['id', 'originVersionId', 'version', 'contentHash'],
-					where: [
-						{ skillId, originVersionId: In(ids) },
-						{ skillId, id: In(ids), originVersionId: IsNull() },
-					],
-				}),
+				await this.table
+					.managerFor(ctx)
+					.createQueryBuilder(SkillVersion, 'snapshot')
+					.select([
+						'snapshot.id',
+						'snapshot.originVersionId',
+						'snapshot.version',
+						'snapshot.contentHash',
+					])
+					.where('snapshot.skillId = :skillId', { skillId })
+					.andWhere('COALESCE(snapshot.originVersionId, snapshot.id) IN (:...ids)', { ids })
+					.getMany(),
 		);
 	}
 

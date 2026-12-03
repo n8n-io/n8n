@@ -17,7 +17,7 @@
 | sourceRevision | varchar(255) |  | true |  |  | Source revision that this version came from, set by Skill Sync. NULL for a version made in n8n |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | version | integer |  | false |  |  | 1..n per skill. A Save that changes the content adds one; none ever changes |
-| versionNote | json |  | true |  |  | Version explanation: user with text, imported, or import-kept-current with previousVersion. Excluded from content identity |
+| versionNote | json |  | true |  |  | Optional user text and a typed system explanation. Both can coexist. Excluded from content identity |
 
 ## Constraints
 
@@ -42,7 +42,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
-| IDX_skill_version_skillId_originVersionId | CREATE UNIQUE INDEX "IDX_skill_version_skillId_originVersionId" ON public.skill_version USING btree ("skillId", "originVersionId") WHERE ("originVersionId" IS NOT NULL) |
+| IDX_skill_version_snapshot_identity | CREATE UNIQUE INDEX "IDX_skill_version_snapshot_identity" ON public.skill_version USING btree ("skillId", COALESCE("originVersionId", id)) |
 | PK_05167d59ac7599128e22400172d | CREATE UNIQUE INDEX "PK_05167d59ac7599128e22400172d" ON public.skill_version USING btree (id) |
 | UQ_93bb78a1eb4e0890fac6b69df95 | CREATE UNIQUE INDEX "UQ_93bb78a1eb4e0890fac6b69df95" ON public.skill_version USING btree ("skillId", version) |
 

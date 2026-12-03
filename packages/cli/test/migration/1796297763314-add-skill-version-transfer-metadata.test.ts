@@ -132,10 +132,15 @@ describe('Skill version transfer metadata migration', () => {
 			expect(table?.findColumnByName('versionNote')?.type).toBe(ctx.isPostgres ? 'json' : 'text');
 			const originVersionId = randomUUID();
 			for (const versionNote of [
-				{ type: 'user', text: 'Updated the lookup rules.' },
-				{ type: 'user', text: '{"type":"imported"}' },
-				{ type: 'imported' },
-				{ type: 'import-kept-current', previousVersion: 1 },
+				{ user: 'Updated the lookup rules.' },
+				{ user: '{"type":"imported"}' },
+				{ system: { type: 'imported' } },
+				{ user: 'Imported the reviewed guide.', system: { type: 'imported' } },
+				{ system: { type: 'import-kept-current', previousVersion: 1 } },
+				{
+					user: 'Keep the reviewed content.',
+					system: { type: 'import-kept-current', previousVersion: 1 },
+				},
 			]) {
 				await ctx.runQuery(
 					`UPDATE ${ctx.escape.tableName('skill_version')} SET ${ctx.escape.columnName('originVersionId')} = :originVersionId, ${ctx.escape.columnName('versionNote')} = :versionNote`,
@@ -167,7 +172,7 @@ describe('Skill version transfer metadata migration', () => {
 		});
 	});
 
-	it('enforces one origin mapping per Skill and allows versions without an origin', async () => {
+	it('enforces one snapshot identity per Skill and allows versions without an origin', async () => {
 		await runSingleMigration(migration);
 		await withContext(async (ctx) => {
 			const importedVersion = {
@@ -182,6 +187,22 @@ describe('Skill version transfer metadata migration', () => {
 			};
 			await insert(ctx, 'skill_version', importedVersion);
 			await expect(
+				insert(ctx, 'skill_version', {
+					...importedVersion,
+					id: randomUUID(),
+					version: 3,
+					originVersionId: versionId,
+				}),
+			).rejects.toThrow(/unique/i);
+			await expect(
+				insert(ctx, 'skill_version', {
+					...importedVersion,
+					id: importedVersion.originVersionId,
+					version: 3,
+					originVersionId: null,
+				}),
+			).rejects.toThrow(/unique/i);
+			await expect(
 				insert(ctx, 'skill_version', { ...importedVersion, id: randomUUID(), version: 3 }),
 			).rejects.toThrow(/unique/i);
 
@@ -190,6 +211,13 @@ describe('Skill version transfer metadata migration', () => {
 				...importedVersion,
 				id: randomUUID(),
 				skillId: 'skill-2',
+				originVersionId: versionId,
+			});
+			await insert(ctx, 'skill_version', {
+				...importedVersion,
+				id: randomUUID(),
+				skillId: 'skill-2',
+				version: 1,
 			});
 			for (const version of [3, 4]) {
 				await insert(ctx, 'skill_version', {
@@ -205,7 +233,7 @@ describe('Skill version transfer metadata migration', () => {
 				version: 5,
 				originVersionId: randomUUID(),
 			});
-			expect(await rows(ctx, 'skill_version')).toHaveLength(6);
+			expect(await rows(ctx, 'skill_version')).toHaveLength(7);
 		});
 	});
 });
