@@ -1,11 +1,11 @@
-import type { Telemetry } from '@/telemetry';
+import type { TelemetryProxy } from '@n8n/backend-services';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import type { UserCalledMCPToolEventPayload } from '../mcp.types';
 import { trackAndRethrowToolError, trackAndReturnToolError } from '../tools/tool-error.utils';
 
 describe('MCP tool errors', () => {
-	const telemetry = { track: vi.fn() } as unknown as Telemetry;
+	const telemetry = { track: vi.fn() } as unknown as TelemetryProxy;
 	let payload: UserCalledMCPToolEventPayload;
 
 	beforeEach(() => {
@@ -18,15 +18,14 @@ describe('MCP tool errors', () => {
 	});
 
 	it.each([new Error('failed'), 'failed'])(
-		'tracks a failure and returns its error envelope',
+		'tracks a failure and returns the plain error message as text only',
 		(error) => {
 			const result = trackAndReturnToolError(telemetry, payload, error);
 
 			expect(payload.results).toEqual({ success: false, error: 'failed' });
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(USER_CALLED_MCP_TOOL_EVENT, payload);
 			expect(result).toEqual({
-				content: [{ type: 'text', text: '{"error":"failed"}' }],
-				structuredContent: { error: 'failed' },
+				content: [{ type: 'text', text: 'failed' }],
 				isError: true,
 			});
 		},

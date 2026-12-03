@@ -13,13 +13,17 @@ import {
 	verifyModel as verifyModelRequest,
 	verifySandbox as verifySandboxRequest,
 	verifySearch as verifySearchRequest,
+	fetchUserPreferences,
+	updateUserPreferences,
 } from './instanceAi.settings.api';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { createBrowserLink, disconnectBrowserSession, getBrowserStatus } from './instanceAi.api';
 import {
 	DEFAULT_INSTANCE_AI_PERMISSIONS,
+	deriveInstanceAiSetupState,
 	type FrontendModuleSettings,
 	type InstanceAiAdminSettingsResponse,
+	type InstanceAiApprovalMode,
 	type InstanceAiAdminSettingsUpdateRequest,
 	type InstanceAiProviderConnection,
 	type InstanceAiPermissions,
@@ -33,10 +37,12 @@ import {
 } from '@n8n/api-types';
 import { i18n } from '@n8n/i18n';
 import type { ToolConnectionStatus } from '@/features/shared/toolsConnection/types';
-import { deriveInstanceAiConfiguration } from './instanceAiConfiguration';
 import { isBrowserUseSupportedOnDevice } from './utils/browserUseSupport';
 import { useInstanceAiSetupPanelExperiment } from '@/experiments/instanceAiSetupPanel/useInstanceAiSetupPanelExperiment';
-import { INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT } from '@/app/constants/experiments';
+import {
+	INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT,
+	MODEL_TRAINING_OPT_OUT_EXPERIMENT,
+} from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 
 export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () => {
@@ -98,21 +104,21 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 			isAssistantAgentEnabled.value &&
 			posthogStore.isFeatureEnabled(INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT.name),
 	);
+	/** Assistant traces reach n8n through the proxy, so the instance can opt out of model training. */
+	const isModelTrainingOptOutAvailable = computed(
+		() =>
+			isProxyEnabled.value && posthogStore.isFeatureEnabled(MODEL_TRAINING_OPT_OUT_EXPERIMENT.name),
+	);
 	const isWorkflowBuilderAvailable = computed(
 		() => settingsStore.moduleSettings?.['instance-ai']?.workflowBuilderAvailable ?? true,
 	);
 	const { isEnabled: isInstanceAiSetupPanelEnabled } = useInstanceAiSetupPanelExperiment();
 
-	function syncInstanceAiFlagIntoGlobalModuleSettings(
-		adminRes: InstanceAiAdminSettingsResponse,
-	): void {
+	async function refreshSettingsAfterSave(adminRes: InstanceAiAdminSettingsResponse) {
 		const ms = settingsStore.moduleSettings;
 		const prev = ms['instance-ai'];
-		const configuration = deriveInstanceAiConfiguration(
-			adminRes,
-			instanceModelCredentials.value,
-			serviceCredentials.value,
-		);
+		const isManaged = isCloudManaged.value || isProxyEnabled.value;
+		const setupState = deriveInstanceAiSetupState(adminRes);
 		const merged: NonNullable<FrontendModuleSettings['instance-ai']> = {
 			enabled: adminRes.enabled,
 			mcpConnectionsAvailable:
@@ -120,7 +126,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 			browserUseEnabled: adminRes.browserUseEnabled ?? prev?.browserUseEnabled ?? true,
 			proxyEnabled: prev?.proxyEnabled ?? false,
 			cloudManaged: prev?.cloudManaged ?? false,
-			setupCompleted: configuration.setupCompleted,
+			setupCompleted: isManaged || setupState.setupCompleted,
 			sandboxEnabled: adminRes.sandboxEnabled,
 			workflowBuilderAvailable: adminRes.sandboxEnabled
 				? (prev?.workflowBuilderAvailable ?? true)
@@ -136,6 +142,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 			...ms,
 			'instance-ai': merged,
 		};
+		await settingsStore.getModuleSettings().catch(() => {});
 	}
 	const canManage = computed(() =>
 		hasPermission(['rbac'], { rbac: { scope: 'instanceAi:manage' } }),
@@ -174,6 +181,9 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		}
 	}
 
+	/** The error of the last failed save, so a field can show why next to its input. */
+	const lastSaveError = ref<unknown>();
+
 	/**
 	 * Persists the staged admin draft. Returns whether the save succeeded; on
 	 * failure the draft is discarded so a later unrelated save can't flush it.
@@ -187,17 +197,18 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 			} as InstanceAiAdminSettingsUpdateRequest);
 			settings.value = result;
 			clearDraft();
+			lastSaveError.value = undefined;
 			if (showToast) {
 				toast.showMessage({
 					title: i18n.baseText('settings.n8nAgent.toast.saved'),
 					type: 'success',
 				});
 			}
-			syncInstanceAiFlagIntoGlobalModuleSettings(result);
-			await settingsStore.getModuleSettings().catch(() => {});
+			await refreshSettingsAfterSave(result);
 			return true;
 		} catch (error) {
 			clearDraft();
+			lastSaveError.value = error;
 			toast.showError(error, i18n.baseText('settings.n8nAgent.toast.errorTitle'));
 			return false;
 		} finally {
@@ -212,8 +223,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 			const result = await updateSettings(rootStore.restApiContext, { enabled: value });
 			settings.value = result;
 			delete draft.enabled;
-			syncInstanceAiFlagIntoGlobalModuleSettings(result);
-			await settingsStore.getModuleSettings().catch(() => {});
+			await refreshSettingsAfterSave(result);
 			if (showToast) {
 				toast.showMessage({
 					title: i18n.baseText('settings.n8nAgent.toast.saved'),
@@ -262,6 +272,75 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		// A key the server did not send falls back to its own default, not to
 		// `require_approval`: not every permission defaults to approval.
 		return settings.value?.permissions?.[key] ?? DEFAULT_INSTANCE_AI_PERMISSIONS[key];
+	}
+
+	// ── Per-user preferences ───────────────────────────────────────────────
+
+	/** The user's approval mode. Manual until the server says otherwise. */
+	const approvalMode = ref<InstanceAiApprovalMode>('manual');
+	/** Whether the user can pick an approval mode. */
+	const approvalModesAvailable = ref(false);
+	/** The last mode that the server confirmed. A failed save shows it again. */
+	let savedApprovalMode: InstanceAiApprovalMode = 'manual';
+	let preferencesLoaded = false;
+	/** The load in progress. Callers share it, so a page with several selectors sends one request. */
+	let preferencesRequest: Promise<void> | undefined;
+	/** Counts the saves of the mode, so that a response older than the last save changes nothing. */
+	let approvalModeSaves = 0;
+	/** The save in progress. The next save waits for it, so the server keeps the last pick. */
+	let pendingApprovalModeSave: Promise<unknown> = Promise.resolve();
+
+	async function loadPreferences(): Promise<void> {
+		const savesAtStart = approvalModeSaves;
+		try {
+			const preferences = await fetchUserPreferences(rootStore.restApiContext);
+			preferencesLoaded = true;
+			if (savesAtStart !== approvalModeSaves) return;
+			savedApprovalMode = preferences.approvalMode;
+			approvalMode.value = preferences.approvalMode;
+			approvalModesAvailable.value = preferences.approvalModesAvailable;
+		} catch {
+			// Without preferences the chat shows no mode selector. Runs still use the saved mode.
+			preferencesLoaded = false;
+		}
+	}
+
+	async function fetchPreferences(): Promise<void> {
+		preferencesRequest ??= loadPreferences().finally(() => (preferencesRequest = undefined));
+		await preferencesRequest;
+	}
+
+	/**
+	 * Loads the preferences when no load has succeeded yet. A chat outside the Assistant
+	 * view, such as the panel in the Agent Builder, has no other load. After a failed
+	 * load, this also lets the selector come back.
+	 */
+	async function ensurePreferences(): Promise<void> {
+		if (!preferencesLoaded) await fetchPreferences();
+	}
+
+	/** Saves the approval mode. The next run uses it. Returns whether the save succeeded. */
+	async function setApprovalMode(mode: InstanceAiApprovalMode): Promise<boolean> {
+		if (mode === approvalMode.value) return true;
+		const save = ++approvalModeSaves;
+		approvalMode.value = mode;
+		const request = pendingApprovalModeSave.then(
+			async () => await updateUserPreferences(rootStore.restApiContext, { approvalMode: mode }),
+		);
+		pendingApprovalModeSave = request.catch(() => undefined);
+		try {
+			const preferences = await request;
+			// The saves run one at a time, so each response holds the mode on the server.
+			savedApprovalMode = preferences.approvalMode;
+			if (save !== approvalModeSaves) return true;
+			approvalMode.value = preferences.approvalMode;
+			approvalModesAvailable.value = preferences.approvalModesAvailable;
+			return true;
+		} catch (error) {
+			if (save === approvalModeSaves) approvalMode.value = savedApprovalMode;
+			toast.showError(error, i18n.baseText('instanceAi.approvalMode.saveError'));
+			return false;
+		}
 	}
 
 	// ── Browser Use ────────────────────────────────────────────────────────
@@ -434,6 +513,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		draft,
 		isLoading,
 		isSaving,
+		lastSaveError,
 		isModelCatalogLoading,
 		fetch,
 		save,
@@ -446,6 +526,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		isBrowserUseAvailable,
 		isBrowserUseEnabledByAdmin,
 		isProxyEnabled,
+		isModelTrainingOptOutAvailable,
 		isSandboxEnabled,
 		isWorkflowBuilderAvailable,
 		isAssistantAgentEnabled,
@@ -461,6 +542,12 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		verifyModel,
 		verifySandbox,
 		verifySearch,
+		// Per-user preferences
+		approvalMode,
+		approvalModesAvailable,
+		fetchPreferences,
+		ensurePreferences,
+		setApprovalMode,
 		// Browser Use
 		browserConnected,
 		browserUseConnectionStatus,

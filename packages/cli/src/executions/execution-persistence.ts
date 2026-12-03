@@ -1,6 +1,19 @@
 import { parseFlatted } from '@n8n/backend-common';
-import { EventService, ExecutionLedger } from '@n8n/backend-services';
+import {
+	EventService,
+	ExecutionLedger,
+	ExecutionRetentionService,
+	CorruptedExecutionDataError,
+	ExecutionDataJsonStore,
+	isExecutionDataPayload,
+	type BlobStorageLocation,
+	type BundleWorkflowSnapshot,
+	type ExecutionDataPayload,
+	type ExecutionRef,
+	toWorkflowSnapshot,
+} from '@n8n/backend-services';
 import { DatabaseConfig, ExecutionsConfig } from '@n8n/config';
+import { assertClearedFor, type PolicyCleared } from '@n8n/decorators';
 import { Time } from '@n8n/constants';
 import type {
 	CreateExecutionPayload,
@@ -35,18 +48,8 @@ import {
 } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 
-import { CorruptedExecutionDataError } from './execution-data/corrupted-execution-data.error';
 import { DbStore } from './execution-data/db-store';
-import { ExecutionDataJsonStore } from './execution-data/execution-data-json-store';
 import { MissingExecutionDataError } from './execution-data/missing-execution-data.error';
-import {
-	isExecutionDataPayload,
-	type BlobStorageLocation,
-	type BundleWorkflowSnapshot,
-	type ExecutionDataPayload,
-	type ExecutionRef,
-	toWorkflowSnapshot,
-} from './execution-data/types';
 import { UnreadableRunDataError } from './execution-data/unreadable-run-data.error';
 import { sumBinaryDataBytes } from './sum-binary-data-bytes';
 import { DuplicateExecutionError } from '../errors/duplicate-execution.error';
@@ -58,8 +61,15 @@ type ReclaimedTombstone = DeletionTarget & { mode: WorkflowExecuteMode };
 export type CreateExecutionOptions = {
 	/** Who started the run. The execution row does not store it, so the ledger gets it here. */
 	source?: WorkflowExecutionSource;
+	/** The owner project of the workflow. The ledger looks it up when this is unset or empty. */
+	projectId?: string;
 	/** For rows that copy a run from elsewhere: that run is not a run of this instance. */
 	skipLedger?: true;
+};
+
+/** A context that carries the admission token of the run. */
+export type AdmittedRunContext = OperationContext & {
+	policyCleared: PolicyCleared<'executionAdmission'>;
 };
 
 type InFlightExecutionOutcome = Pick<IExecutionResponse, 'status' | 'finished' | 'stoppedAt'>;
@@ -115,10 +125,45 @@ export class ExecutionPersistence {
 		private readonly storageConfig: StorageConfig,
 		private readonly executionsConfig: ExecutionsConfig,
 		private readonly databaseConfig: DatabaseConfig,
+		private readonly retention: ExecutionRetentionService,
 		private readonly errorReporter: ErrorReporter,
 		private readonly eventService: EventService,
 		private readonly executionLedger: ExecutionLedger,
 	) {}
+
+	/**
+	 * Creates the execution row of a run that starts.
+	 * `ctx.policyCleared` must hold the `executionAdmission` token for this workflow.
+	 *
+	 * @throws UnexpectedError when the token is missing or is for another workflow than the row.
+	 */
+	async createForAdmittedRun(
+		payload: CreateExecutionPayload,
+		ctx: AdmittedRunContext,
+		options: CreateExecutionOptions = {},
+	): Promise<string> {
+		// The token covers the row's workflow, so the snapshot must not name another one.
+		if (payload.workflowData.id !== payload.workflowId) {
+			throw new UnexpectedError('The workflow snapshot does not match the workflow of the run');
+		}
+		assertClearedFor(ctx.policyCleared, 'executionAdmission', {
+			type: 'workflow',
+			id: payload.workflowId,
+		});
+		return await this.insertExecution(payload, ctx, options);
+	}
+
+	/**
+	 * Creates a row that records an outcome but starts no run, for example a run
+	 * refused before it started. Such a row needs no admission.
+	 */
+	async createRecordWithoutRun(
+		payload: CreateExecutionPayload,
+		ctx: OperationContext = {},
+		options: CreateExecutionOptions = {},
+	): Promise<string> {
+		return await this.insertExecution(payload, ctx, options);
+	}
 
 	/**
 	 * Create an execution entity and persist its data to the configured storage.
@@ -128,10 +173,10 @@ export class ExecutionPersistence {
 	 * With a `ctx` carrying a transaction, this row commits together with everything
 	 * else in it; with none, it gets a transaction of its own.
 	 */
-	async create(
+	private async insertExecution(
 		payload: CreateExecutionPayload,
-		ctx: OperationContext = {},
-		options: CreateExecutionOptions = {},
+		ctx: OperationContext,
+		options: CreateExecutionOptions,
 	): Promise<string> {
 		const { data: rawData, workflowData, ...rest } = payload;
 		const { id } = workflowData;
@@ -176,6 +221,7 @@ export class ExecutionPersistence {
 								workflowName: workflowData.name,
 								mode: executionEntity.mode,
 								source: options.source,
+								projectId: options.projectId || undefined,
 								occurredAt: executionEntity.createdAt,
 							},
 							status: executionEntity.status,
@@ -226,7 +272,7 @@ export class ExecutionPersistence {
 	 * collides on insert and the caller mistakes it for an already-run handoff,
 	 * dropping the occurrence. Deleting the row lets the redelivery take over the key;
 	 * in `db` mode that cascades its data, while blob-stored data (fs/s3/az) lives out
-	 * of band and is returned here so `create` can delete it after the replacement
+	 * of band and is returned here so `insertExecution` can delete it after the replacement
 	 * commits. Any other status reflects a real dispatch, so it is left in place and the
 	 * insert still surfaces the duplicate.
 	 *
@@ -238,7 +284,7 @@ export class ExecutionPersistence {
 	 * "enqueued, not yet picked up" apart needs an enqueued marker the execution row
 	 * does not carry.
 	 *
-	 * @returns the deleted tombstone's storage location, so `create` can clear its
+	 * @returns the deleted tombstone's storage location, so `insertExecution` can clear its
 	 * out-of-band data after committing, or `null` when there was nothing to reclaim.
 	 */
 	private async reclaimTombstone(
@@ -806,6 +852,8 @@ export class ExecutionPersistence {
 		const targets = Array.isArray(target) ? target : [target];
 		if (targets.length === 0) return;
 
+		await this.retention.assertCanDelete(targets.map((target) => target.executionId));
+
 		// Binaries first. A failure leaves the payload and the rows, so the execution stays openable.
 		await this.binaryDataService.deleteMany(
 			targets.map((t) => ({ type: 'execution' as const, ...t })),
@@ -834,6 +882,9 @@ export class ExecutionPersistence {
 
 	async hardDeleteBy(criteria: ExecutionDeletionCriteria) {
 		const refs = await this.executionRepository.findExecutionsToDelete(criteria);
+		// Check every target before the first batch commits, so a retained execution
+		// does not stop the deletion part way through.
+		await this.retention.assertCanDelete(refs.map((ref) => ref.executionId));
 
 		// Batches keep each row delete under the SQLite expression-depth limit.
 		// Each batch deletes binaries, then the payload, then the rows.
@@ -853,6 +904,12 @@ export class ExecutionPersistence {
 	 * instead of looping forever.
 	 */
 	async hardDeleteByWorkflowId(workflowId: string) {
+		// Check before the first batch commits. Each batch checks again for work that
+		// starts during the deletion.
+		await this.retention.assertNoneRetained(
+			async (retainedIds) =>
+				await this.executionRepository.hasWorkflowExecutionAmong(workflowId, retainedIds),
+		);
 		const maxBatches = await this.maxBulkDeletionBatches();
 
 		for (let batch = 0; batch < maxBatches; batch++) {
@@ -1148,6 +1205,7 @@ export class ExecutionPersistence {
 		}
 
 		const where: FindOptionsWhere<ExecutionEntity> = { id: executionId };
+		if (conditions?.requireWaitTill) where.waitTill = conditions.requireWaitTill;
 		if (conditions?.requireStatus) where.status = conditions.requireStatus;
 		if (conditions?.requireStatuses) where.status = In([...conditions.requireStatuses]);
 		// TODO(CAT-3214): `ExecutionEntity.finished` is deprecated and we should rely on statuses

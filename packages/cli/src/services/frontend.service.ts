@@ -13,6 +13,7 @@ import path from 'path';
 
 import { UrlService } from '@n8n/backend-services';
 
+import { AiPreferenceSettingsService } from './ai-preference-settings.service';
 import { AiUsageService } from './ai-usage.service';
 import { WorkflowReviewPolicyService } from './workflow-review-policy.service';
 
@@ -29,6 +30,7 @@ import { InboxService } from '@/modules/inbox/inbox.service';
 import { isApiKeyAuthEnabled } from '@/public-api';
 import { PushConfig } from '@/push/push.config';
 import { OwnershipService } from '@/services/ownership.service';
+import { isServiceAccountsFeatureEnabled } from '@/services/service-accounts-flag';
 import { getSamlLoginLabel, getCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
 import { UserManagementMailer } from '@/user-management/email';
 import { resolveFrontendHealthEndpointPath } from '@/utils/health-endpoint.util';
@@ -148,6 +150,7 @@ export class FrontendService {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly workflowReviewPolicyService: WorkflowReviewPolicyService,
 		private readonly inboxService: InboxService,
+		private readonly aiPreferenceSettingsService: AiPreferenceSettingsService,
 	) {
 		loadNodesAndCredentials.addPostProcessor(async () => await this.generateTypes());
 		credentialsOverwrites.registerReloadHandler(async () => await this.generateTypes());
@@ -258,6 +261,7 @@ export class FrontendService {
 				},
 			},
 			instanceId: this.instanceSettings.instanceId,
+			installId: this.instanceSettings.installId,
 			telemetry: telemetrySettings,
 			posthog: {
 				enabled: this.globalConfig.diagnostics.enabled,
@@ -308,7 +312,6 @@ export class FrontendService {
 					enabled: !this.globalConfig.publicApi.swaggerUiDisabled,
 				},
 			},
-			workflowTagsDisabled: this.globalConfig.tags.disabled,
 			workflowsAutosaveDisabled: this.globalConfig.workflows.autosaveDisabled,
 			workflowsGroupsWithTriggersEnabled: this.globalConfig.workflows.groupsWithTriggersEnabled,
 			workflowsGroupsWithManyBoundariesEnabled:
@@ -389,9 +392,6 @@ export class FrontendService {
 			banners: {
 				dismissed: [],
 			},
-			askAi: {
-				enabled: false,
-			},
 			aiBuilder: {
 				enabled: false,
 				setup: false,
@@ -403,6 +403,11 @@ export class FrontendService {
 			},
 			ai: {
 				allowSendingParameterValues: true,
+				allowModelTraining: true,
+			},
+			aiPreferences: {
+				enabled: false,
+				managedByEnv: false,
 			},
 			workflowHistory: {
 				pruneTime: getWorkflowHistoryPruneTime(),
@@ -440,6 +445,9 @@ export class FrontendService {
 				enabled: false,
 			},
 			workerPools: {
+				enabled: false,
+			},
+			serviceAccounts: {
 				enabled: false,
 			},
 			evaluation: {
@@ -529,6 +537,17 @@ export class FrontendService {
 			this.settings.ai.allowSendingParameterValues =
 				this.globalConfig.ai.allowSendingParameterValues;
 		}
+		try {
+			this.settings.ai.allowModelTraining = await this.aiUsageService.isModelTrainingAllowed();
+		} catch {
+			// Show the instance as opted out rather than claim its traces train models.
+			this.settings.ai.allowModelTraining = false;
+		}
+
+		this.settings.aiPreferences = {
+			enabled: this.aiPreferenceSettingsService.isSwitchOn,
+			managedByEnv: this.aiPreferenceSettingsService.isManagedByEnv,
+		};
 
 		const isS3Selected = this.binaryDataConfig.mode === 's3';
 		const isS3Available = this.binaryDataConfig.availableModes.includes('s3');
@@ -537,12 +556,11 @@ export class FrontendService {
 		// oxlint-disable-next-line typescript/no-deprecated
 		const isAiAssistantEnabled = this.license.isAiAssistantEnabled();
 		// oxlint-disable-next-line typescript/no-deprecated
-		const isAskAiEnabled = this.license.isAskAiEnabled();
-		// oxlint-disable-next-line typescript/no-deprecated
 		const isAiCreditsEnabled = this.license.isAiCreditsEnabled();
 		const isAiBuilderEnabled = this.license.isLicensed(LICENSE_FEATURES.AI_BUILDER);
 
 		this.settings.license.planName = this.license.getPlanName();
+		this.settings.license.planGroup = this.license.getValue('planGroup');
 		this.settings.license.consumerId = this.license.getConsumerId();
 
 		// Re-resolve on every settings fetch so a license upgrade/downgrade
@@ -631,11 +649,6 @@ export class FrontendService {
 				this.licenseState.isAiAssistantCloudUbbEntitlementLicensed();
 		}
 
-		if (isAskAiEnabled) {
-			// oxlint-disable-next-line typescript/no-deprecated
-			this.settings.askAi.enabled = isAskAiEnabled;
-		}
-
 		if (isAiCreditsEnabled) {
 			this.settings.aiCredits.enabled = isAiCreditsEnabled;
 			// oxlint-disable-next-line typescript/no-deprecated
@@ -690,6 +703,7 @@ export class FrontendService {
 
 		// Refresh environment feature flags
 		this.settings.envFeatureFlags = this.collectEnvFeatureFlags();
+		this.settings.serviceAccounts.enabled = isServiceAccountsFeatureEnabled();
 
 		return this.settings;
 	}

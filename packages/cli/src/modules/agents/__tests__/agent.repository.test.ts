@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/unbound-method -- mock-based tests intentionally reference unbound methods */
 import type { AgentIntegrationConfig } from '@n8n/api-types';
-import type { GlobalConfig } from '@n8n/config';
 import {
 	AgentTagMapping,
 	LIKE_ESCAPE_CLAUSE,
+	type FolderRepository,
 	type ServiceAccountRepository,
 	type TransactionRunner,
 } from '@n8n/db';
@@ -17,18 +17,17 @@ import { AgentRepository } from '../repositories/agent.repository';
 
 const entityManager = mockEntityManager(Agent);
 const mockDataSource = { manager: entityManager };
-const globalConfig = mock<GlobalConfig>({ tags: { disabled: false } });
 
 describe('AgentRepository', () => {
 	let repository: AgentRepository;
+	const folderRepository = mock<FolderRepository>();
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		globalConfig.tags.disabled = false;
 		repository = new AgentRepository(
 			mockDataSource as never,
 			mock<TransactionRunner>(),
-			globalConfig,
+			folderRepository,
 			mock<ServiceAccountRepository>(),
 		);
 	});
@@ -53,19 +52,6 @@ describe('AgentRepository', () => {
 			const result = await repository.findByIdAndProjectId('agent-1', 'project-1');
 
 			expect(result).toBeNull();
-		});
-
-		it('omits the tags relation when tags are disabled', async () => {
-			globalConfig.tags.disabled = true;
-			const agent = mock<Agent>({ id: 'agent-1', projectId: 'project-1' });
-			vi.spyOn(repository, 'findOne').mockResolvedValue(agent);
-
-			await repository.findByIdAndProjectId('agent-1', 'project-1');
-
-			expect(repository.findOne).toHaveBeenCalledWith({
-				where: { id: 'agent-1', projectId: 'project-1', scope: 'project' },
-				relations: { activeVersion: true },
-			});
 		});
 	});
 
@@ -164,6 +150,7 @@ describe('AgentRepository', () => {
 				'agent.activeVersionId',
 				'agent.availableInMCP',
 				'agent.updatedAt',
+				'agent.parentFolderId',
 			]);
 			expect(mockQb.where).toHaveBeenCalledWith("agent.scope = 'project'");
 			expect(mockQb.andWhere).toHaveBeenCalledWith('agent.isArchived = :isArchived', {
@@ -303,23 +290,13 @@ describe('AgentRepository', () => {
 			});
 		});
 
-		it('joins the tags relation when tags are enabled', async () => {
+		it('always joins the tags relation', async () => {
 			const mockQb = makePaginationQb();
 			vi.spyOn(repository, 'createQueryBuilder').mockReturnValue(mockQb as never);
 
 			await repository.findByProjectIdsPaginated(['p1'], { offset: 0, limit: 10 });
 
 			expect(mockQb.leftJoinAndSelect).toHaveBeenCalledWith('agent.tags', 'tags');
-		});
-
-		it('skips the tags join when tags are disabled', async () => {
-			globalConfig.tags.disabled = true;
-			const mockQb = makePaginationQb();
-			vi.spyOn(repository, 'createQueryBuilder').mockReturnValue(mockQb as never);
-
-			await repository.findByProjectIdsPaginated(['p1'], { offset: 0, limit: 10 });
-
-			expect(mockQb.leftJoinAndSelect).not.toHaveBeenCalledWith('agent.tags', 'tags');
 		});
 
 		it('filters agents that carry all the requested tag ids', async () => {
@@ -525,7 +502,7 @@ describe('AgentRepository', () => {
 			const repository = new AgentRepository(
 				mockDataSource as never,
 				transactionRunner,
-				globalConfig,
+				folderRepository,
 				mock<ServiceAccountRepository>(),
 			);
 
@@ -546,7 +523,7 @@ describe('AgentRepository', () => {
 			const repository = new AgentRepository(
 				mockDataSource as never,
 				makeTransactionRunner(),
-				globalConfig,
+				folderRepository,
 				mock<ServiceAccountRepository>(),
 			);
 
@@ -560,7 +537,8 @@ describe('AgentRepository', () => {
 	});
 
 	describe('findN8nChatListPaginated', () => {
-		it('excludes archived agents when the filter requests them', async () => {
+		it('includes descendant folders while excluding archived chat agents', async () => {
+			folderRepository.getAllFolderIdsInHierarchy.mockResolvedValue(['child-folder']);
 			const mockQb = {
 				leftJoinAndSelect: vi.fn().mockReturnThis(),
 				where: vi.fn().mockReturnThis(),
@@ -576,9 +554,17 @@ describe('AgentRepository', () => {
 			await repository.findN8nChatListPaginated(null, ['p1'], {
 				offset: 0,
 				limit: 10,
-				filter: { availableInChat: true, includeArchived: true },
+				filter: {
+					availableInChat: true,
+					includeArchived: true,
+					parentFolderId: 'parent-folder',
+					includeDescendants: true,
+				},
 			});
 
+			expect(mockQb.andWhere).toHaveBeenCalledWith('agent.parentFolderId IN (:...folderIds)', {
+				folderIds: ['parent-folder', 'child-folder'],
+			});
 			expect(mockQb.andWhere).toHaveBeenCalledWith('agent.isArchived = :isArchived', {
 				isArchived: false,
 			});

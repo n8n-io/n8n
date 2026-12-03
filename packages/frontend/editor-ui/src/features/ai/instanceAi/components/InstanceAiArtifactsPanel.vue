@@ -6,12 +6,13 @@ import {
 	N8nHeading,
 	N8nIcon,
 	N8nIconButton,
-	N8nLoading,
 	type IconName,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, inject, type Ref } from 'vue';
 import { useBuildingArtifactIds } from '../composables/useBuildingArtifactIds';
+import InstanceAiCloudBrowsersCard from './InstanceAiCloudBrowsersCard.vue';
 import { useArtifactThread } from '../artifactThread';
 import { useInstanceAiStore } from '../instanceAi.store';
 import type { ResourceEntry } from '../useResourceRegistry';
@@ -60,6 +61,10 @@ const openAgentPreview = inject<((id: string, projectId: string) => void) | unde
 );
 const openSkillPreview = inject<((id: string) => void) | undefined>('openSkillPreview', undefined);
 const openAppPreview = inject<((id: string) => void) | undefined>('openAppPreview', undefined);
+const openMcpServerPreview = inject<((id: string, projectId?: string) => void) | undefined>(
+	'openMcpServerPreview',
+	undefined,
+);
 const pendingComposerContext = inject<Readonly<Ref<InstanceAiHandoffContext | null>> | undefined>(
 	'pendingComposerContext',
 	undefined,
@@ -102,6 +107,10 @@ function handleArtifactClick(artifact: ResourceEntry, e: MouseEvent) {
 		if (!openAppPreview) return;
 		e.preventDefault();
 		openAppPreview(artifact.id);
+	} else if (artifact.type === 'mcp-server' && artifact.id) {
+		if (!artifact.projectId || !openMcpServerPreview) return;
+		e.preventDefault();
+		openMcpServerPreview(artifact.id, artifact.projectId);
 	}
 }
 
@@ -132,7 +141,8 @@ const artifacts = computed((): ResourceEntry[] => {
 			entry.type === 'data-table' ||
 			entry.type === 'agent' ||
 			entry.type === 'skill' ||
-			entry.type === 'app'
+			entry.type === 'app' ||
+			entry.type === 'mcp-server'
 		) {
 			result.push(entry);
 		}
@@ -146,6 +156,7 @@ const artifactIconMap: Record<string, IconName> = {
 	agent: 'robot',
 	skill: 'book-open',
 	app: 'layout-template',
+	'mcp-server': 'mcp',
 };
 
 function artifactHref(artifact: ResourceEntry) {
@@ -242,13 +253,18 @@ async function dismissContext(key: string) {
 				<div :class="$style.artifactList">
 					<div v-if="project" :class="[$style.artifactRow]">
 						<span :class="$style.artifactIconWrap">
-							<ProjectIcon :icon="project.icon" size="small" border-less />
+							<ProjectIcon
+								:icon="project.icon"
+								size="small"
+								border-less
+								:class="$style.projectIcon"
+							/>
 						</span>
 						<span :class="$style.artifactName">{{ project.name }}</span>
 					</div>
 					<div
 						v-else
-						:class="$style.artifactRow"
+						:class="[$style.artifactRow, $style.artifactRowSkeleton]"
 						data-test-id="instance-ai-artifacts-project-loading"
 					>
 						<span :class="[$style.artifactIconWrap, $style.iconSkeleton]">
@@ -390,6 +406,7 @@ async function dismissContext(key: string) {
 				</div>
 			</div>
 		</div>
+		<InstanceAiCloudBrowsersCard />
 	</aside>
 </template>
 
@@ -522,11 +539,19 @@ async function dismissContext(key: string) {
 	}
 }
 
+// One icon width for all rows, so the icons and the names line up. The wider project
+// icon box centers on the same axis as the other icons.
 .artifactIconWrap {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	flex-shrink: 0;
+	width: var(--spacing--sm);
+}
+
+// Keeps the project row as tall as the artifact rows.
+.artifactIconWrap .projectIcon {
+	height: var(--spacing--sm);
 }
 
 .artifactIcon {
@@ -544,10 +569,10 @@ async function dismissContext(key: string) {
 	min-width: 0;
 }
 
-/* Same footprint as the resolved project row (small ProjectIcon + one text line) */
+/* Same footprint as the resolved project row: the 16px icon slot and one text line */
 .iconSkeleton {
-	width: var(--spacing--lg);
-	height: var(--spacing--lg);
+	width: var(--spacing--sm);
+	height: var(--spacing--sm);
 }
 
 .nameSkeleton {
@@ -556,7 +581,7 @@ async function dismissContext(key: string) {
 	height: var(--font-size--sm);
 }
 
-/* Artifact rows are shorter: one text line at its line height, plus the row padding (border-box) */
+/* A loading row is as tall as a loaded one: one text line at its line height, plus the row padding (border-box) */
 .artifactRowSkeleton {
 	min-height: calc(var(--font-size--sm) * var(--line-height--lg) + 2 * var(--spacing--2xs));
 }

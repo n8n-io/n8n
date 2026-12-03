@@ -17,6 +17,58 @@ Show the project icon before the project name in Agent builder and session
 timeline breadcrumbs. Use the same icon as the owning project. Show the user
 icon for a personal project.
 
+Include the selected folder path for an unsaved Agent. Keep the path through
+its first save. Use saved placement for saved Agents.
+
+## Folder subtitles
+
+Use the shared `FolderCardSubtitle` for Agent and workflow folder metadata.
+Show direct resource counts, child-folder counts, Last updated, and Created in
+that order. Hide zero counts. Keep timestamps visible for empty folders.
+Hide Created on narrow screens. Keep count labels together when the subtitle
+wraps. Show search paths on a separate line.
+
+## Folder pagination
+
+List folders before Agents, as workflow lists do. Use one total, page size, and
+pager for both resource types. Fill the remaining page slots with Agents when a
+page contains the last folders. Keep the global overview flat.
+
+## Folder action menus
+
+Use the shared `FolderCardActions` for workflow and Agent folder cards. Keep
+the same trigger, menu width, labels, and neutral Delete treatment. Order Agent
+actions as Open, Create folder inside, Create Agent inside, Favorite, Rename,
+Move, and Delete. Keep unavailable actions visible and disabled. Keep Open and
+Favorite available in read-only branches. Keep MCP access actions specific to
+workflow folders. Create the Agent in the selected folder through the existing
+Agent creation flow.
+
+## Folder moves
+
+Match the workflow move dialog. Name the Agent or folder in the title. Show the
+current project and its icon above the shared searchable folder picker. Keep the
+project fixed. Offer project root and show nested folder paths. Use `Move Agent`
+or `Move folder` after Cancel. Keep the Agent modal shell and its narrow layout.
+Disable the fixed project field. Focus the folder picker after its options load.
+
+## Folder removal
+
+Match the workflow folder confirmation. Name the folder in the title and show
+its content counts. Offer relocation and archival as radio choices. Start with
+neither choice selected. Show the destination picker after relocation is selected.
+Require the same typed folder confirmation as workflows before archival. Keep
+keyboard focus on the choices without selecting text when the dialog opens. Archival
+deletes the folder tree and moves its Agents to the project root. Keep all Agent
+data. Explain that users can unarchive the Agents later. Use `Delete folder` for
+the confirmation action. Do not offer permanent Agent deletion in this dialog.
+Keep a `Show archived agents` link in the empty state when only archived Agents remain.
+
+## Agent card subtitles
+
+Use a separate element for each separator between metadata fields, as workflow
+cards do. Use the row gap to give each separator equal space on both sides.
+
 ## History entry points
 
 Put `Version history` in the Agent actions menu. Put `View timeline` in the
@@ -131,8 +183,10 @@ Put it in the session list menu and beside Close in the session detail header.
 Use a red, icon-only ghost control in the header. Match the Preview control's
 size. Disable the action while the request runs. Keep the session running until
 the server reports its final status. Then remove the stop icon and show
-`Session stopped` in the conversation. Keep the notice after a reload. Send the same
-notice to a user who talks to the Agent through a channel.
+`Session stopped` in the conversation as a muted status line, below the stopped
+turn. Do not show it as reply text. A chat host can replace the label. Keep the
+notice after a reload. A user who talks to the Agent through a channel gets
+`Session stopped` as a channel message.
 Stop discards queued input, including steered messages, before it aborts the active
 execution. Clear the chat queue and close its waiting connections. Keep unsent
 composer drafts. Stop also cancels active background child jobs and clears suspensions for the
@@ -182,7 +236,9 @@ Agent artifacts inside an Assistant chat keep the handoff in that chat.
 
 ## Setup checklist
 
-Show `Finish setup` after the Agent exists and the Assistant finishes building it.
+In the setup header experiment, show `Finish setup` beside `Test Agent` in the
+Agent identity header. Otherwise, keep it in the top navigation bar.
+Show it after the Agent exists and the Assistant finishes building it.
 Hide it when the Agent is published, including when the draft has pending changes.
 Keep the checklist hidden while the Assistant builds or updates the Agent.
 Use this behavior in Agent artifacts and the standalone Agent Builder.
@@ -219,7 +275,59 @@ Disable the menu under edit locks and read-only access. Check this state again
 when the user selects an action. Configuration errors must not block removal
 or deactivation.
 
+## Workflows from skills
+
+Show each workflow that an attached skill mentions in the Workflows row, after
+the direct workflow tools. After the workflow name, put a small muted tag with the
+`book-open` icon and the skill name. Use `From skill <name>` as its hover text and
+its screen-reader text.
+Let these chips use the full row width, so the tag stays readable.
+Truncate the workflow name and the tag apart, so a long name does not hide
+the tag. A click opens the skill. Do not give these chips a context menu: the user removes
+them by detaching the skill. Show the same not published and not found notes
+as on a direct workflow tool. Show a workflow that is also attached directly
+only once, as the direct tool. The skill chip then names it in an
+`Already attached as a tool` tooltip.
+
+In the skill editor, the Workflows section of the file list shows a note icon
+at the end of a mentioned workflow when a caller cannot run it, or when the
+workflow is outside the project of the skill. The icon opens a tooltip on hover and on keyboard focus, with
+one line for each note. Notes are information, not errors: they never block a
+save. A workflow that is archived, deleted, or that the user cannot read has
+one note only. The not found note does not say whether the workflow exists.
+When an agent opens the skill, the notes that block that agent (archived, not
+found, no supported trigger, not published) show behind a warning icon instead.
+
+Only project skills can use workflows. In an instance skill, the add workflow
+button stays visible but is disabled, with the note `Workflows can be added
+only to project scoped skills.` Typing `@` does not open the workflow list. When a saved
+project skill mentions workflows, the scope menu disables the other scopes,
+with a note that tells the user to remove the workflows first. The saved scope
+stays enabled.
+
 ## Modal patterns
+
+### Fixed mode choices
+
+Use `N8nSwitch` for two fixed options in an Agent modal. Show both option labels
+beside the switch. The left option is off and the right option is on. Keep the
+selected mode clear. Use `N8nSegmentControl` for three fixed options.
+Use selects for longer lists and dynamic resources, regardless of result count.
+
+### Pill fields
+
+Use `AgentPillField` for named selections in tool and review modals. Keep the
+label inside the border on the left. Use the same medium label size as modal fields. Put an optional subtitle below
+the label with the section subtitle size and colour. Align the selected pills to the right when the field renders its own label.
+Keep a ghost plus button at the far right. Centre labels vertically beside their controls, including when pills wrap. Centre the plus
+vertically with the pills. Use the large border radius and
+standard spacing tokens. Let pills wrap without clipping their shadows or controls.
+Truncate long names and keep their full name in the title. Keep the removable pill end padding compact; the remove button already supplies its hit area.
+
+The plus opens the options menu directly. Do not nest a select or input inside it. Exclude selected items. Show the item's icon
+and name in the menu and pill. The remove button detaches only that item.
+Keep selection order. Disable adding, editing, and removing under edit locks.
+Label the approval attachment field Which tools require this. Show it when the Agent has attached tools or MCP servers. When the surrounding row supplies the label, show the pills in the full-width area below it. Keep changes local until Save.
 
 ### Channel behavior settings
 
@@ -284,10 +392,21 @@ Use `full` only when the user explicitly asks for the extra workspace.
 Keep the header and footer fixed. Let the body scroll. Keep scrollbars visible
 when the body or nested content can scroll. The Agent shell is the only scroll
 owner for normal configuration forms. Do not put fixed heights or nested
-scrollbars on MCP, node, or workflow configuration content. In tool modals, set
-`stable-height` on `AgentModal` or `AgentModalMultiStep` to keep the body at a
-stable height, so expanding content scrolls without shifting the dialog. Do not
-set it on short modals, such as confirmations, descriptions, and budgets.
+scrollbars on MCP, node, or workflow configuration content. Let configuration
+modals grow with their content. The shared Agent shell limits the dialog height
+to the viewport with `--spacing--3xl` (64px) above and below.
+On narrow screens, use `--spacing--md` for these gaps. The body scrolls only when
+the dialog reaches this limit. Keep short modals sized to their content.
+Picker steps can keep a minimum height for their result list.
+
+Use one tab bar in tool forms that support either guardrails or approval. Open
+Parameters by default and keep Advanced settings in that tab. Include tabs
+provided by the tool, such as Settings. Put Guardrails last.
+Use the localized guardrail type as the default pill label. Keep custom names.
+Anchor the add guardrail menu to the button when it has a tooltip.
+Put guardrails above approval in the Guardrails tab. Keep the approval toggle
+and its destination selector together. Keep form edits when users switch tabs.
+Return to Guardrails after a guardrail edit. Keep MCP configuration on one page.
 
 Do not add top padding or a top margin to a modal's first content wrapper. The
 shell supplies that space. Use the flush body only for a full-bleed workspace.
@@ -421,6 +540,10 @@ user how to edit the skill, or whom to ask. A skill that the user can use but
 not edit opens this way. Hide Save. Keep `Detach` for an attached skill, and
 `Add skill` for a preview of a skill that is not attached.
 
+Render Mermaid code blocks as diagrams in the skill view. Keep the source in a
+collapsed section below each diagram. If a block cannot render, show its source
+as code. Keep the original Markdown in the editor.
+
 A skill that the draft pins to an older version also opens read-only, with
 the hint that the agent uses an older version. Its primary action is
 `Use latest version`. The action removes the pin, saves the draft, and opens
@@ -434,6 +557,10 @@ until the editor opens. Show Back for manual creation. Back discards the draft
 and returns to the upload screen.
 Existing skills open in the editor. Keep the body field order: When to use this
 skill, What the skill does, and Allowed tools. Use `Save skill` to confirm.
+
+Show the selected scope in the skill header. The Change scope menu lists only
+other scopes. After a new selection, keep the previous scope available so the
+user can undo the selection before they save.
 
 ### Review checklist
 
@@ -546,10 +673,11 @@ for the Assistant and Agent Preview. Pass the app catalog labels through
 Use the description slot to show the Agent name and the requested tool name.
 Show a node icon only when configured tool metadata identifies its node type.
 Use the localized Agent label when no name is available.
-Pass the sanitized display arguments from the backend to the shared card.
-For node tools, include the resolved node parameters and any model input.
-The card formats and shows these values inline for both surfaces. Leave space
-for the card's outline and shadow inside scrollable containers.
+Show the Agent's short approval description above the available tool arguments
+in the shared card. Show the arguments supplied for display by the backend.
+Respect redacted requests. Use the same description in connected channel
+approvals. Offer only approve-once and deny there. Leave space for the
+card's outline and shadow inside scrollable containers.
 Keep approval policy and response payloads in the caller. Show the session
 option only when the backend supports it. Replace the Preview composer with
 pending tool approvals, including background child approvals. Restore the
@@ -557,8 +685,54 @@ composer and its draft after the approvals are resolved. Show one approval
 at a time, as the Assistant does. Advance to the next pending approval after
 each response. Use the existing child task order for background approvals.
 Focus each approval as it appears. Return focus to the composer after the last
-decision. Keep tool steps, questions, and display cards in the conversation.
+decision. Replace the composer with an open question card in the same way.
+This applies to built-in cards and host extension cards. Keep tool steps,
+waiting cards, and display cards in the conversation.
 If a surface keeps a resolved card, show the decision without active actions.
+
+Use one card on the Build tab for Guardrails, Approval, and Monthly usage.
+Use full-width dividers between sections and budget rows. Each section expands independently.
+Open Guardrails by default. Open Approval when the Agent has an approval.
+Open Monthly usage when a monthly budget or session cap is set. Let users
+collapse configured sections. Open other configuration disclosures when they
+contain saved settings, such as workflow inputs, vector stores, or individual
+MCP tool permissions.
+Show Approval when the module is enabled. Use pills to show the configured
+destinations. Each pill opens its settings.
+
+Use a shared destination menu. For a tool, list existing approvals first. Add a
+divider before the options to create an approval. List Workflow before the
+connected channels.
+Open the destination pane on pointer hover or keyboard activation. Include search
+in that pane and fetch more results as the user scrolls. Group people and channels.
+Anchor the source menu to its trigger. Position the destination pane separately
+so that loading or resizing results does not move the source menu. Render the
+Build tab menu outside the editor column so it stays anchored beside either
+chat panel. Keep menus inside their settings dialogs.
+Create the approval when the user selects a destination. Use workflow or recipient
+names by default and show the platform as an icon. Preserve explicit name overrides.
+
+Show Send to below Require approval while the toggle is on. Use a full-width
+divider between these rows. In workflow tool settings, put Advanced in its own
+section after the other settings. In MCP settings,
+include Send approval to after the tool permissions in the same bordered group.
+Open these sections when an approver is attached. Start them collapsed when
+empty. When expanded, show the ordered approvers and an Add approver action. Allow attaching an existing approval from the same menu.
+Every selected approver must approve, in the order shown.
+
+In a conversation, ask the requester before contacting configured reviewers.
+Explain in that request that their confirmation starts external review. Rejecting
+stops the sequence without contacting reviewers. Do not offer session approval
+for this first step when external review is configured. Workflow and scheduled
+runs skip this step because there is no chat requester. During external review,
+show a fixed waiting message with no approval actions in the requester's conversation. Name the tool that is
+waiting and include its approval description. The configured workflow or channel
+owns approver access.
+
+Use the same destination menu in the approval settings modal. Display the current
+destination in its trigger. Put tool attachments and expiry in a separate section.
+Update the automatic name when the destination changes. Expiry defaults to Never
+expires. Offer one hour, one day, and one week. Apply modal edits on Save.
 
 Attach the plan card directly above the approval card. Keep both in one stack
 without a gap. Use the standard approval header with the Agent and tool names.
@@ -578,7 +752,7 @@ composer has no text or attachments. Otherwise, show Send. Keep file and voice
 input available during a turn.
 Stack the background task card above the composer. Attach pending messages to
 the top of the composer. Use `--background--subtle` for the queue background.
-Use `--color--neutral-600` for queue text and the Steer label in light mode.
+Use `--color--neutral-600` for queue text and the Send now label in light mode.
 Use `--text-color--subtler` in dark mode. Use `--color--neutral-400` for all queue
 icons. Use `--border-color--subtle` for the dividers.
 Use `xs` text and `medium` icons. Keep the action targets at least 24 by 24 pixels.
@@ -593,7 +767,7 @@ Edit removes the pending message from the queue and restores its text and attach
 
 Show drag handles only when the queue has two or more messages. Put a six-dot drag handle on the left of each pending message in that queue. Drag the handle to move the message. Support the Up and Down arrow keys on the handle. Expand the queue when a drag starts or a message moves. Keep keyboard focus on the moved message. Show the new order during saving. Disable queue actions while the order saves. Messages reserved for steering cannot move. If the move no longer applies, refresh the queue and show an error.
 
-Put the action to send a message to the current execution immediately before Edit. Use the existing corner-down-right icon with the Steer label on its right. Use the existing button and tooltip. Enable it only when the server reports an eligible execution. Keep an accepted steering request in the panel with a waiting status. Disable its actions until the runtime consumes it or returns it to ordinary queue processing. When the runtime consumes the message, show it between the surrounding assistant output. Keep Stop bound to the same execution.
+Put the action to send a message to the current execution immediately before Edit. Use the existing corner-down-right icon with the Send now label on its right. Use the existing button and tooltip. Enable it only when the server reports an eligible execution. Keep an accepted steering request in the panel with a waiting status. Disable its actions until the runtime consumes it or returns it to ordinary queue processing. When the runtime consumes the message, show it between the surrounding assistant output. Keep Stop bound to the same execution.
 
 ## Preview retries
 

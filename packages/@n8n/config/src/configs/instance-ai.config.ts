@@ -19,24 +19,24 @@ export class InstanceAiConfig {
 	enabled?: boolean;
 
 	/**
-	 * Enable workflow suggestions, self-healing investigations, and result review.
+	 * Whether workflow suggestions, self-healing investigations, and result review are enabled. Set to `false` to turn them off. Restart n8n after changing this variable.
 	 */
 	@Env('N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED')
-	workflowSuggestionsEnabled: boolean = false;
+	workflowSuggestionsEnabled: boolean = true;
 
 	/**
-	 * Whether n8n runs the n8n Assistant on the agents runtime as well. This is an
-	 * experimental preview for development and evaluation. Don't turn it on in
-	 * production.
+	 * Whether n8n runs the n8n Assistant on the agents runtime as well.
 	 */
 	@Env('N8N_INSTANCE_AI_ASSISTANT_AGENT_ENABLED')
-	assistantAgentEnabled: boolean = false;
+	assistantAgentEnabled: boolean = true;
 
 	/** LLM model in provider/model format, or a bare model name for a custom endpoint. */
 	@Env('N8N_INSTANCE_AI_MODEL')
 	model: string = 'anthropic/claude-opus-5-5';
 
-	/** Base URL for an OpenAI-compatible endpoint (e.g. "http://localhost:1234/v1" for LM Studio). */
+	/**
+	 * Base URL for an OpenAI-compatible endpoint, for example `http://localhost:1234/v1` for LM Studio. An `openai/` model on a custom endpoint gets no default reasoning effort from n8n, so the model's default applies; explicitly configured effort is still sent.
+	 */
 	@Env('N8N_INSTANCE_AI_MODEL_URL')
 	modelUrl: string = '';
 
@@ -56,22 +56,23 @@ export class InstanceAiConfig {
 	modelApiKey: string = '';
 
 	/**
-	 * Google Cloud project for `google-vertex-anthropic/*` models.
-	 * Falls back to `GOOGLE_VERTEX_PROJECT`, then `project_id` in the service-account JSON.
+	 * Google Cloud project ID for `google-vertex/*` and `google-vertex-anthropic/*` models.
+	 * When unset, n8n uses `GOOGLE_VERTEX_PROJECT`, then `project_id` from `N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON`.
 	 */
 	@Env('N8N_INSTANCE_AI_VERTEX_PROJECT_ID')
 	vertexProjectId: string = '';
 
 	/**
-	 * Vertex location for `google-vertex-anthropic/*` models (e.g. `global`, `us-east5`).
-	 * Empty falls back to `GOOGLE_VERTEX_LOCATION`, then `global`.
+	 * Google Cloud location for `google-vertex/*` and `google-vertex-anthropic/*` models, for example `global` or `us-east5`.
+	 * When unset, n8n uses `GOOGLE_VERTEX_LOCATION`, then `global`.
 	 */
 	@Env('N8N_INSTANCE_AI_VERTEX_LOCATION')
 	vertexLocation: string = '';
 
 	/**
-	 * Service-account JSON for `google-vertex-anthropic/*` models.
-	 * Omit to use ADC (`gcloud auth application-default login`).
+	 * Service-account JSON object for `google-vertex/*` and `google-vertex-anthropic/*` models.
+	 * Required for `google-vertex/*`.
+	 * Optional for `google-vertex-anthropic/*` when using Application Default Credentials.
 	 */
 	@Env('N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON')
 	vertexServiceAccountJson: string = '';
@@ -97,8 +98,16 @@ export class InstanceAiConfig {
 	utilityModel: string = '';
 
 	/**
+	 * Model that checks actions in the n8n Assistant's Auto approval mode, in the same `provider/model` format as `N8N_INSTANCE_AI_MODEL`, for example `anthropic/claude-haiku-5-5`.
+	 * It uses the same provider and credentials as the main model, so set a fast model that provider offers.
+	 * When unset, or when n8n can't use this model, Auto mode uses the same model as `N8N_INSTANCE_AI_UTILITY_MODEL`.
+	 */
+	@Env('N8N_INSTANCE_AI_APPROVAL_JUDGE_MODEL')
+	approvalJudgeModel: string = '';
+
+	/**
 	 * Token threshold for the Reflector to condense observations.
-	 * When unset, the threshold is a share of the model's window or of the max window, whichever is smaller.
+	 * When unset, the threshold is 15% of the model's window or of the max window, whichever is smaller.
 	 * When set, this fixed value replaces that share.
 	 */
 	@Env('N8N_INSTANCE_AI_REFLECTOR_OBSERVATION_TOKENS')
@@ -152,6 +161,13 @@ export class InstanceAiConfig {
 
 	@Env('N8N_INSTANCE_AI_BROWSER_USE_ENABLED')
 	browserUseEnabled: boolean = true;
+
+	/**
+	 * Whether n8n Assistant can run browser tasks in a cloud browser. Admins can disable this in
+	 * the n8n Assistant settings.
+	 */
+	@Env('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED')
+	cloudBrowserEnabled: boolean = true;
 
 	/** Enable sandbox for code execution. When true, the agent can run shell commands and code. */
 	@Env('N8N_INSTANCE_AI_SANDBOX_ENABLED')
@@ -258,6 +274,14 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_THREAD_TTL_DAYS')
 	threadTtlDays: number = 30;
 
+	/**
+	 * How many days n8n keeps the usage records of the n8n Assistant, such as
+	 * message counts and token counts. The records don't contain message text.
+	 * n8n deletes older records once a day. Set to 0 to keep them forever.
+	 */
+	@Env('N8N_INSTANCE_AI_USAGE_MAX_AGE_DAYS')
+	usageMaxAgeDays: number = 365;
+
 	/** Interval in milliseconds between scheduled pruning runs. 0 = disabled. */
 	@Env('N8N_INSTANCE_AI_PRUNE_INTERVAL')
 	pruneInterval: number = 1 * Time.hours.toMilliseconds;
@@ -283,15 +307,6 @@ export class InstanceAiConfig {
 	thinkingEnabled: boolean = true;
 
 	/**
-	 * Force-enable canvas-selected-nodes chat context in Instance AI.
-	 * Acts as an operator-level override of the PostHog rollout flag
-	 * (`104_canvas_aia_node_context`). Cannot force-disable: setting this to
-	 * `false` falls back to PostHog.
-	 */
-	@Env('N8N_INSTANCE_AI_NODE_CONTEXT_ENABLED')
-	canvasNodeContextEnabled: boolean = false;
-
-	/**
 	 * Pin every Instance AI run on this instance to one published prompt profile
 	 * (e.g. `concise@1`). Empty keeps the backend experiment assignment.
 	 *
@@ -315,15 +330,6 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_NODE_USAGE_ENABLED')
 	nodeUsageEnabled: boolean = false;
-
-	/**
-	 * Force-enable folder exploration in Instance AI: folder attribution and
-	 * folder scoping on the workflows list tool. Overrides the
-	 * `110_instance_ai_folder_exploration` PostHog flag to on. `false` falls back
-	 * to PostHog.
-	 */
-	@Env('N8N_INSTANCE_AI_FOLDER_EXPLORATION_ENABLED')
-	folderExplorationEnabled: boolean = false;
 
 	/**
 	 * Max orchestrator runs executing concurrently on this process. A new user turn over

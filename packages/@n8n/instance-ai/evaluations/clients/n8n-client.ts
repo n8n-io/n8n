@@ -12,7 +12,9 @@ import {
 	type AgentConfigResponse,
 	type InstanceAiConfirmRequest,
 	type InstanceAiRichMessagesResponse,
+	type InstanceAiEvalAgentExecutionRequest,
 	type InstanceAiEvalAgentExecutionResult,
+	type InstanceAiEvalAgentThreadTurn,
 	type InstanceAiEvalExecutionResult,
 	type InstanceAiRunDebugResponse,
 	type InstanceAiEvalThreadMemoryResponse,
@@ -101,8 +103,19 @@ const RestoreThreadEnvelope = z.object({
 		dataTableIds: z.array(z.string()).default([]),
 		agentIds: z.array(z.string()).default([]),
 		folderIds: z.array(z.string()).default([]),
+		knowledgeFileCount: z.number().default(0),
 	}),
 });
+
+/** The response defaults the count to 0 for a backend that predates knowledge
+ *  file seeding, which would leave the agent without its documents unnoticed. */
+function assertKnowledgeFilesAttached(agents: InstanceAiEvalSeedAgent[], attached: number): void {
+	const requested = agents.reduce((total, agent) => total + (agent.knowledgeFiles?.length ?? 0), 0);
+	if (requested === attached) return;
+	throw new Error(
+		`Restore was asked to attach ${String(requested)} knowledge file(s) but the response carried ${String(attached)} — the backend likely predates knowledge file seeding.`,
+	);
+}
 
 // ---------------------------------------------------------------------------
 // Browser-use relay response shapes (Zod-validated to keep the client honest
@@ -176,6 +189,7 @@ export interface WorkflowResponse {
 	connections: Record<string, unknown>;
 	nodeGroups?: WorkflowNodeGroupResponse[];
 	pinData?: Record<string, unknown>;
+	settings?: Record<string, unknown> | null;
 }
 
 interface WorkflowListItem {
@@ -1085,6 +1099,7 @@ export class N8nClient {
 		dataTableIds: string[];
 		agentIds: string[];
 		folderIds: string[];
+		knowledgeFileCount: number;
 	}> {
 		const folders = options.folders ?? [];
 		const body: Record<string, unknown> = {
@@ -1117,6 +1132,7 @@ export class N8nClient {
 				`Restore was asked to seed ${String(folders.length)} folder(s) but the response carried ${String(restored.folderIds.length)} — the backend likely predates folder seeding.`,
 			);
 		}
+		assertKnowledgeFilesAttached(agents, restored.knowledgeFileCount);
 		return restored;
 	}
 
@@ -1437,14 +1453,17 @@ export class N8nClient {
 		timeoutMs: number = 120_000,
 		pinNodes?: string[],
 		seededDataTableIds?: string[],
+		scenarioDescription?: string,
 	): Promise<InstanceAiEvalExecutionResult> {
 		const body: {
 			scenarioHints?: string;
+			scenarioDescription?: string;
 			pinNodes?: string[];
 			timeoutMs?: number;
 			seededDataTableIds?: string[];
 		} = {};
 		if (scenarioHints) body.scenarioHints = scenarioHints;
+		if (scenarioDescription) body.scenarioDescription = scenarioDescription;
 		if (pinNodes && pinNodes.length > 0) body.pinNodes = pinNodes;
 		if (seededDataTableIds && seededDataTableIds.length > 0) {
 			body.seededDataTableIds = seededDataTableIds;
@@ -1472,9 +1491,19 @@ export class N8nClient {
 		projectId: string,
 		scenarioHints?: string,
 		timeoutMs: number = 120_000,
+		/** A turn of a multi-turn run. Omitted: single-shot, as before. */
+		thread?: InstanceAiEvalAgentThreadTurn,
+		/** Memory and config variants, and whether to wait for memory. */
+		options: Pick<InstanceAiEvalAgentExecutionRequest, 'agentRun' | 'awaitMemory'> = {},
 	): Promise<InstanceAiEvalAgentExecutionResult> {
-		const body: { projectId: string; scenarioHints?: string; timeoutMs?: number } = { projectId };
+		const body: Pick<
+			InstanceAiEvalAgentExecutionRequest,
+			'projectId' | 'scenarioHints' | 'timeoutMs' | 'thread' | 'agentRun' | 'awaitMemory'
+		> = { projectId };
 		if (scenarioHints) body.scenarioHints = scenarioHints;
+		if (thread) body.thread = thread;
+		if (options.agentRun) body.agentRun = options.agentRun;
+		if (options.awaitMemory) body.awaitMemory = true;
 		const serverBudgetMs = serverBudgetFor(timeoutMs);
 		body.timeoutMs = serverBudgetMs;
 

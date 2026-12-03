@@ -1,4 +1,5 @@
 import type { AgentFileDto } from '@n8n/api-types';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { Response } from 'express';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -6,8 +7,6 @@ import multer from 'multer';
 
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-
-import type { Telemetry } from '@/telemetry';
 
 import type { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
@@ -29,12 +28,12 @@ function makeController({
 	agentKnowledgeService = mock<AgentKnowledgeService>(),
 	knowledgeAvailabilityService = makeKnowledgeAvailabilityService(),
 	runtimeCacheService = mock<AgentRuntimeCacheService>(),
-	telemetry = mock<Telemetry>(),
+	telemetry = mock<TelemetryProxy>(),
 }: {
 	agentKnowledgeService?: Mocked<AgentKnowledgeService>;
 	knowledgeAvailabilityService?: KnowledgeAvailabilityService;
 	runtimeCacheService?: Mocked<AgentRuntimeCacheService>;
-	telemetry?: Mocked<Telemetry>;
+	telemetry?: Mocked<TelemetryProxy>;
 } = {}) {
 	return {
 		controller: new AgentKnowledgeController(
@@ -230,7 +229,7 @@ describe('AgentKnowledgeController upload telemetry', () => {
 
 	describe('failed uploads', () => {
 		function expectFailureEvent(
-			telemetry: Mocked<Telemetry>,
+			telemetry: Mocked<TelemetryProxy>,
 			fileCount: number,
 			reason: KnowledgeUploadFailureReason | 'unknown',
 		) {
@@ -439,5 +438,52 @@ describe('AgentKnowledgeController knowledge base gating', () => {
 		expect(agentKnowledgeService.listFiles).not.toHaveBeenCalled();
 		expect(agentKnowledgeService.uploadFiles).not.toHaveBeenCalled();
 		expect(agentKnowledgeService.deleteFile).not.toHaveBeenCalled();
+	});
+});
+
+describe('AgentKnowledgeController collections', () => {
+	const req = { params: { projectId: 'project-1' }, user: { id: 'user-1' } } as never;
+
+	it('adds the collection and clears runtime cache', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService } = makeController();
+
+		await expect(
+			controller.addCollection(req, undefined as never, 'project-1', 'agent-1', 'collection-1'),
+		).resolves.toEqual({ success: true });
+
+		expect(agentKnowledgeService.addCollection).toHaveBeenCalledWith(
+			{ id: 'user-1' },
+			'agent-1',
+			'project-1',
+			'collection-1',
+		);
+		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith('agent-1');
+	});
+
+	it('removes the collection and clears runtime cache', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService } = makeController();
+
+		await expect(
+			controller.removeCollection(req, undefined as never, 'project-1', 'agent-1', 'collection-1'),
+		).resolves.toEqual({ success: true });
+
+		expect(agentKnowledgeService.removeCollection).toHaveBeenCalledWith(
+			{ id: 'user-1' },
+			'agent-1',
+			'project-1',
+			'collection-1',
+		);
+		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith('agent-1');
+	});
+
+	it('keeps the runtime cache when the write fails', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService } = makeController();
+		agentKnowledgeService.addCollection.mockRejectedValue(new NotFoundError('Agent not found'));
+
+		await expect(
+			controller.addCollection(req, undefined as never, 'project-1', 'agent-1', 'collection-1'),
+		).rejects.toThrow(NotFoundError);
+
+		expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
 	});
 });
