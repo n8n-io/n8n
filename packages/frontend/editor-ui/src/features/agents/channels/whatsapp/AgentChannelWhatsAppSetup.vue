@@ -197,6 +197,7 @@ async function runCredentialCheck(trigger: 'auto' | 'recheck' = 'auto') {
 			toast.showError(error, i18n.baseText('agents.channels.modal.saveChannelError'));
 			return;
 		}
+		if (request !== latestCheck || unmounted) return;
 		agentSaved = true;
 		if (!verifyToken.value) void loadVerifyToken();
 		resumeWebhookPolling();
@@ -218,7 +219,7 @@ async function runCredentialCheck(trigger: 'auto' | 'recheck' = 'auto') {
 		result = { status: 'failed', reason: notFound ? 'notFound' : 'unreachable' };
 		notReached = notFound ? undefined : 'request_failed';
 	}
-	if (request !== latestCheck) return;
+	if (request !== latestCheck || unmounted) return;
 	credentialCheck.value = result;
 	checking.value = false;
 	trackCredentialCheck(trigger, result, notReached);
