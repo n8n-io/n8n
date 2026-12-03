@@ -3,16 +3,20 @@ import type { PolicyAction } from '@n8n/api-types';
 import type { TypeAccessScope } from './typeAccessScope';
 import type { TypeAccessRow } from './typeAccessTable.types';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
-import type { RestrictedTypeKind, TypeAccessSetBy } from '../type-availability-policies.constants';
+import type { PendingTypeAccess } from './usePendingTypeAccess';
+import type { RestrictedTypeKind } from '../type-availability-policies.constants';
 
 /** The rows and the change flow of one kind, as a tab of a policy page uses them. */
 type KindAccess = {
 	// A dialog reads a few types, so it does not build the rows of the whole kind.
-	rowOf: (name: string) => (TypeAccessRow & { setBy?: TypeAccessSetBy }) | undefined;
+	rowOf: (name: string) => TypeAccessRow | undefined;
 	changeAccess: (name: string, access: PolicyAction, label: string) => Promise<void>;
-	isCurrent: () => boolean;
-	/** `true` while a pick of the type waits for the access of its version. */
-	isPicked: (name: string) => boolean;
+};
+
+/** The part of the policy access state that tells which access a dialog can trust. */
+type AccessFreshness = {
+	isCurrent: (kind: RestrictedTypeKind) => boolean;
+	pendingAccess: Record<RestrictedTypeKind, PendingTypeAccess>;
 };
 
 /**
@@ -23,6 +27,7 @@ export function useTypeAccessScope(
 	// Related types cross kinds, so a dialog needs the access of both.
 	accessByKind: Record<RestrictedTypeKind, KindAccess>,
 	source: Pick<TypeAccessScope, 'usageOf' | 'catalogNodeOf' | 'reload'>,
+	state: AccessFreshness,
 ): TypeAccessScope {
 	const { manageableKinds } = usePolicyAdminAccess();
 	const rowOf = (kind: RestrictedTypeKind, name: string) => accessByKind[kind].rowOf(name);
@@ -30,14 +35,12 @@ export function useTypeAccessScope(
 	return {
 		// Old access can show a saved change as lost, and an old lock can be lifted since.
 		accessOf: (kind, name) =>
-			accessByKind[kind].isCurrent() || accessByKind[kind].isPicked(name)
+			state.isCurrent(kind) || state.pendingAccess[kind].pending.has(name)
 				? rowOf(kind, name)?.access
 				: undefined,
-		isLocked: (kind, name) =>
-			accessByKind[kind].isCurrent() && rowOf(kind, name)?.editable === false,
+		isLocked: (kind, name) => state.isCurrent(kind) && rowOf(kind, name)?.editable === false,
 		isChecking: (kind, name) => rowOf(kind, name)?.checking ?? false,
 		canManage: (kind) => manageableKinds.value.includes(kind),
-		setByOf: (kind, name) => rowOf(kind, name)?.setBy,
 		setAccess: async (kind, name, action, label) =>
 			await accessByKind[kind].changeAccess(name, action, label),
 		...source,

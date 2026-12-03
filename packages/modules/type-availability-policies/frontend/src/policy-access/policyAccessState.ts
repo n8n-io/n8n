@@ -165,7 +165,7 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 	async function syncTypeAccess(kind: RestrictedTypeKind): Promise<unknown> {
 		const current = policies[kind];
 		if (!current) return null;
-		if (typeAccess[kind]?.version === current.version && !accessReadFailed[kind]) return null;
+		if (isCurrent(kind) && !accessReadFailed[kind]) return null;
 		return await loadTypeAccess(kind);
 	}
 
