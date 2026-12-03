@@ -1,0 +1,68 @@
+import type { PolicyAction, PolicyProject, TypeProjectPoliciesResponse } from '@n8n/api-types';
+import { singleFlight } from '@n8n/utils/promise/single-flight';
+import { computed, shallowRef } from 'vue';
+
+const NO_PROJECTS: PolicyProject[] = [];
+
+/**
+ * The team projects that restrict each type of one kind, for the instance policy page.
+ * `restrictedByOf` returns `null` until the lists load, or when they do not load, so the cells show
+ * no value.
+ */
+export function useTypeProjectPolicies(fetchLists: () => Promise<TypeProjectPoliciesResponse>) {
+	const lists = shallowRef<TypeProjectPoliciesResponse | null>(null);
+
+	// Overlapping calls share one request, so two answers cannot race.
+	const load = singleFlight(async () => {
+		try {
+			lists.value = await fetchLists();
+		} catch {
+			// Callers show no value instead.
+		}
+	});
+
+	function projectOf(projectId: string): PolicyProject | undefined {
+		const projects = lists.value?.projects;
+		return projects && Object.hasOwn(projects, projectId) ? projects[projectId] : undefined;
+	}
+
+	// Resolved once for each load, so a row keeps the same array and its cell does not render again.
+	// A map holds own keys only, so a type named like an `Object.prototype` key has no entry.
+	const resolved = computed(() => {
+		if (lists.value === null) return null;
+		// The server sends the projects in name order.
+		const all = Object.values(lists.value.projects);
+		const entries = Object.entries(lists.value.types);
+		return {
+			all,
+			restrictedBy: new Map(
+				entries.map(([typeName, entry]) => [
+					typeName,
+					entry.restrictedBy.flatMap((id) => projectOf(id) ?? []),
+				]),
+			),
+			notOptedIn: new Map(
+				entries.map(([typeName, entry]) => {
+					const optedIn = new Set(entry.optedInBy);
+					return [typeName, all.filter((project) => !optedIn.has(project.projectId))];
+				}),
+			),
+		};
+	});
+
+	/**
+	 * In project name order. A type that projects decide is restricted in each project that does not
+	 * opt in to it. Otherwise only a project whose own policy denies the type restricts it.
+	 */
+	function restrictedByOf(typeName: string, access: PolicyAction): PolicyProject[] | null {
+		const value = resolved.value;
+		if (value === null) return null;
+		if (access === 'delegate') return value.notOptedIn.get(typeName) ?? value.all;
+		return value.restrictedBy.get(typeName) ?? NO_PROJECTS;
+	}
+
+	/** Every team project, restricting or not. */
+	const projectCount = computed(() => resolved.value?.all.length ?? 0);
+
+	return { load, restrictedByOf, projectOf, projectCount };
+}

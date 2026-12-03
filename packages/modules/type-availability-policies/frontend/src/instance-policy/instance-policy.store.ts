@@ -1,8 +1,9 @@
-import type { InstanceTypeAccess, InstanceTypeAccessResponse } from '@n8n/api-types';
+import type { InstanceTypeAccess, InstanceTypeAccessResponse, PolicyAction } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { isCommunityPackageName } from 'n8n-workflow';
 import { defineStore } from 'pinia';
 
+import { useTypeProjectPolicies } from './useTypeProjectPolicies';
 import type { CommunityNodeInfo } from '../policy-access/communityNode';
 import { usePolicyAccessState, type TypeAccessSnapshot } from '../policy-access/policyAccessState';
 import { loadMissingUsage as loadMissing, useTypeUsage } from '../policy-access/useTypeUsage';
@@ -11,6 +12,7 @@ import {
 	fetchInstancePolicy,
 	fetchInstanceAccess,
 	fetchNodeTypeUsage,
+	fetchTypeProjectPolicies,
 	setInstanceTypeAccess,
 	type InstancePolicy,
 } from '../type-availability-policies.api';
@@ -92,6 +94,27 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 
 	const usageOf = (kind: RestrictedTypeKind, typeName: string) => usage[kind].usageOf(typeName);
 
+	// Held here too, because the Projects dialog of a tab reads the project names.
+	const projectPolicies = {
+		node: useTypeProjectPolicies(
+			async () => await fetchTypeProjectPolicies(rootStore.restApiContext, 'node'),
+		),
+		credential: useTypeProjectPolicies(
+			async () => await fetchTypeProjectPolicies(rootStore.restApiContext, 'credential'),
+		),
+	};
+
+	const loadProjectPolicies = async (kind: RestrictedTypeKind) =>
+		await projectPolicies[kind].load();
+
+	const restrictedByOf = (kind: RestrictedTypeKind, typeName: string, access: PolicyAction) =>
+		projectPolicies[kind].restrictedByOf(typeName, access);
+
+	const projectOf = (kind: RestrictedTypeKind, projectId: string) =>
+		projectPolicies[kind].projectOf(projectId);
+
+	const projectCountOf = (kind: RestrictedTypeKind) => projectPolicies[kind].projectCount.value;
+
 	return {
 		policies: state.policies,
 		loadStates: state.loadStates,
@@ -103,6 +126,10 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 		loadUsage,
 		loadMissingUsage,
 		usageOf,
+		loadProjectPolicies,
+		restrictedByOf,
+		projectOf,
+		projectCountOf,
 		setAccess: state.setAccess,
 		pendingAccess: state.pendingAccess,
 		isCurrent: state.isCurrent,

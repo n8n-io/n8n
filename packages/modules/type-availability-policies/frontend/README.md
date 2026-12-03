@@ -44,6 +44,17 @@ several attached documents or shares one. The save returns `notEditable`, the pa
 and the store sets `notEditable` for that kind. Later saves of that kind are not sent until a load
 finds a newer version.
 
+The Projects column of the instance tables shows, for each type, the team projects whose own
+policy restricts it. Each tab reads `GET /node-type-policies/projects` or
+`GET /credential-type-policies/projects` when it opens, so a project policy that changed elsewhere
+shows on the next visit. The column and the read need both manage scopes, as the project policy
+pages do (`canManageProjectPolicies`). For a type that projects decide, each team project that
+does not opt in to it counts as restricting it. A type that the instance restricts shows no
+value, because no project policy changes it. A click opens `TypeProjectsDialog`, which reads the
+access of that one type in every team project from `…/project-access` and takes the project names
+from the lists the tab read. A project that follows the default of a type that projects decide is
+"Restricted by default" there.
+
 The landing page lists the team projects from `GET /project-policies` through
 `useProjectPolicies()`. Each entry covers both kinds, so a project policy is one card. "Add project
 policy" calls `POST /project-policies`, which gives the project both kinds in one write. The page
