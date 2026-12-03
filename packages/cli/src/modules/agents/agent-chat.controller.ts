@@ -58,6 +58,8 @@ import {
 } from './utils/agent-thread-access';
 import { messagesToDto } from './agent-message-mapper';
 import type { FlushableResponse } from './agent-sse-stream';
+import { Container } from '@n8n/di';
+import { AgentDelayedPromptService } from './agent-delayed-prompt.service';
 import { AgentTestChatService, chatThreadId } from './agent-test-chat.service';
 import { AgentTestRunService } from './agent-test-run.service';
 import { AgentTestScenariosService } from './agent-test-scenarios.service';
@@ -589,6 +591,32 @@ export class AgentChatController {
 			userId: req.user.id,
 			kind: 'n8n_chat',
 		});
+	}
+
+	@Get('/:agentId/n8n-chat/:threadId/delayed-prompts')
+	@ProjectScope('agent:execute')
+	async listDelayedPrompts(
+		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
+	) {
+		await this.requireProductionChat(req.params.agentId, req.params.projectId);
+		return {
+			prompts: Container.get(AgentDelayedPromptService).list(req.params.threadId, req.user.id),
+		};
+	}
+
+	@Delete('/:agentId/n8n-chat/:threadId/delayed-prompts/:promptId')
+	@ProjectScope('agent:execute')
+	async cancelDelayedPrompt(
+		req: AuthenticatedRequest<{
+			projectId: string;
+			agentId: string;
+			threadId: string;
+			promptId: string;
+		}>,
+	) {
+		await this.requireProductionChat(req.params.agentId, req.params.projectId);
+		const { threadId, promptId } = req.params;
+		return { ok: Container.get(AgentDelayedPromptService).cancel(threadId, req.user.id, promptId) };
 	}
 
 	@Patch('/:agentId/n8n-chat/:threadId/queue/:queueId')

@@ -1429,3 +1429,39 @@ export const createAgentShare = async (
 	dto: CreateAgentShareDto,
 ): Promise<AgentShareResponse> =>
 	await makeRestApiRequest(context, 'POST', `/projects/${projectId}/agents/v2/shares`, dto);
+
+export interface AgentPlannedPrompt {
+	id: string;
+	label: string;
+	prompt: string;
+	dueAt: string;
+}
+
+/** The prompts that the agent plans to send into a conversation later. */
+export const getPlannedPrompts = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	threadId: string,
+): Promise<AgentPlannedPrompt[]> => {
+	const { prompts } = await makeRestApiRequest<{ prompts: AgentPlannedPrompt[] }>(
+		context,
+		'GET',
+		`${agentChatPath(projectId, agentId, 'n8n-chat')}/${encodeURIComponent(threadId)}/delayed-prompts`,
+	);
+	return prompts;
+};
+
+export const deletePlannedPrompt = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	threadId: string,
+	promptId: string,
+): Promise<void> => {
+	await makeRestApiRequest(
+		context,
+		'DELETE',
+		`${agentChatPath(projectId, agentId, 'n8n-chat')}/${encodeURIComponent(threadId)}/delayed-prompts/${encodeURIComponent(promptId)}`,
+	);
+};

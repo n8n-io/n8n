@@ -129,6 +129,7 @@ import {
 	createMarkSessionFailedTool,
 	MARK_SESSION_FAILED_TOOL_NAME,
 } from './tools/mark-session-failed.tool';
+import { createSchedulePromptTool, SCHEDULE_PROMPT_TOOL_NAME } from './tools/schedule-prompt.tool';
 import {
 	createReadBinaryDataTool,
 	READ_BINARY_DATA_TOOL_NAME,
@@ -330,6 +331,7 @@ function harnessEagerToolNames(params: RuntimeDependencies): string[] {
 		...CORE_WORKSPACE_TOOL_NAMES,
 		'load_skill',
 		MARK_SESSION_FAILED_TOOL_NAME,
+		SCHEDULE_PROMPT_TOOL_NAME,
 		DELEGATE_SUB_AGENT_TOOL_NAME,
 		WRITE_TODOS_TOOL_NAME,
 		READ_BINARY_DATA_TOOL_NAME,
@@ -1817,6 +1819,7 @@ export class AgentRuntimeReconstructionService {
 			this.attachWriteTodosTool(agent, agentId);
 		}
 		agent.tool(createMarkSessionFailedTool());
+		agent.tool(createSchedulePromptTool({ agentId, projectId }));
 		if (!backgroundTasksEnabled) return;
 		// Append updates as context cues instead of volatile system instructions so the
 		// conversation prompt cache stays valid when background jobs settle mid-turn.

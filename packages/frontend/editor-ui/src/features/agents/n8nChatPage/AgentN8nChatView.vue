@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, provide, ref, watch } from 'vue';
+import { useWindowSize } from '@vueuse/core';
 import { RouterLink, useRouter } from 'vue-router';
 import type { AgentN8nChatAgentDetails } from '@n8n/api-types';
 import { N8nEmptyState, N8nIcon, N8nSpinner, N8nText } from '@n8n/design-system';
@@ -18,6 +19,7 @@ import { useAgentPermissions } from '../composables/useAgentPermissions';
 import { useAgentProjectBreadcrumb } from '../composables/useAgentProjectBreadcrumb';
 import { isNotFoundError } from '../utils/errors';
 import AgentChatPanel from '../components/AgentChatPanel.vue';
+import AgentPlannedPrompts from '../components/AgentPlannedPrompts.vue';
 import { AGENT_SUB_AGENT_NAMES_KEY } from '../components/agentChatInjectionKeys';
 import AgentPersonalisationIcon from '../components/AgentPersonalisationIcon.vue';
 import N8nChatPageLayout from './components/N8nChatPageLayout.vue';
@@ -31,6 +33,9 @@ import { firstMessageTitle } from '@/features/ai/instanceAi/instanceAi.threadRun
 const props = defineProps<{ agentId: string; agentThreadId?: string }>();
 
 const router = useRouter();
+const { width: windowWidth } = useWindowSize();
+// Wide screens only, so the box never covers a narrow chat.
+const showPlannedPrompts = computed(() => windowWidth.value >= 1100 && !!continueSessionId.value);
 const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
@@ -268,10 +273,24 @@ const agentPageRoute = computed(() => {
 				</div>
 			</template>
 		</AgentChatPanel>
+		<div v-if="agent && showPlannedPrompts" :class="$style.plannedPrompts">
+			<AgentPlannedPrompts
+				:project-id="projectId"
+				:agent-id="agentId"
+				:thread-id="continueSessionId!"
+			/>
+		</div>
 	</N8nChatPageLayout>
 </template>
 
 <style lang="scss" module>
+.plannedPrompts {
+	position: fixed;
+	top: var(--spacing--3xl);
+	right: var(--spacing--md);
+	z-index: 3;
+}
+
 .centered {
 	flex: 1;
 	display: flex;
