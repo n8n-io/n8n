@@ -9,6 +9,7 @@ type CallerPolicy = z.infer<typeof callerPolicySchema>;
 
 export type LeasedTriggerNodeEntry = { nodeType: string; minVersion: number };
 
+/** Parses the leased trigger selector syntax: comma-separated `<nodeType>@<minVersion>` entries. */
 const leasedTriggerNodeTypesSchema = z
 	.string()
 	.transform((value, ctx): LeasedTriggerNodeEntry[] => {
