@@ -421,7 +421,7 @@ export class AppWorkflowAdapter extends AppWorkflowPort {
 		if (runStatus !== 'error') return failure;
 		// The raw error can name hosts, tables, and credentials of a private workflow.
 		const rawError = data?.resultData?.error?.message;
-		const failedNode = nodes.find((node) => node.name === data?.resultData.lastNodeExecuted);
+		const failedNode = nodes.find((node) => node.name === data?.resultData?.lastNodeExecuted);
 		const error =
 			failedNode?.type === STOP_AND_ERROR_NODE_TYPE && rawError
 				? rawError
