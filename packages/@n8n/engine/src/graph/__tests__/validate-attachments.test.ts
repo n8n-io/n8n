@@ -109,6 +109,28 @@ describe('validateExecutableGraph with attachments', () => {
 	});
 
 	it.each([
+		{
+			name: 'the same accepted kind into two input indices',
+			second: { from: 'calc', to: 'agent', kind: 'ai_tool', inputIndex: 1 },
+			nodes: undefined,
+		},
+		{
+			name: 'two accepted kinds',
+			second: { from: 'calc', to: 'agent', kind: 'ai_other', inputIndex: 0 },
+			nodes: agentGraph().nodes.map((node) =>
+				node.id === 'agent' ? { ...node, actionTargetKinds: ['ai_tool', 'ai_other'] } : node,
+			),
+		},
+	])('rejects two attachments between the same two nodes through $name', ({ second, nodes }) => {
+		const graph = agentGraph({ nodes, attachments: [...agentGraph().attachments!, second] });
+
+		expect(() => validateExecutableGraph(graph)).toThrow(GraphValidationError);
+		expect(() => validateExecutableGraph(graph)).toThrow(
+			'Attached node "Calculator tool" attaches to "AI Agent" more than once through a kind that "AI Agent" accepts as an action target',
+		);
+	});
+
+	it.each([
 		{ name: 'into', edge: { from: 'agent', to: 'calc', outputIndex: 0, inputIndex: 0 } },
 		{ name: 'out of', edge: { from: 'calc', to: 'respond', outputIndex: 0, inputIndex: 1 } },
 	])('rejects an edge $name an attached node', ({ edge }) => {

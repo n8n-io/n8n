@@ -66,15 +66,14 @@ describe('resolveActionTargetPath', () => {
 		expect(resolveActionTargetPath(agentGraph({ nodes }), 'agent', 'calc')).toBeNull();
 	});
 
-	it('takes the first allowed kind when an attached node attaches to one node through two', () => {
+	it('skips an attachment of a kind the node does not accept between the same two nodes', () => {
 		const graph = withAttachments([
 			{ from: 'calc', to: 'agent', kind: 'ai_languageModel', inputIndex: 0 },
-			{ from: 'calc', to: 'agent', kind: 'ai_tool', inputIndex: 1 },
 			{ from: 'calc', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
 		]);
 
 		expect(resolveActionTargetPath(graph, 'agent', 'calc')?.hops).toEqual([
-			{ from: 'calc', to: 'agent', kind: 'ai_tool', inputIndex: 1 },
+			{ from: 'calc', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
 		]);
 	});
 
