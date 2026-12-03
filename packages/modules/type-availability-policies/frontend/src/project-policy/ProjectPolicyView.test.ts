@@ -538,6 +538,16 @@ describe('ProjectPolicyView', () => {
 		});
 	});
 
+	it('cancels the open review and each review that still loads when the admin leaves', async () => {
+		const { findByText, unmount } = renderPage();
+		await findByText('Slack');
+		const cancelAll = vi.spyOn(useRestrictReviewStore(), 'cancelAll');
+
+		unmount();
+
+		expect(cancelAll).toHaveBeenCalledTimes(1);
+	});
+
 	describe('Nodes tab', () => {
 		it('lists each node type with its access and who sets it', async () => {
 			const { findByText, getByTestId } = renderPage();
@@ -733,6 +743,26 @@ describe('ProjectPolicyView', () => {
 			expect(review.request).toBeNull();
 			expect(screen.queryByTestId('restrict-review-dialog')).not.toBeInTheDocument();
 			await waitFor(() => expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Allowed'));
+			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
+		});
+
+		it('drops a restriction whose counts still load when the admin picks Allowed', async () => {
+			const counts = createDeferredPromise<Record<string, unknown>>();
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack Trigger');
+			await waitFor(() => expect(mocks.fetchProjectTypeUsage).toHaveBeenCalled());
+			mocks.fetchProjectTypeUsage.mockReturnValue(counts.promise);
+			await pickAccess(getByTestId, 'Restricted', SLACK_TRIGGER);
+			const review = useRestrictReviewStore();
+			expect(review.isChecking('node', SLACK_TRIGGER)).toBe(true);
+
+			await pickAccess(getByTestId, 'Allowed', SLACK_TRIGGER);
+			expect(review.isChecking('node', SLACK_TRIGGER)).toBe(false);
+			counts.resolve({});
+
+			// The dropped review settles after the counts answer, so the test waits for that turn.
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(accessCell(getByTestId, SLACK_TRIGGER)).toHaveTextContent('Allowed');
 			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
 		});
 
