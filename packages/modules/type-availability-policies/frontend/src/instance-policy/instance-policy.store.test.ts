@@ -236,7 +236,12 @@ describe('useInstancePolicyStore', () => {
 
 			const result = await store.setAccess('node', DENY_SLACK_CHANGE);
 
-			expect(result).toEqual({ status: 'saved', warnings: [], accessError: new Error('offline') });
+			expect(result).toEqual({
+				status: 'saved',
+				version: 4,
+				warnings: [],
+				accessError: new Error('offline'),
+			});
 			expect(store.typeAccess.node?.version).toBe(3);
 			expect(store.policies.node?.version).toBe(4);
 		});
@@ -304,7 +309,7 @@ describe('useInstancePolicyStore', () => {
 			await store.setAccess('node', ALLOW_SLACK_CHANGE);
 			firstRead.reject(new Error('offline'));
 
-			expect(await first).toEqual({ status: 'saved', warnings: [] });
+			expect(await first).toEqual({ status: 'saved', version: 4, warnings: [] });
 			expect(store.typeAccess.node?.version).toBe(5);
 		});
 
@@ -488,6 +493,7 @@ describe('useInstancePolicyStore', () => {
 			});
 			expect(result).toEqual({
 				status: 'saved',
+				version: 4,
 				warnings: [{ kind: 'notLoaded', ruleId: 'deny-slack' }],
 			});
 			expect(store.policies.node?.version).toBe(4);

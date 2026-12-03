@@ -4,17 +4,17 @@ import { fireEvent, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect } from 'vitest';
 
-import InstancePolicyTable, { type InstancePolicyTableRow } from './InstancePolicyTable.vue';
+import TypeAccessTable, { type TypeAccessTableRow } from './TypeAccessTable.vue';
 import { findPopupItem, MENU_ITEM, OPTION, popupLabels } from '../__tests__/popups';
 import { accessFilter, rowCheckbox } from '../__tests__/table';
 
 const row = (
 	name: string,
 	displayName: string,
-	access: InstancePolicyTableRow['access'] = 'allow',
+	access: TypeAccessTableRow['access'] = 'allow',
 	editable = true,
-	usage: InstancePolicyTableRow['usage'] = null,
-): InstancePolicyTableRow => ({
+	usage: TypeAccessTableRow['usage'] = null,
+): TypeAccessTableRow => ({
 	name,
 	displayName,
 	access,
@@ -46,9 +46,9 @@ const TWO_PAGES = [
 	row('restricted', 'Restricted type', 'deny'),
 ];
 
-const renderTable = createComponentRenderer(InstancePolicyTable);
+const renderTable = createComponentRenderer(TypeAccessTable);
 
-const setup = (rows = ROWS, props: { showSource?: boolean } = {}) =>
+const setup = (rows = ROWS, props: Partial<InstanceType<typeof TypeAccessTable>['$props']> = {}) =>
 	renderTable({
 		pinia: createTestingPinia(),
 		props: {
@@ -59,6 +59,11 @@ const setup = (rows = ROWS, props: { showSource?: boolean } = {}) =>
 			...props,
 		},
 	});
+
+const rowOf = (getByTestId: (id: string) => HTMLElement, displayName: string) =>
+	within(getByTestId('instance-policy-table'))
+		.getAllByRole('row')
+		.find((tableRow) => tableRow.textContent?.includes(displayName))!;
 
 const accessTrigger = (getByTestId: (id: string) => HTMLElement, name: string) =>
 	getByTestId(`instance-policy-access-${name}`);
@@ -71,7 +76,7 @@ const rowNames = (container: HTMLElement) =>
 		tableRow.cells[1]?.textContent?.trim(),
 	);
 
-describe('InstancePolicyTable source filter', () => {
+describe('TypeAccessTable source filter', () => {
 	const COMMUNITY_ROWS = [
 		row('n8n-nodes-base.slack', 'Slack'),
 		{ ...row('n8n-nodes-mcp.mcpClient', 'MCP Client', 'deny'), community: { installed: true } },
@@ -79,7 +84,7 @@ describe('InstancePolicyTable source filter', () => {
 			...row('n8n-nodes-browserless.browserless', 'Browserless', 'deny'),
 			community: { installed: false, displayName: 'Browserless' },
 		},
-	] satisfies InstancePolicyTableRow[];
+	] satisfies TypeAccessTableRow[];
 
 	const setupSource = (showSource = true) => setup(COMMUNITY_ROWS, { showSource });
 
@@ -162,7 +167,7 @@ describe('InstancePolicyTable source filter', () => {
 	});
 });
 
-describe('InstancePolicyTable', () => {
+describe('TypeAccessTable', () => {
 	it('lists the rows sorted by name', () => {
 		const { getByTestId } = setup();
 
@@ -472,12 +477,10 @@ describe('InstancePolicyTable', () => {
 
 	it('asks for the details of a row when the admin clicks the row', async () => {
 		const { getByTestId, emitted } = setup();
-		const airtableRow = within(getByTestId('instance-policy-table'))
-			.getAllByRole('row')
-			.find((tableRow) => tableRow.textContent?.includes('Airtable API'));
+		const airtableRow = rowOf(getByTestId, 'Airtable API');
 
 		// A usage cell, which has no control of its own.
-		await userEvent.click(airtableRow!.querySelectorAll('td')[3]);
+		await userEvent.click(airtableRow.querySelectorAll('td')[3]);
 
 		expect(emitted('open')).toEqual([['airtableApi']]);
 	});
@@ -867,6 +870,47 @@ describe('InstancePolicyTable', () => {
 			await rerender({ rows: [row('bitlyApi', 'Bitly API', 'delegate', false), ...ROWS.slice(1)] });
 
 			expect(queryByTestId('selected-items-info')).not.toBeInTheDocument();
+		});
+	});
+
+	describe('switching parts off', () => {
+		it('shows no checkboxes, select-all button or selection bar when it is not selectable', () => {
+			// A selected name would show the bar, so the bar must be hidden by the prop.
+			const { queryByRole, queryByTestId } = setup(ROWS, {
+				selectable: false,
+				selection: ['bitlyApi'],
+			});
+
+			expect(queryByRole('checkbox')).not.toBeInTheDocument();
+			expect(queryByTestId('instance-policy-select-all')).not.toBeInTheDocument();
+			expect(queryByTestId('selected-items-info')).not.toBeInTheDocument();
+		});
+
+		it('shows no usage columns when showUsage is false', () => {
+			const { getAllByRole, queryByRole } = setup(ROWS, { showUsage: false });
+
+			// The select column, Name and Access.
+			expect(getAllByRole('columnheader')).toHaveLength(3);
+			for (const title of ['Projects', 'Uses', 'Workflows', 'Active workflows']) {
+				expect(queryByRole('columnheader', { name: title })).not.toBeInTheDocument();
+			}
+		});
+
+		it('shows the name as text that only code can focus when it is not openable', async () => {
+			const { getByTestId, queryByTestId, emitted } = setup(ROWS, { openable: false });
+			const airtableRow = rowOf(getByTestId, 'Airtable API');
+			const name = airtableRow.querySelector<HTMLElement>('[data-type-name="airtableApi"]')!;
+
+			expect(queryByTestId('instance-policy-open-airtableApi')).not.toBeInTheDocument();
+			expect(name.tagName).toBe('DIV');
+			expect(name).toHaveAttribute('tabindex', '-1');
+			name.focus();
+			expect(name).toHaveFocus();
+
+			await userEvent.click(name);
+			// A usage cell: it would open the type if the table were openable.
+			await userEvent.click(airtableRow.querySelectorAll('td')[3]);
+			expect(emitted('open')).toBeUndefined();
 		});
 	});
 });
