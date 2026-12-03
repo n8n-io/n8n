@@ -69,6 +69,7 @@ export class ServiceAccountManagementService {
 		this.eventService.emit('service-account-created', {
 			user: actor,
 			serviceAccountId,
+			serviceAccountName: name,
 			role: role.slug,
 			clientId,
 			loginId: loginIdOf(ctx),

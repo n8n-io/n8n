@@ -1369,6 +1369,7 @@ describe('LogStreamingEventRelay', () => {
 					role: { slug: 'global:admin' },
 				},
 				serviceAccountId: 'sa-1',
+				serviceAccountName: 'Deploy bot',
 				role: 'global:member',
 				clientId: 'client-1',
 			});
@@ -1382,6 +1383,7 @@ describe('LogStreamingEventRelay', () => {
 					_lastName: 'Doe',
 					globalRole: 'global:admin',
 					serviceAccountId: 'sa-1',
+					serviceAccountName: 'Deploy bot',
 					role: 'global:member',
 					clientId: 'client-1',
 				},
