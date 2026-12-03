@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+	N8nAnimatedHeight,
 	N8nButton,
 	N8nDialog,
 	N8nDialogBody,
@@ -10,7 +11,6 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 
-import AnimatedHeight from './AnimatedHeight.vue';
 import NodeActionsSection from './NodeActionsSection.vue';
 import TypeAccessSection from './TypeAccessSection.vue';
 import { focusDialogContent } from './focusDialogContent';
@@ -87,7 +87,7 @@ const activeTab = ref(ACTIONS_TAB);
 
 			<N8nTabs v-model="activeTab" :class="$style.tabs" :options="tabs">
 				<template #content>
-					<AnimatedHeight>
+					<N8nAnimatedHeight>
 						<NodeActionsSection
 							v-if="typesLoaded && activeTab === ACTIONS_TAB"
 							:groups="actionGroups"
@@ -142,7 +142,7 @@ const activeTab = ref(ACTIONS_TAB);
 								/>
 							</template>
 						</template>
-					</AnimatedHeight>
+					</N8nAnimatedHeight>
 				</template>
 			</N8nTabs>
 		</N8nDialogBody>
