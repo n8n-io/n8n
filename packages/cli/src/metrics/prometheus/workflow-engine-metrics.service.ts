@@ -12,9 +12,7 @@ import { DatabaseMetricQueryService } from './database-metric-query.service';
 
 /**
  * Counts workflows by engine, so a rollout of engine v2 can be followed per
- * instance. Only a main with the `engine-v2` module active exports the gauges, so
- * the other processes never run the query. Cached with the same interval as the
- * active workflow count.
+ * instance. Only a main with the `engine-v2` module active exports the gauges.
  *
  * Two gauges, not one with a scope label: the active workflows are a subset of
  * all workflows, so a sum over such a label would count them twice.

@@ -35,7 +35,7 @@ describe('WorkflowRepository', () => {
 			await activate(await createWorkflow({ settings: { engineType: 'v2' } }), {
 				engineType: 'v2',
 			});
-			// A version saved before history stored the engine runs on v1, whatever the draft says.
+			// An old version without a stored engine runs on v1, whatever the draft says.
 			await activate(await createWorkflow({ settings: { engineType: 'v2' } }), {});
 
 			const counts = await repository.getCountByEngine();

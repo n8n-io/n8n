@@ -57,7 +57,7 @@ export type WorkflowIdsQuery = { query: string; parameters: Record<string, unkno
 
 export type WorkflowCountByEngine = Record<'total' | 'active', Record<WorkflowEngineType, number>>;
 
-/** Aggregates come back as strings on Postgres, where `COUNT` and `SUM` are bigint. */
+/** Postgres returns `COUNT` and `SUM` as strings. */
 type WorkflowCountRow = Record<'total' | 'totalV2' | 'active' | 'activeV2', number | string>;
 
 // oxlint-disable-next-line typescript/no-deprecated - Waiting for debt to be payed
@@ -376,7 +376,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	 * engine that production runs use. A missing engine counts as `v1`.
 	 */
 	async getCountByEngine(): Promise<WorkflowCountByEngine> {
-		// One pass over the workflow table. `SUM` is NULL on an empty table, hence the COALESCE.
+		// `SUM` is NULL on an empty table.
 		const v2Count = (field: string) =>
 			`COALESCE(SUM(CASE WHEN ${this.settingsTextValue(field, 'engineType')} = 'v2' THEN 1 ELSE 0 END), 0)`;
 

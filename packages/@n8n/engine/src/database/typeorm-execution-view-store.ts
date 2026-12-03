@@ -114,7 +114,7 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 	}
 
 	async countLiveExecutions(): Promise<Record<LiveExecutionStatus, number>> {
-		// Served by the index on `status`. Postgres returns the count as a string.
+		// Served by the index on `status`.
 		const rows: Array<{ status: LiveExecutionStatus; count: string }> = await this.executions
 			.createQueryBuilder('execution')
 			.select('execution.status', 'status')

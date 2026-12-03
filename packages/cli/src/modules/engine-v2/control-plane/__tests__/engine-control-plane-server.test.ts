@@ -451,7 +451,6 @@ describe('EngineControlPlaneServer', () => {
 			baseUrl = `http://127.0.0.1:${server.port}`;
 		});
 
-		/** How many requests the histogram saw under the given labels. */
 		const requestCount = async (path: string, statusCode: number | string) => {
 			const { values } = await registry.getSingleMetric(metricName)!.get();
 			return values.find(
@@ -530,7 +529,6 @@ describe('EngineControlPlaneServer', () => {
 
 		it('removes its series when it fails to bind, so a retry can register them again', async () => {
 			const other = new Registry();
-			// The running server holds the port, so this one cannot bind.
 			const failing = createServer(mtlsFrom(), engineConfig({ controlPlanePort: server.port }));
 
 			await expect(failing.start({ metricsRegistry: other })).rejects.toThrow('EADDRINUSE');

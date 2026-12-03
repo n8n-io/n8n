@@ -13,10 +13,9 @@ export interface EngineControlPlaneMetricsOptions {
 /** The path label of a request that matched no route, so an unknown path makes no series. */
 const UNMATCHED_PATH = 'unmatched';
 
-/** The status code label of a request whose connection closed before the answer. */
 const ABORTED = 'aborted';
 
-/** The path of the route that handled `req`. Express sets it once a route matches. */
+/** Express sets `req.route` once a route matches. */
 function routePath(req: Request): string {
 	const route: unknown = req.route;
 	if (typeof route === 'object' && route !== null && 'path' in route) {
@@ -34,9 +33,8 @@ export interface EngineControlPlaneMetrics {
 }
 
 /**
- * The control plane server's Prometheus series. Main's route metrics cover the
- * app of the REST API only, and the control plane app listens on its own port,
- * so it times its requests itself.
+ * Main's route metrics cover only main's own app. The control plane app listens
+ * on its own port, so it times its own requests.
  */
 export function createEngineControlPlaneMetrics({
 	registry,
@@ -45,7 +43,7 @@ export function createEngineControlPlaneMetrics({
 	const name = `${prefix}engine_control_plane_request_duration_seconds`;
 	const requestDuration = new Histogram({
 		name,
-		help: 'Time the control plane takes to answer one request from a data plane, by route and status code. The status code is `aborted` when the data plane closed the connection before the answer.',
+		help: 'Time the control plane takes to answer one request, by route and status code. The status code is `aborted` when the client closed the connection before the answer.',
 		labelNames: ['path', 'status_code'],
 		buckets: DURATION_BUCKETS_SECONDS,
 		registers: [registry],

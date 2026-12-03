@@ -26,13 +26,11 @@ const ENGINE_TIME_BUCKETS_SECONDS = [0.001, 0.0025, ...DURATION_BUCKETS_SECONDS]
 const FINISHED_STATUSES = ['completed', 'failed', 'cancelled'] as const;
 
 /**
- * Longest wait for one read on a scrape. Prometheus scrapes every series in one
- * call, so a read that hangs, as an LLEN does while Redis is unreachable,
- * would take every other series with it.
+ * Prometheus scrapes every series in one call, so a read that hangs, as an LLEN
+ * does while Redis is unreachable, would take every other series with it.
  */
 const SCRAPE_READ_TIMEOUT_MS = 1000;
 
-/** What `read` returns, or `undefined` when it fails or takes too long. */
 async function readOnScrape<T>(read: () => Promise<T>): Promise<T | undefined> {
 	let timer: NodeJS.Timeout | undefined;
 	const timeout = new Promise<undefined>((resolve) => {
@@ -48,9 +46,8 @@ async function readOnScrape<T>(read: () => Promise<T>): Promise<T | undefined> {
 }
 
 /**
- * Returns a reader that runs `read` one call at a time. A caller that arrives
- * while a read runs waits for that read. A scrape that times out leaves its
- * read running, so without this every later scrape would start one more.
+ * A scrape that times out leaves its read running. Without this, every later
+ * scrape would start one more.
  */
 function shareInFlight<T>(read: () => Promise<T>): () => Promise<T> {
 	let pending: Promise<T> | undefined;
@@ -230,11 +227,10 @@ export function createEngineMetrics({
 
 		/**
 		 * Returns stores whose execution store counts each execution it ends, and
-		 * registers a gauge that reads the live executions from the view store on
-		 * every scrape. Only the write that wins
-		 * the compare-and-set returns a result, so every finished execution counts
-		 * once. It relies on the `ExecutionStore` contract that only
-		 * `finishExecution` and `cancelExecution` end an execution.
+		 * registers the gauge of live executions. Only the write that wins the
+		 * compare-and-set returns a result, so every finished execution counts once.
+		 * It relies on the `ExecutionStore` contract that only `finishExecution` and
+		 * `cancelExecution` end an execution.
 		 */
 		wrapStores(stores: EngineStores): EngineStores {
 			const store = stores.executionStore;
