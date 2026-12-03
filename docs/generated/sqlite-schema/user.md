@@ -492,6 +492,7 @@ erDiagram
 }
 "oauth_access_tokens" {
   varchar clientId FK
+  VARCHAR resource
   varchar token PK
   varchar userId FK
 }

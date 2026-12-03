@@ -42,6 +42,9 @@ export class McpServersModule implements ModuleInterface {
 
 	async entities() {
 		const { McpServer } = await import('./database/entities/mcp-server.entity.js');
+		const { McpServerReservedSlug } = await import(
+			'./database/entities/mcp-server-reserved-slug.entity.js'
+		);
 		const { McpServerTool } = await import('./database/entities/mcp-server-tool.entity.js');
 		const { McpServerToolCall } = await import(
 			'./database/entities/mcp-server-tool-call.entity.js'
@@ -50,6 +53,13 @@ export class McpServersModule implements ModuleInterface {
 			'./database/entities/mcp-server-connection.entity.js'
 		);
 		const { McpServerBlock } = await import('./database/entities/mcp-server-block.entity.js');
-		return [McpServer, McpServerTool, McpServerToolCall, McpServerConnection, McpServerBlock];
+		return [
+			McpServer,
+			McpServerReservedSlug,
+			McpServerTool,
+			McpServerToolCall,
+			McpServerConnection,
+			McpServerBlock,
+		];
 	}
 }
