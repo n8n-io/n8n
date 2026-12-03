@@ -2,10 +2,11 @@ import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { N8nIcon } from '@n8n/design-system';
-import type { CommandGroup, CommandBarItem } from '../types';
+import type { CommandGroup, CommandBarItem, CommandBarSearchRequest } from '../types';
 import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
 import { INSTANCE_AI_VIEW, INSTANCE_AI_THREAD_VIEW } from '@/features/ai/instanceAi/constants';
 import { useInstanceAiAvailable } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
+import { paginate, rankItems } from '../commandBar.utils';
 
 const NAME_KEYWORDS = [
 	'assistant',
@@ -21,27 +22,31 @@ export function useInstanceAiCommands(): CommandGroup {
 	const i18n = useI18n();
 	const router = useRouter();
 	const instanceAiStore = useInstanceAiStore();
-	const isInstanceAiCommandsVisible = useInstanceAiAvailable();
+	const isInstanceAiAvailable = useInstanceAiAvailable();
 
-	const openThreadCommands = computed<CommandBarItem[]>(() =>
-		instanceAiStore.threads.map((thread) => ({
-			id: thread.id,
-			title: thread.title,
-			section: i18n.baseText('commandBar.instanceAi.openThread'),
-			keywords: [...NAME_KEYWORDS, thread.title],
-			handler: () => {
-				void router.push({ name: INSTANCE_AI_THREAD_VIEW, params: { threadId: thread.id } });
-			},
-		})),
+	// shortcut: lists only the threads the store loads (the 100 most recent),
+	// switch to the thread history endpoint if users need to find older threads.
+	const threadItems = computed<CommandBarItem[]>(() =>
+		instanceAiStore.threads.map(
+			(thread): CommandBarItem => ({
+				id: thread.id,
+				title: thread.title,
+				icon: { type: 'icon', value: 'message-square' },
+				timestamp: thread.updatedAt,
+				handler: () => {
+					void router.push({ name: INSTANCE_AI_THREAD_VIEW, params: { threadId: thread.id } });
+				},
+			}),
+		),
 	);
 
 	const commands = computed<CommandBarItem[]>(() => {
-		if (!isInstanceAiCommandsVisible.value) return [];
+		if (!isInstanceAiAvailable.value) return [];
 
 		return [
 			{
-				id: 'instance-ai-open',
-				title: i18n.baseText('commandBar.instanceAi.open'),
+				id: 'instance-ai-new-thread',
+				title: i18n.baseText('commandBar.instanceAi.newChat'),
 				section: i18n.baseText('commandBar.sections.instanceAi'),
 				handler: () => {
 					void router.push({ name: INSTANCE_AI_VIEW });
@@ -50,40 +55,23 @@ export function useInstanceAiCommands(): CommandGroup {
 					component: N8nIcon,
 					props: { icon: 'n8n-assistant' },
 				},
-				keywords: [...NAME_KEYWORDS, 'open', 'view'],
-			},
-			{
-				id: 'instance-ai-new-thread',
-				title: i18n.baseText('commandBar.instanceAi.newThread'),
-				section: i18n.baseText('commandBar.sections.instanceAi'),
-				handler: () => {
-					void router.push({ name: INSTANCE_AI_VIEW });
-				},
-				icon: {
-					component: N8nIcon,
-					props: { icon: 'plus' },
-				},
-				keywords: [...NAME_KEYWORDS, 'new', 'conversation', 'thread', 'chat'],
-			},
-			{
-				id: 'instance-ai-open-thread',
-				title: i18n.baseText('commandBar.instanceAi.openThread'),
-				section: i18n.baseText('commandBar.sections.instanceAi'),
-				placeholder: i18n.baseText('commandBar.instanceAi.openThread.searchPlaceholder'),
-				children: openThreadCommands.value,
-				icon: {
-					component: N8nIcon,
-					props: { icon: 'message-square', color: 'text-light' },
-				},
-				keywords: [...NAME_KEYWORDS, 'open', 'conversation', 'thread', 'chat'],
+				keywords: [...NAME_KEYWORDS, 'open', 'view', 'new', 'conversation', 'thread'],
 			},
 		];
 	});
 
 	return {
 		commands,
+		source: {
+			id: 'assistant',
+			title: i18n.baseText('commandBar.sections.instanceAi'),
+			isRemote: false,
+			isAvailable: () => isInstanceAiAvailable.value,
+			search: ({ query, offset, limit }: CommandBarSearchRequest) =>
+				paginate(rankItems(threadItems.value, query), { offset, limit }),
+		},
 		async initialize() {
-			if (isInstanceAiCommandsVisible.value) {
+			if (isInstanceAiAvailable.value) {
 				await instanceAiStore.loadThreads();
 			}
 		},
