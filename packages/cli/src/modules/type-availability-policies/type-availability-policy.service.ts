@@ -1255,6 +1255,7 @@ export class TypeAvailabilityPolicyService {
 		)(instance, project);
 		const policedType = policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials);
 		const resolvePackage = packageResolverFor(kind, this.loadNodesAndCredentials);
+		const readInstanceAccess = this.instanceAccessReader(kind);
 
 		return {
 			instanceVersion: instance.version,
@@ -1266,6 +1267,7 @@ export class TypeAvailabilityPolicyService {
 				matchedRuleId,
 				optInAvailable,
 				blockedAllow: isProjectAllowBlocked(instance, project, policedType(name), resolvePackage),
+				instanceAccess: readInstanceAccess(instance, name).access,
 			})),
 		};
 	}

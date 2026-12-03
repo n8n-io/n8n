@@ -6,7 +6,11 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed } from 'vue';
 
-import { useRestrictReviewStore, type BulkRestrictReviewRequest } from './restrict-review.store';
+import {
+	useRestrictReviewStore,
+	type BulkRestrictReviewRequest,
+	type ReviewedAccess,
+} from './restrict-review.store';
 import type { RestrictedTypeKind } from '../../type-availability-policies.constants';
 import { TELEMETRY_POLICY_KIND } from '../../type-availability-policies.telemetry';
 
@@ -29,7 +33,7 @@ const review = useRestrictReviewStore();
 
 type DescriptionKeys = { known: BaseTextKey; unknown: BaseTextKey };
 
-const DESCRIPTION_KEY: Record<
+const RESTRICT_DESCRIPTION_KEY: Record<
 	NodeTypeAvailabilityScope,
 	Record<RestrictedTypeKind, DescriptionKeys>
 > = {
@@ -55,14 +59,16 @@ const DESCRIPTION_KEY: Record<
 	},
 };
 
-const BULK_TITLE_KEY: Record<RestrictedTypeKind, BaseTextKey> = {
-	node: 'typeAvailabilityPolicies.restrictReview.bulk.title.node',
-	credential: 'typeAvailabilityPolicies.restrictReview.bulk.title.credential',
-};
-
-const BULK_DESCRIPTION_KEY: Record<RestrictedTypeKind, BaseTextKey> = {
-	node: 'typeAvailabilityPolicies.restrictReview.bulk.description.node',
-	credential: 'typeAvailabilityPolicies.restrictReview.bulk.description.credential',
+// Only the instance can leave a type to projects.
+const DELEGATE_DESCRIPTION_KEY: Record<RestrictedTypeKind, DescriptionKeys> = {
+	node: {
+		known: 'typeAvailabilityPolicies.restrictReview.delegate.description.node',
+		unknown: 'typeAvailabilityPolicies.restrictReview.delegate.descriptionUsageUnknown.node',
+	},
+	credential: {
+		known: 'typeAvailabilityPolicies.restrictReview.delegate.description.credential',
+		unknown: 'typeAvailabilityPolicies.restrictReview.delegate.descriptionUsageUnknown.credential',
+	},
 };
 
 const PROJECT_BULK_TITLE_KEY: Record<RestrictedTypeKind, BaseTextKey> = {
@@ -75,6 +81,46 @@ const CONSEQUENCE_KEY: Record<NodeTypeAvailabilityScope, BaseTextKey> = {
 	instance: 'typeAvailabilityPolicies.restrictReview.consequence',
 	project: 'typeAvailabilityPolicies.restrictReview.project.consequence',
 };
+
+type TitleKeys = {
+	title: BaseTextKey;
+	bulkTitle: Record<RestrictedTypeKind, BaseTextKey>;
+	bulkDescription: Record<RestrictedTypeKind, BaseTextKey>;
+	confirm: BaseTextKey;
+	bulkConfirm: BaseTextKey;
+};
+
+const TITLE_KEY: Record<ReviewedAccess, TitleKeys> = {
+	deny: {
+		title: 'typeAvailabilityPolicies.restrictReview.title',
+		bulkTitle: {
+			node: 'typeAvailabilityPolicies.restrictReview.bulk.title.node',
+			credential: 'typeAvailabilityPolicies.restrictReview.bulk.title.credential',
+		},
+		bulkDescription: {
+			node: 'typeAvailabilityPolicies.restrictReview.bulk.description.node',
+			credential: 'typeAvailabilityPolicies.restrictReview.bulk.description.credential',
+		},
+		confirm: 'typeAvailabilityPolicies.restrictReview.confirm',
+		bulkConfirm: 'typeAvailabilityPolicies.restrictReview.bulk.confirm',
+	},
+	delegate: {
+		title: 'typeAvailabilityPolicies.restrictReview.delegate.title',
+		bulkTitle: {
+			node: 'typeAvailabilityPolicies.restrictReview.delegate.bulk.title.node',
+			credential: 'typeAvailabilityPolicies.restrictReview.delegate.bulk.title.credential',
+		},
+		bulkDescription: {
+			node: 'typeAvailabilityPolicies.restrictReview.delegate.bulk.description.node',
+			credential: 'typeAvailabilityPolicies.restrictReview.delegate.bulk.description.credential',
+		},
+		confirm: 'typeAvailabilityPolicies.restrictReview.delegate.confirm',
+		bulkConfirm: 'typeAvailabilityPolicies.restrictReview.delegate.bulk.confirm',
+	},
+};
+
+const descriptionKeys = (access: ReviewedAccess, kind: RestrictedTypeKind) =>
+	access === 'delegate' ? DELEGATE_DESCRIPTION_KEY[kind] : RESTRICT_DESCRIPTION_KEY[scope][kind];
 
 const usesText = (usage: TypeUsage) =>
 	i18n.baseText('typeAvailabilityPolicies.restrictReview.uses', {
@@ -161,22 +207,22 @@ function projectBulkContent(bulk: BulkRestrictReviewRequest, known: number): Rev
 }
 
 /**
- * The review of a bulk restriction on the instance page. A type whose counts did not load gets its
+ * The review of a bulk change on the instance page. A type whose counts did not load gets its
  * own line, but it does not count as `used`.
  */
 function instanceBulkContent(bulk: BulkRestrictReviewRequest, used: number): ReviewContent {
 	return {
 		bulk: true,
-		title: i18n.baseText(BULK_TITLE_KEY[bulk.kind], {
+		title: i18n.baseText(TITLE_KEY[bulk.access].bulkTitle[bulk.kind], {
 			adjustToNumber: bulk.total,
 			interpolate: { count: String(bulk.total) },
 		}),
-		description: i18n.baseText(BULK_DESCRIPTION_KEY[bulk.kind], {
+		description: i18n.baseText(TITLE_KEY[bulk.access].bulkDescription[bulk.kind], {
 			adjustToNumber: used,
 			interpolate: { affected: String(used), total: String(bulk.total) },
 		}),
 		lines: bulkItemLines(bulk.items),
-		actionLabel: i18n.baseText('typeAvailabilityPolicies.restrictReview.bulk.confirm', {
+		actionLabel: i18n.baseText(TITLE_KEY[bulk.access].bulkConfirm, {
 			interpolate: { count: String(bulk.total) },
 		}),
 	};
@@ -194,14 +240,14 @@ const content = computed((): ReviewContent | null => {
 	if (!single) return null;
 	return {
 		bulk: false,
-		title: i18n.baseText('typeAvailabilityPolicies.restrictReview.title', {
+		title: i18n.baseText(TITLE_KEY[single.access].title, {
 			interpolate: { name: single.label },
 		}),
 		description: i18n.baseText(
-			DESCRIPTION_KEY[scope][single.kind][single.usage ? 'known' : 'unknown'],
+			descriptionKeys(single.access, single.kind)[single.usage ? 'known' : 'unknown'],
 		),
 		lines: single.usage ? [usesText(single.usage), activeText(single.usage)] : [],
-		actionLabel: i18n.baseText('typeAvailabilityPolicies.restrictReview.confirm'),
+		actionLabel: i18n.baseText(TITLE_KEY[single.access].confirm),
 	};
 });
 
@@ -214,6 +260,7 @@ function answer(confirmed: boolean) {
 			kind: TELEMETRY_POLICY_KIND[request.kind],
 			scope,
 			type_name: request.name,
+			access: request.access,
 			decision: confirmed ? 'confirm' : 'cancel',
 			use_count: request.usage?.uses ?? null,
 			workflow_count: request.usage?.workflows ?? null,

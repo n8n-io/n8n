@@ -51,19 +51,27 @@ export function usePolicyAccess(
 		);
 	}
 
-	/**
-	 * Gives every type in `typeNames` the same access in one write, so either all of them change or
-	 * none does. Tells the admin when the write did not save.
-	 */
+	/** Gives every type in `typeNames` the same access, as `setAccess` does. */
 	async function setAccessMany(
 		kind: RestrictedTypeKind,
 		typeNames: readonly string[],
 		action: TypeAccessChange['access'],
 	): Promise<PolicySaveResult> {
-		const result = await store.setAccess(
+		return await setAccess(
 			kind,
 			typeNames.map((type) => ({ type, access: action })),
 		);
+	}
+
+	/**
+	 * Saves the changes in one write, so either all of them apply or none does. Tells the admin when
+	 * the write did not save.
+	 */
+	async function setAccess(
+		kind: RestrictedTypeKind,
+		changes: readonly TypeAccessChange[],
+	): Promise<PolicySaveResult> {
+		const result = await store.setAccess(kind, changes);
 
 		if (result.status === 'changed') {
 			toast.showMessage({
@@ -97,5 +105,5 @@ export function usePolicyAccess(
 		return result;
 	}
 
-	return { load, loadAccess, setAccessMany };
+	return { load, loadAccess, setAccess, setAccessMany };
 }

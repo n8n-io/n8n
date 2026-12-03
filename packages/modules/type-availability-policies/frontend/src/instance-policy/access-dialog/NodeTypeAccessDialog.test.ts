@@ -592,6 +592,7 @@ describe('NodeTypeAccessDialog', () => {
 		await waitFor(() =>
 			expect(review.request).toEqual({
 				kind: 'node',
+				access: 'deny',
 				name: 'n8n-nodes-base.notion',
 				label: 'Notion',
 				usage: { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 },
