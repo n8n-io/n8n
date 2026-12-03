@@ -36,14 +36,16 @@ export function useWorkflowComboboxSearch<T>(options: WorkflowComboboxSearchOpti
 		loading.value = true;
 		try {
 			const next = await search(query, results.value);
-			// Ignore this response. A newer search started, or the field was cancelled.
+			// Ignore this response. The query changed, a newer search started, or the field was cancelled.
 			if (id !== requestId) return;
 			results.value = next;
 			loadedQuery = query;
 			searchTerm.value = query;
 		} catch (error) {
+			// A newer search replaced this one, or the field was cancelled. Do not report it.
+			if (id !== requestId) return;
 			// This query did not load. Restore the query of the list on screen so the same text can try again.
-			if (id === requestId && searchTerm.value === query) {
+			if (searchTerm.value === query) {
 				searchTerm.value = loadedQuery;
 			}
 			throw error;
@@ -65,6 +67,9 @@ export function useWorkflowComboboxSearch<T>(options: WorkflowComboboxSearchOpti
 		const query = toQuery(term, results.value);
 		if (query === searchTerm.value) return;
 		searchTerm.value = query;
+		// Drop the active request before the next load is scheduled.
+		// Its response must not replace the list for this query.
+		requestId += 1;
 		void debouncedLoad(query);
 	}
 

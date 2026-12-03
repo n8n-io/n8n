@@ -5,8 +5,9 @@ import userEvent from '@testing-library/user-event';
 import type { WorkflowHistory } from '@n8n/rest-api-client';
 import { mock } from 'vitest-mock-extended';
 import { createTestNode, createTestWorkflow } from '@/__tests__/mocks';
+import type { IWorkflowDb } from '@/Interface';
 import { createComponentRenderer } from '@/__tests__/render';
-import { getDropdownItems, mockedStore } from '@/__tests__/utils';
+import { getDropdownItems, getTooltip, hoverTooltipTrigger, mockedStore } from '@/__tests__/utils';
 import { TIME_SAVED_NODE_TYPE } from '@/app/constants';
 import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { usePostHog } from '@/app/stores/posthog.store';
@@ -253,6 +254,39 @@ describe('WorkflowSettings rows', () => {
 			expect(await getOptionLabels(row)).toEqual(['alpha alerts']);
 		});
 
+		it('shows that the error workflow search is running', async () => {
+			const rendered = await renderSettings();
+			const row = rendered.getByTestId('error-workflow');
+			const input = row.querySelector('input');
+			if (!(input instanceof HTMLInputElement)) {
+				throw new Error('Error workflow input was not found');
+			}
+
+			vi.useFakeTimers();
+			try {
+				let resolveSearch: (workflows: IWorkflowDb[]) => void = () => {};
+				context.workflowsListStore.searchWorkflows.mockImplementationOnce(
+					() =>
+						new Promise((resolve) => {
+							resolveSearch = resolve;
+						}),
+				);
+
+				setErrorWorkflowQuery(input, 'alpha');
+				await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.API.RESOURCE_SEARCH);
+				await flushPromises();
+
+				expect(within(row).getByRole('status', { name: 'Searching' })).toBeInTheDocument();
+
+				resolveSearch([createTestWorkflow({ id: 'wf-a', name: 'Alpha alerts' })]);
+				await flushPromises();
+
+				expect(within(row).queryByRole('status', { name: 'Searching' })).not.toBeInTheDocument();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
 		it('searches again when the same text is entered after a failed search', async () => {
 			const rendered = await renderSettings();
 			const input = rendered.getByTestId('error-workflow').querySelector('input');
@@ -274,8 +308,13 @@ describe('WorkflowSettings rows', () => {
 
 				setErrorWorkflowQuery(input, 'alpha');
 				await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.API.RESOURCE_SEARCH);
-				rejectSearch(new Error('offline'));
+				const searchError = new Error('offline');
+				rejectSearch(searchError);
 				await flushPromises();
+
+				expect(toast.showError).toHaveBeenCalledWith(searchError, 'Problem loading settings', {
+					message: 'The following error occurred loading the data:',
+				});
 
 				const callsAfterFailure = context.workflowsListStore.searchWorkflows.mock.calls.length;
 				context.workflowsListStore.searchWorkflows.mockResolvedValueOnce([
@@ -308,19 +347,43 @@ describe('WorkflowSettings rows', () => {
 			}
 		});
 
-		it('does not let the user pick a workflow that is not published', async () => {
+		it('warns about a workflow that is not published and does not select it', async () => {
 			context.workflowsListStore.searchWorkflows.mockResolvedValue([
 				createTestWorkflow({ id: 'wf-off', name: 'Draft handler', active: false }),
 				createTestWorkflow({ id: 'wf-on', name: 'Live handler', active: true }),
 			]);
 			const rendered = await renderSettings();
+			const row = rendered.getByTestId('error-workflow');
 
-			const options = Array.from(await getDropdownItems(rendered.getByTestId('error-workflow')));
+			const options = Array.from(await getDropdownItems(row));
 			const draft = options.find((option) => option.textContent?.includes('Draft handler'));
 			const live = options.find((option) => option.textContent?.includes('Live handler'));
+			if (!draft || !live) {
+				throw new Error('Expected both workflows in the error workflow list');
+			}
 
 			expect(draft).toHaveAttribute('data-disabled');
 			expect(live).not.toHaveAttribute('data-disabled');
+
+			const warning = within(draft).getByTestId('error-workflow-disabled');
+			expect(within(live).queryByTestId('error-workflow-disabled')).not.toBeInTheDocument();
+			await hoverTooltipTrigger(warning);
+			await waitFor(() => {
+				expect(getTooltip()).toHaveTextContent(
+					'Not published. Can be used for manual testing, but must be published before running in production.',
+				);
+			});
+
+			const input = within(row).getByRole('combobox');
+			await userEvent.click(draft);
+			expect(input).toHaveValue('');
+
+			// A click on the unpublished row leaves the menu open. Close it before the next open.
+			if (input.getAttribute('aria-expanded') === 'true') {
+				await userEvent.click(input);
+			}
+			await selectOption(row, 'Live handler');
+			expect(input).toHaveValue('Live handler');
 		});
 	});
 

@@ -711,6 +711,7 @@ type ErrorWorkflowChoice = {
 
 const {
 	results: errorWorkflows,
+	loading: errorWorkflowsLoading,
 	load: loadErrorWorkflows,
 	onSearchTerm: onErrorWorkflowSearch,
 	cancel: cancelErrorWorkflowSearch,
@@ -745,6 +746,11 @@ const {
 		)?.name;
 		// The closed field shows the selected name. That is not a search.
 		return !term || (selectedName !== undefined && term === selectedName) ? undefined : term;
+	},
+	onError(error) {
+		toast.showError(error, i18n.baseText('workflowSettings.showError.loadSettings.title'), {
+			message: i18n.baseText('workflowSettings.showError.loadSettings.message'),
+		});
 	},
 });
 
@@ -1278,6 +1284,7 @@ onBeforeUnmount(() => {
 								size="medium"
 								clearable
 								:items="errorWorkflowItems"
+								:loading="errorWorkflowsLoading"
 								:placeholder="i18n.baseText('workflowSettings.errorWorkflow.placeholder')"
 								ignore-filter
 								:disabled="readOnlyEnv || !workflowPermissions.update"
