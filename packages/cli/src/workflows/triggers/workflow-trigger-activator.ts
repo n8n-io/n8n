@@ -180,7 +180,7 @@ export class WorkflowTriggerActivator {
 	}
 
 	private isHandledByAsyncRegistrar(node: INode): boolean {
-		return this.asyncTriggerRegistrar?.handles(node.type) ?? false;
+		return this.asyncTriggerRegistrar?.handles(node) ?? false;
 	}
 
 	private splitAsyncTriggerNodes(nodes: INode[], nodeIds: Set<INode['id']>) {
@@ -302,7 +302,15 @@ export class WorkflowTriggerActivator {
 		);
 
 		if (this.asyncTriggerRegistrar && asyncNodes.length > 0) {
-			const registered = await this.asyncTriggerRegistrar.registeredNodeIds(workflow.id);
+			let registered = new Set<INode['id']>();
+			try {
+				registered = await this.asyncTriggerRegistrar.registeredNodeIds(workflow.id);
+			} catch (e) {
+				this.logger.warn(
+					'Could not read registered async triggers, so every handled trigger registers again',
+					{ workflowId: workflow.id, error: ensureError(e).message },
+				);
+			}
 			for (const node of asyncNodes) {
 				if (!registered.has(node.id)) unregistered.add(node.id);
 			}
@@ -476,8 +484,8 @@ export class WorkflowTriggerActivator {
 	 *   `externalTeardownFailures` for the caller to surface — retrying the
 	 *   operation forever would block the publication on a third party.
 	 *
-	 * An `AsyncTriggerRegistrar` teardown failure rejects in the same way as a
-	 * non-webhook one.
+	 * An `AsyncTriggerRegistrar` teardown failure other than a `UserError` rejects
+	 * deactivation for retry, like a non-webhook teardown failure.
 	 */
 	async deactivate(
 		dbWorkflow: WorkflowEntity,
@@ -508,7 +516,7 @@ export class WorkflowTriggerActivator {
 	 * `Workflow` can be built around these nodes. External webhook
 	 * deregistration needs the node type and is left behind, as an abandoned
 	 * teardown would be. Nodes that the `AsyncTriggerRegistrar` handles, matched
-	 * by type name alone, are deregistered there too.
+	 * by type and version alone, are deregistered there instead.
 	 */
 	async deregisterUnresolvableNodes(
 		workflowId: WorkflowId,
@@ -521,20 +529,22 @@ export class WorkflowTriggerActivator {
 			workflowId,
 			nodes.map((node) => node.name),
 		);
-		const asyncNodeIds = nodes
-			.filter((node) => this.isHandledByAsyncRegistrar(node))
-			.map((node) => node.id);
+		const asyncNodeIds = new Set(
+			nodes.filter((node) => this.isHandledByAsyncRegistrar(node)).map((node) => node.id),
+		);
 		// Settle every node before rethrowing: the caller releases the workflow
 		// lock on a throw, and a sibling still tearing down must not outlive it.
 		const results = await Promise.allSettled([
-			...nodes.map(
-				async (node) =>
-					await raceAbort(
-						this.nonWebhookTriggerRegistrar.deregister(workflowId, node.id, abort.onDetached),
-						abort,
-					),
-			),
-			this.deregisterAsyncTriggers(workflowId, asyncNodeIds, abort),
+			...nodes
+				.filter((node) => !asyncNodeIds.has(node.id))
+				.map(
+					async (node) =>
+						await raceAbort(
+							this.nonWebhookTriggerRegistrar.deregister(workflowId, node.id, abort.onDetached),
+							abort,
+						),
+				),
+			this.deregisterAsyncTriggers(workflowId, [...asyncNodeIds], abort),
 		]);
 		this.throwRejectedPhaseError(results);
 	}

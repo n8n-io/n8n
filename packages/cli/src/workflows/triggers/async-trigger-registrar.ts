@@ -2,7 +2,7 @@ import type { INode } from 'n8n-workflow';
 
 /** Registers and deregisters the trigger nodes of the types it handles, in place of the webhook and in-memory registrars. */
 export interface AsyncTriggerRegistrar {
-	handles(nodeType: string): boolean;
+	handles(node: Pick<INode, 'type' | 'typeVersion'>): boolean;
 	/** A rejection fails activation for every node in `nodes`. The registrar retries a failed registration itself. */
 	register(workflowId: string, nodes: INode[]): Promise<void>;
 	/** A rejection with a `UserError` abandons the nodes; any other rejection fails the deactivation for retry. */

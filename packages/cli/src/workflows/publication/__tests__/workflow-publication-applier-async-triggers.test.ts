@@ -55,7 +55,9 @@ const IMAP_TYPE = 'n8n-nodes-base.emailReadImap';
 function createAsyncTriggerRegistrar(registered: string[] = []) {
 	const registeredIds = new Set(registered);
 	return {
-		handles: vi.fn((nodeType: string) => [LEASED_TYPE, GONE_TYPE, IMAP_TYPE].includes(nodeType)),
+		handles: vi.fn(({ type }: Pick<INode, 'type' | 'typeVersion'>) =>
+			[LEASED_TYPE, GONE_TYPE, IMAP_TYPE].includes(type),
+		),
 		register: vi.fn(async (_workflowId: string, nodes: INode[]) => {
 			for (const node of nodes) registeredIds.add(node.id);
 		}),
