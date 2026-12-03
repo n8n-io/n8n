@@ -10,7 +10,7 @@ import { Z } from '../../zod-class';
 
 export const MCP_SERVER_TOOL_CALLS_DEFAULT_LIMIT = 25;
 export const MCP_SERVER_TOOL_CALLS_MAX_LIMIT = 100;
-/** Paging reaches the newest 10,000 matching calls. `total` stops at this value too. */
+/** Paging reaches the first 10,000 matching calls in the chosen sort order. `total` stops here too. */
 export const MCP_SERVER_TOOL_CALLS_MAX_ROWS = 10_000;
 
 export class ListMcpServerToolCallsDto extends Z.class({
