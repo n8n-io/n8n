@@ -217,6 +217,10 @@ const applySelectionShape = {
 		description:
 			'Folders of the project on the branch. Apply creates a selected folder, or moves and renames it to match the branch.',
 	}),
+	credentialIds: promotionSelectedIdsSchema('credentialIds').openapi({
+		description:
+			'Credentials of the project on the branch, to apply without a selected workflow that uses them. Apply writes the name, the description and the expression values into a credential that the project owns, so its secrets and stored settings stay. A missing credential blocks Apply as a missing binding. Create it first. Apply never writes a secret value.',
+	}),
 };
 
 export class ApplySelectionDto extends Z.class(
