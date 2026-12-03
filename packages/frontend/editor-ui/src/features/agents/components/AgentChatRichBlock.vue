@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { N8nCodeBlock, N8nHtmlPreview, N8nIconButton, N8nSpinner } from '@n8n/design-system';
+import { N8nCodeBlock, N8nHtmlPreview, N8nIcon, N8nSpinner } from '@n8n/design-system';
 import { useClipboard } from '@n8n/composables/useClipboard';
+import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { saveAs } from 'file-saver';
-import { computed, ref, useTemplateRef } from 'vue';
+import { computed, inject, ref, useTemplateRef, watch } from 'vue';
 import VueJsonPretty from 'vue-json-pretty';
+import { AGENT_CHAT_SHARE_KEY } from './agentChatInjectionKeys';
+import AgentChatRichBlockActions from './AgentChatRichBlockActions.vue';
 import AgentChatUiNode from './AgentChatUiNode.vue';
 import { isRichLanguage, parseAgentRichBlock } from '../utils/agentRichBlock';
 
@@ -16,86 +19,115 @@ const props = defineProps<{
 }>();
 
 const i18n = useI18n();
-const block = computed(() => parseAgentRichBlock(props.language, props.code));
+const toast = useToast();
 const clipboard = useClipboard();
-const copied = ref(false);
-
-async function copyJson() {
-	if (block.value.kind !== 'json') return;
-	await clipboard.copy(JSON.stringify(block.value.data, null, 2));
-	copied.value = true;
-	setTimeout(() => (copied.value = false), 2000);
-}
-
-function saveJson() {
-	if (block.value.kind !== 'json') return;
-	const text = JSON.stringify(block.value.data, null, 2);
-	saveAs(new Blob([text], { type: 'application/json' }), 'data.json');
-}
+const shareBlock = inject(AGENT_CHAT_SHARE_KEY, undefined);
+const block = computed(() => parseAgentRichBlock(props.language, props.code));
 
 const htmlPage = useTemplateRef<HTMLElement>('htmlPage');
-
-function saveHtml() {
-	// Save the sanitized page that the frame shows, wrapped so it opens on its own.
-	const body = htmlPage.value?.querySelector('iframe')?.getAttribute('srcdoc') ?? '';
-	const page = `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Agent reply</title>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
-	saveAs(new Blob([page], { type: 'text/html' }), 'index.html');
-}
 
 // Neutral base style. The model's own CSS comes after it and wins.
 const BASE_STYLE =
 	'<style>body{margin:0;padding:12px;font:14px/1.5 system-ui,sans-serif;color:#1f2328;background:#fff}</style>';
 const html = computed(() => (block.value.kind === 'html' ? BASE_STYLE + block.value.html : ''));
+
+/** The text that copy, save, and share use. For a page, it is the sanitized page that the frame shows. */
+function currentText(): string | undefined {
+	if (block.value.kind === 'json') return JSON.stringify(block.value.data, null, 2);
+	if (block.value.kind !== 'html') return undefined;
+	const body = htmlPage.value?.querySelector('iframe')?.getAttribute('srcdoc') ?? '';
+	return `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Agent reply</title>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
+}
+
+const copied = ref(false);
+
+async function copy() {
+	const text = currentText();
+	if (text === undefined) return;
+	await clipboard.copy(text);
+	copied.value = true;
+	setTimeout(() => (copied.value = false), 2000);
+}
+
+function save() {
+	const text = currentText();
+	if (text === undefined) return;
+	const isJson = block.value.kind === 'json';
+	saveAs(
+		new Blob([text], { type: isJson ? 'application/json' : 'text/html' }),
+		isJson ? 'data.json' : 'index.html',
+	);
+}
+
+const sharing = ref(false);
+const sharedUrl = ref<string>();
+watch(
+	() => props.code,
+	() => (sharedUrl.value = undefined),
+);
+
+async function share() {
+	const text = currentText();
+	const kind = block.value.kind;
+	if (!shareBlock || text === undefined || sharing.value) return;
+	if (kind !== 'json' && kind !== 'html') return;
+	sharing.value = true;
+	try {
+		// The pause lets the spinner show for a moment even when the server is fast.
+		const [url] = await Promise.all([
+			shareBlock({ kind, content: text }),
+			new Promise((resolve) => setTimeout(resolve, 1000)),
+		]);
+		sharedUrl.value = url;
+		await clipboard.copy(url);
+		toast.showMessage({
+			type: 'success',
+			title: i18n.baseText('agents.chat.richBlock.shareCopied'),
+		});
+	} catch (error) {
+		toast.showError(error, i18n.baseText('agents.chat.richBlock.shareError'));
+	} finally {
+		sharing.value = false;
+	}
+}
 </script>
 
 <template>
 	<div
 		v-if="streaming && isRichLanguage(language)"
-		:class="$style.drawing"
-		data-test-id="agent-chat-drawing"
+		:class="$style.generating"
+		role="status"
+		data-test-id="agent-chat-generating"
 	>
-		<N8nSpinner size="small" />
-		<span>{{ i18n.baseText('agents.chat.richBlock.drawing') }}</span>
-	</div>
-	<div v-else-if="block.kind === 'json'" :class="$style.treeWrap">
-		<div :class="$style.tree" data-test-id="agent-chat-json-tree">
-			<VueJsonPretty :data="block.data" :deep="2" :show-length="true" show-icon />
+		<div :class="$style.generatingLabel">
+			<N8nSpinner size="small" />
+			<span>{{ i18n.baseText('agents.chat.richBlock.generating') }}<i :class="$style.dots" /></span>
 		</div>
-		<div :class="$style.actions">
-			<N8nIconButton
-				:icon="copied ? 'check' : 'copy'"
-				variant="ghost"
-				size="small"
-				:aria-label="i18n.baseText(copied ? 'generic.copiedToClipboard' : 'generic.copy')"
-				data-test-id="agent-chat-json-copy"
-				@click="copyJson"
-			/>
-			<N8nIconButton
-				icon="download"
-				variant="ghost"
-				size="small"
-				:aria-label="i18n.baseText('generic.save')"
-				data-test-id="agent-chat-json-save"
-				@click="saveJson"
+		<span :class="$style.bar" />
+		<span :class="[$style.bar, $style.barMedium]" />
+		<span :class="[$style.bar, $style.barShort]" />
+	</div>
+	<div v-else-if="block.kind === 'json' || block.kind === 'html'" :class="$style.frame">
+		<div :class="$style.box">
+			<div v-if="block.kind === 'json'" :class="$style.tree" data-test-id="agent-chat-json-tree">
+				<VueJsonPretty :data="block.data" :deep="2" :show-length="true" show-icon />
+			</div>
+			<div v-else ref="htmlPage" :class="$style.page" data-test-id="agent-chat-html-preview">
+				<N8nHtmlPreview :html="html" auto-height />
+			</div>
+			<AgentChatRichBlockActions
+				:copied="copied"
+				:sharing="sharing"
+				:can-share="shareBlock !== undefined"
+				@copy="copy"
+				@save="save"
+				@share="share"
 			/>
 		</div>
-	</div>
-	<div
-		v-else-if="block.kind === 'html'"
-		ref="htmlPage"
-		:class="$style.page"
-		data-test-id="agent-chat-html-preview"
-	>
-		<N8nHtmlPreview :html="html" auto-height />
-		<div :class="$style.actions">
-			<N8nIconButton
-				icon="download"
-				variant="ghost"
-				size="small"
-				:aria-label="i18n.baseText('generic.save')"
-				data-test-id="agent-chat-html-save"
-				@click="saveHtml"
-			/>
+		<div v-if="sharedUrl" :class="$style.shared" data-test-id="agent-chat-share-link">
+			<N8nIcon icon="link" size="small" />
+			<span>{{ i18n.baseText('agents.chat.richBlock.publicLink') }}</span>
+			<a :href="sharedUrl" target="_blank" rel="noopener noreferrer">{{ sharedUrl }}</a>
 		</div>
 	</div>
 	<div v-else-if="block.kind === 'ui'" :class="$style.ui" data-test-id="agent-chat-ui">
@@ -105,20 +137,12 @@ const html = computed(() => (block.value.kind === 'html' ? BASE_STYLE + block.va
 </template>
 
 <style lang="scss" module>
-.treeWrap {
-	position: relative;
+.frame {
+	margin: var(--spacing--xs) 0;
 }
 
-.actions {
-	position: absolute;
-	top: calc(var(--spacing--xs) + var(--spacing--4xs));
-	right: calc(var(--spacing--xs) + var(--spacing--4xs));
-	display: flex;
-	gap: var(--spacing--4xs);
-	border: var(--border-width) solid var(--border-color);
-	border-radius: var(--radius);
-	background: var(--color--background--light-2);
-	box-shadow: var(--shadow--sm, 0 1px 4px rgb(0 0 0 / 20%));
+.box {
+	position: relative;
 }
 
 .tree {
@@ -131,48 +155,73 @@ const html = computed(() => (block.value.kind === 'html' ? BASE_STYLE + block.va
 
 	max-height: 24rem;
 	overflow: auto;
-	margin: var(--spacing--xs) 0;
 	padding: var(--spacing--xs);
 	border: var(--border-width) solid var(--border-color);
 	border-radius: var(--radius);
 	background: var(--color--background--light-2);
 	color: var(--json--color);
-	font-size: var(--font-size--2xs);
+	font-size: var(--font-size--xs);
 
 	:global(.vjs-tree) {
 		color: var(--json--color);
 	}
 
 	// The library paints a light blue row on hover. That hides the text in dark mode.
-	:global(.vjs-tree-node:hover) {
-		background-color: var(--json--highlight--color);
-	}
-
-	:global(.vjs-tree-node.is-highlight) {
-		background-color: var(--json--highlight--color);
-	}
-
+	:global(.vjs-tree-node:hover),
+	:global(.vjs-tree-node.is-highlight),
 	:global(.vjs-tree-node.dark:hover),
 	:global(.vjs-tree-node.dark.is-highlight) {
 		background-color: var(--json--highlight--color);
 	}
 
-	:global(.vjs-tree__brackets) {
-		color: var(--tree-bracket);
-		cursor: pointer;
+	// Every row is [indent columns][caret column][key]. The library pads the row and puts the
+	// caret over the last indent column, so the caret touches the key and sits low on the line.
+	:global(.vjs-tree-node.has-carets) {
+		padding-left: 0;
+		line-height: 22px;
 	}
 
-	:global(.vjs-tree__brackets:hover) {
-		color: var(--tree-key);
+	:global(.vjs-indent-unit) {
+		flex: none;
+		width: 16px;
+		overflow: hidden;
+		font-size: 0;
 	}
 
 	:global(.vjs-carets) {
+		position: static;
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 16px;
+		height: 22px;
 		color: var(--color--text--tint-1);
 		cursor: pointer;
 	}
 
 	:global(.vjs-carets:hover) {
 		color: var(--color--text--shade-1);
+	}
+
+	:global(.vjs-carets svg) {
+		width: 10px;
+		height: 10px;
+	}
+
+	// A row without a caret keeps an empty caret column, so its key lines up with the rest.
+	:global(.vjs-tree-node:not(:has(.vjs-carets)) .vjs-indent::after) {
+		content: '';
+		flex: none;
+		width: 16px;
+	}
+
+	:global(.vjs-tree-brackets) {
+		color: var(--tree-bracket);
+	}
+
+	:global(.vjs-tree-brackets:hover) {
+		color: var(--tree-key);
 	}
 
 	:global(.vjs-key) {
@@ -217,22 +266,8 @@ const html = computed(() => (block.value.kind === 'html' ? BASE_STYLE + block.va
 	--tree-bracket: #a6adbb;
 }
 
-.drawing {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	margin: var(--spacing--xs) 0;
-	padding: var(--spacing--sm);
-	border: var(--border-width) dashed var(--border-color);
-	border-radius: var(--radius);
-	color: var(--color--text--tint-1);
-	font-size: var(--font-size--sm);
-}
-
 .page {
-	position: relative;
 	overflow: hidden;
-	margin: var(--spacing--xs) 0;
 	border: var(--border-width) solid var(--border-color);
 	border-radius: var(--radius);
 	background: #fff;
@@ -245,7 +280,108 @@ const html = computed(() => (block.value.kind === 'html' ? BASE_STYLE + block.va
 	}
 }
 
+.shared {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+	margin-top: var(--spacing--2xs);
+	color: var(--color--text--tint-1);
+	font-size: var(--font-size--2xs);
+
+	a {
+		min-width: 0;
+		overflow: hidden;
+		color: var(--color--primary);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+}
+
 .ui {
 	margin: var(--spacing--xs) 0;
+}
+
+.generating {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--2xs);
+	margin: var(--spacing--xs) 0;
+	padding: var(--spacing--sm);
+	border: var(--border-width) solid var(--border-color);
+	border-radius: var(--radius);
+	background: var(--color--background--light-2);
+}
+
+.generatingLabel {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+	color: var(--color--text--tint-1);
+	font-size: var(--font-size--sm);
+	font-weight: var(--font-weight--medium);
+}
+
+// Three dots that fill in one by one.
+.dots::after {
+	content: '';
+	animation: dots 1.4s steps(1, end) infinite;
+}
+
+.bar {
+	display: block;
+	width: 100%;
+	height: var(--spacing--xs);
+	border-radius: var(--radius);
+	background: linear-gradient(
+		90deg,
+		var(--color--foreground) 0%,
+		var(--color--foreground--tint-1) 50%,
+		var(--color--foreground) 100%
+	);
+	background-size: 200% 100%;
+	animation: shimmer 1.6s ease-in-out infinite;
+}
+
+.barMedium {
+	width: 72%;
+}
+
+.barShort {
+	width: 44%;
+}
+
+@keyframes dots {
+	0% {
+		content: '';
+	}
+
+	25% {
+		content: '.';
+	}
+
+	50% {
+		content: '..';
+	}
+
+	75% {
+		content: '...';
+	}
+}
+
+@keyframes shimmer {
+	0% {
+		background-position: 100% 0;
+	}
+
+	100% {
+		background-position: -100% 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.dots::after,
+	.bar {
+		animation: none;
+	}
 }
 </style>

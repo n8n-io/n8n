@@ -2,6 +2,7 @@ import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectio
 import {
 	AGENT_CHAT_MARKDOWN_HOST_KEY,
 	AGENT_CHAT_RICH_REPLIES_KEY,
+	AGENT_CHAT_SHARE_KEY,
 	type AgentChatMarkdownHost,
 } from '../components/agentChatInjectionKeys';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -22,9 +23,12 @@ vi.mock('@n8n/composables/useClipboard', () => ({ useClipboard: () => ({ copy })
 const readBlob = async (blob: Blob) =>
 	await new Promise<string>((resolve) => {
 		const reader = new FileReader();
-		reader.onload = () => resolve(String(reader.result));
+		reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
 		reader.readAsText(blob);
 	});
+
+const toast = vi.hoisted(() => ({ showMessage: vi.fn(), showError: vi.fn() }));
+vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
 
 const saveAs = vi.hoisted(() => vi.fn());
 vi.mock('file-saver', () => ({ saveAs }));
@@ -108,7 +112,7 @@ describe('AgentMarkdownChunk', () => {
 			},
 		});
 		await flushPromises();
-		await wrapper.get('[data-test-id="agent-chat-json-copy"]').trigger('click');
+		await wrapper.get('[data-test-id="agent-chat-block-copy"]').trigger('click');
 		expect(copy).toHaveBeenCalledWith(JSON.stringify({ name: 'Ada' }, null, 2));
 	});
 
@@ -120,7 +124,7 @@ describe('AgentMarkdownChunk', () => {
 			},
 		});
 		await flushPromises();
-		await wrapper.get('[data-test-id="agent-chat-json-save"]').trigger('click');
+		await wrapper.get('[data-test-id="agent-chat-block-save"]').trigger('click');
 		const [blob, name] = saveAs.mock.calls.at(-1) as [Blob, string];
 		expect(name).toBe('data.json');
 		expect(await readBlob(blob)).toBe(JSON.stringify({ name: 'Ada' }, null, 2));
@@ -134,13 +138,56 @@ describe('AgentMarkdownChunk', () => {
 			},
 		});
 		await flushPromises();
-		await wrapper.get('[data-test-id="agent-chat-html-save"]').trigger('click');
+		await wrapper.get('[data-test-id="agent-chat-block-save"]').trigger('click');
 		const [blob, name] = saveAs.mock.calls.at(-1) as [Blob, string];
 		const text = await readBlob(blob);
 		expect(name).toBe('index.html');
 		expect(text).toContain('<!doctype html>');
 		expect(text).toContain('Hello');
 		expect(text).not.toContain('<script');
+	});
+
+	it('shares a json block as a public link', async () => {
+		vi.useFakeTimers();
+		const share = vi.fn().mockResolvedValue('http://localhost:5678/agent-shares/t/abc');
+		const wrapper = mount(AgentMarkdownChunk, {
+			props: { source: '```json\n{"name":"Ada"}\n```' },
+			global: {
+				provide: {
+					[AGENT_CHAT_RICH_REPLIES_KEY as symbol]: computed(() => true),
+					[AGENT_CHAT_SHARE_KEY as symbol]: share,
+				},
+			},
+		});
+		await flushPromises();
+		await wrapper.get('[data-test-id="agent-chat-block-share"]').trigger('click');
+
+		expect(share).toHaveBeenCalledWith({
+			kind: 'json',
+			content: JSON.stringify({ name: 'Ada' }, null, 2),
+		});
+		// The link waits for the spinner pause.
+		expect(wrapper.find('[data-test-id="agent-chat-share-link"]').exists()).toBe(false);
+		await vi.advanceTimersByTimeAsync(1000);
+		await flushPromises();
+		vi.useRealTimers();
+
+		expect(wrapper.get('[data-test-id="agent-chat-share-link"]').text()).toContain(
+			'/agent-shares/t/abc',
+		);
+		expect(copy).toHaveBeenCalledWith('http://localhost:5678/agent-shares/t/abc');
+	});
+
+	it('has no share button when the chat cannot share', async () => {
+		const wrapper = mount(AgentMarkdownChunk, {
+			props: { source: '```json\n{"name":"Ada"}\n```' },
+			global: {
+				provide: { [AGENT_CHAT_RICH_REPLIES_KEY as symbol]: computed(() => true) },
+			},
+		});
+		await flushPromises();
+		expect(wrapper.find('[data-test-id="agent-chat-block-share"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="agent-chat-block-copy"]').exists()).toBe(true);
 	});
 
 	it('draws an html fence in a sandboxed page when rich replies are on', async () => {
@@ -179,12 +226,12 @@ describe('AgentMarkdownChunk', () => {
 			},
 		});
 		await flushPromises();
-		expect(wrapper.find('[data-test-id="agent-chat-drawing"]').exists()).toBe(true);
+		expect(wrapper.find('[data-test-id="agent-chat-generating"]').exists()).toBe(true);
 		expect(wrapper.find('[data-test-id="agent-chat-json-tree"]').exists()).toBe(false);
 
 		await wrapper.setProps({ source: 'Here:\n```json\n{"name":"Ada"}\n```' });
 		await flushPromises();
-		expect(wrapper.find('[data-test-id="agent-chat-drawing"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="agent-chat-generating"]').exists()).toBe(false);
 		expect(wrapper.find('[data-test-id="agent-chat-json-tree"]').exists()).toBe(true);
 	});
 

@@ -1,4 +1,8 @@
-import type { AgentTaskCancellationState } from '@n8n/api-types';
+import type {
+	AgentShareResponse,
+	AgentTaskCancellationState,
+	CreateAgentShareDto,
+} from '@n8n/api-types';
 import type {
 	AgentHitlChannelDescriptor,
 	AgentHitlOptionsPage,
@@ -1417,3 +1421,11 @@ export const getAgentPlan = async (
 		'GET',
 		`${agentChatPath(projectId, agentId, channel)}/${encodeURIComponent(threadId)}/plan`,
 	);
+
+/** Share a json or html block of a reply as a public link. */
+export const createAgentShare = async (
+	context: IRestApiContext,
+	projectId: string,
+	dto: CreateAgentShareDto,
+): Promise<AgentShareResponse> =>
+	await makeRestApiRequest(context, 'POST', `/projects/${projectId}/agents/v2/shares`, dto);

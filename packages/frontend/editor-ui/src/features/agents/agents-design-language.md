@@ -657,6 +657,11 @@ An `html` fence is a sandboxed page. Scripts do not run.
 An `n8n-ui` fence is a table, a card, or a stack of those.
 Any other fence stays a code block.
 The Assistant keeps every fence as a code block.
+A `json` block and an `html` block share one action bar in the top-right corner:
+copy, save, and share. Share stores the block in the `Agent shares` data table of the
+project and gives a public link. Anyone who has the link can open the block. Delete the
+row in the data table to stop the share.
+While a fence streams, the block shows a "Generating" placeholder.
 
 ## Extend this document
 

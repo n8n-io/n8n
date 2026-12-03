@@ -1283,3 +1283,17 @@ export class AgentTestRunResetDto extends Z.class({
 }) {}
 
 export class AgentHitlOptionsQueryDto extends Z.class(AgentHitlOptionsQuerySchema.shape) {}
+
+/** Most characters of one shared reply block. */
+export const AGENT_SHARE_MAX_CHARS = 200_000;
+
+/** Request body to share a json or html block of an agent reply as a public link. */
+export class CreateAgentShareDto extends Z.class({
+	kind: z.enum(['json', 'html']),
+	content: z.string().min(1).max(AGENT_SHARE_MAX_CHARS),
+}) {}
+
+export interface AgentShareResponse {
+	/** The public link. Anyone who has it can open the block. */
+	url: string;
+}

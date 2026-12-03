@@ -104,6 +104,7 @@ import {
 import { TIME } from '@/app/constants/durations';
 import { useAgentChatTaskControls } from '../composables/useAgentChatTaskControls';
 import {
+	createAgentShare,
 	getChatAttachmentUrl,
 	getSessionFiles,
 	resetAgentTestRun,
@@ -111,7 +112,11 @@ import {
 } from '../composables/useAgentApi';
 import { useAgentTestRunTools } from '@/features/agents/composables/useAgentTestRunTools';
 import { useAgentSafeTestingFlag } from '@/features/agents/composables/useAgentSafeTestingFlag';
-import { AGENT_ATTACHMENT_URL_KEY, AGENT_CHAT_RICH_REPLIES_KEY } from './agentChatInjectionKeys';
+import {
+	AGENT_ATTACHMENT_URL_KEY,
+	AGENT_CHAT_RICH_REPLIES_KEY,
+	AGENT_CHAT_SHARE_KEY,
+} from './agentChatInjectionKeys';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
 
 const IME_COMPOSITION_KEYCODE = 229;
@@ -374,6 +379,11 @@ provide(
 provide(
 	AGENT_CHAT_RICH_REPLIES_KEY,
 	computed(() => props.channel === 'chat' || props.channel === 'n8n-chat'),
+);
+
+provide(
+	AGENT_CHAT_SHARE_KEY,
+	async (dto) => (await createAgentShare(rootStore.restApiContext, props.projectId, dto)).url,
 );
 
 const editingQueueId = ref<string>();

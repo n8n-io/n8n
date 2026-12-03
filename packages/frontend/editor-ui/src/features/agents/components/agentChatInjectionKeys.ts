@@ -1,3 +1,4 @@
+import type { CreateAgentShareDto } from '@n8n/api-types';
 import type { ComputedRef, InjectionKey } from 'vue';
 
 import type { useArtifactLinks } from '@/features/ai/instanceAi/artifactLinks';
@@ -55,3 +56,7 @@ export const AGENT_CHAT_MARKDOWN_HOST_KEY: InjectionKey<AgentChatMarkdownHost> =
  */
 export const AGENT_CHAT_RICH_REPLIES_KEY: InjectionKey<ComputedRef<boolean>> =
 	Symbol('agentChatRichReplies');
+
+/** Makes a public link for a block of a reply. It resolves to the link. */
+export const AGENT_CHAT_SHARE_KEY: InjectionKey<(dto: CreateAgentShareDto) => Promise<string>> =
+	Symbol('agentChatShare');
