@@ -1,6 +1,6 @@
 import type { CommunityCatalogNode, PolicyAction, TypeUsage } from '@n8n/api-types';
 
-import type { RestrictedTypeKind } from '../type-availability-policies.constants';
+import type { RestrictedTypeKind, TypeAccessSetBy } from '../type-availability-policies.constants';
 
 /**
  * The access of single types in one policy scope, for the access dialogs. Each policy page gives
@@ -14,6 +14,8 @@ export type TypeAccessScope = {
 	canManage: (kind: RestrictedTypeKind) => boolean;
 	/** `null` while the counts are not loaded, or when they do not load. */
 	usageOf: (kind: RestrictedTypeKind, name: string) => TypeUsage | null;
+	/** Only a scope below another one has a "Set by". */
+	setByOf?: (kind: RestrictedTypeKind, name: string) => TypeAccessSetBy | undefined;
 	/** `label` names the type in the review that asks before a type in use is restricted. */
 	setAccess: (
 		kind: RestrictedTypeKind,

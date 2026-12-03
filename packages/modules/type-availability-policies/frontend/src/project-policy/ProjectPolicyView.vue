@@ -12,9 +12,10 @@ import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
+import TypeAccessDialog from '../instance-policy/access-dialog/TypeAccessDialog.vue';
 import ProjectTypesTab from './ProjectTypesTab.vue';
 import { useProjectPolicyStore } from './project-policy.store';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
@@ -22,6 +23,7 @@ import { useProjectPolicies } from '../composables/useProjectPolicies';
 import RestrictReviewDialog from '../policy-access/restrict-review/RestrictReviewDialog.vue';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { usePolicyAccess } from '../policy-access/usePolicyAccess';
+import { useTypeAccessDetails } from '../policy-access/useTypeAccessDetails';
 import {
 	deleteProjectPolicy,
 	fetchProjectPolicyByKind,
@@ -31,7 +33,6 @@ import {
 	POLICIES_LANDING_VIEW,
 	POLICY_KINDS,
 	POLICY_TAB_LABEL_KEY,
-	type RestrictedTypeKind,
 } from '../type-availability-policies.constants';
 
 const i18n = useI18n();
@@ -94,16 +95,13 @@ const tabOptions = computed(() =>
 	})),
 );
 
-// The tab lives in the query so that a link can open the Credentials tab directly.
-const activeTab = computed<RestrictedTypeKind | undefined>({
-	get: () => {
-		const requested = route.query.tab;
-		return manageableKinds.value.find((kind) => kind === requested) ?? manageableKinds.value[0];
-	},
-	set: (tab) => {
-		void router.replace({ query: { ...route.query, tab } });
-	},
-});
+const tab = useTemplateRef<InstanceType<typeof ProjectTypesTab>>('tab');
+
+const { activeTab, details, openDetails, closeDetails, onDialogCloseAutoFocus } =
+	useTypeAccessDetails({
+		typeAccess: store.typeAccess,
+		returnFocus: (name) => tab.value?.returnFocus(name),
+	});
 
 async function loadPolicies() {
 	const readProjectId = projectId.value;
@@ -275,7 +273,12 @@ onMounted(() => {
 		</N8nSettingsPageHeader>
 		<template v-if="activeTab">
 			<!-- Another kind or another project is another instance, so it starts with its own state. -->
-			<ProjectTypesTab :key="`${projectId}:${activeTab}`" :kind="activeTab">
+			<ProjectTypesTab
+				:key="`${projectId}:${activeTab}`"
+				ref="tab"
+				:kind="activeTab"
+				@open="openDetails"
+			>
 				<template #toolbar-start>
 					<N8nSegmentControl
 						v-model="activeTab"
@@ -286,7 +289,17 @@ onMounted(() => {
 				</template>
 			</ProjectTypesTab>
 		</template>
-		<RestrictReviewDialog scope="project" />
+		<!-- The project name comes with the project list, after the page opened the project. -->
+		<TypeAccessDialog
+			v-if="details && project"
+			open
+			:kind="details.kind"
+			:name="details.name"
+			:project-name="project.name"
+			@update:open="closeDetails"
+			@close-auto-focus="onDialogCloseAutoFocus"
+		/>
+		<RestrictReviewDialog scope="project" :stacked="!!details" />
 	</N8nSettingsLayout>
 </template>
 

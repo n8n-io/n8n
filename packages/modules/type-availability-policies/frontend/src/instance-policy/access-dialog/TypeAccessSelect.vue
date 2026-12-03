@@ -44,6 +44,8 @@ const options = computed<PolicyAction[]>(() =>
 	modelValue === 'delegate' ? ['allow', 'deny', 'delegate'] : ['allow', 'deny'],
 );
 
+const isDisabled = computed(() => disabled || modelValue === undefined);
+
 const valueIcon = computed(() => (modelValue ? ACCESS_ICON[modelValue] : undefined));
 
 function onChange(value: unknown) {
@@ -57,13 +59,13 @@ function onChange(value: unknown) {
 	<N8nSelect
 		:key="loading || valueIcon ? 'prefixed' : 'plain'"
 		:model-value="modelValue"
-		:disabled="disabled || modelValue === undefined"
+		:disabled="isDisabled"
 		:teleported="false"
 		:aria-label="
 			i18n.baseText('typeAvailabilityPolicies.access.ariaLabel', { interpolate: { name: label } })
 		"
 		size="small"
-		:class="$style.select"
+		:class="[$style.select, { [$style.disabled]: isDisabled }]"
 		data-test-id="type-access-select"
 		@update:model-value="onChange"
 	>
@@ -106,6 +108,13 @@ function onChange(value: unknown) {
 .select {
 	width: 9.5rem;
 	flex-shrink: 0;
+}
+
+// The default disabled select looks like an enabled one, so a locked access would look editable.
+.disabled :global(.el-input__inner) {
+	background-color: var(--background--disabled);
+	color: var(--text-color--disabled);
+	-webkit-text-fill-color: var(--text-color--disabled);
 }
 
 .option {

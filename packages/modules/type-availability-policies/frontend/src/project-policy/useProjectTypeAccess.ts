@@ -1,4 +1,4 @@
-import type { PolicyAction } from '@n8n/api-types';
+import type { PolicyAction, ProjectTypeAccess } from '@n8n/api-types';
 import { computed, onMounted } from 'vue';
 
 import { useProjectPolicyStore } from './project-policy.store';
@@ -23,7 +23,7 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 
 	const { pending, isChecking, changeAccess, changeAccessMany } = useTypeAccessChanges(kind, {
 		usage: store,
-		accessVersion: () => store.typeAccess[kind]?.version,
+		pending: store.pendingAccess[kind],
 		rows: () => types.value,
 		actions: PROJECT_ACTIONS,
 		// Allowed removes the rule of the project: an `allow` rule would show the type as set by
@@ -32,19 +32,25 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 			await setAccessMany(kind, names, access === 'allow' ? 'inherit' : 'deny'),
 	});
 
-	const types = computed<ProjectTypeAccessRow[]>(() =>
-		Array.from(store.typeAccess[kind]?.types.values() ?? [], (type) => {
-			const pick = pending.get(type.name);
-			return {
-				name: type.name,
-				access: pick?.access ?? type.access,
-				matchedRuleId: type.matchedRuleId,
-				editable: !isLockedByInstance(type),
-				checking: isChecking(type.name),
-				setBy: setByOf(type, pick?.access),
-			};
-		}),
-	);
+	const toRow = (type: ProjectTypeAccess): ProjectTypeAccessRow => {
+		const pick = pending.get(type.name);
+		return {
+			name: type.name,
+			access: pick?.access ?? type.access,
+			matchedRuleId: type.matchedRuleId,
+			editable: !isLockedByInstance(type),
+			checking: isChecking(type.name),
+			setBy: setByOf(type, pick?.access),
+		};
+	};
+
+	const types = computed(() => Array.from(store.typeAccess[kind]?.types.values() ?? [], toRow));
+
+	// A dialog reads a few types, so it does not build the rows of the whole kind.
+	const rowOf = (name: string) => {
+		const type = store.typeAccess[kind]?.types.get(name);
+		return type && toRow(type);
+	};
 
 	const loading = computed(() => store.accessLoading[kind] || store.loadStates[kind] === 'loading');
 
@@ -53,5 +59,5 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 		void loadAccess();
 	});
 
-	return { types, loading, changeAccess, changeAccessMany };
+	return { types, rowOf, loading, changeAccess, changeAccessMany };
 }
