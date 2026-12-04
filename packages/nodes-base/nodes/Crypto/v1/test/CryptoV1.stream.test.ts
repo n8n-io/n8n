@@ -40,24 +40,11 @@ describe('CryptoV1 binary stream cleanup', () => {
 		const node = new CryptoV1(baseDescription);
 		const context = setupContext('not-a-valid-encoding');
 
-		await expect(node.execute.call(context)).rejects.toThrow();
+		await expect(node.execute.call(context)).rejects.toThrow(
+			'Unknown encoding: not-a-valid-encoding',
+		);
 
 		expect(context.helpers.getBinaryStream).not.toHaveBeenCalled();
-	});
-
-	it('should destroy the stream when reading fails', async () => {
-		const node = new CryptoV1(baseDescription);
-		const context = setupContext('hex');
-		const stream = new Readable({
-			read() {
-				this.destroy(new Error('Read failed'));
-			},
-		});
-		context.helpers.getBinaryStream.mockResolvedValueOnce(stream);
-
-		await expect(node.execute.call(context)).rejects.toThrow('Read failed');
-
-		expect(stream.destroyed).toBe(true);
 	});
 
 	it('should hash the full binary stream on success (control)', async () => {

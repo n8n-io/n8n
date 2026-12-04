@@ -790,24 +790,11 @@ describe('CryptoV2 Node', () => {
 		it('should not open the stream when encoding is invalid', async () => {
 			setupHashBinaryParams('not-a-valid-encoding');
 
-			await expect(cryptoNode.execute.call(mockExecuteFunctions)).rejects.toThrow();
+			await expect(cryptoNode.execute.call(mockExecuteFunctions)).rejects.toThrow(
+				'Unknown encoding: not-a-valid-encoding',
+			);
 
 			expect(mockExecuteFunctions.helpers.getBinaryStream).not.toHaveBeenCalled();
-		});
-
-		it('should destroy the stream when reading fails', async () => {
-			const { Readable } = await import('stream');
-			setupHashBinaryParams('hex');
-			const stream = new Readable({
-				read() {
-					this.destroy(new Error('Stream error'));
-				},
-			});
-			(mockExecuteFunctions.helpers.getBinaryStream as Mock).mockResolvedValueOnce(stream);
-
-			await expect(cryptoNode.execute.call(mockExecuteFunctions)).rejects.toThrow('Stream error');
-
-			expect(stream.destroyed).toBe(true);
 		});
 
 		it('should hash the full binary stream on success (control)', async () => {

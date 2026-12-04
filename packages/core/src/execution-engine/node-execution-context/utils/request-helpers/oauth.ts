@@ -434,7 +434,7 @@ export function hasSingleUseBody(requestOptions: {
 	return hasMultipartContentType(headers) && descriptorContainsSingleUseValue(body);
 }
 
-function destroyRequestOptionsBody(requestOptions: { body?: unknown; formData?: unknown }) {
+export function destroyRequestOptionsBody(requestOptions: { body?: unknown; formData?: unknown }) {
 	destroyRequestBody(requestOptions.body);
 	destroyRequestBody(requestOptions.formData);
 }

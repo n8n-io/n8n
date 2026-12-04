@@ -1073,5 +1073,52 @@ describe('fromFile.operation - xlsx parsing logic', () => {
 
 			expect(mockStream.destroyed).toBe(true);
 		});
+
+		it('should return first N rows and destroy stream when maxRowCount is less than total rows', async () => {
+			mockExecuteFunctions.getNodeParameter.mockImplementation(
+				(paramName, _itemIndex, defaultValue) => {
+					switch (paramName) {
+						case 'fileFormat':
+							return 'csv';
+						case 'binaryPropertyName':
+							return 'data';
+						case 'options':
+							return { maxRowCount: 10 };
+						default:
+							return defaultValue;
+					}
+				},
+			);
+
+			let pushed = false;
+			const mockStream = new Readable({
+				read() {
+					if (!pushed) {
+						pushed = true;
+						let content = 'id,name\n';
+						for (let i = 1; i <= 20; i++) content += `${i},Name${i}\n`;
+						setImmediate(() => this.push(Buffer.from(content)));
+					}
+				},
+			});
+
+			const binaryData: IBinaryData = {
+				id: 'binary-data-id-csv',
+				data: '',
+				mimeType: 'text/csv',
+				fileExtension: 'csv',
+				fileName: 'test.csv',
+			};
+			mockExecuteFunctions.helpers.assertBinaryData.mockReturnValue(binaryData);
+			mockExecuteFunctions.helpers.getBinaryStream.mockResolvedValue(mockStream);
+
+			const items: INodeExecutionData[] = [{ json: {} }];
+			const result = await execute.call(mockExecuteFunctions, items);
+
+			expect(result).toHaveLength(10);
+			expect(result[0].json).toEqual({ id: '1', name: 'Name1' });
+			expect(result[9].json).toEqual({ id: '10', name: 'Name10' });
+			expect(mockStream.destroyed).toBe(true);
+		});
 	});
 });

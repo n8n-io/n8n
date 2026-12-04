@@ -10,7 +10,6 @@ import type {
 	JsonObject,
 } from 'n8n-workflow';
 import { deepCopy, BINARY_ENCODING, NodeConnectionTypes } from 'n8n-workflow';
-import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { v4 as uuid } from 'uuid';
 
@@ -503,13 +502,7 @@ export class CryptoV1 implements INodeType {
 						if (binaryData.id) {
 							hashOrHmac.setEncoding(encoding);
 							const binaryStream = await this.helpers.getBinaryStream(binaryData.id);
-							try {
-								await pipeline(binaryStream, hashOrHmac);
-							} finally {
-								if (binaryStream instanceof Readable) {
-									binaryStream.destroy();
-								}
-							}
+							await pipeline(binaryStream, hashOrHmac);
 							newValue = hashOrHmac.read();
 						} else {
 							newValue = hashOrHmac

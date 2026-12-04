@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 
-import { destroyRequestBody, removeEmptyBody } from '@n8n/backend-network';
+import { removeEmptyBody } from '@n8n/backend-network';
 import type {
 	IAdditionalCredentialOptions,
 	IAllExecuteFunctions,
@@ -30,6 +30,7 @@ import {
 
 import { proxyRequestToAxios } from './legacy-request-adapter';
 import {
+	destroyRequestOptionsBody,
 	hasSingleUseBody,
 	isTokenExpiryInFuture,
 	isTokenExpiredStatusCode,
@@ -59,11 +60,6 @@ function shouldRetryAfterPreAuthentication(
 	}
 	if (status === 401 || options?.skipPreAuthenticationRetryWhileTokenIsFresh !== true) return true;
 	return !isTokenExpiryInFuture(credentials.n8n_expires_at);
-}
-
-function destroyRequestOptionsBody(requestOptions: { body?: unknown; formData?: unknown }) {
-	destroyRequestBody(requestOptions.body);
-	destroyRequestBody(requestOptions.formData);
 }
 
 export async function httpRequestWithAuthentication(
