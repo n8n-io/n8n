@@ -73,6 +73,7 @@ export const useRBACStore = defineStore(STORES.RBAC, () => {
 		workflowSettings: {},
 		scim: {},
 		trustedSource: {},
+		serviceAccount: {},
 	});
 
 	function addGlobalRole(role: Role) {
