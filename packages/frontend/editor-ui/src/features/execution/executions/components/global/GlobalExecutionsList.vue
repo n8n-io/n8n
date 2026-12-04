@@ -379,7 +379,7 @@ const goToUpgrade = () => {
 		</div>
 		<div :class="$style.execList">
 			<div :class="$style.execTable">
-				<N8nTableBase variant="flat">
+				<N8nTableBase>
 					<thead>
 						<tr v-if="allVisibleSelected && total > 0">
 							<th style="width: 50px">
@@ -507,11 +507,6 @@ const goToUpgrade = () => {
 }
 
 .execList {
-	// Like the resource lists: reach out by the row inset, so the cell content lines up with
-	// the page title and the hover fill extends past it.
-	--exec-list--inset: calc(var(--spacing--4xs) + var(--border-width, 1px) + var(--spacing--sm));
-	--n8n-table--inset: var(--exec-list--inset);
-	margin-inline: calc(-1 * var(--exec-list--inset));
 	flex-shrink: 1; /* Allows shrinking when needed */
 	max-height: 100%; /* Prevents overflowing the parent */
 	overflow: auto; /* Scroll only when needed */

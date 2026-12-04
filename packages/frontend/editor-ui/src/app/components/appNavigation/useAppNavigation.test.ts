@@ -433,7 +433,10 @@ describe('useAppNavigation', () => {
 			expect(section.links.at(-1)).toMatchObject({
 				id: PERSONAL_SELF_HEALING_VIEW,
 				to: { name: PERSONAL_SELF_HEALING_VIEW, params: { projectId: 'personal-1' } },
+				// The page title shows the Preview tag, so the link does not
+				pagePreview: true,
 			});
+			expect(section.links.at(-1)?.preview).toBeUndefined();
 			const [teamSection] = setup().nav.sectionsFor(projectItemId('team-a'));
 			expect(teamSection.links.map((link) => link.id)).not.toContain(PERSONAL_SELF_HEALING_VIEW);
 		});

@@ -103,7 +103,6 @@ const { getResourceText } = useResourcesListI18n(props.resourceKey);
 const sortBy = ref(props.sortOptions[0]);
 const hasFilters = ref(false);
 const currentPage = ref(1);
-const rowsPerPage = ref<number>(props.customPageSize);
 const resettingFilters = ref(false);
 const search = ref<HTMLElement | null>(null);
 const listWrapperRef = ref<HTMLElement | null>(null);
@@ -379,14 +378,6 @@ const hasOnlyFiltersThatShowMoreResults = computed(() => {
 
 const hasAppliedFilters = (): boolean => {
 	return !!filterKeys.value.find(isFilterApplied);
-};
-
-const setRowsPerPage = async (numberOfRowsPerPage: number) => {
-	rowsPerPage.value = numberOfRowsPerPage;
-	await savePaginationPreferences();
-	emit('update:pagination-and-sort', {
-		pageSize: numberOfRowsPerPage,
-	});
 };
 
 const setSorting = async (sort: string, persistUpdate = true) => {
@@ -787,10 +778,7 @@ defineExpose({
 						:class="$style.datatable"
 						:columns="getColumns()"
 						:rows="filteredAndSortedResources"
-						:current-page="currentPage"
-						:rows-per-page="rowsPerPage"
-						@update:current-page="setCurrentPage"
-						@update:rows-per-page="setRowsPerPage"
+						:pagination="false"
 					>
 						<template #row="{ columns, row }">
 							<slot :data="row" :columns="columns" />
@@ -952,10 +940,6 @@ defineExpose({
 .datatable {
 	// The wrapper reaches out by the inset, so the cell text lines up with the page title.
 	--n8n-table--inset: var(--resource-list--inset);
-
-	:global(.pagination) {
-		padding-inline: var(--resource-list--inset);
-	}
 }
 
 .datatableFooter {

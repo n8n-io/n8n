@@ -50,7 +50,7 @@ vi.mock('@n8n/frontend-module-mcp-servers', () => ({
 // The navigation decides the page name for the title path.
 const navigationPage = vi.hoisted(() => ({
 	current: { id: 'credentials', label: 'Credentials', active: true } as
-		| { id: string; label: string; active: boolean }
+		| { id: string; label: string; active: boolean; pagePreview?: boolean }
 		| undefined,
 }));
 vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
@@ -284,6 +284,22 @@ describe('ProjectHeader', () => {
 			expect(queryByTestId('project-name')).not.toBeInTheDocument();
 			expect(getByTestId('project-page-name')).toHaveTextContent('Credentials');
 			expect(queryByTestId('project-favorite-btn')).not.toBeInTheDocument();
+		});
+
+		it('shows a Preview tag after the title of a preview page', () => {
+			uiStore.sidebarMenuCollapsed = false;
+			navigationPage.current = { id: 'agents', label: 'Agents', active: true, pagePreview: true };
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('project-page-name')).toHaveTextContent('Agents');
+			expect(getByTestId('project-page-preview')).toBeInTheDocument();
+		});
+
+		it('shows no Preview tag after the title of other pages', () => {
+			uiStore.sidebarMenuCollapsed = false;
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('project-page-preview')).not.toBeInTheDocument();
 		});
 
 		it('leaves the project star out of the page path', () => {

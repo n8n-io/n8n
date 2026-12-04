@@ -64,7 +64,10 @@ export type AppNavLink = {
 	/** Runs on click, for a row that opens a flow instead of a page. */
 	action?: () => void;
 	active: boolean;
+	/** Shows a Preview tag after the label */
 	preview?: boolean;
+	/** Marks a project page as a preview. Its page title shows the tag, so the link does not. */
+	pagePreview?: boolean;
 	/** A short status after the label, such as the Gateway credits balance. */
 	badge?: string;
 	/** Set on recent chats, so the panel can show the chat's own icon. */
@@ -449,7 +452,7 @@ export function useAppNavigation() {
 							icon: PAGE_ICONS[page.value] ?? DEFAULT_PAGE_ICON,
 							to: page.to,
 							active: isLinkActive(page.value, projectId),
-							preview: page.preview,
+							pagePreview: page.preview,
 						},
 					]
 				: [],

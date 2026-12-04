@@ -386,8 +386,7 @@ async function handleActionItemClick(commandData: Command) {
 	gap: var(--spacing--2xs);
 }
 
-// On the cells, so the fill gets the rounded ends of the table rows.
-tr.dangerBg > td {
+tr.dangerBg {
 	background-color: rgba(215, 56, 58, 0.1);
 }
 

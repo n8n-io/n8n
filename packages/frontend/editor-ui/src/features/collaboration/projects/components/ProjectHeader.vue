@@ -37,6 +37,7 @@ import {
 	N8nHeading,
 	N8nIcon,
 	N8nIconButton,
+	N8nPreviewBadge,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
@@ -639,6 +640,10 @@ const onSelect = (action: string, source: CreateSource) => {
 							data-test-id="project-name"
 							>{{ projectName }}</N8nHeading
 						>
+						<N8nPreviewBadge
+							v-if="(pageTitle || isPagePathShown) && currentPage?.pagePreview"
+							data-test-id="project-page-preview"
+						/>
 						<!-- The star belongs to the project, so it shows only next to the project name. -->
 						<N8nIconButton
 							v-if="isTeamProject && !pageTitle && !isPagePathShown"
