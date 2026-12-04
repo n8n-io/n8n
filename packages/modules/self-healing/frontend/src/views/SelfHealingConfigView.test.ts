@@ -634,6 +634,42 @@ it('keeps workflows reserved by other configurations unavailable in the picker',
 	);
 });
 
+it('keeps the workflow picker open so several workflows can be added in a row', async () => {
+	const store = useSelfHealingStore();
+	store.options.project.workflows.push({ id: 'other', name: 'Other workflow' });
+	const view = await renderView('new');
+	await view.findByRole('button', { name: 'Create configuration' });
+	await fireEvent.click(view.getByRole('radio', { name: 'Select manually' }));
+	await fireEvent.click(view.getAllByRole('button', { name: 'Show popup' })[0]);
+	await fireEvent.click(await view.findByRole('option', { name: 'Production workflow' }));
+
+	expect(view.queryByRole('option', { name: 'Production workflow' })).not.toBeInTheDocument();
+	await fireEvent.click(view.getByRole('option', { name: 'Other workflow' }));
+
+	expect(
+		view.getAllByTestId('self-healing-selected-workflow').map((row) => row.textContent?.trim()),
+	).toEqual(['Production workflow', 'Other workflow']);
+});
+
+it('reopens a picker when its field is clicked again after a selection', async () => {
+	const store = useSelfHealingStore();
+	store.options.project.reviewers.push({
+		id: 'maya',
+		email: 'maya@example.com',
+		firstName: 'Maya',
+		lastName: 'Editor',
+	});
+	const view = await renderView('new');
+	await view.findByRole('button', { name: 'Create configuration' });
+	await fireEvent.click(view.getByRole('button', { name: 'Show popup' }));
+	await fireEvent.click(await view.findByRole('option', { name: /Maya Editor/ }));
+	await waitFor(() => expect(view.queryByRole('option')).not.toBeInTheDocument());
+
+	await fireEvent.click(view.getByRole('combobox', { name: 'Reviewers' }));
+
+	expect(await view.findByRole('option', { name: 'People from Acme project' })).toBeVisible();
+});
+
 it('returns to project settings at the self-healing section', async () => {
 	const store = useSelfHealingStore();
 	store.configurations.project = [configuration];

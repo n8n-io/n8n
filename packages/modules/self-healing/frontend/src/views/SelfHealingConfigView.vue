@@ -102,6 +102,11 @@ const workflowPickerItems = computed<ComboboxItem[]>(() =>
 			label: name,
 			icon: 'workflow',
 			disabled: reservedWorkflows.value.has(id),
+			// Keep the menu open so users can add several workflows in a row.
+			onSelect: (event: Event) => {
+				event.preventDefault();
+				addWorkflow(id);
+			},
 		})),
 );
 const projectWorkflowNames = computed(
@@ -185,10 +190,10 @@ const reviewerPickerItems = computed<ComboboxItem[]>(() => [
 		.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })),
 ]);
 
-function addWorkflow(value: ComboboxValue | ComboboxValue[] | undefined) {
-	if (typeof value === 'string' && value && !form.value.workflowIds.includes(value)) {
-		form.value.workflowIds.push(value);
-		void subWorkflowScope.load([value]);
+function addWorkflow(id: string) {
+	if (!form.value.workflowIds.includes(id)) {
+		form.value.workflowIds.push(id);
+		void subWorkflowScope.load([id]);
 	}
 }
 
@@ -472,13 +477,13 @@ onBeforeRouteUpdate(async (to, from) => {
 								id="self-healing-workflows"
 								model-value=""
 								icon="search"
+								open-on-click
 								:class="$style.searchPicker"
 								:items="workflowPickerItems"
 								:disabled="saving"
 								:aria-label="i18n.baseText('selfHealing.config.workflows')"
 								:placeholder="i18n.baseText('selfHealing.config.chooseWorkflows')"
 								data-test-id="self-healing-workflows"
-								@update:model-value="addWorkflow"
 								@keydown.enter.prevent
 							>
 								<template #item-trailing="{ item }">
@@ -524,6 +529,7 @@ onBeforeRouteUpdate(async (to, from) => {
 							<N8nCombobox2
 								id="self-healing-reviewers"
 								model-value=""
+								open-on-click
 								:items="reviewerPickerItems"
 								:disabled="saving || form.includeAllProjectMembers"
 								:aria-label="i18n.baseText('selfHealing.config.reviewers')"
