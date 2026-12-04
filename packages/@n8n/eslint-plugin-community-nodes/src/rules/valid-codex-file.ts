@@ -80,43 +80,36 @@ export const ValidCodexFileRule = createRule({
 						: { name: null, version: null };
 				const packageName = packageJsonPath ? readPackageName(packageJsonPath) : null;
 
-				for (const problem of [
+				const problems = [
 					...checkAllowedFields(root),
-					...checkCodexVersion(root, sourceCode),
+					checkCodexVersion(root, sourceCode),
 					// n8n only reads the codex of a node registered in "n8n.nodes"
-					...(owner.status === 'unregistered' || !packageName
-						? []
-						: checkNodeName(root, packageName, codexNode.name, sourceCode)),
-					...(codexNode.version === null
-						? []
-						: checkNodeVersion(root, codexNode.version, sourceCode)),
-				]) {
-					context.report(problem);
+					owner.status !== 'unregistered' && packageName
+						? checkNodeName(root, packageName, codexNode.name, sourceCode)
+						: null,
+					codexNode.version !== null ? checkNodeVersion(root, codexNode.version, sourceCode) : null,
+				];
+				for (const problem of problems) {
+					if (problem) {
+						context.report(problem);
+					}
 				}
 			},
 		};
 	},
 });
 
+type Problem<MessageId extends string> = TSESLint.ReportDescriptor<MessageId>;
+
 function checkAllowedFields(
 	root: TSESTree.ObjectExpression,
-): Array<TSESLint.ReportDescriptor<AllowedFieldsMessageId>> {
-	const problems: Array<TSESLint.ReportDescriptor<AllowedFieldsMessageId>> = [];
+): Array<Problem<AllowedFieldsMessageId>> {
+	const problems: Array<Problem<AllowedFieldsMessageId>> = [];
 	for (const property of root.properties) {
-		if (property.type !== AST_NODE_TYPES.Property) {
-			continue;
+		const field = property.type === AST_NODE_TYPES.Property ? getPropertyKeyName(property) : null;
+		if (field !== null && !ALLOWED_CODEX_FIELDS.has(field)) {
+			problems.push({ node: property, messageId: 'unsupportedCodexField', data: { field } });
 		}
-
-		const field = getPropertyKeyName(property);
-		if (field === null || ALLOWED_CODEX_FIELDS.has(field)) {
-			continue;
-		}
-
-		problems.push({
-			node: property.key,
-			messageId: 'unsupportedCodexField',
-			data: { field },
-		});
 	}
 	return problems;
 }
@@ -124,73 +117,43 @@ function checkAllowedFields(
 function checkCodexVersion(
 	root: TSESTree.ObjectExpression,
 	sourceCode: TSESLint.SourceCode,
-): Array<TSESLint.ReportDescriptor<CodexVersionMessageId>> {
-	const property = findJsonProperty(root, 'codexVersion');
-	if (!property || getStringLiteralValue(property.value) === CODEX_VERSION) {
-		return [];
+): Problem<CodexVersionMessageId> | null {
+	const value = findJsonProperty(root, 'codexVersion')?.value;
+	if (!value || getStringLiteralValue(value) === CODEX_VERSION) {
+		return null;
 	}
 
-	return [
-		{
-			node: property.value,
-			messageId: 'wrongCodexVersion',
-			data: {
-				actual: getStringLiteralValue(property.value) ?? sourceCode.getText(property.value),
-				expected: CODEX_VERSION,
-			},
-			fix: (fixer) => fixer.replaceText(property.value, JSON.stringify(CODEX_VERSION)),
-		},
-	];
+	return {
+		node: value,
+		messageId: 'wrongCodexVersion',
+		data: { actual: displayValue(value, sourceCode), expected: CODEX_VERSION },
+		fix: (fixer) => fixer.replaceText(value, JSON.stringify(CODEX_VERSION)),
+	};
 }
 
 function checkNodeVersion(
 	root: TSESTree.ObjectExpression,
 	nodeVersion: number,
 	sourceCode: TSESLint.SourceCode,
-): Array<TSESLint.ReportDescriptor<NodeVersionMessageId>> {
-	const expected = formatCodexVersion(nodeVersion);
-	const property = findJsonProperty(root, 'nodeVersion');
-
-	if (!property) {
-		return [{ node: root, messageId: 'missingNodeVersion', data: { expected } }];
+): Problem<NodeVersionMessageId> | null {
+	// The codex docs write the version as a string with a decimal, like "1.0"
+	const expected = Number.isInteger(nodeVersion) ? `${nodeVersion}.0` : String(nodeVersion);
+	const value = findJsonProperty(root, 'nodeVersion')?.value;
+	if (!value) {
+		return { node: root, messageId: 'missingNodeVersion', data: { expected } };
 	}
 
-	const { value } = property;
-	const actual = readCodexVersion(value);
-	if (actual === nodeVersion) {
-		return [];
-	}
-
-	return [
-		{
-			node: value,
-			messageId: 'wrongNodeVersion',
-			data: {
-				actual: getStringLiteralValue(value) ?? sourceCode.getText(value),
-				version: String(nodeVersion),
-				expected,
-			},
-			fix: (fixer) => fixer.replaceText(value, JSON.stringify(expected)),
-		},
-	];
-}
-
-/** The version a codex `nodeVersion` stands for, as a string like "1.0" or a number */
-function readCodexVersion(value: TSESTree.Node): number | null {
-	if (value.type !== AST_NODE_TYPES.Literal) {
+	const actual = value.type === AST_NODE_TYPES.Literal ? value.value : null;
+	if ([expected, String(nodeVersion), nodeVersion].some((accepted) => accepted === actual)) {
 		return null;
 	}
-	if (typeof value.value === 'number') {
-		return value.value;
-	}
-	return typeof value.value === 'string' && /^\d+(\.\d+)?$/.test(value.value)
-		? Number(value.value)
-		: null;
-}
 
-/** The codex docs write the version as a string with a decimal, like "1.0" */
-function formatCodexVersion(version: number): string {
-	return Number.isInteger(version) ? `${version}.0` : String(version);
+	return {
+		node: value,
+		messageId: 'wrongNodeVersion',
+		data: { actual: displayValue(value, sourceCode), version: String(nodeVersion), expected },
+		fix: (fixer) => fixer.replaceText(value, JSON.stringify(expected)),
+	};
 }
 
 /** `nodeName` is null when the node's file is missing or has no readable name */
@@ -199,59 +162,49 @@ function checkNodeName(
 	packageName: string,
 	nodeName: string | null,
 	sourceCode: TSESLint.SourceCode,
-): Array<TSESLint.ReportDescriptor<NodeNameMessageId>> {
-	const expected = `${packageName}.${nodeName ?? '<node-name>'}`;
-	const property = findJsonProperty(root, 'node');
+): Problem<NodeNameMessageId> | null {
+	const prefix = `${packageName}.`;
+	const expected = `${prefix}${nodeName ?? '<node-name>'}`;
+	const value = findJsonProperty(root, 'node')?.value;
 
-	if (!property) {
-		const field = `"node": ${JSON.stringify(expected)}`;
+	if (!value) {
 		const [firstProperty] = root.properties;
-		return [
-			{
-				node: root,
-				messageId: 'missingNode',
-				data: { expected },
-				fix: nodeName
-					? (fixer) =>
-							firstProperty
-								? fixer.insertTextBefore(
-										firstProperty,
-										`${field},${whitespaceBefore(sourceCode.text, firstProperty)}`,
-									)
-								: fixer.insertTextAfterRange([root.range[0], root.range[0] + 1], field)
-					: null,
-			},
-		];
+		const afterBrace = root.range[0] + 1;
+		// Repeat the whitespace after "{", so the new field lines up with the others
+		const indent = firstProperty ? sourceCode.text.slice(afterBrace, firstProperty.range[0]) : '';
+		const field = `${indent}"node": ${JSON.stringify(expected)}${firstProperty ? ',' : ''}`;
+		return {
+			node: root,
+			messageId: 'missingNode',
+			data: { expected },
+			fix: nodeName
+				? (fixer) => fixer.insertTextAfterRange([root.range[0], afterBrace], field)
+				: null,
+		};
 	}
 
-	const { value } = property;
-	const actual = getStringLiteralValue(value);
-
+	const actual = getStringLiteralValue(value) ?? '';
 	const isValid = nodeName
 		? actual === expected
-		: actual !== null &&
-			actual.startsWith(`${packageName}.`) &&
-			actual.length > packageName.length + 1;
+		: actual.startsWith(prefix) && actual.length > prefix.length;
 	if (isValid) {
-		return [];
+		return null;
 	}
 
-	return [
-		{
-			node: value,
-			messageId: 'wrongNode',
-			data: { actual: actual ?? sourceCode.getText(value), expected },
-			fix: nodeName ? (fixer) => fixer.replaceText(value, JSON.stringify(expected)) : null,
-		},
-	];
+	return {
+		node: value,
+		messageId: 'wrongNode',
+		data: { actual: displayValue(value, sourceCode), expected },
+		fix: nodeName ? (fixer) => fixer.replaceText(value, JSON.stringify(expected)) : null,
+	};
+}
+
+/** A string without its quotes, any other value as written */
+function displayValue(value: TSESTree.Node, sourceCode: TSESLint.SourceCode): string {
+	return getStringLiteralValue(value) ?? sourceCode.getText(value);
 }
 
 function readPackageName(packageJsonPath: string): string | null {
 	const name = readJsonObject(packageJsonPath)?.name;
 	return typeof name === 'string' && name.length > 0 ? name : null;
-}
-
-/** The whitespace that separates a node from the token before it, so an inserted sibling lines up */
-function whitespaceBefore(text: string, node: TSESTree.Node): string {
-	return /\s*$/.exec(text.slice(0, node.range[0]))?.[0] ?? '';
 }

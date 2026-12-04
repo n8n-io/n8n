@@ -252,6 +252,21 @@ exports.Foo = Foo;
 			};
 		})(),
 		(() => {
+			const { filename, code } = nodePackage('version: 2,', codex('2.00'));
+			return {
+				name: 'a spelling of the version that the codex docs do not use',
+				filename,
+				code,
+				output: codex('2.0'),
+				errors: [
+					{
+						messageId: 'wrongNodeVersion',
+						data: { actual: '2.00', version: '2', expected: '2.0' },
+					},
+				],
+			};
+		})(),
+		(() => {
 			const { filename, code } = nodePackage('version: 1,', codex('latest'));
 			return {
 				name: 'a value that is not a version',
