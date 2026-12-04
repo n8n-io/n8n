@@ -18,7 +18,7 @@ import type { Scope } from '@n8n/permissions';
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
-import { CustomMcpServersFlagGate } from './custom-mcp-servers-flag-gate';
+import { CustomMcpServersGate } from './custom-mcp-servers-gate';
 
 /** The path of the runtime endpoint, after the instance base URL. */
 export const MCP_SERVERS_PATH = '/mcp-servers';
@@ -41,7 +41,7 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		private readonly projectScope: ProjectScopeService,
 		private readonly projectRelations: ProjectRelationRepository,
 		private readonly urls: UrlService,
-		private readonly flag: CustomMcpServersFlagGate,
+		private readonly flag: CustomMcpServersGate,
 		private readonly blocks: McpServerBlockRepository,
 	) {}
 

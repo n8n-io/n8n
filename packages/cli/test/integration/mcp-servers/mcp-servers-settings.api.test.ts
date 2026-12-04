@@ -9,6 +9,7 @@ import {
 import { PostHogClient, Publisher } from '@n8n/backend-services';
 import { createTeamProject, mockInstance } from '@n8n/backend-test-utils';
 import { SettingsRepository, type Project, type User } from '@n8n/db';
+import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { v7 as uuidv7 } from 'uuid';
 import type { MockInstance } from 'vitest';
@@ -160,6 +161,63 @@ describe('Custom MCP servers admin switch', () => {
 		await owner.get('/mcp-servers').expect(200);
 		await owner.get(`/projects/${project.id}/mcp-servers`).expect(200);
 		await owner.get('/mcp-servers/share/sales-tools').expect(200);
+	});
+
+	describe('with the switch off', () => {
+		// Every route of the module controllers, except the settings routes that turn it back on
+		// and the CORS preflight, which answers without reading the server.
+		function moduleRoutes() {
+			const registry = Container.get(ControllerRegistryMetadata);
+			return [...registry.controllerClasses]
+				.filter(({ name }) => /^McpServers?\w*Controller$/.test(name))
+				.filter(({ name }) => name !== 'McpServersSettingsController')
+				.flatMap((controllerClass) => {
+					const { basePath, registerOnRootPath, routes } =
+						registry.getControllerMetadata(controllerClass);
+					return [...routes.entries()]
+						.filter(([, route]) => route.method !== 'options')
+						.map(([handlerName, route]) => ({
+							name: `${controllerClass.name}.${String(handlerName)}`,
+							method: route.method,
+							path: `${basePath}${route.path}`.replace(/\/$/, ''),
+							rootLevel: registerOnRootPath,
+							validatesInput: route.args.some(({ type }) => type === 'body' || type === 'query'),
+						}));
+				});
+		}
+
+		it('returns 404 from every route of the module', async () => {
+			const serverId = uuidv7();
+			await createMcpServer({
+				id: serverId,
+				projectId: project.id,
+				name: 'Sales tools',
+				slug: 'sales-tools',
+			});
+			await owner.put('/mcp-servers/settings').send({ enabled: false }).expect(200);
+
+			const routes = moduleRoutes();
+			expect(routes.length).toBeGreaterThan(20);
+
+			const params: Record<string, string> = {
+				projectId: project.id,
+				serverId,
+				slug: 'sales-tools',
+				toolId: uuidv7(),
+				userId: ownerUser.id,
+			};
+			const open: string[] = [];
+			for (const route of routes) {
+				const path = route.path.replace(/:(\w+)/g, (_, name: string) => params[name]);
+				const agent = route.rootLevel ? server.restlessAgent : owner;
+				const response = await agent[route.method](path).send({});
+				// The DTO check runs before the handler, so an empty payload can stop there with 400.
+				const closed = response.status === 404 || (route.validatesInput && response.status === 400);
+				if (!closed) open.push(`${route.name} ${response.status}`);
+			}
+
+			expect(open).toEqual([]);
+		});
 	});
 
 	it('requires an authenticated admin and a boolean payload', async () => {

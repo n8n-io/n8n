@@ -7,7 +7,8 @@ import { McpServersSettingsService } from './mcp-servers-settings.service';
 
 /**
  * Whether custom MCP servers are on for this instance. Both the PostHog flag (variant `test`)
- * and the admin switch on Settings must be on.
+ * and the admin switch on Settings must be on. When the rollout flag goes away, the admin
+ * switch stays here, so every module route keeps its `assertEnabled()` call.
  *
  * The gate reads the flag for the instance, not for a user, because some callers have no user:
  * the protected resource metadata and the consent screen. `PostHogClient` caches the instance
@@ -15,7 +16,7 @@ import { McpServersSettingsService } from './mcp-servers-settings.service';
  * its own. The editor gets the same instance variant from `PostHogClient`.
  */
 @Service()
-export class CustomMcpServersFlagGate {
+export class CustomMcpServersGate {
 	constructor(
 		private readonly postHog: PostHogClient,
 		private readonly settings: McpServersSettingsService,

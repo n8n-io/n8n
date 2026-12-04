@@ -1,6 +1,6 @@
 // Export the public API here. Do not export McpServersModule or database entities from this file.
 export { McpServersConfig } from './mcp-servers.config';
-export { CustomMcpServersFlagGate } from './services/custom-mcp-servers-flag-gate';
+export { CustomMcpServersGate } from './services/custom-mcp-servers-gate';
 export { McpServersService } from './services/mcp-servers.service';
 export {
 	McpServerToolsService,

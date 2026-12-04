@@ -5,14 +5,14 @@ import type { AuthenticatedRequest } from '@n8n/db';
 import { Body, Get, GlobalScope, OnPubSubEvent, Put, RestController } from '@n8n/decorators';
 import type { Response } from 'express';
 
-import { CustomMcpServersFlagGate } from '../services/custom-mcp-servers-flag-gate';
+import { CustomMcpServersGate } from '../services/custom-mcp-servers-gate';
 import { McpServersSettingsService } from '../services/mcp-servers-settings.service';
 
 @RestController('/mcp-servers/settings')
 export class McpServersSettingsController {
 	constructor(
 		private readonly settings: McpServersSettingsService,
-		private readonly flagGate: CustomMcpServersFlagGate,
+		private readonly gate: CustomMcpServersGate,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly publisher: Publisher,
 		private readonly logger: Logger,
@@ -21,7 +21,7 @@ export class McpServersSettingsController {
 	@Get('/')
 	@GlobalScope('mcpServer:manage')
 	async getSettings(): Promise<McpServersSettingsDto> {
-		await this.flagGate.assertFlagEnabled();
+		await this.gate.assertFlagEnabled();
 		return { enabled: this.settings.isEnabled() };
 	}
 
@@ -32,7 +32,7 @@ export class McpServersSettingsController {
 		_res: Response,
 		@Body settings: McpServersSettingsDto,
 	): Promise<McpServersSettingsDto> {
-		await this.flagGate.assertFlagEnabled();
+		await this.gate.assertFlagEnabled();
 		await this.settings.setEnabled(settings.enabled);
 		await this.refreshModuleSettings();
 		try {

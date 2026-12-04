@@ -70,7 +70,7 @@ This package exposes three entrypoints in `package.json`:
 
 | Export                                       | Role                                                                | Callers                                                                 |
 | -------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `CustomMcpServersFlagGate`                   | Checks whether custom MCP servers are enabled for the instance      | `packages/cli` (`instance-ai` adapter)                                  |
+| `CustomMcpServersGate`                   | Checks whether custom MCP servers are enabled for the instance      | `packages/cli` (`instance-ai` adapter)                                  |
 | `McpServersConfig`                           | Concurrency cap and IP rate limit configuration                     | `packages/cli` integration tests                                        |
 | `McpServersService`                          | Server CRUD and slug availability                                   | `packages/cli` (`instance-ai` adapter)                                  |
 | `McpServerToolsService` and candidate types  | Tool CRUD, workflow candidates, and tool drafts                     | `packages/cli` (`instance-ai` adapter)                                  |
@@ -134,7 +134,7 @@ repositories follow standard n8n layering.
 2. Implement the business logic in a service in `services/`.
 3. Add the route method to a controller in `controllers/`.
 4. Gate the route with `@ProjectScope(...)` or `@GlobalScope(...)` (see the `n8n:protect-endpoints` skill). If a route must skip a route-level scope, document why and enforce access inside the service.
-5. Call `await this.flagGate.assertEnabled()` as the first line of the handler.
+5. Call `await this.gate.assertEnabled()` as the first line of the handler.
 6. Add an API integration test in `packages/cli/test/integration/mcp-servers/` covering success, scope checks for each role, and the flag-off 404 behavior.
 
 ### Add a port

@@ -3,13 +3,13 @@ import type { PostHogClient } from '@n8n/backend-services';
 import { NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
-import { CustomMcpServersFlagGate } from '../services/custom-mcp-servers-flag-gate';
+import { CustomMcpServersGate } from '../services/custom-mcp-servers-gate';
 import type { McpServersSettingsService } from '../services/mcp-servers-settings.service';
 
-describe('CustomMcpServersFlagGate', () => {
+describe('CustomMcpServersGate', () => {
 	const postHog = mock<PostHogClient>();
 	const settings = mock<McpServersSettingsService>();
-	const gate = new CustomMcpServersFlagGate(postHog, settings);
+	const gate = new CustomMcpServersGate(postHog, settings);
 
 	beforeEach(() => {
 		vi.clearAllMocks();

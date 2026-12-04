@@ -9,18 +9,18 @@ import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
 import { McpServersSettingsController } from '../controllers/mcp-servers-settings.controller';
-import type { CustomMcpServersFlagGate } from '../services/custom-mcp-servers-flag-gate';
+import type { CustomMcpServersGate } from '../services/custom-mcp-servers-gate';
 import type { McpServersSettingsService } from '../services/mcp-servers-settings.service';
 
 describe('McpServersSettingsController', () => {
 	const settings = mock<McpServersSettingsService>();
-	const flagGate = mock<CustomMcpServersFlagGate>();
+	const gate = mock<CustomMcpServersGate>();
 	const moduleRegistry = mock<ModuleRegistry>();
 	const publisher = mock<Publisher>();
 	const logger = mock<Logger>();
 	const controller = new McpServersSettingsController(
 		settings,
-		flagGate,
+		gate,
 		moduleRegistry,
 		publisher,
 		logger,
@@ -28,7 +28,7 @@ describe('McpServersSettingsController', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		flagGate.assertFlagEnabled.mockResolvedValue(undefined);
+		gate.assertFlagEnabled.mockResolvedValue(undefined);
 		settings.isEnabled.mockReturnValue(true);
 		moduleRegistry.refreshModuleSettings.mockResolvedValue(null);
 		publisher.publishCommand.mockResolvedValue(undefined);
@@ -39,12 +39,12 @@ describe('McpServersSettingsController', () => {
 
 		const result = await controller.getSettings();
 
-		expect(flagGate.assertFlagEnabled).toHaveBeenCalledTimes(1);
+		expect(gate.assertFlagEnabled).toHaveBeenCalledTimes(1);
 		expect(result).toEqual({ enabled: false });
 	});
 
 	it('rejects reads and writes when the rollout flag is off', async () => {
-		flagGate.assertFlagEnabled.mockRejectedValue(new NotFoundError('Not found'));
+		gate.assertFlagEnabled.mockRejectedValue(new NotFoundError('Not found'));
 
 		await expect(controller.getSettings()).rejects.toBeInstanceOf(NotFoundError);
 		await expect(
