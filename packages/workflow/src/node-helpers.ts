@@ -2128,7 +2128,6 @@ function isINodeParameterResourceLocator(value: unknown): value is INodeParamete
 	return typeof value === 'object' && value !== null && 'value' in value && 'mode' in value;
 }
 
-/** Names the parameter and the node-description check that threw, e.g. a regex that timed out. */
 function parameterCheckError(check: string, parameterPath: string, error: unknown) {
 	const reason = error instanceof Error ? error.message : String(error);
 	return new OperationalError(

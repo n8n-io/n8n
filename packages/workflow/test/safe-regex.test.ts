@@ -41,8 +41,8 @@ describe('safeRegex', () => {
 
 	describe('when the vm timeout fires', () => {
 		/**
-		 * Builds the default engine on a vm where `timesOut(run)` decides which script runs time out,
-		 * and reports `cpuMs` of thread CPU time for each attempt that timed out.
+		 * Builds the default engine on a vm where `timesOut(run)` decides which script runs time out.
+		 * CPU reads alternate between a baseline and baseline + `cpuMs`, so each call's first run must time out.
 		 */
 		function engineWithTimeouts({
 			timesOut,
@@ -63,7 +63,7 @@ describe('safeRegex', () => {
 
 			vi.spyOn(process, 'getBuiltinModule').mockReturnValue({ ...vm, Script } as never);
 			let reads = 0;
-			// The Node types of this package predate `process.threadCpuUsage`
+			// @types/node 20 lacks `process.threadCpuUsage`
 			const processWithThreadCpu = process as unknown as {
 				threadCpuUsage: () => { user: number; system: number };
 			};

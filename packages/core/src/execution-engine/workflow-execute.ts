@@ -955,7 +955,7 @@ export class WorkflowExecute {
 						inputData.pinDataNodeNames,
 					);
 				} catch (error) {
-					// This runs before the first node, so without the node name the error points nowhere
+					// This error is not attached to a node, so the message names the node
 					const reason = error instanceof Error ? error.message : String(error);
 					throw new OperationalError(
 						`Could not check the parameters of node "${node.name}": ${reason}`,

@@ -86,7 +86,7 @@ function loadNodeVm(): VmModule | undefined {
 	}
 }
 
-/** Returns the CPU time in milliseconds that the calling thread used, or `undefined` if unknown. */
+/** Returns the CPU time of this thread in milliseconds. */
 function threadCpuTime(): number | undefined {
 	const processValue = Reflect.get(globalThis, 'process');
 	if (typeof processValue !== 'object' || processValue === null) return undefined;
@@ -145,7 +145,6 @@ function nodeVmEngine(vm: VmModule): RegexEngine {
 		split: new vm.Script('result = input.split(new RegExp(pattern, flags))'),
 	};
 
-	/** Returns whether the vm timeout fired. */
 	function timedOut(script: VmScript, timeout: number): boolean {
 		try {
 			script.runInContext(vmContext, { timeout });
