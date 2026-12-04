@@ -42,13 +42,30 @@ user's Chrome without a model. Build that workflow with the normal workflow-buil
    - Copy `target.role` to `targetRole`, `target.name` to `targetName` and
      `target.selector` (when there is one) to `targetSelector`, **character for character**
      from the recording. Never type them from memory or from the page. A step finds its
-     element by an exact match on role and name, then by the selector.
+     element by an exact match on role and name, then by the selector. The one exception is
+     a name that is data, such as an invoice number: see Repeating steps for each record.
    - An empty name is valid: it matches the only element on the page with that role.
    - Give each step an `intent`: what it is for, in a few words, such as "Save the time
      entry". Self-healing uses it when the page changes. Name the node after the intent.
-5. Group the browser nodes by meaning, such as "Fill in the time entry" and "Save and
+5. Ask about self-healing before you build. See Self-healing.
+6. Group the browser nodes by meaning, such as "Fill in the time entry" and "Save and
    check", with a short description. Do not make one group for each node. A group can't
    hold the trigger.
+
+## Self-healing
+
+Sites change their labels and layout. When a step can't find its element, a model connected to
+Start Session finds the element again and the run goes on. The model is called only when a step
+fails. Without a model, the step fails.
+
+- Ask once with `ask_user`, unless the user already said: "Turn on self-healing? When the site
+  changes, a model finds the changed element so the run goes on. It is called only when a step
+  fails." Options: "Yes" and "No".
+- If yes, add a chat model node and connect it to the **Self-Healing Model** input of the Start
+  Session node (an `ai_languageModel` connection). Use a model credential the user already has.
+  When they have more than one, ask which. When they have none, set one up with the normal
+  credential flow.
+- Connect only one model, to Start Session. It applies to all the steps after it.
 
 ## Reading data
 
@@ -117,6 +134,29 @@ from that element's line in your latest `browser_snapshot`.
   credential.
 - When a value will change between runs, such as a date or an amount, suggest an
   expression or an input for it instead of a fixed value.
+
+## Repeating steps for each record
+
+A recording holds the steps for the records you used as examples, such as one invoice. The
+records change between runs. When the user asks to do the task for every record, for all
+matching rows, or for what the site shows on each run, the recorded clicks stay and the data
+is read when the workflow runs:
+
+- Read the records at run time: a `data` / `extract` step with `extractAs: list` on the list,
+  then a Loop Over Items node around the steps for one record. Do not copy the example
+  records from the recording or from your snapshot into the workflow.
+- Start the steps for one record with a `navigation` / `navigate` step whose `url` is built
+  from the item, such as `={{ 'https://app.example.com/invoices/' + $json.Number }}`. Use the
+  base URL of the site and a field name that the Extract step outputs. Do not click the
+  record's link in the list: the link's name is data.
+- No step in the loop can have the example's data in `targetName`, `text` or `option`, such
+  as an invoice number, a customer name, an email or an amount. Use an expression from the
+  loop item instead. Keep the controls that are the same for every record as recorded, such
+  as `button "Send reminder"`.
+- When no URL can be built from the item, click the link and set `targetName` to an
+  expression from the item, such as `={{ $json.Number }}`.
+- When the user asked for a task on all records but you did it for only some, tell them which
+  values you changed to expressions.
 
 ## Adding steps to an existing workflow
 
