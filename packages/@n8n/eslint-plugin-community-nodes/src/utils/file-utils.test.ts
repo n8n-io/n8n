@@ -23,28 +23,28 @@ describe('readPackageJsonN8n', () => {
 	it('returns the registered nodes and credentials', () => {
 		const filename = writePackageJson({
 			n8n: {
-				nodes: ['dist/nodes/Foo/Foo.node.js'],
-				credentials: ['dist/credentials/Foo.credentials.js'],
+				nodes: ['dist/nodes/Slack/Slack.node.js'],
+				credentials: ['dist/credentials/Slack.credentials.js'],
 			},
 		});
 
 		expect(readPackageJsonN8n(filename)).toEqual({
-			nodes: ['dist/nodes/Foo/Foo.node.js'],
-			credentials: ['dist/credentials/Foo.credentials.js'],
+			nodes: ['dist/nodes/Slack/Slack.node.js'],
+			credentials: ['dist/credentials/Slack.credentials.js'],
 		});
 	});
 
 	it('returns empty lists when there is no "n8n" object', () => {
-		const filename = writePackageJson({ n8n: 'dist/nodes/Foo/Foo.node.js' });
+		const filename = writePackageJson({ n8n: 'dist/nodes/Slack/Slack.node.js' });
 
 		expect(readPackageJsonN8n(filename)).toEqual({ nodes: [], credentials: [] });
 	});
 
 	describe.each(['nodes', 'credentials'] as const)('"%s"', (field) => {
 		it.each([
-			['a string', 'dist/Foo.js', []],
-			['an object', { foo: 'dist/Foo.js' }, []],
-			['a list with other values', [1, null, 'dist/Foo.js'], ['dist/Foo.js']],
+			['a string', 'dist/Slack.js', []],
+			['an object', { slack: 'dist/Slack.js' }, []],
+			['a list with other values', [1, null, 'dist/Slack.js'], ['dist/Slack.js']],
 		])('keeps only the strings when it is %s', (_, value, expected) => {
 			const filename = writePackageJson({ n8n: { [field]: value } });
 
