@@ -6,7 +6,7 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { NotFoundError } from '@n8n/errors';
+import { NotFoundError, UnexpectedError } from '@n8n/errors';
 import { DataSource, In, Not, type EntityManager } from '@n8n/typeorm';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 
@@ -16,6 +16,15 @@ import {
 	KnowledgeFile,
 	SharedKnowledgeCollection,
 } from '../entities';
+
+/**
+ * The outcome of `insertPrivateIfMissing`. A taken slug is retried with another
+ * slug; a taken name is not, because the name of a private collection is fixed.
+ */
+export type PrivateCollectionInsertResult =
+	| { status: 'ok'; collection: KnowledgeCollection }
+	| { status: 'name_taken' }
+	| { status: 'slug_taken' };
 
 /** A shared collection with its home project and its totals. */
 export interface KnowledgeCollectionSummary {
@@ -210,13 +219,13 @@ export class KnowledgeCollectionRepository {
 	 * conflict on `agentId` and the re-read picks the winner. A caught unique
 	 * error would abort the PostgreSQL transaction that the caller is in.
 	 *
-	 * Null means that the insert hit the unique index on the slug or on the name
-	 * instead: the caller retries with another slug.
+	 * The insert names no conflict target, so it also ignores a taken slug or a
+	 * taken name in the project. The result tells the two apart.
 	 */
 	async insertPrivateIfMissing(
 		collection: Pick<KnowledgeCollection, 'name' | 'slug'> & { agentId: string; projectId: string },
 		ctx: OperationContext,
-	): Promise<KnowledgeCollection | null> {
+	): Promise<PrivateCollectionInsertResult> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			await manager
 				.createQueryBuilder()
@@ -239,7 +248,19 @@ export class KnowledgeCollectionRepository {
 			});
 
 			if (!saved) {
-				return null;
+				if (
+					await manager.existsBy(KnowledgeCollection, {
+						projectId: collection.projectId,
+						name: collection.name,
+					})
+				) {
+					return { status: 'name_taken' };
+				}
+				if (await manager.existsBy(KnowledgeCollection, { slug: collection.slug })) {
+					return { status: 'slug_taken' };
+				}
+				// On SQLite `INSERT OR IGNORE` also swallows a NOT NULL or CHECK violation.
+				throw new UnexpectedError('The private knowledge collection was not inserted');
 			}
 
 			await manager
@@ -254,7 +275,7 @@ export class KnowledgeCollectionRepository {
 				.orIgnore()
 				.execute();
 
-			return saved;
+			return { status: 'ok', collection: saved };
 		});
 	}
 
