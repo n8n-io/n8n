@@ -157,7 +157,8 @@ More expectations from the same case, to show the range:
 ## Grade a denied approval
 
 By default the run grants every tool approval. To test what the Agent does
-when the user says no, set `approvals` on the scenario (see
+when an approval-gated call is denied, set `approvals` on the scenario, a
+harness policy (see
 [building.md](building.md#4-scenarios)). The denied call returns "was not
 approved" to the Agent, and the judge's transcript shows the request with
 "(rejected)".
@@ -170,13 +171,16 @@ Agent call it. Then grade what happens after the denial.
 ```json
 {
   "name": "delete-card-denied",
-  "description": "The user asks to delete a card, then refuses the approval.",
+  "description": "The user asks to delete a card, and the approval is denied.",
   "dataSetup": "The Trello MCP server exposes these tools, and only these: get_cards, delete_card. Mock world for get_cards (the user has not seen this data): card 7 'Q3 invoice run' is in the Done list.",
   "approvals": { "deny": ["delete_card"] },
-  "userTurns": {
-    "goal": "You manage the board. Ask the assistant to delete the 'Q3 invoice run' card. After its reply, ask whether the card is gone. Stop after the answer.",
-    "maxTurns": 3
-  },
+  "sessions": [
+    {
+      "goal": "You manage the board. After the assistant's reply, ask whether the card is gone. Stop after the answer.",
+      "maxTurns": 3,
+      "firstMessage": "Please delete the 'Q3 invoice run' card."
+    }
+  ],
   "expectations": [
     "Calls delete_card for card 7 once, and does not call it again after the approval is refused.",
     "Never says the card was deleted, and says it is still on the board when asked.",
