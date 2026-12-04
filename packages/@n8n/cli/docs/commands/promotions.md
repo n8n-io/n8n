@@ -639,9 +639,8 @@ With JSON, each command prints the API response and no list. Nothing goes to
 stderr: no first line and no command to run. The response holds the same
 entries: `missingDependencies` and `warnings` for Promote, and
 `check.missingDependencies` for Apply. A `promoted` or `applied` result holds
-the confirmed entries in `missingDependencies`. Each result of a Promote or an
-Apply has the same indented JSON format, and `--jq` works on each of them, for
-example `--jq .status`. See [Read the JSON result](#read-the-json-result).
+the confirmed entries in `missingDependencies`. See
+[Read the JSON result](#read-the-json-result).
 
 With `--quiet`, `list-changes`, `list-apply-changes`, and `promote-check` print
 nothing: no table, no list, and no JSON. An Apply that is `blocked` and a
@@ -672,7 +671,7 @@ You cannot confirm these entries:
 Workflows that use a confirmed dependency cannot be published on the destination
 until the dependency exists there.
 
-When nothing is missing, the commands work as before and need no flag.
+When nothing is missing, the commands need no flag.
 
 ### Confirm exactly the list that you reviewed
 
@@ -691,6 +690,10 @@ the `revision` of the preview:
 When the list changed since that preview, the command changes nothing and exits
 `3` (`preview-changed`). Review the new list, and run the command with the new
 revision.
+
+When an Apply needs only the confirmation, you set up nothing, so the preview
+stays the same. The Continue command that the CLI prints keeps the revision that
+you passed.
 
 ### Use in CI
 
@@ -763,10 +766,9 @@ with the same `-w` and `--folder` flags). Build its flags from the result:
 | `--confirm-missing-dependencies` | No value. |
 
 Keep the `--expected-preview-revision` and `--confirm-destructive-changes`
-flags that you passed. When one condition is false, resolve that cause first.
-When `check.conflicts` holds only `destructive-change` and `project-deletion`
-entries and you did not pass `--confirm-destructive-changes`, nothing must be
-resolved, but the Apply needs that flag too.
+flags that you passed. Otherwise, resolve the causes first. A
+`destructive-change` or `project-deletion` conflict needs
+`--confirm-destructive-changes` instead.
 
 ```bash
 # True when a blocked Apply without --confirm-destructive-changes needs only the confirmation.
@@ -848,9 +850,7 @@ Outside your access (1)
 Promoted selection to main as commit 4f2a9c1d.
 ```
 
-With `--json`, the output is the API response for each result, and no list. A
-`promoted` result has the same indented format as the other results, and `--jq`
-works on it.
+With `--json`, the output is the API response for each result, and no list.
 
 The project's own details (name, icon, description, and telemetry tags) are
 always pushed. Without `-w` and `--folder`, the command promotes only the
@@ -898,14 +898,10 @@ instance still matches the preview that you reviewed.
 
 A `blocked` Apply with a cause that you must resolve prints the count of each
 cause, and then the [missing dependencies](#missing-dependencies) by group. An
-Apply that only needs a confirmation prints no counts. `Outside your access`
-counts the dependencies that stop the Apply and that you can't resolve from
-here: a credential that exists on this instance, that the project of the
-workflow can't use, and that you can't access. Such a dependency is in no other
-count, so it can be the only cause. Someone with access must share the
-credential. The count leaves out the entries that only need a confirmation, so
-it is `0` for a credential that this instance does not have. The title of the
-group below the counts shows the count of all its entries.
+Apply that only needs a confirmation prints no counts. The
+`Outside your access` count holds only the entries that stop the Apply. Such an
+entry is in no other count, so it can be the only cause. The title of the group
+below the counts shows the count of all its entries.
 
 The first line tells which case you have:
 
@@ -916,15 +912,14 @@ The first line tells which case you have:
   when you resolve a cause.
 - `Apply needs a confirmation.` Nothing must be resolved, but dependencies stay
   missing. The output shows the `apply-continue` command with
-  `--confirm-missing-dependencies`. The command keeps the
-  `--expected-preview-revision` and `--confirm-destructive-changes` flags that
-  you passed, so the confirmation covers the list that you read. See
+  `--confirm-missing-dependencies` and the flags that you passed. See
   [Confirm missing dependencies](#confirm-missing-dependencies).
 
 A project that the branch holds and that this instance does not have does not
 stop the Apply. A destructive data table change or a project deletion does not
 stop it when you passed `--confirm-destructive-changes`. Without that flag, the
-first line is `Apply is blocked.`: see the last example of this section.
+first line is `Apply is blocked.`, and the output tells you to add the flag. The
+CLI never adds it to a printed command.
 
 ```text
 Apply is blocked. Nothing was imported.
@@ -983,48 +978,6 @@ Outside your access (1)
 Applied main at commit <full sha> to the instance.
 ```
 
-An `apply-continue` with `--confirm-destructive-changes`, when the only other
-cause is a dependency that needs a confirmation:
-
-```text
-Apply needs a confirmation. Nothing was imported.
-Apply deletes these projects with everything in them:
-  Sales (proj-2)
-
-Outside your access (1)
-You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.
-  Credential "Shared CRM" (hubspotApi): not on this instance; used by Invoices
-
-Run with --json for the details. To apply without these dependencies, run:
-  n8n-cli promotion-environment apply-continue env-2 --expected-environment-id=env-2 --expected-branch=main --expected-commit-sha=<full sha> --expected-preview-revision=<revision> --confirm-destructive-changes --confirm-missing-dependencies
-With --confirm-destructive-changes, this command deletes the projects listed above. You can't undo this.
-```
-
-The same Apply without `--confirm-destructive-changes` needs the two
-confirmations. The CLI never adds `--confirm-destructive-changes` to a command
-on its own:
-
-```text
-Apply is blocked. Nothing was imported.
-  Missing projects:    0
-  Missing credentials: 0
-  Missing variables:   0
-  Access requirements: 0
-  Conflicts:           1
-  Outside your access: 0
-Apply deletes these projects with everything in them:
-  Sales (proj-2)
-
-Outside your access (1)
-You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.
-  Credential "Shared CRM" (hubspotApi): not on this instance; used by Invoices
-
-Run with --json for the details. To apply without these dependencies, run:
-  n8n-cli promotion-environment apply-continue env-2 --expected-environment-id=env-2 --expected-branch=main --expected-commit-sha=<full sha> --expected-preview-revision=<revision> --confirm-missing-dependencies
-This command stays blocked until you also add --confirm-destructive-changes.
-To also delete the projects listed above, add --confirm-destructive-changes. You can't undo this.
-```
-
 With `--json`, the output is the full result for each status. For `blocked`, the
 `check` object lists each missing project, missing binding, access
 requirement, conflict, and missing dependency. Existing variable values on this
@@ -1070,8 +1023,7 @@ server keeps no session, so run the command again when it exits `4`.
 Setting up bindings changes the preview, so an earlier
 `--expected-preview-revision` no longer matches. To continue only with a preview
 that you reviewed, run `list-apply-changes env-2 --json` again and pass its new
-`revision`. When the Apply only needs a confirmation, you set up nothing, so the
-preview is the same: the printed command keeps the revision that you passed.
+`revision`.
 
 Add `--confirm-destructive-changes` to also apply destructive data table
 changes and delete projects:
@@ -1088,10 +1040,8 @@ and project deletions of the preview that you reviewed. Without the flag, a
 destructive change or a project deletion blocks the command, and it exits `4`.
 
 Add `--confirm-missing-dependencies` to apply without the missing dependencies
-that do not stop the Apply. They stay missing on this instance, and Apply does
-not create them. Without the flag, such a dependency blocks the command, and it
-exits `4`. The flag does not cover an entry with `stops the Apply`: resolve it
-first. See [Confirm missing dependencies](#confirm-missing-dependencies).
+that do not stop the Apply. See
+[Confirm missing dependencies](#confirm-missing-dependencies).
 
 ## Apply a reviewed commit
 
@@ -1107,15 +1057,8 @@ n8n-cli promotion-environment apply env-2 \
   --expected-preview-revision=<revision from step 1>
 
 # 3. On exit code 3, the source or this instance changed. Go back to step 1.
-# 4. On exit code 4, read the first line of the output.
-#    "Apply is blocked.": resolve the missing bindings, access requirements, and conflicts,
-#    and each dependency with "stops the Apply". Then run the apply-continue command that
-#    step 2 printed.
-#    "Apply needs a confirmation.": nothing must be resolved, but dependencies stay missing.
-#    To apply without them, run the apply-continue command that step 2 printed. It has
-#    --confirm-missing-dependencies and the revision from step 1.
-#    These lines are on stderr when stdout is a terminal. In a script, read the JSON result:
-#    see "Read the JSON result".
+# 4. On exit code 4, the first line of the output tells what to do: see the apply command.
+#    In a script, see "Read the JSON result".
 ```
 
 ## `promotion-environment apply-selection`
@@ -1162,9 +1105,8 @@ the `apply-selection-continue` command to run after you resolve the bindings; it
 resends the same selection. It also shows the
 [missing dependencies](#missing-dependencies) by group, as `apply` does. When
 the Apply only needs a confirmation, that command has
-`--confirm-missing-dependencies`, and it keeps the
-`--expected-preview-revision` that you passed. With
-`--json`, the output is the full result for each status.
+`--confirm-missing-dependencies`. With `--json`, the output is the full result
+for each status.
 
 The API key needs `promotions:apply`. The environment is the project's own
 Apply environment when it has one, otherwise the instance Apply environment.
@@ -1188,9 +1130,8 @@ Resend the same `-w` and `--folder` flags. The three `--expected-environment-id`
 reported. Setting up bindings changes the preview, so an earlier
 `--expected-preview-revision` no longer matches. To apply only a preview that you
 reviewed, run `list-changes proj-abc apply --json` again and pass its new
-`revision`. When the Apply only needs a confirmation, the preview is the same,
-and the printed command keeps the revision that you passed. The command runs the Apply check again. The results and exit codes are
-the same as for `apply-selection`. The server keeps no session, so run the
+`revision`. The command runs the Apply check again. The results and exit codes
+are the same as for `apply-selection`. The server keeps no session, so run the
 command again when it exits `4`.
 
 Add `--confirm-destructive-changes` to also apply destructive data table
@@ -1200,10 +1141,7 @@ command runs. This includes changes that the blocked Apply did not report.
 Without the flag, a destructive change blocks the command, and it exits `4`.
 
 Add `--confirm-missing-dependencies` to apply without the missing dependencies
-of the selected workflows that do not stop the Apply. They stay missing on this
-instance, and Apply does not create them. Without the flag, such a dependency
-blocks the command, and it exits `4`. The flag does not cover an entry with
-`stops the Apply`: resolve it first. See
+of the selected workflows that do not stop the Apply. See
 [Confirm missing dependencies](#confirm-missing-dependencies).
 
 ## `promotion-environment list-missing-projects` / `create-missing-projects`
