@@ -1683,6 +1683,15 @@ function sendMessageFromOutside(
 	void submitQueuedExternalMessage();
 }
 
+/** True when the composer holds text, a chip or a file that the user put there, not the hand-off's own. */
+function composerHoldsUserContent(): boolean {
+	return (
+		inputText.value.trim() !== '' ||
+		composerAttachments.value.length > 0 ||
+		attachedFiles.value.some((file) => !externalAttachedFiles.includes(file))
+	);
+}
+
 /** Tries a waiting hand-off again soon, for a chat that frees up without a signal this panel watches. */
 function scheduleReadyRetry() {
 	clearTimeout(readyRetryTimer);
@@ -1706,6 +1715,15 @@ async function submitQueuedExternalMessage() {
 	if (message === undefined || submittingQueuedExternalMessage) return;
 	if (isSubmissionBlocked.value) {
 		if (externalWaitsForReady) scheduleReadyRetry();
+		return;
+	}
+	// A hand-off that waits never touches text the user wrote: it does not replace it and
+	// does not send over it. It is dropped instead, and the user's draft stays as it is.
+	if (externalWaitsForReady && composerHoldsUserContent()) {
+		queuedExternalMessage = undefined;
+		externalClientContext = undefined;
+		externalWaitsForReady = false;
+		clearTimeout(readyRetryTimer);
 		return;
 	}
 	// A hand-off that waits does not cancel an open card: it goes out after the user answers.

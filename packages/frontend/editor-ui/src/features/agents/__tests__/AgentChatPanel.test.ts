@@ -1264,6 +1264,82 @@ describe('AgentChatPanel', () => {
 			wrapper.unmount();
 		});
 
+		const acceptingSend = async (
+			_text: string,
+			_files: File[] | undefined,
+			onAccepted: () => void,
+		) => {
+			onAccepted();
+			return 'sent';
+		};
+
+		it('sends at once from an open, idle panel with an empty composer', async () => {
+			sendMessageMock.mockImplementation(acceptingSend);
+			const wrapper = mountPanel({ continueSessionId: 's1' });
+			await flushPromises();
+
+			(wrapper.vm as unknown as WaitingVm).sendMessageFromOutside(
+				'Ask the Assistant',
+				undefined,
+				undefined,
+				{ whenReady: true },
+			);
+			await flushPromises();
+
+			expect(sendMessageMock).toHaveBeenCalledTimes(1);
+			expect(sendMessageMock.mock.calls[0][0]).toBe('Ask the Assistant');
+			expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe('');
+			wrapper.unmount();
+		});
+
+		it('does not replace or send over text the user already wrote', async () => {
+			vi.useFakeTimers();
+			sendMessageMock.mockImplementation(acceptingSend);
+			const wrapper = mountPanel({ continueSessionId: 's1' });
+			await flushPromises();
+			const input = wrapper.findComponent({ name: 'ChatInputBase' });
+			input.vm.$emit('update:modelValue', 'My unfinished text');
+			await flushPromises();
+
+			(wrapper.vm as unknown as WaitingVm).sendMessageFromOutside(
+				'Ask the Assistant',
+				undefined,
+				undefined,
+				{ whenReady: true },
+			);
+			await vi.advanceTimersByTimeAsync(130_000);
+			await flushPromises();
+
+			expect(sendMessageMock).not.toHaveBeenCalled();
+			expect(input.props('modelValue')).toBe('My unfinished text');
+			wrapper.unmount();
+		});
+
+		it('does not overwrite or send over text typed while the hand-off is waiting', async () => {
+			vi.useFakeTimers();
+			isLoadingHistoryMock.value = true;
+			sendMessageMock.mockImplementation(acceptingSend);
+			const wrapper = mountPanel({ continueSessionId: 's1' });
+			await flushPromises();
+
+			(wrapper.vm as unknown as WaitingVm).sendMessageFromOutside(
+				'Ask the Assistant',
+				undefined,
+				undefined,
+				{ whenReady: true },
+			);
+			await flushPromises();
+			const input = wrapper.findComponent({ name: 'ChatInputBase' });
+			input.vm.$emit('update:modelValue', 'Typed meanwhile');
+			isLoadingHistoryMock.value = false;
+			await vi.advanceTimersByTimeAsync(130_000);
+			await flushPromises();
+
+			expect(sendMessageMock).not.toHaveBeenCalled();
+			expect(input.props('modelValue')).toBe('Typed meanwhile');
+			wrapper.unmount();
+		});
+
 		it('retries when the server reports busy rather than turning the message into a draft', async () => {
 			vi.useFakeTimers();
 			sendMessageMock
