@@ -14,10 +14,6 @@ import type {
 
 export type ReportFlags = { quiet?: boolean; format?: string; json?: boolean; jq?: string };
 
-/**
- * The pin and the confirmation that the user passed. A Continue command that only adds a
- * confirmation keeps them. `apply` and `apply-selection` have no confirmation flag.
- */
 type ApplyReportFlags = ReportFlags & {
 	expectedPreviewRevision?: string;
 	confirmDestructiveChanges?: boolean;
@@ -74,10 +70,6 @@ function exitCodeFor(result: ApplyPackageResult): number {
 	return result.status === 'blocked' ? EXIT_BLOCKED : EXIT_SOURCE_CHANGED;
 }
 
-/**
- * What a successful Apply left unresolved. A warning is not a missing dependency, so warnings
- * alone get no heading.
- */
 function stillMissingLines({ missingDependencies = [], warnings }: AppliedResult): string[] {
 	const lines = applyDependencyLines(missingDependencies, warnings, { descriptions: false });
 	return missingDependencies.length > 0
@@ -111,7 +103,6 @@ function sourceChangedMessage(result: ApplyPackageResult): string {
 	].join('\n');
 }
 
-/** What `--confirm-destructive-changes` does, for each kind of conflict that it confirms. */
 const DESTRUCTIVE_CHANGES = {
 	dataTables: {
 		toAdd:
@@ -140,9 +131,7 @@ function blockedMessage(
 	const dependencies = applyDependencyLines(check.missingDependencies);
 	const { blocking, confirmable } = countByBlocking(check.missingDependencies);
 	const confirmableConflicts = check.conflicts.filter(isConfirmableConflict).length;
-	// The server rule: a missing project never stops the Apply, and a confirmation covers the
-	// destructive conflicts and the entries that do not stop the Apply. The user must resolve
-	// the other causes.
+	// The server never stops an Apply for a missing project, so the sum leaves them out.
 	const toResolve =
 		blocking +
 		check.missingBindings.length +
@@ -158,7 +147,6 @@ function blockedMessage(
 		needsOnlyConfirmation
 			? 'Apply needs a confirmation. Nothing was imported.'
 			: 'Apply is blocked. Nothing was imported.',
-		// The counts name the causes to resolve. There is none when only the confirmation is missing.
 		...(needsOnlyConfirmation
 			? []
 			: [
@@ -204,9 +192,8 @@ function blockedMessage(
 }
 
 /**
- * The flags of a Continue command that only adds a confirmation. Nothing is set up before that
- * run, so the preview stays the same: the command keeps the revision that the user passed, and
- * the confirmation covers the list that the user read.
+ * Nothing is set up before a run that only adds a confirmation, so the preview stays the same
+ * and the revision that the user passed still matches.
  */
 function confirmationArgs({
 	expectedPreviewRevision,
@@ -221,7 +208,6 @@ function confirmationArgs({
 	);
 }
 
-/** The conflicts that `--confirm-destructive-changes` confirms. The user resolves the others. */
 function isConfirmableConflict({ code }: Record<string, unknown>): boolean {
 	return code === 'destructive-change' || code === 'project-deletion';
 }
@@ -244,7 +230,7 @@ function expectedSourceArgs(result: BlockedResult): string {
 /**
  * The command that resumes a blocked whole-instance Apply. It leaves out the preview revision:
  * resolving a cause, such as setting up a binding, changes the preview, so the old one never
- * matches. When only a confirmation is missing, `confirmationArgs` adds the revision back.
+ * matches.
  */
 export function environmentContinueCommand(environmentId: string): ContinueCommand {
 	return (result) =>

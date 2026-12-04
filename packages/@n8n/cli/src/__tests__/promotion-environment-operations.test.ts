@@ -85,7 +85,6 @@ const OUTSIDE_ACCESS_DEPENDENCY = {
 	accessible: false,
 	blocking: false,
 };
-/** This Apply only needs a confirmation: no entry stops it, and no other list has an entry. */
 const BLOCKED_BY_DEPENDENCIES_RESULT = {
 	...IDENTITY,
 	status: 'blocked',
@@ -394,7 +393,6 @@ describe('missing dependencies of a blocked Apply', () => {
 	it('asks for a confirmation, with the Continue command that gives it, when nothing stops the Apply', async () => {
 		expect(await blockedMessageOf(BLOCKED_BY_DEPENDENCIES_RESULT)).toBe(
 			[
-				// No cause must be resolved, so the message has no count.
 				'Apply needs a confirmation. Nothing was imported.',
 				'',
 				...OUTSIDE_ACCESS_LIST,
@@ -410,7 +408,6 @@ describe('missing dependencies of a blocked Apply', () => {
 			...BLOCKED_BY_DEPENDENCIES_RESULT,
 			check: {
 				...BLOCKED_BY_DEPENDENCIES_RESULT.check,
-				// The Apply creates the project, so the project does not stop it.
 				missingProjects: [{ id: 'p-1', name: 'Sales' }],
 			},
 		});
@@ -450,7 +447,6 @@ describe('missing dependencies of a blocked Apply', () => {
 			{ ...PINNED_FLAGS, expectedPreviewRevision: PREVIEW_REVISION },
 		);
 
-		// To resolve the cause changes the preview, so the old revision cannot match.
 		expect(message).toContain(`After you resolve them, run:\n${CONTINUE}\n`);
 		expect(message).not.toContain('--expected-preview-revision');
 	});
@@ -511,7 +507,6 @@ describe('missing dependencies of a blocked Apply', () => {
 			check: {
 				...BLOCKED_BY_DEPENDENCIES_RESULT.check,
 				missingDependencies: [
-					// The credential exists on this instance, and the project cannot use it.
 					{ ...OUTSIDE_ACCESS_DEPENDENCY, reason: 'not-shared', blocking: true },
 					{ ...OUTSIDE_ACCESS_DEPENDENCY, name: 'Old CRM' },
 				],
@@ -786,7 +781,6 @@ describe('promotion-environment apply-continue command', () => {
 				...OUTSIDE_ACCESS_LIST,
 				'',
 				'Run with --json for the details. To apply without these dependencies, run:',
-				// The command keeps the pin and the confirmation that the user passed.
 				`${CONTINUE} --expected-preview-revision=${PREVIEW_REVISION} --confirm-destructive-changes --confirm-missing-dependencies`,
 				"With --confirm-destructive-changes, this command deletes the projects listed above. You can't undo this.",
 			].join('\n'),

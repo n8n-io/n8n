@@ -30,7 +30,6 @@ export default class PromotionEnvironmentPromoteCheck extends BaseCommand {
 			}
 			if (flags.quiet) return;
 			const dependencies = promoteDependencyLines(check.missingDependencies, check.warnings);
-			// Warnings alone need no confirmation.
 			const confirmation =
 				check.missingDependencies.length > 0
 					? [

@@ -115,7 +115,6 @@ describe('promoteDependencyLines', () => {
 	});
 
 	it('never says that an entry stops the Promote', () => {
-		// An older server can still mark an entry as blocking.
 		const lines = promoteDependencyLines(
 			[{ ...PERSONAL, kind: 'workflow', credentialType: undefined, blocking: true }],
 			// An older server sends `blocking` on a warning.
@@ -178,7 +177,6 @@ describe('promoteDependencyLines', () => {
 			'Cannot be promoted (1)',
 			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
 			'',
-			// No other text says what a warning is.
 			'Warnings (1)',
 			'These references point to something that does not exist on the source instance.',
 			'  Variable "API_URL": used by Weekly report',
@@ -467,7 +465,6 @@ describe('applyDependencyLines', () => {
 			'Outside your access (1)',
 			'  Workflow "Send alert": not on this instance and not on the branch; used by Weekly report',
 			'',
-			// No other text says what a warning is.
 			'Warnings (1)',
 			'These references point to something that does not exist on the source instance.',
 			'  Workflow "Deleted helper": used by Weekly report',
@@ -527,7 +524,6 @@ describe('control characters in the values of an entry', () => {
 				condition: 'target-not-selected',
 				consumers: usedBy('Weekly\treport'),
 			}),
-			// A kind that this version does not know prints as the server sent it.
 			{ ...NEEDS_ACTION, kind: 'data\ntable' as never },
 		]);
 

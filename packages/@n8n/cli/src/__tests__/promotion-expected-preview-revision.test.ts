@@ -53,7 +53,6 @@ describe('the help of --expected-preview-revision', () => {
 		const help = commandClass.flags.expectedPreviewRevision.description;
 
 		expect(help).toBe(description);
-		// A revision from a different command never matches, so the help must not name one.
 		expect(SOURCES.filter((source) => help?.includes(source))).toHaveLength(1);
 	});
 });

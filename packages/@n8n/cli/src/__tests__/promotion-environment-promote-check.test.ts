@@ -107,7 +107,6 @@ describe('promotion-environment promote-check command', () => {
 			].join('\n'),
 		]);
 		expect(logToStderr).not.toHaveBeenCalled();
-		// The command only shows. An entry does not change the exit code.
 		expect(exit).not.toHaveBeenCalled();
 	});
 
@@ -143,7 +142,6 @@ describe('promotion-environment promote-check command', () => {
 			},
 		);
 
-		// An entry of any group needs the confirmation.
 		expect(stdout).toEqual([
 			[
 				'Other (1)',

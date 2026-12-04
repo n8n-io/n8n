@@ -129,19 +129,17 @@ export type PromotePackageResult =
 			environmentId: string;
 			counts: ExportPackageCounts;
 			git: PromotionGitResult;
-			/** The confirmed missing dependencies. The branch does not hold them after the Promote. */
 			missingDependencies?: PromotionMissingDependency[];
 	  }
 	| { status: 'preview-changed'; environmentId: string }
 	| {
-			/** The Promote has missing dependencies that the caller did not confirm. */
 			status: 'missing-dependencies';
 			environmentId: string;
 			missingDependencies: PromotionMissingDependency[];
 			dependencyWarnings: PromotionDependencyWarning[];
 	  };
 
-/** Outcome of promoting a selection of a project. It has the statuses of an instance Promote. */
+/** Outcome of promoting a selection of a project. */
 export type PromoteSelectionResult = PromotePackageResult;
 
 /** The reviewed source that Apply must still match. Any mismatch reports `source-changed`. */
@@ -192,10 +190,7 @@ export type ApplyPackageResult =
 			status: 'applied';
 			counts: ImportPackageCounts;
 			warnings: PromotionApplyWarning[];
-			/**
-			 * The confirmed missing dependencies. They are still missing after the Apply. A server
-			 * that does not know the list does not send it.
-			 */
+			/** A server that does not know the list does not send it. */
 			missingDependencies?: PromotionMissingDependency[];
 	  })
 	| (ApplyPackageIdentity & { status: 'blocked'; check: PromotionApplyCheck })

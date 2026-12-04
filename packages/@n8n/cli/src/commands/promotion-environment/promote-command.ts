@@ -3,20 +3,14 @@ import { promoteDependencyLines } from './missing-dependencies';
 import { BaseCommand, EXIT_BLOCKED, EXIT_SOURCE_CHANGED, EXIT_SUCCESS } from '../../base-command';
 import type { PromotePackageResult } from '../../client';
 
-/** The Promote result that waits for the confirmation of its missing dependencies. */
 type RefusedResult = Extract<PromotePackageResult, { status: 'missing-dependencies' }>;
 
-/** The texts that differ between a Promote of the instance and a Promote of a selection. */
 interface PromoteReport {
-	/** The start of the success line, before the branch and the commit. */
 	promoted: string;
-	/** What to do after the preview changed. */
 	previewChanged: string;
-	/** The same command, with the confirmation of the missing dependencies. */
 	confirmCommand: string;
 }
 
-/** Shared result handling for the two Promote commands, which return the same statuses. */
 export abstract class PromotionPromoteCommand extends BaseCommand {
 	protected reportPromoteResult(
 		result: PromotePackageResult,
@@ -75,10 +69,6 @@ function refusedMessage(result: RefusedResult, confirmCommand: string): string {
 	].join('\n');
 }
 
-/**
- * The Promote command that confirms the missing dependencies. `command` is the command name
- * with the arguments and the flags that only this command has.
- */
 export function promoteConfirmCommand(
 	command: string,
 	flags: { message?: string; expectedPreviewRevision?: string },

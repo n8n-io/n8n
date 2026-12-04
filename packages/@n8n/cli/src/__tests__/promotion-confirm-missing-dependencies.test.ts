@@ -11,10 +11,8 @@ import PromotionEnvironmentPromoteSelection from '../commands/promotion-environm
 
 type CommandClass = new (argv: string[], config: Config) => { run: () => Promise<void> };
 
-/** An instance command takes the environment. A project command takes the project. */
 type CommandArgs = { id?: string; projectId?: string };
 
-/** The command methods we stub to isolate behaviour from oclif/networking. */
 interface Internals {
 	parse: () => Promise<{ args: CommandArgs; flags: Record<string, unknown> }>;
 	getClient: () => N8nClient;
@@ -69,7 +67,6 @@ const PROMOTE_LISTS = [
 	'You do not have access to these dependencies.',
 	'  Workflow "Send alert": used by Weekly report',
 ];
-/** After the Promote, the list has no group description. */
 const PROMOTED_LISTS = [
 	'In another project (1)',
 	'  Credential "Billing API" (httpHeaderAuth): used by Weekly report',
@@ -103,14 +100,12 @@ const PROMOTE_REFUSED = {
 };
 
 const IDENTITY = { environmentId: 'env-1', git: { commitSha: SHA, branchName: 'release' } };
-/** On Apply, the caller can resolve this entry, so it stops the Apply. */
 const NEEDS_ACTION = {
 	...OTHER_PROJECT,
 	group: 'needs-action',
 	reason: 'not-on-instance',
 	blocking: true,
 };
-/** On Apply, the caller cannot resolve this entry, so it only needs a confirmation. */
 const OUTSIDE_ACCESS = {
 	...OTHER_PROJECT,
 	id: 'c-9',
@@ -127,7 +122,6 @@ const APPLY_LISTS = [
 	OUTSIDE_ACCESS_ON_APPLY,
 	'  Credential "Shared CRM" (hubspotApi): not on this instance; used by Weekly report',
 ];
-/** After the Apply, the list has no group description. */
 const APPLIED_LISTS = [
 	'Outside your access (1)',
 	'  Credential "Shared CRM" (hubspotApi): not on this instance; used by Weekly report',
@@ -176,7 +170,6 @@ const EXPECTED_SOURCE_FLAGS = {
 };
 const EXPECTED_SOURCE_ARGS = `--expected-environment-id=env-1 --expected-branch=release --expected-commit-sha=${SHA}`;
 
-/** Runs the command with the real reporting, and catches the two streams and the exit code. */
 async function report(
 	commandClass: CommandClass,
 	method: string,
@@ -188,7 +181,6 @@ async function report(
 	const internals = command as unknown as Internals;
 	const call = vi.fn().mockResolvedValue(result);
 
-	// Bypass oclif arg parsing and connection setup. Keep the real reporting.
 	vi.spyOn(internals, 'parse').mockResolvedValue({ args, flags });
 	vi.spyOn(internals, 'getClient').mockReturnValue({ [method]: call } as unknown as N8nClient);
 	const log = vi.spyOn(internals, 'log').mockImplementation(() => {});
@@ -217,7 +209,6 @@ describe('--confirm-missing-dependencies', () => {
 		config = await Config.load(process.cwd());
 	});
 
-	/** Parses real arguments and sends the request through the real client. Returns the request. */
 	async function send(commandClass: CommandClass, argv: string[], result: unknown) {
 		const command = new commandClass([...argv, '--format=table'], config);
 		const internals = command as unknown as Internals;
@@ -362,7 +353,6 @@ describe.each([
 		});
 
 		it('reports a result without a status and without a list as promoted', async () => {
-			// A server that does not know the missing dependencies.
 			const { status, missingDependencies, ...result } = PROMOTED;
 			const { stdout, stderr, exit } = await run(result);
 
@@ -442,7 +432,6 @@ describe.each([
 			async ({ result, code }) => {
 				const { stdout, stderr, exit } = await run(result, { format: undefined, json: true });
 
-				// Every status has the same JSON format, as for Apply.
 				expect(stdout).toEqual([JSON.stringify(result, null, 2)]);
 				expect(stderr).toEqual([]);
 				expect(exit).toHaveBeenCalledTimes(1);
@@ -538,7 +527,6 @@ describe.each([
 			expect(stdout).toEqual([]);
 			expect(stderr).toEqual([
 				[
-					// No cause must be resolved, so the message has no count.
 					'Apply needs a confirmation. Nothing was imported.',
 					'',
 					...APPLY_LISTS,
@@ -556,7 +544,6 @@ describe.each([
 				...NEEDS_CONFIRMATION,
 				check: {
 					...NEEDS_CONFIRMATION.check,
-					// The Apply creates the project, so the project does not stop it.
 					missingProjects: [{ id: 'p-1', name: 'Sales' }],
 				},
 			});
@@ -590,7 +577,6 @@ describe.each([
 					...APPLY_LISTS,
 					'',
 					'Run with --json for the details. To apply without these dependencies, run:',
-					// The command keeps the confirmation that the user passed.
 					`  ${continueCommand} --confirm-destructive-changes --confirm-missing-dependencies`,
 					'With --confirm-destructive-changes, this command applies data table changes that remove or retype columns. The values in those columns are removed.',
 				].join('\n'),
@@ -671,7 +657,6 @@ describe.each([
 		it('leaves the reviewed revision out of the Continue command when a cause must be resolved', async () => {
 			const { stderr } = await run(BLOCKED, { expectedPreviewRevision: REVISION });
 
-			// To resolve the cause changes the preview, so the old revision cannot match.
 			expect(stderr[0]).toContain(`After you resolve them, run:\n  ${continueCommand}\n`);
 			expect(stderr[0]).not.toContain('--expected-preview-revision');
 		});
@@ -729,7 +714,6 @@ describe.each([
 					...BLOCKED,
 					check: {
 						...EMPTY_CHECK,
-						// The credential exists on this instance, and the project cannot use it.
 						missingDependencies: [{ ...OUTSIDE_ACCESS, reason: 'not-shared', blocking: true }],
 					},
 				},
@@ -798,7 +782,6 @@ describe.each([
 					'',
 				].join('\n'),
 			]);
-			// The count keeps every warning, as before.
 			expect(stdout).toEqual([
 				`Applied release at commit ${SHA} to the instance with 2 warning(s).`,
 			]);
@@ -812,7 +795,6 @@ describe.each([
 
 		it.each([
 			{ title: 'the result has an empty list', result: APPLIED },
-			// A server that does not know the list.
 			{ title: 'the result has no list', result: { ...APPLIED, missingDependencies: undefined } },
 		])('prints only the success line and exits 0 when $title', async ({ result }) => {
 			const { stdout, stderr, exit } = await run(result);

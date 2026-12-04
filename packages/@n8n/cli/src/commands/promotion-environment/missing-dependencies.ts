@@ -18,7 +18,6 @@ const CONFIRM_DESCRIPTIONS: Record<Operation, string> = {
 const CONFIRMATION_SCOPE =
 	'Without --expected-preview-revision, the flag confirms each missing dependency when the command runs. This includes a dependency that was not in the list that you reviewed.';
 
-/** Confirms the missing dependencies, so the operation continues without them. */
 export function confirmMissingDependenciesFlag(operation: Operation) {
 	return {
 		confirmMissingDependencies: Flags.boolean({
@@ -35,20 +34,11 @@ interface Section {
 }
 
 interface ListOptions {
-	/**
-	 * `false` for a list that is printed after the operation. The group descriptions tell what to
-	 * do before it, so they read wrong there.
-	 */
 	descriptions?: boolean;
 }
 
-/** The C0 and C1 control characters, DEL, and the two Unicode line separators. */
 const CONTROL_CHARACTERS = /[\p{Cc}\u2028\u2029]/gu;
 
-/**
- * A name can hold any character, and the output has one line for each entry. Each control
- * character shows as its escape, so a name stays on its line.
- */
 export function escapeControlCharacters(value: string): string {
 	return value.replace(CONTROL_CHARACTERS, (character) => {
 		const escaped = JSON.stringify(character).slice(1, -1);
@@ -172,7 +162,6 @@ export function countBlockingOutsideAccess(
 	return inGroup(missingDependencies, 'outside-access').filter(({ blocking }) => blocking).length;
 }
 
-/** How many entries stop the operation, and how many only need a confirmation. */
 export function countByBlocking(missingDependencies: PromotionMissingDependency[] = []) {
 	const blocking = missingDependencies.filter((dependency) => dependency.blocking).length;
 	return { blocking, confirmable: missingDependencies.length - blocking };
@@ -208,7 +197,6 @@ function warningsSection(warnings: PromotionDependencyWarning[]): Section {
  * One block for each section that has entries, with an empty line between two blocks.
  * A newer server can send a group that this version does not know. The output must show every
  * entry, so the entries that are in no section go in a last block.
- * The warnings always keep their description: no other text says what a warning is.
  */
 function sectionLines(
 	operation: Operation,
