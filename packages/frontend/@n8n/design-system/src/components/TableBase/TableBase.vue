@@ -142,10 +142,10 @@ const scrollStyle = computed(() => {
 		padding-inline: var(--spacing--2xs);
 
 		&:first-child {
-			padding-left: var(--n8n-table--inset, var(--spacing--sm));
+			padding-inline-start: var(--n8n-table--inset, var(--spacing--sm));
 		}
 		&:last-child {
-			padding-right: var(--n8n-table--inset, var(--spacing--sm));
+			padding-inline-end: var(--n8n-table--inset, var(--spacing--sm));
 		}
 	}
 
@@ -191,13 +191,13 @@ const scrollStyle = computed(() => {
 		}
 
 		> td:first-child {
-			border-top-left-radius: var(--radius);
-			border-bottom-left-radius: var(--radius);
+			border-start-start-radius: var(--radius);
+			border-end-start-radius: var(--radius);
 		}
 
 		> td:last-child {
-			border-top-right-radius: var(--radius);
-			border-bottom-right-radius: var(--radius);
+			border-start-end-radius: var(--radius);
+			border-end-end-radius: var(--radius);
 		}
 	}
 }

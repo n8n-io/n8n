@@ -3,14 +3,12 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import { computed, ref, toRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { N8nCard, N8nHeading, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nCard, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
-import TimeAgo from '@/app/components/TimeAgo.vue';
-import ResourceListRow from '@/app/components/layouts/ResourceListRow.vue';
-import { formatResourceListDate } from '@/app/components/layouts/resourceListColumns';
+import FolderListRow from '@/features/core/folders/components/FolderListRow.vue';
 import FolderCardActions from '@/features/core/folders/components/FolderCardActions.vue';
 import { FOLDER_LIST_ITEM_ACTIONS } from '@/features/core/folders/folders.constants';
 import { moveFolder } from '@/features/core/folders/folders.api';
@@ -168,7 +166,7 @@ defineExpose({
 
 <template>
 	<section :class="$style.browser" data-testid="agent-folders">
-		<!-- The same row as a workflow folder (`FolderCard`), in the list columns. -->
+		<!-- The same row as a workflow folder (`FolderCard`). -->
 		<N8nCard
 			v-for="folder in folders"
 			:key="folder.id"
@@ -186,77 +184,33 @@ defineExpose({
 			@dragover.prevent
 			@drop.prevent.stop="drop(folder.id)"
 		>
-			<ResourceListRow>
-				<template #name>
-					<N8nIcon icon="folder" size="large" :class="$style.folderIcon" />
-					<N8nHeading tag="h2" bold size="small" :class="$style.name">
-						{{ folder.name }}
-					</N8nHeading>
-					<span :class="$style.counts">
-						<N8nText
-							v-if="(folder.agentCount ?? 0) > 0"
-							size="small"
-							color="text-light"
-							:class="$style.infoCell"
-							data-test-id="agent-folder-resource-count"
-						>
-							{{
-								i18n.baseText('agents.folders.agentCount', {
-									interpolate: { count: folder.agentCount ?? 0 },
-								})
-							}}
-						</N8nText>
-						<N8nText
-							v-if="folder.subFolderCount > 0"
-							size="small"
-							color="text-light"
-							:class="$style.infoCell"
-							data-test-id="agent-folder-folder-count"
-						>
-							{{
-								i18n.baseText('generic.folderCount', {
-									interpolate: { count: folder.subFolderCount },
-								})
-							}}
-						</N8nText>
-					</span>
-					<N8nText v-if="search" size="small" color="text-light" :class="$style.meta">
+			<FolderListRow
+				:name="folder.name"
+				:resource-count-label="
+					(folder.agentCount ?? 0) > 0
+						? i18n.baseText('agents.folders.agentCount', {
+								interpolate: { count: folder.agentCount ?? 0 },
+							})
+						: undefined
+				"
+				:sub-folder-count="folder.subFolderCount"
+				:updated-at="folder.updatedAt"
+				:created-at="folder.createdAt"
+				test-id-prefix="agent-folder"
+			>
+				<template v-if="search" #details>
+					<N8nText size="small" color="text-light" :class="$style.path">
 						{{ folder.path.join(' / ') }}
 					</N8nText>
 				</template>
-				<template #updated>
-					<N8nText
-						size="medium"
-						color="text-light"
-						:class="$style.meta"
-						data-test-id="agent-folder-last-updated"
-					>
-						<TimeAgo :date="String(folder.updatedAt)" />
-					</N8nText>
-				</template>
-				<template #created>
-					<N8nText
-						size="medium"
-						color="text-light"
-						:class="$style.meta"
-						data-test-id="agent-folder-created"
-					>
-						{{ formatResourceListDate(folder.createdAt) }}
-					</N8nText>
-				</template>
 				<template #actions>
-					<!-- The menu must not open the folder. -->
-					<span :class="$style.cellContent" @click.stop @keydown.stop>
-						<span data-row-menu>
-							<FolderCardActions
-								:folder="folder"
-								:actions="folderActions"
-								@action="onAction($event, folder)"
-							/>
-						</span>
-					</span>
+					<FolderCardActions
+						:folder="folder"
+						:actions="folderActions"
+						@action="onAction($event, folder)"
+					/>
 				</template>
-			</ResourceListRow>
+			</FolderListRow>
 		</N8nCard>
 		<AgentFolderDialog
 			:project-id="projectId"
@@ -268,6 +222,8 @@ defineExpose({
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/utils';
+
 // Folder rows stack like the agent rows below them, with no space in between.
 .browser {
 	display: flex;
@@ -278,40 +234,8 @@ defineExpose({
 	cursor: pointer;
 }
 
-.folderIcon {
-	flex-shrink: 0;
-	color: var(--icon-color);
-}
-
-.name {
+.path {
 	min-width: 0;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.counts {
-	display: inline-flex;
-	flex-shrink: 0;
-	white-space: nowrap;
-}
-
-.meta {
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.infoCell {
-	& + & {
-		&::before {
-			content: '·';
-			margin: 0 var(--spacing--4xs);
-		}
-	}
-}
-
-.cellContent {
-	display: contents;
+	@include utils.utils-ellipsis;
 }
 </style>
