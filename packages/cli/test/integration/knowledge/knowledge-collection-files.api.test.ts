@@ -149,9 +149,8 @@ describe('knowledge collection file routes', () => {
 		await server.authAgentFor(editor).get(`${privatePath}/agents`).expect(404);
 		expect((await upload(editor, 'guide.txt', 'hello', `${privatePath}/files`)).status).toBe(404);
 
-		// The home project of the private collection is the personal project of the
-		// service account of the agent. The global scope of the owner passes the
-		// project check, so only the kind keeps the collection out of these routes.
+		// The owner has a global scope, so only the kind keeps the private collection
+		// out of the routes of its home project.
 		const owner = await createOwner();
 		const homePath = `/projects/${personalProject.id}/knowledge/collections/${privateId}`;
 		await server.authAgentFor(owner).get(homePath).expect(404);

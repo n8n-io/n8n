@@ -15,13 +15,11 @@ const migration = 'RequireProjectOnKnowledgeCollection1796307618099';
 
 type Row = Record<string, string | number | boolean | null>;
 
-/** An agent with its service account and the personal project of that account. */
 interface AgentRows {
 	agentId: string;
 	personalProjectId: string;
 }
 
-/** A collection with one row in each dependent table. */
 interface CollectionRows {
 	collectionId: string;
 	fileId: string;
@@ -92,10 +90,7 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 		return id;
 	};
 
-	/**
-	 * An agent with its service account. The account gets a personal project, as
-	 * `ServiceAccountService.create` makes one, unless the test needs none.
-	 */
+	/** The service account gets a personal project, as `ServiceAccountService.create` makes one. */
 	const insertAgent = async (
 		context: TestMigrationContext,
 		projectId: string,
@@ -140,10 +135,7 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 		values: Row = {},
 	) => await insertCollection(context, { kind: 'agent', agentId, ...values });
 
-	/**
-	 * The rows that the cascade of a collection removes: one in each dependent
-	 * table. A private collection of the old shape has no owner row.
-	 */
+	/** One row in each dependent table. A private collection of the old shape has no owner row. */
 	const insertDependentRows = async (
 		context: TestMigrationContext,
 		collectionId: string,
@@ -184,7 +176,6 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 		return { collectionId, fileId, storeId };
 	};
 
-	/** How many rows of the collection each table holds. */
 	const readRowCounts = async (context: TestMigrationContext, rows: CollectionRows) => ({
 		collection: await countRows(context, 'knowledge_collection', 'id', rows.collectionId),
 		share: await countRows(
@@ -214,7 +205,6 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 		expect(await readRowCounts(context, rows)).toEqual(count === 1 ? allRows : noRows);
 	};
 
-	/** The project and the owner row of the collection. */
 	const readOwner = async (context: TestMigrationContext, collectionId: string) => {
 		const [{ value: projectId }] = await context.runQuery<Array<{ value: string | null }>>(
 			`SELECT ${context.escape.columnName('projectId')} AS ${context.escape.columnName('value')}
@@ -472,7 +462,6 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 	});
 
 	describe('down', () => {
-		/** With the new schema: a private collection with its project, its owner row and its other rows. */
 		const insertPrivateCollectionWithRows = async (context: TestMigrationContext) => {
 			const { agent } = await insertGraph(context);
 			const collectionId = await insertPrivateCollection(context, agent.agentId, {

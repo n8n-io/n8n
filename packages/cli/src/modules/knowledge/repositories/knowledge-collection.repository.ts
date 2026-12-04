@@ -39,11 +39,7 @@ export class KnowledgeCollectionRepository {
 		this.table = new KnowledgeCollectionTable(dataSource, transactionRunner);
 	}
 
-	/**
-	 * Whether a collection of any kind with this name has the project. The check
-	 * mirrors the unique index on the project and the name, which covers both
-	 * kinds, so a create gets the clear error before the index rejects the row.
-	 */
+	/** Both kinds, as the unique index on the project and the name. */
 	async existsByProjectIdAndName(
 		projectId: string,
 		name: string,
@@ -52,11 +48,7 @@ export class KnowledgeCollectionRepository {
 		return await this.table.managerFor(ctx).existsBy(KnowledgeCollection, { projectId, name });
 	}
 
-	/**
-	 * The shared collection that the project owns. A private collection also has
-	 * a project (the personal project of the service account of its agent), so
-	 * the kind decides, not the project alone.
-	 */
+	/** A private collection has a project too, so the kind decides. */
 	async findByIdAndProjectId(
 		id: string,
 		projectId: string,

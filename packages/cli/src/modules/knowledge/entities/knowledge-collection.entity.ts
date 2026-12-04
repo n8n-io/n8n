@@ -7,9 +7,9 @@ import { Column, Entity, Index } from '@n8n/typeorm';
  * (`kind = 'agent'`) belongs to one agent, and its home project is the personal
  * project of the service account of that agent.
  *
- * The check `CHK_knowledge_collection_owner` gives the kind 'agent' only to a
- * collection that an agent owns, and keeps a private collection local. The
- * database does not check the other values of `kind`.
+ * `CHK_knowledge_collection_owner` ties the kind 'agent' to `agentId` and keeps
+ * a private collection local. The database does not check the other values of
+ * `kind`.
  */
 @Entity({ name: 'knowledge_collection' })
 @Index(['slug'], { unique: true })
@@ -17,9 +17,8 @@ import { Column, Entity, Index } from '@n8n/typeorm';
 @Index(['agentId'], { unique: true })
 export class KnowledgeCollection extends WithTimestampsAndStringId {
 	/**
-	 * Unique in the home project, for both kinds. The personal project of a
-	 * service account holds only the private collection of its one agent, so the
-	 * index restricts nothing there, and the name checks mirror it.
+	 * Unique in the home project, for both kinds. A private collection is alone in
+	 * the personal project of its service account, so the index restricts nothing there.
 	 */
 	@Column({ type: 'varchar', length: 128 })
 	name: string;
@@ -36,9 +35,8 @@ export class KnowledgeCollection extends WithTimestampsAndStringId {
 	kind: 'shared' | 'agent';
 
 	/**
-	 * Home project. For a shared collection, the project that owns it. For a
-	 * private collection, the personal project of the service account of its
-	 * agent.
+	 * Home project: the owner project of a shared collection, or the personal
+	 * project of the service account of the agent of a private collection.
 	 *
 	 * This column is the source of truth for the owner project, and the project
 	 * delete cascade follows it. The owner row of `SharedKnowledgeCollection`
