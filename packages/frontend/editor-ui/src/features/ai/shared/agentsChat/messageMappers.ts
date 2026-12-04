@@ -458,8 +458,8 @@ export function convertDbMessages(
 
 		// A turn that ended in an error carries the recorded run error — render
 		// it as its own error bubble, mirroring what the live stream showed.
-		// Without this, an errored turn reloads as red-marked partial output (or
-		// nothing at all) with no explanation.
+		// Without this, an errored turn reloads as partial output (or nothing at
+		// all) with no explanation. Only this bubble gets the error style.
 		if (msg.executionError) {
 			result.push({
 				id: `${chatMessage.id}:error`,
@@ -467,6 +467,7 @@ export function convertDbMessages(
 				content: msg.executionError,
 				toolCalls: [],
 				status: CHAT_MESSAGE_STATUS.ERROR,
+				errorNotice: true,
 				...(msg.executionId ? { executionId: msg.executionId } : {}),
 			});
 		}

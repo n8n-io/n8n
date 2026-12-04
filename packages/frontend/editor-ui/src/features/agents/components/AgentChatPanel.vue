@@ -72,7 +72,11 @@ import AgentChatEmptyState from './AgentChatEmptyState.vue';
 import AgentNewTestRunButton from './AgentNewTestRunButton.vue';
 import AgentTestRunChangesNote from './AgentTestRunChangesNote.vue';
 import AgentTestRunToolsNotice from './AgentTestRunToolsNotice.vue';
-import type { ChatMessage, ChatMessageAttachment } from '@/features/ai/shared/agentsChat/types';
+import type {
+	ChatMessage,
+	ChatMessageAttachment,
+	ToolCall,
+} from '@/features/ai/shared/agentsChat/types';
 import { resolveFileMimeType } from '@/app/utils/fileUtils';
 import { isFileAcceptedByAccept } from '@/features/ai/shared/utils/fileAccept';
 import AgentChatMessageList from './AgentChatMessageList.vue';
@@ -186,6 +190,12 @@ const props = withDefaults(
 		showAttachButton?: boolean;
 		attachButtonIcon?: 'paperclip' | 'plus';
 		/**
+		 * When true, a host send made while a card waits for an answer cancels the
+		 * card and steers the run with the message. When false, the send is blocked
+		 * and its text stays as the user's draft, so the card must be answered first.
+		 */
+		steerOpenCards?: boolean;
+		/**
 		 * Card types of the host agent. Only this chat maps and renders them. The
 		 * list is read once, when the panel is set up.
 		 */
@@ -222,6 +232,7 @@ const props = withDefaults(
 		showAttachButton: true,
 		acceptedMimeTypes: undefined,
 		attachButtonIcon: 'paperclip',
+		steerOpenCards: true,
 		interactionExtensions: () => [],
 		disabled: false,
 	},
@@ -298,6 +309,8 @@ defineSlots<{
 	 * `executionId` is the agent execution of the turn, when it is known.
 	 */
 	'message-actions'?: (props: { message: ChatMessage; executionId?: string }) => unknown;
+	/** Content rendered directly below an assistant reply that executed tool calls. */
+	'after-reply'?: (props: { groupId: string; toolCalls: ToolCall[] }) => unknown;
 	/** Content below the composer. */
 	'input-footer'?: () => unknown;
 	/** The `references` of a user message, for example mentioned workflows. */
@@ -1109,6 +1122,10 @@ const hasOpenWaitCard = computed(() => openInteractive.value?.toolName === WAIT_
 const hasOpenInteractiveQuestion = computed(
 	() => hasOpenInteraction.value && !hasOpenApproval.value && !hasOpenWaitCard.value,
 );
+// The host does not let a send steer an open card, so the user must answer or skip it.
+const isWaitingOnOpenCard = computed(
+	() => !props.steerOpenCards && hasOpenInteractiveQuestion.value,
+);
 
 const hasOpenSuspension = computed(
 	() =>
@@ -1448,6 +1465,9 @@ async function submitDraft(
 ): Promise<SubmitResult> {
 	if (!text && files.length === 0) return 'rejected';
 	if (isSubmissionBlocked.value) return 'busy';
+	// The open card takes its answer on the card only. A host send, such as a
+	// suggestion, stays as the user's draft.
+	if (isWaitingOnOpenCard.value) return 'busy';
 	// Taken before any await, so a user send made while this hand-off runs cannot claim it.
 	const ownedHandoffPreview = submittingQueuedExternalMessage ? handoffPreview : undefined;
 	if (ownedHandoffPreview) handoffPreview = undefined;
@@ -2391,6 +2411,9 @@ onBeforeUnmount(() => {
 			>
 				<template v-if="$slots['message-actions']" #message-actions="actionProps">
 					<slot name="message-actions" v-bind="actionProps" />
+				</template>
+				<template v-if="$slots['after-reply']" #after-reply="replyProps">
+					<slot name="after-reply" v-bind="replyProps" />
 				</template>
 				<template
 					v-if="$slots['user-message-references']"
