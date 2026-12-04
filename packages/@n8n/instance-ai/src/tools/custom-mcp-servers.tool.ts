@@ -22,7 +22,6 @@ import type {
 	CustomMcpServerRef,
 	InstanceAiContext,
 	InstanceAiCustomMcpServerService,
-	NodeDescription,
 } from '../types';
 import {
 	confirmationResumeSchema,
@@ -30,6 +29,7 @@ import {
 	type ConfirmationSuspendPayload,
 	type ConfirmationToolContext,
 } from './data-tables/confirmation';
+import { createParameterResolver, resourceOperationLabel } from './nodes/operation-label';
 import { DOMAIN_TOOL_IDS } from './tool-ids';
 
 // The provider schema needs one description for each field name that several actions share.
@@ -703,26 +703,12 @@ async function nodeOperationLabel(
 	const description = await context.nodeService
 		.getDescription(node.nodeType, node.nodeTypeVersion)
 		.catch(() => undefined);
-	const properties: NodeDescription['properties'] = description?.properties ?? [];
-	const resolveParameter = (name: string, resource?: string) => {
-		const declaredBy = properties.filter((property) => {
-			const shownFor = property.displayOptions?.show?.resource;
-			return (
-				property.name === name &&
-				(!Array.isArray(shownFor) || (resource !== undefined && shownFor.includes(resource)))
-			);
-		});
-		const stored = node.nodeParameters[name];
-		const value = stored !== undefined ? stored : declaredBy[0]?.default;
-		if (typeof value !== 'string' || value.length === 0) return undefined;
-		const option = declaredBy
-			.flatMap((property) => property.options ?? [])
-			.find((candidate) => candidate.value === value);
-		return { value, label: option?.name ?? value };
-	};
-	const resource = resolveParameter('resource');
-	const operation = resolveParameter('operation', resource?.value);
-	const label = [resource?.label, operation?.label].filter(Boolean).join(' > ');
+	// A stored null names no operation: the node keeps it, and AI clients see no default.
+	const label = resourceOperationLabel(
+		createParameterResolver(description?.properties ?? [], node.nodeParameters, {
+			nullIsSet: true,
+		}),
+	);
 	return label || undefined;
 }
 
