@@ -3,6 +3,7 @@ import { UnexpectedError } from '@n8n/errors';
 
 import {
 	evaluateComposedType,
+	evaluateRules,
 	evaluateType,
 	firstMatchIndex,
 	type PackageResolver,
@@ -20,38 +21,37 @@ type PlacementResolvers = {
 const namesType = (rule: PolicyRule, typeName: string) =>
 	rule.selector.kind === 'name' && rule.selector.value === typeName;
 
-/**
- * Gives each changed type the requested access and keeps the verdict of every other type. The
- * position is found before any rule is removed, so a dead tool-variant rule stays dead. The
- * module README ("Setting the access of a type") explains the placement.
- */
+type PolicyDocument = {
+	readonly rules: readonly PolicyRule[];
+	readonly defaultAction: PolicyAction;
+};
+
+/** Places the fewest instance rules that give each type the requested access (see README). */
 export function applyAccessChanges(
-	rules: readonly PolicyRule[],
+	instance: PolicyDocument,
 	changes: readonly TypeAccessChange[],
 	resolvers: PlacementResolvers,
 ): PolicyRule[] {
-	let working = [...rules];
-	const placedRuleIds = new Map<string, string>();
+	const verdictOf = (rules: readonly PolicyRule[], typeName: string) =>
+		evaluateRules(
+			rules,
+			instance.defaultAction,
+			resolvers.policedType(typeName),
+			resolvers.resolvePackage,
+		).action;
 
-	for (const { type: typeName, access } of changes) {
-		if (access === 'inherit') {
-			working = withoutNameRules(working, typeName, resolvers.policedType);
-			continue;
-		}
-
-		const placed = withNameRule(working, typeName, access, resolvers);
-		working = placed.rules;
-		placedRuleIds.set(typeName, placed.ruleId);
-	}
-
-	assertChangesApplied(working, changes, placedRuleIds, resolvers);
-
-	return working;
+	return placeFewestRules(
+		instance.rules,
+		changes,
+		resolvers,
+		verdictOf,
+		({ access }) => access !== 'inherit',
+	);
 }
 
 /** Places the fewest project rules that give each type the requested verdict (see README). */
 export function applyProjectAccessChanges(
-	project: { readonly rules: readonly PolicyRule[]; readonly defaultAction: PolicyAction },
+	project: PolicyDocument,
 	instance: ScopePolicy,
 	changes: readonly TypeAccessChange[],
 	resolvers: PlacementResolvers,
@@ -62,7 +62,7 @@ export function applyProjectAccessChanges(
 			asScope(rules, project.defaultAction),
 			resolvers.policedType(typeName),
 			resolvers.resolvePackage,
-		);
+		).action;
 	// No project rule changes the verdict of these types, so they get the requested rule as asked.
 	const deniedByInstance = new Set(
 		changes
@@ -77,28 +77,44 @@ export function applyProjectAccessChanges(
 					).action === 'deny',
 			),
 	);
-	const isVerdictChange = ({ type, access }: TypeAccessChange) =>
-		(access === 'allow' || access === 'deny') && !deniedByInstance.has(type);
 
-	let working = [...project.rules];
+	return placeFewestRules(
+		project.rules,
+		changes,
+		resolvers,
+		verdictOf,
+		({ type, access }) => (access === 'allow' || access === 'deny') && !deniedByInstance.has(type),
+	);
+}
+
+/**
+ * Removes the `name` rules for each type and places a `name` rule only when `verdictOf` does not
+ * then give the requested access. Changes that are not verdict changes get their rule as asked.
+ */
+function placeFewestRules(
+	rules: readonly PolicyRule[],
+	changes: readonly TypeAccessChange[],
+	resolvers: PlacementResolvers,
+	verdictOf: (rules: readonly PolicyRule[], typeName: string) => PolicyAction,
+	isVerdictChange: (change: TypeAccessChange) => boolean,
+): PolicyRule[] {
+	let working = [...rules];
 
 	for (const change of basesFirst(changes, resolvers.policedType)) {
 		const { type: typeName, access } = change;
 		if (access !== 'inherit' && !isVerdictChange(change)) {
-			working = withNameRule(working, typeName, access, resolvers).rules;
+			working = withNameRule(working, typeName, access, resolvers);
 			continue;
 		}
 
 		const withoutRules = withoutNameRules(working, typeName, resolvers.policedType);
-		const reached = access === 'inherit' || verdictOf(withoutRules, typeName).action === access;
-		working = reached ? withoutRules : withNameRule(working, typeName, access, resolvers).rules;
+		const reached = access === 'inherit' || verdictOf(withoutRules, typeName) === access;
+		working = reached ? withoutRules : withNameRule(working, typeName, access, resolvers);
 	}
 
 	for (const change of changes.filter(isVerdictChange)) {
-		if (verdictOf(working, change.type).action !== change.access) {
-			throw new UnexpectedError(
-				`The project rules do not give "${change.type}" "${change.access}"`,
-			);
+		if (verdictOf(working, change.type) !== change.access) {
+			throw new UnexpectedError(`The rules do not give "${change.type}" "${change.access}"`);
 		}
 	}
 
@@ -122,7 +138,8 @@ const asScope = (rules: readonly PolicyRule[], defaultAction: PolicyAction): Sco
 
 /**
  * Places a `name` rule that decides the type at the position of the rule that decides it now,
- * and removes the other `name` rules for the type. Keeps the deciding rule when it already names
+ * and removes the other `name` rules for the type. The position is found before any rule is
+ * removed, so a dead tool-variant rule stays dead. Keeps the deciding rule when it already names
  * the type with the requested action, so a repeated change leaves the rules as they are.
  */
 function withNameRule(
@@ -130,7 +147,7 @@ function withNameRule(
 	typeName: string,
 	access: PolicyAction,
 	resolvers: PlacementResolvers,
-): { rules: PolicyRule[]; ruleId: string } {
+): PolicyRule[] {
 	const decidingIndex = firstMatchIndex(
 		rules,
 		resolvers.policedType(typeName),
@@ -150,10 +167,7 @@ function withNameRule(
 	const working = [...rules];
 	working.splice(insertAt, 0, placed);
 
-	return {
-		rules: working.filter((rule, index) => index === insertAt || !namesType(rule, typeName)),
-		ruleId: placed.id,
-	};
+	return working.filter((rule, index) => index === insertAt || !namesType(rule, typeName));
 }
 
 /** Also drops the dead tool-variant rules behind the first rule for the type (see README). */
@@ -170,27 +184,4 @@ function withoutNameRules(
 
 		return policedType(rule.selector.value).baseName !== typeName;
 	});
-}
-
-/** The placement must make each placed rule decide its type. A miss is a bug in this file. */
-function assertChangesApplied(
-	rules: readonly PolicyRule[],
-	changes: readonly TypeAccessChange[],
-	placedRuleIds: ReadonlyMap<string, string>,
-	resolvers: PlacementResolvers,
-): void {
-	for (const { type: typeName, access } of changes) {
-		if (access === 'inherit') {
-			if (rules.some((rule) => namesType(rule, typeName))) {
-				throw new UnexpectedError(`A rule still names "${typeName}" after "inherit"`);
-			}
-			continue;
-		}
-
-		const deciding =
-			rules[firstMatchIndex(rules, resolvers.policedType(typeName), resolvers.resolvePackage)];
-		if (deciding?.id !== placedRuleIds.get(typeName)) {
-			throw new UnexpectedError(`The rule placed for "${typeName}" does not decide it`);
-		}
-	}
 }
