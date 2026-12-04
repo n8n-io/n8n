@@ -16,6 +16,7 @@ import type {
 	CreatedPersonalTokenDto,
 	IntegrationToolsDto,
 	OAuthDecisionDto,
+	StartUpstreamOAuthResultDto,
 	ToolCallDto,
 } from '@n8n/connectors-manifest';
 import { z } from 'zod';
@@ -57,19 +58,30 @@ describe('n8n Connectors end to end', () => {
 	const servers: Server[] = [];
 	const apiRequests: Array<{ url: string; auth?: string }> = [];
 	let mcpAuthHeader: string | undefined;
+	let upstreamConnectors: ConnectorsServer;
+	let upstreamBase: string;
+	let upstreamDataDir: string;
 
-	const api = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
-		const response = await fetch(`${base}${path}`, {
-			method,
-			headers: { 'content-type': 'application/json', cookie },
-			body: body === undefined ? undefined : JSON.stringify(body),
-		});
-		const setCookie = response.headers.get('set-cookie');
-		if (setCookie) cookie = setCookie.split(';')[0];
-		const body_ = await response.text();
-		if (!response.ok) throw new Error(`${method} ${path} → ${response.status}: ${body_}`);
-		return (body_ ? JSON.parse(body_) : undefined) as T;
+	/** A JSON client with its own session cookie. */
+	const apiClient = (baseUrl: () => string) => {
+		let sessionCookie = '';
+		return async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+			const response = await fetch(`${baseUrl()}${path}`, {
+				method,
+				headers: { 'content-type': 'application/json', cookie: sessionCookie },
+				body: body === undefined ? undefined : JSON.stringify(body),
+			});
+			const setCookie = response.headers.get('set-cookie');
+			if (setCookie) sessionCookie = setCookie.split(';')[0];
+			// Tests send the main server's session cookie with plain fetch calls too.
+			if (baseUrl() === base) cookie = sessionCookie;
+			const text = await response.text();
+			if (!response.ok) throw new Error(`${method} ${path} → ${response.status}: ${text}`);
+			return (text ? JSON.parse(text) : undefined) as T;
+		};
 	};
+	const api = apiClient(() => base);
+	const upstreamApi = apiClient(() => upstreamBase);
 
 	const mcpClient = async (token: string) => {
 		const client = new Client({ name: 'test', version: '1.0.0' });
@@ -124,6 +136,36 @@ describe('n8n Connectors end to end', () => {
 		const mcpHost = await listen(upstream);
 		servers.push(upstream);
 
+		// Another n8n Connectors server plays a service whose MCP server uses OAuth.
+		const upstreamPort = await freePort();
+		upstreamBase = `http://127.0.0.1:${upstreamPort}`;
+		upstreamDataDir = mkdtempSync(join(tmpdir(), 'connectors-upstream-'));
+		upstreamConnectors = createServices({
+			port: upstreamPort,
+			publicUrl: upstreamBase,
+			dataDir: upstreamDataDir,
+			encryptionKey: 'upstream-key',
+			uiDir: join(upstreamDataDir, 'no-ui'),
+			requestTimeoutMs: 5000,
+			maxResponseBytes: 1024 * 1024,
+		});
+		servers.push(upstreamConnectors.app.listen(upstreamPort, '127.0.0.1'));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		await upstreamApi('POST', '/api/auth/setup', {
+			email: 'upstream@example.com',
+			password: 'password123',
+		});
+		const oauthService = `${JSON.stringify({
+			slug: 'fake-linear',
+			version: '0.1.0',
+			title: 'Fake Linear',
+			description: 'Plan projects and track work in Fake Linear.',
+			allowedHosts: [`127.0.0.1:${upstreamPort}`],
+			auth: [{ id: 'oauth', type: 'mcpOAuth', title: 'Sign in' }],
+			actions: [],
+			mcp: { url: `${upstreamBase}/mcp`, transport: 'streamable-http', auth: ['oauth'] },
+		})}\n`;
+
 		// A private registry that points GitHub to the fakes.
 		const overlay = `${JSON.stringify({
 			slug: 'github',
@@ -148,11 +190,19 @@ describe('n8n Connectors end to end', () => {
 					sha256: sha256(overlay),
 					kind: 'overlay',
 				},
+				{
+					slug: 'fake-linear',
+					version: '0.1.0',
+					path: 'fake-linear.json',
+					sha256: sha256(oauthService),
+					kind: 'manifest',
+				},
 			],
 		});
 		const registry = createServer((req, res) => {
 			if (req.url === '/index.json') res.end(index);
 			else if (req.url === '/github.json') res.end(overlay);
+			else if (req.url === '/fake-linear.json') res.end(oauthService);
 			else res.writeHead(404).end();
 		});
 		const registryHost = await listen(registry);
@@ -187,8 +237,10 @@ describe('n8n Connectors end to end', () => {
 
 	afterAll(async () => {
 		await connectors.close();
+		await upstreamConnectors.close();
 		for (const server of servers) server.close();
 		rmSync(dataDir, { recursive: true, force: true });
+		rmSync(upstreamDataDir, { recursive: true, force: true });
 	});
 
 	it('rejects MCP requests without a token and points to the OAuth metadata', async () => {
@@ -507,5 +559,143 @@ describe('n8n Connectors end to end', () => {
 			body: '{}',
 		});
 		expect(revoked.status).toBe(401);
+	});
+
+	it('connects a service with OAuth from a connect link', async () => {
+		const pat = await api<CreatedPersonalTokenDto>('POST', '/api/personal-tokens', {
+			name: 'oauth',
+		});
+		const client = await mcpClient(pat.token);
+		const call = async (name: string, args: Record<string, unknown> = {}) =>
+			await client.callTool({ name, arguments: args });
+
+		// Before anyone connects, the tools are unknown, so search returns the service.
+		const before = JSON.parse(
+			text(await call('search_tools', { query: 'fake linear projects' })),
+		) as {
+			results: unknown[];
+			services: Array<{ integration: string }>;
+		};
+		expect(before.services.map((s) => s.integration)).toContain('fake-linear');
+
+		const connect = JSON.parse(text(await call('connect', { integration: 'fake-linear' }))) as {
+			url: string;
+		};
+		const code = connect.url.split('/connect/')[1];
+
+		// The user starts the sign-in on the connect page.
+		const start = async () =>
+			await api<StartUpstreamOAuthResultDto>('POST', '/api/upstream-oauth/start', {
+				integrationSlug: 'fake-linear',
+				authMethodId: 'oauth',
+				connectLinkCode: code,
+				returnPath: `/connect/${code}`,
+			});
+		const { authorizationUrl } = await start();
+		expect(authorizationUrl.startsWith(`${upstreamBase}/authorize?`)).toBe(true);
+		expect(new URL(authorizationUrl).searchParams.get('code_challenge_method')).toBe('S256');
+
+		// The service asks the user to approve n8n Connectors, then returns to the callback.
+		const approvePage = await fetch(authorizationUrl, { redirect: 'manual' });
+		const requestId = new URL(
+			approvePage.headers.get('location') ?? '',
+			upstreamBase,
+		).searchParams.get('request');
+		const request = await upstreamApi<{ clientName: string }>(
+			'GET',
+			`/api/oauth/requests/${requestId}`,
+		);
+		expect(request.clientName).toBe('n8n Connectors');
+		const decision = await upstreamApi<OAuthDecisionDto>(
+			'POST',
+			`/api/oauth/requests/${requestId}/approve`,
+		);
+		expect(decision.redirectUrl.startsWith(`${base}/oauth/upstream/callback?`)).toBe(true);
+
+		// The callback needs the session of the user who started the sign-in.
+		const withoutSession = await fetch(decision.redirectUrl, { redirect: 'manual' });
+		expect(withoutSession.headers.get('location')).toContain('oauthError=');
+
+		// The callback worked once, so start again.
+		const second = await start();
+		const approvePage2 = await fetch(second.authorizationUrl, { redirect: 'manual' });
+		const requestId2 = new URL(
+			approvePage2.headers.get('location') ?? '',
+			upstreamBase,
+		).searchParams.get('request');
+		const decision2 = await upstreamApi<OAuthDecisionDto>(
+			'POST',
+			`/api/oauth/requests/${requestId2}/approve`,
+		);
+		const callbackResponse = await fetch(decision2.redirectUrl, {
+			redirect: 'manual',
+			headers: { cookie },
+		});
+		expect(callbackResponse.status).toBe(302);
+		const returned = new URL(callbackResponse.headers.get('location') ?? '', base);
+		expect(returned.pathname).toBe(`/connect/${code}`);
+		expect(returned.searchParams.get('oauth')).toBe('connected');
+
+		// A used callback does not work again.
+		const reused = await fetch(decision2.redirectUrl, { redirect: 'manual', headers: { cookie } });
+		expect(reused.headers.get('location')).toContain('oauthError=');
+
+		// n8n Connectors registered itself once and reused the registration.
+		const upstreamAgents = await upstreamApi<Array<{ clientId: string; name: string }>>(
+			'GET',
+			'/api/agents',
+		);
+		expect(upstreamAgents.map((a) => a.name)).toEqual(['n8n Connectors']);
+
+		expect((await api<ConnectLinkDto>('GET', `/api/connect-links/${code}`)).status).toBe('used');
+		const connection = (await api<ConnectionDto[]>('GET', '/api/connections')).find(
+			(c) => c.integrationSlug === 'fake-linear',
+		);
+		expect(connection).toMatchObject({
+			name: 'Fake Linear',
+			isActive: true,
+			lastTestStatus: 'ok',
+			fields: {},
+			secretFieldsSet: [],
+		});
+
+		// The agent finds and runs the service's tools with the OAuth token.
+		const found = JSON.parse(
+			text(await call('search_tools', { query: 'list connections', scope: 'connected' })),
+		) as { results: Array<{ name: string }> };
+		expect(found.results.map((r) => r.name)).toContain('fake_linear__mcp__list_connections');
+		const listed = await call('call_tool', { name: 'fake_linear__mcp__list_connections' });
+		expect(listed.isError).toBeFalsy();
+		expect(JSON.parse(text(listed))).toEqual({ connections: [] });
+
+		// The tool list is cached, so a turned-off service still shows its tools in search.
+		await api('PATCH', `/api/connections/${connection?.id}`, { isActive: false });
+		const cached = JSON.parse(
+			text(await call('search_tools', { query: 'list connections', integration: 'fake-linear' })),
+		) as { results: Array<{ name: string; turnedOff?: boolean }>; services?: unknown[] };
+		expect(cached.results[0]).toMatchObject({
+			name: 'fake_linear__mcp__list_connections',
+			turnedOff: true,
+		});
+		expect(cached.services).toBeUndefined();
+		await api('PATCH', `/api/connections/${connection?.id}`, { isActive: true });
+
+		// When the service revokes the tokens, the agent gets a link to connect again.
+		await upstreamApi('DELETE', `/api/agents/${upstreamAgents[0].clientId}`);
+		const expired = await call('call_tool', { name: 'fake_linear__mcp__list_connections' });
+		expect(expired.isError).toBe(true);
+		expect(text(expired)).toContain('sign-in to Fake Linear expired');
+		expect(text(expired)).toContain(`${base}/connect/`);
+
+		// OAuth methods cannot be created with fields.
+		await expect(
+			api('POST', '/api/connections', {
+				name: 'x',
+				integrationSlug: 'fake-linear',
+				authMethodId: 'oauth',
+				data: { token: 'x' },
+			}),
+		).rejects.toThrow('needs a sign-in in the browser');
+		await client.close();
 	});
 });

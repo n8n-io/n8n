@@ -19,6 +19,7 @@ import { computed, ref, watch } from 'vue';
 import { connectionsApi, toolsApi } from '@/api';
 import ConnectionDialog from '@/components/ConnectionDialog.vue';
 import SectionCard from '@/components/SectionCard.vue';
+import { useOAuthReturn } from '@/composables/useOAuthReturn';
 import { useToast } from '@/composables/useToast';
 import type { MessageKey } from '@/i18n';
 import { t } from '@/i18n';
@@ -61,6 +62,8 @@ async function load() {
 		loading.value = false;
 	}
 }
+
+useOAuthReturn(load);
 
 watch(
 	() => props.slug,

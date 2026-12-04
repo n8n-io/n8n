@@ -16,6 +16,7 @@ import type { ToolService } from '../services/tool.service';
 const INSTRUCTIONS = `n8n Connectors gives you tools for the services in its catalog, for example GitHub.
 1. Call search_tools to find a tool. By default it searches every service, also services that the user has not connected yet.
 2. If the tool's service is not connected, call connect and give the link to the user. Wait until the user says they are done.
+   Some services show their tools only after they are connected. search_tools lists them under "services".
    If the user turned the service off, tell them. Call connect only if the user asks for a new connection.
 3. Call call_tool with the tool name and arguments that match its input schema.
 Never ask the user for passwords, API keys or tokens in the chat. The connect page is the only place for them.`;
@@ -29,7 +30,8 @@ const META_TOOLS: Tool[] = [
 			'scope "all" (the default) searches every service in the catalog, also services that the user has not connected. ' +
 			'scope "connected" searches only tools that can run now. ' +
 			'Each result has the tool name, its input schema and whether its service is connected. ' +
-			'"turnedOff": true means that the user turned the service off. Do not use its tools.',
+			'"turnedOff": true means that the user turned the service off. Do not use its tools. ' +
+			'"services" lists matching services whose tools are known only after the user connects them.',
 		inputSchema: {
 			type: 'object',
 			required: ['query'],
@@ -125,13 +127,14 @@ export function createMcpHandler({ tools, connectLinks, registry }: McpHandlerDe
 				const scope = args.scope === 'connected' ? 'connected' : 'all';
 				const limit =
 					typeof args.limit === 'number' && args.limit > 0 ? Math.floor(args.limit) : 10;
-				const results = await tools.search(userId, {
+				const { results, services } = await tools.search(userId, {
 					query: stringArg(args, 'query') ?? '',
 					scope,
 					integration: stringArg(args, 'integration'),
 					limit,
 				});
-				if (results.length === 0) {
+				const extra = services.length > 0 ? { services } : {};
+				if (results.length === 0 && services.length === 0) {
 					return json({
 						results: [],
 						hint:
@@ -140,7 +143,7 @@ export function createMcpHandler({ tools, connectLinks, registry }: McpHandlerDe
 								: 'No tool matches. Try other words.',
 					});
 				}
-				return json({ results });
+				return json({ results, ...extra });
 			}
 			case 'connect': {
 				const slug = stringArg(args, 'integration');

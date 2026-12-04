@@ -1,4 +1,9 @@
-import type { CallToolResult, Tool, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
+import {
+	type CallToolResult,
+	type Tool,
+	type ToolAnnotations,
+	ToolSchema,
+} from '@modelcontextprotocol/sdk/types.js';
 import {
 	type Action,
 	getActionToolName,
@@ -17,7 +22,7 @@ import type { Config } from '../config';
 import type { Connection, Store } from '../db/store';
 import { badRequest, errorMessage, notFound, ToolError } from '../errors';
 import type { Executor } from '../execution/executor';
-import type { UpstreamMcpPool } from '../execution/upstream-mcp';
+import { type UpstreamMcpPool, UpstreamSignInError } from '../execution/upstream-mcp';
 import type { RegistryService } from '../registry/registry.service';
 import type { ConnectLinkService } from './connect-link.service';
 import type { ConnectionService } from './connection.service';
@@ -43,6 +48,17 @@ interface IntegrationTools {
 	entries: ToolEntry[];
 	connection: Connection | undefined;
 	mcpError: string | null;
+	/** `false` when the MCP server's tools are unknown, because nobody connected it yet. */
+	toolsKnown: boolean;
+}
+
+/** A service that matches a search, but whose tools are unknown until the user connects it. */
+export interface ServiceMatch {
+	integration: string;
+	integrationTitle: string;
+	description: string;
+	connected: false;
+	note: string;
 }
 
 export interface SearchResult {
@@ -99,6 +115,13 @@ function tokenize(value: string): string[] {
 		.toLowerCase()
 		.split(/[^a-z0-9]+/)
 		.filter((token) => token.length >= 2);
+}
+
+function serviceMatches(integration: ResolvedIntegration, tokens: string[]): boolean {
+	if (tokens.length === 0) return true;
+	const { slug, title, description } = integration.manifest;
+	const text = `${slug} ${title} ${description}`.toLowerCase();
+	return tokens.some((token) => text.includes(token));
 }
 
 /** Scores how well a tool matches the query words. 0 means no match. */
@@ -189,29 +212,34 @@ export class ToolService {
 		let mcpError: string | null = null;
 
 		const binding = manifest.mcp;
+		let toolsKnown = true;
 		if (binding) {
 			let upstreamTools: Tool[] | undefined;
 			if (connection && binding.auth.includes(connection.authMethodId)) {
 				try {
-					const { auth } = this.connections.getAuth(connection);
+					const access = this.connections.getUpstreamAccess(connection);
 					upstreamTools = await this.upstream.listTools(
-						this.connections.upstreamKey(connection),
-						binding,
-						auth,
+						access.key,
+						access.binding,
+						access.credentials,
 					);
+					// The tools are the same for every user, so everyone can find them before they connect.
+					this.store.saveUpstreamTools(manifest.slug, binding.url, upstreamTools);
 				} catch (error) {
 					mcpError = errorMessage(error);
 				}
 			}
+			upstreamTools ??= this.cachedTools(manifest.slug, binding.url);
 			if (upstreamTools) {
 				for (const tool of upstreamTools) {
 					if (isMcpToolExposed(binding, tool.name)) entries.push(this.mcpEntry(integration, tool));
 				}
 			} else {
-				// Without a working connection, only the names in the manifest are known.
+				// Without a connection or a cached list, only the names in the manifest are known.
 				for (const name of binding.include ?? []) {
 					if (isMcpToolExposed(binding, name)) entries.push(this.mcpEntry(integration, name));
 				}
+				toolsKnown = binding.include !== undefined;
 			}
 		}
 
@@ -230,7 +258,17 @@ export class ToolService {
 			});
 		}
 
-		return { entries, connection, mcpError };
+		return { entries, connection, mcpError, toolsKnown };
+	}
+
+	private cachedTools(integrationSlug: string, mcpUrl: string): Tool[] | undefined {
+		const cached = this.store.findUpstreamTools(integrationSlug, mcpUrl);
+		if (!cached) return undefined;
+		const tools = cached.flatMap((tool) => {
+			const parsed = ToolSchema.safeParse(tool);
+			return parsed.success ? [parsed.data] : [];
+		});
+		return tools.length > 0 ? tools : undefined;
 	}
 
 	private requireIntegration(slug: string): ResolvedIntegration {
@@ -274,11 +312,14 @@ export class ToolService {
 		return await this.getIntegrationTools(userId, body.integrationSlug);
 	}
 
-	/** Searches the enabled tools of the catalog, or of the connected services only. */
+	/**
+	 * Searches the enabled tools of the catalog, or of the connected services only. Services
+	 * whose tools are unknown until they are connected match by their name and description.
+	 */
 	async search(
 		userId: string,
 		options: { query: string; scope: 'all' | 'connected'; integration?: string; limit: number },
-	): Promise<SearchResult[]> {
+	): Promise<{ results: SearchResult[]; services: ServiceMatch[] }> {
 		const tokens = tokenize(options.query);
 		const integrations = this.registry
 			.getCatalog()
@@ -290,12 +331,23 @@ export class ToolService {
 			turnedOff: boolean;
 			score: number;
 		}> = [];
+		const services: ServiceMatch[] = [];
 		for (const integration of integrations) {
 			const { slug } = integration.manifest;
 			const connected = this.store.findActiveConnection(userId, slug) !== undefined;
 			if (options.scope === 'connected' && !connected) continue;
 			const turnedOff = !connected && this.store.countConnections(userId, slug) > 0;
-			const { entries } = await this.listTools(userId, integration);
+			const { entries, toolsKnown } = await this.listTools(userId, integration);
+			if (!toolsKnown && !turnedOff && serviceMatches(integration, tokens)) {
+				const { title } = integration.manifest;
+				services.push({
+					integration: slug,
+					integrationTitle: title,
+					description: integration.manifest.description,
+					connected: false,
+					note: `${title} has more tools that are listed after the user connects it. Call connect to get a link for the user.`,
+				});
+			}
 			const disabled = this.store.listDisabledTools(userId, integration.manifest.slug);
 			for (const entry of entries) {
 				if (disabled.has(entry.key)) continue;
@@ -306,7 +358,7 @@ export class ToolService {
 		}
 
 		matches.sort((a, b) => b.score - a.score);
-		return matches
+		const results = matches
 			.slice(0, Math.min(options.limit, MAX_SEARCH_RESULTS))
 			.map(({ entry, connected, turnedOff }) => ({
 				name: entry.toolName,
@@ -319,6 +371,7 @@ export class ToolService {
 				connected,
 				...(turnedOff ? { turnedOff: true as const } : {}),
 			}));
+		return { results, services };
 	}
 
 	/**
@@ -405,11 +458,10 @@ export class ToolService {
 					'Then call the tool again. Do not ask the user for API keys or tokens in the chat.',
 			);
 		}
-		const { auth } = this.connections.getAuth(connection);
-
 		if (key === 'proxy') {
 			if (!manifest.proxy?.enabled)
 				throw new ToolError(`${manifest.title} has no HTTP request tool.`);
+			const { auth } = this.connections.getAuth(connection);
 			return { result: textResult(await this.executor.runProxy(auth, args)), connection };
 		}
 
@@ -419,6 +471,7 @@ export class ToolService {
 			if (action.auth && !action.auth.includes(connection.authMethodId)) {
 				throw new ToolError('This tool does not accept the auth method of the connection.');
 			}
+			const { auth } = this.connections.getAuth(connection);
 			return { result: textResult(await this.executor.runAction(auth, action, args)), connection };
 		}
 
@@ -427,17 +480,24 @@ export class ToolService {
 		if (!binding || !isMcpToolExposed(binding, upstreamName)) {
 			throw new ToolError(`${manifest.title} has no MCP tool "${upstreamName}".`);
 		}
-		if (!binding.auth.includes(connection.authMethodId)) {
-			throw new ToolError(`The ${manifest.title} MCP server does not accept this connection.`);
+		const access = this.connections.getUpstreamAccess(connection);
+		try {
+			const result = await this.upstream.callTool(
+				access.key,
+				access.binding,
+				access.credentials,
+				upstreamName,
+				args,
+			);
+			return { result, connection };
+		} catch (error) {
+			if (!(error instanceof UpstreamSignInError)) throw error;
+			const link = this.connectLinks.create(userId, manifest.slug);
+			throw new ToolError(
+				`The sign-in to ${manifest.title} expired. Ask the user to open this link to connect it again: ` +
+					`${link.url} Then call the tool again.`,
+			);
 		}
-		const result = await this.upstream.callTool(
-			this.connections.upstreamKey(connection),
-			binding,
-			auth,
-			upstreamName,
-			args,
-		);
-		return { result, connection };
 	}
 
 	/** Runs a tool and records the call. Errors become tool results, so the agent can react. */

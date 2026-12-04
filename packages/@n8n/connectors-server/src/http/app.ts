@@ -8,6 +8,7 @@ import {
 	getProxyToolName,
 	type IntegrationDetailDto,
 	type IntegrationSummaryDto,
+	isApiKeyAuthMethod,
 	type RegistryEndpointDto,
 	type ResolvedIntegration,
 	type ToolCallDto,
@@ -33,6 +34,7 @@ import type { ConnectionService } from '../services/connection.service';
 import type { N8nService } from '../services/n8n.service';
 import type { ConnectLinkService } from '../services/connect-link.service';
 import type { ToolService } from '../services/tool.service';
+import type { UpstreamOAuthService } from '../services/upstream-oauth.service';
 
 export interface AppServices {
 	config: Config;
@@ -44,6 +46,7 @@ export interface AppServices {
 	tools: ToolService;
 	connectLinks: ConnectLinkService;
 	oauth: OAuthProvider;
+	upstreamOAuth: UpstreamOAuthService;
 }
 
 const SESSION_COOKIE = 'n8n-connectors-session';
@@ -75,6 +78,13 @@ const importBody = z.object({ credentialIds: z.array(z.string()).max(100) });
 const toolSettingsBody = z.object({
 	integrationSlug: z.string(),
 	changes: z.array(z.object({ key: z.string(), enabled: z.boolean() })).max(500),
+});
+const startUpstreamOAuthBody = z.object({
+	integrationSlug: z.string(),
+	authMethodId: z.string(),
+	name: z.string().optional(),
+	connectLinkCode: z.string().optional(),
+	returnPath: z.string(),
 });
 const completeLinkBody = z.discriminatedUnion('mode', [
 	z.object({
@@ -122,7 +132,18 @@ function param(req: Request, name: string): string {
 }
 
 export function createApp(services: AppServices): Express {
-	const { config, store, auth, registry, connections, n8n, tools, connectLinks, oauth } = services;
+	const {
+		config,
+		store,
+		auth,
+		registry,
+		connections,
+		n8n,
+		tools,
+		connectLinks,
+		oauth,
+		upstreamOAuth,
+	} = services;
 	const app = express();
 	app.disable('x-powered-by');
 	app.use(cookieParser());
@@ -324,7 +345,7 @@ export function createApp(services: AppServices): Express {
 			const { manifest } = integration;
 			return {
 				...summary(integration),
-				baseUrl: manifest.baseUrl,
+				baseUrl: manifest.baseUrl ?? null,
 				allowedHosts: manifest.allowedHosts,
 				auth: manifest.auth,
 				actions: integration.actions.map(({ action, origin, change }) => ({
@@ -348,10 +369,9 @@ export function createApp(services: AppServices): Express {
 					? { ...manifest.proxy, toolName: getProxyToolName(manifest.slug) }
 					: null,
 				n8nCredentialTypes: Object.fromEntries(
-					manifest.auth.map((method) => [
-						method.id,
-						getN8nCredentialTypeName(manifest.slug, method.id),
-					]),
+					manifest.auth
+						.filter(isApiKeyAuthMethod)
+						.map((method) => [method.id, getN8nCredentialTypeName(manifest.slug, method.id)]),
 				),
 			};
 		}),
@@ -458,6 +478,22 @@ export function createApp(services: AppServices): Express {
 			const user = requireUser(req);
 			const body = parse(completeLinkBody, req.body);
 			return await connectLinks.complete(user.id, param(req, 'code'), body);
+		}),
+	);
+
+	// ---- Sign-in to services whose MCP server uses OAuth ----
+
+	app.post(
+		'/api/upstream-oauth/start',
+		route(async (req) => {
+			const user = requireUser(req);
+			return await upstreamOAuth.start(user.id, parse(startUpstreamOAuthBody, req.body));
+		}),
+	);
+	app.get(
+		'/oauth/upstream/callback',
+		route(async (req, res) => {
+			res.redirect(await upstreamOAuth.finish(currentUser(req)?.id, req.query));
 		}),
 	);
 

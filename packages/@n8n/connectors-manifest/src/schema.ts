@@ -21,7 +21,7 @@ export const authFieldSchema = z.object({
 	overrides: z.literal('baseUrl').optional(),
 });
 
-export const authMethodSchema = z.object({
+export const apiKeyAuthMethodSchema = z.object({
 	id: identifier,
 	type: z.literal('apiKey'),
 	title: z.string(),
@@ -33,6 +33,25 @@ export const authMethodSchema = z.object({
 	}),
 	test: z.object({ method: httpMethod, path: z.string() }).optional(),
 });
+
+/**
+ * OAuth with the authorization server of the integration's MCP server, as the MCP
+ * authorization spec describes: discovery, dynamic client registration and PKCE.
+ * The user signs in to the service in the browser. Only the MCP server accepts it.
+ */
+export const mcpOAuthAuthMethodSchema = z.object({
+	id: identifier,
+	type: z.literal('mcpOAuth'),
+	title: z.string(),
+	description: z.string().optional(),
+	/** Scopes to request. Omit to use the scopes that the server advertises. */
+	scopes: z.array(z.string()).optional(),
+});
+
+export const authMethodSchema = z.discriminatedUnion('type', [
+	apiKeyAuthMethodSchema,
+	mcpOAuthAuthMethodSchema,
+]);
 
 export const inputPropertySchema: z.ZodType<InputProperty> = z.lazy(() =>
 	z
@@ -118,7 +137,8 @@ export const manifestSchema = z.object({
 	description: z.string(),
 	/** Path relative to the registry endpoint, or an absolute URL. */
 	icon: z.string().optional(),
-	baseUrl: z.string().url(),
+	/** The API URL of actions, the proxy and the auth test. An integration with only an MCP server has none. */
+	baseUrl: z.string().url().optional(),
 	/** Headers for every API request: actions, the proxy and the auth test. Not sent to the MCP server. */
 	headers: z.record(z.string(), z.string()).optional(),
 	allowedHosts: z.array(z.string()).min(1),
@@ -164,6 +184,12 @@ export const registryIndexSchema = z.object({
 
 export type AuthField = z.infer<typeof authFieldSchema>;
 export type AuthMethod = z.infer<typeof authMethodSchema>;
+export type ApiKeyAuthMethod = z.infer<typeof apiKeyAuthMethodSchema>;
+export type McpOAuthAuthMethod = z.infer<typeof mcpOAuthAuthMethodSchema>;
+
+export function isApiKeyAuthMethod(method: AuthMethod): method is ApiKeyAuthMethod {
+	return method.type === 'apiKey';
+}
 export type Action = z.infer<typeof actionSchema>;
 export type McpBinding = z.infer<typeof mcpBindingSchema>;
 export type ProxyConfig = z.infer<typeof proxySchema>;

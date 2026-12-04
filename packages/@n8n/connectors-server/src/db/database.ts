@@ -134,6 +134,34 @@ CREATE TABLE IF NOT EXISTS tool_call_log (
 );
 
 CREATE INDEX IF NOT EXISTS tool_call_log_created_at ON tool_call_log (created_at);
+
+-- A sign-in to an upstream MCP server that waits for the OAuth callback.
+CREATE TABLE IF NOT EXISTS upstream_oauth_flow (
+	state_hash TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+	integration_slug TEXT NOT NULL,
+	auth_method_id TEXT NOT NULL,
+	name TEXT,
+	connect_link_hash TEXT,
+	return_path TEXT NOT NULL,
+	data TEXT NOT NULL,
+	expires_at TEXT NOT NULL
+);
+
+-- One dynamic client registration for each upstream MCP server, shared by all users.
+CREATE TABLE IF NOT EXISTS upstream_oauth_client (
+	key TEXT PRIMARY KEY,
+	data TEXT NOT NULL,
+	created_at TEXT NOT NULL
+);
+
+-- The last tool list of each upstream MCP server, so agents can find its tools before they connect.
+CREATE TABLE IF NOT EXISTS upstream_tool_cache (
+	integration_slug TEXT PRIMARY KEY,
+	mcp_url TEXT NOT NULL,
+	tools TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
 `;
 
 const SCHEMA_VERSION = 3;

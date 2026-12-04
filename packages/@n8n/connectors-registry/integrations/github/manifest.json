@@ -9,7 +9,7 @@
 		"Accept": "application/vnd.github+json",
 		"X-GitHub-Api-Version": "2022-11-28"
 	},
-	"allowedHosts": ["api.github.com", "api.githubcopilot.com"],
+	"allowedHosts": ["api.github.com"],
 	"auth": [
 		{
 			"id": "pat",
@@ -286,12 +286,6 @@
 			}
 		}
 	],
-	"mcp": {
-		"url": "https://api.githubcopilot.com/mcp/",
-		"transport": "streamable-http",
-		"auth": ["pat"],
-		"include": ["search_code", "get_file_contents"]
-	},
 	"proxy": {
 		"enabled": true,
 		"description": "Call any GitHub REST API endpoint that no other GitHub tool covers. The path is relative to the GitHub API URL, for example /repos/n8n-io/n8n/releases/latest."

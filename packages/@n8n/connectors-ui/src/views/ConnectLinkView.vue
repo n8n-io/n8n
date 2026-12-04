@@ -19,14 +19,16 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { computed, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 
-import { ApiError, connectLinksApi, instancesApi } from '@/api';
+import { ApiError, connectLinksApi, connectionsApi, instancesApi, upstreamOAuthApi } from '@/api';
 import AuthFieldsForm from '@/components/AuthFieldsForm.vue';
 import FocusedPage from '@/components/FocusedPage.vue';
 import FormField from '@/components/FormField.vue';
 import IntegrationIcon from '@/components/IntegrationIcon.vue';
 import { useCatalog } from '@/composables/useCatalog';
 import { t } from '@/i18n';
+import { isApiKeyMethod } from '@/utils/auth';
 import { formatDateTime } from '@/utils/format';
 import { asString } from '@/utils/select';
 
@@ -35,6 +37,7 @@ const props = defineProps<{ code: string }>();
 type Mode = 'manual' | 'n8n';
 
 const { getIntegration } = useCatalog();
+const route = useRoute();
 
 const link = ref<ConnectLinkDto | null>(null);
 const detail = ref<IntegrationDetailDto | null>(null);
@@ -61,9 +64,15 @@ const modeTabs = computed(() => [
 	{ value: 'manual' as const, label: t('connectLink.mode.manual') },
 	{ value: 'n8n' as const, label: t('connectLink.mode.n8n') },
 ]);
+// n8n has credentials only for API key methods, so OAuth-only services cannot be imported.
+const canImport = computed(() => (detail.value?.auth ?? []).some(isApiKeyMethod));
 const method = computed<AuthMethod | undefined>(() =>
 	detail.value?.auth.find((item) => item.id === methodId.value),
 );
+const apiKeyMethod = computed(() =>
+	method.value && isApiKeyMethod(method.value) ? method.value : undefined,
+);
+const isOAuth = computed(() => method.value?.type === 'mcpOAuth');
 const methodItems = computed(() =>
 	(detail.value?.auth ?? []).map((item) => ({ value: item.id, label: item.title })),
 );
@@ -90,14 +99,31 @@ function selectMethod(value: string | undefined) {
 	methodId.value = value;
 	const authMethod = method.value;
 	values.value = Object.fromEntries(
-		(authMethod?.fields ?? []).map((field) => [field.name, field.default ?? '']),
+		(apiKeyMethod.value?.fields ?? []).map((field) => [field.name, field.default ?? '']),
 	);
 	if (authMethod && detail.value) {
-		name.value = t('connections.form.defaultName', {
-			integration: detail.value.title,
-			method: authMethod.title,
-		});
+		name.value =
+			authMethod.type === 'mcpOAuth'
+				? detail.value.title
+				: t('connections.form.defaultName', {
+						integration: detail.value.title,
+						method: authMethod.title,
+					});
 	}
+}
+
+/** After an OAuth sign-in, the server sends the browser back here with the result in the query. */
+async function readOAuthResult() {
+	const error = route.query.oauthError;
+	if (typeof error === 'string') submitError.value = error;
+	const connectionId = route.query.connection;
+	if (route.query.oauth !== 'connected' || typeof connectionId !== 'string') return;
+	const connection = (await connectionsApi.list()).find((item) => item.id === connectionId);
+	if (!connection) return;
+	result.value = {
+		connection,
+		test: { ok: connection.lastTestStatus !== 'error', message: connection.lastTestError },
+	};
 }
 
 async function load() {
@@ -106,6 +132,7 @@ async function load() {
 	notFound.value = false;
 	try {
 		link.value = await connectLinksApi.get(props.code);
+		await readOAuthResult();
 		if (link.value.status === 'pending') {
 			detail.value = await getIntegration(link.value.integrationSlug);
 			if (detail.value.auth.length > 0) selectMethod(detail.value.auth[0].id);
@@ -159,13 +186,37 @@ async function selectInstance(value: string | undefined) {
 }
 
 function missingFields(): string[] {
-	return (method.value?.fields ?? [])
+	return (apiKeyMethod.value?.fields ?? [])
 		.filter((field) => field.required && !values.value[field.name]?.trim())
 		.map((field) => field.title);
 }
 
+/** Sends the browser to the service's sign-in page. The server finishes the connection. */
+async function signIn() {
+	if (!method.value || !link.value) return;
+	submitting.value = true;
+	try {
+		const { authorizationUrl } = await upstreamOAuthApi.start({
+			integrationSlug: link.value.integrationSlug,
+			authMethodId: method.value.id,
+			name: name.value.trim() || undefined,
+			connectLinkCode: props.code,
+			returnPath: `/connect/${props.code}`,
+		});
+		window.location.assign(authorizationUrl);
+	} catch (e) {
+		if (e instanceof ApiError && (e.status === 404 || e.status === 410)) await load();
+		submitError.value = toMessage(e);
+		submitting.value = false;
+	}
+}
+
 async function submit() {
 	submitError.value = null;
+	if (mode.value === 'manual' && isOAuth.value) {
+		await signIn();
+		return;
+	}
 	if (mode.value === 'manual') {
 		if (!method.value) return;
 		const missing = missingFields();
@@ -177,11 +228,11 @@ async function submit() {
 	submitting.value = true;
 	try {
 		result.value =
-			mode.value === 'manual' && method.value
+			mode.value === 'manual' && apiKeyMethod.value
 				? await connectLinksApi.complete(props.code, {
 						mode: 'manual',
 						name: name.value.trim() || undefined,
-						authMethodId: method.value.id,
+						authMethodId: apiKeyMethod.value.id,
 						data: Object.fromEntries(
 							Object.entries(values.value).filter(([, value]) => value !== ''),
 						),
@@ -276,7 +327,13 @@ async function submit() {
 					}}
 				</N8nCallout>
 
-				<N8nTabs v-model="mode" :options="modeTabs" show-border data-test-id="connect-link-mode" />
+				<N8nTabs
+					v-if="canImport"
+					v-model="mode"
+					:options="modeTabs"
+					show-border
+					data-test-id="connect-link-mode"
+				/>
 
 				<template v-if="mode === 'manual' && detail">
 					<FormField
@@ -302,7 +359,10 @@ async function submit() {
 						<FormField :label="t('connections.form.name')" input-name="connect-link-name">
 							<N8nInput id="connect-link-name" v-model="name" data-test-id="connect-link-name" />
 						</FormField>
-						<AuthFieldsForm v-model="values" :method="method" />
+						<AuthFieldsForm v-if="apiKeyMethod" v-model="values" :method="apiKeyMethod" />
+						<N8nText v-else size="small" color="text-light" data-test-id="connect-link-oauth-hint">
+							{{ t('connectLink.oauth.hint', { integration: link.integrationTitle }) }}
+						</N8nText>
 					</template>
 				</template>
 
@@ -370,7 +430,11 @@ async function submit() {
 						:disabled="!canSubmit"
 						data-test-id="connect-link-submit"
 					>
-						{{ t('connectLink.submit') }}
+						{{
+							mode === 'manual' && isOAuth
+								? t('connectLink.oauth.submit', { integration: link.integrationTitle })
+								: t('connectLink.submit')
+						}}
 					</N8nButton>
 				</div>
 			</form>

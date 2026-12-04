@@ -16,6 +16,7 @@ import { ConnectionService } from './services/connection.service';
 import { N8nService } from './services/n8n.service';
 import { ConnectLinkService } from './services/connect-link.service';
 import { ToolService } from './services/tool.service';
+import { UpstreamOAuthService } from './services/upstream-oauth.service';
 
 export interface ConnectorsServer {
 	services: AppServices;
@@ -37,7 +38,7 @@ export function createServices(
 	});
 	const upstream = new UpstreamMcpPool();
 	const registry = new RegistryService(store, config);
-	const connections = new ConnectionService(store, secrets, registry, executor, upstream);
+	const connections = new ConnectionService(store, secrets, config, registry, executor, upstream);
 	const n8n = new N8nService(store, secrets, registry, connections, config.requestTimeoutMs);
 	const connectLinks = new ConnectLinkService(store, config, registry, connections);
 	connectLinks.n8n = n8n;
@@ -52,6 +53,14 @@ export function createServices(
 	);
 	const auth = new AuthService(store);
 	const oauth = new OAuthProvider(store, config);
+	const upstreamOAuth = new UpstreamOAuthService(
+		store,
+		secrets,
+		config,
+		registry,
+		connections,
+		connectLinks,
+	);
 
 	const services: AppServices = {
 		config,
@@ -63,6 +72,7 @@ export function createServices(
 		tools,
 		connectLinks,
 		oauth,
+		upstreamOAuth,
 	};
 	return {
 		services,

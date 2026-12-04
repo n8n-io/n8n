@@ -14,10 +14,11 @@ import { mock } from 'vitest-mock-extended';
 import {
 	authMethodToCredentialType,
 	dropEmptyValues,
+	hasN8nNode,
 	manifestToCredentialTypes,
 	manifestToNodeDescription,
 } from '../connectors-node-transform';
-import { loadGithubManifest } from './github-manifest';
+import { githubPat, loadGithubManifest } from './github-manifest';
 
 const ICON_URL = 'http://localhost:5680/registry/n8n/github.svg';
 
@@ -75,8 +76,23 @@ describe('connectors node transform', () => {
 			expect(credentialTypes.map(({ name }) => name)).toEqual(['connectorsGithubPatApi']);
 		});
 
+		it('creates no credential type and no node for an integration with only an MCP server', () => {
+			const mcpOnly: Manifest = {
+				...manifest,
+				baseUrl: undefined,
+				actions: [],
+				proxy: undefined,
+				auth: [{ id: 'oauth', type: 'mcpOAuth', title: 'Sign in' }],
+				mcp: { url: 'https://mcp.example.com/mcp', transport: 'streamable-http', auth: ['oauth'] },
+			};
+
+			expect(manifestToCredentialTypes({ manifest: mcpOnly })).toEqual([]);
+			expect(hasN8nNode({ manifest: mcpOnly })).toBe(false);
+			expect(hasN8nNode({ manifest })).toBe(true);
+		});
+
 		it('maps the auth fields, the injection and the test request', () => {
-			const credentialType = authMethodToCredentialType(manifest, manifest.auth[0], ICON_URL);
+			const credentialType = authMethodToCredentialType(manifest, githubPat(manifest), ICON_URL);
 
 			expect(credentialType).toEqual({
 				name: 'connectorsGithubPatApi',
@@ -121,7 +137,7 @@ describe('connectors node transform', () => {
 		it('omits the default headers when the manifest has none', () => {
 			delete manifest.headers;
 
-			const credentialType = authMethodToCredentialType(manifest, manifest.auth[0]);
+			const credentialType = authMethodToCredentialType(manifest, githubPat(manifest));
 			const description = manifestToNodeDescription({ manifest });
 
 			expect(testRequestOf(credentialType)?.headers).toBeUndefined();
@@ -140,8 +156,8 @@ describe('connectors node transform', () => {
 
 		it('uses the manifest base URL when no field overrides it', () => {
 			const auth = {
-				...manifest.auth[0],
-				fields: [manifest.auth[0].fields[0]],
+				...githubPat(manifest),
+				fields: [githubPat(manifest).fields[0]],
 				inject: { query: { api_key: '{{auth.token}}' } },
 			};
 
@@ -169,7 +185,7 @@ describe('connectors node transform', () => {
 			['the field holds another URL', { baseUrl: `${GHE}/` }, GHE],
 		])('follows the override rule when %s', (_, credentials, expected) => {
 			const description = manifestToNodeDescription({ manifest });
-			const credentialType = authMethodToCredentialType(manifest, manifest.auth[0]);
+			const credentialType = authMethodToCredentialType(manifest, githubPat(manifest));
 
 			expect(evaluateBaseUrl(description.requestDefaults?.baseURL, credentials)).toBe(expected);
 			expect(evaluateBaseUrl(testRequestOf(credentialType)?.baseURL, credentials)).toBe(expected);
@@ -178,7 +194,7 @@ describe('connectors node transform', () => {
 		it('keeps a base URL that an overlay set when the field holds its default', () => {
 			manifest.baseUrl = `${GHE}/`;
 			const description = manifestToNodeDescription({ manifest });
-			const credentialType = authMethodToCredentialType(manifest, manifest.auth[0]);
+			const credentialType = authMethodToCredentialType(manifest, githubPat(manifest));
 
 			for (const baseURL of [
 				description.requestDefaults?.baseURL,
@@ -322,7 +338,7 @@ describe('connectors node transform', () => {
 		});
 
 		it('adds an authentication option when there are several auth methods', () => {
-			manifest.auth.push({ ...manifest.auth[0], id: 'app', title: 'App token' });
+			manifest.auth.push({ ...githubPat(manifest), id: 'app', title: 'App token' });
 
 			const description = manifestToNodeDescription({ manifest });
 

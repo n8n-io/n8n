@@ -17,13 +17,15 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { computed, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 
-import { connectionsApi } from '@/api';
+import { connectionsApi, upstreamOAuthApi } from '@/api';
 import AuthFieldsForm from '@/components/AuthFieldsForm.vue';
 import FormField from '@/components/FormField.vue';
 import { useCatalog } from '@/composables/useCatalog';
 import { useToast } from '@/composables/useToast';
 import { t } from '@/i18n';
+import { isApiKeyMethod } from '@/utils/auth';
 import { asString } from '@/utils/select';
 
 const props = defineProps<{
@@ -36,6 +38,7 @@ const open = defineModel<boolean>('open', { required: true });
 
 const { getCatalog, getIntegration } = useCatalog();
 const { showSuccess } = useToast();
+const route = useRoute();
 
 const integrations = ref<IntegrationSummaryDto[]>([]);
 const slug = ref<string | undefined>();
@@ -52,6 +55,10 @@ const isEdit = computed(() => props.connection !== null);
 const method = computed<AuthMethod | undefined>(() =>
 	detail.value?.auth.find((item) => item.id === methodId.value),
 );
+const apiKeyMethod = computed(() =>
+	method.value && isApiKeyMethod(method.value) ? method.value : undefined,
+);
+const isOAuth = computed(() => method.value?.type === 'mcpOAuth');
 
 const integrationItems = computed(() =>
 	integrations.value.map((item) => ({ value: item.slug, label: item.title })),
@@ -62,18 +69,20 @@ const methodItems = computed(() =>
 
 function defaultsFor(authMethod: AuthMethod | undefined): Record<string, string> {
 	const result: Record<string, string> = {};
-	for (const field of authMethod?.fields ?? []) result[field.name] = field.default ?? '';
+	const fields = authMethod && isApiKeyMethod(authMethod) ? authMethod.fields : [];
+	for (const field of fields) result[field.name] = field.default ?? '';
 	return result;
 }
 
 function suggestName() {
 	if (nameTouched.value || isEdit.value || !detail.value) return;
-	name.value = method.value
-		? t('connections.form.defaultName', {
-				integration: detail.value.title,
-				method: method.value.title,
-			})
-		: detail.value.title;
+	name.value =
+		method.value && !isOAuth.value
+			? t('connections.form.defaultName', {
+					integration: detail.value.title,
+					method: method.value.title,
+				})
+			: detail.value.title;
 }
 
 async function loadDetail(integrationSlug: string): Promise<IntegrationDetailDto | null> {
@@ -102,7 +111,7 @@ watch(open, async (value) => {
 		name.value = connection.name;
 		await loadDetail(connection.integrationSlug);
 		values.value = { ...defaultsFor(method.value), ...connection.fields };
-		for (const field of method.value?.fields ?? []) {
+		for (const field of apiKeyMethod.value?.fields ?? []) {
 			if (field.secret) values.value[field.name] = '';
 		}
 		return;
@@ -137,15 +146,37 @@ function selectMethod(value: string | undefined) {
 
 function missingRequired(): string[] {
 	const stored = props.connection?.secretFieldsSet ?? [];
-	return (method.value?.fields ?? [])
+	return (apiKeyMethod.value?.fields ?? [])
 		.filter((field) => field.required && !values.value[field.name]?.trim())
 		.filter((field) => !(isEdit.value && field.secret && stored.includes(field.name)))
 		.map((field) => field.title);
 }
 
+/** Sends the browser to the service's sign-in page. The server comes back to this page. */
+async function signIn(integrationSlug: string, authMethodId: string) {
+	saving.value = true;
+	error.value = null;
+	try {
+		const { authorizationUrl } = await upstreamOAuthApi.start({
+			integrationSlug,
+			authMethodId,
+			name: name.value.trim(),
+			returnPath: route.path,
+		});
+		window.location.assign(authorizationUrl);
+	} catch (e) {
+		error.value = e instanceof Error ? e.message : String(e);
+		saving.value = false;
+	}
+}
+
 async function save() {
 	if (!slug.value || !method.value || !name.value.trim()) {
 		error.value = t('generic.error.required');
+		return;
+	}
+	if (isOAuth.value && !props.connection) {
+		await signIn(slug.value, method.value.id);
 		return;
 	}
 	const missing = missingRequired();
@@ -159,7 +190,7 @@ async function save() {
 		const saved = props.connection
 			? await connectionsApi.update(props.connection.id, {
 					name: name.value.trim(),
-					data: values.value,
+					...(isOAuth.value ? {} : { data: values.value }),
 				})
 			: await connectionsApi.create({
 					name: name.value.trim(),
@@ -245,11 +276,20 @@ async function save() {
 						/>
 					</FormField>
 					<AuthFieldsForm
+						v-if="apiKeyMethod"
 						v-model="values"
-						:method="method"
+						:method="apiKeyMethod"
 						:editing="isEdit"
 						:secret-fields-set="connection?.secretFieldsSet"
 					/>
+					<N8nText
+						v-else-if="!isEdit"
+						size="small"
+						color="text-light"
+						data-test-id="connection-oauth-hint"
+					>
+						{{ t('connectLink.oauth.hint', { integration: detail?.title ?? '' }) }}
+					</N8nText>
 				</template>
 
 				<N8nCallout v-if="error" theme="danger" data-test-id="connection-error">{{
@@ -264,7 +304,11 @@ async function save() {
 					:disabled="!method"
 					data-test-id="connection-save"
 				>
-					{{ t('generic.save') }}
+					{{
+						isOAuth && !isEdit
+							? t('connectLink.oauth.submit', { integration: detail?.title ?? '' })
+							: t('generic.save')
+					}}
 				</N8nButton>
 			</N8nDialogFooter>
 		</form>

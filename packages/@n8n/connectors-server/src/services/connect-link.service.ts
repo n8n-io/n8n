@@ -6,7 +6,7 @@ import type {
 
 import type { Config } from '../config';
 import { generateToken, hashToken } from '../crypto';
-import type { ConnectLink, Store } from '../db/store';
+import type { Connection, ConnectLink, Store } from '../db/store';
 import { badRequest, HttpError, notFound } from '../errors';
 import type { RegistryService } from '../registry/registry.service';
 import type { ConnectionService } from './connection.service';
@@ -63,11 +63,8 @@ export class ConnectLinkService {
 		};
 	}
 
-	async complete(
-		userId: string,
-		code: string,
-		body: CompleteConnectLinkBody,
-	): Promise<CompleteConnectLinkResultDto> {
+	/** Checks that a link of the user can still be used. Returns its hash. */
+	requirePending(userId: string, code: string, integrationSlug?: string): string {
 		const link = this.find(userId, code);
 		const status = linkStatus(link);
 		if (status !== 'pending')
@@ -75,6 +72,28 @@ export class ConnectLinkService {
 				410,
 				`This link was already ${status === 'used' ? 'used' : 'expired'}. Ask your agent for a new link`,
 			);
+		if (integrationSlug && link.integrationSlug !== integrationSlug) {
+			throw badRequest('This link is for another integration');
+		}
+		return hashToken(code);
+	}
+
+	/**
+	 * Uses a link for a new connection. The service the agent asked for must work at once,
+	 * so the connection becomes active.
+	 */
+	useWithConnection(userId: string, codeHash: string, connection: Connection) {
+		this.store.useConnectLink(codeHash);
+		this.store.setConnectionActive(userId, connection, true);
+	}
+
+	async complete(
+		userId: string,
+		code: string,
+		body: CompleteConnectLinkBody,
+	): Promise<CompleteConnectLinkResultDto> {
+		const codeHash = this.requirePending(userId, code);
+		const link = this.find(userId, code);
 		const integration = this.registry.getIntegration(link.integrationSlug);
 		if (!integration) throw notFound('Integration');
 
@@ -106,10 +125,7 @@ export class ConnectLinkService {
 			connectionId = imported.connection.id;
 		}
 
-		this.store.useConnectLink(hashToken(code));
-		// The service the agent asked for must work at once, so the new connection becomes active.
-		const connection = this.connections.get(userId, connectionId);
-		this.store.setConnectionActive(userId, connection, true);
+		this.useWithConnection(userId, codeHash, this.connections.get(userId, connectionId));
 		const test = await this.connections.test(userId, connectionId);
 		return { connection: this.connections.toDto(this.connections.get(userId, connectionId)), test };
 	}

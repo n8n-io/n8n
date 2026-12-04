@@ -13,7 +13,7 @@ The plan for this POC is in the `n8n-connectors-poc.md` plan document.
 | Package | Contents |
 |---|---|
 | `@n8n/connectors-manifest` | Manifest schema, registry protocol, overlay merge, templates, REST API types |
-| `@n8n/connectors-registry` | The default n8n registry (GitHub) and the example GHE overlay registry |
+| `@n8n/connectors-registry` | The default n8n registry (GitHub with API actions, Linear with its MCP server and OAuth) and the example GHE overlay registry |
 | `@n8n/connectors-server` | This package: REST API, MCP endpoint, executor, SQLite store |
 | `@n8n/connectors-ui` | The UI |
 
@@ -61,7 +61,33 @@ To serve the example private registry, run
   authorization server for agents (MCP authorization spec, with dynamic client
   registration and PKCE). The user approves an agent on `/oauth/approve`.
 - `/connect/:code`: the page where the user connects a service for an agent.
+- `/oauth/upstream/callback`: where a service sends the browser back after the
+  user signs in to it. See "Services with OAuth" below.
 - `/registry/n8n/*`: the built-in n8n registry. n8n reads it to generate nodes.
+
+## Services with OAuth
+
+An auth method of type `mcpOAuth` connects a service whose MCP server uses
+OAuth, for example Linear. The user signs in to the service in the browser:
+
+1. The UI calls `POST /api/upstream-oauth/start`. n8n Connectors finds the
+   authorization server of the MCP server, registers itself as an OAuth client
+   (dynamic client registration, once for each MCP server), and returns the
+   sign-in URL with PKCE.
+2. The service sends the browser to `/oauth/upstream/callback`. n8n Connectors
+   gets the tokens, creates the connection and returns to the page that started
+   the sign-in.
+3. Tool calls send the access token to the MCP server. The MCP SDK refreshes it
+   when the server returns 401. When the refresh fails, the agent gets a new
+   connect link.
+
+The redirect URI is `<CONNECTORS_PUBLIC_URL>/oauth/upstream/callback`.
+
+An integration with only an MCP server has no actions, so its tools are known
+only after a user connects it. Until then, `search_tools` returns the service
+under `services`. After the first connection, n8n Connectors caches the tool
+list for all users. n8n generates no node and no credential type for these
+integrations.
 
 ## Security notes
 
@@ -74,4 +100,6 @@ To serve the example private registry, run
   n8n Connectors. A connect link works once, for the user who owns it, and
   expires after 15 minutes.
 - The OAuth issuer must use HTTPS, except on `localhost` and `127.0.0.1`.
+- Upstream OAuth tokens are encrypted like other connection secrets. An OAuth
+  sign-in works once, for the user who started it, and expires after 10 minutes.
 - The tool-call log stores no arguments and no responses.

@@ -1,17 +1,18 @@
 import { isAllowedUrl } from './hosts';
-import type { Action, AuthMethod, Manifest } from './schema';
+import { type Action, type ApiKeyAuthMethod, isApiKeyAuthMethod, type Manifest } from './schema';
 import { TemplateError, collectRefs } from './template';
 
-function acceptedAuthMethods(manifest: Manifest, ids: string[] | undefined): AuthMethod[] {
-	if (!ids) return manifest.auth;
-	return manifest.auth.filter((method) => ids.includes(method.id));
+function acceptedAuthMethods(manifest: Manifest, ids: string[] | undefined): ApiKeyAuthMethod[] {
+	const methods = manifest.auth.filter(isApiKeyAuthMethod);
+	if (!ids) return methods;
+	return methods.filter((method) => ids.includes(method.id));
 }
 
 function checkRefs(
 	value: unknown,
 	where: string,
 	inputNames: Set<string> | undefined,
-	authMethods: AuthMethod[],
+	authMethods: ApiKeyAuthMethod[],
 	issues: string[],
 ) {
 	let refs: ReturnType<typeof collectRefs>;
@@ -48,8 +49,10 @@ function validateAction(manifest: Manifest, action: Action, issues: string[]) {
 		if (!inputNames.has(name)) issues.push(`${where}: required input "${name}" is not defined`);
 	}
 	for (const id of action.auth ?? []) {
-		if (!manifest.auth.some((method) => method.id === id)) {
-			issues.push(`${where}: unknown auth method "${id}"`);
+		const method = manifest.auth.find((m) => m.id === id);
+		if (!method) issues.push(`${where}: unknown auth method "${id}"`);
+		else if (!isApiKeyAuthMethod(method)) {
+			issues.push(`${where}: auth method "${id}" works only with the MCP server`);
 		}
 	}
 
@@ -67,14 +70,27 @@ function validateAction(manifest: Manifest, action: Action, issues: string[]) {
 export function validateManifest(manifest: Manifest): string[] {
 	const issues: string[] = [];
 
-	if (!isAllowedUrl(manifest.baseUrl, manifest.allowedHosts)) {
+	const usesApi = manifest.actions.length > 0 || manifest.proxy?.enabled === true;
+	if (manifest.baseUrl === undefined) {
+		if (usesApi) issues.push('baseUrl is required for actions and the proxy');
+	} else if (!isAllowedUrl(manifest.baseUrl, manifest.allowedHosts)) {
 		issues.push('baseUrl host is not in allowedHosts');
+	}
+	if (usesApi && !manifest.auth.some(isApiKeyAuthMethod)) {
+		issues.push('actions and the proxy need an auth method of type "apiKey"');
 	}
 
 	const authIds = new Set<string>();
 	for (const method of manifest.auth) {
 		if (authIds.has(method.id)) issues.push(`duplicate auth method "${method.id}"`);
 		authIds.add(method.id);
+
+		if (!isApiKeyAuthMethod(method)) {
+			if (!manifest.mcp?.auth.includes(method.id)) {
+				issues.push(`auth method "${method.id}": mcpOAuth needs an MCP server that accepts it`);
+			}
+			continue;
+		}
 
 		const fieldNames = new Set<string>();
 		for (const field of method.fields) {

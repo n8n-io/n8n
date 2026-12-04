@@ -1,0 +1,22 @@
+{
+	"slug": "linear",
+	"version": "0.1.0",
+	"title": "Linear",
+	"description": "Find, create and update issues, projects, cycles, documents and comments in Linear.",
+	"icon": "linear.svg",
+	"allowedHosts": ["mcp.linear.app"],
+	"auth": [
+		{
+			"id": "oauth",
+			"type": "mcpOAuth",
+			"title": "Sign in with Linear",
+			"description": "Sign in to Linear in the browser. You can choose the workspace and the teams that agents can access."
+		}
+	],
+	"actions": [],
+	"mcp": {
+		"url": "https://mcp.linear.app/mcp",
+		"transport": "streamable-http",
+		"auth": ["oauth"]
+	}
+}

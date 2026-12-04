@@ -20,6 +20,7 @@ import PageHeader from '@/components/PageHeader.vue';
 import TestStatus from '@/components/TestStatus.vue';
 import { useCatalog } from '@/composables/useCatalog';
 import { useConfirm } from '@/composables/useConfirm';
+import { useOAuthReturn } from '@/composables/useOAuthReturn';
 import { useToast } from '@/composables/useToast';
 import { t } from '@/i18n';
 
@@ -52,6 +53,7 @@ async function load() {
 }
 
 onMounted(load);
+useOAuthReturn(load);
 
 function integrationOf(slug: string) {
 	return integrations.value.find((integration) => integration.slug === slug);

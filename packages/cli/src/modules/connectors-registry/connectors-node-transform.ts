@@ -1,12 +1,13 @@
 import {
 	getN8nCredentialTypeName,
 	getN8nNodeTypeName,
+	isApiKeyAuthMethod,
 	isEmptyValue,
 	parseSingleRef,
 	parseTemplate,
 	shapeOutput,
 	type Action,
-	type AuthMethod,
+	type ApiKeyAuthMethod,
 	type InputProperty,
 	type Manifest,
 	type TemplateRoot,
@@ -167,7 +168,7 @@ function stringLiteral(value: string): string {
 	return JSON.stringify(value).replace(/\{/g, '\\u007b').replace(/\}/g, '\\u007d');
 }
 
-function getBaseUrlFields(auths: AuthMethod[]): BaseUrlField[] {
+function getBaseUrlFields(auths: ApiKeyAuthMethod[]): BaseUrlField[] {
 	const fields = new Map<string, BaseUrlField>();
 	for (const auth of auths) {
 		for (const field of auth.fields) {
@@ -185,7 +186,7 @@ function getBaseUrlFields(auths: AuthMethod[]): BaseUrlField[] {
  * base URL that a registry overlay set.
  */
 function baseUrlExpression(manifest: Manifest, fields: BaseUrlField[]): string {
-	const manifestBaseUrl = trimTrailingSlashes(manifest.baseUrl);
+	const manifestBaseUrl = trimTrailingSlashes(manifest.baseUrl ?? '');
 	if (fields.length === 0) return manifestBaseUrl;
 
 	const expression = fields.reduceRight((fallback, field) => {
@@ -200,7 +201,7 @@ function baseUrlExpression(manifest: Manifest, fields: BaseUrlField[]): string {
 
 export function authMethodToCredentialType(
 	manifest: Manifest,
-	auth: AuthMethod,
+	auth: ApiKeyAuthMethod,
 	iconUrl?: string,
 ): ICredentialType {
 	const properties: INodeProperties[] = auth.fields.map((field) => ({
@@ -244,10 +245,16 @@ export function authMethodToCredentialType(
 	return credentialType;
 }
 
+/** n8n gets credential types only for API key methods. OAuth sign-ins work only with the MCP server. */
 export function manifestToCredentialTypes(integration: ConnectorsIntegration): ICredentialType[] {
-	return integration.manifest.auth.map((auth) =>
-		authMethodToCredentialType(integration.manifest, auth, integration.iconUrl),
-	);
+	return integration.manifest.auth
+		.filter(isApiKeyAuthMethod)
+		.map((auth) => authMethodToCredentialType(integration.manifest, auth, integration.iconUrl));
+}
+
+/** An integration with only an MCP server has no actions, so n8n generates no node for it. */
+export function hasN8nNode(integration: ConnectorsIntegration): boolean {
+	return integration.manifest.actions.length > 0 && integration.manifest.baseUrl !== undefined;
 }
 
 // ---- Node type --------------------------------------------------------------------
@@ -389,10 +396,11 @@ function actionToOperationOption(action: Action): INodePropertyOptions {
 }
 
 function getCredentials(manifest: Manifest): INodeCredentialDescription[] {
-	if (manifest.auth.length === 1) {
-		return [{ name: getN8nCredentialTypeName(manifest.slug, manifest.auth[0].id), required: true }];
+	const auths = manifest.auth.filter(isApiKeyAuthMethod);
+	if (auths.length === 1) {
+		return [{ name: getN8nCredentialTypeName(manifest.slug, auths[0].id), required: true }];
 	}
-	return manifest.auth.map((auth) => ({
+	return auths.map((auth) => ({
 		name: getN8nCredentialTypeName(manifest.slug, auth.id),
 		required: true,
 		displayOptions: { show: { authentication: [auth.id] } },
@@ -408,14 +416,15 @@ export function manifestToNodeDescription(
 	const groups = [...new Set(manifest.actions.map((action) => action.group))];
 	const properties: INodeProperties[] = [];
 
-	if (manifest.auth.length > 1) {
+	const auths = manifest.auth.filter(isApiKeyAuthMethod);
+	if (auths.length > 1) {
 		properties.push({
 			displayName: 'Authentication',
 			name: 'authentication',
 			type: 'options',
 			noDataExpression: true,
-			options: manifest.auth.map((auth) => ({ name: auth.title, value: auth.id })),
-			default: manifest.auth[0].id,
+			options: auths.map((auth) => ({ name: auth.title, value: auth.id })),
+			default: auths[0].id,
 		});
 	}
 
@@ -464,7 +473,10 @@ export function manifestToNodeDescription(
 		usableAsTool: true,
 		credentials: getCredentials(manifest),
 		requestDefaults: {
-			baseURL: baseUrlExpression(manifest, getBaseUrlFields(manifest.auth)),
+			baseURL: baseUrlExpression(
+				manifest,
+				getBaseUrlFields(manifest.auth.filter(isApiKeyAuthMethod)),
+			),
 			...(manifest.headers ? { headers: convertStringRecord(manifest.headers) } : {}),
 		},
 		codex: {

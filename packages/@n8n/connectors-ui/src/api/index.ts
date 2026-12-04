@@ -22,6 +22,8 @@ import type {
 	OAuthRequestDto,
 	PersonalTokenDto,
 	RegistryEndpointDto,
+	StartUpstreamOAuthBody,
+	StartUpstreamOAuthResultDto,
 	TestResultDto,
 	ToolCallDto,
 	UpdateConnectionBody,
@@ -105,6 +107,11 @@ export const connectLinksApi = {
 		await request<CompleteConnectLinkResultDto>('POST', `/connect-links/${id(code)}/complete`, {
 			body,
 		}),
+};
+
+export const upstreamOAuthApi = {
+	start: async (body: StartUpstreamOAuthBody) =>
+		await request<StartUpstreamOAuthResultDto>('POST', '/upstream-oauth/start', { body }),
 };
 
 export const mcpInfoApi = {

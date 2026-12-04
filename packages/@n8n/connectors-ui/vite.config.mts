@@ -15,10 +15,11 @@ export default defineConfig({
 	server: {
 		port: 5681,
 		strictPort: true,
-		// `/oauth/approve` is a page of this app, so `/oauth` is not proxied.
+		// `/oauth/approve` is a page of this app, so only the upstream OAuth callback is proxied.
 		proxy: Object.fromEntries(
 			[
 				'/api',
+				'/oauth/upstream',
 				'/mcp',
 				'/registry',
 				'/authorize',

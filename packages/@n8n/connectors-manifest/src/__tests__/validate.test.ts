@@ -1,5 +1,12 @@
+import { type ApiKeyAuthMethod, isApiKeyAuthMethod, type Manifest } from '../schema';
 import { validateManifest } from '../validate';
 import { makeAction, makeManifest } from './fixtures';
+
+function pat(manifest: Manifest): ApiKeyAuthMethod {
+	const method = manifest.auth[0];
+	if (!isApiKeyAuthMethod(method)) throw new Error('The fixture has no API key method');
+	return method;
+}
 
 describe('validateManifest', () => {
 	it('accepts a valid manifest', () => {
@@ -26,7 +33,9 @@ describe('validateManifest', () => {
 
 	it('reports unknown auth fields in inject', () => {
 		const manifest = makeManifest();
-		manifest.auth[0].inject = { headers: { Authorization: 'Bearer {{auth.missing}}' } };
+		manifest.auth = [
+			{ ...pat(manifest), inject: { headers: { Authorization: 'Bearer {{auth.missing}}' } } },
+		];
 		expect(validateManifest(manifest)).toContain(
 			'auth method "pat" inject: auth method "pat" has no field "missing"',
 		);
@@ -34,7 +43,7 @@ describe('validateManifest', () => {
 
 	it('reports input references outside actions', () => {
 		const manifest = makeManifest();
-		manifest.auth[0].inject = { headers: { X: '{{input.owner}}' } };
+		manifest.auth = [{ ...pat(manifest), inject: { headers: { X: '{{input.owner}}' } } }];
 		expect(validateManifest(manifest)).toContain(
 			'auth method "pat" inject: {{input.owner}} is not allowed here',
 		);
@@ -48,5 +57,31 @@ describe('validateManifest', () => {
 		const issues = validateManifest(makeManifest({ actions: [action, action] }));
 		expect(issues).toContain('duplicate action "a"');
 		expect(issues).toContain('action "a": required input "x" is not defined');
+	});
+
+	it('accepts an integration with only an MCP server and OAuth', () => {
+		const manifest = makeManifest({
+			baseUrl: undefined,
+			actions: [],
+			proxy: undefined,
+			auth: [{ id: 'oauth', type: 'mcpOAuth', title: 'OAuth' }],
+			mcp: {
+				url: 'https://api.githubcopilot.com/mcp/',
+				transport: 'streamable-http',
+				auth: ['oauth'],
+			},
+		});
+		expect(validateManifest(manifest)).toEqual([]);
+	});
+
+	it('reports actions without a base URL or an API key method', () => {
+		const manifest = makeManifest({
+			baseUrl: undefined,
+			auth: [{ id: 'oauth', type: 'mcpOAuth', title: 'OAuth' }],
+		});
+		const issues = validateManifest(manifest);
+		expect(issues).toContain('baseUrl is required for actions and the proxy');
+		expect(issues).toContain('actions and the proxy need an auth method of type "apiKey"');
+		expect(issues).toContain('auth method "oauth": mcpOAuth needs an MCP server that accepts it');
 	});
 });

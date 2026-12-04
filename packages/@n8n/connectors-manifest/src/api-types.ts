@@ -97,7 +97,8 @@ export interface CatalogActionDto {
 
 /** GET /api/catalog/:slug */
 export interface IntegrationDetailDto extends IntegrationSummaryDto {
-	baseUrl: string;
+	/** `null` for an integration with only an MCP server. */
+	baseUrl: string | null;
 	allowedHosts: string[];
 	auth: AuthMethod[];
 	actions: CatalogActionDto[];
@@ -106,8 +107,30 @@ export interface IntegrationDetailDto extends IntegrationSummaryDto {
 	mcpRemovedBy: Provenance | null;
 	removedMcpTools: RemovedItem[];
 	proxy: (ProxyConfig & { toolName: string }) | null;
-	/** Name of the credential type that n8n generates for each auth method. */
+	/**
+	 * Name of the credential type that n8n generates for each API key auth method.
+	 * n8n generates no credential type for OAuth sign-ins.
+	 */
 	n8nCredentialTypes: Record<string, string>;
+}
+
+// POST /api/upstream-oauth/start StartUpstreamOAuthBody → StartUpstreamOAuthResultDto
+// GET  /oauth/upstream/callback: the authorization server sends the browser here. The server
+//      then redirects to `returnPath` with `?oauth=connected&connection=<id>` or `?oauthError=<message>`.
+/** Starts the sign-in to a service whose MCP server uses OAuth (auth method type `mcpOAuth`). */
+export interface StartUpstreamOAuthBody {
+	integrationSlug: string;
+	authMethodId: string;
+	name?: string;
+	/** Set to complete a connect link with the new connection. */
+	connectLinkCode?: string;
+	/** A path of the UI, for example `/connections`. */
+	returnPath: string;
+}
+
+export interface StartUpstreamOAuthResultDto {
+	/** Send the browser here. */
+	authorizationUrl: string;
 }
 
 // ---- Connections ----------------------------------------------------------------

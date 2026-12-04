@@ -1,5 +1,5 @@
 import {
-	type AuthMethod,
+	type ApiKeyAuthMethod,
 	type HttpMethod,
 	isAllowedUrl,
 	joinUrl,
@@ -8,12 +8,12 @@ import {
 
 import { ToolError } from '../errors';
 
-/** The auth of a connection, ready to use for requests. */
+/** The auth of an API key connection, ready to use for requests. */
 export interface ConnectionAuth {
-	method: AuthMethod;
+	method: ApiKeyAuthMethod;
 	data: Record<string, string>;
-	/** The manifest base URL, or the connection's override. */
-	baseUrl: string;
+	/** The manifest base URL, or the connection's override. An MCP-only integration has none. */
+	baseUrl: string | undefined;
 	/** The manifest headers for API requests. They are not sent to the MCP server. */
 	headers: Record<string, string>;
 	allowedHosts: string[];
@@ -84,6 +84,7 @@ export async function sendRequest(
 	request: OutgoingRequest,
 	options: HttpClientOptions,
 ): Promise<HttpResponse> {
+	if (!auth.baseUrl) throw new ToolError('This integration has no API URL.');
 	const url = joinUrl(auth.baseUrl, request.path);
 	const injected = renderAuth(auth);
 	for (const [name, value] of Object.entries({ ...(request.query ?? {}), ...injected.query })) {

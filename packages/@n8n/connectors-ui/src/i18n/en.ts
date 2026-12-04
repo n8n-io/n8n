@@ -158,6 +158,8 @@ export const en = {
 	'integration.auth.title': 'Authentication',
 	'integration.auth.credentialType': 'n8n credential type',
 	'integration.auth.fields': 'Fields',
+	'integration.auth.oauth':
+		'Users sign in to the service in the browser. n8n Connectors registers itself as an OAuth client of the MCP server and keeps the tokens. n8n has no credential type for this sign-in.',
 	'integration.actions.title': 'Actions ({count})',
 	'integration.actions.description': 'Each action is an MCP tool that sends one API request.',
 	'integration.actions.removed': 'Removed actions',
@@ -343,6 +345,11 @@ export const en = {
 	'connectLink.n8n.credentialPlaceholder': 'Select a credential',
 	'connectLink.n8n.alreadyImported': '{name} (already imported)',
 	'connectLink.submit': 'Connect',
+	'oauthReturn.connected': 'Connected',
+	'oauthReturn.failed': "Couldn't connect",
+	'connectLink.oauth.submit': 'Sign in with {integration}',
+	'connectLink.oauth.hint':
+		'{integration} opens in this tab. After you sign in, you come back to this page.',
 	'connectLink.expires': 'Link expires {time}',
 	'connectLink.success.title': '"{name}" is connected',
 	'connectLink.success.testOk': 'The connection test passed.',

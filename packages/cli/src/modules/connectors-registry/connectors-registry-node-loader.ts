@@ -15,6 +15,7 @@ import type {
 
 import {
 	CONNECTORS_PACKAGE_NAME,
+	hasN8nNode,
 	manifestToCredentialTypes,
 	manifestToNodeType,
 	type ConnectorsIntegration,
@@ -69,6 +70,7 @@ export class ConnectorsRegistryNodeLoader implements NodeLoader {
 	}
 
 	private loadIntegration(integration: ConnectorsIntegration) {
+		if (!hasN8nNode(integration)) return;
 		const nodeType = manifestToNodeType(integration);
 		const credentialTypes = manifestToCredentialTypes(integration);
 		const description = nodeType.description;

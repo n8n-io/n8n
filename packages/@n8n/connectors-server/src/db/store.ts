@@ -108,6 +108,18 @@ export interface PersonalToken {
 	lastUsedAt: string | null;
 }
 
+export interface UpstreamOAuthFlow {
+	userId: string;
+	integrationSlug: string;
+	authMethodId: string;
+	name: string | null;
+	connectLinkHash: string | null;
+	returnPath: string;
+	/** The encrypted OAuth client and PKCE code verifier of the flow. */
+	encryptedData: string;
+	expiresAt: string;
+}
+
 /** An OAuth client with active tokens for a user. */
 export interface UserAgent {
 	clientId: string;
@@ -515,6 +527,99 @@ export class Store {
 				ownerId,
 			);
 		}
+	}
+
+	// ---- Upstream OAuth ----
+
+	createUpstreamOAuthFlow(flow: UpstreamOAuthFlow & { stateHash: string }) {
+		this.db.run(
+			`INSERT INTO upstream_oauth_flow (state_hash, user_id, integration_slug, auth_method_id, name,
+				connect_link_hash, return_path, data, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			flow.stateHash,
+			flow.userId,
+			flow.integrationSlug,
+			flow.authMethodId,
+			flow.name,
+			flow.connectLinkHash,
+			flow.returnPath,
+			flow.encryptedData,
+			flow.expiresAt,
+		);
+	}
+
+	/** Finds a flow and deletes it, so a callback works only once. */
+	takeUpstreamOAuthFlow(stateHash: string): UpstreamOAuthFlow | undefined {
+		const row = this.db.get('SELECT * FROM upstream_oauth_flow WHERE state_hash = ?', stateHash);
+		if (!row) return undefined;
+		this.db.run('DELETE FROM upstream_oauth_flow WHERE state_hash = ?', stateHash);
+		return {
+			userId: str(row, 'user_id'),
+			integrationSlug: str(row, 'integration_slug'),
+			authMethodId: str(row, 'auth_method_id'),
+			name: optStr(row, 'name'),
+			connectLinkHash: optStr(row, 'connect_link_hash'),
+			returnPath: str(row, 'return_path'),
+			encryptedData: str(row, 'data'),
+			expiresAt: str(row, 'expires_at'),
+		};
+	}
+
+	deleteExpiredUpstreamOAuthFlows() {
+		this.db.run('DELETE FROM upstream_oauth_flow WHERE expires_at < ?', now());
+	}
+
+	findUpstreamOAuthClient(key: string): string | undefined {
+		const row = this.db.get('SELECT data FROM upstream_oauth_client WHERE key = ?', key);
+		return row ? str(row, 'data') : undefined;
+	}
+
+	saveUpstreamOAuthClient(key: string, encryptedData: string) {
+		this.db.run(
+			`INSERT INTO upstream_oauth_client (key, data, created_at) VALUES (?, ?, ?)
+			ON CONFLICT (key) DO UPDATE SET data = excluded.data`,
+			key,
+			encryptedData,
+			now(),
+		);
+	}
+
+	deleteUpstreamOAuthClient(key: string) {
+		this.db.run('DELETE FROM upstream_oauth_client WHERE key = ?', key);
+	}
+
+	/** Stores the encrypted data of a connection without the owner check, for token refreshes. */
+	saveConnectionData(id: string, encryptedData: string) {
+		this.db.run('UPDATE connection SET data = ? WHERE id = ?', encryptedData, id);
+	}
+
+	findConnectionData(id: string): string | undefined {
+		const row = this.db.get('SELECT data FROM connection WHERE id = ?', id);
+		return row ? str(row, 'data') : undefined;
+	}
+
+	// ---- Upstream tool cache ----
+
+	findUpstreamTools(integrationSlug: string, mcpUrl: string): unknown[] | undefined {
+		const row = this.db.get(
+			'SELECT tools FROM upstream_tool_cache WHERE integration_slug = ? AND mcp_url = ?',
+			integrationSlug,
+			mcpUrl,
+		);
+		if (!row) return undefined;
+		const tools: unknown = JSON.parse(str(row, 'tools'));
+		return Array.isArray(tools) ? tools : undefined;
+	}
+
+	saveUpstreamTools(integrationSlug: string, mcpUrl: string, tools: unknown[]) {
+		this.db.run(
+			`INSERT INTO upstream_tool_cache (integration_slug, mcp_url, tools, updated_at) VALUES (?, ?, ?, ?)
+			ON CONFLICT (integration_slug) DO UPDATE SET mcp_url = excluded.mcp_url, tools = excluded.tools,
+				updated_at = excluded.updated_at`,
+			integrationSlug,
+			mcpUrl,
+			JSON.stringify(tools),
+			now(),
+		);
 	}
 
 	// ---- Tool settings ----

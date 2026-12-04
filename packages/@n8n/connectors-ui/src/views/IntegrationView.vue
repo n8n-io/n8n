@@ -132,10 +132,12 @@ function authTitle(methodId: string) {
 
 			<SectionCard :title="t('integration.api.title')">
 				<dl :class="$style.facts">
-					<dt>{{ t('integration.api.baseUrl') }}</dt>
-					<dd>
-						<code data-test-id="integration-base-url">{{ integration.baseUrl }}</code>
-					</dd>
+					<template v-if="integration.baseUrl">
+						<dt>{{ t('integration.api.baseUrl') }}</dt>
+						<dd>
+							<code data-test-id="integration-base-url">{{ integration.baseUrl }}</code>
+						</dd>
+					</template>
 					<dt>{{ t('integration.api.allowedHosts') }}</dt>
 					<dd :class="$style.inlineList">
 						<N8nBadge
@@ -166,7 +168,15 @@ function authTitle(methodId: string) {
 					<N8nText v-if="method.description" size="small" color="text-light">
 						{{ method.description }}
 					</N8nText>
-					<dl :class="$style.facts">
+					<N8nText
+						v-if="method.type === 'mcpOAuth'"
+						size="small"
+						color="text-light"
+						data-test-id="integration-auth-oauth"
+					>
+						{{ t('integration.auth.oauth') }}
+					</N8nText>
+					<dl v-else :class="$style.facts">
 						<dt>{{ t('integration.auth.credentialType') }}</dt>
 						<dd>
 							<code>{{ integration.n8nCredentialTypes[method.id] ?? '—' }}</code>
@@ -190,6 +200,7 @@ function authTitle(methodId: string) {
 			</SectionCard>
 
 			<SectionCard
+				v-if="integration.actions.length > 0 || integration.removedActions.length > 0"
 				:title="t('integration.actions.title', { count: integration.actions.length })"
 				:description="t('integration.actions.description')"
 				data-test-id="integration-actions"

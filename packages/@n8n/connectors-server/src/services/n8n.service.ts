@@ -5,7 +5,7 @@ import type {
 	N8nInstanceDto,
 	TestResultDto,
 } from '@n8n/connectors-manifest';
-import { getN8nCredentialTypeName } from '@n8n/connectors-manifest';
+import { getN8nCredentialTypeName, isApiKeyAuthMethod } from '@n8n/connectors-manifest';
 import { isRecord } from '@n8n/utils/is-record';
 import { compactDecrypt, exportJWK, generateKeyPair } from 'jose';
 import { z } from 'zod';
@@ -132,7 +132,8 @@ export class N8nService {
 	private importableTypes(): Map<string, { slug: string; authMethodId: string }> {
 		const types = new Map<string, { slug: string; authMethodId: string }>();
 		for (const integration of this.registry.getCatalog().integrations) {
-			for (const method of integration.manifest.auth) {
+			// n8n generates credential types only for API key methods.
+			for (const method of integration.manifest.auth.filter(isApiKeyAuthMethod)) {
 				types.set(getN8nCredentialTypeName(integration.manifest.slug, method.id), {
 					slug: integration.manifest.slug,
 					authMethodId: method.id,

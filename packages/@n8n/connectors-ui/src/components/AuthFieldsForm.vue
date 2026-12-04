@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { AuthMethod } from '@n8n/connectors-manifest';
+import type { ApiKeyAuthMethod } from '@n8n/connectors-manifest';
 import { N8nInput } from '@n8n/design-system';
 
 import FormField from '@/components/FormField.vue';
 import { t } from '@/i18n';
 
 const props = defineProps<{
-	method: AuthMethod;
+	method: ApiKeyAuthMethod;
 	/** In edit mode, an empty secret field keeps the stored value. */
 	editing?: boolean;
 	/** Secret fields that have a stored value. */
@@ -15,7 +15,7 @@ const props = defineProps<{
 
 const values = defineModel<Record<string, string>>({ required: true });
 
-function hintFor(field: AuthMethod['fields'][number]) {
+function hintFor(field: ApiKeyAuthMethod['fields'][number]) {
 	const parts: string[] = [];
 	if (field.description) parts.push(field.description);
 	if (props.editing && field.secret && props.secretFieldsSet?.includes(field.name)) {

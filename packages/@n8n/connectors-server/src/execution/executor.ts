@@ -4,6 +4,7 @@ import {
 	type HttpMethod,
 	type InputProperty,
 	isAllowedUrl,
+	isApiKeyAuthMethod,
 	type Manifest,
 	renderPath,
 	renderValue,
@@ -35,13 +36,16 @@ export function buildConnectionAuth(
 	if (!method) {
 		throw new ToolError(`The integration has no auth method "${authMethodId}" anymore.`);
 	}
+	if (!isApiKeyAuthMethod(method)) {
+		throw new ToolError(`The auth method "${authMethodId}" works only with the MCP server.`);
+	}
 	const override = method.fields.find((field) => field.overrides === 'baseUrl');
 	const overrideValue = override ? data[override.name]?.trim().replace(/\/+$/, '') : undefined;
 	// The field default is the public API URL. It must not replace a base URL that a registry overlay set.
 	const isDefault =
 		!overrideValue || overrideValue === override?.default?.trim().replace(/\/+$/, '');
 	const baseUrl = isDefault ? manifest.baseUrl : overrideValue;
-	if (!isAllowedUrl(baseUrl, manifest.allowedHosts)) {
+	if (baseUrl !== undefined && !isAllowedUrl(baseUrl, manifest.allowedHosts)) {
 		throw new ToolError(
 			`The connection's API URL host is not allowed. Allowed hosts: ${manifest.allowedHosts.join(', ')}.`,
 		);
@@ -57,6 +61,7 @@ export function buildConnectionAuth(
 
 /** Fills secret and default values that the stored data does not have. */
 export function withFieldDefaults(method: AuthMethod, data: Record<string, string>) {
+	if (!isApiKeyAuthMethod(method)) return data;
 	const result: Record<string, string> = {};
 	for (const field of method.fields) {
 		const value = data[field.name] ?? field.default;
