@@ -320,6 +320,53 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 			`,
 		},
 		{
+			name: 'trigger event selector stays at the top level on versioned trigger with trigger method',
+			filename: '/tmp/TestTriggerV3.node.ts',
+			code: `
+				import type { INodeType, INodeTypeBaseDescription, INodeTypeDescription } from 'n8n-workflow';
+
+				export class TestTriggerV3 implements INodeType {
+					description: INodeTypeDescription;
+
+					constructor(baseDescription: INodeTypeBaseDescription) {
+						this.description = {
+							...baseDescription,
+							properties: [
+								{
+									displayName: 'Event',
+									name: 'event',
+									type: 'options',
+									options: [{ name: 'Created', value: 'created' }],
+									default: 'created',
+								},
+							],
+						};
+					}
+
+					async trigger() {
+						return {};
+					}
+				}
+			`,
+		},
+		{
+			name: 'node settings properties live on the Settings tab and stay exempt',
+			filename: '/tmp/TestNode.node.ts',
+			code: createNodeCode(`
+				{
+					displayName: 'API Version',
+					name: 'apiVersion',
+					type: 'options',
+					isNodeSetting: true,
+					options: [
+						{ name: 'Version 1', value: 'v1' },
+						{ name: 'Version 2', value: 'v2' },
+					],
+					default: 'v1',
+				},
+			`),
+		},
+		{
 			name: 'container name is not checked',
 			filename: '/tmp/TestNode.node.ts',
 			code: createNodeCode(`
@@ -374,6 +421,12 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 					name: 'internal',
 					type: 'hidden',
 					default: 'v2',
+				},
+				{
+					displayName: 'Credentials',
+					name: 'credentials',
+					type: 'credentials',
+					default: '',
 				},
 			`),
 		},
@@ -550,7 +603,56 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 			errors: [{ messageId: MESSAGE_ID, data: { field: 'event' } }],
 		},
 		{
-			name: 'optional path field is not exempt',
+			name: 'event selector on a non-trigger node with execute method is not exempt',
+			filename: '/tmp/TestNode.node.ts',
+			code: `
+				import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
+
+				export class TestNode implements INodeType {
+					description: INodeTypeDescription = {
+						displayName: 'Test Node',
+						name: 'testNode',
+						group: ['input'],
+						version: 1,
+						description: 'A test node',
+						defaults: { name: 'Test Node' },
+						inputs: [],
+						outputs: [],
+						properties: [
+							{
+								displayName: 'Event',
+								name: 'event',
+								type: 'options',
+								options: [{ name: 'Approve', value: 'approve' }],
+								default: 'approve',
+							},
+						],
+					};
+
+					async execute() {
+						return [];
+					}
+				}
+			`,
+			errors: [{ messageId: MESSAGE_ID, data: { field: 'event' } }],
+		},
+		{
+			name: 'field with isNodeSetting set to false is not exempt',
+			filename: '/tmp/TestNode.node.ts',
+			code: createNodeCode(`
+				{
+					displayName: 'API Version',
+					name: 'apiVersion',
+					type: 'options',
+					isNodeSetting: false,
+					options: [{ name: 'v1', value: 'v1' }],
+					default: 'v1',
+				},
+			`),
+			errors: [{ messageId: MESSAGE_ID, data: { field: 'apiVersion' } }],
+		},
+		{
+			name: 'required-looking top-level fields without required: true are reported',
 			filename: '/tmp/TestNode.node.ts',
 			code: createNodeCode(`
 				{
@@ -559,8 +661,24 @@ ruleTester.run(RULE_NAME, NonRequiredFieldsInCollectionRule, {
 					type: 'string',
 					default: '',
 				},
+				{
+					displayName: 'Columns',
+					name: 'columns',
+					type: 'string',
+					default: '',
+				},
+				{
+					displayName: 'Body',
+					name: 'body',
+					type: 'string',
+					default: '',
+				},
 			`),
-			errors: [{ messageId: MESSAGE_ID, data: { field: 'path' } }],
+			errors: [
+				{ messageId: MESSAGE_ID, data: { field: 'path' } },
+				{ messageId: MESSAGE_ID, data: { field: 'columns' } },
+				{ messageId: MESSAGE_ID, data: { field: 'body' } },
+			],
 		},
 		{
 			name: 'each non-required top-level field is reported',

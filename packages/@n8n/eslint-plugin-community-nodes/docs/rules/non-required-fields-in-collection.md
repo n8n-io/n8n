@@ -22,7 +22,9 @@ Keep these standard controls visible at the top level:
   choose a simplified response or the raw data. This follows the
   [Simplify responses guideline](https://docs.n8n.io/connect/create-nodes/plan-your-node/node-ui-design#simplify-responses).
 
-Mark other required top-level inputs (such as `path`) with `required: true`.
+Mark other required top-level inputs (such as `path`, `columns`, or `body` on a
+comment action) with `required: true`. This tells n8n to show the field as
+required and validate it before execution.
 
 ## Rule Details
 
@@ -31,8 +33,10 @@ This rule reports each field in `description.properties` that is not marked
 
 - Fields with `type: 'collection'` or `type: 'fixedCollection'`, because they
   are the containers this rule moves fields into.
-- Fields with `type: 'notice'`, `'callout'`, `'hidden'`, or `'curlImport'`,
-  because they hold no user input.
+- Fields with `type: 'notice'`, `'callout'`, `'hidden'`, `'curlImport'`, or
+  `'credentials'`, because they hold no user parameter input.
+- Fields with `isNodeSetting: true` (such as `apiVersion`), because n8n shows
+  them on the node's **Settings** tab instead of the main **Parameters** tab.
 - The `resource`, `operation`, and `authentication` selectors, because they
   decide which other fields n8n shows.
 - The `mode` selector (`type: 'options'`), because it selects how the node
@@ -45,6 +49,11 @@ This rule reports each field in `description.properties` that is not marked
   level.
 - The boolean `simplify` and `simple` controls, because they select the
   response format. Other optional boolean fields still belong in a collection.
+
+If users must fill in a top-level field, set `required: true`. The linter cannot
+tell from a field name alone (such as `columns`, `value1`, or `body`) whether
+the field is required or optional. Move optional fields and optional feature
+toggles into a collection.
 
 The rule checks placement only. It does not check the name of a container: a
 collection named `additionalFields`, `options`, `updateFields` or `filters` is

@@ -30,12 +30,13 @@ const CONTAINER_TYPES = new Set<string>([
 	'fixedCollection',
 ] satisfies NodePropertyTypes[]);
 
-/** Types that show information or hold no user input, so they are not fields. */
+/** Types that show information, position a UI slot, or hold no user input. */
 const NON_INPUT_TYPES = new Set<string>([
 	'notice',
 	'callout',
 	'hidden',
 	'curlImport',
+	'credentials',
 ] satisfies NodePropertyTypes[]);
 
 /**
@@ -74,7 +75,7 @@ export const NonRequiredFieldsInCollectionRule = createRule({
 		},
 		messages: {
 			nonRequiredFieldAtTopLevel:
-				'"{{ field }}" is not required. Move it into an "Additional Options" or "Additional Fields" collection.',
+				'"{{ field }}" is not marked as required. Set "required: true" if users must fill it in, or move it into an "Additional Options" or "Additional Fields" collection.',
 		},
 		schema: [],
 	},
@@ -93,6 +94,11 @@ export const NonRequiredFieldsInCollectionRule = createRule({
 			// A non-literal value (e.g. a variable) is unknowable at lint time, so
 			// treat the field as required rather than report a guess.
 			return getBooleanLiteralValue(requiredProperty.value) !== false;
+		};
+
+		const isNodeSetting = (property: TSESTree.ObjectExpression): boolean => {
+			const settingProperty = findObjectProperty(property, 'isNodeSetting');
+			return settingProperty ? getBooleanLiteralValue(settingProperty.value) === true : false;
 		};
 
 		const isExemptField = (name: string, type: string | null, isTrigger: boolean): boolean => {
@@ -137,7 +143,7 @@ export const NonRequiredFieldsInCollectionRule = createRule({
 
 				const typeProperty = findObjectProperty(element, 'type');
 				const type = typeProperty ? getStringLiteralValue(typeProperty.value) : null;
-				if (isExemptField(name, type, isTrigger)) {
+				if (isNodeSetting(element) || isExemptField(name, type, isTrigger)) {
 					continue;
 				}
 
