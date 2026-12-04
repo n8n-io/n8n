@@ -110,6 +110,26 @@ describe('McpServerToolsService.addNodeTool', () => {
 	});
 });
 
+describe('McpServerToolsService.checkNodeTool', () => {
+	it('runs the check of addNodeTool and saves nothing', async () => {
+		const { service, tools, nodes } = setup();
+
+		await service.checkNodeTool(USER, PROJECT_ID, slackNode());
+
+		expect(nodes.check).toHaveBeenCalledWith(USER, PROJECT_ID, slackNode());
+		expect(tools.addNodeTool).not.toHaveBeenCalled();
+	});
+
+	it('throws the message of the check', async () => {
+		const { service, nodes } = setup();
+		nodes.check.mockResolvedValue({ ok: false, message: 'The node "x" cannot be a tool.' });
+
+		await expect(service.checkNodeTool(USER, PROJECT_ID, slackNode())).rejects.toThrow(
+			'The node "x" cannot be a tool.',
+		);
+	});
+});
+
 describe('McpServerToolsService.updateNodeTool', () => {
 	it('keeps the tool name when the node name stays, and takes the new description', async () => {
 		const { service, tools, nodes } = setup([toolRow({ toolName: 'post_message' })]);

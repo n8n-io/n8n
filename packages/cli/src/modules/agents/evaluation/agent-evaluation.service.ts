@@ -1,5 +1,9 @@
 import { raceWithAbort, throwIfAborted, type JSONObject } from '@n8n/agents';
-import { applyAgentConfigOverrides, type InstanceAiEvalAgentRunOptions } from '@n8n/api-types';
+import {
+	applyAgentConfigOverrides,
+	type InstanceAiEvalAgentPinnedClock,
+	type InstanceAiEvalAgentRunOptions,
+} from '@n8n/api-types';
 import { Service } from '@n8n/di';
 import { ExecutionsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
@@ -21,6 +25,7 @@ import { fromAgentDocument, toAgentDocument } from '../json-config/agent-documen
 import type { AgentSkillRefs } from '../json-config/agent-document';
 import { AgentExecutionThreadRepository } from '../repositories/agent-execution-thread.repository';
 import { AgentRepository } from '../repositories/agent.repository';
+import { environmentTimeZone } from '../tools/environment-tool';
 import { createAgentCredentialProvider } from '../utils/agent-credential-provider';
 import type {
 	AgentRuntimeInstrumentation,
@@ -42,6 +47,11 @@ export class AgentEvaluationService {
 		private readonly memoryReader: EvalAgentMemoryReader,
 		private readonly threads: AgentExecutionThreadRepository,
 	) {}
+
+	/** The zone that `get_environment` reports to an Agent run with this clock. */
+	environmentTimeZone(pinnedClock?: InstanceAiEvalAgentPinnedClock): string {
+		return environmentTimeZone(pinnedClock);
+	}
 
 	/**
 	 * Ensure a persisted `AgentExecutionThread` row exists for an eval run so
@@ -177,6 +187,7 @@ export class AgentEvaluationService {
 						skippedFeatures,
 						instrumentation,
 						abortSignal,
+						runOptions.previewChat,
 					),
 			},
 		};
@@ -189,6 +200,7 @@ export class AgentEvaluationService {
 		skippedFeatures: AgentEvaluationSkippedFeature[],
 		instrumentation: Omit<AgentRuntimeInstrumentation, 'transformDelegatedAgentConfig'>,
 		abortSignal?: AbortSignal,
+		previewChat?: boolean,
 	) {
 		const error = await this.accessError(user, projectId, snapshot.agent.id, abortSignal);
 		if (error) throw new UserError(error);
@@ -206,7 +218,7 @@ export class AgentEvaluationService {
 				this.runtimeInstrumentation(instrumentation, skippedFeatures),
 				'manual',
 				hashAgentSandboxPrincipal({ type: 'n8n-user', userId: user.id }),
-				{ abortSignal },
+				{ abortSignal, previewChat },
 			);
 			if (abortSignal?.aborted) await agent.close();
 			throwIfAborted(abortSignal);

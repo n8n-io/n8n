@@ -54,6 +54,11 @@ describe('toStepOutputs', () => {
 		expect(toStepOutputs([[]])).toEqual([null]);
 	});
 
+	it('keeps a null slot null', () => {
+		const outputs = [null, [{ json: { x: 1 } }]] as unknown as INodeExecutionData[][];
+		expect(toStepOutputs(outputs)).toEqual([null, [{ json: { x: 1 } }]]);
+	});
+
 	it('survives a JSON round-trip', () => {
 		const outputs: INodeExecutionData[][] = [[{ json: { x: 1 } }], [{ json: { y: 2 } }]];
 		const payload = toStepOutputs(outputs);

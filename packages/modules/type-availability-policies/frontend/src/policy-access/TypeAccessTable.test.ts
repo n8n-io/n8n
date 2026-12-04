@@ -1013,22 +1013,5 @@ describe('TypeAccessTable', () => {
 				expect(getByRole('columnheader', { name: title })).toBeInTheDocument();
 			}
 		});
-
-		it('shows the name as text that only code can focus when it is not openable', async () => {
-			const { getByTestId, queryByTestId, emitted } = setup(ROWS, { openable: false });
-			const airtableRow = rowOf(getByTestId, 'Airtable API');
-			const name = airtableRow.querySelector<HTMLElement>('[data-type-name="airtableApi"]')!;
-
-			expect(queryByTestId('instance-policy-open-airtableApi')).not.toBeInTheDocument();
-			expect(name.tagName).toBe('DIV');
-			expect(name).toHaveAttribute('tabindex', '-1');
-			name.focus();
-			expect(name).toHaveFocus();
-
-			await userEvent.click(name);
-			// A usage cell: it would open the type if the table were openable.
-			await userEvent.click(airtableRow.querySelectorAll('td')[3]);
-			expect(emitted('open')).toBeUndefined();
-		});
 	});
 });

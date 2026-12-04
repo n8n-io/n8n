@@ -37,6 +37,7 @@ import { InstancePolicyPage } from './instance-policy-page';
 import { OAuthConsentPage } from './OAuthConsentPage';
 import { ProjectSettingsPage } from './ProjectSettingsPage';
 import { PromotionPreviewPage } from './promotion-preview-page';
+import { UnpublishedWorkflowsReminderModal } from './unpublished-workflows-reminder-modal';
 import { SecretsProviderSettingsPage } from './SecretsProviderSettingsPage';
 import { SecuritySettingsPage } from './SecuritySettingsPage';
 import { SettingsEnvironmentPage } from './SettingsEnvironmentPage';
@@ -142,6 +143,7 @@ export class n8nPage {
 
 	// Modals
 	readonly workflowActivationModal: WorkflowActivationModal;
+	readonly unpublishedWorkflowsReminderModal: UnpublishedWorkflowsReminderModal;
 	readonly workflowCredentialSetupModal: WorkflowCredentialSetupModal;
 	readonly workflowSettingsModal: WorkflowSettingsModal;
 	readonly workflowSharingModal: WorkflowSharingModal;
@@ -235,6 +237,7 @@ export class n8nPage {
 
 		// Modals
 		this.workflowActivationModal = new WorkflowActivationModal(page);
+		this.unpublishedWorkflowsReminderModal = new UnpublishedWorkflowsReminderModal(page);
 		this.workflowCredentialSetupModal = new WorkflowCredentialSetupModal(page);
 		this.workflowSettingsModal = new WorkflowSettingsModal(page);
 		this.sourceControlPushModal = new SourceControlPushModal(page);

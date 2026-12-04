@@ -1,5 +1,6 @@
 import { passthroughEgressFilter } from '@n8n/backend-network/egress';
 import { buildDispatcher, dispatchedFetch } from '@n8n/backend-network/transport';
+import { UserError } from '@n8n/errors';
 import { lookup as dnsLookup } from 'node:dns';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -7,6 +8,7 @@ import type { AddressInfo } from 'node:net';
 import type { MockedFunction } from 'vitest';
 
 import {
+	aiClientFetch,
 	getNodeProxyAgent,
 	getProxyAgent,
 	proxyFetch,
@@ -664,5 +666,52 @@ describe('proxyFetch with the real undici', () => {
 			server.closeAllConnections();
 			await new Promise((resolve) => server.close(resolve));
 		}
+	});
+
+	it('rejects a non-Latin-1 header before undici fetch', async () => {
+		const error = await proxyFetch({
+			input: 'https://api.openai.com/v1/models',
+			init: { headers: { Authorization: 'Bearer sk-test\u202f' } },
+			egressFilter: passthroughFilter,
+		}).catch((caught: unknown) => caught);
+
+		expect(mockDispatchedFetch).not.toHaveBeenCalled();
+		expect(error).toBeInstanceOf(UserError);
+		expect(error).toMatchObject({ shouldReport: false });
+	});
+
+	it('turns an undici ByteString TypeError into a non-reportable user error', async () => {
+		mockDispatchedFetch.mockRejectedValue(
+			new TypeError(
+				'Cannot convert argument to a ByteString because the character at index 174 has a value of 8239 which is greater than 255.',
+			),
+		);
+
+		const error = await proxyFetch({
+			input: 'https://api.openai.com/v1/models',
+			egressFilter: passthroughFilter,
+		}).catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(UserError);
+		expect(error).toMatchObject({ shouldReport: false });
+	});
+});
+
+describe('aiClientFetch credential headers', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('rejects a non-Latin-1 header before fetch', async () => {
+		const fetchSpy = vi.fn();
+		vi.stubGlobal('fetch', fetchSpy);
+
+		const error = await aiClientFetch('https://api.openai.com/v1/models', {
+			headers: { Authorization: 'Bearer sk-test\u202f' },
+		}).catch((caught: unknown) => caught);
+
+		expect(fetchSpy).not.toHaveBeenCalled();
+		expect(error).toBeInstanceOf(UserError);
+		expect(error).toMatchObject({ shouldReport: false });
 	});
 });
