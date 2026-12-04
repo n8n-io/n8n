@@ -730,10 +730,9 @@ defineExpose({
 
 				<slot name="preamble" />
 
-				<div
-					v-if="resourcesRefreshing"
-					:class="['resource-list-loading resource-list-loading-instant', $style.listBleed]"
-				>
+				<!-- Like the first load, a refresh shows the skeleton only when it takes a while, so a
+				quick one does not flash the skeleton before the result. -->
+				<div v-if="resourcesRefreshing" :class="['resource-list-loading', $style.listBleed]">
 					<ResourceListSkeleton />
 				</div>
 				<div
@@ -974,9 +973,6 @@ defineExpose({
 	Show the loading skeleton only if the loading takes longer than 300ms
 	*/
 	animation: 0.01s linear 0.3s forwards changeVisibility;
-}
-.resource-list-loading-instant {
-	animation: 0.01s linear 0s forwards changeVisibility;
 }
 
 @keyframes changeVisibility {

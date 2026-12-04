@@ -84,6 +84,11 @@ const folderActionProjectId = ref('');
 const folderId = computed(() =>
 	typeof route.query.folderId === 'string' ? route.query.folderId : null,
 );
+// The open folder's name, once its path has loaded. Empty while the path loads.
+const currentFolderName = computed(() => {
+	const current = folderBrowser.value?.breadcrumbs.at(-1);
+	return current && current.id === folderId.value ? current.label : '';
+});
 const projectsStore = useProjectsStore();
 const sourceControlStore = useSourceControlStore();
 const uiStore = useUIStore();
@@ -646,12 +651,13 @@ onMounted(async () => {
 					<N8nText v-if="filters.search" color="text-base" size="medium">
 						{{ locale.baseText('agents.noResults') }}
 					</N8nText>
+					<!-- The heading names the folder, so it waits for the folder path. -->
 					<N8nEmptyState
-						v-else-if="folderId"
+						v-else-if="folderId && currentFolderName"
 						data-test-id="empty-agent-folder-action-box"
 						:heading="
 							locale.baseText('folders.empty.actionbox.title', {
-								interpolate: { folderName: folderBrowser?.breadcrumbs.at(-1)?.label ?? '' },
+								interpolate: { folderName: currentFolderName },
 							})
 						"
 						:button-text="

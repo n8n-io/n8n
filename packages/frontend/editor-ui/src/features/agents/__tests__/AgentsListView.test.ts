@@ -268,6 +268,9 @@ const folder = (id: string): ChangeLocationSearchResponseItem => ({
 	path: [],
 });
 
+// Whether the folder browser stub has loaded the path of the open folder
+let folderPathLoaded = true;
+
 // Mounted views are unmounted after each test. Without this, watchers from
 // earlier tests stay alive and react to shared refs mutated by later tests.
 const activeWrappers: Array<ReturnType<typeof mount>> = [];
@@ -281,7 +284,12 @@ const mountView = async () => {
 				AgentFolderBrowser: {
 					name: 'AgentFolderBrowser',
 					props: ['folders', 'folderPermissions'],
-					data: () => ({ breadcrumbs: [] }),
+					data: () => ({
+						breadcrumbs:
+							folderPathLoaded && mocks.routeFolderId
+								? [{ id: mocks.routeFolderId, label: 'Support' }]
+								: [],
+					}),
 					template:
 						'<div><div v-for="folder in folders" :key="folder.id" data-test-id="agent-folder-card">{{ folder.name }}</div></div>',
 				},
@@ -342,6 +350,7 @@ beforeEach(() => {
 	branchReadOnly.value = false;
 	mocks.routeFolderId = undefined;
 	mocks.getProjectFolders.mockResolvedValue({ data: [], count: 0 });
+	folderPathLoaded = true;
 });
 
 describe('AgentsListView — folder pagination', () => {
@@ -597,6 +606,15 @@ describe('AgentsListView — folder pagination', () => {
 		expect(wrapper.find('[data-test-id="empty-agent-folder-action-box"]').exists()).toBe(
 			testCase.folderId !== undefined,
 		);
+	});
+
+	it('shows the empty folder box only once the folder name is known', async () => {
+		mocks.routeFolderId = 'f1';
+		folderPathLoaded = false;
+		mocks.listAgentsPage.mockResolvedValue({ count: 0, data: [] });
+		const wrapper = await mountView();
+
+		expect(wrapper.find('[data-test-id="empty-agent-folder-action-box"]').exists()).toBe(false);
 	});
 
 	it.each([
