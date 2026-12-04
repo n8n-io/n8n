@@ -32,10 +32,10 @@ interface OwnFileWrite {
  * The agent-facing entry point for uploaded-file knowledge. It checks that the
  * knowledge module is active and that the agent belongs to the project, then
  * delegates to the knowledge module with an agent scope and the
- * project-deletion fence. A write to the own files of an agent is fenced on
- * its team project and on the personal project of its service account, the
- * home of its private collection, so a service-account delete that set its
- * marker refuses the write too.
+ * project-deletion fence. The fence of an upload and of a single-file delete
+ * covers the team project of the agent and the personal project of its service
+ * account, the home of its private collection, so a service-account delete that
+ * set its marker refuses the write too.
  */
 @Service()
 export class AgentKnowledgeService {

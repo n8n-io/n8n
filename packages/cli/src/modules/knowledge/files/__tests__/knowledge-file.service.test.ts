@@ -187,16 +187,20 @@ describe('KnowledgeFileService', () => {
 	let logger: Mocked<Logger>;
 	let service: KnowledgeFileService;
 
-	/** The own files of the agent are in `agent_files`: collections are off. */
+	/** The own files of the agent are in `agent_files`: collections are off, and the agent has no private collection. */
 	function makeOwnFileSource() {
 		const availabilityService = mock<KnowledgeAvailabilityService>();
 		availabilityService.isCollectionsEnabled.mockResolvedValue(false);
+		const collectionRepository = mock<KnowledgeCollectionRepository>();
+		collectionRepository.lockPrivateByAgentId.mockResolvedValue(false);
+		const transactions = mock<TransactionRunner>();
+		transactions.run.mockImplementation(async (ctx, fn) => await fn(ctx));
 		return new KnowledgeOwnFileSourceService(
 			availabilityService,
 			fileRepository as unknown as KnowledgeFileRepository,
 			mock<KnowledgeCollectionFileRepository>(),
-			mock<KnowledgeCollectionRepository>(),
-			mock<TransactionRunner>(),
+			collectionRepository,
+			transactions,
 		);
 	}
 
@@ -1040,6 +1044,7 @@ describe('KnowledgeFileService', () => {
 	describe('with the own files in the private collection of the agent', () => {
 		const collectionId = 'collection-1';
 		let own: Mocked<AgentOwnFileSource>;
+		let ownFileSource: Mocked<KnowledgeOwnFileSourceService>;
 
 		function makeOwnFile(overrides: Partial<AgentOwnFile> = {}): AgentOwnFile {
 			return {
@@ -1061,7 +1066,7 @@ describe('KnowledgeFileService', () => {
 			own.prepareUpload.mockResolvedValue({ collectionId });
 			own.insertFile.mockImplementation(async (file) => makeOwnFile(file));
 			own.deleteById.mockResolvedValue();
-			const ownFileSource = mock<KnowledgeOwnFileSourceService>();
+			ownFileSource = mock<KnowledgeOwnFileSourceService>();
 			ownFileSource.forAgent.mockResolvedValue(own);
 			fileStore.write.mockImplementation(async (ref, content) => {
 				await drainIfStream(content);
@@ -1192,16 +1197,18 @@ describe('KnowledgeFileService', () => {
 			expect(sandboxProviderProxy.destroy).toHaveBeenCalledWith(scope);
 		});
 
-		it('deletes the content that the source hands back after it deleted the rows', async () => {
-			own.deleteAll.mockResolvedValue([{ storedAt: 's3', storageKey: 'left-over' }]);
+		it('deletes the content that the source hands back after it deleted the rows of both tables', async () => {
+			ownFileSource.deleteAll.mockResolvedValue([{ storedAt: 's3', storageKey: 'left-over' }]);
 
 			await service.deleteAll(scope);
 
+			expect(ownFileSource.deleteAll).toHaveBeenCalledWith(agentId);
+			expect(ownFileSource.forAgent).not.toHaveBeenCalled();
 			expect(fileStore.delete).toHaveBeenCalledWith([{ storedAt: 's3', storageKey: 'left-over' }]);
 		});
 
 		it('deletes no content when the source handed back none', async () => {
-			own.deleteAll.mockResolvedValue([]);
+			ownFileSource.deleteAll.mockResolvedValue([]);
 
 			await service.deleteAll(scope);
 
