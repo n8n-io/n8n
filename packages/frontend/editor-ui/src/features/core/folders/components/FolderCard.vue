@@ -59,7 +59,7 @@ const projectName = computed(() => {
 });
 
 const cardBreadcrumbs = computed<PathItem[]>(() => {
-	if (props.data.parentFolder) {
+	if (props.data.parentFolder && props.data.homeProject?.id) {
 		return [
 			{
 				id: props.data.parentFolder.id,
@@ -83,10 +83,14 @@ const showCardBreadcrumbs = computed(() => {
 });
 
 const getFolderUrl = (folderId: string) => {
+	// The card can render once more after the route leaves the project, for example on a
+	// switch to Overview. Resolving a route without a project throws and breaks the page.
+	const projectId = route.params.projectId ?? props.data.homeProject?.id;
+	if (typeof projectId !== 'string') return route.fullPath;
 	return router.resolve({
 		name: VIEWS.PROJECTS_FOLDERS,
 		params: {
-			projectId: route.params.projectId as string,
+			projectId,
 			folderId,
 		},
 		query: route.query,
