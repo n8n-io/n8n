@@ -8,6 +8,16 @@ export interface AgentCredentialHelpRequest {
 	handle?: () => Promise<boolean>;
 }
 
+export interface AgentWorkflowPublishHelpRequest {
+	projectId: string;
+	agentId: string;
+	workflow: {
+		id: string;
+		name: string;
+	};
+	handle?: () => Promise<boolean>;
+}
+
 export interface AgentUpdatedEvent {
 	/** The written agent, when known — lets caches invalidate narrowly. */
 	agentId?: string;
@@ -20,6 +30,8 @@ export interface AgentsEventBusEvents {
 	agentUpdated: AgentUpdatedEvent | undefined;
 	/** The global credential modal cannot inject the mounted Agent builder. */
 	credentialHelpRequested: AgentCredentialHelpRequest;
+	/** The workflow tool modal cannot inject the mounted Agent builder. */
+	workflowPublishHelpRequested: AgentWorkflowPublishHelpRequest;
 }
 
 export const agentsEventBus = createEventBus<AgentsEventBusEvents>();

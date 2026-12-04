@@ -512,17 +512,57 @@ describe('InstanceAiChatPanel', () => {
 		const wrapper = mountPanel({ subject, launch, threadId: 't-match' });
 		await flushPromises();
 
-		wrapper.vm.setPrefill({
+		const accepted = wrapper.vm.setPrefill({
 			text: 'I started from the Research Assistant template.',
 			prefillType: 'template_adjustment',
 			prefillId: 'research-assistant',
 		});
 
+		expect(accepted).toBe(true);
 		expect(setPrefillMock).toHaveBeenCalledWith({
 			text: 'I started from the Research Assistant template.',
 			prefillType: 'template_adjustment',
 			prefillId: 'research-assistant',
 		});
+	});
+
+	it('preserves a dirty composer draft when setPrefill requests preserveDirty', async () => {
+		const wrapper = mountPanel({ subject, launch, threadId: 't-match' });
+		await flushPromises();
+
+		isDirtyMock.mockReturnValueOnce(true);
+		const refused = wrapper.vm.setPrefill(
+			{
+				text: 'Publish the "Notify Sales" workflow (ID: wf-1) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+			},
+			{ preserveDirty: true },
+		);
+
+		expect(refused).toBe(false);
+		expect(setPrefillMock).not.toHaveBeenCalled();
+		expect(focusMock).not.toHaveBeenCalled();
+		expect(showMessage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: 'warning',
+			}),
+		);
+
+		isDirtyMock.mockReturnValueOnce(false);
+		const accepted = wrapper.vm.setPrefill(
+			{
+				text: 'Publish the "Notify Sales" workflow (ID: wf-1) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+			},
+			{ preserveDirty: true },
+		);
+
+		expect(accepted).toBe(true);
+		expect(setPrefillMock).toHaveBeenCalledWith({
+			text: 'Publish the "Notify Sales" workflow (ID: wf-1) so this agent can call it.',
+			prefillType: 'handoff_agent_change_request',
+		});
+		expect(focusMock).toHaveBeenCalledOnce();
 	});
 
 	it('forwards submitSuggestion to the mounted conversation', async () => {
