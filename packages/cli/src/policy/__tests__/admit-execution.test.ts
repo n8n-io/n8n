@@ -91,7 +91,7 @@ describe('admitExecution', () => {
 
 		await admit({ projectId: 'supplied-project' });
 
-		expect(ownershipService.getWorkflowProjectCached).toHaveBeenCalledTimes(1);
+		expect(ownershipService.getWorkflowProjectCached).toHaveBeenCalledExactlyOnceWith('workflow-1');
 		expect(enforcedContext().projectId).toBe('other-project');
 		expect(enforcedContext().projectType).toBe('personal');
 	});
