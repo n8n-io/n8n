@@ -205,12 +205,21 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 		expect(await readRowCounts(context, rows)).toEqual(count === 1 ? allRows : noRows);
 	};
 
-	const readOwner = async (context: TestMigrationContext, collectionId: string) => {
-		const [{ value: projectId }] = await context.runQuery<Array<{ value: string | null }>>(
-			`SELECT ${context.escape.columnName('projectId')} AS ${context.escape.columnName('value')}
+	const readColumn = async (
+		context: TestMigrationContext,
+		column: string,
+		collectionId: string,
+	) => {
+		const [{ value }] = await context.runQuery<Array<{ value: string | null }>>(
+			`SELECT ${context.escape.columnName(column)} AS ${context.escape.columnName('value')}
 			 FROM ${context.escape.tableName('knowledge_collection')} WHERE ${context.escape.columnName('id')} = :id`,
 			{ id: collectionId },
 		);
+		return value;
+	};
+
+	const readOwner = async (context: TestMigrationContext, collectionId: string) => {
+		const projectId = await readColumn(context, 'projectId', collectionId);
 		const ownerRows = await context.runQuery<Array<{ projectId: string }>>(
 			`SELECT ${context.escape.columnName('projectId')} AS ${context.escape.columnName('projectId')}
 			 FROM ${context.escape.tableName('shared_knowledge_collection')}
@@ -303,6 +312,57 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 					projectId: agent.personalProjectId,
 					ownerRows: [{ projectId: agent.personalProjectId }],
 				});
+			});
+		});
+
+		it('renames a private collection whose name is taken in the personal project of its agent', async () => {
+			const { agent, privateCollectionId, sharedInPersonalProjectId } = await withContext(
+				async (context) => {
+					const { agent } = await insertGraph(context);
+					const sharedInPersonalProjectId = await insertSharedCollection(
+						context,
+						agent.personalProjectId,
+						{ name: 'Handbook' },
+					);
+					const privateCollectionId = await insertPrivateCollection(context, agent.agentId, {
+						name: 'Handbook',
+					});
+					return { agent, privateCollectionId, sharedInPersonalProjectId };
+				},
+			);
+
+			await runSingleMigration(migration);
+
+			await withContext(async (context) => {
+				expect(await readColumn(context, 'name', privateCollectionId)).toBe(
+					`agent-${agent.agentId}`,
+				);
+				expect(await readColumn(context, 'name', sharedInPersonalProjectId)).toBe('Handbook');
+				expect(await readOwner(context, privateCollectionId)).toEqual({
+					projectId: agent.personalProjectId,
+					ownerRows: [{ projectId: agent.personalProjectId }],
+				});
+			});
+		});
+
+		it('deletes a private collection whose name is taken under both names', async () => {
+			const { privateCollectionId } = await withContext(async (context) => {
+				const { agent } = await insertGraph(context);
+				await insertSharedCollection(context, agent.personalProjectId, { name: 'Handbook' });
+				await insertSharedCollection(context, agent.personalProjectId, {
+					name: `agent-${agent.agentId}`,
+				});
+				const privateCollectionId = await insertPrivateCollection(context, agent.agentId, {
+					name: 'Handbook',
+				});
+				return { privateCollectionId };
+			});
+
+			await runSingleMigration(migration);
+
+			await withContext(async (context) => {
+				expect(await countRows(context, 'knowledge_collection', 'id', privateCollectionId)).toBe(0);
+				await expectNoDanglingForeignKey(context);
 			});
 		});
 
