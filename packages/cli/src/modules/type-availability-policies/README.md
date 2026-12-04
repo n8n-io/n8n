@@ -266,11 +266,10 @@ the instance denies a type. Nothing is stored. Every request computes the warnin
 current instance policy. A policy document write has no project, so it never returns
 `blockedByInstance`.
 
-Every admin policy `GET` returns the same `warnings` as the matching `PUT`, for both kinds. The
-`GET` lints the flattened rules of the scope in evaluation order. A `PUT` edits a scope that has
-one attached document, so both lists agree for every policy that a `PUT` can edit. A `GET` does
-not validate the stored rules, and so it never rejects them. The public API reads return no
-`warnings`. A public project `PUT` returns `blockedByInstance`, because it shares the write path.
+Every policy `GET` returns the same `warnings` as the matching `PUT`, for both kinds and in the
+admin and public APIs. The `GET` lints the flattened rules of the scope in evaluation order. A
+`PUT` edits a scope that has one attached document, so both lists agree for every policy that a
+`PUT` can edit. A `GET` does not validate the stored rules, and so it never rejects them.
 
 ### Reading it on the execution path
 

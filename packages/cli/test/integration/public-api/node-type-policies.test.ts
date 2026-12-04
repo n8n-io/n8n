@@ -39,7 +39,7 @@ const OTHER_KIND_RULE = {
 	selector: { kind: 'name' as const, value: 'other.thing' },
 };
 
-const EFFECTIVE_KEYS = ['scopeId', 'rules', 'defaultAction', 'version'];
+const EFFECTIVE_KEYS = ['scopeId', 'rules', 'defaultAction', 'version', 'warnings'];
 const DOCUMENT_KEYS = ['id', 'kind', 'rules', 'version', 'updatedBy', 'createdAt', 'updatedAt'];
 
 beforeAll(async () => {
@@ -199,7 +199,29 @@ describe('node type policies public API instance scope', () => {
 		const response = await testServer.publicApiAgentFor(owner).get('/node-type-policies/instance');
 
 		expect(response.statusCode).toBe(200);
-		expect(response.body).toEqual({ scopeId: null, rules: [], defaultAction: 'allow', version: 0 });
+		expect(response.body).toEqual({
+			scopeId: null,
+			rules: [],
+			defaultAction: 'allow',
+			version: 0,
+			warnings: [],
+		});
+	});
+
+	test('GET warns about a rule for a package that is not loaded', async () => {
+		const missing = {
+			id: 'r-missing',
+			action: 'allow',
+			selector: { kind: 'package', value: 'n8n-nodes-missing' },
+		};
+		await testServer
+			.publicApiAgentFor(owner)
+			.put('/node-type-policies/instance')
+			.send({ rules: [missing], defaultAction: 'allow', version: 0 });
+
+		const read = await testServer.publicApiAgentFor(owner).get('/node-type-policies/instance');
+
+		expect(read.body.warnings).toEqual([{ kind: 'notLoaded', ruleId: 'r-missing' }]);
 	});
 
 	test('PUT persists, bumps version, and fires the same audit events as the internal controller', async () => {
@@ -212,7 +234,7 @@ describe('node type policies public API instance scope', () => {
 			.send({ rules: [DENY_RULE], defaultAction: 'allow', version: 0 });
 
 		expect(first.statusCode).toBe(200);
-		expect(Object.keys(first.body).sort()).toEqual([...EFFECTIVE_KEYS, 'warnings'].sort());
+		expect(Object.keys(first.body).sort()).toEqual([...EFFECTIVE_KEYS].sort());
 		expect(first.body.version).toBeGreaterThan(0);
 		expect(first.body.rules).toEqual([DENY_RULE]);
 		expect(first.body.warnings).toEqual([]);
@@ -313,11 +335,35 @@ describe('node type policies public API extends rules', () => {
 });
 
 describe('node type policies public API project scope', () => {
+	test('GET returns the blockedByInstance warning that the PUT returned', async () => {
+		await testServer
+			.publicApiAgentFor(owner)
+			.put('/node-type-policies/instance')
+			.send({ rules: [DENY_RULE], defaultAction: 'allow', version: 0 });
+		const allow = { id: 'r-allow', action: 'allow', selector: { kind: 'name', value: 'a.b' } };
+
+		const saved = await testServer
+			.publicApiAgentFor(projectAdmin)
+			.put(projectRoute(project.id))
+			.send({ rules: [allow], defaultAction: 'allow', version: 0 });
+		const read = await testServer.publicApiAgentFor(projectAdmin).get(projectRoute(project.id));
+
+		const expected = [{ kind: 'blockedByInstance', ruleId: 'r-allow' }];
+		expect(saved.body.warnings).toEqual(expected);
+		expect(read.body.warnings).toEqual(expected);
+	});
+
 	test('GET on an unconfigured project reports allow-all at version 0', async () => {
 		const response = await testServer.publicApiAgentFor(projectAdmin).get(projectRoute(project.id));
 
 		expect(response.statusCode).toBe(200);
-		expect(response.body).toEqual({ scopeId: null, rules: [], defaultAction: 'allow', version: 0 });
+		expect(response.body).toEqual({
+			scopeId: null,
+			rules: [],
+			defaultAction: 'allow',
+			version: 0,
+			warnings: [],
+		});
 	});
 
 	test('PUT by a project admin persists and fires an audit event scoped to the project', async () => {
@@ -626,6 +672,12 @@ describe('node type policies public API attachments', () => {
 			);
 			const effective = await agent.get(effectivePath);
 			expect(Object.keys(effective.body).sort()).toEqual([...EFFECTIVE_KEYS].sort());
+			// Evaluation order is r3, r1, r2, r0, so the first rule shadows the other three.
+			expect(effective.body.warnings).toEqual([
+				{ kind: 'shadowed', ruleId: 'r1', shadowedByRuleId: 'r3' },
+				{ kind: 'shadowed', ruleId: 'r2', shadowedByRuleId: 'r3' },
+				{ kind: 'shadowed', ruleId: 'r0', shadowedByRuleId: 'r3' },
+			]);
 			const updated = await agent.put(path).send({ attachments: [], version: read.body.version });
 			expect(updated.statusCode).toBe(200);
 			expect(updated.body).toEqual({ attachments: [], version: read.body.version + 1 });
