@@ -190,6 +190,7 @@ describe('OAuth2CredentialController', () => {
 				res,
 				'The OAuth2 server returned an error.',
 				'invalid_client: Unknown client',
+				'invalid_client',
 			);
 			expect(oauthService.resolveCredential).not.toHaveBeenCalled();
 		});
@@ -207,6 +208,7 @@ describe('OAuth2CredentialController', () => {
 			expect(oauthService.renderCallbackError).toHaveBeenCalledWith(
 				res,
 				'The OAuth2 server returned an error.',
+				'access_denied',
 				'access_denied',
 			);
 		});
@@ -246,6 +248,7 @@ describe('OAuth2CredentialController', () => {
 					res,
 					'The OAuth2 server returned an error.',
 					reason,
+					reason,
 				);
 			},
 		);
@@ -264,6 +267,7 @@ describe('OAuth2CredentialController', () => {
 				res,
 				'The OAuth2 server returned an error.',
 				undefined,
+				undefined,
 			);
 		});
 
@@ -280,6 +284,7 @@ describe('OAuth2CredentialController', () => {
 			expect(oauthService.renderCallbackError).toHaveBeenCalledWith(
 				res,
 				'The OAuth2 server returned an error.',
+				undefined,
 				undefined,
 			);
 		});
@@ -1749,6 +1754,7 @@ describe('OAuth2CredentialController', () => {
 					res,
 					'Expected at least one JWE-encrypted token but received only plaintext',
 					undefined,
+					undefined,
 				);
 				expect(oauthService.encryptAndSaveData).not.toHaveBeenCalled();
 			});
@@ -1904,10 +1910,11 @@ describe('OAuth2CredentialController', () => {
 				res,
 				'Rendered message',
 				undefined,
+				undefined,
 			);
 		});
 
-		it('should log OAuth2 error code and description without passing error_description to renderCallbackError', async () => {
+		it('should log OAuth2 error code and description and pass code explicitly to renderCallbackError without error_description', async () => {
 			const { AuthError: OAuth2AuthError, ClientOAuth2 } = await import('@n8n/client-oauth2');
 			const tokenError = new OAuth2AuthError(
 				'Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method).',
@@ -1970,6 +1977,35 @@ describe('OAuth2CredentialController', () => {
 				res,
 				tokenError.message,
 				'invalid_client',
+				'invalid_client',
+			);
+		});
+
+		it('should pass undefined code when a non-AuthError has a cause starting with an OAuth2 code word', async () => {
+			const storageError = new Error('Could not save credential', {
+				cause: new Error('invalid_client: internal database detail'),
+			});
+			oauthService.resolveCredential.mockRejectedValueOnce(storageError);
+			oauthService.extractCallbackErrorMessage.mockReturnValueOnce(storageError.message);
+			oauthService.extractCallbackErrorReason.mockReturnValueOnce(
+				'invalid_client: internal database detail',
+			);
+
+			const req = mock<OAuthRequest.OAuth2Credential.Callback>({
+				query: {
+					code: 'auth_code',
+					state: validState,
+				},
+				originalUrl: '/oauth2-credential/callback?code=auth_code&state=state',
+			});
+
+			await controller.handleCallback(req, res);
+
+			expect(oauthService.renderCallbackError).toHaveBeenCalledWith(
+				res,
+				'Could not save credential',
+				'invalid_client: internal database detail',
+				undefined,
 			);
 		});
 	});

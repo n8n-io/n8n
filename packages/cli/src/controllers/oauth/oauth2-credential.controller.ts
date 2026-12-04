@@ -97,10 +97,12 @@ export class OAuth2CredentialController {
 					const details =
 						typeof errorDescription === 'string' && errorDescription ? `: ${errorDescription}` : '';
 					const reason = isIssuerValid ? `${error}${details}` : undefined;
+					const errorCode = isIssuerValid ? error : undefined;
 					return this.oauthService.renderCallbackError(
 						res,
 						'The OAuth2 server returned an error.',
 						reason,
+						errorCode,
 					);
 				}
 
@@ -262,25 +264,27 @@ export class OAuth2CredentialController {
 			}
 		} catch (e) {
 			const error = ensureError(e);
+			const oauthErrorDetails = this.extractOAuthErrorDetails(error);
 			this.logger.error('OAuth2 callback failed', {
 				error,
 				cause: error.cause,
-				...this.extractOAuthErrorLogDetails(error),
+				...oauthErrorDetails,
 			});
 			return this.oauthService.renderCallbackError(
 				res,
 				this.oauthService.extractCallbackErrorMessage(error, credentialType),
 				this.oauthService.extractCallbackErrorReason(error),
+				oauthErrorDetails.errorCode,
 			);
 		}
 	}
 
 	/**
-	 * Extract the provider's OAuth2 error code and description for server logs.
-	 * `Logger.serializeError` drops `AuthError.body`, so log these fields as
-	 * top-level metadata and keep them out of the rendered error page.
+	 * Extract the provider's OAuth2 error code and description from an `AuthError`.
+	 * `Logger.serializeError` drops `AuthError.body`, so log both fields as top-level
+	 * metadata; only `errorCode` is passed to the callback error page.
 	 */
-	private extractOAuthErrorLogDetails(error: Error): {
+	private extractOAuthErrorDetails(error: Error): {
 		errorCode?: string;
 		errorDescription?: string;
 	} {

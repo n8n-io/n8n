@@ -28,16 +28,16 @@ import {
 } from './oauthCallback';
 
 const OAUTH_ERROR_REASON_KEYS = {
-	invalid_request: 'nodeCredentials.oauth.errorReason.invalidRequest',
-	invalid_client: 'nodeCredentials.oauth.errorReason.invalidClient',
-	invalid_grant: 'nodeCredentials.oauth.errorReason.invalidGrant',
-	unauthorized_client: 'nodeCredentials.oauth.errorReason.unauthorizedClient',
-	unsupported_grant_type: 'nodeCredentials.oauth.errorReason.unsupportedGrantType',
-	access_denied: 'nodeCredentials.oauth.errorReason.accessDenied',
-	unsupported_response_type: 'nodeCredentials.oauth.errorReason.unsupportedResponseType',
-	invalid_scope: 'nodeCredentials.oauth.errorReason.invalidScope',
-	server_error: 'nodeCredentials.oauth.errorReason.serverError',
-	temporarily_unavailable: 'nodeCredentials.oauth.errorReason.temporarilyUnavailable',
+	invalid_client: 'nodeCredentials.oauth.errorReason.appSetup',
+	unauthorized_client: 'nodeCredentials.oauth.errorReason.appSetup',
+	invalid_scope: 'nodeCredentials.oauth.errorReason.appSetup',
+	invalid_request: 'nodeCredentials.oauth.errorReason.appSetup',
+	unsupported_grant_type: 'nodeCredentials.oauth.errorReason.appSetup',
+	unsupported_response_type: 'nodeCredentials.oauth.errorReason.appSetup',
+	invalid_grant: 'nodeCredentials.oauth.errorReason.tryAgain',
+	server_error: 'nodeCredentials.oauth.errorReason.tryAgain',
+	temporarily_unavailable: 'nodeCredentials.oauth.errorReason.tryAgain',
+	access_denied: 'nodeCredentials.oauth.errorReason.permissionsNotApproved',
 } as const satisfies Record<OAuth2ErrorCode, BaseTextKey>;
 
 interface OAuthPopupState {
@@ -355,7 +355,9 @@ export function useCredentialOAuth() {
 		} else if (outcome.status !== 'aborted') {
 			const message =
 				outcome.status === 'error' && outcome.errorCode
-					? i18n.baseText(OAUTH_ERROR_REASON_KEYS[outcome.errorCode])
+					? i18n.baseText(OAUTH_ERROR_REASON_KEYS[outcome.errorCode], {
+							interpolate: { errorCode: outcome.errorCode },
+						})
 					: undefined;
 			toast.showMessage({
 				title: i18n.baseText('nodeCredentials.oauth.accountConnectionFailed'),

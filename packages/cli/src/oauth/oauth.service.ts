@@ -757,16 +757,10 @@ export class OauthService {
 		return tokenData;
 	}
 
-	private extractSafeOAuthErrorCode(reason?: string): string | undefined {
-		if (!reason) return undefined;
-		const candidate = reason.split(': ', 1)[0];
-		return Object.hasOwn(ERROR_RESPONSES, candidate) ? candidate : undefined;
-	}
-
-	renderCallbackError(res: Response, message: string, reason?: string) {
-		const code = this.extractSafeOAuthErrorCode(reason);
+	renderCallbackError(res: Response, message: string, reason?: string, code?: string) {
+		const safeCode = code && Object.hasOwn(ERROR_RESPONSES, code) ? code : undefined;
 		res.render('oauth-error-callback', {
-			error: { message, reason, ...(code ? { code } : {}) },
+			error: { message, reason, ...(safeCode ? { code: safeCode } : {}) },
 		});
 	}
 

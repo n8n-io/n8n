@@ -1842,36 +1842,38 @@ describe('OauthService', () => {
 			});
 		});
 
-		it('should include safe OAuth2 error code when reason is a known RFC 6749 error code', () => {
+		it('should include safe OAuth2 error code when passed explicitly', () => {
 			const res = mock<Response>();
 			const message = 'Client authentication failed';
+			const reason = 'Custom display reason';
 
-			service.renderCallbackError(res, message, 'invalid_client');
+			service.renderCallbackError(res, message, reason, 'invalid_client');
 
 			expect(res.render).toHaveBeenCalledWith('oauth-error-callback', {
-				error: { message, reason: 'invalid_client', code: 'invalid_client' },
+				error: { message, reason, code: 'invalid_client' },
 			});
 		});
 
-		it('should extract safe OAuth2 error code when reason has a known code prefix', () => {
+		it('should not extract code from reason when code is not passed explicitly', () => {
 			const res = mock<Response>();
-			const message = 'The OAuth2 server returned an error.';
-			const reason = 'access_denied: The user cancelled consent';
+			const message = 'Storage failed';
+			const reason = 'invalid_client: internal cause message';
 
 			service.renderCallbackError(res, message, reason);
 
 			expect(res.render).toHaveBeenCalledWith('oauth-error-callback', {
-				error: { message, reason, code: 'access_denied' },
+				error: { message, reason },
 			});
 		});
 
-		it.each(['constructor', 'toString', 'unknown_code'])(
-			'should omit code when reason %s is not a known RFC 6749 error code',
-			(reason) => {
+		it.each(['constructor', 'toString', 'unknown_code', 'invalid_client: suffix'])(
+			'should omit code when explicit code %s is not a known RFC 6749 error code',
+			(code) => {
 				const res = mock<Response>();
 				const message = 'Test error message';
+				const reason = 'Test reason';
 
-				service.renderCallbackError(res, message, reason);
+				service.renderCallbackError(res, message, reason, code);
 
 				expect(res.render).toHaveBeenCalledWith('oauth-error-callback', {
 					error: { message, reason },
