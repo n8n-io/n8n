@@ -445,7 +445,9 @@ function applyDraft(draft: PendingComposerDraft, context?: InstanceAiHandoffCont
 		text: draft.text,
 		authorship: resolveAuthorship(draft.text, draft),
 	});
-	panel.value?.sendMessageFromOutside(draft.text, [], context ? { context } : undefined);
+	panel.value?.sendMessageFromOutside(draft.text, [], context ? { context } : undefined, {
+		whenReady: true,
+	});
 }
 
 /** The server has the thread now, so drop what only a new thread needs. */
@@ -591,7 +593,7 @@ provide(ASSISTANT_AGENT_HOST_SEND, (prefill) => {
 		text: prefill.text,
 		authorship: resolveAuthorship(prefill.text, prefill),
 	});
-	panel.value?.sendMessageFromOutside(prefill.text);
+	panel.value?.sendMessageFromOutside(prefill.text, undefined, undefined, { whenReady: true });
 });
 
 const interactionExtensions = [

@@ -1073,6 +1073,13 @@ let handoffPreview: ChatMessage | undefined;
 let externalAttachedFiles: File[] = [];
 // The client context a hand-off sends with its own message only, on top of the `clientContext` prop.
 let externalClientContext: Record<string, unknown> | undefined;
+// A hand-off the user asked for by a click waits until the chat can take it, instead of
+// turning into a draft: a busy chat (a run in progress, an open card) frees up later.
+let externalWaitsForReady = false;
+let readyRetryTimer: ReturnType<typeof setTimeout> | undefined;
+const READY_RETRY_MS = 500;
+const READY_RETRY_MAX = 240;
+let readyRetries = 0;
 
 type SubmitResult = 'sent' | 'busy' | 'rejected';
 
@@ -1387,6 +1394,8 @@ watch(
 	() => {
 		queuedExternalMessage = undefined;
 		externalClientContext = undefined;
+		externalWaitsForReady = false;
+		clearTimeout(readyRetryTimer);
 		handoffPreview = undefined;
 		editingQueueId.value = undefined;
 		queueExpanded.value = false;
@@ -1407,6 +1416,8 @@ function consumeQueuedExternalMessage(message: string) {
 	if (queuedExternalMessage !== message) return;
 	queuedExternalMessage = undefined;
 	externalClientContext = undefined;
+	externalWaitsForReady = false;
+	clearTimeout(readyRetryTimer);
 	emit('initial-consumed');
 }
 
@@ -1651,10 +1662,14 @@ function sendMessageFromOutside(
 	message: string,
 	files?: File[],
 	clientContext?: Record<string, unknown>,
+	options: { whenReady?: boolean } = {},
 ) {
 	queuedExternalMessage = message;
 	externalAttachedFiles = files ?? [];
 	externalClientContext = clientContext;
+	externalWaitsForReady = options.whenReady === true;
+	readyRetries = 0;
+	clearTimeout(readyRetryTimer);
 	// Staged as the composer's own attachments, with the same count and size checks
 	// as a picked file: `onSubmit` reads `attachedFiles`, so they ride along with
 	// every retry `submitQueuedExternalMessage` makes while blocked.
@@ -1662,14 +1677,42 @@ function sendMessageFromOutside(
 	handoffPreview = previewFirstMessage(message, attachedFiles.value);
 	// A previewed message already shows as a bubble; `submitQueuedExternalMessage` fills
 	// the composer itself right before it submits.
-	if (!firstMessagePreview.value) inputText.value = message;
+	// A hand-off that waits for the chat does not sit in the composer meanwhile, where it
+	// would read as a draft the user has to send.
+	if (!firstMessagePreview.value && !externalWaitsForReady) inputText.value = message;
 	void submitQueuedExternalMessage();
+}
+
+/** Tries a waiting hand-off again soon, for a chat that frees up without a signal this panel watches. */
+function scheduleReadyRetry() {
+	clearTimeout(readyRetryTimer);
+	if (disposed) return;
+	if (readyRetries >= READY_RETRY_MAX) {
+		// The chat never freed up. Keep the text as the user's draft rather than lose it.
+		const waiting = queuedExternalMessage;
+		queuedExternalMessage = undefined;
+		externalClientContext = undefined;
+		externalWaitsForReady = false;
+		if (waiting !== undefined && !inputText.value.trim()) inputText.value = waiting;
+		return;
+	}
+	readyRetries++;
+	readyRetryTimer = setTimeout(() => void submitQueuedExternalMessage(), READY_RETRY_MS);
 }
 
 async function submitQueuedExternalMessage() {
 	const message = queuedExternalMessage;
 	// An empty text is still a send when files are staged with it.
-	if (message === undefined || submittingQueuedExternalMessage || isSubmissionBlocked.value) return;
+	if (message === undefined || submittingQueuedExternalMessage) return;
+	if (isSubmissionBlocked.value) {
+		if (externalWaitsForReady) scheduleReadyRetry();
+		return;
+	}
+	// A hand-off that waits does not cancel an open card: it goes out after the user answers.
+	if (externalWaitsForReady && (isWaitingOnOpenCard.value || hasOpenInteraction.value)) {
+		scheduleReadyRetry();
+		return;
+	}
 
 	const isCurrentTarget = captureTarget();
 	submittingQueuedExternalMessage = true;
@@ -1686,6 +1729,13 @@ async function submitQueuedExternalMessage() {
 		submittingQueuedExternalMessage = false;
 	}
 
+	// A waiting hand-off tries again when the chat is free, and does not become a draft.
+	if (result === 'busy' && externalWaitsForReady && queuedExternalMessage === message) {
+		// Take the text back out of the composer so it does not sit there as a draft meanwhile.
+		if (wroteDraft && inputText.value === message) inputText.value = '';
+		scheduleReadyRetry();
+		return;
+	}
 	// The chat does not retry a busy send either, so its text becomes the user's draft.
 	if ((result === 'rejected' || result === 'busy') && queuedExternalMessage === message) {
 		queuedExternalMessage = undefined;
@@ -1974,6 +2024,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
 	disposed = true;
+	clearTimeout(readyRetryTimer);
 	detachStream();
 });
 </script>

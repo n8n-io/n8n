@@ -527,11 +527,12 @@ watch([chatInputRef, pendingComposerDraft], ([input, draft]) => {
 		...(draft.prefillId ? { prefillId: draft.prefillId } : {}),
 	};
 	if (draft.autoSend) {
-		// The stash goes either way, so a reload does not send it a second time.
+		// The stash goes now, so a reload does not send it a second time. The composer
+		// sends it as soon as it can take a message, and does not turn it into a draft.
 		clearPendingComposerDraft(thread.id);
 		pendingComposerDraft.value = null;
-		// A composer that is busy cannot take it: leave it as a draft instead.
-		if (input.submitPrefill(prefill)) return;
+		input.submitPrefill(prefill);
+		return;
 	}
 	input.setPrefill(prefill);
 	generatedComposerDraft.value = draft.text;

@@ -254,6 +254,44 @@ const DirectSubmitHarness = defineComponent({
 
 const renderDirectSubmitHarness = createComponentRenderer(DirectSubmitHarness);
 
+/** A run is streaming when the prefill arrives, and finishes when the second button is clicked. */
+const BusyPrefillHarness = defineComponent({
+	setup(_props, { emit }) {
+		const inputRef = ref<InstanceType<typeof InstanceAiInput> | null>(null);
+		const streaming = ref(true);
+		return () =>
+			h('div', [
+				h(InstanceAiInput, {
+					ref: (el: unknown) => {
+						inputRef.value = el as InstanceType<typeof InstanceAiInput> | null;
+					},
+					...defaultProps(),
+					isStreaming: streaming.value,
+					onSubmit: (...args: unknown[]) => emit('submit', ...args),
+				}),
+				h(
+					'button',
+					{
+						'data-test-id': 'harness-submit-prefill',
+						onClick: () =>
+							inputRef.value?.submitPrefill({
+								text: 'Build me a workflow',
+								prefillType: 'handoff_agent_change_request',
+							}),
+					},
+					'Send prefill',
+				),
+				h(
+					'button',
+					{ 'data-test-id': 'harness-finish-run', onClick: () => (streaming.value = false) },
+					'Finish run',
+				),
+			]);
+	},
+});
+
+const renderBusyPrefillHarness = createComponentRenderer(BusyPrefillHarness);
+
 const renderComponent = createComponentRenderer(InstanceAiInput, {
 	props: defaultProps(),
 	global: {
@@ -877,6 +915,25 @@ describe('InstanceAiInput', () => {
 				position: 1,
 			}),
 		);
+	});
+
+	it('sends a prefill that arrives during a run once the run ends, and never leaves it as a draft', async () => {
+		const { emitted, getByRole, getByTestId } = renderBusyPrefillHarness();
+
+		await userEvent.click(getByTestId('harness-submit-prefill'));
+
+		expect(emitted().submit).toBeUndefined();
+		expect(getByRole('textbox')).toHaveValue('');
+
+		await userEvent.click(getByTestId('harness-finish-run'));
+
+		await waitFor(() => expect(emitted().submit?.[0]).toBeDefined());
+		expect(emitted().submit).toHaveLength(1);
+		expect(emittedArgument(emitted().submit?.[0], 0)).toBe('Build me a workflow');
+		expect(emittedArgument(emitted().submit?.[0], 3)).toMatchObject({
+			kind: 'prefill',
+			prefillType: 'handoff_agent_change_request',
+		});
 	});
 
 	it('does not attribute a later typed message to a directly submitted suggestion', async () => {

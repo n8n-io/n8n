@@ -641,16 +641,31 @@ function submitSuggestion(payload: SuggestionSelectionPayload) {
 	});
 }
 
-/**
- * Sends n8n-authored text right away, attributed to its pre-fill type. Returns
- * false, sending nothing, when the composer cannot take a message now (e.g. a run
- * is streaming), so the caller can stage the text as a draft instead.
- */
-function submitPrefill(prefill: InstanceAiPrefillPayload): boolean {
-	if (!canSubmitMessage(prefill.text, 0)) return false;
+// A prefill the user asked to send, waiting for a composer that can take it.
+const waitingPrefill = ref<InstanceAiPrefillPayload | null>(null);
+
+function flushWaitingPrefill() {
+	const prefill = waitingPrefill.value;
+	if (!prefill || !canSubmitMessage(prefill.text, 0)) return;
+	waitingPrefill.value = null;
 	submitComposerMessage(prefill.text, undefined, prefill);
-	return true;
 }
+
+/**
+ * Sends n8n-authored text, attributed to its pre-fill type, as soon as the
+ * composer can take a message. While a run streams or the thread loads, it waits
+ * and does not become a draft, so a click that asked for a send is never left
+ * for the user to send.
+ */
+function submitPrefill(prefill: InstanceAiPrefillPayload) {
+	waitingPrefill.value = prefill;
+	flushWaitingPrefill();
+}
+
+watch(
+	() => [isBusy.value, isGatedBySetup.value, props.isOutOfCredits, removingFiles.value.size],
+	flushWaitingPrefill,
+);
 
 async function handleSubmit() {
 	const text = inputText.value.trim();

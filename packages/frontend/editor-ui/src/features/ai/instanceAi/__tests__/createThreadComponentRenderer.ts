@@ -159,7 +159,6 @@ export const InstanceAiInputStub = defineComponent({
 				{ kind: 'prefill', prefillType: prefill.prefillType, promptModified: false },
 				Date.now(),
 			);
-			return true;
 		};
 		expose({
 			focus: inputFocusSpy,

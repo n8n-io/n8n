@@ -218,7 +218,9 @@ function applyDraft(draft: PendingComposerDraft): void {
 		authorship: resolveAuthorship(draft.text, draft),
 	});
 	// After the render, so the panel's client context already carries the hand-off.
-	void nextTick(() => panel.value?.sendMessageFromOutside(draft.text));
+	void nextTick(() =>
+		panel.value?.sendMessageFromOutside(draft.text, undefined, undefined, { whenReady: true }),
+	);
 }
 
 function setPrefill(prefill: InstanceAiPrefillPayload): void {

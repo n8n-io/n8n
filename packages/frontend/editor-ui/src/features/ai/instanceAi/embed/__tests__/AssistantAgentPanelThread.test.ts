@@ -249,7 +249,14 @@ describe('AssistantAgentPanelThread', () => {
 		});
 		await nextTick();
 
-		expect(sendMessageFromOutside).toHaveBeenCalledWith('Build me a workflow');
+		expect(sendMessageFromOutside).toHaveBeenCalledWith(
+			'Build me a workflow',
+			undefined,
+			undefined,
+			{
+				whenReady: true,
+			},
+		);
 		expect(getPendingComposerDraft('thread-1')).toBeNull();
 	});
 

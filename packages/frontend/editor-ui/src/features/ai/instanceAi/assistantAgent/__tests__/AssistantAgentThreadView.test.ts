@@ -2407,6 +2407,26 @@ describe('AssistantAgentThreadView', () => {
 			);
 		});
 
+		it('sends a handed-off draft marked autoSend once the chat is ready, and leaves no draft', async () => {
+			stashPendingComposerDraft('thread-new', {
+				text: 'My agent couldn’t do this',
+				prefillType: 'handoff_agent_change_request',
+				autoSend: true,
+			});
+
+			await renderNewThread();
+			await flushPromises();
+
+			expect(sendMessageFromOutside).toHaveBeenCalledWith(
+				'My agent couldn’t do this',
+				expect.anything(),
+				undefined,
+				{ whenReady: true },
+			);
+			expect(setDraft).not.toHaveBeenCalledWith('My agent couldn’t do this');
+			expect(getPendingComposerDraft('thread-new')).toBeNull();
+		});
+
 		it('adds handed-off canvas nodes to the composer', async () => {
 			stashPendingDraftAttachment('thread-new', [nodeSet('Webhook')], 'wf-1');
 

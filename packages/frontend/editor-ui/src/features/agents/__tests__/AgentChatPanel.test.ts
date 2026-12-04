@@ -1218,6 +1218,84 @@ describe('AgentChatPanel', () => {
 		});
 	});
 
+	describe('hand-off that waits for the composer (whenReady)', () => {
+		type WaitingVm = {
+			sendMessageFromOutside: (
+				message: string,
+				files?: File[],
+				clientContext?: unknown,
+				options?: { whenReady?: boolean },
+			) => void;
+		};
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('sends once the history has loaded instead of leaving a draft', async () => {
+			vi.useFakeTimers();
+			isLoadingHistoryMock.value = true;
+			sendMessageMock.mockImplementation(
+				async (_text: string, _files: File[] | undefined, onAccepted: () => void) => {
+					onAccepted();
+					return 'sent';
+				},
+			);
+			const wrapper = mountPanel({ continueSessionId: 's1' });
+
+			(wrapper.vm as unknown as WaitingVm).sendMessageFromOutside(
+				'Ask the Assistant',
+				undefined,
+				undefined,
+				{
+					whenReady: true,
+				},
+			);
+			await flushPromises();
+			expect(sendMessageMock).not.toHaveBeenCalled();
+			expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe('');
+
+			isLoadingHistoryMock.value = false;
+			await vi.advanceTimersByTimeAsync(600);
+			await flushPromises();
+
+			expect(sendMessageMock).toHaveBeenCalledTimes(1);
+			expect(sendMessageMock.mock.calls[0][0]).toBe('Ask the Assistant');
+			wrapper.unmount();
+		});
+
+		it('retries when the server reports busy rather than turning the message into a draft', async () => {
+			vi.useFakeTimers();
+			sendMessageMock
+				.mockResolvedValueOnce('busy')
+				.mockImplementation(
+					async (_text: string, _files: File[] | undefined, onAccepted: () => void) => {
+						onAccepted();
+						return 'sent';
+					},
+				);
+			const wrapper = mountPanel();
+
+			(wrapper.vm as unknown as WaitingVm).sendMessageFromOutside(
+				'Ask the Assistant',
+				undefined,
+				undefined,
+				{
+					whenReady: true,
+				},
+			);
+			await flushPromises();
+			expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe('');
+
+			await vi.advanceTimersByTimeAsync(600);
+			await flushPromises();
+
+			expect(sendMessageMock).toHaveBeenCalledTimes(2);
+			expect(wrapper.findComponent({ name: 'ChatInputBase' }).props('modelValue')).toBe('');
+			wrapper.unmount();
+		});
+	});
+
 	it('drops only a blocked hand-off own files when its target is abandoned, keeping user picks', async () => {
 		isLoadingHistoryMock.value = true;
 		const wrapper = mountPanel({ continueSessionId: 's1' });
