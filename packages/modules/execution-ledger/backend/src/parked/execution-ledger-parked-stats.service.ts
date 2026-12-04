@@ -1,3 +1,4 @@
+import type { ExecutionLedgerParkedRowCounts } from '@n8n/backend-services';
 import { FoldStepRegistry, UNREADABLE_ROWS_STEP } from '@n8n/db';
 import { Service } from '@n8n/di';
 
@@ -14,7 +15,7 @@ export class ExecutionLedgerParkedStatsService {
 		private readonly stepRegistry: FoldStepRegistry,
 	) {}
 
-	async getParkedRowCounts(): Promise<Record<string, number>> {
+	async getParkedRowCounts(): Promise<ExecutionLedgerParkedRowCounts> {
 		const dbCounts = await this.parkedRepository.countRowsByStep();
 		const registered = this.stepRegistry.getAll().map((step) => [step.name, 0]);
 

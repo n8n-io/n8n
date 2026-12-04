@@ -8,7 +8,7 @@ import {
 	type WorkflowPublicationOutboxStatus,
 	WorkflowRepository,
 } from '@n8n/db';
-import { Container, Service } from '@n8n/di';
+import { Service } from '@n8n/di';
 
 import { CachedMetricQueryFactory } from './cached-metric-query';
 
@@ -107,15 +107,10 @@ export class DatabaseMetricQueryService {
 
 	/** Call only while `ExecutionLedger.isEnabled`, that is once the module bound its writer. */
 	executionLedgerParkedRows(ttlMs: number) {
-		return this.cachedQueries.create<Record<string, number>>({
+		return this.cachedQueries.create({
 			cacheKey: 'metrics:execution-ledger:parked-rows:v1',
 			ttlMs,
-			query: async () => {
-				const { ExecutionLedgerParkedStatsService } = await import(
-					'@n8n/backend-module-execution-ledger'
-				);
-				return await Container.get(ExecutionLedgerParkedStatsService).getParkedRowCounts();
-			},
+			query: async () => await this.executionLedger.getParkedRowCounts(),
 		});
 	}
 
