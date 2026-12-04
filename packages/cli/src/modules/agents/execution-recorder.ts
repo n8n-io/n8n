@@ -11,6 +11,7 @@ import {
 import { isRecord } from '@n8n/utils/is-record';
 import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
+import { isDeepStrictEqual } from 'node:util';
 import {
 	extractFromAICalls,
 	isBlankFromAINumberDefault,
@@ -205,18 +206,34 @@ function sanitizeExecutionLogRecord(value: unknown): Record<string, unknown> | u
 	return isRecord(sanitized) ? sanitized : undefined;
 }
 
-export function buildApprovalArgs(input: unknown, entry?: ToolRegistryEntry): unknown {
-	const sanitizedInput = sanitizeExecutionLogValue(input);
+function formatApprovalArgs(
+	input: unknown,
+	entry: ToolRegistryEntry | undefined,
+	format: (value: unknown) => unknown,
+): unknown {
+	const formattedInput = format(input);
 	if (!entry?.nodeParameters || Object.keys(entry.nodeParameters).length === 0) {
-		return sanitizedInput;
+		return formattedInput;
 	}
 
+	const parameters = format(
+		resolveTemplatesInValue(entry.nodeParameters, isRecord(formattedInput) ? formattedInput : {}),
+	);
 	return {
-		parameters: sanitizeExecutionLogRecord(
-			resolveTemplatesInValue(entry.nodeParameters, isRecord(sanitizedInput) ? sanitizedInput : {}),
-		),
-		...(isRecord(input) && Object.keys(input).length === 0 ? {} : { input: sanitizedInput }),
+		parameters: isRecord(parameters) ? parameters : undefined,
+		...(isRecord(input) && Object.keys(input).length === 0 ? {} : { input: formattedInput }),
 	};
+}
+
+export function buildApprovalArgs(input: unknown, entry?: ToolRegistryEntry): unknown {
+	return formatApprovalArgs(input, entry, sanitizeExecutionLogValue);
+}
+
+export function approvalArgsNeedRedaction(input: unknown, entry?: ToolRegistryEntry): boolean {
+	return !isDeepStrictEqual(
+		formatApprovalArgs(input, entry, (value) => value),
+		buildApprovalArgs(input, entry),
+	);
 }
 
 export interface RecordedUsage {

@@ -3,10 +3,10 @@ import { isZodSchema, zodToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import { isRecord } from '@n8n/utils/is-record';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { UnexpectedError, UserError } from '@n8n/errors';
-import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
-import { buildApprovalArgs } from '../execution-recorder';
+import { approvalArgsNeedRedaction } from '../execution-recorder';
+import { buildToolRegistry } from '../tool-registry';
 
 const DESCRIPTION_FIELD = '__approvalDescription';
 const descriptionSchema = z.string().trim().min(1).max(500);
@@ -16,6 +16,7 @@ export function withApprovalDescription(
 	tool: BuiltTool,
 	requiresDescription?: (input: unknown) => boolean,
 ): BuiltTool {
+	const registryEntry = buildToolRegistry([tool]).get(tool.name);
 	const originalSchema = tool.inputSchema;
 	const schema = zodToJsonSchema(originalSchema ?? z.object({}));
 	if (!schema || Object.hasOwn(schema.properties ?? {}, DESCRIPTION_FIELD)) {
@@ -67,7 +68,7 @@ export function withApprovalDescription(
 				: argumentsInput;
 			// A summary can repeat values that the approval display redacts.
 			const approvalDescription =
-				parsedDescription.success && isDeepStrictEqual(toolInput, buildApprovalArgs(toolInput))
+				parsedDescription.success && !approvalArgsNeedRedaction(toolInput, registryEntry)
 					? scrubSecretsInText(parsedDescription.data)
 					: undefined;
 			return await tool.handler?.(toolInput, { ...ctx, approvalDescription });

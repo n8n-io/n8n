@@ -2,13 +2,33 @@ import type { BuiltTool, InterruptibleToolContext } from '@n8n/agents';
 import { wrapToolForApproval } from '@n8n/agents/tool';
 import { z } from 'zod';
 
+import { buildApprovalArgs } from '../../execution-recorder';
+import { buildToolRegistry } from '../../tool-registry';
 import { withApprovalDescription } from '../approval-description';
 
-function setup(inputSchema: BuiltTool['inputSchema'] = z.object({ target: z.string() })) {
+function setup(
+	inputSchema: BuiltTool['inputSchema'] = z.object({ target: z.string() }),
+	metadata?: BuiltTool['metadata'],
+) {
 	const handler = vi.fn().mockResolvedValue('done');
-	const tool: BuiltTool = { name: 'write', description: 'Write a record', inputSchema, handler };
+	const tool: BuiltTool = {
+		name: 'write',
+		description: 'Write a record',
+		inputSchema,
+		handler,
+		metadata,
+	};
 	const suspend = vi.fn().mockResolvedValue('waiting');
-	const context: InterruptibleToolContext = { suspend, resumeData: undefined };
+	const registry = buildToolRegistry([tool]);
+	const context: InterruptibleToolContext = {
+		suspend,
+		resumeData: undefined,
+		approvalContext: {
+			approvedKeys: new Set(),
+			getDisplayArgs: (name, input) => buildApprovalArgs(input, registry.get(name)),
+			onDecision: vi.fn(),
+		},
+	};
 	const wrapped = withApprovalDescription(wrapToolForApproval(tool, { requireApproval: true }));
 	return { handler, suspend, context, wrapped };
 }
@@ -104,6 +124,47 @@ describe('approval descriptions', () => {
 			continuation: suspend.mock.calls[0][1].continuation,
 		});
 		expect(handler).toHaveBeenCalledWith(args, expect.anything());
+	});
+
+	it.each([
+		{ parameter: 'destination', displayed: 'record', description: 'Update record.' },
+		{ parameter: 'password', displayed: '[REDACTED]', description: undefined },
+	])(
+		'uses the displayed node parameters to decide if a summary is visible ($parameter)',
+		async ({ parameter, displayed, description }) => {
+			const { wrapped, context, suspend } = setup(undefined, {
+				kind: 'node',
+				nodeType: 'example',
+				nodeParameters: { [parameter]: "={{ $fromAI('target') }}" },
+			});
+
+			await wrapped.handler?.(
+				{ target: 'record', __approvalDescription: 'Update record.' },
+				context,
+			);
+
+			const payload = suspend.mock.calls[0][0];
+			expect(payload.args).toEqual({
+				parameters: { [parameter]: displayed },
+				input: { target: 'record' },
+			});
+			if (description === undefined) expect(payload).not.toHaveProperty('description');
+			else expect(payload.description).toBe(description);
+		},
+	);
+
+	it('sanitizes the summary independently of the displayed arguments', async () => {
+		const { wrapped, context, suspend } = setup();
+
+		await wrapped.handler?.(
+			{ target: 'record', __approvalDescription: 'Update record. Authorization: Bearer short' },
+			context,
+		);
+
+		expect(suspend.mock.calls[0][0]).toMatchObject({
+			args: { target: 'record' },
+			description: 'Update record. Authorization: [REDACTED]',
+		});
 	});
 
 	it('preserves original Zod validation and defaults', async () => {
