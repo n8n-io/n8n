@@ -1,0 +1,985 @@
+packages/cli/test/integration/mcp-servers/mcp-server-connections.api.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 16,105
+packages/cli/test/integration/policy/project-type-access.controller.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 207,215,223,229-243,256,304,331,347,377,407,415
+packages/frontend/@n8n/frontend-module-sdk/src/types/component.ts
+  s_76f9972e6c8960::t_52dcb920252db4 31-32,63,124-131,189-194,356
+packages/core/src/execution-engine/workflow-active-triggers-state.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1,5,8-10,22-24,42-45,59,62,66-70,86,88-110,123-127
+packages/@n8n/n8n-node-codegen/src/check.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-31
+packages/cli/src/modules/dynamic-credentials.ee/dynamic-credentials.module.ts
+  s_76f9972e6c8960::t_52dcb920252db4 57-64,66-70
+packages/@n8n/telemetry/src/__tests__/custom-mcp-servers.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 11,17,26-29,32,36-42,162-177
+packages/cli/test/integration/mcp-servers/mcp-server-tools.api.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 272,1047-1243
+packages/@n8n/backend-services/src/services/__tests__/role.service.addScopes.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3,9,20-21,31-32
+packages/frontend/editor-ui/src/app/router.ts
+  s_76f9972e6c8960::t_52dcb920252db4 30-32,173,182-184
+packages/modules/mcp-servers/backend/src/services/mcp-server-runtime.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-6,8,21,25,30,43-50,71-82,92,100,151-154,157-168,215,222-223,256-260,264-270,275-289,291-297,309,313-412,415-418,467,472-478,481-498,510-514,522-526,537-541,550-556,559-562,571-575,577-581,609-615,618-621,634-641,653-657,667-677,680-683,687-691,695-696,699,701-704,707-710,712-723,775,779-786,788-789,792-817,821,823-826
+packages/modules/promotions/frontend/src/components/ApplyUnresolvedDialog.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-117
+packages/nodes-base/nodes/MySql/v2/actions/common.descriptions.ts
+  s_76f9972e6c8960::t_52dcb920252db4 131-143,150-154,262-264,299-303
+packages/@n8n/db/src/migrations/common/1796373669700-TrackOAuthRefreshTokenRotation.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-72
+packages/cli/test/integration/workflows/callable-workflow-runner.real-run.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-206
+packages/frontend/editor-ui/src/experiments/buildManuallyByDefault/landing.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-47
+packages/core/src/execution-engine/interfaces.ts
+  s_76f9972e6c8960::t_52dcb920252db4 28-29
+packages/frontend/editor-ui/src/features/ai/instanceAi/approvalDetails.ts
+  s_76f9972e6c8960::t_52dcb920252db4 536-537
+packages/modules/type-availability-policies/frontend/src/policy-access/useTypeUsage.ts
+  s_76f9972e6c8960::t_52dcb920252db4 5-6,37-45
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  s_76f9972e6c8960::t_52dcb920252db4 379-380
+packages/@n8n/config/src/configs/expression-engine.config.ts
+  s_76f9972e6c8960::t_52dcb920252db4 10,28-29,32
+packages/modules/mcp-servers/backend/src/services/mcp-server-protected-resource.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 21,44,54,56
+packages/@n8n/backend-services/src/services/__tests__/role.service.rolesWithScope.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3,8,19-20,30-31
+packages/modules/mcp-servers/frontend/src/mcp-servers.module.ts
+  s_76f9972e6c8960::t_52dcb920252db4 5,10,15,18-22,27-30,52-63,92-98,119-133
+packages/cli/test/migration/1796316512521-create-mcp-server-reserved-slug-table.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-137
+packages/cli/test/migration/1796322430025-add-resource-to-oauth-access-tokens.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-128
+packages/modules/mcp-servers/frontend/src/views/SettingsMcpServersView.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-115
+packages/frontend/@n8n/design-system/src/components/N8nAnimatedHeight/AnimatedHeight.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-112
+packages/@n8n/api-types/src/dto/promotions/promotion-operations.dto.ts
+  s_76f9972e6c8960::t_52dcb920252db4 220-223
+packages/frontend/editor-ui/src/experiments/buildManuallyByDefault/enrollment.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-33
+packages/modules/type-availability-policies/frontend/src/instance-policy/access-dialog/CredentialTypeAccessDialog.vue
+  s_76f9972e6c8960::t_52dcb920252db4 10,12,17,43,80
+packages/modules/type-availability-policies/frontend/src/policy-access/usePolicyAccess.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1,100
+packages/modules/mcp-servers/backend/package.json
+  s_76f9972e6c8960::t_52dcb920252db4 70-74
+packages/nodes-base/utils/__tests__/query-escaping.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 9,78-87
+packages/nodes-base/nodes/Google/BusinessProfile/GenericFunctions.ts
+  s_76f9972e6c8960::t_52dcb920252db4 26-31
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.vue
+  s_76f9972e6c8960::t_52dcb920252db4 6,37-41,58-65,75,79-82,144-147,159,161-164,287,301-311,347-353,588,590-591
+packages/cli/src/modules/n8n-packages/entities/credential/credential-conflict-policy.ts
+  s_76f9972e6c8960::t_52dcb920252db4 197-198,202-204,206-211
+packages/@n8n/api-types/src/schemas/policy-violation.schema.ts
+  s_76f9972e6c8960::t_52dcb920252db4 64-72
+packages/@n8n/api-types/src/dto/mcp-server/update-mcp-server.dto.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-5,12-13
+packages/nodes-base/nodes/MySql/test/v2/operations.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2,1234,1263,1270,1646-1655,1666,1695,1716,1728-1778,1788,1808,1825,1849,1870,1889,1900-2077
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-environment.dto.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 43
+packages/cli/test/integration/mcp-servers/mcp-server-tool-calls.api.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-507
+packages/modules/type-availability-policies/frontend/src/instance-policy/useInstanceTypeAccessScope.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-37
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-tools.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 14,50,194,246,319,445,806,875,960,1000,1052,1210,1273,1364
+packages/nodes-base/nodes/NextCloud/test/GenericFunctions.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 542,558,564,570,576-577,582,589,591-613,626,629-630
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-tool-draft.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 36-60
+packages/frontend/editor-ui/src/experiments/buildManuallyByDefault/components/EmptyCanvasComposer.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-637
+packages/modules/type-availability-policies/frontend/src/instance-policy/access-dialog/focusDialogContent.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 12,92
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environment.resolver.integration.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 172,174,197,199-200
+packages/modules/type-availability-policies/frontend/src/policy-access/usePendingTypeAccess.ts
+  s_76f9972e6c8960::t_52dcb920252db4 60-61
+packages/@n8n/db/src/repositories/credential-access.repository.ts
+  s_76f9972e6c8960::t_52dcb920252db4 62-78
+packages/quality/testing/janitor/src/core/scope-analyzer.ts
+  s_76f9972e6c8960::t_52dcb920252db4 48,50-56,124-127,131-136
+packages/quality/testing/janitor/src/core/test-scoped-runner.ts
+  s_76f9972e6c8960::t_52dcb920252db4 14,77
+packages/@n8n/backend-services/src/credentials/credentials-finder.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 151-160
+packages/@n8n/n8n-node-codegen/README.md
+  s_76f9972e6c8960::t_52dcb920252db4 220-224
+packages/@n8n/api-types/src/dto/mcp-server/add-mcp-server-skills.dto.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-12
+packages/modules/mcp-servers/backend/src/__tests__/mcp-servers-settings.controller.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-124
+packages/cli/src/modules/type-availability-policies/policy-evaluator.ts
+  s_76f9972e6c8960::t_52dcb920252db4 257-283
+packages/cli/src/workflows/__tests__/workflow-finder.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 307-321
+packages/core/src/execution-engine/active-workflow-triggers.ts
+  s_76f9972e6c8960::t_52dcb920252db4 5,7,16,18,109-147,221,262-275,283,286,293,374,376,413,545-546,595-602,616-617
+packages/modules/mcp-servers/backend/src/database/entities/mcp-server-reserved-slug.entity.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-23
+packages/@n8n/backend-services/src/services/__tests__/role.service.assignments.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3,8,21-22,32-33
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1,7,13,36-39,44,170,177-178,181,199,202-209,211,213-217,220-221,228-436
+packages/cli/src/modules/oauth-server/__tests__/oauth-token.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 228,240,245-255,305-313,317-339,835-884
+packages/cli/src/services/__tests__/project.service.ee.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 8,52,80-81,101-102,1356,1392-1397,1526-1666
+packages/frontend/editor-ui/src/app/views/NodeView.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 23,106-112,239-241,1036-1119
+packages/nodes-base/nodes/NextCloud/__schema__/v1.2.0/folder/create.json
+  s_76f9972e6c8960::t_52dcb920252db4 1-9
+packages/cli/test/integration/dynamic-credentials.ee/role-connection-cleanup.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-624
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 40,289,514,1115,1118,1133-1159,1194,1303,1348,2144,2153-2157
+packages/cli/src/modules/oauth-server/database/repositories/oauth-refresh-token.repository.ts
+  s_76f9972e6c8960::t_52dcb920252db4 14
+packages/cli/src/modules/n8n-packages/entities/credential/credential.types.ts
+  s_76f9972e6c8960::t_52dcb920252db4 85-87,102-109,111,117,138,175-176
+packages/cli/src/modules/oauth-server/__tests__/oauth-client.repository.integration.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 6,181
+packages/modules/mcp-servers/frontend/src/components/McpServerContentsTab.vue
+  s_76f9972e6c8960::t_52dcb920252db4 6,31,45,48,79-80,126-138,161-162,164-170,203-204,207,212-216,285-398,471-472,476-480,485,617-624,737,741-743,888-941
+packages/cli/src/modules/dynamic-credentials.ee/services/credential-connection-status.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 9,168-176
+packages/modules/execution-limits/backend/src/__tests__/execution-limits.service.integration.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 197,206-209
+packages/modules/mcp-servers/frontend/src/components/McpSkillAddModal.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-120
+packages/cli/src/modules/oauth-server/database/repositories/oauth-access-token.repository.ts
+  s_76f9972e6c8960::t_52dcb920252db4 11,24-27
+packages/frontend/@n8n/rest-api-client/src/api/cloudPlans.ts
+  s_76f9972e6c8960::t_52dcb920252db4 81-84
+packages/modules/mcp-servers/backend/src/database/repositories/mcp-server-tool-call.repository.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-319
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-326
+packages/modules/promotions/frontend/src/promotions.types.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3,14-15
+packages/modules/mcp-servers/frontend/src/components/CreateMcpServerDialog.vue
+  s_76f9972e6c8960::t_52dcb920252db4 26,30-31,34,57-69,71,90,135,207,209-219
+packages/modules/promotions/frontend/src/components/preview/PromotionBlockers.vue
+  s_76f9972e6c8960::t_52dcb920252db4 48-51,54-59,288-289,291-293,397,402-408,433-449,455,458,461,464-466,508-525,536-538,544,548-549,559-560,587,679,786,798,817,828,839-840,878
+.agents/skills/create-agent-runtime-eval/building.md
+  s_76f9972e6c8960::t_52dcb920252db4 8,59-63,138,140-142,234,254
+packages/cli/src/workflows/triggers/trigger-execution-context.factory.ts
+  s_76f9972e6c8960::t_52dcb920252db4 20,70-71,193-200,275,340-341,344,348,352,362,490
+packages/cli/src/services/user.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 213-222
+packages/modules/mcp-servers/frontend/src/components/McpServerAssistantIntro.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 48,55
+packages/modules/mcp-servers/frontend/src/views/SettingsMcpServersView.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-118
+packages/modules/mcp-servers/backend/src/__tests__/index.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 15,23
+packages/cli/test/integration/project.api.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2052-2165
+packages/modules/mcp-servers/backend/src/errors/mcp-server-url-reserved.error.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-7
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.vue
+  s_76f9972e6c8960::t_52dcb920252db4 38-39,63-64
+packages/modules/mcp-servers/backend/src/services/mcp-server-tool-calls.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-131
+packages/cli/src/modules/agents/tools/__tests__/workflow-tool-factory.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 467-471,473,475-479
+packages/modules/mcp-servers/backend/src/ports/workflow-tool.port.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1,21,56-59,82-83,137-139
+packages/modules/mcp-servers/backend/src/controllers/mcp-servers-settings.controller.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-66
+packages/@n8n/backend-test-utils/src/test-db.ts
+  s_76f9972e6c8960::t_52dcb920252db4 251-252
+packages/cli/src/modules/type-availability-policies/type-availability-policy.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 53,1256-1257,1268
+packages/@n8n/instance-ai/src/stream/assistant-usage.ts
+  s_76f9972e6c8960::t_52dcb920252db4 65,73
+packages/quality/testing/playwright/tests/e2e/settings/environments/promotion-missing-dependencies.spec.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-328
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  s_76f9972e6c8960::t_52dcb920252db4 31,45,94-95,97-110,113-117,122-136,155-163,298,309,377-378,385-388,405,423-425,702,705-710
+packages/cli/src/workflows/callable/callable-workflow-triggers.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-666
+packages/modules/promotions/frontend/src/components/ApplyUnresolvedDialog.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-68
+packages/modules/type-availability-policies/frontend/src/instance-policy/access-dialog/NodeTypeAccessDialog.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 14,17,124-128,141-144,454-456,458-463
+packages/modules/promotions/frontend/src/promotionOperation.ts
+  s_76f9972e6c8960::t_52dcb920252db4 50-52,126-127,133-135,151-169,210,284
+packages/modules/type-availability-policies/frontend/src/instance-policy/InstancePolicyView.vue
+  s_76f9972e6c8960::t_52dcb920252db4 14-15,18,23,52-64,130-131,133-134
+packages/@n8n/db/src/migrations/common/1796322430025-AddResourceToOAuthAccessTokens.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-39
+packages/modules/mcp-servers/backend/src/controllers/mcp-server-access.controller.ts
+  s_76f9972e6c8960::t_52dcb920252db4 5,15,22,29,39,50
+packages/core/src/execution-engine/__tests__/triggers-and-pollers.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 56-80
+packages/cli/src/scaling/__tests__/execution-stop.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 7,86-119
+packages/@n8n/telemetry/src/events/custom-mcp-servers.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2,23-29,40-47,65,127,134-144,208-220
+packages/modules/execution-limits/backend/src/execution-limits-snapshot.ts
+  s_76f9972e6c8960::t_52dcb920252db4 11,28,44-50,101,150-155
+packages/modules/mcp-servers/frontend/src/composables/useMcpServerToolCalls.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-192
+.agents/skills/create-agent-runtime-eval/SKILL.md
+  s_76f9972e6c8960::t_52dcb920252db4 41,43-45,77
+packages/modules/mcp-servers/backend/src/__tests__/errors.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 5,9,34-39,52-56
+packages/cli/src/modules/oauth-server/database/entities/oauth-access-token.entity.ts
+  s_76f9972e6c8960::t_52dcb920252db4 7-9,31-37
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-node-tools.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 76
+packages/modules/promotions/frontend/src/promotionsSettings.utils.ts
+  s_76f9972e6c8960::t_52dcb920252db4 12,36,41-51
+.agents/skills/create-agent-runtime-eval/calibrating.md
+  s_76f9972e6c8960::t_52dcb920252db4 5-7,57,71,73-74,77-78,124-125
+packages/modules/promotions/frontend/src/composables/usePromotionUnresolvedSummary.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-79
+packages/quality/testing/janitor/src/core/scope-analyzer.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 250,257,263-281,288,293,304-331,336,338
+.github/workflows/ci-pr-quality.yml
+  s_76f9972e6c8960::t_52dcb920252db4 210-257,309
+packages/modules/promotions/frontend/src/components/PromoteSelectionDialog.vue
+  s_76f9972e6c8960::t_52dcb920252db4 2,15,17,19-33,47-53,56-62,92,98,101-107,121,133-136
+packages/quality/testing/playwright/tests/e2e/type-availability-policies/instance-policy-focus.spec.ts
+  s_76f9972e6c8960::t_52dcb920252db4 67,77,80-81
+packages/modules/mcp-servers/backend/src/services/custom-mcp-servers-gate.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-45
+packages/modules/type-availability-policies/frontend/src/instance-policy/InstancePolicyView.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 600-629
+packages/quality/testing/janitor/src/core/affected-packages-analyzer.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 8,297-387
+packages/modules/promotions/frontend/src/components/review/PromotionReviewIssues.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-75
+packages/cli/src/workflows/callable/__tests__/callable-workflow-triggers.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-1138
+packages/cli/src/modules/promotions.ee/apply-preview.ts
+  s_76f9972e6c8960::t_52dcb920252db4 71-72,76-79,85-88,598-619
+packages/@n8n/api-types/src/schemas/mcp-server.schema.ts
+  s_76f9972e6c8960::t_52dcb920252db4 32-33,37,70-80,85-89,111,113-115,119,344,351-354,360,419-420,438-453,492-493,544-562,601-647,669-671,673
+packages/modules/mcp-servers/backend/src/utils/mcp-server-skill-item.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-20
+packages/@n8n/api-types/src/dto/promotions/promotion-apply-check.dto.ts
+  s_76f9972e6c8960::t_52dcb920252db4 95-98,346-353
+packages/@n8n/permissions/src/roles/custom-role-scopes.ee.ts
+  s_76f9972e6c8960::t_52dcb920252db4 149
+packages/modules/roles/frontend/src/instance/instanceRoleScopes.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 29,418-439,612,615-617,622-624
+packages/cli/src/mfa/__tests__/mfa.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 171,180-188
+packages/cli/src/modules/inbound-auth-core/resource-admission.ts
+  s_76f9972e6c8960::t_52dcb920252db4 62-63
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3,15-18,64,67,90,483-525
+packages/cli/test/integration/scaling/in-process-run-in-queue-mode.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-185
+packages/modules/mcp-servers/backend/src/ports/skill.port.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-88
+packages/nodes-base/nodes/MySql/test/v2/load-data.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-495
+packages/cli/src/modules/skills/testing/index.ts
+  s_76f9972e6c8960::t_52dcb920252db4 104-108
+packages/@n8n/db/src/migrations/common/1796327881234-CreateMcpServerToolCallTable.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-90
+packages/nodes-base/nodes/NextCloud/NextCloud.node.ts
+  s_76f9972e6c8960::t_52dcb920252db4 15,33-34,42,147,161-166,211,219-225,264,271,414-418,702-706,966-985,1017,1024,1035,1052,1067,1470
+packages/@n8n/db/src/repositories/role.repository.ts
+  s_76f9972e6c8960::t_52dcb920252db4 61-87,199-200,224-225,249,252,254-264,266-270,272-274,276-278,280
+packages/frontend/editor-ui/src/app/composables/useSettingsItems.ts
+  s_76f9972e6c8960::t_52dcb920252db4 106
+packages/cli/src/modules/n8n-packages/__tests__/import-package-selection.integration.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 11,19,31,42-44,48,801-1007
+packages/modules/mcp-servers/backend/src/database/entities/mcp-server-tool-call.entity.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-60
+packages/modules/promotions/frontend/src/components/PromoteSelectionDialog.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 4,6-10,29,33-142
+packages/modules/type-availability-policies/frontend/src/policy-access/TypeAccessTable.vue
+  s_76f9972e6c8960::t_52dcb920252db4 32-33,459-465,721
+packages/cli/src/modules/agents/tools/instrumented-run-guard.ts
+  s_76f9972e6c8960::t_52dcb920252db4 19-20,42
+packages/cli/test/integration/mcp-servers/mcp-server-skills.api.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-305
+packages/frontend/@n8n/design-system/src/components/N8nAnimatedHeight/index.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-3
+packages/modules/mcp-servers/backend/src/__tests__/test-utils/ports.ts
+  s_76f9972e6c8960::t_52dcb920252db4 8,21
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-tool-name.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 39-43,58-61
+packages/frontend/editor-ui/src/experiments/buildManuallyByDefault/landing.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-121
+packages/frontend/@n8n/stores/src/cloudPlan.store.ts
+  s_76f9972e6c8960::t_52dcb920252db4 49-51,53,147-158,160
+packages/modules/mcp-servers/backend/src/mcp-servers.module.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2,12-13,22,30,33-35,39,41-57,67-85,88-90,92-94,99-106
+packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts
+  s_76f9972e6c8960::t_52dcb920252db4 273
+packages/core/src/execution-engine/triggers-and-pollers.ts
+  s_76f9972e6c8960::t_52dcb920252db4 87,89-96
+packages/frontend/editor-ui/src/app/capabilities.manifest.ts
+  s_76f9972e6c8960::t_52dcb920252db4 39,247
+packages/modules/mcp-servers/backend/src/database/repositories/mcp-server.repository.ts
+  s_76f9972e6c8960::t_52dcb920252db4 10,14,16,41-44,57-65,67-72,85-106,143-160,180-230,247-251,273,275
+packages/@n8n/db/src/entities/person.ts
+  s_76f9972e6c8960::t_52dcb920252db4 52-54
+packages/core/src/execution-engine/poll-trigger-executor.ts
+  s_76f9972e6c8960::t_52dcb920252db4 100-109
+packages/modules/promotions/frontend/src/promotionResult.ts
+  s_76f9972e6c8960::t_52dcb920252db4 4,40-53,57-63,67-69,77,134-146
+packages/cli/src/modules/modules.manifest.ts
+  s_76f9972e6c8960::t_52dcb920252db4 39,48
+packages/quality/testing/janitor/src/cli.ts
+  s_76f9972e6c8960::t_52dcb920252db4 49-53,696-706,712,735,749,778,800
+packages/nodes-base/nodes/NextCloud/test/createFromText.operation.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 60,150,161
+packages/modules/mcp-servers/frontend/src/components/McpServerLogsTab.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-400
+packages/modules/promotions/frontend/src/composables/usePromotionEnvironmentRemoval.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-62
+packages/cli/src/modules/oauth-server/database/entities/oauth-refresh-token.entity.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1,44-52
+packages/nodes-base/nodes/NextCloud/test/NextCloud.node.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 8-13,203-228,495-505,507,509,511-519,521,523-527
+packages/frontend/editor-ui/src/experiments/buildManuallyByDefault/stores/buildManuallyByDefault.store.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-520
+packages/frontend/@n8n/design-system/src/utils/colorUtils.ts
+  s_76f9972e6c8960::t_52dcb920252db4 75-78
+packages/@n8n/backend-common/src/license-state.ts
+  s_76f9972e6c8960::t_52dcb920252db4 59-64
+packages/@n8n/db/src/migrations/common/1796316512521-CreateMcpServerReservedSlugTable.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-33
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/module.descriptor.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 45-60,81,137-178
+packages/quality/testing/janitor/README.md
+  s_76f9972e6c8960::t_52dcb920252db4 293-301,310-312,327-333
+packages/quality/testing/janitor/src/core/affected-packages-analyzer.ts
+  s_76f9972e6c8960::t_52dcb920252db4 217-224,226,229,231-232,235-236,238,247-248,250-253,256-257,260-278,286-301
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_76f9972e6c8960::t_52dcb920252db4 127,131,334,356
+packages/modules/type-availability-policies/frontend/src/project-policy/typeAccessSetBy.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 10-17
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-tool-calls.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-185
+packages/frontend/editor-ui/src/app/views/NodeView.vue
+  s_76f9972e6c8960::t_52dcb920252db4 137-140,183-189,248-251,357,360-374,2299-2303
+packages/modules/mcp-servers/backend/src/controllers/mcp-servers-list.controller.ts
+  s_76f9972e6c8960::t_52dcb920252db4 4,12,18
+packages/modules/promotions/frontend/src/promotions.module.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 12,21-23,28-30,144-214
+packages/nodes-base/nodes/NextCloud/__schema__/v1.2.0/folder/list.json
+  s_76f9972e6c8960::t_52dcb920252db4 1-24
+packages/cli/src/workflows/triggers/non-webhook-trigger-registrar.ts
+  s_76f9972e6c8960::t_52dcb920252db4 77-81
+packages/frontend/editor-ui/src/experiments/buildManuallyByDefault/components/AssistantButtonHighlight.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-90
+packages/cli/src/modules/oauth-server/oauth-token.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 118-121,130,202-207,219,396-400,402-403,410-417
+packages/modules/mcp-servers/frontend/src/components/RenameMcpServerDialog.vue
+  s_76f9972e6c8960::t_52dcb920252db4 2,5-6,15-19,22-23,25-28,33,37-40,43-54,56-57,59-75,78-90,94-104,109-180,187-254,263,265,268,278,280-282,284,287-394,401,407-408,410,417-419,424-431,433,436-438
+turbo.json
+  s_76f9972e6c8960::t_52dcb920252db4 105-115
+packages/@n8n/expression-runtime/README.md
+  s_76f9972e6c8960::t_52dcb920252db4 14,26,198-199
+packages/cli/src/modules/n8n-packages/engine/import-orchestrator.ts
+  s_76f9972e6c8960::t_52dcb920252db4 671-679,764-772
+packages/modules/execution-limits/backend/src/__tests__/execution-limit.check.integration.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 9-10,104-105,118-125,130-149
+packages/modules/promotions/frontend/src/components/PromotionUnresolvedSummary.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-68
+packages/@n8n/instance-ai/src/tools/custom-mcp-servers.tool.ts
+  s_76f9972e6c8960::t_52dcb920252db4 4,49-56,76,109,165-188,192,208-209,220-221,223-226,238,250,318-319,347-350,451-490,506,539,583-586,674,699-702
+packages/cli/src/modules/skills/index.ts
+  s_76f9972e6c8960::t_52dcb920252db4 42-43
+packages/modules/mcp-servers/frontend/src/composables/useMcpServerSlugField.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-157
+packages/modules/type-availability-policies/frontend/src/policy-access/policyAccessState.ts
+  s_76f9972e6c8960::t_52dcb920252db4 198-202,204-205
+packages/modules/type-availability-policies/frontend/src/instance-policy/access-dialog/TypeAccessSection.vue
+  s_76f9972e6c8960::t_52dcb920252db4 11,15,20,35
+packages/modules/mcp-servers/backend/src/utils/mcp-server-events.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2,26,31-32,52-53,57-62
+packages/cli/src/__tests__/workflow-runner.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 860-861,1510-1546
+packages/quality/testing/playwright/pages/promotion-preview-page.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-106
+packages/cli/src/modules/skills/utils/skill-content.ts
+  s_76f9972e6c8960::t_52dcb920252db4 137-153
+packages/cli/test/integration/public-api/workflows.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 381-442
+packages/cli/src/scaling/execution-stop.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 24-26,69-77
+packages/cli/src/modules/agents/tools/__tests__/instrumented-run-guard.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 11-12,15-17,27,33,37-39
+packages/modules/mcp-servers/backend/src/ports/refresh-token.port.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-2,4-7,10-15,17-18
+packages/modules/mcp-servers/backend/src/errors/mcp-server-skill-taken.error.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-7
+packages/modules/mcp-servers/backend/src/utils/mcp-server-skill-tools.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-70
+packages/cli/src/modules/instance-ai/instance-ai.adapter.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 902-903
+packages/@n8n/api-types/src/dto/mcp-server/mcp-servers-settings.dto.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-10
+packages/@n8n/telemetry/src/events/mcp.ts
+  s_76f9972e6c8960::t_52dcb920252db4 195-206
+packages/cli/test/migration/1796371555516-add-session-generation-to-user.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-139
+packages/cli/src/modules/promotions.ee/promotion-environment.resolver.ts
+  s_76f9972e6c8960::t_52dcb920252db4 79-80,82-86
+packages/cli/src/modules/oauth-server/__tests__/oauth.controller.integration.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 21,1093-1188
+packages/modules/promotions/frontend/src/index.ts
+  s_76f9972e6c8960::t_52dcb920252db4 19-21
+packages/frontend/editor-ui/src/features/shared/toolsConnection/__tests__/ToolsConnectionModal.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 98,116,318-358
+packages/modules/type-availability-policies/frontend/src/project-policy/ProjectPolicyView.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 14,16-21,26,94-101,107,114,821,828-906
+packages/frontend/editor-ui/src/features/shared/nodeCreator/views/NodeCreation.vue
+  s_76f9972e6c8960::t_52dcb920252db4 36-38,259-260,264,266-280
+packages/modules/mcp-servers/frontend/src/mcp-servers.constants.ts
+  s_76f9972e6c8960::t_52dcb920252db4 5,7
+packages/@n8n/instance-ai/src/types.ts
+  s_76f9972e6c8960::t_52dcb920252db4 36,1541,1543-1553
+packages/modules/mcp-servers/frontend/src/components/McpServerAddModal.vue
+  s_76f9972e6c8960::t_52dcb920252db4 29,48,64-65,151,161
+packages/cli/test/integration/mfa/mfa.api.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 272-353,460
+packages/modules/mcp-servers/backend/src/ports/mcp-server-adapters.ts
+  s_76f9972e6c8960::t_52dcb920252db4 5,22
+packages/modules/mcp-servers/frontend/src/components/McpServerLogsTab.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-449
+packages/modules/promotions/frontend/src/promotionProjectEnvironments.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-20
+packages/cli/src/events/__tests__/telemetry-event-relay.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 7349-7363,7426,7438,7445-7463,7517-7533
+packages/@n8n/api-types/src/schemas/instance-ai.schema.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2122,2147
+packages/modules/mcp-servers/backend/src/services/mcp-server-connection-recorder.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 49
+.agents/skills/public-api/SKILL.md
+  s_76f9972e6c8960::t_52dcb920252db4 189-194
+packages/modules/type-availability-policies/frontend/src/instance-policy/access-dialog/TypeAccessDialog.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-23
+packages/@n8n/n8n-node-codegen/src/__tests__/generate.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1,13-19
+packages/@n8n/decorators/src/pubsub/pubsub.event-map.ts
+  s_76f9972e6c8960::t_52dcb920252db4 66
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeChoicePrompt.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 9-39,115-157
+packages/cli/test/integration/mcp-servers/mcp-servers.controller.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2-9,15,18-19,27,192-209,395,400-589,608-613,623-628,631-635,689
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeChoicePrompt.vue
+  s_76f9972e6c8960::t_52dcb920252db4 6-9,53-59,61-65
+packages/modules/mcp-servers/backend/src/AGENTS.md
+  s_76f9972e6c8960::t_52dcb920252db4 9-10,73,85,95-96,123-124,138
+packages/modules/mcp-servers/frontend/src/components/McpAgentAddModal.vue
+  s_76f9972e6c8960::t_52dcb920252db4 3,148-155,409
+packages/@n8n/api-types/src/dto/mcp-server/__tests__/mcp-server.dto.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 13-17,43,45-52,363-407
+packages/modules/execution-limits/backend/src/execution-limit.check.ts
+  s_76f9972e6c8960::t_52dcb920252db4 12,85,97,119
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 16,26,45,208-213,434-438,755-759,788-792,813-817,897-903,920-925,1081,1432,1457,1581,1588-1684,1686-1728,1731,1733-1734,1743-1839,1915,1923,1940-1941,1967-1969,2005,2007,2012-2015,2063-2070,2193,2196,2199-2202,2208,2210-2220,2223-2236,2241-2265,2267-2273,2279-2309,2388,2429,2469,2471-2475,2477-2488,2490-2492,2494-2496,2498-2570,2572,2575-2598,2601-2604,2607,2609-2610,2612-2623,2625-2632,2635,2637-2642,2644,2646-2665,2667-2982,2984-2988,2991,2993-2998,3000,3005,3008,3013,3034-3035,3038,3040,3043,3050,3054-3060,3064-3088,3180,3183,3187,3189-3190,3194-3232,3251-3334,3344,3351-3352,3355-3358
+packages/@n8n/backend-services/src/pubsub/pubsub.types.ts
+  s_76f9972e6c8960::t_52dcb920252db4 95,163
+packages/nodes-base/nodes/MySql/test/v2/descriptions.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-56
+packages/@n8n/api-types/src/project-type-access.ts
+  s_76f9972e6c8960::t_52dcb920252db4 13-14
+packages/frontend/@n8n/stores/src/cloudPlan.store.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3-4,396-449
+packages/modules/type-availability-policies/frontend/src/instance-policy/access-dialog/CredentialTypeAccessDialog.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 14,17,120-124,134-137,407,421,531-533,535-540
+packages/nodes-base/utils/query-escaping.ts
+  s_76f9972e6c8960::t_52dcb920252db4 58-68
+packages/@n8n/config/test/config.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 739
+packages/frontend/@n8n/design-system/src/components/N8nAnimatedHeight/AnimatedHeight.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-138
+packages/cli/src/modules/promotions.ee/__tests__/promotion-credential-selection.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 29-66
+packages/cli/src/modules/n8n-packages/engine/__tests__/import-gates.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 205-218
+packages/modules/mcp-servers/frontend/src/views/McpServersListView.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 253
+packages/cli/src/auth/__tests__/auth.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 137-178
+packages/cli/src/modules/promotions.ee/__tests__/apply-preview.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 135-138,163-166,206-297
+packages/modules/execution-limits/backend/src/__tests__/execution-usage-cache.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 27-30
+packages/nodes-base/nodes/MySql/test/v2/runQueries.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 79-99
+packages/modules/type-availability-policies/frontend/src/policy-access/usePolicyAccess.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-213
+packages/nodes-base/nodes/NextCloud/GenericFunctions.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2,10,50-54,71-113,115,117,119-123,252-308
+packages/modules/type-availability-policies/frontend/src/project-policy/ProjectTypesTab.vue
+  s_76f9972e6c8960::t_52dcb920252db4 7,16-17
+packages/nodes-base/nodes/MySql/test/v2/transport.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 58-64
+packages/cli/test/integration/mcp-servers/mcp-servers-settings.api.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-270
+packages/modules/promotions/frontend/src/composables/usePromotionOutcome.ts
+  s_76f9972e6c8960::t_52dcb920252db4 9-14,16,37,69,91-100,104
+packages/@n8n/permissions/src/scope-information.ts
+  s_76f9972e6c8960::t_52dcb920252db4 57-60
+packages/cli/test/integration/database/repositories/role.repository.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 881-947
+packages/modules/mcp-servers/backend/src/controllers/mcp-server-tools.controller.ts
+  s_76f9972e6c8960::t_52dcb920252db4 4,10,15-25,27,41,48,52-81,85,96,111,124,137,150,162,184,197,213,228
+packages/modules/mcp-servers/frontend/src/mcp-servers.module.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 5-6,11,15,32-33,43-48,56,65-72,89-120,137-138,143-148,165-188,206-210,229,244
+packages/@n8n/permissions/src/roles/__tests__/mcp-server-scope.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 9,18-19,25,27,32,34,73
+packages/@n8n/backend-common/src/types.ts
+  s_76f9972e6c8960::t_52dcb920252db4 17-19
+packages/@n8n/config/src/configs/__tests__/expression-engine.config.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 17-18,46-48,52,56,64,70,73
+packages/frontend/editor-ui/src/features/ai/instanceAi/module.descriptor.ts
+  s_76f9972e6c8960::t_52dcb920252db4 31-33,211-215
+packages/cli/src/modules/mcp/tools/skills/skill-codec.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-206
+packages/cli/src/commands/mfa/disable.ts
+  s_76f9972e6c8960::t_52dcb920252db4 45
+packages/modules/roles/frontend/src/instance/InstanceRoleView.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 222-230
+packages/frontend/editor-ui/src/experiments/buildManuallyByDefault/components/EmptyCanvasComposer.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-397
+packages/nodes-base/nodes/MySql/test/v2/mysql.integration.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3,5-15,18,20,63,68,74-78,301-766
+packages/modules/mcp-servers/backend/src/database/repositories/mcp-server-tool.repository.ts
+  s_76f9972e6c8960::t_52dcb920252db4 35-42,100-111,159-173
+packages/modules/mcp-servers/frontend/src/components/CreateMcpServerDialog.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 131
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 13,16-22,183-271
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-connection-recorder.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 11,54-59,75-80,88-93
+packages/cli/src/modules/mcp-servers/refresh-token.adapter.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3,6,13-20,23-24,27-30
+packages/cli/src/modules/type-availability-policies/__tests__/policy-evaluator.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 4,482-539
+packages/frontend/@n8n/design-system/src/components/N8nAnimatedHeight/AnimatedHeight.stories.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-60
+packages/cli/test/integration/commands/mfa/disable.cmd.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-155
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.adapter.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1981,2069,10799
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-262
+packages/modules/promotions/frontend/src/promotionReviewChanges.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-21
+packages/modules/promotions/frontend/src/composables/usePromotionPreviewLabels.ts
+  s_76f9972e6c8960::t_52dcb920252db4 6,26-35,70-74,78,96-109,117-120,142,151
+packages/modules/roles/frontend/src/instance/components/ScopeGroupSelector.vue
+  s_76f9972e6c8960::t_52dcb920252db4 16,38
+packages/cli/src/modules/skills/services/skill.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 63-64,456-466,468,480-485,517-668,672,680,1471-1473
+packages/core/src/execution-engine/__tests__/poll-trigger-executor.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 188-201
+packages/frontend/editor-ui/src/experiments/customMcpServers/customMcpServersEnabled.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-33
+packages/modules/mcp-servers/frontend/src/components/McpServerSkillDialog.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-232
+packages/modules/mcp-servers/frontend/src/components/McpServerLogsFilter.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-30
+packages/modules/mcp-servers/frontend/src/components/McpServerToolDialog.vue
+  s_76f9972e6c8960::t_52dcb920252db4 3,326-330
+packages/modules/execution-limits/backend/src/execution-limits.types.ts
+  s_76f9972e6c8960::t_52dcb920252db4 17-22,39
+packages/@n8n/backend-services/src/services/__tests__/role.service.customRoles.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 4,9-10,24-25,35-36,41-43,58,61,262-488
+packages/cli/src/modules/mcp/tools/execute-workflow.tool.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1,12,19,44,325,497,524,546-553
+packages/cli/src/modules/mcp/tools/skills/skill-extension.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 8,14,16-30,35,40,48-57,60-61,70,79-82,95,100,102-106
+packages/cli/test/migration/1796373669700-track-oauth-refresh-token-rotation.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-236
+packages/modules/type-availability-policies/frontend/src/instance-policy/instance-policy.store.ts
+  s_76f9972e6c8960::t_52dcb920252db4 5,9-10,25,28-31,84-89,98-99,115
+packages/modules/type-availability-policies/frontend/src/policy-access/typeAccessScope.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-28
+packages/nodes-base/nodes/NextCloud/test/update.operation.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-726
+packages/modules/mcp-servers/backend/src/services/mcp-server-share.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 51,53
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 254,488,914,3731-3798,3821,4066,4131
+packages/modules/mcp-servers/frontend/src/views/McpServerView.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 13,24-25,153-158,314,325-328,417,422,425-433,645-1135
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-skill-tools.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-106
+packages/nodes-base/nodes/MySql/v2/helpers/utils.ts
+  s_76f9972e6c8960::t_52dcb920252db4 43-45,47,62-69
+packages/nodes-base/nodes/NextCloud/actions/file/update.operation.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-329
+packages/@n8n/db/src/repositories/__tests__/person.repository.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 139-173,179-190
+packages/modules/mcp-servers/backend/src/__tests__/custom-mcp-servers-gate.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-69
+packages/@n8n/api-types/src/dto/workflows/list-workflows-query.dto.ts
+  s_76f9972e6c8960::t_52dcb920252db4 5,14
+packages/@n8n/api-types/src/dto/mcp-server/list-mcp-server-tool-calls.dto.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-31
+packages/frontend/editor-ui/src/app/constants/experiments.ts
+  s_76f9972e6c8960::t_52dcb920252db4 273-303
+packages/modules/type-availability-policies/frontend/src/project-policy/ProjectPolicyView.vue
+  s_76f9972e6c8960::t_52dcb920252db4 7,91-95,282-292
+packages/modules/inbox/frontend/src/promotions/PromotionReviewDetail.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 49-50,55-56,398-484
+packages/nodes-base/nodes/MySql/v2/helpers/load-data.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-250
+packages/modules/promotions/frontend/src/promotionOperation.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 14,22,191,233-238,241-242,245-256,259-260,262-264,269,279-319,344
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-apply-check.dto.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 62-65,67-68,72-75
+packages/@n8n/db/src/repositories/person.repository.ts
+  s_76f9972e6c8960::t_52dcb920252db4 206-219,221-230
+packages/cli/src/modules/promotions.ee/__tests__/apply-preview.credentials.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-81
+packages/modules/mcp-servers/backend/src/testing/index.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3-7,15,18,58-73,136-151,153,159-164
+packages/modules/mcp-servers/backend/src/__tests__/mcp-servers-settings.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-160
+packages/frontend/editor-ui/src/features/shared/toolsConnection/ToolsConnectionModal.vue
+  s_76f9972e6c8960::t_52dcb920252db4 50-54,98,261-266
+packages/cli/src/modules/inbound-auth-core/__tests__/public-api-oauth.strategy.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 194
+packages/modules/mcp-servers/backend/src/database/repositories/mcp-server-connection.repository.ts
+  s_76f9972e6c8960::t_52dcb920252db4 12,46-47,51,57-79,111-121,155-159
+packages/cli/src/workflow-runner.ts
+  s_76f9972e6c8960::t_52dcb920252db4 115-116,118-122,598,600,625,628
+packages/quality/testing/playwright/pages/instance-policy-page.ts
+  s_76f9972e6c8960::t_52dcb920252db4 66-71,75,79-86
+packages/quality/testing/janitor/src/core/global-triggers.ts
+  s_76f9972e6c8960::t_52dcb920252db4 17-19,35-36
+packages/modules/mcp-servers/backend/src/services/mcp-servers.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 10,15,50,55,74,110,112-124,126-169,184-193
+packages/modules/mcp-servers/frontend/src/views/McpServerView.vue
+  s_76f9972e6c8960::t_52dcb920252db4 30,34-39,42,104,108-123,139,144-146,197-199,210,307-312,314,327,330,334,336-341,344-350,352-368,554,563,569-571,573-575
+packages/@n8n/backend-services/src/credentials/__tests__/credential-connection-cleanup-proxy.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-40
+packages/nodes-base/nodes/NextCloud/actions/folder/search.operation.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-260
+packages/modules/mcp-servers/frontend/src/__tests__/mcp-servers.api.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 5,10,12-13,35-54,120-155
+packages/modules/type-availability-policies/frontend/src/type-availability-policies.api.ts
+  s_76f9972e6c8960::t_52dcb920252db4 165-166,170
+packages/cli/src/modules/promotions.ee/promotion-credential-selection.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 64-80
+packages/modules/mcp-servers/frontend/src/mcp-servers.api.ts
+  s_76f9972e6c8960::t_52dcb920252db4 6,14,16-19,27,66,68-71,247-276,377-424
+packages/cli/src/workflows/callable/callable-workflow-runner.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-2,6,8,11-12,21,25-26,31-44,47-48,53,68-73,84-87,93,98,114-115,158-161,164-172,186,190,196-198,213-216,220,228-234,237-264,267-275,280,282,285-290,298-302,304-337,384-385,390-398,400,426-427,443-445,453,493-509,514-515,526-530
+packages/modules/promotions/frontend/src/composables/usePromotionUnresolvedSummary.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-125
+packages/@n8n/api-types/src/mcp-triggers.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3,15-40
+packages/@n8n/db/src/entities/__tests__/user.entity.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 84,247
+packages/modules/mcp-servers/frontend/src/components/McpServerToolInputsSection.vue
+  s_76f9972e6c8960::t_52dcb920252db4 191-199,450
+packages/modules/promotions/frontend/src/components/preview/PromotionWorkflowLinks.vue
+  s_76f9972e6c8960::t_52dcb920252db4 12-13,35-46,51
+packages/cli/src/modules/n8n-packages/entities/credential/credential-importer.ts
+  s_76f9972e6c8960::t_52dcb920252db4 24,42,86,88-95,98,102-104,108-201
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2504-2538,4533-4603,4975-5008
+packages/modules/execution-limits/backend/src/__tests__/execution-limits-snapshot.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 23,26,133-136,230
+packages/modules/mcp-servers/frontend/src/components/McpServerContentsTab.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 4,22,33-34,55,88-93,129-130,132-133,320-324,362,382,384,399-402,727,731,1032-1054,1078-1086,1311-1344,2335,2344-2704,3077-3094
+packages/quality/testing/playwright/tests/e2e/projects/folders-basic.spec.ts
+  s_76f9972e6c8960::t_52dcb920252db4 127-128
+packages/nodes-base/nodes/MySql/v2/actions/database/insert.operation.ts
+  s_76f9972e6c8960::t_52dcb920252db4 12,19,127,136,140,155-157,175,191-200
+packages/@n8n/backend-services/src/index.ts
+  s_76f9972e6c8960::t_52dcb920252db4 29-31
+packages/quality/testing/playwright/pages/n8nPage.ts
+  s_76f9972e6c8960::t_52dcb920252db4 39,107,200
+packages/core/src/execution-engine/index.ts
+  s_76f9972e6c8960::t_52dcb920252db4 98-99
+packages/modules/type-availability-policies/frontend/src/policy-access/useTypeAccessScope.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-35
+packages/modules/type-availability-policies/frontend/src/project-policy/useProjectTypeAccess.ts
+  s_76f9972e6c8960::t_52dcb920252db4 11,16-19,24-33,38,43,46,53,55,58
+packages/cli/src/services/project.service.ee.ts
+  s_76f9972e6c8960::t_52dcb920252db4 4,53,121-122,206,211,254-262,421-439
+packages/@n8n/db/src/entities/user.ts
+  s_76f9972e6c8960::t_52dcb920252db4 24,78,91-92
+packages/frontend/editor-ui/src/app/router.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 9-13,17,28,32-34,370,380,395,400,403,410,413,418,421,424,426-490
+packages/modules/execution-limits/backend/src/__tests__/execution-limit.check.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 40-44,122-123,135-150,159
+packages/cli/src/modules/instance-ai/instance-ai-custom-mcp-servers.adapter.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2,6,45,50,132,192-218
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.vue
+  s_76f9972e6c8960::t_52dcb920252db4 2,16,37-38,44,63-64,68,127-130,256-275
+packages/cli/src/modules/mcp-servers/workflow-tool.adapter.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2-5,30-33,127-129,142-145,199-205,232-235
+packages/@n8n/db/src/repositories/__tests__/role.repository.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2-3,8,13-14,20-21,25-28,139-331
+OWNERS
+  s_76f9972e6c8960::t_52dcb920252db4 128,132,134,137,147,149,156,162-163,168,171,174,178-179,187,190,197,202,355,466
+packages/cli/src/modules/instance-ai/__tests__/instance-ai-custom-mcp-servers.adapter.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 4,18,39,55,256-261,314-364
+packages/frontend/@n8n/stores/src/constants.ts
+  s_76f9972e6c8960::t_52dcb920252db4 61-63
+packages/cli/src/modules/mcp-servers/__tests__/refresh-token.adapter.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 21,27,32-37,40,42,44,46-49,59
+packages/cli/src/workflows/workflow-finder.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 28,453,494
+packages/modules/promotions/frontend/src/__tests__/bindings.fixtures.ts
+  s_76f9972e6c8960::t_52dcb920252db4 7,106,108-117
+packages/nodes-base/nodes/NextCloud/actions/file/createFromText.operation.ts
+  s_76f9972e6c8960::t_52dcb920252db4 8,12,181,189,193,201,205
+packages/modules/type-availability-policies/frontend/src/instance-policy/CredentialTypesTab.vue
+  s_76f9972e6c8960::t_52dcb920252db4 7,15-16
+packages/cli/src/services/__tests__/user.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 131,138-146,157
+packages/cli/src/modules/n8n-packages/entities/credential/credential-export-policy.ts
+  s_76f9972e6c8960::t_52dcb920252db4 58-62
+packages/cli/src/workflows/callable/__tests__/callable-workflow-runner.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-2,9-16,20,24-25,127,135-139,147-150,152-162,306,591,778-1284
+packages/nodes-base/nodes/Google/BusinessProfile/ReviewDescription.ts
+  s_76f9972e6c8960::t_52dcb920252db4 8,32,48,82
+packages/modules/promotions/frontend/src/components/PromotionMissingDependencyList.vue
+  s_76f9972e6c8960::t_52dcb920252db4 13-15,17,27,37-45,66
+packages/modules/mcp-servers/frontend/src/mcp-servers.permissions.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3,6,10-15
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_76f9972e6c8960::t_52dcb920252db4 66-73,210,2610,2614,2639,2699,2702,2711,2713-2714,2716-2724,2726,2761,2781,2821,2837,2849,2863-2864,2869-2889,2917-2956,3594,3602,5698-5699,5786-5803,7710-7715,7848,10224,10249-10252,12469,12523,12621,12636-12644,12647,12722,12736-12740,12755,12765-12767
+packages/cli/src/modules/type-availability-policies/__tests__/type-availability-policy.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2650,2655,2672,2677-2698,2711,2728,2748,2756,2866
+packages/modules/mcp-servers/backend/src/index.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3,45-51
+packages/@n8n/api-types/src/dto/workflows/__tests__/list-workflows-query.dto.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 13,17-30
+packages/cli/test/integration/mcp-servers/mcp-server-node-tool-runtime.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 12,17,228-239,289-334,374-391
+packages/modules/type-availability-policies/frontend/src/instance-policy/access-dialog/useRelatedTypeIndex.ts
+  s_76f9972e6c8960::t_52dcb920252db4 15-16,44,53,65,67
+packages/modules/type-availability-policies/frontend/src/instance-policy/NodeTypesTab.vue
+  s_76f9972e6c8960::t_52dcb920252db4 9,18-19
+packages/cli/src/modules/inbound-auth-core/__tests__/resource-admission.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 208,212-220
+packages/cli/src/modules/oauth-server/__tests__/oauth-grant.service.integration.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 171
+packages/@n8n/api-types/src/dto/mcp-server/mcp-server-skill-candidates-query.dto.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-8
+packages/modules/promotions/frontend/src/promotionsSettings.utils.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 6,109-118
+packages/cli/src/modules/mcp-servers/__tests__/workflow-tool.adapter.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1,55-57,201,207-209,220,228-231,245,505-581
+packages/nodes-base/nodes/Google/BusinessProfile/test/workflow/tokenRefresh.workflow.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-213
+packages/quality/testing/playwright/services/promotions-api-helper.ts
+  s_76f9972e6c8960::t_52dcb920252db4 7-8,10,48-59,88-93
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-conflict-policy.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 407-430
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.vue
+  s_76f9972e6c8960::t_52dcb920252db4 2,6,18,22,24,51-54,56,59-79,84-85,89-111,153-154,169-190,197-202,207-213,246-249,257-276,304-308,328-332
+packages/modules/mcp-servers/backend/src/utils/mcp-server-tool-draft.ts
+  s_76f9972e6c8960::t_52dcb920252db4 19-23,65-74,113,144-153,161-163
+packages/cli/test/integration/mcp-servers/mcp-server-runtime.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 22,31,34-36,40,45,50,52,55,263,289,293-305,332-342,361-368,385-416,429-437,491-504,509-652,659,737-747,812-819,838-845,869-878,913-917,995-1002,1448-1925
+packages/modules/type-availability-policies/frontend/src/__tests__/mocks.ts
+  s_76f9972e6c8960::t_52dcb920252db4 59-64
+packages/modules/promotions/frontend/src/__tests__/missingDependencies.fixtures.ts
+  s_76f9972e6c8960::t_52dcb920252db4 60,68,83,93,97-106,133,143
+packages/modules/roles/frontend/src/instance/instanceRoleScopes.ts
+  s_76f9972e6c8960::t_52dcb920252db4 157-161,424-426,428,510-528,531,543
+packages/cli/src/workflows/triggers/__tests__/trigger-execution-context.factory.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 641,660-668,679,682-710,1208-1221
+packages/modules/mcp-servers/backend/src/__tests__/mcp-servers.module.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-2,7,13,17,22,24,27,34,38-47,51-52,59-60,64-77
+packages/cli/test/migration/1796327881234-create-mcp-server-tool-call-table.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-220
+packages/nodes-base/nodes/NextCloud/__schema__/v1.2.0/file/download.json
+  s_76f9972e6c8960::t_52dcb920252db4 1-24
+packages/modules/type-availability-policies/frontend/src/policy-access/useTypeAccessChanges.ts
+  s_76f9972e6c8960::t_52dcb920252db4 9-14,17-26,39-40
+packages/cli/src/mfa/mfa.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 136,138
+packages/cli/src/modules/agents/tools/workflow-tool-factory.ts
+  s_76f9972e6c8960::t_52dcb920252db4 412-413
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-agent-tools.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 42,59
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsRow.vue
+  s_76f9972e6c8960::t_52dcb920252db4 5,15,47-54
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 15-17,110-126,431-535
+packages/@n8n/db/src/migrations/common/1796371555516-AddSessionGenerationToUser.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-34
+packages/cli/src/modules/n8n-packages/engine/import-gates.ts
+  s_76f9972e6c8960::t_52dcb920252db4 180-181,186-188
+packages/modules/type-availability-policies/frontend/src/project-policy/useProjectTypeAccess.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 8,10,12,39-43,45,48,55-63,76-78,122,133-135,143-171
+packages/modules/type-availability-policies/frontend/src/project-policy/project-policy.store.ts
+  s_76f9972e6c8960::t_52dcb920252db4 13,44,104-115,129
+packages/@n8n/backend-common/src/__tests__/license-state.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 30-64
+packages/modules/promotions/frontend/src/composables/usePromotionOperation.ts
+  s_76f9972e6c8960::t_52dcb920252db4 30-31,39-44,65-81,93,98-99,116,119-124,187-193,202,204-208,235-236,239,256-257,260
+.github/test-metrics/e2e-impact-map.json
+  s_76f9972e6c8960::t_52dcb920252db4 1
+packages/cli/src/modules/mcp/__tests__/execute-workflow.tool.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 682,867-902
+packages/cli/src/modules/mcp/__tests__/skill-extension.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 23,136-138,177-179
+packages/cli/src/modules/promotions.ee/database/repositories/promotion-environment.repository.ts
+  s_76f9972e6c8960::t_52dcb920252db4 56-60,62,95-96
+packages/nodes-base/nodes/Google/BusinessProfile/PostDescription.ts
+  s_76f9972e6c8960::t_52dcb920252db4 10,45,61,96
+packages/nodes-base/nodes/NextCloud/test/search.operation.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-496
+packages/modules/promotions/frontend/src/composables/usePromotionOperation.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 5-6,8-13,16,28-29,32-33,44,46,50,55-70,74,88,99-221
+packages/frontend/@n8n/stores/src/settings.store.ts
+  s_76f9972e6c8960::t_52dcb920252db4 151-161,626
+packages/cli/src/auth/auth.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 636,641-644
+packages/frontend/editor-ui/src/experiments/buildManuallyByDefault/stores/buildManuallyByDefault.store.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-228
+packages/modules/mcp-servers/frontend/src/composables/useMcpServerToolCalls.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-87
+packages/modules/type-availability-policies/frontend/src/policy-access/useTypeAccessDetails.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-149
+packages/@n8n/backend-services/src/services/role.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 20,40,62-63,181-182,208-225,283-324
+packages/frontend/editor-ui/src/app/componentSlots.manifest.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2-5,39
+packages/modules/promotions/frontend/src/components/review/PromotionReviewIssues.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-285
+packages/frontend/@n8n/design-system/src/components/index.ts
+  s_76f9972e6c8960::t_52dcb920252db4 230
+packages/@n8n/permissions/src/roles/scopes/global-scopes.ee.ts
+  s_76f9972e6c8960::t_52dcb920252db4 15
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-importer.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 96,865,1255-1481
+packages/@n8n/api-types/src/frontend-settings.ts
+  s_76f9972e6c8960::t_52dcb920252db4 368-375
+.github/scripts/workflow-validation.test.mjs
+  s_76f9972e6c8960::t_52dcb920252db4 322
+packages/@n8n/instance-ai/src/tools/__tests__/custom-mcp-servers.tool.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 41-49,70-72,147,180,278,538-644
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-skills.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-323
+packages/modules/mcp-servers/backend/src/controllers/mcp-servers.controller.ts
+  s_76f9972e6c8960::t_52dcb920252db4 20,34,40,47,58,62-74,79,92-96,102
+packages/modules/promotions/frontend/src/components/review/PromotionReviewChanges.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 7-10,57-66,85
+packages/@n8n/api-types/src/dto/index.ts
+  s_76f9972e6c8960::t_52dcb920252db4 14-15,24-30
+packages/nodes-base/nodes/MySql/__schema__/v2.5.0/database/insert.options.useLoadData-true.json
+  s_76f9972e6c8960::t_52dcb920252db4 1-26
+packages/modules/mcp-servers/backend/src/controllers/mcp-server-tool-calls.controller.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-24
+packages/cli/src/modules/mcp-servers/skill.adapter.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-147
+packages/modules/mcp-servers/frontend/src/components/McpServerLogsFilter.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-271
+packages/frontend/@n8n/design-system/src/utils/colorUtils.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 43-44,48-49,66-70,84-87
+packages/modules/mcp-servers/backend/src/__tests__/controller-access-scopes.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 4-6,9,60-87
+packages/nodes-base/nodes/MySql/__schema__/v2.5.0/database/insert.json
+  s_76f9972e6c8960::t_52dcb920252db4 2-8
+packages/cli/src/workflows/triggers/__tests__/workflow-trigger-activator.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 20,59,69-73,81,367-405,1341-1342,1378,1381,1419-1424,1426-1469,1493,1495,1497,1500,1504-1508,1510-1529,1535-1615,1617-1723
+packages/cli/src/modules/dynamic-credentials.ee/services/__tests__/credential-connection-status.service.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3,7,157-177
+packages/@n8n/n8n-node-codegen/src/cli.ts
+  s_76f9972e6c8960::t_52dcb920252db4 5-6,44-53
+packages/cli/test/integration/mcp-servers/mcp-server-skills-runtime.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-518
+packages/modules/promotions/frontend/src/_settings-subpage.scss
+  s_76f9972e6c8960::t_52dcb920252db4 1-29
+packages/modules/promotions/frontend/src/components/PromotionMissingDependencyList.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 37-38,40-44,53-54,65,67,73,85
+packages/cli/src/modules/promotions.ee/promotion-settings.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 9,22,62,91-108,138-147
+packages/modules/type-availability-policies/frontend/src/instance-policy/useInstanceTypeAccess.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3,6,12-15,17-37,40-45,50,52,55
+packages/core/src/execution-engine/__tests__/active-workflow-triggers.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 8,24,169,251,1170,1189-1504
+packages/cli/src/workflows/triggers/workflow-trigger-activator.ts
+  s_76f9972e6c8960::t_52dcb920252db4 6,12,31,45,104-106,171,358-360,896-903,911,1021-1022,1031,1039,1042-1054,1057-1079,1081,1083-1085,1087,1089-1090,1092,1096-1168
+packages/modules/mcp-servers/frontend/src/components/McpWorkflowAddModal.vue
+  s_76f9972e6c8960::t_52dcb920252db4 3,167-173,520
+packages/@n8n/permissions/src/constants.ee.ts
+  s_76f9972e6c8960::t_52dcb920252db4 120-121
+packages/modules/mcp-servers/backend/src/services/mcp-server-tools.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 2,4,9,39,46,72-75,139,169-186,236,248,255-259,266-374,382-391,406-419,596,623,639,644,785-789,865-867,967
+packages/modules/type-availability-policies/frontend/src/instance-policy/useInstancePolicy.ts
+  s_76f9972e6c8960::t_52dcb920252db4 8
+packages/modules/mcp-servers/frontend/src/composables/useMcpServerUrl.ts
+  s_76f9972e6c8960::t_52dcb920252db4 9
+packages/modules/roles/frontend/src/instance/components/ScopeGroupSelector.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 47-76
+packages/frontend/editor-ui/src/experiments/customMcpServers/customMcpServersEnabled.ts
+  s_76f9972e6c8960::t_52dcb920252db4 3,5-6,9-16
+packages/modules/type-availability-policies/frontend/src/instance-policy/instance-policy.store.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 357-387
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsTable.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-188
+packages/cli/src/modules/n8n-packages/engine/project-package-importer.ts
+  s_76f9972e6c8960::t_52dcb920252db4 8,176-181,221,426,475,539-570
+packages/modules/inbox/frontend/src/promotions/PromotionReviewDetail.vue
+  s_76f9972e6c8960::t_52dcb920252db4 51-57,60-68,76-79,81-84,268,304-305,344-345
+packages/modules/type-availability-policies/frontend/src/instance-policy/access-dialog/NodeTypeAccessDialog.vue
+  s_76f9972e6c8960::t_52dcb920252db4 3,21,23,32,79,90,95,104,136,146
+packages/modules/mcp-servers/frontend/src/components/McpServerSlugField.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-105
+packages/frontend/editor-ui/src/experiments/buildManuallyByDefault/components/AssistantButtonHighlight.vue
+  s_76f9972e6c8960::t_52dcb920252db4 1-149
+packages/cli/src/workflows/callable/callable-workflow-input.ts
+  s_76f9972e6c8960::t_52dcb920252db4 103
+packages/@n8n/backend-services/src/credentials/credential-connection-cleanup-proxy.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-29
+packages/cli/test/integration/database/repositories/person.repository.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 122-167
+packages/@n8n/telemetry/src/events/instance-ai.ts
+  s_76f9972e6c8960::t_52dcb920252db4 274-282,1214-1257
+packages/cli/src/events/relays/telemetry.event-relay.ts
+  s_76f9972e6c8960::t_52dcb920252db4 439,443,662-677,700,708,717,726,732-742
+packages/cli/src/modules/type-availability-policies/README.md
+  s_76f9972e6c8960::t_52dcb920252db4 343-351
+packages/modules/promotions/frontend/src/components/review/PromotionReviewChanges.vue
+  s_76f9972e6c8960::t_52dcb920252db4 9,23,54,56,58,61-62,69-73,83-87
+packages/modules/type-availability-policies/frontend/src/__tests__/table.ts
+  s_76f9972e6c8960::t_52dcb920252db4 17-28
+packages/modules/mcp-servers/backend/src/services/mcp-servers-settings.service.ts
+  s_76f9972e6c8960::t_52dcb920252db4 1-61
+packages/@n8n/api-types/src/dto/promotions/promotion-environment.dto.ts
+  s_76f9972e6c8960::t_52dcb920252db4 197-200
+packages/@n8n/api-types/src/dto/workflows/workflow-public.openapi.ts
+  s_76f9972e6c8960::t_52dcb920252db4 336-340
+packages/cli/test/integration/shared/types.ts
+  s_76f9972e6c8960::t_52dcb920252db4 97
+packages/modules/type-availability-policies/frontend/src/project-policy/project-policy.store.test.ts
+  s_76f9972e6c8960::t_52dcb920252db4 7-8,35-42,53,189-253
+packages/modules/promotions/frontend/src/promotions.module.ts
+  s_76f9972e6c8960::t_52dcb920252db4 14-16,24-25,33-38,150-178
+packages/modules/promotions/frontend/src/promotions.constants.ts
+  s_76f9972e6c8960::t_52dcb920252db4 6-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "3713556e9c65f323a93b82919d0ddb1fe1c8a5ca",
+  "prompts": {},
+  "sessions": {
+    "s_76f9972e6c8960": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc671afd-ec5b-4ea2-96ad-3a2c517bd492",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

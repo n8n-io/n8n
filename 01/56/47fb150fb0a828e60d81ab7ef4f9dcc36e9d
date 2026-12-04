@@ -1,0 +1,36 @@
+packages/cli/src/modules/skills/database/entities/skill-version.entity.ts
+  s_49b08ab387b87a::t_6ed6ded6cd33cb 10-13,21-22,65
+packages/@n8n/db/src/migrations/common/1796297763314-AddSkillVersionTransferMetadata.ts
+  s_49b08ab387b87a::t_6ed6ded6cd33cb 4,13-15,22,27-28
+packages/cli/src/modules/skills/database/repositories/skill.repository.ts
+  s_49b08ab387b87a::t_9d79bd76445288 14
+  s_49b08ab387b87a::t_074f885e5a73a5 531-542
+packages/cli/src/modules/skills/utils/skill-snapshot-import.ts
+  s_49b08ab387b87a::t_074f885e5a73a5 114,127
+docs/generated/postgres-schema/public.skill_version.md
+  ai_agent 20,45
+packages/cli/test/migration/1796297763314-add-skill-version-transfer-metadata.test.ts
+  s_49b08ab387b87a::t_6ed6ded6cd33cb 135-143,175,189-204,214-220,236
+packages/cli/src/modules/skills/__tests__/integration/skill-snapshot-import.integration.test.ts
+  s_49b08ab387b87a::t_074f885e5a73a5 133,143
+packages/cli/src/modules/skills/__tests__/skill-snapshot-import.test.ts
+  s_49b08ab387b87a::t_074f885e5a73a5 69
+docs/generated/sqlite-schema/skill_version.md
+  ai_agent 48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "015647fb150fb0a828e60d81ab7ef4f9dcc36e9d",
+  "prompts": {},
+  "sessions": {
+    "s_49b08ab387b87a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b9c-536c-7932-8993-3224953becbe",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

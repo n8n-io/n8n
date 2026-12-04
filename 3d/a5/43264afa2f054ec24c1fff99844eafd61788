@@ -1,0 +1,29 @@
+packages/@n8n/nodes-langchain/utils/custom-model-endpoint/error-handling.ts
+  s_b2c8dff9da12f0::t_6c2cfe70e3f7bd 439
+  s_b2c8dff9da12f0::t_98fb7f514d9be3 148-149
+  s_b2c8dff9da12f0::t_accb810e718eda 164-167
+packages/@n8n/nodes-langchain/nodes/vendors/CustomModelEndpoint/test/outputSchemas.test.ts
+  s_b2c8dff9da12f0::t_8c2249b489199a 1-29
+packages/@n8n/nodes-langchain/utils/custom-model-endpoint/error-handling.test.ts
+  s_b2c8dff9da12f0::t_aa8da3576c4bdc 1123-1137
+packages/@n8n/nodes-langchain/nodes/vendors/CustomModelEndpoint/__schema__/v1.0.0/output.json
+  s_b2c8dff9da12f0::t_a777b9dcdb36b7 1-35
+packages/@n8n/nodes-langchain/nodes/vendors/CustomModelEndpoint/__schema__/v1.0.0/output.apiFormat-responses.json
+  s_b2c8dff9da12f0::t_229559d7800ce4 1-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3da543264afa2f054ec24c1fff99844eafd61788",
+  "prompts": {},
+  "sessions": {
+    "s_b2c8dff9da12f0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3daee663-6a84-4afa-ac29-c0d42efb43a9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ilfat Mindubaev <ilfat.mindubaev@n8n.io>"
+    }
+  }
+}

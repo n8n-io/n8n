@@ -1,0 +1,45 @@
+turbo.json
+  s_f5b6971a0ab7f6::t_d5f5e86e3fcecb 110-114
+  s_f5b6971a0ab7f6::t_9be6d2ea1ab4ee 105-109,115
+.github/scripts/quality/check-pr-size.mjs
+  s_f5b6971a0ab7f6::t_ce9bc7916deffb 15,35-60,97
+.github/scripts/quality/check-pr-size.test.mjs
+  s_f5b6971a0ab7f6::t_ce9bc7916deffb 1,6,9-16,18-19,22-24,31-115
+packages/@n8n/n8n-node-codegen/README.md
+  s_f5b6971a0ab7f6::t_e96fe847275dbd 220-224
+.github/WORKFLOWS.md
+  s_f5b6971a0ab7f6::t_d9da989f98a463 343
+  s_f5b6971a0ab7f6::t_7cdf1557d500ea 333
+.agents/skills/public-api/SKILL.md
+  s_f5b6971a0ab7f6::t_8b7cae390aea55 189-194
+.github/workflows/ci-pr-quality.yml
+  s_f5b6971a0ab7f6::t_4ceedc5886e966 97-98
+  s_f5b6971a0ab7f6::t_00e9ed4348aaca 121-125
+  s_f5b6971a0ab7f6::t_c383afba0a773d 106
+  s_f5b6971a0ab7f6::t_8fa19c2f335c09 21-22
+  s_f5b6971a0ab7f6::t_958f7626c215ab 135,142
+  s_f5b6971a0ab7f6::t_9e7df254e0ad8e 168-183
+packages/@n8n/n8n-node-codegen/src/check.ts
+  s_f5b6971a0ab7f6::t_e782ef5069e5fa 1,3,5,7-8,10-16,18-20,22-30
+packages/@n8n/n8n-node-codegen/src/cli.ts
+  s_f5b6971a0ab7f6::t_91fb6c242e51a1 5-6,15-22,27,31-32,34,44-53
+packages/@n8n/n8n-node-codegen/src/__tests__/generate.test.ts
+  s_f5b6971a0ab7f6::t_9345f86626c615 13-20
+  s_f5b6971a0ab7f6::t_751df3d40ae80b 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "76b5f05762612d0b20586ef0e1c164d4c4c813b7",
+  "prompts": {},
+  "sessions": {
+    "s_f5b6971a0ab7f6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "34345f33-68d5-4c0e-9308-7e63f21dd4db",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}

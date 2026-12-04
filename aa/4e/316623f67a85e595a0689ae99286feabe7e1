@@ -1,0 +1,39 @@
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  s_664fd464efa02a::t_e48fa00776145e 366-378,382,550-563,672
+packages/modules/promotions/frontend/src/promotionPreview.selection.test.ts
+  s_664fd464efa02a::t_e48fa00776145e 1,198-225
+packages/modules/promotions/frontend/src/promotionOperation.ts
+  s_664fd464efa02a::t_e48fa00776145e 75,172-180,183-185,195,221-224,227-229
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_664fd464efa02a::t_e48fa00776145e 947,1010,1026,1275-1300,2242,2285
+packages/modules/promotions/frontend/src/promotionOperation.test.ts
+  s_664fd464efa02a::t_e48fa00776145e 210-233
+packages/modules/promotions/frontend/src/composables/usePromotionOperation.ts
+  s_664fd464efa02a::t_e48fa00776145e 188
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_664fd464efa02a::t_e48fa00776145e 12293-12294,12397
+packages/modules/promotions/frontend/src/composables/usePromotionBindings.ts
+  s_664fd464efa02a::t_e48fa00776145e 76-80
+packages/modules/promotions/frontend/src/composables/usePromotionBindings.test.ts
+  s_664fd464efa02a::t_e48fa00776145e 108-115
+packages/modules/promotions/frontend/src/composables/usePromotionPreviewLabels.ts
+  s_664fd464efa02a::t_e48fa00776145e 103-106,109-111
+packages/modules/promotions/frontend/src/promotionPreview.selection.ts
+  s_664fd464efa02a::t_e48fa00776145e 195-198,200-204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "aa4e316623f67a85e595a0689ae99286feabe7e1",
+  "prompts": {},
+  "sessions": {
+    "s_664fd464efa02a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ee5f7d67-648a-442a-b5b1-3de057d84bd1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

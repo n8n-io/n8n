@@ -1,0 +1,18 @@
+packages/frontend/@n8n/design-system-docs/src/components/docs/Nav.astro
+  h_f8b427917eda26 5,42-44,47,64,132,136-157
+packages/frontend/@n8n/design-system-docs/src/layouts/Layout.astro
+  h_f8b427917eda26 38
+packages/frontend/@n8n/design-system-docs/src/styles/docs.css
+  h_f8b427917eda26 36,44,51-57,65,67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "11f410b80298719f96c99b61f245e6f01dd88c70",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

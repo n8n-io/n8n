@@ -1,0 +1,1920 @@
+packages/@n8n/expression-runtime/src/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 51-54
+packages/@n8n/utils/src/search/prefix-search.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-27
+packages/cli/src/modules/agents/__tests__/agent-task-cancellation.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 10,81-82,96,101,408-422
+packages/@n8n/instance-ai/src/stream/__tests__/assistant-usage.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-134
+packages/cli/src/modules/n8n-packages/entities/reference.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6-8,15-17
+packages/@n8n/ai-utilities/src/node-catalog/suggested-nodes-data.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 136-139,244-245
+packages/cli/src/modules/skills/utils/skill-content.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 173
+packages/@n8n/cli/src/commands/promotion-environment/promote-check.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-38
+packages/@n8n/api-types/src/agents/teams/constants.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-7
+packages/@n8n/constants/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/ai-utilities/src/node-catalog/search-engine.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 18,127,138-144,313,349
+packages/@n8n/instance-ai/src/tools/orchestration/__tests__/verify-built-workflow.tool.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1556
+packages/@n8n/engine/oxlint.config.mts
+  s_9c3b9e25fc82de::t_f03ec90110c570 18
+AGENTS.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 37-38
+packages/@n8n/agents/src/sdk/agent.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 27-31,142-187,270,323-325,527-545,1168-1215,1593-1594
+packages/cli/src/modules/agents/integrations/platforms/teams/teams-managed-setup.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 37-40,124-127,129
+packages/@n8n/engine/src/execution/step-events.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,43-58
+packages/@n8n/instance-ai/src/tools/workflows/workflow-source-compiler.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 14-18,24,56-57,73,306-322,346,445-447,462-512,517-518,528,539-545
+packages/@n8n/client-oauth2/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/imap/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/engine/src/execution/__tests__/step-execution.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 48-58,156-157,335,344-357,378,402,424-516,939,947-956
+packages/@n8n/db/src/migrations/sqlite/1786666615643-AddCoalesceOwnerMisfirePolicy.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 8-11
+packages/@n8n/instance-ai/evaluations/run/direct-agent-run.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-285
+packages/@n8n/workflow-sdk/src/workflow-builder/node-builders/subnode-builders.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 114
+packages/cli/src/controllers/auth.controller.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 101,108-109,136,168,180,197-204
+packages/@n8n/instance-ai/src/tools/apps/apps.tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 33-36,57-59,63,263,267
+packages/@n8n/telemetry/src/events/auth.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5-10,36-69
+packages/cli/src/modules/agents/background/agent-wake.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 106-111,199-201,262-263
+packages/@n8n/expression-runtime/src/runtime/removed-globals.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-23
+packages/cli/src/deprecation/deprecation.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 38,49,89,91-93,104,109-115,229
+packages/cli/src/modules/instance-ai/__tests__/cloud-browser-saved-login-policy.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-62
+packages/cli/src/modules/instance-ai/self-healing/__tests__/self-healing-investigation.repository.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 10,14,123
+.github/workflows/sec-sync-bundle-branches.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 3-4,44,46-47
+.github/workflows/test-get-n8n.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 21-25,48,56-57
+packages/@n8n/db/src/migrations/__tests__/with-fks-disabled-atomicity.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-505
+.github/workflows/sec-sync-retarget-prs.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,37-38
+packages/@n8n/engine/src/database/typeorm-step-store.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 73,213-221,237,244,248-254,257-261,281,294,388-416,456-457,460-461,468,473,487,497-498,512,516
+.github/scripts/sync-bundle-branch.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,37
+packages/cli/src/auth/auth.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 16-18,97-109,194,210,223,239-268
+packages/cli/src/modules/instance-ai/browser/browser.helpers.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,30-33,172-216,226,238,263,276,282-287
+packages/@n8n/cli/src/commands/promotion-environment/apply.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 17
+packages/@n8n/instance-ai/src/tools/skills.tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 145
+packages/@n8n/nodes-langchain/nodes/vendors/Microsoft/langchain-utils.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 10
+packages/cli/src/modules/agents/__tests__/agent-workflow-tool-resume.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 14,167-179
+packages/@n8n/instance-ai/src/stream/assistant-usage.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-261
+packages/cli/src/instance-settings-loader/loaders/security-policy.instance-settings-loader.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,11,15-24,32,46,54-55,88-89,92-99
+packages/@n8n/mcp-browser/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/cli/src/modules/agents/integrations/agent-chat-hitl-resume-handler.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 29-33,369
+packages/@n8n/nodes-langchain/nodes/agents/Agent/agents/utils.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1
+packages/cli/src/modules/instance-ai/__tests__/instance-ai-cloud-browser-task.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 124,291-296,307,313-314,330-347,387-462,929-948,1187-1218,1250-1264
+packages/@n8n/code-runtime-js/src/task-data.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 48
+packages/cli/src/modules/agents/knowledge-change-listener.adapter.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-68
+packages/@n8n/api-types/src/agents/agent-model-slots.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-82
+packages/@n8n/engine/src/lifecycle-events/__tests__/lifecycle-event.schema.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 29-35,80-86
+packages/cli/src/modules/mcp-guard/facebook-profile.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-57
+packages/@n8n/engine/src/execution/step-settled-handler.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 20,33,64,147-151,185-186,192-193,333-335
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 9,61-62,82-85,93-144,410-430,460-462,464-467
+packages/@n8n/cli/src/commands/promotion-environment/apply-continue.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 17
+packages/@n8n/engine/src/execution/__tests__/cancel-execution.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 54-59
+packages/@n8n/telemetry/src/__tests__/instance-context-turn.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 15-16,135-151
+packages/cli/src/modules/agents/repositories/agent-background-job.repository.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 239-241,247-250
+packages/@n8n/syslog-client/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/cli/src/modules/promotions.ee/promote-dependency-check.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-216
+.github/scripts/docker/base-image-pin-pr.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 22,111,129-136
+packages/cli/src/execution-lifecycle/__tests__/restore-binary-data-id.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 82
+packages/cli/src/modules/agents/agent-goal-based-flag-gate.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-67
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11,15,19-20,22,27,35-42,106-108,128,163-169,179-188,285-287,304,320,326-330,368-433,444,448-467,469,481-486,492-505,508,511-513,517,526-528,530,533-534,538,541,548-553,556,593,599,620-621,630-638,665-667,684,693,702,710-713,780-782,784,792,804-805,1170-1171,1174,1180-1181,1203-1204,1206,1325,1468-1470,1473,1475,1477
+packages/@n8n/engine/src/execution/__tests__/execution-start-handler.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 50-55,79
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/build-workflow.tool.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 42,125-136,1839-2025,2120-2321,3353-3439
+packages/@n8n/instance-ai/evaluations/credentials/model-resolver.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-450
+packages/@n8n/nodes-langchain/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/agents/src/types/sdk/agent.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 257-258,328-332,477-478
+packages/@n8n/instance-ai/evaluations/system-prompts/agent-runtime-expectations-verify.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-51
+packages/@n8n/instance-ai/evaluations/cli/langtracer-push.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 226
+packages/@n8n/config/src/configs/ssrf-protection.config.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 8-9,25-29,32,106-108
+packages/cli/src/modules/instance-ai/browser/cloud-browser-saved-login-policy.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-47
+docker/test-get-n8n.sh
+  s_9c3b9e25fc82de::t_f03ec90110c570 6-7,105-127,328,330-342,348,350,392-393
+packages/cli/src/modules/knowledge/retrieval/retrieval-schemas.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 42-43,47,50,55,64,68,72,79,87,94,100,124,127,132-133,141
+packages/@n8n/node-cli/src/template/templates/shared/default/.agents/workflow.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 76-86
+packages/cli/src/modules/agents/integrations/__tests__/chat-integration.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 12,128-132,149,160-162,187,195,333,471,483-494,496,519-521,528-536,641,650,854,860,1063,1074,1086,1097
+.github/scripts/ensure-release-candidate-branches.test.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 26-27,50,55,65-66
+packages/cli/src/modules/community-packages/community-packages.config.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 23,25
+packages/@n8n/engine/src/execution/step-ready-handler.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 40-44,120,130-135,180-185,187,189,192-196,208-212,246,251-255,310
+packages/@n8n/backend-services/src/errors/__tests__/rest-error-response.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 14
+packages/@n8n/instance-ai/src/tools/orchestration/start-cloud-browser-task.tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 35-36,39-58,104-105
+packages/cli/src/modules/promotions.ee/__tests__/promotion-change-gate.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 10,55
+packages/@n8n/scan-community-package/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/cli/src/modules/engine-v2/lifecycle-events/__tests__/engine-lifecycle-event-push-relay.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 156-172
+packages/@n8n/workflow-sdk/src/workflow-builder-plugins.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1098
+packages/@n8n/backend-services/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/cli/src/modules/mcp-guard/vendors/facebookgraph.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-29
+packages/cli/src/modules/instance-ai/instance-ai.module.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 225-226
+packages/cli/src/modules/breaking-changes/migrations/node-removals/ai-transform-to-code.migration.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 14,25
+.github/scripts/docker/base-image-candidates.test.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 3-5,17-18,24,26-28,435-454,465-596,628-641
+packages/cli/src/controller.registry.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,3,5,25,28-29,31,48,150-156,206,239-243,278-291,293,295,312,330-344
+packages/@n8n/ai-utilities/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/cli/src/events/maps/relay.event-map.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 66,84-110,294-295,472-473,484,493-508,618-626,1348-1350,1365-1367,2081-2090
+packages/cli/src/controllers/password-reset.controller.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 26,149,161-165
+packages/cli/src/modules/instance-ai/instance-ai-skills.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,79-81
+packages/@n8n/ai-workflow-builder.ee/evaluations/evaluators/binary-checks/checks/__tests__/deterministic-checks.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 330-331,343
+packages/@n8n/telemetry/src/telemetry-events.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11,22,42,49
+packages/@n8n/backend-network/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/ai-utilities/src/node-catalog/__tests__/search-engine.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 688-708
+packages/@n8n/agents/src/runtime/__tests__/delegate-sub-agent-tool.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 752-763,776
+packages/@n8n/instance-ai/src/tools/workflows/workflow-node-diff.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 23,26,32-34,135-167,169-180,182-208,210-225,295-341,393,399,401-403,406
+packages/@n8n/agents/src/runtime/model/encrypted-reasoning.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 50,52-56,58-64
+packages/@n8n/cli/src/commands/package/package-error.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 191
+packages/cli/src/client-header.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-18
+packages/cli/src/modules/breaking-changes/rules/v3/__tests__/ai-transform-deprecated.rule.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11-29,54,56-57
+packages/cli/src/modules/oauth-server/oauth-flow.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 15,334-336
+packages/@n8n/nodes-langchain/utils/tests/require-api-key-nodes.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 93-96,125
+packages/@n8n/api-types/src/dto/packages/__tests__/import-result.dto.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 161,199,207,213,219
+packages/cli/src/modules/mcp-guard/__tests__/http-simulator.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-293
+packages/@n8n/api-types/src/dto/instance-ai/__tests__/instance-ai-confirm-request.dto.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 204-208
+packages/@n8n/instance-ai/evaluations/run/eval-session.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 13,32-37,83-84,142-143,146-147,149-154,156-159,244,258,310,364-384
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/workflow-node-diff.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3-7,617-629,677-690,693,695,698-709,711-716,718-816,818-820,822-830,832-853
+packages/cli/src/modules/agents/integrations/__tests__/agent-chat-bridge.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 599-657
+packages/cli/src/modules/mcp-guard/http-profiles.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,3,16-28,198-202
+packages/cli/src/controllers/__tests__/auth.controller.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 38,115,168,197-258
+packages/@n8n/backend-services/src/services/oauth2-flow-proxy.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,22-23,52-56
+packages/@n8n/eslint-plugin-community-nodes/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,62
+packages/@n8n/db/src/entities/lease.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 36-47
+packages/cli/src/modules/mcp-guard/vendors/whatsapp.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-27
+packages/cli/src/modules/agents/builder/__tests__/agents-builder.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 185-201
+packages/@n8n/db/src/migrations/common/1738709609940-CreateFolderTable.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 51-53
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,3,161-162,172-195,201-202,227-232,239-414,435,448-460,465-476,653-800,1109-1134,1138,1141,1152,1376,1672-1673,1688,1690-1699,1702,1706,1710,1712-1777,1790,1793,1857,1866
+packages/cli/src/modules/promotions.ee/apply-dependency-check.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-153
+packages/@n8n/api-types/src/dto/packages/preference.schema.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 9
+.github/workflows/ci-pull-requests.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 746
+packages/@n8n/instance-ai/src/tools/workflows/setup-workflow.schema.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 31
+packages/@n8n/cli/src/__tests__/client.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 258-268
+.github/backport_conventions.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 16-23
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/resolve-credentials.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 875-1051,2289-2461
+packages/@n8n/workflow-sdk/src/codegen/webhook-id-roundtrip.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-78
+packages/cli/src/modules/breaking-changes/rules/v2/binary-data-storage.rule.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,35
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/new-credential-account.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-132
+packages/@n8n/workflow-sdk/src/generate-types/generate-pin-data.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 418
+packages/cli/src/modules/agents/agent-interrupted-execution-sweep.task.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,5,16,18
+packages/cli/src/modules/knowledge/collections/knowledge-collection-catalog.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 9,18,20,22-23,55-58,179,186-214
+packages/@n8n/api-types/src/dto/packages/export-package-request.openapi.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,10
+packages/cli/src/modules/agents/repositories/agent.repository.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 345,652,772
+packages/cli/src/modules/mcp-guard/http-runs.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2-3,12,41-53,104-122,134-137,176-194,201
+packages/cli/src/modules/n8n-packages/entities/preference/preference.importer.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,9,23,46,68-69,102-105,116,154-164,181,184,197-202
+packages/cli/src/modules/agents/agent-conversation-state.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5,21,25,51,67-71
+packages/@n8n/instance-ai/src/agent/__tests__/system-prompt.cloud-browser.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 28-40
+.github/scripts/compute-backport-targets.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 22
+packages/cli/src/encryption/__tests__/encryption-bootstrap.service.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 116
+packages/@n8n/instance-ai/src/tools/evals/eval-config.tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 149
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.adapter.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 14-16,36-38,2426-2481,2992,3183,5708-5726,6403-6468,6487,6514,6543,6571,6610,6636,6995,7027,7032-7051,7053,7055-7059,7296,7407-7412,7414-7422,7426-7439,7578,7582,8130-8135,8137-8142,9372-9379,9395,10063-10100,10463-10473,10477-10480,10548-10552,10735-10745
+packages/@n8n/instance-ai/evaluations/harness/seed-table-rows.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-51
+packages/cli/src/modules/instance-ai/__tests__/instance-ai-settings.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1995-2141
+.github/workflows/sec-publish-fix.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,10-14,38-43,45-47,54,60
+packages/cli/src/modules/agents/__tests__/agents-service-reconstruct-gating.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 40,127,164,169-174,546-616,646,1381-1410
+packages/@n8n/instance-ai/src/tools/orchestration/__tests__/start-cloud-browser-task.tool.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 31-43,48-49
+packages/cli/src/modules/agents/agent-chat.controller.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 38,96,381-387,404-405,412-420,436-452,465-474,476-498,703-709,1062,1086-1092
+packages/@n8n/backend-services/src/services/ai-preference-changes.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,6,8-9,33-34,44,46-50
+packages/@n8n/workflow-sdk/src/workflow-builder/plugins/serializers/json-serializer.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 113-119
+packages/@n8n/cli/src/__tests__/promotion-missing-dependencies.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-440
+.github/workflows/release-schedule-patch-prs.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 13
+packages/@n8n/engine/src/execution/__tests__/resume-request.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 31
+packages/cli/src/modules/mcp/__tests__/workflow-writes.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 105-182
+packages/cli/src/modules/instance-ai/eval/request-sanitizer.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 15,17,165-352
+packages/cli/src/modules/agents/integrations/platforms/teams/__tests__/teams-credential-check.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,12-16,32,46,51-52,60,208
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.utils.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,35,79-117
+packages/@n8n/backend-services/src/services/ownership-transfer-handler.registry.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 10-12,45-48,53
+packages/@n8n/errors/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/instance-ai/evaluations/harness/conversation-seed.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 9,27,68-77
+.github/workflows/release-create-github-releases.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 28
+packages/@n8n/nodes-langchain/nodes/vendors/Microsoft/prompt.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-7
+packages/cli/src/modules/mcp/__tests__/workflow-operations.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,508-519,572-742,2118-2140
+packages/@n8n/scheduler/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/db/src/utils/__tests__/dialect-time.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4-6,18-46
+packages/@n8n/instance-ai/src/tools/__tests__/create-tools-from-mcp-server.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 407-434,485-496
+packages/@n8n/agents/src/types/sdk/tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 54-55,89-90,146-147
+packages/cli/src/modules/instance-ai/browser/cloud-browser-local-mcp-server.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 21,30,32,35,38-40,44-48,103-105,163-181,207-212,223-245,248-252,265-269,300-301,326-338,431-439,471-481,485-493,500-506,509-549,605-608,611-612,621-626,644,737-795,811,820-830,844,848-852,854-881,888-897,905-906,912,924-1008,1024-1025,1028,1034-1044,1047-1080,1083-1084,1092-1129,1131-1216,1276-1280,1282-1283,1285,1290-1293,1296-1300,1371-1397
+packages/@n8n/instance-ai/src/tools/workflows/build-workflow.tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 13,82-87,1293,1310,1324,1328,1473-1477
+packages/@n8n/config/src/configs/content-security-policy.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5
+packages/@n8n/node-engine-compatibility/src/__tests__/v1-workflow-converter.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 85-115
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-apply-check.dto.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-248
+packages/cli/src/modules/agents/evaluation/__tests__/agent-evaluation-memory-reader.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-78
+packages/@n8n/api-types/src/agents/agent-config-overrides.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-125
+packages/@n8n/backend-test-utils/src/test-db.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 219
+packages/cli/src/modules/promotions.ee/promote-dependency-check.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-133
+packages/@n8n/db/src/migrations/migration-helpers.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 73-88,90
+packages/@n8n/instance-ai/evaluations/__tests__/case-selection.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-3,76-166
+packages/cli/src/modules/instance-ai/__tests__/instance-ai-cloud-browser.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 15,35,63-76,78-80,88-89,96,98-100,104,119-120,130-136,156,165-171,177-183,190-192,200-206,219-232,240-246,254-260,278-284,302-308,323-329,345-402,405-411,414,417-419,426-432,435-438,442-446,491-493,500-502,509,512-518,524-535,538-543,565-571,578,582,590-596,602,612-618,645-651,661-667,680-686,694-885
+packages/cli/src/modules/agents/__tests__/agent-conversation-state.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 87,94,162-207
+packages/@n8n/instance-ai/skills/workflow-builder/references/post-build-flow.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 112,122
+packages/@n8n/engine/src/database/__tests__/workflow-step-execution.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 19,377,394,410-411,431,449,468,497,524,543,883-884,901,916-917,938,1071,1110,1172,1427-1431,1467,1472,1632,1656-1657,1663-1768,1978-2008,2086
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-integration-tools.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 66,274-278,287
+packages/cli/src/modules/agents/agent-workflow-tool-resume.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 14,148
+packages/@n8n/api-types/src/frontend-settings.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 124,241-246,419-422,487-491
+packages/@n8n/instance-ai/evaluations/__tests__/build-expectations-verifier.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 13-14,351-420
+packages/cli/src/commands/start.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 219
+packages/cli/src/modules/knowledge/knowledge-change-listener-proxy.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-31
+packages/@n8n/agents/src/sdk/__tests__/catalog.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 213-242
+packages/@n8n/inbound-auth/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/agents/src/runtime/loop/agent-runtime.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,78,320-338,462,491-494,615-617,1076,1110-1114,1148
+packages/@n8n/engine/src/reconciliation/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-2,8-12
+packages/@n8n/expression-runtime/src/bridge/quickjs-value-transfer.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 136-164,167,223-225,311-319,343,428,528-552,555
+packages/@n8n/workflow-sdk/src/generate-types/generate-types.operation-split.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-285
+packages/cli/src/commands/__tests__/base-command.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,3,7-13,19,26-33,36-49,51,53-54,60-95
+packages/@n8n/instance-ai/docs/configuration.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 16
+packages/@n8n/tournament/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/agents/src/runtime/memory/strip-orphaned-tool-messages.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 22-27,29-54,56,84,86-91
+packages/cli/src/commands/__tests__/start.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5,19,67-69,106,191,193,395-422
+packages/@n8n/cli/src/__tests__/promotion-environment-promote-check.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-161
+packages/@n8n/agents/src/runtime/state/background-task-tracker.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-3,24-32
+packages/@n8n/db/src/utils/dialect-time.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 18-38
+.github/workflows/release-create-pr.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 155
+packages/@n8n/backend-common/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/engine/src/reconciliation/__tests__/error-workflow.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-363
+packages/cli/src/modules/agents/__tests__/agent-session-stop.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11,28,39,186-195
+packages/@n8n/backend-services/src/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 78
+packages/@n8n/nodes-langchain/nodes/agents/Agent/V2/AgentToolV2.node.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 23
+packages/@n8n/instance-ai/evaluations/__tests__/agent-multi-turn.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-481
+packages/cli/src/evaluation.ee/test-runner/__tests__/test-runner.service.ee.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 621,691
+packages/cli/src/evaluation.ee/test-runner/workflow-compiler.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 718-720
+packages/@n8n/api-types/src/dto/promotions/promotion-preview.dto.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 9,11,148-160,175-190,193
+packages/@n8n/workflow-sdk/src/codegen/node-type-utils.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 12
+.github/scripts/docker/base-image-alerts.test.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 56-84
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 468
+packages/@n8n/expression-runtime/src/bridge/__tests__/bridge-messages.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 204-205
+packages/@n8n/instance-ai/evaluations/langtracer/client.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 47,52-53
+packages/cli/src/modules/oauth-server/oauth.controller.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 50-52,61
+packages/@n8n/instance-ai/evaluations/credentials/openrouter-models.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-51
+packages/cli/src/modules/knowledge/files/__tests__/knowledge-file-cleanup.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,12-16,31,36,49-50,100-171
+packages/@n8n/instance-ai/src/tools/workflows.tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 976,1003,1156,1329-1330,1717,1740-1741,2218,2281
+packages/cli/src/modules/agents/agent-turn-execution.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 231,768-773
+packages/@n8n/config/src/configs/__tests__/security.config.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 65,69-71,79,83
+.github/scripts/docker/base-image-publisher.test.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,129-149
+packages/@n8n/api-types/src/workflow-statistics.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-6
+packages/@n8n/instance-ai/src/skills/__tests__/skills.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 226,245-258
+packages/@n8n/telemetry/src/__tests__/internal-api-usage.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-34
+packages/cli/src/modules/agents/agent-execution.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 30,38,40,147,235,334,378-381,396-406,418-421,427-429,440,453-466,580,585-609,615,620,624-625,639,660,1793-1823
+packages/@n8n/create-node/README.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 98-107,256-259,279-283,288,291,294,296-297,300-302
+packages/cli/src/modules/agents/agent-workflow-execution.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 23,808-811
+packages/cli/src/chat/__tests__/chat-service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 51-53,230-232,299,317,341,371-386,394-395,492,514,547-549,553-588
+.github/workflows/release-merge-tag-to-branch.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 54-55,61,67-88
+packages/cli/src/evaluation.ee/__tests__/evaluation-config-validator.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 229
+packages/@n8n/agents/src/runtime/__tests__/message-list.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 627-664
+packages/cli/src/modules/agents/background/background-job-tools.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 9,223,252-256,397-403
+packages/cli/src/modules/n8n-packages/__tests__/preferences.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 23,91,170-171,207-295,356-367,369-376,444-468,518,520-612,614-622,624-674,745,778,876,1089
+packages/cli/src/modules/knowledge/retrieval/__tests__/knowledge-retrieval.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 98-133
+packages/modules/promotions/frontend/src/promotionOperation.ts
+  s_9c3b9e25fc82de::t_72df721d6f07cb 188-194
+packages/cli/src/modules/breaking-changes/rules/v3/ai-transform-deprecated.rule.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 23,25,40,53,55-56
+packages/cli/src/modules/agents/evaluation/evaluation-config.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 14-24,31,34
+packages/@n8n/instance-ai/evaluations/summary.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,55-57
+packages/cli/src/modules/knowledge/repositories/knowledge-collection-file.repository.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,5-9,85-125
+.boundaries-baseline.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 2
+packages/cli/src/modules/promotions.ee/promotion-change.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 335
+packages/@n8n/node-cli/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,53
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-context-turn-telemetry.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 109-110,123-140
+packages/@n8n/engine/src/server/start-execution.schema.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 16
+packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 239,255,263,271-277,334-411
+packages/cli/src/modules/agents/tools/instrumented-run-guard.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,25,31,37-38
+packages/@n8n/db/src/repositories/lease.repository.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-252
+packages/@n8n/task-runner/src/config/base-runner-config.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 80
+packages/@n8n/config/src/configs/agents.config.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,17,25,27-30,83-85,91,103-106
+packages/@n8n/engine/src/execution/__tests__/waiting-step-race.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 42,44
+packages/cli/src/modules/n8n-packages/engine/import-result.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 316-319
+.github/workflows/community-pr-close-stale.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 22,29-37,40-41
+packages/@n8n/instance-ai/evaluations/__tests__/aggregator.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 145-161
+packages/cli/src/modules/agents/__tests__/agent.repository.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 293
+packages/@n8n/instance-ai/evaluations/__tests__/langtracer-to-exported.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 426-506
+packages/@n8n/instance-ai/evaluations/__tests__/reshape.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 80-123,159-180
+packages/@n8n/engine/src/execution/__tests__/step-ready-handler.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 16,45,131-136,151,181,244-249,684,707,728,913,932-937,979-995,1044,1073,1093,1210,1273,1297,1321,1346,1384-1389,1412-1417,1441,1467,1542,1670,1691-1716,1745-1750,1777,1811,1923-1970,2139
+packages/@n8n/instance-ai/src/tools/attachments/parse-file.tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 20-22,330,370
+packages/cli/src/modules/breaking-changes/__tests__/breaking-changes.migration.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 103
+packages/@n8n/cli/docs/commands/promotions.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 325-370,408-438,448-451,479-484,494,497-616,686-717,721-722,836-838
+packages/@n8n/instance-ai/src/agent/cloud-browser-agent.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 19,57-59,81,96-100,112-114,128-129,141,143,148,150-151,155-161,173,188,193-194,221-224,273-274,329,331-338,427-438
+packages/@n8n/workflow-sdk/src/prompts/best-practices/guides/document-processing.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 278
+packages/@n8n/extension-sdk/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/cli/src/modules/agents/background/__tests__/agent-wake.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 72,93,705-736,823,1228-1241
+packages/@n8n/engine/src/reconciliation/pending-error-workflow-detector.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-26
+packages/cli/src/modules/promotions.ee/__tests__/promotion-preview.revision.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-111
+packages/@n8n/cli/src/client.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 9-12,16,154-158,184-190,495-496
+packages/cli/src/modules/mcp-guard/__tests__/mcp-upstream.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 9,25,81-83
+packages/@n8n/instance-ai/evaluations/comparison/bucket-from-evaluation.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 13,46-47
+packages/cli/src/modules/n8n-packages/spec/__tests__/manifest.schema.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-2,245-247,255,261-289,293,298-300,302-306,309-317,326
+.github/workflows/ci-check-pr-title.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 12
+packages/@n8n/expression-runtime/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/engine/src/execution/__tests__/execution-start.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 24,86
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-operations.dto.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 188,207
+packages/cli/src/events/relays/telemetry.event-relay.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,11,18,34,254-255,310,379-384,1269,1309-1316,1877,1905-1946,1948-1956,3005-3056
+packages/@n8n/cli/src/__tests__/promotion-command-wiring.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 13,170-175
+packages/@n8n/instance-ai/evaluations/run/mcp-seed.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 259-261
+packages/@n8n/config/src/configs/instance-ai.config.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 37-39
+packages/@n8n/engine/src/graph/workflow-graph.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 41-47
+packages/@n8n/engine/src/reconciliation/running-step-repair.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,5,8,13,21-38,41,46-52,54-55,63,66,74-85,99-110
+packages/@n8n/instance-ai/evaluations/__tests__/write-eval-results.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,121-236
+packages/@n8n/code-task-contract/src/task-input.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 92
+packages/@n8n/instance-ai/evaluations/build-expectations/assertion-judge.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 70-71,77
+packages/@n8n/workflow-sdk/src/generate-types/generate-zod-schemas.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2391
+packages/cli/src/modules/agents/agent-message-steering.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 45-50
+packages/cli/src/modules/knowledge/collections/knowledge-collection-file.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 21,44,83,175-178,181,186,199-214
+packages/cli/src/modules/mcp-guard/__tests__/meta-vendors.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-348
+packages/cli/src/modules/n8n-packages/__tests__/export-workflow-with-credentials.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 73-77,194,211-215
+packages/cli/src/__tests__/client-header.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-61
+packages/cli/src/modules/mcp/tools/workflow-builder/update-workflow.tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 116-117,266-271,769-770,850,857,873-875,1349
+packages/@n8n/instance-ai/evaluations/run/case-selection.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11,57-60,66,69-71
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/test/v2/actions/image/analyze.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 34
+packages/@n8n/instance-ai/src/constants/cloud-browser.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-5
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-preview.dto.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-86
+packages/cli/src/executions/__tests__/engine-v2-execution-reader.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 435-458
+packages/cli/src/modules/agents/integrations/chat-integration.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 24,53,202,1143-1146,1148
+packages/@n8n/db/src/repositories/workflow.repository.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2082
+packages/@n8n/blob-storage/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/engine/src/retention/__tests__/retention-sweeper.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 33-36
+packages/@n8n/engine/src/execution/__tests__/error-workflow-starter.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-283
+packages/@n8n/expression-runtime/src/extensions/date-extensions.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 444,459,463,494
+packages/@n8n/errors/src/__tests__/wrapped-execution.error.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-45
+packages/cli/src/modules/breaking-changes/migrations/node-removals/__tests__/ai-transform-to-code.migration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 34,40
+packages/@n8n/engine/src/database/migrations/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 8,18
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/setup-credential-selections.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 20,171-250
+packages/cli/src/modules/agents/__tests__/agent-runtime-cache.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 15,30,67-71,84,87,123,201-202,204-205,229,231-235,454-456,496,531,566,578,754,800-805,850-906
+packages/@n8n/db/src/repositories/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 70-77
+packages/cli/src/modules/agents/tools/__tests__/workflow-tool-factory.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 408,458,462,467-468
+.github/scripts/compute-backport-targets.test.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 56-62
+packages/@n8n/instance-ai/evaluations/utils/conversation-text.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 8,66-71,74,84-95,234-237
+packages/cli/src/modules/engine-v2/workflow-resolve/engine-workflow-resolve.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 375
+packages/@n8n/instance-ai/evaluations/__tests__/conversation-text.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 196-232,236-246
+package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,6
+packages/@n8n/workflow-sdk/src/workflow-builder/plugins/validators/from-ai-validator.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 111
+packages/@n8n/db/scripts/generate-migration-index.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 86,93
+packages/cli/src/controllers/binary-data.controller.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,72
+packages/@n8n/ai-utilities/src/node-catalog/__tests__/node-type-parser.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 132-154
+packages/@n8n/api-types/src/agents/teams/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2
+packages/@n8n/workflow-sdk/src/workflow-builder.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 547
+packages/cli/src/modules/instance-ai/turn-setup/__tests__/assistant-turn-environment.factory.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 17-18,26-27,77,113-119,244-267,335-362
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-485
+packages/@n8n/ai-workflow-builder.ee/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/cli/src/commands/promotion-environment/list-changes.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,13,32,35,49-56
+.github/scripts/plan-release.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 16,29-31,36,52-53
+packages/cli/src/modules/agents/__tests__/agent-interrupted-execution-sweep.task.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11,13
+packages/@n8n/agents/src/runtime/tools/tool-adapter.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 155
+packages/cli/src/modules/promotions.ee/promote-preview.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,14,23,40,112-120,131-139,143-157
+packages/@n8n/ai-workflow-builder.ee/src/ai-workflow-builder-agent.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 165
+packages/@n8n/agents/src/types/runtime/delegation.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 211-212
+packages/@n8n/workflow-sdk/src/prompts/best-practices/guides/data-analysis.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 35,129,140-141,309,312-313
+packages/cli/src/modules/instance-ai/node-definition-resolver.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 15-16,20,92-93,225-231,266-267,281-289,311-312,314-335,341,343,345-347,349-358,360-362,364-365,418-419
+packages/@n8n/cli/src/commands/package/import-selection.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 22,29,34-35
+packages/@n8n/codemirror-lang/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/engine/src/execution/__tests__/completion-race.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 17,83,119
+packages/cli/src/modules/breaking-changes/rules/v2/__tests__/binary-data-storage.rule.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 16-19,21-22,30-31,42-43,52-58
+packages/cli/src/modules/skills/database/entities/skill.entity.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 28-29
+packages/@n8n/instance-ai/src/storage/__tests__/cloud-browser-task-storage.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 111-134
+lefthook.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 33-36
+packages/@n8n/cli/src/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 55,138
+packages/@n8n/agents/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,6
+packages/@n8n/agents/src/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 230,424-425,543-545,561
+packages/@n8n/engine/src/server/__tests__/resume-requests.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 111
+packages/@n8n/vitest-config/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/api-types/src/dto/type-availability-policies/type-project-access-query.dto.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-11
+packages/@n8n/module-cli/frontend-module-guide.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 746-769
+.github/scripts/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 4
+packages/@n8n/create-node/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+docker/docker-bake.hcl
+  s_9c3b9e25fc82de::t_f03ec90110c570 8,13,16,26,29,34
+packages/@n8n/agents/src/types/runtime/message-list.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 8-9
+packages/@n8n/n8n-node-codegen/src/build-properties.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 20-23,30,41-46,77-79,85-92,137,252,264
+packages/@n8n/db/src/repositories/project.repository.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 78
+packages/@n8n/workflow-sdk/src/workflow-builder/node-builders/subnode-builders.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 389
+packages/cli/src/modules/promotions.ee/__tests__/utils/promotion-fixtures.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 16,50,54-57
+packages/cli/src/modules/agents/approval/README.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 11
+packages/cli/src/modules/breaking-changes/rules/v3/external-secrets-project-roles-default.rule.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 14
+packages/cli/src/modules/engine-v2/__tests__/engine-v2-run-awaiter.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 28-33,45,49,52,54,56,69,223-338,341
+.github/scripts/determine-maintenance-version-info.test.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-58
+packages/@n8n/instance-ai/src/tools/attachments/__tests__/parse-file.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 246-265,275-279,283,285
+packages/@n8n/engine/src/execution/__tests__/wait-sweeper.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 34
+packages/@n8n/node-engine-compatibility/src/types.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 96-100
+.github/scripts/docker/base-image-report.test.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 209-213,215,218-221,225,229-230
+.github/workflows/test-e2e-helm.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 12-20,28,42-43,75,84-126,140,153-156,158,162-164,166-184,192,194,196-202,204-207,209-228,234-243,246-247,250,255-257,259-263,269,278
+packages/cli/src/instance-settings-loader/__tests__/security-policy.instance-settings-loader.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 10,14,22,32,41,55-96
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-eval-threads.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-123
+packages/cli/src/modules/instance-ai/__tests__/node-definition-resolver.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5,69-74,86-203
+CONTRIBUTING.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 8-48
+packages/@n8n/instance-ai/evaluations/run/langsmith-driver.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 38-39,116,118
+packages/@n8n/engine/src/lifecycle-events/lifecycle-event.schema.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 51-58
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 40-45,989-993,1032,1041-1058,1062-1065,1069-1070,1072,1078,1084,1094,1096,1098-1099,1105,1111-1189,1192-1193,1195,1198-1207,1236-1272
+packages/@n8n/constants/src/community-nodes.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 7
+packages/@n8n/cli/README.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 64,143-145,150-151
+.github/scripts/determine-version-info.test.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 2-3,5-8,12,18-19,23-36,39-49,52-53,55,57,60-61,64-65,68-69,72-82,85-86,88,92,95-96,98,102-132
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2440,2451,2484-2576,3467,3485,5231-5241,5255-5283
+packages/cli/src/modules/promotions.ee/promotions-git.utils.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 53-62
+packages/@n8n/engine/src/reconciliation/__tests__/running-step.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 10,31-36,53,62,67-74,93-96,104,118-119,219-314
+packages/cli/src/modules/promotions.ee/git-hosts/README.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 109-120
+.github/scripts/get-release-versions.test.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 5,33-42
+.github/scripts/github-helpers.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 16,24,27-33,121-122,132-133,139,144-147,153,394-396
+packages/cli/src/modules/promotions.ee/promotion-preview.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,5,8,539,563-564,566-576
+packages/@n8n/db/src/migrations/sqlite/1793354377949-AddFirstAuthenticatedAtToTrustedSource.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6-8
+packages/@n8n/cli/src/__tests__/package-error.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 9-11,20,25-31
+packages/cli/src/modules/apps/__tests__/app-grant-revocation.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-170
+packages/cli/src/modules/engine-v2/workflow-resolve/engine-error-workflow-resolver.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-69
+packages/cli/src/modules/agents/evaluation/agent-evaluation-memory-reader.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-58
+CHANGELOG.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-315,336,351,356,374,433-436,439,467,487,515-516,524-531,564,573,579,677-680,697,730,760,777-778,796-1002,1009,1014-1015,1033-1036,1039,1050,1055,1064-1066,1068,1070-1075,1094,1102,1105,1184-1187,1192,1214,1235,1252-1253,1275-1297,1309,1326,1329,1439-1442,1449,1470,1493,1514-1515,1526-1530
+packages/@n8n/workflow-sdk/src/workflow-builder/plugins/validators/set-node-validator.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 12,50,184-189
+packages/@n8n/api-types/src/agents/__tests__/agent-model-slots.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-70
+docker/images/engine/Dockerfile
+  s_9c3b9e25fc82de::t_f03ec90110c570 1
+packages/cli/src/modules/knowledge/repositories/knowledge-project-deletion.repository.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-128
+packages/cli/src/modules/engine-v2/engine-v2.runtime.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 42,212-216
+packages/@n8n/telemetry/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/node-engine-compatibility/src/node-idempotency.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-24
+packages/cli/src/modules/agents/agent-message-queue.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 20,94,121,125,138,157-165,660-662
+.github/ISSUE_TEMPLATE/01-bug.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 69
+packages/cli/src/modules/instance-ai/eval/node-config.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 9-10,21-28
+packages/cli/src/modules/agents/__tests__/agent-test-run.controller.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,150
+packages/@n8n/engine/src/database/__tests__/workflow-execution.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 7-8,37,44,376-390,409-411,419-420,422-423,428-430,436,438-446,452-460,462,466,470-532,796-804,877,884-900
+packages/@n8n/cli/src/commands/promotion-environment/apply-selection-continue.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 17
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 37,361,523,525,528,553-566,1773,1775,1818-1829
+packages/cli/src/modules/oauth-server/oauth-session.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 25-26,70
+packages/@n8n/backend-network/src/ssrf/__tests__/ip-range-builder.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-2,80-84
+packages/cli/src/modules/instance-ai/eval/agent-execution.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,8-9,15,20-22,37,68-71,102-187,282-287,317-532,534-540,566-570,586,594-596,599,601-630,639-640,681,705,722,734,739,745,748,751-753,756,767-773,780-783,785,788-791,793-794,798-805,811-872,901-907,917,938,1090-1119
+packages/@n8n/config/test/config.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 354-355,477,561,563-567,594-595,773,1277-1330
+packages/@n8n/api-types/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/cli/src/modules/oauth-server/__tests__/oauth-client.repository.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,9-10,12,32-38,114-207,210-218,226-228,231-232,241-242
+packages/cli/src/modules/knowledge/collections/__tests__/knowledge-project-deletion.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-41
+packages/@n8n/mcp-browser/src/types.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 157-163
+packages/cli/src/modules/knowledge/collections/__tests__/knowledge-collection-catalog.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3-9,19,21-22,57,71-72,80-88,95-98,103-105,593-602,607,611-637,641-643,648-649,654-655,659-660,664-666,670
+packages/@n8n/backend-test-utils/src/db/workflows.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 198-200,214-216
+packages/@n8n/instance-ai/src/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 28,219-221,280,295-299,685-689,762-763,797
+packages/cli/src/modules/agents/register-knowledge-adapters.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-19
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/test/v2/actions/image/edit.operation.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 51,466
+packages/@n8n/nodes-langchain/utils/agent-execution/test/buildSteps.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,7,2318-2556
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-shareable-values.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 24-29,69-70,81-82
+packages/cli/src/modules/agents/integrations/platforms/teams/teams-manager-token.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,168-180
+packages/@n8n/telemetry/src/events/workflow.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 105,116-132
+packages/@n8n/instance-ai/evaluations/comparison/fetch-baseline.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 63-66,122-143,195,198-203,208-209
+packages/@n8n/chat-hub/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/cli/src/modules/instance-ai/eval/__tests__/request-sanitizer.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,6,8-10,389-600
+packages/@n8n/config/src/configs/runners.config.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 53
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/test/v2/actions/image/generate.operation.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 29
+packages/@n8n/di/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/workflow-sdk/src/generate-types/node-type-description.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 220-221,226-236,238-242,246,248-252,254-255,257-259,261-269,271-282,284-297,299-303,322-324
+packages/cli/src/modules/mcp-guard/request-context.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11-12
+packages/cli/src/modules/n8n-packages/entities/tag/tag-importer.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 14
+packages/@n8n/instance-ai/src/tools/workflows/setup-credential-selections.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 7,81,86-88,127-154
+packages/@n8n/node-cli/src/commands/dev/index.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,9,23-25,29-34,58-59,64-65,67,69-70,72-74,76-89,91,93-95,98-99,101-104,106-108,111-112,114-117,119-136,141-148,150-151,153-156,158-183,187-191,193-195,197-199,201-204,207-208,210,212,215-225,227-233,235-236
+packages/@n8n/workflow-sdk/src/workflow-builder/plugins/validators/tool-node-validator.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 57,73,87,169
+packages/@n8n/mcp-browser/src/adapters/playwright.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 123-127,130-132,146-150,170,286,877-974,1367-1371
+packages/cli/src/modules/agents/__tests__/knowledge-change-listener.adapter.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-162
+packages/cli/src/modules/agents/background/__tests__/background-job-tools.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 748,753,764
+packages/cli/src/modules/breaking-changes/rules/v3/__tests__/external-secrets-project-roles-default.rule.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 9
+packages/cli/src/modules/instance-ai/__tests__/migration-report-handoff.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 19-27,76,122-124
+packages/@n8n/telemetry/src/events/internal-api.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-39
+packages/@n8n/typeorm/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/backend-test-utils/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/cli/src/modules/oauth-server/__tests__/oauth-clients.controller.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,443-466
+packages/cli/src/modules/promotions.ee/instance-package.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 28,32-37,42
+packages/cli/src/modules/instance-ai/eval/__tests__/thread-restore.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 946-1011
+packages/cli/src/modules/n8n-packages/entities/preference/preference.exporter.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 60-61
+packages/@n8n/typeorm/src/migration/MigrationExecutor.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 288,292-298,310,330,332,349,351,355,361-365,431,433,436-439,441-450,462-470,473,479-482
+packages/@n8n/cli/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/backend-common/src/modules/__tests__/module-registry.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 73-81
+packages/@n8n/utils/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 4
+packages/cli/src/modules/mcp/tools/workflow-builder/connection-structure-check.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 125
+packages/cli/src/modules/agents/approval/agent-decision-workflow.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11-12,57,92-105,182,267,477-478,483,504
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-583
+packages/@n8n/config/test/decorators.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5,189-215
+packages/cli/src/modules/agents/evaluation/agent-evaluation.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,26,38,41-57,84,93,95,97-100
+packages/cli/src/modules/mcp/__tests__/create-workflow-from-code.tool.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 341-357
+packages/@n8n/instance-ai/docs/tools.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 498,517,931-934
+packages/cli/src/modules/mcp/tools/get-workflow-details.tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,37-42,87-101,140,144,146,164,202-206,278-283,307-308
+packages/@n8n/typescript-config/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/cli/src/modules/agents/__tests__/agent-context.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,9,43-44,46-48,61-62,77-78,137,142-228
+packages/cli/src/modules/n8n-packages/__tests__/export-agent-package.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 325-337
+packages/@n8n/cli/src/__tests__/promotion-environment-operations.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 62-99,366-622
+packages/cli/src/auth/__tests__/auth.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 19,54,56,145-148,152-162,179-180,198-201,218-239,258-261,282-307,840,845,856,868,1184,1235
+packages/@n8n/api-types/src/schemas/public-api-path-params.schema.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 21,27
+packages/@n8n/instance-ai/evaluations/__tests__/case-pipeline.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,6,14,550-605,648-731,757,818,832-840,846-848,863,877-879,882-885,902,910-1007,1022-1025,1038-1041
+packages/cli/src/modules/engine-v2/workflow-resolve/engine-workflow-resolve.contract.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2-8,103-109
+.github/workflows/ci-restrict-private-merges.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 8,26,29-36,45-46,58-59,91-92,94
+packages/cli/src/modules/agents/__tests__/agent-knowledge.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,67,81,97-98,330,333-380
+packages/cli/src/modules/agents/integrations/n8n-checkpoint-storage.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 23,251,265-269,311,321-322,327-347
+packages/@n8n/agents/src/types/runtime/agent-runtime.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,141
+packages/@n8n/instance-ai/src/stream/work-summary-accumulator.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,17-20,36-40,95-100,115
+packages/cli/src/modules/oauth-server/__tests__/oauth.controller.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,21,420-471,481-482
+packages/@n8n/agents/src/runtime/tools/tool-call-runner.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 324,478,502
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 146,170,834-865,1153-1164
+packages/cli/src/modules/oauth-server/database/repositories/oauth-client.repository.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,19-28,55-87,96-102
+.github/workflows/util-determine-current-version.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 16-18,27,51
+packages/@n8n/api-types/src/agents/skills.schema.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 13,41-42,44-46,317-383
+packages/cli/src/modules/encryption-key-manager/__tests__/encryption-key-manager.module.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 23,26,29-30,34
+packages/@n8n/api-types/src/agents/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,10,23
+packages/cli/src/modules/engine-v2/workflow-resolve/__tests__/engine-error-workflow-resolver.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-126
+packages/cli/src/modules/dynamic-credentials.ee/context-establishment-hooks/__tests__/http-header-extractor.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 37
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 920,922
+packages/@n8n/instance-ai/evaluations/build-expectations/verifier.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 9,39-47,63-65,99-128
+packages/cli/src/executions/engine-v2-execution-reader.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 325-329,333,340
+.github/workflows/test-unit-reusable.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 81,83,94,97-102,114,137,145-154,208,210,251,259-267
+packages/@n8n/ai-workflow-builder.ee/src/subgraphs/test/integration/discovery-subgraph.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 58
+packages/cli/src/encryption/key-rotation-flag.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 10-12,15
+packages/@n8n/errors/src/wrapped-execution.error.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-46
+.github/test-metrics/e2e-impact-map.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 1
+packages/@n8n/config/src/schemas.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 7-11
+packages/@n8n/engine/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/node-engine-compatibility/src/v1-workflow-converter.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 76-81,103-105,144-148,182-185
+packages/@n8n/instance-ai/evaluations/run/build-orchestrator.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 12,18,40,183,755-794,802-805
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 730-732
+packages/@n8n/instance-ai/src/tools/credentials.tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 381,515,720
+packages/@n8n/engine/src/reconciliation/pending-error-workflow-repair.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-30
+packages/@n8n/api-types/src/dto/packages/import-result.dto.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 334,338-339
+packages/cli/src/execution-lifecycle/execution-lifecycle-hooks.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1035-1037
+packages/@n8n/workflow-sdk/src/graph-validator.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 439-475,782,1200,1229
+.github/workflows/release-publish.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 11,69,76-77,79-80,89
+packages/@n8n/instance-ai/src/tools/workflows/chat-model-validation.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-6,13,18,61,175-186,188-215,217-240,243-268,272,275,278-280,320-324,327,350-371,375-377,379,382-383,387-391,393-402,407-422,481,499-502
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/test/v2/actions/video/generate.operation.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 41
+packages/@n8n/agents/src/__tests__/workspace/workspace-tools.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,116-122
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review-changes.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5,532,548
+packages/cli/src/modules/knowledge/knowledge-sandbox-provider.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 28-31
+packages/@n8n/db/src/repositories/__tests__/ai-preference.repository.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 54-56,66-80
+packages/cli/src/modules/agents/__tests__/agents.module.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 20,53,97-100,149-150,242-261,309-315,320
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution-threads.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-437
+packages/@n8n/db/src/migrations/sqlite/1791276719782-AddMetadataToTrustedSource.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6-8
+packages/cli/src/modules/agents/background/__tests__/agent-background-job.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 20,692-789,854,954,963,1167-1168,1171-1173,1203-1204,1211,1224,2231-2233
+packages/@n8n/config/src/configs/security.config.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 85-87,90-91,94,101-103,110,123-124,137-138
+packages/@n8n/nodes-langchain/nodes/agents/Agent/Agent.node.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 170-181
+packages/cli/src/modules/instance-ai/instance-ai-settings.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 21,41,64-67,98,250-251,303-308,517-518,570-575,750,1277-1291,1776-1779,1802-1803,1888-1925
+packages/@n8n/instance-ai/evaluations/run/reshape.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 20-21,89-99,107-108,129-134,136,177-184,217-219,223-233,383,390-397,425-428
+packages/cli/src/modules/instance-ai/instance-ai.adapter.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4-6,28,61,125,127,147,598-600,648,781,784,1178-1182,2653-2655,2705,2726,2733-2735,3035,3055,3062,3567-3584,3587-3589,3591-3592,3594,3596,3598-3617,3620-3622,3899-3903,3911,3916,3926-3930,3934,3939,4482,4510,4564,4572-4574,4588
+packages/@n8n/agents/src/types/sdk/agent-builder.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 13-16,53-56
+packages/@n8n/instance-ai/evaluations/__tests__/direct-agent-run.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-593
+packages/@n8n/workflow-sdk/src/prompts/sdk-reference/sdk-language.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 224,226-230
+packages/cli/src/modules/n8n-packages/entities/preference/__tests__/preference.serializer.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 37-38,40,43-44,49
+packages/@n8n/task-runner/src/js-task-runner/built-ins-parser/__tests__/built-ins-parser.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 292-293
+packages/@n8n/workflow-sdk/src/prompts/sdk-reference/sdk-language.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 94-96
+packages/cli/src/modules/mcp/tools/schemas.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 246-255
+packages/@n8n/decorators/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/backend-services/src/services/ai-preference.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 234,247-251
+packages/@n8n/nodes-langchain/nodes/agents/Agent/V2/AgentV2.node.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 19,27-29,136-137
+packages/@n8n/api-types/src/dto/promotions/promotion-apply-check.dto.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 274-345,350-366,389-394,421-427
+  s_9c3b9e25fc82de::t_4dd4356538de4f 346-349
+packages/@n8n/instance-ai/src/tools/__tests__/workflows.tool.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2835-2841,2844-2846
+packages/@n8n/workflow-sdk/test-fixtures/committed-workflows/6.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,5-7,10,13-18,22-23,25,29,32-33,37,41-42,44,46,50
+packages/@n8n/instance-ai/src/tools/workflows/workflow-json-utils.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 133-153,155-205,212-221
+packages/cli/src/modules/mcp/tools/workflow-builder/workflow-operations.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,8,10,180,292-309,434-435,463-467,500,776-777,782,905-916,927-928,982-992,996-1047,1395-1396,1424,1427,1460,1490
+packages/cli/src/modules/knowledge/files/register-knowledge-byte-stores.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 8-10,22
+packages/@n8n/telemetry/src/__tests__/catalog.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 79-80
+packages/cli/src/modules/agents/tools/workflow-tool-factory.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 415
+packages/cli/src/modules/n8n-packages/spec/constants.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2-6
+packages/cli/src/modules/oauth-server/oauth-server.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 22-23,37-41,145-152,238-269,272-275,281-284,289-293,783-785
+packages/cli/src/modules/knowledge/register-user-deletion-handler.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-25
+packages/cli/src/modules/instance-ai/instance-context-turn-telemetry.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 7-12,84-85
+packages/cli/src/modules/agents/__tests__/agent-execution-orchestrator.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 56,255,5284-5371,5571,5604
+packages/cli/src/modules/mcp/tools/workflow-builder/create-workflow-from-code.tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 49,437
+packages/@n8n/engine/src/execution/__tests__/sub-execution-resume.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 24
+packages/cli/src/modules/n8n-packages/engine/project-package-importer.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 184-190
+packages/cli/src/modules/knowledge/knowledge.module.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 49-51
+packages/cli/src/constants.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 42
+packages/cli/src/modules/mcp-guard/http-router.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 14,27-28,94-97,106,179-188,190
+.github/workflows/util-close-stale-draft-prs.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-78
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/test/v2/request-urls.workflow.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 107
+packages/@n8n/utils/src/lru-cache.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 13-20
+packages/cli/src/modules/agents/agents.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 678-679,716-717
+packages/cli/src/modules/instance-ai/instance-ai.controller.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 19-21,680-696,709,713,715-739
+.github/scripts/docker/base-image-pin-pr.test.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 171-214
+packages/@n8n/expression-runtime/src/__tests__/integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 446-491,967,1670-1676,2258-2282
+packages/@n8n/instance-ai/evaluations/__tests__/agent-run-schema.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-582
+packages/@n8n/instance-ai/evaluations/run/case-pipeline.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 16,23,27-32,51,73-74,94-98,109,178-199,224,269-277,319,329,356,428-431,439,453,455,478,488-490,498,508-510,534,562-568,579-582
+packages/cli/src/modules/agents/integrations/platforms/teams/__tests__/teams-setup.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11,21-25,43,71,81-82,97,124,176,198,257,463,486,587,606
+packages/@n8n/backend-network/src/ssrf/__tests__/ssrf-protection.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 111-139,168-174
+packages/cli/src/modules/mcp-guard/__tests__/node-request-guard.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5,185-274
+packages/cli/src/modules/knowledge/retrieval/knowledge-retrieval.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 65-73
+packages/cli/src/commands/base-command.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 419-424
+packages/@n8n/engine/src/runtime/create-engine-runtime.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 14,44-45,220-236,268-272,283,288-291,350
+packages/@n8n/instance-ai/evaluations/utils/user-proxy/agent-user.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-97
+packages/@n8n/workflow-sdk/src/codegen/edge-case-roundtrip.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 811
+.prettierignore
+  s_9c3b9e25fc82de::t_f03ec90110c570 19-20
+packages/@n8n/workflow-sdk/src/prompts/best-practices/guides/scraping-and-research.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 43,45-50
+packages/@n8n/config/src/configs/leases.config.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,21-26,32-61
+packages/@n8n/task-runner/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/instance-ai/evaluations/__tests__/agent-execution-seed.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5-6,19,148-149,153-175
+packages/cli/src/modules/agents/approval/decision-continuation.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,14,18-44
+packages/cli/src/modules/agents/utils/decrypt-agent-credential.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5,7-13,18,21,25-26,28-35,38,41-44
+packages/cli/src/modules/mcp-guard/__tests__/http-tool-caller.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 395-402
+packages/@n8n/instance-ai/src/tools/nodes.tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 719
+packages/@n8n/engine/src/execution/__tests__/store-loop-reader.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 40
+packages/@n8n/instance-ai/evaluations/__tests__/eval-results-dispatcher-contract.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 140,179-203,367-588
+packages/cli/src/modules/instance-ai/self-healing/__tests__/self-healing-configuration.service.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 28,46,1208,1217-1221,1223-1229,1231-1233,1235-1237,1266-1267
+packages/@n8n/ai-workflow-builder.ee/evaluations/programmatic/python/CONFIGURATION.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 307,323,796,887
+packages/@n8n/instance-ai/evaluations/__tests__/agent-memory-run.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-363
+packages/@n8n/instance-ai/src/agent/system-prompt.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 250-251,253,255-257,332
+packages/@n8n/instance-ai/evaluations/run/direct-driver.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 21-22,63-68
+packages/@n8n/workflow-sdk/src/workflow-builder/plugins/validators/memory-session-key-validator.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 77,79
+packages/@n8n/telemetry/src/events/instance-ai.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5,247-256,1023-1051
+packages/cli/src/__tests__/workflow-runner.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 67,1173-1250,2399
+packages/@n8n/instance-ai/evaluations/run/aggregator.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,11,125-137,139-145
+packages/cli/src/modules/agents/__tests__/agent-chat-execution.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 16,80-81,93,96-97,117,289,317-357,486,653
+packages/@n8n/config/src/configs/__tests__/compression.config.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 18-19
+packages/cli/src/modules/mcp-guard/http-tool-caller.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 251-252
+packages/@n8n/engine/src/database/__tests__/execution-retention.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 110-119
+packages/cli/src/__tests__/controller.registry.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 9-10,16,38,42-43,50,66,126,146,397-398,400-403,411-429,436-486,612-694
+packages/@n8n/workflow-sdk/src/validation/validate-workflow.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 137
+packages/@n8n/cli/src/commands/promotion-environment/apply-selection.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 17
+packages/@n8n/config/src/configs/instance-settings-loader.config.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 107-115
+packages/@n8n/engine/src/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 114-118
+packages/@n8n/agents/src/runtime/memory/scoped-memory-task-runner.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 41-63
+packages/@n8n/engine/src/database/entities/workflow-step-execution.entity.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 95-103
+packages/@n8n/agents/src/sdk/__tests__/agent-background-tasks.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-278
+packages/@n8n/agents/src/runtime/__tests__/background-task-tracker.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 71-119
+packages/@n8n/agents/src/sdk/catalog.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 56-57,79-86,98-99,102-103,114,217-219,224-226,228-235,244,279
+packages/@n8n/config/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/instance-ai/evaluations/cli/mcp-builder.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 223-224
+packages/@n8n/config/src/configs/compression.config.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5,7,9,11
+packages/@n8n/instance-ai/src/tools/custom-mcp-servers.tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 181
+packages/@n8n/workflow-sdk/src/codegen/semantic-graph.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 379
+packages/@n8n/engine/src/reconciliation/__tests__/running-step.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,24,27-43,46,50-51,55,59,65,69,95,102-210
+packages/@n8n/mcp-browser/src/adapters/playwright.clear-site-data.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-374
+packages/cli/src/modules/instance-ai/browser/instance-ai-cloud-browser.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4-5,17-20,27-35,90-91,98,118-119,127,179-183,187,189-210,229-252,256,266-268,270-271,298-322,326-347
+packages/cli/src/modules/knowledge/collections/__tests__/knowledge-collection-file.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,17,76,80-83,92,102,109,277-294
+packages/@n8n/instance-ai/evaluations/credentials/model-tiers.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-129
+packages/cli/src/modules/mcp/__tests__/get-workflow-details.tool.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 14,255-318
+packages/cli/src/modules/mcp-guard/mcp-upstream.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 51-53
+packages/cli/src/modules/promotions.ee/package-references.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,30-36,39-41,108-128,130,133,144,154
+.github/workflows/clean-stale-branches.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 47
+.github/scripts/docker/base-image-candidates.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 17-23,30-38,280-281,292-294,299-375,473,488-492,509,515-534,537-541,544-545,588-600,622,625,627-636,639-646
+packages/@n8n/instance-ai/src/tools/create-tools-from-mcp-server.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6-7,65,72-73
+packages/@n8n/instance-ai/evaluations/__tests__/seed-table-rows.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-107
+OWNERS
+  s_9c3b9e25fc82de::t_f03ec90110c570 187
+packages/@n8n/telemetry/src/events/token-exchange.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-58
+packages/@n8n/db/src/migrations/common/1784000000037-DropAgentDescriptionFromAgents.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4-8
+packages/@n8n/permissions/src/constants.ee.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 149
+packages/@n8n/config/src/configs/scheduler.config.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5
+packages/cli/src/modules/mcp-guard/gym-admin.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 15-16,54-55,59,64-77
+.github/workflows/util-backport-bundle.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,9,13,37-53,60,65-66,87,93-98
+packages/@n8n/config/src/configs/database.config.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 170,172
+packages/cli/src/modules/mcp/__tests__/credentials-auto-assign.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 169,184
+packages/@n8n/expression-runtime/src/runtime/context.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 21,57-65,418-425
+packages/@n8n/agents/src/sdk/__tests__/tool-name-collisions.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,66-81
+packages/cli/src/modules/oauth-server/__tests__/oauth-server.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 452-457,459-480,482-483,486-487,489,492-557,1984-2002
+packages/@n8n/api-types/src/dto/executions/list-executions-query.dto.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 14,26,33,37,42,46
+packages/@n8n/agents/src/runtime/__tests__/memory-orchestrator-history.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 162-187,498-557
+packages/@n8n/code-runtime-js/src/runtime.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 80
+packages/@n8n/utils/src/search/prefix-search.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-64
+packages/cli/src/modules/agents/tools/knowledge/search-knowledge.tool.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 37-48,51,53,370,373,388,391,412,415
+packages/cli/src/modules/mcp-guard/vendor-knowledge.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 108-109
+packages/@n8n/api-types/src/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 25,32,176,531,575-579,618,633,738,816-821
+packages/@n8n/instance-ai/src/runtime/confirmation-payload.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 35
+packages/cli/src/modules/n8n-packages/spec/manifest.schema.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5,51,70,72,79,83
+packages/@n8n/api-types/src/agents/provider-capabilities.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 127-131,137
+.github/workflows/ci-master.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 42-43
+packages/@n8n/backend-common/src/modules/module-registry.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 70
+packages/cli/src/modules/agents/integrations/platforms/teams/__tests__/teams-manager-token.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,367-386,397-398,400-402
+packages/cli/src/modules/instance-ai/eval/__tests__/mock-handler.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1697-1850
+packages/@n8n/instance-ai/evaluations/__tests__/agent-draft-verdict.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-173
+packages/@n8n/engine/src/reconciliation/reconciliation.types.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11-12
+packages/@n8n/node-engine-compatibility/src/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2
+packages/@n8n/engine/eslint.config.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 14
+packages/cli/src/modules/instance-ai/eval/agent-eval-threads.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-164
+packages/@n8n/engine/src/execution/execution-store.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 28-31,85-99,117-129,222-243,267-270,272
+packages/cli/src/modules/agents/approval/__tests__/agent-decision-workflow.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,550-558,560-572,577-611,619,621,625,658,674,693,695
+packages/cli/src/modules/engine-v2/engine-v2-run-awaiter.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 26,39-53,61,77-80,86-87,111,113-117,129,170
+.github/scripts/docker/base-image-alerts.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 129-136,138-139,141,146,151
+packages/cli/src/modules/instance-ai/eval/provider-shapes.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 40
+packages/@n8n/cli/src/commands/promotion-environment/missing-dependencies.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-196
+packages/@n8n/api-types/src/agents/types.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 861-864
+packages/@n8n/node-cli/src/utils/container-engine.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-85
+packages/@n8n/instance-ai/evaluations/__tests__/fetch-baseline.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 224-275
+packages/cli/src/modules/n8n-packages/engine/__tests__/import-gates.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 36,50,63,83
+packages/cli/src/modules/instance-ai/browser/instance-ai-cloud-browser-task.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,33-34,113-114,170-171,333,335,340,384-388,396-397,401,431-437,642-682,696-697,703
+packages/cli/src/modules/skills/services/skills-telemetry.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 16-20
+packages/@n8n/agents/src/runtime/memory/memory-orchestrator.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 25-26,30-33,228-230,331-334,348-367,663,666,668-676,1168,1328,1397,1410-1411,1418,1434,1437,1443,1446-1449,1452,1457,1462,1466-1500,1543-1548
+packages/@n8n/instance-ai/evaluations/harness/schema.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 9,64-67,75,261-263,287-299,422-444
+packages/cli/src/encryption/__tests__/key-manager.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 101-104
+packages/cli/src/modules/agents/agent-execution-liveness.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-39
+packages/@n8n/nodes-langchain/utils/agent-execution/buildSteps.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-3,416-444,477-485
+packages/cli/src/modules/agents/evaluation/__tests__/agent-evaluation.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 46,65,73,185-270,383-406
+packages/cli/src/modules/n8n-packages/entities/tag/__tests__/tag-importer.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 24
+packages/@n8n/utils/src/search/snapshots/toplevel.snapshot.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 12265
+packages/@n8n/engine/src/execution/error-workflow-starter.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-157
+packages/@n8n/engine/src/server/api.types.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 95-96
+packages/cli/src/modules/instance-ai/internal-messages.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 107
+packages/cli/src/modules/n8n-packages/entities/workflow/references/error-workflow.reference.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 21
+.github/workflows/release-push-to-channel.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 140
+packages/cli/src/modules/agents/integrations/platforms/teams/teams-setup-telemetry.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 36-37
+packages/cli/src/internal-api-client.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-19
+packages/@n8n/instance-ai/evaluations/types.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 18,20,231-236,242-248,299-300,317-318,336-347,452-454
+packages/cli/src/modules/dynamic-credentials.ee/context-establishment-hooks/__tests__/slack-signature-extractor.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 78
+packages/@n8n/ai-workflow-builder.ee/src/code-builder/tools/test/code-builder-get.tool.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 234-235,237,239-240,244,248,255,258,265,275
+packages/cli/src/modules/breaking-changes/rules/v3/in-memory-binary-data.rule.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,28
+packages/@n8n/cli/src/commands/package/import.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 24,29-30
+packages/@n8n/n8n-node-codegen/README.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 61,66,71-73,130-132,179,192-193
+packages/@n8n/engine/src/reconciliation/__tests__/queued-execution.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 29-34
+packages/cli/src/modules/knowledge/files/knowledge-file-cleanup.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,4-6,10,13-16,20-21,26-30,35-40,42-99
+.code-health-baseline.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 164-165,171-173,186-187
+packages/@n8n/cli/src/commands/package/export.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 47,52
+packages/@n8n/nodes-langchain/nodes/chains/ChainSummarization/V1/ChainSummarizationV1.node.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 26
+packages/@n8n/workflow-engine-check/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/backend-services/src/services/__tests__/ai-preference.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 106,129,459,683
+packages/cli/src/modules/instance-ai/workflow-suggestions/__tests__/workflow-suggestion-actions.service.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 45,838,846,849,852-855,857
+packages/cli/src/modules/instance-ai/self-healing/candidate-workflow.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 7,142
+packages/@n8n/api-types/src/dto/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 202-205,471-472
+.github/workflows/release-publish-post-release.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 34,45,56,68,77,87,97
+packages/@n8n/ai-workflow-builder.ee/evaluations/support/load-nodes.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 12
+packages/@n8n/node-cli/src/commands/dev/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 13-16,18-22,29-39,44-45,52-62,67,82-84,86-95,97-101,103-104,106-107,109-115,117-122,125-146,149-167,170-200,204-205
+biome.jsonc
+  s_9c3b9e25fc82de::t_f03ec90110c570 26-29
+packages/@n8n/api-types/src/dto/packages/import-package-request.openapi.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,10,15,272
+packages/@n8n/instance-ai/evaluations/__tests__/expectation-graded-scenarios.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-93
+packages/@n8n/nodes-langchain/nodes/agents/Agent/test/utils.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5-22,25-27,31-32,35-37,39-51
+packages/cli/src/modules/knowledge/knowledge-change-listener.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-9
+packages/@n8n/mcp-apps/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/workflow-sdk/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/expression-runtime/src/runtime/quickjs-transfer.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 273,275,279-280,283,334,341-351,454,456-465,484-512
+packages/cli/src/modules/agents/repositories/agent-plan.repository.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 277
+packages/cli/src/deprecation/__tests__/deprecation.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 67-68,77,79-82,93-97
+packages/cli/src/modules/agents/agents.module.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,29-32,286-289,294
+packages/@n8n/node-engine-compatibility/src/__tests__/sub-workflow-acceptance.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 72
+packages/@n8n/instance-ai/evaluations/langtracer/push.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 45-46,61,70-71,76
+packages/@n8n/api-types/src/dto/source-control/source-control-push-conflict-error-public.dto.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 8-9
+.github/workflows/sec-base-image-refresh.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 7-8,10,78-96,101-102,104
+packages/@n8n/ai-utilities/src/node-catalog/default-version.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-41
+deprecation-disable-inventory.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-432
+packages/@n8n/instance-ai/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/workflow-json-utils.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 18-19,21
+packages/@n8n/workflow-sdk/src/prompts/best-practices/guides/data-extraction.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 34,101-108
+packages/@n8n/task-runner/src/js-task-runner/js-task-runner.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 514-517
+packages/cli/src/modules/agents/AGENTS.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 41-42
+packages/cli/src/modules/agents/integrations/__tests__/n8n-checkpoint-storage.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 55-119
+packages/cli/src/modules/agents/__tests__/agent-goal-based-flag-gate.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-124
+packages/@n8n/ai-utilities/src/node-catalog/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 16-18,30-31,37
+packages/@n8n/backend-services/src/services/__tests__/oauth2-flow-proxy.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-24
+packages/@n8n/instance-ai/evaluations/credentials/__tests__/model-resolver.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-590
+packages/@n8n/nodes-langchain/nodes/chains/ChainSummarization/V2/ChainSummarizationV2.node.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 61
+packages/@n8n/agents/src/workspace/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 13-17
+packages/@n8n/telemetry/src/events/context.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 69,71,76,78,474,795
+packages/@n8n/agents/src/runtime/tools/delegate-sub-agent-runner.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 238
+packages/@n8n/ai-utilities/src/node-catalog/types.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 109-110
+packages/@n8n/engine/src/database/typeorm-execution-store.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 18-19,22,239-243,248-300,333,336-338,350-363,365-379,382-385,432-434
+packages/@n8n/nodes-langchain/nodes/llms/LmChatGoogleGemini/LmChatGoogleGemini.node.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5,33-49,56-67,69-74,94-100
+packages/cli/src/modules/agents/agent-task-cancellation.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 12,42,57,65-74,196
+packages/cli/src/modules/knowledge/collections/knowledge-project-being-deleted.error.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-8
+packages/cli/src/modules/mcp/__tests__/mcp-scopes.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 88-96,905,915-928
+packages/cli/BREAKING-CHANGES.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 96-170
+packages/@n8n/permissions/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/chat-model-validation.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 10,94,100,105,132,138-139,141-145,157,164-166,242-300,307-312,316-338,347-351
+packages/@n8n/api-types/src/schemas/breaking-changes.schema.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 83
+packages/cli/src/modules/agents/__tests__/agent-message-queue.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 13,58,69-72,90,899-991
+packages/@n8n/instance-ai/evaluations/harness/scenario-execution.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 34,53-61,72
+packages/@n8n/node-engine-compatibility/src/__tests__/node-idempotency.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-65
+packages/@n8n/node-cli/src/commands/build.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 54-56,59
+packages/cli/src/events/__tests__/telemetry-event-relay.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,18,183-184,198-199,223-224,264-265,297-298,357-358,2044,2054-2067,3051-3153,4248-4249,4555-4617,4834,6009,7120-7121,7274-7275,7451-7511
+packages/@n8n/instance-ai/evaluations/harness/agent-run-schema.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-401
+packages/@n8n/workflow-sdk/src/prompts/sdk-reference/workflow-rules.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 24
+packages/cli/src/modules/agents/knowledge-sandbox-provider.adapter.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 13-14
+packages/@n8n/engine/src/dependencies/external-dependencies.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,92-93,175-221,233-237
+packages/@n8n/nodes-langchain/nodes/agents/Agent/utils.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4-6,98-132
+packages/cli/src/modules/instance-ai/__tests__/cloud-browser-local-mcp-server.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11,25,64-70,98-99,104-106,163-170,179,184-185,201,219,505,554,566-569,583,632,774,817-901,1232-1235,1245,1258,1269,1278,1280,1291,1300,1325,1355-1358,1369,1382,1394,1396,1405,1417,1446,1488,1514,1552,1571,1575,1581,1593,1596,1603,1614,1915,2040,2059,2124,2200-3339
+packages/@n8n/instance-ai/src/tools/workflows/classify-node-destructiveness.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 117
+packages/@n8n/instance-ai/src/skills/context-cues/intent-recognition.cues.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 27,33
+packages/cli/src/commands/__tests__/worker.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 29,69-70
+packages/cli/src/modules/instance-ai/eval/__tests__/execution.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1360
+packages/@n8n/api-types/src/dto/audit/audit-public.openapi.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 64-65
+packages/cli/src/modules/mcp/mcp.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 713-714
+packages/@n8n/instance-ai/src/agent/__tests__/apply-agent-thinking.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 95-108
+packages/cli/src/modules/mcp-guard/path-secret.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 56-90
+packages/@n8n/instance-ai/evaluations/comparison/gate.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 17,104-105
+packages/@n8n/node-cli/src/utils/container-engine.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-57
+.github/scripts/release-merge-tag-to-branch.test.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-106
+packages/cli/src/encryption/__tests__/legacy-key-mismatch.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 32,36-37
+packages/cli/src/modules/instance-ai/self-healing/__tests__/candidate-workflow.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 8,27,84,229-240
+packages/@n8n/telemetry/src/events/agents.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 236-247,1428-1503
+packages/cli/src/modules/knowledge/AGENTS.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 18,23,33,35,41,50,59,67-68,81-82,102-108,122,134
+packages/@n8n/permissions/src/roles/scopes/project-scopes.ee.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 89-95,250-252
+packages/cli/src/modules/agents/tools/__tests__/instrumented-run-guard.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 17,23,26-37,40-41,43-44
+packages/cli/src/modules/instance-ai/instance-ai.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2589-2591
+packages/@n8n/instance-ai/evaluations/clients/n8n-client.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 15,17,1481-1484,1486-1489,1491-1493
+packages/cli/src/modules/agents/__tests__/agent-plan.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,9-13,23-24,28,30,236-288
+packages/cli/src/modules/agents/integrations/platforms/teams/__tests__/teams-managed-setup.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 220-236
+packages/cli/src/modules/skills/__tests__/skill.service.user-actions.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 641-653
+packages/cli/src/modules/agents/integrations/agent-credential-lookup.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,8-9,20-21,25-28,75-82
+packages/cli/src/modules/mcp-guard/node-request-guard.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,6-11,14,63-67,117-140,152-164,167
+packages/cli/src/modules/agents/builder/agents-builder.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 77-88
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution-memory.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-469
+packages/@n8n/ai-workflow-builder.ee/src/utils/test/trim-workflow-context.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 83-84,107-108,110,119
+.github/workflows/test-deployment-cells.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-2,21,33,59-62,88,95,139-146,161,197,205-207,213,221-223,231
+packages/@n8n/constants/src/nodes.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 45-49
+packages/@n8n/instance-ai/evaluations/credentials/__tests__/seeder.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 7-13,146-147,215-309
+packages/@n8n/nodes-langchain/nodes/agents/Agent/V3/AgentV3.node.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 32
+packages/@n8n/db/src/repositories/ai-preference.repository.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11,157-166
+packages/@n8n/utils/src/lru-cache.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 31-34
+packages/@n8n/instance-ai/evaluations/__tests__/agent-user-proxy.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-85
+packages/cli/src/modules/engine-v2/workflow-resolve/__tests__/engine-workflow-resolve-client.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,12,39,47
+packages/@n8n/cli/src/__tests__/promotion-environment-list-changes.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,4-9,17-18,29,102-200,258-387,469-566
+packages/cli/src/modules/knowledge/entities/knowledge-file.entity.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6-9
+packages/@n8n/code-task-contract/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/node-cli/src/commands/dev/utils.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-13,16-58,172-516
+packages/@n8n/nodes-langchain/nodes/agents/Agent/V3/AgentToolV3.node.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 26
+.github/workflows/release-create-patch-pr.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 23
+packages/cli/src/modules/agents/agent-runtime-cache.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 12,92-93,130,133-136,144-147,254-255,266-268,320-323,372,427-431,436
+packages/cli/src/modules/mcp-guard/__tests__/http-simulator-prompt.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-210
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.controller.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 92-99,1248-1299,1301-1302,1313-1316,1326,1331,1340-1343,1351,1355,1357-1378,1380-1387,1415-1476
+packages/@n8n/json-schema-to-zod/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/engine/src/reconciliation/__tests__/settled-step.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 184
+packages/@n8n/instance-ai/src/workspace/sandbox-setup.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 339-355,378
+packages/@n8n/telemetry/src/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 13
+.github/scripts/docker/base-image-publisher.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 8-9,63-112,154-181,191-192,203
+packages/cli/src/modules/knowledge/__tests__/knowledge-change-listener-proxy.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-56
+packages/@n8n/instance-ai/src/tools/attachments/__tests__/parse-file.tool.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 115-118,634-636
+packages/cli/src/modules/agents/agent-chat-execution.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 10,19-22,76,141-147,159-180
+packages/@n8n/instance-ai/evaluations/credentials/seeder.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 21-24,34,39,44,49,54,59-64,93,98,103,115,135,201-204,207-212,225-236,248-276,306-307,326,444
+packages/cli/src/modules/agents/integrations/__tests__/agent-credential-lookup.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,6,11-16,20,24,27-40,42-43,45,48-49,53,64,68,77-93,97,100,103,124,129,133,137,149-151,163
+packages/cli/src/modules/agents/repositories/agent-observation.repository.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11,24-32
+packages/@n8n/instance-ai/evaluations/harness/agent-execution.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11-13,16-18,23-33,35-39,41-45,53-54,59,62,66,68,70-71,74-77,88-98,101-106,108-118,128,130-131,139-140,142,145,147-206,256-484,490-491,506-507,521-529,531,536,541-545,547-548,554,580-582,725-726,742-825
+packages/cli/src/modules/n8n-packages/entities/credential/credential-shareable-values.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 88-93
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/fixtures/models-dev-catalog.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-365
+packages/@n8n/workflow-sdk/src/generate-types/generate-types.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 719-722,1050-1067,2426-2429,2431-2435,2437-2443,2995-3008,3031-3032,3171,3173-3181,3320-3322,3324,4381,4383,4385
+packages/@n8n/instance-ai/evaluations/langtracer/to-exported.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 16-19,51-52,79-86,140-145,183,195-197,205-207
+packages/@n8n/codemirror-lang-sql/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/cli/src/modules/instance-ai/browser/cloud-browser-session-provider.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6-7,24-27,30-40,43-62,82-101
+packages/cli/src/modules/instance-ai/turn-setup/assistant-turn-environment.factory.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 44-45,242-260,351-354,360,676-677
+packages/@n8n/expression-runtime/src/__tests__/typed-rpc.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 561-589,829,847,852-855
+packages/cli/src/modules/agents/repositories/agent-execution.repository.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 292-294
+packages/@n8n/ai-utilities/src/node-catalog/__tests__/get-node-type-definition.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 21-53,86-139
+packages/@n8n/config/src/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 63
+packages/cli/src/modules/mcp-guard/http-simulator.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-151
+packages/cli/src/modules/promotions.ee/__tests__/apply-preview.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,12,14,16-20,56-79,85-95,101-112,119,124,134,142,144,161,183,185,259-268,339-689
+packages/@n8n/expression-runtime/src/bridge/__tests__/quickjs-value-transfer.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-62
+packages/@n8n/instance-ai/src/stream/__tests__/work-summary-accumulator.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 82,96,108-113,133-158
+packages/cli/src/modules/agents/background/agent-background-job.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,24-25,800-802,953-961,965-997,1074-1089,1094-1125,1244,1290-1297,1415-1416
+packages/cli/src/modules/agents/__tests__/agent-interrupted-execution-sweeper.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,12,18-19,26,69,76-77,86-90,131,136,152
+packages/@n8n/instance-ai/evaluations/__tests__/workflow-report.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 58
+packages/@n8n/engine/src/dependencies/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3-7
+packages/cli/src/modules/community-packages/__tests__/community-packages.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 16,63-65
+packages/@n8n/engine/src/execution/cancel-execution.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 19
+packages/@n8n/engine/src/execution/__tests__/step-settled-handler.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 12,17,102-107,127,148,215-218,231,240,715-742,868-905,952,1084,1090
+packages/@n8n/instance-ai/src/tools/workflows/resolve-credentials.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 17,48-62,212-215,225,321,324-325,335-364,373-380,407-415,427-438,456-458,521,526,596,607,618,620-621,625,666,668,709-725
+.github/scripts/determine-version-info.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 64-80,82
+packages/@n8n/node-engine-compatibility/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/ai-utilities/src/node-catalog/get.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 125-197,200,202,210-217,222,333,336-337,347,428,452-487,489,492-500,502-543,554,651-661,751-752
+packages/cli/src/modules/agents/__tests__/agent-execution.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 15,115,150,180,1075,1186,2000,3102-3173
+.github/workflows/test-release-smoke.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,20,25,30,35,40,59-61,85-86,116,145-155,157-161,163-176,225,229,233,237,248,256,270-273,278,296,351,376,576-1156
+packages/@n8n/db/src/repositories/workflow-history.repository.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 92-97
+packages/@n8n/instance-ai/src/tools/apps/__tests__/apps.tool.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 16,64,657,673
+packages/cli/src/modules/agents/agent-interrupted-execution-sweeper.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,18,32,36-37,53-55,58
+packages/cli/src/modules/engine-v2/__tests__/engine-v2.runtime.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 6,482-491
+packages/cli/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3-4,61
+packages/@n8n/agents/src/runtime/__tests__/agent-runtime.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 521-573,4290-4393,8206-8264
+packages/cli/src/modules/mcp-guard/__tests__/gym-admin.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 24-29
+packages/@n8n/config/src/decorators.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 43-52
+packages/@n8n/instance-ai/evaluations/__tests__/langtracer-push.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 399-431,445-452
+.github/workflows/release-standalone-package.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 67-70,74
+packages/cli/src/modules/agents/agent-plan.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5,11,39,46-63,65-76,149-152,157
+packages/cli/src/modules/n8n-packages/engine/__tests__/n8n-package-parser.preference.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 26,49,75-82,84
+packages/@n8n/api-types/src/schemas/instance-ai.schema.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 20,449-453,827-830,836-840,845-853,1250-1252,1260-1266,2058-2061,2064,2067-2099,2849-2855,2875-2877,2990-2992,3360-3437,3455-3463,3475-3490
+packages/cli/src/modules/n8n-packages/entities/workflow/references/extract-workflow-requirements.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,11
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 20,51,293-300,360-370,548,1141,1229,1380,1384-1385,1395
+.github/WORKFLOWS.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 526,563,578,591,593-595,600-606,613,629-651,660-665,700,728,743-744,755-756,766-773,927,931,949,1093,1337-1338,1340-1352,1355-1356,1365,1375-1376,1388-1390,1404,1417-1418
+packages/@n8n/instance-ai/evaluations/utils/user-proxy/agent-user-prompts.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-48
+packages/cli/src/modules/mcp-guard/__tests__/http-runs.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-3,5,280-336
+packages/@n8n/db/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/permissions/src/public-api-permissions.ee.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 27-28,31,157-158,161,252-253,256
+packages/@n8n/typeorm/src/migration/MigrationInterface.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 21-25
+packages/cli/src/modules/breaking-changes/rules/v3/__tests__/in-memory-binary-data.rule.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-3,8,10-12,16-17,19,28-29,38-59
+packages/cli/src/modules/knowledge/collections/knowledge-project-deletion.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-78
+packages/@n8n/cli/docs/commands/package.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 37,306,308-310,314-322,326,335,342-344,351-353,356-358,369-371,383,385-388
+packages/cli/src/modules/knowledge/repositories/knowledge-collection.repository.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 259-279
+packages/@n8n/errors/src/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 25-29
+packages/@n8n/api-types/src/agents/__tests__/agent-config-overrides.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-206
+packages/@n8n/crdt/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/cli/src/modules/knowledge/files/knowledge-file-store.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 21-42,117-119,140
+packages/cli/src/modules/mcp/__tests__/update-workflow.tool.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 620-704
+packages/@n8n/node-cli/src/commands/dev/utils.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-4,6,10,181-193,399-403,542-543,546-547,555-568,584-593,597,612,616,621-708,710-792
+.devcontainer/Dockerfile
+  s_9c3b9e25fc82de::t_f03ec90110c570 10
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/workflow-build-routing.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 35-36
+packages/cli/src/modules/agents/__tests__/agent-chat.controller.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 18,116-117,134,144,337,1972-1974,2423-2474
+packages/@n8n/agents/src/runtime/model/message-list.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 132-133,205,247-272,410-415,433-437,461-463,465,531,553
+packages/@n8n/ai-utilities/src/node-catalog/lean-node-type.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 44,101-103
+packages/@n8n/engine/src/execution/__tests__/start-execution.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 53-58
+.github/workflows/sec-sync-public-to-private.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 102-126,140,145,156-158
+packages/@n8n/agents/src/types/runtime/tool-execution.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 127,147
+packages/@n8n/task-runner/src/js-task-runner/__tests__/js-task-runner.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1851-1854,1856-1871
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-690
+packages/cli/src/controllers/workflow-statistics.controller.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1
+packages/@n8n/ai-workflow-builder.ee/evaluations/support/pin-data-generator.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 120
+packages/@n8n/instance-ai/src/types.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1109-1112,1115-1117,1168-1169,1373-1378,1384-1387
+packages/@n8n/instance-ai/evaluations/credentials/__tests__/openrouter-models.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-79
+.github/workflows/release-update-pointer-tag.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 19
+packages/@n8n/instance-ai/evaluations/run/persist.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 8,30-34,123,429-445,508-511,570-581
+packages/@n8n/cli/src/commands/promotion-environment/list-apply-changes.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,9,34-38
+packages/@n8n/mcp-browser/src/connection.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 44-45,60,71,283
+packages/@n8n/api-types/src/team-project-type-access.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-26
+packages/cli/src/modules/breaking-changes/rules/v3/__tests__/pre-execute-error-creates-execution.rule.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,6-8,10-36
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 7,23,42,81-85,88-91,107,536-537,2633-3501,4140-4160
+packages/@n8n/config/src/configs/__tests__/agents.config.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 50,56-59,62-64
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 43-44,597,732,2580,5290-5322,5552,5663-5668,5687
+packages/@n8n/engine/src/execution/step-store.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 46-51,118-121,163-167,171,178-182,184,256-268,292,304,306,392-393
+packages/@n8n/api-types/src/dto/type-availability-policies/delete-project-policy-query.dto.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-15
+packages/cli/src/modules/instance-ai/eval/thread-restore.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,486-490,496-503,505-509,513-523
+packages/cli/src/modules/engine-v2/lifecycle-events/engine-lifecycle-event-push-relay.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 85-88
+packages/@n8n/engine/src/database/migrations/1795136400000-AddStepAttempt.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-33
+.github/scripts/docker/base-image-report.mjs
+  s_9c3b9e25fc82de::t_f03ec90110c570 35,172-175,178,180,183-186
+packages/cli/src/modules/agents/agent-knowledge.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,5,40-43,99,106-115
+packages/cli/src/modules/breaking-changes/rules/v3/pre-execute-error-creates-execution.rule.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,12-19,36
+packages/@n8n/node-engine-compatibility/src/__tests__/v1-step-executor.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 986,1045-1061
+packages/@n8n/codemirror-lang-html/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/cli/src/commands/promotion-environment/apply-command.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,87,96-98,105
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/validate-workflow.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 226,250,1110,1144-1145,1159,1177-1178
+packages/cli/src/evaluation.ee/test-runner/test-runner.service.ee.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 375
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 78,223,412
+packages/@n8n/nodes-langchain/nodes/llms/LmChatGoogleGemini/test/LmChatGoogleGemini.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,268-348
+packages/cli/src/modules/mcp/__tests__/mcp-protected-resource.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 7-15,78,234,518-521,550-554,556-558,561,564
+packages/@n8n/app-sdk/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/cli/src/modules/mcp-guard/whatsapp-profile.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-65
+packages/@n8n/engine/src/reconciliation/__tests__/pending-error-workflow.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-65
+packages/cli/src/modules/agents/agent-session-stop.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 16,31,54-61,77
+packages/cli/src/modules/breaking-changes/rules/v3/get-paired-item.rule.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 25,56
+packages/@n8n/instance-ai/src/agent/__tests__/cloud-browser-agent.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 217,224-230,246-251,311-378,467-484
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/test/v2/actions/audio/transcribe.operation.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 41
+packages/@n8n/leases/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/@n8n/workflow-sdk/src/mock-data/mock-data.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 820
+packages/cli/src/modules/skills/services/skill.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 10,135-143,515,517-522
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential.exporter.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 454
+packages/@n8n/instance-ai/src/storage/cloud-browser-task-storage.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 36-42,69-73
+packages/@n8n/db/src/migrations/common/1796202030266-AddLeaseClaimColumns.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-48
+packages/cli/src/chat/chat-service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 5-6,9-14,38-40,42-70,120,131,171,179,183-186,191,213,272-278,280,288,344,369,371,403
+packages/@n8n/instance-ai/evaluations/harness/agent-conversation.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-385
+packages/cli/src/modules/agents/BUILT_IN_TOOLS.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 42-43,49-57,59-61,132-133
+packages/cli/src/execution-lifecycle/restore-binary-data-id.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4,110
+packages/@n8n/agents/src/workspace/tools/workspace-tools.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 35-55
+packages/@n8n/api-types/src/agents/__tests__/provider-capabilities.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-6,61-74
+packages/cli/src/modules/n8n-packages/engine/__tests__/preference-import.error.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 11
+packages/@n8n/api-types/src/dto/packages/__tests__/preference.schema.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 10,17-18
+packages/@n8n/api-types/src/dto/executions/get-execution-query.dto.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 10,22
+packages/cli/src/modules/agents/__tests__/agent-goal-based-telemetry.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-358
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 89,272,295,317-323,518,529-530,608,884-893,897-901,925,1221-1222,1536,1545,1547-1551,1561-1562,1564-1571,1574-1578,1581,1586,1589,1593-1601,1624-1625,1634,1792,1809
+packages/@n8n/db/src/migrations/common/1796115296126-CreateExecutionLimitPolicyTables.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-89
+.github/workflows/util-ensure-release-candidate-branches.yml
+  s_9c3b9e25fc82de::t_f03ec90110c570 12,20-21,26
+packages/@n8n/backend-services/src/services/ai-preference.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 391-399,411-415,423,435,466-470,478,489-497,513,682,1037
+packages/cli/src/modules/promotions.ee/apply-dependency-check.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-263
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/assistant-edit-webhook-ids.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-175
+packages/@n8n/instance-ai/skills/workflow-builder/references/data-source-schemas.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-110
+packages/cli/src/eventbus/event-message-classes/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 82,191
+packages/@n8n/node-cli/README.md
+  s_9c3b9e25fc82de::t_f03ec90110c570 86,89-92,96-99,102-106,109-111,114,117-124,127-128
+packages/cli/src/modules/agents/integrations/agent-chat-bridge.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 196-200,1459-1476,1504-1519
+packages/@n8n/config/src/configs/__tests__/ssrf-protection.config.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 28-35
+packages/@n8n/ai-node-sdk/package.json
+  s_9c3b9e25fc82de::t_f03ec90110c570 3
+packages/cli/src/__tests__/controller.registry.body-media.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,33
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-320
+packages/cli/src/modules/skills/testing/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 16
+packages/cli/src/modules/agents/agent-goal-based-telemetry.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-187
+packages/@n8n/api-types/src/dto/source-control/push-work-folder-request.dto.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 8-9,13-15
+packages/@n8n/instance-ai/src/agent/apply-agent-thinking.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 2,32-38,88-89
+packages/cli/src/modules/instance-ai/__tests__/instance-ai-skills.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 60-66
+packages/@n8n/db/src/migrations/migration-types.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 50-53,72-76
+packages/cli/src/encryption/__tests__/encryption-bootstrap.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 97-99,101,103-106
+packages/cli/src/modules/agents/agent-context.service.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 3,17,40,42,99-100,273-284,292,298,300,357-413
+packages/cli/src/modules/n8n-packages/engine/n8n-package-parser.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 147
+packages/@n8n/agents/src/runtime/tools/tool-call-executor.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 211,540,598
+packages/cli/src/modules/agents/__tests__/agents.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 44
+packages/@n8n/instance-ai/src/tools/workflows/chat-model-credential-reach.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1-54
+packages/@n8n/engine/src/execution/index.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 4-5,11,39-40,43
+packages/cli/src/modules/agents/__tests__/agent-message-steering.service.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 1,74-90
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/workflow-source-compiler.test.ts
+  s_9c3b9e25fc82de::t_f03ec90110c570 707,717-720,731,738-742,746,802-843
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "5fdde648433ca09c904153bcbf49439d654505e9",
+  "prompts": {},
+  "sessions": {
+    "s_9c3b9e25fc82de": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a0419dd3-afaa-4934-b72c-4a66a8ed3cfa",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
