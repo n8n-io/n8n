@@ -9,7 +9,7 @@ const TABLE = 'project_execution_limit';
  * instance that enables the `execution-limits` module, which is not a default
  * module, and has its licence can have rows. The switch to policies stopped the
  * limit check from reading this table, so a row sets no limit before this drop.
- * The drop ships at least one release after that switch.
+ * No instance outside n8n uses the module yet.
  *
  * The `down` creates the table again with no rows. It does not restore the
  * deleted rows.
