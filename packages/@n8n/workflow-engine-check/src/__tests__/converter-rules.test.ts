@@ -118,7 +118,7 @@ describe('converter rules', () => {
 		{
 			shape: 'a Split In Batches node with Always Output Data',
 			target: { ...splitInBatches({ batchSize: 10 }), alwaysOutputData: true },
-			code: 'SPLIT_IN_BATCHES_NODE_SETTING',
+			code: 'SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA',
 			kind: 'temporary',
 		},
 		{

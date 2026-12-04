@@ -88,7 +88,7 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 		fix: 'engineV2Compatibility.fix.mergeModeExpression',
 	},
 	SPLIT_IN_BATCHES_VERSION: null,
-	SPLIT_IN_BATCHES_NODE_SETTING: unsupportedNodeSetting(
+	SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA: unsupportedNodeSetting(
 		'nodeSettings.alwaysOutputData.displayName',
 	),
 	SPLIT_IN_BATCHES_OPTIONS_EXPRESSION: {

@@ -108,7 +108,7 @@ export const engineRefusals: EngineRefusal[] = [
 		name: 'a Split In Batches node has Always Output Data on',
 		workflow: fromTrigger('Loop', [{ ...splitInBatches('Loop'), alwaysOutputData: true }]),
 		engineError: 'Split In Batches node with Always Output Data',
-		check: { code: 'SPLIT_IN_BATCHES_NODE_SETTING' },
+		check: { code: 'SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA' },
 	},
 	{
 		name: 'a Split In Batches node has a batch size below 1',

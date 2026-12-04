@@ -95,7 +95,7 @@ function findSplitInBatchesReasons(node: INode): EngineV2Reason[] {
 		reasons.push(
 			temporaryReason(
 				node,
-				'SPLIT_IN_BATCHES_NODE_SETTING',
+				'SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA',
 				'it is a Loop Over Items node with Always Output Data',
 			),
 		);
