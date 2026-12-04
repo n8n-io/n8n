@@ -460,7 +460,7 @@ describe('AppNavigation', () => {
 			await waitFor(() => expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument());
 		});
 
-		it('keeps the panel while focus moves inside the navigation, and closes it on Escape', async () => {
+		it('keeps the panel while focus stays in the navigation or goes nowhere, and closes it on Escape', async () => {
 			vi.useFakeTimers();
 			const { getByTestId, queryByTestId } = setup({ collapsed: true });
 			const item = getByTestId('app-nav-project');
@@ -469,6 +469,9 @@ describe('AppNavigation', () => {
 			await waitFor(() => expect(queryByTestId('app-nav-floating')).toBeInTheDocument());
 
 			await fireEvent.focusOut(item, { relatedTarget: getByTestId('app-nav-toggle') });
+			expect(queryByTestId('app-nav-floating')).toBeInTheDocument();
+			// A click on the panel title moves focus to no element.
+			await fireEvent.focusOut(item, { relatedTarget: null });
 			expect(queryByTestId('app-nav-floating')).toBeInTheDocument();
 
 			await fireEvent.keyDown(getByTestId('app-nav-toggle'), { key: 'Escape' });

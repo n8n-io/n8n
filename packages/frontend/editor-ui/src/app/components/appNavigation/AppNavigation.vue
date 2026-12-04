@@ -138,10 +138,12 @@ const dockedItemId = computed(() =>
 const isDocked = computed(() => dockedItemId.value !== null);
 const peek = useNavigationPeek({ enabled: () => !isDocked.value, carryOver: true });
 
-// A panel that keyboard focus opened closes when focus leaves the navigation, or on Escape.
+// A panel that keyboard focus opened closes when focus moves to an element outside the
+// navigation, or on Escape. A click on a part that takes no focus, such as the panel title,
+// moves focus to no element, so the panel stays.
 function onFocusOut(event: FocusEvent) {
 	const next = event.relatedTarget;
-	if (next instanceof Node && navigationRef.value?.contains(next)) return;
+	if (!(next instanceof Node) || navigationRef.value?.contains(next)) return;
 	peek.close();
 }
 

@@ -779,6 +779,63 @@ describe('Folders', () => {
 		expect(getByTestId('resource-ids')).toHaveTextContent(/^1,2,3$/);
 	});
 
+	it('should refresh every loaded batch in ranges the server accepts', async () => {
+		const workflow = (id: number): WorkflowListResource => ({
+			...TEST_WORKFLOW_RESOURCE,
+			id: `${id}`,
+		});
+		const workflows = (from: number, to: number) =>
+			Array.from({ length: to - from + 1 }, (_, i) => workflow(from + i));
+		foldersStore.totalWorkflowCount = 200;
+		workflowsListStore.fetchWorkflowsPage.mockImplementation(
+			async (_projectId, page = 1, pageSize = DEFAULT_WORKFLOW_PAGE_SIZE) =>
+				workflows((page - 1) * pageSize + 1, page * pageSize),
+		);
+		workflowsListStore.fetchWorkflowsRange.mockImplementation(async (_projectId, range) => ({
+			count: 200,
+			data: workflows(range.skip + 1, range.skip + range.take),
+		}));
+		const { getByTestId } = renderComponent({
+			pinia,
+			global: {
+				stubs: {
+					ResourcesListLayout: {
+						props: ['resources', 'initialize'],
+						emits: ['load-more'],
+						mounted() {
+							void (this as unknown as { initialize: () => Promise<void> }).initialize();
+						},
+						template: `<div>
+							<span data-test-id="resource-count">{{ resources.length }}</span>
+							<button data-test-id="load-more" @click="$emit('load-more')" />
+							<button data-test-id="refresh" @click="initialize()" />
+						</div>`,
+					},
+				},
+			},
+		});
+		await waitAllPromises();
+		await userEvent.click(getByTestId('load-more'));
+		await waitAllPromises();
+		await userEvent.click(getByTestId('load-more'));
+		await waitAllPromises();
+		expect(getByTestId('resource-count')).toHaveTextContent(/^150$/);
+		workflowsListStore.fetchWorkflowsPage.mockClear();
+		workflowsListStore.fetchWorkflowsRange.mockClear();
+
+		await userEvent.click(getByTestId('refresh'));
+		await waitAllPromises();
+
+		// The workflows endpoint takes at most 100 rows a request.
+		expect(
+			workflowsListStore.fetchWorkflowsPage.mock.calls.map((call) => call.slice(1, 3)),
+		).toEqual([[1, 100]]);
+		expect(workflowsListStore.fetchWorkflowsRange.mock.calls.map((call) => call[1])).toEqual([
+			{ skip: 100, take: 50 },
+		]);
+		expect(getByTestId('resource-count')).toHaveTextContent(/^150$/);
+	});
+
 	it('should not show the folder path at the project root', async () => {
 		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
 		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);

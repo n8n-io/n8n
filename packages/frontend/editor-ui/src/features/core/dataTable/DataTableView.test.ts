@@ -150,7 +150,9 @@ describe('DataTableView', () => {
 		// Mock dataTable store state
 		dataTableStore.dataTables = [TEST_DATA_TABLE];
 		dataTableStore.totalCount = 1;
-		dataTableStore.fetchDataTables = vi.fn().mockResolvedValue(undefined);
+		dataTableStore.fetchDataTablesRange = vi
+			.fn()
+			.mockResolvedValue({ data: [TEST_DATA_TABLE], count: 1 });
 
 		projectsStore.currentProjectId = '';
 		sourceControlStore.isProjectShared = vi.fn(() => false);
@@ -161,10 +163,9 @@ describe('DataTableView', () => {
 			const { getByTestId } = renderComponent({ pinia });
 			await waitAllPromises();
 
-			expect(dataTableStore.fetchDataTables).toHaveBeenCalledWith(
+			expect(dataTableStore.fetchDataTablesRange).toHaveBeenCalledWith(
 				'',
-				1,
-				50,
+				{ skip: 0, take: 50 },
 				{ name: undefined, projectId: undefined },
 				'updatedAt:desc',
 			);
@@ -182,10 +183,9 @@ describe('DataTableView', () => {
 
 			renderComponent({ pinia });
 			await waitAllPromises();
-			expect(dataTableStore.fetchDataTables).toHaveBeenCalledWith(
+			expect(dataTableStore.fetchDataTablesRange).toHaveBeenCalledWith(
 				'test-project',
-				1,
-				50,
+				{ skip: 0, take: 50 },
 				{ name: undefined, projectId: undefined },
 				'updatedAt:desc',
 			);
@@ -199,7 +199,7 @@ describe('DataTableView', () => {
 
 		it('should handle initialization error', async () => {
 			const error = new Error('Store Error');
-			dataTableStore.fetchDataTables = vi.fn().mockRejectedValue(error);
+			dataTableStore.fetchDataTablesRange = vi.fn().mockRejectedValue(error);
 
 			renderComponent({ pinia });
 			await waitAllPromises();
@@ -210,12 +210,12 @@ describe('DataTableView', () => {
 		it('should reload the data tables after a package was applied', async () => {
 			renderComponent({ pinia });
 			await waitAllPromises();
-			const fetches = dataTableStore.fetchDataTables.mock.calls.length;
+			const fetches = dataTableStore.fetchDataTablesRange.mock.calls.length;
 
 			promotionEventBus.emit('applied', { projectId: 'test-project' });
 
 			await waitFor(() =>
-				expect(dataTableStore.fetchDataTables.mock.calls.length).toBeGreaterThan(fetches),
+				expect(dataTableStore.fetchDataTablesRange.mock.calls.length).toBeGreaterThan(fetches),
 			);
 		});
 	});
@@ -366,7 +366,7 @@ describe('DataTableView', () => {
 			await waitAllPromises();
 
 			// Clear the initial call
-			dataTableStore.fetchDataTables = vi.fn().mockClear();
+			dataTableStore.fetchDataTablesRange = vi.fn().mockClear();
 			mockDebounce.callDebounced.mockClear();
 
 			// The component should be rendered and ready to handle pagination
@@ -388,13 +388,115 @@ describe('DataTableView', () => {
 			await waitAllPromises();
 
 			// The list loads more as the user scrolls, so it starts with one batch
-			expect(dataTableStore.fetchDataTables).toHaveBeenCalledWith(
+			expect(dataTableStore.fetchDataTablesRange).toHaveBeenCalledWith(
 				'',
-				1,
-				50,
+				{ skip: 0, take: 50 },
 				{ name: undefined, projectId: undefined },
 				'updatedAt:desc',
 			);
+		});
+	});
+
+	describe('refresh', () => {
+		const table = (id: number): DataTableResource => ({
+			...TEST_DATA_TABLE,
+			id: `${id}`,
+			name: `Data Table ${id}`,
+		});
+		const tables = (from: number, to: number) =>
+			Array.from({ length: to - from + 1 }, (_, i) => table(from + i));
+
+		const listStub = {
+			props: ['resources', 'initialize'],
+			emits: ['load-more'],
+			// The real layout starts the first fetch when it mounts
+			mounted() {
+				void (this as unknown as { initialize: () => Promise<void> }).initialize();
+			},
+			template: `<div>
+				<span data-test-id="resource-count">{{ resources.length }}</span>
+				<button data-test-id="load-more" @click="$emit('load-more')" />
+			</div>`,
+		};
+
+		beforeEach(() => {
+			// The real store keeps the rows, so the view and the stub see them.
+			dataTableStore.dataTables = [];
+			dataTableStore.setDataTables = vi.fn((response) => {
+				dataTableStore.dataTables = response.data;
+				dataTableStore.totalCount = response.count;
+			});
+			dataTableStore.appendDataTables = vi.fn((response) => {
+				dataTableStore.dataTables = [...dataTableStore.dataTables, ...response.data];
+				return response.data;
+			});
+		});
+
+		it('fetches every loaded batch in ranges the server accepts, then sets the rows once', async () => {
+			dataTableStore.fetchDataTablesRange = vi.fn(
+				async (_projectId: string, range: { skip: number; take: number }) => ({
+					data: tables(range.skip + 1, range.skip + range.take),
+					count: 200,
+				}),
+			);
+			const { getByTestId } = renderComponent({
+				pinia,
+				global: { stubs: { ResourcesListLayout: listStub } },
+			});
+			await waitAllPromises();
+			await fireEvent.click(getByTestId('load-more'));
+			await waitAllPromises();
+			await fireEvent.click(getByTestId('load-more'));
+			await waitAllPromises();
+			expect(getByTestId('resource-count')).toHaveTextContent('150');
+			dataTableStore.fetchDataTablesRange.mockClear();
+			dataTableStore.setDataTables.mockClear();
+
+			promotionEventBus.emit('applied', { projectId: 'test-project' });
+			await waitAllPromises();
+
+			expect(dataTableStore.fetchDataTablesRange.mock.calls.map((call) => call[1])).toEqual([
+				{ skip: 0, take: 100 },
+				{ skip: 100, take: 50 },
+			]);
+			expect(dataTableStore.setDataTables).toHaveBeenCalledTimes(1);
+			expect(getByTestId('resource-count')).toHaveTextContent('150');
+		});
+
+		it('keeps only the rows of the latest refresh', async () => {
+			let resolveOld: (value: { data: DataTableResource[]; count: number }) => void = () => {};
+			renderComponent({ pinia, global: { stubs: { ResourcesListLayout: listStub } } });
+			await waitAllPromises();
+			dataTableStore.setDataTables.mockClear();
+
+			dataTableStore.fetchDataTablesRange = vi.fn(
+				async () => await new Promise((resolve) => (resolveOld = resolve)),
+			);
+			promotionEventBus.emit('applied', { projectId: 'test-project' });
+			dataTableStore.fetchDataTablesRange = vi
+				.fn()
+				.mockResolvedValue({ data: [table(2)], count: 1 });
+			promotionEventBus.emit('applied', { projectId: 'test-project' });
+			await waitAllPromises();
+			resolveOld({ data: [table(1)], count: 1 });
+			await waitAllPromises();
+
+			expect(dataTableStore.setDataTables).toHaveBeenCalledTimes(1);
+			expect(dataTableStore.dataTables.map((dt) => dt.id)).toEqual(['2']);
+		});
+
+		it('keeps the list when a range fails', async () => {
+			renderComponent({ pinia, global: { stubs: { ResourcesListLayout: listStub } } });
+			await waitAllPromises();
+			dataTableStore.setDataTables.mockClear();
+			const error = new Error('Range Error');
+			dataTableStore.fetchDataTablesRange = vi.fn().mockRejectedValue(error);
+
+			promotionEventBus.emit('applied', { projectId: 'test-project' });
+			await waitAllPromises();
+
+			expect(dataTableStore.setDataTables).not.toHaveBeenCalled();
+			expect(mockToast.showError).toHaveBeenCalledWith(error, 'Error loading data tables');
 		});
 	});
 
@@ -403,16 +505,17 @@ describe('DataTableView', () => {
 			const { getByTestId } = renderComponent({ pinia });
 			await waitAllPromises();
 
-			dataTableStore.fetchDataTables = vi.fn().mockResolvedValue(undefined);
+			dataTableStore.fetchDataTablesRange = vi
+				.fn()
+				.mockResolvedValue({ data: [TEST_DATA_TABLE], count: 1 });
 
 			const searchInput = getByTestId('resources-list-search');
 			await fireEvent.input(searchInput, { target: { value: 'my table' } });
 			await waitAllPromises();
 
-			expect(dataTableStore.fetchDataTables).toHaveBeenCalledWith(
+			expect(dataTableStore.fetchDataTablesRange).toHaveBeenCalledWith(
 				'',
-				1,
-				50,
+				{ skip: 0, take: 50 },
 				{ name: 'my table', projectId: undefined },
 				'updatedAt:desc',
 			);
@@ -426,14 +529,15 @@ describe('DataTableView', () => {
 			await fireEvent.input(searchInput, { target: { value: 'my table' } });
 			await waitAllPromises();
 
-			dataTableStore.fetchDataTables = vi.fn().mockResolvedValue(undefined);
+			dataTableStore.fetchDataTablesRange = vi
+				.fn()
+				.mockResolvedValue({ data: [TEST_DATA_TABLE], count: 1 });
 			await fireEvent.input(searchInput, { target: { value: '' } });
 			await waitAllPromises();
 
-			expect(dataTableStore.fetchDataTables).toHaveBeenCalledWith(
+			expect(dataTableStore.fetchDataTablesRange).toHaveBeenCalledWith(
 				'',
-				1,
-				50,
+				{ skip: 0, take: 50 },
 				{ name: undefined, projectId: undefined },
 				'updatedAt:desc',
 			);

@@ -33,7 +33,11 @@ import {
 import ResourcesListEmptyState from '@/app/components/layouts/ResourcesListEmptyState.vue';
 import { DEBOUNCE_TIME } from '@/app/constants';
 import { useDependencies } from '@/app/composables/useDependencies';
-import { type BatchRange, useLoadMoreBatches } from '@/app/composables/useLoadMoreBatches';
+import {
+	type BatchRange,
+	fetchRanges,
+	useLoadMoreBatches,
+} from '@/app/composables/useLoadMoreBatches';
 
 const i18n = useI18n();
 const route = useRoute();
@@ -150,26 +154,31 @@ const fetchDataTablesRange = async (range: BatchRange) => {
 	return await dataTableStore.fetchDataTablesRange(projectId, range, filter, sortBy);
 };
 
+// Counts the refreshes, so only the latest one changes the list.
+let latestRefresh = 0;
+
 const fetchDataTables = async () => {
-	const [firstRange, ...moreRanges] = batches.startRefresh();
+	const refresh = ++latestRefresh;
+	const ranges = batches.startRefresh();
 	try {
 		delayedLoading();
-		const { projectId, filter, sortBy } = getListQuery();
-		// The first range is the first page; the server caps the rows of one request.
-		const [, ...morePages] = await Promise.all([
-			dataTableStore.fetchDataTables(projectId, 1, firstRange.take, filter, sortBy),
-			...moreRanges.map(fetchDataTablesRange),
-		]);
-		for (const page of morePages) dataTableStore.appendDataTables(page);
+		// The list changes once, when every range is in, so it never shows a part of the rows.
+		const response = await fetchRanges(ranges, fetchDataTablesRange);
+		if (refresh !== latestRefresh) return;
+		dataTableStore.setDataTables(response);
+		void fetchDependencyCounts(
+			response.data.map((dt) => dt.id),
+			'dataTable',
+		);
 	} catch (error) {
+		if (refresh !== latestRefresh) return;
 		toast.showError(error, 'Error loading data tables');
 	} finally {
 		batches.endRefresh();
-		delayedLoading.cancel();
-		loading.value = false;
-
-		const dataTableIds = dataTableStore.dataTables.map((dt) => dt.id);
-		void fetchDependencyCounts(dataTableIds, 'dataTable');
+		if (refresh === latestRefresh) {
+			delayedLoading.cancel();
+			loading.value = false;
+		}
 	}
 };
 

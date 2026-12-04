@@ -106,6 +106,12 @@ export const useDataTableStore = defineStore(DATA_TABLE_STORE, () => {
 		totalCount.value = response.count;
 	};
 
+	/** Replaces the list and its count, for example with the rows of a refresh */
+	const setDataTables = (response: Awaited<ReturnType<typeof fetchDataTablesRange>>) => {
+		dataTables.value = response.data;
+		totalCount.value = response.count;
+	};
+
 	/** Adds the next range of a list that loads more as the user scrolls */
 	const appendDataTables = (response: Awaited<ReturnType<typeof fetchDataTablesRange>>) => {
 		totalCount.value = response.count;
@@ -463,6 +469,7 @@ export const useDataTableStore = defineStore(DATA_TABLE_STORE, () => {
 		fetchDataTables,
 		fetchDataTablesRange,
 		appendDataTables,
+		setDataTables,
 		fetchDataTableSize,
 		dataTableSize: computed(() => dataTableSize.value),
 		dataTableSizeLimitState: computed(() => dataTableSizeLimitState.value),
