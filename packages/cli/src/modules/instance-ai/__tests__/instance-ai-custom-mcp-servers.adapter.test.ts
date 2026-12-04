@@ -1,7 +1,7 @@
 import type { McpServerListItem, McpServerResponse, McpServerToolResponse } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
 import {
-	CustomMcpServersFlagGate,
+	CustomMcpServersGate,
 	McpServersService,
 	McpServerToolsService,
 } from '@n8n/backend-module-mcp-servers';
@@ -15,7 +15,7 @@ import {
 } from '../instance-ai-custom-mcp-servers.adapter';
 
 vi.mock('@n8n/backend-module-mcp-servers', () => ({
-	CustomMcpServersFlagGate: class CustomMcpServersFlagGate {},
+	CustomMcpServersGate: class CustomMcpServersGate {},
 	McpServersService: class McpServersService {},
 	McpServerToolsService: class McpServerToolsService {},
 }));
@@ -36,7 +36,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
 	const servers = mock<McpServersService>();
 	const tools = mock<McpServerToolsService>();
-	const flagGate = mock<CustomMcpServersFlagGate>();
+	const flagGate = mock<CustomMcpServersGate>();
 	const moduleRegistry = mock<ModuleRegistry>();
 	const access = mock<CustomMcpServerProjectAccess>();
 	const adapter = new InstanceAiCustomMcpServersAdapterService(moduleRegistry);
@@ -52,7 +52,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 		vi.clearAllMocks();
 		Container.set(McpServersService, servers);
 		Container.set(McpServerToolsService, tools);
-		Container.set(CustomMcpServersFlagGate, flagGate);
+		Container.set(CustomMcpServersGate, flagGate);
 		flagGate.assertEnabled.mockReset().mockResolvedValue(undefined);
 		moduleRegistry.isActive.mockReturnValue(true);
 		access.assertInBoundProject.mockReset();

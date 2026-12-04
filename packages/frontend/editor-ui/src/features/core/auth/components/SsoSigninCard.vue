@@ -219,7 +219,7 @@ const onSubmit = (values: unknown) => {
 	padding: var(--spacing--lg);
 	border: var(--border);
 	border-radius: var(--radius--lg);
-	box-shadow: 0 4px 16px rgba(99, 77, 255, 0.06);
+	box-shadow: var(--shadow--xs);
 }
 
 .heading {

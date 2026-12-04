@@ -116,6 +116,6 @@ onMounted(async () => {
 	background-color: var(--color--background--light-3);
 	border: var(--border);
 	border-radius: var(--radius--lg);
-	box-shadow: 0 4px 16px rgba(99, 77, 255, 0.06);
+	box-shadow: var(--shadow--xs);
 }
 </style>

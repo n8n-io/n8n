@@ -32,9 +32,10 @@ export const AgentRunSchema = z
 		/** Removed and ignored: a direct run always keeps the seeded memory. Still
 		 *  accepted so stored cases load; `selectCases` warns about it. */
 		keepMemory: z.boolean().optional(),
+		previewChat: instanceAiEvalAgentRunOptionsSchema.shape.previewChat,
 	})
 	.strict(
-		'agentRun takes only agent and configOverrides. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
+		'agentRun takes only agent, configOverrides and previewChat. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
 	);
 
 export type AgentRun = z.infer<typeof AgentRunSchema>;
@@ -79,10 +80,11 @@ function runsWithMemory(testCase: AgentRunOptionsCase): boolean {
 export function agentRunOptions(testCase: AgentRunOptionsCase) {
 	const { agentRun } = testCase;
 	if (!agentRun) return undefined;
-	const { configOverrides } = agentRun;
+	const { configOverrides, previewChat } = agentRun;
 	return {
 		...(runsWithMemory(testCase) ? { keepMemory: true } : {}),
 		...(configOverrides !== undefined ? { configOverrides } : {}),
+		...(previewChat === true ? { previewChat } : {}),
 	};
 }
 
@@ -240,6 +242,23 @@ export function agentExpectationUnits(
  *  the judge (framework issues). */
 export function isExpectationGraded(scenario: AgentScenarioView & { name: string }): boolean {
 	return agentExpectationUnits(scenario).length > 0;
+}
+
+/** One scenario run as the pass counts see it. */
+export interface ScenarioRunView {
+	scenario: AgentScenarioView & { name: string };
+	incomplete?: boolean;
+	expectationResults?: unknown[];
+}
+
+/** Whether a scenario run counts as a trial of the scenario itself. An
+ *  incomplete run never does. A scenario graded by expectations counts through
+ *  their verdicts, so its run counts only when it has none: the run ended
+ *  before the judge, and would otherwise vanish from every count. */
+export function isScoredScenarioRun(run: ScenarioRunView): boolean {
+	if (run.incomplete) return false;
+	if (!isExpectationGraded(run.scenario)) return true;
+	return (run.expectationResults ?? []).length === 0;
 }
 
 /** `false` turns a flag off, which is the same as leaving it out. */
