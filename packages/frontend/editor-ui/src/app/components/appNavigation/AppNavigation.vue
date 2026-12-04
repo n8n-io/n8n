@@ -301,13 +301,15 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onFirstPointer
 
 // A click outside the navigation closes a floating panel. A panel that keyboard focus opened
 // needs this: a click on a part of the page that takes no focus sends no focus-out to close it.
+// During a layout change two navigations share the panel, so a click in either one counts as
+// inside.
 useEventListener(
 	document,
 	'pointerdown',
 	(event: PointerEvent) => {
 		if (isDocked.value || peek.peekItemId.value === null) return;
 		const target = event.target;
-		if (target instanceof Node && navigationRef.value?.contains(target)) return;
+		if (target instanceof Element && target.closest('[data-app-navigation]')) return;
 		peek.close();
 	},
 	{ capture: true },
@@ -324,6 +326,7 @@ onBeforeUnmount(() => {
 	<div
 		id="side-menu"
 		ref="navigation"
+		data-app-navigation
 		:data-docked="isDocked"
 		:class="[$style.navigation, { [$style.expanded]: isExpanded }]"
 		data-test-id="app-navigation"

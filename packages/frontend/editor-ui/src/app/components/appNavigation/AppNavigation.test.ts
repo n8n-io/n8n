@@ -470,6 +470,14 @@ describe('AppNavigation', () => {
 			await fireEvent.pointerDown(getByTestId('app-nav-floating'));
 			expect(queryByTestId('app-nav-floating')).toBeInTheDocument();
 
+			// During a layout change, the next navigation mounts beside this one.
+			const nextNavigation = document.createElement('nav');
+			nextNavigation.setAttribute('data-app-navigation', '');
+			document.body.appendChild(nextNavigation);
+			await fireEvent.pointerDown(nextNavigation);
+			expect(queryByTestId('app-nav-floating')).toBeInTheDocument();
+			nextNavigation.remove();
+
 			// The page takes no focus, so only the click tells the panel to close.
 			await fireEvent.pointerDown(document.body);
 			await waitFor(() => expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument());
