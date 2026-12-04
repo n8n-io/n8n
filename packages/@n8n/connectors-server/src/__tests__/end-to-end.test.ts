@@ -15,10 +15,15 @@ import type {
 	ConnectLinkDto,
 	CreatedPersonalTokenDto,
 	IntegrationToolsDto,
+	ImportResultDto,
+	N8nCredentialDto,
+	N8nInstanceDto,
 	OAuthDecisionDto,
 	StartUpstreamOAuthResultDto,
+	TestResultDto,
 	ToolCallDto,
 } from '@n8n/connectors-manifest';
+import { CompactEncrypt, importJWK, type JWK } from 'jose';
 import { z } from 'zod';
 
 import type { Config } from '../config';
@@ -697,5 +702,181 @@ describe('n8n Connectors end to end', () => {
 			}),
 		).rejects.toThrow('needs a sign-in in the browser');
 		await client.close();
+	});
+
+	it('connects an n8n instance with OAuth and imports its credentials', async () => {
+		// A fake n8n: an OAuth authorization server, and the public API as the protected resource.
+		let n8n = '';
+		const codes = new Map<string, { challenge: string; redirectUri: string }>();
+		const valid = { access: new Set<string>(), refresh: new Set<string>() };
+		const seen: { scope?: string | null; resource?: string | null; refreshes: number } = {
+			refreshes: 0,
+		};
+		const issue = () => {
+			const access = randomBytes(8).toString('hex');
+			const refresh = randomBytes(8).toString('hex');
+			valid.access.add(access);
+			valid.refresh.add(refresh);
+			return {
+				access_token: access,
+				refresh_token: refresh,
+				token_type: 'Bearer',
+				expires_in: 3600,
+			};
+		};
+		const fakeN8n = createServer(async (req, res) => {
+			const url = new URL(req.url ?? '/', n8n);
+			const json = (status: number, body: unknown) =>
+				res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+			if (url.pathname === '/.well-known/oauth-protected-resource/api/v1') {
+				return json(200, { resource: `${n8n}/api/v1`, authorization_servers: [n8n] });
+			}
+			if (url.pathname === '/.well-known/oauth-authorization-server') {
+				return json(200, {
+					issuer: n8n,
+					authorization_endpoint: `${n8n}/authorize`,
+					token_endpoint: `${n8n}/token`,
+					registration_endpoint: `${n8n}/register`,
+					response_types_supported: ['code'],
+					grant_types_supported: ['authorization_code', 'refresh_token'],
+					code_challenge_methods_supported: ['S256'],
+					token_endpoint_auth_methods_supported: ['none'],
+				});
+			}
+			if (url.pathname === '/register') {
+				const body = (await readJson(req)) as Record<string, unknown>;
+				return json(201, { ...body, client_id: 'connectors-client' });
+			}
+			if (url.pathname === '/authorize') {
+				// The user allows access on the consent page.
+				seen.scope = url.searchParams.get('scope');
+				seen.resource = url.searchParams.get('resource');
+				const code = randomBytes(8).toString('hex');
+				const redirectUri = url.searchParams.get('redirect_uri') ?? '';
+				codes.set(code, { challenge: url.searchParams.get('code_challenge') ?? '', redirectUri });
+				const back = new URL(redirectUri);
+				back.searchParams.set('code', code);
+				back.searchParams.set('state', url.searchParams.get('state') ?? '');
+				return res.writeHead(302, { location: back.href }).end();
+			}
+			if (url.pathname === '/token') {
+				const chunks: Buffer[] = [];
+				for await (const chunk of req) chunks.push(chunk as Buffer);
+				const form = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+				if (form.get('grant_type') === 'authorization_code') {
+					const pending = codes.get(form.get('code') ?? '');
+					codes.delete(form.get('code') ?? '');
+					const challenge = createHash('sha256')
+						.update(form.get('code_verifier') ?? '')
+						.digest('base64url');
+					if (!pending || pending.challenge !== challenge) {
+						return json(400, { error: 'invalid_grant' });
+					}
+					return json(200, issue());
+				}
+				const refresh = form.get('refresh_token') ?? '';
+				if (!valid.refresh.delete(refresh)) return json(400, { error: 'invalid_grant' });
+				seen.refreshes += 1;
+				return json(200, issue());
+			}
+			const token = req.headers.authorization?.replace(/^Bearer /, '') ?? '';
+			if (!valid.access.has(token)) {
+				res.setHeader(
+					'www-authenticate',
+					`Bearer resource_metadata="${n8n}/.well-known/oauth-protected-resource/api/v1"`,
+				);
+				return json(401, { message: 'Unauthorized' });
+			}
+			if (url.pathname === '/api/v1/credentials') {
+				return json(200, {
+					data: [{ id: 'cred-1', name: 'Work GitHub', type: 'connectorsGithubPatApi' }],
+					nextCursor: null,
+				});
+			}
+			if (url.pathname === '/api/v1/credentials/export') {
+				const body = (await readJson(req)) as { recipientPublicKey: JWK };
+				const key = await importJWK(body.recipientPublicKey, 'ECDH-ES+A256KW');
+				const jwe = await new CompactEncrypt(
+					new TextEncoder().encode(JSON.stringify({ token: 'good-token' })),
+				)
+					.setProtectedHeader({ alg: 'ECDH-ES+A256KW', enc: 'A256GCM' })
+					.encrypt(key);
+				return json(200, {
+					data: [{ id: 'cred-1', name: 'Work GitHub', type: 'connectorsGithubPatApi', jwe }],
+				});
+			}
+			return json(404, { message: 'Not found' });
+		});
+		n8n = `http://${await listen(fakeN8n)}`;
+		servers.push(fakeN8n);
+
+		const signIn = async (body: Record<string, unknown>) => {
+			const { authorizationUrl } = await api<StartUpstreamOAuthResultDto>(
+				'POST',
+				'/api/n8n-instances/start-oauth',
+				body,
+			);
+			const consent = await fetch(authorizationUrl, { redirect: 'manual' });
+			const callbackResponse = await fetch(consent.headers.get('location') ?? '', {
+				redirect: 'manual',
+				headers: { cookie },
+			});
+			return new URL(callbackResponse.headers.get('location') ?? '', base);
+		};
+
+		// The user enters only the URL, then allows access in n8n.
+		const returned = await signIn({ url: `${n8n}/` });
+		expect(returned.pathname).toBe('/connections');
+		expect(returned.searchParams.get('oauth')).toBe('connected');
+		expect(seen).toMatchObject({
+			scope: 'credential:list credential:export',
+			resource: `${n8n}/api/v1`,
+		});
+		const instanceId = returned.searchParams.get('instance');
+		const instances = await api<N8nInstanceDto[]>('GET', '/api/n8n-instances');
+		expect(instances).toMatchObject([
+			{ id: instanceId, name: new URL(n8n).host, url: n8n, authType: 'oauth' },
+		]);
+
+		// The user still chooses which credentials to import.
+		expect(await api<TestResultDto>('POST', `/api/n8n-instances/${instanceId}/test`)).toEqual({
+			ok: true,
+			message: null,
+		});
+		const credentials = await api<N8nCredentialDto[]>(
+			'GET',
+			`/api/n8n-instances/${instanceId}/credentials`,
+		);
+		expect(credentials).toMatchObject([{ id: 'cred-1', integrationSlug: 'github' }]);
+
+		// An expired access token is refreshed, and the request is sent again.
+		valid.access.clear();
+		const imported = await api<ImportResultDto>('POST', `/api/n8n-instances/${instanceId}/import`, {
+			credentialIds: ['cred-1'],
+		});
+		expect(seen.refreshes).toBe(1);
+		expect(imported.errors).toEqual([]);
+		expect(imported.imported[0].connection.name).toBe(`Work GitHub (from ${new URL(n8n).host})`);
+		expect(imported.imported[0].test.ok).toBe(true);
+
+		// When n8n revokes the access, the user is asked to reconnect. A 401 would end the UI session.
+		valid.access.clear();
+		valid.refresh.clear();
+		await expect(api('GET', `/api/n8n-instances/${instanceId}/credentials`)).rejects.toThrow(
+			/→ 409: .*Reconnect the n8n instance/,
+		);
+
+		// Reconnecting signs in again for the same instance.
+		const again = await signIn({ url: n8n, instanceId, returnPath: '/connect/abc?mode=n8n' });
+		expect(again.pathname).toBe('/connect/abc');
+		expect(again.searchParams.get('mode')).toBe('n8n');
+		expect(again.searchParams.get('instance')).toBe(instanceId);
+		expect(await api<N8nInstanceDto[]>('GET', '/api/n8n-instances')).toHaveLength(1);
+		expect(
+			await api<N8nCredentialDto[]>('GET', `/api/n8n-instances/${instanceId}/credentials`),
+		).toHaveLength(1);
+
+		await api('DELETE', `/api/connections/${imported.imported[0].connection.id}`);
+		await api('DELETE', `/api/n8n-instances/${instanceId}`);
 	});
 });

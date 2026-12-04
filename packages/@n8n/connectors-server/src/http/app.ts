@@ -79,6 +79,12 @@ const toolSettingsBody = z.object({
 	integrationSlug: z.string(),
 	changes: z.array(z.object({ key: z.string(), enabled: z.boolean() })).max(500),
 });
+const startN8nOAuthBody = z.object({
+	url: z.string(),
+	name: z.string().optional(),
+	instanceId: z.string().optional(),
+	returnPath: z.string().optional(),
+});
 const startUpstreamOAuthBody = z.object({
 	integrationSlug: z.string(),
 	authMethodId: z.string(),
@@ -418,6 +424,13 @@ export function createApp(services: AppServices): Express {
 	app.get(
 		'/api/n8n-instances',
 		route((req) => n8n.list(requireUser(req).id)),
+	);
+	app.post(
+		'/api/n8n-instances/start-oauth',
+		route(async (req) => {
+			const user = requireUser(req);
+			return await upstreamOAuth.startN8nInstance(user.id, parse(startN8nOAuthBody, req.body));
+		}),
 	);
 	app.post(
 		'/api/n8n-instances',

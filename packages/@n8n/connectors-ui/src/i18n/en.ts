@@ -25,7 +25,6 @@ export const en = {
 	'nav.catalog': 'Catalog',
 	'nav.connections': 'Connections',
 	'nav.activity': 'Activity',
-	'nav.instances': 'n8n instances',
 	'nav.registries': 'Registries',
 
 	'role.owner': 'Owner',
@@ -224,9 +223,9 @@ export const en = {
 		'Copy credentials from an n8n instance. n8n encrypts them for this server before it sends them.',
 	'import.instance': 'n8n instance',
 	'import.instancePlaceholder': 'Select an n8n instance',
-	'import.noInstances': 'Add an n8n instance first.',
-	'import.addInstance': 'Add n8n instance',
 	'import.next': 'Show credentials',
+	'import.connectAnother': '+ Connect another n8n instance',
+	'import.connectTitle': 'Connect an n8n instance',
 	'import.credentialsFrom': 'Credentials in {instance}',
 	'import.noCredentials':
 		'No matching credentials. In n8n, create a credential of a Connectors type, such as "GitHub PAT (Connectors)".',
@@ -239,14 +238,27 @@ export const en = {
 	'import.result.nothing': 'Nothing was imported.',
 
 	'instances.title': 'n8n instances',
-	'instances.description': 'Connect n8n instances to import their credentials as connections.',
-	'instances.add': 'Add n8n instance',
-	'instances.empty': 'No n8n instances yet. Add one to import credentials.',
+	'instances.description':
+		'n8n Connectors imports credentials from these instances. Use Import from n8n to connect another one.',
+	'instances.empty': 'No n8n instances yet.',
 	'instances.column.name': 'Name',
 	'instances.column.url': 'URL',
+	'instances.column.access': 'Access',
+	'instances.access.oauth': 'Signed in',
+	'instances.access.apiKey': 'API key',
+	'instances.reconnect': 'Reconnect',
+	'instances.importFrom': 'Import',
+	'instances.reconnect.failed': "Couldn't start the sign-in to n8n",
+	'instances.dialog.signIn': 'Continue in n8n',
+	'instances.dialog.signInDescription':
+		'n8n opens in this tab. Sign in and allow n8n Connectors to list your credentials and export the credentials you can edit. Then you come back here.',
+	'instances.dialog.apiKeyDescription':
+		'Create an API key in n8n under Settings > n8n API, then paste it here.',
+	'instances.dialog.useApiKey': 'Use an API key instead',
+	'instances.dialog.useSignIn': 'Sign in to n8n instead',
+	'instances.field.nameHint': 'Optional. The host of the URL is used when this is empty.',
 	'instances.column.created': 'Added',
 	'instances.column.status': 'Status',
-	'instances.dialog.title': 'Add n8n instance',
 	'instances.field.name': 'Name',
 	'instances.field.namePlaceholder': 'Production',
 	'instances.field.url': 'URL',
@@ -254,7 +266,6 @@ export const en = {
 	'instances.field.apiKey': 'API key',
 	'instances.field.apiKeyScopes':
 		'Create the API key in n8n under Settings > n8n API. Give it the credential:list and credential:export scopes.',
-	'instances.created': 'n8n instance added',
 	'instances.deleted': 'n8n instance deleted',
 	'instances.delete.title': 'Delete n8n instance?',
 	'instances.delete.message':
@@ -338,7 +349,6 @@ export const en = {
 		'This connection replaces "{name}" as the active {integration} connection. "{name}" stays saved, but agents stop using it.',
 	'connectLink.mode.manual': 'Enter details',
 	'connectLink.mode.n8n': 'Import from n8n',
-	'connectLink.n8n.noInstances': 'Add an n8n instance to import its credentials.',
 	'connectLink.n8n.noCredentials':
 		'This n8n instance has no credential for {integration}. Create one in n8n, or enter the details here.',
 	'connectLink.n8n.credential': 'Credential',

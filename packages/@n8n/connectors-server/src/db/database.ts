@@ -52,7 +52,9 @@ CREATE TABLE IF NOT EXISTS n8n_instance (
 	owner_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
 	name TEXT NOT NULL,
 	url TEXT NOT NULL,
+	-- The encrypted API key, or the encrypted OAuth client and tokens.
 	api_key TEXT NOT NULL,
+	auth_type TEXT NOT NULL DEFAULT 'apiKey',
 	created_at TEXT NOT NULL
 );
 
@@ -139,6 +141,11 @@ CREATE INDEX IF NOT EXISTS tool_call_log_created_at ON tool_call_log (created_at
 CREATE TABLE IF NOT EXISTS upstream_oauth_flow (
 	state_hash TEXT PRIMARY KEY,
 	user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+	-- 'integration': a connection. 'n8nInstance': an n8n instance at target_url.
+	kind TEXT NOT NULL DEFAULT 'integration',
+	target_url TEXT,
+	-- The n8n instance that signs in again.
+	instance_id TEXT,
 	integration_slug TEXT NOT NULL,
 	auth_method_id TEXT NOT NULL,
 	name TEXT,
@@ -164,7 +171,7 @@ CREATE TABLE IF NOT EXISTS upstream_tool_cache (
 );
 `;
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 export type Row = Record<string, unknown>;
 
@@ -182,11 +189,29 @@ export class Database {
 
 	/**
 	 * Upgrades an older data directory. Version 1 had toolsets. Version 2 had a
-	 * default connection, which is now the active connection.
+	 * default connection, which is now the active connection. Version 3 had n8n
+	 * instances with API keys only.
 	 */
 	private migrate() {
 		const version = num(this.get('PRAGMA user_version') ?? { user_version: 0 }, 'user_version');
-		if (version >= 3) return;
+		if (version < 3) this.migrateToV3(version);
+		if (version < 4) {
+			this.addColumn('n8n_instance', 'auth_type', "TEXT NOT NULL DEFAULT 'apiKey'");
+			this.addColumn('upstream_oauth_flow', 'kind', "TEXT NOT NULL DEFAULT 'integration'");
+			this.addColumn('upstream_oauth_flow', 'target_url', 'TEXT');
+			this.addColumn('upstream_oauth_flow', 'instance_id', 'TEXT');
+		}
+	}
+
+	/** Adds a column to an existing table. A missing table gets it from the schema. */
+	private addColumn(table: string, column: string, definition: string) {
+		const columns = this.all(`PRAGMA table_info(${table})`).map((row) => row.name);
+		if (columns.length > 0 && !columns.includes(column)) {
+			this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+		}
+	}
+
+	private migrateToV3(version: number) {
 		if (version < 2) {
 			this.db.exec(
 				'DROP TABLE IF EXISTS toolset_token; DROP TABLE IF EXISTS toolset; DROP TABLE IF EXISTS tool_call_log;',

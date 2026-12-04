@@ -16,6 +16,7 @@ import ConnectionDialog from '@/components/ConnectionDialog.vue';
 import EmptyMessage from '@/components/EmptyMessage.vue';
 import ImportFromN8nDialog from '@/components/ImportFromN8nDialog.vue';
 import IntegrationIcon from '@/components/IntegrationIcon.vue';
+import N8nInstancesSection from '@/components/N8nInstancesSection.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import TestStatus from '@/components/TestStatus.vue';
 import { useCatalog } from '@/composables/useCatalog';
@@ -35,6 +36,8 @@ const testing = ref<Set<string>>(new Set());
 const switching = ref<string | null>(null);
 const dialogOpen = ref(false);
 const importOpen = ref(false);
+const importInstance = ref<string | undefined>();
+const instancesSection = ref<InstanceType<typeof N8nInstancesSection> | null>(null);
 const editing = ref<ConnectionDto | null>(null);
 
 async function load() {
@@ -53,7 +56,20 @@ async function load() {
 }
 
 onMounted(load);
-useOAuthReturn(load);
+// After a sign-in to n8n, the import dialog opens again with that instance and its credentials.
+useOAuthReturn(async (id, kind) => {
+	if (kind === 'connection') {
+		await load();
+		return;
+	}
+	await instancesSection.value?.refresh(id);
+	openImport(id);
+});
+
+function openImport(instanceId?: string) {
+	importInstance.value = instanceId;
+	importOpen.value = true;
+}
 
 function integrationOf(slug: string) {
 	return integrations.value.find((integration) => integration.slug === slug);
@@ -134,7 +150,7 @@ async function onImported() {
 	<div>
 		<PageHeader :title="t('connections.title')" :description="t('connections.description')">
 			<template #actions>
-				<N8nButton variant="outline" data-test-id="connections-import" @click="importOpen = true">
+				<N8nButton variant="outline" data-test-id="connections-import" @click="openImport()">
 					{{ t('connections.import') }}
 				</N8nButton>
 				<N8nButton data-test-id="connections-add" @click="openCreate">
@@ -252,12 +268,23 @@ async function onImported() {
 			</tbody>
 		</N8nTableBase>
 
+		<N8nInstancesSection ref="instancesSection" :class="$style.instances" @import="openImport" />
+
 		<ConnectionDialog v-model:open="dialogOpen" :connection="editing" @saved="upsert" />
-		<ImportFromN8nDialog v-model:open="importOpen" @imported="onImported" />
+		<ImportFromN8nDialog
+			v-model:open="importOpen"
+			:preselect-instance="importInstance"
+			@imported="onImported"
+			@instances-changed="instancesSection?.refresh()"
+		/>
 	</div>
 </template>
 
 <style module>
+.instances {
+	margin-top: var(--spacing--xl);
+}
+
 .integration {
 	display: flex;
 	align-items: center;

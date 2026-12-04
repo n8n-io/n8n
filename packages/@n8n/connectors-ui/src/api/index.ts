@@ -22,6 +22,7 @@ import type {
 	OAuthRequestDto,
 	PersonalTokenDto,
 	RegistryEndpointDto,
+	StartN8nInstanceOAuthBody,
 	StartUpstreamOAuthBody,
 	StartUpstreamOAuthResultDto,
 	TestResultDto,
@@ -80,6 +81,8 @@ export const instancesApi = {
 	list: async () => await request<N8nInstanceDto[]>('GET', '/n8n-instances'),
 	create: async (body: CreateN8nInstanceBody) =>
 		await request<N8nInstanceDto>('POST', '/n8n-instances', { body }),
+	startOAuth: async (body: StartN8nInstanceOAuthBody) =>
+		await request<StartUpstreamOAuthResultDto>('POST', '/n8n-instances/start-oauth', { body }),
 	remove: async (instanceId: string) =>
 		await request<undefined>('DELETE', `/n8n-instances/${id(instanceId)}`),
 	test: async (instanceId: string) =>

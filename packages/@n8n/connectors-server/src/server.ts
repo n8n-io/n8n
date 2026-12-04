@@ -39,7 +39,7 @@ export function createServices(
 	const upstream = new UpstreamMcpPool();
 	const registry = new RegistryService(store, config);
 	const connections = new ConnectionService(store, secrets, config, registry, executor, upstream);
-	const n8n = new N8nService(store, secrets, registry, connections, config.requestTimeoutMs);
+	const n8n = new N8nService(store, secrets, registry, connections, config);
 	const connectLinks = new ConnectLinkService(store, config, registry, connections);
 	connectLinks.n8n = n8n;
 	const tools = new ToolService(
@@ -61,6 +61,7 @@ export function createServices(
 		connections,
 		connectLinks,
 	);
+	upstreamOAuth.n8n = n8n;
 
 	const services: AppServices = {
 		config,

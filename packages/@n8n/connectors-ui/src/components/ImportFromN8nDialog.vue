@@ -8,7 +8,6 @@ import {
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
-	N8nLink,
 	N8nLoading,
 	N8nSelect2,
 	N8nText,
@@ -17,16 +16,31 @@ import { computed, ref, watch } from 'vue';
 
 import { instancesApi } from '@/api';
 import FormField from '@/components/FormField.vue';
+import N8nInstanceConnectForm from '@/components/N8nInstanceConnectForm.vue';
 import { useToast } from '@/composables/useToast';
 import { t } from '@/i18n';
+import { needsReconnect, reconnectInstance } from '@/utils/n8nInstances';
 import { asString } from '@/utils/select';
 
-const emit = defineEmits<{ imported: [] }>();
+const props = withDefaults(
+	defineProps<{
+		/** Opens with this instance and its credentials, for example after the user allowed access. */
+		preselectInstance?: string;
+		/** Where n8n sends the browser back after a sign-in. */
+		returnPath?: string;
+	}>(),
+	{ preselectInstance: undefined, returnPath: '/connections' },
+);
+const emit = defineEmits<{ imported: []; instancesChanged: [] }>();
 const open = defineModel<boolean>('open', { required: true });
 
-const { showSuccess } = useToast();
+const { showError, showSuccess } = useToast();
 
-type Step = 'instance' | 'credentials' | 'results';
+/** `connect` adds an instance in the dialog. The other steps import its credentials. */
+type Step = 'connect' | 'instance' | 'credentials' | 'results';
+
+/** The select item that switches to the `connect` step. */
+const NEW_INSTANCE = '__new__';
 
 const step = ref<Step>('instance');
 const instances = ref<N8nInstanceDto[]>([]);
@@ -36,10 +50,14 @@ const selected = ref<Set<string>>(new Set());
 const result = ref<ImportResultDto | null>(null);
 const loading = ref(false);
 const error = ref<string | null>(null);
+const reconnectNeeded = ref(false);
+const reconnecting = ref(false);
 
-const instanceItems = computed(() =>
-	instances.value.map((instance) => ({ value: instance.id, label: instance.name })),
-);
+const instanceItems = computed(() => [
+	...instances.value.map((instance) => ({ value: instance.id, label: instance.name })),
+	{ value: NEW_INSTANCE, label: t('import.connectAnother') },
+]);
+const instance = computed(() => instances.value.find((item) => item.id === instanceId.value));
 const instanceName = computed(
 	() => instances.value.find((instance) => instance.id === instanceId.value)?.name ?? '',
 );
@@ -56,31 +74,77 @@ watch(open, async (value) => {
 	selected.value = new Set();
 	result.value = null;
 	error.value = null;
+	reconnectNeeded.value = false;
 	loading.value = true;
 	try {
 		instances.value = await instancesApi.list();
-		if (instances.value.length === 1) instanceId.value = instances.value[0].id;
 	} catch (e) {
 		error.value = toMessage(e);
 	} finally {
 		loading.value = false;
 	}
+	const preselected = instances.value.find((item) => item.id === props.preselectInstance);
+	if (preselected) {
+		instanceId.value = preselected.id;
+		await loadCredentials();
+	} else if (instances.value.length === 0 && !error.value) {
+		step.value = 'connect';
+	} else if (instances.value.length === 1) {
+		instanceId.value = instances.value[0].id;
+	}
 });
+
+function selectInstance(value: string | undefined) {
+	if (value === NEW_INSTANCE) {
+		step.value = 'connect';
+		error.value = null;
+		return;
+	}
+	instanceId.value = value;
+	error.value = null;
+	reconnectNeeded.value = false;
+}
+
+/** An instance added with an API key. A sign-in comes back through the return path instead. */
+async function onCreated(created: N8nInstanceDto) {
+	instances.value = [...instances.value, created];
+	emit('instancesChanged');
+	instanceId.value = created.id;
+	await loadCredentials();
+}
+
+function cancelConnect() {
+	if (instances.value.length === 0) open.value = false;
+	else step.value = 'instance';
+}
 
 async function loadCredentials() {
 	if (!instanceId.value) return;
 	loading.value = true;
 	error.value = null;
+	reconnectNeeded.value = false;
 	try {
 		credentials.value = await instancesApi.credentials(instanceId.value);
-		selected.value = new Set(
-			credentials.value.filter((item) => !item.importedConnectionId).map((item) => item.id),
-		);
+		// The user chooses each credential: nothing is selected at first.
+		selected.value = new Set();
 		step.value = 'credentials';
 	} catch (e) {
+		step.value = 'instance';
 		error.value = toMessage(e);
+		reconnectNeeded.value = needsReconnect(e) && instance.value?.authType === 'oauth';
 	} finally {
 		loading.value = false;
+	}
+}
+
+async function reconnect() {
+	if (!instance.value) return;
+	reconnecting.value = true;
+	try {
+		await reconnectInstance(instance.value, props.returnPath);
+	} catch (e) {
+		showError(e, t('instances.reconnect.failed'));
+		reconnecting.value = false;
 	}
 }
 
@@ -124,16 +188,18 @@ function credentialName(credentialId: string) {
 		<N8nDialogBody :class="$style.body">
 			<N8nText size="small" color="text-light">{{ t('import.description') }}</N8nText>
 
-			<template v-if="step === 'instance'">
+			<template v-if="step === 'connect'">
+				<N8nText bold>{{ t('import.connectTitle') }}</N8nText>
+				<N8nInstanceConnectForm
+					:return-path="returnPath"
+					:cancelable="instances.length > 0"
+					@created="onCreated"
+					@cancel="cancelConnect"
+				/>
+			</template>
+
+			<template v-else-if="step === 'instance'">
 				<N8nLoading v-if="loading && instances.length === 0" :rows="2" />
-				<N8nCallout v-else-if="instances.length === 0" theme="info">
-					{{ t('import.noInstances') }}
-					<template #actions>
-						<N8nLink :to="{ name: 'n8n-instances' }" size="small" @click="open = false">
-							{{ t('import.addInstance') }}
-						</N8nLink>
-					</template>
-				</N8nCallout>
 				<FormField v-else :label="t('import.instance')" input-name="import-instance" required>
 					<N8nSelect2
 						id="import-instance"
@@ -142,7 +208,7 @@ function credentialName(credentialId: string) {
 						:placeholder="t('import.instancePlaceholder')"
 						size="medium"
 						data-test-id="import-instance"
-						@update:model-value="instanceId = asString($event)"
+						@update:model-value="selectInstance(asString($event))"
 					/>
 				</FormField>
 			</template>
@@ -213,13 +279,25 @@ function credentialName(credentialId: string) {
 				</div>
 			</template>
 
-			<N8nCallout v-if="error" theme="danger" data-test-id="import-error">{{ error }}</N8nCallout>
+			<N8nCallout v-if="error" theme="danger" data-test-id="import-error">
+				{{ error }}
+				<template v-if="reconnectNeeded" #actions>
+					<N8nButton
+						size="small"
+						:loading="reconnecting"
+						data-test-id="import-reconnect"
+						@click="reconnect"
+					>
+						{{ t('instances.reconnect') }}
+					</N8nButton>
+				</template>
+			</N8nCallout>
 		</N8nDialogBody>
-		<N8nDialogFooter>
+		<N8nDialogFooter v-if="step !== 'connect'">
 			<template v-if="step === 'instance'">
 				<N8nButton variant="ghost" @click="open = false">{{ t('generic.cancel') }}</N8nButton>
 				<N8nButton
-					:disabled="!instanceId"
+					:disabled="!instanceId || reconnectNeeded"
 					:loading="loading"
 					data-test-id="import-next"
 					@click="loadCredentials"

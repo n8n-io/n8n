@@ -206,11 +206,16 @@ export interface N8nInstanceDto {
 	id: string;
 	name: string;
 	url: string;
+	/** `oauth`: the user signed in to n8n and allowed access. `apiKey`: an n8n API key. */
+	authType: 'apiKey' | 'oauth';
 	createdAt: IsoDate;
 }
 
 // GET    /api/n8n-instances → N8nInstanceDto[]
-// POST   /api/n8n-instances CreateN8nInstanceBody → N8nInstanceDto
+// POST   /api/n8n-instances/start-oauth StartN8nInstanceOAuthBody → StartUpstreamOAuthResultDto
+//        The browser signs in to n8n and allows access. The callback returns to
+//        `returnPath` with `?oauth=connected&instance=<id>` or `?oauthError=<message>`.
+// POST   /api/n8n-instances CreateN8nInstanceBody → N8nInstanceDto (with an API key)
 // DELETE /api/n8n-instances/:id → 204
 // POST   /api/n8n-instances/:id/test → TestResultDto
 // GET    /api/n8n-instances/:id/credentials → N8nCredentialDto[]
@@ -219,6 +224,16 @@ export interface CreateN8nInstanceBody {
 	name: string;
 	url: string;
 	apiKey: string;
+}
+
+export interface StartN8nInstanceOAuthBody {
+	url: string;
+	/** Defaults to the host of the URL. */
+	name?: string;
+	/** Set to sign in again for an existing instance. */
+	instanceId?: string;
+	/** A path of the UI to return to. Defaults to `/connections`. */
+	returnPath?: string;
 }
 
 /** An n8n credential whose type n8n generated from a manifest in the catalog. */

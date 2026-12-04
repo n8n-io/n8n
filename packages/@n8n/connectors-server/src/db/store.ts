@@ -48,7 +48,9 @@ export interface N8nInstance {
 	ownerId: string;
 	name: string;
 	url: string;
-	encryptedApiKey: string;
+	authType: 'apiKey' | 'oauth';
+	/** The encrypted API key, or the encrypted OAuth client and tokens. */
+	encryptedData: string;
 	createdAt: string;
 }
 
@@ -110,6 +112,11 @@ export interface PersonalToken {
 
 export interface UpstreamOAuthFlow {
 	userId: string;
+	/** `integration`: a connection. `n8nInstance`: an n8n instance at `targetUrl`. */
+	kind: 'integration' | 'n8nInstance';
+	targetUrl: string | null;
+	/** The n8n instance that signs in again. */
+	instanceId: string | null;
 	integrationSlug: string;
 	authMethodId: string;
 	name: string | null;
@@ -187,7 +194,8 @@ function toInstance(row: Row): N8nInstance {
 		ownerId: str(row, 'owner_id'),
 		name: str(row, 'name'),
 		url: str(row, 'url'),
-		encryptedApiKey: str(row, 'api_key'),
+		authType: str(row, 'auth_type') === 'oauth' ? 'oauth' : 'apiKey',
+		encryptedData: str(row, 'api_key'),
 		createdAt: str(row, 'created_at'),
 	};
 }
@@ -466,21 +474,50 @@ export class Store {
 		ownerId: string;
 		name: string;
 		url: string;
-		encryptedApiKey: string;
+		authType: N8nInstance['authType'];
+		encryptedData: string;
 	}): N8nInstance {
 		const id = generateId();
 		this.db.run(
-			'INSERT INTO n8n_instance (id, owner_id, name, url, api_key, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+			`INSERT INTO n8n_instance (id, owner_id, name, url, auth_type, api_key, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			id,
 			input.ownerId,
 			input.name,
 			input.url,
-			input.encryptedApiKey,
+			input.authType,
+			input.encryptedData,
 			now(),
 		);
 		const created = this.findInstance(input.ownerId, id);
 		if (!created) throw new Error('Failed to create the n8n instance');
 		return created;
+	}
+
+	/** Replaces the credentials of an instance, for example after the user signs in again. */
+	updateInstanceAuth(
+		ownerId: string,
+		id: string,
+		authType: N8nInstance['authType'],
+		encryptedData: string,
+	) {
+		this.db.run(
+			'UPDATE n8n_instance SET auth_type = ?, api_key = ? WHERE id = ? AND owner_id = ?',
+			authType,
+			encryptedData,
+			id,
+			ownerId,
+		);
+	}
+
+	/** Stores refreshed OAuth tokens of an instance. */
+	saveInstanceData(id: string, encryptedData: string) {
+		this.db.run('UPDATE n8n_instance SET api_key = ? WHERE id = ?', encryptedData, id);
+	}
+
+	findInstanceData(id: string): string | undefined {
+		const row = this.db.get('SELECT api_key FROM n8n_instance WHERE id = ?', id);
+		return row ? str(row, 'api_key') : undefined;
 	}
 
 	deleteInstance(ownerId: string, id: string): boolean {
@@ -533,10 +570,14 @@ export class Store {
 
 	createUpstreamOAuthFlow(flow: UpstreamOAuthFlow & { stateHash: string }) {
 		this.db.run(
-			`INSERT INTO upstream_oauth_flow (state_hash, user_id, integration_slug, auth_method_id, name,
-				connect_link_hash, return_path, data, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO upstream_oauth_flow (state_hash, user_id, kind, target_url, instance_id,
+				integration_slug, auth_method_id, name, connect_link_hash, return_path, data, expires_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			flow.stateHash,
 			flow.userId,
+			flow.kind,
+			flow.targetUrl,
+			flow.instanceId,
 			flow.integrationSlug,
 			flow.authMethodId,
 			flow.name,
@@ -554,6 +595,9 @@ export class Store {
 		this.db.run('DELETE FROM upstream_oauth_flow WHERE state_hash = ?', stateHash);
 		return {
 			userId: str(row, 'user_id'),
+			kind: str(row, 'kind') === 'n8nInstance' ? 'n8nInstance' : 'integration',
+			targetUrl: optStr(row, 'target_url'),
+			instanceId: optStr(row, 'instance_id'),
 			integrationSlug: str(row, 'integration_slug'),
 			authMethodId: str(row, 'auth_method_id'),
 			name: optStr(row, 'name'),

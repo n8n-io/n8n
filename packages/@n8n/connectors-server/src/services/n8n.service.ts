@@ -6,10 +6,19 @@ import type {
 	TestResultDto,
 } from '@n8n/connectors-manifest';
 import { getN8nCredentialTypeName, isApiKeyAuthMethod } from '@n8n/connectors-manifest';
+import { auth } from '@modelcontextprotocol/sdk/client/auth.js';
 import { isRecord } from '@n8n/utils/is-record';
 import { compactDecrypt, exportJWK, generateKeyPair } from 'jose';
 import { z } from 'zod';
 
+import {
+	parseUpstreamOAuthState,
+	ReauthorizationRequiredError,
+	UpstreamOAuthClient,
+	type UpstreamOAuthState,
+	upstreamRedirectUrl,
+} from '../auth/upstream-oauth-client';
+import type { Config } from '../config';
 import type { SecretBox } from '../crypto';
 import type { N8nInstance, Store } from '../db/store';
 import { badRequest, errorMessage, HttpError, notFound } from '../errors';
@@ -28,6 +37,28 @@ const exportResponseSchema = z.object({
 const EXPORT_KEY_ALG = 'ECDH-ES+A256KW';
 const MAX_CREDENTIAL_PAGES = 20;
 
+/** The access that n8n Connectors asks for when the user signs in to n8n. */
+export const N8N_OAUTH_SCOPE = 'credential:list credential:export';
+
+/** The n8n public API is the OAuth protected resource. */
+export function n8nResourceUrl(instanceUrl: string): string {
+	return `${instanceUrl}/api/v1`;
+}
+
+/** Checks an n8n URL and removes a trailing slash. */
+export function normalizeN8nUrl(value: string): string {
+	let url: URL;
+	try {
+		url = new URL(value.trim());
+	} catch {
+		throw badRequest('Enter a valid URL, for example http://localhost:5678');
+	}
+	if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+		throw badRequest('The URL must start with http:// or https://');
+	}
+	return url.origin + url.pathname.replace(/\/+$/, '');
+}
+
 /** Talks to n8n instances: lists credentials and imports them as connections. */
 export class N8nService {
 	constructor(
@@ -35,7 +66,7 @@ export class N8nService {
 		private readonly secrets: SecretBox,
 		private readonly registry: RegistryService,
 		private readonly connections: ConnectionService,
-		private readonly timeoutMs: number,
+		private readonly config: Config,
 	) {}
 
 	toDto(instance: N8nInstance): N8nInstanceDto {
@@ -43,6 +74,7 @@ export class N8nService {
 			id: instance.id,
 			name: instance.name,
 			url: instance.url,
+			authType: instance.authType,
 			createdAt: instance.createdAt,
 		};
 	}
@@ -58,25 +90,112 @@ export class N8nService {
 	}
 
 	create(ownerId: string, body: CreateN8nInstanceBody): N8nInstance {
-		let url: URL;
-		try {
-			url = new URL(body.url);
-		} catch {
-			throw badRequest('Enter a valid URL, for example http://localhost:5678');
-		}
-		if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-			throw badRequest('The URL must start with http:// or https://');
-		}
 		return this.store.createInstance({
 			ownerId,
 			name: body.name,
-			url: url.origin + url.pathname.replace(/\/+$/, ''),
-			encryptedApiKey: this.secrets.encrypt(body.apiKey),
+			url: normalizeN8nUrl(body.url),
+			authType: 'apiKey',
+			encryptedData: this.secrets.encrypt(body.apiKey),
 		});
+	}
+
+	private encryptOAuthState(state: UpstreamOAuthState): string {
+		return this.secrets.encrypt({ oauth: { client: state.client, tokens: state.tokens } });
+	}
+
+	/**
+	 * Stores a finished sign-in to n8n. A new sign-in to an existing instance replaces its
+	 * credentials, also an API key. A new URL creates an instance named after its host.
+	 */
+	saveOAuthInstance(
+		ownerId: string,
+		input: {
+			instanceId: string | null;
+			url: string;
+			name: string | null;
+			state: UpstreamOAuthState;
+		},
+	): N8nInstance {
+		const encryptedData = this.encryptOAuthState(input.state);
+		if (input.instanceId) {
+			this.get(ownerId, input.instanceId);
+			this.store.updateInstanceAuth(ownerId, input.instanceId, 'oauth', encryptedData);
+			return this.get(ownerId, input.instanceId);
+		}
+		return this.store.createInstance({
+			ownerId,
+			name: input.name ?? new URL(input.url).host,
+			url: input.url,
+			authType: 'oauth',
+			encryptedData,
+		});
+	}
+
+	/** The OAuth hooks of an instance. Refreshed tokens are written back to the database. */
+	private oauthProvider(instance: N8nInstance) {
+		return new UpstreamOAuthClient({
+			redirectUrl: upstreamRedirectUrl(this.config),
+			scope: N8N_OAUTH_SCOPE,
+			interactive: false,
+			load: () => {
+				const stored = this.store.findInstanceData(instance.id);
+				const data = stored ? this.secrets.decrypt(stored) : undefined;
+				return parseUpstreamOAuthState(isRecord(data) ? data.oauth : undefined);
+			},
+			save: (state) => this.store.saveInstanceData(instance.id, this.encryptOAuthState(state)),
+		});
+	}
+
+	/** The `Authorization` or API key header of an instance. */
+	private authHeaders(instance: N8nInstance): Record<string, string> {
+		if (instance.authType === 'oauth') {
+			const token = this.oauthProvider(instance).tokens()?.access_token;
+			// 409, not 401: the UI treats a 401 as an expired n8n Connectors session.
+			if (!token) throw new HttpError(409, 'Reconnect the n8n instance: it has no token');
+			return { Authorization: `Bearer ${token}` };
+		}
+		const apiKey = this.secrets.decrypt(instance.encryptedData);
+		if (typeof apiKey !== 'string') throw new HttpError(500, 'The stored API key is not valid');
+		return { 'X-N8N-API-KEY': apiKey };
+	}
+
+	/** Refreshes the access token of an instance. Returns `false` when the user must sign in again. */
+	private async refresh(instance: N8nInstance): Promise<boolean> {
+		try {
+			const result = await auth(this.oauthProvider(instance), {
+				serverUrl: n8nResourceUrl(instance.url),
+				scope: N8N_OAUTH_SCOPE,
+			});
+			return result === 'AUTHORIZED';
+		} catch (error) {
+			if (error instanceof ReauthorizationRequiredError) return false;
+			throw new HttpError(502, `Couldn't refresh the sign-in to n8n: ${errorMessage(error)}`);
+		}
 	}
 
 	delete(ownerId: string, id: string) {
 		if (!this.store.deleteInstance(ownerId, id)) throw notFound('n8n instance');
+	}
+
+	private async send(
+		instance: N8nInstance,
+		path: string,
+		init?: { method: string; body: unknown },
+	): Promise<Response> {
+		try {
+			return await fetch(`${n8nResourceUrl(instance.url)}${path}`, {
+				method: init?.method ?? 'GET',
+				headers: {
+					...this.authHeaders(instance),
+					Accept: 'application/json',
+					...(init ? { 'Content-Type': 'application/json' } : {}),
+				},
+				body: init ? JSON.stringify(init.body) : undefined,
+				signal: AbortSignal.timeout(this.config.requestTimeoutMs),
+			});
+		} catch (error) {
+			throw new HttpError(502, `Could not reach n8n at ${instance.url}: ${errorMessage(error)}`);
+		}
 	}
 
 	private async request(
@@ -84,22 +203,15 @@ export class N8nService {
 		path: string,
 		init?: { method: string; body: unknown },
 	) {
-		const apiKey = this.secrets.decrypt(instance.encryptedApiKey);
-		if (typeof apiKey !== 'string') throw new HttpError(500, 'The stored API key is not valid');
-		let response: Response;
-		try {
-			response = await fetch(`${instance.url}/api/v1${path}`, {
-				method: init?.method ?? 'GET',
-				headers: {
-					'X-N8N-API-KEY': apiKey,
-					Accept: 'application/json',
-					...(init ? { 'Content-Type': 'application/json' } : {}),
-				},
-				body: init ? JSON.stringify(init.body) : undefined,
-				signal: AbortSignal.timeout(this.timeoutMs),
-			});
-		} catch (error) {
-			throw new HttpError(502, `Could not reach n8n at ${instance.url}: ${errorMessage(error)}`);
+		let response = await this.send(instance, path, init);
+		if (response.status === 401 && instance.authType === 'oauth') {
+			if (!(await this.refresh(instance))) {
+				throw new HttpError(
+					409,
+					'The sign-in to n8n expired. Reconnect the n8n instance, then try again',
+				);
+			}
+			response = await this.send(instance, path, init);
 		}
 		const text = await response.text();
 		let body: unknown = text;
@@ -110,10 +222,12 @@ export class N8nService {
 		}
 		if (!response.ok) {
 			const detail = isRecord(body) && typeof body.message === 'string' ? `: ${body.message}` : '';
-			const hint =
-				response.status === 401 || response.status === 403
-					? ' Check that the API key is valid and has the credential:list and credential:export scopes.'
-					: '';
+			const denied = response.status === 401 || response.status === 403;
+			const hint = !denied
+				? ''
+				: instance.authType === 'oauth'
+					? ' Reconnect the n8n instance and allow access to credentials.'
+					: ' Check that the API key is valid and has the credential:list and credential:export scopes.';
 			throw new HttpError(502, `n8n returned ${response.status}${detail}.${hint}`);
 		}
 		return body;

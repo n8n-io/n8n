@@ -48,11 +48,8 @@ export const router = createRouter({
 			name: 'connections',
 			component: async () => await import('@/views/ConnectionsView.vue'),
 		},
-		{
-			path: '/n8n-instances',
-			name: 'n8n-instances',
-			component: async () => await import('@/views/N8nInstancesView.vue'),
-		},
+		// n8n instances are managed on the Connections page now.
+		{ path: '/n8n-instances', redirect: '/connections' },
 		{
 			path: '/activity',
 			name: 'activity',

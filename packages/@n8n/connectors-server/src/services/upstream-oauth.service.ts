@@ -1,5 +1,9 @@
 import { auth } from '@modelcontextprotocol/sdk/client/auth.js';
-import type { StartUpstreamOAuthBody, StartUpstreamOAuthResultDto } from '@n8n/connectors-manifest';
+import type {
+	StartN8nInstanceOAuthBody,
+	StartUpstreamOAuthBody,
+	StartUpstreamOAuthResultDto,
+} from '@n8n/connectors-manifest';
 import { isRecord } from '@n8n/utils/is-record';
 
 import {
@@ -10,11 +14,12 @@ import {
 } from '../auth/upstream-oauth-client';
 import type { Config } from '../config';
 import { generateToken, hashToken, type SecretBox } from '../crypto';
-import type { Store } from '../db/store';
+import type { Store, UpstreamOAuthFlow } from '../db/store';
 import { badRequest, errorMessage, HttpError } from '../errors';
 import type { RegistryService } from '../registry/registry.service';
 import type { ConnectLinkService } from './connect-link.service';
 import type { ConnectionService } from './connection.service';
+import { N8N_OAUTH_SCOPE, n8nResourceUrl, normalizeN8nUrl, type N8nService } from './n8n.service';
 
 const FLOW_TTL_MS = 10 * 60 * 1000;
 
@@ -31,12 +36,18 @@ function withQuery(path: string, params: Record<string, string>): string {
 	return `${url.pathname}${url.search}`;
 }
 
+type FlowFields = Omit<UpstreamOAuthFlow, 'encryptedData' | 'expiresAt'>;
+
 /**
- * Connects an integration whose MCP server uses OAuth. The user signs in to the
- * service in the browser. n8n Connectors registers itself as an OAuth client with
- * dynamic client registration, once for each MCP server, and uses PKCE.
+ * Signs in to a server that uses OAuth: the MCP server of an integration, or the
+ * public API of an n8n instance. The user signs in in the browser. n8n Connectors
+ * registers itself as an OAuth client with dynamic client registration, once for
+ * each server, and uses PKCE.
  */
 export class UpstreamOAuthService {
+	// Set after construction, because the n8n service depends on the connection service.
+	n8n?: N8nService;
+
 	constructor(
 		private readonly store: Store,
 		private readonly secrets: SecretBox,
@@ -46,7 +57,7 @@ export class UpstreamOAuthService {
 		private readonly connectLinks: ConnectLinkService,
 	) {}
 
-	private target(integrationSlug: string, authMethodId: string) {
+	private integrationTarget(integrationSlug: string, authMethodId: string) {
 		const integration = this.registry.getIntegration(integrationSlug);
 		if (!integration) throw badRequest(`The catalog has no integration "${integrationSlug}"`);
 		const method = integration.manifest.auth.find((m) => m.id === authMethodId);
@@ -56,12 +67,27 @@ export class UpstreamOAuthService {
 				`"${authMethodId}" is not an OAuth sign-in of ${integration.manifest.title}`,
 			);
 		}
-		return { integration, method, binding };
+		return {
+			title: integration.manifest.title,
+			serverUrl: binding.url,
+			scope: method.scopes?.join(' '),
+		};
 	}
 
-	/** One registration for each MCP server and redirect URL. */
-	private clientKey(mcpUrl: string) {
-		return `${mcpUrl} ${upstreamRedirectUrl(this.config)}`;
+	/** Where to sign in for a flow, and what to ask for. */
+	private flowTarget(
+		flow: Pick<UpstreamOAuthFlow, 'kind' | 'targetUrl' | 'integrationSlug' | 'authMethodId'>,
+	) {
+		if (flow.kind === 'n8nInstance') {
+			if (!flow.targetUrl) throw new Error('The sign-in has no n8n URL');
+			return { title: 'n8n', serverUrl: n8nResourceUrl(flow.targetUrl), scope: N8N_OAUTH_SCOPE };
+		}
+		return this.integrationTarget(flow.integrationSlug, flow.authMethodId);
+	}
+
+	/** One registration for each server and redirect URL. */
+	private clientKey(serverUrl: string) {
+		return `${serverUrl} ${upstreamRedirectUrl(this.config)}`;
 	}
 
 	private sharedClient(key: string): UpstreamOAuthState['client'] {
@@ -95,42 +121,68 @@ export class UpstreamOAuthService {
 		});
 	}
 
-	async start(userId: string, body: StartUpstreamOAuthBody): Promise<StartUpstreamOAuthResultDto> {
-		const { integration, method, binding } = this.target(body.integrationSlug, body.authMethodId);
-		const connectLinkHash = body.connectLinkCode
-			? this.connectLinks.requirePending(userId, body.connectLinkCode, integration.manifest.slug)
-			: null;
+	/** Gets the sign-in URL and stores the flow until the callback. */
+	private async begin(fields: FlowFields): Promise<StartUpstreamOAuthResultDto> {
+		const { title, serverUrl, scope } = this.flowTarget(fields);
 		this.store.deleteExpiredUpstreamOAuthFlows();
-
-		const key = this.clientKey(binding.url);
+		const key = this.clientKey(serverUrl);
 		const state = generateToken('');
-		const scope = method.scopes?.join(' ');
 		const flow = { value: { client: this.sharedClient(key) } };
 		const provider = this.provider(key, scope, state, flow);
 		try {
-			await auth(provider, { serverUrl: binding.url, scope });
+			await auth(provider, { serverUrl, scope });
 		} catch (error) {
-			throw new HttpError(
-				502,
-				`Couldn't start the sign-in to ${integration.manifest.title}: ${errorMessage(error)}`,
-			);
+			throw new HttpError(502, `Couldn't start the sign-in to ${title}: ${errorMessage(error)}`);
 		}
 		if (!provider.authorizationUrl) {
-			throw new HttpError(502, `${integration.manifest.title} did not return a sign-in page`);
+			throw new HttpError(502, `${title} did not return a sign-in page`);
 		}
-
 		this.store.createUpstreamOAuthFlow({
+			...fields,
 			stateHash: hashToken(state),
-			userId,
-			integrationSlug: integration.manifest.slug,
-			authMethodId: method.id,
-			name: body.name?.trim() || null,
-			connectLinkHash,
-			returnPath: safeReturnPath(body.returnPath),
 			encryptedData: this.secrets.encrypt(flow.value),
 			expiresAt: new Date(Date.now() + FLOW_TTL_MS).toISOString(),
 		});
 		return { authorizationUrl: provider.authorizationUrl.href };
+	}
+
+	async start(userId: string, body: StartUpstreamOAuthBody): Promise<StartUpstreamOAuthResultDto> {
+		this.integrationTarget(body.integrationSlug, body.authMethodId);
+		const connectLinkHash = body.connectLinkCode
+			? this.connectLinks.requirePending(userId, body.connectLinkCode, body.integrationSlug)
+			: null;
+		return await this.begin({
+			userId,
+			kind: 'integration',
+			targetUrl: null,
+			instanceId: null,
+			integrationSlug: body.integrationSlug,
+			authMethodId: body.authMethodId,
+			name: body.name?.trim() || null,
+			connectLinkHash,
+			returnPath: safeReturnPath(body.returnPath),
+		});
+	}
+
+	/** Signs in to an n8n instance, so n8n Connectors can list and export its credentials. */
+	async startN8nInstance(
+		userId: string,
+		body: StartN8nInstanceOAuthBody,
+	): Promise<StartUpstreamOAuthResultDto> {
+		if (!this.n8n) throw new Error('The n8n service is not set');
+		const existing = body.instanceId ? this.n8n.get(userId, body.instanceId) : undefined;
+		const url = existing?.url ?? normalizeN8nUrl(body.url);
+		return await this.begin({
+			userId,
+			kind: 'n8nInstance',
+			targetUrl: url,
+			instanceId: existing?.id ?? null,
+			integrationSlug: '',
+			authMethodId: '',
+			name: body.name?.trim() || null,
+			connectLinkHash: null,
+			returnPath: safeReturnPath(body.returnPath ?? '/connections'),
+		});
 	}
 
 	/**
@@ -150,43 +202,45 @@ export class UpstreamOAuthService {
 		if (typeof query.error === 'string') {
 			const description =
 				typeof query.error_description === 'string' ? query.error_description : query.error;
-			return fail(`The service did not allow the sign-in: ${description}`);
+			return fail(`The sign-in was not allowed: ${description}`);
 		}
 		const code = typeof query.code === 'string' ? query.code : '';
-		if (!code) return fail('The service returned no authorization code.');
+		if (!code) return fail('The server returned no authorization code.');
 
-		let integration;
+		let target;
 		try {
-			integration = this.target(flow.integrationSlug, flow.authMethodId);
+			target = this.flowTarget(flow);
 		} catch (error) {
 			return fail(errorMessage(error));
 		}
-		const { method, binding } = integration;
-		const title = integration.integration.manifest.title;
 		const decrypted = this.secrets.decrypt(flow.encryptedData);
 		const stored = { value: parseUpstreamOAuthState(isRecord(decrypted) ? decrypted : {}) };
-		const provider = this.provider(
-			this.clientKey(binding.url),
-			method.scopes?.join(' '),
-			state,
-			stored,
-		);
+		const provider = this.provider(this.clientKey(target.serverUrl), target.scope, state, stored);
 		try {
 			await auth(provider, {
-				serverUrl: binding.url,
+				serverUrl: target.serverUrl,
 				authorizationCode: code,
-				scope: method.scopes?.join(' '),
+				scope: target.scope,
 			});
 		} catch (error) {
-			return fail(`Couldn't finish the sign-in to ${title}: ${errorMessage(error)}`);
+			return fail(`Couldn't finish the sign-in to ${target.title}: ${errorMessage(error)}`);
 		}
-		if (!stored.value.tokens) return fail(`${title} returned no tokens.`);
+		if (!stored.value.tokens) return fail(`${target.title} returned no tokens.`);
 
+		if (flow.kind === 'n8nInstance') return await this.finishN8nInstance(flow, stored.value, fail);
+		return await this.finishConnection(flow, target.title, stored.value);
+	}
+
+	private async finishConnection(
+		flow: UpstreamOAuthFlow,
+		title: string,
+		state: UpstreamOAuthState,
+	): Promise<string> {
 		const connection = this.connections.createOAuth(flow.userId, {
 			integrationSlug: flow.integrationSlug,
 			authMethodId: flow.authMethodId,
 			name: flow.name ?? title,
-			state: stored.value,
+			state,
 		});
 		if (flow.connectLinkHash) {
 			this.connectLinks.useWithConnection(flow.userId, flow.connectLinkHash, connection);
@@ -195,5 +249,24 @@ export class UpstreamOAuthService {
 		}
 		await this.connections.test(flow.userId, connection.id);
 		return withQuery(flow.returnPath, { oauth: 'connected', connection: connection.id });
+	}
+
+	private async finishN8nInstance(
+		flow: UpstreamOAuthFlow,
+		state: UpstreamOAuthState,
+		fail: (message: string) => string,
+	): Promise<string> {
+		if (!this.n8n || !flow.targetUrl) return fail('The sign-in has no n8n instance.');
+		try {
+			const instance = this.n8n.saveOAuthInstance(flow.userId, {
+				instanceId: flow.instanceId,
+				url: flow.targetUrl,
+				name: flow.name,
+				state,
+			});
+			return withQuery(flow.returnPath, { oauth: 'connected', instance: instance.id });
+		} catch (error) {
+			return fail(errorMessage(error));
+		}
 	}
 }

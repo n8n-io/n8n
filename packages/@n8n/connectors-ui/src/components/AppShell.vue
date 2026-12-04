@@ -17,7 +17,6 @@ const navItems: Array<{ to: string; label: MessageKey; icon: IconName; testId: s
 	{ to: '/catalog', label: 'nav.catalog', icon: 'layers', testId: 'nav-catalog' },
 	{ to: '/connections', label: 'nav.connections', icon: 'key-round', testId: 'nav-connections' },
 	{ to: '/activity', label: 'nav.activity', icon: 'history', testId: 'nav-activity' },
-	{ to: '/n8n-instances', label: 'nav.instances', icon: 'server', testId: 'nav-instances' },
 	{ to: '/registries', label: 'nav.registries', icon: 'database', testId: 'nav-registries' },
 ];
 

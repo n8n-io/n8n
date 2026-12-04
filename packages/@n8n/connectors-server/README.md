@@ -89,6 +89,28 @@ under `services`. After the first connection, n8n Connectors caches the tool
 list for all users. n8n generates no node and no credential type for these
 integrations.
 
+## n8n instances
+
+n8n Connectors imports credentials from n8n through the n8n public API. To add
+an instance, the user enters its URL. n8n Connectors uses the same OAuth flow as
+for services: n8n's public API is an OAuth protected resource. The user signs in
+to n8n, sees n8n's consent page, and allows two scopes: `credential:list` and
+`credential:export`. n8n needs no setup for this. "Reconnect" signs in again
+when the access expires or is revoked.
+
+An n8n API key with the same two scopes still works, under "Use an API key
+instead".
+
+The UI connects an instance inside "Import from n8n", on the Connections page and
+on a connect page. After the user allows access, n8n returns the browser to the
+same place, and the UI shows the credentials of that instance. When the access
+to n8n expired, the server answers 409, not 401, so the UI offers "Reconnect"
+and keeps the n8n Connectors session.
+
+The user still chooses which credentials to import. The export endpoint checks
+that the user can edit each credential, and encrypts each one for a key pair
+that exists only for that request.
+
 ## Security notes
 
 - Connection secrets are encrypted with AES-256-GCM. The API never returns them.
