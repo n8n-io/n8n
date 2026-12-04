@@ -154,22 +154,17 @@ describe('N8nChatThreadHistory', () => {
 		});
 	});
 
-	it('labels an untitled thread by its first message, and a bare one "New conversation"', async () => {
+	it('labels a thread by its title, and an untitled one "New conversation"', async () => {
 		listN8nChatThreadsMock.mockResolvedValue({
-			data: [
-				thread('t1', { title: 'Generated title', firstMessage: 'hello there' }),
-				thread('t2', { title: null, firstMessage: 'are you new' }),
-				thread('t3', { title: null, firstMessage: null }),
-			],
+			data: [thread('t1', { title: 'Generated title' }), thread('t2', { title: null })],
 			nextCursor: null,
 		});
 
 		const { getAllByTestId } = await renderAndOpen();
 
-		await waitFor(() => expect(getAllByTestId('agent-n8n-chat-history-item')).toHaveLength(3));
+		await waitFor(() => expect(getAllByTestId('agent-n8n-chat-history-item')).toHaveLength(2));
 		expect(getAllByTestId('agent-n8n-chat-history-item').map((item) => item.textContent)).toEqual([
 			expect.stringContaining('Generated title'),
-			expect.stringContaining('are you new'),
 			expect.stringContaining('New conversation'),
 		]);
 	});

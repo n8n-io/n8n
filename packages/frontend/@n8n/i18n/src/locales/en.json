@@ -11230,6 +11230,7 @@
 	"agents.channels.whatsapp.removed.message": "To use it elsewhere, change its callback URL in Meta.",
 	"agents.channels.whatsapp.removed.link": "Open Meta App Dashboard ↗",
 	"agents.channels.n8nChat.label": "n8n Chat",
+	"agents.channels.n8nChat.talkToAgent": "Talk to agent",
 	"agents.channels.n8nChat.labelVariantC": "Chat",
 	"agents.chatChip.remove": "Remove",
 	"agents.chatChip.live.label": "Live",
