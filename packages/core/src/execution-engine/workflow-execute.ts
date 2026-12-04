@@ -1087,7 +1087,13 @@ export class WorkflowExecute {
 	 * `instanceof Error` behave like a normally-thrown node failure.
 	 */
 	private rethrowNodeError(error: ExecutionError): never {
-		if (error.name === 'NodeOperationError' || error.name === 'NodeApiError') {
+		// WorkflowConfigurationError extends NodeOperationError; keep it as a structured
+		// node error so it is not re-wrapped as a plain Error and reported to Sentry.
+		if (
+			error.name === 'NodeOperationError' ||
+			error.name === 'NodeApiError' ||
+			error.name === 'WorkflowConfigurationError'
+		) {
 			throw error;
 		}
 
