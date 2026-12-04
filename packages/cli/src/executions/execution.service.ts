@@ -50,6 +50,7 @@ import {
 } from 'n8n-workflow';
 
 import { ActiveExecutions } from '@/active-executions';
+import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { AbortedExecutionRetryError } from '@/errors/aborted-execution-retry.error';
 import { MissingExecutionStopError } from '@/errors/missing-execution-stop.error';
@@ -149,6 +150,7 @@ export class ExecutionService {
 		private readonly engineDataPlane: EngineDataPlaneProxyService,
 		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
 		private readonly executionCancelService: ExecutionCancelService,
+		private readonly binaryDataAccessService: BinaryDataAccessService,
 	) {}
 
 	/**
@@ -354,6 +356,16 @@ export class ExecutionService {
 			delete runtimeData.secureArtifacts;
 		}
 
+		// The saved run can grant read access to stored files that its own workflow
+		// does not own, such as chat files. The grant was for the user who started
+		// the run, and the run does not record that user. Keep only the files that
+		// the user who retries can read, as a manual run does.
+		const grantedIds = execution.data.binaryDataAccess;
+		if (grantedIds?.length) {
+			const readable = await this.filterReadableBinaryDataIds(user, grantedIds);
+			execution.data.binaryDataAccess = readable.length > 0 ? readable : undefined;
+		}
+
 		const executionMode = 'retry';
 
 		// oxlint-disable-next-line typescript/no-deprecated
@@ -498,6 +510,13 @@ export class ExecutionService {
 		});
 
 		return response;
+	}
+
+	private async filterReadableBinaryDataIds(user: User, ids: string[]): Promise<string[]> {
+		const readable = await Promise.all(
+			ids.map(async (id) => await this.binaryDataAccessService.hasReadAccess(user, id)),
+		);
+		return ids.filter((_, index) => readable[index]);
 	}
 
 	async delete(user: User, payload: DeleteExecutionsDto, sharedWorkflowIds: string[]) {
