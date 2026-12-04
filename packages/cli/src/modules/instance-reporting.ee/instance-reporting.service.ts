@@ -228,6 +228,20 @@ export class InstanceReportingService {
 		return report;
 	}
 
+	/**
+	 * In token mode the body has no certificate to read the consumer ID from, so
+	 * the instance sends it for the receiver to group reports by license. Read at
+	 * send time, like the certificate.
+	 */
+	private consumerIdField(licenseCert: string | undefined): { consumerId?: string } {
+		if (licenseCert) return {}; // licenseCert undefined means we're using write token for auth
+		const consumerId = this.license.getConsumerId();
+		return consumerId && consumerId !== 'unknown' ? { consumerId } : {};
+	}
+
+	/**
+	 * @param licenseCert undefined in write token auth mode
+	 */
 	private async deliverReport(
 		report: InstanceMonitoringReport,
 		claimedAt: Date,
@@ -240,6 +254,7 @@ export class InstanceReportingService {
 			n8nVersion: getN8nVersion(),
 			dataPoints: report.dataPoints,
 			...(licenseCert ? { licenseCert } : {}),
+			...this.consumerIdField(licenseCert),
 		};
 
 		let accepted = false;

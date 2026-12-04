@@ -178,6 +178,12 @@ report carries it as `Authorization: Bearer …` and the body has no
 `licenseCert` field. The certificate is not read at all, so an unlicensed
 instance can report with a token.
 
+In this mode the body carries the license's consumer ID as `consumerId`, so
+the receiver can group reports by license. It is read fresh for every report,
+like the certificate. Without a license the field is omitted. With a
+certificate the field is not sent: the receiver reads the consumer ID from the
+certificate.
+
 Redirects are never followed, so either credential reaches only the configured
 host.
 
@@ -187,7 +193,7 @@ host.
 |---|---|---|
 | `N8N_INSTANCE_REPORTING_BASE_URL` | `''` | Base URL of the receiver. The report is POSTed to `<base>/api/v1/instance-reports`. Left unset, the module loads but warns and never sends: it registers no reporting task and claims no report time. |
 | `N8N_INSTANCE_REPORTING_LABEL` | `''` | Sent as `label` in the payload, when set. |
-| `N8N_INSTANCE_REPORTING_AUTH_TOKEN` | `''` | Sent as `Authorization: Bearer …`, when set. Replaces the license certificate as the credential; `licenseCert` is then omitted from the body. |
+| `N8N_INSTANCE_REPORTING_AUTH_TOKEN` | `''` | Sent as `Authorization: Bearer …`, when set. Replaces the license certificate as the credential; `licenseCert` is then omitted from the body and `consumerId` is sent instead, when the instance has a license. |
 | `N8N_LICENSE_CERT` | `''` | Not owned by this module. Its value, or the persisted certificate of an activated license, is sent as `licenseCert` and is the credential the receiver checks, unless a token is set. |
 
 ## Report time

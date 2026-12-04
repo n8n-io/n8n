@@ -33,7 +33,10 @@ interface ReportPayload {
 	label?: string;
 	n8nVersion: string;
 	dataPoints: Array<{ kind: string; name: string; value: number; date?: string }>;
+	/** Set when no auth token is configured. */
 	licenseCert?: string;
+	/** Set when an auth token is configured and the instance has a license. */
+	consumerId?: string;
 }
 
 const REPORT_DATE = '2026-03-25';
@@ -127,6 +130,7 @@ function makeHarness(config: InstanceReportingConfig = makeConfig()): Harness {
 
 	const license = mock<License>();
 	license.loadCertStr.mockResolvedValue(LICENSE_CERT);
+	license.getConsumerId.mockReturnValue('consumer-1');
 
 	const http = mock<HttpRequestClient>();
 	vi.mocked(http.request).mockResolvedValue({ statusCode: 201, body: '', headers: {} });
@@ -643,6 +647,15 @@ describe('InstanceReportingService', () => {
 			expect(body(http, 1).licenseCert).toBe('renewed-license-cert');
 		});
 
+		// The receiver reads the consumer ID from the certificate itself.
+		test('does not send the consumer ID next to the certificate', async () => {
+			const { service, http } = makeHarness();
+
+			await service.sendReport(new Date());
+
+			expect(body(http)).not.toHaveProperty('consumerId');
+		});
+
 		test('sends nothing and measures nothing without a license certificate', async () => {
 			const { service, license, http, reportRepository, insightsService } = makeHarness();
 			license.loadCertStr.mockResolvedValue('');
@@ -671,6 +684,34 @@ describe('InstanceReportingService', () => {
 
 				expect(body(http)).not.toHaveProperty('licenseCert');
 				expect(license.loadCertStr).not.toHaveBeenCalled();
+			});
+
+			test('sends the consumer ID of the license', async () => {
+				const { service, http } = makeHarness(tokenConfig());
+
+				await service.sendReport(new Date());
+
+				expect(body(http).consumerId).toBe('consumer-1');
+			});
+
+			test('reads the consumer ID fresh for every report', async () => {
+				const { service, license, http, reportRepository } = makeHarness(tokenConfig());
+				await service.sendReport(new Date());
+				license.getConsumerId.mockReturnValue('consumer-2');
+				reportRepository.findLastCoveredDay.mockResolvedValue('2026-03-23');
+
+				await service.sendReport(new Date());
+
+				expect(body(http, 1).consumerId).toBe('consumer-2');
+			});
+
+			test('omits the consumer ID when the instance has no license', async () => {
+				const { service, http, license } = makeHarness(tokenConfig());
+				license.getConsumerId.mockReturnValue('unknown');
+
+				await service.sendReport(new Date());
+
+				expect(body(http)).not.toHaveProperty('consumerId');
 			});
 
 			// The token is the whole credential, so an unlicensed instance still reports.
