@@ -13,25 +13,28 @@ export type ExecutionToAdmit = {
 	source?: WorkflowExecutionSource;
 	/** The owner project, when the caller knows it. An empty ID counts as unknown. */
 	projectId?: string;
+	/** With `projectId`, skips the owner project lookup. */
+	projectType?: ProjectType;
 };
 
 /**
  * Enforces the `executionAdmission` policy for an engine v1 run that has no execution row yet.
  * A refusal throws. The returned token is required to create the run's execution row.
  *
- * Looks up the owner project only when a check is registered, so an absent feature costs no query.
+ * Looks up the owner project only when a check is registered and the caller does not supply
+ * the project ID and type, so an absent feature costs no query.
  */
 export async function admitExecution(
 	policyEnforcementService: PolicyEnforcementService,
 	ownershipService: OwnershipService,
-	{ workflow, mode, source, projectId }: ExecutionToAdmit,
+	{ workflow, mode, source, projectId, projectType }: ExecutionToAdmit,
 ): Promise<PolicyCleared<'executionAdmission'>> {
-	const supplied = projectId ? { id: projectId, type: null } : null;
-	// Take the ID and type from one project, so a check never sees the type of another project.
+	const supplied = projectId ? { id: projectId, type: projectType ?? null } : null;
+	// Without a supplied type, take the ID and type from one project, so they never disagree.
 	const owner: { id: string; type: ProjectType | null } | null =
-		policyEnforcementService.hasChecksFor('executionAdmission')
-			? ((await findOwnerProject(ownershipService, workflow.id)) ?? supplied)
-			: supplied;
+		supplied?.type || !policyEnforcementService.hasChecksFor('executionAdmission')
+			? supplied
+			: ((await findOwnerProject(ownershipService, workflow.id)) ?? supplied);
 
 	return await policyEnforcementService.enforceExecutionAdmission(
 		{

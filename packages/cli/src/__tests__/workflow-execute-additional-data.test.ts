@@ -253,7 +253,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 			workflowPreExecute.run.mockResolvedValue({ admission });
 			processRunExecutionData.mockReturnValue(getCancelablePromise(runWithData));
 			ownershipService.getWorkflowProjectCached.mockResolvedValue(
-				mock<Project>({ id: 'project-id-1', name: 'Mock Project' }),
+				mock<Project>({ id: 'project-id-1', name: 'Mock Project', type: 'team' }),
 			);
 		});
 
@@ -281,7 +281,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 			expect(activeExecutions.addNewRun).not.toHaveBeenCalled();
 		});
 
-		it('passes the owner project of the sub-workflow to preExecute', async () => {
+		it('passes the owner project id and type of the sub-workflow to preExecute', async () => {
 			workflowPreExecute.run.mockRejectedValue(new Error('blocked'));
 
 			await expect(
@@ -293,6 +293,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 			).rejects.toThrow('blocked');
 
 			expect(workflowPreExecute.run.mock.calls[0][4]).toBe('project-id-1');
+			expect(workflowPreExecute.run.mock.calls[0][5]).toBe('team');
 		});
 
 		it.each([false, true])(

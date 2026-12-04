@@ -240,5 +240,22 @@ describe('WorkflowPreExecute', () => {
 				{ kind: 'system', reason: 'execution' },
 			);
 		});
+
+		it('skips the project lookup when the caller passes the project id and type', async () => {
+			await preExecute.run(
+				workflowData,
+				'webhook',
+				undefined,
+				undefined,
+				'supplied-project',
+				'personal',
+			);
+
+			expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
+			expect(policyEnforcementService.enforceExecutionAdmission).toHaveBeenCalledWith(
+				expect.objectContaining({ projectId: 'supplied-project', projectType: 'personal' }),
+				{ kind: 'system', reason: 'execution' },
+			);
+		});
 	});
 });

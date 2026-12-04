@@ -24,11 +24,14 @@ describe('admitExecution', () => {
 		);
 	});
 
-	const admit = async (overrides: { projectId?: string; workflowId?: string } = {}) =>
+	const admit = async (
+		overrides: { projectId?: string; projectType?: 'personal' | 'team'; workflowId?: string } = {},
+	) =>
 		await admitExecution(policyEnforcementService, ownershipService, {
 			workflow: { ...workflow, id: overrides.workflowId ?? workflow.id },
 			mode: 'webhook',
 			projectId: overrides.projectId,
+			projectType: overrides.projectType,
 		});
 
 	const enforcedContext = () => policyEnforcementService.enforceExecutionAdmission.mock.calls[0][0];
@@ -54,6 +57,31 @@ describe('admitExecution', () => {
 		expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
 		expect(enforcedContext().projectId).toBe('supplied-project');
 		expect(enforcedContext().projectType).toBeNull();
+	});
+
+	it('uses a supplied project id and type without a lookup', async () => {
+		await admit({ projectId: 'supplied-project', projectType: 'personal' });
+
+		expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
+		expect(enforcedContext().projectId).toBe('supplied-project');
+		expect(enforcedContext().projectType).toBe('personal');
+	});
+
+	it('keeps a supplied project type when nothing is registered for executionAdmission', async () => {
+		policyEnforcementService.hasChecksFor.mockReturnValue(false);
+
+		await admit({ projectId: 'supplied-project', projectType: 'team' });
+
+		expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
+		expect(enforcedContext().projectType).toBe('team');
+	});
+
+	it('looks up the owner project when a type is supplied with an empty project id', async () => {
+		await admit({ projectId: '', projectType: 'personal' });
+
+		expect(ownershipService.getWorkflowProjectCached).toHaveBeenCalledWith('workflow-1');
+		expect(enforcedContext().projectId).toBe('project-1');
+		expect(enforcedContext().projectType).toBe('team');
 	});
 
 	it('looks up the owner project when only a project id is supplied and the lookup wins', async () => {
