@@ -7,6 +7,22 @@ import type { AgentTriggerChannelItem } from '../components/AgentTriggersList.ty
 
 enableAutoUnmount(afterEach);
 
+vi.mock('../composables/useAgentsN8nChatVariantC', async () => {
+	const { ref } = await import('vue');
+	return { useAgentsN8nChatVariantC: () => ({ isVariantC: ref(false) }) };
+});
+
+vi.mock('../composables/useAgentPermissions', () => ({
+	useAgentPermissions: () => ({ canExecute: { value: true } }),
+}));
+
+vi.mock('../composables/useTalkToAgent', () => ({
+	useTalkToAgent: () => ({
+		isTalkToAgentEnabled: { value: false },
+		agentChatHref: (agentId: string) => `/assistant/agents/${agentId}`,
+	}),
+}));
+
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: {} }),
 }));

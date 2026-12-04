@@ -55,6 +55,11 @@ vi.mock('@/features/ndv/settings/composables/useNodeVersionPickerFlag', async ()
 	return { useNodeVersionPickerFlag: () => computed(() => versionPickerFlag.enabled) };
 });
 
+const saveCurrentWorkflow = vi.hoisted(() => vi.fn());
+vi.mock('@/app/composables/useWorkflowSaving', () => ({
+	useWorkflowSaving: () => ({ saveCurrentWorkflow }),
+}));
+
 vi.mock('vue-router', () => ({
 	useRouter: () => ({}),
 	useRoute: () => ({ meta: {}, name: 'fake-route' }),
@@ -839,6 +844,48 @@ describe('NodeSettings', () => {
 			expect(useHistoryStore().undoStack).toEqual([]);
 		});
 
+		it('saves pending edits before the version change and the change after it', async () => {
+			saveCurrentWorkflow.mockReset().mockResolvedValue(true);
+			const { findByTestId, workflowDocumentStore } = renderVersioned();
+			const calls: string[] = [];
+			saveCurrentWorkflow.mockImplementation(async () => {
+				calls.push(`save at v${workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion}`);
+				return await Promise.resolve(true);
+			});
+			Object.assign(useUIStore(), { stateIsDirty: true });
+
+			await fireEvent.click(await findByTestId('node-version-select'));
+
+			await waitFor(() => expect(calls).toEqual(['save at v1', 'save at v2']));
+		});
+
+		it('disables the picker while the save runs', async () => {
+			let finishSave: (saved: boolean) => void = () => {};
+			saveCurrentWorkflow
+				.mockReset()
+				.mockReturnValue(new Promise<boolean>((resolve) => (finishSave = resolve)));
+			const { findByTestId } = renderVersioned();
+			Object.assign(useUIStore(), { stateIsDirty: true });
+			const picker = await findByTestId('node-version-select');
+
+			await fireEvent.click(picker);
+			await waitFor(() => expect(picker).toHaveAttribute('data-disabled', 'true'));
+
+			finishSave(false);
+			await waitFor(() => expect(picker).toHaveAttribute('data-disabled', 'false'));
+		});
+
+		it('keeps the node as it is when the save before the change fails', async () => {
+			saveCurrentWorkflow.mockReset().mockResolvedValue(false);
+			const { findByTestId, workflowDocumentStore } = renderVersioned();
+			Object.assign(useUIStore(), { stateIsDirty: true });
+
+			await fireEvent.click(await findByTestId('node-version-select'));
+
+			await waitFor(() => expect(saveCurrentWorkflow).toHaveBeenCalledTimes(1));
+			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(1);
+		});
+
 		it('writes a version that shares its description with other versions', async () => {
 			const { findByTestId, workflowDocumentStore, getByTestId } = renderVersioned({
 				nodeTypes: [typeV1, typeV2AndV2Point1],
@@ -859,9 +906,9 @@ describe('NodeSettings', () => {
 		it.each([
 			['the panel has no active node', null],
 			['another node is the active node', 'Other node'],
-		])('updates the node but keeps no version change when %s', async (_, activeNodeName) => {
+		])('keeps the version line when %s', async (_, activeNodeName) => {
 			const node = nodeOnVersion(1);
-			const { findByTestId, queryByTestId, workflowDocumentStore } = renderVersioned({
+			const { findByTestId, queryByTestId } = renderVersioned({
 				node,
 				props: { activeNode: node },
 				beforeMount: () => {
@@ -870,11 +917,8 @@ describe('NodeSettings', () => {
 				},
 			});
 
-			await fireEvent.click(await findByTestId('node-version-select'));
-
-			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(2);
-			expect(useNDVStore(workflowDocumentStore.documentId).nodeVersionChanges).toEqual({});
-			expect(queryByTestId('node-version-change-banner')).not.toBeInTheDocument();
+			expect(await findByTestId('node-version')).toBeInTheDocument();
+			expect(queryByTestId('node-version-select')).not.toBeInTheDocument();
 		});
 
 		it.each([true, false])(
@@ -1054,13 +1098,13 @@ describe('NodeSettings', () => {
 			const otherNode = (name: string) =>
 				createTestNode({ name, type: httpNode.type, typeVersion: 2 });
 			const main = (node: string, index = 0) => ({ node, type: 'main' as const, index });
-			const twoOutputs = { main: [[main('A')], [main('B')]] };
+			const twoOutputs = () => ({ main: [[main('A')], [main('B')]] });
 
 			it('removes the connection of an output that the version does not have', async () => {
 				const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
 					nodeTypes: [{ ...typeV1, outputs: ['main', 'main'] }, typeV2],
 					nodes: [otherNode('A'), otherNode('B')],
-					connections: { [httpNode.name]: twoOutputs },
+					connections: { [httpNode.name]: twoOutputs() },
 				});
 
 				// The store removes the connection and keeps the slot.
@@ -1257,6 +1301,8 @@ describe('NodeSettings', () => {
 
 				it('reverts only the last of two updates', async () => {
 					let nextVersion = 2;
+					// The first update marks the workflow as changed, so the second one saves first.
+					saveCurrentWorkflow.mockResolvedValue(true);
 					const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
 						nodeTypes: [typeV1, typeV2AndV2Point1],
 						stubs: {
@@ -1275,7 +1321,9 @@ describe('NodeSettings', () => {
 					});
 					nextVersion = 2.1;
 					await fireEvent.click(getByTestId('node-version-select'));
-					expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(2.1);
+					await waitFor(() =>
+						expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(2.1),
+					);
 					const [firstUpdate] = useHistoryStore().undoStack;
 
 					await fireEvent.click(getByTestId('node-version-change-undo'));
@@ -1389,7 +1437,7 @@ describe('NodeSettings', () => {
 						} as INodeTypeDescription,
 					],
 					nodes: [otherNode('A'), otherNode('B')],
-					connections: { [httpNode.name]: twoOutputs },
+					connections: { [httpNode.name]: twoOutputs() },
 				});
 
 				expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual({
@@ -1418,6 +1466,23 @@ describe('NodeSettings', () => {
 				).toHaveTextContent('1 connection removed');
 			});
 
+			it('removes the connection that moves between an output and the error output', async () => {
+				const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
+					node: { ...nodeOnVersion(1), onError: 'continueErrorOutput' },
+					nodeTypes: [{ ...typeV1, outputs: ['main', 'main'] }, typeV2],
+					nodes: [otherNode('A'), otherNode('B'), otherNode('C')],
+					connections: { [httpNode.name]: { main: [[main('A')], [main('B')], [main('C')]] } },
+				});
+
+				// Output 1 is the error output on the new version, and the old error output is gone.
+				expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual({
+					main: [[main('A')], [], []],
+				});
+				expect(
+					getByTestId('node-version-change-connections').querySelector('summary'),
+				).toHaveTextContent('2 connections removed');
+			});
+
 			it('keeps the connections when the outputs of that version cannot be read', async () => {
 				const { workflowDocumentStore, queryByTestId } = await renderAndUpdate({
 					nodeTypes: [
@@ -1428,10 +1493,10 @@ describe('NodeSettings', () => {
 						} as INodeTypeDescription,
 					],
 					nodes: [otherNode('A'), otherNode('B')],
-					connections: { [httpNode.name]: structuredClone(twoOutputs) },
+					connections: { [httpNode.name]: twoOutputs() },
 				});
 
-				expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual(twoOutputs);
+				expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual(twoOutputs());
 				expect(queryByTestId('node-version-change-connections')).not.toBeInTheDocument();
 			});
 

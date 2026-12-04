@@ -57,7 +57,7 @@ import type {
 } from '@/modules/agents/system-agents/system-agent.types';
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import { TelemetryProxy } from '@n8n/backend-services';
-import { redactTelemetryText, TELEMETRY_EVENT } from '@n8n/telemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 
 import { buildPreferencesAppliedTelemetry } from '../ai-preferences-telemetry';
@@ -412,6 +412,10 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		const model: { attachments?: ProviderAttachmentCapabilities } = {};
 		environment.context.storedFiles = {
 			read: async (fileId) => await turn.readFile(fileId),
+			// Workflow runs take conversation files and return their files, as the workflow tools of project agents do.
+			readBinary: async (fileId) => await turn.readFileBinary(fileId),
+			storeWorkflowFile: async (binary, source, options) =>
+				await turn.storeWorkflowFile(binary, source, options),
 			// The files list of the chat has the same flag.
 			...(sandboxFiles ? { list: async () => await sandboxFiles.listFiles() } : {}),
 			// The same check as the file store, which loads only these types for the model.
@@ -745,7 +749,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		if (status === 'completed' || (status === 'suspended' && segment.replyText)) {
 			this.telemetry.track('Builder sent message', {
 				...scope,
-				message: redactTelemetryText(segment.replyText),
+				...this.settingsService.telemetryContent('message', segment.replyText),
 				...(status === 'suspended' ? { is_intermediate: true } : {}),
 			});
 		}
@@ -782,7 +786,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		if (status !== 'errored') return;
 		this.telemetry.track('Builder generation errored', {
 			...props,
-			error_message: redactTelemetryText(
+			...this.settingsService.telemetryContent(
+				'error_message',
 				details.error === undefined ? 'unknown' : getErrorMessage(details.error),
 			),
 			error_source: details.errorSource,

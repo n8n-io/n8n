@@ -736,7 +736,7 @@ describe('GlobalConfig', () => {
 		},
 		expressionEngine: {
 			engine: 'vm',
-			frontendEngine: 'legacy',
+			frontendEngine: 'quickjs',
 			poolSize: 1,
 			maxCodeCacheSize: 1024,
 			bridgeTimeout: 5000,
@@ -799,6 +799,7 @@ describe('GlobalConfig', () => {
 			humanReviewEnabled: false,
 			backgroundTasksEnabled: false,
 			serviceAccountsEnabled: false,
+			simulationBackend: 'llm-mock',
 			sandboxEnabled: false,
 			sandboxImage: 'daytonaio/sandbox:0.5.0',
 			sandboxSnapshot: 'daytonaio/sandbox:0.8.0',

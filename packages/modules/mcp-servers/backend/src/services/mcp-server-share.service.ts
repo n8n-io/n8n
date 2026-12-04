@@ -48,8 +48,9 @@ export class McpServerShareService {
 			...share,
 			canConnect: true,
 			description: server.description,
+			// Skills are not tools. Clients read them as resources.
 			tools: tools
-				.filter((tool) => tool.brokenReason === null)
+				.filter((tool) => tool.kind !== 'skill' && tool.brokenReason === null)
 				.map(({ toolName, description }) => ({ toolName, description })),
 		};
 	}

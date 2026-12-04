@@ -14,6 +14,18 @@ export const accessFilter = (getByRole: GetByRole) =>
 export const rowCheckbox = (getByRole: GetByRole, name: string) =>
 	getByRole('checkbox', { name: `Select ${name}` });
 
+/** Opens the tooltip of `trigger`. Reka opens a tooltip on a pointer move from a mouse. */
+export function hoverTooltipTrigger(trigger: HTMLElement) {
+	trigger.dispatchEvent(
+		new PointerEvent('pointermove', {
+			bubbles: true,
+			pointerType: 'mouse',
+			clientX: 1,
+			clientY: 1,
+		}),
+	);
+}
+
 /** Cell lookups in the instance policy table, for the row of `defaultName` unless a name is given. */
 export function policyTableCells(defaultName: string) {
 	const accessCell = (getByTestId: GetByTestId, name = defaultName) =>
