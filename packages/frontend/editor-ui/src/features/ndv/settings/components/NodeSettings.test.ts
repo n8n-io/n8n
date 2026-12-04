@@ -1033,6 +1033,7 @@ describe('NodeSettings', () => {
 								removedConnections: [],
 								droppedCredentials: [],
 								fromVersion: 1,
+								toVersion: 2,
 							});
 						},
 					});
