@@ -676,7 +676,7 @@ describe('PromotionEnvironmentsService', () => {
 			expect(linkRepository.linkProject).not.toHaveBeenCalled();
 		});
 
-		it('reports a missing environment or project when the link insert finds neither', async () => {
+		it('reports not found when the environment or project is deleted before the link is saved', async () => {
 			environmentRepository.findByIdWithProvider.mockResolvedValue({
 				...environment(),
 				direction: 'apply',

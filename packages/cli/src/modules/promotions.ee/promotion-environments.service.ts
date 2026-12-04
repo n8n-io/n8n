@@ -335,12 +335,14 @@ export class PromotionEnvironmentsService {
 		const environment = await this.getEntity(environmentId);
 		this.assertLinkableScope(environment.scope);
 		await this.assertProjectAccess(user, projectId);
-		const project = await this.assertProjectIsTeam(projectId);
+		const project = await this.getTeamProject(projectId);
 		const { direction } = environment;
 
 		const existing = await this.linkRepository.findForProject(projectId, direction);
 		if (existing?.environmentId === environmentId) return { projectId, environmentId };
-		if (existing) throw this.linkedElsewhere(direction);
+		if (existing) {
+			throw new ConflictError(`This project already has a ${direction} promotion environment`);
+		}
 
 		const saveLink = async () => {
 			const saved = await mapPromotionConflicts(
@@ -519,7 +521,7 @@ export class PromotionEnvironmentsService {
 		if (!allowed) throw new ForbiddenError('You do not have access to this project');
 	}
 
-	private async assertProjectIsTeam(projectId: string) {
+	private async getTeamProject(projectId: string) {
 		const project = await this.projectRepository.findOneBy({ id: projectId });
 		if (!project) throw new NotFoundError('Project not found');
 		if (project.type !== 'team') {

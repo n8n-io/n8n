@@ -70,6 +70,7 @@ import {
 	buildInstancePromotionCommitMessage,
 	buildProjectRemovalCommitMessage,
 	buildSelectionPromotionCommitMessage,
+	type NamedRef,
 } from './promotion-commit-message';
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
 import { credentialsLeftUnresolved, stopsApply, type ApplyConfirmations } from './apply-preview';
@@ -122,6 +123,8 @@ import {
 } from './working-copy-updater';
 
 type ProjectReconciliationResult = { deletedProjectIds: string[] };
+
+type ProjectRemoval = { instanceEnvironmentId: string; commitSha: string };
 
 type PushedPromotion = {
 	commitSha: string;
@@ -402,10 +405,10 @@ export class PromotionsService {
 	 * commit goes to the base branch whatever the review settings say.
 	 */
 	async removeProjectFromInstancePromoteEnvironment<T>(
-		project: { id: string; name: string },
+		project: NamedRef,
 		actor: User,
 		afterRemoval: () => Promise<T>,
-	): Promise<{ result: T; removal: { instanceEnvironmentId: string; commitSha: string } | null }> {
+	): Promise<{ result: T; removal: ProjectRemoval | null }> {
 		const input = await this.resolver.resolveInstanceEnvironment('promote');
 		if (!input) return { result: await afterRemoval(), removal: null };
 
@@ -421,11 +424,14 @@ export class PromotionsService {
 					return { result: await afterRemoval(), removal };
 				} catch (error) {
 					if (removal) {
-						this.logger.warn('The project removal was pushed, but the next step failed', {
-							...removal,
-							projectId: project.id,
-							userId: actor.id,
-						});
+						this.logger.warn(
+							'Failed to save the project link after the project removal was pushed',
+							{
+								...removal,
+								projectId: project.id,
+								userId: actor.id,
+							},
+						);
 					}
 					throw error;
 				}
@@ -436,10 +442,10 @@ export class PromotionsService {
 	/** Null when the base branch does not exist yet or does not hold the project. */
 	private async commitProjectRemoval(
 		input: PromotionOperationInput,
-		project: { id: string; name: string },
+		project: NamedRef,
 		actor: User,
 		signal: AbortSignal,
-	): Promise<{ instanceEnvironmentId: string; commitSha: string } | null> {
+	): Promise<ProjectRemoval | null> {
 		const checkout = {
 			remoteUrl: repositoryUrl(input),
 			credentials: await this.credentialsFor(input),

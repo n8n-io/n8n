@@ -306,7 +306,7 @@ describe('Linking a project to its own Promote environment', () => {
 		expect({ name, email, message: message.join('\n') }).toEqual({
 			name: `${owner.firstName} ${owner.lastName}`,
 			email: owner.email,
-			message: `Move project Orders to its own Promote environment\n\nProject ID: ${orders.id}`,
+			message: `Move project "Orders" to its own Promote environment\n\nProject ID: ${orders.id}`,
 		});
 	});
 
