@@ -270,6 +270,26 @@ describe('AgentEvaluationService', () => {
 		});
 	});
 
+	it.each([
+		[true, true],
+		[undefined, undefined],
+	])('forwards previewChat %s to the runtime reconstruction', async (previewChat, expected) => {
+		const { service, reconstruction } = setup(baseConfig);
+		const result = await service.prepare(user, 'proj-1', 'agent-1', { previewChat });
+		if (!result.preparation) throw new Error(result.error);
+		reconstruction.reconstructFromAgentEntity.mockResolvedValue({
+			agent: mock(),
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+		});
+
+		await result.preparation.buildRuntime({});
+
+		expect(reconstruction.reconstructFromAgentEntity.mock.calls[0][8]).toMatchObject({
+			previewChat: expected,
+		});
+	});
+
 	it('retains draft skill refs and resolves their bodies when building the runtime', async () => {
 		const refs = [
 			{ type: 'skill' as const, id: 'zeta' },

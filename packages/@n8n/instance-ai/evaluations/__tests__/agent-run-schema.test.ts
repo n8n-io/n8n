@@ -1,4 +1,5 @@
 import {
+	AgentRunSchema,
 	agentExpectationUnits,
 	agentRunOptions,
 	isDirectAgentRun,
@@ -651,6 +652,14 @@ describe('agentRunOptions', () => {
 		};
 
 		expect(agentRunOptions(testCase)).toEqual({});
+	});
+
+	it('sends previewChat only when the case turns it on', () => {
+		expect(agentRunOptions(seeded(undefined, { previewChat: true }))).toEqual({
+			previewChat: true,
+		});
+		expect(agentRunOptions(seeded(undefined, { previewChat: false }))).toEqual({});
+		expect(AgentRunSchema.safeParse({ previewChat: true }).success).toBe(true);
 	});
 
 	it('sends nothing for an assistant build', () => {

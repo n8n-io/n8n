@@ -130,6 +130,7 @@ export class AgentEvaluationService {
 						skippedFeatures,
 						instrumentation,
 						abortSignal,
+						runOptions.previewChat,
 					),
 			},
 		};
@@ -142,6 +143,7 @@ export class AgentEvaluationService {
 		skippedFeatures: AgentEvaluationSkippedFeature[],
 		instrumentation: Omit<AgentRuntimeInstrumentation, 'transformDelegatedAgentConfig'>,
 		abortSignal?: AbortSignal,
+		previewChat?: boolean,
 	) {
 		const error = await this.accessError(user, projectId, snapshot.agent.id, abortSignal);
 		if (error) throw new UserError(error);
@@ -159,7 +161,7 @@ export class AgentEvaluationService {
 				this.runtimeInstrumentation(instrumentation, skippedFeatures),
 				'manual',
 				hashAgentSandboxPrincipal({ type: 'n8n-user', userId: user.id }),
-				{ abortSignal },
+				{ abortSignal, previewChat },
 			);
 			if (abortSignal?.aborted) await agent.close();
 			throwIfAborted(abortSignal);

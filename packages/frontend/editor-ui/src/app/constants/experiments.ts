@@ -7,6 +7,7 @@ import {
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
 	WORKFLOWS_IN_SKILLS_FLAG,
+	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
 } from '@n8n/api-types';
 
 function createExperiment<
@@ -301,6 +302,16 @@ export const BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT = createExperiment(
 );
 // EOF Experiment cleanup
 
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
+	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
+	{
+		control: 'control',
+		variant: 'variant',
+	},
+);
+// EOF Experiment cleanup
+
 export const EXPERIMENTS_TO_TRACK = [
 	AGENT_SETUP_HEADER_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
@@ -361,4 +372,7 @@ export const EXPERIMENTS_TO_TRACK = [
 	TEST_BUTTON_PRIMARY_COLOR_EXPERIMENT.name,
 	AGENTS_INVOCATION_STEP_EXPERIMENT.name,
 	AGENT_TEST_SCENARIOS_EXPERIMENT.name,
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name,
+	// EOF Experiment cleanup
 ];

@@ -191,6 +191,7 @@ function agentRunKey(agentRun: InstanceAiEvalAgentRunOptions | undefined): strin
 		configOverrides: agentRun?.configOverrides ?? null,
 		now: agentRun?.now ?? null,
 		timezone: agentRun?.timezone ?? null,
+		previewChat: agentRun?.previewChat === true,
 	});
 }
 
@@ -528,7 +529,7 @@ export class EvalAgentExecutionService {
 	): string | undefined {
 		const world = this.threads.world(resourceId);
 		if (!world || world.agentRunKey === agentRunKey(agentRun)) return undefined;
-		return `Resource id ${resourceId} was made with another agentRun (keepMemory, configOverrides); send the same agentRun on every turn, or use a new resource id for another variant`;
+		return `Resource id ${resourceId} was made with another agentRun (keepMemory, configOverrides, now, timezone, previewChat); send the same agentRun on every turn, or use a new resource id for another variant`;
 	}
 
 	/** Why a thread turn cannot run, or undefined when it can. */
