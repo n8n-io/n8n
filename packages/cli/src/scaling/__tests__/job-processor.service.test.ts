@@ -60,6 +60,7 @@ import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.serv
 
 import { JobProcessor } from '../job-processor';
 import type { Job } from '../scaling.types';
+import type { SubExecutionTracker } from '../sub-execution-tracker';
 import { WebhookResponseRelay } from '../webhook-response-relay';
 import { CHAT_TRIGGER_NODE_TYPE } from 'n8n-workflow';
 
@@ -218,6 +219,29 @@ describe('JobProcessor', () => {
 
 		await expect(jobProcessor.processJob(job)).rejects.toThrow(/without run data/);
 		expect(manualExecutionService.runManually).not.toHaveBeenCalled();
+	});
+
+	it('should track sub-executions from before the run until the job ends, also on failure', async () => {
+		const subExecutionTracker = mock<SubExecutionTracker>();
+		const jobProcessor = new JobProcessor(
+			logger,
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			executionsConfig,
+			mock(),
+			mock(),
+			subExecutionTracker,
+		);
+		const job = mock<Job>();
+
+		await expect(jobProcessor.processJob(job)).rejects.toThrow();
+
+		expect(subExecutionTracker.startJob).toHaveBeenCalledWith(job);
+		expect(subExecutionTracker.endJob).toHaveBeenCalledWith(job);
 	});
 
 	it.each(['manual', 'evaluation'] satisfies WorkflowExecuteMode[])(
