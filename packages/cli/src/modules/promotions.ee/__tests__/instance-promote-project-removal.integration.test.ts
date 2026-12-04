@@ -113,7 +113,7 @@ beforeAll(async () => {
 
 /**
  * Orders and Billing each have a workflow. Both workflows use one global variable and one tag.
- * The default Promote environment holds both projects after a baseline instance Promote.
+ * The instance Promote environment holds both projects after a baseline instance Promote.
  */
 beforeEach(async () => {
 	await Container.get(PromotionRunRepository).delete({});
@@ -188,7 +188,7 @@ afterAll(async () => {
 });
 
 describe('Linking a project to its own Promote environment', () => {
-	it('commits the removal to the base branch of the default Promote environment, then saves the link', async () => {
+	it('commits the removal to the base branch of the instance Promote environment, then saves the link', async () => {
 		const before = await head();
 
 		const response = await link(ownPromote.id, orders.id);
@@ -339,7 +339,7 @@ describe('Linking a project to its own Promote environment', () => {
 		});
 	});
 
-	it('returns a repeated link without a commit, even while the default Promote environment is busy', async () => {
+	it('returns a repeated link without a commit, even while the instance Promote environment is busy', async () => {
 		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
 		const after = await head();
 		emit.mockClear();
@@ -356,7 +356,7 @@ describe('Linking a project to its own Promote environment', () => {
 
 	it.each([
 		{
-			case: 'the instance has no default Promote environment',
+			case: 'there is no instance Promote environment',
 			setup: async () => {
 				await Container.get(PromotionEnvironmentRepository).delete({ id: defaultEnvironment.id });
 				return { projectId: orders.id, remote: remoteUrl };
@@ -404,7 +404,7 @@ describe('Linking a project to its own Promote environment', () => {
 		expect(payload).not.toHaveProperty('commitSha');
 	});
 
-	it('links to an Apply environment and leaves the default repository alone, even while it is busy', async () => {
+	it('links to an Apply environment and leaves the instance Promote repository alone, even while it is busy', async () => {
 		const ownApply = await createProjectEnvironment({
 			providerId,
 			remoteUrl: path.join(remoteRoot, 'own-apply.git'),
@@ -465,7 +465,7 @@ describe('Linking a project to its own Promote environment', () => {
 		expect(linkedEvents()).toEqual([]);
 	});
 
-	it('fails with 423 and changes nothing while another operation holds the default Promote environment', async () => {
+	it('fails with 423 and changes nothing while another operation holds the instance Promote environment', async () => {
 		const before = await head();
 		const release = await holdDefaultEnvironment();
 
