@@ -28,7 +28,11 @@ vi.mock('@n8n/rest-api-client/api/breaking-changes', () => ({
 	unassignWorkflowOwner: vi.fn(),
 	getWorkflowOwnerCandidates: vi.fn(),
 	notifyFindingOwners: vi.fn(),
+	exportReportForRule: vi.fn(),
 }));
+
+const saveAs = vi.hoisted(() => vi.fn());
+vi.mock('file-saver', () => ({ saveAs }));
 
 const assistant = vi.hoisted(() => ({ open: vi.fn() }));
 // Off by default, so the other suites render the report without Assistant buttons.
@@ -210,6 +214,47 @@ describe('MigrationRuleDetail', () => {
 		await userEvent.click(await screen.findByTestId('migration-rule-filters'));
 		return await screen.findByTestId('migration-rule-filters-content');
 	};
+
+	describe('export', () => {
+		it('downloads the rule CSV the server returns, under the name the server gives it', async () => {
+			const blob = new Blob(['rule_id\r\n'], { type: 'text/csv' });
+			vi.mocked(breakingChangesApi.exportReportForRule).mockResolvedValue({
+				blob,
+				filename: 'migration-report-rule-1-2026-12-04.csv',
+			});
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+			await waitFor(() => {
+				expect(screen.getByText('Test Rule')).toBeInTheDocument();
+			});
+
+			await userEvent.click(screen.getByTestId('migration-rule-export'));
+
+			await waitFor(() => {
+				expect(saveAs).toHaveBeenCalledWith(blob, 'migration-report-rule-1-2026-12-04.csv');
+			});
+			expect(breakingChangesApi.exportReportForRule).toHaveBeenCalledWith(
+				rootStore.restApiContext,
+				'rule-1',
+			);
+			expect(showError).not.toHaveBeenCalled();
+		});
+
+		it('shows an error toast when the export fails', async () => {
+			const error = new Error('Forbidden');
+			vi.mocked(breakingChangesApi.exportReportForRule).mockRejectedValue(error);
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+			await waitFor(() => {
+				expect(screen.getByText('Test Rule')).toBeInTheDocument();
+			});
+
+			await userEvent.click(screen.getByTestId('migration-rule-export'));
+
+			await waitFor(() => {
+				expect(showError).toHaveBeenCalledWith(error, 'Could not export the report');
+			});
+			expect(saveAs).not.toHaveBeenCalled();
+		});
+	});
 
 	describe('initial rendering', () => {
 		it('should set the document title', () => {

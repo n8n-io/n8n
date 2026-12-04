@@ -438,6 +438,53 @@ describe('BreakingChangesController', () => {
 		});
 	});
 
+	describe('GET /report/:ruleId/export', () => {
+		beforeEach(() => {
+			vi.useFakeTimers({ now: new Date('2026-12-04T10:00:00.000Z'), toFake: ['Date'] });
+			const getMetadata = () =>
+				({ version: 'v3' }) as ReturnType<IBreakingChangeRule['getMetadata']>;
+			ruleRegistry.getRule.calledWith('removed-nodes-v3').mockReturnValue({
+				id: 'removed-nodes-v3',
+				getMetadata,
+				detectWorkflow: vi.fn(),
+			} as unknown as IBreakingChangeRule);
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('sends the rule detail in the user scope as a CSV attachment', async () => {
+			req.user = member;
+			queryService.getRuleFindings.mockResolvedValue(ruleResult('removed-nodes-v3'));
+
+			await controller.exportRuleReport(req, res, 'removed-nodes-v3');
+
+			expect(syncService.syncIfStale).toHaveBeenCalledWith('v3');
+			expect(queryService.getRuleFindings).toHaveBeenCalledWith('v3', 'removed-nodes-v3', {
+				kind: 'workflows',
+				workflowIds: ['wf-1', 'wf-2'],
+			});
+			expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'text/csv; charset=utf-8');
+			expect(res.setHeader).toHaveBeenCalledWith(
+				'Content-Disposition',
+				'attachment; filename="migration-report-removed-nodes-v3-2026-12-04.csv"',
+			);
+			const [body] = res.send.mock.calls[0];
+			expect(body).toMatch(/^rule_id,rule_title,workflow_id,/);
+		});
+
+		it('rejects an unknown rule with not-found before syncing or reading', async () => {
+			ruleRegistry.getRule.mockReturnValue(undefined);
+
+			await expect(controller.exportRuleReport(req, res, 'unknown')).rejects.toBeInstanceOf(
+				NotFoundError,
+			);
+			expect(syncService.syncIfStale).not.toHaveBeenCalled();
+			expect(res.send).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('PATCH /report/:ruleId/workflows', () => {
 		it('passes the rule, workflows and status to the triage service and returns nothing', async () => {
 			triageService.setStatuses.mockResolvedValue(undefined);

@@ -43,15 +43,15 @@ function attachmentFilename(header: unknown): string | undefined {
 	return typeof header === 'string' ? header.match(/filename="([^"]+)"/)?.[1] : undefined;
 }
 
-/** The overview as a CSV file, named by the server. */
-export async function exportReport(
+async function downloadCsv(
 	context: IRestApiContext,
+	endpoint: string,
 	query?: BreakingChangeQuery,
 ): Promise<MigrationReportExport> {
 	const response = await requestResponse<Blob>({
 		method: 'GET',
 		baseURL: context.baseUrl,
-		endpoint: '/breaking-changes/report/export',
+		endpoint,
 		headers: { 'push-ref': context.pushRef },
 		data: query,
 		responseType: 'blob',
@@ -61,6 +61,22 @@ export async function exportReport(
 		filename:
 			attachmentFilename(response.headers['content-disposition']) ?? DEFAULT_EXPORT_FILENAME,
 	};
+}
+
+/** The overview as a CSV file, named by the server. */
+export async function exportReport(
+	context: IRestApiContext,
+	query?: BreakingChangeQuery,
+): Promise<MigrationReportExport> {
+	return await downloadCsv(context, '/breaking-changes/report/export', query);
+}
+
+/** The affected workflows of one rule and their migration owners as a CSV file, named by the server. */
+export async function exportReportForRule(
+	context: IRestApiContext,
+	ruleId: string,
+): Promise<MigrationReportExport> {
+	return await downloadCsv(context, `/breaking-changes/report/${ruleId}/export`);
 }
 
 export async function getReportForRule(
