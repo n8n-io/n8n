@@ -92,9 +92,15 @@ function toolLabel(call: { name: string; displayName: string | null }): string {
 }
 
 function toolCalls(executions: AgentTurnExecution[]): ToolCallEvent[] {
-	return executions.flatMap((execution) =>
-		execution.timeline.filter((event): event is ToolCallEvent => event.type === 'tool-call'),
-	);
+	const calls = new Map<string, ToolCallEvent>();
+	for (const execution of executions) {
+		for (const event of execution.timeline) {
+			if (event.type !== 'tool-call') continue;
+			calls.delete(event.toolCallId);
+			calls.set(event.toolCallId, event);
+		}
+	}
+	return [...calls.values()];
 }
 
 function finalText(execution: AgentTurnExecution): string {

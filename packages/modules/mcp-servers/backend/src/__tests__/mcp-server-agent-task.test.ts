@@ -287,6 +287,40 @@ describe('toTaskState', () => {
 		});
 	});
 
+	it('counts a tool call that was parked for an approval and then resumed once', () => {
+		const parkedCall = execution({
+			...parked,
+			timeline: [
+				toolCall('send_refund', {
+					toolCallId: 'call-refund',
+					endTime: START + 300,
+					success: false,
+				}),
+				{ type: 'suspension', toolCallId: 'call-refund', toolName: 'send_refund' },
+			],
+		});
+		const resumed = execution({
+			id: 'resumed',
+			status: 'success',
+			hitlStatus: 'resumed',
+			createdAt: NOW - 2_000,
+			timeline: [
+				{ type: 'hitl-response', toolCallId: 'call-refund', response: { approved: true } },
+				toolCall('send_refund', { toolCallId: 'call-refund', displayName: 'Send refund' }),
+				{ type: 'text', content: 'Sent.' },
+			],
+		});
+		const state = toTaskState(
+			snapshot({ executions: [parkedCall, resumed] }),
+			context({ answeredToolCallIds: new Set(['call-refund']), answeredAt: NOW - 1_000 }),
+		);
+		expect(resultBody(state)?.activity).toMatchObject({
+			steps: 1,
+			tools: [{ tool: 'Send refund', calls: 1 }],
+			failedToolCalls: 0,
+		});
+	});
+
 	it('fails a parked run whose approval was cancelled without an answer', () => {
 		const state = toTaskState(snapshot({ executions: [parked] }), context());
 		expect(state.status).toBe('completed');
