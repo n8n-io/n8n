@@ -20,7 +20,6 @@ import {
 } from '@n8n/design-system';
 import { componentRegistry, type PromotionChangesState } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
-import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, useId, watch } from 'vue';
 
@@ -35,7 +34,6 @@ const props = defineProps<{
 const i18n = useI18n();
 const { showError } = useToast();
 const rootStore = useRootStore();
-const rbacStore = useRBACStore();
 const disabledReasonId = useId();
 const newCommitsId = useId();
 
@@ -48,9 +46,24 @@ const stateBadge: Record<PromotionReviewState, BadgeVariant> = {
 
 // The editor renders the changes.
 const PromotionChanges = computed(() => componentRegistry.get('promotion-changes'));
-// One tab for now. The bar matches workflow reviews, which also have an Activity tab.
+// The dependencies that the promotion leaves out. The editor renders them, like the changes.
+const PromotionIssues = computed(() => componentRegistry.get('promotion-issues'));
+const tab = ref<'changes' | 'issues'>('changes');
+const issueCount = computed(() =>
+	changes.value.status === 'ready' ? (changes.value.issueCount ?? 0) : 0,
+);
+// The Issues tab exists only when the review has issues. The bar matches workflow reviews.
 const tabOptions = computed(() => [
 	{ label: i18n.baseText('inbox.promotionReview.detail.tabs.changes'), value: 'changes' as const },
+	...(issueCount.value > 0 && PromotionIssues.value
+		? [
+				{
+					label: i18n.baseText('inbox.promotionReview.detail.tabs.issues'),
+					value: 'issues' as const,
+					tag: String(issueCount.value),
+				},
+			]
+		: []),
 ]);
 
 // Approve sends the head of the changes that the reviewer saw. A list refresh can report a newer
@@ -58,8 +71,15 @@ const tabOptions = computed(() => [
 const changes = ref<PromotionChangesState>({ status: 'loading' });
 watch(
 	() => props.item.id,
-	() => (changes.value = { status: 'loading' }),
+	() => {
+		changes.value = { status: 'loading' };
+		tab.value = 'changes';
+	},
 );
+// A reload can find that no issue is left. The Issues tab then goes away.
+watch(issueCount, (count) => {
+	if (count === 0) tab.value = 'changes';
+});
 
 const hasNewCommits = computed(
 	() =>
@@ -78,6 +98,9 @@ const approving = ref(false);
 
 const disabledReason = computed(() => {
 	const { item } = props;
+	if (item.viewerApproval === 'madeRun') {
+		return i18n.baseText('inbox.promotionReview.approve.disabled.madeRun');
+	}
 	if (item.reviewState === 'changes_requested') {
 		return i18n.baseText('inbox.promotionReview.approve.disabled.changesRequested');
 	}
@@ -103,7 +126,9 @@ const approveDescribedBy = computed(() => {
 	return hasNewCommits.value ? newCommitsId : undefined;
 });
 
-const canClose = computed(() => rbacStore.hasScope('promotions:approveReviews'));
+// The server decides. A viewer who made a run sees Approve disabled, with the reason.
+const showApprove = computed(() => props.item.viewerApproval !== 'notAllowed');
+const canClose = computed(() => props.item.viewerCanClose);
 /** The review the user confirms. A later change of the selected row does not change it. */
 const pendingClose = ref<{ id: string; title: string | null } | null>(null);
 const closing = ref(false);
@@ -243,16 +268,12 @@ async function onApprove() {
 			{{ i18n.baseText(`inbox.promotionReview.detail.remoteError.${item.remoteError}`) }}
 		</N8nCallout>
 		<div :class="[$style.tabRow, $style.gutter]">
-			<N8nTabs
-				model-value="changes"
-				:options="tabOptions"
-				data-test-id="inbox-promotion-review-tab-bar"
-			/>
+			<N8nTabs v-model="tab" :options="tabOptions" data-test-id="inbox-promotion-review-tab-bar" />
 			<!-- In the tab row, like the Review button of workflow reviews. -->
-			<div v-if="item.state === 'open'" :class="$style.approve">
+			<div v-if="item.state === 'open' && (showApprove || canClose)" :class="$style.approve">
 				<!-- Visible text, not a tooltip: a disabled button cannot take keyboard focus. -->
 				<N8nText
-					v-if="disabledReason"
+					v-if="showApprove && disabledReason"
 					:id="disabledReasonId"
 					size="small"
 					color="text-light"
@@ -272,6 +293,7 @@ async function onApprove() {
 					{{ i18n.baseText('inbox.promotionReview.close.button') }}
 				</N8nButton>
 				<N8nButton
+					v-if="showApprove"
 					size="small"
 					:disabled="approveDisabled || closing"
 					:loading="approving"
@@ -283,7 +305,8 @@ async function onApprove() {
 				</N8nButton>
 			</div>
 		</div>
-		<div :class="$style.changesArea">
+		<!-- The changes stay mounted under the Issues tab, so Approve keeps the head that they report. -->
+		<div v-show="tab === 'changes'" :class="$style.changesArea">
 			<N8nCallout
 				v-if="hasNewCommits"
 				theme="warning"
@@ -321,6 +344,9 @@ async function onApprove() {
 				:review-id="item.id"
 				@state="changes = $event"
 			/>
+		</div>
+		<div v-if="tab === 'issues'" :class="$style.changesArea">
+			<component :is="PromotionIssues" :class="$style.changes" :review-id="item.id" />
 		</div>
 		<N8nDialog
 			:open="!!pendingApproval"

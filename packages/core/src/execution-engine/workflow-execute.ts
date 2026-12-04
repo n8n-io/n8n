@@ -5,6 +5,7 @@
 import { isAxiosError } from '@n8n/backend-network';
 import { TOOL_EXECUTOR_NODE_NAME } from '@n8n/constants';
 import { Container } from '@n8n/di';
+import { isRecord } from '@n8n/utils/is-record';
 import { sleep } from '@n8n/utils/sleep';
 import * as assert from 'assert/strict';
 import { setMaxListeners } from 'events';
@@ -54,6 +55,7 @@ import {
 	ApplicationError,
 	isNodeClassInstance,
 	NodeApiError,
+	NodeError,
 	NodeOperationError,
 	TimeoutExecutionCancelledError,
 	ManualExecutionCancelledError,
@@ -101,6 +103,14 @@ import { TriggersAndPollers } from './triggers-and-pollers';
 import { convertBinaryData } from '../utils/convert-binary-data';
 
 const STOP_AND_ERROR_NODE_TYPE = 'n8n-nodes-base.stopAndError';
+const MAX_ABORT_UNWRAP_DEPTH = 5;
+
+function isAbortMarker(value: unknown, cancelReason: unknown): boolean {
+	if (cancelReason !== undefined && value === cancelReason) return true;
+	if (!isRecord(value)) return false;
+
+	return value.name === 'AbortError' || value.code === 'ERR_CANCELED';
+}
 
 interface RunWorkflowOptions {
 	workflow: Workflow;
@@ -1087,7 +1097,13 @@ export class WorkflowExecute {
 	 * `instanceof Error` behave like a normally-thrown node failure.
 	 */
 	private rethrowNodeError(error: ExecutionError): never {
-		if (error.name === 'NodeOperationError' || error.name === 'NodeApiError') {
+		// WorkflowConfigurationError extends NodeOperationError; keep it as a structured
+		// node error so it is not re-wrapped as a plain Error and reported to Sentry.
+		if (
+			error.name === 'NodeOperationError' ||
+			error.name === 'NodeApiError' ||
+			error.name === 'WorkflowConfigurationError'
+		) {
 			throw error;
 		}
 
@@ -2145,6 +2161,29 @@ export class WorkflowExecute {
 		return { nodeSuccessData, closeFunction };
 	}
 
+	private isCancellationAbortError(error: unknown): boolean {
+		if (!this.isCancelled) return false;
+
+		const cancelReason: unknown = this.abortController.signal.reason;
+		let current: unknown = error;
+
+		for (let depth = 0; depth <= MAX_ABORT_UNWRAP_DEPTH && current !== undefined; depth++) {
+			if (isAbortMarker(current, cancelReason)) return true;
+
+			// Unwrap only transparent node/application wrappers so non-abort bugs
+			// (e.g. a cleanup TypeError with the abort error as its cause) still report.
+			if (current instanceof NodeError) {
+				current = current.cause ?? current.errorResponse;
+			} else if (current instanceof ApplicationError) {
+				current = current.cause;
+			} else {
+				return false;
+			}
+		}
+
+		return false;
+	}
+
 	/**
 	 * The error to send to the error reporter, or undefined if this error must not be
 	 * reported. Errors of our own classes report their cause. Other errors report only
@@ -2160,6 +2199,11 @@ export class WorkflowExecute {
 		executionNode: INode,
 		workflow: Workflow,
 	): Error | undefined {
+		if (this.isCancellationAbortError(error)) {
+			// Do not report abort errors that in-flight nodes throw after cancellation.
+			return undefined;
+		}
+
 		if (executionNode.type === STOP_AND_ERROR_NODE_TYPE && error instanceof NodeOperationError) {
 			// Stop and Error throws user-defined errors, so do not report them.
 			return undefined;
