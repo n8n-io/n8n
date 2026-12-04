@@ -42,6 +42,5 @@ export type InstanceTypeAccessResponse = {
 /**
  * What `PATCH /node-type-policies/instance/access` and `PATCH /credential-type-policies/instance/access`
  * return next to the saved policy: the access of each type under the version that the write left.
- * The node write takes the same `includeUninstalledCommunityTypes` query as the read.
  */
 export type InstanceTypeAccessWriteResult = { access: InstanceTypeAccessResponse };

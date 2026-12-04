@@ -829,7 +829,6 @@ export class TypeAvailabilityPolicyService {
 		version: number;
 		rules: PolicyRule[];
 		warnings: readonly PolicyRuleWarning[];
-		/** What the scope enforces after the write, for a caller that evaluates it without a read. */
 		policy: EffectivePolicy;
 	}> {
 		assertNoDelegateAtProjectScope(projectId, input.defaultAction, input.rules);
@@ -1292,10 +1291,6 @@ export class TypeAvailabilityPolicyService {
 		return this.projectAccessOf(kind, instance, project, typeNames, listTypes);
 	}
 
-	/**
-	 * `setTypeAccess` on a project policy, plus the access of each type under the project version
-	 * that the write left, composed with the current instance policy.
-	 */
 	async setProjectTypeAccess(
 		kind: string,
 		projectId: string,

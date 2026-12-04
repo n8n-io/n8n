@@ -83,10 +83,7 @@ export class TypeAvailabilityPolicyInstanceController {
 		return withUninstalledCommunityTypes(access, catalogNodes);
 	}
 
-	/**
-	 * The installed types and, when the query asks for them, the uninstalled catalog nodes. One
-	 * evaluation covers both lists, so that the `version` of the access holds for each row.
-	 */
+	/** One evaluation covers both lists, so that the `version` of the access holds for each row. */
 	private async accessInputs(query: GetInstanceNodeTypeAccessQueryDto) {
 		const installedNames = Object.keys(this.nodeTypes.getKnownTypes());
 		const [catalogNodes, listTypes] = await Promise.all([
