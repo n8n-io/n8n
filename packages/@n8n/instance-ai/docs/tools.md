@@ -878,13 +878,15 @@ time for each binary. It lists them in `files` with their fileId.
 run. The cap counts the unique files of the whole page, so the later items of
 a page can store fewer files or none. To store their files, page with
 `startIndex` and `maxItems`. An item with more than 10 files never stores more
-than its first 10. The host matches a file by the hash of its bytes, not by
-its binary id. A file of the conversation with the same bytes, name and type
-is given again, not stored again, so a second call on the same output gives
-the same fileIds. A file without a usable name matches on its bytes and type
-only. A conversation file that the run passed on unchanged, such as a file of
-a mock input, is listed with `passedOn: true` and does not count against the
-cap. The host recognizes it by its binary id. A redacted execution stores no files. The host offers
+than its first 10. Two checks find a file that the conversation already has.
+To prevent duplicates, the host matches a new file by the hash of its bytes,
+not by its binary id. A file of the conversation with the same bytes, name and
+type is given again, not stored again, so a second call on the same output
+gives the same fileIds. A file without a usable name matches on its bytes and
+type only. To find a file that the run passed on unchanged, such as a file of
+a mock input, the host matches the binary id. That file is listed with
+`passedOn: true` and does not count against the cap. A redacted execution
+stores no files. The host offers
 `storeFiles` only when it sets `readBinary` and `storeWorkflowFile` on
 `storedFiles`.
 
@@ -1176,7 +1178,8 @@ run, or a run with output items suppressed by the privacy setting, stores no
 files. When storing a file fails, `skippedFiles` lists it, and the run still
 succeeds, because the node already ran. The approval prompt names the input files.
 The input `files` entries point to the stored bytes of the conversation files,
-so the deletion does not touch them. The host offers `files` and `storeFiles`
+so the deletion does not touch them. The temporary workflow does not own these
+files, so the run gets read access to exactly them. The host offers `files` and `storeFiles`
 only when it sets `readBinary` and `storeWorkflowFile` on `storedFiles`.
 
 Wait states are not supported — a node that starts waiting (e.g. Wait,
