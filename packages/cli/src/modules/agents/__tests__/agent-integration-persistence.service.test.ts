@@ -23,6 +23,7 @@ import { AgentIntegrationPersistenceService } from '../agent-integration-persist
 import { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import type { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import type { AgentSetupCompletionService } from '../agent-setup-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import type { ProjectAgent } from '../entities/agent.entity';
 import type {
 	AgentChatIntegration,
@@ -128,6 +129,7 @@ function setup(options: SetupOptions = {}) {
 			mock<AgentDefinitionService>(),
 			historyTransactionRunner(),
 			urlService,
+			mock<AgentSkillVersionTelemetryService>(),
 		),
 		agent,
 		row,

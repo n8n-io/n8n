@@ -3,6 +3,7 @@ import {
 	isPromotionGitHostType,
 	promotionProviderTypeSchema,
 	type PromotionDirection,
+	type PromotionEnvironmentScope,
 	type PromotionProviderType,
 	type PromotionRepository,
 } from '@n8n/api-types';
@@ -20,8 +21,8 @@ import {
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
 	N8nText,
-	useMessage,
 } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -33,7 +34,11 @@ import PromotionGitHostSelect from '../components/PromotionGitHostSelect.vue';
 import PromotionProviderDialog from '../components/PromotionProviderDialog.vue';
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
 import { usePromotionRequireApproval } from '../composables/usePromotionRequireApproval';
-import { ENVIRONMENTS_PLAN_DOCS_URL, PROMOTIONS_SETTINGS_VIEW } from '../promotions.constants';
+import {
+	ENVIRONMENTS_PLAN_DOCS_URL,
+	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
+	PROMOTIONS_SETTINGS_VIEW,
+} from '../promotions.constants';
 import {
 	createPromotionEnvironment,
 	deleteProviderIfUnused,
@@ -50,10 +55,14 @@ import {
 	type PromotionProviderChange,
 } from '../promotionsSettings.utils';
 
-const props = defineProps<{
-	direction?: PromotionDirection;
-	environmentId?: string;
-}>();
+const props = withDefaults(
+	defineProps<{
+		direction?: PromotionDirection;
+		environmentId?: string;
+		scope?: PromotionEnvironmentScope;
+	}>(),
+	{ direction: undefined, environmentId: undefined, scope: 'instance' },
+);
 
 const i18n = useI18n();
 const toast = useToast();
@@ -63,11 +72,14 @@ const rootStore = useRootStore();
 const documentTitle = useDocumentTitle({
 	releaseChannel: useSettingsStore().settings.releaseChannel,
 });
-const { canConnect, connect } = usePromotionCheckout();
+const { canConnect, connect, connectErrors } = usePromotionCheckout();
 // The form still saves the environment's own setting, so it applies again when the lock goes.
 const { isAlwaysRequired: isReviewLocked } = usePromotionRequireApproval();
 
-const overview = { name: PROMOTIONS_SETTINGS_VIEW };
+const isProjectEnvironment = props.scope === 'projects';
+const overview = {
+	name: isProjectEnvironment ? PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW : PROMOTIONS_SETTINGS_VIEW,
+};
 
 const isLoading = ref(true);
 const step = ref<'provider' | 'settings'>(props.environmentId ? 'settings' : 'provider');
@@ -129,6 +141,10 @@ onMounted(async () => {
 	try {
 		if (props.environmentId) {
 			const environment = await fetchPromotionEnvironment(context, props.environmentId);
+			if (environment.scope !== props.scope) {
+				await router.replace(overview);
+				return;
+			}
 			loaded.value = environment;
 			sharedProvider.value = environment.provider;
 			Object.assign(form, {
@@ -140,8 +156,12 @@ onMounted(async () => {
 					environment.direction === 'promote' && environment.settings.createBranchOnPromotion,
 			});
 		} else {
+			// The instance environments seed the shared provider, also on the project add page (LIGO-1603).
 			const environments = await fetchPromotionEnvironments(context, { scope: 'instance' });
-			if (environments.some((environment) => environment.direction === props.direction)) {
+			if (
+				!isProjectEnvironment &&
+				environments.some((environment) => environment.direction === props.direction)
+			) {
 				await router.replace(overview);
 				return;
 			}
@@ -264,7 +284,7 @@ async function save() {
 		} else {
 			saved = await createPromotionEnvironment(context, {
 				name,
-				scope: 'instance',
+				scope: props.scope,
 				providerId: selectedProviderId,
 				remote,
 				...directionFields,
@@ -277,6 +297,17 @@ async function save() {
 		return;
 	} finally {
 		isSaving.value = false;
+	}
+	if (!connected && isProjectEnvironment) {
+		// The project environments page has no card to show the connection error.
+		toast.showMessage({
+			title: i18n.baseText('settings.promotions.projectEnvironments.toast.error.connect', {
+				interpolate: { name: saved.name },
+			}),
+			message: connectErrors.get(saved.id),
+			type: 'error',
+			duration: 0,
+		});
 	}
 	if (connected) {
 		toast.showMessage({
@@ -313,7 +344,13 @@ onBeforeRouteLeave(() => {
 	<N8nSettingsLayout
 		:class="$style.layout"
 		show-back
-		:back-label="i18n.baseText('settings.promotions.environment.back')"
+		:back-label="
+			i18n.baseText(
+				isProjectEnvironment
+					? 'settings.promotions.projectEnvironments.back'
+					: 'settings.promotions.environment.back',
+			)
+		"
 		@back="router.push(overview)"
 	>
 		<N8nSettingsPageHeader
@@ -548,16 +585,10 @@ onBeforeRouteLeave(() => {
 </template>
 
 <style lang="scss" module>
-.layout {
-	padding-top: 0;
-}
+@use '../settings-subpage';
 
-/* Pin the back action to the top-left of the settings area so the heading lines up with the overview. */
-.layout > div:first-child {
-	position: absolute;
-	top: var(--spacing--lg);
-	left: var(--spacing--lg);
-	width: auto;
+.layout {
+	@include settings-subpage.layout;
 }
 
 .settings {

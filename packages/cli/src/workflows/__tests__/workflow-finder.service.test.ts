@@ -304,6 +304,21 @@ describe('WorkflowFinderService', () => {
 			);
 		});
 
+		it('passes isArchived through as a filter', async () => {
+			const { service, workflowRepository } = setup();
+
+			await service.findWorkflowsForUser(user, ['workflow:read'], {
+				filters: { isArchived: false },
+			});
+
+			expect(workflowRepository.getManyAndCountWithSharingSubquery).toHaveBeenCalledWith(
+				user,
+				expect.anything(),
+				expect.objectContaining({ filter: { isArchived: false } }),
+				expect.anything(),
+			);
+		});
+
 		it('passes projectId through as a filter', async () => {
 			const { service, workflowRepository, folderRepository } = setup();
 

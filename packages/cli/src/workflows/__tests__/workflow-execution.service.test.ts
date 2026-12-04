@@ -14,6 +14,7 @@ import type {
 	WorkflowHistory,
 	WorkflowRepository,
 } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { toITaskData } from '@test/helpers';
@@ -287,6 +288,7 @@ describe('WorkflowExecutionService', () => {
 		});
 		const cursor = { lastItemId: 'a' };
 		const pollItems = [[{ json: { id: 1 } }]];
+		const admission = mock<PolicyCleared<'executionAdmission'>>();
 		let responsePromise: MockProxy<IDeferredPromise<IExecuteResponsePromiseData>>;
 
 		const runPolledWorkflow = async (items: INodeExecutionData[][] = pollItems) =>
@@ -329,7 +331,15 @@ describe('WorkflowExecutionService', () => {
 			});
 			workflowRunner.run.mockResolvedValue('exec-9');
 			workflowRunner.establishContextForPersistence.mockResolvedValue(undefined);
-			workflowRunner.prepareNewExecution.mockResolvedValue(undefined);
+			workflowRunner.prepareNewExecution.mockResolvedValue({ admission });
+		});
+
+		test('passes the admission token of the poll to the cursor commit', async () => {
+			await runPolledWorkflow();
+
+			expect(pollCursorService.commitWithExecution).toHaveBeenCalledWith(
+				expect.objectContaining({ admission }),
+			);
 		});
 
 		test('commits the poll items as the trigger data of a new execution for the polled node', async () => {
@@ -452,7 +462,7 @@ describe('WorkflowExecutionService', () => {
 			const callOrder: string[] = [];
 			workflowRunner.prepareNewExecution.mockImplementation(async () => {
 				callOrder.push('prepare');
-				return undefined;
+				return { admission };
 			});
 			pollCursorService.commitWithExecution.mockImplementation(async ({ payload }) => {
 				callOrder.push('commit');
@@ -2306,7 +2316,7 @@ describe('WorkflowExecutionService', () => {
 			);
 
 			expect(workflowRunnerMock.run).not.toHaveBeenCalled();
-			const [payload] = executionPersistence.create.mock.calls[0];
+			const [payload] = executionPersistence.createRecordWithoutRun.mock.calls[0];
 			expect(payload.data.resultData.failedBeforeStart).toBe('policy');
 		});
 
