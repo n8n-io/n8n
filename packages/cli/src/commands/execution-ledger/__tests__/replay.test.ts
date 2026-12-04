@@ -112,7 +112,7 @@ describe('ExecutionLedgerReplayCommand', () => {
 
 			expect(replayService.replay).toHaveBeenCalledExactlyOnceWith('workflow_statistics');
 			expect(logger.info).toHaveBeenCalledWith(
-				'Replayed 12 parked rows for step "workflow_statistics"; 0 left.',
+				'Replayed 12 parked rows from "workflow_statistics"; 0 left.',
 				{ step: 'workflow_statistics', replayed: 12, left: 0 },
 			);
 			expect(logger.info).toHaveBeenCalledWith('Step "_unreadable": 0 replayed; 2 left.', {

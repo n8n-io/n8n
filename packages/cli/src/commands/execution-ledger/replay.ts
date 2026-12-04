@@ -49,34 +49,27 @@ export class ExecutionLedgerReplayCommand extends BaseCommand<z.infer<typeof fla
 		const stepRegistry = Container.get(FoldStepRegistry);
 
 		const leftForStep = result.remainingByStep[result.step] ?? 0;
-		if (result.step === UNREADABLE_ROWS_STEP) {
-			this.logger.info(
-				`Replayed ${result.replayed} parked rows from "${result.step}" into [${result.targetSteps.join(', ')}]; ${leftForStep} left.`,
-				{
-					step: result.step,
+		const isUnreadable = result.step === UNREADABLE_ROWS_STEP;
+		const into = isUnreadable ? ` into [${result.targetSteps.join(', ')}]` : '';
+		this.logger.info(
+			`Replayed ${result.replayed} parked rows from "${result.step}"${into}; ${leftForStep} left.`,
+			{
+				step: result.step,
+				replayed: result.replayed,
+				left: leftForStep,
+				...(isUnreadable && {
 					targetSteps: result.targetSteps,
-					replayed: result.replayed,
 					unreadableSkipped: result.unreadableSkipped,
-					left: leftForStep,
-				},
-			);
-		} else {
-			this.logger.info(
-				`Replayed ${result.replayed} parked rows for step "${result.step}"; ${leftForStep} left.`,
-				{
-					step: result.step,
-					replayed: result.replayed,
-					left: leftForStep,
-				},
-			);
-		}
+				}),
+			},
+		);
 
 		const otherSteps = Object.entries(result.remainingByStep)
 			.filter(([step, count]) => step !== result.step && count > 0)
 			.sort(([a], [b]) => a.localeCompare(b));
 
 		for (const [step, left] of otherSteps) {
-			const registered = step === UNREADABLE_ROWS_STEP || stepRegistry.has(step);
+			const registered = step === UNREADABLE_ROWS_STEP || stepRegistry.get(step) !== undefined;
 			const suffix = registered ? '' : ' (step is not registered)';
 			this.logger.info(`Step "${step}": 0 replayed; ${left} left${suffix}.`, {
 				step,

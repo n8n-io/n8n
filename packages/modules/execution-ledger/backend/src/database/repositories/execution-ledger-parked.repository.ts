@@ -19,7 +19,7 @@ const DELETE_CHUNK_SIZE = 500;
 
 const ERROR_MAX_LENGTH = 255;
 
-export type ParkedReplayRow = {
+type ParkedReplayRow = {
 	parkedId: number;
 	ledgerId: string;
 	raw: RawLedgerRow;
