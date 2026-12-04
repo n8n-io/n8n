@@ -148,6 +148,7 @@ export const overrides = {
 	getWorkflowHistory: { exclude: 'Not reviewed yet' },
 	getWorkflowTags: { exclude: 'Not reviewed yet' },
 	getWorkflows: { default: true },
+	deleteWorkflow: { exclude: 'Demo of a breaking change' },
 	importPackage: { exclude: 'Not reviewed yet' },
 	importPackageSelection: { exclude: 'Not reviewed yet' },
 	installPackage: { exclude: 'Not reviewed yet' },
