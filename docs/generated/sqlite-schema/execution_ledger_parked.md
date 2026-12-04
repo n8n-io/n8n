@@ -47,6 +47,7 @@ CREATE TABLE "execution_ledger_parked" ("id" integer PRIMARY KEY NOT NULL, "ledg
 | Name | Definition |
 | ---- | ---------- |
 | IDX_9d90aef512ab0433f8d442fe13 | CREATE UNIQUE INDEX "IDX_9d90aef512ab0433f8d442fe13" ON "execution_ledger_parked" ("step", "ledgerId")  |
+| IDX_execution_ledger_parked_occurredAt_id | CREATE INDEX "IDX_execution_ledger_parked_occurredAt_id" ON "execution_ledger_parked" ("occurredAt", "id")  |
 
 ## Relations
 
