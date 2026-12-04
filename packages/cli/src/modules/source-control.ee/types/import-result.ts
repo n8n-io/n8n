@@ -1,6 +1,8 @@
 import type { ContentImportPolicyResult, WorkflowPublishBlockedDetails } from '@n8n/api-types';
 import type { TagEntity, WorkflowTagMapping } from '@n8n/db';
 
+import type { TimeSavedSummary } from '@/workflows/time-saved-summary';
+
 export interface WorkflowImportResult {
 	id: string;
 	name: string;
@@ -12,6 +14,8 @@ export interface WorkflowImportResult {
 	 * it never lands on a single workflow's report.
 	 */
 	contentImportPolicy?: ContentImportPolicyResult;
+	/** Present when the workflow was imported. */
+	timeSaved?: TimeSavedSummary;
 }
 
 export interface CredentialImportResult {

@@ -76,6 +76,8 @@ import { SourceControlContext } from '../types/source-control-context';
 
 vi.mock('fast-glob');
 
+const NO_TIME_SAVED = { mode: 'fixed', nodeModes: { once: 0, perItem: 0 } };
+
 describe('SourceControlImportService', () => {
 	const workflowRepository = mock<WorkflowRepository>();
 	const folderRepository = mock<FolderRepository>();
@@ -409,10 +411,12 @@ describe('SourceControlImportService', () => {
 				{
 					id: mockWorkflowData1.id,
 					name: mockWorkflowFile1,
+					timeSaved: NO_TIME_SAVED,
 				},
 				{
 					id: mockWorkflowData2.id,
 					name: mockWorkflowFile2,
+					timeSaved: NO_TIME_SAVED,
 				},
 			]);
 		});
@@ -597,6 +601,7 @@ describe('SourceControlImportService', () => {
 				{
 					id: 'workflow2',
 					name: mockValidFile,
+					timeSaved: NO_TIME_SAVED,
 				},
 			]);
 		});
@@ -633,7 +638,7 @@ describe('SourceControlImportService', () => {
 				'Failed to save or update workflow history for workflow wf1',
 				expect.any(Object),
 			);
-			expect(result).toEqual([{ id: 'wf2', name: '/mock/wf2.json' }]);
+			expect(result).toEqual([{ id: 'wf2', name: '/mock/wf2.json', timeSaved: NO_TIME_SAVED }]);
 		});
 
 		it('should name a service account by its name in the history authors', async () => {
@@ -1267,6 +1272,7 @@ describe('SourceControlImportService', () => {
 					{
 						id: 'workflow1',
 						name: mockWorkflowFile,
+						timeSaved: NO_TIME_SAVED,
 						publishingError: expect.stringContaining('review is open'),
 						publishingErrorDetails: {
 							reason: 'review_pending',
@@ -1313,6 +1319,7 @@ describe('SourceControlImportService', () => {
 					{
 						id: 'workflow1',
 						name: mockWorkflowFile,
+						timeSaved: NO_TIME_SAVED,
 						publishingError: expect.stringContaining('requested changes'),
 						publishingErrorDetails: {
 							reason: 'changes_requested',
@@ -1507,7 +1514,12 @@ describe('SourceControlImportService', () => {
 					expect.any(Object),
 				);
 				expect(result).toEqual([
-					{ id: 'workflow1', name: mockWorkflowFile, publishingError: 'Activation failed' },
+					{
+						id: 'workflow1',
+						name: mockWorkflowFile,
+						timeSaved: NO_TIME_SAVED,
+						publishingError: 'Activation failed',
+					},
 				]);
 			});
 
@@ -1562,6 +1574,7 @@ describe('SourceControlImportService', () => {
 					{
 						id: 'workflow1',
 						name: mockWorkflowFile,
+						timeSaved: NO_TIME_SAVED,
 						publishingError: 'Failed to unpublish workflow before import',
 					},
 				]);
@@ -1617,6 +1630,7 @@ describe('SourceControlImportService', () => {
 					{
 						id: 'workflow1',
 						name: mockWorkflowFile,
+						timeSaved: NO_TIME_SAVED,
 						publishingError: 'Failed to unpublish workflow before import',
 					},
 				]);

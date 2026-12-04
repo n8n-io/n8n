@@ -657,6 +657,7 @@ export class SourceControlService {
 			publishingError,
 			publishingErrorDetails,
 			contentImportPolicy,
+			timeSaved,
 		} of workflowImportResults) {
 			const statusItem = statusByWorkflowId.get(id);
 
@@ -667,7 +668,7 @@ export class SourceControlService {
 				);
 			} else {
 				// A pull writes the workflow directly, so no save event fires for it.
-				this.eventService.emit('workflow-imported', { workflowId: id });
+				this.eventService.emit('workflow-imported', { workflowId: id, userId: user.id, timeSaved });
 			}
 
 			if (contentImportPolicy && statusItem) {
