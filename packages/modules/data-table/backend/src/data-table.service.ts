@@ -61,6 +61,9 @@ import { DataTableNotFoundError } from './errors/data-table-not-found.error';
 import { DataTableValidationError } from './errors/data-table-validation.error';
 import { normalizeRows } from './utils/sql-utils';
 
+// A fixed page size keeps memory bounded when rows are wide.
+const CSV_EXPORT_PAGE_ROWS = 100;
+
 // Rough storage of one row besides its values: row header, `id`, `createdAt`, `updatedAt`
 // and the primary key index entry. The real size depends on the database.
 // This is a conservative estimate to avoid exceeding the storage limit.
@@ -1100,32 +1103,19 @@ export class DataTableService {
 		includeSystemColumns = true,
 	): Promise<{ csvStream: Readable; dataTableName: string }> {
 		const dataTable = await this.validateDataTableExists(dataTableId, projectId);
-		const initialPage = await this.transactionRunner.run(
+		const { columns, maxId } = await this.transactionRunner.run(
 			{},
 			async (ctx) => {
 				const columns = await this.dataTableColumnRepository.getColumnsInContext(dataTableId, ctx);
-				const maxId = await this.dataTableRowsRepository.getMaxIdForCsvExport(dataTableId, ctx);
-				const firstPage = await this.dataTableRowsRepository.getCsvExportPage(
-					dataTableId,
-					0,
-					maxId,
-					columns,
-					ctx,
-				);
-				return { columns, maxId, firstPage };
+				const maxId = await this.dataTableRowsRepository.getMaxId(dataTableId, ctx);
+				return { columns, maxId };
 			},
 			{ readOnly: true },
 		);
 
 		return {
 			csvStream: Readable.from(
-				this.streamCsvRows(
-					dataTableId,
-					initialPage.columns,
-					initialPage.maxId,
-					initialPage.firstPage,
-					includeSystemColumns,
-				),
+				this.streamCsvRows(dataTableId, columns, maxId, includeSystemColumns),
 				{ objectMode: false, highWaterMark: 1 },
 			),
 			dataTableName: dataTable.name,
@@ -1136,7 +1126,6 @@ export class DataTableService {
 		dataTableId: string,
 		columns: DataTableColumn[],
 		maxId: number,
-		firstPage: DataTableRowReturn[],
 		includeSystemColumns: boolean,
 	): AsyncGenerator<Buffer> {
 		const sortedColumns = [...columns].sort((a, b) => a.index - b.index);
@@ -1146,27 +1135,30 @@ export class DataTableService {
 			: userHeaders;
 		yield Buffer.from(`\uFEFF${headers.map((header) => this.escapeCsvValue(header)).join(',')}`);
 
-		let page = firstPage;
 		let lastId = 0;
-		while (page.length > 0) {
-			for (const row of page) {
-				lastId = row.id;
-				yield Buffer.from(`\n${this.formatCsvRow(row, sortedColumns, includeSystemColumns)}`);
-			}
-			if (lastId >= maxId) break;
-
-			page = await this.transactionRunner.run(
+		while (lastId < maxId) {
+			const page = await this.transactionRunner.run(
 				{},
 				async (ctx) =>
-					await this.dataTableRowsRepository.getCsvExportPage(
+					await this.dataTableRowsRepository.getRowsAfterId(
 						dataTableId,
 						lastId,
 						maxId,
+						CSV_EXPORT_PAGE_ROWS,
 						columns,
 						ctx,
 					),
 				{ readOnly: true },
 			);
+			if (page.length === 0) break;
+
+			const chunk = Buffer.from(
+				page
+					.map((row) => `\n${this.formatCsvRow(row, sortedColumns, includeSystemColumns)}`)
+					.join(''),
+			);
+			lastId = page[page.length - 1].id;
+			yield chunk;
 		}
 	}
 

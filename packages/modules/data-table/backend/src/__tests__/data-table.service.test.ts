@@ -946,6 +946,13 @@ describe('DataTableService', () => {
 			value: 'one',
 		};
 
+		const makeRows = (from: number, to: number, value: string): DataTableRowReturn[] =>
+			Array.from({ length: to - from + 1 }, (_, index) => ({ ...row, id: from + index, value }));
+
+		const consume = async (stream: AsyncIterable<unknown>) => {
+			for await (const chunk of stream) Buffer.from(chunk as Uint8Array);
+		};
+
 		beforeEach(() => {
 			mockDataTableRepository.findOneBy.mockResolvedValue({
 				id: dataTableId,
@@ -953,87 +960,106 @@ describe('DataTableService', () => {
 				name: 'CSV table',
 			} as DataTable);
 			mockDataTableColumnRepository.getColumnsInContext.mockResolvedValue([column]);
-			mockDataTableRowsRepository.getMaxIdForCsvExport.mockResolvedValue(1);
-			mockDataTableRowsRepository.getCsvExportPage.mockResolvedValue([row]);
+			mockDataTableRowsRepository.getMaxId.mockResolvedValue(1);
+			mockDataTableRowsRepository.getRowsAfterId.mockResolvedValue([row]);
 			mockTransactionRunner.run.mockImplementation(async (_ctx, fn) => await fn({}));
 		});
 
 		it('emits one BOM and reads the next page when requested', async () => {
-			mockDataTableRowsRepository.getMaxIdForCsvExport.mockResolvedValue(2);
-			mockDataTableRowsRepository.getCsvExportPage
+			mockDataTableRowsRepository.getMaxId.mockResolvedValue(2);
+			mockDataTableRowsRepository.getRowsAfterId
 				.mockResolvedValueOnce([row])
-				.mockResolvedValueOnce([]);
+				.mockResolvedValueOnce([{ ...row, id: 2, value: 'two' }]);
 			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, projectId);
 			const iterator = csvStream[Symbol.asyncIterator]();
 
 			const header = await iterator.next();
 			expect(Buffer.from(header.value).toString('utf8')).toBe('\uFEFFid,value,createdAt,updatedAt');
-			expect(mockDataTableRowsRepository.getCsvExportPage).toHaveBeenCalledTimes(1);
+			// The stream may read one page ahead of the consumer.
+			expect(mockDataTableRowsRepository.getRowsAfterId.mock.calls.length).toBeLessThanOrEqual(1);
 
-			const dataRow = await iterator.next();
-			expect(Buffer.from(dataRow.value).toString('utf8')).toContain('\n1,one');
-			expect(mockDataTableRowsRepository.getCsvExportPage).toHaveBeenCalledTimes(2);
+			const firstChunk = await iterator.next();
+			expect(Buffer.from(firstChunk.value).toString('utf8')).toContain('\n1,one');
+
+			const secondChunk = await iterator.next();
+			expect(Buffer.from(secondChunk.value).toString('utf8')).toContain('\n2,two');
 
 			await expect(iterator.next()).resolves.toMatchObject({ done: true });
-			expect(mockDataTableRowsRepository.getCsvExportPage).toHaveBeenCalledTimes(2);
+			expect(mockDataTableRowsRepository.getRowsAfterId).toHaveBeenCalledTimes(2);
+		});
+
+		it('writes one chunk per page', async () => {
+			mockDataTableRowsRepository.getMaxId.mockResolvedValue(3);
+			mockDataTableRowsRepository.getRowsAfterId.mockResolvedValueOnce(makeRows(1, 3, 'v'));
+			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, projectId);
+
+			const chunks: string[] = [];
+			for await (const chunk of csvStream) chunks.push(Buffer.from(chunk).toString('utf8'));
+
+			expect(chunks).toHaveLength(2);
+			expect(chunks[1].split('\n').filter(Boolean)).toHaveLength(3);
 		});
 
 		it('does not fetch more than one wide page while the consumer is stalled', async () => {
-			mockDataTableRowsRepository.getMaxIdForCsvExport.mockResolvedValue(1000);
-			mockDataTableRowsRepository.getCsvExportPage.mockResolvedValue(
-				Array.from({ length: 100 }, (_, index) => ({
-					...row,
-					id: index + 1,
-					value: 'x'.repeat(100_000),
-				})),
+			mockDataTableRowsRepository.getMaxId.mockResolvedValue(1000);
+			mockDataTableRowsRepository.getRowsAfterId.mockResolvedValue(
+				makeRows(1, 100, 'x'.repeat(100_000)),
 			);
 			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, projectId);
-			await csvStream[Symbol.asyncIterator]().next();
+			const iterator = csvStream[Symbol.asyncIterator]();
+			await iterator.next();
+			await iterator.next();
 
 			await new Promise((resolve) => setTimeout(resolve, 25));
-			expect(mockDataTableRowsRepository.getCsvExportPage).toHaveBeenCalledTimes(1);
+			// One page is held by the consumer, at most one more is read ahead.
+			expect(mockDataTableRowsRepository.getRowsAfterId.mock.calls.length).toBeLessThanOrEqual(2);
 			csvStream.destroy();
 		});
 
 		it('does not fetch another page after disconnect at the header', async () => {
-			mockDataTableRowsRepository.getMaxIdForCsvExport.mockResolvedValue(2);
+			mockDataTableRowsRepository.getMaxId.mockResolvedValue(2);
 			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, projectId);
 			await csvStream[Symbol.asyncIterator]().next();
 
 			csvStream.destroy();
 			await new Promise((resolve) => setImmediate(resolve));
-			expect(mockDataTableRowsRepository.getCsvExportPage).toHaveBeenCalledTimes(1);
+			expect(mockDataTableRowsRepository.getRowsAfterId.mock.calls.length).toBeLessThanOrEqual(1);
 		});
 
-		it('fails before returning a stream when the initial page cannot be read', async () => {
-			mockDataTableRowsRepository.getCsvExportPage.mockRejectedValue(
-				new Error('initial page failed'),
-			);
+		it('emits only the header and reads no page for an empty table', async () => {
+			mockDataTableRowsRepository.getMaxId.mockResolvedValue(0);
+			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, projectId);
 
-			await expect(dataTableService.generateDataTableCsv(dataTableId, projectId)).rejects.toThrow(
-				'initial page failed',
-			);
-			expect(mockDataTableRowsRepository.getCsvExportPage).toHaveBeenCalledTimes(1);
+			const chunks: string[] = [];
+			for await (const chunk of csvStream) chunks.push(Buffer.from(chunk).toString('utf8'));
+
+			expect(chunks).toEqual(['\uFEFFid,value,createdAt,updatedAt']);
+			expect(mockDataTableRowsRepository.getRowsAfterId).not.toHaveBeenCalled();
+		});
+
+		it('fails the stream when a page cannot be read', async () => {
+			mockDataTableRowsRepository.getRowsAfterId.mockRejectedValue(new Error('page failed'));
+			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, projectId);
+
+			await expect(consume(csvStream)).rejects.toThrow('page failed');
+			expect(mockDataTableRowsRepository.getRowsAfterId).toHaveBeenCalledTimes(1);
 		});
 
 		it('fails the stream when a later page cannot be read', async () => {
-			mockDataTableRowsRepository.getMaxIdForCsvExport.mockResolvedValue(2);
-			mockDataTableRowsRepository.getCsvExportPage
+			mockDataTableRowsRepository.getMaxId.mockResolvedValue(2);
+			mockDataTableRowsRepository.getRowsAfterId
 				.mockResolvedValueOnce([row])
 				.mockRejectedValueOnce(new Error('later page failed'));
 			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, projectId);
 
-			const consume = async () => {
-				for await (const chunk of csvStream) Buffer.from(chunk);
-			};
-			await expect(consume()).rejects.toThrow('later page failed');
-			expect(mockDataTableRowsRepository.getCsvExportPage).toHaveBeenCalledTimes(2);
+			await expect(consume(csvStream)).rejects.toThrow('later page failed');
+			expect(mockDataTableRowsRepository.getRowsAfterId).toHaveBeenCalledTimes(2);
 		});
 
 		it('does not request another page after the stream is destroyed during a pending page read', async () => {
-			mockDataTableRowsRepository.getMaxIdForCsvExport.mockResolvedValue(3);
+			mockDataTableRowsRepository.getMaxId.mockResolvedValue(3);
 			let resolvePage!: (rows: DataTableRowReturn[]) => void;
-			mockDataTableRowsRepository.getCsvExportPage
+			mockDataTableRowsRepository.getRowsAfterId
 				.mockResolvedValueOnce([row])
 				.mockImplementationOnce(
 					async () => await new Promise((resolve) => (resolvePage = resolve)),
@@ -1044,14 +1070,28 @@ describe('DataTableService', () => {
 			await iterator.next();
 			const pendingChunk = iterator.next();
 			await vi.waitFor(() =>
-				expect(mockDataTableRowsRepository.getCsvExportPage).toHaveBeenCalledTimes(2),
+				expect(mockDataTableRowsRepository.getRowsAfterId).toHaveBeenCalledTimes(2),
 			);
 
 			csvStream.destroy();
 			resolvePage([{ ...row, id: 2, value: 'two' }]);
 			await pendingChunk.catch(() => undefined);
 			await new Promise((resolve) => setImmediate(resolve));
-			expect(mockDataTableRowsRepository.getCsvExportPage).toHaveBeenCalledTimes(2);
+			expect(mockDataTableRowsRepository.getRowsAfterId).toHaveBeenCalledTimes(2);
+		});
+
+		it('reads pages of 100 rows', async () => {
+			mockDataTableRowsRepository.getMaxId.mockResolvedValue(250);
+			mockDataTableRowsRepository.getRowsAfterId
+				.mockResolvedValueOnce(makeRows(1, 100, 'v'))
+				.mockResolvedValueOnce(makeRows(101, 200, 'v'))
+				.mockResolvedValueOnce(makeRows(201, 250, 'v'));
+			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, projectId);
+
+			await consume(csvStream);
+
+			const limits = mockDataTableRowsRepository.getRowsAfterId.mock.calls.map((call) => call[3]);
+			expect(limits).toEqual([100, 100, 100]);
 		});
 	});
 
