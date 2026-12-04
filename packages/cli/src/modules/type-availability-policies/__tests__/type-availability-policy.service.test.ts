@@ -2075,7 +2075,8 @@ describe('TypeAvailabilityPolicyService', () => {
 					created: false,
 				});
 				scopeRepository.findScopeById.mockResolvedValue(projectScope);
-				policyRepository.createPolicy.mockResolvedValue(makePolicy({ rules: [allowSlack] }));
+				policyRepository.findByIdAndKind.mockResolvedValue(makePolicy({ rules: [allowSlack] }));
+				policyRepository.updateRules.mockResolvedValue(makePolicy({ rules: [allowSlack] }));
 				attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([projectScope.id]);
 
 				const result = await service.setTypeAccess(
@@ -2111,6 +2112,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					created: false,
 				});
 				scopeRepository.findScopeById.mockResolvedValue(projectScope);
+				policyRepository.findByIdAndKind.mockResolvedValue(makePolicy({ rules: [] }));
 				policyRepository.updateRules.mockResolvedValue(makePolicy({ rules: [] }));
 				attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([projectScope.id]);
 
