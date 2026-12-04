@@ -156,6 +156,7 @@ export const overrides = {
 	importPackage: { exclude: 'Not reviewed yet' },
 	importPackageSelection: { exclude: 'Not reviewed yet' },
 	installPackage: { exclude: 'Not reviewed yet' },
+	issueOwnerApiKey: { exclude: 'Needs the owner password, not an API key credential.' },
 	listAgentExecutions: { exclude: 'Not reviewed yet' },
 	listAgents: { exclude: 'Not reviewed yet' },
 	listAgentVersions: { exclude: 'Not reviewed yet' },
