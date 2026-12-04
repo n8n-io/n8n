@@ -567,37 +567,45 @@ export class WorkflowRunner {
 			);
 		}
 
+		const { id: workflowId } = data.workflowData;
+		const onQueueWorker = runsOnQueueWorker(this.executionsConfig, data);
+		const inProcessLease = onQueueWorker ? undefined : await this.inProcessLeaseInQueueMode();
+
 		let executionWorkflow: Workflow | undefined;
 		let executionId: string;
-		if (existingExecution) {
-			executionId = await this.activeExecutions.addExistingRun(data, existingExecution);
-		} else {
-			let prepared: PreExecuteResult;
-			try {
-				prepared = await this.prepareNewExecution(data, loadStaticData);
-			} catch (error) {
-				throw PreExecuteBlockedError.unwrap(error);
-			}
-			executionWorkflow = prepared.workflow;
-			executionId = await this.activeExecutions.addNewRun(data, prepared.admission);
-		}
-
-		const { id: workflowId } = data.workflowData;
-
-		if (responsePromise) {
-			this.activeExecutions.attachResponsePromise(executionId, responsePromise);
-		}
-		// The v1 main process owns the HTTP response. Start this before the
-		// queue/local decision because a worker cannot write to it.
-		const heartbeat = this.setupV1StreamingHeartbeat(data);
-
-		// Registering the run can wait for a concurrency slot, and the execution before this one
-		// can save static data during that wait. Read it again, also for new executions.
-		const shouldReloadStaticData = loadStaticData === true;
-
-		const onQueueWorker = runsOnQueueWorker(this.executionsConfig, data);
-		const inProcessLease = onQueueWorker ? undefined : await this.leaseInQueueMode(executionId);
+		let heartbeat: StreamingWebhookResponseHeartbeat | undefined;
 		try {
+			if (existingExecution) {
+				executionId = await this.activeExecutions.addExistingRun(data, existingExecution);
+				// Only after the claim: before it, the lease can belong to the main that has the run.
+				await inProcessLease?.acquire(executionId);
+			} else {
+				let prepared: PreExecuteResult;
+				try {
+					prepared = await this.prepareNewExecution(data, loadStaticData);
+				} catch (error) {
+					throw PreExecuteBlockedError.unwrap(error);
+				}
+				executionWorkflow = prepared.workflow;
+				// Queue recovery must not see the row of a run on this main before its lease exists.
+				executionId = await this.activeExecutions.addNewRun(
+					data,
+					prepared.admission,
+					inProcessLease?.acquire,
+				);
+			}
+
+			if (responsePromise) {
+				this.activeExecutions.attachResponsePromise(executionId, responsePromise);
+			}
+			// The v1 main process owns the HTTP response. Start this before the
+			// queue/local decision because a worker cannot write to it.
+			heartbeat = this.setupV1StreamingHeartbeat(data);
+
+			// Registering the run can wait for a concurrency slot, and the execution before this one
+			// can save static data during that wait. Read it again, also for new executions.
+			const shouldReloadStaticData = loadStaticData === true;
+
 			if (onQueueWorker) {
 				await this.enqueueExecution(
 					executionId,
@@ -653,7 +661,7 @@ export class WorkflowRunner {
 		if (heartbeat) {
 			const postExecutePromise = this.activeExecutions.getPostExecutePromise(executionId);
 			void postExecutePromise.finally(() => {
-				heartbeat.stop();
+				heartbeat?.stop();
 			});
 		}
 
@@ -668,17 +676,26 @@ export class WorkflowRunner {
 	}
 
 	/**
-	 * In queue mode, take a lease for a run that stays in this process. Without it, queue
+	 * In queue mode, a run that stays in this process needs a lease. Without it, queue
 	 * recovery on the leader finds no Bull job for the run and marks it as crashed.
+	 * `release` does nothing when `acquire` did not run.
 	 */
-	private async leaseInQueueMode(executionId: string) {
+	private async inProcessLeaseInQueueMode() {
 		if (this.executionsConfig.mode !== 'queue') return undefined;
 
 		const { InProcessRunLeases } = await import('@/scaling/in-process-run-leases.js');
 		const leases = Container.get(InProcessRunLeases);
-		await leases.acquire(executionId);
+		let leasedId: string | undefined;
 
-		return { release: async () => await leases.release(executionId) };
+		return {
+			acquire: async (executionId: string) => {
+				leasedId = executionId;
+				await leases.acquire(executionId);
+			},
+			release: async () => {
+				if (leasedId !== undefined) await leases.release(leasedId);
+			},
+		};
 	}
 
 	private setupV1StreamingHeartbeat(

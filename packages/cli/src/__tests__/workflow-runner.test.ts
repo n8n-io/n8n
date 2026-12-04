@@ -1157,7 +1157,8 @@ describe('run', () => {
 		await runner.run(data);
 
 		// ASSERT
-		expect(addNewRun).toHaveBeenCalledWith(data, admission);
+		// No lease callback: outside queue mode, queue recovery does not run.
+		expect(addNewRun).toHaveBeenCalledWith(data, admission, undefined);
 	});
 
 	describe('storedAt', () => {
@@ -1374,7 +1375,7 @@ describe('run', () => {
 			// ASSERT
 			expect(executionId).toBe('1');
 			expect(startSpy).not.toHaveBeenCalled();
-			expect(addSpy).toHaveBeenCalledWith(data, expect.anything());
+			expect(addSpy).toHaveBeenCalledWith(data, expect.anything(), undefined);
 		});
 	});
 
@@ -1439,7 +1440,13 @@ describe('run', () => {
 	describe('configureAdditionalData hook', () => {
 		function arrangeRunDeps(executionData?: IRunExecutionData) {
 			const activeExecutions = Container.get(ActiveExecutions);
-			vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
+			// Like the insert: `onInserted` runs before the row is saved.
+			vi.spyOn(activeExecutions, 'addNewRun').mockImplementation(
+				async (_data, _admission, onInserted) => {
+					await onInserted?.('1');
+					return '1';
+				},
+			);
 			vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
 				personalCredentialsCount: 0,
@@ -1565,6 +1572,33 @@ describe('run', () => {
 
 				expect(leases.acquire).toHaveBeenCalledExactlyOnceWith('1');
 				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('releases the lease when the row fails to save after the lease', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				vi.mocked(Container.get(ActiveExecutions).addNewRun).mockImplementationOnce(
+					async (_data, _admission, onInserted) => {
+						await onInserted?.('1');
+						throw new Error('insert rolled back');
+					},
+				);
+
+				await expect(runner.run(data)).rejects.toThrow('insert rolled back');
+
+				expect(leases.acquire).toHaveBeenCalledExactlyOnceWith('1');
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('takes no lease when the run is blocked before its row exists', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				vi.spyOn(runner, 'prepareNewExecution').mockRejectedValueOnce(new Error('blocked'));
+
+				await expect(runner.run(data)).rejects.toThrow('blocked');
+
+				expect(leases.acquire).not.toHaveBeenCalled();
+				expect(leases.release).not.toHaveBeenCalled();
 			});
 
 			it('still sends a run without the callback to a worker', async () => {
