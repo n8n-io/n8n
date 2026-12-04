@@ -6,12 +6,13 @@ import {
 } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 import { ExecutionsConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import { TransactionRunner, type User } from '@n8n/db';
 import { UserError } from '@n8n/errors';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
+import { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
 import {
 	encodeAgentSandboxHostMetadata,
@@ -19,10 +20,12 @@ import {
 } from '../agent-sandbox-principal';
 import { AgentSkillRefsService } from '../agent-skill-refs.service';
 import { AgentsSettingsService } from '../agents-settings.service';
+import { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import { Agent, type ProjectAgent } from '../entities/agent.entity';
 import { sanitizeToolName } from '../json-config/agent-config-composition';
 import { fromAgentDocument, toAgentDocument } from '../json-config/agent-document';
 import type { AgentSkillRefs } from '../json-config/agent-document';
+import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
 import { AgentExecutionThreadRepository } from '../repositories/agent-execution-thread.repository';
 import { AgentRepository } from '../repositories/agent.repository';
 import { environmentTimeZone } from '../tools/environment-tool';
@@ -46,6 +49,10 @@ export class AgentEvaluationService {
 		private readonly credentials: CredentialsService,
 		private readonly memoryReader: EvalAgentMemoryReader,
 		private readonly threads: AgentExecutionThreadRepository,
+		private readonly txRunner: TransactionRunner,
+		private readonly backgroundJobs: AgentBackgroundJobService,
+		private readonly backgroundJobRepository: AgentBackgroundJobRepository,
+		private readonly chatAttachments: AgentChatAttachmentService,
 	) {}
 
 	/** The zone that `get_environment` reports to an Agent run with this clock. */
@@ -81,8 +88,9 @@ export class AgentEvaluationService {
 	}
 
 	/**
-	 * Best-effort cleanup of persisted eval threads and their cascaded plans,
-	 * checkpoints, and session artifacts.
+	 * Best-effort cleanup of persisted eval threads, their descendant sub-agent
+	 * sessions, background jobs, cascaded plans/checkpoints, and stored
+	 * attachment binary data.
 	 */
 	async deleteEvalThreads(params: {
 		projectId: string;
@@ -90,19 +98,76 @@ export class AgentEvaluationService {
 		userId: string;
 		threadIds: string[];
 	}): Promise<void> {
-		for (const threadId of params.threadIds) {
+		for (const rootThreadId of params.threadIds) {
 			try {
-				await this.threads.deleteSession(
-					params.projectId,
+				const lineage = await this.collectThreadLineage(
+					rootThreadId,
 					params.agentId,
-					threadId,
-					params.userId,
-					{},
+					params.projectId,
 				);
+
+				for (const entry of lineage) {
+					await this.backgroundJobs.cancelForSession(entry.agentId, entry.threadId);
+				}
+
+				const externalCleanups: Array<{ threadId: string; attachmentBinaryDataIds: string[] }> = [];
+				await this.txRunner.run({}, async (ctx) => {
+					await this.backgroundJobRepository.deleteByParentThreadIds(
+						lineage.map((entry) => entry.threadId),
+						ctx,
+					);
+
+					for (const entry of [...lineage].reverse()) {
+						const deletion = await this.threads.deleteSession(
+							params.projectId,
+							entry.agentId,
+							entry.threadId,
+							params.userId,
+							ctx,
+						);
+						if (
+							deletion?.status === 'deleted' &&
+							deletion.refs.attachmentBinaryDataIds.length > 0
+						) {
+							externalCleanups.push({
+								threadId: entry.threadId,
+								attachmentBinaryDataIds: deletion.refs.attachmentBinaryDataIds,
+							});
+						}
+					}
+				});
+
+				for (const cleanup of externalCleanups) {
+					await this.chatAttachments.deleteStoredData(cleanup.attachmentBinaryDataIds, {
+						threadId: cleanup.threadId,
+					});
+				}
 			} catch {
 				// Best-effort cleanup: ignore missing or already-removed eval threads.
 			}
 		}
+	}
+
+	private async collectThreadLineage(
+		rootThreadId: string,
+		rootAgentId: string,
+		projectId: string,
+	): Promise<Array<{ threadId: string; agentId: string }>> {
+		const lineage: Array<{ threadId: string; agentId: string }> = [
+			{ threadId: rootThreadId, agentId: rootAgentId },
+		];
+		const seen = new Set<string>([rootThreadId]);
+
+		for (let index = 0; index < lineage.length; index++) {
+			const children = await this.threads.findByParentThreadId(lineage[index].threadId, projectId);
+			for (const child of children) {
+				if (seen.has(child.id)) continue;
+				seen.add(child.id);
+				lineage.push({ threadId: child.id, agentId: child.agentId });
+			}
+		}
+
+		return lineage;
 	}
 
 	/**

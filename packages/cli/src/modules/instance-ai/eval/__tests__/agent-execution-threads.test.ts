@@ -404,13 +404,16 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 			projectId: 'proj-1',
 			userId: user.id,
 		});
-		expect(generate.mock.calls[0][1]).toMatchObject({
-			persistence: {
-				threadId: THREAD_A,
-				resourceId: 'user-a',
-				hostMetadata: { n8nAgentSandbox: { projectId: 'proj-1', principalHash: 'hash-1' } },
-			},
-		});
+		expect(generate).toHaveBeenCalledTimes(3);
+		for (const [index, call] of generate.mock.calls.entries()) {
+			expect(call[1]).toMatchObject({
+				persistence: {
+					threadId: index === 2 ? THREAD_B : THREAD_A,
+					resourceId: 'user-a',
+					hostMetadata: { n8nAgentSandbox: { projectId: 'proj-1', principalHash: 'hash-1' } },
+				},
+			});
+		}
 		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledTimes(1);
 		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledWith({
 			projectId: 'proj-1',
@@ -418,6 +421,32 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 			userId: user.id,
 			threadIds: [THREAD_A, THREAD_B],
 		});
+	});
+
+	it('cleans up persisted threads on a failed final turn and returns structured error when ensureEvalThread throws', async () => {
+		const service = buildService();
+		generate.mockRejectedValueOnce(new Error('provider down'));
+		const finalFail = turn(THREAD_A, 'user-a');
+		if (finalFail.thread) finalFail.thread.final = true;
+
+		const failedTurn = await service.executeWithLlmMock('agent-1', user, finalFail);
+		expect(failedTurn.success).toBe(false);
+		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledWith({
+			projectId: 'proj-1',
+			agentId: 'agent-1',
+			userId: user.id,
+			threadIds: [THREAD_A],
+		});
+
+		agentEvaluation.ensureEvalThread.mockRejectedValueOnce(new Error('Session not found'));
+		const persistError = await service.executeWithLlmMock(
+			'agent-1',
+			user,
+			turn(THREAD_B, 'user-b'),
+		);
+		expect(persistError.success).toBe(false);
+		expect(persistError.errors[0]).toMatch(/Failed to persist eval thread: Session not found/);
+		expect(persistError.thread?.threadId).toBe(THREAD_B);
 	});
 
 	it('does not add a failed turn to the thread', async () => {

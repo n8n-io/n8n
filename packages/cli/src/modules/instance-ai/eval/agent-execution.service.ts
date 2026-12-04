@@ -384,7 +384,12 @@ export class EvalAgentExecutionService {
 
 		const threadId = randomUUID();
 		const resourceId = `eval-${threadId}`;
-		await this.ensurePersistedThread(world, threadId);
+		try {
+			await this.ensurePersistedThread(world, threadId);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			return this.errorResult(`Failed to persist eval thread: ${message}`, world.seed);
+		}
 
 		try {
 			const persistence = this.buildPersistence(threadId, resourceId, world.hostMetadata);
@@ -448,7 +453,25 @@ export class EvalAgentExecutionService {
 			userMessage,
 		});
 		world.threadIds.add(turn.threadId);
-		await this.ensurePersistedThread(world, turn.threadId);
+		try {
+			await this.ensurePersistedThread(world, turn.threadId);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			const echo = {
+				threadId: turn.threadId,
+				resourceId: turn.resourceId,
+				turn: (thread?.turns ?? 0) + 1,
+				userMessage,
+			};
+			if (turn.final) {
+				await this.cleanupPersistedThreads(world);
+				this.threads.dropResource(turn.resourceId);
+			}
+			return {
+				...this.errorResult(`Failed to persist eval thread: ${message}`, world.seed),
+				thread: echo,
+			};
+		}
 
 		const persistence = this.buildPersistence(turn.threadId, turn.resourceId, world.hostMetadata);
 		const memoryTurn = plan.persistence && {
@@ -468,7 +491,7 @@ export class EvalAgentExecutionService {
 		}
 		// Read before a final turn drops the world, so its thread ids are still known.
 		const memory = memoryTurn && (await this.memoryState(world, memoryTurn));
-		if (threadMessages && turn.final) {
+		if (turn.final) {
 			await this.cleanupPersistedThreads(world);
 			this.threads.dropResource(turn.resourceId);
 		}
