@@ -517,6 +517,21 @@ describe('AppNavigation', () => {
 			);
 		});
 
+		it('opens the first project when the last page no longer exists', async () => {
+			localStorage.setItem(
+				'appNavigation.lastProjectsPage',
+				JSON.stringify({ projectId: 'p2', path: '/projects/p2/removed-page' }),
+			);
+			const result = setupProjects();
+
+			await openProjects(result);
+
+			await waitFor(() =>
+				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
+			);
+			expect(localStorage.getItem('appNavigation.lastProjectsPage')).not.toContain('removed-page');
+		});
+
 		it('selects Projects in the rail, in place of the open page, while its panel shows', async () => {
 			const result = setupProjects();
 			const projects = result.getByTestId('app-nav-projects');

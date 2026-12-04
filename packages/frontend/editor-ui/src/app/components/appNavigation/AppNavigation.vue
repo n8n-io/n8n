@@ -255,18 +255,22 @@ watch([() => route.fullPath, selectedItemId], () => {
 	lastProjectsPage.value = { projectId, path: route.fullPath };
 });
 
+// A saved page can go stale: its project can leave the list, or an update can remove the page,
+// so the path no longer opens a page of the project.
+function canReturnTo(page: { projectId: string; path: string }) {
+	if (hasOwnRailItem(page.projectId)) return false;
+	if (!projects.value.some((project) => project.id === page.projectId)) return false;
+	return router.resolve(page.path).params.projectId === page.projectId;
+}
+
 // Projects opens its last page, or the workflows of the first project in its list. The click
 // keeps the page while Projects is already the selected item, and on a full-view page, such
 // as a shared workflow, so it does not move the user away.
 function openProjectsPage() {
 	if (selectedItemId.value === PROJECTS_ITEM_ID || isFullViewPage.value) return;
 	const last = lastProjectsPage.value;
-	const target =
-		last &&
-		!hasOwnRailItem(last.projectId) &&
-		projects.value.some((project) => project.id === last.projectId)
-			? last.path
-			: projects.value[0]?.to;
+	const target = last && canReturnTo(last) ? last.path : projects.value[0]?.to;
+	if (last && target !== last.path) lastProjectsPage.value = null;
 	if (!target || router.resolve(target).fullPath === route.fullPath) return;
 	keepProjectsPanel = true;
 	void router.push(target);
