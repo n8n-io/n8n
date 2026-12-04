@@ -20,6 +20,13 @@ export type SharedPolicyInput = ExecutionLimits & { name: string };
 /** A named policy that an admin can give to many projects. */
 export type SharedPolicy = SharedPolicyInput & { id: string };
 
+export type SharedPolicyWithProjectCount = SharedPolicy & { projectCount: number };
+
+export type PageRequest = { offset: number; limit: number };
+
+/** One page of items, and the number of items on all pages. */
+export type Page<T> = { items: T[]; count: number };
+
 /** The scope that a write can assign a policy to. */
 export type AssignablePolicyScope = Extract<ExecutionLimitPolicyScope, 'newProjects'>;
 
