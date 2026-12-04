@@ -2,8 +2,10 @@
 import { computed } from 'vue';
 import type { KnowledgeCollectionDto } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
-import { N8nActionToggle, N8nBadge, N8nDataTableServer, N8nText } from '@n8n/design-system';
-import type { IconOrEmoji, TableHeader } from '@n8n/design-system';
+import { N8nActionToggle, N8nBadge, N8nText } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
+import type { IconOrEmoji } from '@n8n/design-system';
+import type { TableHeader } from '@n8n/design-system/legacy';
 
 import TimeAgo from '@/app/components/TimeAgo.vue';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';

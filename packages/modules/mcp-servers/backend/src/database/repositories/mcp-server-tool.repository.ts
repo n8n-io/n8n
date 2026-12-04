@@ -1,4 +1,9 @@
-import type { McpServerToolDraftSource, McpServerToolInputSettings } from '@n8n/api-types';
+import type {
+	McpServerNodeTool,
+	McpServerToolDraftSource,
+	McpServerToolInputSettings,
+	McpServerToolKind,
+} from '@n8n/api-types';
 import {
 	BaseRepository,
 	isUniqueConstraintError,
@@ -27,6 +32,35 @@ export type NewWorkflowTool = {
 	toolData?: Record<string, unknown>;
 };
 
+/** A skill row. `key` fills the unique tool name column, and no tool name has its form. */
+export type NewSkillItem = {
+	skillId: string;
+	key: string;
+	description: string;
+	toolData: Record<string, unknown>;
+};
+
+export type NewAgentTool = {
+	agentId: string;
+	toolName: string;
+	description: string;
+	draftSource?: McpServerToolDraftSource;
+};
+
+export type NewNodeTool = {
+	toolName: string;
+	description: string;
+	node: McpServerNodeTool;
+};
+
+type NewToolRow = {
+	targetId: string | null;
+	toolName: string;
+	description: string;
+	draftSource?: McpServerToolDraftSource;
+	toolData?: Record<string, unknown>;
+};
+
 export type McpServerToolFixtureRow = Partial<
 	Pick<
 		McpServerTool,
@@ -39,7 +73,7 @@ export type McpServerToolChanges = Partial<
 	Pick<McpServerTool, 'toolName' | 'description'> & {
 		draftSource: McpServerToolDraftSource;
 		/** The settings of the trigger inputs of a workflow tool, by input name. */
-		toolData: { inputs: Record<string, McpServerToolInputSettings> };
+		toolData: { inputs: Record<string, McpServerToolInputSettings> } | { node: McpServerNodeTool };
 	}
 >;
 
@@ -59,6 +93,18 @@ export class McpServerToolRepository {
 	async listByServer(serverId: string, ctx: OperationContext = {}): Promise<McpServerTool[]> {
 		return await this.table.managerFor(ctx).find(McpServerTool, {
 			where: { serverId },
+			order: { position: 'ASC', createdAt: 'ASC' },
+		});
+	}
+
+	/** The items of one kind of a server, in their order. */
+	async listByServerAndKind(
+		serverId: string,
+		kind: McpServerToolKind,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool[]> {
+		return await this.table.managerFor(ctx).find(McpServerTool, {
+			where: { serverId, kind },
 			order: { position: 'ASC', createdAt: 'ASC' },
 		});
 	}
@@ -102,6 +148,67 @@ export class McpServerToolRepository {
 		tools: NewWorkflowTool[],
 		ctx: OperationContext = {},
 	): Promise<McpServerTool[]> {
+		return await this.appendTools(
+			serverId,
+			'workflow',
+			tools.map(({ workflowId, ...tool }) => ({ targetId: workflowId, ...tool })),
+			ctx,
+		);
+	}
+
+	/** Appends the skills after the last position. All or nothing. */
+	async addSkills(
+		serverId: string,
+		skills: NewSkillItem[],
+		ctx: OperationContext = {},
+	): Promise<McpServerTool[]> {
+		return await this.appendTools(
+			serverId,
+			'skill',
+			skills.map(({ skillId, key, description, toolData }) => ({
+				targetId: skillId,
+				toolName: key,
+				description,
+				toolData,
+			})),
+			ctx,
+		);
+	}
+
+	async addAgentTool(
+		serverId: string,
+		{ agentId, ...tool }: NewAgentTool,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool> {
+		const [saved] = await this.appendTools(
+			serverId,
+			'agent',
+			[{ targetId: agentId, ...tool }],
+			ctx,
+		);
+		return saved;
+	}
+
+	async addNodeTool(
+		serverId: string,
+		{ node, ...tool }: NewNodeTool,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool> {
+		const [saved] = await this.appendTools(
+			serverId,
+			'node',
+			[{ targetId: null, ...tool, toolData: { node } }],
+			ctx,
+		);
+		return saved;
+	}
+
+	private async appendTools(
+		serverId: string,
+		kind: McpServerToolKind,
+		tools: NewToolRow[],
+		ctx: OperationContext,
+	): Promise<McpServerTool[]> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			const last = await manager.findOne(McpServerTool, {
 				where: { serverId },
@@ -113,8 +220,8 @@ export class McpServerToolRepository {
 				manager.create(McpServerTool, {
 					id: uuidv7(),
 					serverId,
-					kind: 'workflow',
-					targetId: tool.workflowId,
+					kind,
+					targetId: tool.targetId,
 					toolName: tool.toolName,
 					description: tool.description,
 					draftSource: tool.draftSource ?? 'defaults',

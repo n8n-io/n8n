@@ -48,6 +48,9 @@ const hostFetch: typeof fetch = async (input, init) => {
 	const url = new URL(input instanceof Request ? input.url : String(input));
 	const headers: Record<string, string> = {};
 	new Headers(init?.headers).forEach((v, k) => (headers[k] = v));
+	// The gym serves one connection at a time. An idle keep-alive connection of ours would block
+	// every new connection until it times out, so each request closes its connection.
+	headers.connection = 'close';
 	const body = typeof init?.body === 'string' ? init.body : undefined;
 	return await new Promise<Response>((resolve, reject) => {
 		const req = (url.protocol === 'https:' ? https : http).request(

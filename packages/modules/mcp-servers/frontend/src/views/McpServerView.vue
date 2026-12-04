@@ -9,13 +9,13 @@ import {
 	N8nButton,
 	N8nEmptyState,
 	N8nHeading,
-	N8nLoading,
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
 	N8nVisuallyHidden,
 	type PathItem,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
@@ -24,14 +24,22 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, useId, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
+import McpServerConnectModal from '../components/McpServerConnectModal.vue';
 import McpServerConnectionsTab from '../components/McpServerConnectionsTab.vue';
 import McpServerContentsTab from '../components/McpServerContentsTab.vue';
+import McpServerLogsTab from '../components/McpServerLogsTab.vue';
 import RenameMcpServerDialog from '../components/RenameMcpServerDialog.vue';
 import { useMcpServerConnections } from '../composables/useMcpServerConnections';
 import { useMcpServerUrl } from '../composables/useMcpServerUrl';
-import { deleteMcpServer, getMcpServer, updateMcpServer } from '../mcp-servers.api';
+import {
+	checkMcpServerSlug,
+	deleteMcpServer,
+	getMcpServer,
+	updateMcpServer,
+} from '../mcp-servers.api';
 import {
 	MCP_SERVER_CONNECTIONS_VIEW,
+	MCP_SERVER_LOGS_VIEW,
 	MCP_SERVER_VIEW,
 	MCP_SERVERS_LIST_VIEW,
 } from '../mcp-servers.constants';
@@ -91,9 +99,27 @@ const shareDisabledReasonId = useId();
 const loading = ref(true);
 const notFound = ref(false);
 const renameOpen = ref(false);
+const connectOpen = ref(false);
 const renaming = ref(false);
+const renameSlugConflict = ref<{ slug: string; reason: 'taken' | 'reserved' } | null>(null);
 const deleteOpen = ref(false);
 const deleting = ref(false);
+
+/**
+ * Distinct non-blocked people who have at least one connection on this server.
+ * `null` before connections load or when the latest load failed.
+ */
+const activePeopleCount = computed<number | null>(() => {
+	if (connections.loadFailed.value) return null;
+	const data = connections.data.value;
+	if (!data) return null;
+	const blocked = new Set(data.blocks.map((block) => block.userId));
+	return new Set(
+		data.connections
+			.filter((connection) => !blocked.has(connection.userId))
+			.map((connection) => connection.userId),
+	).size;
+});
 
 const localTab = ref<string>(MCP_SERVER_VIEW);
 /** A new value makes the Build tab load the server again. */
@@ -110,11 +136,14 @@ const tabs = computed(() => [
 						interpolate: { count: String(connections.rowCount.value) },
 					}),
 	},
+	{ value: MCP_SERVER_LOGS_VIEW, label: i18n.baseText('mcpServers.server.tabs.logs') },
 ]);
 
 const selectedTab = computed(() => {
 	if (props.artifactMode) return localTab.value;
-	return route.name === MCP_SERVER_CONNECTIONS_VIEW ? MCP_SERVER_CONNECTIONS_VIEW : MCP_SERVER_VIEW;
+	if (route.name === MCP_SERVER_CONNECTIONS_VIEW) return MCP_SERVER_CONNECTIONS_VIEW;
+	if (route.name === MCP_SERVER_LOGS_VIEW) return MCP_SERVER_LOGS_VIEW;
+	return MCP_SERVER_VIEW;
 });
 
 const breadcrumbs = computed<PathItem[]>(() => [
@@ -165,7 +194,9 @@ const menuActions = computed(() => {
 
 /** Keeps a response only while the route still shows the server that it is for. */
 function applyResponse(response: McpServerResponse) {
-	if (response.id === serverId.value) server.value = response;
+	if (response.id !== serverId.value) return;
+	latestFetch.invalidate();
+	server.value = response;
 }
 
 /** `silent` keeps the page in place while it loads, for a change from the Assistant. */
@@ -176,7 +207,9 @@ async function load({ silent = false } = {}) {
 		server.value = null;
 		shareableToolCount.value = null;
 		renameOpen.value = false;
+		renameSlugConflict.value = null;
 		deleteOpen.value = false;
+		connectOpen.value = false;
 	}
 	if (!silent) loading.value = true;
 	notFound.value = false;
@@ -271,8 +304,14 @@ async function onSelectTab(tab: string) {
 	await router.push({ name: tab, params: route.params });
 }
 
+function openRename() {
+	renameSlugConflict.value = null;
+	renameOpen.value = true;
+	void connections.load();
+}
+
 function onMenu(action: MenuAction) {
-	if (action === 'rename') renameOpen.value = true;
+	if (action === 'rename') openRename();
 	if (action === 'copy-share-link' && server.value && canShare.value) {
 		void copyShareLink(server.value);
 	}
@@ -285,22 +324,48 @@ function onTitleDoubleClick() {
 	if (!permissions.value.canUpdate) return;
 	// The double-click also selects a word of the title. The dialog replaces that selection.
 	window.getSelection()?.removeAllRanges();
-	renameOpen.value = true;
+	openRename();
 }
 
-async function onRename(name: string) {
+async function onRename(changes: { name?: string; slug?: string; expectedSlug?: string }) {
 	const current = server.value;
 	if (!current) return;
 	renaming.value = true;
+	renameSlugConflict.value = null;
 	try {
-		const updated = await updateMcpServer(rootStore.restApiContext, current.projectId, current.id, {
-			name,
-		});
+		const updated = await updateMcpServer(
+			rootStore.restApiContext,
+			current.projectId,
+			current.id,
+			changes,
+		);
 		applyResponse(updated);
 		renameOpen.value = false;
-		toast.showMessage({ type: 'success', title: i18n.baseText('mcpServers.rename.success') });
+		toast.showMessage({
+			type: 'success',
+			title: i18n.baseText(
+				changes.slug ? 'mcpServers.rename.urlSuccess' : 'mcpServers.rename.success',
+			),
+		});
+		if (changes.slug) await connections.load();
 	} catch (error) {
-		toast.showError(error, i18n.baseText('mcpServers.rename.error'));
+		if (changes.slug && error instanceof ResponseError && error.httpStatusCode === 409) {
+			const result = await checkMcpServerSlug(
+				rootStore.restApiContext,
+				current.projectId,
+				changes.slug,
+				current.id,
+			).catch(() => null);
+			if (result && !result.available) {
+				if (server.value?.id === current.id && renameOpen.value) {
+					renameSlugConflict.value = { slug: changes.slug, reason: result.reason ?? 'taken' };
+				}
+			} else {
+				toast.showError(error, i18n.baseText('mcpServers.rename.error'));
+			}
+		} else {
+			toast.showError(error, i18n.baseText('mcpServers.rename.error'));
+		}
 	} finally {
 		renaming.value = false;
 	}
@@ -417,6 +482,24 @@ defineExpose({ refresh });
 									<N8nButton
 										variant="outline"
 										size="small"
+										icon="plug"
+										:label="i18n.baseText('mcpServers.actions.connect')"
+										:disabled="!canShare"
+										focusable-when-disabled
+										:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
+										data-test-id="mcp-server-connect-button"
+										data-attr="mcp-server-connect-button"
+										@click="connectOpen = true"
+									/>
+								</N8nTooltip>
+								<N8nTooltip
+									as-child
+									:disabled="canShare"
+									:content="i18n.baseText('mcpServers.actions.share.noTools')"
+								>
+									<N8nButton
+										variant="outline"
+										size="small"
 										icon="share"
 										:label="i18n.baseText('mcpServers.actions.share')"
 										:disabled="!canShare"
@@ -468,20 +551,28 @@ defineExpose({ refresh });
 						@tools-changed="shareableToolCount = $event"
 					/>
 					<McpServerConnectionsTab
-						v-else
+						v-else-if="selectedTab === MCP_SERVER_CONNECTIONS_VIEW"
 						:server="server"
 						:connections="connections.data.value"
 						:loading="connections.loading.value"
 						:load-failed="connections.loadFailed.value"
 						:can-share="canShare"
 						@changed="connections.load"
+						@connect="connectOpen = true"
 					/>
+					<McpServerLogsTab v-else :server="server" />
 				</div>
 
+				<McpServerConnectModal v-model:open="connectOpen" :server="server" />
 				<RenameMcpServerDialog
 					v-model:open="renameOpen"
+					v-model:slug-conflict="renameSlugConflict"
+					:project-id="server.projectId"
+					:server-id="server.id"
 					:name="server.name"
-					:url="serverUrl(server.slug)"
+					:slug="server.slug"
+					:active-people-count="activePeopleCount"
+					:connections-loading="connections.loading.value"
 					:saving="renaming"
 					@rename="onRename"
 				/>

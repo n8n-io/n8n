@@ -216,11 +216,14 @@ type EntityName =
 	| 'InstanceMonitoringReport'
 	| 'DataTable'
 	| 'DataTableColumn'
+	| 'App'
 	| 'ChatHubSession'
 	| 'ChatHubMessage'
 	| 'ChatHubAgent'
 	| 'ChatHubTool'
 	| 'OAuthClient'
+	| 'OAuthClientCredential'
+	| 'ServiceAccountClientCredential'
 	| 'AuthorizationCode'
 	| 'AccessToken'
 	| 'RefreshToken'
@@ -245,7 +248,8 @@ type EntityName =
 	| 'McpServer'
 	| 'McpServerTool'
 	| 'McpServerConnection'
-	| 'McpServerBlock';
+	| 'McpServerBlock'
+	| 'McpServerReservedSlug';
 
 /**
  * Truncate specific DB tables in a test DB.

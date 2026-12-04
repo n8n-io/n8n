@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { I18nT } from 'vue-i18n';
 import isEmpty from 'lodash/isEmpty';
 import {
 	NodeHelpers,
@@ -15,6 +16,7 @@ import { useEditorContext } from '@/app/composables/useEditorContext';
 import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { MASK } from '@/app/utils/maskSecret';
+import { getInactiveCredentials } from '@/app/utils/nodeTypesUtils';
 import type { NodeVersionChange } from '@/features/ndv/shared/ndv.types';
 import {
 	buildVersionChangeAssistantMessage,
@@ -44,18 +46,33 @@ const issues = computed(() =>
 );
 const hasIssues = computed(() => issues.value !== null);
 
-// An issue inside a collection is listed under the top-level parameter that the user sees.
-const needsAttentionLabels = computed(() => {
-	const labels = Object.keys(issues.value?.parameters ?? {}).map((path) => {
-		const name = path.split(/[.[]/)[0];
-		const candidates = props.nodeType.properties.filter((property) => property.name === name);
-		const shown = candidates.find((property) =>
-			NodeHelpers.displayParameter(props.node.parameters, property, props.node, props.nodeType),
-		);
-		return (shown ?? candidates[0])?.displayName ?? name;
-	});
-	return [...new Set(labels)];
+// An issue key holds only the bare name of a nested field, so it can't tell two collections that
+// share a field name apart. Check each top-level parameter on its own to name the one that fails.
+const needsAttentionLabels = computed(() => [
+	...new Set(
+		props.nodeType.properties
+			.filter(
+				(property) =>
+					NodeHelpers.getNodeParametersIssues(
+						[property],
+						{ ...props.node, disabled: false },
+						props.nodeType,
+					)?.parameters,
+			)
+			.map(({ displayName }) => displayName),
+	),
+]);
+
+// The entry stays on the node, so the line clears when the node uses the type again.
+const unusedCredentials = computed(() => {
+	const inactive = getInactiveCredentials(props.node, props.nodeType);
+
+	return props.change.droppedCredentials
+		.filter((type) => inactive.includes(type))
+		.map((type) => ({ type, name: props.node.credentials?.[type]?.name ?? type }));
 });
+
+const isDanger = computed(() => hasIssues.value || unusedCredentials.value.length > 0);
 
 // The message carries parameter values, so the button obeys the data sharing setting.
 const canFixWithAssistant = computed(
@@ -144,30 +161,31 @@ async function onFixWithAssistantClick() {
 		isHandingOff = false;
 	}
 }
+// "All parameters are set" would contradict the values that did not carry over.
+const headlineKey = computed(() => {
+	if (hasIssues.value) return 'nodeSettings.versionChange.setHighlighted';
+	if (unusedCredentials.value.length > 0) return 'nodeSettings.versionChange.setAuthentication';
+	return setAsideRows.value.length > 0
+		? 'nodeSettings.versionChange.updated'
+		: 'nodeSettings.versionChange.allSet';
+});
 </script>
 
 <template>
 	<N8nCallout
-		:theme="hasIssues ? 'danger' : 'success'"
+		:theme="isDanger ? 'danger' : 'success'"
 		iconless
 		aria-atomic="false"
 		data-test-id="node-version-change-banner"
 	>
 		<div :class="$style.content">
 			<N8nIcon
-				:icon="hasIssues ? 'triangle-alert' : 'circle-check'"
-				:class="[$style.icon, hasIssues ? $style.dangerIcon : $style.successIcon]"
+				:icon="isDanger ? 'triangle-alert' : 'circle-check'"
+				:class="[$style.icon, isDanger ? $style.dangerIcon : $style.successIcon]"
 			/>
 			<div :class="$style.body">
 				<div>
-					{{
-						i18n.baseText(
-							hasIssues
-								? 'nodeSettings.versionChange.setHighlighted'
-								: 'nodeSettings.versionChange.allSet',
-							{ interpolate: { version: String(node.typeVersion) } },
-						)
-					}}
+					{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
 				</div>
 
 				<details
@@ -236,6 +254,41 @@ async function onFixWithAssistantClick() {
 						</li>
 					</ul>
 				</details>
+
+				<details
+					v-if="change.removedConnections.length > 0"
+					:class="$style.bucket"
+					data-test-id="node-version-change-connections"
+				>
+					<summary :class="$style.summary">
+						{{
+							i18n.baseText('nodeSettings.versionChange.removedConnections.summary', {
+								adjustToNumber: change.removedConnections.length,
+								interpolate: { count: change.removedConnections.length },
+							})
+						}}
+						<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
+					</summary>
+					<ul :class="$style.rows" role="list">
+						<li v-for="(pair, index) in change.removedConnections" :key="index" :class="$style.row">
+							<span>{{ pair[0].node }}</span>
+							<span>→</span>
+							<span>{{ pair[1].node }}</span>
+						</li>
+					</ul>
+				</details>
+
+				<div
+					v-for="credential in unusedCredentials"
+					:key="credential.type"
+					data-test-id="node-version-change-unused-credential"
+				>
+					<I18nT keypath="nodeSettings.versionChange.unusedCredential" tag="span" scope="global">
+						<template #name>
+							<span :class="$style.chip">{{ credential.name }}</span>
+						</template>
+					</I18nT>
+				</div>
 
 				<div :class="$style.hint">{{ i18n.baseText('nodeSettings.versionChange.behavior') }}</div>
 
@@ -329,6 +382,7 @@ async function onFixWithAssistantClick() {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--2xs);
+	overflow-wrap: anywhere;
 }
 
 .chip {

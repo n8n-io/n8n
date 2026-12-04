@@ -163,6 +163,24 @@ describe('Icon', () => {
 			expect(wrapper.container.querySelector('svg')?.innerHTML).toContain('M1 1h22v22H1z');
 		});
 	});
+
+	it.each(['moon', 'monitor', 'app-window', 'device-mobile', 'device-tablet'] as const)(
+		'should render resizable brand icon "%s"',
+		(icon) => {
+			const wrapper = render(Icon, {
+				props: { icon, size: 24 },
+				...renderOptions,
+			});
+			const svg = wrapper.container.querySelector(`svg[data-icon="${icon}"]`);
+			expect(svg).toBeTruthy();
+			expect(svg?.getAttribute('viewBox')).toBe('0 0 16 16');
+			expect(svg?.getAttribute('fill')).toBe('currentColor');
+			expect(svg?.getAttribute('width')).toBe('24px');
+			expect(svg?.getAttribute('height')).toBe('24px');
+			expect(svg?.querySelector('path')).toBeTruthy();
+			expect(isSupportedIconName(icon)).toBe(true);
+		},
+	);
 });
 
 describe('isSupportedIconName', () => {

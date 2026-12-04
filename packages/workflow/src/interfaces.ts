@@ -966,8 +966,6 @@ export interface BinaryHelperFunctions {
 		mimeType?: string,
 	): Promise<IBinaryData>;
 	setBinaryDataBuffer(data: IBinaryData, binaryData: Buffer): Promise<IBinaryData>;
-	/** @deprecated */
-	copyBinaryFile(): Promise<never>;
 	binaryToBuffer(body: Buffer | Readable): Promise<Buffer>;
 	binaryToString(body: Buffer | Readable, encoding?: BufferEncoding): Promise<string>;
 	getBinaryPath(binaryDataId: string): Promise<string>;
@@ -1574,7 +1572,8 @@ export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 		addExecutionHints(...hints: NodeExecutionHint[]): void;
 		cloneWith(replacements: {
 			runIndex: number;
-			inputData: INodeExecutionData[][];
+			/** Omit to read a tool run whose input was already recorded. */
+			inputData?: INodeExecutionData[][];
 		}): ISupplyDataFunctions;
 	};
 
@@ -1910,8 +1909,14 @@ export interface IPairedItemData {
 }
 
 export const ChatNodeMessageType = {
+	MESSAGE: 'message',
 	WITH_BUTTONS: 'with-buttons',
 } as const;
+
+export type ChatNodeMessageRegular = {
+	type: typeof ChatNodeMessageType.MESSAGE;
+	text: string;
+};
 
 export type ChatNodeMessageButtonType = 'primary' | 'secondary';
 
@@ -2054,7 +2059,6 @@ export interface INodeParameters {
 
 export type NodePropertyTypes =
 	| 'boolean'
-	| 'button'
 	| 'collection'
 	| 'color'
 	| 'dateTime'
@@ -2078,8 +2082,6 @@ export type NodePropertyTypes =
 	| 'workflowSelector'
 	| 'agentSelector';
 
-export type CodeAutocompleteTypes = 'function' | 'functionItem';
-
 export type EditorType = 'codeNodeEditor' | 'jsEditor' | 'htmlEditor' | 'sqlEditor' | 'cssEditor';
 export type CodeNodeEditorLanguage = (typeof CODE_LANGUAGES)[number];
 export type CodeExecutionMode = (typeof CODE_EXECUTION_MODES)[number];
@@ -2102,12 +2104,6 @@ export interface ILoadOptions {
 	};
 }
 
-export type NodePropertyAction = {
-	type: 'askAiCodeGeneration';
-	handler?: string;
-	target?: string;
-};
-
 export interface CalloutActionBase {
 	type: string;
 	label: string;
@@ -2122,17 +2118,9 @@ export interface CalloutActionOpenSampleWorkflowTemplate extends CalloutActionBa
 export type CalloutAction = CalloutActionOpenSampleWorkflowTemplate;
 
 export interface INodePropertyTypeOptions {
-	// Supported by: button
-	buttonConfig?: {
-		action?: string | NodePropertyAction;
-		label?: string; // otherwise "displayName" is used
-		hasInputField?: boolean;
-		inputFieldMaxLength?: number; // Supported if hasInputField is true
-	};
 	containerClass?: string; // Supported by: notice
 	sectionHeader?: boolean; // Supported by: notice — renders as a section-header divider instead of a notice box
 	alwaysOpenEditWindow?: boolean; // Supported by: json
-	codeAutocomplete?: CodeAutocompleteTypes; // Supported by: string
 	editor?: EditorType; // Supported by: string
 	editorIsReadOnly?: boolean; // Supported by: string
 	sqlDialect?: SQLDialect; // Supported by: sqlEditor
@@ -2960,6 +2948,15 @@ export interface NodeParametersCarryOver {
 	}>;
 	/** Parameter issues of the node in the target version. */
 	issues: INodeIssues | null;
+	/**
+	 * Credential types on the node that the current version uses and the target version does not use.
+	 * These are keys of `node.credentials`.
+	 * If the types that the current version uses are not known, every key that the target version does not use is listed.
+	 * If the types that the target version uses are not known, the list is empty.
+	 * The list holds no credential id, name or data.
+	 * The entries stay on the node. A consumer must check them against the current node state.
+	 */
+	droppedCredentials: string[];
 }
 
 export interface IWorkflowIssues {
@@ -3224,10 +3221,6 @@ export interface INodeOutputConfiguration {
 export type ExpressionString = `={{${string}}}`;
 
 export type NodeDefaults = Partial<{
-	/**
-	 * @deprecated Use {@link INodeTypeBaseDescription.iconColor|iconColor} instead. `iconColor` supports dark mode and uses preset colors from n8n's design system.
-	 */
-	color: string;
 	name: string;
 }>;
 
@@ -3483,11 +3476,6 @@ export interface IWorkflowDataProxyData {
 	$thisItemIndex: number;
 	$now: any;
 	$today: any;
-	$getPairedItem: (
-		destinationNodeName: string,
-		incomingSourceData: ISourceData | null,
-		pairedItem: IPairedItemData,
-	) => INodeExecutionData | null;
 	constructor: any;
 }
 
@@ -3701,6 +3689,11 @@ export interface RelatedAgentRun {
 	 * Workflow log events report it as `agentRunUserId`.
 	 */
 	userId?: string;
+	/**
+	 * The person who asked the agent, when the run knows them. Unlike `userId`, a
+	 * published run sets it. The run does not use it to gate access.
+	 */
+	requesterId?: string;
 	/**
 	 * The agent's service account (`agents.identityId`), for attribution in workflow
 	 * log events only: the execution does not run as this account. Set only when
@@ -3975,6 +3968,16 @@ export interface IWorkflowExecutionTelemetryMetadata {
 	mockDataSources?: WorkflowExecutionMockDataSource[];
 	/** Credentials the run uses only through the acting user's own access, not the workflow's project. */
 	personalCredentialsCount?: number;
+	/** How the run started, recorded when its execution is created. */
+	origin?: WorkflowExecutionOrigin;
+}
+
+/** The agent, parent workflow, public API call or Instance AI that started a run. */
+export type WorkflowExecutionCaller = 'agent' | 'workflow' | 'public_api' | 'instance_ai';
+
+export interface WorkflowExecutionOrigin {
+	/** Absent when no agent, parent workflow, public API call or Instance AI started the run. */
+	caller?: WorkflowExecutionCaller;
 }
 
 /**

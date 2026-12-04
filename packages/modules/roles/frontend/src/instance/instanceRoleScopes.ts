@@ -154,6 +154,11 @@ export type InstanceScopeOption = {
 	/** i18n key for the tooltip explaining what the option grants, if any. */
 	descriptionKey?: BaseTextKey;
 	scopes: Scope[];
+	/**
+	 * Unfiltered scopes before hidden-resource removal. Unchecking removes these too so a
+	 * role does not retain hidden scopes from a bundle that the admin unchecked.
+	 */
+	allScopes?: Scope[];
 };
 
 export type InstanceScopeGroup = {
@@ -416,11 +421,11 @@ export function toggleOptionInGroup(
 		return [...new Set([...scopes, ...option.scopes])];
 	}
 
-	// Unchecking: drop the option's scopes, then downgrade to its subordinate
-	// (if any) so the lesser permission remains selected rather than clearing
-	// the scopes the two share.
+	// Unchecking: drop the option's full scopes (including any hidden scopes from a bundle),
+	// then downgrade to its subordinate (if any) so the lesser permission remains selected
+	// rather than clearing the scopes the two share.
 	const next = new Set(scopes);
-	for (const scope of option.scopes) next.delete(scope);
+	for (const scope of option.allScopes ?? option.scopes) next.delete(scope);
 	const subordinate = findSubordinateOption(option, groupOptions);
 	if (subordinate) {
 		for (const scope of subordinate.scopes) next.add(scope);
@@ -502,12 +507,28 @@ export const TOTAL_INSTANCE_PERMISSIONS = INSTANCE_SCOPE_GROUP_LIST.reduce(
 	0,
 );
 
+/**
+ * Resource groups and their options with hidden resources removed: whole groups whose
+ * resource is hidden are omitted, and options in remaining groups (such as "Manage all
+ * settings") drop scopes belonging to hidden resources.
+ */
+export function visibleInstanceScopeGroups(
+	hidden: ReadonlySet<string> = new Set(),
+): InstanceScopeGroup[] {
+	if (hidden.size === 0) return INSTANCE_SCOPE_GROUP_LIST;
+	return INSTANCE_SCOPE_GROUP_LIST.filter((group) => !hidden.has(group.resource)).map((group) => ({
+		...group,
+		options: group.options.map((option) => ({
+			...option,
+			scopes: option.scopes.filter((scope) => !hidden.has(scope.split(':')[0])),
+			allScopes: option.scopes,
+		})),
+	}));
+}
+
 /** Number of permission options the editor shows when the `hidden` resources are hidden. */
 export function countInstancePermissions(hidden: ReadonlySet<string> = new Set()): number {
-	return INSTANCE_SCOPE_GROUP_LIST.filter((group) => !hidden.has(group.resource)).reduce(
-		(sum, group) => sum + group.options.length,
-		0,
-	);
+	return visibleInstanceScopeGroups(hidden).reduce((sum, group) => sum + group.options.length, 0);
 }
 
 /**
@@ -519,8 +540,7 @@ export function countGrantedInstancePermissions(
 	hidden: ReadonlySet<string> = new Set(),
 ): number {
 	let count = 0;
-	for (const group of INSTANCE_SCOPE_GROUP_LIST) {
-		if (hidden.has(group.resource)) continue;
+	for (const group of visibleInstanceScopeGroups(hidden)) {
 		for (const option of group.options) {
 			if (resolveOptionState(option, group.options, scopes) === 'checked') count++;
 		}

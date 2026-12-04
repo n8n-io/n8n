@@ -33,6 +33,7 @@ import ExperimentalEmbeddedNdvHeader from '@/features/workflows/canvas/experimen
 import FreeAiCreditsCallout from '@/app/components/FreeAiCreditsCallout.vue';
 import NodeActionsList from '@/app/components/NodeActionsList.vue';
 import NodeSettingsInvalidNodeWarning from './NodeSettingsInvalidNodeWarning.vue';
+import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useInstalledCommunityPackage } from '@/features/settings/communityNodes/composables/useInstalledCommunityPackage';
 import { useNodeCredentialOptions } from '@/features/credentials/composables/useNodeCredentialOptions';
@@ -45,6 +46,7 @@ import {
 import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/useNodeSettingsParameters';
 import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/useNodeVersionPickerFlag';
 import { getNodeVersionChoices } from '@/features/ndv/settings/nodeVersionPicker.utils';
+import { mapLegacyConnectionToCanvasConnection } from '@/features/workflows/canvas/canvas.utils';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { importCurlEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
@@ -76,7 +78,9 @@ import GatewayCreditsPromotion from '@/features/credentials/gatewayCreditsPromot
 import { useQuickConnect } from '@/features/credentials/quickConnect/composables/useQuickConnect';
 
 import { N8nBlockUi, N8nCallout, N8nIcon, N8nNotice, N8nText } from '@n8n/design-system';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
+import { useUIStore } from '@/app/stores/ui.store';
+import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
@@ -151,6 +155,7 @@ const externalHooks = useExternalHooks();
 const i18n = useI18n();
 const route = useRoute();
 const nodeSettingsParameters = useNodeSettingsParameters();
+const canvasOperations = useCanvasOperations();
 const isVersionPickerEnabled = useNodeVersionPickerFlag();
 
 const nodeParameterWrapper = useTemplateRef('nodeParameterWrapper');
@@ -255,10 +260,16 @@ const showVersionPicker = computed(
 	() =>
 		isVersionPickerEnabled.value &&
 		!props.isEmbeddedInCanvas &&
+		// The result banner shows only for the node that is open in the node details view.
+		!!node.value &&
+		ndvStore.value.activeNodeName === node.value.name &&
 		versionChoices.value.listed.length > 1,
 );
 
-const isVersionPickerDisabled = computed(() => isReadOnly.value || isRestricted.value);
+const isSavingVersion = ref(false);
+const isVersionPickerDisabled = computed(
+	() => isReadOnly.value || isRestricted.value || isSavingVersion.value,
+);
 
 const versionChange = computed(() =>
 	node.value ? ndvStore.value.nodeVersionChanges[node.value.id] : undefined,
@@ -673,13 +684,17 @@ const setNodeValues = () => {
 	nodeValuesInitialized.value = true;
 };
 
-const applyNodeVersion = (targetVersion: number) => {
+const uiStore = useUIStore();
+const workflowSaving = useWorkflowSaving({ router: useRouter() });
+
+/** Returns whether the node changed version. */
+const setNodeVersion = (targetVersion: number): boolean => {
 	const currentNode = node.value;
 	const currentType = nodeType.value;
-	if (!currentNode || !currentType || isVersionPickerDisabled.value) return;
+	if (!currentNode || !currentType) return false;
 
 	const targetType = nodeTypesStore.getNodeType(currentNode.type, targetVersion);
-	if (!targetType) return;
+	if (!targetType) return false;
 
 	// The store keeps default values, but the helper reads each value as set by the user.
 	const savedParameters = NodeHelpers.getNodeParameters(
@@ -694,6 +709,7 @@ const applyNodeVersion = (targetVersion: number) => {
 		parameters: carriedParameters,
 		setAside,
 		changedDefaults,
+		droppedCredentials,
 	} = NodeHelpers.carryOverNodeParameters(
 		{ ...currentNode, parameters: savedParameters ?? {} },
 		currentType,
@@ -710,18 +726,58 @@ const applyNodeVersion = (targetVersion: number) => {
 		targetType,
 	);
 
-	if (ndvStore.value.activeNodeName === currentNode.name) {
-		ndvStore.value.setNodeVersionChange(currentNode.id, {
-			setAside,
-			changedDefaults,
-			fromVersion: currentNode.typeVersion,
-		});
-	}
+	const fromVersion = currentNode.typeVersion;
+	const workflow = { expression: workflowDocumentStore.value.getExpressionHandler() };
+	// The write changes the node in place, so read the outputs of the current version first.
+	const previousOutputs = NodeHelpers.getNodeOutputs(workflow, currentNode, currentType);
 	workflowDocumentStore.value.setNodeTypeVersion(
 		currentNode.name,
 		targetVersion,
 		targetParameters ?? carriedParameters,
 	);
+
+	// The ports can depend on the parameters of the node, so read them after the write.
+	const updatedNode = workflowDocumentStore.value.getNodeByName(currentNode.name) ?? currentNode;
+	// A port expression that gives no list did not resolve. Keep every connection then.
+	const arePortsKnown = [targetType.inputs, targetType.outputs].every((ports) => {
+		if (Array.isArray(ports)) return true;
+		try {
+			return Array.isArray(
+				workflow.expression.getSimpleParameterValue(updatedNode, ports, 'internal', {}),
+			);
+		} catch {
+			return false;
+		}
+	});
+	const unfitConnections = arePortsKnown
+		? NodeHelpers.getUnfitNodeConnections(
+				currentNode.name,
+				workflowDocumentStore.value.connectionsBySourceNode,
+				NodeHelpers.getNodeInputs(workflow, updatedNode, targetType),
+				NodeHelpers.getNodeOutputs(workflow, updatedNode, targetType),
+				(name) => workflowDocumentStore.value.getNodeByName(name)?.type,
+				previousOutputs,
+			)
+		: [];
+	const removedConnections: typeof unfitConnections = [];
+	for (const connection of unfitConnections) {
+		const sourceNode = workflowDocumentStore.value.getNodeByName(connection[0].node);
+		const targetNode = workflowDocumentStore.value.getNodeByName(connection[1].node);
+		if (!sourceNode || !targetNode) continue;
+		canvasOperations.deleteConnection(
+			mapLegacyConnectionToCanvasConnection(sourceNode, targetNode, connection),
+			{ validateNodeGroups: false },
+		);
+		removedConnections.push(connection);
+	}
+
+	ndvStore.value.setNodeVersionChange(currentNode.id, {
+		setAside,
+		changedDefaults,
+		removedConnections,
+		droppedCredentials,
+		fromVersion,
+	});
 
 	// The node object keeps its identity, so the node watcher does not run.
 	setNodeValues();
@@ -730,6 +786,24 @@ const applyNodeVersion = (targetVersion: number) => {
 	nodeHelpers.updateNodeCredentialIssuesByName(currentNode.name);
 	nodeHelpers.updateNodeInputIssuesByName(currentNode.name);
 	openPanel.value = 'params';
+	return true;
+};
+
+const applyNodeVersion = async (targetVersion: number) => {
+	const nodeId = node.value?.id;
+	if (!nodeId || isVersionPickerDisabled.value) return;
+
+	isSavingVersion.value = true;
+	try {
+		// Save pending edits first, so the version history holds the state from before the change.
+		if (uiStore.stateIsDirty && !(await workflowSaving.saveCurrentWorkflow())) return;
+		// The user may have opened another node while the save ran.
+		if (node.value?.id !== nodeId || !setNodeVersion(targetVersion)) return;
+		// Save again, so the version change is its own history entry.
+		await workflowSaving.saveCurrentWorkflow();
+	} finally {
+		isSavingVersion.value = false;
+	}
 };
 
 const onStopExecution = () => {
@@ -852,7 +926,6 @@ function handleSelectAction(params: INodeParameters) {
 			:has-newer-version="hasNewerVersion"
 			@execute="onNodeExecute"
 			@stop-execution="onStopExecution"
-			@value-changed="valueChanged"
 			@tab-changed="onTabSelect"
 		/>
 
