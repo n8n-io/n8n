@@ -2,14 +2,19 @@ import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { OAuthJweServiceProxy } from '@n8n/backend-services/auth';
 import type { ClientOAuth2Options, OAuth2CredentialData } from '@n8n/client-oauth2';
-import { ClientOAuth2, resolveClientAuthOptions } from '@n8n/client-oauth2';
+import {
+	AuthError as OAuth2AuthError,
+	ClientOAuth2,
+	resolveClientAuthOptions,
+} from '@n8n/client-oauth2';
 import { Get, RestController } from '@n8n/decorators';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { isRecord } from '@n8n/utils/is-record';
 import { Response } from 'express';
 import omit from 'lodash/omit';
 import set from 'lodash/set';
 import split from 'lodash/split';
 import type { ICredentialDataDecryptedObject, IDataObject } from 'n8n-workflow';
-import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { jsonParse } from 'n8n-workflow';
 
 import { CredentialsOverwrites } from '@/credentials-overwrites';
@@ -257,13 +262,43 @@ export class OAuth2CredentialController {
 			}
 		} catch (e) {
 			const error = ensureError(e);
-			this.logger.error('OAuth2 callback failed', { error, cause: error.cause });
+			this.logger.error('OAuth2 callback failed', {
+				error,
+				cause: error.cause,
+				...this.extractOAuthErrorLogDetails(error),
+			});
 			return this.oauthService.renderCallbackError(
 				res,
 				this.oauthService.extractCallbackErrorMessage(error, credentialType),
 				this.oauthService.extractCallbackErrorReason(error),
 			);
 		}
+	}
+
+	/**
+	 * Extract the provider's OAuth2 error code and description for server logs.
+	 * `Logger.serializeError` drops `AuthError.body`, so log these fields as
+	 * top-level metadata and keep them out of the rendered error page.
+	 */
+	private extractOAuthErrorLogDetails(error: Error): {
+		errorCode?: string;
+		errorDescription?: string;
+	} {
+		if (!(error instanceof OAuth2AuthError) || !isRecord(error.body)) {
+			return {};
+		}
+
+		const details: { errorCode?: string; errorDescription?: string } = {};
+		if (typeof error.body.error === 'string' && error.body.error.length > 0) {
+			details.errorCode = error.body.error;
+		}
+		if (
+			typeof error.body.error_description === 'string' &&
+			error.body.error_description.length > 0
+		) {
+			details.errorDescription = error.body.error_description;
+		}
+		return details;
 	}
 
 	private convertCredentialToOptions(credential: OAuth2CredentialData): ClientOAuth2Options {

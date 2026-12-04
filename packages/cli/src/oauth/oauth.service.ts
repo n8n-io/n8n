@@ -44,6 +44,7 @@ import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-da
 import {
 	AuthError as OAuth2AuthError,
 	ClientOAuth2,
+	ERROR_RESPONSES,
 	resolveClientAuthOptions,
 	type ClientOAuth2Options,
 	type ClientOAuth2TokenData,
@@ -756,8 +757,17 @@ export class OauthService {
 		return tokenData;
 	}
 
+	private extractSafeOAuthErrorCode(reason?: string): string | undefined {
+		if (!reason) return undefined;
+		const candidate = reason.split(': ', 1)[0];
+		return Object.hasOwn(ERROR_RESPONSES, candidate) ? candidate : undefined;
+	}
+
 	renderCallbackError(res: Response, message: string, reason?: string) {
-		res.render('oauth-error-callback', { error: { message, reason } });
+		const code = this.extractSafeOAuthErrorCode(reason);
+		res.render('oauth-error-callback', {
+			error: { message, reason, ...(code ? { code } : {}) },
+		});
 	}
 
 	/**

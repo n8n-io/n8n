@@ -31,7 +31,7 @@ describe('OAuth2CredentialController', () => {
 	const eventService = mockInstance(EventService);
 	const credentialsOverwrites = mockInstance(CredentialsOverwrites);
 
-	mockInstance(Logger);
+	const logger = mockInstance(Logger);
 
 	const controller = Container.get(OAuth2CredentialController);
 
@@ -1904,6 +1904,72 @@ describe('OAuth2CredentialController', () => {
 				res,
 				'Rendered message',
 				undefined,
+			);
+		});
+
+		it('should log OAuth2 error code and description without passing error_description to renderCallbackError', async () => {
+			const { AuthError: OAuth2AuthError, ClientOAuth2 } = await import('@n8n/client-oauth2');
+			const tokenError = new OAuth2AuthError(
+				'Client authentication failed (e.g., unknown client, no client authentication included, or unsupported authentication method).',
+				{
+					error: 'invalid_client',
+					error_description: 'The OAuth client was not found.',
+				},
+			);
+			const mockGetToken = vi.fn().mockRejectedValue(tokenError);
+			oauthService.extractCallbackErrorMessage.mockReturnValueOnce(tokenError.message);
+			oauthService.extractCallbackErrorReason.mockReturnValueOnce('invalid_client');
+			vi.mocked(ClientOAuth2).mockImplementation(function () {
+				return { code: { getToken: mockGetToken } } as any;
+			});
+
+			const mockResolvedCredential = mock<CredentialsEntity>({ id: '1', type: 'oAuth2Api' });
+			const mockState = {
+				token: 'token',
+				cid: '1',
+				userId: '123',
+				origin: 'static-credential' as const,
+				createdAt: timestamp,
+				data: 'encrypted-data',
+			};
+			oauthService.resolveCredential.mockResolvedValueOnce([
+				mockResolvedCredential,
+				{ csrfSecret: 'csrf-secret' },
+				{
+					clientId: 'client_id',
+					clientSecret: 'client_secret',
+					authUrl: 'https://example.domain/oauth2/auth',
+					accessTokenUrl: 'https://example.domain/oauth2/token',
+					scope: 'openid',
+					grantType: 'authorizationCode',
+					authentication: 'header',
+				},
+				mockState,
+				{ csrfSecret: 'csrf-secret' },
+			]);
+			oauthService.getBaseUrl.mockReturnValue('http://localhost:5678/rest/oauth2-credential');
+			externalHooks.run.mockResolvedValue(undefined);
+
+			const req = mock<OAuthRequest.OAuth2Credential.Callback>({
+				query: {
+					code: 'auth_code',
+					state: validState,
+				},
+				originalUrl: '/oauth2-credential/callback?code=auth_code&state=state',
+			});
+
+			await controller.handleCallback(req, res);
+
+			expect(logger.error).toHaveBeenCalledWith('OAuth2 callback failed', {
+				error: tokenError,
+				cause: undefined,
+				errorCode: 'invalid_client',
+				errorDescription: 'The OAuth client was not found.',
+			});
+			expect(oauthService.renderCallbackError).toHaveBeenCalledWith(
+				res,
+				tokenError.message,
+				'invalid_client',
 			);
 		});
 	});

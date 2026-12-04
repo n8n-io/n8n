@@ -162,7 +162,7 @@ export function useDynamicCredentialsStatus(workflowId: Ref<string | null>) {
 			oauthPopup.close();
 			oauthPopup = null;
 
-			if (outcome === 'success') {
+			if (outcome.status === 'success') {
 				await pollUntilConfigured(credentialId);
 			} else {
 				await fetchStatus();

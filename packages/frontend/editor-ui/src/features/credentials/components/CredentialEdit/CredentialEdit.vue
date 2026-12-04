@@ -1515,9 +1515,9 @@ async function oAuthCredentialAuthorize() {
 
 	// A superseded or unmounted flow must not report a result: its telemetry
 	// and UI side effects would describe a flow the user is no longer running.
-	if (outcome === 'aborted') return;
+	if (outcome.status === 'aborted') return;
 
-	handleOAuthResult(outcome === 'success');
+	handleOAuthResult(outcome.status === 'success');
 }
 
 async function onDisconnectMyConnection(): Promise<void> {

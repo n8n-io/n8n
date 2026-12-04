@@ -1841,6 +1841,43 @@ describe('OauthService', () => {
 				error: { message, reason },
 			});
 		});
+
+		it('should include safe OAuth2 error code when reason is a known RFC 6749 error code', () => {
+			const res = mock<Response>();
+			const message = 'Client authentication failed';
+
+			service.renderCallbackError(res, message, 'invalid_client');
+
+			expect(res.render).toHaveBeenCalledWith('oauth-error-callback', {
+				error: { message, reason: 'invalid_client', code: 'invalid_client' },
+			});
+		});
+
+		it('should extract safe OAuth2 error code when reason has a known code prefix', () => {
+			const res = mock<Response>();
+			const message = 'The OAuth2 server returned an error.';
+			const reason = 'access_denied: The user cancelled consent';
+
+			service.renderCallbackError(res, message, reason);
+
+			expect(res.render).toHaveBeenCalledWith('oauth-error-callback', {
+				error: { message, reason, code: 'access_denied' },
+			});
+		});
+
+		it.each(['constructor', 'toString', 'unknown_code'])(
+			'should omit code when reason %s is not a known RFC 6749 error code',
+			(reason) => {
+				const res = mock<Response>();
+				const message = 'Test error message';
+
+				service.renderCallbackError(res, message, reason);
+
+				expect(res.render).toHaveBeenCalledWith('oauth-error-callback', {
+					error: { message, reason },
+				});
+			},
+		);
 	});
 
 	describe('getOAuthCredentials', () => {
