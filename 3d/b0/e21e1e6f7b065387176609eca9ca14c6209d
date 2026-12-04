@@ -1,0 +1,19 @@
+packages/modules/durable-leases/backend/test/chaos/README.md
+  s_1f05714f3c2df4::t_5be0c4b52469cc 15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3db0e21e1e6f7b065387176609eca9ca14c6209d",
+  "prompts": {},
+  "sessions": {
+    "s_1f05714f3c2df4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "222e7c3a-43ce-49b5-a38b-79de0499ab87",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

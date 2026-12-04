@@ -1,0 +1,23 @@
+packages/cli/src/managed-credential-types.ts
+  s_f93f6dff9520ae::t_80285faf985ce8 1-31
+packages/@n8n/config/src/configs/credentials.config.ts
+  s_f93f6dff9520ae::t_449938818a2da5 49-57
+packages/core/src/execution-engine/node-execution-context/utils/managed-credential.ts
+  s_f93f6dff9520ae::t_03afa54856a834 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "60ea7d8e3580f557a8202c8acb8c0d59cf1aed45",
+  "prompts": {},
+  "sessions": {
+    "s_f93f6dff9520ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "00622748-5e28-4f20-9f3f-2a773a82a768",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Uddish Verma <uddish.verma@n8n.io>"
+    }
+  }
+}
