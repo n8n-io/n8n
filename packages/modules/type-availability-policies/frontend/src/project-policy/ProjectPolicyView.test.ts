@@ -104,12 +104,14 @@ const type = (
 	name: string,
 	access: ProjectTypeAccess['access'],
 	scope: ProjectTypeAccess['scope'],
+	blockedAllow = false,
 ): ProjectTypeAccess => ({
 	name,
 	access,
 	scope,
 	matchedRuleId: scope === 'project' && access === 'deny' ? 'deny-slack' : null,
 	optInAvailable: false,
+	blockedAllow,
 });
 
 const access = (projectVersion: number, types: ProjectTypeAccess[]): ProjectTypeAccessResponse => ({
@@ -844,11 +846,20 @@ describe('ProjectPolicyView', () => {
 
 			it('says how many cannot apply, and adds why to the tooltip of the locked row', async () => {
 				projectPolicies(policy(2, [ALLOW_TELEGRAM], [blockedByInstance('allow-telegram')]));
+				mocks.fetchProjectAccess.mockImplementation(
+					async (_context: unknown, kind: RestrictedTypeKind) =>
+						access(
+							1,
+							kind === 'node'
+								? [type(SLACK, 'allow', 'instance'), type(TELEGRAM, 'deny', 'instance', true)]
+								: CREDENTIAL_TYPES,
+						),
+				);
 				const { findByTestId, findByText, getByTestId } = renderPage();
 				await findByText('Telegram');
 
 				expect(await findByTestId('project-policy-blocked-allow-callout')).toHaveTextContent(
-					"1 allow rule in this policy can't apply because the instance restricts what they allow. Only an instance admin can change that.",
+					"1 allow rule in this policy can't apply because the instance restricts what it allows. Only an instance admin can change that.",
 				);
 
 				hoverTooltipTrigger(accessCell(getByTestId, TELEGRAM));

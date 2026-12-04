@@ -3508,7 +3508,7 @@
 	"typeAvailabilityPolicies.projectPolicy.title": "{name} policy",
 	"typeAvailabilityPolicies.projectPolicy.description": "Starts from the instance policy. Restrict nodes and credentials for this project.",
 	"typeAvailabilityPolicies.projectPolicy.followsInstance": "Follows the instance policy",
-	"typeAvailabilityPolicies.projectPolicy.blockedAllow": "{count} allow rule in this policy can't apply because the instance restricts what they allow. Only an instance admin can change that. | {count} allow rules in this policy can't apply because the instance restricts what they allow. Only an instance admin can change that.",
+	"typeAvailabilityPolicies.projectPolicy.blockedAllow": "{count} allow rule in this policy can't apply because the instance restricts what it allows. Only an instance admin can change that. | {count} allow rules in this policy can't apply because the instance restricts what they allow. Only an instance admin can change that.",
 	"typeAvailabilityPolicies.policyAccess.table.setBy": "Set by",
 	"typeAvailabilityPolicies.policyAccess.table.setBy.instance": "Instance",
 	"typeAvailabilityPolicies.policyAccess.table.setBy.project": "This project",

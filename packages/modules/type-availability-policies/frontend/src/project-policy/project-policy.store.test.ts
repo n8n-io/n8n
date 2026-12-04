@@ -50,6 +50,7 @@ const slack = (
 	scope,
 	matchedRuleId: null,
 	optInAvailable: false,
+	blockedAllow: false,
 });
 
 const accessResponse = (

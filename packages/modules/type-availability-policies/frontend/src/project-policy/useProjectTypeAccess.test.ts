@@ -51,8 +51,15 @@ const type = (
 	name: string,
 	access: ProjectTypeAccess['access'],
 	scope: ProjectTypeAccess['scope'],
-	optInAvailable = false,
-): ProjectTypeAccess => ({ name, access, scope, matchedRuleId: null, optInAvailable });
+	{ optInAvailable = false, blockedAllow = false } = {},
+): ProjectTypeAccess => ({
+	name,
+	access,
+	scope,
+	matchedRuleId: null,
+	optInAvailable,
+	blockedAllow,
+});
 
 const access = (projectVersion: number, types: ProjectTypeAccess[]) => ({
 	instanceVersion: 1,
@@ -109,7 +116,7 @@ describe('useProjectTypeAccess', () => {
 
 		it('locks a type that the instance leaves open to project opt-in, because opt-in is not part of V1', async () => {
 			mocks.fetchProjectAccess.mockResolvedValue(
-				access(1, [type(SLACK, 'deny', 'instance', true)]),
+				access(1, [type(SLACK, 'deny', 'instance', { optInAvailable: true })]),
 			);
 
 			const { types } = await setup();
@@ -120,7 +127,9 @@ describe('useProjectTypeAccess', () => {
 		});
 
 		it('keeps a type that the project restricts editable, also when opt-in is open for it', async () => {
-			mocks.fetchProjectAccess.mockResolvedValue(access(1, [type(SLACK, 'deny', 'project', true)]));
+			mocks.fetchProjectAccess.mockResolvedValue(
+				access(1, [type(SLACK, 'deny', 'project', { optInAvailable: true })]),
+			);
 
 			const { types } = await setup();
 
@@ -129,18 +138,12 @@ describe('useProjectTypeAccess', () => {
 	});
 
 	describe('blockedAllow', () => {
-		const allow = (
-			id: string,
-			selector: InstancePolicy<'node'>['rules'][number]['selector'],
-		): InstancePolicy<'node'>['rules'][number] => ({ id, selector, action: 'allow' });
-
-		it('marks a locked row whose name rule cannot apply', async () => {
-			mocks.fetchProjectPolicy.mockResolvedValue(
-				policy(
-					1,
-					[allow('allow-telegram', { kind: 'name', value: TELEGRAM })],
-					[blockedByInstance('allow-telegram')],
-				),
+		it('marks a row that the server flags, whatever rule the project has', async () => {
+			mocks.fetchProjectAccess.mockResolvedValue(
+				access(1, [
+					type(SLACK, 'allow', 'instance'),
+					type(TELEGRAM, 'deny', 'instance', { blockedAllow: true }),
+				]),
 			);
 
 			const { types } = await setup();
@@ -151,54 +154,12 @@ describe('useProjectTypeAccess', () => {
 			]);
 		});
 
-		it('does not mark a row that the instance does not lock', async () => {
+		it('does not mark a row from the warnings of the policy alone', async () => {
 			mocks.fetchProjectPolicy.mockResolvedValue(
 				policy(
 					1,
-					[allow('allow-slack', { kind: 'name', value: SLACK })],
-					[blockedByInstance('allow-slack')],
-				),
-			);
-
-			const { types } = await setup();
-
-			expect(types.value[0]).toEqual(expect.objectContaining({ name: SLACK, blockedAllow: false }));
-		});
-
-		it('does not mark a locked row for a rule with no warning', async () => {
-			mocks.fetchProjectPolicy.mockResolvedValue(
-				policy(1, [allow('allow-telegram', { kind: 'name', value: TELEGRAM })]),
-			);
-
-			const { types } = await setup();
-
-			expect(types.value[1]).toEqual(expect.objectContaining({ blockedAllow: false }));
-		});
-
-		it('does not mark a row for a blocked package rule, because only the server resolves it', async () => {
-			mocks.fetchProjectPolicy.mockResolvedValue(
-				policy(
-					1,
-					[allow('allow-base', { kind: 'package', value: 'n8n-nodes-base' })],
-					[blockedByInstance('allow-base')],
-				),
-			);
-
-			const { types } = await setup();
-
-			expect(types.value.map((row) => row.blockedAllow)).toEqual([false, false]);
-		});
-
-		it('does not mark a row when two rules share the id of the warning', async () => {
-			// The warning can mean the package rule, so the name rule cannot claim it.
-			mocks.fetchProjectPolicy.mockResolvedValue(
-				policy(
-					1,
-					[
-						allow('shared', { kind: 'name', value: TELEGRAM }),
-						allow('shared', { kind: 'package', value: 'n8n-nodes-base' }),
-					],
-					[blockedByInstance('shared')],
+					[{ id: 'allow-telegram', action: 'allow', selector: { kind: 'name', value: TELEGRAM } }],
+					[blockedByInstance('allow-telegram')],
 				),
 			);
 
