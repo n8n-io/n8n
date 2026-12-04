@@ -11,7 +11,10 @@
     <title>Form unavailable</title>
   {{/if}}
   <style>
-    {{> formDesignTokens}}
+    {{#> formDesignTokens}}
+      --color-background: var(--color--neutral-950);
+      --color-card-border: var(--border-color--subtle);
+    {{/formDesignTokens}}
 
     :root {
       /* Fonts */

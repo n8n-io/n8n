@@ -12,7 +12,9 @@
 	<link rel='icon' type='image/png' href='https://n8n.io/favicon.ico' />
 	<title>{{formTitle}}</title>
 	<style>
-		{{> formDesignTokens}}
+		{{#> formDesignTokens}}
+			--color-background: var(--color--neutral-950);
+		{{/formDesignTokens}}
 
 		:root {
 			--font-family: var(--font-family--sans);

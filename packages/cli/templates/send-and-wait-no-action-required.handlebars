@@ -6,7 +6,10 @@
 		<link rel='icon' type='image/png' href='https://n8n.io/favicon.ico' />
 		<title>No action required</title>
 		<style>
-			{{> formDesignTokens}}
+			{{#> formDesignTokens}}
+				--color-background: var(--color--neutral-950);
+				--color-card-border: var(--border-color--subtle);
+			{{/formDesignTokens}}
 			:root { --color-background: var(--color--neutral-50); --color-card-border: oklch(0% 0 0 / 0.07); }
 			*, ::after, ::before { box-sizing: border-box; margin: 0; padding: 0; } body { line-height: var(--line-height--lg); font-family: var(--font-family--sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; font-weight: var(--font-weight--regular); font-size: var(--font-size--2xs); display: flex; flex-direction:
 			column; justify-content: start; background-color: var(--color-background); } .container { margin: auto;

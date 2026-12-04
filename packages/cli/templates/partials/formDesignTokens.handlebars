@@ -129,6 +129,70 @@
 	--shadow--xs: 0 1px 2px -1px var(--shadow-color);
 	--shadow--sm: 0 4px 6px -1px var(--shadow-color), 0 2px 4px -2px var(--shadow-color);
 }
+{{!--
+	Dark values from the design-system dark theme (theme-dark in _tokens.scss and
+	dark-theme-overrides in _primitives.scss). A page is dark when <html> has
+	data-theme="dark", or when the system is dark and data-theme is not "light".
+	A page with custom CSS does not follow the system, because that CSS was written
+	for the light page. Each page passes its own dark values as the partial block:
+	{{#> formDesignTokens}}--color-background: …;{{/formDesignTokens}}
+--}}
+{{#*inline "darkTokens"}}
+	color-scheme: dark;
+	--color--neutral-400: oklch(79.21% 0 89.88);
+	--color--neutral-800: oklch(31.71% 0 89.88);
+	--color--white-alpha-100: oklch(100% 0 89.88 / 0.1);
+	--color--white-alpha-150: oklch(100% 0 89.88 / 0.15);
+	--color--white-alpha-200: oklch(100% 0 89.88 / 0.2);
+	--color--white-alpha-300: oklch(100% 0 89.88 / 0.3);
+	--color--white-alpha-700: oklch(100% 0 89.88 / 0.7);
+	--color--black-alpha-250: oklch(0% 0 0 / 0.25);
+	--color--green-50: oklch(98.19% 0.0181 155.83);
+	--color--red-400: oklch(70.22% 0.1892 22.23);
+	--color--red-900: oklch(39.67% 0.1408 25.71);
+	--color--red-950: oklch(25.75% 0.0918 25.84);
+	--color--gold-800: oklch(40.5% 0.0793 72.23);
+
+	--background--surface: var(--color--neutral-900);
+	--background--subtle: var(--color--neutral-800);
+	--background--disabled: var(--color--neutral-800);
+	--border-color: var(--color--white-alpha-150);
+	--border-color--subtle: var(--color--white-alpha-100);
+	--border-color--strong: var(--color--white-alpha-200);
+	--text-color: var(--color--neutral-white);
+	--text-color--subtle: var(--color--neutral-200);
+	--text-color--subtler: var(--color--neutral-400);
+	--text-color--disabled: var(--color--neutral-600);
+	--text-color--success: var(--color--green-50);
+	--background--danger: var(--color--red-950);
+	--border-color--danger: var(--color--red-800);
+	--text-color--danger: var(--color--red-50);
+	--callout--border-color--warning: var(--color--gold-600);
+	--callout--color--background--warning: var(--color--gold-800);
+	--callout--color--text--warning: var(--color--neutral-white);
+	--text-color--inverse: var(--color--neutral-800);
+	--color--primary: var(--color--neutral-white);
+	--focus--border-color: var(--color--white-alpha-700);
+	--focus--outline-color: var(--color--white-alpha-300);
+	--input--color--background: var(--color--neutral-950);
+	--color-n8n-logo-text: var(--color--neutral-white);
+
+	--shadow-color: var(--color--black-alpha-250);
+	--shadow--xs: 0 1px 2px -1px var(--shadow-color);
+	--shadow--sm: 0 4px 6px -1px var(--shadow-color), 0 2px 4px -2px var(--shadow-color);
+{{/inline}}
+:root[data-theme='dark'] {
+{{> darkTokens}}
+{{> @partial-block}}
+}
+{{#unless dangerousCustomCss}}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) {
+{{> darkTokens}}
+{{> @partial-block}}
+	}
+}
+{{/unless}}
 b,
 strong {
 	font-weight: var(--font-weight--bold);
