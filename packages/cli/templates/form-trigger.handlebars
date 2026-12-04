@@ -146,6 +146,12 @@
 				text-align: left;
 				margin-bottom: var(--margin-bottom-card);
 			}
+			.test-notice svg {
+				flex-shrink: 0;
+				color: var(--color-test-notice-icon);
+				width: 14px;
+				height: 14px;
+			}
 
 			.card {
 				padding: var(--padding-card);
@@ -259,6 +265,20 @@
 				border-radius: var(--border-radius-input);
 			}
 
+			.select-input::after {
+				content: '';
+				position: absolute;
+				top: 50%;
+				right: var(--padding-form-input);
+				width: 16px;
+				height: 16px;
+				transform: translateY(-50%);
+				pointer-events: none;
+				background-color: var(--color-placeholder);
+				-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M15.56 5.25 8 12.81.44 5.25 1.5 4.19l6.5 6.5 6.5-6.5z'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+				mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M15.56 5.25 8 12.81.44 5.25 1.5 4.19l6.5 6.5 6.5-6.5z'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+			}
+
 			.select-input:focus-within {
 				border: 1px solid var(--color-focus-border);
 				outline: 2px solid var(--color-focus-outline);
@@ -281,8 +301,8 @@
 				font-weight: var(--font-weight--regular);
 				background-color: var(--color-input-bg);
 				height: calc(var(--input-height) - 2px);
-				padding: 0 var(--padding-form-input);
-				border-right: 12px solid transparent;
+				padding: 0 calc(var(--padding-form-input) + 24px) 0 var(--padding-form-input);
+				appearance: none;
 			}
 
 			form select:has(option[value='']:checked) {
@@ -295,6 +315,18 @@
 
 			input[type='date'] {
 				font-family: var(--font-family);
+			}
+
+			input[type='date']::-webkit-calendar-picker-indicator {
+				width: 16px;
+				height: 16px;
+				padding: 0;
+				opacity: 1;
+				cursor: pointer;
+				background-image: none;
+				background-color: var(--color-placeholder);
+				-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.25 2.75h3.5V.25h1.5v2.5h4V15H.75V2.75h4V.25h1.5zm-4 10.75h11.5V4.25h-2.5v2.5h-1.5v-2.5h-3.5v2.5h-1.5v-2.5h-2.5z'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+				mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.25 2.75h3.5V.25h1.5v2.5h4V15H.75V2.75h4V.25h1.5zm-4 10.75h11.5V4.25h-2.5v2.5h-1.5v-2.5h-3.5v2.5h-1.5v-2.5h-2.5z'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
 			}
 
 			input[type='date'].date-empty:not(:focus) {
@@ -325,23 +357,30 @@
 				box-shadow: var(--shadow--xs);
 				cursor: pointer;
 				transition: background-color var(--duration--snappy) var(--easing--ease-out);
+				position: relative;
 			}
 
 			#submit-btn span {
 				display: none;
+				position: absolute;
+				inset: 0;
+				align-items: center;
+				justify-content: center;
+				color: var(--color-submit-btn-text);
 			}
 
 			#submit-btn span svg {
 				display: block;
-				fill: var(--color-submit-btn-text);
-				animation: lds-ring 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+				width: 20px;
+				height: 20px;
+				animation: submit-spin var(--duration--base) linear infinite;
 			}
 
-			@keyframes lds-ring {
-				0% {
+			@keyframes submit-spin {
+				from {
 					transform: rotate(0deg);
 				}
-				100% {
+				to {
 					transform: rotate(360deg);
 				}
 			}
@@ -368,6 +407,17 @@
 
 			#submit-btn:disabled:hover {
 				background-color: var(--background--disabled);
+			}
+
+			#submit-btn[aria-busy='true'],
+			#submit-btn[aria-busy='true']:hover {
+				background-color: var(--color-submit-btn-bg);
+				color: transparent;
+				pointer-events: none;
+			}
+
+			#submit-btn[aria-busy='true'] span {
+				display: flex;
 			}
 
 			.error-hidden {
@@ -595,7 +645,8 @@
 			@media (prefers-reduced-motion: reduce) {
 				.card,
 				.error-show,
-				.multiselect-checkbox:checked::after {
+				.multiselect-checkbox:checked::after,
+				#submit-btn span svg {
 					animation: none;
 				}
 				#submit-btn,
@@ -682,6 +733,7 @@
 			<section>
 				{{#if testRun}}
 					<div class='test-notice'>
+						<svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"><path d="M14.25 2h-3v1.772c2.32.741 4 2.912 4 5.478v.5A5.75 5.75 0 0 1 9.5 15.5h-3A5.75 5.75 0 0 1 .75 9.75v-.5a5.75 5.75 0 0 1 4-5.478V2h-3V.5h12.5zM2.28 10.25A4.25 4.25 0 0 0 6.5 14h3a4.25 4.25 0 0 0 4.22-3.75zm3.97-5.287-.6.122A4.25 4.25 0 0 0 2.28 8.75h11.44a4.25 4.25 0 0 0-3.37-3.665l-.6-.122V2h-3.5z"/></svg>
 						<p>This is a test version of your form</p>
 					</div>
 					<hr>
@@ -831,15 +883,16 @@
 					{{#if hasAuthenticatedSubmitter}}<p id='submit-error'></p>{{/if}}
 
 					<button id='submit-btn' type='submit' {{#if shellInner}}disabled title='Connect the required accounts first'{{/if}}>
-						<span><svg
-								xmlns='http://www.w3.org/2000/svg'
-								height='18px'
-								viewBox='0 0 512 512'
-							>
-								<path
-									d='M304 48a48 48 0 1 0 -96 0 48 48 0 1 0 96 0zm0 416a48 48 0 1 0 -96 0 48 48 0 1 0 96 0zM48 304a48 48 0 1 0 0-96 48 48 0 1 0 0 96zm464-48a48 48 0 1 0 -96 0 48 48 0 1 0 96 0zM142.9 437A48 48 0 1 0 75 369.1 48 48 0 1 0 142.9 437zm0-294.2A48 48 0 1 0 75 75a48 48 0 1 0 67.9 67.9zM369.1 437A48 48 0 1 0 437 369.1 48 48 0 1 0 369.1 437z'
-								/>
-							</svg></span>
+						<span aria-hidden='true'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' xmlns='http://www.w3.org/2000/svg'>
+							<path d='M12 2V5' />
+							<path d='M12 19V22' />
+							<path d='M22.005 11.9951L19.005 11.9951' />
+							<path d='M5.005 11.9951L2.005 11.9951' />
+							<path d='M19.0796 19.0676L16.9583 16.9463' />
+							<path d='M7.05884 7.04688L4.93752 4.92555' />
+							<path d='M4.9375 19.0676L7.05882 16.9463' />
+							<path d='M16.9583 7.04688L19.0796 4.92556' />
+						</svg></span>
 						{{ buttonLabel }}
 					</button>
 
@@ -932,8 +985,7 @@
 					);
 
 					const btn = document.querySelector('#submit-btn');
-					btn.style.cursor = '';
-					btn.querySelector('span').style.display = '';
+					btn.removeAttribute('aria-busy');
 
 					if (isShellInner) {
 						// The shell owns the disabled state, so hand it the rows it still shows as
@@ -1262,8 +1314,7 @@
  					});
 					{{#if hasAuthenticatedSubmitter}}updateError(document.querySelector('#submit-error'), 'remove');{{/if}}
 					document.querySelector('#submit-btn').disabled = true;
-					document.querySelector('#submit-btn').style.cursor = 'not-allowed';
-					document.querySelector('#submit-btn span').style.display = 'inline-block';
+					document.querySelector('#submit-btn').setAttribute('aria-busy', 'true');
 
 					let postUrl = '';
 					if (!window.location.href.includes('form-waiting')) {
