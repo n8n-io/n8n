@@ -3,10 +3,9 @@ import { N8nLogo } from "@n8n/design-system";
 import ThemeToggle from "./ThemeToggle.vue";
 import Search from "./Search.vue";
 
-type Group = "foundations" | "components" | "patterns";
+type Group = "components" | "patterns";
 
 enum LinkGroup {
-  Foundations = "foundations",
   Components = "components",
   Patterns = "patterns"
 }
@@ -21,14 +20,12 @@ const groupedPages = import.meta.glob<{
   frontmatter: { title: string; hide?: boolean };
 }>([
   "../../pages/components/**/*.mdx",
-  "../../pages/foundations/**/*.mdx",
   "../../pages/patterns/**/*.mdx",
   "!../../pages/**/_*.mdx",
 ], { eager: true });
 
 /** Find the nav group from the page path. */
 function getLinkGroup(path: string): LinkGroup {
-  if (path.startsWith("../../pages/foundations/")) return LinkGroup.Foundations;
   if (path.startsWith("../../pages/patterns/")) return LinkGroup.Patterns;
   return LinkGroup.Components;
 }
@@ -45,12 +42,12 @@ const groupedLinks: Link[] = Object.entries(groupedPages)
 const DOC_LINKS: Link[] = [
   ...groupedLinks,
   { href: "/get-started/", label: "Get started" },
+  { href: "/design.md", label: "DESIGN.md" },
   { href: "/changelog/", label: "Changelog" },
 ];
 
 const linkGroups = [
   { label: undefined, links: DOC_LINKS.filter((link) => !link.group) },
-  { label: "Foundations", links: DOC_LINKS.filter((link) => link.group === LinkGroup.Foundations) },
   { label: "Patterns", links: DOC_LINKS.filter((link) => link.group === LinkGroup.Patterns) },
   { label: "Components", links: DOC_LINKS.filter((link) => link.group === LinkGroup.Components) },
 ];

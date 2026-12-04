@@ -34,7 +34,15 @@ function getPageRegistry(): PageEntry[] {
     });
   }
 
-  const groupOrder: (string | null)[] = [null, 'foundations', 'components'];
+  /** DESIGN.md is a Markdown endpoint, not an MDX page, so add it here. */
+  registry.push({
+    title: 'DESIGN.md',
+    url: '/design.md',
+    description: 'All design tokens (colour, type, radius, shadow, motion) and icon names.',
+    group: null,
+  });
+
+  const groupOrder: (string | null)[] = [null, 'patterns', 'components'];
 
   return registry.sort((a, b) => {
     const aIndex = groupOrder.indexOf(a.group);

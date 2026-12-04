@@ -2,6 +2,7 @@
 layout: ../../layouts/DocsLayout.astro
 title: Pattern name
 description: Describe the user task in one sentence of 52 characters or fewer.
+related: [] # Optional. Component slugs, such as [input, button]. Listed at the end of the Markdown output.
 hide: false # Optional. Set to true to hide the page from the nav.
 ---
 
@@ -11,8 +12,7 @@ One or two sentences that describe what the pattern lets the user do, and where 
 
 A paragraph with typical scenarios for this pattern, and the components that it is built from (e.g. Input, RadioGroup, Checkbox).
 
-## Usage
-
+## Rules
 {/* AGENT: Rules that apply to the pattern as a whole. Focus on UX, not on technical implementation. Name the DS components to use when there is a clear choice. Use bold **Must** for rules that have no exceptions. */}
 
 - **Must** do something that has no exceptions.
@@ -21,11 +21,16 @@ A paragraph with typical scenarios for this pattern, and the components that it 
 
 {/* AGENT: Repeat this block for each scenario. Name the scenario after the situation, e.g. "Forms in dialogs". Keep each rule specific to the scenario. */}
 
+## Usage
+A paragraph and/or bullet points of getting started building this pattern. Provide base that agents can follow to build on top of.
+
+{/* AGENT: Add demo of base pattern include showing code */}
+
 ## Scenario name
 
 A paragraph that explains the scenario and how the pattern solves it. Say when not to use it, and what to use instead.
 
-{/* AGENT: Add a demo with CodeExample of pattern. */}
+{/* AGENT: Add a demo with CodeExample of pattern with showCode=false. */}
 
 {/* AGENT: List 2-3 do/dont. */}
 | Do | Don't |
@@ -35,8 +40,3 @@ A paragraph that explains the scenario and how the pattern solves it. Say when n
 ### Rules
 
 - Add a bullet list of Must/Use/Consider rules for this scenario.
-
-## Related
-
-- [Pattern](/patterns/<pattern>/) when the page exists.
-- [Component](/components/<component>/) for each component used in this pattern

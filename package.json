@@ -12,6 +12,8 @@
     "build": "astro build",
     "preview": "astro preview",
     "docs:md": "node scripts/docs.ts",
+    "test": "vitest run",
+    "test:dev": "vitest --silent=false",
     "lint": "oxlint .",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
@@ -23,7 +25,7 @@
     "@astrojs/markdown-remark": "^7.3.4",
     "@astrojs/mdx": "^8.1.0",
     "@astrojs/vue": "^7.1.1",
-    "@n8n/design-system": "2.45.0",
+    "@n8n/design-system": "3.4.1",
     "@vue/language-core": "^3.3.13",
     "astro": "^7.4.1",
     "remark-frontmatter": "^5.0.0",
@@ -43,6 +45,7 @@
     "oxlint": "^1.89.0",
     "sass": "^1.106.0",
     "typescript": "^6.0.3",
+    "vitest": "5.0.1",
     "vue-tsc": "^3.3.13"
   }
 }

@@ -1,7 +1,8 @@
 ---
 layout: ../../layouts/DocsLayout.astro
 title: Dialog
-description: A modal overlay that makes content below inert.
+description: A popup that opens on top of the entire page.
+related: [forms]
 source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nDialog
 ---
 
@@ -10,13 +11,12 @@ import CodeExample from "../../components/docs/CodeExample.astro";
 import RefTable from "../../components/docs/RefTable.astro";
 import CodeLink from "../../components/docs/CodeLink.astro";
 import DialogDemoForm from "../../components/demos/Dialog/DialogDemoForm.vue";
+import DialogDemoPaginated from "../../components/demos/Dialog/DialogDemoPaginated.vue";
+import DialogDemoTabs from "../../components/demos/Dialog/DialogDemoTabs.vue";
 import DialogDemoStacked from "../../components/demos/Dialog/DialogDemoStacked.vue";
-import DialogDemoSizes from "../../components/demos/Dialog/DialogDemoSizes.vue";
-import DialogDemoAriaLabel from "../../components/demos/Dialog/DialogDemoAriaLabel.vue";
 import DialogExampleConfirmPassword from "../../components/demos/Dialog/DialogExampleConfirmPassword.vue";
-import DialogExampleTypeToConfirm from "../../components/demos/Dialog/DialogExampleTypeToConfirm.vue";
+import DialogExampleChannels from "../../components/demos/Dialog/DialogExampleChannels.vue";
 import DialogExampleAbout from "../../components/demos/Dialog/DialogExampleAbout.vue";
-import DialogExampleWorkflowDiff from "../../components/demos/Dialog/DialogExampleWorkflowDiff.vue";
 
 <CodeExample code="DialogDemo">
   <DialogDemo client:only="vue" />
@@ -35,11 +35,9 @@ import {
 
 ## Usage
 
-Use a dialog when the user must complete or acknowledge a task before they
-continue, such as a form, a confirmation, or a detail view. Control it with
-`v-model:open`. Use the `header` prop for a simple title. Put the content in
-`N8nDialogBody` and the actions in `N8nDialogFooter`. For a short confirmation
-of one action, use `N8nAlertDialog`.
+Use a dialog to present an immediate task to the user. They can be used to keep context on page but pull users off to the side to complete an action (e.g Add new item). 
+
+When the task requires a response to proceed (e.g confirm delete), use `AlertDialog`.
 
 ### Forms
 
@@ -51,31 +49,34 @@ opens.
   <DialogDemoForm client:only="vue" />
 </CodeExample>
 
-### Dialog on top of a dialog
+### Paginated
 
-When a dialog opens from an open dialog, add `stacked` to the second dialog.
-Put the destructive action in the footer, after an outline Cancel button.
+Use pages when the user selects an item, then configures it. Change the title
+to show the current page. Put a back button before the title on each page
+after the first. Show the footer only on pages that have an action.
+
+<CodeExample code="DialogDemoPaginated">
+  <DialogDemoPaginated client:only="vue" />
+</CodeExample>
+
+### Tabs
+
+Use <CodeLink href="/components/tabs">Tabs</CodeLink> at the top of the body
+when the dialog has related groups of content. Keep the body height the same
+for each tab, so the dialog does not change size.
+
+<CodeExample code="DialogDemoTabs">
+  <DialogDemoTabs client:only="vue" />
+</CodeExample>
+
+### Stacked
+
+Only an <CodeLink href="/components/alert-dialog">AlertDialog</CodeLink> can
+open on top of a dialog. Do not open a dialog on top of another dialog. Use
+pages in the same dialog instead.
 
 <CodeExample code="DialogDemoStacked">
   <DialogDemoStacked client:only="vue" />
-</CodeExample>
-
-### Sizes
-
-Use `size` to set the width. The default is `medium`. Use `cover` for content
-that needs most of the screen, such as an editor.
-
-<CodeExample code="DialogDemoSizes">
-  <DialogDemoSizes client:only="vue" />
-</CodeExample>
-
-### No visible title
-
-If the dialog has no visible title, use `aria-label` to give it an accessible
-name.
-
-<CodeExample code="DialogDemoAriaLabel">
-  <DialogDemoAriaLabel client:only="vue" />
 </CodeExample>
 
 ## Examples
@@ -90,14 +91,14 @@ password field when the dialog opens.
   <DialogExampleConfirmPassword client:only="vue" />
 </CodeExample>
 
-### Type to confirm
+### Channels
 
-The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/TypeToConfirmDialog.vue">TypeToConfirmDialog</CodeLink> opens as a `stacked` dialog above the credential
-dialog. The user must type a keyword before the destructive button becomes
-active.
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/agents/components/AgentChannelModal.vue">AgentChannelModal</CodeLink> is a paginated dialog. The first page lists the
+channels. Connect opens the setup page for that channel. The back button
+returns to the list. The footer shows only on the setup page.
 
 <CodeExample showCode={false}>
-  <DialogExampleTypeToConfirm client:only="vue" />
+  <DialogExampleChannels client:only="vue" />
 </CodeExample>
 
 ### About n8n
@@ -109,24 +110,12 @@ The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/
   <DialogExampleAbout client:only="vue" />
 </CodeExample>
 
-### Workflow changes
-
-The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/AIBuilderDiffModal.vue">AIBuilderDiffModal</CodeLink> uses `size="cover"` to show a full workflow diff.
-It hides the close button and gives a Back button in the body instead.
-
-<CodeExample showCode={false}>
-  <DialogExampleWorkflowDiff client:only="vue" />
-</CodeExample>
-
 ## Rules
 
-- **Must** give the dialog an accessible name. Use `header`,
-  `N8nDialogTitle`, or `aria-label`.
+- **Must** never open a `N8nDialog` on top of another `N8nDialog`. Use paginated patten instead.
+- **Must** give the dialog an accessible name. Use `header`, `N8nDialogTitle`, or `aria-label`.
 - **Use** `N8nDialogBody` for the content. The body controls scroll and padding.
 - **Use** `N8nDialogFooter` for the actions.
-- **Use** `stacked` when a dialog opens on top of another open dialog.
-- **Use** `v-model:open`, or `:open` with `@update:open`. Then Escape, an
-  overlay click, and the close button update your state.
 - **Must** give the user another way to close the dialog if you set
   `:show-close-button="false"`.
 - **Consider** `N8nAlertDialog` for a short confirmation.

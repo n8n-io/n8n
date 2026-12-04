@@ -13,7 +13,8 @@ interface Props {
 const { title, frontmatter, headings = [] } = Astro.props;
 const pageTitle = title ?? frontmatter?.title ?? 'Overview';
 const pagePath = Astro.url.pathname.replace(/\/$/, '');
-const hasMarkdown = /^\/(components|foundations|patterns)\/[^/]+$/.test(pagePath);
+const hasMarkdown = /^\/(components|patterns)\/[^/]+$/.test(pagePath);
+const markdownUrl = `${pagePath}.md`;
 
 ---
 <Layout title={pageTitle} description={frontmatter?.description}>
@@ -26,7 +27,7 @@ const hasMarkdown = /^\/(components|foundations|patterns)\/[^/]+$/.test(pagePath
     <slot />
     {hasMarkdown && (
       <div class="docs-page-actions">
-        <CopyPage markdownUrl={`${pagePath}.md`} sourceUrl={pagePath.startsWith("/components/") ? frontmatter?.source : undefined} client:visible />
+        <CopyPage markdownUrl={markdownUrl} sourceUrl={pagePath.startsWith("/components/") ? frontmatter?.source : undefined} client:visible />
       </div>
     )}
   </div>

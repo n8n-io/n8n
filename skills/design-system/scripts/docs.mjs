@@ -3,7 +3,7 @@
  * Gets @n8n/design-system documentation as Markdown.
  * Uses the local source inside the n8n monorepo, otherwise the public site.
  *
- * Usage: docs.mjs index | component <name> | foundation <page> | </path.md>
+ * Usage: docs.mjs index | design | component <name> | pattern <name> | </path.md>
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 const DOCS_URL = process.env.N8N_DS_DOCS_URL ?? 'http://localhost:4321';
 const LOCAL_DOCS = 'packages/frontend/@n8n/ds-docs';
-const USAGE = 'Usage: docs.mjs index | component <name> | foundation <page> | </path.md>';
+const USAGE = 'Usage: docs.mjs index | design | component <name> | pattern <name> | </path.md>';
 
 /**
  * Returns the git repo root, or null when not in a repo.
@@ -32,20 +32,22 @@ function findRepoRoot() {
  */
 function toRemotePath([command, name]) {
 	if (command === 'index') return '/index.md';
+	if (command === 'design') return '/design.md';
 	if (command?.startsWith('/')) return command;
-	if ((command === 'component' || command === 'foundation') && name) {
+	if ((command === 'component' || command === 'pattern') && name) {
 		return `/${command}s/${name}.md`;
 	}
 	return null;
 }
 
 /**
- * Converts an index path such as /components/button.md to local CLI arguments.
+ * Converts an index path such as /components/button.md or /patterns/forms.md to local CLI arguments.
  */
 function toLocalArgs(args) {
-	const match = args[0]?.match(/^\/(component|foundation)s\/([^/]+)\.md$/);
+	const match = args[0]?.match(/^\/(component|pattern)s\/([^/]+)\.md$/);
 	if (match) return [match[1], match[2]];
 	if (args[0] === '/index.md') return ['index'];
+	if (args[0] === '/design.md') return ['design'];
 	return args;
 }
 

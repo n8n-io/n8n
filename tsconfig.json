@@ -4,7 +4,8 @@
     ".astro/types.d.ts",
     "src/**/*",
     "scripts/**/*",
-    "astro.config.mjs"
+    "astro.config.mjs",
+    "vitest.config.ts"
   ],
   "exclude": [
     "dist"

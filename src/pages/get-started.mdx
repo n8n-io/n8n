@@ -3,6 +3,7 @@ layout: ../layouts/DocsLayout.astro
 title: Get started
 ---
 
+import CodeLink from "../components/docs/CodeLink.astro";
 import PackageManagerCodeBlock from "../components/docs/PackageManagerCodeBlock.astro";
 
 # Get started
@@ -62,8 +63,14 @@ This installs the skill into your project. Once installed, your AI assistant aut
 
 Learn more about skills at [skills.sh](https://skills.sh).
 
+## DESIGN.md
+
+<CodeLink href="/design.md">DESIGN.md</CodeLink> contains all our design tokens for colour, type, radius, shadow, and motion, and the names of all icons.
+
+Give it to your agent or design tool, such as Claude, the Paper MCP, or the Figma MCP. Describe what you need, for example "a card surface with a strong border", and the agent selects the correct tokens.
+
 ## Next steps
 
 Read the [index](/index.md) to see what is available.
 
-Continue to the [Foundations](/foundations/colour) section for broader guidance on topics like colour, animation, and accessibility, or explore the [Components](/components/alert).
+Explore the [Components](/components/alert).

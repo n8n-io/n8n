@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
  * Paths resolve from the package root (`process.cwd()`). Astro and `pnpm run` both use the package root.
  */
 
-export type PageGroup = "components" | "foundations";
+export type PageGroup = "components" | "patterns";
 
 export interface PageSource {
   slug: string;
@@ -70,9 +70,4 @@ export function readDemoSources(): Map<string, string> {
   }
 
   return demos;
-}
-
-/** Read the design system skill. */
-export function readSkill(): string {
-  return readFileSync(packagePath("skills/design-system/SKILL.md"), "utf-8");
 }

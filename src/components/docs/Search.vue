@@ -10,6 +10,7 @@ import {
   type CommandBarSection,
   type CommandBarSelectOptions,
   type CommandBarTab,
+  type IconName,
 } from "@n8n/design-system";
 import { computed, onMounted, onUnmounted, ref, shallowRef } from "vue";
 
@@ -29,6 +30,22 @@ const loading = ref(true);
 const error = ref("");
 const pages = shallowRef<SearchPage[]>([]);
 const controller = new AbortController();
+
+/** Icon for each search group. Pages without a group use `file-text`. */
+const GROUP_ICONS: Record<string, IconName> = {
+  patterns: "layout-template",
+  components: "box",
+};
+
+/** Icon for single pages that need their own icon. */
+const PAGE_ICONS: Record<string, IconName> = {
+  "/design.md": "palette",
+};
+
+/** Return the icon name for one search result. */
+function getPageIcon(page: SearchPage): IconName {
+  return PAGE_ICONS[page.url] ?? (page.group ? GROUP_ICONS[page.group] : undefined) ?? "file-text";
+}
 
 const tabs = computed<CommandBarTab[]>(() => {
   const result: CommandBarTab[] = [{ id: "all", label: "All" }];
@@ -85,12 +102,7 @@ const sections = computed<CommandBarSection[]>(() => {
       href: page.url,
       icon: {
         type: "icon",
-        value:
-          page.group === "foundations"
-            ? "blocks"
-            : page.group === "components"
-              ? "box"
-              : "file-text",
+        value: getPageIcon(page),
       },
     });
   }

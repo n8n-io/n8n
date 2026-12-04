@@ -163,6 +163,11 @@ function convertNodes(nodes: RootContent[]): RootContent[] {
       node.type === "mdxFlowExpression" ||
       node.type === "mdxTextExpression"
     ) {
+      /** MDX comments, such as `{/* note *\/}`, have no Markdown output. */
+      if (/^\/\*[\s\S]*\*\/$/.test(node.value.trim())) {
+        return [];
+      }
+
       throw new Error("MDX expressions need an explicit Markdown conversion");
     }
 

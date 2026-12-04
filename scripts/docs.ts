@@ -6,13 +6,13 @@
  *   pnpm --silent run docs:md index
  *   pnpm --silent run docs:md design
  *   pnpm --silent run docs:md component <name>
- *   pnpm --silent run docs:md foundation <name>
+ *   pnpm --silent run docs:md pattern <name>
  */
 import { fileURLToPath } from "node:url";
 import { listPages, type PageGroup } from "../src/lib/docs-files.ts";
 import { getDesignMarkdown, getIndexMarkdown, getPageMarkdown } from "../src/lib/docs-markdown.ts";
 
-const usage = `Usage: docs <index | design | component <name> | foundation <name>>`;
+const usage = `Usage: docs <index | design | component <name> | pattern <name>>`;
 
 /** Stop with an error message and a non-zero exit code. */
 function fail(message: string): never {
@@ -28,8 +28,8 @@ function pageMarkdown(group: PageGroup, name: string | undefined): string {
     fail(`Missing name. Available: ${names}`);
   }
 
-  /** Accept the paths from `index.md`, such as `/components/button.md`. */
-  const slug = name.replace(/^\/?(components|foundations)\//, "").replace(/\.md$/, "");
+  /** Accept the paths from `index.md`, such as `/components/button.md` or `/patterns/forms.md`. */
+  const slug = name.replace(/^\/?(components|patterns)\//, "").replace(/\.md$/, "");
 
   return getPageMarkdown(group, slug) ?? fail(`Unknown ${group.slice(0, -1)} "${slug}". Available: ${names}`);
 }
@@ -43,8 +43,8 @@ function run(command: string | undefined, name: string | undefined): string {
       return getDesignMarkdown();
     case "component":
       return pageMarkdown("components", name);
-    case "foundation":
-      return pageMarkdown("foundations", name);
+    case "pattern":
+      return pageMarkdown("patterns", name);
     default:
       return fail(usage);
   }
