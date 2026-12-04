@@ -12,6 +12,7 @@ import {
 	defaultModuleSettings,
 	InstanceAiInputStub,
 	inputFocusSpy,
+	inputSetTextSpy,
 	makeThread,
 } from '../../__tests__/createThreadComponentRenderer';
 import InstanceAiConversation from '../InstanceAiConversation.vue';
@@ -860,6 +861,36 @@ describe('InstanceAiConversation', () => {
 			expect(store.updateThreadMetadata).toHaveBeenCalledWith('thread-1', {
 				instanceAiAgentPreviewView: { agentId: 'agent-1', threadId: 'preview-1' },
 			});
+		});
+
+		it('queues setPrefill while the composer is unmounted for an onboarding greeting and applies it on mount', async () => {
+			store.isOnboardingChromeHidden.mockReturnValue(true);
+			thread.hydrationStatus = 'hydrating';
+
+			const wrapper = mountConversation();
+			const conversation = wrapper.findComponent(InstanceAiConversation);
+
+			expect(wrapper.findComponent(InstanceAiInputStub).exists()).toBe(false);
+			expect(conversation.vm.isDirty()).toBe(false);
+
+			conversation.vm.setPrefill({
+				text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+			});
+
+			expect(inputSetTextSpy).not.toHaveBeenCalled();
+			expect(conversation.vm.isDirty()).toBe(true);
+
+			thread.hydrationStatus = 'ready';
+			await nextTick();
+			await nextTick();
+
+			expect(wrapper.findComponent(InstanceAiInputStub).exists()).toBe(true);
+			expect(inputSetTextSpy).toHaveBeenCalledWith(
+				'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+			);
+			expect(conversation.vm.isDirty()).toBe(true);
+			wrapper.unmount();
 		});
 	});
 

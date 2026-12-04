@@ -418,4 +418,18 @@ describe('buildPublishWorkflowPrompt', () => {
 		expect(prompt).toContain('(ID: wf-1)');
 		expect(prompt).not.toContain('<!--hidden-->');
 	});
+
+	it('does not rewrite sentinel text present in the workflow name or id', () => {
+		const prompt = buildPublishWorkflowPrompt(
+			{
+				id: 'wf-123 __N8N_ASSISTANT_WORKFLOW_NAME__',
+				name: 'Report __N8N_ASSISTANT_WORKFLOW_ID__',
+			},
+			realI18n,
+		);
+
+		expect(prompt).toBe(
+			'Publish the "Report __N8N_ASSISTANT_WORKFLOW_ID__" workflow (ID: wf-123 __N8N_ASSISTANT_WORKFLOW_NAME__) so this agent can call it.',
+		);
+	});
 });

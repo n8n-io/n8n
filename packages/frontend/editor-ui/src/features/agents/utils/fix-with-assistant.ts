@@ -183,6 +183,10 @@ function buildDiagnosticPayload(
 const BODY_SENTINEL = '__N8N_ASSISTANT_DRAFT_BODY__';
 const WORKFLOW_NAME_SENTINEL = '__N8N_ASSISTANT_WORKFLOW_NAME__';
 const WORKFLOW_ID_SENTINEL = '__N8N_ASSISTANT_WORKFLOW_ID__';
+const WORKFLOW_SENTINEL_PATTERN = new RegExp(
+	`${WORKFLOW_NAME_SENTINEL}|${WORKFLOW_ID_SENTINEL}`,
+	'g',
+);
 
 /**
  * Put caller-supplied text into an assistant draft template. The body goes in
@@ -211,9 +215,9 @@ export function buildPublishWorkflowPrompt(
 	const template = i18n.baseText('agents.toolConfig.workflow.target.notPublished.prompt', {
 		interpolate: { name: WORKFLOW_NAME_SENTINEL, id: WORKFLOW_ID_SENTINEL },
 	});
-	return template
-		.replaceAll(WORKFLOW_NAME_SENTINEL, () => name)
-		.replaceAll(WORKFLOW_ID_SENTINEL, () => id);
+	return template.replaceAll(WORKFLOW_SENTINEL_PATTERN, (sentinel) =>
+		sentinel === WORKFLOW_NAME_SENTINEL ? name : id,
+	);
 }
 
 function renderPrompt(payload: DiagnosticPayload, i18n: FixWithAssistantI18n): string {
