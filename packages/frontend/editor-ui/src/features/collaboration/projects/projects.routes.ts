@@ -92,6 +92,12 @@ const commonChildRouteExtensions = {
 	home: [
 		{
 			name: VIEWS.WORKFLOWS,
+			// Only Overview > Workflows shows the weekly summary, so only it loads the summary.
+			// The import is lazy and unawaited: this module is in the boot graph through the
+			// router, and a chunk that fails to load must not hold up navigation.
+			beforeEnter: () => {
+				refreshInsightsSummary();
+			},
 		},
 		{
 			name: VIEWS.CREDENTIALS,
@@ -189,16 +195,11 @@ export const projectsRoutes: RouteRecordRaw[] = [
 				return next({ name: CHAT_VIEW });
 			}
 
-			// Refresh the weekly summary when entering the home route. The import is lazy and
-			// unawaited: this module is in the boot graph through the router, and a chunk that
-			// fails to load must not hold up navigation — the summary only stays stale.
-			refreshInsightsSummary();
-
 			next();
 		},
 		children: commonChildRoutes.map((route, idx) => ({
 			...route,
-			name: commonChildRouteExtensions.home[idx].name,
+			...commonChildRouteExtensions.home[idx],
 			middleware: ['authenticated'],
 		})),
 	},

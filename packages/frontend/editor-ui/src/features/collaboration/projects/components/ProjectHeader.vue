@@ -672,18 +672,19 @@ const onSelect = (action: string, source: CreateSource) => {
 				</div>
 			</div>
 			<div v-if="route.name !== VIEWS.PROJECT_SETTINGS" :class="[$style.headerActions]">
+				<!-- The list search, sort and filter sit before the main button on every page. They
+				stay outside the read-only tooltip, because they work in a read-only environment. -->
+				<div
+					v-if="setListToolbarTarget"
+					:ref="onListToolbarTargetRef"
+					:class="$style.listToolbar"
+					data-test-id="project-header-list-toolbar"
+				/>
 				<N8nTooltip
 					:disabled="!sourceControlStore.preferences.branchReadOnly"
 					:content="i18n.baseText('readOnlyEnv.cantAdd.any')"
 				>
 					<div style="display: flex; gap: var(--spacing--xs); align-items: center">
-						<!-- The list search, sort and filter sit before the main button on every page. -->
-						<div
-							v-if="setListToolbarTarget"
-							:ref="onListToolbarTargetRef"
-							:class="$style.listToolbar"
-							data-test-id="project-header-list-toolbar"
-						/>
 						<ReadyToRunButton :has-active-callouts="props.hasActiveCallouts" />
 						<!-- Secondary actions sit before the main button, so it stays at the end of the row. -->
 						<slot name="actions"></slot>
@@ -782,6 +783,12 @@ const onSelect = (action: string, source: CreateSource) => {
 .tabs {
 	flex: 1;
 	min-width: 0;
+}
+
+.headerActions {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--xs);
 }
 
 .listToolbar {

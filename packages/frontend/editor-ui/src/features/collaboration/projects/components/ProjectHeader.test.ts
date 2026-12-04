@@ -163,6 +163,8 @@ describe('ProjectHeader', () => {
 		const toolbar = getByTestId('project-header-list-toolbar');
 		expect(setToolbarTarget).toHaveBeenCalledWith(toolbar);
 		expect(toolbar.parentElement).toContainElement(getByTestId('add-resource-buttons'));
+		// The read-only tooltip wraps the create actions only.
+		expect(getByTestId('add-resource-buttons').parentElement).not.toContainElement(toolbar);
 	});
 
 	it('should put the list toolbar before the main button on the shared pages too', async () => {
