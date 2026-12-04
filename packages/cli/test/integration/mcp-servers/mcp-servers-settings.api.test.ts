@@ -1,5 +1,10 @@
-import { CUSTOM_MCP_SERVERS_FLAG, CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/api-types';
+import {
+	CUSTOM_MCP_SERVERS_FLAG,
+	CUSTOM_MCP_SERVERS_FLAG_VARIANT,
+	type ZodClass,
+} from '@n8n/api-types';
 import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
+import { CustomMcpServersGate } from '@n8n/backend-module-mcp-servers';
 import {
 	clearMcpServerTables,
 	createMcpServer,
@@ -176,13 +181,25 @@ describe('Custom MCP servers admin switch', () => {
 						registry.getControllerMetadata(controllerClass);
 					return [...routes.entries()]
 						.filter(([, route]) => route.method !== 'options')
-						.map(([handlerName, route]) => ({
-							name: `${controllerClass.name}.${String(handlerName)}`,
-							method: route.method,
-							path: `${basePath}${route.path}`.replace(/\/$/, ''),
-							rootLevel: registerOnRootPath,
-							validatesInput: route.args.some(({ type }) => type === 'body' || type === 'query'),
-						}));
+						.map(([handlerName, route]) => {
+							const argTypes = (Reflect.getMetadata(
+								'design:paramtypes',
+								controllerClass.prototype as object,
+								handlerName,
+							) ?? []) as unknown[];
+							const dtoClasses = route.args
+								.map((arg, index) =>
+									arg?.type === 'body' || arg?.type === 'query' ? argTypes[index] : undefined,
+								)
+								.filter((type): type is ZodClass => !!type && 'safeParse' in (type as object));
+							return {
+								name: `${controllerClass.name}.${String(handlerName)}`,
+								method: route.method,
+								path: `${basePath}${route.path}`.replace(/\/$/, ''),
+								rootLevel: registerOnRootPath,
+								dtoClasses,
+							};
+						});
 				});
 		}
 
@@ -199,6 +216,13 @@ describe('Custom MCP servers admin switch', () => {
 			const routes = moduleRoutes();
 			expect(routes.length).toBeGreaterThan(20);
 
+			// The DTO check runs before the handler. Let every payload pass it, so each request
+			// reaches the handler and only the gate can answer 404.
+			const dtoSpies = [...new Set(routes.flatMap(({ dtoClasses }) => dtoClasses))].map((dto) =>
+				vi.spyOn(dto, 'safeParse').mockReturnValue({ success: true, data: {} } as never),
+			);
+			expect(dtoSpies.length).toBeGreaterThan(10);
+
 			const params: Record<string, string> = {
 				projectId: project.id,
 				serverId,
@@ -206,15 +230,23 @@ describe('Custom MCP servers admin switch', () => {
 				toolId: uuidv7(),
 				userId: ownerUser.id,
 			};
+			// A service can also answer 404, so the gate itself must say no to each request.
+			const gateSpy = vi.spyOn(Container.get(CustomMcpServersGate), 'isEnabled');
 			const open: string[] = [];
 			for (const route of routes) {
+				gateSpy.mockClear();
 				const path = route.path.replace(/:(\w+)/g, (_, name: string) => params[name]);
 				const agent = route.rootLevel ? server.restlessAgent : owner;
 				const response = await agent[route.method](path).send({});
-				// The DTO check runs before the handler, so an empty payload can stop there with 400.
-				const closed = response.status === 404 || (route.validatesInput && response.status === 400);
-				if (!closed) open.push(`${route.name} ${response.status}`);
+				const answers = await Promise.all(
+					gateSpy.mock.results.map(async ({ value }) => await (value as Promise<boolean>)),
+				);
+				if (response.status !== 404 || !answers.includes(false)) {
+					open.push(`${route.name} ${response.status}`);
+				}
 			}
+			gateSpy.mockRestore();
+			dtoSpies.forEach((spy) => spy.mockRestore());
 
 			expect(open).toEqual([]);
 		});
