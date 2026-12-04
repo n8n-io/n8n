@@ -716,6 +716,99 @@ describe('McpCustomServerToolsService', () => {
 		});
 	});
 
+	describe('project scope of each tool', () => {
+		const node = {
+			name: 'Slack Post Message',
+			nodeType: 'n8n-nodes-base.slackTool',
+			nodeTypeVersion: 2,
+			nodeParameters: { channel: 'general' },
+		};
+		const server = { projectId: TEAM_PROJECT_ID, serverId: SERVER_ID };
+
+		// Each handler passes its own scope, apart from the REST decorators.
+		const cases: Array<[string, string, Record<string, unknown>, () => unknown]> = [
+			[
+				'list_custom_mcp_servers',
+				'mcpServer:list',
+				{ projectId: TEAM_PROJECT_ID },
+				() => servers.list,
+			],
+			['get_custom_mcp_server', 'mcpServer:read', server, () => servers.get],
+			[
+				'create_custom_mcp_server',
+				'mcpServer:create',
+				{ projectId: TEAM_PROJECT_ID, name: 'Sales tools' },
+				() => servers.create,
+			],
+			[
+				'update_custom_mcp_server',
+				'mcpServer:update',
+				{ ...server, name: 'Renamed' },
+				() => servers.update,
+			],
+			['delete_custom_mcp_server', 'mcpServer:delete', server, () => servers.delete],
+			[
+				'list_custom_mcp_server_tool_candidates',
+				'mcpServer:update',
+				server,
+				() => serverTools.findCandidates,
+			],
+			[
+				'add_custom_mcp_server_workflow_tools',
+				'mcpServer:update',
+				{ ...server, workflowIds: ['wf-1'] },
+				() => serverTools.addWorkflowTools,
+			],
+			[
+				'add_custom_mcp_server_agent_tool',
+				'mcpServer:update',
+				{ ...server, agentId: 'agent-1' },
+				() => serverTools.addAgentTool,
+			],
+			[
+				'add_custom_mcp_server_node_tool',
+				'mcpServer:update',
+				{ ...server, node },
+				() => serverTools.addNodeTool,
+			],
+			[
+				'update_custom_mcp_server_tool',
+				'mcpServer:update',
+				{ ...server, toolId: TOOL_ID, toolName: 'renamed' },
+				() => serverTools.updateTool,
+			],
+			[
+				'remove_custom_mcp_server_tool',
+				'mcpServer:update',
+				{ ...server, toolId: TOOL_ID },
+				() => serverTools.removeTool,
+			],
+		];
+
+		it('covers every registered tool', () => {
+			expect(new Set(cases.map(([name]) => name))).toEqual(CUSTOM_MCP_SERVER_TOOLS);
+		});
+
+		it.each(cases)('%s checks %s', async (name, scope, input) => {
+			await callTool(name, input);
+
+			expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, TEAM_PROJECT_ID, [scope]);
+		});
+
+		it.each(cases)(
+			'%s refuses a user without the scope',
+			async (name, _scope, input, moduleCall) => {
+				projectScopeService.hasScopes.mockResolvedValue(false);
+
+				const result = await callTool(name, input);
+
+				expect(result.isError).toBe(true);
+				expect(result.structuredContent).toMatchObject({ ok: false });
+				expect(moduleCall()).not.toHaveBeenCalled();
+			},
+		);
+	});
+
 	it('refuses calls when the feature flag turns off before execution', async () => {
 		flagGate.assertEnabled.mockRejectedValue(new NotFoundError('Not found'));
 

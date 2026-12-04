@@ -43,10 +43,12 @@ const SUB_WORKFLOW_TRIGGER: INode = {
 
 let owner: User;
 let viewer: User;
+let chatUser: User;
 let outsider: User;
 let teamProject: Project;
 let ownerKey: string;
 let viewerKey: string;
+let chatUserKey: string;
 let outsiderKey: string;
 
 function setFlag(on: boolean) {
@@ -93,10 +95,13 @@ beforeAll(async () => {
 	outsider = await createMember();
 	teamProject = await createTeamProject('Sales', owner);
 	await linkUserToProject(viewer, teamProject, 'project:viewer');
+	chatUser = await createMember();
+	await linkUserToProject(chatUser, teamProject, 'project:chatUser');
 
 	const apiKeys = Container.get(McpServerApiKeyService);
 	ownerKey = (await apiKeys.createMcpServerApiKey(owner)).apiKey;
 	viewerKey = (await apiKeys.createMcpServerApiKey(viewer)).apiKey;
+	chatUserKey = (await apiKeys.createMcpServerApiKey(chatUser)).apiKey;
 	outsiderKey = (await apiKeys.createMcpServerApiKey(outsider)).apiKey;
 });
 
@@ -377,6 +382,75 @@ describe('n8n MCP tools for custom MCP servers', () => {
 				projectType: 'personal',
 			});
 		});
+	});
+
+	it('refuses tool changes on a team server to viewers and chat users', async () => {
+		const workflow = await createActiveWorkflow(
+			{
+				name: 'Pipeline Summary',
+				nodes: [SUB_WORKFLOW_TRIGGER],
+				connections: {},
+				settings: { callerPolicy: 'workflowsFromSameOwner' },
+			},
+			teamProject,
+		);
+		const { serverId, toolId } = await withMcpClient(ownerKey, async (client) => {
+			const created = parseResult(
+				await client.callTool({
+					name: 'create_custom_mcp_server',
+					arguments: { projectId: teamProject.id, name: 'Team Server' },
+				}),
+			);
+			const id = (created.data.server as { id: string }).id;
+			const added = parseResult(
+				await client.callTool({
+					name: 'add_custom_mcp_server_workflow_tools',
+					arguments: { projectId: teamProject.id, serverId: id, workflowIds: [workflow.id] },
+				}),
+			);
+			expect(added.isError).toBe(false);
+			const [tool] = added.data.tools as Array<{ id: string }>;
+			return { serverId: id, toolId: tool.id };
+		});
+		const server = { projectId: teamProject.id, serverId };
+		const calls = [
+			{
+				name: 'add_custom_mcp_server_workflow_tools',
+				arguments: { ...server, workflowIds: [workflow.id] },
+			},
+			{ name: 'add_custom_mcp_server_agent_tool', arguments: { ...server, agentId: 'agent-1' } },
+			{
+				name: 'add_custom_mcp_server_node_tool',
+				arguments: {
+					...server,
+					node: {
+						name: 'Date Time',
+						nodeType: 'n8n-nodes-base.dateTimeTool',
+						nodeTypeVersion: 2,
+						nodeParameters: {},
+					},
+				},
+			},
+			{
+				name: 'update_custom_mcp_server_tool',
+				arguments: { ...server, toolId, toolName: 'renamed' },
+			},
+			{ name: 'remove_custom_mcp_server_tool', arguments: { ...server, toolId } },
+		];
+
+		for (const apiKey of [viewerKey, chatUserKey]) {
+			await withMcpClient(apiKey, async (client) => {
+				for (const call of calls) {
+					const result = parseResult(await client.callTool(call));
+					expect(result.isError, call.name).toBe(true);
+					expect(result.data.error, call.name).toContain('You do not have permission');
+				}
+			});
+		}
+
+		const tools = await findMcpServerTools(serverId);
+		expect(tools).toHaveLength(1);
+		expect(tools[0]).toMatchObject({ id: toolId, toolName: 'pipeline_summary' });
 	});
 
 	it('includes custom MCP server scopes in OAuth discovery metadata only when the flag is on', async () => {
