@@ -1,0 +1,148 @@
+import { mock } from 'vitest-mock-extended';
+
+import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/knowledge-availability.service';
+import type { AgentFile, KnowledgeFile } from '../../entities';
+import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
+import type { KnowledgeFileRepository } from '../../repositories/knowledge-file.repository';
+import { KnowledgeOwnFileSourceService } from '../own-file-source.service';
+import { toAgentFileDto } from '../storage-naming';
+
+const agentId = 'agent-1';
+const createdAt = new Date('2024-02-01T00:00:00.000Z');
+
+const agentFile = {
+	id: 'file-1',
+	agentId,
+	fileName: 'notes.txt',
+	mimeType: 'text/plain',
+	fileSizeBytes: 10,
+	storedAt: 'fs',
+	storageKey: `agents/${agentId}/knowledge-files/file-1/content`,
+	createdAt,
+	updatedAt: createdAt,
+} as AgentFile;
+
+const collectionFile = {
+	id: 'file-2',
+	knowledgeCollectionId: 'collection-1',
+	name: 'policy.txt',
+	description: null,
+	storedAt: 'db',
+	storageKey: 'binary-key',
+	mimeType: 'text/plain',
+	fileSizeBytes: 20,
+	createdById: null,
+	createdAt,
+	updatedAt: createdAt,
+} as KnowledgeFile;
+
+const collectionFileAsOwnFile = {
+	id: 'file-2',
+	agentId,
+	fileName: 'policy.txt',
+	mimeType: 'text/plain',
+	fileSizeBytes: 20,
+	storedAt: 'db',
+	storageKey: 'binary-key',
+	createdAt,
+};
+
+function makeService(collectionsEnabled: boolean) {
+	const agentFileRepository = mock<KnowledgeFileRepository>();
+	const collectionFileRepository = mock<KnowledgeCollectionFileRepository>();
+	const service = new KnowledgeOwnFileSourceService(
+		makeKnowledgeAvailabilityService({ collectionsFlag: collectionsEnabled }),
+		agentFileRepository,
+		collectionFileRepository,
+	);
+
+	return { service, agentFileRepository, collectionFileRepository };
+}
+
+describe('KnowledgeOwnFileSourceService', () => {
+	describe('with collections off', () => {
+		it('reads agent_files and never the private collection', async () => {
+			const { service, agentFileRepository, collectionFileRepository } = makeService(false);
+			agentFileRepository.findByAgentId.mockResolvedValue([agentFile]);
+			agentFileRepository.hasFilesForAgent.mockResolvedValue(true);
+			agentFileRepository.findByIdAndAgentId.mockResolvedValue(agentFile);
+			agentFileRepository.getKnowledgeTotalsByAgentIds.mockResolvedValue(
+				new Map([[agentId, { fileCount: 1, totalBytes: 10 }]]),
+			);
+
+			await expect(service.list(agentId)).resolves.toEqual([agentFile]);
+			await expect(service.hasFiles(agentId)).resolves.toBe(true);
+			await expect(service.findById(agentId, 'file-1')).resolves.toBe(agentFile);
+			await service.deleteById(agentId, 'file-1');
+			await expect(service.getTotals(agentId)).resolves.toEqual({ fileCount: 1, totalBytes: 10 });
+
+			expect(agentFileRepository.findByIdAndAgentId).toHaveBeenCalledWith('file-1', agentId, {});
+			expect(agentFileRepository.deleteByIdAndAgentId).toHaveBeenCalledWith('file-1', agentId, {});
+			expect(agentFileRepository.getKnowledgeTotalsByAgentIds).toHaveBeenCalledWith([agentId], {});
+			expect(collectionFileRepository.findByAgentId).not.toHaveBeenCalled();
+			expect(collectionFileRepository.hasFilesByAgentId).not.toHaveBeenCalled();
+			expect(collectionFileRepository.findByIdAndAgentId).not.toHaveBeenCalled();
+			expect(collectionFileRepository.deleteByIdAndAgentId).not.toHaveBeenCalled();
+			expect(collectionFileRepository.getTotalsByAgentIds).not.toHaveBeenCalled();
+		});
+
+		it('reports zeros for an agent without files', async () => {
+			const { service, agentFileRepository } = makeService(false);
+			agentFileRepository.getKnowledgeTotalsByAgentIds.mockResolvedValue(new Map());
+
+			await expect(service.getTotals(agentId)).resolves.toEqual({ fileCount: 0, totalBytes: 0 });
+		});
+	});
+
+	describe('with collections on', () => {
+		it('reads the private collection as own files and never agent_files', async () => {
+			const { service, agentFileRepository, collectionFileRepository } = makeService(true);
+			collectionFileRepository.findByAgentId.mockResolvedValue([collectionFile]);
+			collectionFileRepository.hasFilesByAgentId.mockResolvedValue(true);
+			collectionFileRepository.findByIdAndAgentId.mockResolvedValue(collectionFile);
+			collectionFileRepository.getTotalsByAgentIds.mockResolvedValue(
+				new Map([[agentId, { fileCount: 1, totalBytes: 20 }]]),
+			);
+
+			await expect(service.list(agentId)).resolves.toEqual([collectionFileAsOwnFile]);
+			await expect(service.hasFiles(agentId)).resolves.toBe(true);
+			await expect(service.findById(agentId, 'file-2')).resolves.toEqual(collectionFileAsOwnFile);
+			await service.deleteById(agentId, 'file-2');
+			await expect(service.getTotalsByAgentIds([agentId])).resolves.toEqual(
+				new Map([[agentId, { fileCount: 1, totalBytes: 20 }]]),
+			);
+
+			expect(collectionFileRepository.findByIdAndAgentId).toHaveBeenCalledWith(
+				{ fileId: 'file-2', agentId },
+				{},
+			);
+			expect(collectionFileRepository.deleteByIdAndAgentId).toHaveBeenCalledWith(
+				{ fileId: 'file-2', agentId },
+				{},
+			);
+			expect(agentFileRepository.findByAgentId).not.toHaveBeenCalled();
+			expect(agentFileRepository.hasFilesForAgent).not.toHaveBeenCalled();
+			expect(agentFileRepository.findByIdAndAgentId).not.toHaveBeenCalled();
+			expect(agentFileRepository.deleteByIdAndAgentId).not.toHaveBeenCalled();
+			expect(agentFileRepository.getKnowledgeTotalsByAgentIds).not.toHaveBeenCalled();
+		});
+
+		it('answers null for a file that is not in the private collection', async () => {
+			const { service, collectionFileRepository } = makeService(true);
+			collectionFileRepository.findByIdAndAgentId.mockResolvedValue(null);
+
+			await expect(service.findById(agentId, 'missing')).resolves.toBeNull();
+		});
+
+		it('maps a file of the private collection to the same DTO shape as an agent file', () => {
+			expect(toAgentFileDto(collectionFileAsOwnFile)).toEqual({
+				id: 'file-2',
+				agentId,
+				fileName: 'policy.txt',
+				mimeType: 'text/plain',
+				fileSizeBytes: 20,
+				createdAt: createdAt.toISOString(),
+			});
+		});
+	});
+});
