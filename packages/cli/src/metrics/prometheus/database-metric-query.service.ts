@@ -8,7 +8,7 @@ import {
 	type WorkflowPublicationOutboxStatus,
 	WorkflowRepository,
 } from '@n8n/db';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 
 import { CachedMetricQueryFactory } from './cached-metric-query';
 
@@ -101,6 +101,20 @@ export class DatabaseMetricQueryService {
 				const takenAtMs = Date.now();
 				const { rows, oldestOccurredAt } = await this.executionLedger.getBacklogStats();
 				return { rows, oldestMs: oldestOccurredAt?.getTime() ?? null, takenAtMs };
+			},
+		});
+	}
+
+	/** Call only while `ExecutionLedger.isEnabled`, that is once the module bound its writer. */
+	executionLedgerParkedRows(ttlMs: number) {
+		return this.cachedQueries.create<Record<string, number>>({
+			cacheKey: 'metrics:execution-ledger:parked-rows:v1',
+			ttlMs,
+			query: async () => {
+				const { ExecutionLedgerParkedStatsService } = await import(
+					'@n8n/backend-module-execution-ledger'
+				);
+				return await Container.get(ExecutionLedgerParkedStatsService).getParkedRowCounts();
 			},
 		});
 	}
