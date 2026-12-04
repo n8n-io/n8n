@@ -31,6 +31,7 @@ import isEqual from 'lodash/isEqual';
 import { Credentials, ErrorReporter, InstanceSettings } from 'n8n-core';
 import type { AutoPublishMode, INode } from 'n8n-workflow';
 import {
+	EXECUTE_WORKFLOW_NODE_TYPE,
 	shouldAutoPublishWorkflow,
 	jsonParse,
 	pickVersionedSettings,
@@ -853,7 +854,7 @@ export class SourceControlImportService {
 		// Due to SQLite concurrency issues, we cannot save all workflows at once
 		// as project creation might cause constraint issues.
 		// We must iterate over the array and run the whole process workflow by workflow
-		for (const { candidate, importedWorkflow, index } of orderedCandidates) {
+		for (const { candidate, index } of orderedCandidates) {
 			importWorkflowsResult[index] = await this.importSingleWorkflowFromFile(
 				candidate,
 				userId,
@@ -861,7 +862,6 @@ export class SourceControlImportService {
 				existingWorkflows,
 				existingFolderIds,
 				personalProject,
-				importedWorkflow,
 			);
 		}
 
@@ -873,47 +873,45 @@ export class SourceControlImportService {
 	private async orderCandidatesForImport(
 		candidates: SourceControlledFile[],
 		autoPublish: AutoPublishMode,
-	): Promise<
-		Array<{
-			candidate: SourceControlledFile;
-			importedWorkflow?: IWorkflowToImport;
-			index: number;
-		}>
-	> {
+	): Promise<Array<{ candidate: SourceControlledFile; index: number }>> {
 		if (autoPublish === 'none' || candidates.length <= 1) {
 			return candidates.map((candidate, index) => ({ candidate, index }));
 		}
 
-		const parsedCandidates: Array<{
+		// Keep only the workflow id and Execute Sub-workflow nodes to bound memory before the import loop.
+		const sortableCandidates: Array<{
 			candidate: SourceControlledFile;
-			importedWorkflow: IWorkflowToImport;
 			index: number;
+			id: string;
+			nodes: INode[];
 		}> = [];
 
 		for (const [index, candidate] of candidates.entries()) {
 			const importedWorkflow = await this.parseWorkflowFromFile(candidate.file);
-			parsedCandidates.push({ candidate, importedWorkflow, index });
+			sortableCandidates.push({
+				candidate,
+				index,
+				id: importedWorkflow?.id || candidate.id,
+				nodes: Array.isArray(importedWorkflow?.nodes)
+					? importedWorkflow.nodes.filter((node) => node?.type === EXECUTE_WORKFLOW_NODE_TYPE)
+					: [],
+			});
 		}
 
 		// Sort sub-workflows before callers so each workflow publishes after its dependencies.
-		const { ordered, cyclic } = sortSubWorkflowsFirst(
-			parsedCandidates,
-			({ candidate, importedWorkflow }) => ({
-				id: importedWorkflow?.id || candidate.id,
-				nodes: Array.isArray(importedWorkflow?.nodes) ? importedWorkflow.nodes : [],
-			}),
-		);
+		const { ordered, cyclic } = sortSubWorkflowsFirst(sortableCandidates, ({ id, nodes }) => ({
+			id,
+			nodes,
+		}));
 
 		if (cyclic.length > 0) {
-			const unorderedIds = cyclic
-				.map(({ candidate, importedWorkflow }) => importedWorkflow?.id || candidate.id)
-				.join(', ');
+			const unorderedIds = cyclic.map(({ id }) => id).join(', ');
 			this.logger.warn(
 				`Could not order pulled workflows: [${unorderedIds}] are in or depend on a circular sub-workflow reference. Importing them last in original order.`,
 			);
 		}
 
-		return ordered;
+		return ordered.map(({ candidate, index }) => ({ candidate, index }));
 	}
 
 	private async importSingleWorkflowFromFile(
@@ -923,11 +921,10 @@ export class SourceControlImportService {
 		existingWorkflows: WorkflowEntity[],
 		existingFolderIds: string[],
 		personalProject: Project,
-		parsedWorkflow?: IWorkflowToImport,
 	): Promise<WorkflowImportResult | undefined> {
 		this.logger.debug(`Importing workflow file ${candidate.file}`);
 
-		const importedWorkflow = parsedWorkflow ?? (await this.parseWorkflowFromFile(candidate.file));
+		const importedWorkflow = await this.parseWorkflowFromFile(candidate.file);
 
 		importedWorkflow.nodeGroups ??= [];
 

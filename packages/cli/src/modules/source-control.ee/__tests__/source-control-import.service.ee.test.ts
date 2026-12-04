@@ -1351,9 +1351,11 @@ describe('SourceControlImportService', () => {
 				});
 
 				workflowRepository.findByIds.mockResolvedValue([existingWorkflow1, existingWorkflow2]);
-				fsReadFile
-					.mockResolvedValueOnce(JSON.stringify(mockWorkflowData1))
-					.mockResolvedValueOnce(JSON.stringify(mockWorkflowData2));
+				const filesByPath: Record<string, unknown> = {
+					[mockWorkflowFile1]: mockWorkflowData1,
+					[mockWorkflowFile2]: mockWorkflowData2,
+				};
+				fsReadFile.mockImplementation(async (file) => JSON.stringify(filesByPath[file as string]));
 
 				const candidates = [
 					mock<SourceControlledFile>({ file: mockWorkflowFile1, id: 'workflow1' }),
@@ -1623,11 +1625,19 @@ describe('SourceControlImportService', () => {
 					versionId: 'v-parent',
 					nodes: [
 						{
+							id: 'noop-parent',
+							name: 'NoOp',
+							type: 'n8n-nodes-base.noOp',
+							typeVersion: 1,
+							position: [0, 0],
+							parameters: {},
+						},
+						{
 							id: 'call-child',
 							name: 'Call Child',
 							type: 'n8n-nodes-base.executeWorkflow',
 							typeVersion: 1.2,
-							position: [0, 0],
+							position: [200, 0],
 							parameters: {
 								source: 'database',
 								workflowId: { __rl: true, mode: 'id', value: 'wf-child' },
@@ -1647,9 +1657,11 @@ describe('SourceControlImportService', () => {
 				};
 
 				workflowRepository.findByIds.mockResolvedValue([]);
-				fsReadFile
-					.mockResolvedValueOnce(JSON.stringify(parent))
-					.mockResolvedValueOnce(JSON.stringify(child));
+				const filesByPath: Record<string, unknown> = {
+					'/mock/parent.json': parent,
+					'/mock/child.json': child,
+				};
+				fsReadFile.mockImplementation(async (file) => JSON.stringify(filesByPath[file as string]));
 				workflowService.activateWorkflowFromSourceControlPull
 					.mockRejectedValueOnce(
 						new WorkflowPublishBlockedError({
@@ -1666,6 +1678,19 @@ describe('SourceControlImportService', () => {
 
 				const result = await service.importWorkflowFromWorkFolder(candidates, mockUserId, 'all');
 
+				expect(fsReadFile.mock.calls.map(([file]) => file)).toEqual([
+					'/mock/parent.json',
+					'/mock/child.json',
+					'/mock/child.json',
+					'/mock/parent.json',
+				]);
+				expect(workflowRepository.upsertImportedContent).toHaveBeenCalledWith(
+					expect.objectContaining({
+						id: 'wf-parent',
+						nodes: parent.nodes,
+					}),
+					expect.anything(),
+				);
 				expect(result).toEqual([
 					{
 						id: 'wf-parent',
@@ -1698,47 +1723,41 @@ describe('SourceControlImportService', () => {
 				});
 
 				workflowRepository.findByIds.mockResolvedValue([]);
-				fsReadFile
-					.mockResolvedValueOnce(
-						JSON.stringify({
-							id: 'wf-parent',
-							name: 'Parent',
-							versionId: 'v1',
-							nodes: [callNode('wf-child')],
-							connections: {},
-							parentFolderId: null,
-						}),
-					)
-					.mockResolvedValueOnce(
-						JSON.stringify({
-							id: 'wf-cycle-a',
-							name: 'Cycle A',
-							versionId: 'v1',
-							nodes: [callNode('wf-cycle-b')],
-							connections: {},
-							parentFolderId: null,
-						}),
-					)
-					.mockResolvedValueOnce(
-						JSON.stringify({
-							id: 'wf-cycle-b',
-							name: 'Cycle B',
-							versionId: 'v1',
-							nodes: [callNode('wf-cycle-a')],
-							connections: {},
-							parentFolderId: null,
-						}),
-					)
-					.mockResolvedValueOnce(
-						JSON.stringify({
-							id: 'wf-child',
-							name: 'Child',
-							versionId: 'v1',
-							nodes: [],
-							connections: {},
-							parentFolderId: null,
-						}),
-					);
+				const filesByPath: Record<string, unknown> = {
+					'/mock/wf-parent.json': {
+						id: 'wf-parent',
+						name: 'Parent',
+						versionId: 'v1',
+						nodes: [callNode('wf-child')],
+						connections: {},
+						parentFolderId: null,
+					},
+					'/mock/wf-cycle-a.json': {
+						id: 'wf-cycle-a',
+						name: 'Cycle A',
+						versionId: 'v1',
+						nodes: [callNode('wf-cycle-b')],
+						connections: {},
+						parentFolderId: null,
+					},
+					'/mock/wf-cycle-b.json': {
+						id: 'wf-cycle-b',
+						name: 'Cycle B',
+						versionId: 'v1',
+						nodes: [callNode('wf-cycle-a')],
+						connections: {},
+						parentFolderId: null,
+					},
+					'/mock/wf-child.json': {
+						id: 'wf-child',
+						name: 'Child',
+						versionId: 'v1',
+						nodes: [],
+						connections: {},
+						parentFolderId: null,
+					},
+				};
+				fsReadFile.mockImplementation(async (file) => JSON.stringify(filesByPath[file as string]));
 
 				const candidates = [
 					mock<SourceControlledFile>({ file: '/mock/wf-parent.json', id: 'wf-parent' }),
