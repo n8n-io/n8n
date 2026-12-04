@@ -153,6 +153,20 @@ export class ExecutionLimitAssignmentService {
 		return announce;
 	}
 
+	/** Gives a new team project the policy of the `newProjects` scope, if one is set. */
+	async assignPolicyToNewProject(projectId: string): Promise<void> {
+		if ((await this.assignmentRepository.findScopePolicyId('newProjects', {})) === null) return;
+
+		await this.writer.commit(null, undefined, async (ctx) => {
+			const policyId = await this.assignmentRepository.findScopePolicyId('newProjects', ctx);
+			if (policyId === null) return unaudited(undefined);
+
+			await this.assignmentRepository.assignSharedPolicyToProjects(policyId, [projectId], ctx);
+
+			return unaudited(undefined);
+		});
+	}
+
 	// Use the returned id: Postgres accepts a uuid in any case and returns it in lower case.
 	private async getPolicyIdOrFail(policyId: string, ctx: OperationContext): Promise<string> {
 		const policy = await this.policyRepository.findSharedPolicy(policyId, ctx);

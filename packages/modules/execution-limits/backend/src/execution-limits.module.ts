@@ -1,3 +1,4 @@
+import { LicenseState } from '@n8n/backend-common';
 import { ProjectMutationHooksProxy } from '@n8n/backend-services';
 import type { ModuleInterface } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
@@ -34,6 +35,14 @@ export class ExecutionLimitsModule implements ModuleInterface {
 					loginId,
 					ctx,
 				);
+			},
+			// The licence can change while n8n runs, so check it on each call.
+			afterTeamProjectCreated: async (projectId) => {
+				if (!Container.get(LicenseState).isExecutionLimitsLicensed()) return;
+				const { ExecutionLimitAssignmentService } = await import(
+					'./execution-limit-assignment.service.js'
+				);
+				await Container.get(ExecutionLimitAssignmentService).assignPolicyToNewProject(projectId);
 			},
 		});
 

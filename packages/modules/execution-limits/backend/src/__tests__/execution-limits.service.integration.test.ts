@@ -1072,6 +1072,90 @@ describe('ExecutionLimitsService', () => {
 		});
 	});
 
+	describe('new project policy', () => {
+		const settingsRow = async () =>
+			await Container.get(SettingsRepository).findByKey('features.executionLimits');
+
+		it('gives a new team project the newProjects policy and reloads the limits in memory', async () => {
+			const project = await createTeamProject();
+			const policyId = await insertPolicy({ maxExecutions: 10 });
+			await assignPolicyToScope(policyId, 'newProjects');
+
+			await assignmentService.assignPolicyToNewProject(project.id);
+
+			expect(await policyIdsOf(project.id)).toEqual([policyId]);
+			expect(service.getApplicableLimits(project.id)?.project?.maxExecutions).toBe(10);
+			expect(events).toEqual([]);
+			expect(await readAuditRows()).toEqual([]);
+		});
+
+		it('assigns no policy and takes no settings lock when newProjects has no policy', async () => {
+			const project = await createTeamProject();
+			await assignPolicyToScope(await insertPolicy(), 'personalProjects');
+
+			await assignmentService.assignPolicyToNewProject(project.id);
+
+			expect(await policyIdsOf(project.id)).toEqual([]);
+			// The lock creates the settings row, so no row means no lock.
+			expect(await settingsRow()).toBeNull();
+		});
+
+		it('keeps the policy of a project when newProjects changes later', async () => {
+			const [first, second] = [await insertPolicy(), await insertPolicy()];
+			await assignmentService.assignPolicyToScope(first, 'newProjects', USER_ID);
+			const early = await createTeamProject();
+			await assignmentService.assignPolicyToNewProject(early.id);
+
+			await assignmentService.assignPolicyToScope(second, 'newProjects', USER_ID);
+			const middle = await createTeamProject();
+			await assignmentService.assignPolicyToNewProject(middle.id);
+
+			await assignmentService.unassignPolicyFromScope('newProjects', USER_ID);
+			const late = await createTeamProject();
+			await assignmentService.assignPolicyToNewProject(late.id);
+
+			expect(await policyIdsOf(early.id)).toEqual([first]);
+			expect(await policyIdsOf(middle.id)).toEqual([second]);
+			expect(await policyIdsOf(late.id)).toEqual([]);
+		});
+
+		it('assigns no policy after the newProjects policy is deleted', async () => {
+			const project = await createTeamProject();
+			const policyId = await insertPolicy();
+			await assignPolicyToScope(policyId, 'newProjects');
+			await policyService.deletePolicy(policyId, USER_ID);
+
+			await assignmentService.assignPolicyToNewProject(project.id);
+
+			expect(await policyIdsOf(project.id)).toEqual([]);
+		});
+
+		it('assigns no policy when the newProjects policy is removed before the lock', async () => {
+			const project = await createTeamProject();
+			const policyId = await insertPolicy();
+			const findSpy = vi
+				.spyOn(assignments(), 'findScopePolicyId')
+				.mockResolvedValueOnce(policyId)
+				.mockResolvedValueOnce(null);
+
+			try {
+				await expect(
+					assignmentService.assignPolicyToNewProject(project.id),
+				).resolves.toBeUndefined();
+			} finally {
+				findSpy.mockRestore();
+			}
+
+			expect(await policyIdsOf(project.id)).toEqual([]);
+		});
+
+		it('rejects a project that does not exist', async () => {
+			await assignPolicyToScope(await insertPolicy(), 'newProjects');
+
+			await expect(assignmentService.assignPolicyToNewProject('unknown-project')).rejects.toThrow();
+		});
+	});
+
 	describe('instance usage', () => {
 		// A fixed clock keeps the inserted day and the queried period in the same period.
 		const NOW = new Date('2026-11-18T12:00:00.000Z');
