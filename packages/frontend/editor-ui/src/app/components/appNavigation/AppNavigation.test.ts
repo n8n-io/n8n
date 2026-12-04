@@ -225,6 +225,23 @@ describe('AppNavigation', () => {
 		expect(getByTestId('app-nav-project')).toHaveAttribute('aria-current', 'page');
 	});
 
+	it('shows the filled version of an n8n icon on the active project', async () => {
+		const project = railItems[1];
+		const icon = project.icon;
+		project.icon = { type: 'icon', value: 'brand:home' };
+		try {
+			const { getAllByTestId } = setup({ collapsed: false });
+			const icons = () => getAllByTestId('rail-icon').map((rail) => rail.dataset.icon);
+
+			expect(icons()).toEqual(['house-filled', 'brand:home']);
+
+			activeItemId.value = 'project:p1';
+			await waitFor(() => expect(icons()).toEqual(['house', 'brand:home:filled']));
+		} finally {
+			project.icon = icon;
+		}
+	});
+
 	it('shows Insights above the account menu only when the user can open it', async () => {
 		const hidden = setup({ collapsed: true });
 		expect(hidden.queryByTestId('app-nav-insights')).not.toBeInTheDocument();

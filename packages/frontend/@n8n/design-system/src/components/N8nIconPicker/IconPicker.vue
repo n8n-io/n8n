@@ -6,6 +6,7 @@ import { useI18n } from '../../composables/useI18n';
 import { useScrollEdges } from '../../composables/useScrollEdges';
 import N8nButton from '../N8nButton';
 import N8nIcon from '../N8nIcon';
+import { BRAND_ICON_PREFIX, isBrandIcon } from '../N8nIcon/brandIcons';
 import type { IconName } from '../N8nIcon/icons';
 import N8nIconButton from '../N8nIconButton';
 import N8nInput from '../N8nInput';
@@ -92,6 +93,8 @@ const props = withDefaults(defineProps<Props>(), {
 const model = defineModel<IconOrEmoji>();
 
 const lucideData = ref<Record<string, LucideIconMeta> | null>(null);
+/** The n8n brand icons, in their outline form */
+const brandIconNames = ref<string[]>([]);
 const rawEmojiSections = ref<EmojiSection[]>([]);
 const iconsLoaded = ref(false);
 const iconsLoading = ref(false);
@@ -130,8 +133,12 @@ async function loadIconData() {
 	if (iconsLoaded.value || iconsLoading.value) return;
 	iconsLoading.value = true;
 	try {
-		const module = await import('./lucideIconData');
+		const [module, brandModule] = await Promise.all([
+			import('./lucideIconData'),
+			import('../N8nIcon/brand-picker-icons'),
+		]);
 		lucideData.value = module.lucideIcons;
+		brandIconNames.value = brandModule.brandIconNames;
 		iconsLoaded.value = true;
 	} finally {
 		iconsLoading.value = false;
@@ -184,11 +191,32 @@ const { filteredIcons, filteredIconSections, filteredEmojiSections } = useIconPi
 );
 
 const isSearching = computed(() => searchQuery.value.trim().length > 0);
-const iconRows = computed<IconPickerVirtualRow[]>(() =>
-	isSearching.value
-		? buildIconSearchRows(filteredIcons.value)
-		: buildIconBrowseRows(filteredIconSections.value),
+/** The n8n icons as search and section entries */
+const brandIconEntries = computed<Array<[string, LucideIconMeta]>>(() =>
+	brandIconNames.value.map((name) => [
+		name,
+		{ keywords: name.slice(BRAND_ICON_PREFIX.length).split('-'), categories: [] },
+	]),
 );
+
+const matchingBrandIcons = computed(() => {
+	const tokens = searchQuery.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+	return brandIconEntries.value.filter(([, meta]) =>
+		tokens.every((token) => meta.keywords.some((keyword) => keyword.includes(token))),
+	);
+});
+
+// The n8n icons come first: they match the rest of the product.
+const iconRows = computed<IconPickerVirtualRow[]>(() => {
+	if (isSearching.value) {
+		return buildIconSearchRows([...matchingBrandIcons.value, ...filteredIcons.value]);
+	}
+	const brandSection =
+		!selectedCategory.value && brandIconEntries.value.length > 0
+			? [{ key: 'n8n', labelKey: 'iconPicker.iconSection.n8n', icons: brandIconEntries.value }]
+			: [];
+	return buildIconBrowseRows([...brandSection, ...filteredIconSections.value]);
+});
 const emojiRows = computed<IconPickerVirtualRow[]>(() =>
 	buildEmojiRows(filteredEmojiSections.value),
 );
@@ -636,7 +664,8 @@ function handlePickerKeyup(event: KeyboardEvent) {
 									@blur="hideItemTooltip"
 									@click="selectIcon({ type: 'icon', value: name, color: selectedColor })"
 								>
-									<N8nIcon :icon="name" :size="20" />
+									<!-- The n8n icons are drawn for 16px, so they stay crisp at that size. -->
+									<N8nIcon :icon="name" :size="isBrandIcon(name) ? 16 : 20" />
 								</N8nButton>
 							</div>
 						</template>

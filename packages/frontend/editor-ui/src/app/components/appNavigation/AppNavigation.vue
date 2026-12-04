@@ -15,8 +15,10 @@ import { useEventListener } from '@vueuse/core';
 import {
 	N8nIcon,
 	N8nTooltip,
+	isBrandIcon,
 	updatedIconSet,
 	useScrollEdges,
+	withBrandIconStyle,
 	type IconOrEmoji,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -189,6 +191,8 @@ const footerItems = computed(() =>
 /** The active item shows the solid twin of its icon, when the icon set has one */
 function railIcon(icon: IconOrEmoji, isActive: boolean): IconOrEmoji {
 	if (!isActive || icon.type !== 'icon') return icon;
+	// Every n8n icon from the icon picker has a filled version.
+	if (isBrandIcon(icon.value)) return { ...icon, value: withBrandIconStyle(icon.value, 'filled') };
 	const filled = `${icon.value}-filled`;
 	return filled in updatedIconSet ? { type: 'icon', value: filled } : icon;
 }
