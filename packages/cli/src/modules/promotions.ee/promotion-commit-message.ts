@@ -87,3 +87,11 @@ export function buildSelectionPromotionCommitMessage({
 	];
 	return [title, ...sections].filter(Boolean).join('\n\n');
 }
+
+/** The commit that removes a project from the default Promote repository when it gets its own. */
+export function buildProjectRemovalCommitMessage({
+	id,
+	name,
+}: { id: string; name: string }): string {
+	return `Move project ${name} to its own Promote environment\n\nProject ID: ${id}`;
+}

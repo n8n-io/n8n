@@ -36,7 +36,11 @@ import {
 } from './constants';
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { deleteTrash, isMissing, moveToTrash } from './promotion-working-directory.service';
-import { PromotionGitError, PromotionLocalGitError } from './promotions-git.error';
+import {
+	PromotionGitError,
+	PromotionLocalGitError,
+	PromotionRemoteBranchMissingError,
+} from './promotions-git.error';
 import {
 	buildHttpsGitConfig,
 	buildPromotionCaPathConfig,
@@ -251,7 +255,7 @@ export class PromotionsGitService {
 								// Bootstrap only an empty remote; otherwise the requested branch is missing.
 								const anyRefs = await git.listRemote([remoteUrl]);
 								if (anyRefs.trim()) {
-									throw new BadRequestError(`Remote branch does not exist: ${branchName}`);
+									throw new PromotionRemoteBranchMissingError(branchName);
 								}
 								// branchName is check-ref-format validated and passed without a shell.
 								await git.raw(['init', `--initial-branch=${branchName}`, nextRepositoryFolder]);
@@ -454,7 +458,7 @@ export class PromotionsGitService {
 							`refs/heads/${branchName}`,
 						]);
 						if (!branchRefs.trim()) {
-							throw new BadRequestError(`Remote branch does not exist: ${branchName}`);
+							throw new PromotionRemoteBranchMissingError(branchName);
 						}
 
 						await git.fetch(

@@ -8,3 +8,10 @@ export class PromotionGitError extends BadRequestError {}
  * It answers like a bad request, but it is not the user's fault.
  */
 export class PromotionLocalGitError extends BadRequestError {}
+
+/** The remote does not hold the branch that the operation reads. */
+export class PromotionRemoteBranchMissingError extends BadRequestError {
+	constructor(branchName: string) {
+		super(`Remote branch does not exist: ${branchName}`);
+	}
+}

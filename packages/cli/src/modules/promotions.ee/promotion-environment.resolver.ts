@@ -67,6 +67,14 @@ export class PromotionEnvironmentResolver {
 		return await this.toOperationInput(environment, direction);
 	}
 
+	/** The instance environment for a direction, or null when the instance has none. */
+	async resolveInstanceEnvironment(
+		direction: PromotionDirection,
+	): Promise<PromotionOperationInput | null> {
+		const environment = await this.environmentRepository.findInstanceEnvironment(direction);
+		return environment ? await this.toOperationInput(environment, direction) : null;
+	}
+
 	/**
 	 * The team projects with their own environment for a direction, which the instance
 	 * environment does not cover. Empty while project environments are off.
