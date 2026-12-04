@@ -273,6 +273,7 @@ describe('GlobalConfig', () => {
 			autosaveDisabled: false,
 			groupsWithTriggersEnabled: false,
 			groupsWithManyBoundariesEnabled: false,
+			leasedTriggerNodeTypes: [],
 		},
 		endpoints: {
 			metrics: {
@@ -1410,6 +1411,42 @@ describe('GlobalConfig', () => {
 
 			const globalConfig = Container.get(GlobalConfig);
 			expect(globalConfig.security.crossOriginOpenerPolicy).toEqual('same-origin-allow-popups');
+		});
+	});
+
+	describe('leased trigger node types', () => {
+		const parse = (value: string) => {
+			process.env = { N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES: value };
+			return Container.get(GlobalConfig).workflows.leasedTriggerNodeTypes;
+		};
+
+		it('should parse comma-separated entries and ignore whitespace and empty entries', () => {
+			expect(parse(' a@1 , ,b @ 1.1,')).toEqual([
+				{ nodeType: 'a', minVersion: 1 },
+				{ nodeType: 'b', minVersion: 1.1 },
+			]);
+		});
+
+		it('should split a scoped type at the last @', () => {
+			expect(parse('@scope/pkg.node@2')).toEqual([{ nodeType: '@scope/pkg.node', minVersion: 2 }]);
+		});
+
+		it('should return an empty list for a blank value', () => {
+			expect(parse('  , ')).toEqual([]);
+		});
+
+		it.each([
+			['an empty version', 'a@'],
+			['an infinite version', 'a@Infinity'],
+			['a non-numeric version', 'a@x'],
+			['a zero version', 'a@0'],
+			['a duplicate type with different spacing', 'a@1, a @2'],
+			['an empty type', '@1'],
+		])('should warn and fall back to an empty list for %s', (_, value) => {
+			expect(parse(value)).toEqual([]);
+			expect(consoleWarnMock).toHaveBeenCalledWith(
+				expect.stringContaining('N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES'),
+			);
 		});
 	});
 
