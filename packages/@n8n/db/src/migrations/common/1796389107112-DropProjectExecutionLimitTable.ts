@@ -14,7 +14,7 @@ const TABLE = 'project_execution_limit';
  * The `down` creates the table again with no rows. It does not restore the
  * deleted rows.
  */
-export class DropProjectExecutionLimitTable1796378675345 implements ReversibleMigration {
+export class DropProjectExecutionLimitTable1796389107112 implements ReversibleMigration {
 	async up({ schemaBuilder: { dropTable } }: MigrationContext) {
 		await dropTable(TABLE);
 	}
