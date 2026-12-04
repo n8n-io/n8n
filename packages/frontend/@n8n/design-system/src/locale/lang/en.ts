@@ -175,7 +175,7 @@ export default {
 	'iconPicker.colorPicker.orange': 'Orange',
 	'iconPicker.colorPicker.green': 'Green',
 	'iconPicker.colorPicker.darkGreen': 'Dark Green',
-	'iconPicker.colorPicker.gray': 'Gray',
+	'iconPicker.colorPicker.default': 'Default',
 	'iconPicker.category.all': 'All',
 	'iconPicker.iconSection.n8n': 'n8n icons',
 	'iconPicker.iconSection.accessibility': 'Accessibility',

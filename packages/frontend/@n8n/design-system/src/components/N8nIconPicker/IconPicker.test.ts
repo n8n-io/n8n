@@ -572,6 +572,35 @@ describe('IconPicker', () => {
 		expect(emittedValue.color).toBe('--node--icon--color--blue');
 	});
 
+	it('clears the icon color with the default swatch', async () => {
+		const { getByTestId, emitted, findAllByTestId } = render(IconPicker, {
+			props: {
+				modelValue: { type: 'icon', value: 'smile', color: '--node--icon--color--blue' },
+				buttonTooltip: 'Select an icon',
+				showColorPicker: true,
+			},
+			global: {
+				plugins: [router],
+				components,
+				stubs: ['N8nIcon', 'N8nButton'],
+			},
+		});
+
+		await fireEvent.click(getByTestId('icon-picker-button'));
+		await fireEvent.click(getByTestId('icon-color-picker-trigger'));
+		expect(getByTestId('icon-color-blue')).toHaveAttribute('aria-checked', 'true');
+
+		await fireEvent.click(getByTestId('icon-color-default'));
+		const icons = await findAllByTestId('icon-picker-icon');
+		await fireEvent.click(icons[0]);
+
+		const emittedValue = (emitted()['update:modelValue'] as unknown[][])[0][0] as Record<
+			string,
+			unknown
+		>;
+		expect(emittedValue.color).toBeUndefined();
+	});
+
 	it('does not render the color picker by default', async () => {
 		const { getByTestId, queryByTestId, findAllByTestId } = render(IconPicker, {
 			props: {
