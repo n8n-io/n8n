@@ -51,32 +51,70 @@ describe('useExecutionHelpers()', () => {
 		);
 
 		it('use `createdAt` if `startedAt` is null', async () => {
-			const date = new Date('2025-01-01T00:00:00.000Z');
-			const execution = mock<ExecutionSummary>({
-				id: '1',
-				startedAt: null,
-				createdAt: date,
-				stoppedAt: date,
-				status: 'error',
-			});
-			const { getUIDetails } = useExecutionHelpers();
-			const uiDetails = getUIDetails(execution);
+			const originalTz = process.env.TZ;
+			process.env.TZ = 'UTC';
+			try {
+				const date = new Date('2025-01-01T00:00:00.000Z');
+				const execution = mock<ExecutionSummary>({
+					id: '1',
+					startedAt: null,
+					createdAt: date,
+					stoppedAt: date,
+					status: 'error',
+				});
+				const { getUIDetails } = useExecutionHelpers();
+				const uiDetails = getUIDetails(execution);
 
-			expect(uiDetails.startTime).toEqual('Jan 1, 2025, 00:00:00');
+				expect(uiDetails.startTime).toEqual('Jan 1, 2025, 00:00:00 UTC');
+			} finally {
+				if (originalTz === undefined) {
+					delete process.env.TZ;
+				} else {
+					process.env.TZ = originalTz;
+				}
+			}
 		});
 	});
 
 	describe('formatDate()', () => {
-		it('should return formatted date', async () => {
+		let originalTz: string | undefined;
+
+		beforeEach(() => {
+			originalTz = process.env.TZ;
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+			if (originalTz === undefined) {
+				delete process.env.TZ;
+			} else {
+				process.env.TZ = originalTz;
+			}
+		});
+
+		it('should return formatted date with time zone', async () => {
 			const { formatDate } = useExecutionHelpers();
 			const fullDate = new Date();
-			const { date, time } = convertToDisplayDate(fullDate);
+			const { date, time } = convertToDisplayDate(fullDate, { includeTimeZone: true });
 
 			expect(formatDate(fullDate)).toEqual(
 				i18n.baseText('executionsList.started', {
 					interpolate: { time, date },
 				}),
 			);
+		});
+
+		it('includes the local time zone label for standard time and DST dates', () => {
+			process.env.TZ = 'Europe/Berlin';
+			vi.useFakeTimers({
+				now: new Date('2026-10-27T12:00:00.000Z'),
+				toFake: ['Date'],
+			});
+
+			const { formatDate } = useExecutionHelpers();
+
+			expect(formatDate(new Date('2026-10-27T10:20:28.000Z'))).toEqual('Oct 27, 11:20:28 GMT+1');
+			expect(formatDate(new Date('2026-07-15T10:20:28.000Z'))).toEqual('Jul 15, 12:20:28 GMT+2');
 		});
 	});
 
