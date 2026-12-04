@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 
-import { removeEmptyBody } from '@n8n/backend-network';
+import { destroyRequestBody, removeEmptyBody } from '@n8n/backend-network';
 import type {
 	IAdditionalCredentialOptions,
 	IAllExecuteFunctions,
@@ -61,6 +61,11 @@ function shouldRetryAfterPreAuthentication(
 	return !isTokenExpiryInFuture(credentials.n8n_expires_at);
 }
 
+function destroyRequestOptionsBody(requestOptions: { body?: unknown; formData?: unknown }) {
+	destroyRequestBody(requestOptions.body);
+	destroyRequestBody(requestOptions.formData);
+}
+
 export async function httpRequestWithAuthentication(
 	this: IAllExecuteFunctions,
 	credentialsType: string,
@@ -70,141 +75,146 @@ export async function httpRequestWithAuthentication(
 	additionalData: IWorkflowExecuteAdditionalData,
 	additionalCredentialOptions?: IAdditionalCredentialOptions,
 ) {
-	requestOptions = toHttpRequestOptions(requestOptions);
-	removeEmptyBody(requestOptions);
-
-	// Cancel this request on execution cancellation
-	if ('getExecutionCancelSignal' in this) {
-		requestOptions.abortSignal = this.getExecutionCancelSignal();
-	}
-
-	let credentialsDecrypted: ICredentialDataDecryptedObject | undefined;
-	let requestSent = false;
-
-	// Eval LLM mock: intercept before credential auth and OAuth signing
-	if (additionalData.evalLlmMockHandler) {
-		const evalMockResponse = await callEvalMockHandler(
-			additionalData.evalLlmMockHandler,
-			resolveEvalMockRequestUrl(requestOptions, credentialsType),
-			node,
-			requestOptions.returnFullResponse,
-		);
-		if (evalMockResponse !== undefined) return evalMockResponse;
-	}
-
 	try {
-		const parentTypes = additionalData.credentialsHelper.getParentTypes(credentialsType);
+		requestOptions = toHttpRequestOptions(requestOptions);
+		removeEmptyBody(requestOptions);
 
-		if (credentialsType === 'oAuth1Api' || parentTypes.includes('oAuth1Api')) {
-			// oxlint-disable-next-line typescript/no-deprecated
-			return await requestOAuth1.call(this, credentialsType, requestOptions, true);
+		// Cancel this request on execution cancellation
+		if ('getExecutionCancelSignal' in this) {
+			requestOptions.abortSignal = this.getExecutionCancelSignal();
 		}
-		if (credentialsType === 'oAuth2Api' || parentTypes.includes('oAuth2Api')) {
-			// oxlint-disable-next-line typescript/no-deprecated
-			return await requestOAuth2.call(
-				this,
-				credentialsType,
-				requestOptions,
+
+		let credentialsDecrypted: ICredentialDataDecryptedObject | undefined;
+		let requestSent = false;
+
+		// Eval LLM mock: intercept before credential auth and OAuth signing
+		if (additionalData.evalLlmMockHandler) {
+			const evalMockResponse = await callEvalMockHandler(
+				additionalData.evalLlmMockHandler,
+				resolveEvalMockRequestUrl(requestOptions, credentialsType),
 				node,
-				additionalData,
-				additionalCredentialOptions?.oauth2,
-				true,
+				requestOptions.returnFullResponse,
 			);
+			if (evalMockResponse !== undefined) return evalMockResponse;
 		}
 
-		if (additionalCredentialOptions?.credentialsDecrypted) {
-			credentialsDecrypted = additionalCredentialOptions.credentialsDecrypted.data;
-		} else {
-			credentialsDecrypted =
-				await this.getCredentials<ICredentialDataDecryptedObject>(credentialsType);
-		}
+		try {
+			const parentTypes = additionalData.credentialsHelper.getParentTypes(credentialsType);
 
-		if (credentialsDecrypted === undefined) {
-			throw new NodeOperationError(
-				node,
-				`Node "${node.name}" does not have any credentials of type "${credentialsType}" set`,
-				{ level: 'warning' },
-			);
-		}
-
-		const data = await additionalData.credentialsHelper.preAuthentication(
-			{ helpers: this.helpers },
-			credentialsDecrypted,
-			credentialsType,
-			node,
-			false,
-		);
-
-		if (data) {
-			// make the updated property in the credentials
-			// available to the authenticate method
-			Object.assign(credentialsDecrypted, data);
-		}
-
-		requestOptions = await additionalData.credentialsHelper.authenticate(
-			credentialsDecrypted,
-			credentialsType,
-			requestOptions,
-			workflow,
-			node,
-		);
-		requestSent = true;
-		return await sendHttpRequest(requestOptions, additionalData, node);
-	} catch (error) {
-		// Keep the policy reason visible instead of reporting it as a failed API call.
-		if (hasPolicyRefusalMarker(error)) throw error;
-
-		// if there is a pre authorization method defined and
-		// the method failed due to unauthorized request
-		if (
-			additionalData.credentialsHelper.preAuthentication !== undefined &&
-			// OAuth 401s are already retried inside requestOAuth1/2 and leave
-			// credentialsDecrypted unset; with nothing refreshed, resending the same
-			// request (possibly with a consumed single-use body) could only fail again
-			credentialsDecrypted !== undefined &&
-			shouldRetryAfterPreAuthentication(
-				error.response?.status,
-				credentialsDecrypted,
-				additionalCredentialOptions,
-			)
-		) {
-			try {
-				// try to refresh the credentials
-				const data = await additionalData.credentialsHelper.preAuthentication(
-					{ helpers: this.helpers },
-					credentialsDecrypted,
-					credentialsType,
-					node,
-					true,
-				);
-
-				if (data) {
-					// make the updated property in the credentials
-					// available to the authenticate method
-					Object.assign(credentialsDecrypted, data);
-				}
-
-				if (requestSent && hasSingleUseBody(requestOptions)) {
-					this.logger.warn(
-						`Request for credential type "${credentialsType}" was not retried after refreshing the credential: its multipart/stream body was consumed by the first attempt and cannot be sent again. Surfacing the original error instead.`,
-					);
-					throw new NodeApiError(this.getNode(), error);
-				}
-
-				requestOptions = await additionalData.credentialsHelper.authenticate(
-					credentialsDecrypted,
+			if (credentialsType === 'oAuth1Api' || parentTypes.includes('oAuth1Api')) {
+				// oxlint-disable-next-line typescript/no-deprecated
+				return await requestOAuth1.call(this, credentialsType, requestOptions, true);
+			}
+			if (credentialsType === 'oAuth2Api' || parentTypes.includes('oAuth2Api')) {
+				// oxlint-disable-next-line typescript/no-deprecated
+				return await requestOAuth2.call(
+					this,
 					credentialsType,
 					requestOptions,
-					workflow,
 					node,
+					additionalData,
+					additionalCredentialOptions?.oauth2,
+					true,
 				);
-				return await sendHttpRequest(requestOptions, additionalData, node);
-			} catch (error) {
-				throw new NodeApiError(this.getNode(), error);
 			}
-		}
 
-		throw new NodeApiError(this.getNode(), error);
+			if (additionalCredentialOptions?.credentialsDecrypted) {
+				credentialsDecrypted = additionalCredentialOptions.credentialsDecrypted.data;
+			} else {
+				credentialsDecrypted =
+					await this.getCredentials<ICredentialDataDecryptedObject>(credentialsType);
+			}
+
+			if (credentialsDecrypted === undefined) {
+				throw new NodeOperationError(
+					node,
+					`Node "${node.name}" does not have any credentials of type "${credentialsType}" set`,
+					{ level: 'warning' },
+				);
+			}
+
+			const data = await additionalData.credentialsHelper.preAuthentication(
+				{ helpers: this.helpers },
+				credentialsDecrypted,
+				credentialsType,
+				node,
+				false,
+			);
+
+			if (data) {
+				// make the updated property in the credentials
+				// available to the authenticate method
+				Object.assign(credentialsDecrypted, data);
+			}
+
+			requestOptions = await additionalData.credentialsHelper.authenticate(
+				credentialsDecrypted,
+				credentialsType,
+				requestOptions,
+				workflow,
+				node,
+			);
+			requestSent = true;
+			return await sendHttpRequest(requestOptions, additionalData, node);
+		} catch (error) {
+			// Keep the policy reason visible instead of reporting it as a failed API call.
+			if (hasPolicyRefusalMarker(error)) throw error;
+
+			// if there is a pre authorization method defined and
+			// the method failed due to unauthorized request
+			if (
+				additionalData.credentialsHelper.preAuthentication !== undefined &&
+				// OAuth 401s are already retried inside requestOAuth1/2 and leave
+				// credentialsDecrypted unset; with nothing refreshed, resending the same
+				// request (possibly with a consumed single-use body) could only fail again
+				credentialsDecrypted !== undefined &&
+				shouldRetryAfterPreAuthentication(
+					error.response?.status,
+					credentialsDecrypted,
+					additionalCredentialOptions,
+				)
+			) {
+				try {
+					// try to refresh the credentials
+					const data = await additionalData.credentialsHelper.preAuthentication(
+						{ helpers: this.helpers },
+						credentialsDecrypted,
+						credentialsType,
+						node,
+						true,
+					);
+
+					if (data) {
+						// make the updated property in the credentials
+						// available to the authenticate method
+						Object.assign(credentialsDecrypted, data);
+					}
+
+					if (requestSent && hasSingleUseBody(requestOptions)) {
+						this.logger.warn(
+							`Request for credential type "${credentialsType}" was not retried after refreshing the credential: its multipart/stream body was consumed by the first attempt and cannot be sent again. Surfacing the original error instead.`,
+						);
+						throw new NodeApiError(this.getNode(), error);
+					}
+
+					requestOptions = await additionalData.credentialsHelper.authenticate(
+						credentialsDecrypted,
+						credentialsType,
+						requestOptions,
+						workflow,
+						node,
+					);
+					return await sendHttpRequest(requestOptions, additionalData, node);
+				} catch (error) {
+					throw new NodeApiError(this.getNode(), error);
+				}
+			}
+
+			throw new NodeApiError(this.getNode(), error);
+		}
+	} catch (error) {
+		destroyRequestOptionsBody(requestOptions);
+		throw error;
 	}
 }
 
@@ -219,34 +229,113 @@ export async function requestWithAuthentication(
 	additionalCredentialOptions?: IAdditionalCredentialOptions,
 	itemIndex?: number,
 ) {
-	requestOptions = toLegacyRequestOptions(requestOptions);
-	removeEmptyBody(requestOptions);
+	try {
+		requestOptions = toLegacyRequestOptions(requestOptions);
+		removeEmptyBody(requestOptions);
 
-	let credentialsDecrypted: ICredentialDataDecryptedObject | undefined;
-	let requestSent = false;
-	let response: IN8nHttpFullResponse | undefined;
+		let credentialsDecrypted: ICredentialDataDecryptedObject | undefined;
+		let requestSent = false;
+		let response: IN8nHttpFullResponse | undefined;
 
-	const refreshAndResend = async (surfaceOriginal: () => unknown) => {
+		const refreshAndResend = async (surfaceOriginal: () => unknown) => {
+			try {
+				if (credentialsDecrypted === undefined) return surfaceOriginal();
+
+				const data = await additionalData.credentialsHelper.preAuthentication(
+					{ helpers: this.helpers },
+					credentialsDecrypted,
+					credentialsType,
+					node,
+					true,
+				);
+				if (!data) return surfaceOriginal();
+
+				Object.assign(credentialsDecrypted, data);
+				if (requestSent && hasSingleUseBody(requestOptions)) {
+					this.logger.warn(
+						`Request for credential type "${credentialsType}" was not retried after refreshing the credential: its multipart/stream body was consumed by the first attempt and cannot be sent again. Surfacing the original response instead.`,
+					);
+					return surfaceOriginal();
+				}
+				if (response?.body instanceof Readable) response.body.destroy();
+				requestOptions = await additionalData.credentialsHelper.authenticate(
+					credentialsDecrypted,
+					credentialsType,
+					requestOptions as IHttpRequestOptions,
+					workflow,
+					node,
+				);
+				// oxlint-disable-next-line typescript/no-deprecated
+				return await proxyRequestToAxios(workflow, additionalData, node, requestOptions);
+			} catch (error) {
+				if (error instanceof ExecutionBaseError || hasPolicyRefusalMarker(error)) throw error;
+				throw new NodeApiError(this.getNode(), error);
+			}
+		};
+
+		// Eval LLM mock: intercept before credential auth and OAuth signing (legacy path)
+		if (additionalData.evalLlmMockHandler) {
+			const evalMockResponse = await callEvalMockHandler(
+				additionalData.evalLlmMockHandler,
+				normalizeLegacyRequest(resolveEvalMockRequestUrl(requestOptions, credentialsType)),
+				node,
+				requestOptions.resolveWithFullResponse,
+				'legacy',
+			);
+			if (evalMockResponse !== undefined) return evalMockResponse;
+		}
+
 		try {
-			if (credentialsDecrypted === undefined) return surfaceOriginal();
+			const parentTypes = additionalData.credentialsHelper.getParentTypes(credentialsType);
+
+			if (credentialsType === 'oAuth1Api' || parentTypes.includes('oAuth1Api')) {
+				// oxlint-disable-next-line typescript/no-deprecated
+				return await requestOAuth1.call(this, credentialsType, requestOptions, false);
+			}
+			if (credentialsType === 'oAuth2Api' || parentTypes.includes('oAuth2Api')) {
+				// oxlint-disable-next-line typescript/no-deprecated
+				return await requestOAuth2.call(
+					this,
+					credentialsType,
+					requestOptions,
+					node,
+					additionalData,
+					additionalCredentialOptions?.oauth2,
+					false,
+				);
+			}
+
+			if (additionalCredentialOptions?.credentialsDecrypted) {
+				credentialsDecrypted = additionalCredentialOptions.credentialsDecrypted.data;
+			} else {
+				credentialsDecrypted = await this.getCredentials<ICredentialDataDecryptedObject>(
+					credentialsType,
+					itemIndex,
+				);
+			}
+
+			if (credentialsDecrypted === undefined) {
+				throw new NodeOperationError(
+					node,
+					`Node "${node.name}" does not have any credentials of type "${credentialsType}" set`,
+					{ level: 'warning' },
+				);
+			}
 
 			const data = await additionalData.credentialsHelper.preAuthentication(
 				{ helpers: this.helpers },
 				credentialsDecrypted,
 				credentialsType,
 				node,
-				true,
+				false,
 			);
-			if (!data) return surfaceOriginal();
 
-			Object.assign(credentialsDecrypted, data);
-			if (requestSent && hasSingleUseBody(requestOptions)) {
-				this.logger.warn(
-					`Request for credential type "${credentialsType}" was not retried after refreshing the credential: its multipart/stream body was consumed by the first attempt and cannot be sent again. Surfacing the original response instead.`,
-				);
-				return surfaceOriginal();
+			if (data) {
+				// make the updated property in the credentials
+				// available to the authenticate method
+				Object.assign(credentialsDecrypted, data);
 			}
-			if (response?.body instanceof Readable) response.body.destroy();
+
 			requestOptions = await additionalData.credentialsHelper.authenticate(
 				credentialsDecrypted,
 				credentialsType,
@@ -254,112 +343,38 @@ export async function requestWithAuthentication(
 				workflow,
 				node,
 			);
-			// oxlint-disable-next-line typescript/no-deprecated
-			return await proxyRequestToAxios(workflow, additionalData, node, requestOptions);
+			requestSent = true;
+			if (requestOptions.simple === false) {
+				// Read the status even when the caller only wants the body.
+				// oxlint-disable-next-line typescript/no-deprecated
+				response = await proxyRequestToAxios(workflow, additionalData, node, {
+					...requestOptions,
+					resolveWithFullResponse: true,
+				});
+			} else {
+				// oxlint-disable-next-line typescript/no-deprecated
+				return await proxyRequestToAxios(workflow, additionalData, node, requestOptions);
+			}
 		} catch (error) {
-			if (error instanceof ExecutionBaseError || hasPolicyRefusalMarker(error)) throw error;
-			throw new NodeApiError(this.getNode(), error);
-		}
-	};
-
-	// Eval LLM mock: intercept before credential auth and OAuth signing (legacy path)
-	if (additionalData.evalLlmMockHandler) {
-		const evalMockResponse = await callEvalMockHandler(
-			additionalData.evalLlmMockHandler,
-			normalizeLegacyRequest(resolveEvalMockRequestUrl(requestOptions, credentialsType)),
-			node,
-			requestOptions.resolveWithFullResponse,
-			'legacy',
-		);
-		if (evalMockResponse !== undefined) return evalMockResponse;
-	}
-
-	try {
-		const parentTypes = additionalData.credentialsHelper.getParentTypes(credentialsType);
-
-		if (credentialsType === 'oAuth1Api' || parentTypes.includes('oAuth1Api')) {
-			// oxlint-disable-next-line typescript/no-deprecated
-			return await requestOAuth1.call(this, credentialsType, requestOptions, false);
-		}
-		if (credentialsType === 'oAuth2Api' || parentTypes.includes('oAuth2Api')) {
-			// oxlint-disable-next-line typescript/no-deprecated
-			return await requestOAuth2.call(
-				this,
-				credentialsType,
-				requestOptions,
-				node,
-				additionalData,
-				additionalCredentialOptions?.oauth2,
-				false,
-			);
-		}
-
-		if (additionalCredentialOptions?.credentialsDecrypted) {
-			credentialsDecrypted = additionalCredentialOptions.credentialsDecrypted.data;
-		} else {
-			credentialsDecrypted = await this.getCredentials<ICredentialDataDecryptedObject>(
-				credentialsType,
-				itemIndex,
-			);
-		}
-
-		if (credentialsDecrypted === undefined) {
-			throw new NodeOperationError(
-				node,
-				`Node "${node.name}" does not have any credentials of type "${credentialsType}" set`,
-				{ level: 'warning' },
-			);
-		}
-
-		const data = await additionalData.credentialsHelper.preAuthentication(
-			{ helpers: this.helpers },
-			credentialsDecrypted,
-			credentialsType,
-			node,
-			false,
-		);
-
-		if (data) {
-			// make the updated property in the credentials
-			// available to the authenticate method
-			Object.assign(credentialsDecrypted, data);
-		}
-
-		requestOptions = await additionalData.credentialsHelper.authenticate(
-			credentialsDecrypted,
-			credentialsType,
-			requestOptions as IHttpRequestOptions,
-			workflow,
-			node,
-		);
-		requestSent = true;
-		if (requestOptions.simple === false) {
-			// Read the status even when the caller only wants the body.
-			// oxlint-disable-next-line typescript/no-deprecated
-			response = await proxyRequestToAxios(workflow, additionalData, node, {
-				...requestOptions,
-				resolveWithFullResponse: true,
+			return await refreshAndResend(() => {
+				throw error;
 			});
-		} else {
-			// oxlint-disable-next-line typescript/no-deprecated
-			return await proxyRequestToAxios(workflow, additionalData, node, requestOptions);
 		}
-	} catch (error) {
-		return await refreshAndResend(() => {
-			throw error;
-		});
-	}
 
-	const result = requestOptions.resolveWithFullResponse ? response : response?.body;
-	if (
-		credentialsDecrypted !== undefined &&
-		shouldRetryAfterPreAuthentication(
-			response?.statusCode,
-			credentialsDecrypted,
-			additionalCredentialOptions,
-		)
-	) {
-		return await refreshAndResend(() => result);
+		const result = requestOptions.resolveWithFullResponse ? response : response?.body;
+		if (
+			credentialsDecrypted !== undefined &&
+			shouldRetryAfterPreAuthentication(
+				response?.statusCode,
+				credentialsDecrypted,
+				additionalCredentialOptions,
+			)
+		) {
+			return await refreshAndResend(() => result);
+		}
+		return result;
+	} catch (error) {
+		destroyRequestOptionsBody(requestOptions);
+		throw error;
 	}
-	return result;
 }
