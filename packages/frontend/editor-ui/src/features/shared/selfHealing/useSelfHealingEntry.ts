@@ -7,7 +7,6 @@ import {
 	SELF_HEALING_CONFIGURATION_VIEW,
 } from '@n8n/frontend-constants/self-healing';
 import { selfHealingResultLocation } from '@n8n/frontend-module-inbox';
-import { useUsersStore } from '@n8n/stores/users.store';
 import {
 	TELEMETRY_EVENT,
 	type SelfHealingEntryAction,
@@ -22,7 +21,7 @@ import {
 } from 'vue-router';
 
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { ProjectTypes, type Project } from '@/features/collaboration/projects/projects.types';
+import type { Project, ProjectListItem } from '@/features/collaboration/projects/projects.types';
 import {
 	canConfigureSelfHealing,
 	isSelfHealingEnabled,
@@ -30,7 +29,7 @@ import {
 } from '@/features/collaboration/projects/projects.utils';
 
 type ResolvedProject = Pick<Project, 'id' | 'type'> &
-	Partial<Pick<Project, 'scopes' | 'relations'>>;
+	Partial<Pick<Project, 'scopes' | 'relations'> & Pick<ProjectListItem, 'role'>>;
 
 export type SelfHealingProjectInput = string | ResolvedProject;
 
@@ -87,20 +86,8 @@ export function useSelfHealingEntry() {
 	const router = useRouter();
 	const telemetry = useTelemetry();
 	const projectsStore = useProjectsStore();
-	const usersStore = useUsersStore();
 
 	const isEnabled = computed(() => isSelfHealingEnabled());
-
-	// `GET /projects/personal` and `myProjects` omit `relations`, so recognize the user's own
-	// personal project before delegating to `canConfigureSelfHealing`.
-	function ownPersonalRelations(
-		type: Project['type'],
-		isOwnProject: boolean,
-	): Project['relations'] | undefined {
-		const userId = usersStore.currentUserId;
-		if (type !== ProjectTypes.Personal || !isOwnProject || !userId) return undefined;
-		return [{ id: userId, role: 'project:personalOwner' }];
-	}
 
 	function resolveProject(
 		input: SelfHealingProjectInput | null | undefined,
@@ -119,16 +106,12 @@ export function useSelfHealingEntry() {
 		const type = given.type ?? current?.type ?? personal?.type ?? myProject?.type;
 		if (!type) return undefined;
 
-		const isOwnProject = personal !== undefined || myProject?.role === 'project:personalOwner';
 		return {
 			id: given.id,
 			type,
+			role: given.role ?? myProject?.role,
 			scopes: given.scopes ?? current?.scopes ?? myProject?.scopes ?? personal?.scopes,
-			relations:
-				given.relations ??
-				current?.relations ??
-				personal?.relations ??
-				ownPersonalRelations(type, isOwnProject),
+			relations: given.relations ?? current?.relations ?? personal?.relations,
 		};
 	}
 
