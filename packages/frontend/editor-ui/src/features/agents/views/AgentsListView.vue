@@ -632,7 +632,8 @@ onMounted(async () => {
 				/>
 			</template>
 
-			<template v-if="showFolders" #breadcrumbs>
+			<!-- Like the workflow list, the breadcrumbs show only in a folder. -->
+			<template v-if="showFolders && folderId" #breadcrumbs>
 				<AgentFolderToolbar
 					:project="homeProject ?? undefined"
 					:items="folderBrowser?.breadcrumbs ?? []"

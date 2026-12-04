@@ -610,6 +610,18 @@ describe('AgentsListView — folder pagination', () => {
 		);
 	});
 
+	it.each([
+		{ name: 'the project root', folderId: undefined, expected: false },
+		{ name: 'a folder', folderId: 'f1', expected: true },
+	])('shows the folder breadcrumbs like the workflow list: $name', async (testCase) => {
+		mocks.routeFolderId = testCase.folderId;
+		mocks.getProjectFolders.mockResolvedValue({ data: [folder('f2')], count: 1 });
+		const wrapper = await mountView();
+
+		const layout = wrapper.findComponent({ name: 'ResourcesListLayout' });
+		expect(Boolean(layout.vm.$slots.breadcrumbs)).toBe(testCase.expected);
+	});
+
 	it('clears folder rows and refetches a flat list when folder access is removed', async () => {
 		mocks.getProjectFolders.mockResolvedValue({ data: [folder('f1')], count: 1 });
 		const wrapper = await mountView();
