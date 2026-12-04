@@ -22,8 +22,6 @@ import {
 	useResourceListColumns,
 } from '@/app/components/layouts/resourceListColumns';
 import ResourcesListEmptyState from '@/app/components/layouts/ResourcesListEmptyState.vue';
-import { InsightsSummary, useInsightsStore } from '@n8n/frontend-module-insights';
-import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useAgentsListEmptyStateTemplatesExperiment } from '@/experiments/agentsListEmptyStateTemplates/useAgentsListEmptyStateTemplatesExperiment';
 import {
@@ -88,8 +86,6 @@ const folderId = computed(() =>
 );
 const projectsStore = useProjectsStore();
 const sourceControlStore = useSourceControlStore();
-const insightsStore = useInsightsStore();
-const projectPages = useProjectPages();
 const uiStore = useUIStore();
 const toast = useToast();
 const agentTelemetry = useAgentTelemetry();
@@ -574,9 +570,6 @@ function onCreateFromTemplate(template: AgentTemplate) {
 
 onMounted(async () => {
 	documentTitle.set(locale.baseText('agents.heading'));
-	if (projectPages.isOverviewSubPage && insightsStore.isSummaryEnabled) {
-		void insightsStore.weeklySummary.execute();
-	}
 });
 </script>
 
@@ -614,14 +607,7 @@ onMounted(async () => {
 					:disable-agent-creation="!canListAgents || !canCreateAgent"
 					:hide-folder-creation="!canListAgents || !showFolders"
 					@create-folder="createFolder"
-				>
-					<InsightsSummary
-						v-if="projectPages.isOverviewSubPage && insightsStore.isSummaryEnabled"
-						:loading="insightsStore.weeklySummary.isLoading"
-						:summary="insightsStore.weeklySummary.state"
-						time-range="week"
-					/>
-				</ProjectHeader>
+				/>
 			</template>
 
 			<template v-if="!canListAgents" #unavailable>

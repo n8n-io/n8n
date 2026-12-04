@@ -77,9 +77,6 @@ describe('AppsListView', () => {
 			props: ['mainButton'],
 			template: '<div data-test-id="header" :data-main-button="mainButton"><slot /></div>',
 		});
-		componentRegistry.register('insights-summary', {
-			template: '<div data-test-id="insights-summary" />',
-		});
 		capabilityRegistry.provide(capabilities.projectPermissions, {
 			scopesFor: () => ['app:create', 'app:list'],
 			defaultProjectId: () => 'personal-project',
@@ -131,17 +128,6 @@ describe('AppsListView', () => {
 		await waitFor(() =>
 			expect(listApps).toHaveBeenCalledWith(expect.anything(), undefined, expect.anything()),
 		);
-	});
-
-	it('shows the insights summary on the overview page only', async () => {
-		const overview = renderComponent();
-		expect(await overview.findByTestId('insights-summary')).toBeInTheDocument();
-		overview.unmount();
-
-		route.params = { projectId: 'project-1' };
-		const project = renderComponent();
-		await project.findAllByTestId('app-card');
-		expect(project.queryByTestId('insights-summary')).not.toBeInTheDocument();
 	});
 
 	it('shows the empty state when there are no apps', async () => {

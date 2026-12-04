@@ -815,9 +815,11 @@ const onFolderDeleted = async (payload: {
 	});
 };
 
+// The weekly summary shows only on the Overview workflows list.
 const showInsights = computed(() => {
 	return (
 		projectPages.isOverviewSubPage &&
+		!projectPages.isSharedSubPage &&
 		insightsStore.isSummaryEnabled &&
 		(workflowListResources.value.length > 0 ||
 			(!personalizedTemplatesV2Store.isFeatureEnabled() &&

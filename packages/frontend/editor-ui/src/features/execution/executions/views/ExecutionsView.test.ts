@@ -41,7 +41,6 @@ const renderComponent = createComponentRenderer(ExecutionsView, {
 					<slot />
 				</div>`,
 			},
-			InsightsSummary: true,
 		},
 	},
 });

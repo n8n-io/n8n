@@ -209,11 +209,6 @@ export const projectsRoutes: RouteRecordRaw[] = [
 			middleware: ['authenticated'],
 		},
 		redirect: '/shared/workflows',
-		// The shared pages show the weekly summary too, and a page load can start here.
-		beforeEnter: (_to, _from, next) => {
-			refreshInsightsSummary();
-			next();
-		},
 		children: [
 			{
 				path: 'workflows',
