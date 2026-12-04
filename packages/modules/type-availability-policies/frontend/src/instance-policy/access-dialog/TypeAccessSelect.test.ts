@@ -48,14 +48,16 @@ describe('TypeAccessSelect', () => {
 		const { getByTestId } = renderSelect({ props: { modelValue: undefined, label: 'Notion' } });
 
 		expect(getByTestId('type-access-select')).toBeDisabled();
+		expect(getByTestId('type-access-select')).not.toHaveClass('disabled');
 	});
 
-	it('is disabled when the caller disables it', () => {
+	it('is disabled and greyed out when the caller disables it', () => {
 		const { getByTestId } = renderSelect({
 			props: { modelValue: 'delegate', label: 'Notion', disabled: true },
 		});
 
 		expect(getByTestId('type-access-select')).toBeDisabled();
+		expect(getByTestId('type-access-select')).toHaveClass('disabled');
 	});
 
 	it('shows a spinner and stays enabled while it loads', () => {

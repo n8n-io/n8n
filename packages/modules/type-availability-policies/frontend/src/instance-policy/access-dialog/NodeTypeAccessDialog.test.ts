@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import NodeTypeAccessDialog from './NodeTypeAccessDialog.vue';
 import TypeAccessDialog from './TypeAccessDialog.vue';
+import { typeAccessSelectStub } from '../../__tests__/mocks';
 import { useInstancePolicyStore } from '../instance-policy.store';
 import { useRestrictReviewStore } from '../../policy-access/restrict-review/restrict-review.store';
 import { useInstanceTypeAccessScope } from '../useInstanceTypeAccessScope';
@@ -48,14 +49,6 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 		},
 	};
 });
-
-// Element Plus selects do not open in jsdom, so the stub shows the value and picks the other one.
-const typeAccessSelectStub = {
-	props: ['modelValue', 'label', 'loading', 'disabled'],
-	emits: ['update:modelValue'],
-	template:
-		'<button data-test-id="type-access-select" :data-value="modelValue" :data-loading="loading" :disabled="disabled" @click="$emit(\'update:modelValue\', modelValue === \'deny\' ? \'allow\' : \'deny\')">{{ label }}</button>',
-};
 
 function nodeType(name: string, displayName: string, credentials: string[] = []) {
 	return {
@@ -262,6 +255,13 @@ describe('NodeTypeAccessDialog', () => {
 		await waitFor(() => expect(getByTestId('node-type-access-actions')).toBeInTheDocument());
 	});
 
+	it('does not show who sets the access on the instance policy', async () => {
+		const { getAllByTestId, queryAllByTestId } = await setup('n8n-nodes-base.notion');
+
+		await waitFor(() => expect(getAllByTestId('type-access-item').length).toBeGreaterThan(1));
+		expect(queryAllByTestId('type-access-item-set-by')).toHaveLength(0);
+	});
+
 	it('shows the actions with the allowed access of the node, and locks them', async () => {
 		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
 			kind === 'node' ? access(kind, { 'n8n-nodes-base.withActions': 'allow' }) : access(kind, {}),
@@ -459,7 +459,12 @@ describe('NodeTypeAccessDialog', () => {
 
 		const { getByTestId } = renderPageDialog({
 			pinia,
-			props: { kind: 'node', name: 'n8n-nodes-base.notion', open: true },
+			props: {
+				kind: 'node',
+				name: 'n8n-nodes-base.notion',
+				useScope: useInstanceTypeAccessScope,
+				open: true,
+			},
 		});
 
 		await waitFor(() =>

@@ -24,6 +24,7 @@ import {
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
+	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 } from '@n8n/api-types';
 import type { AiGatewayConfigDto, AppResponse } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
@@ -482,6 +483,10 @@ export interface InstanceAiFeatureFlags {
 	preferencesNoteVariant?: string;
 	/** Custom MCP servers: only the variant `test` of the flag turns them on. */
 	customMcpServersEnabled: boolean;
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	/** Only the `variant` arm gets the reminder hand-off instructions. */
+	unpublishedWorkflowsReminderEnabled?: boolean;
+	// EOF Experiment cleanup
 }
 
 const AGENT_FEEDBACK_SUMMARY_MAX_LENGTH = 1000;
@@ -954,6 +959,11 @@ export class InstanceAiAdapterService {
 			...(skillSourcesEnabled ? { skillSourcesEnabled } : {}),
 			...(workflowsInSkillsEnabled ? { workflowsInSkillsEnabled } : {}),
 			...(typeof preferencesNoteVariant === 'string' ? { preferencesNoteVariant } : {}),
+			// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+			...(flags[UNPUBLISHED_WORKFLOWS_REMINDER_FLAG] === 'variant'
+				? { unpublishedWorkflowsReminderEnabled: true }
+				: {}),
+			// EOF Experiment cleanup
 		};
 	}
 
@@ -998,11 +1008,15 @@ export class InstanceAiAdapterService {
 					...(runId ? { run_id: runId } : {}),
 					category,
 					severity,
-					summary: redactTelemetryText(summary, { maxLength: AGENT_FEEDBACK_SUMMARY_MAX_LENGTH }),
+					summary: redactTelemetryText(summary, {
+						maxLength: AGENT_FEEDBACK_SUMMARY_MAX_LENGTH,
+						redactDates: true,
+					}),
 					...(toolName
 						? {
 								tool_name: redactTelemetryText(toolName, {
 									maxLength: AGENT_FEEDBACK_TOOL_NAME_MAX_LENGTH,
+									redactDates: true,
 								}),
 							}
 						: {}),

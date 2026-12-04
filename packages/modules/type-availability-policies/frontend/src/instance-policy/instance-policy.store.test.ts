@@ -407,6 +407,63 @@ describe('useInstancePolicyStore', () => {
 		});
 	});
 
+	describe('pendingAccess', () => {
+		const SLACK = 'n8n-nodes-base.slack';
+		const NOTION = 'n8n-nodes-base.notion';
+
+		// Saves a pick as the tabs and the dialogs do: the pick settles after the read that follows.
+		async function saveDenyPick(store: ReturnType<typeof useInstancePolicyStore>, type: string) {
+			const pick = store.pendingAccess.node.start(type, 'deny');
+			const result = await store.setAccess('node', [{ type, access: 'deny' }]);
+			store.pendingAccess.node.settle(
+				[[type, pick]],
+				result.status === 'saved' ? result.version : undefined,
+			);
+		}
+
+		it('keeps the picks of the own saves when their access reads fail', async () => {
+			mocks.setInstanceTypeAccess
+				.mockResolvedValueOnce({ ...nodePolicy(4), warnings: [] })
+				.mockResolvedValueOnce({ ...nodePolicy(5), warnings: [] });
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+
+			await saveDenyPick(store, SLACK);
+			await saveDenyPick(store, NOTION);
+			await store.load(['node']);
+
+			expect([...store.pendingAccess.node.pending.keys()]).toEqual([SLACK, NOTION]);
+		});
+
+		it('drops the saved picks when a load brings a newer version and its access read fails', async () => {
+			mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(4), warnings: [] });
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+			await saveDenyPick(store, SLACK);
+			mocks.fetchInstancePolicy.mockResolvedValue(nodePolicy(5));
+
+			await store.load(['node']);
+
+			expect(store.pendingAccess.node.pending.size).toBe(0);
+		});
+
+		it('drops the saved picks when a save finds a newer version and its access read fails', async () => {
+			mocks.setInstanceTypeAccess.mockResolvedValueOnce({ ...nodePolicy(4), warnings: [] });
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+			await saveDenyPick(store, SLACK);
+			mocks.setInstanceTypeAccess.mockRejectedValue(conflict());
+			mocks.fetchInstancePolicy.mockResolvedValue(nodePolicy(5));
+
+			await saveDenyPick(store, NOTION);
+
+			expect(store.pendingAccess.node.pending.size).toBe(0);
+		});
+	});
+
 	describe('load', () => {
 		it('loads the policy of each kind', async () => {
 			const store = useInstancePolicyStore();

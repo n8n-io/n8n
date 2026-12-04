@@ -4,7 +4,7 @@ import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
 
 import { toTypeAccessSnapshot, usePolicyAccessState } from '../policy-access/policyAccessState';
-import { useTypeUsage } from '../policy-access/useTypeUsage';
+import { loadMissingUsage as loadMissing, useTypeUsage } from '../policy-access/useTypeUsage';
 import {
 	fetchProjectAccess,
 	fetchProjectPolicy,
@@ -83,6 +83,10 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 		await usage.value?.[kind].load();
 	}
 
+	async function loadMissingUsage(kinds: readonly RestrictedTypeKind[]): Promise<void> {
+		if (usage.value) await loadMissing(usage.value, kinds);
+	}
+
 	/** `null` until the counts load, or when they do not load. */
 	const usageOf = (kind: RestrictedTypeKind, typeName: string) =>
 		usage.value?.[kind].usageOf(typeName) ?? null;
@@ -123,7 +127,10 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 		loadAccess: state.loadAccess,
 		setAccess: state.setAccess,
 		loadUsage,
+		loadMissingUsage,
 		usageOf,
+		pendingAccess: state.pendingAccess,
+		isCurrent: state.isCurrent,
 		open,
 		followsInstance,
 		blockedAllowRuleIds,

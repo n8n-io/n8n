@@ -49,8 +49,6 @@ const props = withDefaults(
 		bulkBusy?: boolean;
 		/** Shows the checkboxes and the bulk bar. */
 		selectable?: boolean;
-		/** Lets the admin open a type from its name or its row. */
-		openable?: boolean;
 		/** Adds the Source section to the filter, for the rows that carry `community`. */
 		showSource?: boolean;
 		/** The usage columns to show, in table order. An empty list shows none. */
@@ -61,7 +59,6 @@ const props = withDefaults(
 	{
 		bulkBusy: false,
 		selectable: true,
-		openable: true,
 		usageColumns: () => ['projects', 'uses', 'workflows', 'activeWorkflows'],
 		showSetBy: false,
 	},
@@ -513,12 +510,8 @@ const accessMenuItems = computed<Record<PolicyAction, Array<DropdownMenuItemProp
 	() => ({ allow: menuItems('allow'), deny: menuItems('deny'), delegate: menuItems('delegate') }),
 );
 
-function openType(name: string) {
-	if (props.openable) emit('open', name);
-}
-
 function onRowClick(_event: MouseEvent, { item }: { item: TypeAccessTableRow }) {
-	openType(item.name);
+	emit('open', item.name);
 }
 
 async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
@@ -608,7 +601,7 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 			:pin-columns="pinnedColumns"
 			:pagination="false"
 			data-test-id="instance-policy-table"
-			:row-props="{ class: openable ? `${$style.row} ${$style.openableRow}` : $style.row }"
+			:row-props="{ class: $style.row }"
 			@click:row="onRowClick"
 		>
 			<template v-if="noMatch" #cover>
@@ -644,15 +637,13 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 				</div>
 			</template>
 			<template #[`item.displayName`]="{ item }">
-				<!-- A row is not focusable, so the name is the button that keyboard users reach. Without `openable` it is plain text that only code can focus, so the focus can return to it. -->
-				<component
-					:is="openable ? 'button' : 'div'"
-					:type="openable ? 'button' : undefined"
-					:tabindex="openable ? undefined : -1"
-					:class="[$style.name, { [$style.nameStatic]: !openable }]"
-					:data-test-id="openable ? `instance-policy-open-${item.name}` : undefined"
+				<!-- A row is not focusable, so the name is the button that keyboard users reach. -->
+				<button
+					type="button"
+					:class="$style.name"
+					:data-test-id="`instance-policy-open-${item.name}`"
 					:data-type-name="item.name"
-					@click.stop="openType(item.name)"
+					@click.stop="emit('open', item.name)"
 				>
 					<N8nNodeIcon v-bind="item.icon" :size="20" :class="$style.nameIcon" />
 					<span :class="$style.nameLabel">
@@ -675,7 +666,7 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 							}}
 						</N8nText>
 					</span>
-				</component>
+				</button>
 			</template>
 			<template #[`item.access`]="{ item }">
 				<N8nDropdownMenu
@@ -834,11 +825,6 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 }
 
 .row {
-	/* Rows do not open, unless the table is openable. */
-	cursor: default;
-}
-
-.openableRow {
 	cursor: pointer;
 }
 
@@ -876,10 +862,6 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 		/* The table cell clips what lies outside the button, so the ring sits inside the padding. */
 		outline-offset: calc(-1 * var(--focus--border-width));
 	}
-}
-
-.nameStatic {
-	cursor: inherit;
 }
 
 .nameIcon {

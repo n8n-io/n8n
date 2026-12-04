@@ -17,6 +17,7 @@ export interface LangTracerScenario {
 	expectations?: ExecutionScenario['expectations'];
 	userTurns?: ExecutionScenario['userTurns'];
 	sessions?: ExecutionScenario['sessions'];
+	approvals?: ExecutionScenario['approvals'];
 }
 
 /** Body for `POST /api/v1/cases`. Disk keys are renamed (`complexity`→`evalComplexity`,
@@ -195,6 +196,7 @@ function mapScenario(scenario: {
 	expectations?: ExecutionScenario['expectations'];
 	userTurns?: ExecutionScenario['userTurns'];
 	sessions?: ExecutionScenario['sessions'];
+	approvals?: ExecutionScenario['approvals'];
 }): LangTracerScenario {
 	const mapped: LangTracerScenario = { name: scenario.name };
 	if (scenario.description !== undefined) mapped.description = scenario.description;
@@ -205,5 +207,6 @@ function mapScenario(scenario: {
 	if (scenario.expectations !== undefined) mapped.expectations = scenario.expectations;
 	if (scenario.userTurns !== undefined) mapped.userTurns = scenario.userTurns;
 	if (scenario.sessions !== undefined) mapped.sessions = scenario.sessions;
+	if (scenario.approvals !== undefined) mapped.approvals = scenario.approvals;
 	return mapped;
 }

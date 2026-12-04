@@ -20,7 +20,11 @@ import type { Response, Request, RequestHandler, Router } from 'express';
 import { z } from 'zod/v4';
 
 import { UrlService } from '@n8n/backend-services';
-import { type ProtectedResource, ProtectedResourceRegistry } from '@n8n/backend-services/auth';
+import {
+	type ProtectedResource,
+	ProtectedResourceRegistry,
+	advertisedScopesOf,
+} from '@n8n/backend-services/auth';
 
 import { OAuthServerLocalAuthorizationServer } from './oauth-local-authorization-server';
 import { OAuthServerConfig } from './oauth-server.config';
@@ -406,8 +410,9 @@ export class OAuthController {
 			authorization_servers: authorizationServers,
 		};
 
-		if (resource.scopes.length > 0) {
-			metadata.scopes_supported = resource.scopes;
+		const advertisedScopes = await advertisedScopesOf(resource);
+		if (advertisedScopes.length > 0) {
+			metadata.scopes_supported = advertisedScopes;
 		}
 
 		return metadata;

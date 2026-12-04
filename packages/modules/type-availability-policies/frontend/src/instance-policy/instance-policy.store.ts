@@ -2,11 +2,9 @@ import type { InstanceTypeAccess, InstanceTypeAccessResponse } from '@n8n/api-ty
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { isCommunityPackageName } from 'n8n-workflow';
 import { defineStore } from 'pinia';
-import { markRaw } from 'vue';
 
 import type { CommunityNodeInfo } from '../policy-access/communityNode';
 import { usePolicyAccessState, type TypeAccessSnapshot } from '../policy-access/policyAccessState';
-import { usePendingTypeAccess } from '../policy-access/usePendingTypeAccess';
 import { loadMissingUsage as loadMissing, useTypeUsage } from '../policy-access/useTypeUsage';
 import {
 	fetchCredentialTypeUsage,
@@ -81,12 +79,6 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 			}),
 	});
 
-	// The table and the access dialog share the picks of each kind, so both show a change that saves.
-	const pendingAccess = markRaw({
-		node: usePendingTypeAccess(() => state.typeAccess.node?.version),
-		credential: usePendingTypeAccess(() => state.typeAccess.credential?.version),
-	});
-
 	// Held here and not in each tab, because an access dialog shows the usage of both kinds.
 	const usage = {
 		node: useTypeUsage(async () => await fetchNodeTypeUsage(rootStore.restApiContext)),
@@ -112,6 +104,7 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 		loadMissingUsage,
 		usageOf,
 		setAccess: state.setAccess,
-		pendingAccess,
+		pendingAccess: state.pendingAccess,
+		isCurrent: state.isCurrent,
 	};
 });

@@ -27,7 +27,7 @@ const workflowTrigger = z
 		'The trigger that a workflow tool starts with. Absent for an agent tool, and for a call that did not start a run',
 	);
 
-/** Builder actions come from the editor or the n8n Assistant. */
+/** Builder actions come from the editor, the n8n Assistant, or the n8n MCP server. */
 const builderSource = {
 	source: z.enum(mcpServerActionSourceSchema.options).describe('Where the builder did the action'),
 	thread_id: z
