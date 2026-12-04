@@ -171,9 +171,10 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 
 	// Agents keep their skills in the skills module. Inline agents keep them in the node.
 	const skillRefsEnabled = computed(() => !localSkills);
-	// Tool guardrails live on the agent's `config` sub-object, which inline
-	// agents do not carry, so their tool modals get no guardrails wiring.
-	const toolGuardrailsEnabled = !localSkills;
+	// Tool guardrails ride the approvals module, and live on the agent's
+	// `config` sub-object, which inline agents do not carry, so their tool
+	// modals get no guardrails wiring.
+	const toolGuardrailsEnabled = computed(() => !localSkills && approvalDestinationsEnabled.value);
 
 	/**
 	 * Guardrails wiring for the tool modals: reads stay live through getters,
@@ -296,7 +297,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				agentId: targetAgentId,
 				supportsToolApproval,
 				approvalContext: hitlContext(),
-				...(toolGuardrailsEnabled && { guardrails: toolGuardrailsWiring(targetAgentId) }),
+				...(toolGuardrailsEnabled.value && { guardrails: toolGuardrailsWiring(targetAgentId) }),
 				onConfirm: (payload: {
 					tools?: AgentJsonToolConfig[];
 					mcpServers?: AgentJsonMcpServerConfig[];
@@ -307,7 +308,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 						...(payload.tools && { tools: payload.tools }),
 						...(payload.mcpServers && { mcpServers: payload.mcpServers }),
 					});
-					if (toolGuardrailsEnabled && payload.renamedTool) {
+					if (toolGuardrailsEnabled.value && payload.renamedTool) {
 						migrateGuardrailsForToolRenames([payload.renamedTool]);
 					}
 				},
@@ -354,7 +355,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 						validationIssues?.value.filter(
 							(issue) => issue.capability.kind === 'tool' && issue.capability.index === toolIndex,
 						) ?? [],
-					...(toolGuardrailsEnabled &&
+					...(toolGuardrailsEnabled.value &&
 						tool.type !== 'custom' && { guardrails: toolGuardrailsWiring(agentId.value) }),
 					existingToolNames: tools
 						.map((toolRef, i) =>
@@ -367,7 +368,11 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 						nextTools[toolIndex] = updatedTool;
 						scheduleConfigUpdate({ tools: nextTools });
 						// Follow a node-tool rename so guardrail refs stay attached.
-						if (toolGuardrailsEnabled && tool.type === 'node' && updatedTool.type === 'node') {
+						if (
+							toolGuardrailsEnabled.value &&
+							tool.type === 'node' &&
+							updatedTool.type === 'node'
+						) {
 							migrateGuardrailsForToolRenames([{ from: tool.name, to: updatedTool.name }]);
 						}
 					},
@@ -769,7 +774,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 							};
 						}
 					})();
-					return undefined;
+					return { saved: true, skillId: result.id };
 				},
 			},
 		});

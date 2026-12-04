@@ -171,6 +171,7 @@ describe('CredentialTypePoliciesPublicController handler bodies', () => {
 		version: 4,
 		rules,
 		warnings: [{ kind: 'shadowed' as const, ruleId: 'r2', shadowedByRuleId: 'r1' }],
+		policy: effectivePolicy,
 	};
 
 	it('getCredentialTypePolicyAttachments reads the credential type scope with extends rules', async () => {

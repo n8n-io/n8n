@@ -58,6 +58,33 @@ export class RoleRepository extends BaseRepository<Role> {
 		return 0;
 	}
 
+	async findUserIdsWithRole(
+		role: Pick<Role, 'slug' | 'roleType'>,
+		ctx: OperationContext = {},
+	): Promise<string[]> {
+		const em = this.managerFor(ctx);
+		if (role.roleType === 'global') {
+			const rows = await em
+				.createQueryBuilder(User, 'user')
+				.select('user.id', 'userId')
+				.where('user.roleSlug = :roleSlug', { roleSlug: role.slug })
+				.getRawMany<{ userId: string }>();
+			return rows.map((row) => row.userId);
+		}
+
+		if (role.roleType === 'project') {
+			const rows = await em
+				.createQueryBuilder(ProjectRelation, 'pr')
+				.select('pr.userId', 'userId')
+				.distinct(true)
+				.where('pr.role = :roleSlug', { roleSlug: role.slug })
+				.getRawMany<{ userId: string }>();
+			return rows.map((row) => row.userId);
+		}
+
+		return [];
+	}
+
 	async findAllRoleCounts() {
 		const userCount = await this.manager
 			.createQueryBuilder(User, 'user')
@@ -169,8 +196,8 @@ export class RoleRepository extends BaseRepository<Role> {
 		return relations.map(({ user }) => toRoleMember(user, roleSlug));
 	}
 
-	async findBySlug(slug: string) {
-		return await this.findOne({
+	async findBySlug(slug: string, ctx: OperationContext = {}) {
+		return await this.managerFor(ctx).findOne(Role, {
 			where: { slug },
 			relations: ['scopes'],
 		});
@@ -194,8 +221,8 @@ export class RoleRepository extends BaseRepository<Role> {
 	 * Reassign every user currently holding `role` to `toSlug`, then delete `role`,
 	 * all within a single transaction so users are never left orphaned by a partial failure.
 	 */
-	async reassignUsersAndRemove(role: Role, toSlug: string) {
-		await this.manager.transaction(async (trx) => {
+	async reassignUsersAndRemove(role: Role, toSlug: string, ctx: OperationContext = {}) {
+		await this.runInTransaction(ctx, async (trx) => {
 			if (role.roleType === 'global') {
 				await trx
 					.createQueryBuilder()
@@ -219,45 +246,38 @@ export class RoleRepository extends BaseRepository<Role> {
 		});
 	}
 
-	private async updateEntityWithManager(
-		entityManager: EntityManager,
-		slug: string,
-		newData: Partial<Pick<Role, 'description' | 'scopes' | 'displayName'>>,
-	) {
-		const role = await entityManager.findOne(Role, {
-			where: { slug },
-			relations: ['scopes'],
-		});
-		if (!role) {
-			throw new UserError('Role not found');
-		}
-		if (role.systemRole) {
-			throw new UserError('Cannot update system roles');
-		}
-
-		// Only update fields that are explicitly provided (not undefined)
-		// This preserves existing scopes when scopes is undefined
-		if (newData.displayName !== undefined) {
-			role.displayName = newData.displayName;
-		}
-
-		if (newData.description !== undefined) {
-			role.description = newData.description;
-		}
-
-		if (newData.scopes !== undefined) {
-			role.scopes = newData.scopes;
-		}
-
-		return await entityManager.save<Role>(role);
-	}
-
 	async updateRole(
 		slug: string,
 		newData: Partial<Pick<Role, 'description' | 'scopes' | 'displayName'>>,
+		ctx: OperationContext = {},
 	) {
-		return await this.manager.transaction(async (transactionManager) => {
-			return await this.updateEntityWithManager(transactionManager, slug, newData);
+		return await this.runInTransaction(ctx, async (transactionManager) => {
+			const role = await transactionManager.findOne(Role, {
+				where: { slug },
+				relations: ['scopes'],
+			});
+			if (!role) {
+				throw new UserError('Role not found');
+			}
+			if (role.systemRole) {
+				throw new UserError('Cannot update system roles');
+			}
+
+			// Update only fields that are explicitly provided.
+			// Existing scopes stay unchanged when scopes is undefined.
+			if (newData.displayName !== undefined) {
+				role.displayName = newData.displayName;
+			}
+
+			if (newData.description !== undefined) {
+				role.description = newData.description;
+			}
+
+			if (newData.scopes !== undefined) {
+				role.scopes = newData.scopes;
+			}
+
+			return await transactionManager.save<Role>(role);
 		});
 	}
 }

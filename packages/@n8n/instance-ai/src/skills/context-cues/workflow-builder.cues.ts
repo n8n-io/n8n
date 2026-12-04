@@ -87,6 +87,13 @@ export const WORKFLOW_BUILDER_CUES: ContextCueSet = {
 				'Building a daily, weekly or monthly summary or digest of items collected over time.',
 		},
 		{
+			id: 'form-loop-stores-rounds',
+			requiresAny: ['add another', 'upload another', 'submit another', 'add more', 'upload more'],
+			text: "In a form loop that asks \"add another?\", save each round's items to a Data Table under one session id that every round shares, and read them back for the final combined summary. If the loop stays in one execution, use `$execution.id`. If each round redirects back to the Form Trigger (a new execution), create the id in round 1 and add it to the redirect URL as a query parameter; the Form Trigger outputs it in `formQueryParameters`. Do not keep earlier rounds only in run history (`$('Node').all(0, runIndex)`), which ends with the execution, or in workflow static data, which all users share.",
+			appliesWhen:
+				'A form loops back to ask the user to upload or add another entry, and a final step must combine the items from every round.',
+		},
+		{
 			id: 'normalize-free-text',
 			text: 'When Code nodes compare free-text human values ("≈ $12,500", "1.5k", "ASAP"), normalize first and give every classifier a fallback bucket.',
 			appliesWhen:
@@ -311,8 +318,6 @@ type WorkflowBuilderCue = ContextCueSet['cues'][number];
  */
 const ENGINE_AWARE_CUES: Record<string, { code: EngineV2NodeSettingCode; v1Only?: true }> = {
 	'on-error-one-handler': { code: 'CONTINUE_ERROR_OUTPUT' },
-	'zero-items-end-branch': { code: 'ALWAYS_OUTPUT_DATA' },
-	'always-output-data-empty-json': { code: 'ALWAYS_OUTPUT_DATA', v1Only: true },
 	'execute-once': { code: 'EXECUTE_ONCE', v1Only: true },
 };
 

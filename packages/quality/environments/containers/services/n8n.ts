@@ -1,9 +1,10 @@
-import { chmodSync, mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import type { PortWithOptionalBinding, StartedNetwork, StartedTestContainer } from 'testcontainers';
 import { GenericContainer, getContainerRuntimeClient } from 'testcontainers';
 
 import { DockerImageNotFoundError } from '../docker-image-not-found-error';
+import { CUSTOM_CERTIFICATES_CONTAINER_DIR, prepareCustomCaDir } from '../helpers/tls-certs';
 import {
 	createElapsedLogger,
 	createReadinessProbe,
@@ -125,6 +126,13 @@ export interface N8NInstancesOptions {
 	 * Disables container reuse.
 	 */
 	binaryDataHostDir?: string;
+	/**
+	 * Host root directory for per-container `/opt/custom-certificates` mounts.
+	 * Disables container reuse.
+	 */
+	customCertificatesHostDir?: string;
+	/** Validated PEM certificates to place inside each container's `/opt/custom-certificates`. */
+	customCaCerts?: readonly string[];
 	/** Run the container as this uid:gid (e.g. the host user for bind mounts). */
 	user?: string;
 	n8nContainer?: StackConfig['n8nContainer'];
@@ -132,6 +140,8 @@ export interface N8NInstancesOptions {
 	startupTimeoutMs?: number;
 	/** Abort HTTP readiness polling immediately if the container exits during startup. Off by default. */
 	abortOnContainerExit?: boolean;
+	/** Disable Testcontainers container reuse for these instances. Off by default. */
+	disableReuse?: boolean;
 }
 
 export interface N8NInstancesResult {
@@ -195,7 +205,6 @@ function computeEnvironment(options: N8NInstancesOptions): ComputedEnvironment {
 
 	if (isQueueMode) {
 		env.EXECUTIONS_MODE = 'queue';
-		env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = 'true';
 
 		if (mains > 1) {
 			if (!process.env.N8N_LICENSE_ACTIVATION_KEY && !process.env.N8N_LICENSE_CERT) {
@@ -225,7 +234,92 @@ function computeEnvironment(options: N8NInstancesOptions): ComputedEnvironment {
 	return { environment: env, engineEnvironment };
 }
 
-type InstanceRole = 'main' | 'webhook' | 'worker' | 'engine';
+export type N8nInstanceRole = 'main' | 'webhook' | 'worker' | 'engine';
+export type N8nProtocol = 'http' | 'https';
+
+export interface ResolvedN8nNativeHttps {
+	/** Effective protocol n8n listens on for main and webhook traffic. */
+	protocol: N8nProtocol;
+	/** True only when `N8N_PROTOCOL=https` and both `N8N_SSL_KEY` and `N8N_SSL_CERT` are set. */
+	nativeHttps: boolean;
+	sslKey?: string;
+	sslCert?: string;
+}
+
+export interface N8nReadinessProbeConfig {
+	path: string;
+	port: number;
+	tls: boolean;
+}
+
+/**
+ * Determine whether n8n serves native HTTPS based on its effective environment.
+ * Matches `AbstractServer.init()`, which enables `https.createServer` only when
+ * `N8N_PROTOCOL=https` and both `N8N_SSL_KEY` and `N8N_SSL_CERT` are configured.
+ */
+export function resolveN8nNativeHttps(
+	env: Readonly<Record<string, string | undefined>> = {},
+	unsetEnv: readonly string[] = [],
+): ResolvedN8nNativeHttps {
+	const unset = new Set(unsetEnv);
+	const readRaw = (key: string): string | undefined => (unset.has(key) ? undefined : env[key]);
+	const readPath = (key: string): string | undefined => {
+		const value = readRaw(key);
+		if (value === undefined) return undefined;
+		const trimmed = value.trim();
+		return trimmed.length > 0 ? trimmed : undefined;
+	};
+
+	const rawProtocol = readRaw('N8N_PROTOCOL');
+	if (
+		rawProtocol !== undefined &&
+		rawProtocol !== '' &&
+		rawProtocol !== 'http' &&
+		rawProtocol !== 'https'
+	) {
+		throw new Error(`Invalid N8N_PROTOCOL "${rawProtocol}": expected "http" or "https"`);
+	}
+
+	const sslKey = readPath('N8N_SSL_KEY');
+	const sslCert = readPath('N8N_SSL_CERT');
+
+	if (rawProtocol === 'https' && Boolean(sslKey) !== Boolean(sslCert)) {
+		throw new Error(
+			'Native HTTPS requires both N8N_SSL_KEY and N8N_SSL_CERT when N8N_PROTOCOL=https',
+		);
+	}
+
+	const nativeHttps = rawProtocol === 'https' && Boolean(sslKey) && Boolean(sslCert);
+	return {
+		protocol: nativeHttps ? 'https' : 'http',
+		nativeHttps,
+		...(nativeHttps ? { sslKey, sslCert } : {}),
+	};
+}
+
+/** Resolve the health-check path, port, and TLS mode for an n8n container role. */
+export function resolveN8nReadinessProbe(
+	role: N8nInstanceRole,
+	env: Readonly<Record<string, string | undefined>> = {},
+	unsetEnv: readonly string[] = [],
+): N8nReadinessProbeConfig {
+	// The engine serves no REST API; its health route lives on the engine port over TLS.
+	if (role === 'engine') {
+		return { path: '/healthz', port: ENGINE_PORT, tls: true };
+	}
+
+	const { nativeHttps } = resolveN8nNativeHttps(env, unsetEnv);
+	// WorkerServer always binds plain HTTP; only AbstractServer (main and webhook) serves HTTPS.
+	const tls = role === 'worker' ? false : nativeHttps;
+	return { path: '/healthz/readiness', port: N8N_READINESS_PORT, tls };
+}
+
+/** Build an n8n URL from a resolved protocol, host, and port. */
+export function buildN8nUrl(protocol: N8nProtocol, host: string, port: number): string {
+	return `${protocol}://${host}:${port}`;
+}
+
+type InstanceRole = N8nInstanceRole;
 
 interface InstanceConfig {
 	name: string;
@@ -249,10 +343,13 @@ interface SharedConfig {
 	image?: string;
 	userHomeHostDir?: string;
 	binaryDataHostDir?: string;
+	customCertificatesHostDir?: string;
+	customCaCerts?: readonly string[];
 	user?: string;
 	n8nContainer?: StackConfig['n8nContainer'];
 	startupTimeoutMs?: number;
 	abortOnContainerExit?: boolean;
+	disableReuse?: boolean;
 }
 
 interface ContainerStartResult {
@@ -374,6 +471,44 @@ export function resolveContainerMemoryLimits(
 	};
 }
 
+/**
+ * Validate that copied container files and tmpfs mounts do not conflict with the
+ * `/opt/custom-certificates` bind mount when custom CA certificates are enabled.
+ */
+export function assertContainerCustomCaMount(
+	containerName: string,
+	options: {
+		hasCustomCaCerts: boolean;
+		filesToCopy?: ReadonlyArray<Pick<FileToMount, 'target'>>;
+		tmpfs?: Record<string, string>;
+	},
+): void {
+	if (!options.hasCustomCaCerts) return;
+
+	const hiddenByCustomCaMount = (options.filesToCopy ?? []).find(({ target }) => {
+		const file = posix.resolve('/', target);
+		return isAtOrBelow(file, CUSTOM_CERTIFICATES_CONTAINER_DIR);
+	});
+	if (hiddenByCustomCaMount) {
+		throw new Error(
+			`Container "${containerName}" cannot copy "${hiddenByCustomCaMount.target}": the bind mount at "${CUSTOM_CERTIFICATES_CONTAINER_DIR}" hides this path. Pass additional CA certificates via customCaCerts instead.`,
+		);
+	}
+
+	for (const mountPath of Object.keys(options.tmpfs ?? {})) {
+		const mount = posix.resolve('/', mountPath);
+		const resolvedMount = resolveRunAlias(mount);
+		if (
+			isAtOrBelow(CUSTOM_CERTIFICATES_CONTAINER_DIR, mount) ||
+			isAtOrBelow(resolveRunAlias(CUSTOM_CERTIFICATES_CONTAINER_DIR), resolvedMount)
+		) {
+			throw new Error(
+				`Container "${containerName}" cannot mount "${CUSTOM_CERTIFICATES_CONTAINER_DIR}": the tmpfs mount at "${mountPath}" hides this path.`,
+			);
+		}
+	}
+}
+
 async function createContainer(
 	instance: InstanceConfig,
 	shared: SharedConfig,
@@ -393,6 +528,8 @@ async function createContainer(
 		image,
 		userHomeHostDir,
 		binaryDataHostDir,
+		customCertificatesHostDir,
+		customCaCerts,
 		user,
 		n8nContainer: {
 			readOnlyRootfs,
@@ -405,6 +542,7 @@ async function createContainer(
 		} = {},
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	} = shared;
 	if (entrypoint !== undefined && entrypoint.length === 0) {
 		throw new Error(
@@ -437,13 +575,16 @@ async function createContainer(
 			}
 		}
 	}
+	const hasCustomCaCerts = Boolean(
+		customCertificatesHostDir && customCaCerts && customCaCerts.length > 0,
+	);
+	assertContainerCustomCaMount(name, {
+		hasCustomCaCerts,
+		filesToCopy,
+		tmpfs,
+	});
 	const { consumer, throwWithLogs, getLogs } = createSilentLogConsumer();
-	// The engine serves no REST API; its health route lives on the engine port,
-	// over TLS in `container` mode.
-	const readiness =
-		role === 'engine'
-			? { path: '/healthz', port: ENGINE_PORT, tls: true }
-			: { path: '/healthz/readiness', port: N8N_READINESS_PORT, tls: false };
+	const readiness = resolveN8nReadinessProbe(role, environment);
 	const { strategy: waitStrategy, getLastBody: getLastReadinessBody } = createReadinessProbe(
 		readiness.path,
 		readiness.port,
@@ -521,6 +662,19 @@ async function createContainer(
 		});
 	}
 
+	if (hasCustomCaCerts && customCertificatesHostDir && customCaCerts) {
+		// Give each container its own writable directory so parallel `c_rehash`
+		// runs in docker-entrypoint.sh never race on `<hash>.0` symlinks.
+		const containerCertsDir = join(customCertificatesHostDir, name);
+		rmSync(containerCertsDir, { recursive: true, force: true });
+		prepareCustomCaDir(customCaCerts, { dir: containerCertsDir });
+		bindMounts.push({
+			source: containerCertsDir,
+			target: CUSTOM_CERTIFICATES_CONTAINER_DIR,
+			mode: 'rw',
+		});
+	}
+
 	if (bindMounts.length > 0) {
 		container = container.withBindMounts(bindMounts);
 	}
@@ -530,10 +684,13 @@ async function createContainer(
 	// container would keep the binary data dir of an earlier stack.
 	// Testcontainers does not hash stack file contents or HostConfig settings.
 	if (
+		!disableReuse &&
 		!coverageHostDir &&
 		!userHomeHostDir &&
 		!binaryDataHostDir &&
+		!hasCustomCaCerts &&
 		stackFiles.length === 0 &&
+		!readiness.tls &&
 		!readOnlyRootfs &&
 		!tmpfs &&
 		memoryLimits.memoryBytes === undefined &&
@@ -614,10 +771,13 @@ export async function createN8NInstances(
 		image,
 		userHomeHostDir,
 		binaryDataHostDir,
+		customCertificatesHostDir,
+		customCaCerts,
 		user,
 		n8nContainer,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 		engine,
 		splitEngineRoles = false,
 		engineTlsFiles,
@@ -647,10 +807,13 @@ export async function createN8NInstances(
 		image,
 		userHomeHostDir,
 		binaryDataHostDir,
+		customCertificatesHostDir,
+		customCaCerts,
 		user,
 		n8nContainer,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	};
 
 	const workerShared: SharedConfig = {
@@ -665,10 +828,13 @@ export async function createN8NInstances(
 		startupDeadline,
 		image,
 		binaryDataHostDir,
+		customCertificatesHostDir,
+		customCaCerts,
 		user,
 		n8nContainer,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	};
 
 	const webhookShared: SharedConfig = {
@@ -682,10 +848,13 @@ export async function createN8NInstances(
 		startupDeadline,
 		image,
 		binaryDataHostDir,
+		customCertificatesHostDir,
+		customCaCerts,
 		user,
 		n8nContainer,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	};
 
 	const engineShared: SharedConfig = {
@@ -699,9 +868,12 @@ export async function createN8NInstances(
 		startupDeadline,
 		image,
 		binaryDataHostDir,
+		customCertificatesHostDir,
+		customCaCerts,
 		user,
 		startupTimeoutMs,
 		abortOnContainerExit,
+		disableReuse,
 	};
 
 	const sharedByRole: Record<InstanceRole, SharedConfig> = {

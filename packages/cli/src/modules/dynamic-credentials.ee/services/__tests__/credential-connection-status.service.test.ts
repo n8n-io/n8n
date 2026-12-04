@@ -1,8 +1,10 @@
 import type { Logger } from '@n8n/backend-common';
 import type {
+	OperationContext,
 	ProjectRelationRepository,
 	RoleRepository,
 	SharedCredentialsRepository,
+	Transaction,
 	User,
 	UserRepository,
 } from '@n8n/db';
@@ -149,6 +151,30 @@ describe('CredentialConnectionStatusService', () => {
 			await service.cleanupOrphanedEntriesForUsers(['user-1'], em);
 
 			expect(repository.deleteByPairs).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('cleanupOrphanedEntriesForUsersInContext', () => {
+		it('is a no-op when userIds is empty', async () => {
+			await service.cleanupOrphanedEntriesForUsersInContext([], {});
+
+			expect(roleRepository.runInTransaction).not.toHaveBeenCalled();
+		});
+
+		it('runs cleanup using the transaction manager resolved from the context', async () => {
+			const ctx: OperationContext = { trx: mock<Transaction>() };
+			roleRepository.runInTransaction.mockImplementationOnce(
+				async (passedCtx, fn) => await fn(em, passedCtx),
+			);
+			em.find.mockResolvedValueOnce([]);
+
+			await service.cleanupOrphanedEntriesForUsersInContext(['user-1'], ctx);
+
+			expect(roleRepository.runInTransaction).toHaveBeenCalledWith(ctx, expect.any(Function));
+			expect(em.find).toHaveBeenCalledWith(
+				DynamicCredentialUserEntry,
+				expect.objectContaining({ select: ['credentialId', 'userId'] }),
+			);
 		});
 	});
 

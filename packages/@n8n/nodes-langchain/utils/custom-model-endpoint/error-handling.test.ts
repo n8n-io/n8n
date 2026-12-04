@@ -738,6 +738,98 @@ describe('every shape a gateway can answer with', () => {
 		expect(await through(body, 200, contentType)).toBe(body);
 	});
 
+	// A stream carries frames that are protocol rather than answer or refusal. Each is
+	// measured against a credential short enough to land inside a number or a field name,
+	// which is where the byte filter does its visible damage.
+	describe('the frames of a stream that carry no answer', () => {
+		const USAGE =
+			'data: {"id":"c1","object":"chat.completion.chunk","created":1764000000,"model":"gpt-4o","choices":[],"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}}\n\n';
+		const AZURE_PROLOGUE =
+			'data: {"choices":[],"created":0,"id":"","model":"","object":"","prompt_filter_results":[{"prompt_index":0,"content_filter_results":{"hate":{"filtered":false,"severity":"safe"}}}]}\n\n';
+		const TERMINATOR = 'data: [DONE]\n\n';
+
+		it.each([
+			['the closing usage frame', USAGE, '1'],
+			['the closing usage frame, against a credential that is an ordinary word', USAGE, 'on'],
+			['the stream terminator', TERMINATOR, 'ON'],
+		])('hands back %s byte for byte', async (_name, frame, secret) => {
+			// Without this the row proves nothing: the filter has to have somewhere to land
+			expect(frame).toContain(secret);
+
+			expect(await throughWith(frame, [secret])).toBe(frame);
+		});
+
+		// The prologue is gateway metadata rather than the user's own content, so it is read as a
+		// refusal is: a credential echoed into it is taken out, and it stays JSON, which is what
+		// the byte filter could not manage. A credential that is not in it leaves it untouched.
+		it.each([
+			['the Azure content filter prologue', AZURE_PROLOGUE],
+			[
+				'the Azure prologue in its older spelling',
+				AZURE_PROLOGUE.replace('prompt_filter_results', 'prompt_annotations'),
+			],
+		])('leaves %s alone when the credential is not in it', async (_case, frame) => {
+			expect(await throughWith(frame, ['1'])).toBe(frame);
+		});
+
+		it.each([
+			['a value', 'safe'],
+			['a field name', 'hate'],
+		])('takes a credential out of the Azure prologue when it is %s', async (_case, secret) => {
+			const surfaced = await throughWith(AZURE_PROLOGUE, [secret]);
+
+			expect(AZURE_PROLOGUE).toContain(secret);
+			expect(surfaced).not.toContain(secret);
+			expect(() => JSON.parse(surfaced.slice('data: '.length).trim())).not.toThrow();
+		});
+
+		// None of the above may be reached by naming the shape. Every mark has to be there.
+		it.each([
+			[
+				'a chunk that states no usage',
+				`{"object":"chat.completion.chunk","choices":[],"detail":"bad key ${KEY}"}`,
+			],
+			[
+				'a chunk whose usage carries no total',
+				`{"object":"chat.completion.chunk","choices":[],"usage":{},"detail":"bad key ${KEY}"}`,
+			],
+			// Every mark of a closing usage frame, so only the `detail` guard refuses it
+			[
+				'a complete usage frame that also says why',
+				`{"object":"chat.completion.chunk","choices":[],"usage":{"total_tokens":18},"detail":"bad key ${KEY}"}`,
+			],
+			['a prologue with no filter report', `{"object":"","choices":[],"detail":"bad key ${KEY}"}`],
+			[
+				'a prologue shape carrying a detail',
+				`{"choices":[],"prompt_filter_results":[],"detail":"bad key ${KEY}"}`,
+			],
+			[
+				'a filter report with no choices at all',
+				`{"prompt_filter_results":[],"message":"bad key ${KEY}"}`,
+			],
+			// A refusal is free to copy every public mark of the prologue. What it cannot do is
+			// say why without naming a field the prologue never carries.
+			[
+				'a prologue shape carrying a message',
+				`{"choices":[],"prompt_filter_results":[],"message":"bad key ${KEY}"}`,
+			],
+			[
+				'a prologue shape carrying an errors array',
+				`{"choices":[],"prompt_filter_results":[],"errors":[{"message":"bad key ${KEY}"}]}`,
+			],
+			[
+				'a prologue shape carrying an error_description',
+				`{"choices":[],"prompt_filter_results":[],"error_description":"bad key ${KEY}"}`,
+			],
+			[
+				'a prologue copied field for field, with a message appended',
+				`{"choices":[],"created":0,"id":"","model":"","object":"","prompt_filter_results":[{"prompt_index":0}],"message":"bad key ${KEY}"}`,
+			],
+		])('still loses the credential from %s', async (_name, body) => {
+			expect(await throughWith(`data: ${body}\n\n`, [KEY])).not.toContain(KEY);
+		});
+	});
+
 	/** What the client shows, which is the decoded message rather than the bytes. */
 	const decodedMessage = (body: string) => {
 		const payload = body.startsWith('data:') ? body.slice('data:'.length).trim() : body;
@@ -931,6 +1023,36 @@ describe('every shape a gateway can answer with', () => {
 		expect(surfaced).not.toContain(KEY);
 		expect(surfaced.startsWith('event: ')).toBe(true);
 		expect(surfaced).toContain('data: {"error"');
+	});
+
+	// The payload of an answer is the user's content and stays whole. The lines beside it
+	// are the gateway's, so an echoed credential loses the same way it does in a refusal.
+	it('keeps a credential out of the event name of an answer frame', async () => {
+		const payload = '{"choices":[{"delta":{"content":"hello"}}]}';
+		const frame = `event: ${KEY}\nid: 7\ndata: ${payload}\n\n`;
+
+		const surfaced = await throughWith(frame, [KEY]);
+
+		expect(surfaced).not.toContain(KEY);
+		expect(surfaced).toContain(`data: ${payload}`);
+		expect(surfaced.startsWith('event: ')).toBe(true);
+		expect(surfaced.endsWith('\n\n')).toBe(true);
+	});
+
+	it('keeps a credential out of the lines beside the stream terminator', async () => {
+		const frame = `event: ${KEY}\ndata: [DONE]\n\n`;
+
+		const surfaced = await throughWith(frame, [KEY]);
+
+		expect(surfaced).not.toContain(KEY);
+		expect(surfaced).toContain('data: [DONE]');
+	});
+
+	// Every line of an unframed body is payload, so none of it takes the metadata filter
+	it('leaves an unframed answer whole when a listed value is an ordinary word of it', async () => {
+		const body = '{"choices":[{"message":{"content":"run it on the server"}}]}';
+
+		expect(await throughWith(body, ['on'])).toBe(body);
 	});
 
 	// Naming the frame is not enough on its own, so a gateway that leaves the count out

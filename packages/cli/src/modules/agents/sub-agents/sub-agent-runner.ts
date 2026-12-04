@@ -34,7 +34,7 @@ import type {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AiConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { jsonParse } from 'n8n-workflow';
@@ -93,6 +93,8 @@ export interface SubAgentRunContext {
 	/** Saved n8n agent id of the delegating parent agent, used to link the child session back. */
 	parentAgentId: string;
 	credentialProvider: CredentialProvider;
+	/** The `ctx` of the delegating parent run. The child run and its tools use the same `ctx`. */
+	ctx?: OperationContext;
 	/**
 	 * Telemetry classification inherited from the delegating parent run.
 	 */
@@ -362,6 +364,7 @@ export class SubAgentRunner {
 				memoryOwnerAgentId: runtimeSource.source.sourceId,
 				projectId: context.projectId,
 				credentialProvider: context.credentialProvider,
+				...(context.ctx !== undefined ? { ctx: context.ctx } : {}),
 				toolDescriptors: runtimeSource.toolDescriptors,
 				toolCodeByName: runtimeSource.toolCodeByName,
 				skills: runtimeSource.skills,
@@ -423,6 +426,7 @@ export class SubAgentRunner {
 							reconstructed.toolRegistry,
 						),
 						...(context.abortSignal !== undefined ? { abortSignal: context.abortSignal } : {}),
+						...(context.ctx !== undefined ? { hostContext: context.ctx } : {}),
 						...(telemetry !== undefined ? { telemetry } : {}),
 						...modelStreamStallOptions(this.aiConfig),
 						executionCounter: context.executionCounter,

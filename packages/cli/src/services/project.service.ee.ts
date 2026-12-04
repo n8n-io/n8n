@@ -1,6 +1,7 @@
 import type { CreateProjectDto, ProjectType, UpdateProjectDto } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
+	CredentialsFinderService,
 	EventService,
 	loginIdOf,
 	ProjectMutationHooksProxy,
@@ -49,6 +50,7 @@ import {
 } from '@n8n/errors';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { UserManagementMailer } from '@/user-management/email';
+import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { OwnershipService } from './ownership.service';
 import { type AccountProject, ServiceAccountProjects } from './service-account-projects';
@@ -116,6 +118,8 @@ export class ProjectService {
 		private readonly agentsConfig: AgentsConfig,
 		private readonly serviceAccountProjects: ServiceAccountProjects,
 		private readonly projectMutationHooks: ProjectMutationHooksProxy,
+		private readonly workflowFinderService: WorkflowFinderService,
+		private readonly credentialsFinderService: CredentialsFinderService,
 	) {}
 
 	private get workflowService() {
@@ -160,6 +164,12 @@ export class ProjectService {
 		);
 	}
 
+	private get knowledgeProjectDeletionService() {
+		return import('@/modules/knowledge/collections/knowledge-project-deletion.service.js').then(
+			({ KnowledgeProjectDeletionService }) => Container.get(KnowledgeProjectDeletionService),
+		);
+	}
+
 	private get connectionStatusProxy() {
 		return import('@/credentials/credential-connection-status-proxy.js').then(
 			({ CredentialConnectionStatusProxy }) => Container.get(CredentialConnectionStatusProxy),
@@ -193,11 +203,12 @@ export class ProjectService {
 				'credential:create',
 				'workflow:create',
 				'dataTable:create',
+				'folder:create',
 			]);
 
 			if (!targetProject) {
 				throw new NotFoundError(
-					`Could not find project to migrate to. ID: ${targetProject}. You may lack permissions to create workflow, credentials or data tables in the target project.`,
+					`Could not find project to migrate to. ID: ${migrateToProject}. You may lack permissions to create workflows, credentials, data tables or folders in the target project.`,
 				);
 			}
 		}
@@ -235,12 +246,20 @@ export class ProjectService {
 			});
 		}
 
-		// 1. delete or migrate workflows owned by this project
 		const ownedSharedWorkflows = await this.sharedWorkflowRepository.find({
 			where: { projectId: project.id, role: 'workflow:owner' },
 		});
 		const workflowIds = ownedSharedWorkflows.map((sw) => sw.workflowId);
 
+		if (targetProject) {
+			await this.assertCanMoveAll(
+				user,
+				workflowIds,
+				ownedCredentials.map((sc) => sc.credentialsId),
+			);
+		}
+
+		// 1. delete or migrate workflows owned by this project
 		if (targetProject) {
 			await this.sharedWorkflowRepository.makeOwner(workflowIds, targetProject.id);
 		} else {
@@ -298,22 +317,66 @@ export class ProjectService {
 			});
 		}
 
+		// 8b. From now on, refuse uploads to the knowledge collections of the project. After the
+		// agents step, so that a failed agents cleanup does not leave uploads refused.
+		const isKnowledgeActive = this.moduleRegistry.isActive('knowledge');
+		const knowledgeProjectDeletionService = isKnowledgeActive
+			? await this.knowledgeProjectDeletionService
+			: undefined;
+
+		if (knowledgeProjectDeletionService) {
+			await knowledgeProjectDeletionService.beginProjectDeletion(project.id);
+		}
+
 		// Capture member user IDs before the project (and its relations) are removed,
 		// so we can clean up orphaned per-user credential entries afterward.
 		const projectMembers = await this.projectRelationRepository.findBy({ projectId: project.id });
 		const memberUserIds = projectMembers.map((pr) => pr.userId);
 
-		// 9. Delete the project and its deletion marker in one transaction.
+		// 9. Delete the project and its deletion markers in one transaction.
 		const deletion = { projectId: project.id, userId: user.id, loginId: loginIdOf(ctx) };
-		const afterProjectDeleted = await this.txRunner.run({}, async (ctx) => {
-			const afterCommit = await this.projectMutationHooks.beforeProjectDeleted(deletion, ctx);
-			await this.projectRepository.removeProjectForDeletion(project, ctx);
-			if (this.moduleRegistry.isActive('agents')) {
-				await (await this.agentProjectCleanupService).completeProjectDeletion(projectId, ctx);
-			}
-			return afterCommit;
-		});
+		const { afterProjectDeleted, knowledgeFilesStoredOutsideDatabase } = await this.txRunner.run(
+			{},
+			async (ctx) => {
+				// Let the modules act in this transaction. Their callback runs after the commit.
+				const afterProjectDeletedCallback = await this.projectMutationHooks.beforeProjectDeleted(
+					deletion,
+					ctx,
+				);
+
+				// Delete the knowledge content in the database and the upload marker.
+				const knowledgeFilesStoredOutsideDatabase = knowledgeProjectDeletionService
+					? await knowledgeProjectDeletionService.completeProjectDeletion(projectId, ctx)
+					: [];
+
+				// Delete the project. The cascade deletes its collections and file rows.
+				await this.projectRepository.removeProjectForDeletion(project, ctx);
+
+				// Delete the deletion marker of the agents module.
+				if (this.moduleRegistry.isActive('agents')) {
+					const agentProjectCleanupService = await this.agentProjectCleanupService;
+					await agentProjectCleanupService.completeProjectDeletion(projectId, ctx);
+				}
+
+				// Give the work that must wait for the commit to the code below.
+				return {
+					afterProjectDeleted: afterProjectDeletedCallback,
+					knowledgeFilesStoredOutsideDatabase,
+				};
+			},
+		);
+
 		await afterProjectDeleted();
+
+		// Delete the content on disk, in S3 or in Azure only now, after the commit.
+		// Must be outside the transaction because a failed transaction keeps the file
+		// rows, and they would still need this content.
+		if (knowledgeProjectDeletionService) {
+			await knowledgeProjectDeletionService.deleteStoredFiles(
+				project.id,
+				knowledgeFilesStoredOutsideDatabase,
+			);
+		}
 
 		if (targetProject) {
 			// The cascade removes the source owner rows. Invalidate after the transaction commits.
@@ -353,6 +416,27 @@ export class ProjectService {
 			removalType: migrateToProject !== undefined ? 'transfer' : 'delete',
 			targetProjectId: migrateToProject,
 		});
+	}
+
+	/** A transfer moves every owned workflow and credential, so the user needs the move scope on each. */
+	private async assertCanMoveAll(user: User, workflowIds: string[], credentialIds: string[]) {
+		const [movableWorkflowIds, movableCredentialIds] = await Promise.all([
+			this.workflowFinderService.findWorkflowIdsWithScopeForUser(workflowIds, user, [
+				'workflow:move',
+			]),
+			this.credentialsFinderService.findCredentialIdsWithScopeForUser(credentialIds, user, [
+				'credential:move',
+			]),
+		]);
+
+		if (
+			workflowIds.some((id) => !movableWorkflowIds.has(id)) ||
+			credentialIds.some((id) => !movableCredentialIds.has(id))
+		) {
+			throw new ForbiddenError(
+				"You don't have permission to move all workflows and credentials in this project. Ask for permission to move them, or delete the project without transferring its contents.",
+			);
+		}
 	}
 
 	/**

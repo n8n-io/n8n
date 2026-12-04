@@ -300,6 +300,24 @@ describe('components/N8nMarkdownEditor', () => {
 		);
 	});
 
+	it('applies the requested minimum height only in the expanded view', async () => {
+		const wrapper = render(N8nMarkdownEditor, {
+			props: {
+				modelValue: 'Short instructions',
+				allowExpandedView: true,
+				expandedViewMinHeight: '60dvh',
+			},
+		});
+		const editor = wrapper.getByTestId('n8n-markdown-editor');
+		const minHeight = '--markdown-editor-expanded-min-height';
+
+		expect(editor.style.getPropertyValue(minHeight)).toBe('');
+		await fireEvent.click(await wrapper.findByRole('button', { name: 'Expand editor' }));
+		await waitFor(() => expect(editor.style.getPropertyValue(minHeight)).toBe('60dvh'));
+		await fireEvent.click(wrapper.getByRole('button', { name: 'Close editor' }));
+		await waitFor(() => expect(editor.style.getPropertyValue(minHeight)).toBe(''));
+	});
+
 	it('closes the expanded view when Escape is pressed', async function closeExpandedViewWithEscape() {
 		const wrapper = render(N8nMarkdownEditor, {
 			props: {
