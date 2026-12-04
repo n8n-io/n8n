@@ -839,8 +839,12 @@ defineExpose({
 	margin-inline: calc(-1 * (var(--border-width, 1px) + var(--spacing--sm)));
 }
 
+// The hover fill of the top row reaches the header, so hide the header line. Content before the
+// rows, such as the agent folders, can be empty or hold the top row itself.
 .columnContainer:has(
 		.listItem:first-child :global(.card:hover),
+		.listItems > :empty:first-child + .listItem :global(.card:hover),
+		.listItems > :first-child:not(.listItem) > :global(.card:first-child:hover),
 		:global(.recycle-scroller-item:first-child .card:hover)
 	)
 	.columnHeader {
@@ -905,7 +909,10 @@ defineExpose({
 
 	// A hovered row has a rounded fill. Hide the dividers that touch it, so no line curves around the fill.
 	.listItem:has(+ .listItem :global(.card:hover)) :global(.card),
-	:global(.recycle-scroller-item:has(+ .recycle-scroller-item .card:hover) .card) {
+	:global(.recycle-scroller-item:has(+ .recycle-scroller-item .card:hover) .card),
+	// The same for rows before the list rows, such as the agent folders
+	.listItems > :not(.listItem) > :global(.card:has(+ .card:hover)),
+	.listItems > :not(.listItem):has(+ .listItem :global(.card:hover)) > :global(.card:last-child) {
 		--card--shadow: none;
 	}
 
