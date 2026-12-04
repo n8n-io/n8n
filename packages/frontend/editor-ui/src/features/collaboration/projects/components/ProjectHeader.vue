@@ -685,6 +685,8 @@ const onSelect = (action: string, source: CreateSource) => {
 							data-test-id="project-header-list-toolbar"
 						/>
 						<ReadyToRunButton :has-active-callouts="props.hasActiveCallouts" />
+						<!-- Secondary actions sit before the main button, so it stays at the end of the row. -->
+						<slot name="actions"></slot>
 						<ProjectCreateResource
 							data-test-id="add-resource-buttons"
 							:actions="menu"
@@ -700,7 +702,6 @@ const onSelect = (action: string, source: CreateSource) => {
 								@click="onSelect(selectedMainButtonType, 'button')"
 							/>
 						</ProjectCreateResource>
-						<slot name="actions"></slot>
 					</div>
 				</N8nTooltip>
 			</div>
