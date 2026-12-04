@@ -311,9 +311,6 @@ function onSignOut() {
 
 // The shortcut is the keyboard's route to About, so it counts as a help click too.
 useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
-
-// The user's own avatar is one solid purple, which sits well beside the brand pink.
-const ACCOUNT_AVATAR_COLOR = 'var(--color--purple-700)';
 </script>
 
 <template>
@@ -362,7 +359,6 @@ const ACCOUNT_AVATAR_COLOR = 'var(--color--purple-700)';
 								:first-name="user?.firstName"
 								:last-name="user?.lastName"
 								:size="isCollapsed ? 'small' : 'xxsmall'"
-								:color="ACCOUNT_AVATAR_COLOR"
 							/>
 							<span
 								v-if="hasUnread"
@@ -381,12 +377,7 @@ const ACCOUNT_AVATAR_COLOR = 'var(--color--purple-700)';
 
 				<template #content>
 					<div :class="$style.header" data-test-id="main-sidebar-account-header">
-						<N8nAvatar
-							:first-name="user?.firstName"
-							:last-name="user?.lastName"
-							size="small"
-							:color="ACCOUNT_AVATAR_COLOR"
-						/>
+						<N8nAvatar :first-name="user?.firstName" :last-name="user?.lastName" size="small" />
 						<div :class="$style.identity">
 							<!-- Name at the menu's item size; the email one step down, as a caption. -->
 							<N8nTooltip
@@ -589,13 +580,18 @@ const ACCOUNT_AVATAR_COLOR = 'var(--color--purple-700)';
 		justify-content: center;
 
 		// The avatar fills the circle, so the states draw a ring around it instead of a fill.
-		// An open menu keeps the same quiet ring as hover.
-		&:hover,
-		&[data-state='open'] {
+		&:hover {
 			background: none;
 			box-shadow:
 				0 0 0 2px var(--menu--color--background),
 				0 0 0 3px var(--border-color);
+		}
+
+		&[data-state='open'] {
+			background: none;
+			box-shadow:
+				0 0 0 2px var(--menu--color--background),
+				0 0 0 3px var(--focus--border-color);
 		}
 	}
 }
@@ -613,8 +609,6 @@ const ACCOUNT_AVATAR_COLOR = 'var(--color--purple-700)';
 	.collapsed & {
 		width: var(--height--sm);
 		height: var(--height--sm);
-		// The rail's avatar sits a little smaller than the icons around it.
-		--avatar--size: var(--spacing--lg);
 	}
 }
 
@@ -627,11 +621,16 @@ const ACCOUNT_AVATAR_COLOR = 'var(--color--purple-700)';
 
 .unreadDot {
 	position: absolute;
-	// Clips the avatar's corner rather than the column's: the avatar sits inside its box.
+	// Clips the avatar's corner rather than the column's: the avatar sits 4px inside the box.
 	top: var(--spacing--5xs);
 	right: var(--spacing--5xs);
 	// The ring lifts the dot off the avatar, like a badge on an app icon.
 	box-shadow: 0 0 0 2px var(--menu--color--background);
+
+	.collapsed & {
+		top: 0;
+		right: 0;
+	}
 }
 
 .name {
