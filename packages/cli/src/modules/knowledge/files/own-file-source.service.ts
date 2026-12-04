@@ -282,8 +282,9 @@ class PrivateCollectionFileSource implements AgentOwnFileSource {
 				return result.collection.id;
 			}
 			if (result.status === 'name_taken') {
+				// Only a global scope can create a shared collection there. An admin fixes it, so name what to remove.
 				throw new ConflictError(
-					`A knowledge collection named "${name}" already exists in the project of the agent's service account`,
+					`The agent cannot store its files: a knowledge collection named "${name}" already exists in the personal project of its service account. Delete or rename that collection, then upload again.`,
 				);
 			}
 		}
