@@ -4,6 +4,7 @@ import {
 	type WorkflowSelfHealingStatus,
 } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import chunk from 'lodash/chunk';
 import { ref } from 'vue';
 
 import { isSelfHealingEnabled } from '@/features/collaboration/projects/projects.utils';
@@ -29,15 +30,6 @@ const emptyWorkflowStatus = (): WorkflowSelfHealingStatus => ({
 	openFixCount: 0,
 });
 
-function toBatches(ids: string[]): string[][] {
-	const uniqueIds = [...new Set(ids.filter(Boolean))];
-	const batches: string[][] = [];
-	for (let i = 0; i < uniqueIds.length; i += SELF_HEALING_STATUS_BATCH_LIMIT) {
-		batches.push(uniqueIds.slice(i, i + SELF_HEALING_STATUS_BATCH_LIMIT));
-	}
-	return batches;
-}
-
 /**
  * Fetches statuses in batches. `write` receives `undefined` for an ID that the response
  * omits. A failed batch keeps the cached values, because status indicators are supplementary.
@@ -50,8 +42,9 @@ async function fetchInBatches<T>(
 ): Promise<void> {
 	if (!isSelfHealingEnabled()) return;
 
+	const batches = chunk([...new Set(ids.filter(Boolean))], SELF_HEALING_STATUS_BATCH_LIMIT);
 	await Promise.all(
-		toBatches(ids).map(async (batch) => {
+		batches.map(async (batch) => {
 			const generation = ++requestCounter;
 			try {
 				const result = await request(batch);
