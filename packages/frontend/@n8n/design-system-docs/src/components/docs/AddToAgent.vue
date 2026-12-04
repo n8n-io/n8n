@@ -2,9 +2,6 @@
 import { N8nButton, N8nIcon } from '@n8n/design-system';
 import { onUnmounted, ref } from 'vue';
 
-const DOCS_URL = 'http://localhost:4321';
-const PROMPT = `Set up n8n design system for yourself by reading the docs at ${DOCS_URL}/get-started.`;
-
 const copied = ref(false);
 const message = ref('');
 let resetTimer: ReturnType<typeof setTimeout> | undefined;
@@ -12,7 +9,10 @@ let resetTimer: ReturnType<typeof setTimeout> | undefined;
 async function copyPrompt() {
 	clearTimeout(resetTimer);
 	try {
-		await navigator.clipboard.writeText(PROMPT);
+		const docsUrl = new URL('/get-started', window.location.origin).href;
+		await navigator.clipboard.writeText(
+			`Set up n8n design system for yourself by reading the docs at ${docsUrl}.`,
+		);
 		copied.value = true;
 		message.value = 'Prompt copied';
 	} catch {
@@ -29,10 +29,10 @@ onUnmounted(() => clearTimeout(resetTimer));
 </script>
 
 <template>
-	<div class="add-to-agent">
-		<N8nButton class="add-to-agent__button" variant="solid" size="large" @click="copyPrompt">
-			<span class="add-to-agent__logos" aria-hidden="true">
-				<span class="add-to-agent__logo">
+	<div :class="$style.addToAgent">
+		<N8nButton :class="$style.button" variant="solid" size="large" @click="copyPrompt">
+			<span :class="$style.logos" aria-hidden="true">
+				<span :class="$style.logo">
 					<svg fill="none" viewBox="0 0 12 12">
 						<path
 							fill="currentColor"
@@ -40,37 +40,39 @@ onUnmounted(() => clearTimeout(resetTimer));
 						/>
 					</svg>
 				</span>
-				<span class="add-to-agent__logo">
+				<span :class="$style.logo">
 					<svg fill="currentColor" viewBox="0 0 256 256">
 						<path
 							d="M224.32,114.24a56,56,0,0,0-60.07-76.57A56,56,0,0,0,67.930,51.44a56,56,0,0,0-36.25,90.32A56,56,0,0,0,69,217,56.39,56.39,0,0,0,83.59,219a55.75,55.75,0,0,0,8.17-.61,56,56,0,0,0,96.31-13.78,56,56,0,0,0,36.25-90.32ZM182.85,54.43a40,40,0,0,1,28.56,48c-.95-.63-1.91-1.24-2.91-1.810L164,74.88a8,8,0,0,0-8,0l-44,25.41V81.81l40.5-23.38A39.76,39.76,0,0,1,182.85,54.43ZM144,137.24l-16,9.24-16-9.24V118.76l16-9.24,16,9.24ZM80,72a40,40,0,0,1,67.53-29c-1,.51-2,1-3,1.62L100,70.27a8,8,0,0,0-4,6.92V128l-16-9.24ZM40.86,86.93A39.75,39.75,0,0,1,64.12,68.57C64.05,69.71,64,70.850,64,72v51.38a8,8,0,0,0,4,6.93l44,25.4L96,165,55.5,141.57A40,40,0,0,1,40.86,86.93ZM73.15,201.57a40,40,0,0,1-28.56-48c.95.63,1.91,1.24,2.91,1.81L92,181.12a8,8,0,0,0,8,0l44-25.41v18.48l-40.5,23.38A39.76,39.76,0,0,1,73.15,201.57ZM176,184a40,40,0,0,1-67.52,29.05c1-.51,2-1.05,3-1.63L156,185.73a8,8,0,0,0,4-6.92V128l16,9.24Zm39.14-14.93a39.75,39.75,0,0,1-23.26,18.36c.07-1.14.12-2.28.12-3.43V132.62a8,8,0,0,0-4-6.93l-44-25.4,16-9.24,40.5,23.38A40,40,0,0,1,215.14,169.07Z"
 						/>
 					</svg>
 				</span>
-				<span class="add-to-agent__logo">
+				<span :class="$style.logo">
 					<N8nIcon icon="box" :size="12" />
 				</span>
 			</span>
 			Add to your agent
-			<N8nIcon class="add-to-agent__copy" :icon="copied ? 'check' : 'copy'" aria-hidden="true" />
+			<N8nIcon :class="$style.copy" :icon="copied ? 'check' : 'copy'" aria-hidden="true" />
 		</N8nButton>
-		<span class="add-to-agent__status" role="status">{{ message }}</span>
+		<span :class="$style.status" role="status">{{ message }}</span>
 	</div>
 </template>
 
-<style scoped>
-.add-to-agent {
+<style module lang="scss">
+@use '@n8n/design-system/css/mixins/utils';
+
+.addToAgent {
 	position: relative;
 	display: inline-flex;
 }
-.add-to-agent__button {
+.button {
 	gap: var(--spacing--xs);
 	border-radius: var(--radius--full);
 }
-.add-to-agent__logos {
+.logos {
 	display: inline-flex;
 }
-.add-to-agent__logo {
+.logo {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -80,23 +82,17 @@ onUnmounted(() => clearTimeout(resetTimer));
 	border-radius: var(--radius--full);
 	opacity: 0.8;
 }
-.add-to-agent__logo + .add-to-agent__logo {
-	margin-left: calc(var(--spacing--3xs) * -2);
+.logo + .logo {
+	margin-inline-start: calc(var(--spacing--3xs) * -2);
 }
-.add-to-agent__logo svg {
+.logo svg {
 	width: var(--spacing--xs);
 	height: var(--spacing--xs);
 }
-.add-to-agent__copy {
+.copy {
 	opacity: 0.7;
 }
-.add-to-agent__status {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	margin: -1px;
-	overflow: hidden;
-	clip-path: inset(50%);
-	white-space: nowrap;
+.status {
+	@include utils.utils-sr-only;
 }
 </style>

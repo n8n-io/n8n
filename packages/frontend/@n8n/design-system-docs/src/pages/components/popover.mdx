@@ -31,8 +31,8 @@ import { N8nPopover } from "@n8n/design-system";
 
 Use Popover to show short forms, filters, pickers, or hints next to the element
 that opens them. The user stays in the current context. Put the trigger in the
-`trigger` slot and the panel in the `content` slot. Use a Tooltip for short text
-that has no controls. Use a DropdownMenu for a list of actions. Use a Dialog for
+`trigger` slot and the panel in the `content` slot. Use a <CodeLink href="/components/tooltip">Tooltip</CodeLink> for short text
+that has no controls. Use a <CodeLink href="/components/dropdown-menu">DropdownMenu</CodeLink> for a list of actions. Use a <CodeLink href="/components/dialog">Dialog</CodeLink> for
 a long task or a task that must stop other work.
 
 ### Open on click
@@ -60,10 +60,10 @@ sufficient space, the panel moves to the opposite side.
 ### Interactive content
 
 Use a Popover when the panel has controls the user can click or type in, such as
-inputs, buttons, or links. Do not use a Tooltip for this content. A Tooltip opens
+inputs, buttons, or links. Do not use a <CodeLink href="/components/tooltip">Tooltip</CodeLink> for this content. A Tooltip opens
 on hover and closes when the pointer moves away, so the user cannot reach the
 controls. Tooltip content is also not reachable with the keyboard. If you need a
-list of actions, use a DropdownMenu, not a Popover with buttons.
+list of actions, use a <CodeLink href="/components/dropdown-menu">DropdownMenu</CodeLink>, not a Popover with buttons.
 
 <CodeExample code="PopoverDemoInteractive">
   <PopoverDemoInteractive client:only="vue" />
@@ -118,8 +118,8 @@ focus stays where the user put it.
 - **Use** `suppress-auto-focus` only when the popover must not take focus, such
   as for coachmarks and editor overlays.
 - **Use** `:enable-scrolling="false"` for small content with a fixed size.
-- **Use** a Tooltip, not a Popover, for text with no controls that shows on hover.
-- **Use** a DropdownMenu, not a Popover, for a list of actions.
+- **Use** a <CodeLink href="/components/tooltip">Tooltip</CodeLink>, not a Popover, for text with no controls that shows on hover.
+- **Use** a <CodeLink href="/components/dropdown-menu">DropdownMenu</CodeLink>, not a Popover, for a list of actions.
 - **Consider** `show-arrow` when the link between the panel and the trigger is
   not clear.
 

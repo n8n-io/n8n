@@ -58,7 +58,7 @@ const modeOptions = [
 }
 
 .modeCardActive {
-	background: var(--color--background--light-2);
-	border-color: var(--color--primary);
+	background: var(--background--surface);
+	border-color: var(--border-color--stronger);
 }
 </style>

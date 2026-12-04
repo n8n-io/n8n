@@ -5,7 +5,13 @@ import remarkFrontmatter from 'remark-frontmatter';
 import remarkStringify from 'remark-stringify';
 import { componentMarkdown } from './component-markdown.ts';
 import { getTokenSections } from './design-tokens.ts';
-import { listPages, readPage, type PageGroup } from './docs-files.ts';
+import {
+	frontmatterField,
+	frontmatterOf,
+	listPages,
+	readPage,
+	type PageGroup,
+} from './docs-files.ts';
 
 /**
  * Generate the Markdown documentation for agents.
@@ -31,14 +37,9 @@ function pageDescription(source: string): string {
 	return paragraph ? processor.stringify({ type: 'root', children: [paragraph] }).trim() : '';
 }
 
-/** Read one plain `key: value` line from the frontmatter. */
-function frontmatterField(source: string, key: string): string | undefined {
-	const yaml = source.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
-
-	return yaml
-		.match(new RegExp(`^${key}: (.+)$`, 'm'))?.[1]
-		?.trim()
-		.replace(/^(["'])(.*)\1$/, '$2');
+/** Read one plain `key: value` line from the frontmatter of an MDX source. */
+function sourceField(source: string, key: string): string | undefined {
+	return frontmatterField(frontmatterOf(source), key);
 }
 
 /** Keep each value within a single Markdown table cell. */
@@ -56,8 +57,8 @@ function indexEntries(group: PageGroup): IndexEntry[] {
 	return listPages(group)
 		.map(({ slug, source }) => ({
 			slug: `${group}/${slug}`,
-			title: frontmatterField(source, 'title') ?? slug,
-			description: frontmatterField(source, 'description') ?? pageDescription(source),
+			title: sourceField(source, 'title') ?? slug,
+			description: sourceField(source, 'description') ?? pageDescription(source),
 		}))
 		.sort((a, b) => a.title.localeCompare(b.title));
 }
@@ -115,7 +116,7 @@ function relatedGroup(group: PageGroup): PageGroup {
 
 /** Read the optional `related: [a, b]` array from the frontmatter. */
 function relatedSlugs(source: string): string[] {
-	const value = frontmatterField(source, 'related');
+	const value = sourceField(source, 'related');
 	const list = value?.match(/^\[(.*)\]$/)?.[1];
 
 	if (!list) {
@@ -136,8 +137,8 @@ function relatedMarkdown(group: PageGroup, source: string): string | undefined {
 		.filter((slug) => pages.has(slug))
 		.map((slug) => {
 			const page = pages.get(slug) ?? '';
-			const title = frontmatterField(page, 'title') ?? slug;
-			const description = frontmatterField(page, 'description');
+			const title = sourceField(page, 'title') ?? slug;
+			const description = sourceField(page, 'description');
 			const link = `[${linkLabel(title)}](/${target}/${slug}.md)`;
 
 			return description ? `- ${link}: ${description}` : `- ${link}`;

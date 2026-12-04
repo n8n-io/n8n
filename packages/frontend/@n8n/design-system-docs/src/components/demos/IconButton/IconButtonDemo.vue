@@ -6,8 +6,8 @@ const lastAction = ref('Choose an action.');
 </script>
 
 <template>
-	<div class="demo">
-		<div class="actions" role="group" aria-label="Workflow actions">
+	<div :class="$style.demo">
+		<div :class="$style.actions" role="group" aria-label="Workflow actions">
 			<N8nTooltip content="Edit workflow">
 				<N8nIconButton
 					icon="pencil"
@@ -36,7 +36,7 @@ const lastAction = ref('Choose an action.');
 	</div>
 </template>
 
-<style scoped>
+<style module>
 .demo {
 	display: grid;
 	gap: var(--spacing--sm);

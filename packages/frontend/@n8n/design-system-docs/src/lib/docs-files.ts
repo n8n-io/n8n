@@ -14,6 +14,13 @@ export interface PageSource {
 	source: string;
 }
 
+export interface SitePage {
+	title: string;
+	url: string;
+	description: string;
+	group: PageGroup | null;
+}
+
 /** Return an absolute path inside the package. */
 export function packagePath(...segments: string[]): string {
 	return resolve(process.cwd(), ...segments);
@@ -24,16 +31,31 @@ function isPrivate(name: string): boolean {
 	return name.startsWith('_');
 }
 
-/** Return true when the frontmatter has `hide: true`. Pages are shown by default. */
-export function isHidden(source: string): boolean {
-	const yaml = source.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
-
-	return /^hide:\s*true\s*(?:#.*)?$/m.test(yaml);
+/** Return the YAML frontmatter block of an MDX source, or an empty string. */
+export function frontmatterOf(source: string): string {
+	return source.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
 }
 
-/** List the public MDX pages in one group, sorted by slug. Hidden pages are not listed. */
-export function listPages(group: PageGroup): PageSource[] {
-	const directory = packagePath('src/pages', group);
+/**
+ * Read one plain `key: value` line from a YAML frontmatter block.
+ * Removes the quotes around a quoted value and a trailing ` # comment` from an unquoted value.
+ */
+export function frontmatterField(yaml: string, key: string): string | undefined {
+	const value = yaml.match(new RegExp(`^${key}:\\s*(.+)$`, 'm'))?.[1]?.trim();
+	if (value === undefined) return undefined;
+
+	const quoted = value.match(/^(["'])(.*)\1(?:\s+#.*)?$/);
+	return quoted ? quoted[2] : value.replace(/\s+#.*$/, '');
+}
+
+/** Return true when the frontmatter has `hide: true`. Pages are shown by default. */
+export function isHidden(source: string): boolean {
+	return frontmatterField(frontmatterOf(source), 'hide') === 'true';
+}
+
+/** List the public MDX files in one folder, sorted by slug. Hidden pages are not listed. */
+function listFolder(folder: string): PageSource[] {
+	const directory = packagePath('src/pages', folder);
 
 	return readdirSync(directory)
 		.filter((name) => name.endsWith('.mdx') && !isPrivate(name))
@@ -43,6 +65,39 @@ export function listPages(group: PageGroup): PageSource[] {
 			source: readFileSync(join(directory, name), 'utf-8'),
 		}))
 		.filter((page) => !isHidden(page.source));
+}
+
+/** List the public MDX pages in one group, sorted by slug. Hidden pages are not listed. */
+export function listPages(group: PageGroup): PageSource[] {
+	return listFolder(group);
+}
+
+/** Return the site URL of one page. */
+function pageUrl(slug: string, group: PageGroup | null): string {
+	if (group) return `/${group}/${slug}/`;
+	return slug === 'index' ? '/' : `/${slug}/`;
+}
+
+/** Return the title, URL, and description of one page from its frontmatter. */
+function toSitePage(page: PageSource, group: PageGroup | null): SitePage {
+	const yaml = frontmatterOf(page.source);
+
+	return {
+		title: frontmatterField(yaml, 'title') ?? page.slug,
+		url: pageUrl(page.slug, group),
+		description: frontmatterField(yaml, 'description') ?? '',
+		group,
+	};
+}
+
+/** List every public page of the site: the top-level pages, then patterns, then components. */
+export function listSitePages(): SitePage[] {
+	const groups: PageGroup[] = ['patterns', 'components'];
+
+	return [
+		...listFolder('').map((page) => toSitePage(page, null)),
+		...groups.flatMap((group) => listPages(group).map((page) => toSitePage(page, group))),
+	];
 }
 
 /** Read one public MDX page, or return undefined when it does not exist. */

@@ -18,6 +18,6 @@ import { N8nSpinner, N8nText } from '@n8n/design-system';
 	gap: var(--spacing--sm);
 	width: 100%;
 	min-height: 240px;
-	background-color: var(--color--background--light-2);
+	background-color: var(--background--surface);
 }
 </style>

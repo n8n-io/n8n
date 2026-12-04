@@ -154,6 +154,7 @@ The lint configs load from `dist`. In a new checkout, build them first, from the
 Some folders have their own `AGENTS.md`. Read it before you change a file in that folder:
 
 - `packages/frontend/@n8n/design-system/AGENTS.md`
+- `packages/frontend/@n8n/design-system-docs/AGENTS.md`
 - `packages/modules/AGENTS.md`
 - `packages/frontend/editor-ui/src/features/agents/AGENTS.md`
 - `packages/frontend/editor-ui/src/app/stores/workflowDocument/AGENTS.md`

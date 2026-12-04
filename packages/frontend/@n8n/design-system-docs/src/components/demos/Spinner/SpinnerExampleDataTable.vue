@@ -50,7 +50,7 @@ const rows = [
 	align-items: center;
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--2xs) var(--spacing--xs);
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 }
 
 .table {

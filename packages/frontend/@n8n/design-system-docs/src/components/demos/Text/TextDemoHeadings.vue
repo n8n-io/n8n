@@ -3,7 +3,7 @@ import { N8nText } from '@n8n/design-system';
 </script>
 
 <template>
-	<div class="demo-text">
+	<div :class="$style.demoText">
 		<N8nText tag="h2" step="xl" bold>Credentials</N8nText>
 		<N8nText tag="p">Credentials let n8n connect to your apps and services.</N8nText>
 		<N8nText tag="h3" step="md" bold>Shared with you</N8nText>
@@ -13,15 +13,15 @@ import { N8nText } from '@n8n/design-system';
 	</div>
 </template>
 
-<style scoped>
-.demo-text {
+<style module>
+.demoText {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--2xs);
 	width: 100%;
 }
 
-.demo-text > * {
+.demoText > * {
 	margin: 0;
 }
 </style>

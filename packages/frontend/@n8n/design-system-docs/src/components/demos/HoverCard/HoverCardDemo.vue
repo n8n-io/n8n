@@ -5,10 +5,10 @@ import { N8nHoverCard, N8nText } from '@n8n/design-system';
 <template>
 	<N8nHoverCard side="bottom">
 		<template #trigger>
-			<a href="#" class="link">@n8n-io</a>
+			<a href="#" :class="$style.link">@n8n-io</a>
 		</template>
 		<template #content>
-			<div class="content">
+			<div :class="$style.content">
 				<N8nText step="sm" bold>n8n</N8nText>
 				<N8nText step="xs" color="text-base"> Workflow automation for technical teams. </N8nText>
 			</div>
@@ -16,7 +16,7 @@ import { N8nHoverCard, N8nText } from '@n8n/design-system';
 	</N8nHoverCard>
 </template>
 
-<style scoped>
+<style module>
 .link {
 	color: var(--text-color);
 	text-decoration: underline;

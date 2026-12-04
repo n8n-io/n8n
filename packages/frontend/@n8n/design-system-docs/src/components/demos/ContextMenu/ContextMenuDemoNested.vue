@@ -30,12 +30,12 @@ const items: ContextMenuNode[] = [
 <template>
 	<N8nContextMenu id="context-menu-nested" :items="items">
 		<template #trigger>
-			<div class="target" tabindex="0">Right-click here</div>
+			<div :class="$style.target" tabindex="0">Right-click here</div>
 		</template>
 	</N8nContextMenu>
 </template>
 
-<style scoped>
+<style module>
 .target {
 	padding: var(--spacing--lg);
 	border: var(--border);

@@ -12,8 +12,8 @@ const executions = Array.from({ length: 20 }, function createExecution(_, index)
 			<N8nButton variant="outline" label="Recent executions" />
 		</template>
 		<template #content>
-			<ul class="list">
-				<li v-for="execution in executions" :key="execution.id" class="item">
+			<ul :class="$style.list">
+				<li v-for="execution in executions" :key="execution.id" :class="$style.item">
 					<N8nText size="small">#{{ execution.id }}</N8nText>
 					<N8nText size="small" :color="execution.status === 'Error' ? 'danger' : 'success'">
 						{{ execution.status }}
@@ -24,7 +24,7 @@ const executions = Array.from({ length: 20 }, function createExecution(_, index)
 	</N8nPopover>
 </template>
 
-<style scoped>
+<style module>
 .list {
 	margin: 0;
 	padding: var(--spacing--2xs) var(--spacing--xs);

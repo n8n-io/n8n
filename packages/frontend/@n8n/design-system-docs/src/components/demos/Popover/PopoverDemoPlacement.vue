@@ -5,19 +5,19 @@ const sides = ['top', 'right', 'bottom', 'left'] as const;
 </script>
 
 <template>
-	<div class="row">
+	<div :class="$style.row">
 		<N8nPopover v-for="side in sides" :key="side" :side="side" align="center" show-arrow>
 			<template #trigger>
 				<N8nButton variant="outline" size="small" :label="side" />
 			</template>
 			<template #content>
-				<div class="content">side="{{ side }}"</div>
+				<div :class="$style.content">side="{{ side }}"</div>
 			</template>
 		</N8nPopover>
 	</div>
 </template>
 
-<style scoped>
+<style module>
 .row {
 	display: flex;
 	gap: var(--spacing--2xs);

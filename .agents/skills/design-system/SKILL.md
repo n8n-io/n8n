@@ -1,8 +1,8 @@
 ---
 name: n8n:design-system
 description: >
-  Effectively use the @n8n/design-system.
-  Use before creating or editing any .vue|css|scss files.
+  Reads the @n8n/design-system docs (components, patterns, tokens, and icons)
+  as Markdown. Use before you create or edit .vue, .css, or .scss files.
   Triggers when a task mentions layout, styling, spacing, colour, icons,
   or UI components, or when you answer questions about the design system.
 ---
@@ -13,13 +13,13 @@ This skill checks the design system documentation when working on the frontend.
 
 ## Rules
 
-- **Must** ALWAYS search the documentation first before `grep` or `rg` local files. Local code is not always a good example of how to use a component.
-- **Must** never invent component APIs, guidelines, or rules. If it's not documented, it doesn't exist.
-- **Must** review documentation before creating custom primitives. If custom component is used, explain gap in design system.
+- **Must** ALWAYS search the documentation before you search local files with `grep` or `rg`. Local code is not always a good example of how to use a component.
+- **Must** not invent component APIs, guidelines, or rules. Do not use an API that the documentation does not show.
+- **Must** read the documentation before you create a custom primitive. If you use a custom component, tell which gap in the design system it fills.
 
 ## Documentation
 
-All documentation returns as Markdown. Run `scripts/docs.mjs` (relative to this skill). Inside the n8n monorepo it reads the local source, so it includes uncommitted changes. Everywhere else it uses the public documentation site.
+All documentation returns as Markdown. Run `scripts/docs.mjs` (relative to this skill). Inside the n8n monorepo it reads the local source, so it includes uncommitted changes. Everywhere else it fetches the site at the `N8N_DS_DOCS_URL` environment variable.
 
 ```bash
 # Get the documentation index of patterns and components. ALWAYS run first.

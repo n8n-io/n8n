@@ -16,7 +16,7 @@ function showAgain() {
 </script>
 
 <template>
-	<div class="frame">
+	<div :class="$style.frame">
 		<N8nButton
 			v-if="!visible"
 			variant="ghost"
@@ -37,9 +37,9 @@ function showAgain() {
 				<N8nIconButton variant="outline" icon="plus" aria-label="Open nodes panel" />
 			</template>
 			<template #content>
-				<div class="coachmark">
-					<span class="title">Open nodes faster</span>
-					<p class="body">Press Tab to open the nodes panel from anywhere on the canvas.</p>
+				<div :class="$style.coachmark">
+					<span :class="$style.title">Open nodes faster</span>
+					<p :class="$style.body">Press Tab to open the nodes panel from anywhere on the canvas.</p>
 					<N8nButton size="small" label="Got it" @click="dismiss" />
 				</div>
 			</template>
@@ -47,7 +47,7 @@ function showAgain() {
 	</div>
 </template>
 
-<style scoped>
+<style module>
 .frame {
 	display: flex;
 	align-items: center;

@@ -12,7 +12,7 @@ function save() {
 </script>
 
 <template>
-	<div class="demo-text">
+	<div :class="$style.demoText">
 		<N8nText tag="label" for="workflow-name" step="sm" bold>Workflow name</N8nText>
 		<N8nInput id="workflow-name" v-model="name" placeholder="My workflow" />
 		<N8nText v-if="error" step="sm" color="danger" role="alert">{{ error }}</N8nText>
@@ -22,8 +22,8 @@ function save() {
 	</div>
 </template>
 
-<style scoped>
-.demo-text {
+<style module>
+.demoText {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--2xs);

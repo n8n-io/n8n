@@ -117,7 +117,7 @@ const workflows = [
 	gap: var(--spacing--2xs);
 	min-height: var(--spacing--xl);
 	padding: 0 0 var(--spacing--sm) var(--spacing--sm);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--2xs);
 }
 

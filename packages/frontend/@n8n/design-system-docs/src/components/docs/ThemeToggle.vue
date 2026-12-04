@@ -83,14 +83,6 @@ function handleThemeShortcut(event: KeyboardEvent) {
 	setTheme(nextTheme[theme.value]);
 }
 
-function preserveTheme(event: Event) {
-	if (!('newDocument' in event) || !(event.newDocument instanceof Document)) return;
-
-	const value = resolvedTheme();
-	event.newDocument.documentElement.dataset.theme = value;
-	event.newDocument.body.dataset.theme = value;
-}
-
 onMounted(() => {
 	colorScheme = window.matchMedia('(prefers-color-scheme: dark)');
 	try {
@@ -104,15 +96,11 @@ onMounted(() => {
 	applyTheme();
 	colorScheme.addEventListener('change', applyTheme);
 	document.addEventListener('keydown', handleThemeShortcut);
-	document.addEventListener('astro:before-swap', preserveTheme);
-	document.addEventListener('astro:page-load', applyTheme);
 });
 
 onUnmounted(() => {
 	colorScheme?.removeEventListener('change', applyTheme);
 	document.removeEventListener('keydown', handleThemeShortcut);
-	document.removeEventListener('astro:before-swap', preserveTheme);
-	document.removeEventListener('astro:page-load', applyTheme);
 });
 </script>
 
@@ -121,7 +109,7 @@ onUnmounted(() => {
 		<template #trigger>
 			<N8nTooltip placement="bottom" as-child>
 				<template #content>
-					<span class="tooltip-content"> Theme <N8nKeyboardShortcut :keys="['D']" /> </span>
+					<span :class="$style.tooltipContent"> Theme <N8nKeyboardShortcut :keys="['D']" /> </span>
 				</template>
 				<N8nButton
 					:icon="icons[theme]"
@@ -135,8 +123,8 @@ onUnmounted(() => {
 	</N8nDropdownMenu>
 </template>
 
-<style scoped>
-.tooltip-content {
+<style module>
+.tooltipContent {
 	display: flex;
 	flex-direction: row;
 	align-items: center;

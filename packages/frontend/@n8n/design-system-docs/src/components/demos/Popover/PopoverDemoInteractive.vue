@@ -19,11 +19,11 @@ function save(close: () => void) {
 			<N8nButton variant="outline" :label="`Rename: ${name}`" />
 		</template>
 		<template #content="{ close }">
-			<form class="form" @submit.prevent="save(close)">
+			<form :class="$style.form" @submit.prevent="save(close)">
 				<N8nInputLabel input-name="popover-rename" label="Workflow name">
 					<N8nInput id="popover-rename" v-model="draft" name="name" />
 				</N8nInputLabel>
-				<div class="actions">
+				<div :class="$style.actions">
 					<N8nButton variant="ghost" size="small" label="Cancel" @click="close" />
 					<N8nButton size="small" type="submit" label="Save" />
 				</div>
@@ -32,7 +32,7 @@ function save(close: () => void) {
 	</N8nPopover>
 </template>
 
-<style scoped>
+<style module>
 .form {
 	display: flex;
 	flex-direction: column;

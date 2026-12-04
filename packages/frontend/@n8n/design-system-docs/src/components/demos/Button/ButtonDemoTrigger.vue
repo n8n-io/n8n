@@ -15,7 +15,7 @@ const items: Array<DropdownMenuItemProps<string>> = [
 </script>
 
 <template>
-	<div class="demo-row">
+	<div :class="$style.demoRow">
 		<N8nDropdownMenu :items="items" placement="bottom-start">
 			<template #trigger>
 				<N8nButton variant="outline" icon="plus" label="Create" />
@@ -27,7 +27,7 @@ const items: Array<DropdownMenuItemProps<string>> = [
 				<N8nButton variant="ghost" icon="info" label="Details" />
 			</template>
 			<template #content>
-				<div class="popover-content">
+				<div :class="$style.popoverContent">
 					<N8nText tag="p" step="sm" color="text-base">
 						Last updated 3 weeks ago by Robin.
 					</N8nText>
@@ -37,15 +37,15 @@ const items: Array<DropdownMenuItemProps<string>> = [
 	</div>
 </template>
 
-<style scoped>
-.demo-row {
+<style module>
+.demoRow {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--sm);
 }
 
-.popover-content {
+.popoverContent {
 	padding: var(--spacing--xs);
 }
 </style>

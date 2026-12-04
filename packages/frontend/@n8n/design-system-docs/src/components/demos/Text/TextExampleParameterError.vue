@@ -3,16 +3,16 @@ import { N8nIcon, N8nText } from '@n8n/design-system';
 </script>
 
 <template>
-	<div class="example">
+	<div :class="$style.example">
 		<N8nText tag="p" size="small" bold>Options</N8nText>
-		<N8nText size="small" color="danger" class="notice">
+		<N8nText size="small" color="danger" :class="$style.notice">
 			<N8nIcon icon="triangle-alert" size="xsmall" />
 			Could not load the parameters.
 		</N8nText>
 	</div>
 </template>
 
-<style scoped>
+<style module>
 .example {
 	display: flex;
 	flex-direction: column;

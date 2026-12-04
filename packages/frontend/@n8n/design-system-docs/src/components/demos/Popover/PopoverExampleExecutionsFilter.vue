@@ -44,12 +44,12 @@ function resetFilters() {
 			/>
 		</template>
 		<template #content>
-			<div class="form">
-				<div class="group">
+			<div :class="$style.form">
+				<div :class="$style.group">
 					<label for="popover-example-workflow">Workflows</label>
 					<N8nSelect2 id="popover-example-workflow" v-model="workflowId" :items="workflows" />
 				</div>
-				<div class="group">
+				<div :class="$style.group">
 					<label for="popover-example-status">Status</label>
 					<N8nSelect2 id="popover-example-status" v-model="status" :items="statuses" />
 				</div>
@@ -65,7 +65,7 @@ function resetFilters() {
 	</N8nPopover>
 </template>
 
-<style scoped>
+<style module>
 .form {
 	display: flex;
 	flex-direction: column;
@@ -80,6 +80,6 @@ function resetFilters() {
 	gap: var(--spacing--3xs);
 	width: 100%;
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 </style>

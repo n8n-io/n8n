@@ -169,7 +169,7 @@ export function getReferenceGroups(
 			rows: component.props.map((entry) => [
 				{ ...code(entry.name), required: entry.required },
 				code(entry.type),
-				{ value: entry.default ?? '—', code: true },
+				code(entry.default),
 			]),
 			empty: 'This component has no props.',
 		},

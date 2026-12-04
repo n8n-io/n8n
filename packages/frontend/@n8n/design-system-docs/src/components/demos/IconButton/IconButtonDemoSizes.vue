@@ -3,7 +3,7 @@ import { N8nIconButton, N8nTooltip } from '@n8n/design-system';
 </script>
 
 <template>
-	<div class="sizes">
+	<div :class="$style.sizes">
 		<N8nTooltip content="Close panel">
 			<N8nIconButton icon="x" size="xsmall" variant="ghost" aria-label="Close panel" />
 		</N8nTooltip>
@@ -19,7 +19,7 @@ import { N8nIconButton, N8nTooltip } from '@n8n/design-system';
 	</div>
 </template>
 
-<style scoped>
+<style module>
 .sizes {
 	display: flex;
 	align-items: center;

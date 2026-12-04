@@ -11,7 +11,7 @@ const open = ref(false);
 			<N8nButton label="Schedule details" />
 		</template>
 		<template #content="{ close }">
-			<div class="details">
+			<div :class="$style.details">
 				<p>This workflow runs every day at 09:00 UTC.</p>
 				<N8nButton label="Got it" @click="close" />
 			</div>
@@ -19,7 +19,7 @@ const open = ref(false);
 	</N8nPopover>
 </template>
 
-<style scoped>
+<style module>
 .details {
 	padding: var(--spacing--sm);
 }

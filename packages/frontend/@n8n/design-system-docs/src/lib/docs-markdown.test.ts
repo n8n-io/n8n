@@ -1,10 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { useDocsFixture } from './__tests__/docs-fixture.ts';
 import { getDesignMarkdown, getIndexMarkdown, getPageMarkdown } from './docs-markdown.ts';
-
-vi.mock('./design-tokens.ts', () => ({
-	getTokenSections: () => ['## Colours\n\nColour table', '## Icons\n\nIcon list'],
-}));
 
 useDocsFixture({
 	'src/pages/components/button.mdx':
@@ -76,9 +72,13 @@ describe('getPageMarkdown', () => {
 });
 
 describe('getDesignMarkdown', () => {
-	it('joins the title and token sections', () => {
-		expect(getDesignMarkdown()).toBe(
-			'# n8n Design System\n\nDesign tokens and icon names for `@n8n/design-system`.\n\n## Colours\n\nColour table\n\n## Icons\n\nIcon list\n',
+	it('starts with the title, then lists the token sections and icon names', () => {
+		const markdown = getDesignMarkdown();
+
+		expect(markdown).toMatch(
+			/^# n8n Design System\n\nDesign tokens and icon names for `@n8n\/design-system`\.\n\n## Colours\n/,
 		);
+		expect(markdown).toContain('\n## Icons\n');
+		expect(markdown).toMatch(/[^\n]\n$/);
 	});
 });

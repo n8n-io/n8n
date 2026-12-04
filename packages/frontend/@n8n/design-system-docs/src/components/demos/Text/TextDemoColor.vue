@@ -3,7 +3,7 @@ import { N8nText } from '@n8n/design-system';
 </script>
 
 <template>
-	<div class="demo-text">
+	<div :class="$style.demoText">
 		<N8nText tag="p" color="text-dark">Slack: send message</N8nText>
 		<N8nText tag="p" color="text-base">Sends a message to a channel or user.</N8nText>
 		<N8nText tag="p" step="sm" color="text-light">Last updated 3 weeks ago</N8nText>
@@ -13,15 +13,15 @@ import { N8nText } from '@n8n/design-system';
 	</div>
 </template>
 
-<style scoped>
-.demo-text {
+<style module>
+.demoText {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--2xs);
 	width: 100%;
 }
 
-.demo-text > * {
+.demoText > * {
 	margin: 0;
 }
 </style>
