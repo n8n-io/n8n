@@ -34,7 +34,6 @@ import type { EvalLlmMockHandler } from 'n8n-core';
 
 import type { AgentEvaluationPreparation } from '@/modules/agents/evaluation/agent-evaluation.contracts';
 import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evaluation.service';
-import { environmentTimeZone } from '@/modules/agents/tools/environment-tool';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
@@ -595,7 +594,9 @@ export class EvalAgentExecutionService {
 		const pinnedClock = pinnedClockOf(options.agentRun);
 		const now = pinnedClock ? new Date(pinnedClock.now) : undefined;
 		// "Today" in the anchors is the day get_environment reports.
-		const timeZone = pinnedClock ? environmentTimeZone(pinnedClock) : undefined;
+		const timeZone = pinnedClock
+			? Container.get(AgentEvaluationService).environmentTimeZone(pinnedClock)
+			: undefined;
 
 		let seed: InstanceAiEvalAgentScenarioSeed;
 		try {
@@ -695,7 +696,9 @@ export class EvalAgentExecutionService {
 		pinnedClock?: InstanceAiEvalAgentPinnedClock,
 	): Promise<RuntimeInstrumentation> {
 		const now = pinnedClock ? new Date(pinnedClock.now) : undefined;
-		const timeZone = pinnedClock ? environmentTimeZone(pinnedClock) : undefined;
+		const timeZone = pinnedClock
+			? Container.get(AgentEvaluationService).environmentTimeZone(pinnedClock)
+			: undefined;
 		const pendingMcpCalls = new Map<string, McpMockToolCall[]>();
 		const mcpCallIdentity = (serverName: string, toolName: string) =>
 			JSON.stringify([serverName, toolName]);
