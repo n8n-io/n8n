@@ -1,7 +1,5 @@
 ---
-import { N8nLogo } from '@n8n/design-system';
 import Nav from '../components/docs/Nav.astro';
-import MobileNavToggle from '../components/docs/MobileNavToggle.vue';
 import '../styles/global.scss';
 
 interface Props {
@@ -37,13 +35,7 @@ const {
     <script is:inline>
       document.body.dataset.theme = document.documentElement.dataset.theme;
     </script>
-    <header class="docs-mobile-header">
-      <a class="docs-home-link" href="/" aria-label="Home">
-        <N8nLogo size="small" collapsed={false} />
-      </a>
-      <MobileNavToggle controls="docs-nav" client:load />
-    </header>
-    <aside id="docs-nav">
+    <aside>
       <Nav />
     </aside>
     <main id="main" tabindex="-1">

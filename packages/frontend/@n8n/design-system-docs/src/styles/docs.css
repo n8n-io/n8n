@@ -33,52 +33,38 @@ body {
 	letter-spacing: 0;
 }
 
-/** Below 48rem the nav is a full-screen overlay that the mobile header opens. */
+/** Below 48rem the sidebar is a top bar. Its menu button opens the nav as a full-screen overlay. */
 body {
-	--docs-header-height: calc(var(--height--md) + var(--spacing--xs) * 2);
-
 	@media (width < 48rem) {
 		flex-direction: column;
 	}
 }
 
-.docs-mobile-header {
-	display: flex;
-	flex-shrink: 0;
-	align-items: center;
-	justify-content: space-between;
-	block-size: var(--docs-header-height);
-	padding-inline: var(--spacing--sm);
-	border-block-end: 1px solid var(--border-color--subtle);
-
-	@media (width >= 48rem) {
-		display: none;
-	}
-}
-
-.docs-home-link {
-	display: inline-flex;
-}
-
 aside {
-	display: none;
+	display: flex;
 	flex-direction: column;
 	padding: var(--spacing--sm);
 	padding-block-end: var(--spacing--2xs);
 	padding-block-start: var(--spacing--md);
 	overflow-y: scroll;
 
+	@media (width < 48rem) {
+		flex-shrink: 0;
+		padding-block: var(--spacing--xs);
+		overflow-y: hidden;
+		border-block-end: 1px solid var(--border-color--subtle);
+	}
+
 	@media (width >= 48rem) {
-		display: flex;
 		width: min(18rem, 33vw);
 	}
 }
 
 body[data-nav-open] aside {
 	position: fixed;
-	inset: var(--docs-header-height) 0 0;
+	inset: 0;
 	z-index: 10;
-	display: flex;
+	overflow-y: auto;
 	background: var(--background--subtle);
 }
 
