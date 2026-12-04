@@ -162,9 +162,7 @@ describe('SessionTimelineRow', () => {
 		expect(wrapper.find('[data-icon="circle-alert"]').exists()).toBe(false);
 
 		await wrapper.find('button').trigger('click');
-		expect(wrapper.find('[data-test-id="agent-chat-guardrail-stop-callout"]').exists()).toBe(
-			true,
-		);
+		expect(wrapper.find('[data-test-id="agent-chat-guardrail-stop-callout"]').exists()).toBe(true);
 	});
 
 	it('does not render the failure icon for a successful tool call', async () => {
