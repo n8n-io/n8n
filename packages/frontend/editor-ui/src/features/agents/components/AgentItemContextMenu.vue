@@ -99,6 +99,7 @@ function preventEditWhileOpen(event: MouseEvent) {
 				:disabled="false"
 				:fallback="testDisabledReason"
 				action="preview"
+				placement="right"
 				:issues="testDisabledIssues"
 			>
 				<N8nIcon

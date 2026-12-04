@@ -5615,6 +5615,7 @@ describe('AgentChatPanel', () => {
 				undefined,
 				expect.any(Function),
 				{ sentText: 'Fix [@Orders](n8n-resource://workflow/1)' },
+				undefined,
 			);
 		});
 

@@ -17,11 +17,14 @@ import type {
 	AgentJsonVectorStoreConfig,
 	AgentResource,
 	AgentSkill,
+	AgentScheduleTestItem,
 	AgentScheduleTestTargets,
 	AgentTaskTestRequest,
 } from '../types';
+import { getAgentTasks } from '../composables/useAgentApi';
 import type { ToolOpenTarget, ToolPickerMode } from './AgentCapabilitiesSection.types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
 import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
 import { hitlConfigurationUpdates } from '../utils/hitlConfiguration';
@@ -210,8 +213,52 @@ const showPrimaryColorTestButton = computed(
 const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
 const isCapabilitiesSubSectionsEnabled = useAgentCapabilitiesSubSectionsFlag();
 
-// The saved schedules the Test agent button lists in its menu. The triggers section loads them.
-const scheduleTestTargets = ref<AgentScheduleTestTargets>({ schedules: [], removing: false });
+// The saved schedules the Test agent button lists in its menu. The column loads them itself, so the
+// header menu is complete on any tab. The triggers section only reports a removal in progress.
+const rootStore = useRootStore();
+const scheduleTestItems = ref<AgentScheduleTestItem[]>([]);
+const scheduleRemoving = ref(false);
+const scheduleTestTargets = computed<AgentScheduleTestTargets>(() => ({
+	schedules: scheduleTestItems.value,
+	removing: scheduleRemoving.value,
+}));
+
+async function loadScheduleTestItems() {
+	const projectId = props.projectId;
+	const agentId = props.agentId;
+	if (props.agentUnsaved) {
+		scheduleTestItems.value = [];
+		return;
+	}
+	try {
+		const tasks = await getAgentTasks(rootStore.restApiContext, projectId, agentId);
+		// An answer for an agent the column has since left must not replace the current list.
+		if (props.projectId === projectId && props.agentId === agentId) {
+			scheduleTestItems.value = tasks.map(({ id, name, objective }) => ({ id, name, objective }));
+		}
+	} catch {
+		// The menu then offers no schedules. The triggers section shows the load error.
+	}
+}
+
+watch(
+	() => [props.projectId, props.agentId],
+	() => {
+		scheduleTestItems.value = [];
+		scheduleRemoving.value = false;
+	},
+);
+
+watch(
+	() => [props.projectId, props.agentId, props.agentUnsaved, props.tasksReloadKey],
+	loadScheduleTestItems,
+	{ immediate: true },
+);
+
+function onTasksChanged() {
+	void loadScheduleTestItems();
+	emit('tasks-changed');
+}
 
 const agentInfoPanel = ref<InstanceType<typeof AgentInfoPanel>>();
 const agentTriggersSection = ref<InstanceType<typeof AgentTriggersSection>>();
@@ -392,9 +439,9 @@ defineExpose({ onSetupTaskAction });
 							@agent-changed="emit('agent-changed')"
 							@publish-agent="emit('publish-agent')"
 							@toggle-task="emit('toggle-task', $event)"
-							@tasks-changed="emit('tasks-changed')"
+							@tasks-changed="onTasksChanged"
 							@preview-task="emit('preview-task', $event)"
-							@update:test-targets="scheduleTestTargets = $event"
+							@update:test-targets="scheduleRemoving = $event.removing"
 						/>
 					</AgentPanel>
 

@@ -13,6 +13,7 @@ import type {
 	SetupTaskId,
 } from '../components/AgentSetupTasks/agentSetupTasks.registry';
 import AgentSetupTasks from '../components/AgentSetupTasks/AgentSetupTasks.vue';
+import AgentTestButton from '../components/AgentTestButton.vue';
 
 const track = vi.fn();
 const triggerRedesignEnabled = vi.hoisted(() => ({ value: false }));
@@ -36,6 +37,12 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ pushRef: 'session-xyz' }),
 }));
 
+const getAgentTasks = vi.hoisted(() => vi.fn());
+vi.mock('../composables/useAgentApi', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../composables/useAgentApi')>()),
+	getAgentTasks,
+}));
+
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
 		baseText: (key: string) =>
@@ -55,6 +62,10 @@ vi.mock('vue-router', async (importOriginal) => {
 });
 
 vi.mock('@n8n/design-system', () => ({
+	N8nActionDropdown: {
+		template: '<div data-testid="stub-action-dropdown"><slot name="activator" /></div>',
+		props: ['items', 'placement'],
+	},
 	N8nEmptyState: { template: '<div />', props: ['icon', 'description'] },
 	N8nButton: {
 		template:
@@ -342,6 +353,55 @@ describe('AgentBuilderEditorColumn', () => {
 		vi.clearAllMocks();
 		triggerRedesignEnabled.value = false;
 		capabilitiesSubSectionsEnabled.value = false;
+		getAgentTasks.mockReset();
+		getAgentTasks.mockResolvedValue([]);
+	});
+
+	describe('schedules in the header Test agent menu', () => {
+		const task = (id: string) => ({ id, name: `Task ${id}`, objective: `Do ${id}` });
+		const headerSchedules = (wrapper: Awaited<ReturnType<typeof mountColumn>>) =>
+			wrapper.getComponent(AgentTestButton).props('schedules');
+
+		it('lists the saved schedules when the page opens on a tab other than Build', async () => {
+			getAgentTasks.mockResolvedValue([task('t1')]);
+			const wrapper = await mountColumn({ activeMainTab: 'settings' });
+			await flushPromises();
+
+			expect(getAgentTasks).toHaveBeenCalledWith(undefined, 'project-1', 'agent-1');
+			expect(headerSchedules(wrapper)).toEqual([task('t1')]);
+		});
+
+		it('offers no schedules for an unsaved agent', async () => {
+			const wrapper = await mountColumn({ agentUnsaved: true });
+			await flushPromises();
+
+			expect(getAgentTasks).not.toHaveBeenCalled();
+			expect(headerSchedules(wrapper)).toEqual([]);
+		});
+
+		it('drops the schedules of the previous agent and ignores its late answer', async () => {
+			getAgentTasks.mockResolvedValueOnce([task('old')]);
+			const wrapper = await mountColumn();
+			await flushPromises();
+			expect(headerSchedules(wrapper)).toEqual([task('old')]);
+
+			let answerForAgent2: (tasks: unknown[]) => void = () => {};
+			let answerForAgent3: (tasks: unknown[]) => void = () => {};
+			getAgentTasks
+				.mockReturnValueOnce(new Promise((resolve) => (answerForAgent2 = resolve)))
+				.mockReturnValueOnce(new Promise((resolve) => (answerForAgent3 = resolve)));
+
+			await wrapper.setProps({ agentId: 'agent-2' });
+			expect(headerSchedules(wrapper)).toEqual([]);
+			await wrapper.setProps({ agentId: 'agent-3' });
+
+			answerForAgent3([task('new')]);
+			await flushPromises();
+			answerForAgent2([task('stale')]);
+			await flushPromises();
+
+			expect(headerSchedules(wrapper)).toEqual([task('new')]);
+		});
 	});
 
 	describe('validation issues given to the Triggers section (n8n Chat variant C)', () => {
