@@ -11,6 +11,24 @@ import { Container } from '@n8n/di';
  */
 @BackendModule({ name: 'agent-evals', instanceTypes: ['main'] })
 export class AgentEvalsModule implements ModuleInterface {
+	async entities() {
+		const { AgentGoldCase } = await import('./entities/agent-gold-case.entity.js');
+		const { AgentModelComparison } = await import('./entities/agent-model-comparison.entity.js');
+		const { AgentModelComparisonRun } = await import(
+			'./entities/agent-model-comparison-run.entity.js'
+		);
+		const { AgentModelComparisonRecording } = await import(
+			'./entities/agent-model-comparison-recording.entity.js'
+		);
+
+		return [
+			AgentGoldCase,
+			AgentModelComparison,
+			AgentModelComparisonRun,
+			AgentModelComparisonRecording,
+		];
+	}
+
 	async init() {
 		await import('./agent-evals.controller.js');
 

@@ -1080,6 +1080,25 @@ export type {
 	ApplyPreviewSuggestionOptions,
 	ApplyPreviewSuggestionResult,
 } from './schemas/agent-evals.schema';
+export {
+	goldCaseStateSchema,
+	GoldCaseStateDto,
+	modelRefSchema,
+	StartModelComparisonDto,
+	modelComparisonStatusSchema,
+	modelComparisonRunStatusSchema,
+	modelComparisonRunVerdictSchema,
+} from './schemas/agent-model-comparison.schema';
+export type {
+	GoldCaseState,
+	GoldCaseRecord,
+	ModelRef,
+	ModelComparisonStatus,
+	ModelComparisonRunStatus,
+	ModelComparisonRunVerdict,
+	SkippedCase,
+	ModelComparisonEstimate,
+} from './schemas/agent-model-comparison.schema';
 
 export {
 	aiInsightsStatusSchema,
