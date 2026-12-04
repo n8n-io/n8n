@@ -202,6 +202,7 @@ describe('toRuleFindingsCsv', () => {
 				source: 'assigned',
 			},
 			homeProjectName: 'Sales',
+			homeProjectType: 'team',
 			status: 'notified',
 			notifiedAt: new Date('2026-12-01T09:00:00.000Z'),
 			...overrides,
@@ -268,6 +269,23 @@ describe('toRuleFindingsCsv', () => {
 		);
 
 		expect(csv.split('\r\n')[1]).toContain(',Deploy bot,,suggested,');
+	});
+
+	it('writes the same project label as the table: Personal, or blank without a project', () => {
+		const csv = toRuleFindingsCsv(
+			detail([
+				detailWorkflow({
+					id: 'wf-1',
+					homeProjectName: 'Ada Lovelace <ada@example.com>',
+					homeProjectType: 'personal',
+				}),
+				detailWorkflow({ id: 'wf-2', homeProjectName: undefined, homeProjectType: undefined }),
+			]),
+		);
+
+		const rows = csv.split('\r\n');
+		expect(rows[1]).toContain(',wf-1,Lead sync,Personal,');
+		expect(rows[2]).toContain(',wf-2,Lead sync,,');
 	});
 
 	it('writes only the header when no workflow is affected', () => {

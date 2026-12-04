@@ -216,7 +216,12 @@ describe('MigrationRuleDetail', () => {
 	};
 
 	describe('export', () => {
-		it('downloads the rule CSV the server returns, under the name the server gives it', async () => {
+		it('downloads the rule CSV with the rows in table order, under the name the server gives it', async () => {
+			// The server order is the reverse of the table's default sort (most runs first).
+			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue({
+				...mockRuleResult,
+				affectedWorkflows: [...mockRuleResult.affectedWorkflows].reverse(),
+			});
 			const blob = new Blob(['rule_id\r\n'], { type: 'text/csv' });
 			vi.mocked(breakingChangesApi.exportReportForRule).mockResolvedValue({
 				blob,
@@ -236,7 +241,7 @@ describe('MigrationRuleDetail', () => {
 				.calls[0];
 			expect(context).toBe(rootStore.restApiContext);
 			expect(ruleId).toBe('rule-1');
-			expect([...workflowIds].sort()).toEqual(['workflow-1', 'workflow-2']);
+			expect(workflowIds).toEqual(['workflow-1', 'workflow-2']);
 			expect(showError).not.toHaveBeenCalled();
 		});
 

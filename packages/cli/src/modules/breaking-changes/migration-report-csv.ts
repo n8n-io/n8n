@@ -145,7 +145,8 @@ export function toRuleFindingsCsv(result: BreakingChangeRuleDetailResult): strin
 		result.ruleTitle,
 		workflow.id,
 		workflow.name,
-		workflow.homeProjectName,
+		// The same label as the table. The owner columns say whose personal project it is.
+		workflow.homeProjectType === 'personal' ? 'Personal' : workflow.homeProjectName,
 		workflow.isArchived ? 'yes' : 'no',
 		[...new Set(workflow.issues.flatMap((issue) => issue.nodeName ?? []))].join('; '),
 		workflow.numberOfExecutions,
