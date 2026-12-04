@@ -1,22 +1,27 @@
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import userEvent from '@testing-library/user-event';
 import { screen, waitFor } from '@testing-library/vue';
 
 import SettingsMcpServersView from './SettingsMcpServersView.vue';
 
-const { getMcpServersSettings, updateMcpServersSettings, showError, setTitle } = vi.hoisted(() => ({
-	getMcpServersSettings: vi.fn(),
-	updateMcpServersSettings: vi.fn(),
-	showError: vi.fn(),
-	setTitle: vi.fn(),
-}));
+const { getMcpServersSettings, updateMcpServersSettings, showError, setTitle, track } = vi.hoisted(
+	() => ({
+		getMcpServersSettings: vi.fn(),
+		updateMcpServersSettings: vi.fn(),
+		showError: vi.fn(),
+		setTitle: vi.fn(),
+		track: vi.fn(),
+	}),
+);
 
 vi.mock('../mcp-servers.api', () => ({
 	getMcpServersSettings,
 	updateMcpServersSettings,
 }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
+vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 vi.mock('@n8n/composables/useDocumentTitle', () => ({
 	useDocumentTitle: () => ({ set: setTitle }),
 }));
@@ -50,6 +55,10 @@ describe('SettingsMcpServersView', () => {
 		});
 		expect(toggle).toHaveAttribute('aria-checked', 'false');
 		expect(useSettingsStore().moduleSettings['mcp-servers']).toEqual({ enabled: false });
+		expect(track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_TOGGLED_CUSTOM_MCP_SERVERS,
+			{ state: false },
+		);
 
 		await user.click(toggle);
 
@@ -101,5 +110,6 @@ describe('SettingsMcpServersView', () => {
 		});
 		expect(toggle).toHaveAttribute('aria-checked', 'true');
 		expect(useSettingsStore().moduleSettings['mcp-servers']).toEqual({ enabled: true });
+		expect(track).not.toHaveBeenCalled();
 	});
 });

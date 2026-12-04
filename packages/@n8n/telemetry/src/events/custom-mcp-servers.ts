@@ -29,6 +29,14 @@ const builderSource = {
 };
 
 export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
+	USER_TOGGLED_CUSTOM_MCP_SERVERS: {
+		name: 'User toggled custom MCP servers',
+		description:
+			'An admin turned custom MCP servers on or off on Settings. The editor sends it after the save succeeds. Reports the resulting state.',
+		properties: z.object({
+			state: z.boolean().describe('Resulting state of the switch, not the prior one'),
+		}),
+	},
 	USER_CREATED_CUSTOM_MCP_SERVER: {
 		name: 'User created custom MCP server',
 		description: 'A builder created a custom MCP server in a project.',
