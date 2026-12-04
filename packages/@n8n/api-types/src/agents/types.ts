@@ -810,6 +810,17 @@ export const AGENTS_N8N_CHAT_FLAG = '125_agents_n8n_chat';
  * files panel in the agent chat.
  */
 export const AGENT_SANDBOX_FILES_FLAG = '137_agent_sandbox_files';
+<<<<<<< HEAD
+=======
+/**
+ * Instance-level PostHog flag for goal-based agent runs (plan tools and background tasks).
+ */
+export const AGENTS_GOAL_BASED_RUNS_FLAG = '161_agents_goal_based_runs';
+/**
+ * Instance-level PostHog flag for agent approvals (human review).
+ */
+export const AGENTS_APPROVALS_FLAG = '164_agents_approvals';
+>>>>>>> 7a3d3972 (feat(core): Enable agent approvals from the instance flag (#46311))
 /** Fixed tool names for the implicit in-app chat integration (no credential suffixes). */
 export const N8N_CHAT_ACTION_TOOL_NAME = 'chat_action' as const;
 export const N8N_CHAT_CONTEXT_TOOL_NAME = 'chat_context' as const;

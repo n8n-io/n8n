@@ -29,7 +29,7 @@ import {
 import { WorkflowRepository, type WorkflowEntity } from '@n8n/db';
 import type { PolicyViolation } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
-import { AgentsConfig } from '@n8n/config';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import {
 	isMcpOAuth2Authentication,
 	NodeHelpers,
@@ -382,7 +382,7 @@ export class AgentValidationService {
 		this.collectVectorStoreIssues(config, issues);
 		// Tool guardrails ride the approvals module: with it off, stale guardrails
 		// stay inert at run time and must not block publish or run with issues.
-		const toolGuardrailsEnabled = Container.get(AgentsConfig).humanReviewEnabled;
+		const toolGuardrailsEnabled = await isHumanReviewEnabled(Container.get(AgentsConfig));
 		// Runs in both scopes: a dangling guardrail ref blocks publish and run,
 		// but never the draft save (which does not reach this service).
 		if (toolGuardrailsEnabled) this.collectToolGuardrailRefIssues(config, issues);

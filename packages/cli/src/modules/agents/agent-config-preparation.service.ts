@@ -9,7 +9,7 @@ import {
 import { WorkflowRepository, type User } from '@n8n/db';
 import { CredentialsFinderService, ProjectScopeService } from '@n8n/backend-services';
 import { Container, Service } from '@n8n/di';
-import { AgentsConfig } from '@n8n/config';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import { ForbiddenError, UserError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 import isEqual from 'lodash/isEqual';
@@ -126,8 +126,8 @@ export class AgentConfigPreparationService {
 			clearOmitted,
 		);
 		const previousReviewConfig = isNew ? null : previousSchema;
-		assertHumanReviewSettingsAllowed(replacement.nextSchema, previousReviewConfig);
-		assertToolGuardrailsAllowed(replacement.nextSchema, previousReviewConfig);
+		await assertHumanReviewSettingsAllowed(replacement.nextSchema, previousReviewConfig);
+		await assertToolGuardrailsAllowed(replacement.nextSchema, previousReviewConfig);
 		await this.assertReadableHitlWorkflows(
 			replacement.nextSchema,
 			previousReviewConfig,
@@ -179,8 +179,8 @@ export class AgentConfigPreparationService {
 			result.config.integrations ?? [],
 		);
 		prepared.config = reconcileNativeWebSearch(result.config);
-		assertHumanReviewSettingsAllowed(prepared.config, previousConfig);
-		assertToolGuardrailsAllowed(prepared.config, previousConfig);
+		await assertHumanReviewSettingsAllowed(prepared.config, previousConfig);
+		await assertToolGuardrailsAllowed(prepared.config, previousConfig);
 		this.validateSubAgentRefs(prepared.config.subAgents?.agents ?? [], agentId);
 		const [missingBody] = findMissingAgentDefinitionBodies(prepared);
 		if (missingBody) {
@@ -271,7 +271,7 @@ export class AgentConfigPreparationService {
 		const ids = new Set(localIds.filter((id): id is string => id !== undefined));
 		// Tool guardrails ride the approvals module: while it is off, a stale
 		// check workflow in stored guardrails must not block the save.
-		if (Container.get(AgentsConfig).humanReviewEnabled) {
+		if (await isHumanReviewEnabled(Container.get(AgentsConfig))) {
 			for (const id of extractGuardrailCheckWorkflowIds(config)) ids.add(id);
 		}
 		for (const interaction of config.hitlConfigurations ?? []) {
@@ -646,11 +646,11 @@ function humanReviewSettings(config: AgentJsonConfig | null) {
  * Review settings that the stored config already holds do not block other edits,
  * and a save can remove them.
  */
-export function assertHumanReviewSettingsAllowed(
+export async function assertHumanReviewSettingsAllowed(
 	next: AgentJsonConfig,
 	previous: AgentJsonConfig | null,
-): void {
-	if (Container.get(AgentsConfig).humanReviewEnabled) return;
+): Promise<void> {
+	if (await isHumanReviewEnabled(Container.get(AgentsConfig))) return;
 	const before = humanReviewSettings(previous);
 	const after = humanReviewSettings(next);
 	const unchanged = (['hitlConfigurations', 'tools', 'mcpServers'] as const).every((group) =>
@@ -664,11 +664,11 @@ export function assertHumanReviewSettingsAllowed(
  * guardrails. Guardrails the stored config already holds do not block other
  * edits, and a save can remove them.
  */
-export function assertToolGuardrailsAllowed(
+export async function assertToolGuardrailsAllowed(
 	next: AgentJsonConfig,
 	previous: AgentJsonConfig | null,
-): void {
-	if (Container.get(AgentsConfig).humanReviewEnabled) return;
+): Promise<void> {
+	if (await isHumanReviewEnabled(Container.get(AgentsConfig))) return;
 	const before = new Map(
 		(previous?.config?.guardrails?.tools ?? []).map((guardrail) => [guardrail.id, guardrail]),
 	);
