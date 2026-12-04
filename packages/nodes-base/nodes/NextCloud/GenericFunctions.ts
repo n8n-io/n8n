@@ -74,6 +74,11 @@ const ITEM_PROPS: Record<string, string> = {
 	'd:getcontenttype': 'contentType',
 };
 
+function hrefPath(response: Record<string, unknown>) {
+	// Nextcloud never encodes "/" in an href, so decoding the full path adds no separator.
+	return decodePathValue(String(response['d:href']).replace(WEBDAV_HREF_PREFIX, ''));
+}
+
 /** A file or folder from a multistatus response, with its path relative to the user's root. */
 export function toWebDavItem(response: Record<string, unknown>): IDataObject {
 	const props = readProps(response);
@@ -81,8 +86,7 @@ export function toWebDavItem(response: Record<string, unknown>): IDataObject {
 	const uploadTime = props['nc:upload_time'];
 
 	return {
-		// Nextcloud never encodes "/" in an href, so decoding the full path adds no separator.
-		path: outputPath(decodePathValue(String(response['d:href']).replace(WEBDAV_HREF_PREFIX, ''))),
+		path: outputPath(hrefPath(response)),
 		...Object.fromEntries(
 			Object.entries(ITEM_PROPS)
 				.filter(([propName]) => typeof props[propName] === 'string')
@@ -98,9 +102,14 @@ export function toWebDavItem(response: Record<string, unknown>): IDataObject {
 	};
 }
 
-export async function parseFolderList(xml: string): Promise<IDataObject[]> {
+export async function parseFolderList(xml: string, nodeVersion: number): Promise<IDataObject[]> {
 	// The first response is the listed folder itself.
-	return (await readMultistatus(xml)).slice(1).map(toWebDavItem);
+	return (await readMultistatus(xml)).slice(1).map((response) => {
+		const item = toWebDavItem(response);
+		if (nodeVersion >= 1.2) return item;
+		const { fileId, uploadTime, ...shipped } = item;
+		return { ...shipped, path: hrefPath(response) };
+	});
 }
 
 export function nextCloudRootUrl(webDavUrl: string): string {
