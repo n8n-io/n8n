@@ -26,10 +26,10 @@ When the node's file is missing or its `name` cannot be read, the `node` check o
 ### ❌ Incorrect
 
 ```ts
-// Foo.node.ts
+// Slack.node.ts
 description: INodeTypeDescription = {
-	displayName: 'Foo',
-	name: 'foo',
+	displayName: 'Slack',
+	name: 'slack',
 	version: [1, 2],
 	// ...
 };
@@ -48,7 +48,7 @@ description: INodeTypeDescription = {
 
 ```json
 {
-  "node": "n8n-nodes-example.foo",
+  "node": "n8n-nodes-example.slack",
   "nodeVersion": "2.0",
   "codexVersion": "1.0"
 }

@@ -27,7 +27,7 @@ function readRegisteredNodes(packageJsonPath: string): string[] {
 /**
  * Finds the node in "n8n.nodes" that a codex file belongs to. n8n reads the
  * codex next to the registered file, with a `.json` extension
- * (`dist/nodes/Foo/Foo.node.js` → `Foo.node.json`), and a source checkout keeps
+ * (`dist/nodes/Slack/Slack.node.js` → `Slack.node.json`), and a source checkout keeps
  * it next to the TypeScript source. The node file next to the codex wins, so a
  * stale `dist/` does not shadow the source.
  */
