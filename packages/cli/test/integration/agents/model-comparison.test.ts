@@ -1,8 +1,9 @@
 import type { AgentJsonConfig } from '@n8n/api-types';
-import { testModules } from '@n8n/backend-test-utils';
+import { createTeamProject, testModules } from '@n8n/backend-test-utils';
 import { ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { AgentUserReply } from '@n8n/instance-ai/simulated-user';
+import { NotFoundError } from '@n8n/errors';
 import { jsonParse } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
 
@@ -141,7 +142,7 @@ describe('model comparison on the real agent runtime', () => {
 			original.sessionId,
 			'gold',
 		);
-		const [goldCase] = await Container.get(GoldCaseService).list(agent.id);
+		const [goldCase] = await Container.get(GoldCaseService).list(project.id, agent.id);
 		modelRequests.length = 0;
 		streamedCalls = 0;
 		return { owner, project, agent, credential, goldCase };
@@ -205,12 +206,12 @@ describe('model comparison on the real agent runtime', () => {
 			await Container.get(ModelComparisonRecordingRepository).load(`${id}:${goldCase.id}`),
 		).toEqual([]);
 
-		const report = await Container.get(ModelComparisonService).get(agent.id, id);
+		const report = await Container.get(ModelComparisonService).get(project.id, agent.id, id);
 		expect(report.models.map((model) => model.runs)).toEqual([2, 2]);
 		expect(report.models.map((model) => model.achieved)).toEqual([2, 2]);
 		expect(report.cases).toHaveLength(1);
 
-		await Container.get(ModelComparisonService).remove(agent.id, id);
+		await Container.get(ModelComparisonService).remove(project.id, agent.id, id);
 		expect(await Container.get(ModelComparisonRunRepository).listByComparison(id)).toEqual([]);
 		expect(
 			await Container.get(ModelComparisonRecordingRepository).load(`${id}:${goldCase.id}`),
@@ -261,5 +262,42 @@ describe('model comparison on the real agent runtime', () => {
 		]);
 		// Only the run that was in flight started. The others never reached the model.
 		expect(streamedCalls).toBe(1);
+	}, 180_000);
+
+	it('does not show or change the data of an agent to a caller from another project', async () => {
+		const { owner, project, agent, goldCase } = await createAgentWithGoldCase();
+		const stranger = await createTeamProject();
+		const comparison = await Container.get(ModelComparisonRepository).create({
+			agentId: agent.id,
+			projectId: project.id,
+			createdBy: owner.id,
+			baseline: { model: 'openai/gpt-4o-mini', credential: 'cred-1' },
+			models: [{ model: 'openai/gpt-4o', credential: 'cred-1' }],
+			repeats: 1,
+			skipped: [],
+		});
+		const goldCases = Container.get(GoldCaseService);
+		const comparisons = Container.get(ModelComparisonService);
+
+		await expect(goldCases.list(stranger.id, agent.id)).rejects.toThrow(NotFoundError);
+		await expect(
+			goldCases.setState(owner, stranger.id, agent.id, goldCase.threadId, 'empty'),
+		).rejects.toThrow(NotFoundError);
+		await expect(comparisons.list(stranger.id, agent.id)).rejects.toThrow(NotFoundError);
+		await expect(comparisons.get(stranger.id, agent.id, comparison.id)).rejects.toThrow(
+			NotFoundError,
+		);
+		await expect(comparisons.cancel(stranger.id, agent.id, comparison.id)).rejects.toThrow(
+			NotFoundError,
+		);
+		await expect(comparisons.remove(stranger.id, agent.id, comparison.id)).rejects.toThrow(
+			NotFoundError,
+		);
+
+		// Nothing was removed.
+		expect(await goldCases.list(project.id, agent.id)).toHaveLength(1);
+		expect(
+			await Container.get(ModelComparisonRepository).find(agent.id, comparison.id),
+		).not.toBeNull();
 	}, 180_000);
 });

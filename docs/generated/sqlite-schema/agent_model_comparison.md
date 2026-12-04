@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "agent_model_comparison" ("id" varchar(36) PRIMARY KEY NOT NULL, "agentId" varchar(36) NOT NULL, "projectId" varchar(36) NOT NULL, "createdBy" varchar, "status" varchar(16) NOT NULL, "baseline" text NOT NULL, "models" text NOT NULL, "repeats" integer NOT NULL, "error" text, "startedAt" datetime(3), "finishedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_model_comparison_status" CHECK ("status" IN ('queued', 'running', 'completed', 'failed', 'cancelled')), CONSTRAINT "FK_485b182008cb577768e61345a02" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, CONSTRAINT "FK_7db618bb3d964275a9e8925a9d5" FOREIGN KEY ("createdBy") REFERENCES "user" ("id") ON DELETE SET NULL)
+CREATE TABLE "agent_model_comparison" ("id" varchar(36) PRIMARY KEY NOT NULL, "agentId" varchar(36) NOT NULL, "projectId" varchar(36) NOT NULL, "createdBy" varchar, "status" varchar(16) NOT NULL, "baseline" text NOT NULL, "models" text NOT NULL, "skipped" text, "repeats" integer NOT NULL, "error" text, "startedAt" datetime(3), "finishedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_model_comparison_status" CHECK ("status" IN ('queued', 'running', 'completed', 'failed', 'cancelled')), CONSTRAINT "FK_485b182008cb577768e61345a02" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, CONSTRAINT "FK_7db618bb3d964275a9e8925a9d5" FOREIGN KEY ("createdBy") REFERENCES "user" ("id") ON DELETE SET NULL)
 ```
 
 </details>
@@ -25,6 +25,7 @@ CREATE TABLE "agent_model_comparison" ("id" varchar(36) PRIMARY KEY NOT NULL, "a
 | models | TEXT |  | false |  |  |  |
 | projectId | varchar(36) |  | false |  |  |  |
 | repeats | INTEGER |  | false |  |  |  |
+| skipped | TEXT |  | true |  |  |  |
 | startedAt | datetime(3) |  | true |  |  |  |
 | status | varchar(16) |  | false |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
@@ -67,6 +68,7 @@ erDiagram
   TEXT models
   varchar_36_ projectId
   INTEGER repeats
+  TEXT skipped
   datetime_3_ startedAt
   varchar_16_ status
   datetime_3_ updatedAt

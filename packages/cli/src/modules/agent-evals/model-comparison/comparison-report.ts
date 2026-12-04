@@ -134,6 +134,7 @@ export function buildReport(comparison: ComparisonRow, runs: RunRow[]): ModelCom
 		startedAt: comparison.startedAt?.toISOString() ?? null,
 		finishedAt: comparison.finishedAt?.toISOString() ?? null,
 		error: comparison.error,
+		skipped: comparison.skipped ?? [],
 		models,
 		cases: buildCases(runs),
 	};

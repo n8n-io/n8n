@@ -1,10 +1,13 @@
 import type { Logger } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
+import { Container } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import type { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import { HttpGuardService } from '@/modules/mcp-guard/http-guard.service';
+import { McpGuardService } from '@/modules/mcp-guard/mcp-guard.service';
 import { ReplayStore } from '@/modules/mcp-guard/replay-store';
 
 import type {
@@ -24,6 +27,8 @@ import type { SessionGoalChecker } from '../../session-goal/session-goal-checker
 import type { ComparisonPlan, ModelComparisonPlanner } from '../comparison-planner.service';
 import { MAX_PARALLEL_RUNS } from '../constants';
 import { ModelComparisonRunner } from '../model-comparison-runner.service';
+
+const { mcpEndRun, httpEndRun } = vi.hoisted(() => ({ mcpEndRun: vi.fn(), httpEndRun: vi.fn() }));
 
 const BASELINE = { model: 'openai/gpt-4o-mini', credential: 'cred-1' };
 const CANDIDATE = { model: 'openai/gpt-4o', credential: 'cred-1' };
@@ -125,6 +130,10 @@ describe('ModelComparisonRunner', () => {
 		outcome = () => ({});
 
 		threads.renameOwned.mockResolvedValue(true);
+		mcpEndRun.mockReset().mockResolvedValue(undefined);
+		httpEndRun.mockReset().mockResolvedValue(undefined);
+		Container.set(McpGuardService, { endRun: mcpEndRun } as unknown as McpGuardService);
+		Container.set(HttpGuardService, { endRun: httpEndRun } as unknown as HttpGuardService);
 		planner.plan.mockResolvedValue(plan());
 		comparisons.create.mockResolvedValue({ id: 'cmp-1' } as ComparisonRow);
 		comparisons.update.mockResolvedValue();
@@ -217,14 +226,16 @@ describe('ModelComparisonRunner', () => {
 			if (index === 0) await gate;
 		};
 		planner.plan.mockResolvedValue(
-			plan({ skipped: [{ goldCaseId: 'c9', threadId: 't9', reason: 'No goal.' }] }),
+			plan({
+				skipped: [{ goldCaseId: 'c9', threadId: 't9', caseTitle: 'Case 9', reason: 'No goal.' }],
+			}),
 		);
 
 		const result = await start();
 
 		expect(result).toEqual({
 			id: 'cmp-1',
-			skipped: [{ goldCaseId: 'c9', threadId: 't9', reason: 'No goal.' }],
+			skipped: [{ goldCaseId: 'c9', threadId: 't9', caseTitle: 'Case 9', reason: 'No goal.' }],
 		});
 		await vi.waitFor(() =>
 			expect(comparisons.update).toHaveBeenCalledWith(
@@ -249,6 +260,7 @@ describe('ModelComparisonRunner', () => {
 			baseline: BASELINE,
 			models: [CANDIDATE],
 			repeats: 2,
+			skipped: [],
 		});
 		const inserted = runs.insertMany.mock.calls[0][0];
 		expect(inserted.map((r) => `${r.isBaseline ? 'base' : 'cand'}#${r.repeatIndex}`)).toEqual([
@@ -266,6 +278,18 @@ describe('ModelComparisonRunner', () => {
 			model: 'openai/gpt-4o',
 			isBaseline: false,
 		});
+	});
+
+	it('stores the skipped cases with the comparison', async () => {
+		const skipped = [
+			{ goldCaseId: 'c9', threadId: 't9', caseTitle: 'Where is my order?', reason: 'No goal.' },
+		];
+		planner.plan.mockResolvedValue(plan({ skipped }));
+
+		await start();
+		await finished();
+
+		expect(comparisons.create).toHaveBeenCalledWith(expect.objectContaining({ skipped }));
 	});
 
 	it('does not create anything when the plan is refused', async () => {
@@ -564,6 +588,66 @@ describe('ModelComparisonRunner', () => {
 				expect.objectContaining({ status: 'failed', error: 'db down' }),
 			),
 		);
+	});
+
+	it('writes a run as cancelled when the cancel comes during the goal check', async () => {
+		goalChecker.check.mockImplementationOnce(async () => {
+			await runner().cancel('agent-1', 'cmp-1');
+			return {
+				status: 'completed',
+				goal: 'Find the order',
+				verdict: 'achieved',
+				reason: 'It did.',
+				usage: null,
+				latencyMs: 1,
+			};
+		});
+
+		await start();
+		await finished();
+
+		expect(rowPatches('run-0').map((patch) => patch.status)).not.toContain('completed');
+		expect(lastPatch('run-0')).toMatchObject({ status: 'cancelled', sessionId: 'session-0' });
+		expect(comparisonStatuses().at(-1)).toBe('cancelled');
+	});
+
+	it('ends the guard run of every replayed session, so its gym tenant is deleted', async () => {
+		await start();
+		await finished();
+
+		const runIds = [
+			'agent-1-session-0',
+			'agent-1-session-1',
+			'agent-1-session-2',
+			'agent-1-session-3',
+		];
+		for (const runId of runIds) {
+			expect(mcpEndRun).toHaveBeenCalledWith(runId);
+			expect(httpEndRun).toHaveBeenCalledWith(runId);
+		}
+	});
+
+	it('ends the guard run of a run that throws', async () => {
+		behavior = async (index) => {
+			if (index === 1) throw new Error('boom');
+		};
+
+		await start();
+		await finished();
+
+		expect(mcpEndRun).toHaveBeenCalledWith('agent-1-session-1');
+		expect(httpEndRun).toHaveBeenCalledWith('agent-1-session-1');
+	});
+
+	it('keeps a run when its guard run cannot be ended', async () => {
+		mcpEndRun.mockRejectedValue(new Error('gym down'));
+
+		await start();
+		await finished();
+
+		expect(lastPatch('run-0')).toMatchObject({ status: 'completed' });
+		expect(httpEndRun).toHaveBeenCalled();
+		expect(logger.warn).toHaveBeenCalled();
 	});
 
 	it('ends the comparisons that a restart interrupted', async () => {

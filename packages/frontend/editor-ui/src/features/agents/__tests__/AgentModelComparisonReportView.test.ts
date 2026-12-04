@@ -53,6 +53,7 @@ const report = (overrides: Partial<ModelComparisonReport> = {}): ModelComparison
 	startedAt: '2026-12-04T10:00:01.000Z',
 	finishedAt: '2026-12-04T10:05:00.000Z',
 	error: null,
+	skipped: [],
 	models: [
 		{
 			modelKey: 'openai/gpt-4o-mini@c1',
@@ -160,6 +161,33 @@ describe('AgentModelComparisonReportView', () => {
 		expect(wrapper.get('[data-test-id="comparison-error"]').text()).toContain(
 			'The server restarted during the comparison.',
 		);
+	});
+
+	it('lists the cases that were skipped, with their reason', async () => {
+		const wrapper = await mountReport(
+			report({
+				skipped: [
+					{
+						goldCaseId: 'g9',
+						threadId: 't9',
+						caseTitle: 'Where is my parcel?',
+						reason: 'The session has no clear goal.',
+					},
+				],
+			}),
+		);
+
+		const skipped = wrapper.get('[data-test-id="comparison-skipped"]');
+		expect(skipped.text()).toContain('agentComparison.report.skipped');
+		expect(skipped.findAll('[data-test-id="comparison-skipped-case"]')).toHaveLength(1);
+		expect(skipped.text()).toContain('Where is my parcel?');
+		expect(skipped.text()).toContain('The session has no clear goal.');
+	});
+
+	it('shows no skipped section when no case was skipped', async () => {
+		const wrapper = await mountReport();
+
+		expect(wrapper.find('[data-test-id="comparison-skipped"]').exists()).toBe(false);
 	});
 
 	it('opens the replayed session of a run', async () => {

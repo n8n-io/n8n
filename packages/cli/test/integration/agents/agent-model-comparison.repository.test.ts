@@ -100,6 +100,7 @@ describe('ModelComparisonRepository', () => {
 			baseline,
 			models: [candidate],
 			repeats: 3,
+			skipped: [],
 		});
 
 	it('creates a queued comparison that only its agent can find', async () => {
@@ -110,6 +111,25 @@ describe('ModelComparisonRepository', () => {
 		expect(created.status).toBe('queued');
 		expect((await repo().find(agent.id, created.id))?.models).toEqual([candidate]);
 		expect(await repo().find(other.id, created.id)).toBeNull();
+	});
+
+	it('stores the skipped cases with the comparison', async () => {
+		const { owner, project, agent } = await setup();
+		const skipped = [
+			{ goldCaseId: 'c1', threadId: 't1', caseTitle: 'Where is my order?', reason: 'No goal.' },
+		];
+
+		const created = await repo().create({
+			agentId: agent.id,
+			projectId: project.id,
+			createdBy: owner.id,
+			baseline,
+			models: [candidate],
+			repeats: 3,
+			skipped,
+		});
+
+		expect((await repo().find(agent.id, created.id))?.skipped).toEqual(skipped);
 	});
 
 	it('lists the comparisons of an agent, newest first', async () => {
@@ -203,6 +223,7 @@ describe('ModelComparisonRunRepository', () => {
 			baseline,
 			models: [candidate],
 			repeats: 1,
+			skipped: [],
 		});
 		const repo = Container.get(ModelComparisonRunRepository);
 
@@ -254,6 +275,7 @@ describe('ModelComparisonRecordingRepository', () => {
 			baseline,
 			models: [candidate],
 			repeats: 1,
+			skipped: [],
 		});
 		const repo = Container.get(ModelComparisonRecordingRepository);
 		const id = `${comparison.id}:case-1`;

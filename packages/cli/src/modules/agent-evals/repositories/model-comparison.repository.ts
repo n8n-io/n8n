@@ -1,4 +1,4 @@
-import type { ModelComparisonStatus, ModelRef } from '@n8n/api-types';
+import type { ModelComparisonStatus, ModelRef, SkippedCase } from '@n8n/api-types';
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
@@ -21,6 +21,7 @@ export interface NewComparison {
 	baseline: ModelRef;
 	models: ModelRef[];
 	repeats: number;
+	skipped: SkippedCase[];
 }
 
 export type ComparisonPatch = Partial<

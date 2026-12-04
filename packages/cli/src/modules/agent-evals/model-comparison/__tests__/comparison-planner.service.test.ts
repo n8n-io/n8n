@@ -278,7 +278,12 @@ describe('ModelComparisonPlanner', () => {
 
 			expect(result.cases.map((c) => c.goldCaseId)).toEqual(['c2']);
 			expect(result.skipped).toEqual([
-				{ goldCaseId: 'c1', threadId: 'thread-c1', reason: 'The session has no clear goal.' },
+				{
+					goldCaseId: 'c1',
+					threadId: 'thread-c1',
+					caseTitle: 'Message of c1',
+					reason: 'The session has no clear goal.',
+				},
 			]);
 			expect(result.totalRuns).toBe(1 * 2 * DEFAULT_REPEATS);
 		});

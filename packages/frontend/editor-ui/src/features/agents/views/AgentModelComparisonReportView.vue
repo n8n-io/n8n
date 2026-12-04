@@ -123,6 +123,28 @@ function openSession(threadId: string) {
 					i18n.baseText('agentComparison.report.error', { interpolate: { message: report.error } })
 				}}
 			</N8nText>
+			<section
+				v-if="report.skipped.length"
+				:class="$style.section"
+				data-test-id="comparison-skipped"
+			>
+				<N8nText bold>{{ i18n.baseText('agentComparison.report.skipped') }}</N8nText>
+				<ul :class="$style.skipped">
+					<li
+						v-for="skipped in report.skipped"
+						:key="skipped.goldCaseId"
+						data-test-id="comparison-skipped-case"
+					>
+						<N8nText size="small" color="text-base">
+							{{
+								i18n.baseText('agentComparison.report.skippedCase', {
+									interpolate: { title: skipped.caseTitle, reason: skipped.reason },
+								})
+							}}
+						</N8nText>
+					</li>
+				</ul>
+			</section>
 			<section :class="$style.section">
 				<N8nText bold>{{ i18n.baseText('agentComparison.report.models') }}</N8nText>
 				<AgentModelComparisonTable :models="report.models" />
@@ -159,5 +181,10 @@ function openSession(threadId: string) {
 	flex-direction: column;
 	gap: var(--spacing--2xs);
 	overflow-x: auto;
+}
+
+.skipped {
+	margin: 0;
+	padding-left: var(--spacing--md);
 }
 </style>

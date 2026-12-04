@@ -32,7 +32,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [agent_history](agent_history.md) | 11 |  | table |
 | [agent_knowledge_dependency](agent_knowledge_dependency.md) | 3 |  | table |
 | [agent_message_queue](agent_message_queue.md) | 10 |  | table |
-| [agent_model_comparison](agent_model_comparison.md) | 13 |  | table |
+| [agent_model_comparison](agent_model_comparison.md) | 14 |  | table |
 | [agent_model_comparison_recording](agent_model_comparison_recording.md) | 6 |  | table |
 | [agent_model_comparison_run](agent_model_comparison_run.md) | 29 |  | table |
 | [agent_plan](agent_plan.md) | 8 |  | table |
@@ -862,6 +862,7 @@ erDiagram
   TEXT models
   varchar_36_ projectId
   INTEGER repeats
+  TEXT skipped
   datetime_3_ startedAt
   varchar_16_ status
   datetime_3_ updatedAt

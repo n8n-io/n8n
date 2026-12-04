@@ -1,4 +1,4 @@
-import type { ModelComparisonStatus, ModelRef } from '@n8n/api-types';
+import type { ModelComparisonStatus, ModelRef, SkippedCase } from '@n8n/api-types';
 import { DateTimeColumn, JsonColumn, WithTimestamps } from '@n8n/db';
 import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
@@ -26,6 +26,9 @@ export class AgentModelComparison extends WithTimestamps {
 
 	@JsonColumn({ comment: 'The candidate models' })
 	models: ModelRef[];
+
+	@JsonColumn({ nullable: true, comment: 'The gold cases left out, with the reason' })
+	skipped: SkippedCase[] | null;
 
 	@Column({ type: 'int' })
 	repeats: number;

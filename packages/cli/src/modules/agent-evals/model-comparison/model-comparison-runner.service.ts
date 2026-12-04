@@ -1,7 +1,7 @@
 import type { ModelRef, SkippedCase, StartModelComparisonDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import pLimit from 'p-limit';
@@ -82,6 +82,7 @@ export class ModelComparisonRunner {
 			baseline: plan.baseline,
 			models: plan.candidates,
 			repeats: plan.repeats,
+			skipped: plan.skipped,
 		});
 		const rows = await this.runs.insertMany(this.runRows(comparison.id, plan));
 		const controller = new AbortController();
@@ -245,6 +246,15 @@ export class ModelComparisonRunner {
 			const judged = conversation.session
 				? await this.goalChecker.check(conversation.session, { agentId, projectId, user })
 				: null;
+			// A cancel can come while the goal check runs. A cancelled run is never written as completed.
+			if (signal.aborted) {
+				await this.runs.update(row.id, {
+					status: 'cancelled',
+					sessionId: conversation.sessionId,
+					finishedAt: new Date(),
+				});
+				return;
+			}
 			const failed =
 				conversation.stopReason === 'agent_error' || conversation.stopReason === 'user_error';
 			await this.runs.update(row.id, {
@@ -266,7 +276,33 @@ export class ModelComparisonRunner {
 				: { status: 'failed', error: getErrorMessage(error), finishedAt: new Date() };
 			await this.runs.update(row.id, patch);
 		} finally {
-			if (guardRunId) this.replayStore.stop(guardRunId);
+			if (guardRunId) {
+				this.replayStore.stop(guardRunId);
+				await this.endGuardRun(guardRunId);
+			}
+		}
+	}
+
+	/**
+	 * Deletes the gym tenants of a replay. `stop` only clears the recording of the run in memory. Without
+	 * this, a tenant that holds the recorded data stays in the gym until an idle sweep, hours later.
+	 */
+	private async endGuardRun(runId: string): Promise<void> {
+		try {
+			// The guard services are made when they are first used. Load them here, not at import.
+			const [{ McpGuardService }, { HttpGuardService }] = await Promise.all([
+				import('@/modules/mcp-guard/mcp-guard.service.js'),
+				import('@/modules/mcp-guard/http-guard.service.js'),
+			]);
+			await Promise.all([
+				Container.get(McpGuardService).endRun(runId),
+				Container.get(HttpGuardService).endRun(runId),
+			]);
+		} catch (error) {
+			this.logger.warn('[ModelComparison] The gym tenant of a replay was not deleted', {
+				runId,
+				error: getErrorMessage(error),
+			});
 		}
 	}
 

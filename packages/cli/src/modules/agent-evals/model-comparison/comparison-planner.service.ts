@@ -201,7 +201,14 @@ export class ModelComparisonPlanner {
 		rows.forEach((row, index) => {
 			const outcome = outcomes[index];
 			if ('goal' in outcome) cases.push(this.toPlannedCase(row, outcome.goal));
-			else skipped.push({ goldCaseId: row.id, threadId: row.threadId, reason: outcome.reason });
+			else {
+				skipped.push({
+					goldCaseId: row.id,
+					threadId: row.threadId,
+					caseTitle: truncate(row.userMessages[0] ?? '', TITLE_LENGTH),
+					reason: outcome.reason,
+				});
+			}
 		});
 		return { cases, skipped };
 	}

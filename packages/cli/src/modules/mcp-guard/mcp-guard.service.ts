@@ -51,6 +51,23 @@ export class McpGuardService {
 		);
 	}
 
+	/**
+	 * Ends a run and deletes its gym tenant. A model comparison calls it when a replay is over: without it
+	 * the tenant stays until the idle sweep. A run that does not exist, or a gym that fails, is ignored.
+	 */
+	async endRun(runId: string): Promise<void> {
+		await Promise.all(
+			[...this.registries.values()].map(
+				async (registry) =>
+					// The error can hold the address of the gym, so the log has no error text.
+					await registry.delete(runId).catch(() => {
+						this.logger.warn('mcp-guard could not end a run');
+						return false;
+					}),
+			),
+		);
+	}
+
 	// In-process: takes the MCP Request from the test-run fetch wrapper and returns the Response.
 	async handleMcp(
 		host: string,

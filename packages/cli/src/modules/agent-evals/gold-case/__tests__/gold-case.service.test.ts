@@ -5,6 +5,8 @@ import { mock } from 'vitest-mock-extended';
 import type { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 
 import { GoldCaseService } from '../gold-case.service';
+import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+
 import type { GoldCaseRepository, GoldCaseRow } from '../../repositories/gold-case.repository';
 
 const user = mock<User>({ id: 'user-1' });
@@ -49,11 +51,13 @@ const goldRow = (overrides: Partial<GoldCaseRow> = {}) =>
 
 describe('GoldCaseService', () => {
 	const repository = mock<GoldCaseRepository>();
+	const agents = mock<AgentRepository>();
 	const getThreadDetail = vi.fn();
 	const executionService = { getThreadDetail } as unknown as AgentExecutionService;
-	const service = () => new GoldCaseService(repository, executionService);
+	const service = () => new GoldCaseService(repository, executionService, agents);
 
 	beforeEach(() => {
+		agents.existsByIdAndProjectId.mockResolvedValue(true);
 		vi.clearAllMocks();
 		repository.findByThread.mockResolvedValue(null);
 		repository.upsert.mockImplementation(async (input) => goldRow(input));
@@ -135,13 +139,37 @@ describe('GoldCaseService', () => {
 		expect(repository.upsert).not.toHaveBeenCalled();
 	});
 
+	it.each(['gold', 'rejected', 'empty'] as const)(
+		'refuses an agent of another project for %s, and touches nothing',
+		async (state) => {
+			agents.existsByIdAndProjectId.mockResolvedValue(false);
+
+			await expect(
+				service().setState(user, 'project-1', 'agent-1', 'thread-1', state),
+			).rejects.toThrow(NotFoundError);
+
+			expect(agents.existsByIdAndProjectId).toHaveBeenCalledWith('agent-1', 'project-1');
+			expect(getThreadDetail).not.toHaveBeenCalled();
+			expect(repository.upsert).not.toHaveBeenCalled();
+			expect(repository.remove).not.toHaveBeenCalled();
+		},
+	);
+
+	it('refuses to list the gold cases of an agent of another project', async () => {
+		agents.existsByIdAndProjectId.mockResolvedValue(false);
+
+		await expect(service().list('project-1', 'agent-1')).rejects.toThrow(NotFoundError);
+
+		expect(repository.listByAgent).not.toHaveBeenCalled();
+	});
+
 	it('lists the gold cases of an agent with the first message cut to 140 characters', async () => {
 		repository.listByAgent.mockResolvedValue([
 			goldRow({ id: 'a', threadId: 't-a', state: 'gold', userMessages: ['x'.repeat(300)] }),
 			goldRow({ id: 'b', threadId: 't-b', state: 'rejected', userMessages: [] }),
 		]);
 
-		const list = await service().list('agent-1');
+		const list = await service().list('project-1', 'agent-1');
 
 		expect(list).toEqual([
 			{ id: 'a', threadId: 't-a', state: 'gold', firstUserMessage: `${'x'.repeat(140)}...` },

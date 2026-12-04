@@ -4,6 +4,7 @@ import { McpGuardService } from '../mcp-guard.service';
 import { ReplayStore } from '../replay-store';
 
 const getOrCreate = vi.fn();
+const registryDelete = vi.fn();
 const registryConfigs: Array<{ replay?: unknown }> = [];
 
 vi.mock('../runs', () => ({
@@ -13,6 +14,8 @@ vi.mock('../runs', () => ({
 		}
 
 		getOrCreate = getOrCreate;
+
+		delete = registryDelete;
 	},
 }));
 
@@ -99,5 +102,31 @@ describe('McpGuardService.handleMcp', () => {
 		const body = (await res.json()) as { result: { content: Array<{ text: string }> } };
 		expect(router.callTool).toHaveBeenCalledWith('get_issue', { id: 'T-1' });
 		expect(body.result.content[0].text).toBe('gym answer');
+	});
+});
+
+describe('McpGuardService.endRun', () => {
+	const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as unknown as Logger;
+
+	beforeEach(() => {
+		registryDelete.mockReset().mockResolvedValue(true);
+	});
+
+	it('deletes the run on the registry of every service, so its gym tenant goes', async () => {
+		const service = new McpGuardService(logger);
+
+		await service.endRun('agent-1-session-1');
+
+		expect(registryDelete.mock.calls.length).toBeGreaterThan(0);
+		expect(registryDelete.mock.calls.every(([runId]) => runId === 'agent-1-session-1')).toBe(true);
+	});
+
+	it('still ends the run on the other registries when one cannot delete it', async () => {
+		registryDelete.mockRejectedValueOnce(new Error('gym down'));
+		const service = new McpGuardService(logger);
+
+		await expect(service.endRun('agent-1-session-1')).resolves.toBeUndefined();
+
+		expect(registryDelete.mock.calls.length).toBeGreaterThan(1);
 	});
 });

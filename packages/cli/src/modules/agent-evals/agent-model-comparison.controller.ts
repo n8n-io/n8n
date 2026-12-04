@@ -56,7 +56,8 @@ export class AgentModelComparisonController {
 	@ProjectScope('agent:read')
 	async listGoldCases(req: AuthenticatedRequest<AgentParam>): Promise<GoldCaseRecord[]> {
 		await this.flagGate.assertEnabled(req.user);
-		return await this.goldCases.list(req.params.agentId);
+		const { projectId, agentId } = req.params;
+		return await this.goldCases.list(projectId, agentId);
 	}
 
 	// ---- model comparisons ----
@@ -103,7 +104,8 @@ export class AgentModelComparisonController {
 		req: AuthenticatedRequest<AgentParam>,
 	): Promise<ModelComparisonSummary[]> {
 		await this.flagGate.assertEnabled(req.user);
-		return await this.comparisons.list(req.params.agentId);
+		const { projectId, agentId } = req.params;
+		return await this.comparisons.list(projectId, agentId);
 	}
 
 	@Get('/:agentId/model-comparisons/:comparisonId')
@@ -112,8 +114,8 @@ export class AgentModelComparisonController {
 		req: AuthenticatedRequest<ComparisonParam>,
 	): Promise<ModelComparisonReport> {
 		await this.flagGate.assertEnabled(req.user);
-		const { agentId, comparisonId } = req.params;
-		return await this.comparisons.get(agentId, comparisonId);
+		const { projectId, agentId, comparisonId } = req.params;
+		return await this.comparisons.get(projectId, agentId, comparisonId);
 	}
 
 	// Acts on a comparison that someone else may have started, so it is not `agent:execute`.
@@ -123,8 +125,8 @@ export class AgentModelComparisonController {
 		req: AuthenticatedRequest<ComparisonParam>,
 	): Promise<{ cancelled: boolean }> {
 		await this.flagGate.assertEnabled(req.user);
-		const { agentId, comparisonId } = req.params;
-		return { cancelled: await this.runner.cancel(agentId, comparisonId) };
+		const { projectId, agentId, comparisonId } = req.params;
+		return { cancelled: await this.comparisons.cancel(projectId, agentId, comparisonId) };
 	}
 
 	@Delete('/:agentId/model-comparisons/:comparisonId')
@@ -133,8 +135,8 @@ export class AgentModelComparisonController {
 		req: AuthenticatedRequest<ComparisonParam>,
 	): Promise<{ success: true }> {
 		await this.flagGate.assertEnabled(req.user);
-		const { agentId, comparisonId } = req.params;
-		await this.comparisons.remove(agentId, comparisonId);
+		const { projectId, agentId, comparisonId } = req.params;
+		await this.comparisons.remove(projectId, agentId, comparisonId);
 		return { success: true };
 	}
 }

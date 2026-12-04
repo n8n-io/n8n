@@ -1,4 +1,5 @@
 import { NotFoundError } from '@n8n/errors';
+import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { mock } from 'vitest-mock-extended';
 
 import type {
@@ -54,11 +55,13 @@ describe('ModelComparisonService', () => {
 	const comparisons = mock<ModelComparisonRepository>();
 	const runs = mock<ModelComparisonRunRepository>();
 	const runner = mock<ModelComparisonRunner>();
-	const service = () => new ModelComparisonService(comparisons, runs, runner);
+	const agents = mock<AgentRepository>();
+	const service = () => new ModelComparisonService(comparisons, runs, runner, agents);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 		runs.listByComparison.mockResolvedValue([]);
+		agents.existsByIdAndProjectId.mockResolvedValue(true);
 	});
 
 	describe('get', () => {
@@ -66,7 +69,7 @@ describe('ModelComparisonService', () => {
 			comparisons.find.mockResolvedValue(comparison('cmp-1'));
 			runs.listByComparison.mockResolvedValue([run('r1', 'completed'), run('r2', 'queued')]);
 
-			const report = await service().get('agent-1', 'cmp-1');
+			const report = await service().get('project-1', 'agent-1', 'cmp-1');
 
 			expect(comparisons.find).toHaveBeenCalledWith('agent-1', 'cmp-1');
 			expect(report).toMatchObject({ id: 'cmp-1', totalRuns: 2, finishedRuns: 1 });
@@ -75,7 +78,7 @@ describe('ModelComparisonService', () => {
 		it('refuses a comparison that the agent does not have', async () => {
 			comparisons.find.mockResolvedValue(null);
 
-			await expect(service().get('agent-2', 'cmp-1')).rejects.toThrow(NotFoundError);
+			await expect(service().get('project-1', 'agent-2', 'cmp-1')).rejects.toThrow(NotFoundError);
 		});
 	});
 
@@ -89,7 +92,7 @@ describe('ModelComparisonService', () => {
 				id === 'cmp-2' ? [run('a', 'completed'), run('b', 'running'), run('c', 'cancelled')] : [],
 			);
 
-			const list = await service().list('agent-1');
+			const list = await service().list('project-1', 'agent-1');
 
 			expect(comparisons.listByAgent).toHaveBeenCalledWith('agent-1');
 			expect(list).toEqual([
@@ -112,7 +115,9 @@ describe('ModelComparisonService', () => {
 		it('refuses a comparison that the agent does not have', async () => {
 			comparisons.find.mockResolvedValue(null);
 
-			await expect(service().remove('agent-1', 'cmp-1')).rejects.toThrow(NotFoundError);
+			await expect(service().remove('project-1', 'agent-1', 'cmp-1')).rejects.toThrow(
+				NotFoundError,
+			);
 			expect(comparisons.remove).not.toHaveBeenCalled();
 		});
 
@@ -120,13 +125,44 @@ describe('ModelComparisonService', () => {
 			comparisons.find.mockResolvedValue(comparison('cmp-1', { status: 'running' }));
 			comparisons.remove.mockResolvedValue(true);
 
-			await service().remove('agent-1', 'cmp-1');
+			await service().remove('project-1', 'agent-1', 'cmp-1');
 
 			expect(runner.cancel).toHaveBeenCalledWith('agent-1', 'cmp-1');
 			expect(comparisons.remove).toHaveBeenCalledWith('agent-1', 'cmp-1');
 			expect(runner.cancel.mock.invocationCallOrder[0]).toBeLessThan(
 				comparisons.remove.mock.invocationCallOrder[0],
 			);
+		});
+	});
+
+	describe('an agent of another project', () => {
+		beforeEach(() => {
+			agents.existsByIdAndProjectId.mockResolvedValue(false);
+		});
+
+		it.each([
+			['get', async () => await service().get('project-1', 'agent-1', 'cmp-1')],
+			['list', async () => await service().list('project-1', 'agent-1')],
+			['remove', async () => await service().remove('project-1', 'agent-1', 'cmp-1')],
+			['cancel', async () => await service().cancel('project-1', 'agent-1', 'cmp-1')],
+		])('refuses %s and touches nothing', async (_name, call) => {
+			await expect(call()).rejects.toThrow(NotFoundError);
+
+			expect(agents.existsByIdAndProjectId).toHaveBeenCalledWith('agent-1', 'project-1');
+			expect(comparisons.find).not.toHaveBeenCalled();
+			expect(comparisons.listByAgent).not.toHaveBeenCalled();
+			expect(comparisons.remove).not.toHaveBeenCalled();
+			expect(runner.cancel).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('cancel', () => {
+		it('stops the job of a comparison of an agent of the project', async () => {
+			runner.cancel.mockResolvedValue(true);
+
+			expect(await service().cancel('project-1', 'agent-1', 'cmp-1')).toBe(true);
+
+			expect(runner.cancel).toHaveBeenCalledWith('agent-1', 'cmp-1');
 		});
 	});
 });

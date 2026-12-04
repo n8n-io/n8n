@@ -49,6 +49,7 @@ export class CreateAgentGoldCaseAndComparisonTables1796380276504 implements Reve
 				column('models').json.notNull.comment(
 					'The candidate models: a list of model and credential',
 				),
+				column('skipped').json.comment('The gold cases left out, with the reason. NULL when none'),
 				column('repeats').int.notNull,
 				column('error').text,
 				column('startedAt').timestampTimezone(),

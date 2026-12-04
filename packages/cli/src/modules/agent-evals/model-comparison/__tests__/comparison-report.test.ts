@@ -17,6 +17,7 @@ const comparison = (overrides: Partial<ComparisonRow> = {}): ComparisonRow =>
 		baseline: BASELINE,
 		models: [CANDIDATE],
 		repeats: 2,
+		skipped: [],
 		error: null,
 		startedAt: new Date('2026-12-04T10:00:00.000Z'),
 		finishedAt: new Date('2026-12-04T10:05:00.000Z'),
@@ -252,5 +253,21 @@ describe('buildReport', () => {
 			finishedAt: '2026-12-04T10:05:00.000Z',
 			error: 'It failed.',
 		});
+	});
+
+	it('lists the cases that were skipped, with their reason', () => {
+		const skipped = [
+			{ goldCaseId: 'c9', threadId: 't9', caseTitle: 'Where is my order?', reason: 'No goal.' },
+		];
+
+		const report = buildReport(comparison({ skipped }), []);
+
+		expect(report.skipped).toEqual(skipped);
+	});
+
+	it('gives an empty list for a comparison that has no skipped cases stored', () => {
+		const report = buildReport(comparison({ skipped: null }), []);
+
+		expect(report.skipped).toEqual([]);
 	});
 });

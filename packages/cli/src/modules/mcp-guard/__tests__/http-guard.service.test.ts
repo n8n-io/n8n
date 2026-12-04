@@ -10,6 +10,7 @@ import { ReplayStore } from '../replay-store';
 
 const handle = vi.fn(async (_r: CapturedRequest) => new Response('from-router'));
 const getOrCreate = vi.fn(async (..._a: unknown[]) => ({ router: { handle } }));
+const registryDelete = vi.fn();
 
 const configs: Array<{
 	profile: { name: string };
@@ -31,6 +32,8 @@ vi.mock('../http-runs', () => ({
 		}
 
 		getOrCreate = getOrCreate;
+
+		delete = registryDelete;
 	},
 }));
 
@@ -85,6 +88,24 @@ describe('HttpGuardService', () => {
 		expect(await res?.text()).toBe('from-router');
 		expect(getOrCreate).toHaveBeenCalledWith('agent1-chat1', model);
 		expect(handle).toHaveBeenCalledTimes(1);
+	});
+
+	it('ends a run on the registry of every vendor, so its gym tenant goes', async () => {
+		registryDelete.mockReset().mockResolvedValue(true);
+
+		await service.endRun('agent1-chat1');
+
+		expect(registryDelete.mock.calls.length).toBeGreaterThan(0);
+		expect(registryDelete.mock.calls.every(([runId]) => runId === 'agent1-chat1')).toBe(true);
+	});
+
+	it('still ends the run on the other vendors when one cannot delete it', async () => {
+		registryDelete.mockReset().mockResolvedValue(true);
+		registryDelete.mockRejectedValueOnce(new Error('gym down'));
+
+		await expect(service.endRun('agent1-chat1')).resolves.toBeUndefined();
+
+		expect(registryDelete.mock.calls.length).toBeGreaterThan(1);
 	});
 
 	it('bounds the size of the real reads that it sends', async () => {

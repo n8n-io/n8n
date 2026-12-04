@@ -112,6 +112,7 @@ erDiagram
   TEXT models
   varchar_36_ projectId
   INTEGER repeats
+  TEXT skipped
   datetime_3_ startedAt
   varchar_16_ status
   datetime_3_ updatedAt

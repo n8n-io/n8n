@@ -105,7 +105,7 @@ describe('AgentModelComparisonController', () => {
 			goldCases.list.mockResolvedValue([]);
 
 			expect(await controller.listGoldCases(agentReq())).toEqual([]);
-			expect(goldCases.list).toHaveBeenCalledWith('a-1');
+			expect(goldCases.list).toHaveBeenCalledWith('p-1', 'a-1');
 		});
 	});
 
@@ -116,7 +116,7 @@ describe('AgentModelComparisonController', () => {
 				candidates: [],
 				repeats: 3,
 				cases: [{ goldCaseId: 'g1' }, { goldCaseId: 'g2' }] as never,
-				skipped: [{ goldCaseId: 'g3', threadId: 't3', reason: 'No goal.' }],
+				skipped: [{ goldCaseId: 'g3', threadId: 't3', caseTitle: 'Case 3', reason: 'No goal.' }],
 				totalRuns: 12,
 				estimatedCostUsd: 1.5,
 			});
@@ -134,7 +134,7 @@ describe('AgentModelComparisonController', () => {
 				cases: 2,
 				runs: 12,
 				estimatedCostUsd: 1.5,
-				skipped: [{ goldCaseId: 'g3', threadId: 't3', reason: 'No goal.' }],
+				skipped: [{ goldCaseId: 'g3', threadId: 't3', caseTitle: 'Case 3', reason: 'No goal.' }],
 			});
 		});
 
@@ -157,14 +157,14 @@ describe('AgentModelComparisonController', () => {
 			comparisons.list.mockResolvedValue([]);
 
 			expect(await controller.listModelComparisons(agentReq())).toEqual([]);
-			expect(comparisons.list).toHaveBeenCalledWith('a-1');
+			expect(comparisons.list).toHaveBeenCalledWith('p-1', 'a-1');
 		});
 
 		it('returns the report of a comparison', async () => {
 			comparisons.get.mockResolvedValue({ id: 'cmp-1' } as never);
 
 			expect(await controller.getModelComparison(comparisonReq())).toEqual({ id: 'cmp-1' });
-			expect(comparisons.get).toHaveBeenCalledWith('a-1', 'cmp-1');
+			expect(comparisons.get).toHaveBeenCalledWith('p-1', 'a-1', 'cmp-1');
 		});
 
 		it('does not hide a comparison that is not found', async () => {
@@ -174,17 +174,17 @@ describe('AgentModelComparisonController', () => {
 		});
 
 		it('cancels a comparison', async () => {
-			runner.cancel.mockResolvedValue(true);
+			comparisons.cancel.mockResolvedValue(true);
 
 			expect(await controller.cancelModelComparison(comparisonReq())).toEqual({ cancelled: true });
-			expect(runner.cancel).toHaveBeenCalledWith('a-1', 'cmp-1');
+			expect(comparisons.cancel).toHaveBeenCalledWith('p-1', 'a-1', 'cmp-1');
 		});
 
 		it('removes a comparison', async () => {
 			comparisons.remove.mockResolvedValue();
 
 			expect(await controller.deleteModelComparison(comparisonReq())).toEqual({ success: true });
-			expect(comparisons.remove).toHaveBeenCalledWith('a-1', 'cmp-1');
+			expect(comparisons.remove).toHaveBeenCalledWith('p-1', 'a-1', 'cmp-1');
 		});
 	});
 
@@ -239,7 +239,7 @@ describe('AgentModelComparisonController', () => {
 			expect(goldCases.list).not.toHaveBeenCalled();
 			expect(planner.plan).not.toHaveBeenCalled();
 			expect(runner.start).not.toHaveBeenCalled();
-			expect(runner.cancel).not.toHaveBeenCalled();
+			expect(comparisons.cancel).not.toHaveBeenCalled();
 			expect(comparisons.list).not.toHaveBeenCalled();
 			expect(comparisons.get).not.toHaveBeenCalled();
 			expect(comparisons.remove).not.toHaveBeenCalled();

@@ -5,9 +5,11 @@ import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { truncate } from '@n8n/utils/string/truncate';
 
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
+import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { toAgentSessionDetail } from '@/modules/agents/agent-session-read';
 
 import { userMessagesOf } from './user-messages';
+import { assertAgentInProject } from '../agent-access';
 import { GoldCaseRepository } from '../repositories/gold-case.repository';
 
 const FIRST_MESSAGE_LENGTH = 140;
@@ -18,6 +20,7 @@ export class GoldCaseService {
 	constructor(
 		private readonly repository: GoldCaseRepository,
 		private readonly executionService: AgentExecutionService,
+		private readonly agents: AgentRepository,
 	) {}
 
 	/**
@@ -31,6 +34,8 @@ export class GoldCaseService {
 		threadId: string,
 		state: GoldCaseState | 'empty',
 	): Promise<{ state: GoldCaseState | 'empty' }> {
+		// First: every state writes or deletes by agent id, and the route only checks the project.
+		await assertAgentInProject(this.agents, projectId, agentId);
 		if (state === 'empty') {
 			await this.repository.remove(agentId, threadId);
 			return { state };
@@ -59,7 +64,8 @@ export class GoldCaseService {
 		return { state };
 	}
 
-	async list(agentId: string): Promise<GoldCaseRecord[]> {
+	async list(projectId: string, agentId: string): Promise<GoldCaseRecord[]> {
+		await assertAgentInProject(this.agents, projectId, agentId);
 		const rows = await this.repository.listByAgent(agentId);
 		return rows.map(({ id, threadId, state, userMessages }) => ({
 			id,

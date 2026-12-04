@@ -69,6 +69,8 @@ export type ModelComparisonRunVerdict = z.infer<typeof modelComparisonRunVerdict
 export interface SkippedCase {
 	goldCaseId: string;
 	threadId: string;
+	/** The first user message of the case, cut for display. */
+	caseTitle: string;
 	reason: string;
 }
 
@@ -149,6 +151,8 @@ export interface ModelComparisonReport {
 	startedAt: string | null;
 	finishedAt: string | null;
 	error: string | null;
+	/** The gold cases that the comparison left out, with the reason. */
+	skipped: SkippedCase[];
 	/** The baseline first, then the candidates in the order of the request. */
 	models: ModelAggregate[];
 	cases: ModelComparisonCaseRow[];

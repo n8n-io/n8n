@@ -2,8 +2,11 @@ import type { ModelComparisonReport, ModelComparisonSummary } from '@n8n/api-typ
 import { Service } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 
+import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+
 import { buildReport, countFinishedRuns } from './comparison-report';
 import { modelKeyOf } from './model-key';
+import { assertAgentInProject } from '../agent-access';
 import { ModelComparisonRunner } from './model-comparison-runner.service';
 import {
 	ModelComparisonRepository,
@@ -18,15 +21,18 @@ export class ModelComparisonService {
 		private readonly comparisons: ModelComparisonRepository,
 		private readonly runs: ModelComparisonRunRepository,
 		private readonly runner: ModelComparisonRunner,
+		private readonly agents: AgentRepository,
 	) {}
 
-	async get(agentId: string, id: string): Promise<ModelComparisonReport> {
+	async get(projectId: string, agentId: string, id: string): Promise<ModelComparisonReport> {
+		await assertAgentInProject(this.agents, projectId, agentId);
 		const comparison = await this.findOrThrow(agentId, id);
 		return buildReport(comparison, await this.runs.listByComparison(id));
 	}
 
 	/** One query for the runs of each comparison. The list of an agent is short. */
-	async list(agentId: string): Promise<ModelComparisonSummary[]> {
+	async list(projectId: string, agentId: string): Promise<ModelComparisonSummary[]> {
+		await assertAgentInProject(this.agents, projectId, agentId);
 		const comparisons = await this.comparisons.listByAgent(agentId);
 		return await Promise.all(
 			comparisons.map(async (comparison) => {
@@ -46,10 +52,17 @@ export class ModelComparisonService {
 	}
 
 	/** Stops the job of a running comparison first. The runs and the recordings go with the row. */
-	async remove(agentId: string, id: string): Promise<void> {
+	async remove(projectId: string, agentId: string, id: string): Promise<void> {
+		await assertAgentInProject(this.agents, projectId, agentId);
 		await this.findOrThrow(agentId, id);
 		await this.runner.cancel(agentId, id);
 		await this.comparisons.remove(agentId, id);
+	}
+
+	/** `true` when a running job was stopped. */
+	async cancel(projectId: string, agentId: string, id: string): Promise<boolean> {
+		await assertAgentInProject(this.agents, projectId, agentId);
+		return await this.runner.cancel(agentId, id);
 	}
 
 	private async findOrThrow(agentId: string, id: string): Promise<ComparisonRow> {

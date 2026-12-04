@@ -10894,6 +10894,8 @@
 	"agentComparison.report.cancel": "Cancel comparison",
 	"agentComparison.report.models": "Models",
 	"agentComparison.report.cases": "Cases",
+	"agentComparison.report.skipped": "Skipped cases",
+	"agentComparison.report.skippedCase": "{title}: {reason}",
 	"agentComparison.report.error": "The comparison stopped: {message}",
 	"agentComparison.report.loadError": "Could not load the comparison",
 	"agentComparison.report.cancelError": "Could not cancel the comparison",
