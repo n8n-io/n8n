@@ -126,7 +126,7 @@ describe('useSelfHealingEntry', () => {
 			expect(entry.canConfigure('proj-team')).toBe(true);
 		});
 
-		it('allows configuring the current user personal project even when relations are omitted', () => {
+		it('allows configuring the current user personal project from myProjects role when relations are omitted', () => {
 			const projectsStore = useProjectsStore();
 			projectsStore.personalProject = {
 				...personalProject,
@@ -137,6 +137,29 @@ describe('useSelfHealingEntry', () => {
 			expect(entry.canConfigure('proj-personal')).toBe(true);
 			expect(entry.canConfigure({ id: 'proj-personal', type: ProjectTypes.Personal })).toBe(true);
 			expect(entry.canConfigure({ id: 'other-personal', type: ProjectTypes.Personal })).toBe(false);
+		});
+
+		it('denies configuring a personal project when the user only has viewer role', () => {
+			const projectsStore = useProjectsStore();
+			projectsStore.personalProject = {
+				...personalProject,
+				relations: undefined as unknown as Project['relations'],
+			};
+			projectsStore.myProjects = [
+				{
+					id: 'proj-personal',
+					name: 'Personal',
+					type: ProjectTypes.Personal,
+					icon: null,
+					createdAt: '',
+					updatedAt: '',
+					role: 'project:viewer',
+					scopes: ['project:read'],
+				},
+			];
+			const entry = useSelfHealingEntry();
+
+			expect(entry.canConfigure('proj-personal')).toBe(false);
 		});
 
 		it('resolves team project scopes from myProjects when passed a homeProject without scopes', () => {
