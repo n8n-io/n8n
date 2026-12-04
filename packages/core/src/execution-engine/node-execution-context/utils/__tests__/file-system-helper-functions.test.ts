@@ -13,6 +13,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough, Readable, Writable } from 'node:stream';
 import type { Mock } from 'vitest';
 
 import {
@@ -638,6 +639,103 @@ describe('getFileSystemHelperFunctions', () => {
 				),
 			).rejects.toThrow('The path is not a regular file.');
 
+			expect(mockFileHandle.close).toHaveBeenCalled();
+		});
+
+		it('should destroy content stream when throwing before the write starts', async () => {
+			securityConfig.restrictFileAccessTo = '/allowed/path';
+			(fsStat as Mock).mockResolvedValueOnce(mockFileStats);
+			const contentStream = new PassThrough();
+
+			await expect(
+				helperFunctions.writeContentToFile(
+					await helperFunctions.resolvePath('/blocked/path'),
+					contentStream,
+				),
+			).rejects.toThrow('Access to the file is not allowed.');
+
+			expect(contentStream.destroyed).toBe(true);
+		});
+
+		it('should destroy content stream when file identity changes before write starts', async () => {
+			const filePath = '/allowed/path/file';
+			const differentStats = { dev: 999, ino: 888, isFile: () => true };
+			const mockFileHandle = {
+				stat: vi.fn().mockResolvedValue(differentStats),
+				close: vi.fn().mockResolvedValue(undefined),
+			};
+
+			(fsStat as Mock).mockResolvedValueOnce(mockFileStats);
+			(fsOpen as Mock).mockResolvedValueOnce(mockFileHandle);
+			const contentStream = new PassThrough();
+
+			await expect(
+				helperFunctions.writeContentToFile(
+					await helperFunctions.resolvePath(filePath),
+					contentStream,
+				),
+			).rejects.toThrow('The file has changed and cannot be written.');
+
+			expect(contentStream.destroyed).toBe(true);
+			expect(mockFileHandle.close).toHaveBeenCalled();
+		});
+
+		it('should destroy source stream when destination write stream fails', async () => {
+			const filePath = '/allowed/path/file';
+			const failingWriteStream = new Writable({
+				write(_chunk, _encoding, callback) {
+					callback(new Error('ENOSPC: no space left on device'));
+				},
+			});
+			const mockFileHandle = {
+				stat: vi.fn().mockResolvedValue(mockFileStats),
+				truncate: vi.fn().mockResolvedValue(undefined),
+				createWriteStream: vi.fn().mockReturnValue(failingWriteStream),
+				close: vi.fn().mockResolvedValue(undefined),
+			};
+
+			(fsStat as Mock).mockResolvedValueOnce(mockFileStats);
+			(fsOpen as Mock).mockResolvedValueOnce(mockFileHandle);
+			const contentStream = new Readable({ read() {} });
+			contentStream.push(Buffer.from('chunk-1'));
+
+			await expect(
+				helperFunctions.writeContentToFile(
+					await helperFunctions.resolvePath(filePath),
+					contentStream,
+				),
+			).rejects.toThrow('ENOSPC: no space left on device');
+
+			expect(contentStream.destroyed).toBe(true);
+			expect(mockFileHandle.close).toHaveBeenCalled();
+		});
+
+		it('should write full stream content on success (control)', async () => {
+			const filePath = '/allowed/path/file';
+			const written: Buffer[] = [];
+			const destination = new Writable({
+				write(chunk, _encoding, callback) {
+					written.push(Buffer.from(chunk as Buffer));
+					callback();
+				},
+			});
+			const mockFileHandle = {
+				stat: vi.fn().mockResolvedValue(mockFileStats),
+				truncate: vi.fn().mockResolvedValue(undefined),
+				createWriteStream: vi.fn().mockReturnValue(destination),
+				close: vi.fn().mockResolvedValue(undefined),
+			};
+
+			(fsStat as Mock).mockResolvedValueOnce(mockFileStats);
+			(fsOpen as Mock).mockResolvedValueOnce(mockFileHandle);
+			const contentStream = Readable.from([Buffer.from('hello '), Buffer.from('world')]);
+
+			await helperFunctions.writeContentToFile(
+				await helperFunctions.resolvePath(filePath),
+				contentStream,
+			);
+
+			expect(Buffer.concat(written).toString()).toBe('hello world');
 			expect(mockFileHandle.close).toHaveBeenCalled();
 		});
 	});

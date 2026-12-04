@@ -3,6 +3,7 @@ import { read as xlsxRead, utils as xlsxUtils } from '@e965/xlsx';
 import { parse as createCSVParser, type Options as CSVOptions } from 'csv-parse';
 import type { IExecuteFunctions, INodeExecutionData, INodeProperties } from 'n8n-workflow';
 import { BINARY_ENCODING, NodeOperationError } from 'n8n-workflow';
+import { pipeline } from 'stream/promises';
 
 import { binaryProperty, fromFileOptions } from '../description';
 
@@ -142,12 +143,7 @@ export async function execute(
 
 				if (binaryData.id) {
 					const stream = await this.helpers.getBinaryStream(binaryData.id);
-					await new Promise<void>((resolve, reject) => {
-						stream.on('error', reject);
-						parser.on('error', reject);
-						parser.on('end', resolve);
-						stream.pipe(parser);
-					});
+					await pipeline(stream, parser);
 				} else {
 					parser.write(binaryData.data, BINARY_ENCODING);
 

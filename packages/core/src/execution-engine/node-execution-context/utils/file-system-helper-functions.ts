@@ -28,6 +28,8 @@ import {
 import type { FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { posix, dirname, basename, join } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 import {
 	BINARY_DATA_STORAGE_PATH,
@@ -345,103 +347,106 @@ export const getFileSystemHelperFunctions = (node: INode): FileSystemHelperFunct
 	},
 
 	async writeContentToFile(resolvedFilePath, content, flag) {
-		// Get the device and inode number of the path we're checking, if it exists.
-		// This establishes the file's identity before we open it.
-		let pathIdentity;
-		let fileExists = true;
 		try {
-			pathIdentity = await fsStat(resolvedFilePath);
-		} catch (error) {
-			// NOTE: for some reason instanceof Error does not work here in tests,
-			// so we just look for the code to catch ENOENT.
-			if ('code' in error && (error as unknown as { code: string }).code === 'ENOENT') {
-				// It's possible the file does not exist yet. In this case we'll create it later.
-				fileExists = false;
-			} else {
-				throw error;
+			// Get the device and inode number of the path we're checking, if it exists.
+			// This establishes the file's identity before we open it.
+			let pathIdentity;
+			let fileExists = true;
+			try {
+				pathIdentity = await fsStat(resolvedFilePath);
+			} catch (error) {
+				// NOTE: for some reason instanceof Error does not work here in tests,
+				// so we just look for the code to catch ENOENT.
+				if ('code' in error && (error as unknown as { code: string }).code === 'ENOENT') {
+					// It's possible the file does not exist yet. In this case we'll create it later.
+					fileExists = false;
+				} else {
+					throw error;
+				}
 			}
-		}
 
-		// Check that the path is allowed.
-		if (isFilePathBlocked(resolvedFilePath)) {
-			throw createBlockedPathError(node);
-		}
+			// Check that the path is allowed.
+			if (isFilePathBlocked(resolvedFilePath)) {
+				throw createBlockedPathError(node);
+			}
 
-		const shouldTruncate = flag === undefined || (flag & constants.O_TRUNC) === constants.O_TRUNC;
-		// We intentionally remove O_TRUNC to avoid destructive operations before verification.
-		// If we should truncate the file instead we will do it after verification.
-		const userFlags = flag ?? 0;
-		const openFlags =
-			constants.O_WRONLY |
-			constants.O_CREAT |
-			constants.O_NOFOLLOW |
-			(userFlags & ~constants.O_TRUNC); // Strip O_TRUNC if present
+			const shouldTruncate = flag === undefined || (flag & constants.O_TRUNC) === constants.O_TRUNC;
+			// We intentionally remove O_TRUNC to avoid destructive operations before verification.
+			// If we should truncate the file instead we will do it after verification.
+			const userFlags = flag ?? 0;
+			const openFlags =
+				constants.O_WRONLY |
+				constants.O_CREAT |
+				constants.O_NOFOLLOW |
+				(userFlags & ~constants.O_TRUNC); // Strip O_TRUNC if present
 
-		const fileHandle = await openWithoutFollowingSymlinkedAncestors(
-			resolvedFilePath,
-			openFlags,
-			node,
-		);
+			const fileHandle = await openWithoutFollowingSymlinkedAncestors(
+				resolvedFilePath,
+				openFlags,
+				node,
+			);
 
-		try {
-			// Verify that the handle we've opened is the same as the path we checked earlier.
-			// This ensures nothing has changed between checking and opening (TOCTOU protection).
-			const fileHandleIdentity = await fileHandle.stat();
+			try {
+				// Verify that the handle we've opened is the same as the path we checked earlier.
+				// This ensures nothing has changed between checking and opening (TOCTOU protection).
+				const fileHandleIdentity = await fileHandle.stat();
 
-			if (fileExists && pathIdentity) {
-				if (
-					fileHandleIdentity.dev !== pathIdentity.dev ||
-					fileHandleIdentity.ino !== pathIdentity.ino
-				) {
-					throw new NodeOperationError(node, 'The file has changed and cannot be written.', {
+				if (fileExists && pathIdentity) {
+					if (
+						fileHandleIdentity.dev !== pathIdentity.dev ||
+						fileHandleIdentity.ino !== pathIdentity.ino
+					) {
+						throw new NodeOperationError(node, 'The file has changed and cannot be written.', {
+							level: 'warning',
+						});
+					}
+				} else {
+					// If the file did not exist before, ensure that we opened the path we expected.
+					pathIdentity = await fsStat(resolvedFilePath);
+					if (
+						fileHandleIdentity.dev !== pathIdentity.dev ||
+						fileHandleIdentity.ino !== pathIdentity.ino
+					) {
+						throw new NodeOperationError(
+							node,
+							'The file was created but its identity does not match and cannot be written.',
+							{
+								level: 'warning',
+							},
+						);
+					}
+				}
+
+				// Verify that the opened file is a regular file, not a directory or special file
+				if (!fileHandleIdentity.isFile()) {
+					throw new NodeOperationError(node, 'The path is not a regular file.', {
 						level: 'warning',
 					});
 				}
-			} else {
-				// If the file did not exist before, ensure that we opened the path we expected.
-				pathIdentity = await fsStat(resolvedFilePath);
-				if (
-					fileHandleIdentity.dev !== pathIdentity.dev ||
-					fileHandleIdentity.ino !== pathIdentity.ino
-				) {
-					throw new NodeOperationError(
-						node,
-						'The file was created but its identity does not match and cannot be written.',
-						{
-							level: 'warning',
-						},
-					);
+
+				// The file handle we opened matches the path we checked (or the file was newly created),
+				// and the path is allowed, so we can now safely truncate and write.
+				if (shouldTruncate) {
+					await fileHandle.truncate(0);
+				} // Otherwise we'll append.
+
+				// Handle different content types
+				if (typeof content === 'string' || Buffer.isBuffer(content)) {
+					// FileHandle.writeFile supports string and Buffer
+					await fileHandle.writeFile(content, { encoding: 'binary' });
+				} else {
+					// Content is a Readable stream
+					const writeStream = fileHandle.createWriteStream({ encoding: 'binary' });
+					await pipeline(content, writeStream);
 				}
+			} finally {
+				await fileHandle.close();
 			}
-
-			// Verify that the opened file is a regular file, not a directory or special file
-			if (!fileHandleIdentity.isFile()) {
-				throw new NodeOperationError(node, 'The path is not a regular file.', {
-					level: 'warning',
-				});
+		} catch (error) {
+			if (content instanceof Readable) {
+				content.destroy();
 			}
-
-			// The file handle we opened matches the path we checked (or the file was newly created),
-			// and the path is allowed, so we can now safely truncate and write.
-			if (shouldTruncate) {
-				await fileHandle.truncate(0);
-			} // Otherwise we'll append.
-
-			// Handle different content types
-			if (typeof content === 'string' || Buffer.isBuffer(content)) {
-				// FileHandle.writeFile supports string and Buffer
-				await fileHandle.writeFile(content, { encoding: 'binary' });
-			} else {
-				// Content is a Readable stream
-				const writeStream = fileHandle.createWriteStream({ encoding: 'binary' });
-				await new Promise<void>((resolve, reject) => {
-					content.pipe(writeStream);
-					writeStream.on('finish', resolve);
-					writeStream.on('error', reject);
-				});
-			}
-		} finally {
-			await fileHandle.close();
+			throw error;
 		}
 	},
 	resolvePath,
