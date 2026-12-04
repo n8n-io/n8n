@@ -1120,6 +1120,21 @@ describe('every shape a gateway can answer with', () => {
 		expect(JSON.stringify(JSON.parse(surfaced))).not.toContain(slashed);
 	});
 
+	// With no message, the client shows the whole error object as its message
+	it.each([
+		['an error', failingWith('{"error":{"code":"invalid_api_key","received":482915}}')],
+		[
+			'a refusal on a 200',
+			answering('{"error":{"code":"invalid_api_key","received":482915}}', 'application/json'),
+		],
+	])('takes a listed value echoed as a number out of %s', async (_name, gateway) => {
+		const surfaced = await (
+			await wrapCustomModelEndpointErrorFetch(gateway, ['482915'])(BASE_URL)
+		).text();
+
+		expect(JSON.parse(surfaced)).toEqual({ error: { code: 'invalid_api_key', received: '***' } });
+	});
+
 	// The client asks for this frame by default, and it carries no choices, so the rule
 	// that an empty choices list is not an answer would send it through the filter
 	it('leaves the closing usage frame of a stream alone', async () => {

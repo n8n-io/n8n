@@ -145,7 +145,8 @@ export const MAX_CARRIED = 4 * 1024 * 1024;
  *
  * A body that parses is returned as it arrived when nothing changed. The bytes around the
  * decoded text are JSON syntax and numbers, and a listed value that is also an ordinary
- * run of digits would rewrite those and leave a body the client can no longer parse.
+ * run of digits would rewrite those and leave a body the client can no longer parse. So a
+ * number is replaced only when it equals a listed value, and then as a whole.
  * A body that does not parse falls back to the bytes, which is all there is to work with.
  */
 function withoutSecretsInJson(raw: string, secrets: string[]): string {
@@ -160,6 +161,10 @@ function withoutSecretsInJson(raw: string, secrets: string[]): string {
 	};
 	const walk = (value: unknown): unknown => {
 		if (typeof value === 'string') return filter(value);
+		if (typeof value === 'number' && secrets.includes(String(value))) {
+			changed = true;
+			return '***';
+		}
 		if (Array.isArray(value)) return value.map(walk);
 		if (isRecord(value))
 			return Object.fromEntries(Object.entries(value).map(([k, v]) => [filter(k), walk(v)]));
@@ -431,7 +436,7 @@ function withoutContentLength(response: Response): Headers {
 
 /**
  * Filters the decoded strings of a JSON body, and the bytes of any other body, because every
- * reader decodes before it displays. Numbers are left as they are, as on the 200 path.
+ * reader decodes before it displays. A number changes only when it equals a listed value.
  * The body is rewritten only when a filter changed something, so an untouched
  * error reaches the client exactly as the gateway sent it.
  */
