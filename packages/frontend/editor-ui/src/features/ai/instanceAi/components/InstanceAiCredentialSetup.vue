@@ -87,7 +87,7 @@ const isFinalize = computed(() => props.credentialFlow?.stage === 'finalize');
 
 /** Agents accept fewer credentials than workflows, for example no personal ones. */
 const isForAgent = computed(() =>
-	props.credentialRequests.some((request) => request.forAgent === true),
+	props.credentialRequests.some((request) => request.target === 'agent'),
 );
 
 // ---------------------------------------------------------------------------

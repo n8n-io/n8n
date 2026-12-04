@@ -107,7 +107,7 @@ export async function setupAgentCredentials(
 					...(request.suggestedName ? { suggestedName: request.suggestedName } : {}),
 					...(request.preferNew ? { preferNew: true } : {}),
 					...(request.setupHint ? { setupHint: request.setupHint } : {}),
-					forAgent: true,
+					target: 'agent' as const,
 				})),
 				credentialFlow: { stage: 'generic' },
 				projectId: target.projectId,

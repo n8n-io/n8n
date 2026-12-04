@@ -698,8 +698,8 @@ export const credentialRequestSchema = z.object({
 	suggestedName: z.string().optional(),
 	setupHint: credentialSetupHintSchema.optional(),
 	preferNew: z.boolean().optional(),
-	/** The credential is for an Agent, so the picker offers only credentials that Agents can use. */
-	forAgent: z.boolean().optional(),
+	/** What the credential is for. For `agent`, the picker offers only credentials that Agents can use. */
+	target: z.enum(['workflow', 'agent']).optional(),
 });
 
 export type InstanceAiCredentialRequest = z.infer<typeof credentialRequestSchema>;

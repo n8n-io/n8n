@@ -79,7 +79,7 @@ describe('agent_builder_finish_setup tool', () => {
 					{ id: 'c3', name: 'Notion A' },
 					{ id: 'c4', name: 'Notion B' },
 				],
-				forAgent: true,
+				target: 'agent',
 			},
 		]);
 		expect(payload.projectId).toBe('project-1');
@@ -115,7 +115,7 @@ describe('agent_builder_finish_setup tool', () => {
 				credentialType: 'httpBearerAuth',
 				reason: 'Authenticate the MCP server',
 				existingCredentials: [{ id: 'c1', name: 'Bearer Auth account' }],
-				forAgent: true,
+				target: 'agent',
 			},
 		]);
 		expect(
@@ -190,7 +190,7 @@ describe('agent_builder_finish_setup tool', () => {
 				credentialType: 'airtableApi',
 				reason: 'Airtable log',
 				existingCredentials: [],
-				forAgent: true,
+				target: 'agent',
 			},
 		]);
 	});
@@ -242,7 +242,7 @@ describe('agent_builder_finish_setup tool', () => {
 				credentialType: 'airtableApi',
 				reason: 'Airtable log',
 				existingCredentials: [],
-				forAgent: true,
+				target: 'agent',
 			},
 		]);
 		expect(credentialsPayload.message).toBe('Finish setup (2/2)');

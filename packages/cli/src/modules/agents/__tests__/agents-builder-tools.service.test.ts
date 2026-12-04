@@ -789,7 +789,7 @@ describe('AgentsBuilderToolsService', () => {
 							credentialType: 'notionApi',
 							reason: 'Read pages',
 							existingCredentials: [],
-							forAgent: true,
+							target: 'agent',
 						},
 					],
 				}),

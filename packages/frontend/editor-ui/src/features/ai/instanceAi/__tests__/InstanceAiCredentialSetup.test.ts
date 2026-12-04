@@ -302,7 +302,7 @@ describe('InstanceAiCredentialSetup', () => {
 			const credentialsStore = useCredentialsStore();
 			const requests = makeCredentialRequests(1).map((request) => ({
 				...request,
-				forAgent: true,
+				target: 'agent' as const,
 			}));
 			const { getByTestId } = renderComponent({
 				props: {

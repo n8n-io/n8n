@@ -177,7 +177,7 @@ describe('setupAgentCredentials', () => {
 					reason: 'Call the API',
 					existingCredentials: [{ id: 'cred-1', name: 'Bearer' }],
 				},
-				{ credentialType: 'slackApi', existingCredentials: [], forAgent: true },
+				{ credentialType: 'slackApi', existingCredentials: [], target: 'agent' },
 			],
 		});
 		expect(delegate.trackCredentialRequest).toHaveBeenCalledWith(
@@ -229,7 +229,9 @@ describe('setupAgentCredentials', () => {
 		expect(listAgentCredentials).toHaveBeenCalledWith('agent-1', 'slackApi');
 		expect(context.credentialService.list).not.toHaveBeenCalled();
 		expect(suspend.mock.calls[0][0]).toMatchObject({
-			credentialRequests: [{ credentialType: 'slackApi', existingCredentials: [], forAgent: true }],
+			credentialRequests: [
+				{ credentialType: 'slackApi', existingCredentials: [], target: 'agent' },
+			],
 		});
 	});
 });
