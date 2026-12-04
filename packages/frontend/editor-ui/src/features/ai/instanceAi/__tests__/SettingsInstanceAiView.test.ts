@@ -1059,6 +1059,85 @@ describe('SettingsInstanceAiView', () => {
 		});
 	});
 
+	describe('switches set by env vars', () => {
+		beforeEach(() => {
+			// The cloud browser switch shows only with Gateway credits on Cloud usage-based billing.
+			settingsStore.settings = {
+				...settingsStore.settings,
+				aiGateway: { enabled: true, budget: 0, cloudUbbEnabled: true },
+			};
+		});
+
+		function setEnvManaged(switches: Record<string, boolean>, overrides = {}) {
+			store.$patch({
+				settings: {
+					...store.settings!,
+					...overrides,
+					envManaged: {
+						model: { provider: false, apiKey: false, baseUrl: false, model: false },
+						sandbox: { provider: false, serviceUrl: false, apiKey: false },
+						search: { provider: false, apiKey: false, url: false },
+						enabled: false,
+						sandboxEnabled: false,
+						browserUseEnabled: false,
+						cloudBrowserEnabled: false,
+						...switches,
+					},
+				},
+			});
+		}
+
+		it('locks the switches that env vars set', () => {
+			setEnvManaged({ enabled: true, browserUseEnabled: true, cloudBrowserEnabled: true });
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('n8n-agent-enable-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-browser-use-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-cloud-browser-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-mcp-access-toggle')).not.toBeDisabled();
+		});
+
+		it('leaves the switches unlocked when no env var sets them', () => {
+			setEnvManaged({});
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('n8n-agent-enable-toggle')).not.toBeDisabled();
+			expect(getByTestId('n8n-agent-browser-use-toggle')).not.toBeDisabled();
+			expect(getByTestId('n8n-agent-cloud-browser-toggle')).not.toBeDisabled();
+		});
+
+		it('shows the locked switch instead of the empty state when an env var keeps it off', () => {
+			setEnvManaged({ enabled: true }, { enabled: false });
+			setModuleSettings(settingsStore, { ...defaultModuleSettings, enabled: false });
+
+			const { getByTestId, queryByText } = renderComponent();
+
+			expect(queryByText('settings.n8nAgent.empty.title')).toBeNull();
+			expect(getByTestId('n8n-agent-enable-toggle')).toBeDisabled();
+		});
+
+		it('disables enabling the sandbox when an env var keeps it off', () => {
+			setEnvManaged(
+				{ sandboxEnabled: true },
+				{ sandboxEnabled: false, sandboxEnvConfigured: true },
+			);
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('n8n-agent-sandbox-enable')).toBeDisabled();
+		});
+
+		it('disables adding a sandbox when an env var keeps it off', () => {
+			setEnvManaged({ sandboxEnabled: true }, { sandboxEnabled: false });
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('n8n-agent-sandbox-add')).toBeDisabled();
+		});
+	});
+
 	describe('Cloud browser settings', () => {
 		const enableGatewayCredits = ({ cloudUbbEnabled = true } = {}) => {
 			settingsStore.settings = {

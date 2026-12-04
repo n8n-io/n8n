@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { N8nButton, N8nSettingsRow, N8nSettingsRowConfigure, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nSettingsRow,
+	N8nSettingsRowConfigure,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
+import { useEnvManagedSwitches } from '../../composables/useEnvManagedSwitches';
 import { useInstanceAiConfiguration } from '../../composables/useInstanceAiConfiguration';
 import { SANDBOX_PROVIDER_LABELS } from '../../constants';
 import { useInstanceAiSettingsStore } from '../../instanceAiSettings.store';
@@ -12,6 +19,7 @@ const emit = defineEmits<{ configure: []; enable: [] }>();
 const i18n = useI18n();
 const store = useInstanceAiSettingsStore();
 const { sandboxCredentialId, sandboxConfigured } = useInstanceAiConfiguration();
+const { envManagedTooltip, isSandboxLockedOff: isLockedOff } = useEnvManagedSwitches();
 
 const isEnvironmentManaged = computed(
 	() =>
@@ -53,15 +61,20 @@ const sandboxDescription = computed<{ key: BaseTextKey; warning: boolean }>(() =
 			</N8nText>
 		</template>
 		<template v-if="!disabled" #action>
-			<N8nButton
+			<N8nTooltip
 				v-if="isEnvironmentManaged && !sandboxConfigured"
-				variant="solid"
-				size="medium"
-				:label="i18n.baseText('settings.n8nAgent.sandbox.enable')"
-				:disabled="store.isSaving"
-				data-test-id="n8n-agent-sandbox-enable"
-				@click="emit('enable')"
-			/>
+				:disabled="!isLockedOff"
+				:content="envManagedTooltip('sandboxEnabled')"
+			>
+				<N8nButton
+					variant="solid"
+					size="medium"
+					:label="i18n.baseText('settings.n8nAgent.sandbox.enable')"
+					:disabled="store.isSaving || isLockedOff"
+					data-test-id="n8n-agent-sandbox-enable"
+					@click="emit('enable')"
+				/>
+			</N8nTooltip>
 			<N8nText
 				v-else-if="isEnvironmentManaged"
 				size="small"
@@ -70,15 +83,20 @@ const sandboxDescription = computed<{ key: BaseTextKey; warning: boolean }>(() =
 			>
 				{{ sandboxValue }}
 			</N8nText>
-			<N8nButton
+			<N8nTooltip
 				v-else-if="!sandboxConfigured"
-				variant="solid"
-				size="medium"
-				:label="i18n.baseText('settings.n8nAgent.sandbox.add')"
-				:disabled="store.isSaving"
-				data-test-id="n8n-agent-sandbox-add"
-				@click="emit('configure')"
-			/>
+				:disabled="!isLockedOff"
+				:content="envManagedTooltip('sandboxEnabled')"
+			>
+				<N8nButton
+					variant="solid"
+					size="medium"
+					:label="i18n.baseText('settings.n8nAgent.sandbox.add')"
+					:disabled="store.isSaving || isLockedOff"
+					data-test-id="n8n-agent-sandbox-add"
+					@click="emit('configure')"
+				/>
+			</N8nTooltip>
 			<N8nSettingsRowConfigure v-else :value="sandboxValue" />
 		</template>
 	</N8nSettingsRow>

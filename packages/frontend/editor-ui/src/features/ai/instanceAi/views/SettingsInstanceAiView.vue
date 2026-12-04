@@ -16,6 +16,7 @@ import {
 	N8nSettingsSection,
 	N8nSwitch,
 	N8nText,
+	N8nTooltip,
 	type EmptyStateIconCards,
 } from '@n8n/design-system';
 import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
@@ -38,6 +39,7 @@ import DefaultEditorSetting from '@/experiments/openWorkflowInAssistant/componen
 import { useInstanceAiCloudBrowserExperiment } from '@/experiments/instanceAiCloudBrowser';
 import { isContextSkillsEnabled } from '@/features/settings/context/context.utils';
 import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
+import { useEnvManagedSwitches } from '../composables/useEnvManagedSwitches';
 import { useInstanceAiConfiguration } from '../composables/useInstanceAiConfiguration';
 import { useInstanceCredentialTest } from '../composables/useInstanceCredentialTest';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
@@ -64,6 +66,8 @@ const {
 	searchCredential,
 	searchState,
 } = useInstanceAiConfiguration();
+
+const { isEnvManaged, envManagedTooltip, isSandboxLockedOff } = useEnvManagedSwitches();
 
 const { isEnabled: isCloudBrowserExperimentEnabled } = useInstanceAiCloudBrowserExperiment();
 
@@ -138,7 +142,8 @@ const isSetupComplete = computed(
 		(isModelConfigured.value && isSandboxConfigured.value && searchState.value !== 'notset'),
 );
 const neverConfigured = computed(() => {
-	if (isEnabled.value) return false;
+	// The empty state offers to turn it on, which an env var that keeps it off would refuse.
+	if (isEnabled.value || isEnvManaged('enabled')) return false;
 	if (!isSelfManaged.value || !store.settings) return true;
 	return !isModelConfigured.value && !isSandboxConfigured.value && searchState.value === 'notset';
 });
@@ -340,6 +345,7 @@ async function nextSetupDialog(): Promise<InstanceAiConnectionKind | null> {
 	if (
 		showSandboxRow.value &&
 		!isSandboxEnvManaged.value &&
+		!isSandboxLockedOff.value &&
 		(!isSandboxConfigured.value || !(await savedCredentialWorks('sandbox')))
 	) {
 		return 'sandbox';
@@ -535,7 +541,10 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 						:title="i18n.baseText('settings.n8nAgent.enable.label')"
 						:description="i18n.baseText('settings.n8nAgent.enable.description')"
 						:enabled="isSwitchOn"
-						:disabled="store.isSaving || isEnabling || isTestingCredential"
+						:disabled="
+							store.isSaving || isEnabling || isTestingCredential || isEnvManaged('enabled')
+						"
+						:switch-tooltip="envManagedTooltip('enabled')"
 						switch-test-id="n8n-agent-enable-toggle"
 						@update:enabled="onEnabledChange"
 					/>
@@ -651,13 +660,18 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 						:description="i18n.baseText('settings.n8nAgent.browserUse.description')"
 					>
 						<template #action>
-							<N8nSwitch
-								:model-value="!isOff && (store.settings?.browserUseEnabled ?? true)"
-								:disabled="store.isSaving || isOff"
-								:aria-label="i18n.baseText('settings.n8nAgent.browserUse.label')"
-								data-test-id="n8n-agent-browser-use-toggle"
-								@update:model-value="handleBrowserUseToggle"
-							/>
+							<N8nTooltip
+								:disabled="isOff || !isEnvManaged('browserUseEnabled')"
+								:content="envManagedTooltip('browserUseEnabled')"
+							>
+								<N8nSwitch
+									:model-value="!isOff && (store.settings?.browserUseEnabled ?? true)"
+									:disabled="store.isSaving || isOff || isEnvManaged('browserUseEnabled')"
+									:aria-label="i18n.baseText('settings.n8nAgent.browserUse.label')"
+									data-test-id="n8n-agent-browser-use-toggle"
+									@update:model-value="handleBrowserUseToggle"
+								/>
+							</N8nTooltip>
 						</template>
 					</N8nSettingsRow>
 
@@ -668,13 +682,18 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 						:description="i18n.baseText('settings.n8nAgent.cloudBrowser.description')"
 					>
 						<template #action>
-							<N8nSwitch
-								:model-value="!isOff && (store.settings?.cloudBrowserEnabled ?? true)"
-								:disabled="store.isSaving || isOff"
-								:aria-label="i18n.baseText('settings.n8nAgent.cloudBrowser.label')"
-								data-test-id="n8n-agent-cloud-browser-toggle"
-								@update:model-value="handleCloudBrowserToggle"
-							/>
+							<N8nTooltip
+								:disabled="isOff || !isEnvManaged('cloudBrowserEnabled')"
+								:content="envManagedTooltip('cloudBrowserEnabled')"
+							>
+								<N8nSwitch
+									:model-value="!isOff && (store.settings?.cloudBrowserEnabled ?? true)"
+									:disabled="store.isSaving || isOff || isEnvManaged('cloudBrowserEnabled')"
+									:aria-label="i18n.baseText('settings.n8nAgent.cloudBrowser.label')"
+									data-test-id="n8n-agent-cloud-browser-toggle"
+									@update:model-value="handleCloudBrowserToggle"
+								/>
+							</N8nTooltip>
 						</template>
 					</N8nSettingsRow>
 
