@@ -86,18 +86,18 @@ function onRevoke() {
 			<N8nDialogBody>
 				<div :class="$style.details">
 					<template v-if="ownerLabel">
-						<N8nText color="text-light" size="small">
+						<N8nText color="text-light" step="2xs">
 							{{ i18n.baseText('settings.mcp.oAuthClients.details.connectedBy') }}
 						</N8nText>
-						<N8nText color="text-dark" size="small" data-test-id="mcp-client-details-connected-by">
+						<N8nText color="text-dark" step="2xs" data-test-id="mcp-client-details-connected-by">
 							{{ ownerLabel }}
 						</N8nText>
 					</template>
 
-					<N8nText color="text-light" size="small">
+					<N8nText color="text-light" step="2xs">
 						{{ i18n.baseText('settings.mcp.oAuthClients.details.connectedOn') }}
 					</N8nText>
-					<N8nText color="text-dark" size="small" data-test-id="mcp-client-details-connected-on">
+					<N8nText color="text-dark" step="2xs" data-test-id="mcp-client-details-connected-on">
 						<N8nTimeAgo
 							:date="new Date(client.grantedAt).toISOString()"
 							capitalize
@@ -105,12 +105,12 @@ function onRevoke() {
 						/>
 					</N8nText>
 
-					<N8nText color="text-light" size="small">
+					<N8nText color="text-light" step="2xs">
 						{{ i18n.baseText('settings.mcp.oAuthClients.details.lastUsed') }}
 					</N8nText>
 					<N8nText
 						:color="client.lastUsedAt ? 'text-dark' : 'text-light'"
-						size="small"
+						step="2xs"
 						data-test-id="mcp-client-details-last-used"
 					>
 						<N8nTimeAgo
@@ -124,7 +124,7 @@ function onRevoke() {
 						</template>
 					</N8nText>
 
-					<N8nText color="text-light" size="small">
+					<N8nText color="text-light" step="2xs">
 						{{ i18n.baseText('settings.mcp.oAuthClients.details.access') }}
 					</N8nText>
 					<div :class="$style.access" data-test-id="mcp-client-details-access">
@@ -132,7 +132,7 @@ function onRevoke() {
 							v-for="scope in grantedScopes"
 							:key="scope"
 							color="text-dark"
-							size="small"
+							step="2xs"
 							:data-test-id="`mcp-client-details-scope-${scope}`"
 						>
 							{{ scopeLabel(i18n, scope) }}

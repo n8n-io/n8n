@@ -185,7 +185,7 @@ const tableHeaders = computed<Array<TableHeader<OAuthClientResponseDto>>>(() => 
 	{
 		title: i18n.baseText('settings.mcp.oAuthClients.table.lastUsed'),
 		key: 'lastUsedAt',
-		width: 110,
+		width: 150,
 		disableSort: true,
 		value() {
 			return;
