@@ -106,7 +106,9 @@ export async function parseFolderList(xml: string, nodeVersion: number): Promise
 	// The first response is the listed folder itself.
 	return (await readMultistatus(xml)).slice(1).map((response) => {
 		const item = toWebDavItem(response);
-		return nodeVersion >= 1.2 ? item : { ...item, path: hrefPath(response) };
+		if (nodeVersion >= 1.2) return item;
+		const { fileId, uploadTime, ...shipped } = item;
+		return { ...shipped, path: hrefPath(response) };
 	});
 }
 
