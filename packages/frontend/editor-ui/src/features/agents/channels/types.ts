@@ -112,6 +112,11 @@ export interface AgentChannelWarningPresentation {
 	message: string | VNode;
 }
 
+export interface AgentChannelDisconnectWarningContext extends AgentChannelPresentationContext {
+	/** The user removes the channel to set it up again. */
+	restart: boolean;
+}
+
 export interface AgentChannelDisconnectContext {
 	isPublished: boolean;
 }
@@ -131,6 +136,11 @@ export interface AgentChannelPlatform {
 		runtime: AgentChannelRuntime,
 	) => AgentChannelConnectAction;
 	getConnectedDescription?: (context: AgentChannelPresentationContext) => string;
+	/** What the channel does and what setup needs, shown on its card in the channel list. */
+	getListDescription?: (context: AgentChannelPresentationContext) => {
+		description: string;
+		requirement?: string;
+	};
 	headerContent?: {
 		setupModal?: Component;
 		/** The Assistant's setup card. Separate from the modal, so each platform opts in. */
@@ -145,6 +155,6 @@ export interface AgentChannelPlatform {
 	) => boolean;
 	presentDisconnectWarning?: (
 		warning: AgentIntegrationDisconnectWarning,
-		context: AgentChannelPresentationContext,
+		context: AgentChannelDisconnectWarningContext,
 	) => AgentChannelWarningPresentation | null;
 }

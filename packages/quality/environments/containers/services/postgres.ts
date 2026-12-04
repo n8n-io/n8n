@@ -1,74 +1,253 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 
+import {
+	certFingerprint,
+	createPrivateCa,
+	normalizeSubjectAltNames,
+	type PrivateCaFixture,
+} from '../helpers/tls-certs';
 import { createSilentLogConsumer } from '../helpers/utils';
 import { TEST_CONTAINER_IMAGES } from '../test-containers';
 import { ENGINE_DATABASE } from './engine';
-import type { HelperContext, Service, ServiceResult, StartContext } from './types';
+import type { FileToMount, HelperContext, Service, ServiceResult, StartContext } from './types';
 
 const HOSTNAME = 'postgres';
+const POSTGRES_PORT = 5432;
+const POSTGRES_HBA_PATH = '/tmp/testcontainers-node/postgres/pg_hba.conf';
+
+export const DEFAULT_POSTGRES_TLS_SANS = ['DNS:postgres', 'DNS:localhost', 'IP:127.0.0.1'] as const;
+
+export interface PostgresTlsOptions {
+	/**
+	 * Existing private CA fixture to reuse or issue the `postgres` server leaf certificate from.
+	 * When omitted, an ephemeral CA is created and removed automatically on `stack.stop()`.
+	 */
+	ca?: PrivateCaFixture;
+	/**
+	 * Subject Alternative Names for the PostgreSQL server certificate.
+	 * Replaces the default list `['DNS:postgres', 'DNS:localhost', 'IP:127.0.0.1']`.
+	 * Include `'DNS:postgres'` unless you intentionally test a hostname mismatch or connect to a different host.
+	 */
+	subjectAltNames?: readonly string[];
+	/**
+	 * Require TLS on all TCP connections via `pg_hba.conf` (`hostssl` + `hostnossl reject`).
+	 * Defaults to `true`.
+	 */
+	requireTls?: boolean;
+}
+
+export interface ResolvedPostgresTlsOptions {
+	ca?: PrivateCaFixture;
+	subjectAltNames: readonly string[];
+	hasExplicitSubjectAltNames: boolean;
+	requireTls: boolean;
+}
+
+export interface PostgresTlsMeta {
+	caCertFile: string;
+	caCertPem: string;
+	serverCertFile: string;
+	serverKeyFile: string;
+	n8nCaCertPath: string;
+	subjectAltNames: readonly string[];
+	requireTls: boolean;
+}
 
 export interface PostgresMeta {
 	database: string;
 	username: string;
 	password: string;
+	tls?: PostgresTlsMeta;
+	n8nFilesToMount?: FileToMount[];
 }
 
 export type PostgresResult = ServiceResult<PostgresMeta>;
+
+const BASE_POSTGRES_COMMAND = [
+	'postgres',
+	'-c',
+	'fsync=off',
+	'-c',
+	'synchronous_commit=off',
+	'-c',
+	'full_page_writes=off',
+	'-c',
+	'max_connections=200',
+	'-c',
+	'shared_preload_libraries=pg_stat_statements',
+	'-c',
+	'pg_stat_statements.track=all',
+	'-c',
+	'pg_stat_statements.max=10000',
+	// Track plan time so query CPU includes planner overhead (often >50%
+	// for TypeORM's parameterized-but-not-prepared statements).
+	'-c',
+	'pg_stat_statements.track_planning=on',
+	'-c',
+	'track_io_timing=on',
+] as const;
+
+function sameSubjectAltNames(a: readonly string[], b: readonly string[]): boolean {
+	return a.length === b.length && a.every((value) => b.includes(value));
+}
+
+/** Validate and normalize the opt-in `postgresTls` stack option. Returns `undefined` when off. */
+export function resolvePostgresTlsOptions(
+	option: boolean | PostgresTlsOptions | undefined,
+): ResolvedPostgresTlsOptions | undefined {
+	if (!option) return undefined;
+
+	if (option === true) {
+		return {
+			subjectAltNames: [...DEFAULT_POSTGRES_TLS_SANS],
+			hasExplicitSubjectAltNames: false,
+			requireTls: true,
+		};
+	}
+
+	const hasExplicitSubjectAltNames = option.subjectAltNames !== undefined;
+	const subjectAltNames = hasExplicitSubjectAltNames
+		? normalizeSubjectAltNames(option.subjectAltNames!)
+		: [...DEFAULT_POSTGRES_TLS_SANS];
+
+	const existingLeaf = option.ca?.leaves[HOSTNAME];
+	if (
+		existingLeaf &&
+		hasExplicitSubjectAltNames &&
+		!sameSubjectAltNames(existingLeaf.subjectAltNames, subjectAltNames)
+	) {
+		throw new Error(
+			`Provided CA already has a "${HOSTNAME}" leaf certificate with SANs [${existingLeaf.subjectAltNames.join(', ')}], which conflicts with requested SANs [${subjectAltNames.join(', ')}]`,
+		);
+	}
+
+	return {
+		ca: option.ca,
+		subjectAltNames: existingLeaf ? existingLeaf.subjectAltNames : subjectAltNames,
+		hasExplicitSubjectAltNames,
+		requireTls: option.requireTls ?? true,
+	};
+}
+
+/** Build `pg_hba.conf` content that keeps local socket access and optionally requires TLS on TCP. */
+export function buildPostgresHbaConf(requireTls = true): string {
+	if (!requireTls) {
+		return ['local all all trust', 'host all all all scram-sha-256', ''].join('\n');
+	}
+	return [
+		'local all all trust',
+		'hostssl all all all scram-sha-256',
+		'hostnossl all all all reject',
+		'',
+	].join('\n');
+}
+
+/** Build the PostgreSQL server command arguments, optionally pointing at a custom `pg_hba.conf`. */
+export function buildPostgresServerCommand(options: { hbaFile?: string } = {}): string[] {
+	const command: string[] = [...BASE_POSTGRES_COMMAND];
+	if (options.hbaFile) {
+		command.push('-c', `hba_file=${options.hbaFile}`);
+	}
+	return command;
+}
+
+/** Build a deterministic per-CA container path for mounting the PostgreSQL CA into n8n containers. */
+export function buildPostgresN8nCaPath(caCertPem: string): string {
+	return `/tmp/postgres-ca-${certFingerprint(caCertPem)}.crt`;
+}
+
+/** Build the Docker container name, using a distinct suffix when TLS disables container reuse. */
+export function buildPostgresContainerName(projectName: string, tlsEnabled: boolean): string {
+	return tlsEnabled ? `${projectName}-${HOSTNAME}-tls` : `${projectName}-${HOSTNAME}`;
+}
 
 export const postgres: Service<PostgresResult> = {
 	description: 'PostgreSQL database',
 	shouldStart: (ctx) => ctx.usePostgres,
 
+	getOptions(ctx): ResolvedPostgresTlsOptions | undefined {
+		return resolvePostgresTlsOptions(ctx.config.postgresTls);
+	},
+
 	async start(
 		network: StartedNetwork,
 		projectName: string,
-		_options?: unknown,
+		options?: unknown,
 		ctx?: StartContext,
 	): Promise<PostgresResult> {
+		const tlsOptions = options as ResolvedPostgresTlsOptions | undefined;
 		const { consumer, throwWithLogs } = createSilentLogConsumer();
 
-		const builder = new PostgreSqlContainer(TEST_CONTAINER_IMAGES.postgres)
-			.withNetwork(network)
-			.withNetworkAliases(HOSTNAME)
-			.withDatabase('n8n_db')
-			.withUsername('n8n_user')
-			.withPassword('test_password')
-			.withStartupTimeout(60000)
-			.withLabels({
-				'com.docker.compose.project': projectName,
-				'com.docker.compose.service': HOSTNAME,
-			})
-			.withName(`${projectName}-${HOSTNAME}`)
-			.withAddedCapabilities('NET_ADMIN') // Allows us to drop IP tables and block traffic
-			.withTmpFs({ '/var/lib/postgresql': 'rw' })
-			.withCommand([
-				'postgres',
-				'-c',
-				'fsync=off',
-				'-c',
-				'synchronous_commit=off',
-				'-c',
-				'full_page_writes=off',
-				'-c',
-				'max_connections=200',
-				'-c',
-				'shared_preload_libraries=pg_stat_statements',
-				'-c',
-				'pg_stat_statements.track=all',
-				'-c',
-				'pg_stat_statements.max=10000',
-				// Track plan time so query CPU includes planner overhead (often >50%
-				// for TypeORM's parameterized-but-not-prepared statements).
-				'-c',
-				'pg_stat_statements.track_planning=on',
-				'-c',
-				'track_io_timing=on',
-			])
-			.withReuse()
-			.withLogConsumer(consumer);
+		let ownedCa: PrivateCaFixture | undefined;
+		let tlsMeta: PostgresTlsMeta | undefined;
+		let n8nFilesToMount: FileToMount[] | undefined;
 
 		try {
+			const builder = new PostgreSqlContainer(TEST_CONTAINER_IMAGES.postgres)
+				.withNetwork(network)
+				.withNetworkAliases(HOSTNAME)
+				.withDatabase('n8n_db')
+				.withUsername('n8n_user')
+				.withPassword('test_password')
+				.withStartupTimeout(60000)
+				.withLabels({
+					'com.docker.compose.project': projectName,
+					'com.docker.compose.service': HOSTNAME,
+				})
+				.withName(buildPostgresContainerName(projectName, Boolean(tlsOptions)))
+				.withAddedCapabilities('NET_ADMIN') // Allows us to drop IP tables and block traffic
+				.withTmpFs({ '/var/lib/postgresql': 'rw' })
+				.withCommand(
+					buildPostgresServerCommand(
+						tlsOptions?.requireTls ? { hbaFile: POSTGRES_HBA_PATH } : undefined,
+					),
+				)
+				.withLogConsumer(consumer);
+
+			if (tlsOptions) {
+				const ca =
+					tlsOptions.ca ??
+					createPrivateCa({
+						tempDirPrefix: `${projectName}-postgres-tls-`,
+						leaves: { [HOSTNAME]: tlsOptions.subjectAltNames },
+					});
+				if (!tlsOptions.ca) {
+					ownedCa = ca;
+					ctx?.registerPath?.(ca.dir);
+				}
+
+				const leaf = ca.leaves[HOSTNAME] ?? ca.issueLeaf(HOSTNAME, tlsOptions.subjectAltNames);
+				const n8nCaCertPath = buildPostgresN8nCaPath(ca.caCertPem);
+
+				// PostgreSqlContainer.withSSL copies cert/key/CA into the container, sets
+				// postgres:postgres 0600 ownership/permissions via its SSL wrapper entrypoint,
+				// and appends `-c ssl=on -c ssl_cert_file=... -c ssl_key_file=... -c ssl_ca_file=...`.
+				builder.withSSL(leaf.certFile, leaf.keyFile, ca.caCertFile);
+				if (tlsOptions.requireTls) {
+					builder.withCopyContentToContainer([
+						{
+							content: buildPostgresHbaConf(true),
+							target: POSTGRES_HBA_PATH,
+							mode: 0o644,
+						},
+					]);
+				}
+
+				tlsMeta = {
+					caCertFile: ca.caCertFile,
+					caCertPem: ca.caCertPem,
+					serverCertFile: leaf.certFile,
+					serverKeyFile: leaf.keyFile,
+					n8nCaCertPath,
+					subjectAltNames: leaf.subjectAltNames,
+					requireTls: tlsOptions.requireTls,
+				};
+				n8nFilesToMount = [{ content: ca.caCertPem.trim(), target: n8nCaCertPath }];
+			} else {
+				builder.withReuse();
+			}
+
 			const container = await builder.start();
 			ctx?.registerContainer?.(container);
 
@@ -92,22 +271,39 @@ export const postgres: Service<PostgresResult> = {
 					database: container.getDatabase(),
 					username: container.getUsername(),
 					password: container.getPassword(),
+					...(tlsMeta ? { tls: tlsMeta } : {}),
+					...(n8nFilesToMount ? { n8nFilesToMount } : {}),
 				},
 			};
 		} catch (error: unknown) {
+			if (ownedCa && !ctx?.registerPath) {
+				ownedCa.cleanup();
+			}
 			return throwWithLogs(error);
 		}
 	},
 
 	env(result: PostgresResult, external?: boolean): Record<string, string> {
-		return {
+		const env: Record<string, string> = {
 			DB_TYPE: 'postgresdb',
 			DB_POSTGRESDB_HOST: external ? result.container.getHost() : HOSTNAME,
-			DB_POSTGRESDB_PORT: external ? String(result.container.getMappedPort(5432)) : '5432',
+			DB_POSTGRESDB_PORT: external
+				? String(result.container.getMappedPort(POSTGRES_PORT))
+				: String(POSTGRES_PORT),
 			DB_POSTGRESDB_DATABASE: result.meta.database,
 			DB_POSTGRESDB_USER: result.meta.username,
 			DB_POSTGRESDB_PASSWORD: result.meta.password,
 		};
+
+		if (result.meta.tls) {
+			env.DB_POSTGRESDB_SSL_ENABLED = 'true';
+			env.DB_POSTGRESDB_SSL_CA_FILE = external
+				? result.meta.tls.caCertFile
+				: result.meta.tls.n8nCaCertPath;
+			env.DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED = 'true';
+		}
+
+		return env;
 	},
 };
 

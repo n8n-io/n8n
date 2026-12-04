@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useMCPStore } from '../mcp.store';
 import { LOADING_INDICATOR_TIMEOUT } from '../mcp.constants';
-import { N8nSelect, N8nOption, N8nText } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
+import { N8nSelect, N8nOption } from '@n8n/design-system/legacy';
 import { computed, onMounted, ref, useCssModule } from 'vue';
 import type { McpAgent } from '../mcp.types';
 import { useI18n } from '@n8n/i18n';
@@ -63,7 +64,7 @@ async function searchAgents(query?: string) {
 	hasFetched.value = false;
 	try {
 		const response = await mcpStore.getMcpEligibleAgents({
-			take: 10,
+			limit: 10,
 			query: query ?? undefined,
 		});
 		agentOptions.value = response?.data ?? [];

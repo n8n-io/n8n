@@ -1,3 +1,4 @@
+import { AgentApprovalCleanupService } from './approval/agent-approval-cleanup.service';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
 import {
 	DEFAULT_AGENT_PERSONALISATION,
@@ -19,15 +20,19 @@ import {
 	type AgentN8nChatThreadSummary,
 	type AgentN8nChatThreadsResponse,
 	type AgentSkill,
-	type ListAgentsQueryDto,
+	type ListAgentsOptions,
 } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { LicenseState, Logger } from '@n8n/backend-common';
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
+import { AgentsConfig } from '@n8n/config';
 import {
 	In,
 	isUniqueConstraintError,
+	type OperationContext,
 	ProjectRelationRepository,
+	ProjectRepository,
 	TransactionRunner,
+	type TagEntity,
 	type User,
 } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
@@ -41,13 +46,22 @@ import { v4 as uuid } from 'uuid';
 // eslint-disable-next-line import-x/no-cycle
 import { CredentialsService } from '@/credentials/credentials.service';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
-import { ConflictError, UnexpectedError, UserError } from '@n8n/errors';
+import { TagService } from '@/services/tag.service';
+import {
+	BadRequestError,
+	ConflictError,
+	ForbiddenError,
+	NotFoundError,
+	UnexpectedError,
+	UserError,
+} from '@n8n/errors';
 
 import { AgentDefinitionService } from './agent-definition.service';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
 import { AgentConfigPreparationService } from './agent-config-preparation.service';
 import { AgentSaveCompletionService } from './agent-save-completion.service';
 import { AgentSetupCompletionService } from './agent-setup-completion.service';
+import { AgentServiceAccountService } from './agent-service-account.service';
 import type { AgentsCredentialProvider } from './adapters/agents-credential-provider';
 import { syncAgentIntegrations } from './integrations/integrations-sync';
 import { getAgentConfigHash } from './utils/agent-config-hash';
@@ -57,14 +71,17 @@ import { AgentKnowledgeService } from './agent-knowledge.service';
 import { AgentPolicyService } from './agent-policy.service';
 import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import { AgentSkillVersionTelemetryService } from './agent-skill-version-telemetry.service';
 import { AgentTestChatService } from './agent-test-chat.service';
 import { AgentsSettingsService } from './agents-settings.service';
 import { Agent, type ProjectAgent } from './entities/agent.entity';
+import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
 import { ChatIntegrationService } from './integrations/chat-integration.service';
 import { N8nChatFlagService } from './integrations/platforms/n8n-chat/n8n-chat-flag.service';
 import { composeJsonConfig, decomposeJsonConfig } from './json-config/agent-config-composition';
 import { fromAgentDocument, type AgentSkillRefs } from './json-config/agent-document';
 import { sanitizeUnknownAgentCredentials } from './json-config/sanitize-unknown-agent-credentials';
+import { visitAgentCredentialReferences } from './utils/visit-agent-credential-references';
 import { AgentTaskRepository } from './repositories/agent-task.repository';
 import {
 	AgentRepository,
@@ -83,7 +100,11 @@ import type {
 	AgentSkillWriter,
 	PlannedAgentDestinations,
 } from './utils/agent-definition';
-import { buildAgentMutationEvent } from './agent-modification-telemetry.service';
+import {
+	buildAgentMutationEvent,
+	type AgentCreationEvent,
+} from './agent-modification-telemetry.service';
+import { FolderService } from '@/services/folder.service';
 
 type CreateAgentOptions =
 	| DraftAgentCreateOptions
@@ -95,9 +116,12 @@ type CreateAgentOptions =
 			metadata?: AgentDefinitionMetadata;
 			plannedDestinations?: PlannedAgentDestinations;
 			writeSkills?: AgentSkillWriter;
+			/** Context of the request, for the audit event. */
+			ctx?: OperationContext;
 	  };
 
 type DraftAgentCreateOptions = {
+	parentFolderId?: string | null;
 	/** Who asked for the create, named on the policy block audit event. */
 	actor: PolicyActor;
 	availableInMCP?: boolean;
@@ -121,11 +145,32 @@ type DraftAgentCreateOptions = {
 	/** Opaque custom tool bodies keyed by id (passthrough from the duplicate path;
 	 *  validated when the source agent was authored). */
 	tools?: Record<string, unknown>;
+	/** Tag ids assigned at insert time (REST create). Validated before the agent is created. */
+	tagIds?: string[];
 	/** User for configuration validation and product save effects. With schema, duplicates safely. */
 	user?: User;
+	/** Context of the request, for the audit event. */
+	ctx?: OperationContext;
 };
 
 export type AgentCreationResult = AgentCreationState & { agent: ProjectAgent };
+
+/**
+ * Metadata of a deleted agent, captured before the row is removed.
+ * `Repository.remove` clears the entity's id, so the snapshot must be
+ * composed first.
+ */
+export type DeletedAgentSnapshot = Pick<
+	ProjectAgent,
+	| 'id'
+	| 'name'
+	| 'projectId'
+	| 'availableInMCP'
+	| 'versionId'
+	| 'activeVersionId'
+	| 'createdAt'
+	| 'updatedAt'
+>;
 
 @Service()
 export class AgentsService {
@@ -133,6 +178,7 @@ export class AgentsService {
 		private readonly logger: Logger,
 		private readonly agentRepository: AgentRepository,
 		private readonly projectRelationRepository: ProjectRelationRepository,
+		private readonly projectRepository: ProjectRepository,
 		private readonly agentChatAttachmentService: AgentChatAttachmentService,
 		private readonly agentKnowledgeService: AgentKnowledgeService,
 		private readonly runtimeCacheService: AgentRuntimeCacheService,
@@ -152,7 +198,38 @@ export class AgentsService {
 		private readonly setupCompletion: AgentSetupCompletionService,
 		private readonly n8nChatFlag: N8nChatFlagService,
 		private readonly definitionService: AgentDefinitionService,
+		private readonly approvalCleanup: AgentApprovalCleanupService,
+		private readonly tagService: TagService,
+		private readonly folderService: FolderService,
+		private readonly licenseState: LicenseState,
+		private readonly agentServiceAccount: AgentServiceAccountService,
+		private readonly agentsConfig: AgentsConfig,
+		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
 	) {}
+
+	/**
+	 * Target project for a create whose `projectId` comes from the request body
+	 * (Public API): the caller's personal project when omitted, else a project
+	 * the caller may create agents in. Enforces `agent:create` project scope.
+	 */
+	async resolveOwningProjectId(user: User, projectId?: string): Promise<string> {
+		if (!projectId) {
+			const personalProject = await this.projectRepository.getPersonalProjectForUserOrFail(user.id);
+			return personalProject.id;
+		}
+
+		if (!(await this.projectRepository.exists({ where: { id: projectId } }))) {
+			throw new NotFoundError('Project not found');
+		}
+
+		if (!(await this.projectScopeService.hasScopes(user, projectId, ['agent:create']))) {
+			throw new ForbiddenError(
+				"You don't have the permissions to create an agent in this project.",
+			);
+		}
+
+		return projectId;
+	}
 
 	/**
 	 * `id` lets the caller mint the agent id before deciding to persist it, so a
@@ -192,6 +269,14 @@ export class AgentsService {
 			return await this.getCreationResult(agent, false);
 		}
 		this.assertCreateOptions(options);
+		const agentTags = await this.resolveCreateTags(options.tagIds);
+
+		if (options.parentFolderId) {
+			this.assertFoldersLicensed();
+
+			await this.folderService.validateDestination(options.parentFolderId, projectId, 'agent');
+		}
+
 		const { schemaConfig, integrations } = await this.prepareInitialConfig(
 			projectId,
 			name,
@@ -203,15 +288,24 @@ export class AgentsService {
 				id: options.id || generateNanoId(),
 				name,
 				projectId,
+				parentFolderId: options.parentFolderId ?? null,
 				schema: fromAgentDocument(schemaConfig).config,
 				...(integrations.length > 0 ? { integrations } : {}),
 				...(options.tools ? { tools: options.tools as Agent['tools'] } : {}),
 				versionId: uuid(),
 				availableInMCP: options.availableInMCP ?? false,
+				collectTraces: this.agentsConfig.allowReportingTraces,
 			}),
 			{ projectId },
 		);
 		const prepared = await this.prepareAgentCreation(agent, schemaConfig, options);
+		if (options.config === undefined) {
+			await this.agentSkillRefs.assertCanReadNewSkillMentions(
+				prepared.skillRefs,
+				options.skills ?? {},
+				options.user ?? options.skillCreator ?? null,
+			);
+		}
 		let savedRefs: AgentSkillRefs;
 		try {
 			savedRefs = await this.insertAgent(agent, prepared.skillRefs, options);
@@ -224,6 +318,11 @@ export class AgentsService {
 			);
 			return await this.getCreationResult(existing, true);
 		}
+		this.agentServiceAccount.reportCreated(agent, options.actor, options.ctx);
+
+		// The mappings were written in the insert transaction; carry them on the
+		// entity so the create response reports the agent's tags.
+		agent.tags = agentTags;
 
 		const config = composeJsonConfig(agent, savedRefs);
 		const result = { agent, config, configHash: getAgentConfigHash(config), adopted: false };
@@ -290,8 +389,12 @@ export class AgentsService {
 		options: DraftAgentCreateOptions,
 	) {
 		return await this.transactionRunner.run({}, async (ctx) => {
+			await this.agentServiceAccount.assignToNewAgent(agent, ctx);
 			// Insert-only: a reused client id must not overwrite the winning draft.
 			await this.agentRepository.insertNew(agent, ctx);
+			if (options.tagIds !== undefined) {
+				await this.agentRepository.overwriteTagMappings(agent.id, options.tagIds, ctx);
+			}
 			if (options.config !== undefined) {
 				await this.agentSkillRefs.replaceDraftRefs(agent, skillRefs, ctx);
 				await this.definitionService.captureVersion(
@@ -327,10 +430,25 @@ export class AgentsService {
 	): Promise<void> {
 		if (!user) return;
 		if (createdBy) {
-			this.saveCompletion.configurationCreated(
-				{ agent, config, projectId: agent.projectId, user, by: createdBy },
-				pushRef,
-			);
+			const creationEvent: AgentCreationEvent = {
+				agent,
+				config,
+				projectId: agent.projectId,
+				user,
+				by: createdBy,
+			};
+			if (initialConfig !== undefined) {
+				creationEvent.draftSkillPinState = await this.skillVersionTelemetry.recordVersionChanges({
+					agentId: agent.id,
+					projectId: agent.projectId,
+					userId: user.id,
+					surface: createdBy,
+					origin: 'explicit',
+					previousSkillRefs: [],
+					nextSkillRefs: skillRefs,
+				});
+			}
+			await this.saveCompletion.configurationCreated(creationEvent, pushRef);
 		} else {
 			this.eventService.emit('agent-saved', { agentId: agent.id });
 		}
@@ -413,6 +531,8 @@ export class AgentsService {
 				integrations,
 				tools: definition.tools,
 				availableInMCP: metadata?.availableInMCP ?? false,
+				// Only the package importer creates from a definition. The new owner opts in.
+				collectTraces: false,
 				versionId: uuid(),
 				activeVersionId: null,
 				setupCompletedAt: null,
@@ -420,6 +540,7 @@ export class AgentsService {
 			{ projectId },
 		);
 		const importedSkillRefs = await Container.get(TransactionRunner).run({}, async (ctx) => {
+			await this.agentServiceAccount.assignToNewAgent(agent, ctx);
 			try {
 				await this.agentRepository.insertNew(agent, ctx);
 			} catch (error) {
@@ -432,6 +553,7 @@ export class AgentsService {
 			await this.definitionService.captureVersion(agent, user, ctx);
 			return savedRefs;
 		});
+		this.agentServiceAccount.reportCreated(agent, options.actor, options.ctx);
 		await Container.get(AgentSaveCompletionService).definitionSaved(
 			buildAgentMutationEvent(
 				agent,
@@ -468,9 +590,14 @@ export class AgentsService {
 				(credential) => credential.id,
 			),
 		);
+		// A copy adds every credential it keeps, so each one needs usage rights, not only read access.
+		const referencedIds = new Set<string>();
+		visitAgentCredentialReferences(schema, ({ id }) => {
+			if (accessibleCredentialIds.has(id)) referencedIds.add(id);
+		});
 		const sanitized = sanitizeUnknownAgentCredentials(
 			sanitizeAgentJsonConfig(schema),
-			accessibleCredentialIds,
+			await this.configPreparation.filterUsableCredentialIds(referencedIds, user),
 		) as AgentJsonConfig;
 
 		const { schemaConfig, integrations } = decomposeJsonConfig(sanitized);
@@ -487,15 +614,137 @@ export class AgentsService {
 
 	async findByProjectIdPaginated(
 		projectId: string,
-		options: ListAgentsQueryDto,
+		options: ListAgentsOptions,
 	): Promise<AgentListResult> {
-		return await this.addListSkillVersions(
+		if (options.filter?.parentFolderId) {
+			await this.folderService.validateDestination(
+				options.filter.parentFolderId,
+				projectId,
+				'agent',
+			);
+		}
+
+		const result = await this.addListSkillVersions(
 			await this.agentRepository.findByProjectIdsPaginated([projectId], options),
 		);
+
+		if (!options.filter?.query) {
+			return result;
+		}
+
+		const folderIds = [
+			...new Set(
+				result.data.flatMap((agent) => (agent.parentFolderId ? [agent.parentFolderId] : [])),
+			),
+		];
+		const paths = await this.folderService.getFolderPathsToRoot(folderIds);
+
+		return {
+			...result,
+			data: result.data.map((agent) =>
+				Object.assign(agent, {
+					folderPath: agent.parentFolderId ? (paths.get(agent.parentFolderId) ?? []) : [],
+				}),
+			),
+		};
 	}
 
-	async findById(agentId: string, projectId: string): Promise<ProjectAgent | null> {
-		return await this.agentRepository.findByIdAndProjectId(agentId, projectId);
+	async move(agentId: string, projectId: string, parentFolderId: string | null): Promise<boolean> {
+		await this.settingsService.assertEnabled();
+		const agent = await this.agentRepository.findByIdAndProjectId(agentId, projectId);
+
+		if (!agent) {
+			return false;
+		}
+
+		if (parentFolderId || agent.parentFolderId) {
+			this.assertFoldersLicensed();
+		}
+
+		if (parentFolderId) {
+			await this.folderService.validateDestination(parentFolderId, projectId, 'agent');
+		}
+
+		return await this.agentRepository.moveToFolder(agentId, projectId, parentFolderId);
+	}
+
+	private assertFoldersLicensed() {
+		if (!this.licenseState.isFoldersLicensed()) {
+			throw new ForbiddenError('Plan lacks license for this feature');
+		}
+	}
+
+	/**
+	 * With `projectId`: scoped lookup (internal REST). Without it the agent is
+	 * resolved by ID alone in Public API, where `@ProjectScope` has already
+	 * authorized the user against the agent's project. Returns no instance agent
+	 */
+	async findById(agentId: string, projectId?: string): Promise<ProjectAgent | null> {
+		return projectId
+			? await this.agentRepository.findByIdAndProjectId(agentId, projectId)
+			: await this.agentRepository.findById(agentId);
+	}
+
+	/**
+	 * Replaces an agent's tags, returning them in request order. The caller
+	 * has checked project access; this verifies the agent sits in the given
+	 * project. Shared with the Public API controllers later.
+	 */
+	async updateAgentTags(
+		agentId: string,
+		projectId: string,
+		tagIds: string[],
+	): Promise<TagEntity[]> {
+		const tags = await this.validateAgentTags(agentId, projectId, tagIds);
+		return await this.applyValidatedAgentTags(agentId, tags);
+	}
+
+	/**
+	 * Checks that the agent is in the given project and every tag id exists.
+	 * Returns the tags in request order.
+	 * Callers that write tags after another write (the config update) validate
+	 * first, so a rejected tag list cannot leave that earlier write committed.
+	 */
+	async validateAgentTags(
+		agentId: string,
+		projectId: string,
+		tagIds: string[],
+	): Promise<TagEntity[]> {
+		const agent = await this.agentRepository.findByIdAndProjectId(agentId, projectId);
+		if (!agent) {
+			throw new NotFoundError(`Agent "${agentId}" not found`);
+		}
+		return await this.resolveAgentTags(tagIds);
+	}
+
+	/** Writes previously validated tags; returns them in request order. */
+	async applyValidatedAgentTags(agentId: string, tags: TagEntity[]): Promise<TagEntity[]> {
+		await this.agentRepository.overwriteTagMappings(
+			agentId,
+			tags.map((tag) => tag.id),
+		);
+		return tags;
+	}
+
+	/** Resolves the requested ids to existing tags, deduped and in request order. */
+	private async resolveAgentTags(tagIds: string[]): Promise<TagEntity[]> {
+		const uniqueTagIds = [...new Set(tagIds)];
+		if (uniqueTagIds.length === 0) return [];
+		const tags = await this.tagService.getByIds(uniqueTagIds);
+		if (tags.length !== uniqueTagIds.length) {
+			throw new NotFoundError('Some tags not found');
+		}
+		return this.tagService.sortByRequestOrder(tags, { requestOrder: uniqueTagIds });
+	}
+
+	/**
+	 * Validates requested tags before an agent is created, so a missing tag id
+	 * cannot leave a half-created agent behind.
+	 * Returns the tag entities for the create response.
+	 */
+	private async resolveCreateTags(tagIds: string[] | undefined): Promise<TagEntity[] | undefined> {
+		if (tagIds === undefined) return undefined;
+		return await this.resolveAgentTags(tagIds);
 	}
 
 	async findImportCandidates(
@@ -567,7 +816,7 @@ export class AgentsService {
 		if (projectIds.length === 0) return [];
 
 		return await this.agentRepository.find({
-			where: { projectId: In(projectIds) },
+			where: { projectId: In(projectIds), isArchived: false },
 			order: { updatedAt: 'DESC' },
 		});
 	}
@@ -580,6 +829,18 @@ export class AgentsService {
 		projectIds: string[] | null,
 		options: AgentSummaryFilters = {},
 	): Promise<AgentSummary[]> {
+		if (options.parentFolderId) {
+			const [folder] = await this.folderService.getFoldersByIds([options.parentFolderId]);
+
+			if (
+				!folder ||
+				folder.resourceType !== 'agent' ||
+				(projectIds !== null && !projectIds.includes(folder.homeProject.id))
+			) {
+				throw new NotFoundError('Agent folder not found');
+			}
+		}
+
 		return await this.agentRepository.findSummariesByProjectIds(projectIds, options);
 	}
 
@@ -620,7 +881,7 @@ export class AgentsService {
 	 */
 	async findChatReachableByUserPaginated(
 		user: User,
-		options: ListAgentsQueryDto,
+		options: ListAgentsOptions,
 	): Promise<AgentChatListResponse> {
 		if (!(await this.settingsService.getEnabled())) return { count: 0, data: [] };
 		const [projectIds, ownedProjectIds] = await Promise.all([
@@ -725,7 +986,7 @@ export class AgentsService {
 	/** The agents overview list: every project where the user holds `agent:list`. */
 	async findListableByUserPaginated(
 		user: User,
-		options: ListAgentsQueryDto,
+		options: ListAgentsOptions,
 	): Promise<AgentListResult> {
 		const projectIds = await this.projectScopeService.getProjectIds(user, ['agent:list']);
 		return await this.addListSkillVersions(
@@ -762,43 +1023,92 @@ export class AgentsService {
 		return agents.filter((agent) => agent.activeVersionId !== null);
 	}
 
-	async delete(agentId: string, projectId: string): Promise<boolean> {
-		const agent = await this.agentRepository.findByIdAndProjectId(agentId, projectId);
+	/**
+	 * Deletes an agent and its associated resources, and returns the removed
+	 * agent's metadata so callers can report what was deleted. `projectId`
+	 * scopes the lookup to a project (internal REST); without it the agent is
+	 * resolved by ID alone (Public API, where `@ProjectScope` has already
+	 * authorized the user against the agent's project). Returns `null` when
+	 * the agent does not exist or is an instance agent.
+	 *
+	 * `requireArchived`: reject the delete of an agent that a user did not
+	 * archive first.
+	 *
+	 * `actor` is the user who deletes the agent. The audit event of the service
+	 * account removal names this user.
+	 */
+	async delete(
+		agentId: string,
+		actor: User,
+		projectId?: string,
+		{ requireArchived = false }: { requireArchived?: boolean } = {},
+		ctx: OperationContext = {},
+	): Promise<DeletedAgentSnapshot | null> {
+		const agent = projectId
+			? await this.agentRepository.findByIdAndProjectId(agentId, projectId)
+			: await this.agentRepository.findById(agentId);
 
 		if (!agent) {
-			return false;
+			return null;
+		}
+		if (requireArchived && !agent.isArchived) {
+			throw new BadRequestError('Agent must be archived before it can be deleted.');
 		}
 
-		await this.deleteKnowledgeFiles(projectId, agentId);
+		const snapshot: DeletedAgentSnapshot = {
+			id: agent.id,
+			name: agent.name,
+			projectId: agent.projectId,
+			availableInMCP: agent.availableInMCP,
+			versionId: agent.versionId,
+			activeVersionId: agent.activeVersionId,
+			createdAt: agent.createdAt,
+			updatedAt: agent.updatedAt,
+		};
 
-		await this.agentKnowledgeService.destroyKnowledgeSandbox(projectId, agentId);
+		// Cleanup is keyed to the agent's own project, so the Public API path
+		// (no `projectId` argument) cleans up the same as the project-scoped one.
+		const { projectId: agentProjectId } = agent;
 
-		await this.deleteChatAttachments(agentId);
+		await this.approvalCleanup.assertCanCleanupAgent(agentId);
 
-		const chatIntegrationService = Container.get(ChatIntegrationService);
-		for (const integration of agent.integrations ?? []) {
-			await chatIntegrationService.disconnectChannel(agentId, integration);
-		}
+		// The work of the account moves before any cleanup that cannot be undone.
+		// If a policy blocks the transfer, the agent stays as it was. The agent
+		// row and the account row go in one transaction.
+		await this.agentServiceAccount.deleteForAgent(agent, actor, agentProjectId, ctx, async () => {
+			await this.approvalCleanup.cleanupAgent(agentId, agentProjectId, agent.approvalWorkflowId);
 
-		await this.agentExecutionService.deleteExecutionLogsForAgent(agentId);
+			await this.deleteKnowledgeFiles(agentProjectId, agentId);
 
-		await this.agentExecutionService.deleteMemoryThreadsForAgent(agentId);
+			await this.agentKnowledgeService.destroyKnowledgeSandbox(agentProjectId, agentId);
 
-		await this.agentRepository.remove(agent);
+			await this.deleteChatAttachments(agentId);
+
+			const chatIntegrationService = Container.get(ChatIntegrationService);
+			for (const integration of agent.integrations ?? []) {
+				await chatIntegrationService.disconnectChannel(agentId, integration);
+			}
+
+			await this.agentExecutionService.deleteExecutionLogsForAgent(agentId);
+
+			await this.agentExecutionService.deleteMemoryThreadsForAgent(agentId);
+		});
 
 		this.runtimeCacheService.clearRuntimes(agentId);
 
-		await this.subAgentCleanupService.removeSubAgentFromParents(agentId, projectId);
+		await this.removeDeletedAgentIntegrations(agent, actor);
 
-		this.eventService.emit('agent-deleted', { agentId, projectId });
+		await this.subAgentCleanupService.removeSubAgentFromParents(agentId, agentProjectId);
+
+		this.eventService.emit('agent-deleted', { agentId, projectId: agentProjectId });
 
 		await this.stopDeletedAgentTasks(agentId);
 
 		await this.clearDeletedAgentTestChats(agentId);
 
-		this.logger.debug('Deleted SDK agent', { agentId, projectId });
+		this.logger.debug('Deleted SDK agent', { agentId, projectId: agentProjectId });
 
-		return true;
+		return snapshot;
 	}
 
 	private async prepareInitialConfig(
@@ -827,9 +1137,9 @@ export class AgentsService {
 		};
 		if (!schema) {
 			// New agents start available in n8n Chat while their creator is in the
-			// experiment. Duplicates and seeded configs keep their own channels;
-			// internal creates without a user get none.
-			if (user && (await this.n8nChatFlag.isEnabledFor(user))) {
+			// experiment (variant C suggests it in the builder instead). Duplicates and
+			// seeded configs keep their own channels; internal creates without a user get none.
+			if (user && (await this.n8nChatFlag.isAddedToNewAgentsFor(user))) {
 				defaultConfig.integrations = [{ type: N8N_CHAT_INTEGRATION_TYPE, credentialId: '' }];
 			}
 			return decomposeJsonConfig(defaultConfig);
@@ -917,6 +1227,34 @@ export class AgentsService {
 		}
 	}
 
+	private async removeDeletedAgentIntegrations(agent: ProjectAgent, actor: User): Promise<void> {
+		const registry = Container.get(ChatIntegrationRegistry);
+		for (const integration of agent.integrations ?? []) {
+			try {
+				const warning = await registry.get(integration.type)?.onRemove?.({
+					agentId: agent.id,
+					projectId: agent.projectId,
+					credentialId: integration.credentialId,
+					user: actor,
+					deleteExternalResource: true,
+				});
+				if (warning) {
+					this.logger.warn('Integration cleanup left resources behind on agent delete', {
+						agentId: agent.id,
+						type: integration.type,
+						warning,
+					});
+				}
+			} catch (error) {
+				this.logger.warn('Failed to remove integration on agent delete', {
+					agentId: agent.id,
+					type: integration.type,
+					error: error instanceof Error ? error.message : error,
+				});
+			}
+		}
+	}
+
 	private async stopDeletedAgentTasks(agentId: string): Promise<void> {
 		try {
 			const { AgentTaskService } = await import('./agent-task.service.js');
@@ -955,8 +1293,6 @@ function toChatListItem(agent: ProjectAgent): AgentChatListItem {
 		...(description ? { description } : {}),
 		availableInChat,
 		project: { id: agent.projectId, name: agent.project.name },
-		attachments: getProviderAttachmentCapabilities(
-			schema?.model ? splitModelId(schema.model).provider : undefined,
-		),
+		attachments: getProviderAttachmentCapabilities(schema?.model),
 	};
 }

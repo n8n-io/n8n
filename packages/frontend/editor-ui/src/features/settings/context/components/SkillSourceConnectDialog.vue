@@ -36,7 +36,9 @@ import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.co
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
 
+import SkillSourceDialogHeader from './SkillSourceDialogHeader.vue';
 import SkillSourceReview from './SkillSourceReview.vue';
+import SkillScopeBadge from './SkillScopeBadge.vue';
 import { useSkillsStore } from '../skills.store';
 import { isSelectableSkill, sourceLineOf } from '../skillSourceReview.utils';
 import { parseScope, useSkillSourceReasons } from '../skills.utils';
@@ -221,6 +223,16 @@ watch([scope, credentialId, repository], () => {
 const selectedScope = computed(() =>
 	props.scopeOptions.find((option) => option.value === scope.value),
 );
+const scopeSkill = computed(() => {
+	const target = parseScope(scope.value);
+	return {
+		scope: target.scope,
+		projectId: target.projectId ?? null,
+		projectName: selectedScope.value?.label ?? null,
+		projectType: null,
+		projectIcon: selectedScope.value?.projectIcon ?? null,
+	};
+});
 
 const scopeItems = computed<SelectItem[]>(() =>
 	props.scopeOptions.map((option) => ({
@@ -697,7 +709,6 @@ function onInteractOutside(event: Event) {
 <template>
 	<N8nDialog
 		:open="open"
-		:header="i18n.baseText('settings.context.skills.connect.title')"
 		:size="step === 'review' ? 'full' : 'xlarge'"
 		:container-class="step === 'review' ? $style.wide : undefined"
 		:trap-focus="!credentialModalOpen"
@@ -706,6 +717,14 @@ function onInteractOutside(event: Event) {
 		@update:open="onOpenChange"
 		@interact-outside="onInteractOutside"
 	>
+		<SkillSourceDialogHeader
+			:title="i18n.baseText('settings.context.skills.connect.title')"
+			:source-line="step === 'review' ? sourceLine : undefined"
+		>
+			<template v-if="step === 'review'" #trailing>
+				<SkillScopeBadge :skill="scopeSkill" :label="selectedScope?.label" />
+			</template>
+		</SkillSourceDialogHeader>
 		<N8nDialogBody v-if="step === 'repository'" :class="$style.body">
 			<N8nCallout
 				v-if="createdCredential && createdCredential.id === credentialId"
@@ -829,17 +848,14 @@ function onInteractOutside(event: Event) {
 		</N8nDialogBody>
 
 		<N8nDialogBody v-else-if="discovery" :class="$style.body">
-			<div :class="$style.source">
-				<N8nText bold data-test-id="skill-source-summary">{{ sourceLine }}</N8nText>
-				<N8nText
-					v-if="alsoConnected"
-					size="small"
-					color="text-light"
-					data-test-id="skill-source-also-connected"
-				>
-					{{ alsoConnected }}
-				</N8nText>
-			</div>
+			<N8nText
+				v-if="alsoConnected"
+				size="small"
+				color="text-light"
+				data-test-id="skill-source-also-connected"
+			>
+				{{ alsoConnected }}
+			</N8nText>
 			<SkillSourceReview
 				v-model:selected="selected"
 				:discovery="discovery"
@@ -856,14 +872,15 @@ function onInteractOutside(event: Event) {
 				data-test-id="skill-source-back"
 				@click="onBack"
 			/>
+			<span :class="$style.spacer" />
 			<N8nCheckbox
 				v-if="step === 'review' && needsReview"
 				v-model="reviewed"
 				:label="i18n.baseText('settings.context.skills.connect.check.reviewed')"
 				data-test-id="skill-source-reviewed-warnings"
 			/>
-			<span :class="$style.spacer" />
 			<N8nButton
+				v-if="step === 'repository'"
 				variant="outline"
 				:label="i18n.baseText('generic.cancel')"
 				:disabled="connecting"
@@ -910,14 +927,10 @@ function onInteractOutside(event: Event) {
 	gap: var(--spacing--5xs);
 }
 
-.source {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--5xs);
-}
-
 .footer {
 	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--spacing--sm);
 }
 
 /* The review shows the skill list and the files side by side. */

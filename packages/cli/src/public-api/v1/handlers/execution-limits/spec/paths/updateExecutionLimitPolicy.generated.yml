@@ -1,0 +1,70 @@
+operationId: updateExecutionLimitPolicy
+tags:
+  - ExecutionLimits
+summary: 'Preview: Update an execution limit policy'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Changes the given fields of a policy. Fields that are not in the body keep their values. A new period or maximum applies to each project of the policy. A changed maximum cannot be above the instance limit when the policy period fits in the instance period.
+
+  Requires the `executionLimit:update` API key scope.
+x-required-scope: executionLimit:update
+parameters:
+  - schema:
+      type: string
+      format: uuid
+    required: true
+    description: The ID of the execution limit policy.
+    name: policyId
+    in: path
+requestBody:
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          name:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: The name of the policy. Each policy has a different name.
+            example: Standard team
+          periodUnit:
+            type: string
+            enum:
+              - day
+              - week
+              - month
+            description: The period over which each project counts its executions.
+            example: month
+          maxExecutions:
+            type: integer
+            nullable: true
+            minimum: 1
+            maximum: 2147483647
+            description: Maximum executions for each project of the policy per period, or null for no limit. The projects do not share this number.
+            example: 10000
+        additionalProperties: false
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/executionLimitPolicyDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

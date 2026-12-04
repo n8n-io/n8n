@@ -252,10 +252,10 @@ describe('thinkingToProviderOptions', () => {
 
 	it('ollama: forwards an explicit reasoning setting without a default', () => {
 		const options = getProviderQuirks('ollama').thinkingToProviderOptions;
-		expect(options?.({ reasoningEffort: 'none' }, 'ollama/gemma4:latest')).toEqual({
+		expect(options?.({ reasoningEffort: 'none' }, 'ollama/gemma4:latest', OFFICIAL)).toEqual({
 			ollama: { reasoningEffort: 'none' },
 		});
-		expect(options?.({}, 'ollama/gemma4:latest')).toEqual({});
+		expect(options?.({}, 'ollama/gemma4:latest', OFFICIAL)).toEqual({});
 	});
 
 	it('custom: omits reasoning effort when unset', () => {

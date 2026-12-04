@@ -2,7 +2,12 @@ import { mock } from 'vitest-mock-extended';
 import mssqlDefault from 'mssql';
 import type * as mssql from 'mssql';
 import { constructExecutionMetaData, returnJsonArray } from 'n8n-core';
-import type { IExecuteFunctions } from 'n8n-workflow';
+import {
+	NodeOperationError,
+	type ICredentialsDecrypted,
+	type ICredentialTestFunctions,
+	type IExecuteFunctions,
+} from 'n8n-workflow';
 
 import { configurePool } from '../GenericFunctions';
 import { MicrosoftSql } from '../MicrosoftSql.node';
@@ -83,6 +88,77 @@ describe('MicrosoftSql Node', () => {
 		expect(result).toEqual([[{ json: { error: 'Connection failed' }, pairedItem: [{ item: 0 }] }]]);
 	});
 
+	test('throws a connection error as a node error with the driver code and cause', async () => {
+		const message = 'Failed to connect to db.example:1433 - Could not connect (sequence)';
+		const driverError = Object.assign(new Error(message), {
+			code: 'ESOCKET',
+			originalError: new Error(message, {
+				cause: new AggregateError([new Error('connect ECONNREFUSED 10.0.0.5:1433')]),
+			}),
+		});
+		const close = vi.fn();
+		mockedConnectionPool.mockImplementation(function () {
+			return mock<mssql.ConnectionPool>({
+				connect: vi.fn().mockRejectedValue(driverError),
+				close,
+			});
+		});
+
+		const node = new MicrosoftSql();
+		const context = getMockedExecuteFunctions({ continueOnFail: vi.fn().mockReturnValue(false) });
+		const error: unknown = await node.execute.call(context).catch((e: unknown) => e);
+
+		expect(error).toBeInstanceOf(NodeOperationError);
+		expect(error).toMatchObject({
+			message,
+			description: 'Error code: ESOCKET. Cause: connect ECONNREFUSED 10.0.0.5:1433',
+		});
+		expect(close).toHaveBeenCalled();
+	});
+
+	test('credential test shows the driver code and cause of a failed connection', async () => {
+		const message = 'Failed to connect to db.example:1433 - Could not connect (sequence)';
+		const driverError = Object.assign(new Error(message), {
+			code: 'ESOCKET',
+			originalError: new Error(message, {
+				cause: new AggregateError([new Error('connect ECONNREFUSED 10.0.0.5:1433')]),
+			}),
+		});
+		mockedConnectionPool.mockImplementation(function () {
+			return mock<mssql.ConnectionPool>({ connect: vi.fn().mockRejectedValue(driverError) });
+		});
+
+		const result = await new MicrosoftSql().methods.credentialTest.microsoftSqlConnectionTest.call(
+			mock<ICredentialTestFunctions>(),
+			mock<ICredentialsDecrypted>({ data: {} }),
+		);
+
+		expect(result).toEqual({
+			status: 'Error',
+			message: `${message}. Error code: ESOCKET. Cause: connect ECONNREFUSED 10.0.0.5:1433`,
+		});
+	});
+
+	test.each([
+		[
+			'a login failure',
+			Object.assign(new Error("Login failed for user 'sa'."), { code: 'ELOGIN' }),
+			"Login failed for user 'sa'. Error code: ELOGIN",
+		],
+		['an error without driver details', new Error('Connection failed'), 'Connection failed'],
+	])('credential test message for %s', async (_, error, expected) => {
+		mockedConnectionPool.mockImplementation(function () {
+			return mock<mssql.ConnectionPool>({ connect: vi.fn().mockRejectedValue(error) });
+		});
+
+		const result = await new MicrosoftSql().methods.credentialTest.microsoftSqlConnectionTest.call(
+			mock<ICredentialTestFunctions>(),
+			mock<ICredentialsDecrypted>({ data: {} }),
+		);
+
+		expect(result).toEqual({ status: 'Error', message: expected });
+	});
+
 	test('executes query on happy path', async () => {
 		const queryResult = { recordsets: [[{ value: 1 }]] };
 		const mockRequest = { query: vi.fn().mockResolvedValue(queryResult) };
@@ -140,6 +216,42 @@ describe('MicrosoftSql Node', () => {
 
 		expect(mockRequest.query).toHaveBeenCalledWith("SELECT '$$$'");
 	});
+
+	test.each([
+		{ typeVersion: 1.3, expected: "SELECT '{{ $json.b }}$$', 'b'" },
+		{ typeVersion: 1.2, expected: "SELECT 'b$$', '{{ $json.b }}'" },
+		{ typeVersion: 1, expected: "SELECT 'b$$', '{{ $json.b }}'" },
+	])(
+		'resolves each expression once for version $typeVersion',
+		async ({ typeVersion, expected }) => {
+			const mockRequest = { query: vi.fn().mockResolvedValue({ recordsets: [[]] }) };
+			mockedConnectionPool.mockImplementation(function () {
+				return mock<mssql.ConnectionPool>({
+					connect: vi.fn().mockResolvedValue(undefined),
+					close: vi.fn(),
+					request: vi.fn().mockReturnValue(mockRequest),
+				});
+			});
+			const values: Record<string, string> = {
+				'{{ $json.a }}': '{{ $json.b }}$$',
+				'{{ $json.b }}': 'b',
+			};
+			const context = getMockedExecuteFunctions({
+				getNode: vi.fn().mockReturnValue({ typeVersion, parameters: {} }),
+				getNodeParameter: vi.fn().mockImplementation((paramName: string) => {
+					if (paramName === 'operation') return 'executeQuery';
+					if (paramName === 'query') return "SELECT '{{ $json.a }}', '{{ $json.b }}'";
+					if (paramName === 'options.queryReplacement') return '';
+					return undefined;
+				}),
+				evaluateExpression: vi.fn((expression: string) => values[expression]),
+			});
+
+			await new MicrosoftSql().execute.call(context);
+
+			expect(mockRequest.query).toHaveBeenCalledWith(expected);
+		},
+	);
 
 	test.each([
 		{

@@ -1,7 +1,7 @@
 import type { LoginRequestDto } from '@n8n/api-types';
 import { ResolveSignupTokenQueryDto, SSO_LOGIN_REQUIRED_ERROR_CODE } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, PostHogClient } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { AuthenticatedRequest, User } from '@n8n/db';
 import {
@@ -25,7 +25,6 @@ import { AuthError, BadRequestError, ForbiddenError } from '@n8n/errors';
 import { License } from '@/license';
 import { MfaService } from '@/mfa/mfa.service';
 import { LdapService } from '@/modules/ldap.ee/ldap.service.ee';
-import { PostHogClient } from '@/posthog';
 import type { AuthlessRequest } from '@/requests';
 import { UserService } from '@/services/user.service';
 import * as ssoHelpers from '@/sso.ee/sso-helpers';
@@ -36,7 +35,7 @@ describe('AuthController', () => {
 	mockInstance(Logger);
 	mockInstance(EventService);
 	mockInstance(AuthService);
-	mockInstance(MfaService);
+	const mfaService = mockInstance(MfaService);
 	mockInstance(UserService);
 	mockInstance(UserRepository);
 	mockInstance(PersonRepository);
@@ -113,6 +112,7 @@ describe('AuthController', () => {
 			expect(eventsService.emit).toHaveBeenCalledWith('user-logged-in', {
 				user: member,
 				authenticationMethod: 'ldap',
+				usedMfa: false,
 			});
 
 			expect(userService.toPublic).toHaveBeenCalledWith(member, {
@@ -165,6 +165,7 @@ describe('AuthController', () => {
 				authenticationMethod: 'email',
 				userEmail: body.emailOrLdapLoginId,
 				reason: 'SSO is enabled, please log in with SSO',
+				reasonCode: 'sso_login_required',
 			});
 		});
 
@@ -193,6 +194,68 @@ describe('AuthController', () => {
 				authenticationMethod: 'email',
 				userEmail: body.emailOrLdapLoginId,
 				reason: 'SSO is enabled, please log in with SSO',
+				reasonCode: 'sso_login_required',
+			});
+		});
+
+		it('should report a sign-in with MFA as made with MFA', async () => {
+			const member = mock<Person>({
+				id: '123',
+				email: 'user@example.com',
+				role: { slug: 'global:member' },
+				mfaEnabled: true,
+			});
+			const body = mock<LoginRequestDto>({
+				emailOrLdapLoginId: 'user@example.com',
+				password: 'password',
+				mfaCode: '123456',
+			});
+			const req = mock<AuthenticatedRequest>({ body, browserId: '1' });
+			const res = mock<Response>();
+
+			emailAuthHandler.handleLogin.mockResolvedValue(member);
+			config.set('userManagement.authenticationMethod', 'email');
+			mfaService.validateMfa.mockResolvedValue(true);
+
+			await controller.login(req, res, body);
+
+			expect(authService.issueCookie).toHaveBeenCalledWith(res, member, true, '1');
+			expect(eventsService.emit).toHaveBeenCalledWith('user-logged-in', {
+				user: member,
+				authenticationMethod: 'email',
+				usedMfa: true,
+			});
+		});
+
+		it('should emit login failed event when the MFA code is rejected', async () => {
+			const member = mock<Person>({
+				id: '123',
+				email: 'user@example.com',
+				role: { slug: 'global:member' },
+				mfaEnabled: true,
+			});
+			const body = mock<LoginRequestDto>({
+				emailOrLdapLoginId: 'user@example.com',
+				password: 'password',
+				mfaCode: '000000',
+			});
+			const req = mock<AuthenticatedRequest>({ body, browserId: '1' });
+			const res = mock<Response>();
+
+			emailAuthHandler.handleLogin.mockResolvedValue(member);
+			config.set('userManagement.authenticationMethod', 'email');
+			mfaService.validateMfa.mockResolvedValue(false);
+
+			await expect(controller.login(req, res, body)).rejects.toThrow(
+				'Invalid mfa token or recovery code',
+			);
+
+			expect(authService.issueCookie).not.toHaveBeenCalled();
+			expect(eventsService.emit).toHaveBeenCalledWith('user-login-failed', {
+				authenticationMethod: 'email',
+				userEmail: 'user@example.com',
+				reason: 'Invalid mfa token or recovery code',
+				reasonCode: 'mfa_rejected',
 			});
 		});
 

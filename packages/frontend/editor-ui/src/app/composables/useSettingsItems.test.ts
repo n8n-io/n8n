@@ -135,7 +135,6 @@ describe('useSettingsItems', () => {
 				'settings-workersview',
 				'settings-log-streaming',
 				'settings-opentelemetry',
-				'settings-migration-report',
 				'settings-n8n-connect',
 				'settings-usage-and-plan',
 			]);
@@ -198,7 +197,6 @@ describe('useSettingsItems', () => {
 						'settings-workersview',
 						'settings-log-streaming',
 						'settings-opentelemetry',
-						'settings-migration-report',
 					],
 				},
 				{
@@ -337,6 +335,17 @@ describe('useSettingsItems', () => {
 			expect(ids.indexOf('settings-ai')).toBe(ids.indexOf('settings-context') + 1);
 			expect(ids.indexOf('settings-chat-hub')).toBe(ids.indexOf('settings-ai') + 1);
 		});
+	});
+
+	// IAM-1508: Roles is an established feature and must not carry a New badge.
+	it('shows the Roles settings link without a New badge', () => {
+		const item = useSettingsItems().settingsItems.value.find(({ id }) => id === 'settings-roles');
+
+		expect(item).toMatchObject({
+			label: 'settings.roles',
+			route: { to: { name: VIEWS.ROLES_SETTINGS } },
+		});
+		expect(item?.new).toBeFalsy();
 	});
 
 	describe('the Context item', () => {

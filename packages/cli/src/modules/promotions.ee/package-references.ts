@@ -1,7 +1,7 @@
 import type { PromotionBindingConsumer, PromotionBindingProject } from '@n8n/api-types';
-
 import { visitWorkflowCredentials } from '@/modules/n8n-packages/entities/credential/workflow-credential-references';
 import type { VariableRequirementsExtractor } from '@/modules/n8n-packages/entities/variable/variable-requirements.extractor';
+import { extractWorkflowRequirements } from '@/modules/n8n-packages/entities/workflow/references/extract-workflow-requirements';
 import type {
 	InventoryCredential,
 	InventoryVariable,
@@ -15,7 +15,11 @@ import type {
  */
 export interface CredentialReference {
 	sourceId: string | null;
-	name: string;
+	/**
+	 * The name of the credential file. Without a file, the name in the node, which a workflow file
+	 * of an export does not hold.
+	 */
+	name: string | undefined;
 	expectedTypes: string[];
 	file: InventoryCredential | undefined;
 	workflows: InventoryWorkflow[];
@@ -27,7 +31,17 @@ export interface VariableReference {
 	workflows: InventoryWorkflow[];
 }
 
+/** A workflow that other workflows call from a node, or set as their error workflow. */
+export interface WorkflowReference {
+	id: string;
+	/** The workflows that reference it. Its caller policy applies to each of them. */
+	workflows: InventoryWorkflow[];
+}
+
 export type ProjectLookup = (id: string) => PromotionBindingProject;
+
+/** What a consumer list shows of a workflow. A workflow of an export manifest fits too. */
+export type ConsumerWorkflow = Pick<InventoryWorkflow, 'id' | 'name' | 'projectId'>;
 
 /** Inspect references before target lookups. File paths define ownership. */
 export function collectCredentialReferences(
@@ -62,7 +76,7 @@ export function collectCredentialReferences(
 		(a, b) =>
 			compare(a.sourceId ?? '', b.sourceId ?? '') ||
 			compare(a.expectedTypes[0], b.expectedTypes[0]) ||
-			compare(a.name, b.name),
+			compare(a.name ?? '', b.name ?? ''),
 	);
 }
 
@@ -95,11 +109,32 @@ export function collectVariableReferences(
 	);
 }
 
+/**
+ * Reads the references with the extractors of the export, so the two cannot differ. It does not
+ * read a reference in an expression.
+ */
+export function collectWorkflowReferences(
+	inventory: PackageDirectoryInventory,
+): WorkflowReference[] {
+	const groups = new Map<string, WorkflowReference>();
+	const add = (id: string, workflow: InventoryWorkflow) => {
+		const group = groups.get(id) ?? { id, workflows: [] };
+		group.workflows.push(workflow);
+		groups.set(id, group);
+	};
+	for (const workflow of inventory.workflows) {
+		const { nodes, settings } = workflow.content;
+		const requirements = extractWorkflowRequirements({ id: workflow.id, nodes, settings });
+		for (const { referencedWorkflowId } of requirements) add(referencedWorkflowId, workflow);
+	}
+	return [...groups.values()].sort((a, b) => compare(a.id, b.id));
+}
+
 export function consumersOf(
-	workflows: InventoryWorkflow[],
+	workflows: ConsumerWorkflow[],
 	projectOf: ProjectLookup,
 ): PromotionBindingConsumer[] {
-	const byProject = new Map<string, InventoryWorkflow[]>();
+	const byProject = new Map<string, ConsumerWorkflow[]>();
 	for (const workflow of workflows) {
 		const group = byProject.get(workflow.projectId) ?? [];
 		group.push(workflow);
@@ -110,7 +145,7 @@ export function consumersOf(
 		.map(([projectId, uses]) => ({ project: projectOf(projectId), workflows: workflowRefs(uses) }));
 }
 
-export function workflowRefs(workflows: InventoryWorkflow[]): Array<{ id: string; name: string }> {
+export function workflowRefs(workflows: ConsumerWorkflow[]): Array<{ id: string; name: string }> {
 	return [...new Map(workflows.map((workflow) => [workflow.id, workflow])).values()]
 		.sort((a, b) => compare(a.id, b.id))
 		.map(({ id, name }) => ({ id, name }));
@@ -120,7 +155,7 @@ export function referenceFiles(workflows: InventoryWorkflow[]): string[] {
 	return unique(workflows.map(({ path }) => path)).sort(compare);
 }
 
-function variableKey(name: string, projectId: string | null): string {
+export function variableKey(name: string, projectId: string | null): string {
 	return JSON.stringify([projectId, name]);
 }
 

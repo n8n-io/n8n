@@ -17,7 +17,9 @@ import {
 	Role,
 	Scope as DBScope,
 	ScopeRepository,
+	TransactionRunner,
 	GLOBAL_ADMIN_ROLE,
+	GLOBAL_CHAT_USER_ROLE,
 	isUniqueConstraintError,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -33,9 +35,9 @@ import {
 	PROJECT_VIEWER_ROLE_SLUG,
 	withMandatoryInstanceScopes,
 } from '@n8n/permissions';
-import { UnexpectedError, UserError } from 'n8n-workflow';
 
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
+import { CredentialConnectionCleanupProxy } from '../credentials/credential-connection-cleanup-proxy.service';
 import { RoleCacheService, type RoleLoader } from './role-cache.service';
 import { RoleDeletionCheckProxy } from './role-deletion-check-proxy.service';
 import { EventService } from '../events/event.service';
@@ -57,6 +59,8 @@ export class RoleService {
 		private readonly logger: Logger,
 		private readonly roleDeletionCheckProxy: RoleDeletionCheckProxy,
 		private readonly eventService: EventService,
+		private readonly transactionRunner: TransactionRunner,
+		private readonly credentialConnectionCleanupProxy: CredentialConnectionCleanupProxy,
 	) {}
 
 	private dbRoleToRoleDTO(role: Role, usedByUsers?: number, usedByProjects?: number): RoleDTO {
@@ -174,10 +178,9 @@ export class RoleService {
 			await this.reassignUsersAndRemoveRole(role, reassignRoleSlug);
 		} else {
 			await this.roleRepository.removeBySlug(slug);
+			// Invalidate the role cache after role deletion.
+			await this.roleCacheService.invalidateCache();
 		}
-
-		// Invalidate cache after role deletion
-		await this.roleCacheService.invalidateCache();
 
 		const result = this.dbRoleToRoleDTO(role);
 
@@ -202,7 +205,24 @@ export class RoleService {
 			throw new BadRequestError('Reassignment role must be of the same type as the deleted role');
 		}
 
-		await this.roleRepository.reassignUsersAndRemove(role, reassignRoleSlug);
+		try {
+			await this.transactionRunner.run({}, async (ctx) => {
+				// Capture affected users before reassignment updates their role slug.
+				const affectedUserIds = await this.roleRepository.findUserIdsWithRole(role, ctx);
+				await this.roleRepository.reassignUsersAndRemove(role, reassignRoleSlug, ctx);
+
+				if (affectedUserIds.length > 0) {
+					await this.credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers(
+						affectedUserIds,
+						ctx,
+					);
+				}
+			});
+		} finally {
+			// Invalidate the role cache after the transaction finishes.
+			// Cleanup inside the transaction can refill the cache with uncommitted changes.
+			await this.roleCacheService.invalidateCache();
+		}
 	}
 
 	private async resolveScopes(
@@ -225,7 +245,7 @@ export class RoleService {
 			return [];
 		}
 
-		const scopes = await this.scopeRepository.findByList(requested);
+		const scopes = await this.scopeRepository.findByList(requested, {});
 		if (scopes.length !== requested.length) {
 			const invalidScopes = requested.filter((slug) => !scopes.some((s) => s.slug === slug));
 			throw new Error(`The following scopes are invalid: ${invalidScopes.join(', ')}`);
@@ -260,14 +280,48 @@ export class RoleService {
 		const roleType = slug.startsWith('project:') ? 'project' : 'global';
 
 		try {
-			const updatedRole = await this.roleRepository.updateRole(slug, {
-				displayName,
-				description,
-				scopes: await this.resolveScopes(scopeSlugs, roleType),
-			});
+			const resolvedScopes = await this.resolveScopes(scopeSlugs, roleType);
 
-			// Invalidate cache after role update
-			await this.roleCacheService.invalidateCache();
+			let updatedRole: Role;
+			try {
+				updatedRole = await this.transactionRunner.run({}, async (ctx) => {
+					const previousScopes =
+						resolvedScopes !== undefined
+							? ((await this.roleRepository.findBySlug(slug, ctx))?.scopes.map((s) => s.slug) ?? [])
+							: [];
+
+					const role = await this.roleRepository.updateRole(
+						slug,
+						{
+							displayName,
+							description,
+							scopes: resolvedScopes,
+						},
+						ctx,
+					);
+
+					const connectScopeRemoved =
+						resolvedScopes !== undefined &&
+						previousScopes.includes('credential:connect') &&
+						!resolvedScopes.some((s) => s.slug === 'credential:connect');
+
+					if (connectScopeRemoved) {
+						const affectedUserIds = await this.roleRepository.findUserIdsWithRole(role, ctx);
+						if (affectedUserIds.length > 0) {
+							await this.credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers(
+								affectedUserIds,
+								ctx,
+							);
+						}
+					}
+
+					return role;
+				});
+			} finally {
+				// Invalidate the role cache after the transaction finishes.
+				// Cleanup inside the transaction can refill the cache with uncommitted scopes.
+				await this.roleCacheService.invalidateCache();
+			}
 
 			const result = this.dbRoleToRoleDTO(updatedRole);
 
@@ -489,6 +543,7 @@ export class RoleService {
 			case PROJECT_VIEWER_ROLE_SLUG:
 				return this.license.isProjectRoleViewerLicensed();
 			case GLOBAL_ADMIN_ROLE.slug:
+			case GLOBAL_CHAT_USER_ROLE.slug:
 				return this.license.isAdvancedPermissionsLicensed();
 			default:
 				// TODO: handle custom roles licensing
@@ -505,7 +560,7 @@ export class RoleService {
 			throw new NotFoundError(`Role ${roleSlug} not found`);
 		}
 
-		const scopes = await this.scopeRepository.findByListOrFail(scopeSlugs);
+		const scopes = await this.scopeRepository.findByListOrFail(scopeSlugs, {});
 
 		const alreadyAssignedSlugs = new Set(role.scopes.map((s) => s.slug));
 		const scopesToAdd = scopes.filter((s) => !alreadyAssignedSlugs.has(s.slug));

@@ -1,13 +1,26 @@
 import { mount } from '@vue/test-utils';
 import { ref } from 'vue';
 import type { BaseTextKey } from '@n8n/i18n';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const { isVariantC } = vi.hoisted(() => ({ isVariantC: { value: false } }));
+vi.mock('../composables/useAgentsN8nChatVariantC', () => ({
+	useAgentsN8nChatVariantC: () => ({ isVariantC }),
+	n8nChatDescriptionKey: () =>
+		isVariantC.value
+			? 'agents.channels.n8nChat.descriptionVariantC'
+			: 'agents.channels.n8nChat.description',
+}));
 
 import { getAgentChannelPlatform, isRegisteredAgentChannelPlatform } from './registry';
 
 const text = (key: BaseTextKey) => key;
 
 describe('agent channel platform registry', () => {
+	afterEach(() => {
+		isVariantC.value = false;
+	});
+
 	it('provides a safe fallback for unknown catalog entries', () => {
 		const platform = getAgentChannelPlatform('future-channel');
 		const action = platform.getConnectAction(
@@ -25,6 +38,7 @@ describe('agent channel platform registry', () => {
 		expect(isRegisteredAgentChannelPlatform('slack')).toBe(true);
 		expect(isRegisteredAgentChannelPlatform('future-channel')).toBe(false);
 		expect(isRegisteredAgentChannelPlatform('teams')).toBe(true);
+		expect(isRegisteredAgentChannelPlatform('whatsapp')).toBe(true);
 	});
 
 	it.each([true, false])('uses Connect for Slack when managed setup is %s', (available) => {
@@ -76,7 +90,7 @@ describe('agent channel platform registry', () => {
 				code: 'resources_not_deleted',
 				action: { type: 'open_url', url: 'https://admin.teams.microsoft.com/policies/manage-apps' },
 			},
-			{ text },
+			{ text, restart: false },
 		);
 
 		expect(presentation?.title).toBe('agents.channels.modal.teamsResourcesNotDeleted.title');
@@ -114,6 +128,7 @@ describe('agent channel platform registry', () => {
 					interpolations.push(interpolate);
 					return key;
 				},
+				restart: false,
 			},
 		);
 
@@ -133,22 +148,64 @@ describe('agent channel platform registry', () => {
 				code: 'number_still_connected',
 				action: { type: 'open_url', url: 'https://developers.facebook.com/apps' },
 			},
-			{ text },
+			{ text, restart: false },
 		);
 
 		expect(presentation?.title).toBe('agents.channels.whatsapp.removed.titleNoNumber');
 	});
 
-	it('ignores a WhatsApp warning it does not recognise', () => {
+	it('shows no WhatsApp removal warning when the user sets the channel up again', () => {
 		const presentation = getAgentChannelPlatform('whatsapp').presentDisconnectWarning?.(
-			{ integrationType: 'whatsapp', code: 'something_else' },
-			{ text },
+			{
+				integrationType: 'whatsapp',
+				code: 'number_still_connected',
+				action: { type: 'open_url', url: 'https://developers.facebook.com/apps' },
+			},
+			{ text, restart: true },
 		);
 
 		expect(presentation).toBeNull();
 	});
 
-	it('registers n8n Chat with its "Make available" connect action', () => {
+	it('keeps the Teams leftovers warning when the user sets the channel up again', () => {
+		const presentation = getAgentChannelPlatform('teams').presentDisconnectWarning?.(
+			{
+				integrationType: 'teams',
+				code: 'resources_not_deleted',
+				action: { type: 'open_url', url: 'https://admin.teams.microsoft.com/policies/manage-apps' },
+			},
+			{ text, restart: true },
+		);
+
+		expect(presentation?.title).toBe('agents.channels.modal.teamsResourcesNotDeleted.title');
+	});
+
+	it('ignores a WhatsApp warning it does not recognise', () => {
+		const presentation = getAgentChannelPlatform('whatsapp').presentDisconnectWarning?.(
+			{ integrationType: 'whatsapp', code: 'something_else' },
+			{ text, restart: false },
+		);
+
+		expect(presentation).toBeNull();
+	});
+
+	it.each(['slack', 'telegram', 'teams', 'whatsapp', 'discord', 'linear', 'webhook'])(
+		'describes %s in the channel list',
+		(type) => {
+			expect(getAgentChannelPlatform(type).getListDescription?.({ text })).toEqual({
+				description: `agents.channels.${type}.description`,
+				requirement: `agents.channels.${type}.requirement`,
+			});
+		},
+	);
+
+	it('describes n8n Chat in the channel list', () => {
+		expect(getAgentChannelPlatform('n8n_chat').getListDescription?.({ text })).toEqual({
+			description: 'agents.channels.n8nChat.description',
+		});
+	});
+
+	it('registers n8n Chat with the standard Connect action', () => {
 		const platform = getAgentChannelPlatform('n8n_chat');
 		const action = platform.getConnectAction(
 			{ text },
@@ -156,10 +213,22 @@ describe('agent channel platform registry', () => {
 		);
 
 		expect(platform.type).toBe('n8n_chat');
-		expect(action).toEqual({ label: 'agents.channels.n8nChat.makeAvailable' });
+		expect(action).toEqual({ label: 'generic.connect' });
 		expect(platform.setupComponent).toBeDefined();
 		expect(platform.editComponent).toBeDefined();
 		expect(platform.setupComponent).toBe(platform.editComponent);
+	});
+
+	it('uses the Chat wording for n8n Chat in variant C', () => {
+		isVariantC.value = true;
+		const platform = getAgentChannelPlatform('n8n_chat');
+
+		expect(platform.getListDescription?.({ text })).toEqual({
+			description: 'agents.channels.n8nChat.descriptionVariantC',
+		});
+		expect(
+			platform.getConnectAction({ text }, { loading: ref(false), load: async () => {} }),
+		).toEqual({ label: 'generic.connect' });
 	});
 
 	it('presents the generic Slack disconnect warning contract', () => {
@@ -170,7 +239,7 @@ describe('agent channel platform registry', () => {
 				code: 'app_not_deleted',
 				action: { type: 'open_url', url: 'https://api.slack.com/apps/A123' },
 			},
-			{ text },
+			{ text, restart: false },
 		);
 
 		expect(presentation?.title).toBe('agents.channels.modal.slackAppNotDeleted.title');

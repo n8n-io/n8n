@@ -6,6 +6,7 @@ import { Container } from '@n8n/di';
 import * as BullModule from 'bull';
 import { ENCODED_BUFFER_KEY, InstanceSettings } from 'n8n-core';
 import type { ErrorReporter } from 'n8n-core';
+import { createEmptyRunExecutionData } from 'n8n-workflow';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -18,6 +19,7 @@ import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { JOB_TYPE_NAME } from '../constants';
 import { JobOutcomeTracker } from '../job-outcome-tracker';
 import type { JobProcessor } from '../job-processor';
+import { registerMcpServiceResponseHandler } from '../mcp-service-response-handler';
 import { ScalingService } from '../scaling.service';
 import type { Job, JobData, JobId, JobQueue } from '../scaling.types';
 import type { WebhookResponseRelay } from '../webhook-response-relay';
@@ -1113,13 +1115,14 @@ describe('ScalingService', () => {
 				statusCode: 500,
 			});
 		});
-		describe('job outcome wiring', () => {
+		describe.each(['main', 'worker'] as const)('job outcome wiring on %s', (instanceType) => {
 			const getHandler = (event: string) =>
 				queue.on.mock.calls.find(([name]) => (name as string) === event)?.[1] as (
 					...args: unknown[]
 				) => void;
 
 			beforeEach(async () => {
+				Object.assign(instanceSettings, { instanceType });
 				await scalingService.setupQueue();
 			});
 
@@ -1152,24 +1155,49 @@ describe('ScalingService', () => {
 				);
 			});
 
-			it('should keep the failedBeforeStart flag of a v2 job-finished result', () => {
+			// `true` comes from an older worker during a rolling deploy.
+			it.each(['policy', true] as const)(
+				'should keep the failedBeforeStart marker %s of a v2 job-finished result',
+				(marker) => {
+					getHandler('global:progress')('job-789', {
+						kind: 'job-finished',
+						version: 2,
+						executionId: 'exec-123',
+						workerId: 'worker-456',
+						success: false,
+						status: 'error',
+						startedAt: '2026-07-25T11:59:00.000Z',
+						stoppedAt: '2026-07-25T11:59:30.000Z',
+						failedBeforeStart: marker,
+					});
+
+					expect(jobOutcomeTracker.recordFinished).toHaveBeenCalledWith(
+						'jobs',
+						'job-789',
+						'exec-123',
+						expect.objectContaining({ failedBeforeStart: marker }),
+					);
+				},
+			);
+
+			it('should keep the recorded trigger of a v2 job-finished result', () => {
 				getHandler('global:progress')('job-789', {
 					kind: 'job-finished',
 					version: 2,
 					executionId: 'exec-123',
 					workerId: 'worker-456',
-					success: false,
-					status: 'error',
+					success: true,
+					status: 'success',
 					startedAt: '2026-07-25T11:59:00.000Z',
 					stoppedAt: '2026-07-25T11:59:30.000Z',
-					failedBeforeStart: true,
+					triggerNodeType: 'n8n-nodes-base.webhook',
 				});
 
 				expect(jobOutcomeTracker.recordFinished).toHaveBeenCalledWith(
 					'jobs',
 					'job-789',
 					'exec-123',
-					expect.objectContaining({ failedBeforeStart: true }),
+					expect.objectContaining({ triggerNodeType: 'n8n-nodes-base.webhook' }),
 				);
 			});
 
@@ -1284,6 +1312,82 @@ describe('ScalingService', () => {
 				await expect(wait).resolves.toBeUndefined();
 				expect(service.popJobResult(job)).toBeUndefined();
 			});
+
+			it.each([
+				{ isActive: true, expected: expect.objectContaining({ status: 'success' }) },
+				{ isActive: false, expected: undefined },
+			])(
+				'should keep a v2 result only for an execution active in this process (active: $isActive)',
+				async ({ isActive, expected }) => {
+					const localActiveExecutions = mock<ActiveExecutions>();
+					localActiveExecutions.has.mockReturnValue(isActive);
+					const realTracker = new JobOutcomeTracker(
+						mockLogger(),
+						localActiveExecutions,
+						mock(),
+						mock(),
+					);
+					const service = new ScalingService(
+						logger,
+						errorReporter,
+						localActiveExecutions,
+						jobProcessor,
+						globalConfig,
+						executionRepository,
+						executionPersistence,
+						instanceSettings,
+						mock(),
+						webhookResponseRelay,
+						executionCrashService,
+						realTracker,
+					);
+					await service.setupQueue();
+					const onProgress = queue.on.mock.calls
+						.filter(([event]) => (event as string) === 'global:progress')
+						.at(-1)?.[1] as (jobId: JobId, msg: unknown) => void;
+
+					const job = mock<Job>({
+						id: 'job-1',
+						data: { executionId: 'exec-1' },
+						queue: { name: 'jobs' },
+					});
+					const wait = service.waitForJob(job);
+
+					onProgress('job-1', {
+						kind: 'job-finished',
+						version: 2,
+						executionId: 'exec-1',
+						workerId: 'worker-1',
+						success: true,
+						status: 'success',
+						startedAt: '2026-07-25T11:59:00.000Z',
+						stoppedAt: '2026-07-25T11:59:30.000Z',
+					});
+
+					await expect(wait).resolves.toBeUndefined();
+					expect(service.popJobResult(job)).toEqual(expected);
+				},
+			);
+		});
+
+		describe('on worker', () => {
+			beforeEach(async () => {
+				Object.assign(instanceSettings, { instanceType: 'worker' });
+				await scalingService.setupQueue();
+			});
+
+			it('should stop the job on abort-job, without recording an outcome', () => {
+				const onProgress = queue.on.mock.calls.find(
+					([event]) => (event as string) === 'global:progress',
+				)?.[1] as (jobId: JobId, msg: unknown) => void;
+
+				onProgress('job-1', { kind: 'abort-job' });
+
+				expect(jobProcessor.stopJob).toHaveBeenCalledWith('job-1');
+				expect(jobOutcomeTracker.recordFinished).not.toHaveBeenCalled();
+				expect(jobOutcomeTracker.recordFailed).not.toHaveBeenCalled();
+				expect(jobOutcomeTracker.settleByJobKey).not.toHaveBeenCalled();
+			});
 		});
 	});
 
@@ -1367,6 +1471,18 @@ describe('ScalingService', () => {
 
 			expect(executionCrashService.markAsCrashed).not.toHaveBeenCalled();
 		});
+
+		it('should not mark sub-executions of a live job as crashed', async () => {
+			await scalingService.setupQueue();
+			executionRepository.getInProgressExecutionIds.mockResolvedValue(['123', '456', '789']);
+			queue.getJobs.mockResolvedValue([
+				mock<Job>({ data: { executionId: '123', subExecutionIds: ['456'] } }),
+			]);
+
+			await scalingService.recoverFromQueue();
+
+			expect(executionCrashService.markAsCrashed).toHaveBeenCalledWith(['789'], 'queue-recovery');
+		});
 	});
 
 	describe('MCP response handling', () => {
@@ -1392,6 +1508,56 @@ describe('ScalingService', () => {
 			// Only the one with the pending response/session will handle it successfully
 			// The handler is async but we verify it doesn't throw synchronously
 			expect(() => messageHandler('job-999', mcpResponseMessage)).not.toThrow();
+			expect(executionPersistence.findSingleExecution).not.toHaveBeenCalled();
+		});
+
+		it('should forward service mcp-response to the registered handler', async () => {
+			await scalingService.setupQueue();
+			const handler = vi.fn();
+			registerMcpServiceResponseHandler(handler);
+
+			try {
+				const startedAt = new Date('2026-01-01T00:00:00.000Z');
+				const stoppedAt = new Date('2026-01-01T00:00:01.000Z');
+				const data = createEmptyRunExecutionData();
+				executionPersistence.findSingleExecution.mockResolvedValue({
+					finished: true,
+					mode: 'trigger',
+					startedAt,
+					stoppedAt,
+					status: 'success',
+					data,
+					storedAt: 'db',
+				} as never);
+
+				const messageHandler = queue.on.mock.calls.find(
+					([event]) => (event as string) === 'global:progress',
+				)?.[1] as (jobId: JobId, msg: unknown) => void;
+
+				messageHandler('job-999', {
+					kind: 'mcp-response',
+					executionId: 'exec-123',
+					mcpType: 'service',
+					sessionId: 'session-456',
+					messageId: 'msg-789',
+					response: { success: true },
+					workerId: 'worker-abc',
+				});
+
+				await vi.waitFor(() =>
+					expect(handler).toHaveBeenCalledWith('exec-123', {
+						finished: true,
+						mode: 'trigger',
+						startedAt,
+						stoppedAt,
+						status: 'success',
+						data,
+						storedAt: 'db',
+					}),
+				);
+			} finally {
+				registerMcpServiceResponseHandler(undefined);
+			}
 		});
 
 		it('should handle mcp-response for trigger type', async () => {
@@ -1437,6 +1603,7 @@ describe('ScalingService', () => {
 				mcpType: 'trigger',
 				sessionId: 'session-trigger',
 				messageId: 'msg-trigger',
+				toolName: 'test-tool',
 				response,
 				workerId: 'worker-xyz',
 			});
@@ -1451,6 +1618,7 @@ describe('ScalingService', () => {
 				'session-trigger',
 				'msg-trigger',
 				response,
+				'test-tool',
 			);
 		});
 
@@ -1545,6 +1713,7 @@ describe('ScalingService', () => {
 					'session-trigger',
 					'msg-trigger',
 					response,
+					undefined,
 				),
 			);
 			expect(webhookResponseRelay.restoreOffloadedBody).toHaveBeenCalledWith(response, {

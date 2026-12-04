@@ -1,7 +1,12 @@
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
 import { TransactionRunner } from '@n8n/db';
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore a type-only EventService import; keep the import.
-import { EventService } from '@n8n/backend-services';
+import {
+	EventService,
+	type PostHogClient,
+	type TelemetryProxy,
+	type UrlService,
+} from '@n8n/backend-services';
 /* eslint-disable @typescript-eslint/unbound-method -- mock-based tests intentionally reference unbound methods */
 import type { AgentIntegrationConfig, AgentJsonConfig } from '@n8n/api-types';
 import type { User } from '@n8n/db';
@@ -11,15 +16,14 @@ import { mock } from 'vitest-mock-extended';
 import type { InstanceSettings } from 'n8n-core';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
-import type { PostHogClient } from '@/posthog';
 
 import { N8nChatFlagService } from '../integrations/platforms/n8n-chat/n8n-chat-flag.service';
-import type { Telemetry } from '@/telemetry';
 
 import { AgentIntegrationPersistenceService } from '../agent-integration-persistence.service';
 import { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import type { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import type { AgentSetupCompletionService } from '../agent-setup-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import type { ProjectAgent } from '../entities/agent.entity';
 import type {
 	AgentChatIntegration,
@@ -41,7 +45,7 @@ const blankConfig: AgentJsonConfig = {
 
 const configuredConfig: AgentJsonConfig = {
 	name: 'Support Agent',
-	model: 'anthropic/claude-sonnet-4-5',
+	model: 'anthropic/claude-sonnet-5-5',
 	instructions: 'Help users',
 };
 
@@ -65,10 +69,12 @@ function setup(options: SetupOptions = {}) {
 	const runtimeCacheService = mock<AgentRuntimeCacheService>();
 	const chatIntegrationRegistry = mock<ChatIntegrationRegistry>();
 	const eventService = mock<EventService>();
-	const telemetry = mock<Telemetry>();
+	const telemetry = mock<TelemetryProxy>();
 	const credentialsService = mock<CredentialsService>();
 	const setupCompletionService = mock<AgentSetupCompletionService>();
 	const postHogClient = mock<PostHogClient>();
+	const urlService = mock<UrlService>();
+	urlService.getWebhookBaseUrl.mockReturnValue('https://n8n.example.com/');
 
 	const row = {
 		id: agentId,
@@ -122,6 +128,8 @@ function setup(options: SetupOptions = {}) {
 			new N8nChatFlagService(postHogClient),
 			mock<AgentDefinitionService>(),
 			historyTransactionRunner(),
+			urlService,
+			mock<AgentSkillVersionTelemetryService>(),
 		),
 		agent,
 		row,
@@ -133,6 +141,7 @@ function setup(options: SetupOptions = {}) {
 		credentialsService,
 		setupCompletionService,
 		postHogClient,
+		urlService,
 	};
 }
 
@@ -258,6 +267,73 @@ describe('AgentIntegrationPersistenceService', () => {
 			const integrations = await service.listBuilderChatIntegrations(user);
 
 			expect(integrations.map((i) => i.type)).toEqual(['slack']);
+		});
+
+		it('adds setup steps for the builder but not to the public catalog', async () => {
+			const { service, postHogClient, chatIntegrationRegistry } = setupGate();
+			postHogClient.getFeatureFlags.mockResolvedValue({});
+			chatIntegrationRegistry.listPublic.mockReturnValue([
+				{
+					...slack,
+					builderGuidance: {
+						capabilities: ['respond'],
+						useIntegrationWhen: [],
+						useNodeToolWhen: [],
+						setupSteps: ['Create a new Slack app.'],
+					},
+				},
+			] as never);
+
+			const [builderSlack] = await service.listBuilderChatIntegrations(user);
+			const [publicSlack] = service.listChatIntegrations();
+
+			expect(builderSlack.setupSteps).toEqual(['Create a new Slack app.']);
+			expect(publicSlack).not.toHaveProperty('setupSteps');
+		});
+
+		it('warns the builder when a channel cannot reach a local webhook URL', async () => {
+			const { service, postHogClient, chatIntegrationRegistry, urlService } = setupGate();
+			postHogClient.getFeatureFlags.mockResolvedValue({});
+			urlService.getWebhookBaseUrl.mockReturnValue('http://localhost:5678/');
+			chatIntegrationRegistry.listPublic.mockReturnValue([
+				{ ...slack, displayLabel: 'Slack', needsPublicWebhookUrl: true },
+				{ ...slack, type: 'telegram', displayLabel: 'Telegram', needsPublicWebhookUrl: false },
+			] as never);
+
+			const [builderSlack, builderTelegram] = await service.listBuilderChatIntegrations(user);
+			const [publicSlack] = service.listChatIntegrations();
+
+			expect(builderSlack.webhookUrlWarning).toContain('http://localhost:5678/');
+			expect(builderSlack.webhookUrlWarning).toContain('N8N_WEBHOOK_URL');
+			expect(builderTelegram).not.toHaveProperty('webhookUrlWarning');
+			expect(publicSlack).not.toHaveProperty('webhookUrlWarning');
+		});
+
+		it('does not warn when the webhook URL is public', async () => {
+			const { service, postHogClient, chatIntegrationRegistry } = setupGate();
+			postHogClient.getFeatureFlags.mockResolvedValue({});
+			chatIntegrationRegistry.listPublic.mockReturnValue([
+				{ ...slack, displayLabel: 'Slack', needsPublicWebhookUrl: true },
+			] as never);
+
+			const [builderSlack] = await service.listBuilderChatIntegrations(user);
+
+			expect(builderSlack).not.toHaveProperty('webhookUrlWarning');
+		});
+
+		it('lists one warning for each published channel that needs a public URL', () => {
+			const { service, chatIntegrationRegistry, urlService } = setupGate();
+			urlService.getWebhookBaseUrl.mockReturnValue('http://localhost:5678/');
+			const integrations: Record<string, unknown> = {
+				slack: { displayLabel: 'Slack', needsPublicWebhookUrl: true },
+				telegram: { displayLabel: 'Telegram', needsPublicWebhookUrl: false },
+			};
+			chatIntegrationRegistry.get.mockImplementation((type) => integrations[type] as never);
+
+			const warnings = service.webhookUrlWarnings(['slack', 'slack', 'telegram', 'unknown']);
+
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0]).toMatch(/^Slack sends its events/);
 		});
 
 		it('leaves the public catalog without n8n Chat', () => {

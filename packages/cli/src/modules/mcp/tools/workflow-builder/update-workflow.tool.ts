@@ -1,7 +1,13 @@
 import type { ValidationWarning } from '@n8n/ai-workflow-builder';
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
-import { type User, type SharedWorkflowRepository, WorkflowEntity } from '@n8n/db';
+import {
+	type OperationContext,
+	type User,
+	type SharedWorkflowRepository,
+	WorkflowEntity,
+} from '@n8n/db';
+import { UserError } from '@n8n/errors';
 import { hasGlobalScope } from '@n8n/permissions';
 import {
 	connectRequiredSubnodeInputs,
@@ -9,7 +15,14 @@ import {
 	type ClearedSubnodeInput,
 } from '@n8n/workflow-sdk';
 import isEqual from 'lodash/isEqual';
-import { NodeConnectionTypes, type IWorkflowSettings, type INodeTypes } from 'n8n-workflow';
+import { UnrecognizedNodeTypeError } from 'n8n-core';
+import {
+	NodeConnectionTypes,
+	type INode,
+	type INodeType,
+	type IWorkflowSettings,
+	type INodeTypes,
+} from 'n8n-workflow';
 import { z } from 'zod';
 
 import type { CollaborationService } from '@/collaboration/collaboration.service';
@@ -18,8 +31,7 @@ import type { DataTableUserOperations } from '@n8n/backend-module-data-table';
 import type { McpPostSaveMetricsService } from '@/modules/mcp/mcp-post-save-metrics.service';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
 import type { TagService } from '@/services/tag.service';
-import type { UrlService } from '@n8n/backend-services';
-import type { Telemetry } from '@/telemetry';
+import type { UrlService, TelemetryProxy } from '@n8n/backend-services';
 import {
 	dropInvalidWorkflowGroups,
 	makeGetNodeTypeForGrouping,
@@ -51,6 +63,8 @@ import {
 import {
 	buildUpdateVersionMetadata,
 	resolveVersionMetadata,
+	VERSION_DESCRIPTION_GUIDANCE,
+	VERSION_NAME_GUIDANCE,
 	versionDescriptionInputSchema,
 	versionNameInputSchema,
 } from './version-metadata';
@@ -66,6 +80,10 @@ import {
 } from './workflow-operations';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
+import {
+	workflowMigrationFindingsSchema,
+	type ReadWorkflowMigrationFindings,
+} from '../migration-report/migration-report.utils';
 import { getMcpWorkflow, validateMcpWorkflow } from '../workflow-validation.utils';
 
 const MAX_OPERATIONS_PER_CALL = 100;
@@ -85,6 +103,7 @@ const operationTypes = [
 	'setNodeCredential',
 	'setNodePosition',
 	'setNodeDisabled',
+	'setNodeNotes',
 	'setNodeSettings',
 	'setWorkflowMetadata',
 	'setWorkflowSettings',
@@ -94,6 +113,8 @@ const operationTypes = [
 	'addNodeGroup',
 	'removeNodeGroup',
 	'updateNodeGroup',
+	'setNodePinData',
+	'removeNodePinData',
 ] as const satisfies ReadonlyArray<PartialUpdateOperation['type']>;
 // The `satisfies` above is what catches a renamed operation type in
 // workflow-operations.ts at compile time, instead of silently leaving an
@@ -110,6 +131,7 @@ const GRAPH_OPERATION_TYPES: ReadonlySet<PartialUpdateOperation['type']> = new S
 	'setNodeCredential',
 	'setNodePosition',
 	'setNodeDisabled',
+	'setNodeNotes',
 	'setNodeGroups',
 	'addNodeGroup',
 	'removeNodeGroup',
@@ -134,6 +156,7 @@ const nodeInputSchema = z.object({
 	credentials: credentialsInputSchema.optional(),
 	disabled: z.boolean().optional(),
 	notes: z.string().optional(),
+	notesInFlow: z.boolean().optional(),
 	id: z.string().optional(),
 });
 const nodeSettingsInputSchema = z.object({
@@ -197,6 +220,16 @@ const operationInputSchema = z
 		credentialName: z.string().optional().describe('For setNodeCredential.'),
 		position: positionInputSchema().optional().describe('For setNodePosition.'),
 		disabled: z.boolean().optional().describe('For setNodeDisabled.'),
+		notes: z
+			.string()
+			.optional()
+			.describe(
+				'For setNodeNotes; replaces the note on the node (Settings > Notes). Pass "" to clear it.',
+			),
+		notesInFlow: z
+			.boolean()
+			.optional()
+			.describe('For setNodeNotes; if true, show the note as a subtitle under the node.'),
 		settings: combinedSettingsInputSchema
 			.optional()
 			.describe('For setNodeSettings or setWorkflowSettings.'),
@@ -230,6 +263,12 @@ const operationInputSchema = z
 			.optional()
 			.describe('For addNodeGroup / updateNodeGroup; group member node names.'),
 		id: z.string().optional().describe('For addNodeGroup; group id, generated if omitted.'),
+		items: z
+			.array(z.record(z.string(), z.unknown()))
+			.optional()
+			.describe(
+				'For setNodePinData; output items saved as the node\'s pinned data, e.g. [{"json": {"id": "1"}}]. Replaces the existing pin on that node.',
+			),
 	})
 	// Strict, so a field this schema does not declare fails the call instead of
 	// being stripped. Stripping made the tool report success for an operation it
@@ -272,10 +311,10 @@ const inputSchema = {
 			`Ordered operations to apply atomically (max ${MAX_OPERATIONS_PER_CALL}). If any op fails, nothing is saved — except node-group operations (${NON_FATAL_OPERATION_TYPES_LIST}): an invalid one is skipped and reported in skippedOperations, while the rest of the batch still saves. An existing group that these ops leave invalid is removed and reported in removedGroups.`,
 		),
 	versionName: versionNameInputSchema.describe(
-		'Short summary of what this update changes, shown in the workflow\'s version history (e.g. "Added Slack notification after HTTP request"). Always provide it.',
+		`Short title of what this update changes, shown in the workflow's version history (e.g. "Added Slack failure alert"). ${VERSION_NAME_GUIDANCE}`,
 	),
 	versionDescription: versionDescriptionInputSchema.describe(
-		'Longer description of what changed and why, shown in the version history alongside the version name.',
+		`Detailed description of what this update changes, shown in the version history below the title. ${VERSION_DESCRIPTION_GUIDANCE}`,
 	),
 } satisfies z.ZodRawShape;
 // The MCP SDK publishes this schema with `additionalProperties: false` and
@@ -359,6 +398,7 @@ const outputSchema = {
 		.describe('Error message explaining why the update failed. Present only on failure.'),
 	errorCode: z.string().optional().describe('Machine-readable error code.'),
 	note: z.string().optional(),
+	migrationFindings: workflowMigrationFindingsSchema.optional(),
 } satisfies z.ZodRawShape;
 /**
  * The success payload, derived from `outputSchema` so the handler cannot build a
@@ -379,12 +419,14 @@ type UpdateWorkflowOutput = z.infer<z.ZodObject<typeof outputSchema>>;
 async function assertErrorWorkflowIsUsable({
 	errorWorkflowId,
 	parentWorkflowId,
+	parentEngineType,
 	user,
 	workflowFinderService,
 	errorWorkflowValidationService,
 }: {
 	errorWorkflowId: string | undefined;
 	parentWorkflowId: string;
+	parentEngineType: IWorkflowSettings['engineType'];
 	user: User;
 	workflowFinderService: WorkflowFinderService;
 	errorWorkflowValidationService: ErrorWorkflowValidationService;
@@ -409,6 +451,7 @@ async function assertErrorWorkflowIsUsable({
 	const problem = await errorWorkflowValidationService.findProblem({
 		errorWorkflowId: staticId,
 		parentWorkflowId,
+		parentEngineType,
 		user,
 	});
 
@@ -430,6 +473,10 @@ async function assertErrorWorkflowIsUsable({
 		case 'caller-policy':
 			throw new Error(
 				`Error workflow '${problem.name}' (${staticId}) cannot be called by this workflow because of its caller policy, so n8n would block it at runtime. Update that workflow's settings ("This workflow can be called by …") to allow this one — set it to any workflow, or add this workflow to its allowlist — or pick a different error workflow.`,
+			);
+		case 'engine-mismatch':
+			throw new Error(
+				`Error workflow '${problem.name}' (${staticId}) runs on engine v1, and this workflow runs on engine v2, so n8n would not run it when this workflow fails. Pick an error workflow that runs on engine v2 (find one with search_workflows).`,
 			);
 	}
 }
@@ -509,6 +556,7 @@ async function assertWorkflowSettingsValid(
 		await assertErrorWorkflowIsUsable({
 			errorWorkflowId: settings?.errorWorkflow,
 			parentWorkflowId: workflowId,
+			parentEngineType: settings?.engineType,
 			user,
 			workflowFinderService,
 			errorWorkflowValidationService,
@@ -725,22 +773,12 @@ const GRAPH_NEUTRAL_OPERATIONS = new Set<PartialUpdateOperation['type']>([
 	'updateNodeGroup',
 	'setNodeGroups',
 	'setNodePosition',
+	'setNodeNotes',
+	'setNodePinData',
+	'removeNodePinData',
 ]);
 
 const touchesGraph = (op: PartialUpdateOperation) => !GRAPH_NEUTRAL_OPERATIONS.has(op.type);
-
-/**
- * Rejects operations this instance cannot serve, before anything is loaded or
- * applied.
- */
-function assertOperationsSupported(
-	strictOperations: PartialUpdateOperation[],
-	{ tagsDisabled }: { tagsDisabled: boolean },
-): void {
-	if (tagsDisabled && strictOperations.some(isTagOperation)) {
-		throw new Error('Tag operations are not supported on this instance because tags are disabled.');
-	}
-}
 
 /**
  * Group rules depend on how the workflow looks after the whole batch, so they
@@ -817,12 +855,14 @@ function buildWorkflowUpdateEntity({
 	hasSettingsOperations,
 	hasNonTagOperations,
 	nodeGroupsNeedPersisting,
+	pinDataChanged,
 }: {
 	workflow: ApplyOperationsSuccess['workflow'];
 	existingMeta: WorkflowEntity['meta'];
 	hasSettingsOperations: boolean;
 	hasNonTagOperations: boolean;
 	nodeGroupsNeedPersisting: boolean;
+	pinDataChanged: boolean;
 }): WorkflowEntity {
 	const workflowUpdateData = new WorkflowEntity();
 	Object.assign(workflowUpdateData, {
@@ -838,6 +878,9 @@ function buildWorkflowUpdateEntity({
 		// dropped a group some other op invalidated); otherwise omit the key so
 		// WorkflowService preserves the existing groups (preserve-on-omit).
 		...(nodeGroupsNeedPersisting ? { nodeGroups: workflow.nodeGroups } : {}),
+		// pinData is stored as a whole, so send the full map only when a pin was
+		// set, removed, or moved by a rename; otherwise the stored pins stay as is.
+		...(pinDataChanged ? { pinData: workflow.pinData ?? {} } : {}),
 		meta: hasNonTagOperations
 			? {
 					...(existingMeta ?? {}),
@@ -937,6 +980,63 @@ async function autoAssignCredentialsForAddedNodes(
 	);
 }
 
+function createNodeTypesIgnoringUnloadedExistingTypes(
+	nodeTypes: INodeTypes,
+	existingNodes: INode[],
+): INodeTypes {
+	const existingNodeTypeNames = new Set(existingNodes.map((node) => node.type));
+
+	return {
+		getByName: (nodeType) => nodeTypes.getByName(nodeType),
+		getKnownTypes: () => nodeTypes.getKnownTypes(),
+		getByNameAndVersion: (nodeType, version) => {
+			try {
+				return nodeTypes.getByNameAndVersion(nodeType, version);
+			} catch (error) {
+				if (error instanceof UnrecognizedNodeTypeError && existingNodeTypeNames.has(nodeType)) {
+					return undefined as unknown as INodeType;
+				}
+				throw error;
+			}
+		},
+	};
+}
+
+function isUnloadedNodeType(node: INode, nodeTypes: INodeTypes): boolean {
+	try {
+		nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
+	} catch (error) {
+		if (error instanceof UnrecognizedNodeTypeError) return true;
+	}
+	return false;
+}
+
+function assertAddedNodeTypesLoaded(addedNodes: INode[], nodeTypes: INodeTypes): void {
+	const unloadedNode = addedNodes.find((node) => isUnloadedNodeType(node, nodeTypes));
+	if (unloadedNode) {
+		throw Object.assign(
+			new UserError(
+				`Cannot add node '${unloadedNode.name}': this instance does not load the node type '${unloadedNode.type}'. Check the type name, or use a node type that this instance has.`,
+			),
+			{ errorCode: 'UNRECOGNIZED_NODE_TYPE' },
+		);
+	}
+}
+
+function buildUnloadedNodeTypeWarnings(
+	nodes: INode[],
+	nodeTypes: INodeTypes,
+): Array<ValidationWarning & { preExisting: true }> {
+	return nodes
+		.filter((node) => isUnloadedNodeType(node, nodeTypes))
+		.map((node) => ({
+			code: 'UNLOADED_NODE_TYPE',
+			message: `[pre-existing] This instance does not load the node type '${node.type}', so the workflow cannot run this node. Tell the user; an administrator of this instance must enable the node type, or the node must be replaced.`,
+			nodeName: node.name,
+			preExisting: true,
+		}));
+}
+
 /**
  * Validates the resulting workflow and marks the warnings that were already
  * there before this update.
@@ -961,7 +1061,7 @@ async function collectValidationWarnings(
 
 	const validator = new ParseValidateHandler({
 		generatePinData: false,
-		nodeTypesProvider: nodeTypes,
+		nodeTypesProvider: createNodeTypesIgnoringUnloadedExistingTypes(nodeTypes, existing.nodes),
 	});
 	const validate = (workflow: Pick<WorkflowEntity, 'name' | 'nodes' | 'connections'>) =>
 		validator.validateJSON({
@@ -1050,7 +1150,7 @@ export const createUpdateWorkflowTool = (
 	workflowFinderService: WorkflowFinderService,
 	workflowService: WorkflowService,
 	urlService: UrlService,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 	nodeTypes: INodeTypes,
 	credentialsService: CredentialsService,
 	sharedWorkflowRepository: SharedWorkflowRepository,
@@ -1069,9 +1169,15 @@ export const createUpdateWorkflowTool = (
 		findUninstalledNodeTypes?: FindUninstalledNodeTypes;
 		/** Whether this session can call the install tool; steers the warning text. */
 		installToolAvailable?: boolean;
+		/**
+		 * Reads the migration report findings of the saved workflow, so a fix needs no
+		 * extra check. Supplied only when the caller can read the migration report.
+		 */
+		readMigrationFindings?: ReadWorkflowMigrationFindings;
 	} = {},
 	logger: Logger,
 	postSaveMetrics: McpPostSaveMetricsService,
+	ctx: OperationContext = {},
 ): ToolDefinition<typeof inputSchema> => {
 	// Bound once: these never vary per call, so the call sites below show only
 	// what is being validated.
@@ -1137,10 +1243,6 @@ export const createUpdateWorkflowTool = (
 				const hasSettingsOperations = strictOperations.some(isSettingsOperation);
 				hasGraphOps = strictOperations.some((op) => GRAPH_OPERATION_TYPES.has(op.type));
 
-				assertOperationsSupported(strictOperations, {
-					tagsDisabled: globalConfig.tags.disabled,
-				});
-
 				existingWorkflow = await getMcpWorkflow(
 					workflowId,
 					user,
@@ -1159,6 +1261,11 @@ export const createUpdateWorkflowTool = (
 				if (!result.success) {
 					throw new Error(result.error);
 				}
+
+				const addedNodes = result.workflow.nodes.filter((node) =>
+					result.addedNodeNames.includes(node.name),
+				);
+				assertAddedNodeTypesLoaded(addedNodes, nodeTypes);
 
 				// Setting a parameter can make a subnode input required without wiring it.
 				// Skip inputs this batch disconnected, or removeConnection is a no-op.
@@ -1247,6 +1354,7 @@ export const createUpdateWorkflowTool = (
 					hasSettingsOperations,
 					hasNonTagOperations,
 					nodeGroupsNeedPersisting,
+					pinDataChanged: result.pinDataChanged,
 				});
 
 				resolveNodeWebhookIds(workflowUpdateData, nodeTypes);
@@ -1277,10 +1385,11 @@ export const createUpdateWorkflowTool = (
 
 				validationWarnings.push(
 					...(await buildUninstalledNodeWarnings(
-						workflowUpdateData.nodes.filter((node) => result.addedNodeNames.includes(node.name)),
+						addedNodes,
 						options.findUninstalledNodeTypes,
 						options.installToolAvailable,
 					)),
+					...buildUnloadedNodeTypeWarnings(workflowUpdateData.nodes, nodeTypes),
 				);
 
 				const tagIds = await resolveTagIds(result.tagNames, user, tagService);
@@ -1311,13 +1420,19 @@ export const createUpdateWorkflowTool = (
 						: undefined;
 				expectedTagNames = result.tagNames;
 				updateAttempted = true;
-				const updatedWorkflow = await workflowService.update(user, workflowUpdateData, workflowId, {
-					aiBuilderAssisted: hasNonTagOperations,
-					source: 'n8n-mcp',
-					versionName: versionMetadata.name,
-					versionDescription: versionMetadata.description,
-					...(tagIds !== undefined ? { tagIds } : {}),
-				});
+				const updatedWorkflow = await workflowService.update(
+					user,
+					workflowUpdateData,
+					workflowId,
+					{
+						aiBuilderAssisted: hasNonTagOperations,
+						source: 'n8n-mcp',
+						versionName: versionMetadata.name,
+						versionDescription: versionMetadata.description,
+						...(tagIds !== undefined ? { tagIds } : {}),
+					},
+					ctx,
+				);
 
 				const baseUrl = urlService.getInstanceBaseUrl();
 				const workflowUrl = `${baseUrl}/workflow/${updatedWorkflow.id}`;
@@ -1373,6 +1488,9 @@ export const createUpdateWorkflowTool = (
 						? ((updatedWorkflow.settings ?? {}) as Record<string, unknown>)
 						: undefined,
 				};
+
+				const migrationFindings = await options.readMigrationFindings?.(updatedWorkflow.id);
+				if (migrationFindings) output.migrationFindings = migrationFindings;
 
 				try {
 					if (autoAssignOutcomes.length > 0) {

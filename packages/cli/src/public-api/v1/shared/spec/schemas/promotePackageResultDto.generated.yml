@@ -1,74 +1,124 @@
-type: object
-properties:
-  environmentId:
-    type: string
-    minLength: 1
-    maxLength: 36
-  counts:
-    type: object
+oneOf:
+  - type: object
     properties:
-      workflows:
-        type: integer
-        minimum: 0
-      folders:
-        type: integer
-        minimum: 0
-      credentials:
-        type: integer
-        minimum: 0
-      dataTables:
-        type: integer
-        minimum: 0
-      variables:
-        type: integer
-        minimum: 0
-      tags:
-        type: integer
-        minimum: 0
-    required:
-      - workflows
-      - folders
-      - credentials
-      - dataTables
-      - variables
-      - tags
-  git:
-    type: object
-    properties:
-      commitSha:
+      status:
         type: string
-      branchName:
-        type: string
-    required:
-      - commitSha
-      - branchName
-  review:
-    type: object
-    properties:
-      reviewId:
+        enum:
+          - promoted
+      environmentId:
         type: string
         minLength: 1
         maxLength: 36
-      number:
-        type: integer
-      webUrl:
-        type: string
+      counts:
+        type: object
+        properties:
+          workflows:
+            type: integer
+            minimum: 0
+          folders:
+            type: integer
+            minimum: 0
+          credentials:
+            type: integer
+            minimum: 0
+          dataTables:
+            type: integer
+            minimum: 0
+          variables:
+            type: integer
+            minimum: 0
+          tags:
+            type: integer
+            minimum: 0
+        required:
+          - workflows
+          - folders
+          - credentials
+          - dataTables
+          - variables
+          - tags
+      git:
+        type: object
+        properties:
+          commitSha:
+            type: string
+          branchName:
+            type: string
+        required:
+          - commitSha
+          - branchName
+      review:
+        type: object
+        properties:
+          reviewId:
+            type: string
+            minLength: 1
+            maxLength: 36
+          number:
+            type: integer
+          webUrl:
+            type: string
+        required:
+          - reviewId
+          - number
+          - webUrl
+      warnings:
+        type: array
+        items:
+          type: object
+          properties:
+            message:
+              type: string
+            linkUrl:
+              type: string
+          required:
+            - message
+      missingDependencies:
+        type: array
+        items:
+          $ref: promotionMissingDependency.generated.yml
+        description: The confirmed missing dependencies. The branch does not hold them.
     required:
-      - reviewId
-      - number
-      - webUrl
-  warnings:
-    type: array
-    items:
-      type: object
-      properties:
-        message:
-          type: string
-        linkUrl:
-          type: string
-      required:
-        - message
-required:
-  - environmentId
-  - counts
-  - git
+      - status
+      - environmentId
+      - counts
+      - git
+      - missingDependencies
+  - type: object
+    properties:
+      status:
+        type: string
+        enum:
+          - preview-changed
+      environmentId:
+        type: string
+        minLength: 1
+        maxLength: 36
+    required:
+      - status
+      - environmentId
+  - type: object
+    properties:
+      status:
+        type: string
+        enum:
+          - missing-dependencies
+      environmentId:
+        type: string
+        minLength: 1
+        maxLength: 36
+      missingDependencies:
+        type: array
+        items:
+          $ref: promotionMissingDependency.generated.yml
+        minItems: 1
+      dependencyWarnings:
+        type: array
+        items:
+          $ref: promotionDependencyWarning.generated.yml
+    required:
+      - status
+      - environmentId
+      - missingDependencies
+      - dependencyWarnings
+type: object

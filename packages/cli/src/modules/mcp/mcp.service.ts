@@ -1,12 +1,6 @@
 import type { InputRequiredResult, McpServer } from '@modelcontextprotocol/server';
-import {
-	CREDENTIAL_DESCRIPTIONS_FLAG,
-	MCP_APPS_FLAG,
-	MCP_APPS_VARIANT_CONTROL,
-	MCP_APPS_VARIANT_ENABLED,
-	INSTANCE_ACTIVITY_CONTEXT_FLAG,
-} from '@n8n/api-types';
-import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
+import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
+import { getN8nVersion, LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
 	EventService,
 	UrlService,
@@ -18,9 +12,12 @@ import {
 	AiPreferenceService,
 	CredentialsFinderService,
 	NodeTypesProxy,
+	PostHogClient,
+	TelemetryProxy,
+	loginIdOf,
 } from '@n8n/backend-services';
 import { ExecutionsConfig, GlobalConfig, WorkflowsConfig } from '@n8n/config';
-import { ExecutionRepository, ProjectRepository, SharedWorkflowRepository, User } from '@n8n/db';
+import { type OperationContext, ProjectRepository, SharedWorkflowRepository, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
 	mcpAppToolMeta,
@@ -37,7 +34,6 @@ import type z from 'zod';
 
 import { ActiveExecutions } from '@/active-executions';
 import { CollaborationService } from '@/collaboration/collaboration.service';
-import { N8N_VERSION } from '@/constants';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { ExecutionListService } from '@/executions/execution-list.service';
 
@@ -45,19 +41,19 @@ import { ExecutionService } from '@/executions/execution.service';
 import { DataTableProxyService } from '@n8n/backend-module-data-table';
 import { SkillsGate } from '@/modules/skills';
 import { NodeCatalogService } from '@/node-catalog';
-import { PostHogClient } from '@/posthog';
+import { registerMcpServiceResponseHandler } from '@/scaling/mcp-service-response-handler';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { FolderService } from '@/services/folder.service';
 import { NodeResourceExplorerService } from '@/services/node-resource-explorer.service';
 import { ProjectService } from '@/services/project.service.ee';
 
 import { TagService } from '@/services/tag.service';
-import { Telemetry } from '@/telemetry';
 import { WorkflowRunner } from '@/workflow-runner';
 import { ErrorWorkflowValidationService } from '@/workflows/error-workflow-validation.service';
 import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
+import { WorkflowPublicationStatusService } from '@/workflows/publication/workflow-publication-status.service';
 
 import { WorkflowService } from '@/workflows/workflow.service';
 
@@ -67,15 +63,23 @@ import {
 	INSTALL_COMMUNITY_NODE_TOOL,
 	MCP_INSTANCE_READ_ONLY_ERROR_MESSAGE,
 	MCP_CREATE_AGENT_TOOL_NAME,
+	MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_EMPTY_PREFERENCES_NOTE_FLAG,
+	MCP_GET_MIGRATION_REPORT_TOOL_NAME,
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
 	MCP_PREVIEW_RENDER_REQUESTED_EVENT,
 	MCP_SKILLS_EXTENSION_FLAG,
 	USER_CALLED_MCP_TOOL_EVENT,
 } from './mcp.constants';
-import { getAllowedToolNames } from './mcp-scopes';
-import { areAgentToolsAvailable, isCommunityNodeInstallAvailable } from './mcp-tool-availability';
+import { FOLDER_FEATURE_TOOLS, getAllowedToolNames } from './mcp-scopes';
+import {
+	areAgentToolsAvailable,
+	areCustomMcpServerToolsAvailable,
+	areMcpPreferencesAvailable,
+	canReadMigrationReport,
+	isCommunityNodeInstallAvailable,
+} from './mcp-tool-availability';
 import type {
-	McpAppsTelemetryVariant,
 	McpAuthContext,
 	McpClientInfo,
 	RegisterResourceFn,
@@ -105,12 +109,15 @@ import {
 	INSTANCE_CONTEXT_RESOURCE_URI,
 	readInstanceContext,
 } from './tools/get-instance-context.tool';
+import { createGetDependenciesTool } from './tools/get-dependencies.tool';
 import { createGetNodeUsageTool } from './tools/get-node-usage.tool';
+import { McpPreferencesNoteService } from './mcp-preferences-note.service';
 import { createGetUserPreferencesTool } from './tools/get-user-preferences.tool';
 import { createWorkflowDetailsTool } from './tools/get-workflow-details.tool';
 import { createGetWorkflowHistoryTool } from './tools/get-workflow-history.tool';
 import { createGetWorkflowVersionTool } from './tools/get-workflow-version.tool';
 import { createGetWorkflowVersionsDiffTool } from './tools/get-workflow-versions-diff.tool';
+import type { ReadWorkflowMigrationFindings } from './tools/migration-report/migration-report.utils';
 import {
 	createExpandInstanceActivityTool,
 	createGetInstanceActivityTool,
@@ -156,18 +163,13 @@ interface PendingMcpResponse {
 	createdAt: Date;
 }
 
-export type McpAppsResolution = {
-	enabled: boolean;
-	variant: McpAppsTelemetryVariant;
-};
-
-/** User experience gates and the shared instance activity gate. */
+/** User experience gates and the instance context gate. */
 export type McpFeatureFlags = {
 	credentialDescriptionsEnabled?: boolean;
-	mcpApps: McpAppsResolution;
 	/** Enables context tools, the context resource, and the context instructions. */
 	instanceContextEnabled: boolean;
 	skillsExtensionEnabled?: boolean;
+	preferencesNoteVariant?: string;
 };
 
 type McpAppTelemetryResolution = {
@@ -250,7 +252,7 @@ export class McpService {
 		private readonly credentialsFinderService: CredentialsFinderService,
 		private readonly activeExecutions: ActiveExecutions,
 		private readonly globalConfig: GlobalConfig,
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
 		private readonly workflowRunner: WorkflowRunner,
 		private readonly roleService: RoleService,
 		private readonly projectService: ProjectService,
@@ -260,7 +262,6 @@ export class McpService {
 		private readonly projectRepository: ProjectRepository,
 		private readonly folderFinderService: FolderFinderService,
 		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
-		private readonly executionRepository: ExecutionRepository,
 		private readonly executionService: ExecutionService,
 		private readonly executionListService: ExecutionListService,
 		private readonly dataTableProxyService: DataTableProxyService,
@@ -282,6 +283,8 @@ export class McpService {
 		private readonly mcpConfig: McpConfig,
 		private readonly executionRedactionServiceProxy: ExecutionRedactionServiceProxy,
 		private readonly instanceWriteAccess: InstanceWriteAccessService,
+		private readonly preferencesNoteService: McpPreferencesNoteService,
+		private readonly workflowPublicationStatusService: WorkflowPublicationStatusService,
 	) {}
 
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
@@ -294,31 +297,18 @@ export class McpService {
 	}
 	// EOF Experiment cleanup
 
-	/** Resolves user experience flags and the shared activity gate. */
+	/** Resolves user experience flags. */
 	async resolveFeatureFlags(user: User): Promise<McpFeatureFlags> {
-		const { mcpAppsEnabled } = this.globalConfig.endpoints;
-
-		const [userFlags, instanceFlag] = await Promise.allSettled([
-			this.postHogClient.getFeatureFlags(user),
-			this.postHogClient.getFeatureFlagForInstance(INSTANCE_ACTIVITY_CONTEXT_FLAG),
-		]);
-		const flags = userFlags.status === 'fulfilled' ? userFlags.value : {};
+		const flags = await this.postHogClient.getFeatureFlags(user).catch((): FeatureFlags => ({}));
+		const preferencesNoteFlag = flags[MCP_EMPTY_PREFERENCES_NOTE_FLAG];
 
 		return {
-			credentialDescriptionsEnabled: flags[CREDENTIAL_DESCRIPTIONS_FLAG] === true,
-			mcpApps: this.resolveMcpApps(mcpAppsEnabled, flags),
-			instanceContextEnabled: instanceFlag.status === 'fulfilled' && instanceFlag.value === true,
+			credentialDescriptionsEnabled: true,
+			instanceContextEnabled: true,
 			skillsExtensionEnabled: flags[MCP_SKILLS_EXTENSION_FLAG] === true,
+			preferencesNoteVariant:
+				typeof preferencesNoteFlag === 'string' ? preferencesNoteFlag : 'unassigned',
 		};
-	}
-
-	private resolveMcpApps(envOverride: boolean, flags: FeatureFlags): McpAppsResolution {
-		if (envOverride) return { enabled: true, variant: 'env_override' };
-
-		const raw = flags[MCP_APPS_FLAG];
-		if (raw === MCP_APPS_VARIANT_ENABLED) return { enabled: true, variant: 'variant' };
-		if (raw === MCP_APPS_VARIANT_CONTROL) return { enabled: false, variant: 'control' };
-		return { enabled: false, variant: 'unassigned' };
 	}
 
 	/**
@@ -334,7 +324,7 @@ export class McpService {
 			dataPlaneUrl: '',
 			configUrl: '',
 			instanceId: this.instanceSettings.instanceId,
-			versionCli: N8N_VERSION,
+			versionCli: getN8nVersion(),
 		};
 
 		if (!enabled) return { telemetry: disabledTelemetry };
@@ -349,7 +339,7 @@ export class McpService {
 			dataPlaneUrl: `${instanceBaseUrl}/${restEndpoint}/telemetry/proxy`,
 			configUrl: `${instanceBaseUrl}/${restEndpoint}/telemetry/rudderstack`,
 			instanceId: this.instanceSettings.instanceId,
-			versionCli: N8N_VERSION,
+			versionCli: getN8nVersion(),
 		};
 
 		try {
@@ -379,6 +369,7 @@ export class McpService {
 		user: User,
 		clientInfo?: McpClientInfo,
 		auth?: McpAuthContext,
+		ctx: OperationContext = {},
 	) {
 		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 		const caller = auth?.caller;
@@ -434,6 +425,7 @@ export class McpService {
 						// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore ...auth?.caller after removing apiKeyId from McpCallerAuth.
 						...telemetryCaller,
 						clientName: clientInfo?.name,
+						loginId: loginIdOf(ctx),
 					});
 					return result;
 				} catch (error) {
@@ -446,6 +438,7 @@ export class McpService {
 						// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore ...auth?.caller after removing apiKeyId from McpCallerAuth.
 						...telemetryCaller,
 						clientName: clientInfo?.name,
+						loginId: loginIdOf(ctx),
 					});
 					throw error;
 				}
@@ -484,17 +477,23 @@ export class McpService {
 	 * is neither listed nor callable.
 	 *
 	 * `featureFlags` is the caller's per-request resolution (see
-	 * `resolveFeatureFlags`); this method trusts it and never queries PostHog.
+	 * `resolveFeatureFlags`). This method trusts it for per-user flags and
+	 * reads the instance-level custom MCP servers PostHog flag directly through
+	 * `areCustomMcpServerToolsAvailable`.
 	 *
 	 * The rest of `auth` labels tool-call events: how the request authenticated
 	 * and, for OAuth, which registered client it authenticated as, so usage can
 	 * be attributed per client.
+	 *
+	 * `ctx` is the caller's operation context. Tools that write pass it to the
+	 * services they call, so the audit events name the login the caller used.
 	 */
 	async getServer(
 		user: User,
 		featureFlags: McpFeatureFlags,
 		clientInfo?: McpClientInfo,
 		auth?: McpAuthContext,
+		ctx: OperationContext = {},
 	) {
 		const { McpServer } = await lazyImport<typeof import('@modelcontextprotocol/server')>(
 			async () => await import('@modelcontextprotocol/server'),
@@ -519,10 +518,21 @@ export class McpService {
 		// Same rationale again: a grant that cannot reach the instance-context tools is not told
 		// to start by calling them, and does not get the resource that carries the same data.
 		const contextToolsAllowed = allowedToolNames?.has(GET_INSTANCE_CONTEXT_TOOL_NAME) ?? true;
-		// Gates the sentence only; registration below goes through `registerIfAllowed` like every
-		// other tool. No RBAC check: a user's own preferences need no scope.
+		// Gates the sentence and the preference tools below, which also go through
+		// `registerIfAllowed`. No RBAC check: a user's own preferences need no scope.
+		const preferencesEnabled = areMcpPreferencesAvailable(this.moduleRegistry);
 		const userPreferencesInstructionsEnabled =
-			allowedToolNames?.has(MCP_GET_USER_PREFERENCES_TOOL_NAME) ?? true;
+			preferencesEnabled && (allowedToolNames?.has(MCP_GET_USER_PREFERENCES_TOOL_NAME) ?? true);
+		// The same rationale again: only a caller whose role and grant reach the report is
+		// pointed at it.
+		const migrationReportReadable = canReadMigrationReport(this.moduleRegistry, user);
+		const migrationReportInstructionsEnabled =
+			migrationReportReadable &&
+			(allowedToolNames?.has(MCP_GET_MIGRATION_REPORT_TOOL_NAME) ?? true);
+		const customMcpServersEnabled = await areCustomMcpServerToolsAvailable(this.moduleRegistry);
+		const customMcpServersInstructionsEnabled =
+			customMcpServersEnabled &&
+			(allowedToolNames?.has(MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME) ?? true);
 		const server = new McpServer(
 			{
 				name: 'n8n MCP Server',
@@ -533,21 +543,31 @@ export class McpService {
 					isInstanceContextEnabled:
 						featureFlags.instanceContextEnabled &&
 						this.moduleRegistry.isActive('instance-ai') &&
+						this.globalConfig.activityLog.enabled &&
 						contextToolsAllowed,
 					isBuilderEnabled: builderInstructionsEnabled,
 					isN8nConnectAvailable: n8nConnectAvailable,
 					isAgentsEnabled: agentInstructionsEnabled,
 					isUserPreferencesEnabled: userPreferencesInstructionsEnabled,
+					migrationReportTargetVersion: migrationReportInstructionsEnabled
+						? (MIGRATION_REPORT_TARGET_VERSION ?? undefined)
+						: undefined,
+					isCustomMcpServersEnabled: customMcpServersInstructionsEnabled,
 					credentialDescriptionsEnabled: featureFlags.credentialDescriptionsEnabled === true,
 				}),
 			},
 		);
 
-		const registerTool = this.createToolRegistrar(server, user, clientInfo, auth);
+		const registerTool = this.createToolRegistrar(server, user, clientInfo, auth, ctx);
 		const registerResource = this.createResourceRegistrar(server);
 
 		const registerIfAllowed: RegisterToolFn = (tool) => {
 			if (allowedToolNames && !allowedToolNames.has(tool.name)) return;
+
+			if (FOLDER_FEATURE_TOOLS.has(tool.name) && !this.licenseState.isFoldersLicensed()) {
+				return;
+			}
+
 			registerTool(tool);
 		};
 
@@ -573,16 +593,14 @@ export class McpService {
 
 		const getExecutionTool = createGetExecutionTool(
 			user,
-			this.executionRepository,
+			this.executionService,
 			this.workflowFinderService,
 			this.telemetry,
 			this.executionRedactionServiceProxy,
+			this.executionsConfig.maxDisplaySize,
 		);
 		registerIfAllowed(getExecutionTool);
 
-		// TODO(CAT-4510): the search lists engine v2 executions, but
-		// `get_workflow_execution` above still reads only the control plane, so an
-		// agent cannot fetch a v2 result it just found.
 		const searchExecutionsTool = createSearchExecutionsTool(
 			user,
 			this.executionListService,
@@ -591,6 +609,9 @@ export class McpService {
 		);
 		registerIfAllowed(searchExecutionsTool);
 
+		const publicationStatusService = this.workflowsConfig.useWorkflowPublicationService
+			? this.workflowPublicationStatusService
+			: undefined;
 		const workflowDetailsTool = createWorkflowDetailsTool(
 			user,
 			this.urlService.getWebhookBaseUrl(),
@@ -606,6 +627,7 @@ export class McpService {
 			this.roleService,
 			this.projectService,
 			this.urlService.getTestWebhookBaseUrl(),
+			publicationStatusService,
 		);
 		registerIfAllowed(workflowDetailsTool);
 
@@ -639,6 +661,8 @@ export class McpService {
 			this.workflowService,
 			this.telemetry,
 			this.collaborationService,
+			publicationStatusService,
+			ctx,
 		);
 		registerIfAllowed(publishWorkflowTool);
 
@@ -648,6 +672,7 @@ export class McpService {
 			this.workflowService,
 			this.telemetry,
 			this.collaborationService,
+			ctx,
 		);
 		registerIfAllowed(unpublishWorkflowTool);
 
@@ -689,16 +714,14 @@ export class McpService {
 		registerIfAllowed(listCredentialsTool);
 		if (featureFlags.credentialDescriptionsEnabled === true) {
 			registerIfAllowed(
-				createUpdateCredentialDescriptionTool(user, this.credentialsService, this.telemetry),
+				createUpdateCredentialDescriptionTool(user, this.credentialsService, this.telemetry, ctx),
 			);
 		}
 
 		registerIfAllowed(listN8nGatewayServicesTool);
 
-		if (!this.globalConfig.tags.disabled) {
-			const listTagsTool = createListTagsTool(user, this.tagService, this.telemetry);
-			registerIfAllowed(listTagsTool);
-		}
+		const listTagsTool = createListTagsTool(user, this.tagService, this.telemetry);
+		registerIfAllowed(listTagsTool);
 
 		if (featureFlags.instanceContextEnabled) {
 			// Whether the *token* carries `credential:read`. It narrows a token rather than proving a
@@ -711,7 +734,8 @@ export class McpService {
 
 			// The activity reader belongs to the `instance-ai` module, so it is resolved lazily and
 			// only when that module is active — an instance with the surface off never builds it.
-			if (this.moduleRegistry.isActive('instance-ai')) {
+			// With the activity log off there is nothing to read.
+			if (this.moduleRegistry.isActive('instance-ai') && this.globalConfig.activityLog.enabled) {
 				const { InstanceContextService } = await import(
 					'@/modules/instance-ai/instance-context.service.js'
 				);
@@ -783,13 +807,27 @@ export class McpService {
 				);
 			}
 
-			// Node usage reads the dependency index, which is not part of any module and is always
-			// available, so it is not gated on `instance-ai` the way the activity tools are.
+			// Node usage and dependencies read the dependency index, which is not part of any module
+			// and is always available, so they are not gated on `instance-ai` like the activity tools.
 			const { WorkflowDependencyQueryService } = await import(
 				'@/modules/workflow-index/workflow-dependency-query.service.js'
 			);
+			const workflowDependencyQueryService = Container.get(WorkflowDependencyQueryService);
 			registerIfAllowed(
-				createGetNodeUsageTool(user, Container.get(WorkflowDependencyQueryService), this.telemetry),
+				createGetNodeUsageTool(user, workflowDependencyQueryService, this.telemetry),
+			);
+			registerIfAllowed(
+				createGetDependenciesTool(
+					user,
+					workflowDependencyQueryService,
+					this.workflowFinderService,
+					this.telemetry,
+					{
+						credentialGranted,
+						dataTableGranted: allowedToolNames?.has('search_data_tables') ?? true,
+						agentGranted: allowedToolNames?.has('search_agents') ?? true,
+					},
+				),
 			);
 		}
 
@@ -830,30 +868,56 @@ export class McpService {
 
 		// Not builder-gated: preferences apply to Agents, data tables and folders as well as
 		// workflows, so a caller without the builder still has changes to apply them to.
-		registerIfAllowed(createGetUserPreferencesTool(user, this.aiPreferenceService, this.telemetry));
-		// The write path. Gated by `aiPreference:write` at registration; the service applies the
-		// same rules as the settings area, and `source` is fixed to `mcp` inside the tools.
-		registerIfAllowed(
-			createSaveUserPreferenceTool(
+		if (preferencesEnabled) {
+			registerIfAllowed(
+				createGetUserPreferencesTool(
+					user,
+					this.aiPreferenceService,
+					this.telemetry,
+					this.preferencesNoteService,
+					featureFlags.preferencesNoteVariant,
+				),
+			);
+			// The write path. Gated by `aiPreference:write` at registration; the service applies the
+			// same rules as the settings area, and `source` is fixed to `mcp` inside the tools.
+			registerIfAllowed(
+				createSaveUserPreferenceTool(
+					user,
+					this.aiPreferenceService,
+					this.telemetry,
+					this.urlService,
+					this.logger,
+				),
+			);
+			registerIfAllowed(
+				createUpdateUserPreferenceTool(
+					user,
+					this.aiPreferenceService,
+					this.telemetry,
+					this.urlService,
+					this.logger,
+				),
+			);
+			registerIfAllowed(
+				createUndoUserPreferenceTool(user, this.aiPreferenceService, this.telemetry, this.logger),
+			);
+		}
+
+		// Not builder-gated: reading the report and running its built-in fixes need no builder.
+		// The tools belong to the `breaking-changes` module, so they load only when it serves a report.
+		// update_workflow reports the findings of a saved workflow only to a caller the report
+		// instructions are for: one whose role and grant reach the report.
+		let readMigrationFindings: ReadWorkflowMigrationFindings | undefined;
+		if (migrationReportReadable && MIGRATION_REPORT_TARGET_VERSION) {
+			const { registerMigrationReportTools } = await import('./tools/migration-report/index.js');
+			const reader = registerMigrationReportTools(
+				registerIfAllowed,
 				user,
-				this.aiPreferenceService,
-				this.telemetry,
-				this.urlService,
-				this.logger,
-			),
-		);
-		registerIfAllowed(
-			createUpdateUserPreferenceTool(
-				user,
-				this.aiPreferenceService,
-				this.telemetry,
-				this.urlService,
-				this.logger,
-			),
-		);
-		registerIfAllowed(
-			createUndoUserPreferenceTool(user, this.aiPreferenceService, this.telemetry, this.logger),
-		);
+				MIGRATION_REPORT_TARGET_VERSION,
+				ctx,
+			);
+			if (migrationReportInstructionsEnabled) readMigrationFindings = reader;
+		}
 
 		// Workflow builder tools (enabled via N8N_MCP_BUILDER_ENABLED)
 		if (builderEnabled) {
@@ -861,11 +925,12 @@ export class McpService {
 				server,
 				user,
 				dataTableOps,
-				featureFlags,
 				registerIfAllowed,
 				registerResource,
 				allowedToolNames,
+				readMigrationFindings,
 				clientInfo,
+				ctx,
 			);
 		}
 
@@ -876,6 +941,7 @@ export class McpService {
 				registerResource,
 				user,
 				allowedToolNames,
+				ctx,
 			);
 		}
 
@@ -892,6 +958,13 @@ export class McpService {
 				);
 				Container.get(McpSkillExtensionService).register(server, user);
 			}
+		}
+
+		if (customMcpServersEnabled) {
+			const { McpCustomServerToolsService } = await import(
+				'./tools/mcp-servers/custom-mcp-server-tools.service.js'
+			);
+			Container.get(McpCustomServerToolsService).registerTools(registerIfAllowed, user);
 		}
 
 		return server;
@@ -935,6 +1008,7 @@ export class McpService {
 		user: User,
 		registerIfAllowed: RegisterToolFn,
 		installToolAvailable: boolean,
+		ctx: OperationContext = {},
 	): Promise<void> {
 		if (!installToolAvailable) return;
 
@@ -955,6 +1029,7 @@ export class McpService {
 				Container.get(CommunityPackagesLifecycleService),
 				this.nodeTypes,
 				this.telemetry,
+				ctx,
 			),
 		);
 	}
@@ -963,11 +1038,12 @@ export class McpService {
 		server: McpServer,
 		user: User,
 		dataTableOps: ReturnType<DataTableProxyService['makeDataTableOperationsForUser']>,
-		featureFlags: McpFeatureFlags,
 		registerIfAllowed: RegisterToolFn,
 		registerResource: RegisterResourceFn,
 		allowedToolNames: Set<string> | undefined,
+		readMigrationFindings: ReadWorkflowMigrationFindings | undefined,
 		clientInfo?: McpClientInfo,
+		ctx: OperationContext = {},
 	) {
 		await this.nodeCatalogService.initialize();
 
@@ -1031,6 +1107,7 @@ export class McpService {
 			uninstalledNodeOptions,
 			this.logger,
 			this.postSaveMetrics,
+			ctx,
 		);
 
 		// The preview app only accompanies the create tool, so both are gated
@@ -1038,7 +1115,7 @@ export class McpService {
 		// registrar as every other tool (schema bridging + instrumentation);
 		// only its _meta marks it as backed by the preview app resource.
 		const createToolAllowed = !allowedToolNames || allowedToolNames.has(createTool.name);
-		if (featureFlags.mcpApps.enabled && createToolAllowed) {
+		if (this.globalConfig.endpoints.mcpAppsEnabled && createToolAllowed) {
 			const appTelemetry = this.buildMcpAppTelemetryConfig();
 			registerWorkflowPreviewApp(server, {
 				instanceOrigin: appTelemetry.instanceOrigin,
@@ -1104,6 +1181,7 @@ export class McpService {
 				this.workflowService,
 				this.folderFinderService,
 				this.telemetry,
+				ctx,
 			);
 			registerIfAllowed(moveWorkflowsToFolderTool);
 		}
@@ -1114,6 +1192,7 @@ export class McpService {
 			this.workflowService,
 			this.telemetry,
 			this.collaborationService,
+			ctx,
 		);
 		registerIfAllowed(archiveTool);
 
@@ -1132,9 +1211,13 @@ export class McpService {
 			this.globalConfig,
 			this.errorWorkflowValidationService,
 			this.aiGatewayService,
-			uninstalledNodeOptions,
+			{
+				...uninstalledNodeOptions,
+				readMigrationFindings,
+			},
 			this.logger,
 			this.postSaveMetrics,
+			ctx,
 		);
 		registerIfAllowed(updateTool);
 
@@ -1145,10 +1228,11 @@ export class McpService {
 			this.workflowService,
 			this.telemetry,
 			this.collaborationService,
+			ctx,
 		);
 		registerIfAllowed(restoreVersionTool);
 
-		await this.registerInstallCommunityNodeTool(user, registerIfAllowed, installToolAvailable);
+		await this.registerInstallCommunityNodeTool(user, registerIfAllowed, installToolAvailable, ctx);
 
 		// SDK reference as MCP resource — for clients that support resources.
 		registerResource({
@@ -1189,6 +1273,10 @@ export class McpService {
 	 * Returns a promise that will be resolved when the worker sends the response.
 	 */
 	createPendingResponse(executionId: string): IDeferredPromise<IRun | undefined> {
+		registerMcpServiceResponseHandler((id, runData) => {
+			this.handleWorkerResponse(id, runData);
+		});
+
 		const deferred = createDeferredPromise<IRun | undefined>();
 		this.pendingResponses.set(executionId, {
 			executionId,

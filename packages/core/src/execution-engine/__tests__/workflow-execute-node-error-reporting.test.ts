@@ -13,19 +13,24 @@ import { Container } from '@n8n/di';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import {
 	ApplicationError,
+	NodeApiError,
 	NodeConnectionTypes,
 	NodeOperationError,
-	OperationalError,
-	UnexpectedError,
-	UserError,
 	Workflow,
+	WorkflowConfigurationError,
+	createRunExecutionData,
 } from 'n8n-workflow';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import type {
+	ExecutionError,
+	IExecuteFunctions,
+	INode,
 	INodeType,
 	INodeTypes,
 	IWorkflowExecuteAdditionalData,
 	IWorkflowSettings,
 	IRun,
+	JsonObject,
 } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -94,10 +99,11 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 		error: unknown,
 		additionalDataOverrides: Partial<IWorkflowExecuteAdditionalData> = {},
 		workflowSettings: IWorkflowSettings = {},
+		nodeTypeName = 'n8n-nodes-base.manualTrigger',
 	): Promise<IRun> {
 		const nodeType = mock<INodeType>({
 			description: {
-				name: 'manualTrigger',
+				name: nodeTypeName.split('.').pop() ?? 'manualTrigger',
 				displayName: 'Manual Trigger',
 				defaultVersion: 1,
 				properties: [],
@@ -110,7 +116,7 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 
 		const triggerNode = createNodeData({
 			name: 'ThrowingNode',
-			type: 'n8n-nodes-base.manualTrigger',
+			type: nodeTypeName,
 		});
 		const workflow = new Workflow({
 			id: 'test-error',
@@ -404,5 +410,352 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 		const [, options] = mockErrorReporter.error.mock.calls[0] as [Error, { extra: object }];
 		expect(options.extra).toMatchObject({ executionId: 'exec-42' });
 		expect((options.extra as { executionUrl?: string }).executionUrl).toBeUndefined();
+	});
+
+	describe('Stop and Error node', () => {
+		const payload: JsonObject = { buyer: 'ACME', 'supplier-id': 'S-1', 'svix-id': 'msg_1' };
+		const expectedMessage = `Error: ${JSON.stringify(payload)}`;
+
+		it.each<[string, IWorkflowSettings, 'error' | undefined]>([
+			['without redaction policy (default level)', {}, undefined],
+			['with redactionPolicy all (default level)', { redactionPolicy: 'all' }, undefined],
+			['without redaction policy (error level)', {}, 'error'],
+			['with redactionPolicy all (error level)', { redactionPolicy: 'all' }, 'error'],
+		])(
+			'should not report StopAndError NodeOperationError %s and should preserve the user-facing message',
+			async (_label, workflowSettings, level) => {
+				const stopNode = createNodeData({
+					name: 'ThrowingNode',
+					type: 'n8n-nodes-base.stopAndError',
+				});
+				const stopError = new NodeOperationError(stopNode, expectedMessage, {
+					...(level ? { level } : {}),
+					metadata: payload,
+				});
+
+				const run = await runWorkflowThatThrows(
+					stopError,
+					{},
+					workflowSettings,
+					'n8n-nodes-base.stopAndError',
+				);
+
+				expect(mockErrorReporter.error).not.toHaveBeenCalled();
+				expect(run.status).toBe('error');
+				expect(run.data.resultData.error?.message).toBe(expectedMessage);
+				expect(run.data.resultData.runData.ThrowingNode[0].error?.message).toBe(expectedMessage);
+			},
+		);
+
+		it('should still report a NodeOperationError with level error from an HTTP Request node', async () => {
+			const httpNode = createNodeData({
+				name: 'ThrowingNode',
+				type: 'n8n-nodes-base.httpRequest',
+			});
+			const httpError = new NodeOperationError(httpNode, 'Request failed', { level: 'error' });
+
+			await runWorkflowThatThrows(httpError, {}, {}, 'n8n-nodes-base.httpRequest');
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBe(httpError);
+		});
+
+		it('should still report an UnexpectedError thrown during StopAndError execution', async () => {
+			const unexpectedError = new UnexpectedError('internal engine failure');
+
+			await runWorkflowThatThrows(unexpectedError, {}, {}, 'n8n-nodes-base.stopAndError');
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBe(unexpectedError);
+		});
+	});
+
+	describe('execution cancellation', () => {
+		async function runAndCancelDuringExecution(
+			buildError: (node: INode, reason: Error) => Error,
+		): Promise<IRun> {
+			const nodeStarted = createDeferredPromise<boolean>();
+			const throwingNode = createNodeData({
+				name: 'ThrowingNode',
+				type: 'n8n-nodes-base.httpRequest',
+			});
+
+			const nodeType = mock<INodeType>({
+				description: {
+					name: 'httpRequest',
+					displayName: 'HTTP Request',
+					defaultVersion: 1,
+					properties: [],
+					inputs: [],
+					outputs: [{ type: NodeConnectionTypes.Main }],
+				},
+				execute: vi.fn(async function (this: IExecuteFunctions) {
+					const signal = this.getExecutionCancelSignal();
+					nodeStarted.resolve(true);
+					await new Promise<never>((_resolve, reject) => {
+						const onAbort = () => reject(buildError(throwingNode, signal?.reason as Error));
+						if (signal?.aborted) {
+							onAbort();
+							return;
+						}
+						signal?.addEventListener('abort', onAbort, { once: true });
+					});
+					return [[]];
+				}) as unknown as INodeType['execute'],
+			});
+			mockNodeTypes.getByNameAndVersion.mockReturnValue(nodeType);
+
+			const workflow = new Workflow({
+				id: 'test-cancel',
+				nodes: [throwingNode],
+				connections: {},
+				active: false,
+				nodeTypes: mockNodeTypes,
+			});
+
+			const waitPromise = createDeferredPromise<IRun>();
+			const additionalData = makeAdditionalData(waitPromise);
+			const workflowExecute = new WorkflowExecute(additionalData, 'manual');
+
+			vi.spyOn(
+				workflowExecute as unknown as { checkForWorkflowIssues: () => void },
+				'checkForWorkflowIssues',
+			).mockImplementation(() => {});
+
+			const execution = workflowExecute.run({ workflow, startNode: throwingNode });
+			await nodeStarted.promise;
+			execution.cancel();
+			return await execution;
+		}
+
+		it('should not report a NodeOperationError wrapping the abort DOMException when cancelled', async () => {
+			const run = await runAndCancelDuringExecution(
+				(node, reason) => new NodeOperationError(node, reason, { level: 'error' }),
+			);
+
+			expect(mockErrorReporter.error).not.toHaveBeenCalled();
+			expect(run.data.resultData.error?.message).toBe('This operation was aborted');
+			expect(run.data.resultData.runData.ThrowingNode[0].error?.message).toBe(
+				'This operation was aborted',
+			);
+		});
+
+		it('should not report a raw abort DOMException when cancelled', async () => {
+			const run = await runAndCancelDuringExecution((_node, reason) => reason);
+
+			expect(mockErrorReporter.error).not.toHaveBeenCalled();
+			expect(run.data.resultData.error?.message).toBe('This operation was aborted');
+			expect(run.data.resultData.runData.ThrowingNode[0].error?.message).toBe(
+				'This operation was aborted',
+			);
+		});
+
+		it('should not report an ApplicationError wrapping the abort DOMException when cancelled', async () => {
+			await runAndCancelDuringExecution(
+				(_node, reason) => new ApplicationError('wrapper', { cause: reason }),
+			);
+
+			expect(mockErrorReporter.error).not.toHaveBeenCalled();
+		});
+
+		it.each<[string, (node: INode) => Error]>([
+			[
+				'a NodeOperationError wrapping an ERR_CANCELED error',
+				(node) =>
+					new NodeOperationError(
+						node,
+						Object.assign(new Error('canceled'), { name: 'CanceledError', code: 'ERR_CANCELED' }),
+						{ level: 'error' },
+					),
+			],
+			[
+				'a NodeApiError wrapping a plain ERR_CANCELED errorResponse',
+				(node) =>
+					new NodeApiError(
+						node,
+						{ name: 'CanceledError', code: 'ERR_CANCELED', message: 'canceled' },
+						{ level: 'error' },
+					),
+			],
+		])('should not report %s when cancelled', async (_label, createError) => {
+			await runAndCancelDuringExecution((node) => createError(node));
+
+			expect(mockErrorReporter.error).not.toHaveBeenCalled();
+		});
+
+		it('should still report a cleanup TypeError whose cause is the abort error after cancellation', async () => {
+			await runAndCancelDuringExecution(
+				(_node, reason) =>
+					new TypeError("Cannot read properties of undefined (reading 'close')", {
+						cause: reason,
+					}),
+			);
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBeInstanceOf(Error);
+			expect(reported.name).toBe('TypeError');
+		});
+
+		it('should still report a NodeOperationError wrapping a cleanup TypeError caused by the abort error', async () => {
+			let wrappedError: NodeOperationError | undefined;
+			await runAndCancelDuringExecution((node, reason) => {
+				wrappedError = new NodeOperationError(
+					node,
+					new TypeError('cleanup bug', { cause: reason }),
+					{ level: 'error' },
+				);
+				return wrappedError;
+			});
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBe(wrappedError);
+		});
+
+		it('should still report a NodeApiError with a non-abort errorResponse after cancellation', async () => {
+			let apiError: NodeApiError | undefined;
+			await runAndCancelDuringExecution((node) => {
+				apiError = new NodeApiError(
+					node,
+					{ status: 500, message: 'Internal Server Error' },
+					{ httpCode: '500', level: 'error' },
+				);
+				return apiError;
+			});
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBe(apiError);
+		});
+
+		it('should still report an abort error when the execution was not cancelled', async () => {
+			const httpNode = createNodeData({
+				name: 'ThrowingNode',
+				type: 'n8n-nodes-base.httpRequest',
+			});
+			const abortError = new DOMException('This operation was aborted', 'AbortError');
+			const wrappedError = new NodeOperationError(httpNode, abortError, { level: 'error' });
+
+			await runWorkflowThatThrows(wrappedError, {}, {}, 'n8n-nodes-base.httpRequest');
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBe(wrappedError);
+		});
+	});
+
+	describe('previously failed webhook node (rethrowLastNodeError)', () => {
+		async function runWithPreviousWebhookError(serializedError: ExecutionError): Promise<IRun> {
+			const webhookNodeType = mock<INodeType>({
+				description: {
+					name: 'webhook',
+					displayName: 'Webhook',
+					defaultVersion: 2,
+					properties: [],
+					inputs: [],
+					outputs: [{ type: NodeConnectionTypes.Main }],
+				},
+				webhook: vi.fn(),
+			});
+			mockNodeTypes.getByNameAndVersion.mockReturnValue(webhookNodeType);
+
+			const webhookNode = createNodeData({
+				name: 'Webhook',
+				type: 'n8n-nodes-base.webhook',
+			});
+			const workflow = new Workflow({
+				id: 'test-webhook-error',
+				nodes: [webhookNode],
+				connections: {},
+				active: true,
+				nodeTypes: mockNodeTypes,
+				settings: {},
+			});
+
+			const runExecutionData = createRunExecutionData({
+				executionData: {
+					nodeExecutionStack: [
+						{
+							node: webhookNode,
+							data: { main: [[{ json: {} }]] },
+							source: null,
+						},
+					],
+				},
+				resultData: {
+					runData: {},
+					lastNodeExecuted: webhookNode.name,
+					error: serializedError,
+				},
+			});
+
+			const waitPromise = createDeferredPromise<IRun>();
+			const additionalData = makeAdditionalData(waitPromise);
+			const workflowExecute = new WorkflowExecute(additionalData, 'webhook', runExecutionData);
+
+			vi.spyOn(
+				workflowExecute as unknown as { checkForWorkflowIssues: () => void },
+				'checkForWorkflowIssues',
+			).mockImplementation(() => {});
+
+			await workflowExecute.processRunExecutionData(workflow);
+			return await waitPromise.promise;
+		}
+
+		it('should not report a serialized WorkflowConfigurationError and should preserve its message and description', async () => {
+			const webhookNode = createNodeData({
+				name: 'Webhook',
+				type: 'n8n-nodes-base.webhook',
+			});
+			const configError = new WorkflowConfigurationError(
+				webhookNode,
+				new Error('Unused Respond to Webhook node found in the workflow'),
+				{
+					description:
+						'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
+				},
+			);
+			const serializedError = {
+				...configError,
+				message: configError.message,
+				stack: configError.stack,
+			} as unknown as ExecutionError;
+
+			const run = await runWithPreviousWebhookError(serializedError);
+
+			expect(mockErrorReporter.error).not.toHaveBeenCalled();
+			expect(run.status).toBe('error');
+			expect(run.data.resultData.error?.name).toBe('WorkflowConfigurationError');
+			expect(run.data.resultData.error?.message).toBe(
+				'Unused Respond to Webhook node found in the workflow',
+			);
+			expect(run.data.resultData.error?.description).toBe(
+				'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
+			);
+			expect(run.data.resultData.runData.Webhook[0].error?.message).toBe(
+				'Unused Respond to Webhook node found in the workflow',
+			);
+		});
+
+		it('should still report a serialized genuine 5xx webhook failure to ErrorReporter', async () => {
+			const serverError = new UnexpectedError('internal webhook failure');
+			const serializedError = {
+				...serverError,
+				message: serverError.message,
+				stack: serverError.stack,
+			} as unknown as ExecutionError;
+
+			const run = await runWithPreviousWebhookError(serializedError);
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBeInstanceOf(Error);
+			expect(reported.stack).toContain('workflow-execute-node-error-reporting.test.ts');
+			expect(run.status).toBe('error');
+			expect(run.data.resultData.error?.message).toBe('internal webhook failure');
+		});
 	});
 });

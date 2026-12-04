@@ -8,6 +8,8 @@ import { UnexpectedError, UserError } from '@n8n/errors';
 import { z } from 'zod';
 
 import { ActiveExecutions } from '@/active-executions';
+import { isPolicyCheckFailure } from '@/policy/policy-check-failed.error';
+import { isPolicyRefusal } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
 import { findCliWorkflowStart, isWorkflowIdValid } from '@/utils';
 import { WorkflowRunner } from '@/workflow-runner';
@@ -19,8 +21,11 @@ const flagsSchema = z.object({
 	id: z.string().describe('id of the workflow to execute').optional(),
 	rawOutput: z.boolean().describe('Outputs only JSON data, with no other text').optional(),
 	/**@deprecated */
+	// oxlint-disable-next-line typescript/no-deprecated -- Parse the removed flag so the command can explain how to replace it.
 	file: z.string().describe('DEPRECATED: Please use --id instead').optional(),
 });
+
+const isRefusal = (error: unknown) => isPolicyRefusal(error) || isPolicyCheckFailure(error);
 
 @Command({
 	name: 'execute',
@@ -33,12 +38,22 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 	override needsExpressionEngine = true;
 
-	override needsTaskRunner = true;
+	override needsCodeExecution = true;
 
 	async init() {
 		await super.init();
+
+		if (this.globalConfig.executions.mode === 'queue') {
+			this.logger.warn(
+				'CLI command `execute` does not support queue mode. Falling back to regular mode.',
+			);
+			this.globalConfig.executions.mode = 'regular';
+		}
+
 		await this.initLicense();
 		await this.initPolicyEnforcement();
+		await this.initExecutionLimits();
+		await this.initExecutionLedger();
 		await this.initCommunityPackages();
 		await this.initBinaryDataService();
 		await this.initDataDeduplicationService();
@@ -98,13 +113,6 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		const workflowRunner = Container.get(WorkflowRunner);
 
-		if (this.globalConfig.executions.mode === 'queue') {
-			this.logger.warn(
-				'CLI command `execute` does not support queue mode. Falling back to regular mode.',
-			);
-			this.globalConfig.executions.mode = 'regular';
-		}
-
 		const executionId = await workflowRunner.run(runData);
 
 		Container.get(EventService).emit('workflow-executed', {
@@ -125,15 +133,19 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 		}
 
 		if (data.data.resultData.error) {
-			this.logger.info('Execution was NOT successful. See log message for details.');
-			this.logger.info('Execution error:');
-			this.logger.info('====================================');
-			this.logger.info(JSON.stringify(data, null, 2));
-
 			const { error } = data.data.resultData;
+
+			if (!isRefusal(error)) {
+				this.logger.info('Execution was NOT successful. See log message for details.');
+				this.logger.info('Execution error:');
+				this.logger.info('====================================');
+				this.logger.info(JSON.stringify(data, null, 2));
+			}
+
 			// eslint-disable-next-line @typescript-eslint/only-throw-error
 			throw {
 				...error,
+				message: error.message,
 				stack: error.stack,
 			};
 		}
@@ -145,6 +157,13 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	async catch(error: Error) {
+		if (isPolicyCheckFailure(error)) {
+			this.logger.error(
+				`Correlation IDs of the failed policy checks: ${error.meta.correlationIds.join(', ')}`,
+			);
+		}
+		if (isRefusal(error)) return;
+
 		this.logger.error('Error executing workflow. See log messages for details.');
 		this.logger.error('\nExecution error:');
 		this.logger.info('====================================');

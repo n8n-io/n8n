@@ -17,10 +17,14 @@ import type { McpClientConnectedPeriod, McpClientTypeFilter } from '@n8n/api-typ
 import { getMcpClientType, MCP_CLIENT_TYPE_FILTER_BUCKETS } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, UrlService } from '@n8n/backend-services';
-import { ProtectedResourceRegistry, type ProtectedResource } from '@n8n/backend-services/auth';
+import {
+	ProtectedResourceRegistry,
+	type ProtectedResource,
+	advertisedScopesOf,
+} from '@n8n/backend-services/auth';
 import { GlobalConfig } from '@n8n/config';
-import { INSTANCE_MCP_RESOURCE_ID } from '@n8n/constants';
-import { accountSummary, isPerson, type User } from '@n8n/db';
+import { INSTANCE_MCP_RESOURCE_ID, Time } from '@n8n/constants';
+import { accountSummary, isPerson, type OperationContext, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { hasGlobalScope } from '@n8n/permissions';
 import type { Response } from 'express';
@@ -34,7 +38,11 @@ import { OAuthClientRepository } from './database/repositories/oauth-client.repo
 import { UserConsentRepository } from './database/repositories/oauth-user-consent.repository';
 import { OAuthAuthorizationCodeService } from './oauth-authorization-code.service';
 import { OAuthConsentService } from './oauth-consent.service';
-import { OAuthSessionPayload, OAuthSessionService } from './oauth-session.service';
+import {
+	OAUTH_SESSION_EXPIRY_MS,
+	OAuthSessionPayload,
+	OAuthSessionService,
+} from './oauth-session.service';
 import { OAuthGrantService } from './oauth-grant.service';
 import { OAuthTokenService } from './oauth-token.service';
 import { OAuthClientLimitReachedError } from './oauth.errors';
@@ -93,7 +101,7 @@ export type ConnectedOAuthClientOwner = {
 /** A client the user has consented to, enriched with the grant details of the consent. */
 export type ConnectedOAuthClient = Omit<
 	OAuthClient,
-	'clientSecret' | 'clientSecretExpiresAt' | 'setUpdateDate'
+	'clientSecret' | 'clientSecretExpiresAt' | 'serviceAccountId' | 'credentials' | 'setUpdateDate'
 > & {
 	grantedAt: number;
 	scopes: string[];
@@ -139,6 +147,14 @@ function sortOwners(owners: ConnectedOAuthClientOwner[]): ConnectedOAuthClientOw
 const MAX_REDIRECT_URI_LENGTH = 2048;
 
 /**
+ * How long a registered client may wait for its first consent before the
+ * client limit can reclaim its slot. A sign-in must reach consent within one
+ * session, which starts at /authorize, shortly after registration. The margin
+ * covers that gap.
+ */
+const UNCONSENTED_CLIENT_GRACE_MS = OAUTH_SESSION_EXPIRY_MS + 5 * Time.minutes.toMilliseconds;
+
+/**
  * OAuth 2.1 server implementation shared by all registered protected resources.
  * Implements MCP SDK OAuthServerProvider interface for client registration, authorization, and token management
  */
@@ -179,7 +195,7 @@ export class OAuthServerService implements OAuthServerProvider {
 				// Some clients echo back the `scope` they saw on registration and
 				// reject responses that include `scope: ''`. Omit the field
 				// entirely when no scopes are advertised.
-				const supportedScopes = this.resourceRegistry.getAllScopes();
+				const supportedScopes = await this.resourceRegistry.getAllAdvertisedScopes();
 
 				return {
 					client_id: client.id,
@@ -223,20 +239,60 @@ export class OAuthServerService implements OAuthServerProvider {
 		};
 	}
 
-	/** Returns true when the instance is already at or above the registered-client cap. */
-	async isClientLimitReached(): Promise<boolean> {
-		const clientCount = await this.oauthClientRepository.countRegistered({});
-		return clientCount >= this.globalConfig.endpoints.mcpMaxRegisteredClients;
+	/**
+	 * Returns true when one more client fits under the registered-client cap.
+	 * At the cap, it first deletes the clients that never received a consent
+	 * within the grace period, then counts again.
+	 */
+	async hasRoomForNewClient(): Promise<boolean> {
+		const limit = this.globalConfig.endpoints.mcpMaxRegisteredClients;
+		if ((await this.oauthClientRepository.countRegistered({})) < limit) {
+			return true;
+		}
+
+		let deleted: number;
+		try {
+			deleted = await this.oauthClientRepository.deleteUnconsentedCreatedBefore(
+				this.unconsentedClientCutoff(),
+				{},
+			);
+		} catch (error) {
+			// Reject as at the cap, rather than fail the registration request.
+			this.logger.error('Failed to delete OAuth clients that never received consent', { error });
+			return false;
+		}
+
+		if (deleted > 0) {
+			this.logger.info('Deleted OAuth clients that never received consent to free client slots', {
+				deleted,
+				limit,
+			});
+		}
+
+		// Count again even if this call deleted nothing: a concurrent request may have freed slots.
+		return (await this.oauthClientRepository.countRegistered({})) < limit;
 	}
 
+	/**
+	 * The count leaves out the clients that the next registration would delete,
+	 * so `atCapacity` is true only when a registration would be rejected.
+	 */
 	async getInstanceClientStats(): Promise<{
 		count: number;
 		limit: number;
 		atCapacity: boolean;
 	}> {
-		const count = await this.oauthClientRepository.countRegistered({});
+		const count = await this.oauthClientRepository.countRegisteredInUse(
+			this.unconsentedClientCutoff(),
+			{},
+		);
 		const limit = this.globalConfig.endpoints.mcpMaxRegisteredClients;
 		return { count, limit, atCapacity: count >= limit };
+	}
+
+	/** Clients without a consent that were created before this time can be deleted. */
+	private unconsentedClientCutoff(): Date {
+		return new Date(Date.now() - UNCONSENTED_CLIENT_GRACE_MS);
 	}
 
 	/**
@@ -469,7 +525,7 @@ export class OAuthServerService implements OAuthServerProvider {
 
 			// Unknown requested scopes (e.g. `openid`) are dropped rather than
 			// rejected — the user picks the effective scopes on the consent screen.
-			const supportedScopes = targetResource?.scopes ?? [];
+			const supportedScopes = targetResource ? await advertisedScopesOf(targetResource) : [];
 			const requestedScopes = params.scopes?.filter((scope) => supportedScopes.includes(scope));
 
 			const sessionPayload: OAuthSessionPayload = {
@@ -728,6 +784,11 @@ export class OAuthServerService implements OAuthServerProvider {
 		});
 	}
 
+	async revokeVirtualClients(clientIds: string[], ctx: OperationContext): Promise<void> {
+		const removed = await this.oauthClientRepository.removeVirtualClients(clientIds, ctx);
+		if (removed > 0) this.logger.debug('Revoked virtual OAuth clients', { clientIds, removed });
+	}
+
 	/**
 	 * Get OAuth clients users have consented to (excluding sensitive data),
 	 * together with the grant details of each consent. `ownership: 'all'`
@@ -781,7 +842,9 @@ export class OAuthServerService implements OAuthServerProvider {
 					});
 
 		const clients: ConnectedOAuthClient[] = consents.map((consent) => {
-			const { clientSecret, clientSecretExpiresAt, ...sanitizedClient } = consent.client;
+			// The owner column serves service accounts only; the listing keeps its shape.
+			const { clientSecret, clientSecretExpiresAt, serviceAccountId, ...sanitizedClient } =
+				consent.client;
 			return {
 				...sanitizedClient,
 				// bigint columns come back as strings on Postgres

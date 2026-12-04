@@ -10,7 +10,7 @@ import { waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 
 import PromotionReviewDetail from './PromotionReviewDetail.vue';
-import { approvePromotionReview } from './promotionReviews.api';
+import { approvePromotionReview, closePromotionReview } from './promotionReviews.api';
 
 vi.mock('./promotionReviews.api');
 vi.mock('@n8n/composables/useToast', () => ({ useToast: vi.fn() }));
@@ -35,6 +35,8 @@ const item = (props: Partial<InboxPromotionReviewItem> = {}): InboxPromotionRevi
 	hasConflicts: false,
 	createdAt: '2026-01-01T00:00:00.000Z',
 	updatedAt: '2026-01-01T00:00:00.000Z',
+	viewerApproval: 'allowed',
+	viewerCanClose: true,
 	...props,
 });
 
@@ -45,11 +47,14 @@ const onItemChange = vi.fn();
 
 /** What the Changes tab reports. The editor renders it, so the test uses a stub. */
 let shownChanges: PromotionChangesState;
+/** Reports a new state from the mounted Changes tab, as a reload of the changes does. */
+let reportChanges: (state: PromotionChangesState) => void;
 const ChangesStub = defineComponent({
 	props: { reviewId: { type: String, required: true } },
 	emits: ['state'],
 	mounted() {
-		this.$emit('state', shownChanges);
+		reportChanges = (state) => this.$emit('state', state);
+		reportChanges(shownChanges);
 	},
 	template: '<div data-test-id="promotion-changes-stub">{{ reviewId }}</div>',
 });
@@ -167,6 +172,11 @@ it.each([
 		{ headCommitSha: null },
 		"GitLab didn't report the latest commit of this merge request. Reload the Inbox and try again.",
 	],
+	[
+		'the viewer made a promotion run in the review',
+		{ viewerApproval: 'madeRun' as const },
+		'You made a promotion run in this review, so another approver must approve it.',
+	],
 ])('disables approve with the reason when %s', (_case, props, reason) => {
 	const { getByTestId } = renderComponent({ props: { item: item(props), onItemChange } });
 
@@ -257,5 +267,226 @@ it('reloads the changes when GitLab reports new commits, then approves the new h
 
 	expect(approvePromotionReview).toHaveBeenCalledWith(expect.anything(), 'rev-1', {
 		headCommitSha: newHead,
+	});
+});
+
+describe('close', () => {
+	const closeInDialog = async ({ getByRole, getByTestId }: ReturnType<typeof renderComponent>) => {
+		await userEvent.click(getByTestId('inbox-promotion-review-close'));
+		await userEvent.click(
+			within(getByRole('dialog')).getByRole('button', { name: 'Close review' }),
+		);
+	};
+
+	it.each([
+		['the requester', { viewerApproval: 'notAllowed' as const, viewerCanClose: true }],
+		['a reader', { viewerApproval: 'notAllowed' as const, viewerCanClose: false }],
+	])('shows %s only the actions that the server allows', (_viewer, viewer) => {
+		const { queryByTestId } = renderComponent({ props: { item: item(viewer), onItemChange } });
+
+		expect(queryByTestId('inbox-promotion-review-approve')).not.toBeInTheDocument();
+		expect(queryByTestId('inbox-promotion-review-approve-reason')).not.toBeInTheDocument();
+		expect(!!queryByTestId('inbox-promotion-review-close')).toBe(viewer.viewerCanClose);
+	});
+
+	it('hides Close on a review that already ended', () => {
+		const { queryByTestId } = renderComponent({
+			props: { item: item({ state: 'closed', reviewState: 'closed' }), onItemChange },
+		});
+
+		expect(queryByTestId('inbox-promotion-review-close')).not.toBeInTheDocument();
+	});
+
+	it('warns that the merge request stays open on GitLab, and closes nothing on Cancel', async () => {
+		const { getByRole, getByTestId } = renderComponent({ props: { item: item(), onItemChange } });
+
+		await userEvent.click(getByTestId('inbox-promotion-review-close'));
+		const dialog = within(getByRole('dialog'));
+		expect(dialog.getByTestId('inbox-promotion-review-close-title')).toHaveTextContent(
+			"Close 'Promote the thing'?",
+		);
+		expect(
+			dialog.getByText(
+				/This closes the review in n8n and can't be undone\. The merge request stays open on GitLab\./,
+			),
+		).toBeInTheDocument();
+		await userEvent.click(within(getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+		expect(closePromotionReview).not.toHaveBeenCalled();
+	});
+
+	it('asks about the promotion review in general when the review has no title', async () => {
+		const { getByRole, getByTestId } = renderComponent({
+			props: { item: item({ title: null }), onItemChange },
+		});
+
+		await userEvent.click(getByTestId('inbox-promotion-review-close'));
+
+		expect(
+			within(getByRole('dialog')).getByTestId('inbox-promotion-review-close-title'),
+		).toHaveTextContent('Close this promotion review?');
+	});
+
+	it('closes the review the user confirmed, even after the selected row changes', async () => {
+		vi.mocked(closePromotionReview).mockResolvedValue(
+			item({ state: 'closed', reviewState: 'closed' }),
+		);
+		const { getByRole, getByTestId, rerender } = renderComponent({
+			props: { item: item(), onItemChange },
+		});
+
+		await userEvent.click(getByTestId('inbox-promotion-review-close'));
+		await rerender({ item: item({ id: 'rev-2' }), onItemChange });
+		await userEvent.click(
+			within(getByRole('dialog')).getByRole('button', { name: 'Close review' }),
+		);
+
+		expect(closePromotionReview).toHaveBeenCalledWith(expect.anything(), 'rev-1');
+	});
+
+	it('closes the review and reports the new state', async () => {
+		vi.mocked(closePromotionReview).mockResolvedValue(
+			item({ state: 'closed', reviewState: 'closed', updatedAt: '2026-02-01T00:00:00.000Z' }),
+		);
+		const rendered = renderComponent({ props: { item: item(), onItemChange } });
+
+		await closeInDialog(rendered);
+
+		expect(closePromotionReview).toHaveBeenCalledWith(expect.anything(), 'rev-1');
+		await waitFor(() =>
+			expect(onItemChange).toHaveBeenCalledWith({
+				type: 'promotion_review',
+				id: 'rev-1',
+				state: 'closed',
+				updatedAt: '2026-02-01T00:00:00.000Z',
+			}),
+		);
+	});
+
+	it('shows the error and reloads the list when the close fails', async () => {
+		const error = new Error('GitLab did not answer. Try again.');
+		vi.mocked(closePromotionReview).mockRejectedValue(error);
+		const rendered = renderComponent({ props: { item: item(), onItemChange } });
+
+		await closeInDialog(rendered);
+
+		await waitFor(() => expect(showError).toHaveBeenCalledWith(error, "Couldn't close review"));
+		expect(onItemChange).toHaveBeenCalledWith({ type: 'promotion_review', id: 'rev-1' });
+	});
+
+	it.each([
+		['changes are requested', { reviewState: 'changes_requested' as const }],
+		['the merge request has conflicts', { hasConflicts: true }],
+		['GitLab is unreachable', { remoteError: 'unreachable' as const }],
+		['GitLab cannot find the merge request', { remoteError: 'not_found' as const }],
+		['the GitLab settings fail', { remoteError: 'auth' as const }],
+	])('keeps Close enabled when %s', async (_case, props) => {
+		const { getByTestId } = renderComponent({ props: { item: item(props), onItemChange } });
+
+		await waitFor(() => expect(getByTestId('inbox-promotion-review-close')).toBeEnabled());
+	});
+
+	it('enables Close at once on a review without an environment, which has no Changes tab', () => {
+		const { getByTestId } = renderComponent({
+			props: { item: item({ remoteError: 'no_connection' }), onItemChange },
+		});
+
+		expect(getByTestId('inbox-promotion-review-close')).toBeEnabled();
+	});
+
+	it('disables Close while the changes load', () => {
+		shownChanges = { status: 'loading' };
+		const { getByTestId } = renderComponent({ props: { item: item(), onItemChange } });
+
+		expect(getByTestId('inbox-promotion-review-close')).toBeDisabled();
+	});
+});
+
+describe('issues tab', () => {
+	const IssuesStub = defineComponent({
+		props: { reviewId: { type: String, required: true } },
+		template: '<div data-test-id="promotion-issues-stub">{{ reviewId }}</div>',
+	});
+
+	beforeEach(() => {
+		componentRegistry.register('promotion-issues', IssuesStub);
+		onTestFinished(() => componentRegistry.unregister('promotion-issues'));
+	});
+
+	it.each([
+		['reports no issue count', { status: 'ready', headCommitSha } as const],
+		['has no issues', { status: 'ready', headCommitSha, issueCount: 0 } as const],
+	])('shows no Issues tab when the review %s', async (_case, state) => {
+		shownChanges = state;
+		const { getByTestId, queryByRole, queryByTestId } = renderComponent({
+			props: { item: item(), onItemChange },
+		});
+
+		await waitFor(() => expect(getByTestId('promotion-changes-stub')).toBeVisible());
+
+		expect(queryByRole('tab', { name: /Issues/ })).not.toBeInTheDocument();
+		expect(queryByTestId('promotion-issues-stub')).not.toBeInTheDocument();
+	});
+
+	it('shows the Issues tab with its count, and opens the issues of the review', async () => {
+		shownChanges = { status: 'ready', headCommitSha, issueCount: 3 };
+		const { findByRole, getByRole, getByTestId, queryByTestId } = renderComponent({
+			props: { item: item(), onItemChange },
+		});
+
+		const tab = await findByRole('tab', { name: /Issues/ });
+		expect(tab).toHaveTextContent(/^Issues\s*3$/);
+		expect(queryByTestId('promotion-issues-stub')).not.toBeInTheDocument();
+
+		await userEvent.click(tab);
+
+		expect(getByTestId('promotion-issues-stub')).toHaveTextContent('rev-1');
+		// The changes stay mounted, so Approve keeps the head that the reviewer saw.
+		expect(getByTestId('promotion-changes-stub')).toBeInTheDocument();
+		expect(getByTestId('promotion-changes-stub')).not.toBeVisible();
+		expect(getByRole('button', { name: 'Approve and merge' })).toBeEnabled();
+	});
+
+	it('goes back to the changes when the user selects another review', async () => {
+		shownChanges = { status: 'ready', headCommitSha, issueCount: 3 };
+		const { findByRole, getByTestId, queryByTestId, rerender } = renderComponent({
+			props: { item: item(), onItemChange },
+		});
+		await userEvent.click(await findByRole('tab', { name: /Issues/ }));
+		expect(getByTestId('promotion-issues-stub')).toBeInTheDocument();
+
+		await rerender({ item: item({ id: 'rev-2' }), onItemChange });
+
+		// The issues belong to the first review. The other review reports its own count later.
+		expect(queryByTestId('promotion-issues-stub')).not.toBeInTheDocument();
+		expect(getByTestId('promotion-changes-stub')).toBeVisible();
+	});
+
+	it('goes back to the changes when no issue is left while the Issues tab is open', async () => {
+		shownChanges = { status: 'ready', headCommitSha, issueCount: 2 };
+		const { findByRole, getByTestId, queryByRole, queryByTestId } = renderComponent({
+			props: { item: item(), onItemChange },
+		});
+		await userEvent.click(await findByRole('tab', { name: /Issues/ }));
+		expect(getByTestId('promotion-issues-stub')).toBeInTheDocument();
+		expect(getByTestId('promotion-changes-stub')).not.toBeVisible();
+
+		reportChanges({ status: 'ready', headCommitSha });
+
+		await waitFor(() => expect(queryByRole('tab', { name: /Issues/ })).not.toBeInTheDocument());
+		expect(queryByTestId('promotion-issues-stub')).not.toBeInTheDocument();
+		expect(getByTestId('promotion-changes-stub')).toBeVisible();
+	});
+
+	it('shows no Issues tab when the editor provides no issues view', async () => {
+		componentRegistry.unregister('promotion-issues');
+		shownChanges = { status: 'ready', headCommitSha, issueCount: 3 };
+		const { getByTestId, queryByRole } = renderComponent({
+			props: { item: item(), onItemChange },
+		});
+
+		await waitFor(() => expect(getByTestId('promotion-changes-stub')).toBeVisible());
+
+		expect(queryByRole('tab', { name: /Issues/ })).not.toBeInTheDocument();
 	});
 });

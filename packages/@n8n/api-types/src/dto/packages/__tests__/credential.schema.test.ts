@@ -1,3 +1,4 @@
+import { CREDENTIAL_DESCRIPTION_MAX_LENGTH } from '../../../schemas/credential-description.schema';
 import { serializedCredentialSchema } from '../credential.schema';
 
 describe('serializedCredentialSchema', () => {
@@ -5,6 +6,29 @@ describe('serializedCredentialSchema', () => {
 		const credential = { id: 'cred-1', name: 'GitHub', type: 'githubApi' };
 
 		expect(() => serializedCredentialSchema.parse(credential)).not.toThrow();
+	});
+
+	it.each(['Prod key', null, undefined])('accepts the description %s', (description) => {
+		const credential = { id: 'cred-1', name: 'GitHub', type: 'githubApi', description };
+
+		expect(() => serializedCredentialSchema.parse(credential)).not.toThrow();
+	});
+
+	it('rejects a description over the length limit', () => {
+		const credential = {
+			id: 'cred-1',
+			name: 'GitHub',
+			type: 'githubApi',
+			description: 'x'.repeat(CREDENTIAL_DESCRIPTION_MAX_LENGTH + 1),
+		};
+
+		expect(() => serializedCredentialSchema.parse(credential)).toThrow();
+	});
+
+	it('rejects a description that is not a string', () => {
+		const credential = { id: 'cred-1', name: 'GitHub', type: 'githubApi', description: 5 };
+
+		expect(() => serializedCredentialSchema.parse(credential)).toThrow();
 	});
 
 	it('accepts nested expression data', () => {
@@ -39,13 +63,20 @@ describe('serializedCredentialSchema', () => {
 		expect(() => serializedCredentialSchema.parse(credential)).not.toThrow();
 	});
 
-	it('rejects a number value in data', () => {
+	it('accepts a number value and the omitted field names', () => {
 		const credential = {
 			id: 'cred-1',
 			name: 'Postgres',
 			type: 'postgres',
 			data: { port: 5432 },
+			omittedFields: ['host', 'password'],
 		};
+
+		expect(serializedCredentialSchema.parse(credential)).toEqual(credential);
+	});
+
+	it.each([Number.NaN, Number.POSITIVE_INFINITY])('rejects the number %s in data', (port) => {
+		const credential = { id: 'cred-1', name: 'Postgres', type: 'postgres', data: { port } };
 
 		expect(() => serializedCredentialSchema.parse(credential)).toThrow();
 	});

@@ -4,8 +4,9 @@ import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
+import { createAgent } from '@test-integration/db/agents';
+
 import { AgentChatAttachment } from '@/modules/agents/entities/agent-chat-attachment.entity';
-import { Agent } from '@/modules/agents/entities/agent.entity';
 import { AgentChatAttachmentRepository } from '@/modules/agents/repositories/agent-chat-attachment.repository';
 
 describe('AgentChatAttachmentRepository', () => {
@@ -23,7 +24,7 @@ describe('AgentChatAttachmentRepository', () => {
 		transactionRunner = Container.get(TransactionRunner);
 		projectId = (await createTeamProject()).id;
 		agentId = (
-			await Container.get(DataSource).getRepository(Agent).save({
+			await createAgent({
 				id: randomUUID(),
 				name: 'Attachment agent',
 				projectId,
@@ -99,10 +100,17 @@ describe('AgentChatAttachmentRepository', () => {
 				expect(
 					await repository.findByIdForSystemAgent(
 						original.id,
-						{ agentId, resourceId: 'resource-1', source: 'chat' },
+						{ agentId, resourceId: 'resource-1', sources: ['system_chat', 'chat'] },
 						ctx,
 					),
 				).toEqual(changed);
+				expect(
+					await repository.findByIdForSystemAgent(
+						original.id,
+						{ agentId, resourceId: 'resource-1', sources: ['system_chat', 'sandbox'] },
+						ctx,
+					),
+				).toBeNull();
 				expect(await repository.findByThread(original.threadId, { projectId }, ctx)).toEqual([
 					changed,
 				]);
@@ -123,6 +131,133 @@ describe('AgentChatAttachmentRepository', () => {
 		).rejects.toBe(rollback);
 
 		expect(await table.findOneByOrFail({ id: original.id })).toEqual(original);
+	});
+
+	it('lists the files of a system thread for one resource and its sources, newest first', async () => {
+		const save = async (
+			overrides: Partial<ReturnType<typeof attachmentParams>>,
+			createdAt: Date,
+		) => {
+			const saved = await repository.saveInboundAttachment(
+				{ ...attachmentParams(), source: 'system_chat', ...overrides },
+				{},
+			);
+			await table.update(saved.id, { createdAt });
+			return saved.id;
+		};
+		const upload = await save({ fileName: 'upload.txt' }, new Date('2026-01-01T00:00:00.000Z'));
+		const output = await save(
+			{ fileName: 'report.csv', source: 'sandbox' },
+			new Date('2026-01-02T00:00:00.000Z'),
+		);
+		await save({ fileName: 'other-user.txt', resourceId: 'resource-2' }, new Date());
+		await save({ fileName: 'other-thread.txt', threadId: 'thread-2' }, new Date());
+		await save({ fileName: 'preview.txt', source: 'chat' }, new Date());
+
+		const files = await repository.findInSystemThreadNewestFirst(
+			'thread-1',
+			{ agentId, resourceId: 'resource-1', sources: ['system_chat', 'sandbox'] },
+			{},
+		);
+
+		expect(files.map(({ id }) => id)).toEqual([output, upload]);
+	});
+
+	it('finds the newest file of a system thread by its stored bytes, only in its scope', async () => {
+		const save = async (
+			overrides: Partial<ReturnType<typeof attachmentParams>>,
+			createdAt: Date,
+		) => {
+			const saved = await repository.saveInboundAttachment(
+				{
+					...attachmentParams(),
+					source: 'system_chat',
+					binaryDataId: 'filesystem-v2:shared',
+					...overrides,
+				},
+				{},
+			);
+			await table.update(saved.id, { createdAt });
+			return saved.id;
+		};
+		await save({ fileName: 'older.png' }, new Date('2026-01-01T00:00:00.000Z'));
+		const newer = await save(
+			{ fileName: 'newer.png', source: 'tool' },
+			new Date('2026-01-02T00:00:00.000Z'),
+		);
+		const scope = { agentId, resourceId: 'resource-1', sources: ['system_chat', 'tool'] };
+
+		expect(
+			(
+				await repository.findInSystemThreadByBinaryDataId(
+					'thread-1',
+					'filesystem-v2:shared',
+					scope,
+					{},
+				)
+			)?.id,
+		).toBe(newer);
+		// Another thread, another user, a source out of scope, or other bytes find nothing.
+		expect(
+			await repository.findInSystemThreadByBinaryDataId(
+				'thread-2',
+				'filesystem-v2:shared',
+				scope,
+				{},
+			),
+		).toBeNull();
+		expect(
+			await repository.findInSystemThreadByBinaryDataId(
+				'thread-1',
+				'filesystem-v2:shared',
+				{ ...scope, resourceId: 'resource-2' },
+				{},
+			),
+		).toBeNull();
+		expect(
+			await repository.findInSystemThreadByBinaryDataId(
+				'thread-1',
+				'filesystem-v2:shared',
+				{ ...scope, sources: ['sandbox'] },
+				{},
+			),
+		).toBeNull();
+		expect(
+			await repository.findInSystemThreadByBinaryDataId(
+				'thread-1',
+				'filesystem-v2:other',
+				scope,
+				{},
+			),
+		).toBeNull();
+	});
+
+	it('breaks a createdAt tie by id when it finds a system thread file by its stored bytes', async () => {
+		const createdAt = new Date('2026-01-03T00:00:00.000Z');
+		const ids: string[] = [];
+		for (const fileName of ['a.png', 'b.png', 'c.png']) {
+			const saved = await repository.saveInboundAttachment(
+				{
+					...attachmentParams(),
+					fileName,
+					source: 'system_chat',
+					binaryDataId: 'filesystem-v2:tie',
+				},
+				{},
+			);
+			await table.update(saved.id, { createdAt });
+			ids.push(saved.id);
+		}
+		const scope = { agentId, resourceId: 'resource-1', sources: ['system_chat'] };
+
+		const found = await repository.findInSystemThreadByBinaryDataId(
+			'thread-1',
+			'filesystem-v2:tie',
+			scope,
+			{},
+		);
+
+		expect(found?.id).toBe([...ids].sort().at(-1));
 	});
 
 	it('returns null for a missing row and accepts deletion of a missing ID', async () => {

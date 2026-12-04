@@ -8,7 +8,8 @@ import TemplatesView from '@/features/workflows/templates/views/TemplatesView.vu
 import { VIEWS } from '@/app/constants';
 import { useI18n } from '@n8n/i18n';
 
-import { N8nButton, N8nHeading, N8nLink, N8nLoading, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nHeading, N8nLink, N8nTooltip } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 // Store
 const setupTemplateStore = useSetupTemplateStore();
 const i18n = useI18n();
@@ -138,9 +139,13 @@ onMounted(async () => {
 
 					<N8nTooltip
 						v-if="isReady"
+						as-child
 						:content="i18n.baseText('templateSetup.continue.button.fillRemaining')"
 						:disabled="setupTemplateStore.numFilledCredentials > 0"
 					>
+						<template #content>{{
+							i18n.baseText('templateSetup.continue.button.fillRemaining')
+						}}</template>
 						<N8nButton
 							size="large"
 							:label="i18n.baseText('templateSetup.continue.button')"
@@ -148,6 +153,9 @@ onMounted(async () => {
 								setupTemplateStore.isSaving || setupTemplateStore.numFilledCredentials === 0
 							"
 							data-test-id="continue-button"
+							:focusable-when-disabled="
+								setupTemplateStore.numFilledCredentials === 0 && !setupTemplateStore.isSaving
+							"
 							@click="setupTemplateStore.createWorkflow({ router })"
 						/>
 					</N8nTooltip>

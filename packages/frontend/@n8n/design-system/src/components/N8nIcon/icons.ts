@@ -66,6 +66,7 @@ import WorkflowFilled12 from './custom/brand/workflow--solid-12.svg';
 import XCircleFilled from './custom/brand/x-circle--solid-16.svg';
 import { nodeIconNames, type NodeIconName } from './node-icon-names';
 import {
+	AppWindow as BrandAppWindow,
 	Archive as BrandArchive,
 	ArchiveArrowDown as BrandArchiveArrowDown,
 	ArchiveArrowUp as BrandArchiveArrowUp,
@@ -167,6 +168,8 @@ import {
 	CurrencyDollar as BrandCurrencyDollar,
 	CursorText as BrandCursorText,
 	Database as BrandDatabase,
+	DeviceMobile as BrandDeviceMobile,
+	DeviceTablet as BrandDeviceTablet,
 	DotsVerticalCircle as BrandDotsVerticalCircle,
 	Ellipsis as BrandEllipsis,
 	Ellipsis12 as BrandEllipsis12,
@@ -254,6 +257,8 @@ import {
 	Mic as BrandMic,
 	Minimize2 as BrandMinimize2,
 	Minus as BrandMinus,
+	Monitor as BrandMonitor,
+	Moon as BrandMoon,
 	MousePointer as BrandMousePointer,
 	N8nAssistant as BrandN8nAssistant,
 	N8nAssistantCircle as BrandN8nAssistantCircle,
@@ -379,13 +384,13 @@ import IconLucideLifeBuoy from '~icons/lucide/life-buoy';
 import IconLucideListOrdered from '~icons/lucide/list-ordered';
 import IconLucideLoaderCircle from '~icons/lucide/loader-circle';
 import IconLucideLoader2 from '~icons/lucide/loader2';
+import IconLucideMessageCircleOff from '~icons/lucide/message-circle-off';
 import IconLucideMilestone from '~icons/lucide/milestone';
-import IconLucideMonitor from '~icons/lucide/monitor';
-import IconLucideMoon from '~icons/lucide/moon';
 import IconLucideNetwork from '~icons/lucide/network';
 import IconLucideNotebookPen from '~icons/lucide/notebook-pen';
 import IconLucidePanelLeftClose from '~icons/lucide/panel-left-close';
 import IconLucidePause from '~icons/lucide/pause';
+import IconLucidePinOff from '~icons/lucide/pin-off';
 import IconLucidePictureInPicture2 from '~icons/lucide/picture-in-picture-2';
 import IconLucidePlugZap from '~icons/lucide/plug-zap';
 import IconLucidePocketKnife from '~icons/lucide/pocket-knife';
@@ -726,6 +731,7 @@ export const updatedIconSet = {
 	squares: BrandSquares,
 
 	// brand icons from n8n-icons.vercel.app, registered under their site names
+	'app-window': BrandAppWindow,
 	'archive-arrow-down': BrandArchiveArrowDown,
 	'archive-arrow-up': BrandArchiveArrowUp,
 	'arrow-block-left': BrandArrowBlockLeft,
@@ -765,6 +771,8 @@ export const updatedIconSet = {
 	'cloud-arrow-down': BrandCloudArrowDown,
 	'currency-dollar': BrandCurrencyDollar,
 	'cursor-text': BrandCursorText,
+	'device-mobile': BrandDeviceMobile,
+	'device-tablet': BrandDeviceTablet,
 	'dots-vertical-circle': BrandDotsVerticalCircle,
 	flag: BrandFlag,
 	'flag-hole': BrandFlagHole,
@@ -948,6 +956,7 @@ export const updatedIconSet = {
 	'maximize-2': BrandMaximize2,
 	menu: BrandMenu,
 	'message-circle': BrandMessageCircle,
+	'message-circle-off': IconLucideMessageCircleOff,
 	'message-square': BrandMessageSquare,
 	'message-square-plus': BrandMessageSquarePlus,
 	'message-circle-plus': BrandMessageCirclePlus,
@@ -955,8 +964,8 @@ export const updatedIconSet = {
 	mic: BrandMic,
 	milestone: IconLucideMilestone,
 	minus: BrandMinus,
-	monitor: IconLucideMonitor,
-	moon: IconLucideMoon,
+	monitor: BrandMonitor,
+	moon: BrandMoon,
 	'mouse-pointer': BrandMousePointer,
 	network: IconLucideNetwork,
 	'notebook-pen': IconLucideNotebookPen,
@@ -972,6 +981,7 @@ export const updatedIconSet = {
 	'pencil-off': BrandPencilOff,
 	'picture-in-picture-2': IconLucidePictureInPicture2,
 	pin: BrandPin,
+	'pin-off': IconLucidePinOff,
 	play: BrandPlay,
 	plug: BrandPlug,
 	'plug-zap': IconLucidePlugZap,

@@ -6,15 +6,28 @@ import { n8nIdSchema } from '../../schemas/id.schema';
 import { Z } from '../../zod-class';
 import {
 	promotionApplyCheckSchema,
-	promotionBindingWarningSchema,
+	promotionApplyWarningSchema,
+	promotionDependencyWarningSchema,
+	promotionMissingDependencySchema,
 } from './promotion-apply-check.dto';
-import { promotionCommitMessageSchema, promotionSelectedIdsSchema } from './promotion-common.dto';
+import {
+	confirmPromoteMissingDependenciesSchema,
+	expectedPreviewRevisionSchema,
+	promotionCommitMessageSchema,
+	promotionSelectedIdsSchema,
+} from './promotion-common.dto';
 import { promotionReviewResultSchema } from './promotion-review.dto';
 
 export class PromotePackageDto extends Z.class(
 	{
 		commitMessage: promotionCommitMessageSchema,
 		force: z.boolean().optional(),
+		expectedPreviewRevision: expectedPreviewRevisionSchema.openapi({
+			description:
+				'The `revision` of the reviewed Promote check. The Promote reads the check again. ' +
+				'When it differs, the Promote returns status `preview-changed` and pushes nothing.',
+		}),
+		confirmMissingDependencies: confirmPromoteMissingDependenciesSchema,
 	},
 	{ strict: true },
 ) {}
@@ -50,7 +63,8 @@ export const promotionPromoteWarningSchema = z.object({
 export type PromotionPromoteWarning = z.infer<typeof promotionPromoteWarningSchema>;
 
 /** Describes the instance that handled the request, not any other instance. */
-export const promotePackageResultSchema = z.object({
+const promotedResultSchema = z.object({
+	status: z.literal('promoted'),
 	environmentId: n8nIdSchema,
 	counts: promotePackageCountsSchema,
 	git: promotionGitResultSchema,
@@ -58,9 +72,34 @@ export const promotePackageResultSchema = z.object({
 	review: promotionReviewResultSchema.optional(),
 	/** The push succeeded, but a follow-up step did not. The admin can finish it on the host. */
 	warnings: z.array(promotionPromoteWarningSchema).optional(),
+	missingDependencies: z.array(promotionMissingDependencySchema).openapi({
+		description: 'The confirmed missing dependencies. The branch does not hold them.',
+	}),
 });
 
-export class PromotePackageResultDto extends Z.class(promotePackageResultSchema.shape) {}
+export type PromotedResult = z.infer<typeof promotedResultSchema>;
+
+/** The result of a Promote, of a project or of the instance. Read `status` before the other fields. */
+export const promotePackageResultSchema = z.discriminatedUnion('status', [
+	promotedResultSchema,
+	/** The projects or the branch changed after the reviewed preview. Nothing was pushed. */
+	z.object({ status: z.literal('preview-changed'), environmentId: n8nIdSchema }),
+	/** Nothing was pushed. */
+	z.object({
+		status: z.literal('missing-dependencies'),
+		environmentId: n8nIdSchema,
+		missingDependencies: z.array(promotionMissingDependencySchema).min(1),
+		dependencyWarnings: z.array(promotionDependencyWarningSchema),
+	}),
+]);
+
+export const PromotePackageResultDto = {
+	name: 'PromotePackageResultDto',
+	schema: promotePackageResultSchema,
+	parse: (value: unknown) => promotePackageResultSchema.parse(value),
+};
+
+export type PromotePackageResultDto = z.infer<typeof promotePackageResultSchema>;
 
 /** What the import changed. Partial results are visible here too. */
 export const applyPackageCountsSchema = z.object({
@@ -124,11 +163,24 @@ const expectedSourceSchema = z
 	})
 	.strict();
 
-/** Apply may pin the reviewed source. Without it, the branch tip is applied. */
+/** Apply may pin the reviewed source and preview. Without them, the branch tip is applied. */
 export class ApplyPackageDto extends Z.class(
-	{ expectedSource: expectedSourceSchema.optional() },
+	{
+		expectedSource: expectedSourceSchema.optional(),
+		expectedPreviewRevision: expectedPreviewRevisionSchema,
+	},
 	{ strict: true },
 ) {}
+
+const confirmApplyMissingDependenciesSchema = z
+	.boolean()
+	.optional()
+	.openapi({
+		description:
+			'Continues without the entries of `check.missingDependencies` that have `blocking: false`. ' +
+			'Without it, such an entry returns status `blocked`. ' +
+			'Without `expectedPreviewRevision`, it covers every such entry when Continue runs, including those that are not in the reviewed result.',
+	});
 
 const confirmDestructiveChangesSchema = z
 	.boolean()
@@ -140,28 +192,20 @@ const confirmDestructiveChangesSchema = z
 			'Rows and other columns are kept. ' +
 			'On a full apply, also deletes the team projects that a `project-deletion` conflict reports, ' +
 			'with everything in them. ' +
-			'The confirmation covers every such change and deletion when Continue runs, ' +
-			'including those that are not in the reviewed result.',
+			'Without `expectedPreviewRevision`, the confirmation covers every such change and deletion ' +
+			'when Continue runs, including those that are not in the reviewed result.',
 	});
 
 /** Continue must name the source that the paused Apply reported. */
 export class ContinueApplyPackageDto extends Z.class(
 	{
 		expectedSource: expectedSourceSchema,
+		expectedPreviewRevision: expectedPreviewRevisionSchema,
 		confirmDestructiveChanges: confirmDestructiveChangesSchema,
+		confirmMissingDependencies: confirmApplyMissingDependenciesSchema,
 	},
 	{ strict: true },
 ) {}
-
-const expectedPreviewRevisionSchema = z
-	.string()
-	.regex(/^[0-9a-f]{64}$/)
-	.optional()
-	.openapi({
-		description:
-			'The `revision` of the reviewed Apply preview. Apply builds the preview again and returns ' +
-			'status `preview-changed` without writing when it differs, for example after a local edit.',
-	});
 
 /**
  * The selection of a project Apply. Apply always applies the project details, so a request
@@ -172,6 +216,10 @@ const applySelectionShape = {
 	folderIds: promotionSelectedIdsSchema('folderIds').openapi({
 		description:
 			'Folders of the project on the branch. Apply creates a selected folder, or moves and renames it to match the branch.',
+	}),
+	credentialIds: promotionSelectedIdsSchema('credentialIds').openapi({
+		description:
+			'Credentials of the project on the branch. Apply updates only the name, description and expressions of a selected credential, so its secrets stay. A credential that does not exist in the project blocks Apply.',
 	}),
 };
 
@@ -190,6 +238,7 @@ export class ContinueApplySelectionDto extends Z.class(
 		expectedSource: expectedSourceSchema,
 		expectedPreviewRevision: expectedPreviewRevisionSchema,
 		confirmDestructiveChanges: confirmDestructiveChangesSchema,
+		confirmMissingDependencies: confirmApplyMissingDependenciesSchema,
 	},
 	{ strict: true },
 ) {}
@@ -203,7 +252,10 @@ export const applyPackageResultSchema = z.discriminatedUnion('status', [
 	applyPackageIdentitySchema.extend({
 		status: z.literal('applied'),
 		counts: applyPackageCountsSchema,
-		warnings: z.array(promotionBindingWarningSchema),
+		warnings: z.array(promotionApplyWarningSchema),
+		missingDependencies: z.array(promotionMissingDependencySchema).openapi({
+			description: 'The confirmed missing dependencies. They are still missing on this instance.',
+		}),
 	}),
 	applyPackageIdentitySchema.extend({
 		status: z.literal('blocked'),

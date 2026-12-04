@@ -173,3 +173,98 @@ describe('instance context', () => {
 		expect(end).toBeLessThan(2048);
 	});
 });
+
+describe('migration report', () => {
+	it('points at the report tool and names the version when the tools are registered', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: false,
+			migrationReportTargetVersion: 'v3',
+		});
+
+		expect(instructions).toContain('upgrading to n8n v3');
+		expect(instructions).toContain('get_migration_report');
+	});
+
+	it('says nothing about it when the tools are not registered', () => {
+		const instructions = getMcpInstructions({ isBuilderEnabled: true });
+
+		expect(instructions).not.toContain('get_migration_report');
+	});
+
+	/** Same budget as the instance-context pointer, with every earlier hint switched on. */
+	it('keeps the pointer inside the 2048 characters a client may truncate to', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			isAgentsEnabled: true,
+			isInstanceContextEnabled: true,
+			isUserPreferencesEnabled: true,
+			migrationReportTargetVersion: 'v3',
+		});
+
+		const start = instructions.indexOf('When the user asks about upgrading');
+		expect(start).toBeGreaterThan(-1);
+
+		const end = instructions.indexOf('\n\n', start);
+		expect(end).toBeLessThan(2048);
+	});
+});
+
+describe('custom MCP servers', () => {
+	it('includes all custom MCP server tools and draft guidance when enabled', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			isCustomMcpServersEnabled: true,
+		});
+
+		for (const toolName of [
+			'list_custom_mcp_servers',
+			'get_custom_mcp_server',
+			'create_custom_mcp_server',
+			'update_custom_mcp_server',
+			'delete_custom_mcp_server',
+			'list_custom_mcp_server_tool_candidates',
+			'add_custom_mcp_server_workflow_tools',
+			'add_custom_mcp_server_agent_tool',
+			'add_custom_mcp_server_node_tool',
+			'update_custom_mcp_server_tool',
+			'remove_custom_mcp_server_tool',
+		]) {
+			expect(instructions).toContain(toolName);
+		}
+		expect(instructions).toContain('allowDraft=true');
+		expect(instructions).toContain(
+			'supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger)',
+		);
+	});
+
+	it('omits custom MCP server guidance when disabled', () => {
+		const instructions = getMcpInstructions({ isBuilderEnabled: true });
+
+		expect(instructions).not.toContain('create_custom_mcp_server');
+	});
+
+	it('keeps custom MCP server guidance and earlier hints within the 2048-character budget', () => {
+		const instructions = getMcpInstructions({
+			isBuilderEnabled: true,
+			isAgentsEnabled: true,
+			isInstanceContextEnabled: true,
+			isUserPreferencesEnabled: true,
+			migrationReportTargetVersion: 'v3',
+			isCustomMcpServersEnabled: true,
+		});
+
+		const migrationStart = instructions.indexOf('When the user asks about upgrading');
+		expect(migrationStart).toBeGreaterThan(-1);
+		const migrationEnd = instructions.indexOf('\n\n', migrationStart);
+		expect(migrationEnd).toBeLessThan(2048);
+
+		const customStart = instructions.indexOf('Custom MCP servers:');
+		expect(customStart).toBeGreaterThan(migrationEnd);
+		const customEnd = instructions.indexOf('\n\n', customStart);
+		expect(customEnd).toBeGreaterThan(customStart);
+		expect(customEnd).toBeLessThan(2048);
+		expect(customEnd).toBeLessThan(
+			instructions.indexOf('Choose the artifact before choosing build tools'),
+		);
+	});
+});

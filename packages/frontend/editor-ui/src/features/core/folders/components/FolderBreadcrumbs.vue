@@ -21,6 +21,7 @@ import {
 type FolderBreadcrumbAction = UserAction<IUser> & {
 	children?: FolderBreadcrumbAction[];
 	tooltip?: string;
+	suppressCloseAutoFocus?: boolean;
 };
 
 type MenuItemData = {
@@ -101,6 +102,7 @@ function toMenuItem(action: FolderBreadcrumbAction): DropdownMenuItemProps<strin
 		disabled: action.disabled,
 		children: action.children?.map(toMenuItem),
 		data: action.tooltip ? { tooltip: action.tooltip } : undefined,
+		suppressCloseAutoFocus: action.suppressCloseAutoFocus,
 	};
 }
 

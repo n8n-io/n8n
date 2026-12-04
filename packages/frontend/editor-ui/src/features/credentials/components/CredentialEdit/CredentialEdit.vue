@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { useCredentialDescriptionsExperiment } from '@/experiments/credentialDescriptions/useCredentialDescriptionsExperiment';
 import { useAgentAssistantCredentialHelp } from '@/features/agents/composables/useAgentAssistantCredentialHelp';
-import { TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE } from '@/features/credentials/templatedAuth.utils';
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 
 import type { IUpdateInformation, NewCredentialsModal } from '@/Interface';
@@ -25,12 +23,15 @@ import CredentialConfig from './CredentialConfig.vue';
 import CredentialInfo from './CredentialInfo.vue';
 import CredentialSharing from './CredentialSharing.ee.vue';
 import SaveButton from '@/app/components/SaveButton.vue';
+import DependencyPill from '@/app/components/DependencyPill.vue';
+import { useDependencies } from '@/app/composables/useDependencies';
 import { useMessage } from '@/app/composables/useMessage';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import { useToast } from '@n8n/composables/useToast';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '../../credentials.constants';
 import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
 import { useCredentialsStore } from '../../credentials.store';
+import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import {
 	getTrustedOAuthOrigins,
 	hasOAuthTokenData,
@@ -100,8 +101,6 @@ type Props = {
 
 /** All a new credential needs of its owning project: where to save it, and what to call it in the toast. */
 type CredentialHomeProject = { id: string; name?: string | null };
-
-const { isEnabled: credentialDescriptionsEnabled } = useCredentialDescriptionsExperiment();
 
 const props = withDefaults(defineProps<Props>(), { mode: 'new', activeId: undefined });
 
@@ -180,9 +179,10 @@ const telemetry = useTelemetry();
 const router = useRouter();
 const rootStore = useRootStore();
 const { isEnabled: isPrivateCredentialsEnabled } = usePrivateCredentials();
-const { getQuickConnectOption, connect: quickConnect } = useQuickConnect();
+const { getQuickConnectOptionForContext, connect: quickConnect } = useQuickConnect();
 const aiGateway = useAiGateway();
 const aiGatewayStore = useAiGatewayStore();
+const { fetchDependencyCounts, hasDependencies } = useDependencies();
 const isQuickConnectMode = ref(false);
 const activeTab = ref('connection');
 const modalBus = ref(createEventBus());
@@ -317,7 +317,6 @@ watch(currentCredential, (credential) => {
 
 const canEditDescription = computed(
 	() =>
-		credentialDescriptionsEnabled.value &&
 		!isEditingManagedCredential.value &&
 		(isNewCredential.value
 			? credentialPermissions.value.create
@@ -363,7 +362,7 @@ const sidebarItems = computed(() => {
 		},
 		...(isInstanceCredential.value ||
 		modalOptions.value?.destination ||
-		(credentialDescriptionsEnabled.value && isEditingManagedCredential.value)
+		isEditingManagedCredential.value
 			? []
 			: [
 					{
@@ -372,16 +371,11 @@ const sidebarItems = computed(() => {
 						position: 'top',
 					} satisfies IMenuItem,
 				]),
-		...(credentialDescriptionsEnabled.value ||
-		credentialTypeName.value !== TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE
-			? [
-					{
-						id: 'details',
-						label: i18n.baseText('credentialEdit.credentialEdit.details'),
-						position: 'top',
-					} satisfies IMenuItem,
-				]
-			: []),
+		{
+			id: 'details',
+			label: i18n.baseText('credentialEdit.credentialEdit.details'),
+			position: 'top',
+		} satisfies IMenuItem,
 	];
 
 	return menuItems;
@@ -398,24 +392,17 @@ const defaultCredentialTypeName = computed(() => {
 });
 
 const showSaveButton = computed(() => {
-	if (
-		isQuickConnectMode.value ||
-		(credentialDescriptionsEnabled.value && isEditingManagedCredential.value)
-	)
-		return false;
+	if (isQuickConnectMode.value || isEditingManagedCredential.value) return false;
 	const hasPermission = credentialPermissions.value.create ?? credentialPermissions.value.update;
 	if (!hasPermission) return false;
 	return true;
 });
 
-const showHeaderSaveButton = computed(
-	() =>
-		showSaveButton.value &&
-		!!credentialType.value &&
-		(credentialDescriptionsEnabled.value ||
-			activeTab.value === 'connection' ||
-			activeTab.value === 'sharing'),
+const credentialHasDependents = computed(
+	() => !!credentialId.value && hasDependencies(credentialId.value, 'credential'),
 );
+
+const showHeaderSaveButton = computed(() => showSaveButton.value && !!credentialType.value);
 
 const showSharingContent = computed(() => activeTab.value === 'sharing' && !!credentialType.value);
 
@@ -466,8 +453,12 @@ watch(showAiGatewayErrorNudge, (isVisible) => {
 	});
 });
 
+// `initialize()` reads the credential type one time, to fill the property defaults and to find
+// a custom OAuth app. Startup does not wait for the credential types, so this modal waits.
+const credentialTypes = useCredentialTypesLoad();
+
 onMounted(async () => {
-	loading.value = !!modalOptions.value?.createCredential;
+	loading.value = !!modalOptions.value?.createCredential || credentialTypes.isLoading.value;
 	if (modalOptions.value?.initialTab) activeTab.value = modalOptions.value.initialTab;
 	void aiGateway.fetchConfig();
 	void aiGateway.fetchWallet();
@@ -491,9 +482,14 @@ onMounted(async () => {
 			}
 		}
 		if (modalOptions.value?.createCredential) {
-			await credentialsStore.fetchCredentialTypes(false);
+			await credentialTypes.whenLoaded();
 			if (!credentialType.value) throw new Error(i18n.baseText('credentialEdit.typeUnavailable'));
+		} else if (credentialTypes.isLoading.value) {
+			// If the types fail to load, still load the credential.
+			await credentialTypes.whenSettled();
 		}
+		// The user can close the modal while the types load.
+		if (isUnmounted || !modalOpen.value) return;
 
 		try {
 			// Name + defaults (new) or load + custom-OAuth detect (edit) — the same
@@ -516,18 +512,14 @@ onMounted(async () => {
 			const cred = currentCredential.value;
 			isSharedGlobally.value =
 				!!cred && 'isGlobal' in cred && typeof cred.isGlobal === 'boolean' ? cred.isGlobal : false;
+			if (credentialId.value) void fetchDependencyCounts([credentialId.value], 'credential');
 		}
 
 		// Default to quick connect mode for new credentials when available and not forced to manual
-		if (
-			props.mode === 'new' &&
-			!forceManual &&
-			credentialTypeName.value &&
-			ndvStore.value.activeNode
-		) {
-			const qcOption = getQuickConnectOption(
+		if (props.mode === 'new' && !forceManual && credentialTypeName.value) {
+			const qcOption = getQuickConnectOptionForContext(
 				credentialTypeName.value,
-				ndvStore.value.activeNode.type,
+				ndvStore.value.activeNode?.type,
 			);
 			if (qcOption) {
 				isQuickConnectMode.value = true;
@@ -1626,14 +1618,14 @@ async function onAuthTypeChanged(payload: CredentialModeOption): Promise<void> {
 }
 
 async function onQuickConnect(): Promise<void> {
-	if (!credentialTypeName.value || !ndvStore.value.activeNode) return;
+	if (!credentialTypeName.value) return;
 
 	const serviceName = getAppNameFromCredType(credentialType.value?.displayName ?? '');
 
 	const credential = await quickConnect({
 		credentialTypeName: credentialTypeName.value,
 		...(canEditDescription.value ? { description: credentialDescription.value } : {}),
-		nodeType: ndvStore.value.activeNode.type,
+		nodeType: ndvStore.value.activeNode?.type,
 		source: 'credential_type',
 		serviceName,
 	});
@@ -1704,6 +1696,14 @@ const { width } = useElementSize(credNameRef);
 					</div>
 				</N8nDialogTitle>
 				<div :class="$style.credActions">
+					<DependencyPill
+						v-if="credentialHasDependents"
+						resource-type="credential"
+						:resource-id="credentialId"
+						source="credential_modal"
+						in-dialog
+						data-test-id="credential-edit-dependents"
+					/>
 					<SaveButton
 						v-if="showHeaderSaveButton"
 						:class="$style.saveButton"
@@ -1753,10 +1753,7 @@ const { width } = useElementSize(credNameRef);
 				<div :class="$style.credentialDialog" data-test-id="editCredential-modal">
 					<template v-if="!loading">
 						<div :class="$style.container" data-test-id="credential-edit-dialog">
-							<div
-								v-if="credentialDescriptionsEnabled || !isEditingManagedCredential"
-								:class="$style.sidebar"
-							>
+							<div :class="$style.sidebar">
 								<N8nMenuItem
 									v-for="item in sidebarItems"
 									:key="item.id"
@@ -1790,6 +1787,7 @@ const { width } = useElementSize(credNameRef);
 									</template>
 								</N8nCallout>
 								<RestrictedTypeCallout
+									telemetry-source="credential_edit"
 									v-if="credentialTypeRestriction"
 									surface="credential"
 									:type-name="credentialType.displayName"
@@ -1832,6 +1830,7 @@ const { width } = useElementSize(credNameRef);
 									:ai-gateway-credits-are-free="
 										aiGateway.creditsLabelKey.value === 'generic.freeCredits'
 									"
+									:fixed-credentials-only="modalOptions?.fixedCredentialsOnly"
 									:hide-ask-assistant="hideAskAssistant"
 									:instance-ai-credential-help="instanceAiCredentialHelp"
 									@update="onDataChange"

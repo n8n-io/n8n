@@ -80,7 +80,7 @@ function makeAgentSeed(): ConversationSeed {
 				id: AGENT_ID,
 				config: {
 					name: 'Support Triage',
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					instructions: 'Triage inbound support tickets.',
 					skills: [{ type: 'skill', id: 'skill_1' }],
 				},
@@ -207,6 +207,17 @@ describe('ConversationSeedSchema message envelope', () => {
 	// sees every slot at once.
 	it('allows an empty message list, for a fixture-only seed', () => {
 		expect(ConversationSeedSchema.safeParse({ messages: [] }).success).toBe(true);
+	});
+
+	it('rejects seeded knowledge files above the total limit, at case load', () => {
+		const config = { name: 'Desk', model: 'anthropic/claude-sonnet-5-5', instructions: 'x' };
+		const fullFile = (name: string) => ({ name, content: 'x'.repeat(200 * 1024) });
+		const agents = [
+			{ id: 'agentOne0001', config, knowledgeFiles: [fullFile('a.md'), fullFile('b.md')] },
+			{ id: 'agentTwo0001', config, knowledgeFiles: [fullFile('c.md'), fullFile('d.md')] },
+		];
+
+		expect(ConversationSeedSchema.safeParse({ messages: [], agents }).success).toBe(false);
 	});
 });
 

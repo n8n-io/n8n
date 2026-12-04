@@ -184,7 +184,7 @@ export class AgentTaskService {
 			await this.taskRepository.saveDefinitions(tasks, ctx);
 			await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
 		});
-		this.saveCompletion.taskSaved(
+		await this.saveCompletion.taskSaved(
 			buildAgentMutationEvent(agent, skillRefs, projectId, context, ['tasks']),
 			context.pushRef,
 		);
@@ -239,7 +239,7 @@ export class AgentTaskService {
 			await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
 			return savedTask;
 		});
-		this.saveCompletion.taskSaved(
+		await this.saveCompletion.taskSaved(
 			buildAgentMutationEvent(agent, skillRefs, projectId, context, ['tasks']),
 			context.pushRef,
 		);
@@ -269,7 +269,7 @@ export class AgentTaskService {
 			await this.taskRepository.deleteForAgent(agentId, [taskId], ctx);
 			await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
 		});
-		this.saveCompletion.taskSaved(
+		await this.saveCompletion.taskSaved(
 			buildAgentMutationEvent(agent, skillRefs, projectId, context, ['tasks']),
 			context.pushRef,
 		);
@@ -631,6 +631,10 @@ export class AgentTaskService {
 		const agent = await this.agentRepository.findOne({ where: { id: agentId } });
 		if (!agent || !isProjectAgent(agent)) {
 			throw new NotFoundError(`Agent "${agentId}" not found`);
+		}
+		// The run starts in the background. Reject an archived agent before the request returns.
+		if (agent.isArchived) {
+			throw new BadRequestError('Agent is archived. Restore the agent before running it.');
 		}
 
 		void this.executeNow(task, agent.projectId, user);

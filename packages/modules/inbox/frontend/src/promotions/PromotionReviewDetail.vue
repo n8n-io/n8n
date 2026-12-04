@@ -25,7 +25,7 @@ import { computed, ref, useId, watch } from 'vue';
 
 import type { InboxItemChange } from '../inbox.constants';
 import { formatUserDisplayName, toError } from '../reviews/workflowReviews.utils';
-import { approvePromotionReview } from './promotionReviews.api';
+import { approvePromotionReview, closePromotionReview } from './promotionReviews.api';
 
 const props = defineProps<{
 	item: InboxPromotionReviewItem;
@@ -46,9 +46,24 @@ const stateBadge: Record<PromotionReviewState, BadgeVariant> = {
 
 // The editor renders the changes.
 const PromotionChanges = computed(() => componentRegistry.get('promotion-changes'));
-// One tab for now. The bar matches workflow reviews, which also have an Activity tab.
+// The dependencies that the promotion leaves out. The editor renders them, like the changes.
+const PromotionIssues = computed(() => componentRegistry.get('promotion-issues'));
+const tab = ref<'changes' | 'issues'>('changes');
+const issueCount = computed(() =>
+	changes.value.status === 'ready' ? (changes.value.issueCount ?? 0) : 0,
+);
+// The Issues tab exists only when the review has issues. The bar matches workflow reviews.
 const tabOptions = computed(() => [
 	{ label: i18n.baseText('inbox.promotionReview.detail.tabs.changes'), value: 'changes' as const },
+	...(issueCount.value > 0 && PromotionIssues.value
+		? [
+				{
+					label: i18n.baseText('inbox.promotionReview.detail.tabs.issues'),
+					value: 'issues' as const,
+					tag: String(issueCount.value),
+				},
+			]
+		: []),
 ]);
 
 // Approve sends the head of the changes that the reviewer saw. A list refresh can report a newer
@@ -56,8 +71,15 @@ const tabOptions = computed(() => [
 const changes = ref<PromotionChangesState>({ status: 'loading' });
 watch(
 	() => props.item.id,
-	() => (changes.value = { status: 'loading' }),
+	() => {
+		changes.value = { status: 'loading' };
+		tab.value = 'changes';
+	},
 );
+// A reload can find that no issue is left. The Issues tab then goes away.
+watch(issueCount, (count) => {
+	if (count === 0) tab.value = 'changes';
+});
 
 const hasNewCommits = computed(
 	() =>
@@ -76,6 +98,9 @@ const approving = ref(false);
 
 const disabledReason = computed(() => {
 	const { item } = props;
+	if (item.viewerApproval === 'madeRun') {
+		return i18n.baseText('inbox.promotionReview.approve.disabled.madeRun');
+	}
 	if (item.reviewState === 'changes_requested') {
 		return i18n.baseText('inbox.promotionReview.approve.disabled.changesRequested');
 	}
@@ -100,6 +125,50 @@ const approveDescribedBy = computed(() => {
 	if (disabledReason.value) return disabledReasonId;
 	return hasNewCommits.value ? newCommitsId : undefined;
 });
+
+// The server decides. A viewer who made a run sees Approve disabled, with the reason.
+const showApprove = computed(() => props.item.viewerApproval !== 'notAllowed');
+const canClose = computed(() => props.item.viewerCanClose);
+/** The review the user confirms. A later change of the selected row does not change it. */
+const pendingClose = ref<{ id: string; title: string | null } | null>(null);
+const closing = ref(false);
+// The buttons stay still while the changes load. Without a Changes tab, nothing reports a state,
+// so a review without an environment must not wait for one.
+const closeDisabled = computed(
+	() =>
+		(changes.value.status === 'loading' && !withoutEnvironment.value && !!PromotionChanges.value) ||
+		approving.value,
+);
+
+// Close does not call GitLab to end the merge request, but it reads GitLab first.
+// The dialog stays open until the request ends.
+function dismissClose() {
+	if (!closing.value) pendingClose.value = null;
+}
+
+async function onClose() {
+	if (!pendingClose.value || closing.value) return;
+	const { id } = pendingClose.value;
+	// The Inbox can reconcile this result after the viewer selects another item.
+	const onItemChange = props.onItemChange;
+	closing.value = true;
+	try {
+		const { state, updatedAt } = await closePromotionReview(rootStore.restApiContext, id);
+		onItemChange({ type: 'promotion_review', id, state, updatedAt });
+	} catch (error: unknown) {
+		showError(toError(error), i18n.baseText('inbox.promotionReview.close.error.title'));
+		// Reload the list, so the next attempt uses the current state from GitLab.
+		onItemChange({ type: 'promotion_review', id });
+	} finally {
+		closing.value = false;
+		pendingClose.value = null;
+	}
+}
+
+function openClose() {
+	const { id, title } = props.item;
+	pendingClose.value = { id, title };
+}
 
 function openApproval() {
 	if (changes.value.status !== 'ready') return;
@@ -199,17 +268,12 @@ async function onApprove() {
 			{{ i18n.baseText(`inbox.promotionReview.detail.remoteError.${item.remoteError}`) }}
 		</N8nCallout>
 		<div :class="[$style.tabRow, $style.gutter]">
-			<N8nTabs
-				model-value="changes"
-				:options="tabOptions"
-				variant="modern"
-				data-test-id="inbox-promotion-review-tab-bar"
-			/>
+			<N8nTabs v-model="tab" :options="tabOptions" data-test-id="inbox-promotion-review-tab-bar" />
 			<!-- In the tab row, like the Review button of workflow reviews. -->
-			<div v-if="item.state === 'open'" :class="$style.approve">
+			<div v-if="item.state === 'open' && (showApprove || canClose)" :class="$style.approve">
 				<!-- Visible text, not a tooltip: a disabled button cannot take keyboard focus. -->
 				<N8nText
-					v-if="disabledReason"
+					v-if="showApprove && disabledReason"
 					:id="disabledReasonId"
 					size="small"
 					color="text-light"
@@ -218,8 +282,20 @@ async function onApprove() {
 					{{ disabledReason }}
 				</N8nText>
 				<N8nButton
+					v-if="canClose"
+					variant="outline"
 					size="small"
-					:disabled="approveDisabled"
+					:disabled="closeDisabled"
+					:loading="closing"
+					data-test-id="inbox-promotion-review-close"
+					@click="openClose"
+				>
+					{{ i18n.baseText('inbox.promotionReview.close.button') }}
+				</N8nButton>
+				<N8nButton
+					v-if="showApprove"
+					size="small"
+					:disabled="approveDisabled || closing"
 					:loading="approving"
 					:aria-describedby="approveDescribedBy"
 					data-test-id="inbox-promotion-review-approve"
@@ -229,7 +305,8 @@ async function onApprove() {
 				</N8nButton>
 			</div>
 		</div>
-		<div :class="$style.changesArea">
+		<!-- The changes stay mounted under the Issues tab, so Approve keeps the head that they report. -->
+		<div v-show="tab === 'changes'" :class="$style.changesArea">
 			<N8nCallout
 				v-if="hasNewCommits"
 				theme="warning"
@@ -268,6 +345,9 @@ async function onApprove() {
 				@state="changes = $event"
 			/>
 		</div>
+		<div v-if="tab === 'issues'" :class="$style.changesArea">
+			<component :is="PromotionIssues" :class="$style.changes" :review-id="item.id" />
+		</div>
 		<N8nDialog
 			:open="!!pendingApproval"
 			size="small"
@@ -295,6 +375,45 @@ async function onApprove() {
 					:label="i18n.baseText('inbox.promotionReview.approve.button')"
 					:loading="approving"
 					@click="onApprove"
+				/>
+			</N8nDialogFooter>
+		</N8nDialog>
+		<N8nDialog
+			:open="!!pendingClose"
+			size="small"
+			:show-close-button="false"
+			:close-on-overlay-click="!closing"
+			:close-on-escape="!closing"
+			@update:open="dismissClose"
+		>
+			<N8nDialogHeader>
+				<N8nDialogTitle data-test-id="inbox-promotion-review-close-title">
+					{{
+						pendingClose?.title
+							? i18n.baseText('inbox.promotionReview.close.confirm.titleNamed', {
+									interpolate: { title: pendingClose.title },
+								})
+							: i18n.baseText('inbox.promotionReview.close.confirm.title')
+					}}
+				</N8nDialogTitle>
+				<N8nDialogDescription>
+					{{ i18n.baseText('inbox.promotionReview.close.confirm.description') }}
+				</N8nDialogDescription>
+			</N8nDialogHeader>
+			<N8nDialogFooter>
+				<N8nButton
+					variant="outline"
+					:label="i18n.baseText('generic.cancel')"
+					:disabled="closing"
+					data-test-id="inbox-promotion-review-close-cancel"
+					@click="dismissClose"
+				/>
+				<N8nButton
+					variant="destructive"
+					:label="i18n.baseText('inbox.promotionReview.close.button')"
+					:loading="closing"
+					data-test-id="inbox-promotion-review-close-confirm"
+					@click="onClose"
 				/>
 			</N8nDialogFooter>
 		</N8nDialog>
