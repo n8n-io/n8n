@@ -97,6 +97,10 @@ ruleTester.run('valid-codex-file: nodeVersion', ValidCodexFileRule, {
 			name: 'a version list with a non-literal entry is skipped',
 			...nodePackage('version: [1, VERSION],', codex('9.9')),
 		},
+		{
+			name: 'an array defaultVersion is skipped',
+			...nodePackage('defaultVersion: [1, 2], version: [1, 2],', codex('9.9')),
+		},
 		(() => {
 			const code = codex('1.0');
 			const packageDir = join(fixturesDir, `package-${++packageCount}`);
