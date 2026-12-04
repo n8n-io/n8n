@@ -83,7 +83,7 @@ describe('GoogleDriveV1', () => {
 			context.helpers.getBinaryStream.mockResolvedValue(stream);
 			context.helpers.requestOAuth2.mockRejectedValueOnce(new Error('Upload init failed'));
 
-			await expect(node.execute.call(context)).rejects.toThrow();
+			await expect(node.execute.call(context)).rejects.toThrow('Upload init failed');
 
 			expect(stream.destroyed).toBe(true);
 		});
