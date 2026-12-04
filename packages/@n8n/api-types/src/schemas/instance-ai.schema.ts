@@ -2244,6 +2244,7 @@ export type InstanceAiThreadSourcePersisted =
  * - `handoff_migration_report`: fix one migration report finding, from the
  *   finding row or after an automated migration left work behind
  * - `handoff_unpublished_workflows_reminder` — get one workflow from the unpublished workflows reminder running
+ * - `cloud_onboarding_build` — a Cloud onboarding prompt the owner chooses to send or edit
  * - `template_adjustment` — "start from this template and help me adapt it",
  *   from the in-app template preview or an n8n.io deep link
  * - `template_example` — a featured example card on the empty state
@@ -2268,6 +2269,9 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'handoff_agent_change_request',
 	'handoff_migration_report',
 	'handoff_unpublished_workflows_reminder', // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	'cloud_onboarding_build',
+	// EOF Experiment cleanup
 	'template_adjustment',
 	'template_example',
 	'suggestion_catalog',
