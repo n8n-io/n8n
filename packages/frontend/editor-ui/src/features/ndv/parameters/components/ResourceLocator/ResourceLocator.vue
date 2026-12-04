@@ -46,8 +46,9 @@ import {
 	watch,
 } from 'vue';
 import ResourceLocatorDropdown from './ResourceLocatorDropdown.vue';
+import ResourceLocatorListToggle from './ResourceLocatorListToggle.vue';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { computedAsync, onClickOutside, type VueInstance } from '@vueuse/core';
+import { computedAsync, onClickOutside, unrefElement, type VueInstance } from '@vueuse/core';
 import {
 	buildValueFromOverride,
 	isFromAIOverrideValue,
@@ -150,6 +151,7 @@ const hasCompletedASearch = ref(false);
 const width = ref(0);
 const inputRef = ref<{ focus: () => void; blur: () => void; select: () => void } | null>(null);
 const containerRef = ref<HTMLDivElement>();
+const dropdownTriggerRef = ref<InstanceType<typeof ResourceLocatorListToggle>>();
 const dropdownRef = ref<InstanceType<typeof ResourceLocatorDropdown>>();
 const showSlowLoadNotice = ref(false);
 const longLoadingTimer = ref<NodeJS.Timeout | null>(null);
@@ -672,12 +674,16 @@ onBeforeUnmount(() => {
 	}
 });
 
-onClickOutside(dropdownRef as Ref<VueInstance>, (event) => {
-	if (event.target instanceof HTMLElement && dropdownRef.value?.isWithinDropdown(event.target)) {
-		return;
-	}
-	hideResourceDropdown();
-});
+onClickOutside(
+	dropdownRef as Ref<VueInstance>,
+	(event) => {
+		if (event.target instanceof HTMLElement && dropdownRef.value?.isWithinDropdown(event.target)) {
+			return;
+		}
+		hideResourceDropdown();
+	},
+	{ ignore: [dropdownTriggerRef] },
+);
 
 function setWidth() {
 	if (containerRef.value) {
@@ -1062,10 +1068,29 @@ function onListItemSelected(value: INodeParameterResourceLocator['value']) {
 	hideResourceDropdown();
 }
 
+function onDropdownTriggerClick(event: MouseEvent) {
+	if (resourceDropdownVisible.value) {
+		hideResourceDropdown();
+		return;
+	}
+
+	setWidth();
+	void loadInitialResources();
+	showResourceDropdown();
+	const isMouseClick = event.detail > 0;
+	// A mouse click leaves nothing focused, so focus the input to send keys to the list.
+	if (isMouseClick && !isSearchable.value) {
+		inputRef.value?.focus();
+	}
+}
+
 function onInputBlur(event: FocusEvent) {
 	// Do not blur if focus is within the dropdown
 	const newTarget = event.relatedTarget;
 	if (newTarget instanceof HTMLElement && dropdownRef.value?.isWithinDropdown(newTarget)) {
+		return;
+	}
+	if (newTarget instanceof HTMLElement && unrefElement(dropdownTriggerRef)?.contains(newTarget)) {
 		return;
 	}
 
@@ -1279,14 +1304,14 @@ function removeOverride() {
 									@mousedown="onInputMouseDown"
 								>
 									<template v-if="isListMode" #suffix>
-										<N8nIcon
-											icon="chevron-down"
-											color="text-light"
-											size="medium"
-											:class="{
-												[$style.selectIcon]: true,
-												[$style.isReverse]: resourceDropdownVisible,
-											}"
+										<ResourceLocatorListToggle
+											ref="dropdownTriggerRef"
+											:expanded="resourceDropdownVisible"
+											:disabled="isReadOnly"
+											icon-color="text-light"
+											icon-size="medium"
+											@click.stop="onDropdownTriggerClick"
+											@blur="onInputBlur"
 										/>
 									</template>
 								</N8nInput>

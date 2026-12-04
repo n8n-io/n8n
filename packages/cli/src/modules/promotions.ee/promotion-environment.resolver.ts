@@ -17,6 +17,7 @@ import type { PromotionOperationInput, ResolvedPromotionConfig } from './promoti
  * Turns a route into the immutable snapshot an operation runs on. Resolution
  * reads nothing but configuration: it never exports, imports, or claims ownership
  * of content. The snapshot holds the effective settings, after instance policies.
+ * It also decides which projects an environment covers.
  */
 @Service()
 export class PromotionEnvironmentResolver {
@@ -64,6 +65,17 @@ export class PromotionEnvironmentResolver {
 			);
 		}
 		return await this.toOperationInput(environment, direction);
+	}
+
+	/**
+	 * The team projects that the instance environment covers for a direction: all of
+	 * them while project environments are off, else those without their own environment.
+	 */
+	async findInstanceEnvironmentProjectIds(direction: PromotionDirection): Promise<string[]> {
+		if (!(await this.promotionSettings.isProjectEnvironmentsEnabled())) {
+			return await this.projectRepository.findTeamProjectIds();
+		}
+		return await this.linkRepository.findTeamProjectIdsWithoutOwnEnvironment(direction);
 	}
 
 	/**
