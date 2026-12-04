@@ -59,8 +59,8 @@ type Codex = {
  * `Slack.node.json`
  */
 export function codexPathOf(nodeFilePath: string): string {
-	const baseName = path.basename(nodeFilePath, path.extname(nodeFilePath));
-	return path.join(path.dirname(nodeFilePath), `${baseName}.json`);
+	const { dir, name } = path.parse(nodeFilePath);
+	return path.format({ dir, name, ext: '.json' });
 }
 
 export type Types = { nodes: INodeTypeDescription[]; credentials: ICredentialType[] };
