@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { ref } from 'vue';
 import { PROJECT_ROOT } from 'n8n-workflow';
 import type { ChangeLocationSearchResponseItem } from '@/features/core/folders/folders.types';
+import { formatResourceListDate } from '@/app/components/layouts/resourceListColumns';
 import AgentFolderBrowser from '../components/AgentFolderBrowser.vue';
 import { PROJECT_AGENTS } from '../constants';
 
@@ -296,10 +297,7 @@ describe('AgentFolderBrowser', () => {
 			expect(agentCounter.exists()).toBe(agents !== null);
 			expect(folderCounter.exists()).toBe(folders !== null);
 			expect(wrapper.get('[data-test-id="agent-folder-last-updated"]').text()).toBe(
-				`Last updated ${folderDates.updatedAt}`,
-			);
-			expect(wrapper.get('[data-test-id="agent-folder-created"]').text()).toBe(
-				`Created ${folderDates.createdAt}`,
+				folderDates.updatedAt,
 			);
 
 			if (agents !== null) {
@@ -312,25 +310,15 @@ describe('AgentFolderBrowser', () => {
 		},
 	);
 
-	it('shows both dates in the workflow subtitle order', async () => {
+	it('shows the dates in the list columns, like workflow folders', async () => {
 		const wrapper = render();
 		await flushPromises();
 
 		expect(
-			wrapper
-				.get('[data-test-id="agent-folder-subtitle"]')
-				.findAll('[data-test-id]')
-				.map((field) => field.text()),
-		).toEqual([
-			'2 Agents',
-			`Last updated ${folderDates.updatedAt}`,
-			`Created ${folderDates.createdAt}`,
-		]);
-		expect(
 			wrapper.get('[data-test-id="agent-folder-last-updated"] time').attributes('datetime'),
 		).toBe(folderDates.updatedAt);
-		expect(wrapper.get('[data-test-id="agent-folder-created"] time').attributes('datetime')).toBe(
-			folderDates.createdAt,
+		expect(wrapper.get('[data-test-id="agent-folder-created"]').text()).toBe(
+			formatResourceListDate(folderDates.createdAt),
 		);
 	});
 

@@ -20,13 +20,12 @@ icon for a personal project.
 Include the selected folder path for an unsaved Agent. Keep the path through
 its first save. Use saved placement for saved Agents.
 
-## Folder subtitles
+## Folder rows
 
-Use the shared `FolderCardSubtitle` for Agent and workflow folder metadata.
-Show direct resource counts, child-folder counts, Last updated, and Created in
-that order. Hide zero counts. Keep timestamps visible for empty folders.
-Hide Created on narrow screens. Keep count labels together when the subtitle
-wraps. Show search paths on a separate line.
+Show Agent folders in the same row as workflow folders (`FolderCard`). Put the
+name and the direct counts in the name column, and the dates in the Last
+updated and Created columns. Hide zero counts. Show search paths after the
+counts.
 
 ## Folder pagination
 
@@ -502,14 +501,14 @@ a direct pill edit. Save, Cancel, and Close exit the complete flow.
 
 ### Exceptions
 
-| Case                      | Exception                                                                                                                                                                                                      |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Skills                    | Use `fit` with a 52rem content width. Keep it narrower than `full`. Use the flush Agent body so the file workspace does not get double padding. Keep the file navigation and editor inside the scrolling body. |
-| Dangerous confirmation    | Keep its explicit Cancel and primary actions. Examples are Agent, file, and session deletion; unpublish; revert; eval regeneration; LangSmith export; and managed Slack app removal.                           |
-| Channel removal           | Use `AgentChannelRemoveConfirmation`. It stacks over the channel modal and matches the Agent confirmation. Slack adds its app deletion choice in the slot.                                                     |
-| Small utility dialog      | Keep an appropriate small size. Use Cancel and one bottom-right primary action. JSON import and Agent duplication use this rule.                                                                               |
-| Channel platform setup    | A platform-owned setup action can stay in the inline modal content. The Agent shell still owns navigation and dismissal.                                                                                       |
-| Memory                    | Do not migrate Memory into this pattern in this change.                                                                                                                                                        |
+| Case                   | Exception                                                                                                                                                                                                      |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Skills                 | Use `fit` with a 52rem content width. Keep it narrower than `full`. Use the flush Agent body so the file workspace does not get double padding. Keep the file navigation and editor inside the scrolling body. |
+| Dangerous confirmation | Keep its explicit Cancel and primary actions. Examples are Agent, file, and session deletion; unpublish; revert; eval regeneration; LangSmith export; and managed Slack app removal.                           |
+| Channel removal        | Use `AgentChannelRemoveConfirmation`. It stacks over the channel modal and matches the Agent confirmation. Slack adds its app deletion choice in the slot.                                                     |
+| Small utility dialog   | Keep an appropriate small size. Use Cancel and one bottom-right primary action. JSON import and Agent duplication use this rule.                                                                               |
+| Channel platform setup | A platform-owned setup action can stay in the inline modal content. The Agent shell still owns navigation and dismissal.                                                                                       |
+| Memory                 | Do not migrate Memory into this pattern in this change.                                                                                                                                                        |
 
 When the skills module is on, `Add skill` starts with the `Skills` picker. The
 picker shows only skills that the Agent can use: skills of its project and
