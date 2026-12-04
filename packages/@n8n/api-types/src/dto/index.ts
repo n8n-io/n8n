@@ -215,6 +215,11 @@ export {
 	toExecutionUsage,
 	type ExecutionUsageSource,
 } from './execution-limits/execution-usage.dto';
+export {
+	ProjectExecutionUsageDto,
+	toProjectExecutionUsage,
+	type ProjectLimitsSource,
+} from './execution-limits/project-execution-usage.dto';
 
 export { CommunityRegisteredRequestDto } from './license/community-registered-request.dto';
 

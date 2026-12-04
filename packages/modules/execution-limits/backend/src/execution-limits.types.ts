@@ -1,6 +1,7 @@
 import type { ExecutionLimitPeriodUnit, ExecutionLimitSettings } from '@n8n/api-types';
 
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
+import type { ExecutionUsage } from './execution-usage';
 
 /** The limits of a shared policy or of one project. A `null` maximum means no limit. */
 export type ExecutionLimits = {
@@ -13,6 +14,13 @@ export type LimitPolicyRef = { id: string; name: string | null };
 
 /** The limits of one project, with the policy that sets them. */
 export type ProjectLimits = ExecutionLimits & { policy: LimitPolicyRef };
+
+/** The usage of one team project. `null` limits mean that the project has no policy. */
+export type ProjectUsage = {
+	projectId: string;
+	usage: ExecutionUsage;
+	limits: ProjectLimits | null;
+};
 
 /** What an admin sets on a shared policy. */
 export type SharedPolicyInput = ExecutionLimits & { name: string };

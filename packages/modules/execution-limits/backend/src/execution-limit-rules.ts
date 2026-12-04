@@ -8,6 +8,7 @@ import type { PolicyAssignmentRow } from './execution-limit-assignment.repositor
 import type {
 	ExecutionLimitChange,
 	ExecutionLimits,
+	ProjectLimits,
 	SharedPolicyInput,
 } from './execution-limits.types';
 
@@ -91,6 +92,15 @@ export function resolveProjectPolicies(rows: PolicyAssignmentRow[]): {
 	}
 
 	return { byProject, projectsWithMultiplePolicies: [...projectsWithMultiple] };
+}
+
+export function toProjectLimits({
+	policyId,
+	name,
+	periodUnit,
+	maxExecutions,
+}: PolicyAssignmentRow): ProjectLimits {
+	return { periodUnit, maxExecutions, policy: { id: policyId, name } };
 }
 
 /**

@@ -1,9 +1,11 @@
 import {
 	ExecutionUsageDto,
 	InstanceExecutionLimitDto,
+	ProjectExecutionUsageDto,
 	PutInstanceExecutionLimitDto,
 	toExecutionUsage,
 	toInstanceExecutionLimit,
+	toProjectExecutionUsage,
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
 import { loginIdOf } from '@n8n/backend-services';
@@ -20,6 +22,7 @@ import {
 	Get,
 	GlobalScope,
 	Licensed,
+	Param,
 	PublicApiController,
 	Put,
 } from '@n8n/decorators';
@@ -28,6 +31,20 @@ import { ServiceUnavailableError } from '@n8n/errors';
 import type { Response } from 'express';
 
 const tags = ['ExecutionLimits'];
+
+const PREVIEW = '**Preview** — breaking changes may still occur without major version bump.';
+
+const PROJECT_USAGE_RULES = [
+	'Only workflow executions in the trigger, webhook, CLI, retry, and evaluation modes count. Each one counts one time, when it starts. Manual, chat, sub-workflow, error workflow, and agent executions do not count, and neither do executions that n8n Assistant starts. An execution that the limit blocks does not count.',
+	'A period uses UTC days. A day starts at 00:00 UTC, a week starts on Monday, and a month is the calendar month. Each project counts over the period of its own policy, so `periodUnit`, `periodStart`, and `resetsAt` can be different for each project.',
+	'`policyId` and `policyName` show the policy that sets the limit of the project. When the project has its own limits, `policyName` is `null`.',
+	'When the policy has no maximum, `maxExecutions` and `remaining` are `null`.',
+	'`workflowExecutions` can be above `maxExecutions`, for example after the limit was lowered. `remaining` is then 0.',
+	'A project with no executions in the period has `workflowExecutions: 0`.',
+	'The count can be a few seconds behind the latest executions.',
+]
+	.map((rule) => `- ${rule}`)
+	.join('\n');
 
 /**
  * Public API surface for execution limits. Delegates to the same `ExecutionLimitsService`
@@ -77,6 +94,28 @@ export class ExecutionLimitsPublicController {
 		const { usage, maxExecutions } = await (await this.service()).getInstanceUsage();
 
 		return toExecutionUsage(usage, maxExecutions);
+	}
+
+	@Get('/projects/:projectId/usage')
+	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
+	@ApiKeyScope('executionLimit:read')
+	@GlobalScope('executionLimit:read')
+	@ApiSummary('Preview: Retrieve the execution usage of a project')
+	@ApiDescription(
+		`${PREVIEW}\n\nReturns the execution usage of one team project for the current period of its policy: the period unit, the start date of the period, the time of the next reset, the execution limit, the workflow executions counted, the executions that remain, and the policy that sets the limit.\n\n${PROJECT_USAGE_RULES}\n- When the project has no policy, \`periodUnit\` is the period unit of the instance limit, and \`maxExecutions\`, \`remaining\`, \`policyId\`, and \`policyName\` are \`null\`.\n- Returns 404 when no team project has this ID. A personal project also returns 404.`,
+	)
+	@ApiTags(tags)
+	@ApiResponse(200, ProjectExecutionUsageDto)
+	@ApiErrorResponse(404)
+	@ApiErrorResponse(503)
+	async getProjectExecutionUsage(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Param('projectId') projectId: string,
+	): Promise<ProjectExecutionUsageDto> {
+		const { usage, limits } = await (await this.service()).getProjectUsage(projectId);
+
+		return toProjectExecutionUsage(projectId, usage, limits);
 	}
 
 	@Put('/instance')
