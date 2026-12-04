@@ -193,10 +193,12 @@ describe('useInstanceTypeAccess', () => {
 			review.resolve(true);
 			await change;
 
-			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
-				changes: [{ type: 'n8n-nodes-base.slack', access: 'delegate' }],
-				version: 1,
-			});
+			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				{ changes: [{ type: 'n8n-nodes-base.slack', access: 'delegate' }], version: 1 },
+				{ includeUninstalledCommunityTypes: true },
+			);
 		});
 
 		it('moves a restricted type in use to Projects decide without a review', async () => {

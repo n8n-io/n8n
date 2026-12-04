@@ -515,7 +515,7 @@ describe('CredentialTypeAccessDialog', () => {
 		);
 		const { getByTestId } = await setup('airtableApi');
 		const token = () => selectsIn(getByTestId('credential-type-access-related-credential'))[1];
-		expect(token()).toBeDisabled();
+		expect(token()).toHaveAttribute('data-value', 'delegate');
 
 		// Another admin changed the policy, and the access of that version does not load.
 		mocks.fetchInstancePolicy.mockResolvedValue({
