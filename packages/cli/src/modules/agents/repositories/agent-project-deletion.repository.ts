@@ -67,8 +67,8 @@ export class AgentProjectDeletionRepository {
 	/**
 	 * The same fence over several projects: a write to an agent's own files needs
 	 * its team project and the personal project of its service account. The rows
-	 * are locked in id order, so two writes with the same projects never wait on
-	 * each other.
+	 * are locked in id order, so this fence cannot deadlock with another locker
+	 * that takes the same projects in the same order.
 	 */
 	async withWritableProjects<T>(
 		projectIds: string[],
