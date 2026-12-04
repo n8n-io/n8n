@@ -28,6 +28,9 @@ const REPAIR_WINDOW_MS = 5_000;
 /** The silence timer of the editor is 10 s. The run-end repair needs a longer window. */
 const RUN_END_REPAIR_WINDOW_MS = 15_000;
 
+// Fast and Slow must run at the same time. The engine default is one step at a time.
+test.use({ capability: { env: { N8N_ENGINE_STEP_CONCURRENCY: '2' } } });
+
 function sleepCode(ms: number): string {
 	return `await new Promise((resolve) => setTimeout(resolve, ${ms}));\nreturn $input.all();`;
 }
