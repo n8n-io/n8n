@@ -10,6 +10,8 @@ export type ProjectTypeAccess = {
 	matchedRuleId: string | null;
 	/** The instance delegates this type and the project does not allow it, so the project can opt in. */
 	optInAvailable: boolean;
+	/** The instance restricts this type, so the project `allow` rule that matches it cannot apply. */
+	blockedAllow: boolean;
 };
 
 /**
