@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createEvent, fireEvent, waitFor, within } from '@testing-library/vue';
-import { computed } from 'vue';
+import { computed, nextTick } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import Canvas from './Canvas.vue';
 import { createPinia, setActivePinia } from 'pinia';
@@ -2524,6 +2524,49 @@ describe('Canvas', () => {
 				expect.objectContaining({ name: 'User selected multiple nodes' }),
 				expect.objectContaining({ node_count: 2 }),
 			);
+		});
+	});
+
+	describe('fitView:onNodesInit', () => {
+		it('defers fitView when newly unhidden nodes still need measurement and fits immediately once measured', async () => {
+			const eventBus = createEventBus<CanvasEventBusEvents>();
+			const visibleNode = createCanvasNodeElement({ id: 'node-1' });
+			const hiddenMember = { ...createCanvasNodeElement({ id: 'node-2' }), hidden: true };
+
+			const { rerender } = renderComponent({
+				props: { nodes: [visibleNode, hiddenMember], eventBus },
+			});
+			const vueFlow = useVueFlow(canvasId);
+			await waitFor(() => expect(vueFlow.findNode('node-1')).toBeDefined());
+
+			// Simulate initial measurement of the visible node while node-2 stays hidden.
+			Object.assign(vueFlow.findNode('node-1')!.dimensions, { width: 96, height: 96 });
+			vueFlow.emits.nodesInitialized(vueFlow.getNodes.value);
+			await nextTick();
+
+			const fitViewSpy = vi.spyOn(vueFlow.viewportHelper.value, 'fitView').mockResolvedValue(true);
+
+			// All visible nodes are already measured -> fits immediately.
+			eventBus.emit('fitView:onNodesInit');
+			await waitFor(() => expect(fitViewSpy).toHaveBeenCalledTimes(1));
+
+			fitViewSpy.mockClear();
+
+			// Unhide node-2 (dimensions remain 0x0 until ResizeObserver measures it).
+			// Pass `hidden: undefined` like useCanvasMapping so VueFlow's Object.assign clears it.
+			await rerender({
+				nodes: [visibleNode, { ...createCanvasNodeElement({ id: 'node-2' }), hidden: undefined }],
+			});
+			await waitFor(() => expect(vueFlow.findNode('node-2')?.hidden).toBeFalsy());
+
+			eventBus.emit('fitView:onNodesInit');
+			await nextTick();
+			expect(fitViewSpy).not.toHaveBeenCalled();
+
+			// Once VueFlow measures node-2 and emits nodesInitialized, fitView runs.
+			Object.assign(vueFlow.findNode('node-2')!.dimensions, { width: 96, height: 96 });
+			vueFlow.emits.nodesInitialized(vueFlow.getNodes.value);
+			await waitFor(() => expect(fitViewSpy).toHaveBeenCalledTimes(1));
 		});
 	});
 

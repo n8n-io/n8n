@@ -145,6 +145,19 @@ describe('ExecutionPreviewHost', () => {
 		});
 	});
 
+	it('updates the preview expansion mode when the preference changes', async () => {
+		const { findByTestId, rerender } = renderComponent({
+			props: { workflowId: 'test-workflow', executionId: 'execution-1' },
+		});
+		await findByTestId('node-view-stub');
+
+		await rerender({ expandGroupsByDefault: true });
+		expect(injected.enabledFeatures?.value.expandGroups).toBe('all');
+
+		await rerender({ expandGroupsByDefault: false });
+		expect(injected.enabledFeatures?.value.expandGroups).toBe('errored');
+	});
+
 	it('renders the read-only logs panel once execution data is present', async () => {
 		const { getByTestId } = renderComponent({
 			props: { workflowId: 'test-workflow', executionId: 'execution-1' },
@@ -255,7 +268,7 @@ describe('ExecutionPreviewHost', () => {
 			props: { workflowId: 'test-workflow', executionId: 'execution-1' },
 		});
 		// Let the first-load fit land, then clear so we assert only on the switch.
-		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView'));
+		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView:onNodesInit'));
 		emitSpy.mockClear();
 
 		await rerender({ executionId: 'execution-2' });
@@ -265,7 +278,7 @@ describe('ExecutionPreviewHost', () => {
 		expect(emitSpy).not.toHaveBeenCalledWith('fitView');
 	});
 
-	it('fits immediately when switching between executions of the same version', async () => {
+	it('waits for newly unhidden nodes before fitting on a same-version execution switch', async () => {
 		const emitSpy = vi.spyOn(canvasEventBus, 'emit');
 		mockLoad.mockImplementation(async () => {
 			mockPreview.documentStore.value = {
@@ -278,12 +291,13 @@ describe('ExecutionPreviewHost', () => {
 		const { rerender } = renderComponent({
 			props: { workflowId: 'test-workflow', executionId: 'execution-1' },
 		});
-		await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView:onNodesInit'));
 
 		emitSpy.mockClear();
 		await rerender({ executionId: 'execution-2' });
 
-		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView'));
-		expect(emitSpy).not.toHaveBeenCalledWith('fitView:onNodesInit');
+		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView:onNodesInit'));
+		expect(emitSpy).not.toHaveBeenCalledWith('setConnections:onNodesInit');
+		expect(emitSpy).not.toHaveBeenCalledWith('fitView');
 	});
 });
