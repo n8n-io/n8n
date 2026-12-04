@@ -6,6 +6,7 @@ import {
 	type ExecutionLimitPeriodUnit,
 } from '../../schemas/execution-limit-settings.schema';
 import { Z } from '../../zod-class';
+import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 import {
 	ExecutionUsageDto,
 	toExecutionUsage,
@@ -42,6 +43,22 @@ export class ProjectExecutionUsageQueryDto extends Z.class({
 			'The period to count the executions over. The limit and the policy stay the same. Required when the project has no policy.',
 		example: 'week',
 	}),
+}) {}
+
+export class ProjectExecutionUsageListDto extends Z.class({
+	data: z.array(ProjectExecutionUsageDto.schema),
+	nextCursor: z.string().nullable(),
+}) {}
+
+/** One page of the internal list, selected by `skip` and `take`. `count` is the number of items on all pages. */
+export interface ProjectExecutionUsagePage {
+	count: number;
+	data: ProjectExecutionUsageDto[];
+}
+
+export class ListProjectExecutionUsageQueryDto extends Z.class({
+	limit: publicApiPaginationSchema.limit,
+	cursor: z.string().optional(),
 }) {}
 
 /** The limit of a project, with the policy that sets it. `null` when the project has no policy. */
