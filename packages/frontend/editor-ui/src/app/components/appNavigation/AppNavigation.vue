@@ -201,7 +201,7 @@ function railIcon(icon: IconOrEmoji, isActive: boolean): IconOrEmoji {
 	// Every n8n icon from the icon picker has a filled version.
 	if (isBrandIcon(icon.value)) return { ...icon, value: withBrandIconStyle(icon.value, 'filled') };
 	const filled = `${icon.value}-filled`;
-	return filled in updatedIconSet ? { type: 'icon', value: filled } : icon;
+	return filled in updatedIconSet ? { ...icon, value: filled } : icon;
 }
 
 function toggle() {

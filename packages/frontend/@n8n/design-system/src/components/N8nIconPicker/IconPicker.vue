@@ -27,7 +27,7 @@ import {
 import { ICON_PICKER_BLOCKLIST } from './iconPickerBlocklist';
 import type { LucideIconMeta } from './lucideIconData';
 import SkinTonePicker from './SkinTonePicker.vue';
-import type { IconOrEmoji } from './types';
+import { getIconColor, type IconOrEmoji } from './types';
 import { useIconPickerSearch } from './useIconPickerSearch';
 import { useProgressiveRender } from './useProgressiveRender';
 import {
@@ -195,9 +195,11 @@ const tabs = computed<Array<{ value: string; label: string }>>(() => [
 ]);
 
 const selectedCategory = ref<string | null>(null);
-const selectedColor = ref<string | undefined>(
-	props.showColorPicker && model.value?.type === 'icon' ? model.value.color : undefined,
+/** The saved icon color. The old default gray reads as the default color. */
+const savedColor = computed(() =>
+	model.value?.type === 'icon' ? getIconColor(model.value.color) : undefined,
 );
+const selectedColor = ref<string | undefined>(props.showColorPicker ? savedColor.value : undefined);
 const buttonIconName = computed<IconName>(() =>
 	model.value?.type === 'icon' ? (model.value.value as IconName) : 'smile',
 );
@@ -323,8 +325,7 @@ async function handlePopupOpen() {
 	selectedTab.value = getDefaultTab();
 	searchQuery.value = '';
 	selectedCategory.value = null;
-	selectedColor.value =
-		props.showColorPicker && model.value?.type === 'icon' ? model.value.color : undefined;
+	selectedColor.value = props.showColorPicker ? savedColor.value : undefined;
 	loadActiveTabData();
 	startProgressiveRender();
 	await nextTick();
@@ -557,9 +558,7 @@ function handlePickerKeyup(event: KeyboardEvent) {
 						:aria-expanded="popupVisible"
 						aria-haspopup="true"
 						data-test-id="icon-picker-button"
-						:style="
-							model?.type === 'icon' && model.color ? { color: `var(${model.color})` } : undefined
-						"
+						:style="savedColor ? { color: `var(${savedColor})` } : undefined"
 						@click.stop="popupVisible = !popupVisible"
 					/>
 					<N8nButton

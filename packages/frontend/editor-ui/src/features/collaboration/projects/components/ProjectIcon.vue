@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { type IconOrEmoji } from '@n8n/design-system';
-
-import { N8nIcon, N8nText } from '@n8n/design-system';
+import { getIconColor, N8nIcon, N8nText, type IconOrEmoji } from '@n8n/design-system';
 type Props = {
 	icon: IconOrEmoji;
 	size?: 'mini' | 'small' | 'medium' | 'large';
@@ -29,7 +27,7 @@ const props = withDefaults(defineProps<Props>(), {
 			v-if="icon.type === 'icon'"
 			:icon="icon.value"
 			:class="$style.icon"
-			:color="icon.color ?? color"
+			:color="getIconColor(icon.color) ?? color"
 		></N8nIcon>
 		<N8nText v-else-if="icon.type === 'emoji'" color="text-light" :class="$style.emoji">
 			{{ icon.value }}
