@@ -1,0 +1,27 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environments.service.test.ts
+  s_76f9972e6c8960::t_0274990ba86063 27,53,113,137
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_76f9972e6c8960::t_eb95bb2963153d 1148,1840
+  ai_agent 2643-2645
+  s_76f9972e6c8960::t_0cb0171c515359 162,2474-2477,2630-2642,2646-2652
+packages/cli/src/modules/promotions.ee/project-environments-flag.ts
+  s_76f9972e6c8960::t_add9ed5f1581e2 8-11,13
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  s_76f9972e6c8960::t_add9ed5f1581e2 40-43,47,103,313-315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ed135739004d793b22de81bd42ff38d9c639debe",
+  "prompts": {},
+  "sessions": {
+    "s_76f9972e6c8960": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc671afd-ec5b-4ea2-96ad-3a2c517bd492",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
