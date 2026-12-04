@@ -2,6 +2,14 @@
 import BaseLayout from './BaseLayout.vue';
 import LayoutRouterView from '@/app/components/app/LayoutRouterView.vue';
 import AppNavigation from '@/app/components/appNavigation/AppNavigation.vue';
+import { useAiGateway } from '@/app/composables/useAiGateway';
+import { onMounted } from 'vue';
+
+// The settings panel shows the Gateway credits balance, so load the wallet on entry.
+const { fetchWallet, isEnabled } = useAiGateway();
+onMounted(() => {
+	if (isEnabled.value) void fetchWallet();
+});
 </script>
 
 <template>

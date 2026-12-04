@@ -182,6 +182,8 @@ const trackTabClick = (insightType: keyof InsightsSummary) => {
 
 	ul {
 		display: flex;
+		// Holds the height of the tabs while the summary loads, so the page does not jump.
+		min-height: calc(var(--spacing--3xl) + var(--spacing--md));
 		align-items: stretch;
 		justify-content: space-evenly;
 		border: var(--border);

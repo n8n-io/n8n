@@ -59,6 +59,61 @@ describe('useLoadMoreBatches', () => {
 		expect(batches.isLoadingMore.value).toBe(false);
 	});
 
+	it('should discard a batch when a reset happens before the batch arrives', async () => {
+		const batches = useLoadMoreBatches(50);
+		let resolveBatch!: (rows: string[]) => void;
+		const append = vi.fn();
+
+		const loading = batches.loadMore(
+			50,
+			async () => await new Promise<string[]>((resolve) => (resolveBatch = resolve)),
+			append,
+		);
+		batches.reset();
+		resolveBatch(['row']);
+		await loading;
+
+		expect(append).not.toHaveBeenCalled();
+		expect(batches.startRefresh()).toEqual({ skip: 0, take: 50 });
+	});
+
+	it('should drop the error of a batch that a refresh replaced', async () => {
+		const batches = useLoadMoreBatches(50);
+		let rejectBatch!: (error: Error) => void;
+
+		const loading = batches.loadMore(
+			50,
+			async () => await new Promise<string[]>((_, reject) => (rejectBatch = reject)),
+			vi.fn(),
+		);
+		batches.startRefresh();
+		rejectBatch(new Error('stale'));
+
+		await expect(loading).resolves.toBeUndefined();
+		expect(batches.isLoadingMore.value).toBe(false);
+	});
+
+	it('should pass on the error of a current batch', async () => {
+		const batches = useLoadMoreBatches(50);
+
+		await expect(
+			batches.loadMore(50, async () => await Promise.reject(new Error('failed')), vi.fn()),
+		).rejects.toThrow('failed');
+	});
+
+	it('should move past a batch that added no rows', async () => {
+		const batches = useLoadMoreBatches(50);
+		const fetchBatch = vi.fn(async () => ['row']);
+
+		await batches.loadMore(50, fetchBatch, () => false);
+		await batches.loadMore(50, fetchBatch, () => true);
+		await batches.loadMore(60, fetchBatch, vi.fn());
+
+		expect(fetchBatch).toHaveBeenNthCalledWith(1, { skip: 50, take: 50 });
+		expect(fetchBatch).toHaveBeenNthCalledWith(2, { skip: 100, take: 50 });
+		expect(fetchBatch).toHaveBeenNthCalledWith(3, { skip: 60, take: 50 });
+	});
+
 	it('should load one batch at a time', async () => {
 		const batches = useLoadMoreBatches(50);
 		const fetchBatch = vi.fn(async () => await new Promise<string[]>(() => {}));

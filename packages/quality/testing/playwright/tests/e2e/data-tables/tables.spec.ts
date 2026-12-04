@@ -140,10 +140,7 @@ test.describe(
 
 			const { id: projectId } = await n8n.api.projects.createProject();
 			for (let i = 0; i < TOTAL_DATA_TABLES; i++) {
-				const response = await n8n.api.request.post(`/rest/projects/${projectId}/data-tables`, {
-					data: { name: `Data Table ${i + 1}`, columns: [] },
-				});
-				expect(response.ok()).toBe(true);
+				await n8n.api.dataTables.create(projectId, { name: `Data Table ${i + 1}`, columns: [] });
 			}
 
 			await n8n.navigate.toDatatables(projectId);

@@ -124,6 +124,8 @@ onMounted(() => {
 		? getScrollParent(wrapperRef.value)
 		: wrapperRef.value;
 	getScrollEventTarget()?.addEventListener('scroll', onScroll);
+	// The list can mount in a container that is already scrolled.
+	onScroll();
 	if (scrollContainer.value) {
 		updateItemSizeCache(visibleItems.value);
 	}

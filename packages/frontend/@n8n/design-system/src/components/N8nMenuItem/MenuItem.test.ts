@@ -151,6 +151,24 @@ describe('N8nMenuItem', () => {
 		});
 	});
 
+	describe('activeState prop', () => {
+		it('marks the item when its route matches, by default', () => {
+			const { getByTestId } = render(N8nMenuItem, {
+				props: { item: createMenuItem() },
+				global: { stubs },
+			});
+			expect(getByTestId('menu-item').className).toContain('routeMatch');
+		});
+
+		it('leaves the route match out when the caller sets the state', () => {
+			const { getByTestId } = render(N8nMenuItem, {
+				props: { item: createMenuItem(), activeState: 'manual' },
+				global: { stubs },
+			});
+			expect(getByTestId('menu-item').className).not.toContain('routeMatch');
+		});
+	});
+
 	describe('compact prop', () => {
 		it('renders large icons when compact', () => {
 			const { html } = render(N8nMenuItem, {

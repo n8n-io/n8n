@@ -195,6 +195,9 @@ const showPagePath = computed(
 		currentPage.value !== undefined &&
 		pathRoot.value !== undefined,
 );
+const isPagePathShown = computed(
+	() => showPagePath.value && !!projectName.value && !!pathRoot.value && !!currentPage.value,
+);
 // While the panel is open, its header names the project, so the title names the page.
 const pageTitle = computed(() =>
 	!(uiStore.sidebarMenuCollapsed ?? false) && !showTabs.value
@@ -643,7 +646,7 @@ const onSelect = (action: string, source: CreateSource) => {
 						>
 						<!-- The star belongs to the project, so it shows only next to the project name. -->
 						<N8nIconButton
-							v-if="isTeamProject && !pageTitle"
+							v-if="isTeamProject && !pageTitle && !isPagePathShown"
 							:class="[$style.favoriteBtn, isProjectFavorited && $style.favoriteBtnActive]"
 							:icon="favoriteIcon"
 							:aria-label="i18n.baseText(isProjectFavorited ? 'favorites.remove' : 'favorites.add')"

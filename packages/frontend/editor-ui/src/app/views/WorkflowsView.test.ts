@@ -3,7 +3,7 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore, waitAllPromises } from '@/__tests__/utils';
 import * as usersApi from '@n8n/rest-api-client/api/users';
 import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
-import { VIEWS } from '@/app/constants';
+import { DEFAULT_WORKFLOW_PAGE_SIZE, VIEWS } from '@/app/constants';
 import type { WorkflowListResource } from '@/Interface';
 import type { IUser } from '@n8n/rest-api-client/api/users';
 import { useFoldersStore } from '@/features/core/folders/folders.store';
@@ -735,6 +735,48 @@ describe('Folders', () => {
 		expect(getByTestId('resources-list-wrapper').querySelectorAll('.listItem')).toHaveLength(2);
 		expect(getByTestId('workflow-card-name')).toHaveTextContent(TEST_WORKFLOW_RESOURCE.name);
 		expect(getByTestId('folder-card-name')).toHaveTextContent(TEST_FOLDER_RESOURCE.name);
+	});
+
+	it('should append the next batch when the list asks for more rows', async () => {
+		foldersStore.totalWorkflowCount = 3;
+		const NEXT_WORKFLOW: WorkflowListResource = { ...TEST_WORKFLOW_RESOURCE, id: '3' };
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([TEST_WORKFLOW_RESOURCE]);
+		// The batch repeats a loaded row, which moved between batches
+		workflowsListStore.fetchWorkflowsRange.mockResolvedValue({
+			count: 3,
+			data: [TEST_WORKFLOW_RESOURCE, TEST_FOLDER_RESOURCE, NEXT_WORKFLOW],
+		});
+		const { getByTestId } = renderComponent({
+			pinia,
+			global: {
+				stubs: {
+					ResourcesListLayout: {
+						props: ['resources', 'initialize'],
+						emits: ['load-more'],
+						// The real layout starts the first fetch when it mounts
+						mounted() {
+							void (this as unknown as { initialize: () => Promise<void> }).initialize();
+						},
+						template: `<div>
+							<span data-test-id="resource-ids">{{ resources.map((r) => r.id).join(',') }}</span>
+							<button data-test-id="load-more" @click="$emit('load-more')" />
+						</div>`,
+					},
+				},
+			},
+		});
+		await waitAllPromises();
+		expect(getByTestId('resource-ids')).toHaveTextContent('1');
+
+		await userEvent.click(getByTestId('load-more'));
+		await waitAllPromises();
+
+		// The batch starts after the one loaded row
+		expect(workflowsListStore.fetchWorkflowsRange.mock.calls[0][1]).toEqual({
+			skip: 1,
+			take: DEFAULT_WORKFLOW_PAGE_SIZE,
+		});
+		expect(getByTestId('resource-ids')).toHaveTextContent('1,2,3');
 	});
 
 	it('should not show the folder path at the project root', async () => {

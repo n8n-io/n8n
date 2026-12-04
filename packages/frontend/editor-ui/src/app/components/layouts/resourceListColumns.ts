@@ -19,9 +19,9 @@ export const ResourceListColumnsKey: InjectionKey<ComputedRef<ResourceListColumn
 
 /** Formats a creation date for a list column, for example "13 October" or "5 December, 2025" */
 export function formatResourceListDate(date: string | number | Date): string {
-	const currentYear = new Date().getFullYear().toString();
+	const isCurrentYear = new Date(date).getFullYear() === new Date().getFullYear();
 
-	return dateformat(date, `d mmmm${String(date).startsWith(currentYear) ? '' : ', yyyy'}`);
+	return dateformat(date, `d mmmm${isCurrentYear ? '' : ', yyyy'}`);
 }
 
 /** Column widths, so the same column has the same width on every list page */

@@ -22,6 +22,7 @@ const { fullWidth = false, pageScroll = false } = defineProps<{
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/breakpoints';
+@use '@n8n/design-system/css/common/var';
 
 .wrapper {
 	display: flex;
@@ -71,7 +72,7 @@ const { fullWidth = false, pageScroll = false } = defineProps<{
 	position: sticky;
 	top: 0;
 	// Keep the header above list rows that create their own stacking context.
-	z-index: 1;
+	z-index: var.$index-normal;
 	padding-top: var(--spacing--lg);
 	background-color: var(--background--surface);
 

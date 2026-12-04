@@ -74,6 +74,10 @@ vi.mock('./useAppNavigation', async (importOriginal) => ({
 }));
 
 const createProject = vi.hoisted(() => vi.fn());
+const goToUpgrade = vi.hoisted(() => vi.fn());
+vi.mock('@/app/composables/usePageRedirectionHelper', () => ({
+	usePageRedirectionHelper: () => ({ goToUpgrade }),
+}));
 vi.mock('@/app/composables/useGlobalEntityCreation', async () => {
 	const { computed } = await import('vue');
 	return {
@@ -268,7 +272,7 @@ describe('AppNavigation', () => {
 			expect(createProject).toHaveBeenCalledWith('navigation_rail');
 		});
 
-		it('keeps the button, disabled, when the user cannot create more projects', async () => {
+		it('opens the upgrade page when the instance is at its project limit', async () => {
 			const { getByTestId } = setup({
 				collapsed: true,
 				before: () => {
@@ -280,9 +284,24 @@ describe('AppNavigation', () => {
 			});
 
 			const button = getByTestId('app-nav-create-project');
-			expect(button).toBeDisabled();
+			expect(button).toBeEnabled();
 			await fireEvent.click(button);
 			expect(createProject).not.toHaveBeenCalled();
+			expect(goToUpgrade).toHaveBeenCalledWith('rbac', 'upgrade-rbac');
+		});
+
+		it('disables the button when the user may not create projects', () => {
+			const { getByTestId } = setup({
+				collapsed: true,
+				before: () => {
+					const projectsStore = mockedStore(useProjectsStore);
+					projectsStore.isTeamProjectFeatureEnabled = true;
+					projectsStore.canCreateProjects = true;
+					projectsStore.hasPermissionToCreateProjects = false;
+				},
+			});
+
+			expect(getByTestId('app-nav-create-project')).toBeDisabled();
 		});
 
 		it('hides the button without team projects', () => {

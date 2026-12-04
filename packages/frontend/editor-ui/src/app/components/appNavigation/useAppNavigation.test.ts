@@ -53,11 +53,18 @@ vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => 
 type SettingsSectionsMock = Array<{
 	id: string;
 	title?: string;
-	items: Array<{ id: string; label: string; icon?: string; route?: { to: { name: string } } }>;
+	items: Array<{
+		id: string;
+		label: string;
+		icon?: string;
+		route?: { to: { name: string } };
+		creditsTag?: string;
+	}>;
 }>;
 const settingsSections = ref<SettingsSectionsMock>([]);
+const handleSettingsItemSelect = vi.fn();
 vi.mock('@/app/composables/useSettingsItems', () => ({
-	useSettingsItems: () => ({ settingsSections }),
+	useSettingsItems: () => ({ settingsSections, handleSettingsItemSelect }),
 }));
 
 const recentChats = ref<RecentChatItem[]>([]);
@@ -397,8 +404,8 @@ describe('useAppNavigation', () => {
 							icon: 'user-round',
 							route: { to: { name: VIEWS.USERS_SETTINGS } },
 						},
-						// A row without a route opens a dialog on the settings page, so the panel leaves it out.
-						{ id: 'credits', label: 'Credits', icon: 'circles' },
+						// A row without a route opens a flow, such as the credits top-up.
+						{ id: 'credits', label: 'Credits', icon: 'circles', creditsTag: '$5.00 left' },
 					],
 				},
 			];
@@ -423,9 +430,18 @@ describe('useAppNavigation', () => {
 							to: { name: VIEWS.USERS_SETTINGS },
 							active: true,
 						}),
+						expect.objectContaining({
+							id: 'credits',
+							to: undefined,
+							active: false,
+							badge: '$5.00 left',
+						}),
 					],
 				},
 			]);
+
+			nav.sectionsFor(SETTINGS_ITEM_ID)[0].links[1].action?.();
+			expect(handleSettingsItemSelect).toHaveBeenCalledWith('credits');
 		});
 
 		it('gives the Inbox no links, because its panel shows the Inbox list', () => {

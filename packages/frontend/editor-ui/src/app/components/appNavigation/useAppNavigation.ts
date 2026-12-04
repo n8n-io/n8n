@@ -57,9 +57,14 @@ export type AppNavLink = {
 	id: string;
 	label: string;
 	icon: IconName | (string & {});
-	to: RouteLocationRaw;
+	/** Where the link goes. A link without a route runs `action` instead. */
+	to?: RouteLocationRaw;
+	/** Runs on click, for a row that opens a flow instead of a page. */
+	action?: () => void;
 	active: boolean;
 	preview?: boolean;
+	/** A short status after the label, such as the Gateway credits balance. */
+	badge?: string;
 	/** Set on recent chats, so the panel can show the chat's own icon. */
 	chat?: RecentChatItem;
 	/** Set on favorites, so the panel can offer to unstar them. */
@@ -161,7 +166,7 @@ export function useAppNavigation() {
 	const route = useRoute();
 	const uiStore = useUIStore();
 	const settingsStore = useSettingsStore();
-	const { settingsSections } = useSettingsItems();
+	const { settingsSections, handleSettingsItemSelect } = useSettingsItems();
 	const projectsStore = useProjectsStore();
 	const isAssistantAvailable = useInstanceAiAvailable();
 	const { recentChats } = useRecentChats();
@@ -513,21 +518,24 @@ export function useAppNavigation() {
 		return settingsSections.value.map((section) => ({
 			id: `settings-${section.id}`,
 			title: section.title,
-			// A row without a route, such as the cloud credits top-up, needs the settings page.
-			links: section.items.flatMap((item) => {
+			links: section.items.map((item) => {
 				const to = item.route?.to;
-				if (!to) return [];
-				const name = typeof to === 'object' && 'name' in to ? to.name : undefined;
-				return [
-					{
-						id: item.id,
-						label: item.label,
-						icon: settingsIcon(item.icon),
-						to,
-						active: name !== undefined && matchedNames.has(name),
-						preview: item.preview,
-					},
-				];
+				const name = to && typeof to === 'object' && 'name' in to ? to.name : undefined;
+				return {
+					id: item.id,
+					label: item.label,
+					icon: settingsIcon(item.icon),
+					to,
+					// A row without a route, such as the cloud credits top-up, opens its flow.
+					action: to
+						? undefined
+						: () => {
+								void handleSettingsItemSelect(item.id);
+							},
+					active: name !== undefined && matchedNames.has(name),
+					preview: item.preview,
+					badge: item.creditsTag,
+				};
 			}),
 		}));
 	}

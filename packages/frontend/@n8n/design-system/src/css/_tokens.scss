@@ -648,7 +648,10 @@
 	--app-shell--nav-panel--color--background: var(--color--neutral-50);
 	--app-shell--content--color--background: var(--background--surface);
 	// The navigation panel and the content sit above the rail and cast a soft shadow onto it.
+	// "surface" names the raised layer here, not a value, so the naming rule misreads it.
+	/* stylelint-disable-next-line @n8n/css-var-naming */
 	--app-shell--surface--radius: var(--radius--lg);
+	/* stylelint-disable-next-line @n8n/css-var-naming */
 	--app-shell--surface--shadow: -0.5px 0 0 oklch(0% 0 0 / 0.04), -2px 0 12px oklch(0% 0 0 / 0.03);
 
 	// Params
@@ -1267,6 +1270,7 @@
 	--app-shell--rail--color--background: var(--color--neutral-black);
 	--app-shell--nav-panel--color--background: var(--color--neutral-950);
 	--app-shell--content--color--background: var(--color--neutral-900);
+	/* stylelint-disable-next-line @n8n/css-var-naming */
 	--app-shell--surface--shadow:
 		-0.5px 0 0 var(--color--white-alpha-50), -2px 0 12px oklch(0% 0 0 / 0.35);
 

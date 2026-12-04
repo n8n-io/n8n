@@ -31,8 +31,16 @@ const selectedKey = computed(() => {
 
 function onSelect(item: InboxItem) {
 	// On the Inbox page the selection replaces the current one; elsewhere it opens the page.
-	if (isOnInbox.value) void router.replace(inboxItemLocation(item, route));
-	else void router.push(inboxItemLocation(item));
+	if (isOnInbox.value) {
+		void router.replace(inboxItemLocation(item, route));
+		return;
+	}
+	// Keep the Closed tab, or the Inbox page opens on Open and the row leaves the list.
+	const location = inboxItemLocation(item);
+	if (store.activeTab === 'closed' && typeof location === 'object' && 'query' in location) {
+		location.query = { ...location.query, state: 'closed' };
+	}
+	void router.push(location);
 }
 
 function onActiveTabChange(tab: 'open' | 'closed') {

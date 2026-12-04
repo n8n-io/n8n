@@ -876,7 +876,7 @@ defineExpose({
 
 .listWrapper {
 	// Render resource cards as flat rows: no frame, a hairline divider, a fill on hover.
-	--card--border-color: transparent;
+	--card--border: var(--border-width, 1px) solid transparent;
 	--card--border-color--hover: transparent;
 	--card--shadow: inset 0 -1px 0 var(--border-color--subtle);
 	--card--shadow--hover: none;

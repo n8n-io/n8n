@@ -1559,16 +1559,25 @@ describe('WorkflowCard', () => {
 
 	describe('columns', () => {
 		it('should show each date in its own column without a label', () => {
-			const data = createWorkflow({ createdAt: '2024-03-05T10:00:00.000Z' });
+			vi.useFakeTimers({ now: new Date('2025-03-08T10:00:00.000Z'), toFake: ['Date'] });
+			const data = createWorkflow({
+				createdAt: '2024-03-05T10:00:00.000Z',
+				updatedAt: '2025-03-06T10:00:00.000Z',
+			});
 
-			const { container } = renderComponent({ props: { data } });
+			try {
+				const { container } = renderComponent({ props: { data } });
 
-			const created = container.querySelector('[data-column="created"]');
-			expect(created).toHaveTextContent('5 March, 2024');
-			expect(created).not.toHaveTextContent('Created');
-			expect(container.querySelector('[data-column="updated"]')).not.toHaveTextContent(
-				'Last updated',
-			);
+				const created = container.querySelector('[data-column="created"]');
+				expect(created).toHaveTextContent('5 March, 2024');
+				expect(created).not.toHaveTextContent('Created');
+				const updated = container.querySelector('[data-column="updated"]');
+				// The updated column shows the time since the change, without a label.
+				expect(updated).toHaveTextContent('2 days ago');
+				expect(updated).not.toHaveTextContent('Last updated');
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 	});
 

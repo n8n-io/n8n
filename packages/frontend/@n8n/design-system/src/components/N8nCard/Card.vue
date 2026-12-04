@@ -56,7 +56,8 @@ function getClasses() {
 .card {
 	// Lists override these to render cards as flat rows.
 	border-radius: var(--card--radius, var(--radius));
-	border: var(--border-width, 1px) solid var(--card--border-color, var(--border-color));
+	// The theme's full border by default. Lists set a full border of their own.
+	border: var(--card--border, var(--border));
 	background-clip: padding-box;
 	box-shadow: var(--card--shadow, var(--shadow--xs));
 	background-color: var(--card--color--background, var(--background--surface));

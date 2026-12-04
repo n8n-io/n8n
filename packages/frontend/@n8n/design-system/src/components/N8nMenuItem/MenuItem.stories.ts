@@ -65,6 +65,22 @@ export const Active: Story = {
 	},
 };
 
+/** The caller marks the current item. A matching route does not highlight it. */
+export const ManualActiveState: Story = {
+	render: (args) => ({
+		components: { N8nMenuItem },
+		setup() {
+			return { args };
+		},
+		template: '<N8nMenuItem v-bind="args" />',
+	}),
+	args: {
+		item: baseItem,
+		active: false,
+		activeState: 'manual',
+	},
+};
+
 export const WithBadges: Story = {
 	render: () => ({
 		components: { N8nMenuItem },

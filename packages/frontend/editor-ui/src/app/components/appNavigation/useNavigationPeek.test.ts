@@ -101,6 +101,16 @@ describe('useNavigationPeek', () => {
 		expect(peek.peekItemId.value).toBeNull();
 	});
 
+	it('does not open when the panel docks while the open delay runs', () => {
+		const { peek, enabled } = setup();
+
+		peek.onItemEnter('overview');
+		enabled.value = false;
+		vi.advanceTimersByTime(PEEK_OPEN_DELAY);
+
+		expect(peek.peekItemId.value).toBeNull();
+	});
+
 	it('closes at once on close()', () => {
 		const { peek } = setup();
 		peek.onItemEnter('overview');

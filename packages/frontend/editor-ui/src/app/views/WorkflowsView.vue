@@ -1077,10 +1077,10 @@ const loadMoreWorkflows = async () => {
 				const newResources = fetchedResources.filter(
 					(r) => !loadedKeys.has(`${r.resource}:${r.id}`),
 				);
-				// Leave the list as it is when nothing is new, so the list does not request again
-				if (newResources.length === 0) return;
+				if (newResources.length === 0) return false;
 				workflowsAndFolders.value = [...workflowsAndFolders.value, ...newResources];
 				onResourcesFetched(newResources);
+				return true;
 			},
 		);
 	} catch (error) {

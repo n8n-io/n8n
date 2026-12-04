@@ -34,7 +34,8 @@ const toMenuItem = (link: AppNavLink): IMenuItem => ({
 	label: link.label,
 	icon: link.icon,
 	preview: link.preview,
-	route: { to: link.to },
+	route: link.to ? { to: link.to } : undefined,
+	creditsTag: link.badge,
 });
 </script>
 
@@ -135,12 +136,17 @@ const toMenuItem = (link: AppNavLink): IMenuItem => ({
 					<div
 						v-for="link in section.links"
 						:key="link.id"
-						:class="[$style.link, { [$style.inactive]: !link.active }]"
+						:class="$style.link"
 						data-test-id="app-nav-link"
 						:data-active="link.active"
 						@click="emit('navigate', link)"
 					>
-						<N8nMenuItem :item="toMenuItem(link)" :active="link.active" scroll-label-on-overflow>
+						<N8nMenuItem
+							:item="toMenuItem(link)"
+							:active="link.active"
+							active-state="manual"
+							scroll-label-on-overflow
+						>
 							<template v-if="link.chat && isAgentsN8nChatFlag" #icon>
 								<RecentChatIcon :item="link.chat" />
 							</template>
@@ -284,15 +290,6 @@ const toMenuItem = (link: AppNavLink): IMenuItem => ({
 	}
 }
 
-.inactive {
-	:global(.router-link-active) {
-		background-color: transparent;
-	}
-
-	:global(.router-link-active:hover) {
-		background-color: var(--background--hover);
-	}
-}
 .emptyText {
 	display: block;
 	padding: var(--spacing--4xs) var(--spacing--3xs);

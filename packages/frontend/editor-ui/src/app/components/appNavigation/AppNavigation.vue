@@ -23,6 +23,7 @@ import { promotionEventBus } from '@n8n/frontend-module-promotions';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { useKeybindings } from '@/app/composables/useKeybindings';
+import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
 import MainSidebarAccountMenu from '@/app/components/MainSidebarAccountMenu.vue';
 import MainSidebarSourceControl from '@/app/components/MainSidebarSourceControl.vue';
@@ -70,12 +71,17 @@ const sourceControlStore = useSourceControlStore();
 
 // Creating a project opens its settings, as the create menu of the old sidebar did.
 const globalEntityCreation = useGlobalEntityCreation();
+const pageRedirectionHelper = usePageRedirectionHelper();
 const showCreateProject = computed(() => projectsStore.isTeamProjectFeatureEnabled);
 const canCreateProject = computed(
 	() => projectsStore.canCreateProjects && projectsStore.hasPermissionToCreateProjects,
 );
 function onCreateProject() {
-	if (!canCreateProject.value) return;
+	// At the project limit the button opens the upgrade page, as the old create menu did.
+	if (!canCreateProject.value) {
+		void pageRedirectionHelper.goToUpgrade('rbac', 'upgrade-rbac');
+		return;
+	}
 	void globalEntityCreation.createProject('navigation_rail');
 }
 
@@ -147,6 +153,7 @@ async function onUnfavorite(link: AppNavLink) {
 }
 
 function onLinkNavigate(link: AppNavLink) {
+	link.action?.();
 	// A starred workflow can live in any project, so it opens without a current project.
 	if (link.favorite?.resourceType === 'workflow') projectsStore.setCurrentProject(null);
 	if (link.id === 'new-chat') {
@@ -332,7 +339,7 @@ onBeforeUnmount(() => {
 					<button
 						type="button"
 						:class="[$style.railItem, $style.createProject]"
-						:disabled="!canCreateProject"
+						:disabled="!projectsStore.hasPermissionToCreateProjects"
 						:aria-label="i18n.baseText('appNavigation.createProject')"
 						data-test-id="app-nav-create-project"
 						@mouseenter="peek.onLeave"
@@ -487,6 +494,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/focus';
+
 $rail-width: 52px;
 $panel-width: 240px;
 
@@ -555,10 +564,7 @@ $panel-width: 240px;
 		--rail-item--state-color: var(--background--active);
 	}
 
-	&:focus-visible {
-		outline: var(--focus--border-width, 1px) solid var(--focus--border-color);
-		outline-offset: 1px;
-	}
+	@include focus.focus-visible-ring-offset;
 }
 
 // Marks the Inbox while it has open items. The ring cuts it out of the icon.

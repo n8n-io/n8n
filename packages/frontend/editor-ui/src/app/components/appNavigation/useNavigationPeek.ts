@@ -59,7 +59,8 @@ export function useNavigationPeek(
 		}
 		openTimer = setTimeout(() => {
 			openTimer = undefined;
-			peekItemId.value = itemId;
+			// The panel can dock while the delay runs, for example after a route change.
+			if (toValue(enabled)) peekItemId.value = itemId;
 		}, openDelay);
 	}
 

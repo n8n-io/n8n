@@ -35,6 +35,8 @@ const columns = computed(() => injectedColumns?.value ?? []);
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/utils';
+
 .header {
 	// Rows have a transparent border, so add it to line the cells up.
 	padding: var(--spacing--3xs) calc(var(--spacing--sm) + var(--border-width, 1px));
@@ -42,8 +44,6 @@ const columns = computed(() => injectedColumns?.value ?? []);
 }
 
 .label {
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	@include utils.utils-ellipsis;
 }
 </style>

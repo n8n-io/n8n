@@ -69,8 +69,8 @@ const listColumns = computed<ResourceListColumn[]>(() => [
 	resourceListColumns.name(),
 	resourceListColumns.updated(),
 	resourceListColumns.created(),
-	// New chat and the row menu
-	resourceListColumns.actions(2),
+	// Talk to the agent, a new test and the row menu
+	resourceListColumns.actions(3),
 ]);
 const documentTitle = useDocumentTitle();
 
@@ -353,7 +353,7 @@ async function loadMoreAgents() {
 			folders.value.length + allAgents.value.length,
 			async (range) => await fetchListRange(request, range),
 			(page) => {
-				if (!page) return;
+				if (!page) return true;
 				totalItems.value = page.folderCount + page.agentCount;
 				// A row can move between batches if it changed since the last request
 				const loadedFolderIds = new Set(folders.value.map(({ id }) => id));
@@ -366,6 +366,7 @@ async function loadMoreAgents() {
 				if (newAgents.length > 0) {
 					allAgents.value = [...allAgents.value, ...newAgents];
 				}
+				return newFolders.length + newAgents.length > 0;
 			},
 		);
 	} catch (error) {

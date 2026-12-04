@@ -92,7 +92,11 @@ function onListBackgroundClick() {
 </script>
 
 <template>
-	<aside :class="[$style.sidebar, { [$style.embedded]: embedded }]" data-test-id="inbox-list">
+	<aside
+		:class="[$style.sidebar, { [$style.embedded]: embedded }]"
+		:aria-label="i18n.baseText('inbox.title')"
+		data-test-id="inbox-list"
+	>
 		<div v-if="!embedded" :class="$style.title">
 			<N8nHeading bold tag="h2" size="xlarge">{{ i18n.baseText('inbox.title') }}</N8nHeading>
 		</div>

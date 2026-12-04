@@ -152,16 +152,33 @@ describe('ProjectHeader', () => {
 		vi.clearAllMocks();
 	});
 
-	it('should give a list layout a place for its toolbar in the tab row', async () => {
+	it('should give a list layout a place for its toolbar before the main button', async () => {
 		const setToolbarTarget = vi.fn();
 		const { getByTestId } = renderComponent({
 			global: { provide: { [ResourceListToolbarTargetKey]: setToolbarTarget } },
 		});
 
-		expect(setToolbarTarget).toHaveBeenCalledWith(getByTestId('project-header-list-toolbar'));
+		const toolbar = getByTestId('project-header-list-toolbar');
+		expect(setToolbarTarget).toHaveBeenCalledWith(toolbar);
+		// Without tabs, the toolbar shares the row of the main button.
+		expect(toolbar.parentElement).toContainElement(getByTestId('add-resource-buttons'));
+	});
+
+	it('should put the list toolbar at the end of the tab row on the shared pages', async () => {
+		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
+		const setToolbarTarget = vi.fn();
+		const { getByTestId, getAllByTestId } = renderComponent({
+			global: { provide: { [ResourceListToolbarTargetKey]: setToolbarTarget } },
+		});
+
+		const toolbar = getByTestId('project-header-list-toolbar');
+		expect(getAllByTestId('project-header-list-toolbar')).toHaveLength(1);
+		expect(setToolbarTarget).toHaveBeenCalledWith(toolbar);
+		expect(toolbar.parentElement).not.toContainElement(getByTestId('add-resource-buttons'));
 	});
 
 	it('should not render a toolbar place outside a list layout', async () => {
+		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
 		const { queryByTestId } = renderComponent();
 
 		expect(queryByTestId('project-header-list-toolbar')).not.toBeInTheDocument();
@@ -264,6 +281,15 @@ describe('ProjectHeader', () => {
 			expect(queryByTestId('project-page-path')).not.toBeInTheDocument();
 			expect(queryByTestId('project-name')).not.toBeInTheDocument();
 			expect(getByTestId('project-page-name')).toHaveTextContent('Credentials');
+			expect(queryByTestId('project-favorite-btn')).not.toBeInTheDocument();
+		});
+
+		it('leaves the project star out of the page path', () => {
+			uiStore.sidebarMenuCollapsed = true;
+			projectsStore.currentProject = { name: 'My Project', type: 'team' } as Project;
+			const { getByTestId, queryByTestId } = renderComponent();
+
+			expect(getByTestId('project-page-path')).toBeInTheDocument();
 			expect(queryByTestId('project-favorite-btn')).not.toBeInTheDocument();
 		});
 

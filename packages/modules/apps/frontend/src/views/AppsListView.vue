@@ -109,6 +109,8 @@ async function scheduleFetch() {
 // The layout emits `update:pagination-and-sort` right before it calls `initialize`.
 async function initialize() {
 	fetchAppsDebounced.cancel();
+	// A new list, for example of another project, starts from its first batch.
+	batchCount.value = 1;
 	await fetchApps();
 }
 

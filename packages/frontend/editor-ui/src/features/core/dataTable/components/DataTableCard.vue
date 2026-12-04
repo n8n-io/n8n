@@ -59,7 +59,7 @@ const dataTableHasDependents = computed(() => hasDependencies(props.dataTable.id
 			class="data-table-card"
 			data-test-id="data-table-card-link"
 		>
-			<N8nCard :class="$style.card">
+			<N8nCard :class="$style.card" hoverable>
 				<ResourceListRow>
 					<template #name>
 						<N8nIcon

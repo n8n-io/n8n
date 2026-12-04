@@ -178,6 +178,7 @@ const loadMoreDataTables = async () => {
 					'dataTable',
 				);
 			}
+			return newTables.length > 0;
 		});
 	} catch (error) {
 		toast.showError(error, i18n.baseText('resourcesList.loadMore.error'));

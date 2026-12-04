@@ -45,6 +45,7 @@ onMounted(() => {
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/mixins';
+@use '@n8n/design-system/css/common/var';
 
 // App grid is the main app layout including modals and other absolute positioned elements
 .appGrid {
@@ -137,7 +138,7 @@ onMounted(() => {
 		overflow: hidden;
 		// The content sits above the rail, with rounded left corners and a soft shadow on it.
 		position: relative;
-		z-index: 1;
+		z-index: var.$index-normal;
 		border-radius: var(--app-shell--surface--radius) 0 0 var(--app-shell--surface--radius);
 		box-shadow: var(--app-shell--surface--shadow);
 	}
