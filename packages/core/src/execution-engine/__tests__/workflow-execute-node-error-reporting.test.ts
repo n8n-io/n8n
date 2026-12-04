@@ -553,6 +553,65 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 			expect(mockErrorReporter.error).not.toHaveBeenCalled();
 		});
 
+		it.each<[string, (node: INode) => Error]>([
+			[
+				'a freshly constructed AbortError',
+				() => new DOMException('The operation was aborted', 'AbortError'),
+			],
+			[
+				'an error with ABORT_ERR code',
+				() => Object.assign(new Error('aborted'), { code: 'ABORT_ERR' }),
+			],
+			[
+				'a NodeOperationError wrapping an ERR_CANCELED error',
+				(node) =>
+					new NodeOperationError(
+						node,
+						Object.assign(new Error('canceled'), { name: 'CanceledError', code: 'ERR_CANCELED' }),
+						{ level: 'error' },
+					),
+			],
+		])('should not report %s when cancelled', async (_label, createError) => {
+			await runAndCancelDuringExecution((node) => createError(node));
+
+			expect(mockErrorReporter.error).not.toHaveBeenCalled();
+		});
+
+		it('should still report a non-abort cleanup error thrown after cancellation', async () => {
+			const cleanupError = new TypeError("Cannot read properties of undefined (reading 'close')");
+
+			await runAndCancelDuringExecution(() => cleanupError);
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBeInstanceOf(Error);
+			expect(reported.name).toBe('TypeError');
+		});
+
+		it('should still report an UnexpectedError thrown after cancellation', async () => {
+			const unexpectedError = new UnexpectedError('cleanup failed after timeout');
+
+			await runAndCancelDuringExecution(() => unexpectedError);
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBe(unexpectedError);
+		});
+
+		it('should still report a NodeOperationError wrapping a non-abort error after cancellation', async () => {
+			let wrappedError: NodeOperationError | undefined;
+			await runAndCancelDuringExecution((node) => {
+				wrappedError = new NodeOperationError(node, new TypeError('cleanup bug'), {
+					level: 'error',
+				});
+				return wrappedError;
+			});
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBe(wrappedError);
+		});
+
 		it('should still report an abort error when the execution was not cancelled', async () => {
 			const httpNode = createNodeData({
 				name: 'ThrowingNode',

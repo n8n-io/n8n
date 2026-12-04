@@ -5,6 +5,7 @@
 import { isAxiosError } from '@n8n/backend-network';
 import { TOOL_EXECUTOR_NODE_NAME } from '@n8n/constants';
 import { Container } from '@n8n/di';
+import { errorChain } from '@n8n/utils/errors/error-chain';
 import { sleep } from '@n8n/utils/sleep';
 import * as assert from 'assert/strict';
 import { setMaxListeners } from 'events';
@@ -2145,6 +2146,19 @@ export class WorkflowExecute {
 		return { nodeSuccessData, closeFunction };
 	}
 
+	private isCancellationAbortError(error: unknown): boolean {
+		if (!this.isCancelled) return false;
+
+		const cancelReason: unknown = this.abortController.signal.reason;
+		return errorChain(error).some(
+			(entry) =>
+				(cancelReason !== undefined && entry === cancelReason) ||
+				entry.name === 'AbortError' ||
+				entry.code === 'ABORT_ERR' ||
+				entry.code === 'ERR_CANCELED',
+		);
+	}
+
 	/**
 	 * The error to send to the error reporter, or undefined if this error must not be
 	 * reported. Errors of our own classes report their cause. Other errors report only
@@ -2160,8 +2174,8 @@ export class WorkflowExecute {
 		executionNode: INode,
 		workflow: Workflow,
 	): Error | undefined {
-		if (this.isCancelled) {
-			// Do not report errors that in-flight nodes throw after cancellation.
+		if (this.isCancellationAbortError(error)) {
+			// Do not report abort errors that in-flight nodes throw after cancellation.
 			return undefined;
 		}
 
