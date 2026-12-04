@@ -18,9 +18,9 @@ Owner resolution, the GitHub-team → Linear-team → label mapping, and the Lin
 
 Use the "PR review overview" comment that n8n-devhub[bot] posts on every PR (it starts with `<!-- pr-recommendations -->`). DevHub builds it with the same `OWNERS` parser as CI (`ownership-checks` in `n8n-io/github-actions`), so team aliases and last-match-wins are already applied.
 
-1. Find the comment by its marker in the PR comments you already fetched.
+1. Use the overview comment fetched in Step 2 (`n8n-devhub[bot]`, starts with the marker).
 2. In its **Ownership** table, take the owner row with the highest **Files owned**. Skip the `Other owners` and `Total` rows. If two owners tie, take the row that comes first.
-3. Strip the `@n8n-io/` prefix from the owner. The GitHub team slug is `nodes`, `iam`, `ai`, etc. An owner can be a team alias such as `@n8n-io/ai`; use it as written.
+3. Strip the `@n8n-io/` prefix from the owner to get the GitHub team slug: `nodes`, `iam`, `ai`, etc. A team alias such as `@n8n-io/ai` is stripped the same way (slug `ai`); do not expand it into its teams. Never look up the full `@n8n-io/…` string in the table.
 4. If the owner is a user (`@login`, without `@n8n-io/`), or if the table says `No owners matched`, fall back to `catalysts`.
 5. Map the GitHub team slug to its Linear team name and PR label using the table below. If the slug has no entry in the table, fall back to `Engineering`.
 

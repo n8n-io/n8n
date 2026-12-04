@@ -87,6 +87,10 @@ gh api --paginate "repos/n8n-io/n8n/pulls/<number>/comments" \
 # n8n-assistant issue comments (for the Linear ticket reference)
 gh api --paginate "repos/n8n-io/n8n/issues/<number>/comments" \
   --jq '[.[] | select(.user.login == "n8n-assistant[bot]" or .user.login == "n8n-assistant") | .body] | join("\n")'
+
+# n8n-devhub PR review overview comment (for Step 4, owning team)
+gh api --paginate "repos/n8n-io/n8n/issues/<number>/comments" \
+  --jq '.[] | select(.user.login == "n8n-devhub[bot]" and (.body | startswith("<!-- pr-recommendations -->"))) | .body'
 ```
 
 ## Step 2.5 — Auto-rejection screen
