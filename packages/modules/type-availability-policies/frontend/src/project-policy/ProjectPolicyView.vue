@@ -63,6 +63,7 @@ const project = computed(() =>
 const projectName = computed(
 	() => project.value?.name ?? i18n.baseText('typeAvailabilityPolicies.projectPolicy.thisProject'),
 );
+const useAccessScope = () => useProjectTypeAccessScope(() => projectName.value);
 
 /** `null` until a read succeeds, which keeps the delete off. */
 const policies = shallowRef<ProjectPolicyByKind | null>(null);
@@ -320,7 +321,7 @@ onMounted(() => {
 			:kind="details.kind"
 			:name="details.name"
 			:project-name="project.name"
-			:use-scope="useProjectTypeAccessScope"
+			:use-scope="useAccessScope"
 			@update:open="closeDetails"
 			@close-auto-focus="onDialogCloseAutoFocus"
 		/>
