@@ -90,6 +90,7 @@ vi.mock('../self-healing/self-healing-investigation.service', () => ({
 vi.mock('../instance-ai.controller', () => ({}));
 vi.mock('../assistant.controller', () => ({}));
 vi.mock('../mcp/instance-ai-mcp-connection.controller', () => ({}));
+vi.mock('../unpublished-workflows-reminder/unpublished-workflows-reminder.controller', () => ({}));
 vi.mock('../self-healing/self-healing-configurations.controller', () => {
 	loadConfigurationController();
 	return {};
