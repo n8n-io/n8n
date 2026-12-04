@@ -181,7 +181,11 @@ const headers = computed<Array<TableHeader<TypeAccessTableRow>>>(() => [
 	})),
 ]);
 
-/** Restricted and Projects decide types are not open to every project, so their name is muted. */
+/**
+ * A type that is not allowed outright in the scope of the table shows muted, as in the design. On
+ * the instance page, that is a type that is restricted or that projects decide. On a project page,
+ * it is a type that is restricted in that project, by the project or by the instance.
+ */
 function isMuted(row: TypeAccessTableRow): boolean {
 	return row.access !== 'allow';
 }
@@ -671,7 +675,7 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 					:data-type-name="item.name"
 					@click.stop="emit('open', item.name)"
 				>
-					<!-- A type that the instance does not simply allow shows muted, as in the design. -->
+					<!-- Only the name and the icon show muted. The Access cell keeps its colour. -->
 					<N8nNodeIcon
 						v-bind="item.icon"
 						:size="20"
