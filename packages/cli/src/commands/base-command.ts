@@ -619,6 +619,15 @@ export abstract class BaseCommand<F = never> {
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, ['execution-limits']);
 	}
 
+	/** Registers fold steps owned by `cli`, so server startup and replay see the same set. */
+	protected async registerCoreFoldSteps(): Promise<void> {
+		const { FoldStepRegistry } = await import('@n8n/db');
+		const { WorkflowStatisticsFoldStep } = await import(
+			'@/services/workflow-statistics.fold-step.js'
+		);
+		Container.get(FoldStepRegistry).register(Container.get(WorkflowStatisticsFoldStep));
+	}
+
 	/** Starts one code execution backend. An instance never loads both. */
 	private async initCodeExecution() {
 		const { backend } = this.globalConfig.codeExecution;
