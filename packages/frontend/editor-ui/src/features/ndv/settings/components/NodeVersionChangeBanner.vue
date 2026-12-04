@@ -11,6 +11,7 @@ import {
 import { N8nCallout, N8nIcon, N8nInlineAskAssistantButton } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import type { INodeUi } from '@/Interface';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
@@ -35,6 +36,7 @@ const nodeTypesStore = useNodeTypesStore();
 const settingsStore = useSettingsStore();
 const { instanceAi } = useEditorContext();
 const instanceAiCapability = useInstanceAiEditorCapability();
+const instanceAiReady = useInstanceAiReady();
 
 // The stored issues are empty for a disabled node, but its fields are still highlighted.
 const issues = computed(() =>
@@ -75,10 +77,12 @@ const unusedCredentials = computed(() => {
 const isDanger = computed(() => hasIssues.value || unusedCredentials.value.length > 0);
 
 // The message carries parameter values, so the button obeys the data sharing setting.
+// Before the Assistant setup is complete, the hand-off opens the setup and drops the message.
 const canFixWithAssistant = computed(
 	() =>
 		hasIssues.value &&
 		instanceAi.value &&
+		instanceAiReady.value &&
 		settingsStore.isAiDataSharingEnabled &&
 		!!instanceAiCapability.openWorkflow,
 );
@@ -111,7 +115,11 @@ const isBlank = (value: NodeParameterValueType) =>
 	(typeof value === 'object' && isEmpty(value));
 
 const setAsideRows = computed(() => {
-	const passwordNames = collectPasswordNames(oldProperties.value);
+	// A parameter that is a password in either version is masked.
+	const passwordNames = collectPasswordNames([
+		...oldProperties.value,
+		...props.nodeType.properties,
+	]);
 
 	return props.change.setAside
 		.filter(({ value }) => !isBlank(value))
@@ -184,8 +192,20 @@ const headlineKey = computed(() => {
 				:class="[$style.icon, isDanger ? $style.dangerIcon : $style.successIcon]"
 			/>
 			<div :class="$style.body">
-				<div>
-					{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
+				<div :class="$style.headline">
+					<div>
+						{{ i18n.baseText(headlineKey, { interpolate: { version: String(node.typeVersion) } }) }}
+					</div>
+					<div
+						v-if="canFixWithAssistant"
+						:class="$style.actions"
+						data-test-id="node-version-change-fix-with-assistant"
+					>
+						<N8nInlineAskAssistantButton
+							:label="i18n.baseText('nodeSettings.versionChange.fixWithAssistant')"
+							@click="onFixWithAssistantClick"
+						/>
+					</div>
 				</div>
 
 				<details
@@ -291,17 +311,6 @@ const headlineKey = computed(() => {
 				</div>
 
 				<div :class="$style.hint">{{ i18n.baseText('nodeSettings.versionChange.behavior') }}</div>
-
-				<div
-					v-if="canFixWithAssistant"
-					:class="$style.actions"
-					data-test-id="node-version-change-fix-with-assistant"
-				>
-					<N8nInlineAskAssistantButton
-						:label="i18n.baseText('nodeSettings.versionChange.fixWithAssistant')"
-						@click="onFixWithAssistantClick"
-					/>
-				</div>
 			</div>
 		</div>
 	</N8nCallout>
@@ -316,10 +325,17 @@ const headlineKey = computed(() => {
 	gap: var(--spacing--2xs);
 }
 
+.headline {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--spacing--2xs);
+}
+
 .actions {
 	display: flex;
+	flex: none;
 	gap: var(--spacing--2xs);
-	margin-top: var(--spacing--4xs);
 }
 
 .icon {

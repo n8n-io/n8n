@@ -132,7 +132,7 @@ export function buildVersionChangeAssistantMessage(summary: {
 				'Values that did not carry over:',
 				...summary.setAside.map(
 					({ name, label, value }) =>
-						`- ${name === label ? label : `${label} (${name})`}: ${JSON.stringify(value)}`,
+						`- ${name === label ? JSON.stringify(label) : `${label} (${JSON.stringify(name)})`}: ${JSON.stringify(value)}`,
 				),
 			].join('\n'),
 		);

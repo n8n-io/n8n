@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
 	openWorkflowThread: vi.fn(),
 	telemetryTrack: vi.fn(),
 	unsetActiveNodeName: vi.fn(),
+	setActiveNodeName: vi.fn(),
+	nodeVersionChanges: {},
 	activeNode: null as { name: string } | null,
 	activeExecutionId: undefined as string | undefined,
 	displayedExecutionId: undefined as string | undefined,
@@ -84,6 +86,8 @@ vi.mock('@/features/ndv/shared/ndv.store', () => ({
 			return mocks.activeNode;
 		},
 		unsetActiveNodeName: mocks.unsetActiveNodeName,
+		setActiveNodeName: mocks.setActiveNodeName,
+		nodeVersionChanges: mocks.nodeVersionChanges,
 	}),
 }));
 
@@ -260,7 +264,7 @@ describe('useInstanceAiHandoffCapability', () => {
 			expect(mocks.openWorkflowThread).not.toHaveBeenCalled();
 		});
 
-		it('sends the opener instead of the failed execution message', async () => {
+		it('sends the opener without the execution on the canvas', async () => {
 			mocks.getWorkflowById.mockReturnValue({ id: 'temporary-workflow-id' });
 			mocks.activeExecutionId = 'exec-1';
 			mocks.getExecutionSnapshot.mockReturnValue({
@@ -278,14 +282,13 @@ describe('useInstanceAiHandoffCapability', () => {
 				{
 					source: 'node_version_banner',
 					origin: 'internal',
-					sourceContext: { workflowId: 'temporary-workflow-id', executionId: 'exec-1' },
+					sourceContext: { workflowId: 'temporary-workflow-id' },
 				},
 				[
 					{
 						type: 'workflow',
 						id: 'temporary-workflow-id',
 						name: 'My Workflow',
-						executionId: 'exec-1',
 					},
 				],
 				expect.any(Function),
@@ -318,6 +321,26 @@ describe('useInstanceAiHandoffCapability', () => {
 			expect(mocks.startThread).not.toHaveBeenCalled();
 			expect(mocks.openWorkflowThread).not.toHaveBeenCalled();
 			expect(mocks.routerPush).not.toHaveBeenCalled();
+		});
+
+		it('opens the node again when the thread does not start', async () => {
+			mocks.getWorkflowById.mockReturnValue({ id: 'temporary-workflow-id' });
+			mocks.activeNode = { name: 'HTTP Request' };
+			mocks.startThread.mockResolvedValueOnce('failed');
+
+			await openWorkflowFromBanner();
+
+			expect(mocks.setActiveNodeName).toHaveBeenCalledWith('HTTP Request', 'other');
+		});
+
+		it('leaves the node closed after the thread starts', async () => {
+			mocks.getWorkflowById.mockReturnValue({ id: 'temporary-workflow-id' });
+			mocks.activeNode = { name: 'HTTP Request' };
+			mocks.startThread.mockResolvedValueOnce('started');
+
+			await openWorkflowFromBanner();
+
+			expect(mocks.setActiveNodeName).not.toHaveBeenCalled();
 		});
 
 		it('does not save a dirty workflow when there is no opener', async () => {

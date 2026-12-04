@@ -1,6 +1,7 @@
 import { within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createTestingPinia } from '@pinia/testing';
+import type { FrontendModuleSettings } from '@n8n/api-types';
 import { NodeConnectionTypes, type INodeProperties, type INodeTypeDescription } from 'n8n-workflow';
 import { createTestNode } from '@/__tests__/mocks';
 import { createComponentRenderer } from '@/__tests__/render';
@@ -21,6 +22,17 @@ vi.mock('@/app/composables/useEditorContext', async () => {
 	const { computed } = await import('vue');
 	return {
 		useEditorContext: () => ({ instanceAi: computed(() => editorContext.instanceAi) }),
+	};
+});
+
+vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', async () => {
+	const { computed } = await import('vue');
+	const { useSettingsStore } = await import('@n8n/stores/settings.store');
+	return {
+		useInstanceAiReady: () => {
+			const settingsStore = useSettingsStore();
+			return computed(() => settingsStore.moduleSettings['instance-ai']?.setupCompleted === true);
+		},
 	};
 });
 
@@ -189,11 +201,19 @@ const renderBanner = (
 	{
 		capability = {},
 		dataSharing = true,
-	}: { capability?: InstanceAiEditorCapability; dataSharing?: boolean } = {},
+		setupCompleted = true,
+	}: {
+		capability?: InstanceAiEditorCapability;
+		dataSharing?: boolean;
+		setupCompleted?: boolean;
+	} = {},
 ) => {
 	const pinia = createTestingPinia({ stubActions: false });
 	useNodeTypesStore(pinia).setNodeTypes([typeV1, typeV2]);
 	mockedStore(useSettingsStore).isAiDataSharingEnabled = dataSharing;
+	useSettingsStore(pinia).moduleSettings = {
+		'instance-ai': { setupCompleted },
+	} as FrontendModuleSettings;
 
 	return renderComponent({
 		pinia,
@@ -375,6 +395,17 @@ describe('NodeVersionChangeBanner', () => {
 		expect(queryByText(/hunter2/)).not.toBeInTheDocument();
 	});
 
+	it('masks a value that is a password only in the new version', () => {
+		const { getByTestId, queryByText } = renderBanner({
+			setAside: [
+				{ name: 'apiKey', path: ['apiKey'], displayName: 'API Key', value: 'sk-live-123' },
+			],
+		});
+
+		expect(rowTexts(getByTestId('node-version-change-set-aside'))).toEqual([['API Key', MASK]]);
+		expect(queryByText(/sk-live-123/)).not.toBeInTheDocument();
+	});
+
 	it('masks the old and new default of a password parameter', () => {
 		const { getByTestId, queryByText } = renderBanner({
 			changedDefaults: [
@@ -487,6 +518,15 @@ describe('NodeVersionChangeBanner', () => {
 			expect(queryByTestId(FIX_BUTTON)).not.toBeInTheDocument();
 		});
 
+		it('hides the button until the assistant setup is complete', () => {
+			const { queryByTestId } = renderBanner({}, RED, {
+				capability: { openWorkflow: vi.fn() },
+				setupCompleted: false,
+			});
+
+			expect(queryByTestId(FIX_BUTTON)).not.toBeInTheDocument();
+		});
+
 		it('hides the button when the host cannot open the workflow', () => {
 			const { queryByTestId } = renderBanner({}, RED);
 
@@ -537,10 +577,10 @@ describe('NodeVersionChangeBanner', () => {
 					'- Token',
 					'',
 					'Values that did not carry over:',
-					'- Legacy Field (legacyField): "abc"',
-					'- rules.values[0].kind: "x"',
-					'- rules.values[1].kind: "y"',
-					`- Auth (auth): "{\\"user\\":\\"bob\\",\\"password\\":\\"${MASK}\\"}"`,
+					'- Legacy Field ("legacyField"): "abc"',
+					'- "rules.values[0].kind": "x"',
+					'- "rules.values[1].kind": "y"',
+					`- Auth ("auth"): "{\\"user\\":\\"bob\\",\\"password\\":\\"${MASK}\\"}"`,
 					'',
 					'Defaults that changed:',
 					'- Mode: "Alpha (old)" -> "Beta (new)"',

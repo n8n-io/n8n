@@ -103,7 +103,8 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 		newTab = false,
 	): Promise<void> {
 		const doc = documentStore.value;
-		const executionId = resolveEditorExecutionId();
+		// A version change hand-off carries its own context, and a run on the canvas may predate it.
+		const executionId = opener ? undefined : resolveEditorExecutionId();
 		const attachment: InstanceAiWorkflowAttachment = {
 			type: 'workflow',
 			id: workflowId,
@@ -129,6 +130,8 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 		// injectNDVStore(), aborting the navigation and leaving a blank screen. No-op
 		// when nothing is open (e.g. the canvas action button).
 		const ndvStore = useNDVStore(documentStore.value.documentId);
+		const openNodeName = ndvStore.activeNode?.name;
+		const nodeVersionChanges = ndvStore.nodeVersionChanges;
 		if (ndvStore.activeNode) {
 			ndvStore.unsetActiveNodeName();
 			await nextTick();
@@ -151,7 +154,7 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 		};
 
 		if (openingMessage) {
-			await startThread(
+			const outcome = await startThread(
 				projectId,
 				openingMessage,
 				{ kind: 'prefill', prefillType: opener?.prefillType ?? 'handoff_execution_error' },
@@ -160,6 +163,12 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 				prepare,
 				{ newTab },
 			);
+			// The opener is lost when the thread does not start, so the panel and
+			// its version change banner open again.
+			if (outcome === 'failed' && opener && openNodeName) {
+				ndvStore.nodeVersionChanges = nodeVersionChanges;
+				ndvStore.setActiveNodeName(openNodeName, 'other');
+			}
 		} else {
 			await openWorkflowThread(projectId, attachment, launch, prepare);
 		}
