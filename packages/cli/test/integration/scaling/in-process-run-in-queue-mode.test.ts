@@ -274,5 +274,57 @@ describe('A run with in-process hooks in queue mode', () => {
 				Container.get(ExecutionRepository).findOneBy({ id: dangling.id }),
 			).resolves.toMatchObject({ status: 'crashed' });
 		});
+
+		it('does not mark the run as crashed when the sweep comes as soon as the row exists', async () => {
+			const crashed = vi.spyOn(Container.get(ExecutionCrashService), 'markAsCrashed');
+			const addNewRun = activeExecutions.addNewRun.bind(activeExecutions);
+			vi.spyOn(activeExecutions, 'addNewRun').mockImplementationOnce(async (...args) => {
+				const executionId = await addNewRun(...args);
+				// The row is now visible to queue recovery, and the run has not started yet.
+				await recovery.recoverFromQueue();
+				return executionId;
+			});
+
+			const executionId = await workflowRunner.run(
+				runData('manual', mockHttpNode([[{ json: { mocked: true } }]])),
+			);
+			const run = await activeExecutions.getPostExecutePromise(executionId);
+
+			expect(run?.status).toBe('success');
+			expect(crashed).not.toHaveBeenCalled();
+		});
+
+		it('finds an older dangling execution behind a full batch of live runs', async () => {
+			const createInProgress = async () =>
+				await createExecution(
+					{ status: 'running', finished: false, stoppedAt: null, mode: 'manual' },
+					workflow,
+				);
+			const dangling = await createInProgress();
+			const live = [await createInProgress(), await createInProgress()];
+			const leases = Container.get(InProcessRunLeases);
+			for (const { id } of live) await leases.acquire(id);
+			const context = recovery['queueRecoveryContext'];
+			const { batchSize } = context;
+			// The two live runs fill the first batch.
+			context.batchSize = 2;
+
+			try {
+				await recovery.recoverFromQueue();
+			} finally {
+				context.batchSize = batchSize;
+				for (const { id } of live) await leases.release(id);
+			}
+
+			const executionRepository = Container.get(ExecutionRepository);
+			await expect(executionRepository.findOneBy({ id: dangling.id })).resolves.toMatchObject({
+				status: 'crashed',
+			});
+			for (const { id } of live) {
+				await expect(executionRepository.findOneBy({ id })).resolves.toMatchObject({
+					status: 'running',
+				});
+			}
+		});
 	});
 });

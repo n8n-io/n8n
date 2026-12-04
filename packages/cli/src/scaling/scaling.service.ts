@@ -926,28 +926,41 @@ export class ScalingService {
 			runningJobs.flatMap((job) => [job.data.executionId, ...subExecutionIdsOf(job)]),
 		);
 
-		const unqueuedIds = storedIds.filter((id) => !queuedIds.has(id));
-		const leasedIds =
-			unqueuedIds.length > 0
-				? await this.inProcessRunLeases.findLeased(unqueuedIds)
-				: new Set<string>();
+		// Live runs can fill a whole page. Read older pages until the batch is full of
+		// dangling executions, else live runs can hide an older dangling execution forever.
+		const danglingIds: string[] = [];
+		let page = storedIds;
+		for (;;) {
+			danglingIds.push(...(await this.findDanglingIds(page, queuedIds)));
+			if (danglingIds.length >= batchSize || page.length < batchSize) break;
+			page = await this.executionRepository.getInProgressExecutionIds(batchSize, page.at(-1));
+		}
 
-		const danglingIds = unqueuedIds.filter((id) => !leasedIds.has(id));
 		if (danglingIds.length === 0) {
 			this.logger.debug('Completed queue recovery check, no dangling executions');
 			return waitMs;
 		}
 
-		await this.executionCrashService.markAsCrashed(danglingIds, 'queue-recovery');
+		const recoveredIds = danglingIds.slice(0, batchSize);
+		await this.executionCrashService.markAsCrashed(recoveredIds, 'queue-recovery');
 
 		this.logger.info('Completed queue recovery check, recovered dangling executions', {
-			danglingIds,
+			danglingIds: recoveredIds,
 		});
 
 		// if this cycle used up the whole batch size, it is possible for there to be
 		// dangling executions outside this check, so speed up next cycle
 
-		return storedIds.length >= this.queueRecoveryContext.batchSize ? waitMs / 2 : waitMs;
+		return recoveredIds.length >= batchSize ? waitMs / 2 : waitMs;
+	}
+
+	/** Return the IDs that have no Bull job and no in-process lease. */
+	private async findDanglingIds(ids: string[], queuedIds: Set<string>) {
+		const unqueuedIds = ids.filter((id) => !queuedIds.has(id));
+		if (unqueuedIds.length === 0) return [];
+
+		const leasedIds = await this.inProcessRunLeases.findLeased(unqueuedIds);
+		return unqueuedIds.filter((id) => !leasedIds.has(id));
 	}
 
 	private toErrorMsg(error: unknown) {

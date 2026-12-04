@@ -1527,6 +1527,46 @@ describe('ScalingService', () => {
 
 			expect(executionCrashService.markAsCrashed).toHaveBeenCalledWith(['789'], 'queue-recovery');
 		});
+
+		describe('when live runs fill a whole batch', () => {
+			// Batch size is 100. Newest first, like the query.
+			const liveIds = Array.from({ length: 100 }, (_, i) => String(1100 - i));
+
+			beforeEach(async () => {
+				await scalingService.setupQueue();
+				queue.getJobs.mockResolvedValue([]);
+				executionRepository.getInProgressExecutionIds.mockReset().mockResolvedValue([]);
+			});
+
+			it('should read older pages to find a dangling execution', async () => {
+				executionRepository.getInProgressExecutionIds
+					.mockResolvedValueOnce(liveIds)
+					.mockResolvedValueOnce(['7']);
+				// Every run of the first batch is in process on some main.
+				inProcessRunLeases.findLeased.mockImplementation(
+					async (ids) => new Set(ids.filter((id) => id !== '7')),
+				);
+
+				await scalingService.recoverFromQueue();
+
+				expect(executionRepository.getInProgressExecutionIds).toHaveBeenNthCalledWith(
+					2,
+					100,
+					'1001',
+				);
+				expect(executionCrashService.markAsCrashed).toHaveBeenCalledWith(['7'], 'queue-recovery');
+			});
+
+			it('should not read more pages once the batch is full of dangling executions', async () => {
+				executionRepository.getInProgressExecutionIds.mockResolvedValueOnce(liveIds);
+				inProcessRunLeases.findLeased.mockResolvedValue(new Set());
+
+				await scalingService.recoverFromQueue();
+
+				expect(executionRepository.getInProgressExecutionIds).toHaveBeenCalledOnce();
+				expect(executionCrashService.markAsCrashed).toHaveBeenCalledWith(liveIds, 'queue-recovery');
+			});
+		});
 	});
 
 	describe('MCP response handling', () => {
