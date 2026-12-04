@@ -37,10 +37,14 @@ import {
 	storePromotionRemote,
 	type PromotionStoredEnvironmentRemote,
 } from './git-hosts/git-host-remote';
-import { assertProjectEnvironmentsAvailable } from './project-environments-flag';
+import {
+	assertProjectEnvironmentsAvailable,
+	projectEnvironmentsUnavailableError,
+} from './project-environments-flag';
 import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.service';
 import { mapPromotionConflicts } from './promotion-conflicts';
 import { PromotionProvidersService } from './promotion-providers.service';
+import { PromotionSettingsService } from './promotion-settings.service';
 import { PromotionWorkingDirectoryService } from './promotion-working-directory.service';
 import { PromotionsGitService } from './promotions-git.service';
 import { buildCacheDescriptor, checkoutBranchName } from './promotions-git.utils';
@@ -96,6 +100,7 @@ export class PromotionEnvironmentsService {
 		private readonly txRunner: TransactionRunner,
 		private readonly logger: Logger,
 		private readonly eventService: EventService,
+		private readonly promotionSettings: PromotionSettingsService,
 	) {
 		this.logger = this.logger.scoped('promotions');
 	}
@@ -305,7 +310,9 @@ export class PromotionEnvironmentsService {
 		environmentId,
 		projectId,
 	}: ManageProjectLinkOptions): Promise<PromotionEnvironmentProjectPublicDto> {
-		assertProjectEnvironmentsAvailable();
+		if (!(await this.promotionSettings.isProjectEnvironmentsEnabled())) {
+			throw projectEnvironmentsUnavailableError();
+		}
 		const environment = await this.getEntity(environmentId);
 		this.assertLinkableScope(environment.scope);
 		await this.assertProjectAccess(user, projectId);

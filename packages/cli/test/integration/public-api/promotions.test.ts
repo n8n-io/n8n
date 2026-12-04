@@ -159,6 +159,7 @@ describe('Promotions in Public API', () => {
 		await Container.get(PromotionEnvironmentProjectRepository).delete({});
 		await Container.get(PromotionEnvironmentRepository).delete({});
 		await Container.get(PromotionProviderRepository).delete({});
+		await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
 		owner = await createOwnerWithApiKey();
 	});
 
@@ -1144,6 +1145,7 @@ describe('Promotions in Public API', () => {
 				settings: { schemaVersion: 1, branchName: 'production' },
 			});
 
+			await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
 			const link = await agent.post(`/promotions/environments/${id}/projects/${project.id}`);
 			const rename = await agent.put(`/promotions/environments/${id}`).send({ name: 'Renamed' });
 			const projects = await agent.get(`/promotions/environments/${id}/projects`);
@@ -1835,6 +1837,7 @@ describe('Promotions in Public API', () => {
 				remote,
 			);
 			const team = await createTeamProject('Path deployment', owner);
+			await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
 			expect((await agent.post(`${root}/projects/${team.id}`)).status).toBe(200);
 			const baseUrl = 'https://other-gitlab.example.com/installation';
 			const api = providerValidation(baseUrl);
@@ -2468,6 +2471,10 @@ describe('Promotions in Public API', () => {
 		const linkOf = async (projectId: string) =>
 			await Container.get(PromotionEnvironmentProjectRepository).findForProject(projectId, 'apply');
 
+		beforeEach(async () => {
+			await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
+		});
+
 		it('adds, lists, and removes a team project', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const id = await createProjectEnvironment(agent, 'First');
@@ -2618,6 +2625,31 @@ describe('Promotions in Public API', () => {
 			await Container.get(ProjectRepository).delete({ id: project.id });
 
 			expect(await linkOf(project.id)).toBeNull();
+		});
+
+		it('refuses every link while the project environments switch is off, and still unlinks', async () => {
+			const agent = testServer.publicApiAgentFor(owner);
+			const applyId = await createProjectEnvironment(agent, 'Apply');
+			const promoteId = await createProjectEnvironment(agent, 'Promote', promoteEnvironment);
+			const linked = await createTeamProject('Linked project', owner);
+			const other = await createTeamProject('Other project', owner);
+			await agent.post(`/promotions/environments/${applyId}/projects/${linked.id}`);
+			await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: false });
+
+			const links = [
+				await agent.post(`/promotions/environments/${applyId}/projects/${other.id}`),
+				await agent.post(`/promotions/environments/${promoteId}/projects/${other.id}`),
+			];
+			const unlink = await agent.delete(
+				`/promotions/environments/${applyId}/projects/${linked.id}`,
+			);
+
+			for (const link of links) {
+				expect(link.status).toBe(403);
+				expect(link.body.message).toBe('Project environments are not available on this instance');
+			}
+			expect(unlink.status).toBe(204);
+			expect(await Container.get(PromotionEnvironmentProjectRepository).count()).toBe(0);
 		});
 
 		it('refuses to create a project-scoped environment, and to add or remove a project, when project environments are not available', async () => {
