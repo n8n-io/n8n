@@ -346,7 +346,7 @@ export type {
 	ContextCueSetPredicate,
 	ContextCueStepQuery,
 } from './context-cues';
-export { fetchProviderCatalog } from './sdk/catalog';
+export { fetchProviderCatalog, getCatalogModelIdForApi } from './sdk/catalog';
 export type {
 	ProviderCatalog,
 	ProviderInfo,

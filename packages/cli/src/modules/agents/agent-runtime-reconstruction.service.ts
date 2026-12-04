@@ -1014,7 +1014,7 @@ export class AgentRuntimeReconstructionService {
 			config,
 			credentialProvider,
 			modelFetch,
-			this.modelNodeResolver(projectId, credentialProvider, instrumentation),
+			this.modelNodeResolver(projectId, credentialProvider, modelFetch, instrumentation),
 		);
 		const reconstructed = await buildFromJson(config, toolDescriptors, {
 			wrapApproval: (tool, ref) => wrapApproval(tool, ref.approvalRoute),
@@ -1030,7 +1030,12 @@ export class AgentRuntimeReconstructionService {
 			buildMcpClient,
 			resolveManagedEmbeddingProviderOptions: async () =>
 				await this.resolveManagedEmbeddingProviderOptions(projectId),
-			resolveModelNode: this.modelNodeResolver(projectId, credentialProvider, instrumentation),
+			resolveModelNode: this.modelNodeResolver(
+				projectId,
+				credentialProvider,
+				modelFetch,
+				instrumentation,
+			),
 			onVectorStoreSearch: (runId) =>
 				this.knowledgeUsageTracker.startToolCall(runId, 'vector_store_search'),
 			modelFetch: credentialProvider.createAiGatewayTokenRefreshFetch?.(modelFetch) ?? modelFetch,
@@ -1057,21 +1062,30 @@ export class AgentRuntimeReconstructionService {
 	private modelNodeResolver(
 		projectId: string,
 		credentialProvider: AgentCredentialProvider,
+		catalogFetch: ReturnType<typeof createAiProxyFetch>,
 		instrumentation?: Pick<AgentRuntimeInstrumentation, 'modelFetch' | 'disableProviderTools'>,
 	): ModelNodeResolver {
 		return async (config) =>
-			await this.resolveModelNode(config, projectId, credentialProvider, instrumentation);
+			await this.resolveModelNode(
+				config,
+				projectId,
+				credentialProvider,
+				catalogFetch,
+				instrumentation,
+			);
 	}
 
 	/**
 	 * Builds the model that a chat model node supplies, such as a community node.
 	 * The node runs its `supplyData` outside a workflow with the agent's credential.
-	 * The model reports the agent's model id, so cost and context lookups find it.
+	 * The model reports the catalog id of its API host, or else the agent's model
+	 * id, so cost and context lookups find it.
 	 */
 	private async resolveModelNode(
 		{ modelNode: node, credential: credentialId, model: modelId }: ModelNodeConfig,
 		projectId: string,
 		credentialProvider: AgentCredentialProvider,
+		catalogFetch: ReturnType<typeof createAiProxyFetch>,
 		instrumentation?: Pick<AgentRuntimeInstrumentation, 'modelFetch' | 'disableProviderTools'>,
 	): Promise<LanguageModel> {
 		if (!isNodeParameters(node.nodeParameters)) {
@@ -1101,14 +1115,20 @@ export class AgentRuntimeReconstructionService {
 				}
 				// The node sends its credential to this URL, so the credential must allow it.
 				assertAllowedUrl(supplied.baseUrl);
-				const { createOpenAiConfigModel } = await import('@n8n/agents');
+				const { createOpenAiConfigModel, getCatalogModelIdForApi } = await import('@n8n/agents');
 				// A test run replaces the transport and keeps calls off provider tools, as for any model.
 				const config = instrumentation?.disableProviderTools
 					? { ...supplied, providerTools: undefined }
 					: supplied;
+				// The catalog lists the prices of some routers, such as EUrouter, under their API host.
+				const catalogModelId = await getCatalogModelIdForApi(
+					supplied.baseUrl,
+					supplied.model,
+					catalogFetch,
+				);
 				return await createOpenAiConfigModel(config, egressFilter, {
 					fetch: instrumentation?.modelFetch,
-					id: modelId,
+					id: catalogModelId ?? modelId,
 					// A redirect must stay within the allowed domains too.
 					assertAllowedUrl,
 				});
@@ -1235,6 +1255,7 @@ export class AgentRuntimeReconstructionService {
 								resolveModelNode: this.modelNodeResolver(
 									projectId,
 									credentialProvider,
+									createAiProxyFetch(this.outboundHttp),
 									instrumentation,
 								),
 							}),
@@ -1323,6 +1344,7 @@ export class AgentRuntimeReconstructionService {
 									resolveModelNode: this.modelNodeResolver(
 										projectId,
 										credentialProvider,
+										createAiProxyFetch(this.outboundHttp),
 										instrumentation,
 									),
 								}),

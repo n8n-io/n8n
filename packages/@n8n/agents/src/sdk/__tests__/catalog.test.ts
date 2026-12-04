@@ -1,4 +1,9 @@
-import { computeCost, fetchProviderCatalog, getCachedCatalog } from '../catalog';
+import {
+	computeCost,
+	fetchProviderCatalog,
+	findProviderIdByApiHost,
+	getCachedCatalog,
+} from '../catalog';
 
 describe('fetchProviderCatalog', () => {
 	afterEach(() => {
@@ -326,6 +331,44 @@ describe('fetchProviderCatalog', () => {
 		expect(catalog.anthropic.models['claude-opus-4-8'].name).toBe('Claude Opus 4.8');
 		// Only the parenthesized suffix is stripped, not other "latest" naming
 		expect(catalog.google.models['gemini-flash-latest'].name).toBe('Gemini Flash Latest');
+	});
+});
+
+describe('findProviderIdByApiHost', () => {
+	const model = { id: 'model', name: 'Model' };
+
+	async function catalogWith(apis: Record<string, string | undefined>) {
+		const providers = Object.fromEntries(
+			Object.entries(apis).map(([id, api]) => [id, { id, name: id, api, models: { model } }]),
+		);
+		const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => providers });
+		return await fetchProviderCatalog({ fetch: fetchMock as typeof fetch });
+	}
+
+	it('finds the provider whose API runs on the host of the URL', async () => {
+		const catalog = await catalogWith({
+			eurouter: 'https://api.eurouter.ai/v1',
+			openrouter: 'https://openrouter.ai/api/v1',
+			openai: undefined,
+		});
+
+		expect(findProviderIdByApiHost(catalog, 'https://api.eurouter.ai/api/v1')).toBe('eurouter');
+	});
+
+	it('finds no provider for a host that more than one provider uses', async () => {
+		const catalog = await catalogWith({
+			zai: 'https://api.z.ai/api/paas/v4',
+			'zai-coding-plan': 'https://api.z.ai/api/coding/paas/v4',
+		});
+
+		expect(findProviderIdByApiHost(catalog, 'https://api.z.ai/api/paas/v4')).toBeUndefined();
+	});
+
+	it('finds no provider for an unknown host or a URL it cannot parse', async () => {
+		const catalog = await catalogWith({ eurouter: 'https://api.eurouter.ai/v1' });
+
+		expect(findProviderIdByApiHost(catalog, 'https://llm.example.com/v1')).toBeUndefined();
+		expect(findProviderIdByApiHost(catalog, 'not a url')).toBeUndefined();
 	});
 });
 

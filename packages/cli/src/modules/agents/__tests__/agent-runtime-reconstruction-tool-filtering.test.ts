@@ -133,9 +133,11 @@ const customTool: Extract<AgentJsonToolConfig, { type: 'custom' }> = {
 };
 
 const createOpenAiConfigModel = vi.hoisted(() => vi.fn<typeof agents.createOpenAiConfigModel>());
+const getCatalogModelIdForApi = vi.hoisted(() => vi.fn<typeof agents.getCatalogModelIdForApi>());
 vi.mock('@n8n/agents', async (importOriginal) => ({
 	...(await importOriginal<typeof agents>()),
 	createOpenAiConfigModel,
+	getCatalogModelIdForApi,
 }));
 
 const suppliedModelConfig = vi.hoisted(
@@ -1546,6 +1548,7 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		assertAllowedUrl.mockReset();
+		getCatalogModelIdForApi.mockResolvedValue(undefined);
 		builtAgent.hasCheckpointStorage.mockReturnValue(true);
 		Container.set(SubAgentRunner, mock<SubAgentRunner>());
 	});
@@ -1598,6 +1601,23 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 			egressFilter,
 			{ fetch: modelFetch, id: modelNodeConfig.model, assertAllowedUrl },
 		);
+		expect(getCatalogModelIdForApi).toHaveBeenCalledWith(
+			suppliedModelConfig.baseUrl,
+			suppliedModelConfig.model,
+			modelFetch,
+		);
+	});
+
+	it('reports the catalog id of the API host, so cost lookups find the model', async () => {
+		getCatalogModelIdForApi.mockResolvedValue('eurouter/mistral-small');
+
+		await resolveModelNode();
+
+		expect(createOpenAiConfigModel).toHaveBeenCalledWith(suppliedModelConfig, egressFilter, {
+			fetch: undefined,
+			id: 'eurouter/mistral-small',
+			assertAllowedUrl,
+		});
 	});
 
 	it('runs a model-based guardrail on the model node, also without a model id', async () => {
