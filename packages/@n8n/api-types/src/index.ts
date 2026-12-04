@@ -182,6 +182,7 @@ export {
 	credentialTypePolicyScopeIdParamSchema,
 	dataTableIdParamSchema,
 	executionIdParamSchema,
+	executionLimitPolicyIdParamSchema,
 	nodeTypePolicyIdParamSchema,
 	nodeTypePolicyScopeIdParamSchema,
 	folderIdParamSchema,

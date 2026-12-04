@@ -1,0 +1,32 @@
+operationId: deleteExecutionLimitPolicy
+tags:
+  - ExecutionLimits
+summary: 'Preview: Delete an execution limit policy'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Deletes a policy. Its projects and the new-projects scope then have no policy, so they have no project limit.
+
+  Requires the `executionLimit:update` API key scope.
+x-required-scope: executionLimit:update
+parameters:
+  - schema:
+      type: string
+      format: uuid
+    required: true
+    description: The ID of the execution limit policy.
+    name: policyId
+    in: path
+responses:
+  '204':
+    description: Operation successful.
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

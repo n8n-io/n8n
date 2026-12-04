@@ -95,3 +95,7 @@ export const credentialTypePolicyIdParamSchema = stringIdParamSchema(
 export const credentialTypePolicyScopeIdParamSchema = stringIdParamSchema(
 	'The ID of the credential type policy scope.',
 );
+export const executionLimitPolicyIdParamSchema = z
+	.string()
+	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
+	.openapi({ format: 'uuid', param: { description: 'The ID of the execution limit policy.' } });

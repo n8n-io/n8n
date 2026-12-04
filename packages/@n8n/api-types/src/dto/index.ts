@@ -985,6 +985,15 @@ export {
 	ScimUserCreateDto,
 } from './scim';
 export {
+	CreateExecutionLimitPolicyDto,
+	DuplicateExecutionLimitPolicyDto,
+	ExecutionLimitPolicyDto,
+	ExecutionLimitPolicyListDto,
+	ExecutionLimitPolicyPageQueryDto,
+	UpdateExecutionLimitPolicyDto,
+	toExecutionLimitPolicy,
+} from './execution-limits/execution-limit-policy.dto';
+export {
 	InstanceExecutionLimitDto,
 	PutInstanceExecutionLimitDto,
 	toInstanceExecutionLimit,

@@ -337,13 +337,15 @@ describe('ExecutionLimitsService', () => {
 					USER_ID,
 				);
 
-				expect(policy).toEqual({
+				const { projectCount, ...stored } = policy;
+				expect(stored).toEqual({
 					id: expect.any(String),
 					name: 'Free tier',
 					periodUnit: 'month',
 					maxExecutions: 50,
 				});
-				expect(await findPolicyRow(policy.id)).toEqual(policy);
+				expect(projectCount).toBe(0);
+				expect(await findPolicyRow(policy.id)).toEqual(stored);
 			});
 
 			it('rejects a name that another policy has, also after the trim', async () => {
@@ -475,18 +477,21 @@ describe('ExecutionLimitsService', () => {
 				expect(service.getApplicableLimits(second.id)?.project?.maxExecutions).toBe(30);
 			});
 
-			it('renames a policy and keeps its maximum', async () => {
+			it('renames a policy and keeps its maximum and its projects', async () => {
 				const policyId = await insertPolicy({ name: 'Old', maxExecutions: 10 });
+				await assignPolicyToProject(policyId, (await createTeamProject()).id);
 
 				const policy = await policyService.updatePolicy(policyId, { name: ' New ' }, USER_ID);
 
-				expect(policy).toEqual({
+				const { projectCount, ...stored } = policy;
+				expect(stored).toEqual({
 					id: policyId,
 					name: 'New',
 					periodUnit: 'month',
 					maxExecutions: 10,
 				});
-				expect(await findPolicyRow(policyId)).toEqual(policy);
+				expect(projectCount).toBe(1);
+				expect(await findPolicyRow(policyId)).toEqual(stored);
 			});
 
 			it('rejects a name that another policy has', async () => {
@@ -631,6 +636,7 @@ describe('ExecutionLimitsService', () => {
 					name: 'Copy',
 					periodUnit: 'month',
 					maxExecutions: 40,
+					projectCount: 0,
 				});
 				expect(copy.id).not.toBe(source);
 				expect((await assignments().findAllAssignments({})).map((row) => row.policyId)).toEqual([
@@ -1063,6 +1069,48 @@ describe('ExecutionLimitsService', () => {
 				expect(await findPolicyRow(named)).not.toBeNull();
 				expect(await policyIdsOf(projectId)).toEqual([own]);
 			});
+		});
+	});
+
+	describe('reading policies', () => {
+		it('lists the named policies with their project counts, sorted by name', async () => {
+			const project = await createTeamProject();
+			const bravo = await insertPolicy({ name: 'Bravo' });
+			await insertPolicy({ name: 'Alpha' });
+			await insertPolicy({ name: null });
+			await assignPolicyToProject(bravo, project.id);
+
+			const page = await policyService.listPolicies({ offset: 0, limit: 10 });
+
+			expect(page.count).toBe(2);
+			expect(page.items.map(({ name, projectCount }) => [name, projectCount])).toEqual([
+				['Alpha', 0],
+				['Bravo', 1],
+			]);
+		});
+
+		it('gets a policy with its project count', async () => {
+			const project = await createTeamProject();
+			const id = await insertPolicy({ name: 'Alpha' });
+			await assignPolicyToProject(id, project.id);
+
+			expect(await policyService.getPolicy(id)).toEqual({
+				id,
+				name: 'Alpha',
+				periodUnit: 'month',
+				maxExecutions: 100,
+				projectCount: 1,
+			});
+		});
+
+		it('throws NotFoundError for an unknown policy id', async () => {
+			await expect(policyService.getPolicy(UNKNOWN_POLICY_ID)).rejects.toThrow(NotFoundError);
+		});
+
+		it('throws NotFoundError for a policy with no name', async () => {
+			const id = await insertPolicy({ name: null });
+
+			await expect(policyService.getPolicy(id)).rejects.toThrow(NotFoundError);
 		});
 	});
 
