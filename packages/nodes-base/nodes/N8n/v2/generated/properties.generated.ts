@@ -542,6 +542,8 @@ export const properties: INodeProperties[] = [
 								projectId: "={{ $request.qs?.[\"projectId\"] }}",
 								excludePinnedData: "={{ $request.qs?.[\"excludePinnedData\"] }}",
 								includeParentFolder: "={{ $request.qs?.[\"includeParentFolder\"] }}",
+								sortBy: "={{ $request.qs?.[\"sortBy\"] }}",
+								sortOrder: "={{ $request.qs?.[\"sortOrder\"] }}",
 								cursor: "={{ $response.body?.nextCursor }}"
 							}
 						}
@@ -682,6 +684,92 @@ export const properties: INodeProperties[] = [
 					send: {
 						type: "query",
 						property: "projectId"
+					}
+				}
+			},
+			{
+				displayName: "Sort By",
+				name: "sortBy",
+				type: "options",
+				default: "",
+				options: [
+					{
+						name: "Active",
+						value: "active"
+					},
+					{
+						name: "Active Version ID",
+						value: "activeVersionId"
+					},
+					{
+						name: "Created At",
+						value: "createdAt"
+					},
+					{
+						name: "Description",
+						value: "description"
+					},
+					{
+						name: "ID",
+						value: "id"
+					},
+					{
+						name: "Is Archived",
+						value: "isArchived"
+					},
+					{
+						name: "Name",
+						value: "name"
+					},
+					{
+						name: "Source Workflow ID",
+						value: "sourceWorkflowId"
+					},
+					{
+						name: "Trigger Count",
+						value: "triggerCount"
+					},
+					{
+						name: "Updated At",
+						value: "updatedAt"
+					},
+					{
+						name: "Version Counter",
+						value: "versionCounter"
+					},
+					{
+						name: "Version ID",
+						value: "versionId"
+					}
+				],
+				description: "Workflow field to sort by. The default is `id`. Sorting by `name` ignores letter case.",
+				routing: {
+					send: {
+						type: "query",
+						property: "sortBy"
+					}
+				}
+			},
+			{
+				displayName: "Sort Order",
+				name: "sortOrder",
+				type: "options",
+				default: "",
+				options: [
+					{
+						name: "Asc",
+						value: "asc"
+					},
+					{
+						name: "Desc",
+						value: "desc"
+					}
+				],
+				description: "`asc` sorts ascending and `desc` sorts descending. The default is `asc`.",
+				routing: {
+					send: {
+						type: "query",
+						property: "sortOrder"
 					}
 				}
 			},

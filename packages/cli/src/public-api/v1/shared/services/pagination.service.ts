@@ -67,6 +67,7 @@ const encodeOffSetPagination = (pagination: OffsetPagination): string | null => 
 			JSON.stringify({
 				limit: pagination.limit,
 				offset: pagination.offset + pagination.limit,
+				...pagination.cursorState,
 			}),
 		).toString('base64');
 	}

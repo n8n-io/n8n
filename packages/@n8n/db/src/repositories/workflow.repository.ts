@@ -2171,10 +2171,14 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 				'workflow_name_lower',
 				direction,
 			);
-			return;
+		} else {
+			qb.orderBy(`workflow.${column}`, direction);
 		}
 
-		qb.orderBy(`workflow.${column}`, direction);
+		// Equal values need a unique key so offset pages do not skip or repeat a row.
+		if (column !== 'id') {
+			qb.addOrderBy('workflow.id', 'ASC');
+		}
 	}
 
 	private applyPagination(

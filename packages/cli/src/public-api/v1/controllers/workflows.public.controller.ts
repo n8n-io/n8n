@@ -9,7 +9,13 @@ import {
 	PUBLIC_API_IGNORED_NODE_FIELDS,
 	ListDependenciesQueryDto,
 	ListWorkflowHistoryQueryDto,
+	DEFAULT_WORKFLOW_LIST_SORT_FIELD,
+	DEFAULT_WORKFLOW_LIST_SORT_ORDER,
+	isWorkflowListSortField,
+	isWorkflowListSortOrder,
 	ListWorkflowsQueryDto,
+	type WorkflowListSortField,
+	type WorkflowListSortOrder,
 	PublishWorkflowPublicDto,
 	RetrievedWorkflowPublicDto,
 	RunWorkflowPublicDto,
@@ -118,6 +124,29 @@ function toPublicJson(value: unknown): Record<string, unknown> | null {
 
 function parseTagNames(tags: string): string[] {
 	return tags.split(',').map((tag) => tag.trim());
+}
+
+function readWorkflowListCursorSort(
+	decoded: object,
+): { sortBy: WorkflowListSortField; sortOrder: WorkflowListSortOrder } | undefined {
+	const hasSortBy = Object.hasOwn(decoded, 'sortBy');
+	const hasSortOrder = Object.hasOwn(decoded, 'sortOrder');
+	if (!hasSortBy && !hasSortOrder) {
+		return undefined;
+	}
+
+	const sortBy = Reflect.get(decoded, 'sortBy');
+	const sortOrder = Reflect.get(decoded, 'sortOrder');
+	if (
+		typeof sortBy !== 'string' ||
+		typeof sortOrder !== 'string' ||
+		!isWorkflowListSortField(sortBy) ||
+		!isWorkflowListSortOrder(sortOrder)
+	) {
+		throw new BadRequestError('An invalid cursor was provided');
+	}
+
+	return { sortBy, sortOrder };
 }
 
 function toPublicTag(tag: TagEntity) {
@@ -250,18 +279,41 @@ export class WorkflowsPublicController {
 		@Query query: ListWorkflowsQueryDto,
 	): Promise<WorkflowListPublicDto> {
 		let { offset, limit } = query;
+		let sortBy = query.sortBy;
+		let sortOrder = query.sortOrder;
 
 		if (query.cursor) {
 			try {
 				const decoded = decodeCursor(query.cursor);
+				if (typeof decoded !== 'object' || decoded === null) {
+					throw new BadRequestError('An invalid cursor was provided');
+				}
 				if ('offset' in decoded) {
 					offset = decoded.offset;
 				}
 				limit = decoded.limit ?? limit;
-			} catch {
+
+				const cursorSort = readWorkflowListCursorSort(decoded);
+				if (cursorSort) {
+					if (
+						(sortBy !== undefined && sortBy !== cursorSort.sortBy) ||
+						(sortOrder !== undefined && sortOrder !== cursorSort.sortOrder)
+					) {
+						throw new BadRequestError('sortBy and sortOrder must match the cursor');
+					}
+					sortBy = cursorSort.sortBy;
+					sortOrder = cursorSort.sortOrder;
+				}
+			} catch (error) {
+				if (error instanceof BadRequestError) {
+					throw error;
+				}
 				throw new BadRequestError('An invalid cursor was provided');
 			}
 		}
+
+		const effectiveSortBy = sortBy ?? DEFAULT_WORKFLOW_LIST_SORT_FIELD;
+		const effectiveSortOrder = sortOrder ?? DEFAULT_WORKFLOW_LIST_SORT_ORDER;
 
 		const { workflows, count } = await this.workflowFinderService.findWorkflowsForUser(
 			req.user,
@@ -276,6 +328,7 @@ export class WorkflowsPublicController {
 				},
 				offset,
 				limit,
+				sortBy: `${effectiveSortBy}:${effectiveSortOrder}`,
 				includePinnedData: !query.excludePinnedData,
 				includeTags: true,
 				includeActiveVersion: true,
@@ -316,7 +369,12 @@ export class WorkflowsPublicController {
 					? toPublicActiveVersionWithoutHistory(workflow.activeVersion)
 					: null,
 			})),
-			nextCursor: encodeNextCursor({ offset, limit, numberOfTotalRecords: count }),
+			nextCursor: encodeNextCursor({
+				offset,
+				limit,
+				numberOfTotalRecords: count,
+				cursorState: { sortBy: effectiveSortBy, sortOrder: effectiveSortOrder },
+			}),
 		};
 	}
 
