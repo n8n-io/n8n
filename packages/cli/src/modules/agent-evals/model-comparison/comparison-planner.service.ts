@@ -1,0 +1,244 @@
+import type { ModelRef, SkippedCase, StartModelComparisonDto } from '@n8n/api-types';
+import { GlobalConfig } from '@n8n/config';
+import type { User } from '@n8n/db';
+import { Service } from '@n8n/di';
+import { BadRequestError } from '@n8n/errors';
+import { truncate } from '@n8n/utils/string/truncate';
+import pLimit from 'p-limit';
+
+import { CredentialsService } from '@/credentials/credentials.service';
+import { AgentConfigService } from '@/modules/agents/agent-config.service';
+import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
+import { toAgentSessionDetail } from '@/modules/agents/agent-session-read';
+import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
+import { guardMode } from '@/modules/mcp-guard/services';
+
+import { MAX_REPEATS, MAX_RUNS_PER_COMPARISON, MIN_REPEATS, DEFAULT_REPEATS } from './constants';
+import { modelKeyOf } from './model-key';
+import { DbGoldCaseSource } from '../gold-case/gold-case-source';
+import { GoldCaseRepository, type GoldCaseRow } from '../repositories/gold-case.repository';
+import { SessionGoalChecker } from '../session-goal/session-goal-checker.service';
+
+const TITLE_LENGTH = 140;
+const GOAL_LOOKUP_PARALLELISM = 5;
+
+export interface PlannedCase {
+	goldCaseId: string;
+	threadId: string;
+	caseTitle: string;
+	goal: string;
+	userMessages: string[];
+}
+
+export interface ComparisonPlan {
+	baseline: ModelRef;
+	candidates: ModelRef[];
+	repeats: number;
+	cases: PlannedCase[];
+	skipped: SkippedCase[];
+	totalRuns: number;
+	estimatedCostUsd: number | null;
+}
+
+type GoalOutcome = { goal: string } | { reason: string };
+
+/**
+ * Checks a request for a model comparison and turns it into a plan: the baseline, the candidates, the
+ * cases to replay and the number of runs. It throws a `BadRequestError` with a reason for a request
+ * that cannot run. The estimate (and the planning without goals) costs no model call.
+ */
+@Service()
+export class ModelComparisonPlanner {
+	constructor(
+		private readonly agentConfig: AgentConfigService,
+		private readonly goldCaseSource: DbGoldCaseSource,
+		private readonly goldCases: GoldCaseRepository,
+		private readonly executionService: AgentExecutionService,
+		private readonly executionRepository: AgentExecutionRepository,
+		private readonly goalChecker: SessionGoalChecker,
+		private readonly credentialsService: CredentialsService,
+		private readonly globalConfig: GlobalConfig,
+	) {}
+
+	async plan(
+		user: User,
+		projectId: string,
+		agentId: string,
+		input: StartModelComparisonDto,
+		options: { resolveGoals: boolean },
+	): Promise<ComparisonPlan> {
+		// A replay must never write to a real service, and the guard is what stops it.
+		if (guardMode() !== 'plan') {
+			throw new BadRequestError(
+				'Model comparisons need the MCP guard. Turn it on (MCP_GUARD_HYDRATION=plan) and restart the instance.',
+			);
+		}
+		if (this.globalConfig.executions.mode === 'queue') {
+			throw new BadRequestError(
+				'Model comparisons run in the main process. They do not run in queue mode.',
+			);
+		}
+
+		const candidates = input.models;
+		if (candidates.length === 0) {
+			throw new BadRequestError('Pick at least one model to compare with.');
+		}
+		const repeats = input.repeats ?? DEFAULT_REPEATS;
+		if (!Number.isInteger(repeats) || repeats < MIN_REPEATS || repeats > MAX_REPEATS) {
+			throw new BadRequestError(
+				`The number of repeats must be a whole number from ${MIN_REPEATS} to ${MAX_REPEATS}.`,
+			);
+		}
+		const seen = new Set<string>();
+		for (const candidate of candidates) {
+			const key = modelKeyOf(candidate);
+			if (seen.has(key)) {
+				throw new BadRequestError(`The model "${candidate.model}" is in the list more than once.`);
+			}
+			seen.add(key);
+		}
+
+		const baseline = await this.baselineOf(agentId, projectId);
+		if (seen.has(modelKeyOf(baseline))) {
+			throw new BadRequestError(
+				`The model "${baseline.model}" is the model of the agent. Pick another model.`,
+			);
+		}
+
+		const rows = await this.selectCases(agentId, input.goldCaseIds);
+		if (rows.length === 0) {
+			throw new BadRequestError('No gold case to replay. Mark a session as a gold case first.');
+		}
+		const runsPerCase = (1 + candidates.length) * repeats;
+		if (rows.length * runsPerCase > MAX_RUNS_PER_COMPARISON) {
+			throw new BadRequestError(
+				`This comparison needs ${rows.length * runsPerCase} runs. The limit is ${MAX_RUNS_PER_COMPARISON}. Pick fewer cases, models or repeats.`,
+			);
+		}
+		await this.assertCredentials(user, projectId, agentId, candidates);
+
+		const { cases, skipped } = options.resolveGoals
+			? await this.resolveGoals(user, projectId, agentId, rows)
+			: { cases: rows.map((row) => this.toPlannedCase(row, row.goal ?? '')), skipped: [] };
+		if (cases.length === 0) {
+			throw new BadRequestError('No gold case to replay: no goal was found for any of them.');
+		}
+
+		return {
+			baseline,
+			candidates,
+			repeats,
+			cases,
+			skipped,
+			totalRuns: cases.length * runsPerCase,
+			estimatedCostUsd: await this.estimateCost(cases, runsPerCase),
+		};
+	}
+
+	private async baselineOf(agentId: string, projectId: string): Promise<ModelRef> {
+		const { model, credential } = await this.agentConfig.getConfig(agentId, projectId);
+		if (!model || !credential) {
+			throw new BadRequestError('The agent has no model and credential to compare against.');
+		}
+		return { model, credential };
+	}
+
+	private async selectCases(agentId: string, ids: string[] | undefined): Promise<GoldCaseRow[]> {
+		return ids && ids.length > 0
+			? await this.goldCaseSource.load(agentId, ids)
+			: await this.goldCaseSource.listForAgent(agentId);
+	}
+
+	private async assertCredentials(
+		user: User,
+		projectId: string,
+		agentId: string,
+		candidates: ModelRef[],
+	): Promise<void> {
+		const provider = createAgentCredentialProvider(
+			this.credentialsService,
+			projectId,
+			user,
+			agentId,
+		);
+		const accessible = new Set((await provider.list()).map(({ id }) => id));
+		for (const { model, credential } of candidates) {
+			if (!accessible.has(credential)) {
+				throw new BadRequestError(`You cannot use the credential of the model "${model}".`);
+			}
+		}
+	}
+
+	private toPlannedCase(row: GoldCaseRow, goal: string): PlannedCase {
+		return {
+			goldCaseId: row.id,
+			threadId: row.threadId,
+			caseTitle: truncate(row.userMessages[0] ?? '', TITLE_LENGTH),
+			goal,
+			userMessages: row.userMessages,
+		};
+	}
+
+	private async resolveGoals(
+		user: User,
+		projectId: string,
+		agentId: string,
+		rows: GoldCaseRow[],
+	): Promise<{ cases: PlannedCase[]; skipped: SkippedCase[] }> {
+		const limit = pLimit(GOAL_LOOKUP_PARALLELISM);
+		const outcomes = await Promise.all(
+			rows.map(
+				async (row) => await limit(async () => await this.goalOf(row, user, projectId, agentId)),
+			),
+		);
+		const cases: PlannedCase[] = [];
+		const skipped: SkippedCase[] = [];
+		rows.forEach((row, index) => {
+			const outcome = outcomes[index];
+			if ('goal' in outcome) cases.push(this.toPlannedCase(row, outcome.goal));
+			else skipped.push({ goldCaseId: row.id, threadId: row.threadId, reason: outcome.reason });
+		});
+		return { cases, skipped };
+	}
+
+	/** The stored goal, or the goal that the check finds in the original session (and stores). */
+	private async goalOf(
+		row: GoldCaseRow,
+		user: User,
+		projectId: string,
+		agentId: string,
+	): Promise<GoalOutcome> {
+		if (row.goal?.trim()) return { goal: row.goal };
+		const detail = await this.executionService.getThreadDetail(
+			row.threadId,
+			projectId,
+			agentId,
+			user.id,
+		);
+		if (!detail) return { reason: 'The original session no longer exists.' };
+		const result = await this.goalChecker.check(toAgentSessionDetail(detail), {
+			agentId,
+			projectId,
+			user,
+		});
+		const goal = result.goal?.trim();
+		if (!goal) return { reason: result.reason ?? 'No goal was found for this session.' };
+		await this.goldCases.setGoal(row.id, goal);
+		return { goal };
+	}
+
+	/**
+	 * The cost of the original sessions times the runs of each case. A rough number: other models cost
+	 * other prices. `null` when a session has no usage or a usage row has no price.
+	 */
+	private async estimateCost(cases: PlannedCase[], runsPerCase: number): Promise<number | null> {
+		let total = 0;
+		for (const { threadId } of cases) {
+			const usage = await this.executionRepository.findUsageByThreadId(threadId);
+			if (usage.length === 0 || usage.some(({ cost }) => cost === null)) return null;
+			total += usage.reduce((sum, { cost }) => sum + (cost ?? 0), 0);
+		}
+		return total * runsPerCase;
+	}
+}
