@@ -98,6 +98,7 @@ const handleSubmit = () => {
 
 <template>
 	<N8nDialog
+		v-bind="$attrs"
 		:open="modalOpen"
 		size="medium"
 		:header="data.modalTitle"
