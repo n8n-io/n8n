@@ -1389,7 +1389,7 @@ describe('InstanceAiSettingsService', () => {
 
 	describe('telemetryContent', () => {
 		it.each([
-			{ deployment: 'cloud', enterprise: false, expected: { message: 'Mail [REDACTED]' } },
+			{ deployment: 'cloud', enterprise: false, expected: { message: 'Mail [REDACTED:email]' } },
 			{ deployment: 'cloud', enterprise: true, expected: {} },
 			{ deployment: 'default', enterprise: false, expected: {} },
 			{ deployment: 'default', enterprise: true, expected: {} },
@@ -1406,6 +1406,16 @@ describe('InstanceAiSettingsService', () => {
 				);
 			},
 		);
+
+		it('redacts dates from the text', () => {
+			globalConfig.deployment.type = 'cloud';
+			license.getValue.mockReturnValue('Pro');
+			license.isEnterprisePlan.mockReturnValue(false);
+
+			expect(service.telemetryContent('message', 'Born 12.04.1990')).toStrictEqual({
+				message: 'Born [REDACTED:date]',
+			});
+		});
 
 		it('returns no text on Cloud when the license has no plan loaded', () => {
 			globalConfig.deployment.type = 'cloud';

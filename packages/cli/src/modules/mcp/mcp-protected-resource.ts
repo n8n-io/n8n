@@ -1,5 +1,6 @@
 import {
 	MCP_AGENT_SCOPES,
+	MCP_CUSTOM_SERVER_SCOPES,
 	MCP_SKILL_SCOPES,
 	MCP_PREFERENCE_SCOPES,
 	MCP_INSTANCE_SCOPES,
@@ -22,6 +23,7 @@ import {
 } from './mcp-scopes';
 import {
 	areAgentToolsAvailable,
+	areCustomMcpServerToolsAvailable,
 	canReadMigrationReport,
 	isCommunityNodeInstallAvailable,
 	areMcpPreferencesAvailable,
@@ -36,6 +38,7 @@ import { McpSettingsService } from './mcp.settings.service';
  */
 export const SUPPORTED_SCOPES: string[] = [...MCP_INSTANCE_SCOPES];
 const AGENT_SCOPES = new Set<string>(MCP_AGENT_SCOPES);
+const CUSTOM_MCP_SERVER_SCOPES = new Set<string>(MCP_CUSTOM_SERVER_SCOPES);
 const SKILL_SCOPES = new Set<string>(MCP_SKILL_SCOPES);
 const PREFERENCE_SCOPES = new Set<string>(MCP_PREFERENCE_SCOPES);
 const MIGRATION_REPORT_SCOPES = new Set<string>([
@@ -82,15 +85,29 @@ export class McpProtectedResource implements ProtectedResource {
 
 	get scopes(): string[] {
 		const agentsAvailable = areAgentToolsAvailable(this.globalConfig, this.moduleRegistry);
+		const customMcpServersModuleActive = this.moduleRegistry.isActive('mcp-servers');
 		const skillsAvailable = Container.get(SkillsGate).isEnabled;
 		const preferencesAvailable = areMcpPreferencesAvailable(this.moduleRegistry);
 		const migrationReportAvailable = isMigrationReportAvailable(this.moduleRegistry);
 		return SUPPORTED_SCOPES.filter(
 			(scope) =>
 				(agentsAvailable || !AGENT_SCOPES.has(scope)) &&
+				(customMcpServersModuleActive || !CUSTOM_MCP_SERVER_SCOPES.has(scope)) &&
 				(skillsAvailable || !SKILL_SCOPES.has(scope)) &&
 				(preferencesAvailable || !PREFERENCE_SCOPES.has(scope)) &&
 				(migrationReportAvailable || !MIGRATION_REPORT_SCOPES.has(scope)),
+		);
+	}
+
+	/**
+	 * Resolves the advertised scopes for this resource, excluding flag-gated custom
+	 * MCP server scopes when the instance flag is off. Shared by OAuth discovery
+	 * metadata, consent scope filtering, and scope-to-tool mapping.
+	 */
+	async getAdvertisedScopes(): Promise<string[]> {
+		const customMcpServersAvailable = await areCustomMcpServerToolsAvailable(this.moduleRegistry);
+		return this.scopes.filter(
+			(scope) => customMcpServersAvailable || !CUSTOM_MCP_SERVER_SCOPES.has(scope),
 		);
 	}
 
@@ -101,7 +118,7 @@ export class McpProtectedResource implements ProtectedResource {
 	async getScopeTools(): Promise<Record<string, string[]>> {
 		const builderEnabled = this.globalConfig.endpoints.mcpBuilderEnabled;
 		const foldersLicensed = this.licenseState.isFoldersLicensed();
-		const supportedScopes = new Set(this.scopes);
+		const supportedScopes = new Set(await this.getAdvertisedScopes());
 		const instanceContextAvailable =
 			this.moduleRegistry.isActive('instance-ai') && this.globalConfig.activityLog.enabled;
 
@@ -192,8 +209,9 @@ export class McpProtectedResource implements ProtectedResource {
 			user,
 		);
 		const migrationReportReadable = canReadMigrationReport(this.moduleRegistry, user);
+		const advertisedScopes = await this.getAdvertisedScopes();
 
-		return this.scopes.filter(
+		return advertisedScopes.filter(
 			(scope) =>
 				(installAvailable || scope !== 'communityPackage:install') &&
 				(migrationReportReadable || !MIGRATION_REPORT_SCOPES.has(scope)),

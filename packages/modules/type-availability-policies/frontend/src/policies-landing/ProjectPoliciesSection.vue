@@ -3,7 +3,6 @@ import type { ProjectPolicySummary } from '@n8n/api-types';
 import {
 	N8nButton,
 	N8nEmptyState,
-	N8nHeading,
 	N8nSettingsRow,
 	N8nSettingsRowConfigure,
 	N8nSettingsRowGroup,
@@ -65,9 +64,9 @@ function openProjectPolicy(projectId: string) {
 	>
 		<template #title>
 			<div :class="$style.header">
-				<N8nHeading tag="h2" step="md" color="text-dark">
+				<N8nText tag="h2" step="md" color="text-dark">
 					{{ i18n.baseText('typeAvailabilityPolicies.landing.projects') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nTooltip v-if="withPolicy.length > 0" :disabled="canAdd">
 					<template #content>
 						{{ i18n.baseText('typeAvailabilityPolicies.landing.projects.allHavePolicy') }}

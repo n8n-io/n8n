@@ -10,6 +10,8 @@ import type {
 	McpServerListItem,
 	McpServerResponse,
 	McpServerShare,
+	McpServerShareClickClient,
+	McpServerShareClickMethod,
 	McpServerSharePublic,
 	McpServerSkillCandidatesResponse,
 	McpServerSlugAvailability,
@@ -24,6 +26,7 @@ import type {
 	McpServerToolDraftSource,
 	McpServerToolResponse,
 	McpServerWorkflowToolDraftResponse,
+	McpServersSettingsDto,
 	UpdateMcpServerDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
@@ -326,6 +329,20 @@ export async function getMcpServerPublicShare(
 	);
 }
 
+/** Records a client button click from a signed-out visitor on the share page. */
+export async function trackMcpServerPublicShareClick(
+	context: IRestApiContext,
+	slug: string,
+	body: { client: McpServerShareClickClient; method: McpServerShareClickMethod },
+): Promise<void> {
+	await makeRestApiRequest(
+		context,
+		'POST',
+		`/mcp-servers/share/${encodeURIComponent(slug)}/public/click`,
+		body,
+	);
+}
+
 /** Each person and client that connected, and the blocked people. */
 export async function listMcpServerConnections(
 	context: IRestApiContext,
@@ -372,6 +389,19 @@ export async function removeMcpServerUser(
 		'DELETE',
 		`${serverPath(projectId, serverId)}/connections/${userId}`,
 	);
+}
+
+export async function getMcpServersSettings(
+	context: IRestApiContext,
+): Promise<McpServersSettingsDto> {
+	return await makeRestApiRequest(context, 'GET', '/mcp-servers/settings');
+}
+
+export async function updateMcpServersSettings(
+	context: IRestApiContext,
+	body: McpServersSettingsDto,
+): Promise<McpServersSettingsDto> {
+	return await makeRestApiRequest(context, 'PUT', '/mcp-servers/settings', body);
 }
 
 export interface ListMcpServerToolCallsParams {

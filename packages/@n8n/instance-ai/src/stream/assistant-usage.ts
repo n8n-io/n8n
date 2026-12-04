@@ -62,11 +62,16 @@ const CUSTOM_MCP_SERVERS_ACTION_TIERS: Readonly<
 	list: 'broad',
 	get: 'broad',
 	'tool-candidates': 'broad',
+	'agent-candidates': 'broad',
 	'skill-candidates': 'broad',
 	create: 'strict',
 	update: 'strict',
 	delete: 'strict',
 	'add-tools': 'strict',
+	'add-agent-tool': 'strict',
+	'add-node-tool': 'strict',
+	'get-node-tool': 'broad',
+	'update-node-tool': 'strict',
 	'update-tool': 'strict',
 	generate: 'strict',
 	'remove-tool': 'strict',
@@ -228,10 +233,13 @@ function tierOf({ toolName, action }: ToolCallSummary): AssistantUsageTier {
 }
 
 function countsTowardUsage(call: ToolCallSummary): boolean {
-	return call.returned === true && !call.denied;
+	return call.returned === true && !call.denied && !call.refused;
 }
 
-/** The highest tier of the calls that returned a result that the user or an admin did not deny. */
+/**
+ * The highest tier of the calls that returned a result that the user or an admin did not deny,
+ * and that the tool did not refuse.
+ */
 export function deriveAssistantUsageTier(toolCalls: ToolCallSummary[]): AssistantUsageTier {
 	let tier: AssistantUsageTier = 'none';
 	for (const call of toolCalls) {

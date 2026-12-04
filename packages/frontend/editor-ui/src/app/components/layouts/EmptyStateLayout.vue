@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
-import { N8nCard, N8nHeading, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nCard, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useBannersStore } from '@/features/shared/banners/banners.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -103,14 +103,9 @@ const handleAppSelectionContinue = () => {
 
 			<!-- State 1: Fallback (Baseline) -->
 			<template v-else>
-				<N8nHeading
-					tag="h1"
-					size="2xlarge"
-					bold
-					:class="[$style.welcomeTitle, $style.fallbackHeading]"
-				>
+				<N8nText tag="h1" step="2xl" bold :class="[$style.welcomeTitle, $style.fallbackHeading]">
 					{{ emptyStateHeading }}
-				</N8nHeading>
+				</N8nText>
 				<div :class="$style.fallbackContent">
 					<N8nText
 						v-if="!canCreateWorkflow"

@@ -194,6 +194,10 @@ const promotionEnvironmentFields = {
 	scope: promotionEnvironmentScopeSchema,
 	remote: promotionEnvironmentRemotePublicSchema,
 	provider: promotionProviderSummarySchema,
+	projects: z.array(z.object({ id: n8nIdSchema, name: z.string() })).openapi({
+		description:
+			'The linked team projects with their names, ordered by project ID. Always empty for scope instance.',
+	}),
 	createdAt: z.string().datetime(),
 	updatedAt: z.string().datetime(),
 };

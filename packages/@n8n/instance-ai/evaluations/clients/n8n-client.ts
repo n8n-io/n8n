@@ -31,6 +31,7 @@ import {
 	instanceAiEvalFailedExecutionEnvelopeSchema,
 	type InstanceAiEvalFailedExecutionEnvelope,
 	type ProjectIcon,
+	INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH,
 } from '@n8n/api-types';
 import type { ExecutionStatus } from 'n8n-workflow';
 import { Agent, setGlobalDispatcher } from 'undici';
@@ -277,6 +278,19 @@ export class N8nApiError extends Error {
 	) {
 		super(message);
 	}
+}
+
+/**
+ * The eval endpoints refuse hints over their limit, so every run of the
+ * scenario would fail with a 400. Fail it here, before the request, with a
+ * message that says what to shorten. Not transient, so it is not retried.
+ */
+function throwIfHintsTooLong(scenarioHints: string | undefined): void {
+	const length = scenarioHints?.length ?? 0;
+	if (length <= INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH) return;
+	throw new Error(
+		`FRAMEWORK ISSUE: the scenario's dataSetup is ${String(length)} characters, and the eval endpoint takes at most ${String(INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH)}. Shorten the dataSetup.`,
+	);
 }
 
 export class N8nClient {
@@ -1462,6 +1476,7 @@ export class N8nClient {
 			timeoutMs?: number;
 			seededDataTableIds?: string[];
 		} = {};
+		throwIfHintsTooLong(scenarioHints);
 		if (scenarioHints) body.scenarioHints = scenarioHints;
 		if (scenarioDescription) body.scenarioDescription = scenarioDescription;
 		if (pinNodes && pinNodes.length > 0) body.pinNodes = pinNodes;
@@ -1493,17 +1508,28 @@ export class N8nClient {
 		timeoutMs: number = 120_000,
 		/** A turn of a multi-turn run. Omitted: single-shot, as before. */
 		thread?: InstanceAiEvalAgentThreadTurn,
-		/** Memory and config variants, and whether to wait for memory. */
-		options: Pick<InstanceAiEvalAgentExecutionRequest, 'agentRun' | 'awaitMemory'> = {},
+		/** Memory and config variants, whether to wait for memory, and the approval policy. */
+		options: Pick<
+			InstanceAiEvalAgentExecutionRequest,
+			'agentRun' | 'awaitMemory' | 'approvals'
+		> = {},
 	): Promise<InstanceAiEvalAgentExecutionResult> {
 		const body: Pick<
 			InstanceAiEvalAgentExecutionRequest,
-			'projectId' | 'scenarioHints' | 'timeoutMs' | 'thread' | 'agentRun' | 'awaitMemory'
+			| 'projectId'
+			| 'scenarioHints'
+			| 'timeoutMs'
+			| 'thread'
+			| 'agentRun'
+			| 'awaitMemory'
+			| 'approvals'
 		> = { projectId };
+		throwIfHintsTooLong(scenarioHints);
 		if (scenarioHints) body.scenarioHints = scenarioHints;
 		if (thread) body.thread = thread;
 		if (options.agentRun) body.agentRun = options.agentRun;
 		if (options.awaitMemory) body.awaitMemory = true;
+		if (options.approvals) body.approvals = options.approvals;
 		const serverBudgetMs = serverBudgetFor(timeoutMs);
 		body.timeoutMs = serverBudgetMs;
 

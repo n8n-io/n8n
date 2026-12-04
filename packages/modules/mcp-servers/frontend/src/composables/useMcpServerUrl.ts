@@ -1,16 +1,24 @@
 import type { McpServerResponse } from '@n8n/api-types';
 import { useClipboard } from '@n8n/composables/useClipboard';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import { MCP_SERVER_SHARE_PATH } from '../mcp-servers.constants';
+
+/** Where the builder clicked the copy action. */
+export type McpServerCopySource = 'server_page' | 'server_menu' | 'list_card' | 'connections_tab';
+
+type CopiedServer = Pick<McpServerResponse, 'id' | 'slug' | 'project'>;
 
 /** The server URL is `<instance>/mcp-servers/<slug>`. */
 export function useMcpServerUrl() {
 	const rootStore = useRootStore();
 	const i18n = useI18n();
 	const toast = useToast();
+	const telemetry = useTelemetry();
 	const { copy } = useClipboard();
 
 	const editorBase = () => rootStore.urlBaseEditor.replace(/\/+$/, '');
@@ -25,14 +33,28 @@ export function useMcpServerUrl() {
 	}
 
 	/** Each toast says who can connect, so the builder knows who can use the link. */
-	async function copyServerUrl(server: Pick<McpServerResponse, 'slug' | 'project'>) {
+	async function copyServerUrl(server: CopiedServer, source: McpServerCopySource) {
+		trackCopy(server, 'url', source);
 		await copy(serverUrl(server.slug));
 		showCopied(server, 'mcpServers.copyUrl.toast.title');
 	}
 
-	async function copyShareLink(server: Pick<McpServerResponse, 'slug' | 'project'>) {
+	async function copyShareLink(server: CopiedServer, source: McpServerCopySource) {
+		trackCopy(server, 'share_link', source);
 		await copy(shareUrl(server.slug));
 		showCopied(server, 'mcpServers.copyShareLink.toast.title');
+	}
+
+	function trackCopy(
+		server: CopiedServer,
+		link: 'url' | 'share_link',
+		source: McpServerCopySource,
+	) {
+		telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_COPIED_CUSTOM_MCP_SERVER_URL, {
+			server_id: server.id,
+			link,
+			source,
+		});
 	}
 
 	function showCopied(

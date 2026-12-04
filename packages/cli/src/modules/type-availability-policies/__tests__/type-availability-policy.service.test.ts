@@ -2647,11 +2647,12 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'project',
 					matchedRuleId: 'allow-notion',
 					optInAvailable: false,
+					blockedAllow: false,
 				},
 			]);
 		});
 
-		it('reports a type that the instance restricts as restricted by the instance', async () => {
+		it('reports a type that the instance restricts as restricted by the instance, with the project allow blocked', async () => {
 			givenScopes(
 				{ rules: [{ id: 'deny-slack', action: 'deny', selector: { kind: 'name', value: SLACK } }] },
 				{
@@ -2668,7 +2669,30 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'instance',
 					matchedRuleId: 'deny-slack',
 					optInAvailable: false,
+					blockedAllow: true,
 				},
+			]);
+		});
+
+		it('flags a blocked project allow for each type that a package rule matches and the instance restricts', async () => {
+			givenScopes(
+				{ rules: [{ id: 'deny-slack', action: 'deny', selector: { kind: 'name', value: SLACK } }] },
+				{
+					rules: [
+						{
+							id: 'allow-base',
+							action: 'allow',
+							selector: { kind: 'package', value: 'n8n-nodes-base' },
+						},
+					],
+				},
+			);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [GMAIL, SLACK]);
+
+			expect(result.types).toEqual([
+				expect.objectContaining({ name: GMAIL, access: 'allow', blockedAllow: false }),
+				expect.objectContaining({ name: SLACK, access: 'deny', blockedAllow: true }),
 			]);
 		});
 
@@ -2684,6 +2708,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'instance',
 					matchedRuleId: 'delegate-notion',
 					optInAvailable: true,
+					blockedAllow: false,
 				},
 			]);
 		});
@@ -2700,6 +2725,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'project',
 					matchedRuleId: null,
 					optInAvailable: true,
+					blockedAllow: false,
 				},
 			]);
 		});
@@ -2719,6 +2745,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'project',
 					matchedRuleId: 'deny-gmail',
 					optInAvailable: false,
+					blockedAllow: false,
 				},
 				{
 					name: SLACK,
@@ -2726,6 +2753,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'instance',
 					matchedRuleId: null,
 					optInAvailable: false,
+					blockedAllow: false,
 				},
 			]);
 		});
@@ -2835,6 +2863,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'project',
 					matchedRuleId: 'deny-gmail-tool',
 					optInAvailable: false,
+					blockedAllow: false,
 				},
 			]);
 		});
@@ -2851,6 +2880,214 @@ describe('TypeAvailabilityPolicyService', () => {
 			);
 
 			expect(result.types.map((type) => type.name)).toEqual([GMAIL]);
+		});
+	});
+
+	describe('access writes', () => {
+		const SLACK = 'n8n-nodes-base.slack';
+		const NOTION = 'n8n-nodes-base.notion';
+		const GMAIL = 'n8n-nodes-base.gmail';
+
+		type ScopeSetup = {
+			id: string;
+			rules: PolicyRule[];
+			defaultAction?: TypeAvailabilityPolicyScope['defaultAction'];
+			version: number;
+		};
+
+		/**
+		 * One document on each scope. The write of `written` ends at `version + 1`, and a read after
+		 * the write returns `laterVersion`, as when another admin saves right after.
+		 */
+		function givenScopes(
+			instance: ScopeSetup,
+			project: ScopeSetup | null,
+			written: 'instance' | 'project',
+			laterVersion = 99,
+		) {
+			const setupOf = (projectId: string | null) => (projectId === null ? instance : project);
+			let writtenReads = 0;
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) => {
+				const setup = setupOf(projectId);
+				if (!setup) return null;
+				const isWritten = (projectId === null) === (written === 'instance');
+				// The read before the write and the locked read in the write see the stored version.
+				const version = isWritten && ++writtenReads > 2 ? laterVersion : setup.version;
+				return makeScope({
+					id: setup.id,
+					projectId,
+					defaultAction: setup.defaultAction ?? 'allow',
+					version,
+				});
+			});
+			attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) => {
+				const setup = scopeId === instance.id ? instance : project;
+				return setup
+					? [{ policyId: `${setup.id}-policy`, rules: setup.rules, priority: 0, isFloor: false }]
+					: [];
+			});
+			const writtenSetup = written === 'instance' ? instance : project!;
+			attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([writtenSetup.id]);
+			policyRepository.findByIdAndKind.mockResolvedValue(
+				makePolicy({ id: `${writtenSetup.id}-policy`, rules: writtenSetup.rules }),
+			);
+			policyRepository.updateRules.mockImplementation(async (id, rules) =>
+				makePolicy({ id, rules: [...rules], version: 2 }),
+			);
+			scopeRepository.findScopeById.mockResolvedValue(
+				makeScope({
+					id: writtenSetup.id,
+					projectId: written === 'instance' ? null : PROJECT_ID,
+					defaultAction: writtenSetup.defaultAction ?? 'allow',
+					version: writtenSetup.version + 1,
+				}),
+			);
+		}
+
+		describe('setInstanceTypeAccess', () => {
+			it('returns the access of the version that the write left, not of a later read', async () => {
+				givenScopes({ id: 'instance-scope', rules: [], version: 4 }, null, 'instance');
+
+				const result = await service.setInstanceTypeAccess(
+					KIND,
+					[{ type: SLACK, access: 'deny' }],
+					4,
+					'user-1',
+					[SLACK, GMAIL],
+				);
+
+				const [rule] = result.rules;
+				expect(result.version).toBe(5);
+				expect(result.access).toEqual({
+					scopeId: 'instance-scope',
+					version: 5,
+					defaultAction: 'allow',
+					types: [
+						{ name: SLACK, access: 'deny', matchedRuleId: rule.id },
+						{ name: GMAIL, access: 'allow', matchedRuleId: null },
+					],
+				});
+			});
+
+			it('returns the access of the read version when the change leaves the rules as they are', async () => {
+				givenScopes({ id: 'instance-scope', rules: [RULE], version: 4 }, null, 'instance');
+
+				const result = await service.setInstanceTypeAccess(KIND, [], 4, 'user-1', [SLACK]);
+
+				expect(transactionRunner.run).not.toHaveBeenCalled();
+				expect(result.access).toEqual({
+					scopeId: 'instance-scope',
+					version: 4,
+					defaultAction: 'allow',
+					types: [{ name: SLACK, access: 'deny', matchedRuleId: RULE.id }],
+				});
+			});
+
+			it('lists the types with the rules that the write left', async () => {
+				givenScopes({ id: 'instance-scope', rules: [], version: 4 }, null, 'instance');
+				const listTypes: ListTypes = (types, rules) =>
+					types.filter((type) => rules.some((rule) => rule.id === type.matchedRuleId));
+
+				const result = await service.setInstanceTypeAccess(
+					KIND,
+					[{ type: SLACK, access: 'deny' }],
+					4,
+					'user-1',
+					[SLACK, GMAIL],
+					listTypes,
+				);
+
+				expect(result.access.types.map(({ name }) => name)).toEqual([SLACK]);
+			});
+
+			it('fails with a conflict and returns no access when the version is old', async () => {
+				givenScopes({ id: 'instance-scope', rules: [], version: 4 }, null, 'instance');
+
+				await expect(
+					service.setInstanceTypeAccess(KIND, [{ type: SLACK, access: 'deny' }], 3, 'user-1', [
+						SLACK,
+					]),
+				).rejects.toThrow(ConflictError);
+			});
+		});
+
+		describe('setProjectTypeAccess', () => {
+			const delegateNotion: PolicyRule = {
+				id: 'delegate-notion',
+				action: 'delegate',
+				selector: { kind: 'name', value: NOTION },
+			};
+
+			it('composes the written project policy with the instance policy', async () => {
+				givenScopes(
+					{ id: 'instance-scope', rules: [delegateNotion], version: 3 },
+					{ id: 'project-scope', rules: [], version: 1 },
+					'project',
+				);
+
+				const result = await service.setProjectTypeAccess(
+					KIND,
+					PROJECT_ID,
+					[{ type: NOTION, access: 'allow' }],
+					1,
+					'user-1',
+					[NOTION, GMAIL],
+				);
+
+				const [rule] = result.rules;
+				expect(result.version).toBe(2);
+				expect(result.access).toEqual({
+					instanceVersion: 3,
+					projectVersion: 2,
+					types: [
+						{
+							name: NOTION,
+							access: 'allow',
+							scope: 'project',
+							matchedRuleId: rule.id,
+							optInAvailable: false,
+							blockedAllow: false,
+						},
+						{
+							name: GMAIL,
+							access: 'allow',
+							scope: 'instance',
+							matchedRuleId: null,
+							optInAvailable: false,
+							blockedAllow: false,
+						},
+					],
+				});
+			});
+
+			it('reads nothing of the instance policy after the write', async () => {
+				givenScopes(
+					{ id: 'instance-scope', rules: [], version: 3 },
+					{ id: 'project-scope', rules: [], version: 1 },
+					'project',
+				);
+				const readScope = scopeRepository.findScopeByKindAndProject.getMockImplementation()!;
+				scopeRepository.findScopeByKindAndProject.mockImplementation(
+					async (kind, projectId, ...rest) => {
+						if (projectId === null && transactionRunner.run.mock.calls.length > 0) {
+							throw new Error('read after the write');
+						}
+						return await readScope(kind, projectId, ...rest);
+					},
+				);
+
+				const result = await service.setProjectTypeAccess(
+					KIND,
+					PROJECT_ID,
+					[{ type: SLACK, access: 'deny' }],
+					1,
+					'user-1',
+					[SLACK],
+				);
+
+				expect(transactionRunner.run).toHaveBeenCalled();
+				expect(result.access).toMatchObject({ instanceVersion: 3, projectVersion: 2 });
+			});
 		});
 	});
 

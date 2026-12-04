@@ -141,6 +141,20 @@ const threadActionSource = z.enum([
 ]);
 const prefillType = z.enum([...INSTANCE_AI_PREFILL_TYPES, INSTANCE_AI_PREFILL_TYPE_FALLBACK]);
 
+// Experiment cleanup (162_onboarding_builds_prompt)
+const onboardingPromptVariant = z.literal('variant');
+const onboardingPromptProperties = {
+	variant: onboardingPromptVariant,
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+	'$feature/162_onboarding_builds_prompt': onboardingPromptVariant,
+	onboarding_action: z
+		.enum(['build', 'edit'])
+		.describe(
+			'The action the editor received from Cloud. A build can fall back to manual submission.',
+		),
+};
+// EOF Experiment cleanup
+
 const instanceContextTurnSchema = z.object({
 	hub_skill_snapshot_sequence: z
 		.number()
@@ -960,6 +974,29 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			kind: assistantMentionKind,
 		}),
 	},
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	USER_LOADED_ONBOARDING_PROMPT_IN_ASSISTANT: {
+		name: 'User loaded onboarding prompt in Assistant',
+		description: 'The editor filled the Assistant composer with the Cloud onboarding prompt.',
+		properties: z.object(onboardingPromptProperties),
+	},
+	ASSISTANT_ACCEPTED_ONBOARDING_PROMPT: {
+		name: 'Assistant accepted onboarding prompt',
+		description:
+			'The Assistant accepted the first message from a composer that Cloud onboarding filled.',
+		properties: z.object({
+			...onboardingPromptProperties,
+			submission_mode: z
+				.enum(['auto', 'manual'])
+				.describe('How the editor submitted this message.'),
+			prompt_change: z
+				.enum(['unchanged', 'edited', 'replaced'])
+				.describe(
+					'Compares the submitted text with the Cloud prompt. Replaced means the user cleared or replaced the whole prompt and submitted different text.',
+				),
+		}),
+	},
+	// EOF Experiment cleanup
 	USER_SENT_BUILDER_MESSAGE: {
 		name: 'User sent builder message',
 		description:

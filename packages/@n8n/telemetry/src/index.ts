@@ -17,6 +17,6 @@ export type { PolicyKind, RestrictedTypeSurface } from './events/type-availabili
 export { findPageHideEvent, PAGE_HIDE_EVENTS } from './page-hide-events';
 export type { PageHideEvent } from './page-hide-events';
 export { redactTelemetryProperties, redactTelemetryText } from './redaction';
-export type { TelemetryTextOptions } from './redaction';
+export type { TelemetryPropertiesOptions, TelemetryTextOptions } from './redaction';
 export { collectDuplicateNames, validateEntrySchemas } from './registry-checks';
 export { TELEMETRY_EVENT } from './telemetry-events';

@@ -7,7 +7,9 @@
 		// icon barrel), not a real package — declare it so boundaries doesn't flag it.
 		// `k6` modules are provided by the k6 runtime that runs the benchmark scenario
 		// scripts. npm only has their types (`@types/k6`).
-		"implicitDependencies": ["~icons", "k6"]
+		// `@n8n/ai-gym` simulates services for eval runs. It is not a dependency of n8n
+		// yet: the eval deployment installs it, and the cli loads it on first use.
+		"implicitDependencies": ["~icons", "k6", "@n8n/ai-gym"]
 	},
 	"futureFlags": {
 		// `--affected` uses task `inputs`, so it selects a task that reads a file from another package.
@@ -101,6 +103,17 @@
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE"],
 			"passThroughEnv": ["CHANGED_FILES"]
+		},
+		"@n8n/n8n-node-codegen#test:unit": {
+			"dependsOn": ["^build", "build"],
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE"],
+			"passThroughEnv": ["CHANGED_FILES"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"../../cli/src/public-api/v1/**",
+				"../../nodes-base/nodes/N8n/**"
+			]
 		},
 		"test:unit:changed": {
 			"dependsOn": ["^build", "build"],

@@ -15,6 +15,7 @@ const contextOf = (
 ): ExecutionAdmissionContext => ({
 	artifact: { kind: 'workflow', id: 'wf-1', name: 'Nightly sync' },
 	projectId: PROJECT_ID,
+	projectType: 'team',
 	mode: 'trigger',
 	source: null,
 	engine: 'v1',
@@ -152,7 +153,7 @@ describe('ExecutionLimitPolicyCheck', () => {
 		setLimits(null, 50);
 		setUsage(null, 50);
 
-		const violations = await run(contextOf({ projectId: null }));
+		const violations = await run(contextOf({ projectId: null, projectType: null }));
 
 		expect(violations).toHaveLength(1);
 		expect(violations[0]).not.toHaveProperty('projectId');

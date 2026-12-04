@@ -376,6 +376,8 @@ export interface ImportSelection {
 	deletedSkillIds?: string[];
 	/** Source folder IDs from the selected project. Their parents come along. */
 	selectedFolderIds?: string[];
+	/** Source credential IDs from the selected project. Promotion-only. */
+	selectedCredentialIds?: string[];
 	/** Destination workflow IDs to remove. */
 	deletedWorkflowIds?: string[];
 }

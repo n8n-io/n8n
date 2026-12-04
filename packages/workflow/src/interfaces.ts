@@ -2920,6 +2920,23 @@ export interface INodeIssues {
 	[key: string]: undefined | boolean | INodeIssueObjectProperty;
 }
 
+/**
+ * One thing that a node version offers and an earlier version does not. Result of
+ * `getNodeVersionAdditions`.
+ * `path` is the parameter name, or `collection.option` for a direct option of a top-level collection.
+ */
+export type NodeVersionAddition =
+	| { kind: 'parameter'; path: string; displayName: string }
+	| {
+			/** A new choice in the dropdown of a parameter that both versions have. */
+			kind: 'value';
+			path: string;
+			/** Display name of the parameter that has the dropdown. */
+			displayName: string;
+			value: string | number | boolean;
+			valueDisplayName: string;
+	  };
+
 /** Result of `carryOverNodeParameters`. */
 export interface NodeParametersCarryOver {
 	/** Parameters to save on the node for the target version. Most default values are left out. */
@@ -2948,6 +2965,15 @@ export interface NodeParametersCarryOver {
 	}>;
 	/** Parameter issues of the node in the target version. */
 	issues: INodeIssues | null;
+	/**
+	 * Credential types on the node that the current version uses and the target version does not use.
+	 * These are keys of `node.credentials`.
+	 * If the types that the current version uses are not known, every key that the target version does not use is listed.
+	 * If the types that the target version uses are not known, the list is empty.
+	 * The list holds no credential id, name or data.
+	 * The entries stay on the node. A consumer must check them against the current node state.
+	 */
+	droppedCredentials: string[];
 }
 
 export interface IWorkflowIssues {
@@ -4010,6 +4036,7 @@ export interface IWorkflowExecutionDataProcess {
 	userId?: string;
 	projectId?: string;
 	projectName?: string;
+	projectType?: 'personal' | 'team';
 	/**
 	 * Who initiated this run. Unset means a regular user-initiated run;
 	 * `'instance_ai'` when the AI assistant ran the workflow on the user's
@@ -4793,6 +4820,13 @@ export interface IUserSettings {
 	assistantPreferencesNote?: {
 		impressions: number;
 		lastShownAt: number;
+	};
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	unpublishedWorkflowsReminder?: {
+		/** Server time (ms) when the unpublished workflows reminder modal last opened. */
+		lastShownAt: number;
+		/** The workflows that the modal showed then, in its order. The workflow cards highlight them. */
+		shownWorkflowIds: string[];
 	};
 }
 
