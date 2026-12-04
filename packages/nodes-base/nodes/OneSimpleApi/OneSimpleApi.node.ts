@@ -5,8 +5,14 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, requestPath } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError, requestPath } from 'n8n-workflow';
 
+import {
+	additionalActions,
+	additionalProperties,
+	additionalResources,
+	executeAdditionalAction,
+} from './AdditionalOperations';
 import { oneSimpleApiRequest } from './GenericFunctions';
 
 export class OneSimpleApi implements INodeType {
@@ -36,6 +42,7 @@ export class OneSimpleApi implements INodeType {
 				type: 'options',
 				noDataExpression: true,
 				options: [
+					...additionalResources,
 					{
 						name: 'Information',
 						value: 'information',
@@ -651,11 +658,28 @@ export class OneSimpleApi implements INodeType {
 				default: '',
 				description: 'URL to unshorten',
 			},
+			...additionalProperties,
 		],
 	};
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData();
+		const resourceName = this.getNodeParameter('resource', 0) as string;
+		if (Object.hasOwn(additionalActions, resourceName)) {
+			const operationName = this.getNodeParameter('operation', 0);
+			const action = additionalActions[resourceName].find(({ value }) => value === operationName);
+			if (!action) throw new NodeOperationError(this.getNode(), 'Unknown One Simple API operation');
+			const outputs: INodeExecutionData[] = [];
+			for (let index = 0; index < items.length; index++) {
+				try {
+					outputs.push(...(await executeAdditionalAction.call(this, action, index)));
+				} catch (error) {
+					if (!this.continueOnFail()) throw error;
+					outputs.push({ json: { error: error.message }, pairedItem: { item: index } });
+				}
+			}
+			return [outputs];
+		}
 		const returnData: IDataObject[] = [];
 		const length = items.length;
 		const qs: IDataObject = {};
@@ -663,7 +687,7 @@ export class OneSimpleApi implements INodeType {
 		let download;
 		for (let i = 0; i < length; i++) {
 			try {
-				const resource = this.getNodeParameter('resource', 0);
+				const resource = resourceName;
 				const operation = this.getNodeParameter('operation', 0);
 
 				if (resource === 'website') {
