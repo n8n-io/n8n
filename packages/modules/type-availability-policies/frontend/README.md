@@ -47,8 +47,11 @@ finds a newer version.
 The Projects column of the instance tables shows, for each type, the team projects whose own
 policy restricts it. Each tab reads `GET /node-type-policies/projects` or
 `GET /credential-type-policies/projects` when it opens, so a project policy that changed elsewhere
-shows on the next visit. The column and the read need both manage scopes, as the project policy
-pages do (`canManageProjectPolicies`). For a type that projects decide, each team project that
+shows on the next visit. The store reads the lists of a kind again when the instance policy of that
+kind changes, because the server lists an opt-in only for a type that projects decide. The server
+asks only for the manage scope of the kind. The column shows only with both manage scopes
+(`canManageProjectPolicies`), because the dialog links to the project policy pages, which need
+both. For a type that projects decide, each team project that
 does not opt in to it counts as restricting it. A type that the instance restricts shows no
 value, because no project policy changes it. A click opens `TypeProjectsDialog`, which reads the
 access of that one type in every team project from `…/project-access` and takes the project names

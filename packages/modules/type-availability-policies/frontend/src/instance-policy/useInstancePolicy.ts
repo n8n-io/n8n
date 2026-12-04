@@ -13,7 +13,11 @@ export function useInstancePolicy() {
 		await store.loadMissingUsage(manageableKinds.value);
 	}
 
-	/** Reads the project lists of one kind. Without both scopes the server refuses, so it reads none. */
+	/**
+	 * Reads the project lists of one kind. The server asks only for the scope of that kind, but the
+	 * Projects column shows only with both scopes: its dialog links to the project policy pages,
+	 * which need both. So without both scopes, it reads nothing.
+	 */
 	async function loadProjectPolicies(kind: RestrictedTypeKind): Promise<void> {
 		if (canManageProjectPolicies.value) await store.loadProjectPolicies(kind);
 	}
