@@ -1181,11 +1181,11 @@ describe('ExecutionLimitsService', () => {
 			expect(await policyIdsOf(late.id)).toEqual([]);
 		});
 
-		it('assigns no policy after the newProjects policy is deleted', async () => {
+		it('assigns no policy after the newProjects scope is cleared', async () => {
 			const project = await createTeamProject();
 			const policyId = await insertPolicy();
 			await assignPolicyToScope(policyId, 'newProjects');
-			await policyService.deletePolicy(policyId, USER_ID);
+			await assignmentService.unassignPolicyFromScope('newProjects', USER_ID);
 
 			await assignmentService.assignPolicyToNewProject(project.id);
 
