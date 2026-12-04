@@ -464,25 +464,19 @@ describe('executeWorkflow → instrumented runs stay on main', () => {
 		expect(run).toHaveBeenCalledOnce();
 	});
 
-	it('refuses an instrumented manual workflow in queue mode before it starts', async () => {
-		setQueue('queue');
-		const run = vi.fn().mockResolvedValue('exec-1');
+	it.each(['manual', 'integrated'] as const)(
+		'runs an instrumented %s workflow in queue mode with its hooks',
+		async (executionMode) => {
+			setQueue('queue');
+			const run = vi.fn().mockResolvedValue('exec-1');
 
-		await expect(runInstrumented(workflow, run)).rejects.toThrow(
-			'This workflow would run on a queue worker',
-		);
-		expect(run).not.toHaveBeenCalled();
-	});
+			await runInstrumented(workflow, run, executionMode);
 
-	it('refuses an integrated workflow in queue mode, which always goes to workers', async () => {
-		setQueue('queue');
-		const run = vi.fn().mockResolvedValue('exec-1');
-
-		await expect(runInstrumented(workflow, run, 'integrated')).rejects.toThrow(
-			InstrumentedRunUnsupportedError,
-		);
-		expect(run).not.toHaveBeenCalled();
-	});
+			const runData = run.mock.calls[0][0] as IWorkflowExecutionDataProcess;
+			// The runner keeps a run with this hook on main, see `runsOnQueueWorker`.
+			expect(runData.configureAdditionalData).toBeDefined();
+		},
+	);
 
 	it('stops a run that paused and refuses its result', async () => {
 		setQueue('regular');
@@ -1100,6 +1094,17 @@ describe('workflow tool → parentAgentRun stamping', () => {
 		expect(executionData?.parentAgentRun).toEqual(
 			expect.objectContaining({ publishedN8nChat: true, userId: 'user-1' }),
 		);
+	});
+
+	it('stamps the person who asked on a published run that has no user in its context', async () => {
+		const executionData = await runToolWith(
+			{ agentId: 'agent-1', integrationType: N8N_CHAT_INTEGRATION_TYPE, publishedN8nChat: true },
+			{ ...agentCtx, hostContext: { requester: { id: 'user-2', type: 'person' } } },
+		);
+
+		const agentRun = executionData?.parentAgentRun;
+		expect(agentRun?.requesterId).toBe('user-2');
+		expect(agentRun?.userId).toBeUndefined();
 	});
 
 	it('omits the preview marker for every other draft surface', async () => {

@@ -186,6 +186,9 @@ const hasRegisterFunction = (hookFile: unknown): hookFile is { register: Registe
 	'register' in hookFile &&
 	typeof hookFile.register === 'function';
 
+const isPlainError = (error: unknown): error is Error =>
+	error instanceof Error && Object.getPrototypeOf(error) === Error.prototype;
+
 @Service()
 export class ExternalHooks {
 	private readonly registered: {
@@ -279,8 +282,14 @@ export class ExternalHooks {
 			} catch (cause) {
 				this.logger.error(`There was a problem running hook "${hookName}"`);
 
-				const error = new UnexpectedError(`External hook "${hookName}" failed`, { cause });
-				this.errorReporter.error(error, { level: 'fatal' });
+				// Cloud `workflow.preExecute` hooks throw a plain Error for expected business-gate
+				// refusals (such as trial-ended or execution-limit messages). Report error subclasses
+				// and all other hooks as fatal.
+				const isExpectedPreExecuteGate = hookName === 'workflow.preExecute' && isPlainError(cause);
+				if (!isExpectedPreExecuteGate) {
+					const error = new UnexpectedError(`External hook "${hookName}" failed`, { cause });
+					this.errorReporter.error(error, { level: 'fatal' });
+				}
 
 				// Throw original error, so that hooks control the error returned to use
 				// For example on Cloud we return upgrade message when user reaches max executions or activations

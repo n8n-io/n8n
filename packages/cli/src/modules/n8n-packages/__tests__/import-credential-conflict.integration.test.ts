@@ -690,6 +690,7 @@ describe('credentialConflictPolicy', () => {
 describe('credentialConflictPolicy=overwrite writes', () => {
 	afterEach(() => {
 		credentialTypes.getByName.mockReset();
+		credentialTypes.getProperties.mockReset();
 	});
 
 	it('writes the package name and values, and keeps everything else', async () => {
@@ -739,29 +740,89 @@ describe('credentialConflictPolicy=overwrite writes', () => {
 		expect(await Container.get(WorkflowRepository).count()).toBe(1);
 	});
 
+	it('keeps a changed setting of the package out of the update', async () => {
+		// A package from `expressions-and-settings` carries `port`. Apply does not write it yet.
+		credentialTypes.getProperties.mockReturnValue([
+			{
+				displayName: 'Access Token',
+				name: 'accessToken',
+				type: 'string',
+				typeOptions: { password: true },
+				default: '',
+			},
+			{ displayName: 'Port', name: 'port', type: 'number', default: 5432 },
+			{ displayName: 'User', name: 'user', type: 'string', default: '' },
+		]);
+		const credential = await saveOwnedCredential(
+			githubCredentialPayload({
+				name: 'GitHub',
+				data: { accessToken: 'stored-secret', port: 5432 },
+			}),
+			{ project },
+		);
+
+		const result = await importPackage({
+			user: owner,
+			projectId: project.id,
+			credentialConflictPolicy: 'overwrite',
+			packageBuffer: await workflowPackage(credential, {
+				name: 'GitHub',
+				data: { user: EXPRESSION, port: 6543 },
+			}),
+		});
+
+		expect(result.credentials.updated).toEqual([credential.id]);
+		expect((await storedCredential(credential.id)).data).toEqual({
+			accessToken: 'stored-secret',
+			port: 5432,
+			user: EXPRESSION,
+		});
+	});
+
+	it('does not update a credential whose package differs only in a setting', async () => {
+		credentialTypes.getProperties.mockReturnValue([
+			{ displayName: 'Port', name: 'port', type: 'number', default: 5432 },
+		]);
+		const credential = await saveOwnedCredential(
+			githubCredentialPayload({ name: 'GitHub', data: { port: 5432 } }),
+			{ project },
+		);
+
+		const result = await importPackage({
+			user: owner,
+			projectId: project.id,
+			credentialConflictPolicy: 'fail',
+			packageBuffer: await workflowPackage(credential, { name: 'GitHub', data: { port: 6543 } }),
+		});
+
+		expect(result.credentials.updated).toEqual([]);
+		expect((await storedCredential(credential.id)).data).toEqual({ port: 5432 });
+	});
+
 	it('applies conditional display values next to the expression', async () => {
 		// `user` shows only when `authentication` is on. A package carries the toggle with the expression.
-		credentialTypes.getByName.mockReturnValue({
-			name: 'githubApi',
-			displayName: 'GitHub',
-			properties: [
-				{
-					displayName: 'Access Token',
-					name: 'accessToken',
-					type: 'string',
-					typeOptions: { password: true },
-					default: '',
-				},
-				{ displayName: 'Authentication', name: 'authentication', type: 'boolean', default: false },
-				{
-					displayName: 'User',
-					name: 'user',
-					type: 'string',
-					displayOptions: { show: { authentication: [true] } },
-					default: '',
-				},
-			],
-		});
+		credentialTypes.getProperties.mockReturnValue([
+			{
+				displayName: 'Access Token',
+				name: 'accessToken',
+				type: 'string',
+				typeOptions: { password: true },
+				default: '',
+			},
+			{
+				displayName: 'Authentication',
+				name: 'authentication',
+				type: 'boolean',
+				default: false,
+			},
+			{
+				displayName: 'User',
+				name: 'user',
+				type: 'string',
+				displayOptions: { show: { authentication: [true] } },
+				default: '',
+			},
+		]);
 		const credential = await saveOwnedCredential(
 			githubCredentialPayload({
 				name: 'GitHub',

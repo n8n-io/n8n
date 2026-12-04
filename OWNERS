@@ -125,12 +125,16 @@ packages/cli/src/workflows/publication/                 @n8n-io/core-application
 packages/modules/durable-leases/                        @n8n-io/core-application required
 
 packages/cli/src/scaling/                               @n8n-io/core-execution
+packages/cli/test/integration/scaling/                  @n8n-io/core-execution
 packages/cli/src/concurrency/                           @n8n-io/core-execution
 packages/cli/src/execution-lifecycle/                   @n8n-io/core-execution
 packages/cli/src/executions/                            @n8n-io/core-execution
+packages/cli/test/integration/executions/               @n8n-io/core-execution
 packages/cli/src/task-runners/                          @n8n-io/core-execution
+packages/cli/test/integration/task-runners/             @n8n-io/core-execution
 packages/cli/src/binary-data/                           @n8n-io/core-execution
 packages/cli/src/eventbus/                              @n8n-io/core-execution
+packages/cli/test/integration/eventbus/                 @n8n-io/core-execution
 packages/cli/src/events/                                @n8n-io/core-execution
 packages/cli/src/modules/engine-v2/                     @n8n-io/core-execution required
 packages/modules/engine-v2/frontend/                    @n8n-io/core-execution
@@ -140,29 +144,39 @@ packages/cli/src/active-executions.ts                   @n8n-io/core-execution
 
 packages/cli/src/auth/                                  @n8n-io/iam
 packages/cli/src/credentials/                           @n8n-io/iam
+packages/cli/test/integration/credentials/              @n8n-io/iam
 packages/cli/src/mfa/                                   @n8n-io/iam
+packages/cli/test/integration/mfa/                      @n8n-io/iam
 packages/cli/src/oauth/                                 @n8n-io/iam
 packages/cli/src/permissions.ee/                        @n8n-io/iam
 packages/cli/src/sso.ee/                                @n8n-io/iam
 packages/cli/src/user-management/                       @n8n-io/iam
 packages/cli/src/license/                               @n8n-io/iam
 packages/cli/src/modules/ldap.ee/                       @n8n-io/iam
+packages/cli/test/integration/ldap/                     @n8n-io/iam
 packages/cli/src/modules/log-streaming.ee/              @n8n-io/iam
 packages/cli/src/modules/sso-oidc/                      @n8n-io/iam
 packages/cli/src/modules/sso-saml/                      @n8n-io/iam
 packages/cli/src/modules/provisioning.ee/               @n8n-io/iam
 packages/cli/src/modules/dynamic-credentials.ee/        @n8n-io/iam
+packages/cli/test/integration/dynamic-credentials/      @n8n-io/iam
+packages/cli/test/integration/dynamic-credentials.ee/   @n8n-io/iam
 packages/cli/src/modules/redaction/                     @n8n-io/iam
 packages/modules/roles/                                 @n8n-io/iam
 packages/cli/src/modules/instance-registry/             @n8n-io/iam
 packages/cli/src/modules/token-exchange/                @n8n-io/iam
+packages/cli/test/integration/token-exchange/           @n8n-io/iam
 
 packages/cli/src/environments.ee/                       @n8n-io/ligo
+packages/cli/test/integration/environments/             @n8n-io/ligo
 packages/cli/src/public-api/                            @n8n-io/ligo
 packages/cli/src/hooks-api/                             @n8n-io/api-and-oem
+packages/cli/test/integration/hooks-api/                @n8n-io/api-and-oem
 packages/@n8n/hooks-api/                                @n8n-io/api-and-oem required
 packages/cli/src/modules/source-control.ee/             @n8n-io/ligo
 packages/cli/src/modules/external-secrets.ee/           @n8n-io/ligo
+packages/cli/test/integration/external-secrets/         @n8n-io/ligo
+packages/cli/test/shared/external-secrets/              @n8n-io/ligo
 packages/modules/insights/                              @n8n-io/ligo
 
 packages/@n8n/backend-services/src/services/posthog-client.ts @n8n-io/growth
@@ -170,20 +184,26 @@ packages/@n8n/backend-services/src/services/__tests__/posthog-client.test.ts @n8
 packages/modules/data-table/backend/                    @n8n-io/knowledge
 packages/cli/test/integration/data-table/                @n8n-io/knowledge
 packages/cli/src/modules/knowledge/                     @n8n-io/knowledge
+packages/cli/test/integration/knowledge/                @n8n-io/knowledge
 
 packages/cli/src/evaluation.ee/                         @n8n-io/ai-trust
+packages/cli/test/integration/evaluation/               @n8n-io/ai-trust
 packages/cli/src/chat/                                  @n8n-io/ai-agents
 packages/cli/src/modules/agents/                        @n8n-io/ai-agents
+packages/cli/test/integration/agents/                   @n8n-io/ai-agents
 packages/cli/src/tool-generation/                       @n8n-io/ai
 packages/modules/workflow-builder/                     @n8n-io/ai-assistant
 packages/cli/src/modules/mcp/                           @n8n-io/context
+packages/cli/test/integration/mcp/                      @n8n-io/context
 packages/cli/src/modules/skills/                        @n8n-io/context
 packages/modules/mcp-servers/                          @n8n-io/context
 packages/cli/src/modules/chat-hub/                      @n8n-io/ai-assistant
 packages/cli/src/modules/instance-ai/                   @n8n-io/ai-assistant
+packages/cli/test/integration/instance-ai/              @n8n-io/ai-assistant
 packages/modules/self-healing/                         @n8n-io/ai-assistant
 packages/modules/inbox/                                @n8n-io/ligo
 packages/modules/promotions/                           @n8n-io/ligo
+packages/modules/log-streaming.ee/frontend/             @n8n-io/ligo
 packages/modules/api-keys/                             @n8n-io/frontend
 
 # CLI controllers
@@ -332,6 +352,7 @@ packages/@n8n/api-types/src/dto/quick-connect/          @n8n-io/nodes required
 packages/@n8n/api-types/src/quick-connect.ts            @n8n-io/nodes required
 packages/cli/src/modules/community-packages/            @n8n-io/nodes
 packages/cli/src/modules/mcp-registry/                  @n8n-io/nodes required
+packages/cli/test/integration/mcp-registry/             @n8n-io/nodes
 packages/cli/src/modules/agents/integrations/           @n8n-io/nodes
 packages/@n8n/api-types/src/schemas/mcp-registry.schema.ts @n8n-io/nodes required
 packages/cli/templates/send-and-wait-no-action-required.handlebars @n8n-io/nodes required
@@ -442,6 +463,7 @@ packages/cli/src/public-api/v1/handlers/node-type-policies/ @n8n-io/governance-a
 packages/cli/src/public-api/v1/handlers/credential-type-policies/ @n8n-io/governance-and-observability
 packages/cli/src/modules/policy-infrastructure/         @n8n-io/governance-and-observability
 packages/cli/src/policy/                                @n8n-io/governance-and-observability
+packages/cli/test/integration/policy/                   @n8n-io/governance-and-observability
 packages/@n8n/decorators/src/policy-check/              @n8n-io/governance-and-observability
 packages/@n8n/api-types/src/dto/otel/                   @n8n-io/governance-and-observability
 packages/@n8n/api-types/src/dto/type-availability-policies/ @n8n-io/governance-and-observability
@@ -491,6 +513,7 @@ packages/cli/src/modules/instance-ai/eval/               @n8n-io/ai-trust
 packages/quality/testing/playwright/tests/evals/instance-ai/ @n8n-io/ai-trust
 .agents/skills/create-instance-ai-eval/                  @n8n-io/ai-trust
 .agents/skills/create-agent-builder-eval/                 @n8n-io/ai-trust
+.agents/skills/create-agent-runtime-eval/                 @n8n-io/ai-trust
 packages/cli/src/modules/agent-evals/                    @n8n-io/ai-trust
 packages/@n8n/agents/src/evals/                          @n8n-io/ai-trust
 packages/frontend/editor-ui/src/features/ai/evaluation.ee/ @n8n-io/ai-trust

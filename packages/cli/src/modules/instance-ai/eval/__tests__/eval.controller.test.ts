@@ -293,6 +293,7 @@ describe('InstanceAiEvalController', () => {
 				EvalThreadRestoreService.prototype.restoreSeedArtifacts.bind(evalThreadRestore),
 			);
 			evalThreadRestore.restoreAgents.mockResolvedValue([]);
+			evalThreadRestore.attachKnowledgeFiles.mockResolvedValue(0);
 			evalThreadRestore.publishSeedWorkflows.mockResolvedValue([]);
 			evalThreadRestore.restoreFolders.mockResolvedValue(new Map());
 			// The allowlist service is real and shared: drop what the allowlist tests pinned.
@@ -328,6 +329,7 @@ describe('InstanceAiEvalController', () => {
 				dataTableIds: [],
 				agentIds: [],
 				folderIds: [],
+				knowledgeFileCount: 0,
 			});
 		});
 

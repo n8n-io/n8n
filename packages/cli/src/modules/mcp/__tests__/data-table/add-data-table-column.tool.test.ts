@@ -43,7 +43,8 @@ describe('add_data_table_column MCP tool', () => {
 		);
 
 		expect(result.isError).toBe(true);
-		expect(result.structuredContent).toEqual({ success: false, message: 'Duplicate' });
+		expect(result.structuredContent).toBeUndefined();
+		expect(result.content).toEqual([{ type: 'text', text: 'Duplicate' }]);
 
 		expect(telemetry.track).toHaveBeenCalledWith(
 			'User called mcp tool',
