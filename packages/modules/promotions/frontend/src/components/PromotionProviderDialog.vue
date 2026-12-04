@@ -13,9 +13,9 @@ import {
 	N8nInput,
 	N8nInputLabel,
 	N8nNotice,
+	N8nSelect2,
 	N8nText,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, nextTick, onMounted, reactive, ref, useTemplateRef, watch } from 'vue';
@@ -69,6 +69,22 @@ const doneButton = useTemplateRef<{ $el?: HTMLElement }>('doneButton');
 
 const isEdit = computed(() => props.providerId !== undefined);
 const capabilities = computed(() => promotionProviderTypeCapabilities[form.type]);
+
+const authTypeItems = computed(() => [
+	{
+		value: 'ssh-key',
+		label: i18n.baseText('settings.promotions.providers.authType.sshKey'),
+	},
+	{
+		value: 'token',
+		label: i18n.baseText('settings.promotions.providers.authType.token'),
+	},
+]);
+
+const keyTypeItems = [
+	{ value: 'ed25519', label: 'ED25519' },
+	{ value: 'rsa', label: 'RSA' },
+];
 
 watch(
 	() => [form.baseUrl, form.password],
@@ -354,22 +370,14 @@ async function submit() {
 								: undefined
 						"
 					>
-						<N8nSelect
+						<N8nSelect2
 							id="promotion-provider-auth-type"
 							v-model="form.authType"
-							:teleported="false"
+							:items="authTypeItems"
+							size="medium"
 							:disabled="isLoading || isSubmitting || isEdit"
 							data-test-id="promotion-provider-auth-type-select"
-						>
-							<N8nOption
-								value="ssh-key"
-								:label="i18n.baseText('settings.promotions.providers.authType.sshKey')"
-							/>
-							<N8nOption
-								value="token"
-								:label="i18n.baseText('settings.promotions.providers.authType.token')"
-							/>
-						</N8nSelect>
+						/>
 					</N8nInputLabel>
 
 					<template v-if="form.authType === 'ssh-key'">
@@ -378,16 +386,14 @@ async function submit() {
 							input-name="promotion-provider-key-type"
 							:label="i18n.baseText('settings.promotions.provider.form.keyType')"
 						>
-							<N8nSelect
+							<N8nSelect2
 								id="promotion-provider-key-type"
 								v-model="form.keyType"
-								:teleported="false"
+								:items="keyTypeItems"
+								size="medium"
 								:disabled="isLoading || isSubmitting"
 								data-test-id="promotion-provider-key-type-select"
-							>
-								<N8nOption value="ed25519" label="ED25519" />
-								<N8nOption value="rsa" label="RSA" />
-							</N8nSelect>
+							/>
 						</N8nInputLabel>
 
 						<N8nInputLabel

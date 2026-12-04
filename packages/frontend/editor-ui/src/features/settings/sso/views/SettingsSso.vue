@@ -14,11 +14,12 @@ import {
 	N8nDialogFooter,
 	N8nEmptyState,
 	N8nCallout,
+	N8nSelect2,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nText,
+	type SelectValue,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { VIEWS } from '@/app/constants';
 import SamlSettingsForm from '../components/SamlSettingsForm.vue';
 import OidcSettingsForm from '../components/OidcSettingsForm.vue';
@@ -140,7 +141,8 @@ async function onSave() {
 	await saveAll();
 }
 
-function onAuthProtocolUpdated(value: SupportedProtocolType) {
+function onAuthProtocolUpdated(value: SelectValue | undefined) {
+	if (value !== SupportedProtocols.SAML && value !== SupportedProtocols.OIDC) return;
 	authProtocol.value = value;
 }
 
@@ -228,23 +230,15 @@ onMounted(() => {
 						<small>{{ i18n.baseText('settings.sso.settings.authProtocol.description') }}</small>
 					</div>
 					<div :class="shared.settingsItemControl">
-						<N8nSelect
-							filterable
+						<N8nSelect2
 							size="medium"
 							:disabled="ssoStore.ssoManagedByEnv"
 							:model-value="authProtocol"
+							:items="options"
 							:placeholder="i18n.baseText('parameterInput.select')"
 							@update:model-value="onAuthProtocolUpdated"
 							@keydown.stop
-						>
-							<N8nOption
-								v-for="{ label, value } in options"
-								:key="value"
-								:value="value"
-								:label="label"
-								data-test-id="credential-select-option"
-							/>
-						</N8nSelect>
+						/>
 					</div>
 				</div>
 			</div>

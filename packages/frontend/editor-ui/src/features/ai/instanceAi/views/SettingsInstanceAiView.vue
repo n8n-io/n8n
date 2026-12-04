@@ -7,6 +7,7 @@ import {
 	N8nEmptyState,
 	N8nEnterpriseReadinessBadge,
 	N8nExternalLink,
+	N8nSelect2,
 	N8nSettingsEnableRow,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
@@ -18,7 +19,7 @@ import {
 	N8nText,
 	type EmptyStateIconCards,
 } from '@n8n/design-system';
-import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import {
 	DEFAULT_INSTANCE_AI_PERMISSIONS,
 	type InstanceAiPermissions,
@@ -273,6 +274,13 @@ function groupSummary(group: PermissionGroup) {
 function permissionOptionsFor(key: keyof InstanceAiPermissions) {
 	if (key === 'createPreference') return PREFERENCE_PERMISSION_OPTIONS;
 	return PERMISSION_OPTIONS;
+}
+
+function permissionItems(key: keyof InstanceAiPermissions) {
+	return permissionOptionsFor(key).map((option) => ({
+		value: option,
+		label: i18n.baseText(PERMISSION_OPTION_LABEL[option]),
+	}));
 }
 
 /** Exactly one dialog can be active; transitions between steps never observe an all-closed state. */
@@ -739,23 +747,15 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 									<N8nText size="small" color="text-dark">
 										{{ i18n.baseText(`settings.n8nAgent.permissions.${key}` as BaseTextKey) }}
 									</N8nText>
-									<N8nSelect
+									<N8nSelect2
 										:class="$style.permissionSelect"
+										:items="permissionItems(key)"
 										:model-value="store.getPermission(key)"
 										size="small"
 										:disabled="store.isSaving || isGroupLocked(group)"
 										:data-test-id="`n8n-agent-permission-${key}`"
-										@update:model-value="
-											handlePermissionChange(key, $event as InstanceAiPermissionMode)
-										"
-									>
-										<N8nOption
-											v-for="option in permissionOptionsFor(key)"
-											:key="option"
-											:value="option"
-											:label="i18n.baseText(PERMISSION_OPTION_LABEL[option])"
-										/>
-									</N8nSelect>
+										@update:model-value="handlePermissionChange(key, $event)"
+									/>
 								</div>
 							</div>
 						</template>
