@@ -8,7 +8,7 @@
   {{#if isTestWebhook}}
     <title>Form Trigger isn't listening yet</title>
   {{else}}
-    <title>Problem loading form</title>
+    <title>Form unavailable</title>
   {{/if}}
   <style>
     {{> formDesignTokens}}
@@ -143,7 +143,7 @@
           </div>
         {{else}}
           <div class='header'>
-            <h1>Problem loading form</h1>
+            <h1>Form unavailable</h1>
             <p>This usually occurs if the n8n workflow serving this form is deactivated or no longer exist</p>
           </div>
         {{/if}}
