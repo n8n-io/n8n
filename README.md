@@ -1,5 +1,5 @@
 > [!WARNING]
-> The n8n npm package is deprecated since v3. This 2.x line only receives security fixes. Run n8n with the official Docker image instead: https://docs.n8n.io/deploy/host-n8n
+> The n8n npm package is deprecated since v3. This 2.x line only receives security fixes. Run n8n with our one-line Docker install instead: https://docs.n8n.io/deploy/host-n8n
 
 ![Banner image](https://raw.githubusercontent.com/n8n-io/n8n/master/assets/readme-banner.jpg)
 
