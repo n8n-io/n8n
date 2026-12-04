@@ -4,7 +4,12 @@ import {
 	type AgentApprovalAnswer,
 	type AgentApprovalDecision,
 	type AgentPendingApproval,
+	type AgentSessionList,
+	type AgentSessionListItem,
+	type AgentSessionListStatus,
+	type AgentSessionSearchHit,
 	type AgentSessionStatus,
+	type AgentSessionTranscript,
 	type AgentToolAnswer,
 	type AgentTurnExecution,
 	type AgentTurnSnapshot,
@@ -20,6 +25,7 @@ import {
 import type { User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -31,6 +37,9 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 
 const MCP_SERVER_AGENT_INTEGRATION_TYPE = 'mcp_server';
 const SESSION_LIVENESS_GRACE_MS = 90_000;
+const SESSION_LIST_PAGE_SIZE = 20;
+const SEARCH_RESULT_LIMIT = 20;
+const SNIPPET_RADIUS = 120;
 
 const APPROVAL_MESSAGE =
 	'The agent waits for an approval or an input, and an AI client cannot give one. Ask a builder of the server to fix it.';
@@ -48,6 +57,23 @@ type RunAnswer = AgentToolAnswer;
 
 function resourceIdOf(caller: AgentToolCaller) {
 	return `mcp-server:${caller.serverId}:user:${caller.userId}`;
+}
+
+function messageText(content: unknown): string {
+	if (!isRecord(content) || !Array.isArray(content.content)) return '';
+	return content.content
+		.flatMap((part: unknown) =>
+			isRecord(part) && part.type === 'text' && typeof part.text === 'string' ? [part.text] : [],
+		)
+		.join(' ');
+}
+
+function snippetAround(text: string, query: string): string {
+	const flat = text.replace(/\s+/g, ' ').trim();
+	const at = flat.toLowerCase().indexOf(query.toLowerCase());
+	const start = Math.max(0, at - SNIPPET_RADIUS);
+	const end = Math.min(flat.length, Math.max(at, 0) + query.length + SNIPPET_RADIUS);
+	return `${start > 0 ? '...' : ''}${flat.slice(start, end)}${end < flat.length ? '...' : ''}`;
 }
 
 function toTurnEvent(event: TimelineEvent): AgentTurnTimelineEvent[] {
@@ -137,6 +163,27 @@ async function sessionServices() {
 		executionRows: Container.get(AgentExecutionRepository),
 		sessionStop: Container.get(AgentSessionStopService),
 		parseStandardApprovalSuspension,
+	};
+}
+
+async function transcriptServices() {
+	const [
+		session,
+		{ AgentMessageRepository },
+		{ formatAgentSessionTranscriptPage },
+		{ toAgentSessionDetail, toSessionTitle },
+	] = await Promise.all([
+		sessionServices(),
+		import('@/modules/agents/repositories/agent-message.repository.js'),
+		import('@/modules/agents/format-agent-session-context.js'),
+		import('@/modules/agents/agent-session-read.js'),
+	]);
+	return {
+		...session,
+		messages: Container.get(AgentMessageRepository),
+		formatAgentSessionTranscriptPage,
+		toAgentSessionDetail,
+		toSessionTitle,
 	};
 }
 
@@ -383,6 +430,134 @@ export class AgentToolAdapter extends AgentToolPort {
 		};
 	}
 
+	async listSessions(
+		projectId: string,
+		caller: AgentToolCaller,
+		{
+			agentIds,
+			status,
+			cursor,
+		}: { agentIds?: string[]; status?: AgentSessionListStatus; cursor?: string },
+	): Promise<AgentSessionList> {
+		const services = await transcriptServices();
+		const offset = cursor && /^\d+$/.test(cursor) ? Number(cursor) : 0;
+		const activity = await services.messages.findThreadActivityByResourceId(resourceIdOf(caller), {
+			threadPrefixes: agentIds?.map((agentId) => `${agentId}:`),
+			offset,
+			limit: SESSION_LIST_PAGE_SIZE,
+		});
+		const sessions = await Promise.all(
+			activity.map(async ({ threadId, lastMessageAt }) => {
+				const thread = await services.executions.findThreadById(threadId);
+				if (thread?.projectId !== projectId) return null;
+				return {
+					sessionId: threadId,
+					agentId: thread.agentId,
+					agentName: thread.agentName,
+					title: thread.title,
+					status: await this.listStatus(services, thread.agentId, threadId),
+					lastActivityAt: lastMessageAt.toISOString(),
+				};
+			}),
+		);
+		return {
+			sessions: sessions.filter(
+				(session): session is AgentSessionListItem =>
+					session !== null && (!status || session.status === status),
+			),
+			nextCursor:
+				activity.length === SESSION_LIST_PAGE_SIZE ? String(offset + SESSION_LIST_PAGE_SIZE) : null,
+		};
+	}
+
+	async readSession(
+		projectId: string,
+		caller: AgentToolCaller,
+		sessionId: string,
+		{ cursor, maxToolValueLength }: { cursor?: string; maxToolValueLength?: number },
+	): Promise<AgentSessionTranscript | null> {
+		const services = await transcriptServices();
+		const thread = await this.findOwnedThread(services, projectId, caller, sessionId);
+		if (!thread) return null;
+		const detail = await services.executions.getThreadDetail(
+			sessionId,
+			projectId,
+			thread.agentId,
+			caller.userId,
+		);
+		if (!detail) return null;
+		const { thread: sessionThread, executions } = services.toAgentSessionDetail(detail);
+		const title = services.toSessionTitle(sessionThread.title, sessionThread.sessionNumber);
+		const page = services.formatAgentSessionTranscriptPage(
+			{ ...sessionThread, title },
+			executions,
+			{ cursor, maxToolValueLength },
+		);
+		if (!page.ok) return { status: 'invalid_cursor' };
+		return {
+			status: 'ok',
+			agentId: thread.agentId,
+			agentName: thread.agentName,
+			title,
+			transcript: page.transcript,
+			nextCursor: page.nextCursor,
+		};
+	}
+
+	async searchSessions(
+		projectId: string,
+		caller: AgentToolCaller,
+		query: string,
+		{ agentIds }: { agentIds?: string[] },
+	): Promise<AgentSessionSearchHit[]> {
+		const services = await transcriptServices();
+		const rows = await services.messages.searchByResourceId(resourceIdOf(caller), query, {
+			threadPrefixes: agentIds?.map((agentId) => `${agentId}:`),
+			limit: SEARCH_RESULT_LIMIT * 5,
+		});
+		const hits = new Map<string, AgentSessionSearchHit>();
+		for (const row of rows) {
+			if (hits.size >= SEARCH_RESULT_LIMIT) break;
+			if (hits.has(row.threadId)) continue;
+			const text = messageText(row.content);
+			if (!text.toLowerCase().includes(query.toLowerCase())) continue;
+			const thread = await services.executions.findThreadById(row.threadId);
+			if (thread?.projectId !== projectId) continue;
+			hits.set(row.threadId, {
+				sessionId: row.threadId,
+				agentId: thread.agentId,
+				agentName: thread.agentName,
+				title: thread.title,
+				snippet: snippetAround(text, query),
+				at: row.createdAt.toISOString(),
+			});
+		}
+		return [...hits.values()];
+	}
+
+	private async listStatus(
+		services: SessionServices,
+		agentId: string,
+		threadId: string,
+	): Promise<AgentSessionListStatus> {
+		const [latest, checkpoint] = await Promise.all([
+			services.executionRows.findLatestByThreadId(threadId),
+			services.checkpoints.findSuspendedForThread(agentId, threadId),
+		]);
+		if (Object.values(checkpoint?.pendingToolCalls ?? {}).some((pending) => pending.suspended)) {
+			return 'awaiting_approval';
+		}
+		if (
+			latest?.status === 'running' &&
+			Date.now() - latest.updatedAt.getTime() <= SESSION_LIVENESS_GRACE_MS
+		) {
+			return 'running';
+		}
+		if (latest?.status === 'success' && latest.hitlStatus !== 'suspended') return 'success';
+		if (latest?.status === 'cancelled') return 'cancelled';
+		return 'error';
+	}
+
 	async stopSession(
 		projectId: string,
 		caller: AgentToolCaller,
@@ -406,7 +581,7 @@ export class AgentToolAdapter extends AgentToolPort {
 		sessionId: string,
 	) {
 		const thread = await services.executions.findThreadById(sessionId);
-		if (!thread || thread.projectId !== projectId) return null;
+		if (thread?.projectId !== projectId) return null;
 		const owned = await this.ownsSession(services, {
 			sessionId,
 			projectId,

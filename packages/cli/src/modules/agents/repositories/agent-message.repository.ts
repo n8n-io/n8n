@@ -3,12 +3,14 @@ import type { AgentMessageAuthor, AgentMessageIntegrationOrigin } from '@n8n/api
 import {
 	BaseRepository,
 	chunkIds,
+	escapeLike,
 	isUniqueConstraintError,
+	LIKE_ESCAPE_CLAUSE,
 	TransactionRunner,
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, In } from '@n8n/typeorm';
+import { Brackets, DataSource, In } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
@@ -29,6 +31,16 @@ export class AgentMessageIdConflictError extends UserError {
 	constructor(readonly messageId: string) {
 		super('A message with this ID already exists');
 	}
+}
+
+function threadIdStartsWithAny(prefixes: string[]) {
+	return new Brackets((query) => {
+		prefixes.forEach((prefix, index) =>
+			query.orWhere(`message.threadId LIKE :prefix${index} ${LIKE_ESCAPE_CLAUSE}`, {
+				[`prefix${index}`]: `${escapeLike(prefix)}%`,
+			}),
+		);
+	});
 }
 
 @Service()
@@ -398,5 +410,47 @@ export class AgentMessageRepository extends BaseRepository<AgentMessageEntity> {
 			.getRawMany<{ threadId: string }>();
 
 		return rows.map(({ threadId }) => threadId);
+	}
+
+	/** The threads of a resource with their last message time, newest first. */
+	async findThreadActivityByResourceId(
+		resourceId: string,
+		{ threadPrefixes, offset, limit }: { threadPrefixes?: string[]; offset: number; limit: number },
+	): Promise<Array<{ threadId: string; lastMessageAt: Date }>> {
+		const query = this.createQueryBuilder('message')
+			.select('message.threadId', 'threadId')
+			.addSelect('MAX(message.createdAt)', 'lastMessageAt')
+			.where('message.resourceId = :resourceId', { resourceId });
+		if (threadPrefixes) query.andWhere(threadIdStartsWithAny(threadPrefixes));
+		const rows = await query
+			.groupBy('message.threadId')
+			.orderBy('MAX(message.createdAt)', 'DESC')
+			.offset(offset)
+			.limit(limit)
+			.getRawMany<{ threadId: string; lastMessageAt: Date | string }>();
+		return rows.map((row) => ({
+			threadId: row.threadId,
+			lastMessageAt: new Date(row.lastMessageAt),
+		}));
+	}
+
+	/** The newest user and assistant messages of a resource whose content contains the text. */
+	async searchByResourceId(
+		resourceId: string,
+		text: string,
+		{ threadPrefixes, limit }: { threadPrefixes?: string[]; limit: number },
+	): Promise<AgentMessageEntity[]> {
+		const content =
+			this.manager.connection.options.type === 'postgres'
+				? 'CAST(message.content AS TEXT)'
+				: 'message.content';
+		const query = this.createQueryBuilder('message')
+			.where('message.resourceId = :resourceId', { resourceId })
+			.andWhere('message.role IN (:...roles)', { roles: ['user', 'assistant'] })
+			.andWhere(`LOWER(${content}) LIKE LOWER(:text) ${LIKE_ESCAPE_CLAUSE}`, {
+				text: `%${escapeLike(text)}%`,
+			});
+		if (threadPrefixes) query.andWhere(threadIdStartsWithAny(threadPrefixes));
+		return await query.orderBy('message.createdAt', 'DESC').limit(limit).getMany();
 	}
 }

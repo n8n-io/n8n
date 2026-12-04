@@ -53,6 +53,9 @@ import {
 	AGENT_SESSION_TOOLS,
 	agentRosterInstructions,
 	agentToolDescription,
+	getSessionArguments,
+	listSessionsArguments,
+	searchSessionsArguments,
 	sendMessageArguments,
 	sessionArguments,
 } from '../utils/mcp-server-agent-session-tools';
@@ -545,9 +548,110 @@ export class McpServerRuntimeService {
 	}
 
 	private isSessionToolName(name: string): boolean {
-		return (
-			name === AGENT_SESSION_TOOL_NAMES.sendMessage || name === AGENT_SESSION_TOOL_NAMES.stopSession
+		return Object.values<string>(AGENT_SESSION_TOOL_NAMES).includes(name);
+	}
+
+	private async agentIdsOf(server: McpServer, toolName: string | undefined) {
+		if (toolName === undefined) return { agentIds: undefined };
+		const tool = (await this.tools.listByServerAndKind(server.id, 'agent')).find(
+			(agentTool) => agentTool.toolName === toolName,
 		);
+		return tool?.targetId ? { agentIds: [tool.targetId] } : null;
+	}
+
+	private async callSessionReadTool(
+		server: McpServer,
+		agentCaller: { serverId: string; userId: string },
+		request: CallToolRequest,
+	): Promise<CallOutcome | { invalidInput: string }> {
+		const textResult = (body: unknown): CallOutcome => ({
+			status: 'success',
+			result: { content: [{ type: 'text', text: JSON.stringify(body) }] },
+		});
+		const failed = (message: string): CallOutcome => ({
+			status: 'error',
+			result: errorResult(message),
+			errorMessage: message,
+		});
+		const unknownAgent = (name: string) =>
+			failed(`There is no specialist tool "${name}" on this server.`);
+		const args = request.params.arguments ?? {};
+
+		if (request.params.name === AGENT_SESSION_TOOL_NAMES.listSessions) {
+			const parsed = listSessionsArguments.safeParse(args);
+			if (!parsed.success) return { invalidInput: 'Send a valid "status" or "cursor".' };
+			const filter = await this.agentIdsOf(server, parsed.data.agent);
+			if (!filter) return unknownAgent(parsed.data.agent ?? '');
+			const list = await this.agents.listSessions(server.projectId, agentCaller, {
+				...filter,
+				status: parsed.data.status,
+				cursor: parsed.data.cursor,
+			});
+			return textResult({
+				sessions: list.sessions.map(({ agentId, ...session }) => ({
+					...session,
+					url: this.agentTasks.sessionUrl(server.projectId, agentId, session.sessionId),
+				})),
+				nextCursor: list.nextCursor,
+			});
+		}
+
+		if (request.params.name === AGENT_SESSION_TOOL_NAMES.searchSessions) {
+			const parsed = searchSessionsArguments.safeParse(args);
+			if (!parsed.success) return { invalidInput: 'Send a "query" of at least 2 characters.' };
+			const filter = await this.agentIdsOf(server, parsed.data.agent);
+			if (!filter) return unknownAgent(parsed.data.agent ?? '');
+			const hits = await this.agents.searchSessions(
+				server.projectId,
+				agentCaller,
+				parsed.data.query,
+				filter,
+			);
+			return textResult({
+				matches: hits.map(({ agentId, ...hit }) => ({
+					...hit,
+					url: this.agentTasks.sessionUrl(server.projectId, agentId, hit.sessionId),
+				})),
+			});
+		}
+
+		const parsed = getSessionArguments.safeParse(args);
+		if (!parsed.success) {
+			return { invalidInput: 'Send a "sessionId", and a "maxToolValueLength" from 100 to 20000.' };
+		}
+		const session = await this.agents.readSession(
+			server.projectId,
+			agentCaller,
+			parsed.data.sessionId,
+			{
+				cursor: parsed.data.cursor,
+				maxToolValueLength: parsed.data.maxToolValueLength,
+			},
+		);
+		if (!session) {
+			return failed(
+				`There is no session "${parsed.data.sessionId}" of yours on this server. Use the sessionId from the result of a specialist tool.`,
+			);
+		}
+		if (session.status === 'invalid_cursor') {
+			return failed(
+				'The cursor does not match this transcript. The session changed, or maxToolValueLength differs from the first page. Read again without a cursor.',
+			);
+		}
+		const status = await this.agents.sessionStatus(
+			server.projectId,
+			agentCaller,
+			parsed.data.sessionId,
+		);
+		return textResult({
+			sessionId: parsed.data.sessionId,
+			agent: session.agentName,
+			title: session.title,
+			state: status?.state,
+			url: this.agentTasks.sessionUrl(server.projectId, session.agentId, parsed.data.sessionId),
+			transcript: session.transcript,
+			nextCursor: session.nextCursor,
+		});
 	}
 
 	/** The tools that follow up on the agent sessions of the caller on this server. */
@@ -558,6 +662,12 @@ export class McpServerRuntimeService {
 		asTask: boolean,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const agentCaller = { serverId: server.id, userId: caller.userId };
+		if (
+			request.params.name !== AGENT_SESSION_TOOL_NAMES.sendMessage &&
+			request.params.name !== AGENT_SESSION_TOOL_NAMES.stopSession
+		) {
+			return await this.callSessionReadTool(server, agentCaller, request);
+		}
 		const args = sessionArguments.safeParse(request.params.arguments ?? {});
 		if (!args.success) return { invalidInput: 'Send the "sessionId" of a session.' };
 		const status = await this.agents.sessionStatus(

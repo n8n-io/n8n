@@ -39,6 +39,11 @@ export {
 	type AgentApprovalDecision,
 	type AgentApprovalAnswer,
 	type AgentSessionStatus,
+	type AgentSessionList,
+	type AgentSessionListItem,
+	type AgentSessionListStatus,
+	type AgentSessionTranscript,
+	type AgentSessionSearchHit,
 } from './ports/agent-tool.port';
 export {
 	NodeToolPort,

@@ -91,6 +91,47 @@ export interface AgentSessionStatus {
 	pendingApprovals: string[];
 }
 
+export type AgentSessionListStatus =
+	| 'running'
+	| 'awaiting_approval'
+	| 'success'
+	| 'error'
+	| 'cancelled';
+
+export interface AgentSessionListItem {
+	sessionId: string;
+	agentId: string;
+	agentName: string;
+	title: string | null;
+	status: AgentSessionListStatus;
+	lastActivityAt: string;
+}
+
+export interface AgentSessionList {
+	sessions: AgentSessionListItem[];
+	nextCursor: string | null;
+}
+
+export type AgentSessionTranscript =
+	| {
+			status: 'ok';
+			agentId: string;
+			agentName: string;
+			title: string | null;
+			transcript: string;
+			nextCursor: string | null;
+	  }
+	| { status: 'invalid_cursor' };
+
+export interface AgentSessionSearchHit {
+	sessionId: string;
+	agentId: string;
+	agentName: string;
+	title: string | null;
+	snippet: string;
+	at: string;
+}
+
 export interface AgentApprovalDecision {
 	approved: boolean;
 	reason?: string;
@@ -162,4 +203,24 @@ export abstract class AgentToolPort {
 		caller: AgentToolCaller,
 		sessionId: string,
 	): Promise<boolean>;
+
+	abstract listSessions(
+		projectId: string,
+		caller: AgentToolCaller,
+		options: { agentIds?: string[]; status?: AgentSessionListStatus; cursor?: string },
+	): Promise<AgentSessionList>;
+
+	abstract readSession(
+		projectId: string,
+		caller: AgentToolCaller,
+		sessionId: string,
+		options: { cursor?: string; maxToolValueLength?: number },
+	): Promise<AgentSessionTranscript | null>;
+
+	abstract searchSessions(
+		projectId: string,
+		caller: AgentToolCaller,
+		query: string,
+		options: { agentIds?: string[] },
+	): Promise<AgentSessionSearchHit[]>;
 }
