@@ -73,6 +73,13 @@ ruleTester.run('codex-matches-node-filename', CodexMatchesNodeFilenameRule, {
 			]),
 		},
 		{
+			name: 'a .cjs node, which n8n gives a .node.cjson codex instead',
+			...createPackage({ nodes: ['dist/nodes/Foo/Foo.node.cjs'] }, [
+				'dist/nodes/Foo/Foo.node.cjs',
+				'dist/nodes/Foo/Bar.node.json',
+			]),
+		},
+		{
 			name: 'a package that registers no nodes',
 			...createPackage({}, ['dist/nodes/Foo/Bar.node.json']),
 		},

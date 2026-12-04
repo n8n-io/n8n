@@ -30,6 +30,12 @@ export function isContainedWithin(parentPath: string, childPath: string): boolea
 	return childPath.startsWith(parentPath + path.sep);
 }
 
+/** n8n reads the codex of `nodes/Foo/Foo.node.js` from `nodes/Foo/Foo.node.json` */
+export function codexPathOf(nodePath: string): string {
+	const baseName = path.basename(nodePath, path.extname(nodePath));
+	return path.join(path.dirname(nodePath), `${baseName}.json`);
+}
+
 /**
  * Joins the given paths to the parentPath, ensuring that the resulting path
  * is still contained within the parentPath. If not, it throws an error to

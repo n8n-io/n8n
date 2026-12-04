@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import * as path from 'node:path';
 
 import { findRegistrationElement } from './class-name-matches-filename.js';
-import { createRule, isContainedWithin, readPackageJsonN8n } from '../utils/index.js';
+import { createRule, isContainedWithin, readPackageJsonN8n, codexPathOf } from '../utils/index.js';
 
 export const CodexMatchesNodeFilenameRule = createRule({
 	name: 'codex-matches-node-filename',
@@ -34,7 +34,11 @@ export const CodexMatchesNodeFilenameRule = createRule({
 				}
 
 				const packageDir = path.dirname(context.filename);
-				const registeredPaths = readPackageJsonN8n(context.filename).nodes ?? [];
+				// n8n appends "on" to the node file path, so only a `.js` node gets a
+				// `.json` codex. A `.cjs` node gets `.cjson`
+				const registeredPaths = (readPackageJsonN8n(context.filename).nodes ?? []).filter(
+					(registeredPath) => path.extname(registeredPath) === '.js',
+				);
 				const expectedCodexFiles = new Set(
 					registeredPaths.flatMap((registeredPath) => codexLocations(packageDir, registeredPath)),
 				);
@@ -51,7 +55,7 @@ export const CodexMatchesNodeFilenameRule = createRule({
 				}
 
 				for (const [registeredPath, orphans] of orphansByNode) {
-					const expected = path.basename(`${registeredPath}on`);
+					const expected = path.basename(codexPathOf(registeredPath));
 					// A file that several nodes could own is only blamed on the node it is
 					// named after, so a node without a codex is not reported for another's
 					const found = new Set(
@@ -83,14 +87,14 @@ export const CodexMatchesNodeFilenameRule = createRule({
 });
 
 /**
- * Where the codex of a registered node can live: n8n reads it at
- * `${registeredPath}on` (`dist/nodes/Foo/Foo.node.js` → `Foo.node.json`), and a
- * source checkout keeps it next to the source, one `dist/` less. n8n takes the
- * name from the node file.
+ * Where the codex of a registered node can live: n8n reads it next to the node
+ * file, with a `.json` extension (`dist/nodes/Foo/Foo.node.js` →
+ * `Foo.node.json`), and a source checkout keeps it next to the source, one
+ * `dist/` less. n8n takes the name from the node file.
  */
 function codexLocations(packageDir: string, registeredPath: string): string[] {
 	return [registeredPath, registeredPath.replace(/^dist\//, '')]
-		.map((nodePath) => path.resolve(packageDir, `${nodePath}on`))
+		.map((nodePath) => path.resolve(packageDir, codexPathOf(nodePath)))
 		.filter((codexPath) => isContainedWithin(packageDir, codexPath));
 }
 
