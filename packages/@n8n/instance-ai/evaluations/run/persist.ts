@@ -594,6 +594,10 @@ export function writeEvalResults(
 						: {}),
 					...(sr.agentEvalResult?.memory ? { memoryState: sr.agentEvalResult.memory } : {}),
 					...sideCallRowFields(sr.agentEvalResult?.sideCallUsage),
+					// The date the Agent saw, when the case pinned it.
+					...(sr.agentEvalResult?.pinnedClock
+						? { pinnedClock: sr.agentEvalResult.pinnedClock }
+						: {}),
 					passed: sr.success,
 					...(sr.incomplete ? { incomplete: true } : {}),
 					score: sr.score,

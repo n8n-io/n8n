@@ -175,6 +175,10 @@ function contextEntryFor(context: InstanceAiHandoffContext): ContextEntry | unde
 	if (context.source === 'setup-panel-execute') return undefined;
 	// The workflow attachment already shows the workflow the finding is about.
 	if (context.source === 'migration-report') return undefined;
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	// The workflow attachment already shows the workflow the reminder is about.
+	if (context.source === 'unpublished-workflows-reminder') return undefined;
+	// EOF Experiment cleanup
 
 	if (context.source === 'agent-preview') {
 		return {
