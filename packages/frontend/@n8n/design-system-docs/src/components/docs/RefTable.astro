@@ -1,0 +1,203 @@
+---
+import { Code } from "astro:components";
+import { n8nTheme } from "../../lib/code-theme";
+import type { CssVariable } from "../../lib/component-registry";
+import { getReferenceGroups } from "../../lib/component-registry";
+
+interface Props {
+  component: string;
+  cssVariables?: CssVariable[];
+  id?: string;
+}
+
+const { component, cssVariables = [], id = `${component.toLowerCase()}-reference` } = Astro.props;
+const groups = getReferenceGroups(component, cssVariables);
+---
+
+<div class="docs-demo ref-table not-prose" id={id}>
+  {groups.filter((group) => group.rows.length > 0).map((group) => (
+    <section class="reference-group" aria-label={group.key === "props" ? `${component} props` : undefined} aria-labelledby={group.key !== "props" ? `${id}-${group.key}` : undefined}>
+      {group.key !== "props" && <h3 class="group-heading" id={`${id}-${group.key}`}>{group.title}</h3>}
+        <div class="table-scroll" role="region" aria-label={`${component} ${group.title.toLowerCase()}`} tabindex="0">
+          <table aria-label={`${component} ${group.title.toLowerCase()}`}>
+            <colgroup>
+              <col style={`width: calc(${Math.max(...group.rows.map((row) => row[0]?.value.length ?? 0), group.columns[0].length)}ch + var(--spacing--sm) * 2)`} />
+              {group.columns.slice(1).map(() => <col />)}
+            </colgroup>
+            <thead>
+              <tr>{group.columns.map((column) => <th scope="col">{column}</th>)}</tr>
+            </thead>
+            <tbody>
+              {group.rows.map((row) => (
+                <tr>{row.map((cell, index) => (
+                  index === 0 ? <th scope="row"><code>{cell.value}</code>{cell.required && <span class="required">Required</span>}</th> :
+                    <td>{group.columns[index] === "Type" ? (
+                      <div class="type-scroll" tabindex="0" role="region" aria-label={`${row[0]?.value} type`}><Code code={cell.value} lang="ts" theme={n8nTheme} /></div>
+                    ) : cell.code ? (
+                      cell.value.length > 160 ? <details class="full-value"><summary>Show full value</summary><code>{cell.value}</code></details> : <code>{cell.value}</code>
+                    ) : cell.value}</td>
+                ))}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+    </section>
+  ))}
+</div>
+
+<script>
+  function initializeTableScrollMasks() {
+    const controller = new AbortController();
+    const observer = new ResizeObserver(updateMasks);
+    const regions = document.querySelectorAll('.ref-table .table-scroll');
+
+    function updateMasks() {
+      for (const region of regions) {
+        region.classList.toggle(
+          'has-overflow-bottom',
+          region.scrollHeight - region.clientHeight - region.scrollTop > 1,
+        );
+      }
+    }
+
+    for (const region of regions) {
+      observer.observe(region);
+      const table = region.querySelector('table');
+      if (table) observer.observe(table);
+      region.addEventListener('scroll', updateMasks, {
+        passive: true,
+        signal: controller.signal,
+      });
+    }
+    updateMasks();
+
+    document.addEventListener('astro:before-swap', () => {
+      observer.disconnect();
+      controller.abort();
+    }, { once: true });
+  }
+
+  document.addEventListener('astro:page-load', initializeTableScrollMasks);
+</script>
+
+<style lang="scss">
+  @use "@n8n/design-system/css/mixins/mixins.scss" as mixins;
+
+
+  .reference-group + .reference-group {
+    margin-block-start: var(--spacing--xl);
+  }
+  .group-heading {
+    margin: 0 0 var(--spacing--sm);
+    font-size: var(--font-size--md);
+    font-weight: var(--font-weight--medium);
+  }
+  .table-scroll {
+    max-height:564px;
+    width: 100%;
+    overflow-y: auto;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius--md);
+  }
+  .table-scroll:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    margin: 0;
+    font-size: var(--font-size--sm);
+    line-height: 1.5;
+  }
+  th, td {
+    text-align: left;
+    vertical-align: top;
+    padding: var(--spacing--xs) var(--spacing--sm);
+    border-bottom: 1px solid var(--border-color);
+    font-weight: normal;
+  }
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-bottom: 0;
+    box-shadow: inset 0 -1px 0 var(--border-color);
+    background: var(--background--subtle);
+  }
+  tbody th {
+    background: transparent;
+  }
+  th:first-child {
+    white-space: nowrap;
+  }
+  th:first-child code {
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+  tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+  .required {
+    margin-inline-start: var(--spacing--xs);
+    font-size: var(--font-size--2xs);
+    font-weight: normal;
+  }
+  td {
+    min-width: 8rem;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  code {
+    font-family: var(--font-family--monospace);
+    font-size: inherit;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .type-scroll {
+    @include mixins.scroll-mask(right);
+    overflow-x: auto;
+    padding-inline-end: var(--spacing--sm);
+    white-space: nowrap;
+  }
+  .type-scroll {
+    --code-comment: var(--color--neutral-600);
+    --code-keyword: var(--color--pink-800);
+    --code-string: var(--color--mint-800);
+    --code-constant: var(--color--orange-800);
+    --code-function: var(--color--purple-700);
+    --code-property: var(--color--blue-700);
+    font-family: var(--font-family--monospace);
+  }
+  :global(html[data-theme="dark"]) .type-scroll {
+    --code-comment: var(--color--neutral-400);
+    --code-keyword: var(--color--pink-400);
+    --code-string: var(--color--mint-300);
+    --code-constant: var(--color--orange-300);
+    --code-function: var(--color--purple-300);
+    --code-property: var(--color--blue-300);
+  }
+  .type-scroll :global(pre.astro-code),
+  .type-scroll :global(pre.astro-code code) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent !important;
+    font: inherit;
+    white-space: pre;
+    overflow-wrap: normal;
+  }
+  .type-scroll:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+  }
+  .full-value {
+    min-width: 12rem;
+    max-width: 32rem;
+  }
+  summary {
+    cursor: pointer;
+  }
+</style>

@@ -1,0 +1,88 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import { N8nIconButton, N8nPopover } from '@n8n/design-system';
+
+const open = ref(false);
+const selected = ref(1);
+
+const colors = [1, 2, 3, 4, 5, 6, 7];
+
+/** Applies the color, then closes the popover. */
+function changeColor(color: number) {
+	selected.value = color;
+	open.value = false;
+}
+</script>
+
+<template>
+	<div class="sticky" :style="{ backgroundColor: `var(--sticky--color--background--variant-${selected})` }">
+		<div class="toolbar">
+			<N8nPopover
+				v-model:open="open"
+				side="top"
+				align="center"
+				width="auto"
+				:enable-scrolling="false"
+			>
+				<template #trigger>
+					<N8nIconButton variant="ghost" size="small" icon="palette" aria-label="Change color" />
+				</template>
+				<template #content>
+					<div class="colors">
+						<button
+							v-for="color in colors"
+							:key="color"
+							type="button"
+							:class="['color', { selected: color === selected }]"
+							:style="{
+								backgroundColor: `var(--sticky--color--background--variant-${color})`,
+								borderColor: `var(--sticky--border-color--variant-${color})`,
+							}"
+							:aria-label="`Color ${color}`"
+							:aria-pressed="color === selected"
+							@click="changeColor(color)"
+						/>
+					</div>
+				</template>
+			</N8nPopover>
+		</div>
+		<p class="text">Add API keys to the credentials before you run this workflow.</p>
+	</div>
+</template>
+
+<style scoped>
+.sticky {
+	width: 240px;
+	padding: var(--spacing--xs);
+	border-radius: var(--radius);
+}
+
+.toolbar {
+	display: flex;
+	justify-content: flex-end;
+}
+
+.text {
+	margin: 0;
+	font-size: var(--font-size--sm);
+	color: var(--color--text--shade-1);
+}
+
+.colors {
+	display: flex;
+	gap: var(--spacing--2xs);
+	padding: var(--spacing--2xs);
+}
+
+.color {
+	width: var(--spacing--md);
+	height: var(--spacing--md);
+	border: var(--border-width) solid;
+	border-radius: 50%;
+	cursor: pointer;
+}
+
+.selected {
+	box-shadow: 0 0 0 var(--spacing--5xs) var(--color--primary);
+}
+</style>

@@ -1,0 +1,51 @@
+{
+  "name": "n8n-ds-docs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.14.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "docs:md": "node scripts/docs.ts",
+    "test": "vitest run",
+    "test:dev": "vitest --silent=false",
+    "lint": "oxlint .",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
+    "typecheck:ts": "astro sync && tsgo --noEmit",
+    "typecheck": "pnpm typecheck:ts && astro check && vue-tsc --noEmit",
+    "check": "pnpm lint && pnpm format:check && pnpm typecheck"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "^7.3.4",
+    "@astrojs/mdx": "^8.1.0",
+    "@astrojs/vue": "^7.1.1",
+    "@n8n/design-system": "3.4.1",
+    "@vue/language-core": "^3.3.13",
+    "astro": "^7.4.1",
+    "remark-frontmatter": "^5.0.0",
+    "remark-gfm": "^4.0.1",
+    "remark-mdx": "^3.1.1",
+    "remark-parse": "^11.0.0",
+    "remark-stringify": "^11.0.0",
+    "unified": "^11.0.5",
+    "vue": "^3.5.44",
+    "vue-router": "^4.6.4"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.11",
+    "@types/mdast": "^4.0.4",
+    "@typescript/native-preview": "7.0.0-dev.20260707.2",
+    "oxfmt": "^0.74.0",
+    "oxlint": "^1.89.0",
+    "sass": "^1.106.0",
+    "typescript": "^6.0.3",
+    "vitest": "5.0.1",
+    "vue-tsc": "^3.3.13"
+  }
+}

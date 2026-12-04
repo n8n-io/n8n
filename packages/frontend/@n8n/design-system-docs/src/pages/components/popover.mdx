@@ -1,0 +1,128 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Popover
+description: A floating panel anchored to an element.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nPopover
+---
+
+import PopoverDemo from "../../components/demos/Popover/PopoverDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import PopoverDemoControlled from "../../components/demos/Popover/PopoverDemoControlled.vue";
+import PopoverDemoPlacement from "../../components/demos/Popover/PopoverDemoPlacement.vue";
+import PopoverDemoInteractive from "../../components/demos/Popover/PopoverDemoInteractive.vue";
+import PopoverDemoScrolling from "../../components/demos/Popover/PopoverDemoScrolling.vue";
+import PopoverExampleExecutionsFilter from "../../components/demos/Popover/PopoverExampleExecutionsFilter.vue";
+import PopoverExampleStickyColor from "../../components/demos/Popover/PopoverExampleStickyColor.vue";
+import PopoverExampleCoachmark from "../../components/demos/Popover/PopoverExampleCoachmark.vue";
+
+<CodeExample code="PopoverDemo">
+  <PopoverDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nPopover } from "@n8n/design-system";
+```
+
+## Usage
+
+Use Popover to show short forms, filters, pickers, or hints next to the element
+that opens them. The user stays in the current context. Put the trigger in the
+`trigger` slot and the panel in the `content` slot. Use a Tooltip for short text
+that has no controls. Use a DropdownMenu for a list of actions. Use a Dialog for
+a long task or a task that must stop other work.
+
+### Open on click
+
+The popover opens when the user clicks the element in the `trigger` slot. It
+closes when the user clicks outside or pushes Escape. The `content` slot gives a
+`close` function. Use it to close the popover after the user makes a selection.
+`close` only emits `update:open`, so bind `v-model:open`. Without it, `close`
+does nothing.
+
+<CodeExample code="PopoverDemoControlled">
+  <PopoverDemoControlled client:only="vue" />
+</CodeExample>
+
+### Placement
+
+Use `side` to set the side of the trigger where the panel opens: `top`,
+`right`, `bottom`, or `left`. The default is `bottom`. If there is not
+sufficient space, the panel moves to the opposite side.
+
+<CodeExample code="PopoverDemoPlacement">
+  <PopoverDemoPlacement client:only="vue" />
+</CodeExample>
+
+### Interactive content
+
+Use a Popover when the panel has controls the user can click or type in, such as
+inputs, buttons, or links. Do not use a Tooltip for this content. A Tooltip opens
+on hover and closes when the pointer moves away, so the user cannot reach the
+controls. Tooltip content is also not reachable with the keyboard. If you need a
+list of actions, use a DropdownMenu, not a Popover with buttons.
+
+<CodeExample code="PopoverDemoInteractive">
+  <PopoverDemoInteractive client:only="vue" />
+</CodeExample>
+
+### Long content
+
+The content is in a scroll area by default. Set `max-height` to limit the panel
+height. Use `scroll-type` to set when the scrollbar shows. For small content with
+a fixed size, set `:enable-scrolling="false"`.
+
+<CodeExample code="PopoverDemoScrolling">
+  <PopoverDemoScrolling client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Executions filter
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/execution/executions/components/ExecutionsFilter.vue">ExecutionsFilter</CodeLink> uses an icon button to open a form with
+filter fields. The panel has a fixed `width` and an arrow. The button shows the
+number of active filters.
+
+<CodeExample showCode={false}>
+  <PopoverExampleExecutionsFilter client:only="vue" />
+</CodeExample>
+
+### Sticky note color
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/toolbar/CanvasNodeStickyColorSelector.vue">CanvasNodeStickyColorSelector</CodeLink> opens a small color picker
+above the sticky note toolbar. It uses `v-model:open` to close the panel after
+the user selects a color. The content has a fixed size, so scrolling is off.
+
+<CodeExample showCode={false}>
+  <PopoverExampleStickyColor client:only="vue" />
+</CodeExample>
+
+### Coachmark
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/shared/nodeCreator/components/NodeCreatorShortcutCoachmark.vue">NodeCreatorShortcutCoachmark</CodeLink> shows a hint next to a button.
+Code opens it with `:open`, not a click. It uses `suppress-auto-focus`, so the
+focus stays where the user put it.
+
+<CodeExample showCode={false}>
+  <PopoverExampleCoachmark client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** use a focusable element, such as `N8nButton`, as trigger.
+- **Must** bind `v-model:open`, or `:open` with `@update:open`, when you call
+- **Use** `suppress-auto-focus` only when the popover must not take focus, such
+  as for coachmarks and editor overlays.
+- **Use** `:enable-scrolling="false"` for small content with a fixed size.
+- **Use** a Tooltip, not a Popover, for text with no controls that shows on hover.
+- **Use** a DropdownMenu, not a Popover, for a list of actions.
+- **Consider** `show-arrow` when the link between the panel and the trigger is
+  not clear.
+
+## API reference
+
+<RefTable component="N8nPopover" />

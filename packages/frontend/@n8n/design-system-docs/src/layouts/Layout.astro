@@ -1,0 +1,48 @@
+---
+import Nav from '../components/docs/Nav.astro';
+import '../styles/global.css';
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+
+const {
+  title = 'Overview',
+  description = 'Components and guidance for building with the n8n design system.',
+} = Astro.props;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="description" content={description} />
+    <title>{title} · n8n Design System</title>
+    <script is:inline>
+      let theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      try {
+        const savedTheme = localStorage.getItem('n8n-docs-theme');
+        if (savedTheme === 'light' || savedTheme === 'dark') theme = savedTheme;
+      } catch {
+        /** Use the system theme when storage is blocked. */
+      }
+      document.documentElement.dataset.theme = theme;
+    </script>
+  </head>
+  <body>
+    <a class="docs-skip" href="#main">Skip to content</a>
+    <script is:inline>
+      document.body.dataset.theme = document.documentElement.dataset.theme;
+    </script>
+    <aside>
+      <Nav />
+    </aside>
+    <main>
+      <slot name="toc" />
+      <div class="main-inner">
+        <slot />
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,121 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Button
+description: A clickable element to trigger an action.
+related: [forms]
+cssVariables:
+  - name: --button--color--background
+    description: Button background color.
+  - name: --button--color
+    description: Button text color.
+  - name: --button--height
+    description: Button height for the medium size.
+  - name: --button--padding
+    description: Button padding for the medium size.
+  - name: --button--radius
+    description: Button corner radius for the medium size.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nButton
+---
+
+import ButtonDemo from "../../components/demos/Button/ButtonDemo.vue";
+import ButtonDemoVariants from "../../components/demos/Button/ButtonDemoVariants.vue";
+import ButtonDemoLink from "../../components/demos/Button/ButtonDemoLink.vue";
+import ButtonDemoSizes from "../../components/demos/Button/ButtonDemoSizes.vue";
+import ButtonDemoLoading from "../../components/demos/Button/ButtonDemoLoading.vue";
+import ButtonDemoTrigger from "../../components/demos/Button/ButtonDemoTrigger.vue";
+import ButtonExampleProjectHeader from "../../components/demos/Button/ButtonExampleProjectHeader.vue";
+import ButtonExampleDateFilter from "../../components/demos/Button/ButtonExampleDateFilter.vue";
+import ButtonExampleDeleteRole from "../../components/demos/Button/ButtonExampleDeleteRole.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+
+<CodeExample code="ButtonDemo">
+  <ButtonDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nButton } from "@n8n/design-system";
+```
+
+## Usage
+
+Use a button to trigger an action, such as saving a workflow.
+Use `brand` for the main action and a less prominent variant for secondary actions.
+For icon-only actions, use <CodeLink href="/components/icon-button">IconButton</CodeLink>
+
+### Variants
+
+Each button variant has a specific meaning. As buttons are very common UI controls, using the variants to create heirarchy is important. If in doubt, use `outline` to be on the safe side.
+
+- `brand` should only be used for core actions e.g Create workflow. Once per page.
+- `solid` used for the primary action of that section.
+- `outline` should be used for most buttons.
+- `ghost` used for less prominent actions or if UI is busy
+- `destructive` used for destructive actions only
+
+<CodeExample code="ButtonDemoVariants">
+  <ButtonDemoVariants client:only="vue" />
+</CodeExample>
+
+### Button as link
+
+Set `href` to navigate to a page with the appearance of a button.
+Use a regular text link when navigation does not need this emphasis.
+
+<CodeExample code="ButtonDemoLink">
+  <ButtonDemoLink client:only="vue" />
+</CodeExample>
+
+### Trigger
+
+Buttons can be used as triggers for popover UI, such as `DropdownMenu` or `Popover`.
+This is preferred to adding custom clickable elements. You can also use <CodeLink href="/components/icon-button">IconButton</CodeLink> too.
+
+<CodeExample code="ButtonDemoTrigger">
+  <ButtonDemoTrigger client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Project header
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectHeader.vue">ProjectHeader</CodeLink> uses `brand` for Create workflow. This is the core action of the page, so it is the only `brand` button on the page.
+
+<CodeExample showCode={false}>
+  <ButtonExampleProjectHeader client:only="vue" />
+</CodeExample>
+
+### Date filter
+
+The date filter in <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/settings/encryption-keys/views/SettingsEncryptionKeys.vue">SettingsEncryptionKeys</CodeLink> uses `solid` for Apply, the primary
+action of the popover. Clear is less important and the popover is small, so it
+uses `ghost`.
+
+<CodeExample showCode={false}>
+  <ButtonExampleDateFilter client:only="vue" />
+</CodeExample>
+
+### Delete role
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/roles/instance/components/DeleteInstanceRoleModal.vue">DeleteInstanceRoleModal</CodeLink> uses `destructive` for the confirm action, because
+the user cannot undo it. Cancel uses `outline`, so the safe choice stays clear.
+
+<CodeExample showCode={false}>
+  <ButtonExampleDeleteRole client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** give each button a clear action label, such as “Save workflow”, not “OK”.
+- **Must** set `type="submit"` on `N8nButton` for it to submit a form. Unlike the native `button` element, it does not act as a submit button by default.
+- **Must** use a link for navigation, not `N8nButton`. The component enforces button semantics: `role="button"`, keyboard interaction, and disabled state. Do not use a click handler to replace a link.
+- **Must** explain why an action is unavailable in nearby text when the reason is not clear.
+- **Use** consistent labels and placement for the same action across the product.
+- **Consider** confirmation with `AlertDialog` for actions that cannot be undone, or offer undo when possible.
+
+## API reference
+
+<RefTable component="N8nButton" cssVariables={frontmatter.cssVariables} />

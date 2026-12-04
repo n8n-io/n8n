@@ -1,0 +1,21 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Slider
+description: A control to select a number within a range.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nSlider
+hide: true
+---
+
+
+import SliderDemo from '../../components/demos/Slider/SliderDemo.vue';
+import CodeExample from '../../components/docs/CodeExample.astro';
+
+<CodeExample code="SliderDemo">
+  <SliderDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nSlider, type SliderValue } from '@n8n/design-system';
+```

@@ -1,0 +1,126 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Dialog
+description: A popup that opens on top of the entire page.
+related: [forms]
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nDialog
+---
+
+import DialogDemo from "../../components/demos/Dialog/DialogDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import DialogDemoForm from "../../components/demos/Dialog/DialogDemoForm.vue";
+import DialogDemoPaginated from "../../components/demos/Dialog/DialogDemoPaginated.vue";
+import DialogDemoTabs from "../../components/demos/Dialog/DialogDemoTabs.vue";
+import DialogDemoStacked from "../../components/demos/Dialog/DialogDemoStacked.vue";
+import DialogExampleConfirmPassword from "../../components/demos/Dialog/DialogExampleConfirmPassword.vue";
+import DialogExampleChannels from "../../components/demos/Dialog/DialogExampleChannels.vue";
+import DialogExampleAbout from "../../components/demos/Dialog/DialogExampleAbout.vue";
+
+<CodeExample code="DialogDemo">
+  <DialogDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import {
+  N8nDialog,
+  N8nDialogBody,
+  N8nDialogDescription,
+  N8nDialogFooter,
+} from "@n8n/design-system";
+```
+
+## Usage
+
+Use a dialog to present an immediate task to the user. They can be used to keep context on page but pull users off to the side to complete an action (e.g Add new item). 
+
+When the task requires a response to proceed (e.g confirm delete), use `AlertDialog`.
+
+### Forms
+
+Put a `<form>` around the body and the footer. Then the Enter key submits the
+form. Use `@open-auto-focus` to move focus to the first field when the dialog
+opens.
+
+<CodeExample code="DialogDemoForm">
+  <DialogDemoForm client:only="vue" />
+</CodeExample>
+
+### Paginated
+
+Use pages when the user selects an item, then configures it. Change the title
+to show the current page. Put a back button before the title on each page
+after the first. Show the footer only on pages that have an action.
+
+<CodeExample code="DialogDemoPaginated">
+  <DialogDemoPaginated client:only="vue" />
+</CodeExample>
+
+### Tabs
+
+Use <CodeLink href="/components/tabs">Tabs</CodeLink> at the top of the body
+when the dialog has related groups of content. Keep the body height the same
+for each tab, so the dialog does not change size.
+
+<CodeExample code="DialogDemoTabs">
+  <DialogDemoTabs client:only="vue" />
+</CodeExample>
+
+### Stacked
+
+Only an <CodeLink href="/components/alert-dialog">AlertDialog</CodeLink> can
+open on top of a dialog. Do not open a dialog on top of another dialog. Use
+pages in the same dialog instead.
+
+<CodeExample code="DialogDemoStacked">
+  <DialogDemoStacked client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Confirm password
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/core/auth/components/ConfirmPasswordModal.vue">ConfirmPasswordModal</CodeLink> asks for the current password before the user
+changes their email. A form wraps the body and footer. Focus moves to the
+password field when the dialog opens.
+
+<CodeExample showCode={false}>
+  <DialogExampleConfirmPassword client:only="vue" />
+</CodeExample>
+
+### Channels
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/agents/components/AgentChannelModal.vue">AgentChannelModal</CodeLink> is a paginated dialog. The first page lists the
+channels. Connect opens the setup page for that channel. The back button
+returns to the list. The footer shows only on the setup page.
+
+<CodeExample showCode={false}>
+  <DialogExampleChannels client:only="vue" />
+</CodeExample>
+
+### About n8n
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/app/components/AboutModal.vue">AboutModal</CodeLink> shows read-only information about the instance. It has a
+`header` and a body, but no footer actions.
+
+<CodeExample showCode={false}>
+  <DialogExampleAbout client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** never open a `N8nDialog` on top of another `N8nDialog`. Use paginated patten instead.
+- **Must** give the dialog an accessible name. Use `header`, `N8nDialogTitle`, or `aria-label`.
+- **Use** `N8nDialogBody` for the content. The body controls scroll and padding.
+- **Use** `N8nDialogFooter` for the actions.
+- **Must** give the user another way to close the dialog if you set
+  `:show-close-button="false"`.
+- **Consider** `N8nAlertDialog` for a short confirmation.
+- **Consider** `@open-auto-focus` to move focus to the first field in a form.
+
+## API reference
+
+<RefTable component="N8nDialog" />

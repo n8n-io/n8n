@@ -1,0 +1,118 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Tabs
+description: A set of controls to switch between views.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nTabs
+---
+
+import TabsDemo from "../../components/demos/Tabs/TabsDemo.vue";
+import TabsDemoDefault from "../../components/demos/Tabs/TabsDemoDefault.vue";
+import TabsDemoTrailingContent from "../../components/demos/Tabs/TabsDemoTrailingContent.vue";
+import TabsDemoOverflow from "../../components/demos/Tabs/TabsDemoOverflow.vue";
+import TabsExampleProject from "../../components/demos/Tabs/TabsExampleProject.vue";
+import TabsExampleAgentBuilder from "../../components/demos/Tabs/TabsExampleAgentBuilder.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+
+<CodeExample code="TabsDemo">
+  <TabsDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nTabs } from "@n8n/design-system";
+```
+
+## Usage
+
+Use tabs to switch between related views at the same level. When the tabs do not fit, the list scrolls and shows arrow
+buttons. 
+
+Tabs should logically group items that fall under a single object heading (e.g Workflows or Settings). Don't use tabs to trigger actions such as creating new items or linking to other pages.
+
+### Default
+
+Give two or more options and bind the selected value with `v-model`. Tabs should be ordered logically with the most frequently accessed tab panel at the start and already open.
+
+<CodeExample code="TabsDemoDefault">
+  <TabsDemoDefault client:only="vue" />
+</CodeExample>
+
+### Custom trailing content
+
+Use `icon`, `iconPosition`, and `iconColor` to add an icon to a tab. Use
+`tooltip` to tell the user why the icon shows. Use this to show a hint about the content inside the tab panel.
+
+<CodeExample code="TabsDemoTrailingContent">
+  <TabsDemoTrailingContent client:only="vue" />
+</CodeExample>
+
+### Overflow scroll
+
+When the tabs are wider than the container, the list scrolls. Arrow buttons
+show at the two ends, and the edges fade where there are hidden tabs. Arrow
+keys move focus and scroll the focused tab into view.
+
+<CodeExample code="TabsDemoOverflow">
+  <TabsDemoOverflow client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Project tabs
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectTabs.vue">ProjectTabs</CodeLink> component
+shows the sections of a project, such as workflows, credentials, and
+executions. Each option has a `to` route, so each tab is a link. The tabs use
+`show-border` to separate them from the page content.
+
+<CodeExample showCode={false}>
+  <TabsExampleProject client:only="vue" />
+</CodeExample>
+
+### Agent builder tabs
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/agents/components/AgentBuilderEditorColumn.vue">AgentBuilderEditorColumn</CodeLink> component
+shows the sections of an agent. When executions fail, the executions tab shows
+a red alert icon with a tooltip that gives the number of failures.
+
+<CodeExample showCode={false}>
+  <TabsExampleAgentBuilder client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** give each option a unique `value`.
+- **Must** not put necessary information only in a tab tooltip. Touch screen
+  users cannot hover.
+- **Must** not put actions or links in tabs. Tabs should only ever open tab panels.
+- **Use** tabs to switch between views of the same content level. Do not use
+  tabs for steps in a sequence.
+- **Use** `to` on an option when the tab changes the route.
+- **Use** short labels, one or two words.
+- **Consider** <CodeLink href="/components/toggle-group">N8nToggleGroup</CodeLink> to
+  change a setting or a filter in the same view.
+- **Consider** removing a tab, not disabling it, when the user cannot get
+  access to its view.
+
+## API reference
+
+<RefTable component="N8nTabs" />
+
+<MarkdownOnly>
+
+## Guidance for agents
+
+- `packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectTabs.vue`
+  shows route tabs. Each option has a `to` route, and the selected value
+  follows the route name.
+- `packages/frontend/editor-ui/src/features/agents/composables/useAgentBuilderMainTabs.ts`
+  builds the agent builder options. It adds `icon`, `iconColor`, and
+  `tooltip` to a tab when executions fail.
+- `packages/frontend/editor-ui/src/features/agents/components/AgentBuilderEditorColumn.vue`
+  renders those options with `show-border`.
+
+</MarkdownOnly>

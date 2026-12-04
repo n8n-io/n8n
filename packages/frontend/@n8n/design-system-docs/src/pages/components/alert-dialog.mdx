@@ -1,0 +1,108 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Alert Dialog
+description: A dialog that requires a user response to proceed.
+related: [forms]
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nAlertDialog
+---
+
+import AlertDialogDemo from "../../components/demos/AlertDialog/AlertDialogDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import AlertDialogDemoDestructive from "../../components/demos/AlertDialog/AlertDialogDemoDestructive.vue";
+import AlertDialogDemoLoading from "../../components/demos/AlertDialog/AlertDialogDemoLoading.vue";
+import AlertDialogDemoContent from "../../components/demos/AlertDialog/AlertDialogDemoContent.vue";
+import AlertDialogExampleRevokeApiKey from "../../components/demos/AlertDialog/AlertDialogExampleRevokeApiKey.vue";
+import AlertDialogExampleDataRedaction from "../../components/demos/AlertDialog/AlertDialogExampleDataRedaction.vue";
+import AlertDialogExampleDeleteWorkflow from "../../components/demos/AlertDialog/AlertDialogExampleDeleteWorkflow.vue";
+import AlertDialogExampleTopUp from "../../components/demos/AlertDialog/AlertDialogExampleTopUp.vue";
+
+<CodeExample code="AlertDialogDemo">
+  <AlertDialogDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nAlertDialog } from "@n8n/design-system";
+```
+
+## Usage
+
+Use AlertDialog before an action that has an important or permanent result. For example to revoke a key or to turn off a security setting.
+
+Write a title that is a question, and a short description of the result. The dialog has two buttons:
+Cancel and an action. Cancel closes the dialog. The action button sends `action`,
+but it does not close the dialog. Close the dialog in your handler.
+
+### Destructive actions
+
+Use the destructive variant when the action deletes data or you cannot undo it.
+Give the action button a label that tells what it does, such as "Delete".
+
+<CodeExample code="AlertDialogDemoDestructive">
+  <AlertDialogDemoDestructive client:only="vue" />
+</CodeExample>
+
+### Protect permanent actions
+
+Similar to destructive actions, many decisions are one way doors (e.g Publish a workflow). AlertDialog helps protect against actions that aren't undoable and could fustrate the user if it's not their intent.
+
+<CodeExample code="AlertDialogDemoLoading">
+  <AlertDialogDemoLoading client:only="vue" />
+</CodeExample>
+
+### Custom content
+
+Put extra content in the default slot when the user must see more data to make
+a decision, for example a list of the items that the action changes. The slot
+content shows below the description. Use the medium size for long content.
+
+<CodeExample code="AlertDialogDemoContent">
+  <AlertDialogDemoContent client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Revoke an API key
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/settings/apiKeys/components/RevokeApiKeyConfirmModal.vue">RevokeApiKeyConfirmModal</CodeLink> asks
+the user to confirm before n8n revokes a key. The action is destructive and has
+the label "Revoke". The dialog shows a loading state until the request is complete.
+
+<CodeExample showCode={false}>
+  <AlertDialogExampleRevokeApiKey client:only="vue" />
+</CodeExample>
+
+### Security setting
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/settings/security/DataRedactionSection.vue">DataRedactionSection</CodeLink> opens
+a dialog when the user changes the switch. The setting changes only after the
+user confirms. Each direction has its own dialog and action label.
+
+<CodeExample showCode={false}>
+  <AlertDialogExampleDataRedaction client:only="vue" />
+</CodeExample>
+
+### Delete a workflow
+
+The workflow actions menu has a destructive "Delete" item. When the user
+selects it, a dialog opens to confirm the action. The workflow is deleted only
+after the user confirms.
+
+<CodeExample showCode={false}>
+  <AlertDialogExampleDeleteWorkflow client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** only use when action is required
+- **Must** use `action-variant="destructive"` for actions that delete, revoke, or that you cannot undo.
+- **Must** close the dialog in the `action` handler. The component does not close it.
+- **Use** an action label that tells what the action does, such as "Revoke". Do not use "Confirm".
+- **Consider** `size="medium"` when the description is long.
+
+## API reference
+
+<RefTable component="N8nAlertDialog" />

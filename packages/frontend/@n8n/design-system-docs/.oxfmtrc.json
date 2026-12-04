@@ -1,0 +1,11 @@
+{
+  "useTabs": false,
+  "singleQuote": true,
+  "ignorePatterns": [
+    "dist/**",
+    ".astro/**",
+    "pnpm-lock.yaml",
+    "**/*.md",
+    "**/*.mdx"
+  ]
+}

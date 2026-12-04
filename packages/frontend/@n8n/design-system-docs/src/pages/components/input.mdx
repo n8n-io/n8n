@@ -1,0 +1,137 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Input
+description: A text field for one line of user data.
+related: [forms]
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nInput
+---
+
+import InputDemo from "../../components/demos/Input/InputDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import InputDemoSizes from "../../components/demos/Input/InputDemoSizes.vue";
+import InputDemoSearch from "../../components/demos/Input/InputDemoSearch.vue";
+import InputDemoTextarea from "../../components/demos/Input/InputDemoTextarea.vue";
+import InputDemoPassword from "../../components/demos/Input/InputDemoPassword.vue";
+import InputDemoAddons from "../../components/demos/Input/InputDemoAddons.vue";
+import InputDemoStates from "../../components/demos/Input/InputDemoStates.vue";
+import InputExampleSignin from "../../components/demos/Input/InputExampleSignin.vue";
+import InputExampleVersionForm from "../../components/demos/Input/InputExampleVersionForm.vue";
+import InputExampleChangePassword from "../../components/demos/Input/InputExampleChangePassword.vue";
+
+<CodeExample code="InputDemo">
+  <InputDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nInput } from "@n8n/design-system";
+```
+
+## Usage
+
+Use Input for free text, such as names, descriptions, URLs, passwords, and search
+terms. Inputs work best for data that has no range. For example, if you need a number from a range between 0-100, prefer Slider.
+
+Inputs are often parts of Forms.
+
+### Types
+
+Inputs can set the native `type` to leverage browser functionality (e.g obsecuring passwords, validating emails).
+For some types, such as `range`, it's preferred to use specific control like Slider.
+
+<CodeExample code="InputDemoPassword">
+  <InputDemoPassword client:only="vue" />
+</CodeExample>
+
+### Correct sizing
+
+Inputs come in various different sizes.
+Prefer consistent sizes with the surrounding controls and UI.
+
+<CodeExample code="InputDemoSizes">
+  <InputDemoSizes client:only="vue" />
+</CodeExample>
+
+### Multiple lines
+
+Set `type="textarea"` for multiple lines. Use `rows` for a fixed height, or
+`autosize` to let the field grow with the text. When the backend limits the
+length, set `maxlength` and show a character count.
+
+<CodeExample code="InputDemoTextarea">
+  <InputDemoTextarea client:only="vue" />
+</CodeExample>
+
+### Attached content
+
+Use the `prefix` and `suffix` slots to show icons inside the field border. An
+icon can show the type of data, such as a link or a search term.
+
+<CodeExample code="InputDemoAddons">
+  <InputDemoAddons client:only="vue" />
+</CodeExample>
+
+### States
+
+Use `disabled` when the user cannot change the value. Use `readonly` when the
+user can select and copy the value but not change it. For an error, set
+`aria-invalid` and point `aria-describedby` to the error text.
+
+<CodeExample code="InputDemoStates">
+  <InputDemoStates client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Sign in
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/core/auth/views/SigninView.vue">SigninView</CodeLink> has an email field and a password field. The
+email field uses `type="email"` with `autocomplete="email"`. The password field
+uses `type="password"` with `autocomplete="current-password"`, so password
+managers can fill it.
+
+<CodeExample showCode={false}>
+  <InputExampleSignin client:only="vue" />
+</CodeExample>
+
+### Publish workflow version
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/app/components/WorkflowVersionForm.vue">WorkflowVersionForm</CodeLink> has a name field and a description textarea. Each
+field has a label, a `maxlength`, and a character count. Enter in the name field
+does not submit the form.
+
+<CodeExample showCode={false}>
+  <InputExampleVersionForm client:only="vue" />
+</CodeExample>
+
+### Change password
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/core/auth/components/ChangePasswordModal.vue">ChangePasswordModal</CodeLink> uses `type="password"` with
+`autocomplete="new-password"`. `aria-describedby` points to the requirements, and
+to the error when the password is too long.
+
+<CodeExample showCode={false}>
+  <InputExampleChangePassword client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** give each Input an accessible name: a label that matches `id`, or
+  `aria-label`. Do not use `placeholder` as the only label.
+- **Must** use `aria-invalid` and `aria-describedby` for error and help text. Set
+  them directly on Input.
+- **Use** `type="textarea"` for multiple lines.
+- **Use** `type="password"` with an `autocomplete` value for credentials. Do not
+  use `masked` on single-line fields.
+- **Use** `clearable` for search and filter fields.
+- **Consider** `maxlength` with a visible character count when the backend limits
+  the length.
+
+## API Reference
+
+<RefTable component="N8nInput" />
+
+See the <CodeLink href="https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nInput">N8nInput source</CodeLink> for props, events, and slots.
