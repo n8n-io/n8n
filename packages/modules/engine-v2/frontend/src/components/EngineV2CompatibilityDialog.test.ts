@@ -261,7 +261,7 @@ describe('EngineV2CompatibilityDialog', () => {
 	// One pair of keys for these codes. Each finding names its setting as the node settings do.
 	it.each<[Code, string]>([
 		['RETRY_ON_FAIL', 'Retry On Fail'],
-		['ALWAYS_OUTPUT_DATA', 'Always Output Data'],
+		['SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA', 'Always Output Data'],
 		['EXECUTE_ONCE', 'Execute Once'],
 	])('names the node setting of %s in what is not supported and in the fix', async (code, name) => {
 		const { getAllByTestId } = await renderDialog([reason(code, 'temporary')]);

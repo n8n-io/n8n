@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { mcpServerSlugSchema, type McpServerShare } from '@n8n/api-types';
+import {
+	mcpServerSlugSchema,
+	type McpServerShare,
+	type McpServerShareClickClient,
+	type McpServerShareClickMethod,
+} from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { N8nCard, N8nHeading, N8nIcon, N8nLogo, N8nSpinner, N8nText } from '@n8n/design-system';
@@ -15,7 +20,11 @@ import ClaudeIcon from '../assets/client-icons/claude.svg?component';
 import CursorIcon from '../assets/client-icons/cursor.svg?component';
 import OpenAiIcon from '../assets/client-icons/openai.svg?component';
 import McpServerClientSetup from '../components/McpServerClientSetup.vue';
-import { getMcpServerPublicShare, getMcpServerShare } from '../mcp-servers.api';
+import {
+	getMcpServerPublicShare,
+	getMcpServerShare,
+	trackMcpServerPublicShareClick,
+} from '../mcp-servers.api';
 
 const i18n = useI18n();
 const route = useRoute();
@@ -79,6 +88,16 @@ const failureText = computed(() =>
 );
 
 const serverUrl = computed(() => (share.value ? new URL(share.value.serverUrl) : null));
+
+function onPublicClick(payload: {
+	client: McpServerShareClickClient;
+	method: McpServerShareClickMethod;
+}) {
+	if (!share.value || signedIn.value) return;
+	void trackMcpServerPublicShareClick(rootStore.restApiContext, share.value.slug, payload).catch(
+		() => undefined,
+	);
+}
 </script>
 
 <template>
@@ -161,7 +180,12 @@ const serverUrl = computed(() => (share.value ? new URL(share.value.serverUrl) :
 				</header>
 
 				<section :class="$style.section">
-					<McpServerClientSetup :server="share" surface="share_page" />
+					<McpServerClientSetup
+						:server="share"
+						surface="share_page"
+						:signed-in="signedIn"
+						@public-click="onPublicClick"
+					/>
 				</section>
 
 				<section v-if="share.canConnect" :class="$style.section" data-test-id="mcp-share-tools">

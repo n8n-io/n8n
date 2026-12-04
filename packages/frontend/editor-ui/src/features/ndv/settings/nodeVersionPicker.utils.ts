@@ -1,4 +1,5 @@
 import {
+	NodeHelpers,
 	isINodeProperties,
 	isINodePropertyCollection,
 	isINodePropertyOptions,
@@ -98,4 +99,28 @@ export function formatVersionChangeValue(
 	}
 
 	return String(value);
+}
+
+/**
+ * Returns the lookup keys of what the new version adds: a parameter path such as `options.timeout`,
+ * or `path=value` for a new dropdown value.
+ */
+export function getNewParameterPaths(
+	...args: Parameters<typeof NodeHelpers.getNodeVersionAdditions>
+): string[] {
+	return NodeHelpers.getNodeVersionAdditions(...args).map((addition) =>
+		addition.kind === 'parameter' ? addition.path : `${addition.path}=${addition.value}`,
+	);
+}
+
+/**
+ * Checks a parameter path from the panel against the new paths. A repeated collection puts an
+ * index in the path (`rows[0].timeout`), while the new paths have none (`rows.timeout`).
+ * A dropdown value comes after the first `=`. Leave it as it is.
+ */
+export function isNewParameterPath(newPaths: ReadonlySet<string>, path: string): boolean {
+	const eq = path.indexOf('=');
+	if (eq === -1) return newPaths.has(path.replace(/\[\d+\](?=\.)/g, ''));
+	// Before the `=`, the path of a repeated dropdown ends in an index (`values[0]=foo`).
+	return newPaths.has(path.slice(0, eq).replace(/\[\d+\](?=\.|$)/g, '') + path.slice(eq));
 }

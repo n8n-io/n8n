@@ -63,7 +63,7 @@ function onChange(value: unknown) {
 			i18n.baseText('typeAvailabilityPolicies.access.ariaLabel', { interpolate: { name: label } })
 		"
 		size="small"
-		:class="$style.select"
+		:class="[$style.select, { [$style.disabled]: disabled }]"
 		data-test-id="type-access-select"
 		@update:model-value="onChange"
 	>
@@ -106,6 +106,14 @@ function onChange(value: unknown) {
 .select {
 	width: 9.5rem;
 	flex-shrink: 0;
+}
+
+// The default disabled select looks like an enabled one, so a locked access would look editable.
+// An access that is not loaded keeps the default look, so it does not flash grey while it loads.
+.disabled :global(.el-input__inner) {
+	background-color: var(--background--disabled);
+	color: var(--text-color--disabled);
+	-webkit-text-fill-color: var(--text-color--disabled);
 }
 
 .option {

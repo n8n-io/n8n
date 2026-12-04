@@ -219,6 +219,15 @@ describe('InstanceRoleView', () => {
 			await fillName(container, 'Support');
 			await waitFor(() => expect(getByTestId('role-preset-global:admin')).toBeInTheDocument());
 			await userEvent.click(getByTestId('role-preset-global:admin'));
+			await waitFor(() =>
+				expect(getByTestId('scope-option-settings-manage').getAttribute('aria-checked')).toBe(
+					'true',
+				),
+			);
+			const halfChecked = Array.from(
+				container.querySelectorAll('[data-test-id^="scope-option-"]'),
+			).filter((el) => el.getAttribute('aria-checked') === 'mixed');
+			expect(halfChecked).toHaveLength(0);
 			await userEvent.click(getByRole('button', { name: 'Create' }));
 
 			await waitFor(() => expect(rolesStore.createRole).toHaveBeenCalled());

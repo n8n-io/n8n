@@ -102,6 +102,17 @@
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE"],
 			"passThroughEnv": ["CHANGED_FILES"]
 		},
+		"@n8n/n8n-node-codegen#test:unit": {
+			"dependsOn": ["^build", "build"],
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE"],
+			"passThroughEnv": ["CHANGED_FILES"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"../../cli/src/public-api/v1/**",
+				"../../nodes-base/nodes/N8n/**"
+			]
+		},
 		"test:unit:changed": {
 			"dependsOn": ["^build", "build"],
 			"outputs": ["coverage/**", "*.xml"],

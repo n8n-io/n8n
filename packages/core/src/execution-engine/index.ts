@@ -107,6 +107,7 @@ declare module 'n8n-workflow' {
 }
 
 export * from './active-workflow-triggers';
+export * from './leased-trigger-registry';
 export {
 	synthesizeBinaryFixture,
 	evalCanvasPng,

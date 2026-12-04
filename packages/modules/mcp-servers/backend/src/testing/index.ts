@@ -15,6 +15,8 @@ import {
 import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
+import { McpServerRequestMetricsService } from '../services/mcp-server-request-metrics.service';
+import { McpServersSettingsService } from '../services/mcp-servers-settings.service';
 
 export type McpServerFixture = {
 	id?: string;
@@ -154,4 +156,16 @@ export async function clearMcpServerTables(): Promise<void> {
 	await Container.get(McpServerBlockRepository).deleteAll();
 	await Container.get(McpServerToolRepository).deleteAll();
 	await Container.get(McpServerRepository).deleteAll();
+}
+
+/** Runs the startup step of the admin switch, as at a restart, and returns the resulting state. */
+export async function initMcpServersSettings(): Promise<boolean> {
+	const settings = Container.get(McpServersSettingsService);
+	await settings.init();
+	return settings.isEnabled();
+}
+
+/** The in-memory counter of the hourly request summary, so a test can watch what it records. */
+export function mcpServerRequestMetrics() {
+	return Container.get(McpServerRequestMetricsService);
 }

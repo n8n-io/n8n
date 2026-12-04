@@ -4,7 +4,8 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useProjectPolicyStore } from './project-policy.store';
-import type { InstancePolicy } from '../type-availability-policies.api';
+import { blockedByInstance } from '../__tests__/mocks';
+import type { InstancePolicy, ProjectPolicy } from '../type-availability-policies.api';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
 const mocks = vi.hoisted(() => ({
@@ -31,7 +32,14 @@ const DENY_SLACK: InstancePolicy<'node'>['rules'][number] = {
 const policy = (
 	version: number,
 	rules: Array<InstancePolicy<'node'>['rules'][number]> = [],
-): InstancePolicy<'node'> => ({ scopeId: 'scope-1', rules, defaultAction: 'allow', version });
+	warnings: ProjectPolicy<'node'>['warnings'] = [],
+): ProjectPolicy<'node'> => ({
+	scopeId: 'scope-1',
+	rules,
+	defaultAction: 'allow',
+	version,
+	warnings,
+});
 
 const slack = (
 	access: ProjectTypeAccess['access'],
@@ -42,6 +50,7 @@ const slack = (
 	scope,
 	matchedRuleId: null,
 	optInAvailable: false,
+	blockedAllow: false,
 });
 
 const accessResponse = (
@@ -139,6 +148,34 @@ describe('useProjectPolicyStore', () => {
 
 			expect(mocks.fetchProjectTypeUsage).not.toHaveBeenCalled();
 		});
+
+		it('reads again only the kinds whose usage did not load', async () => {
+			mocks.fetchProjectTypeUsage
+				.mockRejectedValueOnce(new Error('offline'))
+				.mockResolvedValue({ [SLACK]: SLACK_USAGE });
+			const store = openStore();
+			await store.loadUsage('node');
+			await store.loadUsage('credential');
+			mocks.fetchProjectTypeUsage.mockClear();
+
+			await store.loadMissingUsage(['node', 'credential']);
+
+			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledTimes(1);
+			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				'project-1',
+			);
+			expect(store.usageOf('node', SLACK)).toEqual(SLACK_USAGE);
+		});
+
+		it('reads no missing usage before a project is open', async () => {
+			const store = useProjectPolicyStore();
+
+			await store.loadMissingUsage(['node', 'credential']);
+
+			expect(mocks.fetchProjectTypeUsage).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('followsInstance', () => {
@@ -174,6 +211,74 @@ describe('useProjectPolicyStore', () => {
 			await store.setAccess('node', DENY_SLACK_CHANGE);
 
 			expect(store.followsInstance).toBe(false);
+		});
+	});
+
+	describe('blockedAllowRuleIds', () => {
+		const ALLOW_SLACK: InstancePolicy<'node'>['rules'][number] = {
+			id: 'allow-slack',
+			selector: { kind: 'name', value: SLACK },
+			action: 'allow',
+		};
+
+		it('lists the blocked allow rules of each kind, and no other warning', async () => {
+			mocks.fetchProjectPolicy.mockImplementation(
+				async (_context: unknown, _projectId: string, kind: string) =>
+					kind === 'node'
+						? policy(
+								2,
+								[ALLOW_SLACK],
+								[blockedByInstance('allow-slack'), { kind: 'notLoaded', ruleId: 'x' }],
+							)
+						: policy(1, [], [{ kind: 'shadowed', ruleId: 'y', shadowedByRuleId: 'z' }]),
+			);
+			const store = openStore();
+
+			await store.load(['node', 'credential']);
+
+			expect(store.blockedAllowRuleIds).toEqual({ node: ['allow-slack'], credential: [] });
+		});
+
+		it('keeps one entry for each rule when two rules share an id', async () => {
+			mocks.fetchProjectPolicy.mockResolvedValue(
+				policy(
+					2,
+					[ALLOW_SLACK, ALLOW_SLACK],
+					[blockedByInstance('allow-slack'), blockedByInstance('allow-slack')],
+				),
+			);
+			const store = openStore();
+
+			await store.load(['node']);
+
+			expect(store.blockedAllowRuleIds.node).toEqual(['allow-slack', 'allow-slack']);
+		});
+
+		it('follows the warnings that a save returns', async () => {
+			mocks.fetchProjectPolicy.mockResolvedValue(
+				policy(1, [ALLOW_SLACK], [blockedByInstance('allow-slack')]),
+			);
+			mocks.setProjectTypeAccess.mockResolvedValue(policy(2, [DENY_SLACK]));
+			const store = openStore();
+			await store.load(['node']);
+			expect(store.blockedAllowRuleIds.node).toEqual(['allow-slack']);
+
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(store.blockedAllowRuleIds.node).toEqual([]);
+		});
+
+		it('follows the warnings of the policy that a conflict loads again', async () => {
+			mocks.setProjectTypeAccess.mockRejectedValue(conflict());
+			mocks.fetchProjectPolicy
+				.mockResolvedValueOnce(policy(1))
+				.mockResolvedValue(policy(5, [ALLOW_SLACK], [blockedByInstance('allow-slack')]));
+			const store = openStore();
+			await store.load(['node']);
+
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(store.blockedAllowRuleIds.node).toEqual(['allow-slack']);
 		});
 	});
 

@@ -682,13 +682,16 @@ export class WorkflowRunner {
 			);
 		}
 
+		// On an error workflow run, the project is the one of the workflow that failed, not the owner.
+		const ownerProject = data.executionMode === 'error' ? undefined : data;
+
 		return await this.workflowPreExecute.run(
 			data.workflowData,
 			data.executionMode,
 			data.source,
 			this.resolvePinData(data),
-			// On an error workflow run, this is the project of the workflow that failed, not the owner.
-			data.executionMode === 'error' ? undefined : data.projectId,
+			ownerProject?.projectId,
+			ownerProject?.projectType,
 		);
 	}
 

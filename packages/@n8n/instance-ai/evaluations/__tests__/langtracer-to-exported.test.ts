@@ -463,6 +463,22 @@ describe('the agent runtime contract on push', () => {
 		expect(unsupportedPushReason(input, { synthetic: true })).toBeNull();
 	});
 
+	it("carries a scenario's approval policy into the create body", () => {
+		const body = diskCaseToLangTracerCreate(
+			diskCase({
+				executionScenarios: [
+					{ ...scenario, expectations: ['Asks first'], approvals: { deny: ['delete_card'] } },
+				],
+			}),
+			'agent-case',
+			opts,
+		);
+
+		expect(body.scenarios).toEqual([
+			expect.objectContaining({ approvals: { deny: ['delete_card'] } }),
+		]);
+	});
+
 	it('refuses seed rows unless the push is synthetic', () => {
 		expect(unsupportedPushReason(diskCase({ seed: rowsSeed }), { synthetic: false })).toContain(
 			'synthetic',

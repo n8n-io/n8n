@@ -2409,16 +2409,32 @@ describe('pre-persist context establishment', () => {
 		expect(addSpy).not.toHaveBeenCalled();
 	});
 
-	it('passes the project id of the run to preExecute', async () => {
+	it('passes the project id and type of the run to preExecute', async () => {
 		const workflowPreExecute = Container.get(WorkflowPreExecute);
 		gateSpy = vi.spyOn(workflowPreExecute, 'run').mockRejectedValue(new Error('blocked'));
 
 		const data = buildRunData(buildExecutionDataWithHeader());
 		data.projectId = 'project-1';
+		data.projectType = 'personal';
 
 		await expect(runner.run(data)).rejects.toThrow('blocked');
 
 		expect(gateSpy.mock.calls[0][4]).toBe('project-1');
+		expect(gateSpy.mock.calls[0][5]).toBe('personal');
+	});
+
+	it('passes no project id or type to preExecute on an error workflow run', async () => {
+		const workflowPreExecute = Container.get(WorkflowPreExecute);
+		gateSpy = vi.spyOn(workflowPreExecute, 'run').mockRejectedValue(new Error('blocked'));
+
+		const data = buildRunData(buildExecutionDataWithHeader(), 'error');
+		data.projectId = 'project-1';
+		data.projectType = 'personal';
+
+		await expect(runner.run(data)).rejects.toThrow('blocked');
+
+		expect(gateSpy.mock.calls[0][4]).toBeUndefined();
+		expect(gateSpy.mock.calls[0][5]).toBeUndefined();
 	});
 
 	it('does not run preExecute when credential authorization fails', async () => {

@@ -4,13 +4,13 @@ import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
 
 import { toTypeAccessSnapshot, usePolicyAccessState } from '../policy-access/policyAccessState';
-import { useTypeUsage } from '../policy-access/useTypeUsage';
+import { loadMissingUsage as loadMissing, useTypeUsage } from '../policy-access/useTypeUsage';
 import {
 	fetchProjectAccess,
 	fetchProjectPolicy,
 	fetchProjectTypeUsage,
 	setProjectTypeAccess,
-	type InstancePolicy,
+	type ProjectPolicy,
 } from '../type-availability-policies.api';
 import {
 	POLICY_KINDS,
@@ -41,7 +41,7 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 	}
 
 	// The project source: the calls of one project. The state itself does not know the scope.
-	const state = usePolicyAccessState<InstancePolicy<RestrictedTypeKind>, ProjectTypeAccess>({
+	const state = usePolicyAccessState<ProjectPolicy<RestrictedTypeKind>, ProjectTypeAccess>({
 		readPolicy: async (kind) =>
 			await fetchProjectPolicy(rootStore.restApiContext, currentProjectId(), kind),
 		readAccess: async (kind) => {
@@ -83,6 +83,10 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 		await usage.value?.[kind].load();
 	}
 
+	async function loadMissingUsage(kinds: readonly RestrictedTypeKind[]): Promise<void> {
+		if (usage.value) await loadMissing(usage.value, kinds);
+	}
+
 	/** `null` until the counts load, or when they do not load. */
 	const usageOf = (kind: RestrictedTypeKind, typeName: string) =>
 		usage.value?.[kind].usageOf(typeName) ?? null;
@@ -101,6 +105,18 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 		POLICY_KINDS.every((kind) => state.policies[kind]?.rules.length === 0),
 	);
 
+	/**
+	 * The ids of the project `allow` rules that cannot apply because the instance restricts what they
+	 * allow, one entry per rule: rules of two attached documents can share an id.
+	 */
+	const blockedAllowRuleIds = computed(() => {
+		const idsOf = (kind: RestrictedTypeKind) =>
+			(state.policies[kind]?.warnings ?? []).flatMap((warning) =>
+				warning.kind === 'blockedByInstance' ? [warning.ruleId] : [],
+			);
+		return { node: idsOf('node'), credential: idsOf('credential') };
+	});
+
 	return {
 		policies: state.policies,
 		loadStates: state.loadStates,
@@ -111,8 +127,12 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 		loadAccess: state.loadAccess,
 		setAccess: state.setAccess,
 		loadUsage,
+		loadMissingUsage,
 		usageOf,
+		pendingAccess: state.pendingAccess,
+		isCurrent: state.isCurrent,
 		open,
 		followsInstance,
+		blockedAllowRuleIds,
 	};
 });

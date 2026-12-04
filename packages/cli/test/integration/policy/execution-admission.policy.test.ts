@@ -305,6 +305,7 @@ describe('trigger', () => {
 			{
 				artifact: { kind: 'workflow', id: workflow.id, name: 'Trigger allowed' },
 				projectId: sharing.projectId,
+				projectType: 'personal',
 				mode: 'trigger',
 				source: null,
 				engine: 'v1',
@@ -667,7 +668,11 @@ describe('sub-workflow', () => {
 		const parentExecution = await waitForStatus({ id: parentExecutionId }, ['error', 'success']);
 
 		expect(parentExecution.status).toBe('error');
-		expect(contextFor(child.id)).toMatchObject({ projectId: childProject.id, mode: 'integrated' });
+		expect(contextFor(child.id)).toMatchObject({
+			projectId: childProject.id,
+			projectType: 'team',
+			mode: 'integrated',
+		});
 		expect(await executionRepository.countBy({ workflowId: child.id })).toBe(0);
 		expect((await claimAllLedgerRows()).filter((row) => row.entityId === child.id)).toEqual([]);
 		// The hook ran for the parent only.
@@ -724,7 +729,10 @@ describe('error workflow', () => {
 			failedProject,
 		);
 
-		expect(contextFor(errorWorkflow.id)?.projectId).toBe(errorSharing.projectId);
+		expect(contextFor(errorWorkflow.id)).toMatchObject({
+			projectId: errorSharing.projectId,
+			projectType: 'personal',
+		});
 		expect(errorSharing.projectId).not.toBe(failedProject.id);
 	});
 });
