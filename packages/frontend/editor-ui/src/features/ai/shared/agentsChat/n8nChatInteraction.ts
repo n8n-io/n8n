@@ -1,4 +1,5 @@
 import {
+	jsonRenderSpecToRichCard,
 	richCardComponentSchema,
 	richMessageSchema,
 	WORKFLOW_WAIT_SUSPEND_TYPE,
@@ -68,6 +69,11 @@ export function parseIntegrationActionCard(input: unknown): N8nChatInteractionIn
 	const parsed = actionToolInputSchema.safeParse(input);
 	if (!parsed.success) return undefined;
 	const { message } = parsed.data.input;
+	if (message.spec) {
+		// A spec the card cannot express (a chart) falls back to the message text.
+		const converted = jsonRenderSpecToRichCard(message.spec);
+		return converted.ok ? { text: message.text, card: converted.card } : undefined;
+	}
 	if (!message.card) return undefined;
 	return { text: message.text, card: message.card };
 }

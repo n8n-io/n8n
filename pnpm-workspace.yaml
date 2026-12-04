@@ -107,6 +107,8 @@ catalog:
   '@iconify-json/mdi': ^1.1.63
   '@iconify/json': ^2.2.488
   '@joplin/turndown-plugin-gfm': 1.0.64
+  '@json-render/chat': 0.23.2
+  '@json-render/core': 0.23.2
   '@langchain/anthropic': 1.5.6
   '@langchain/community': 1.1.27
   '@langchain/core': 1.2.8

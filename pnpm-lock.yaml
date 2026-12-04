@@ -305,6 +305,12 @@ catalogs:
     '@joplin/turndown-plugin-gfm':
       specifier: 1.0.64
       version: 1.0.64
+    '@json-render/chat':
+      specifier: 0.23.2
+      version: 0.23.2
+    '@json-render/core':
+      specifier: 0.23.2
+      version: 0.23.2
     '@langchain/anthropic':
       specifier: 1.5.6
       version: 1.5.6
@@ -5190,6 +5196,12 @@ importers:
       '@joplin/turndown-plugin-gfm':
         specifier: 'catalog:'
         version: 1.0.64
+      '@json-render/chat':
+        specifier: 'catalog:'
+        version: 0.23.2(chat@4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76))(zod@3.25.76)
+      '@json-render/core':
+        specifier: 'catalog:'
+        version: 0.23.2(zod@3.25.76)
       '@langchain/core':
         specifier: 'catalog:'
         version: 1.2.8(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.221.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(openai@6.46.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.76))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
@@ -13525,6 +13537,17 @@ packages:
     engines: {node: '>= 10.16.0'}
     peerDependencies:
       jsep: ^0.4.0||^1.0.0
+
+  '@json-render/chat@0.23.2':
+    resolution: {integrity: sha512-a7nIr/Ac6kSjj4epjkuxoytEMu6pLsyYHG5Wm2tOjk61A7c93gnC/l/fX6bLcgyw7DmqFugtaaaKpcynM8taHg==}
+    peerDependencies:
+      chat: ^4.43.0
+      zod: 3.25.76
+
+  '@json-render/core@0.23.2':
+    resolution: {integrity: sha512-2BRXjS2uWLLmlPnlw9kvtCYJFSmnYqBhUyqf6dx7MheKhedGoz80rf4s0XTdGDVue2MLwnFqpcamcEnHi1HLeQ==}
+    peerDependencies:
+      zod: 3.25.76
 
   '@kafkajs/confluent-schema-registry@3.8.0':
     resolution: {integrity: sha512-33iCTcNofWznLAy9YcfPmUVoArTzRHUOl+s79Br3+rRvwtNqRueIRBrPwGuA4tYA24VHux77qekSy0yNTHVoeA==}
@@ -32232,6 +32255,16 @@ snapshots:
   '@jsep-plugin/regex@1.0.4(jsep@1.4.0)':
     dependencies:
       jsep: 1.4.0
+
+  '@json-render/chat@0.23.2(chat@4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76))(zod@3.25.76)':
+    dependencies:
+      '@json-render/core': 0.23.2(zod@3.25.76)
+      chat: 4.39.0(ai@7.0.150(zod@3.25.76))(supports-color@8.1.1)(zod@3.25.76)
+      zod: 3.25.76
+
+  '@json-render/core@0.23.2(zod@3.25.76)':
+    dependencies:
+      zod: 3.25.76
 
   '@kafkajs/confluent-schema-registry@3.8.0':
     dependencies:

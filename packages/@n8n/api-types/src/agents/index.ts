@@ -27,6 +27,8 @@ export * from './model-id';
 export * from './model-providers';
 export * from './provider-capabilities';
 export * from './reasoning';
+export * from './json-render-spec.schema';
+export * from './json-render-to-rich-card';
 export * from './rich-card.schema';
 export * from './sub-agent.schema';
 export * from './types';

@@ -53,6 +53,52 @@ describe('parseIntegrationActionCard', () => {
 		expect(parseIntegrationActionCard(sendDm)?.card.components).toHaveLength(1);
 	});
 
+	it('renders a json-render spec through the card contract', () => {
+		const respond = {
+			action: 'respond',
+			input: {
+				message: {
+					spec: {
+						root: 'card',
+						elements: {
+							card: { type: 'Card', props: { title: 'Flags' }, children: ['table'] },
+							table: {
+								type: 'Table',
+								props: { headers: ['Flag', 'Rollout'], rows: [['agent_cards', '10%']] },
+								children: [],
+							},
+						},
+					},
+				},
+			},
+		};
+
+		expect(parseIntegrationActionCard(respond)?.card).toEqual({
+			title: 'Flags',
+			components: [{ type: 'table', headers: ['Flag', 'Rollout'], rows: [['agent_cards', '10%']] }],
+		});
+	});
+
+	it('falls back to the message text when a spec uses a chart', () => {
+		const respond = {
+			action: 'respond',
+			input: {
+				message: {
+					text: 'Runs per day',
+					spec: {
+						root: 'card',
+						elements: {
+							card: { type: 'Card', children: ['chart'] },
+							chart: { type: 'Chart', props: {} },
+						},
+					},
+				},
+			},
+		};
+
+		expect(parseIntegrationActionCard(respond)).toBeUndefined();
+	});
+
 	it('rejects batch inputs and card-less actions', () => {
 		expect(
 			parseIntegrationActionCard({ actions: [{ action: 'respond', input: { message: {} } }] }),

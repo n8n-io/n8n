@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { jsonRenderSpecSchema } from './json-render-spec.schema';
+
 /**
  * Single source of truth for the rich-card contract spoken by every
  * integration action tool (`slack_action`, `telegram_action`, `chat_action`,
@@ -148,12 +150,24 @@ export const richMessageSchema = z
 				'Message text in standard Markdown. The integration converts it to the platform format. With a card, it is the fallback or summary.',
 			),
 		card: richCardSchema.optional(),
+		spec: jsonRenderSpecSchema
+			.optional()
+			.describe(
+				'A json-render spec, as an alternative to card. Use it for tables, fields and charts. Do not set card and spec together.',
+			),
 	})
 	.strict()
-	.refine((message) => message.text !== undefined || message.card !== undefined, {
-		message: 'Provide message.text or message.card.',
+	.refine(
+		(message) =>
+			message.text !== undefined || message.card !== undefined || message.spec !== undefined,
+		{ message: 'Provide message.text, message.card or message.spec.' },
+	)
+	.refine((message) => message.card === undefined || message.spec === undefined, {
+		message: 'Provide message.card or message.spec, not both.',
 	})
-	.describe('Generic message payload. Use message.text plus optional message.card only.');
+	.describe(
+		'Generic message payload. Use message.text plus an optional message.card or message.spec.',
+	);
 
 export type RichCardComponent = z.infer<typeof richCardComponentSchema>;
 export type RichCardButton = z.infer<typeof richCardButtonSchema>;

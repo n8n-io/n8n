@@ -1,4 +1,4 @@
-import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
+import { N8N_CHAT_INTEGRATION_TYPE, jsonRenderSpecToRichCard } from '@n8n/api-types';
 import type { AgentToolOutputFile, RichCardComponentType } from '@n8n/api-types';
 import { PersonRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -80,7 +80,7 @@ export class N8nChatIntegration extends AgentChatIntegration {
 	readonly fileUploadLimits = { maxFiles: 10, maxFileBytes: Number.MAX_SAFE_INTEGER };
 
 	readonly actionToolGuidance = [
-		'This is the built-in n8n chat: your normal assistant reply already reaches the user. NEVER call respond with only message.text — write that text directly in your reply instead. Call this tool only with message.card, to render a rich card or collect structured input, or with fileIds, to show files with your reply.',
+		'This is the built-in n8n chat: your normal assistant reply already reaches the user. NEVER call respond with only message.text — write that text directly in your reply instead. Call this tool only with message.card or message.spec, to render a rich card or collect structured input, or with fileIds, to show files with your reply.',
 		'To send files, call respond with fileIds and a short message.text. The files show on your reply. Write your reply as the message for the files, and do not mention fileIds.',
 	];
 
@@ -114,17 +114,27 @@ export class N8nChatIntegration extends AgentChatIntegration {
 		// normal reply IS this channel) — returning ok would trick the model
 		// into believing the text reached the user. Fail with a self-correcting
 		// message instead.
-		if (!parsed.data.message.card && files.length > 0) {
+		const { card, spec } = parsed.data.message;
+		if (!card && !spec && files.length > 0) {
 			return {
 				ok: true,
 				files,
 				note: 'The files show with your reply. Write your reply as the message for the files, and do not mention fileIds.',
 			};
 		}
-		if (!parsed.data.message.card) {
+		if (!card && !spec) {
 			return integrationError(
 				INTEGRATION_ERROR_CODES.ACTION_FAILED,
-				'Plain text is not delivered through this tool in the n8n chat — your normal assistant reply already reaches the user, so write the text directly in your reply. Call this tool only with message.card to render a rich card.',
+				'Plain text is not delivered through this tool in the n8n chat — your normal assistant reply already reaches the user, so write the text directly in your reply. Call this tool only with message.card or message.spec to render a rich card.',
+			);
+		}
+		// The chat UI renders a spec through the same card renderer, so a spec that
+		// the card cannot express (a chart) fails here with issues the model can act on.
+		const converted = spec ? jsonRenderSpecToRichCard(spec) : undefined;
+		if (converted && !converted.ok) {
+			return integrationError(
+				INTEGRATION_ERROR_CODES.ACTION_FAILED,
+				`The spec cannot render in the n8n chat: ${converted.issues.join(' ')} Fix the spec, or use message.card.`,
 			);
 		}
 		if (!params.currentMessageContext) {
