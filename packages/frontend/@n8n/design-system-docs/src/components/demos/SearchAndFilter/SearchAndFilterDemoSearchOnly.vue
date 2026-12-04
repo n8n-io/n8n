@@ -43,20 +43,20 @@ function fetchUsers(query: string): Promise<User[]> {
 }
 
 /** Loads the results for the current query. A late response from an older request is ignored. */
-async function load() {
-	const requestGeneration = ++generation;
+async function load(query: string, requestGeneration: number) {
 	loading.value = true;
 
-	const response = await fetchUsers(search.value);
+	const response = await fetchUsers(query);
 
 	if (requestGeneration !== generation) return;
 	results.value = response;
 	loading.value = false;
 }
 
-watch(search, function onSearchChange() {
+watch(search, function onSearchChange(query) {
+	const requestGeneration = ++generation;
 	clearTimeout(searchTimer);
-	searchTimer = setTimeout(load, SEARCH_DEBOUNCE_MS);
+	searchTimer = setTimeout(load, SEARCH_DEBOUNCE_MS, query, requestGeneration);
 });
 
 onBeforeUnmount(function cleanUp() {

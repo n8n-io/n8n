@@ -10,10 +10,6 @@ const rows = [
 	{ label: 'Output', value: '238' },
 	{ label: 'Total', value: '1,774' },
 ];
-
-function toggle() {
-	isOpen.value = !isOpen.value;
-}
 </script>
 
 <template>
@@ -34,7 +30,7 @@ function toggle() {
 				icon-size="xsmall"
 				:class="$style.trigger"
 				aria-label="1,774 tokens in this turn"
-				@click.stop="toggle"
+				@click.stop="isOpen = true"
 			>
 				1.8K
 			</N8nButton>

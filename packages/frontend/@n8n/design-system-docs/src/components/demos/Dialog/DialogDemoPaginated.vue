@@ -22,7 +22,7 @@ const title = computed(() => selected.value ?? 'Add channel');
 
 /** Returns to the first page each time the dialog opens. */
 watch(open, (isOpen) => {
-	if (isOpen) selected.value = null;
+	if (isOpen) goBack();
 });
 
 /** Goes back to the list page. */

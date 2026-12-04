@@ -58,9 +58,8 @@ for that.
 
 ### Disabled with reason
 
-When the user cannot change a setting, for example because of the license or
-the environment, put the disabled switch in a tooltip. The tooltip tells the
-user why the switch is locked.
+When the user cannot change a setting, put the reason next to the disabled
+switch. Use `aria-describedby` to link the switch to the text.
 
 <CodeExample code="SwitchDemoDisabled">
   <SwitchDemoDisabled client:only="vue" />
@@ -95,7 +94,7 @@ A change updates the node parameter immediately.
 - **Use** a switch only when the change applies immediately. Use a checkbox for
   choices that the user submits with a form.
 - **Use** `size="large"` on settings pages and `size="small"` in parameter panels.
-- **Consider** a tooltip to tell the user why a switch is disabled.
+- **Use** visible text to explain why a switch is disabled.
 
 ## API reference
 

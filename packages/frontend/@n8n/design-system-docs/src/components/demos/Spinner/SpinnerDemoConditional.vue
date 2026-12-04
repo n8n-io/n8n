@@ -1,18 +1,19 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { onBeforeUnmount, ref } from 'vue';
 import { N8nButton, N8nIcon, N8nSpinner, N8nText } from '@n8n/design-system';
 
-const isRunning = ref(false);
+const status = ref<'Idle' | 'Running' | 'Succeeded'>('Idle');
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 /** Starts a fake execution that completes after two seconds. */
 function runExecution() {
-	isRunning.value = true;
-	clearTimeout(timer);
+	status.value = 'Running';
 	timer = setTimeout(function complete() {
-		isRunning.value = false;
+		status.value = 'Succeeded';
 	}, 2000);
 }
+
+onBeforeUnmount(() => clearTimeout(timer));
 </script>
 
 <template>
@@ -20,13 +21,18 @@ function runExecution() {
 		<N8nButton
 			variant="outline"
 			label="Execute workflow"
-			:disabled="isRunning"
+			:disabled="status === 'Running'"
 			@click="runExecution"
 		/>
-		<span :class="$style.status">
-			<N8nSpinner v-if="isRunning" size="small" />
-			<N8nIcon v-else icon="circle-check" size="small" color="success" />
-			<N8nText size="small">{{ isRunning ? 'Running' : 'Succeeded' }}</N8nText>
+		<span :class="$style.status" role="status">
+			<N8nSpinner v-if="status === 'Running'" size="small" aria-hidden="true" />
+			<N8nIcon
+				v-else-if="status === 'Succeeded'"
+				icon="circle-check"
+				size="small"
+				color="success"
+			/>
+			<N8nText v-if="status !== 'Idle'" size="small">{{ status }}</N8nText>
 		</span>
 	</div>
 </template>

@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { N8nButton, N8nIconPicker, N8nInput, type IconOrEmoji } from '@n8n/design-system';
 
 interface Prompt {
+	id: number;
 	icon?: IconOrEmoji;
 	text: string;
 }
@@ -10,14 +11,11 @@ interface Prompt {
 const DEFAULT_PROMPT_ICON: IconOrEmoji = { type: 'icon', value: 'message-circle' };
 
 const prompts = ref<Prompt[]>([
-	{ icon: { type: 'emoji', value: '📊' }, text: "Summarize last week's failed executions" },
-	{ text: 'Draft a reply to the latest support ticket' },
+	{ id: 1, icon: { type: 'emoji', value: '📊' }, text: "Summarize last week's failed executions" },
+	{ id: 2, text: 'Draft a reply to the latest support ticket' },
 ]);
 
-/** Store the full icon object for one prompt row. */
-function updateIcon(index: number, value: IconOrEmoji | undefined) {
-	prompts.value[index].icon = value;
-}
+let nextId = 3;
 
 /** Remove one prompt row. */
 function removePrompt(index: number) {
@@ -26,17 +24,17 @@ function removePrompt(index: number) {
 
 /** Add an empty prompt row. */
 function addPrompt() {
-	prompts.value.push({ text: '' });
+	prompts.value.push({ id: nextId++, text: '' });
 }
 </script>
 
 <template>
 	<div :class="$style.container">
-		<div v-for="(prompt, index) in prompts" :key="index" :class="$style.row">
+		<div v-for="(prompt, index) in prompts" :key="prompt.id" :class="$style.row">
 			<N8nIconPicker
 				:model-value="prompt.icon ?? DEFAULT_PROMPT_ICON"
 				button-tooltip="Select a prompt icon"
-				@update:model-value="updateIcon(index, $event)"
+				@update:model-value="prompt.icon = $event"
 			/>
 			<N8nInput
 				v-model="prompt.text"

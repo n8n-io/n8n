@@ -21,7 +21,7 @@ function openWorkflow(name: string) {
 			@keydown.space.prevent="openWorkflow('Daily sales report')"
 		>
 			<template #header>
-				<N8nText tag="h3" bold>Daily sales report</N8nText>
+				<N8nText bold>Daily sales report</N8nText>
 			</template>
 			<N8nText size="small" color="text-light">Last updated 3 weeks ago</N8nText>
 		</N8nCard>

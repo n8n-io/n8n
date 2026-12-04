@@ -32,7 +32,7 @@ const describedBy = computed(function getDescribedBy() {
 			/>
 		</N8nInputLabel>
 		<N8nText id="example-password-requirements" size="small" color="text-light">
-			8 to 64 characters, with at least one number and one uppercase letter.
+			Use no more than {{ MAX_LENGTH }} characters.
 		</N8nText>
 		<N8nText v-if="isTooLong" id="example-password-too-long" size="small" color="danger">
 			The password is too long.

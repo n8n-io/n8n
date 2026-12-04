@@ -78,24 +78,47 @@ const items: ContextMenuNode[] = [
 		children: [{ type: 'item', id: 'delete', label: 'Delete', shortcut: { keys: ['Del'] } }],
 	},
 ];
+
+function openMenu(event: MouseEvent) {
+	const trigger = event.currentTarget;
+	if (!(trigger instanceof HTMLElement)) return;
+
+	const { left, top, width, height } = trigger.getBoundingClientRect();
+	trigger.dispatchEvent(
+		new MouseEvent('contextmenu', {
+			bubbles: true,
+			cancelable: true,
+			clientX: left + width / 2,
+			clientY: top + height / 2,
+		}),
+	);
+}
 </script>
 
 <template>
 	<div :class="$style.canvas">
 		<N8nContextMenu id="context-menu-example-canvas-node" :items="items">
 			<template #trigger>
-				<div :class="$style.node" tabindex="0" aria-label="If node">
-					<div :class="$style.box">
+				<!-- The native button keeps the canvas node's icon-above-label layout. -->
+				<button
+					type="button"
+					:class="$style.node"
+					aria-label="If node"
+					aria-haspopup="menu"
+					@click="openMenu"
+				>
+					<span :class="$style.box">
 						<N8nIcon icon="split" :size="32" />
-					</div>
+					</span>
 					<span :class="$style.label">If</span>
-				</div>
+				</button>
 			</template>
 		</N8nContextMenu>
 	</div>
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/focus';
 @use '@n8n/design-system/css/mixins/mixins';
 
 .canvas {
@@ -114,15 +137,15 @@ const items: ContextMenuNode[] = [
 	flex-direction: column;
 	align-items: center;
 	gap: var(--spacing--3xs);
+	padding: 0;
+	border: 0;
 	border-radius: var(--radius--lg);
+	background: transparent;
+	cursor: pointer;
 }
 
 .node:focus-visible {
-	outline: none;
-}
-
-.node:focus-visible .box {
-	border-color: var(--canvas--color--selected);
+	@include focus.focus-ring-offset;
 }
 
 .box {

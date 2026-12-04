@@ -20,7 +20,7 @@ const saveProduction = ref(false);
 			</N8nSettingsRow>
 			<N8nSettingsRow
 				title="Save production executions"
-				description="Keep data from executions that triggers start."
+				description="Keep data from executions that production triggers start."
 			>
 				<template #action>
 					<N8nSwitch2

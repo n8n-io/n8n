@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nIconButton, N8nPopover } from '@n8n/design-system';
+import { N8nIconButton, N8nPopover, N8nText } from '@n8n/design-system';
 
 const open = ref(false);
 const selected = ref(1);
@@ -50,7 +50,9 @@ function changeColor(color: number) {
 				</template>
 			</N8nPopover>
 		</div>
-		<p :class="$style.text">Add API keys to the credentials before you run this workflow.</p>
+		<N8nText tag="p" step="sm" color="text-base" :class="$style.text">
+			Add API keys to the credentials before you run this workflow.
+		</N8nText>
 	</div>
 </template>
 
@@ -68,8 +70,6 @@ function changeColor(color: number) {
 
 .text {
 	margin: 0;
-	font-size: var(--font-size--sm);
-	color: var(--text-color);
 }
 
 .colors {

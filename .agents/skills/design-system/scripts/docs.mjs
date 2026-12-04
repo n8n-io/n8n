@@ -48,6 +48,7 @@ function runLocal(localDocs, args) {
 	const result = spawnSync('pnpm', ['--silent', '--dir', localDocs, 'run', 'docs:md', ...args], {
 		stdio: 'inherit',
 	});
+	if (result.error) console.error(`Could not run pnpm: ${result.error.message}`);
 	process.exit(result.status ?? 1);
 }
 

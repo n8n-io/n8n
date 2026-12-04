@@ -8,10 +8,19 @@ const vertical = ref('json');
 
 <template>
 	<div :class="$style.stack">
-		<N8nRadioGroup v-model="horizontal" orientation="horizontal" aria-label="Output format">
+		<N8nRadioGroup
+			v-model="horizontal"
+			orientation="horizontal"
+			aria-label="Output format, horizontal"
+		>
 			<N8nRadioGroupItem id="radio-orientation-h-json" value="json" label="JSON" />
 			<N8nRadioGroupItem id="radio-orientation-h-csv" value="csv" label="CSV" />
 			<N8nRadioGroupItem id="radio-orientation-h-xml" value="xml" label="XML" />
+		</N8nRadioGroup>
+		<N8nRadioGroup v-model="vertical" orientation="vertical" aria-label="Output format, vertical">
+			<N8nRadioGroupItem id="radio-orientation-v-json" value="json" label="JSON" />
+			<N8nRadioGroupItem id="radio-orientation-v-csv" value="csv" label="CSV" />
+			<N8nRadioGroupItem id="radio-orientation-v-xml" value="xml" label="XML" />
 		</N8nRadioGroup>
 	</div>
 </template>

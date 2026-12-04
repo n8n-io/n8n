@@ -25,7 +25,13 @@ function contactAdmin() {
 			<div :class="$style.services">
 				<N8nText size="small" color="text-light">Zero setup access to:</N8nText>
 				<div :class="$style.grid" role="list">
-					<N8nTag v-for="service in services" :key="service" :text="service" role="listitem" />
+					<N8nTag
+						v-for="service in services"
+						:key="service"
+						:text="service"
+						:clickable="false"
+						role="listitem"
+					/>
 				</div>
 			</div>
 		</N8nAlertDialog>

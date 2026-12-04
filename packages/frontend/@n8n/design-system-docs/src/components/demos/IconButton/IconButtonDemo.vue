@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { N8nIconButton, N8nTooltip } from '@n8n/design-system';
+import { N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
 import { ref } from 'vue';
 
-const lastAction = ref('Choose an action.');
+const lastAction = ref('');
 </script>
 
 <template>
@@ -29,10 +29,11 @@ const lastAction = ref('Choose an action.');
 					icon="ellipsis"
 					variant="ghost"
 					aria-label="More actions"
-					@click="lastAction = 'More actions selected. In a product, open an action menu here.'"
+					@click="lastAction = 'More actions selected.'"
 				/>
 			</N8nTooltip>
 		</div>
+		<N8nText role="status" size="small" color="text-light">{{ lastAction }}</N8nText>
 	</div>
 </template>
 

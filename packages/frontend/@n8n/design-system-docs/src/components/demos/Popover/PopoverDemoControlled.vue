@@ -12,7 +12,7 @@ const user = {
 	localTime: '3:30 PM',
 };
 
-/** Runs a profile action, then closes the popover. */
+/** Closes the demo popover in place of running a profile action. */
 function runAction(close: () => void) {
 	close();
 }
@@ -33,7 +33,7 @@ function runAction(close: () => void) {
 					<div :class="$style.details">
 						<div :class="$style.name">
 							<N8nText bold>{{ user.firstName }} {{ user.lastName }}</N8nText>
-							<span :class="$style.status" aria-label="Online" />
+							<span :class="$style.status" role="img" aria-label="Online" />
 						</div>
 						<N8nText size="small">{{ user.title }}</N8nText>
 						<N8nText size="small" color="text-light">{{ user.pronouns }}</N8nText>

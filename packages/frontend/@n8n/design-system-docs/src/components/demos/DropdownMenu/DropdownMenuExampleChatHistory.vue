@@ -97,6 +97,9 @@ function onSearch(value: string) {
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/mixins';
+@use '@n8n/design-system/css/mixins/utils';
+
 /** Cancel the right and bottom padding of the demo container so the dock reaches its edges. */
 .frame {
 	flex: 1;
@@ -107,7 +110,7 @@ function onSearch(value: string) {
 	margin-bottom: calc(var(--spacing--xl) * -1);
 	padding-right: var(--spacing--xl);
 	overflow: hidden;
-	mask-image: linear-gradient(to bottom, #000 60%, transparent);
+	@include mixins.scroll-mask(bottom, 40%);
 }
 
 .dock {
@@ -150,9 +153,7 @@ function onSearch(value: string) {
 
 .label {
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	@include utils.utils-ellipsis;
 }
 
 .actions {
