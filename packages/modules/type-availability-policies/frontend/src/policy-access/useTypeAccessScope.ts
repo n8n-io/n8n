@@ -4,12 +4,12 @@ import type { TypeAccessScope } from './typeAccessScope';
 import type { TypeAccessRow } from './typeAccessTable.types';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
 import type { PendingTypeAccess } from './usePendingTypeAccess';
-import type { RestrictedTypeKind } from '../type-availability-policies.constants';
+import type { RestrictedTypeKind, TypeAccessSetBy } from '../type-availability-policies.constants';
 
 /** The rows and the change flow of one kind, as a tab of a policy page uses them. */
 type KindAccess = {
 	// A dialog reads a few types, so it does not build the rows of the whole kind.
-	rowOf: (name: string) => TypeAccessRow | undefined;
+	rowOf: (name: string) => (TypeAccessRow & { setBy?: TypeAccessSetBy }) | undefined;
 	changeAccess: (name: string, access: PolicyAction, label: string) => Promise<void>;
 };
 
@@ -31,13 +31,15 @@ export function useTypeAccessScope(
 ): TypeAccessScope {
 	const { manageableKinds } = usePolicyAdminAccess();
 	const rowOf = (kind: RestrictedTypeKind, name: string) => accessByKind[kind].rowOf(name);
+	// An old lock can be lifted since.
+	const shownRowOf = (kind: RestrictedTypeKind, name: string) =>
+		state.isCurrent(kind) || state.pendingAccess[kind].pending.has(name)
+			? rowOf(kind, name)
+			: undefined;
 
 	return {
-		// An old lock can be lifted since.
-		accessOf: (kind, name) =>
-			state.isCurrent(kind) || state.pendingAccess[kind].pending.has(name)
-				? rowOf(kind, name)?.access
-				: undefined,
+		accessOf: (kind, name) => shownRowOf(kind, name)?.access,
+		setByOf: (kind, name) => shownRowOf(kind, name)?.setBy,
 		isLocked: (kind, name) => state.isCurrent(kind) && rowOf(kind, name)?.editable === false,
 		isChecking: (kind, name) => rowOf(kind, name)?.checking ?? false,
 		canManage: (kind) => manageableKinds.value.includes(kind),

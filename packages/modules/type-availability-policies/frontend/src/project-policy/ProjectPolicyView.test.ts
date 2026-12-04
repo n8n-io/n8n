@@ -1168,6 +1168,26 @@ describe('ProjectPolicyView', () => {
 			);
 		});
 
+		it('shows who sets the access of the type and of its related types', async () => {
+			const view = openDialog({ tab: 'node', details: SLACK });
+			const setBy = (item: HTMLElement) =>
+				within(item).getByTestId('type-access-item-set-by').textContent?.trim();
+
+			const slack = await dialogItem('Slack');
+			await waitFor(() => expect(setBy(slack.item)).toBe('Instance'));
+			await view.findByRole('dialog');
+			await fireEvent.mouseDown(
+				await screen.findByRole('tab', { name: /^Related nodes and credentials/ }),
+			);
+
+			expect(setBy((await dialogItem('Telegram')).item)).toBe('Locked by instance');
+			const trigger = await dialogItem('Slack Trigger');
+			await userEvent.click(trigger.select);
+			await waitFor(async () =>
+				expect(setBy((await dialogItem('Slack Trigger')).item)).toBe('This project'),
+			);
+		});
+
 		it('locks a related type that the instance restricts', async () => {
 			const view = openDialog({ tab: 'node', details: SLACK });
 			await view.findByRole('dialog');
@@ -1289,6 +1309,9 @@ describe('ProjectPolicyView', () => {
 			const telegram = await dialogItem('Telegram');
 			expect(telegram.select).not.toHaveAttribute('data-value');
 			expect(telegram.select).toBeEnabled();
+			expect(
+				within(telegram.item).queryByTestId('type-access-item-set-by'),
+			).not.toBeInTheDocument();
 			expect((await dialogItem('Slack API')).select).not.toHaveAttribute('data-value');
 		});
 

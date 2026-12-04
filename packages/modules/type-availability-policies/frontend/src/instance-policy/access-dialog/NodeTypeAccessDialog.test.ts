@@ -255,6 +255,13 @@ describe('NodeTypeAccessDialog', () => {
 		await waitFor(() => expect(getByTestId('node-type-access-actions')).toBeInTheDocument());
 	});
 
+	it('does not show who sets the access on the instance policy', async () => {
+		const { getAllByTestId, queryAllByTestId } = await setup('n8n-nodes-base.notion');
+
+		await waitFor(() => expect(getAllByTestId('type-access-item').length).toBeGreaterThan(1));
+		expect(queryAllByTestId('type-access-item-set-by')).toHaveLength(0);
+	});
+
 	it('shows the actions with the allowed access of the node, and locks them', async () => {
 		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
 			kind === 'node' ? access(kind, { 'n8n-nodes-base.withActions': 'allow' }) : access(kind, {}),
