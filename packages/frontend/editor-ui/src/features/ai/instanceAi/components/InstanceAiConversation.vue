@@ -880,7 +880,6 @@ function isDirty(): boolean {
 function setPrefill(prefill: InstanceAiPrefillPayload) {
 	if (chatInputRef.value) {
 		pendingComposerDraft.value = null;
-		generatedComposerDraft.value = null;
 		clearPendingComposerDraft(thread.id);
 		chatInputRef.value.setPrefill(prefill);
 		return;
