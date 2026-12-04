@@ -81,7 +81,9 @@ export default defineConfig({
 				/^pages\/InstanceAiPage\.ts:InstanceAiPage: this\.page\.getByTestId\('tool-credential-picker-create'\)$/,
 				// Mention menus and their submenus use separate portals.
 				/^pages\/InstanceAiPage\.ts:InstanceAiPage: this\.page\.getByTestId\('instance-ai-mention-menu-content'\)$/,
-				/^pages\/InstanceAiPage\.ts:InstanceAiPage: this\.page\.getByRole\('menuitem', \{ name \}\)$/,
+				// The navigation panel lists chats as menu items too, so the match leaves it out.
+				/^pages\/InstanceAiPage\.ts:InstanceAiPage: this\.page\s*\.getByRole\('menuitem', \{ name \}\)\s*\.and\(this\.page\.locator\(':not\(\[data-app-navigation\] \*\)'\)\)$/,
+				/^pages\/InstanceAiPage\.ts:InstanceAiPage: this\.page\.locator\(':not\(\[data-app-navigation\] \*\)'\)$/,
 				// The preview NDV teleports to #app-modals, outside the chat and canvas.
 				/^pages\/InstanceAiPage\.ts:InstanceAiPage: this\.page\.getByRole\('dialog'\)\.getByTestId\('output-panel'\)$/,
 				// The fullscreen code editor dialog teleports outside the NDV.
@@ -97,10 +99,6 @@ export default defineConfig({
 				/^pages\/WorkflowSettingsModal\.ts:WorkflowSettingsModal: this\.page\.getByTestId\('workflow-settings-save-button'\)$/,
 				// The sharing select teleports its options to the body.
 				/^pages\/WorkflowSharingModal\.ts:WorkflowSharingModal: this\.page\.locator\('\.el-select-dropdown__item'\)\.filter\(\{ hasText: text \}\)$/,
-				// Dismiss the navigation menu with a click outside it.
-				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.locator\('body'\)\.click\(\)$/,
-				// This filter intersects with a menu item in the visible portal menu.
-				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.locator\('\[aria-haspopup="menu"\]'\)$/,
 				// Project tabs render in the main content header, outside the sidebar.
 				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.getByTestId\('project-tabs'\)\.getByRole\('tab', \{ name: 'Workflows' \}\)\.click\(\)$/,
 				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.getByTestId\('project-tabs'\)\.getByRole\('tab', \{ name: 'Credentials' \}\)\.click\(\)$/,

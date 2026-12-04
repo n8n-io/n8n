@@ -11,8 +11,8 @@ export class ProjectComposer {
 	 * @returns The project name and ID.
 	 */
 	async createProject(projectName?: string) {
-		await this.n8n.sideBar.universalAdd();
-		await this.n8n.sideBar.getProjectButtonInUniversalAdd().click();
+		await this.n8n.sideBar.openProjectsPanel();
+		await this.n8n.sideBar.getCreateProjectButton().click();
 		// Creation POSTs the project and routes to its settings page before the toast
 		// fires, so this is slower than a plain save.
 		await this.n8n.notifications.waitForNotificationAndClose('saved successfully', {
@@ -39,7 +39,9 @@ export class ProjectComposer {
 		credentialFieldName: string,
 		credentialValue: string,
 	) {
-		await this.n8n.sideBar.openNewCredentialDialogForProject(projectName);
+		await this.n8n.sideBar.openProject(projectName);
+		await this.n8n.sideBar.clickCredentialsLink();
+		await this.n8n.workflows.addResource.credential();
 		await this.n8n.credentials.createCredentialFromCredentialPicker(credentialType, {
 			[credentialFieldName]: credentialValue,
 		});

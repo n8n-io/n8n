@@ -48,7 +48,7 @@ test.describe(
 				n8n,
 			}) => {
 				const { projectName } = await n8n.projectComposer.createProject();
-				await n8n.sideBar.addWorkflowFromUniversalAdd(projectName);
+				await n8n.workflowComposer.addWorkflowToProject(projectName);
 				await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
 				await n8n.canvas.waitForSaveWorkflowCompleted();
 

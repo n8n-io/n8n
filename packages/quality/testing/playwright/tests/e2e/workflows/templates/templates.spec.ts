@@ -154,20 +154,33 @@ test.describe(
 	},
 	() => {
 		test.describe('For api.n8n.io', () => {
-			test('Opens website when clicking templates sidebar link', async ({
+			test('Opens website when clicking templates in the account menu', async ({
 				n8n,
 				setupRequirements,
 			}) => {
 				await setupRequirements(createTemplateHostRequirements());
 				await n8n.navigate.toWorkflows();
 
-				const templatesLink = n8n.sideBar.getTemplatesLink();
-				await expect(templatesLink).toBeVisible();
+				// The menu item opens the website in a new tab. Record the URL instead of loading it.
+				await n8n.page.evaluate(() => {
+					const openedUrls: string[] = [];
+					Object.assign(window, { openedUrls });
+					window.open = (url?: string | URL) => {
+						openedUrls.push(String(url));
+						return null;
+					};
+				});
+				const pageUrl = n8n.page.url();
+				await n8n.sideBar.openAccountMenu();
+				await n8n.sideBar.getTemplatesMenuItem().click();
 
-				const href = await templatesLink.getAttribute('href');
+				const href = await n8n.page.evaluate(
+					() => (window as unknown as { openedUrls: string[] }).openedUrls[0],
+				);
 				expect(href).toContain(URLS.N8N_WORKFLOWS);
+				expect(n8n.page.url()).toBe(pageUrl);
 
-				const url = new URL(href!);
+				const url = new URL(href);
 				const origin = await n8n.page.evaluate(() => window.location.origin);
 
 				const utmInstance = url.searchParams.get('utm_instance');
@@ -181,8 +194,6 @@ test.describe(
 				const utmAwc = url.searchParams.get('utm_awc');
 				expect(utmAwc).toBeTruthy();
 				expect(utmAwc).toMatch(/[0-9]+/);
-
-				await expect(templatesLink).toHaveAttribute('target', '_blank');
 			});
 
 			test('Redirects to website when visiting templates page directly', async ({
