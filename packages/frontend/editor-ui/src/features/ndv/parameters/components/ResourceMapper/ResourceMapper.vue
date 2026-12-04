@@ -23,6 +23,7 @@ import {
 import MappingModeSelect from './MappingModeSelect.vue';
 import MatchingColumnsSelect from './MatchingColumnsSelect.vue';
 import MappingFields from './MappingFields.vue';
+import ParameterNewTag from '../ParameterNewTag.vue';
 import {
 	fieldCannotBeDeleted,
 	isResourceMapperFieldListStale,
@@ -698,6 +699,7 @@ defineExpose({
 					},
 				})
 			}}
+			<ParameterNewTag :path="props.path" />
 		</N8nText>
 		<MappingFields
 			v-if="showMappingFields"
@@ -725,6 +727,7 @@ defineExpose({
 			data-test-id="empty-fields-notice"
 		>
 			<span v-n8n-html="state.emptyFieldsNotice"></span>
+			<ParameterNewTag v-if="!showMappingModeSelect" :path="props.path" />
 		</N8nNotice>
 		<N8nCallout v-else-if="state.hasStaleFields" theme="info" :iconless="true">
 			{{ locale.baseText('resourceMapper.staleDataWarning.notice') }}
