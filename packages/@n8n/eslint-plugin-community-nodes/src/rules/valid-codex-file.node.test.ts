@@ -184,22 +184,6 @@ ruleTester.run('valid-codex-file: node', ValidCodexFileRule, {
 				code,
 			};
 		})(),
-		(() => {
-			const code = codex('n8n-nodes-luma');
-			const file = createPackage(
-				'n8n-nodes-luma',
-				['dist/nodes/LumaTrigger/LumaTrigger.node.cjs'],
-				{
-					'dist/nodes/LumaTrigger/LumaTrigger.node.cjs': compiledNode('LumaTrigger', 'lumaTrigger'),
-					'dist/nodes/LumaTrigger/LumaTrigger.node.json': code,
-				},
-			);
-			return {
-				name: '.node.json next to a .cjs node, which n8n reads as .node.cjson',
-				filename: file('dist/nodes/LumaTrigger/LumaTrigger.node.json'),
-				code,
-			};
-		})(),
 		{
 			name: 'source codex judged by the source node when "dist" is stale',
 			...staleDistPackage('n8n-nodes-luma.luma', 'n8n-nodes-luma.oldLuma').source,
@@ -250,6 +234,24 @@ ruleTester.run('valid-codex-file: node', ValidCodexFileRule, {
 		},
 	],
 	invalid: [
+		(() => {
+			const code = codex('n8n-nodes-luma');
+			const file = createPackage(
+				'n8n-nodes-luma',
+				['dist/nodes/LumaTrigger/LumaTrigger.node.cjs'],
+				{
+					'dist/nodes/LumaTrigger/LumaTrigger.node.cjs': compiledNode('LumaTrigger', 'lumaTrigger'),
+					'dist/nodes/LumaTrigger/LumaTrigger.node.json': code,
+				},
+			);
+			return {
+				name: 'the codex of a .cjs node',
+				filename: file('dist/nodes/LumaTrigger/LumaTrigger.node.json'),
+				code,
+				errors: [{ messageId: 'wrongNode' as const }],
+				output: codex('n8n-nodes-luma.lumaTrigger'),
+			};
+		})(),
 		(() => {
 			const code = codex('n8n-nodes-luma');
 			const file = createPackage('n8n-nodes-luma', ['dist/nodes/Luma/Luma.node.js'], {

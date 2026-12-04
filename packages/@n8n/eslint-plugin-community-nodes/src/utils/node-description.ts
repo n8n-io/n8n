@@ -27,22 +27,17 @@ function readRegisteredNodes(packageJsonPath: string): string[] {
 /**
  * Finds the node in "n8n.nodes" that a codex file belongs to. n8n reads the
  * codex next to the registered file, with a `.json` extension
- * (`dist/nodes/Slack/Slack.node.js` → `Slack.node.json`), and a source checkout keeps
- * it next to the TypeScript source. The node file next to the codex wins, so a
- * stale `dist/` does not shadow the source.
+ * (`dist/nodes/Slack/Slack.node.js` → `Slack.node.json`), and a source checkout
+ * keeps it next to the TypeScript source (`.ts`, or `.cts` for a `.cjs` node).
+ * The node file next to the codex wins, so a stale `dist/` does not shadow the
+ * source.
  */
 export function findCodexOwner(packageJsonPath: string, codexPath: string): CodexOwner {
 	const packageDir = path.dirname(packageJsonPath);
 	const codex = path.resolve(codexPath);
 
 	for (const registeredPath of readRegisteredNodes(packageJsonPath)) {
-		// n8n appends "on" to the node file path, so only a `.js` node gets a `.json`
-		// codex. A `.cjs` node gets `.cjson`
-		if (path.extname(registeredPath) !== '.js') {
-			continue;
-		}
-
-		const sourcePath = registeredPath.replace(/^dist\//, '').replace(/\.js$/, '.ts');
+		const sourcePath = registeredPath.replace(/^dist\//, '').replace(/js$/, 'ts');
 		const nodeFiles = [registeredPath, sourcePath];
 		const nextToCodex = nodeFiles.find(
 			(nodePath) => resolveInPackage(packageDir, codexPathOf(nodePath)) === codex,
