@@ -22,6 +22,22 @@ export interface AgentOwnFile {
 }
 
 /**
+ * The own files of one agent, in one table. Resolve it once per request with
+ * `KnowledgeOwnFileSourceService.forAgent`, so a read and the delete that
+ * follows it hit the same table even if the collections flag flips in between.
+ */
+export interface AgentOwnFileReader {
+	/** In upload order. */
+	list(ctx?: OperationContext): Promise<AgentOwnFile[]>;
+	hasFiles(ctx?: OperationContext): Promise<boolean>;
+	findById(fileId: string, ctx?: OperationContext): Promise<AgentOwnFile | null>;
+	/** Deletes the row only. The caller deletes the stored content. */
+	deleteById(fileId: string, ctx?: OperationContext): Promise<void>;
+	/** Zeros for an agent without files. */
+	getTotals(ctx?: OperationContext): Promise<KnowledgeFileTotals>;
+}
+
+/**
  * The one place that reads an agent's own files: the rows of `agent_files` with
  * collections off, the files of the private collection of the agent with
  * collections on. The flag selects one source and the two are never combined,
@@ -36,51 +52,13 @@ export class KnowledgeOwnFileSourceService {
 		private readonly collectionFileRepository: KnowledgeCollectionFileRepository,
 	) {}
 
-	/** In upload order. */
-	async list(agentId: string, ctx: OperationContext = {}): Promise<AgentOwnFile[]> {
+	/** Reads the flag once; every call on the reader uses the same table. */
+	async forAgent(agentId: string): Promise<AgentOwnFileReader> {
 		if (await this.readsPrivateCollection()) {
-			const files = await this.collectionFileRepository.findByAgentId(agentId, ctx);
-			return files.map((file) => toAgentOwnFile(file, agentId));
+			return new PrivateCollectionFileReader(agentId, this.collectionFileRepository);
 		}
 
-		return await this.agentFileRepository.findByAgentId(agentId, ctx);
-	}
-
-	async hasFiles(agentId: string, ctx: OperationContext = {}): Promise<boolean> {
-		if (await this.readsPrivateCollection()) {
-			return await this.collectionFileRepository.hasFilesByAgentId(agentId, ctx);
-		}
-
-		return await this.agentFileRepository.hasFilesForAgent(agentId, ctx);
-	}
-
-	async findById(
-		agentId: string,
-		fileId: string,
-		ctx: OperationContext = {},
-	): Promise<AgentOwnFile | null> {
-		if (await this.readsPrivateCollection()) {
-			const file = await this.collectionFileRepository.findByIdAndAgentId({ fileId, agentId }, ctx);
-			return file ? toAgentOwnFile(file, agentId) : null;
-		}
-
-		return await this.agentFileRepository.findByIdAndAgentId(fileId, agentId, ctx);
-	}
-
-	/** Deletes the row only. The caller deletes the stored content. */
-	async deleteById(agentId: string, fileId: string, ctx: OperationContext = {}): Promise<void> {
-		if (await this.readsPrivateCollection()) {
-			await this.collectionFileRepository.deleteByIdAndAgentId({ fileId, agentId }, ctx);
-			return;
-		}
-
-		await this.agentFileRepository.deleteByIdAndAgentId(fileId, agentId, ctx);
-	}
-
-	/** Zeros for an agent without files. */
-	async getTotals(agentId: string, ctx: OperationContext = {}): Promise<KnowledgeFileTotals> {
-		const totalsByAgentId = await this.getTotalsByAgentIds([agentId], ctx);
-		return totalsByAgentId.get(agentId) ?? { fileCount: 0, totalBytes: 0 };
+		return new AgentFileReader(agentId, this.agentFileRepository);
 	}
 
 	/** Agents without files are not in the map. */
@@ -100,15 +78,75 @@ export class KnowledgeOwnFileSourceService {
 	}
 }
 
-function toAgentOwnFile(file: KnowledgeFile, agentId: string): AgentOwnFile {
-	return {
-		id: file.id,
-		agentId,
-		fileName: file.name,
-		mimeType: file.mimeType,
-		fileSizeBytes: file.fileSizeBytes,
-		storedAt: file.storedAt,
-		storageKey: file.storageKey,
-		createdAt: file.createdAt,
-	};
+const NO_FILES: KnowledgeFileTotals = { fileCount: 0, totalBytes: 0 };
+
+class AgentFileReader implements AgentOwnFileReader {
+	constructor(
+		private readonly agentId: string,
+		private readonly repository: KnowledgeFileRepository,
+	) {}
+
+	async list(ctx: OperationContext = {}): Promise<AgentOwnFile[]> {
+		return await this.repository.findByAgentId(this.agentId, ctx);
+	}
+
+	async hasFiles(ctx: OperationContext = {}): Promise<boolean> {
+		return await this.repository.hasFilesForAgent(this.agentId, ctx);
+	}
+
+	async findById(fileId: string, ctx: OperationContext = {}): Promise<AgentOwnFile | null> {
+		return await this.repository.findByIdAndAgentId(fileId, this.agentId, ctx);
+	}
+
+	async deleteById(fileId: string, ctx: OperationContext = {}): Promise<void> {
+		await this.repository.deleteByIdAndAgentId(fileId, this.agentId, ctx);
+	}
+
+	async getTotals(ctx: OperationContext = {}): Promise<KnowledgeFileTotals> {
+		const totals = await this.repository.getKnowledgeTotalsByAgentIds([this.agentId], ctx);
+		return totals.get(this.agentId) ?? NO_FILES;
+	}
+}
+
+class PrivateCollectionFileReader implements AgentOwnFileReader {
+	constructor(
+		private readonly agentId: string,
+		private readonly repository: KnowledgeCollectionFileRepository,
+	) {}
+
+	async list(ctx: OperationContext = {}): Promise<AgentOwnFile[]> {
+		const files = await this.repository.findByAgentId(this.agentId, ctx);
+		return files.map((file) => this.toAgentOwnFile(file));
+	}
+
+	async hasFiles(ctx: OperationContext = {}): Promise<boolean> {
+		return await this.repository.hasFilesByAgentId(this.agentId, ctx);
+	}
+
+	async findById(fileId: string, ctx: OperationContext = {}): Promise<AgentOwnFile | null> {
+		const file = await this.repository.findByIdAndAgentId({ fileId, agentId: this.agentId }, ctx);
+		return file ? this.toAgentOwnFile(file) : null;
+	}
+
+	async deleteById(fileId: string, ctx: OperationContext = {}): Promise<void> {
+		await this.repository.deleteByIdAndAgentId({ fileId, agentId: this.agentId }, ctx);
+	}
+
+	async getTotals(ctx: OperationContext = {}): Promise<KnowledgeFileTotals> {
+		const totals = await this.repository.getTotalsByAgentIds([this.agentId], ctx);
+		return totals.get(this.agentId) ?? NO_FILES;
+	}
+
+	private toAgentOwnFile(file: KnowledgeFile): AgentOwnFile {
+		return {
+			id: file.id,
+			agentId: this.agentId,
+			fileName: file.name,
+			mimeType: file.mimeType,
+			fileSizeBytes: file.fileSizeBytes,
+			storedAt: file.storedAt,
+			storageKey: file.storageKey,
+			createdAt: file.createdAt,
+		};
+	}
 }
