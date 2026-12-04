@@ -66,7 +66,6 @@ export const legacyFilenameCaseFiles = [
 	'pages/WorkflowsPage.ts',
 	'pages/n8nPage.ts',
 	'pages/components/AIBuilderPage.ts',
-	'pages/components/ActionToggle.ts',
 	'pages/components/AddResource.ts',
 	'pages/components/BaseModal.ts',
 	'pages/components/Breadcrumbs.ts',

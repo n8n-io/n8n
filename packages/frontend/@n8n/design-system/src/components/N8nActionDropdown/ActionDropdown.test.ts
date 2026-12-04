@@ -342,5 +342,62 @@ describe('components', () => {
 				expect(menu?.style.getPropertyValue('--n8n--dropdown-menu-width')).toBe('13rem');
 			});
 		});
+
+		it('uses a custom ariaLabel for the default activator button', () => {
+			const { getByRole } = render(N8nActionDropdown, {
+				props: {
+					items: [{ id: 'edit', label: 'Edit' }],
+					ariaLabel: 'Source actions',
+				},
+			});
+
+			expect(getByRole('button', { name: 'Source actions' })).toBeInTheDocument();
+		});
+
+		it('applies the dark activator class when activatorTheme is dark', () => {
+			const { getByRole } = render(N8nActionDropdown, {
+				props: {
+					items: [{ id: 'edit', label: 'Edit' }],
+					activatorTheme: 'dark',
+				},
+			});
+
+			expect(getByRole('button').className).toContain('dark');
+		});
+
+		it('renders a trailing icon for external-link items', async () => {
+			const wrapper = render(N8nActionDropdown, {
+				props: {
+					items: [
+						{ id: 'viewDocs', label: 'View docs', trailingIcon: 'external-link' },
+						{ id: 'uninstall', label: 'Uninstall' },
+					],
+				},
+			});
+
+			await userEvent.click(wrapper.container.querySelector('button')!);
+
+			const viewDocsItem = await wrapper.findByRole('menuitem', { name: 'View docs' });
+			expect(viewDocsItem.querySelector('[data-icon="external-link"]')).toBeInTheDocument();
+
+			const uninstallItem = wrapper.getByRole('menuitem', { name: 'Uninstall' });
+			expect(uninstallItem.querySelector('[data-icon="external-link"]')).toBeNull();
+		});
+
+		it('forwards activatorSize and activatorIconSize to the default activator button', () => {
+			const { getByRole } = render(N8nActionDropdown, {
+				props: {
+					items: [{ id: 'edit', label: 'Edit' }],
+					activatorIcon: 'ellipsis-12',
+					activatorSize: 'xsmall',
+					activatorIconSize: 'small',
+				},
+			});
+
+			const button = getByRole('button');
+			expect(button.className).toMatch(/xsmall/);
+			expect(button.querySelector('svg')).toHaveAttribute('data-icon', 'ellipsis-12');
+			expect(button.querySelector('svg')).toHaveAttribute('width', '12px');
+		});
 	});
 });

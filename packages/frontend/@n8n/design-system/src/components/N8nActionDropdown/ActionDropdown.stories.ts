@@ -23,6 +23,13 @@ const meta = {
 			control: 'select',
 			options: ['xsmall', 'small', 'medium', 'large', 'xlarge'],
 		},
+		activatorTheme: {
+			control: 'select',
+			options: ['default', 'dark'],
+		},
+		ariaLabel: {
+			control: 'text',
+		},
 		trigger: {
 			control: 'select',
 			options: ['click', 'hover'],
@@ -133,5 +140,26 @@ export const Disabled: Story = {
 	args: {
 		items: basicItems,
 		disabled: true,
+	},
+};
+
+export const DarkThemeAndExternalLink: Story = {
+	render: (args) => ({
+		components: { N8nActionDropdown },
+		setup() {
+			return { args, onSelect: action('select') };
+		},
+		template: `
+			<N8nActionDropdown v-bind="args" @select="onSelect" />
+		`,
+	}),
+	args: {
+		items: [
+			{ id: 'viewDocs', label: 'View docs', trailingIcon: 'external-link' },
+			{ id: 'uninstall', label: 'Uninstall', variant: 'destructive' },
+		] as Array<ActionDropdownItem<string>>,
+		activatorTheme: 'dark',
+		ariaLabel: 'Package actions',
+		placement: 'bottom-end',
 	},
 };

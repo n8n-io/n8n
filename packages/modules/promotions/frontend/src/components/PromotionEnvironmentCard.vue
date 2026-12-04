@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nButton,
 	N8nIcon,
 	N8nIconButton,
 	N8nSettingsRow,
 	N8nText,
+	type ActionDropdownItem,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
@@ -48,20 +49,20 @@ const canRun = computed(() =>
 );
 
 // Test connection sits in the menu: it is optional, and the button row has no room for it.
-const actions = computed(() => [
-	{ label: i18n.baseText('generic.edit'), value: 'edit' as const },
+const actions = computed<Array<ActionDropdownItem<'edit' | 'connect' | 'remove'>>>(() => [
+	{ label: i18n.baseText('generic.edit'), id: 'edit' },
 	...(props.canConnect
 		? [
 				{
 					label: i18n.baseText('settings.promotions.environment.testConnection'),
-					value: 'connect' as const,
+					id: 'connect' as const,
 				},
 			]
 		: []),
 	{
 		label: i18n.baseText('settings.promotions.environment.remove'),
-		value: 'remove' as const,
-		destructive: true,
+		id: 'remove',
+		variant: 'destructive',
 		divided: true,
 	},
 ]);
@@ -98,20 +99,24 @@ function onAction(action: 'edit' | 'connect' | 'remove') {
 				</div>
 			</template>
 			<template #action>
-				<N8nActionToggle
-					:actions="actions"
-					:disabled="!!busy"
-					data-test-id="promotion-environment-menu"
-					@action="onAction"
-				>
-					<N8nIconButton
-						variant="ghost"
-						icon="ellipsis"
-						size="small"
+				<span data-test-id="promotion-environment-menu">
+					<N8nActionDropdown
+						:items="actions"
 						:disabled="!!busy"
-						:aria-label="i18n.baseText('settings.promotions.environment.menu')"
-					/>
-				</N8nActionToggle>
+						placement="bottom-end"
+						@select="onAction"
+					>
+						<template #activator>
+							<N8nIconButton
+								variant="ghost"
+								icon="ellipsis"
+								size="small"
+								:disabled="!!busy"
+								:aria-label="i18n.baseText('settings.promotions.environment.menu')"
+							/>
+						</template>
+					</N8nActionDropdown>
+				</span>
 			</template>
 		</N8nSettingsRow>
 		<N8nSettingsRow :show-divider="false">

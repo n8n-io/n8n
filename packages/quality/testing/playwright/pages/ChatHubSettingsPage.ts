@@ -26,7 +26,9 @@ export class ChatHubSettingsPage extends BasePage {
 		return this.getProvidersTable().getByRole('row').filter({ hasText: providerName });
 	}
 
-	getProviderActionToggle(providerName: string): Locator {
-		return this.getProviderRow(providerName).getByTestId('action-toggle');
+	getProviderActions(providerName: string): Locator {
+		return this.getProviderRow(providerName)
+			.locator('.action-dropdown-container')
+			.getByRole('button');
 	}
 }

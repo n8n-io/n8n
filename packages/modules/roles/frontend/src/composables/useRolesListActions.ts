@@ -1,5 +1,6 @@
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
+import type { ActionDropdownItem } from '@n8n/design-system';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useI18n } from '@n8n/i18n';
 import type { Role } from '@n8n/permissions';
@@ -79,17 +80,15 @@ export function useRolesListActions({
 
 	const actions = { duplicate: duplicateRole, delete: deleteRole } as const;
 
-	function rowActions(
-		item: Role,
-	): Array<{ label: string; value: keyof typeof actions; disabled?: boolean; tooltip?: string }> {
+	function rowActions(item: Role): Array<ActionDropdownItem<keyof typeof actions>> {
 		// Disable delete (with an explanation) when the role can't be removed — e.g. the
 		// caller's own role, or a role with users they can't reassign.
 		const deleteBlocked = deleteBlockedReason(item, roleType);
 		return [
-			{ label: i18n.baseText('roles.action.duplicate'), value: 'duplicate' },
+			{ label: i18n.baseText('roles.action.duplicate'), id: 'duplicate' },
 			{
 				label: i18n.baseText('roles.action.delete'),
-				value: 'delete',
+				id: 'delete',
 				disabled: Boolean(deleteBlocked),
 				tooltip: deleteBlocked,
 			},

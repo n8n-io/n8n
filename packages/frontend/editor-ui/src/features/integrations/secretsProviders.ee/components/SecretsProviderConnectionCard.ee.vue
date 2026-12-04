@@ -2,7 +2,7 @@
 import { computed, toRef } from 'vue';
 import SecretsProviderImage from './SecretsProviderImage.ee.vue';
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nBadge,
 	N8nCard,
 	N8nHeading,
@@ -118,35 +118,35 @@ const actionDropdownOptions = computed(() => {
 	const options = [
 		{
 			label: i18n.baseText('generic.edit'),
-			value: 'edit',
+			id: 'edit',
 		},
 	];
 
 	if (isDisabled.value) {
 		options.push({
 			label: i18n.baseText('generic.activate'),
-			value: 'activate',
+			id: 'activate',
 		});
 	}
 
 	if (isProjectScopedSecretsEnabled) {
 		options.push({
 			label: i18n.baseText('settings.secretsProviderConnections.actions.share'),
-			value: 'share',
+			id: 'share',
 		});
 	}
 
 	if (provider.value.state === 'connected' && canSync.value && !isDisabled.value) {
 		options.push({
 			label: i18n.baseText('settings.externalSecrets.card.actionDropdown.reload'),
-			value: 'reload',
+			id: 'reload',
 		});
 	}
 
 	if (canDelete.value) {
 		options.push({
 			label: i18n.baseText('generic.delete'),
-			value: 'delete',
+			id: 'delete',
 		});
 	}
 
@@ -242,11 +242,13 @@ function onAction(action: string) {
 					{{ badgeTooltip }}
 				</template>
 			</N8nTooltip>
-			<N8nActionToggle
-				:actions="actionDropdownOptions"
-				data-test-id="secrets-provider-action-toggle"
-				@action="onAction"
-			/>
+			<span data-test-id="secrets-provider-action-toggle" @click.stop>
+				<N8nActionDropdown
+					:items="actionDropdownOptions"
+					placement="bottom-end"
+					@select="onAction"
+				/>
+			</span>
 		</template>
 	</N8nCard>
 </template>

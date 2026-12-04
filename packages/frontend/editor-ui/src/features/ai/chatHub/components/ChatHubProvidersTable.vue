@@ -4,7 +4,7 @@ import { useI18n } from '@n8n/i18n';
 import { type TableHeader } from '@n8n/design-system/legacy';
 import {
 	N8nEmptyState,
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nButton,
 	N8nHeading,
 	N8nText,
@@ -80,7 +80,7 @@ const tableHeaders = ref<Array<TableHeader<ChatProviderSettingsDto>>>([
 const tableActions = computed(() => [
 	{
 		label: i18n.baseText('settings.chatHub.providers.table.action.editProvider'),
-		value: 'editProvider',
+		id: 'editProvider',
 		disabled: props.disabled,
 	},
 ]);
@@ -197,11 +197,11 @@ const onTableAction = (action: string, settings: ChatProviderSettingsDto) => {
 					</span>
 				</template>
 				<template #[`item.actions`]="{ item }">
-					<N8nActionToggle
+					<N8nActionDropdown
 						placement="bottom"
-						:actions="tableActions"
-						theme="dark"
-						@action="onTableAction($event, item)"
+						:items="tableActions"
+						activator-theme="dark"
+						@select="onTableAction($event, item)"
 					/>
 				</template>
 			</N8nDataTableServer>

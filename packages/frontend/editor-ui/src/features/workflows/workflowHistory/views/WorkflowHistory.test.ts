@@ -305,7 +305,9 @@ describe('WorkflowHistory', () => {
 			index: number,
 		) => {
 			const item = getAllByTestId('workflow-history-list-item')[index];
-			const button = within(within(item).getByTestId('action-toggle')).getByRole('button');
+			const button = within(
+				within(item).getByTestId('workflow-history-list-item-actions'),
+			).getByRole('button');
 			await userEvent.click(button);
 			const dropdown = document.getElementById(button.getAttribute('aria-controls') as string);
 			expect(dropdown).toBeInTheDocument();

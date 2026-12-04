@@ -1,10 +1,10 @@
 import type { Locator } from '@playwright/test';
 
 import { BasePage } from './BasePage';
-import { ActionToggle } from './components/ActionToggle';
+import { ActionDropdown } from './components/action-dropdown';
 
 export class CommunityNodesPage extends BasePage {
-	readonly actionToggle = new ActionToggle(this.page);
+	readonly actionDropdown = new ActionDropdown(this.page);
 
 	async goto(): Promise<void> {
 		await this.page.goto('/settings/community-nodes');
@@ -59,12 +59,12 @@ export class CommunityNodesPage extends BasePage {
 		return this.page.getByTestId('install-community-package-button');
 	}
 
-	getActionToggle(): Locator {
-		return this.page.getByTestId('action-toggle');
+	getActionDropdown(): Locator {
+		return this.page.locator('.action-dropdown-container').getByRole('button');
 	}
 
 	getUninstallAction(): Locator {
-		return this.actionToggle.getAction('uninstall');
+		return this.actionDropdown.getAction('uninstall');
 	}
 
 	getUpdateButton(packageName?: string): Locator {
@@ -99,8 +99,8 @@ export class CommunityNodesPage extends BasePage {
 		await this.getInstallPackageButton().click();
 	}
 
-	async clickActionToggle(): Promise<void> {
-		await this.getActionToggle().click();
+	async clickActionDropdown(): Promise<void> {
+		await this.getActionDropdown().click();
 	}
 
 	async clickUninstallAction(): Promise<void> {
@@ -141,7 +141,7 @@ export class CommunityNodesPage extends BasePage {
 	}
 
 	async uninstallPackage(): Promise<void> {
-		await this.clickActionToggle();
+		await this.clickActionDropdown();
 		await this.clickUninstallAction();
 		await this.clickConfirmUninstall();
 	}
