@@ -172,7 +172,6 @@ filters:
       - .github/workflows/ci-pr-policy-reusable.yml
       - .github/workflows/sbom-validation-callable.yml
       - .devcontainer/codespaces/*.mjs
-      - OWNERS
       - .gitignore
       - scripts/*.test.mjs
       - scripts/agent-harness.mjs
