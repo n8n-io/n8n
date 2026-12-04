@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { N8nCard, N8nHeading, N8nText } from '@n8n/design-system';
+import { N8nCard, N8nText } from '@n8n/design-system';
 </script>
 
 <template>
 	<N8nCard :class="$style.card">
 		<template #header>
-			<N8nHeading tag="h2" size="small" bold>
+			<N8nText tag="h2" step="sm" bold>
 				Name: worker-7f3a (n8n-worker-1) | Pool: default | Queue: jobs
-			</N8nHeading>
+			</N8nText>
 		</template>
 		<N8nText size="small" color="text-light">
 			Last updated 4s ago | n8n-Version: 1.92.0 | Architecture: x64 (linux) | Uptime: 2d 4h
