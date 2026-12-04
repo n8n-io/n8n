@@ -202,7 +202,11 @@ const handleTooltipClose = () => {
 				data-test-id="ellipsis"
 			>
 				<!-- Show interactive dropdown for larger versions -->
-				<div v-if="props.theme !== 'small'" :class="$style['hidden-items-menu']">
+				<div
+					v-if="props.theme !== 'small'"
+					:class="$style['hidden-items-menu']"
+					@click.stop.prevent
+				>
 					<N8nDropdownMenu
 						ref="hiddenMenuRef"
 						:items="hiddenItemActions"

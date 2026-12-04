@@ -24,7 +24,7 @@ const communityPackage: PublicInstalledPackage = {
 const renderComponent = createComponentRenderer(CommunityPackageCard, {
 	global: {
 		stubs: {
-			N8nActionDropdown: {
+			ActionDropdown: {
 				props: ['items'],
 				template:
 					'<div data-test-id="action-dropdown-stub">' +

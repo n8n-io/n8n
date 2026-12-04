@@ -370,6 +370,12 @@ describe('components', () => {
 				props: {
 					items: [
 						{ id: 'viewDocs', label: 'View docs', trailingIcon: 'external-link' },
+						{
+							id: 'disabledDocs',
+							label: 'Disabled docs',
+							trailingIcon: 'external-link',
+							disabled: true,
+						},
 						{ id: 'uninstall', label: 'Uninstall' },
 					],
 				},
@@ -378,7 +384,16 @@ describe('components', () => {
 			await userEvent.click(wrapper.container.querySelector('button')!);
 
 			const viewDocsItem = await wrapper.findByRole('menuitem', { name: 'View docs' });
-			expect(viewDocsItem.querySelector('[data-icon="external-link"]')).toBeInTheDocument();
+			const enabledIcon = viewDocsItem.querySelector<HTMLElement>('[data-icon="external-link"]');
+			expect(enabledIcon).toBeInTheDocument();
+			expect(enabledIcon).toHaveStyle({ color: 'var(--color--text)' });
+
+			const disabledDocsItem = wrapper.getByRole('menuitem', { name: 'Disabled docs' });
+			const disabledIcon = disabledDocsItem.querySelector<HTMLElement>(
+				'[data-icon="external-link"]',
+			);
+			expect(disabledIcon).toBeInTheDocument();
+			expect(disabledIcon).toHaveStyle({ color: 'var(--color--text--tint-2)' });
 
 			const uninstallItem = wrapper.getByRole('menuitem', { name: 'Uninstall' });
 			expect(uninstallItem.querySelector('[data-icon="external-link"]')).toBeNull();

@@ -33,7 +33,7 @@ const app: AppResponse = {
 const renderComponent = createComponentRenderer(AppActions, {
 	global: {
 		stubs: {
-			N8nActionDropdown: {
+			ActionDropdown: {
 				template:
 					'<div><button v-for="a in items" :key="a.id" :data-action="a.id" @click="$emit(\'select\', a.id)">{{ a.label }}</button></div>',
 				props: ['items'],

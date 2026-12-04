@@ -123,8 +123,8 @@ const STUBS = {
 		template: '<span :data-variant="variant">{{ label }}</span>',
 		props: ['label', 'variant'],
 	},
-	N8nActionDropdown: {
-		name: 'N8nActionDropdown',
+	ActionDropdown: {
+		name: 'ActionDropdown',
 		template:
 			'<div :data-test-id="$attrs[\'data-test-id\']"><button v-for="a in items" :key="a.id" :data-action="a.id" @click="$emit(\'select\', a.id)">{{ a.label }}</button></div>',
 		props: ['items', 'activatorTheme'],

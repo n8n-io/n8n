@@ -48,7 +48,7 @@ describe('ParameterOptions', () => {
 			},
 			global: {
 				stubs: {
-					N8nActionDropdown: {
+					ActionDropdown: {
 						props: ['activatorSize'],
 						template: '<div data-test-id="action-dropdown" :data-size="activatorSize" />',
 					},
@@ -156,5 +156,19 @@ describe('ParameterOptions', () => {
 		expect(getByTestId('radio-button-fixed')).toBeInTheDocument();
 		await userEvent.click(getByTestId('radio-button-fixed'));
 		await waitFor(() => expect(emitted('update:modelValue')).toEqual([['removeExpression']]));
+	});
+
+	it('should stop clicks on the actions button from bubbling to ancestor elements', async () => {
+		const onParentClick = vi.fn();
+		const { container, getByRole } = renderComponent(ParameterOptions, {
+			props: {
+				parameter: DEFAULT_PARAMETER,
+				value: 'manual',
+				isReadOnly: false,
+			},
+		});
+		container.addEventListener('click', onParentClick);
+		await userEvent.click(getByRole('button', { name: 'Actions' }));
+		expect(onParentClick).not.toHaveBeenCalled();
 	});
 });

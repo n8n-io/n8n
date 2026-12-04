@@ -74,7 +74,7 @@ withDefaults(defineProps<Props>(), {
 
 	// Style all buttons and action dropdowns to have consistent icon colors
 	:global(.n8n-icon-button),
-	:global(.action-dropdown-container) {
+	:global(.action-dropdown-container .button) {
 		color: var(--color--text--shade-1);
 
 		&:hover {

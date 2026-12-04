@@ -47,7 +47,7 @@ const N8nDropdownMenuMock = defineComponent({
 	          <div
 	            v-for="item in items"
 	            :key="item.id"
-	            :data-test-id="item.testId ?? 'action-' + item.id"
+	            :data-test-id="item.testId"
 	            class="dropdown-item"
 	            @click="$emit('select', item.id)"
 	          >
@@ -401,5 +401,28 @@ describe('Breadcrumbs', async () => {
 				'Parent 1 / Parent 2',
 			);
 		});
+	});
+
+	it('stops clicks on the hidden items menu from propagating to ancestor elements', async () => {
+		const onParentClick = vi.fn();
+		const { getByTestId, container } = render(Breadcrumbs, {
+			props: {
+				items: [
+					{ id: '1', label: 'Folder 1', href: '/folder1' },
+					{ id: '2', label: 'Current' },
+				],
+				hiddenItems: [{ id: '0', label: 'Parent 1', href: '/hidden1' }],
+			},
+			global: {
+				stubs: {
+					N8nDropdownMenu: N8nDropdownMenuMock,
+				},
+				plugins: [router],
+			},
+		});
+
+		container.addEventListener('click', onParentClick);
+		await userEvent.click(getByTestId('mock-dropdown-button'));
+		expect(onParentClick).not.toHaveBeenCalled();
 	});
 });

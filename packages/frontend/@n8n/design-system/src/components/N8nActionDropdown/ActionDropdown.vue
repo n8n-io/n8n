@@ -14,7 +14,7 @@ import type { ActionDropdownProps } from './ActionDropdown.types';
 
 const { t } = useI18n();
 
-defineOptions({ name: 'N8nActionDropdown', inheritAttrs: false });
+defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(defineProps<ActionDropdownProps<T>>(), {
 	ariaLabel: undefined,
@@ -194,7 +194,7 @@ const getItemClasses = (item: ActionDropdownItem<T>): Record<string, boolean> =>
 						v-if="slotProps.item.data?.trailingIcon"
 						:icon="slotProps.item.data.trailingIcon"
 						size="xsmall"
-						color="text-base"
+						:color="slotProps.item.disabled ? 'text-xlight' : 'text-base'"
 					/>
 				</span>
 			</template>

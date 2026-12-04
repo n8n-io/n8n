@@ -171,7 +171,7 @@ describe('MigrationRuleDetail', () => {
 			global: {
 				stubs: {
 					// Render the split button's menu items as plain buttons.
-					N8nActionDropdown: {
+					ActionDropdown: {
 						props: ['items', 'disabled'],
 						emits: ['select'],
 						template: `<div><button

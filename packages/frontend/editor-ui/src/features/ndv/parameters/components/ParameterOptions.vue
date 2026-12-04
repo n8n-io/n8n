@@ -210,6 +210,7 @@ const onViewSelected = (selected: string) => {
 					activator-icon-size="small"
 					activator-theme="dark"
 					:items="actions"
+					@click.stop
 					@select="(action: string) => $emit('update:modelValue', action)"
 					@visible-change="onMenuToggle"
 				/>

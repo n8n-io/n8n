@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { ActionDropdownItem, ButtonVariant, UserAction } from '@n8n/design-system';
+import { useI18n } from '@n8n/i18n';
 import type { IUser } from 'n8n-workflow';
 import { computed, useTemplateRef } from 'vue';
 
@@ -15,6 +16,7 @@ const emit = defineEmits<{
 	action: [id: string];
 }>();
 
+const i18n = useI18n();
 const actionDropdownRef = useTemplateRef('actionDropdownRef');
 
 const dropdownItems = computed<Array<ActionDropdownItem<string>>>(() =>
@@ -50,6 +52,7 @@ defineExpose({
 					:class="[$style.buttonGroupDropdown]"
 					icon="chevron-down"
 					:variant="variant ?? 'solid'"
+					:aria-label="i18n.baseText('node.moreActions')"
 					data-test-id="add-resource"
 				/>
 			</template>
