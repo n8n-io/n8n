@@ -31,6 +31,7 @@ import {
 	DIRECT_AGENT_BUILD_PATH,
 	isDirectAgentRun,
 	isExpectationGraded,
+	isScoredScenarioRun,
 } from '../harness/agent-run-schema';
 import type { EvalLogger } from '../harness/logger';
 import { extractErrorMessage } from '../harness/transient-error';
@@ -129,7 +130,7 @@ export function computePassRatePerIter(evaluation: MultiRunEvaluation): string {
 		for (const tc of testCases) {
 			for (const sa of tc.executionScenarios) {
 				const runResult = sa.runs[i];
-				if (runResult?.incomplete || isExpectationGraded(sa.scenario)) continue;
+				if (runResult && !isScoredScenarioRun(runResult)) continue;
 				total++;
 				if (runResult?.success) passed++;
 			}
