@@ -907,9 +907,10 @@ A project can have one environment for each direction. A direction without a
 project environment uses the instance environment.
 
 `add-project` with a Promote environment first removes the project from the
-repository of the instance Promote environment. n8n commits the removal to the
-base branch and pushes it, without a promotion branch or an approval. The
-command can fail with the Git errors of a `promote`.
+repository of the instance Promote environment, when that repository holds the
+project. n8n commits the removal to the base branch and pushes it, without a
+promotion branch or an approval. The command can fail with the Git errors of a
+`promote`. A repeated link and an Apply link make no commit.
 
 ## `promotion-review list` / `get`
 

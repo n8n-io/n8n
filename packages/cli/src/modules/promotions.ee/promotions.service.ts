@@ -418,9 +418,8 @@ export class PromotionsService {
 			async (current, signal) => {
 				const removal = await this.commitProjectRemoval(current, project, actor, signal);
 				try {
-					// shortcut: a lease lost during a slow push lets an instance Promote write the folder
-					// back before this step, the next instance Promote removes it again. Check the lease
-					// here if that causes reports.
+					// After a lost lease an instance Promote can write the folder back, so do not link.
+					throwIfLockLost(signal);
 					return { result: await afterRemoval(), removal };
 				} catch (error) {
 					if (removal) {

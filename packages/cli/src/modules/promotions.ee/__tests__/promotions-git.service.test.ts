@@ -1127,6 +1127,12 @@ describe('PromotionsGitService (git operations)', () => {
 				message: PUSH_REJECTED,
 			},
 			{
+				case: 'a push to a protected branch on GitHub',
+				output:
+					"To https://github.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[remote rejected] (protected branch hook declined)\nDone\nerror: failed to push some refs to 'https://github.com/o/r.git'",
+				message: PUSH_REJECTED,
+			},
+			{
 				case: 'a push without --porcelain, which n8n never runs',
 				output:
 					"To https://gitlab.example.com/o/r.git\n ! [remote rejected] HEAD -> main (pre-receive hook declined)\nerror: failed to push some refs to 'https://gitlab.example.com/o/r.git'",
