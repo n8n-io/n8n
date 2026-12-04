@@ -18,7 +18,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { ErrorReporter } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
-import { ledgerRow } from '../../__tests__/ledger-rows';
+import { ledgerRow, rawRow } from '../../__tests__/ledger-rows';
 import { ExecutionLedgerEntity } from '../../database/entities/execution-ledger.entity';
 import { ExecutionLedgerParkedEntity } from '../../database/entities/execution-ledger-parked.entity';
 import type { RawLedgerRow } from '../../database/ledger-row.parser';
@@ -27,12 +27,6 @@ import { ExecutionLedgerRepository } from '../../database/repositories/execution
 import { ExecutionLedgerFoldService } from '../../fold/execution-ledger-fold.service';
 import { ExecutionLedgerParkedReplayService } from '../execution-ledger-parked-replay.service';
 import { ParkedRowsChangedError, ParkedStepNotRegisteredError } from '../parked-replay.errors';
-
-const rawRow = (id: number, overrides: Partial<RawLedgerRow> = {}): RawLedgerRow => ({
-	id: String(id),
-	...ledgerRow({ executionId: `exec-${id}` }),
-	...overrides,
-});
 
 describe('ExecutionLedgerParkedReplayService', () => {
 	let repository: ExecutionLedgerRepository;
