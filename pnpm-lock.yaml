@@ -668,8 +668,8 @@ catalogs:
       specifier: 0.6.3
       version: 0.6.3
     ioredis-mock:
-      specifier: ^8.8.1
-      version: 8.8.1
+      specifier: ^9.0.0
+      version: 9.0.0
     isolated-vm:
       specifier: ^7.0.2
       version: 7.0.2
@@ -2132,7 +2132,7 @@ importers:
         version: 9.29.0(jiti@2.6.1)(supports-color@8.1.1)
       ioredis-mock:
         specifier: 'catalog:'
-        version: 8.8.1(@types/ioredis-mock@8.2.2(supports-color@8.1.1))(ioredis@6.0.0(supports-color@8.1.1))
+        version: 9.0.0(@types/ioredis-mock@8.2.2(supports-color@8.1.1))(ioredis@6.0.0(supports-color@8.1.1))
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -5804,7 +5804,7 @@ importers:
         version: 4.0.6
       ioredis-mock:
         specifier: 'catalog:'
-        version: 8.8.1(@types/ioredis-mock@8.2.2(supports-color@8.1.1))(ioredis@6.0.0(supports-color@8.1.1))
+        version: 9.0.0(@types/ioredis-mock@8.2.2(supports-color@8.1.1))(ioredis@6.0.0(supports-color@8.1.1))
       minifaker:
         specifier: 1.34.1
         version: 1.34.1(patch_hash=bc707e2c34a2464da2c9c93ead33e80fd9883a00434ef64907ddc45208a08b33)
@@ -13536,9 +13536,6 @@ packages:
   '@ioredis/as-callback@3.0.0':
     resolution: {integrity: sha512-Kqv1rZ3WbgOrS+hgzJ5xG5WQuhvzzSTRYvNeyPMLOAM78MHSnuKI20JeJGbpuAt//LCuP0vsexZcorqW7kWhJg==}
 
-  '@ioredis/commands@1.2.0':
-    resolution: {integrity: sha512-Sx1pU8EM64o2BrqNpEO1CNLtKQwyhuXuqyfH7oGKCk+1a33d2r5saW8zNwm3j6BTExtjrv2BxTgzzkMwts6vGg==}
-
   '@ioredis/commands@2.0.0':
     resolution: {integrity: sha512-vrx0AE/T0h7cRZwfo1M39Cr+ZhZrkf0V8mQN75wucKCxCLD9l/VX6no3gFvrLqD1IlG/1LtzWovqEw3t0Vr9zg==}
 
@@ -16793,6 +16790,7 @@ packages:
   '@sentry/cli@2.55.0':
     resolution: {integrity: sha512-cynvcIM2xL8ddwELyFRSpZQw4UtFZzoM2rId2l9vg7+wDREPDocMJB9lEQpBIo3eqhp9JswqUT037yjO6iJ5Sw==}
     engines: {node: '>= 10'}
+    deprecated: Use the sentry package instead.
     hasBin: true
 
   '@sentry/conventions@0.16.0':
@@ -22651,9 +22649,9 @@ packages:
     resolution: {integrity: sha512-5Hh7Y1wQbvY5ooGgPbDaL5iYLAPzMTUrjMulskHLH6wnv/A+1q5rgEaiuqEjB+oxGXIVZs1FF+R/KPN3ZSQYYg==}
     engines: {node: '>=12'}
 
-  ioredis-mock@8.8.1:
-    resolution: {integrity: sha512-zXSaDf86EcDFVf8jMOirWU6Js4WcwLd/cxwJiCh9EbD1GoHfeE/fVqLhLz/l1MkyL85Fb6MwfF2Fr/9819Ul9Q==}
-    engines: {node: '>=12.22'}
+  ioredis-mock@9.0.0:
+    resolution: {integrity: sha512-EAc931gb4vwhj5wCpduCHLkswPRfFIWsEUEgeTyAdQ3ER7rfcR3Tq3KlrSzz4iafDPTgv3KU9F/jJyqjzza0fg==}
+    engines: {node: '>=20'}
     peerDependencies:
       '@types/ioredis-mock': ^8
       ioredis: 6.0.0
@@ -32329,8 +32327,6 @@ snapshots:
   '@intlify/shared@11.4.14': {}
 
   '@ioredis/as-callback@3.0.0': {}
-
-  '@ioredis/commands@1.2.0': {}
 
   '@ioredis/commands@2.0.0': {}
 
@@ -42321,10 +42317,10 @@ snapshots:
 
   internmap@2.0.3: {}
 
-  ioredis-mock@8.8.1(@types/ioredis-mock@8.2.2(supports-color@8.1.1))(ioredis@6.0.0(supports-color@8.1.1)):
+  ioredis-mock@9.0.0(@types/ioredis-mock@8.2.2(supports-color@8.1.1))(ioredis@6.0.0(supports-color@8.1.1)):
     dependencies:
       '@ioredis/as-callback': 3.0.0
-      '@ioredis/commands': 1.2.0
+      '@ioredis/commands': 2.0.0
       '@types/ioredis-mock': 8.2.2(supports-color@8.1.1)
       fengari: 0.1.4
       fengari-interop: 0.1.3(fengari@0.1.4)
