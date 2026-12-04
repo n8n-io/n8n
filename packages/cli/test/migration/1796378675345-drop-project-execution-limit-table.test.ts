@@ -104,6 +104,8 @@ describe('DropProjectExecutionLimitTable migration', () => {
 			'updatedAt',
 		]);
 		expect(table?.foreignKeys.map((foreignKey) => foreignKey.onDelete)).toEqual(['CASCADE']);
+		expect(table?.primaryColumns.map((column) => column.name)).toEqual(['projectId']);
+		expect(table?.findColumnByName('maxExecutions')?.isNullable).toBe(false);
 		expect(await countRows(TABLE)).toBe(0);
 		await expect(insertLimit(projectId, 0)).rejects.toThrow();
 	});
