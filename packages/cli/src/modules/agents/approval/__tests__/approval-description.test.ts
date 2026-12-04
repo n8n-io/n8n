@@ -14,6 +14,26 @@ function setup(inputSchema: BuiltTool['inputSchema'] = z.object({ target: z.stri
 }
 
 describe('approval descriptions', () => {
+	it('tells the model to call approval tools directly and summarize the actual arguments', () => {
+		const { wrapped } = setup();
+
+		expect(wrapped.description).toContain('This tool requires approval before it runs.');
+		expect(wrapped.description).toContain(
+			'Once you have the required inputs, call the tool directly.',
+		);
+		expect(wrapped.description).toContain('Do not ask for a separate confirmation in chat');
+		expect(wrapped.description).toContain(
+			'include __approvalDescription based on the arguments you are passing',
+		);
+		expect(wrapped.inputSchema).toMatchObject({
+			properties: {
+				__approvalDescription: {
+					description: expect.stringContaining('Summarize the arguments in this call'),
+				},
+			},
+		});
+	});
+
 	it.each([undefined, '', '   ', 'a'.repeat(501)])(
 		'requires a short description (%s)',
 		async (description) => {
@@ -46,7 +66,6 @@ describe('approval descriptions', () => {
 			expect(wrapped.inputSchema).toMatchObject({
 				required: ['target', '__approvalDescription'],
 			});
-			expect(wrapped.description).toContain('include __approvalDescription');
 			expect(await wrapped.handler?.(input, context)).toBe('waiting');
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -67,6 +86,26 @@ describe('approval descriptions', () => {
 		},
 	);
 
+	it('omits the summary when display arguments require redaction without changing execution input', async () => {
+		const { wrapped, handler, context, suspend } = setup(
+			z.object({ settings: z.object({ password: z.string() }) }),
+		);
+		const args = { settings: { password: 'example-password' } };
+		const input = { ...args, __approvalDescription: 'Set the password to example-password.' };
+
+		await wrapped.handler?.(input, context);
+		expect(suspend.mock.calls[0][0]).not.toHaveProperty('description');
+		expect(handler).not.toHaveBeenCalled();
+
+		await wrapped.handler?.(input, {
+			...context,
+			resumeData: { approved: true },
+			suspendPayload: suspend.mock.calls[0][0],
+			continuation: suspend.mock.calls[0][1].continuation,
+		});
+		expect(handler).toHaveBeenCalledWith(args, expect.anything());
+	});
+
 	it('preserves original Zod validation and defaults', async () => {
 		const { wrapped, context, suspend } = setup(z.object({ target: z.string().default('record') }));
 		await wrapped.handler?.({ __approvalDescription: 'Update the selected record.' }, context);
@@ -85,6 +124,7 @@ describe('approval descriptions', () => {
 			{ name: 'respond', description: 'Respond', handler },
 			() => false,
 		);
+		expect(tool.description).toContain('For those actions only');
 		expect(tool.inputSchema).toMatchObject({ required: [] });
 		await tool.handler?.({ message: 'Hello' }, {});
 		expect(handler).toHaveBeenCalledWith({ message: 'Hello' }, expect.anything());

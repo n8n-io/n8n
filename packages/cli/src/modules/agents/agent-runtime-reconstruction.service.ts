@@ -1546,15 +1546,19 @@ export class AgentRuntimeReconstructionService {
 					actionExecutor,
 				}),
 			);
+			const approvalActions = descriptor.actionToolDefinitions
+				.map(({ name }) => name)
+				.filter((action) => actionNeedsApproval(descriptor.approval, action));
 			agent.tool(
-				descriptor.approval
-					? withApprovalDescription(actionTool, (input) => {
-							if (!isRecord(input)) return false;
-							const action = descriptor.actionToolDefinitions.find(
-								(entry) => entry.name === input.action,
-							)?.name;
-							return action !== undefined && actionNeedsApproval(descriptor.approval, action);
-						})
+				approvalActions.length > 0
+					? withApprovalDescription(
+							{
+								...actionTool,
+								description: `${actionTool.description}\n\nActions that require approval: ${approvalActions.join(', ')}. Call each of these actions on its own.`,
+							},
+							(input) =>
+								isRecord(input) && approvalActions.some((action) => action === input.action),
+						)
 					: actionTool,
 			);
 		}

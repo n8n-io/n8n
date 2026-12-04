@@ -101,8 +101,9 @@ function submit(key: string) {
 				</I18nT>
 			</N8nText>
 		</template>
-		<template v-if="input.askReason" #description>
-			<ApprovalAskReason :reason="input.askReason" />
+		<template v-if="input.description || input.askReason" #description>
+			<N8nText v-if="input.description" tag="p" step="sm">{{ input.description }}</N8nText>
+			<ApprovalAskReason v-if="input.askReason" :reason="input.askReason" />
 		</template>
 	</N8nApprovalCard>
 </template>

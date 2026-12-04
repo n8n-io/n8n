@@ -65,9 +65,10 @@ describe('ToolApprovalCard', () => {
 		expect(wrapper.emitted('submit')).toEqual([[{ approved: true, scope: 'session' }]]);
 	});
 
-	it('shows call arguments inline and emits approved resume data', async () => {
+	it('shows the approval description and call arguments and emits approved resume data', async () => {
 		const input = parseApprovalInput({
 			...approvalInput,
+			description: '  Calculate the sum of 2 and 2.  ',
 			details: { toolName: 'calculator', kind: 'tool', input: {} },
 		});
 		const wrapper = mountCard(input!);
@@ -75,6 +76,7 @@ describe('ToolApprovalCard', () => {
 
 		expect(wrapper.text().replace(/\s+/g, ' ')).toContain('Agent wants to use Calculator');
 		expect(wrapper.text()).not.toContain('calculator.');
+		expect(wrapper.text()).toContain('Calculate the sum of 2 and 2.');
 		const args = wrapper.get('[data-test-id="approval-card-args"]');
 		expect(args.isVisible()).toBe(true);
 		expect(args.text()).toBe('{\n  "input": "2 + 2"\n}');

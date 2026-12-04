@@ -334,7 +334,15 @@ describe.skipIf(!enabled)('production n8n Chat with a real model', () => {
 		const suspended = eventOfType(streamed, 'tool-call-suspended');
 		expect(suspended).toBeDefined();
 		expect(eventOfType(streamed, 'done')).toBeUndefined();
+		expect(streamedText(streamed).trim()).toBe('');
 		const payload = suspended?.payload;
+		expect(payload).toMatchObject({
+			input: {
+				type: 'approval',
+				args: { marker: 'A42' },
+				description: expect.stringContaining('A42'),
+			},
+		});
 		if (
 			!payload ||
 			typeof payload !== 'object' ||
@@ -363,7 +371,9 @@ describe.skipIf(!enabled)('production n8n Chat with a real model', () => {
 			.authAgentFor(owner)
 			.get(`${base}/${threadId}/messages`)
 			.expect(200);
-		expect(history.body.data.openSuspensions).toHaveLength(1);
+		expect(history.body.data.openSuspensions).toMatchObject([
+			{ suspendPayload: { description: expect.stringContaining('A42'), args: { marker: 'A42' } } },
+		]);
 		const resumed = await server
 			.authAgentFor(owner)
 			.post(`${base}/resume`)

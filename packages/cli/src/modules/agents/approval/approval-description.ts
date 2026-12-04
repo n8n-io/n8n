@@ -1,8 +1,12 @@
 import type { BuiltTool } from '@n8n/agents';
 import { isZodSchema, zodToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import { isRecord } from '@n8n/utils/is-record';
+import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { UnexpectedError, UserError } from '@n8n/errors';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+
+import { buildApprovalArgs } from '../execution-recorder';
 
 const DESCRIPTION_FIELD = '__approvalDescription';
 const descriptionSchema = z.string().trim().min(1).max(500);
@@ -17,9 +21,12 @@ export function withApprovalDescription(
 	if (!schema || Object.hasOwn(schema.properties ?? {}, DESCRIPTION_FIELD)) {
 		throw new UnexpectedError(`Cannot add an approval description to tool "${tool.name}"`);
 	}
+	const approvalGuidance = requiresDescription
+		? 'Some actions in this tool require approval. For those actions only, follow the approval guidance below.'
+		: 'This tool requires approval before it runs.';
 	return {
 		...tool,
-		description: `${tool.description}\n\nFor calls that require approval, include __approvalDescription with one or two short sentences about the action, its target, and its effect. Use at most 500 characters.`,
+		description: `${tool.description}\n\n${approvalGuidance} Once you have the required inputs, call the tool directly. The approval flow asks for the decision. Do not ask for a separate confirmation in chat for the same action. In the same call, include __approvalDescription based on the arguments you are passing.`,
 		inputSchema: {
 			...schema,
 			properties: {
@@ -29,7 +36,7 @@ export function withApprovalDescription(
 					minLength: 1,
 					maxLength: 500,
 					description:
-						'Required before requesting approval. Explain this approval request in one or two short sentences. State the action, its target, and its effect. Use the language of the user. Do not include JSON, credentials, or secrets.',
+						'Required for calls that need approval. Summarize the arguments in this call in one or two short sentences. Use at most 500 characters. State the action, its target, its effect, and the values the reviewer needs to make a decision. Do not invent details. Use the language of the user. Do not include JSON, credentials, or secrets.',
 				},
 			},
 			required: [...(schema.required ?? []), ...(requiresDescription ? [] : [DESCRIPTION_FIELD])],
@@ -55,10 +62,14 @@ export function withApprovalDescription(
 					'Include __approvalDescription with one or two short sentences about the action, its target, and its effect. Use at most 500 characters.',
 				);
 			}
-			const approvalDescription = parsedDescription.success ? parsedDescription.data : undefined;
 			const toolInput = isZodSchema(originalSchema)
 				? await originalSchema.parseAsync(argumentsInput)
 				: argumentsInput;
+			// A summary can repeat values that the approval display redacts.
+			const approvalDescription =
+				parsedDescription.success && isDeepStrictEqual(toolInput, buildApprovalArgs(toolInput))
+					? scrubSecretsInText(parsedDescription.data)
+					: undefined;
 			return await tool.handler?.(toolInput, { ...ctx, approvalDescription });
 		},
 	};
