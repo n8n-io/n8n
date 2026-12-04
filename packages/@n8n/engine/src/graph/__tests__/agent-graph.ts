@@ -17,10 +17,10 @@ export function agentGraph(
 			{ id: 'trigger', name: 'Trigger', type: 'trigger' },
 			{ id: 'agent', name: 'AI Agent', type: 'v1-node', actionTargetKinds: ['ai_tool'] },
 			{ id: 'respond', name: 'Respond', type: 'v1-node' },
-			{ id: 'model', name: 'Chat model', type: 'attached' },
-			{ id: 'approval', name: 'Approval', type: 'attached', actionTargetKinds: ['ai_tool'] },
-			{ id: 'search', name: 'Search tool', type: 'attached' },
-			{ id: 'calc', name: 'Calculator tool', type: 'attached' },
+			{ id: 'model', name: 'Chat model', type: 'v1-node' },
+			{ id: 'approval', name: 'Approval', type: 'v1-node', actionTargetKinds: ['ai_tool'] },
+			{ id: 'search', name: 'Search tool', type: 'v1-node' },
+			{ id: 'calc', name: 'Calculator tool', type: 'v1-node' },
 		],
 		edges: [
 			{ from: 'trigger', to: 'agent', outputIndex: 0, inputIndex: 0 },
@@ -35,7 +35,7 @@ export function agentGraph(
 	};
 }
 
-export const tool = (id: string, name = id): GraphNode => ({ id, name, type: 'attached' });
+export const tool = (id: string, name = id): GraphNode => ({ id, name, type: 'v1-node' });
 
 export function withAttachments(attachments: GraphAttachment[], extraNodes: GraphNode[] = []) {
 	const base = agentGraph();

@@ -13,6 +13,7 @@ export {
 	compareByConcatenationOrder,
 	createNodeLabeler,
 	findTriggerNode,
+	getAttachedNodeIds,
 	getDescendantNodeIds,
 	getPredecessorNodeIds,
 	getSuccessorNodeIds,

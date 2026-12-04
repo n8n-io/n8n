@@ -109,7 +109,7 @@ describe('terminalNodeIds', () => {
 			nodes: [
 				{ id: 'trigger', name: 'T', type: 'trigger' },
 				{ id: 'agent', name: 'Agent', type: 'v1-node' },
-				{ id: 'model', name: 'Model', type: 'attached' },
+				{ id: 'model', name: 'Model', type: 'v1-node' },
 			],
 			edges: [{ from: 'trigger', to: 'agent', outputIndex: 0, inputIndex: 0 }],
 			attachments: [{ from: 'model', to: 'agent', kind: 'ai_languageModel', inputIndex: 0 }],

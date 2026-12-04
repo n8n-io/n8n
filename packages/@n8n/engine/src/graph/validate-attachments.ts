@@ -1,19 +1,19 @@
 import { GraphValidationError } from './graph-validation.error';
 import { MAX_SLOT_INDEX } from './slot-index';
 import type { GraphAttachment, WorkflowGraph } from './workflow-graph';
-import { createNodeLabeler } from './workflow-graph-queries';
+import { createNodeLabeler, findTriggerNode, getAttachedNodeIds } from './workflow-graph-queries';
 
 /**
  * Structural rules for attachments:
  *
- * 1. Both ends of an attachment are nodes of the graph, and it starts at an
- *    `attached` node.
+ * 1. Both ends of an attachment are nodes of the graph.
  * 2. An attachment has a non-empty kind and a valid input index, and appears
  *    only once.
- * 3. An `attached` node has no edge. Attachments are its only links.
+ * 3. An attached node (a node that an attachment starts at) has no edge and is
+ *    not the trigger. Attachments are its only links.
  * 4. Attachments have no cycles.
- * 5. Each `attached` node leads, through attachments, to at least one node
- *    that the trigger reaches, or no node could ever use it. An `attached`
+ * 5. Each attached node leads, through attachments, to at least one node
+ *    that the trigger reaches, or no node could ever use it. An attached
  *    node that several nodes share, such as one chat model for two agents, is
  *    one node with several attachments.
  * 6. Two nodes have at most one attachment between them of a kind that the
@@ -40,11 +40,6 @@ export function validateAttachments(
 					`${label(attachment)} references ${endpoint}, which is not a node in the graph`,
 				);
 			}
-		}
-		if (nodesById.get(attachment.from)?.type !== 'attached') {
-			throw new GraphValidationError(
-				`${label(attachment)} starts at ${name(attachment.from)}, which is not an attached node`,
-			);
 		}
 		if (attachment.kind.length === 0) {
 			throw new GraphValidationError(`${label(attachment)} has no kind`);
@@ -81,10 +76,15 @@ export function validateAttachments(
 		actionTargetLinks.add(link);
 	}
 
-	const attachedNodeIds = new Set(
-		graph.nodes.filter((node) => node.type === 'attached').map((node) => node.id),
-	);
+	const attachedNodeIds = getAttachedNodeIds(graph);
 	if (attachedNodeIds.size === 0) return;
+
+	const trigger = findTriggerNode(graph);
+	if (trigger && attachedNodeIds.has(trigger.id)) {
+		throw new GraphValidationError(
+			`Trigger ${name(trigger.id)} is an attachment on another node; a trigger links to other nodes only through edges, not attachments`,
+		);
+	}
 
 	for (const edge of graph.edges) {
 		const attachedEnd = [edge.from, edge.to].find((id) => attachedNodeIds.has(id));

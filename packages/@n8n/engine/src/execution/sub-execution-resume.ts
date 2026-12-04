@@ -1,4 +1,4 @@
-import { deriveLoops, type WorkflowGraph } from '../graph';
+import { deriveLoops, getAttachedNodeIds, type WorkflowGraph } from '../graph';
 import type { StepMessage, WorkQueuePublisher } from '../queue';
 import type { ExecutionRecord, ExecutionStore } from './execution-store';
 import type { SubExecutionOutcome, SubExecutionResult } from './execution.types';
@@ -52,8 +52,9 @@ export function terminalNodeIds(graph: WorkflowGraph): string[] {
 			.map((loop) => loop.batchNodeId),
 	);
 	const sources = new Set(graph.edges.map((edge) => edge.from));
+	const attached = getAttachedNodeIds(graph);
 	return graph.nodes
-		.filter((node) => node.type !== 'attached')
+		.filter((node) => !attached.has(node.id))
 		.filter((node) => closedLoopEntries.has(node.id) || !sources.has(node.id))
 		.map((node) => node.id);
 }

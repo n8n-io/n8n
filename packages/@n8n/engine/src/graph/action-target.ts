@@ -21,8 +21,7 @@ export interface ActionTargetPath {
  * the approval node, as v1 does with `parentNodeName`.
  *
  * Each link must be an attachment of a kind that the node it attaches to lists
- * in `actionTargetKinds`, and the target must be an `attached` node. Returns
- * `null` otherwise. `validateAttachments` allows at most one such attachment
+ * in `actionTargetKinds`. Returns `null` otherwise. `validateAttachments` allows at most one such attachment
  * per link, so the path never depends on the order of the list.
  *
  * This keeps node and shim bugs out of the graph; it does not enforce an
@@ -37,7 +36,6 @@ export function resolveActionTargetPath(
 	if (targetNodeId === declaringNodeId) return null;
 
 	const nodesById = new Map(graph.nodes.map((node) => [node.id, node]));
-	if (nodesById.get(targetNodeId)?.type !== 'attached') return null;
 
 	const chain = [declaringNodeId, ...via, targetNodeId];
 	const attachments = graph.attachments ?? [];

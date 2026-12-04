@@ -16,6 +16,13 @@ export function createNodeLabeler(graph: WorkflowGraph): (nodeId: string) => str
 }
 
 /**
+ * Ids of the attached nodes: the nodes that an attachment starts at.
+ */
+export function getAttachedNodeIds(graph: WorkflowGraph): Set<string> {
+	return new Set((graph.attachments ?? []).map((attachment) => attachment.from));
+}
+
+/**
  * Ids of the nodes directly downstream of `nodeId`, de-duplicated, in edge order.
  */
 export function getSuccessorNodeIds(graph: WorkflowGraph, nodeId: string): string[] {
