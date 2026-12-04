@@ -56,6 +56,12 @@ export const contactAdminModalStub = {
 		'<div v-if="open" data-test-id="contact-admin-modal" :data-audience="audience" :data-kind="kind" :data-telemetry-source="telemetrySource">{{ typeName }}<button data-test-id="contact-admin-close" @click="$emit(\'update:open\', false)" /></div>',
 };
 
+/** A policy warning for an allow rule that the instance restricts. */
+export const blockedByInstance = (ruleId: string) => ({
+	kind: 'blockedByInstance' as const,
+	ruleId,
+});
+
 export function mockProjectPolicy(
 	overrides: Partial<ProjectPolicySummary> & Pick<ProjectPolicySummary, 'projectId' | 'name'>,
 ): ProjectPolicySummary {

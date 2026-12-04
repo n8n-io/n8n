@@ -251,6 +251,7 @@ describe('PromotionsService', () => {
 			warnings: [],
 			revision: 'check-revision',
 		});
+		credentialSelection.findUnreadableOwnedIds.mockResolvedValue(new Set());
 		n8nFolder = await mkdtemp(path.join(tmpdir(), 'n8n-promotions-'));
 		workingDirectory = new PromotionWorkingDirectoryService(mock<InstanceSettings>({ n8nFolder }));
 		environmentLock = new PromotionEnvironmentLockService(Container.get(LockService));
@@ -484,8 +485,8 @@ describe('PromotionsService', () => {
 		beforeEach(async () => {
 			const input = promoteInput();
 			resolver.resolveForEnvironment.mockResolvedValue(input);
+			resolver.findInstanceEnvironmentProjectIds.mockResolvedValue(['project-a', 'project-b']);
 			await markCloned(input, 'staging');
-			projectRepository.findTeamProjectIds.mockResolvedValue(['project-a', 'project-b']);
 			inventoryReader.read.mockResolvedValue({
 				projects: [],
 				workflows: [],
@@ -910,7 +911,7 @@ describe('PromotionsService', () => {
 			});
 			const stagingFolder = n8nPackagesService.exportPackageToDirectory.mock.calls[0][1].targetDir;
 
-			expect(projectRepository.findTeamProjectIds).toHaveBeenCalled();
+			expect(resolver.findInstanceEnvironmentProjectIds).toHaveBeenCalledWith('promote');
 			expect(n8nPackagesService.exportPackageToDirectory).toHaveBeenCalledWith(
 				{
 					user: actor,
@@ -3727,6 +3728,74 @@ describe('PromotionsService', () => {
 				n8nPackagesService.planPackageSelection.mockResolvedValue(plan);
 			});
 
+			it('selects the credentials that the branch holds under the project', async () => {
+				inventoryReader.read.mockResolvedValue({
+					...inventory,
+					credentials: [
+						{
+							path: 'projects/alpha/credentials/c1/credential.json',
+							projectId: 'p1',
+							credential: { id: 'c1', name: 'Stripe', type: 'stripeApi' },
+						},
+					],
+				});
+
+				await service.applyProjectSelection('p1', actor, { credentialIds: ['c1'] }, 'other');
+
+				expect(credentialSelection.findUnreadableOwnedIds).toHaveBeenCalledWith(actor, 'p1', [
+					'c1',
+				]);
+				expect(n8nPackagesService.planPackageSelection).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.any(GitCommitPackageReader),
+					expect.objectContaining({ selectedCredentialIds: ['c1'] }),
+					'enforce',
+				);
+			});
+
+			it('does not look up unreadable credentials when no credential is selected', async () => {
+				await service.applyProjectSelection('p1', actor, { workflowIds: [] }, 'other');
+
+				expect(credentialSelection.findUnreadableOwnedIds).not.toHaveBeenCalled();
+			});
+
+			it('rejects a selected credential that the user cannot read', async () => {
+				inventoryReader.read.mockResolvedValue({
+					...inventory,
+					credentials: [
+						{
+							path: 'projects/alpha/credentials/c1/credential.json',
+							projectId: 'p1',
+							credential: { id: 'c1', name: 'Stripe', type: 'stripeApi' },
+						},
+					],
+				});
+				credentialSelection.findUnreadableOwnedIds.mockResolvedValue(new Set(['c1']));
+
+				await expect(
+					service.applyProjectSelection('p1', actor, { credentialIds: ['c1'] }, 'other'),
+				).rejects.toThrow('You cannot read one of the selected credentials');
+				expect(n8nPackagesService.planPackageSelection).not.toHaveBeenCalled();
+			});
+
+			it('rejects a credential that the branch does not hold under the project', async () => {
+				inventoryReader.read.mockResolvedValue({
+					...inventory,
+					credentials: [
+						{
+							path: 'projects/ops/credentials/c2/credential.json',
+							projectId: 'p2',
+							credential: { id: 'c2', name: 'Other', type: 'stripeApi' },
+						},
+					],
+				});
+
+				await expect(
+					service.applyProjectSelection('p1', actor, { credentialIds: ['c2'] }, 'other'),
+				).rejects.toThrow('The following credentials are not selectable in this project: c2');
+				expect(n8nPackagesService.planPackageSelection).not.toHaveBeenCalled();
+			});
+
 			it.each([
 				{ workflowIds: ['w1'], selectedWorkflowIds: ['w1'], deletedWorkflowIds: [] },
 				{ workflowIds: ['deleted'], selectedWorkflowIds: [], deletedWorkflowIds: ['deleted'] },
@@ -3749,6 +3818,7 @@ describe('PromotionsService', () => {
 					selectedWorkflowIds: selection.selectedWorkflowIds,
 					deletedWorkflowIds: selection.deletedWorkflowIds,
 					selectedFolderIds: [],
+					selectedCredentialIds: [],
 				};
 				expect(n8nPackagesService.planPackageSelection).toHaveBeenCalledWith(
 					{
@@ -3993,6 +4063,7 @@ describe('PromotionsService', () => {
 									selectedWorkflowIds: ['w1'],
 									deletedWorkflowIds: ['deleted'],
 									selectedFolderIds: [],
+									selectedCredentialIds: [],
 								},
 								noMoves,
 							);
@@ -4057,6 +4128,7 @@ describe('PromotionsService', () => {
 								selectedWorkflowIds: ['w1'],
 								deletedWorkflowIds: ['deleted'],
 								selectedFolderIds: [],
+								selectedCredentialIds: [],
 							},
 							'enforce',
 						);
