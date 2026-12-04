@@ -149,11 +149,15 @@ describe('POST /projects/:projectId/mcp-servers', () => {
 	it('refuses a slug that another server uses, also a deleted server', async () => {
 		const other = await createTeamProject();
 		const server = await createServer(body, other.id);
-		await ownerAgent.post(serversPath()).send(body).expect(409);
+		const liveResponse = await ownerAgent.post(serversPath()).send(body).expect(409);
+		expect(liveResponse.body.message).toBe('Another MCP server uses this URL. Choose another URL.');
 
 		await ownerAgent.delete(`${serversPath(other.id)}/${server.id}`).expect(200);
 
-		await ownerAgent.post(serversPath()).send(body).expect(409);
+		const deletedResponse = await ownerAgent.post(serversPath()).send(body).expect(409);
+		expect(deletedResponse.body.message).toBe(
+			'This URL belonged to a deleted MCP server and cannot be used again.',
+		);
 	});
 });
 
@@ -532,7 +536,13 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 			.patch(`${serversPath()}/${server.id}`)
 			.send({ slug: 'support-desk' })
 			.expect(409);
-		await ownerAgent.patch(`${serversPath()}/${server.id}`).send({ slug: 'old-bot' }).expect(409);
+		const deletedSlugResponse = await ownerAgent
+			.patch(`${serversPath()}/${server.id}`)
+			.send({ slug: 'old-bot' })
+			.expect(409);
+		expect(deletedSlugResponse.body.message).toBe(
+			'This URL belonged to a deleted MCP server and cannot be used again.',
+		);
 
 		expect((await ownerAgent.get(`${serversPath()}/${server.id}`).expect(200)).body.data.slug).toBe(
 			'sales-tools',

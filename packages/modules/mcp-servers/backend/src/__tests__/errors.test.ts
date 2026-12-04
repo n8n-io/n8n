@@ -6,6 +6,7 @@ import { McpServerSkillTakenError } from '../errors/mcp-server-skill-taken.error
 import { McpServerToolDraftUnavailableError } from '../errors/mcp-server-tool-draft-unavailable.error';
 import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-taken.error';
 import { McpServerToolNotFoundError } from '../errors/mcp-server-tool-not-found.error';
+import { McpServerUrlOfDeletedServerError } from '../errors/mcp-server-url-of-deleted-server.error';
 import { McpServerUrlReservedError } from '../errors/mcp-server-url-reserved.error';
 import { McpServerUrlTakenError } from '../errors/mcp-server-url-taken.error';
 import { McpServerWorkflowToolTakenError } from '../errors/mcp-server-workflow-tool-taken.error';
@@ -30,6 +31,12 @@ describe('named errors of the MCP servers module', () => {
 			base: ConflictError,
 			status: 409,
 			message: 'Another MCP server uses this URL. Choose another URL.',
+		},
+		{
+			error: new McpServerUrlOfDeletedServerError(),
+			base: ConflictError,
+			status: 409,
+			message: 'This URL belonged to a deleted MCP server and cannot be used again.',
 		},
 		{
 			error: new McpServerUrlReservedError(),

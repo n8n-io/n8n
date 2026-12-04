@@ -8,9 +8,10 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError } from '@n8n/errors';
-import { DataSource, In, IsNull } from '@n8n/typeorm';
+import { DataSource, EntityManager, In, IsNull, Not } from '@n8n/typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
+import { McpServerUrlOfDeletedServerError } from '../../errors/mcp-server-url-of-deleted-server.error';
 import { McpServerUrlReservedError } from '../../errors/mcp-server-url-reserved.error';
 import { McpServerUrlTakenError } from '../../errors/mcp-server-url-taken.error';
 import { McpServerReservedSlug } from '../entities/mcp-server-reserved-slug.entity';
@@ -19,6 +20,12 @@ import { McpServer } from '../entities/mcp-server.entity';
 class McpServerTable extends BaseRepository<McpServer> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(McpServer, dataSource.manager, transactionRunner);
+	}
+}
+
+async function refuseSlugOfDeletedServer(manager: EntityManager, slug: string) {
+	if (await manager.existsBy(McpServer, { slug, deletedAt: Not(IsNull()) })) {
+		throw new McpServerUrlOfDeletedServerError();
 	}
 }
 
@@ -55,6 +62,7 @@ export class McpServerRepository {
 
 	async create(row: NewMcpServer, ctx: OperationContext = {}): Promise<McpServer> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
+			await refuseSlugOfDeletedServer(manager, row.slug);
 			const server = manager.create(McpServer, { ...row, id: uuidv7(), deletedAt: null });
 			try {
 				await manager.insert(McpServer, server);
@@ -191,6 +199,7 @@ export class McpServerRepository {
 		ctx: OperationContext = {},
 	): Promise<McpServer | null> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
+			await refuseSlugOfDeletedServer(manager, newSlug);
 			const where = { id: serverId, projectId, slug: oldSlug, deletedAt: IsNull() };
 			let affected = 0;
 			try {
