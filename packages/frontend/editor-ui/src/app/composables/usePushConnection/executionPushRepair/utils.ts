@@ -8,12 +8,9 @@ import type {
 	SequenceMark,
 } from './types';
 
+// A waiting run has not finished: it resumes later under the same run.
 function isSettled(task: ITaskData): boolean {
-	return (
-		task.executionStatus === 'success' ||
-		task.executionStatus === 'error' ||
-		task.executionStatus === 'waiting'
-	);
+	return task.executionStatus === 'success' || task.executionStatus === 'error';
 }
 
 function isSameRun(a: RunInFlight, b: RunInFlight): boolean {

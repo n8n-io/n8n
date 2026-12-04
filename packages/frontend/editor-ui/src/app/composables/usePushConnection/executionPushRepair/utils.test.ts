@@ -71,4 +71,34 @@ describe('planExecutionPushRepair', () => {
 
 		expect(plan).toEqual({ runsToStop: [], tasksToWrite: [] });
 	});
+
+	it('keeps the spinner of a node that waits for a sub-workflow', () => {
+		// The engine suspends the step without a waiting message, and sends no new
+		// start message when it resumes.
+		const plan = planExecutionPushRepair({
+			rememberedRuns: [{ nodeName: 'Execute Workflow', executionIndex: 2 }],
+			runsInFlight: [{ nodeName: 'Execute Workflow', executionIndex: 2 }],
+			liveRunData: {},
+			fetchedRunData: { 'Execute Workflow': [task('waiting', 5)] },
+			startedRuns: { 'Execute Workflow': [{ executionIndex: 2, startTime: 500 }] },
+		});
+
+		expect(plan).toEqual({ runsToStop: [], tasksToWrite: [] });
+	});
+
+	it('stops a resumed Wait node whose finished message was lost', () => {
+		// The live data holds the waiting run, and the resumed run is in flight.
+		const plan = planExecutionPushRepair({
+			rememberedRuns: [{ nodeName: 'Wait', executionIndex: 2 }],
+			runsInFlight: [{ nodeName: 'Wait', executionIndex: 2 }],
+			liveRunData: { Wait: [task('waiting', 2)] },
+			fetchedRunData: { Wait: [task('success', 5)] },
+			startedRuns: { Wait: [{ executionIndex: 2, startTime: 500 }] },
+		});
+
+		expect(plan).toEqual({
+			runsToStop: [{ nodeName: 'Wait', executionIndex: 2 }],
+			tasksToWrite: [],
+		});
+	});
 });
