@@ -119,6 +119,9 @@ import { isChatNode } from '@/app/utils/aiUtils';
 import CanvasStopCurrentExecutionButton from '@/features/workflows/canvas/components/elements/buttons/CanvasStopCurrentExecutionButton.vue';
 import CanvasStopWaitingForWebhookButton from '@/features/workflows/canvas/components/elements/buttons/CanvasStopWaitingForWebhookButton.vue';
 import { nodeViewEventBus } from '@/app/event-bus';
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+import { useUnpublishedWorkflowsReminderRouteAction } from '@/experiments/unpublishedWorkflowsReminder/composables/useUnpublishedWorkflowsReminderRouteAction';
+// EOF Experiment cleanup
 import type { PinDataSource } from '@/app/composables/usePinnedData';
 import { useClipboard } from '@n8n/composables/useClipboard';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
@@ -420,6 +423,14 @@ const isLogsPanelOpen = computed(() => logsStore.isOpen);
  * Initialization
  */
 
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+const unpublishedWorkflowsReminderRouteAction = useUnpublishedWorkflowsReminderRouteAction(
+	(targetWorkflowId) =>
+		workflowDocumentStore.value.workflowId === targetWorkflowId &&
+		workflowDocumentStore.value.hydrated,
+);
+// EOF Experiment cleanup
+
 function initializeRoute() {
 	// Open node panel if the route has a corresponding action
 	if (route.query.action === 'addEvaluationTrigger') {
@@ -444,6 +455,10 @@ function initializeRoute() {
 		});
 		evaluationsWizardSidepanelStore.open(0);
 	}
+
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	unpublishedWorkflowsReminderRouteAction.handleRouteAction();
+	// EOF Experiment cleanup
 
 	// A test case seeded from the executions page hands off a pending execution
 	// via the wizard store, then navigates here. Open the Tests panel from the

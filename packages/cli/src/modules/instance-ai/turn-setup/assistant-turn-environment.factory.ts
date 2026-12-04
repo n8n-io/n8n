@@ -101,6 +101,8 @@ export interface AssistantTurnEnvironment {
 	nodeUsageEnabled: boolean;
 	skillScope: InstanceAiSkillScope;
 	preferencesNoteVariant?: string;
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	unpublishedWorkflowsReminderEnabled?: boolean;
 }
 
 export interface AssistantTurnEnvironmentParams {
@@ -305,6 +307,7 @@ export class AssistantTurnEnvironmentFactory {
 			workflowsInSkillsEnabled,
 			preferencesNoteVariant,
 			customMcpServersEnabled,
+			unpublishedWorkflowsReminderEnabled, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 		} = gates;
 		runtime.turnState.setSetupPanelEnabled(setupPanelEnabled);
 		// Resumed segments use the gates bound to the original turn.
@@ -665,6 +668,7 @@ export class AssistantTurnEnvironmentFactory {
 			nodeUsageEnabled,
 			skillScope,
 			preferencesNoteVariant,
+			unpublishedWorkflowsReminderEnabled, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 		};
 	}
 
