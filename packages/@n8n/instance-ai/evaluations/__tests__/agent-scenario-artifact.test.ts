@@ -101,4 +101,37 @@ describe('buildAgentVerificationArtifact', () => {
 		expect(ctx).toContain('MOCK ISSUE: tool "Send_Slack_Message"');
 		expect(ctx).toContain('(no final text)');
 	});
+
+	it('shows the full input the agent wrote to a tool, such as a long email body', () => {
+		const closing = 'Please discuss your results with your doctor.';
+		const longBody = `<p>${'Your results are stable. '.repeat(300)}</p><p>${closing}</p>`;
+		const emailRun: InstanceAiEvalAgentExecutionResult = {
+			...agentRun,
+			toolCalls: [
+				{
+					...agentRun.toolCalls[0],
+					tool: 'email_user',
+					input: { subject: 'Health report summary', html_body: longBody },
+				},
+			],
+		};
+
+		const ctx = buildAgentVerificationArtifact(scenario, '(config)', emailRun).scenarioContext;
+
+		expect(longBody.length).toBeGreaterThan(5_000);
+		expect(ctx).toContain(closing);
+	});
+
+	it('still truncates a tool output that is far larger than the cap', () => {
+		const bigOutput = { rows: 'x'.repeat(20_000), marker: 'END-OF-OUTPUT' };
+		const bigRun: InstanceAiEvalAgentExecutionResult = {
+			...agentRun,
+			toolCalls: [{ ...agentRun.toolCalls[0], output: bigOutput }],
+		};
+
+		const ctx = buildAgentVerificationArtifact(scenario, '(config)', bigRun).scenarioContext;
+
+		expect(ctx).not.toContain('END-OF-OUTPUT');
+		expect(ctx).toContain('[truncated]');
+	});
 });
