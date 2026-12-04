@@ -34,11 +34,7 @@ export const CodexMatchesNodeFilenameRule = createRule({
 				}
 
 				const packageDir = path.dirname(context.filename);
-				// n8n appends "on" to the node file path, so only a `.js` node gets a
-				// `.json` codex. A `.cjs` node gets `.cjson`
-				const registeredPaths = (readPackageJsonN8n(context.filename).nodes ?? []).filter(
-					(registeredPath) => path.extname(registeredPath) === '.js',
-				);
+				const registeredPaths = readPackageJsonN8n(context.filename).nodes ?? [];
 				const expectedCodexFiles = new Set(
 					registeredPaths.flatMap((registeredPath) => codexLocations(packageDir, registeredPath)),
 				);

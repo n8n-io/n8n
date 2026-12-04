@@ -75,10 +75,10 @@ ruleTester.run('codex-matches-node-filename', CodexMatchesNodeFilenameRule, {
 			]),
 		},
 		{
-			name: 'a .cjs node, which n8n gives a .node.cjson codex instead',
+			name: 'a codex named after a .cjs node file',
 			...createPackage({ nodes: ['dist/nodes/Slack/Slack.node.cjs'] }, [
 				'dist/nodes/Slack/Slack.node.cjs',
-				'dist/nodes/Slack/Bar.node.json',
+				'dist/nodes/Slack/Slack.node.json',
 			]),
 		},
 		{
@@ -107,6 +107,23 @@ ruleTester.run('codex-matches-node-filename', CodexMatchesNodeFilenameRule, {
 		},
 	],
 	invalid: [
+		{
+			name: 'a codex that is not named after a .cjs node file',
+			...createPackage({ nodes: ['dist/nodes/Slack/Slack.node.cjs'] }, [
+				'dist/nodes/Slack/Slack.node.cjs',
+				'dist/nodes/Slack/SlackNode.node.json',
+			]),
+			errors: [
+				{
+					messageId: 'codexNameMismatch',
+					data: {
+						registeredPath: 'dist/nodes/Slack/Slack.node.cjs',
+						expected: 'Slack.node.json',
+						found: '"SlackNode.node.json"',
+					},
+				},
+			],
+		},
 		{
 			name: 'a codex that differs from the node file name in case',
 			...createPackage({ nodes: ['dist/nodes/Slack/Slack.node.js'] }, [
