@@ -8,7 +8,6 @@ import type { PolicyAssignmentRow } from './execution-limit-assignment.repositor
 import type {
 	ExecutionLimitChange,
 	ExecutionLimits,
-	ProjectLimit,
 	SharedPolicyInput,
 } from './execution-limits.types';
 
@@ -61,29 +60,6 @@ export function diffLimitSettings(
 			oldValue: before[field],
 			newValue: after[field],
 		}));
-}
-
-export function diffProjectLimits(
-	before: ProjectLimit[],
-	after: ProjectLimit[],
-): ExecutionLimitChange[] {
-	const oldValues = new Map(
-		before.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
-	);
-	const newValues = new Map(
-		after.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
-	);
-
-	return [...new Set([...newValues.keys(), ...oldValues.keys()])]
-		.map(
-			(projectId): ExecutionLimitChange => ({
-				projectId,
-				field: 'projectMaxExecutions',
-				oldValue: oldValues.get(projectId) ?? null,
-				newValue: newValues.get(projectId) ?? null,
-			}),
-		)
-		.filter(({ oldValue, newValue }) => oldValue !== newValue);
 }
 
 /** True when the name, the period and the maximum stay the same. */
