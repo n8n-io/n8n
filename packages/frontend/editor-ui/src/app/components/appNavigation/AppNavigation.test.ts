@@ -351,7 +351,7 @@ describe('AppNavigation', () => {
 			railItems.splice(railItems.indexOf(projectsItem), 1);
 		});
 
-		function setupProjects(before?: () => void, { collapsed = true } = {}) {
+		function setupProjects(before?: () => void, { collapsed = false } = {}) {
 			return setup({
 				collapsed,
 				before: () => {
@@ -377,12 +377,21 @@ describe('AppNavigation', () => {
 
 			await openProjects(result);
 
-			expect(result.uiStore.toggleSidebarMenuCollapse).toHaveBeenCalledTimes(1);
 			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
 			expect(button).toHaveAttribute('aria-expanded', 'true');
 
 			await fireEvent.click(button);
 			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
+		});
+
+		it('floats the Projects panel from the rail button when the user collapsed the panel', async () => {
+			const result = setupProjects(undefined, { collapsed: true });
+
+			await openProjects(result);
+
+			expect(result.uiStore.toggleSidebarMenuCollapse).not.toHaveBeenCalled();
+			expect(result.queryByTestId('app-nav-docked')).not.toBeInTheDocument();
+			expect(result.getByTestId('app-nav-projects-list')).toBeInTheDocument();
 		});
 
 		it('selects Projects in the rail, in place of the open page, while its panel shows', async () => {

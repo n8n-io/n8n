@@ -81,6 +81,12 @@ export function useNavigationPeek(
 		closeTimer = undefined;
 	}
 
+	/** Opens the panel of an item at once, for example on a click */
+	function open(itemId: string) {
+		clearTimers();
+		if (toValue(enabled)) peekItemId.value = itemId;
+	}
+
 	function close() {
 		clearTimers();
 		peekItemId.value = null;
@@ -93,5 +99,5 @@ export function useNavigationPeek(
 		shared.lastDisposedAt = Date.now();
 	});
 
-	return { peekItemId, onItemEnter, onLeave, onPanelEnter, close };
+	return { peekItemId, onItemEnter, onLeave, onPanelEnter, open, close };
 }

@@ -224,12 +224,16 @@ function onRailItemClick(item: AppNavRailItem) {
 		pinnedItemId.value = null;
 		return;
 	}
-	// An item without a page, such as Projects, docks its panel instead. A second click keeps
-	// the panel, like a second click on an item with a page.
+	// An item without a page, such as Projects, shows its panel instead: docked when the
+	// panel is expanded, floating when the user collapsed it. A second click keeps the panel,
+	// like a second click on an item with a page.
+	if (!isExpanded.value) {
+		peek.open(item.id);
+		return;
+	}
 	if (isDocked.value && dockedItemId.value === item.id) return;
 	pinnedItemId.value = item.id;
 	peek.close();
-	if (!isExpanded.value) uiStore.toggleSidebarMenuCollapse();
 }
 
 const favoritesStore = useFavoritesStore();
