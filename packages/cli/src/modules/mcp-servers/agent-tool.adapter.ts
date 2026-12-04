@@ -193,8 +193,8 @@ export class AgentToolAdapter extends AgentToolPort {
 		]);
 		waitEnd.abort();
 		return settled === 'running'
-			? { status: 'running', sessionId: threadId, finished }
-			: { ...settled, sessionId: threadId, finished };
+			? { status: 'running', sessionId: threadId, finished, answer: outcome }
+			: { ...settled, sessionId: threadId, finished, answer: outcome };
 	}
 
 	private async ownsSession(

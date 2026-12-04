@@ -24,7 +24,11 @@ import type { McpServerTool } from '../database/entities/mcp-server-tool.entity'
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
-import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
+import {
+	AgentToolPort,
+	type AgentToolAnswer,
+	type AgentToolRefusal,
+} from '../ports/agent-tool.port';
 import { NodeToolPort, type NodeToolRefusal } from '../ports/node-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import { SkillPort } from '../ports/skill.port';
@@ -79,6 +83,76 @@ const skillsListParams = z.object({
 		.optional(),
 });
 const skillsGetParams = z.object({ uri: z.string() });
+const taskParams = z.object({ taskId: z.string() });
+
+const TASKS_EXTENSION_ID = 'io.modelcontextprotocol/tasks';
+const TASK_TTL_MS = 60 * 60_000;
+const TASK_POLL_INTERVAL_MS = 2_000;
+const SPIKE_APPROVAL_KEY = 'show-answer';
+
+type SpikeTask = {
+	id: string;
+	userId: string;
+	createdAt: Date;
+	answer?: AgentToolAnswer;
+	approval?: unknown;
+	cancelled?: boolean;
+};
+
+const spikeTasks = new Map<string, SpikeTask>();
+
+function declaresTasksExtension(envelope: unknown): boolean {
+	if (!isRecord(envelope)) return false;
+	const capabilities = envelope['io.modelcontextprotocol/clientCapabilities'];
+	if (!isRecord(capabilities) || !isRecord(capabilities.extensions)) return false;
+	return TASKS_EXTENSION_ID in capabilities.extensions;
+}
+
+function answerResult(task: SpikeTask, answer: AgentToolAnswer): CallToolResult {
+	if (answer.status === 'error') return errorResult(answer.message ?? AGENT_FAILURE_MESSAGE);
+	const text = JSON.stringify({
+		response: answer.text,
+		sessionId: task.id,
+		approval: task.approval,
+	});
+	return { content: [{ type: 'text', text }] };
+}
+
+function spikeTaskView(task: SpikeTask) {
+	const base = {
+		taskId: task.id,
+		createdAt: task.createdAt.toISOString(),
+		lastUpdatedAt: new Date().toISOString(),
+		ttlMs: TASK_TTL_MS,
+		pollIntervalMs: TASK_POLL_INTERVAL_MS,
+	};
+	if (task.cancelled) return { ...base, status: 'cancelled' as const };
+	if (!task.answer) {
+		return { ...base, status: 'working' as const, statusMessage: 'The agent is working.' };
+	}
+	if (task.approval === undefined) {
+		return {
+			...base,
+			status: 'input_required' as const,
+			statusMessage: 'The agent finished. Waiting for your approval to show the answer.',
+			inputRequests: {
+				[SPIKE_APPROVAL_KEY]: {
+					method: 'elicitation/create',
+					params: {
+						mode: 'form',
+						message: 'The agent finished. Show its answer to Claude?',
+						requestedSchema: {
+							type: 'object',
+							properties: { show: { type: 'boolean', title: 'Show the answer' } },
+							required: ['show'],
+						},
+					},
+				},
+			},
+		};
+	}
+	return { ...base, status: 'completed' as const, result: answerResult(task, task.answer) };
+}
 
 /** An input schema that accepts any object, for a tool that cannot run. */
 const ANY_INPUT: WorkflowToolInputSchema = { type: 'object', additionalProperties: true };
@@ -263,10 +337,11 @@ export class McpServerRuntimeService {
 			{
 				capabilities: {
 					tools: { listChanged: false },
-					...(skillIds.length > 0 && {
-						resources: {},
-						extensions: { [SKILLS_EXTENSION_ID]: {} },
-					}),
+					...(skillIds.length > 0 && { resources: {} }),
+					extensions: {
+						[TASKS_EXTENSION_ID]: {},
+						...(skillIds.length > 0 && { [SKILLS_EXTENSION_ID]: {} }),
+					},
 				},
 				...(server.description && { instructions: server.description }),
 			},
@@ -300,6 +375,9 @@ export class McpServerRuntimeService {
 					`Unknown tool: ${request.params.name}`,
 				);
 			}
+			if (tool.kind === 'agent' && tool.targetId && declaresTasksExtension(ctx.mcpReq.envelope)) {
+				return await this.startAgentTask(server, tool.targetId, request, caller);
+			}
 			const outcome = await this.callTool(server, tool, request, caller);
 			if ('invalidInput' in outcome) {
 				throw new ProtocolError(ProtocolErrorCode.InvalidParams, outcome.invalidInput);
@@ -307,7 +385,72 @@ export class McpServerRuntimeService {
 			return outcome.result;
 		});
 		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, caller, skillIds);
+		this.registerTasks(sdk, mcp, caller);
 		return mcp;
+	}
+
+	private async startAgentTask(
+		server: McpServer,
+		agentId: string,
+		request: CallToolRequest,
+		caller: McpServerCaller,
+	): Promise<CallToolResult> {
+		const { message } = isRecord(request.params.arguments) ? request.params.arguments : {};
+		if (typeof message !== 'string' || message.trim() === '') {
+			return errorResult(AGENT_MISSING_MESSAGE);
+		}
+		const run = await this.inRunSlot(
+			server.id,
+			async () =>
+				await this.agents.run(
+					server.projectId,
+					agentId,
+					{ message },
+					{ serverId: server.id, userId: caller.userId },
+					{ waitMs: 0, maxRunMs: AGENT_MAX_RUN_MS },
+				),
+		);
+		if (!run) return errorResult(SERVER_BUSY_MESSAGE);
+		if (run.status === 'refused') return errorResult(AGENT_REFUSAL_MESSAGES[run.reason]);
+		const task: SpikeTask = { id: run.sessionId, userId: caller.userId, createdAt: new Date() };
+		spikeTasks.set(task.id, task);
+		void run.answer.then((answer) => {
+			task.answer = answer;
+		});
+		return { content: [], resultType: 'task', ...spikeTaskView(task) };
+	}
+
+	private registerTasks(
+		sdk: typeof import('@modelcontextprotocol/server'),
+		// oxlint-disable-next-line typescript/no-deprecated
+		mcp: InstanceType<typeof sdk.Server>,
+		caller: McpServerCaller,
+	) {
+		const { ProtocolError, ProtocolErrorCode } = sdk;
+		const findTask = (taskId: string) => {
+			const task = spikeTasks.get(taskId);
+			if (!task || task.userId !== caller.userId) {
+				throw new ProtocolError(
+					ProtocolErrorCode.InvalidParams,
+					'Failed to retrieve task: Task not found',
+				);
+			}
+			return task;
+		};
+		mcp.setRequestHandler('tasks/get', { params: taskParams }, async ({ taskId }) =>
+			spikeTaskView(findTask(taskId)),
+		);
+		mcp.setRequestHandler('tasks/update', { params: taskParams }, async ({ taskId }, ctx) => {
+			const task = findTask(taskId);
+			const response = ctx.mcpReq.inputResponses?.[SPIKE_APPROVAL_KEY];
+			if (response !== undefined) task.approval = response;
+			this.logger.info('Spike task update', { taskId, response });
+			return {};
+		});
+		mcp.setRequestHandler('tasks/cancel', { params: taskParams }, async ({ taskId }) => {
+			findTask(taskId).cancelled = true;
+			return {};
+		});
 	}
 
 	/** The skills that the server can serve now, in their order. A broken skill is left out. */

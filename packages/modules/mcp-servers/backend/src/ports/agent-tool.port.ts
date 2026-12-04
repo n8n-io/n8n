@@ -39,11 +39,15 @@ export interface AgentToolRunOptions {
 	maxRunMs: number;
 }
 
-type AgentToolStartedRun = { finished: Promise<void>; sessionId: string } & (
+export type AgentToolAnswer =
 	| { status: 'success'; text: string }
-	| { status: 'error'; message: string | null }
-	| { status: 'running' }
-);
+	| { status: 'error'; message: string | null };
+
+type AgentToolStartedRun = {
+	finished: Promise<void>;
+	answer: Promise<AgentToolAnswer>;
+	sessionId: string;
+} & (AgentToolAnswer | { status: 'running' });
 
 export type AgentToolRunResult =
 	| { status: 'refused'; reason: AgentToolRefusal }
