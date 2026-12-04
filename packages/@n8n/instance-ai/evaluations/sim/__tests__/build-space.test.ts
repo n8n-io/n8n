@@ -1,4 +1,4 @@
-import { accountNotes, repoint } from '../build-space';
+import { accountNotes, accountNotesForJudge, repoint } from '../build-space';
 
 describe('accountNotes', () => {
 	it('lists the named things that have an id, with their tabs, and no records', () => {
@@ -104,5 +104,16 @@ describe('repoint', () => {
 		);
 
 		expect(parameters).toEqual({ sendTo: 'mia@acme.test', mention: '<@U09RUN00001>' });
+	});
+});
+
+describe('accountNotesForJudge', () => {
+	it('gives the judge each record with its id, and nothing for a build with no accounts', () => {
+		const section = accountNotesForJudge('slack:\n- channel "acil-haberler" (id C01CHN00003)');
+
+		expect(section).toContain('the id of a record in place of its name');
+		expect(section).toContain('- channel "acil-haberler" (id C01CHN00003)');
+		expect(accountNotesForJudge(undefined)).toBeUndefined();
+		expect(accountNotesForJudge('  ')).toBeUndefined();
 	});
 });

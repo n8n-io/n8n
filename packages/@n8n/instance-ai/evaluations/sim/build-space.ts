@@ -110,6 +110,21 @@ export function accountNotes(worlds: Record<string, unknown>, refs: RefsByServic
 		.join('\n');
 }
 
+/**
+ * The account notes as a section for a judge. A setup step stores the id of a record (a
+ * channel, a sheet), and a judge that has only the workflow cannot tell which record it is.
+ */
+export const accountNotesForJudge = (notes: string | undefined): string | undefined =>
+	notes?.trim()
+		? [
+				"## The user's accounts on the connected services",
+				'',
+				'A workflow value can hold the id of a record in place of its name. Each line gives a record with the id that its service gave it.',
+				'',
+				notes,
+			].join('\n')
+		: undefined;
+
 // A shorter id (a row number) would also match unrelated numbers in free text.
 const SHORTEST_REPOINTED_ID = 6;
 

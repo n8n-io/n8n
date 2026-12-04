@@ -295,6 +295,8 @@ export interface BuildResult {
 	workflowId?: string;
 	/** World ref -> id in the simulated accounts the workflow was built against. */
 	simRefs?: Record<string, Record<string, string>>;
+	/** The simulated accounts as the user knows them: each record with its id. */
+	simAccountNotes?: string;
 	workflowJsons: WorkflowResponse[];
 	error?: string;
 	/** Set when a budget ended the conversation (harness/timeouts.ts). `success`
@@ -1563,7 +1565,7 @@ export async function buildWorkflow(config: BuildWorkflowConfig): Promise<BuildR
 			...(priorRunFailed ? { priorRunFailed } : {}),
 			workflowId: outcome.workflowsCreated[0].id,
 			workflowJsons: outcome.workflowJsons,
-			...(simSpace ? { simRefs: simSpace.refs } : {}),
+			...(simSpace ? { simRefs: simSpace.refs, simAccountNotes: simSpace.accountNotes } : {}),
 			buildTrace,
 			createdWorkflowIds: outcome.workflowsCreated.map((wf) => wf.id),
 			createdDataTableIds: [...outcome.dataTablesCreated, ...restoredDataTableIds],

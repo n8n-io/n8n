@@ -39,6 +39,7 @@ import {
 } from '../harness/agent-execution';
 import { isDirectAgentRun } from '../harness/agent-run-schema';
 import { resolveArtifactContext } from '../harness/artifacts/artifact-context';
+import { accountNotesForJudge } from '../sim/build-space';
 import { attributionForExpectation } from '../harness/attribution';
 import {
 	buildFailedOnInfra,
@@ -740,11 +741,17 @@ export function createBuildOrchestrator(deps: BuildOrchestratorDeps): BuildOrche
 						// with "(no <type> produced)" fallbacks, so outcome expectations can
 						// judge artifact existence, absence and content — parity with the
 						// retired direct loop, which always threaded resolveArtifactContext.
-						artifactContext: await resolveArtifactContext({
-							artifactRefs: build.artifactRefs ?? [],
-							client,
-							logger,
-						}),
+						artifactContext:
+							[
+								await resolveArtifactContext({
+									artifactRefs: build.artifactRefs ?? [],
+									client,
+									logger,
+								}),
+								accountNotesForJudge(build.simAccountNotes),
+							]
+								.filter((block) => block !== undefined)
+								.join('\n\n') || undefined,
 					});
 				})()
 					.catch((error: unknown) =>
