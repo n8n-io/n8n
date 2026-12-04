@@ -122,13 +122,13 @@ export const Disabled: Story = {
 	}),
 };
 
-export const DisabledWithTooltip: Story = {
+export const DisabledWithReason: Story = {
 	args: {
 		title: 'Enable Chat',
 		description: 'Allow users to chat with agents.',
 		enabled: true,
 		disabled: true,
-		switchTooltip: 'Set by the N8N_CHAT_ENABLED environment variable.',
+		disabledReason: 'Set by the N8N_CHAT_ENABLED environment variable.',
 	},
 	render: (args) => ({
 		components: { N8nSettingsEnableRow, N8nSettingsRowGroup },

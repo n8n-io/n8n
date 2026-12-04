@@ -118,13 +118,31 @@ describe('N8nSettingsEnableRow', () => {
 		expect(emitted()['update:enabled']).toBeUndefined();
 	});
 
+	it('shows why the switch is disabled and links the reason to the switch', () => {
+		const { getByRole, getByTestId } = render(N8nSettingsEnableRow, {
+			props: {
+				title: 'Enable Agents',
+				description: 'Allow users to build and run agents.',
+				disabled: true,
+				disabledReason: 'Set by an environment variable.',
+			},
+		});
+
+		expect(getByTestId('settings-enable-row-disabled-reason')).toHaveTextContent(
+			'Set by an environment variable.',
+		);
+		expect(getByRole('switch', { name: 'Enable Agents' })).toHaveAccessibleDescription(
+			'Set by an environment variable.',
+		);
+	});
+
 	it('explains a disabled switch with its tooltip', async () => {
 		const { getByRole } = render(N8nSettingsEnableRow, {
 			props: {
 				title: 'Enable Agents',
 				description: 'Allow users to build and run agents.',
 				disabled: true,
-				switchTooltip: 'Set by an environment variable.',
+				disabledReason: 'Set by an environment variable.',
 			},
 		});
 

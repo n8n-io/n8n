@@ -516,6 +516,38 @@ describe('SettingsInstanceAiView', () => {
 			expect(store.settings?.sandboxEnabled).toBe(true);
 		});
 
+		it('explains why setup cannot start when an env var keeps the sandbox off', async () => {
+			disable({
+				modelEnvConfigured: true,
+				sandboxEnabled: false,
+				searchDisabled: true,
+				envManaged: {
+					model: { provider: false, apiKey: false, baseUrl: false, model: false },
+					sandbox: { provider: false, serviceUrl: false, apiKey: false },
+					search: { provider: false, apiKey: false, url: false },
+					enabled: false,
+					sandboxEnabled: true,
+					browserUseEnabled: false,
+					cloudBrowserEnabled: false,
+				},
+			});
+			const persistEnabled = mockPersistEnabled();
+			const save = mockSave();
+			const { getByTestId } = renderComponent();
+
+			await fireEvent.click(getByTestId('n8n-agent-enable-toggle'));
+
+			expect(toastMock.showMessage).toHaveBeenCalledWith(
+				expect.objectContaining({
+					title: 'settings.n8nAgent.envManaged.sandboxOff.title',
+					type: 'warning',
+				}),
+			);
+			expect(getByTestId('n8n-agent-enable-toggle')).toHaveAttribute('aria-checked', 'false');
+			expect(persistEnabled).not.toHaveBeenCalled();
+			expect(save).not.toHaveBeenCalled();
+		});
+
 		describe('with a saved model credential', () => {
 			const savedModel = {
 				modelCredentialId: 'openai-id',
@@ -1098,6 +1130,22 @@ describe('SettingsInstanceAiView', () => {
 			expect(getByTestId('n8n-agent-mcp-access-toggle')).not.toBeDisabled();
 		});
 
+		it('shows why each locked switch is locked and links the reason to the switch', () => {
+			setEnvManaged({ enabled: true, browserUseEnabled: true, cloudBrowserEnabled: true });
+
+			const { getByTestId } = renderComponent();
+
+			for (const [toggle, reason] of [
+				['n8n-agent-enable-toggle', 'settings-enable-row-disabled-reason'],
+				['n8n-agent-browser-use-toggle', 'n8n-agent-browser-use-env-reason'],
+				['n8n-agent-cloud-browser-toggle', 'n8n-agent-cloud-browser-env-reason'],
+			]) {
+				const reasonText = getByTestId(reason);
+				expect(reasonText).toHaveTextContent('settings.n8nAgent.envManaged.description');
+				expect(getByTestId(toggle)).toHaveAttribute('aria-describedby', reasonText.id);
+			}
+		});
+
 		it('leaves the switches unlocked when no env var sets them', () => {
 			setEnvManaged({});
 
@@ -1126,15 +1174,26 @@ describe('SettingsInstanceAiView', () => {
 
 			const { getByTestId } = renderComponent();
 
-			expect(getByTestId('n8n-agent-sandbox-enable')).toBeDisabled();
+			const button = getByTestId('n8n-agent-sandbox-enable');
+			expect(button).toHaveAttribute('aria-disabled', 'true');
+			expect(button).toHaveAttribute(
+				'aria-describedby',
+				getByTestId('n8n-agent-sandbox-env-reason').id,
+			);
 		});
 
-		it('disables adding a sandbox when an env var keeps it off', () => {
+		it('disables adding a sandbox when an env var keeps it off', async () => {
 			setEnvManaged({ sandboxEnabled: true }, { sandboxEnabled: false });
 
-			const { getByTestId } = renderComponent();
+			const { getByTestId, queryByTestId } = renderComponent();
 
-			expect(getByTestId('n8n-agent-sandbox-add')).toBeDisabled();
+			const button = getByTestId('n8n-agent-sandbox-add');
+			expect(button).toHaveAttribute('aria-disabled', 'true');
+			expect(getByTestId('n8n-agent-sandbox-env-reason')).toHaveTextContent(
+				'settings.n8nAgent.envManaged.description',
+			);
+			await fireEvent.click(button);
+			expect(queryByTestId('n8n-agent-sandbox-dialog-save')).toBeNull();
 		});
 	});
 
