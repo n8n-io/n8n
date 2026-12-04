@@ -387,7 +387,8 @@ async function createBaseModel(
  * The config fields that the SDK knows as call settings (such as `temperature`)
  * are defaults: a value in the call replaces them.
  *
- * `fetch` replaces that transport, for runs that record or mock model calls.
+ * `wrapFetch` wraps that transport, for runs that record or mock model calls.
+ * A wrapper that calls the transport keeps the checks of the node.
  * `id` is the `provider/model` id the model reports, such as the id of an agent,
  * in place of the `custom/<model>` id of the SDK model.
  * `assertAllowedUrl` checks the URL of each request and of each redirect
@@ -401,20 +402,26 @@ export async function createOpenAiConfigModel(
 	config: SuppliedConfig,
 	egressFilter: EgressFilter,
 	{
-		fetch,
+		wrapFetch = (transport) => transport,
 		id,
 		assertAllowedUrl,
-	}: { fetch?: FetchFn; id?: string; assertAllowedUrl?: (url: string) => void } = {},
+	}: {
+		wrapFetch?: (transport: FetchFn) => FetchFn;
+		id?: string;
+		assertAllowedUrl?: (url: string) => void;
+	} = {},
 ): Promise<LanguageModel> {
-	const { proxyFetch } = await import('@n8n/ai-utilities/http-proxy-agent');
+	const { createProxyFetch } = await import('@n8n/ai-utilities/http-proxy-agent');
 	const timeoutOptions =
 		config.timeout === undefined
 			? undefined
 			: { headersTimeout: config.timeout, bodyTimeout: config.timeout };
-	const baseTransport: FetchFn =
-		fetch ??
-		(async (input, init) => await proxyFetch({ input, init, timeoutOptions, egressFilter }));
-	const transport = await checkingEachHop(baseTransport, assertAllowedUrl);
+	const nodeTransport = createProxyFetch({
+		targetUrl: config.baseUrl,
+		timeoutOptions,
+		egressFilter,
+	});
+	const transport = await checkingEachHop(wrapFetch(nodeTransport), assertAllowedUrl);
 	const credentials: Credentials = {
 		baseURL: config.baseUrl,
 		// Without a key the OpenAI provider reads `OPENAI_API_KEY` of the host,
