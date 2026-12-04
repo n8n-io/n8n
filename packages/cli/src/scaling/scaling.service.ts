@@ -954,7 +954,6 @@ export class ScalingService {
 	// #endregion
 }
 
-/** A job from a worker that predates the field carries no sub-execution ids. */
 function subExecutionIdsOf(job: Job): string[] {
 	const ids = job.data.subExecutionIds;
 	return Array.isArray(ids) ? ids : [];

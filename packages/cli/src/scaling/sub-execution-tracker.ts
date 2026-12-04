@@ -23,7 +23,7 @@ type TrackedJob = {
  */
 @Service()
 export class SubExecutionTracker {
-	/** The job that each execution in this process runs inside, whether its own or its root's. */
+	/** The job that each tracked execution runs inside: its own or its root's. */
 	private readonly jobByExecutionId = new Map<string, TrackedJob>();
 
 	constructor(private readonly logger: Logger) {
@@ -46,6 +46,7 @@ export class SubExecutionTracker {
 
 		tracked.ended = true;
 		this.jobByExecutionId.delete(job.data.executionId);
+		// A detached sub-execution can outlive its job. Then queue recovery can mark it as crashed.
 		for (const id of tracked.subExecutionIds) this.jobByExecutionId.delete(id);
 	}
 
@@ -69,7 +70,7 @@ export class SubExecutionTracker {
 		this.queueWrite(tracked);
 	}
 
-	/** One write covers every change made before it starts, so a burst of sub-executions costs one write. */
+	/** One write covers every change made before it starts. */
 	private queueWrite(tracked: TrackedJob) {
 		if (tracked.writeQueued) return;
 		tracked.writeQueued = true;
