@@ -2,7 +2,7 @@ import type { Scope } from '@n8n/permissions';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { usePolicyAdminAccess } from './usePolicyAdminAccess';
 import {
@@ -128,6 +128,29 @@ describe('usePolicyAdminAccess', () => {
 			const { canManageProjectPolicies } = setup({ globalScopes: bothScopes });
 
 			expect(canManageProjectPolicies.value).toBe(false);
+		});
+
+		describe('build-time flag', () => {
+			afterEach(() => {
+				vi.unstubAllEnvs();
+			});
+
+			it('shows project policies when only the build turns them on', () => {
+				vi.stubEnv('N8N_ENV_FEAT_PROJECT_POLICIES', 'true');
+				const { canManageProjectPolicies } = setup({ globalScopes: bothScopes });
+
+				expect(canManageProjectPolicies.value).toBe(true);
+			});
+
+			it('lets the instance setting override the build-time flag', () => {
+				vi.stubEnv('N8N_ENV_FEAT_PROJECT_POLICIES', 'true');
+				const { canManageProjectPolicies } = setup({
+					projectPoliciesEnabled: false,
+					globalScopes: bothScopes,
+				});
+
+				expect(canManageProjectPolicies.value).toBe(false);
+			});
 		});
 
 		it('hides project policies from a user who cannot manage policies', () => {

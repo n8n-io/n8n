@@ -1,5 +1,6 @@
 import type {
 	CredentialTypeAvailability,
+	N8nEnvFeatFlags,
 	NodeTypeAvailability,
 	SubWorkflowPolicyCheckResponse,
 } from '@n8n/api-types';
@@ -67,7 +68,9 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 		 * as `useEnvFeatureFlag` does, which a module cannot import from the editor.
 		 */
 		const isProjectPoliciesEnabled = computed(() => {
-			const flag = settingsStore.settings.envFeatureFlags?.N8N_ENV_FEAT_PROJECT_POLICIES;
+			const flag =
+				settingsStore.settings.envFeatureFlags?.N8N_ENV_FEAT_PROJECT_POLICIES ??
+				(import.meta.env as N8nEnvFeatFlags).N8N_ENV_FEAT_PROJECT_POLICIES;
 			return isEnabled.value && flag !== 'false' && !!flag;
 		});
 
