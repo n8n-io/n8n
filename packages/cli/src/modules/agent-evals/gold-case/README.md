@@ -9,7 +9,7 @@ flowchart TD
     G["Gold case<br/>goal + original user messages"] --> R["GoldCaseConversationRunner.run"]
     R --> H["beforeFirstTurn(sessionId)<br/>TRUST-1435 starts the replay of recorded reads here"]
     H --> L["runSimulatedConversation"]
-    L -->|"turn 1: the first original message, as it was"| E["Preview turn executor<br/>executeDraftRun (first turn)<br/>executePreparedDraftRun (later turns)<br/>previewChat: true"]
+    L -->|"turn 1: the first original message, as it was"| E["Preview turn executor<br/>executeDraftRun (every turn)<br/>previewChat: true"]
     E -->|reply| L
     L -->|"next message"| U["Simulated user<br/>createAgentUserProxy<br/>goal + transcript + guidance"]
     U -->|"message or done"| L
@@ -23,7 +23,7 @@ flowchart TD
 | --- | --- |
 | The simulated user (`createAgentUserProxy`) and its prompts | The Agent evals of `@n8n/instance-ai`. They moved from `evaluations/` into `src/simulated-user/`, because `evaluations/` is not built or shipped. The old files re-export them, so the eval harness is unchanged. |
 | The model call of the simulated user (`createEvalAgent`) | `@n8n/instance-ai`. It already accepted a `resolvedModel` for in-product use. |
-| The run of one turn | `AgentTestRunService.executeDraftRun` (first turn) and `executePreparedDraftRun` (later turns), both with `previewChat: true`, the same path as the preview chat. |
+| The run of one turn | `AgentTestRunService.executeDraftRun` for every turn, with `previewChat: true`, the same path as the preview chat. |
 | The choice of the model | `CheckerModelResolver` and `AgentOwnModelResolver` of the session goal check. |
 | The session for the goal check | `AgentExecutionService.getThreadDetail` and `toAgentSessionDetail`. |
 
@@ -34,7 +34,7 @@ flowchart TD
 - `AgentUserContext.guidance`: the messages that the real user sent in the original conversation. The
   prompt gets a section only when guidance is set, so the Agent evals build the same prompt as before.
 - `conversation.ts`: the loop and its stop reasons.
-- `preview-turn-executor.ts`: one turn on the preview path. The executions of a replay have the source `gold-case-replay`, which keeps them out of the preview chat list. The thread gate of the preview chat refuses that source, so later turns skip the gate with `executePreparedDraftRun`: the executor made the session and owns it.
+- `preview-turn-executor.ts`: one turn on the preview path. The executions of a replay have the source `chat`. The orchestrator checks the thread gate of the preview chat on every turn, and the gate accepts only the sources in `PREVIEW_THREAD_SOURCES`. A replay session therefore shows in the preview chat list of its user. The integration test `test/integration/agents/gold-case-replay.test.ts` runs two turns on the real orchestrator and pins this.
 - `simulated-user.ts`: builds the simulated user with the model of the resolver.
 - `gold-case-conversation.service.ts`: ties them together and reads the session.
 
