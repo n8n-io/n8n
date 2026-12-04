@@ -2,6 +2,7 @@
 import { N8nLogo } from '@n8n/design-system';
 import ThemeToggle from './ThemeToggle.vue';
 import Search from './Search.vue';
+import MobileNavToggle from './MobileNavToggle.vue';
 import { listSitePages, type PageGroup } from '../../lib/docs-files.ts';
 
 interface Link {
@@ -38,8 +39,12 @@ const pathname = Astro.url.pathname.replace(/\/$/, '') || '/';
     </a>
     <div class="nav-controls">
       <ThemeToggle client:load />
+      <span class="menu-toggle">
+        <MobileNavToggle controls="docs-nav-content" client:load />
+      </span>
     </div>
   </div>
+  <div class="nav-content" id="docs-nav-content">
   <Search client:load />
   {linkGroups.map((group) => (
     <ul aria-label={group.label}>
@@ -56,6 +61,7 @@ const pathname = Astro.url.pathname.replace(/\/$/, '') || '/';
       ))}
     </ul>
   ))}
+  </div>
 </nav>
 
 <script is:inline>
@@ -115,11 +121,6 @@ const pathname = Astro.url.pathname.replace(/\/$/, '') || '/';
   .home-link {
     display: inline-flex;
 
-    /** The mobile header already shows the logo. */
-    @media (width < 48rem) {
-      display: none;
-    }
-
     &:focus-visible {
       @include focus.focus-ring;
     }
@@ -128,7 +129,30 @@ const pathname = Astro.url.pathname.replace(/\/$/, '') || '/';
     display: flex;
     align-items: center;
     justify-content: flex-end;
+    gap: var(--spacing--4xs);
     margin-inline-start:auto;
+  }
+
+  .menu-toggle {
+    display: inline-flex;
+
+    @media (width >= 48rem) {
+      display: none;
+    }
+  }
+
+  .nav-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing--lg);
+    width: 100%;
+    min-width: 0;
+
+    @media (width < 48rem) {
+      :global(body:not([data-nav-open])) & {
+        display: none;
+      }
+    }
   }
 
   ul {
