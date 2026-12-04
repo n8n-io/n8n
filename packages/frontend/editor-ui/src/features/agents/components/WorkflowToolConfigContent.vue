@@ -448,7 +448,7 @@ defineExpose({
 			</N8nText>
 			<N8nText
 				v-else-if="isUnpublished"
-				size="xsmall"
+				size="small"
 				color="warning"
 				data-test-id="agent-workflow-tool-target-unpublished"
 			>
@@ -459,11 +459,11 @@ defineExpose({
 					type="button"
 					:class="$style.askAssistantLink"
 					:disabled="isAskingAssistant"
-					data-test-id="agent-workflow-tool-target-unpublished-ask-n8n"
-					data-attr="agent-workflow-tool-target-unpublished-ask-n8n"
+					data-test-id="agent-workflow-tool-target-unpublished-fix-with-assistant"
+					data-attr="agent-workflow-tool-target-unpublished-fix-with-assistant"
 					@click="askAssistantToPublish"
 				>
-					{{ i18n.baseText('agents.toolConfig.workflow.target.notPublished.askAssistant') }}
+					{{ i18n.baseText('agents.builder.preview.fixWithAssistant') }}
 				</button>
 			</N8nText>
 		</div>

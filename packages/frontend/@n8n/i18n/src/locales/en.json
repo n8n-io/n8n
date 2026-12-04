@@ -11087,7 +11087,6 @@
 	"agents.toolConfig.workflow.allOutputs.hint": "When off, only the last node's output is returned.",
 	"agents.toolConfig.workflow.target": "Workflow",
 	"agents.toolConfig.workflow.target.notPublished": "Publish this workflow before the agent can call it.",
-	"agents.toolConfig.workflow.target.notPublished.askAssistant": "Ask n8n",
 	"agents.toolConfig.workflow.target.notPublished.prompt": "Publish the \"{name}\" workflow (ID: {id}) so this agent can call it.",
 	"agents.toolConfig.workflow.target.unavailable": "Workflow \"{name}\" isn't available. It may have been deleted, moved, or you may not have access. Select another workflow.",
 	"agents.toolConfig.workflow.target.placeholder": "Select a workflow",

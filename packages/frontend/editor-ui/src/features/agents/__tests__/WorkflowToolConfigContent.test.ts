@@ -502,10 +502,10 @@ describe('WorkflowToolConfigContent', () => {
 
 		expect(await findByTestId('agent-workflow-tool-target-unpublished')).toBeTruthy();
 		expect(queryByTestId('agent-workflow-tool-target-unusable')).toBeNull();
-		expect(queryByTestId('agent-workflow-tool-target-unpublished-ask-n8n')).toBeNull();
+		expect(queryByTestId('agent-workflow-tool-target-unpublished-fix-with-assistant')).toBeNull();
 	});
 
-	it('requests assistant help when Ask n8n is clicked for an unpublished workflow in the standalone builder', async () => {
+	it('requests assistant help when Fix with Assistant is clicked for an unpublished workflow in the standalone builder', async () => {
 		routeState.name = AGENT_BUILDER_VIEW;
 		routeState.params = { projectId: 'project-1', agentId: 'agent-1' };
 		instanceAiReadyRef.value = true;
@@ -524,7 +524,9 @@ describe('WorkflowToolConfigContent', () => {
 				props: { initialRef: createRef() },
 			});
 
-			const askButton = await findByTestId('agent-workflow-tool-target-unpublished-ask-n8n');
+			const askButton = await findByTestId(
+				'agent-workflow-tool-target-unpublished-fix-with-assistant',
+			);
 			await fireEvent.click(askButton);
 
 			expect(received).toHaveLength(1);
@@ -539,7 +541,7 @@ describe('WorkflowToolConfigContent', () => {
 		}
 	});
 
-	it('hides Ask n8n when Instance AI is not ready', async () => {
+	it('hides Fix with Assistant when Instance AI is not ready', async () => {
 		routeState.name = AGENT_BUILDER_VIEW;
 		routeState.params = { projectId: 'project-1', agentId: 'agent-1' };
 		instanceAiReadyRef.value = false;
@@ -550,7 +552,7 @@ describe('WorkflowToolConfigContent', () => {
 		});
 
 		await findByTestId('agent-workflow-tool-target-unpublished');
-		expect(queryByTestId('agent-workflow-tool-target-unpublished-ask-n8n')).toBeNull();
+		expect(queryByTestId('agent-workflow-tool-target-unpublished-fix-with-assistant')).toBeNull();
 	});
 
 	it('opens Advanced for a workflow configured to return all outputs', () => {
