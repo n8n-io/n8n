@@ -188,6 +188,11 @@ export interface MockHandlerOptions {
 	chat?: boolean;
 	/** Aborted when the run ends: every later request fails, like a cancelled real request. */
 	signal?: AbortSignal;
+	/** The time the date anchors start from. Omitted: the real clock. An Agent eval
+	 *  that pins its date passes it, so the mock data agrees with the Agent's today. */
+	now?: Date;
+	/** The IANA zone whose calendar day is "today" in the date anchors. Omitted: UTC. */
+	timeZone?: string;
 }
 
 // A real request never answers in zero time. Instant cache hits let a node that
@@ -526,6 +531,8 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				model: options?.model,
 				redactSecrets: options?.redactSecrets,
 				signal: controller.signal,
+				now: options?.now,
+				timeZone: options?.timeZone,
 			});
 			const generation: Generation = { promise: pending, controller, waiters: 0 };
 
@@ -669,6 +676,8 @@ interface MockResponseContext {
 	model?: MockModel;
 	redactSecrets?: boolean;
 	signal?: AbortSignal;
+	now?: Date;
+	timeZone?: string;
 }
 
 async function generateMockResponse(
@@ -697,7 +706,7 @@ async function generateMockResponse(
 	const endpoint = extractEndpoint(request.url, context.redactSecrets);
 	const requestHostname = extractHostname(request.url);
 
-	const dateAnchors = buildDateAnchors(new Date());
+	const dateAnchors = buildDateAnchors(context.now ?? new Date(), context.timeZone);
 
 	const sections: string[] = [
 		'## Request',
@@ -790,7 +799,7 @@ async function generateMockResponse(
 
 	const requestPath = extractEndpointPath(request.url);
 	const requestMethod = request.method ?? 'GET';
-	const dateConstraints = extractDateFilterConstraints(request.body, request.qs);
+	const dateConstraints = extractDateFilterConstraints(request.body, request.qs, context.now);
 
 	for (let attempt = 0; attempt <= context.maxRetries; attempt++) {
 		if (context.signal?.aborted) return buildCancelledResponse();
@@ -888,13 +897,13 @@ const MAX_DATE_KEY = /^(lte|lt|before|until|to|end_?(date|time))$/i;
 const DATE_FILTER_TOLERANCE_MS = 24 * 3600 * 1000;
 
 /** Parse an ISO-looking date string into epoch ms if it lands in a plausible filter window. */
-function parseFilterDate(value: unknown): number | undefined {
+function parseFilterDate(value: unknown, now: number): number | undefined {
 	if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(value)) return undefined;
 	const ts = Date.parse(value);
 	if (Number.isNaN(ts)) return undefined;
 	// Filters far outside the present are not test windows — ignore them.
 	const twoYearsMs = 2 * 365 * 24 * 3600 * 1000;
-	if (Math.abs(ts - Date.now()) > twoYearsMs) return undefined;
+	if (Math.abs(ts - now) > twoYearsMs) return undefined;
 	return ts;
 }
 
@@ -906,8 +915,11 @@ function parseFilterDate(value: unknown): number | undefined {
 export function extractDateFilterConstraints(
 	body: unknown,
 	qs?: Record<string, unknown>,
+	/** The present the windows are near. Omitted: the real clock. */
+	now: Date = new Date(),
 ): DateFilterConstraint[] {
 	const constraints: DateFilterConstraint[] = [];
+	const present = now.getTime();
 
 	const visit = (value: unknown, depth: number): void => {
 		if (depth > 6 || value === null || typeof value !== 'object') return;
@@ -918,10 +930,10 @@ export function extractDateFilterConstraints(
 		}
 		for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
 			if (MIN_DATE_KEY.test(key)) {
-				const ts = parseFilterDate(child);
+				const ts = parseFilterDate(child, present);
 				if (ts !== undefined) constraints.push({ label: key, min: ts });
 			} else if (MAX_DATE_KEY.test(key)) {
-				const ts = parseFilterDate(child);
+				const ts = parseFilterDate(child, present);
 				if (ts !== undefined) constraints.push({ label: key, max: ts });
 			}
 			visit(child, depth + 1);
