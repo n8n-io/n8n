@@ -18,22 +18,17 @@ const projectIdComment =
 	'Home project of a shared collection. For a private collection, the personal project of the service account of its agent';
 
 /**
- * Gives the private collection of an agent a project: the personal project of
- * the service account of the agent. `projectId` becomes NOT NULL, and the owner
- * CHECK no longer requires a private collection to have no project. The CHECK
- * still ties the kind 'agent' to `agentId` and keeps a private collection
- * local.
+ * A private collection gets a project: the personal project of the service
+ * account of its agent. `projectId` becomes NOT NULL, and the owner CHECK no
+ * longer requires an agent collection to have no project.
  *
  * No code writes a private collection before this migration, so the backfill
- * is a no-op on every instance. It is here for a row that the old schema
- * permits: a private collection gets the personal project of the service
- * account of its agent and an owner row in `shared_knowledge_collection`, as a
- * private collection that the code creates after this migration has. A private
- * collection whose agent has no such project cannot get a project, so it goes
- * with its rows, with a warning, instead of blocking the start of the instance.
+ * is a no-op; it covers a row that the old schema permits. A private collection
+ * whose agent has no personal project is deleted with a warning, so the NOT
+ * NULL does not block the start.
  *
- * On SQLite each of the three schema steps rebuilds the table. The table holds
- * one row for each collection, so the copies are small.
+ * On SQLite the three schema steps rebuild the table three times. It holds one
+ * row for each collection.
  */
 export class RequireProjectOnKnowledgeCollection1796307618099 implements ReversibleMigration {
 	async up(context: MigrationContext) {
@@ -42,7 +37,7 @@ export class RequireProjectOnKnowledgeCollection1796307618099 implements Reversi
 			isPostgres,
 		} = context;
 
-		// The old CHECK rejects a private collection with a project, so it goes first.
+		// The old CHECK rejects a private collection with a project: drop it before the backfill.
 		await this.dropOwnerCheck(context);
 		await this.backfillProjectOfPrivateCollections(context);
 		await this.deletePrivateCollectionsWithoutProject(context);
@@ -62,10 +57,8 @@ export class RequireProjectOnKnowledgeCollection1796307618099 implements Reversi
 
 		await this.dropOwnerCheck(context);
 		await dropNotNull(collectionTable, 'projectId', { recreatesOnSqlite: true });
-		// The old CHECK rejects a private collection with a project, so the private
-		// collections return to the shape before this migration: no project and no
-		// owner row. Their files, stores and dependency rows stay, and `up()` gives
-		// them the project and the owner row again.
+		// The old CHECK rejects a private collection with a project: the private
+		// collections return to the old shape, with their files.
 		await this.clearProjectOfPrivateCollections(context);
 		await this.createOwnerCheck(context, this.ownerExpressionBefore(context));
 		if (isPostgres) {
@@ -73,7 +66,6 @@ export class RequireProjectOnKnowledgeCollection1796307618099 implements Reversi
 		}
 	}
 
-	/** The new rule: the kind 'agent' means an agent owns the collection, and it is not global. */
 	private ownerExpression({ escape, isSqlite }: MigrationContext) {
 		const [kind, agentId, isGlobal] = ['kind', 'agentId', 'isGlobal'].map((columnName) =>
 			escape.columnName(columnName),
@@ -82,7 +74,7 @@ export class RequireProjectOnKnowledgeCollection1796307618099 implements Reversi
 		return `((${kind} = 'agent') = (${agentId} IS NOT NULL)) AND (${agentId} IS NULL OR ${isGlobal} = ${falseValue})`;
 	}
 
-	/** The rule of `CreateKnowledgeCollectionTables`: a project or an agent owns the collection, not both. */
+	/** As in `CreateKnowledgeCollectionTables`. */
 	private ownerExpressionBefore(context: MigrationContext) {
 		const { escape } = context;
 		const [agentId, projectId] = ['agentId', 'projectId'].map((columnName) =>
@@ -108,11 +100,7 @@ export class RequireProjectOnKnowledgeCollection1796307618099 implements Reversi
 		);
 	}
 
-	/**
-	 * Gives each private collection without a project the personal project of
-	 * the service account of its agent (`project.type = 'personal'` and
-	 * `project.creatorId = agents.identityId`, as `getPersonalProjectForUser`).
-	 */
+	/** The personal project of the service account, as `getPersonalProjectForUser` finds it. */
 	private async backfillProjectOfPrivateCollections({ escape, runQuery }: MigrationContext) {
 		const collections = escape.tableName(collectionTable);
 		const [projectId, agentId, id, identityId, creatorId, type] = [
@@ -133,12 +121,7 @@ export class RequireProjectOnKnowledgeCollection1796307618099 implements Reversi
 		);
 	}
 
-	/**
-	 * Deletes the private collections that the backfill could not resolve, with
-	 * their rows in the four dependent tables. SQLite runs this migration with
-	 * foreign keys off, so the cascade does not fire and the dependent rows go
-	 * first. Their stored content stays: no module code runs in a migration.
-	 */
+	/** SQLite runs this migration with foreign keys off, so the dependent rows go first. The stored content stays. */
 	private async deletePrivateCollectionsWithoutProject({
 		escape,
 		runQuery,
@@ -164,7 +147,6 @@ export class RequireProjectOnKnowledgeCollection1796307618099 implements Reversi
 		await runQuery(`DELETE FROM ${collections} WHERE ${condition}`);
 	}
 
-	/** Gives each private collection without an owner row one for its project. */
 	private async insertOwnerRowsOfPrivateCollections({ escape, runQuery }: MigrationContext) {
 		const [knowledgeCollectionId, projectId, role, id, kind] = [
 			'knowledgeCollectionId',
@@ -184,7 +166,6 @@ export class RequireProjectOnKnowledgeCollection1796307618099 implements Reversi
 		);
 	}
 
-	/** Removes the project and the share rows of each private collection: the shape before this migration. */
 	private async clearProjectOfPrivateCollections({ escape, runQuery }: MigrationContext) {
 		const collections = escape.tableName(collectionTable);
 		const [kind, projectId, id, knowledgeCollectionId] = [
