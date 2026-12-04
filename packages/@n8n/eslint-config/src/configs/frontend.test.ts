@@ -63,4 +63,27 @@ const label = 'hello';
 
 		expect(messages).toEqual([]);
 	});
+
+	it('still enforces Vue 3 template rules on SFCs', async () => {
+		const messages = await lintVueFile(
+			'MissingVForKey.vue',
+			`<script setup lang="ts">
+const items = ['a', 'b'];
+</script>
+
+<template>
+	<ul>
+		<li v-for="item in items">{{ item }}</li>
+	</ul>
+</template>
+`,
+		);
+
+		expect(messages).toEqual([
+			expect.objectContaining({
+				ruleId: 'vue/require-v-for-key',
+				severity: 2,
+			}),
+		]);
+	});
 });

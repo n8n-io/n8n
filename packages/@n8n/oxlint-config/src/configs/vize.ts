@@ -73,7 +73,6 @@ export const vizeRules: Record<string, Severity> = {
 	'vue/no-deprecated-v-on-number-modifiers': 'error',
 	'vue/no-dupe-v-else-if': 'error',
 	'vue/no-duplicate-attributes': 'error',
-	'vue/no-multiple-template-root': 'error',
 	'vue/no-template-key': 'error',
 	'vue/no-textarea-mustache': 'error',
 	'vue/no-unused-components': 'error',
