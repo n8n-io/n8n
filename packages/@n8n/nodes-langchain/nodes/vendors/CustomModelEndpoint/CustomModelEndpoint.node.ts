@@ -24,6 +24,7 @@ import {
 	RESPONSES_FORMAT,
 	SEARCH_ALIASES,
 } from '@utils/custom-model-endpoint/descriptions';
+import { transportFailureMessage } from '@utils/custom-model-endpoint/error-handling';
 import {
 	createCustomModelEndpointConfig,
 	createRunTokenSource,
@@ -93,7 +94,7 @@ export class CustomModelEndpoint implements INodeType {
 		codex: {
 			categories: ['AI'],
 			subcategories: {
-				AI: ['Other AI Nodes'],
+				AI: ['Agents', 'Miscellaneous', 'Root Nodes'],
 			},
 			alias: SEARCH_ALIASES,
 			resources: {
@@ -315,16 +316,18 @@ export class CustomModelEndpoint implements INodeType {
 						: isRecord(error) && error.cause instanceof Error
 							? error.cause
 							: error;
+				const message = transportFailureMessage(reason);
 
 				if (!this.continueOnFail()) {
 					throw new NodeOperationError(this.getNode(), reason as Error, {
 						itemIndex,
+						message,
 						description: isRecord(reason) ? (reason.description as string | undefined) : undefined,
 					});
 				}
 
 				returnData.push({
-					json: { error: (reason as Error).message },
+					json: { error: message },
 					pairedItem: { item: itemIndex },
 				});
 			}

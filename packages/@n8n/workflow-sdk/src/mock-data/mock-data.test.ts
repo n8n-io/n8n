@@ -827,6 +827,7 @@ describe('ai-root shapes', () => {
 			'@n8n/n8n-nodes-langchain.alibabaCloud',
 			'@n8n/n8n-nodes-langchain.miniMax',
 			'@n8n/n8n-nodes-langchain.moonshot',
+			'@n8n/n8n-nodes-langchain.customModelEndpoint',
 		]) {
 			expect(isAiRootNodeType(type)).toBe(true);
 		}

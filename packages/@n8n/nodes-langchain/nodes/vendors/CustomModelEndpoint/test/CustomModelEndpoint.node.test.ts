@@ -429,6 +429,50 @@ describe('CustomModelEndpoint', () => {
 		});
 	});
 
+	describe('a connection that fails', () => {
+		const coded = (message: string, code: string) => Object.assign(new Error(message), { code });
+		// The OpenAI SDK wraps what undici throws, and undici wraps what Node throws
+		const unreachable = (cause: Error) =>
+			new Error('Connection error.', { cause: new TypeError('fetch failed', { cause }) });
+		const refused = coded('connect ECONNREFUSED 127.0.0.1:1234', 'ECONNREFUSED');
+
+		it.each([
+			['a refused port', refused, 'connect ECONNREFUSED 127.0.0.1:1234'],
+			[
+				'localhost, where Node leaves the message empty',
+				Object.assign(new AggregateError([refused], ''), { code: 'ECONNREFUSED' }),
+				'ECONNREFUSED',
+			],
+			[
+				'a host that does not resolve',
+				coded('getaddrinfo ENOTFOUND no-such-host.invalid', 'ENOTFOUND'),
+				'getaddrinfo ENOTFOUND no-such-host.invalid',
+			],
+			[
+				'a certificate the client does not trust',
+				coded('self-signed certificate', 'DEPTH_ZERO_SELF_SIGNED_CERT'),
+				'self-signed certificate',
+			],
+		])("names %s, not 'fetch failed'", async (_name, cause, expected) => {
+			create.mockRejectedValueOnce(unreachable(cause));
+			const ctx = contextWith();
+			ctx.continueOnFail = vi.fn().mockReturnValue(true);
+
+			const [item] = (await new CustomModelEndpoint().execute.call(ctx))[0];
+
+			expect(item.json).toEqual({ error: expected });
+		});
+
+		it('throws the reason in the words n8n uses for it', async () => {
+			create.mockRejectedValueOnce(unreachable(refused));
+
+			await expect(run()).rejects.toMatchObject({
+				message: 'The service refused the connection - perhaps it is offline',
+				messages: ['connect ECONNREFUSED 127.0.0.1:1234'],
+			});
+		});
+	});
+
 	describe('the Responses format', () => {
 		// The Messages field is hidden in this format, so a node saved in it holds none
 		it('sends without the messages of the other format', async () => {
@@ -987,6 +1031,14 @@ describe('CustomModelEndpoint', () => {
 
 		expect(ctx.getCredentials).toHaveBeenCalledWith(OPENAI_CREDENTIAL);
 		expect(transportOptions(0).credentialType).toBe(OPENAI_CREDENTIAL);
+	});
+
+	it('lists itself with the other vendor nodes, so search finds it from any step', () => {
+		expect(new CustomModelEndpoint().description.codex?.subcategories?.AI).toEqual([
+			'Agents',
+			'Miscellaneous',
+			'Root Nodes',
+		]);
 	});
 });
 
