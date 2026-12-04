@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/app/constants/experiments.ts
+  h_f8b427917eda26 261-263,275
+packages/frontend/editor-ui/src/experiments/agentBuilderFullWidthAiPanel/useAgentBuilderFullWidthAiPanelExperiment.ts
+  h_f8b427917eda26 1-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5f1460fa7aba422a7ef73eacf5f0233b9bbfef6d",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
