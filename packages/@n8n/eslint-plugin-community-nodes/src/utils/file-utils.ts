@@ -32,8 +32,8 @@ export function isContainedWithin(parentPath: string, childPath: string): boolea
 
 /** n8n reads the codex of `nodes/Slack/Slack.node.js` from `nodes/Slack/Slack.node.json` */
 export function codexPathOf(nodePath: string): string {
-	const baseName = path.basename(nodePath, path.extname(nodePath));
-	return path.join(path.dirname(nodePath), `${baseName}.json`);
+	const { dir, name } = path.parse(nodePath);
+	return path.format({ dir, name, ext: '.json' });
 }
 
 /**
