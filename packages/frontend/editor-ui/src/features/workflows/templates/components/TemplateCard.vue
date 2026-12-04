@@ -6,7 +6,8 @@ import type { ITemplatesWorkflow } from '@n8n/rest-api-client/api/templates';
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
 
-import { N8nButton, N8nHeading, N8nIcon, N8nLoading, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nHeading, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 const i18n = useI18n();
 
 const nodesToBeShown = 5;
@@ -90,7 +91,7 @@ function onCardClick(e: MouseEvent) {
 			<N8nButton
 				variant="outline"
 				v-if="useWorkflowButton"
-				label="Use workflow"
+				:label="i18n.baseText('template.buttons.useWorkflowButton')"
 				data-test-id="use-workflow-button"
 				@click.stop="onUseWorkflowClick"
 			/>

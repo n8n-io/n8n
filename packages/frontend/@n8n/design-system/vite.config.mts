@@ -144,6 +144,10 @@ export default mergeConfig(
 							tsconfigPath: resolve(__dirname, 'tsconfig.build.json'),
 							entryRoot: resolve(__dirname, 'src'),
 							processor: 'vue',
+							afterBuild: async () => {
+								const { checkDeclarations } = await import('./scripts/check-declarations');
+								checkDeclarations([resolve(distDir, 'index.d.ts')]);
+							},
 						}),
 					]
 				: []),
@@ -161,6 +165,8 @@ export default mergeConfig(
 			lib: {
 				entry: {
 					index: resolve(srcDir, 'index.ts'),
+					// Element Plus components. A separate entry keeps their types out of `index.d.ts`.
+					legacy: resolve(srcDir, 'legacy.ts'),
 					// Second entry so the icon bodies are compiled into `dist` here, once,
 					// instead of every consumer having to register `lucideIconsPlugin()` to
 					// resolve `virtual:lucide-icons`.
@@ -175,6 +181,10 @@ export default mergeConfig(
 					// the component barrel. It stays on `src/index.ts` too — the entry is
 					// an extra door, not a move.
 					plugin: resolve(srcDir, 'plugin.ts'),
+					// Fourth entry, never on `src/index.ts`: the chart components bring Chart.js,
+					// and the editor imports the barrel at startup. A separate entry keeps
+					// Chart.js in the lazy chunks of the views that draw charts.
+					'charts/index': resolve(srcDir, 'charts', 'index.ts'),
 				},
 				// ES only. UMD supports neither multiple entries nor code splitting, and
 				// both are requirements here — the icon buckets have to stay lazy chunks.

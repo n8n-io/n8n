@@ -1,0 +1,36 @@
+// Shared by the policy settings sub-pages, which open from a row and show a back link.
+
+@mixin layout {
+	/* The settings shell already pads the page top, so collapse the layout's own inset. */
+	padding-top: 0;
+
+	/* Pin the back link to the top-left of the settings area (the shell's content container is
+	   position: relative), apart from the centered column. */
+	> div:first-child {
+		position: absolute;
+		top: var(--spacing--lg);
+		left: var(--spacing--lg);
+		width: auto;
+	}
+}
+
+// For a sub-page whose table needs the full page width. Set the `full-width` prop of the layout
+// for the content width. Include this in a doubled class selector (`.layout.layout`), to win over
+// the layout's own rules.
+@mixin full-width {
+	/* The design aligns the header with the table, so the page menu sits at its right edge. Only
+	   the description keeps the reading width. */
+	:global(header) {
+		max-width: none;
+		margin-inline: 0;
+	}
+
+	:global(header) > p {
+		max-width: var(--settings-content--max-width);
+	}
+
+	/* The design keeps the tabs close to the header. */
+	:global(header) + * {
+		margin-block-start: var(--spacing--lg);
+	}
+}

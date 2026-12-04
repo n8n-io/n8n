@@ -21,6 +21,7 @@ import {
 type FolderBreadcrumbAction = UserAction<IUser> & {
 	children?: FolderBreadcrumbAction[];
 	tooltip?: string;
+	suppressCloseAutoFocus?: boolean;
 };
 
 type MenuItemData = {
@@ -101,6 +102,7 @@ function toMenuItem(action: FolderBreadcrumbAction): DropdownMenuItemProps<strin
 		disabled: action.disabled,
 		children: action.children?.map(toMenuItem),
 		data: action.tooltip ? { tooltip: action.tooltip } : undefined,
+		suppressCloseAutoFocus: action.suppressCloseAutoFocus,
 	};
 }
 
@@ -276,8 +278,9 @@ onBeforeUnmount(() => {
 				<N8nIconButton
 					:class="['action-toggle', $style['actions-menu']]"
 					variant="ghost"
-					icon="ellipsis-vertical"
-					size="medium"
+					icon="ellipsis-12"
+					size="small"
+					icon-size="medium"
 					data-test-id="folder-breadcrumbs-actions"
 				/>
 			</template>

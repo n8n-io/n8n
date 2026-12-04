@@ -29,11 +29,12 @@ vi.mock('@n8n/design-system', async () => {
 	const actual = await vi.importActual<typeof import('@n8n/design-system')>('@n8n/design-system');
 	const N8nDialog = {
 		name: 'N8nDialog',
-		props: ['open', 'size', 'header'],
+		props: ['open', 'size', 'header', 'description'],
 		emits: ['update:open'],
 		template: `
 			<div v-if="open" role="dialog" data-test-id="preference-modal">
 				<h2>{{ header }}</h2>
+				<p v-if="description" data-test-id="preference-modal-description">{{ description }}</p>
 				<slot />
 			</div>
 		`,
@@ -120,20 +121,20 @@ describe('PreferenceModal', () => {
 			expect(await findOption('Just you · Personal project')).toBeDefined();
 		});
 
-		it('hides "Everyone" from a user who is not an instance owner or admin', async () => {
+		it('hides "Global" from a user who is not an instance owner or admin', async () => {
 			usersStore.currentUser = currentUser([]);
 
 			renderModal({ props: { open: true, preference: null }, pinia });
 
-			expect(await findOption('Everyone')).toBeUndefined();
+			expect(await findOption('Global')).toBeUndefined();
 		});
 
-		it('offers "Everyone" to an instance owner or admin', async () => {
+		it('offers "Global" to an instance owner or admin', async () => {
 			usersStore.currentUser = currentUser(['aiPreference:create']);
 
 			renderModal({ props: { open: true, preference: null }, pinia });
 
-			expect(await findOption('Everyone')).toBeDefined();
+			expect(await findOption('Global')).toBeDefined();
 		});
 
 		it('offers only the projects the user may write', async () => {
@@ -153,6 +154,7 @@ describe('PreferenceModal', () => {
 				projectId: 'p-read',
 				project: { id: 'p-read', name: 'Read Only Project', type: 'team', icon: null },
 				source: 'ui',
+				createdBy: null,
 				scopes: ['aiPreference:read', 'aiPreference:update'],
 				createdAt: '2026-09-08T00:00:00.000Z',
 				updatedAt: '2026-09-08T00:00:00.000Z',
@@ -172,6 +174,7 @@ describe('PreferenceModal', () => {
 				projectId: 'p-write',
 				project: { id: 'p-write', name: 'Writable Project', type: 'team', icon: null },
 				source: 'ui',
+				createdBy: null,
 				scopes: ['aiPreference:read', 'aiPreference:update'],
 				createdAt: '2026-09-08T00:00:00.000Z',
 				updatedAt: '2026-09-08T00:00:00.000Z',
@@ -194,6 +197,7 @@ describe('PreferenceModal', () => {
 				projectId: null,
 				project: null,
 				source: 'ui',
+				createdBy: null,
 				scopes: ['aiPreference:read', 'aiPreference:update', 'aiPreference:delete'],
 				createdAt: '2026-09-08T00:00:00.000Z',
 				updatedAt: '2026-09-08T00:00:00.000Z',
@@ -290,6 +294,7 @@ describe('PreferenceModal', () => {
 				projectId: 'p-write',
 				project: { id: 'p-write', name: 'Writable Project', type: 'team', icon: null },
 				source: 'ui',
+				createdBy: null,
 				scopes: ['aiPreference:read', 'aiPreference:update', 'aiPreference:delete'],
 				createdAt: '2026-09-08T00:00:00.000Z',
 				updatedAt: '2026-09-08T00:00:00.000Z',
@@ -307,6 +312,76 @@ describe('PreferenceModal', () => {
 			renderModal({ props: { open: false, preference: null }, pinia });
 
 			expect(trackMock).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('starting from an example', () => {
+		const example = {
+			id: 'answers' as const,
+			content: 'Summarize your changes in 3 bullet points.',
+		};
+
+		it('fills the text with the example and saves nothing yet', () => {
+			const { getByTestId } = renderModal({
+				props: { open: true, preference: null, example },
+				pinia,
+			});
+
+			expect(getByTestId('preference-modal-text-input').querySelector('textarea')).toHaveValue(
+				example.content,
+			);
+			expect(contextStore.createPreference).not.toHaveBeenCalled();
+		});
+
+		it('asks the user to change the example', () => {
+			const { getByTestId } = renderModal({
+				props: { open: true, preference: null, example },
+				pinia,
+			});
+
+			expect(getByTestId('preference-modal-description')).toHaveTextContent(
+				'Change the example so it fits how you work.',
+			);
+		});
+
+		it('shows no subtitle without an example', () => {
+			const { queryByTestId } = renderModal({ props: { open: true, preference: null }, pinia });
+
+			expect(queryByTestId('preference-modal-description')).not.toBeInTheDocument();
+		});
+
+		it('reports the example on the open', () => {
+			renderModal({ props: { open: true, preference: null, example }, pinia });
+
+			expect(trackMock).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_OPENED_PREFERENCE_MODAL, {
+				mode: 'new',
+				example_id: 'answers',
+			});
+		});
+
+		it('saves the changed example with the default scope and reports the example', async () => {
+			const { getByTestId } = renderModal({
+				props: { open: true, preference: null, example },
+				pinia,
+			});
+
+			await userEvent.type(
+				getByTestId('preference-modal-text-input').querySelector('textarea')!,
+				' Skip greetings.',
+			);
+			await userEvent.click(getByTestId('preference-modal-save-button'));
+
+			const content = `${example.content} Skip greetings.`;
+			expect(contextStore.createPreference).toHaveBeenCalledWith({
+				content,
+				scope: 'user',
+				projectId: null,
+			});
+			expect(trackMock).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_CREATED_PREFERENCE, {
+				scope_type: 'user',
+				text_length: content.length,
+				example_id: 'answers',
+			});
 		});
 	});
 
@@ -374,6 +449,7 @@ describe('PreferenceModal', () => {
 			projectId: null,
 			project: null,
 			source: 'ui',
+			createdBy: null,
 			scopes: [],
 			createdAt: '2026-09-08T00:00:00.000Z',
 			updatedAt: '2026-09-08T00:00:00.000Z',
@@ -423,7 +499,7 @@ describe('PreferenceModal', () => {
 			expect(emitted('saved')).toHaveLength(1);
 		});
 
-		it('keeps the project scope when editing a project preference', async () => {
+		it('keeps the draft version when the row refreshes while editing', async () => {
 			const preference: Preference = {
 				id: 'p1',
 				content: 'Use sub-workflows.',
@@ -432,19 +508,24 @@ describe('PreferenceModal', () => {
 				projectId: 'p-write',
 				project: { id: 'p-write', name: 'Writable Project', type: 'team', icon: null },
 				source: 'ui',
+				createdBy: null,
 				scopes: ['aiPreference:read', 'aiPreference:update', 'aiPreference:delete'],
 				createdAt: '2026-09-08T00:00:00.000Z',
 				updatedAt: '2026-09-08T00:00:00.000Z',
 			};
 
-			const { getByTestId } = renderModal({
+			const { getByTestId, rerender } = renderModal({
 				props: { open: true, preference },
 				pinia,
 			});
 
+			await rerender({
+				preference: { ...preference, content: 'Newer edit', updatedAt: '2026-09-09T00:00:00.000Z' },
+			});
 			await userEvent.click(getByTestId('preference-modal-save-button'));
 
 			expect(contextStore.updatePreference).toHaveBeenCalledWith('p1', {
+				expectedUpdatedAt: preference.updatedAt,
 				content: 'Use sub-workflows.',
 				scope: 'project',
 				projectId: 'p-write',
@@ -461,6 +542,7 @@ describe('PreferenceModal', () => {
 				projectId: null,
 				project: null,
 				source: 'ui',
+				createdBy: null,
 				scopes: ['aiPreference:read', 'aiPreference:update', 'aiPreference:delete'],
 				createdAt: '2026-09-08T00:00:00.000Z',
 				updatedAt: '2026-09-08T00:00:00.000Z',
@@ -471,6 +553,7 @@ describe('PreferenceModal', () => {
 			await userEvent.click(getByTestId('preference-modal-save-button'));
 
 			expect(contextStore.updatePreference).toHaveBeenCalledWith('p1', {
+				expectedUpdatedAt: preference.updatedAt,
 				content: 'Mine.',
 				scope: 'user',
 				projectId: null,
@@ -487,6 +570,7 @@ describe('PreferenceModal', () => {
 				projectId: 'p-write',
 				project: { id: 'p-write', name: 'Writable Project', type: 'team', icon: null },
 				source: 'ui',
+				createdBy: null,
 				scopes: ['aiPreference:read', 'aiPreference:update', 'aiPreference:delete'],
 				createdAt: '2026-09-08T00:00:00.000Z',
 				updatedAt: '2026-09-08T00:00:00.000Z',
@@ -498,6 +582,7 @@ describe('PreferenceModal', () => {
 			await userEvent.click(getByTestId('preference-modal-save-button'));
 
 			expect(contextStore.updatePreference).toHaveBeenCalledWith('p1', {
+				expectedUpdatedAt: preference.updatedAt,
 				content: 'Use sub-workflows.',
 				scope: 'user',
 				projectId: null,
@@ -515,6 +600,7 @@ describe('PreferenceModal', () => {
 				projectId: null,
 				project: null,
 				source: 'ui',
+				createdBy: null,
 				scopes: ['aiPreference:read', 'aiPreference:update', 'aiPreference:delete'],
 				createdAt: '2026-09-08T00:00:00.000Z',
 				updatedAt: '2026-09-08T00:00:00.000Z',
@@ -529,6 +615,7 @@ describe('PreferenceModal', () => {
 
 			// Without the owner the server would hand the row to the admin.
 			expect(contextStore.updatePreference).toHaveBeenCalledWith('p1', {
+				expectedUpdatedAt: preference.updatedAt,
 				content: 'Theirs.',
 				scope: 'user',
 				projectId: null,
@@ -562,6 +649,7 @@ describe('PreferenceModal', () => {
 				projectId: 'p-write',
 				project: { id: 'p-write', name: 'Writable Project', type: 'team', icon: null },
 				source: 'ui',
+				createdBy: null,
 				scopes: ['aiPreference:read', 'aiPreference:update', 'aiPreference:delete'],
 				createdAt: '2026-09-08T00:00:00.000Z',
 				updatedAt: '2026-09-08T00:00:00.000Z',

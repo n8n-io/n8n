@@ -3,6 +3,7 @@ import {
 	N8nButton,
 	N8nCheckbox,
 	N8nDialog,
+	N8nDialogBody,
 	N8nDialogDescription,
 	N8nDialogFooter,
 } from '@n8n/design-system';
@@ -41,16 +42,18 @@ const chooseReview = () => {
 		:header="i18n.baseText('workflowReviews.publishChoice.title')"
 		@update:open="emit('update:open', $event)"
 	>
-		<N8nDialogDescription :class="$style.description">
-			{{ i18n.baseText('workflowReviews.publishChoice.description') }}
-		</N8nDialogDescription>
+		<N8nDialogBody>
+			<N8nDialogDescription>
+				{{ i18n.baseText('workflowReviews.publishChoice.description') }}
+			</N8nDialogDescription>
+		</N8nDialogBody>
 		<N8nDialogFooter data-test-id="workflow-publish-choice-dialog" :class="$style.footer">
 			<N8nCheckbox
 				v-model="publishChoiceDismissed"
 				data-test-id="workflow-publish-choice-dont-show-again"
 				:class="$style.dontShowAgain"
 			>
-				<template #label>{{ i18n.baseText('generic.dontShowAgain') }}</template>
+				<template #label> {{ i18n.baseText('generic.dontShowAgain') }}</template>
 			</N8nCheckbox>
 			<div :class="$style.actions">
 				<N8nButton
@@ -69,11 +72,6 @@ const chooseReview = () => {
 </template>
 
 <style lang="scss" module>
-.description {
-	display: block;
-	margin-top: var(--spacing--xs);
-}
-
 .footer {
 	align-items: center;
 	justify-content: space-between;

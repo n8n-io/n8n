@@ -16,6 +16,7 @@ import { sourceControlEnabledMiddleware } from './middleware/source-control-enab
 import { SourceControlContextFactory } from './source-control-context.factory';
 import { getRepoType } from './source-control-helper.ee';
 import { SourceControlPreferencesService } from './source-control-preferences.service.ee';
+import { SourceControlRemoteAheadError } from './source-control-remote-ahead.error';
 import { SourceControlScopedService } from './source-control-scoped.service';
 import { SourceControlService } from './source-control.service.ee';
 import type { ImportResult } from './types/import-result';
@@ -47,6 +48,7 @@ export class SourceControlController {
 
 		const publicSubset = {
 			branchReadOnly: preferences.branchReadOnly,
+			environmentsVersion: preferences.environmentsVersion,
 		};
 
 		const ctx = await this.sourceControlContextFactory.createContext(req.user);
@@ -79,6 +81,7 @@ export class SourceControlController {
 				initRepo: req.body.initRepo ?? true, // default to true if not specified
 				connected: undefined,
 				publicKey: undefined,
+				environmentsVersion: undefined,
 			};
 			await this.sourceControlPreferencesService.validateSourceControlPreferences(
 				sanitizedPreferences,
@@ -148,17 +151,36 @@ export class SourceControlController {
 			) {
 				await this.sourceControlService.setBranch(sanitizedPreferences.branchName);
 			}
-			if (sanitizedPreferences.branchColor ?? sanitizedPreferences.branchReadOnly !== undefined) {
+			if (
+				(sanitizedPreferences.branchColor ??
+					sanitizedPreferences.branchReadOnly ??
+					sanitizedPreferences.environmentsVersion) !== undefined
+			) {
 				await this.sourceControlPreferencesService.setPreferences(
 					{
 						branchColor: sanitizedPreferences.branchColor,
 						branchReadOnly: sanitizedPreferences.branchReadOnly,
+						environmentsVersion: sanitizedPreferences.environmentsVersion,
 					},
 					true,
 				);
 			}
-			await this.sourceControlService.start();
+			// A version switch changes no git state, so Classic Git keeps running as it is.
+			const versionOnly =
+				sanitizedPreferences.branchName === undefined &&
+				sanitizedPreferences.branchColor === undefined &&
+				sanitizedPreferences.branchReadOnly === undefined;
+			if (!versionOnly) await this.sourceControlService.start();
 			const resultingPreferences = this.sourceControlPreferencesService.getPreferences();
+			if (
+				sanitizedPreferences.environmentsVersion &&
+				sanitizedPreferences.environmentsVersion !== currentPreferences.environmentsVersion
+			) {
+				this.eventService.emit('source-control-environments-version-switched', {
+					userId: req.user.id,
+					version: sanitizedPreferences.environmentsVersion,
+				});
+			}
 			this.eventService.emit('source-control-settings-updated', {
 				branchName: resultingPreferences.branchName,
 				connected: resultingPreferences.connected,
@@ -218,6 +240,7 @@ export class SourceControlController {
 				commit: commitInfo,
 			};
 		} catch (error) {
+			if (error instanceof SourceControlRemoteAheadError) throw error;
 			throw new BadRequestError((error as { message: string }).message);
 		}
 	}

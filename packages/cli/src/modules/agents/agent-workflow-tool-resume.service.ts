@@ -8,17 +8,20 @@ import { InstanceSettings } from 'n8n-core';
 import type { RelatedAgentRun } from 'n8n-workflow';
 import { isTerminalExecutionStatus } from 'n8n-workflow';
 
-import { Publisher } from '@/scaling/pubsub/publisher.service';
+import { Publisher } from '@n8n/backend-services';
+import { collectResultData } from '@/workflows/callable/callable-workflow-result';
 
+import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
 import { AgentExecutionOrchestratorService } from './agent-execution-orchestrator.service';
 import { AgentRepository } from './repositories/agent.repository';
-import { productionChatMemoryResourceId } from './utils/agent-memory-scope';
-import { N8N_CHAT_PRODUCTION_SOURCE } from './utils/agent-thread-access';
+import {
+	isTaskRunMemoryResourceId,
+	productionChatMemoryResourceId,
+} from './utils/agent-memory-scope';
 import { AgentTestRunService } from './agent-test-run.service';
 import {
 	AgentBackgroundJobService,
-	collectResultData,
 	serializeWorkflowJobResult,
 	settlementStatusForExecution,
 } from './background/agent-background-job.service';
@@ -98,11 +101,10 @@ export class AgentWorkflowToolResumeService {
 	/**
 	 * Settle the background job tracking this execution, carrying a bounded
 	 * serialization of the result — the run data is in memory here, so the job
-	 * row gets its answer without a later read of the executions table. Job
-	 * results carry the last node's output only: the row does not know the
-	 * tool's `allOutputs` setting, so it keeps the tightest projection and the
-	 * execution keeps the full data. A no-op when the execution was not
-	 * backgrounded. Never throws into the execution's lifecycle.
+	 * row gets its answer without a later read of the executions table.
+	 * The service keeps the last node's output for normal results. It also
+	 * keeps earlier outputs for stop reports. A no-op when the execution was
+	 * not backgrounded. Never throws into the execution's lifecycle.
 	 */
 	private async settleBackgroundJob(ctx: WorkflowExecuteAfterContext): Promise<void> {
 		const { status, data } = ctx.runData;
@@ -115,14 +117,20 @@ export class AgentWorkflowToolResumeService {
 		try {
 			const settlementStatus = settlementStatusForExecution(status);
 			const runData = data.resultData?.runData;
-			await this.backgroundJobService.settleWorkflowJobByExecutionId(ctx.executionId, {
-				status: settlementStatus,
-				result:
-					settlementStatus === 'completed' && runData
-						? serializeWorkflowJobResult(collectResultData(runData, false))
-						: null,
-				error: data.resultData?.error?.message ?? null,
-			});
+			await this.backgroundJobService.settleWorkflowJobByExecutionId(
+				ctx.executionId,
+				{
+					status: settlementStatus,
+					result:
+						settlementStatus === 'completed' && runData
+							? serializeWorkflowJobResult(collectResultData(runData, false))
+							: null,
+					error: data.resultData?.error?.message ?? null,
+				},
+				runData,
+				ctx.workflow.connections,
+				...(data.binaryDataAccess?.length ? [data.binaryDataAccess] : []),
+			);
 		} catch (error) {
 			this.logger.error('Failed to settle workflow background job', {
 				executionId: ctx.executionId,
@@ -135,7 +143,9 @@ export class AgentWorkflowToolResumeService {
 	private async resumeSafely(agentRun: RelatedAgentRun, status: string): Promise<void> {
 		try {
 			await this.resume(agentRun, status);
+			await this.backgroundJobService.consumeSettledApprovals(agentRun.runId, agentRun.agentId);
 		} catch (error) {
+			if (error instanceof AgentTurnAlreadyRunningError) return;
 			this.logger.error('Failed to resume agent run after sub-workflow completed', {
 				agentId: agentRun.agentId,
 				runId: agentRun.runId,
@@ -144,9 +154,29 @@ export class AgentWorkflowToolResumeService {
 		}
 	}
 
+	async resumeIfSuspended(agentRun: RelatedAgentRun, status: string): Promise<void> {
+		const checkpoint = await this.checkpointStorage.getStatus(agentRun.runId, agentRun.agentId);
+		if (checkpoint.status !== 'active' || checkpoint.checkpoint.status !== 'suspended') return;
+		await this.resumeSafely(agentRun, status);
+	}
+
 	/** The tool handler re-reads the execution, so this payload only says why it woke. */
 	async resume(agentRun: RelatedAgentRun, status: string): Promise<void> {
+		if (
+			typeof agentRun.workflowCaller?.executionId === 'string' &&
+			typeof agentRun.workflowCaller.workflowId === 'string'
+		) {
+			const { WaitTracker } = await import('@/wait-tracker.js');
+			const { Container } = await import('@n8n/di');
+			// The leader sweep also covers completion before the parent parks and lost relays.
+			await Container.get(WaitTracker).resumeParentsOfFinishedSubExecutions();
+			return;
+		}
 		const resumeData = { type: 'workflow_finished', value: status };
+		if (agentRun.integrationType === 'task') {
+			await this.resumeTask(agentRun, resumeData);
+			return;
+		}
 		if (agentRun.publishedN8nChat === true) {
 			await this.resumeInProductionChat(agentRun, resumeData);
 			return;
@@ -202,6 +232,40 @@ export class AgentWorkflowToolResumeService {
 		);
 	}
 
+	private async resumeTask(agentRun: RelatedAgentRun, resumeData: unknown): Promise<void> {
+		const checkpoint = await this.checkpointStorage.getStatus(agentRun.runId, agentRun.agentId);
+		if (checkpoint.status !== 'active' || checkpoint.checkpoint.status !== 'suspended') return;
+		const memory = checkpoint.checkpoint.persistence;
+		if (
+			!memory ||
+			memory.threadId !== agentRun.threadId ||
+			!isTaskRunMemoryResourceId(memory.resourceId) ||
+			typeof agentRun.published !== 'boolean'
+		)
+			return;
+		const user = agentRun.userId
+			? await this.userRepository.findOneBy({ id: agentRun.userId })
+			: undefined;
+		if (!agentRun.published && !user) return;
+		const stream = this.agentExecutionOrchestratorService.resumeForChat({
+			agentId: agentRun.agentId,
+			projectId: agentRun.projectId,
+			runId: agentRun.runId,
+			toolCallId: agentRun.toolCallId,
+			resumeData,
+			...(user ? { user } : {}),
+			usePublishedVersion: agentRun.published,
+			integrationType: 'task',
+			source: 'task',
+			expectedMemory: { threadId: memory.threadId, resourceId: memory.resourceId },
+			allowBackgroundTasks: false,
+		});
+		// Task results stay in the existing session. There is no conversational requester.
+		for await (const chunk of stream) {
+			void chunk;
+		}
+	}
+
 	private async resumeInProductionChat(
 		agentRun: RelatedAgentRun,
 		resumeData: unknown,
@@ -224,7 +288,7 @@ export class AgentWorkflowToolResumeService {
 			user,
 			usePublishedVersion: true,
 			integrationType: N8N_CHAT_INTEGRATION_TYPE,
-			source: N8N_CHAT_PRODUCTION_SOURCE,
+			chatSurface: 'n8n-chat',
 			expectedMemory: {
 				threadId: agentRun.threadId,
 				resourceId: productionChatMemoryResourceId(user.id),
@@ -273,7 +337,7 @@ export class AgentWorkflowToolResumeService {
 			toolCallId: agentRun.toolCallId,
 			resumeData,
 			user,
-			previewChat: agentRun.previewChat,
+			chatSurface: agentRun.previewChat ? 'preview' : undefined,
 			automaticPreviewContinuation: true,
 			response: '',
 		});

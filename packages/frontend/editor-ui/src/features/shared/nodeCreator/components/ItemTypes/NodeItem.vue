@@ -18,6 +18,7 @@ import { isCommunityPackageName } from 'n8n-workflow';
 import OfficialIcon from 'virtual:icons/mdi/verified';
 
 import { useNodeType } from '@/app/composables/useNodeType';
+import { useWorkflowEngineV2Compatibility } from '@/app/composables/useWorkflowEngineV2Compatibility';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useI18n } from '@n8n/i18n';
@@ -25,12 +26,14 @@ import { useActions } from '../../composables/useActions';
 import { useViewStacks } from '../../composables/useViewStacks';
 import {
 	getNodeItemRestriction,
+	keepsFullTriggerName,
 	isNodePreviewKey,
 	removePreviewToken,
 	shouldShowCommunityNodeDetails,
 } from '../../nodeCreator.utils';
 
-import { N8nIcon, N8nNodeCreatorNode, N8nTooltip } from '@n8n/design-system';
+import { N8nIcon, N8nTooltip, type NodeCreatorTag } from '@n8n/design-system';
+import { N8nNodeCreatorNode } from '@n8n/design-system/legacy';
 import { RestrictedNodePopover } from '@n8n/frontend-module-type-availability-policies';
 export interface Props {
 	nodeType: SimplifiedNodeType;
@@ -54,6 +57,12 @@ const { isSubNodeType } = useNodeType({
 });
 const nodeTypesStore = useNodeTypesStore();
 const restriction = computed(() => getNodeItemRestriction(props.nodeType.name));
+const { isNodeTypeIncompatible } = useWorkflowEngineV2Compatibility();
+// A policy restriction has its own popover, so it takes priority over the engine label.
+const isEngineIncompatible = computed(
+	() => !restriction.value && isNodeTypeIncompatible(props.nodeType.name),
+);
+const isDisabled = computed(() => !!restriction.value || isEngineIncompatible.value);
 const rowRef = ref<ComponentPublicInstance | null>(null);
 
 const dragging = ref(false);
@@ -82,7 +91,7 @@ const description = computed<string>(() => {
 });
 
 const showActionArrow = computed(() => {
-	if (restriction.value) return false;
+	if (isDisabled.value) return false;
 
 	if (shouldShowCommunityNodeDetails(isCommunityNode.value, activeViewStack)) {
 		return true;
@@ -137,7 +146,10 @@ const displayName = computed<string>(() => {
 
 	return i18n.headerText({
 		key: `headers.${shortNodeType.value}.displayName`,
-		fallback: hasActions.value ? trimmedDisplayName.replace('Trigger', '') : trimmedDisplayName,
+		fallback:
+			hasActions.value && !keepsFullTriggerName(props.nodeType.name)
+				? trimmedDisplayName.replace('Trigger', '')
+				: trimmedDisplayName,
 	});
 });
 
@@ -157,11 +169,14 @@ const author = computed(() => {
 	return communityNodeType.value?.displayName ?? displayName.value;
 });
 
-const tag = computed(() => {
+const tag = computed<NodeCreatorTag | undefined>(() => {
+	if (isEngineIncompatible.value) {
+		return { text: i18n.baseText('nodeCreator.nodeItem.notCompatible'), type: 'info' };
+	}
 	if (props.nodeType.tag) {
 		return props.nodeType.tag;
 	}
-	if (description.value.toLowerCase().includes('deprecated')) {
+	if (props.nodeType.deprecated || description.value.toLowerCase().includes('deprecated')) {
 		return { text: i18n.baseText('nodeCreator.nodeItem.deprecated'), type: 'info' };
 	}
 	return undefined;
@@ -203,8 +218,8 @@ function onCommunityNodeTooltipClick(event: MouseEvent) {
 	<!-- Node Item is draggable only if it doesn't contain actions -->
 	<N8nNodeCreatorNode
 		ref="rowRef"
-		:draggable="!restriction && !showActionArrow"
-		:disabled="!!restriction"
+		:draggable="!isDisabled && !showActionArrow"
+		:disabled="isDisabled"
 		:class="$style.nodeItem"
 		:description="description"
 		:title="displayName"
@@ -264,8 +279,9 @@ function onCommunityNodeTooltipClick(event: MouseEvent) {
 		</template>
 		<template v-if="restriction" #trailing>
 			<RestrictedNodePopover
+				telemetry-source="node_creator"
 				:node-type-name="displayName"
-				:scope="restriction.scope"
+				:restriction="restriction"
 				:anchor="rowRef"
 				:active="active"
 			/>

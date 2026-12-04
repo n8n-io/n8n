@@ -1,39 +1,32 @@
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 import {
-	configMigrations,
+	JwtAlgorithmSchema,
 	migrateToLatest,
 	TrustedSourceConfigSchema,
 	trustedSourceConfigSchemaFor,
 	type TrustedSourceConfig,
+	type TrustedSourceConfigV1,
 } from '../trusted-source-config';
 import { trustedSourceConfigV1Fixture } from './fixtures/trusted-source-config.v1';
+import { trustedSourceConfigV2Fixture } from './fixtures/trusted-source-config.v2';
+import { trustedSourceConfigV3Fixture } from './fixtures/trusted-source-config.v3';
 
 const minimalDocument = {
-	version: 1,
+	version: 2,
 	authentication: { type: 'oauth2' },
 	surfaces: {},
 };
 
 const fullyDefaultedDocument = {
-	version: 1,
+	version: 2,
 	authentication: {
 		type: 'oauth2',
 		discovery: { mode: 'auto' },
 		keys: { kind: 'jwks-uri' },
 		verification: { mode: 'jwt' },
-		algorithms: [
-			'RS256',
-			'RS384',
-			'RS512',
-			'ES256',
-			'ES384',
-			'ES512',
-			'PS256',
-			'PS384',
-			'PS512',
-			'EdDSA',
-		],
+		algorithms: [...JwtAlgorithmSchema.options],
+		allowedTokenTypes: ['at+jwt', 'application/at+jwt'],
 		maxTokenLifetimeSeconds: 86400,
 		clockSkewSeconds: 60,
 	},
@@ -49,7 +42,7 @@ const fullyDefaultedDocument = {
 			scopes: 'scope',
 		},
 		linkByEmail: 'verified-only',
-		provision: { human: 'off' },
+		provision: { person: 'off' },
 		roleMapping: { mode: 'off', instanceRoleRules: [], projectRoleRules: [] },
 	},
 };
@@ -71,6 +64,14 @@ const issuesOf = (result: ReturnType<typeof TrustedSourceConfigSchema.safeParse>
 	result.success ? [] : result.error.issues;
 
 describe('TrustedSourceConfigSchema defaults', () => {
+	test('keeps the v1 defaults for stored documents', () => {
+		expect(TrustedSourceConfigSchema.parse({ ...minimalDocument, version: 1 })).toEqual({
+			...fullyDefaultedDocument,
+			version: 1,
+			identity: { ...fullyDefaultedDocument.identity, provision: { human: 'off' } },
+		});
+	});
+
 	test('a minimal document with only version, authentication type and surfaces gets every default applied', () => {
 		expect(TrustedSourceConfigSchema.parse(minimalDocument)).toEqual(fullyDefaultedDocument);
 	});
@@ -78,10 +79,10 @@ describe('TrustedSourceConfigSchema defaults', () => {
 
 describe('TrustedSourceConfigSchema shape', () => {
 	test.each([
-		{ name: 'an unknown version', document: { ...minimalDocument, version: 2 }, path: ['version'] },
+		{ name: 'an unknown version', document: { ...minimalDocument, version: 4 }, path: ['version'] },
 		{
 			name: 'a missing authentication block',
-			document: { version: 1, surfaces: {} },
+			document: { version: 2, surfaces: {} },
 			path: ['authentication'],
 		},
 		{
@@ -141,17 +142,38 @@ describe('TrustedSourceConfigSchema shape', () => {
 	});
 });
 
-describe('TrustedSourceConfigSchema refinement rules', () => {
+describe.each([1, 2, 3] as const)('TrustedSourceConfigSchema v%s refinement rules', (version) => {
+	const forVersion = (document: ReturnType<typeof withIdentity>) => ({
+		...document,
+		version,
+		identity:
+			version === 1
+				? {
+						...document.identity,
+						provision: { human: document.identity.provision.person },
+					}
+				: document.identity,
+	});
+
 	test.each([
 		{
 			rule: 'jit provisioning requires a role-mapping mode',
-			document: withIdentity({ provision: { human: 'jit' } }),
+			document: withIdentity({ provision: { person: 'jit' } }),
 			path: ['identity', 'roleMapping', 'mode'],
 		},
 		{
 			rule: 'a role-mapping mode requires a fallback role',
 			document: withRoleMapping({ mode: 'on-provision' }),
 			path: ['identity', 'roleMapping', 'fallbackInstanceRole'],
+		},
+		{
+			rule: 'jit provisioning requires email linking',
+			document: withIdentity({
+				linkByEmail: 'off',
+				provision: { person: 'jit' },
+				roleMapping: { mode: 'on-provision', fallbackInstanceRole: 'global:member' },
+			}),
+			path: ['identity', 'linkByEmail'],
 		},
 		{
 			rule: 'manual discovery with jwks-uri keys requires jwksUri or metadataUrl',
@@ -179,7 +201,7 @@ describe('TrustedSourceConfigSchema refinement rules', () => {
 			path: ['identity', 'roleMapping', 'projectRoleRules', 0, 'projectId'],
 		},
 	])('fails validation and names the rule: $rule', ({ rule: message, document, path }) => {
-		const result = TrustedSourceConfigSchema.safeParse(document);
+		const result = TrustedSourceConfigSchema.safeParse(forVersion(document));
 
 		expect(result.success).toBe(false);
 		expect(issuesOf(result)).toContainEqual(expect.objectContaining({ path, message }));
@@ -193,7 +215,7 @@ describe('TrustedSourceConfigSchema refinement rules', () => {
 		{
 			name: 'jit provisioning with a role-mapping mode and a fallback role',
 			document: withIdentity({
-				provision: { human: 'jit' },
+				provision: { person: 'jit' },
 				roleMapping: {
 					mode: 'continuous',
 					fallbackInstanceRole: 'global:member',
@@ -216,7 +238,7 @@ describe('TrustedSourceConfigSchema refinement rules', () => {
 			}),
 		},
 	])('accepts $name', ({ document }) => {
-		expect(TrustedSourceConfigSchema.safeParse(document).success).toBe(true);
+		expect(TrustedSourceConfigSchema.safeParse(forVersion(document)).success).toBe(true);
 	});
 });
 
@@ -328,18 +350,110 @@ describe('manual discovery endpoints must be https', () => {
 describe('migrateToLatest', () => {
 	const asConfig = (document: Record<string, unknown>) =>
 		document as unknown as TrustedSourceConfig;
+	const admin = { managedBy: 'admin' } as const;
+	const system = { managedBy: 'system' } as const;
 
-	test('returns a v1 document unchanged', () => {
-		const parsed = TrustedSourceConfigSchema.parse(trustedSourceConfigV1Fixture);
+	test('returns a v3 document unchanged', () => {
+		const parsed = TrustedSourceConfigSchema.parse(trustedSourceConfigV3Fixture);
 
-		expect(migrateToLatest(parsed)).toEqual(trustedSourceConfigV1Fixture);
+		expect(migrateToLatest(parsed, admin)).toBe(parsed);
 	});
+
+	test('adds the mcp-servers surface to a v2 system document', () => {
+		const parsed = TrustedSourceConfigSchema.parse({
+			...trustedSourceConfigV2Fixture,
+			surfaces: { 'public-api': {}, apps: {} },
+		});
+
+		const migrated = migrateToLatest(parsed, system);
+
+		expect(migrated.version).toBe(3);
+		expect(migrated.surfaces).toEqual({ 'public-api': {}, apps: {}, 'mcp-servers': {} });
+	});
+
+	test('keeps the mcp-servers settings of a v2 system document that has them', () => {
+		const parsed = TrustedSourceConfigSchema.parse({
+			...trustedSourceConfigV2Fixture,
+			surfaces: { 'mcp-servers': { audiences: ['custom'] } },
+		});
+
+		expect(migrateToLatest(parsed, system).surfaces).toEqual({
+			'mcp-servers': { audiences: ['custom'] },
+		});
+	});
+
+	test('does not add the mcp-servers surface to a v2 admin document', () => {
+		const parsed = TrustedSourceConfigSchema.parse(trustedSourceConfigV2Fixture);
+
+		expect(migrateToLatest(parsed, admin).surfaces).toEqual(trustedSourceConfigV2Fixture.surfaces);
+	});
+
+	test('adds the apps and mcp-servers surfaces to a v1 system document', () => {
+		const parsed = TrustedSourceConfigSchema.parse({
+			...trustedSourceConfigV1Fixture,
+			surfaces: { 'public-api': {}, trigger: { audiences: ['custom-audience'] } },
+		});
+
+		expect(migrateToLatest(parsed, system).surfaces).toEqual({
+			'public-api': {},
+			trigger: { audiences: ['custom-audience'] },
+			apps: {},
+			'mcp-servers': {},
+		});
+	});
+
+	test('keeps the apps settings of a v1 system document that has them', () => {
+		const parsed = TrustedSourceConfigSchema.parse({
+			...trustedSourceConfigV1Fixture,
+			surfaces: { apps: { audiences: ['apps'] } },
+		});
+
+		expect(migrateToLatest(parsed, system).surfaces).toEqual({
+			apps: { audiences: ['apps'] },
+			'mcp-servers': {},
+		});
+	});
+
+	test('does not add the apps surface to a v1 admin document', () => {
+		const parsed = TrustedSourceConfigSchema.parse({
+			...trustedSourceConfigV1Fixture,
+			surfaces: { 'public-api': {} },
+		});
+
+		expect(migrateToLatest(parsed, admin).surfaces).toEqual({ 'public-api': {} });
+	});
+
+	test.each(['off', 'jit'] as const)(
+		'migrates v1 provisioning %s without changing other settings',
+		(mode) => {
+			const document: TrustedSourceConfigV1 = structuredClone(trustedSourceConfigV1Fixture);
+			document.identity.provision.human = mode;
+			document.identity.roleMapping = {
+				mode: 'on-provision',
+				instanceRoleRules: [],
+				projectRoleRules: [],
+				fallbackInstanceRole: 'global:member',
+			};
+			const parsed = TrustedSourceConfigSchema.parse(document);
+			const original = structuredClone(parsed);
+
+			const migrated = migrateToLatest(parsed, admin);
+
+			expect(migrated).toEqual({
+				...document,
+				version: 3,
+				identity: { ...document.identity, provision: { person: mode } },
+			});
+			expect(migrated.identity.provision).not.toHaveProperty('human');
+			expect(parsed).toEqual(original);
+		},
+	);
 
 	test('throws on a version without a migration', () => {
 		const v0 = asConfig({ ...trustedSourceConfigV1Fixture, version: 0 });
 
-		expect(() => migrateToLatest(v0, {})).toThrow(UnexpectedError);
-		expect(() => migrateToLatest(v0, {})).toThrow(
+		expect(() => migrateToLatest(v0, admin, {})).toThrow(UnexpectedError);
+		expect(() => migrateToLatest(v0, admin, {})).toThrow(
 			'No migration from trusted source config version 0',
 		);
 	});
@@ -348,21 +462,19 @@ describe('migrateToLatest', () => {
 		const v0 = asConfig({ ...trustedSourceConfigV1Fixture, version: 0 });
 		const stuck = { 0: (config: TrustedSourceConfig) => config };
 
-		expect(() => migrateToLatest(v0, stuck)).toThrow(UnexpectedError);
-		expect(() => migrateToLatest(v0, stuck)).toThrow('did not advance the version');
+		expect(() => migrateToLatest(v0, admin, stuck)).toThrow(UnexpectedError);
+		expect(() => migrateToLatest(v0, admin, stuck)).toThrow('did not advance the version');
 	});
 
-	test('the shipped migration map is empty while v1 is the only version', () => {
-		expect(configMigrations).toEqual({});
+	test.each([
+		{ name: 'v1', fixture: trustedSourceConfigV1Fixture },
+		{ name: 'v2', fixture: trustedSourceConfigV2Fixture },
+		{ name: 'v3', fixture: trustedSourceConfigV3Fixture },
+	])('migrates the $name fixture to a document the latest schema accepts', ({ fixture }) => {
+		const parsed = TrustedSourceConfigSchema.parse(fixture);
+		const migrated = migrateToLatest(parsed, admin);
+
+		expect(TrustedSourceConfigSchema.safeParse(migrated).success).toBe(true);
+		expect(migrated.version).toBe(3);
 	});
-
-	test.each([{ name: 'v1', fixture: trustedSourceConfigV1Fixture }])(
-		'migrates the $name fixture to a document the latest schema accepts',
-		({ fixture }) => {
-			const parsed = TrustedSourceConfigSchema.parse(fixture);
-			const migrated = migrateToLatest(parsed);
-
-			expect(TrustedSourceConfigSchema.safeParse(migrated).success).toBe(true);
-		},
-	);
 });

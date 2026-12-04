@@ -7,6 +7,7 @@ import {
 	SecretsProviderConnectionRepository,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { isRecord } from '@n8n/utils/is-record';
 import { Credentials, FULL_ACCESS_NODE_TYPES, getAdditionalKeys } from 'n8n-core';
 import type {
 	CredentialInformation,
@@ -29,19 +30,19 @@ import type {
 } from 'n8n-workflow';
 import {
 	ICredentialsHelper,
+	MANAGED_VERSION_KEY,
 	NodeHelpers,
-	OPEN_AI_API_CREDENTIAL_TYPE,
 	Workflow,
-	UnexpectedError,
-	UserError,
 	classifyTriggerIdentity,
 	getCredentialOwnRequestAllowedDomains,
 	isExpression,
 	jsonParse,
 } from 'n8n-workflow';
+import { UnexpectedError, UserError } from '@n8n/errors';
 
 import { CredentialTypes } from '@/credential-types';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
+import { hasTokenData } from '@/managed-versions';
 import { DCR_MANAGED_CREDENTIAL_FIELDS, OAUTH_PINNED_FIELDS } from '@/oauth/dcr-managed-fields';
 import { ExternalSecretsConfig } from '@/modules/external-secrets.ee/external-secrets.config';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
@@ -111,6 +112,14 @@ function decryptActor({ executionId, userId }: IWorkflowExecuteAdditionalData): 
 
 @Service()
 export class CredentialsHelper extends ICredentialsHelper {
+	/**
+	 * Ciphertext each decrypted credential object was read from. An OAuth token written back
+	 * later was minted with the client fields in that object, so the write is dropped when the
+	 * row changed in between (e.g. a save that replaced the OAuth client). Keyed by identity:
+	 * the object `getDecrypted` returns is the one core hands back to the write.
+	 */
+	private readonly storedDataByDecrypted = new WeakMap<ICredentialDataDecryptedObject, string>();
+
 	constructor(
 		private readonly credentialTypes: CredentialTypes,
 		private readonly credentialsOverwrites: CredentialsOverwrites,
@@ -208,21 +217,12 @@ export class CredentialsHelper extends ICredentialsHelper {
 			return undefined;
 		}
 
-		// check if the node is the mockup node used for testing
-		// if so, it means this is a credential test and not normal node execution
-		const isTestingCredentials =
-			node?.parameters?.temp === '' && node?.type === 'n8n-nodes-base.noOp';
-
 		if (credentialType.preAuthentication) {
 			if (typeof credentialType.preAuthentication === 'function') {
-				// if the expirable property is empty in the credentials
-				// or are expired, call pre authentication method
-				// or the credentials are being tested
-				if (
-					credentials[expirableProperty?.name] === '' ||
-					credentialsExpired ||
-					isTestingCredentials
-				) {
+				// Mint a token when the expirable property is empty or the caller reports the
+				// cached one as expired. A request-based credential test always reports it as
+				// expired (see CredentialsTester.runRequestTest), so no node-shape check is needed.
+				if (credentials[expirableProperty?.name] === '' || credentialsExpired) {
 					const output = await credentialType.preAuthentication.call(
 						restrictToCredentialDomains(helpers, credentials),
 						credentials,
@@ -235,6 +235,9 @@ export class CredentialsHelper extends ICredentialsHelper {
 						return undefined;
 					}
 
+					// Cache the token on the stored credential the node points at. A node without
+					// credentials (the credential test) has no stored credential to update: the
+					// token then serves the current request only.
 					if (node.credentials) {
 						const nodeCredentials = node.credentials[credentialType.name];
 						// Cache the freshly-fetched token onto the raw stored credentials, but
@@ -251,8 +254,8 @@ export class CredentialsHelper extends ICredentialsHelper {
 						}
 
 						await this.updateCredentials(nodeCredentials, credentialType.name, dataToPersist);
-						return Object.assign(credentials, output);
 					}
+					return Object.assign(credentials, output);
 				}
 			}
 		}
@@ -383,45 +386,16 @@ export class CredentialsHelper extends ICredentialsHelper {
 		return this.credentialTypes.getSupportedNodes(credentialType).includes(nodeType);
 	}
 
+	/** Whether the credential type offers Automatic OAuth mode (dynamic client registration). */
+	supportsDynamicClientRegistration(type: string): boolean {
+		return !!this.credentialTypes.getByName(type)?.dynamicClientRegistration;
+	}
+
 	/**
 	 * Returns all the properties of the credentials with the given name
 	 */
 	getCredentialsProperties(type: string): INodeProperties[] {
-		const credentialTypeData = this.credentialTypes.getByName(type);
-
-		if (credentialTypeData === undefined) {
-			throw new UnexpectedError('Unknown credential type', { tags: { credentialType: type } });
-		}
-
-		if (credentialTypeData.extends === undefined) {
-			// Manually add the special OAuth parameter which stores
-			// data like access- and refresh-token
-			if (['oAuth1Api', 'oAuth2Api'].includes(type)) {
-				return [
-					...credentialTypeData.properties,
-					{
-						displayName: 'oauthTokenData',
-						name: 'oauthTokenData',
-						type: 'json',
-						required: false,
-						default: {},
-					},
-				];
-			}
-
-			return credentialTypeData.properties;
-		}
-
-		const combineProperties = [] as INodeProperties[];
-		for (const credentialsTypeName of credentialTypeData.extends) {
-			const mergeCredentialProperties = this.getCredentialsProperties(credentialsTypeName);
-			NodeHelpers.mergeNodeProperties(combineProperties, mergeCredentialProperties);
-		}
-
-		// The properties defined on the parent credentials take precedence
-		NodeHelpers.mergeNodeProperties(combineProperties, credentialTypeData.properties);
-
-		return combineProperties;
+		return this.credentialTypes.getProperties(type);
 	}
 
 	private resolveCredentialExpressions(
@@ -430,6 +404,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 		decryptedData: ICredentialDataDecryptedObject,
 		mode: WorkflowExecuteMode,
 		additionalKeys: IWorkflowDataProxyAdditionalKeys,
+		selfData: ICredentialDataDecryptedObject,
 	): ICredentialDataDecryptedObject {
 		try {
 			return workflow.expression.getComplexParameterValue(
@@ -439,7 +414,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 				additionalKeys,
 				undefined,
 				undefined,
-				decryptedData,
+				selfData,
 			) as ICredentialDataDecryptedObject;
 		} catch (error) {
 			// Non-execution contexts may not have runtime data for optional credential fields.
@@ -450,6 +425,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 				decryptedData,
 				mode,
 				additionalKeys,
+				selfData,
 				error,
 			);
 		}
@@ -461,6 +437,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 		decryptedData: ICredentialDataDecryptedObject,
 		mode: WorkflowExecuteMode,
 		additionalKeys: IWorkflowDataProxyAdditionalKeys,
+		selfData: ICredentialDataDecryptedObject,
 		originalError: unknown,
 	): ICredentialDataDecryptedObject {
 		const propertiesByName = new Map(
@@ -477,7 +454,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 					additionalKeys,
 					undefined,
 					undefined,
-					decryptedData,
+					selfData,
 				) as ICredentialDataDecryptedObject;
 
 				if (Object.prototype.hasOwnProperty.call(resolvedProperty, propertyName)) {
@@ -555,7 +532,8 @@ export class CredentialsHelper extends ICredentialsHelper {
 	}
 
 	/**
-	 * Returns the decrypted credential data with applied overwrites
+	 * Returns the decrypted credential data with applied overwrites. `options.managedVersion`
+	 * names the managed app to apply. By default it is the version stored on the credential.
 	 */
 	async getDecrypted(
 		additionalData: IWorkflowExecuteAdditionalData,
@@ -565,7 +543,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 		executeData?: IExecuteData,
 		raw?: boolean,
 		expressionResolveValues?: ICredentialsExpressionResolveValues,
-		options?: IGetDecryptedCredentialsOptions & { actor?: PolicyActor },
+		options?: IGetDecryptedCredentialsOptions & { actor?: PolicyActor; managedVersion?: number },
 	): Promise<ICredentialDataDecryptedObject> {
 		// Sub-nodes, such as a chat model connected to a chain or agent, inherit executeData.node
 		// from their parent. Prefer expressionResolveValues.node when present: it is always
@@ -586,10 +564,9 @@ export class CredentialsHelper extends ICredentialsHelper {
 
 		const credentialsEntity = await this.getCredentialsEntity(nodeCredentials, type);
 
-		// Managed OpenAI credentials are unavailable to nodes that can request undeclared types.
+		// Managed credentials are unavailable to nodes that can request undeclared types.
 		if (
 			credentialsEntity.isManaged &&
-			type === OPEN_AI_API_CREDENTIAL_TYPE &&
 			consumerNode &&
 			FULL_ACCESS_NODE_TYPES.has(consumerNode.type)
 		) {
@@ -675,7 +652,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 		}
 
 		if (raw === true) {
-			return decryptedDataOriginal;
+			return this.trackStoredData(decryptedDataOriginal, credentialsEntity);
 		}
 
 		if (
@@ -691,18 +668,48 @@ export class CredentialsHelper extends ICredentialsHelper {
 			);
 		}
 
-		return await this.applyDefaultsAndOverwrites(
+		const decryptedData = await this.applyDefaultsAndOverwrites(
 			additionalData,
 			decryptedDataOriginal,
 			type,
 			mode,
 			executeData,
 			expressionResolveValues,
+			options?.managedVersion,
 		);
+		return this.trackStoredData(decryptedData, credentialsEntity);
+	}
+
+	private trackStoredData<T extends ICredentialDataDecryptedObject>(
+		decryptedData: T,
+		credentialsEntity: CredentialsEntity,
+	): T {
+		if (credentialsEntity.data) {
+			this.storedDataByDecrypted.set(decryptedData, credentialsEntity.data);
+		}
+		return decryptedData;
+	}
+
+	/**
+	 * The managed app version that a new connection of this credential stores.
+	 * `undefined` when the credential does not use a managed app.
+	 */
+	getNewConnectionVersion(type: string, decryptedData: ICredentialDataDecryptedObject) {
+		return this.credentialsOverwrites.getNewConnectionVersion(type, decryptedData);
+	}
+
+	/**
+	 * The managed app version that issued the tokens of a credential. `undefined` for a user-owned
+	 * client or a credential with no tokens.
+	 */
+	getBoundVersion(type: string, decryptedData: ICredentialDataDecryptedObject) {
+		return this.credentialsOverwrites.resolveBoundVersion(type, decryptedData);
 	}
 
 	/**
 	 * Applies credential default data and overwrites
+	 *
+	 * @param managedVersion the managed app version to use. By default it is the version of the credential.
 	 */
 	async applyDefaultsAndOverwrites(
 		additionalData: IWorkflowExecuteAdditionalData,
@@ -711,20 +718,28 @@ export class CredentialsHelper extends ICredentialsHelper {
 		mode: WorkflowExecuteMode,
 		executeData?: IExecuteData,
 		expressionResolveValues?: ICredentialsExpressionResolveValues,
+		managedVersion?: number,
 	): Promise<ICredentialDataDecryptedObject> {
 		const credentialsProperties = this.getCredentialsProperties(type);
+		const dynamicClientRegistration = this.supportsDynamicClientRegistration(type);
 
 		// The credential type owns hidden OAuth endpoint/flow fields. Drop stored values so
 		// applyOverwrite (admin overwrite) and getNodeParameters (type default) fill them.
+		// Registration types let the user choose, so keep the stored choice.
 		const storedData = { ...decryptedDataOriginal };
 		for (const field of OAUTH_PINNED_FIELDS) {
+			if (dynamicClientRegistration && field === 'useDynamicClientRegistration') continue;
 			if (credentialsProperties.some((p) => p.name === field && p.type === 'hidden')) {
 				delete storedData[field];
 			}
 		}
 
 		// Load and apply the credentials overwrites if any exist
-		const dataWithOverwrites = this.credentialsOverwrites.applyOverwrite(type, storedData);
+		const dataWithOverwrites = this.credentialsOverwrites.applyOverwrite(
+			type,
+			storedData,
+			managedVersion,
+		);
 
 		// Add the default credential values
 		let decryptedData = NodeHelpers.getNodeParameters(
@@ -772,6 +787,17 @@ export class CredentialsHelper extends ICredentialsHelper {
 			isCredential: true,
 		});
 
+		// Secret values supplied by an instance overwrite stay out of `$self`.
+		const selfData = { ...decryptedData };
+		for (const { name, typeOptions } of credentialsProperties) {
+			if (
+				(typeOptions?.password || typeOptions?.expirable) &&
+				dataWithOverwrites[name] !== storedData[name]
+			) {
+				delete selfData[name];
+			}
+		}
+
 		if (expressionResolveValues) {
 			try {
 				decryptedData = expressionResolveValues.workflow.expression.getParameterValue(
@@ -785,7 +811,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 					additionalKeys,
 					executeData,
 					false,
-					decryptedData,
+					selfData,
 				) as ICredentialDataDecryptedObject;
 			} catch (e) {
 				e.message += ' [Error resolving credentials]';
@@ -808,6 +834,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 					decryptedData,
 					mode,
 					additionalKeys,
+					selfData,
 				);
 			} finally {
 				await workflow.expression.releaseIsolate();
@@ -844,6 +871,47 @@ export class CredentialsHelper extends ICredentialsHelper {
 		};
 
 		await this.credentialsRepository.update(findQuery, newCredentialsData);
+	}
+
+	/**
+	 * Removes the caller's stored token of a per-user credential after the provider
+	 * rejected its refresh token. The pre-run check then reports the credential as
+	 * missing, and the next webhook call answers with a connect link.
+	 * Shared credentials keep their token: the owner reconnects them in the editor.
+	 */
+	async discardRejectedOauthTokenData(
+		nodeCredentials: INodeCredentialsDetails,
+		type: string,
+		rejectedRefreshToken: string,
+		additionalData: IWorkflowExecuteAdditionalData,
+	): Promise<void> {
+		const credentialsEntity = await this.getCredentialsEntity(nodeCredentials, type);
+
+		const resolverId =
+			credentialsEntity.resolverId ??
+			this.dynamicCredentialsProxy.getEffectiveResolverId(additionalData.workflowSettings);
+
+		if (
+			!credentialsEntity.isResolvable ||
+			!resolverId ||
+			!additionalData.executionContext?.credentials
+		) {
+			return;
+		}
+
+		await this.dynamicCredentialsProxy.discardRejectedOAuthTokenDataIfNeeded(
+			{
+				id: credentialsEntity.id,
+				name: credentialsEntity.name,
+				type: credentialsEntity.type,
+				isResolvable: credentialsEntity.isResolvable,
+				resolverId,
+			},
+			rejectedRefreshToken,
+			additionalData.executionContext,
+			additionalData.workflowSettings,
+			additionalData.executionId,
+		);
 	}
 
 	/**
@@ -888,21 +956,73 @@ export class CredentialsHelper extends ICredentialsHelper {
 
 		const credentials = await this.getCredentials(nodeCredentials, type);
 
-		await credentials.updateData({ oauthTokenData: data.oauthTokenData });
+		// The token was minted with the client fields in `data`. When the row was rewritten since
+		// `data` was read, the token may belong to a client that is no longer stored, so it is not
+		// persisted: the next execution finds no token and mints one from the current row.
+		const storedData = this.storedDataByDecrypted.get(data);
+		if (storedData !== undefined && storedData !== credentials.data) {
+			return;
+		}
+
+		const oauthTokenData = await this.getTokenDataForFirstConnection(
+			type,
+			credentials,
+			data.oauthTokenData,
+		);
+		await credentials.updateData({ oauthTokenData });
+		const { data: newData } = credentials.getDataToSave();
+		if (newData === undefined) {
+			throw new UnexpectedError('Credential data is missing after re-encryption');
+		}
 		// Ciphertext only. `name` and `type` would be written back unchanged, and a payload
 		// that cannot carry `type` keeps this off the sealed `credentialSave` path.
 		const newCredentialsData: Pick<ICredentialsDb, 'data' | 'updatedAt'> = {
-			data: credentials.getDataToSave().data,
+			data: newData,
 			updatedAt: new Date(),
 		};
 
-		// Save the credentials in DB
-		const findQuery = {
-			id: credentials.id,
-			type,
-		};
+		if (storedData === undefined) {
+			await this.credentialsRepository.update({ id: credentials.id, type }, newCredentialsData);
+			return;
+		}
 
-		await this.credentialsRepository.update(findQuery, newCredentialsData);
+		// The check above and this write are two statements, so the row itself is the guard: the
+		// update matches only while the row still holds the ciphertext that `data` was read from.
+		const written = await this.credentialsRepository.updateDataIfUnchanged(
+			credentialsEntity.id,
+			type,
+			storedData,
+			newData,
+		);
+		if (written) {
+			// A later refresh in the same execution must compare against what is stored now.
+			this.storedDataByDecrypted.set(data, newData);
+		}
+	}
+
+	/**
+	 * Returns the token data with the managed app version added when this is the first token of a
+	 * managed credential. In any other case it returns the data unchanged. It reads the stored
+	 * credential to decide.
+	 *
+	 * A token that n8n fetches itself (client credentials) has no callback that stores the
+	 * version. The first token gets the version of the default app, which the execution used to
+	 * fetch it. A refresh keeps the stored version.
+	 */
+	private async getTokenDataForFirstConnection(
+		type: string,
+		credentials: Credentials,
+		tokenData: ICredentialDataDecryptedObject['oauthTokenData'],
+	) {
+		if (!isRecord(tokenData) || tokenData[MANAGED_VERSION_KEY] !== undefined) return tokenData;
+		// Most instances have no overwrite. Skip the decrypt of the stored data for them.
+		if (!this.credentialsOverwrites.supportsManagedAuth(type)) return tokenData;
+
+		const storedData = await credentials.getData();
+		if (hasTokenData(storedData)) return tokenData;
+
+		const version = this.credentialsOverwrites.getNewConnectionVersion(type, storedData);
+		return version === undefined ? tokenData : { ...tokenData, [MANAGED_VERSION_KEY]: version };
 	}
 }
 

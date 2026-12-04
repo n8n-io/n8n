@@ -1,10 +1,14 @@
 import type { PolicyViolation } from '@n8n/decorators';
-import { UserError } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
+import type { INode } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
 
 import { classifyRestError, RestErrorKind } from '@n8n/backend-services';
 import { serializeInternalRestError } from '@n8n/backend-services';
 
 import {
+	findPolicyViolations,
 	isPolicyRefusal,
 	PolicyViolationError,
 	type NonEmptyViolations,
@@ -93,6 +97,52 @@ describe('PolicyViolationError', () => {
 		});
 	});
 
+	describe('reset time', () => {
+		const now = Date.parse('2026-12-01T00:00:00.000Z');
+
+		it('answers 429 with a retry delay when the violation resets', () => {
+			const error = new PolicyViolationError([violation({ resetsAt: '2026-12-01T00:01:00.500Z' })]);
+
+			expect(error.httpStatusCode).toBe(429);
+			expect(error.resetsAt).toEqual(new Date('2026-12-01T00:01:00.500Z'));
+			expect(error.retryAfterSeconds(now)).toBe(61);
+		});
+
+		it('uses the latest reset when every violation resets', () => {
+			const error = new PolicyViolationError([
+				violation({ resetsAt: '2026-12-02T00:00:00.000Z' }),
+				violation({ resetsAt: '2026-12-03T00:00:00.000Z' }),
+				violation({ resetsAt: '2026-12-01T12:00:00.000Z' }),
+			]);
+
+			expect(error.resetsAt).toEqual(new Date('2026-12-03T00:00:00.000Z'));
+		});
+
+		it('stays 403 when one violation does not reset', () => {
+			const error = new PolicyViolationError([
+				violation({ resetsAt: '2026-12-02T00:00:00.000Z' }),
+				violation(),
+			]);
+
+			expect(error.httpStatusCode).toBe(403);
+			expect(error.resetsAt).toBeUndefined();
+			expect(error.retryAfterSeconds(now)).toBeUndefined();
+		});
+
+		it('stays 403 when a reset time is not a date', () => {
+			const error = new PolicyViolationError([violation({ resetsAt: 'tomorrow-ish' })]);
+
+			expect(error.httpStatusCode).toBe(403);
+			expect(error.resetsAt).toBeUndefined();
+		});
+
+		it('never gives a negative retry delay', () => {
+			const error = new PolicyViolationError([violation({ resetsAt: '2026-11-30T00:00:00.000Z' })]);
+
+			expect(error.retryAfterSeconds(now)).toBe(0);
+		});
+	});
+
 	describe('isPolicyRefusal', () => {
 		const violation = () =>
 			new PolicyViolationError([
@@ -120,6 +170,44 @@ describe('PolicyViolationError', () => {
 			['undefined', undefined],
 		])('does not recognise %s', (_label, value) => {
 			expect(isPolicyRefusal(value)).toBe(false);
+		});
+	});
+
+	describe('findPolicyViolations', () => {
+		function wrapWithCauses(innermost: Error, wrapperCount: number): Error {
+			let current = innermost;
+			for (let i = 0; i < wrapperCount; i++) {
+				current = new Error(`wrapper ${i}`, { cause: current });
+			}
+			return current;
+		}
+
+		const violations: NonEmptyViolations = [violation()];
+
+		it('returns the violations of a direct refusal', () => {
+			expect(findPolicyViolations(new PolicyViolationError(violations))).toEqual(violations);
+		});
+
+		it('returns the violations of a refusal a node error wraps', () => {
+			const nodeError = new NodeOperationError(mock<INode>(), new PolicyViolationError(violations));
+
+			expect(findPolicyViolations(nodeError)).toEqual(violations);
+		});
+
+		it('walks at most five errors down the cause chain', () => {
+			const refusal = new PolicyViolationError(violations);
+
+			expect(findPolicyViolations(wrapWithCauses(refusal, 4))).toEqual(violations);
+			expect(findPolicyViolations(wrapWithCauses(refusal, 5))).toBeUndefined();
+		});
+
+		it.each([
+			['a plain error chain', wrapWithCauses(new Error('root cause'), 3)],
+			['a plain object', { violations }],
+			['a string', 'boom'],
+			['undefined', undefined],
+		])('returns undefined for %s', (_label, value) => {
+			expect(findPolicyViolations(value)).toBeUndefined();
 		});
 	});
 });

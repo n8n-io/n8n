@@ -18,9 +18,9 @@ import {
 	N8nEmptyState,
 	N8nHeading,
 	N8nText,
-	N8nDataTableServer,
 } from '@n8n/design-system';
-import type { TableHeader } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
+import type { TableHeader } from '@n8n/design-system/legacy';
 import { useSecretsProviderConnection } from '@/features/integrations/secretsProviders.ee/composables/useSecretsProviderConnection.ee';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 
@@ -325,7 +325,7 @@ defineExpose({
 					{{ i18n.baseText('generic.learnMore') }} <N8nIcon icon="arrow-up-right" />
 				</N8nButton>
 				<N8nButton
-					variant="subtle"
+					variant="outline"
 					size="xsmall"
 					:data-test-id="`${emptyStateType}-button`"
 					@click="emptyStateConfig.buttonAction"

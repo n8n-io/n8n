@@ -32,6 +32,15 @@ function createNodeType(name: string, displayName: string): SimplifiedNodeType {
 	};
 }
 
+// The store-backed fallback needs Pinia, which this suite does not mount.
+const storeRestrictions = new Map<string, { scope: 'instance' | 'project' }>();
+vi.mock('@n8n/frontend-module-type-availability-policies', () => ({
+	getNodeTypeRestriction: (name: string) => storeRestrictions.get(name) ?? null,
+	isNodeTypeRestricted: (name: string) => storeRestrictions.has(name),
+	describeAgentToolRestriction: (nodeType: string, verdict?: { scope?: string } | null) =>
+		`typeAvailabilityPolicies.restrictedNode.agentTool.${verdict?.scope ?? 'generic'}:${nodeType}`,
+}));
+
 vi.mock('@/app/stores/nodeTypes.store', () => ({
 	useNodeTypesStore: () => ({
 		getNodeType,
@@ -51,6 +60,15 @@ vi.mock('../composables/useCreateAgent', () => ({
 const canCreateAgentRef = ref(true);
 vi.mock('../composables/useAgentPermissions', () => ({
 	useAgentPermissions: () => ({ canCreate: canCreateAgentRef }),
+}));
+
+vi.mock('@n8n/stores/useRootStore', () => ({
+	useRootStore: () => ({ restApiContext: {} }),
+}));
+
+const listAgentsPageSpy = vi.hoisted(() => vi.fn());
+vi.mock('../composables/useAgentApi', () => ({
+	listAgentsPage: listAgentsPageSpy,
 }));
 
 const showErrorSpy = vi.fn();
@@ -76,9 +94,25 @@ vi.mock('../composables/useAgentIntegrationsCatalog', () => ({
 	}),
 }));
 
+const workflowsInSkillsEnabled = ref(false);
+const searchWorkflowsSpy = vi.hoisted(() =>
+	vi.fn(async () => [] as Array<{ id: string; name: string }>),
+);
+vi.mock('@/app/stores/workflowsList.store', () => ({
+	useWorkflowsListStore: () => ({ searchWorkflows: searchWorkflowsSpy }),
+}));
+
+vi.mock('@/app/stores/posthog.store', () => ({
+	usePostHog: () => ({
+		isVariantEnabled: (name: string, variant: string) =>
+			workflowsInSkillsEnabled.value && name === '152_workflows_in_skills' && variant === 'variant',
+	}),
+}));
+
+const baseTextSpy = vi.hoisted(() => vi.fn((key: string) => key));
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
-		baseText: (key: string) => key,
+		baseText: baseTextSpy,
 	}),
 }));
 
@@ -145,14 +179,25 @@ function makeAgent(overrides: Partial<AgentResource> = {}): AgentResource {
 		id: 'agent-2',
 		name: 'Helper Agent',
 		projectId: 'project-id',
+		project: null,
 		resourceType: 'agent',
-		isCompiled: true,
+		availableInMCP: false,
+		collectTraces: false,
+		isArchived: false,
 		createdAt: '2026-01-01T00:00:00.000Z',
 		updatedAt: '2026-01-01T00:00:00.000Z',
 		versionId: 'version-2',
 		activeVersionId: 'version-2',
+		config: null,
+		configHash: null,
 		tools: {},
 		skills: {},
+		skillHashes: {},
+		outdatedSkillIds: [],
+		skillVersions: {},
+		isRunnable: false,
+		hasPublishHistory: false,
+		hasVersionHistory: false,
 		activeVersion: null,
 		...overrides,
 	};
@@ -178,6 +223,25 @@ describe('AgentCapabilitiesSection', () => {
 		refreshProjectAgentsSpy.mockImplementation(async () => projectAgentsListRef.value ?? []);
 		integrationsCatalogRef.value = [];
 		canCreateAgentRef.value = true;
+	});
+
+	it('shows row descriptions in the default variant', () => {
+		const wrapper = mountSection([], {}, null, [], [], { sections: ['tools', 'skills'] });
+
+		expect(wrapper.text()).toContain('agents.builder.capabilities.tools.description');
+		expect(wrapper.text()).toContain('agents.builder.skills.description');
+	});
+
+	it('hides row descriptions in the chip row variant', () => {
+		const wrapper = mountSection([], {}, null, [], [], {
+			sections: ['tools', 'skills'],
+			rowVariant: 'chipRow',
+		});
+
+		expect(wrapper.text()).not.toContain('agents.builder.capabilities.tools.description');
+		expect(wrapper.text()).not.toContain('agents.builder.skills.description');
+		expect(wrapper.find('[data-testid="agent-capabilities-add-tool"]').exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-capabilities-add-skill"]').exists()).toBe(true);
 	});
 
 	it('renders web search and forwards its config updates', () => {
@@ -334,7 +398,7 @@ describe('AgentCapabilitiesSection', () => {
 		},
 	);
 
-	it('toggles skills and sub-agents without removing their configuration', async () => {
+	it('toggles sub-agents but not skills, without removing their configuration', async () => {
 		const config: AgentJsonConfig = {
 			...configWithMcpServers([]),
 			subAgents: {
@@ -356,7 +420,6 @@ describe('AgentCapabilitiesSection', () => {
 				skills: [
 					{
 						id: 'skill-1',
-						enabled: false,
 						skill: { name: 'Triage', description: '', instructions: '' },
 					},
 				],
@@ -365,14 +428,16 @@ describe('AgentCapabilitiesSection', () => {
 		);
 		await flushPromises();
 		const skill = wrapper.get('[data-testid="agent-capabilities-skill-row"]');
-		expect(skill.attributes('aria-description')).toBe('agents.builder.capabilities.deactivated');
+		expect(skill.attributes('aria-description')).toBeUndefined();
 		await skill.trigger('click');
 		expect(wrapper.emitted('open-skill')).toEqual([['skill-1']]);
+		// A skill has no on/off toggle: its menu only removes it.
 		await skill.trigger('contextmenu');
-		await userEvent.click(
-			await screen.findByRole('menuitem', { name: 'agents.builder.contextMenu.activate' }),
-		);
-		expect(wrapper.emitted('toggle-skill')).toEqual([[{ id: 'skill-1', enabled: true }]]);
+		await screen.findByRole('menuitem', { name: 'agents.builder.contextMenu.remove' });
+		expect(
+			screen.queryByRole('menuitem', { name: 'agents.builder.contextMenu.activate' }),
+		).not.toBeInTheDocument();
+		await userEvent.keyboard('{Escape}');
 
 		const subAgent = wrapper.findAll('[data-testid="agent-capabilities-sub-agent-row"]')[0];
 		expect(subAgent.attributes('aria-description')).toBe('agents.builder.capabilities.deactivated');
@@ -765,6 +830,9 @@ describe('AgentCapabilitiesSection', () => {
 					url: 'https://mcp.github.com',
 					transport: 'streamableHttp',
 					authentication: 'none',
+					toolPermissions: {
+						categories: { read: 'always_allow', write: 'require_approval' },
+					},
 				},
 			]),
 		);
@@ -909,6 +977,83 @@ describe('AgentCapabilitiesSection', () => {
 		expect(refreshProjectAgentsSpy).toHaveBeenCalledOnce();
 		expect(wrapper.text()).toContain('Notion Research Agent');
 		expect(wrapper.text()).not.toContain(child.id);
+	});
+
+	it('loads an archived sub-agent by id and shows the Archived badge', async () => {
+		const archived = makeAgent({ id: 'agent-archived', name: 'Old Agent', isArchived: true });
+		refreshProjectAgentsSpy.mockResolvedValueOnce([]);
+		listAgentsPageSpy.mockResolvedValueOnce({ count: 1, data: [archived] });
+
+		const wrapper = mountSection(
+			[],
+			{},
+			{
+				name: 'Parent Agent',
+				model: '',
+				instructions: '',
+				tools: [],
+				subAgents: { agents: [{ agentId: archived.id }] },
+			},
+			[],
+			[],
+		);
+		await flushPromises();
+
+		expect(listAgentsPageSpy).toHaveBeenCalledWith({}, expect.any(String), {
+			filter: { ids: [archived.id], includeArchived: true },
+		});
+		expect(wrapper.text()).toContain('Old Agent');
+		expect(wrapper.find('[data-testid="agent-capabilities-sub-agent-archived"]').exists()).toBe(
+			true,
+		);
+	});
+
+	it('does not look up a resolved archived sub-agent again when the config changes', async () => {
+		const archived = makeAgent({ id: 'agent-archived', name: 'Old Agent', isArchived: true });
+		listAgentsPageSpy.mockResolvedValueOnce({ count: 1, data: [archived] });
+		const makeConfig = (instructions: string) => ({
+			name: 'Parent Agent',
+			model: '',
+			instructions,
+			tools: [],
+			subAgents: { agents: [{ agentId: archived.id }] },
+		});
+
+		const wrapper = mountSection([], {}, makeConfig(''), [], []);
+		await flushPromises();
+		await wrapper.setProps({ config: makeConfig('Changed') });
+		await flushPromises();
+
+		expect(listAgentsPageSpy).toHaveBeenCalledOnce();
+		expect(refreshProjectAgentsSpy).toHaveBeenCalledOnce();
+		expect(wrapper.text()).toContain('Old Agent');
+	});
+
+	it('keeps the archived sub-agents of the latest selection when an older lookup resolves last', async () => {
+		const first = makeAgent({ id: 'agent-first', name: 'First Agent', isArchived: true });
+		const second = makeAgent({ id: 'agent-second', name: 'Second Agent', isArchived: true });
+		let resolveFirst: (page: { count: number; data: AgentResource[] }) => void = () => {};
+		listAgentsPageSpy
+			.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)))
+			.mockResolvedValueOnce({ count: 1, data: [second] });
+		const config = { name: 'Parent Agent', model: '', instructions: '', tools: [] };
+
+		const wrapper = mountSection(
+			[],
+			{},
+			{ ...config, subAgents: { agents: [{ agentId: first.id }] } },
+			[],
+			[],
+		);
+		await flushPromises();
+		await wrapper.setProps({
+			config: { ...config, subAgents: { agents: [{ agentId: second.id }] } },
+		});
+		await flushPromises();
+		resolveFirst({ count: 1, data: [first] });
+		await flushPromises();
+
+		expect(wrapper.text()).toContain('Second Agent');
 	});
 
 	it('never exposes an unresolved sub-agent id as the chip label', async () => {
@@ -1083,6 +1228,9 @@ describe('AgentCapabilitiesSection', () => {
 					url: 'https://mcp.github.com',
 					transport: 'streamableHttp',
 					authentication: 'none',
+					toolPermissions: {
+						categories: { read: 'always_allow', write: 'require_approval' },
+					},
 				},
 			]),
 			[],
@@ -1191,6 +1339,9 @@ describe('AgentCapabilitiesSection', () => {
 						url: 'https://mcp.github.com',
 						transport: 'streamableHttp',
 						authentication: 'bearerAuth',
+						toolPermissions: {
+							categories: { read: 'always_allow', write: 'require_approval' },
+						},
 					},
 				]),
 				[],
@@ -1469,6 +1620,46 @@ describe('AgentCapabilitiesSection', () => {
 		});
 	});
 
+	describe('suggested tools', () => {
+		it('shows the most used tool groups when no tool is connected', () => {
+			getNodeType.mockImplementation((name: string) => createNodeType(name, name));
+
+			const wrapper = mountSection([]);
+
+			const suggestions = wrapper.get('[data-testid="agent-capabilities-suggested-tools"]');
+			expect(suggestions.text()).toContain('n8n-nodes-base.gmail');
+			expect(suggestions.text()).toContain('n8n-nodes-base.googleSheets');
+			expect(suggestions.text()).toContain('n8n-nodes-base.notion');
+			expect(suggestions.text()).toContain('n8n-nodes-base.googleCalendar');
+		});
+
+		it('hides the suggestions when a tool is connected', () => {
+			getNodeType.mockImplementation((name: string) => createNodeType(name, name));
+
+			const wrapper = mountSection([
+				{
+					type: 'node',
+					name: 'search',
+					node: { nodeType: 'toolSearch', nodeTypeVersion: 1, nodeParameters: {} },
+				},
+			]);
+
+			expect(wrapper.find('[data-testid="agent-capabilities-suggested-tools"]').exists()).toBe(
+				false,
+			);
+		});
+
+		it('hides the suggestions until the node types load', () => {
+			getNodeType.mockReturnValue(null);
+
+			const wrapper = mountSection([]);
+
+			expect(wrapper.find('[data-testid="agent-capabilities-suggested-tools"]').exists()).toBe(
+				false,
+			);
+		});
+	});
+
 	describe('sections allowlist', () => {
 		it('renders every capability section by default', () => {
 			const wrapper = mountSection([]);
@@ -1492,5 +1683,443 @@ describe('AgentCapabilitiesSection', () => {
 			/** The project-agent list is not needed for hidden sub-agents. */
 			expect(ensureProjectAgentsLoadedSpy).not.toHaveBeenCalled();
 		});
+	});
+});
+
+describe('AgentCapabilitiesSection — restricted node types', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		storeRestrictions.clear();
+	});
+
+	const slackTool = (name: string): AgentJsonToolRef => ({
+		type: 'node',
+		name,
+		node: { nodeType: 'n8n-nodes-base.slackTool', nodeTypeVersion: 1, nodeParameters: {} },
+	});
+
+	/** The text of every rendered tooltip; a restricted chip suppresses the error one. */
+	function lockText(w: ReturnType<typeof mountSection>): string {
+		return w
+			.findAll('[data-testid="stub-tooltip-content"]')
+			.map((node) => node.text())
+			.join(' ');
+	}
+
+	const restrictedToolIssue = (index: number, scope: 'instance' | 'project') => ({
+		code: 'restricted_node_type' as const,
+		path: `tools.${index}.node.nodeType`,
+		capability: { kind: 'tool' as const, index, toolType: 'node' as const, id: 'Slack' },
+		restriction: { nodeType: 'n8n-nodes-base.slackTool', scope },
+	});
+
+	const inlineRestrictedToolIssue = (index: number) => ({
+		code: 'restricted_node_type' as const,
+		reason: 'restricted_by_inline_tool',
+		path: `tools.${index}.node.nodeType`,
+		capability: { kind: 'tool' as const, index, toolType: 'node' as const, id: 'Slack' },
+		restriction: { nodeType: 'n8n-nodes-base.slackTool' },
+	});
+
+	it.each(['instance', 'project'] as const)(
+		'locks a tool chip and shows the %s scope',
+		async (scope) => {
+			getNodeType.mockReturnValue(createNodeType('n8n-nodes-base.slackTool', 'Slack Tool'));
+			const wrapper = mountSection([slackTool('send_message')], {}, null, [], [], {
+				validationIssues: [restrictedToolIssue(0, scope)],
+			});
+			await flushPromises();
+
+			expect(wrapper.find('[data-test-id="node-restricted-icon"]').exists()).toBe(true);
+			expect(lockText(wrapper)).toContain(
+				`typeAvailabilityPolicies.restrictedNode.agentTool.${scope}`,
+			);
+			expect(lockText(wrapper)).toContain('Slack');
+		},
+	);
+
+	it('dims the restricted chip', async () => {
+		getNodeType.mockReturnValue(createNodeType('n8n-nodes-base.slackTool', 'Slack Tool'));
+		const wrapper = mountSection([slackTool('send_message')], {}, null, [], [], {
+			validationIssues: [restrictedToolIssue(0, 'instance')],
+		});
+		await flushPromises();
+
+		const chip = wrapper.find('[data-testid="agent-capabilities-tool-row"]');
+		expect(chip.classes().some((c) => c.includes('restricted'))).toBe(true);
+	});
+
+	it('shows the lock alone, without the error icon of an invalid chip', async () => {
+		getNodeType.mockReturnValue(createNodeType('n8n-nodes-base.slackTool', 'Slack Tool'));
+		const wrapper = mountSection([slackTool('send_message')], {}, null, [], [], {
+			validationIssues: [restrictedToolIssue(0, 'instance')],
+		});
+		await flushPromises();
+
+		expect(wrapper.find('[data-test-id="node-restricted-icon"]').exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-chip-invalid-icon"]').exists()).toBe(false);
+	});
+
+	it('leaves an unrestricted tool chip unlocked', async () => {
+		getNodeType.mockReturnValue(createNodeType('n8n-nodes-base.slackTool', 'Slack Tool'));
+		const wrapper = mountSection([slackTool('send_message')], {}, null, [], [], {
+			validationIssues: [],
+		});
+		await flushPromises();
+
+		expect(wrapper.find('[data-test-id="node-restricted-icon"]').exists()).toBe(false);
+	});
+
+	it('locks the grouped chip when the tools of a restricted type are grouped', async () => {
+		getNodeType.mockReturnValue(createNodeType('n8n-nodes-base.slackTool', 'Slack Tool'));
+		const wrapper = mountSection(
+			[slackTool('send_message'), slackTool('read_messages')],
+			{},
+			null,
+			[],
+			[],
+			{
+				validationIssues: [restrictedToolIssue(0, 'instance'), restrictedToolIssue(1, 'instance')],
+			},
+		);
+		await flushPromises();
+
+		expect(wrapper.findAll('[data-testid="agent-capabilities-tool-row"]')).toHaveLength(1);
+		expect(wrapper.findAll('[data-test-id="node-restricted-icon"]')).toHaveLength(1);
+	});
+
+	it('locks the restricted member rows of an open group menu', async () => {
+		getNodeType.mockReturnValue(createNodeType('n8n-nodes-base.slackTool', 'Slack Tool'));
+		mountSection(
+			[slackTool('send_message'), slackTool('read_messages')],
+			{},
+			null,
+			[],
+			[],
+			{
+				validationIssues: [restrictedToolIssue(0, 'instance'), restrictedToolIssue(1, 'instance')],
+			},
+			document.body,
+		);
+		await flushPromises();
+
+		await fireEvent.click(screen.getByRole('button', { name: /2 Slack/ }));
+		await flushPromises();
+
+		// The menu teleports out of the component root, so assert against the document.
+		// One lock on the group chip plus one on each member row, and no error icon anywhere.
+		expect(document.querySelectorAll('[data-test-id="node-restricted-icon"]')).toHaveLength(3);
+		expect(
+			document.querySelectorAll('[data-testid="agent-capabilities-tool-menu-invalid-icon"]'),
+		).toHaveLength(0);
+	});
+
+	it('does not open the tool when the lock itself is clicked', async () => {
+		getNodeType.mockReturnValue(createNodeType('n8n-nodes-base.slackTool', 'Slack Tool'));
+		const wrapper = mountSection([slackTool('send_message')], {}, null, [], [], {
+			validationIssues: [restrictedToolIssue(0, 'instance')],
+		});
+		await flushPromises();
+
+		await wrapper.find('[data-test-id="node-restricted-icon"]').trigger('click');
+
+		expect(wrapper.emitted('open-tool')).toBeUndefined();
+	});
+
+	it('shows no lock once an unsaved edit clears the issues, whatever the policy store says', async () => {
+		getNodeType.mockReturnValue(createNodeType('n8n-nodes-base.slackTool', 'Slack Tool'));
+		storeRestrictions.set('n8n-nodes-base.slackTool', { scope: 'project' });
+		// No issues: the builder drops the stale result as soon as the draft is edited.
+		const wrapper = mountSection([slackTool('send_message')], {}, null, [], [], {
+			validationIssues: [],
+		});
+		await flushPromises();
+
+		expect(wrapper.find('[data-test-id="node-restricted-icon"]').exists()).toBe(false);
+	});
+
+	it('shows the scope the publish gate reported, not the store verdict', async () => {
+		getNodeType.mockReturnValue(createNodeType('n8n-nodes-base.slackTool', 'Slack Tool'));
+		storeRestrictions.set('n8n-nodes-base.slackTool', { scope: 'project' });
+		const wrapper = mountSection([slackTool('send_message')], {}, null, [], [], {
+			validationIssues: [restrictedToolIssue(0, 'instance')],
+		});
+		await flushPromises();
+
+		expect(lockText(wrapper)).toContain(
+			'typeAvailabilityPolicies.restrictedNode.agentTool.instance',
+		);
+	});
+
+	it('labels an inline restriction with plain text, not the node popover', async () => {
+		getNodeType.mockReturnValue(createNodeType('n8n-nodes-base.slackTool', 'Slack Tool'));
+		const wrapper = mountSection([slackTool('ask_billing_agent')], {}, null, [], [], {
+			validationIssues: [inlineRestrictedToolIssue(0)],
+		});
+		await flushPromises();
+
+		// The embedded reason, not a scope line that would claim this tool's own type is denied.
+		expect(wrapper.find('[data-test-id="node-restricted-icon"]').exists()).toBe(true);
+		expect(lockText(wrapper)).toContain('agents.builder.validation.issue.restrictedByInlineTool');
+		expect(lockText(wrapper)).not.toContain('typeAvailabilityPolicies.restrictedNode.agentTool');
+	});
+
+	it('keeps a restricted tool out of the group of its allowed same-type siblings', async () => {
+		getNodeType.mockReturnValue(createNodeType('n8n-nodes-base.slackTool', 'Slack Tool'));
+		// Same node type, but only the first embeds something denied.
+		const wrapper = mountSection(
+			[slackTool('ask_billing_agent'), slackTool('message_an_agent')],
+			{},
+			null,
+			[],
+			[],
+			{ validationIssues: [inlineRestrictedToolIssue(0)] },
+		);
+		await flushPromises();
+
+		const chips = wrapper.findAll('[data-testid="agent-capabilities-tool-row"]');
+		expect(chips).toHaveLength(2);
+		expect(
+			chips.filter((c) => c.find('[data-test-id="node-restricted-icon"]').exists()),
+		).toHaveLength(1);
+	});
+
+	it('names the denied type, not the one the entry displays', async () => {
+		// A registry MCP server stays allowed on its own type and is denied as the MCP client.
+		getNodeType.mockImplementation((name: string) =>
+			name === '@n8n/n8n-nodes-langchain.mcpClientTool'
+				? createNodeType(name, 'MCP Client Tool')
+				: createNodeType('@n8n/mcp-registry.github', 'GitHub MCP'),
+		);
+		const config = configWithMcpServers([
+			{
+				name: 'GitHub',
+				url: 'https://mcp.example.com',
+				transport: 'streamableHttp',
+				authentication: 'none',
+				metadata: { nodeTypeName: '@n8n/mcp-registry.github' },
+			},
+		]);
+		const wrapper = mountSection([], {}, config, [], [], {
+			validationIssues: [
+				{
+					code: 'restricted_node_type',
+					path: 'mcpServers.0',
+					capability: { kind: 'mcpServer', id: 'GitHub', index: 0 },
+					restriction: { nodeType: '@n8n/n8n-nodes-langchain.mcpClientTool', scope: 'instance' },
+				},
+			],
+		});
+		await flushPromises();
+
+		expect(lockText(wrapper)).toContain('MCP Client');
+	});
+
+	it('locks an MCP server chip whose node type a policy denies', async () => {
+		getNodeType.mockReturnValue(
+			createNodeType('@n8n/n8n-nodes-langchain.mcpClientTool', 'MCP Client Tool'),
+		);
+		const config = configWithMcpServers([
+			{
+				name: 'Docs',
+				url: 'https://mcp.example.com',
+				transport: 'streamableHttp',
+				authentication: 'none',
+			},
+		]);
+		const wrapper = mountSection([], {}, config, [], [], {
+			validationIssues: [
+				{
+					code: 'restricted_node_type',
+					path: 'mcpServers.0',
+					capability: { kind: 'mcpServer', id: 'Docs', index: 0 },
+					restriction: { nodeType: '@n8n/n8n-nodes-langchain.mcpClientTool', scope: 'project' },
+				},
+			],
+		});
+		await flushPromises();
+
+		expect(wrapper.find('[data-test-id="node-restricted-icon"]').exists()).toBe(true);
+		expect(lockText(wrapper)).toContain(
+			'typeAvailabilityPolicies.restrictedNode.agentTool.project',
+		);
+	});
+});
+
+describe('AgentCapabilitiesSection workflows from skills', () => {
+	const skillBody = {
+		description: 'Weekly operations',
+		instructions: 'Run [Send report](n8n://workflow/wf-1), then [Notify](n8n://workflow/wf-2).',
+	};
+	const skills = [{ id: 'skill-1', skill: { ...skillBody, name: 'Weekly ops' } }];
+
+	function mountWithSkills(tools: AgentJsonToolRef[], extraProps: Record<string, unknown> = {}) {
+		return mountSection(tools, {}, null, [], [], { skills, ...extraProps });
+	}
+
+	beforeEach(() => {
+		workflowsInSkillsEnabled.value = true;
+	});
+
+	afterEach(() => {
+		workflowsInSkillsEnabled.value = false;
+		searchWorkflowsSpy.mockReset();
+		searchWorkflowsSpy.mockResolvedValue([]);
+	});
+
+	it('shows the current name of a renamed workflow, and the mention name when it cannot be read', async () => {
+		searchWorkflowsSpy.mockResolvedValue([{ id: 'wf-1', name: 'Send weekly report' }]);
+
+		const wrapper = mountWithSkills([]);
+		await flushPromises();
+
+		expect(searchWorkflowsSpy).toHaveBeenCalledWith({
+			ids: ['wf-1', 'wf-2'],
+			select: ['id', 'name'],
+			options: { take: 2, includeScopes: false },
+		});
+		const chips = wrapper.findAll('[data-testid="agent-capabilities-skill-workflow-row"]');
+		expect(chips.map((chip) => chip.text().replace(/\s+/g, ' '))).toEqual([
+			'Send weekly report Weekly ops agents.builder.tools.workflow.fromSkill',
+			'Notify Weekly ops agents.builder.tools.workflow.fromSkill',
+		]);
+	});
+
+	it('shows each workflow that an attached skill mentions, with a tag that names the skill', () => {
+		const wrapper = mountWithSkills([]);
+
+		const chips = wrapper.findAll('[data-testid="agent-capabilities-skill-workflow-row"]');
+		expect(chips.map((chip) => chip.text().replace(/\s+/g, ' '))).toEqual([
+			'Send report Weekly ops agents.builder.tools.workflow.fromSkill',
+			'Notify Weekly ops agents.builder.tools.workflow.fromSkill',
+		]);
+		const source = chips[0].find('[data-testid="agent-capabilities-skill-workflow-source"]');
+		expect(source.attributes('title')).toBe('agents.builder.tools.workflow.fromSkill');
+		expect(source.find('[aria-hidden="true"]').text()).toBe('Weekly ops');
+		expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.tools.workflow.fromSkill', {
+			interpolate: { skill: 'Weekly ops' },
+		});
+	});
+
+	it('opens the skill when the user clicks a workflow from a skill', async () => {
+		const wrapper = mountWithSkills([]);
+
+		await wrapper.find('[data-testid="agent-capabilities-skill-workflow-row"]').trigger('click');
+
+		expect(wrapper.emitted('open-skill')).toEqual([['skill-1']]);
+		expect(wrapper.emitted('open-tool')).toBeUndefined();
+	});
+
+	it('does not offer to remove a workflow from a skill', async () => {
+		const wrapper = mountSection([], {}, null, [], [], { skills }, document.body);
+		const chips = wrapper.findAll('[data-testid="agent-capabilities-skill-workflow-row"]');
+		expect(chips).toHaveLength(2);
+
+		await chips[0].trigger('contextmenu');
+		await flushPromises();
+
+		expect(screen.queryAllByRole('menuitem')).toHaveLength(0);
+	});
+
+	it('shows a workflow that is attached directly only once, as the direct tool', () => {
+		const wrapper = mountWithSkills([
+			{ type: 'workflow', workflowId: 'wf-1', workflow: 'Send report', name: 'send_report' },
+		]);
+
+		expect(wrapper.findAll('[data-testid="agent-capabilities-workflow-row"]')).toHaveLength(1);
+		const skillChips = wrapper.findAll('[data-testid="agent-capabilities-skill-workflow-row"]');
+		expect(skillChips.map((chip) => chip.text().replace(/\s+/g, ' '))).toEqual([
+			'Notify Weekly ops agents.builder.tools.workflow.fromSkill',
+		]);
+	});
+
+	it('shows a workflow that a name-only direct tool attaches only once, as the direct tool', async () => {
+		searchWorkflowsSpy.mockResolvedValue([{ id: 'wf-1', name: 'Get code' }]);
+
+		const wrapper = mountWithSkills([{ type: 'workflow', workflow: 'Get code' }]);
+		await flushPromises();
+
+		expect(wrapper.findAll('[data-testid="agent-capabilities-workflow-row"]')).toHaveLength(1);
+		const skillChips = wrapper.findAll('[data-testid="agent-capabilities-skill-workflow-row"]');
+		expect(skillChips.map((chip) => chip.text().replace(/\s+/g, ' '))).toEqual([
+			'Notify Weekly ops agents.builder.tools.workflow.fromSkill',
+		]);
+	});
+
+	it('shows the not published note on a workflow from a skill', () => {
+		const wrapper = mountWithSkills([], {
+			validationIssues: [
+				{
+					code: 'incompatible_reference',
+					path: 'skills.skill-1.workflows.wf-2',
+					capability: { kind: 'tool', id: 'Notify', toolType: 'workflow' },
+					reason: 'not_published',
+				},
+			],
+		});
+
+		const [report, notify] = wrapper.findAll(
+			'[data-testid="agent-capabilities-skill-workflow-row"]',
+		);
+		expect(report.find('[data-testid="agent-chip-warning-icon"]').exists()).toBe(false);
+		expect(notify.find('[data-testid="agent-chip-warning-icon"]').exists()).toBe(true);
+		expect(notify.find('[data-testid="stub-tooltip-content"]').text()).toContain(
+			'agents.builder.validation.issue.tool.workflow.notPublished',
+		);
+	});
+
+	it('shows the not found note on a workflow from a skill', () => {
+		const wrapper = mountWithSkills([], {
+			validationIssues: [
+				{
+					code: 'missing_reference',
+					path: 'skills.skill-1.workflows.wf-1',
+					capability: { kind: 'tool', id: 'Send report', toolType: 'workflow' },
+				},
+			],
+		});
+
+		const [report] = wrapper.findAll('[data-testid="agent-capabilities-skill-workflow-row"]');
+		expect(report.find('[data-testid="agent-chip-invalid-icon"]').exists()).toBe(true);
+		expect(report.find('[data-testid="stub-tooltip-content"]').text()).toContain(
+			'agents.builder.validation.issue.skillWorkflow.missingReference',
+		);
+	});
+
+	it('tells the user how to share a workflow that the agent project cannot use', () => {
+		const wrapper = mountWithSkills([], {
+			validationIssues: [
+				{
+					code: 'incompatible_reference',
+					path: 'skills.skill-1.workflows.wf-2',
+					capability: { kind: 'tool', id: 'Notify', toolType: 'workflow' },
+					reason: 'not_in_project',
+				},
+			],
+		});
+
+		const [, notify] = wrapper.findAll('[data-testid="agent-capabilities-skill-workflow-row"]');
+		expect(notify.find('[data-testid="agent-chip-invalid-icon"]').exists()).toBe(true);
+		expect(notify.find('[data-testid="stub-tooltip-content"]').text()).toBe(
+			'agents.builder.validation.issue.tool.workflow.notInProject',
+		);
+	});
+
+	it('shows no workflows from skills when the host turns them off', () => {
+		const wrapper = mountWithSkills([], { showSkillWorkflows: false });
+
+		expect(wrapper.find('[data-testid="agent-capabilities-skill-workflow-row"]').exists()).toBe(
+			false,
+		);
+	});
+
+	it('shows no workflows from skills when the feature flag is off', () => {
+		workflowsInSkillsEnabled.value = false;
+
+		const wrapper = mountWithSkills([]);
+
+		expect(wrapper.find('[data-testid="agent-capabilities-skill-workflow-row"]').exists()).toBe(
+			false,
+		);
 	});
 });

@@ -2,6 +2,8 @@ import type { InstanceAiEvalAgentExecutionResult } from '@n8n/api-types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { N8nClient } from '../clients/n8n-client';
+import { verifyBuildExpectations } from '../build-expectations/verifier';
+import { verifyChecklist } from '../checklist/verifier';
 import { executeAgentScenario } from '../harness/agent-execution';
 import type { EvalLogger } from '../harness/logger';
 import { reseedScenarioTables } from '../harness/seed-tables';
@@ -14,6 +16,7 @@ vi.mock('../harness/scenario-execution', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../harness/scenario-execution')>()),
 	writeScenarioVerificationSnapshot: vi.fn(),
 }));
+vi.mock('../build-expectations/verifier', () => ({ verifyBuildExpectations: vi.fn() }));
 vi.mock('../checklist/verifier', () => ({
 	verifyChecklist: vi.fn().mockResolvedValue({
 		results: [{ id: 1, pass: true, reasoning: 'ok' }],
@@ -118,5 +121,57 @@ describe('executeAgentScenario', () => {
 
 		expect(reseedScenarioTables).not.toHaveBeenCalled();
 		expect(calls).toEqual(['execute']);
+	});
+
+	it('runs the agent in the project it was built in', async () => {
+		const client = clientRecording([]);
+
+		await executeAgentScenario(
+			client,
+			'agent-1',
+			scenario,
+			'AGENT CONTEXT',
+			silentLogger,
+			10_000,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			'build-project',
+		);
+
+		expect(client.executeAgentWithLlmMock).toHaveBeenCalledWith(
+			'agent-1',
+			'build-project',
+			scenario.dataSetup,
+			10_000,
+			undefined,
+			{ agentRun: undefined, awaitMemory: false },
+		);
+		expect(client.getPersonalProjectId).not.toHaveBeenCalled();
+	});
+
+	it('grades each expectation with the expectations judge, not the success-criteria checklist', async () => {
+		const client = clientRecording([]);
+		vi.mocked(verifyBuildExpectations).mockResolvedValue([
+			{ expectation: 'Names Ada', pass: true, reason: 'named' },
+			{ expectation: 'Shows her email', pass: true, reason: 'shown' },
+		]);
+		vi.mocked(verifyChecklist).mockClear();
+
+		await executeAgentScenario(
+			client,
+			'agent-1',
+			{ ...scenario, expectations: ['Names Ada', 'Shows her email'] },
+			'AGENT CONTEXT',
+			silentLogger,
+			10_000,
+		);
+
+		expect(vi.mocked(verifyBuildExpectations).mock.calls.at(-1)?.[0]).toEqual([
+			'Names Ada',
+			'Shows her email',
+		]);
+		expect(verifyChecklist).not.toHaveBeenCalled();
 	});
 });

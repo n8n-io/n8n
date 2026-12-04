@@ -43,7 +43,7 @@ import { useCredentialOAuth } from '@/features/credentials/composables/useCreden
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCredentialTestInBackground } from '@/features/credentials/composables/useCredentialTestInBackground';
-import { useThread } from '../../instanceAi.store';
+import { useArtifactThread } from '../../artifactThread';
 import { useSetupPanelState, type SetupPanelRow } from '../../composables/useSetupPanelState';
 import { useSetupPanelExecution } from '../../composables/useSetupPanelExecution';
 import {
@@ -76,7 +76,7 @@ provide(ResourceLocatorDropdownTeleportedKey, true);
 
 const i18n = useI18n();
 const toast = useToast();
-const thread = useThread();
+const thread = useArtifactThread();
 const credentialsStore = useCredentialsStore();
 const nodeTypesStore = useNodeTypesStore();
 const projectsStore = useProjectsStore();
@@ -107,6 +107,8 @@ const {
 	workflowProjectId,
 	isItemDone,
 	isCredentialConfigured,
+	getUsableCredentialsByType,
+	getUsableCredential,
 } = useSetupPanelState({
 	thread,
 	workflowId: () => props.workflowId,
@@ -151,6 +153,7 @@ watch(
 
 const actions = useSetupPanelActions({
 	threadId: thread.id,
+	metadataStore: thread.setupMetadataStore,
 	workflowId: () => props.workflowId,
 	workflowNodes,
 	isAgentBuilding,
@@ -246,7 +249,15 @@ const credentialsReady = computed(
 );
 const selectingExisting = ref(new Set<string>());
 watch(
-	[rows, credentialsReady, () => credentialsStore.usableCredentials],
+	[
+		rows,
+		credentialsReady,
+		() =>
+			credentialsStore.getUsableCredentialsForScope({
+				workflowId: props.workflowId,
+				forAssistant: true,
+			}),
+	],
 	async ([currentRows, ready]) => {
 		if (!ready) return;
 		const workflowId = props.workflowId;
@@ -259,7 +270,7 @@ watch(
 				selectingExisting.value.has(item.id)
 			)
 				return [];
-			const credentials = credentialsStore.getUsableCredentialByType(item.credentialType);
+			const credentials = getUsableCredentialsByType(item.credentialType);
 			return shouldAutoResolveCredential(item.credentialType, credentials.length)
 				? [{ item, credential: credentials[0] }]
 				: [];
@@ -389,8 +400,7 @@ const panelItems = computed<SetupPanelItem[]>(() =>
 					oauth.isOAuthCredentialType(group.credential.item.credentialType) &&
 					oauth.canOAuthCredentialQuickConnect(group.credential.item.credentialType) &&
 					(connectingItemId.value === group.id ||
-						credentialsStore.getUsableCredentialByType(group.credential.item.credentialType)
-							.length === 0),
+						getUsableCredentialsByType(group.credential.item.credentialType).length === 0),
 			),
 			completed:
 				(!group.credential || group.credential.isDone) &&
@@ -725,6 +735,7 @@ async function connectFromRow(id: string) {
 		const credential = await oauth.createAndAuthorize(item.credentialType, node?.type, {
 			projectId,
 			workflowId,
+			credentialFetchScope: { workflowId, forAssistant: true },
 			onAuthorizationStarted: (reopen) => {
 				reopenAuthorization.value = reopen;
 			},
@@ -766,9 +777,7 @@ async function onBindCredential(item: SetupCredentialItem, credentialId: string)
 		return;
 	}
 	const credential =
-		(credentialsStore.hasUsableCredentialsForScope({ workflowId })
-			? credentialsStore.getUsableCredentialById(credentialId)
-			: undefined) ?? credentialsStore.getCredentialById(credentialId);
+		getUsableCredential(credentialId) ?? credentialsStore.getCredentialById(credentialId);
 	if (!credential) return;
 	void testCredentialInBackground(credential.id, credential.name, item.credentialType);
 	const result = await actions.bindCredential(item, { id: credential.id, name: credential.name });
@@ -814,7 +823,7 @@ async function onConfirmParameters() {
 			<template #action="{ item }">
 				<N8nButton
 					size="small"
-					variant="subtle"
+					variant="outline"
 					:disabled="
 						item.disabled ||
 						Boolean(connectingItemId && (connectingItemId !== item.id || !reopenAuthorization))

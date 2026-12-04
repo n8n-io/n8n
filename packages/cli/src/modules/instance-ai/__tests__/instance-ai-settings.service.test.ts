@@ -1,16 +1,13 @@
 import { DEFAULT_INSTANCE_AI_PERMISSIONS } from '@n8n/api-types';
 import type { InstanceAiPermissions } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import type { OutboundHttp } from '@n8n/backend-network';
 import { type EventService, type CredentialsFinderService } from '@n8n/backend-services';
 import type { InstanceAiConfig } from '@n8n/config';
-import type {
-	CredentialsEntity,
-	DbLockService,
-	SettingsRepository,
-	User,
-	UserRepository,
-} from '@n8n/db';
+import { Person } from '@n8n/db';
+import type { CredentialsEntity, DbLockService, SettingsRepository, User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { jsonParse } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { UnprocessableRequestError } from '@n8n/errors';
@@ -20,15 +17,18 @@ import {
 	INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY,
 	type SandboxSettingsService,
 } from '@/services/sandbox-settings.service';
-import type { UserService } from '@/services/user.service';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { InstanceCredentialBroker } from '@/credentials/instance-credential-broker';
+import type { License } from '@/license';
 
+import type { InstanceAiCloudBrowserService } from '../browser/instance-ai-cloud-browser.service';
+import { InstanceAiModelService } from '../instance-ai-model.service';
 import {
 	INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
 	INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
 	InstanceAiSettingsService,
 } from '../instance-ai-settings.service';
+import type { InstanceAiThreadRepository } from '../repositories/instance-ai-thread.repository';
 
 type CredentialOperationContext = NonNullable<
 	Parameters<InstanceCredentialBroker['clearForUse']>[1]
@@ -52,21 +52,21 @@ describe('InstanceAiSettingsService', () => {
 			sandboxTimeout: 60,
 			n8nSandboxServiceUrl: '',
 			n8nSandboxServiceApiKey: '',
-			localGatewayDisabled: false,
 		} as unknown as InstanceAiConfig,
 		deployment: { type: 'default' },
 	});
 	const operationContext: CredentialOperationContext = {};
 	const dbLockService = mock<DbLockService>();
 	const settingsRepository = mock<SettingsRepository>();
-	const userRepository = mock<UserRepository>();
-	const userService = mock<UserService>();
 	const aiService = mock<AiService>();
 	const credentialsService = mock<CredentialsService>();
 	const credentialsFinderService = mock<CredentialsFinderService>();
 	const instanceCredentialBroker = mock<InstanceCredentialBroker>();
 	const sandboxSettingsService = mock<SandboxSettingsService>();
 	const eventService = mock<EventService>();
+	const license = mock<License>();
+	const threadRepository = mock<InstanceAiThreadRepository>();
+	const cloudBrowserService = mock<InstanceAiCloudBrowserService>();
 	const logger = mock<Logger>();
 
 	let service: InstanceAiSettingsService;
@@ -76,14 +76,15 @@ describe('InstanceAiSettingsService', () => {
 			globalConfig as never,
 			dbLockService,
 			settingsRepository,
-			userRepository,
-			userService,
 			aiService,
 			credentialsService,
 			credentialsFinderService,
 			instanceCredentialBroker,
 			sandboxSettingsService,
 			eventService,
+			license,
+			threadRepository,
+			cloudBrowserService,
 		);
 
 	beforeEach(() => {
@@ -113,8 +114,14 @@ describe('InstanceAiSettingsService', () => {
 			vertexProjectId: '',
 			vertexLocation: '',
 			vertexServiceAccountJson: '',
+			enabled: undefined,
+			cloudBrowserEnabled: true,
+			utilityModel: '',
+			approvalJudgeModel: '',
 		});
 		globalConfig.deployment.type = 'default';
+		license.isEnterprisePlan.mockReturnValue(false);
+		threadRepository.exists.mockResolvedValue(false);
 		instanceCredentialBroker.listForUse.mockResolvedValue([]);
 		instanceCredentialBroker.getAssignedCredentialId.mockResolvedValue(null);
 		sandboxSettingsService.getProvider.mockImplementation(() =>
@@ -1165,9 +1172,9 @@ describe('InstanceAiSettingsService', () => {
 			globalConfig.instanceAi.n8nSandboxServiceUrl = '';
 
 			await expect(
-				service.updateAdminSettings({ localGatewayDisabled: true }),
+				service.updateAdminSettings({ browserUseEnabled: false }),
 			).resolves.toMatchObject({
-				localGatewayDisabled: true,
+				browserUseEnabled: false,
 			});
 		});
 
@@ -1273,6 +1280,140 @@ describe('InstanceAiSettingsService', () => {
 			);
 			expect(getAdminSettings).not.toHaveBeenCalled();
 			getAdminSettings.mockRestore();
+		});
+	});
+
+	describe('enabled', () => {
+		it('is on for a non-Enterprise plan when nothing is saved', async () => {
+			await service.loadFromDb();
+
+			expect(service.isInstanceAiEnabled()).toBe(true);
+			expect(service.isAgentEnabled()).toBe(true);
+			expect((await service.getAdminSettings()).enabled).toBe(true);
+		});
+
+		it('is off on Enterprise without threads and saves nothing', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+
+			await service.loadFromDb();
+
+			expect(service.isInstanceAiEnabled()).toBe(false);
+			expect((await service.getAdminSettings()).enabled).toBe(false);
+			expect(settingsRepository.upsertByKey).not.toHaveBeenCalled();
+		});
+
+		it('saves enabled for Enterprise with threads and keeps it after the threads are gone', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			threadRepository.exists.mockResolvedValue(true);
+			persistedSettingsValue = JSON.stringify({ mcpAccessEnabled: false });
+
+			await service.loadFromDb();
+
+			expect(jsonParse(persistedSettingsValue)).toEqual({
+				mcpAccessEnabled: false,
+				enabled: true,
+			});
+			expect(service.isInstanceAiEnabled()).toBe(true);
+
+			threadRepository.exists.mockResolvedValue(false);
+			service = createService();
+			await service.loadFromDb();
+
+			expect(service.isInstanceAiEnabled()).toBe(true);
+		});
+
+		it('does not overwrite a choice saved before it got the lock', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			threadRepository.exists.mockResolvedValue(true);
+			settingsRepository.findByKeyInContext.mockResolvedValueOnce({
+				key: 'instanceAi.settings',
+				value: JSON.stringify({ enabled: false }),
+				loadOnStartup: true,
+			} as never);
+
+			await service.loadFromDb();
+
+			expect(settingsRepository.upsertByKey).not.toHaveBeenCalled();
+			expect(service.isInstanceAiEnabled()).toBe(false);
+		});
+
+		it('prefers a saved choice over the env var and the plan', async () => {
+			globalConfig.instanceAi.enabled = true;
+			persistedSettingsValue = JSON.stringify({ enabled: false });
+			await service.loadFromDb();
+
+			expect(service.isInstanceAiEnabled()).toBe(false);
+
+			globalConfig.instanceAi.enabled = false;
+			license.isEnterprisePlan.mockReturnValue(true);
+			persistedSettingsValue = JSON.stringify({ enabled: true });
+			await service.reloadFromDb();
+
+			expect(service.isInstanceAiEnabled()).toBe(true);
+		});
+
+		it('prefers the env var over the plan and saves nothing', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			threadRepository.exists.mockResolvedValue(true);
+			globalConfig.instanceAi.enabled = false;
+
+			await service.loadFromDb();
+
+			expect(service.isInstanceAiEnabled()).toBe(false);
+			expect(settingsRepository.upsertByKey).not.toHaveBeenCalled();
+
+			globalConfig.instanceAi.enabled = true;
+
+			expect(service.isInstanceAiEnabled()).toBe(true);
+		});
+
+		it('follows a plan change after load without a reload', async () => {
+			await service.loadFromDb();
+
+			license.isEnterprisePlan.mockReturnValue(true);
+
+			expect(service.isInstanceAiEnabled()).toBe(false);
+			expect(service.isAgentEnabled()).toBe(false);
+		});
+
+		it('does not save enabled when another setting is saved', async () => {
+			await service.updateAdminSettings({ mcpAccessEnabled: false });
+
+			expect(jsonParse(persistedSettingsValue ?? '{}')).not.toHaveProperty('enabled');
+
+			license.isEnterprisePlan.mockReturnValue(true);
+
+			expect(service.isInstanceAiEnabled()).toBe(false);
+		});
+	});
+
+	describe('telemetryContent', () => {
+		it.each([
+			{ deployment: 'cloud', enterprise: false, expected: { message: 'Mail [REDACTED]' } },
+			{ deployment: 'cloud', enterprise: true, expected: {} },
+			{ deployment: 'default', enterprise: false, expected: {} },
+			{ deployment: 'default', enterprise: true, expected: {} },
+		])(
+			'returns $expected on a $deployment deployment when Enterprise is $enterprise',
+			({ deployment, enterprise, expected }) => {
+				globalConfig.deployment.type = deployment;
+				license.getValue.mockReturnValue(enterprise ? 'Enterprise' : 'Pro');
+				license.isEnterprisePlan.mockReturnValue(enterprise);
+
+				expect(service.canSendContentInTelemetry()).toBe('message' in expected);
+				expect(service.telemetryContent('message', 'Mail jane.doe@example.com')).toStrictEqual(
+					expected,
+				);
+			},
+		);
+
+		it('returns no text on Cloud when the license has no plan loaded', () => {
+			globalConfig.deployment.type = 'cloud';
+			// A license with no valid certificate has no plan name and is not Enterprise.
+			license.getValue.mockReturnValue(undefined);
+			license.isEnterprisePlan.mockReturnValue(false);
+
+			expect(service.telemetryContent('message', 'Done')).toStrictEqual({});
 		});
 	});
 
@@ -1394,7 +1535,7 @@ describe('InstanceAiSettingsService', () => {
 				modelName: 'gpt-4.1',
 			});
 			const result = await service.resolveModelConfig(
-				mock<User>({
+				Object.assign(new Person(), {
 					settings: {
 						instanceAi: { credentialId: 'user-credential', modelName: 'gpt-4.1' },
 					},
@@ -1402,6 +1543,7 @@ describe('InstanceAiSettingsService', () => {
 			);
 
 			expect(result).toEqual({
+				kind: 'endpoint',
 				id: 'openai/gpt-4.1',
 				url: '',
 				apiKey: 'admin-key',
@@ -1418,6 +1560,136 @@ describe('InstanceAiSettingsService', () => {
 			);
 		});
 
+		it.each([
+			['no URL', '', 'model-x', { id: 'openai/model-x' }],
+			['the official OpenAI URL', 'https://api.openai.com/v1', 'model-x', { id: 'openai/model-x' }],
+			['a self-hosted URL', 'https://kimi.example/v1', 'model-x', { id: 'openai/model-x' }],
+			[
+				'a self-hosted URL and a known model',
+				'https://kimi.example/v1',
+				'moonshotai/Kimi-K3',
+				{ id: 'custom/moonshotai/Kimi-K3', supportsStructuredOutputs: true },
+			],
+		])('builds an OpenAI credential with %s', async (_, url, modelName, expected) => {
+			const credential = mock<CredentialsEntity>({
+				id: 'cred-1',
+				name: 'Admin model',
+				type: 'openAiApi',
+				usageScope: 'instance',
+			});
+			instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				id: credential.id,
+				name: credential.name,
+				type: credential.type,
+				data: { apiKey: 'admin-key', url },
+			});
+			instanceCredentialBroker.assignForUse.mockResolvedValue({
+				id: credential.id,
+				name: credential.name,
+				type: credential.type,
+			});
+
+			await service.updateAdminSettings({ modelCredentialId: credential.id, modelName });
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'endpoint',
+				...expected,
+				url,
+				apiKey: 'admin-key',
+			});
+		});
+
+		it.each([
+			[
+				'an unmapped model after a mapped one',
+				'moonshotai/Kimi-K3',
+				'gpt-5.6-sol',
+				{ id: 'openai/gpt-5.6-sol' },
+			],
+			[
+				'a mapped model after an unmapped one',
+				'gpt-5.6-sol',
+				'moonshotai/Kimi-K3',
+				{ id: 'custom/moonshotai/Kimi-K3', supportsStructuredOutputs: true },
+			],
+		])(
+			'verifies %s on a saved self-hosted URL with the route of the selected model',
+			async (_, savedModelName, selectedModelName, expected) => {
+				const url = 'https://kimi.example/v1';
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+					data: { apiKey: 'admin-key', url },
+				});
+				instanceCredentialBroker.assignForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+				});
+				await service.updateAdminSettings({
+					modelCredentialId: 'cred-1',
+					modelName: savedModelName,
+				});
+
+				await expect(
+					service.resolveModelConfigForVerification(mock<User>(), selectedModelName),
+				).resolves.toEqual({ kind: 'endpoint', ...expected, url, apiKey: 'admin-key' });
+			},
+		);
+
+		it.each([
+			[
+				'an unmapped utility model after a mapped main model',
+				'moonshotai/Kimi-K3',
+				'gpt-5.6-sol',
+				{ id: 'openai/gpt-5.6-sol' },
+			],
+			[
+				'a mapped utility model after an unmapped main model',
+				'gpt-5.6-sol',
+				'moonshotai/Kimi-K3',
+				{ id: 'custom/moonshotai/Kimi-K3', supportsStructuredOutputs: true },
+			],
+		])(
+			'runs %s on a saved self-hosted URL with the route of the utility model',
+			async (_, mainModelName, utilityModelName, expected) => {
+				const url = 'https://kimi.example/v1';
+				globalConfig.instanceAi.utilityModel = utilityModelName;
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+					data: { apiKey: 'admin-key', url },
+				});
+				instanceCredentialBroker.assignForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+				});
+				await service.updateAdminSettings({
+					modelCredentialId: 'cred-1',
+					modelName: mainModelName,
+				});
+				const modelService = new InstanceAiModelService(
+					service,
+					aiService,
+					mock<OutboundHttp>(),
+					logger,
+					globalConfig.instanceAi,
+				);
+				const user = mock<User>();
+				const mainModel = await modelService.resolveAgentModelConfig(user);
+
+				await expect(modelService.resolveUtilityModelConfig(user, mainModel, {})).resolves.toEqual({
+					kind: 'endpoint',
+					...expected,
+					url,
+					apiKey: 'admin-key',
+				});
+			},
+		);
+
 		it('uses the environment model connection without resolving stored credentials', async () => {
 			Object.assign(globalConfig.instanceAi, {
 				model: 'openai/gpt-5',
@@ -1431,6 +1703,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'endpoint',
 				id: 'openai/gpt-5',
 				url: '',
 				apiKey: 'environment-key',
@@ -1458,6 +1731,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'endpoint',
 				id: 'openai/model-y',
 				url: '',
 				apiKey: 'updated-key',
@@ -1486,13 +1760,13 @@ describe('InstanceAiSettingsService', () => {
 
 			await expect(
 				service.resolveModelConfig(
-					mock<User>({
+					Object.assign(new Person(), {
 						settings: {
 							instanceAi: { credentialId: 'user-credential', modelName: 'gpt-user' },
 						},
 					}),
 				),
-			).resolves.toEqual({ id: 'openai/gpt-user', url: '', apiKey: 'user-key' });
+			).resolves.toEqual({ kind: 'endpoint', id: 'openai/gpt-user', url: '', apiKey: 'user-key' });
 		});
 
 		it('falls back to the user credential when the admin credential data is incomplete', async () => {
@@ -1518,13 +1792,13 @@ describe('InstanceAiSettingsService', () => {
 
 			await expect(
 				service.resolveModelConfig(
-					mock<User>({
+					Object.assign(new Person(), {
 						settings: {
 							instanceAi: { credentialId: 'user-credential', modelName: 'gpt-user' },
 						},
 					}),
 				),
-			).resolves.toEqual({ id: 'openai/gpt-user', url: '', apiKey: 'user-key' });
+			).resolves.toEqual({ kind: 'endpoint', id: 'openai/gpt-user', url: '', apiKey: 'user-key' });
 			expect(logger.warn).toHaveBeenCalledWith(
 				'Could not resolve the configured model credential; using environment fallback',
 				{
@@ -1552,13 +1826,13 @@ describe('InstanceAiSettingsService', () => {
 
 			await expect(
 				service.resolveModelConfig(
-					mock<User>({
+					Object.assign(new Person(), {
 						settings: {
 							instanceAi: { credentialId: 'user-credential', modelName: 'gpt-user' },
 						},
 					}),
 				),
-			).resolves.toEqual({ id: 'openai/gpt-user', url: '', apiKey: 'user-key' });
+			).resolves.toEqual({ kind: 'endpoint', id: 'openai/gpt-user', url: '', apiKey: 'user-key' });
 			expect(logger.warn).toHaveBeenCalledWith(
 				'Could not resolve the configured model credential; using environment fallback',
 				{ credentialUseId: 'instance-ai:model', error: 'gone' },
@@ -1579,13 +1853,13 @@ describe('InstanceAiSettingsService', () => {
 
 			await expect(
 				service.resolveModelConfig(
-					mock<User>({
+					Object.assign(new Person(), {
 						settings: {
 							instanceAi: { credentialId: 'user-credential', modelName: 'gpt-user' },
 						},
 					}),
 				),
-			).resolves.toEqual({ id: 'openai/gpt-user', url: '', apiKey: 'user-key' });
+			).resolves.toEqual({ kind: 'endpoint', id: 'openai/gpt-user', url: '', apiKey: 'user-key' });
 			expect(instanceCredentialBroker.resolveForUse).not.toHaveBeenCalled();
 		});
 		it('reads the configured model credential from the broker', async () => {
@@ -1685,7 +1959,7 @@ describe('InstanceAiSettingsService', () => {
 
 			expect(
 				service.resolveModelName(
-					mock<User>({ settings: { instanceAi: { modelName: 'user-model' } } }),
+					Object.assign(new Person(), { settings: { instanceAi: { modelName: 'user-model' } } }),
 				),
 			).toBe('user-model');
 		});
@@ -1771,6 +2045,225 @@ describe('InstanceAiSettingsService', () => {
 		});
 	});
 
+	describe('cloud browser setting', () => {
+		const admin = mock<User>({ id: 'admin-1' });
+
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			cloudBrowserService.isAvailable.mockResolvedValue(true);
+		});
+
+		it('uses the environment value when the admin has not saved one', async () => {
+			expect((await service.getAdminSettings()).cloudBrowserEnabled).toBe(true);
+			expect(service.isCloudBrowserEnabled()).toBe(true);
+
+			globalConfig.instanceAi.cloudBrowserEnabled = false;
+
+			expect(service.isCloudBrowserEnabled()).toBe(false);
+		});
+
+		it('turns off and is saved', async () => {
+			const result = await service.updateAdminSettings({ cloudBrowserEnabled: false }, admin);
+
+			expect(result.cloudBrowserEnabled).toBe(false);
+			expect(persistedSettingsValue).toContain('"cloudBrowserEnabled":false');
+			expect(service.isCloudBrowserEnabled()).toBe(false);
+		});
+
+		it('turns on and is saved when the instance can use the cloud browser', async () => {
+			globalConfig.instanceAi.cloudBrowserEnabled = false;
+
+			const result = await service.updateAdminSettings({ cloudBrowserEnabled: true }, admin);
+
+			expect(result.cloudBrowserEnabled).toBe(true);
+			expect(persistedSettingsValue).toContain('"cloudBrowserEnabled":true');
+			expect(service.isCloudBrowserEnabled()).toBe(true);
+		});
+
+		it('turns on on cloud, where other fields are managed', async () => {
+			globalConfig.deployment.type = 'cloud';
+			globalConfig.instanceAi.cloudBrowserEnabled = false;
+
+			await expect(
+				service.updateAdminSettings({ cloudBrowserEnabled: true }, admin),
+			).resolves.toMatchObject({ cloudBrowserEnabled: true });
+			expect(persistedSettingsValue).toContain('"cloudBrowserEnabled":true');
+		});
+
+		it('refuses to turn on, and saves nothing, when the instance cannot use the cloud browser', async () => {
+			cloudBrowserService.isAvailable.mockResolvedValue(false);
+
+			await expect(
+				service.updateAdminSettings({ cloudBrowserEnabled: true }, admin),
+			).rejects.toThrow(UnprocessableRequestError);
+			expect(settingsRepository.upsertByKey).not.toHaveBeenCalled();
+		});
+
+		it('turns off even when the instance cannot use the cloud browser', async () => {
+			await service.updateAdminSettings({ cloudBrowserEnabled: true }, admin);
+			cloudBrowserService.isAvailable.mockResolvedValue(false);
+
+			const result = await service.updateAdminSettings({ cloudBrowserEnabled: false }, admin);
+
+			expect(result.cloudBrowserEnabled).toBe(false);
+		});
+
+		it('loads the saved toggle from the database, over the environment value', async () => {
+			persistedSettingsValue = JSON.stringify({ cloudBrowserEnabled: false });
+
+			await service.loadFromDb();
+
+			expect((await service.getAdminSettings()).cloudBrowserEnabled).toBe(false);
+		});
+	});
+
+	describe('cloud browser saved logins setting', () => {
+		const admin = mock<User>({ id: 'admin-1' });
+
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+		});
+
+		it('turns saved logins off by default', async () => {
+			const settings = await service.getAdminSettings();
+
+			expect(settings.cloudBrowserSavedLoginsMode).toBe('off');
+			expect(settings.cloudBrowserSavedLoginSites).toEqual([]);
+			expect(service.isCloudBrowserSavedLoginsEnabled()).toBe(false);
+		});
+
+		it.each([
+			{ mode: 'off' as const, enabled: false },
+			{ mode: 'all' as const, enabled: true },
+			// No sites are listed, so no site is allowed.
+			{ mode: 'only' as const, enabled: false },
+			{ mode: 'except' as const, enabled: true },
+		])('saves the $mode mode', async ({ mode, enabled }) => {
+			const result = await service.updateAdminSettings(
+				{ cloudBrowserSavedLoginsMode: mode },
+				admin,
+			);
+
+			expect(result.cloudBrowserSavedLoginsMode).toBe(mode);
+			expect(persistedSettingsValue).toContain(`"cloudBrowserSavedLoginsMode":"${mode}"`);
+			expect(service.isCloudBrowserSavedLoginsEnabled()).toBe(enabled);
+		});
+
+		it('allows saved logins in the "only" mode when a site is listed', async () => {
+			await service.updateAdminSettings(
+				{ cloudBrowserSavedLoginsMode: 'only', cloudBrowserSavedLoginSites: ['github.com'] },
+				admin,
+			);
+
+			expect(service.isCloudBrowserSavedLoginsEnabled()).toBe(true);
+			expect(service.getCloudBrowserSavedLoginPolicy()).toEqual({
+				mode: 'only',
+				sites: ['github.com'],
+			});
+		});
+
+		it('saves the registrable domain of each site once', async () => {
+			const result = await service.updateAdminSettings(
+				{
+					cloudBrowserSavedLoginSites: [
+						'https://www.github.com/login',
+						'GitHub.com',
+						'accounts.linkedin.com',
+					],
+				},
+				admin,
+			);
+
+			expect(result.cloudBrowserSavedLoginSites).toEqual(['github.com', 'linkedin.com']);
+			expect(jsonParse<Record<string, unknown>>(persistedSettingsValue ?? '{}')).toMatchObject({
+				cloudBrowserSavedLoginSites: ['github.com', 'linkedin.com'],
+			});
+		});
+
+		it('rejects the sites without a registrable domain, names all of them, and saves nothing', async () => {
+			const update = service.updateAdminSettings(
+				{ cloudBrowserSavedLoginSites: ['localhost', 'github.com', '10.0.0.1'] },
+				admin,
+			);
+
+			await expect(update).rejects.toThrow(UnprocessableRequestError);
+			await expect(update).rejects.toMatchObject({
+				meta: { invalidSites: ['localhost', '10.0.0.1'] },
+			});
+			expect(settingsRepository.upsertByKey).not.toHaveBeenCalled();
+			expect((await service.getAdminSettings()).cloudBrowserSavedLoginSites).toEqual([]);
+		});
+
+		describe('a mode change', () => {
+			beforeEach(async () => {
+				await service.updateAdminSettings(
+					{ cloudBrowserSavedLoginsMode: 'only', cloudBrowserSavedLoginSites: ['github.com'] },
+					admin,
+				);
+			});
+
+			it.each(['except', 'off', 'all'] as const)(
+				'clears the sites when the mode becomes %s',
+				async (mode) => {
+					const result = await service.updateAdminSettings(
+						{ cloudBrowserSavedLoginsMode: mode },
+						admin,
+					);
+
+					expect(result.cloudBrowserSavedLoginsMode).toBe(mode);
+					expect(result.cloudBrowserSavedLoginSites).toEqual([]);
+				},
+			);
+
+			it('keeps the sites that the same update sends', async () => {
+				const result = await service.updateAdminSettings(
+					{ cloudBrowserSavedLoginsMode: 'except', cloudBrowserSavedLoginSites: ['gitlab.com'] },
+					admin,
+				);
+
+				expect(result.cloudBrowserSavedLoginSites).toEqual(['gitlab.com']);
+			});
+
+			it('compares with the stored mode when this main still has an older one', async () => {
+				const staleService = createService();
+				// Another main stored "only" with a list. This main still has the default, "off".
+				persistedSettingsValue = JSON.stringify({
+					cloudBrowserSavedLoginsMode: 'only',
+					cloudBrowserSavedLoginSites: ['github.com'],
+				});
+
+				const result = await staleService.updateAdminSettings(
+					{ cloudBrowserSavedLoginsMode: 'off' },
+					admin,
+				);
+
+				expect(result.cloudBrowserSavedLoginSites).toEqual([]);
+			});
+
+			it('keeps the sites when the mode stays the same', async () => {
+				const result = await service.updateAdminSettings(
+					{ cloudBrowserSavedLoginsMode: 'only' },
+					admin,
+				);
+
+				expect(result.cloudBrowserSavedLoginSites).toEqual(['github.com']);
+			});
+		});
+
+		it('loads the saved mode and sites from the database', async () => {
+			persistedSettingsValue = JSON.stringify({
+				cloudBrowserSavedLoginsMode: 'except',
+				cloudBrowserSavedLoginSites: ['github.com'],
+			});
+
+			await service.loadFromDb();
+
+			const settings = await service.getAdminSettings();
+			expect(settings.cloudBrowserSavedLoginsMode).toBe('except');
+			expect(settings.cloudBrowserSavedLoginSites).toEqual(['github.com']);
+		});
+	});
+
 	describe('getAdminSettings env-configured flags', () => {
 		beforeEach(() => {
 			aiService.isProxyEnabled.mockReturnValue(false);
@@ -1817,6 +2310,34 @@ describe('InstanceAiSettingsService', () => {
 
 			globalConfig.instanceAi.vertexServiceAccountJson = '';
 			globalConfig.instanceAi.vertexProjectId = 'from-env';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
+		});
+
+		it('reports google-vertex as env-configured only when project id and service-account credentials are present', async () => {
+			globalConfig.instanceAi.model = 'google-vertex/gemini-3-flash-preview';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
+
+			// Leftover generic API key or model URL must not mark incomplete Vertex credentials ready.
+			globalConfig.instanceAi.modelApiKey = 'stale-key';
+			globalConfig.instanceAi.modelUrl = 'https://stale.example.com/v1';
+			const incompleteWithLeftovers = await service.getAdminSettings();
+			expect(incompleteWithLeftovers.modelEnvConfigured).toBe(false);
+			expect(incompleteWithLeftovers.envManaged.model.provider).toBe(false);
+			globalConfig.instanceAi.modelApiKey = '';
+			globalConfig.instanceAi.modelUrl = '';
+
+			globalConfig.instanceAi.vertexProjectId = 'from-env';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
+
+			globalConfig.instanceAi.vertexServiceAccountJson =
+				'{"client_email":"svc@example.com","private_key":"k"}';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
+
+			globalConfig.instanceAi.vertexProjectId = '';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
+
+			globalConfig.instanceAi.vertexServiceAccountJson =
+				'{"project_id":"from-json","client_email":"svc@example.com","private_key":"k"}';
 			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
 		});
 
@@ -1929,14 +2450,48 @@ describe('InstanceAiSettingsService', () => {
 			['openai/original', 'replacement', 'openai/replacement'],
 			['original', 'replacement', 'custom/replacement'],
 			[
-				{ id: 'anthropic/original', url: '', apiKey: 'key' },
+				{ kind: 'endpoint', id: 'anthropic/original', url: '', apiKey: 'key' },
 				'replacement',
-				{ id: 'anthropic/replacement', url: '', apiKey: 'key' },
+				{ kind: 'endpoint', id: 'anthropic/replacement', url: '', apiKey: 'key' },
 			],
 			[
-				{ id: 'original', url: '', apiKey: 'key' },
+				{ kind: 'endpoint', id: 'original', url: '', apiKey: 'key' },
 				'replacement',
-				{ id: 'custom/replacement', url: '', apiKey: 'key' },
+				{ kind: 'endpoint', id: 'custom/replacement', url: '', apiKey: 'key' },
+			],
+			[
+				{
+					kind: 'vertex-anthropic',
+					id: 'google-vertex-anthropic/original',
+					project: 'acme',
+					location: 'us-east5',
+				},
+				'replacement',
+				{
+					kind: 'vertex-anthropic',
+					id: 'google-vertex-anthropic/replacement',
+					project: 'acme',
+					location: 'us-east5',
+				},
+			],
+			[
+				{
+					kind: 'google-vertex',
+					id: 'google-vertex/original',
+					project: 'acme',
+					location: 'global',
+					clientEmail: 'svc@acme.iam.gserviceaccount.com',
+					privateKey: 'private-key',
+				},
+				'replacement',
+				{
+					kind: 'google-vertex',
+					id: 'google-vertex/replacement',
+					project: 'acme',
+					location: 'global',
+					clientEmail: 'svc@acme.iam.gserviceaccount.com',
+					privateKey: 'private-key',
+				},
 			],
 		] as const)(
 			'replaces the selected model while keeping its provider',
@@ -1971,7 +2526,7 @@ describe('InstanceAiSettingsService', () => {
 					{ type: 'openAiApi', data: { apiKey: 'key' } },
 					'gpt-5.4',
 				),
-			).toEqual({ id: 'openai/gpt-5.4', url: '', apiKey: 'key' });
+			).toEqual({ kind: 'endpoint', id: 'openai/gpt-5.4', url: '', apiKey: 'key' });
 
 			expect(() =>
 				service.buildModelConfigForConnection(
@@ -1993,6 +2548,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'endpoint',
 				id: 'openai/gpt-4',
 				url: 'https://model.example.com/v1',
 				apiKey: 'model-key',
@@ -2000,6 +2556,7 @@ describe('InstanceAiSettingsService', () => {
 
 			globalConfig.instanceAi.modelUrl = '';
 			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'endpoint',
 				id: 'openai/gpt-4',
 				url: '',
 				apiKey: 'model-key',
@@ -2022,6 +2579,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'vertex-anthropic',
 				id: 'google-vertex-anthropic/claude-opus-4-8',
 				project: 'instance-ai-494613',
 				location: 'global',
@@ -2043,6 +2601,7 @@ describe('InstanceAiSettingsService', () => {
 			});
 
 			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'vertex-anthropic',
 				id: 'google-vertex-anthropic/claude-opus-4-8',
 				project: 'from-json',
 				location: 'global',
@@ -2067,6 +2626,89 @@ describe('InstanceAiSettingsService', () => {
 			await expect(service.resolveModelConfig(mock<User>())).resolves.toMatchObject({
 				location: 'us-east5',
 			});
+		});
+
+		it('builds google-vertex configs from Vertex environment variables', async () => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'google-vertex/gemini-3-flash-preview');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'google-vertex/gemini-3-flash-preview',
+				modelUrl: '',
+				modelApiKey: '',
+				vertexProjectId: 'instance-ai-494613',
+				vertexLocation: 'global',
+				vertexServiceAccountJson: '{"client_email":"svc@example.com","private_key":"k"}',
+			});
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'google-vertex',
+				id: 'google-vertex/gemini-3-flash-preview',
+				project: 'instance-ai-494613',
+				location: 'global',
+				clientEmail: 'svc@example.com',
+				privateKey: 'k',
+			});
+		});
+
+		it('derives the google-vertex project from service-account JSON when env project is unset', async () => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'google-vertex/claude-opus-5-5');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'google-vertex/claude-opus-5-5',
+				modelUrl: '',
+				modelApiKey: '',
+				vertexProjectId: '',
+				vertexLocation: '',
+				vertexServiceAccountJson:
+					'{"project_id":"from-json","client_email":"svc@example.com","private_key":"k"}',
+			});
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'google-vertex',
+				id: 'google-vertex/claude-opus-5-5',
+				project: 'from-json',
+				location: 'global',
+				clientEmail: 'svc@example.com',
+				privateKey: 'k',
+			});
+		});
+
+		it('logs a warning when google-vertex service-account JSON cannot be parsed', async () => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'google-vertex/gemini-3-flash-preview');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'google-vertex/gemini-3-flash-preview',
+				modelUrl: '',
+				modelApiKey: '',
+				vertexProjectId: 'instance-ai-494613',
+				vertexLocation: 'global',
+				vertexServiceAccountJson: '{"client_email":"svc@example.com","private_key":"line1\nline2"}',
+			});
+
+			await service.resolveModelConfig(mock<User>());
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.stringContaining('N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON'),
+			);
+		});
+
+		it('logs a warning when google-vertex service-account JSON is missing required fields', async () => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'google-vertex/gemini-3-flash-preview');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'google-vertex/gemini-3-flash-preview',
+				modelUrl: '',
+				modelApiKey: '',
+				vertexProjectId: 'instance-ai-494613',
+				vertexLocation: 'global',
+				vertexServiceAccountJson: '{"project_id":"instance-ai-494613"}',
+			});
+
+			await service.resolveModelConfig(mock<User>());
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.stringContaining('missing client_email or private_key'),
+			);
 		});
 	});
 
@@ -2439,58 +3081,6 @@ describe('InstanceAiSettingsService', () => {
 		});
 	});
 
-	describe('updateUserPreferences', () => {
-		const user = mock<User>({ id: 'user-1' });
-
-		it('should reject env-managed preference fields on self-hosted', async () => {
-			aiService.isProxyEnabled.mockReturnValue(false);
-
-			await expect(service.updateUserPreferences(user, { credentialId: 'cred-1' })).rejects.toThrow(
-				UnprocessableRequestError,
-			);
-			await expect(service.updateUserPreferences(user, { modelName: 'gpt-4' })).rejects.toThrow(
-				UnprocessableRequestError,
-			);
-		});
-
-		it('should include offending field names in the error message', async () => {
-			aiService.isProxyEnabled.mockReturnValue(false);
-
-			await expect(
-				service.updateUserPreferences(user, {
-					credentialId: 'cred-1',
-					modelName: 'gpt-4',
-				}),
-			).rejects.toThrow(/credentialId.*modelName|modelName.*credentialId/);
-		});
-
-		it('should allow localGatewayDisabled', async () => {
-			aiService.isProxyEnabled.mockReturnValue(false);
-
-			await expect(
-				service.updateUserPreferences(user, { localGatewayDisabled: true }),
-			).resolves.toBeDefined();
-
-			expect(userService.updateSettings).toHaveBeenCalledWith('user-1', {
-				instanceAi: { localGatewayDisabled: true },
-			});
-		});
-
-		it('should merge new preference fields with existing instanceAi settings on update', async () => {
-			aiService.isProxyEnabled.mockReturnValue(false);
-			const existingUser = mock<User>({
-				id: 'user-2',
-				settings: { instanceAi: { credentialId: 'cred-old', modelName: 'gpt-3.5' } },
-			});
-
-			await service.updateUserPreferences(existingUser, { localGatewayDisabled: true });
-
-			expect(userService.updateSettings).toHaveBeenCalledWith('user-2', {
-				instanceAi: { credentialId: 'cred-old', modelName: 'gpt-3.5', localGatewayDisabled: true },
-			});
-		});
-	});
-
 	describe('cloud-managed fields', () => {
 		beforeEach(() => {
 			globalConfig.deployment.type = 'cloud';
@@ -2550,38 +3140,12 @@ describe('InstanceAiSettingsService', () => {
 				).resolves.toBeDefined();
 			});
 
-			it('should allow localGatewayDisabled on cloud', async () => {
+			it('should allow browserUseEnabled on cloud', async () => {
 				settingsRepository.upsert.mockResolvedValue(undefined as never);
 
 				await expect(
-					service.updateAdminSettings({ localGatewayDisabled: true }),
+					service.updateAdminSettings({ browserUseEnabled: false }),
 				).resolves.toBeDefined();
-			});
-		});
-
-		describe('updateUserPreferences', () => {
-			const user = mock<User>({ id: 'user-1' });
-
-			it('should reject credentialId on cloud', async () => {
-				await expect(
-					service.updateUserPreferences(user, { credentialId: 'cred-1' }),
-				).rejects.toThrow(UnprocessableRequestError);
-			});
-
-			it('should reject modelName on cloud', async () => {
-				await expect(service.updateUserPreferences(user, { modelName: 'gpt-4' })).rejects.toThrow(
-					UnprocessableRequestError,
-				);
-			});
-
-			it('should allow localGatewayDisabled on cloud', async () => {
-				await expect(
-					service.updateUserPreferences(user, { localGatewayDisabled: true }),
-				).resolves.toBeDefined();
-
-				expect(userService.updateSettings).toHaveBeenCalledWith('user-1', {
-					instanceAi: { localGatewayDisabled: true },
-				});
 			});
 		});
 	});

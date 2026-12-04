@@ -1,10 +1,24 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue';
+import {
+	computed,
+	inject,
+	nextTick,
+	onBeforeUnmount,
+	onMounted,
+	onUpdated,
+	ref,
+	useId,
+	watch,
+} from 'vue';
 import { computedAsync, useDebounceFn, useElementSize } from '@vueuse/core';
 
 import get from 'lodash/get';
 import truncate from 'lodash/truncate';
-import { CompactParameterHintsKey, ParameterSelectV2Key } from '@/app/constants/injectionKeys';
+import {
+	CompactParameterHintsKey,
+	ParameterInputModalContextKey,
+	ParameterSelectV2Key,
+} from '@/app/constants/injectionKeys';
 
 import type { INodeUpdatePropertiesInformation, IUpdateInformation, InputSize } from '@/Interface';
 import type {
@@ -49,6 +63,7 @@ import {
 	formatAsExpression,
 	getParameterTypeOption,
 	isResourceLocatorParameterType,
+	isObjectInPlainParameter,
 	isValidParameterOption,
 	parseFromExpression,
 	shouldSkipParamValidation,
@@ -57,8 +72,6 @@ import { hasExpressionMapping, isValueExpression } from '@/app/utils/nodeTypesUt
 import { useParameterInputContribution } from '@/features/ndv/parameters/composables/useParameterInputContribution';
 
 import {
-	AI_TRANSFORM_NODE_TYPE,
-	APP_MODALS_ELEMENT_ID,
 	CORE_NODES_CATEGORY,
 	CUSTOM_API_CALL_KEY,
 	DEBOUNCE_TIME,
@@ -80,11 +93,11 @@ import { htmlEditorEventBus } from '@/app/event-bus';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { injectNDVStoreIfProvided } from '@/features/ndv/shared/ndv.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createEventBus } from '@n8n/utils/event-bus';
+import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { captureMessage } from '@sentry/vue';
 import { isCredentialOnlyNodeType } from '@/app/utils/credentialOnlyNodes';
 import {
@@ -103,18 +116,19 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { getParameterDisplayableOptions } from '@/app/utils/nodes/nodeTransforms';
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
 
-import { ElColorPicker, ElDatePicker, ElDialog, ElSwitch } from 'element-plus';
+import { ElColorPicker, ElDatePicker } from 'element-plus';
 import {
+	N8nDialog,
+	N8nDialogBody,
 	N8nIcon,
 	N8nIconPicker,
 	N8nInput,
 	N8nInputNumber,
-	N8nOption,
-	N8nSelect,
 	N8nSelect2,
 	N8nSwitch,
 	type SelectValue,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useCollectionOverhaul } from '@/app/composables/useCollectionOverhaul';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import {
@@ -189,7 +203,6 @@ const credentialsStore = useCredentialsStore();
 const ndvStore = injectNDVStoreIfProvided();
 const workflowsListStore = useWorkflowsListStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
-const settingsStore = useSettingsStore();
 const aiGateway = useAiGateway();
 const nodeTypesStore = useNodeTypesStore();
 const uiStore = useUIStore();
@@ -201,6 +214,8 @@ const { isEnabled: isCollectionOverhaulEnabled } = useCollectionOverhaul();
 
 const expressionLocalResolveCtx = inject(ExpressionLocalResolveContextSymbol, undefined);
 const onToolConfigCredentialSelected = inject(ToolConfigCredentialSelectedKey, undefined);
+const parameterModalContext = inject(ParameterInputModalContextKey, undefined);
+const parameterEditorId = useId();
 
 const inputField = ref<InstanceType<typeof N8nInput | typeof N8nSelect> | HTMLElement>();
 const wrapper = ref<HTMLDivElement>();
@@ -212,6 +227,14 @@ const remoteParameterOptions = ref<INodePropertyOptions[]>([]);
 const remoteParameterOptionsLoading = ref(false);
 const remoteParameterOptionsLoadingIssues = ref<string | null>(null);
 const textEditDialogVisible = ref(false);
+watch(
+	() =>
+		codeEditDialogVisible.value || expressionEditDialogVisible.value || textEditDialogVisible.value,
+	(open) => {
+		if (open) parameterModalContext?.openDialogs.value.add(parameterEditorId);
+		else parameterModalContext?.openDialogs.value.delete(parameterEditorId);
+	},
+);
 const editDialogClosing = ref(false);
 const tempValue = ref('');
 const jsonValidationError = ref<string | null>(null);
@@ -373,6 +396,28 @@ const parameterOptions = computed(() => {
 	);
 });
 
+// Search text typed into an options dropdown. The search matches the label or
+// the value, so a model shown by its product name is still found by its id.
+const optionsSearch = ref('');
+
+const searchedParameterOptions = computed(() => {
+	const search = optionsSearch.value.trim().toLocaleLowerCase();
+	if (!search) return parameterOptions.value;
+	return parameterOptions.value.filter(
+		(option) =>
+			getOptionsOptionDisplayName(option).toLocaleLowerCase().includes(search) ||
+			String(option.value).toLocaleLowerCase().includes(search),
+	);
+});
+
+function onOptionsSearch(search = '') {
+	optionsSearch.value = search;
+}
+
+function onOptionsVisibleChange(visible: boolean) {
+	if (!visible) optionsSearch.value = '';
+}
+
 const modelValueString = computed<string>(() => {
 	const value = props.modelValue;
 	// For json type parameters, stringify objects to prevent [object object] display
@@ -486,14 +531,15 @@ const displayValue = computed(() => {
 	}
 
 	let returnValue;
-	if (!isModelValueExpression.value) {
-		returnValue = isResourceLocatorParameter.value
-			? isResourceLocatorValue(props.modelValue)
-				? props.modelValue.value
-				: ''
-			: props.modelValue;
-	} else {
+	if (isModelValueExpression.value) {
 		returnValue = props.expressionEvaluated;
+	} else if (isResourceLocatorParameter.value) {
+		returnValue = isResourceLocatorValue(props.modelValue) ? props.modelValue.value : '';
+	} else if (isObjectInPlainParameter(props.parameter, props.modelValue)) {
+		// Saved workflows can still hold a value carried over from a same-named parameter
+		returnValue = JSON.stringify(props.modelValue);
+	} else {
+		returnValue = props.modelValue;
 	}
 
 	if (props.parameter.type === 'credentialsSelect' && typeof props.modelValue === 'string') {
@@ -634,7 +680,10 @@ const getIssues = computed<string[]>(() => {
 		nodeTypesStore.getNodeType(node.value.type, node.value.typeVersion),
 	);
 
-	if (props.parameter.type === 'credentialsSelect' && displayValue.value === '') {
+	if (isObjectInPlainParameter(props.parameter, props.modelValue)) {
+		issues.parameters = issues.parameters ?? {};
+		issues.parameters[props.parameter.name] = [i18n.baseText('parameterInput.valueTypeMismatch')];
+	} else if (props.parameter.type === 'credentialsSelect' && displayValue.value === '') {
 		issues.parameters = issues.parameters ?? {};
 
 		const issue = i18n.baseText('parameterInput.selectACredentialTypeFromTheDropdown');
@@ -824,8 +873,6 @@ const showDragnDropTip = computed(
 		!props.isForCredential,
 );
 
-const shouldCaptureForPosthog = computed(() => node.value?.type === AI_TRANSFORM_NODE_TYPE);
-
 const isMapperAvailable = computed(
 	() =>
 		!props.parameter.isNodeSetting &&
@@ -991,7 +1038,10 @@ function select2OptionDescription(value: SelectValue): string | undefined {
 }
 
 async function loadRemoteParameterOptions() {
+	// A read-only view shows the stored value; it has no use for live options
+	// and may not be allowed to load them with the node's credential.
 	if (
+		props.isReadOnly ||
 		!node.value ||
 		!hasRemoteMethod.value ||
 		remoteParameterOptionsLoading.value ||
@@ -1032,11 +1082,7 @@ async function loadRemoteParameterOptions() {
 
 		remoteParameterOptions.value = remoteParameterOptions.value.concat(options);
 	} catch (error: unknown) {
-		if (error instanceof Error) {
-			remoteParameterOptionsLoadingIssues.value = error.message;
-		} else {
-			remoteParameterOptionsLoadingIssues.value = String(error);
-		}
+		remoteParameterOptionsLoadingIssues.value = getErrorMessage(error);
 	}
 
 	remoteParameterOptionsLoading.value = false;
@@ -1050,6 +1096,10 @@ function closeCodeEditDialog() {
 	void nextTick().then(() => {
 		editDialogClosing.value = false;
 	});
+}
+
+function onCodeEditDialogOpenUpdate(open: boolean) {
+	if (!open) closeCodeEditDialog();
 }
 
 function closeExpressionEditDialog() {
@@ -1517,6 +1567,7 @@ defineExpose({
 });
 
 onBeforeUnmount(() => {
+	parameterModalContext?.openDialogs.value.delete(parameterEditorId);
 	valueChangedDebounced.flush();
 	onUpdateTextInputDebounced.flush();
 	props.eventBus.off('optionSelected', optionSelected);
@@ -1525,7 +1576,8 @@ onBeforeUnmount(() => {
 watch(
 	() => node.value?.credentials,
 	async (newCredentials, oldCredentials) => {
-		if (!hasRemoteMethod.value || !node.value) return;
+		// Read-only: no options are loaded, so there is nothing to validate the value against.
+		if (!hasRemoteMethod.value || !node.value || props.isReadOnly) return;
 		await loadRemoteParameterOptions();
 		// Credentials changed again while loading — a newer run will validate the fresh results.
 		if (!node.value || node.value.credentials !== newCredentials) return;
@@ -1774,77 +1826,79 @@ onUpdated(async () => {
 					remoteParameterOptionsLoadingIssues !== null
 				"
 			>
-				<ElDialog
-					width="calc(100% - var(--spacing--3xl))"
-					:class="$style.modal"
-					:model-value="codeEditDialogVisible"
-					:append-to="`#${APP_MODALS_ELEMENT_ID}`"
-					:title="`${i18n.baseText('codeEdit.edit')} ${i18n
+				<N8nDialog
+					:open="codeEditDialogVisible"
+					size="cover"
+					:stacked="parameterModalContext !== undefined"
+					:header="`${i18n.baseText('codeEdit.edit')} ${i18n
 						.nodeText(ndvStore?.activeNode?.type)
 						.inputLabelDisplayName(parameter, path)}`"
-					:before-close="closeCodeEditDialog"
-					data-test-id="code-editor-fullscreen"
+					@update:open="onCodeEditDialogOpenUpdate"
 				>
-					<div class="ignore-key-press-canvas code-edit-dialog">
-						<CodeNodeEditor
-							v-if="editorType === 'codeNodeEditor' && codeEditDialogVisible"
-							:id="parameterId"
-							:mode="codeEditorMode"
-							:model-value="modelValueString"
-							:default-value="parameter.default"
-							:language="editorLanguage"
-							:is-read-only="isReadOnly"
-							fill-parent
-							@update:model-value="valueChangedDebounced"
-						/>
-						<HtmlEditor
-							v-else-if="editorType === 'htmlEditor' && codeEditDialogVisible"
-							:model-value="modelValueString"
-							:is-read-only="isReadOnly"
-							:rows="editorRows"
-							:disable-expression-coloring="!isHtmlNode"
-							:disable-expression-completions="!isHtmlNode"
-							fullscreen
-							@update:model-value="valueChangedDebounced"
-						/>
-						<CssEditor
-							v-else-if="editorType === 'cssEditor' && codeEditDialogVisible"
-							:model-value="modelValueString"
-							:is-read-only="isReadOnly"
-							:rows="editorRows"
-							fullscreen
-							@update:model-value="valueChangedDebounced"
-						/>
-						<SqlEditor
-							v-else-if="editorType === 'sqlEditor' && codeEditDialogVisible"
-							:model-value="modelValueString"
-							:dialect="getTypeOption('sqlDialect')"
-							:is-read-only="isReadOnly"
-							:rows="editorRows"
-							fullscreen
-							@update:model-value="valueChangedDebounced"
-						/>
-						<JsEditor
-							v-else-if="editorType === 'jsEditor' && codeEditDialogVisible"
-							:model-value="modelValueString"
-							:is-read-only="isReadOnly"
-							:rows="editorRows"
-							:posthog-capture="shouldCaptureForPosthog"
-							fill-parent
-							@update:model-value="valueChangedDebounced"
-						/>
+					<N8nDialogBody>
+						<div
+							class="ignore-key-press-canvas code-edit-dialog"
+							data-test-id="code-editor-fullscreen"
+						>
+							<CodeNodeEditor
+								v-if="editorType === 'codeNodeEditor' && codeEditDialogVisible"
+								:id="parameterId"
+								:mode="codeEditorMode"
+								:model-value="modelValueString"
+								:default-value="parameter.default"
+								:language="editorLanguage"
+								:is-read-only="isReadOnly"
+								fill-parent
+								@update:model-value="valueChangedDebounced"
+							/>
+							<HtmlEditor
+								v-else-if="editorType === 'htmlEditor' && codeEditDialogVisible"
+								:model-value="modelValueString"
+								:is-read-only="isReadOnly"
+								:rows="editorRows"
+								:disable-expression-coloring="!isHtmlNode"
+								:disable-expression-completions="!isHtmlNode"
+								fullscreen
+								@update:model-value="valueChangedDebounced"
+							/>
+							<CssEditor
+								v-else-if="editorType === 'cssEditor' && codeEditDialogVisible"
+								:model-value="modelValueString"
+								:is-read-only="isReadOnly"
+								:rows="editorRows"
+								fullscreen
+								@update:model-value="valueChangedDebounced"
+							/>
+							<SqlEditor
+								v-else-if="editorType === 'sqlEditor' && codeEditDialogVisible"
+								:model-value="modelValueString"
+								:dialect="getTypeOption('sqlDialect')"
+								:is-read-only="isReadOnly"
+								:rows="editorRows"
+								fullscreen
+								@update:model-value="valueChangedDebounced"
+							/>
+							<JsEditor
+								v-else-if="editorType === 'jsEditor' && codeEditDialogVisible"
+								:model-value="modelValueString"
+								:is-read-only="isReadOnly"
+								:rows="editorRows"
+								fill-parent
+								@update:model-value="valueChangedDebounced"
+							/>
 
-						<JsonEditor
-							v-else-if="parameter.type === 'json' && codeEditDialogVisible"
-							:model-value="isCustomAuthJsonField ? credentialJsonEditorValue : modelValueString"
-							:is-read-only="isReadOnly"
-							:rows="editorRows"
-							fullscreen
-							fill-parent
-							@update:model-value="valueChangedDebounced"
-						/>
-					</div>
-				</ElDialog>
+							<JsonEditor
+								v-else-if="parameter.type === 'json' && codeEditDialogVisible"
+								:model-value="isCustomAuthJsonField ? credentialJsonEditorValue : modelValueString"
+								:is-read-only="isReadOnly"
+								:rows="editorRows"
+								fullscreen
+								fill-parent
+								@update:model-value="valueChangedDebounced"
+							/>
+						</div>
+					</N8nDialogBody>
+				</N8nDialog>
 
 				<TextEdit
 					:dialog-visible="textEditDialogVisible"
@@ -1865,7 +1919,6 @@ onUpdated(async () => {
 					:language="editorLanguage"
 					:is-read-only="isReadOnly || editorIsReadOnly"
 					:rows="editorRows"
-					:ai-button-enabled="settingsStore.isCloudDeployment"
 					@update:model-value="valueChangedDebounced"
 				>
 					<template #suffix>
@@ -1958,7 +2011,6 @@ onUpdated(async () => {
 					:model-value="modelValueString"
 					:is-read-only="isReadOnly || editorIsReadOnly"
 					:rows="editorRows"
-					:posthog-capture="shouldCaptureForPosthog"
 					@update:model-value="valueChangedDebounced"
 				>
 					<template #suffix>
@@ -2189,6 +2241,7 @@ onUpdated(async () => {
 				ref="inputField"
 				:size="inputSize"
 				filterable
+				:filter-method="onOptionsSearch"
 				:model-value="displayValue"
 				:placeholder="
 					parameter.placeholder ? getPlaceholder() : i18n.baseText('parameterInput.select')
@@ -2200,9 +2253,10 @@ onUpdated(async () => {
 				@keydown.stop
 				@focus="setFocus"
 				@blur="onBlur"
+				@visible-change="onOptionsVisibleChange"
 			>
 				<N8nOption
-					v-for="option in parameterOptions"
+					v-for="option in searchedParameterOptions"
 					:key="option.value.toString()"
 					:value="option.value"
 					:disabled="isOptionDisabled(option)"
@@ -2318,13 +2372,13 @@ onUpdated(async () => {
 				@update:model-value="valueChanged"
 			/>
 
-			<ElSwitch
+			<N8nSwitch
 				v-else-if="parameter.type === 'boolean'"
 				ref="inputField"
 				:class="{ 'switch-input': true, 'ph-no-capture': shouldRedactValue }"
-				active-color="#13ce66"
-				:model-value="displayValue"
+				:model-value="Boolean(displayValue)"
 				:disabled="isReadOnly"
+				size="small"
 				@update:model-value="valueChanged"
 			/>
 			<div v-if="!isReadOnly && showDragnDropTip" :class="$style.tip">
@@ -2381,6 +2435,7 @@ onUpdated(async () => {
 .parameter-input {
 	display: inline-block;
 	position: relative;
+	min-width: 0;
 
 	:deep(.color-input) {
 		display: flex;
@@ -2565,24 +2620,6 @@ onUpdated(async () => {
 </style>
 
 <style lang="css" module>
-.modal {
-	--dialog--close--spacing--top: var(--spacing--md);
-	display: flex;
-	flex-direction: column;
-	overflow: clip;
-	height: calc(100% - var(--spacing--4xl));
-	margin-bottom: 0;
-
-	:global(.el-dialog__header) {
-		padding-bottom: 0;
-	}
-
-	:global(.el-dialog__body) {
-		height: calc(100% - var(--spacing--3xl));
-		padding: var(--spacing--sm);
-	}
-}
-
 .tipVisible {
 	--input--radius--bottom-left: 0;
 	--input--radius--bottom-right: 0;

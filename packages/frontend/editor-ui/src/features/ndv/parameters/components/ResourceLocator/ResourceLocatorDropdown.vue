@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useDebounce } from '@n8n/composables/useDebounce';
 import type { IResourceLocatorResultExpanded } from '@/Interface';
-import { N8nBadge, N8nIcon, N8nInput, N8nLoading, N8nPopover, N8nText } from '@n8n/design-system';
+import { N8nBadge, N8nIcon, N8nInput, N8nPopover, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createEventBus } from '@n8n/utils/event-bus';
@@ -544,7 +545,7 @@ watch(
 }
 
 .addResourceText {
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 }
 
 .addResourceIcon {
@@ -555,7 +556,7 @@ watch(
 
 .tipText {
 	color: var(--color--text--shade-1);
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 	white-space: nowrap;
 	align-self: flex-start;
 }

@@ -8,6 +8,7 @@ type NewAccessToken = {
 	token: string;
 	clientId: string;
 	userId: string;
+	resource: string;
 };
 
 @Service()
@@ -18,5 +19,16 @@ export class AccessTokenRepository extends BaseRepository<AccessToken> {
 
 	async insertToken(token: NewAccessToken, ctx: OperationContext): Promise<void> {
 		await this.managerFor(ctx).insert(AccessToken, token);
+	}
+
+	/** Deletes the access tokens of all users for one resource. Returns the rows affected. */
+	async deleteByResource(resource: string, ctx: OperationContext): Promise<number> {
+		const result = await this.managerFor(ctx).delete(AccessToken, { resource });
+		return result.affected ?? 0;
+	}
+
+	/** A token is active while its row exists; revocation deletes the row. */
+	async isActive(token: string): Promise<boolean> {
+		return await this.existsBy({ token });
 	}
 }

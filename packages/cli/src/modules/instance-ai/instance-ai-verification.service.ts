@@ -8,6 +8,7 @@ import type {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
+import { TelemetryProxy } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -16,8 +17,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
 
-import { Telemetry } from '@/telemetry';
-import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
+import { createAiProxyFetch, createWebSearchFetch } from '@/utils/ai-proxy-fetch';
 
 import { InstanceAiModelService } from './instance-ai-model.service';
 import { InstanceAiSettingsService } from './instance-ai-settings.service';
@@ -25,12 +25,6 @@ import { InstanceAiSettingsService } from './instance-ai-settings.service';
 const VERIFICATION_TIMEOUT_MS = 30_000;
 
 const MAX_ERROR_MESSAGE_LENGTH = 512;
-
-/**
- * The probe only needs the call to succeed, not its text, but OpenAI's
- * Responses API rejects `max_output_tokens` below 16.
- */
-const VERIFICATION_MAX_OUTPUT_TOKENS = 16;
 
 /**
  * Providers can echo credentials back in error messages. Scrub known secret
@@ -109,7 +103,7 @@ export class InstanceAiVerificationService {
 		private readonly settingsService: InstanceAiSettingsService,
 		private readonly modelService: InstanceAiModelService,
 		private readonly outboundHttp: OutboundHttp,
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
 	) {}
 
 	async verifyModel(
@@ -138,8 +132,8 @@ export class InstanceAiVerificationService {
 			const startedAt = performance.now();
 			await generateText({
 				model: createModel(modelConfig, createAiProxyFetch(this.outboundHttp)),
+				// No output limit: on /chat/completions it becomes `max_tokens`, which GPT-5 models refuse.
 				prompt: 'Reply with OK.',
-				maxOutputTokens: VERIFICATION_MAX_OUTPUT_TOKENS,
 				abortSignal: AbortSignal.timeout(VERIFICATION_TIMEOUT_MS),
 			});
 			return { ok: true, latencyMs: Math.round(performance.now() - startedAt) };
@@ -230,10 +224,11 @@ export class InstanceAiVerificationService {
 				maxResults: 10,
 				abortSignal: AbortSignal.timeout(VERIFICATION_TIMEOUT_MS),
 			};
+			const searchFetch = createWebSearchFetch(this.outboundHttp);
 			const result = braveApiKey
-				? await braveSearch(braveApiKey, 'n8n workflow automation', options)
+				? await braveSearch(braveApiKey, 'n8n workflow automation', options, searchFetch)
 				: searxngUrl
-					? await searxngSearch(searxngUrl, 'n8n workflow automation', options)
+					? await searxngSearch(searxngUrl, 'n8n workflow automation', options, searchFetch)
 					: undefined;
 			if (!result) throw new Error('Search provider is not configured');
 			return { ok: true, resultCount: result.results.length };

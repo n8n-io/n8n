@@ -1,5 +1,5 @@
-// oxlint-disable-next-line typescript/no-deprecated
-export { ApplicationError } from './application.error';
+// Keep this export for community nodes that still import ApplicationError.
+export * from './application.error';
 export { BaseError, type BaseErrorOptions } from './base.error';
 export { IsolateError } from './isolate.error';
 export { OperationalError, type OperationalErrorOptions } from './operational.error';
@@ -22,4 +22,9 @@ export { UnprocessableRequestError } from './response-errors/unprocessable.error
 export { UnsupportedMediaTypeError } from './response-errors/unsupported-media-type.error';
 export { UnexpectedError, type UnexpectedErrorOptions } from './unexpected.error';
 export { UserError, type UserErrorOptions } from './user.error';
+export {
+	WrappedExecutionError,
+	isWrappableError,
+	type WrappableError,
+} from './wrapped-execution.error';
 export type * from './types';

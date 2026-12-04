@@ -4,14 +4,16 @@ import {
 	CreateWorkflowDto,
 	DeactivateWorkflowDto,
 	ExecutionRedactionQueryDtoSchema,
-	ImportWorkflowFromUrlDto,
+	ListCallableSubworkflowsQueryDto,
 	ManualRunDto,
+	TransferPreviewQueryDto,
 	TransferWorkflowBodyDto,
 	UpdateWorkflowDto,
+	type CallableSubworkflowsResponse,
 	type WorkflowPublicationStatus,
+	type WorkflowTransferPreview,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { OutboundHttp, SsrfBlockedIpError } from '@n8n/backend-network';
 import { EventService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -19,7 +21,6 @@ import {
 	ProjectRelationRepository,
 	ProjectRepository,
 	SharedWorkflow,
-	WorkflowEntity,
 	WorkflowRepository,
 } from '@n8n/db';
 import {
@@ -36,25 +37,21 @@ import {
 	RestController,
 } from '@n8n/decorators';
 import { hasGlobalScope, PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
-import { In, type FindOptionsRelations } from '@n8n/typeorm';
-import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { In } from '@n8n/typeorm';
 import express from 'express';
 import { calculateWorkflowChecksum } from 'n8n-workflow';
 
 import { AuthService } from '@/auth/auth.service';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { ExecutionService } from '@/executions/execution.service';
-import { IWorkflowResponse } from '@/interfaces';
 import { License } from '@/license';
 import { listQueryMiddleware } from '@/middlewares';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import * as ResponseHelper from '@/response-helper';
 import { NamingService } from '@/services/naming.service';
-import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 import { UserManagementMailer } from '@/user-management/email';
 import * as utils from '@/utils';
-import { getWorkflowProjectDetailsSafe } from '@/workflows/utils';
 
 import { CollaborationService } from '../collaboration/collaboration.service';
 import { WorkflowPublicationStatusService } from './publication/workflow-publication-status.service';
@@ -87,9 +84,7 @@ export class WorkflowsController {
 		private readonly workflowFinderService: WorkflowFinderService,
 		private readonly executionService: ExecutionService,
 		private readonly collaborationService: CollaborationService,
-		private readonly outboundHttp: OutboundHttp,
 		private readonly workflowPublicationStatusService: WorkflowPublicationStatusService,
-		private readonly ownershipService: OwnershipService,
 	) {}
 
 	@Post('/')
@@ -113,9 +108,6 @@ export class WorkflowsController {
 
 		const savedWorkflowWithMetaData =
 			this.enterpriseWorkflowService.addOwnerAndSharings(savedWorkflow);
-		// @ts-expect-error: This is added as part of addOwnerAndSharings but
-		// shouldn't be returned to the frontend
-		delete savedWorkflowWithMetaData.shared;
 
 		const scopes = await this.workflowService.getWorkflowScopes(req.user, savedWorkflow.id);
 
@@ -170,39 +162,6 @@ export class WorkflowsController {
 		return { name };
 	}
 
-	@Get('/from-url')
-	async getFromUrl(
-		req: AuthenticatedRequest,
-		_res: express.Response,
-		@Query query: ImportWorkflowFromUrlDto,
-	) {
-		const projectId = query.projectId;
-		if (
-			!(await this.projectService.getProjectWithScope(req.user, projectId, ['workflow:create']))
-		) {
-			throw new ForbiddenError(
-				"You don't have the permissions to create a workflow in this project.",
-			);
-		}
-
-		const workflowData = await this.fetchWorkflowFromUrl(query.url);
-
-		// Do a very basic check if it is really a n8n-workflow-json
-		if (
-			workflowData?.nodes === undefined ||
-			!Array.isArray(workflowData.nodes) ||
-			workflowData.connections === undefined ||
-			typeof workflowData.connections !== 'object' ||
-			Array.isArray(workflowData.connections)
-		) {
-			throw new BadRequestError(
-				'The data in the file does not seem to be a n8n workflow JSON file!',
-			);
-		}
-
-		return workflowData;
-	}
-
 	@Get('/:workflowId')
 	@ProjectScope('workflow:read')
 	async getWorkflow(req: WorkflowRequest.Get) {
@@ -210,26 +169,15 @@ export class WorkflowsController {
 
 		// oxlint-disable-next-line typescript/no-deprecated
 		if (this.license.isSharingEnabled()) {
-			const relations: FindOptionsRelations<WorkflowEntity> = {
-				shared: {
-					project: {
-						projectRelations: true,
-					},
-				},
-			};
-
-			if (!this.globalConfig.tags.disabled) {
-				relations.tags = true;
-			}
-
 			const workflow = await this.workflowFinderService.findWorkflowForUser(
 				workflowId,
 				req.user,
 				['workflow:read'],
 				{
-					includeTags: !this.globalConfig.tags.disabled,
+					includeTags: true,
 					includeParentFolder: true,
 					includeActiveVersion: true,
+					publishHistory: 'latestActivation',
 				},
 			);
 
@@ -239,13 +187,10 @@ export class WorkflowsController {
 
 			const enterpriseWorkflowService = this.enterpriseWorkflowService;
 
-			const workflowWithMetaData = enterpriseWorkflowService.addOwnerAndSharings(workflow);
+			const workflowWithMetaData =
+				await enterpriseWorkflowService.addOwnerSharingsAndAccountKinds(workflow);
 
 			await enterpriseWorkflowService.addCredentialsToWorkflow(workflowWithMetaData, req.user);
-
-			// @ts-expect-error: This is added as part of addOwnerAndSharings but
-			// shouldn't be returned to the frontend
-			delete workflowWithMetaData.shared;
 
 			const scopes = await this.workflowService.getWorkflowScopes(req.user, workflowId);
 			const checksum = await calculateWorkflowChecksum(workflow);
@@ -260,9 +205,10 @@ export class WorkflowsController {
 			req.user,
 			['workflow:read'],
 			{
-				includeTags: !this.globalConfig.tags.disabled,
+				includeTags: true,
 				includeParentFolder: true,
 				includeActiveVersion: true,
+				publishHistory: 'latestActivation',
 			},
 		);
 
@@ -279,7 +225,9 @@ export class WorkflowsController {
 		const scopes = await this.workflowService.getWorkflowScopes(req.user, workflowId);
 		const checksum = await calculateWorkflowChecksum(workflow);
 
-		return { ...workflow, scopes, checksum };
+		const workflowWithMetaData = this.enterpriseWorkflowService.addOwnerAndSharings(workflow);
+
+		return { ...workflowWithMetaData, scopes, checksum };
 	}
 
 	/**
@@ -307,7 +255,15 @@ export class WorkflowsController {
 
 		await this.collaborationService.validateWriteLock(req.user.id, clientId, workflowId, 'update');
 
-		const { tags, parentFolderId, aiBuilderAssisted, expectedChecksum, autosaved, ...rest } = body;
+		const {
+			tags,
+			parentFolderId,
+			aiBuilderAssisted,
+			expectedChecksum,
+			autosaved,
+			restoredFromVersionId,
+			...rest
+		} = body;
 
 		// Validate timeSavedMode if present
 		if (
@@ -329,6 +285,7 @@ export class WorkflowsController {
 			expectedChecksum,
 			aiBuilderAssisted,
 			autosaved,
+			restoredFromVersionId,
 		});
 
 		const scopes = await this.workflowService.getWorkflowScopes(req.user, workflowId);
@@ -463,6 +420,7 @@ export class WorkflowsController {
 			name,
 			description,
 			expectedChecksum,
+			publishHistory: 'latestActivation',
 		});
 
 		const scopes = await this.workflowService.getWorkflowScopes(req.user, workflowId);
@@ -528,34 +486,16 @@ export class WorkflowsController {
 
 		const n8nAuthCookie = this.authService.getCookieToken(req);
 
-		const result = await this.workflowExecutionService.executeManually(
-			dbWorkflow,
-			body,
-			req.user,
-			req.headers['push-ref'],
+		const result = await this.workflowExecutionService.executeManually({
+			workflowData: dbWorkflow,
+			payload: body,
+			user: req.user,
+			pushRef: req.headers['push-ref'],
 			n8nAuthCookie,
-		);
+		});
 
 		if ('executionId' in result) {
-			const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
-				this.ownershipService,
-				dbWorkflow.id,
-			);
-			this.eventService.emit('workflow-executed', {
-				user: {
-					id: req.user.id,
-					email: req.user.email,
-					firstName: req.user.firstName,
-					lastName: req.user.lastName,
-					role: req.user.role,
-				},
-				workflowId: dbWorkflow.id,
-				workflowName: dbWorkflow.name,
-				executionId: result.executionId,
-				projectId,
-				projectName,
-				source: 'user-manual',
-			});
+			await this.workflowService.emitWorkflowExecuted(req.user, dbWorkflow, result.executionId);
 		}
 
 		return result;
@@ -644,6 +584,21 @@ export class WorkflowsController {
 		});
 	}
 
+	@Get('/:workflowId/transfer-preview')
+	@ProjectScope('workflow:move')
+	async transferPreview(
+		req: AuthenticatedRequest,
+		_res: unknown,
+		@Param('workflowId') workflowId: string,
+		@Query query: TransferPreviewQueryDto,
+	): Promise<WorkflowTransferPreview> {
+		return await this.enterpriseWorkflowService.previewWorkflowTransfer(
+			req.user,
+			workflowId,
+			query.destinationProjectId,
+		);
+	}
+
 	@Put('/:workflowId/transfer')
 	@ProjectScope('workflow:move')
 	async transfer(
@@ -705,6 +660,22 @@ export class WorkflowsController {
 		return await this.workflowPublicationStatusService.getStatus(workflowId);
 	}
 
+	/**
+	 * Lists the workflows that this workflow can call as sub-workflows. Only
+	 * editors of the parent can add a sub-workflow call, so this requires
+	 * `workflow:update` on the parent.
+	 */
+	@Get('/:workflowId/callable-subworkflows')
+	@ProjectScope('workflow:update')
+	async getCallableSubworkflows(
+		req: AuthenticatedRequest,
+		_res: unknown,
+		@Param('workflowId') workflowId: string,
+		@Query query: ListCallableSubworkflowsQueryDto,
+	): Promise<CallableSubworkflowsResponse> {
+		return await this.workflowService.getCallableSubworkflows(req.user, workflowId, query);
+	}
+
 	@Post('/with-node-types')
 	async getWorkflowsWithNodesIncluded(req: AuthenticatedRequest, res: express.Response) {
 		try {
@@ -730,33 +701,5 @@ export class WorkflowsController {
 			ResponseHelper.reportError(error);
 			ResponseHelper.sendErrorResponse(res, error);
 		}
-	}
-
-	private async fetchWorkflowFromUrl(url: string) {
-		// user-supplied URL, so the default safe mode applies
-		const client = this.outboundHttp.requests();
-
-		try {
-			return await client.request<IWorkflowResponse>({ method: 'GET', url });
-		} catch (error) {
-			const blockedError = this.findSsrfBlockedError(error);
-			if (blockedError) throw blockedError;
-			throw new BadRequestError('The URL does not point to valid JSON file!');
-		}
-	}
-
-	/**
-	 * Walk the error cause chain to find a {@link SsrfBlockedIpError} buried
-	 * inside axios/redirect wrappers (AxiosError → RedirectionError → SsrfBlockedIpError).
-	 */
-	private findSsrfBlockedError(error: unknown): SsrfBlockedIpError | undefined {
-		let current = ensureError(error);
-
-		for (let depth = 0; depth < 4 && current; depth++) {
-			if (current instanceof SsrfBlockedIpError) return current;
-			current = ensureError(current.cause);
-		}
-
-		return undefined;
 	}
 }

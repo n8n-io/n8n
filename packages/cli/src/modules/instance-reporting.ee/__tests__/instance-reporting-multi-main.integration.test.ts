@@ -2,7 +2,7 @@ import { createFakeOutboundHttp, type Route } from '@n8n/backend-network/testing
 import type { EventService } from '@n8n/backend-services';
 import { mockLogger, testDb, testModules } from '@n8n/backend-test-utils';
 import { Time } from '@n8n/constants';
-import type { LicenseMetricsRepository } from '@n8n/db';
+import type { AgentExecutionStatisticsRepository, LicenseMetricsRepository } from '@n8n/db';
 import { DataSource, ScheduledJobRepository, ScheduledTaskRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { createScheduler, type Scheduler, type SchedulerPasses } from '@n8n/scheduler';
@@ -11,12 +11,16 @@ import { Tracing, type InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import type { License } from '@/license';
-import { InsightsConfig } from '@/modules/insights/insights.config';
-import type { InsightsService } from '@/modules/insights/insights.service';
+import type { InsightsService } from '@n8n/backend-module-insights';
+import { InsightsConfig } from '@n8n/backend-module-insights/config';
+import { packagedModules } from '@/modules/modules.manifest';
 import { DurableJobProvisioner } from '@/scheduling/durable-job-provisioner';
 import { buildMaterializerTransaction } from '@/scheduling/durable-scheduler';
 import { SystemTaskHandler } from '@/scheduling/system-tasks/system-task-handler';
-import { systemTaskProvisionRequest } from '@/scheduling/system-tasks/system-task-job-registrar';
+import {
+	systemTaskProvisionRequest,
+	durableSystemTask,
+} from '@/scheduling/system-tasks/system-task-job-registrar';
 import { SystemTaskScheduledJobOwner } from '@/scheduling/system-tasks/system-task-scheduled-job-owner';
 import { retryUntil } from '@test-integration/retry-until';
 
@@ -38,7 +42,7 @@ describe('instance reporting across mains', () => {
 	let schedulers: Array<Scheduler & SchedulerPasses> = [];
 
 	beforeAll(async () => {
-		await testModules.loadModules(['insights', 'instance-reporting']);
+		await testModules.loadModules(['insights', 'instance-reporting'], packagedModules);
 		await testDb.init();
 		reports = Container.get(InstanceMonitoringReportRepository);
 		jobs = Container.get(ScheduledJobRepository);
@@ -69,7 +73,11 @@ describe('instance reporting across mains', () => {
 		config.instanceReportingBaseUrl = 'https://receiver.test';
 		const insights = mock<InsightsService>();
 		insights.getDailyExecutionTotals.mockResolvedValue(new Map([[REPORT_DAY, 5]]));
+		insights.getFirstBillableDay.mockResolvedValue(null);
 		const metrics = mock<LicenseMetricsRepository>();
+		const agentStatistics = mock<AgentExecutionStatisticsRepository>();
+		agentStatistics.getDailyAgentExecutions.mockResolvedValue(new Map());
+		agentStatistics.getFirstAgentExecutionDate.mockResolvedValue(null);
 		metrics.getLicenseRenewalMetrics.mockResolvedValue(
 			mock<Awaited<ReturnType<LicenseMetricsRepository['getLicenseRenewalMetrics']>>>({
 				productionRootExecutions: 10,
@@ -88,6 +96,7 @@ describe('instance reporting across mains', () => {
 			mockLogger(),
 			events,
 			outboundHttp,
+			agentStatistics,
 		);
 		const task = new InstanceReportingTask(service);
 		const scheduler = createScheduler({
@@ -118,7 +127,7 @@ describe('instance reporting across mains', () => {
 	async function provision(task: InstanceReportingTask) {
 		await Container.get(DurableJobProvisioner).provision(
 			systemTaskProvisionRequest(
-				task,
+				durableSystemTask(task),
 				Container.get(SystemTaskScheduledJobOwner),
 				'UTC',
 				new Date(),

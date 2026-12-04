@@ -1,4 +1,5 @@
 import type { McpToolDescriptor } from '@n8n/ai-utilities/agent-config';
+import type { BuiltTool } from './tool';
 
 export type { McpToolAnnotations, McpToolDescriptor } from '@n8n/ai-utilities/agent-config';
 
@@ -40,7 +41,7 @@ export interface McpServerConfig {
 	// URL-based transports (exactly one of url or command must be provided)
 	/** Server endpoint URL for SSE or Streamable HTTP transport. */
 	url?: string;
-	/** Transport type for URL-based servers. Defaults to 'sse'. */
+	/** Transport type for URL-based servers. Defaults to Streamable HTTP. Legacy SSE is also supported. */
 	transport?: 'sse' | 'streamableHttp';
 
 	// Stdio transport
@@ -55,6 +56,9 @@ export interface McpServerConfig {
 	/** Optional callback that's invoked after an MCP tool call settles. */
 	onToolCallSettled?: (event: McpToolCallSettledEvent) => void | Promise<void>;
 
+	/** Wrap a gated tool with the host's approval route. Permission rules still select the tools. */
+	wrapApproval?: (tool: BuiltTool) => BuiltTool;
+
 	/** Optional callback invoked when this server fails to connect or initialize. */
 	onConnectionFailed?: (event: McpConnectionFailedEvent) => void | Promise<void>;
 
@@ -64,6 +68,14 @@ export interface McpServerConfig {
 	 * the initialize request (60s); the transport layer has no explicit cap.
 	 */
 	connectionTimeoutMs?: number;
+
+	/**
+	 * Maximum time in milliseconds without a reply to a tool call of this
+	 * server. The SDK restarts this timer each time the server reports progress,
+	 * so a call that reports progress can run longer. When omitted, the MCP SDK
+	 * default applies (60s).
+	 */
+	callTimeoutMs?: number;
 
 	/**
 	 * Require human-in-the-loop approval for tool calls from this server.
@@ -82,10 +94,18 @@ export interface McpServerConfig {
 	configureTools?: (tools: McpToolDescriptor[]) => McpToolConfiguration;
 
 	/**
+	 * Set when `configureTools` never returns `requireApproval`. The agent then
+	 * does not need checkpoint storage for this server just because `configureTools`
+	 * exists. A static `requireApproval` still counts.
+	 */
+	configureToolsNonInterrupting?: boolean;
+
+	/**
 	 * Custom fetch implementation used by URL-based transports (SSE,
 	 * StreamableHTTP).
-	 * Ignored for stdio transport. When omitted, the SDK transports fall back
-	 * to the global `fetch`.
+	 * Ignored for stdio transport. When omitted, a redirect-aware wrapper uses
+	 * the global `fetch`.
+	 * When auth headers are configured, a wrapper scopes them to the starting origin.
 	 */
 	fetch?: typeof fetch;
 

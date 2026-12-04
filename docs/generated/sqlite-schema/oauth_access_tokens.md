@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "oauth_access_tokens" ("token" varchar PRIMARY KEY NOT NULL, "clientId" varchar NOT NULL, "userId" varchar NOT NULL, CONSTRAINT "FK_78b26968132b7e5e45b75876481" FOREIGN KEY ("clientId") REFERENCES "oauth_clients" ("id") ON DELETE CASCADE, CONSTRAINT "FK_7234a36d8e49a1fa85095328845" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE CASCADE)
+CREATE TABLE "oauth_access_tokens" ("token" varchar PRIMARY KEY NOT NULL, "clientId" varchar NOT NULL, "userId" varchar NOT NULL, "resource" VARCHAR, CONSTRAINT "FK_78b26968132b7e5e45b75876481" FOREIGN KEY ("clientId") REFERENCES "oauth_clients" ("id") ON DELETE CASCADE, CONSTRAINT "FK_7234a36d8e49a1fa85095328845" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE CASCADE)
 ```
 
 </details>
@@ -16,6 +16,7 @@ CREATE TABLE "oauth_access_tokens" ("token" varchar PRIMARY KEY NOT NULL, "clien
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | clientId | varchar |  | false |  | [oauth_clients](oauth_clients.md) |  |
+| resource | VARCHAR |  | true |  |  |  |
 | token | varchar |  | false |  |  |  |
 | userId | varchar |  | false |  | [user](user.md) |  |
 
@@ -32,6 +33,7 @@ CREATE TABLE "oauth_access_tokens" ("token" varchar PRIMARY KEY NOT NULL, "clien
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_oauth_access_tokens_resource | CREATE INDEX "IDX_oauth_access_tokens_resource" ON "oauth_access_tokens" ("resource") WHERE "resource" IS NOT NULL |
 | sqlite_autoindex_oauth_access_tokens_1 | PRIMARY KEY (token) |
 
 ## Relations
@@ -44,6 +46,7 @@ erDiagram
 
 "oauth_access_tokens" {
   varchar clientId FK
+  VARCHAR resource
   varchar token PK
   varchar userId FK
 }
@@ -56,6 +59,7 @@ erDiagram
   boolean isFirstParty
   varchar_255_ name
   TEXT redirectUris
+  VARCHAR serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
   datetime_3_ updatedAt
 }
@@ -65,6 +69,7 @@ erDiagram
   varchar_255_ email
   varchar_32_ firstName
   varchar id PK
+  VARCHAR_16_ kind
   date lastActiveAt
   varchar_32_ lastName
   boolean mfaEnabled
@@ -73,6 +78,7 @@ erDiagram
   varchar password
   TEXT personalizationAnswers
   varchar_128_ roleSlug FK
+  INTEGER sessionGeneration
   TEXT settings
   datetime_3_ updatedAt
 }

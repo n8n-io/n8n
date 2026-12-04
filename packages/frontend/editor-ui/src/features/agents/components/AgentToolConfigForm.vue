@@ -1,30 +1,55 @@
 <script setup lang="ts">
-import type { AgentConfigValidationIssue } from '@n8n/api-types';
-import { N8nText } from '@n8n/design-system';
+import type { AgentApprovalRoute, AgentConfigValidationIssue } from '@n8n/api-types';
+import { createReusableTemplate } from '@vueuse/core';
+import { N8nCallout, N8nSettingsRowGroup, N8nTabs, N8nText } from '@n8n/design-system';
+import {
+	RestrictedTypeCallout,
+	useNodeTypeRestriction,
+} from '@n8n/frontend-module-type-availability-policies';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { extractFromAICalls, type INode } from 'n8n-workflow';
-import { computed, ref, watch } from 'vue';
+import {
+	computed,
+	effectScope,
+	onBeforeUnmount,
+	ref,
+	toValue,
+	watch,
+	type MaybeRefOrGetter,
+} from 'vue';
 
 import { HTTP_REQUEST_NODE_TYPE, HTTP_REQUEST_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
-import { useUIStore } from '@/app/stores/ui.store';
-import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
+import type { ToolSettingsTab } from '@/features/shared/toolConfig/NodeToolSettingsContent.vue';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import {
+	listenForCredentialChanges,
+	useCredentialsStore,
+} from '@/features/credentials/credentials.store';
 import {
 	toolRefToNode,
 	updateToolRefFromNode,
 	updateWorkflowToolRef,
 } from '../composables/useAgentToolRefAdapter';
 import { nodeToMcpServer } from '../composables/useMcpServerAdapter';
+import { isRestrictedByInlineTool } from '../utils/validationIssues';
+import { hitlMcpServerKey, hitlToolKey } from '../utils/hitlConfiguration';
 import type {
 	AgentJsonMcpServerConfig,
 	AgentJsonToolRef,
 	CustomToolEntry,
 	WorkflowToolRef,
 } from '../types';
+import AgentApprovalRouteSelect from './AgentApprovalRouteSelect.vue';
+import type { AgentHitlContext } from './agent-hitl.types';
 import AgentToolConfigApprovalSetting from './AgentToolConfigApprovalSetting.vue';
 import AgentToolConfigCustomContent from './AgentToolConfigCustomContent.vue';
 import AgentToolConfigMcpApprovalSetting from './AgentToolConfigMcpApprovalSetting.vue';
 import AgentToolConfigNodeContent from './AgentToolConfigNodeContent.vue';
 import AgentToolConfigWorkflowContent from './AgentToolConfigWorkflowContent.vue';
+import AgentToolGuardrailsSection, {
+	type ToolGuardrailsWiring,
+	type OpenGuardrailRequest,
+} from './AgentToolGuardrailsSection.vue';
 
 interface ToolModalData {
 	toolRef: AgentJsonToolRef;
@@ -32,12 +57,22 @@ interface ToolModalData {
 	existingToolNames?: string[];
 	projectId?: string;
 	agentId?: string;
-	validationIssues?: AgentConfigValidationIssue[];
+	/** A getter keeps the form current when the builder validates again while the modal is open. */
+	validationIssues?: MaybeRefOrGetter<AgentConfigValidationIssue[]>;
 	/** Inline agents pass false because approval needs suspend and resume. */
 	supportsToolApproval?: boolean;
+	approvalContext?: AgentHitlContext;
 	onConfirm: (updatedRef: AgentJsonToolRef) => void;
 	onRemove?: () => void;
 	kind?: 'tool';
+	initialTab?: ToolConfigTab;
+	draftToolRef?: AgentJsonToolRef;
+	/**
+	 * Tool-guardrails wiring. Present only on hosts whose agent supports
+	 * guardrails, and only for existing node/workflow tools; commits are
+	 * agent-level and immediate, independent of this form's Save.
+	 */
+	guardrails?: ToolGuardrailsWiring;
 }
 
 interface McpServerModalData {
@@ -49,11 +84,13 @@ interface McpServerModalData {
 	agentId?: string;
 	/** Inline agents pass false because approval needs suspend and resume. */
 	supportsToolApproval?: boolean;
+	approvalContext?: AgentHitlContext;
 	onConfirm: (updatedServer: AgentJsonMcpServerConfig) => void;
 	onRemove?: () => void;
 }
 
 export type AgentToolConfigModalData = ToolModalData | McpServerModalData;
+export type ToolConfigTab = ToolSettingsTab | 'guardrails';
 
 const props = defineProps<{
 	data: AgentToolConfigModalData;
@@ -61,18 +98,17 @@ const props = defineProps<{
 
 const emit = defineEmits<{
 	'update:title': [title: string];
-	'update:credentialModalOpen': [open: boolean];
+	'credential-deleted': [];
+	'update:restricted': [restricted: boolean];
+	/** A guardrail edit/create that replaces the modal this form lives in. */
+	'open-guardrail': [request: OpenGuardrailRequest];
 }>();
 
 const i18n = useI18n();
-const uiStore = useUIStore();
+const credentialsStore = useCredentialsStore();
+const nodeTypesStore = useNodeTypesStore();
 const httpRequestUrlErrorKey =
 	'agents.builder.validation.issue.httpRequestUrlFromAi' as BaseTextKey;
-
-const credentialModalOpen = computed(
-	() => uiStore.modalsById[CREDENTIAL_EDIT_MODAL_KEY]?.open === true,
-);
-watch(credentialModalOpen, (open) => emit('update:credentialModalOpen', open), { immediate: true });
 
 function isMcpServerModalData(data: AgentToolConfigModalData): data is McpServerModalData {
 	return data.kind === 'mcpServer';
@@ -90,16 +126,43 @@ function containsFromAiCall(value: unknown): boolean {
 const isMcpTool = computed(() => isMcpServerModalData(props.data));
 const mcpModalData = computed(() => (isMcpServerModalData(props.data) ? props.data : null));
 const toolModalData = computed(() => (isMcpServerModalData(props.data) ? null : props.data));
+const initialToolRef = computed(
+	() => toolModalData.value?.draftToolRef ?? toolModalData.value?.toolRef,
+);
+const toolValidationIssues = computed(() => toValue(toolModalData.value?.validationIssues) ?? []);
 const isWorkflowTool = computed(() => toolModalData.value?.toolRef.type === 'workflow');
 const isCustomTool = computed(() => toolModalData.value?.toolRef.type === 'custom');
+
+/**
+ * The Guardrails section shows for an existing node or workflow tool whose
+ * host wired guardrails in. New tools, MCP servers, custom tools, and inline
+ * agents have none: refs cannot target them yet, or the host carries no
+ * agent-level config to commit to.
+ */
+const guardrailsSection = computed(() => {
+	const data = toolModalData.value;
+	if (!data?.guardrails || !data.onRemove) return null;
+	if (data.toolRef.type !== 'node' && data.toolRef.type !== 'workflow') return null;
+	return { toolRef: data.toolRef, wiring: data.guardrails };
+});
 
 const nodeContentRef = ref<InstanceType<typeof AgentToolConfigNodeContent> | null>(null);
 const mcpContentRef = ref<InstanceType<typeof AgentToolConfigNodeContent> | null>(null);
 const workflowContentRef = ref<InstanceType<typeof AgentToolConfigWorkflowContent> | null>(null);
 const isValid = ref(false);
-const submitted = ref(false);
+const submitCount = ref(0);
 const approvalRequired = ref(false);
-const mcpApproval = ref<AgentJsonMcpServerConfig['approval']>();
+const approvalRoute = ref<AgentApprovalRoute>();
+watch(
+	() => props.data,
+	(data) => {
+		approvalRoute.value = isMcpServerModalData(data)
+			? data.mcpServer.approvalRoute
+			: (data.draftToolRef ?? data.toolRef).approvalRoute;
+	},
+	{ immediate: true },
+);
+const mcpPermissions = ref<AgentJsonMcpServerConfig['toolPermissions']>();
 const mcpApprovalValid = ref(true);
 const draftNode = ref<INode | null>(null);
 
@@ -108,21 +171,27 @@ const initialNode = computed<INode | null>(() =>
 		? (mcpModalData.value?.initialNode ?? null)
 		: isWorkflowTool.value || isCustomTool.value
 			? null
-			: toolModalData.value
-				? toolRefToNode(toolModalData.value.toolRef)
+			: initialToolRef.value
+				? toolRefToNode(initialToolRef.value)
 				: null,
 );
 
+const { isRestricted, restriction } = useNodeTypeRestriction(() => initialNode.value?.type);
+const restrictedToolName = computed(() =>
+	initialNode.value
+		? (nodeTypesStore.getNodeType(initialNode.value.type)?.displayName ?? initialNode.value.type)
+		: '',
+);
+
+watch(isRestricted, (restricted) => emit('update:restricted', restricted), { immediate: true });
+
 const workflowInitialRef = computed<WorkflowToolRef | null>(() =>
-	isWorkflowTool.value && toolModalData.value?.toolRef.type === 'workflow'
-		? toolModalData.value.toolRef
-		: null,
+	initialToolRef.value?.type === 'workflow' ? initialToolRef.value : null,
 );
 
 const initialName = computed(() => {
 	if (isMcpTool.value) return mcpModalData.value?.mcpServer.name ?? '';
-	const toolName =
-		toolModalData.value?.toolRef.type === 'node' ? toolModalData.value.toolRef.name : undefined;
+	const toolName = initialToolRef.value?.type === 'node' ? initialToolRef.value.name : undefined;
 	return toolName ?? initialNode.value?.name ?? '';
 });
 const nodeName = ref(initialName.value);
@@ -146,12 +215,39 @@ const customToolTitle = computed(() => {
 const title = computed(() => (isCustomTool.value ? customToolTitle.value : nodeName.value));
 
 const supportsApproval = computed(() => props.data.supportsToolApproval !== false);
-const showApprovalSetting = computed(
-	() => supportsApproval.value && !isMcpTool.value && toolModalData.value !== null,
+const approvalToolKey = computed(() =>
+	isMcpServerModalData(props.data)
+		? hitlMcpServerKey(props.data.mcpServer.name)
+		: hitlToolKey(props.data.toolRef),
+);
+const hasReviewContext = computed(
+	() => supportsApproval.value && !!props.data.approvalContext && !!props.data.projectId,
+);
+const [DefineParameters, ReuseParameters] = createReusableTemplate();
+const activeTab = ref<ToolConfigTab>(toolModalData.value?.initialTab ?? 'params');
+const guardrailsTab = {
+	value: 'guardrails' as const,
+	label: i18n.baseText('agents.builder.guardrails.title'),
+};
+const tabs = computed(() => {
+	const nodeTabs = nodeContentRef.value?.tabOptions ?? [
+		{ value: 'params' as const, label: i18n.baseText('nodeSettings.parameters') },
+	];
+	// A settings-capable node reads Parameters, Guardrails, Settings, so the
+	// guardrails tab slots in before the settings tab.
+	const settingsIndex = nodeTabs.findIndex((tab) => tab.value === 'settings');
+	if (settingsIndex === -1) return [...nodeTabs, guardrailsTab];
+	return [...nodeTabs.slice(0, settingsIndex), guardrailsTab, ...nodeTabs.slice(settingsIndex)];
+});
+const showTabs = computed(
+	() => !isMcpTool.value && (supportsApproval.value || guardrailsSection.value),
+);
+const nodeActiveTab = computed(() =>
+	showTabs.value ? (activeTab.value === 'guardrails' ? 'params' : activeTab.value) : undefined,
 );
 
 watch(
-	() => toolModalData.value?.toolRef,
+	initialToolRef,
 	(toolRef) => {
 		approvalRequired.value = Boolean(toolRef?.requireApproval);
 	},
@@ -159,9 +255,11 @@ watch(
 );
 
 watch(
-	() => mcpModalData.value?.mcpServer.approval,
-	(approval) => {
-		mcpApproval.value = approval;
+	() => mcpModalData.value?.mcpServer.toolPermissions,
+	(toolPermissions) => {
+		mcpPermissions.value = toolPermissions ?? {
+			categories: { read: 'always_allow', write: 'always_allow' },
+		};
 	},
 	{ immediate: true },
 );
@@ -177,11 +275,20 @@ watch(
 watch(title, (value) => emit('update:title', value), { immediate: true });
 
 const currentNode = computed(() => draftNode.value ?? initialNode.value);
+
+/**
+ * The tool itself is allowed but the agent it embeds holds a denied node type. The form stays
+ * editable on purpose: removing that embedded tool is the only fix, so locking it would strand
+ * the agent.
+ */
+const embedsRestrictedTool = computed(() =>
+	toolValidationIssues.value.some(isRestrictedByInlineTool),
+);
 const hasHttpRequestUrlIssue = computed(() => {
 	const data = toolModalData.value;
 	if (data?.toolRef.type !== 'node') return false;
 	if (
-		!data.validationIssues?.some(
+		!toolValidationIssues.value.some(
 			(issue) => issue.code === 'invalid_value' && issue.path.endsWith('.node.nodeParameters.url'),
 		)
 	) {
@@ -192,7 +299,9 @@ const hasHttpRequestUrlIssue = computed(() => {
 
 const canSave = computed(() => {
 	if (isCustomTool.value) return true;
-	if (isMcpTool.value) return isValid.value && mcpApprovalValid.value;
+	if (isMcpTool.value) {
+		return isValid.value && (!supportsApproval.value || mcpApprovalValid.value);
+	}
 	return isValid.value && !hasHttpRequestUrlIssue.value;
 });
 
@@ -221,45 +330,58 @@ function withApprovalRequirement(ref: AgentJsonToolRef): AgentJsonToolRef {
 		const { requireApproval: _requireApproval, ...rest } = ref;
 		return rest;
 	}
-	const updatedRef = { ...ref };
+	const updatedRef = {
+		...ref,
+		approvalRoute: approvalRequired.value ? approvalRoute.value : undefined,
+	};
 	if (approvalRequired.value) updatedRef.requireApproval = true;
 	else delete updatedRef.requireApproval;
 	return updatedRef;
 }
 
-function withMcpApproval(server: AgentJsonMcpServerConfig): AgentJsonMcpServerConfig {
-	const updatedServer = { ...server };
-	if (supportsApproval.value && mcpApproval.value) updatedServer.approval = mcpApproval.value;
-	else delete updatedServer.approval;
-	return updatedServer;
-}
-
 function confirm(): boolean {
-	submitted.value = true;
-	if (!canSave.value) return false;
-
-	if (isCustomTool.value) {
-		const toolData = toolModalData.value;
-		if (!toolData) return false;
-		toolData.onConfirm(withApprovalRequirement(toolData.toolRef));
-		return true;
+	submitCount.value += 1;
+	if (!canSave.value) {
+		if (activeTab.value === 'guardrails') activeTab.value = 'params';
+		return false;
 	}
 
 	if (isMcpTool.value) {
 		const currentMcpNode = mcpContentRef.value?.getNode();
 		const mcpData = mcpModalData.value;
-		if (!currentMcpNode || !mcpData) return false;
+		if (!currentMcpNode || !mcpData || !mcpPermissions.value) return false;
 		const updatedServer = nodeToMcpServer(currentMcpNode, mcpData.mcpServer);
-		mcpData.onConfirm(withMcpApproval(updatedServer));
+		mcpData.onConfirm({
+			...updatedServer,
+			approvalRoute: supportsApproval.value ? approvalRoute.value : undefined,
+			toolPermissions: supportsApproval.value
+				? mcpPermissions.value
+				: {
+						categories: {
+							read: 'always_allow',
+							write: 'always_allow',
+						},
+					},
+		});
 		return true;
 	}
 
-	if (isWorkflowTool.value) {
+	const toolData = toolModalData.value;
+	const updatedTool = getEditedTool();
+	if (!toolData || !updatedTool) return false;
+	toolData.onConfirm(withApprovalRequirement(updatedTool));
+	return true;
+}
+
+function getEditedTool(): AgentJsonToolRef | undefined {
+	const tool = toolModalData.value?.toolRef;
+	if (!tool || tool.type === 'custom') return tool;
+
+	if (tool.type === 'workflow') {
 		const content = workflowContentRef.value;
-		const toolData = toolModalData.value;
-		if (!toolData || !content) return false;
+		if (!content) return;
 		const workflowId = content.getWorkflowId();
-		const updatedRef = updateWorkflowToolRef(toolData.toolRef, {
+		return updateWorkflowToolRef(tool, {
 			name: content.getName(),
 			description: content.getDescription(),
 			allOutputs: content.getAllOutputs(),
@@ -267,16 +389,20 @@ function confirm(): boolean {
 			...(workflowId !== undefined ? { workflowId } : {}),
 			inputs: content.getInputs(),
 		});
-		toolData.onConfirm(withApprovalRequirement(updatedRef));
-		return true;
 	}
 
-	const currentToolNode = nodeContentRef.value?.getNode();
-	const toolData = toolModalData.value;
-	if (!currentToolNode || !toolData) return false;
-	const updatedRef = updateToolRefFromNode(toolData.toolRef, currentToolNode);
-	toolData.onConfirm(withApprovalRequirement(updatedRef));
-	return true;
+	const node = nodeContentRef.value?.getNode();
+	return node ? updateToolRefFromNode(tool, node) : undefined;
+}
+
+function getToolDraft(): AgentJsonToolRef | undefined {
+	const tool = getEditedTool();
+	return (
+		tool && {
+			...withApprovalRequirement(tool),
+			approvalRoute: approvalRoute.value,
+		}
+	);
 }
 
 function remove() {
@@ -294,76 +420,144 @@ function handleNodeNameUpdate(name: string) {
 	nodeName.value = name;
 }
 
-defineExpose({ canSave, confirm, remove, changeTitle, credentialModalOpen, title });
+const credentialListeners = effectScope(true);
+credentialListeners.run(() => {
+	listenForCredentialChanges({
+		store: credentialsStore,
+		onCredentialDeleted: (credentialId) => {
+			const data = mcpModalData.value;
+			if (!data || data.mcpServer.credential !== credentialId) return;
+			data.onRemove?.();
+			emit('credential-deleted');
+		},
+	});
+});
+onBeforeUnmount(() => credentialListeners.stop());
+
+defineExpose({ canSave, confirm, getToolDraft, remove, changeTitle });
 </script>
 
 <template>
-	<div :class="[$style.contentWrapper, isCustomTool && $style.codeContentWrapper]">
+	<div :class="$style.contentWrapper">
+		<RestrictedTypeCallout
+			telemetry-source="agent_tool_config"
+			v-if="isRestricted"
+			surface="tool"
+			:type-name="restrictedToolName"
+			:restriction="restriction"
+		/>
+		<N8nCallout
+			v-else-if="embedsRestrictedTool"
+			theme="warning"
+			data-test-id="inline-restricted-tool-callout"
+		>
+			{{ i18n.baseText('agents.toolConfig.restrictedInlineTool' as BaseTextKey) }}
+		</N8nCallout>
 		<N8nText
-			v-if="submitted && !canSave"
+			v-if="submitCount && !canSave"
 			size="small"
 			color="danger"
 			data-testid="agent-tool-config-validation-error"
 		>
 			{{ i18n.baseText('agents.toolConfig.validation.fixFields' as BaseTextKey) }}
 		</N8nText>
-		<AgentToolConfigCustomContent
-			v-if="isCustomTool"
-			:code="customToolCode"
-			:class="$style.customToolViewer"
-		/>
-		<AgentToolConfigApprovalSetting
-			v-if="isCustomTool && showApprovalSetting"
-			v-model="approvalRequired"
-		/>
-		<div v-else :class="$style.configureTab">
+		<DefineParameters>
+			<AgentToolConfigCustomContent
+				v-if="isCustomTool"
+				:code="customToolCode"
+				:class="$style.customToolViewer"
+			/>
 			<AgentToolConfigWorkflowContent
-				v-if="workflowInitialRef"
+				v-else-if="workflowInitialRef"
 				ref="workflowContentRef"
 				:initial-ref="workflowInitialRef"
+				:submit-count="submitCount"
 				:project-id="data.projectId"
-				:show-approval-setting="showApprovalSetting"
-				:approval-required="approvalRequired"
 				@update:valid="isValid = $event"
 				@update:node-name="handleNodeNameUpdate"
-				@update:approval-required="approvalRequired = $event"
 			/>
 			<AgentToolConfigNodeContent
-				v-else-if="isMcpTool && initialNode"
-				ref="mcpContentRef"
-				:initial-node="initialNode"
-				:existing-tool-names="data.existingToolNames"
-				:project-id="data.projectId"
-				content-test-id="agent-tool-config-mcp-content"
-				@update:valid="isValid = $event"
-				@update:node-name="handleNodeNameUpdate"
-				@update:node="draftNode = $event"
-			/>
-			<AgentToolConfigNodeContent
-				v-else-if="initialNode"
+				v-else-if="initialNode && !isMcpTool"
 				ref="nodeContentRef"
 				:initial-node="initialNode"
 				:existing-tool-names="data.existingToolNames"
 				:project-id="data.projectId"
 				:from-ai-disabled-parameters="fromAiDisabledParameters"
 				:parameter-issues="nodeParameterIssues"
+				:read-only="isRestricted"
 				content-test-id="node-tool-settings-content"
+				:active-tab="nodeActiveTab"
 				@update:valid="isValid = $event"
 				@update:node-name="handleNodeNameUpdate"
 				@update:node="draftNode = $event"
 			/>
-			<AgentToolConfigApprovalSetting
-				v-if="!isMcpTool && initialNode && showApprovalSetting"
-				v-model="approvalRequired"
-			/>
-			<AgentToolConfigMcpApprovalSetting
-				v-if="isMcpTool && currentNode && supportsApproval"
-				v-model="mcpApproval"
-				:node="currentNode"
+		</DefineParameters>
+
+		<template v-if="isMcpTool">
+			<div :class="$style.contentWrapper">
+				<AgentToolConfigNodeContent
+					v-if="initialNode"
+					ref="mcpContentRef"
+					:initial-node="initialNode"
+					:existing-tool-names="data.existingToolNames"
+					:project-id="data.projectId"
+					:hidden-parameters="['include', 'includeTools', 'excludeTools']"
+					:read-only="isRestricted"
+					content-test-id="agent-tool-config-mcp-content"
+					@update:valid="isValid = $event"
+					@update:node-name="handleNodeNameUpdate"
+					@update:node="draftNode = $event"
+				/>
+				<AgentToolConfigMcpApprovalSetting
+					v-if="mcpPermissions && supportsApproval && currentNode"
+					v-model="mcpPermissions"
+					:node="currentNode"
+					:disabled="isRestricted"
+					:project-id="data.projectId"
+					@update:valid="mcpApprovalValid = $event"
+				/>
+			</div>
+			<AgentApprovalRouteSelect
+				v-if="hasReviewContext && data.approvalContext && data.projectId"
+				v-model="approvalRoute"
+				:tool-key="approvalToolKey"
+				:label="i18n.baseText('agents.hitl.mcpRoute')"
+				:context="data.approvalContext"
 				:project-id="data.projectId"
-				@update:valid="mcpApprovalValid = $event"
+				:disabled="isRestricted"
 			/>
-		</div>
+		</template>
+		<N8nTabs v-else-if="showTabs" v-model="activeTab" :options="tabs">
+			<template #content>
+				<div v-show="activeTab !== 'guardrails'" :class="$style.tabContent">
+					<ReuseParameters />
+				</div>
+				<div
+					v-show="activeTab === 'guardrails'"
+					:class="[$style.contentWrapper, $style.tabContent]"
+				>
+					<AgentToolGuardrailsSection
+						v-if="guardrailsSection"
+						:tool-ref="guardrailsSection.toolRef"
+						v-bind="guardrailsSection.wiring"
+						@open-guardrail="emit('open-guardrail', $event)"
+					/>
+					<AgentApprovalRouteSelect
+						v-if="hasReviewContext && data.approvalContext && data.projectId"
+						v-model="approvalRoute"
+						v-model:approval-required="approvalRequired"
+						:tool-key="approvalToolKey"
+						:context="data.approvalContext"
+						:project-id="data.projectId"
+						:disabled="isRestricted"
+					/>
+					<N8nSettingsRowGroup v-else-if="supportsApproval" :class="$style.approvalFallback">
+						<AgentToolConfigApprovalSetting v-model="approvalRequired" :disabled="isRestricted" />
+					</N8nSettingsRowGroup>
+				</div>
+			</template>
+		</N8nTabs>
+		<ReuseParameters v-else />
 	</div>
 </template>
 
@@ -371,28 +565,24 @@ defineExpose({ canSave, confirm, remove, changeTitle, credentialModalOpen, title
 .contentWrapper {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--sm);
-	overflow-x: hidden;
+	gap: var(--spacing--md);
+	overflow-x: clip;
 
 	:global(.ndv-connection-hint-notice) {
 		display: none;
 	}
 }
 
-.codeContentWrapper {
-	height: min(calc(var(--spacing--5xl) * 2), calc(70dvh - var(--spacing--5xl)));
-	overflow: hidden;
+.tabContent {
+	margin-block-start: var(--spacing--md);
 }
 
-.configureTab {
-	display: flex;
-	min-height: 0;
-	flex-direction: column;
-	gap: var(--spacing--sm);
+.approvalFallback {
+	background: transparent;
 }
 
 .customToolViewer {
-	flex: 1;
+	height: min(calc(var(--spacing--5xl) * 2), calc(70dvh - var(--spacing--5xl)));
 	min-height: 0;
 	min-width: 0;
 	overflow: hidden;

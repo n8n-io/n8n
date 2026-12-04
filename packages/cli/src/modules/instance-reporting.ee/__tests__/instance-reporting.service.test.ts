@@ -1,3 +1,4 @@
+import { setN8nVersion } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type {
@@ -6,15 +7,15 @@ import type {
 	OutboundHttp,
 } from '@n8n/backend-network';
 import { Time } from '@n8n/constants';
-import type { LicenseMetricsRepository } from '@n8n/db';
+import type { AgentExecutionStatisticsRepository, LicenseMetricsRepository } from '@n8n/db';
 import type { InstanceSettings } from 'n8n-core';
 import type { IHttpRequestOptions } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { License } from '@/license';
-import { InsightsConfig } from '@/modules/insights/insights.config';
-import type { InsightsService } from '@/modules/insights/insights.service';
+import type { InsightsService } from '@n8n/backend-module-insights';
+import { InsightsConfig } from '@n8n/backend-module-insights/config';
 
 import type { InstanceMonitoringReport } from '../database/entities/instance-monitoring-report';
 import type { InstanceMonitoringReportRepository } from '../database/repositories/instance-monitoring-report.repository';
@@ -22,10 +23,9 @@ import type { InstanceReportingSettingsService } from '../instance-reporting-set
 import { InstanceReportingConfig } from '../instance-reporting.config';
 import { type DueReportWork, InstanceReportingService } from '../instance-reporting.service';
 
-vi.mock('@/constants', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@/constants')>()),
-	N8N_VERSION: '1.2.3',
-}));
+beforeEach(() => {
+	setN8nVersion('1.2.3');
+});
 
 interface ReportPayload {
 	instanceId: string;
@@ -79,6 +79,7 @@ function makeReport(overrides: Partial<InstanceMonitoringReport> = {}): Instance
 }
 
 interface Harness {
+	agentExecutionStatisticsRepository: Mocked<AgentExecutionStatisticsRepository>;
 	service: InstanceReportingService;
 	reportRepository: Mocked<InstanceMonitoringReportRepository>;
 	settingsService: Mocked<InstanceReportingSettingsService>;
@@ -111,6 +112,8 @@ function makeHarness(config: InstanceReportingConfig = makeConfig()): Harness {
 	const insightsService = mock<InsightsService>();
 	// The reported day held 42 executions.
 	insightsService.getDailyExecutionTotals.mockResolvedValue(totalsByDay({ [REPORT_DATE]: 42 }));
+	insightsService.getFirstBillableDay.mockResolvedValue(null);
+	insightsService.getDailyBillableExecutions.mockResolvedValue(new Map());
 	// No insights data: an instance that has not compacted anything yet.
 	insightsService.getEarliestDataDate.mockResolvedValue(null);
 
@@ -118,6 +121,9 @@ function makeHarness(config: InstanceReportingConfig = makeConfig()): Harness {
 
 	const licenseMetricsRepository = mock<LicenseMetricsRepository>();
 	licenseMetricsRepository.getLicenseRenewalMetrics.mockResolvedValue(LICENSE_METRICS_MOCK);
+	const agentExecutionStatisticsRepository = mock<AgentExecutionStatisticsRepository>();
+	agentExecutionStatisticsRepository.getDailyAgentExecutions.mockResolvedValue(new Map());
+	agentExecutionStatisticsRepository.getFirstAgentExecutionDate.mockResolvedValue(null);
 
 	const license = mock<License>();
 	license.loadCertStr.mockResolvedValue(LICENSE_CERT);
@@ -147,9 +153,11 @@ function makeHarness(config: InstanceReportingConfig = makeConfig()): Harness {
 		mockLogger(),
 		eventService,
 		outboundHttp,
+		agentExecutionStatisticsRepository,
 	);
 
 	return {
+		agentExecutionStatisticsRepository,
 		service,
 		reportRepository,
 		settingsService,
@@ -526,6 +534,83 @@ describe('InstanceReportingService', () => {
 				],
 			});
 		});
+
+		test.each([null, '2026-03-01'])(
+			'adds agent turns to daily counts with first billable day %s',
+			async (firstBillableDay) => {
+				const { service, http, insightsService, agentExecutionStatisticsRepository } =
+					makeHarness();
+				insightsService.getFirstBillableDay.mockResolvedValue(firstBillableDay);
+				insightsService.getDailyBillableExecutions.mockResolvedValue(new Map([[REPORT_DATE, 42]]));
+				agentExecutionStatisticsRepository.getDailyAgentExecutions.mockResolvedValue(
+					new Map([[REPORT_DATE, 3]]),
+				);
+
+				await service.sendReport(new Date());
+
+				expect(body(http).dataPoints).toEqual([
+					{ kind: 'cumulative', name: 'billableExecutions', value: 815 },
+					{ kind: 'daily', name: 'billableExecutions', value: 45, date: REPORT_DATE },
+				]);
+			},
+		);
+
+		test('reports agent history when the instance has no workflow insights', async () => {
+			const {
+				service,
+				http,
+				reportRepository,
+				insightsService,
+				agentExecutionStatisticsRepository,
+			} = makeHarness();
+			reportRepository.findLastCoveredDay.mockResolvedValue(null);
+			insightsService.getDailyExecutionTotals.mockResolvedValue(new Map());
+			agentExecutionStatisticsRepository.getFirstAgentExecutionDate.mockResolvedValue(
+				new Date('2026-03-24T00:00:00.000Z'),
+			);
+			agentExecutionStatisticsRepository.getDailyAgentExecutions.mockResolvedValue(
+				new Map([['2026-03-24', 2]]),
+			);
+
+			await service.sendReport(new Date());
+
+			expect(body(http).dataPoints).toEqual([
+				{ kind: 'cumulative', name: 'billableExecutions', value: 815 },
+				{ kind: 'daily', name: 'billableExecutions', value: 2, date: '2026-03-24' },
+				{ kind: 'daily', name: 'billableExecutions', value: 0, date: REPORT_DATE },
+			]);
+		});
+
+		test.each([
+			{ insightsStart: '2026-03-23', agentStart: '2026-03-24' },
+			{ insightsStart: '2026-03-24', agentStart: '2026-03-23' },
+		])(
+			'reports from the earlier date when insights start at $insightsStart and agents start at $agentStart',
+			async ({ insightsStart, agentStart }) => {
+				const {
+					service,
+					http,
+					reportRepository,
+					insightsService,
+					agentExecutionStatisticsRepository,
+				} = makeHarness();
+				reportRepository.findLastCoveredDay.mockResolvedValue(null);
+				insightsService.getEarliestDataDate.mockResolvedValue(
+					new Date(`${insightsStart}T00:00:00.000Z`),
+				);
+				agentExecutionStatisticsRepository.getFirstAgentExecutionDate.mockResolvedValue(
+					new Date(`${agentStart}T00:00:00.000Z`),
+				);
+
+				await service.sendReport(new Date());
+
+				expect(
+					body(http)
+						.dataPoints.filter(({ kind }) => kind === 'daily')
+						.map(({ date }) => date),
+				).toEqual(['2026-03-23', '2026-03-24', REPORT_DATE]);
+			},
+		);
 
 		test('omits label when no label is configured', async () => {
 			const { service, http } = makeHarness(makeConfig({ instanceReportingLabel: '' }));
@@ -908,6 +993,105 @@ describe('InstanceReportingService', () => {
 				{ value: 0, date: '2026-03-24' },
 				{ value: 9, date: '2026-03-25' },
 			]);
+		});
+
+		describe('choice between the billable number and the total number', () => {
+			describe('when insights has no billable data', () => {
+				test('uses only the total number for every day in the report', async () => {
+					const { service, reportRepository, insightsService, http } = makeHarness();
+					reportRepository.findLastCoveredDay.mockResolvedValue('2026-03-23');
+					insightsService.getDailyExecutionTotals.mockResolvedValue(
+						totalsByDay({ '2026-03-24': 5, '2026-03-25': 6 }),
+					);
+
+					await service.sendReport(new Date());
+
+					expect(insightsService.getDailyExecutionTotals).toHaveBeenCalledExactlyOnceWith({
+						startDate: new Date('2026-03-24T00:00:00.000Z'),
+						endDate: new Date('2026-03-25T00:00:00.000Z'),
+					});
+					expect(insightsService.getDailyBillableExecutions).not.toHaveBeenCalled();
+					expect(dailyPoints(http)).toEqual([
+						{ value: 5, date: '2026-03-24' },
+						{ value: 6, date: '2026-03-25' },
+					]);
+				});
+			});
+
+			describe('when the first day with billable data is in the report', () => {
+				test('uses the total number for that day and earlier days, and the billable number for later days', async () => {
+					const { service, reportRepository, insightsService, http } = makeHarness();
+					reportRepository.findLastCoveredDay.mockResolvedValue('2026-03-21');
+					insightsService.getFirstBillableDay.mockResolvedValue('2026-03-23');
+					insightsService.getDailyExecutionTotals.mockResolvedValue(
+						totalsByDay({ '2026-03-22': 5, '2026-03-23': 7 }),
+					);
+					insightsService.getDailyBillableExecutions.mockResolvedValue(
+						totalsByDay({ '2026-03-24': 3, '2026-03-25': 4 }),
+					);
+
+					await service.sendReport(new Date());
+
+					expect(insightsService.getDailyExecutionTotals).toHaveBeenCalledExactlyOnceWith({
+						startDate: new Date('2026-03-22T00:00:00.000Z'),
+						endDate: new Date('2026-03-23T00:00:00.000Z'),
+					});
+					expect(insightsService.getDailyBillableExecutions).toHaveBeenCalledExactlyOnceWith({
+						startDate: new Date('2026-03-24T00:00:00.000Z'),
+						endDate: new Date('2026-03-25T00:00:00.000Z'),
+					});
+					expect(dailyPoints(http)).toEqual([
+						{ value: 5, date: '2026-03-22' },
+						{ value: 7, date: '2026-03-23' },
+						{ value: 3, date: '2026-03-24' },
+						{ value: 4, date: '2026-03-25' },
+					]);
+				});
+			});
+
+			describe('when the first day with billable data is before the report', () => {
+				test('uses only the billable number for every day in the report', async () => {
+					const { service, reportRepository, insightsService, http } = makeHarness();
+					reportRepository.findLastCoveredDay.mockResolvedValue('2026-03-23');
+					insightsService.getFirstBillableDay.mockResolvedValue('2026-03-01');
+					insightsService.getDailyBillableExecutions.mockResolvedValue(
+						totalsByDay({ '2026-03-24': 3, '2026-03-25': 4 }),
+					);
+
+					await service.sendReport(new Date());
+
+					expect(insightsService.getDailyBillableExecutions).toHaveBeenCalledExactlyOnceWith({
+						startDate: new Date('2026-03-24T00:00:00.000Z'),
+						endDate: new Date('2026-03-25T00:00:00.000Z'),
+					});
+					expect(insightsService.getDailyExecutionTotals).not.toHaveBeenCalled();
+					expect(dailyPoints(http)).toEqual([
+						{ value: 3, date: '2026-03-24' },
+						{ value: 4, date: '2026-03-25' },
+					]);
+				});
+			});
+
+			describe('when a day after the first day with billable data has no billable executions', () => {
+				test('uses 0 for that day', async () => {
+					const { service, reportRepository, insightsService, http } = makeHarness();
+					reportRepository.findLastCoveredDay.mockResolvedValue('2026-03-23');
+					insightsService.getFirstBillableDay.mockResolvedValue('2026-03-20');
+					insightsService.getDailyExecutionTotals.mockResolvedValue(
+						totalsByDay({ '2026-03-24': 5, '2026-03-25': 6 }),
+					);
+					insightsService.getDailyBillableExecutions.mockResolvedValue(
+						totalsByDay({ '2026-03-25': 4 }),
+					);
+
+					await service.sendReport(new Date());
+
+					expect(dailyPoints(http)).toEqual([
+						{ value: 0, date: '2026-03-24' },
+						{ value: 4, date: '2026-03-25' },
+					]);
+				});
+			});
 		});
 
 		describe('on the first report', () => {

@@ -54,16 +54,24 @@ export class DynamicCredentialsModule implements ModuleInterface {
 		const { CredentialConnectionStatusProxy } = await import(
 			'../../credentials/credential-connection-status-proxy.js'
 		);
-		Container.get(CredentialConnectionStatusProxy).setProvider(
-			Container.get(CredentialConnectionStatusService),
+		const connectionStatusService = Container.get(CredentialConnectionStatusService);
+		Container.get(CredentialConnectionStatusProxy).setProvider(connectionStatusService);
+
+		// Register the connection cleanup provider so core services (such as
+		// RoleService) can prune orphaned per-user connections inside their
+		// active transaction.
+		const { CredentialConnectionCleanupProxy, ExecutingUserIdentifierProxy } = await import(
+			'@n8n/backend-services'
 		);
+		Container.get(CredentialConnectionCleanupProxy).registerProvider({
+			cleanupOrphanedEntriesForUsers: async (userIds, ctx) => {
+				await connectionStatusService.cleanupOrphanedEntriesForUsersInContext(userIds, ctx);
+			},
+		});
 
 		// Register the executing-user identifier so the redaction layer can attribute
 		// a run to its user from the established identity carrier — the same source
 		// credential resolution uses.
-		const { ExecutingUserIdentifierProxy } = await import(
-			'../../credentials/executing-user-identifier-proxy.js'
-		);
 		const { N8NIdentifier } = await import('./credential-resolvers/identifiers/n8n-identifier.js');
 		Container.get(ExecutingUserIdentifierProxy).setProvider(Container.get(N8NIdentifier));
 	}

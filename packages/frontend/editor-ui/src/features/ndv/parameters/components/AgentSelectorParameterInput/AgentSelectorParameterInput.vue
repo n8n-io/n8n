@@ -28,15 +28,8 @@ import { useDebounce } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@/app/constants';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
 
-import {
-	N8nButton,
-	N8nIcon,
-	N8nInput,
-	N8nLink,
-	N8nOption,
-	N8nSelect,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nInput, N8nLink, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 export interface Props {
 	modelValue: INodeParameterResourceLocator;
@@ -96,6 +89,7 @@ const { resolveProjectName } = useAgentProjectNameResolver();
 
 const {
 	agentsResources,
+	archivedSelection,
 	isLoadingResources,
 	loadError,
 	hasMoreAgentsToLoad,
@@ -106,6 +100,13 @@ const {
 	setAgentsResources,
 	refreshAgentName,
 } = useAgentResourcesLocator(projectId, resolveProjectName);
+
+// The dropdown shows an archived item only while it is the selected value.
+const dropdownResources = computed(() => {
+	const archived = archivedSelection.value;
+	if (!archived || archived.value !== props.modelValue?.value) return agentsResources.value;
+	return [archived, ...agentsResources.value];
+});
 
 const { isListMode, getUpdatedModePayload, selectedMode, supportedModes, getModeLabel } =
 	useResourceLocatorModes(
@@ -270,6 +271,11 @@ onUnmounted(() => {
 	window.removeEventListener('resize', setWidth);
 });
 
+// The mount refresh skips ID mode. Refresh again when the mode or the selected agent changes.
+watch([() => props.modelValue?.mode, () => props.modelValue?.value], () => {
+	void refreshCachedAgent();
+});
+
 watch(
 	() => props.isValueExpression,
 	(isValueExpression) => {
@@ -300,7 +306,7 @@ defineExpose({ showDropdown });
 			:show="isDropdownVisible"
 			:filterable="true"
 			:filter-required="false"
-			:resources="agentsResources"
+			:resources="dropdownResources"
 			:loading="isLoadingResources"
 			:filter="searchFilter"
 			:has-more="hasMoreAgentsToLoad"
