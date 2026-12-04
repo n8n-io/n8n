@@ -223,11 +223,10 @@ defineExpose({
 </template>
 
 <style module lang="scss">
+// Folder rows stack like the agent rows below them, with no space in between.
 .browser {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--2xs);
-	margin-bottom: var(--spacing--2xs);
 }
 
 .folder {
