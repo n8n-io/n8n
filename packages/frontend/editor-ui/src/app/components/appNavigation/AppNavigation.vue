@@ -982,6 +982,11 @@ onBeforeUnmount(() => {
 $rail-width: 52px;
 $rail-width-labeled: 200px;
 $panel-width: 240px;
+// The floating panel opens on hover many times a day, so it lands faster than `snappy`
+// and closes faster still: closing is the app's response, not something to watch.
+$peek-enter-duration: calc(var(--duration--snappy) * 0.75);
+$peek-exit-duration: calc(var(--duration--snappy) * 0.5);
+$peek-easing: var(--easing--ease-out-quint);
 
 .navigation {
 	--app-nav--rail-width: #{$rail-width};
@@ -1286,18 +1291,16 @@ $panel-width: 240px;
 	overflow: hidden;
 }
 
-// Opens on hover many times a day, so the motion stays short and small. It closes faster
-// than it opens: closing is the app's response, not something to watch.
 .floatingEntering {
 	transition:
-		opacity var(--duration--snappy) var(--easing--ease-out-quint),
-		transform var(--duration--snappy) var(--easing--ease-out-quint);
+		opacity $peek-enter-duration $peek-easing,
+		transform $peek-enter-duration $peek-easing;
 }
 
 .floatingLeaving {
 	transition:
-		opacity calc(var(--duration--snappy) * 0.6) var(--easing--ease-out-quint),
-		transform calc(var(--duration--snappy) * 0.6) var(--easing--ease-out-quint);
+		opacity $peek-exit-duration $peek-easing,
+		transform $peek-exit-duration $peek-easing;
 }
 
 .floatingHidden {
@@ -1319,11 +1322,11 @@ $panel-width: 240px;
 	clip-path: inset(0 calc(var(--spacing--2xl) * -1) 0 0);
 
 	&.floatingEntering {
-		transition: clip-path var(--duration--snappy) var(--easing--ease-out-quint);
+		transition: clip-path $peek-enter-duration $peek-easing;
 	}
 
 	&.floatingLeaving {
-		transition: clip-path calc(var(--duration--snappy) * 0.6) var(--easing--ease-out-quint);
+		transition: clip-path $peek-exit-duration $peek-easing;
 	}
 
 	&.floatingHidden {
@@ -1346,9 +1349,12 @@ $panel-width: 240px;
 	}
 
 	.floatingFromStrip {
-		&.floatingEntering,
+		&.floatingEntering {
+			transition: opacity $peek-enter-duration $peek-easing;
+		}
+
 		&.floatingLeaving {
-			transition: opacity var(--duration--snappy) var(--easing--ease-out-quint);
+			transition: opacity $peek-exit-duration $peek-easing;
 		}
 
 		&.floatingHidden {

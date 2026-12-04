@@ -47,12 +47,12 @@ describe('useNavigationPeek', () => {
 		const { peek } = setup();
 
 		peek.onItemEnter('overview');
-		vi.advanceTimersByTime(PEEK_OPEN_DELAY - 50);
+		vi.advanceTimersByTime(PEEK_OPEN_DELAY / 2);
 		peek.onItemEnter('inbox');
-		vi.advanceTimersByTime(PEEK_OPEN_DELAY - 50);
+		vi.advanceTimersByTime(PEEK_OPEN_DELAY / 2);
 		expect(peek.peekItemId.value).toBeNull();
 
-		vi.advanceTimersByTime(50);
+		vi.advanceTimersByTime(PEEK_OPEN_DELAY / 2);
 		expect(peek.peekItemId.value).toBe('inbox');
 	});
 

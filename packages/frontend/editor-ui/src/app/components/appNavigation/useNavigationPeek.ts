@@ -1,7 +1,9 @@
 import { onScopeDispose, ref, toValue, type MaybeRefOrGetter } from 'vue';
 
-export const PEEK_OPEN_DELAY = 200;
-export const PEEK_CLOSE_DELAY = 150;
+/** Long enough that a pointer only crossing the rail opens nothing */
+export const PEEK_OPEN_DELAY = 80;
+/** Long enough to cross the gap between the rail and the panel */
+export const PEEK_CLOSE_DELAY = 100;
 /** How long an open panel waits for the next navigation to mount, see `carryOver` */
 export const PEEK_CARRY_OVER_WINDOW = 2000;
 
