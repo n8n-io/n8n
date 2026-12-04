@@ -2924,6 +2924,8 @@ export function getNodeVersionAdditions(
 	for (const property of availableInVersion(newType.properties, newVersion, newType)) {
 		const oldVariants = oldProperties.filter((old) => old.name === property.name);
 		compare(property.name, property, oldVariants);
+		// A new collection is one entry: its options are new with it.
+		if (oldVariants.length === 0) continue;
 
 		const oldOptions = oldVariants.flatMap((old) =>
 			availableInVersion(collectionOptionsOf(old), oldVersion, oldType),

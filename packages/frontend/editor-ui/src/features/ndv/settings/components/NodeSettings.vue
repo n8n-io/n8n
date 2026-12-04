@@ -55,6 +55,7 @@ import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/u
 import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/useNodeVersionPickerFlag';
 import {
 	getNewParameterPaths,
+	isNewParameterPath,
 	getNodeVersionChoices,
 } from '@/features/ndv/settings/nodeVersionPicker.utils';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -296,7 +297,7 @@ const newParameterPaths = computed(() => {
 	);
 });
 
-provide(NodeVersionNewParameterKey, (path) => newParameterPaths.value.has(path));
+provide(NodeVersionNewParameterKey, (path) => isNewParameterPath(newParameterPaths.value, path));
 
 const hasNewerVersion = computed(() => {
 	const { latest } = versionChoices.value;

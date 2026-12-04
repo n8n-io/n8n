@@ -73,15 +73,25 @@ describe('getNodeVersionAdditions', () => {
 		expect(getNewParameterPaths(shared, 1, shared, 2)).toEqual(['options.added']);
 	});
 
-	it('returns a new collection and all its options', () => {
+	it('returns only the name of a new collection, without its options', () => {
 		const oldType = type([text('url')]);
 		const newType = type([text('url'), collection('options', [text('a'), text('b')])]);
 
-		expect(getNewParameterPaths(oldType, 1, newType, 2)).toEqual([
-			'options',
-			'options.a',
-			'options.b',
+		expect(getNewParameterPaths(oldType, 1, newType, 2)).toEqual(['options']);
+	});
+
+	it('returns a parameter that the old version hides by version', () => {
+		const shared = type([text('added', { displayOptions: { hide: { '@version': [1] } } })]);
+
+		expect(getNewParameterPaths(shared, 1, shared, 2)).toEqual(['added']);
+	});
+
+	it('ignores the node values of a hide rule and keeps its version rule', () => {
+		const shared = type([
+			text('added', { displayOptions: { hide: { '@version': [1], resource: ['x'] } } }),
 		]);
+
+		expect(getNewParameterPaths(shared, 1, shared, 2)).toEqual(['added']);
 	});
 
 	it('returns only the top-level name of a new fixed collection', () => {
@@ -138,6 +148,18 @@ describe('getNodeVersionAdditions', () => {
 			const newType = type([dropdown('resource', ['a', 'b', 'c'])]);
 
 			expect(getNewParameterPaths(oldType, 1, newType, 2)).toEqual(['resource=c']);
+		});
+
+		it('returns a value that only the new description has in a multi-select', () => {
+			const multi = (values: string[]) => ({
+				...dropdown('events', values),
+				type: 'multiOptions' as const,
+				default: [],
+			});
+
+			expect(getNewParameterPaths(type([multi(['a'])]), 1, type([multi(['a', 'b'])]), 2)).toEqual([
+				'events=b',
+			]);
 		});
 
 		it('returns a value that a shared description shows from the new version', () => {
@@ -223,7 +245,6 @@ describe('getNodeVersionAdditions', () => {
 				valueDisplayName: 'Thread',
 			},
 			{ kind: 'parameter', path: 'options', displayName: 'options' },
-			{ kind: 'parameter', path: 'options.timeout', displayName: 'Timeout' },
 		]);
 	});
 });

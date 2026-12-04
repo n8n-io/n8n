@@ -112,3 +112,11 @@ export function getNewParameterPaths(
 		addition.kind === 'parameter' ? addition.path : `${addition.path}=${addition.value}`,
 	);
 }
+
+/**
+ * Checks a parameter path from the panel against the new paths. A repeated collection puts an
+ * index in the path (`rows[0].timeout`), while the new paths have none (`rows.timeout`).
+ */
+export function isNewParameterPath(newPaths: ReadonlySet<string>, path: string): boolean {
+	return newPaths.has(path.replace(/\[\d+\](?=\.)/g, ''));
+}

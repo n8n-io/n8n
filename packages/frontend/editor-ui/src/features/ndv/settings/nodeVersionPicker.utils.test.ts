@@ -4,6 +4,7 @@ import {
 	collectPasswordNames,
 	formatVersionChangeValue,
 	getNewParameterPaths,
+	isNewParameterPath,
 	getNodeVersionChoices,
 } from './nodeVersionPicker.utils';
 
@@ -237,5 +238,19 @@ describe('getNewParameterPaths', () => {
 		} as INodeTypeDescription;
 
 		expect(getNewParameterPaths(oldType, 1, newType, 2)).toEqual(['resource=b', 'added']);
+	});
+});
+
+describe('isNewParameterPath', () => {
+	const newPaths = new Set(['parameters.rows.timeout', 'parameters.rows']);
+
+	it('matches the option of a repeated collection by its path without the index', () => {
+		expect(isNewParameterPath(newPaths, 'parameters.rows[2].timeout')).toBe(true);
+	});
+
+	it('keeps a plain path and does not match the repeated item itself', () => {
+		expect(isNewParameterPath(newPaths, 'parameters.rows.timeout')).toBe(true);
+		expect(isNewParameterPath(newPaths, 'parameters.rows[0]')).toBe(false);
+		expect(isNewParameterPath(newPaths, 'parameters.other.timeout')).toBe(false);
 	});
 });
