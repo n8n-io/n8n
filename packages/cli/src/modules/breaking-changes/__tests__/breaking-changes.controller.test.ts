@@ -321,7 +321,8 @@ describe('BreakingChangesController', () => {
 			);
 			expect(res.send).toHaveBeenCalledTimes(1);
 			const [body] = res.send.mock.calls[0];
-			expect(body).toMatch(/^target_version,current_version,synced_at,/);
+			// A byte order mark makes Excel read the file as UTF-8.
+			expect(body).toMatch(/^\uFEFFtarget_version,current_version,synced_at,/);
 			expect(body).toContain('v2,2.0.0,2026-01-01T00:00:00.000Z,3,2,0');
 		});
 
@@ -471,7 +472,7 @@ describe('BreakingChangesController', () => {
 				'attachment; filename="migration-report-removed-nodes-v3-2026-12-04.csv"',
 			);
 			const [body] = res.send.mock.calls[0];
-			expect(body).toMatch(/^rule_id,rule_title,workflow_id,/);
+			expect(body).toMatch(/^\uFEFFrule_id,rule_title,workflow_id,/);
 		});
 
 		it('writes only the requested workflows of the user, in the requested order', async () => {

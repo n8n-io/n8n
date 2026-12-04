@@ -292,6 +292,15 @@ describe('toRuleFindingsCsv', () => {
 		expect(toRuleFindingsCsv(detail([])).split('\r\n')).toHaveLength(2);
 	});
 
+	it.each(['=', '+', '-', '@', '\t', '\r'])(
+		'prefixes a workflow name that starts with %j, which a spreadsheet reads as a formula',
+		(prefix) => {
+			const csv = toRuleFindingsCsv(detail([detailWorkflow({ name: `${prefix}1+1` })]));
+
+			expect(csv).toContain(`'${prefix}1+1`);
+		},
+	);
+
 	it('quotes a workflow name with a comma and prefixes one a spreadsheet reads as a formula', () => {
 		const csv = toRuleFindingsCsv(
 			detail([

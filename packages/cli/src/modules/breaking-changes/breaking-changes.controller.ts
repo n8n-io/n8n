@@ -111,7 +111,8 @@ export class BreakingChangesController {
 		res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
 		// A cross-origin editor, as in local development, reads the file name only when exposed.
 		res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-		res.send(csv);
+		// A byte order mark makes Excel read the file as UTF-8, like the data table export.
+		res.send(`\uFEFF${csv}`);
 	}
 
 	private async assertCanEdit(user: User, workflowId: string): Promise<void> {
