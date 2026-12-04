@@ -897,10 +897,13 @@ function warnRedactionMarkers(
 	workflowId: string,
 	nodes: Array<Record<string, unknown>>,
 ): void {
-	// Bracketed markers from text/key scrubbing + the URL-safe bare form the
-	// structure-preserving pass writes into query values and path segments.
-	const count = (JSON.stringify(nodes).match(/\[REDACTED\]|\[redacted\]|[=/]REDACTED\b/g) ?? [])
-		.length;
+	// Bracketed markers, with or without a category, plus the URL-safe bare form
+	// the structure-preserving pass writes into query values and path segments.
+	const count = (
+		JSON.stringify(nodes).match(
+			/\[REDACTED(?::[a-z_-]+(?::\d+)?)?\]|\[redacted\]|[=/]REDACTED\b/g,
+		) ?? []
+	).length;
 	if (count > 0) {
 		console.warn(
 			`[seed] Thread ${threadId}: workflow ${workflowId} carries ${count} redaction marker(s) from trace scrubbing — seeded as-is; execution may differ from the original.`,
