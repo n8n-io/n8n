@@ -810,7 +810,12 @@ describe('AssistantAgentProvider', () => {
 			const source = { workflowId: 'wf-1' };
 			await expect(storedFiles?.storeWorkflowFile?.(binary, source)).resolves.toBe(stored);
 			expect(turn.readFileBinary).toHaveBeenCalledWith('att-1');
-			expect(turn.storeWorkflowFile).toHaveBeenCalledWith(binary, source);
+			expect(turn.storeWorkflowFile).toHaveBeenCalledWith(binary, source, undefined);
+			// At the file cap, the store only looks up a file that the run passed on.
+			await storedFiles?.storeWorkflowFile?.(binary, source, { passedOnOnly: true });
+			expect(turn.storeWorkflowFile).toHaveBeenLastCalledWith(binary, source, {
+				passedOnOnly: true,
+			});
 		});
 
 		describe('storing a file of outputs/', () => {
