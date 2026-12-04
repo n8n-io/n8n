@@ -96,6 +96,8 @@ function toTurnEvent(event: TimelineEvent): AgentTurnTimelineEvent[] {
 			return [{ type: 'suspension', toolCallId: event.toolCallId, toolName: event.toolName }];
 		case 'hitl-response':
 			return [{ type: 'hitl-response', toolCallId: event.toolCallId, response: event.response }];
+		case 'input':
+			return [{ type: 'input' }];
 		default:
 			return [];
 	}
@@ -163,6 +165,20 @@ async function sessionServices() {
 		executionRows: Container.get(AgentExecutionRepository),
 		sessionStop: Container.get(AgentSessionStopService),
 		parseStandardApprovalSuspension,
+	};
+}
+
+async function steeringServices() {
+	const [session, { AgentMessageQueueService }, { AgentMessageQueueRepository }] =
+		await Promise.all([
+			sessionServices(),
+			import('@/modules/agents/agent-message-queue.service.js'),
+			import('@/modules/agents/repositories/agent-message-queue.repository.js'),
+		]);
+	return {
+		...session,
+		queue: Container.get(AgentMessageQueueService),
+		queueItems: Container.get(AgentMessageQueueRepository),
 	};
 }
 
@@ -322,7 +338,7 @@ export class AgentToolAdapter extends AgentToolPort {
 		sessionId: string,
 		since: number,
 	): Promise<AgentTurnSnapshot | null> {
-		const services = await sessionServices();
+		const services = await steeringServices();
 		const thread = await this.findOwnedThread(services, projectId, caller, sessionId);
 		if (!thread) return null;
 		const rows = (await services.executionRows.findByThreadIdOrdered(sessionId)).filter(
@@ -363,6 +379,7 @@ export class AgentToolAdapter extends AgentToolPort {
 			executions,
 			pendingApprovals,
 			waitsForOtherInput,
+			queuedMessages: (await services.queueItems.hasItems(sessionId)) ? 1 : 0,
 		};
 	}
 
@@ -556,6 +573,24 @@ export class AgentToolAdapter extends AgentToolPort {
 		if (latest?.status === 'success' && latest.hitlStatus !== 'suspended') return 'success';
 		if (latest?.status === 'cancelled') return 'cancelled';
 		return 'error';
+	}
+
+	async sendToRunningSession(
+		projectId: string,
+		caller: AgentToolCaller,
+		sessionId: string,
+		message: string,
+	): Promise<boolean> {
+		const services = await steeringServices();
+		const thread = await this.findOwnedThread(services, projectId, caller, sessionId);
+		if (!thread) return false;
+		await services.queue.enqueueMcpServerMessage({
+			threadId: sessionId,
+			userId: caller.userId,
+			resourceId: resourceIdOf(caller),
+			message,
+		});
+		return true;
 	}
 
 	async stopSession(

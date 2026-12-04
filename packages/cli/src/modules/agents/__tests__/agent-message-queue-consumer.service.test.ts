@@ -431,6 +431,42 @@ describe('AgentMessageQueueConsumer', () => {
 		expect(queue.recordFailure).not.toHaveBeenCalled();
 	});
 
+	it('runs a message of an MCP server client as the next turn of its session, without a chat surface', async () => {
+		const item = claim('session');
+		const resourceId = 'mcp-server:server-1:user:user-1';
+		item.payload = { kind: 'mcp_server', message: 'Use the March invoices too.', resourceId };
+		item.item.payload = { kind: 'mcp_server' };
+		item.thread = mock<AgentExecutionThread>({
+			id: 'session',
+			agentId: 'agent',
+			projectId: 'project',
+			ownerId: null,
+		});
+		repository.findThreadIds.mockResolvedValue(['session']);
+		queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+		orchestrator.executeForChatPublished.mockImplementation(async function* () {
+			yield { type: 'text-delta', id: 'text', delta: 'done' };
+		});
+		consumer.start();
+		await vi.waitFor(() =>
+			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId),
+		);
+		expect(orchestrator.executeForChatPublished).toHaveBeenCalledWith(
+			expect.objectContaining({
+				agentId: 'agent',
+				projectId: 'project',
+				message: 'Use the March invoices too.',
+				memory: { threadId: 'session', resourceId },
+				integrationType: 'mcp_server',
+				sessionMode: 'existing',
+				admittedExecution: item.admission,
+			}),
+		);
+		expect(chatExecutions.register).not.toHaveBeenCalled();
+		expect(streams.createSender).not.toHaveBeenCalled();
+		expect(queue.recordFailure).not.toHaveBeenCalled();
+	});
+
 	it('runs a hidden n8n Chat stop report as a pause report', async () => {
 		const item = claim('session');
 		item.payload = {

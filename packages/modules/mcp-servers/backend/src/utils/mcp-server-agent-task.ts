@@ -98,9 +98,11 @@ function toolCalls(executions: AgentTurnExecution[]): ToolCallEvent[] {
 }
 
 function finalText(execution: AgentTurnExecution): string {
-	const lastToolCall = execution.timeline.findLastIndex((event) => event.type === 'tool-call');
+	const lastBreak = execution.timeline.findLastIndex(
+		(event) => event.type === 'tool-call' || event.type === 'input',
+	);
 	return execution.timeline
-		.slice(lastToolCall + 1)
+		.slice(lastBreak + 1)
 		.flatMap((event) => (event.type === 'text' ? [event.content] : []))
 		.join('')
 		.trim();

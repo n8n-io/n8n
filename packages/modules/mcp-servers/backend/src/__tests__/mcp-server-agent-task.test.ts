@@ -54,6 +54,7 @@ function snapshot(overrides: Partial<AgentTurnSnapshot> = {}): AgentTurnSnapshot
 		executions: [],
 		pendingApprovals: [],
 		waitsForOtherInput: false,
+		queuedMessages: 0,
 		...overrides,
 	};
 }
@@ -297,6 +298,19 @@ describe('toTaskState', () => {
 		expect(
 			toTaskState(snapshot({ executions: [done] }), context({ queuedMessages: 1 })).status,
 		).toBe('working');
+	});
+
+	it('answers with the text after the last message that steered the run', () => {
+		const steered = execution({
+			status: 'success',
+			timeline: [
+				{ type: 'text', content: 'Here is the Q3 summary.' },
+				{ type: 'input' },
+				{ type: 'text', content: 'PINEAPPLE revenue grew 4%.' },
+			],
+		});
+		const state = toTaskState(snapshot({ executions: [steered] }), context());
+		expect(resultBody(state)?.answer).toBe('PINEAPPLE revenue grew 4%.');
 	});
 
 	it('maps a stopped session to cancelled', () => {

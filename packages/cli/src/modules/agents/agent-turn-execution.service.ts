@@ -132,6 +132,10 @@ interface ChatExecutionControl {
 	surface: AgentChatSurface;
 }
 
+function isSteerable(turn: AgentTurnRequest, chatControl?: ChatExecutionControl): boolean {
+	return chatControl !== undefined || turn.recording.source === 'mcp_server';
+}
+
 function getMaxIterationsChunks(): StreamChunk[] {
 	const id = crypto.randomUUID();
 	return [
@@ -690,7 +694,7 @@ export class AgentTurnExecutionService {
 			{
 				...turn.recording,
 				previewChat: config.chatSurface === 'preview' ? true : undefined,
-				acceptsSteering: chatControl !== undefined && config.acceptsSteering !== false,
+				acceptsSteering: isSteerable(turn, chatControl) && config.acceptsSteering !== false,
 				resumeRunId: turn.type === 'resume' ? turn.options.runId : undefined,
 				allowSuspendedPredecessor: config.automaticPreviewContinuation,
 				...(config.backgroundJobSignal
@@ -778,7 +782,7 @@ export class AgentTurnExecutionService {
 		}
 
 		const steer =
-			chatControl && config.acceptsSteering !== false
+			isSteerable(turn, chatControl) && config.acceptsSteering !== false
 				? async (boundary: AgentInputBoundary) => {
 						const result = await this.steering.consume(
 							{ ...config.context, executionId, resourceId: turn.recording.resourceId },
@@ -786,7 +790,7 @@ export class AgentTurnExecutionService {
 							recorder,
 							turn.options.abortSignal!,
 						);
-						if (result.stopped) chatControl.controller.abort();
+						if (result.stopped) chatControl?.controller.abort();
 						for (const event of result.events) state.steeredMessages.set(event.message.id, event);
 						return result.messages;
 					}

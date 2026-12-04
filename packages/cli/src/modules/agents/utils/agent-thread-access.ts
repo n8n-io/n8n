@@ -53,6 +53,7 @@ export function chatSurfaceForKind(kind: QueuedUserChatMessage['kind']): AgentCh
 		case 'system':
 			return 'system';
 		case 'preview':
+		case 'mcp_server':
 			return 'preview';
 	}
 }

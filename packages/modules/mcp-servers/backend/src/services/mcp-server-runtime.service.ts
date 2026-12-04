@@ -698,9 +698,23 @@ export class McpServerRuntimeService {
 			return { status: 'error', result: errorResult(message), errorMessage: message };
 		}
 		if (status.state === 'running') {
-			const message =
-				'The session is still working on its current turn. Wait for its task to complete, then send the message again.';
-			return { status: 'error', result: errorResult(message), errorMessage: message };
+			const delivered = await this.agents.sendToRunningSession(
+				server.projectId,
+				agentCaller,
+				parsed.data.sessionId,
+				parsed.data.message,
+			);
+			if (!delivered) {
+				const message = `There is no session "${parsed.data.sessionId}" of yours on this server.`;
+				return { status: 'error', result: errorResult(message), errorMessage: message };
+			}
+			const text = JSON.stringify({
+				sessionId: parsed.data.sessionId,
+				agent: status.agentName,
+				status: 'delivered',
+				message: `${status.agentName} gets the message at its next step. The running task continues, and its result includes the answer.`,
+			});
+			return { status: 'success', result: { content: [{ type: 'text', text }] } };
 		}
 		const agentTool = (await this.tools.listByServerAndKind(server.id, 'agent')).find(
 			(tool) => tool.targetId === status.agentId,

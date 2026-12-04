@@ -435,6 +435,37 @@ export class AgentMessageQueueService {
 		this.updates.notifyQueueUpdated(input.threadId);
 	}
 
+	/**
+	 * Add a message from the client of a custom MCP server to its session. The running
+	 * execution reads it at its next step. When no execution can take it, it waits in the
+	 * queue and runs as the next turn. The caller checked that the client owns the session.
+	 */
+	async enqueueMcpServerMessage(input: {
+		threadId: string;
+		userId: string;
+		resourceId: string;
+		message: string;
+	}): Promise<void> {
+		await this.txRunner.run({}, async (ctx) => {
+			const thread = await this.threadRepository.lockById(input.threadId, ctx);
+			if (!thread) throw new NotFoundError('Session not found');
+			const item = await this.enqueueMessage(
+				thread.id,
+				'mcp_server',
+				{
+					kind: 'mcp_server',
+					userId: input.userId,
+					resourceId: input.resourceId,
+					message: input.message,
+				},
+				ctx,
+			);
+			const execution = await this.steering.findEligible(thread, ctx);
+			if (execution) await this.repository.reserveSteering(thread.id, item.id, execution.id, ctx);
+		});
+		this.onAvailable?.(input.threadId);
+	}
+
 	private async assertUserChatAccess(
 		thread: AgentExecutionThread,
 		input: Omit<PendingMessageScope, 'threadId'>,

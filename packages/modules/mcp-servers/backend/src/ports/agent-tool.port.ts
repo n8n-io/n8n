@@ -52,7 +52,8 @@ export type AgentTurnTimelineEvent =
 			success: boolean;
 	  }
 	| { type: 'suspension'; toolCallId: string; toolName: string }
-	| { type: 'hitl-response'; toolCallId: string; response: unknown };
+	| { type: 'hitl-response'; toolCallId: string; response: unknown }
+	| { type: 'input' };
 
 export interface AgentTurnExecution {
 	id: string;
@@ -80,6 +81,7 @@ export interface AgentTurnSnapshot {
 	executions: AgentTurnExecution[];
 	pendingApprovals: AgentPendingApproval[];
 	waitsForOtherInput: boolean;
+	queuedMessages: number;
 }
 
 export interface AgentSessionStatus {
@@ -197,6 +199,13 @@ export abstract class AgentToolPort {
 		caller: AgentToolCaller,
 		sessionId: string,
 	): Promise<AgentSessionStatus | null>;
+
+	abstract sendToRunningSession(
+		projectId: string,
+		caller: AgentToolCaller,
+		sessionId: string,
+		message: string,
+	): Promise<boolean>;
 
 	abstract stopSession(
 		projectId: string,

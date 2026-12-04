@@ -126,7 +126,7 @@ export class McpServerAgentTasks {
 				? this.sessionUrl(snapshot.projectId, snapshot.agentId, parsed.sessionId)
 				: this.urls.getInstanceBaseUrl(),
 			...answers,
-			queuedMessages: 0,
+			queuedMessages: snapshot?.queuedMessages ?? 0,
 			failure: failure && failure.at >= parsed.startedAt ? failure : undefined,
 			startedAt: parsed.startedAt,
 			now,
