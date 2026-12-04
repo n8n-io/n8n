@@ -98,7 +98,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 });
 
 const ROUTER_CREDENTIAL_TYPE = 'n8nRouterApi';
-const balancedId = buildMenuItemId('n8n-router', 'model', 'balanced');
+const presetId = (provider: string) => buildMenuItemId('n8n-router', 'model', provider);
 
 const renderComponent = createComponentRenderer(AgentModelSelector, {
 	props: {
@@ -122,19 +122,20 @@ function routerModel(preset: string): AgentModelOption {
 describe('AgentModelSelector n8n Router', () => {
 	beforeEach(() => {
 		mocks.isEnabled.value = true;
-		mocks.servableTypes = new Set([ROUTER_CREDENTIAL_TYPE]);
+		// Gateway credits serve the router, OpenAI and Anthropic here, but not Google.
+		mocks.servableTypes = new Set([ROUTER_CREDENTIAL_TYPE, 'openAiApi', 'anthropicApi']);
 		mocks.restrictedTypes = new Set();
 	});
 
-	it('lists the router presets when the Gateway can serve the router', () => {
-		const { getByTestId } = renderComponent({ pinia: createTestingPinia() });
+	it('lists a preset for each provider that the Gateway serves', () => {
+		const { getByTestId, queryByTestId } = renderComponent({ pinia: createTestingPinia() });
 
 		expect(getByTestId('n8n-router')).toHaveTextContent('n8n Router');
-		expect(getByTestId(balancedId)).toHaveTextContent(
-			'Balanced | Weigh cost against capability per prompt',
+		expect(getByTestId(presetId('openai'))).toHaveTextContent(
+			'OpenAI | Picks the OpenAI model that fits each request',
 		);
-		expect(getByTestId(buildMenuItemId('n8n-router', 'model', 'cost'))).toBeInTheDocument();
-		expect(getByTestId(buildMenuItemId('n8n-router', 'model', 'quality'))).toBeInTheDocument();
+		expect(getByTestId(presetId('anthropic'))).toBeInTheDocument();
+		expect(queryByTestId(presetId('google'))).not.toBeInTheDocument();
 	});
 
 	it.each([
@@ -145,16 +146,16 @@ describe('AgentModelSelector n8n Router', () => {
 		const { queryByTestId } = renderComponent({ pinia: createTestingPinia() });
 
 		expect(queryByTestId('n8n-router')).not.toBeInTheDocument();
-		expect(queryByTestId(balancedId)).not.toBeInTheDocument();
+		expect(queryByTestId(presetId('openai'))).not.toBeInTheDocument();
 	});
 
 	it('selects a preset with the managed credential', async () => {
 		const { getByTestId, emitted } = renderComponent({ pinia: createTestingPinia() });
 
-		await userEvent.click(getByTestId(balancedId));
+		await userEvent.click(getByTestId(presetId('openai')));
 
 		expect(emitted().selectCredential).toEqual([['n8n-router', AI_GATEWAY_MANAGED_TAG]]);
-		expect(emitted().change).toEqual([[{ provider: 'n8n-router', model: 'balanced' }]]);
+		expect(emitted().change).toEqual([[{ provider: 'n8n-router', model: 'openai' }]]);
 	});
 
 	it('disables the router and hides its presets when its credential type is restricted', () => {
@@ -162,17 +163,17 @@ describe('AgentModelSelector n8n Router', () => {
 		const { getByTestId, queryByTestId } = renderComponent({ pinia: createTestingPinia() });
 
 		expect(getByTestId('n8n-router')).toBeDisabled();
-		expect(queryByTestId(balancedId)).not.toBeInTheDocument();
+		expect(queryByTestId(presetId('openai'))).not.toBeInTheDocument();
 	});
 
-	it('shows the preset label, not its id, for the selected preset', () => {
+	it('names the router with the provider for the selected preset', () => {
 		const { getByTestId } = renderComponent({
 			pinia: createTestingPinia(),
-			props: { selectedModel: routerModel('balanced') },
+			props: { selectedModel: routerModel('anthropic') },
 		});
 
-		expect(getByTestId('selected-label')).toHaveTextContent('Balanced');
-		expect(getByTestId('selected-label')).not.toHaveTextContent('balanced');
+		// The provider name alone would read as Anthropic selected directly.
+		expect(getByTestId('selected-label')).toHaveTextContent('n8n Router: Anthropic');
 	});
 
 	describe('custom preset', () => {

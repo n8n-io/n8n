@@ -3,6 +3,7 @@ import {
 	findN8nRouterTargetProvider,
 	getN8nRouterTargetCredentialType,
 	N8N_ROUTER_CUSTOM_MODEL,
+	N8N_ROUTER_PRESET_PROVIDERS,
 	N8N_ROUTER_TARGET_PROVIDERS,
 	N8nRouterCustomPresetSchema,
 } from '../n8n-router.schema';
@@ -50,6 +51,11 @@ describe('N8nRouterCustomPresetSchema', () => {
 		expect(N8nRouterCustomPresetSchema.safeParse({ ...preset, tiers }).success).toBe(false);
 	});
 
+	it('keeps the fallback choice', () => {
+		const parsed = N8nRouterCustomPresetSchema.parse({ ...preset, fallback: true });
+		expect(parsed.fallback).toBe(true);
+	});
+
 	it('rejects an empty label', () => {
 		expect(N8nRouterCustomPresetSchema.safeParse({ ...preset, label: ' ' }).success).toBe(false);
 	});
@@ -67,6 +73,10 @@ describe('n8n Router target providers', () => {
 			'alibabaCloudApi',
 			'minimaxApi',
 		]);
+	});
+
+	it('has a built-in preset for a few of the targets only', () => {
+		expect(N8N_ROUTER_PRESET_PROVIDERS).toEqual(['openai', 'google', 'anthropic']);
 	});
 
 	it('finds the target that a credential type serves', () => {
@@ -96,7 +106,7 @@ describe('agent config with the n8n Router custom preset', () => {
 
 	it('does not need a preset for a built-in preset', () => {
 		expect(
-			RunnableAgentJsonConfigSchema.safeParse(agent({ model: 'n8n-router/balanced' })).success,
+			RunnableAgentJsonConfigSchema.safeParse(agent({ model: 'n8n-router/openai' })).success,
 		).toBe(true);
 	});
 });

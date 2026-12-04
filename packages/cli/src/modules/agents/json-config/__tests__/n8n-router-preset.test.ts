@@ -42,6 +42,19 @@ describe('withN8nRouterPreset', () => {
 		expect(decode(result.headers[N8N_ROUTER_PRESET_HEADER])).toEqual({
 			tiers: sentTiers,
 			useJudge: true,
+			fallback: false,
+		});
+	});
+
+	it('sends the fallback choice of a custom preset', () => {
+		const withFallback = config('n8n-router/custom');
+		withFallback.config = { n8nRouter: { label: 'Mine', tiers, fallback: true } };
+		const result = withN8nRouterPreset(withFallback, resolved) as {
+			headers: Record<string, string>;
+		};
+		expect(decode(result.headers[N8N_ROUTER_PRESET_HEADER])).toMatchObject({
+			useJudge: false,
+			fallback: true,
 		});
 	});
 
@@ -55,7 +68,7 @@ describe('withN8nRouterPreset', () => {
 	});
 
 	it.each([
-		['a built-in preset', config('n8n-router/balanced')],
+		['a built-in preset', config('n8n-router/openai')],
 		['another provider', config('openai/gpt-6-luna')],
 		['a custom preset model without a preset', config('n8n-router/custom', false)],
 	])('leaves the model config unchanged for %s', (_name, agentConfig) => {

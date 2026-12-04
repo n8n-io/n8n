@@ -1,7 +1,7 @@
-import { generateText } from 'ai';
+import { APICallError, generateText } from 'ai';
 
 import { createModel } from '../model-factory';
-import { buildRequestView } from '../n8n-router-model';
+import { buildRequestView, createN8nRouterModel } from '../n8n-router-model';
 
 const ROUTER_URL = 'https://gw.example/v1/gateway/exec/agent/a1/n8n-router/v1';
 const ANTHROPIC_URL = 'https://gw.example/v1/gateway/exec/agent/a1/anthropic/v1';
@@ -47,7 +47,7 @@ function routerModel(
 ) {
 	const model = createModel(
 		{
-			id: 'n8n-router/balanced',
+			id: 'n8n-router/openai',
 			apiKey: 'gateway-jwt',
 			baseURL: ROUTER_URL,
 			resolveTarget,
@@ -71,7 +71,7 @@ describe('n8n Router model', () => {
 		expect(decide.url).toBe(`${ROUTER_URL}/decide`);
 		expect(decide.headers.get('authorization')).toBe('Bearer gateway-jwt');
 		expect(decide.body).toMatchObject({
-			model: 'balanced',
+			model: 'openai',
 			request: { ask: 'What is 2 + 2?', hasTools: false, hasImages: false },
 			credentialTypes: ['openAiApi', 'anthropicApi'],
 		});
@@ -151,6 +151,124 @@ describe('n8n Router model', () => {
 			`${ROUTER_URL}/decide`,
 			`${ROUTER_URL}/decide`,
 		]);
+	});
+});
+
+describe('n8n Router model fallbacks', () => {
+	const chosen = { credentialType: 'openAiApi', model: 'gpt-6-luna' };
+	const fallbacks = [
+		{ credentialType: 'googlePalmApi', model: 'gemini-3.8-flash' },
+		{ credentialType: 'anthropicApi', model: 'claude-haiku-5-5' },
+	];
+	const callOptions = (ask: string, abortSignal?: AbortSignal) => ({
+		prompt: [{ role: 'user' as const, content: [{ type: 'text' as const, text: ask }] }],
+		...(abortSignal && { abortSignal }),
+	});
+
+	/**
+	 * A router over stub models, one for each model name. `outcomes` says what a
+	 * call to a model does: an error to throw, or nothing for an answer.
+	 */
+	function setup(outcomes: Record<string, unknown> = {}, unresolvable: string[] = []) {
+		const decide = vi.fn(
+			async () =>
+				await Promise.resolve(
+					new Response(JSON.stringify({ ...chosen, tier: 'simple', fallbacks }), { status: 200 }),
+				),
+		);
+		const calls: string[] = [];
+		const model = createN8nRouterModel({
+			preset: 'openai',
+			apiKey: 'gateway-jwt',
+			baseURL: ROUTER_URL,
+			fetch: decide as never,
+			resolveTarget: async (choice) => {
+				if (unresolvable.includes(choice.model)) throw new Error('no credential');
+				return await Promise.resolve(choice.model);
+			},
+			buildModel: (config) =>
+				({
+					specificationVersion: 'v4',
+					provider: 'stub',
+					modelId: config,
+					supportedUrls: {},
+					doGenerate: async () => {
+						calls.push(config as string);
+						if (config in outcomes) throw outcomes[config as string];
+						return await Promise.resolve({ answeredBy: config });
+					},
+					doStream: async () => await Promise.reject(new Error('not used')),
+				}) as never,
+		});
+		return { model, decide, calls };
+	}
+
+	const apiError = (statusCode: number) =>
+		new APICallError({
+			message: `HTTP ${statusCode}`,
+			url: 'x',
+			requestBodyValues: {},
+			statusCode,
+		});
+
+	it('gives the call to the next fallback when the chosen model fails', async () => {
+		const { model, calls } = setup({ 'gpt-6-luna': apiError(404) });
+
+		await expect(model.doGenerate(callOptions('hi'))).resolves.toEqual({
+			answeredBy: 'gemini-3.8-flash',
+		});
+		expect(calls).toEqual(['gpt-6-luna', 'gemini-3.8-flash']);
+	});
+
+	it('stays on the model that worked for the rest of the turn', async () => {
+		const { model, decide, calls } = setup({ 'gpt-6-luna': apiError(500) });
+
+		await model.doGenerate(callOptions('hi'));
+		await model.doGenerate(callOptions('hi'));
+
+		expect(calls).toEqual(['gpt-6-luna', 'gemini-3.8-flash', 'gemini-3.8-flash']);
+		expect(decide).toHaveBeenCalledTimes(1);
+	});
+
+	it('skips a fallback that this instance cannot call', async () => {
+		const { model, calls } = setup({ 'gpt-6-luna': apiError(500) }, ['gemini-3.8-flash']);
+
+		await expect(model.doGenerate(callOptions('hi'))).resolves.toEqual({
+			answeredBy: 'claude-haiku-5-5',
+		});
+		expect(calls).toEqual(['gpt-6-luna', 'claude-haiku-5-5']);
+	});
+
+	it('fails with the error of the chosen model when every model fails', async () => {
+		const first = apiError(404);
+		const { model, calls } = setup({
+			'gpt-6-luna': first,
+			'gemini-3.8-flash': apiError(500),
+			'claude-haiku-5-5': apiError(503),
+		});
+
+		await expect(model.doGenerate(callOptions('hi'))).rejects.toBe(first);
+		expect(calls).toHaveLength(3);
+	});
+
+	it.each([
+		['the token is refused', 401],
+		['the credits are used up', 402],
+	])('does not fall back when %s', async (_name, statusCode) => {
+		const error = apiError(statusCode);
+		const { model, calls } = setup({ 'gpt-6-luna': error });
+
+		await expect(model.doGenerate(callOptions('hi'))).rejects.toBe(error);
+		expect(calls).toEqual(['gpt-6-luna']);
+	});
+
+	it('does not fall back when the caller cancelled the call', async () => {
+		const controller = new AbortController();
+		controller.abort();
+		const { model, calls } = setup({ 'gpt-6-luna': new Error('aborted') });
+
+		await expect(model.doGenerate(callOptions('hi', controller.signal))).rejects.toThrow('aborted');
+		expect(calls).toEqual(['gpt-6-luna']);
 	});
 });
 

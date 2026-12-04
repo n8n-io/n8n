@@ -29,6 +29,19 @@ export const N8N_ROUTER_TARGET_PROVIDERS = [
 export type N8nRouterTargetProvider = (typeof N8N_ROUTER_TARGET_PROVIDERS)[number];
 
 /**
+ * The built-in presets of the n8n Router: one for each of these providers. A
+ * preset routes within its provider, and its model id is `n8n-router/<provider>`.
+ * When a call fails, the router tries the same level of the other presets.
+ */
+export const N8N_ROUTER_PRESET_PROVIDERS = [
+	'openai',
+	'google',
+	'anthropic',
+] as const satisfies readonly N8nRouterTargetProvider[];
+
+export type N8nRouterPresetProvider = (typeof N8N_ROUTER_PRESET_PROVIDERS)[number];
+
+/**
  * The credential type that names a router target to the gateway. The gateway
  * and n8n name some providers differently, so they share the credential type.
  */
@@ -59,6 +72,8 @@ export const N8nRouterCustomPresetSchema = z
 			complex: N8nRouterTierEntrySchema,
 		}),
 		useJudge: z.boolean().optional(),
+		/** When a call fails, try the same level of the built-in presets. */
+		fallback: z.boolean().optional(),
 	})
 	.describe(
 		`Custom preset of the n8n Router: the model for each task complexity tier. Used only when the model is "${N8N_ROUTER_CUSTOM_MODEL}". Do not set unless the user explicitly asks.`,

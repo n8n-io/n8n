@@ -52,6 +52,7 @@ const providers = computed<TargetProvider[]>(() =>
 );
 
 const useJudge = ref(false);
+const useFallback = ref(false);
 const submitted = ref(false);
 const tiers = reactive<Record<N8nRouterTier, TierChoice>>({
 	simple: { provider: 'openai', model: '' },
@@ -65,6 +66,7 @@ watch(
 		if (!open) return;
 		submitted.value = false;
 		useJudge.value = props.preset?.useJudge === true;
+		useFallback.value = props.preset?.fallback === true;
 		const fallback = providers.value[0] ?? 'openai';
 		for (const tier of N8N_ROUTER_TIERS) {
 			const saved = props.preset?.tiers[tier];
@@ -138,6 +140,7 @@ function onSave() {
 			complex: { ...tiers.complex },
 		},
 		...(useJudge.value && { useJudge: true }),
+		...(useFallback.value && { fallback: true }),
 	});
 	emit('update:open', false);
 }
@@ -217,7 +220,7 @@ function onSave() {
 				</div>
 			</div>
 
-			<div :class="$style.judge">
+			<div :class="$style.option">
 				<N8nCheckbox
 					v-model="useJudge"
 					:disabled="disabled"
@@ -226,6 +229,18 @@ function onSave() {
 				/>
 				<N8nText step="xs" color="text-light">
 					{{ i18n.baseText('agents.n8nRouterPreset.judge.description') }}
+				</N8nText>
+			</div>
+
+			<div :class="$style.option">
+				<N8nCheckbox
+					v-model="useFallback"
+					:disabled="disabled"
+					:label="i18n.baseText('agents.n8nRouterPreset.fallback.label')"
+					data-testid="agent-n8n-router-fallback"
+				/>
+				<N8nText step="xs" color="text-light">
+					{{ i18n.baseText('agents.n8nRouterPreset.fallback.description') }}
 				</N8nText>
 			</div>
 		</div>
@@ -272,7 +287,7 @@ function onSave() {
 
 .tierHeading,
 .field,
-.judge {
+.option {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);

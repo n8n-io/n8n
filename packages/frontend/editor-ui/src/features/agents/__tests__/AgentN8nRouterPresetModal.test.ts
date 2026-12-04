@@ -163,13 +163,20 @@ describe('AgentN8nRouterPresetModal', () => {
 		expect(wrapper.emitted('save')).toEqual([[saved]]);
 	});
 
-	it('shows a fixed title and keeps the name and judge choice of a saved preset', async () => {
-		const wrapper = render({ ...saved, useJudge: true });
+	it('shows a fixed title and keeps the name, judge and fallback choices of a saved preset', async () => {
+		const wrapper = render({ ...saved, useJudge: true, fallback: true });
 		expect(wrapper.get<HTMLInputElement>('[data-testid="title"]').element.value).toBe(
 			'agents.n8nRouterPreset.defaultName',
 		);
 		await select(wrapper, 'agent-n8n-router-preset-save').trigger('click');
 
-		expect(wrapper.emitted('save')).toEqual([[{ ...saved, useJudge: true }]]);
+		expect(wrapper.emitted('save')).toEqual([[{ ...saved, useJudge: true, fallback: true }]]);
+	});
+
+	it('leaves the fallback off unless the user turns it on', async () => {
+		const wrapper = render(saved);
+		await select(wrapper, 'agent-n8n-router-preset-save').trigger('click');
+
+		expect(wrapper.emitted('save')).toEqual([[saved]]);
 	});
 });

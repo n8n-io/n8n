@@ -240,14 +240,14 @@ describe('resolveCredentialAwareModelConfig', () => {
 		} as ResolvedCredential);
 
 		const result = await resolveCredentialAwareModelConfig(
-			'n8n-router/balanced',
+			'n8n-router/openai',
 			AI_GATEWAY_MANAGED_TAG,
 			credentialProvider,
 		);
 
 		expect(credentialProvider.resolveAiGatewayModelCredential).toHaveBeenCalledWith('n8n-router');
 		expect(result).toEqual({
-			id: 'n8n-router/balanced',
+			id: 'n8n-router/openai',
 			apiKey: 'gateway-jwt',
 			baseURL: 'https://gw.example/v1/gateway/n8n-router/v1',
 			// The providers the router may choose among, as the gateway names them.
@@ -266,7 +266,7 @@ describe('resolveCredentialAwareModelConfig', () => {
 				}) as ResolvedCredential,
 		);
 		const router = (await resolveCredentialAwareModelConfig(
-			'n8n-router/balanced',
+			'n8n-router/openai',
 			AI_GATEWAY_MANAGED_TAG,
 			credentialProvider,
 		)) as {

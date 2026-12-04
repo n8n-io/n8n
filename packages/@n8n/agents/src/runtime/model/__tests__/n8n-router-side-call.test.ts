@@ -1,6 +1,6 @@
 import { asN8nRouterSideCall, N8N_ROUTER_TIER_HEADER } from '../n8n-router-side-call';
 
-const router = { id: 'n8n-router/balanced', apiKey: 'jwt', baseURL: 'https://gw/v1' };
+const router = { id: 'n8n-router/openai', apiKey: 'jwt', baseURL: 'https://gw/v1' };
 
 describe('asN8nRouterSideCall', () => {
 	it('marks an n8n Router call as a simple task', () => {
@@ -23,7 +23,7 @@ describe('asN8nRouterSideCall', () => {
 
 	it.each([
 		['another provider', { id: 'openai/gpt-6-luna', apiKey: 'sk' }],
-		['a model id string', 'n8n-router/balanced'],
+		['a model id string', 'n8n-router/openai'],
 	])('leaves %s unchanged', (_name, model) => {
 		expect(asN8nRouterSideCall(model)).toBe(model);
 	});

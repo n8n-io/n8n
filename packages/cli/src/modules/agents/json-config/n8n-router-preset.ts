@@ -27,8 +27,12 @@ export function withN8nRouterPreset(config: AgentJsonConfig, model: ModelConfig)
 			},
 		]),
 	);
-	const value = Buffer.from(JSON.stringify({ tiers, useJudge: preset.useJudge === true })).toString(
-		'base64url',
-	);
+	const value = Buffer.from(
+		JSON.stringify({
+			tiers,
+			useJudge: preset.useJudge === true,
+			fallback: preset.fallback === true,
+		}),
+	).toString('base64url');
 	return withModelConfigHeaders(model, { [N8N_ROUTER_PRESET_HEADER]: value });
 }

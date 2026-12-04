@@ -17,8 +17,10 @@ import { useFreeAiCredits } from '@/app/composables/useFreeAiCredits';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import {
 	AI_GATEWAY_MANAGED_TAG,
+	N8N_ROUTER_PRESET_PROVIDERS,
 	type AgentModelsUnavailableReason,
 	type CredentialTypeAvailability,
+	type N8nRouterPresetProvider,
 } from '@n8n/api-types';
 import {
 	ContactAdminModal,
@@ -520,26 +522,38 @@ function isAiGatewayProvider(provider: AgentModelProvider): boolean {
 	);
 }
 
-// The n8n Router is picked by routing preset, not by a model. The preset is
-// stored as the model id `n8n-router/<value>` with the managed credential.
-const N8N_ROUTER_PRESETS = [
-	{ value: 'cost', labelKey: 'agents.modelSelector.n8nRouter.cost' },
-	{ value: 'balanced', labelKey: 'agents.modelSelector.n8nRouter.balanced' },
-	{ value: 'quality', labelKey: 'agents.modelSelector.n8nRouter.quality' },
-] as const;
+// The n8n Router is picked by routing preset, not by a model. A built-in preset
+// routes within one provider; it is stored as the model id
+// `n8n-router/<provider>` with the managed credential.
+function isN8nRouterPresetProvider(value: string): value is N8nRouterPresetProvider {
+	return (N8N_ROUTER_PRESET_PROVIDERS as readonly string[]).includes(value);
+}
+
+/** The built-in presets whose provider Gateway credits serve on this instance. */
+function servedN8nRouterPresets(): N8nRouterPresetProvider[] {
+	return N8N_ROUTER_PRESET_PROVIDERS.filter((provider) =>
+		getProviderCredentialTypes(provider).some((type) => aiGateway.canServeCredentialType(type)),
+	);
+}
 
 const N8N_ROUTER_CREDENTIAL_TYPE = getProviderCredentialTypes('n8n-router')[0];
 /** Model id (after `n8n-router/`) of the custom preset; its tiers are in the agent config. */
 const N8N_ROUTER_CUSTOM_PRESET = 'custom';
 
-/** A router preset is stored by its id (`balanced`), so show its label instead. */
+/**
+ * A router preset is stored by its id, so show a label instead. A built-in
+ * preset names the router too: its provider's name alone would read as that
+ * provider selected directly.
+ */
 function n8nRouterPresetLabel(): string | undefined {
 	if (selectedModel?.provider !== 'n8n-router') return undefined;
 	if (selectedModel.model === N8N_ROUTER_CUSTOM_PRESET) {
 		return customRouterPresetLabel ?? i18n.baseText('agents.modelSelector.n8nRouter.custom.label');
 	}
-	const preset = N8N_ROUTER_PRESETS.find((p) => p.value === selectedModel.model);
-	return preset && i18n.baseText(`${preset.labelKey}.label`);
+	if (!isN8nRouterPresetProvider(selectedModel.model)) return undefined;
+	return i18n.baseText('agents.modelSelector.n8nRouter.preset.selected', {
+		interpolate: { provider: AGENT_MODEL_PROVIDER_DEFINITIONS[selectedModel.model].displayName },
+	});
 }
 
 function showN8nRouter(): boolean {
@@ -566,16 +580,21 @@ function n8nRouterMenuItem(connected = false): MenuItem {
 			...(connected ? { connectedLabel: i18n.baseText('agents.modelSelector.connected') } : {}),
 		},
 		children: [
-			...N8N_ROUTER_PRESETS.map<MenuItem>((preset) => ({
-				id: buildMenuItemId('n8n-router', 'model', preset.value),
-				label: i18n.baseText(`${preset.labelKey}.label`),
-				checked: selectedPreset === preset.value,
-				data: {
-					provider: 'n8n-router',
-					// A line under the label, not the trailing info-icon tooltip.
-					subtitle: i18n.baseText(`${preset.labelKey}.description`),
-				},
-			})),
+			...servedN8nRouterPresets().map<MenuItem>((preset) => {
+				const provider = AGENT_MODEL_PROVIDER_DEFINITIONS[preset].displayName;
+				return {
+					id: buildMenuItemId('n8n-router', 'model', preset),
+					label: provider,
+					checked: selectedPreset === preset,
+					data: {
+						provider: 'n8n-router',
+						// A line under the label, not the trailing info-icon tooltip.
+						subtitle: i18n.baseText('agents.modelSelector.n8nRouter.preset.description', {
+							interpolate: { provider },
+						}),
+					},
+				};
+			}),
 			...(allowCustomRouterPreset ? [customRouterPresetMenuItem(selectedPreset)] : []),
 		],
 	};
