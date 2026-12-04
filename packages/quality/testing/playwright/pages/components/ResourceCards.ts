@@ -72,8 +72,9 @@ export class ResourceCards {
 		await this.clickCardAction(folderCard, 'delete');
 	}
 
+	/** Clicks the name: the middle of the row can be on the project link. */
 	async clickWorkflowCard(workflowName: string): Promise<void> {
-		await this.getWorkflow(workflowName).getByTestId('card-content').click();
+		await this.getWorkflow(workflowName).getByTestId('workflow-card-name').click();
 	}
 
 	async clickCredentialCard(credentialName: string): Promise<void> {
