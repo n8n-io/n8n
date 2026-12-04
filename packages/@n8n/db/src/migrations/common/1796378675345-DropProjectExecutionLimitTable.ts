@@ -4,8 +4,12 @@ const TABLE = 'project_execution_limit';
 
 /**
  * Execution limit policies replace this table, and no code reads or writes it.
- * The rows are not converted, because the policy tables and the new-project
- * policy replace them.
+ *
+ * The rows are not converted. Releases from 2.49.0 contain the table, but only an
+ * instance that enables the `execution-limits` module, which is not a default
+ * module, and has its licence can have rows. The switch to policies stopped the
+ * limit check from reading this table, so a row sets no limit before this drop.
+ * The drop ships at least one release after that switch.
  *
  * The `down` creates the table again with no rows. It does not restore the
  * deleted rows.
