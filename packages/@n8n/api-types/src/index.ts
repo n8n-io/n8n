@@ -1098,6 +1098,11 @@ export type {
 	ModelComparisonRunVerdict,
 	SkippedCase,
 	ModelComparisonEstimate,
+	ModelAggregate,
+	ModelAggregateDelta,
+	ModelComparisonCaseRun,
+	ModelComparisonCaseRow,
+	ModelComparisonReport,
 } from './schemas/agent-model-comparison.schema';
 
 export {

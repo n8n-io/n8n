@@ -79,3 +79,77 @@ export interface ModelComparisonEstimate {
 	estimatedCostUsd: number | null;
 	skipped: SkippedCase[];
 }
+
+// ---------------------------------------------------------------------------
+// Report
+// ---------------------------------------------------------------------------
+
+/** A candidate minus the baseline. `null` when one side is unknown. */
+export interface ModelAggregateDelta {
+	achievedRate: number | null;
+	meanCostUsd: number | null;
+	/** Of the baseline mean. `null` when the baseline mean is unknown or zero. */
+	meanCostPercent: number | null;
+	meanLatencyMs: number | null;
+	meanLatencyPercent: number | null;
+}
+
+export interface ModelAggregate {
+	modelKey: string;
+	model: string;
+	isBaseline: boolean;
+	/** Finished runs: completed or failed. Every rate and mean below says which runs it uses. */
+	runs: number;
+	achieved: number;
+	notAchieved: number;
+	/** Completed runs that the goal check could not grade, and runs where it did not run. */
+	inconclusive: number;
+	failed: number;
+	/** Achieved runs divided by finished runs. Inconclusive and failed runs count as not achieved. */
+	achievedRate: number | null;
+	/** Completed runs with a known cost. The mean of the cost uses only these. */
+	costRuns: number;
+	meanCostUsd: number | null;
+	meanLatencyMs: number | null;
+	meanTotalTokens: number | null;
+	/** Reads that the run asked for and the recording did not hold. Completed runs only. */
+	meanDeviations: number | null;
+	totalDeviations: number;
+	/** Cost of the goal check and the simulated user. Not part of the cost of the model. */
+	meanJudgeCostUsd: number | null;
+	/** `null` for the baseline. */
+	delta: ModelAggregateDelta | null;
+}
+
+export interface ModelComparisonCaseRun {
+	runId: string;
+	repeatIndex: number;
+	status: ModelComparisonRunStatus;
+	verdict: ModelComparisonRunVerdict | null;
+	/** The replayed session, for the link to its transcript. */
+	sessionId: string | null;
+}
+
+export interface ModelComparisonCaseRow {
+	originalThreadId: string;
+	caseTitle: string;
+	byModel: Record<string, ModelComparisonCaseRun[]>;
+}
+
+export interface ModelComparisonReport {
+	id: string;
+	agentId: string;
+	status: ModelComparisonStatus;
+	baselineModelKey: string;
+	repeats: number;
+	totalRuns: number;
+	/** Completed, failed and cancelled runs. */
+	finishedRuns: number;
+	createdAt: string;
+	startedAt: string | null;
+	finishedAt: string | null;
+	error: string | null;
+	/** The baseline first, then the candidates in the order of the request. */
+	models: ModelAggregate[];
+	cases: ModelComparisonCaseRow[];
+}
