@@ -12,6 +12,7 @@ import { BaseEntity, Column, Entity, Index, PrimaryGeneratedColumn } from '@n8n/
  */
 @Entity({ name: 'execution_ledger_parked' })
 @Index(['step', 'ledgerId'], { unique: true })
+@Index(['occurredAt', 'id'])
 export class ExecutionLedgerParkedEntity extends BaseEntity {
 	@PrimaryGeneratedColumn()
 	id: number;
