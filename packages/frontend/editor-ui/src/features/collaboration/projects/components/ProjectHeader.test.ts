@@ -180,6 +180,12 @@ describe('ProjectHeader', () => {
 		expect(toolbar.parentElement).toContainElement(getByTestId('add-resource-buttons'));
 	});
 
+	it('should hide the create button on a page that creates nothing', async () => {
+		const { queryByTestId } = renderComponent({ props: { hideCreateButton: true } });
+
+		expect(queryByTestId('add-resource-buttons')).not.toBeInTheDocument();
+	});
+
 	it('should not render a toolbar place outside a list layout', async () => {
 		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
 		const { queryByTestId } = renderComponent();

@@ -14,7 +14,9 @@ import {
 	SETTINGS_STORE_DEFAULT_STATE,
 	waitAllPromises,
 } from '@/__tests__/utils';
+import { inject } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
+import { ResourceListToolbarTargetKey } from '@/app/components/layouts/resourceListToolbar';
 import { waitFor } from '@testing-library/vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useExecutionsStore } from '../../executions.store';
@@ -115,6 +117,34 @@ describe('GlobalExecutionsList', () => {
 	beforeEach(() => {
 		executionsData = generateExecutionsData();
 		settingsStore = mockedStore(useSettingsStore);
+	});
+
+	it('should put the list controls in the row of the page header in its slot', async () => {
+		const { getByTestId } = renderComponent({
+			props: {
+				executions: [],
+				filters: {} as ExecutionFilterType,
+				total: 0,
+			},
+			slots: {
+				default: {
+					setup() {
+						const setTarget = inject(ResourceListToolbarTargetKey);
+						return { setTarget };
+					},
+					template:
+						'<div data-test-id="page-header"><div :ref="(el) => setTarget(el)" data-test-id="page-header-toolbar" /></div>',
+				},
+			},
+		});
+		await waitAllPromises();
+
+		expect(getByTestId('page-header-toolbar')).toContainElement(
+			getByTestId('execution-auto-refresh-checkbox'),
+		);
+		expect(getByTestId('page-header-toolbar')).toContainElement(
+			getByTestId('execution-list-controls'),
+		);
 	});
 
 	it('should render empty list', async () => {

@@ -141,7 +141,7 @@ async function onExecutionStop() {
 	<!-- Keep the header in place while the page checks for workflows, so it does not jump. -->
 	<PageViewLayout v-if="resolvingWorkflowsEmptiness || hasNoWorkflows">
 		<template #header>
-			<ProjectHeader />
+			<ProjectHeader hide-create-button />
 		</template>
 		<div
 			v-if="resolvingWorkflowsEmptiness"
@@ -171,7 +171,7 @@ async function onExecutionStop() {
 		@execution:stop="onExecutionStop"
 		@update:filters="onUpdateFilters"
 	>
-		<ProjectHeader />
+		<ProjectHeader hide-create-button />
 	</GlobalExecutionsList>
 </template>
 

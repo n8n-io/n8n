@@ -89,7 +89,12 @@ async function onToggleProjectFavorite() {
 const projectPages = useProjectPages();
 
 const props = defineProps<
-	SlotProjectHeaderProps & { disableAgentCreation?: boolean; hideFolderCreation?: boolean }
+	SlotProjectHeaderProps & {
+		disableAgentCreation?: boolean;
+		hideFolderCreation?: boolean;
+		/** Hide the create button, for a page that does not create resources, such as executions */
+		hideCreateButton?: boolean;
+	}
 >();
 
 const emit = defineEmits<{
@@ -689,6 +694,7 @@ const onSelect = (action: string, source: CreateSource) => {
 						<!-- Secondary actions sit before the main button, so it stays at the end of the row. -->
 						<slot name="actions"></slot>
 						<ProjectCreateResource
+							v-if="!props.hideCreateButton"
 							data-test-id="add-resource-buttons"
 							:actions="menu"
 							variant="brand"
