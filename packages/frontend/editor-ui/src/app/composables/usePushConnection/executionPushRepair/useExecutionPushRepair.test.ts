@@ -1,4 +1,4 @@
-import { shallowRef } from 'vue';
+import { shallowRef, type ShallowRef } from 'vue';
 import type { MockInstance } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import type { PushMessage } from '@n8n/api-types';
@@ -34,7 +34,7 @@ function task(executionStatus: ExecutionStatus | undefined, executionIndex = 0):
 
 describe('useExecutionPushRepair', () => {
 	let getExecution: MockInstance<ReturnType<typeof useWorkflowsStore>['getExecution']>;
-	let workflowDocumentStore: ReturnType<typeof shallowRef<WorkflowDocumentStore>>;
+	let workflowDocumentStore: ShallowRef<WorkflowDocumentStore>;
 	let repair: ReturnType<typeof useExecutionPushRepair>;
 
 	const executionState = () => useWorkflowExecutionStateStore(DOCUMENT_ID);
