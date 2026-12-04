@@ -583,14 +583,24 @@ export class WorkflowRunner {
 				} catch (error) {
 					// Without a lease, queue recovery marks the run as crashed while it runs.
 					// Fail the claimed run instead, so it does not stay half-started.
-					await this.failExecution(
-						data,
-						executionId,
-						error,
-						'startFailed',
-						responsePromise,
-						existingExecution,
-					);
+					try {
+						await this.failExecution(
+							data,
+							executionId,
+							error,
+							'startFailed',
+							responsePromise,
+							existingExecution,
+						);
+					} catch (failError) {
+						// A failed hook skips the end of failExecution. Do it here and keep the lease error.
+						this.logger.error('Could not save the failed start of a claimed run', {
+							executionId,
+							error: ensureError(failError),
+						});
+						responsePromise?.reject(error);
+						this.activeExecutions.finalizeExecution(executionId);
+					}
 					throw error;
 				}
 			} else {

@@ -1635,6 +1635,34 @@ describe('run', () => {
 				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
 			});
 
+			it('still ends a claimed run when the lease is not saved and a hook fails', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const existingExecution = { executionId: '1', expectedStatus: 'waiting' as const };
+				const activeExecutions = Container.get(ActiveExecutions);
+				vi.spyOn(activeExecutions, 'addExistingRun').mockResolvedValueOnce('1');
+				const finalizeExecution = vi
+					.spyOn(activeExecutions, 'finalizeExecution')
+					.mockReturnValueOnce();
+				const leaseError = new Error('lease not saved');
+				leases.acquire.mockRejectedValueOnce(leaseError);
+				vi.spyOn(ExecutionLifecycleHooks, 'getLifecycleHooksForRegularMain').mockReturnValueOnce(
+					mock<core.ExecutionLifecycleHooks>({
+						runHook: vi.fn().mockRejectedValue(new Error('execution not saved')),
+					}),
+				);
+				const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+				await expect(
+					runner.run(data, undefined, false, existingExecution, responsePromise),
+				).rejects.toBe(leaseError);
+
+				// Otherwise the run stays in activeExecutions and its caller waits for ever.
+				expect(finalizeExecution).toHaveBeenCalledExactlyOnceWith('1');
+				await expect(responsePromise.promise).rejects.toBe(leaseError);
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
 			it('takes no lease when the run is blocked before its row exists', async () => {
 				const { data } = arrangeRunDeps();
 				data.configureAdditionalData = vi.fn();
