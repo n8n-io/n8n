@@ -63,6 +63,8 @@ async function loadItems() {
 		);
 		items.value = detail.tools;
 	} catch (error) {
+		// Do not offer items from an earlier open: they can be stale.
+		items.value = [];
 		toast.showError(error, i18n.baseText('mcpServers.server.load.error'));
 	} finally {
 		loading.value = false;

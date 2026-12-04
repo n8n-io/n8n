@@ -155,6 +155,20 @@ describe('McpServerItemsPill', () => {
 		expect(telemetry.track).toHaveBeenCalledTimes(2);
 	});
 
+	it('drops the items of an earlier open when a reload fails', async () => {
+		serveItems([makeTool(1, { toolName: 'old_tool' })]);
+		renderPill(1);
+		await userEvent.click(screen.getByTestId('items-pill'));
+		expect(await screen.findByText('old_tool')).toBeInTheDocument();
+		await userEvent.keyboard('{Escape}');
+
+		api.getMcpServer.mockRejectedValue(new Error('Forbidden'));
+		await userEvent.click(screen.getByTestId('items-pill'));
+
+		await vi.waitFor(() => expect(toast.showError).toHaveBeenCalled());
+		expect(screen.queryByText('old_tool')).not.toBeInTheDocument();
+	});
+
 	it('shows an error toast when the items do not load', async () => {
 		const failure = new Error('Forbidden');
 		api.getMcpServer.mockRejectedValue(failure);
