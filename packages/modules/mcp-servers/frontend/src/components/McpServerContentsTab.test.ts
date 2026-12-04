@@ -12,6 +12,7 @@ import {
 	capabilityRegistry,
 	componentRegistry,
 	type SlotToolConnectionItem,
+	type TypeDescriptions,
 } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -361,7 +362,7 @@ afterEach(() => {
 
 describe('McpServerContentsTab', () => {
 	describe('panels layout', () => {
-		it('renders Description and Capabilities panels with the Workflows and Agents rows, and hides Tools and Skills', async () => {
+		it('renders Description and Capabilities panels with the Tools, Workflows and Agents rows, and hides Skills', async () => {
 			api.getMcpServer.mockResolvedValue(server([tool()], true, 'Use for campaign metrics.'));
 			const { findByTestId, queryByText } = await render();
 
@@ -376,8 +377,8 @@ describe('McpServerContentsTab', () => {
 			expect(capabilitiesPanel).toHaveTextContent('Each item is a tool that AI clients can call.');
 			expect(capabilitiesPanel).toHaveTextContent('Workflows');
 			expect(await findByTestId('mcp-server-row-agents')).toHaveTextContent('Add agent');
+			expect(await findByTestId('mcp-server-row-tools')).toHaveTextContent('Add tool');
 
-			expect(queryByText('Tools')).not.toBeInTheDocument();
 			expect(queryByText('Skills')).not.toBeInTheDocument();
 		});
 	});
@@ -703,11 +704,11 @@ describe('McpServerContentsTab', () => {
 			// Blocked workflows stay in the list with their reason, an open link, and no Set up
 			const manualRow = rowFor('Manual start');
 			expect(within(manualRow).getByTestId('mcp-workflow-picker-reason')).toHaveTextContent(
-				"Needs the trigger 'When Executed by Another Workflow'",
+				'Needs a supported trigger',
 			);
 			expect(within(manualRow).getByTestId('tools-connection-row-disabled')).toHaveAttribute(
 				'aria-label',
-				'An MCP server runs each tool as a sub-workflow. This trigger receives the inputs from the AI client and starts the workflow.',
+				'Workflow tools must start with one of these triggers: When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger.',
 			);
 			expect(within(manualRow).getByTestId('mcp-workflow-picker-open')).toHaveAttribute(
 				'href',
@@ -1253,6 +1254,40 @@ describe('McpServerContentsTab', () => {
 			expect(link).toHaveTextContent('Open workflow');
 			expect(link.closest('a') ?? link).toHaveAttribute('href', '/workflow/wf-5');
 			expect(link.closest('a') ?? link).toHaveAttribute('target', '_blank');
+		});
+
+		it('shows the Form label next to an input name that differs from it', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.getToolDetail.mockResolvedValue(
+				toolDetail({
+					inputs: [
+						{
+							name: 'field_7ec26292',
+							label: '名前',
+							type: 'string',
+							mode: 'ai',
+							description: '',
+							required: false,
+						},
+						{ name: 'days', type: 'number', mode: 'ai', description: '', required: false },
+					],
+				}),
+			);
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+
+			const inputRows = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+			expect(within(inputRows[0]).getByTestId('mcp-tool-dialog-input-name')).toHaveTextContent(
+				'field_7ec26292',
+			);
+			expect(within(inputRows[0]).getByTestId('mcp-tool-dialog-input-label')).toHaveTextContent(
+				'名前',
+			);
+			expect(
+				within(inputRows[1]).queryByTestId('mcp-tool-dialog-input-label'),
+			).not.toBeInTheDocument();
 		});
 
 		it('lists trigger inputs and last-execution output fields in open sections', async () => {
@@ -2252,6 +2287,101 @@ describe('McpServerContentsTab', () => {
 			['', null],
 		])('%j opens %j', async (query, expected) => {
 			expect(await openedAt(`/${query}`)).toBe(expected);
+		});
+	});
+
+	describe('node tools', () => {
+		type INodeTypeDescription = ReturnType<TypeDescriptions['nodeTypes']>[number];
+		const nodeTool = tool({
+			id: '0190a8d6-4a2e-7000-8000-0000000000b1',
+			kind: 'node',
+			targetId: null,
+			toolName: 'send_a_message',
+			nodeName: 'Send a message',
+		});
+		const node = {
+			name: 'Send a message',
+			nodeType: 'n8n-nodes-base.slackTool',
+			nodeTypeVersion: 2.3,
+			nodeParameters: {},
+		};
+
+		it('shows the icon of the node type on the chip of a node tool', async () => {
+			componentRegistry.register(
+				'node-type-icon',
+				defineComponent({
+					props: ['nodeType'],
+					template: '<span data-test-id="node-type-icon-stub">{{ nodeType.name }}</span>',
+				}),
+			);
+			capabilityRegistry.provide(capabilities.typeDescriptions, {
+				load: vi.fn(async () => {}),
+				nodeTypes: () => [{ name: 'n8n-nodes-base.slackTool' } as INodeTypeDescription],
+				toolNodeTypes: async () => [],
+				credentialTypeDisplayName: () => undefined,
+			});
+			api.getMcpServer.mockResolvedValue(
+				server([{ ...nodeTool, nodeType: 'n8n-nodes-base.slackTool' }]),
+			);
+			const { findByTestId } = await render();
+
+			const row = await findByTestId('mcp-server-row-tools');
+
+			expect(within(row).getByTestId('node-type-icon-stub')).toHaveTextContent(
+				'n8n-nodes-base.slackTool',
+			);
+		});
+
+		it('shows the chip of a node tool when the node types fail to load', async () => {
+			let loads = 0;
+			const load = async () => {
+				loads += 1;
+				throw new Error('offline');
+			};
+			capabilityRegistry.provide(capabilities.typeDescriptions, {
+				load,
+				nodeTypes: () => [],
+				toolNodeTypes: async () => [],
+				credentialTypeDisplayName: () => undefined,
+			});
+			api.getMcpServer.mockResolvedValue(
+				server([{ ...nodeTool, nodeType: 'n8n-nodes-base.slackTool' }]),
+			);
+			const { findByTestId } = await render();
+
+			const row = await findByTestId('mcp-server-row-tools');
+			await waitFor(() => expect(loads).toBe(1));
+
+			expect(within(row).getByTestId('mcp-tool-chip')).toHaveTextContent('send_a_message');
+		});
+
+		it.each([
+			['a click on its chip', '/'],
+			['a deep link', '/?tool=send_a_message'],
+		])('opens the agent node modal after %s', async (_case, path) => {
+			api.getMcpServer.mockResolvedValue(server([tool(), nodeTool]));
+			api.getToolDetail.mockResolvedValue({
+				...nodeTool,
+				sourceName: null,
+				inputs: [],
+				outputs: null,
+				node,
+			});
+			const { findByTestId } = await render({ path });
+
+			const row = await findByTestId('mcp-server-row-tools');
+			if (path === '/') await fireEvent.click(within(row).getByTestId('mcp-tool-chip'));
+
+			await waitFor(() =>
+				expect(screen.getByTestId('agent-modal-title')).toHaveTextContent('Send a message'),
+			);
+			expect(api.getToolDetail).toHaveBeenCalledWith(
+				expect.anything(),
+				PROJECT_ID,
+				SERVER_ID,
+				nodeTool.id,
+			);
+			expect(screen.queryByTestId('mcp-tool-dialog-title-edit')).not.toBeInTheDocument();
 		});
 	});
 

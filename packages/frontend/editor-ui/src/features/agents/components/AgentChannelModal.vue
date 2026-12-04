@@ -17,6 +17,7 @@ import {
 	getAgentChannelPlatform,
 } from '../channels/registry';
 import { useN8nChatChannel } from '../channels/n8nChat/useN8nChatChannel';
+import { n8nChatRemoveLabelKey } from '../composables/useAgentsN8nChatVariantC';
 import type {
 	AgentChannelRestart,
 	AgentChannelRuntime,
@@ -168,7 +169,10 @@ const channelList = computed(() =>
 		(channel) => !props.channelTypes || props.channelTypes.includes(channel.type),
 	),
 );
-const removeChannelLabel = computed(() => i18n.baseText('generic.disconnect'));
+// Variant C reads "Remove" for Chat; every other channel (and variant) reads "Disconnect".
+const removeChannelLabel = computed(() =>
+	i18n.baseText(isN8nChatSelected.value ? n8nChatRemoveLabelKey() : 'generic.disconnect'),
+);
 const n8nChatSaveLabel = computed(() =>
 	i18n.baseText(isSetupMode.value ? 'generic.connect' : 'generic.save'),
 );

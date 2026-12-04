@@ -11,8 +11,10 @@ import type { INodeTypeDescription } from 'n8n-workflow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CredentialTypeAccessDialog from './CredentialTypeAccessDialog.vue';
+import TypeAccessDialog from './TypeAccessDialog.vue';
 import { useInstancePolicyStore } from '../instance-policy.store';
-import { useRestrictReviewStore } from '../restrict-review/restrict-review.store';
+import { useRestrictReviewStore } from '../../policy-access/restrict-review/restrict-review.store';
+import { useInstanceTypeAccessScope } from '../useInstanceTypeAccessScope';
 
 const mocks = vi.hoisted(() => ({
 	fetchInstancePolicy: vi.fn(),
@@ -115,6 +117,11 @@ const renderDialog = createComponentRenderer(CredentialTypeAccessDialog, {
 	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
 });
 
+// The access dialog of a policy page makes the scope when it opens, so a test of that opening renders it.
+const renderPageDialog = createComponentRenderer(TypeAccessDialog, {
+	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
+});
+
 const BOTH_SCOPES: Scope[] = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'];
 
 async function setup(name: string, scopes: Scope[] = BOTH_SCOPES) {
@@ -124,7 +131,10 @@ async function setup(name: string, scopes: Scope[] = BOTH_SCOPES) {
 	await useInstancePolicyStore().load(
 		scopes.includes('nodeTypePolicy:manage') ? ['node', 'credential'] : ['credential'],
 	);
-	const rendered = renderDialog({ pinia, props: { credentialType: name, open: true } });
+	const rendered = renderDialog({
+		pinia,
+		props: { credentialType: name, scope: useInstanceTypeAccessScope(), open: true },
+	});
 	// Lets the dialog finish loading the node and credential types.
 	await new Promise((resolve) => setTimeout(resolve));
 	return rendered;
@@ -173,6 +183,7 @@ describe('CredentialTypeAccessDialog', () => {
 		capabilityRegistry.provide(capabilities.typeDescriptions, {
 			load: vi.fn(async () => {}),
 			nodeTypes: () => NODE_TYPES,
+			toolNodeTypes: async () => [],
 			credentialTypeDisplayName: (name: string) => CREDENTIAL_NAMES[name],
 		});
 	});
@@ -393,7 +404,7 @@ describe('CredentialTypeAccessDialog', () => {
 		await waitFor(() => expect(airtableSelect()).toHaveAttribute('data-value', 'allow'));
 	});
 
-	it('shows no access, not the access before the save, when the read after a save fails', async () => {
+	it('keeps the saved access, not the access before the save, when the read after a save fails', async () => {
 		const { getByTestId } = await setup('airtableApi');
 		mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
 		const credentialSelect = () =>
@@ -407,7 +418,7 @@ describe('CredentialTypeAccessDialog', () => {
 				'Could not load the access of the types',
 			),
 		);
-		expect(credentialSelect()).not.toHaveAttribute('data-value');
+		expect(credentialSelect()).toHaveAttribute('data-value', 'deny');
 	});
 
 	it('keeps showing a later choice when the save of an earlier choice ends', async () => {
@@ -505,6 +516,7 @@ describe('CredentialTypeAccessDialog', () => {
 		capabilityRegistry.provide(capabilities.typeDescriptions, {
 			load: vi.fn(async () => await Promise.reject(new Error('offline'))),
 			nodeTypes: () => [],
+			toolNodeTypes: async () => [],
 			credentialTypeDisplayName: () => undefined,
 		});
 		const { getByTestId, queryByTestId, queryByText } = await setup('airtableApi');
@@ -516,8 +528,16 @@ describe('CredentialTypeAccessDialog', () => {
 	});
 
 	it('reads the access again when it opens after an earlier read failed', async () => {
+		const pinia = createTestingPinia({ stubActions: false });
+		useSettingsStore().isModuleActive = vi.fn(() => true);
+		useRBACStore().setGlobalScopes(['credentialTypePolicy:manage']);
 		mocks.fetchInstanceAccess.mockRejectedValueOnce(new Error('offline'));
-		const { getByTestId } = await setup('airtableApi', ['credentialTypePolicy:manage']);
+		await useInstancePolicyStore().load(['credential']);
+
+		const { getByTestId } = renderPageDialog({
+			pinia,
+			props: { kind: 'credential', name: 'airtableApi', open: true },
+		});
 
 		await waitFor(() =>
 			expect(

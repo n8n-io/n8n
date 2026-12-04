@@ -16,7 +16,15 @@ export { DraftMcpServerToolDto } from './mcp-server/draft-mcp-server-tool.dto';
 export { DraftMcpServerWorkflowToolDto } from './mcp-server/draft-mcp-server-workflow-tool.dto';
 export { AddMcpServerAgentToolDto } from './mcp-server/add-mcp-server-agent-tool.dto';
 export { DraftMcpServerAgentToolDto } from './mcp-server/draft-mcp-server-agent-tool.dto';
+export { AddMcpServerNodeToolDto } from './mcp-server/add-mcp-server-node-tool.dto';
+export { UpdateMcpServerNodeToolDto } from './mcp-server/update-mcp-server-node-tool.dto';
 export { BlockMcpServerUserDto } from './mcp-server/block-mcp-server-user.dto';
+export {
+	ListMcpServerToolCallsDto,
+	MCP_SERVER_TOOL_CALLS_DEFAULT_LIMIT,
+	MCP_SERVER_TOOL_CALLS_MAX_LIMIT,
+	MCP_SERVER_TOOL_CALLS_MAX_ROWS,
+} from './mcp-server/list-mcp-server-tool-calls.dto';
 
 export { AiChatRequestDto } from './ai/ai-chat-request.dto';
 export type {
@@ -910,14 +918,13 @@ export {
 	ContinueApplySelectionDto,
 	PromotePackageDto,
 	PromotePackageResultDto,
-	PromoteSelectionResultDto,
 	applyPackageCountsSchema,
 	applyPackageResultSchema,
 	promotePackageCountsSchema,
 	promotePackageResultSchema,
-	promoteSelectionResultSchema,
 	promotionGitResultSchema,
 	promotionPromoteWarningSchema,
+	type PromotedResult,
 	type PromotionPromoteWarning,
 } from './promotions/promotion-operations.dto';
 export {

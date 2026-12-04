@@ -18,7 +18,8 @@ import type { ExternalSecretsProxy } from './external-secrets-proxy';
 /** Standardized mock HTTP response returned by the eval mock handler. */
 export interface EvalMockHttpResponse {
 	body: unknown;
-	headers: Record<string, string>;
+	/** A list keeps each value apart, like `set-cookie` in a real response. */
+	headers: Record<string, string | string[]>;
 	statusCode: number;
 }
 
@@ -94,7 +95,8 @@ declare module 'n8n-workflow' {
 		/**
 		 * Invoked by `WorkflowRunner` once `additionalData` is fully built, just
 		 * before the workflow runs. Function fields don't survive queue
-		 * serialization, so callers using this hook must stay on the main process.
+		 * serialization, so in queue mode `WorkflowRunner` runs a run with this
+		 * hook in the calling process instead of on a worker.
 		 *
 		 * @internal
 		 */
