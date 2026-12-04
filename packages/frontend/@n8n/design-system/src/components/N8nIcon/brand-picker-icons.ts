@@ -3,9 +3,9 @@ import type { Component } from 'vue';
 import { BRAND_ICON_FILLED_SUFFIX, BRAND_ICON_PREFIX } from './brandIcons';
 
 /**
- * The n8n brand icons that have both a 16px outline and a 16px solid version, for the icon
- * picker. `N8nIcon` loads this module on the first `brand:` icon, so it stays out of the
- * main bundle. See `brandIcons.ts` for the names.
+ * The 16px n8n brand icons, for the icon picker. Each one has a filled name; an icon without
+ * a solid version draws its outline for that name too. `N8nIcon` loads this module on the
+ * first `brand:` icon, so it stays out of the main bundle. See `brandIcons.ts` for the names.
  */
 
 const outlineIcons = import.meta.glob<Component>('./custom/brand/*--outline-16.svg', {
@@ -31,10 +31,9 @@ export const brandIconSet: Record<string, Component> = {};
 
 for (const [path, outline] of Object.entries(outlineIcons)) {
 	const name = baseName(path, '--outline-16.svg');
-	const solid = solidByName.get(name);
-	if (!solid) continue;
 	brandIconSet[`${BRAND_ICON_PREFIX}${name}`] = outline;
-	brandIconSet[`${BRAND_ICON_PREFIX}${name}${BRAND_ICON_FILLED_SUFFIX}`] = solid;
+	brandIconSet[`${BRAND_ICON_PREFIX}${name}${BRAND_ICON_FILLED_SUFFIX}`] =
+		solidByName.get(name) ?? outline;
 	brandIconNames.push(`${BRAND_ICON_PREFIX}${name}`);
 }
 

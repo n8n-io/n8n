@@ -2,6 +2,7 @@ import { fireEvent, render, waitFor } from '@testing-library/vue';
 import { createRouter, createWebHistory } from 'vue-router';
 
 import IconPicker from '.';
+import { updatedIconSet } from '../N8nIcon/icons';
 
 // Mock the lazy-loaded data modules
 // lucideIconData now exports metadata only (no SVG bodies)
@@ -65,12 +66,17 @@ vi.mock('./emojiData', () => ({
 }));
 
 // The n8n brand icons: none by default, so the counts below stay those of the Lucide mock.
-const brandIcons = vi.hoisted(() => ({ names: [] as string[] }));
+const brandIcons = vi.hoisted(() => ({
+	names: [] as string[],
+	set: {} as Record<string, unknown>,
+}));
 vi.mock('../N8nIcon/brand-picker-icons', () => ({
 	get brandIconNames() {
 		return brandIcons.names;
 	},
-	brandIconSet: {},
+	get brandIconSet() {
+		return brandIcons.set;
+	},
 }));
 
 // Mock is-emoji-supported to always return true in tests
@@ -767,6 +773,7 @@ describe('IconPicker', () => {
 
 		afterEach(() => {
 			brandIcons.names = [];
+			brandIcons.set = {};
 		});
 
 		function renderPicker() {
@@ -790,6 +797,20 @@ describe('IconPicker', () => {
 				'Home',
 				'Inbox',
 			]);
+		});
+
+		it('lists an icon that draws an n8n icon only in the n8n section', async () => {
+			// "star" draws the n8n star, so it stays out of the Lucide sections.
+			brandIcons.set = { 'brand:star': updatedIconSet.star };
+			const { getByTestId, findAllByTestId } = renderPicker();
+
+			await fireEvent.click(getByTestId('icon-picker-button'));
+			const labels = (await findAllByTestId('icon-picker-icon')).map((icon) =>
+				icon.getAttribute('aria-label'),
+			);
+
+			expect(labels).toContain('Heart');
+			expect(labels).not.toContain('Star');
 		});
 
 		it('saves the outline version of an n8n icon', async () => {

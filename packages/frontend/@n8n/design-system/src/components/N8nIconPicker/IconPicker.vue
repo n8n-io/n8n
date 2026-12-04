@@ -1,13 +1,13 @@
 <script lang="ts" setup>
 import { isEmojiSupported } from 'is-emoji-supported';
-import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, nextTick, onBeforeUnmount, type Component } from 'vue';
 
 import { useI18n } from '../../composables/useI18n';
 import { useScrollEdges } from '../../composables/useScrollEdges';
 import N8nButton from '../N8nButton';
 import N8nIcon from '../N8nIcon';
 import { BRAND_ICON_PREFIX, isBrandIcon } from '../N8nIcon/brandIcons';
-import type { IconName } from '../N8nIcon/icons';
+import { deprecatedIconSet, updatedIconSet, type IconName } from '../N8nIcon/icons';
 import N8nIconButton from '../N8nIconButton';
 import N8nInput from '../N8nInput';
 import N8nPopover from '../N8nPopover';
@@ -95,6 +95,8 @@ const model = defineModel<IconOrEmoji>();
 const lucideData = ref<Record<string, LucideIconMeta> | null>(null);
 /** The n8n brand icons, in their outline form */
 const brandIconNames = ref<string[]>([]);
+/** The components of the n8n icons, to tell which other icons draw the same artwork */
+const brandIconComponents = ref<Set<Component>>(new Set());
 const rawEmojiSections = ref<EmojiSection[]>([]);
 const iconsLoaded = ref(false);
 const iconsLoading = ref(false);
@@ -117,9 +119,22 @@ const supportedEmojiSections = computed<EmojiSection[]>(() => {
 const availableLucideData = computed<Record<string, LucideIconMeta> | null>(() => {
 	if (!lucideData.value) return null;
 	return Object.fromEntries(
-		Object.entries(lucideData.value).filter(([name]) => !ICON_PICKER_BLOCKLIST.has(name)),
+		Object.entries(lucideData.value).filter(
+			([name]) => !ICON_PICKER_BLOCKLIST.has(name) && !drawsBrandIcon(name),
+		),
 	);
 });
+
+/**
+ * Some icon names draw an n8n icon instead of their Lucide icon. The n8n section lists that
+ * artwork, so the other sections leave these names out.
+ */
+function drawsBrandIcon(name: string): boolean {
+	const component =
+		updatedIconSet[name as keyof typeof updatedIconSet] ??
+		deprecatedIconSet[name as keyof typeof deprecatedIconSet];
+	return component !== undefined && brandIconComponents.value.has(component);
+}
 
 /** Use the selected value type before the configured default tab. */
 function getDefaultTab(): TabType {
@@ -139,6 +154,7 @@ async function loadIconData() {
 		]);
 		lucideData.value = module.lucideIcons;
 		brandIconNames.value = brandModule.brandIconNames;
+		brandIconComponents.value = new Set(Object.values(brandModule.brandIconSet));
 		iconsLoaded.value = true;
 	} finally {
 		iconsLoading.value = false;
