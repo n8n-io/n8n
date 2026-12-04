@@ -134,6 +134,23 @@ export type McpSkillContent = {
 	origin?: { provider: SkillSourceType; access: 'public' | 'credential' };
 };
 
+/**
+ * Whether a custom MCP server of a project can serve a skill. `moved`: another project owns
+ * the skill now. `deleted`: the skill no longer exists.
+ */
+export type McpServerSkillCheck =
+	| { available: true; name: string; description: string; scope: 'project' | 'instance' }
+	| { available: false; reason: 'deleted' }
+	| { available: false; reason: 'moved' };
+
+/** A skill that the builder can add to a custom MCP server. */
+export type McpServerSkillOption = {
+	id: string;
+	name: string;
+	description: string;
+	scope: 'project' | 'instance';
+};
+
 /** One skill of an MCP list page. `content` is absent for a version that the caller knows. */
 export type McpSkillListItem = { id: string; versionId: string; content?: McpSkillContent };
 

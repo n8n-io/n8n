@@ -15,6 +15,7 @@ import {
 	CredentialsRepository,
 	GLOBAL_OWNER_ROLE,
 	ProjectRepository,
+	SettingsRepository,
 	SharedWorkflowRepository,
 	WorkflowRepository,
 } from '@n8n/db';
@@ -25,6 +26,7 @@ import { mkdtempSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { onTestFinished } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
@@ -37,6 +39,7 @@ import { saveCredential, shareCredentialWithProjects } from '@test-integration/d
 import { createOwner, createUserShell } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
+import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
 import { PromotionReviewRepository } from '../database/repositories/promotion-review.repository';
@@ -44,11 +47,13 @@ import { PromotionRunRepository } from '../database/repositories/promotion-run.r
 import { GitLabMergeRequestClient } from '../git-hosts/gitlab-merge-request.client';
 import type { GitLabMergeRequest } from '../git-hosts/gitlab-merge-request.types';
 import { PromotionReviewHostResolver } from '../promotion-review-host.resolver';
+import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import { PromotionsService } from '../promotions.service';
 
 import { createFixtureGit, createGitRemoteSeed, type TestRemote } from './utils/git-remote-fixture';
 import {
+	createProjectEnvironment,
 	createPromotingProjectAdmin,
 	expectPushed,
 	insertTokenProvider,
@@ -77,6 +82,7 @@ let remoteFolder: string;
 let remoteSeed: Promise<TestRemote> | undefined;
 let owner: Person;
 let environmentId: string;
+let providerId: string;
 /** What GitLab reports for each merge request, by iid. */
 let hostMergeRequests: Map<number, GitLabMergeRequest>;
 
@@ -95,6 +101,7 @@ beforeEach(async () => {
 	await Container.get(PromotionReviewRepository).delete({});
 	await Container.get(PromotionEnvironmentRepository).delete({});
 	await Container.get(PromotionProviderRepository).delete({});
+	await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
 	await testDb.truncate([
 		'SharedCredentials',
 		'CredentialsEntity',
@@ -136,11 +143,11 @@ beforeEach(async () => {
 		return mergeRequest;
 	});
 
-	const provider = await insertTokenProvider({ name: 'Reviews' });
+	providerId = (await insertTokenProvider({ name: 'Reviews' })).id;
 	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
 		name: 'Reviews',
 		scope: 'instance',
-		providerId: provider.id,
+		providerId,
 		remote: { schemaVersion: 1, remoteUrl: remoteFolder },
 		direction: 'promote',
 		settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
@@ -900,6 +907,37 @@ it('reads a merged review from the target branch after the host deleted its head
 		[`project:${project.id}`, 'added'],
 		[`workflow:${quote.id}`, 'added'],
 	]);
+}, 60_000);
+
+it('lists a project that moved to its own Promote environment as deleted, and records only the exported projects in the run', async () => {
+	const orders = await createTeamProject('Orders', owner);
+	const order = await createWorkflow({ name: 'Process order', nodes: [], connections: {} }, orders);
+	const baseline = await promote('Baseline');
+	await mergeOnHost(baseline.iid, baseline.commitSha);
+	vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
+	const ownEnvironment = await createProjectEnvironment({
+		providerId,
+		remoteUrl: remoteFolder,
+		direction: 'promote',
+	});
+	await Container.get(PromotionEnvironmentProjectRepository).linkProject(
+		orders.id,
+		ownEnvironment.id,
+		'promote',
+	);
+
+	const review = await promote('Release 42');
+
+	expect(changed((await changesOf(review.reviewId)).resources)).toEqual([
+		[`project:${orders.id}`, 'deleted'],
+		[`workflow:${order.id}`, 'deleted'],
+	]);
+	const [run] = await Container.get(PromotionRunRepository).findByReviewIds([review.reviewId]);
+	expect(run.details).toMatchObject({ contents: { projectIds: [] } });
 }, 60_000);
 
 const writeUnreadableManifest = async (folder: string) => {

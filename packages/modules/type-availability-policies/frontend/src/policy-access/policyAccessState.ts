@@ -195,9 +195,14 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		};
 	}
 
-	/** Reads the access of each kind again when it is missing, older than the policy, or its last read failed. Returns the read errors. */
+	/**
+	 * Reads the access of each kind again when it is missing, older than the policy, or its last read
+	 * failed. A kind whose policy or access read still runs is left out, because that read is the
+	 * current one. Returns the read errors.
+	 */
 	async function loadAccess(kinds: readonly RestrictedTypeKind[]): Promise<unknown[]> {
-		const errors = await Promise.all(kinds.map(async (kind) => await syncTypeAccess(kind)));
+		const idle = kinds.filter((kind) => !accessLoading[kind] && loadStates[kind] !== 'loading');
+		const errors = await Promise.all(idle.map(async (kind) => await syncTypeAccess(kind)));
 		return errors.filter((error) => error !== null);
 	}
 

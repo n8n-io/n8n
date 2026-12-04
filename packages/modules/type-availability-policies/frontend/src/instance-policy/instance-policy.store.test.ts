@@ -354,6 +354,37 @@ describe('useInstancePolicyStore', () => {
 			expect(store.typeAccess.node?.types.get('n8n-nodes-acme.acme')?.access).toBe('deny');
 		});
 
+		it('does not read the access again while a read of the kind still runs', async () => {
+			mocks.fetchInstanceAccess.mockRejectedValueOnce(new Error('offline'));
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			const retry = createDeferredPromise<ReturnType<typeof accessResponse>>();
+			mocks.fetchInstanceAccess.mockReturnValueOnce(retry.promise);
+			const firstRetry = store.loadAccess(['node']);
+
+			await store.loadAccess(['node']);
+			retry.resolve(accessResponse(3));
+			await firstRetry;
+
+			expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(2);
+			expect(store.typeAccess.node?.version).toBe(3);
+		});
+
+		it('does not read the access while the policy of the kind loads again', async () => {
+			mocks.fetchInstanceAccess.mockRejectedValueOnce(new Error('offline'));
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			const policyRead = createDeferredPromise<InstancePolicy<'node'>>();
+			mocks.fetchInstancePolicy.mockReturnValueOnce(policyRead.promise);
+			const reload = store.load(['node']);
+
+			await store.loadAccess(['node']);
+			policyRead.resolve(nodePolicy(3));
+			await reload;
+
+			expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(2);
+		});
+
 		it('does not read the access again when it matches the policy', async () => {
 			const store = useInstancePolicyStore();
 			await store.load(['node']);

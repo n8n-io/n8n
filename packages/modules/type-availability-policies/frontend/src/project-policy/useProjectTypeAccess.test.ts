@@ -5,14 +5,18 @@ import { waitFor } from '@testing-library/vue';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useProjectPolicyStore } from './project-policy.store';
+import { blockedByInstance } from '../__tests__/mocks';
 import { useProjectTypeAccess } from './useProjectTypeAccess';
-import type { InstancePolicy } from '../type-availability-policies.api';
+import { useBulkSelection } from '../policy-access/useBulkSelection';
+import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
+import type { InstancePolicy, ProjectPolicy } from '../type-availability-policies.api';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
 const mocks = vi.hoisted(() => ({
 	fetchProjectPolicy: vi.fn(),
 	fetchProjectAccess: vi.fn(),
 	setProjectTypeAccess: vi.fn(),
+	fetchProjectTypeUsage: vi.fn(),
 	showError: vi.fn(),
 	showMessage: vi.fn(),
 }));
@@ -29,20 +33,34 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 
 const SLACK = 'n8n-nodes-base.slack';
 const TELEGRAM = 'n8n-nodes-base.telegram';
+const NOTION = 'n8n-nodes-base.notion';
+const IN_USE = { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 };
 
-const policy = (version: number): InstancePolicy<'node'> => ({
+const policy = (
+	version: number,
+	rules: InstancePolicy<'node'>['rules'] = [],
+	warnings: ProjectPolicy<'node'>['warnings'] = [],
+): ProjectPolicy<'node'> => ({
 	scopeId: 'scope-1',
-	rules: [],
+	rules,
 	defaultAction: 'allow',
 	version,
+	warnings,
 });
 
 const type = (
 	name: string,
 	access: ProjectTypeAccess['access'],
 	scope: ProjectTypeAccess['scope'],
-	optInAvailable = false,
-): ProjectTypeAccess => ({ name, access, scope, matchedRuleId: null, optInAvailable });
+	{ optInAvailable = false, blockedAllow = false } = {},
+): ProjectTypeAccess => ({
+	name,
+	access,
+	scope,
+	matchedRuleId: null,
+	optInAvailable,
+	blockedAllow,
+});
 
 const access = (projectVersion: number, types: ProjectTypeAccess[]) => ({
 	instanceVersion: 1,
@@ -55,7 +73,9 @@ const setup = async () => {
 	const store = useProjectPolicyStore();
 	store.open('project-1');
 	await store.load(['node']);
-	return useProjectTypeAccess('node');
+	const access = useProjectTypeAccess('node');
+	// The tab adds the bulk selection, as here.
+	return { ...access, ...useBulkSelection(access.changeAccessMany) };
 };
 
 describe('useProjectTypeAccess', () => {
@@ -65,6 +85,7 @@ describe('useProjectTypeAccess', () => {
 		mocks.fetchProjectAccess.mockResolvedValue(
 			access(1, [type(SLACK, 'allow', 'instance'), type(TELEGRAM, 'deny', 'instance')]),
 		);
+		mocks.fetchProjectTypeUsage.mockResolvedValue({});
 	});
 
 	describe('rows', () => {
@@ -98,7 +119,7 @@ describe('useProjectTypeAccess', () => {
 
 		it('locks a type that the instance leaves open to project opt-in, because opt-in is not part of V1', async () => {
 			mocks.fetchProjectAccess.mockResolvedValue(
-				access(1, [type(SLACK, 'deny', 'instance', true)]),
+				access(1, [type(SLACK, 'deny', 'instance', { optInAvailable: true })]),
 			);
 
 			const { types } = await setup();
@@ -109,11 +130,45 @@ describe('useProjectTypeAccess', () => {
 		});
 
 		it('keeps a type that the project restricts editable, also when opt-in is open for it', async () => {
-			mocks.fetchProjectAccess.mockResolvedValue(access(1, [type(SLACK, 'deny', 'project', true)]));
+			mocks.fetchProjectAccess.mockResolvedValue(
+				access(1, [type(SLACK, 'deny', 'project', { optInAvailable: true })]),
+			);
 
 			const { types } = await setup();
 
 			expect(types.value[0]).toEqual(expect.objectContaining({ setBy: 'project', editable: true }));
+		});
+	});
+
+	describe('blockedAllow', () => {
+		it('marks a row that the server flags, whatever rule the project has', async () => {
+			mocks.fetchProjectAccess.mockResolvedValue(
+				access(1, [
+					type(SLACK, 'allow', 'instance'),
+					type(TELEGRAM, 'deny', 'instance', { blockedAllow: true }),
+				]),
+			);
+
+			const { types } = await setup();
+
+			expect(types.value).toEqual([
+				expect.objectContaining({ name: SLACK, blockedAllow: false }),
+				expect.objectContaining({ name: TELEGRAM, editable: false, blockedAllow: true }),
+			]);
+		});
+
+		it('does not mark a row from the warnings of the policy alone', async () => {
+			mocks.fetchProjectPolicy.mockResolvedValue(
+				policy(
+					1,
+					[{ id: 'allow-telegram', action: 'allow', selector: { kind: 'name', value: TELEGRAM } }],
+					[blockedByInstance('allow-telegram')],
+				),
+			);
+
+			const { types } = await setup();
+
+			expect(types.value.map((row) => row.blockedAllow)).toEqual([false, false]);
 		});
 	});
 
@@ -122,7 +177,7 @@ describe('useProjectTypeAccess', () => {
 			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
 			const { changeAccess } = await setup();
 
-			await changeAccess(SLACK, 'deny');
+			await changeAccess(SLACK, 'deny', 'Slack');
 
 			expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
 				expect.anything(),
@@ -140,7 +195,7 @@ describe('useProjectTypeAccess', () => {
 			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
 			const { changeAccess } = await setup();
 
-			await changeAccess(SLACK, 'allow');
+			await changeAccess(SLACK, 'allow', 'Slack');
 
 			expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
 				expect.anything(),
@@ -178,7 +233,7 @@ describe('useProjectTypeAccess', () => {
 			);
 			// The saved row leaves the selection.
 			expect(selection.value).toEqual([]);
-			expect(await changeAccessMany([{ name: TELEGRAM }], 'allow')).toBe(false);
+			expect(await changeAccessMany([{ name: TELEGRAM, label: 'Telegram' }], 'allow')).toBe(false);
 		});
 
 		it('keeps the selection when the bulk save fails', async () => {
@@ -197,7 +252,7 @@ describe('useProjectTypeAccess', () => {
 		it('sends nothing for an access that a project cannot set', async () => {
 			const { changeAccess } = await setup();
 
-			await changeAccess(SLACK, 'delegate');
+			await changeAccess(SLACK, 'delegate', 'Slack');
 
 			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
 		});
@@ -206,7 +261,7 @@ describe('useProjectTypeAccess', () => {
 			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
 			const { types, changeAccess } = await setup();
 
-			const change = changeAccess(SLACK, 'deny');
+			const change = changeAccess(SLACK, 'deny', 'Slack');
 			await waitFor(() =>
 				expect(types.value[0]).toEqual(
 					expect.objectContaining({ access: 'deny', setBy: 'project' }),
@@ -224,7 +279,7 @@ describe('useProjectTypeAccess', () => {
 			);
 			const { types, changeAccess } = await setup();
 
-			await changeAccess(SLACK, 'deny');
+			await changeAccess(SLACK, 'deny', 'Slack');
 
 			expect(types.value[0]).toEqual(
 				expect.objectContaining({ access: 'allow', setBy: 'instance' }),
@@ -239,12 +294,162 @@ describe('useProjectTypeAccess', () => {
 			const read = createDeferredPromise<ReturnType<typeof access>>();
 			mocks.fetchProjectAccess.mockReturnValue(read.promise);
 
-			const change = changeAccess(SLACK, 'deny');
+			const change = changeAccess(SLACK, 'deny', 'Slack');
 			await waitFor(() => expect(loading.value).toBe(true));
 
 			read.resolve(access(2, [type(SLACK, 'deny', 'project')]));
 			await change;
 			expect(loading.value).toBe(false);
+		});
+	});
+
+	describe('impact review', () => {
+		beforeEach(() => {
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+			mocks.fetchProjectTypeUsage.mockResolvedValue({ [SLACK]: IN_USE });
+		});
+
+		it('reads the usage of this project and restricts a type with no usage without a review', async () => {
+			mocks.fetchProjectTypeUsage.mockResolvedValue({});
+			const { changeAccess } = await setup();
+
+			await changeAccess(SLACK, 'deny', 'Slack');
+
+			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				'project-1',
+			);
+			expect(useRestrictReviewStore().request).toBeNull();
+			expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1);
+		});
+
+		it('saves a restriction of a type in use only after the admin confirms the review', async () => {
+			const { changeAccess } = await setup();
+			const review = useRestrictReviewStore();
+
+			const change = changeAccess(SLACK, 'deny', 'Slack');
+			await waitFor(() =>
+				expect(review.request).toEqual({
+					kind: 'node',
+					name: SLACK,
+					label: 'Slack',
+					usage: IN_USE,
+				}),
+			);
+			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
+
+			review.resolve(true);
+			await change;
+			expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				'project-1',
+				{
+					changes: [{ type: SLACK, access: 'deny' }],
+					version: 1,
+				},
+			);
+		});
+
+		it('keeps the access of the type when the admin cancels the review', async () => {
+			const { types, changeAccess } = await setup();
+			const review = useRestrictReviewStore();
+
+			const change = changeAccess(SLACK, 'deny', 'Slack');
+			await waitFor(() => expect(review.request).not.toBeNull());
+			review.resolve(false);
+			await change;
+
+			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
+			expect(types.value[0]).toEqual(
+				expect.objectContaining({ access: 'allow', setBy: 'instance' }),
+			);
+		});
+
+		it('opens the review with unknown usage when the counts do not load', async () => {
+			mocks.fetchProjectTypeUsage.mockRejectedValue(new Error('offline'));
+			const { changeAccess } = await setup();
+			const review = useRestrictReviewStore();
+
+			const change = changeAccess(SLACK, 'deny', 'Slack');
+			await waitFor(() => expect(review.request).toEqual(expect.objectContaining({ usage: null })));
+			review.resolve(false);
+			await change;
+		});
+
+		it('shows the row as checking while the counts load, and drops the restriction when the admin allows the type again', async () => {
+			const counts = createDeferredPromise<Record<string, typeof IN_USE>>();
+			mocks.fetchProjectTypeUsage.mockReturnValue(counts.promise);
+			const { types, changeAccess } = await setup();
+
+			const restrict = changeAccess(SLACK, 'deny', 'Slack');
+			await waitFor(() => expect(types.value[0].checking).toBe(true));
+			await changeAccess(SLACK, 'allow', 'Slack');
+			counts.resolve({ [SLACK]: IN_USE });
+			await restrict;
+
+			expect(useRestrictReviewStore().request).toBeNull();
+			expect(types.value[0].checking).toBe(false);
+			// The type was already allowed, so neither choice reaches the server.
+			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
+		});
+
+		it('keeps the selection and saves nothing when the admin cancels a bulk review', async () => {
+			const { selection, bulkChange } = await setup();
+			const review = useRestrictReviewStore();
+			selection.value = [SLACK];
+
+			const change = bulkChange([{ name: SLACK, label: 'Slack' }], 'deny');
+			await waitFor(() => expect(review.bulkRequest).not.toBeNull());
+			review.resolve(false);
+			await change;
+
+			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
+			expect(selection.value).toEqual([SLACK]);
+		});
+
+		it('asks once for a bulk restriction, and lists only the types that this project uses', async () => {
+			mocks.fetchProjectAccess.mockResolvedValue(
+				access(1, [
+					type(SLACK, 'allow', 'instance'),
+					type(NOTION, 'allow', 'instance'),
+					type(TELEGRAM, 'deny', 'instance'),
+				]),
+			);
+			const { changeAccessMany } = await setup();
+			const review = useRestrictReviewStore();
+
+			const change = changeAccessMany(
+				[
+					{ name: SLACK, label: 'Slack' },
+					{ name: NOTION, label: 'Notion' },
+					{ name: TELEGRAM, label: 'Telegram' },
+				],
+				'deny',
+			);
+			await waitFor(() =>
+				expect(review.bulkRequest).toEqual({
+					kind: 'node',
+					items: [{ name: SLACK, label: 'Slack', usage: IN_USE }],
+					total: 2,
+				}),
+			);
+			review.resolve(true);
+
+			await expect(change).resolves.toBe(true);
+			expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				'project-1',
+				{
+					changes: [
+						{ type: SLACK, access: 'deny' },
+						{ type: NOTION, access: 'deny' },
+					],
+					version: 1,
+				},
+			);
 		});
 	});
 });

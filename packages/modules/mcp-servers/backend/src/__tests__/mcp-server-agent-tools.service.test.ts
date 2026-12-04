@@ -39,7 +39,7 @@ function toolRow(overrides: Partial<McpServerTool> = {}): McpServerTool {
 function setup(existing: McpServerTool[] = []) {
 	const servers = mock<McpServerRepository>();
 	const tools = mock<McpServerToolRepository>();
-	const { workflows, textDrafts, agents } = mockMcpServerPorts();
+	const { workflows, textDrafts, agents, skills } = mockMcpServerPorts();
 	const events = mock<EventService>();
 	servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
 	tools.listByServer.mockResolvedValue(existing);
@@ -55,6 +55,8 @@ function setup(existing: McpServerTool[] = []) {
 		events,
 		mock<Logger>(),
 		agents,
+		mockMcpServerPorts().nodes,
+		skills,
 	);
 	return { service, tools, agents, textDrafts, events };
 }
