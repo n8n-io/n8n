@@ -79,8 +79,10 @@ erDiagram
 }
 "public.oauth_refresh_tokens" {
   varchar clientId FK
+  bigint consumedAt
   timestamp_3__with_time_zone createdAt
   bigint expiresAt
+  uuid familyId
   varchar resource
   json scope
   varchar_255_ token

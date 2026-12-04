@@ -11,6 +11,7 @@ type NewRefreshToken = {
 	expiresAt: number;
 	scope: string[];
 	resource: string;
+	familyId: string;
 };
 
 @Service()
