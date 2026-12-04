@@ -11,8 +11,10 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import NodeTypeAccessDialog from './NodeTypeAccessDialog.vue';
+import TypeAccessDialog from './TypeAccessDialog.vue';
 import { useInstancePolicyStore } from '../instance-policy.store';
-import { useRestrictReviewStore } from '../restrict-review/restrict-review.store';
+import { useRestrictReviewStore } from '../../policy-access/restrict-review/restrict-review.store';
+import { useInstanceTypeAccessScope } from '../useInstanceTypeAccessScope';
 
 const mocks = vi.hoisted(() => ({
 	fetchInstancePolicy: vi.fn(),
@@ -119,6 +121,11 @@ const renderDialog = createComponentRenderer(NodeTypeAccessDialog, {
 	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
 });
 
+// The access dialog of a policy page makes the scope when it opens, so a test of that opening renders it.
+const renderPageDialog = createComponentRenderer(TypeAccessDialog, {
+	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
+});
+
 /** The dialog opens on the Actions tab. Most tests look at the related types, so they open that tab. */
 async function setup(
 	name: string,
@@ -131,7 +138,10 @@ async function setup(
 	await useInstancePolicyStore().load(
 		scopes.includes('credentialTypePolicy:manage') ? ['node', 'credential'] : ['node'],
 	);
-	const rendered = renderDialog({ pinia, props: { nodeType: name, open: true } });
+	const rendered = renderDialog({
+		pinia,
+		props: { nodeType: name, scope: useInstanceTypeAccessScope(), open: true },
+	});
 	// Lets the dialog finish loading the node and credential types.
 	await new Promise((resolve) => setTimeout(resolve));
 	if (tab === 'related') {
@@ -189,6 +199,7 @@ describe('NodeTypeAccessDialog', () => {
 		capabilityRegistry.provide(capabilities.typeDescriptions, {
 			load: vi.fn(async () => {}),
 			nodeTypes: () => NODE_TYPES,
+			toolNodeTypes: async () => [],
 			credentialTypeDisplayName: (name: string) => CREDENTIAL_NAMES[name],
 		});
 	});
@@ -440,8 +451,16 @@ describe('NodeTypeAccessDialog', () => {
 	});
 
 	it('reads the access again on open when an earlier read failed', async () => {
+		const pinia = createTestingPinia({ stubActions: false });
+		useSettingsStore().isModuleActive = vi.fn(() => true);
+		useRBACStore().setGlobalScopes(['nodeTypePolicy:manage']);
 		mocks.fetchInstanceAccess.mockRejectedValueOnce(new Error('offline'));
-		const { getByTestId } = await setup('n8n-nodes-base.notion', ['nodeTypePolicy:manage']);
+		await useInstancePolicyStore().load(['node']);
+
+		const { getByTestId } = renderPageDialog({
+			pinia,
+			props: { kind: 'node', name: 'n8n-nodes-base.notion', open: true },
+		});
 
 		await waitFor(() =>
 			expect(
@@ -512,6 +531,7 @@ describe('NodeTypeAccessDialog', () => {
 		capabilityRegistry.provide(capabilities.typeDescriptions, {
 			load: vi.fn(async () => await Promise.reject(new Error('offline'))),
 			nodeTypes: () => [],
+			toolNodeTypes: async () => [],
 			credentialTypeDisplayName: () => undefined,
 		});
 		const { queryByTestId } = await setup('n8n-nodes-base.notion');

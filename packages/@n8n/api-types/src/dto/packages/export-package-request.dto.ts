@@ -63,7 +63,7 @@ export class ExportPackageRequestDto extends Z.class(
 			.default('latest')
 			.openapi(exportPackageRequestFieldDocs.versionPolicy),
 		credentialExportPolicy: z
-			.enum(['expression-values-only', 'no-values'])
+			.enum(['expression-values-only', 'expressions-and-settings', 'no-values'])
 			.optional()
 			.default('expression-values-only')
 			.openapi(exportPackageRequestFieldDocs.credentialExportPolicy),

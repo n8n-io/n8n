@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+	isReservedMcpServerToolName,
 	MCP_SERVER_TOOL_NAME_MAX_LENGTH,
 	mcpServerToolNameSchema,
 	type McpServerToolAiInputSettings,
@@ -322,7 +323,11 @@ const showGenerate = computed(
 const nameInvalid = computed(() => !mcpServerToolNameSchema.safeParse(toolName.value).success);
 const titleError = computed(() =>
 	props.canUpdate && !props.drafting && nameInvalid.value
-		? i18n.baseText('mcpServers.tools.row.toolNameInvalid')
+		? i18n.baseText(
+				isReservedMcpServerToolName(toolName.value)
+					? 'mcpServers.tools.row.toolNameReserved'
+					: 'mcpServers.tools.row.toolNameInvalid',
+			)
 		: '',
 );
 const titleHint = computed(() =>

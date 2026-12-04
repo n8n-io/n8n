@@ -10,7 +10,7 @@ import {
 	fetchProjectPolicy,
 	fetchProjectTypeUsage,
 	setProjectTypeAccess,
-	type InstancePolicy,
+	type ProjectPolicy,
 } from '../type-availability-policies.api';
 import {
 	POLICY_KINDS,
@@ -41,7 +41,7 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 	}
 
 	// The project source: the calls of one project. The state itself does not know the scope.
-	const state = usePolicyAccessState<InstancePolicy<RestrictedTypeKind>, ProjectTypeAccess>({
+	const state = usePolicyAccessState<ProjectPolicy<RestrictedTypeKind>, ProjectTypeAccess>({
 		readPolicy: async (kind) =>
 			await fetchProjectPolicy(rootStore.restApiContext, currentProjectId(), kind),
 		readAccess: async (kind) => {
@@ -78,11 +78,9 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 	});
 	const usage = shallowRef<ReturnType<typeof makeUsage> | null>(null);
 
-	/** Reads the usage counts of the open project for the given kinds. */
-	async function loadUsage(kinds: readonly RestrictedTypeKind[]): Promise<void> {
-		const held = usage.value;
-		if (!held) return;
-		await Promise.all(kinds.map(async (kind) => await held[kind].load()));
+	/** Reads the usage counts of the open project for one kind. */
+	async function loadUsage(kind: RestrictedTypeKind): Promise<void> {
+		await usage.value?.[kind].load();
 	}
 
 	/** `null` until the counts load, or when they do not load. */
@@ -103,6 +101,18 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 		POLICY_KINDS.every((kind) => state.policies[kind]?.rules.length === 0),
 	);
 
+	/**
+	 * The ids of the project `allow` rules that cannot apply because the instance restricts what they
+	 * allow, one entry per rule: rules of two attached documents can share an id.
+	 */
+	const blockedAllowRuleIds = computed(() => {
+		const idsOf = (kind: RestrictedTypeKind) =>
+			(state.policies[kind]?.warnings ?? []).flatMap((warning) =>
+				warning.kind === 'blockedByInstance' ? [warning.ruleId] : [],
+			);
+		return { node: idsOf('node'), credential: idsOf('credential') };
+	});
+
 	return {
 		policies: state.policies,
 		loadStates: state.loadStates,
@@ -116,5 +126,6 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 		usageOf,
 		open,
 		followsInstance,
+		blockedAllowRuleIds,
 	};
 });
