@@ -139,8 +139,11 @@ The Build/Test experiment variants use one chat area in the standalone Agents UI
 Keep the full Assistant and its Agent artifacts unchanged. Users outside the experiments keep the
 current layout. Keep each chat mounted when the mode changes. Preserve each
 draft, session, and active response.
-Put the grouped Build/Test selector first in the composer toolbar. Use wrench
-and flask icons. Show a purple active state in both themes. Stop the discovery
+Put the grouped Build/Test selector in its own row, directly above the composer.
+Do not put it in the composer toolbar: the send button must fit in a 320-pixel
+chat. Show the scroll-to-bottom button on the same line, centered. In a narrow
+chat, move the button right only as far as it must to clear the selector. Use
+wrench and flask icons. Show a purple active state in both themes. Stop the discovery
 pulse after the first message. Disable the pulse for reduced motion.
 
 In the wide variants, start chat at 65% and configuration at 35% of the

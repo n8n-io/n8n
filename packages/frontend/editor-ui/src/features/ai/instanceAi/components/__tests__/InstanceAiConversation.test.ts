@@ -471,6 +471,23 @@ describe('InstanceAiConversation', () => {
 		expect(getByTestId('inline-offers-slot')).toBeInTheDocument();
 	});
 
+	it('renders the composer-header slot above the composer, outside its toolbar', () => {
+		const renderer = createThreadComponentRenderer(
+			InstanceAiConversation,
+			{
+				global: { stubs: { InstanceAiInput: InstanceAiInputStub } },
+				slots: { 'composer-header': () => h('div', { 'data-test-id': 'composer-header-slot' }) },
+			},
+			() => thread,
+		);
+		const { getByTestId } = renderer();
+		const header = getByTestId('composer-header-slot');
+		const input = getByTestId('instance-ai-input-stub');
+
+		expect(input.contains(header)).toBe(false);
+		expect(header.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
 	it('keeps the chat input while the onboarding follow-up is held', async () => {
 		vi.useFakeTimers();
 		store.isOnboardingChromeHidden.mockReturnValue(true);
