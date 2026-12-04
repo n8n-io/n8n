@@ -30,8 +30,19 @@ describe('ExpressionEngineConfig', () => {
 			expect(Container.get(ExpressionEngineConfig).lazyAcquire).toBe(true);
 		});
 
+		test('compileCache defaults to true', () => {
+			expect(Container.get(ExpressionEngineConfig).compileCache).toBe(true);
+		});
+
 		test('nativeEvaluation defaults to true', () => {
 			expect(Container.get(ExpressionEngineConfig).nativeEvaluation).toBe(true);
+		});
+	});
+
+	describe('N8N_EXPRESSION_ENGINE_COMPILE_CACHE', () => {
+		test('turns compileCache off', () => {
+			vi.stubEnv('N8N_EXPRESSION_ENGINE_COMPILE_CACHE', 'false');
+			expect(Container.get(ExpressionEngineConfig).compileCache).toBe(false);
 		});
 	});
 

@@ -105,14 +105,12 @@ export class ExpressionEngineConfig {
 	lazyAcquire: boolean = true;
 
 	/**
-	 * Experimental: reuse the V8 compile cache for the expression runtime
-	 * bundle. The first bundle compile produces V8 cached data, and every
-	 * later isolate build consumes it, skipping re-parsing the bundle. V8
-	 * validates the cached data and silently recompiles when it is stale.
-	 * Only affects the `vm` engine.
+	 * Whether n8n reuses V8's compile cache when it creates an isolate, which
+	 * makes creation faster. Set to false to compile the expression runtime
+	 * again for each isolate. Only affects the `vm` engine.
 	 */
 	@Env('N8N_EXPRESSION_ENGINE_COMPILE_CACHE')
-	compileCache: boolean = false;
+	compileCache: boolean = true;
 
 	/**
 	 * Whether n8n evaluates simple expressions directly instead of in the

@@ -747,7 +747,7 @@ describe('GlobalConfig', () => {
 			tracesSampleRate: 0.0,
 			allowWebhookIsolateSkip: true,
 			lazyAcquire: true,
-			compileCache: false,
+			compileCache: true,
 			nativeEvaluation: true,
 			nativeEvaluationVerifySample: 0,
 		},
