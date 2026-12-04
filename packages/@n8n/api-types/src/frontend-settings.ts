@@ -365,6 +365,14 @@ export type FrontendModuleSettings = {
 		preferencesEnabled: boolean;
 	};
 
+	/**
+	 * Client settings for the custom MCP servers module.
+	 */
+	'mcp-servers'?: {
+		/** Whether an instance admin allows custom MCP servers on this instance. */
+		enabled: boolean;
+	};
+
 	skills?: {
 		skillSyncEnabled: boolean;
 		skillSyncManagedByEnv: boolean;
@@ -489,6 +497,11 @@ export type FrontendModuleSettings = {
 		 * The editor hides the agent identity UI when this is off.
 		 */
 		serviceAccountsEnabled?: boolean;
+		/**
+		 * Whether users can share agent traces with the n8n team
+		 * (`N8N_AGENTS_ALLOW_REPORTING_TRACES` and the AI Assistant proxy).
+		 */
+		traceCollectionAllowed?: boolean;
 	};
 
 	/**
@@ -514,6 +527,14 @@ export type FrontendModuleSettings = {
 		 * PostHog flag `KNOWLEDGE_COLLECTIONS_FLAG`.
 		 */
 		collectionsEnabled?: boolean;
+	};
+
+	/**
+	 * Client settings for the promotions module.
+	 */
+	promotions?: {
+		/** Whether the project environments feature is available on the instance. */
+		projectEnvironmentsAvailable: boolean;
 	};
 };
 

@@ -123,6 +123,41 @@ describe('AgentKnowledgeService', () => {
 		);
 	});
 
+	it('uploads text files with the agent scope, inside the project-deletion fence', async () => {
+		const ctx: OperationContext = { trx: mock<Transaction>() };
+		projectDeletion.withWritableProject.mockImplementation(
+			async (_projectId, write) => await write(ctx),
+		);
+		const files = [{ fileName: 'checkin.md', content: 'Check-in starts at 3 pm.' }];
+		knowledgeFileService.uploadTextFiles.mockImplementation(async (_scope, _files, fence) => {
+			await expect(fence(async (writeCtx) => writeCtx)).resolves.toBe(ctx);
+			return [uploadedFile];
+		});
+
+		await expect(service.uploadTextFiles(agentId, projectId, files)).resolves.toEqual([
+			uploadedFile,
+		]);
+
+		expect(knowledgeFileService.uploadTextFiles).toHaveBeenCalledWith(
+			scope,
+			files,
+			expect.any(Function),
+		);
+	});
+
+	it('refuses text files for an archived agent and writes nothing', async () => {
+		agentRepository.findByIdAndProjectId.mockResolvedValue({
+			id: agentId,
+			projectId,
+			isArchived: true,
+		} as never);
+
+		await expect(
+			service.uploadTextFiles(agentId, projectId, [{ fileName: 'a.md', content: 'a' }]),
+		).rejects.toThrow(BadRequestError);
+		expect(knowledgeFileService.uploadTextFiles).not.toHaveBeenCalled();
+	});
+
 	it('lists the files of the agent through the knowledge module', async () => {
 		knowledgeFileService.listFiles.mockResolvedValue([uploadedFile.file]);
 
@@ -237,6 +272,11 @@ describe('AgentKnowledgeService', () => {
 				'uploadFiles',
 				async () => await service.uploadFiles(agentId, projectId, [makeMulterFile()]),
 			],
+			[
+				'uploadTextFiles',
+				async () =>
+					await service.uploadTextFiles(agentId, projectId, [{ fileName: 'a.md', content: 'a' }]),
+			],
 			['listFiles', async () => await service.listFiles(agentId, projectId)],
 			['warmKnowledgeSandbox', async () => await service.warmKnowledgeSandbox(agentId, projectId)],
 			['deleteFile', async () => await service.deleteFile(agentId, projectId, 'file-1')],
@@ -245,6 +285,7 @@ describe('AgentKnowledgeService', () => {
 
 			expect(agentRepository.findByIdAndProjectId).not.toHaveBeenCalled();
 			expect(knowledgeFileService.uploadFiles).not.toHaveBeenCalled();
+			expect(knowledgeFileService.uploadTextFiles).not.toHaveBeenCalled();
 			expect(knowledgeFileService.listFiles).not.toHaveBeenCalled();
 			expect(knowledgeFileService.deleteFile).not.toHaveBeenCalled();
 			expect(knowledgeRetrievalService.warmSandbox).not.toHaveBeenCalled();

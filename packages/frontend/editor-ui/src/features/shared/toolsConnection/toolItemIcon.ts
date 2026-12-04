@@ -1,7 +1,19 @@
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { getNodeIconSource } from '@/app/utils/nodeIcon';
+
 import type { NodeIconSource, ToolConnectionItem, ToolIconSource } from './types';
 
 export function resolveToolItemIcon(item: ToolConnectionItem): ToolIconSource | null {
-	return item.iconSource ?? null;
+	if (item.iconSource) return item.iconSource;
+	if (item.kind !== 'node') return null;
+	const source = getNodeIconSource(
+		useNodeTypesStore().getNodeType(item.nodeTypeName) ?? item.nodeTypeName,
+		null,
+		null,
+	);
+	if (!source) return null;
+	const { badge: _badge, ...icon } = source;
+	return icon;
 }
 
 /**
@@ -10,7 +22,7 @@ export function resolveToolItemIcon(item: ToolConnectionItem): ToolIconSource | 
  * degrades to its glyph instead.
  */
 export function resolveToolItemNodeIcon(item: ToolConnectionItem): NodeIconSource | null {
-	const source = item.iconSource;
+	const source = resolveToolItemIcon(item);
 	if (!source) return null;
 	if (source.type === 'avatar') return { type: 'icon', name: source.personalisation.icon };
 	return source;

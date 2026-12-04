@@ -15,8 +15,8 @@ export const SEARCH_ALIASES = [
 export const CHAT_COMPLETIONS_FORMAT = 'chatCompletions';
 export const RESPONSES_FORMAT = 'responses';
 
-const onlyChatCompletions = { show: { '/apiFormat': [CHAT_COMPLETIONS_FORMAT] } };
-const onlyResponses = { show: { '/apiFormat': [RESPONSES_FORMAT] } };
+export const onlyChatCompletions = { show: { '/apiFormat': [CHAT_COMPLETIONS_FORMAT] } };
+export const onlyResponses = { show: { '/apiFormat': [RESPONSES_FORMAT] } };
 
 export const apiFormatField: INodeProperties = {
 	displayName: 'API Format',
@@ -108,8 +108,8 @@ export const requestHeaderFields: INodeProperties[] = [
 	},
 ];
 
-/** Shared so a change to a gateway option reaches both nodes. */
-const sharedOptions: INodeProperties[] = [
+/** Shared so a change to a gateway option reaches both nodes. Each is gated on the format that takes it. */
+export const sharedOptions: INodeProperties[] = [
 	{
 		displayName: 'Frequency Penalty',
 		name: 'frequencyPenalty',
@@ -231,14 +231,6 @@ const sharedOptions: INodeProperties[] = [
 			'What to do when the conversation outgrows the context window. Auto drops items from the middle, Disabled fails the request.',
 	},
 ];
-
-/**
- * For a node that sends Chat Completions alone. The Responses options are shown on
- * `/apiFormat`, which only the sub-node offers, so anywhere else they are dead weight.
- */
-export const chatCompletionsOptions: INodeProperties[] = sharedOptions.filter(
-	(option) => !option.displayOptions?.show?.['/apiFormat']?.includes(RESPONSES_FORMAT),
-);
 
 export const chatModelOptions: INodeProperties = {
 	displayName: 'Options',

@@ -5,19 +5,17 @@ import { useI18n } from '@n8n/i18n';
 import {
 	N8nAlertDialog,
 	N8nButton,
-	N8nDataTableServer,
 	N8nDateRangePicker,
 	N8nHeading,
 	N8nIcon,
 	N8nIconButton,
 	N8nLink,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 	type DateRange,
 	type DateValue,
 } from '@n8n/design-system';
-import type { TableHeader, TableOptions } from '@n8n/design-system';
+import { N8nDataTableServer, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
