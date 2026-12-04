@@ -144,6 +144,23 @@ describe('CredentialTypesTab', () => {
 			expect(mocks.fetchTypeProjectPolicies).toHaveBeenCalledTimes(2);
 		});
 
+		it('shows no value, and not the lists of the first read, when the read fails as the tab opens again', async () => {
+			const first = await setup(undefined, BOTH_SCOPES);
+			await waitFor(() =>
+				expect(projectsCell(first.getByTestId)).toHaveTextContent(
+					'Restricted in Finance Automation',
+				),
+			);
+			first.unmount();
+			mocks.fetchTypeProjectPolicies.mockRejectedValue(new Error('offline'));
+
+			const { getByTestId } = renderTab({ pinia: getActivePinia() });
+
+			await waitFor(() => expect(mocks.fetchTypeProjectPolicies).toHaveBeenCalledTimes(2));
+			await waitFor(() => expect(projectsCell(getByTestId)).toHaveTextContent('—'));
+			expect(projectsCell(getByTestId)).not.toHaveTextContent('Finance Automation');
+		});
+
 		it('asks for the projects of a credential type on a click of its cell', async () => {
 			const { getByTestId, emitted } = await setup(undefined, BOTH_SCOPES);
 			await waitFor(() =>

@@ -221,6 +221,56 @@ describe('TypeProjectsDialog', () => {
 		);
 	});
 
+	it('says that every project restricts the type when the Allowed segment is empty', async () => {
+		mocks.fetchTypeProjectAccess.mockResolvedValue(
+			projectAccess('allow', { 'Finance Automation': 'deny', Marketing: 'deny', Sales: 'deny' }),
+		);
+		const { findByRole, getByTestId } = await setup();
+
+		await userEvent.click(await findByRole('radio', { name: 'Allowed (0)' }));
+
+		expect(getByTestId('type-projects-empty')).toHaveTextContent(
+			'Every project restricts Anthropic.',
+		);
+	});
+
+	it('says that no project allows the type yet when projects decide it and none opts in', async () => {
+		mocks.fetchTypeProjectAccess.mockResolvedValue(
+			projectAccess('delegate', { 'Finance Automation': 'deny', Marketing: 'deny', Sales: 'deny' }),
+		);
+		const { findByRole, getByTestId } = await setup();
+
+		await userEvent.click(await findByRole('radio', { name: 'Allowed (0)' }));
+
+		expect(getByTestId('type-projects-empty')).toHaveTextContent(
+			'No project allows Anthropic yet.',
+		);
+	});
+
+	it.each([
+		['Restricted (4)', 'Team 8'],
+		['Allowed (4)', 'Team 1'],
+	])('searches inside the %s segment only', async (segmentName, otherSegmentProject) => {
+		const names = Array.from({ length: 8 }, (_, index) => `Team ${index + 1}`);
+		// Team 1 to Team 4 restrict the type, Team 5 to Team 8 allow it.
+		mocks.fetchTypeProjectAccess.mockResolvedValue(
+			projectAccess(
+				'allow',
+				Object.fromEntries(names.map((name, index) => [name, index < 4 ? 'deny' : 'allow'])),
+			),
+		);
+		const { findByRole, getByPlaceholderText, getByTestId } = await setup(names);
+
+		await userEvent.click(await findByRole('radio', { name: segmentName }));
+		// The project exists, but in the other segment.
+		await userEvent.type(getByPlaceholderText('Search projects'), otherSegmentProject);
+
+		expect(rowNames(getByTestId)).toEqual([]);
+		expect(getByTestId('type-projects-empty')).toHaveTextContent(
+			`No project matches "${otherSegmentProject}".`,
+		);
+	});
+
 	it.each(['Restricted (0)', 'Allowed (0)'])(
 		'says that there is no team project in the %s segment',
 		async (segmentName) => {
@@ -280,11 +330,28 @@ describe('TypeProjectsDialog', () => {
 		mocks.fetchTypeProjectAccess.mockRejectedValueOnce(new Error('offline'));
 		const { findByTestId, getByTestId, queryByTestId } = await setup();
 
-		await userEvent.click(await findByTestId('type-projects-retry'));
+		expect(await findByTestId('type-projects-load-failed')).toHaveTextContent(
+			'Could not read the access of each project.',
+		);
+		await userEvent.click(getByTestId('type-projects-retry'));
 
 		await waitFor(() => expect(queryByTestId('type-projects-load-failed')).not.toBeInTheDocument());
 		expect(rowNames(getByTestId)).toHaveLength(3);
 		expect(mocks.fetchTypeProjectAccess).toHaveBeenCalledTimes(2);
+	});
+
+	it('still shows the error and the retry button when the retry fails too', async () => {
+		mocks.fetchTypeProjectAccess.mockRejectedValue(new Error('offline'));
+		const { findByTestId, getByTestId, queryByTestId } = await setup();
+
+		await userEvent.click(await findByTestId('type-projects-retry'));
+
+		await waitFor(() => expect(mocks.fetchTypeProjectAccess).toHaveBeenCalledTimes(2));
+		expect(getByTestId('type-projects-load-failed')).toHaveTextContent(
+			'Could not read the access of each project.',
+		);
+		expect(getByTestId('type-projects-retry')).toBeVisible();
+		expect(queryByTestId('type-projects-summary')).not.toBeInTheDocument();
 	});
 
 	it('closes with Done', async () => {

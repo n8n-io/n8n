@@ -117,6 +117,17 @@ describe('NodeTypesTab', () => {
 		expect(mocks.fetchTypeProjectPolicies).toHaveBeenCalledWith(expect.anything(), 'node');
 	});
 
+	it('has no Projects column and reads no project lists with the node scope only', async () => {
+		const { findByText, queryByRole, queryByTestId } = await setup(undefined, [
+			'nodeTypePolicy:manage',
+		]);
+
+		await findByText('Slack Trigger');
+		expect(queryByRole('columnheader', { name: 'Projects' })).not.toBeInTheDocument();
+		expect(queryByTestId(`instance-policy-projects-${SLACK}`)).not.toBeInTheDocument();
+		expect(mocks.fetchTypeProjectPolicies).not.toHaveBeenCalled();
+	});
+
 	// `useTypeUsage.test.ts` covers the loading and failure states.
 	it('shows the usage of each node type, and 0 for a node type that no workflow uses', async () => {
 		const { findByText, getByTestId } = await setup();
