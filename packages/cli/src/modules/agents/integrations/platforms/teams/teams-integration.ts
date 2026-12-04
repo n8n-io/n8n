@@ -184,6 +184,7 @@ export class TeamsIntegration extends AgentChatIntegration {
 		'button',
 		'divider',
 		'fields',
+		'table',
 		'image',
 	];
 

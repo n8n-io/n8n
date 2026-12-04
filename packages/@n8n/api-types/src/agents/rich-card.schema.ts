@@ -15,6 +15,7 @@ import { z } from 'zod';
 export const RICH_CARD_COMPONENT_TYPES = [
 	'section',
 	'fields',
+	'table',
 	'image',
 	'divider',
 	'button',
@@ -73,6 +74,16 @@ export const richCardComponentSchema = z.union([
 		.strict()
 		.refine((component) => component.fields !== undefined || component.items !== undefined, {
 			message: 'Provide fields or items.',
+		}),
+	z
+		.object({
+			type: z.literal('table'),
+			headers: z.array(z.string()).min(1),
+			rows: z.array(z.array(z.string())).min(1),
+		})
+		.strict()
+		.refine((component) => component.rows.every((row) => row.length === component.headers.length), {
+			message: 'Every row must have one cell for each header.',
 		}),
 	z
 		.object({

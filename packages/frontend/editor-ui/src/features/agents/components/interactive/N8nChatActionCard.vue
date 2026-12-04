@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import {
 	N8nButton,
+	N8nDatatable,
 	N8nOption,
 	N8nRadioGroup,
 	N8nRadioGroupItem,
@@ -9,6 +10,7 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 
+import { toDatatableProps } from '@/features/ai/shared/agentsChat/n8nChatInteraction';
 import type {
 	N8nChatCardComponent,
 	N8nChatInteractionInput,
@@ -209,6 +211,14 @@ function selectedOptionValue(component: SelectComponent): string | undefined {
 					</div>
 				</div>
 
+				<div v-else-if="block.component.type === 'table'" :class="$style.table">
+					<N8nDatatable
+						v-bind="toDatatableProps(block.component)"
+						:pagination="false"
+						data-testid="n8n-chat-card-table"
+					/>
+				</div>
+
 				<img
 					v-else-if="block.component.type === 'image' && block.component.url"
 					:src="block.component.url"
@@ -280,6 +290,10 @@ function selectedOptionValue(component: SelectComponent): string | undefined {
 .fieldRow {
 	display: flex;
 	gap: var(--spacing--2xs);
+}
+
+.table {
+	overflow-x: auto;
 }
 
 .image {

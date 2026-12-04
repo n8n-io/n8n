@@ -2,7 +2,7 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import { N8nButton, N8nSelect } from '@n8n/design-system';
+import { N8nButton, N8nDatatable, N8nSelect } from '@n8n/design-system';
 
 import N8nChatActionCard from '../components/interactive/N8nChatActionCard.vue';
 import type { N8nChatInteractionInput } from '@/features/ai/shared/agentsChat/n8nChatInteraction';
@@ -53,6 +53,32 @@ describe('N8nChatActionCard', () => {
 		expect(wrapper.text()).toContain('Account snapshot');
 		expect(wrapper.text()).toContain('ARR');
 		expect(wrapper.text()).toContain('$1m');
+	});
+
+	it('renders a table component with its headers and rows', () => {
+		const wrapper = mountCard({
+			input: {
+				card: {
+					components: [
+						{
+							type: 'table',
+							headers: ['Flag', 'Rollout'],
+							rows: [
+								['agent_cards', '10%'],
+								['teams_streaming', '0%'],
+							],
+						},
+					],
+				},
+			} satisfies N8nChatInteractionInput,
+		});
+
+		expect(wrapper.findComponent(N8nDatatable).exists()).toBe(true);
+		expect(wrapper.findAll('th').map((cell) => cell.text())).toEqual(['Flag', 'Rollout']);
+		expect(wrapper.findAll('tbody tr').map((row) => row.text())).toEqual([
+			'agent_cards10%',
+			'teams_streaming0%',
+		]);
 	});
 
 	it('button click emits the platform resume shape', async () => {

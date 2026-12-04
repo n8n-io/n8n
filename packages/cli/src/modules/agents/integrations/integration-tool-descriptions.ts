@@ -53,8 +53,9 @@ export function buildActionToolDescription(
 			: []),
 		...(supportsCards
 			? [
-					'Use message.card for cards, images, key-value summaries, and feedback requests. Include components such as section, fields, image, divider, button, select, or radio_select.',
+					'Use message.card for cards, images, key-value summaries, and feedback requests. Include components such as section, fields, table, image, divider, button, select, or radio_select.',
 					'For fields components, use { type: "fields", fields: [{ label: "Account", value: "Acme" }] }. The key items is also accepted as a fields alias.',
+					'For table components, use { type: "table", headers: ["Flag", "Rollout"], rows: [["agent_cards", "10%"]] }. Every row needs one cell for each header, and every cell is a string.',
 					'For button components, use { type: "button", label: "Approve", value: "approve" }. If label is omitted, text is used as the button label.',
 					'For radio-style choices, use { type: "radio_select", label: "Next step", options: [{ label: "Approve", value: "approve" }] }.',
 					'Use only the generic shape: message.text plus optional message.card. Do not provide platform-native component payloads, formatted text objects, or attachments; rendering is handled internally.',

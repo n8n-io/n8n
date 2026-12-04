@@ -485,6 +485,8 @@ function describeCardComponent(component: IntegrationCardComponent): string[] {
 			return (component.fields ?? component.items ?? []).map(
 				({ label, value }) => `${label}: ${value}`,
 			);
+		case 'table':
+			return [component.headers.join(' | '), ...component.rows.map((row) => row.join(' | '))];
 		case 'image':
 			return [component.alt ?? component.altText ?? ''];
 		case 'button':

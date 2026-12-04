@@ -18,6 +18,7 @@ const {
 	mockRadioSelect,
 	mockFields,
 	mockField,
+	mockTable,
 } = vi.hoisted(() => ({
 	mockButton: vi.fn((opts: any) => ({ type: 'button', ...opts })) as MockFn,
 	mockCard: vi.fn((opts: any) => ({ type: 'card', ...opts })) as MockFn,
@@ -31,6 +32,7 @@ const {
 	mockRadioSelect: vi.fn((opts: any) => ({ type: 'radio_select', ...opts })) as MockFn,
 	mockFields: vi.fn((children: any) => ({ type: 'fields', children })) as MockFn,
 	mockField: vi.fn((opts: any) => ({ type: 'field', ...opts })) as MockFn,
+	mockTable: vi.fn((opts: any) => ({ type: 'table', ...opts })) as MockFn,
 }));
 
 vi.mock('../esm-loader', () => {
@@ -52,6 +54,7 @@ vi.mock('../esm-loader', () => {
 	const RadioSelect = wrap(mockRadioSelect);
 	const Fields = wrap(mockFields);
 	const Field = wrap(mockField);
+	const Table = wrap(mockTable);
 
 	return {
 		loadChatSdk: vi.fn().mockResolvedValue({
@@ -67,6 +70,7 @@ vi.mock('../esm-loader', () => {
 			RadioSelect,
 			Fields,
 			Field,
+			Table,
 		}),
 	};
 });
@@ -599,6 +603,41 @@ describe('ComponentMapper', () => {
 			await mapper.toCard(payload, runId, toolCallId);
 			expect(mockField).not.toHaveBeenCalled();
 			expect(mockFields).not.toHaveBeenCalled();
+		});
+
+		it('should map table components', async () => {
+			const payload = {
+				components: [
+					{
+						type: 'table' as const,
+						headers: ['Flag', 'Rollout'],
+						rows: [
+							['agent_cards', '10%'],
+							['teams_streaming', '0%'],
+						],
+					},
+				],
+			};
+			await mapper.toCard(payload, runId, toolCallId);
+			expect(mockTable).toHaveBeenCalledWith({
+				headers: ['Flag', 'Rollout'],
+				rows: [
+					['agent_cards', '10%'],
+					['teams_streaming', '0%'],
+				],
+			});
+		});
+
+		it('should skip table components without headers or rows', async () => {
+			const payload = {
+				components: [
+					{ type: 'table' as const, headers: [], rows: [['a']] },
+					{ type: 'table' as const, headers: ['A'], rows: [] },
+					{ type: 'table' as const },
+				],
+			};
+			await mapper.toCard(payload, runId, toolCallId);
+			expect(mockTable).not.toHaveBeenCalled();
 		});
 	});
 

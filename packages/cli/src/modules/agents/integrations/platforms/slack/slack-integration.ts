@@ -104,6 +104,7 @@ export class SlackIntegration extends AgentChatIntegration {
 		'divider',
 		'image',
 		'fields',
+		'table',
 	];
 
 	readonly contextToolDefinitions = resolveIntegrationContextQueryDefinitions([

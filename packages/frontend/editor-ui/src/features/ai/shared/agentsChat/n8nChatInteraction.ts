@@ -130,6 +130,26 @@ export function cardChoiceLabel(card: N8nChatCard, resume: N8nChatResumeValue): 
 	return resume.value;
 }
 
+type TableComponent = Extract<RichCardComponent, { type: 'table' }>;
+
+/**
+ * Columns and rows in the shape `N8nDatatable` takes. Cells are keyed by column
+ * position, so repeated or empty header labels cannot collide.
+ */
+export function toDatatableProps(table: TableComponent) {
+	return {
+		columns: table.headers.map((label, index) => ({
+			id: index,
+			label,
+			path: `column${index}`,
+		})),
+		rows: table.rows.map((cells, rowIndex) => ({
+			id: rowIndex,
+			...Object.fromEntries(cells.map((cell, index) => [`column${index}`, cell])),
+		})),
+	};
+}
+
 /**
  * Component types the n8n chat card renderer (`N8nChatActionCard.vue`)
  * implements. Compile-time lockstep with the shared list: when
@@ -140,6 +160,7 @@ export function cardChoiceLabel(card: N8nChatCard, resume: N8nChatResumeValue): 
 const RENDERED_CARD_COMPONENT_TYPES = [
 	'section',
 	'fields',
+	'table',
 	'image',
 	'divider',
 	'button',

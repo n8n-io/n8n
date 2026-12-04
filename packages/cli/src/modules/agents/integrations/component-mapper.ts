@@ -26,6 +26,9 @@ export interface SuspendComponent {
 	fields?: Array<{ label: string; value: string }>;
 	/** Alias agents commonly use for fields component entries */
 	items?: Array<{ label: string; value: string }>;
+	/** Column headers and rows for table component */
+	headers?: string[];
+	rows?: string[][];
 	/** Elements array for context components */
 	elements?: Array<{ type: string; text?: ComponentText; url?: string; altText?: string }>;
 	/** Allow additional properties from the payload */
@@ -239,6 +242,9 @@ export class ComponentMapper {
 			case 'fields':
 				this.appendFields(ctx);
 				return;
+			case 'table':
+				this.appendTable(ctx);
+				return;
 			// Unsupported types (text-input, select-input, modal) are silently dropped
 			default:
 				return;
@@ -341,6 +347,13 @@ export class ComponentMapper {
 
 		const fieldElements = fields.map((f) => sdk.Field({ label: f.label, value: f.value }));
 		children.push(sdk.Fields(fieldElements as never));
+	}
+
+	private appendTable({ component, sdk, children }: ComponentRenderContext): void {
+		const { headers, rows } = component;
+		if (!headers?.length || !rows?.length) return;
+
+		children.push(sdk.Table({ headers, rows }));
 	}
 
 	private toSelectOptions(
