@@ -657,9 +657,6 @@ export class PromotionsService {
 		movedTo: ReadonlyMap<string, string>,
 		signal: AbortSignal,
 	): Promise<PromotePackageResultDto> {
-		// NOTE: This assertion needs adjusting once we add full support for project-scoped promotions.
-		this.assertInstanceScope(input, 'Promote');
-
 		this.workingCopy.validateSelection(selection);
 		const project = await this.assertTeamProject(selection.projectId);
 		await this.ensureCheckout(input, signal);
@@ -1954,8 +1951,7 @@ export class PromotionsService {
 	}
 
 	/**
-	 * Project environments can be configured and resolved, but running a package
-	 * operation on one is not implemented. The current export and import cover the
+	 * Only a project Promote runs on a project environment. The other package operations cover the
 	 * whole instance, so this rejects before any export, import, or Git write.
 	 */
 	private assertInstanceScope(input: PromotionOperationInput, operation: string) {

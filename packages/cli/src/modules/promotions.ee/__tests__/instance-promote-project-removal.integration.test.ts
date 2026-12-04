@@ -5,7 +5,7 @@ import {
 	mockInstance,
 	testDb,
 } from '@n8n/backend-test-utils';
-import type { Person, Project } from '@n8n/db';
+import type { Person, Project, WorkflowEntity } from '@n8n/db';
 import { GLOBAL_ADMIN_ROLE, ProjectRepository, SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { InstanceSettings } from 'n8n-core';
@@ -67,6 +67,7 @@ let remoteUrl: string;
 let owner: Person;
 let orders: Project;
 let billing: Project;
+let processOrder: WorkflowEntity;
 let providerId: string;
 let defaultEnvironment: PromotionEnvironment;
 let ownPromote: PromotionEnvironment;
@@ -139,7 +140,7 @@ beforeEach(async () => {
 	await createVariable('API_URL', 'https://example.com');
 	await Container.get(VariablesService).updateCache();
 	const variableNames = ['API_URL'];
-	const processOrder = await buildWorkflowReferencingVariables({
+	processOrder = await buildWorkflowReferencingVariables({
 		name: 'Process order',
 		project: orders,
 		variableNames,
@@ -547,5 +548,29 @@ describe('Linking a project to its own Promote environment', () => {
 				},
 			],
 		]);
+	});
+});
+
+describe("Promote of a project into the project's own Promote environment", () => {
+	it("promotes a selection into the empty repository of the project's own Promote environment and leaves the instance Promote repository unchanged", async () => {
+		const ownRemote = await newRemote('own');
+		expect(await refs(ownRemote)).toBe('');
+		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
+		const instanceHead = await head();
+
+		const response = await server
+			.publicApiAgentFor(owner)
+			.post(`/promotions/projects/${orders.id}/promote`)
+			.send({ workflowIds: [processOrder.id], commitMessage: 'Promote orders' });
+
+		expect(response.status, JSON.stringify(response.body)).toBe(200);
+		expect(response.body).toMatchObject({ status: 'promoted', git: { branchName: 'main' } });
+		expect((await git(ownRemote).raw(['rev-list', '--count', 'main'])).trim()).toBe('1');
+		const manifest = packageManifestSchema.parse(
+			jsonParse(await git(ownRemote).show(['main:n8n/manifest.json'])),
+		);
+		expect(manifest.projects?.map(({ id }) => id)).toEqual([orders.id]);
+		expect(manifest.workflows?.map(({ id }) => id)).toEqual([processOrder.id]);
+		expect(await head()).toBe(instanceHead);
 	});
 });

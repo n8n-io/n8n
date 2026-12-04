@@ -3738,7 +3738,7 @@ describe('Promotions in Public API', () => {
 			expect(continued.body.message).toBe('The promotion environment is for promote, not apply');
 		});
 
-		it('refuses Promote and Apply on a project environment', async () => {
+		it('refuses the instance Promote and Apply routes on a project environment', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const providerId = await createProvider(agent);
 			const applyId = await createEnvironment(agent, { scope: 'projects', providerId });
