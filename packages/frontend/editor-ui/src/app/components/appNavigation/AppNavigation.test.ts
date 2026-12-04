@@ -11,6 +11,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useInboxStore } from '@n8n/frontend-module-inbox';
 import { VIEWS } from '@/app/constants';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import AppNavigation from './AppNavigation.vue';
 import type { AppNavRailItem, AppNavSection } from './useAppNavigation';
 import { PEEK_CLOSE_DELAY, PEEK_OPEN_DELAY } from './useNavigationPeek';
@@ -93,6 +94,11 @@ const renderComponent = createComponentRenderer(AppNavigation, {
 	global: {
 		stubs: {
 			MainSidebarAccountMenu: { template: '<div data-test-id="account-menu" />' },
+			MainSidebarSourceControl: { template: '<div data-test-id="source-control" />' },
+			McpDiscoveryEntry: { template: '<div data-test-id="mcp-discovery" />' },
+			GlobalCreateMenu: {
+				template: '<div data-test-id="create-menu"><slot name="trigger" /></div>',
+			},
 			ProjectIcon: {
 				props: ['icon'],
 				template: '<span data-test-id="rail-icon" :data-icon="icon.value" />',
@@ -147,9 +153,35 @@ describe('AppNavigation', () => {
 
 		expect(getByTestId('app-nav-overview')).toHaveAttribute('aria-current', 'page');
 		expect(getByTestId('app-nav-project')).not.toHaveAttribute('aria-current');
-		// One divider before the projects, one above the account menu.
-		expect(getAllByRole('separator')).toHaveLength(2);
+		// One divider under the create button, one before the projects, one above the account menu.
+		expect(getAllByRole('separator')).toHaveLength(3);
 		expect(getByTestId('account-menu')).toBeInTheDocument();
+	});
+
+	it('shows the create menu, source control and the MCP entry that the old sidebar had', () => {
+		const { getByTestId } = setup({ collapsed: false });
+
+		expect(getByTestId('create-menu')).toContainElement(getByTestId('app-nav-create'));
+		expect(getByTestId('app-nav-create')).toHaveAccessibleName('Add new item');
+		expect(getByTestId('source-control')).toBeInTheDocument();
+		expect(getByTestId('mcp-discovery')).toBeInTheDocument();
+	});
+
+	it('shows the read-only lock only on a protected instance', () => {
+		const editable = setup({ collapsed: false });
+		expect(editable.queryByTestId('read-only-env-icon')).not.toBeInTheDocument();
+		editable.unmount();
+
+		const { getByTestId } = setup({
+			collapsed: false,
+			before: () => {
+				mockedStore(useSourceControlStore).preferences = {
+					...mockedStore(useSourceControlStore).preferences,
+					branchReadOnly: true,
+				};
+			},
+		});
+		expect(getByTestId('read-only-env-icon')).toBeInTheDocument();
 	});
 
 	it('shows the solid icon of the active item, and the outline icon of the others', async () => {

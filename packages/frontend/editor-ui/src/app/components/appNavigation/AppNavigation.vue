@@ -10,8 +10,9 @@ import {
 	useTemplateRef,
 	watch,
 } from 'vue';
+import { I18nT } from 'vue-i18n';
 import { useRoute } from 'vue-router';
-import { N8nTooltip, updatedIconSet, type IconOrEmoji } from '@n8n/design-system';
+import { N8nIcon, N8nLink, N8nTooltip, updatedIconSet, type IconOrEmoji } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -23,10 +24,17 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { useKeybindings } from '@/app/composables/useKeybindings';
 import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
+import GlobalCreateMenu from '@/app/components/GlobalCreateMenu.vue';
 import MainSidebarAccountMenu from '@/app/components/MainSidebarAccountMenu.vue';
+import MainSidebarSourceControl from '@/app/components/MainSidebarSourceControl.vue';
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+import McpDiscoveryEntry from '@/experiments/surfaceMcpToClaudeTrialUsers/McpDiscoveryEntry.vue';
+// EOF Experiment cleanup
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { sourceControlEventBus } from '@/features/integrations/sourceControl.ee/sourceControl.eventBus';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { PROTECTED_INSTANCE_DOCS_URL } from '@/features/integrations/sourceControl.ee/sourceControl.constants';
 import { useInstanceAiAvailable } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
 import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
@@ -59,6 +67,7 @@ const isInsightsAvailable = computed(
 const isInsightsActive = computed(() => route.name === VIEWS.INSIGHTS);
 
 const projectsStore = useProjectsStore();
+const sourceControlStore = useSourceControlStore();
 
 // Creating a project opens its settings, as the create menu of the old sidebar did.
 const globalEntityCreation = useGlobalEntityCreation();
@@ -260,6 +269,23 @@ onBeforeUnmount(() => {
 			@mouseenter="peek.onPanelEnter"
 			@mouseleave="peek.onLeave"
 		>
+			<div :class="$style.railGroup">
+				<GlobalCreateMenu placement="right-start">
+					<template #trigger>
+						<button
+							type="button"
+							:class="[$style.railItem, $style.railButton]"
+							:aria-label="i18n.baseText('mainSidebar.header.addNewItem')"
+							:title="i18n.baseText('mainSidebar.header.addNewItem')"
+							data-test-id="app-nav-create"
+							@mouseenter="peek.onLeave"
+						>
+							<N8nIcon icon="circle-plus" size="large" />
+						</button>
+					</template>
+				</GlobalCreateMenu>
+			</div>
+			<div :class="$style.divider" role="separator" />
 			<template v-for="group in [mainItems, projectItems]" :key="group[0]?.group">
 				<div
 					v-if="group.length > 0"
@@ -340,6 +366,9 @@ onBeforeUnmount(() => {
 				</N8nTooltip>
 			</div>
 			<div :class="$style.account">
+				<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users) -->
+				<McpDiscoveryEntry placement="sidebar" collapsed @mouseenter="peek.onLeave" />
+				<!-- EOF Experiment cleanup -->
 				<N8nTooltip
 					v-if="isInsightsAvailable"
 					:content="i18n.baseText('mainSidebar.insights')"
@@ -396,6 +425,29 @@ onBeforeUnmount(() => {
 						/>
 					</RouterLink>
 				</N8nTooltip>
+				<N8nTooltip v-if="sourceControlStore.preferences.branchReadOnly" placement="right">
+					<template #content>
+						<I18nT keypath="readOnlyEnv.tooltip" scope="global">
+							<template #link>
+								<N8nLink :to="PROTECTED_INSTANCE_DOCS_URL" size="small">
+									{{ i18n.baseText('readOnlyEnv.tooltip.link') }}
+								</N8nLink>
+							</template>
+						</I18nT>
+					</template>
+					<span
+						:class="$style.readOnly"
+						data-test-id="read-only-env-icon"
+						@mouseenter="peek.onLeave"
+					>
+						<N8nIcon icon="lock" size="small" />
+					</span>
+				</N8nTooltip>
+				<MainSidebarSourceControl
+					:class="$style.sourceControl"
+					:is-collapsed="true"
+					@mouseenter="peek.onLeave"
+				/>
 				<div :class="$style.divider" role="separator" />
 				<MainSidebarAccountMenu :is-collapsed="true" :show-divider="false" />
 			</div>
@@ -542,6 +594,31 @@ $panel-width: 240px;
 		0 0 0 var(--border-width, 1px) var(--app-shell--rail--color--background);
 	transition: box-shadow var(--duration--snappy) var(--easing--ease-out);
 	pointer-events: none;
+}
+
+.railButton {
+	border: none;
+	background-color: var(--rail-item--state-color);
+	cursor: pointer;
+}
+
+// Matches the lock on the logo of the old sidebar: the instance is read-only.
+.readOnly {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--spacing--md);
+	height: var(--spacing--md);
+	margin: var(--spacing--4xs) 0;
+	border-radius: var(--radius--sm);
+	color: var(--icon-color--warning);
+	background-color: var(--background--warning);
+	border: var(--border-width) solid var(--border-color--warning);
+}
+
+// The branch and the pull and push buttons stack in the rail width.
+.sourceControl {
+	width: 100%;
 }
 
 .createProject {
