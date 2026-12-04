@@ -4,12 +4,17 @@ import { N8nSelect2 } from '@n8n/design-system';
 
 const environment = ref('staging');
 const items = [
-  { label: 'Development', value: 'development' },
-  { label: 'Staging', value: 'staging' },
-  { label: 'Production', value: 'production' },
+	{ label: 'Development', value: 'development' },
+	{ label: 'Staging', value: 'staging' },
+	{ label: 'Production', value: 'production' },
 ];
 </script>
 
 <template>
-  <N8nSelect2 v-model="environment" :items="items" placeholder="Select environment" aria-label="Environment" />
+	<N8nSelect2
+		v-model="environment"
+		:items="items"
+		placeholder="Select environment"
+		aria-label="Environment"
+	/>
 </template>

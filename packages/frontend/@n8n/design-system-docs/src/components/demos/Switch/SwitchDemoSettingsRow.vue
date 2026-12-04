@@ -6,24 +6,24 @@ const redactProduction = ref(false);
 </script>
 
 <template>
-  <N8nSettingsRowGroup :class="$style.group">
-    <N8nSettingsRow
-      title="Redact production execution data"
-      description="Hide input and output data of production executions."
-    >
-      <template #action>
-        <N8nSwitch2
-          v-model="redactProduction"
-          size="large"
-          aria-label="Redact production execution data"
-        />
-      </template>
-    </N8nSettingsRow>
-  </N8nSettingsRowGroup>
+	<N8nSettingsRowGroup :class="$style.group">
+		<N8nSettingsRow
+			title="Redact production execution data"
+			description="Hide input and output data of production executions."
+		>
+			<template #action>
+				<N8nSwitch2
+					v-model="redactProduction"
+					size="large"
+					aria-label="Redact production execution data"
+				/>
+			</template>
+		</N8nSettingsRow>
+	</N8nSettingsRowGroup>
 </template>
 
 <style module lang="scss">
 .group {
-  width: 100%;
+	width: 100%;
 }
 </style>

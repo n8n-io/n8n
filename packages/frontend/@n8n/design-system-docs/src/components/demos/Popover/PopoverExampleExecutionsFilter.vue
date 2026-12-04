@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { N8nButton, N8nOption, N8nPopover, N8nSelect } from '@n8n/design-system';
+import { N8nButton, N8nPopover, N8nSelect2 } from '@n8n/design-system';
 
 const workflows = [
-	{ id: 'all', name: 'All workflows' },
-	{ id: '1', name: 'Lead enrichment' },
-	{ id: '2', name: 'Weekly report' },
+	{ value: 'all', label: 'All workflows' },
+	{ value: '1', label: 'Lead enrichment' },
+	{ value: '2', label: 'Weekly report' },
 ];
 
 const statuses = [
-	{ id: 'all', name: 'Any status' },
-	{ id: 'error', name: 'Failed' },
-	{ id: 'success', name: 'Succeeded' },
-	{ id: 'running', name: 'Running' },
-	{ id: 'waiting', name: 'Waiting' },
+	{ value: 'all', label: 'Any status' },
+	{ value: 'error', label: 'Failed' },
+	{ value: 'success', label: 'Succeeded' },
+	{ value: 'running', label: 'Running' },
+	{ value: 'waiting', label: 'Waiting' },
 ];
 
 const workflowId = ref('all');
@@ -47,15 +47,11 @@ function resetFilters() {
 			<div class="form">
 				<div class="group">
 					<label for="popover-example-workflow">Workflows</label>
-					<N8nSelect id="popover-example-workflow" v-model="workflowId" :teleported="false">
-						<N8nOption v-for="item in workflows" :key="item.id" :label="item.name" :value="item.id" />
-					</N8nSelect>
+					<N8nSelect2 id="popover-example-workflow" v-model="workflowId" :items="workflows" />
 				</div>
 				<div class="group">
 					<label for="popover-example-status">Status</label>
-					<N8nSelect id="popover-example-status" v-model="status" :teleported="false">
-						<N8nOption v-for="item in statuses" :key="item.id" :label="item.name" :value="item.id" />
-					</N8nSelect>
+					<N8nSelect2 id="popover-example-status" v-model="status" :items="statuses" />
 				</div>
 				<N8nButton
 					v-if="activeCount > 0"

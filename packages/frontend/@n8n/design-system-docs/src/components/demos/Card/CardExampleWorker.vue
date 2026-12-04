@@ -13,7 +13,9 @@ import { N8nCard, N8nHeading, N8nText } from '@n8n/design-system';
 			Last updated 4s ago | n8n-Version: 1.92.0 | Architecture: x64 (linux) | Uptime: 2d 4h
 		</N8nText>
 		<template #footer>
-			<N8nText size="small" color="text-light">Average load: 0.42 | Free memory: 3.1GB / 8GB</N8nText>
+			<N8nText size="small" color="text-light"
+				>Average load: 0.42 | Free memory: 3.1GB / 8GB</N8nText
+			>
 		</template>
 	</N8nCard>
 </template>

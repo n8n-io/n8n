@@ -1,30 +1,42 @@
-# n8n-ds-docs
+# @n8n/design-system-docs
 
-Custom Astro documentation with MDX and Vue. Inspired by the structure of Cloudflare's Kumo docs, without copying its code or adding a docs theme.
+Custom Astro documentation with MDX and Vue for `@n8n/design-system`. Inspired by the structure of Cloudflare's Kumo docs, without copying its code or adding a docs theme. The build output is a static site in `dist`.
 
 ## Design system package
 
-Use `@n8n/design-system` from the `beta` channel for now.
-TODO: Move back to `latest` when the 2.44 release series reaches stable.
+The docs use the design system source in `packages/frontend/@n8n/design-system/src`, as Storybook does. `astro.config.ts` aliases `@n8n/design-system` to that folder. You do not have to build the design system first, and changes to it reload the docs.
+
+Demos and code samples keep the public import path `@n8n/design-system`, because readers copy them.
+
+`RefTable` reads the props, emits, and slots of a component from the design system source with `vue-component-meta` (`src/lib/component-registry.ts`). The first read loads the design system program and takes a few seconds. The dev server keeps the result, so restart it to see API changes.
+
+`@astrojs/vue` is pinned to `7.1.2`. Later versions need a newer `astro` than the version in the workspace catalog.
 
 ## Commands
 
-Use Node 22.12 or later and pnpm.
+Run from the repository root:
 
 ```sh
-pnpm install
+pnpm docs:design-system
+```
+
+Run from this folder:
+
+```sh
 pnpm dev
 pnpm build
 pnpm preview
-pnpm check
+pnpm test
+pnpm lint
+pnpm typecheck
 ```
 
-- `pnpm lint`: Oxlint checks supported source files.
-- `pnpm format` / `pnpm format:check`: Oxfmt write / check.
-- `pnpm typecheck:ts`: Astro type generation and tsgo.
-- `pnpm typecheck`: Also runs Astro diagnostics and vue-tsc. tsgo alone does not check Astro or Vue templates.
+- `pnpm lint`: Oxlint checks the TypeScript and the Astro frontmatter. Vize checks the Vue templates.
+- `pnpm format` / `pnpm format:check`: Biome formats TypeScript and JSON. Prettier formats Vue and styles.
+- `pnpm typecheck`: Astro diagnostics, then vue-tsc for the Vue files.
+- `pnpm docs:md <index | design | component <name> | pattern <name>>`: Print a Markdown page without a server.
 
-Oxfmt and Oxlint only cover their supported file formats; they do not replace Astro and Vue template diagnostics.
+The default `pnpm build` of the monorepo does not build this package. `turbo.json` opts it out, as Storybook does.
 
 ## Markdown component pages
 

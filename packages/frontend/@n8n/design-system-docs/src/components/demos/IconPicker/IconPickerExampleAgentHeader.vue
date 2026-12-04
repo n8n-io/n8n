@@ -7,22 +7,22 @@ const name = ref('Support triage agent');
 </script>
 
 <template>
-  <div :class="$style.header">
-    <N8nIconPicker
-      v-model="icon"
-      button-tooltip="Change agent icon"
-      button-size="xlarge"
-      icons-only
-      fallback-icon="bot"
-    />
-    <N8nInlineTextEdit v-model="name" placeholder="Agent name" max-width="100%" :min-width="96" />
-  </div>
+	<div :class="$style.header">
+		<N8nIconPicker
+			v-model="icon"
+			button-tooltip="Change agent icon"
+			button-size="xlarge"
+			icons-only
+			fallback-icon="bot"
+		/>
+		<N8nInlineTextEdit v-model="name" placeholder="Agent name" max-width="100%" :min-width="96" />
+	</div>
 </template>
 
 <style module lang="scss">
 .header {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing--sm);
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--sm);
 }
 </style>

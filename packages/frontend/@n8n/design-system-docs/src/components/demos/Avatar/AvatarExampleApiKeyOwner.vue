@@ -2,9 +2,27 @@
 import { N8nAvatar, N8nText } from '@n8n/design-system';
 
 const owners = [
-	{ id: '1', firstName: 'Alex', lastName: 'Morgan', email: 'alex.morgan@acme.com', isCurrentUser: true },
-	{ id: '2', firstName: 'Priya', lastName: 'Shah', email: 'priya.shah@acme.com', isCurrentUser: false },
-	{ id: '3', firstName: 'Jonas', lastName: 'Becker', email: 'jonas.becker@acme.com', isCurrentUser: false },
+	{
+		id: '1',
+		firstName: 'Alex',
+		lastName: 'Morgan',
+		email: 'alex.morgan@acme.com',
+		isCurrentUser: true,
+	},
+	{
+		id: '2',
+		firstName: 'Priya',
+		lastName: 'Shah',
+		email: 'priya.shah@acme.com',
+		isCurrentUser: false,
+	},
+	{
+		id: '3',
+		firstName: 'Jonas',
+		lastName: 'Becker',
+		email: 'jonas.becker@acme.com',
+		isCurrentUser: false,
+	},
 ];
 </script>
 

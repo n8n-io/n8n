@@ -1,0 +1,6 @@
+{
+	// vue-tsc checks the Vue files without the Astro client types. Astro types `*.svg` as an
+	// Astro component, but the design system source uses `vite-svg-loader`, as in its own typecheck.
+	"extends": "./tsconfig.json",
+	"include": ["src/**/*.vue", "src/**/*.ts"]
+}

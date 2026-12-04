@@ -1,13 +1,13 @@
 ---
-import { Code } from "astro:components";
-import { n8nTheme } from "../../lib/code-theme";
-import type { CssVariable } from "../../lib/component-registry";
-import { getReferenceGroups } from "../../lib/component-registry";
+import { Code } from 'astro:components';
+import { n8nTheme } from '../../lib/code-theme';
+import type { CssVariable } from '../../lib/component-registry';
+import { getReferenceGroups } from '../../lib/component-registry';
 
 interface Props {
-  component: string;
-  cssVariables?: CssVariable[];
-  id?: string;
+	component: string;
+	cssVariables?: CssVariable[];
+	id?: string;
 }
 
 const { component, cssVariables = [], id = `${component.toLowerCase()}-reference` } = Astro.props;

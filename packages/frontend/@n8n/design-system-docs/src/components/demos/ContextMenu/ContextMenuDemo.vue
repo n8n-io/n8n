@@ -3,29 +3,31 @@ import { ref } from 'vue';
 import { N8nContextMenu, type ContextMenuNode } from '@n8n/design-system';
 
 const selected = ref('');
-const items: ContextMenuNode<string>[] = [
-  { type: 'item', id: 'copy', label: 'Copy' },
-  { type: 'item', id: 'duplicate', label: 'Duplicate' },
+const items: Array<ContextMenuNode<string>> = [
+	{ type: 'item', id: 'copy', label: 'Copy' },
+	{ type: 'item', id: 'duplicate', label: 'Duplicate' },
 ];
 
 function select(action: string) {
-  selected.value = action;
+	selected.value = action;
 }
 </script>
 
 <template>
-  <N8nContextMenu :items="items" @select="select">
-    <template #trigger>
-      <div class="target" tabindex="0">Right-click to view workflow actions.</div>
-    </template>
-  </N8nContextMenu>
-  <p v-if="selected" role="status">Selected action: {{ selected }}</p>
+	<div>
+		<N8nContextMenu :items="items" @select="select">
+			<template #trigger>
+				<div class="target" tabindex="0">Right-click to view workflow actions.</div>
+			</template>
+		</N8nContextMenu>
+		<p v-if="selected" role="status">Selected action: {{ selected }}</p>
+	</div>
 </template>
 
 <style scoped>
 .target {
-  padding: var(--spacing--lg);
-  border: var(--border);
-  border-radius: var(--radius);
+	padding: var(--spacing--lg);
+	border: var(--border);
+	border-radius: var(--radius);
 }
 </style>

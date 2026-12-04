@@ -2,15 +2,36 @@
 import { ref } from 'vue';
 import { N8nToggleGroup, N8nToggle } from '@n8n/design-system';
 
-const alignment = ref('left');
+const heading = ref('h1');
 </script>
 
 <template>
-  <N8nToggleGroup v-model="alignment" type="single" variant="outline" aria-label="Text alignment">
-    <template #default="{ variant, size, disabled }">
-      <N8nToggle value="left" label="Align left" icon="align-left" :variant="variant" :size="size" :disabled="disabled" />
-      <N8nToggle value="center" label="Align center" icon="stream" :variant="variant" :size="size" :disabled="disabled" />
-      <N8nToggle value="right" label="Align right" icon="align-right" :variant="variant" :size="size" :disabled="disabled" />
-    </template>
-  </N8nToggleGroup>
+	<N8nToggleGroup v-model="heading" type="single" variant="outline" aria-label="Heading level">
+		<template #default="{ variant, size, disabled }">
+			<N8nToggle
+				value="h1"
+				label="Heading 1"
+				icon="heading-1"
+				:variant="variant"
+				:size="size"
+				:disabled="disabled"
+			/>
+			<N8nToggle
+				value="h2"
+				label="Heading 2"
+				icon="heading-2"
+				:variant="variant"
+				:size="size"
+				:disabled="disabled"
+			/>
+			<N8nToggle
+				value="h3"
+				label="Heading 3"
+				icon="heading-3"
+				:variant="variant"
+				:size="size"
+				:disabled="disabled"
+			/>
+		</template>
+	</N8nToggleGroup>
 </template>

@@ -6,7 +6,13 @@ const sizes = ['xxsmall', 'xsmall', 'small', 'medium', 'large'] as const;
 
 <template>
 	<div :class="$style.row">
-		<N8nAvatar v-for="size in sizes" :key="size" first-name="Alex" last-name="Morgan" :size="size" />
+		<N8nAvatar
+			v-for="size in sizes"
+			:key="size"
+			first-name="Alex"
+			last-name="Morgan"
+			:size="size"
+		/>
 	</div>
 </template>
 

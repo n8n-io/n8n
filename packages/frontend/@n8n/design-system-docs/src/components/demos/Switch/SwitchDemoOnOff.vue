@@ -7,16 +7,20 @@ const retryOnFail = ref(false);
 </script>
 
 <template>
-  <div :class="$style.stack">
-    <N8nSwitch2 id="switch-on-off-manual" v-model="saveManualExecutions" label="Save manual executions" />
-    <N8nSwitch2 id="switch-on-off-retry" v-model="retryOnFail" label="Retry on fail" />
-  </div>
+	<div :class="$style.stack">
+		<N8nSwitch2
+			id="switch-on-off-manual"
+			v-model="saveManualExecutions"
+			label="Save manual executions"
+		/>
+		<N8nSwitch2 id="switch-on-off-retry" v-model="retryOnFail" label="Retry on fail" />
+	</div>
 </template>
 
 <style module lang="scss">
 .stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing--sm);
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
 }
 </style>

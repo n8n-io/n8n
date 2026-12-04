@@ -17,7 +17,13 @@ function showAgain() {
 
 <template>
 	<div class="frame">
-		<N8nButton v-if="!visible" variant="ghost" size="small" label="Show hint again" @click="showAgain" />
+		<N8nButton
+			v-if="!visible"
+			variant="ghost"
+			size="small"
+			label="Show hint again"
+			@click="showAgain"
+		/>
 		<N8nPopover
 			:open="visible"
 			show-arrow
