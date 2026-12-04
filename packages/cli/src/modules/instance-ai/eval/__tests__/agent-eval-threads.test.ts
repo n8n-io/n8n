@@ -85,6 +85,23 @@ describe('EvalAgentThreadStore', () => {
 		expect(store.world('r-2')).toBeDefined();
 		expect(store.thread('t-2')).toBeDefined();
 	});
+
+	it('invokes onEvictWorld on TTL expiry but not on explicit dropResource', () => {
+		let now = 1_000;
+		const evicted: unknown[] = [];
+		const store = new EvalAgentThreadStore<{ name: string }>(() => now, {
+			onEvictWorld: (world) => evicted.push(world),
+		});
+
+		store.saveWorld('r-1', { name: 'dropped' });
+		store.saveWorld('r-2', { name: 'expired' });
+		store.dropResource('r-1');
+		expect(evicted).toEqual([]);
+
+		now += 3 * 60 * 60 * 1000;
+		expect(store.world('r-2')).toBeUndefined();
+		expect(evicted).toEqual([{ name: 'expired' }]);
+	});
 });
 
 const ids = { threadId: 'thread-1', resourceId: 'eval-user-1' };

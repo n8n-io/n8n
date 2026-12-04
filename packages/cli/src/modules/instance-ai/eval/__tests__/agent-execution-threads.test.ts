@@ -368,6 +368,56 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 		expect(released.thread?.turn).toBe(1);
 		expect(generate).toHaveBeenCalledTimes(1);
 		expect(continued.errors[0]).toMatch(/unknown or expired/);
+		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledWith({
+			projectId: 'proj-1',
+			agentId: 'agent-1',
+			userId: user.id,
+			threadIds: [THREAD_A],
+		});
+	});
+
+	it('persists each thread once, passes persistence even with memory off, and cleans up on final', async () => {
+		const service = buildService();
+		generate.mockResolvedValue(reply('Hi.'));
+		agentEvaluation.ensureEvalThread.mockResolvedValue({
+			n8nAgentSandbox: { projectId: 'proj-1', principalHash: 'hash-1' },
+		});
+
+		await service.executeWithLlmMock('agent-1', user, turn(THREAD_A, 'user-a'));
+		await service.executeWithLlmMock('agent-1', user, turn(THREAD_A, 'user-a', 'Follow up', 2));
+		const session2Final = turn(THREAD_B, 'user-a', 'New session');
+		if (session2Final.thread) session2Final.thread.final = true;
+		await service.executeWithLlmMock('agent-1', user, session2Final);
+
+		expect(agentEvaluation.ensureEvalThread).toHaveBeenCalledTimes(2);
+		expect(agentEvaluation.ensureEvalThread).toHaveBeenNthCalledWith(1, {
+			threadId: THREAD_A,
+			agentId: 'agent-1',
+			agentName: config.name,
+			projectId: 'proj-1',
+			userId: user.id,
+		});
+		expect(agentEvaluation.ensureEvalThread).toHaveBeenNthCalledWith(2, {
+			threadId: THREAD_B,
+			agentId: 'agent-1',
+			agentName: config.name,
+			projectId: 'proj-1',
+			userId: user.id,
+		});
+		expect(generate.mock.calls[0][1]).toMatchObject({
+			persistence: {
+				threadId: THREAD_A,
+				resourceId: 'user-a',
+				hostMetadata: { n8nAgentSandbox: { projectId: 'proj-1', principalHash: 'hash-1' } },
+			},
+		});
+		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledTimes(1);
+		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledWith({
+			projectId: 'proj-1',
+			agentId: 'agent-1',
+			userId: user.id,
+			threadIds: [THREAD_A, THREAD_B],
+		});
 	});
 
 	it('does not add a failed turn to the thread', async () => {

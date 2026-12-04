@@ -44,6 +44,7 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 	const reconstruction = mock<Dependencies[4]>();
 	const credentials = mock<Dependencies[5]>();
 	const memoryReader = mock<Dependencies[6]>();
+	const threads = mock<Dependencies[7]>();
 	const saved = Object.assign(new Agent(), {
 		id: 'agent-1',
 		projectId: 'proj-1',
@@ -63,6 +64,7 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 			reconstruction,
 			credentials,
 			memoryReader,
+			threads,
 		),
 		settings,
 		executions,
@@ -71,6 +73,7 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 		reconstruction,
 		credentials,
 		memoryReader,
+		threads,
 		saved,
 	};
 }
@@ -402,6 +405,67 @@ describe('AgentEvaluationService', () => {
 
 			await expect(service.pendingMemoryCandidateCount('agent-1', 'user-a')).resolves.toBe(3);
 			expect(memoryReader.pendingCandidateCount).toHaveBeenCalledWith('agent-1', 'user-a');
+		});
+	});
+
+	describe('eval thread persistence', () => {
+		it('persists an eval thread and returns sandbox host metadata', async () => {
+			const { service, threads } = setup();
+
+			const hostMetadata = await service.ensureEvalThread({
+				threadId: 'thread-eval-1',
+				agentId: 'agent-1',
+				agentName: 'Support agent',
+				projectId: 'proj-1',
+				userId: 'user-1',
+			});
+
+			expect(threads.findOrCreate).toHaveBeenCalledWith(
+				'thread-eval-1',
+				'agent-1',
+				'Support agent',
+				'proj-1',
+				{ accessScope: 'user', ownerId: 'user-1' },
+				{},
+			);
+			expect(hostMetadata).toEqual({
+				n8nAgentSandbox: {
+					projectId: 'proj-1',
+					principalHash: expect.any(String),
+				},
+			});
+		});
+
+		it('deletes all eval threads best-effort and continues past per-thread errors', async () => {
+			const { service, threads } = setup();
+			threads.deleteSession.mockRejectedValueOnce(new Error('already gone'));
+			threads.deleteSession.mockResolvedValueOnce(null);
+
+			await expect(
+				service.deleteEvalThreads({
+					projectId: 'proj-1',
+					agentId: 'agent-1',
+					userId: 'user-1',
+					threadIds: ['thread-1', 'thread-2'],
+				}),
+			).resolves.toBeUndefined();
+
+			expect(threads.deleteSession).toHaveBeenNthCalledWith(
+				1,
+				'proj-1',
+				'agent-1',
+				'thread-1',
+				'user-1',
+				{},
+			);
+			expect(threads.deleteSession).toHaveBeenNthCalledWith(
+				2,
+				'proj-1',
+				'agent-1',
+				'thread-2',
+				'user-1',
+				{},
+			);
 		});
 	});
 });

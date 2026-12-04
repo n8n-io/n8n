@@ -1,4 +1,4 @@
-import { raceWithAbort, throwIfAborted } from '@n8n/agents';
+import { raceWithAbort, throwIfAborted, type JSONObject } from '@n8n/agents';
 import { applyAgentConfigOverrides, type InstanceAiEvalAgentRunOptions } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 import { ExecutionsConfig } from '@n8n/config';
@@ -9,13 +9,17 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
-import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
+import {
+	encodeAgentSandboxHostMetadata,
+	hashAgentSandboxPrincipal,
+} from '../agent-sandbox-principal';
 import { AgentSkillRefsService } from '../agent-skill-refs.service';
 import { AgentsSettingsService } from '../agents-settings.service';
 import { Agent, type ProjectAgent } from '../entities/agent.entity';
 import { sanitizeToolName } from '../json-config/agent-config-composition';
 import { fromAgentDocument, toAgentDocument } from '../json-config/agent-document';
 import type { AgentSkillRefs } from '../json-config/agent-document';
+import { AgentExecutionThreadRepository } from '../repositories/agent-execution-thread.repository';
 import { AgentRepository } from '../repositories/agent.repository';
 import { createAgentCredentialProvider } from '../utils/agent-credential-provider';
 import type {
@@ -36,7 +40,60 @@ export class AgentEvaluationService {
 		private readonly reconstruction: AgentRuntimeReconstructionService,
 		private readonly credentials: CredentialsService,
 		private readonly memoryReader: EvalAgentMemoryReader,
+		private readonly threads: AgentExecutionThreadRepository,
 	) {}
+
+	/**
+	 * Ensure a persisted `AgentExecutionThread` row exists for an eval run so
+	 * plan tools and background jobs satisfy foreign-key and parent-identity
+	 * constraints. Returns host metadata encoding the eval sandbox scope.
+	 */
+	async ensureEvalThread(params: {
+		threadId: string;
+		agentId: string;
+		agentName: string;
+		projectId: string;
+		userId: string;
+	}): Promise<JSONObject> {
+		await this.threads.findOrCreate(
+			params.threadId,
+			params.agentId,
+			params.agentName,
+			params.projectId,
+			{ accessScope: 'user', ownerId: params.userId },
+			{},
+		);
+
+		return encodeAgentSandboxHostMetadata({
+			projectId: params.projectId,
+			principalHash: hashAgentSandboxPrincipal({ type: 'n8n-user', userId: params.userId }),
+		});
+	}
+
+	/**
+	 * Best-effort cleanup of persisted eval threads and their cascaded plans,
+	 * checkpoints, and session artifacts.
+	 */
+	async deleteEvalThreads(params: {
+		projectId: string;
+		agentId: string;
+		userId: string;
+		threadIds: string[];
+	}): Promise<void> {
+		for (const threadId of params.threadIds) {
+			try {
+				await this.threads.deleteSession(
+					params.projectId,
+					params.agentId,
+					threadId,
+					params.userId,
+					{},
+				);
+			} catch {
+				// Best-effort cleanup: ignore missing or already-removed eval threads.
+			}
+		}
+	}
 
 	/**
 	 * What an eval Agent's memory stored for one simulated user (resource), so
