@@ -309,6 +309,20 @@ describe('ModelComparisonPlanner', () => {
 			await expect(plan({})).rejects.toThrow(/No gold case to replay/);
 		});
 
+		it('says why the cases were skipped when every case is skipped', async () => {
+			source.listForAgent.mockResolvedValue([goldRow('c1', { goal: null })]);
+			checker.check.mockResolvedValue({
+				status: 'error',
+				goal: null,
+				verdict: null,
+				reason: 'The checker failed.',
+				usage: null,
+				latencyMs: 1,
+			});
+
+			await expect(plan({})).rejects.toThrow(/The checker failed\./);
+		});
+
 		it('does not find goals and does not skip a case when goals are not resolved', async () => {
 			source.listForAgent.mockResolvedValue([goldRow('c1', { goal: null })]);
 

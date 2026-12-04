@@ -22,6 +22,7 @@ import { SessionGoalChecker } from '../session-goal/session-goal-checker.service
 
 const TITLE_LENGTH = 140;
 const GOAL_LOOKUP_PARALLELISM = 5;
+const MAX_SKIP_REASONS = 3;
 
 export interface PlannedCase {
 	goldCaseId: string;
@@ -122,7 +123,10 @@ export class ModelComparisonPlanner {
 			? await this.resolveGoals(user, projectId, agentId, rows)
 			: { cases: rows.map((row) => this.toPlannedCase(row, row.goal ?? '')), skipped: [] };
 		if (cases.length === 0) {
-			throw new BadRequestError('No gold case to replay: no goal was found for any of them.');
+			const reasons = [...new Set(skipped.map(({ reason }) => reason))].slice(0, MAX_SKIP_REASONS);
+			throw new BadRequestError(
+				`No gold case to replay: no goal was found for any of them. ${reasons.join(' ')}`.trim(),
+			);
 		}
 
 		return {
