@@ -354,6 +354,38 @@ describe('AgentJsonConfigSchema — config.promptCaching', () => {
 	});
 });
 
+describe('AgentJsonConfigSchema — config.responsesApiEnabled', () => {
+	it.each([true, false])('accepts boolean responsesApiEnabled=%s', (responsesApiEnabled) => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: { responsesApiEnabled },
+		});
+
+		expect(result.success).toBe(true);
+		if (result.success) {
+			expect(result.data.config?.responsesApiEnabled).toBe(responsesApiEnabled);
+		}
+	});
+
+	it('rejects a non-boolean responsesApiEnabled', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: { responsesApiEnabled: 'yes' },
+		});
+
+		expect(result.success).toBe(false);
+	});
+
+	it('omits responsesApiEnabled when the key is absent', () => {
+		const result = AgentJsonConfigSchema.safeParse(minimalConfig);
+
+		expect(result.success).toBe(true);
+		if (result.success) {
+			expect(result.data.config?.responsesApiEnabled).toBeUndefined();
+		}
+	});
+});
+
 describe('AgentJsonConfigSchema — config.sandboxEgress', () => {
 	it.each([true, false])('accepts boolean sandboxEgress=%s', (sandboxEgress) => {
 		const result = AgentJsonConfigSchema.safeParse({
