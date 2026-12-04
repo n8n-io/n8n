@@ -651,6 +651,19 @@ function agentJsonBlock(value: unknown, cap = 2_000): string {
 }
 
 /** The judge must grade dates against the pinned clock, not its own today. */
+/** The seed's generated message, only when it opened the run: a session with
+ *  its own opening (fixed or from the simulated user) never sent it. */
+function seedOpeningLines(
+	scenario: ExecutionScenario,
+	evalResult: InstanceAiEvalAgentExecutionResult,
+): string[] {
+	const firstPlan = agentSessionPlans(scenario)?.[0];
+	if (firstPlan !== undefined && firstPlan.opening !== 'seed') return [];
+	return [
+		`**Opening user message (generated from the data setup):** ${evalResult.seed.openingMessage}`,
+	];
+}
+
 function pinnedClockLines(clock: InstanceAiEvalAgentPinnedClock | undefined): string[] {
 	if (!clock) return [];
 	const zone = clock.timezone ? ` (timezone ${clock.timezone})` : '';
@@ -700,7 +713,7 @@ function buildAgentScenarioContextBlock(
 	sections.push(
 		'## Agent run',
 		'',
-		`**Opening user message (generated from the data setup):** ${evalResult.seed.openingMessage}`,
+		...seedOpeningLines(scenario, evalResult),
 		...pinnedClockLines(evalResult.pinnedClock),
 		`**Run status:** ${evalResult.success ? 'completed' : 'FAILED'}${evalResult.finishReason ? ` (finishReason: ${evalResult.finishReason})` : ''}${evalResult.model ? ` — model: ${evalResult.model}` : ''}`,
 		'',

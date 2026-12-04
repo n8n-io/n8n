@@ -112,4 +112,21 @@ describe('buildAgentVerificationArtifact', () => {
 		expect(ctx).toContain('2027-09-13T09:00:00+02:00');
 		expect(ctx).toContain('Europe/Berlin');
 	});
+
+	it('names the generated opening message when the seed opened the run', () => {
+		const ctx = buildAgentVerificationArtifact(scenario, '(config)', agentRun).scenarioContext;
+
+		expect(ctx).toContain(agentRun.seed.openingMessage);
+	});
+
+	it('leaves out the generated opening message when a session wrote its own', () => {
+		const withSessions = {
+			...scenario,
+			sessions: [{ goal: 'Announce it', maxTurns: 2, firstMessage: 'Announce v2.31 in #alerts' }],
+		};
+
+		const ctx = buildAgentVerificationArtifact(withSessions, '(config)', agentRun).scenarioContext;
+
+		expect(ctx).not.toContain(agentRun.seed.openingMessage);
+	});
 });
