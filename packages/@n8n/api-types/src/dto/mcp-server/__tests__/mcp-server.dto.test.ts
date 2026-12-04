@@ -3,12 +3,18 @@ import {
 	MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH,
 } from '../../../schemas/mcp-server.schema';
 import { AddMcpServerAgentToolDto } from '../add-mcp-server-agent-tool.dto';
+import { AddMcpServerNodeToolDto } from '../add-mcp-server-node-tool.dto';
 import { AddMcpServerToolsDto } from '../add-mcp-server-tools.dto';
 import { BlockMcpServerUserDto } from '../block-mcp-server-user.dto';
 import { CreateMcpServerDto } from '../create-mcp-server.dto';
 import { DraftMcpServerAgentToolDto } from '../draft-mcp-server-agent-tool.dto';
 import { DraftMcpServerToolDto } from '../draft-mcp-server-tool.dto';
 import { DraftMcpServerWorkflowToolDto } from '../draft-mcp-server-workflow-tool.dto';
+import {
+	ListMcpServerToolCallsDto,
+	MCP_SERVER_TOOL_CALLS_DEFAULT_LIMIT,
+	MCP_SERVER_TOOL_CALLS_MAX_LIMIT,
+} from '../list-mcp-server-tool-calls.dto';
 import { UpdateMcpServerToolDto } from '../update-mcp-server-tool.dto';
 import { UpdateMcpServerDto } from '../update-mcp-server.dto';
 
@@ -34,9 +40,16 @@ describe('MCP server DTOs', () => {
 		expect(CreateMcpServerDto.safeParse({ name: 'Sales tools', slug }).success).toBe(false);
 	});
 
-	it('does not accept a slug in an update, because a slug never changes', () => {
+	it('accepts a valid slug and expectedSlug in an update and rejects invalid ones', () => {
 		expect(UpdateMcpServerDto.safeParse({ name: 'New name' }).success).toBe(true);
-		expect(UpdateMcpServerDto.safeParse({ slug: 'new-slug' }).success).toBe(false);
+		expect(UpdateMcpServerDto.safeParse({ slug: 'new-slug' }).success).toBe(true);
+		expect(
+			UpdateMcpServerDto.safeParse({ slug: 'new-slug', expectedSlug: 'old-slug' }).success,
+		).toBe(true);
+		expect(UpdateMcpServerDto.safeParse({ slug: 'New Slug' }).success).toBe(false);
+		expect(
+			UpdateMcpServerDto.safeParse({ slug: 'new-slug', expectedSlug: 'Old Slug' }).success,
+		).toBe(false);
 	});
 
 	it.each(['get_pipeline_summary', 'tool2', 'a'.repeat(64)])(
@@ -318,9 +331,79 @@ describe('MCP server DTOs', () => {
 		).toBe(false);
 	});
 
+	it('takes a node with its credentials, also a Gateway credits slot, and nothing else', () => {
+		const node = {
+			name: ' Post to team ',
+			nodeType: 'n8n-nodes-base.slackTool',
+			nodeTypeVersion: 2.3,
+			credentials: {
+				slackApi: { id: 'cred-1', name: 'Slack' },
+				openAiApi: { id: null, name: '', __aiGatewayManaged: true },
+			},
+		};
+		expect(AddMcpServerNodeToolDto.parse({ node })).toEqual({
+			node: { ...node, name: 'Post to team', nodeParameters: {} },
+		});
+		expect(AddMcpServerNodeToolDto.safeParse({ node: { ...node, name: ' ' } }).success).toBe(false);
+		expect(AddMcpServerNodeToolDto.safeParse({ node: { ...node, position: [0, 0] } }).success).toBe(
+			false,
+		);
+		expect(
+			AddMcpServerNodeToolDto.safeParse({
+				node: { ...node, credentials: { slackApi: { id: null, name: 'Slack' } } },
+			}).success,
+		).toBe(false);
+	});
+
 	it('blocks a person by user id', () => {
 		const userId = '0190a8d6-4a2e-7000-8000-0000000000d1';
 		expect(BlockMcpServerUserDto.safeParse({ userId }).success).toBe(true);
 		expect(BlockMcpServerUserDto.safeParse({ userId: 'someone' }).success).toBe(false);
+	});
+
+	it('parses tool call log query filters, sorting, and pagination', () => {
+		const userId = '0190a8d6-4a2e-7000-8000-0000000000d1';
+		expect(ListMcpServerToolCallsDto.parse({})).toEqual({
+			sortBy: 'startedAt',
+			sortDirection: 'desc',
+			limit: MCP_SERVER_TOOL_CALLS_DEFAULT_LIMIT,
+			offset: 0,
+		});
+		expect(
+			ListMcpServerToolCallsDto.parse({
+				toolName: ' get_pipeline ',
+				userId,
+				status: 'error',
+				startedAfter: '2026-11-24T10:00:00.000Z',
+				startedBefore: '2026-11-25T10:00:00+02:00',
+				sortBy: 'durationMs',
+				sortDirection: 'asc',
+				limit: '50',
+				offset: '25',
+			}),
+		).toEqual({
+			toolName: 'get_pipeline',
+			userId,
+			status: 'error',
+			startedAfter: '2026-11-24T10:00:00.000Z',
+			startedBefore: '2026-11-25T10:00:00+02:00',
+			sortBy: 'durationMs',
+			sortDirection: 'asc',
+			limit: 50,
+			offset: 25,
+		});
+
+		expect(ListMcpServerToolCallsDto.safeParse({ status: 'running' }).success).toBe(false);
+		expect(ListMcpServerToolCallsDto.safeParse({ sortBy: 'caller' }).success).toBe(false);
+		expect(ListMcpServerToolCallsDto.safeParse({ sortDirection: 'up' }).success).toBe(false);
+		expect(ListMcpServerToolCallsDto.safeParse({ userId: 'not-a-uuid' }).success).toBe(false);
+		expect(ListMcpServerToolCallsDto.safeParse({ startedAfter: 'yesterday' }).success).toBe(false);
+		expect(ListMcpServerToolCallsDto.safeParse({ limit: 0 }).success).toBe(false);
+		expect(
+			ListMcpServerToolCallsDto.safeParse({ limit: MCP_SERVER_TOOL_CALLS_MAX_LIMIT + 1 }).success,
+		).toBe(false);
+		expect(ListMcpServerToolCallsDto.safeParse({ offset: -1 }).success).toBe(false);
+		expect(ListMcpServerToolCallsDto.safeParse({ offset: 10_000 }).success).toBe(true);
+		expect(ListMcpServerToolCallsDto.safeParse({ offset: 10_001 }).success).toBe(false);
 	});
 });

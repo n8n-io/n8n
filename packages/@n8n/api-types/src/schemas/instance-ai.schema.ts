@@ -2119,6 +2119,7 @@ export interface InstanceAiCloudBrowserLoginToSaveResponse {
  * - `assistant_page` — first message typed on the Instance AI empty/home page
  * - `onboarding` — seeded "Welcome to n8n" thread for a new user; the greeting is stored before the first user turn
  * - `preferences_empty_state` — "Suggest preferences" on the empty AI preferences page
+ * - `empty_canvas_composer` — prompt sent from the composer on an empty canvas (experiment 158)
  * - `evals` — Instance AI evaluation harness / offline eval runners
  * - `playwright` — Playwright E2E helpers that create threads via the REST API
  * Experiment cleanup: remove with openWorkflowInAssistant.
@@ -2143,6 +2144,7 @@ export const INSTANCE_AI_THREAD_SOURCES = [
 	'assistant_page',
 	'onboarding',
 	'preferences_empty_state', // Experiment cleanup (127_preferences_empty_state)
+	'empty_canvas_composer', // Experiment cleanup (158_build_manually_by_default)
 	// Experiment cleanup: remove with openWorkflowInAssistant.
 	'workflow_list_auto',
 	'workflow_list_button',
@@ -3360,7 +3362,8 @@ export interface InstanceAiEvalThreadMemoryResponse {
  * eval harness's `agentRun` case field.
  */
 export const instanceAiEvalAgentRunOptionsSchema = z.object({
-	/** Keep the Agent's memory config. Omitted or false: memory is stripped. */
+	/** Keep the Agent's memory config. Omitted or false: memory is stripped.
+	 *  The eval harness sets it on every direct Agent run; cases do not. */
 	keepMemory: z.boolean().optional(),
 	/** Deep-merged onto the Agent config (objects merge, arrays and scalars
 	 *  replace), then validated against the Agent JSON config schema. */

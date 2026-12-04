@@ -78,6 +78,10 @@ export declare namespace Cloud {
 		information?: {
 			[key: string]: string | string[];
 		};
+		/** Onboarding track that n8n Cloud assigned at signup (157_new_cloud_onboarding_tracks). */
+		onboardingTrack?: string;
+		/** Arm of 158_build_manually_by_default that n8n Cloud assigned at signup. */
+		buildManuallyVariant?: string;
 	};
 }
 

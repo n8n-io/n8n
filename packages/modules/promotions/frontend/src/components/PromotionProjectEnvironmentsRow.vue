@@ -2,6 +2,7 @@
 import { useToast } from '@n8n/composables/useToast';
 import { N8nSettingsEnableRow } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { onMounted, ref } from 'vue';
 
@@ -11,7 +12,7 @@ const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
 
-const enabled = ref(false);
+const enabled = defineModel<boolean>('enabled', { default: false });
 // Stays true when loading fails, so the switch never offers a guessed value as saved.
 const busy = ref(true);
 
@@ -43,6 +44,14 @@ async function save(value: boolean) {
 		enabled.value = await getPromotionSettings(rootStore.publicApiContext)
 			.then((settings) => settings.projectEnvironments)
 			.catch(() => enabled.value);
+		if (error instanceof ResponseError && error.httpStatusCode === 409) {
+			toast.showMessage({
+				title: i18n.baseText('settings.promotions.projectEnvironments.toast.error.disable'),
+				type: 'error',
+				duration: 0,
+			});
+			return;
+		}
 		toast.showError(
 			error,
 			i18n.baseText('settings.promotions.projectEnvironments.toast.error.save'),
