@@ -44,7 +44,7 @@ const regular = (className: string) =>
 /**
  * Writes a package to disk, since the rule reads "n8n.nodes" and the node
  * files from there. The node files are keyed by the registered path
- * (`dist/nodes/Foo/Foo.node.js`), and are written as TypeScript sources
+ * (`dist/nodes/Slack/Slack.node.js`), and are written as TypeScript sources
  * unless the content is for a published package
  */
 function createPackage(sources: Record<string, string>, registered = Object.keys(sources)) {
@@ -68,19 +68,19 @@ ruleTester.run('single-regular-node', SingleRegularNodeRule, {
 	valid: [
 		{
 			name: 'one regular node',
-			...createPackage({ [node('Foo')]: regular('Foo') }),
+			...createPackage({ [node('Slack')]: regular('Slack') }),
 		},
 		{
 			name: 'a regular node and a trigger named like one',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
-				[node('FooTrigger')]: regular('FooTrigger'),
+				[node('Slack')]: regular('Slack'),
+				[node('SlackTrigger')]: regular('SlackTrigger'),
 			}),
 		},
 		{
 			name: 'a regular node and a trigger in the trigger group',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Events')]: nodeSource(
 					'Events',
 					"group: ['trigger'], inputs: [], outputs: ['main'],",
@@ -90,21 +90,21 @@ ruleTester.run('single-regular-node', SingleRegularNodeRule, {
 		{
 			name: 'a regular node and a node that receives webhooks',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Hook')]: nodeSource('Hook', "group: ['transform'], webhooks: [],"),
 			}),
 		},
 		{
 			name: 'a regular node and a node that polls',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Poller')]: nodeSource('Poller', "group: ['transform'], polling: true,"),
 			}),
 		},
 		{
 			name: 'a regular node and a node that implements trigger()',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Events')]: nodeSource(
 					'Events',
 					"group: ['transform'],",
@@ -116,7 +116,7 @@ ruleTester.run('single-regular-node', SingleRegularNodeRule, {
 		{
 			name: 'a regular node and a node that implements poll()',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Poller')]: nodeSource(
 					'Poller',
 					"group: ['transform'],",
@@ -128,7 +128,7 @@ ruleTester.run('single-regular-node', SingleRegularNodeRule, {
 		{
 			name: 'a regular node and a node with webhookMethods',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Hook')]: nodeSource(
 					'Hook',
 					"group: ['transform'],",
@@ -140,7 +140,7 @@ ruleTester.run('single-regular-node', SingleRegularNodeRule, {
 		{
 			name: 'a regular node and a compiled node that assigns webhookMethods',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Hook')]: `"use strict";
 class Hook {
     constructor() {
@@ -155,7 +155,7 @@ exports.Hook = Hook;
 		{
 			name: 'a regular node and a compiled AI node that requires the AI node SDK',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Model')]: `"use strict";
 const ai_node_sdk_1 = require("@n8n/ai-node-sdk");
 class Model {
@@ -170,7 +170,7 @@ exports.Model = Model;
 		{
 			name: 'a regular node and AI nodes that use the AI node SDK',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Model')]: nodeSource(
 					'Model',
 					"group: ['transform'], inputs: ['main'], outputs: ['main'],",
@@ -186,7 +186,7 @@ exports.Model = Model;
 		{
 			name: 'a regular node and an AI node with only non-main outputs',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Model')]: nodeSource(
 					'Model',
 					"group: ['transform'], inputs: [], outputs: ['ai_languageModel'],",
@@ -196,18 +196,18 @@ exports.Model = Model;
 		{
 			name: 'two triggers and no regular node',
 			...createPackage({
-				[node('FooTrigger')]: regular('FooTrigger'),
+				[node('SlackTrigger')]: regular('SlackTrigger'),
 				[node('BarTrigger')]: regular('BarTrigger'),
 			}),
 		},
 		{
 			name: 'a node whose file is missing is not counted',
-			...createPackage({ [node('Foo')]: regular('Foo') }, [node('Foo'), node('Missing')]),
+			...createPackage({ [node('Slack')]: regular('Slack') }, [node('Slack'), node('Missing')]),
 		},
 		{
 			name: 'a node file without a description is not counted',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Odd')]: 'export class Odd {}\n',
 			}),
 		},
@@ -215,18 +215,18 @@ exports.Model = Model;
 			const packageDir = join(fixturesDir, `package-${++packageCount}`);
 			const packageJson = JSON.stringify({
 				name: 'n8n-nodes-example',
-				n8n: { nodes: [node('Foo'), node('Bar')] },
+				n8n: { nodes: [node('Slack'), node('Bar')] },
 			});
 			writeFile(join(packageDir, 'package.json'), packageJson);
 			writeFile(
-				join(packageDir, node('Foo')),
+				join(packageDir, node('Slack')),
 				`"use strict";
-class Foo {
+class Slack {
     constructor() {
-        this.description = { displayName: 'Foo', name: 'foo', version: 1, group: ['transform'], properties: [] };
+        this.description = { displayName: 'Slack', name: 'slack', version: 1, group: ['transform'], properties: [] };
     }
 }
-exports.Foo = Foo;
+exports.Slack = Slack;
 `,
 			);
 			writeFile(
@@ -260,13 +260,13 @@ exports.Bar = Bar;
 	invalid: [
 		{
 			name: 'two regular nodes',
-			...createPackage({ [node('Foo')]: regular('Foo'), [node('Bar')]: regular('Bar') }),
+			...createPackage({ [node('Slack')]: regular('Slack'), [node('Bar')]: regular('Bar') }),
 			errors: [{ messageId: 'multipleRegularNodes', data: { count: '2' } }],
 		},
 		{
 			name: 'a mention of the AI node SDK in a comment or a string is not an import',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Bar')]: nodeSource(
 					'Bar',
 					"group: ['transform'], inputs: ['main'], outputs: ['main'],",
@@ -278,7 +278,7 @@ exports.Bar = Bar;
 		{
 			name: 'a poll() of a helper class does not make the node a trigger',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Bar')]: nodeSource(
 					'Bar',
 					"group: ['transform'], inputs: ['main'], outputs: ['main'],",
@@ -290,17 +290,17 @@ exports.Bar = Bar;
 		{
 			name: 'three regular nodes next to a trigger',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Bar')]: regular('Bar'),
 				[node('Baz')]: regular('Baz'),
-				[node('FooTrigger')]: regular('FooTrigger'),
+				[node('SlackTrigger')]: regular('SlackTrigger'),
 			}),
 			errors: [{ messageId: 'multipleRegularNodes', data: { count: '3' } }],
 		},
 		{
 			name: 'two regular nodes next to an AI node',
 			...createPackage({
-				[node('Foo')]: regular('Foo'),
+				[node('Slack')]: regular('Slack'),
 				[node('Bar')]: regular('Bar'),
 				[node('Model')]: nodeSource(
 					'Model',
@@ -313,10 +313,10 @@ exports.Bar = Bar;
 			const packageDir = join(fixturesDir, `package-${++packageCount}`);
 			const packageJson = JSON.stringify({
 				name: 'n8n-nodes-example',
-				n8n: { nodes: [node('Foo'), node('Bar')] },
+				n8n: { nodes: [node('Slack'), node('Bar')] },
 			});
 			writeFile(join(packageDir, 'package.json'), packageJson);
-			for (const name of ['Foo', 'Bar']) {
+			for (const name of ['Slack', 'Bar']) {
 				writeFile(
 					join(packageDir, node(name)),
 					`"use strict";

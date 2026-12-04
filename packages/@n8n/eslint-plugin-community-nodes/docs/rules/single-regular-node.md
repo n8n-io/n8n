@@ -10,7 +10,7 @@ A community node package that n8n verifies can have only one regular node. An ac
 
 The rule counts the files in `n8n.nodes` in `package.json`, in a source checkout and in a published package. A node is not a regular node when:
 
-- Its file is named like `FooTrigger.node.ts`.
+- Its file is named like `SlackTrigger.node.ts`.
 - Its description is in the `trigger` group, has `webhooks`, or sets `polling: true`.
 - Its node class, the one with the `description`, implements `trigger()` or `poll()`, or has `webhookMethods`. A helper class in the same file does not count.
 - Its file imports `@n8n/ai-node-sdk`, or in a compiled file calls `require('@n8n/ai-node-sdk')`. A mention in a comment or a string does not count.

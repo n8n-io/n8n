@@ -124,7 +124,7 @@ function isTriggerDescription(description: TSESTree.ObjectExpression): boolean {
 
 /**
  * Whether a registered node file is a regular node, which is neither a trigger
- * nor an AI node. A trigger is named like `FooTrigger.node.ts`, is described
+ * nor an AI node. A trigger is named like `SlackTrigger.node.ts`, is described
  * as one, or implements `trigger()`, `poll()` or `webhookMethods`. An AI node
  * imports `@n8n/ai-node-sdk`, or has no inputs and a non-main output. Returns
  * null when the file cannot be read or has no node description to classify
