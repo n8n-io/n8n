@@ -46,6 +46,7 @@ const baseRequest = (overrides: Partial<ExecuteNodeRequest> = {}): ExecuteNodeRe
 });
 
 const successExecution = (runDataForNode: unknown) => ({
+	workflowId: 'temp-wf',
 	data: { resultData: { runData: { Node: runDataForNode } } } as unknown as IRunExecutionData,
 });
 
@@ -285,6 +286,123 @@ describe('ExecuteNodeService', () => {
 					],
 				],
 			});
+		});
+
+		it('gives each input item its binary data', async () => {
+			const binary = {
+				data: { id: 'filesystem-v2:a', data: 'filesystem-v2', mimeType: 'image/png' },
+			};
+			const input = [{ json: { n: 1 } }, { json: { n: 2 }, binary }];
+
+			await service.run(user, baseRequest({ input }));
+
+			const runData = workflowRunner.run.mock.calls[0][0];
+			expect(runData.executionData?.executionData?.nodeExecutionStack[0].data).toEqual({
+				main: [input],
+			});
+		});
+
+		it('grants the run read access to the given binaries only', async () => {
+			await service.run(user, baseRequest({ binaryDataAccess: ['filesystem-v2:a'] }));
+			await service.run(user, baseRequest());
+
+			const [granted, notGranted] = workflowRunner.run.mock.calls.map(([data]) => data);
+			// The engine and a queue worker read the grant from the execution data.
+			expect(granted.executionData?.binaryDataAccess).toEqual(['filesystem-v2:a']);
+			expect(notGranted.executionData?.binaryDataAccess).toBeUndefined();
+		});
+
+		it('stores the output files before it deletes the temporary execution', async () => {
+			const item = {
+				json: {},
+				binary: { data: { id: 'filesystem-v2:b', data: 'filesystem-v2', mimeType: 'image/png' } },
+			};
+			executionPersistence.findSingleExecution.mockResolvedValue(
+				successExecution([{ data: { main: [[item]] } }]) as never,
+			);
+			const files = [{ fileId: 'f-1', fileName: 'b.png', mimeType: 'image/png', sizeBytes: 3 }];
+			const storeOutputFiles = vi.fn(async () => ({ files }));
+
+			const result = await service.run(user, baseRequest({ storeOutputFiles }));
+
+			// Only binaries of the temporary workflow are kept.
+			expect(storeOutputFiles).toHaveBeenCalledWith([item], { workflowId: 'temp-wf' });
+			expect(result).toMatchObject({ status: 'success', files });
+			expect(storeOutputFiles.mock.invocationCallOrder[0]).toBeLessThan(
+				executionPersistence.hardDeleteByWorkflowId.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('names the stored file of each output binary on its item', async () => {
+			const stored = { id: 'filesystem-v2:b', data: 'filesystem-v2', mimeType: 'image/png' };
+			const notStored = { id: 'filesystem-v2:c', data: 'filesystem-v2', mimeType: 'image/png' };
+			executionPersistence.findSingleExecution.mockResolvedValue(
+				successExecution([
+					{ data: { main: [[{ json: {}, binary: { data: stored, thumb: notStored } }]] } },
+				]) as never,
+			);
+			const storeOutputFiles = vi.fn(async () => ({
+				fileIdOf: (binary: { id?: string }) => (binary.id === stored.id ? 'f-1' : undefined),
+			}));
+
+			const result = await service.run(user, baseRequest({ storeOutputFiles }));
+
+			expect(result).toEqual({
+				status: 'success',
+				output: [
+					[
+						{
+							json: {},
+							binary: {
+								data: { mimeType: 'image/png', fileId: 'f-1' },
+								thumb: { mimeType: 'image/png' },
+							},
+						},
+					],
+				],
+			});
+		});
+
+		it('succeeds without files when storing them fails, because the node already ran', async () => {
+			executionPersistence.findSingleExecution.mockResolvedValue(
+				successExecution([{ data: { main: [[{ json: { sent: true } }]] } }]) as never,
+			);
+			const storeOutputFiles = vi.fn(async () => {
+				throw new Error('database down');
+			});
+
+			const result = await service.run(user, baseRequest({ storeOutputFiles }));
+
+			expect(result).toEqual({ status: 'success', output: [[{ json: { sent: true } }]] });
+			expect(executionPersistence.hardDeleteByWorkflowId).toHaveBeenCalled();
+		});
+
+		it('stores no output files of a redacted run', async () => {
+			executionRedactionServiceProxy.processExecution.mockImplementationOnce(async (execution) => {
+				execution.data.redactionInfo = {
+					isRedacted: true,
+					reason: 'workflow_redaction_policy',
+					canReveal: false,
+				};
+				return execution;
+			});
+			const storeOutputFiles = vi.fn();
+
+			const result = await service.run(user, baseRequest({ storeOutputFiles }));
+
+			expect(result).toMatchObject({ status: 'redacted' });
+			expect(storeOutputFiles).not.toHaveBeenCalled();
+		});
+
+		it('stores no output files of a failed run', async () => {
+			executionPersistence.findSingleExecution.mockResolvedValue({
+				data: { resultData: { runData: {}, error: { message: 'boom' } } },
+			} as never);
+			const storeOutputFiles = vi.fn();
+
+			await service.run(user, baseRequest({ storeOutputFiles }));
+
+			expect(storeOutputFiles).not.toHaveBeenCalled();
 		});
 
 		it('maps an execution error to an error result', async () => {
