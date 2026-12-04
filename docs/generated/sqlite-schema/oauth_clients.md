@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "oauth_clients" ("id" varchar PRIMARY KEY NOT NULL, "name" varchar(255) NOT NULL, "redirectUris" text NOT NULL, "grantTypes" text NOT NULL, "clientSecret" varchar(255), "clientSecretExpiresAt" bigint, "tokenEndpointAuthMethod" varchar(255) NOT NULL DEFAULT ('none'), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "isFirstParty" boolean NOT NULL DEFAULT (false), "serviceAccountId" VARCHAR CONSTRAINT "FK_oauth_clients_serviceAccountId" REFERENCES "service_account_details" ("userId") ON DELETE CASCADE CONSTRAINT "CHK_oauth_clients_owner" CHECK ("serviceAccountId" IS NULL OR "clientSecret" IS NULL))
+CREATE TABLE "oauth_clients" ("id" varchar PRIMARY KEY NOT NULL, "name" varchar(255) NOT NULL, "redirectUris" text NOT NULL, "grantTypes" text NOT NULL, "clientSecret" varchar(255), "clientSecretExpiresAt" bigint, "tokenEndpointAuthMethod" varchar(255) NOT NULL DEFAULT ('none'), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "isFirstParty" boolean NOT NULL DEFAULT (false), "serviceAccountId" VARCHAR CONSTRAINT "FK_oauth_clients_serviceAccountId" REFERENCES "service_account_details" ("userId") ON DELETE CASCADE CONSTRAINT "CHK_oauth_clients_owner" CHECK ("serviceAccountId" IS NULL OR "clientSecret" IS NULL), "displayName" VARCHAR(255), "description" TEXT)
 ```
 
 </details>
@@ -18,6 +18,8 @@ CREATE TABLE "oauth_clients" ("id" varchar PRIMARY KEY NOT NULL, "name" varchar(
 | clientSecret | varchar(255) |  | true |  |  |  |
 | clientSecretExpiresAt | bigint |  | true |  |  |  |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
+| description | TEXT |  | true |  |  |  |
+| displayName | VARCHAR(255) |  | true |  |  |  |
 | grantTypes | TEXT |  | false |  |  |  |
 | id | varchar |  | false | [mcp_server_connection](mcp_server_connection.md) [mcp_server_tool_call](mcp_server_tool_call.md) [oauth_access_tokens](oauth_access_tokens.md) [oauth_authorization_codes](oauth_authorization_codes.md) [oauth_client_credential](oauth_client_credential.md) [oauth_refresh_tokens](oauth_refresh_tokens.md) [oauth_user_consents](oauth_user_consents.md) |  |  |
 | isFirstParty | boolean | false | false |  |  |  |
@@ -61,6 +63,8 @@ erDiagram
   varchar_255_ clientSecret
   bigint clientSecretExpiresAt
   datetime_3_ createdAt
+  TEXT description
+  VARCHAR_255_ displayName
   TEXT grantTypes
   varchar id PK
   boolean isFirstParty

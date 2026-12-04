@@ -138,7 +138,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [oauth_access_tokens](oauth_access_tokens.md) | 4 |  | table |
 | [oauth_authorization_codes](oauth_authorization_codes.md) | 13 |  | table |
 | [oauth_client_credential](oauth_client_credential.md) | 12 |  | table |
-| [oauth_clients](oauth_clients.md) | 11 |  | table |
+| [oauth_clients](oauth_clients.md) | 13 |  | table |
 | [oauth_refresh_tokens](oauth_refresh_tokens.md) | 10 |  | table |
 | [oauth_user_consents](oauth_user_consents.md) | 5 |  | table |
 | [poller_state](poller_state.md) | 7 |  | table |
@@ -1911,6 +1911,8 @@ erDiagram
   varchar_255_ clientSecret
   bigint clientSecretExpiresAt
   datetime_3_ createdAt
+  TEXT description
+  VARCHAR_255_ displayName
   TEXT grantTypes
   varchar id PK
   boolean isFirstParty

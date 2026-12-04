@@ -139,7 +139,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.oauth_access_tokens](public.oauth_access_tokens.md) | 4 |  | BASE TABLE |
 | [public.oauth_authorization_codes](public.oauth_authorization_codes.md) | 13 |  | BASE TABLE |
 | [public.oauth_client_credential](public.oauth_client_credential.md) | 12 |  | BASE TABLE |
-| [public.oauth_clients](public.oauth_clients.md) | 11 |  | BASE TABLE |
+| [public.oauth_clients](public.oauth_clients.md) | 13 |  | BASE TABLE |
 | [public.oauth_refresh_tokens](public.oauth_refresh_tokens.md) | 10 |  | BASE TABLE |
 | [public.oauth_user_consents](public.oauth_user_consents.md) | 5 |  | BASE TABLE |
 | [public.poller_state](public.poller_state.md) | 7 |  | BASE TABLE |
@@ -1930,6 +1930,8 @@ erDiagram
   varchar_255_ clientSecret
   bigint clientSecretExpiresAt
   timestamp_3__with_time_zone createdAt
+  text description
+  varchar_255_ displayName
   json grantTypes
   varchar id
   boolean isFirstParty
