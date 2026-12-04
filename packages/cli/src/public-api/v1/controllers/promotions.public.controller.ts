@@ -552,7 +552,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Link a project to a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Links a team project to a project-scoped environment. A project can have one environment for each direction. A direction without a project environment uses the instance environment.',
+			'Links a team project to a project-scoped environment. A project can have one environment for each direction. A direction without a project environment uses the instance environment. A link to a Promote environment first removes the project from the default Promote repository. n8n commits the removal to the base branch and pushes it. This commit does not use a promotion branch (`createBranchOnPromotion`) and does not wait for an approval. For such a link, a 400, 423 or 503 response can come from the default Promote environment.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionEnvironmentProjectPublicDto)
@@ -560,6 +560,7 @@ export class PromotionsPublicController {
 	@ApiErrorResponse(403)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409)
+	@ApiErrorResponse(423)
 	@ApiErrorResponse(503)
 	async addProjectToPromotionEnvironment(
 		req: AuthenticatedRequest,

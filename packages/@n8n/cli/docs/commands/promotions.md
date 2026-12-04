@@ -906,6 +906,11 @@ n8n-cli promotion-environment remove-project env-3 proj-abc
 A project can have one environment for each direction. A direction without a
 project environment uses the instance environment.
 
+`add-project` with a Promote environment first removes the project from the
+default Promote repository. n8n commits the removal to the base branch and
+pushes it, without a promotion branch or an approval. The command can fail with
+the Git errors of a `promote`.
+
 ## `promotion-review list` / `get`
 
 List the promotion reviews that your Inbox shows, or get one review by ID.
