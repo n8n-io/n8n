@@ -368,6 +368,7 @@ export class EvalAgentExecutionService {
 
 		return {
 			modelFetch: recorder.fetch,
+			wrapModelFetch: recorder.wrap,
 			mcpFetch: () => mcpFetch,
 			onMcpToolCallSettled: ({ serverName, toolName, modelToolName }) => {
 				recordSettledMcpCall(serverName, toolName, modelToolName);
