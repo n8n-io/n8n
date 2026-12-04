@@ -7,6 +7,7 @@ import * as restApiClient from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { createTestWorkflow } from '@/__tests__/mocks';
 import { createComponentRenderer } from '@/__tests__/render';
 import { getDropdownItems, mockedStore, type MockedStore } from '@/__tests__/utils';
 import { CREDENTIAL_RESOLVER_EDIT_MODAL_KEY, EnterpriseEditionFeature } from '@/app/constants';
@@ -124,18 +125,31 @@ describe('WorkflowSettings enterprise rows', () => {
 
 		it('saves the selected policy and the workflow IDs', async () => {
 			setupWithSharing(undefined);
+			const secondWorkflow = createTestWorkflow({
+				id: 'wf-2',
+				name: 'Second Workflow',
+				active: true,
+			});
+			context.workflowsListStore.searchWorkflows.mockImplementation(async (params) => {
+				if (params.triggerNodeTypes) return [];
+				return [secondWorkflow];
+			});
 			const rendered = await renderSettings();
 
 			await selectOption(rendered.getByTestId('workflow-caller-policy'), 'Selected workflows');
-			await userEvent.type(
+			const callerOptions = await getDropdownItems(
 				rendered.getByTestId('workflow-caller-policy-workflow-ids'),
-				'wf-1, wf-2',
 			);
+			const secondOption = Array.from(callerOptions).find((option) =>
+				option.textContent?.includes('Second Workflow'),
+			);
+			if (!secondOption) throw new Error('Second Workflow was not listed');
+			await userEvent.click(secondOption);
 			await saveSettings(rendered);
 
 			expect(getSavedSettings(context.workflowsStore)).toMatchObject({
 				callerPolicy: 'workflowsFromAList',
-				callerIds: 'wf-1, wf-2',
+				callerIds: 'wf-2',
 			});
 		});
 

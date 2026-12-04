@@ -12,7 +12,9 @@ import {
 	NODE_CREATOR_OPEN_SOURCES,
 	TIME_SAVED_NODE_TYPE,
 	EXECUTE_WORKFLOW_NODE_TYPE,
+	DEFAULT_WORKFLOW_PAGE_SIZE,
 } from '@/app/constants';
+import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 
 import { EXECUTION_LOGIC_V2_EXPERIMENT } from '@/app/constants/experiments';
@@ -539,11 +541,126 @@ const executionLogicOptions = computed(() => {
 	return executionLogicAllOptions.value.filter((option) => option.key !== 'v2');
 });
 
-const onCallerIdsInput = (str: string) => {
-	workflowSettings.value.callerIds = /^[a-zA-Z0-9,\s_-]+$/.test(str)
-		? str
-		: str.replace(/[^a-zA-Z0-9,\s_-]/g, '');
-};
+// The workflow list filter accepts at most 50 ids in one request.
+const CALLER_WORKFLOW_ID_LOOKUP_LIMIT = 50;
+
+function callerIdList(value: string | undefined): string[] {
+	if (!value) return [];
+
+	const ids: string[] = [];
+	const seen = new Set<string>();
+	for (const part of value.split(',')) {
+		const id = part.trim();
+		if (id === '' || seen.has(id)) continue;
+		seen.add(id);
+		ids.push(id);
+	}
+	return ids;
+}
+
+const callerWorkflowIds = computed({
+	get: () => callerIdList(workflowSettings.value.callerIds),
+	set: (ids: string[]) => {
+		workflowSettings.value.callerIds = ids.join(',');
+	},
+});
+const callerWorkflowItems = ref<Array<{ value: string; label: string }>>([]);
+const callerWorkflowNames = ref(new Map<string, string>());
+const callerWorkflowsLoading = ref(false);
+let callerWorkflowRequestId = 0;
+let callerWorkflowLoadKey = '';
+const callerWorkflowSearchTerm = ref<string | undefined>(undefined);
+
+async function resolveCallerWorkflowNames(ids: string[]) {
+	const missing = ids.filter((id) => !callerWorkflowNames.value.has(id));
+	if (missing.length === 0) return;
+
+	const pages = await Promise.all(
+		Array.from(
+			{ length: Math.ceil(missing.length / CALLER_WORKFLOW_ID_LOOKUP_LIMIT) },
+			(_, index) => {
+				const chunk = missing.slice(
+					index * CALLER_WORKFLOW_ID_LOOKUP_LIMIT,
+					(index + 1) * CALLER_WORKFLOW_ID_LOOKUP_LIMIT,
+				);
+				return workflowsListStore.searchWorkflows({
+					ids: chunk,
+					select: ['id', 'name'],
+					options: { take: chunk.length, includeScopes: false },
+				});
+			},
+		),
+	);
+
+	const names = new Map(callerWorkflowNames.value);
+	for (const workflow of pages.flat()) {
+		names.set(workflow.id, workflow.name || workflow.id);
+	}
+	// Keep an unresolved id as its own label so a later search does not request it again.
+	for (const id of missing) {
+		if (!names.has(id)) names.set(id, id);
+	}
+	callerWorkflowNames.value = names;
+}
+
+async function loadCallerWorkflows(searchTerm?: string) {
+	const selectedIds = callerIdList(workflowSettings.value.callerIds);
+	const loadKey = `${searchTerm ?? ''}|${selectedIds.join(',')}`;
+	if (callerWorkflowsLoading.value && loadKey === callerWorkflowLoadKey) return;
+
+	const requestId = ++callerWorkflowRequestId;
+	callerWorkflowLoadKey = loadKey;
+	callerWorkflowsLoading.value = true;
+	try {
+		const [matches] = await Promise.all([
+			workflowsListStore.searchWorkflows({
+				query: searchTerm,
+				isArchived: false,
+				select: ['id', 'name'],
+				options: {
+					take: DEFAULT_WORKFLOW_PAGE_SIZE,
+					sortBy: 'name:asc',
+					includeScopes: false,
+				},
+			}),
+			resolveCallerWorkflowNames(selectedIds),
+		]);
+		// Ignore this response. A newer search started, or the dialog closed.
+		if (requestId !== callerWorkflowRequestId) return;
+
+		const names = new Map(callerWorkflowNames.value);
+		for (const workflow of matches) {
+			names.set(workflow.id, workflow.name || workflow.id);
+		}
+		callerWorkflowNames.value = names;
+
+		const items = new Map<string, { value: string; label: string }>();
+		for (const workflow of matches) {
+			items.set(workflow.id, {
+				value: workflow.id,
+				label: names.get(workflow.id) ?? workflow.id,
+			});
+		}
+		// A selected workflow can fall outside this page. Keep it so its tag keeps the name.
+		for (const id of selectedIds) {
+			if (items.has(id)) continue;
+			items.set(id, { value: id, label: names.get(id) ?? id });
+		}
+		callerWorkflowItems.value = [...items.values()].sort((a, b) => a.label.localeCompare(b.label));
+	} finally {
+		if (requestId === callerWorkflowRequestId) callerWorkflowsLoading.value = false;
+	}
+}
+
+function onCallerPolicyChange(policy: unknown) {
+	if (policy !== 'workflowsFromAList') return;
+	callerWorkflowSearchTerm.value = undefined;
+	void loadCallerWorkflows().catch((error: unknown) => {
+		toast.showError(error, i18n.baseText('workflowSettings.showError.loadSettings.title'), {
+			message: i18n.baseText('workflowSettings.showError.loadSettings.message'),
+		});
+	});
+}
 
 const uiStore = useUIStore();
 
@@ -776,6 +893,30 @@ const handleEditResolver = async () => {
 
 const { debounce } = useDebounce();
 const debouncedLoadWorkflows = debounce(loadWorkflows, { debounceTime: 300, trailing: true });
+
+const debouncedLoadCallerWorkflows = debounce(
+	async (searchTerm?: string) => {
+		try {
+			await loadCallerWorkflows(searchTerm);
+		} catch (error) {
+			toast.showError(error, i18n.baseText('workflowSettings.showError.loadSettings.title'), {
+				message: i18n.baseText('workflowSettings.showError.loadSettings.message'),
+			});
+		}
+	},
+	{
+		debounceTime: DEBOUNCE_TIME.API.RESOURCE_SEARCH,
+		trailing: true,
+	},
+);
+
+function onCallerWorkflowSearch(term: string) {
+	const query = term.trim() === '' ? undefined : term.trim();
+	// The closed field does not show a selected name. An empty input is not a new search.
+	if (query === callerWorkflowSearchTerm.value) return;
+	callerWorkflowSearchTerm.value = query;
+	void debouncedLoadCallerWorkflows(query);
+}
 
 const convertToHMS = (num: number): ITimeoutHMS => {
 	if (num > 0) {
@@ -1124,6 +1265,17 @@ onMounted(async () => {
 	}
 
 	timeoutHMS.value = convertToHMS(workflowSettingsData.executionTimeout);
+
+	if (isSharingEnabled.value && workflowSettings.value.callerPolicy === 'workflowsFromAList') {
+		try {
+			await loadCallerWorkflows();
+		} catch (error) {
+			toast.showError(error, i18n.baseText('workflowSettings.showError.loadSettings.title'), {
+				message: i18n.baseText('workflowSettings.showError.loadSettings.message'),
+			});
+		}
+	}
+
 	isLoading.value = false;
 
 	void externalHooks.run('workflowSettings.dialogVisibleChanged', {
@@ -1149,7 +1301,9 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+	callerWorkflowRequestId += 1;
 	debouncedLoadWorkflows.cancel?.();
+	debouncedLoadCallerWorkflows.cancel?.();
 	unregisterCustomAction('openSavedTimeNodeCreator');
 });
 </script>
@@ -1372,6 +1526,7 @@ onBeforeUnmount(() => {
 									filterable
 									:limit-popper-width="true"
 									data-test-id="workflow-caller-policy-select"
+									@update:model-value="onCallerPolicyChange"
 								>
 									<N8nOption
 										v-for="option of workflowCallerPolicyOptions"
@@ -1397,13 +1552,19 @@ onBeforeUnmount(() => {
 								</N8nTooltip>
 							</ElCol>
 							<ElCol :span="14" class="ignore-key-press-canvas">
-								<N8nInput
-									v-model="workflowSettings.callerIds"
-									:disabled="readOnlyEnv || !workflowPermissions.update"
+								<!-- Clearing the field sends Escape. Stop it on the field so the dialog stays open. -->
+								<N8nCombobox2
+									v-model="callerWorkflowIds"
+									size="medium"
+									multiple
+									clearable
+									:loading="callerWorkflowsLoading"
+									:items="callerWorkflowItems"
 									:placeholder="i18n.baseText('workflowSettings.callerIds.placeholder')"
-									type="text"
+									:disabled="readOnlyEnv || !workflowPermissions.update"
 									data-test-id="workflow-caller-policy-workflow-ids"
-									@update:model-value="onCallerIdsInput"
+									@update:search-term="onCallerWorkflowSearch"
+									@keydown.escape.stop
 								/>
 							</ElCol>
 						</ElRow>

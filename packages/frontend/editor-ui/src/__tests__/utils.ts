@@ -63,6 +63,7 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	const combobox = within(dropdownTriggerParent).getByRole('combobox');
 	const previousPointerEvents = document.body.style.pointerEvents;
 	document.body.style.pointerEvents = 'auto';
+	const combobox = within(dropdownTriggerParent).getByRole('combobox');
 	try {
 		await userEvent.click(combobox);
 	} finally {
