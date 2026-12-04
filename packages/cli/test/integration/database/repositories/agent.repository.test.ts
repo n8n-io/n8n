@@ -28,6 +28,7 @@ import { AgentsService } from '@/modules/agents/agents.service';
 import { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
 import type { AgentPolicyService } from '@/modules/agents/agent-policy.service';
 import type { AgentSaveCompletionService } from '@/modules/agents/agent-save-completion.service';
+import type { AgentSkillVersionTelemetryService } from '@/modules/agents/agent-skill-version-telemetry.service';
 import type { AgentSetupCompletionService } from '@/modules/agents/agent-setup-completion.service';
 import { AgentTaskService } from '@/modules/agents/agent-task.service';
 import type { Agent } from '@/modules/agents/entities/agent.entity';
@@ -230,6 +231,7 @@ describe('AgentRepository', () => {
 				mock(),
 				Container.get(AgentServiceAccountService),
 				mock<AgentsConfig>({ allowReportingTraces: false }),
+				mock<AgentSkillVersionTelemetryService>(),
 			);
 			const person = Object.assign(new Person(), { firstName: 'Test', lastName: 'User' });
 			const id = uuid();
@@ -331,6 +333,7 @@ describe('AgentRepository', () => {
 				Container.get(AgentSkillRefsService),
 				mock<ChatIntegrationRegistry>(),
 				definitionService,
+				mock<AgentSkillVersionTelemetryService>(),
 			);
 			const deleteTasks = taskRepo.deleteForAgent.bind(taskRepo);
 			vi.spyOn(taskRepo, 'deleteForAgent').mockImplementationOnce(async (id, ids, ctx) => {

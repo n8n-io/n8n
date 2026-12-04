@@ -7346,6 +7346,21 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		it('tracks the trigger of an added workflow tool', () => {
+			mcpEventService.emit('mcp-server-tool-added', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				source: 'ui',
+				toolKind: 'workflow',
+				workflowTrigger: 'formTrigger',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_ADDED_TOOL_TO_CUSTOM_MCP_SERVER,
+				expect.objectContaining({ tool_kind: 'workflow', workflow_trigger: 'formTrigger' }),
+			);
+		});
+
 		it('tracks a tool draft, with the field and the status', () => {
 			mcpEventService.emit('mcp-server-tool-drafted', {
 				serverId: 'server-1',
@@ -7408,6 +7423,7 @@ describe('TelemetryEventRelay', () => {
 				userId: 'user-1',
 				clientName: 'Claude Code',
 				toolKind: 'workflow',
+				workflowTrigger: 'webhook',
 				status: 'error',
 				durationMs: 1200,
 			});
@@ -7419,8 +7435,28 @@ describe('TelemetryEventRelay', () => {
 					user_id: 'user-1',
 					client_name: 'Claude Code',
 					tool_kind: 'workflow',
+					workflow_trigger: 'webhook',
 					status: 'error',
 					duration_ms: 1200,
+				},
+			);
+		});
+
+		it('tracks a skill read with the client and the skill', () => {
+			mcpEventService.emit('mcp-server-skill-read', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				clientName: 'Claude Code',
+				skillId: 'skill-1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_READ_CUSTOM_MCP_SERVER_SKILL,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					client_name: 'Claude Code',
+					skill_id: 'skill-1',
 				},
 			);
 		});
@@ -7475,6 +7511,26 @@ describe('TelemetryEventRelay', () => {
 					restored_user_id: 'user-2',
 					source: 'assistant',
 					thread_id: 'thread-1',
+				},
+			);
+		});
+
+		it('tracks a URL change with the server and the count of connections', () => {
+			mcpEventService.emit('mcp-server-url-changed', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				connectionCount: 4,
+				source: 'ui',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CHANGED_CUSTOM_MCP_SERVER_URL,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					connection_count: 4,
+					source: 'ui',
+					thread_id: undefined,
 				},
 			);
 		});

@@ -93,7 +93,7 @@ properties:
       required:
         - project
         - workflows
-    minItems: 1
+    description: Workflows that use the dependency. Empty only for a selected credential that no workflow uses.
 required:
   - kind
   - name

@@ -10,7 +10,7 @@
 | description | text |  | true |  |  | Admin-supplied note on what the connected MCP client is for. Set and read through the MCP clients settings |
 | displayName | varchar(255) |  | true |  |  | Admin-supplied name shown in the MCP clients settings instead of the registered name. The registered name stays in name |
 | grantTypes | json |  | false |  |  |  |
-| id | varchar |  | false | [public.mcp_server_connection](public.mcp_server_connection.md) [public.oauth_access_tokens](public.oauth_access_tokens.md) [public.oauth_authorization_codes](public.oauth_authorization_codes.md) [public.oauth_client_credential](public.oauth_client_credential.md) [public.oauth_refresh_tokens](public.oauth_refresh_tokens.md) [public.oauth_user_consents](public.oauth_user_consents.md) |  |  |
+| id | varchar |  | false | [public.mcp_server_connection](public.mcp_server_connection.md) [public.mcp_server_tool_call](public.mcp_server_tool_call.md) [public.oauth_access_tokens](public.oauth_access_tokens.md) [public.oauth_authorization_codes](public.oauth_authorization_codes.md) [public.oauth_client_credential](public.oauth_client_credential.md) [public.oauth_refresh_tokens](public.oauth_refresh_tokens.md) [public.oauth_user_consents](public.oauth_user_consents.md) |  |  |
 | isFirstParty | boolean | false | false |  |  |  |
 | name | varchar(255) |  | false |  |  |  |
 | redirectUris | json |  | false |  |  |  |
@@ -47,6 +47,7 @@
 erDiagram
 
 "public.mcp_server_connection" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;oauthClientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
+"public.mcp_server_tool_call" }o--o| "public.oauth_clients" : "FOREIGN KEY (#quot;oauthClientId#quot;) REFERENCES oauth_clients(id) ON DELETE SET NULL"
 "public.oauth_access_tokens" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
 "public.oauth_authorization_codes" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
 "public.oauth_client_credential" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;clientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
@@ -77,8 +78,25 @@ erDiagram
   uuid serverId FK
   uuid userId FK
 }
+"public.mcp_server_tool_call" {
+  varchar_255_ clientName
+  integer durationMs
+  text errorMessage
+  varchar_36_ executionId
+  integer id
+  varchar oauthClientId FK
+  uuid serverId FK
+  timestamp_3__with_time_zone startedAt
+  varchar_16_ status
+  varchar_36_ targetId
+  uuid toolId FK
+  varchar_16_ toolKind
+  varchar_64_ toolName
+  uuid userId FK
+}
 "public.oauth_access_tokens" {
   varchar clientId FK
+  varchar resource
   varchar token
   uuid userId FK
 }
@@ -113,8 +131,10 @@ erDiagram
 }
 "public.oauth_refresh_tokens" {
   varchar clientId FK
+  bigint consumedAt
   timestamp_3__with_time_zone createdAt
   bigint expiresAt
+  uuid familyId
   varchar resource
   json scope
   varchar_255_ token

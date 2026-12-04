@@ -202,6 +202,20 @@ describe('assertCredentialUpdatesAllowed', () => {
 		).not.toThrow();
 	});
 
+	it.each(['fail', 'keep-existing', 'overwrite'] as const)(
+		'requires credential:update for a selected rename under %s',
+		(policy) => {
+			const plans = [{ updates: [], selected: { missing: [], updates: [update], unchanged: [] } }];
+
+			expect(() => assertCredentialUpdatesAllowed(['workflow:import'], policy, plans)).toThrow(
+				ForbiddenError,
+			);
+			expect(() =>
+				assertCredentialUpdatesAllowed(['credential:update'], policy, plans),
+			).not.toThrow();
+		},
+	);
+
 	it('skips the check without API key scopes', () => {
 		expect(() =>
 			assertCredentialUpdatesAllowed(undefined, 'overwrite', [{ updates: [update] }]),

@@ -4,6 +4,7 @@ import { computed, onMounted } from 'vue';
 
 import { useProjectPolicyStore } from './project-policy.store';
 import { useProjectTypeAccess } from './useProjectTypeAccess';
+import { useBulkSelection } from '../policy-access/useBulkSelection';
 import TypeAccessTable, { type TypeAccessTableRow } from '../policy-access/TypeAccessTable.vue';
 import { useTypeDecorations } from '../policy-access/useTypeDecorations';
 import type { RestrictedTypeKind } from '../type-availability-policies.constants';
@@ -12,9 +13,8 @@ const props = defineProps<{ kind: RestrictedTypeKind }>();
 
 const i18n = useI18n();
 const store = useProjectPolicyStore();
-const { types, loading, changeAccess, selection, bulkBusy, bulkChange } = useProjectTypeAccess(
-	props.kind,
-);
+const { types, loading, changeAccess, changeAccessMany } = useProjectTypeAccess(props.kind);
+const { selection, bulkBusy, bulkChange } = useBulkSelection(changeAccessMany);
 const { ready, decorationOf, load: loadDecorations } = useTypeDecorations(props.kind);
 
 // Node rows wait for the type summaries, so that they do not show type names first. Credential

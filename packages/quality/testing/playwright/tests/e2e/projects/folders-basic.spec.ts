@@ -124,6 +124,8 @@ test.describe(
 			const folder = await n8n.api.projects.createFolder(projectId);
 			await n8n.navigate.toFolder(folder.id, projectId);
 			await n8n.workflows.addResource.workflow();
+			// The folder page also has a name field. Rename only after the canvas opens.
+			await n8n.canvas.waitForCanvasReady();
 			// Change name to trigger save
 			await n8n.canvas.setWorkflowName('Workflow in Folder');
 			await n8n.page.keyboard.press('Enter');
