@@ -163,6 +163,19 @@ export class ExecutionLimitAssignmentRepository {
 			.insert(ExecutionLimitPolicyScopeAssignment, { policyId, scope });
 	}
 
+	async findScopePolicyId(
+		scope: ExecutionLimitPolicyScope,
+		ctx: OperationContext,
+	): Promise<string | null> {
+		const row = await this.table.managerFor(ctx).findOne(ExecutionLimitPolicyScopeAssignment, {
+			where: { scope },
+			select: { policyId: true },
+			order: { policyId: 'ASC' },
+		});
+
+		return row?.policyId ?? null;
+	}
+
 	async deleteScopeAssignment(
 		scope: ExecutionLimitPolicyScope,
 		ctx: OperationContext,

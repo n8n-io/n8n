@@ -347,6 +347,39 @@ describe('ExecutionLimitAssignmentRepository', () => {
 			expect(await scopesOf(newProjects)).toEqual([]);
 			expect(await scopesOf(personal)).toEqual(['personalProjects']);
 		});
+
+		it('finds no policy for a scope with no policy, also when another scope has one', async () => {
+			await assignPolicyToScope(await insertPolicy(), 'personalProjects');
+
+			expect(await repository.findScopePolicyId('newProjects', {})).toBeNull();
+		});
+
+		it('finds the policy of the given scope only', async () => {
+			const [newProjects, personal] = [await insertPolicy(), await insertPolicy()];
+			await assignPolicyToScope(newProjects, 'newProjects');
+			await assignPolicyToScope(personal, 'personalProjects');
+
+			expect(await repository.findScopePolicyId('newProjects', {})).toBe(newProjects);
+		});
+
+		it('finds the lowest policy id when a scope has two policies', async () => {
+			const ids = [await insertPolicy(), await insertPolicy()];
+			for (const id of ids) await assignPolicyToScope(id, 'newProjects');
+
+			expect(await repository.findScopePolicyId('newProjects', {})).toBe(ids.sort()[0]);
+		});
+
+		it('finds the same policy inside a transaction', async () => {
+			const policyId = await insertPolicy();
+			await assignPolicyToScope(policyId, 'newProjects');
+
+			const found = await Container.get(TransactionRunner).run(
+				{},
+				async (ctx) => await repository.findScopePolicyId('newProjects', ctx),
+			);
+
+			expect(found).toBe(policyId);
+		});
 	});
 
 	describe('findProjectsOfPolicy', () => {
