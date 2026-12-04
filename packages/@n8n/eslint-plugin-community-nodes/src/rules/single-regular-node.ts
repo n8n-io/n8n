@@ -1,6 +1,5 @@
 import type { TSESTree } from '@typescript-eslint/typescript-estree';
 import { AST_NODE_TYPES, simpleTraverse } from '@typescript-eslint/typescript-estree';
-import { basename } from 'node:path';
 
 import {
 	createRule,
@@ -39,45 +38,34 @@ function isAiNodeSdkRequire(node: TSESTree.CallExpression): boolean {
 
 /** The field a constructor statement like `this.description = {}` assigns, which is how a class field compiles */
 function thisAssignmentName(statement: TSESTree.Statement): string | null {
-	if (
-		statement.type !== AST_NODE_TYPES.ExpressionStatement ||
-		statement.expression.type !== AST_NODE_TYPES.AssignmentExpression
-	) {
-		return null;
-	}
-	const { left } = statement.expression;
-	return left.type === AST_NODE_TYPES.MemberExpression &&
-		left.object.type === AST_NODE_TYPES.ThisExpression &&
-		!left.computed &&
-		left.property.type === AST_NODE_TYPES.Identifier
-		? left.property.name
+	const expression =
+		statement.type === AST_NODE_TYPES.ExpressionStatement ? statement.expression : null;
+	const target = expression?.type === AST_NODE_TYPES.AssignmentExpression ? expression.left : null;
+	return target?.type === AST_NODE_TYPES.MemberExpression &&
+		target.object.type === AST_NODE_TYPES.ThisExpression &&
+		target.property.type === AST_NODE_TYPES.Identifier &&
+		!target.computed
+		? target.property.name
 		: null;
 }
 
 /** The members of a class, including the fields its constructor assigns */
-function classMemberNames(body: TSESTree.ClassBody): Set<string> {
-	const names = new Set<string>();
-	for (const member of body.body) {
-		if (
-			member.type !== AST_NODE_TYPES.MethodDefinition &&
-			member.type !== AST_NODE_TYPES.PropertyDefinition
-		) {
-			continue;
-		}
-		const name = getPropertyKeyName(member);
-		if (name !== null) {
-			names.add(name);
-		}
-		if (member.type === AST_NODE_TYPES.MethodDefinition && member.kind === 'constructor') {
-			for (const statement of member.value.body?.body ?? []) {
-				const assigned = thisAssignmentName(statement);
-				if (assigned !== null) {
-					names.add(assigned);
-				}
+function classMemberNames(body: TSESTree.ClassBody): ReadonlySet<string | null> {
+	return new Set(
+		body.body.flatMap((member) => {
+			if (member.type === AST_NODE_TYPES.PropertyDefinition) {
+				return [getPropertyKeyName(member)];
 			}
-		}
-	}
-	return names;
+			if (member.type !== AST_NODE_TYPES.MethodDefinition) {
+				return [];
+			}
+			const assigned =
+				member.kind === 'constructor'
+					? (member.value.body?.body ?? []).map(thisAssignmentName)
+					: [];
+			return [getPropertyKeyName(member), ...assigned];
+		}),
+	);
 }
 
 /**
@@ -125,15 +113,12 @@ function readNodeFileSignals(nodeFile: string): NodeFileSignals | null {
  * it receives webhooks or polls
  */
 function isTriggerDescription(description: TSESTree.ObjectExpression): boolean {
-	const group = findArrayLiteralProperty(description, 'group');
-	const isInTriggerGroup = group?.elements.some(
-		(element) => element?.type === AST_NODE_TYPES.Literal && element.value === 'trigger',
-	);
-	const isPolling =
-		getBooleanLiteralValue(findObjectProperty(description, 'polling')?.value ?? null) === true;
-
+	const groups = findArrayLiteralProperty(description, 'group')?.elements ?? [];
+	const polling = findObjectProperty(description, 'polling')?.value ?? null;
 	return (
-		isInTriggerGroup === true || isPolling || findObjectProperty(description, 'webhooks') !== null
+		groups.some((group) => getStringLiteralValue(group) === 'trigger') ||
+		getBooleanLiteralValue(polling) === true ||
+		findObjectProperty(description, 'webhooks') !== null
 	);
 }
 
@@ -145,7 +130,7 @@ function isTriggerDescription(description: TSESTree.ObjectExpression): boolean {
  * null when the file cannot be read or has no node description to classify
  */
 function isRegularNode(nodeFile: string): boolean | null {
-	if (/Trigger\.node\.(ts|js)$/.test(basename(nodeFile))) {
+	if (nodeFile.endsWith('Trigger.node.ts') || nodeFile.endsWith('Trigger.node.js')) {
 		return false;
 	}
 
@@ -157,10 +142,10 @@ function isRegularNode(nodeFile: string): boolean | null {
 		return false;
 	}
 
-	const classification = readFromNodeDescription(nodeFile, (description) => ({
-		isRegular: !isTriggerDescription(description) && !isAiOnlyNode(description),
-	}));
-	return classification?.isRegular ?? null;
+	return readFromNodeDescription(
+		nodeFile,
+		(description) => !isTriggerDescription(description) && !isAiOnlyNode(description),
+	);
 }
 
 export const SingleRegularNodeRule = createRule({
@@ -198,9 +183,10 @@ export const SingleRegularNodeRule = createRule({
 				}
 
 				const registeredNodes = new Set(readPackageJsonN8n(context.filename).nodes ?? []);
-				const count = readPackageJsonRegisteredFiles(context.filename)
-					.filter(({ registeredPath }) => registeredNodes.has(registeredPath))
-					.filter(({ filePath }) => isRegularNode(filePath) === true).length;
+				const count = readPackageJsonRegisteredFiles(context.filename).filter(
+					({ registeredPath, filePath }) =>
+						registeredNodes.has(registeredPath) && isRegularNode(filePath) === true,
+				).length;
 
 				if (count > 1) {
 					context.report({
