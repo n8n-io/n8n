@@ -224,6 +224,22 @@ describe('sendPublicApiErrorResponse', () => {
 			expect(serialized).not.toContain('originalUrl');
 		});
 
+		it('logs the route pattern when the controller prefix has a parameter', () => {
+			const res = createMockRes({
+				method: 'GET',
+				baseUrl: '/api/v1/workflows/wf-1/test-runs',
+				path: '/run-1',
+				route: { path: '/:id' },
+				params: { workflowId: 'wf-1', id: 'run-1' },
+			});
+			sendPublicApiErrorResponse(res, new Error('Unknown Error'));
+
+			expect(logger.error).toHaveBeenCalledWith(
+				expect.stringContaining('GET /api/v1/workflows/:workflowId/test-runs/:id'),
+				expect.objectContaining({ route: '/api/v1/workflows/:workflowId/test-runs/:id' }),
+			);
+		});
+
 		it('falls back to the request path when no route template is set', () => {
 			const res = createMockRes({
 				method: 'GET',
@@ -306,6 +322,25 @@ describe('sendPublicApiErrorResponse', () => {
 				shouldBeLogged: false,
 				shouldIsolate: true,
 				tags: { source: 'public-api', method: 'GET', route: '/api/v1/tags/:tagId' },
+			});
+		});
+
+		it('tags the route pattern without the values of a parameter in the controller prefix', () => {
+			const req = {
+				method: 'GET',
+				baseUrl: '/api/v1/workflows/wf-1/test-runs',
+				path: '/run-1',
+				route: { path: '/:id' },
+				params: { workflowId: 'wf-1', id: 'run-1' },
+			};
+
+			sendPublicApiErrorResponse(createMockRes(req), new Error('plain'));
+
+			const [, options] = errorReporter.error.mock.calls[0];
+			expect(options?.tags).toEqual({
+				source: 'public-api',
+				method: 'GET',
+				route: '/api/v1/workflows/:workflowId/test-runs/:id',
 			});
 		});
 

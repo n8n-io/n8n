@@ -8,6 +8,8 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
 import { scrubErrorCopy } from '@n8n/utils/redaction/scrub-error';
 
+import { getRoutePattern } from '@/utils/route-pattern';
+
 const MAX_LOGGED_MESSAGE_LENGTH = 1000;
 const MAX_LOGGED_STACK_LENGTH = 4000;
 
@@ -36,15 +38,13 @@ function runSafely(failureMessage: string, action: () => void): void {
 }
 
 /**
- * Returns the method and the route template, such as `/api/v1/tags/:tagId`.
+ * Returns the method and the route pattern, such as `/api/v1/tags/:tagId`.
+ * `getRoutePattern` also replaces parameter values in the controller prefix.
  * `route` is undefined when no route matched, because the real path can hold IDs.
  */
 function getRequestContext(req: Request): { method: string; route: string | undefined } {
-	const path: unknown = req.route?.path;
-	return {
-		method: req.method,
-		route: typeof path === 'string' ? `${req.baseUrl}${path}` : undefined,
-	};
+	const hasRoute = typeof req.route?.path === 'string';
+	return { method: req.method, route: hasRoute ? getRoutePattern(req) : undefined };
 }
 
 function logServerError(res: Response, error: Error): void {
