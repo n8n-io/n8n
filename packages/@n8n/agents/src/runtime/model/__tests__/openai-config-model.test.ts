@@ -72,6 +72,17 @@ const serverError: Responder = (res) => {
 	res.end(JSON.stringify({ error: { message: 'Overloaded', type: 'server_error' } }));
 };
 
+const errorWith =
+	(
+		status: number,
+		error: Record<string, unknown>,
+		headers: Record<string, string> = {},
+	): Responder =>
+	(res) => {
+		res.writeHead(status, { 'content-type': 'application/json', ...headers });
+		res.end(JSON.stringify({ error }));
+	};
+
 const textStream: Responder = (res) => {
 	res.writeHead(200, { 'content-type': 'text/event-stream' });
 	res.end(
@@ -375,6 +386,45 @@ describe('createOpenAiConfigModel', () => {
 		});
 	});
 
+	it('sends max_completion_tokens to a reasoning model, as ChatOpenAI does', async () => {
+		responders.push(json(completion({ content: 'Hello' })));
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), model: 'gpt-5-mini' },
+			allowAll,
+		);
+
+		await generateText({ model, prompt: 'Hi' });
+
+		expect(requests[0].body).toMatchObject({ max_completion_tokens: 256 });
+		expect(requests[0].body).not.toHaveProperty('max_tokens');
+	});
+
+	it('does not let additionalParams replace the tools and the output format of a call', async () => {
+		responders.push(json(completion({ content: '{"answer":"Hello"}' })));
+		const model = await createOpenAiConfigModel(
+			{
+				...integratorConfig(),
+				additionalParams: { tool_choice: 'none', response_format: { type: 'text' } },
+			},
+			allowAll,
+		);
+
+		await generateText({
+			model,
+			prompt: 'Hi',
+			output: Output.object({ schema: z.object({ answer: z.string() }) }),
+			tools: {
+				getWeather: tool({
+					description: 'Get the weather for a city',
+					inputSchema: z.object({ city: z.string() }),
+				}),
+			},
+		});
+
+		expect(requests[0].body.response_format).toEqual({ type: 'json_object' });
+		expect(requests[0].body.tool_choice).toBe('auto');
+	});
+
 	it('sends stop as the stop sequences when stopSequences is not set', async () => {
 		responders.push(json(completion({ content: 'Hello' })));
 		const model = await createOpenAiConfigModel({ ...integratorConfig(), stop: ['END'] }, allowAll);
@@ -485,6 +535,79 @@ describe('createOpenAiConfigModel', () => {
 		]);
 	});
 
+	it('stops the retries when onFailedAttempt throws the error it got', async () => {
+		responders.push(serverError, serverError, serverError);
+		const onFailedAttempt = vi.fn((error: unknown) => {
+			throw error;
+		});
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), maxRetries: 2, onFailedAttempt },
+			allowAll,
+		);
+
+		await expect(generateText({ model, prompt: 'Hi', maxRetries: 0 })).rejects.toThrow(
+			'Overloaded',
+		);
+
+		expect(requests).toHaveLength(1);
+	});
+
+	it('gives onFailedAttempt the status and the error code of the response, as LangChain does', async () => {
+		responders.push(errorWith(503, { message: 'Busy', code: 'server_busy' }));
+		const onFailedAttempt = vi.fn((_error: unknown) => {
+			throw new Error('Do not retry');
+		});
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), onFailedAttempt },
+			allowAll,
+		);
+
+		await expect(generateText({ model, prompt: 'Hi', maxRetries: 0 })).rejects.toThrow(
+			'Do not retry',
+		);
+
+		expect(onFailedAttempt).toHaveBeenCalledWith(
+			expect.objectContaining({ status: 503, code: 'server_busy' }),
+		);
+	});
+
+	it('retries a stream as often as maxRetries allows', async () => {
+		responders.push(serverError, textStream);
+		const model = await createOpenAiConfigModel({ ...integratorConfig(), maxRetries: 1 }, allowAll);
+
+		const text = await streamText({ model, prompt: 'Hi', maxRetries: 0 }).text;
+
+		expect(text).toBe('Hello');
+		expect(requests).toHaveLength(2);
+	});
+
+	it('waits as long as the retry-after header of a 429 asks', async () => {
+		responders.push(
+			errorWith(429, { message: 'Slow down' }, { 'retry-after': '30' }),
+			json(completion({ content: 'Hello' })),
+		);
+		const model = await createOpenAiConfigModel(integratorConfig(), allowAll);
+
+		await generateText({ model, prompt: 'Hi', maxRetries: 0 });
+
+		expect(delay.mock.calls).toEqual([[30_000]]);
+	});
+
+	it.each([
+		[
+			'a 429 for an exhausted quota',
+			errorWith(429, { message: 'No credit', code: 'insufficient_quota' }),
+		],
+		['a 409', errorWith(409, { message: 'Conflict' })],
+	])('does not retry %s, as a workflow does not', async (_, failure) => {
+		responders.push(failure, json(completion({ content: 'Hello' })));
+		const model = await createOpenAiConfigModel(integratorConfig(), allowAll);
+
+		await expect(generateText({ model, prompt: 'Hi', maxRetries: 0 })).rejects.toThrow();
+
+		expect(requests).toHaveLength(1);
+	});
+
 	it('reports the given id instead of the id of the SDK model', async () => {
 		const model = await createOpenAiConfigModel(integratorConfig(), allowAll, {
 			id: 'community/n8n-nodes-eurouter.eUrouterChatModel/mistral-small',
@@ -494,6 +617,27 @@ describe('createOpenAiConfigModel', () => {
 			provider: 'community',
 			modelId: 'n8n-nodes-eurouter.eUrouterChatModel/mistral-small',
 		});
+	});
+
+	it('does not take an id without a provider', async () => {
+		await expect(
+			createOpenAiConfigModel(integratorConfig(), allowAll, { id: 'mistral-small' }),
+		).rejects.toThrow('has no provider');
+	});
+
+	it('does not follow a redirect to another origin also without assertAllowedUrl', async () => {
+		const port = new URL(baseUrl).port;
+		responders.push((res) => {
+			res.writeHead(307, { location: `http://localhost:${port}/v1/chat/completions` });
+			res.end();
+		});
+		const model = await createOpenAiConfigModel(integratorConfig(), allowAll);
+
+		await expect(generateText({ model, prompt: 'Hi', maxRetries: 0 })).rejects.toThrow(
+			'redirected to another origin',
+		);
+
+		expect(requests).toHaveLength(1);
 	});
 
 	it('cancels the request when the call is aborted', async () => {
@@ -811,6 +955,45 @@ describe('createOpenAiConfigModel', () => {
 				headers: { 'X-API-Key': 'mcp-key' },
 			}),
 		]);
+	});
+
+	it('keeps the property names of the JSON Schema of a tool search', async () => {
+		responders.push(json(responsesReply));
+		const parameters = { type: 'object', properties: { search_term: { type: 'string' } } };
+		const model = await createOpenAiConfigModel(
+			{
+				...integratorConfig(),
+				providerTools: [{ type: 'provider', name: 'tool_search', args: { parameters } }],
+			},
+			allowAll,
+		);
+
+		await generateText({ model, prompt: 'Find a tool' });
+
+		expect(requests[0].body.tools).toEqual([expect.objectContaining({ parameters })]);
+	});
+
+	it('does not build a model with a provider tool that the AI SDK would drop', async () => {
+		await expect(
+			createOpenAiConfigModel(
+				{ ...integratorConfig(), providerTools: [{ type: 'provider', name: 'x_search' }] },
+				allowAll,
+			),
+		).rejects.toThrow('x_search');
+	});
+
+	it('switches to the Responses endpoint for a reasoning summary and sends reasoning there', async () => {
+		responders.push(json(responsesReply));
+		const reasoning = { effort: 'low', summary: 'auto' } as const;
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), reasoning, promptCacheKey: 'cache-1' },
+			allowAll,
+		);
+
+		await generateText({ model, prompt: 'Hi' });
+
+		expect(requests[0].url).toBe('/v1/responses');
+		expect(requests[0].body).toMatchObject({ reasoning, prompt_cache_key: 'cache-1' });
 	});
 
 	it('keeps a tool of the agent that has the name of a provider tool', async () => {

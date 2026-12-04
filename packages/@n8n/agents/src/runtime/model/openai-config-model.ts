@@ -1,11 +1,13 @@
 import { retryWithExponentialBackoff, type ProviderOptions } from '@ai-sdk/provider-utils';
 import type { OpenAiModel, ProviderTool } from '@n8n/ai-utilities';
+import { splitModelId } from '@n8n/ai-utilities/agent-config';
 import type { EgressFilter } from '@n8n/ai-utilities/http-proxy-agent';
 import { isRecord } from '@n8n/utils/is-record';
 import type { JSONValue, LanguageModel, LanguageModelMiddleware } from 'ai';
 import camelCase from 'lodash/camelCase';
 import isNil from 'lodash/isNil';
 import omitBy from 'lodash/omitBy';
+import pickBy from 'lodash/pickBy';
 
 import { loadAi } from './lazy-ai';
 import { buildOpenAiCompatible, statelessResponses, type FetchFn } from './model-factory';
@@ -21,6 +23,18 @@ type SuppliedConfig = Omit<OpenAiModel, 'apiKey'> & Partial<Pick<OpenAiModel, 'a
 
 /** The fields that carry the conversation. `additionalParams` cannot replace them. */
 const CONVERSATION_FIELDS: ReadonlySet<string> = new Set(['messages', 'input', 'stream']);
+
+/**
+ * The fields that the agent sets for its tools, structured output and usage.
+ * `additionalParams` only fills them in when the call leaves them out.
+ */
+const CALL_FIELDS: ReadonlySet<string> = new Set([
+	'tools',
+	'tool_choice',
+	'response_format',
+	'text',
+	'stream_options',
+]);
 
 /** The token limit that means "no limit" in the config. */
 const UNLIMITED_TOKENS = -1;
@@ -58,15 +72,17 @@ function withMissingFields(
 	return result;
 }
 
-/** Copies `additionalParams` to the top level of the body, where they replace any field except the conversation. */
+/** Copies `additionalParams` to the top level of the body, where they replace the fields of the config. */
 function withAdditionalParams(
 	body: Readonly<RequestBody>,
 	additionalParams: Readonly<RequestBody> = {},
 ): RequestBody {
-	return {
-		...body,
-		...omitBy(additionalParams, (_, key) => CONVERSATION_FIELDS.has(key)),
-	};
+	const callFields = pickBy(additionalParams, (_, key) => CALL_FIELDS.has(key));
+	const configFields = omitBy(
+		additionalParams,
+		(_, key) => CONVERSATION_FIELDS.has(key) || CALL_FIELDS.has(key),
+	);
+	return withMissingFields({ ...body, ...configFields }, callFields);
 }
 
 /** The name of the chat completions provider, which is also the key of its provider options. */
@@ -119,17 +135,24 @@ function definedFields(fields: Record<string, JSONValue | undefined>) {
 	return omitBy(fields, isNil);
 }
 
+/** The model names that `ChatOpenAI` treats as reasoning models, which reject `max_tokens`. */
+function isReasoningModel(model: string): boolean {
+	return /^o\d/.test(model) || (model.startsWith('gpt-5') && !model.startsWith('gpt-5-chat'));
+}
+
 /**
- * The AI SDK sends the token limit as `max_tokens`. A config with
- * `maxCompletionTokens` asks for `max_completion_tokens`, which reasoning models need.
+ * The AI SDK sends the token limit as `max_tokens`. As `ChatOpenAI` does, a config
+ * with `maxCompletionTokens` or a reasoning model asks for `max_completion_tokens`.
  */
 function withTokenLimitField(
 	{ max_tokens, ...body }: Readonly<RequestBody>,
 	config: SuppliedConfig,
 ): RequestBody {
-	return config.maxCompletionTokens === undefined
-		? { ...body, max_tokens }
-		: { ...body, max_completion_tokens: max_tokens };
+	const needsCompletionTokens =
+		config.maxCompletionTokens !== undefined || isReasoningModel(config.model);
+	return needsCompletionTokens
+		? { ...body, max_completion_tokens: max_tokens }
+		: { ...body, max_tokens };
 }
 
 /** A tool that does not set `strict` gets `supportsStrictToolCalling` of the config. */
@@ -144,8 +167,36 @@ function strictToolsByDefault(strict: boolean): LanguageModelMiddleware {
 	};
 }
 
-/** Tool arguments whose keys the user names, such as the HTTP headers of an MCP server. */
-const FREE_FORM_ARGS = new Set(['headers']);
+/**
+ * Tool arguments whose keys the user names, such as the HTTP headers of an MCP
+ * server or the JSON Schema properties of a tool search.
+ */
+const FREE_FORM_ARGS = new Set(['headers', 'parameters']);
+
+/** The provider tools that the AI SDK sends. It drops a tool with another name without a warning. */
+const KNOWN_PROVIDER_TOOLS: ReadonlySet<string> = new Set([
+	'apply_patch',
+	'code_interpreter',
+	'computer',
+	'custom',
+	'file_search',
+	'image_generation',
+	'local_shell',
+	'mcp',
+	'programmatic_tool_calling',
+	'shell',
+	'tool_search',
+	'web_search',
+	'web_search_preview',
+]);
+
+function assertKnownProviderTools(providerTools: readonly ProviderTool[]): void {
+	const unknown = providerTools.filter(({ name }) => !KNOWN_PROVIDER_TOOLS.has(name));
+	if (unknown.length > 0) {
+		const names = unknown.map(({ name }) => name).join(', ');
+		throw new Error(`The agent cannot send these provider tools of the model: ${names}`);
+	}
+}
 
 /** Nodes write tool arguments in snake case, as the OpenAI API names them. The AI SDK reads camel case. */
 function toCamelCaseKeys(record: Readonly<Record<string, unknown>>): Record<string, unknown> {
@@ -204,14 +255,37 @@ function notRetryable(error: unknown): unknown {
 	});
 }
 
+type FailedAttemptHandler = (error: unknown) => void;
+
+/**
+ * Adds the fields that LangChain handlers read, such as `status` and `headers`,
+ * to an error of the AI SDK, which names them `statusCode` and `responseHeaders`.
+ */
+function withLangChainFields(error: unknown): unknown {
+	const { APICallError } = loadAi();
+	if (!APICallError.isInstance(error)) return error;
+	const body = isRecord(error.data) && isRecord(error.data.error) ? error.data.error : undefined;
+	return Object.assign(error, {
+		status: error.statusCode,
+		headers: error.responseHeaders,
+		...(body && { error: body, code: body.code }),
+	});
+}
+
+/** The wait that the handlers ask for, such as the `retry-after` of a 429. */
+function retryAfterMs(error: unknown): number | undefined {
+	return isRecord(error) && typeof error.retryAfterMs === 'number' ? error.retryAfterMs : undefined;
+}
+
 /**
  * Retries a call with the backoff of the AI SDK, as often as `maxRetries` of
- * the config allows (2 by default). Gives each failure to `onFailedAttempt`
- * first, which can stop the retries by throwing.
+ * the config allows (2 by default). As in a workflow, each failure goes to
+ * `onFailedAttempt` of the config and then to the default handler of n8n. A
+ * handler that throws stops the retries.
  */
 function withRetries(
 	maxRetries: OpenAiModel['maxRetries'],
-	onFailedAttempt: OpenAiModel['onFailedAttempt'],
+	handlers: readonly FailedAttemptHandler[],
 ): LanguageModelMiddleware {
 	const retry = async <T>(call: () => PromiseLike<T>, abortSignal?: AbortSignal): Promise<T> => {
 		const { APICallError } = loadAi();
@@ -219,7 +293,11 @@ function withRetries(
 			try {
 				return await call();
 			} catch (error) {
-				onFailedAttempt?.(error);
+				try {
+					for (const handler of handlers) handler(withLangChainFields(error));
+				} catch (rejection) {
+					throw notRetryable(rejection);
+				}
 				throw error;
 			}
 		};
@@ -228,8 +306,8 @@ function withRetries(
 				maxRetries,
 				abortSignal,
 				shouldRetry: (error) => APICallError.isInstance(error) && error.isRetryable,
-				getDelayInMs: ({ exponentialBackoffDelay }) =>
-					Math.min(exponentialBackoffDelay, MAX_RETRY_DELAY_MS),
+				getDelayInMs: ({ error, exponentialBackoffDelay }) =>
+					Math.min(retryAfterMs(error) ?? exponentialBackoffDelay, MAX_RETRY_DELAY_MS),
 				createRetryError: ({ errors }) => errors.at(-1),
 			})(attempt);
 		} catch (error) {
@@ -249,7 +327,7 @@ function withRetries(
  */
 async function checkingEachHop(
 	transport: FetchFn,
-	assertAllowedUrl: (url: string) => void,
+	assertAllowedUrl: (url: string) => void = () => {},
 ): Promise<FetchFn> {
 	const { fetchFollowingRedirects } = await import('@n8n/ai-utilities/follow-redirects');
 	return async (input, init) => {
@@ -313,7 +391,11 @@ async function createBaseModel(
  * `id` is the `provider/model` id the model reports, such as the id of an agent,
  * in place of the `custom/<model>` id of the SDK model.
  * `assertAllowedUrl` checks the URL of each request and of each redirect
- * before the model follows it, and throws to stop the request.
+ * before the model follows it, and throws to stop the request. A redirect to
+ * another origin always stops the request.
+ *
+ * `onFailedAttempt` gets the error of the AI SDK, with the `status`, `headers`
+ * and `code` fields that LangChain handlers read added to it.
  */
 export async function createOpenAiConfigModel(
 	config: SuppliedConfig,
@@ -332,10 +414,7 @@ export async function createOpenAiConfigModel(
 	const baseTransport: FetchFn =
 		fetch ??
 		(async (input, init) => await proxyFetch({ input, init, timeoutOptions, egressFilter }));
-	const transport =
-		assertAllowedUrl === undefined
-			? baseTransport
-			: await checkingEachHop(baseTransport, assertAllowedUrl);
+	const transport = await checkingEachHop(baseTransport, assertAllowedUrl);
 	const credentials: Credentials = {
 		baseURL: config.baseUrl,
 		// Without a key the OpenAI provider reads `OPENAI_API_KEY` of the host,
@@ -344,8 +423,10 @@ export async function createOpenAiConfigModel(
 		headers: config.defaultHeaders,
 	};
 
+	assertKnownProviderTools(config.providerTools ?? []);
 	const responsesApi = usesResponsesApi(config);
 	const model = await createBaseModel(config, transport, credentials, responsesApi);
+	const { n8nDefaultFailedAttemptHandler } = await import('@n8n/ai-utilities');
 
 	const maxTokens = config.maxCompletionTokens ?? config.maxTokens;
 	const { wrapLanguageModel, defaultSettingsMiddleware } = loadAi();
@@ -368,15 +449,16 @@ export async function createOpenAiConfigModel(
 			? []
 			: [strictToolsByDefault(config.supportsStrictToolCalling)]),
 		...(config.providerTools?.length ? [withProviderTools(config.providerTools)] : []),
-		// Without either setting, the retries of the AI SDK apply as they are.
-		...(config.maxRetries === undefined && config.onFailedAttempt === undefined
-			? []
-			: [withRetries(config.maxRetries, config.onFailedAttempt)]),
+		withRetries(config.maxRetries, [
+			...(config.onFailedAttempt ? [config.onFailedAttempt] : []),
+			n8nDefaultFailedAttemptHandler,
+		]),
 	];
-	const [providerId, ...modelId] = id?.split('/') ?? [];
-	return wrapLanguageModel({
-		model,
-		middleware,
-		...(modelId.length > 0 && { providerId, modelId: modelId.join('/') }),
-	});
+	return wrapLanguageModel({ model, middleware, ...(id !== undefined && reportedId(id)) });
+}
+
+function reportedId(id: string): { providerId: string; modelId: string } {
+	const { provider, model } = splitModelId(id);
+	if (provider === '') throw new Error(`The model id "${id}" has no provider`);
+	return { providerId: provider, modelId: model };
 }
