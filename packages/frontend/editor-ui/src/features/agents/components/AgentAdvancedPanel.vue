@@ -5,6 +5,7 @@ import { useDebounceFn } from '@vueuse/core';
 import {
 	AGENT_REASONING_LEVELS,
 	getModelPromptCachingCapability,
+	N8N_ROUTER_PRESET_PROVIDERS,
 	resolveAgentSandboxEgressEnabled,
 	type AgentReasoningLevel,
 } from '@n8n/api-types';
@@ -59,6 +60,14 @@ const reasoningHintKey = computed(() => {
 const promptCachingCapability = computed(() =>
 	getModelPromptCachingCapability(modelToString(props.config?.model)),
 );
+// A custom preset of the n8n Router sets its judge in its own editor.
+const isBuiltinN8nRouterPreset = computed(
+	() =>
+		selectedModel.value?.provider === 'n8n-router' &&
+		(N8N_ROUTER_PRESET_PROVIDERS as readonly string[]).includes(selectedModel.value.name),
+);
+// The judge is on by default; only an explicit `false` turns it off.
+const n8nRouterJudgeEnabled = computed(() => props.config?.config?.n8nRouterJudge !== false);
 
 watch(
 	() => props.projectId,
@@ -232,6 +241,12 @@ function emitPromptCaching(enabled: boolean) {
 	});
 }
 
+function emitN8nRouterJudge(enabled: boolean) {
+	const rest = { ...(props.config?.config ?? {}) };
+	delete rest.n8nRouterJudge;
+	emit('update:config', { config: enabled ? rest : { ...rest, n8nRouterJudge: false } });
+}
+
 function onAnthropicTtlChange(value: AnthropicCacheTtl) {
 	anthropicTtl.value = value;
 	emit('update:config', {
@@ -337,6 +352,27 @@ function onSandboxEgressToggle(enabled: boolean) {
 								/>
 							</N8nSelect>
 						</div>
+					</div>
+				</div>
+
+				<div v-if="isBuiltinN8nRouterPreset" :class="$style.settingGroup">
+					<div :class="shared.settingRow">
+						<div :class="shared.settingLabel">
+							<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
+								i18n.baseText('agents.builder.advanced.n8nRouterJudge.label')
+							}}</N8nText>
+							<N8nText size="small" :class="shared.dataEntrySubLabel">
+								{{ i18n.baseText('agents.builder.advanced.n8nRouterJudge.hint') }}
+							</N8nText>
+						</div>
+						<N8nSwitch2
+							:model-value="n8nRouterJudgeEnabled"
+							:disabled="props.disabled"
+							:class="[$style.switchControl, shared.settingControl]"
+							data-testid="agent-n8n-router-judge-toggle"
+							data-attr="agent-n8n-router-judge-toggle"
+							@update:model-value="(v) => emitN8nRouterJudge(Boolean(v))"
+						/>
 					</div>
 				</div>
 

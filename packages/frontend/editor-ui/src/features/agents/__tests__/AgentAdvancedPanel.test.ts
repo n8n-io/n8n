@@ -531,6 +531,49 @@ describe('AgentAdvancedPanel', () => {
 		expect(ttlSelect.props('modelValue')).toBe('1h');
 	});
 
+	describe('n8n Router judge', () => {
+		const mountWith = (config: Partial<AgentJsonConfig>) =>
+			mount(AgentAdvancedPanel, {
+				props: { config: makeConfig(config) },
+				global: { stubs: globalStubs },
+			});
+		const toggle = '[data-testid="agent-n8n-router-judge-toggle"]';
+
+		it('offers the judge switch, on by default, for a built-in preset', () => {
+			const wrapper = mountWith({ model: 'n8n-router/anthropic' });
+			expect(findStubComponent(wrapper, 'agent-n8n-router-judge-toggle').props('modelValue')).toBe(
+				true,
+			);
+		});
+
+		it.each(['n8n-router/custom', 'openai/gpt-5.1'])(
+			'does not offer the switch for %s',
+			(model) => {
+				expect(mountWith({ model }).find(toggle).exists()).toBe(false);
+			},
+		);
+
+		it('saves false when the user turns the judge off, and keeps the other settings', async () => {
+			const wrapper = mountWith({ model: 'n8n-router/openai', config: { toolCallConcurrency: 2 } });
+			await wrapper.find(toggle).trigger('click');
+			const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Partial<AgentJsonConfig>;
+			expect(last.config).toEqual({ toolCallConcurrency: 2, n8nRouterJudge: false });
+		});
+
+		it('removes the setting when the user turns the judge back on', async () => {
+			const wrapper = mountWith({
+				model: 'n8n-router/openai',
+				config: { n8nRouterJudge: false },
+			});
+			expect(findStubComponent(wrapper, 'agent-n8n-router-judge-toggle').props('modelValue')).toBe(
+				false,
+			);
+			await wrapper.find(toggle).trigger('click');
+			const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Partial<AgentJsonConfig>;
+			expect(last.config).toEqual({});
+		});
+	});
+
 	it('shows the prompt caching toggle without a cache duration for OpenAI', () => {
 		const config = makeConfig({ model: 'openai/gpt-5.1' });
 		const wrapper = mount(AgentAdvancedPanel, {

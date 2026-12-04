@@ -1,6 +1,10 @@
 import type { AgentJsonConfig } from '@n8n/api-types';
 
-import { N8N_ROUTER_PRESET_HEADER, withN8nRouterPreset } from '../n8n-router-preset';
+import {
+	N8N_ROUTER_JUDGE_HEADER,
+	N8N_ROUTER_PRESET_HEADER,
+	withN8nRouterPreset,
+} from '../n8n-router-preset';
 
 const tiers = {
 	simple: { provider: 'openai', model: 'gpt-6-luna' },
@@ -56,6 +60,26 @@ describe('withN8nRouterPreset', () => {
 			useJudge: false,
 			fallback: true,
 		});
+	});
+
+	it('turns the judge off for a built-in preset when the agent says so', () => {
+		const agent = config('n8n-router/openai', false);
+		agent.config = { n8nRouterJudge: false };
+		const result = withN8nRouterPreset(agent, resolved) as { headers: Record<string, string> };
+		expect(result.headers).toEqual({ [N8N_ROUTER_JUDGE_HEADER]: 'off' });
+	});
+
+	it('sends no judge header unless the agent turned the judge off', () => {
+		const agent = config('n8n-router/openai', false);
+		agent.config = { n8nRouterJudge: true };
+		expect(withN8nRouterPreset(agent, resolved)).toBe(resolved);
+	});
+
+	it('leaves the judge of a custom preset to the preset', () => {
+		const agent = config('n8n-router/custom');
+		agent.config = { ...agent.config, n8nRouterJudge: false };
+		const result = withN8nRouterPreset(agent, resolved) as { headers: Record<string, string> };
+		expect(result.headers).not.toHaveProperty(N8N_ROUTER_JUDGE_HEADER);
 	});
 
 	it('keeps headers the model config already has', () => {

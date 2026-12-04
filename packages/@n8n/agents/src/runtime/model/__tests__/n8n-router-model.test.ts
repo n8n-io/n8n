@@ -484,6 +484,24 @@ describe('buildRequestView', () => {
 		expect(view.hasImages).toBe(false);
 	});
 
+	it('sends the user message before the ask, so a follow-up can be rated with it', () => {
+		const view = buildRequestView({
+			prompt: [
+				user('first question'),
+				{ role: 'assistant', content: [{ type: 'text', text: 'first answer' }] },
+				user('second question'),
+				{ role: 'assistant', content: [{ type: 'text', text: 'second answer' }] },
+				user('now add tests'),
+			],
+		});
+		expect(view.ask).toBe('now add tests');
+		expect(view.previousAsk).toBe('second question');
+	});
+
+	it('sends no earlier message for the first ask of a conversation', () => {
+		expect(buildRequestView({ prompt: [user('hi')] })).not.toHaveProperty('previousAsk');
+	});
+
 	it('keeps the same ask across the tool calls of one turn, while the size grows', () => {
 		const start = buildRequestView({ prompt: [user('look it up')] });
 		const later = buildRequestView({

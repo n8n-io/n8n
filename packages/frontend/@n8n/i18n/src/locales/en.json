@@ -11286,6 +11286,8 @@
 	"agents.builder.advanced.reasoning.unsupportedHint": "This model does not support reasoning",
 	"agents.builder.advanced.reasoning.noModelHint": "No model selected",
 	"agents.builder.advanced.reasoningEffort.label": "Reasoning effort",
+	"agents.builder.advanced.n8nRouterJudge.label": "AI judge for unclear requests",
+	"agents.builder.advanced.n8nRouterJudge.hint": "The n8n Router asks a judge when its rules can't rate a request. Each judge call adds a small charge.",
 	"agents.builder.advanced.promptCaching.label": "Prompt caching",
 	"agents.builder.advanced.promptCaching.hint": "Cache repeated parts of the prompt to reduce latency and cost",
 	"agents.builder.advanced.promptCachingTtl.label": "Cache duration",

@@ -778,6 +778,12 @@ export const AgentJsonConfigBaseSchema = z.object({
 			promptCaching: PromptCachingConfigSchema.optional(),
 			webSearch: WebSearchConfigSchema.optional(),
 			n8nRouter: N8nRouterCustomPresetSchema.optional(),
+			n8nRouterJudge: z
+				.boolean()
+				.optional()
+				.describe(
+					'Whether a built-in preset of the n8n Router may ask its AI judge about unclear requests. On unless false. A custom preset has its own setting. Do not set unless the user explicitly asks.',
+				),
 			toolCallConcurrency: z.number().int().min(1).max(100).optional(),
 			maxIterations: z
 				.number()

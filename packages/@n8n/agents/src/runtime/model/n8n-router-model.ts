@@ -54,6 +54,8 @@ export interface N8nRouterModelOptions {
 /** What the router reads to choose a model. It holds the current ask, never the transcript. */
 interface RequestView {
 	ask: string;
+	/** The user message before the ask, so the gateway can rate a short follow-up with it. */
+	previousAsk?: string;
 	hasTools: boolean;
 	hasImages: boolean;
 	estimatedInputTokens: number;
@@ -83,7 +85,8 @@ function jsonLength(value: unknown): number {
 export function buildRequestView(options: CallOptions): RequestView {
 	let chars = options.tools?.length ? jsonLength(options.tools) : 0;
 	let images = 0;
-	let ask: string | undefined;
+	// The texts of the user messages, latest first.
+	const asks: string[] = [];
 
 	for (let i = options.prompt.length - 1; i >= 0; i--) {
 		const message = options.prompt[i];
@@ -103,12 +106,14 @@ export function buildRequestView(options: CallOptions): RequestView {
 				chars += jsonLength(part);
 			}
 		}
-		// The latest user message is the task, even when it has no text.
-		if (ask === undefined && message.role === 'user') ask = texts.join('\n');
+		if (message.role === 'user') asks.push(texts.join('\n'));
 	}
 
+	// The latest user message is the task, even when it has no text.
+	const [ask = '', previousAsk = ''] = asks;
 	return {
-		ask: (ask ?? '').slice(0, MAX_ASK_CHARS),
+		ask: ask.slice(0, MAX_ASK_CHARS),
+		...(previousAsk.length > 0 && { previousAsk: previousAsk.slice(0, MAX_ASK_CHARS) }),
 		hasTools: (options.tools?.length ?? 0) > 0,
 		hasImages: images > 0,
 		estimatedInputTokens: Math.ceil(chars / CHARS_PER_TOKEN) + images * TOKENS_PER_IMAGE,
