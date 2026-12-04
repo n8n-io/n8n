@@ -1179,6 +1179,51 @@ describe('AgentConfigService', () => {
 			expect(saved.schema).not.toHaveProperty('description');
 		});
 
+		describe('model node', () => {
+			const modelNode = {
+				nodeType: 'n8n-nodes-eurouter.eUrouterChatModel',
+				nodeTypeVersion: 1,
+				nodeParameters: { model: 'mistral-small' },
+			};
+			const communityModel = 'community/n8n-nodes-eurouter.eUrouterChatModel/mistral-small';
+
+			async function saveOver(stored: AgentJsonConfig, config: AgentJsonConfig) {
+				const { service, agentRepository } = makeService();
+				const agent = makeAgent({ schema: stored });
+				agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+				await service.updateConfig(agentId, projectId, config, user, fencedOn(agent));
+				return (agentRepository.saveDraftFenced.mock.calls.at(-1)?.[0] as ProjectAgent).schema;
+			}
+
+			it('stores the model node with its model', async () => {
+				const saved = await saveOver(baseConfig, {
+					...baseConfig,
+					model: communityModel,
+					modelNode,
+				});
+
+				expect(saved?.modelNode).toEqual(modelNode);
+			});
+
+			it('keeps the model node when a write leaves it out but keeps its model', async () => {
+				const saved = await saveOver(
+					{ ...baseConfig, model: communityModel, modelNode },
+					{ ...baseConfig, model: communityModel, instructions: 'Be brief' },
+				);
+
+				expect(saved?.modelNode).toEqual(modelNode);
+			});
+
+			it('drops the model node when a write picks another model', async () => {
+				const saved = await saveOver(
+					{ ...baseConfig, model: communityModel, modelNode },
+					{ ...baseConfig, model: 'anthropic/claude-sonnet-5-5' },
+				);
+
+				expect(saved).not.toHaveProperty('modelNode');
+			});
+		});
+
 		it('drops a legacy modelDeploymentName from a stored config and from the payload', async () => {
 			const { service, agentRepository } = makeService();
 			const legacySchema = { ...baseConfig, modelDeploymentName: 'my-gpt4o-deployment' };

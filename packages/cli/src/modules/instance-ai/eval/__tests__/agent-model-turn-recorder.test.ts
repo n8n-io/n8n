@@ -37,6 +37,20 @@ describe('createAgentModelTurnRecorder', () => {
 		expect(turn.responseBody).toContain('choices');
 	});
 
+	it('records the turns of another transport in the same list', async () => {
+		const baseFetch: FetchFn = vi.fn();
+		const nodeTransport: FetchFn = vi.fn().mockResolvedValue(new Response('{}'));
+		const recorder = createAgentModelTurnRecorder(baseFetch, logger);
+
+		await recorder.wrap(nodeTransport)('https://api.eurouter.ai/api/v1/chat/completions');
+
+		expect(nodeTransport).toHaveBeenCalledTimes(1);
+		expect(baseFetch).not.toHaveBeenCalled();
+		expect(recorder.turns).toEqual([
+			expect.objectContaining({ url: 'https://api.eurouter.ai/api/v1/chat/completions' }),
+		]);
+	});
+
 	it('never records secret-looking request fields', async () => {
 		const baseFetch: FetchFn = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
 		const recorder = createAgentModelTurnRecorder(baseFetch, logger);

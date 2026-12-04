@@ -9,6 +9,7 @@ import { mock, mockDeep } from 'vitest-mock-extended';
 
 import type { NodeTypesProxy } from '@n8n/backend-services';
 import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
+import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
@@ -322,6 +323,87 @@ describe('AgentValidationService — structured issues', () => {
 				expect.objectContaining({ code: 'incompatible_credential', path: 'credential' }),
 			]),
 		);
+	});
+
+	describe('model node', () => {
+		const modelNode = {
+			nodeType: 'n8n-nodes-eurouter.eUrouterChatModel',
+			nodeTypeVersion: 1,
+			nodeParameters: { model: 'mistral-small' },
+		};
+		const modelNodeConfig: AgentJsonConfig = {
+			...runnableConfig,
+			model: 'community/n8n-nodes-eurouter.eUrouterChatModel/mistral-small',
+			credential: 'eurouter-main',
+			modelNode,
+		};
+
+		function chatModelNodeType(outputs: INodeTypeDescription['outputs'] = ['ai_languageModel']) {
+			return Object.assign(mock<INodeType>(), {
+				description: { outputs, credentials: [{ name: 'eUrouterApi', required: true }] },
+			});
+		}
+
+		it('accepts the credential that the model node declares', async () => {
+			const { service, agentRepository, nodeTypes } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent(modelNodeConfig));
+			nodeTypes.getByNameAndVersion.mockReturnValue(chatModelNodeType());
+
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([{ id: 'eurouter-main', type: 'eUrouterApi' }]),
+			);
+
+			expect(nodeTypes.getByNameAndVersion).toHaveBeenCalledWith(
+				'n8n-nodes-eurouter.eUrouterChatModel',
+				1,
+			);
+			expect(result.issues).toEqual([]);
+		});
+
+		it('flags a credential that the model node does not declare', async () => {
+			const { service, agentRepository, nodeTypes } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent(modelNodeConfig));
+			nodeTypes.getByNameAndVersion.mockReturnValue(chatModelNodeType());
+
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([{ id: 'eurouter-main', type: 'openAiApi' }]),
+			);
+
+			expect(result.issues).toEqual([
+				expect.objectContaining({ code: 'incompatible_credential', path: 'credential' }),
+			]);
+		});
+
+		it.each([
+			[
+				'is not installed',
+				() => {
+					throw new Error('Unrecognized node type');
+				},
+			],
+			['does not supply a language model', () => chatModelNodeType(['main'])],
+			['has no supplyData', () => Object.assign(chatModelNodeType(), { supplyData: undefined })],
+		])('flags a model node that %s', async (_, getNodeType) => {
+			const { service, agentRepository, nodeTypes } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent(modelNodeConfig));
+			nodeTypes.getByNameAndVersion.mockImplementation(getNodeType);
+
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([{ id: 'eurouter-main', type: 'eUrouterApi' }]),
+			);
+
+			expect(result.issues).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ code: 'missing_reference', path: 'modelNode.nodeType' }),
+				]),
+			);
+		});
 	});
 
 	it('accepts Azure OpenAI and AWS Bedrock credentials paired with their own provider models', async () => {

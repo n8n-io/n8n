@@ -1,5 +1,7 @@
 import type * as agents from '@n8n/agents';
 import type { CredentialProvider } from '@n8n/agents';
+import type { OpenAiModel } from '@n8n/ai-utilities';
+import type { NodeEgressFilter } from 'n8n-workflow';
 import {
 	N8N_CHAT_INTEGRATION_TYPE,
 	AI_GATEWAY_MANAGED_TAG,
@@ -59,6 +61,7 @@ import type { N8nMemory } from '../integrations/n8n-memory';
 import { N8nChatIntegration } from '../integrations/platforms/n8n-chat/n8n-chat-integration';
 import type * as IntegrationTools from '../integrations/integration-tools';
 import type * as FromJsonConfig from '../json-config/from-json-config';
+import type { AgentRuntimeInstrumentation } from '../evaluation/agent-evaluation.contracts';
 import type { BuildFromJsonOptions, ToolExecutor } from '../json-config/from-json-config';
 import type { AgentRepository } from '../repositories/agent.repository';
 import type { AgentSecureRuntime } from '../runtime/agent-secure-runtime';
@@ -129,6 +132,27 @@ const customTool: Extract<AgentJsonToolConfig, { type: 'custom' }> = {
 	id: 'custom_tool',
 };
 
+const createOpenAiConfigModel = vi.hoisted(() => vi.fn<typeof agents.createOpenAiConfigModel>());
+vi.mock('@n8n/agents', async (importOriginal) => ({
+	...(await importOriginal<typeof agents>()),
+	createOpenAiConfigModel,
+}));
+
+const suppliedModelConfig = vi.hoisted(
+	(): OpenAiModel => ({
+		type: 'openai',
+		baseUrl: 'https://api.eurouter.ai/api/v1',
+		apiKey: 'vendor-key',
+		model: 'mistral-small',
+		providerTools: [{ type: 'provider', name: 'web_search' }],
+	}),
+);
+const getSuppliedModelOptions = vi.hoisted(() => vi.fn((): unknown => suppliedModelConfig));
+vi.mock('@n8n/ai-utilities', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	getSuppliedModelOptions,
+}));
+
 // Mock buildFromJson so reconstruction doesn't try to actually build an agent;
 // capture the config it receives so tests can assert on which tool refs survived filtering.
 const builtAgent = mock<agents.Agent>();
@@ -163,6 +187,7 @@ function makeService(overrides: {
 	workflowFinderService?: ReturnType<typeof mock<WorkflowFinderService>>;
 	workflowRepository?: ReturnType<typeof mock<WorkflowRepository>>;
 	credentialsService?: ReturnType<typeof mock<CredentialsService>>;
+	ephemeralNodeExecutor?: ReturnType<typeof mock<EphemeralNodeExecutor>>;
 }) {
 	const secureRuntime = mock<AgentSecureRuntime>();
 	secureRuntime.createToolExecutor.mockReturnValue(mock<ToolExecutor>());
@@ -185,7 +210,7 @@ function makeService(overrides: {
 		workflowRepository,
 		mock<N8NCheckpointStorage>(),
 		secureRuntime,
-		mock<EphemeralNodeExecutor>(),
+		overrides.ephemeralNodeExecutor ?? mock<EphemeralNodeExecutor>(),
 		mock<N8nMemory>(),
 		mock<OauthService>(),
 		mock(),
@@ -1530,5 +1555,149 @@ describe('AgentRuntimeReconstructionService — workflows that skills mention', 
 		expect(skillInstructionsPassedToBuildFromJson()).toBe(
 			'Call [Get code](n8n://workflow/wf-mentioned) and reply with the code.',
 		);
+	});
+});
+
+describe('AgentRuntimeReconstructionService — model node', () => {
+	const modelNodeConfig = {
+		model: 'community/n8n-nodes-eurouter.eUrouterChatModel/mistral-small',
+		credential: undefined,
+		modelNode: {
+			nodeType: 'n8n-nodes-eurouter.eUrouterChatModel',
+			nodeTypeVersion: 1,
+			nodeParameters: { model: 'mistral-small' },
+		},
+	};
+	const egressFilter = mock<NodeEgressFilter>();
+	const assertAllowedUrl = vi.fn<(url: string) => void>();
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		assertAllowedUrl.mockReset();
+		createOpenAiConfigModel.mockReset();
+		builtAgent.hasCheckpointStorage.mockReturnValue(true);
+		Container.set(SubAgentRunner, mock<SubAgentRunner>());
+	});
+
+	afterEach(() => {
+		Container.reset();
+	});
+
+	/** An executor that hands the supplied config of the node to the model builder. */
+	function makeModelNodeExecutor() {
+		const ephemeralNodeExecutor = mock<EphemeralNodeExecutor>();
+		ephemeralNodeExecutor.supplyLanguageModel.mockImplementation(
+			async (_, onModel) => await onModel({}, { egressFilter, assertAllowedUrl }),
+		);
+		return ephemeralNodeExecutor;
+	}
+
+	/** Reconstructs the agent and resolves its model node, as the agent build does. */
+	async function resolveModelNode(instrumentation?: AgentRuntimeInstrumentation) {
+		const { service } = makeService({ ephemeralNodeExecutor: makeModelNodeExecutor() });
+
+		await service.reconstructFromAgentEntity(
+			makeAgentEntity([]),
+			mock<CredentialProvider>(),
+			'test',
+			undefined,
+			undefined,
+			instrumentation,
+		);
+		const [, , options] = buildFromJsonMock.mock.calls.at(-1) as [
+			unknown,
+			unknown,
+			BuildFromJsonOptions,
+		];
+		return await options.resolveModelNode?.(modelNodeConfig);
+	}
+
+	it('builds the model with the transport of the node and the model id of the agent', async () => {
+		await resolveModelNode();
+
+		expect(createOpenAiConfigModel).toHaveBeenCalledWith(suppliedModelConfig, egressFilter, {
+			wrapFetch: undefined,
+			id: modelNodeConfig.model,
+			assertAllowedUrl,
+		});
+	});
+
+	it('wraps the transport of the node for a test run and leaves out provider tools that it disables', async () => {
+		const wrapModelFetch = vi.fn((transport: typeof fetch) => transport);
+
+		await resolveModelNode({ wrapModelFetch, disableProviderTools: true });
+
+		expect(createOpenAiConfigModel).toHaveBeenCalledWith(
+			{ ...suppliedModelConfig, providerTools: undefined, additionalParams: {} },
+			egressFilter,
+			{ wrapFetch: wrapModelFetch, id: modelNodeConfig.model, assertAllowedUrl },
+		);
+	});
+
+	it('leaves out the tools that a node adds through additionalParams in a test run', async () => {
+		getSuppliedModelOptions.mockReturnValueOnce({
+			...suppliedModelConfig,
+			additionalParams: { tools: [{ type: 'web_search' }], tool_choice: 'required', top_k: 5 },
+		});
+
+		await resolveModelNode({ disableProviderTools: true });
+
+		expect(createOpenAiConfigModel).toHaveBeenCalledWith(
+			expect.objectContaining({ providerTools: undefined, additionalParams: { top_k: 5 } }),
+			egressFilter,
+			expect.anything(),
+		);
+	});
+
+	it('builds no model from a config whose shape the agent cannot run', async () => {
+		getSuppliedModelOptions.mockReturnValueOnce({ ...suppliedModelConfig, baseUrl: 'not a url' });
+
+		await expect(resolveModelNode()).rejects.toThrow(
+			'does not supply a model that the agent can run',
+		);
+
+		expect(createOpenAiConfigModel).not.toHaveBeenCalled();
+	});
+
+	it('runs a model-based guardrail on the model node, also without a model id', async () => {
+		vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
+		const ephemeralNodeExecutor = makeModelNodeExecutor();
+		const nodeModel: Exclude<Awaited<ReturnType<typeof agents.createOpenAiConfigModel>>, string> = {
+			specificationVersion: 'v4',
+			provider: 'community',
+			modelId: 'n8n-nodes-eurouter.eUrouterChatModel/mistral-small',
+			supportedUrls: {},
+			doGenerate: vi.fn(),
+			doStream: vi.fn(),
+		};
+		createOpenAiConfigModel.mockResolvedValue(nodeModel);
+		const { service } = makeService({ ephemeralNodeExecutor });
+		const entity = makeAgentEntity([]);
+		(entity.agent as ProjectAgent).schema = storedAgentConfig({
+			name: 'Test Agent',
+			model: '',
+			modelNode: modelNodeConfig.modelNode,
+			instructions: 'Be helpful',
+			config: { guardrails: { tools: [{ kind: 'jailbreak', id: 'g1', stage: 'before' }] } },
+		});
+
+		const runtime = await service.reconstructFromAgentEntity(
+			entity,
+			mock<CredentialProvider>(),
+			'test',
+		);
+
+		expect(runtime.guardrailModel).toBe(nodeModel);
+	});
+
+	it('builds no model for a base URL that the credential does not allow', async () => {
+		assertAllowedUrl.mockImplementation(() => {
+			throw new Error('Domain not allowed');
+		});
+
+		await expect(resolveModelNode()).rejects.toThrow('Domain not allowed');
+
+		expect(assertAllowedUrl).toHaveBeenCalledWith(suppliedModelConfig.baseUrl);
+		expect(createOpenAiConfigModel).not.toHaveBeenCalled();
 	});
 });

@@ -886,8 +886,10 @@ function applyDifficultyModelOverride(
 	const providerTools = Object.fromEntries(
 		buildProviderToolsForModel(config, modelConfig.model).map(({ name, args }) => [name, args]),
 	);
+	// The override names a model of its own, so the model node of the parent does not apply.
+	const { modelNode: _, ...withoutModelNode } = config;
 	return {
-		...config,
+		...withoutModelNode,
 		model: modelConfig.model,
 		credential: modelConfig.credential,
 		providerTools,

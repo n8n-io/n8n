@@ -1325,6 +1325,46 @@ describe('SubAgentRunner', () => {
 		expect(options?.guardrails?.onNotice).toBeDefined();
 	});
 
+	it('runs the self-delegation model in place of the model node of the parent', async () => {
+		const parentConfig: RunnableAgentJsonConfig = {
+			...runnableConfig,
+			model: 'community/n8n-nodes-eurouter.eUrouterChatModel/mistral-small',
+			credential: 'node-credential',
+			modelNode: {
+				nodeType: 'n8n-nodes-eurouter.eUrouterChatModel',
+				nodeTypeVersion: 1,
+				nodeParameters: { model: 'mistral-small' },
+			},
+			subAgents: {
+				modelsByDifficulty: {
+					high: { model: 'anthropic/claude-sonnet-5-5', credential: 'high-credential' },
+				},
+			},
+		};
+		sourceResolver.resolveForRuntime.mockResolvedValue({
+			...runtimeSource,
+			source: { sourceId: parentAgentId, config: parentConfig },
+		});
+
+		await runner.run(
+			{ ...spawnRequest, source: { agentId: parentAgentId } },
+			{
+				projectId,
+				parentAgentId,
+				credentialProvider,
+				runType: 'production',
+				selfDelegationDifficulty: 'high',
+			},
+		);
+
+		const [{ config }] = reconstructionService.reconstructFromResolvedSource.mock.calls[0];
+		expect(config).toMatchObject({
+			model: 'anthropic/claude-sonnet-5-5',
+			credential: 'high-credential',
+		});
+		expect(config).not.toHaveProperty('modelNode');
+	});
+
 	it('applies the self-delegation model while preserving the parent draft', async () => {
 		const parentConfig: RunnableAgentJsonConfig = {
 			...runnableConfig,

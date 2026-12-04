@@ -674,7 +674,11 @@ export class EvalAgentExecutionService {
 		world.evidence.current = evidence;
 		const turn = await this.executePreparedRuntime(
 			world.preparation,
-			{ ...world.instrumentation, modelFetch: evidence.recorder.fetch },
+			{
+				...world.instrumentation,
+				modelFetch: evidence.recorder.fetch,
+				wrapModelFetch: evidence.recorder.wrap,
+			},
 			world.seed,
 			evidence,
 			input,
@@ -787,6 +791,7 @@ export class EvalAgentExecutionService {
 		return {
 			...(pinnedClock ? { pinnedClock } : {}),
 			modelFetch: evidence.current.recorder.fetch,
+			wrapModelFetch: evidence.current.recorder.wrap,
 			mcpFetch: () => mcpFetch,
 			onMcpToolCallSettled: ({ serverName, toolName, modelToolName }) => {
 				recordSettledMcpCall(serverName, toolName, modelToolName);

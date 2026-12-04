@@ -16,6 +16,7 @@ import {
 	CredentialProvider,
 	ModelConfig,
 	type Workspace,
+	createOpenAiConfigModel,
 } from '@n8n/agents';
 import {
 	GUARDED_CALL_TIMEOUT_MS,
@@ -26,7 +27,9 @@ import type { HydrationModel } from '../mcp-guard/hydration-llm';
 import { wrapToolForApproval } from '@n8n/agents/tool';
 import { isRecord } from '@n8n/utils/is-record';
 import { actionNeedsApproval } from './integrations/integration-tool-definitions';
+import type { OpenAiModel } from '@n8n/ai-utilities';
 import type { LanguageModel } from 'ai';
+import { z } from 'zod';
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	N8N_CHAT_ACTION_TOOL_NAME,
@@ -59,6 +62,7 @@ import { WorkflowRepository } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { UnexpectedError, UserError } from '@n8n/errors';
 import { nanoid } from 'nanoid';
+import { isNodeParameters, type INodeCredentialsDetails } from 'n8n-workflow';
 
 import { ActiveExecutions } from '@/active-executions';
 import { CredentialsFinderService } from '@n8n/backend-services';
@@ -111,6 +115,8 @@ import {
 	buildProviderToolsForModel,
 	resolveModelConfig,
 	type MemoryFactory,
+	type ModelNodeConfig,
+	type ModelNodeResolver,
 	type ToolResolver,
 } from './json-config/from-json-config';
 import { toAgentDocument } from './json-config/agent-document';
@@ -455,6 +461,31 @@ const MODEL_BASED_KINDS = new Set<AgentToolGuardrailKind>([
 
 function isModelBasedKind(guardrail: AgentToolGuardrailConfig): boolean {
 	return MODEL_BASED_KINDS.has(guardrail.kind);
+}
+
+/** The fields of a config that a model node supplies, which the agent reads to call the model. */
+const SuppliedModelConfigSchema = z.object({
+	baseUrl: z.string().url(),
+	model: z.string().min(1),
+	additionalParams: z.record(z.string(), z.unknown()).optional(),
+	providerTools: z.array(z.object({ name: z.string().min(1) })).optional(),
+});
+
+/** A community package supplies the config, so the agent checks its shape before it calls the model. */
+async function toRunnableModelConfig(response: unknown): Promise<OpenAiModel | undefined> {
+	const { getSuppliedModelOptions, isOpenAiModel } = await import('@n8n/ai-utilities');
+	const supplied = getSuppliedModelOptions(response);
+	const isRunnable =
+		supplied !== undefined &&
+		isOpenAiModel(supplied) &&
+		SuppliedModelConfigSchema.safeParse(supplied).success;
+	return isRunnable ? supplied : undefined;
+}
+
+/** A test run must not call provider tools, also not those that a node adds through `additionalParams`. */
+function withoutProviderTools(config: OpenAiModel): OpenAiModel {
+	const { tools: _tools, tool_choice: _toolChoice, ...params } = config.additionalParams ?? {};
+	return { ...config, providerTools: undefined, additionalParams: params };
 }
 
 /** A `workflow`-kind guardrail needs the callable-workflow machinery on the runtime. */
@@ -1062,7 +1093,12 @@ export class AgentRuntimeReconstructionService {
 			wrapApproval,
 		);
 		const modelFetch = instrumentation?.modelFetch ?? aiProxyFetch;
-		const guardrail = await this.resolveGuardrailModel(config, credentialProvider, modelFetch);
+		const guardrail = await this.resolveGuardrailModel(
+			config,
+			credentialProvider,
+			modelFetch,
+			this.modelNodeResolver(projectId, credentialProvider, instrumentation),
+		);
 		const reconstructed = await buildFromJson(config, toolDescriptors, {
 			wrapApproval: (tool, ref) => wrapApproval(tool, ref.approvalRoute),
 			toolExecutor,
@@ -1077,6 +1113,7 @@ export class AgentRuntimeReconstructionService {
 			buildMcpClient,
 			resolveManagedEmbeddingProviderOptions: async () =>
 				await this.resolveManagedEmbeddingProviderOptions(projectId),
+			resolveModelNode: this.modelNodeResolver(projectId, credentialProvider, instrumentation),
 			onVectorStoreSearch: (runId) =>
 				this.knowledgeUsageTracker.startToolCall(runId, 'vector_store_search'),
 			modelFetch: credentialProvider.createAiGatewayTokenRefreshFetch?.(modelFetch) ?? modelFetch,
@@ -1100,23 +1137,94 @@ export class AgentRuntimeReconstructionService {
 		};
 	}
 
+	private modelNodeResolver(
+		projectId: string,
+		credentialProvider: AgentCredentialProvider,
+		instrumentation?: Pick<AgentRuntimeInstrumentation, 'wrapModelFetch' | 'disableProviderTools'>,
+	): ModelNodeResolver {
+		return async (config) =>
+			await this.resolveModelNode(config, projectId, credentialProvider, instrumentation);
+	}
+
+	/**
+	 * Builds the model that a chat model node supplies, such as a community node.
+	 * The node runs its `supplyData` outside a workflow with the agent's credential.
+	 * The model reports the agent's model id, so cost and context lookups find it.
+	 */
+	private async resolveModelNode(
+		{ modelNode: node, credential: credentialId, model: modelId }: ModelNodeConfig,
+		projectId: string,
+		credentialProvider: AgentCredentialProvider,
+		instrumentation?: Pick<AgentRuntimeInstrumentation, 'wrapModelFetch' | 'disableProviderTools'>,
+	): Promise<LanguageModel> {
+		if (!isNodeParameters(node.nodeParameters)) {
+			throw new UserError(`The parameters of the model node "${node.nodeType}" are not valid`);
+		}
+		const credentials = credentialId
+			? await this.findModelNodeCredential(node.nodeType, credentialId, credentialProvider)
+			: {};
+
+		const request = {
+			projectId,
+			nodeType: node.nodeType,
+			nodeTypeVersion: node.nodeTypeVersion,
+			nodeParameters: node.nodeParameters,
+			credentials,
+		};
+		// Only the config that the node supplies is read, so its resources can close afterwards.
+		return await this.ephemeralNodeExecutor.supplyLanguageModel(
+			request,
+			async (response, { egressFilter, assertAllowedUrl }) => {
+				const supplied = await toRunnableModelConfig(response);
+				if (!supplied) {
+					throw new UserError(
+						`The node "${node.nodeType}" does not supply a model that the agent can run`,
+					);
+				}
+				// The node sends its credential to this URL, so the credential must allow it.
+				assertAllowedUrl(supplied.baseUrl);
+				const config = instrumentation?.disableProviderTools
+					? withoutProviderTools(supplied)
+					: supplied;
+				return await createOpenAiConfigModel(config, egressFilter, {
+					wrapFetch: instrumentation?.wrapModelFetch,
+					id: modelId,
+					// A redirect must stay within the allowed domains too.
+					assertAllowedUrl,
+				});
+			},
+		);
+	}
+
+	private async findModelNodeCredential(
+		nodeType: string,
+		credentialId: string,
+		credentialProvider: AgentCredentialProvider,
+	): Promise<Record<string, INodeCredentialsDetails>> {
+		const credential = (await credentialProvider.list()).find(({ id }) => id === credentialId);
+		if (!credential) {
+			throw new UserError(`The credential of the model node "${nodeType}" is not accessible`);
+		}
+		return { [credential.type]: { id: credential.id, name: credential.name } };
+	}
+
 	private async resolveGuardrailModel(
 		config: AgentJsonConfig,
 		credentialProvider: AgentCredentialProvider,
 		modelFetch: ReturnType<typeof createAiProxyFetch>,
+		resolveModelNode: ModelNodeResolver,
 	): Promise<{ model: LanguageModel; modelId: string } | undefined> {
 		const guardrails = config.config?.guardrails?.tools;
-		if (!guardrails?.some(isModelBasedKind) || config.model.trim() === '') return undefined;
+		// A model node supplies the model, so it does not need a model id.
+		const hasModel = config.modelNode !== undefined || config.model.trim() !== '';
+		const needsGuardModel = hasModel && (guardrails ?? []).some(isModelBasedKind);
+		if (!needsGuardModel) return undefined;
 
 		try {
-			const modelConfig = config.credential
-				? await resolveCredentialAwareModelConfig(
-						config.model,
-						config.credential,
-						credentialProvider,
-						{ responsesApiEnabled: config.config?.responsesApiEnabled },
-					)
-				: config.model;
+			const modelConfig = await resolveModelConfig(config, {
+				credentialProvider,
+				resolveModelNode,
+			});
 			return {
 				model: createModel(
 					modelConfig,
@@ -1202,7 +1310,15 @@ export class AgentRuntimeReconstructionService {
 			guardModel: guardActive
 				? {
 						// The hydration uses the model of the agent under test.
-						resolve: async () => await resolveModelConfig(options.config, credentialProvider),
+						resolve: async () =>
+							await resolveModelConfig(options.config, {
+								credentialProvider,
+								resolveModelNode: this.modelNodeResolver(
+									projectId,
+									credentialProvider,
+									instrumentation,
+								),
+							}),
 						fetch: createAiProxyFetch(this.outboundHttp),
 					}
 				: undefined,
@@ -1291,7 +1407,15 @@ export class AgentRuntimeReconstructionService {
 				proxyFetch: guardActive
 					? withMcpGuard(aiMcpFetch, memoryOwnerAgentId, {
 							// The hydration agent uses the model of the agent under test.
-							resolve: async () => await resolveModelConfig(options.config, credentialProvider),
+							resolve: async () =>
+								await resolveModelConfig(options.config, {
+									credentialProvider,
+									resolveModelNode: this.modelNodeResolver(
+										projectId,
+										credentialProvider,
+										instrumentation,
+									),
+								}),
 							fetch: createAiProxyFetch(this.outboundHttp),
 						})
 					: aiMcpFetch,
