@@ -4,7 +4,7 @@ import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/kno
 import type { AgentFile, KnowledgeFile } from '../../entities';
 import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
 import type { KnowledgeFileRepository } from '../../repositories/knowledge-file.repository';
-import { KnowledgeOwnFileSourceService } from '../own-file-source.service';
+import { KnowledgeOwnFileSourceService, type AgentOwnFile } from '../own-file-source.service';
 import { toAgentFileDto } from '../storage-naming';
 
 const agentId = 'agent-1';
@@ -36,7 +36,7 @@ const collectionFile = {
 	updatedAt: createdAt,
 } as KnowledgeFile;
 
-const collectionFileAsOwnFile = {
+const collectionFileAsOwnFile: AgentOwnFile = {
 	id: 'file-2',
 	agentId,
 	fileName: 'policy.txt',
