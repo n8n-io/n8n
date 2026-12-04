@@ -3682,6 +3682,7 @@
 	"typeAvailabilityPolicies.instancePolicy.projects.dialog.summary.all": "Restricted in all {total} projects.",
 	"typeAvailabilityPolicies.instancePolicy.projects.dialog.summary.none": "Not restricted in any project.",
 	"typeAvailabilityPolicies.instancePolicy.projects.dialog.summary.instance": "Restricted in {total} project by the instance policy. | Restricted in all {total} projects by the instance policy.",
+	"typeAvailabilityPolicies.instancePolicy.projects.dialog.summary.withOthers": "{headline} {others}",
 	"typeAvailabilityPolicies.instancePolicy.projects.dialog.others.allowed": "Allowed in the other one. | Allowed in the other {count}.",
 	"typeAvailabilityPolicies.instancePolicy.projects.dialog.others.noneAllowed": "No project allows it yet.",
 	"typeAvailabilityPolicies.instancePolicy.projects.dialog.search": "Search projects",

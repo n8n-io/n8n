@@ -130,23 +130,26 @@ const summary = computed(() => {
 					interpolate: { count: String(restricted), total: String(total) },
 				});
 
-	if (allowedCount.value > 0) {
-		const others = i18n.baseText(
-			'typeAvailabilityPolicies.instancePolicy.projects.dialog.others.allowed',
-			{
-				adjustToNumber: allowedCount.value,
-				interpolate: { count: String(allowedCount.value) },
-			},
-		);
-		return `${headline} ${others}`;
-	}
-	if (instanceAccess.value === 'delegate') {
-		const others = i18n.baseText(
-			'typeAvailabilityPolicies.instancePolicy.projects.dialog.others.noneAllowed',
-		);
-		return `${headline} ${others}`;
-	}
-	return headline;
+	const others =
+		allowedCount.value > 0
+			? i18n.baseText('typeAvailabilityPolicies.instancePolicy.projects.dialog.others.allowed', {
+					adjustToNumber: allowedCount.value,
+					interpolate: { count: String(allowedCount.value) },
+				})
+			: instanceAccess.value === 'delegate'
+				? i18n.baseText(
+						'typeAvailabilityPolicies.instancePolicy.projects.dialog.others.noneAllowed',
+					)
+				: null;
+	if (others === null) return headline;
+
+	// One string, so a language can order the two sentences, and join them, its own way.
+	return i18n.baseText(
+		'typeAvailabilityPolicies.instancePolicy.projects.dialog.summary.withOthers',
+		{
+			interpolate: { headline, others },
+		},
+	);
 });
 
 // The segment shows the count after the name, in a lighter text. The label, which names the
