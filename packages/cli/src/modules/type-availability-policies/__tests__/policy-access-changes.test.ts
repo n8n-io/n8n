@@ -1,7 +1,13 @@
 import type { TypeAccessChange } from '@n8n/api-types';
 
-import { applyAccessChanges } from '../policy-access-changes';
-import { evaluateRules, nodeTypePackageResolver, type PolicedType } from '../policy-evaluator';
+import { applyAccessChanges, applyProjectAccessChanges } from '../policy-access-changes';
+import {
+	evaluateComposedType,
+	evaluateRules,
+	nodeTypePackageResolver,
+	type PolicedType,
+	type ScopePolicy,
+} from '../policy-evaluator';
 import type { PolicyAction, PolicyRule } from '../policy-rule.types';
 import { lintRulesForShadowing } from '../policy-shadow-lint';
 
@@ -9,13 +15,14 @@ const SLACK = 'n8n-nodes-base.slack';
 const NOTION = 'n8n-nodes-base.notion';
 const GMAIL = 'n8n-nodes-base.gmail';
 const GMAIL_TOOL = 'n8n-nodes-base.gmailTool';
+const GMAIL_HITL_TOOL = 'n8n-nodes-base.gmailHitlTool';
 const CODE = 'n8n-nodes-base.code';
 const COMMUNITY = 'n8n-nodes-community.thing';
 
-/** Stands in for `NodeTypes.resolveBaseName`: `gmailTool` is a generated variant of `gmail`. */
+/** Stands in for `NodeTypes.resolveBaseName`: `gmailTool` and `gmailHitlTool` are variants of `gmail`. */
 const nodePolicedType = (name: string): PolicedType => ({
 	name,
-	baseName: name === GMAIL_TOOL ? GMAIL : name,
+	baseName: name === GMAIL_TOOL || name === GMAIL_HITL_TOOL ? GMAIL : name,
 });
 
 /** `googleOAuth2Api` and `googleSheetsOAuth2Api` are built on `oAuth2Api`. */
@@ -294,5 +301,256 @@ describe('applyAccessChanges', () => {
 			nodePolicedType,
 		).filter((warning) => createdIds.has(warning.ruleId));
 		expect(shadowedCreated).toEqual([]);
+	});
+});
+
+describe('applyProjectAccessChanges', () => {
+	const scopeOf = (rules: PolicyRule[], defaultAction: PolicyAction = 'allow'): ScopePolicy => ({
+		attachments: [{ policyId: 'instance', rules, priority: 0, isFloor: false }],
+		defaultAction,
+	});
+	const projectOf = (rules: PolicyRule[]) => ({ rules, defaultAction: 'allow' as const });
+
+	const composedOf = (
+		instance: ScopePolicy,
+		rules: readonly PolicyRule[],
+		typeName: string,
+		policedType = nodePolicedType,
+		resolvePackage = nodeTypePackageResolver,
+	) =>
+		evaluateComposedType(instance, scopeOf([...rules]), policedType(typeName), resolvePackage)
+			.action;
+
+	const delegateSlack = scopeOf([
+		rule('delegate-slack', 'delegate', { kind: 'name', value: SLACK }),
+	]);
+
+	describe('a delegated type that a name rule and a package rule allow', () => {
+		const before = [
+			rule('allow-slack', 'allow', { kind: 'name', value: SLACK }),
+			rule('allow-base', 'allow', { kind: 'package', value: 'n8n-nodes-base' }),
+		];
+
+		it('deny places a name rule before the package rule', () => {
+			const after = applyProjectAccessChanges(
+				projectOf(before),
+				delegateSlack,
+				[{ type: SLACK, access: 'deny' }],
+				nodeResolvers(),
+			);
+
+			expect(after).toEqual([
+				rule('new-1', 'deny', { kind: 'name', value: SLACK }),
+				rule('allow-base', 'allow', { kind: 'package', value: 'n8n-nodes-base' }),
+			]);
+			expect(composedOf(delegateSlack, after, SLACK)).toBe('deny');
+			expect(composedOf(delegateSlack, after, CODE)).toBe('allow');
+		});
+
+		it('allow removes the name rule, because the package rule allows the type', () => {
+			const after = applyProjectAccessChanges(
+				projectOf(before),
+				delegateSlack,
+				[{ type: SLACK, access: 'allow' }],
+				nodeResolvers(),
+			);
+
+			expect(after.map((r) => r.id)).toEqual(['allow-base']);
+			expect(composedOf(delegateSlack, after, SLACK)).toBe('allow');
+		});
+	});
+
+	it('deny of a delegated type that only the default allows adds no rule', () => {
+		const after = applyProjectAccessChanges(
+			projectOf([rule('allow-slack', 'allow', { kind: 'name', value: SLACK })]),
+			delegateSlack,
+			[{ type: SLACK, access: 'deny' }],
+			nodeResolvers(),
+		);
+
+		expect(after).toEqual([]);
+		expect(composedOf(delegateSlack, after, SLACK)).toBe('deny');
+	});
+
+	it('allow of a delegated type adds an allow rule', () => {
+		const after = applyProjectAccessChanges(
+			projectOf([]),
+			delegateSlack,
+			[{ type: SLACK, access: 'allow' }],
+			nodeResolvers(),
+		);
+
+		expect(after).toEqual([rule('new-1', 'allow', { kind: 'name', value: SLACK })]);
+	});
+
+	it('allow lifts a project package deny with a name rule before it', () => {
+		const before = [rule('deny-base', 'deny', { kind: 'package', value: 'n8n-nodes-base' })];
+		const instance = scopeOf([]);
+
+		const after = applyProjectAccessChanges(
+			projectOf(before),
+			instance,
+			[{ type: SLACK, access: 'allow' }],
+			nodeResolvers(),
+		);
+
+		expect(after.map((r) => r.id)).toEqual(['new-1', 'deny-base']);
+		expect(composedOf(instance, after, SLACK)).toBe('allow');
+		expect(composedOf(instance, after, CODE)).toBe('deny');
+	});
+
+	it('allow under an instance allow removes the project allow rule', () => {
+		const after = applyProjectAccessChanges(
+			projectOf([rule('allow-slack', 'allow', { kind: 'name', value: SLACK })]),
+			scopeOf([]),
+			[{ type: SLACK, access: 'allow' }],
+			nodeResolvers(),
+		);
+
+		expect(after).toEqual([]);
+	});
+
+	it('leaves the rules as they are when the same change runs again', () => {
+		const resolvers = nodeResolvers();
+		const project = projectOf([
+			rule('deny-base', 'deny', { kind: 'package', value: 'n8n-nodes-base' }),
+		]);
+		const changes: TypeAccessChange[] = [{ type: SLACK, access: 'allow' }];
+
+		const once = applyProjectAccessChanges(project, scopeOf([]), changes, resolvers);
+		const twice = applyProjectAccessChanges(projectOf(once), scopeOf([]), changes, resolvers);
+
+		expect(twice).toEqual(once);
+	});
+
+	it('places the requested rule when the instance denies the type', () => {
+		const instance = scopeOf([rule('deny-slack', 'deny', { kind: 'name', value: SLACK })]);
+
+		const after = applyProjectAccessChanges(
+			projectOf([]),
+			instance,
+			[{ type: SLACK, access: 'allow' }],
+			nodeResolvers(),
+		);
+
+		expect(after).toEqual([rule('new-1', 'allow', { kind: 'name', value: SLACK })]);
+		expect(composedOf(instance, after, SLACK)).toBe('deny');
+	});
+
+	describe('generated tool variants', () => {
+		const delegateGmail = scopeOf([
+			rule('delegate-gmail', 'delegate', { kind: 'name', value: GMAIL }),
+		]);
+		const allowGmail = [rule('allow-gmail', 'allow', { kind: 'name', value: GMAIL })];
+
+		it.each([GMAIL_TOOL, GMAIL_HITL_TOOL])(
+			'deny of %s places a variant rule before the base rule that allows it',
+			(variant) => {
+				const after = applyProjectAccessChanges(
+					projectOf(allowGmail),
+					delegateGmail,
+					[{ type: variant, access: 'deny' }],
+					nodeResolvers(),
+				);
+
+				expect(after).toEqual([
+					rule('new-1', 'deny', { kind: 'name', value: variant }),
+					...allowGmail,
+				]);
+				expect(composedOf(delegateGmail, after, variant)).toBe('deny');
+				expect(composedOf(delegateGmail, after, GMAIL)).toBe('allow');
+			},
+		);
+
+		it.each([GMAIL_TOOL, GMAIL_HITL_TOOL])(
+			'allow of %s adds no rule when the base rule allows it',
+			(variant) => {
+				const after = applyProjectAccessChanges(
+					projectOf(allowGmail),
+					delegateGmail,
+					[{ type: variant, access: 'allow' }],
+					nodeResolvers(),
+				);
+
+				expect(after).toEqual(allowGmail);
+			},
+		);
+
+		it.each([
+			[
+				[
+					{ type: GMAIL_TOOL, access: 'allow' },
+					{ type: GMAIL, access: 'deny' },
+				],
+			],
+			[
+				[
+					{ type: GMAIL, access: 'deny' },
+					{ type: GMAIL_TOOL, access: 'allow' },
+				],
+			],
+		] satisfies Array<[TypeAccessChange[]]>)(
+			'decides the variant after its base in either order (%j)',
+			(changes) => {
+				const after = applyProjectAccessChanges(
+					projectOf(allowGmail),
+					delegateGmail,
+					changes,
+					nodeResolvers(),
+				);
+
+				expect(composedOf(delegateGmail, after, GMAIL)).toBe('deny');
+				expect(composedOf(delegateGmail, after, GMAIL_TOOL)).toBe('allow');
+				expect(composedOf(delegateGmail, after, GMAIL_HITL_TOOL)).toBe('deny');
+			},
+		);
+	});
+
+	describe('credential extends rules', () => {
+		const instance = scopeOf([
+			rule('delegate-oauth2', 'delegate', { kind: 'extends', value: 'oAuth2Api' }),
+		]);
+		const before = [rule('allow-google', 'allow', { kind: 'extends', value: 'googleOAuth2Api' })];
+		const credentialComposed = (rules: readonly PolicyRule[], name: string) =>
+			composedOf(instance, rules, name, credentialPolicedType, credentialPackageResolver);
+
+		it('allow adds no rule when an extends rule of the project allows the type', () => {
+			const after = applyProjectAccessChanges(
+				projectOf(before),
+				instance,
+				[{ type: 'googleSheetsOAuth2Api', access: 'allow' }],
+				credentialResolvers(),
+			);
+
+			expect(after).toEqual(before);
+		});
+
+		it('allow adds a name rule for a type that the extends rule does not cover', () => {
+			const after = applyProjectAccessChanges(
+				projectOf(before),
+				instance,
+				[{ type: 'oAuth2Api', access: 'allow' }],
+				credentialResolvers(),
+			);
+
+			expect(after).toEqual([
+				...before,
+				rule('new-1', 'allow', { kind: 'name', value: 'oAuth2Api' }),
+			]);
+			expect(credentialComposed(after, 'oAuth2Api')).toBe('allow');
+		});
+
+		it('deny places a name rule before the extends rule and keeps the siblings allowed', () => {
+			const after = applyProjectAccessChanges(
+				projectOf(before),
+				instance,
+				[{ type: 'googleSheetsOAuth2Api', access: 'deny' }],
+				credentialResolvers(),
+			);
+
+			expect(after.map((r) => r.id)).toEqual(['new-1', 'allow-google']);
+			expect(credentialComposed(after, 'googleSheetsOAuth2Api')).toBe('deny');
+			expect(credentialComposed(after, 'googleOAuth2Api')).toBe('allow');
+		});
 	});
 });
