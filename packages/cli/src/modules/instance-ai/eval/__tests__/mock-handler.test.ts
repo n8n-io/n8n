@@ -1475,6 +1475,21 @@ describe('date-filter validation helpers', () => {
 			const body = { since: '2019-01-01T00:00:00.000Z' };
 			expect(extractDateFilterConstraints(body)).toHaveLength(0);
 		});
+
+		it('reads the present from a pinned clock when one is given', () => {
+			const pinned = new Date('2019-01-15T00:00:00.000Z');
+			const body = { since: '2019-01-01T00:00:00.000Z' };
+
+			const constraints = extractDateFilterConstraints(body, undefined, pinned);
+
+			expect(constraints.map((c) => c.label)).toEqual(['since']);
+		});
+
+		it('ignores dates far from a pinned clock, even near the real one', () => {
+			const pinned = new Date('2019-01-15T00:00:00.000Z');
+
+			expect(extractDateFilterConstraints({ since: iso(-14) }, undefined, pinned)).toHaveLength(0);
+		});
 	});
 
 	describe('findDateFilterViolations', () => {
