@@ -44,7 +44,6 @@ import {
 
 /** What a model built from a chat model node must respect when it sends a request. */
 export type ModelEndpointChecks = {
-	/** The egress filter of the node's context. */
 	egressFilter: NodeEgressFilter;
 	/** Throws when the allowed domains of the node's credential exclude the URL. */
 	assertAllowedUrl: (url: string) => void;
@@ -461,7 +460,7 @@ export class EphemeralNodeExecutor {
 			try {
 				await closeFunction();
 			} catch (error) {
-				this.logger.warn(`Error closing ${resource} resource`, { error });
+				this.logger.warn('Error closing a resource', { resource, error });
 			}
 		}
 	}
