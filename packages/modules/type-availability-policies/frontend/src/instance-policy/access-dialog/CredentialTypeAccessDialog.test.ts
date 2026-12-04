@@ -11,12 +11,17 @@ import type { INodeTypeDescription } from 'n8n-workflow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CredentialTypeAccessDialog from './CredentialTypeAccessDialog.vue';
+import TypeAccessDialog from './TypeAccessDialog.vue';
 import { useInstancePolicyStore } from '../instance-policy.store';
+import { useRestrictReviewStore } from '../../policy-access/restrict-review/restrict-review.store';
+import { useInstanceTypeAccessScope } from '../useInstanceTypeAccessScope';
 
 const mocks = vi.hoisted(() => ({
 	fetchInstancePolicy: vi.fn(),
 	fetchInstanceAccess: vi.fn(),
-	saveInstancePolicy: vi.fn(),
+	setInstanceTypeAccess: vi.fn(),
+	fetchNodeTypeUsage: vi.fn(),
+	fetchCredentialTypeUsage: vi.fn(),
 }));
 
 const toast = vi.hoisted(() => ({ showError: vi.fn(), showMessage: vi.fn() }));
@@ -112,6 +117,11 @@ const renderDialog = createComponentRenderer(CredentialTypeAccessDialog, {
 	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
 });
 
+// The access dialog of a policy page makes the scope when it opens, so a test of that opening renders it.
+const renderPageDialog = createComponentRenderer(TypeAccessDialog, {
+	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
+});
+
 const BOTH_SCOPES: Scope[] = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'];
 
 async function setup(name: string, scopes: Scope[] = BOTH_SCOPES) {
@@ -121,11 +131,19 @@ async function setup(name: string, scopes: Scope[] = BOTH_SCOPES) {
 	await useInstancePolicyStore().load(
 		scopes.includes('nodeTypePolicy:manage') ? ['node', 'credential'] : ['credential'],
 	);
-	const rendered = renderDialog({ pinia, props: { credentialType: name, open: true } });
+	const rendered = renderDialog({
+		pinia,
+		props: { credentialType: name, scope: useInstanceTypeAccessScope(), open: true },
+	});
 	// Lets the dialog finish loading the node and credential types.
 	await new Promise((resolve) => setTimeout(resolve));
 	return rendered;
 }
+
+const usageIn = (section: HTMLElement) =>
+	within(section)
+		.queryAllByTestId('type-access-item-usage')
+		.map((line) => line.textContent?.trim());
 
 const selectsIn = (section: HTMLElement) => within(section).getAllByTestId('type-access-select');
 
@@ -141,13 +159,19 @@ describe('CredentialTypeAccessDialog', () => {
 		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
 			access(kind === 'node' ? NODE_ACCESS : CREDENTIAL_ACCESS),
 		);
-		mocks.saveInstancePolicy.mockImplementation(async (_context, _kind, policy) => ({
+		mocks.setInstanceTypeAccess.mockImplementation(async () => ({
 			scopeId: null,
-			rules: policy.rules,
-			defaultAction: policy.defaultAction,
+			rules: [],
+			defaultAction: 'allow',
 			version: 2,
 			warnings: [],
 		}));
+		mocks.fetchNodeTypeUsage.mockResolvedValue({
+			'n8n-nodes-base.airtable': { uses: 1, workflows: 1, activeWorkflows: 1, projects: 1 },
+		});
+		mocks.fetchCredentialTypeUsage.mockResolvedValue({
+			airtableTokenApi: { uses: 3, workflows: 2, activeWorkflows: 0, projects: 1 },
+		});
 		componentRegistry.register('node-type-icon', {
 			props: ['nodeType', 'size'],
 			template: '<span data-test-id="node-icon" :data-type="nodeType?.name" />',
@@ -159,6 +183,7 @@ describe('CredentialTypeAccessDialog', () => {
 		capabilityRegistry.provide(capabilities.typeDescriptions, {
 			load: vi.fn(async () => {}),
 			nodeTypes: () => NODE_TYPES,
+			toolNodeTypes: async () => [],
 			credentialTypeDisplayName: (name: string) => CREDENTIAL_NAMES[name],
 		});
 	});
@@ -181,6 +206,33 @@ describe('CredentialTypeAccessDialog', () => {
 			'data-value',
 			'allow',
 		);
+	});
+
+	it('shows the usage of the credential type and of each related type', async () => {
+		const { getByTestId } = await setup('airtableApi');
+
+		expect(usageIn(getByTestId('credential-type-access-credential'))).toEqual([
+			'Not used in any workflow',
+		]);
+		expect(usageIn(getByTestId('credential-type-access-related-node'))).toEqual([
+			'Used 1 time across 1 workflow · 1 active',
+			'Not used in any workflow',
+		]);
+		expect(usageIn(getByTestId('credential-type-access-related-credential'))).toEqual([
+			'Not used in any workflow',
+			'Used 3 times across 2 workflows · 0 active',
+		]);
+	});
+
+	it('shows no usage of node types to a user who cannot manage them', async () => {
+		const { getByTestId } = await setup('airtableApi', ['credentialTypePolicy:manage']);
+
+		expect(usageIn(getByTestId('credential-type-access-related-credential'))).toEqual([
+			'Not used in any workflow',
+			'Used 3 times across 2 workflows · 0 active',
+		]);
+		expect(usageIn(getByTestId('credential-type-access-related-node'))).toEqual([]);
+		expect(mocks.fetchNodeTypeUsage).not.toHaveBeenCalled();
 	});
 
 	it('lists the related node types and credential types with their access', async () => {
@@ -243,28 +295,65 @@ describe('CredentialTypeAccessDialog', () => {
 	});
 
 	it('saves only the changed related node type, not the credential type', async () => {
+		mocks.fetchNodeTypeUsage.mockResolvedValue({});
+		mocks.fetchCredentialTypeUsage.mockResolvedValue({});
 		const { getByTestId } = await setup('airtableApi');
 
 		await fireEvent.click(selectsIn(getByTestId('credential-type-access-related-node'))[0]);
 
-		await waitFor(() => expect(mocks.saveInstancePolicy).toHaveBeenCalledTimes(1));
-		expect(mocks.saveInstancePolicy).toHaveBeenCalledWith(expect.anything(), 'node', {
-			rules: [
-				{
-					id: expect.any(String),
-					action: 'deny',
-					selector: { kind: 'name', value: 'n8n-nodes-base.airtable' },
-				},
-			],
-			defaultAction: 'allow',
+		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1));
+		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
+			changes: [{ type: 'n8n-nodes-base.airtable', access: 'deny' }],
 			version: 1,
 		});
 		// Lets the save and its access read end, so that a later save of the credential type would show.
 		await new Promise((resolve) => setTimeout(resolve));
-		expect(mocks.saveInstancePolicy).toHaveBeenCalledTimes(1);
+		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1);
 		expect(
 			within(getByTestId('credential-type-access-credential')).getByTestId('type-access-select'),
 		).toHaveAttribute('data-value', 'allow');
+	});
+
+	it('asks before it restricts a related node type in use, and keeps Allowed when the admin cancels', async () => {
+		const { getByTestId } = await setup('airtableApi');
+		const review = useRestrictReviewStore();
+		const airtableSelect = () => selectsIn(getByTestId('credential-type-access-related-node'))[0];
+
+		await fireEvent.click(airtableSelect());
+
+		await waitFor(() =>
+			expect(review.request).toEqual({
+				kind: 'node',
+				name: 'n8n-nodes-base.airtable',
+				label: 'Airtable',
+				usage: { uses: 1, workflows: 1, activeWorkflows: 1, projects: 1 },
+			}),
+		);
+		expect(airtableSelect()).toHaveAttribute('data-value', 'allow');
+
+		review.resolve(false);
+		await waitFor(() => expect(review.request).toBeNull());
+		expect(airtableSelect()).toHaveAttribute('data-value', 'allow');
+		expect(mocks.setInstanceTypeAccess).not.toHaveBeenCalled();
+	});
+
+	it('restricts the credential type in use when the admin confirms', async () => {
+		const { getByTestId } = await setup('airtableTokenApi');
+		const review = useRestrictReviewStore();
+
+		await fireEvent.click(
+			within(getByTestId('credential-type-access-credential')).getByTestId('type-access-select'),
+		);
+		await waitFor(() =>
+			expect(review.request).toMatchObject({ kind: 'credential', name: 'airtableTokenApi' }),
+		);
+		review.resolve(true);
+
+		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1));
+		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'credential', {
+			changes: [{ type: 'airtableTokenApi', access: 'deny' }],
+			version: 1,
+		});
 	});
 
 	it('shows node types without access for a user who cannot manage them', async () => {
@@ -278,13 +367,13 @@ describe('CredentialTypeAccessDialog', () => {
 
 	it('shows the chosen access while the save runs, then an error and the saved access when it fails', async () => {
 		const save = createDeferredPromise<unknown>();
-		mocks.saveInstancePolicy.mockReturnValueOnce(save.promise);
+		mocks.setInstanceTypeAccess.mockReturnValueOnce(save.promise);
 		const { getByTestId } = await setup('airtableApi');
 		const credentialSelect = () =>
 			within(getByTestId('credential-type-access-credential')).getByTestId('type-access-select');
 
 		await fireEvent.click(credentialSelect());
-		await waitFor(() => expect(mocks.saveInstancePolicy).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1));
 
 		expect(credentialSelect()).toHaveAttribute('data-value', 'deny');
 		expect(useInstancePolicyStore().typeAccess.credential?.types.get('airtableApi')?.access).toBe(
@@ -300,7 +389,10 @@ describe('CredentialTypeAccessDialog', () => {
 	});
 
 	it('shows an error and the saved access again when the save of a related node fails', async () => {
-		mocks.saveInstancePolicy.mockRejectedValue(new Error('offline'));
+		// No workflow uses a type, so a change applies with no review.
+		mocks.fetchNodeTypeUsage.mockResolvedValue({});
+		mocks.fetchCredentialTypeUsage.mockResolvedValue({});
+		mocks.setInstanceTypeAccess.mockRejectedValue(new Error('offline'));
 		const { getByTestId } = await setup('airtableApi');
 		const airtableSelect = () => selectsIn(getByTestId('credential-type-access-related-node'))[0];
 
@@ -312,7 +404,7 @@ describe('CredentialTypeAccessDialog', () => {
 		await waitFor(() => expect(airtableSelect()).toHaveAttribute('data-value', 'allow'));
 	});
 
-	it('shows no access, not the access before the save, when the read after a save fails', async () => {
+	it('keeps the saved access, not the access before the save, when the read after a save fails', async () => {
 		const { getByTestId } = await setup('airtableApi');
 		mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
 		const credentialSelect = () =>
@@ -326,13 +418,13 @@ describe('CredentialTypeAccessDialog', () => {
 				'Could not load the access of the types',
 			),
 		);
-		expect(credentialSelect()).not.toHaveAttribute('data-value');
+		expect(credentialSelect()).toHaveAttribute('data-value', 'deny');
 	});
 
 	it('keeps showing a later choice when the save of an earlier choice ends', async () => {
 		const firstSave = createDeferredPromise<unknown>();
 		const secondSave = createDeferredPromise<unknown>();
-		mocks.saveInstancePolicy
+		mocks.setInstanceTypeAccess
 			.mockReturnValueOnce(firstSave.promise)
 			.mockReturnValueOnce(secondSave.promise);
 		const { getByTestId } = await setup('airtableApi');
@@ -347,6 +439,7 @@ describe('CredentialTypeAccessDialog', () => {
 
 		// Restricts the type, then allows it again while the first save runs.
 		await fireEvent.click(credentialSelect());
+		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1));
 		await fireEvent.click(credentialSelect());
 		firstSave.resolve({
 			scopeId: null,
@@ -355,7 +448,7 @@ describe('CredentialTypeAccessDialog', () => {
 			version: 2,
 			warnings: [],
 		});
-		await waitFor(() => expect(mocks.saveInstancePolicy).toHaveBeenCalledTimes(2));
+		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(2));
 		await waitFor(() =>
 			expect(useInstancePolicyStore().typeAccess.credential?.types.get('airtableApi')?.access).toBe(
 				'deny',
@@ -423,6 +516,7 @@ describe('CredentialTypeAccessDialog', () => {
 		capabilityRegistry.provide(capabilities.typeDescriptions, {
 			load: vi.fn(async () => await Promise.reject(new Error('offline'))),
 			nodeTypes: () => [],
+			toolNodeTypes: async () => [],
 			credentialTypeDisplayName: () => undefined,
 		});
 		const { getByTestId, queryByTestId, queryByText } = await setup('airtableApi');
@@ -434,8 +528,16 @@ describe('CredentialTypeAccessDialog', () => {
 	});
 
 	it('reads the access again when it opens after an earlier read failed', async () => {
+		const pinia = createTestingPinia({ stubActions: false });
+		useSettingsStore().isModuleActive = vi.fn(() => true);
+		useRBACStore().setGlobalScopes(['credentialTypePolicy:manage']);
 		mocks.fetchInstanceAccess.mockRejectedValueOnce(new Error('offline'));
-		const { getByTestId } = await setup('airtableApi', ['credentialTypePolicy:manage']);
+		await useInstancePolicyStore().load(['credential']);
+
+		const { getByTestId } = renderPageDialog({
+			pinia,
+			props: { kind: 'credential', name: 'airtableApi', open: true },
+		});
 
 		await waitFor(() =>
 			expect(

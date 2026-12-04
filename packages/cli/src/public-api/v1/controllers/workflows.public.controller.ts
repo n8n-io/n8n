@@ -31,7 +31,6 @@ import {
 	workflowVersionIdParamSchema,
 } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
-import { GlobalConfig } from '@n8n/config';
 import type {
 	AuthenticatedRequest,
 	Folder,
@@ -96,9 +95,9 @@ const OLD_VERSION_PATH_DEPRECATED_SINCE = new Date('2026-08-26T00:00:00Z');
 const UPDATE_CONFLICT_DESCRIPTION =
 	'Conflict, e.g. re-publication blocked by an open workflow review (then `reason` and ' +
 	'`workflowReviewRequestId` are present), re-publication of a version without an approved ' +
-	'review when the instance requires one (then `reason` is `review_required` and `versionId` ' +
-	'names the draft), or a webhook path conflict. A blocked re-publication still saves the ' +
-	'update as a draft. To save without publishing, set `publishIfActive=false`.';
+	'review when the instance or the project requires one (then `reason` is `review_required` ' +
+	'and `versionId` names the draft), or a webhook path conflict. A blocked re-publication ' +
+	'still saves the update as a draft. To save without publishing, set `publishIfActive=false`.';
 
 const UPDATE_PUBLISH_FORBIDDEN_DESCRIPTION =
 	'The update would re-publish the workflow, but the API key lacks `workflow:activate` or the ' +
@@ -108,8 +107,8 @@ const UPDATE_PUBLISH_FORBIDDEN_DESCRIPTION =
 const PUBLISH_CONFLICT_DESCRIPTION =
 	'Conflict, e.g. publication blocked by an open workflow review (then `reason` and ' +
 	'`workflowReviewRequestId` are present), publication of a version without an approved ' +
-	'review when the instance requires one (then `reason` is `review_required` and `versionId` ' +
-	'is present), or a webhook path conflict.';
+	'review when the instance or the project requires one (then `reason` is `review_required` ' +
+	'and `versionId` is present), or a webhook path conflict.';
 
 function toPublicJson(value: unknown): Record<string, unknown> | null {
 	return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -233,22 +232,11 @@ export class WorkflowsPublicController {
 		private readonly workflowService: WorkflowService,
 		private readonly enterpriseWorkflowService: EnterpriseWorkflowService,
 		private readonly eventService: EventService,
-		private readonly globalConfig: GlobalConfig,
 		private readonly tagService: TagService,
 		private readonly redactionEnforcementService: RedactionEnforcementService,
 		private readonly workflowDependencyQueryService: WorkflowDependencyQueryService,
 		private readonly workflowExecutionService: WorkflowExecutionService,
 	) {}
-
-	private get workflowTagsEnabled(): boolean {
-		return !this.globalConfig.tags.disabled;
-	}
-
-	private assertWorkflowTagsEnabled() {
-		if (!this.workflowTagsEnabled) {
-			throw new BadRequestError('Workflow Tags Disabled');
-		}
-	}
 
 	@Get('/')
 	@ApiKeyScope('workflow:list')
@@ -282,13 +270,14 @@ export class WorkflowsPublicController {
 				filters: {
 					name: query.name,
 					active: query.active,
+					isArchived: query.isArchived,
 					tagNames: query.tags ? parseTagNames(query.tags) : undefined,
 					projectId: query.projectId,
 				},
 				offset,
 				limit,
 				includePinnedData: !query.excludePinnedData,
-				includeTags: this.workflowTagsEnabled,
+				includeTags: true,
 				includeActiveVersion: true,
 				includeParentFolder: query.includeParentFolder,
 			},
@@ -389,7 +378,7 @@ export class WorkflowsPublicController {
 			req.user,
 			['workflow:read'],
 			{
-				includeTags: this.workflowTagsEnabled,
+				includeTags: true,
 				includeActiveVersion: true,
 				includeParentFolder: true,
 			},
@@ -865,8 +854,6 @@ export class WorkflowsPublicController {
 		_res: Response,
 		@Param('workflowId', workflowIdParamSchema) workflowId: string,
 	): Promise<WorkflowTagsPublicDto> {
-		this.assertWorkflowTagsEnabled();
-
 		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, req.user, [
 			'workflow:read',
 		]);
@@ -894,8 +881,6 @@ export class WorkflowsPublicController {
 		@Param('workflowId', workflowIdParamSchema) workflowId: string,
 		@Body body: TagIdsPublicDto,
 	): Promise<WorkflowTagsPublicDto> {
-		this.assertWorkflowTagsEnabled();
-
 		const tagIds = body.map((tag) => tag.id);
 		const tags = await this.workflowService.updateWorkflowTags(req.user, workflowId, tagIds);
 
@@ -993,6 +978,7 @@ export class WorkflowsPublicController {
 			payload: runPayload,
 			user: req.user,
 			waitForWebhook: false,
+			telemetryMetadata: { origin: { caller: 'public_api' } },
 		});
 
 		// `waitForWebhook: false` makes the service throw instead of waiting, so this cannot happen.

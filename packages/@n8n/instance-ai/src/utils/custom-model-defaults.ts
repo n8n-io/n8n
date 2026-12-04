@@ -49,6 +49,17 @@ const CUSTOM_MODEL_DEFAULTS = [
 	},
 ] satisfies CustomModelDefaultEntry[];
 
+function findCustomModelDefaults(modelId: string): CustomModelDefaultEntry | undefined {
+	return CUSTOM_MODEL_DEFAULTS.find((entry) =>
+		modelId.toLowerCase().includes(entry.match.toLowerCase()),
+	);
+}
+
+/** Whether the known-model map has defaults for this model id. Env overrides do not count. */
+export function hasCustomModelDefaults(modelId: string): boolean {
+	return findCustomModelDefaults(modelId) !== undefined;
+}
+
 export function parseReasoningEffort(
 	value: string | undefined,
 ): CustomModelReasoningEffort | undefined {
@@ -56,6 +67,11 @@ export function parseReasoningEffort(
 	if (!trimmed) return undefined;
 	const parsed = customModelReasoningEffortSchema.safeParse(trimmed);
 	return parsed.success ? parsed.data : undefined;
+}
+
+/** `N8N_INSTANCE_AI_REPLAY_REASONING`: only `conversation` changes the default. */
+export function parseReplayReasoning(value: string | undefined): 'conversation' | undefined {
+	return value?.trim().toLowerCase() === 'conversation' ? 'conversation' : undefined;
 }
 
 export function parseSupportsStructuredOutputs(value: string | undefined): boolean | undefined {
@@ -76,9 +92,7 @@ export function resolveCustomModelExperimentDefaults(
 	modelId: string,
 	overrides: CustomModelExperimentDefaults = {},
 ): CustomModelExperimentDefaults {
-	const matched = CUSTOM_MODEL_DEFAULTS.find((entry) =>
-		modelId.toLowerCase().includes(entry.match.toLowerCase()),
-	);
+	const matched = findCustomModelDefaults(modelId);
 
 	const reasoningEffort = overrides.reasoningEffort ?? matched?.reasoningEffort;
 	const supportsStructuredOutputs =

@@ -6,6 +6,11 @@ import { ref } from 'vue';
 
 import { TIME } from '@/app/constants/durations';
 
+const { showLabel = true } = defineProps<{
+	/** Off shows only the wave, for a surface that must not show text. */
+	showLabel?: boolean;
+}>();
+
 const i18n = useI18n();
 
 const lobes = [
@@ -56,8 +61,9 @@ useIntervalFn(() => {
 </script>
 
 <template>
-	<div :class="$style.wave">
+	<div :class="[$style.wave, { [$style.bare]: !showLabel }]">
 		<div
+			v-if="showLabel"
 			:class="$style.buildingIndicator"
 			role="status"
 			aria-live="polite"
@@ -117,10 +123,15 @@ useIntervalFn(() => {
 	inset-inline: 0;
 	z-index: 10;
 	isolation: isolate;
-	border-bottom: 1px solid var(--n8n-wave--border);
+	border-bottom: var(--n8n-wave--border) solid var(--border-color);
 	pointer-events: none;
 	@include motion.fade-in-up;
 	animation-fill-mode: backwards;
+}
+
+// The label sets the height of the wave. Without it, the wave keeps the same height.
+.bare {
+	height: var(--height--xl);
 }
 
 :global(.agent-building-indicator-leave-active) {

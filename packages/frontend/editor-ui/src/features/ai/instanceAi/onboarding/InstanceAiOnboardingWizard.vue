@@ -19,12 +19,11 @@ import {
 	N8nInput,
 	N8nInputLabel,
 	N8nLink,
-	N8nOption,
 	N8nRadioGroup,
 	N8nRadioGroupItem,
-	N8nSelect,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { TIME } from '@/app/constants/durations';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';

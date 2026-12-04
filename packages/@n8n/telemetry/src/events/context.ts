@@ -7,7 +7,7 @@ import {
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
-import { assistantSurfaceSchema } from '../schemas';
+import { assistantRuntimeSchema, assistantSurfaceSchema } from '../schemas';
 
 /** The scope decides who edits a preference and who receives it. */
 const scopeType = z
@@ -49,6 +49,13 @@ const skillScope = z
 
 const skillId = z.string().describe('The skill. Its name and text are never reported');
 
+const workflowMentionCount = z
+	.number()
+	.optional()
+	.describe(
+		'Workflows that the skill mentions as `n8n://workflow/` links, in SKILL.md and in its reference files. Each workflow counts once',
+	);
+
 const skillProjectId = z
 	.string()
 	.optional()
@@ -59,16 +66,16 @@ const skillProjectId = z
  * package import reports no skill telemetry.
  */
 const skillSource = z
-	.enum(['ui', 'agent', 'mcp', 'assistant', 'github'])
+	.enum(['ui', 'agent', 'mcp', 'assistant', 'github', 'api'])
 	.describe(
-		'`ui` is the Skills settings page. `agent` is the agent builder: a person in its skill modal, or n8n Assistant when it builds the agent. `mcp` is an MCP client. `assistant` is n8n Assistant outside the agent builder. `github` is Skill Sync from a GitHub source',
+		'`ui` is the Skills settings page. `agent` is the agent builder: a person in its skill modal, or n8n Assistant when it builds the agent. `mcp` is an MCP client. `assistant` is n8n Assistant outside the agent builder. `github` is Skill Sync from a GitHub source. `api` is the public API',
 	);
 
 /** Whether a person or an assistant wrote the text. */
 const skillMethod = z
-	.enum(['manual', 'upload', 'ai', 'sync'])
+	.enum(['manual', 'upload', 'ai', 'sync', 'api'])
 	.describe(
-		'`manual` is text typed in the skill modal. `upload` is a SKILL.md file or folder parsed in the browser. `ai` is text that n8n Assistant or an MCP client wrote. `sync` is a skill that Skill Sync imported from a source. Count only `manual` and `upload` for the skills people write by hand',
+		'`manual` is text typed in the skill modal. `upload` is a SKILL.md file or folder parsed in the browser. `ai` is text that n8n Assistant or an MCP client wrote. `sync` is a skill that Skill Sync imported from a source. `api` is text sent through the public API, whose author is unknown. Count only `manual` and `upload` for the skills people write by hand',
 	);
 
 /** The type of a Skill Sync source. */
@@ -269,6 +276,8 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 				.number()
 				.optional()
 				.describe('Input tokens of the turn, so the cost with and without the block is comparable'),
+			// Optional so the events of the current runtime stay as they are.
+			runtime: assistantRuntimeSchema.optional(),
 		}),
 	},
 
@@ -462,7 +471,7 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 	USER_CREATED_SKILL: {
 		name: 'User created skill',
 		description:
-			'A skill was created from the settings page, the agent builder, n8n Assistant or an MCP client. Fires once the create commits. A copy that the server makes on its own, such as the data migration or an agent duplicate, reports nothing.',
+			'A skill was created from the settings page, the agent builder, n8n Assistant, an MCP client or the public API. Fires once the create commits. A copy that the server makes on its own, such as the data migration or an agent duplicate, reports nothing. `workflow_mention_count` is present only when the workflows in skills flag is on.',
 		properties: z.object({
 			user_id: userId,
 			skill_id: skillId,
@@ -471,12 +480,13 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 			source: skillSource,
 			method: skillMethod,
 			...skillOrigin,
+			workflow_mention_count: workflowMentionCount,
 		}),
 	},
 	USER_UPDATED_SKILL: {
 		name: 'User updated skill',
 		description:
-			'A save stored a new version of a skill. A save with unchanged content stores no version and reports nothing, also when it moves the skill. Reports the scope after the save.',
+			'A save stored a new version of a skill. A save with unchanged content stores no version and reports nothing, also when it moves the skill. Reports the scope after the save. The workflow mention properties are present only when the workflows in skills flag is on.',
 		properties: z.object({
 			user_id: userId,
 			skill_id: skillId,
@@ -485,6 +495,29 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 			source: skillSource,
 			version: z.number().describe('The number of the version this save stored'),
 			scope_changed: z.boolean().describe('Whether the same save moved the skill to another scope'),
+			workflow_mention_count: workflowMentionCount,
+			workflow_mentions_added: z
+				.number()
+				.optional()
+				.describe('Workflows that this version mentions and the previous version did not'),
+			workflow_mentions_removed: z
+				.number()
+				.optional()
+				.describe('Workflows that the previous version mentioned and this version does not'),
+		}),
+	},
+	USER_ADDED_SKILL_WORKFLOW_MENTION: {
+		name: 'User added skill workflow mention',
+		description:
+			'A user picked a workflow in the skill editor, which adds a workflow mention to the skill text. Fires when the mention is inserted, before the save, so a mention that the user deletes or does not save still counts. Fires only when the workflows in skills flag is on.',
+		properties: z.object({
+			source: z
+				.enum(['typed', 'button'])
+				.describe(
+					'`typed` is the picker that an at sign opens. `button` is the + button of the Workflows section',
+				),
+			scope: skillScope,
+			project_id: skillProjectId,
 		}),
 	},
 	USER_VIEWED_RECOMMENDED_SKILLS: {
@@ -559,6 +592,7 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 			'A user connected a source, such as a GitHub repository, to sync skills into one scope. Fires once per connect request, also when it fails, with the reason code. Also fires as a failure when reading the link for the picker fails or finds the source already connected (`duplicate_result: blocked`). The skills it imported are reported by `User imported skills from source`.',
 		properties: z.object({
 			user_id: userId,
+			surface: z.enum(['assistant', 'mcp']).optional().describe('Absent for the Skills UI'),
 			provider: skillSourceProvider,
 			access: skillSourceAccess,
 			scope_type: skillSourceScopeType,
@@ -574,9 +608,10 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 	USER_IMPORTED_SKILLS_FROM_SOURCE: {
 		name: 'User imported skills from source',
 		description:
-			'A user imported skills from a source. Fires once the import commits, also when it imported nothing, with the reason code. Counts and file extensions only, never names, paths or content.',
+			'A user imported skills from a source. Fires once the import commits, also when it imported nothing, with the reason code. Counts and file extensions only, never names, paths or content. Rows before CONTEXT-481 counted every file outside `references/*.md` in `skipped_files` and `skipped_script_files`. Later rows count only a file with a path that n8n cannot store, a file over the size limit of one file, and a file over the limits of one skill, so both numbers fall to almost 0. Do not compare them across that change.',
 		properties: z.object({
 			user_id: userId,
+			surface: z.enum(['assistant', 'mcp']).optional().describe('Absent for the Skills UI'),
 			provider: skillSourceProvider,
 			access: skillSourceAccess,
 			scope_type: skillSourceScopeType,
@@ -596,7 +631,11 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 				.describe(
 					'Imported skills that the security check flagged for review, after "I reviewed the warnings"',
 				),
-			skipped_files: z.number().describe('Files of the imported skills that the import left out'),
+			skipped_files: z
+				.number()
+				.describe(
+					'Files of the imported skills that the import left out. See the event description for the change of meaning with CONTEXT-481',
+				),
 			skipped_file_extensions: z
 				.record(z.string(), z.number())
 				.describe(
@@ -614,7 +653,7 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 	SKILL_SOURCE_CHECK_FLAGGED_SKILL: {
 		name: 'Skill source check flagged skill',
 		description:
-			'The security check of Skill Sync gave a skill from a source a verdict other than pass. At import it fires when the picker reads the link, once for each flagged skill, so a second read of the same link fires again. A check that finds a new skill in a connected source fires it once for each new content of that skill. Counts rule codes only, never names, files or content.',
+			'The security check of Skill Sync gave a skill from a source a verdict other than pass. At import it fires when the picker reads the link, once for each flagged skill, so a second read of the same link fires again. A check that finds a new skill in a connected source fires it once for each new content of that skill. Counts rule codes only, never names, files or content. Rows before CONTEXT-481 reported a script as `file_skipped`, because the import left it out. Later rows report a kept script as `script_file`, and at `update` only when the script is new or changed. `binary_file` and `file_over_skill_limit` start with that change.',
 		properties: z.object({
 			user_id: z
 				.string()
@@ -647,7 +686,7 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 	SKILL_SOURCE_UPDATE_FOUND: {
 		name: 'Skill source update found',
 		description:
-			'A check of a Skill Sync source found new content for some of its synced skills. Fires once per check that stores at least one new update, from the check that runs on its own and from Check now. An update that already waited for review, or that a user skipped, does not count again. Counts only, never names or content. Carries no user id, so it reaches BigQuery and not PostHog.',
+			'A check of a Skill Sync source found new content for some of its synced skills. Fires once per check that stores at least one new update, from the check that runs on its own and from Check now. An update that already waited for review, or that a user skipped, does not count again. Counts only, never names or content. Carries no user id, so it reaches BigQuery and not PostHog. With CONTEXT-481 the import keeps the files outside `references/*.md`. A skill that was synced before that change, and that has such files in its source, counts one update at its first check after the upgrade, although the source did not change.',
 		properties: z.object({
 			provider: skillSourceProvider,
 			trigger: z
@@ -753,7 +792,7 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 	USER_DELETED_SKILL: {
 		name: 'User deleted skill',
 		description:
-			'A user deleted a skill from the settings page, n8n Assistant or an MCP client. Fires once the delete commits, also when the user removes the source with its last skill. Removing a skill from one agent keeps the skill and reports nothing here.',
+			'A user deleted a skill from the settings page, n8n Assistant, an MCP client or the public API. Fires once the delete commits, also when the user removes the source with its last skill. Removing a skill from one agent keeps the skill and reports nothing here.',
 		properties: z.object({
 			user_id: userId,
 			skill_id: skillId,

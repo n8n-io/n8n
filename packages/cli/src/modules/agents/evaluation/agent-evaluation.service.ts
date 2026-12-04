@@ -1,4 +1,5 @@
 import { raceWithAbort, throwIfAborted } from '@n8n/agents';
+import { applyAgentConfigOverrides, type InstanceAiEvalAgentRunOptions } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 import { ExecutionsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
@@ -22,6 +23,7 @@ import type {
 	AgentEvaluationPreparationResult,
 	AgentEvaluationSkippedFeature,
 } from './agent-evaluation.contracts';
+import { EvalAgentMemoryReader, type StoredMemory } from './agent-evaluation-memory-reader';
 import { pruneConfigForEval, summarizeTools } from './evaluation-config';
 
 @Service()
@@ -33,7 +35,25 @@ export class AgentEvaluationService {
 		private readonly skillRefs: AgentSkillRefsService,
 		private readonly reconstruction: AgentRuntimeReconstructionService,
 		private readonly credentials: CredentialsService,
+		private readonly memoryReader: EvalAgentMemoryReader,
 	) {}
+
+	/**
+	 * What an eval Agent's memory stored for one simulated user (resource), so
+	 * the judge can grade memory expectations against it.
+	 */
+	async readStoredMemory(
+		agentId: string,
+		resourceId: string,
+		threadIds: string[],
+	): Promise<StoredMemory> {
+		return await this.memoryReader.read(agentId, resourceId, threadIds);
+	}
+
+	/** Flagged memories of the resource not yet turned into entries. */
+	async pendingMemoryCandidateCount(agentId: string, resourceId: string): Promise<number> {
+		return await this.memoryReader.pendingCandidateCount(agentId, resourceId);
+	}
 
 	private async accessError(
 		user: User,
@@ -61,6 +81,7 @@ export class AgentEvaluationService {
 		user: User,
 		projectId: string,
 		agentId: string,
+		runOptions: InstanceAiEvalAgentRunOptions = {},
 	): Promise<AgentEvaluationPreparationResult> {
 		const error = await this.accessError(user, projectId, agentId);
 		if (error) return { error };
@@ -69,9 +90,14 @@ export class AgentEvaluationService {
 		if (!saved.schema) return { error: `Agent ${agentId} has no JSON config to run.` };
 
 		const refs = await this.skillRefs.refsForDraft(saved, {});
-		const { config, skippedFeatures } = pruneConfigForEval(
+		const document = applyAgentConfigOverrides(
 			toAgentDocument(structuredClone(saved.schema), refs),
+			runOptions.configOverrides,
 		);
+		if (!document.success) return { error: `Invalid agentRun.configOverrides: ${document.error}` };
+		const { config, skippedFeatures } = pruneConfigForEval(document.config, {
+			keepMemory: runOptions.keepMemory,
+		});
 		const pruned = fromAgentDocument(config);
 		if ((saved.integrations ?? []).length > 0) {
 			skippedFeatures.push({

@@ -11,12 +11,17 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import NodeTypeAccessDialog from './NodeTypeAccessDialog.vue';
+import TypeAccessDialog from './TypeAccessDialog.vue';
 import { useInstancePolicyStore } from '../instance-policy.store';
+import { useRestrictReviewStore } from '../../policy-access/restrict-review/restrict-review.store';
+import { useInstanceTypeAccessScope } from '../useInstanceTypeAccessScope';
 
 const mocks = vi.hoisted(() => ({
 	fetchInstancePolicy: vi.fn(),
 	fetchInstanceAccess: vi.fn(),
-	saveInstancePolicy: vi.fn(),
+	setInstanceTypeAccess: vi.fn(),
+	fetchNodeTypeUsage: vi.fn(),
+	fetchCredentialTypeUsage: vi.fn(),
 }));
 
 const toast = vi.hoisted(() => ({ showError: vi.fn(), showMessage: vi.fn() }));
@@ -46,10 +51,10 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 
 // Element Plus selects do not open in jsdom, so the stub shows the value and picks the other one.
 const typeAccessSelectStub = {
-	props: ['modelValue', 'label'],
+	props: ['modelValue', 'label', 'loading', 'disabled'],
 	emits: ['update:modelValue'],
 	template:
-		"<button data-test-id=\"type-access-select\" :data-value=\"modelValue\" @click=\"$emit('update:modelValue', modelValue === 'deny' ? 'allow' : 'deny')\">{{ label }}</button>",
+		'<button data-test-id="type-access-select" :data-value="modelValue" :data-loading="loading" :disabled="disabled" @click="$emit(\'update:modelValue\', modelValue === \'deny\' ? \'allow\' : \'deny\')">{{ label }}</button>',
 };
 
 function nodeType(name: string, displayName: string, credentials: string[] = []) {
@@ -61,6 +66,24 @@ function nodeType(name: string, displayName: string, credentials: string[] = [])
 	} as INodeTypeDescription;
 }
 
+const NODE_WITH_ACTIONS = {
+	...nodeType('n8n-nodes-base.withActions', 'With Actions'),
+	properties: [
+		{
+			name: 'resource',
+			options: [{ name: 'Page', value: 'page' }],
+		},
+		{
+			name: 'operation',
+			displayOptions: { show: { resource: ['page'] } },
+			options: [
+				{ name: 'Create', value: 'create', action: 'Create a page' },
+				{ name: 'Get', value: 'get', action: 'Get a page' },
+			],
+		},
+	],
+} as unknown as INodeTypeDescription;
+
 const NODE_TYPES = [
 	nodeType('n8n-nodes-base.notion', 'Notion', ['notionApi', 'notionOAuth2Api', 'httpHeaderAuth']),
 	nodeType('n8n-nodes-base.notionTrigger', 'Notion Trigger', ['notionApi']),
@@ -69,6 +92,7 @@ const NODE_TYPES = [
 	nodeType('n8n-nodes-base.hackerNews', 'Hacker News'),
 	nodeType('n8n-nodes-base.httpRequest', 'HTTP Request', ['httpHeaderAuth']),
 	nodeType('n8n-nodes-base.many', 'Many', ['manyApi']),
+	NODE_WITH_ACTIONS,
 	...['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((letter) =>
 		nodeType(`n8n-nodes-base.other${letter}`, `Other ${letter}`, ['manyApi']),
 	),
@@ -97,9 +121,16 @@ const renderDialog = createComponentRenderer(NodeTypeAccessDialog, {
 	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
 });
 
+// The access dialog of a policy page makes the scope when it opens, so a test of that opening renders it.
+const renderPageDialog = createComponentRenderer(TypeAccessDialog, {
+	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
+});
+
+/** The dialog opens on the Actions tab. Most tests look at the related types, so they open that tab. */
 async function setup(
 	name: string,
 	scopes: Scope[] = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'],
+	tab: 'actions' | 'related' = 'related',
 ) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
@@ -107,11 +138,25 @@ async function setup(
 	await useInstancePolicyStore().load(
 		scopes.includes('credentialTypePolicy:manage') ? ['node', 'credential'] : ['node'],
 	);
-	const rendered = renderDialog({ pinia, props: { nodeType: name, open: true } });
+	const rendered = renderDialog({
+		pinia,
+		props: { nodeType: name, scope: useInstanceTypeAccessScope(), open: true },
+	});
 	// Lets the dialog finish loading the node and credential types.
 	await new Promise((resolve) => setTimeout(resolve));
+	if (tab === 'related') {
+		await fireEvent.mouseDown(
+			rendered.getByRole('tab', { name: /^Related nodes and credentials/ }),
+		);
+		await waitFor(() => expect(rendered.queryByTestId('node-type-access-actions')).toBeNull());
+	}
 	return rendered;
 }
+
+const usageIn = (section: HTMLElement) =>
+	within(section)
+		.queryAllByTestId('type-access-item-usage')
+		.map((line) => line.textContent?.trim());
 
 describe('NodeTypeAccessDialog', () => {
 	beforeEach(() => {
@@ -130,13 +175,19 @@ describe('NodeTypeAccessDialog', () => {
 					})
 				: access(kind, { notionApi: 'deny', notionOAuth2Api: 'allow' }),
 		);
-		mocks.saveInstancePolicy.mockImplementation(async (_context, _kind, policy) => ({
+		mocks.setInstanceTypeAccess.mockImplementation(async () => ({
 			scopeId: null,
-			rules: policy.rules,
-			defaultAction: policy.defaultAction,
+			rules: [],
+			defaultAction: 'allow',
 			version: 2,
 			warnings: [],
 		}));
+		mocks.fetchNodeTypeUsage.mockResolvedValue({
+			'n8n-nodes-base.notion': { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 },
+		});
+		mocks.fetchCredentialTypeUsage.mockResolvedValue({
+			notionApi: { uses: 1, workflows: 1, activeWorkflows: 0, projects: 1 },
+		});
 		componentRegistry.register('node-type-icon', {
 			props: ['nodeType', 'size'],
 			template: '<span data-test-id="node-icon" :data-type="nodeType?.name" />',
@@ -148,6 +199,7 @@ describe('NodeTypeAccessDialog', () => {
 		capabilityRegistry.provide(capabilities.typeDescriptions, {
 			load: vi.fn(async () => {}),
 			nodeTypes: () => NODE_TYPES,
+			toolNodeTypes: async () => [],
 			credentialTypeDisplayName: (name: string) => CREDENTIAL_NAMES[name],
 		});
 	});
@@ -155,6 +207,71 @@ describe('NodeTypeAccessDialog', () => {
 	afterEach(() => {
 		capabilityRegistry.clear();
 		componentRegistry.clear();
+	});
+
+	it('lists the actions of the node with the access of the node, and does not let them change', async () => {
+		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
+			kind === 'node' ? access(kind, { 'n8n-nodes-base.withActions': 'deny' }) : access(kind, {}),
+		);
+		const { getByTestId, getAllByTestId } = await setup(
+			'n8n-nodes-base.withActions',
+			undefined,
+			'actions',
+		);
+
+		const section = getByTestId('node-type-access-actions');
+		expect(within(section).getByText('Page')).toBeInTheDocument();
+		const selects = getAllByTestId('node-action-access');
+		expect(selects.map((el) => [el.textContent, el.dataset.value])).toEqual([
+			['Create a page', 'deny'],
+			['Get a page', 'deny'],
+		]);
+		selects.forEach((el) => expect(el).toBeDisabled());
+	});
+
+	it('shows an empty state on the actions tab of a node without actions', async () => {
+		const { getByRole, getByTestId, queryByTestId } = await setup(
+			'n8n-nodes-base.notion',
+			undefined,
+			'actions',
+		);
+
+		expect(getByRole('tab', { name: /^Actions\s*0$/ })).toBeInTheDocument();
+		expect(getByTestId('node-type-access-actions')).toHaveTextContent(
+			'Notion has no individual actions. The access above applies to the node as a whole.',
+		);
+		expect(queryByTestId('node-type-access-related-node')).not.toBeInTheDocument();
+	});
+
+	it('switches between the actions tab and the related tab', async () => {
+		const { getByRole, getByTestId, queryByTestId } = await setup(
+			'n8n-nodes-base.withActions',
+			undefined,
+			'actions',
+		);
+		expect(getByTestId('node-type-access-actions')).toBeInTheDocument();
+		expect(getByRole('tab', { name: /^Actions/ })).toHaveAttribute(
+			'aria-controls',
+			getByRole('tabpanel').id,
+		);
+
+		await fireEvent.mouseDown(getByRole('tab', { name: /^Related nodes and credentials/ }));
+		await waitFor(() => expect(queryByTestId('node-type-access-actions')).not.toBeInTheDocument());
+
+		await fireEvent.mouseDown(getByRole('tab', { name: /^Actions/ }));
+		await waitFor(() => expect(getByTestId('node-type-access-actions')).toBeInTheDocument());
+	});
+
+	it('shows the actions with the allowed access of the node, and locks them', async () => {
+		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
+			kind === 'node' ? access(kind, { 'n8n-nodes-base.withActions': 'allow' }) : access(kind, {}),
+		);
+		const { getAllByTestId } = await setup('n8n-nodes-base.withActions', undefined, 'actions');
+
+		const selects = getAllByTestId('node-action-access');
+		expect(selects.map((el) => el.dataset.value)).toEqual(['allow', 'allow']);
+
+		selects.forEach((el) => expect(el).toBeDisabled());
 	});
 
 	it('shows the icon of the node and of each related type', async () => {
@@ -172,6 +289,39 @@ describe('NodeTypeAccessDialog', () => {
 				.getAllByTestId('credential-icon')
 				.map((icon) => icon.dataset.type),
 		).toEqual(['notionApi', 'notionOAuth2Api']);
+	});
+
+	it('names a community node that is not installed and shows its catalog icon', async () => {
+		const BROWSERLESS = 'n8n-nodes-browserless.browserless';
+		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
+			kind === 'node'
+				? {
+						...access(kind, { 'n8n-nodes-base.notion': 'allow' }),
+						uninstalledCommunityTypes: [
+							{
+								name: BROWSERLESS,
+								access: 'deny',
+								matchedRuleId: null,
+								displayName: 'Browserless',
+								iconUrl: 'https://cdn.example.com/browserless.svg',
+							},
+						],
+					}
+				: access(kind, { notionApi: 'deny' }),
+		);
+
+		const { getByText, getByTestId } = await setup(BROWSERLESS);
+
+		expect(getByText('Browserless node access')).toBeInTheDocument();
+		const node = getByTestId('node-type-access-node');
+		expect(node.querySelector('img')).toHaveAttribute(
+			'src',
+			'https://cdn.example.com/browserless.svg',
+		);
+		expect(within(node).queryByTestId('node-icon')).not.toBeInTheDocument();
+		expect(within(node).getByTestId('type-access-select')).toHaveAttribute('data-value', 'deny');
+		expect(usageIn(node)).toEqual(['Not used in any workflow']);
+		expect(getByTestId('node-type-access-empty')).toBeInTheDocument();
 	});
 
 	it('shows the node with its access, and its related nodes and credentials', async () => {
@@ -196,6 +346,46 @@ describe('NodeTypeAccessDialog', () => {
 			['Notion API', 'deny'],
 			['Notion OAuth2 API', 'allow'],
 		]);
+	});
+
+	it('shows the usage of the node and of each related type', async () => {
+		const { getByTestId } = await setup('n8n-nodes-base.notion');
+
+		expect(usageIn(getByTestId('node-type-access-node'))).toEqual([
+			'Used 3 times across 2 workflows · 1 active',
+		]);
+		expect(usageIn(getByTestId('node-type-access-related-node'))).toEqual([
+			'Not used in any workflow',
+		]);
+		expect(usageIn(getByTestId('node-type-access-related-credential'))).toEqual([
+			'Used 1 time across 1 workflow · 0 active',
+			'Not used in any workflow',
+		]);
+	});
+
+	it('shows no usage of credential types to a user who cannot manage them', async () => {
+		const { getByTestId } = await setup('n8n-nodes-base.notion', ['nodeTypePolicy:manage']);
+
+		expect(usageIn(getByTestId('node-type-access-node'))).toEqual([
+			'Used 3 times across 2 workflows · 1 active',
+		]);
+		expect(usageIn(getByTestId('node-type-access-related-credential'))).toEqual([]);
+		expect(mocks.fetchCredentialTypeUsage).not.toHaveBeenCalled();
+	});
+
+	it('shows no usage of a kind whose counts do not load, and the usage of the other kind', async () => {
+		mocks.fetchNodeTypeUsage.mockRejectedValue(new Error('offline'));
+		const { getByTestId } = await setup('n8n-nodes-base.notion');
+
+		expect(usageIn(getByTestId('node-type-access-node'))).toEqual([]);
+		expect(usageIn(getByTestId('node-type-access-related-node'))).toEqual([]);
+		expect(usageIn(getByTestId('node-type-access-related-credential'))).toEqual([
+			'Used 1 time across 1 workflow · 0 active',
+			'Not used in any workflow',
+		]);
+		expect(
+			within(getByTestId('node-type-access-node')).getByTestId('type-access-select'),
+		).toHaveAttribute('data-value', 'allow');
 	});
 
 	it('does not relate Gmail to other Google nodes through the shared Google credential', async () => {
@@ -242,16 +432,9 @@ describe('NodeTypeAccessDialog', () => {
 
 		await fireEvent.click(notionOAuth);
 
-		await waitFor(() => expect(mocks.saveInstancePolicy).toHaveBeenCalledTimes(1));
-		expect(mocks.saveInstancePolicy).toHaveBeenCalledWith(expect.anything(), 'credential', {
-			rules: [
-				{
-					id: expect.any(String),
-					action: 'deny',
-					selector: { kind: 'name', value: 'notionOAuth2Api' },
-				},
-			],
-			defaultAction: 'allow',
+		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1));
+		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'credential', {
+			changes: [{ type: 'notionOAuth2Api', access: 'deny' }],
 			version: 1,
 		});
 	});
@@ -268,8 +451,16 @@ describe('NodeTypeAccessDialog', () => {
 	});
 
 	it('reads the access again on open when an earlier read failed', async () => {
+		const pinia = createTestingPinia({ stubActions: false });
+		useSettingsStore().isModuleActive = vi.fn(() => true);
+		useRBACStore().setGlobalScopes(['nodeTypePolicy:manage']);
 		mocks.fetchInstanceAccess.mockRejectedValueOnce(new Error('offline'));
-		const { getByTestId } = await setup('n8n-nodes-base.notion', ['nodeTypePolicy:manage']);
+		await useInstancePolicyStore().load(['node']);
+
+		const { getByTestId } = renderPageDialog({
+			pinia,
+			props: { kind: 'node', name: 'n8n-nodes-base.notion', open: true },
+		});
 
 		await waitFor(() =>
 			expect(
@@ -288,7 +479,7 @@ describe('NodeTypeAccessDialog', () => {
 
 	it('shows the chosen access while the save runs, and the saved access again when it fails', async () => {
 		const save = createDeferredPromise<never>();
-		mocks.saveInstancePolicy.mockReturnValue(save.promise);
+		mocks.setInstanceTypeAccess.mockReturnValue(save.promise);
 		const { getByTestId } = await setup('n8n-nodes-base.notion');
 		const notionOAuth = () =>
 			within(getByTestId('node-type-access-related-credential')).getAllByTestId(
@@ -296,7 +487,7 @@ describe('NodeTypeAccessDialog', () => {
 			)[1];
 
 		await fireEvent.click(notionOAuth());
-		expect(notionOAuth()).toHaveAttribute('data-value', 'deny');
+		await waitFor(() => expect(notionOAuth()).toHaveAttribute('data-value', 'deny'));
 		save.reject(new Error('offline'));
 
 		await waitFor(() =>
@@ -308,11 +499,39 @@ describe('NodeTypeAccessDialog', () => {
 		await waitFor(() => expect(notionOAuth()).toHaveAttribute('data-value', 'allow'));
 	});
 
+	it('shows the chosen access of the node on its actions while the save runs', async () => {
+		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
+			kind === 'node' ? access(kind, { 'n8n-nodes-base.withActions': 'allow' }) : access(kind, {}),
+		);
+		const save = createDeferredPromise<never>();
+		mocks.setInstanceTypeAccess.mockReturnValue(save.promise);
+		const { getByTestId, getAllByTestId } = await setup(
+			'n8n-nodes-base.withActions',
+			undefined,
+			'actions',
+		);
+		const actionValues = () => getAllByTestId('node-action-access').map((el) => el.dataset.value);
+		expect(actionValues()).toEqual(['allow', 'allow']);
+
+		await fireEvent.click(
+			within(getByTestId('node-type-access-node')).getByTestId('type-access-select'),
+		);
+
+		await waitFor(() => expect(actionValues()).toEqual(['deny', 'deny']));
+		expect(
+			within(getByTestId('node-type-access-node')).getByTestId('type-access-select'),
+		).toHaveAttribute('data-value', 'deny');
+		// A save that ends ends the choice, so it must not outlive the test.
+		save.reject(new Error('offline'));
+		await waitFor(() => expect(toast.showError).toHaveBeenCalled());
+	});
+
 	it('claims no related types until the types load, and reports a failed load', async () => {
 		capabilityRegistry.clear();
 		capabilityRegistry.provide(capabilities.typeDescriptions, {
 			load: vi.fn(async () => await Promise.reject(new Error('offline'))),
 			nodeTypes: () => [],
+			toolNodeTypes: async () => [],
 			credentialTypeDisplayName: () => undefined,
 		});
 		const { queryByTestId } = await setup('n8n-nodes-base.notion');
@@ -321,43 +540,12 @@ describe('NodeTypeAccessDialog', () => {
 		expect(queryByTestId('node-type-access-empty')).not.toBeInTheDocument();
 	});
 
-	it('keeps the rule that decides for the Tool variant when the node changes', async () => {
-		const denyNotionTool = {
-			id: 'deny-notion-tool',
-			action: 'deny',
-			selector: { kind: 'name', value: 'n8n-nodes-base.notionTool' },
-		};
-		mocks.fetchInstancePolicy.mockImplementation(async (_context, kind: string) => ({
-			scopeId: null,
-			rules: kind === 'node' ? [denyNotionTool] : [],
-			defaultAction: 'allow',
-			version: 1,
-		}));
-		const { getByTestId } = await setup('n8n-nodes-base.notion');
-
-		await fireEvent.click(
-			within(getByTestId('node-type-access-node')).getByTestId('type-access-select'),
-		);
-
-		await waitFor(() => expect(mocks.saveInstancePolicy).toHaveBeenCalledTimes(1));
-		expect(mocks.saveInstancePolicy).toHaveBeenCalledWith(expect.anything(), 'node', {
-			rules: [
-				denyNotionTool,
-				{
-					id: expect.any(String),
-					action: 'deny',
-					selector: { kind: 'name', value: 'n8n-nodes-base.notion' },
-				},
-			],
-			defaultAction: 'allow',
-			version: 1,
-		});
-	});
-
 	it('keeps showing the latest choice when an earlier save on the same row ends', async () => {
+		mocks.fetchNodeTypeUsage.mockResolvedValue({});
+		mocks.fetchCredentialTypeUsage.mockResolvedValue({});
 		const firstSave = createDeferredPromise<unknown>();
 		const secondSave = createDeferredPromise<unknown>();
-		mocks.saveInstancePolicy
+		mocks.setInstanceTypeAccess
 			.mockReturnValueOnce(firstSave.promise)
 			.mockReturnValueOnce(secondSave.promise);
 		const { getByTestId } = await setup('n8n-nodes-base.notion');
@@ -365,6 +553,7 @@ describe('NodeTypeAccessDialog', () => {
 			within(getByTestId('node-type-access-node')).getByTestId('type-access-select');
 
 		await fireEvent.click(nodeSelect());
+		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1));
 		await fireEvent.click(nodeSelect());
 		expect(nodeSelect()).toHaveAttribute('data-value', 'allow');
 
@@ -379,9 +568,69 @@ describe('NodeTypeAccessDialog', () => {
 			version: 2,
 			warnings: [],
 		});
-		await waitFor(() => expect(mocks.saveInstancePolicy).toHaveBeenCalledTimes(2));
+		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(2));
 
 		expect(nodeSelect()).toHaveAttribute('data-value', 'allow');
+		// The pending choice is shared by the whole file, so the save must end with the test.
+		secondSave.reject(new Error('offline'));
+		await waitFor(() => expect(toast.showError).toHaveBeenCalled());
+	});
+
+	it('asks before it restricts a node type in use, and keeps Allowed when the admin cancels', async () => {
+		const { getByTestId } = await setup('n8n-nodes-base.notion');
+		const review = useRestrictReviewStore();
+		const nodeSelect = () =>
+			within(getByTestId('node-type-access-node')).getByTestId('type-access-select');
+
+		await fireEvent.click(nodeSelect());
+
+		await waitFor(() =>
+			expect(review.request).toEqual({
+				kind: 'node',
+				name: 'n8n-nodes-base.notion',
+				label: 'Notion',
+				usage: { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 },
+			}),
+		);
+		expect(nodeSelect()).toHaveAttribute('data-value', 'allow');
+
+		review.resolve(false);
+		await waitFor(() => expect(review.request).toBeNull());
+		expect(nodeSelect()).toHaveAttribute('data-value', 'allow');
+		expect(mocks.setInstanceTypeAccess).not.toHaveBeenCalled();
+	});
+
+	it('shows that a restriction waits for the usage counts', async () => {
+		const { getByTestId } = await setup('n8n-nodes-base.notion');
+		const counts = createDeferredPromise<Record<string, unknown>>();
+		mocks.fetchNodeTypeUsage.mockReturnValue(counts.promise);
+		const nodeSelect = () =>
+			within(getByTestId('node-type-access-node')).getByTestId('type-access-select');
+
+		await fireEvent.click(nodeSelect());
+
+		await waitFor(() => expect(nodeSelect()).toHaveAttribute('data-loading', 'true'));
+
+		counts.resolve({});
+		await waitFor(() => expect(nodeSelect()).toHaveAttribute('data-loading', 'false'));
+		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1));
+	});
+
+	it('restricts a node type in use when the admin confirms', async () => {
+		const { getByTestId } = await setup('n8n-nodes-base.notion');
+		const review = useRestrictReviewStore();
+
+		await fireEvent.click(
+			within(getByTestId('node-type-access-node')).getByTestId('type-access-select'),
+		);
+		await waitFor(() => expect(review.request).not.toBeNull());
+		review.resolve(true);
+
+		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1));
+		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
+			changes: [{ type: 'n8n-nodes-base.notion', access: 'deny' }],
+			version: 1,
+		});
 	});
 
 	it('shows no Credentials tab advice to a user who cannot manage credential types', async () => {

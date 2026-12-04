@@ -143,6 +143,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'user-logged-in': (event) => this.userLoggedIn(event),
 			'user-logged-out': (event) => this.userLoggedOut(event),
 			'user-login-failed': (event) => this.userLoginFailed(event),
+			'auth-request-rejected': (event) => this.authRequestRejected(event),
 			'user-login-email-conflict': (event) => this.userLoginEmailConflict(event),
 			'sso-settings-updated': (event) => this.ssoSettingsUpdated(event),
 			'user-invite-email-click': (event) => this.userInviteEmailClick(event),
@@ -166,6 +167,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'variable-updated': (event) => this.variableUpdated(event),
 			'variable-deleted': (event) => this.variableDeleted(event),
 			'node-type-policy-scope-updated': (event) => this.nodeTypePolicyScopeUpdated(event),
+			'node-type-policy-scope-deleted': (event) => this.nodeTypePolicyScopeDeleted(event),
 			'node-type-policy-document-created': (event) => this.nodeTypePolicyDocumentCreated(event),
 			'node-type-policy-document-updated': (event) => this.nodeTypePolicyDocumentUpdated(event),
 			'node-type-policy-document-deleted': (event) => this.nodeTypePolicyDocumentDeleted(event),
@@ -218,10 +220,16 @@ export class LogStreamingEventRelay extends EventRelay {
 			'instance-policies-updated': (event) => this.instancePoliciesUpdated(event),
 			'redaction-enforcement-updated': (event) => this.redactionEnforcementUpdated(event),
 			'public-api-rate-limit-updated': (event) => this.publicApiRateLimitUpdated(event),
+			'promotion-settings-updated': (event) => this.promotionSettingsUpdated(event),
+			'project-workflow-review-settings-updated': (event) =>
+				this.projectWorkflowReviewSettingsUpdated(event),
+			'project-workflow-review-required-by-instance-updated': (event) =>
+				this.projectWorkflowReviewRequiredByInstanceUpdated(event),
 			'workflow-review-requested': (event) => this.workflowReviewRequested(event),
 			'workflow-review-version-updated': (event) => this.workflowReviewVersionUpdated(event),
 			'workflow-review-decided': (event) => this.workflowReviewDecided(event),
 			'workflow-review-closed': (event) => this.workflowReviewClosed(event),
+			'workflow-review-closed-by-user': (event) => this.workflowReviewClosedByUser(event),
 			'token-exchange-succeeded': (event) => this.tokenExchangeSucceeded(event),
 			'token-exchange-failed': (event) => this.tokenExchangeFailed(event),
 			'token-exchange-identity-linked': (event) => this.tokenExchangeIdentityLinked(event),
@@ -823,6 +831,38 @@ export class LogStreamingEventRelay extends EventRelay {
 		});
 	}
 
+	private authRequestRejected({ user, ...rest }: RelayEventMap['auth-request-rejected']) {
+		if (!user) {
+			void this.eventBus.sendAuditEvent({
+				eventName: 'n8n.audit.auth.request.rejected',
+				payload: { userId: null, ...rest },
+			});
+			return;
+		}
+
+		// A gate that only had the user id from the session token hands over just that; the
+		// audit event still carries the user fields, so a SIEM can group on them.
+		if (user.email !== undefined) {
+			this.sendAuthRequestRejected({ ...rest, user });
+			return;
+		}
+
+		void this.findAuditedUser(user).then((audited) =>
+			this.sendAuthRequestRejected({ ...rest, user: audited }),
+		);
+	}
+
+	@Redactable()
+	private sendAuthRequestRejected({
+		user,
+		...rest
+	}: RelayEventMap['auth-request-rejected'] & { user: UserLike }) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.auth.request.rejected',
+			payload: { ...user, ...rest },
+		});
+	}
+
 	@Redactable()
 	private ssoSettingsUpdated({
 		user,
@@ -1105,6 +1145,23 @@ export class LogStreamingEventRelay extends EventRelay {
 				scopeId: event.scopeId,
 				before: event.before ? { ...event.before } : null,
 				after: { ...event.after },
+				...(event.loginId !== undefined && { loginId: event.loginId }),
+			},
+		});
+	}
+
+	private nodeTypePolicyScopeDeleted(event: RelayEventMap['node-type-policy-scope-deleted']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.node-type-policy.scope.deleted',
+			payload: {
+				updatedBy: event.updatedBy,
+				kind: event.kind,
+				projectId: event.projectId,
+				scopeId: event.scopeId,
+				before: {
+					defaultAction: event.before.defaultAction,
+					...attachmentsContentToJson(event.before),
+				},
 				...(event.loginId !== undefined && { loginId: event.loginId }),
 			},
 		});
@@ -1650,6 +1707,14 @@ export class LogStreamingEventRelay extends EventRelay {
 				// Telemetry-only signal. The audit trail for redaction enforcement
 				// is emitted separately via 'redaction-enforcement-updated'.
 				break;
+			case 'promotions_who_can_promote':
+			case 'promotions_who_can_approve':
+			case 'promotions_who_can_apply':
+			case 'promotions_require_approval':
+			case 'promotions_project_environments':
+				// Telemetry-only signal. The audit trail is emitted separately via
+				// 'promotion-settings-updated'.
+				break;
 			case 'workflow_reviews':
 				void this.eventBus.sendAuditEvent({
 					eventName: value
@@ -1704,9 +1769,50 @@ export class LogStreamingEventRelay extends EventRelay {
 		});
 	}
 
+	@Redactable()
+	private promotionSettingsUpdated({
+		user,
+		before,
+		after,
+		loginId,
+	}: RelayEventMap['promotion-settings-updated']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.promotion-settings.updated',
+			payload: { ...user, before, after, ...(loginId !== undefined && { loginId }) },
+		});
+	}
+
 	// #endregion
 
 	// #region Workflow Reviews
+
+	@Redactable()
+	private projectWorkflowReviewSettingsUpdated({
+		user,
+		projectId,
+		requiredByProject,
+	}: RelayEventMap['project-workflow-review-settings-updated']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: requiredByProject
+				? 'n8n.audit.workflow-reviews.project-approval-required.enabled'
+				: 'n8n.audit.workflow-reviews.project-approval-required.disabled',
+			payload: { ...user, projectId },
+		});
+	}
+
+	@Redactable()
+	private projectWorkflowReviewRequiredByInstanceUpdated({
+		user,
+		projectId,
+		requiredByInstance,
+	}: RelayEventMap['project-workflow-review-required-by-instance-updated']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: requiredByInstance
+				? 'n8n.audit.workflow-reviews.project-approval-required-by-instance.enabled'
+				: 'n8n.audit.workflow-reviews.project-approval-required-by-instance.disabled',
+			payload: { ...user, projectId },
+		});
+	}
 
 	@Redactable()
 	private workflowReviewRequested({
@@ -1779,6 +1885,19 @@ export class LogStreamingEventRelay extends EventRelay {
 				causeActorKind: cause.actorKind,
 				causeUserId: cause.userId,
 			},
+		});
+	}
+
+	@Redactable()
+	private workflowReviewClosedByUser({
+		user,
+		workflowReviewRequestId,
+		workflowId,
+		workflowVersionId,
+	}: RelayEventMap['workflow-review-closed-by-user']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.workflow-review.closed-by-user',
+			payload: { ...user, workflowId, versionId: workflowVersionId, workflowReviewRequestId },
 		});
 	}
 

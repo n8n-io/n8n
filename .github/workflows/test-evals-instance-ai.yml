@@ -60,7 +60,7 @@ on:
         type: string
         default: ''
       model:
-        description: 'Model override (provider/model). Empty = anthropic/claude-opus-5-5. Vertex Claude: google-vertex-anthropic/<model>. OpenAI-compat experiments use custom/<model> + model-url + model-key. See evaluations/README.md.'
+        description: 'Model override (provider/model). Empty = anthropic/claude-opus-5-5. Vertex models: google-vertex/<model> or google-vertex-anthropic/<model>. OpenAI-compat experiments use custom/<model> + model-url + model-key. See evaluations/README.md.'
         required: false
         type: string
         default: ''
@@ -75,7 +75,7 @@ on:
         type: string
         default: ''
       reasoning-effort:
-        description: 'Optional custom/* reasoning effort override (none|minimal|low|medium|high|xhigh|max). Empty = runtime known-model map; still empty = omit.'
+        description: 'Optional reasoning effort override: none|minimal|low|medium|high|xhigh|max for custom/* and Gemini; low|medium|high|xhigh|max for Claude and OpenRouter (others fall back to default). For custom/*, empty uses the known-model map or omits.'
         required: false
         type: string
         default: ''
@@ -125,7 +125,7 @@ on:
         required: false
         default: ''
       model:
-        description: 'Model for all Instance AI agents (provider/model). Empty = backend default (anthropic/claude-opus-5-5). Vertex Claude: google-vertex-anthropic/<model>. OpenAI-compat experiments: custom/<model> + model-url + model-key.'
+        description: 'Model for all Instance AI agents (provider/model). Empty = backend default (anthropic/claude-opus-5-5). Vertex models: google-vertex/<model> or google-vertex-anthropic/<model>. OpenAI-compat experiments: custom/<model> + model-url + model-key.'
         required: false
         default: ''
       model-url:
@@ -137,7 +137,7 @@ on:
         required: false
         default: ''
       reasoning-effort:
-        description: 'Optional custom/* reasoning effort override (none|minimal|low|medium|high|xhigh|max). Empty = runtime known-model map; still empty = omit.'
+        description: 'Optional reasoning effort override: none|minimal|low|medium|high|xhigh|max for custom/* and Gemini; low|medium|high|xhigh|max for Claude and OpenRouter (others fall back to default). For custom/*, empty uses the known-model map or omits.'
         required: false
         default: ''
       supports-structured-outputs:
@@ -345,7 +345,7 @@ jobs:
           # omits the field if still unresolved — do not re-implement that map here.
           if [ -n "$INSTANCE_AI_REASONING_EFFORT" ]; then
             MODEL_ARGS+=(-e N8N_INSTANCE_AI_REASONING_EFFORT="$INSTANCE_AI_REASONING_EFFORT")
-            echo "custom reasoning effort override: $INSTANCE_AI_REASONING_EFFORT"
+            echo "reasoning effort override: $INSTANCE_AI_REASONING_EFFORT"
           fi
           if [ -n "$INSTANCE_AI_SUPPORTS_STRUCTURED_OUTPUTS" ]; then
             MODEL_ARGS+=(-e N8N_INSTANCE_AI_SUPPORTS_STRUCTURED_OUTPUTS="$INSTANCE_AI_SUPPORTS_STRUCTURED_OUTPUTS")
@@ -399,9 +399,9 @@ jobs:
             else
               MODEL_API_KEY=""
             fi
-          elif [ "$MODEL_PROVIDER" = "google-vertex-anthropic" ]; then
+          elif [ "$MODEL_PROVIDER" = "google-vertex" ] || [ "$MODEL_PROVIDER" = "google-vertex-anthropic" ]; then
             if [ -n "$INSTANCE_AI_MODEL_URL" ]; then
-              echo "::error::google-vertex-anthropic/* does not use model-url (leave it empty)"
+              echo "::error::${MODEL_PROVIDER}/* does not use model-url (leave it empty)"
               exit 1
             fi
             require_secret EVALS_VERTEX_KEY "$EVALS_VERTEX_KEY"

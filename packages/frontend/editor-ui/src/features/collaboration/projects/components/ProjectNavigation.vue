@@ -31,6 +31,7 @@ import {
 } from '@/features/agents/constants';
 import N8nChatHintPopover from '@/features/agents/components/N8nChatHintPopover.vue';
 import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
+import { useAgentsInChat } from '@/features/agents/composables/useAgentsN8nChatVariantC';
 import { useAssistantAgentThreadsStore } from '@/features/ai/instanceAi/assistantAgent/assistantAgentThreads.store';
 import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
@@ -47,6 +48,10 @@ import { hasPermission } from '@/app/utils/rbac/permissions';
 
 const PROJECTS_COLLAPSED_KEY = 'n8n:sidebar:projects-collapsed';
 const INSTANCE_AI_CHATS_COLLAPSED_KEY = 'n8n:sidebar:instance-ai-chats-collapsed';
+// Clear .home horizontal padding (8px expanded, 6px collapsed) + 1px sidebar border + 4px gap
+// so the popover and its caret sit outside the sidebar border.
+const SIDEBAR_HINT_SIDE_OFFSET_EXPANDED = 13;
+const SIDEBAR_HINT_SIDE_OFFSET_COLLAPSED = 11;
 
 type Props = {
 	collapsed: boolean;
@@ -66,6 +71,8 @@ const favoritesStore = useFavoritesStore();
 const instanceAiStore = useInstanceAiStore();
 const agentThreadsStore = useAgentN8nChatThreadsStore();
 const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
+// Variant C keeps agents out of the chat list, the icons and the "New chat" hint.
+const isAgentsInChat = useAgentsInChat();
 const assistantAgentThreadsStore = useAssistantAgentThreadsStore();
 const instanceAiSettingsStore = useInstanceAiSettingsStore();
 const agentTelemetry = useAgentTelemetry();
@@ -109,7 +116,7 @@ watch(
 	{ immediate: true },
 );
 watch(
-	[isInstanceAiNavVisible, isAgentsN8nChatFlag],
+	[isInstanceAiNavVisible, isAgentsInChat],
 	([visible, flagOn]) => {
 		if (visible && flagOn) void agentThreadsStore.fetchRecent(AGENT_N8N_CHAT_RECENT_THREADS_LIMIT);
 	},
@@ -128,8 +135,7 @@ const { onDocumentVisible } = useDocumentVisibility();
 onDocumentVisible(() => {
 	if (!isInstanceAiNavVisible.value) return;
 	void instanceAiStore.loadThreads();
-	if (isAgentsN8nChatFlag.value)
-		void agentThreadsStore.fetchRecent(AGENT_N8N_CHAT_RECENT_THREADS_LIMIT);
+	if (isAgentsInChat.value) void agentThreadsStore.fetchRecent(AGENT_N8N_CHAT_RECENT_THREADS_LIMIT);
 	if (instanceAiSettingsStore.isAssistantAgentEnabled)
 		void assistantAgentThreadsStore.fetchRecent();
 });
@@ -271,10 +277,13 @@ onBeforeUnmount(() => {
 			<N8nChatHintPopover
 				v-if="isInstanceAiNavVisible"
 				hint="new_chat_sidebar"
-				:active="isAgentsN8nChatFlag"
+				:active="isAgentsInChat"
 				:title="locale.baseText('agents.n8nChatHint.newChatSidebar.title')"
 				:body="locale.baseText('agents.n8nChatHint.newChatSidebar.body')"
 				side="right"
+				:side-offset="
+					props.collapsed ? SIDEBAR_HINT_SIDE_OFFSET_COLLAPSED : SIDEBAR_HINT_SIDE_OFFSET_EXPANDED
+				"
 			>
 				<N8nMenuItem
 					:item="instanceAi"

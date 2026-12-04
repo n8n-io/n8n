@@ -18,6 +18,7 @@ import {
 	Scope as DBScope,
 	ScopeRepository,
 	GLOBAL_ADMIN_ROLE,
+	GLOBAL_CHAT_USER_ROLE,
 	isUniqueConstraintError,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -224,7 +225,7 @@ export class RoleService {
 			return [];
 		}
 
-		const scopes = await this.scopeRepository.findByList(requested);
+		const scopes = await this.scopeRepository.findByList(requested, {});
 		if (scopes.length !== requested.length) {
 			const invalidScopes = requested.filter((slug) => !scopes.some((s) => s.slug === slug));
 			throw new Error(`The following scopes are invalid: ${invalidScopes.join(', ')}`);
@@ -488,6 +489,7 @@ export class RoleService {
 			case PROJECT_VIEWER_ROLE_SLUG:
 				return this.license.isProjectRoleViewerLicensed();
 			case GLOBAL_ADMIN_ROLE.slug:
+			case GLOBAL_CHAT_USER_ROLE.slug:
 				return this.license.isAdvancedPermissionsLicensed();
 			default:
 				// TODO: handle custom roles licensing
@@ -504,7 +506,7 @@ export class RoleService {
 			throw new NotFoundError(`Role ${roleSlug} not found`);
 		}
 
-		const scopes = await this.scopeRepository.findByListOrFail(scopeSlugs);
+		const scopes = await this.scopeRepository.findByListOrFail(scopeSlugs, {});
 
 		const alreadyAssignedSlugs = new Set(role.scopes.map((s) => s.slug));
 		const scopesToAdd = scopes.filter((s) => !alreadyAssignedSlugs.has(s.slug));

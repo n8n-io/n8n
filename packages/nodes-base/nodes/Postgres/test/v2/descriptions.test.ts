@@ -14,6 +14,20 @@ const visibleQueryParameterOptions = (typeVersion: number) =>
 			}),
 	);
 
+const isLegacyQuotedParameterOptionVisible = (typeVersion: number) => {
+	const option = (optionsCollection.options as INodeProperties[]).find(
+		({ name }) => name === 'treatQueryParametersInSingleQuotesAsText',
+	);
+	if (!option) return false;
+
+	return NodeHelpers.displayParameter(
+		{ queryReplacement: 'value' },
+		option,
+		{ typeVersion },
+		versionDescription,
+	);
+};
+
 describe('PostgresV2, Query Parameters option', () => {
 	it.each(versionDescription.version as number[])(
 		'should show exactly one Query Parameters option at v%s',
@@ -25,6 +39,7 @@ describe('PostgresV2, Query Parameters option', () => {
 	it.each([
 		{ typeVersion: 2.7, mentionsOneValue: false },
 		{ typeVersion: 2.8, mentionsOneValue: true },
+		{ typeVersion: 2.9, mentionsOneValue: true },
 	])(
 		'should tell that an expression gives one value only from v2.8 (v$typeVersion)',
 		({ typeVersion, mentionsOneValue }) => {
@@ -33,6 +48,82 @@ describe('PostgresV2, Query Parameters option', () => {
 			expect(option.hint?.includes('An expression always gives one value')).toBe(mentionsOneValue);
 		},
 	);
+
+	it('should hide the legacy quoted parameter option from v2.9', () => {
+		expect(isLegacyQuotedParameterOptionVisible(2.8)).toBe(true);
+		expect(isLegacyQuotedParameterOptionVisible(2.9)).toBe(false);
+	});
+});
+
+/** Every property of this name that the editor shows for the operation */
+const shownProperties = (name: string, operation: string, nodeValues: INodeParameters = {}) =>
+	versionDescription.properties.filter(
+		(property) =>
+			property.name === name &&
+			NodeHelpers.displayParameter(
+				{ resource: 'database', operation, ...nodeValues },
+				property,
+				{ typeVersion: 2.8 },
+				versionDescription,
+			),
+	);
+
+const ALL_OPERATIONS = [
+	'deleteTable',
+	'executeQuery',
+	'insert',
+	'listSchemas',
+	'listTables',
+	'select',
+	'update',
+	'upsert',
+];
+
+describe('PostgresV2, schema and table pickers', () => {
+	const isShown = (name: string, operation: string) => shownProperties(name, operation).length > 0;
+
+	// Both pickers are required, and they attach to every operation by exclusion, so each new
+	// operation has to opt out of the ones it does not take.
+	it.each([
+		['deleteTable', true, true],
+		['executeQuery', false, false],
+		['insert', true, true],
+		['listSchemas', false, false],
+		['listTables', true, false],
+		['select', true, true],
+		['update', true, true],
+		['upsert', true, true],
+	])('should show schema and table for %s as %s and %s', (operation, schema, table) => {
+		expect(isShown('schema', operation)).toBe(schema);
+		expect(isShown('table', operation)).toBe(table);
+	});
+
+	// The Schema picker is declared twice, so that List Tables can describe it differently
+	it.each(ALL_OPERATIONS)('should show at most one Schema picker for %s', (operation) => {
+		expect(shownProperties('schema', operation).length).toBeLessThanOrEqual(1);
+	});
+
+	it('should say the schema holds the tables to list for listTables', () => {
+		expect(shownProperties('schema', 'listTables')[0].description).toBe(
+			'The schema that contains the tables you want to list',
+		);
+	});
+
+	it.each(['deleteTable', 'insert', 'select', 'update', 'upsert'])(
+		'should keep the single-table wording for %s',
+		(operation) => {
+			expect(shownProperties('schema', operation)[0].description).toBe(
+				'The schema that contains the table you want to work on',
+			);
+		},
+	);
+});
+
+describe('PostgresV2, Options collection', () => {
+	// Query Batching, Connection Timeout and the rest live here, so every operation needs the collection
+	it.each(ALL_OPERATIONS)('should show the Options collection for %s', (operation) => {
+		expect(shownProperties('options', operation, { table: 'users' })).toHaveLength(1);
+	});
 });
 
 describe('PostgresV2, annotations', () => {
@@ -40,6 +131,8 @@ describe('PostgresV2, annotations', () => {
 
 	it.each([
 		[{ operation: 'select' }, READ_ONLY_ANNOTATIONS],
+		[{ operation: 'listSchemas' }, READ_ONLY_ANNOTATIONS],
+		[{ operation: 'listTables' }, READ_ONLY_ANNOTATIONS],
 		[{ operation: 'insert' }, { effect: 'write', destructive: false, idempotent: false }],
 		[{ operation: 'upsert' }, { effect: 'write', destructive: true, idempotent: false }],
 		[{ operation: 'executeQuery' }, { effect: 'write', destructive: true, idempotent: false }],

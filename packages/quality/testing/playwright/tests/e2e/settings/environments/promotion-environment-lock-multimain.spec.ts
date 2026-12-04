@@ -8,11 +8,10 @@ import { TestError } from '../../../../Types';
 import { generateUniqueRepoName } from '../../../../utils/source-control-helper';
 
 const PROMOTION_SCOPES: ApiKeyScope[] = [
-	'promotions:create',
-	'promotions:read',
-	'promotions:update',
-	'promotions:delete',
-	'promotions:connect',
+	'promotions:manageProviders',
+	'promotions:readProviders',
+	'promotions:manageEnvironments',
+	'promotions:readEnvironments',
 	'promotions:promote',
 ];
 
@@ -157,8 +156,10 @@ test.describe(
 				const result = await mainOne.promote(environmentId, {
 					commitMessage: 'Promotion after the lock',
 				});
-				expect(result.git.branchName).toBe('main');
-				expect(result.git.commitSha).toMatch(/^[0-9a-f]{40}$/);
+				expect(result).toMatchObject({
+					status: 'promoted',
+					git: { branchName: 'main', commitSha: expect.stringMatching(/^[0-9a-f]{40}$/) },
+				});
 				// The operation released its own lock.
 				expect(await redisCli(redisContainer, ['EXISTS', lockKey])).toBe('0');
 			});

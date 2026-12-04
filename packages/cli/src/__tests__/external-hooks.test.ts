@@ -10,7 +10,7 @@ import type {
 import { Person, ServiceAccount, ServiceAccountDetails } from '@n8n/db';
 import type { Repository } from '@n8n/typeorm';
 import type { ErrorReporter } from 'n8n-core';
-import type { IWorkflowBase } from 'n8n-workflow';
+import type { IWorkflowBase, Workflow } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -20,7 +20,7 @@ import type { WorkflowHookContextService } from '@/workflow-hook-context.service
 // `ExternalHooks` loads hook files via `require(<path>)`. Vitest cannot mock a
 // path that doesn't resolve to a real module, so write a real fixture that
 // delegates to a per-test global, letting the test assert on its own spy.
-const { validHookPath } = vi.hoisted(() => {
+const { validHookPath, registerHookPath } = vi.hoisted(() => {
 	// eslint-disable-next-line @typescript-eslint/no-require-imports
 	const { mkdtempSync, writeFileSync } = require('fs');
 	// eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -33,7 +33,12 @@ const { validHookPath } = vi.hoisted(() => {
 		p,
 		'module.exports = { workflow: { create: [(...args) => globalThis.__extHookFn(...args)] } };',
 	);
-	return { validHookPath: p as string };
+	const registerHookPath = join(dir, 'register-hook.js');
+	writeFileSync(
+		registerHookPath,
+		'module.exports = { register: async () => {}, workflow: { create: [async () => {}] } };',
+	);
+	return { validHookPath: p as string, registerHookPath: registerHookPath as string };
 });
 
 vi.mock('/path/to/non-existent-hook.js', () => {
@@ -50,6 +55,7 @@ describe('ExternalHooks', () => {
 	const credentialsRepository = mock<CredentialsRepository>();
 	const workflowRepository = mock<WorkflowRepository>();
 
+	const workflow = mock<Workflow>();
 	const workflowData = mock<IWorkflowBase>({ id: '123', name: 'Test Workflow' });
 	const workflowContext = mock<WorkflowHookContextService>();
 	const hookFn = vi.fn();
@@ -100,6 +106,34 @@ describe('ExternalHooks', () => {
 		});
 	});
 
+	describe('versioned hooks API', () => {
+		it('should collect the register export and still load legacy hooks from the same file', async () => {
+			globalConfig.externalHooks.files = [registerHookPath];
+
+			await externalHooks.init();
+
+			expect(externalHooks.registerFunctions).toHaveLength(1);
+			expect(externalHooks.hasHook('workflow.create')).toBe(true);
+		});
+
+		it('should not collect a register function from a legacy hook file', async () => {
+			globalConfig.externalHooks.files = [validHookPath];
+
+			await externalHooks.init();
+
+			expect(externalHooks.registerFunctions).toHaveLength(0);
+		});
+
+		it('should run hooks added with registerHook()', async () => {
+			const fn = vi.fn();
+			externalHooks.registerHook('workflow.delete', fn);
+
+			await externalHooks.run('workflow.delete', ['workflow-1']);
+
+			expect(fn).toHaveBeenCalledWith('workflow-1');
+		});
+	});
+
 	describe('run()', () => {
 		it('should not throw if no hooks are registered', async () => {
 			await externalHooks.run('n8n.stop');
@@ -140,6 +174,71 @@ describe('ExternalHooks', () => {
 			);
 			expect(logger.error).toHaveBeenCalledWith(
 				'There was a problem running hook "workflow.create"',
+			);
+		});
+
+		it('should not report to errorReporter when workflow.preExecute rejects with a plain Error', async () => {
+			const gate = new Error('<p>Your trial has ended. Upgrade to continue.</p>');
+			externalHooks.registerHook('workflow.preExecute', vi.fn().mockRejectedValueOnce(gate));
+
+			await expect(
+				externalHooks.run('workflow.preExecute', [workflow, 'manual', workflowContext]),
+			).rejects.toBe(gate);
+
+			expect(gate.message).toBe('<p>Your trial has ended. Upgrade to continue.</p>');
+			expect(errorReporter.error).toHaveBeenCalledTimes(0);
+			expect(logger.error).toHaveBeenCalledWith(
+				'There was a problem running hook "workflow.preExecute"',
+			);
+		});
+
+		it.each([
+			['TypeError', new TypeError('x is not a function')],
+			['ReferenceError', new ReferenceError('x is not defined')],
+			['RangeError', new RangeError('Maximum call stack size exceeded')],
+		])(
+			'should still report %s from workflow.preExecute as fatal',
+			async (_errorName, programmingError) => {
+				externalHooks.registerHook(
+					'workflow.preExecute',
+					vi.fn().mockRejectedValueOnce(programmingError),
+				);
+
+				await expect(
+					externalHooks.run('workflow.preExecute', [workflow, 'manual', workflowContext]),
+				).rejects.toBe(programmingError);
+
+				expect(errorReporter.error).toHaveBeenCalledTimes(1);
+				const [reportedError, options] = errorReporter.error.mock.calls[0];
+				expect(reportedError).toBeInstanceOf(UnexpectedError);
+				expect((reportedError as UnexpectedError).cause).toBe(programmingError);
+				expect(options).toEqual({ level: 'fatal' });
+				expect(logger.error).toHaveBeenCalledWith(
+					'There was a problem running hook "workflow.preExecute"',
+				);
+			},
+		);
+
+		it('should still report a plain Error from workflow.postExecute as fatal', async () => {
+			const error = new Error('boom');
+			externalHooks.registerHook('workflow.postExecute', vi.fn().mockRejectedValueOnce(error));
+
+			await expect(
+				externalHooks.run('workflow.postExecute', [
+					undefined,
+					workflowData,
+					'exec-1',
+					workflowContext,
+				]),
+			).rejects.toBe(error);
+
+			expect(errorReporter.error).toHaveBeenCalledTimes(1);
+			const [reportedError, options] = errorReporter.error.mock.calls[0];
+			expect(reportedError).toBeInstanceOf(UnexpectedError);
+			expect((reportedError as UnexpectedError).cause).toBe(error);
+			expect(options).toEqual({ level: 'fatal' });
+			expect(logger.error).toHaveBeenCalledWith(
+				'There was a problem running hook "workflow.postExecute"',
 			);
 		});
 	});

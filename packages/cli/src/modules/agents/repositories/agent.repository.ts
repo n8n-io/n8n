@@ -11,7 +11,6 @@ import type {
 	AgentVectorStoreProvider,
 	ListAgentsOptions,
 } from '@n8n/api-types';
-import { GlobalConfig } from '@n8n/config';
 import {
 	AgentTagMapping,
 	BaseRepository,
@@ -25,7 +24,7 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { UnexpectedError } from '@n8n/errors';
+import { ConflictError, UnexpectedError } from '@n8n/errors';
 import { DataSource, In, IsNull, Not, type SelectQueryBuilder } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
@@ -36,6 +35,7 @@ import {
 	type ProjectAgent,
 	type ProjectScoped,
 } from '../entities/agent.entity';
+import { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentDefinitionMetadata } from '../utils/agent-definition';
 
 export interface AgentListResult {
@@ -91,17 +91,48 @@ export type AgentSummaryFilters = {
 export class AgentRepository extends BaseRepository<Agent> {
 	constructor(
 		dataSource: DataSource,
-		transactionRunner: TransactionRunner,
-		private readonly globalConfig: GlobalConfig,
+		private readonly transactions: TransactionRunner,
 		private readonly folderRepository: FolderRepository,
 		private readonly serviceAccountRepository: ServiceAccountRepository,
 	) {
-		super(Agent, dataSource.manager, transactionRunner);
+		super(Agent, dataSource.manager, transactions);
 	}
 
-	/** Whether tags are readable on agents: reads join `agent.tags` only then. */
-	private get tagsEnabled(): boolean {
-		return !this.globalConfig.tags.disabled;
+	async removeAfterApprovalCleanup(
+		id: string,
+		projectId: string,
+		ctx: OperationContext = {},
+	): Promise<void> {
+		await this.transactions.run(ctx, async (ctx) => {
+			const manager = this.managerFor(ctx);
+			// SQLite needs a write before the read. Preserve the authored revision timestamp.
+			await manager.update(
+				Agent,
+				{ id, projectId, scope: projectScope },
+				{ updatedAt: () => '"updatedAt"' },
+			);
+			const agent = await manager.findOne(Agent, {
+				where: { id, projectId, scope: projectScope },
+				lock:
+					manager.connection.options.type === 'postgres'
+						? { mode: 'pessimistic_write' }
+						: undefined,
+			});
+			if (!agent) return;
+			if (
+				agent.approvalWorkflowId ||
+				(await manager.existsBy(AgentBackgroundJob, {
+					parentAgentId: id,
+					kind: 'approval',
+					notifiedAt: IsNull(),
+				}))
+			)
+				throw new ConflictError(
+					'An Agent approval started during cleanup. Stop its session and retry deletion.',
+				);
+			// The row lock also serializes new job references with the final delete.
+			await manager.remove(agent);
+		});
 	}
 
 	/**
@@ -311,9 +342,7 @@ export class AgentRepository extends BaseRepository<Agent> {
 			'activeVersion',
 		);
 
-		if (this.tagsEnabled) {
-			query.leftJoinAndSelect('agent.tags', 'tags');
-		}
+		query.leftJoinAndSelect('agent.tags', 'tags');
 
 		// Only cross-project consumers (MCP settings) label each agent by its home
 		// project; the overview lists don't read it, so they skip the extra join.
@@ -620,7 +649,7 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return projectAgentOrNull(
 			await this.findOne({
 				where: { id, projectId, scope: projectScope },
-				relations: { activeVersion: true, ...(this.tagsEnabled ? { tags: true } : {}) },
+				relations: { activeVersion: true, tags: true },
 			}),
 		);
 	}
@@ -740,7 +769,7 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return projectAgentOrNull(
 			await this.managerFor(ctx).findOne(Agent, {
 				where: { id, scope: projectScope },
-				relations: { activeVersion: true, ...(this.tagsEnabled ? { tags: true } : {}) },
+				relations: { activeVersion: true, tags: true },
 			}),
 		);
 	}
@@ -943,6 +972,31 @@ export class AgentRepository extends BaseRepository<Agent> {
 			{ availableInMCP, revision: () => 'revision + 1' },
 		);
 		return result.affected ?? 0;
+	}
+
+	/** False when the project agent does not exist. */
+	async findCollectTraces(agentId: string): Promise<boolean> {
+		const agent = await this.findOne({
+			select: ['id', 'collectTraces'],
+			where: { id: agentId, scope: projectScope },
+		});
+		return agent?.collectTraces ?? false;
+	}
+
+	/**
+	 * Skips archived agents. Returns false when no agent matched. The revision stays
+	 * the same, because the choice is not part of the agent config that editors save.
+	 */
+	async setCollectTraces(
+		projectId: string,
+		agentId: string,
+		collectTraces: boolean,
+	): Promise<boolean> {
+		const result = await this.update(
+			{ id: agentId, projectId, scope: projectScope, isArchived: false },
+			{ collectTraces },
+		);
+		return (result.affected ?? 0) > 0;
 	}
 
 	/**

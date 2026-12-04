@@ -14,7 +14,10 @@ vi.mock('@n8n/instance-ai', async (importOriginal) => ({
 import type { TelemetryProxy } from '@n8n/backend-services';
 
 import type { InstanceAiCreditService } from '../../instance-ai-credit.service';
-import { InstanceAiApprovalReviewerFactory } from '../approval-reviewer.factory';
+import {
+	InstanceAiApprovalReviewerFactory,
+	type ApprovalReviewerParams,
+} from '../approval-reviewer.factory';
 
 const user = mock<User>({ id: 'user-1' });
 
@@ -42,6 +45,8 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 			reviewTimeoutMs?: number;
 			abortSignal?: AbortSignal;
 			getTracing?: () => InstanceAiTraceContext | undefined;
+			recordModelUsage?: ApprovalReviewerParams['recordModelUsage'];
+			recordAutoApproval?: ApprovalReviewerParams['recordAutoApproval'];
 		} = {},
 	) {
 		return factory.create({
@@ -55,6 +60,8 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 			resolveJudgeModel,
 			reviewTimeoutMs: overrides.reviewTimeoutMs,
 			getTracing: overrides.getTracing,
+			recordModelUsage: overrides.recordModelUsage,
+			recordAutoApproval: overrides.recordAutoApproval,
 		});
 	}
 
@@ -173,6 +180,23 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 			);
 		});
 
+		it("gives the judge's tokens to the usage page", async () => {
+			judgeApproval.mockResolvedValue({
+				ok: true,
+				verdict: { decision: 'ask', reason: 'Not requested.' },
+				usage: { promptTokens: 800, completionTokens: 20, totalTokens: 820 },
+				model: 'claude-haiku',
+				durationMs: 420,
+			});
+			const recordModelUsage = vi.fn();
+
+			await createReviewer({ recordModelUsage }).judge(approval);
+
+			expect(recordModelUsage).toHaveBeenCalledWith([
+				expect.objectContaining({ uncachedInput: 800, output: 20 }),
+			]);
+		});
+
 		it('tells the judge when it read only the newest messages of the thread', async () => {
 			getMessages.mockResolvedValue(
 				Array.from({ length: 200 }, () => ({
@@ -194,7 +218,7 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 			);
 		});
 
-		it('claims the usage of a judge answer without a valid verdict', async () => {
+		it('claims and records the usage of a judge answer without a valid verdict', async () => {
 			judgeApproval.mockResolvedValue({
 				ok: false,
 				error: 'The judge returned no valid verdict',
@@ -202,8 +226,9 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 				model: 'claude-haiku',
 				durationMs: 420,
 			});
+			const recordModelUsage = vi.fn();
 
-			await expect(createReviewer().judge(approval)).rejects.toThrow(
+			await expect(createReviewer({ recordModelUsage }).judge(approval)).rejects.toThrow(
 				'The judge returned no valid verdict',
 			);
 			expect(creditService.claimRunUsage).toHaveBeenCalledWith(
@@ -213,6 +238,9 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 				expect.any(Array),
 				'completed',
 			);
+			expect(recordModelUsage).toHaveBeenCalledWith([
+				expect.objectContaining({ uncachedInput: 800, output: 20 }),
+			]);
 		});
 
 		it('resolves the judge model once per run', async () => {
@@ -291,8 +319,26 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 			});
 		});
 
-		it('publishes nothing when the card shows', async () => {
-			await createReviewer().onReviewed(approval, {
+		it('records an approval that ran without a card as Assistant usage', async () => {
+			const recordAutoApproval = vi.fn();
+
+			await createReviewer({ recordAutoApproval }).onReviewed(approval, {
+				decision: 'approve',
+				decidedBy: 'rule',
+				reason: 'Low risk.',
+				route: 'low-risk',
+			});
+
+			expect(recordAutoApproval).toHaveBeenCalledWith({
+				toolName: approval.toolName,
+				decidedBy: 'rule',
+			});
+		});
+
+		it('publishes and records nothing when the card shows', async () => {
+			const recordAutoApproval = vi.fn();
+
+			await createReviewer({ recordAutoApproval }).onReviewed(approval, {
 				decision: 'ask',
 				decidedBy: 'rule',
 				reason: 'Cannot be undone.',
@@ -300,6 +346,7 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 			});
 
 			expect(eventBus.publish).not.toHaveBeenCalled();
+			expect(recordAutoApproval).not.toHaveBeenCalled();
 		});
 
 		it('tracks who decided and how', async () => {
@@ -362,6 +409,62 @@ describe('InstanceAiApprovalReviewerFactory', () => {
 			const [, properties] = telemetry.track.mock.calls[0];
 			expect(properties).toMatchObject({ judge_duration_ms: 5 });
 			expect(properties?.review_duration_ms).toBeGreaterThanOrEqual(25);
+		});
+
+		it('records the decision in the trace that the run has when it reviews', async () => {
+			const startChildRun = vi.fn(async () => ({ id: 'review-run' }));
+			let tracing: InstanceAiTraceContext | undefined;
+			const reviewer = createReviewer({ getTracing: () => tracing });
+			// A resumed run has a new trace. The host attaches it after it builds the reviewer.
+			tracing = {
+				actorRun: { id: 'actor-run' },
+				startChildRun,
+				finishRun: vi.fn(async () => {}),
+			} as unknown as InstanceAiTraceContext;
+
+			await reviewer.onReviewed(approval, {
+				decision: 'ask',
+				decidedBy: 'rule',
+				reason: 'Auto mode always asks you to confirm this action.',
+				route: 'always-ask',
+			});
+
+			expect(startChildRun).toHaveBeenCalledWith(
+				{ id: 'actor-run' },
+				expect.objectContaining({
+					name: 'approval: review',
+					metadata: {
+						tool_name: 'publish_workflow',
+						tool_call_id: 'call-1',
+						approval_route: 'always-ask',
+						approval_decision: 'ask',
+						approval_decided_by: 'rule',
+						approval_judge_failed: false,
+					},
+				}),
+			);
+		});
+
+		it('keeps the review when the trace fails', async () => {
+			const tracing = {
+				actorRun: { id: 'actor-run' },
+				startChildRun: vi.fn(async () => await Promise.reject(new Error('trace down'))),
+			} as unknown as InstanceAiTraceContext;
+			const reviewer = createReviewer({ getTracing: () => tracing });
+
+			await expect(
+				reviewer.onReviewed(approval, {
+					decision: 'approve',
+					decidedBy: 'rule',
+					reason: 'Low-risk action that is easy to undo.',
+					route: 'low-risk',
+				}),
+			).resolves.toBeUndefined();
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.APPROVAL_DECIDED_IN_AUTO_MODE,
+				expect.objectContaining({ route: 'low-risk', decision: 'approve' }),
+			);
 		});
 
 		it('tracks a judge that failed', async () => {

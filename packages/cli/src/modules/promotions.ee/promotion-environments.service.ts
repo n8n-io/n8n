@@ -37,6 +37,7 @@ import {
 	storePromotionRemote,
 	type PromotionStoredEnvironmentRemote,
 } from './git-hosts/git-host-remote';
+import { assertProjectEnvironmentsAvailable } from './project-environments-flag';
 import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.service';
 import { mapPromotionConflicts } from './promotion-conflicts';
 import { PromotionProvidersService } from './promotion-providers.service';
@@ -104,6 +105,7 @@ export class PromotionEnvironmentsService {
 		actor: User,
 		ctx: OperationContext = {},
 	): Promise<PromotionEnvironmentPublicDto> {
+		if (input.scope === 'projects') assertProjectEnvironmentsAvailable();
 		const provider = await this.providersService.getEntity(input.providerId);
 		this.gitService.validateRemoteUrl(input.remote.remoteUrl, provider.authType);
 		const remote = storePromotionRemote(provider, input.remote);
@@ -303,6 +305,7 @@ export class PromotionEnvironmentsService {
 		environmentId,
 		projectId,
 	}: ManageProjectLinkOptions): Promise<PromotionEnvironmentProjectPublicDto> {
+		assertProjectEnvironmentsAvailable();
 		const environment = await this.getEntity(environmentId);
 		this.assertLinkableScope(environment.scope);
 		await this.assertProjectAccess(user, projectId);
@@ -316,6 +319,7 @@ export class PromotionEnvironmentsService {
 	}
 
 	async removeProject({ user, environmentId, projectId }: ManageProjectLinkOptions): Promise<void> {
+		assertProjectEnvironmentsAvailable();
 		const { direction } = await this.getEntity(environmentId);
 		await this.assertProjectAccess(user, projectId);
 
@@ -433,7 +437,7 @@ export class PromotionEnvironmentsService {
 	}
 
 	// Manage links only for projects the caller can edit, on top of the route's
-	// global `promotions:manageProjects` scope.
+	// global `promotions:manageEnvironments` scope.
 	private async assertProjectAccess(user: User, projectId: string) {
 		const allowed = await userHasScopes(user, ['project:update'], false, { projectId });
 		if (!allowed) throw new ForbiddenError('You do not have access to this project');

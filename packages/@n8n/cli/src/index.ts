@@ -52,6 +52,7 @@ import PromotionEnvironmentListChanges from './commands/promotion-environment/li
 import PromotionEnvironmentListMissingProjects from './commands/promotion-environment/list-missing-projects';
 import PromotionEnvironmentListProjects from './commands/promotion-environment/list-projects';
 import PromotionEnvironmentPromote from './commands/promotion-environment/promote';
+import PromotionEnvironmentPromoteCheck from './commands/promotion-environment/promote-check';
 import PromotionEnvironmentPromoteSelection from './commands/promotion-environment/promote-selection';
 import PromotionEnvironmentRemoveProject from './commands/promotion-environment/remove-project';
 import PromotionEnvironmentUpdate from './commands/promotion-environment/update';
@@ -62,6 +63,10 @@ import PromotionProviderList from './commands/promotion-provider/list';
 import PromotionProviderListBranches from './commands/promotion-provider/list-branches';
 import PromotionProviderListRepositories from './commands/promotion-provider/list-repositories';
 import PromotionProviderUpdate from './commands/promotion-provider/update';
+import PromotionReviewGet from './commands/promotion-review/get';
+import PromotionReviewList from './commands/promotion-review/list';
+import PromotionSettingsGet from './commands/promotion-settings/get';
+import PromotionSettingsUpdate from './commands/promotion-settings/update';
 import SkillInstall from './commands/skill/install';
 import SourceControlPull from './commands/source-control/pull';
 import TagCreate from './commands/tag/create';
@@ -130,12 +135,19 @@ export const commands = {
 	'promotion-environment:list-apply-changes': PromotionEnvironmentListApplyChanges,
 	'promotion-environment:add-project': PromotionEnvironmentAddProject,
 	'promotion-environment:remove-project': PromotionEnvironmentRemoveProject,
+	'promotion-environment:promote-check': PromotionEnvironmentPromoteCheck,
 	'promotion-environment:promote': PromotionEnvironmentPromote,
 	'promotion-environment:promote-selection': PromotionEnvironmentPromoteSelection,
 	'promotion-environment:apply': PromotionEnvironmentApply,
 	'promotion-environment:apply-continue': PromotionEnvironmentApplyContinue,
 	'promotion-environment:apply-selection': PromotionEnvironmentApplySelection,
 	'promotion-environment:apply-selection-continue': PromotionEnvironmentApplySelectionContinue,
+
+	'promotion-settings:get': PromotionSettingsGet,
+	'promotion-settings:update': PromotionSettingsUpdate,
+
+	'promotion-review:list': PromotionReviewList,
+	'promotion-review:get': PromotionReviewGet,
 
 	'credential:list': CredentialList,
 	'credential:get': CredentialGet,

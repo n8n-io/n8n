@@ -1,5 +1,6 @@
 import type {
 	Agent as RuntimeAgent,
+	AgentMessage,
 	CheckpointStore,
 	ExecutionOptions,
 	JSONObject,
@@ -11,8 +12,9 @@ import type {
 	TokenUsage,
 	Workspace,
 } from '@n8n/agents';
-import type { AgentToolOutputFile } from '@n8n/api-types';
+import type { AgentToolOutputFile, AgentToolSkippedFile } from '@n8n/api-types';
 import type { User } from '@n8n/db';
+import type { IBinaryData } from 'n8n-workflow';
 
 import type { ImportedSandboxFile } from '../agent-sandbox-files.service';
 import type { AgentTurnRequest } from '../agent-turn-execution.service';
@@ -26,7 +28,10 @@ import type {
 	AgentTurnStatus,
 	FormattedTurnError,
 } from '../types/agent-turn-outcome';
-import type { SystemAgentHostEventEmitter } from './system-agent-host-events';
+import type {
+	SystemAgentHostEventEmitter,
+	SystemAgentTransientHostEventEmitter,
+} from './system-agent-host-events';
 
 export type { AgentHostInstruction as SystemAgentHostInstruction } from '../types/agent-host-instruction';
 
@@ -76,10 +81,36 @@ interface SystemAgentTurnBase<TLease> {
 	 */
 	emitHostEvent: SystemAgentHostEventEmitter;
 	/**
+	 * Send a custom event that the chat shows live, such as a preview. The
+	 * runtime streams it as a `transient-host-event` SSE event and does not
+	 * record it, so history does not show it after a reload. Events after the
+	 * turn closed are dropped. It throws when the payload is larger than 1 MiB
+	 * as JSON. Do not put secrets in it.
+	 */
+	emitTransientHostEvent: SystemAgentTransientHostEventEmitter;
+	/**
 	 * Find a file that the user attached to any message of this thread, by id.
 	 * Gives `undefined` for a file of another thread.
 	 */
 	readFile(fileId: string): Promise<SystemAgentFile | undefined>;
+	/**
+	 * The binary data entry of a file of this thread, for the input of a
+	 * workflow run. It points to the stored bytes, so nothing is copied. Gives
+	 * `undefined` for a file of another thread, or when storage no longer has
+	 * the bytes.
+	 */
+	readFileBinary(fileId: string): Promise<IBinaryData | undefined>;
+	/**
+	 * Store a binary that a workflow run returned as a file of this thread, in
+	 * the system chat of the user, the same as the workflow tools of project
+	 * agents. Gives a skipped file for a file over a cap, or for a binary that
+	 * the run's workflow does not own and was not granted, and `undefined` when
+	 * storage fails.
+	 */
+	storeWorkflowFile(
+		binary: IBinaryData,
+		source: SystemAgentWorkflowFileSource,
+	): Promise<SystemAgentStoredFile | SystemAgentSkippedFile | undefined>;
 	/**
 	 * The sandbox files of project agents, for this turn. It is set only when
 	 * the sandbox files flag is on.
@@ -126,10 +157,23 @@ export interface SystemAgentSandboxFiles {
 /** A file that a system-agent turn stored in its thread. */
 export type SystemAgentStoredFile = AgentToolOutputFile;
 
+/** A file that a system-agent turn did not store, with the reason. */
+export type SystemAgentSkippedFile = AgentToolSkippedFile;
+
+/** The workflow run that returned a binary. */
+export interface SystemAgentWorkflowFileSource {
+	workflowId: string;
+	/** The stored binaries that the run had read access to without an owner check. */
+	grantedBinaryIds?: string[];
+}
+
 /** A file of a system-agent thread, as `listFiles` gives it. */
 export interface SystemAgentListedFile extends SystemAgentStoredFile {
-	/** `upload` for a file that the user attached, `sandbox` for a file that the agent stored. */
-	origin: 'upload' | 'sandbox';
+	/**
+	 * `upload` for a file that the user attached, `sandbox` for a file that the
+	 * agent stored from its sandbox, `workflow` for a file that a workflow run returned.
+	 */
+	origin: 'upload' | 'sandbox' | 'workflow';
 	/** ISO 8601 time when the file was stored. */
 	createdAt: string;
 }
@@ -302,6 +346,11 @@ export interface SystemAgentUserStopScope {
 	agentId: string;
 	threadId: string;
 	userId: string;
+	/**
+	 * The host metadata of the suspended run that the stop cancelled. Absent
+	 * when a turn was running: that turn settles as cancelled.
+	 */
+	suspendedHostMetadata?: JSONObject;
 }
 
 /** Work that runs after the thread deletion commits. */
@@ -347,8 +396,15 @@ export interface SystemAgentProvider<TLease = unknown> {
 	/** The sandbox workspace source. Without a source, the turns of the agent have no sandbox. */
 	readonly workspace?: SystemAgentWorkspaceSource<TLease>;
 	/**
+	 * Agent-specific access checks for the user that do not depend on a project,
+	 * such as a setting that turns the agent off. Every route that reads or
+	 * continues a conversation runs them, and so does the thread list. Stop and
+	 * delete do not, so that a user can always clean up their own threads.
+	 */
+	authorizeUser(user: User): Promise<boolean>;
+	/**
 	 * Agent-specific access checks for the user in the working project. The
-	 * runtime calls this only after its own floor check passed.
+	 * runtime calls this only after its floor check and `authorizeUser` passed.
 	 */
 	authorize(user: User, projectId: string): Promise<boolean>;
 	prepareTurn(turn: SystemAgentTurn<TLease>): Promise<SystemAgentTurnHandle>;
@@ -369,6 +425,13 @@ export interface SystemAgentProvider<TLease = unknown> {
 	): Promise<SystemAgentTurnOptions>;
 	/** Convert a resume payload from a client into the tool's resume data. */
 	normalizeResumeData?(resumeData: unknown): unknown;
+	/**
+	 * The resources that a stored user message sent, such as mentioned
+	 * workflows. The chat history returns them as the `references` of the
+	 * message. `modelInput` is the stored model input of the message, that is
+	 * the `input` of the turn handle. Return an empty list when there are none.
+	 */
+	readMessageReferences?(modelInput: AgentMessage): unknown[];
 	/**
 	 * Called before a user deletes a thread of this agent, while the thread
 	 * state can still be read. Do not change data here: the deletion can still

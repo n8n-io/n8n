@@ -5,10 +5,10 @@ import {
 	N8nCallout,
 	N8nCheckbox,
 	N8nIcon,
-	N8nLoading,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
 import { computed, watch } from 'vue';
@@ -262,6 +262,15 @@ const tagNote = computed(() => {
 					</N8nText>
 					<N8nText v-if="tagNote" step="2xs" color="text-light" :class="$style.padded">
 						{{ tagNote }}
+					</N8nText>
+					<N8nText
+						v-if="resource.type === 'credential' && direction === 'promote'"
+						step="2xs"
+						color="text-light"
+						:class="$style.padded"
+						data-test-id="promotion-preview-card-credential-values"
+					>
+						{{ i18n.baseText('promotions.preview.card.credential.valuesNotPromoted') }}
 					</N8nText>
 				</template>
 
