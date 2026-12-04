@@ -172,4 +172,8 @@
 	--text-color--subtle: currentColor;
 	--text-color: currentColor;
 	--text-color--subtler: currentColor;
+	--n8n-markdown--blockquote--border-color: var(--chat--color-light-shade-100);
+	--n8n-markdown--hr--border-color: var(--chat--color-light-shade-50);
+	--n8n-markdown--list-marker--color: var(--chat--color-light-shade-100);
+	--n8n-markdown--footnote--background: var(--chat--color-light);
 }

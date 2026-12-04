@@ -54,7 +54,7 @@ const showPulse = computed(() => props.pulse && props.appearance === 'fill');
 
 .neutral {
 	composes: dot;
-	--status-dot--color: var(--text-color--subtler);
+	--status-dot--color: var(--icon-color--subtle);
 }
 
 .outline {

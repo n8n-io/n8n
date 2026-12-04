@@ -117,7 +117,7 @@
 			background-color: var.$background-color-base;
 			opacity: 1;
 			cursor: not-allowed;
-			color: var(--text-color--subtler);
+			color: var(--text-color--disabled);
 		}
 
 		&.selected div {

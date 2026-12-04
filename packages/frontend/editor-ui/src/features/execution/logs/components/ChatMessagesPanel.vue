@@ -258,7 +258,10 @@ onUnmounted(() => {
 	--chat--input--font-size: var(--font-size--sm);
 	--chat--input--placeholder--font-size: var(--font-size--xs);
 	--chat--message--bot--background: transparent;
-	--chat--message--user--background: var(--text-color--subtler);
+	--chat--message--user--background: light-dark(
+		var(--color--neutral-200),
+		var(--color--neutral-600)
+	);
 	--chat--message--bot--color: var(--text-color);
 	--chat--message--user--color: var(--text-color);
 	--chat--message--bot--border: none;
@@ -349,7 +352,7 @@ onUnmounted(() => {
 		--chat--color--primary: var(--color--secondary--accent);
 		--chat--color--secondary: var(--color--secondary--accent);
 		--chat--color-light-shade-100: light-dark(var(--color--neutral-200), var(--color--neutral-800));
-		--chat--color-disabled: var(--text-color--subtler);
+		--chat--color-disabled: var(--text-color--disabled);
 
 		/* Body and Footer */
 		--chat--body--background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
@@ -372,7 +375,10 @@ onUnmounted(() => {
 		--chat--message--bot--border: none;
 
 		/* User Messages */
-		--chat--message--user--background: var(--text-color--subtler);
+		--chat--message--user--background: light-dark(
+			var(--color--neutral-200),
+			var(--color--neutral-600)
+		);
 		--chat--message--user--color: var(--text-color);
 		--chat--message--user--border: none;
 

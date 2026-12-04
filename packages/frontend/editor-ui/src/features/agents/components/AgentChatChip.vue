@@ -325,7 +325,7 @@ onBeforeUnmount(() => clearTimeout(closeTimer));
 	inline-size: var(--spacing--3xs);
 	block-size: var(--spacing--3xs);
 	border-radius: 50%;
-	background-color: var(--color--success);
+	background-color: var(--color--success--accent);
 }
 
 .hint {

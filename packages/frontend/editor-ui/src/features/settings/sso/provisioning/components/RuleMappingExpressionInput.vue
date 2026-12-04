@@ -179,7 +179,7 @@ function createInlineExtensions() {
 			},
 			'&.cm-focused': {
 				outline: '0 !important',
-				borderColor: 'var(--border-color)',
+				borderColor: 'var(--focus--border-color)',
 			},
 			'.cm-content': {
 				fontFamily: 'var(--font-family--monospace)',
@@ -228,7 +228,7 @@ function createExpandedExtensions() {
 			},
 			'&.cm-focused': {
 				outline: '0 !important',
-				borderColor: 'var(--border-color)',
+				borderColor: 'var(--focus--border-color)',
 			},
 			'.cm-content': {
 				fontFamily: 'var(--font-family--monospace)',

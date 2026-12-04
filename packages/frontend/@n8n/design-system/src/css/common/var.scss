@@ -98,7 +98,7 @@ $font-size-extra-small: var(--font-size--2xs);
 $font-weight-primary: var(--font-weight--regular);
 /// fontLineHeight|1|Line Height|2
 $font-line-height-primary: 24px;
-$font-color-disabled-base: var(--text-color--subtler);
+$font-color-disabled-base: var(--text-color--disabled);
 
 /* z-index
 -------------------------- */
@@ -138,11 +138,11 @@ $checkbox-input-border: var(--border);
 /// color||Color|0
 $checkbox-disabled-border-color: var(--border-color);
 $checkbox-disabled-input-fill: light-dark(var(--color--neutral-125), var(--color--neutral-700));
-$checkbox-disabled-icon-color: var(--text-color--subtler);
+$checkbox-disabled-icon-color: var(--icon-color--subtle);
 
 $checkbox-disabled-checked-input-fill: var(--border-color--subtle);
 $checkbox-disabled-checked-input-border-color: var(--border-color);
-$checkbox-disabled-checked-icon-color: var(--text-color--subtler);
+$checkbox-disabled-checked-icon-color: var(--icon-color--subtle);
 
 /// color||Color|0
 $checkbox-checked-font-color: var(--color--primary);
@@ -211,7 +211,7 @@ $radio-disabled-icon-color: $disabled-fill-base;
 
 $radio-disabled-checked-input-border-color: $disabled-border-base;
 $radio-disabled-checked-input-fill: $disabled-fill-base;
-$radio-disabled-checked-icon-color: var(--text-color--subtler);
+$radio-disabled-checked-icon-color: var(--icon-color--subtle);
 
 /// color||Color|0
 $radio-checked-font-color: var(--color--primary);
@@ -265,7 +265,7 @@ $select-input-focus-border-color: var(--focus--border-color);
 $select-input-font-size: 14px;
 
 $select-option-color: var(--text-color);
-$select-option-disabled-color: var(--text-color--subtler);
+$select-option-disabled-color: var(--text-color--disabled);
 $select-option-disabled-background: var(--background--surface);
 /// height||Other|4
 $select-option-height: 34px;
@@ -452,7 +452,7 @@ $input-clear-hover-color: var(--text-color--subtle);
 $input-disabled-fill: $disabled-fill-base;
 $input-disabled-border: $disabled-border-base;
 $input-disabled-color: $disabled-color-base;
-$input-disabled-placeholder-color: var(--text-color--subtler);
+$input-disabled-placeholder-color: var(--text-color--disabled);
 
 /// fontSize||Font|1
 $input-medium-font-size: var(--input--font-size, 14px);
@@ -876,7 +876,7 @@ $loading-fullscreen-spinner-size: 50px;
 
 /* Scrollbar
 --------------------------*/
-$scrollbar-background-color: var(--text-color--subtler);
+$scrollbar-background-color: var(--icon-color--subtle);
 $scrollbar-hover-background-color: var(--text-color--subtler);
 
 /* Carousel
@@ -970,7 +970,7 @@ $link-default-font-color: var(--text-color);
 /// color||Color|0
 $link-default-active-color: var(--color--primary);
 /// color||Color|0
-$link-disabled-font-color: var(--text-color--subtler);
+$link-disabled-font-color: var(--text-color--disabled);
 /// color||Color|0
 $link-primary-font-color: var(--color--primary);
 /// color||Color|0

@@ -219,7 +219,8 @@
 
 	blockquote:not(:where(.not-prose, .not-prose *)) {
 		font-style: italic;
-		border-left: calc(var(--n8n-markdown--spacing) * 0.5) solid var(--border-color);
+		border-left: calc(var(--n8n-markdown--spacing) * 0.5) solid
+			var(--n8n-markdown--blockquote--border-color, var(--border-color));
 		padding-left: calc(var(--n8n-markdown--spacing) * 2);
 		margin: calc(var(--n8n-markdown--spacing) * 2) 0;
 		color: var(--text-color--subtler);
@@ -235,7 +236,8 @@
 
 	hr:not(:where(.not-prose, .not-prose *)) {
 		border: none;
-		border-top: var(--border-width) var(--border-style) var(--border-color);
+		border-top: var(--border-width) var(--border-style)
+			var(--n8n-markdown--hr--border-color, var(--border-color));
 		margin: calc(var(--n8n-markdown--spacing) * 3) 0;
 
 		& + h2:not(:where(.not-prose, .not-prose *)) {
@@ -270,7 +272,10 @@
 		}
 
 		li:not(:where(.not-prose, .not-prose *))::marker {
-			color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
+			color: var(
+				--n8n-markdown--list-marker--color,
+				light-dark(var(--color--neutral-250), var(--color--neutral-700))
+			);
 		}
 	}
 
@@ -309,7 +314,10 @@
 		font-size: calc(var(--n8n-markdown--font-size--base, var(--font-size--md)) * 0.625);
 		line-height: 1;
 		color: var(--text-color--subtle);
-		background: light-dark(var(--color--neutral-150), var(--color--neutral-850));
+		background: var(
+			--n8n-markdown--footnote--background,
+			light-dark(var(--color--neutral-150), var(--color--neutral-850))
+		);
 		border-radius: var(--n8n-markdown--radius);
 		padding: var(--spacing--4xs) var(--spacing--2xs);
 		margin-inline: var(--spacing--5xs);
