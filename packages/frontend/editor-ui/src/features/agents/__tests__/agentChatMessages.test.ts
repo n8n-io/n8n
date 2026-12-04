@@ -15,6 +15,8 @@ import {
 import { buildDisplayGroups, isGroupable } from '@/features/ai/shared/agentsChat/displayGroups';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 
+const convertRaw = convertDbMessages;
+
 describe('rebuildInteractiveFromHistory', () => {
 	it('returns undefined for non-interactive tool names', () => {
 		const result = rebuildInteractiveFromHistory({
@@ -315,6 +317,9 @@ describe('convertDbMessages — interactive turn synthesis', () => {
 	});
 
 	describe('tool calls with rejected input', () => {
+		// The settle step runs in applyOpenSuspensions, after the open cards are corrected.
+		const convertDbMessages = (db: AgentPersistedMessageDto[]) =>
+			applyOpenSuspensions(convertRaw(db), []);
 		const rejectedSearch = {
 			type: 'tool-call' as const,
 			toolName: 'search_text',
@@ -359,14 +364,14 @@ describe('convertDbMessages — interactive turn synthesis', () => {
 			expect(chat[0].toolCalls?.[0]).toMatchObject({ state: 'error', inputRejected: true });
 		});
 
-		it('does not count a successful call in a later turn as a retry', () => {
+		it('counts a successful call in a later turn, because the tool schema works', () => {
 			const chat = convertDbMessages([
 				{ id: 'm1', role: 'assistant', content: [rejectedSearch] },
 				{ id: 'u2', role: 'user', content: [{ type: 'text', text: 'Try again' }] },
 				{ id: 'm2', role: 'assistant', content: [resolvedSearch] },
 			]);
 
-			expect(states(chat)).toEqual(['error', 'done']);
+			expect(states(chat)).toEqual(['done', 'done']);
 		});
 
 		it('counts a retry after a steering message of the same run', () => {
@@ -380,37 +385,83 @@ describe('convertDbMessages — interactive turn synthesis', () => {
 			expect(states(chat)).toEqual(['done', 'done']);
 		});
 
-		it('does not count a retry of another run as a retry', () => {
+		it('counts a retry in the execution that resumes the run after an approval', () => {
 			const chat = convertDbMessages([
 				{ id: 'm1', role: 'assistant', executionId: 'e1', content: [rejectedSearch] },
 				{ id: 'm2', role: 'assistant', executionId: 'e2', content: [resolvedSearch] },
 			]);
 
-			expect(states(chat)).toEqual(['error', 'done']);
+			expect(states(chat)).toEqual(['done', 'done']);
 		});
 
 		it('keeps a failed attempt while the run waits for an approval', () => {
-			const chat = convertDbMessages([
-				{
-					id: 'm1',
-					role: 'assistant',
-					executionId: 'e1',
-					executionStatus: 'awaiting',
-					content: [
-						rejectedSearch,
-						{
-							type: 'tool-call',
-							toolName: APPROVAL_TOOL_NAME,
-							toolCallId: 'tc-approval',
-							input: { type: 'approval', toolName: 'send_email', args: {} },
-							state: 'pending',
-						},
-					],
-				},
-			]);
+			const chat = applyOpenSuspensions(
+				convertRaw([
+					{
+						id: 'm1',
+						role: 'assistant',
+						executionId: 'e1',
+						executionStatus: 'awaiting',
+						content: [
+							rejectedSearch,
+							{
+								type: 'tool-call',
+								toolName: APPROVAL_TOOL_NAME,
+								toolCallId: 'tc-approval',
+								input: { type: 'approval', toolName: 'send_email', args: {} },
+								state: 'pending',
+							},
+						],
+					},
+				]),
+				[{ toolCallId: 'tc-approval', runId: 'run-1' }],
+			);
 
 			expect(chat[0].status).toBe('awaitingUser');
 			expect(chat[0].toolCalls?.[0]).toMatchObject({ state: 'done', inputRejected: true });
+		});
+
+		it('shows an error when the waiting approval is stale, so nothing is open on the backend', () => {
+			const chat = applyOpenSuspensions(
+				convertRaw([
+					{
+						id: 'm1',
+						role: 'assistant',
+						executionId: 'e1',
+						executionStatus: 'cancelled',
+						content: [
+							rejectedSearch,
+							{
+								type: 'tool-call',
+								toolName: APPROVAL_TOOL_NAME,
+								toolCallId: 'tc-approval',
+								input: { type: 'approval', toolName: 'send_email', args: {} },
+								state: 'pending',
+							},
+						],
+					},
+				]),
+				[],
+			);
+
+			expect(chat[0].toolCalls?.[0]).toMatchObject({ state: 'error', inputRejected: true });
+		});
+
+		it('treats an open card in an older turn as stale, so the rejection is an error', () => {
+			const approval = {
+				type: 'tool-call' as const,
+				toolName: APPROVAL_TOOL_NAME,
+				toolCallId: 'tc-approval',
+				input: { type: 'approval', toolName: 'send_email', args: {} },
+				state: 'pending' as const,
+			};
+			const chat = convertDbMessages([
+				{ id: 'm1', role: 'assistant', executionId: 'e1', content: [rejectedSearch, approval] },
+				{ id: 'u2', role: 'user', executionId: 'e2', content: [{ type: 'text', text: 'Next' }] },
+				{ id: 'm2', role: 'assistant', executionId: 'e2', content: [] },
+			]);
+
+			expect(chat[0].toolCalls?.[0]).toMatchObject({ state: 'error', inputRejected: true });
 		});
 
 		it('keeps a failed attempt while the turn still runs', () => {

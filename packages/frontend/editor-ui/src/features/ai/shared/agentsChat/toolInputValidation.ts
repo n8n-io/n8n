@@ -21,24 +21,31 @@ export function isToolInputValidationError(toolName: string, output: unknown): b
 	return typeof output === 'string' && INVALID_TOOL_INPUT_ERROR.exec(output)?.[1] === toolName;
 }
 
+function isOpen(message: ChatMessage): boolean {
+	return (
+		message.status === CHAT_MESSAGE_STATUS.STREAMING ||
+		message.status === CHAT_MESSAGE_STATUS.AWAITING_USER ||
+		(message.toolCalls ?? []).some((call) => call.state === TOOL_CALL_STATE.SUSPENDED)
+	);
+}
+
 /**
- * Settles the calls of one turn whose input failed the tool schema. Such a
- * call stays a quiet failed attempt when a later call to the same tool in the
- * turn succeeded, or while the turn still runs. When the turn ends without a
- * successful retry, the call is an error, so that a broken tool schema stays
- * visible to the user. A run that waits for the user, for example for an
- * approval, has not ended: the model has not had its chance to retry yet.
+ * Settles the calls whose input failed the tool schema. This is a display
+ * hint: a call is a quiet failed attempt when a later call to the same tool
+ * succeeded, or while the last turn is still open (it streams or waits for the
+ * user). Otherwise it is an error, so that a broken tool schema stays visible.
+ *
+ * The rule reads only the calls in the transcript. It does not group them by
+ * execution, because steering and a resume after an approval split one run
+ * into several executions and messages. Call it after the open cards were
+ * corrected against the backend, and after the state of a stream changed.
  */
-export function settleRejectedToolInputs(
-	turnMessages: Iterable<ChatMessage>,
-	turnEnded: boolean,
-): void {
-	const messages = [...turnMessages];
-	const calls = messages.flatMap((message) => message.toolCalls ?? []);
-	const waiting =
-		messages.some((message) => message.status === CHAT_MESSAGE_STATUS.AWAITING_USER) ||
-		calls.some((call) => call.state === TOOL_CALL_STATE.SUSPENDED);
-	turnEnded = turnEnded && !waiting;
+export function settleRejectedToolInputs(chat: readonly ChatMessage[]): void {
+	const calls = chat.flatMap((message) => message.toolCalls ?? []);
+	const lastUser = chat.findLastIndex((message) => message.role === 'user');
+	const lastTurn = chat.slice(lastUser + 1);
+	const lastTurnCalls = new Set(lastTurn.flatMap((message) => message.toolCalls ?? []));
+	const lastTurnOpen = lastTurn.some(isOpen);
 	calls.forEach((call, index) => {
 		if (!call.inputRejected) return;
 		const retried = calls
@@ -47,6 +54,7 @@ export function settleRejectedToolInputs(
 				(later) =>
 					later.tool === call.tool && later.state === TOOL_CALL_STATE.DONE && !later.inputRejected,
 			);
-		call.state = retried || !turnEnded ? TOOL_CALL_STATE.DONE : TOOL_CALL_STATE.ERROR;
+		const goesOn = lastTurnOpen && lastTurnCalls.has(call);
+		call.state = retried || goesOn ? TOOL_CALL_STATE.DONE : TOOL_CALL_STATE.ERROR;
 	});
 }

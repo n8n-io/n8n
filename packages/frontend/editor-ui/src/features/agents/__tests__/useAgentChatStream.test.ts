@@ -3159,7 +3159,7 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 							input: { type: 'approval', toolName: 'calculator', args: { input: '2 + 2' } },
 						},
 					},
-					{ type: 'done' },
+					{ type: 'done', executionId: 'exec-1' },
 				]),
 			)
 			.mockResolvedValueOnce(
@@ -3177,7 +3177,7 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 						toolName: 'calculator',
 						output: { result: 4 },
 					},
-					{ type: 'done' },
+					{ type: 'done', executionId: 'exec-1' },
 				]),
 			);
 		globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -3200,6 +3200,41 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		});
 
 		expect(rejected()?.state).toBe('done');
+	});
+
+	it('shows rejected tool input as an error when the stream fails while a call waits', async () => {
+		globalThis.fetch = vi.fn(async () =>
+			makeSseResponse([
+				{ type: 'start-step' },
+				...rejectedInputEvents('tc-bad'),
+				{
+					type: 'tool-call',
+					toolCallId: 'tc-approval',
+					toolName: 'calculator',
+					input: { input: '2 + 2' },
+				},
+				{
+					type: 'tool-call-suspended',
+					payload: {
+						toolCallId: 'tc-approval',
+						runId: 'run-approval',
+						toolName: 'calculator',
+						input: { type: 'approval', toolName: 'calculator', args: { input: '2 + 2' } },
+					},
+				},
+				{ type: 'error', message: 'Model failed' },
+			]),
+		) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('go');
+		await flushPromises();
+		await nextTick();
+
+		const rejected = hook.messages.value
+			.flatMap((message) => message.toolCalls ?? [])
+			.find((call) => call.inputRejected);
+		expect(rejected?.state).toBe('error');
 	});
 
 	it('keeps a tool failure that is not an input rejection as an error', async () => {
