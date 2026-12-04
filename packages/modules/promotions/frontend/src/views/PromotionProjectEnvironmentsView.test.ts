@@ -364,6 +364,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			expect(projectField()).toHaveAccessibleDescription('Select a team project to link.');
 			expect(error).toBeVisible();
 			await waitFor(() => expect(projectField()).toHaveFocus());
+			await waitFor(() => expect(projectField()).toHaveAttribute('aria-expanded', 'false'));
 			expect(api.linkProjectToPromotionEnvironment).not.toHaveBeenCalled();
 		});
 

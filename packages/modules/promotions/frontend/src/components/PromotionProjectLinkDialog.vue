@@ -50,6 +50,7 @@ const showFieldError = ref(false);
 const requestError = ref<string>();
 const isSubmitting = ref(false);
 const linkFailed = ref(false);
+const listOpen = ref(false);
 
 const description = computed(() =>
 	i18n.baseText('settings.promotions.projectEnvironments.link.dialog.description', {
@@ -116,6 +117,9 @@ async function submit() {
 		showFieldError.value = true;
 		await nextTick();
 		field.value?.focusOnInput();
+		// The combobox opens its list on focus, and the list would cover the field error.
+		await nextTick();
+		listOpen.value = false;
 		return;
 	}
 
@@ -165,6 +169,7 @@ async function submit() {
 						<N8nCombobox2
 							:id="FIELD_ID"
 							ref="field"
+							v-model:open="listOpen"
 							:model-value="projectId"
 							:items="items"
 							:loading="isLoadingProjects"
