@@ -1404,11 +1404,16 @@ describe('FormTrigger, formWebhook', () => {
 
 			const setupAuthedGet = (
 				ctx: ReturnType<typeof mock<IWebhookFunctions>>,
-				overrides: { query?: IDataObject; headers?: Record<string, string> } = {},
+				overrides: {
+					query?: IDataObject;
+					headers?: Record<string, string>;
+					options?: IDataObject;
+				} = {},
 			) => {
 				const res = setupContext(ctx, {
 					method: 'GET',
 					query: overrides.query,
+					options: overrides.options,
 					headers: { cookie: 'n8n-form-oauth=as-token', ...(overrides.headers ?? {}) },
 				});
 				ctx.validateN8nOAuth2Token.mockResolvedValue({ valid: true, user: authedUser });
@@ -1430,6 +1435,25 @@ describe('FormTrigger, formWebhook', () => {
 					expect.objectContaining({ total: 2, connectedCount: 1, allConnected: false }),
 				);
 				expect(result).toEqual({ noWebhookResponse: true });
+			});
+
+			it.each([
+				['has custom CSS', { customCss: ':root { --color-background: #fff; }' }, true],
+				['has no custom CSS', {}, false],
+			])('tells the shell whether the form %s', async (_label, options, hasCustomCss) => {
+				const ctx = mock<IWebhookFunctions>();
+				const { render } = setupAuthedGet(ctx, { options });
+				ctx.checkTriggerCredentialStatus.mockResolvedValue({
+					readyToExecute: false,
+					credentials: [missing],
+				});
+
+				await formWebhook(ctx);
+
+				expect(render).toHaveBeenCalledWith(
+					'form-shell',
+					expect.objectContaining({ hasCustomCss }),
+				);
 			});
 
 			// The panel must survive the reload right after connecting, or the submitter

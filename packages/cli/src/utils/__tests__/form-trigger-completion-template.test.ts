@@ -43,4 +43,29 @@ describe('form-trigger-completion template', () => {
 		expect(anchorAttributes).not.toMatch(/href=\s*target=/);
 		expect(anchorAttributes).toMatch(/href=(['"])[^'"]*\1/);
 	});
+
+	describe('dark mode', () => {
+		const pageDarkBackground = '--color-background: var(--color--neutral-950);';
+
+		it('should give the dark values to data-theme="dark" and to a dark system theme', async () => {
+			const html = await renderCompletionPage(completionContext);
+
+			expect(html).toContain(":root[data-theme='dark'] {");
+			expect(html).toContain('@media (prefers-color-scheme: dark)');
+			expect(html).toContain(":root:not([data-theme='light'])");
+			// The page's own dark values render in both rules.
+			expect(html.split(pageDarkBackground)).toHaveLength(3);
+		});
+
+		it('should not follow the system theme when the page has custom CSS', async () => {
+			const html = await renderCompletionPage({
+				...completionContext,
+				dangerousCustomCss: ':root { --color-background: #fff; }',
+			});
+
+			expect(html).toContain(":root[data-theme='dark'] {");
+			expect(html).not.toContain('prefers-color-scheme');
+			expect(html.split(pageDarkBackground)).toHaveLength(2);
+		});
+	});
 });
