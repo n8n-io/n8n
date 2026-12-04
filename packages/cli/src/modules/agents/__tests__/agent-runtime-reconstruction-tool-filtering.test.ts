@@ -133,9 +133,11 @@ const customTool: Extract<AgentJsonToolConfig, { type: 'custom' }> = {
 };
 
 const createOpenAiConfigModel = vi.hoisted(() => vi.fn<typeof agents.createOpenAiConfigModel>());
+const getCatalogModelIdForApi = vi.hoisted(() => vi.fn<typeof agents.getCatalogModelIdForApi>());
 vi.mock('@n8n/agents', async (importOriginal) => ({
 	...(await importOriginal<typeof agents>()),
 	createOpenAiConfigModel,
+	getCatalogModelIdForApi,
 }));
 
 const suppliedModelConfig = vi.hoisted(
@@ -1575,6 +1577,7 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 		vi.clearAllMocks();
 		assertAllowedUrl.mockReset();
 		createOpenAiConfigModel.mockReset();
+		getCatalogModelIdForApi.mockResolvedValue(undefined);
 		builtAgent.hasCheckpointStorage.mockReturnValue(true);
 		Container.set(SubAgentRunner, mock<SubAgentRunner>());
 	});
@@ -1623,15 +1626,33 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 	});
 
 	it('wraps the transport of the node for a test run and leaves out provider tools that it disables', async () => {
+		const modelFetch = vi.fn<typeof fetch>();
 		const wrapModelFetch = vi.fn((transport: typeof fetch) => transport);
 
-		await resolveModelNode({ wrapModelFetch, disableProviderTools: true });
+		await resolveModelNode({ modelFetch, wrapModelFetch, disableProviderTools: true });
 
 		expect(createOpenAiConfigModel).toHaveBeenCalledWith(
 			{ ...suppliedModelConfig, providerTools: undefined, additionalParams: {} },
 			egressFilter,
 			{ wrapFetch: wrapModelFetch, id: modelNodeConfig.model, assertAllowedUrl },
 		);
+		expect(getCatalogModelIdForApi).toHaveBeenCalledWith(
+			suppliedModelConfig.baseUrl,
+			suppliedModelConfig.model,
+			modelFetch,
+		);
+	});
+
+	it('reports the catalog id of the API host, so cost lookups find the model', async () => {
+		getCatalogModelIdForApi.mockResolvedValue('eurouter/mistral-small');
+
+		await resolveModelNode();
+
+		expect(createOpenAiConfigModel).toHaveBeenCalledWith(suppliedModelConfig, egressFilter, {
+			wrapFetch: undefined,
+			id: 'eurouter/mistral-small',
+			assertAllowedUrl,
+		});
 	});
 
 	it('leaves out the tools that a node adds through additionalParams in a test run', async () => {

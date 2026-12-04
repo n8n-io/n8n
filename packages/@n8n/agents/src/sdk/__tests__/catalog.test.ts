@@ -1,4 +1,9 @@
-import { computeCost, fetchProviderCatalog, getCachedCatalog } from '../catalog';
+import {
+	computeCost,
+	fetchProviderCatalog,
+	findCatalogModelId,
+	getCachedCatalog,
+} from '../catalog';
 
 describe('fetchProviderCatalog', () => {
 	afterEach(() => {
@@ -357,6 +362,64 @@ describe('fetchProviderCatalog', () => {
 		expect(catalog.anthropic.models['claude-opus-4-8'].name).toBe('Claude Opus 4.8');
 		// Only the parenthesized suffix is stripped, not other "latest" naming
 		expect(catalog.google.models['gemini-flash-latest'].name).toBe('Gemini Flash Latest');
+	});
+});
+
+describe('findCatalogModelId', () => {
+	async function catalogWith(apis: Record<string, string | undefined>) {
+		const providers = Object.fromEntries(
+			Object.entries(apis).map(([id, api]) => [
+				id,
+				{
+					id,
+					name: id,
+					api,
+					models: { 'mistral-small-4': { id: 'mistral-small-4', name: 'Mistral' } },
+				},
+			]),
+		);
+		const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json(providers));
+		return await fetchProviderCatalog({ fetch: fetchMock });
+	}
+
+	it('finds the id of a model that the provider on the host of the URL lists', async () => {
+		const catalog = await catalogWith({
+			eurouter: 'https://api.eurouter.ai/v1',
+			openrouter: 'https://openrouter.ai/api/v1',
+			openai: undefined,
+		});
+
+		expect(findCatalogModelId(catalog, 'https://api.eurouter.ai/api/v1', 'mistral-small-4')).toBe(
+			'eurouter/mistral-small-4',
+		);
+	});
+
+	it('finds no id for a model that the provider does not list', async () => {
+		const catalog = await catalogWith({ eurouter: 'https://api.eurouter.ai/v1' });
+
+		expect(
+			findCatalogModelId(catalog, 'https://api.eurouter.ai/api/v1', 'my-deployment'),
+		).toBeUndefined();
+	});
+
+	it('finds no id on a host that more than one provider uses', async () => {
+		const catalog = await catalogWith({
+			zai: 'https://api.z.ai/api/paas/v4',
+			'zai-coding-plan': 'https://api.z.ai/api/coding/paas/v4',
+		});
+
+		expect(
+			findCatalogModelId(catalog, 'https://api.z.ai/api/paas/v4', 'mistral-small-4'),
+		).toBeUndefined();
+	});
+
+	it.each([
+		['an unknown host', 'https://llm.example.com/v1'],
+		['a URL that it cannot parse', 'not a url'],
+	])('finds no id for %s', async (_, baseUrl) => {
+		const catalog = await catalogWith({ eurouter: 'https://api.eurouter.ai/v1' });
+
+		expect(findCatalogModelId(catalog, baseUrl, 'mistral-small-4')).toBeUndefined();
 	});
 });
 

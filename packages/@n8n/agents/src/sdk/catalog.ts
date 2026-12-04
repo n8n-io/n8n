@@ -92,6 +92,8 @@ export interface ProviderInfo {
 	id: string;
 	/** Human-readable name (e.g. 'Anthropic'). */
 	name: string;
+	/** Base URL of an OpenAI-compatible API, when models.dev lists one. */
+	api?: string;
 	/** Available (non-deprecated) models keyed by model ID. */
 	models: Record<string, ModelInfo>;
 	/**
@@ -144,6 +146,7 @@ const modelsDevProviderSchema = z.object({
 	id: z.string().min(1),
 	name: z.string().min(1),
 	npm: z.string().optional(),
+	api: z.string().optional(),
 	models: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -271,9 +274,11 @@ export async function fetchProviderCatalog(options: {
 
 		if (Object.keys(models).length === 0 && deprecatedModelIds.size === 0) continue;
 
+		const api = catalog[providerId]?.api ?? provider.api;
 		catalog[providerId] = {
 			id: providerId,
 			name: catalog[providerId]?.name ?? AGENT_PROVIDER_NAMES[providerId] ?? provider.name,
+			...(api !== undefined && { api }),
 			models: {
 				...(catalog[providerId]?.models ?? {}),
 				...models,
@@ -341,6 +346,49 @@ export async function getModelCost(
 	const { provider, model: modelName } = splitModelId(modelId);
 
 	return catalog[provider]?.models[modelName]?.cost;
+}
+
+function hostOf(url: string): string | undefined {
+	return URL.canParse(url) ? new URL(url).hostname : undefined;
+}
+
+/**
+ * Find the models.dev provider whose API runs on the host of `baseUrl`, such as
+ * the router that an OpenAI-compatible community node calls. A host that more
+ * than one provider uses, such as a provider and its coding plan, has no match.
+ */
+function findProviderIdByApiHost(catalog: ProviderCatalog, baseUrl: string): string | undefined {
+	const host = hostOf(baseUrl);
+	if (host === undefined) return undefined;
+	const matches = Object.values(catalog).filter(
+		({ api }) => api !== undefined && hostOf(api) === host,
+	);
+	return matches.length === 1 ? matches[0].id : undefined;
+}
+
+/**
+ * The `provider/model` id under which the models.dev catalog lists a model that
+ * an OpenAI-compatible API at `baseUrl` serves. A model that the provider does
+ * not list, such as an alias of a deployment, has no id.
+ */
+export function findCatalogModelId(
+	catalog: ProviderCatalog,
+	baseUrl: string,
+	model: string,
+): string | undefined {
+	const provider = findProviderIdByApiHost(catalog, baseUrl);
+	const isListed = provider !== undefined && catalog[provider].models[model] !== undefined;
+	return isListed ? `${provider}/${model}` : undefined;
+}
+
+/** {@link findCatalogModelId} on the cached catalog, so cost and context lookups find the model. */
+export async function getCatalogModelIdForApi(
+	baseUrl: string,
+	model: string,
+	fetch?: typeof globalThis.fetch,
+): Promise<string | undefined> {
+	const catalog = await getCachedCatalog({ fetch });
+	return catalog === undefined ? undefined : findCatalogModelId(catalog, baseUrl, model);
 }
 
 /**
