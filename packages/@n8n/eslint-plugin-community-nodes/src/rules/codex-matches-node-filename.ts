@@ -34,7 +34,10 @@ export const CodexMatchesNodeFilenameRule = createRule({
 				}
 
 				const packageDir = path.dirname(context.filename);
-				const registeredPaths = readPackageJsonN8n(context.filename).nodes ?? [];
+				const { nodes } = readPackageJsonN8n(context.filename);
+				const registeredPaths = Array.isArray(nodes)
+					? nodes.filter((registeredPath) => typeof registeredPath === 'string')
+					: [];
 				const expectedCodexFiles = new Set(
 					registeredPaths.flatMap((registeredPath) => codexLocations(packageDir, registeredPath)),
 				);

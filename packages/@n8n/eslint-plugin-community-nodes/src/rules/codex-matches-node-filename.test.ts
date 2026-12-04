@@ -19,7 +19,7 @@ let packageCount = 0;
  * content of its package.json, since the rule reads the folders from disk.
  */
 function createPackage(
-	n8n: { nodes?: string[] },
+	n8n: { nodes?: unknown },
 	files: string[],
 ): { filename: string; code: string } {
 	const packageDir = join(fixturesDir, `package-${++packageCount}`);
@@ -40,6 +40,13 @@ const ruleTester = new RuleTester();
 
 ruleTester.run('codex-matches-node-filename', CodexMatchesNodeFilenameRule, {
 	valid: [
+		{
+			name: 'a "n8n.nodes" that is not an array does not crash',
+			...createPackage({ nodes: 'dist/nodes/Slack/Slack.node.js' }, [
+				'dist/nodes/Slack/Slack.node.js',
+				'dist/nodes/Slack/SlackNode.node.json',
+			]),
+		},
 		{
 			name: 'a codex named after the compiled node file',
 			...createPackage({ nodes: ['dist/nodes/Slack/Slack.node.js'] }, [
@@ -107,6 +114,14 @@ ruleTester.run('codex-matches-node-filename', CodexMatchesNodeFilenameRule, {
 		},
 	],
 	invalid: [
+		{
+			name: 'entries in "n8n.nodes" that are not strings are skipped',
+			...createPackage({ nodes: [123, null, 'dist/nodes/Slack/Slack.node.js'] }, [
+				'dist/nodes/Slack/Slack.node.js',
+				'dist/nodes/Slack/SlackNode.node.json',
+			]),
+			errors: [{ messageId: 'codexNameMismatch' }],
+		},
 		{
 			name: 'a codex that is not named after a .cjs node file',
 			...createPackage({ nodes: ['dist/nodes/Slack/Slack.node.cjs'] }, [
