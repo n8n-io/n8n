@@ -259,6 +259,7 @@ describe('Internal API /rest/execution-limits/instance/usage', () => {
 });
 
 describe('Internal API /rest/execution-limits/projects/.../usage', () => {
+	const PROJECT_LIST_PATH = '/execution-limits/projects/usage';
 	const projectUsagePath = (projectId: string) => `/execution-limits/projects/${projectId}/usage`;
 
 	const dataSource = () => Container.get(DataSource);
@@ -439,6 +440,101 @@ describe('Internal API /rest/execution-limits/projects/.../usage', () => {
 			expect(
 				(await testServer.authAgentFor(owner).get(projectUsagePath(project.id))).statusCode,
 			).toBe(403);
+		});
+	});
+
+	describe('GET /projects/usage', () => {
+		test('lists only projects with a policy, with different periods and an unlimited policy, sorted by project ID', async () => {
+			const [weekly, unlimited] = [await createTeamProject(), await createTeamProject()];
+			await createTeamProject();
+			const weeklyPolicy = await givePolicy(weekly.id, {
+				name: 'Weekly',
+				periodUnit: 'week',
+				maxExecutions: 50,
+			});
+			const unlimitedPolicy = await givePolicy(unlimited.id, {
+				name: 'Unlimited',
+				periodUnit: 'month',
+				maxExecutions: null,
+			});
+			await countProjectToday(weekly.id, 7);
+
+			const response = await testServer.authAgentFor(owner).get(PROJECT_LIST_PATH);
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data.count).toBe(2);
+			const items: Array<{ projectId: string }> = response.body.data.data;
+			expect(items.map(({ projectId }) => projectId)).toEqual([weekly.id, unlimited.id].sort());
+			const byId = new Map(items.map((item) => [item.projectId, item]));
+			expect(byId.get(weekly.id)).toMatchObject({
+				periodUnit: 'week',
+				maxExecutions: 50,
+				workflowExecutions: 7,
+				remaining: 43,
+				policyId: weeklyPolicy,
+			});
+			expect(byId.get(unlimited.id)).toMatchObject({
+				periodUnit: 'month',
+				maxExecutions: null,
+				remaining: null,
+				workflowExecutions: 0,
+				policyId: unlimitedPolicy,
+			});
+			// Each project resets at the end of the period of its own policy.
+			const now = new Date();
+			const nextMonday = new Date(
+				Date.UTC(
+					now.getUTCFullYear(),
+					now.getUTCMonth(),
+					now.getUTCDate() + 7 - ((now.getUTCDay() + 6) % 7),
+				),
+			);
+			const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+			expect(byId.get(weekly.id)).toHaveProperty('resetsAt', nextMonday.toISOString());
+			expect(byId.get(unlimited.id)).toHaveProperty('resetsAt', nextMonth.toISOString());
+		});
+
+		test('returns the page that skip and take select, with the count of all projects', async () => {
+			const projects = [
+				await createTeamProject(),
+				await createTeamProject(),
+				await createTeamProject(),
+			];
+			for (const project of projects) {
+				await givePolicy(project.id, { name: null, periodUnit: 'month', maxExecutions: 10 });
+			}
+			const sortedIds = projects.map(({ id }) => id).sort();
+
+			const response = await testServer
+				.authAgentFor(owner)
+				.get(PROJECT_LIST_PATH)
+				.query({ skip: 1, take: 1 });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data.count).toBe(3);
+			expect(
+				response.body.data.data.map(({ projectId }: { projectId: string }) => projectId),
+			).toEqual([sortedIds[1]]);
+		});
+
+		test('allows a caller with the global read scope and rejects a project admin and a member with 403', async () => {
+			const projectAdmin = await createMember();
+			await createTeamProject(undefined, projectAdmin);
+
+			expect((await testServer.authAgentFor(readOnlyUser).get(PROJECT_LIST_PATH)).statusCode).toBe(
+				200,
+			);
+			expect((await testServer.authAgentFor(projectAdmin).get(PROJECT_LIST_PATH)).statusCode).toBe(
+				403,
+			);
+			expect((await testServer.authAgentFor(member).get(PROJECT_LIST_PATH)).statusCode).toBe(403);
+		});
+
+		test('rejects unauthenticated requests with 401, and requests with 403 when the license feature is disabled', async () => {
+			expect((await testServer.authlessAgent.get(PROJECT_LIST_PATH)).statusCode).toBe(401);
+
+			testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
+			expect((await testServer.authAgentFor(owner).get(PROJECT_LIST_PATH)).statusCode).toBe(403);
 		});
 	});
 });

@@ -20,7 +20,7 @@ import { ExecutionLimitWriter } from './execution-limit.writer';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type { ExecutionUsage } from './execution-usage';
 import { ExecutionUsageService } from './execution-usage.service';
-import type { ApplicableLimits, ProjectUsage } from './execution-limits.types';
+import type { ApplicableLimits, Page, PageRequest, ProjectUsage } from './execution-limits.types';
 
 @Service()
 export class ExecutionLimitsService {
@@ -99,6 +99,30 @@ export class ExecutionLimitsService {
 		});
 
 		return { projectId, usage, limits };
+	}
+
+	/**
+	 * One page of the projects that have a policy, sorted by project ID, each with the usage of
+	 * the current period of its own policy. Only team projects can have a policy. Reads the
+	 * database, so not for an execution start.
+	 */
+	async listProjectUsage(page: PageRequest): Promise<Page<ProjectUsage>> {
+		const { items: projectIds, count } =
+			await this.assignmentRepository.findPageOfProjectsWithPolicy(page, {});
+		const limits = await this.findLimitsOfProjects(projectIds);
+		// A project can lose its policy between the two reads. It then leaves the page.
+		const projects = projectIds.flatMap((projectId, index) => {
+			const projectLimits = limits[index];
+			return projectLimits ? [{ projectId, limits: projectLimits }] : [];
+		});
+		const usage = await this.usageService.getUsageOfProjects(
+			projects.map(({ projectId, limits: { periodUnit } }) => ({ projectId, period: periodUnit })),
+		);
+
+		return {
+			items: projects.map((project, index) => ({ ...project, usage: usage[index] })),
+			count,
+		};
 	}
 
 	/** The limits of each project, in the order of `projectIds`, from the same rule as the limit check. */

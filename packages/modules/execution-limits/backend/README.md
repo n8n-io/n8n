@@ -31,14 +31,16 @@ Read usage through `ExecutionUsageService` only, so each reader sees the same co
 The usage API reads through `ExecutionLimitsService.getInstanceUsage()`. That method is
 the one place that selects the period unit and the limit for the instance usage.
 
-The project usage API reads through `ExecutionLimitsService.getProjectUsage()`. It selects
-the policy of the project with `resolveProjectPolicies`, the same rule as the limit check,
-and counts the project over the period of its policy.
+The project usage API reads through `ExecutionLimitsService.getProjectUsage()` and
+`listProjectUsage()`. They select the policy of each project with `resolveProjectPolicies`,
+the same rule as the limit check, and count each project over the period of its policy.
 
 - A given period changes only the period of the count. The limits stay those of the policy.
 - A team project with no policy has no period of its own. It needs a given period, and it
   has no limit.
 - A personal project is not found, because it cannot have a policy yet.
+- The list pages over the projects that have a policy, sorted by project ID, and sums the
+  usage of that page only, with one query for each period unit.
 
 A period is a sum of UTC days. A week starts on Monday. Main and webhook processes hold
 the usage in memory, and a timer reloads it every 5 seconds. The count can be up to

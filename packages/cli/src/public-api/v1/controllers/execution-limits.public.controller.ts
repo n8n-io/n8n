@@ -1,8 +1,10 @@
 import {
 	ExecutionUsageDto,
 	InstanceExecutionLimitDto,
+	ListProjectExecutionUsageQueryDto,
 	ProjectExecutionUsageDto,
 	ProjectExecutionUsageQueryDto,
+	ProjectExecutionUsageListDto,
 	projectIdParamSchema,
 	PutInstanceExecutionLimitDto,
 	toExecutionUsage,
@@ -32,6 +34,11 @@ import {
 import { Container } from '@n8n/di';
 import { ServiceUnavailableError } from '@n8n/errors';
 import type { Response } from 'express';
+
+import {
+	encodeNextCursor,
+	resolveOffsetPagination,
+} from '@/public-api/v1/shared/services/pagination.service';
 
 const tags = ['ExecutionLimits'];
 
@@ -97,6 +104,34 @@ export class ExecutionLimitsPublicController {
 		const { usage, maxExecutions } = await (await this.service()).getInstanceUsage();
 
 		return toExecutionUsage(usage, maxExecutions);
+	}
+
+	// Routes register in declaration order, so this route must stay above any `/projects/:projectId` route.
+	@Get('/projects/usage')
+	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
+	@ApiKeyScope('executionLimit:read')
+	@GlobalScope('executionLimit:read')
+	@ApiSummary('Preview: List the execution usage of projects')
+	@ApiDescription(
+		`${PREVIEW}\n\nReturns a cursor-paginated list of the team projects that have a policy, sorted by project ID. Each item has the execution usage of the current period of the project against the limit of its policy. A project with a policy that has no maximum is in the list. Projects with no policy and personal projects are not in the list. When no project has a policy, the response is \`{ "data": [], "nextCursor": null }\`.\n\n${PROJECT_USAGE_RULES}`,
+	)
+	@ApiTags(tags)
+	@ApiResponse(200, ProjectExecutionUsageListDto)
+	@ApiErrorResponse(503)
+	async listProjectExecutionUsage(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Query query: ListProjectExecutionUsageQueryDto,
+	): Promise<ProjectExecutionUsageListDto> {
+		const { offset, limit } = resolveOffsetPagination(query);
+		const { items, count } = await (await this.service()).listProjectUsage({ offset, limit });
+
+		return {
+			data: items.map(({ projectId, usage, limits }) =>
+				toProjectExecutionUsage(projectId, usage, limits),
+			),
+			nextCursor: encodeNextCursor({ offset, limit, numberOfTotalRecords: count }),
+		};
 	}
 
 	@Get('/projects/:projectId/usage')
