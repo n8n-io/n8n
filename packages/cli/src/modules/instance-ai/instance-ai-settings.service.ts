@@ -1,6 +1,7 @@
 import { parseGoogleVertexServiceAccount } from '@n8n/ai-utilities/agent-config';
 import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
 import { EventService, CredentialsFinderService } from '@n8n/backend-services';
+import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
 import {
@@ -111,10 +112,17 @@ const ADMIN_SWITCH_ENV_VARS: Record<EnvBackedAdminSwitch, string> = {
 
 /**
  * Whether `@Env` took a value from this variable, so it overrides the saved one. `@Env` parses
- * a direct boolean value as it is, without trimming or unquoting, and ignores any other value.
+ * a boolean as it is, or trimmed when it comes from a `_FILE`, never unquoted, and ignores any
+ * other value. `readEnvValue` unquotes, so it is not used here.
  */
 function isBooleanEnvSet(envName: string): boolean {
-	const value = envName in process.env ? process.env[envName] : readEnvValue(envName);
+	const filePath = process.env[`${envName}_FILE`];
+	const value =
+		envName in process.env
+			? process.env[envName]
+			: filePath
+				? readFileSync(filePath, 'utf8').trim()
+				: undefined;
 	return value !== undefined && ['true', '1', 'false', '0'].includes(value.toLowerCase());
 }
 

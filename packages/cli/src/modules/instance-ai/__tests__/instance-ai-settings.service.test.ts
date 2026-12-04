@@ -1468,6 +1468,14 @@ describe('InstanceAiSettingsService', () => {
 			expect((await service.getAdminSettings()).envManaged.cloudBrowserEnabled).toBe(true);
 		});
 
+		it('treats a quoted _FILE value as unset, because config parsing ignores it', async () => {
+			const file = join(await mkdtemp(join(tmpdir(), 'instance-ai-env-')), 'value');
+			await writeFile(file, '"false"\n');
+			vi.stubEnv('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED_FILE', file);
+
+			expect((await service.getAdminSettings()).envManaged.cloudBrowserEnabled).toBe(false);
+		});
+
 		it('rejects a different value for a switch that an env var sets', async () => {
 			vi.stubEnv('N8N_INSTANCE_AI_SANDBOX_ENABLED', 'false');
 
