@@ -53,6 +53,15 @@ type Codex = {
 	alias: string[];
 };
 
+/**
+ * The codex of a node is the `.json` file named after the node file, so
+ * `Slack.node.js` and `Slack.node.cjs` both have `Slack.node.json`
+ */
+export function codexPathOf(nodeFilePath: string): string {
+	const baseName = path.basename(nodeFilePath, path.extname(nodeFilePath));
+	return path.join(path.dirname(nodeFilePath), `${baseName}.json`);
+}
+
 export type Types = { nodes: INodeTypeDescription[]; credentials: ICredentialType[] };
 
 /**
@@ -343,7 +352,7 @@ export abstract class DirectoryLoader implements NodeLoader {
 	 * from the codex data for the node at the given file path.
 	 */
 	private getCodex(filePath: string): CodexData {
-		const codexFilePath = this.resolvePath(`${filePath}on`); // .js to .json
+		const codexFilePath = this.resolvePath(codexPathOf(filePath));
 
 		const {
 			categories,
