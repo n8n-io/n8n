@@ -379,6 +379,64 @@ describe('AgentBuilderEditorColumn', () => {
 			expect(headerSchedules(wrapper)).toEqual([]);
 		});
 
+		it('clears the list when a reload fails', async () => {
+			getAgentTasks.mockResolvedValueOnce([task('t1')]);
+			const wrapper = await mountColumn();
+			await flushPromises();
+			expect(headerSchedules(wrapper)).toEqual([task('t1')]);
+
+			getAgentTasks.mockRejectedValueOnce(new Error('offline'));
+			wrapper.getComponent({ name: 'AgentTriggersSection' }).vm.$emit('tasks-changed');
+			await flushPromises();
+
+			expect(headerSchedules(wrapper)).toEqual([]);
+		});
+
+		it('keeps the menu disabled after a removal until the updated list is applied', async () => {
+			getAgentTasks.mockResolvedValueOnce([task('t1'), task('t2')]);
+			const wrapper = await mountColumn();
+			await flushPromises();
+			const section = wrapper.getComponent({ name: 'AgentTriggersSection' });
+			const disabled = () => wrapper.getComponent(AgentTestButton).props('schedulesDisabled');
+
+			let answer: (tasks: unknown[]) => void = () => {};
+			getAgentTasks.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+			section.vm.$emit('update:test-targets', { schedules: [], removing: true });
+			section.vm.$emit('tasks-changed');
+			section.vm.$emit('update:test-targets', { schedules: [], removing: false });
+			await flushPromises();
+
+			expect(disabled()).toBe(true);
+			expect(headerSchedules(wrapper)).toEqual([task('t1'), task('t2')]);
+
+			answer([task('t2')]);
+			await flushPromises();
+
+			expect(headerSchedules(wrapper)).toEqual([task('t2')]);
+			expect(disabled()).toBe(false);
+		});
+
+		it('ignores an older reload of the same agent that answers late', async () => {
+			const wrapper = await mountColumn();
+			await flushPromises();
+
+			let answerOlder: (tasks: unknown[]) => void = () => {};
+			let answerNewer: (tasks: unknown[]) => void = () => {};
+			getAgentTasks
+				.mockReturnValueOnce(new Promise((resolve) => (answerOlder = resolve)))
+				.mockReturnValueOnce(new Promise((resolve) => (answerNewer = resolve)));
+			const section = wrapper.getComponent({ name: 'AgentTriggersSection' });
+			section.vm.$emit('tasks-changed');
+			section.vm.$emit('tasks-changed');
+
+			answerNewer([task('new')]);
+			await flushPromises();
+			answerOlder([task('old')]);
+			await flushPromises();
+
+			expect(headerSchedules(wrapper)).toEqual([task('new')]);
+		});
+
 		it('drops the schedules of the previous agent and ignores its late answer', async () => {
 			getAgentTasks.mockResolvedValueOnce([task('old')]);
 			const wrapper = await mountColumn();

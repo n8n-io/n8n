@@ -218,27 +218,36 @@ const isCapabilitiesSubSectionsEnabled = useAgentCapabilitiesSubSectionsFlag();
 const rootStore = useRootStore();
 const scheduleTestItems = ref<AgentScheduleTestItem[]>([]);
 const scheduleRemoving = ref(false);
+// A task change is being applied, so the list may still hold a schedule that is gone.
+const scheduleRefreshing = ref(false);
 const scheduleTestTargets = computed<AgentScheduleTestTargets>(() => ({
 	schedules: scheduleTestItems.value,
-	removing: scheduleRemoving.value,
+	removing: scheduleRemoving.value || scheduleRefreshing.value,
 }));
 
+// Each load takes a number. Only the newest load may apply its answer.
+let scheduleLoadGeneration = 0;
+
 async function loadScheduleTestItems() {
+	const generation = ++scheduleLoadGeneration;
 	const projectId = props.projectId;
 	const agentId = props.agentId;
 	if (props.agentUnsaved) {
 		scheduleTestItems.value = [];
+		scheduleRefreshing.value = false;
 		return;
 	}
 	try {
 		const tasks = await getAgentTasks(rootStore.restApiContext, projectId, agentId);
-		// An answer for an agent the column has since left must not replace the current list.
-		if (props.projectId === projectId && props.agentId === agentId) {
-			scheduleTestItems.value = tasks.map(({ id, name, objective }) => ({ id, name, objective }));
-		}
+		if (generation !== scheduleLoadGeneration) return;
+		scheduleTestItems.value = tasks.map(({ id, name, objective }) => ({ id, name, objective }));
 	} catch {
-		// The menu then offers no schedules. The triggers section shows the load error.
+		if (generation !== scheduleLoadGeneration) return;
+		// A list that could not be refreshed may hold schedules that are gone. The triggers
+		// section shows the load error.
+		scheduleTestItems.value = [];
 	}
+	scheduleRefreshing.value = false;
 }
 
 watch(
@@ -246,6 +255,7 @@ watch(
 	() => {
 		scheduleTestItems.value = [];
 		scheduleRemoving.value = false;
+		scheduleRefreshing.value = false;
 	},
 );
 
@@ -256,6 +266,7 @@ watch(
 );
 
 function onTasksChanged() {
+	scheduleRefreshing.value = true;
 	void loadScheduleTestItems();
 	emit('tasks-changed');
 }
