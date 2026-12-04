@@ -40,12 +40,12 @@
 				--color-card-bg: var(--background--surface);
 				--color-card-border: oklch(0% 0 0 / 0.07);
 				--color-card-shadow: var(--shadow-color);
-				--color-link: var(--text-color--subtler);
-				--color-attribution: var(--text-color--subtler);
+				/* Not set here, so custom CSS that sets --color-link colours these texts again. */
+				--color-attribution: var(--color-link, var(--text-color--subtler));
 				--color-header: var(--text-color);
 				--color-label: var(--text-color);
-				--color-description: var(--text-color--subtle);
-				--color-option-label: var(--text-color--subtle);
+				--color-description: var(--color-link, var(--text-color--subtle));
+				--color-option-label: var(--color-link, var(--text-color--subtle));
 				--color-input-border: var(--border-color);
 				--color-input-border-hover: var(--border-color--strong);
 				--color-input-border-error: var(--border-color--danger);
@@ -402,7 +402,7 @@
 			#submit-hint {
 				margin-top: 8px;
 				font-size: var(--font-size-link);
-				color: var(--color-link);
+				color: var(--color-link, var(--text-color--subtler));
 			}
 
 			#submit-btn:disabled:hover {
