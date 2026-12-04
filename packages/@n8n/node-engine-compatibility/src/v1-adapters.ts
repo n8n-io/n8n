@@ -407,9 +407,14 @@ export function toV1ExecuteContext({
 	// connection data, and an empty input stays empty for the node to read.
 	const inputWithItems = itemsByConnection.find((items) => items.length > 0);
 	const connectionInputData = inputWithItems ?? [{ json: {} }];
-	const inputData: ITaskDataConnections = {
+	const allInputData: ITaskDataConnections = {
 		main: inputWithItems ? itemsByConnection : [connectionInputData, ...itemsByConnection.slice(1)],
 	};
+	// As v1 does (`WorkflowExecute.handleExecuteOnce`): with Execute Once on, the
+	// node gets only the first item of each input. Expressions keep every item.
+	const inputData: ITaskDataConnections = node.executeOnce
+		? { main: allInputData.main.map((items) => items?.slice(0, 1) ?? null) }
+		: allInputData;
 
 	const runExecutionData = createRunExecutionData({
 		resumeToken,
@@ -426,7 +431,7 @@ export function toV1ExecuteContext({
 
 	const executeData: IExecuteData = {
 		node,
-		data: inputData,
+		data: allInputData,
 		source: source.length > 0 ? { main: source } : null,
 	};
 	const mode = toV1ExecuteMode(stepContext);

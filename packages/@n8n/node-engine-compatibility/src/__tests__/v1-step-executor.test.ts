@@ -244,7 +244,7 @@ describe('V1StepExecutor', () => {
 		expect(result.outputs).toEqual([[expect.objectContaining({ json: { list: 0 } })]]);
 	});
 
-	it('runs a node with Execute Once on the first input item only', async () => {
+	it('runs a node with Execute Once on the first input item, with every item in expressions', async () => {
 		const graph = converter.convert(
 			v1Workflow(
 				[
@@ -253,7 +253,7 @@ describe('V1StepExecutor', () => {
 						id: 'n',
 						name: 'Subject',
 						type: 'test.echoParam',
-						parameters: { message: '={{ $json.a }}' },
+						parameters: { message: '={{ $json.a }} of {{ $input.all().length }}' },
 						executeOnce: true,
 					},
 				],
@@ -265,7 +265,8 @@ describe('V1StepExecutor', () => {
 			stepRequest(graph, 'n', items({ a: 1 }, { a: 2 }, { a: 3 })),
 		);
 
-		expect(result.outputs).toEqual([[{ json: { message: 1 } }]]);
+		// As in v1, expressions still see every input item.
+		expect(result.outputs).toEqual([[{ json: { message: '1 of 3' } }]]);
 	});
 
 	it('rejects non-v1-node steps', async () => {

@@ -55,6 +55,12 @@
 							"name": "linked",
 							"value": "={{ $('Items').item.json.list }}",
 							"type": "number"
+						},
+						{
+							"id": "c2e8a510-4d6b-4a3f-9b17-5e0f2c8d1a05",
+							"name": "inputs",
+							"value": "={{ $input.all().length }}",
+							"type": "number"
 						}
 					]
 				},

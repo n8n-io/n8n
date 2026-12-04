@@ -30,7 +30,8 @@ test.describe(
 
 			expect(itemsOf('Items')).toEqual([[{ list: 1 }, { list: 2 }, { list: 3 }]]);
 			// The node runs once, and its item links back to the first input item.
-			expect(itemsOf('Once')).toEqual([[{ first: 1, linked: 1 }]]);
+			// Expressions still see every input item.
+			expect(itemsOf('Once')).toEqual([[{ first: 1, linked: 1, inputs: 3 }]]);
 			expect(itemsOf('After')).toEqual([[{ seen: 1 }]]);
 		});
 	},
