@@ -111,7 +111,7 @@ test.describe(
 					INSTANCE_MEMBER_CREDENTIALS[0].password,
 				);
 
-				await expect(n8n.workflows.getProjectName()).toBeVisible();
+				await expect(n8n.workflows.getHeaderTitle()).toBeVisible();
 
 				await n8n.sideBar.clickProjectMenuItem(projectName);
 				await n8n.navigate.toWorkflows();

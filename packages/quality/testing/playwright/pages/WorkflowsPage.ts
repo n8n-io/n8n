@@ -42,6 +42,10 @@ export class WorkflowsPage extends BasePage {
 		return this.projectHeader.getProjectName();
 	}
 
+	getHeaderTitle() {
+		return this.projectHeader.getTitle();
+	}
+
 	getSearchBar() {
 		return this.getResourcesListSearch();
 	}

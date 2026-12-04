@@ -29,7 +29,7 @@ test.describe(
 				});
 
 				await n8n.navigate.toWorkflows();
-				await n8n.workflows.cards.getWorkflow(workflow.name).click();
+				await n8n.workflows.cards.clickWorkflowCard(workflow.name);
 
 				await expect(n8n.page).toHaveURL(/\/assistant\/[0-9a-f-]+$/, { timeout: 15_000 });
 			},

@@ -128,9 +128,8 @@ export class InstanceAiPage extends BasePage {
 	}
 
 	getNewThreadButton(): Locator {
-		return this.page
-			.getByTestId('project-instance-ai-menu-item')
-			.getByRole('menuitem', { name: 'Assistant', exact: true });
+		// The Assistant rail item opens a new chat.
+		return this.page.getByTestId('app-nav-assistant');
 	}
 
 	/**
