@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import WorkflowExtractionNameModal from '@/features/workflows/components/WorkflowExtractionNameModal.vue';
 import { WORKFLOW_EXTRACTION_NAME_MODAL_KEY } from '@/app/constants';
+import { useUIStore } from '@/app/stores/ui.store';
 import type { INodeUi } from '@/Interface';
 import type { ExtractableSubgraphData } from 'n8n-workflow';
 import cloneDeep from 'lodash/cloneDeep';
@@ -17,20 +18,27 @@ vi.mock('@/app/composables/useWorkflowExtraction', () => {
 	};
 });
 
-const ModalStub = {
+const DialogStub = {
+	props: ['open', 'header', 'description'],
+	emits: ['update:open'],
 	template: `
-		<div>
-			<slot name="header" />
-			<slot name="title" />
-			<slot name="content" />
-			<slot name="footer" />
+		<div v-if="open" role="dialog">
+			<h2 v-if="header">{{ header }}</h2>
+			<p v-if="description">{{ description }}</p>
+			<slot />
 		</div>
 	`,
 };
 
+const dialogPartStub = { template: '<div><slot /></div>' };
+
 const global = {
 	stubs: {
-		Modal: ModalStub,
+		Dialog: DialogStub,
+		DialogHeader: dialogPartStub,
+		DialogTitle: dialogPartStub,
+		DialogFooter: dialogPartStub,
+		DialogDescription: dialogPartStub,
 	},
 };
 
@@ -49,8 +57,20 @@ describe('WorkflowExtractionNameModal.vue', () => {
 	let props = DEFAULT_PROPS;
 	beforeEach(() => {
 		pinia = createTestingPinia();
+		useUIStore().modalStateById[WORKFLOW_EXTRACTION_NAME_MODAL_KEY] = { open: true };
 		props = cloneDeep(DEFAULT_PROPS);
 		vi.resetAllMocks();
+	});
+
+	it('hides the name field while the dialog is closed', () => {
+		useUIStore().modalStateById[WORKFLOW_EXTRACTION_NAME_MODAL_KEY] = { open: false };
+		const { queryByRole } = renderModal({
+			props,
+			global,
+			pinia,
+		});
+
+		expect(queryByRole('textbox')).not.toBeInTheDocument();
 	});
 
 	it('emits "close" event when the cancel button is clicked', async () => {
@@ -71,14 +91,15 @@ describe('WorkflowExtractionNameModal.vue', () => {
 		});
 
 		const input = getByRole('textbox');
-		// The auto-select isn't working for the test, so this doesn't clear the input
-		await userEvent.type(input, ' 2');
+		expect(input).toHaveValue('My Sub-workflow');
+		await userEvent.clear(input);
+		await userEvent.type(input, 'Renamed');
 		await userEvent.click(getByTestId('submit-button'));
 
 		expect(extractNodesIntoSubworkflow).toHaveBeenCalledWith(
 			DEFAULT_PROPS.data.selection,
 			DEFAULT_PROPS.data.subGraph,
-			'My Sub-workflow 2',
+			'Renamed',
 		);
 	});
 });
