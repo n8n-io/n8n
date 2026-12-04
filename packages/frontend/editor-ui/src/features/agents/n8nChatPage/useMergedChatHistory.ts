@@ -1,6 +1,6 @@
 import { computed, onMounted, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
 
-import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
+import { useAgentsInChat } from '@/features/agents/composables/useAgentsN8nChatVariantC';
 import { ASSISTANT_AGENT_HISTORY_PAGE_SIZE } from '@/features/ai/instanceAi/assistantAgent/assistantAgentThreads.store';
 import { usePagedAssistantAgentThreads } from '@/features/ai/instanceAi/assistantAgent/usePagedAssistantAgentThreads';
 import { useInstanceAiThreadHistory } from '@/features/ai/instanceAi/composables/useInstanceAiThreadHistory';
@@ -30,7 +30,8 @@ export type UseMergedChatHistoryOptions = {
  * agent paging is the shared {@link usePagedN8nChatThreads}.
  */
 export function useMergedChatHistory(options?: UseMergedChatHistoryOptions) {
-	const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
+	// Off for variant C: agent chats live on their own page, not in the chat history.
+	const isAgentsN8nChatFlag = useAgentsInChat();
 	// The committed search term lives in the store; both sources key off it.
 	const instanceAiStore = useInstanceAiStore();
 	const enabled = computed(() => toValue(options?.enabled ?? isAgentsN8nChatFlag));
