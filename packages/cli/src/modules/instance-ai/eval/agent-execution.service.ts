@@ -1070,12 +1070,15 @@ export class EvalAgentExecutionService {
 			// The ledger and the tool summaries use the real tool name, not `call_tool`.
 			const tool = effectiveToolName(entry.tool, entry.input);
 			const interceptedRequests = toolLedger.get(tool) ?? [];
+			const error = entry.canceled ? 'canceled' : entry.error;
 			return {
 				tool,
 				kind: kindForTool(tool),
 				input: truncateRecordedValue(entry.input),
 				output: truncateRecordedValue(entry.output),
-				...(entry.canceled ? { error: 'canceled' } : {}),
+				...(error !== undefined
+					? { error: truncateForLlm(error, MAX_RECORDED_TOOL_VALUE_CHARS) }
+					: {}),
 				mocked: interceptedRequests.length > 0,
 				interceptedRequests,
 				...(autoApprovedToolNames.has(tool) ? { autoApproved: true } : {}),

@@ -421,6 +421,7 @@ export interface ToolResultEntry {
 	output: unknown;
 	transformed?: boolean;
 	canceled?: boolean;
+	error?: string;
 }
 
 export interface GenerateResult {
