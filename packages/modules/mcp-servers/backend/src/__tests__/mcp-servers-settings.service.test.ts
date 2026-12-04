@@ -78,6 +78,40 @@ describe('McpServersSettingsService', () => {
 		expect(service.isEnabled()).toBe(true);
 	});
 
+	describe('on a license change to the enterprise plan', () => {
+		it('keeps the feature on when an active server exists and nothing is saved', async () => {
+			servers.hasAnyActiveServer.mockResolvedValue(true);
+			settingsRepository.getOrCreateWithReadLock.mockResolvedValue(
+				mock<Settings>({ key: MCP_SERVERS_ENABLED_KEY, value: 'true' }),
+			);
+			const service = createService();
+			await service.init();
+			expect(settingsRepository.getOrCreateWithReadLock).not.toHaveBeenCalled();
+
+			licenseState.isEnterprisePlan.mockReturnValue(true);
+			await service.keepEnabledIfInUse();
+
+			expect(settingsRepository.getOrCreateWithReadLock).toHaveBeenCalledWith(
+				MCP_SERVERS_ENABLED_KEY,
+				'true',
+				true,
+				{},
+			);
+			expect(service.isEnabled()).toBe(true);
+		});
+
+		it('turns the feature off when no active server exists', async () => {
+			const service = createService();
+			await service.init();
+
+			licenseState.isEnterprisePlan.mockReturnValue(true);
+			await service.keepEnabledIfInUse();
+
+			expect(settingsRepository.getOrCreateWithReadLock).not.toHaveBeenCalled();
+			expect(service.isEnabled()).toBe(false);
+		});
+	});
+
 	describe('at startup on the enterprise plan', () => {
 		beforeEach(() => {
 			licenseState.isEnterprisePlan.mockReturnValue(true);

@@ -63,7 +63,13 @@ describe('McpServersModule', () => {
 
 		const [onCertRefresh] = licenseState.onCertRefresh.mock.calls[0];
 		onCertRefresh('cert');
-		expect(settingsController.refreshModuleSettings).toHaveBeenCalledTimes(1);
+		await vi.waitFor(() =>
+			expect(settingsController.refreshModuleSettings).toHaveBeenCalledTimes(1),
+		);
+		expect(settingsService.keepEnabledIfInUse).toHaveBeenCalledTimes(1);
+		expect(settingsService.keepEnabledIfInUse.mock.invocationCallOrder[0]).toBeLessThan(
+			settingsController.refreshModuleSettings.mock.invocationCallOrder[0],
+		);
 
 		await module.shutdown();
 		expect(unsubscribe).toHaveBeenCalledTimes(1);

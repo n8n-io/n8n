@@ -9,7 +9,8 @@ export const MCP_SERVERS_ENABLED_KEY = 'mcpServers.enabled';
 /**
  * Whether an instance admin allows custom MCP servers on this instance.
  * With no saved value, the switch is off on the Enterprise plan and on for other plans.
- * At startup, an Enterprise instance that already has an active server saves the switch as on.
+ * At startup and on a license change, an Enterprise instance that already has an active server
+ * saves the switch as on, so existing setups stay live.
  */
 @Service()
 export class McpServersSettingsService {
@@ -41,7 +42,7 @@ export class McpServersSettingsService {
 		this.savedEnabled = enabled;
 	}
 
-	private async keepEnabledIfInUse(): Promise<void> {
+	async keepEnabledIfInUse(): Promise<void> {
 		if (this.savedEnabled !== undefined) return;
 		if (!this.licenseState.isEnterprisePlan()) return;
 		if (!(await this.servers.hasAnyActiveServer())) return;

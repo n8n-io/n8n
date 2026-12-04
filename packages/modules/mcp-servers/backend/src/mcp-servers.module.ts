@@ -40,10 +40,18 @@ export class McpServersModule implements ModuleInterface {
 			'./services/mcp-servers-settings.service.js'
 		);
 		await Container.get(McpServersSettingsService).init();
-		const { LicenseState } = await import('@n8n/backend-common');
+		const { LicenseState, Logger } = await import('@n8n/backend-common');
 		this.unsubscribeLicenseRefresh?.();
+		// A plan change can flip the default of the switch, so servers in use stay on first.
 		this.unsubscribeLicenseRefresh = Container.get(LicenseState).onCertRefresh(() => {
-			void Container.get(McpServersSettingsController).refreshModuleSettings();
+			void (async () => {
+				await Container.get(McpServersSettingsService).keepEnabledIfInUse();
+				await Container.get(McpServersSettingsController).refreshModuleSettings();
+			})().catch((error: unknown) =>
+				Container.get(Logger).warn('Failed to apply the license change to custom MCP servers', {
+					error,
+				}),
+			);
 		});
 		const { ProtectedResourceRegistry } = await import('@n8n/backend-services/auth');
 		const { McpServerProtectedResource } = await import(
