@@ -33,7 +33,11 @@ import {
 	withTurnCount,
 	type AgentSessionPlan,
 } from './agent-conversation';
-import { agentExpectationUnits, type AgentExpectationUnit } from './agent-run-schema';
+import {
+	agentExpectationUnits,
+	type AgentApprovals,
+	type AgentExpectationUnit,
+} from './agent-run-schema';
 import { agentHandler } from './artifacts/agent-handler';
 import {
 	attributionForExpectation,
@@ -290,6 +294,7 @@ async function executeAgentTurn(
 	target: AgentTurnTarget,
 	thread?: InstanceAiEvalAgentThreadTurn,
 	awaitMemory = false,
+	approvals: AgentApprovals | undefined = target.scenario.approvals,
 ): Promise<InstanceAiEvalAgentExecutionResult> {
 	const { agentId, projectId, scenario, timeoutMs, logger, agentRun } = target;
 	const send = async () =>
@@ -302,6 +307,7 @@ async function executeAgentTurn(
 			{
 				agentRun,
 				awaitMemory,
+				...(approvals !== undefined ? { approvals } : {}),
 			},
 		);
 	let evalResult = await send();
@@ -350,7 +356,15 @@ const SILENT_USER: AgentUserProxy = { nextMessage: async () => ({ kind: 'done' }
 function scenarioPlans(target: AgentTurnTarget): AgentSessionPlan[] | undefined {
 	const plans = agentSessionPlans(target.scenario);
 	if (plans || target.agentRun?.keepMemory !== true) return plans;
-	return [{ goal: target.scenario.dataSetup, maxTurns: 1, opening: 'seed' }];
+	const { approvals } = target.scenario;
+	return [
+		{
+			goal: target.scenario.dataSetup,
+			maxTurns: 1,
+			opening: 'seed',
+			...(approvals !== undefined ? { approvals } : {}),
+		},
+	];
 }
 
 /** The scenario's run: one request, or a conversation of turns and sessions. */
@@ -370,8 +384,8 @@ async function runAgentScenarioTurns(
 		user: agentSessionPlans(target.scenario)
 			? createAgentUserProxy({ logger: target.logger })
 			: SILENT_USER,
-		executeTurn: async (thread, { awaitMemory }) =>
-			await executeAgentTurn(client, target, thread, awaitMemory),
+		executeTurn: async (thread, { awaitMemory, approvals }) =>
+			await executeAgentTurn(client, target, thread, awaitMemory, approvals),
 	});
 	return {
 		evalResult: mergeConversationResult(conversation),
@@ -716,7 +730,7 @@ function buildAgentScenarioContextBlock(
 		}
 		renderedCalls.forEach(({ call, ordinal }) => {
 			sections.push(
-				`### ${String(ordinal)}. ${call.tool} (${call.kind})${call.error ? ' — ERRORED' : ''}${call.autoApproved ? ' [approval auto-granted by the harness]' : ''}`,
+				`### ${String(ordinal)}. ${call.tool} (${call.kind})${call.error ? ' — ERRORED' : ''}${call.autoApproved ? ' [approval auto-granted by the harness]' : ''}${call.approvalDenied ? ' [approval denied by the user]' : ''}`,
 				'',
 			);
 			if (call.input !== undefined) {

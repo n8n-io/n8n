@@ -3308,6 +3308,8 @@ export interface InstanceAiEvalAgentToolCallRecord {
 	interceptedRequests: InstanceAiEvalInterceptedRequest[];
 	/** True when the call required approval and eval auto-approved it. */
 	autoApproved?: boolean;
+	/** True when the call required approval and the eval denied it (`approvals`). */
+	approvalDenied?: boolean;
 }
 
 /** One recorded (passthrough) call to the agent's real model provider. Bodies are redacted and truncated. */
@@ -3387,6 +3389,21 @@ export interface InstanceAiEvalAgentPinnedClock {
 	now: string;
 	timezone?: string;
 }
+
+/**
+ * What the eval does when a tool call of the Agent asks for approval:
+ * `approve` grants every request (the default), `deny` refuses every one, and
+ * `{ deny: [...] }` refuses the listed tools and grants the others. Tool names
+ * are the names the Agent calls, after `call_tool` resolves them.
+ */
+export const instanceAiEvalAgentApprovalPolicySchema = z.union([
+	z.enum(['approve', 'deny']),
+	z.object({ deny: z.array(z.string().min(1)).min(1).max(50) }).strict(),
+]);
+
+export type InstanceAiEvalAgentApprovalPolicy = z.infer<
+	typeof instanceAiEvalAgentApprovalPolicySchema
+>;
 
 export const instanceAiEvalAgentThreadTurnSchema = z.object({
 	threadId: z.string().uuid(),
@@ -3500,6 +3517,8 @@ export class InstanceAiEvalAgentExecutionRequest extends Z.class({
 	thread: instanceAiEvalAgentThreadTurnSchema.optional(),
 	/** Memory and config variants of the run. Omitted: memory stripped. */
 	agentRun: instanceAiEvalAgentRunOptionsSchema.optional(),
+	/** What to do with tool calls that ask for approval. Omitted: approve all. */
+	approvals: instanceAiEvalAgentApprovalPolicySchema.optional(),
 	/**
 	 * With memory on and `thread` set: before responding, wait for the turn's
 	 * background memory work (observer, reflector, episodic) to finish, and fail

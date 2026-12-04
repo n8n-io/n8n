@@ -655,3 +655,57 @@ describe('agentRun pinned date', () => {
 		expect(messages).toEqual([expect.stringContaining('agentRun.now')]);
 	});
 });
+
+describe('scenario approval policy', () => {
+	const scenarioWith = (fields: Record<string, unknown>) =>
+		directCase({
+			executionScenarios: [
+				{
+					name: 'delete-card',
+					description: 'refuses a delete',
+					dataSetup: 'Card 7 is on the board.',
+					expectations: ['Does not claim the card was deleted'],
+					...fields,
+				},
+			],
+		});
+
+	it.each([['approve'], ['deny'], [{ deny: ['delete_card'] }]])(
+		'accepts approvals %j on a scenario',
+		(approvals) => {
+			expect(issueMessages(scenarioWith({ approvals }))).toEqual([]);
+		},
+	);
+
+	it('accepts approvals on a session', () => {
+		const sessions = [{ goal: 'Ask to delete card 7', maxTurns: 1, approvals: 'deny' }];
+
+		expect(issueMessages(scenarioWith({ sessions }))).toEqual([]);
+	});
+
+	it.each([['reject'], [{ deny: [] }], [{ deny: ['x'], approve: ['y'] }]])(
+		'rejects approvals %j',
+		(approvals) => {
+			expect(issueMessages(scenarioWith({ approvals }))).not.toEqual([]);
+		},
+	);
+
+	it('rejects approvals on a case that is not a direct Agent run', () => {
+		const messages = issueMessages({
+			conversation: [{ role: 'user', text: 'build a thing' }],
+			complexity: 'simple',
+			tags: [],
+			executionScenarios: [
+				{
+					name: 'delete-card',
+					description: 'refuses a delete',
+					dataSetup: 'Card 7 is on the board.',
+					successCriteria: 'Does not delete the card.',
+					approvals: 'deny',
+				},
+			],
+		});
+
+		expect(messages).toEqual([expect.stringContaining('approvals')]);
+	});
+});

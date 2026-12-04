@@ -21,6 +21,7 @@ import type {
 	InstanceAiEvalAgentPinnedClock,
 	InstanceAiEvalAgentRunOptions,
 	InstanceAiEvalAgentSideCallUsage,
+	InstanceAiEvalAgentApprovalPolicy,
 } from '@n8n/api-types';
 import { TOOL_CATALOG_CALL_TOOL_NAME } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
@@ -56,6 +57,13 @@ function effectiveToolName(toolName: string, input: unknown): string {
 	return typeof input.tool === 'string' ? input.tool : toolName;
 }
 
+/** Whether the approval policy refuses a call of `tool`. Omitted: approve all. */
+function deniesApproval(policy: InstanceAiEvalAgentApprovalPolicy | undefined, tool: string) {
+	if (policy === undefined || policy === 'approve') return false;
+	if (policy === 'deny') return true;
+	return policy.deny.includes(tool);
+}
+
 // ---------------------------------------------------------------------------
 // Runs a built first-class Agent for ONE scenario turn:
 //   - the agent's own model call is REAL (builder-chosen model, keys from the
@@ -81,6 +89,7 @@ const DEFAULT_TIMEOUT_MS = 600_000;
 const MAX_SCENARIO_HINT_CHARS = 2_000;
 const DEFAULT_MAX_ITERATIONS = 25;
 const MAX_ITERATIONS_CAP = 40;
+/** Approval decisions (granted or denied) one turn may make before it stops. */
 const MAX_AUTO_APPROVALS = 20;
 const MAX_RECORDED_TOOL_VALUE_CHARS = 4_000;
 
@@ -100,7 +109,9 @@ interface AgentRunOutput {
 	result: GenerateResult;
 	segmentToolCalls: NonNullable<GenerateResult['toolCalls']>;
 	autoApprovedToolNames: Set<string>;
-	/** A tool call suspended and was approved, so the turn ran in segments. */
+	/** Tools whose approval the run's policy denied. */
+	deniedToolNames: Set<string>;
+	/** A tool call suspended and was resumed, so the turn ran in segments. */
 	resumed: boolean;
 }
 
@@ -646,7 +657,11 @@ export class EvalAgentExecutionService {
 			world.seed,
 			evidence,
 			input,
-			{ timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS, memoryTurn },
+			{
+				timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+				memoryTurn,
+				approvals: options.approvals,
+			},
 		);
 		const { pinnedClock } = world.instrumentation;
 		return pinnedClock ? { ...turn, output: { ...turn.output, pinnedClock } } : turn;
@@ -775,7 +790,15 @@ export class EvalAgentExecutionService {
 		seed: InstanceAiEvalAgentScenarioSeed,
 		evidence: AgentRunEvidence,
 		input: AgentInput,
-		{ timeoutMs, memoryTurn }: { timeoutMs: number; memoryTurn?: MemoryTurn },
+		{
+			timeoutMs,
+			memoryTurn,
+			approvals,
+		}: {
+			timeoutMs: number;
+			memoryTurn?: MemoryTurn;
+			approvals?: InstanceAiEvalAgentApprovalPolicy;
+		},
 	): Promise<{ output: InstanceAiEvalAgentExecutionResult; threadMessages?: AgentMessage[] }> {
 		const { config, skippedFeatures } = preparation;
 		const { recorder, toolLedger, credentialHelpers } = evidence;
@@ -808,7 +831,7 @@ export class EvalAgentExecutionService {
 		let run: AgentRunOutput;
 		let memoryError: string | undefined;
 		try {
-			run = await this.generateWithAutoApprovals(agent, input, {
+			run = await this.generateWithAutoApprovals(agent, input, approvals, {
 				abortSignal: budgetSignal,
 				maxIterations,
 				...(memoryTurn ? { persistence: memoryTurn.persistence } : {}),
@@ -922,9 +945,11 @@ export class EvalAgentExecutionService {
 		return `${prefix}: ${message}`;
 	}
 
+	/** Run the turn, resuming each suspended approval as the policy says. */
 	private async generateWithAutoApprovals(
 		agent: RuntimeAgent,
 		input: AgentInput,
+		approvals: InstanceAiEvalAgentApprovalPolicy | undefined,
 		options: {
 			abortSignal: AbortSignal;
 			maxIterations: number;
@@ -933,6 +958,7 @@ export class EvalAgentExecutionService {
 		},
 	): Promise<AgentRunOutput> {
 		const autoApprovedToolNames = new Set<string>();
+		const deniedToolNames = new Set<string>();
 		const segmentToolCalls: NonNullable<GenerateResult['toolCalls']> = [];
 		const collectToolCalls = (segment: GenerateResult) => {
 			for (const entry of segment.toolCalls ?? []) {
@@ -944,28 +970,33 @@ export class EvalAgentExecutionService {
 			options.abortSignal,
 		);
 		collectToolCalls(result);
-		let approvals = 0;
-		while (approvals < MAX_AUTO_APPROVALS) {
+		let decisions = 0;
+		while (decisions < MAX_AUTO_APPROVALS) {
 			const pending = result.pendingSuspend?.[0];
 			if (!pending) break;
-			autoApprovedToolNames.add(effectiveToolName(pending.toolName, pending.input));
-			approvals++;
+			const tool = effectiveToolName(pending.toolName, pending.input);
+			const deny = deniesApproval(approvals, tool);
+			(deny ? deniedToolNames : autoApprovedToolNames).add(tool);
+			decisions++;
+			const resume = { runId: pending.runId, toolCallId: pending.toolCallId, ...options };
 			result = await raceWithAbort(
 				async () =>
-					await agent.approve('generate', {
-						runId: pending.runId,
-						toolCallId: pending.toolCallId,
-						...options,
-					}),
+					deny ? await agent.deny('generate', resume) : await agent.approve('generate', resume),
 				options.abortSignal,
 			);
 			collectToolCalls(result);
 		}
-		return { result, segmentToolCalls, autoApprovedToolNames, resumed: approvals > 0 };
+		return {
+			result,
+			segmentToolCalls,
+			autoApprovedToolNames,
+			deniedToolNames,
+			resumed: decisions > 0,
+		};
 	}
 
 	private executionResult(
-		{ result, segmentToolCalls, autoApprovedToolNames }: AgentRunOutput,
+		{ result, segmentToolCalls, autoApprovedToolNames, deniedToolNames }: AgentRunOutput,
 		preparation: AgentEvaluationPreparation,
 		seed: InstanceAiEvalAgentScenarioSeed,
 		{ recorder, toolLedger, credentialHelpers }: AgentRunEvidence,
@@ -974,7 +1005,7 @@ export class EvalAgentExecutionService {
 		const mcpServers = config.mcpServers ?? [];
 		const errors: string[] = [];
 		if ((result.pendingSuspend?.length ?? 0) > 0) {
-			errors.push(`Run still suspended after ${MAX_AUTO_APPROVALS} auto-approvals`);
+			errors.push(`Run still suspended after ${MAX_AUTO_APPROVALS} approval decisions`);
 		}
 		if (result.error !== undefined) {
 			errors.push(
@@ -992,6 +1023,11 @@ export class EvalAgentExecutionService {
 			(toolLedger.get(tool) ?? []).some((request) => request.nodeType?.startsWith('mcp:'))
 				? 'mcp'
 				: 'other');
+		// A policy decides by tool name, so every call of one tool gets the same decision.
+		const approvalFlags = (tool: string) => ({
+			...(autoApprovedToolNames.has(tool) ? { autoApproved: true } : {}),
+			...(deniedToolNames.has(tool) ? { approvalDenied: true } : {}),
+		});
 		const toolCalls = segmentToolCalls.map((entry): InstanceAiEvalAgentToolCallRecord => {
 			// The ledger and the tool summaries use the real tool name, not `call_tool`.
 			const tool = effectiveToolName(entry.tool, entry.input);
@@ -1004,7 +1040,7 @@ export class EvalAgentExecutionService {
 				...(entry.canceled ? { error: 'canceled' } : {}),
 				mocked: interceptedRequests.length > 0,
 				interceptedRequests,
-				...(autoApprovedToolNames.has(tool) ? { autoApproved: true } : {}),
+				...approvalFlags(tool),
 			};
 		});
 		// Ledger entries with no matching toolCalls record are either errored
@@ -1021,7 +1057,7 @@ export class EvalAgentExecutionService {
 					'Not attributed to a reported tool call (a delegated sub-agent call, or an errored call) — see interceptedRequests',
 				mocked: interceptedRequests.length > 0,
 				interceptedRequests,
-				...(autoApprovedToolNames.has(tool) ? { autoApproved: true } : {}),
+				...approvalFlags(tool),
 			});
 		}
 

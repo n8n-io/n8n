@@ -6,6 +6,7 @@
 
 import {
 	agentConfigOverrideError,
+	instanceAiEvalAgentApprovalPolicySchema,
 	instanceAiEvalAgentRunOptionsSchema,
 	mergeAgentConfigOverrides,
 } from '@n8n/api-types';
@@ -136,9 +137,17 @@ export const AgentExpectationsSchema = z.array(z.string().min(1)).superRefine((l
 	}
 });
 
-/** A session may grade what happened in it, e.g. recall in a later session. */
+/** What the simulated user answers when a tool call asks for approval:
+ *  `approve` (the default), `deny`, or `{ deny: [tool names] }`. */
+export const AgentApprovalsSchema = instanceAiEvalAgentApprovalPolicySchema;
+
+export type AgentApprovals = z.infer<typeof AgentApprovalsSchema>;
+
+/** A session may grade what happened in it, e.g. recall in a later session. Its
+ *  `approvals` replaces the scenario's for the session. */
 export const AgentSessionSchema = AgentUserTurnsSchema.extend({
 	expectations: AgentExpectationsSchema.optional(),
+	approvals: AgentApprovalsSchema.optional(),
 }).strict();
 
 export type AgentSession = z.infer<typeof AgentSessionSchema>;
@@ -153,6 +162,8 @@ export const agentScenarioFields = {
 	userTurns: AgentUserTurnsSchema.optional(),
 	/** One thread per session, all for the same user (episodic memory). */
 	sessions: AgentSessionsSchema.optional(),
+	/** Omitted = every approval request is granted. */
+	approvals: AgentApprovalsSchema.optional(),
 };
 
 /** Case fields that drive the assistant build. A direct run has no assistant
@@ -199,6 +210,7 @@ export interface AgentScenarioView {
 	successCriteria?: string;
 	seedDataTables?: TableShape[];
 	userTurns?: unknown;
+	approvals?: unknown;
 	expectations?: string[];
 	sessions?: Array<Partial<AgentSession>>;
 }
@@ -334,13 +346,14 @@ function scenarioTurnIssues(c: AgentRunCaseView): CaseIssue[] {
 		const hasTurns = scenario.userTurns !== undefined;
 		const hasSessions = scenario.sessions !== undefined;
 		const hasExpectations = scenario.expectations !== undefined;
-		if (!hasTurns && !hasSessions && !hasExpectations) return [];
+		const hasApprovals = scenario.approvals !== undefined;
+		if (!hasTurns && !hasSessions && !hasExpectations && !hasApprovals) return [];
 		if (!c.agentRun) {
 			return [
 				{
 					path: ['executionScenarios', index],
 					message:
-						'userTurns, sessions and expectations drive an Agent run — they need agentRun on the case',
+						'userTurns, sessions, expectations and approvals drive an Agent run — they need agentRun on the case',
 				},
 			];
 		}

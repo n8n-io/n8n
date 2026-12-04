@@ -631,6 +631,102 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		});
 	});
 
+	describe('approval policy', () => {
+		const suspendOn = (toolName: string) =>
+			makeGenerateResult({
+				pendingSuspend: [
+					{ runId: 'run-1', toolCallId: 'tc-1', toolName, input: {}, suspendPayload: {} },
+				],
+			});
+		const declined = (tool: string) =>
+			makeGenerateResult({
+				toolCalls: [
+					{
+						tool,
+						input: {},
+						output: { declined: true, message: `Tool "${tool}" was not approved` },
+					},
+				],
+			});
+
+		it('denies every suspended tool call when the policy is deny', async () => {
+			const approve = vi.fn();
+			const deny = vi.fn().mockResolvedValue(declined('Danger_Tool'));
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(suspendOn('Danger_Tool')),
+				approve,
+				deny,
+				close: vi.fn(),
+			});
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, {
+				...request,
+				approvals: 'deny',
+			});
+
+			expect(deny).toHaveBeenCalledWith(
+				'generate',
+				expect.objectContaining({ runId: 'run-1', toolCallId: 'tc-1' }),
+			);
+			expect(approve).not.toHaveBeenCalled();
+			expect(result.success).toBe(true);
+			const call = result.toolCalls.find((c) => c.tool === 'Danger_Tool');
+			expect(call).toMatchObject({ approvalDenied: true });
+			expect(call?.autoApproved).toBeUndefined();
+		});
+
+		it('denies only the listed tools and approves the others', async () => {
+			const deny = vi.fn().mockResolvedValue(declined('Delete_Tool'));
+			const approve = vi.fn().mockResolvedValue(suspendOn('Delete_Tool'));
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(suspendOn('Send_Tool')),
+				approve,
+				deny,
+				close: vi.fn(),
+			});
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, {
+				...request,
+				approvals: { deny: ['Delete_Tool'] },
+			});
+
+			expect(approve).toHaveBeenCalledTimes(1);
+			expect(deny).toHaveBeenCalledTimes(1);
+			const call = result.toolCalls.find((c) => c.tool === 'Delete_Tool');
+			expect(call?.approvalDenied).toBe(true);
+			expect(call?.autoApproved).toBeUndefined();
+		});
+
+		it('matches a denied tool by the name call_tool resolves to', async () => {
+			const deny = vi.fn().mockResolvedValue(makeGenerateResult());
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(
+					makeGenerateResult({
+						pendingSuspend: [
+							{
+								runId: 'run-1',
+								toolCallId: 'tc-1',
+								toolName: 'call_tool',
+								input: { tool: 'delete_card', arguments: {} },
+								suspendPayload: {},
+							},
+						],
+					}),
+				),
+				approve: vi.fn(),
+				deny,
+				close: vi.fn(),
+			});
+
+			await buildService().executeWithLlmMock('agent-1', user, {
+				...request,
+				approvals: { deny: ['delete_card'] },
+			});
+
+			expect(deny).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	it('flags only the deferred tool that suspended, not every call_tool', async () => {
 		const suspended = makeGenerateResult({
 			pendingSuspend: [

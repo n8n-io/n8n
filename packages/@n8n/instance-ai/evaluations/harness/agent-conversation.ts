@@ -18,6 +18,7 @@ import type {
 import { isRecord } from '@n8n/utils/is-record';
 import { randomUUID } from 'node:crypto';
 
+import type { AgentApprovals } from './agent-run-schema';
 import type { ExecutionScenario, TranscriptStep, TranscriptTurn } from '../types';
 import type {
 	AgentUserContext,
@@ -33,6 +34,8 @@ export interface AgentSessionPlan {
 	goal: string;
 	maxTurns: number;
 	opening: 'seed' | 'user';
+	/** Sent on every turn of the session. Omitted: every approval is granted. */
+	approvals?: AgentApprovals;
 }
 
 export interface AgentConversationTurn {
@@ -76,20 +79,31 @@ export function withTurnCount(error: unknown, turnCount: number): AgentRunError 
 }
 
 /** `awaitMemory`: wait for the turn's background memory work before the
- *  response, because a later session of the same user follows. */
+ *  response, because a later session of the same user follows. `approvals`:
+ *  the session's approval policy. */
 export type ExecuteAgentTurn = (
 	thread: InstanceAiEvalAgentThreadTurn,
-	options: { awaitMemory: boolean },
+	options: { awaitMemory: boolean; approvals?: AgentApprovals },
 ) => Promise<InstanceAiEvalAgentExecutionResult>;
 
 /** The sessions a scenario runs, or undefined for a single-shot scenario. */
 export function agentSessionPlans(scenario: ExecutionScenario): AgentSessionPlan[] | undefined {
+	// A session's own policy replaces the scenario's.
+	const policy = (approvals: AgentApprovals | undefined) => {
+		const effective = approvals ?? scenario.approvals;
+		return effective === undefined ? {} : { approvals: effective };
+	};
 	if (scenario.sessions) {
-		return scenario.sessions.map(({ goal, maxTurns }) => ({ goal, maxTurns, opening: 'user' }));
+		return scenario.sessions.map(({ goal, maxTurns, approvals }) => ({
+			goal,
+			maxTurns,
+			opening: 'user',
+			...policy(approvals),
+		}));
 	}
 	if (scenario.userTurns) {
 		const { goal, maxTurns } = scenario.userTurns;
-		return [{ goal, maxTurns, opening: 'seed' }];
+		return [{ goal, maxTurns, opening: 'seed', ...policy(undefined) }];
 	}
 	return undefined;
 }
@@ -101,6 +115,7 @@ export function newEvalResourceId(): string {
 interface ConversationContext {
 	resourceId: string;
 	awaitMemory?: boolean;
+	approvals?: AgentApprovals;
 	dataSetup: string;
 	user: AgentUserProxy;
 	executeTurn: ExecuteAgentTurn;
@@ -132,7 +147,11 @@ export async function runAgentConversation(input: {
 			const last = index === input.plans.length - 1;
 			// Which turn ends a session is known only after the simulated user stops,
 			// so every turn of a session that another session follows waits for memory.
-			await runSession(plan, last, session, earlier, { ...context, awaitMemory: !last });
+			await runSession(plan, last, session, earlier, {
+				...context,
+				awaitMemory: !last,
+				approvals: plan.approvals,
+			});
 			if (session.turns.some((turn) => !turn.result.success)) break;
 		}
 	} catch (error) {
@@ -237,7 +256,10 @@ async function runTurn(
 			...(message !== undefined ? { message } : {}),
 			...(final ? { final } : {}),
 		},
-		{ awaitMemory: context.awaitMemory === true },
+		{
+			awaitMemory: context.awaitMemory === true,
+			...(context.approvals !== undefined ? { approvals: context.approvals } : {}),
+		},
 	);
 	throwIfTurnOutOfStep(result, expectedTurn);
 	const userMessage = result.thread?.userMessage ?? message ?? result.seed.openingMessage;
@@ -348,16 +370,32 @@ function conversationMemory(
 	};
 }
 
+type ToolCallRecord = InstanceAiEvalAgentExecutionResult['toolCalls'][number];
+
+/** The user's answer to a call's approval request, when it asked for one. */
+function approvalStep(call: ToolCallRecord): TranscriptStep[] {
+	if (!call.autoApproved && !call.approvalDenied) return [];
+	return [
+		{
+			kind: 'confirmation',
+			toolName: call.tool,
+			resumeReason: 'the tool asked the user for approval',
+			approved: call.approvalDenied !== true,
+		},
+	];
+}
+
 function stepsOf(result: InstanceAiEvalAgentExecutionResult): TranscriptStep[] {
-	const toolSteps = result.toolCalls.map(
-		(call): TranscriptStep => ({
+	const toolSteps = result.toolCalls.flatMap((call): TranscriptStep[] => [
+		...approvalStep(call),
+		{
 			kind: 'tool-call',
 			toolName: call.tool,
 			...(isRecord(call.input) ? { args: call.input } : {}),
 			...(call.output !== undefined ? { result: call.output } : {}),
 			...(call.error ? { error: call.error } : {}),
-		}),
-	);
+		},
+	]);
 	return [...toolSteps, { kind: 'agent-text', text: result.finalText }];
 }
 
