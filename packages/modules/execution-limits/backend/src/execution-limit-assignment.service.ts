@@ -6,7 +6,13 @@ import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment
 import { rejectAboveInstanceLimit, toValidLimits } from './execution-limit-policy-input';
 import { ExecutionLimitPolicyRepository } from './execution-limit-policy.repository';
 import { ExecutionLimitWriter, unaudited } from './execution-limit.writer';
-import type { AssignablePolicyScope, ExecutionLimits } from './execution-limits.types';
+import type {
+	AssignablePolicyScope,
+	ExecutionLimits,
+	Page,
+	PageRequest,
+	ProjectOfPolicy,
+} from './execution-limits.types';
 
 /**
  * Sets where the limits of a project or a scope come from: a shared policy, or the
@@ -45,14 +51,25 @@ export class ExecutionLimitAssignmentService {
 		);
 	}
 
-	/** Removes this shared policy only. Projects with a different policy keep it. */
+	async listProjectsOfPolicy(policyId: string, page: PageRequest): Promise<Page<ProjectOfPolicy>> {
+		const storedId = await this.getPolicyIdOrFail(policyId, {});
+
+		return await this.assignmentRepository.findProjectsOfPolicy(storedId, page, {});
+	}
+
+	/**
+	 * Removes this shared policy only. Projects with a different policy keep it.
+	 * Each id must be a team project, as for an assignment.
+	 */
 	async unassignPolicyFromProjects(
 		policyId: string,
-		projectIds: string[],
+		requestedProjectIds: string[],
 		updatedBy: string | null,
 		loginId?: string,
 	): Promise<void> {
+		const projectIds = [...new Set(requestedProjectIds)];
 		if (projectIds.length === 0) return;
+		await this.rejectUnlessTeamProjects(projectIds);
 
 		await this.writer.commit(updatedBy, loginId, async (ctx) => {
 			const storedId = await this.getPolicyIdOrFail(policyId, ctx);

@@ -988,11 +988,14 @@ export {
 	ScimUserCreateDto,
 } from './scim';
 export {
+	AssignExecutionLimitPolicyProjectsDto,
 	CreateExecutionLimitPolicyDto,
 	DuplicateExecutionLimitPolicyDto,
 	ExecutionLimitPolicyDto,
 	ExecutionLimitPolicyListDto,
 	ExecutionLimitPolicyPageQueryDto,
+	ExecutionLimitPolicyProjectListDto,
+	UnassignExecutionLimitPolicyProjectsQueryDto,
 	UpdateExecutionLimitPolicyDto,
 } from './execution-limits/execution-limit-policy.dto';
 export {
