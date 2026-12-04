@@ -47,6 +47,19 @@
 			"position": [300, 300],
 			"id": "a2a6f0a4-6f7a-4c55-9d43-4b5a1d6e0004",
 			"credentials": { "dropcontactApi": { "id": "1", "name": "Dropcontact account" } }
+		},
+		{
+			"parameters": {
+				"email": "lea@example.com",
+				"additionalFields": {},
+				"options": { "waitTime": 10 }
+			},
+			"name": "Enrich Not Ready First",
+			"type": "n8n-nodes-base.dropcontact",
+			"typeVersion": 1,
+			"position": [300, 450],
+			"id": "a2a6f0a4-6f7a-4c55-9d43-4b5a1d6e0005",
+			"credentials": { "dropcontactApi": { "id": "1", "name": "Dropcontact account" } }
 		}
 	],
 	"pinData": {
@@ -54,7 +67,8 @@
 			{ "json": { "request_id": "Rq7Pz3Mn5Yt", "success": true, "error": false } }
 		],
 		"Enrich": [{ "json": { "email": [{ "email": "jan@example.com" }] } }],
-		"Fetch Request": [{ "json": { "email": [{ "email": "anna@example.com" }] } }]
+		"Fetch Request": [{ "json": { "email": [{ "email": "anna@example.com" }] } }],
+		"Enrich Not Ready First": [{ "json": { "email": [{ "email": "lea@example.com" }] } }]
 	},
 	"connections": {
 		"When clicking 'Execute workflow'": {
@@ -62,7 +76,8 @@
 				[
 					{ "node": "Enrich Simplified", "type": "main", "index": 0 },
 					{ "node": "Enrich", "type": "main", "index": 0 },
-					{ "node": "Fetch Request", "type": "main", "index": 0 }
+					{ "node": "Fetch Request", "type": "main", "index": 0 },
+					{ "node": "Enrich Not Ready First", "type": "main", "index": 0 }
 				]
 			]
 		}

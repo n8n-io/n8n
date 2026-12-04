@@ -5,9 +5,17 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, NodeApiError, requestPath } from 'n8n-workflow';
+import { Time } from '@n8n/constants';
+import {
+	NodeConnectionTypes,
+	NodeApiError,
+	requestPath,
+	sleepUnlessExecutionCancelled,
+} from 'n8n-workflow';
 
 import { dropcontactApiRequest, mapPairedItemsFrom } from './GenericFunction';
+
+const POLL_INTERVAL_MS = 5 * Time.seconds.toMilliseconds;
 
 export class Dropcontact implements INodeType {
 	description: INodeTypeDescription = {
@@ -208,7 +216,7 @@ export class Dropcontact implements INodeType {
 						},
 						default: 45,
 						description:
-							'When not simplifying the response, data will be fetched in two steps. This parameter controls how long to wait (in seconds) before trying the second step.',
+							'Maximum time to wait (in seconds) for the contact data. The node checks every 5 seconds and returns as soon as the data is ready.',
 					},
 					{
 						displayName: 'French Company Enrich',
@@ -271,7 +279,7 @@ export class Dropcontact implements INodeType {
 				responseData = (await dropcontactApiRequest.call(
 					this,
 					'POST',
-					requestPath`/batch`,
+					requestPath`/v1/enrich/all`,
 					{ data, siren, language },
 					{},
 				)) as { request_id: string; error: string; success: boolean };
@@ -292,18 +300,25 @@ export class Dropcontact implements INodeType {
 					}
 				}
 
-				if (!simplify) {
+				if (!simplify && responseData.success) {
 					const waitTime = this.getNodeParameter('options.waitTime', 0, 45) as number;
+					const requestId: string = responseData.request_id;
+					const deadline = Date.now() + waitTime * Time.seconds.toMilliseconds;
 
-					const delay = async (ms: any) => await new Promise((res) => setTimeout(res, ms * 1000));
-					await delay(waitTime);
-					responseData = await dropcontactApiRequest.call(
-						this,
-						'GET',
-						requestPath`/batch/${responseData.request_id}`,
-						{},
-						{},
-					);
+					do {
+						await sleepUnlessExecutionCancelled(
+							this,
+							Math.min(POLL_INTERVAL_MS, Math.max(0, deadline - Date.now())),
+						);
+						responseData = await dropcontactApiRequest.call(
+							this,
+							'GET',
+							requestPath`/v1/enrich/all/${requestId}`,
+							{},
+							{},
+						);
+					} while (!responseData.success && !responseData.error && Date.now() < deadline);
+
 					if (!responseData.success) {
 						if (this.continueOnFail()) {
 							const executionData = this.helpers.constructExecutionMetaData(
@@ -313,6 +328,8 @@ export class Dropcontact implements INodeType {
 								},
 							);
 							returnData.push(...executionData);
+						} else if (responseData.error) {
+							throw new NodeApiError(this.getNode(), { error: responseData.reason });
 						} else {
 							throw new NodeApiError(this.getNode(), {
 								error: responseData.reason,
@@ -328,7 +345,7 @@ export class Dropcontact implements INodeType {
 							returnData.push(...executionData);
 						});
 					}
-				} else {
+				} else if (simplify) {
 					const executionData = this.helpers.constructExecutionMetaData(
 						this.helpers.returnJsonArray(responseData as IDataObject[]),
 						{
@@ -345,7 +362,7 @@ export class Dropcontact implements INodeType {
 					responseData = (await dropcontactApiRequest.call(
 						this,
 						'GET',
-						requestPath`/batch/${requestId}`,
+						requestPath`/v1/enrich/all/${requestId}`,
 						{},
 						{},
 					)) as { request_id: string; error: string; success: boolean };
