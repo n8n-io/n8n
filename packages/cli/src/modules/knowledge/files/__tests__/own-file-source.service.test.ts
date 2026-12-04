@@ -383,8 +383,10 @@ describe('KnowledgeOwnFileSourceService', () => {
 				]);
 				expect(order).toEqual(['agent_files', 'lock', 'read', 'content', 'collection']);
 				expect(availabilityService.isCollectionsEnabled).not.toHaveBeenCalled();
-				expect(agentFileRepository.deleteByAgentId).toHaveBeenCalledWith(agentId, {});
+				// Both tables in the one transaction, so a failure keeps the rows and their references.
 				expect(transactions.run).toHaveBeenCalledOnce();
+				expect(agentFileRepository.findByAgentId).toHaveBeenCalledWith(agentId, ctx);
+				expect(agentFileRepository.deleteByAgentId).toHaveBeenCalledWith(agentId, ctx);
 				expect(collectionRepository.lockPrivateByAgentId).toHaveBeenCalledWith(agentId, ctx);
 				expect(collectionFileRepository.deleteDatabaseContent).toHaveBeenCalledWith(
 					['db-key'],

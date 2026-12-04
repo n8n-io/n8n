@@ -114,20 +114,21 @@ export class KnowledgeOwnFileSourceService {
 
 	/**
 	 * Deletes every own file of the agent in both tables, whatever the flag says,
-	 * because a file uploaded under the other flag state still has content. The
+	 * because a file uploaded under the other flag state still has content. One
+	 * transaction holds both, so a failure keeps every row and its reference. The
 	 * private collection goes in the shape of a collection delete: the lock, the
 	 * read of the storage references and the delete of the `binary_data` content
-	 * in one transaction with the collection row, which the cascade follows.
-	 * Returns the references of the content in a byte store, which the caller
-	 * deletes after the commit.
+	 * with the collection row, which the cascade follows. Returns the references
+	 * of the content in a byte store, which the caller deletes after the commit.
 	 */
 	async deleteAll(agentId: string): Promise<KnowledgeFileStorageReference[]> {
-		const agentFiles = await this.agentFileRepository.findByAgentId(agentId, {});
-		await this.agentFileRepository.deleteByAgentId(agentId, {});
+		return await this.transactions.run({}, async (ctx) => {
+			const agentFiles = await this.agentFileRepository.findByAgentId(agentId, ctx);
+			await this.agentFileRepository.deleteByAgentId(agentId, ctx);
+			const references = agentFiles.map(({ storedAt, storageKey }) => ({ storedAt, storageKey }));
 
-		const privateFiles = await this.transactions.run({}, async (ctx) => {
 			if (!(await this.collectionRepository.lockPrivateByAgentId(agentId, ctx))) {
-				return [];
+				return references;
 			}
 
 			const files = await this.collectionFileRepository.findStorageReferencesByAgentId(
@@ -138,13 +139,8 @@ export class KnowledgeOwnFileSourceService {
 			await this.collectionFileRepository.deleteDatabaseContent(databaseKeys, ctx);
 			await this.collectionRepository.deletePrivateByAgentId(agentId, ctx);
 
-			return filesStoredOutsideDatabase;
+			return [...references, ...filesStoredOutsideDatabase];
 		});
-
-		return [
-			...agentFiles.map(({ storedAt, storageKey }) => ({ storedAt, storageKey })),
-			...privateFiles,
-		];
 	}
 
 	/** Agents without files are not in the map. */
