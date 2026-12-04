@@ -198,6 +198,13 @@ const addAgentToolInput = {
 	description: mcpServerToolDescriptionSchema
 		.optional()
 		.describe('Optional tool description for AI clients'),
+	allowDraft: z
+		.boolean()
+		.optional()
+		.default(false)
+		.describe(
+			'When true, allows adding an unpublished agent (it remains broken until published). Defaults to false.',
+		),
 } satisfies z.ZodRawShape;
 
 const addNodeToolInput = {
@@ -671,7 +678,7 @@ export class McpCustomServerToolsService {
 			name: MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME,
 			config: {
 				description:
-					'Add a project Agent as a tool on a custom MCP server. The Agent must belong to the server project and not require human approvals. An agent tool exposes the fixed inputs message (required) and sessionId (optional).',
+					'Add a project Agent as a tool on a custom MCP server. The Agent must belong to the server project, not require human approvals, and be published (unless allowDraft=true). An agent tool exposes the fixed inputs message (required) and sessionId (optional).',
 				inputSchema: addAgentToolInput,
 				annotations: {
 					title: 'Add Custom MCP Server Agent Tool',
@@ -711,7 +718,7 @@ export class McpCustomServerToolsService {
 							input.serverId,
 							agentId,
 							actor,
-							options,
+							{ ...options, allowDraft: input.allowDraft ?? false },
 						);
 						return {
 							ok: true,

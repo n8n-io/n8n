@@ -539,12 +539,37 @@ describe('McpCustomServerToolsService', () => {
 				SERVER_ID,
 				'agent-1',
 				actor,
-				{ toolName: 'sales_coach', description: 'Helps qualify deals.', draftSource: 'edited' },
+				{
+					toolName: 'sales_coach',
+					description: 'Helps qualify deals.',
+					draftSource: 'edited',
+					allowDraft: false,
+				},
 			);
 			expect(result.structuredContent).toMatchObject({
 				ok: true,
 				tool: { id: TOOL_ID, kind: 'agent', targetId: 'agent-1' },
 			});
+		});
+
+		it('passes allowDraft=true to add an unpublished agent', async () => {
+			serverTools.addAgentTool.mockResolvedValue(agentTool);
+
+			await callTool('add_custom_mcp_server_agent_tool', {
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+				agentId: 'agent-1',
+				allowDraft: true,
+			});
+
+			expect(serverTools.addAgentTool).toHaveBeenCalledWith(
+				user,
+				TEAM_PROJECT_ID,
+				SERVER_ID,
+				'agent-1',
+				actor,
+				{ allowDraft: true },
+			);
 		});
 	});
 
