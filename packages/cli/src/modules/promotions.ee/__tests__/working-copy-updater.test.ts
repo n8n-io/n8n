@@ -1541,6 +1541,38 @@ describe('WorkingCopyUpdater', () => {
 			);
 			expect(await readExported('projects/alpha-p1/project.json')).toBe(other);
 		});
+
+		it('refuses a folder named for the project ID that holds another project deeper down', async () => {
+			const nested = JSON.stringify({ id: 'p2', name: 'Beta' });
+			await writeTree(exportFolder, {
+				'manifest.json': manifestFile(makeManifest()),
+				'projects/alpha-p1/project.json': projectFile,
+				'projects/alpha-p1/sub/project.json': nested,
+			});
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				'"projects/alpha-p1/sub" on the branch holds another project. Remove it and retry.',
+			);
+			expect(await readExported('projects/alpha-p1/sub/project.json')).toBe(nested);
+		});
+
+		it('removes nothing when the check before the first write fails', async () => {
+			const manifest = manifestFile(
+				makeManifest({ projects: [{ ...alpha, target: 'projects/alpha-p1' }] }),
+			);
+			await writeTree(exportFolder, {
+				'manifest.json': manifest,
+				'projects/alpha-p1/project.json': projectFile,
+			});
+
+			await expect(
+				updater.removeProjectFolder(exportFolder, 'p1', () => {
+					throw new Error('lease lost');
+				}),
+			).rejects.toThrow('lease lost');
+			expect(await readExported('projects/alpha-p1/project.json')).toBe(projectFile);
+			expect(await readExported('manifest.json')).toBe(manifest);
+		});
 	});
 
 	describe('symbolic links on the branch', () => {

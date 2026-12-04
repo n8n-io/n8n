@@ -169,8 +169,11 @@ export class WorkingCopyUpdater {
 		if (folders.length === 0) return false;
 
 		const { state } = await this.scanBranch(exportFolder);
-		const targets = new Set(folders.map(({ name }) => `${directory}/${name}`));
-		const other = state.projects?.find(({ id, target }) => targets.has(target) && id !== projectId);
+		const targets = folders.map(({ name }) => `${directory}/${name}`);
+		const other = state.projects?.find(
+			({ id, target }) =>
+				id !== projectId && targets.some((t) => target === t || isUnder(target, t)),
+		);
 		if (other) {
 			throw new BadRequestError(
 				`"${other.target}" on the branch holds another project. Remove it and retry.`,
