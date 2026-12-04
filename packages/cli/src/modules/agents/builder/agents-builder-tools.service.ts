@@ -2107,7 +2107,7 @@ export class AgentsBuilderToolsService {
 		}
 
 		return {
-			...(await this.cancelUnsupportedDraftTest(result, agentId, user, previewPath)),
+			...(await this.cancelUnsupportedDraftTest(result, agentId, projectId, user, previewPath)),
 			...note,
 		};
 	}
@@ -2115,9 +2115,14 @@ export class AgentsBuilderToolsService {
 	private async cancelUnsupportedDraftTest(
 		result: Extract<AgentTestRunResult, { status: 'suspended' }>,
 		agentId: string,
+		projectId: string,
 		user: User,
 		previewPath: string,
 	) {
+		// The calls before the interactive step were simulated, so the builder must not report them as real.
+		const simulated = result.simulation
+			? await this.describeSimulatedRun(result.simulation, agentId, projectId)
+			: {};
 		const cancelled = await this.agentTestRunService.cancelSuspendedRuns({
 			agentId,
 			suspensions: result.suspensions,
@@ -2131,6 +2136,7 @@ export class AgentsBuilderToolsService {
 					'This test needs approval, but its suspended run could not be cancelled. Open Preview before continuing this session.',
 				sessionId: result.sessionId,
 				previewPath,
+				...simulated,
 			};
 		}
 
@@ -2145,6 +2151,7 @@ export class AgentsBuilderToolsService {
 				toolName,
 			})),
 			previewPath,
+			...simulated,
 		};
 	}
 

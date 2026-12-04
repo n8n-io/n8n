@@ -3563,6 +3563,64 @@ describe('AgentsBuilderToolsService', () => {
 				previewPath: '/projects/project-1/agents/agent-1?openPreview=true',
 			});
 		});
+
+		it.each([
+			{ cancelled: true, status: 'approval_required' },
+			{ cancelled: false, status: 'error' },
+		])(
+			'keeps the simulation metadata when a simulated run stops on an interactive step (cancelled: $cancelled)',
+			async ({ cancelled, status }) => {
+				const { service, agentTestRunService } = makeService();
+				vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
+				agentTestRunService.executeDraftRun.mockResolvedValue({
+					status: 'suspended',
+					response: 'I sent the email. Choose a date.',
+					sessionId: 'session-1',
+					executionId: 'execution-1',
+					simulation: {
+						toolCalls: [
+							{
+								toolCallId: 'tc-email',
+								toolName: 'send_email',
+								route: 'simulated_made_up',
+								reason: 'invented_by_llm',
+								input: {
+									to: ['customer@example.com'],
+									subject: 'Refund update',
+									body: 'Your refund is on the way.',
+								},
+							},
+						],
+					},
+					suspensions: [
+						{
+							runId: 'run-1',
+							toolCallId: 'tool-call-1',
+							toolName: 'schedule_record',
+							suspendPayload: { type: 'choice', options: ['today', 'tomorrow'] },
+							resumeSchema: { type: 'object' },
+						},
+					],
+				});
+				agentTestRunService.cancelSuspendedRuns.mockResolvedValue(cancelled);
+
+				const result = await getCallAgentTool(service).handler!({ message: 'Email them' }, ctx);
+
+				expect(result).toMatchObject({
+					status,
+					simulated: true,
+					simulationNote: expect.stringContaining('simulated test run'),
+					simulation: {
+						toolCalls: [
+							expect.objectContaining({
+								toolCallId: 'tc-email',
+								preview: expect.objectContaining({ kind: 'email', subject: 'Refund update' }),
+							}),
+						],
+					},
+				});
+			},
+		);
 	});
 
 	describe('agent_builder_publish_agent / agent_builder_unpublish_agent tools', () => {
