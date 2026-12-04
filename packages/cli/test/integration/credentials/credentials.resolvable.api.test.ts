@@ -219,13 +219,17 @@ describe('GET /credentials — connectedByMe', () => {
 		await seedUserEntry(r3.id, memberA.id);
 
 		const repository = Container.get(DynamicCredentialUserEntryRepository);
-		const findSpy = vi.spyOn(repository, 'findUserConnections');
+		const findSpy = vi.spyOn(repository, 'find');
 
 		try {
 			await testServer.authAgentFor(memberA).get('/credentials').expect(200);
 
 			expect(findSpy).toHaveBeenCalledTimes(1);
-			expect(findSpy).toHaveBeenCalledWith(memberA.id, SYSTEM_RESOLVER_ID, expect.any(Array));
+			const firstCall = findSpy.mock.calls[0]?.[0];
+			expect(firstCall).toBeDefined();
+			const where = (firstCall as { where: { userId: string; credentialId: unknown } }).where;
+			expect(where.userId).toBe(memberA.id);
+			expect(where.credentialId).toBeDefined();
 		} finally {
 			findSpy.mockRestore();
 		}
@@ -433,12 +437,12 @@ describe('PATCH /credentials/:id — isResolvable toggle cleanup', () => {
 		await seedUserEntry(resolvable.id, memberB.id);
 
 		const entryRepository = Container.get(DynamicCredentialUserEntryRepository);
-		const beforeCount = await entryRepository.countByCredentialId(resolvable.id);
+		const beforeCount = await entryRepository.countBy({ credentialId: resolvable.id });
 		expect(beforeCount).toBe(2);
 
 		await patchResolvable(resolvable.id, false, memberA);
 
-		const afterCount = await entryRepository.countByCredentialId(resolvable.id);
+		const afterCount = await entryRepository.countBy({ credentialId: resolvable.id });
 		expect(afterCount).toBe(0);
 
 		const after = await testServer
@@ -455,7 +459,7 @@ describe('PATCH /credentials/:id — isResolvable toggle cleanup', () => {
 		await patchResolvable(resolvable.id, false, memberA);
 
 		const entryRepository = Container.get(DynamicCredentialUserEntryRepository);
-		const count = await entryRepository.countByCredentialId(resolvable.id);
+		const count = await entryRepository.countBy({ credentialId: resolvable.id });
 		expect(count).toBe(0);
 	});
 });
@@ -477,7 +481,10 @@ describe('PUT /credentials/:id/transfer — resolvable connection reconciliation
 			.send({ destinationProjectId: destinationProject.id })
 			.expect(200);
 
-		const remaining = await entryRepository().countByCredentialAndUser(resolvable.id, memberB.id);
+		const remaining = await entryRepository().countBy({
+			credentialId: resolvable.id,
+			userId: memberB.id,
+		});
 		expect(remaining).toBe(0);
 	});
 
@@ -496,7 +503,10 @@ describe('PUT /credentials/:id/transfer — resolvable connection reconciliation
 			.send({ destinationProjectId: destinationProject.id })
 			.expect(200);
 
-		const remaining = await entryRepository().countByCredentialAndUser(resolvable.id, memberB.id);
+		const remaining = await entryRepository().countBy({
+			credentialId: resolvable.id,
+			userId: memberB.id,
+		});
 		expect(remaining).toBe(1);
 	});
 
@@ -517,7 +527,10 @@ describe('PUT /credentials/:id/transfer — resolvable connection reconciliation
 			.send({ destinationProjectId: destinationProject.id })
 			.expect(200);
 
-		const remaining = await entryRepository().countByCredentialAndUser(resolvable.id, admin.id);
+		const remaining = await entryRepository().countBy({
+			credentialId: resolvable.id,
+			userId: admin.id,
+		});
 		expect(remaining).toBe(1);
 	});
 });

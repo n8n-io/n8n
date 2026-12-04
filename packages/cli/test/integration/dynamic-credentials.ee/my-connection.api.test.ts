@@ -100,8 +100,10 @@ describe('DELETE /credentials/:credentialId/my-connection', () => {
 			.delete(`/credentials/${credential.id}/my-connection`)
 			.expect(204);
 
-		const remaining = await userEntryRepository.countByCredentialAndUser(credential.id, memberA.id);
-		expect(remaining).toBe(0);
+		const remaining = await userEntryRepository.find({
+			where: { credentialId: credential.id, userId: memberA.id },
+		});
+		expect(remaining).toHaveLength(0);
 	});
 
 	test("does not affect other users' entries on the same credential", async () => {
@@ -114,11 +116,10 @@ describe('DELETE /credentials/:credentialId/my-connection', () => {
 			.delete(`/credentials/${credential.id}/my-connection`)
 			.expect(204);
 
-		const memberBEntries = await userEntryRepository.countByCredentialAndUser(
-			credential.id,
-			memberB.id,
-		);
-		expect(memberBEntries).toBe(1);
+		const memberBEntries = await userEntryRepository.find({
+			where: { credentialId: credential.id, userId: memberB.id },
+		});
+		expect(memberBEntries).toHaveLength(1);
 	});
 
 	test('returns 404 when no entry exists for the running user', async () => {
@@ -176,11 +177,10 @@ describe('DELETE /credentials/:credentialId/my-connection', () => {
 			.delete(`/credentials/${credential.id}/my-connection`)
 			.expect(204);
 
-		const remaining = await userEntryRepository.countByCredentialAndUser(
-			credential.id,
-			outsider.id,
-		);
-		expect(remaining).toBe(0);
+		const remaining = await userEntryRepository.find({
+			where: { credentialId: credential.id, userId: outsider.id },
+		});
+		expect(remaining).toHaveLength(0);
 	});
 
 	test('rejects unauthenticated requests', async () => {

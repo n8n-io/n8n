@@ -1,7 +1,7 @@
 import { testDb, testModules } from '@n8n/backend-test-utils';
-import { CredentialsRepository, TransactionRunner, UserRepository, type Person } from '@n8n/db';
+import { CredentialsRepository, UserRepository, type Person } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { DataSource, type FindOptionsWhere, type Repository } from '@n8n/typeorm';
+import type { FindOptionsWhere } from '@n8n/typeorm';
 
 import { DynamicCredentialUserEntry } from '@/modules/dynamic-credentials.ee/database/entities/dynamic-credential-user-entry';
 import { DynamicCredentialResolverRepository } from '@/modules/dynamic-credentials.ee/database/repositories/credential-resolver.repository';
@@ -13,8 +13,6 @@ import { createUser } from '../shared/db/users';
 
 describe('DynamicCredentialUserEntryRepository', () => {
 	let repository: DynamicCredentialUserEntryRepository;
-	let entityRepository: Repository<DynamicCredentialUserEntry>;
-	let transactionRunner: TransactionRunner;
 	let previousEnvVar: string | undefined;
 
 	beforeAll(async () => {
@@ -23,8 +21,6 @@ describe('DynamicCredentialUserEntryRepository', () => {
 		await testModules.loadModules(['dynamic-credentials']);
 		await testDb.init();
 		repository = Container.get(DynamicCredentialUserEntryRepository);
-		entityRepository = Container.get(DataSource).getRepository(DynamicCredentialUserEntry);
-		transactionRunner = Container.get(TransactionRunner);
 	});
 
 	afterAll(async () => {
@@ -67,10 +63,16 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry.data = 'encrypted-user-data';
 
 			// ACT
-			const savedEntry = await repository.saveEntry(entry);
+			const savedEntry = await repository.save(entry);
 
 			// Retrieve it back
-			const foundEntry = await repository.findByKey(credential.id, user.id, resolver.id);
+			const foundEntry = await repository.findOne({
+				where: {
+					credentialId: credential.id,
+					userId: user.id,
+					resolverId: resolver.id,
+				},
+			});
 
 			// ASSERT
 			expect(savedEntry).toBeDefined();
@@ -107,14 +109,24 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry.resolverId = resolver.id;
 			entry.data = 'original-data';
 
-			await repository.saveEntry(entry);
+			await repository.save(entry);
 
 			// ACT - Update the entry
-			entry.data = 'updated-data';
-			const updatedEntry = await repository.saveEntry(entry);
+			const updatedEntry = await repository.save({
+				credentialId: credential.id,
+				userId: user.id,
+				resolverId: resolver.id,
+				data: 'updated-data',
+			});
 
 			// ASSERT
-			const foundEntry = await repository.findByKey(credential.id, user.id, resolver.id);
+			const foundEntry = await repository.findOne({
+				where: {
+					credentialId: credential.id,
+					userId: user.id,
+					resolverId: resolver.id,
+				},
+			});
 
 			expect(updatedEntry.data).toBe('updated-data');
 			expect(foundEntry?.data).toBe('updated-data');
@@ -142,22 +154,37 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry.resolverId = resolver.id;
 			entry.data = 'test-data';
 
-			await repository.saveEntry(entry);
+			await repository.save(entry);
 
 			// Verify it exists
-			const entryBeforeDelete = await repository.findByKey(credential.id, user.id, resolver.id);
+			const entryBeforeDelete = await repository.findOne({
+				where: {
+					credentialId: credential.id,
+					userId: user.id,
+					resolverId: resolver.id,
+				},
+			});
 			expect(entryBeforeDelete).toBeDefined();
 
 			// ACT - Delete the entry
-			const affected = await repository.deleteByKey(credential.id, user.id, resolver.id);
+			await repository.delete({
+				credentialId: credential.id,
+				userId: user.id,
+				resolverId: resolver.id,
+			});
 
 			// ASSERT
-			expect(affected).toBe(1);
-			const entryAfterDelete = await repository.findByKey(credential.id, user.id, resolver.id);
+			const entryAfterDelete = await repository.findOne({
+				where: {
+					credentialId: credential.id,
+					userId: user.id,
+					resolverId: resolver.id,
+				},
+			});
 			expect(entryAfterDelete).toBeNull();
 		});
 
-		it('should find multiple entries and delete pairs inside a transaction context', async () => {
+		it('should find multiple entries', async () => {
 			// ARRANGE
 			const credential = await createCredentials({
 				name: 'Test Credential',
@@ -184,31 +211,18 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry2.resolverId = resolver.id;
 			entry2.data = 'data-2';
 
-			await repository.saveEntry(entry1);
-			await repository.saveEntry(entry2);
+			await repository.save([entry1, entry2]);
 
 			// ACT
-			const pairs = await repository.findPairsByUserIds([user1.id, user2.id], credential.id);
-
-			// ASSERT
-			expect(pairs).toHaveLength(2);
-			expect(pairs.map((e) => e.userId).sort()).toEqual([user1.id, user2.id].sort());
-
-			await expect(
-				transactionRunner.run({}, async (ctx) => {
-					await repository.deleteByPairs([{ credentialId: credential.id, userId: user1.id }], ctx);
-					throw new Error('rollback');
-				}),
-			).rejects.toThrow('rollback');
-
-			expect(await repository.countByCredentialAndUser(credential.id, user1.id)).toBe(1);
-
-			await transactionRunner.run({}, async (ctx) => {
-				await repository.deleteByPairs([{ credentialId: credential.id, userId: user1.id }], ctx);
+			const entries = await repository.find({
+				where: {
+					credentialId: credential.id,
+				},
 			});
 
-			expect(await repository.countByCredentialAndUser(credential.id, user1.id)).toBe(0);
-			expect(await repository.countByCredentialAndUser(credential.id, user2.id)).toBe(1);
+			// ASSERT
+			expect(entries).toHaveLength(2);
+			expect(entries.map((e) => e.userId).sort()).toEqual([user1.id, user2.id].sort());
 		});
 	});
 
@@ -241,18 +255,27 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry2.resolverId = resolver.id;
 			entry2.data = 'data-2';
 
-			await repository.saveEntry(entry1);
-			await repository.saveEntry(entry2);
+			await repository.save([entry1, entry2]);
 
 			// Verify entries exist
-			expect(await repository.countByCredentialId(credential.id)).toBe(2);
+			const entriesBeforeDelete = await repository.find({
+				where: {
+					credentialId: credential.id,
+				},
+			});
+			expect(entriesBeforeDelete).toHaveLength(2);
 
 			// ACT - Delete the credential
 			const credentialsRepository = Container.get(CredentialsRepository);
 			await credentialsRepository.delete({ id: credential.id });
 
 			// ASSERT - All entries for this credential should be cascade deleted
-			expect(await repository.countByCredentialId(credential.id)).toBe(0);
+			const entriesAfterDelete = await repository.find({
+				where: {
+					credentialId: credential.id,
+				},
+			});
+			expect(entriesAfterDelete).toHaveLength(0);
 		});
 
 		it('should cascade delete entries when user is deleted', async () => {
@@ -287,18 +310,27 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry2.resolverId = resolver.id;
 			entry2.data = 'data-2';
 
-			await repository.saveEntry(entry1);
-			await repository.saveEntry(entry2);
+			await repository.save([entry1, entry2]);
 
 			// Verify entries exist
-			expect(await repository.findPairsByUserIds([user.id])).toHaveLength(2);
+			const entriesBeforeDelete = await repository.find({
+				where: {
+					userId: user.id,
+				},
+			});
+			expect(entriesBeforeDelete).toHaveLength(2);
 
 			// ACT - Delete the user
 			const userRepository = Container.get(UserRepository);
 			await userRepository.delete({ id: user.id });
 
 			// ASSERT - All entries for this user should be cascade deleted
-			expect(await repository.findPairsByUserIds([user.id])).toHaveLength(0);
+			const entriesAfterDelete = await repository.find({
+				where: {
+					userId: user.id,
+				},
+			});
+			expect(entriesAfterDelete).toHaveLength(0);
 		});
 
 		it('should cascade delete entries when resolver is deleted', async () => {
@@ -333,11 +365,10 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry2.resolverId = resolver.id;
 			entry2.data = 'data-2';
 
-			await repository.saveEntry(entry1);
-			await repository.saveEntry(entry2);
+			await repository.save([entry1, entry2]);
 
 			// Verify entries exist
-			const entriesBeforeDelete = await entityRepository.find({
+			const entriesBeforeDelete = await repository.find({
 				where: {
 					resolverId: resolver.id,
 				},
@@ -349,7 +380,7 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			await resolverRepository.delete({ id: resolver.id });
 
 			// ASSERT - All entries for this resolver should be cascade deleted
-			const entriesAfterDelete = await entityRepository.find({
+			const entriesAfterDelete = await repository.find({
 				where: {
 					resolverId: resolver.id,
 				},
@@ -379,10 +410,10 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry.resolverId = resolver.id;
 			entry.data = 'encrypted-test-data';
 
-			await entityRepository.save(entry);
+			await repository.save(entry);
 
 			// ACT - Fetch entry with credential relationship loaded
-			const foundEntry = await entityRepository.findOne({
+			const foundEntry = await repository.findOne({
 				where: {
 					credentialId: credential.id,
 					userId: user.id,
@@ -423,10 +454,10 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry.resolverId = resolver.id;
 			entry.data = 'encrypted-test-data';
 
-			await entityRepository.save(entry);
+			await repository.save(entry);
 
 			// ACT - Fetch entry with user relationship loaded
-			const foundEntry = await entityRepository.findOne({
+			const foundEntry = await repository.findOne({
 				where: {
 					credentialId: credential.id,
 					userId: user.id,
@@ -464,10 +495,10 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry.resolverId = resolver.id;
 			entry.data = 'encrypted-test-data';
 
-			await entityRepository.save(entry);
+			await repository.save(entry);
 
 			// ACT - Fetch entry with resolver relationship loaded
-			const foundEntry = await entityRepository.findOne({
+			const foundEntry = await repository.findOne({
 				where: {
 					credentialId: credential.id,
 					userId: user.id,
@@ -508,10 +539,10 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry.resolverId = resolver.id;
 			entry.data = 'encrypted-test-data';
 
-			await entityRepository.save(entry);
+			await repository.save(entry);
 
 			// ACT - Fetch entry with all relationships loaded
-			const foundEntry = await entityRepository.findOne({
+			const foundEntry = await repository.findOne({
 				where: {
 					credentialId: credential.id,
 					userId: user.id,
@@ -559,10 +590,10 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry2.resolverId = resolver.id;
 			entry2.data = 'data-2';
 
-			await entityRepository.save([entry1, entry2]);
+			await repository.save([entry1, entry2]);
 
 			// ACT - Query entries for user1
-			const user1Entries = await entityRepository.find({
+			const user1Entries = await repository.find({
 				where: {
 					userId: user1.id,
 				},
@@ -617,10 +648,10 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry3.resolverId = resolver.id;
 			entry3.data = 'data-3';
 
-			await entityRepository.save([entry1, entry2, entry3]);
+			await repository.save([entry1, entry2, entry3]);
 
 			// ACT - Query entries where credential type is 'oAuth2Api'
-			const oauthEntries = await entityRepository.find({
+			const oauthEntries = await repository.find({
 				where: {
 					credential: {
 						type: 'oAuth2Api',
@@ -680,10 +711,10 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry3.resolverId = resolver3.id;
 			entry3.data = 'data-3';
 
-			await entityRepository.save([entry1, entry2, entry3]);
+			await repository.save([entry1, entry2, entry3]);
 
 			// ACT - Query entries where resolver type is 'aws-secrets-manager'
-			const awsEntries = await entityRepository.find({
+			const awsEntries = await repository.find({
 				where: {
 					resolver: {
 						type: 'aws-secrets-manager',
@@ -733,10 +764,10 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry2.resolverId = resolver.id;
 			entry2.data = 'data-2';
 
-			await entityRepository.save([entry1, entry2]);
+			await repository.save([entry1, entry2]);
 
 			// ACT - Query entries where user email is 'alice@example.com'
-			const aliceEntries = await entityRepository.find({
+			const aliceEntries = await repository.find({
 				where: {
 					user: {
 						email: 'alice@example.com',
@@ -808,10 +839,10 @@ describe('DynamicCredentialUserEntryRepository', () => {
 			entry4.resolverId = resolver1.id;
 			entry4.data = 'data-4';
 
-			await entityRepository.save([entry1, entry2, entry3, entry4]);
+			await repository.save([entry1, entry2, entry3, entry4]);
 
 			// ACT - Query entries where credential type is 'oAuth2Api', user is user1, AND resolver type is 'aws-secrets-manager'
-			const filteredEntries = await entityRepository.find({
+			const filteredEntries = await repository.find({
 				where: {
 					credential: {
 						type: 'oAuth2Api',

@@ -2,8 +2,8 @@ import type { UsersListFilterDto } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 import { PROJECT_OWNER_ROLE_SLUG, PROJECT_VIEWER_ROLE_SLUG } from '@n8n/permissions';
 import { splitSearchTerms } from '@n8n/utils/search/matches-all-terms';
-import type { FindOptionsWhere, Repository, SelectQueryBuilder } from '@n8n/typeorm';
-import { Brackets, DataSource, EntityManager, In, IsNull, Not } from '@n8n/typeorm';
+import type { EntityManager, FindOptionsWhere, Repository, SelectQueryBuilder } from '@n8n/typeorm';
+import { Brackets, DataSource, In, IsNull, Not } from '@n8n/typeorm';
 
 import { BaseRepository } from './base-repository';
 import { ApiKey, AuthIdentity, Project, User, type UserKind } from '../entities';
@@ -139,18 +139,6 @@ export class UserRepository extends BaseRepository<User> {
 		return await this.managerFor(ctx).findOne(User, {
 			where: { id },
 			relations: ['role'],
-		});
-	}
-
-	async findByIdsWithRoleScopes(
-		userIds: string[],
-		context?: EntityManager | OperationContext,
-	): Promise<User[]> {
-		if (userIds.length === 0) return [];
-		const manager = context instanceof EntityManager ? context : this.managerFor(context ?? {});
-		return await manager.find(User, {
-			where: { id: In(userIds) },
-			relations: { role: { scopes: true } },
 		});
 	}
 

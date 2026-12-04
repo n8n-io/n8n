@@ -29,11 +29,13 @@ export class DynamicCredentialUserEntryStorage implements ICredentialEntriesStor
 		resolverId: string,
 		_: Record<string, unknown>,
 	): Promise<string | null> {
-		const entry = await this.dynamicCredentialUserEntryRepository.findByKey(
-			credentialId,
-			userId,
-			resolverId,
-		);
+		const entry = await this.dynamicCredentialUserEntryRepository.findOne({
+			where: {
+				credentialId,
+				userId,
+				resolverId,
+			},
+		});
 
 		return entry?.data ?? null;
 	}
@@ -54,11 +56,9 @@ export class DynamicCredentialUserEntryStorage implements ICredentialEntriesStor
 		data: string,
 		_: Record<string, unknown>,
 	): Promise<void> {
-		let entry = await this.dynamicCredentialUserEntryRepository.findByKey(
-			credentialId,
-			userId,
-			resolverId,
-		);
+		let entry = await this.dynamicCredentialUserEntryRepository.findOne({
+			where: { credentialId, userId, resolverId },
+		});
 
 		if (!entry) {
 			entry = new DynamicCredentialUserEntry();
@@ -68,7 +68,7 @@ export class DynamicCredentialUserEntryStorage implements ICredentialEntriesStor
 		}
 
 		entry.data = data;
-		await this.dynamicCredentialUserEntryRepository.saveEntry(entry);
+		await this.dynamicCredentialUserEntryRepository.save(entry);
 	}
 
 	/**
@@ -84,7 +84,11 @@ export class DynamicCredentialUserEntryStorage implements ICredentialEntriesStor
 		resolverId: string,
 		_: Record<string, unknown>,
 	): Promise<void> {
-		await this.dynamicCredentialUserEntryRepository.deleteByKey(credentialId, userId, resolverId);
+		await this.dynamicCredentialUserEntryRepository.delete({
+			credentialId,
+			userId,
+			resolverId,
+		});
 	}
 
 	/**
@@ -94,6 +98,6 @@ export class DynamicCredentialUserEntryStorage implements ICredentialEntriesStor
 	 * @param handle - The resolver handle containing the resolver ID
 	 */
 	async deleteAllCredentialData(handle: CredentialResolverHandle): Promise<void> {
-		await this.dynamicCredentialUserEntryRepository.deleteByResolverId(handle.resolverId);
+		await this.dynamicCredentialUserEntryRepository.delete({ resolverId: handle.resolverId });
 	}
 }

@@ -1,8 +1,8 @@
 import { Service } from '@n8n/di';
 import type { CredentialSharingRole, Scope } from '@n8n/permissions';
 import { hasGlobalScope, PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
-import type { FindOptionsWhere, SelectQueryBuilder } from '@n8n/typeorm';
-import { DataSource, EntityManager, In, Not, Repository } from '@n8n/typeorm';
+import type { EntityManager, FindOptionsWhere, SelectQueryBuilder } from '@n8n/typeorm';
+import { DataSource, In, Not, Repository } from '@n8n/typeorm';
 
 import { BaseRepository } from './base-repository';
 import type { CredentialsEntity, User } from '../entities';
@@ -220,12 +220,11 @@ export class SharedCredentialsRepository extends Repository<SharedCredentials> {
 		pairs: Array<{ credentialId: string; userId: string }>,
 		scope: Scope,
 		credentialRoles: string[],
-		context?: EntityManager | OperationContext,
+		trx?: EntityManager,
 	): Promise<Array<{ credentialId: string; userId: string }>> {
 		if (pairs.length === 0 || credentialRoles.length === 0) return [];
 
-		const manager =
-			context instanceof EntityManager ? context : this.table.managerFor(context ?? {});
+		const manager = trx ?? this.manager;
 		const credentialIds = [...new Set(pairs.map((p) => p.credentialId))];
 		const userIds = [...new Set(pairs.map((p) => p.userId))];
 

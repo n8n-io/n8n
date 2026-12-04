@@ -1,12 +1,10 @@
 import type { Logger } from '@n8n/backend-common';
 import type {
-	CredentialsRepository,
 	OperationContext,
 	ProjectRelationRepository,
 	RoleRepository,
 	SharedCredentialsRepository,
 	Transaction,
-	TransactionRunner,
 	User,
 	UserRepository,
 } from '@n8n/db';
@@ -36,7 +34,6 @@ const makeEntry = (credentialId: string, userId: string, data = ''): DynamicCred
 describe('CredentialConnectionStatusService', () => {
 	const repository = mock<DynamicCredentialUserEntryRepository>();
 	const userRepository = mock<UserRepository>();
-	const credentialsRepository = mock<CredentialsRepository>();
 	const sharedCredentialsRepository = mock<SharedCredentialsRepository>();
 	const roleService = mock<RoleService>();
 	const projectRelationRepository = mock<ProjectRelationRepository>();
@@ -44,19 +41,16 @@ describe('CredentialConnectionStatusService', () => {
 	const logger = mock<Logger>();
 	const em = mock<EntityManager>();
 	const roleRepository = mock<RoleRepository>();
-	const transactionRunner = mock<TransactionRunner>();
 
 	const service = new CredentialConnectionStatusService(
 		repository,
 		userRepository,
-		credentialsRepository,
 		sharedCredentialsRepository,
 		roleService,
 		projectRelationRepository,
 		cipher,
 		logger,
 		roleRepository,
-		transactionRunner,
 	);
 
 	const CRED_ID = 'cred-1';
@@ -77,13 +71,11 @@ describe('CredentialConnectionStatusService', () => {
 			const result = await service.findMyConnections('user-1', []);
 
 			expect(result.size).toBe(0);
-			expect(repository.findUserConnections).not.toHaveBeenCalled();
+			expect(repository.find).not.toHaveBeenCalled();
 		});
 
 		it('reports the provider account the stored token belongs to', async () => {
-			repository.findUserConnections.mockResolvedValueOnce([
-				makeEntry(CRED_ID, 'user-1', 'encrypted'),
-			]);
+			repository.find.mockResolvedValueOnce([makeEntry(CRED_ID, 'user-1', 'encrypted')]);
 			cipher.decryptV2.mockResolvedValueOnce(storedToken({ email: 'me@gmail.com' }));
 
 			const result = await service.findMyConnections('user-1', [CRED_ID]);
@@ -92,21 +84,21 @@ describe('CredentialConnectionStatusService', () => {
 		});
 
 		it('scopes the lookup to the caller and the system resolver', async () => {
-			repository.findUserConnections.mockResolvedValueOnce([]);
+			repository.find.mockResolvedValueOnce([]);
 
 			await service.findMyConnections('user-1', [CRED_ID]);
 
-			expect(repository.findUserConnections).toHaveBeenCalledWith('user-1', SYSTEM_RESOLVER_ID, [
-				CRED_ID,
-			]);
+			expect(repository.find).toHaveBeenCalledWith(
+				expect.objectContaining({
+					where: expect.objectContaining({ userId: 'user-1', resolverId: SYSTEM_RESOLVER_ID }),
+				}),
+			);
 		});
 
 		it('reports a connection with no account when the token carries no identity', async () => {
 			// Gmail asks for no identity scope, so Google returns no id_token. Routine,
 			// so it must stay silent rather than look like a failure.
-			repository.findUserConnections.mockResolvedValueOnce([
-				makeEntry(CRED_ID, 'user-1', 'encrypted'),
-			]);
+			repository.find.mockResolvedValueOnce([makeEntry(CRED_ID, 'user-1', 'encrypted')]);
 			cipher.decryptV2.mockResolvedValueOnce(storedToken({ access_token: 'tok' }));
 
 			const result = await service.findMyConnections('user-1', [CRED_ID]);
@@ -119,9 +111,7 @@ describe('CredentialConnectionStatusService', () => {
 		it('warns but still reports a connection when its entry cannot be decrypted', async () => {
 			// Unreadable stored data breaks the credential at execution too, so it is
 			// not the same class of event as a token without an identity claim.
-			repository.findUserConnections.mockResolvedValueOnce([
-				makeEntry(CRED_ID, 'user-1', 'unreadable'),
-			]);
+			repository.find.mockResolvedValueOnce([makeEntry(CRED_ID, 'user-1', 'unreadable')]);
 			cipher.decryptV2.mockRejectedValueOnce(new Error('bad decrypt'));
 
 			const result = await service.findMyConnections('user-1', [CRED_ID]);
@@ -135,9 +125,7 @@ describe('CredentialConnectionStatusService', () => {
 		});
 
 		it('still reports a connection when its entry holds no token', async () => {
-			repository.findUserConnections.mockResolvedValueOnce([
-				makeEntry(CRED_ID, 'user-1', 'encrypted'),
-			]);
+			repository.find.mockResolvedValueOnce([makeEntry(CRED_ID, 'user-1', 'encrypted')]);
 			cipher.decryptV2.mockResolvedValueOnce(JSON.stringify({ apiKey: 'k' }));
 
 			const result = await service.findMyConnections('user-1', [CRED_ID]);
@@ -153,12 +141,12 @@ describe('CredentialConnectionStatusService', () => {
 		it('is a no-op when userIds is empty', async () => {
 			await service.cleanupOrphanedEntriesForUsers([], em);
 
-			expect(repository.findPairsByUserIds).not.toHaveBeenCalled();
+			expect(em.find).not.toHaveBeenCalled();
 			expect(repository.deleteByPairs).not.toHaveBeenCalled();
 		});
 
 		it('is a no-op when no entries exist for the given users', async () => {
-			repository.findPairsByUserIds.mockResolvedValueOnce([]);
+			em.find.mockResolvedValueOnce([]);
 
 			await service.cleanupOrphanedEntriesForUsers(['user-1'], em);
 
@@ -170,37 +158,22 @@ describe('CredentialConnectionStatusService', () => {
 		it('is a no-op when userIds is empty', async () => {
 			await service.cleanupOrphanedEntriesForUsersInContext([], {});
 
-			expect(transactionRunner.run).not.toHaveBeenCalled();
 			expect(roleRepository.runInTransaction).not.toHaveBeenCalled();
 		});
 
-		it('runs cleanup inside TransactionRunner and threads OperationContext to repositories', async () => {
+		it('runs cleanup using the transaction manager resolved from the context', async () => {
 			const ctx: OperationContext = { trx: mock<Transaction>() };
-			const member = makeUser('user-1');
-			transactionRunner.run.mockImplementationOnce(async (passedCtx, fn) => await fn(passedCtx));
-			repository.findPairsByUserIds.mockResolvedValueOnce([
-				{ credentialId: CRED_ID, userId: 'user-1' },
-			]);
-			userRepository.findByIdsWithRoleScopes.mockResolvedValueOnce([member]);
-			sharedCredentialsRepository.findPairsWithCredentialAccess.mockResolvedValueOnce([]);
-			credentialsRepository.findGloballyConnectableIds.mockResolvedValueOnce([]);
+			roleRepository.runInTransaction.mockImplementationOnce(
+				async (passedCtx, fn) => await fn(em, passedCtx),
+			);
+			em.find.mockResolvedValueOnce([]);
 
 			await service.cleanupOrphanedEntriesForUsersInContext(['user-1'], ctx);
 
-			expect(transactionRunner.run).toHaveBeenCalledWith(ctx, expect.any(Function));
-			expect(roleRepository.runInTransaction).not.toHaveBeenCalled();
-			expect(repository.findPairsByUserIds).toHaveBeenCalledWith(['user-1'], undefined, ctx);
-			expect(userRepository.findByIdsWithRoleScopes).toHaveBeenCalledWith(['user-1'], ctx);
-			expect(sharedCredentialsRepository.findPairsWithCredentialAccess).toHaveBeenCalledWith(
-				[{ credentialId: CRED_ID, userId: 'user-1' }],
-				'credential:connect',
-				VALID_CRED_ROLES,
-				ctx,
-			);
-			expect(credentialsRepository.findGloballyConnectableIds).toHaveBeenCalledWith([CRED_ID], ctx);
-			expect(repository.deleteByPairs).toHaveBeenCalledWith(
-				[{ credentialId: CRED_ID, userId: 'user-1' }],
-				ctx,
+			expect(roleRepository.runInTransaction).toHaveBeenCalledWith(ctx, expect.any(Function));
+			expect(em.find).toHaveBeenCalledWith(
+				DynamicCredentialUserEntry,
+				expect.objectContaining({ select: ['credentialId', 'userId'] }),
 			);
 		});
 	});
@@ -210,10 +183,8 @@ describe('CredentialConnectionStatusService', () => {
 	describe('selectOrphanedPairs (via cleanupOrphanedEntriesForUsers)', () => {
 		it('marks pair as orphaned when the user has been deleted from the DB', async () => {
 			// ARRANGE
-			repository.findPairsByUserIds.mockResolvedValueOnce([
-				{ credentialId: CRED_ID, userId: 'deleted-user' },
-			]);
-			userRepository.findByIdsWithRoleScopes.mockResolvedValueOnce([]); // user no longer exists
+			em.find.mockResolvedValueOnce([makeEntry(CRED_ID, 'deleted-user')]);
+			em.find.mockResolvedValueOnce([]); // user no longer exists
 
 			// ACT
 			await service.cleanupOrphanedEntriesForUsers(['deleted-user'], em);
@@ -228,13 +199,11 @@ describe('CredentialConnectionStatusService', () => {
 		it('retains pair for a global admin (has credential:connect in global role scopes)', async () => {
 			// ARRANGE
 			const admin = makeUser('admin-1', ['credential:connect']);
-			repository.findPairsByUserIds.mockResolvedValueOnce([
-				{ credentialId: CRED_ID, userId: 'admin-1' },
-			]);
-			userRepository.findByIdsWithRoleScopes.mockResolvedValueOnce([admin]);
+			em.find.mockResolvedValueOnce([makeEntry(CRED_ID, 'admin-1')]);
+			em.find.mockResolvedValueOnce([admin]);
 			// Even if the project check returned nothing, admin is retained in-memory
 			sharedCredentialsRepository.findPairsWithCredentialAccess.mockResolvedValueOnce([]);
-			credentialsRepository.findGloballyConnectableIds.mockResolvedValueOnce([]);
+			em.find.mockResolvedValueOnce([]); // no globally-connectable credentials
 
 			// ACT
 			await service.cleanupOrphanedEntriesForUsers(['admin-1'], em);
@@ -247,15 +216,13 @@ describe('CredentialConnectionStatusService', () => {
 			// ARRANGE — a `credential:user` sharee can still connect their own account,
 			// so their per-user entry must survive even without edit rights.
 			const sharee = makeUser('sharee-1'); // no global scope
-			repository.findPairsByUserIds.mockResolvedValueOnce([
-				{ credentialId: CRED_ID, userId: 'sharee-1' },
-			]);
-			userRepository.findByIdsWithRoleScopes.mockResolvedValueOnce([sharee]);
+			em.find.mockResolvedValueOnce([makeEntry(CRED_ID, 'sharee-1')]);
+			em.find.mockResolvedValueOnce([sharee]);
 			// Project path retained via credential:connect
 			sharedCredentialsRepository.findPairsWithCredentialAccess.mockResolvedValueOnce([
 				{ credentialId: CRED_ID, userId: 'sharee-1' },
 			]);
-			credentialsRepository.findGloballyConnectableIds.mockResolvedValueOnce([]);
+			em.find.mockResolvedValueOnce([]); // no globally-connectable credentials
 
 			// ACT
 			await service.cleanupOrphanedEntriesForUsers(['sharee-1'], em);
@@ -278,15 +245,13 @@ describe('CredentialConnectionStatusService', () => {
 		it('retains pair for a member who still has project-level credential:update', async () => {
 			// ARRANGE
 			const member = makeUser('member-1'); // no global scope
-			repository.findPairsByUserIds.mockResolvedValueOnce([
-				{ credentialId: CRED_ID, userId: 'member-1' },
-			]);
-			userRepository.findByIdsWithRoleScopes.mockResolvedValueOnce([member]);
+			em.find.mockResolvedValueOnce([makeEntry(CRED_ID, 'member-1')]);
+			em.find.mockResolvedValueOnce([member]);
 			// DB check confirms the project path is still alive
 			sharedCredentialsRepository.findPairsWithCredentialAccess.mockResolvedValueOnce([
 				{ credentialId: CRED_ID, userId: 'member-1' },
 			]);
-			credentialsRepository.findGloballyConnectableIds.mockResolvedValueOnce([]);
+			em.find.mockResolvedValueOnce([]); // no globally-connectable credentials
 
 			// ACT
 			await service.cleanupOrphanedEntriesForUsers(['member-1'], em);
@@ -298,13 +263,11 @@ describe('CredentialConnectionStatusService', () => {
 		it('deletes pair for a member who lost all credential:update access paths', async () => {
 			// ARRANGE
 			const member = makeUser('member-1'); // no global scope
-			repository.findPairsByUserIds.mockResolvedValueOnce([
-				{ credentialId: CRED_ID, userId: 'member-1' },
-			]);
-			userRepository.findByIdsWithRoleScopes.mockResolvedValueOnce([member]);
+			em.find.mockResolvedValueOnce([makeEntry(CRED_ID, 'member-1')]);
+			em.find.mockResolvedValueOnce([member]);
 			// No retained pairs — member was unshared / removed / role downgraded
 			sharedCredentialsRepository.findPairsWithCredentialAccess.mockResolvedValueOnce([]);
-			credentialsRepository.findGloballyConnectableIds.mockResolvedValueOnce([]);
+			em.find.mockResolvedValueOnce([]); // no globally-connectable credentials
 
 			// ACT
 			await service.cleanupOrphanedEntriesForUsers(['member-1'], em);
@@ -320,16 +283,16 @@ describe('CredentialConnectionStatusService', () => {
 			// ARRANGE — user has entries for the same credential under two resolvers;
 			// deduplication in deleteOrphanedPairs collapses them to one logical pair.
 			const member = makeUser('member-1');
-			repository.findPairsByUserIds.mockResolvedValueOnce([
-				{ credentialId: CRED_ID, userId: 'member-1' }, // resolver A
-				{ credentialId: CRED_ID, userId: 'member-1' }, // resolver B (duplicate pair)
+			em.find.mockResolvedValueOnce([
+				makeEntry(CRED_ID, 'member-1'), // resolver A
+				makeEntry(CRED_ID, 'member-1'), // resolver B (duplicate pair)
 			]);
-			userRepository.findByIdsWithRoleScopes.mockResolvedValueOnce([member]);
+			em.find.mockResolvedValueOnce([member]);
 			// One project path was removed, but the second survives
 			sharedCredentialsRepository.findPairsWithCredentialAccess.mockResolvedValueOnce([
 				{ credentialId: CRED_ID, userId: 'member-1' },
 			]);
-			credentialsRepository.findGloballyConnectableIds.mockResolvedValueOnce([]);
+			em.find.mockResolvedValueOnce([]); // no globally-connectable credentials
 
 			// ACT
 			await service.cleanupOrphanedEntriesForUsers(['member-1'], em);
@@ -341,12 +304,10 @@ describe('CredentialConnectionStatusService', () => {
 		it('retains pair for a recipient of a global end-user credential share', async () => {
 			// ARRANGE — no project share at all, only a global (isGlobal + isResolvable) share
 			const recipient = makeUser('recipient-1'); // no global scope
-			repository.findPairsByUserIds.mockResolvedValueOnce([
-				{ credentialId: CRED_ID, userId: 'recipient-1' },
-			]);
-			userRepository.findByIdsWithRoleScopes.mockResolvedValueOnce([recipient]);
+			em.find.mockResolvedValueOnce([makeEntry(CRED_ID, 'recipient-1')]);
+			em.find.mockResolvedValueOnce([recipient]);
 			sharedCredentialsRepository.findPairsWithCredentialAccess.mockResolvedValueOnce([]);
-			credentialsRepository.findGloballyConnectableIds.mockResolvedValueOnce([CRED_ID]);
+			em.find.mockResolvedValueOnce([{ id: CRED_ID }]); // globally-connectable credential
 
 			// ACT
 			await service.cleanupOrphanedEntriesForUsers(['recipient-1'], em);
@@ -358,12 +319,10 @@ describe('CredentialConnectionStatusService', () => {
 		it('deletes pair when the credential is globally shared but not an end-user credential', async () => {
 			// ARRANGE — a static global credential grants no connect access
 			const recipient = makeUser('recipient-1'); // no global scope
-			repository.findPairsByUserIds.mockResolvedValueOnce([
-				{ credentialId: CRED_ID, userId: 'recipient-1' },
-			]);
-			userRepository.findByIdsWithRoleScopes.mockResolvedValueOnce([recipient]);
+			em.find.mockResolvedValueOnce([makeEntry(CRED_ID, 'recipient-1')]);
+			em.find.mockResolvedValueOnce([recipient]);
 			sharedCredentialsRepository.findPairsWithCredentialAccess.mockResolvedValueOnce([]);
-			credentialsRepository.findGloballyConnectableIds.mockResolvedValueOnce([]);
+			em.find.mockResolvedValueOnce([]); // not resolvable, so excluded from the query result
 
 			// ACT
 			await service.cleanupOrphanedEntriesForUsers(['recipient-1'], em);
@@ -382,16 +341,16 @@ describe('CredentialConnectionStatusService', () => {
 			const CRED_A = 'cred-a';
 			const CRED_B = 'cred-b';
 
-			repository.findPairsByUserIds.mockResolvedValueOnce([
-				{ credentialId: CRED_A, userId: 'user-lost' },
-				{ credentialId: CRED_B, userId: 'user-active' },
+			em.find.mockResolvedValueOnce([
+				makeEntry(CRED_A, 'user-lost'),
+				makeEntry(CRED_B, 'user-active'),
 			]);
-			userRepository.findByIdsWithRoleScopes.mockResolvedValueOnce([lostMember, activeMember]);
+			em.find.mockResolvedValueOnce([lostMember, activeMember]);
 			// Only user-active retains access
 			sharedCredentialsRepository.findPairsWithCredentialAccess.mockResolvedValueOnce([
 				{ credentialId: CRED_B, userId: 'user-active' },
 			]);
-			credentialsRepository.findGloballyConnectableIds.mockResolvedValueOnce([]);
+			em.find.mockResolvedValueOnce([]); // no globally-connectable credentials
 
 			// ACT
 			await service.cleanupOrphanedEntriesForUsers(['user-lost', 'user-active'], em);
@@ -406,19 +365,23 @@ describe('CredentialConnectionStatusService', () => {
 
 	describe('credentialId scoping', () => {
 		it('scopes the entry scan to the given credential when credentialId is provided', async () => {
-			repository.findPairsByUserIds.mockResolvedValueOnce([]);
+			em.find.mockResolvedValueOnce([]);
 
 			await service.cleanupOrphanedEntriesForUsers(['user-1'], em, 'cred-9');
 
-			expect(repository.findPairsByUserIds).toHaveBeenCalledWith(['user-1'], 'cred-9', em);
+			expect(em.find).toHaveBeenCalledWith(
+				DynamicCredentialUserEntry,
+				expect.objectContaining({ where: expect.objectContaining({ credentialId: 'cred-9' }) }),
+			);
 		});
 
 		it('does not filter by credential when credentialId is omitted', async () => {
-			repository.findPairsByUserIds.mockResolvedValueOnce([]);
+			em.find.mockResolvedValueOnce([]);
 
 			await service.cleanupOrphanedEntriesForUsers(['user-1'], em);
 
-			expect(repository.findPairsByUserIds).toHaveBeenCalledWith(['user-1'], undefined, em);
+			const [, options] = em.find.mock.calls[0] as [unknown, { where: Record<string, unknown> }];
+			expect(options.where).not.toHaveProperty('credentialId');
 		});
 	});
 
@@ -427,7 +390,7 @@ describe('CredentialConnectionStatusService', () => {
 			await service.cleanupOrphanedEntriesForProjects('cred-1', [], em);
 
 			expect(em.findBy).not.toHaveBeenCalled();
-			expect(repository.findPairsByUserIds).not.toHaveBeenCalled();
+			expect(em.find).not.toHaveBeenCalled();
 		});
 
 		it('resolves distinct project members and prunes the credential scoped to them', async () => {
@@ -436,7 +399,7 @@ describe('CredentialConnectionStatusService', () => {
 				{ userId: 'user-b' },
 				{ userId: 'user-a' }, // duplicate across projects
 			] as never);
-			repository.findPairsByUserIds.mockResolvedValueOnce([]); // no entries → early return
+			em.find.mockResolvedValueOnce([]); // no entries → early return
 
 			await service.cleanupOrphanedEntriesForProjects('cred-1', ['proj-1', 'proj-2'], em);
 
@@ -444,10 +407,9 @@ describe('CredentialConnectionStatusService', () => {
 				projectRelationRepository.target,
 				expect.objectContaining({ projectId: expect.anything() }),
 			);
-			expect(repository.findPairsByUserIds).toHaveBeenCalledWith(
-				['user-a', 'user-b'],
-				'cred-1',
-				em,
+			expect(em.find).toHaveBeenCalledWith(
+				DynamicCredentialUserEntry,
+				expect.objectContaining({ where: expect.objectContaining({ credentialId: 'cred-1' }) }),
 			);
 		});
 	});
@@ -455,10 +417,8 @@ describe('CredentialConnectionStatusService', () => {
 	describe('deleteOrphanedPairs — DB check scope', () => {
 		it('skips the project DB check when every user has been deleted', async () => {
 			// ARRANGE — no user record in DB → pairsToCheck is empty → DB query skipped
-			repository.findPairsByUserIds.mockResolvedValueOnce([
-				{ credentialId: CRED_ID, userId: 'ghost-user' },
-			]);
-			userRepository.findByIdsWithRoleScopes.mockResolvedValueOnce([]);
+			em.find.mockResolvedValueOnce([makeEntry(CRED_ID, 'ghost-user')]);
+			em.find.mockResolvedValueOnce([]);
 
 			// ACT
 			await service.cleanupOrphanedEntriesForUsers(['ghost-user'], em);
