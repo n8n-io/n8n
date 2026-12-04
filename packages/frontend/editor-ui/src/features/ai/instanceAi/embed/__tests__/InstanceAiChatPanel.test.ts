@@ -1097,6 +1097,27 @@ describe('InstanceAiChatPanel', () => {
 			expect(showMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
 		});
 
+		it('passes an autoSend draft to an open conversation with an empty composer, so it is sent', async () => {
+			const autoSendDraft: PendingComposerDraft = { ...draft, autoSend: true };
+			const wrapper = mountPanel({ subject, launch, threadId: 't-match' });
+			await flushPromises();
+
+			expect(wrapper.vm.handoff(context, autoSendDraft)).toBe(true);
+
+			expect(applyHandoffMock).toHaveBeenCalledWith(context, autoSendDraft);
+		});
+
+		it('leaves an unfinished composer text alone and sends nothing for an autoSend draft', async () => {
+			isDirtyMock.mockReturnValue(true);
+			const wrapper = mountPanel({ subject, launch, threadId: 't-match' });
+			await flushPromises();
+
+			expect(wrapper.vm.handoff(context, { ...draft, autoSend: true })).toBe(false);
+
+			expect(applyHandoffMock).not.toHaveBeenCalled();
+			expect(showMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+		});
+
 		it('queues the handoff until the thread being minted gets an id, then stashes it there', async () => {
 			const pendingSubject: InstanceAiEmbedSubject = {
 				type: 'agent',
