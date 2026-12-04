@@ -228,7 +228,10 @@ import {
 import { InstanceAiBuilderDelegateAdapterService } from './instance-ai-builder-delegate.adapter';
 import { InstanceAiCustomMcpServersAdapterService } from './instance-ai-custom-mcp-servers.adapter';
 import { InstanceAiSkillsAdapterService } from './instance-ai-skills.adapter';
-import type { AssistantCredentialTestTarget } from './turn-setup/assistant-turn-overrides';
+import type {
+	AssistantCredentialTestTarget,
+	NodeRequestScope,
+} from './turn-setup/assistant-turn-overrides';
 import { DataTableRepository, DataTableService } from '@n8n/backend-module-data-table';
 
 import { SkillsGate, SkillSyncFlagGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
@@ -492,6 +495,9 @@ export interface InstanceAiFeatureFlags {
 const AGENT_FEEDBACK_SUMMARY_MAX_LENGTH = 1000;
 const AGENT_FEEDBACK_TOOL_NAME_MAX_LENGTH = 100;
 
+/** Node requests go to the network when no override sends them elsewhere. */
+const sendToNetwork: NodeRequestScope = async (work) => await work();
+
 @Service()
 export class InstanceAiAdapterService {
 	private readonly logger: Logger;
@@ -612,6 +618,8 @@ export class InstanceAiAdapterService {
 			getCredentialTestTarget?: (
 				credentialType: string,
 			) => AssistantCredentialTestTarget | undefined;
+			/** Eval-only: runs work that makes nodes send requests. See `AssistantTurnOverrides`. */
+			runNodeRequests?: NodeRequestScope;
 			/** Pre-bound agent for the build-existing-agent flow. When omitted, the
 			 *  assistant can create one via the agent_builder_build_agent tool. */
 			agentId?: string;
@@ -669,6 +677,7 @@ export class InstanceAiAdapterService {
 			getCredentialIdAllowlist,
 			shouldBypassCredentialTest,
 			getCredentialTestTarget,
+			runNodeRequests = sendToNetwork,
 			agentId,
 			configEvalsEnabled,
 			setupPanelVariant,
@@ -702,6 +711,7 @@ export class InstanceAiAdapterService {
 			getCredentialIdAllowlist,
 			shouldBypassCredentialTest,
 			getCredentialTestTarget,
+			runNodeRequests,
 		);
 		const dataTableService = this.createDataTableAdapter(user, projectId);
 		const { assertInBoundProject, assertWorkflowInBoundProject, assertCredentialInBoundProject } =
@@ -742,9 +752,15 @@ export class InstanceAiAdapterService {
 				pushRef,
 				threadId,
 				projectId,
+				runNodeRequests,
 			),
 			credentialService,
-			nodeService: this.createNodeAdapter(user, projectId, shouldBypassCredentialTest),
+			nodeService: this.createNodeAdapter(
+				user,
+				projectId,
+				shouldBypassCredentialTest,
+				runNodeRequests,
+			),
 			dataTableService,
 			...(configEvalsEnabled && this.evaluationConfigService
 				? {
@@ -762,6 +778,7 @@ export class InstanceAiAdapterService {
 						user,
 						allowSendingParameterValues,
 						projectId,
+						runNodeRequests,
 					)
 				: undefined,
 			conversationHistoryService: conversationHistory,
@@ -1008,11 +1025,15 @@ export class InstanceAiAdapterService {
 					...(runId ? { run_id: runId } : {}),
 					category,
 					severity,
-					summary: redactTelemetryText(summary, { maxLength: AGENT_FEEDBACK_SUMMARY_MAX_LENGTH }),
+					summary: redactTelemetryText(summary, {
+						maxLength: AGENT_FEEDBACK_SUMMARY_MAX_LENGTH,
+						redactDates: true,
+					}),
 					...(toolName
 						? {
 								tool_name: redactTelemetryText(toolName, {
 									maxLength: AGENT_FEEDBACK_TOOL_NAME_MAX_LENGTH,
+									redactDates: true,
 								}),
 							}
 						: {}),
@@ -1115,6 +1136,7 @@ export class InstanceAiAdapterService {
 		user: User,
 		allowSendingParameterValues: boolean,
 		boundProjectId?: string,
+		runNodeRequests: NodeRequestScope = sendToNetwork,
 	): InstanceAiExecuteNodeService {
 		const { resolveProjectId } = this.createProjectScopeHelpers(user, boundProjectId);
 		return {
@@ -1157,19 +1179,22 @@ export class InstanceAiAdapterService {
 				// The tool resolves `binary` only from conversation files, so grant the run
 				// exactly those, as the workflow runs of the Assistant do.
 				const binaryDataAccess = input ? collectBinaryDataIds(input) : [];
-				const result = await executeNodeService.run(user, {
-					type: request.type,
-					version: request.version,
-					config: {
-						parameters: request.config.parameters as INodeParameters,
-						credentials: request.config.credentials,
-					},
-					input,
-					...(binaryDataAccess.length > 0 ? { binaryDataAccess } : {}),
-					...(storeOutputFiles ? { storeOutputFiles } : {}),
-					timeoutMs: request.timeoutMs,
-					projectId,
-				});
+				const result = await runNodeRequests(
+					async () =>
+						await executeNodeService.run(user, {
+							type: request.type,
+							version: request.version,
+							config: {
+								parameters: request.config.parameters as INodeParameters,
+								credentials: request.config.credentials,
+							},
+							input,
+							...(binaryDataAccess.length > 0 ? { binaryDataAccess } : {}),
+							...(storeOutputFiles ? { storeOutputFiles } : {}),
+							timeoutMs: request.timeoutMs,
+							projectId,
+						}),
+				);
 				return redactExecuteNodeResult(result, allowSendingParameterValues);
 			},
 		};
@@ -2418,6 +2443,7 @@ export class InstanceAiAdapterService {
 		pushRef?: string,
 		threadId?: string,
 		boundProjectId?: string,
+		runNodeRequests: NodeRequestScope = sendToNetwork,
 	): InstanceAiExecutionService {
 		const {
 			workflowFinderService,
@@ -2576,7 +2602,7 @@ export class InstanceAiAdapterService {
 		): Promise<{ executionId: string; waitOutcome: ExecutionWaitOutcome }> => {
 			const { workflowId, timeoutMs, abortSignal } = args;
 			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
-				const executionId = await workflowRunner.run(runData);
+				const executionId = await runNodeRequests(async () => await workflowRunner.run(runData));
 				const waitOutcome = await waitForInstanceAiExecution({
 					activeExecutions,
 					executionId,
@@ -2590,10 +2616,10 @@ export class InstanceAiAdapterService {
 			const { EngineV2RunAwaiter } = await import(
 				'@/modules/engine-v2/engine-v2-run-awaiter.service.js'
 			);
-			const { executionId, outcome } = await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
-				timeoutMs,
-				abortSignal,
-			});
+			const { executionId, outcome } = await runNodeRequests(
+				async () =>
+					await Container.get(EngineV2RunAwaiter).runAndWait(runData, { timeoutMs, abortSignal }),
+			);
 			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);
 			return { executionId, waitOutcome };
 		};
@@ -3420,6 +3446,7 @@ export class InstanceAiAdapterService {
 		getCredentialIdAllowlist?: () => string[] | undefined,
 		shouldBypassCredentialTest?: (credentialId: string) => boolean,
 		getCredentialTestTarget?: (credentialType: string) => AssistantCredentialTestTarget | undefined,
+		runNodeRequests: NodeRequestScope = sendToNetwork,
 	): InstanceAiCredentialService {
 		const {
 			credentialsService,
@@ -3556,7 +3583,9 @@ export class InstanceAiAdapterService {
 					data: target ? { ...data, [target.urlField]: target.baseUrl } : data,
 				};
 
-				const result = await credentialsService.test(user.id, credentialsToTest);
+				const result = await runNodeRequests(
+					async () => await credentialsService.test(user.id, credentialsToTest),
+				);
 				return {
 					success: result.status === 'OK',
 					message: result.message,
@@ -4562,6 +4591,7 @@ export class InstanceAiAdapterService {
 		user: User,
 		boundProjectId?: string,
 		shouldBypassCredentialTest?: (credentialId: string) => boolean,
+		runNodeRequests: NodeRequestScope = sendToNetwork,
 	): InstanceAiNodeService {
 		// Use the service-level cache instead of a per-adapter closure.
 		// This avoids each run retaining its own ~31 MB copy of node descriptions.
@@ -4977,7 +5007,9 @@ export class InstanceAiAdapterService {
 					await this.nodeResourceExplorerService.assertExploreCredentialAccess(user, params);
 					throw new OperationalError(RESOURCE_EXPLORATION_UNAVAILABLE);
 				}
-				return await this.nodeResourceExplorerService.exploreResources(user, params);
+				return await runNodeRequests(
+					async () => await this.nodeResourceExplorerService.exploreResources(user, params),
+				);
 			},
 
 			resolveParameterOptions: async (
@@ -4999,14 +5031,23 @@ export class InstanceAiAdapterService {
 					}
 					return { ok: false, code: 'lookup_failed', message: RESOURCE_EXPLORATION_UNAVAILABLE };
 				}
-				return await this.nodeResourceExplorerService.resolveParameterOptions(user, {
-					...params,
-					...(boundProjectId ? { projectId: boundProjectId } : {}),
-				});
+				return await runNodeRequests(
+					async () =>
+						await this.nodeResourceExplorerService.resolveParameterOptions(user, {
+							...params,
+							...(boundProjectId ? { projectId: boundProjectId } : {}),
+						}),
+				);
 			},
 
 			findUnavailableLocatorValues: async (params): Promise<UnavailableLocatorValue[]> =>
-				await this.nodeResourceExplorerService.findUnavailableResourceLocatorValues(user, params),
+				await runNodeRequests(
+					async () =>
+						await this.nodeResourceExplorerService.findUnavailableResourceLocatorValues(
+							user,
+							params,
+						),
+				),
 		};
 	}
 

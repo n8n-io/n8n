@@ -34,7 +34,6 @@ import { loadPromotionPreviewBadges } from '@n8n/frontend-module-promotions';
 
 import {
 	N8nButton,
-	N8nHeading,
 	N8nIcon,
 	N8nIconButton,
 	N8nPreviewBadge,
@@ -614,40 +613,40 @@ const onSelect = (action: string, source: CreateSource) => {
 							<N8nIcon icon="chevron-right-12" :size="12" :class="$style.pagePathSeparator" />
 							<!-- A page can continue the path, such as a list that shows the open folder. -->
 							<slot name="page" :page="currentPage">
-								<N8nHeading
+								<N8nText
 									:class="$style.projectName"
 									:title="currentPage?.label"
 									bold
 									tag="h2"
-									size="xlarge"
+									step="xl"
 									aria-current="page"
 									data-test-id="project-page-name"
-									>{{ currentPage?.label }}</N8nHeading
+									>{{ currentPage?.label }}</N8nText
 								>
 							</slot>
 						</nav>
 						<template v-else-if="pageTitle && currentPage">
 							<slot name="page" :page="currentPage">
-								<N8nHeading
+								<N8nText
 									:class="$style.projectName"
 									:title="pageTitle"
 									bold
 									tag="h2"
-									size="xlarge"
+									step="xl"
 									data-test-id="project-page-name"
-									>{{ pageTitle }}</N8nHeading
+									>{{ pageTitle }}</N8nText
 								>
 							</slot>
 						</template>
-						<N8nHeading
+						<N8nText
 							v-else-if="projectName"
 							:class="$style.projectName"
 							:title="projectName"
 							bold
 							tag="h2"
-							size="xlarge"
+							step="xl"
 							data-test-id="project-name"
-							>{{ projectName }}</N8nHeading
+							>{{ projectName }}</N8nText
 						>
 						<N8nPreviewBadge
 							v-if="(pageTitle || isPagePathShown()) && currentPage?.pagePreview"

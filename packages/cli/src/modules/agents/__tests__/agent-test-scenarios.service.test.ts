@@ -246,6 +246,7 @@ describe('AgentTestScenariosService', () => {
 			'openai/gpt-4.1',
 			AI_GATEWAY_MANAGED_TAG,
 			expect.anything(),
+			{ responsesApiEnabled: undefined },
 		);
 	});
 

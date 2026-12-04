@@ -2268,6 +2268,33 @@ describe('executeNodeService adapter', () => {
 		);
 	});
 
+	it('runs the node inside the request scope of the turn', async () => {
+		mockedUserHasScopes.mockResolvedValue(true);
+		let inScope = false;
+		const executeNodeService = {
+			run: vi.fn().mockImplementation(async () => {
+				expect(inScope).toBe(true);
+				return { status: 'success', output: [] };
+			}),
+		};
+		const { service, mockUser } = createNodeAdapterServiceForTests([], { executeNodeService });
+
+		const context = service.createContext(mockUser, {
+			projectId: 'team-project-1',
+			runNodeRequests: async (work) => {
+				inScope = true;
+				try {
+					return await work();
+				} finally {
+					inScope = false;
+				}
+			},
+		});
+		await context.executeNodeService?.execute(executeRequest);
+
+		expect(executeNodeService.run).toHaveBeenCalledTimes(1);
+	});
+
 	it('does not run when the user lacks the required scopes in the bound project', async () => {
 		mockedUserHasScopes.mockResolvedValue(false);
 		const executeNodeService = { run: vi.fn() };
@@ -6795,7 +6822,8 @@ describe('createExecutionAdapter run()', () => {
 		);
 		expect(tracked?.[1].error).not.toContain('jane.doe@example.com');
 		expect(tracked?.[1].error).not.toContain('sk-ant-api03');
-		expect(tracked?.[1].error).toContain('[REDACTED]');
+		expect(tracked?.[1].error).toContain('[REDACTED:email]');
+		expect(tracked?.[1].error).toContain('[REDACTED:secret]');
 	});
 
 	it('keeps upstream error details out of telemetry even when the privacy setting allows them', async () => {

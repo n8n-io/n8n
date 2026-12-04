@@ -1,7 +1,9 @@
 import userEvent from '@testing-library/user-event';
 import { render, waitFor } from '@testing-library/vue';
+import { mount } from '@vue/test-utils';
 import { vi } from 'vitest';
 
+import N8nBadge from '../N8nBadge';
 import type { AiModelSelectorMenuItem } from './AiModelSelectorDropdown.types';
 import N8nAiModelSelectorDropdown from './AiModelSelectorDropdown.vue';
 
@@ -71,6 +73,22 @@ describe('N8nAiModelSelectorDropdown', () => {
 		expect(queryByTestId('ai-model-selector-credential')).not.toBeInTheDocument();
 	});
 
+	it('renders the credentials missing badge with the xxsmall size variant', () => {
+		const wrapper = mount(N8nAiModelSelectorDropdown, {
+			props: {
+				...defaultProps,
+				credentialsMissing: true,
+			},
+		});
+
+		const badge = wrapper.getComponent(N8nBadge);
+		expect(badge.text()).toBe('Credentials missing');
+		expect(badge.props()).toMatchObject({
+			variant: 'danger',
+			size: 'xxsmall',
+		});
+	});
+
 	it('truncates selected model and credential names longer than 30 characters', () => {
 		const { getByText, getByTestId } = render(N8nAiModelSelectorDropdown, {
 			props: {
@@ -132,6 +150,22 @@ describe('N8nAiModelSelectorDropdown', () => {
 
 		expect(getByTestId('ai-model-selector-restricted-badge')).toHaveTextContent('Restricted');
 		expect(queryByTestId('ai-model-selector-credential')).not.toBeInTheDocument();
+	});
+
+	it('renders the restricted badge with the xxsmall size variant', () => {
+		const wrapper = mount(N8nAiModelSelectorDropdown, {
+			props: {
+				...defaultProps,
+				restrictedLabel: 'Restricted',
+			},
+		});
+
+		const badge = wrapper.getComponent(N8nBadge);
+		expect(badge.text()).toBe('Restricted');
+		expect(badge.props()).toMatchObject({
+			variant: 'danger',
+			size: 'xxsmall',
+		});
 	});
 
 	it('hides the restricted badge while loading', () => {

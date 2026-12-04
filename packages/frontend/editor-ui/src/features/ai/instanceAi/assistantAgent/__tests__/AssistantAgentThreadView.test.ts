@@ -17,6 +17,7 @@ import { defineComponent, h, inject, ref, type Ref } from 'vue';
 import { formatChatToken } from '@n8n/utils/chat-tokens';
 
 import type { AgentChatComposerAttachment } from '@/features/agents/utils/composer-attachments';
+import type { AgentChatSend } from '@/features/agents/types'; // Experiment cleanup (162_onboarding_builds_prompt)
 import { EMPTY_ASSISTANT_MENTION_COUNTS } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 
@@ -27,6 +28,7 @@ import { INSTANCE_AI_THREAD_SESSION_VIEW, INSTANCE_AI_VIEW } from '../../constan
 import { useAssistantCreditsStore } from '../../assistantCredits.store';
 import { useInstanceAiStore } from '../../instanceAi.store';
 import { USER_TYPED_MESSAGE } from '../../prefills';
+import { createOnboardingPromptTracking } from '@/features/ai/instanceAi/onboardingPromptTelemetry'; // Experiment cleanup (162_onboarding_builds_prompt)
 
 import { createComponentRenderer } from '@/__tests__/render';
 import {
@@ -1046,6 +1048,65 @@ describe('AssistantAgentThreadView', () => {
 		expect(clientContext()).not.toHaveProperty('attachments');
 		expect(telemetryTrack).not.toHaveBeenCalled();
 	});
+
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	it.each([false, true])(
+		'reports the accepted onboarding prompt once (manual retry: %s)',
+		async (retry) => {
+			const original = 'Build a digest';
+			const tracking = createOnboardingPromptTracking(original, 'build', () => true, {
+				track: telemetryTrack,
+			});
+			stashPendingAssistantAgentMessage({
+				threadId: 'thread-onboarding',
+				text: original,
+				files: [],
+				references: [],
+				authorship: { kind: 'prefill', prefillType: 'cloud_onboarding_build' },
+				onboardingPrompt: { tracking, mode: 'auto' },
+			});
+			renderView({ props: { threadId: 'thread-onboarding', projectId: 'project-1' } });
+			await flushPromises();
+
+			const beforeSend = panelProps.current['before-send'] as (message: AgentChatSend) => void;
+			const onAccepted = vi.fn<AgentChatSend['onAccepted']>();
+			const accepted = TELEMETRY_EVENT.INSTANCE_AI.ASSISTANT_ACCEPTED_ONBOARDING_PROMPT;
+			const payloads = () =>
+				telemetryTrack.mock.calls
+					.filter(([name]) => name === accepted)
+					.map(([, payload]) => payload);
+			beforeSend({
+				text: original,
+				isFirstMessage: true,
+				fromQueuedMessage: true,
+				onAccepted,
+			});
+			expect(onAccepted).toHaveBeenCalledOnce();
+			expect(payloads()).toEqual([]);
+			if (retry) {
+				onAccepted.mockClear();
+				beforeSend({ text: original + ' every Monday', isFirstMessage: true, onAccepted });
+				expect(onAccepted).toHaveBeenCalledOnce();
+				expect(payloads()).toEqual([]);
+			}
+			const [[admit]] = onAccepted.mock.calls;
+			admit();
+			admit();
+			onAccepted.mockClear();
+			beforeSend({ text: 'Thanks', isFirstMessage: false, onAccepted });
+			expect(onAccepted).not.toHaveBeenCalled();
+			expect(payloads()).toEqual([
+				{
+					onboarding_action: 'build',
+					variant: 'variant',
+					'$feature/162_onboarding_builds_prompt': 'variant',
+					submission_mode: retry ? 'manual' : 'auto',
+					prompt_change: retry ? 'edited' : 'unchanged',
+				},
+			]);
+		},
+	);
+	// EOF Experiment cleanup
 
 	it('reports who wrote each message on send, starting with the first message of the empty view', async () => {
 		const mentionCounts = { ...EMPTY_ASSISTANT_MENTION_COUNTS, workflow: 1, total: 1 };

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nHeading, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import TimeAgo from '@/app/components/TimeAgo.vue';
 import ResourceListRow from '@/app/components/layouts/ResourceListRow.vue';
@@ -40,15 +40,15 @@ const i18n = useI18n();
 				:class="$style.folderIcon"
 				icon="folder"
 			/>
-			<N8nHeading
+			<N8nText
 				tag="h2"
 				bold
-				size="small"
+				step="sm"
 				:class="$style.name"
 				:data-test-id="`${props.testIdPrefix}-name`"
 			>
 				{{ name }}
-			</N8nHeading>
+			</N8nText>
 			<slot name="badges" />
 			<span :class="$style.counts">
 				<N8nText

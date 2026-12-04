@@ -74,7 +74,6 @@ vi.mock('@n8n/design-system', () => ({
 	N8nDialogHeader: { template: '<div><slot /></div>' },
 	N8nDialogBody: { template: '<div><slot /></div>' },
 	N8nDialogTitle: { template: '<div><slot /></div>' },
-	N8nHeading: { template: '<h2><slot /></h2>', props: ['size'] },
 	N8nIcon: { template: '<span />', props: ['icon', 'size'] },
 	N8nIconButton: {
 		template: '<button><slot /></button>',

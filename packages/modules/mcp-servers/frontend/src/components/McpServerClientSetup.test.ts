@@ -11,7 +11,9 @@ vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }
 const copy = vi.hoisted(() => vi.fn());
 vi.mock('@n8n/composables/useClipboard', () => ({ useClipboard: () => ({ copy }) }));
 
-const CLIENT_CLICKED =
+const CONNECT_MODAL_CLICKED =
+	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_IN_CUSTOM_MCP_SERVER_CONNECT_MODAL;
+const SHARE_PAGE_CLICKED =
 	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE;
 const SERVER_URL = 'https://acme.n8n.cloud/mcp-servers/sales-tools';
 const server = {
@@ -23,9 +25,13 @@ const server = {
 
 const renderComponent = createComponentRenderer(McpServerClientSetup);
 
-function render(serverUrl = SERVER_URL) {
+function render(
+	serverUrl = SERVER_URL,
+	surface: 'connect_modal' | 'share_page' = 'connect_modal',
+	signedIn = true,
+) {
 	return renderComponent({
-		props: { server: { ...server, serverUrl }, surface: 'connect_modal' },
+		props: { server: { ...server, serverUrl }, surface, signedIn },
 	});
 }
 
@@ -35,11 +41,10 @@ async function selectClient(name: string) {
 }
 
 function expectTracked(client: string, method: string) {
-	expect(track).toHaveBeenCalledWith(CLIENT_CLICKED, {
+	expect(track).toHaveBeenCalledWith(CONNECT_MODAL_CLICKED, {
 		server_id: server.id,
 		client,
 		method,
-		surface: 'connect_modal',
 	});
 }
 
@@ -224,5 +229,31 @@ describe('McpServerClientSetup', () => {
 
 		expect(screen.getByText(/~\/\.gemini\/config\/mcp_config\.json/)).toBeInTheDocument();
 		expect(screen.getByTestId('mcp-client-setup-config')).toHaveTextContent(SERVER_URL);
+	});
+
+	it('sends share page event for signed-in share page clicks and emits publicClick for signed-out clicks', async () => {
+		const user = userEvent.setup();
+		render(SERVER_URL, 'share_page', true);
+
+		await user.click(
+			within(screen.getByTestId('mcp-client-setup-steps')).getByTestId(
+				'mcp-server-copy-field-button',
+			),
+		);
+
+		expect(track).toHaveBeenCalledWith(SHARE_PAGE_CLICKED, {
+			server_id: server.id,
+			client: 'claude-ai',
+			method: 'copy_url',
+			signed_in: true,
+		});
+
+		track.mockReset();
+		const { emitted } = render(SERVER_URL, 'share_page', false);
+		const buttons = screen.getAllByTestId('mcp-server-copy-field-button');
+		await user.click(buttons[buttons.length - 1]);
+
+		expect(track).not.toHaveBeenCalled();
+		expect(emitted('publicClick')).toEqual([[{ client: 'claude-ai', method: 'copy_url' }]]);
 	});
 });
