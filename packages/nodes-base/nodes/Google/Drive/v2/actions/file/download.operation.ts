@@ -191,9 +191,10 @@ export async function execute(
 	i: number,
 	item: INodeExecutionData,
 ): Promise<INodeExecutionData[]> {
-	const fileId = this.getNodeParameter('fileId', i, undefined, {
+	const rawFileId = this.getNodeParameter('fileId', i, undefined, {
 		extractValue: true,
 	}) as string;
+	const fileId = typeof rawFileId === 'string' ? rawFileId.trim() : rawFileId;
 
 	const downloadOptions = this.getNodeParameter('options', i);
 
