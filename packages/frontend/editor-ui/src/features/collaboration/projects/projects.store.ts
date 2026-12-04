@@ -329,6 +329,8 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 			} catch (error) {
 				// A user with a share on the workflow and no role in its home project cannot read it.
 				if (!(error instanceof ResponseError) || error.httpStatusCode !== 403) throw error;
+				// A later call for another workflow owns the nav now.
+				if (projectNavActiveId.value !== workflowHomeProject.id) return;
 				projectNavActiveId.value = 'shared';
 				setCurrentProject(null);
 			}
