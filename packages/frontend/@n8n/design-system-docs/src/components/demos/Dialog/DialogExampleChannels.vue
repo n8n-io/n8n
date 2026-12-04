@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import {
 	N8nButton,
 	N8nDialog,
@@ -40,7 +40,11 @@ const channels: Channel[] = [
 const open = ref(false);
 const selected = ref<Channel | null>(null);
 const credential = ref('');
+const submitted = ref(false);
 const connected = ref<string[]>([]);
+
+const credentialInput = useTemplateRef<{ focus: () => void }>('credential-input');
+const credentialInvalid = computed(() => submitted.value && !credential.value.trim());
 
 const title = computed(() => selected.value?.label ?? 'Add trigger');
 
@@ -53,11 +57,18 @@ watch(open, (isOpen) => {
 function goBack() {
 	selected.value = null;
 	credential.value = '';
+	submitted.value = false;
 }
 
 /** Saves the channel and closes the dialog. */
 function save() {
-	if (selected.value) connected.value.push(selected.value.type);
+	if (!selected.value) return;
+	submitted.value = true;
+	if (credentialInvalid.value) {
+		void nextTick(() => credentialInput.value?.focus());
+		return;
+	}
+	connected.value.push(selected.value.type);
 	open.value = false;
 }
 </script>
@@ -100,15 +111,31 @@ function save() {
 						/>
 					</li>
 				</ul>
-				<form v-else id="channel-setup" @submit.prevent="save">
+				<form v-else id="channel-setup" novalidate @submit.prevent="save">
 					<N8nInputLabel label="Credential" input-name="channel-credential" required>
-						<N8nInput id="channel-credential" v-model="credential" placeholder="Bot token" />
+						<N8nInput
+							ref="credential-input"
+							id="channel-credential"
+							v-model="credential"
+							placeholder="Bot token"
+							required
+							:aria-invalid="credentialInvalid || undefined"
+							:aria-describedby="credentialInvalid ? 'channel-credential-error' : undefined"
+						/>
+						<N8nText
+							v-if="credentialInvalid"
+							id="channel-credential-error"
+							size="small"
+							color="danger"
+						>
+							Enter a bot token.
+						</N8nText>
 					</N8nInputLabel>
 				</form>
 			</N8nDialogBody>
 			<N8nDialogFooter v-if="selected">
 				<N8nButton variant="outline" label="Cancel" @click="open = false" />
-				<N8nButton type="submit" form="channel-setup" label="Save" :disabled="!credential" />
+				<N8nButton type="submit" form="channel-setup" label="Save" />
 			</N8nDialogFooter>
 		</N8nDialog>
 	</div>

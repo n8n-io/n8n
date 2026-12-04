@@ -32,11 +32,12 @@ function changeColor(color: number) {
 				</template>
 				<template #content>
 					<div :class="$style.colors">
+						<!-- Each native button is a swatch filled with its own sticky note color. -->
 						<button
 							v-for="color in colors"
 							:key="color"
 							type="button"
-							:class="['color', { selected: color === selected }]"
+							:class="[$style.color, { [$style.selected]: color === selected }]"
 							:style="{
 								backgroundColor: `var(--sticky--color--background--variant-${color})`,
 								borderColor: `var(--sticky--border-color--variant-${color})`,
@@ -78,8 +79,8 @@ function changeColor(color: number) {
 }
 
 .color {
-	width: var(--spacing--md);
-	height: var(--spacing--md);
+	width: var(--spacing--lg);
+	height: var(--spacing--lg);
 	border: var(--border-width) solid;
 	border-radius: 50%;
 	cursor: pointer;

@@ -47,6 +47,14 @@ describe('componentMarkdown', () => {
 		expect(output).toBe('## Usage\n\nUse it.\n\n## Changelog\n\nShown.\n');
 	});
 
+	it('keeps MarkdownOnly guidance after the API reference heading', () => {
+		const output = componentMarkdown(
+			'## API reference\n\n<RefTable name="N8nButton" />\n\n<MarkdownOnly>\n\n## Guidance for agents\n\nUse a slot for the label.\n\n</MarkdownOnly>\n',
+		);
+
+		expect(output).toBe('## Guidance for agents\n\nUse a slot for the label.\n');
+	});
+
 	it('unwraps MarkdownOnly content', () => {
 		expect(componentMarkdown('<MarkdownOnly>\n\nAgent guidance.\n\n</MarkdownOnly>\n')).toBe(
 			'Agent guidance.\n',

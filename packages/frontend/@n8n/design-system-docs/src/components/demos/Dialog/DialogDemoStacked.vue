@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import {
 	N8nAlertDialog,
 	N8nButton,
@@ -9,16 +9,33 @@ import {
 	N8nIconButton,
 	N8nInput,
 	N8nInputLabel,
+	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
 
 const open = ref(false);
+const submitted = ref(false);
 const confirmOpen = ref(false);
 const name = ref('Anthropic account');
 const apiKey = ref('sk-ant-api03-xxxxxxxxxxxxxxxxxxxxxxxx');
 
+const nameInput = useTemplateRef<{ focus: () => void }>('name-input');
+const nameInvalid = computed(() => submitted.value && !name.value.trim());
+const apiKeyInput = useTemplateRef<{ focus: () => void }>('api-key-input');
+const apiKeyInvalid = computed(() => submitted.value && !apiKey.value.trim());
+
+watch(open, (isOpen) => {
+	if (isOpen) submitted.value = false;
+});
+
 /** Saves the credential and closes the dialog. */
 function onSubmit() {
+	submitted.value = true;
+	if (nameInvalid.value || apiKeyInvalid.value) {
+		const firstInvalid = nameInvalid.value ? nameInput : apiKeyInput;
+		void nextTick(() => firstInvalid.value?.focus());
+		return;
+	}
 	open.value = false;
 }
 
@@ -37,10 +54,36 @@ function onConfirm() {
 				<N8nDialogBody>
 					<div :class="$style.form">
 						<N8nInputLabel label="Name" input-name="stacked-demo-name" required>
-							<N8nInput id="stacked-demo-name" v-model="name" />
+							<N8nInput
+								ref="name-input"
+								id="stacked-demo-name"
+								v-model="name"
+								required
+								:aria-invalid="nameInvalid || undefined"
+								:aria-describedby="nameInvalid ? 'stacked-demo-name-error' : undefined"
+							/>
+							<N8nText v-if="nameInvalid" id="stacked-demo-name-error" size="small" color="danger">
+								Enter a name.
+							</N8nText>
 						</N8nInputLabel>
 						<N8nInputLabel label="API key" input-name="stacked-demo-api-key" required>
-							<N8nInput id="stacked-demo-api-key" v-model="apiKey" type="password" />
+							<N8nInput
+								ref="api-key-input"
+								id="stacked-demo-api-key"
+								v-model="apiKey"
+								type="password"
+								required
+								:aria-invalid="apiKeyInvalid || undefined"
+								:aria-describedby="apiKeyInvalid ? 'stacked-demo-api-key-error' : undefined"
+							/>
+							<N8nText
+								v-if="apiKeyInvalid"
+								id="stacked-demo-api-key-error"
+								size="small"
+								color="danger"
+							>
+								Enter an API key.
+							</N8nText>
 						</N8nInputLabel>
 					</div>
 				</N8nDialogBody>
@@ -55,7 +98,7 @@ function onConfirm() {
 					</N8nTooltip>
 					<div :class="$style.actions">
 						<N8nButton variant="outline" label="Cancel" @click="open = false" />
-						<N8nButton type="submit" label="Save" :disabled="!name.trim() || !apiKey.trim()" />
+						<N8nButton type="submit" label="Save" />
 					</div>
 				</N8nDialogFooter>
 			</form>

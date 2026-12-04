@@ -7,7 +7,6 @@ import {
 	N8nDialogBody,
 	N8nDialogDescription,
 	N8nDialogFooter,
-	N8nIcon,
 	N8nIconButton,
 	N8nText,
 	type ContextMenuNode,
@@ -76,10 +75,9 @@ const contextItems: ContextMenuNode[] = [
 				<li v-for="skill in skills" :key="skill.id">
 					<N8nContextMenu :id="`context-menu-skill-${skill.id}`" :items="contextItems">
 						<template #trigger>
-							<button type="button" :class="$style.chip" @click="openSkill(skill)">
-								<N8nIcon icon="book-open" size="small" />
+							<N8nButton variant="outline" size="small" icon="book-open" @click="openSkill(skill)">
 								{{ skill.label }}
-							</button>
+							</N8nButton>
 						</template>
 					</N8nContextMenu>
 				</li>
@@ -132,25 +130,6 @@ const contextItems: ContextMenuNode[] = [
 	margin: 0;
 	padding: 0;
 	list-style: none;
-}
-
-.chip {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
-	padding: var(--spacing--3xs) var(--spacing--sm);
-	border: var(--border);
-	border-radius: var(--radius--full);
-	background: transparent;
-	color: var(--text-color);
-	font-size: var(--font-size--sm);
-	cursor: pointer;
-}
-
-.chip:hover,
-.chip:focus-visible,
-.chip[data-state='open'] {
-	background-color: var(--background--hover);
 }
 
 .footer {

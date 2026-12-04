@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import { N8nAvatar, N8nIcon } from '@n8n/design-system';
+import { N8nAvatar, N8nButton, N8nIcon } from '@n8n/design-system';
 </script>
 
 <template>
 	<div :class="$style.row">
-		<button type="button" :class="$style.trigger">
+		<N8nButton variant="ghost" size="large">
 			<N8nAvatar first-name="Alex" last-name="Morgan" size="xxsmall" />
-			<span :class="$style.name">Alex Morgan</span>
+			<span>Alex Morgan</span>
 			<N8nIcon icon="chevrons-up-down" size="large" :class="$style.chevron" />
-		</button>
-		<button type="button" :class="$style.trigger" aria-label="Alex Morgan">
+		</N8nButton>
+		<N8nButton variant="ghost" size="xlarge" icon-only aria-label="Alex Morgan">
 			<N8nAvatar first-name="Alex" last-name="Morgan" size="small" />
-		</button>
+		</N8nButton>
 	</div>
 </template>
 
@@ -20,27 +20,6 @@ import { N8nAvatar, N8nIcon } from '@n8n/design-system';
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--lg);
-}
-
-.trigger {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	padding: var(--spacing--3xs) var(--spacing--2xs);
-	border: none;
-	border-radius: var(--radius);
-	background: transparent;
-	color: var(--text-color);
-	font-size: var(--font-size--sm);
-	cursor: pointer;
-
-	&:hover {
-		background: var(--background--hover);
-	}
-}
-
-.name {
-	text-align: left;
 }
 
 .chevron {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nHoverCard, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nHoverCard, N8nText } from '@n8n/design-system';
 
 const isOpen = ref(false);
 
@@ -27,15 +27,17 @@ function toggle() {
 		max-width="22rem"
 	>
 		<template #trigger>
-			<button
-				type="button"
+			<N8nButton
+				variant="outline"
+				size="xsmall"
+				icon="hash"
+				icon-size="xsmall"
 				:class="$style.trigger"
 				aria-label="1,774 tokens in this turn"
 				@click.stop="toggle"
 			>
-				<N8nIcon icon="hash" :size="12" />
-				<span>1.8K</span>
-			</button>
+				1.8K
+			</N8nButton>
 		</template>
 		<template #content>
 			<div :class="$style.content">
@@ -53,25 +55,7 @@ function toggle() {
 
 <style module>
 .trigger {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--spacing--5xs);
-	padding: var(--spacing--5xs) var(--spacing--3xs);
-	border: var(--border);
-	border-radius: var(--radius);
-	background: transparent;
-	color: var(--text-color--subtle);
-	font-size: var(--font-size--2xs);
-	font-weight: var(--font-weight--bold);
 	font-variant-numeric: tabular-nums;
-	line-height: 1;
-	cursor: pointer;
-}
-
-.trigger:hover,
-.trigger:focus-visible {
-	color: var(--text-color);
-	background-color: var(--background--hover);
 }
 
 .content {
