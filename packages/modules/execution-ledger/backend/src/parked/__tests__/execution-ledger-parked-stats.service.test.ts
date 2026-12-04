@@ -15,16 +15,17 @@ describe('ExecutionLedgerParkedStatsService', () => {
 		service = new ExecutionLedgerParkedStatsService(parkedRepository, stepRegistry);
 	});
 
-	it('includes 0 for registered steps and _unreadable alongside database counts', async () => {
+	it('fills 0 for registered steps and _unreadable, and keeps database counts over the defaults', async () => {
 		stepRegistry.register({ name: 'workflow_statistics', fold: async () => undefined });
 		stepRegistry.register({ name: 'execution_limit_usage', fold: async () => undefined });
 		parkedRepository.countRowsByStep.mockResolvedValue({
+			_unreadable: 7,
 			workflow_statistics: 4,
 			removed_step: 9,
 		});
 
 		await expect(service.getParkedRowCounts()).resolves.toEqual({
-			_unreadable: 0,
+			_unreadable: 7,
 			workflow_statistics: 4,
 			execution_limit_usage: 0,
 			removed_step: 9,

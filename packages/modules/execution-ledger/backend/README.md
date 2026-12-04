@@ -124,7 +124,7 @@ time() - max(n8n_execution_ledger_fold_last_success_timestamp_seconds) > 120
 max(n8n_execution_ledger_backlog_oldest_row_age_seconds) > 300
 # A step failed. Each park adds 2 failures, a retry that worked adds 1.
 sum by (step) (increase(n8n_execution_ledger_fold_step_failures_total[5m])) >= 2
-# Parked rows exist. Replay registered steps (and _unreadable after an upgrade); unregistered steps are pruned only by age.
+# Parked rows exist. The failed step has not counted them. Only the daily pruning task removes them.
 # Use max() because all mains read the same DB table.
 max by (step) (n8n_execution_ledger_parked_rows) > 0
 # Higher severity for workflow_statistics, which feeds cumulative licence counters.
