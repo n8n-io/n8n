@@ -1,6 +1,9 @@
 <script lang="ts" setup>
 import { useContextMenu } from '../composables/useContextMenu';
-import { isFocusHandoffAction, type ContextMenuAction } from '../composables/useContextMenuItems';
+import {
+	isFocusHandoffAction,
+	type CanvasMenuAction,
+} from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import { useStyles } from '@n8n/composables/useStyles';
 import { watch } from 'vue';
 import {
@@ -21,7 +24,7 @@ import { N8nIcon, N8nKeyboardShortcut } from '@n8n/design-system';
 const contextMenu = useContextMenu();
 const { position, isOpen, actions } = contextMenu;
 const emit = defineEmits<{
-	action: [action: ContextMenuAction, nodeIds: string[], groupId?: string];
+	action: [action: CanvasMenuAction, nodeIds: string[], groupId?: string];
 }>();
 const { APP_Z_INDEXES } = useStyles();
 
@@ -41,7 +44,7 @@ watch(isOpen, (open) => {
 	interactedOutside = false;
 });
 
-function onActionSelect(item: ContextMenuAction) {
+function onActionSelect(item: CanvasMenuAction) {
 	suppressRestoreFocus = isFocusHandoffAction(item);
 	// Read the target while the menu is guaranteed open, and hand it down as
 	// data — group actions must target the group that was right-clicked, not

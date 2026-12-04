@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useExpressionResolveCtx } from '@/features/workflows/canvas/experimental/composables/useExpressionResolveCtx';
 import {
-	type ContextMenuAction,
-	useContextMenuItems,
-} from '@/features/shared/contextMenu/composables/useContextMenuItems';
+	type CanvasMenuAction,
+	useCanvasMenuItems,
+} from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import { ExpressionLocalResolveContextSymbol } from '@/app/constants';
 import { type INodeUi } from '@/Interface';
 import { computed, provide, ref, watch } from 'vue';
@@ -20,11 +20,11 @@ const { node, nodeIds, isReadOnly } = defineProps<{
 
 const emit = defineEmits<{
 	openNdv: [];
-	contextMenuAction: [ContextMenuAction, nodeIds: string[]];
+	canvasMenuAction: [CanvasMenuAction, nodeIds: string[]];
 }>();
 
 const expressionResolveCtx = useExpressionResolveCtx(computed(() => node));
-const contextMenuItems = useContextMenuItems(computed(() => nodeIds));
+const canvasMenuItems = useCanvasMenuItems(computed(() => nodeIds));
 const ndvStore = injectNDVStore();
 
 const ndvCloseTimes = ref(0);
@@ -50,11 +50,11 @@ provide(ExpressionLocalResolveContextSymbol, expressionResolveCtx);
 		<N8nText v-if="nodeIds.length > 1" tag="div" color="text-base" :class="$style.multipleNodes">
 			<div>{{ nodeIds.length }} nodes selected</div>
 			<ul :class="$style.multipleNodesActions">
-				<li v-for="action of contextMenuItems" :key="action.id" :class="$style.multipleNodesAction">
+				<li v-for="action of canvasMenuItems" :key="action.id" :class="$style.multipleNodesAction">
 					<N8nButton
 						variant="outline"
 						:disabled="action.disabled"
-						@click="emit('contextMenuAction', action.id, nodeIds)"
+						@click="emit('canvasMenuAction', action.id, nodeIds)"
 					>
 						{{ action.label }}
 						<N8nKeyboardShortcut v-if="action.shortcut" v-bind="action.shortcut" />

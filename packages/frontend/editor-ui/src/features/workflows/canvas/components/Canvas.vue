@@ -113,7 +113,7 @@ import {
 import { NodeGroupViewKey } from '../composables/useCanvasNodeGroupView';
 import { NodeGroupDescriptionVisibilityKey } from '../composables/useCanvasNodeGroupDescriptionVisibility';
 import { useExperimentalNdvStore } from '../experimental/experimentalNdv.store';
-import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
+import { type CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import { useFocusedNodesStore } from '@/features/ai/assistant/focusedNodes.store';
 import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
 import { useSetupPanelStore } from '@/features/setupPanel/setupPanel.store';
@@ -1714,14 +1714,8 @@ function onOpenSelectionContextMenu({ event }: { event: MouseEvent }) {
 	onOpenContextMenu(event);
 }
 
-function onOpenNodeContextMenu(
-	id: string,
-	event: MouseEvent,
-	source: 'node-button' | 'node-right-click',
-) {
-	if (source === 'node-button') {
-		contextMenu.open(event, { source, nodeId: id, readOnly: isContextMenuReadOnly.value });
-	} else if (selectedNodeIds.value.length > 1 && selectedNodeIds.value.includes(id)) {
+function onOpenNodeContextMenu(id: string, event: MouseEvent, source: 'node-right-click') {
+	if (selectedNodeIds.value.length > 1 && selectedNodeIds.value.includes(id)) {
 		onOpenContextMenu(event, { nodeId: id });
 	} else {
 		onSelectNodes({ ids: [id] });
@@ -1759,7 +1753,7 @@ function onOpenGroupContextMenu(groupId: string, event: MouseEvent) {
 	});
 }
 
-async function onContextMenuAction(action: ContextMenuAction, nodeIds: string[], groupId?: string) {
+async function onCanvasMenuAction(action: CanvasMenuAction, nodeIds: string[], groupId?: string) {
 	switch (action) {
 		case 'add_node':
 			return emit('create:node', 'context_menu');
@@ -2093,7 +2087,7 @@ provide(CanvasKey, {
 });
 
 defineExpose({
-	executeContextMenuAction: onContextMenuAction,
+	executeCanvasMenuAction: onCanvasMenuAction,
 });
 </script>
 
@@ -2164,7 +2158,7 @@ defineExpose({
 					v-bind="nodeProps"
 					:data="nodeDataById[nodeProps.id]"
 					:selected="nodeProps.selected && !fullySelectedGroupMemberIds.has(nodeProps.id)"
-					:read-only="readOnly"
+					:read-only="readOnly || suppressInteraction"
 					:can-execute="canExecute"
 					:event-bus="eventBus"
 					:hovered="nodesHoveredById[nodeProps.id]"
@@ -2177,6 +2171,7 @@ defineExpose({
 					@activate="onSetNodeActivated"
 					@deactivate="onSetNodeDeactivated"
 					@open:contextmenu="onOpenNodeContextMenu"
+					@menu:action="onCanvasMenuAction"
 					@update="onUpdateNodeParameters"
 					@update:inputs="onUpdateNodeInputs"
 					@update:outputs="onUpdateNodeOutputs"
@@ -2265,7 +2260,7 @@ defineExpose({
 		/>
 
 		<Suspense>
-			<ContextMenu @action="onContextMenuAction" />
+			<ContextMenu @action="onCanvasMenuAction" />
 		</Suspense>
 	</VueFlow>
 </template>

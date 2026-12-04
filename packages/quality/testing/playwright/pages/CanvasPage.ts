@@ -814,6 +814,10 @@ export class CanvasPage extends BasePage {
 		await this.canvasBody().click({ button: 'right' });
 	}
 
+	getNodeMenuItem(itemId: string): Locator {
+		return this.page.getByTestId(`canvas-node-menu-item-${itemId}`);
+	}
+
 	getContextMenuItem(itemId: string): Locator {
 		return this.page.getByTestId(`context-menu-item-${itemId}`);
 	}
