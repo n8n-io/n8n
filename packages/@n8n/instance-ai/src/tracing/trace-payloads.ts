@@ -80,18 +80,27 @@ function isStructuralTelemetryIdKey(key: string): boolean {
 }
 
 /**
- * Telemetry/tracing redaction policy: secrets plus every supported PII
- * category, since traces egress to third-party tooling. Every date goes too,
- * because a date of birth has no shape of its own. The placeholder names the
- * category, so a redacted trace still shows what was there.
+ * Redaction policy for trace fields: secrets plus every supported PII
+ * category, since traces egress to third-party tooling. The placeholder names
+ * the category, so a redacted trace still shows what was there.
  * `preserveUrlStructure`: whole-URL redaction destroyed traced workflow
  * definitions without adding protection (secrets in URLs are caught first).
  */
-export const DEFAULT_TELEMETRY_REDACTION_OPTIONS: RedactionOptions = {
+const TRACE_FIELD_REDACTION_OPTIONS: RedactionOptions = {
 	secrets: true,
-	detect: [...SUPPORTED_PII_CATEGORIES, 'date'],
+	detect: [...SUPPORTED_PII_CATEGORIES],
 	preserveUrlStructure: true,
 	placeholder: categorizedPlaceholder,
+};
+
+/**
+ * Redaction policy for conversation content: also every date, because a date
+ * of birth has no shape of its own. Other fields, such as timestamps, keep
+ * their dates.
+ */
+export const DEFAULT_TELEMETRY_REDACTION_OPTIONS: RedactionOptions = {
+	...TRACE_FIELD_REDACTION_OPTIONS,
+	detect: [...SUPPORTED_PII_CATEGORIES, 'date'],
 };
 
 /** Replaces the whole value under a secret-shaped key. */
@@ -102,6 +111,12 @@ const BIRTH_DATE_KEY_PLACEHOLDER = categorizedPlaceholder('date');
 /** Redact secrets + all PII from a free-text telemetry value before it egresses. */
 export function scrubTelemetryText(value: string): string {
 	return redactText(value, DEFAULT_TELEMETRY_REDACTION_OPTIONS).text;
+}
+
+function scrubTraceText(value: string, redactDates: boolean): string {
+	return redactDates
+		? scrubTelemetryText(value)
+		: redactText(value, TRACE_FIELD_REDACTION_OPTIONS).text;
 }
 
 const LANGSMITH_TRACE_NAME = 'langsmith.trace.name';
@@ -115,6 +130,27 @@ const GEN_AI_USAGE_OUTPUT_TOKENS = 'gen_ai.usage.output_tokens';
 const GEN_AI_USAGE_TOTAL_TOKENS = 'gen_ai.usage.total_tokens';
 const GEN_AI_USAGE_INPUT_TOKEN_DETAILS = 'gen_ai.usage.input_token_details';
 const AI_OPERATION_ID = 'ai.operationId';
+
+/**
+ * Span attributes that carry conversation content: prompts, model responses,
+ * tool call arguments and results, and run inputs and outputs. Only these get
+ * date redaction.
+ */
+const TRACE_CONTENT_ATTRIBUTE_KEYS = new Set([
+	'ai.prompt',
+	'ai.prompt.messages',
+	GEN_AI_PROMPT,
+	GEN_AI_COMPLETION,
+	'ai.response.text',
+	'ai.response.reasoning',
+	'ai.response.object',
+	'ai.response.toolCalls',
+	'ai.response.choices',
+	'ai.toolCall.args',
+	'ai.toolCall.result',
+	'gen_ai.tool.call.arguments',
+	'gen_ai.tool.call.result',
+]);
 const LLM_AI_SDK_OPERATION_IDS = new Set([
 	'ai.generateText.doGenerate',
 	'ai.streamText.doStream',
@@ -213,6 +249,7 @@ function redactTelemetryJsonValue(
 	keyHint?: string,
 	depth = 0,
 	maxDepth = MAX_TRACE_DEPTH,
+	redactDates = false,
 ): unknown {
 	if (depth > maxDepth) {
 		return '[redacted-depth-limit]';
@@ -234,7 +271,7 @@ function redactTelemetryJsonValue(
 	}
 
 	if (typeof value === 'string') {
-		return scrubTelemetryText(value);
+		return scrubTraceText(value, redactDates);
 	}
 
 	if (typeof value === 'number' || typeof value === 'boolean' || value === null) {
@@ -242,13 +279,15 @@ function redactTelemetryJsonValue(
 	}
 
 	if (Array.isArray(value)) {
-		return value.map((entry) => redactTelemetryJsonValue(entry, keyHint, depth + 1, maxDepth));
+		return value.map((entry) =>
+			redactTelemetryJsonValue(entry, keyHint, depth + 1, maxDepth, redactDates),
+		);
 	}
 
 	if (isRecord(value)) {
 		const redacted: Record<string, unknown> = {};
 		for (const [key, entryValue] of Object.entries(value)) {
-			redacted[key] = redactTelemetryJsonValue(entryValue, key, depth + 1, maxDepth);
+			redacted[key] = redactTelemetryJsonValue(entryValue, key, depth + 1, maxDepth, redactDates);
 		}
 		return redacted;
 	}
@@ -283,9 +322,10 @@ function redactTelemetryAttribute(key: string, value: unknown, completionDepth?:
 		key === GEN_AI_COMPLETION && completionDepth !== undefined
 			? completionDepth
 			: maxRedactionDepthForAttribute(key);
+	const redactDates = TRACE_CONTENT_ATTRIBUTE_KEYS.has(key);
 
 	if (typeof value !== 'string') {
-		return redactTelemetryJsonValue(value, key, 0, maxDepth);
+		return redactTelemetryJsonValue(value, key, 0, maxDepth, redactDates);
 	}
 
 	const trimmed = value.trim();
@@ -295,17 +335,17 @@ function redactTelemetryAttribute(key: string, value: unknown, completionDepth?:
 	) {
 		try {
 			const parsed: unknown = JSON.parse(trimmed);
-			return JSON.stringify(redactTelemetryJsonValue(parsed, key, 0, maxDepth));
+			return JSON.stringify(redactTelemetryJsonValue(parsed, key, 0, maxDepth, redactDates));
 		} catch {
-			return redactTelemetryAttributeText(key, value);
+			return redactTelemetryAttributeText(key, value, redactDates);
 		}
 	}
 
-	return redactTelemetryAttributeText(key, value);
+	return redactTelemetryAttributeText(key, value, redactDates);
 }
 
-function redactTelemetryAttributeText(key: string, value: string): string {
-	return isBirthDateKey(key) ? BIRTH_DATE_KEY_PLACEHOLDER : scrubTelemetryText(value);
+function redactTelemetryAttributeText(key: string, value: string, redactDates: boolean): string {
+	return isBirthDateKey(key) ? BIRTH_DATE_KEY_PLACEHOLDER : scrubTraceText(value, redactDates);
 }
 
 function parseTelemetryJson(value: unknown): unknown {
@@ -1130,7 +1170,7 @@ export function redactLangSmithTelemetrySpan(span: unknown): unknown {
 	if (isRecord(span.status) && typeof span.status.message === 'string') {
 		span.status = {
 			...span.status,
-			message: truncateString(scrubTelemetryText(span.status.message)),
+			message: truncateString(scrubTraceText(span.status.message, false)),
 		};
 	}
 	if (Array.isArray(span.events)) {

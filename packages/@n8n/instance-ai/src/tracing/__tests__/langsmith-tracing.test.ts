@@ -1011,9 +1011,8 @@ describe('createInstanceAiTraceContext', () => {
 					{ role: 'user', content: 'Mein Geburtsdatum ist 12.04.1990' },
 				]),
 				'ai.toolCall.result': JSON.stringify({ row: { name: 'Jane', dob: '1990-04-12' } }),
+				'gen_ai.completion': JSON.stringify({ outputs: { note: 'Born 1990-04-12' } }),
 			},
-			events: [{ name: 'row', attributes: { geburtstag: '12/04/1990' } }],
-			status: { code: 2, message: 'Invalid date 1990-04-12T00:00:00Z' },
 		};
 
 		const redacted = redactLangSmithTelemetrySpan(span);
@@ -1022,6 +1021,33 @@ describe('createInstanceAiTraceContext', () => {
 		expect(serialized).not.toMatch(/1990|April 12/);
 		expect(serialized).toContain('born [REDACTED:date], to the sheet');
 		expect(serialized).toContain('Mein Geburtsdatum ist [REDACTED:date]');
+	});
+
+	it('keeps dates in span fields that are not conversation content', () => {
+		const span = {
+			attributes: {
+				'ai.operationId': 'ai.streamText.doStream',
+				'ai.response.timestamp': '2026-12-04T10:15:12.000Z',
+				'langsmith.metadata.started_at': '2026-12-04',
+				'ai.response.text': 'Done on 2026-12-04, contact jane@example.com',
+			},
+			events: [{ name: 'row', attributes: { time: '12/04/2026' } }],
+			status: { code: 2, message: 'Invalid date 2026-12-04T00:00:00Z for jane@example.com' },
+		};
+
+		const redacted = redactLangSmithTelemetrySpan(span) as {
+			attributes: Record<string, string>;
+			events: Array<{ attributes: Record<string, string> }>;
+			status: { message: string };
+		};
+
+		expect(redacted.attributes['ai.response.timestamp']).toBe('2026-12-04T10:15:12.000Z');
+		expect(redacted.attributes['langsmith.metadata.started_at']).toBe('2026-12-04');
+		expect(redacted.events[0].attributes.time).toBe('12/04/2026');
+		expect(redacted.status.message).toBe('Invalid date 2026-12-04T00:00:00Z for [REDACTED:email]');
+		expect(redacted.attributes['ai.response.text']).toBe(
+			'Done on [REDACTED:date], contact [REDACTED:email]',
+		);
 	});
 
 	it('redacts birth-date values whatever they look like, and walks other objects', () => {
