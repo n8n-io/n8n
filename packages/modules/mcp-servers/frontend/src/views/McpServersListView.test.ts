@@ -250,7 +250,7 @@ describe('McpServersListView', () => {
 		renderComponent();
 
 		const emptyState = await screen.findByTestId('mcp-servers-empty-state');
-		expect(emptyState).toHaveTextContent('Package workflows into a custom MCP server');
+		expect(emptyState).toHaveTextContent('Package workflows into an MCP server');
 
 		await userEvent.click(screen.getByTestId('mcp-servers-empty-create'));
 

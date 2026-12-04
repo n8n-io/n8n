@@ -5,6 +5,7 @@ import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
 
 import { ExecutionLimitInstanceUsage } from '../execution-limit-instance-usage.entity';
+import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
 import { ExecutionLimitUsage } from '../execution-limit-usage.entity';
 import { ExecutionLimitUsageFoldStep } from '../execution-limit-usage.fold-step';
 import { ExecutionLimitUsageRepository } from '../execution-limit-usage.repository';
@@ -12,6 +13,7 @@ import { ExecutionLimitsService } from '../execution-limits.service';
 import { ExecutionUsageCache } from '../execution-usage-cache';
 import { ExecutionUsageService } from '../execution-usage.service';
 import { ledgerRow } from './ledger-rows';
+import { assignPolicyToProject, insertPolicy } from './policy-rows';
 
 const FIRST_DAY = '2026-11-16';
 const LAST_DAY = '2026-11-22';
@@ -42,12 +44,12 @@ describe('ExecutionLimitUsageRepository reads', () => {
 		...overrides,
 	});
 
+	const addPolicy = async (projectId: string, maxExecutions = 100) =>
+		await assignPolicyToProject(await insertPolicy({ maxExecutions }), projectId);
+
 	const limitProject = async (maxExecutions = 100) => {
 		const project = await createTeamProject();
-		await Container.get(ExecutionLimitsService).setProjectLimits(
-			[{ projectId: project.id, maxExecutions }],
-			null,
-		);
+		await addPolicy(project.id, maxExecutions);
 		return project.id;
 	};
 
@@ -67,7 +69,8 @@ describe('ExecutionLimitUsageRepository reads', () => {
 			.mockReturnValue(true);
 		await usage.clear();
 		await instanceUsage.clear();
-		// The delete of a project also deletes its limit.
+		// The delete of a project or a policy also deletes its assignments.
+		await Container.get(DataSource).getRepository(ExecutionLimitPolicy).delete({});
 		await testDb.truncate(['Project', 'Settings']);
 	});
 
@@ -202,12 +205,67 @@ describe('ExecutionLimitUsageRepository reads', () => {
 			expect(totals.get(limitedB)).toMatchObject({ startedCount: 2, blockedCount: 0 });
 		});
 
+		it('sums a project with two policies one time', async () => {
+			const projectId = await limitProject();
+			await addPolicy(projectId, 200);
+			await usage.insert(projectRow({ projectId, startedCount: 5 }));
+
+			const totals = await repository.sumUsageOfLimitedProjects(FIRST_DAY, LAST_DAY, {});
+
+			expect([...totals.keys()]).toEqual([projectId]);
+			expect(totals.get(projectId)).toMatchObject({ startedCount: 5 });
+		});
+
+		it('leaves out a project whose policy has no maximum', async () => {
+			const project = await createTeamProject();
+			await assignPolicyToProject(await insertPolicy({ maxExecutions: null }), project.id);
+			await usage.insert(projectRow({ projectId: project.id, startedCount: 5 }));
+
+			expect(await repository.sumUsageOfLimitedProjects(FIRST_DAY, LAST_DAY, {})).toEqual(
+				new Map(),
+			);
+		});
+
 		it('leaves out a limited project that has no usage row in the range', async () => {
 			await limitProject();
 
 			expect(await repository.sumUsageOfLimitedProjects(FIRST_DAY, LAST_DAY, {})).toEqual(
 				new Map(),
 			);
+		});
+
+		it('filters to projects with a policy on the given period unit', async () => {
+			const [weekly, monthly] = [await createTeamProject(), await createTeamProject()];
+			await assignPolicyToProject(
+				await insertPolicy({ periodUnit: 'week', maxExecutions: 100 }),
+				weekly.id,
+			);
+			await assignPolicyToProject(
+				await insertPolicy({ periodUnit: 'month', maxExecutions: 100 }),
+				monthly.id,
+			);
+			await usage.insert([
+				projectRow({ projectId: weekly.id, startedCount: 4 }),
+				projectRow({ projectId: monthly.id, startedCount: 9 }),
+			]);
+
+			const weeklyTotals = await repository.sumUsageOfLimitedProjects(
+				FIRST_DAY,
+				LAST_DAY,
+				{},
+				'week',
+			);
+			const monthlyTotals = await repository.sumUsageOfLimitedProjects(
+				FIRST_DAY,
+				LAST_DAY,
+				{},
+				'month',
+			);
+
+			expect([...weeklyTotals.keys()]).toEqual([weekly.id]);
+			expect(weeklyTotals.get(weekly.id)).toMatchObject({ startedCount: 4 });
+			expect([...monthlyTotals.keys()]).toEqual([monthly.id]);
+			expect(monthlyTotals.get(monthly.id)).toMatchObject({ startedCount: 9 });
 		});
 	});
 
@@ -253,12 +311,13 @@ describe('ExecutionLimitUsageRepository reads', () => {
 			);
 			await cache.refresh();
 
-			for (const [scope, executions] of [
-				[{ type: 'project', projectId }, 2],
-				[{ type: 'instance' }, 3],
+			// The policy of the project counts per month, and the instance per week.
+			for (const [scope, executions, period] of [
+				[{ type: 'project', projectId }, 2, 'month'],
+				[{ type: 'instance' }, 3, 'week'],
 			] as const) {
 				const cached = service.getCachedUsage(scope);
-				const stored = await service.getUsage({ scope, period: 'week' });
+				const stored = await service.getUsage({ scope, period });
 
 				expect(cached).toEqual(stored);
 				expect(cached?.executions).toBe(executions);

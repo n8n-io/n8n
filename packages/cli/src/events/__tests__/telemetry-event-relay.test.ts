@@ -2041,13 +2041,27 @@ describe('TelemetryEventRelay', () => {
 
 			eventService.emit('public-api-invoked', event);
 
-			expect(telemetry.trackApiInvocation).toHaveBeenCalledWith({
+			expect(telemetry.trackPublicApiInvocation).toHaveBeenCalledWith({
 				user_id: 'user123',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',
 				client: 'editor_ui',
 				user_agent: 'n8n-cli',
+			});
+		});
+
+		it('should buffer on `internal-api-invoked` event', () => {
+			const event: RelayEventMap['internal-api-invoked'] = {
+				route: 'GET /rest/workflows/{workflowId}',
+				client: 'other',
+			};
+
+			eventService.emit('internal-api-invoked', event);
+
+			expect(telemetry.trackInternalApiInvocation).toHaveBeenCalledWith({
+				route: 'GET /rest/workflows/{workflowId}',
+				client: 'other',
 			});
 		});
 
@@ -4069,7 +4083,7 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
-		it('should track on `n8n-package-exported` event with entity counts only, not ids', () => {
+		it.each([undefined, 5])('tracks n8n-package-exported with %s Skills', (skills) => {
 			const event: RelayEventMap['n8n-package-exported'] = {
 				user: { id: 'user123' },
 				agentIds: ['agent1', 'agent2'],
@@ -4077,6 +4091,7 @@ describe('TelemetryEventRelay', () => {
 				projectIds: ['proj1'],
 				counts: {
 					agents: 2,
+					skills,
 					workflows: 3,
 					folders: 1,
 					credentials: 2,
@@ -4084,7 +4099,7 @@ describe('TelemetryEventRelay', () => {
 					variables: 4,
 					tags: 2,
 				},
-				credentialExportPolicy: 'expression-values-only',
+				credentialExportPolicy: 'expressions-and-settings',
 				includeArchived: true,
 			};
 
@@ -4093,13 +4108,14 @@ describe('TelemetryEventRelay', () => {
 			expect(telemetry.track).toHaveBeenCalledWith('User exported n8n package', {
 				user_id: 'user123',
 				agent_count: 2,
+				skill_count: skills ?? 0,
 				workflow_count: 3,
 				folder_count: 1,
 				credential_count: 2,
 				data_table_count: 1,
 				variable_count: 4,
 				tag_count: 2,
-				credential_export_policy: 'expression-values-only',
+				credential_export_policy: 'expressions-and-settings',
 				include_archived_workflows: true,
 			});
 		});
@@ -4535,6 +4551,69 @@ describe('TelemetryEventRelay', () => {
 
 			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AUTH.USER_LOGGED_OUT, {
 				user_id: 'user123',
+			});
+		});
+
+		it('should track on `user-logged-in` event', () => {
+			const event: RelayEventMap['user-logged-in'] = {
+				user: {
+					id: 'user123',
+					email: 'user@example.com',
+					firstName: 'John',
+					lastName: 'Doe',
+					role: { slug: GLOBAL_OWNER_ROLE.slug },
+				},
+				authenticationMethod: 'email',
+				usedMfa: true,
+			};
+
+			eventService.emit('user-logged-in', event);
+
+			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AUTH.USER_LOGGED_IN, {
+				user_id: 'user123',
+				authentication_method: 'email',
+				used_mfa: true,
+			});
+		});
+
+		it('should report a single sign-on as a sign-in without MFA', () => {
+			eventService.emit('user-logged-in', {
+				user: { id: 'user123' },
+				authenticationMethod: 'saml',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AUTH.USER_LOGGED_IN, {
+				user_id: 'user123',
+				authentication_method: 'saml',
+				used_mfa: false,
+			});
+		});
+
+		it('should not report a token exchange session as a sign-in', () => {
+			eventService.emit('user-logged-in', {
+				user: { id: 'user123' },
+				authenticationMethod: 'token-exchange',
+			});
+			eventService.emit('user-login-failed', {
+				userEmail: 'nobody@example.com',
+				authenticationMethod: 'token-exchange',
+				reasonCode: 'other',
+			});
+
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		it('should track on `user-login-failed` event without the email that was tried', () => {
+			eventService.emit('user-login-failed', {
+				userEmail: 'nobody@example.com',
+				authenticationMethod: 'ldap',
+				reason: 'wrong credentials',
+				reasonCode: 'wrong_credentials',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AUTH.USER_LOGIN_FAILED, {
+				authentication_method: 'ldap',
+				reason: 'wrong_credentials',
 			});
 		});
 
@@ -6379,6 +6458,7 @@ describe('TelemetryEventRelay', () => {
 				},
 				selectedWorkflowCount: 3,
 				openedReview: false,
+				confirmedMissingDependencyCount: 1,
 			});
 
 			const payload = {
@@ -6397,10 +6477,36 @@ describe('TelemetryEventRelay', () => {
 				tag_count: 5,
 				selected_workflow_count: 3,
 				opened_review: false,
+				confirmed_missing_dependency_count: 1,
 			};
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES,
 				payload,
+			);
+			expect(
+				TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES.getValidationError(payload),
+			).toBeNull();
+		});
+
+		it('should track a promotion that stopped on missing dependencies without counts', () => {
+			eventService.emit('promotion-promoted', {
+				user,
+				environmentId: 'env-1',
+				scope: 'instance',
+				outcome: 'missing_dependencies',
+				durationMs: 40,
+			});
+
+			const payload = {
+				user_id: 'user123',
+				environment_id: 'env-1',
+				scope: 'instance',
+				outcome: 'missing_dependencies',
+				duration_ms: 40,
+			};
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES,
+				expect.objectContaining({ ...payload, confirmed_missing_dependency_count: undefined }),
 			);
 			expect(
 				TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES.getValidationError(payload),
@@ -6437,6 +6543,7 @@ describe('TelemetryEventRelay', () => {
 				durationMs: 2000,
 				workflowsChanged: 6,
 				workflowsFailedToPublish: 1,
+				confirmedMissingDependencyCount: 2,
 			});
 
 			const payload = {
@@ -6449,6 +6556,7 @@ describe('TelemetryEventRelay', () => {
 				duration_ms: 2000,
 				workflows_changed: 6,
 				workflows_failed_to_publish: 1,
+				confirmed_missing_dependency_count: 2,
 			};
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.PROMOTIONS.USER_APPLIED_PROMOTION_CHANGES,
@@ -7238,6 +7346,21 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		it('tracks the trigger of an added workflow tool', () => {
+			mcpEventService.emit('mcp-server-tool-added', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				source: 'ui',
+				toolKind: 'workflow',
+				workflowTrigger: 'formTrigger',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_ADDED_TOOL_TO_CUSTOM_MCP_SERVER,
+				expect.objectContaining({ tool_kind: 'workflow', workflow_trigger: 'formTrigger' }),
+			);
+		});
+
 		it('tracks a tool draft, with the field and the status', () => {
 			mcpEventService.emit('mcp-server-tool-drafted', {
 				serverId: 'server-1',
@@ -7300,6 +7423,7 @@ describe('TelemetryEventRelay', () => {
 				userId: 'user-1',
 				clientName: 'Claude Code',
 				toolKind: 'workflow',
+				workflowTrigger: 'webhook',
 				status: 'error',
 				durationMs: 1200,
 			});
@@ -7311,8 +7435,28 @@ describe('TelemetryEventRelay', () => {
 					user_id: 'user-1',
 					client_name: 'Claude Code',
 					tool_kind: 'workflow',
+					workflow_trigger: 'webhook',
 					status: 'error',
 					duration_ms: 1200,
+				},
+			);
+		});
+
+		it('tracks a skill read with the client and the skill', () => {
+			mcpEventService.emit('mcp-server-skill-read', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				clientName: 'Claude Code',
+				skillId: 'skill-1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_READ_CUSTOM_MCP_SERVER_SKILL,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					client_name: 'Claude Code',
+					skill_id: 'skill-1',
 				},
 			);
 		});
@@ -7368,6 +7512,90 @@ describe('TelemetryEventRelay', () => {
 					source: 'assistant',
 					thread_id: 'thread-1',
 				},
+			);
+		});
+
+		it('tracks a URL change with the server and the count of connections', () => {
+			mcpEventService.emit('mcp-server-url-changed', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				connectionCount: 4,
+				source: 'ui',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CHANGED_CUSTOM_MCP_SERVER_URL,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					connection_count: 4,
+					source: 'ui',
+					thread_id: undefined,
+				},
+			);
+		});
+	});
+
+	describe('token exchange events', () => {
+		const grantType = 'urn:ietf:params:oauth:grant-type:token-exchange';
+
+		it('should track on `token-exchange-succeeded` event with how the user was resolved', () => {
+			eventService.emit('token-exchange-succeeded', {
+				subject: 'ext-sub-1',
+				grantType,
+				issuer: 'https://idp.example.com',
+				clientIp: '127.0.0.1',
+				userId: 'user-1',
+				jitProvisioned: true,
+				identityLinked: false,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TOKEN_EXCHANGE.TOKEN_EXCHANGE_SUCCEEDED,
+				{ user_id: 'user-1', jit_provisioned: true, identity_linked: false },
+			);
+		});
+
+		it('should track on `token-exchange-failed` event with the reason only', () => {
+			eventService.emit('token-exchange-failed', {
+				subject: 'ext-sub-1',
+				failureReason: 'token_replay',
+				grantType,
+				clientIp: '127.0.0.1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TOKEN_EXCHANGE.TOKEN_EXCHANGE_FAILED,
+				{ reason: 'token_replay' },
+			);
+		});
+
+		it('should track on `embed-login` event with how the user was resolved', () => {
+			eventService.emit('embed-login', {
+				subject: 'ext-sub-1',
+				issuer: 'https://idp.example.com',
+				kid: 'key-1',
+				clientIp: '127.0.0.1',
+				userId: 'user-1',
+				jitProvisioned: false,
+				identityLinked: true,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TOKEN_EXCHANGE.EMBED_LOGIN_SUCCEEDED,
+				{ user_id: 'user-1', jit_provisioned: false, identity_linked: true },
+			);
+		});
+
+		it('should track on `embed-login-failed` event with the reason only', () => {
+			eventService.emit('embed-login-failed', {
+				failureReason: 'unknown_key',
+				clientIp: '127.0.0.1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TOKEN_EXCHANGE.EMBED_LOGIN_FAILED,
+				{ reason: 'unknown_key' },
 			);
 		});
 	});

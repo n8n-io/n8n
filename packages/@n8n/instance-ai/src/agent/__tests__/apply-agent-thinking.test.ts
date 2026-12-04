@@ -21,6 +21,11 @@ describe('applyAgentThinking', () => {
 	beforeEach(() => {
 		mockAgentInstances.length = 0;
 		vi.clearAllMocks();
+		vi.stubEnv('N8N_INSTANCE_AI_REASONING_EFFORT', undefined);
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
 	});
 
 	it('enables adaptive thinking with medium effort for Anthropic', () => {
@@ -90,6 +95,20 @@ describe('applyAgentThinking', () => {
 		expect(mockAgentInstances[0]?.thinking).toHaveBeenCalledWith('openai', {
 			reasoningEffort: 'high',
 		});
+	});
+
+	it.each([
+		['a custom base URL', 'https://gateway.example.com/v1', undefined],
+		['the official API', 'https://api.openai.com/v1', { reasoningEffort: 'medium' }],
+		['no base URL', '', { reasoningEffort: 'medium' }],
+	])('sends a default OpenAI reasoning effort only to the official API: %s', (_, url, expected) => {
+		const agent = new Agent('test');
+		applyAgentThinking(agent, { kind: 'endpoint', id: 'openai/gpt-6.1-terra', url } as never);
+		if (expected) {
+			expect(mockAgentInstances[0]?.thinking).toHaveBeenCalledWith('openai', expected);
+		} else {
+			expect(mockAgentInstances[0]?.thinking).not.toHaveBeenCalled();
+		}
 	});
 
 	it('uses an explicit effort for OpenAI models', () => {
@@ -213,10 +232,60 @@ describe('applyAgentThinking', () => {
 		}
 	});
 
-	it('skips providers without thinking support', () => {
+	it('skips Google reasoning when no effort is configured', () => {
 		const agent = new Agent('test');
 		applyAgentThinking(agent, 'google/gemini-2.5-pro');
 		expect(mockAgentInstances[0]?.thinking).not.toHaveBeenCalled();
+		expect(mockAgentInstances[0]?.reasoning).not.toHaveBeenCalled();
+	});
+
+	describe('Google and Google Vertex thinking', () => {
+		afterEach(() => vi.unstubAllEnvs());
+
+		it.each(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const)(
+			'forwards N8N_INSTANCE_AI_REASONING_EFFORT=%s to agent.reasoning for google/* and google-vertex/gemini-*',
+			(level) => {
+				vi.stubEnv('N8N_INSTANCE_AI_REASONING_EFFORT', level);
+
+				applyAgentThinking(new Agent('test'), 'google/gemini-3-flash-preview');
+				expect(mockAgentInstances[0]?.reasoning).toHaveBeenCalledWith(level);
+
+				applyAgentThinking(new Agent('test'), 'google-vertex/gemini-3-flash-preview');
+				expect(mockAgentInstances[1]?.reasoning).toHaveBeenCalledWith(level);
+			},
+		);
+
+		it.each([undefined, '', 'bogus'])(
+			'omits Google reasoning when N8N_INSTANCE_AI_REASONING_EFFORT=%s',
+			(configured) => {
+				vi.stubEnv('N8N_INSTANCE_AI_REASONING_EFFORT', configured);
+				applyAgentThinking(new Agent('test'), 'google-vertex/gemini-3-flash-preview');
+				expect(mockAgentInstances[0]?.thinking).not.toHaveBeenCalled();
+				expect(mockAgentInstances[0]?.reasoning).not.toHaveBeenCalled();
+			},
+		);
+
+		it('prefers an explicit effort over N8N_INSTANCE_AI_REASONING_EFFORT for Gemini', () => {
+			vi.stubEnv('N8N_INSTANCE_AI_REASONING_EFFORT', 'high');
+			applyAgentThinking(new Agent('test'), 'google-vertex/gemini-3-flash-preview', 'low');
+			expect(mockAgentInstances[0]?.reasoning).toHaveBeenCalledWith('low');
+		});
+
+		it('enables adaptive thinking for Claude models on google-vertex/*', () => {
+			vi.stubEnv('N8N_INSTANCE_AI_REASONING_EFFORT', 'high');
+			applyAgentThinking(new Agent('test'), 'google-vertex/claude-opus-5-5');
+			expect(mockAgentInstances[0]?.thinking).toHaveBeenCalledWith('google-vertex-anthropic', {
+				mode: 'adaptive',
+				effort: 'high',
+			});
+		});
+
+		it('skips thinking for non-Gemini, non-Claude google-vertex/* models', () => {
+			vi.stubEnv('N8N_INSTANCE_AI_REASONING_EFFORT', 'high');
+			applyAgentThinking(new Agent('test'), 'google-vertex/mistral-medium-3');
+			expect(mockAgentInstances[0]?.thinking).not.toHaveBeenCalled();
+			expect(mockAgentInstances[0]?.reasoning).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('OpenRouter reasoning', () => {

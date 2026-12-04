@@ -109,6 +109,19 @@ describe('WorkflowSettings save flow', () => {
 			expect(Object.values(stored)).not.toContain('DEFAULT');
 		});
 
+		it('stores the timeout in seconds in the workflow document without the instance maximum', async () => {
+			context.rootStore.setMaxExecutionTimeout(3600);
+			const rendered = await renderSettings();
+
+			await userEvent.click(rendered.getByTestId('workflow-settings-timeout-workflow'));
+			await fireEvent.update(rendered.getByTestId('workflow-settings-timeout-minutes'), '30');
+			await saveSettings(rendered);
+
+			const stored = context.workflowDocumentStore.getSettingsSnapshot();
+			expect(stored.executionTimeout).toBe(1800);
+			expect(stored).not.toHaveProperty('maxExecutionTimeout');
+		});
+
 		it('reports the save to telemetry and to the external hook with the old settings', async () => {
 			context.workflowDocumentStore.setSettings({
 				executionOrder: 'v1',
@@ -178,10 +191,7 @@ describe('WorkflowSettings save flow', () => {
 			expect(isWorkflowSettingsModalOpen(context.uiStore)).toBe(false);
 		});
 
-		// Current behaviour, not the wanted one: the first save removes the instance maximum
-		// from the form, so the next save does not check the timeout against it.
-		// Change this test with the fix: https://linear.app/n8n/issue/CAP-843
-		it('does not check the maximum timeout on the next try', async () => {
+		it('checks the maximum timeout again on the next try', async () => {
 			context.rootStore.setMaxExecutionTimeout(3600);
 			const rendered = await renderSettings();
 
@@ -190,8 +200,14 @@ describe('WorkflowSettings save flow', () => {
 			await fireEvent.update(rendered.getByTestId('workflow-settings-timeout-hours'), '5');
 			await saveSettings(rendered);
 
-			expect(toast.showError).toHaveBeenCalledTimes(1);
-			expect(getSavedSettings(context.workflowsStore).executionTimeout).toBe(18000);
+			expect(toast.showError).toHaveBeenCalledTimes(2);
+			expect(toast.showError).toHaveBeenLastCalledWith(
+				new Error('Maximum timeout is: 1 hours, 0 minutes, 0 seconds'),
+				'Problem saving settings',
+				{ message: 'The timeout is longer than allowed:' },
+			);
+			expect(context.workflowsStore.updateWorkflow).toHaveBeenCalledTimes(1);
+			expect(isWorkflowSettingsModalOpen(context.uiStore)).toBe(true);
 		});
 	});
 });

@@ -1,4 +1,5 @@
 import {
+	CUSTOM_MCP_WORKFLOW_TRIGGER_KINDS,
 	mcpServerActionSourceSchema,
 	mcpServerToolDraftFieldSchema,
 	mcpServerToolKindSchema,
@@ -19,6 +20,13 @@ const clientName = z
 	.string()
 	.describe('Name of the AI client from its OAuth registration, e.g. "Claude Code"');
 
+const workflowTrigger = z
+	.enum(CUSTOM_MCP_WORKFLOW_TRIGGER_KINDS)
+	.optional()
+	.describe(
+		'The trigger that a workflow tool starts with. Absent for an agent tool, and for a call that did not start a run',
+	);
+
 /** Builder actions come from the editor or the n8n Assistant. */
 const builderSource = {
 	source: z.enum(mcpServerActionSourceSchema.options).describe('Where the builder did the action'),
@@ -29,6 +37,14 @@ const builderSource = {
 };
 
 export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
+	USER_TOGGLED_CUSTOM_MCP_SERVERS: {
+		name: 'User toggled custom MCP servers',
+		description:
+			'An admin turned custom MCP servers on or off on Settings. The editor sends it after the save succeeds. Reports the resulting state.',
+		properties: z.object({
+			state: z.boolean().describe('Resulting state of the switch, not the prior one'),
+		}),
+	},
 	USER_CREATED_CUSTOM_MCP_SERVER: {
 		name: 'User created custom MCP server',
 		description: 'A builder created a custom MCP server in a project.',
@@ -46,6 +62,7 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			server_id: serverId,
 			user_id: userId,
 			tool_kind: toolKind,
+			workflow_trigger: workflowTrigger,
 			...builderSource,
 		}),
 	},
@@ -107,10 +124,22 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			user_id: userId,
 			client_name: clientName,
 			tool_kind: toolKind,
+			workflow_trigger: workflowTrigger,
 			status: z
 				.enum(['success', 'error'])
 				.describe('error for a failed run, a broken tool, or a busy server'),
 			duration_ms: z.number().describe('Time from the call to the result, in milliseconds'),
+		}),
+	},
+	USER_READ_CUSTOM_MCP_SERVER_SKILL: {
+		name: 'User read custom MCP server skill',
+		description:
+			'An AI client read the SKILL.md of a skill of a custom MCP server. Fires once per read.',
+		properties: z.object({
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			skill_id: z.string(),
 		}),
 	},
 	USER_BLOCKED_PERSON_FROM_CUSTOM_MCP_SERVER: {
@@ -156,19 +185,39 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 	USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE: {
 		name: 'User clicked client on MCP server share page',
 		description:
-			'A person used a client button on the share page of a custom MCP server. With "Custom MCP server tool called", it shows the path from the click to the first call. The editor sends it, and the editor starts telemetry only after a sign-in, so it misses the clicks of people who are not signed in.',
+			'A person used a client button on the share page of a custom MCP server, or in the Connect modal of the server page. With "Custom MCP server tool called", it shows the path from the click to the first call. The editor sends it, and the editor starts telemetry only after a sign-in, so it misses the clicks of people who are not signed in.',
 		properties: z.object({
 			server_id: serverId,
 			client: z
 				.string()
 				.describe(
-					'Client id from the share page, e.g. "claude-ai" or "cursor". "any" is the URL at the top of the page, "other" the steps for any other client',
+					'Client id from the share page, e.g. "claude-ai" or "cursor". "any" (old events only) the URL at the top of the page. "other" (old events only) the steps for any other client',
 				),
 			method: z
 				.enum(['deep_link', 'copy_command', 'copy_sign_in_command', 'copy_url', 'copy_config'])
 				.describe(
 					'What the person did: open a link, or copy an install command, a sign-in command, the URL, or a config',
 				),
+			surface: z
+				.enum(['share_page', 'connect_modal'])
+				.describe(
+					'Where the click was: the share page, or the Connect modal on the server page. Absent on old events, which all came from the share page',
+				),
+		}),
+	},
+	USER_CHANGED_CUSTOM_MCP_SERVER_URL: {
+		name: 'User changed custom MCP server URL',
+		description:
+			'A builder changed the URL of a custom MCP server, which ended its active connections.',
+		properties: z.object({
+			server_id: serverId,
+			user_id: userId,
+			connection_count: z
+				.number()
+				.int()
+				.min(0)
+				.describe('Number of active connections that ended when the URL changed'),
+			...builderSource,
 		}),
 	},
 	USER_DELETED_CUSTOM_MCP_SERVER: {
