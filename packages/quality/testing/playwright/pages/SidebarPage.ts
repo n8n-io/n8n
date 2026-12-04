@@ -202,8 +202,10 @@ export class SidebarPage extends BasePage {
 		if (await this.getDockedPanel().isVisible()) return;
 
 		// A collapsed rail floats a panel on hover. Its toggle docks the panel. The item of the
-		// open page keeps the panel of that page.
-		const current = this.container.getByTestId('app-nav-rail').locator('[aria-current="page"]');
+		// open page keeps the panel of that page. Insights has no panel and no item id.
+		const current = this.container
+			.getByTestId('app-nav-rail')
+			.locator('[data-item-id][aria-current="page"]');
 		const item =
 			(await current.count()) > 0
 				? current.first()
