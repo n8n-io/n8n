@@ -319,6 +319,21 @@ describe('ProjectHeader', () => {
 			expect(queryByTestId('project-favorite-btn')).not.toBeInTheDocument();
 		});
 
+		it.each([
+			['collapsed', true],
+			['open', false],
+		])('lets the page continue the path while the navigation panel is %s', (_, collapsed) => {
+			uiStore.sidebarMenuCollapsed = collapsed;
+			const { getByTestId, queryByTestId } = renderComponent({
+				slots: {
+					page: '<template #page="{ page }"><span data-test-id="page-slot">{{ page.label }} › Folder</span></template>',
+				},
+			});
+
+			expect(getByTestId('page-slot')).toHaveTextContent('Credentials › Folder');
+			expect(queryByTestId('project-page-name')).not.toBeInTheDocument();
+		});
+
 		it('shows only the project when the navigation has no page for the route', () => {
 			uiStore.sidebarMenuCollapsed = true;
 			navigationPage.current = undefined;

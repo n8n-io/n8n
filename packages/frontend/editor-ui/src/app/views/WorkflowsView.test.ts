@@ -30,14 +30,35 @@ import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-avai
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 // The project header asks the navigation for the page name in its title path.
+const navigation = vi.hoisted(() => ({
+	currentLocation: undefined as
+		| { rootTo: string; page: { id: string; label: string; to: string; active: boolean } }
+		| undefined,
+}));
 vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
 	useAppNavigation: () => ({
 		activeItemId: { value: undefined },
 		sectionsFor: () => [],
 		railItemById: () => undefined,
-		currentLocation: { value: undefined },
+		currentLocation: {
+			get value() {
+				return navigation.currentLocation;
+			},
+		},
 	}),
 }));
+
+/** The Workflows page of a project, which a folder continues in the header path */
+function openWorkflowsPage() {
+	navigation.currentLocation = {
+		rootTo: '/1',
+		page: { id: 'workflows', label: 'Workflows', to: '/1', active: true },
+	};
+}
+
+afterEach(() => {
+	navigation.currentLocation = undefined;
+});
 
 vi.mock('@/features/collaboration/projects/projects.api');
 vi.mock('@n8n/rest-api-client/api/users');
@@ -868,12 +889,13 @@ describe('Folders', () => {
 			scopes: ['folder:update'],
 		} as Project;
 		foldersStore.breadcrumbsCache = { f1: { id: 'f1', name: 'Folder 1' } };
+		openWorkflowsPage();
 		await router.push('/1/folders/f1');
 
 		const { getByTestId, queryByTestId, unmount } = renderComponent({ pinia });
 		await waitAllPromises();
 
-		await userEvent.click(getByTestId('folder-breadcrumbs-actions'));
+		await userEvent.click(getByTestId('project-header-actions'));
 		await userEvent.click(getByTestId('action-rename'));
 
 		await waitFor(() => expect(queryByTestId('action-rename')).not.toBeInTheDocument());
@@ -1313,15 +1335,25 @@ describe('project MCP access action', () => {
 		expect(getByTestId('project-header-actions')).toBeInTheDocument();
 	});
 
-	it('leaves the MCP access action to the breadcrumbs inside a folder', async () => {
+	it('holds the folder actions in the page header inside a folder', async () => {
 		settingsStore.isFoldersFeatureEnabled = true;
-		foldersStore.breadcrumbsCache = { '2': { id: '2', name: 'Folder 2' } };
+		foldersStore.breadcrumbsCache = {
+			'1': { id: '1', name: 'Parent' },
+			'2': { id: '2', name: 'Folder 2', parentFolder: '1' },
+		};
+		openWorkflowsPage();
 		await router.push('/1/folders/2');
 		const { getByTestId, queryByTestId } = renderComponent({ pinia });
 		await waitAllPromises();
 
-		expect(queryByTestId('project-header-actions')).not.toBeInTheDocument();
-		await userEvent.click(getByTestId('folder-breadcrumbs-actions'));
+		// The header path replaces the breadcrumbs above the list.
+		expect(queryByTestId('main-breadcrumbs')).not.toBeInTheDocument();
+		expect(getByTestId('folder-header-path-page')).toHaveTextContent('Workflows');
+		expect(getByTestId('folder-header-path-parent')).toHaveTextContent('Parent');
+
+		await userEvent.click(getByTestId('project-header-actions'));
 		expect(await screen.findByTestId('action-manageMcpAccess')).toBeInTheDocument();
+		expect(screen.getByTestId('action-rename')).toBeInTheDocument();
+		expect(screen.getByTestId('action-move')).toBeInTheDocument();
 	});
 });

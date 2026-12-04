@@ -2,7 +2,7 @@
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import Draggable from '@/app/components/Draggable.vue';
 import EmptySharedSectionActionBox from '@/features/core/folders/components/EmptySharedSectionActionBox.vue';
-import FolderBreadcrumbs from '@/features/core/folders/components/FolderBreadcrumbs.vue';
+import FolderHeaderPath from '@/features/core/folders/components/FolderHeaderPath.vue';
 import FolderCard from '@/features/core/folders/components/FolderCard.vue';
 import {
 	FOLDER_LIST_ITEM_ACTIONS,
@@ -119,7 +119,7 @@ import debounce from 'lodash/debounce';
 import isEqual from 'lodash/isEqual';
 import { type IUser, PROJECT_ROOT } from 'n8n-workflow';
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
-import { type LocationQueryRaw, useRoute, useRouter } from 'vue-router';
+import { type LocationQueryRaw, type RouteLocationRaw, useRoute, useRouter } from 'vue-router';
 
 import {
 	N8nEmptyState,
@@ -137,7 +137,7 @@ import {
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 const SEARCH_DEBOUNCE_TIME = getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH);
 const FILTERS_DEBOUNCE_TIME = 100;
@@ -380,16 +380,20 @@ const currentFolder = computed(() => {
 	return currentFolderId.value ? foldersStore.breadcrumbsCache[currentFolderId.value] : null;
 });
 
-const currentFolderParent = computed(() => {
-	return currentFolder.value?.parentFolder
-		? foldersStore.breadcrumbsCache[currentFolder.value.parentFolder]
-		: null;
-});
-
-// The page title already names the project, so show the path only inside a folder
+// Inside a folder, the page header shows the path to the folder and holds its actions
 const showMainBreadcrumbs = computed(() => {
 	return showFolders.value && !!currentFolderId.value && currentFolder.value !== null;
 });
+
+const folderRoute = (folderId: string): RouteLocationRaw => ({
+	name: VIEWS.PROJECTS_FOLDERS,
+	params: { projectId: currentBreadcrumbsProject.value?.id, folderId },
+});
+
+const projectRootRoute = computed<RouteLocationRaw>(() => ({
+	name: VIEWS.PROJECTS_WORKFLOWS,
+	params: { projectId: currentBreadcrumbsProject.value?.id },
+}));
 
 const isDragging = computed(() => {
 	return foldersStore.draggedElement !== null;
@@ -553,11 +557,14 @@ function toHeaderMenuItem(action: BreadcrumbAction): HeaderMenuItem {
 		disabled: action.disabled,
 		children: action.children?.map(toHeaderMenuItem),
 		data: action.tooltip ? { tooltip: action.tooltip } : undefined,
+		suppressCloseAutoFocus: action.suppressCloseAutoFocus,
 	};
 }
 
-// The project root shows no breadcrumbs, so the project header holds its MCP access action.
+// The page header holds the actions of the open folder. The project root has its own
+// header, so there it holds only the MCP access action.
 const projectHeaderMenuItems = computed<HeaderMenuItem[]>(() => {
+	if (showMainBreadcrumbs.value) return breadcrumbsActions.value.map(toHeaderMenuItem);
 	const mcpAction = mcpAccessBreadcrumbsAction.value;
 	if (currentFolderId.value || !mcpAction) return [];
 	return [toHeaderMenuItem(mcpAction)];
@@ -1621,21 +1628,6 @@ const moveResourceOnDrop = async (draggedResource: DragTarget, dropTarget: DropT
 
 // Breadcrumbs methods
 
-const onBreadcrumbItemClick = (item: PathItem) => {
-	if (item.href) {
-		loading.value = true;
-		void router
-			.push(item.href)
-			.then(() => {
-				currentFolderId.value = item.id;
-				loading.value = false;
-			})
-			.catch((error) => {
-				toast.showError(error, i18n.baseText('folders.open.error.title'));
-			});
-	}
-};
-
 // Folder actions
 
 // Main header action handlers
@@ -2343,7 +2335,7 @@ const onCreateWorkflowClick = () => {
 
 const renameInput = useTemplateRef('renameInput');
 function onNameToggle() {
-	renameInput.value?.forceFocus();
+	renameInput.value?.focusRename();
 }
 
 const onNameSubmit = async (name: string) => {
@@ -2361,7 +2353,7 @@ const onNameSubmit = async (name: string) => {
 	}
 
 	if (newName === currentFolder.value.name) {
-		renameInput.value?.forceCancel();
+		renameInput.value?.cancelRename();
 		return;
 	}
 
@@ -2372,7 +2364,7 @@ const onNameSubmit = async (name: string) => {
 			message: validationResult,
 			type: 'error',
 		});
-		renameInput.value?.forceCancel();
+		renameInput.value?.cancelRename();
 		return;
 	} else {
 		try {
@@ -2390,7 +2382,7 @@ const onNameSubmit = async (name: string) => {
 			});
 		} catch (error) {
 			toast.showError(error, i18n.baseText('folders.rename.error.title'));
-			renameInput.value?.forceCancel();
+			renameInput.value?.cancelRename();
 		}
 	}
 };
@@ -2438,6 +2430,26 @@ const onNameSubmit = async (name: string) => {
 				:has-active-callouts="hasActiveCallouts"
 				@create-folder="createFolderInCurrent"
 			>
+				<template
+					v-if="showMainBreadcrumbs && currentFolder && currentBreadcrumbsProject"
+					#page="{ page }"
+				>
+					<FolderHeaderPath
+						ref="renameInput"
+						:page-label="page.label"
+						:page-to="page.to ?? projectRootRoute"
+						:project="{
+							id: currentBreadcrumbsProject.id,
+							name: currentBreadcrumbsProjectName ?? '',
+						}"
+						:current-folder="currentFolder"
+						:folder-to="folderRoute"
+						:read-only="readOnlyEnv || !hasPermissionToUpdateFolders"
+						@rename="onNameSubmit"
+						@folder-drop="onBreadCrumbsItemDrop({ id: $event.id, label: $event.name })"
+						@project-drop="moveFolderToProjectRoot($event.id, $event.name)"
+					/>
+				</template>
 				<InsightsSummary
 					v-if="showInsights"
 					:loading="insightsStore.weeklySummary.isLoading"
@@ -2554,42 +2566,6 @@ const onNameSubmit = async (name: string) => {
 					</div>
 				</template>
 			</N8nCallout>
-		</template>
-		<template v-if="breadcrumbsLoading || showMainBreadcrumbs" #breadcrumbs>
-			<div v-if="breadcrumbsLoading" :class="$style['breadcrumbs-loading']">
-				<N8nLoading :loading="breadcrumbsLoading" :rows="1" variant="p" />
-			</div>
-			<div
-				v-else-if="showMainBreadcrumbs"
-				:class="$style['breadcrumbs-container']"
-				data-test-id="main-breadcrumbs"
-			>
-				<FolderBreadcrumbs
-					:current-folder="currentFolderParent"
-					:actions="breadcrumbsActions"
-					:hidden-items-trigger="isDragging ? 'hover' : 'click'"
-					:current-folder-as-link="true"
-					@item-selected="onBreadcrumbItemClick"
-					@action="onBreadCrumbsAction"
-					@item-drop="onBreadCrumbsItemDrop"
-					@project-drop="moveFolderToProjectRoot"
-				>
-					<template v-if="currentFolder" #append>
-						<span :class="$style['path-separator']">/</span>
-						<N8nInlineTextEdit
-							ref="renameInput"
-							:key="currentFolder?.id"
-							data-test-id="breadcrumbs-item-current"
-							:placeholder="i18n.baseText('folders.rename.placeholder')"
-							:model-value="currentFolder.name"
-							:max-length="30"
-							:read-only="readOnlyEnv || !hasPermissionToUpdateFolders"
-							:class="{ [$style.name]: true, [$style['pointer-disabled']]: isDragging }"
-							@update:model-value="onNameSubmit"
-						/>
-					</template>
-				</FolderBreadcrumbs>
-			</div>
 		</template>
 		<template #item="{ item: data, index }">
 			<Draggable
@@ -2831,20 +2807,6 @@ const onNameSubmit = async (name: string) => {
 	}
 }
 
-.breadcrumbs-container {
-	display: flex;
-	align-items: center;
-	align-self: flex-end;
-}
-
-.breadcrumbs-loading {
-	:global(.el-skeleton__item) {
-		margin: 0;
-		height: 40px;
-		width: 400px;
-	}
-}
-
 .empty-folder-container {
 	button {
 		margin-top: var(--spacing--2xs);
@@ -2868,21 +2830,5 @@ const onNameSubmit = async (name: string) => {
 		border-color: var(--color--secondary);
 		background-color: var(--callout--color--background--secondary);
 	}
-}
-
-.path-separator {
-	font-size: var(--font-size--xl);
-	color: var(--color--foreground);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-}
-
-.name {
-	color: $custom-font-dark;
-	font-size: var(--font-size--sm);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-}
-
-.pointer-disabled {
-	pointer-events: none;
 }
 </style>

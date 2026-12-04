@@ -606,27 +606,33 @@ const onSelect = (action: string, source: CreateSource) => {
 								{{ projectName }}
 							</span>
 							<N8nIcon icon="chevron-right-12" :size="12" :class="$style.pagePathSeparator" />
-							<N8nHeading
-								:class="$style.projectName"
-								:title="currentPage.label"
-								bold
-								tag="h2"
-								size="xlarge"
-								aria-current="page"
-								data-test-id="project-page-name"
-								>{{ currentPage.label }}</N8nHeading
-							>
+							<!-- A page can continue the path, such as a list that shows the open folder. -->
+							<slot name="page" :page="currentPage">
+								<N8nHeading
+									:class="$style.projectName"
+									:title="currentPage.label"
+									bold
+									tag="h2"
+									size="xlarge"
+									aria-current="page"
+									data-test-id="project-page-name"
+									>{{ currentPage.label }}</N8nHeading
+								>
+							</slot>
 						</nav>
-						<N8nHeading
-							v-else-if="pageTitle"
-							:class="$style.projectName"
-							:title="pageTitle"
-							bold
-							tag="h2"
-							size="xlarge"
-							data-test-id="project-page-name"
-							>{{ pageTitle }}</N8nHeading
-						>
+						<template v-else-if="pageTitle && currentPage">
+							<slot name="page" :page="currentPage">
+								<N8nHeading
+									:class="$style.projectName"
+									:title="pageTitle"
+									bold
+									tag="h2"
+									size="xlarge"
+									data-test-id="project-page-name"
+									>{{ pageTitle }}</N8nHeading
+								>
+							</slot>
+						</template>
 						<N8nHeading
 							v-else-if="projectName"
 							:class="$style.projectName"

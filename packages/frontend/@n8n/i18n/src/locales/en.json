@@ -2521,6 +2521,7 @@
 	"folders.empty.actionbox.title": "Nothing in folder \"{folderName}\" yet",
 	"folders.registeredCommunity.cta.heading": "Get access to folders with registered community",
 	"folders.breadcrumbs.noTruncated.message": "No hidden items in path",
+	"folders.breadcrumbs.hiddenFolders": "Show the folders above",
 	"generic.oauth1Api": "OAuth1 API",
 	"generic.oauth2Api": "OAuth2 API",
 	"genericHelpers.loading": "Loading",
