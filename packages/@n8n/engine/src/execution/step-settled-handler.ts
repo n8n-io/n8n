@@ -130,7 +130,7 @@ export class StepSettledHandler {
 		if (step.status === 'completed' || step.status === 'skipped') {
 			// a failure elsewhere may still have its settled event queued behind
 			// this one, so it must end the execution here, before planning
-			if (await this.stepStore.hasFailedSteps(execution.id)) {
+			if (await this.stepStore.hasFailedGraphSteps(execution.id)) {
 				await this.failExecution(execution, step, node);
 				return;
 			}
@@ -193,7 +193,7 @@ export class StepSettledHandler {
 	 * that ended the run, because parallel branches can fail in any order.
 	 */
 	private async failureOf(execution: ExecutionRecord): Promise<StepError> {
-		const [failed] = await this.stepStore.loadFailedSteps(execution.id);
+		const [failed] = await this.stepStore.loadFailedGraphSteps(execution.id);
 		return failed?.error ?? { name: 'Error', message: `Execution ${execution.id} failed` };
 	}
 
@@ -208,7 +208,7 @@ export class StepSettledHandler {
 			execution.id,
 			exitSourcesInto(execution.graph, loops, candidates),
 		);
-		const steps = await this.stepStore.loadStepSummariesByKeys(
+		const steps = await this.stepStore.loadGraphStepSummariesByKeys(
 			execution.id,
 			decisionKeys(execution.graph, loops, step, terminalIterations),
 		);
@@ -231,7 +231,7 @@ export class StepSettledHandler {
 		// returned, so it isn't announced twice either.
 		// If we crash after creating the steps but before announcing them, the
 		// reconciler re-announces them.
-		const created = await this.stepStore.createSteps(execution.id, [
+		const created = await this.stepStore.createGraphSteps(execution.id, [
 			...toQueue.map((key) => ({ ...key, status: 'queued' as const })),
 			...toSeed.map((key) => ({
 				...key,
@@ -295,10 +295,10 @@ export class StepSettledHandler {
 		// to compare against yet.
 		if (expected === undefined) return;
 
-		const settled = await this.stepStore.countSettledSteps(execution.id);
+		const settled = await this.stepStore.countSettledGraphSteps(execution.id);
 		if (settled < expected) return;
 
-		const failed = await this.stepStore.hasFailedSteps(execution.id);
+		const failed = await this.stepStore.hasFailedGraphSteps(execution.id);
 		const finished = await this.executionStore.finishExecution(
 			execution.id,
 			failed ? 'failed' : 'completed',
@@ -322,7 +322,7 @@ export class StepSettledHandler {
 								status: 'completed',
 								result: collectSubExecutionResult(
 									execution.graph,
-									await this.stepStore.loadStepsByNodeIds(
+									await this.stepStore.loadGraphStepsByNodeIds(
 										execution.id,
 										terminalNodeIds(execution.graph),
 									),
