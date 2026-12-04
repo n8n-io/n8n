@@ -267,10 +267,6 @@ export class SimAdminClient {
 		await this.ok('PUT', `${this.tenantPath(tenant)}/faults`, { flag, count });
 	}
 
-	async revokeTokens(tenant: string): Promise<void> {
-		await this.ok('POST', `${this.tenantPath(tenant)}/tokens:revoke`, {});
-	}
-
 	async state(tenant: string, service: string): Promise<unknown> {
 		return await this.ok('GET', `${this.tenantPath(tenant)}/state/${encodeURIComponent(service)}`);
 	}

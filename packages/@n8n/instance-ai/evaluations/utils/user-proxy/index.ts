@@ -293,7 +293,13 @@ export class UserProxyLlm {
 			credentialType,
 			undefined,
 			this.createdCredentialNameCounts,
-			{ logger: this.logger, setupHint: options?.setupHint, projectId, simulatedData },
+			{
+				logger: this.logger,
+				setupHint: options?.setupHint,
+				projectId,
+				// A credential that the user says does not authenticate keeps its placeholder token.
+				...(options?.works === false ? {} : { simulatedData }),
+			},
 		);
 		createdCredentialIds?.add(created.id);
 		this.allowlistedCredentialIds = [...this.allowlistedCredentialIds, created.id];

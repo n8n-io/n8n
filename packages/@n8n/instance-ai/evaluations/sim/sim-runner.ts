@@ -47,6 +47,24 @@ import type { ExecutionScenario } from '../types';
 export type { SimBuildSpace, SimCaseInfo };
 
 /** The user's accounts for one build of the case, on the build instance's AI Gym. */
+/**
+ * The status and the number of calls of a stored fault. A stored fault always fails a call: a
+ * code outside 5xx or a count below 1 would not. Revoked access answers 401 on its service for
+ * the whole run: a revoke of the tenant's tokens would also fail every other service, and it
+ * does nothing to a credential that the run issues after it.
+ */
+export function faultPlan(fault: { type: string; code?: number; count?: number }): {
+	status: number;
+	count: number;
+} {
+	if (fault.type === 'revoke_tokens') return { status: 401, count: 1000 };
+	const code = fault.code !== undefined && fault.code >= 500 && fault.code <= 599;
+	return {
+		status: fault.type === 'force_429' ? 429 : code ? (fault.code ?? 503) : 503,
+		count: Math.max(1, fault.count ?? 1),
+	};
+}
+
 export async function openSimBuildSpace(
 	options: SimOptions,
 	client: N8nClient,
@@ -269,16 +287,12 @@ export async function runScenarioInSim(input: {
 			for (const fault of data.faults) {
 				const service = services.find((s) => s.slug === fault.service);
 				if (!service) continue;
-				if (fault.type === 'revoke_tokens') await context.admin.revokeTokens(seeded.tenant);
-				if (fault.type !== 'force_429' && fault.type !== 'force_status') continue;
-				// A stored fault always fails a call: a code outside 5xx or a count below 1 would not.
-				const code = fault.code !== undefined && fault.code >= 500 && fault.code <= 599;
-				const status = fault.type === 'force_429' ? 429 : code ? (fault.code ?? 503) : 503;
-				const count = Math.max(1, fault.count ?? 1);
+				const { status, count } = faultPlan(fault);
 				// The service's own flag answers in the vendor's error format, but it cannot pick one call.
-				const flag = fault.contains
-					? undefined
-					: service.faultFlags.find((f) => f.status === status);
+				const flag =
+					fault.contains || fault.type === 'revoke_tokens'
+						? undefined
+						: service.faultFlags.find((f) => f.status === status);
 				if (flag) await context.admin.setFault(seeded.tenant, flag.name, count);
 				else {
 					guardFaults.push({

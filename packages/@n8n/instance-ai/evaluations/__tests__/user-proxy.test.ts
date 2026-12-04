@@ -1124,6 +1124,57 @@ describe('UserProxyLlm.respondToConfirmation', () => {
 		expect(agent.prompts[0]).toContain('Never bring up this list');
 	});
 
+	it('setup_workflow: a credential that the user calls expired takes no data of the simulated account', async () => {
+		const agent = new FakeAgent();
+		agent.enqueue({
+			action: 'apply_setup_wizard',
+			nodeParametersJson: '{}',
+			nodeCredentialsJson: JSON.stringify({
+				'Post To Slack': { slackApi: 'new' },
+				'Get Pages': { notionApi: 'new' },
+			}),
+			workingCredentialTypes: ['slackApi'],
+		});
+		const { client, createCredential } = fakeCredentialClient('cred-mixed');
+		const proxy = new UserProxyLlm({
+			conversation: [
+				{ role: 'user', text: 'Post the new Notion pages to Slack.' },
+				{
+					role: 'user',
+					text: '[Set up both credentials: Slack works, the Notion token is expired.]',
+				},
+			],
+			agent,
+			credentialCreation: {
+				client,
+				threadId: 'thread-1',
+				allowlistedCredentialIds: [],
+				simulatedData: async (type) => ({ token: `sim-${type}` }),
+			},
+		});
+
+		await proxy.respondToConfirmation(
+			setupWizardEvent('req-sw-mixed', [
+				{
+					nodeId: 'n1',
+					nodeName: 'Post To Slack',
+					credentialType: 'slackApi',
+					existingCredentials: [],
+				},
+				{
+					nodeId: 'n2',
+					nodeName: 'Get Pages',
+					credentialType: 'notionApi',
+					existingCredentials: [],
+				},
+			]),
+		);
+
+		const dataByType = new Map(createCredential.mock.calls.map((call) => [call[1], call[2]]));
+		expect(dataByType.get('slackApi')).toEqual({ token: 'sim-slackApi' });
+		expect(dataByType.get('notionApi')).not.toEqual({ token: 'sim-notionApi' });
+	});
+
 	it('setup_workflow: leaves the credential test alone when the direction says nothing about validity', async () => {
 		const agent = new FakeAgent();
 		agent.enqueue({
