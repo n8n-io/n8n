@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/vue';
+import { fireEvent, render, screen, waitFor } from '@testing-library/vue';
 
 import N8nSelectedItemsInfo from './SelectedItemsInfo.vue';
 
@@ -57,5 +57,36 @@ describe('N8nSelectedItemsInfo', () => {
 		expect(screen.getByTestId('custom-action')).toBeInTheDocument();
 		expect(screen.queryByTestId('delete-selected-button')).not.toBeInTheDocument();
 		expect(screen.getByTestId('clear-selection-button')).toBeInTheDocument();
+	});
+	describe('button theme', () => {
+		afterEach(() => {
+			delete document.body.dataset.theme;
+		});
+
+		const buttonThemeWrapper = () =>
+			screen.getByTestId('clear-selection-button').closest('[data-theme]');
+
+		it('uses the light theme for the buttons on a dark page', () => {
+			document.body.dataset.theme = 'dark';
+			render(N8nSelectedItemsInfo, { props: { selectedCount: 1 } });
+
+			expect(buttonThemeWrapper()).toHaveAttribute('data-theme', 'light');
+		});
+
+		it('uses the dark theme for the buttons on a light page', () => {
+			document.body.dataset.theme = 'light';
+			render(N8nSelectedItemsInfo, { props: { selectedCount: 1 } });
+
+			expect(buttonThemeWrapper()).toHaveAttribute('data-theme', 'dark');
+		});
+
+		it('follows a change of the page theme', async () => {
+			document.body.dataset.theme = 'light';
+			render(N8nSelectedItemsInfo, { props: { selectedCount: 1 } });
+
+			document.body.dataset.theme = 'dark';
+
+			await waitFor(() => expect(buttonThemeWrapper()).toHaveAttribute('data-theme', 'light'));
+		});
 	});
 });

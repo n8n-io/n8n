@@ -495,7 +495,7 @@ const goToUpgrade = () => {
 						@click="handleSelectAllExisting"
 					/>
 					<N8nButton
-						variant="outline"
+						variant="solid"
 						data-test-id="delete-selected-button"
 						:label="i18n.baseText('generic.delete')"
 						@click="handleDeleteSelected"
