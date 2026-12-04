@@ -134,9 +134,7 @@ describe('RoleService.updateCustomRole — dynamic credential connection cleanup
 		);
 
 		// Confirm the connection is stored and resolvable before the role edit.
-		expect(
-			await userEntryRepository.countBy({ credentialId: credential.id, userId: member.id }),
-		).toBe(1);
+		expect(await userEntryRepository.countByCredentialAndUser(credential.id, member.id)).toBe(1);
 		expect(await n8nResolver.getSecret(credential.id, memberContext, systemResolverHandle)).toEqual(
 			{ oauthTokenData: { access_token: 'stored-user-token' } },
 		);
@@ -150,9 +148,7 @@ describe('RoleService.updateCustomRole — dynamic credential connection cleanup
 			userId: owner.id,
 		});
 
-		expect(
-			await userEntryRepository.countBy({ credentialId: credential.id, userId: member.id }),
-		).toBe(0);
+		expect(await userEntryRepository.countByCredentialAndUser(credential.id, member.id)).toBe(0);
 		await expect(
 			n8nResolver.getSecret(credential.id, memberContext, systemResolverHandle),
 		).rejects.toThrow(CredentialResolverError);
@@ -200,15 +196,9 @@ describe('RoleService.updateCustomRole — dynamic credential connection cleanup
 			userId: owner.id,
 		});
 
-		expect(
-			await userEntryRepository.countBy({ credentialId: credential.id, userId: memberA.id }),
-		).toBe(0);
-		expect(
-			await userEntryRepository.countBy({ credentialId: credential.id, userId: memberB.id }),
-		).toBe(0);
-		expect(
-			await userEntryRepository.countBy({ credentialId: credential.id, userId: editor.id }),
-		).toBe(1);
+		expect(await userEntryRepository.countByCredentialAndUser(credential.id, memberA.id)).toBe(0);
+		expect(await userEntryRepository.countByCredentialAndUser(credential.id, memberB.id)).toBe(0);
+		expect(await userEntryRepository.countByCredentialAndUser(credential.id, editor.id)).toBe(1);
 	});
 
 	test('keeps per-user connections when credential:connect is retained on the custom role', async () => {
@@ -237,9 +227,7 @@ describe('RoleService.updateCustomRole — dynamic credential connection cleanup
 			userId: owner.id,
 		});
 
-		expect(
-			await userEntryRepository.countBy({ credentialId: credential.id, userId: member.id }),
-		).toBe(1);
+		expect(await userEntryRepository.countByCredentialAndUser(credential.id, member.id)).toBe(1);
 		expect(await n8nResolver.getSecret(credential.id, memberContext, systemResolverHandle)).toEqual(
 			{ oauthTokenData: { access_token: 'retained-token' } },
 		);
@@ -276,9 +264,7 @@ describe('RoleService.updateCustomRole — dynamic credential connection cleanup
 			userId: owner.id,
 		});
 
-		expect(
-			await userEntryRepository.countBy({ credentialId: credential.id, userId: member.id }),
-		).toBe(1);
+		expect(await userEntryRepository.countByCredentialAndUser(credential.id, member.id)).toBe(1);
 	});
 
 	test('removes per-user connections when credential:connect is removed from a custom global role', async () => {
@@ -311,9 +297,7 @@ describe('RoleService.updateCustomRole — dynamic credential connection cleanup
 			systemResolverHandle,
 		);
 
-		expect(
-			await userEntryRepository.countBy({ credentialId: credential.id, userId: member.id }),
-		).toBe(1);
+		expect(await userEntryRepository.countByCredentialAndUser(credential.id, member.id)).toBe(1);
 
 		await roleService.updateCustomRole({
 			slug: customGlobalRole.slug,
@@ -323,9 +307,7 @@ describe('RoleService.updateCustomRole — dynamic credential connection cleanup
 			userId: owner.id,
 		});
 
-		expect(
-			await userEntryRepository.countBy({ credentialId: credential.id, userId: member.id }),
-		).toBe(0);
+		expect(await userEntryRepository.countByCredentialAndUser(credential.id, member.id)).toBe(0);
 		await expect(
 			n8nResolver.getSecret(credential.id, memberContext, systemResolverHandle),
 		).rejects.toThrow(CredentialResolverError);
@@ -366,9 +348,7 @@ describe('RoleService.updateCustomRole — dynamic credential connection cleanup
 
 			const persistedRole = await roleRepository.findBySlug(customRole.slug);
 			expect(persistedRole?.scopes.map((s) => s.slug)).toContain('credential:connect');
-			expect(
-				await userEntryRepository.countBy({ credentialId: credential.id, userId: member.id }),
-			).toBe(1);
+			expect(await userEntryRepository.countByCredentialAndUser(credential.id, member.id)).toBe(1);
 		} finally {
 			cleanupSpy.mockRestore();
 		}
@@ -449,9 +429,7 @@ describe('RoleService.updateCustomRole — dynamic credential connection cleanup
 			.send({ scopes: ['credential:read', 'workflow:execute'] })
 			.expect(200);
 
-		expect(
-			await userEntryRepository.countBy({ credentialId: credential.id, userId: member.id }),
-		).toBe(0);
+		expect(await userEntryRepository.countByCredentialAndUser(credential.id, member.id)).toBe(0);
 		await expect(
 			n8nResolver.getSecret(credential.id, memberContext, systemResolverHandle),
 		).rejects.toThrow(CredentialResolverError);
@@ -490,15 +468,11 @@ describe('RoleService.updateCustomRole — dynamic credential connection cleanup
 				userId: owner.id,
 			});
 
-			expect(
-				await userEntryRepository.countBy({ credentialId: credential.id, userId: member.id }),
-			).toBe(0);
+			expect(await userEntryRepository.countByCredentialAndUser(credential.id, member.id)).toBe(0);
 			await expect(
 				n8nResolver.getSecret(credential.id, memberContext, systemResolverHandle),
 			).rejects.toThrow(CredentialResolverError);
-			expect(
-				await userEntryRepository.countBy({ credentialId: credential.id, userId: editor.id }),
-			).toBe(1);
+			expect(await userEntryRepository.countByCredentialAndUser(credential.id, editor.id)).toBe(1);
 		});
 
 		test('keeps per-user connections when a custom project role is reassigned to a role that retains credential:connect', async () => {
@@ -525,9 +499,7 @@ describe('RoleService.updateCustomRole — dynamic credential connection cleanup
 				userId: owner.id,
 			});
 
-			expect(
-				await userEntryRepository.countBy({ credentialId: credential.id, userId: member.id }),
-			).toBe(1);
+			expect(await userEntryRepository.countByCredentialAndUser(credential.id, member.id)).toBe(1);
 			expect(
 				await n8nResolver.getSecret(credential.id, memberContext, systemResolverHandle),
 			).toEqual({ oauthTokenData: { access_token: 'retained-after-reassign-token' } });
@@ -569,9 +541,7 @@ describe('RoleService.updateCustomRole — dynamic credential connection cleanup
 				userId: owner.id,
 			});
 
-			expect(
-				await userEntryRepository.countBy({ credentialId: credential.id, userId: member.id }),
-			).toBe(0);
+			expect(await userEntryRepository.countByCredentialAndUser(credential.id, member.id)).toBe(0);
 			await expect(
 				n8nResolver.getSecret(credential.id, memberContext, systemResolverHandle),
 			).rejects.toThrow(CredentialResolverError);

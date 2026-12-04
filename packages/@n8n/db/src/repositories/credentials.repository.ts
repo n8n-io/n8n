@@ -2,7 +2,17 @@ import { assertClearedFor, credentialContentSubject, credentialSubject } from '@
 import { Container, Service } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
 import type { FindManyOptions, FindOptionsWhere, SelectQueryBuilder } from '@n8n/typeorm';
-import { DataSource, ILike, In, IsNull, LessThan, Like, Not, QueryFailedError } from '@n8n/typeorm';
+import {
+	DataSource,
+	EntityManager,
+	ILike,
+	In,
+	IsNull,
+	LessThan,
+	Like,
+	Not,
+	QueryFailedError,
+} from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 
@@ -152,6 +162,27 @@ export class CredentialsRepository extends BaseRepository<CredentialsEntity> {
 
 		const rows = await this.find({
 			where: { id: In(ids), isGlobal: true, usageScope: 'project' },
+			select: ['id'],
+		});
+
+		return rows.map((row) => row.id);
+	}
+
+	/** Filters `ids` down to global, resolvable project credentials that any user can connect. */
+	async findGloballyConnectableIds(
+		ids: string[],
+		context?: EntityManager | OperationContext,
+	): Promise<string[]> {
+		if (ids.length === 0) return [];
+
+		const manager = context instanceof EntityManager ? context : this.managerFor(context ?? {});
+		const rows = await manager.find(CredentialsEntity, {
+			where: {
+				id: In(ids),
+				isGlobal: true,
+				usageScope: 'project',
+				isResolvable: true,
+			},
 			select: ['id'],
 		});
 

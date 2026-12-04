@@ -1,10 +1,11 @@
 import { Logger } from '@n8n/backend-common';
 import {
-	CredentialsEntity,
+	CredentialsRepository,
 	In,
 	ProjectRelationRepository,
 	RoleRepository,
 	SharedCredentialsRepository,
+	TransactionRunner,
 	UserRepository,
 	type OperationContext,
 	type User,
@@ -23,7 +24,7 @@ import { extractAccountIdentifierFromData } from '@/oauth/account-identifier';
 import { RoleService } from '@n8n/backend-services';
 
 import { SYSTEM_RESOLVER_ID } from '../constants';
-import { DynamicCredentialUserEntry } from '../database/entities/dynamic-credential-user-entry';
+import type { DynamicCredentialUserEntry } from '../database/entities/dynamic-credential-user-entry';
 import { DynamicCredentialUserEntryRepository } from '../database/repositories/dynamic-credential-user-entry.repository';
 
 type CredentialUserPair = { credentialId: string; userId: string };
@@ -51,12 +52,14 @@ export class CredentialConnectionStatusService implements ICredentialConnectionS
 	constructor(
 		private readonly repository: DynamicCredentialUserEntryRepository,
 		private readonly userRepository: UserRepository,
+		private readonly credentialsRepository: CredentialsRepository,
 		private readonly sharedCredentialsRepository: SharedCredentialsRepository,
 		private readonly roleService: RoleService,
 		private readonly projectRelationRepository: ProjectRelationRepository,
 		private readonly cipher: Cipher,
 		private readonly logger: Logger,
 		private readonly roleRepository: RoleRepository,
+		private readonly transactionRunner: TransactionRunner,
 	) {}
 
 	async findMyConnections(
@@ -65,14 +68,11 @@ export class CredentialConnectionStatusService implements ICredentialConnectionS
 	): Promise<Map<string, UserConnection>> {
 		if (credentialIds.length === 0) return new Map();
 
-		const rows = await this.repository.find({
-			select: ['credentialId', 'data'],
-			where: {
-				userId,
-				resolverId: SYSTEM_RESOLVER_ID,
-				credentialId: In(credentialIds),
-			},
-		});
+		const rows = await this.repository.findUserConnections(
+			userId,
+			SYSTEM_RESOLVER_ID,
+			credentialIds,
+		);
 
 		return new Map(
 			await Promise.all(
@@ -125,22 +125,15 @@ export class CredentialConnectionStatusService implements ICredentialConnectionS
 	 * Returns the number of rows deleted.
 	 */
 	async deleteMyConnection(userId: string, credentialId: string): Promise<number> {
-		const result = await this.repository.delete({
-			userId,
-			credentialId,
-			resolverId: SYSTEM_RESOLVER_ID,
-		});
-
-		return result.affected ?? 0;
+		return await this.repository.deleteByKey(credentialId, userId, SYSTEM_RESOLVER_ID);
 	}
 
 	async countConnectedUsers(credentialId: string): Promise<number> {
-		return await this.repository.countBy({ credentialId });
+		return await this.repository.countByCredentialId(credentialId);
 	}
 
 	async deleteAllUserEntries(credentialId: string, em?: EntityManager): Promise<void> {
-		const manager = em ?? this.repository.manager;
-		await manager.delete(DynamicCredentialUserEntry, { credentialId });
+		await this.repository.deleteByCredentialId(credentialId, em);
 	}
 
 	async cleanupOrphanedEntriesForUsers(
@@ -148,21 +141,7 @@ export class CredentialConnectionStatusService implements ICredentialConnectionS
 		em?: EntityManager,
 		credentialId?: string,
 	): Promise<void> {
-		if (userIds.length === 0) return;
-
-		const manager = em ?? this.repository.manager;
-
-		// When a credentialId is given, scope the scan to that credential so a
-		// single-credential event never re-evaluates unrelated connections.
-		const entries = await manager.find(DynamicCredentialUserEntry, {
-			select: ['credentialId', 'userId'],
-			where: { userId: In(userIds), ...(credentialId ? { credentialId } : {}) },
-		});
-
-		if (entries.length === 0) return;
-
-		const pairs = entries.map((e) => ({ credentialId: e.credentialId, userId: e.userId }));
-		await this.deleteOrphanedPairs(pairs, manager);
+		await this.cleanupOrphanedEntriesForUsersWithContext(userIds, em, credentialId);
 	}
 
 	async cleanupOrphanedEntriesForUsersInContext(
@@ -171,9 +150,24 @@ export class CredentialConnectionStatusService implements ICredentialConnectionS
 	): Promise<void> {
 		if (userIds.length === 0) return;
 
-		await this.repository.runInTransaction(ctx, async (em) => {
-			await this.cleanupOrphanedEntriesForUsers(userIds, em);
+		await this.transactionRunner.run(ctx, async (txCtx) => {
+			await this.cleanupOrphanedEntriesForUsersWithContext(userIds, txCtx);
 		});
+	}
+
+	private async cleanupOrphanedEntriesForUsersWithContext(
+		userIds: string[],
+		context?: EntityManager | OperationContext,
+		credentialId?: string,
+	): Promise<void> {
+		if (userIds.length === 0) return;
+
+		// Scope the scan to one credential when provided.
+		const pairs = await this.repository.findPairsByUserIds(userIds, credentialId, context);
+
+		if (pairs.length === 0) return;
+
+		await this.deleteOrphanedPairs(pairs, context);
 	}
 
 	/**
@@ -188,7 +182,7 @@ export class CredentialConnectionStatusService implements ICredentialConnectionS
 	): Promise<void> {
 		if (projectIds.length === 0) return;
 
-		const manager = em ?? this.repository.manager;
+		const manager = em ?? this.projectRelationRepository.manager;
 		const members = await manager.findBy(this.projectRelationRepository.target, {
 			projectId: In(projectIds),
 		});
@@ -202,17 +196,19 @@ export class CredentialConnectionStatusService implements ICredentialConnectionS
 	 * (credentialId, userId) pair whose user no longer holds `credential:connect`
 	 * on the credential.
 	 */
-	private async deleteOrphanedPairs(pairs: CredentialUserPair[], em: EntityManager): Promise<void> {
+	private async deleteOrphanedPairs(
+		pairs: CredentialUserPair[],
+		context?: EntityManager | OperationContext,
+	): Promise<void> {
 		if (pairs.length === 0) return;
 
 		const uniquePairs = [...new Map(pairs.map((p) => [keyOf(p), p])).values()];
 
-		// All reads use `em` so a caller's transaction never has to acquire a
-		// second pooled connection (which deadlocks at pool size 1).
-		const users = await em.find(this.userRepository.target, {
-			where: { id: In(uniquePairs.map((p) => p.userId)) },
-			relations: { role: { scopes: true } },
-		});
+		// Run all reads on the active transaction context to avoid acquiring a second pooled connection.
+		const users = await this.userRepository.findByIdsWithRoleScopes(
+			uniquePairs.map((p) => p.userId),
+			context,
+		);
 		const userById = new Map(users.map((u) => [u.id, u]));
 
 		const pairsToCheck = uniquePairs.filter((p) => userById.has(p.userId));
@@ -222,35 +218,27 @@ export class CredentialConnectionStatusService implements ICredentialConnectionS
 		if (pairsToCheck.length > 0) {
 			const credentialIds = [...new Set(pairsToCheck.map((p) => p.credentialId))];
 
-			const [projectRetained, globallyConnectableCredentials] = await Promise.all([
+			const [projectRetained, globallyConnectableIds] = await Promise.all([
 				// Credential roles that carry credential:connect — served from the role
 				(async () => {
 					const validCredRoles = await this.roleService.rolesWithScope(
 						'credential',
 						CREDENTIAL_RETAIN_SCOPE,
-						async () => await this.roleRepository.findAll(em),
+						async () => await this.roleRepository.findAll(context),
 					);
 					return await this.sharedCredentialsRepository.findPairsWithCredentialAccess(
 						pairsToCheck,
 						CREDENTIAL_RETAIN_SCOPE,
 						validCredRoles,
-						em,
+						context,
 					);
 				})(),
 				// End-user credentials shared globally grant every user connect
 				// access regardless of project membership (see role.service.ts).
-				em.find(CredentialsEntity, {
-					where: {
-						id: In(credentialIds),
-						isGlobal: true,
-						usageScope: 'project',
-						isResolvable: true,
-					},
-					select: ['id'],
-				}),
+				this.credentialsRepository.findGloballyConnectableIds(credentialIds, context),
 			]);
 			projectRetainedKeys = new Set(projectRetained.map(keyOf));
-			globallyConnectableCredentialIds = new Set(globallyConnectableCredentials.map((c) => c.id));
+			globallyConnectableCredentialIds = new Set(globallyConnectableIds);
 		}
 
 		const toDelete = this.selectOrphanedPairs(
@@ -260,7 +248,7 @@ export class CredentialConnectionStatusService implements ICredentialConnectionS
 			globallyConnectableCredentialIds,
 		);
 		if (toDelete.length > 0) {
-			await this.repository.deleteByPairs(toDelete, em);
+			await this.repository.deleteByPairs(toDelete, context);
 		}
 	}
 

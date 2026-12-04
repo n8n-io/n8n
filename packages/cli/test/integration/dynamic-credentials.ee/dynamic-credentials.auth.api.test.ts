@@ -448,15 +448,11 @@ describe('Dynamic Credentials API', () => {
 				.expect(204);
 
 			await expect(
-				userEntryRepository.find({
-					where: { credentialId: savedCredential.id, userId: outsider.id },
-				}),
-			).resolves.toHaveLength(0);
+				userEntryRepository.countByCredentialAndUser(savedCredential.id, outsider.id),
+			).resolves.toBe(0);
 			await expect(
-				userEntryRepository.find({
-					where: { credentialId: savedCredential.id, userId: bystander.id },
-				}),
-			).resolves.toHaveLength(1);
+				userEntryRepository.countByCredentialAndUser(savedCredential.id, bystander.id),
+			).resolves.toBe(1);
 		});
 	});
 });
