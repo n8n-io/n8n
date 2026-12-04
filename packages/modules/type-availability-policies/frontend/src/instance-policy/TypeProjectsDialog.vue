@@ -9,6 +9,7 @@ import {
 	N8nIcon,
 	N8nInput,
 	N8nSegmentControl,
+	N8nTableBase,
 	N8nText,
 	type IconName,
 	type TextColor,
@@ -278,61 +279,53 @@ const personalNote = computed(() =>
 						</template>
 					</N8nInput>
 				</div>
-				<div
-					:class="$style.scroll"
-					role="region"
-					:aria-label="i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.projects')"
-					tabindex="0"
+				<!-- About eight rows show before the table scrolls, as in the design. -->
+				<N8nTableBase v-if="visibleRows.length > 0" :max-displayed-rows="8">
+					<thead>
+						<tr>
+							<th scope="col">{{ i18n.baseText('generic.project') }}</th>
+							<th scope="col" :class="$style.accessColumn">
+								{{ i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.access') }}
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr
+							v-for="row in visibleRows"
+							:key="row.projectId"
+							:data-test-id="`type-projects-row-${row.projectId}`"
+						>
+							<td>
+								<span :class="$style.project">
+									<ProjectPolicyIcon :icon="row.icon" size="small" />
+									<RouterLink
+										:to="{ name: PROJECT_POLICY_VIEW, params: { teamProjectId: row.projectId } }"
+										:class="$style.projectName"
+										:title="row.name"
+									>
+										{{ row.name }}
+									</RouterLink>
+								</span>
+							</td>
+							<td :class="$style.accessColumn">
+								<span :class="$style.access">
+									<N8nIcon v-bind="STATUS[row.status].icon" size="small" />
+									<N8nText>{{ i18n.baseText(STATUS[row.status].label) }}</N8nText>
+								</span>
+							</td>
+						</tr>
+					</tbody>
+				</N8nTableBase>
+				<N8nText
+					v-else
+					tag="p"
+					color="text-light"
+					role="status"
+					:class="$style.empty"
+					data-test-id="type-projects-empty"
 				>
-					<table :class="$style.table">
-						<thead>
-							<tr>
-								<th scope="col">
-									{{ i18n.baseText('generic.project') }}
-								</th>
-								<th scope="col" :class="$style.accessColumn">
-									{{ i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.access') }}
-								</th>
-							</tr>
-						</thead>
-						<tbody>
-							<tr
-								v-for="row in visibleRows"
-								:key="row.projectId"
-								:data-test-id="`type-projects-row-${row.projectId}`"
-							>
-								<td>
-									<span :class="$style.project">
-										<ProjectPolicyIcon :icon="row.icon" size="small" />
-										<RouterLink
-											:to="{ name: PROJECT_POLICY_VIEW, params: { teamProjectId: row.projectId } }"
-											:class="$style.projectName"
-											:title="row.name"
-										>
-											{{ row.name }}
-										</RouterLink>
-									</span>
-								</td>
-								<td :class="$style.accessColumn">
-									<span :class="$style.access">
-										<N8nIcon v-bind="STATUS[row.status].icon" size="small" />
-										<N8nText>{{ i18n.baseText(STATUS[row.status].label) }}</N8nText>
-									</span>
-								</td>
-							</tr>
-						</tbody>
-					</table>
-					<N8nText
-						v-if="visibleRows.length === 0"
-						tag="p"
-						color="text-light"
-						role="status"
-						:class="$style.empty"
-						data-test-id="type-projects-empty"
-					>
-						{{ emptyText }}
-					</N8nText>
-				</div>
+					{{ emptyText }}
+				</N8nText>
 				<N8nText tag="p" size="small" color="text-light" data-test-id="type-projects-personal">
 					{{ personalNote }}
 				</N8nText>
@@ -347,8 +340,6 @@ const personalNote = computed(() =>
 </template>
 
 <style lang="scss" module>
-@use '@n8n/design-system/css/mixins/_focus.scss' as focus;
-
 .body {
 	display: flex;
 	flex-direction: column;
@@ -390,43 +381,6 @@ const personalNote = computed(() =>
 	min-width: 0;
 }
 
-.scroll {
-	/* No height token fits; about eight rows, as in the design. */
-	max-height: 360px;
-	overflow-y: auto;
-	border: var(--border);
-	border-radius: var(--radius);
-
-	&:focus-visible {
-		@include focus.focus-ring;
-	}
-}
-
-.table {
-	width: 100%;
-	border-collapse: collapse;
-
-	th,
-	td {
-		padding: var(--spacing--2xs) var(--spacing--sm);
-		border-bottom: var(--border);
-		text-align: start;
-	}
-
-	th {
-		position: sticky;
-		top: 0;
-		background-color: var(--color--background--light-2);
-		color: var(--color--text);
-		font-size: var(--font-size--2xs);
-		font-weight: var(--font-weight--bold);
-	}
-
-	tbody tr:last-child td {
-		border-bottom: none;
-	}
-}
-
 .accessColumn {
 	/* As narrow as its widest label, which stays on one line. */
 	width: 1%;
@@ -456,5 +410,7 @@ const personalNote = computed(() =>
 
 .empty {
 	padding: var(--spacing--sm);
+	border: var(--border);
+	border-radius: var(--radius);
 }
 </style>
