@@ -17,6 +17,7 @@ import { AgentMessageSteeringService } from './agent-message-steering.service';
 import { AgentsSettingsService } from './agents-settings.service';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
 import { AgentExecutionService, type StartExecutionParams } from './agent-execution.service';
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import type { AgentExecutionThread } from './entities/agent-execution-thread.entity';
 import type { AgentMessageQueue } from './entities/agent-message-queue.entity';
 import type { AgentTaskStopSurface } from './types/agent-task-stop';
@@ -90,6 +91,7 @@ export class AgentMessageQueueService {
 		private readonly steering: AgentMessageSteeringService,
 		private readonly settingsService: AgentsSettingsService,
 		private readonly systemAgents: SystemAgentRegistry,
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 	) {}
 
 	/** Save a pending message. It is durably accepted when the transaction commits. */
@@ -116,6 +118,7 @@ export class AgentMessageQueueService {
 
 		const messageId = queuedMessageId(input.agentId, input.threadId, payload);
 		let item: AgentMessageQueue;
+		let threadCreated = false;
 		try {
 			item = await this.txRunner.run({}, async (ctx) => {
 				await this.settingsService.assertEnabledFor(input.agentId, ctx);
@@ -134,6 +137,7 @@ export class AgentMessageQueueService {
 					},
 					ctx,
 				);
+				threadCreated = created;
 				const inserted = await this.enqueueMessage(
 					input.threadId,
 					input.source,
@@ -164,6 +168,15 @@ export class AgentMessageQueueService {
 				return { status: 'duplicate' };
 			}
 			throw error;
+		}
+		if (threadCreated && payload.kind !== 'system' && !this.systemAgents.has(input.agentId)) {
+			void this.goalBasedTelemetry.trackSessionStarted({
+				agentId: input.agentId,
+				threadId: input.threadId,
+				userId: payload.kind === 'integration' ? undefined : payload.userId,
+				runType: payload.kind === 'preview' ? 'test' : 'production',
+				source: input.source,
+			});
 		}
 		if (payload.kind !== 'integration') this.updates.notifyQueueUpdated(item.threadId);
 		this.onAvailable?.(item.threadId);
@@ -659,7 +672,9 @@ export class AgentMessageQueueService {
 	private async isBlocked(thread: AgentExecutionThread, ctx: OperationContext): Promise<boolean> {
 		if (await this.executionRepository.existsRunningByThread(thread.id, ctx)) return true;
 		return (
-			(await this.checkpointStorage.findSuspendedForThread(thread.agentId, thread.id, ctx)) !== null
+			(await this.checkpointStorage.findSuspendedForThread(thread.agentId, thread.id, ctx, {
+				includeBackground: false,
+			})) !== null
 		);
 	}
 

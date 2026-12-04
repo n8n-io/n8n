@@ -307,6 +307,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'public-api-key-created': (event) => this.publicApiKeyCreated(event),
 			'public-api-key-deleted': (event) => this.publicApiKeyDeleted(event),
 			'public-api-key-rotated': (event) => this.publicApiKeyRotated(event),
+			'internal-api-invoked': (event) => this.internalApiInvoked(event),
 			'community-package-installed': (event) => this.communityPackageInstalled(event),
 			'community-package-updated': (event) => this.communityPackageUpdated(event),
 			'community-package-deleted': (event) => this.communityPackageDeleted(event),
@@ -375,6 +376,12 @@ export class TelemetryEventRelay extends EventRelay {
 			'user-mfa-enabled': (event) => this.userMfaEnabled(event),
 			'user-mfa-disabled': (event) => this.userMfaDisabled(event),
 			'user-logged-out': (event) => this.userLoggedOut(event),
+			'user-logged-in': (event) => this.userLoggedIn(event),
+			'user-login-failed': (event) => this.userLoginFailed(event),
+			'token-exchange-succeeded': (event) => this.tokenExchangeSucceeded(event),
+			'token-exchange-failed': (event) => this.tokenExchangeFailed(event),
+			'embed-login': (event) => this.embedLogin(event),
+			'embed-login-failed': (event) => this.embedLoginFailed(event),
 			'user-submitted-personalization-survey': (event) =>
 				this.userSubmittedPersonalizationSurvey(event),
 			'email-failed': (event) => this.emailFailed(event),
@@ -429,9 +436,11 @@ export class TelemetryEventRelay extends EventRelay {
 			'app-interacted': (event) => this.appInteracted(event),
 			'app-bindings-changed': (event) => this.appBindingsChanged(event),
 			'mcp-server-created': (event) => this.mcpServerCreated(event),
+			'mcp-server-url-changed': (event) => this.mcpServerUrlChanged(event),
 			'mcp-server-deleted': (event) => this.mcpServerDeleted(event),
 			'mcp-server-tool-added': (event) => this.mcpServerToolAdded(event),
 			'mcp-server-tool-called': (event) => this.mcpServerToolCalled(event),
+			'mcp-server-skill-read': (event) => this.mcpServerSkillRead(event),
 			'mcp-server-connected': (event) => this.mcpServerConnected(event),
 			'mcp-server-person-blocked': (event) => this.mcpServerPersonBlocked(event),
 			'mcp-server-access-restored': (event) => this.mcpServerAccessRestored(event),
@@ -650,6 +659,22 @@ export class TelemetryEventRelay extends EventRelay {
 		});
 	}
 
+	private mcpServerUrlChanged({
+		serverId,
+		userId,
+		connectionCount,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-url-changed']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CHANGED_CUSTOM_MCP_SERVER_URL, {
+			server_id: serverId,
+			user_id: userId,
+			connection_count: connectionCount,
+			source,
+			thread_id: threadId,
+		});
+	}
+
 	private mcpServerDeleted({
 		serverId,
 		projectId,
@@ -672,6 +697,7 @@ export class TelemetryEventRelay extends EventRelay {
 		source,
 		threadId,
 		toolKind,
+		workflowTrigger,
 	}: RelayEventMap['mcp-server-tool-added']) {
 		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_ADDED_TOOL_TO_CUSTOM_MCP_SERVER, {
 			server_id: serverId,
@@ -679,6 +705,7 @@ export class TelemetryEventRelay extends EventRelay {
 			source,
 			thread_id: threadId,
 			tool_kind: toolKind,
+			workflow_trigger: workflowTrigger,
 		});
 	}
 
@@ -687,6 +714,7 @@ export class TelemetryEventRelay extends EventRelay {
 		userId,
 		clientName,
 		toolKind,
+		workflowTrigger,
 		status,
 		durationMs,
 	}: RelayEventMap['mcp-server-tool-called']) {
@@ -695,8 +723,23 @@ export class TelemetryEventRelay extends EventRelay {
 			user_id: userId,
 			client_name: clientName,
 			tool_kind: toolKind,
+			workflow_trigger: workflowTrigger,
 			status,
 			duration_ms: durationMs,
+		});
+	}
+
+	private mcpServerSkillRead({
+		serverId,
+		userId,
+		clientName,
+		skillId,
+	}: RelayEventMap['mcp-server-skill-read']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_READ_CUSTOM_MCP_SERVER_SKILL, {
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			skill_id: skillId,
 		});
 	}
 
@@ -1259,7 +1302,7 @@ export class TelemetryEventRelay extends EventRelay {
 		userAgent,
 		client,
 	}: RelayEventMap['public-api-invoked']) {
-		this.telemetry.trackApiInvocation({
+		this.telemetry.trackPublicApiInvocation({
 			user_id: userId,
 			route,
 			result,
@@ -1295,6 +1338,14 @@ export class TelemetryEventRelay extends EventRelay {
 			user_id: user.id,
 			...toPublicApiProperties(publicApi),
 		});
+	}
+
+	// #endregion
+
+	// #region Internal API
+
+	private internalApiInvoked({ route, client }: RelayEventMap['internal-api-invoked']) {
+		this.telemetry.trackInternalApiInvocation({ route, client });
 	}
 
 	// #endregion
@@ -2034,6 +2085,7 @@ export class TelemetryEventRelay extends EventRelay {
 		this.telemetry.track('User exported n8n package', {
 			user_id: user.id,
 			agent_count: counts.agents,
+			skill_count: counts.skills ?? 0,
 			workflow_count: counts.workflows,
 			folder_count: counts.folders,
 			credential_count: counts.credentials,
@@ -2987,6 +3039,60 @@ export class TelemetryEventRelay extends EventRelay {
 		this.telemetry.track(TELEMETRY_EVENT.AUTH.USER_LOGGED_OUT, { user_id: user.id });
 	}
 
+	private userLoggedIn({ user, authenticationMethod, usedMfa }: RelayEventMap['user-logged-in']) {
+		// The embedded editor signs in through token exchange and reports its own events.
+		if (authenticationMethod === 'token-exchange') return;
+		this.telemetry.track(TELEMETRY_EVENT.AUTH.USER_LOGGED_IN, {
+			user_id: user.id,
+			authentication_method: authenticationMethod,
+			used_mfa: usedMfa ?? false,
+		});
+	}
+
+	// The email that was tried is not reported: a failed attempt may name an account that does not exist.
+	private userLoginFailed({
+		authenticationMethod,
+		reasonCode,
+	}: RelayEventMap['user-login-failed']) {
+		if (authenticationMethod === 'token-exchange') return;
+		this.telemetry.track(TELEMETRY_EVENT.AUTH.USER_LOGIN_FAILED, {
+			authentication_method: authenticationMethod,
+			reason: reasonCode,
+		});
+	}
+
+	private tokenExchangeSucceeded({
+		userId,
+		jitProvisioned,
+		identityLinked,
+	}: RelayEventMap['token-exchange-succeeded']) {
+		this.telemetry.track(TELEMETRY_EVENT.TOKEN_EXCHANGE.TOKEN_EXCHANGE_SUCCEEDED, {
+			user_id: userId,
+			jit_provisioned: jitProvisioned,
+			identity_linked: identityLinked,
+		});
+	}
+
+	private tokenExchangeFailed({ failureReason }: RelayEventMap['token-exchange-failed']) {
+		this.telemetry.track(TELEMETRY_EVENT.TOKEN_EXCHANGE.TOKEN_EXCHANGE_FAILED, {
+			reason: failureReason,
+		});
+	}
+
+	private embedLogin({ userId, jitProvisioned, identityLinked }: RelayEventMap['embed-login']) {
+		this.telemetry.track(TELEMETRY_EVENT.TOKEN_EXCHANGE.EMBED_LOGIN_SUCCEEDED, {
+			user_id: userId,
+			jit_provisioned: jitProvisioned,
+			identity_linked: identityLinked,
+		});
+	}
+
+	private embedLoginFailed({ failureReason }: RelayEventMap['embed-login-failed']) {
+		this.telemetry.track(TELEMETRY_EVENT.TOKEN_EXCHANGE.EMBED_LOGIN_FAILED, {
+			reason: failureReason,
+		});
+	}
+
 	private userSubmittedPersonalizationSurvey({
 		userId,
 		answers,
@@ -3446,6 +3552,7 @@ export class TelemetryEventRelay extends EventRelay {
 		selectedWorkflowCount,
 		selectedFolderCount,
 		openedReview,
+		confirmedMissingDependencyCount,
 	}: RelayEventMap['promotion-promoted']) {
 		this.telemetry.track(TELEMETRY_EVENT.PROMOTIONS.USER_PROMOTED_CHANGES, {
 			user_id: user.id,
@@ -3464,6 +3571,7 @@ export class TelemetryEventRelay extends EventRelay {
 			selected_workflow_count: selectedWorkflowCount,
 			selected_folder_count: selectedFolderCount,
 			opened_review: openedReview,
+			confirmed_missing_dependency_count: confirmedMissingDependencyCount,
 		});
 	}
 
@@ -3479,6 +3587,7 @@ export class TelemetryEventRelay extends EventRelay {
 		workflowsFailedToPublish,
 		foldersChanged,
 		projectsChanged,
+		confirmedMissingDependencyCount,
 	}: RelayEventMap['promotion-applied']) {
 		this.telemetry.track(TELEMETRY_EVENT.PROMOTIONS.USER_APPLIED_PROMOTION_CHANGES, {
 			user_id: user.id,
@@ -3492,6 +3601,7 @@ export class TelemetryEventRelay extends EventRelay {
 			workflows_failed_to_publish: workflowsFailedToPublish,
 			folders_changed: foldersChanged,
 			projects_changed: projectsChanged,
+			confirmed_missing_dependency_count: confirmedMissingDependencyCount,
 		});
 	}
 

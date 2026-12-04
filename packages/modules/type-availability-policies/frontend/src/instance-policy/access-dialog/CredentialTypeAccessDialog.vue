@@ -7,13 +7,14 @@ import TypeAccessSection from './TypeAccessSection.vue';
 import { focusDialogContent } from './focusDialogContent';
 import { useRelatedTypeIndex } from './useRelatedTypeIndex';
 import { getCredentialRelatedTypes } from '../../related-types/relatedTypes';
+import type { TypeAccessScope } from '../../policy-access/typeAccessScope';
 
-const { credentialType } = defineProps<{ credentialType: string }>();
+const { credentialType, scope } = defineProps<{ credentialType: string; scope: TypeAccessScope }>();
 
 const open = defineModel<boolean>('open', { default: false });
 
 const i18n = useI18n();
-const { typesLoaded, index, nodeTypeOf, credentialLabel, toSections } = useRelatedTypeIndex();
+const { typesLoaded, index, nodeTypeOf, credentialLabel, toSections } = useRelatedTypeIndex(scope);
 
 const credentialName = computed(() => credentialLabel(credentialType));
 const sections = computed(() => toSections(getCredentialRelatedTypes(credentialType, index.value)));
@@ -39,6 +40,7 @@ const descriptionKey = computed<BaseTextKey>(() =>
 	>
 		<N8nDialogBody :class="$style.body">
 			<TypeAccessSection
+				:scope="scope"
 				kind="credential"
 				:heading="i18n.baseText('typeAvailabilityPolicies.credentialDialog.credential')"
 				:items="[{ name: credentialType, label: credentialName }]"
@@ -75,6 +77,7 @@ const descriptionKey = computed<BaseTextKey>(() =>
 					</N8nText>
 					<TypeAccessSection
 						v-for="section in sections"
+						:scope="scope"
 						:key="`${credentialType}:${section.kind}`"
 						:kind="section.kind"
 						:heading="section.heading"

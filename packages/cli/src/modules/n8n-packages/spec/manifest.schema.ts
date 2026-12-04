@@ -55,6 +55,7 @@ const manifestFieldsSchema = z.object({
 	workflows: z.array(workflowManifestEntrySchema).optional(),
 	agents: z.array(manifestEntrySchema).optional(),
 	skills: z.array(manifestEntrySchema).optional(),
+	selectedSkillIds: z.array(z.string().min(1)).optional(),
 	folders: z.array(manifestEntrySchema).optional(),
 	projects: z.array(manifestEntrySchema).optional(),
 	credentials: z.array(manifestEntrySchema).optional(),
@@ -81,6 +82,29 @@ export const packageManifestSchema = z
 			ctx.addIssue({
 				code: z.ZodIssueCode.custom,
 				message: `Preferences require package format ${EXTENDED_FORMAT_VERSION}.`,
+			});
+		}
+		if (manifest.selectedSkillIds !== undefined) {
+			const ids = new Set(manifest.skills?.map(({ id }) => id));
+			if (
+				manifest.packageFormatVersion !== EXTENDED_FORMAT_VERSION ||
+				manifest.selectedSkillIds.some((id) => !ids.has(id))
+			) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message: 'Explicit Skill selection requires format 2 and matching Skill entries',
+				});
+			}
+		}
+		if (
+			manifest.packageFormatVersion === EXTENDED_FORMAT_VERSION &&
+			manifest.skills !== undefined &&
+			!manifest.agents?.length &&
+			manifest.selectedSkillIds === undefined
+		) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: 'Skills without an Agent require an explicit selectedSkillIds array in format 2.',
 			});
 		}
 		assertNoDuplicateIds(manifest.workflows, 'workflow', ctx);

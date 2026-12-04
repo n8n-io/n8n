@@ -38,6 +38,15 @@ const tool: McpServerToolResponse = {
 	updatedAt: '2026-11-20T00:00:00.000Z',
 };
 
+const skill: McpServerToolResponse = {
+	...tool,
+	id: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a03',
+	kind: 'skill',
+	targetId: 'skill-1',
+	toolName: 'Brand voice',
+	description: 'Write in our voice',
+};
+
 const detail: McpServerDetailResponse = { ...server, tools: [tool], toolDraftsAvailable: true };
 
 type ServiceMock = { [K in keyof InstanceAiCustomMcpServerService]: Mock };
@@ -58,6 +67,9 @@ function createService(): ServiceMock {
 		updateTool: vi.fn().mockResolvedValue(tool),
 		generateTool: vi.fn().mockResolvedValue({ status: 'drafted', tool }),
 		removeTool: vi.fn().mockResolvedValue(undefined),
+		listSkillCandidates: vi.fn().mockResolvedValue({ candidates: [], more: false }),
+		skillNames: vi.fn().mockResolvedValue([]),
+		addSkills: vi.fn().mockResolvedValue([skill]),
 	};
 }
 
@@ -132,6 +144,7 @@ describe('custom-mcp-servers tool', () => {
 			tools: [
 				{
 					id: TOOL_ID,
+					kind: 'workflow',
 					workflowId: 'workflow-1',
 					toolName: 'get_campaign_stats',
 					description: 'Reads the stats of one campaign',
@@ -164,7 +177,7 @@ describe('custom-mcp-servers tool', () => {
 				expect.objectContaining({
 					resourceName: 'Marketing Tools',
 					message:
-						'Create a custom MCP server at the URL /mcp-servers/marketing-tools. The URL never changes. AI clients can connect to it after you add tools.',
+						'Create a custom MCP server at the URL /mcp-servers/marketing-tools. AI clients can connect to it after you add tools.',
 					severity: 'info',
 				}),
 			);
@@ -262,6 +275,7 @@ describe('custom-mcp-servers tool', () => {
 			[{ action: 'add-tools', serverId: SERVER_ID, workflowIds: ['workflow-1'] }, 'update'],
 			[{ action: 'update-tool', serverId: SERVER_ID, toolId: TOOL_ID, toolName: 'x_y' }, 'update'],
 			[{ action: 'generate', serverId: SERVER_ID, toolId: TOOL_ID }, 'update'],
+			[{ action: 'add-skills', serverId: SERVER_ID, skillIds: ['skill-1'] }, 'update'],
 		])('shows no card when the user cannot make the change: %j', async (input, change) => {
 			service.assertCanWrite.mockRejectedValue(
 				new Error('User does not have the required permissions in this project'),
@@ -518,6 +532,116 @@ describe('custom-mcp-servers tool', () => {
 				server: { id: SERVER_ID, projectId: 'project-1', name: 'Marketing Tools' },
 				tools: [{ id: TOOL_ID, toolName: 'get_campaign_stats' }],
 			});
+		});
+	});
+
+	describe('skills', () => {
+		it('lists the skill candidates with the search', async () => {
+			const page = {
+				candidates: [
+					{
+						skillId: 'skill-1',
+						name: 'Brand voice',
+						description: 'Write in our voice',
+						scope: 'project',
+						reason: null,
+					},
+				],
+				more: false,
+			};
+			service.listSkillCandidates.mockResolvedValue(page);
+
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ action: 'skill-candidates', serverId: SERVER_ID, query: 'brand' },
+				suspendCtx(vi.fn()),
+			);
+
+			expect(service.listSkillCandidates).toHaveBeenCalledWith(
+				{ serverId: SERVER_ID, projectId: undefined },
+				{ query: 'brand' },
+			);
+			expect(result).toEqual(page);
+		});
+
+		it('names the skills on the card and says that every connected person gets them', async () => {
+			service.skillNames.mockResolvedValue([{ skillId: 'skill-1', name: 'Brand voice' }]);
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ action: 'add-skills', serverId: SERVER_ID, skillIds: ['skill-1', 'skill-2'] },
+				suspendCtx(suspend),
+			);
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					resourceName: 'Marketing Tools',
+					message:
+						'Add 2 skills: Brand voice, skill-2. People who connect get them, also when they cannot open the skill in n8n.',
+					severity: 'info',
+				}),
+			);
+			expect(service.addSkills).not.toHaveBeenCalled();
+		});
+
+		it('adds the skills after the approval', async () => {
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ action: 'add-skills', serverId: SERVER_ID, skillIds: ['skill-1'] },
+				resumeCtx(true),
+			);
+
+			expect(service.addSkills).toHaveBeenCalledWith(
+				{ serverId: SERVER_ID, projectId: undefined },
+				['skill-1'],
+			);
+			expect(result).toMatchObject({
+				success: true,
+				serverMutated: true,
+				skills: [{ id: skill.id, kind: 'skill', skillId: 'skill-1', toolName: 'Brand voice' }],
+			});
+		});
+
+		it('removes a skill with remove-tool, with a card for a skill', async () => {
+			service.getTool.mockResolvedValue({ server, tool: skill, toolDraftsAvailable: true });
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ action: 'remove-tool', serverId: SERVER_ID, toolId: skill.id },
+				suspendCtx(suspend),
+			);
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					resourceName: 'Brand voice',
+					message: 'Remove the skill from Marketing Tools. AI clients do not get it after this.',
+				}),
+			);
+		});
+
+		it.each([
+			{ action: 'update-tool', serverId: SERVER_ID, toolId: skill.id, description: 'New' },
+			{ action: 'generate', serverId: SERVER_ID, toolId: skill.id },
+		])('refuses $action for a skill before the card', async (input) => {
+			service.getTool.mockResolvedValue({ server, tool: skill, toolDraftsAvailable: true });
+			const suspend = vi.fn();
+
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				input,
+				suspendCtx(suspend),
+			);
+
+			expect(result).toEqual({
+				success: false,
+				refused: true,
+				reason: 'A skill keeps its own name and description. Edit the skill instead.',
+			});
+			expect(suspend).not.toHaveBeenCalled();
+			expect(service.updateTool).not.toHaveBeenCalled();
+			expect(service.generateTool).not.toHaveBeenCalled();
 		});
 	});
 

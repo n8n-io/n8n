@@ -14,9 +14,10 @@
  * A newer patch of the Node minor (see findNodePatch) updates all Node pins
  * and NODE_VERSION in one PR, so the Alpine and the Debian images stay aligned.
  *
- * A publisher can push a new digest of a tag more often than once a day. When
- * the newest digest is in the gate, the newest digest of the same tag that an
- * earlier run saw and that passed the gate takes its place (see pickFallback).
+ * A publisher can push a new digest of a tag more often than once a day, or
+ * push a digest that fails the publisher check. When the newest digest is not
+ * ready, the newest digest of the same tag that an earlier run saw and that
+ * passed the publisher check and the gate takes its place (see pickFallback).
  * --earlier is the directory of the candidates files of the earlier runs.
  *
  * Usage: node base-image-candidates.mjs [--out <file>] [--earlier <dir>] [--skip-gate]
@@ -276,8 +277,8 @@ export const GATE_MS = 24 * 60 * 60 * 1000;
  * Applies the publisher check, the 24-hour gate and the package-set rule to a
  * candidate. A digest is ready when its publisher is verified and it is at
  * least 24 hours old. A manual run skips the gate. A digest that adds a
- * package or that skipped the gate is ready without auto-merge, so that a
- * person reviews it. `group` names its PR: `daily`, `review`, or `node` for a
+ * package, that skipped the gate, or whose publish time comes from the DHI log
+ * is ready without auto-merge, so that a person reviews it. `group` names its PR: `daily`, `review`, or `node` for a
  * Node patch, which a person reviews.
  */
 export function applyGate(candidate, publisher, { now, skipGate }) {
@@ -288,7 +289,9 @@ export function applyGate(candidate, publisher, { now, skipGate }) {
 		return { ...checked, status: publisher.publishedAt ? 'in-24h-gate' : 'no-publish-time' };
 	}
 	const addsPackage = candidate.platforms.some((platform) => platform.addedPackages.length > 0);
-	const autoMerge = !addsPackage && !gated && !candidate.nodePatch;
+	// A publish time from the DHI log is weaker than Rekor, so a person reviews it.
+	const weakTime = publisher.timeSource === 'dhi-log';
+	const autoMerge = !addsPackage && !gated && !weakTime && !candidate.nodePatch;
 	const group = candidate.nodePatch ? 'node' : autoMerge ? 'daily' : 'review';
 	return { ...checked, status: 'ready', autoMerge, group, gateSkipped: gated };
 }
@@ -316,7 +319,7 @@ export function readEarlierResults(dir) {
 export function seenDigests(earlierResults) {
 	const seen = new Map();
 	for (const result of earlierResults) {
-		for (const ref of [result?.newest, result?.gated?.newest]) {
+		for (const ref of [result?.newest, result?.notPinned?.newest]) {
 			const match = typeof ref === 'string' ? PINNED_REF.exec(ref) : null;
 			if (!match) continue;
 			const key = `${match.groups.repository}:${match.groups.tag}`;
@@ -342,9 +345,32 @@ export function pickFallback(checked, now) {
 	return passed[0] ?? null;
 }
 
-/** The result of an earlier digest, with the newest digest that is in the gate. */
-export function withGated(result, gated) {
-	return { ...result, gated: { newest: gated.newest, publishedAt: gated.publisher.publishedAt } };
+/**
+ * The newest digest of a tag gets a fallback when it is in the 24-hour gate,
+ * fails the publisher check, or has no publish time.
+ */
+export const FALLBACK_STATUSES = ['in-24h-gate', 'unverified', 'no-publish-time'];
+
+/** The result of an earlier digest, with the newest digest that the run did not pin. */
+export function withNotPinned(result, newest) {
+	return {
+		...result,
+		notPinned: {
+			newest: newest.newest,
+			status: newest.status,
+			publishedAt: newest.publisher?.publishedAt ?? null,
+			error: newest.publisher?.error ?? null,
+		},
+	};
+}
+
+/** Why the run did not pin the newest digest, for the PR body and the job summary. */
+export function notPinnedReason(notPinned) {
+	if (notPinned.status === 'in-24h-gate')
+		return `is less than 24 hours old (published ${notPinned.publishedAt})`;
+	if (notPinned.status === 'unverified')
+		return `failed the publisher check${notPinned.error ? ` (${notPinned.error})` : ''}`;
+	return 'has no publish time';
 }
 
 /**
@@ -459,9 +485,9 @@ export function renderSummary(results, nodePatch = null) {
 				`- \`${result.source}\`: version update needed. \`${result.versionUpdate.ref}\` removes ${count(removed)}.`,
 			);
 		}
-		if (result.gated) {
+		if (result.notPinned) {
 			fallbacks.push(
-				`- \`${result.source}\`: the newest digest \`${result.gated.newest}\` is in the 24-hour gate (published ${result.gated.publishedAt}). The run takes the newest earlier digest that passed the gate.`,
+				`- \`${result.source}\`: the newest digest \`${result.notPinned.newest}\` ${notPinnedReason(result.notPinned)}. The run takes the newest earlier digest that passed the publisher check and the 24-hour gate.`,
 			);
 		}
 		const published = result.publisher?.publishedAt ?? '-';
@@ -487,12 +513,13 @@ export function renderSummary(results, nodePatch = null) {
 }
 
 /**
- * The newest earlier digest of the tag of a result in the 24-hour gate that
- * passed the gate, or null. A Docker Official Image gives no publish time for
- * an earlier digest, so it gets no fallback.
+ * The newest earlier digest of the tag that passed the publisher check and the
+ * 24-hour gate, when the newest digest did not (see FALLBACK_STATUSES), or
+ * null. A Docker Official Image gives no publish time for an earlier digest,
+ * so it gets no fallback.
  */
 async function findFallback(result, seen, pinnedDigest) {
-	if (result.status !== 'in-24h-gate') return null;
+	if (!FALLBACK_STATUSES.includes(result.status)) return null;
 	const { repository, tag, digest } = PINNED_REF.exec(result.newest).groups;
 	const checked = [];
 	for (const earlier of seen.get(`${repository}:${tag}`) ?? []) {
@@ -501,7 +528,7 @@ async function findFallback(result, seen, pinnedDigest) {
 		checked.push({ digest: earlier, publisher });
 	}
 	const fallback = pickFallback(checked, Date.now());
-	if (fallback) console.log(`${result.source}: ${digest} is in the gate, try ${fallback.digest}`);
+	if (fallback) console.log(`${result.source}: ${digest} is ${result.status}, try ${fallback.digest}`);
 	return fallback;
 }
 
@@ -569,7 +596,7 @@ async function main() {
 					// The earlier digest must also remove a finding.
 					const earlier = evaluateSource(pin, fallback.digest, fallbackScans);
 					if (earlier.status === 'candidate')
-						result = withGated(applyGate(earlier, fallback.publisher, gate()), result);
+						result = withNotPinned(applyGate(earlier, fallback.publisher, gate()), result);
 				}
 			}
 			console.log(`${name}: ${result.status} (${result.newest})`);
@@ -613,7 +640,7 @@ async function main() {
 			let result = applyGate(candidateOf(digest), publisher, gate());
 			const fallback = await findFallback(result, seen, pin.digest);
 			if (fallback)
-				result = withGated(
+				result = withNotPinned(
 					applyGate(candidateOf(fallback.digest), fallback.publisher, gate()),
 					result,
 				);

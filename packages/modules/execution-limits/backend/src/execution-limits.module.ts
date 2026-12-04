@@ -26,8 +26,10 @@ export class ExecutionLimitsModule implements ModuleInterface {
 		const hooks = Container.get(ProjectMutationHooksProxy);
 		hooks.registerProvider({
 			beforeProjectDeleted: async ({ projectId, userId, loginId }, ctx) => {
-				const { ExecutionLimitsService } = await import('./execution-limits.service.js');
-				return await Container.get(ExecutionLimitsService).removeLimitOfDeletedProject(
+				const { ExecutionLimitAssignmentService } = await import(
+					'./execution-limit-assignment.service.js'
+				);
+				return await Container.get(ExecutionLimitAssignmentService).removePolicyOfDeletedProject(
 					projectId,
 					userId,
 					loginId,
@@ -70,11 +72,21 @@ export class ExecutionLimitsModule implements ModuleInterface {
 		const { ExecutionLimitInstanceUsage } = await import(
 			'./execution-limit-instance-usage.entity.js'
 		);
+		const { ExecutionLimitPolicy } = await import('./execution-limit-policy.entity.js');
+		const { ExecutionLimitPolicyAssignment } = await import(
+			'./execution-limit-policy-assignment.entity.js'
+		);
+		const { ExecutionLimitPolicyScopeAssignment } = await import(
+			'./execution-limit-policy-scope-assignment.entity.js'
+		);
 		const { ExecutionLimitUsage } = await import('./execution-limit-usage.entity.js');
 		const { ProjectExecutionLimit } = await import('./project-execution-limit.entity.js');
 
 		return [
 			ProjectExecutionLimit,
+			ExecutionLimitPolicy,
+			ExecutionLimitPolicyAssignment,
+			ExecutionLimitPolicyScopeAssignment,
 			ExecutionLimitUsage,
 			ExecutionLimitInstanceUsage,
 			ExecutionLimitAudit,

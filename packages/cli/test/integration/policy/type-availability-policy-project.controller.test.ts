@@ -140,6 +140,7 @@ describe('node type availability policy project controller project admin happy p
 			rules: [],
 			defaultAction: 'allow',
 			version: 0,
+			warnings: [],
 		});
 	});
 

@@ -715,7 +715,9 @@ composer and its draft after the approvals are resolved. Show one approval
 at a time, as the Assistant does. Advance to the next pending approval after
 each response. Use the existing child task order for background approvals.
 Focus each approval as it appears. Return focus to the composer after the last
-decision. Keep tool steps, questions, and display cards in the conversation.
+decision. Replace the composer with an open question card in the same way.
+This applies to built-in cards and host extension cards. Keep tool steps,
+waiting cards, and display cards in the conversation.
 If a surface keeps a resolved card, show the decision without active actions.
 
 Use one card on the Build tab for Guardrails, Approval, and Monthly usage.
