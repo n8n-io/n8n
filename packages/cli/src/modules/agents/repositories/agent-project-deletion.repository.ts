@@ -61,15 +61,31 @@ export class AgentProjectDeletionRepository {
 		write: (ctx: OperationContext) => Promise<T>,
 		ctx: OperationContext = {},
 	): Promise<T> {
+		return await this.withWritableProjects([projectId], write, ctx);
+	}
+
+	/**
+	 * The same fence over several projects: a write to an agent's own files needs
+	 * its team project and the personal project of its service account. The rows
+	 * are locked in id order, so two writes with the same projects never wait on
+	 * each other.
+	 */
+	async withWritableProjects<T>(
+		projectIds: string[],
+		write: (ctx: OperationContext) => Promise<T>,
+		ctx: OperationContext = {},
+	): Promise<T> {
 		return await this.transactions.run(ctx, async (ctx) => {
 			const manager = this.table.managerFor(ctx);
-			const project = await manager.findOne(Project, {
-				where: { id: projectId },
-				lock:
-					manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_read' } : undefined,
-			});
-			if (!project || (await manager.existsBy(Settings, { key: this.markerKey(projectId) })))
-				throw new UserError('This project is being deleted. Agent writes are unavailable.');
+			const lock =
+				manager.connection.options.type === 'postgres'
+					? { mode: 'pessimistic_read' as const }
+					: undefined;
+			for (const projectId of [...new Set(projectIds)].sort()) {
+				const project = await manager.findOne(Project, { where: { id: projectId }, lock });
+				if (!project || (await manager.existsBy(Settings, { key: this.markerKey(projectId) })))
+					throw new UserError('This project is being deleted. Agent writes are unavailable.');
+			}
 			return await write(ctx);
 		});
 	}
