@@ -6,7 +6,11 @@ import { N8N_VERSION } from '@/constants';
 import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import { serializedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill.schema';
 
-import { readLeftoverManifest, writeImportManifest } from '../import-manifest-bridge';
+import {
+	readLeftoverManifest,
+	rewriteImportManifestAfterRemoval,
+	writeImportManifest,
+} from '../import-manifest-bridge';
 
 describe('import-manifest-bridge', () => {
 	let exportFolder: string;
@@ -55,6 +59,17 @@ describe('import-manifest-bridge', () => {
 
 		await writeFile(path.join(exportFolder, 'manifest.json'), '{not-json');
 		expect(await readLeftoverManifest(exportFolder)).toBeUndefined();
+	});
+
+	it('leaves a manifest that n8n cannot read unchanged after a project removal', async () => {
+		await writeTree({
+			'manifest.json': '{not-json',
+			'projects/beta-p2/project.json': JSON.stringify({ id: 'p2', name: 'Beta' }),
+		});
+
+		await rewriteImportManifestAfterRemoval(exportFolder, 'inst-1');
+
+		expect(await readFile(path.join(exportFolder, 'manifest.json'), 'utf-8')).toBe('{not-json');
 	});
 
 	it('keeps exported skills when rebuilding the manifest for a workflow selection', async () => {

@@ -1564,6 +1564,31 @@ describe('WorkingCopyUpdater', () => {
 			);
 		});
 
+		it('refuses a manifest that is a symbolic link', async () => {
+			await writeTree(outside, { 'manifest.json': manifestFile(makeManifest()) });
+			await writeTree(exportFolder, { 'projects/alpha-p1/project.json': projectFile });
+			await symlink(path.join(outside, 'manifest.json'), path.join(exportFolder, 'manifest.json'));
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1')).rejects.toThrow(
+				/"manifest.json" on the branch is a symbolic link/,
+			);
+			expect(await readFile(path.join(outside, 'manifest.json'), 'utf-8')).toBe(
+				manifestFile(makeManifest()),
+			);
+			expect(await readExported('projects/alpha-p1/project.json')).toBe(projectFile);
+		});
+
+		it('refuses a projects folder that is a symbolic link', async () => {
+			await writeTree(outside, { 'alpha-p1/project.json': projectFile });
+			await writeTree(exportFolder, { 'manifest.json': manifestFile(makeManifest()) });
+			await symlink(outside, path.join(exportFolder, 'projects'));
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1')).rejects.toThrow(
+				/"projects" on the branch is a symbolic link/,
+			);
+			expect(await readdir(path.join(outside, 'alpha-p1'))).toEqual(['project.json']);
+		});
+
 		it('rejects a stale target whose parent is a symbolic link instead of deleting through it', async () => {
 			await writeTree(outside, { 'w1/workflow.json': workflowFile('w1') });
 			await writeTree(exportFolder, {
