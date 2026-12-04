@@ -873,6 +873,39 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		expect(result.success).toBe(false);
 		expect(result.errors[0]).toMatch(/Model run error: rate limited/);
 	});
+
+	it('records failed tool calls from GenerateResult.toolCalls with their error message', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(
+				makeGenerateResult({
+					toolCalls: [
+						{
+							tool: 'create_plan',
+							input: { document: { title: 'Research plan', items: [] } },
+							output: undefined,
+							error: 'SQLITE_CONSTRAINT: FOREIGN KEY constraint failed',
+						},
+					],
+				}),
+			),
+			close: vi.fn(),
+		});
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+		expect(result.success).toBe(true);
+		expect(result.toolCalls).toEqual([
+			{
+				tool: 'create_plan',
+				kind: 'other',
+				input: { document: { title: 'Research plan', items: [] } },
+				output: undefined,
+				error: 'SQLITE_CONSTRAINT: FOREIGN KEY constraint failed',
+				mocked: false,
+				interceptedRequests: [],
+			},
+		]);
+	});
 });
 
 describe('mcpUrlsMatch', () => {
