@@ -74,6 +74,18 @@ export class AgentsBuilderService {
 		);
 	}
 
+	/**
+	 * Whether the user may build agents in the project: creating a new one or
+	 * editing an existing one. The orchestrator gets no builder tools without
+	 * this, so it answers that it cannot build instead of failing per tool call.
+	 */
+	async canUseBuilder(user: User, projectId: string): Promise<boolean> {
+		return (
+			(await userHasScopes(user, ['agent:create'], false, { projectId })) ||
+			(await userHasScopes(user, ['agent:update'], false, { projectId }))
+		);
+	}
+
 	getRuntimeSkills() {
 		return getBuilderRuntimeSkills();
 	}

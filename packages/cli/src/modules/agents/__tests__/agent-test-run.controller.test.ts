@@ -1,7 +1,7 @@
 import type { Agent as RuntimeAgent, BuiltTool } from '@n8n/agents';
 import { AgentTestRunResetDto } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { Publisher } from '@n8n/backend-services';
+import type { EventService, Publisher } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
 import type { AuthenticatedRequest, User } from '@n8n/db';
 import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
@@ -147,6 +147,7 @@ describe('AgentTestRunController', () => {
 				metadata,
 				lastActiveAtService,
 				new RateLimitService(),
+				mock<EventService>(),
 			).activate(app);
 		});
 

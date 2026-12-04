@@ -1572,7 +1572,8 @@ export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 		addExecutionHints(...hints: NodeExecutionHint[]): void;
 		cloneWith(replacements: {
 			runIndex: number;
-			inputData: INodeExecutionData[][];
+			/** Omit to read a tool run whose input was already recorded. */
+			inputData?: INodeExecutionData[][];
 		}): ISupplyDataFunctions;
 	};
 
@@ -3679,6 +3680,11 @@ export interface RelatedAgentRun {
 	 * Workflow log events report it as `agentRunUserId`.
 	 */
 	userId?: string;
+	/**
+	 * The person who asked the agent, when the run knows them. Unlike `userId`, a
+	 * published run sets it. The run does not use it to gate access.
+	 */
+	requesterId?: string;
 	/**
 	 * The agent's service account (`agents.identityId`), for attribution in workflow
 	 * log events only: the execution does not run as this account. Set only when

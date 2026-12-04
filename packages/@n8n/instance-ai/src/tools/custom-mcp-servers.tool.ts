@@ -64,7 +64,7 @@ const createAction = z.object({
 	slug: mcpServerSlugSchema
 		.optional()
 		.describe(
-			'The last part of the server URL. It never changes. Default: made from the name. Pass it only when the user asks for one',
+			'The last part of the server URL. Default: made from the name. Pass it only when the user asks for one',
 		),
 	description: descriptionField,
 });
@@ -178,13 +178,14 @@ const inputSchema = z.discriminatedUnion('action', [
 ]);
 
 type Input = z.infer<typeof inputSchema>;
+export type CustomMcpServersToolAction = Input['action'];
 type ActionInput<A extends Input['action']> = Extract<Input, { action: A }>;
 
 const DESCRIPTION =
 	'Build the custom MCP servers of a project: a builder puts workflows on a server, and the people of the project connect AI clients, such as Claude or Cursor, to it. ' +
 	'Not `mcp-servers`, which connects third-party MCP servers to this conversation. ' +
 	'To build a server: create it, read tool-candidates, add the workflows that fit with add-tools, then improve the tool text with generate. ' +
-	'A workflow that is not published, or has no "When Executed by Another Workflow" trigger, cannot be a tool. Fix it with the workflow tools first.';
+	'A workflow that is not published, or has no supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger), cannot be a tool. Fix it with the workflow tools first.';
 
 type WriteAction = Exclude<Input['action'], 'list' | 'get' | 'tool-candidates'>;
 
@@ -582,7 +583,7 @@ export function createCustomMcpServersTool(context: InstanceAiContext) {
 							'create',
 							input.projectId,
 							async () => ({
-								message: `Create a custom MCP server at the URL /mcp-servers/${slug}. The URL never changes. AI clients can connect to it after you add tools.`,
+								message: `Create a custom MCP server at the URL /mcp-servers/${slug}. AI clients can connect to it after you add tools.`,
 								resourceName: input.name,
 								severity: 'info',
 							}),

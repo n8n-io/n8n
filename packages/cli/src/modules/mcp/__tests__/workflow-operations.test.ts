@@ -3,6 +3,7 @@ import type { IConnections, INode } from 'n8n-workflow';
 import {
 	applyOperations,
 	partialUpdateOperationSchema,
+	toStoredPinData,
 	toWorkflowSlice,
 	type PartialUpdateOperation,
 } from '../tools/workflow-builder/workflow-operations';
@@ -504,6 +505,18 @@ describe('applyOperations', () => {
 			expect(result.workflow.nodeGroups).toEqual([{ id: 'g1', name: 'Group', nodeIds: ['a'] }]);
 			expect(result.nodeGroupsChanged).toBe(false);
 		});
+
+		test('removes the pinned data of the removed node', () => {
+			const wf = {
+				...baseWorkflow(),
+				pinData: { A: [{ json: { a: 1 } }], B: [{ json: { b: 1 } }] },
+			};
+			const result = applyOperations(wf, [{ type: 'removeNode', nodeName: 'B' }]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({ A: [{ json: { a: 1 } }] });
+			expect(result.pinDataChanged).toBe(true);
+		});
 	});
 
 	describe('renameNode', () => {
@@ -553,6 +566,177 @@ describe('applyOperations', () => {
 		test('rejects when oldName does not exist', () => {
 			const result = applyOperations(baseWorkflow(), [
 				{ type: 'renameNode', oldName: 'X', newName: 'Y' },
+			]);
+			expect(result.success).toBe(false);
+		});
+
+		test('moves the pinned data to the new name', () => {
+			const wf = { ...baseWorkflow(), pinData: { B: [{ json: { id: 'fx-17' } }] } };
+			const result = applyOperations(wf, [
+				{ type: 'renameNode', oldName: 'B', newName: 'BRenamed' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({ BRenamed: [{ json: { id: 'fx-17' } }] });
+			expect(result.pinDataChanged).toBe(true);
+		});
+
+		test('drops a stale pin stored under the new name', () => {
+			const wf = { ...baseWorkflow(), pinData: { BRenamed: [{ json: { id: 'stale' } }] } };
+			const result = applyOperations(wf, [
+				{ type: 'renameNode', oldName: 'B', newName: 'BRenamed' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({});
+			expect(result.pinDataChanged).toBe(true);
+		});
+
+		test('leaves pinData unchanged when the renamed node has no pin', () => {
+			const wf = { ...baseWorkflow(), pinData: { A: [{ json: { id: 'a' } }] } };
+			const result = applyOperations(wf, [
+				{ type: 'renameNode', oldName: 'B', newName: 'BRenamed' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({ A: [{ json: { id: 'a' } }] });
+			expect(result.pinDataChanged).toBe(false);
+		});
+	});
+
+	describe('setNodePinData', () => {
+		test('pins items on the node and wraps flat items in json', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{
+					type: 'setNodePinData',
+					nodeName: 'B',
+					items: [{ json: { id: 'fx-17' } }, { id: 'fx-18' }],
+				},
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({
+				B: [{ json: { id: 'fx-17' } }, { json: { id: 'fx-18' } }],
+			});
+			expect(result.pinDataChanged).toBe(true);
+		});
+
+		test('replaces the existing pin on the node and keeps pins on other nodes', () => {
+			const wf = {
+				...baseWorkflow(),
+				pinData: { A: [{ json: { a: 1 } }], B: [{ json: { old: true } }] },
+			};
+			const result = applyOperations(wf, [
+				{ type: 'setNodePinData', nodeName: 'B', items: [{ json: { new: true } }] },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({
+				A: [{ json: { a: 1 } }],
+				B: [{ json: { new: true } }],
+			});
+		});
+
+		test('keeps only the json part of an item and strips unsafe keys', () => {
+			const items = [
+				{ json: JSON.parse('{"ok":1,"__proto__":{"polluted":true}}'), binary: { data: {} } },
+			];
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'setNodePinData', nodeName: 'B', items },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({ B: [{ json: { ok: 1 } }] });
+		});
+
+		test('pins a node added earlier in the same batch', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'addNode', node: { name: 'C', type: 'n8n-nodes-base.set', typeVersion: 1 } },
+				{ type: 'setNodePinData', nodeName: 'C', items: [{ id: 1 }] },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({ C: [{ json: { id: 1 } }] });
+		});
+
+		test('rejects when the node does not exist', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'setNodePinData', nodeName: 'Nope', items: [{ id: 1 }] },
+			]);
+			expect(result.success).toBe(false);
+			if (result.success) return;
+			expect(result.error).toContain("node 'Nope' not found");
+		});
+
+		test('rejects a sticky note', () => {
+			const wf = baseWorkflow();
+			wf.nodes.push(makeNode({ id: 's', name: 'Note', type: 'n8n-nodes-base.stickyNote' }));
+			const result = applyOperations(wf, [
+				{ type: 'setNodePinData', nodeName: 'Note', items: [{ id: 1 }] },
+			]);
+			expect(result.success).toBe(false);
+		});
+
+		test('schema rejects an empty items array', () => {
+			const parsed = partialUpdateOperationSchema.safeParse({
+				type: 'setNodePinData',
+				nodeName: 'B',
+				items: [],
+			});
+			expect(parsed.success).toBe(false);
+		});
+
+		test('does not mutate the input pinData', () => {
+			const wf = { ...baseWorkflow(), pinData: { A: [{ json: { a: 1 } }] } };
+			applyOperations(wf, [{ type: 'setNodePinData', nodeName: 'A', items: [{ b: 2 }] }]);
+			expect(wf.pinData).toEqual({ A: [{ json: { a: 1 } }] });
+		});
+	});
+
+	describe('removeNodePinData', () => {
+		test('removes the pin from the node', () => {
+			const wf = {
+				...baseWorkflow(),
+				pinData: { A: [{ json: { a: 1 } }], B: [{ json: { b: 1 } }] },
+			};
+			const result = applyOperations(wf, [{ type: 'removeNodePinData', nodeName: 'B' }]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({ A: [{ json: { a: 1 } }] });
+			expect(result.pinDataChanged).toBe(true);
+		});
+
+		test('removes a pin stored under a name that no node has', () => {
+			const wf = { ...baseWorkflow(), pinData: { Gone: [{ json: { a: 1 } }] } };
+			const result = applyOperations(wf, [{ type: 'removeNodePinData', nodeName: 'Gone' }]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({});
+		});
+
+		test('is a no-op when the node has no pin', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'removeNodePinData', nodeName: 'B' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.pinDataChanged).toBe(false);
+		});
+
+		test('is a no-op when the batch already removed the node', () => {
+			const wf = { ...baseWorkflow(), pinData: { B: [{ json: { b: 1 } }] } };
+			const result = applyOperations(wf, [
+				{ type: 'removeNode', nodeName: 'B' },
+				{ type: 'removeNodePinData', nodeName: 'B' },
+			]);
+			expect(result.success).toBe(true);
+			if (!result.success) return;
+			expect(result.workflow.pinData).toEqual({});
+		});
+
+		test('rejects when neither a node nor a pin has the name', () => {
+			const result = applyOperations(baseWorkflow(), [
+				{ type: 'removeNodePinData', nodeName: 'Nope' },
 			]);
 			expect(result.success).toBe(false);
 		});
@@ -1930,6 +2114,30 @@ describe('applyOperations', () => {
 				nodeGroups: [{ id: 'g1', name: 'Group', nodeIds: ['a'] }],
 			} as never);
 			expect(slice.nodeGroups).toEqual([{ id: 'g1', name: 'Group', nodeIds: ['a'] }]);
+		});
+
+		test('carries pinData through from the workflow entity', () => {
+			const slice = toWorkflowSlice({
+				name: 'wf',
+				nodes: [],
+				connections: {},
+				pinData: { A: [{ json: { a: 1 } }] },
+			} as never);
+			expect(slice.pinData).toEqual({ A: [{ json: { a: 1 } }] });
+		});
+	});
+
+	describe('toStoredPinData', () => {
+		test('wraps flat items in json and keeps wrapped items', () => {
+			expect(toStoredPinData({ A: [{ id: 1 }, { json: { id: 2 } }] })).toEqual({
+				A: [{ json: { id: 1 } }, { json: { id: 2 } }],
+			});
+		});
+
+		test('skips unsafe node names', () => {
+			expect(toStoredPinData(JSON.parse('{"__proto__":[{"a":1}],"B":[{"b":1}]}'))).toEqual({
+				B: [{ json: { b: 1 } }],
+			});
 		});
 	});
 });

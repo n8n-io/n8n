@@ -52,6 +52,9 @@ export interface PlanHydratorDeps {
 	opaqueIds?: boolean;
 	// What a seed already holds. Vendors of one tenant share it.
 	seeded?: SeededEntities;
+	// True when a read of one entity shows only some of its fields (a metadata read with `fields`).
+	// A later read that shows more then seeds the entity again.
+	partialRead?: (args: Record<string, unknown>) => boolean;
 }
 
 interface Verify {
@@ -322,7 +325,8 @@ export class PlanHydrator implements Hydrator {
 		}
 		const trace: { sent?: unknown } = {};
 		// A read that is not a lookup of one entity (a list, a search, a query) shows fewer fields.
-		const shallow = verify !== undefined && !DETAIL_TOOL.test(tool);
+		const shallow =
+			verify !== undefined && (!DETAIL_TOOL.test(tool) || this.deps.partialRead?.(args) === true);
 		let problem = await this.apply(plan, ctx, verify, false, trace, shallow);
 		for (let repair = 0; problem !== undefined && repair < MAX_REPAIRS; repair++) {
 			Container.get(Logger).info(
