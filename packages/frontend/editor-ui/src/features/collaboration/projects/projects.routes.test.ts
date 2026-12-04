@@ -66,8 +66,13 @@ describe('weekly summary refresh', () => {
 	});
 
 	it('does not wait for the insights chunk', () => {
-		guardOf(VIEWS.WORKFLOWS)?.call(undefined, location, location, vi.fn());
+		const guard = guardOf(VIEWS.WORKFLOWS);
+		expect(guard).toBeDefined();
 
+		// A guard that returns a promise holds the navigation until the chunk loads.
+		const result: unknown = guard?.call(undefined, location, location, vi.fn());
+
+		expect(result).toBeUndefined();
 		expect(mocks.execute).not.toHaveBeenCalled();
 	});
 
