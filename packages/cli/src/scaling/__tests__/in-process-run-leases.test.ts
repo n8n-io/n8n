@@ -1,6 +1,7 @@
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { Publisher } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
+import { OperationalError } from '@n8n/errors';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
@@ -60,11 +61,30 @@ describe('InProcessRunLeases', () => {
 		expect(publisher.clear).toHaveBeenCalledWith('n8n:in-process-run:2');
 	});
 
-	it('does not fail the run when Redis rejects a write or a release', async () => {
+	it('fails to acquire when Redis rejects the write, and holds nothing to refresh', async () => {
 		publisher.set.mockRejectedValue(new Error('Redis down'));
+
+		await expect(leases.acquire('1')).rejects.toThrow(OperationalError);
+
+		publisher.set.mockClear();
+		await vi.advanceTimersByTimeAsync(LEASE_REFRESH_INTERVAL_MS);
+		expect(publisher.set).not.toHaveBeenCalled();
+	});
+
+	it('keeps the lease when Redis rejects a refresh, and tries again on the next one', async () => {
+		await leases.acquire('1');
+		publisher.set.mockClear();
+		publisher.set.mockRejectedValueOnce(new Error('Redis down'));
+
+		await vi.advanceTimersByTimeAsync(LEASE_REFRESH_INTERVAL_MS * 2);
+
+		expect(publisher.set).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not fail when Redis rejects a release', async () => {
+		await leases.acquire('1');
 		publisher.clear.mockRejectedValue(new Error('Redis down'));
 
-		await expect(leases.acquire('1')).resolves.toBeUndefined();
 		await expect(leases.release('1')).resolves.toBeUndefined();
 	});
 

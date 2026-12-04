@@ -578,7 +578,21 @@ export class WorkflowRunner {
 			if (existingExecution) {
 				executionId = await this.activeExecutions.addExistingRun(data, existingExecution);
 				// Only after the claim: before it, the lease can belong to the main that has the run.
-				await inProcessLease?.acquire(executionId);
+				try {
+					await inProcessLease?.acquire(executionId);
+				} catch (error) {
+					// Without a lease, queue recovery marks the run as crashed while it runs.
+					// Fail the claimed run instead, so it does not stay half-started.
+					await this.failExecution(
+						data,
+						executionId,
+						error,
+						'startFailed',
+						responsePromise,
+						existingExecution,
+					);
+					throw error;
+				}
 			} else {
 				let prepared: PreExecuteResult;
 				try {

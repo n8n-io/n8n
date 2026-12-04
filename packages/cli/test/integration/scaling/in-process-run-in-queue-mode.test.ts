@@ -327,4 +327,49 @@ describe('A run with in-process hooks in queue mode', () => {
 			}
 		});
 	});
+
+	describe('when Redis does not save the lease', () => {
+		const leaseWriteFails = () =>
+			vi.spyOn(publisher, 'set').mockRejectedValueOnce(new Error('Redis rejected the write'));
+
+		it('does not start a new run, and leaves no row for queue recovery', async () => {
+			leaseWriteFails();
+			const seen: string[] = [];
+
+			await expect(
+				workflowRunner.run(runData('manual', mockHttpNode([[{ json: { mocked: true } }]], seen))),
+			).rejects.toThrow('Failed to save the lease of an in-process run');
+
+			// The insert rolls back, so no row stays in `new` or `running` without a lease.
+			await expect(Container.get(ExecutionRepository).count()).resolves.toBe(0);
+			expect(seen).toEqual([]);
+			expect(activeExecutions.getActiveExecutions()).toEqual([]);
+			expect(redis.size).toBe(0);
+		});
+
+		it('fails a resumed run that it claimed, instead of leaving it running', async () => {
+			const waiting = await createExecution(
+				{ status: 'waiting', finished: false, stoppedAt: null, mode: 'manual' },
+				workflow,
+			);
+			leaseWriteFails();
+			const seen: string[] = [];
+
+			await expect(
+				workflowRunner.run(
+					runData('manual', mockHttpNode([[{ json: { mocked: true } }]], seen)),
+					undefined,
+					false,
+					{ executionId: waiting.id, expectedStatus: 'waiting' },
+				),
+			).rejects.toThrow('Failed to save the lease of an in-process run');
+
+			await expect(
+				Container.get(ExecutionRepository).findOneBy({ id: waiting.id }),
+			).resolves.toMatchObject({ status: 'error' });
+			expect(seen).toEqual([]);
+			expect(activeExecutions.has(waiting.id)).toBe(false);
+			expect(redis.size).toBe(0);
+		});
+	});
 });

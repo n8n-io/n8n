@@ -1590,6 +1590,51 @@ describe('run', () => {
 				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
 			});
 
+			it('does not start a new run when the lease is not saved', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const leaseError = new Error('lease not saved');
+				leases.acquire.mockRejectedValueOnce(leaseError);
+				const runMainProcess = vi.spyOn(runner, 'runMainProcess');
+
+				// The error leaves the insert callback, so the insert rolls back.
+				await expect(runner.run(data)).rejects.toBe(leaseError);
+
+				expect(runMainProcess).not.toHaveBeenCalled();
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('fails a claimed run instead of starting it when the lease is not saved', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const existingExecution = { executionId: '1', expectedStatus: 'waiting' as const };
+				const activeExecutions = Container.get(ActiveExecutions);
+				vi.spyOn(activeExecutions, 'addExistingRun').mockResolvedValueOnce('1');
+				const leaseError = new Error('lease not saved');
+				leases.acquire.mockRejectedValueOnce(leaseError);
+				const failExecution = vi
+					.spyOn(runner as unknown as { failExecution: () => Promise<void> }, 'failExecution')
+					.mockResolvedValueOnce();
+				const runMainProcess = vi.spyOn(runner, 'runMainProcess');
+				const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+				await expect(
+					runner.run(data, undefined, false, existingExecution, responsePromise),
+				).rejects.toBe(leaseError);
+
+				// The claim moved the row to `running`, so it must end here and not wait for recovery.
+				expect(failExecution).toHaveBeenCalledExactlyOnceWith(
+					data,
+					'1',
+					leaseError,
+					'startFailed',
+					responsePromise,
+					existingExecution,
+				);
+				expect(runMainProcess).not.toHaveBeenCalled();
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
 			it('takes no lease when the run is blocked before its row exists', async () => {
 				const { data } = arrangeRunDeps();
 				data.configureAdditionalData = vi.fn();

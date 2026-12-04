@@ -4,6 +4,7 @@ import { GlobalConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
+import { OperationalError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { InstanceSettings } from 'n8n-core';
 
@@ -35,11 +36,23 @@ export class InProcessRunLeases {
 		this.logger = this.logger.scoped('scaling');
 	}
 
-	/** Take a lease for a run in this process. A Redis failure only logs, so the run still starts. */
+	/**
+	 * Take a lease for a run in this process.
+	 *
+	 * @throws OperationalError when Redis does not save the lease. Without it, queue recovery
+	 * marks the live run as crashed, so the caller must not start the run.
+	 */
 	async acquire(executionId: string) {
+		try {
+			await this.write(executionId);
+		} catch (error) {
+			throw new OperationalError('Failed to save the lease of an in-process run', {
+				cause: error,
+				extra: { executionId },
+			});
+		}
 		this.held.add(executionId);
 		this.startRefreshing();
-		await this.write(executionId);
 	}
 
 	/** Give back the lease of a run that has ended. */
@@ -79,24 +92,29 @@ export class InProcessRunLeases {
 
 		this.refreshTimer = setInterval(() => {
 			// `SET` and not `EXPIRE`, so a refresh also restores a lease that Redis lost.
-			void Promise.all([...this.held].map(async (executionId) => await this.write(executionId)));
+			void Promise.all([...this.held].map(async (executionId) => await this.refresh(executionId)));
 		}, LEASE_REFRESH_INTERVAL_MS);
 		this.refreshTimer.unref();
 	}
 
-	private async write(executionId: string) {
+	/** A failed refresh only logs: the next refresh can still save the lease before it expires. */
+	private async refresh(executionId: string) {
 		try {
-			await this.publisher.set(
-				this.toKey(executionId),
-				this.instanceSettings.hostId,
-				LEASE_TTL_SECONDS,
-			);
+			await this.write(executionId);
 		} catch (error) {
-			this.logger.warn('Failed to write the lease of an in-process run', {
+			this.logger.warn('Failed to refresh the lease of an in-process run', {
 				executionId,
 				error: ensureError(error).message,
 			});
 		}
+	}
+
+	private async write(executionId: string) {
+		await this.publisher.set(
+			this.toKey(executionId),
+			this.instanceSettings.hostId,
+			LEASE_TTL_SECONDS,
+		);
 	}
 
 	private toKey(executionId: string) {
