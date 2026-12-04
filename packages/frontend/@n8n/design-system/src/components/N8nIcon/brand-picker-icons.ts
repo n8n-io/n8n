@@ -5,7 +5,10 @@ import { BRAND_ICON_FILLED_SUFFIX, BRAND_ICON_PREFIX } from './brandIcons';
 /**
  * The 16px n8n brand icons, for the icon picker. Each one has a filled name; an icon without
  * a solid version draws its outline for that name too. `N8nIcon` loads this module on the
- * first `brand:` icon, so it stays out of the main bundle. See `brandIcons.ts` for the names.
+ * first `brand:` icon. See `brandIcons.ts` for the names.
+ *
+ * The outline SVGs are in the main bundle already, because `icons.ts` draws many Lucide names
+ * with them (see `brand-icons.ts`). The lazy chunk adds only the solid SVGs and this name map.
  */
 
 const outlineIcons = import.meta.glob<Component>('./custom/brand/*--outline-16.svg', {

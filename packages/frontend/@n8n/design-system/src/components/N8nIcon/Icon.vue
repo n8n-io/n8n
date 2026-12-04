@@ -127,12 +127,18 @@ const fallbackBody = ref<string | null>(null);
 let fallbackRequestId = 0;
 
 watch(
-	() => [displayedIcon.value, resolvedComponent.value] as const,
-	async ([iconName, resolvedIcon]) => {
+	() => [displayedIcon.value, resolvedComponent.value, brandIconSetRef.value] as const,
+	async ([iconName, resolvedIcon, brandIcons]) => {
 		const requestId = ++fallbackRequestId;
-		// A brand icon draws once its lazy set loads; it is never a Lucide icon.
-		if (resolvedIcon || isBrandIcon(iconName)) {
+		if (resolvedIcon) {
 			fallbackBody.value = null;
+			return;
+		}
+		// A brand icon draws once its lazy set loads; it is never a Lucide icon.
+		if (isBrandIcon(iconName)) {
+			fallbackBody.value = null;
+			// The set has loaded without this name, for example a removed icon: draw the fallback.
+			if (brandIcons && iconName === props.icon) missingIcon.value = iconName;
 			return;
 		}
 

@@ -801,16 +801,32 @@ describe('IconPicker', () => {
 
 		it('lists an icon that draws an n8n icon only in the n8n section', async () => {
 			// "star" draws the n8n star, so it stays out of the Lucide sections.
+			brandIcons.names = ['brand:home', 'brand:inbox', 'brand:star'];
 			brandIcons.set = { 'brand:star': updatedIconSet.star };
 			const { getByTestId, findAllByTestId } = renderPicker();
 
 			await fireEvent.click(getByTestId('icon-picker-button'));
-			const labels = (await findAllByTestId('icon-picker-icon')).map((icon) =>
-				icon.getAttribute('aria-label'),
-			);
+			const icons = await findAllByTestId('icon-picker-icon');
+			const stars = icons.filter((icon) => icon.getAttribute('aria-label') === 'Star');
 
-			expect(labels).toContain('Heart');
-			expect(labels).not.toContain('Star');
+			expect(icons.map((icon) => icon.getAttribute('aria-label'))).toContain('Heart');
+			expect(stars).toHaveLength(1);
+			expect(stars[0]).toBe(icons[2]);
+		});
+
+		it('finds an n8n icon by the search words of the icon that draws it', async () => {
+			brandIcons.names = ['brand:home', 'brand:inbox', 'brand:star'];
+			brandIcons.set = { 'brand:star': updatedIconSet.star };
+			const { getByTestId, getByPlaceholderText, findAllByTestId } = renderPicker();
+
+			await fireEvent.click(getByTestId('icon-picker-button'));
+			await findAllByTestId('icon-picker-icon');
+			await fireEvent.update(getByPlaceholderText('Search...'), 'favorite');
+
+			await waitFor(async () => {
+				const icons = await findAllByTestId('icon-picker-icon');
+				expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual(['Star']);
+			});
 		});
 
 		it('saves the outline version of an n8n icon', async () => {

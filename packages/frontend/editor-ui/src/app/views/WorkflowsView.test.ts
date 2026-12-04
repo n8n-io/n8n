@@ -21,7 +21,7 @@ import WorkflowsView from '@/app/views/WorkflowsView.vue';
 import { STORES } from '@n8n/stores';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
-import { waitFor, within } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import { createRouter, createWebHistory } from 'vue-router';
 import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/readyToRun.store';
 import { useEmptyStateDetection } from '@/features/workflows/readyToRun/composables/useEmptyStateDetection';
@@ -1314,10 +1314,14 @@ describe('project MCP access action', () => {
 	});
 
 	it('leaves the MCP access action to the breadcrumbs inside a folder', async () => {
+		settingsStore.isFoldersFeatureEnabled = true;
+		foldersStore.breadcrumbsCache = { '2': { id: '2', name: 'Folder 2' } };
 		await router.push('/1/folders/2');
-		const { queryByTestId } = renderComponent({ pinia });
+		const { getByTestId, queryByTestId } = renderComponent({ pinia });
 		await waitAllPromises();
 
 		expect(queryByTestId('project-header-actions')).not.toBeInTheDocument();
+		await userEvent.click(getByTestId('folder-breadcrumbs-actions'));
+		expect(await screen.findByTestId('action-manageMcpAccess')).toBeInTheDocument();
 	});
 });

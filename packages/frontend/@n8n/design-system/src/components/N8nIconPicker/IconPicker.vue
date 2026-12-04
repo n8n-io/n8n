@@ -6,7 +6,7 @@ import { useI18n } from '../../composables/useI18n';
 import { useScrollEdges } from '../../composables/useScrollEdges';
 import N8nButton from '../N8nButton';
 import N8nIcon from '../N8nIcon';
-import { BRAND_ICON_PREFIX, isBrandIcon } from '../N8nIcon/brandIcons';
+import { BRAND_ICON_PREFIX, isBrandIcon, withBrandIconStyle } from '../N8nIcon/brandIcons';
 import { deprecatedIconSet, updatedIconSet, type IconName } from '../N8nIcon/icons';
 import N8nIconButton from '../N8nIconButton';
 import N8nInput from '../N8nInput';
@@ -95,8 +95,8 @@ const model = defineModel<IconOrEmoji>();
 const lucideData = ref<Record<string, LucideIconMeta> | null>(null);
 /** The n8n brand icons, in their outline form */
 const brandIconNames = ref<string[]>([]);
-/** The components of the n8n icons, to tell which other icons draw the same artwork */
-const brandIconComponents = ref<Set<Component>>(new Set());
+/** The n8n icon that each n8n artwork belongs to, to tell which other icons draw the same artwork */
+const brandIconByComponent = ref<Map<Component, string>>(new Map());
 const rawEmojiSections = ref<EmojiSection[]>([]);
 const iconsLoaded = ref(false);
 const iconsLoading = ref(false);
@@ -130,10 +130,15 @@ const availableLucideData = computed<Record<string, LucideIconMeta> | null>(() =
  * artwork, so the other sections leave these names out.
  */
 function drawsBrandIcon(name: string): boolean {
+	return brandIconFor(name) !== undefined;
+}
+
+/** The n8n icon that an icon name draws, if any */
+function brandIconFor(name: string): string | undefined {
 	const component =
 		updatedIconSet[name as keyof typeof updatedIconSet] ??
 		deprecatedIconSet[name as keyof typeof deprecatedIconSet];
-	return component !== undefined && brandIconComponents.value.has(component);
+	return component === undefined ? undefined : brandIconByComponent.value.get(component);
 }
 
 /** Use the selected value type before the configured default tab. */
@@ -154,7 +159,14 @@ async function loadIconData() {
 		]);
 		lucideData.value = module.lucideIcons;
 		brandIconNames.value = brandModule.brandIconNames;
-		brandIconComponents.value = new Set(Object.values(brandModule.brandIconSet));
+		const byComponent = new Map<Component, string>();
+		for (const name of brandModule.brandIconNames) {
+			const outline = brandModule.brandIconSet[name];
+			const filled = brandModule.brandIconSet[withBrandIconStyle(name, 'filled')];
+			if (outline) byComponent.set(outline, name);
+			if (filled && !byComponent.has(filled)) byComponent.set(filled, name);
+		}
+		brandIconByComponent.value = byComponent;
 		iconsLoaded.value = true;
 	} finally {
 		iconsLoading.value = false;
@@ -207,11 +219,32 @@ const { filteredIcons, filteredIconSections, filteredEmojiSections } = useIconPi
 );
 
 const isSearching = computed(() => searchQuery.value.trim().length > 0);
+/**
+ * The search words of the icons that draw an n8n icon, by n8n icon. These icons are left out
+ * of the other sections, so a search for "mail" still finds the n8n envelope.
+ */
+const brandIconExtraKeywords = computed(() => {
+	const keywords = new Map<string, string[]>();
+	for (const [name, meta] of Object.entries(lucideData.value ?? {})) {
+		if (ICON_PICKER_BLOCKLIST.has(name)) continue;
+		const brandName = brandIconFor(name);
+		if (!brandName) continue;
+		keywords.set(brandName, [...(keywords.get(brandName) ?? []), name, ...meta.keywords]);
+	}
+	return keywords;
+});
+
 /** The n8n icons as search and section entries */
 const brandIconEntries = computed<Array<[string, LucideIconMeta]>>(() =>
 	brandIconNames.value.map((name) => [
 		name,
-		{ keywords: name.slice(BRAND_ICON_PREFIX.length).split('-'), categories: [] },
+		{
+			keywords: [
+				...name.slice(BRAND_ICON_PREFIX.length).split('-'),
+				...(brandIconExtraKeywords.value.get(name) ?? []),
+			],
+			categories: [],
+		},
 	]),
 );
 
