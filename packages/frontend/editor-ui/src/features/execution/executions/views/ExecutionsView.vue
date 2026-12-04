@@ -17,6 +17,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import PageViewLayout from '@/app/components/layouts/PageViewLayout.vue';
 import ResourcesListEmptyState from '@/app/components/layouts/ResourcesListEmptyState.vue';
+import ResourceListSkeleton from '@/app/components/layouts/ResourceListSkeleton.vue';
 import { useWorkflowsEmptyState } from '@/features/workflows/composables/useWorkflowsEmptyState';
 import { VIEWS } from '@/app/constants';
 
@@ -153,7 +154,13 @@ async function onExecutionStop() {
 				/>
 			</ProjectHeader>
 		</template>
-		<div v-if="resolvingWorkflowsEmptiness" data-test-id="executions-loading-state" />
+		<div
+			v-if="resolvingWorkflowsEmptiness"
+			:class="$style.loading"
+			data-test-id="executions-loading-state"
+		>
+			<ResourceListSkeleton :header="false" />
+		</div>
 		<div v-else>
 			<ResourcesListEmptyState
 				resource-key="executions"
@@ -185,3 +192,20 @@ async function onExecutionStop() {
 		</ProjectHeader>
 	</GlobalExecutionsList>
 </template>
+
+<style lang="scss" module>
+.loading {
+	// Reach out like the resource lists, so the skeleton rows line up with the page title.
+	--executions--inset: calc(var(--spacing--4xs) + var(--border-width, 1px) + var(--spacing--sm));
+	margin-inline: calc(-1 * var(--executions--inset));
+	// Show the skeleton only when the check takes longer than 300ms, like the resource lists.
+	visibility: hidden;
+	animation: 0.01s linear 0.3s forwards show-loading;
+}
+
+@keyframes show-loading {
+	to {
+		visibility: visible;
+	}
+}
+</style>

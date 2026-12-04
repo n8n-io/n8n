@@ -12,6 +12,12 @@ vi.mock('./node-icons', async () => {
 	return { nodeIconSet: { 'node:ftp': { render: () => h('svg', { 'data-node-icon': 'ftp' }) } } };
 });
 
+// A small stand-in for the n8n icon set: the real one has hundreds of SVGs and loads slowly in CI.
+vi.mock('./brand-picker-icons', () => ({
+	brandIconNames: ['brand:home'],
+	brandIconSet: { 'brand:home': { render: () => h('svg', { 'data-brand-icon': 'home' }) } },
+}));
+
 const loaderStub = vi.fn(async (iconName: string) =>
 	iconName === 'app-window-mac' ? '<path d="M1 1h22v22H1z" />' : null,
 );
@@ -128,7 +134,7 @@ describe('Icon', () => {
 		const wrapper = render(Icon, { props: { icon: 'brand:home' }, ...renderOptions });
 
 		await waitFor(() =>
-			expect(wrapper.container.querySelector('svg[data-icon="brand:home"]')).toBeTruthy(),
+			expect(wrapper.container.querySelector('[data-brand-icon="home"]')).toBeTruthy(),
 		);
 		expect(loaderStub).not.toHaveBeenCalled();
 	});

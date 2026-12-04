@@ -138,7 +138,10 @@ function brandIconFor(name: string): string | undefined {
 	const component =
 		updatedIconSet[name as keyof typeof updatedIconSet] ??
 		deprecatedIconSet[name as keyof typeof deprecatedIconSet];
-	return component === undefined ? undefined : brandIconByComponent.value.get(component);
+	// Some names map to another icon name, not a component; those draw no n8n artwork.
+	return typeof component === 'object' || typeof component === 'function'
+		? brandIconByComponent.value.get(component)
+		: undefined;
 }
 
 /** Use the selected value type before the configured default tab. */

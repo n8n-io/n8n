@@ -72,6 +72,7 @@ describe('ExecutionsView', () => {
 		const { getByTestId, queryByTestId } = renderComponent();
 
 		expect(getByTestId('executions-loading-state')).toBeInTheDocument();
+		expect(getByTestId('resources-list-skeleton')).toBeInTheDocument();
 		expect(queryByTestId('global-executions-list-stub')).not.toBeInTheDocument();
 
 		await waitAllPromises();
