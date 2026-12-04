@@ -92,6 +92,17 @@ describe('Knowledge collection repositories', () => {
 		return id;
 	}
 
+	async function insertPrivate(
+		params: Parameters<KnowledgeCollectionRepository['insertPrivateIfMissing']>[0],
+	): Promise<KnowledgeCollection> {
+		const result = await collectionRepo.insertPrivateIfMissing(params, {});
+		if (result.status !== 'ok') {
+			throw new Error(`Expected the private collection to be inserted, got ${result.status}`);
+		}
+
+		return result.collection;
+	}
+
 	function privateCollectionParams(agent: ProjectAgent, personalProjectId: string) {
 		return {
 			agentId: agent.id,
@@ -237,7 +248,7 @@ describe('Knowledge collection repositories', () => {
 				const personalProjectId = await personalProjectIdOf(agent);
 				const params = privateCollectionParams(agent, personalProjectId);
 
-				const collection = await collectionRepo.insertPrivateIfMissing(params, {});
+				const collection = await insertPrivate(params);
 
 				expect(collection).toMatchObject({
 					...params,
@@ -246,38 +257,33 @@ describe('Knowledge collection repositories', () => {
 					isGlobal: false,
 					createdById: null,
 				});
-				expect(collection?.createdAt).toBeInstanceOf(Date);
+				expect(collection.createdAt).toBeInstanceOf(Date);
 				await expect(collectionRepo.findPrivateByAgentId(agent.id, {})).resolves.toMatchObject({
-					id: collection?.id,
+					id: collection.id,
 				});
-				await expect(shareTable.findBy({ knowledgeCollectionId: collection!.id })).resolves.toEqual(
-					[
-						expect.objectContaining({
-							projectId: personalProjectId,
-							role: 'knowledgeCollection:owner',
-						}),
-					],
-				);
+				await expect(shareTable.findBy({ knowledgeCollectionId: collection.id })).resolves.toEqual([
+					expect.objectContaining({
+						projectId: personalProjectId,
+						role: 'knowledgeCollection:owner',
+					}),
+				]);
 				// Hidden from the project routes, which serve shared collections.
 				await expect(
-					collectionRepo.findByIdAndProjectId(collection!.id, personalProjectId, {}),
+					collectionRepo.findByIdAndProjectId(collection.id, personalProjectId, {}),
 				).resolves.toBeNull();
 			});
 
 			it('returns the existing private collection on a second insert', async () => {
 				const agent = await createAgent({ projectId });
 				const params = privateCollectionParams(agent, await personalProjectIdOf(agent));
-				const first = await collectionRepo.insertPrivateIfMissing(params, {});
+				const first = await insertPrivate(params);
 
-				const second = await collectionRepo.insertPrivateIfMissing(
-					{ ...params, slug: 'another_slug' },
-					{},
-				);
+				const second = await insertPrivate({ ...params, slug: 'another_slug' });
 
-				expect(second?.id).toBe(first?.id);
-				expect(second?.slug).toBe(params.slug);
+				expect(second.id).toBe(first.id);
+				expect(second.slug).toBe(params.slug);
 				expect(await collectionTable.countBy({ agentId: agent.id })).toBe(1);
-				expect(await shareTable.countBy({ knowledgeCollectionId: first!.id })).toBe(1);
+				expect(await shareTable.countBy({ knowledgeCollectionId: first.id })).toBe(1);
 			});
 
 			it('keeps one private collection when two first inserts run at the same time', async () => {
@@ -285,25 +291,47 @@ describe('Knowledge collection repositories', () => {
 				const params = privateCollectionParams(agent, await personalProjectIdOf(agent));
 
 				const [first, second] = await Promise.all([
-					collectionRepo.insertPrivateIfMissing(params, {}),
-					collectionRepo.insertPrivateIfMissing({ ...params, slug: 'second_slug' }, {}),
+					insertPrivate(params),
+					insertPrivate({ ...params, slug: 'second_slug' }),
 				]);
 
-				expect(first?.id).toBeDefined();
-				expect(second?.id).toBe(first?.id);
+				expect(first.id).toBeDefined();
+				expect(second.id).toBe(first.id);
 				expect(await collectionTable.countBy({ agentId: agent.id })).toBe(1);
-				expect(await shareTable.countBy({ knowledgeCollectionId: first!.id })).toBe(1);
+				expect(await shareTable.countBy({ knowledgeCollectionId: first.id })).toBe(1);
 			});
 
-			it('returns null and inserts nothing when another collection has the slug', async () => {
+			it('reports a taken slug and inserts nothing', async () => {
 				const agent = await createAgent({ projectId });
 				const params = privateCollectionParams(agent, await personalProjectIdOf(agent));
 				await createCollection({ slug: params.slug });
 
-				await expect(collectionRepo.insertPrivateIfMissing(params, {})).resolves.toBeNull();
+				await expect(collectionRepo.insertPrivateIfMissing(params, {})).resolves.toEqual({
+					status: 'slug_taken',
+				});
 
 				expect(await collectionTable.countBy({ agentId: agent.id })).toBe(0);
 				await expect(collectionRepo.findPrivateByAgentId(agent.id, {})).resolves.toBeNull();
+			});
+
+			it('reports a taken name over a taken slug, because a new slug does not free the name', async () => {
+				const agent = await createAgent({ projectId });
+				const personalProjectId = await personalProjectIdOf(agent);
+				const params = privateCollectionParams(agent, personalProjectId);
+				await createCollection({ name: params.name, projectId: personalProjectId });
+
+				await expect(collectionRepo.insertPrivateIfMissing(params, {})).resolves.toEqual({
+					status: 'name_taken',
+				});
+				await expect(
+					collectionRepo.insertPrivateIfMissing({ ...params, slug: 'another_slug' }, {}),
+				).resolves.toEqual({ status: 'name_taken' });
+				await createCollection({ slug: params.slug });
+				await expect(collectionRepo.insertPrivateIfMissing(params, {})).resolves.toEqual({
+					status: 'name_taken',
+				});
+
+				expect(await collectionTable.countBy({ agentId: agent.id })).toBe(0);
 			});
 
 			it('locks and deletes the private collection of the agent only', async () => {
