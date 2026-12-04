@@ -725,6 +725,37 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 
 			expect(deny).toHaveBeenCalledTimes(1);
 		});
+
+		it('matches a denied tool that a sub-agent calls by the name in its approval request', async () => {
+			const approve = vi.fn();
+			const deny = vi.fn().mockResolvedValue(makeGenerateResult());
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(
+					makeGenerateResult({
+						pendingSuspend: [
+							{
+								runId: 'run-1',
+								toolCallId: 'tc-1',
+								toolName: 'delegate_to_mailer',
+								input: { task: 'send the summary' },
+								suspendPayload: { type: 'approval', toolName: 'send_email', args: {} },
+							},
+						],
+					}),
+				),
+				approve,
+				deny,
+				close: vi.fn(),
+			});
+
+			await buildService().executeWithLlmMock('agent-1', user, {
+				...request,
+				approvals: { deny: ['send_email'] },
+			});
+
+			expect(deny).toHaveBeenCalledTimes(1);
+			expect(approve).not.toHaveBeenCalled();
+		});
 	});
 
 	it('flags only the deferred tool that suspended, not every call_tool', async () => {

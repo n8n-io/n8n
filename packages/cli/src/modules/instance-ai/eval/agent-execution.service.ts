@@ -1,3 +1,4 @@
+import { isRecord } from '@n8n/utils/is-record';
 import {
 	sanitizeToolName as sanitizeMcpToolName,
 	raceWithAbort,
@@ -56,6 +57,19 @@ function effectiveToolName(toolName: string, input: unknown): string {
 	if (toolName !== TOOL_CATALOG_CALL_TOOL_NAME) return toolName;
 	if (typeof input !== 'object' || input === null || !('tool' in input)) return toolName;
 	return typeof input.tool === 'string' ? input.tool : toolName;
+}
+
+/**
+ * The tool an approval request is for. A sub-agent's request reaches the parent
+ * as a suspension of the delegate tool, so the real tool is the one the request
+ * names. Otherwise the suspended call's own tool.
+ */
+function approvalToolName(pending: { toolName: string; input: unknown; suspendPayload?: unknown }) {
+	const payload = pending.suspendPayload;
+	if (isRecord(payload) && payload.type === 'approval' && typeof payload.toolName === 'string') {
+		return payload.toolName;
+	}
+	return effectiveToolName(pending.toolName, pending.input);
 }
 
 /** Whether the approval policy refuses a call of `tool`. Omitted: approve all. */
@@ -982,7 +996,7 @@ export class EvalAgentExecutionService {
 		while (decisions < MAX_AUTO_APPROVALS) {
 			const pending = result.pendingSuspend?.[0];
 			if (!pending) break;
-			const tool = effectiveToolName(pending.toolName, pending.input);
+			const tool = approvalToolName(pending);
 			const deny = deniesApproval(approvals, tool);
 			(deny ? deniedToolNames : autoApprovedToolNames).add(tool);
 			decisions++;
