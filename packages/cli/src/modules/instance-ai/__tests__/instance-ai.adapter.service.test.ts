@@ -1978,7 +1978,7 @@ vi.mock('@/permissions.ee/check-access', () => ({
 }));
 
 vi.mock('@n8n/backend-module-mcp-servers', () => ({
-	CustomMcpServersFlagGate: class {},
+	CustomMcpServersGate: class {},
 	McpServersService: class {},
 	McpServerToolsService: class {},
 }));
@@ -2066,7 +2066,7 @@ import {
 } from '@n8n/backend-module-apps';
 
 import {
-	CustomMcpServersFlagGate,
+	CustomMcpServersGate,
 	McpServersService,
 	McpServerToolsService,
 } from '@n8n/backend-module-mcp-servers';
@@ -10796,7 +10796,7 @@ describe('createContext: customMcpServerService', () => {
 			}
 			if (token === McpServersService) return servers;
 			if (token === McpServerToolsService) return tools;
-			if (token === CustomMcpServersFlagGate) return { assertEnabled: async () => {} };
+			if (token === CustomMcpServersGate) return { assertEnabled: async () => {} };
 			return get(token);
 		}) as typeof get);
 		return { servers, tools };

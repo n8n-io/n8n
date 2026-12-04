@@ -254,3 +254,30 @@ export function evaluateComposedType(
 		optInAvailable: false,
 	};
 }
+
+/**
+ * True when the instance denies the type and the first project rule that matches it is an
+ * `allow`: that rule cannot apply to this type. `evaluateComposedType` stops at the instance
+ * denial, so it never reports the project rule.
+ */
+export function isProjectAllowBlocked(
+	instance: ScopePolicy,
+	project: ScopePolicy,
+	type: PolicedType,
+	resolvePackage: PackageResolver = nodeTypePackageResolver,
+): boolean {
+	if (
+		evaluateType(instance.attachments, instance.defaultAction, type, resolvePackage).action !==
+		'deny'
+	) {
+		return false;
+	}
+
+	const projectVerdict = evaluateType(
+		project.attachments,
+		project.defaultAction,
+		type,
+		resolvePackage,
+	);
+	return projectVerdict.action === 'allow' && projectVerdict.matchedRuleId !== null;
+}

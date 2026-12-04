@@ -29,6 +29,8 @@ export type TypeAccessTableRow = TypeAccessRow & {
 	usage?: TypeUsage | null;
 	/** Who decides the access. Rows that show the Set by column carry it. */
 	setBy?: TypeAccessSetBy;
+	/** A locked row that a project `allow` rule cannot open. */
+	blockedAllow?: boolean;
 };
 
 /** The filters by who sets the access. A row that the instance sets and allows has none. */
@@ -454,6 +456,13 @@ function selectAll() {
 const canRestrict = computed(() => selectedRows.value.some((row) => row.access !== 'deny'));
 const canAllow = computed(() => selectedRows.value.some((row) => row.access !== 'allow'));
 
+const lockedTooltip = (row: TypeAccessTableRow) =>
+	i18n.baseText(
+		row.blockedAllow
+			? 'typeAvailabilityPolicies.policyAccess.table.lockedTooltip.blockedAllow'
+			: 'typeAvailabilityPolicies.policyAccess.table.lockedTooltip',
+	);
+
 const selectRowLabel = (row: TypeAccessTableRow) =>
 	i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.selectRow', {
 		interpolate: { name: row.displayName },
@@ -513,7 +522,8 @@ function onRowClick(_event: MouseEvent, { item }: { item: TypeAccessTableRow }) 
 }
 
 async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
-	if (access === row.access) return;
+	// A restriction that waits for its review still shows the old access, and this pick replaces it.
+	if (access === row.access && !row.checking) return;
 	emit('change', row.name, access, row.displayName);
 	await nextTick();
 	// The menu returns the focus to its trigger, which a row that left the filter took with it.
@@ -708,7 +718,7 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 				<!-- Focusable, so that a keyboard user can read why the row is locked. -->
 				<N8nTooltip v-else as-child :disabled="item.setBy !== 'lockedByInstance'">
 					<template #content>
-						{{ i18n.baseText('typeAvailabilityPolicies.policyAccess.table.lockedTooltip') }}
+						{{ lockedTooltip(item) }}
 					</template>
 					<div
 						:class="$style.readOnly"
