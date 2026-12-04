@@ -870,6 +870,12 @@ async function startExecution(
 			additionalData.rootExecutionMode ?? options.executionMode;
 		// Propagate the eval run id so sub-workflows of an eval run expose `$evaluation.runId`
 		additionalDataIntegrated.evaluationRunId = additionalData.evaluationRunId;
+		// A sub-workflow of a guarded run stays guarded. An eval run that sets a guard also
+		// sets the LLM mock that answers the hosts the guard refuses, so the two go together.
+		if (additionalData.nodeRequestGuard) {
+			additionalDataIntegrated.nodeRequestGuard = additionalData.nodeRequestGuard;
+			additionalDataIntegrated.evalLlmMockHandler = additionalData.evalLlmMockHandler;
+		}
 		if (additionalData.httpResponse) {
 			additionalDataIntegrated.httpResponse = additionalData.httpResponse;
 		}
