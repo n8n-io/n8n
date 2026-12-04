@@ -210,7 +210,15 @@ export class McpServerAgentTasks {
 		if (!parsed) throw new TaskNotFoundError();
 		await this.view(server, caller, taskId);
 		await this.agents.stopSession(server.projectId, caller, parsed.sessionId);
-		await this.view(server, caller, taskId);
+		await this.finishLogRow(
+			server.id,
+			taskId,
+			parsed,
+			{ status: 'cancelled' },
+			{
+				endedAt: Date.now(),
+			},
+		);
 	}
 
 	private async finishLogRow(

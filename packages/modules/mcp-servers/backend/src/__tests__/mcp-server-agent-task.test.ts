@@ -189,7 +189,7 @@ describe('toTaskState', () => {
 		expect(request?.params.message).toContain(
 			'Invoice specialist (session "Invoice 4411") wants to run "Send refund".',
 		);
-		expect(request?.params.message).toContain('\nInvoice: 4411\nAmount: 120\n');
+		expect(request?.params.message).toContain('\nInvoice: 4411 · Amount: 120');
 		expect(request?.params.requestedSchema).toEqual({
 			type: 'object',
 			properties: {
@@ -202,7 +202,7 @@ describe('toTaskState', () => {
 		});
 	});
 
-	it('shows the approval description and each input value on its own lines', () => {
+	it('puts the approval description on the first line and the inputs on the second line', () => {
 		const body = `Hello Jana,\n${'The export works again. '.repeat(100)}`;
 		const state = toTaskState(
 			snapshot({
@@ -227,15 +227,22 @@ describe('toTaskState', () => {
 			}),
 			context(),
 		);
-		const message = state.inputRequests?.['call-mail']?.params.message ?? '';
-		expect(message).toContain('wants to run "Send customer update".');
-		expect(message).toContain('\n\nSend the update about the export failures to Acme Corp.\n');
-		expect(message).toContain(
-			'\nTo email: jana@acme.example\nSubject: Export failures\nBody:\nHello Jana,\n',
+		const [first, second, ...rest] = (
+			state.inputRequests?.['call-mail']?.params.message ?? ''
+		).split('\n');
+		expect(first).toBe(
+			'Invoice specialist (session "Invoice 4411") wants to run "Send customer update": Send the update about the export failures to Acme Corp.',
 		);
-		expect(message).toContain(`${body.slice(0, 1_497)}...`);
-		expect(message).not.toContain('hidden');
-		expect(message).not.toContain('Cc');
+		expect(second).toMatch(
+			/^To email: jana@acme\.example · Subject: Export failures · Body: Hello Jana, The export works again\./,
+		);
+		expect(second).toHaveLength(
+			'To email: jana@acme.example · Subject: Export failures · Body: '.length + 1_500,
+		);
+		expect(second.endsWith('...')).toBe(true);
+		expect(rest).toEqual([]);
+		expect(second).not.toContain('hidden');
+		expect(second).not.toContain('Cc');
 	});
 
 	it('does not ask again for an approval that was answered but not yet resumed', () => {

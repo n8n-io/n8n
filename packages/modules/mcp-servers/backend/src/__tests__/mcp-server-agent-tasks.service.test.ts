@@ -101,6 +101,23 @@ describe('McpServerAgentTasks', () => {
 		);
 	});
 
+	it('finishes the log row as stopped when the client cancels the task', async () => {
+		const { tasks, agents, toolCalls } = setup();
+		agents.readTurn.mockResolvedValue(
+			snapshot({ executions: [execution({ status: 'running', updatedAt: Date.now() })] }),
+		);
+
+		await tasks.cancel(SERVER, CALLER, TASK_ID);
+
+		expect(agents.stopSession).toHaveBeenCalledWith('project-1', CALLER, SESSION);
+		expect(toolCalls.finishUnfinishedAgentCall).toHaveBeenCalledWith(
+			'server-1',
+			SESSION,
+			expect.anything(),
+			expect.objectContaining({ status: 'error', errorMessage: 'The session was stopped.' }),
+		);
+	});
+
 	it('leaves the log row open while the task works', async () => {
 		const { tasks, agents, toolCalls } = setup();
 		agents.readTurn.mockResolvedValue(

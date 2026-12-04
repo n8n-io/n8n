@@ -245,18 +245,19 @@ function shortenValue(text: string): string {
 		: text;
 }
 
-function approvalInputLines(args: unknown): string[] {
-	if (args === undefined || args === null) return [];
+function approvalInputText(args: unknown): string {
+	if (args === undefined || args === null) return '';
 	const source = isRecord(args) && isRecord(args.input) ? args.input : args;
 	if (!isRecord(source)) {
-		return [shortenValue(typeof source === 'string' ? source : JSON.stringify(source))];
+		return shortenValue(typeof source === 'string' ? source : JSON.stringify(source));
 	}
-	return Object.entries(source).flatMap(([key, value]) => {
-		if (key.startsWith('__') || value === undefined || value === null || value === '') return [];
-		const text = shortenValue(typeof value === 'string' ? value : JSON.stringify(value));
-		const label = humanizeToolName(key);
-		return text.includes('\n') ? [`${label}:`, text] : [`${label}: ${text}`];
-	});
+	return Object.entries(source)
+		.flatMap(([key, value]) => {
+			if (key.startsWith('__') || value === undefined || value === null || value === '') return [];
+			const text = typeof value === 'string' ? value : JSON.stringify(value);
+			return [`${humanizeToolName(key)}: ${shortenValue(text.replace(/\s+/g, ' ').trim())}`];
+		})
+		.join(' · ');
 }
 
 export function approvalRequest(
@@ -266,17 +267,14 @@ export function approvalRequest(
 	const session = snapshot.sessionTitle ? ` (session "${snapshot.sessionTitle}")` : '';
 	const tool = approval.displayName?.trim() || humanizeToolName(approval.toolName);
 	const description = approval.description?.trim();
-	const input = approvalInputLines(approval.args);
+	const input = approvalInputText(approval.args);
 	return {
 		method: 'elicitation/create',
 		params: {
 			mode: 'form',
 			message: [
-				`${snapshot.agentName}${session} wants to run "${tool}".`,
-				...(description ? ['', description] : []),
-				...(input.length > 0 ? ['', ...input] : []),
-				'',
-				'Accept to approve, or Decline.',
+				`${snapshot.agentName}${session} wants to run "${tool}"${description ? `: ${description}` : '.'}`,
+				...(input ? [input] : []),
 			].join('\n'),
 			requestedSchema: {
 				type: 'object',
@@ -284,7 +282,7 @@ export function approvalRequest(
 					note: {
 						type: 'string',
 						title: 'Note to the specialist (optional)',
-						description: 'The specialist reads it, for example to explain a decline.',
+						description: 'Sent with Accept.',
 					},
 				},
 				required: [],
