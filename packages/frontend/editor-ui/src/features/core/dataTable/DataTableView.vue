@@ -151,11 +151,16 @@ const fetchDataTablesRange = async (range: BatchRange) => {
 };
 
 const fetchDataTables = async () => {
-	const range = batches.startRefresh();
+	const [firstRange, ...moreRanges] = batches.startRefresh();
 	try {
 		delayedLoading();
 		const { projectId, filter, sortBy } = getListQuery();
-		await dataTableStore.fetchDataTables(projectId, 1, range.take, filter, sortBy);
+		// The first range is the first page; the server caps the rows of one request.
+		const [, ...morePages] = await Promise.all([
+			dataTableStore.fetchDataTables(projectId, 1, firstRange.take, filter, sortBy),
+			...moreRanges.map(fetchDataTablesRange),
+		]);
+		for (const page of morePages) dataTableStore.appendDataTables(page);
 	} catch (error) {
 		toast.showError(error, 'Error loading data tables');
 	} finally {

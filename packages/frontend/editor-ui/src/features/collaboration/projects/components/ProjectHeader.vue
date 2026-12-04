@@ -863,7 +863,9 @@ const onSelect = (action: string, source: CreateSource) => {
 	font-size: var(--font-size--xl);
 	font-weight: var(--font-weight--medium);
 	line-height: var(--line-height--sm);
-	text-decoration: none;
+	text-decoration: underline;
+	text-decoration-color: var(--border-color--strong);
+	text-underline-offset: 0.2em;
 	// The project name gives way first, so the page name stays readable.
 	flex-shrink: 1;
 

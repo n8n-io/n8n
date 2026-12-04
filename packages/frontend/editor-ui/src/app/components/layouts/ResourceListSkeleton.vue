@@ -117,7 +117,8 @@ const nameWidths = computed(() =>
 		transparent 70%
 	);
 	background-size: 200% 100%;
-	animation: resource-list-skeleton-sweep var(--duration--slowest) ease-in-out infinite;
+	animation: resource-list-skeleton-sweep var(--duration--slowest) var(--easing--ease-in-out)
+		infinite;
 
 	@media (prefers-reduced-motion: reduce) {
 		display: none;

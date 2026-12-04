@@ -776,7 +776,7 @@ describe('Folders', () => {
 			skip: 1,
 			take: DEFAULT_WORKFLOW_PAGE_SIZE,
 		});
-		expect(getByTestId('resource-ids')).toHaveTextContent('1,2,3');
+		expect(getByTestId('resource-ids')).toHaveTextContent(/^1,2,3$/);
 	});
 
 	it('should not show the folder path at the project root', async () => {

@@ -17,6 +17,7 @@ import type { AppNavRailItem, AppNavSection } from './useAppNavigation';
 import { PEEK_CLOSE_DELAY, PEEK_OPEN_DELAY } from './useNavigationPeek';
 
 const activeItemId = ref<string | null>('overview');
+const topUp = vi.fn();
 
 const railItems: AppNavRailItem[] = [
 	{
@@ -57,6 +58,13 @@ const sectionsFor = (itemId: string | null | undefined): AppNavSection[] =>
 							to: '/workflows',
 							active: false,
 							favorite: { resourceId: 'wf-1', resourceType: 'workflow' },
+						},
+						{
+							id: `${itemId}-top-up`,
+							label: 'Top up',
+							icon: 'coins',
+							action: topUp,
+							active: false,
 						},
 					],
 				},
@@ -241,6 +249,21 @@ describe('AppNavigation', () => {
 		}
 	});
 
+	it('runs the action of a row without a route, by click or keyboard', async () => {
+		topUp.mockClear();
+		const { getByText } = setup({ collapsed: false });
+		const row = getByText('Top up').closest<HTMLElement>('[data-test-id="app-nav-link"]')!;
+
+		await fireEvent.click(getByText('Top up'));
+		expect(topUp).toHaveBeenCalledTimes(1);
+
+		// The row is a button for keyboard users.
+		expect(row).toHaveAttribute('role', 'button');
+		expect(row).toHaveAttribute('tabindex', '0');
+		await fireEvent.keyDown(row, { key: 'Enter' });
+		expect(topUp).toHaveBeenCalledTimes(2);
+	});
+
 	it('unstars a favorite from its row in the panel', async () => {
 		const { getAllByTestId } = setup({
 			collapsed: false,
@@ -256,16 +279,28 @@ describe('AppNavigation', () => {
 	});
 
 	describe('create project', () => {
-		it('creates a project from the end of the project list', async () => {
-			const { getByTestId } = setup({
+		function setupCreate(options: {
+			quota?: boolean;
+			permission?: boolean;
+			readOnly?: boolean;
+		}) {
+			return setup({
 				collapsed: true,
 				before: () => {
 					const projectsStore = mockedStore(useProjectsStore);
 					projectsStore.isTeamProjectFeatureEnabled = true;
-					projectsStore.canCreateProjects = true;
-					projectsStore.hasPermissionToCreateProjects = true;
+					projectsStore.hasTeamProjectQuota = options.quota ?? true;
+					projectsStore.hasPermissionToCreateProjects = options.permission ?? true;
+					mockedStore(useSourceControlStore).preferences = {
+						...mockedStore(useSourceControlStore).preferences,
+						branchReadOnly: options.readOnly ?? false,
+					};
 				},
 			});
+		}
+
+		it('creates a project from the end of the project list', async () => {
+			const { getByTestId } = setupCreate({});
 
 			await fireEvent.click(getByTestId('app-nav-create-project'));
 
@@ -273,35 +308,31 @@ describe('AppNavigation', () => {
 		});
 
 		it('opens the upgrade page when the instance is at its project limit', async () => {
-			const { getByTestId } = setup({
-				collapsed: true,
-				before: () => {
-					const projectsStore = mockedStore(useProjectsStore);
-					projectsStore.isTeamProjectFeatureEnabled = true;
-					projectsStore.canCreateProjects = false;
-					projectsStore.hasPermissionToCreateProjects = true;
-				},
-			});
+			const { getByTestId } = setupCreate({ quota: false });
 
 			const button = getByTestId('app-nav-create-project');
-			expect(button).toBeEnabled();
+			expect(button).not.toHaveAttribute('aria-disabled', 'true');
 			await fireEvent.click(button);
 			expect(createProject).not.toHaveBeenCalled();
 			expect(goToUpgrade).toHaveBeenCalledWith('rbac', 'upgrade-rbac');
 		});
 
-		it('disables the button when the user may not create projects', () => {
-			const { getByTestId } = setup({
-				collapsed: true,
-				before: () => {
-					const projectsStore = mockedStore(useProjectsStore);
-					projectsStore.isTeamProjectFeatureEnabled = true;
-					projectsStore.canCreateProjects = true;
-					projectsStore.hasPermissionToCreateProjects = false;
-				},
-			});
+		it.each([
+			['the user may not create projects', { permission: false }],
+			['the instance is protected', { readOnly: true }],
+		])('disables the button, and says why, when %s', async (_, options) => {
+			const { getByTestId } = setupCreate(options);
 
-			expect(getByTestId('app-nav-create-project')).toBeDisabled();
+			const button = getByTestId('app-nav-create-project');
+			// The button keeps focus, so keyboard and screen reader users learn the reason.
+			expect(button).toHaveAttribute('aria-disabled', 'true');
+			expect(button).not.toHaveAttribute('disabled');
+			const reasonId = button.getAttribute('aria-describedby');
+			expect(reasonId && document.getElementById(reasonId)?.textContent?.trim()).toBeTruthy();
+
+			await fireEvent.click(button);
+			expect(createProject).not.toHaveBeenCalled();
+			expect(goToUpgrade).not.toHaveBeenCalled();
 		});
 
 		it('hides the button without team projects', () => {
@@ -413,6 +444,34 @@ describe('AppNavigation', () => {
 
 			await fireEvent.mouseLeave(floating);
 			vi.advanceTimersByTime(PEEK_CLOSE_DELAY);
+			await waitFor(() => expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument());
+		});
+
+		it('closes a panel that keyboard focus opened when focus leaves the navigation', async () => {
+			vi.useFakeTimers();
+			const { getByTestId, queryByTestId } = setup({ collapsed: true });
+			const item = getByTestId('app-nav-project');
+
+			await fireEvent.focus(item);
+			vi.advanceTimersByTime(PEEK_OPEN_DELAY);
+			await waitFor(() => expect(queryByTestId('app-nav-floating')).toBeInTheDocument());
+
+			await fireEvent.focusOut(item, { relatedTarget: document.body });
+			await waitFor(() => expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument());
+		});
+
+		it('keeps the panel while focus moves inside the navigation, and closes it on Escape', async () => {
+			vi.useFakeTimers();
+			const { getByTestId, queryByTestId } = setup({ collapsed: true });
+			const item = getByTestId('app-nav-project');
+			await fireEvent.focus(item);
+			vi.advanceTimersByTime(PEEK_OPEN_DELAY);
+			await waitFor(() => expect(queryByTestId('app-nav-floating')).toBeInTheDocument());
+
+			await fireEvent.focusOut(item, { relatedTarget: getByTestId('app-nav-toggle') });
+			expect(queryByTestId('app-nav-floating')).toBeInTheDocument();
+
+			await fireEvent.keyDown(getByTestId('app-nav-toggle'), { key: 'Escape' });
 			await waitFor(() => expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument());
 		});
 

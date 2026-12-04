@@ -5,6 +5,7 @@ import { isIconOrEmoji } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { INBOX_VIEW, isInboxRoute } from '@n8n/frontend-module-inbox';
 import { VIEWS } from '@/app/constants';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -111,9 +112,17 @@ const ASSISTANT_ROUTES = new Set<string>([
  */
 const STANDALONE_ROUTES = new Set<string>([VIEWS.INSIGHTS]);
 
+/** The pages of the items that other users shared with the user */
+const SHARED_ROUTES = new Set<string>([
+	VIEWS.SHARED_WITH_ME,
+	VIEWS.SHARED_WORKFLOWS,
+	VIEWS.SHARED_CREDENTIALS,
+]);
+
 /** List pages without a project id belong to Overview, even if a project is still loaded. */
 const OVERVIEW_ROUTES = new Set<string>([
 	VIEWS.HOMEPAGE,
+	...SHARED_ROUTES,
 	VIEWS.WORKFLOWS,
 	VIEWS.FOLDERS,
 	VIEWS.CREDENTIALS,
@@ -172,6 +181,14 @@ export function useAppNavigation() {
 	const { recentChats } = useRecentChats();
 
 	const isInboxVisible = computed(() => settingsStore.settings.inbox?.enabled === true);
+
+	// As in the old sidebar: something can be shared only with another user, in a project or folder.
+	const usersStore = useUsersStore();
+	const isSharedVisible = computed(
+		() =>
+			(projectsStore.isTeamProjectFeatureEnabled || settingsStore.isFoldersFeatureEnabled) &&
+			usersStore.allUsers.filter((user) => !user.isPendingUser).length > 1,
+	);
 
 	const favoritesStore = useFavoritesStore();
 	const favoriteNavItems = useFavoriteNavItems();
@@ -500,7 +517,17 @@ export function useAppNavigation() {
 		if (itemId === ASSISTANT_ITEM_ID) return assistantSections();
 		if (itemId === SETTINGS_ITEM_ID) return settingsPanelSections();
 		if (itemId === OVERVIEW_ITEM_ID) {
-			return [{ id: 'overview-pages', links: pageLinks('overview') }, favoritesSection()];
+			const pages = pageLinks('overview');
+			if (isSharedVisible.value) {
+				pages.push({
+					id: VIEWS.SHARED_WITH_ME,
+					label: i18n.baseText('projects.menu.shared'),
+					icon: 'share',
+					to: { name: VIEWS.SHARED_WITH_ME },
+					active: SHARED_ROUTES.has(routeName.value),
+				});
+			}
+			return [{ id: 'overview-pages', links: pages }, favoritesSection()];
 		}
 		// The Inbox panel shows the Inbox list instead of links.
 		if (itemId === INBOX_ITEM_ID) return [];

@@ -25,6 +25,7 @@ const columns = computed(() => injectedColumns?.value ?? []);
 					v-if="index === 0 && count !== undefined"
 					size="small"
 					color="text-xlight"
+					:class="$style.count"
 					data-test-id="resources-list-count"
 				>
 					{{ count }}
@@ -45,5 +46,9 @@ const columns = computed(() => injectedColumns?.value ?? []);
 
 .label {
 	@include utils.utils-ellipsis;
+}
+
+.count {
+	font-variant-numeric: tabular-nums;
 }
 </style>

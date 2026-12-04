@@ -299,9 +299,23 @@ async function fetchAgents() {
 		loading.value = true;
 	}
 
-	const range = batches.startRefresh();
+	const ranges = batches.startRefresh();
 	try {
-		const page = await fetchListRange(request, range, () => requestGeneration === fetchGeneration);
+		// The server caps the rows of one request, so a long list loads in several ranges.
+		const pages = await Promise.all(
+			ranges.map(
+				async (range) =>
+					await fetchListRange(request, range, () => requestGeneration === fetchGeneration),
+			),
+		);
+		const page = pages.every((entry): entry is NonNullable<typeof entry> => entry !== null)
+			? {
+					folders: pages.flatMap((entry) => entry.folders),
+					agents: pages.flatMap((entry) => entry.agents),
+					folderCount: pages.at(-1)?.folderCount ?? 0,
+					agentCount: pages.at(-1)?.agentCount ?? 0,
+				}
+			: null;
 
 		if (!page || requestGeneration !== fetchGeneration) {
 			return;

@@ -20,6 +20,16 @@ import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import type { SourceControlPreferences } from '@/features/integrations/sourceControl.ee/sourceControl.types';
 
+// The project header reads the app navigation, which these tests do not cover.
+vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
+	useAppNavigation: () => ({
+		activeItemId: { value: null },
+		sectionsFor: () => [],
+		railItemById: () => undefined,
+		currentLocation: { value: undefined },
+	}),
+}));
+
 const router = createRouter({
 	history: createWebHistory(),
 	routes: [

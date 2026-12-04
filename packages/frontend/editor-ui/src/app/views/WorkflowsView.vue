@@ -994,13 +994,13 @@ const onResourcesFetched = (resources: WorkflowListResource[]) => {
 
 /**
  * Fetches:
- * - All loaded batches of workflows and folders, in one request
+ * - All loaded batches of workflows and folders
  * - Total count of workflows and folders in the current project
  * - Path to the current folder (if not cached)
  */
 const fetchWorkflows = async () => {
 	const isCurrent = nextFetch();
-	const range = batches.startRefresh();
+	const [firstRange, ...moreRanges] = batches.startRefresh();
 
 	// We debounce here so that fast enough fetches don't trigger
 	// the placeholder graphics for a few milliseconds, which would cause a flicker
@@ -1013,15 +1013,20 @@ const fetchWorkflows = async () => {
 
 	try {
 		const query = getWorkflowsListQuery();
-		const fetchedResources = await workflowsListStore.fetchWorkflowsPage(
-			query.projectId,
-			1,
-			range.take,
-			query.sortBy,
-			query.filters,
-			query.includeFolders,
-			query.onlySharedWithMe,
-		);
+		// The first range is the first page; the server caps the rows of one request.
+		const [firstPage, ...morePages] = await Promise.all([
+			workflowsListStore.fetchWorkflowsPage(
+				query.projectId,
+				1,
+				firstRange.take,
+				query.sortBy,
+				query.filters,
+				query.includeFolders,
+				query.onlySharedWithMe,
+			),
+			...moreRanges.map(fetchWorkflowsBatch),
+		]);
+		const fetchedResources = [...firstPage, ...morePages.flat()];
 
 		if (!isCurrent()) return [];
 

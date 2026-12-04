@@ -25,6 +25,16 @@ import { useRBACStore } from '@n8n/stores/rbac.store';
 import type { FrontendSettings } from '@n8n/api-types';
 import { EnterpriseEditionFeature } from '@/app/constants';
 
+// The project header reads the app navigation, which these tests do not cover.
+vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
+	useAppNavigation: () => ({
+		activeItemId: { value: null },
+		sectionsFor: () => [],
+		railItemById: () => undefined,
+		currentLocation: { value: undefined },
+	}),
+}));
+
 const mockTrack = vi.fn();
 const mockShowMessage = vi.fn();
 const mockShowError = vi.fn();

@@ -249,6 +249,30 @@ describe('useAppNavigation', () => {
 		});
 	});
 
+	describe('shared with you', () => {
+		const user = (id: string, isPendingUser = false) =>
+			({ id, isPendingUser }) as ReturnType<typeof useUsersStore>['allUsers'][number];
+
+		it('links to the shared items when the instance has another user', () => {
+			mockedStore(useUsersStore).allUsers = [user('u1'), user('u2')];
+			route.current.name = VIEWS.SHARED_WORKFLOWS;
+			const { nav } = setup();
+
+			const [pages] = nav.sectionsFor(OVERVIEW_ITEM_ID);
+			const shared = pages.links.find((link) => link.id === VIEWS.SHARED_WITH_ME);
+			expect(shared).toMatchObject({ to: { name: VIEWS.SHARED_WITH_ME }, active: true });
+			// The shared pages belong to Overview.
+			expect(nav.activeItemId.value).toBe(OVERVIEW_ITEM_ID);
+		});
+
+		it('leaves the link out while the user is alone on the instance', () => {
+			mockedStore(useUsersStore).allUsers = [user('u1'), user('u2', true)];
+			const [pages] = setup().nav.sectionsFor(OVERVIEW_ITEM_ID);
+
+			expect(pages.links.map((link) => link.id)).not.toContain(VIEWS.SHARED_WITH_ME);
+		});
+	});
+
 	describe('sections', () => {
 		it('lists the overview pages with module tabs in place and marks the current one', () => {
 			route.current.name = VIEWS.CREDENTIALS;

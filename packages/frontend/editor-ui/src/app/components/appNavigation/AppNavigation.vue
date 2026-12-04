@@ -7,15 +7,24 @@ import {
 	onBeforeUnmount,
 	onMounted,
 	ref,
+	useId,
 	useTemplateRef,
 	watch,
 } from 'vue';
-import { I18nT } from 'vue-i18n';
 import { useRoute } from 'vue-router';
-import { N8nIcon, N8nLink, N8nTooltip, updatedIconSet, type IconOrEmoji } from '@n8n/design-system';
+import {
+	N8nIcon,
+	N8nIconButton,
+	N8nTooltip,
+	N8nVisuallyHidden,
+	updatedIconSet,
+	useScrollEdges,
+	type IconOrEmoji,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { VIEWS } from '@/app/constants';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useGlobalEntityCreation } from '@/app/composables/useGlobalEntityCreation';
@@ -73,17 +82,32 @@ const sourceControlStore = useSourceControlStore();
 const globalEntityCreation = useGlobalEntityCreation();
 const pageRedirectionHelper = usePageRedirectionHelper();
 const showCreateProject = computed(() => projectsStore.isTeamProjectFeatureEnabled);
-const canCreateProject = computed(
-	() => projectsStore.canCreateProjects && projectsStore.hasPermissionToCreateProjects,
-);
+// Only the project quota sends the user to the upgrade page. Without permission, or on a
+// protected instance, the button is disabled and says why.
+const createProjectDisabledReason = computed(() => {
+	if (!projectsStore.hasPermissionToCreateProjects) {
+		return i18n.baseText('projects.create.permissionDenied');
+	}
+	if (sourceControlStore.preferences.branchReadOnly) {
+		return i18n.baseText('readOnlyEnv.cantAdd.project');
+	}
+	return undefined;
+});
+const createProjectReasonId = useId();
 function onCreateProject() {
-	// At the project limit the button opens the upgrade page, as the old create menu did.
-	if (!canCreateProject.value) {
+	if (createProjectDisabledReason.value) return;
+	if (!projectsStore.hasTeamProjectQuota) {
 		void pageRedirectionHelper.goToUpgrade('rbac', 'upgrade-rbac');
 		return;
 	}
 	void globalEntityCreation.createProject('navigation_rail');
 }
+const createProjectTooltip = computed(() => {
+	if (createProjectDisabledReason.value) return createProjectDisabledReason.value;
+	return projectsStore.hasTeamProjectQuota
+		? i18n.baseText('appNavigation.createProject')
+		: globalEntityCreation.projectsLimitReachedMessage.value;
+});
 
 function onInsightsClick() {
 	telemetry.track('User clicked insights link from side menu');
@@ -113,6 +137,20 @@ const dockedItemId = computed(() =>
 );
 const isDocked = computed(() => dockedItemId.value !== null);
 const peek = useNavigationPeek({ enabled: () => !isDocked.value, carryOver: true });
+
+// A panel that keyboard focus opened closes when focus leaves the navigation, or on Escape.
+function onFocusOut(event: FocusEvent) {
+	const next = event.relatedTarget;
+	if (next instanceof Node && navigationRef.value?.contains(next)) return;
+	peek.close();
+}
+
+// Many projects scroll in the rail; a fade shows the edge where projects are cut off.
+const railProjectsRef = ref<HTMLElement | null>(null);
+function setRailProjects(el: unknown) {
+	railProjectsRef.value = el instanceof HTMLElement ? el : null;
+}
+const { scrollMaskAttrs } = useScrollEdges(railProjectsRef, { axis: 'vertical' });
 
 const panelItemId = computed(() => (isDocked.value ? dockedItemId.value : peek.peekItemId.value));
 const panelItem = computed(() => railItemById(panelItemId.value));
@@ -233,7 +271,11 @@ async function reloadMyProjects() {
 	await projectsStore.getMyProjects();
 }
 
+// The Overview panel links to "Shared with you" only when the instance has another user.
+const usersStore = useUsersStore();
+
 onBeforeMount(() => {
+	void usersStore.fetchUsers({ filter: { isPending: false }, take: 2 });
 	sourceControlEventBus.on('pull', reloadMyProjects);
 	promotionEventBus.on('applied', reloadMyProjects);
 	promotionEventBus.on('projectRemoved', reloadMyProjects);
@@ -268,6 +310,8 @@ onBeforeUnmount(() => {
 		:data-docked="isDocked"
 		:class="[$style.navigation, { [$style.expanded]: isExpanded }]"
 		data-test-id="app-navigation"
+		@focusout="onFocusOut"
+		@keydown.esc="peek.close"
 	>
 		<div
 			:class="$style.rail"
@@ -278,7 +322,9 @@ onBeforeUnmount(() => {
 			<template v-for="group in [mainItems, projectItems]" :key="group[0]?.group">
 				<div
 					v-if="group.length > 0"
+					:ref="group[0].group === 'project' ? setRailProjects : undefined"
 					:class="[$style.railGroup, { [$style.railProjects]: group[0].group === 'project' }]"
+					v-bind="group[0].group === 'project' ? scrollMaskAttrs : {}"
 				>
 					<N8nTooltip
 						v-for="item in group"
@@ -327,32 +373,23 @@ onBeforeUnmount(() => {
 			</template>
 			<!-- Ends the project list, so it reads as "add another project". -->
 			<div v-if="showCreateProject" :class="$style.railGroup">
-				<N8nTooltip
-					:content="
-						canCreateProject
-							? i18n.baseText('appNavigation.createProject')
-							: globalEntityCreation.projectsLimitReachedMessage.value
-					"
-					placement="right"
-					:show-after="300"
-				>
-					<button
-						type="button"
-						:class="[$style.railItem, $style.createProject]"
-						:disabled="!projectsStore.hasPermissionToCreateProjects"
+				<N8nTooltip :content="createProjectTooltip" placement="right" :show-after="300" as-child>
+					<N8nIconButton
+						variant="ghost"
+						icon="plus"
+						:class="$style.railItem"
+						:disabled="createProjectDisabledReason !== undefined"
+						focusable-when-disabled
+						:aria-describedby="createProjectDisabledReason ? createProjectReasonId : undefined"
 						:aria-label="i18n.baseText('appNavigation.createProject')"
 						data-test-id="app-nav-create-project"
 						@mouseenter="peek.onLeave"
 						@click="onCreateProject"
-					>
-						<ProjectIcon
-							:icon="{ type: 'icon', value: 'plus' }"
-							size="small"
-							border-less
-							color="text-dark"
-						/>
-					</button>
+					/>
 				</N8nTooltip>
+				<N8nVisuallyHidden v-if="createProjectDisabledReason" :id="createProjectReasonId">
+					{{ createProjectDisabledReason }}
+				</N8nVisuallyHidden>
 			</div>
 			<div :class="$style.account">
 				<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users) -->
@@ -414,23 +451,24 @@ onBeforeUnmount(() => {
 						/>
 					</RouterLink>
 				</N8nTooltip>
-				<N8nTooltip v-if="sourceControlStore.preferences.branchReadOnly" placement="right">
-					<template #content>
-						<I18nT keypath="readOnlyEnv.tooltip" scope="global">
-							<template #link>
-								<N8nLink :to="PROTECTED_INSTANCE_DOCS_URL" size="small">
-									{{ i18n.baseText('readOnlyEnv.tooltip.link') }}
-								</N8nLink>
-							</template>
-						</I18nT>
-					</template>
-					<span
+				<!-- The lock links to the docs, so the tooltip holds only text. -->
+				<N8nTooltip
+					v-if="sourceControlStore.preferences.branchReadOnly"
+					:content="i18n.baseText('appNavigation.readOnly.tooltip')"
+					placement="right"
+					as-child
+				>
+					<a
+						:href="PROTECTED_INSTANCE_DOCS_URL"
+						target="_blank"
+						rel="noopener noreferrer"
 						:class="$style.readOnly"
+						:aria-label="i18n.baseText('appNavigation.readOnly.tooltip')"
 						data-test-id="read-only-env-icon"
 						@mouseenter="peek.onLeave"
 					>
 						<N8nIcon icon="lock" size="small" />
-					</span>
+					</a>
 				</N8nTooltip>
 				<MainSidebarSourceControl
 					:class="$style.sourceControl"
@@ -495,7 +533,9 @@ onBeforeUnmount(() => {
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/focus';
+@use '@n8n/design-system/css/mixins/mixins';
 
+// Match the constants in `appNavigation.constants.ts`.
 $rail-width: 52px;
 $panel-width: 240px;
 
@@ -539,6 +579,7 @@ $panel-width: 240px;
 	overflow-y: auto;
 	scrollbar-width: none;
 	padding-bottom: var(--spacing--2xs);
+	@include mixins.scroll-mask-when-y;
 }
 
 .railItem {
@@ -571,7 +612,7 @@ $panel-width: 240px;
 .railDot {
 	position: absolute;
 	top: var(--spacing--3xs);
-	right: var(--spacing--3xs);
+	inset-inline-end: var(--spacing--3xs);
 	width: var(--spacing--2xs);
 	height: var(--spacing--2xs);
 	border-radius: 50%;
@@ -596,26 +637,13 @@ $panel-width: 240px;
 	color: var(--icon-color--warning);
 	background-color: var(--background--warning);
 	border: var(--border-width) solid var(--border-color--warning);
+
+	@include focus.focus-visible-ring-offset;
 }
 
 // The branch and the pull and push buttons stack in the rail width.
 .sourceControl {
 	width: 100%;
-}
-
-.createProject {
-	border: none;
-	background: none;
-	cursor: pointer;
-
-	&:disabled {
-		cursor: not-allowed;
-		opacity: 0.5;
-
-		&:hover {
-			background-color: transparent;
-		}
-	}
 }
 
 .divider {
@@ -643,10 +671,11 @@ $panel-width: 240px;
 	min-height: 0;
 	background-color: var(--app-shell--nav-panel--color--background);
 	// With the content, the panel forms one surface above the rail.
-	border-radius: var(--app-shell--surface--radius) 0 0 var(--app-shell--surface--radius);
+	border-start-start-radius: var(--app-shell--surface--radius);
+	border-end-start-radius: var(--app-shell--surface--radius);
 	box-shadow: var(--app-shell--surface--shadow);
 	// A hairline between the panel and the content, which differ only slightly in tone.
-	border-right: var(--border-width, 1px) solid var(--border-color--subtle);
+	border-inline-end: var(--border-width, 1px) solid var(--border-color--subtle);
 }
 
 .floating {
@@ -657,7 +686,7 @@ $panel-width: 240px;
 	--floating-panel--gap: var(--spacing--3xs);
 	top: var(--floating-panel--gap);
 	bottom: var(--floating-panel--gap);
-	left: calc(#{$rail-width} + var(--floating-panel--gap));
+	inset-inline-start: calc(#{$rail-width} + var(--floating-panel--gap));
 	width: $panel-width;
 	border: 0.5px solid var(--app-shell--panel--border-color);
 	border-radius: var(--radius--sm);
@@ -670,14 +699,14 @@ $panel-width: 240px;
 // than it opens: closing is the app's response, not something to watch.
 .floatingEntering {
 	transition:
-		opacity 160ms var(--easing--ease-out-quint),
-		transform 160ms var(--easing--ease-out-quint);
+		opacity var(--duration--snappy) var(--easing--ease-out-quint),
+		transform var(--duration--snappy) var(--easing--ease-out-quint);
 }
 
 .floatingLeaving {
 	transition:
-		opacity 125ms var(--easing--ease-out-quint),
-		transform 125ms var(--easing--ease-out-quint);
+		opacity calc(var(--duration--snappy) * 0.6) var(--easing--ease-out-quint),
+		transform calc(var(--duration--snappy) * 0.6) var(--easing--ease-out-quint);
 }
 
 .floatingHidden {

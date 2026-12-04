@@ -77,7 +77,7 @@ const dataTableHasDependents = computed(() => hasDependencies(props.dataTable.id
 						<N8nText
 							size="small"
 							color="text-light"
-							:class="$style.meta"
+							:class="[$style.meta, $style.numeric]"
 							data-test-id="data-table-card-size"
 						>
 							{{
@@ -91,7 +91,7 @@ const dataTableHasDependents = computed(() => hasDependencies(props.dataTable.id
 						<N8nText
 							size="small"
 							color="text-light"
-							:class="$style.meta"
+							:class="[$style.meta, $style.numeric]"
 							data-test-id="data-table-card-column-count"
 						>
 							{{ props.dataTable.columns.length + 1 }}
@@ -173,6 +173,10 @@ const dataTableHasDependents = computed(() => hasDependencies(props.dataTable.id
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+.numeric {
+	font-variant-numeric: tabular-nums;
 }
 
 .meta {

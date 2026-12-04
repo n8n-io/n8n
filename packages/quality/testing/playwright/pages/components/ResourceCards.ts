@@ -41,9 +41,10 @@ export class ResourceCards {
 		return this.getCredential(name).getByTestId('credential-global-badge');
 	}
 
+	/** The row menu shows on hover; a click hovers the row first. */
 	getCardActionToggle(card: Locator): Locator {
 		return card
-			.getByTestId('card-append')
+			.locator('[data-row-menu]')
 			.locator('[class*="action-toggle"]')
 			.filter({ visible: true });
 	}

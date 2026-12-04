@@ -5,34 +5,55 @@ export interface BatchRange {
 	take: number;
 }
 
+/** The most rows that one list request may ask for. The workflows endpoint caps `take` at 100. */
+export const MAX_RANGE_TAKE = 100;
+
+/** Fetches each range and joins the rows in order. The count comes from the last response. */
+export async function fetchRanges<T>(
+	ranges: BatchRange[],
+	fetchRange: (range: BatchRange) => Promise<{ data: T[]; count: number }>,
+): Promise<{ data: T[]; count: number }> {
+	const pages = await Promise.all(ranges.map(fetchRange));
+	return { data: pages.flatMap((page) => page.data), count: pages.at(-1)?.count ?? 0 };
+}
+
 /**
  * Keeps count of the batches that a scroll-to-load-more list has loaded.
  *
- * A refresh loads every batch again in one request, so the list keeps its length and scroll
- * position. A refresh also cancels a load-more that is in progress, because the rows can change.
+ * A refresh loads every batch again, so the list keeps its length and scroll position. It splits
+ * the rows into ranges that the server accepts. A refresh also cancels a load-more that is in progress, because the rows can change.
  */
 export function useLoadMoreBatches(batchSize: number) {
 	const batchCount = ref(1);
 	const isLoadingMore = ref(false);
 	let refreshesInProgress = 0;
 	let generation = 0;
-	// The start of the last batch that added no rows. The next batch starts after it.
-	let emptyBatchSkip: number | null = null;
+	// The last batch that added no rows, and the loaded count then. The next batch starts after it
+	// while the list still has that count; a removed or added row makes the marker stale.
+	let emptyBatch: { skip: number; loadedCount: number } | null = null;
 
 	/** Starts again from the first batch, for example after the sort or a filter changes */
 	function reset() {
 		batchCount.value = 1;
-		emptyBatchSkip = null;
+		emptyBatch = null;
 		// The rows of a load-more in progress belong to the old query.
 		generation++;
 	}
 
-	/** Call before a refresh request. Call `endRefresh` when the request is done */
-	function startRefresh(): BatchRange {
+	/**
+	 * Call before a refresh. It gives the ranges to fetch, each at most `MAX_RANGE_TAKE` rows.
+	 * Call `endRefresh` when the requests are done.
+	 */
+	function startRefresh(): BatchRange[] {
 		refreshesInProgress++;
 		generation++;
-		emptyBatchSkip = null;
-		return { skip: 0, take: batchSize * batchCount.value };
+		emptyBatch = null;
+		const total = batchSize * batchCount.value;
+		const ranges: BatchRange[] = [];
+		for (let skip = 0; skip < total; skip += MAX_RANGE_TAKE) {
+			ranges.push({ skip, take: Math.min(MAX_RANGE_TAKE, total - skip) });
+		}
+		return ranges;
 	}
 
 	function endRefresh() {
@@ -58,8 +79,8 @@ export function useLoadMoreBatches(batchSize: number) {
 
 		const startedAt = generation;
 		const skip =
-			emptyBatchSkip !== null && emptyBatchSkip >= loadedCount
-				? emptyBatchSkip + batchSize
+			emptyBatch !== null && emptyBatch.loadedCount === loadedCount
+				? emptyBatch.skip + batchSize
 				: loadedCount;
 		isLoadingMore.value = true;
 		try {
@@ -71,7 +92,7 @@ export function useLoadMoreBatches(batchSize: number) {
 				throw error;
 			}
 			if (startedAt !== generation) return;
-			emptyBatchSkip = append(result) ? null : skip;
+			emptyBatch = append(result) ? null : { skip, loadedCount };
 			batchCount.value++;
 		} finally {
 			isLoadingMore.value = false;

@@ -2551,6 +2551,7 @@
 	"mainSidebar.aboutN8n": "About n8n",
 	"mainSidebar.cloudConsole": "Cloud console",
 	"appNavigation.createProject": "Create project",
+	"appNavigation.readOnly.tooltip": "This is a protected instance where changes are restricted. Select to learn more",
 	"appNavigation.favorites.empty": "Star a workflow, agent or folder to keep it here",
 	"mainSidebar.cloudConsoleCoachmark.before": "Before",
 	"mainSidebar.cloudConsoleCoachmark.body": "It's now in your account menu, with personal settings, help, and sign out.",

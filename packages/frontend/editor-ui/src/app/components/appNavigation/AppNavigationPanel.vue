@@ -133,13 +133,17 @@ const toMenuItem = (link: AppNavLink): IMenuItem => ({
 					>
 						{{ section.emptyText }}
 					</N8nText>
+					<!-- A row without a route, such as the credits top-up, is a button for the keyboard. -->
 					<div
 						v-for="link in section.links"
 						:key="link.id"
-						:class="$style.link"
+						:class="[$style.link, { [$style.actionLink]: !link.to }]"
+						:role="link.to ? undefined : 'button'"
+						:tabindex="link.to ? undefined : 0"
 						data-test-id="app-nav-link"
 						:data-active="link.active"
 						@click="emit('navigate', link)"
+						@keydown.enter.space.self.prevent="!link.to && emit('navigate', link)"
 					>
 						<N8nMenuItem
 							:item="toMenuItem(link)"
@@ -169,6 +173,8 @@ const toMenuItem = (link: AppNavLink): IMenuItem => ({
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/focus';
+
 .panel {
 	display: flex;
 	flex-direction: column;
@@ -257,7 +263,9 @@ const toMenuItem = (link: AppNavLink): IMenuItem => ({
 .viewAll {
 	color: var(--text-color--subtler);
 	font-size: var(--font-size--2xs);
-	text-decoration: none;
+	text-decoration: underline;
+	text-decoration-color: var(--border-color--strong);
+	text-underline-offset: 0.2em;
 
 	&:hover,
 	&:focus-visible {
@@ -276,10 +284,16 @@ const toMenuItem = (link: AppNavLink): IMenuItem => ({
 	}
 }
 
+.actionLink {
+	border-radius: var(--radius);
+
+	@include focus.focus-visible-ring;
+}
+
 .unfavorite {
 	position: absolute;
 	top: 50%;
-	right: var(--spacing--4xs);
+	inset-inline-end: var(--spacing--4xs);
 	transform: translateY(-50%);
 	opacity: 0;
 }

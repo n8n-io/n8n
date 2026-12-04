@@ -481,7 +481,7 @@ function moveResource() {
 	flex-shrink: 0;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	margin-left: auto;
+	margin-inline-start: auto;
 	cursor: default;
 }
 

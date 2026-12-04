@@ -1,4 +1,4 @@
-import { useLoadMoreBatches } from './useLoadMoreBatches';
+import { fetchRanges, MAX_RANGE_TAKE, useLoadMoreBatches } from './useLoadMoreBatches';
 
 describe('useLoadMoreBatches', () => {
 	it('should fetch the batch that starts after the loaded rows', async () => {
@@ -12,11 +12,35 @@ describe('useLoadMoreBatches', () => {
 		expect(append).toHaveBeenCalledWith(['row']);
 	});
 
-	it('should refresh every loaded batch in one request', async () => {
+	it('should refresh every loaded batch', async () => {
 		const batches = useLoadMoreBatches(50);
 		await batches.loadMore(50, vi.fn().mockResolvedValue([]), vi.fn());
 
-		expect(batches.startRefresh()).toEqual({ skip: 0, take: 100 });
+		expect(batches.startRefresh()).toEqual([{ skip: 0, take: 100 }]);
+	});
+
+	it('should split a refresh into ranges that the server accepts', async () => {
+		const batches = useLoadMoreBatches(50);
+		const append = () => true;
+		await batches.loadMore(50, vi.fn().mockResolvedValue([]), append);
+		await batches.loadMore(100, vi.fn().mockResolvedValue([]), append);
+
+		expect(batches.startRefresh()).toEqual([
+			{ skip: 0, take: MAX_RANGE_TAKE },
+			{ skip: 100, take: 50 },
+		]);
+	});
+
+	it('should join the rows of the ranges in order, with the last count', async () => {
+		const result = await fetchRanges(
+			[
+				{ skip: 0, take: 2 },
+				{ skip: 2, take: 2 },
+			],
+			async ({ skip }) => ({ data: [skip, skip + 1], count: 10 + skip }),
+		);
+
+		expect(result).toEqual({ data: [0, 1, 2, 3], count: 12 });
 	});
 
 	it('should start from the first batch after a reset', async () => {
@@ -25,7 +49,7 @@ describe('useLoadMoreBatches', () => {
 
 		batches.reset();
 
-		expect(batches.startRefresh()).toEqual({ skip: 0, take: 50 });
+		expect(batches.startRefresh()).toEqual([{ skip: 0, take: 50 }]);
 	});
 
 	it('should not load more while a refresh is in progress', async () => {
@@ -74,7 +98,7 @@ describe('useLoadMoreBatches', () => {
 		await loading;
 
 		expect(append).not.toHaveBeenCalled();
-		expect(batches.startRefresh()).toEqual({ skip: 0, take: 50 });
+		expect(batches.startRefresh()).toEqual([{ skip: 0, take: 50 }]);
 	});
 
 	it('should drop the error of a batch that a refresh replaced', async () => {
@@ -112,6 +136,17 @@ describe('useLoadMoreBatches', () => {
 		expect(fetchBatch).toHaveBeenNthCalledWith(1, { skip: 50, take: 50 });
 		expect(fetchBatch).toHaveBeenNthCalledWith(2, { skip: 100, take: 50 });
 		expect(fetchBatch).toHaveBeenNthCalledWith(3, { skip: 60, take: 50 });
+	});
+
+	it('should not skip rows when a row left the list after a batch that added none', async () => {
+		const batches = useLoadMoreBatches(50);
+		const fetchBatch = vi.fn(async () => ['row']);
+
+		await batches.loadMore(50, fetchBatch, () => false);
+		// A row moved to another folder, so the list has 49 rows now.
+		await batches.loadMore(49, fetchBatch, vi.fn());
+
+		expect(fetchBatch).toHaveBeenNthCalledWith(2, { skip: 49, take: 50 });
 	});
 
 	it('should load one batch at a time', async () => {
