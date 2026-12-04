@@ -1,0 +1,164 @@
+import type { ModuleRegistry } from '@n8n/backend-common';
+import { mockInstance } from '@n8n/backend-test-utils';
+import { PrometheusMetricsConfig } from '@n8n/config';
+import type { InstanceSettings } from 'n8n-core';
+import promClient from 'prom-client';
+import { mock } from 'vitest-mock-extended';
+
+import { PrometheusLeaseMetricsService } from '../lease-metrics.service';
+
+describe('PrometheusLeaseMetricsService', () => {
+	const config = mockInstance(PrometheusMetricsConfig, {
+		prefix: 'n8n_',
+		includeLeaseMetrics: true,
+	});
+	const instanceSettings = mock<InstanceSettings>({ instanceType: 'main' });
+	const moduleRegistry = mock<ModuleRegistry>();
+
+	let service: PrometheusLeaseMetricsService;
+
+	const names = [
+		'n8n_leases_held',
+		'n8n_leases_ready',
+		'n8n_lease_sessions_live',
+		'n8n_lease_claims_total',
+		'n8n_lease_sessions_lost_total',
+	];
+
+	const value = async (name: string, kind: string) => {
+		const metric = await promClient.register.getSingleMetric(name)?.get();
+		return metric?.values.find((v) => v.labels.kind === kind)?.value;
+	};
+
+	beforeEach(() => {
+		promClient.register.clear();
+		vi.clearAllMocks();
+		Object.assign(config, { prefix: 'n8n_', includeLeaseMetrics: true });
+		Object.assign(instanceSettings, { instanceType: 'main' });
+		moduleRegistry.isActive.mockReturnValue(true);
+		service = new PrometheusLeaseMetricsService(config, instanceSettings, moduleRegistry);
+	});
+
+	afterEach(() => {
+		promClient.register.clear();
+	});
+
+	describe('enabled', () => {
+		it('is true when opted in, on a main instance, with the module active', () => {
+			expect(service.enabled).toBe(true);
+		});
+
+		it('is false when not opted in', () => {
+			config.includeLeaseMetrics = false;
+			expect(service.enabled).toBe(false);
+		});
+
+		it.each(['worker', 'webhook'])('is false on a %s instance', (instanceType) => {
+			Object.assign(instanceSettings, { instanceType });
+			expect(service.enabled).toBe(false);
+		});
+
+		it('is false when the module is not active', () => {
+			moduleRegistry.isActive.mockReturnValue(false);
+			expect(service.enabled).toBe(false);
+		});
+	});
+
+	describe('before init', () => {
+		it('is not recording', () => {
+			expect(service.recording).toBe(false);
+		});
+
+		it('creates no metric and does not throw when a method is called', () => {
+			expect(() => {
+				service.setLeasesHeld('test-kind', 1);
+				service.setLeasesReady('test-kind', 1);
+				service.setLiveSessions('test-kind', 1);
+				service.recordClaims('test-kind', 1);
+				service.recordSessionLost('test-kind');
+			}).not.toThrow();
+
+			expect(promClient.register.getMetricsAsArray()).toEqual([]);
+		});
+	});
+
+	describe('init', () => {
+		it('is recording after init', () => {
+			service.init();
+
+			expect(service.recording).toBe(true);
+		});
+
+		it('registers exactly the five metrics with the configured prefix', () => {
+			Object.assign(config, { prefix: 'custom_' });
+
+			service.init();
+
+			const registered = promClient.register.getMetricsAsArray().map((metric) => metric.name);
+			expect(registered.sort()).toEqual(
+				names.map((name) => name.replace(/^n8n_/, 'custom_')).sort(),
+			);
+		});
+
+		it('labels each metric with the kind only', async () => {
+			service.init();
+			service.setLeasesHeld('test-kind', 1);
+			service.setLeasesReady('test-kind', 1);
+			service.setLiveSessions('test-kind', 1);
+			service.recordClaims('test-kind', 1);
+			service.recordSessionLost('test-kind');
+
+			const metrics = await promClient.register.getMetricsAsJSON();
+			expect(metrics.map(({ values }) => values.map(({ labels }) => labels))).toEqual(
+				names.map(() => [{ kind: 'test-kind' }]),
+			);
+		});
+	});
+
+	describe('recording', () => {
+		beforeEach(() => {
+			service.init();
+		});
+
+		it('sets the held leases of a kind', async () => {
+			service.setLeasesHeld('kind-a', 3);
+			service.setLeasesHeld('kind-a', 2);
+			service.setLeasesHeld('kind-b', 5);
+
+			expect(await value('n8n_leases_held', 'kind-a')).toBe(2);
+			expect(await value('n8n_leases_held', 'kind-b')).toBe(5);
+		});
+
+		it('sets the ready leases of a kind', async () => {
+			service.setLeasesReady('kind-a', 3);
+			service.setLeasesReady('kind-a', 2);
+			service.setLeasesReady('kind-b', 5);
+
+			expect(await value('n8n_leases_ready', 'kind-a')).toBe(2);
+			expect(await value('n8n_leases_ready', 'kind-b')).toBe(5);
+		});
+
+		it('sets the live sessions of a kind', async () => {
+			service.setLiveSessions('kind-a', 4);
+			service.setLiveSessions('kind-a', 3);
+
+			expect(await value('n8n_lease_sessions_live', 'kind-a')).toBe(3);
+		});
+
+		it('adds the claimed leases of a kind', async () => {
+			service.recordClaims('kind-a', 2);
+			service.recordClaims('kind-a', 3);
+			service.recordClaims('kind-b', 1);
+
+			expect(await value('n8n_lease_claims_total', 'kind-a')).toBe(5);
+			expect(await value('n8n_lease_claims_total', 'kind-b')).toBe(1);
+		});
+
+		it('counts each lost session of a kind', async () => {
+			service.recordSessionLost('kind-a');
+			service.recordSessionLost('kind-a');
+
+			expect(await value('n8n_lease_sessions_lost_total', 'kind-a')).toBe(2);
+		});
+	});
+});

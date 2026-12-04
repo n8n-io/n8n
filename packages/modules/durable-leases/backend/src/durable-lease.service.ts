@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 
 import { DatabaseLeaseProvider } from './database-lease-provider';
 import { systemClock } from './lease-session-manager';
+import { LeaseMetricsSink } from './lease-metrics-sink';
 import { assertClaimSettings, assertLeaseTimings } from './lease-timings';
 
 export type LeaseTransaction = OperationContext;
@@ -34,6 +35,7 @@ export class DurableLeaseService {
 		sessions: LeaseSessionRepository,
 		leases: LeaseRepository,
 		txRunner: TransactionRunner,
+		metricsSink: LeaseMetricsSink,
 	) {
 		assertLeaseTimings(config);
 		assertClaimSettings(config);
@@ -47,6 +49,7 @@ export class DurableLeaseService {
 			bootId: randomUUID(),
 			clock: systemClock,
 			logger: logger.scoped('durable-leases'),
+			metrics: metricsSink.resolve(),
 		});
 		this.leaseService = new LeaseService(this.provider);
 	}

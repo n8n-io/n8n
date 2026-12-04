@@ -6,6 +6,7 @@ export {
 	UnknownLeaseKindError,
 } from './errors';
 export { LeaseService } from './lease-service';
+export type { LeaseMetrics } from './metrics';
 export type { LeaseProvider } from './provider';
 export type {
 	Lease,

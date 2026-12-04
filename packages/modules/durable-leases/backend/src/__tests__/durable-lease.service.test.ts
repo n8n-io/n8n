@@ -10,13 +10,17 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
-import type { LeaseKind } from '@n8n/leases';
+import type { LeaseKind, LeaseMetrics } from '@n8n/leases';
 import { UnknownLeaseKindError } from '@n8n/leases';
 import { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
+import { DatabaseLeaseProvider } from '../database-lease-provider';
 import type { LeaseTransaction } from '../durable-lease.service';
 import { DurableLeaseService } from '../durable-lease.service';
+import { LeaseMetricsSink } from '../lease-metrics-sink';
+
+vi.mock('../database-lease-provider', { spy: true });
 
 describe('DurableLeaseService', () => {
 	const validTimings = {
@@ -188,5 +192,28 @@ describe('DurableLeaseService', () => {
 			expect.objectContaining({ leaseKind: 'kind-a', claimingSessionId: inserted.id }),
 			{},
 		);
+	});
+
+	describe('metrics', () => {
+		it('passes no-op metrics to the provider when nothing is bound', () => {
+			build();
+
+			expect(DatabaseLeaseProvider).toHaveBeenLastCalledWith(
+				expect.objectContaining({ metrics: expect.objectContaining({ recording: false }) }),
+			);
+		});
+
+		it('resolves the bound sink once and passes its metrics to the provider', () => {
+			const bound = mock<LeaseMetrics>({ recording: true });
+			const resolve = vi.fn(() => bound);
+			Container.set(LeaseMetricsSink, { resolve });
+
+			build();
+
+			expect(resolve).toHaveBeenCalledTimes(1);
+			expect(DatabaseLeaseProvider).toHaveBeenLastCalledWith(
+				expect.objectContaining({ metrics: bound }),
+			);
+		});
 	});
 });
