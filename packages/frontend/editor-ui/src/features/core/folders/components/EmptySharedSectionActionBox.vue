@@ -14,6 +14,7 @@ const { resourceType = 'workflows' } = defineProps<Props>();
 <template>
 	<N8nEmptyState
 		data-test-id="empty-shared-action-box"
+		:icon="{ type: 'icon', value: 'share' }"
 		:heading="i18n.baseText(`workflows.empty.shared-with-me.${resourceType}.heading`)"
 		:description="i18n.baseText(`workflows.empty.shared-with-me.${resourceType}.description`)"
 	/>
