@@ -59,6 +59,7 @@ import {
 	RenameNodeCommand,
 	ReplaceNodeParametersCommand,
 	UpdateNodeGroupCommand,
+	renameConnectionEndpoints,
 } from '@/app/models/history';
 import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import * as workflowsApi from '@/app/api/workflows';
@@ -554,17 +555,13 @@ export function useCanvasOperations() {
 			});
 		}
 
-		// The node may have been renamed since the update. An endpoint whose name no longer exists is the old name, in both undo and redo.
-		const withCurrentName = (endpoint: IConnection) =>
-			workflowDocumentStore.value.getNodeByName(endpoint.node)
-				? endpoint
-				: { ...endpoint, node: name };
-		const remap = ([source, target]: [IConnection, IConnection]): [IConnection, IConnection] => [
-			withCurrentName(source),
-			withCurrentName(target),
-		];
-		connectionsToRemove.map(remap).forEach(revertCreateConnection);
-		connectionsToRestore.map(remap).forEach(revertDeleteConnection);
+		// The node may have been renamed since the update. Only its own endpoints move to the current name: another node that is gone stays unconnected.
+		renameConnectionEndpoints(connectionsToRemove, restoreTo.name, name).forEach(
+			revertCreateConnection,
+		);
+		renameConnectionEndpoints(connectionsToRestore, restoreTo.name, name).forEach(
+			revertDeleteConnection,
+		);
 
 		nodeHelpers.updateNodeParameterIssuesByName(name);
 		nodeHelpers.updateNodeCredentialIssuesByName(name);

@@ -1085,8 +1085,14 @@ describe('NodeView', () => {
 			});
 		});
 
-		it('ignores the revert on a read-only canvas', async () => {
-			routeMock.name = VIEWS.DEMO;
+		it.each([
+			['canvas', () => (routeMock.name = VIEWS.DEMO)],
+			['route', () => (routeMock.meta = { nodeView: true, readOnlyCanvas: true })],
+		])('ignores the revert on a read-only %s', async (_, makeReadOnly) => {
+			useWorkflowsListStore().addWorkflow(
+				createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+			);
+			makeReadOnly();
 			const { findByTestId } = renderNodeView();
 			await findByTestId('canvas-stub-replace-first');
 			const revert = payload();

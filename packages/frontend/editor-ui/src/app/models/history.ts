@@ -353,6 +353,22 @@ export function snapshotNode(node: NodeVersionSnapshot): NodeVersionSnapshot {
 	};
 }
 
+/** Moves the endpoints on `from` to `to`. Any other endpoint stays as it is. */
+export function renameConnectionEndpoints(
+	connections: Array<[IConnection, IConnection]>,
+	from: string,
+	to: string,
+): Array<[IConnection, IConnection]> {
+	if (from === to) return connections;
+	const rename = (endpoint: IConnection) =>
+		endpoint.node === from ? { ...endpoint, node: to } : endpoint;
+	return connections.map(([source, target]): [IConnection, IConnection] => [
+		rename(source),
+		rename(target),
+	]);
+}
+
+/** The stored connections name the node as `before.name` does. */
 export class ChangeNodeVersionCommand extends Command {
 	private before: NodeVersionSnapshot;
 
@@ -410,6 +426,18 @@ export class ChangeNodeVersionCommand extends Command {
 				connectionsToRemove: this.connectionsToRemove,
 				onBeforeRevert: (live) => {
 					this.reverted = true;
+					// The reverse command restores to `live`, so its connections take that name.
+					const { name } = this.before;
+					this.connectionsToRestore = renameConnectionEndpoints(
+						this.connectionsToRestore,
+						name,
+						live.name,
+					);
+					this.connectionsToRemove = renameConnectionEndpoints(
+						this.connectionsToRemove,
+						name,
+						live.name,
+					);
 					this.after = snapshotNode(live);
 				},
 			};

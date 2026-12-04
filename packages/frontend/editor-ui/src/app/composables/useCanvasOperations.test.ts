@@ -8789,20 +8789,20 @@ describe('useCanvasOperations', () => {
 			});
 		});
 
-		it('remaps connections that carry an older name than the snapshot, as on redo', () => {
+		it('leaves the endpoint of a node that no longer exists alone', () => {
 			const payload = setup(liveNode({ name: 'HTTP renamed' }));
+			const toDeleted: [IConnection, IConnection] = [
+				{ node: 'HTTP', type: NodeConnectionTypes.Main, index: 0 },
+				{ node: 'Deleted', type: NodeConnectionTypes.Main, index: 0 },
+			];
 
 			useCanvasOperations().revertChangeNodeVersion({
 				...payload,
-				restoreTo: { ...payload.restoreTo, name: 'HTTP renamed' },
+				connectionsToRestore: [toDeleted],
+				connectionsToRemove: [],
 			});
 
-			expect(workflowDocumentStoreInstance.addConnection).toHaveBeenCalledWith({
-				connection: [{ ...toRestore[0], node: 'HTTP renamed' }, toRestore[1]],
-			});
-			expect(workflowDocumentStoreInstance.removeConnection).toHaveBeenCalledWith({
-				connection: [toRemove[0], { ...toRemove[1], node: 'HTTP renamed' }],
-			});
+			expect(workflowDocumentStoreInstance.addConnection).not.toHaveBeenCalled();
 		});
 
 		it('does not write credentials when neither the snapshot nor the node has any', () => {

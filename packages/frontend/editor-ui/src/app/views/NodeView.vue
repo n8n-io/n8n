@@ -864,7 +864,7 @@ async function onRevertReplaceNodeParameters({
 
 // Must stay synchronous: the command reads what `onBeforeRevert` captured right after `emit`.
 function onRevertChangeNodeVersion(payload: RevertChangeNodeVersionPayload) {
-	if (isCanvasReadOnly.value) return;
+	if (isReadOnlyRoute.value || isCanvasReadOnly.value) return;
 
 	revertChangeNodeVersion(payload);
 }

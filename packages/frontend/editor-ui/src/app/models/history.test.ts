@@ -230,6 +230,25 @@ describe('ChangeNodeVersionCommand', () => {
 		expect(payload.fromVersion).toBe(1);
 	});
 
+	it('moves its own endpoints to the live name for the reverse command', async () => {
+		const live: NodeVersionSnapshot = { ...after(), name: 'HTTP renamed' };
+		const command = new ChangeNodeVersionCommand('node-1', before(), after(), restored, removed, 1);
+		listen(({ onBeforeRevert }) => onBeforeRevert(live));
+
+		await command.revert();
+		const payload = await revertAndCapture(
+			command.getReverseCommand(2) as ChangeNodeVersionCommand,
+		);
+
+		expect(payload.restoreTo.name).toBe('HTTP renamed');
+		expect(payload.connectionsToRestore).toEqual([
+			[{ ...removed[0][0], node: 'HTTP renamed' }, removed[0][1]],
+		]);
+		expect(payload.connectionsToRemove).toEqual([
+			[{ ...restored[0][0], node: 'HTTP renamed' }, restored[0][1]],
+		]);
+	});
+
 	it('reverses to the after snapshot when onBeforeRevert is not called', async () => {
 		const command = new ChangeNodeVersionCommand('node-1', before(), after(), [], [], 1);
 
