@@ -1,0 +1,74 @@
+import type { ExecutionStatus, ITaskData } from 'n8n-workflow';
+import { planExecutionPushRepair } from './utils';
+
+function task(executionStatus: ExecutionStatus | undefined, executionIndex = 0): ITaskData {
+	return {
+		executionIndex,
+		startTime: 1000,
+		executionTime: 5,
+		source: [],
+		executionStatus,
+		data: { main: [[{ json: { value: 1 } }]] },
+	};
+}
+
+describe('planExecutionPushRepair', () => {
+	it('stops a node whose finished message was lost, and writes its run with the push index', () => {
+		const plan = planExecutionPushRepair({
+			rememberedRuns: [{ nodeName: 'Fast', executionIndex: 2 }],
+			runsInFlight: [{ nodeName: 'Fast', executionIndex: 2 }],
+			liveRunData: {},
+			fetchedRunData: { Fast: [task('success', 41)] },
+			startedRuns: { Fast: [{ executionIndex: 2, startTime: 500 }] },
+		});
+
+		expect(plan).toEqual({
+			runsToStop: [{ nodeName: 'Fast', executionIndex: 2 }],
+			tasksToWrite: [
+				{
+					nodeName: 'Fast',
+					task: {
+						executionIndex: 2,
+						startTime: 500,
+						executionTime: 5,
+						source: [],
+						executionStatus: 'success',
+						data: { main: [[{ json: { value: 1 } }]] },
+					},
+				},
+			],
+		});
+	});
+
+	it('keeps the spinner of a node that the server still reports as running', () => {
+		// The server is ahead: one run finished there and the next one runs.
+		const plan = planExecutionPushRepair({
+			rememberedRuns: [{ nodeName: 'Slow', executionIndex: 3 }],
+			runsInFlight: [{ nodeName: 'Slow', executionIndex: 3 }],
+			liveRunData: {},
+			fetchedRunData: { Slow: [task('success', 6), task('running', 7)] },
+			startedRuns: { Slow: [{ executionIndex: 3, startTime: 500 }] },
+		});
+
+		expect(plan).toEqual({ runsToStop: [], tasksToWrite: [] });
+	});
+
+	it('keeps the spinner of a loop node while the server has fewer finished runs than the editor knows', () => {
+		// One iteration finished live and one runs. The server knows only the first,
+		// and pads the loop gap with a task that has no status.
+		const plan = planExecutionPushRepair({
+			rememberedRuns: [{ nodeName: 'Body', executionIndex: 6 }],
+			runsInFlight: [{ nodeName: 'Body', executionIndex: 6 }],
+			liveRunData: { Body: [task('success', 4)] },
+			fetchedRunData: { Body: [task('success', 10), task(undefined, 11)] },
+			startedRuns: {
+				Body: [
+					{ executionIndex: 4, startTime: 400 },
+					{ executionIndex: 6, startTime: 600 },
+				],
+			},
+		});
+
+		expect(plan).toEqual({ runsToStop: [], tasksToWrite: [] });
+	});
+});

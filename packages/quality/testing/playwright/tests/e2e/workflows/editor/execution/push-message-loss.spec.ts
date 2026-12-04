@@ -5,14 +5,13 @@ import { test, expect } from '../../../../../fixtures/base';
 import type { n8nPage } from '../../../../../pages/n8nPage';
 
 /**
- * CAP-45 reproduction. The editor gets each execution push message once. These
- * tests break the push socket in the browser and check that the canvas still
- * ends up correct. They fail on master: they document the bug.
+ * The editor gets each execution push message once. These tests break the
+ * push socket in the browser and check that the editor repairs the canvas.
  *
  * Workflow: Trigger -> Fast (2 s) -> After Fast, and Trigger -> Slow (12 s).
  * Slow keeps the run going, so `executionFinished` cannot hide a stuck
  * spinner on Fast before the assertion runs. Slow must outlast the repair
- * window, or the test passes on master.
+ * window, or the test passes without the repair.
  *
  * The lost run-end test has its own workflow without Slow: it needs no other
  * running node.
@@ -26,7 +25,7 @@ const SLOW = 'Slow';
 /** Time the editor gets to repair a node state before the test calls it stuck. Must stay below Slow. */
 const REPAIR_WINDOW_MS = 5_000;
 
-/** The silence timer of the planned fix is 10 s. The run-end repair needs a longer window. */
+/** The silence timer of the editor is 10 s. The run-end repair needs a longer window. */
 const RUN_END_REPAIR_WINDOW_MS = 15_000;
 
 function sleepCode(ms: number): string {
