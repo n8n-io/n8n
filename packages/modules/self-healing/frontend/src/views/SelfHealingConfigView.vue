@@ -94,6 +94,7 @@ const scopeOptions = computed<Array<SegmentOption<'all' | 'selected'>>>(() => [
 	},
 	{ value: 'selected', label: i18n.baseText('selfHealing.config.selected') },
 ]);
+const workflowPickerOpen = ref(false);
 const workflowPickerItems = computed<ComboboxItem[]>(() =>
 	(choices.value?.workflows ?? [])
 		.filter(({ id }) => !form.value.workflowIds.includes(id))
@@ -105,7 +106,13 @@ const workflowPickerItems = computed<ComboboxItem[]>(() =>
 			// Keep the menu open so users can add several workflows in a row.
 			onSelect: (event: Event) => {
 				event.preventDefault();
+				// Reka still emits select for disabled items.
+				if (reservedWorkflows.value.has(id)) return;
+
 				addWorkflow(id);
+				if (workflowPickerItems.value.length === 0) {
+					workflowPickerOpen.value = false;
+				}
 			},
 		})),
 );
@@ -475,6 +482,7 @@ onBeforeRouteUpdate(async (to, from) => {
 						<N8nSettingsRow layout="custom">
 							<N8nCombobox2
 								id="self-healing-workflows"
+								v-model:open="workflowPickerOpen"
 								model-value=""
 								icon="search"
 								open-on-click
