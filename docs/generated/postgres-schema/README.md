@@ -140,7 +140,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.oauth_authorization_codes](public.oauth_authorization_codes.md) | 13 |  | BASE TABLE |
 | [public.oauth_client_credential](public.oauth_client_credential.md) | 12 |  | BASE TABLE |
 | [public.oauth_clients](public.oauth_clients.md) | 11 |  | BASE TABLE |
-| [public.oauth_refresh_tokens](public.oauth_refresh_tokens.md) | 8 |  | BASE TABLE |
+| [public.oauth_refresh_tokens](public.oauth_refresh_tokens.md) | 10 |  | BASE TABLE |
 | [public.oauth_user_consents](public.oauth_user_consents.md) | 5 |  | BASE TABLE |
 | [public.poller_state](public.poller_state.md) | 7 |  | BASE TABLE |
 | [public.processed_data](public.processed_data.md) | 5 |  | BASE TABLE |
@@ -190,7 +190,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.type_availability_policy](public.type_availability_policy.md) | 7 |  | BASE TABLE |
 | [public.type_availability_policy_attachment](public.type_availability_policy_attachment.md) | 6 |  | BASE TABLE |
 | [public.type_availability_policy_scope](public.type_availability_policy_scope.md) | 8 |  | BASE TABLE |
-| [public.user](public.user.md) | 16 |  | BASE TABLE |
+| [public.user](public.user.md) | 17 |  | BASE TABLE |
 | [public.user_api_keys](public.user_api_keys.md) | 9 |  | BASE TABLE |
 | [public.user_favorites](public.user_favorites.md) | 4 |  | BASE TABLE |
 | [public.variables](public.variables.md) | 5 |  | BASE TABLE |
@@ -1942,8 +1942,10 @@ erDiagram
 }
 "public.oauth_refresh_tokens" {
   varchar clientId FK
+  bigint consumedAt
   timestamp_3__with_time_zone createdAt
   bigint expiresAt
+  uuid familyId
   varchar resource
   json scope
   varchar_255_ token
@@ -2444,6 +2446,7 @@ erDiagram
   varchar_255_ password
   json personalizationAnswers
   varchar_128_ roleSlug FK
+  integer sessionGeneration
   json settings
   timestamp_3__with_time_zone updatedAt
 }

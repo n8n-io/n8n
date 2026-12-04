@@ -7,7 +7,14 @@ const type = (
 	access: ProjectTypeAccess['access'],
 	scope: ProjectTypeAccess['scope'],
 	optInAvailable = false,
-): ProjectTypeAccess => ({ name: 'slackApi', access, scope, matchedRuleId: null, optInAvailable });
+): ProjectTypeAccess => ({
+	name: 'slackApi',
+	access,
+	scope,
+	matchedRuleId: null,
+	optInAvailable,
+	blockedAllow: false,
+});
 
 describe('isLockedByInstance', () => {
 	it.each([

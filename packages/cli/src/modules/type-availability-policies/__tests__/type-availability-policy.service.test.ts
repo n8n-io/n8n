@@ -2647,11 +2647,12 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'project',
 					matchedRuleId: 'allow-notion',
 					optInAvailable: false,
+					blockedAllow: false,
 				},
 			]);
 		});
 
-		it('reports a type that the instance restricts as restricted by the instance', async () => {
+		it('reports a type that the instance restricts as restricted by the instance, with the project allow blocked', async () => {
 			givenScopes(
 				{ rules: [{ id: 'deny-slack', action: 'deny', selector: { kind: 'name', value: SLACK } }] },
 				{
@@ -2668,7 +2669,30 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'instance',
 					matchedRuleId: 'deny-slack',
 					optInAvailable: false,
+					blockedAllow: true,
 				},
+			]);
+		});
+
+		it('flags a blocked project allow for each type that a package rule matches and the instance restricts', async () => {
+			givenScopes(
+				{ rules: [{ id: 'deny-slack', action: 'deny', selector: { kind: 'name', value: SLACK } }] },
+				{
+					rules: [
+						{
+							id: 'allow-base',
+							action: 'allow',
+							selector: { kind: 'package', value: 'n8n-nodes-base' },
+						},
+					],
+				},
+			);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [GMAIL, SLACK]);
+
+			expect(result.types).toEqual([
+				expect.objectContaining({ name: GMAIL, access: 'allow', blockedAllow: false }),
+				expect.objectContaining({ name: SLACK, access: 'deny', blockedAllow: true }),
 			]);
 		});
 
@@ -2684,6 +2708,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'instance',
 					matchedRuleId: 'delegate-notion',
 					optInAvailable: true,
+					blockedAllow: false,
 				},
 			]);
 		});
@@ -2700,6 +2725,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'project',
 					matchedRuleId: null,
 					optInAvailable: true,
+					blockedAllow: false,
 				},
 			]);
 		});
@@ -2719,6 +2745,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'project',
 					matchedRuleId: 'deny-gmail',
 					optInAvailable: false,
+					blockedAllow: false,
 				},
 				{
 					name: SLACK,
@@ -2726,6 +2753,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'instance',
 					matchedRuleId: null,
 					optInAvailable: false,
+					blockedAllow: false,
 				},
 			]);
 		});
@@ -2835,6 +2863,7 @@ describe('TypeAvailabilityPolicyService', () => {
 					scope: 'project',
 					matchedRuleId: 'deny-gmail-tool',
 					optInAvailable: false,
+					blockedAllow: false,
 				},
 			]);
 		});

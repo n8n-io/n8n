@@ -5,10 +5,11 @@ import { waitFor } from '@testing-library/vue';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useProjectPolicyStore } from './project-policy.store';
+import { blockedByInstance } from '../__tests__/mocks';
 import { useProjectTypeAccess } from './useProjectTypeAccess';
 import { useBulkSelection } from '../policy-access/useBulkSelection';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
-import type { InstancePolicy } from '../type-availability-policies.api';
+import type { InstancePolicy, ProjectPolicy } from '../type-availability-policies.api';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
 const mocks = vi.hoisted(() => ({
@@ -35,19 +36,31 @@ const TELEGRAM = 'n8n-nodes-base.telegram';
 const NOTION = 'n8n-nodes-base.notion';
 const IN_USE = { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 };
 
-const policy = (version: number): InstancePolicy<'node'> => ({
+const policy = (
+	version: number,
+	rules: InstancePolicy<'node'>['rules'] = [],
+	warnings: ProjectPolicy<'node'>['warnings'] = [],
+): ProjectPolicy<'node'> => ({
 	scopeId: 'scope-1',
-	rules: [],
+	rules,
 	defaultAction: 'allow',
 	version,
+	warnings,
 });
 
 const type = (
 	name: string,
 	access: ProjectTypeAccess['access'],
 	scope: ProjectTypeAccess['scope'],
-	optInAvailable = false,
-): ProjectTypeAccess => ({ name, access, scope, matchedRuleId: null, optInAvailable });
+	{ optInAvailable = false, blockedAllow = false } = {},
+): ProjectTypeAccess => ({
+	name,
+	access,
+	scope,
+	matchedRuleId: null,
+	optInAvailable,
+	blockedAllow,
+});
 
 const access = (projectVersion: number, types: ProjectTypeAccess[]) => ({
 	instanceVersion: 1,
@@ -106,7 +119,7 @@ describe('useProjectTypeAccess', () => {
 
 		it('locks a type that the instance leaves open to project opt-in, because opt-in is not part of V1', async () => {
 			mocks.fetchProjectAccess.mockResolvedValue(
-				access(1, [type(SLACK, 'deny', 'instance', true)]),
+				access(1, [type(SLACK, 'deny', 'instance', { optInAvailable: true })]),
 			);
 
 			const { types } = await setup();
@@ -117,11 +130,45 @@ describe('useProjectTypeAccess', () => {
 		});
 
 		it('keeps a type that the project restricts editable, also when opt-in is open for it', async () => {
-			mocks.fetchProjectAccess.mockResolvedValue(access(1, [type(SLACK, 'deny', 'project', true)]));
+			mocks.fetchProjectAccess.mockResolvedValue(
+				access(1, [type(SLACK, 'deny', 'project', { optInAvailable: true })]),
+			);
 
 			const { types } = await setup();
 
 			expect(types.value[0]).toEqual(expect.objectContaining({ setBy: 'project', editable: true }));
+		});
+	});
+
+	describe('blockedAllow', () => {
+		it('marks a row that the server flags, whatever rule the project has', async () => {
+			mocks.fetchProjectAccess.mockResolvedValue(
+				access(1, [
+					type(SLACK, 'allow', 'instance'),
+					type(TELEGRAM, 'deny', 'instance', { blockedAllow: true }),
+				]),
+			);
+
+			const { types } = await setup();
+
+			expect(types.value).toEqual([
+				expect.objectContaining({ name: SLACK, blockedAllow: false }),
+				expect.objectContaining({ name: TELEGRAM, editable: false, blockedAllow: true }),
+			]);
+		});
+
+		it('does not mark a row from the warnings of the policy alone', async () => {
+			mocks.fetchProjectPolicy.mockResolvedValue(
+				policy(
+					1,
+					[{ id: 'allow-telegram', action: 'allow', selector: { kind: 'name', value: TELEGRAM } }],
+					[blockedByInstance('allow-telegram')],
+				),
+			);
+
+			const { types } = await setup();
+
+			expect(types.value.map((row) => row.blockedAllow)).toEqual([false, false]);
 		});
 	});
 

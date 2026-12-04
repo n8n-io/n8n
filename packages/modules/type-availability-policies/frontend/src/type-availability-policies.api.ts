@@ -162,12 +162,12 @@ export async function createProjectPolicy(
 	return await makeRestApiRequest(context, 'POST', '/project-policies', { projectId });
 }
 
-/** The composed policy of one kind in a project. It has the shape of the instance policy. */
-export type ProjectPolicy<K extends RestrictedTypeKind> = InstancePolicyByKind[K];
+/** The composed policy of one kind in a project. A read returns the warnings that a save returns. */
+export type ProjectPolicy<K extends RestrictedTypeKind> = InstancePolicyWriteResult<K>;
 
 export type ProjectPolicyByKind = { [K in RestrictedTypeKind]: ProjectPolicy<K> };
 
-/** The policy of one team project. It has the shape of the instance policy of the same kind. */
+/** The policy of one team project. */
 export async function fetchProjectPolicy<K extends RestrictedTypeKind>(
 	context: IRestApiContext,
 	projectId: string,
