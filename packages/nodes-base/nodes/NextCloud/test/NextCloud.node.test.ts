@@ -525,8 +525,7 @@ describe('NextCloud Node', () => {
 
 			const options = requestOptions(requestWithAuthentication);
 			expect(options).toMatchObject({ method: 'PROPFIND', uri: webDavUri('/projects') });
-			// No Depth header: Nextcloud then lists the children, as before
-			expect(options.headers).toEqual({ 'Content-Type': 'application/xml' });
+			expect(options.headers).toEqual({ 'Content-Type': 'application/xml', Depth: '1' });
 			for (const prop of [
 				'oc:fileid',
 				'd:getlastmodified',
