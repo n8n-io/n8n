@@ -299,6 +299,11 @@ export const BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT = createExperiment(
 );
 // EOF Experiment cleanup
 
+// Experiment cleanup (162_onboarding_builds_prompt)
+// Cloud assigns participation at signup. The editor only reports the treatment handoff.
+export const ONBOARDING_BUILDS_PROMPT_EXPERIMENT = createExperiment('162_onboarding_builds_prompt');
+// EOF Experiment cleanup
+
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,

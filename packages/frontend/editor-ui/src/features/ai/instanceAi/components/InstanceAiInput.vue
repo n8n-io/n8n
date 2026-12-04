@@ -285,6 +285,10 @@ defineExpose({
 	appendText,
 	setText,
 	setPrefill,
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	submit: handleSubmit,
+	getEditorElement: () => chatInputRef.value?.getInputElement(),
+	// EOF Experiment cleanup
 	setTextIfEmpty,
 	clearTextIfMatches,
 	isDirty,
