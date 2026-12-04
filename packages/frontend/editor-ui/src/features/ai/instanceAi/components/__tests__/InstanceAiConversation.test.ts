@@ -20,7 +20,9 @@ import { provideThread, useInstanceAiStore, type ThreadRuntime } from '../../ins
 import { useAssistantCreditsStore } from '../../assistantCredits.store';
 import {
 	consumePendingFirstMessage,
+	getPendingComposerDraft,
 	getPendingWorkflowAttachment,
+	stashPendingComposerDraft,
 	stashPendingFirstMessage,
 	stashPendingAgentAttachment,
 	stashPendingRedirectLanding,
@@ -880,6 +882,10 @@ describe('InstanceAiConversation', () => {
 
 			expect(inputSetTextSpy).not.toHaveBeenCalled();
 			expect(conversation.vm.isDirty()).toBe(true);
+			expect(getPendingComposerDraft('thread-1')).toEqual({
+				text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+			});
 
 			thread.hydrationStatus = 'ready';
 			await nextTick();
@@ -890,6 +896,60 @@ describe('InstanceAiConversation', () => {
 				'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
 			);
 			expect(conversation.vm.isDirty()).toBe(true);
+			wrapper.unmount();
+		});
+
+		it('overwrites a stale stashed draft when setPrefill queues while the composer is unmounted', async () => {
+			store.isOnboardingChromeHidden.mockReturnValue(true);
+			thread.hydrationStatus = 'hydrating';
+			stashPendingComposerDraft('thread-1', {
+				text: 'Stale draft',
+				prefillType: 'handoff_agent_change_request',
+			});
+
+			const firstMount = mountConversation();
+			const firstConversation = firstMount.findComponent(InstanceAiConversation);
+			firstConversation.vm.setPrefill({
+				text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+				prefillId: 'publish-workflow',
+			});
+
+			expect(getPendingComposerDraft('thread-1')).toEqual({
+				text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+				prefillId: 'publish-workflow',
+			});
+			firstMount.unmount();
+
+			thread.hydrationStatus = 'ready';
+			const secondMount = mountConversation();
+			await nextTick();
+			await nextTick();
+
+			expect(inputSetTextSpy).toHaveBeenCalledWith(
+				'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+			);
+			secondMount.unmount();
+		});
+
+		it('forwards setPrefill directly to the mounted composer and clears any stale stashed draft', () => {
+			stashPendingComposerDraft('thread-1', {
+				text: 'Stale draft',
+				prefillType: 'handoff_agent_change_request',
+			});
+			const wrapper = mountConversation();
+			const conversation = wrapper.findComponent(InstanceAiConversation);
+
+			conversation.vm.setPrefill({
+				text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+			});
+
+			expect(inputSetTextSpy).toHaveBeenCalledWith(
+				'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+			);
+			expect(getPendingComposerDraft('thread-1')).toBeNull();
 			wrapper.unmount();
 		});
 	});

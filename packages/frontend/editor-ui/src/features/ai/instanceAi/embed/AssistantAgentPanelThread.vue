@@ -168,7 +168,7 @@ function onMessageAccepted({ clientContext }: { clientContext?: Record<string, u
 
 function onDraftCleared(): void {
 	messageTelemetry.setPrefill(null);
-	if (!handoffContext.value) clearPendingComposerDraft(props.threadId);
+	clearPendingComposerDraft(props.threadId);
 }
 
 /** Like the current runtime, the composer shows a pending agent preview hand-off as a chip. */

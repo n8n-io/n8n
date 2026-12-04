@@ -306,6 +306,25 @@ describe('AssistantAgentPanelThread', () => {
 		expect(getPendingComposerDraft('thread-1')).toBeNull();
 	});
 
+	it('clears a stashed draft while a hand-off context is present when the user clears the composer', async () => {
+		stashPendingHandoffContext('thread-1', preview);
+		stashPendingComposerDraft('thread-1', {
+			text: 'Fix the reply tone',
+			prefillType: 'handoff_agent_change_request',
+		});
+		const wrapper = await render();
+		expect(setDraft).toHaveBeenCalledWith('Fix the reply tone');
+
+		(panelProps.current.onDraftCleared as () => void)();
+		expect(getPendingComposerDraft('thread-1')).toBeNull();
+		expect(getPendingHandoffContext('thread-1')).toEqual(preview);
+
+		wrapper.unmount();
+		setDraft.mockClear();
+		await render();
+		expect(setDraft).not.toHaveBeenCalled();
+	});
+
 	it('reports a suggestion that the host sends as a pre-fill', async () => {
 		const wrapper = await render();
 

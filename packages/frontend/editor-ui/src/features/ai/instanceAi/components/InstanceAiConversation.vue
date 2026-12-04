@@ -880,14 +880,18 @@ function isDirty(): boolean {
 function setPrefill(prefill: InstanceAiPrefillPayload) {
 	if (chatInputRef.value) {
 		pendingComposerDraft.value = null;
+		generatedComposerDraft.value = null;
+		clearPendingComposerDraft(thread.id);
 		chatInputRef.value.setPrefill(prefill);
 		return;
 	}
-	pendingComposerDraft.value = {
+	const draft: PendingComposerDraft = {
 		text: prefill.text,
 		prefillType: prefill.prefillType,
 		...(prefill.prefillId ? { prefillId: prefill.prefillId } : {}),
 	};
+	stashPendingComposerDraft(thread.id, draft);
+	pendingComposerDraft.value = draft;
 }
 
 /**
