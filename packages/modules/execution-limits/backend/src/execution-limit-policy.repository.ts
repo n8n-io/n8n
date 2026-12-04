@@ -3,6 +3,7 @@ import { Service } from '@n8n/di';
 import { DataSource, In, Not, IsNull } from '@n8n/typeorm';
 
 import { ExecutionLimitPolicyAssignment } from './execution-limit-policy-assignment.entity';
+import { ExecutionLimitPolicyScopeAssignment } from './execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitPolicy } from './execution-limit-policy.entity';
 import type {
 	Page,
@@ -76,6 +77,17 @@ export class ExecutionLimitPolicyRepository {
 		for (const batch of chunkIds(ids)) {
 			await manager.delete(ExecutionLimitPolicy, { id: In(batch), name: Not(IsNull()) });
 		}
+	}
+
+	async countPolicyUses(
+		id: string,
+		ctx: OperationContext,
+	): Promise<{ projects: number; scopes: number }> {
+		const manager = this.table.managerFor(ctx);
+		const projects = await manager.countBy(ExecutionLimitPolicyAssignment, { policyId: id });
+		const scopes = await manager.countBy(ExecutionLimitPolicyScopeAssignment, { policyId: id });
+
+		return { projects, scopes };
 	}
 
 	async findSharedPoliciesWithProjectCount(

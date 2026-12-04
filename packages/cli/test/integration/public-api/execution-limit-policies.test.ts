@@ -182,18 +182,35 @@ describe('Public API /api/v1/execution-limits/policies', () => {
 		expect(await policyIdsOf(project.id)).toEqual([id]);
 	});
 
-	test('deletes a policy with its project and scope assignments', async () => {
-		const project = await createTeamProject();
+	test('deletes a policy that nothing uses', async () => {
 		const id = await createPolicy();
-		await assignmentTable().insert({ policyId: id, projectId: project.id });
-		await scopeTable().insert({ policyId: id, scope: 'newProjects' });
 
 		const response = await agent().delete(`${POLICIES}/${id}`);
 
 		expect(response.statusCode).toBe(204);
-		expect(await policyIdsOf(project.id)).toEqual([]);
-		expect(await scopeTable().count()).toBe(0);
 		expect((await agent().get(`${POLICIES}/${id}`)).statusCode).toBe(404);
+	});
+
+	test('rejects with 409 a policy that a project uses and keeps it', async () => {
+		const project = await createTeamProject();
+		const id = await createPolicy();
+		await assignmentTable().insert({ policyId: id, projectId: project.id });
+
+		const response = await agent().delete(`${POLICIES}/${id}`);
+
+		expect(response.statusCode).toBe(409);
+		expect(await policyIdsOf(project.id)).toEqual([id]);
+		expect((await agent().get(`${POLICIES}/${id}`)).body.projectCount).toBe(1);
+	});
+
+	test('rejects with 409 a policy that the new-projects scope uses', async () => {
+		const id = await createPolicy();
+		await scopeTable().insert({ policyId: id, scope: 'newProjects' });
+
+		const response = await agent().delete(`${POLICIES}/${id}`);
+
+		expect(response.statusCode).toBe(409);
+		expect(await scopeTable().countBy({ policyId: id })).toBe(1);
 	});
 
 	test('returns 404 for an unknown policy and for project-specific limits', async () => {

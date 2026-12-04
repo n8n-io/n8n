@@ -159,11 +159,12 @@ export class ExecutionLimitPoliciesPublicController {
 	@GlobalScope('executionLimit:update')
 	@ApiSummary('Preview: Delete an execution limit policy')
 	@ApiDescription(
-		`${PREVIEW}Deletes a policy. Its projects and the new-projects scope then have no policy, so they have no project limit.`,
+		`${PREVIEW}Deletes a policy. A policy that a project or the new-projects scope uses is rejected with 409. Remove the policy from them first.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(204)
 	@ApiErrorResponse(404)
+	@ApiErrorResponse(409)
 	@ApiErrorResponse(503)
 	async deleteExecutionLimitPolicy(
 		req: AuthenticatedRequest,

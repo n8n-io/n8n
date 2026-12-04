@@ -95,10 +95,11 @@ export class ExecutionLimitPolicyService {
 		});
 	}
 
-	/** The projects and the scopes of the policy then have no policy. */
+	/** A policy that a project or a scope uses cannot be deleted, so no limit goes away silently. */
 	async deletePolicy(policyId: string, updatedBy: string | null, loginId?: string): Promise<void> {
 		await this.writer.commit(updatedBy, loginId, async (ctx) => {
 			const { id } = await this.getPolicyOrFail(policyId, ctx);
+			await this.rejectUsedPolicy(id, ctx);
 			await this.policyRepository.deleteSharedPolicies([id], ctx);
 
 			return unaudited(undefined);
@@ -125,6 +126,16 @@ export class ExecutionLimitPolicyService {
 		if (!policy) throw new NotFoundError(`The execution limit policy ${policyId} does not exist`);
 
 		return policy;
+	}
+
+	// Each write holds the settings lock, so no other write can assign the policy after this.
+	private async rejectUsedPolicy(policyId: string, ctx: OperationContext): Promise<void> {
+		const { projects, scopes } = await this.policyRepository.countPolicyUses(policyId, ctx);
+		if (projects === 0 && scopes === 0) return;
+
+		throw new ConflictError(
+			`The execution limit policy ${policyId} is used by ${projects} project(s) and ${scopes} scope(s). Remove it from them first.`,
+		);
 	}
 
 	// Each write holds the settings lock, so no other write can take the name after this.

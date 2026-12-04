@@ -117,6 +117,25 @@ describe('ExecutionLimitPolicyRepository', () => {
 		});
 	});
 
+	describe('countPolicyUses', () => {
+		it('counts the projects and the scopes of the policy only', async () => {
+			const id = await insertPolicy({ name: 'Used' });
+			const other = await insertPolicy({ name: 'Other' });
+			await assignPolicyToProject(id, (await createTeamProject()).id);
+			await assignPolicyToProject(id, (await createTeamProject()).id);
+			await assignPolicyToProject(other, (await createTeamProject()).id);
+			await assignPolicyToScope(id, 'newProjects');
+
+			expect(await repository.countPolicyUses(id, {})).toEqual({ projects: 2, scopes: 1 });
+		});
+
+		it('returns zero for a policy that nothing uses', async () => {
+			const id = await insertPolicy({ name: 'Unused' });
+
+			expect(await repository.countPolicyUses(id, {})).toEqual({ projects: 0, scopes: 0 });
+		});
+	});
+
 	describe('findSharedPoliciesWithProjectCount', () => {
 		it('skips policies with no name', async () => {
 			await insertPolicy({ name: null });

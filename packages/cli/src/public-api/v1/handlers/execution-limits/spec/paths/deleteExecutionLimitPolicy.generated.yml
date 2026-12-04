@@ -5,7 +5,7 @@ summary: 'Preview: Delete an execution limit policy'
 description: |-
   **Preview** — breaking changes may still occur without major version bump.
 
-  Deletes a policy. Its projects and the new-projects scope then have no policy, so they have no project limit.
+  Deletes a policy. A policy that a project or the new-projects scope uses is rejected with 409. Remove the policy from them first.
 
   Requires the `executionLimit:update` API key scope.
 x-required-scope: executionLimit:update
@@ -26,6 +26,8 @@ responses:
     $ref: ../../../../shared/spec/responses/forbidden.yml
   '404':
     $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
   '429':
     $ref: ../../../../shared/spec/responses/tooManyRequests.yml
   '503':

@@ -672,19 +672,34 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		describe('deletePolicy', () => {
-			it('deletes the policy and its assignments, and lifts the limit', async () => {
-				const project = await createTeamProject();
+			it('deletes a policy that no project or scope uses', async () => {
 				const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 10 });
-				await assignPolicyToProject(policyId, project.id);
-				await assignPolicyToScope(policyId, 'newProjects');
-				await reloadSnapshot();
 
 				await policyService.deletePolicy(policyId, USER_ID);
 
 				expect(await policyRows()).toEqual([]);
-				expect(await assignments().findAllAssignments({})).toEqual([]);
-				expect(await scopePolicyIds('newProjects')).toEqual([]);
-				expect(service.getApplicableLimits(project.id)?.project).toBeNull();
+			});
+
+			it('rejects a policy that a project uses and keeps the limit', async () => {
+				const project = await createTeamProject();
+				const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 10 });
+				await assignPolicyToProject(policyId, project.id);
+				await reloadSnapshot();
+
+				await expect(policyService.deletePolicy(policyId, USER_ID)).rejects.toThrow(ConflictError);
+
+				expect(await policyRows()).toHaveLength(1);
+				expect(await assignments().findAllAssignments({})).toHaveLength(1);
+				expect(service.getApplicableLimits(project.id)?.project).not.toBeNull();
+			});
+
+			it('rejects a policy that the new-projects scope uses', async () => {
+				const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 10 });
+				await assignPolicyToScope(policyId, 'newProjects');
+
+				await expect(policyService.deletePolicy(policyId, USER_ID)).rejects.toThrow(ConflictError);
+
+				expect(await scopePolicyIds('newProjects')).toEqual([policyId]);
 			});
 
 			it('rejects a policy that does not exist', async () => {
