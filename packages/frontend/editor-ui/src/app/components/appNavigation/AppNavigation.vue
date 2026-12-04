@@ -125,12 +125,16 @@ const isExpanded = computed(() => !(uiStore.sidebarMenuCollapsed ?? false));
 // click on the rail does not make it flash open and shut.
 const pinnedItemId = ref<string | null>(null);
 // A page opened from the Projects panel keeps that panel, even for a project with its own
-// rail item, so the list does not change under the pointer.
+// rail item, so the list does not change under the pointer. The panel also stays while the
+// user moves inside project pages, for example into a folder. A page outside a project,
+// or a click on the rail, shows the panel of its own item.
 let keepProjectsPanel = false;
 watch(
 	() => route.fullPath,
 	() => {
-		pinnedItemId.value = keepProjectsPanel ? PROJECTS_ITEM_ID : null;
+		const staysInProject =
+			pinnedItemId.value === PROJECTS_ITEM_ID && typeof route.params.projectId === 'string';
+		pinnedItemId.value = keepProjectsPanel || staysInProject ? PROJECTS_ITEM_ID : null;
 		keepProjectsPanel = false;
 	},
 );

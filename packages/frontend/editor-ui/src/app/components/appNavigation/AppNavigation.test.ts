@@ -155,7 +155,13 @@ function setup({ collapsed, before }: { collapsed: boolean; before?: () => void 
 	const router = createRouter({
 		history: createMemoryHistory(),
 		routes: [
-			...['/', '/overview', '/projects/p1', '/workflows'].map((path) => ({
+			...[
+				'/',
+				'/overview',
+				'/projects/p1',
+				'/workflows',
+				'/projects/:projectId/folders/:folderId/workflows',
+			].map((path) => ({
 				path,
 				component: Empty,
 			})),
@@ -436,6 +442,29 @@ describe('AppNavigation', () => {
 
 			await waitFor(() =>
 				expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects'),
+			);
+		});
+
+		it('keeps the Projects panel while the user moves inside project pages', async () => {
+			navProjects.value[1].isCurrent = true;
+			const result = setupProjects();
+			const list = await openProjects(result);
+
+			activeItemId.value = 'project:p1';
+			await fireEvent.click(within(list).getByText('Marketing workflows'));
+			await result.router.push('/workflows');
+			// A folder in the page's list opens without the panel.
+			await result.router.push('/projects/p1/folders/f1/workflows');
+
+			await waitFor(() =>
+				expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects'),
+			);
+
+			// A page outside a project shows the panel of its own item.
+			activeItemId.value = 'overview';
+			await result.router.push('/overview');
+			await waitFor(() =>
+				expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Overview'),
 			);
 		});
 
