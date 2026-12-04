@@ -489,6 +489,26 @@ server decision. `policy-access-changes.ts` places the rules:
   variant once the base rule is gone. It keeps `package` and `extends` rules, because those
   decide other types too.
 
+The project endpoint reads `allow` and `deny` as the composed verdict that the type must get, and
+uses the fewest project rules for it. `applyProjectAccessChanges` first removes the `name` rules
+for the type, as `inherit` does. Then it composes the remaining project rules with the instance
+policy (`evaluateComposedType`). It places a `name` rule, as described above, only when that
+verdict is not the requested one. Thus:
+
+- `allow` of a type that the instance allows removes the project rules that name it. When a
+  project `package` or `extends` rule restricts the type, it places an `allow` rule before it.
+- `allow` of a type that the instance leaves to projects places an `allow` rule, unless another
+  project rule already allows the type.
+- `deny` of a type that the instance leaves to projects removes the `name` rules for it. When
+  another project rule still allows the type, it places a `deny` rule.
+- `deny` of a type that the instance allows places a `deny` rule, unless another project rule
+  already restricts the type.
+- When the instance denies the type, no project rule changes the verdict. The write places the
+  requested rule, and an `allow` rule gets the `blockedByInstance` warning.
+
+The endpoint decides a generated tool variant after its base node in the same call, because the
+variant can follow the rule of its base. When the same call runs again, it writes nothing.
+
 The write goes through the same path as `PUT`, so the same version check, warnings and `409`
 for several attachments or a shared document apply. One call changes either all types or none.
 
