@@ -320,8 +320,14 @@ defineExpose({ focusInstructions, focusModel });
 						data-testid="agent-model-node"
 					>
 						<NodeIcon v-if="modelNode.nodeType" :node-type="modelNode.nodeType" :size="16" />
-						<N8nText step="sm" bold>{{ modelNode.name }}</N8nText>
-						<N8nText v-if="modelNode.model" step="sm" color="text-light">
+						<N8nText step="sm" bold :class="$style.modelNodeText">{{ modelNode.name }}</N8nText>
+						<N8nText
+							v-if="modelNode.model"
+							step="sm"
+							color="text-light"
+							:class="$style.modelNodeText"
+							:title="modelNode.model"
+						>
 							{{ modelNode.model }}
 						</N8nText>
 						<N8nButton
@@ -460,7 +466,16 @@ defineExpose({ focusInstructions, focusModel });
 	border-radius: var(--radius);
 }
 
+/* The text truncates, so the button stays inside a narrow panel. */
+.modelNodeText {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .modelNodeChange {
+	flex-shrink: 0;
 	margin-left: auto;
 }
 
