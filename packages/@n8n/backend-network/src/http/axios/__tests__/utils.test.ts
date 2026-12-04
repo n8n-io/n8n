@@ -463,6 +463,16 @@ describe('destroyRequestBody', () => {
 
 		expect(stream.destroyed).toBe(false);
 	});
+
+	it('should destroy streams appended to a FormData instance', () => {
+		const file = new PassThrough();
+		const formData = new FormData();
+		formData.append('file', file, { filename: 'test.txt' });
+
+		destroyRequestBody(formData);
+
+		expect(file.destroyed).toBe(true);
+	});
 });
 
 describe('generateContentLengthHeader', () => {

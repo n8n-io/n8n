@@ -284,6 +284,14 @@ const streamOfFormDataValue = (value: unknown) => {
 	return undefined;
 };
 
+const destroyFormDataChild = (entry: unknown) => {
+	if (entry instanceof Readable) {
+		entry.destroy();
+	} else if (isRecord(entry) && entry.source instanceof Readable) {
+		entry.source.destroy();
+	}
+};
+
 /**
  * Destroys the streams in a request body: a stream, a `FormData`, or form fields that hold
  * streams. A request that fails leaves an unread file stream open until garbage collection.
@@ -292,6 +300,14 @@ export const destroyRequestBody = (body: unknown) => {
 	if (body instanceof Readable) {
 		body.destroy();
 	} else if (isFormDataInstance(body)) {
+		// `combined-stream`'s `destroy()` drops `_streams` and `_currentStream` without
+		// destroying the underlying streams wrapped in `DelayedStream` entries.
+		if (isRecord(body)) {
+			if (Array.isArray(body._streams)) {
+				body._streams.forEach(destroyFormDataChild);
+			}
+			destroyFormDataChild(body._currentStream);
+		}
 		// `isFormDataInstance` matches on `getHeaders` and `append` only.
 		if (typeof body.destroy === 'function') body.destroy();
 	} else if (isRecord(body) && !ArrayBuffer.isView(body)) {

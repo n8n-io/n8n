@@ -6,7 +6,12 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 
 import { LockNamespace, LockService, SingleFlightLease } from '@n8n/backend-common';
-import { isFormDataInstance, removeEmptyBody, type SsrfBridge } from '@n8n/backend-network';
+import {
+	destroyRequestBody,
+	isFormDataInstance,
+	removeEmptyBody,
+	type SsrfBridge,
+} from '@n8n/backend-network';
 import type {
 	ClientOAuth2Options,
 	ClientOAuth2RequestObject,
@@ -429,6 +434,11 @@ export function hasSingleUseBody(requestOptions: {
 	return hasMultipartContentType(headers) && descriptorContainsSingleUseValue(body);
 }
 
+function destroyRequestOptionsBody(requestOptions: { body?: unknown; formData?: unknown }) {
+	destroyRequestBody(requestOptions.body);
+	destroyRequestBody(requestOptions.formData);
+}
+
 /** @deprecated make these requests using httpRequestWithAuthentication */
 export async function requestOAuth2(
 	this: IAllExecuteFunctions,
@@ -439,195 +449,203 @@ export async function requestOAuth2(
 	oAuth2Options?: IOAuth2Options,
 	isN8nRequest = false,
 ) {
-	removeEmptyBody(requestOptions);
+	try {
+		removeEmptyBody(requestOptions);
 
-	const credentials = (await this.getCredentials(
-		credentialsType,
-	)) as unknown as OAuth2CredentialData;
-
-	// Only the OAuth2 with authorization code grant needs connection
-	if (credentials.grantType === 'authorizationCode' && credentials.oauthTokenData === undefined) {
-		throw new UserError('OAuth credentials not connected');
-	}
-
-	const oAuthClient = createOAuth2Client(credentials, additionalData.ssrfBridge);
-
-	let oauthTokenData = credentials.oauthTokenData as ClientOAuth2TokenData;
-	// if it's the first time using the credentials, get the access token and save it into the DB.
-	if (
-		credentials.grantType === 'clientCredentials' &&
-		(oauthTokenData === undefined ||
-			Object.keys(oauthTokenData).length === 0 ||
-			oauthTokenData.access_token === '') // stub
-	) {
-		let tokenResult: Awaited<ReturnType<typeof oAuthClient.credentials.getToken>>;
-		try {
-			tokenResult = await oAuthClient.credentials.getToken();
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			throw new OperationalError(`Failed to acquire OAuth2 access token: ${message}`, {
-				cause: error,
-			});
-		}
-		const { data } = tokenResult;
-		// Find the credentials
-		if (!node.credentials?.[credentialsType]) {
-			throw new UserError('Node does not have credential type', {
-				extra: { nodeName: node.name },
-				tags: { credentialType: credentialsType },
-			});
-		}
-
-		const nodeCredentials = node.credentials[credentialsType];
-		// Stamp the expiry now so `skipRefreshWhileTokenIsFresh` can tell a live first token
-		// from one that must be renewed.
-		const initialTokenData = (await decryptOAuth2TokenDataIfConfigured(
-			additionalData,
-			addExpiresAt(data),
-			credentials.jweEnabled === true,
-		)) as ClientOAuth2TokenData;
-		credentials.oauthTokenData = initialTokenData;
-
-		// Save the refreshed token
-		await additionalData.credentialsHelper.updateCredentialsOauthTokenData(
-			nodeCredentials,
+		const credentials = (await this.getCredentials(
 			credentialsType,
-			credentials as unknown as ICredentialDataDecryptedObject,
-			additionalData,
-		);
+		)) as unknown as OAuth2CredentialData;
 
-		oauthTokenData = initialTokenData;
-	}
-
-	// Apply preAuthentication for custom OAuth2 credential types extending oAuth2Api.
-	// Enables transforming token data on every request (e.g. extracting a claim from a
-	// decrypted JWE/JWT) as a pure in-memory transform — no DB write per request.
-	const preAuthData = await additionalData.credentialsHelper.runPreAuthentication(
-		{ helpers: this.helpers },
-		credentials as unknown as ICredentialDataDecryptedObject,
-		credentialsType,
-	);
-	if (preAuthData) {
-		Object.assign(credentials, preAuthData);
-		oauthTokenData = credentials.oauthTokenData as ClientOAuth2TokenData;
-	}
-
-	const token = buildSigningToken(oAuthClient, oauthTokenData, oAuth2Options);
-
-	(requestOptions as IRequestOptions).rejectUnauthorized = !credentials.ignoreSSLIssues;
-
-	// Signs the request by adding authorization headers or query parameters depending
-	// on the token-type used.
-	const newRequestOptions = token.sign(requestOptions as ClientOAuth2RequestObject);
-	const newRequestHeaders = (newRequestOptions.headers = newRequestOptions.headers ?? {});
-	// If keep bearer is false remove the it from the authorization header
-	if (oAuth2Options?.keepBearer === false && typeof newRequestHeaders.Authorization === 'string') {
-		newRequestHeaders.Authorization = newRequestHeaders.Authorization.split(' ')[1];
-	}
-	if (oAuth2Options?.keyToIncludeInAccessTokenHeader) {
-		Object.assign(newRequestHeaders, {
-			[oAuth2Options.keyToIncludeInAccessTokenHeader]: token.accessToken,
-		});
-	}
-	const tokenExpiredStatusCode = resolveTokenExpiredStatusCode(oAuth2Options, credentials);
-	const shouldSkipTokenRefresh = oAuth2Options?.skipTokenRefresh === true;
-
-	/**
-	 * A 401 means the server rejected the token, so it always earns a refresh. Any other
-	 * configured status can be ambiguous (a gateway that answers 404 for both an expired token
-	 * and a missing page), so `skipRefreshWhileTokenIsFresh` lets a caller ask for the stored
-	 * expiry to be checked first, instead of paying a refresh per missing item.
-	 */
-	const shouldRefreshToken = (status: unknown): boolean => {
-		if (shouldSkipTokenRefresh || isAiGatewayManaged(node, credentialsType)) return false;
-		if (!isTokenExpiredStatusCode(status, tokenExpiredStatusCode)) return false;
-		if (status === 401 || oAuth2Options?.skipRefreshWhileTokenIsFresh !== true) return true;
-		return !isTokenExpiryInFuture(credentials.oauthTokenData?.n8n_expires_at);
-	};
-
-	const refreshCtx: RefreshOAuth2TokenContext = {
-		credentials,
-		token,
-		credentialsType,
-		node,
-		additionalData,
-		oAuth2Options,
-		logger: this.logger,
-		helpers: this.helpers,
-		mode: this.getMode?.() ?? 'internal',
-	};
-
-	const retryWithNewToken = async (
-		makeRequest: (opts: ClientOAuth2RequestObject) => Promise<any>,
-		// Not `() => never`: the legacy caller resolves with the original response
-		// under `simple: false` instead of throwing
-		surfaceOriginalError: () => unknown,
-	) => {
-		// Refresh even when the request cannot be resent, so the next run starts with a valid token
-		const newToken = await refreshOrFetchToken(refreshCtx);
-		if (hasSingleUseBody(requestOptions)) {
-			this.logger.warn(
-				`OAuth2 request for credential type "${credentialsType}" was not retried after the token refresh: its multipart/stream body was consumed by the first attempt and cannot be sent again. Surfacing the original response instead.`,
-			);
-			return surfaceOriginalError();
+		// Only the OAuth2 with authorization code grant needs connection
+		if (credentials.grantType === 'authorizationCode' && credentials.oauthTokenData === undefined) {
+			throw new UserError('OAuth credentials not connected');
 		}
-		const refreshedRequestOptions = newToken.sign(requestOptions as ClientOAuth2RequestObject);
-		refreshedRequestOptions.headers = refreshedRequestOptions.headers ?? {};
+
+		const oAuthClient = createOAuth2Client(credentials, additionalData.ssrfBridge);
+
+		let oauthTokenData = credentials.oauthTokenData as ClientOAuth2TokenData;
+		// if it's the first time using the credentials, get the access token and save it into the DB.
+		if (
+			credentials.grantType === 'clientCredentials' &&
+			(oauthTokenData === undefined ||
+				Object.keys(oauthTokenData).length === 0 ||
+				oauthTokenData.access_token === '') // stub
+		) {
+			let tokenResult: Awaited<ReturnType<typeof oAuthClient.credentials.getToken>>;
+			try {
+				tokenResult = await oAuthClient.credentials.getToken();
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				throw new OperationalError(`Failed to acquire OAuth2 access token: ${message}`, {
+					cause: error,
+				});
+			}
+			const { data } = tokenResult;
+			// Find the credentials
+			if (!node.credentials?.[credentialsType]) {
+				throw new UserError('Node does not have credential type', {
+					extra: { nodeName: node.name },
+					tags: { credentialType: credentialsType },
+				});
+			}
+
+			const nodeCredentials = node.credentials[credentialsType];
+			// Stamp the expiry now so `skipRefreshWhileTokenIsFresh` can tell a live first token
+			// from one that must be renewed.
+			const initialTokenData = (await decryptOAuth2TokenDataIfConfigured(
+				additionalData,
+				addExpiresAt(data),
+				credentials.jweEnabled === true,
+			)) as ClientOAuth2TokenData;
+			credentials.oauthTokenData = initialTokenData;
+
+			// Save the refreshed token
+			await additionalData.credentialsHelper.updateCredentialsOauthTokenData(
+				nodeCredentials,
+				credentialsType,
+				credentials as unknown as ICredentialDataDecryptedObject,
+				additionalData,
+			);
+
+			oauthTokenData = initialTokenData;
+		}
+
+		// Apply preAuthentication for custom OAuth2 credential types extending oAuth2Api.
+		// Enables transforming token data on every request (e.g. extracting a claim from a
+		// decrypted JWE/JWT) as a pure in-memory transform — no DB write per request.
+		const preAuthData = await additionalData.credentialsHelper.runPreAuthentication(
+			{ helpers: this.helpers },
+			credentials as unknown as ICredentialDataDecryptedObject,
+			credentialsType,
+		);
+		if (preAuthData) {
+			Object.assign(credentials, preAuthData);
+			oauthTokenData = credentials.oauthTokenData as ClientOAuth2TokenData;
+		}
+
+		const token = buildSigningToken(oAuthClient, oauthTokenData, oAuth2Options);
+
+		(requestOptions as IRequestOptions).rejectUnauthorized = !credentials.ignoreSSLIssues;
+
+		// Signs the request by adding authorization headers or query parameters depending
+		// on the token-type used.
+		const newRequestOptions = token.sign(requestOptions as ClientOAuth2RequestObject);
+		const newRequestHeaders = (newRequestOptions.headers = newRequestOptions.headers ?? {});
+		// If keep bearer is false remove the it from the authorization header
+		if (
+			oAuth2Options?.keepBearer === false &&
+			typeof newRequestHeaders.Authorization === 'string'
+		) {
+			newRequestHeaders.Authorization = newRequestHeaders.Authorization.split(' ')[1];
+		}
 		if (oAuth2Options?.keyToIncludeInAccessTokenHeader) {
-			Object.assign(refreshedRequestOptions.headers, {
-				[oAuth2Options.keyToIncludeInAccessTokenHeader]: newToken.accessToken,
+			Object.assign(newRequestHeaders, {
+				[oAuth2Options.keyToIncludeInAccessTokenHeader]: token.accessToken,
 			});
 		}
-		return await makeRequest(refreshedRequestOptions);
-	};
+		const tokenExpiredStatusCode = resolveTokenExpiredStatusCode(oAuth2Options, credentials);
+		const shouldSkipTokenRefresh = oAuth2Options?.skipTokenRefresh === true;
 
-	if (isN8nRequest) {
-		return await this.helpers.httpRequest(newRequestOptions).catch(async (error: AxiosError) => {
-			if (shouldRefreshToken(error.response?.status)) {
-				return await retryWithNewToken(
-					async (opts) => await this.helpers.httpRequest(opts),
-					() => {
-						throw error;
-					},
+		/**
+		 * A 401 means the server rejected the token, so it always earns a refresh. Any other
+		 * configured status can be ambiguous (a gateway that answers 404 for both an expired token
+		 * and a missing page), so `skipRefreshWhileTokenIsFresh` lets a caller ask for the stored
+		 * expiry to be checked first, instead of paying a refresh per missing item.
+		 */
+		const shouldRefreshToken = (status: unknown): boolean => {
+			if (shouldSkipTokenRefresh || isAiGatewayManaged(node, credentialsType)) return false;
+			if (!isTokenExpiredStatusCode(status, tokenExpiredStatusCode)) return false;
+			if (status === 401 || oAuth2Options?.skipRefreshWhileTokenIsFresh !== true) return true;
+			return !isTokenExpiryInFuture(credentials.oauthTokenData?.n8n_expires_at);
+		};
+
+		const refreshCtx: RefreshOAuth2TokenContext = {
+			credentials,
+			token,
+			credentialsType,
+			node,
+			additionalData,
+			oAuth2Options,
+			logger: this.logger,
+			helpers: this.helpers,
+			mode: this.getMode?.() ?? 'internal',
+		};
+
+		const retryWithNewToken = async (
+			makeRequest: (opts: ClientOAuth2RequestObject) => Promise<any>,
+			// Not `() => never`: the legacy caller resolves with the original response
+			// under `simple: false` instead of throwing
+			surfaceOriginalError: () => unknown,
+		) => {
+			// Refresh even when the request cannot be resent, so the next run starts with a valid token
+			const newToken = await refreshOrFetchToken(refreshCtx);
+			if (hasSingleUseBody(requestOptions)) {
+				this.logger.warn(
+					`OAuth2 request for credential type "${credentialsType}" was not retried after the token refresh: its multipart/stream body was consumed by the first attempt and cannot be sent again. Surfacing the original response instead.`,
 				);
+				return surfaceOriginalError();
 			}
-			throw error;
-		});
+			const refreshedRequestOptions = newToken.sign(requestOptions as ClientOAuth2RequestObject);
+			refreshedRequestOptions.headers = refreshedRequestOptions.headers ?? {};
+			if (oAuth2Options?.keyToIncludeInAccessTokenHeader) {
+				Object.assign(refreshedRequestOptions.headers, {
+					[oAuth2Options.keyToIncludeInAccessTokenHeader]: newToken.accessToken,
+				});
+			}
+			return await makeRequest(refreshedRequestOptions);
+		};
+
+		if (isN8nRequest) {
+			return await this.helpers.httpRequest(newRequestOptions).catch(async (error: AxiosError) => {
+				if (shouldRefreshToken(error.response?.status)) {
+					return await retryWithNewToken(
+						async (opts) => await this.helpers.httpRequest(opts),
+						() => {
+							throw error;
+						},
+					);
+				}
+				throw error;
+			});
+		}
+
+		return await this.helpers
+			.request(newRequestOptions as IRequestOptions)
+			.then((response) => {
+				const requestOptions = newRequestOptions as any;
+				if (
+					requestOptions.resolveWithFullResponse === true &&
+					requestOptions.simple === false &&
+					shouldRefreshToken(response.statusCode)
+				) {
+					throw response;
+				}
+				return response;
+			})
+			.catch(async (error: IResponseError) => {
+				if (shouldRefreshToken(error.statusCode)) {
+					return await retryWithNewToken(
+						async (opts) => await this.helpers.request(opts),
+						() => {
+							// Under simple:false the "error" is the full 401 response thrown above;
+							// hand it back resolved, matching what the caller gets without a retry
+							if (
+								'simple' in requestOptions &&
+								requestOptions.simple === false &&
+								requestOptions.resolveWithFullResponse === true
+							) {
+								return error;
+							}
+							throw error;
+						},
+					);
+				}
+				throw error;
+			});
+	} catch (error) {
+		destroyRequestOptionsBody(requestOptions);
+		throw error;
 	}
-
-	return await this.helpers
-		.request(newRequestOptions as IRequestOptions)
-		.then((response) => {
-			const requestOptions = newRequestOptions as any;
-			if (
-				requestOptions.resolveWithFullResponse === true &&
-				requestOptions.simple === false &&
-				shouldRefreshToken(response.statusCode)
-			) {
-				throw response;
-			}
-			return response;
-		})
-		.catch(async (error: IResponseError) => {
-			if (shouldRefreshToken(error.statusCode)) {
-				return await retryWithNewToken(
-					async (opts) => await this.helpers.request(opts),
-					() => {
-						// Under simple:false the "error" is the full 401 response thrown above;
-						// hand it back resolved, matching what the caller gets without a retry
-						if (
-							'simple' in requestOptions &&
-							requestOptions.simple === false &&
-							requestOptions.resolveWithFullResponse === true
-						) {
-							return error;
-						}
-						throw error;
-					},
-				);
-			}
-			throw error;
-		});
 }
 
 /** @deprecated make these requests using httpRequestWithAuthentication */
@@ -637,70 +655,75 @@ export async function requestOAuth1(
 	requestOptions: IHttpRequestOptions | IRequestOptions,
 	isN8nRequest = false,
 ) {
-	removeEmptyBody(requestOptions);
+	try {
+		removeEmptyBody(requestOptions);
 
-	const credentials = await this.getCredentials(credentialsType);
+		const credentials = await this.getCredentials(credentialsType);
 
-	if (credentials === undefined) {
-		throw new UserError('No credentials were returned');
-	}
+		if (credentials === undefined) {
+			throw new UserError('No credentials were returned');
+		}
 
-	if (credentials.oauthTokenData === undefined) {
-		throw new UserError('OAuth credentials not connected');
-	}
+		if (credentials.oauthTokenData === undefined) {
+			throw new UserError('OAuth credentials not connected');
+		}
 
-	const oauth = new clientOAuth1({
-		consumer: {
-			key: credentials.consumerKey as string,
-			secret: credentials.consumerSecret as string,
-		},
-		signature_method: credentials.signatureMethod as string,
-		hash_function(base, key) {
-			let algorithm: string;
-			switch (credentials.signatureMethod) {
-				case 'HMAC-SHA256':
-					algorithm = 'sha256';
-					break;
-				case 'HMAC-SHA512':
-					algorithm = 'sha512';
-					break;
-				default:
-					algorithm = 'sha1';
-					break;
-			}
-			return createHmac(algorithm, key).update(base).digest('base64');
-		},
-	});
-
-	const oauthTokenData = credentials.oauthTokenData as IDataObject;
-
-	const token: Token = {
-		key: oauthTokenData.oauth_token as string,
-		secret: oauthTokenData.oauth_token_secret as string,
-	};
-
-	// @ts-expect-error @TECH_DEBT: Remove request library
-	requestOptions.data = { ...requestOptions.qs, ...requestOptions.form };
-
-	// Fixes issue that OAuth1 library only works with "url" property and not with "uri"
-	if ('uri' in requestOptions && !requestOptions.url) {
-		requestOptions.url = requestOptions.uri;
-		delete requestOptions.uri;
-	}
-
-	requestOptions.headers = oauth.toHeader(
-		oauth.authorize(requestOptions as unknown as clientOAuth1.RequestOptions, token),
-	) as unknown as Record<string, string>;
-	if (isN8nRequest) {
-		return await this.helpers.httpRequest(requestOptions as IHttpRequestOptions);
-	}
-
-	return await this.helpers
-		.request(requestOptions as IRequestOptions)
-		.catch(async (error: IResponseError) => {
-			// Unknown error so simply throw it
-			throw error;
+		const oauth = new clientOAuth1({
+			consumer: {
+				key: credentials.consumerKey as string,
+				secret: credentials.consumerSecret as string,
+			},
+			signature_method: credentials.signatureMethod as string,
+			hash_function(base, key) {
+				let algorithm: string;
+				switch (credentials.signatureMethod) {
+					case 'HMAC-SHA256':
+						algorithm = 'sha256';
+						break;
+					case 'HMAC-SHA512':
+						algorithm = 'sha512';
+						break;
+					default:
+						algorithm = 'sha1';
+						break;
+				}
+				return createHmac(algorithm, key).update(base).digest('base64');
+			},
 		});
+
+		const oauthTokenData = credentials.oauthTokenData as IDataObject;
+
+		const token: Token = {
+			key: oauthTokenData.oauth_token as string,
+			secret: oauthTokenData.oauth_token_secret as string,
+		};
+
+		// @ts-expect-error @TECH_DEBT: Remove request library
+		requestOptions.data = { ...requestOptions.qs, ...requestOptions.form };
+
+		// Fixes issue that OAuth1 library only works with "url" property and not with "uri"
+		if ('uri' in requestOptions && !requestOptions.url) {
+			requestOptions.url = requestOptions.uri;
+			delete requestOptions.uri;
+		}
+
+		requestOptions.headers = oauth.toHeader(
+			oauth.authorize(requestOptions as unknown as clientOAuth1.RequestOptions, token),
+		) as unknown as Record<string, string>;
+		if (isN8nRequest) {
+			return await this.helpers.httpRequest(requestOptions as IHttpRequestOptions);
+		}
+
+		return await this.helpers
+			.request(requestOptions as IRequestOptions)
+			.catch(async (error: IResponseError) => {
+				// Unknown error so simply throw it
+				throw error;
+			});
+	} catch (error) {
+		destroyRequestOptionsBody(requestOptions);
+		throw error;
+	}
 }
 
 export async function refreshOAuth2Token(
