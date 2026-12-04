@@ -184,6 +184,14 @@ function workflowSourceName(args: Record<string, unknown> | undefined): string |
 	return humanizeFileLabel(getBasename(path).replace(WORKFLOW_SOURCE_EXTENSION, '')) || undefined;
 }
 
+/** The call names a file that does not hold workflow source. Before its input streams in, it names no file. */
+export function namesOtherFileThanWorkflowSource(
+	args: Record<string, unknown> | undefined,
+): boolean {
+	const path = args?.path ?? args?.filePath;
+	return typeof path === 'string' && !WORKFLOW_SOURCE_EXTENSION.test(path);
+}
+
 function searchQueries(args: Record<string, unknown> | undefined): string[] {
 	const queries = Array.isArray(args?.queries) ? args.queries : [];
 	const query = args?.query;

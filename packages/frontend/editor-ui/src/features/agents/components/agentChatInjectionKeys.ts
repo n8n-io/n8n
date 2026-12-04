@@ -17,8 +17,19 @@ export const AGENT_ATTACHMENT_URL_KEY: InjectionKey<AgentAttachmentUrlBuilder> =
 export const AGENT_SUB_AGENT_NAMES_KEY: InjectionKey<ComputedRef<Map<string, string>>> =
 	Symbol('agentSubAgentNames');
 
+/** The step that the chat asks a label for. */
+export interface AgentToolStep {
+	toolCallId: string;
+	/** The call runs or its input streams in. A call that waits on the user does not run. */
+	running: boolean;
+}
+
 /** Names a tool step, or gives `undefined` to keep the label of the chat. */
-export type AgentToolStepLabeler = (toolName: string, input: unknown) => string | undefined;
+export type AgentToolStepLabeler = (
+	toolName: string,
+	input: unknown,
+	step: AgentToolStep,
+) => string | undefined;
 
 /** Provided by a host, such as the Assistant, that has more specific tool labels. */
 export const AGENT_TOOL_STEP_LABEL_KEY: InjectionKey<AgentToolStepLabeler> =

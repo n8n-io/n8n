@@ -40,6 +40,7 @@ import {
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT,
 	INSTANCE_AI_SETUP_PANEL_EXPERIMENT,
 } from '@/app/constants/experiments';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 
 import {
@@ -724,6 +725,8 @@ describe('AssistantAgentThreadView', () => {
 	describe('draft workflow preview experiment', () => {
 		const DRAFT_FILE = 'src/workflows/demo.workflow.ts';
 
+		const doneStep = { toolCallId: 'call-1', running: false };
+
 		function setVariant(variant: string) {
 			mockedStore(usePostHog).getVariant.mockImplementation((name) =>
 				name === INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.name ? variant : undefined,
@@ -893,17 +896,60 @@ describe('AssistantAgentThreadView', () => {
 			setVariant(INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.variant);
 			await renderLoadedThread();
 
-			expect(panelToolStepLabel.current?.('search_nodes', { queries: ['gmail'] })).toBe(
+			expect(panelToolStepLabel.current?.('search_nodes', { queries: ['gmail'] }, doneStep)).toBe(
 				'Searching for gmail',
 			);
-			expect(panelToolStepLabel.current?.('list_credentials', {})).toBeUndefined();
+			expect(panelToolStepLabel.current?.('list_credentials', {}, doneStep)).toBeUndefined();
+		});
+
+		it('names a node type that the turn read while the chat writes the workflow source', async () => {
+			setVariant(INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.variant);
+			mockedStore(useNodeTypesStore).getNodeType = vi.fn((nodeType: string) =>
+				nodeType === 'n8n-nodes-base.gmail' ? { displayName: 'Gmail' } : null,
+			) as unknown as ReturnType<typeof useNodeTypesStore>['getNodeType'];
+			await renderLoadedThread();
+			const writeInput = { path: 'src/workflows/digest.workflow.ts' };
+			chatMessages.value = [
+				{ id: 'u-1', role: 'user', content: 'Build it' },
+				{
+					id: 'a-build',
+					role: 'assistant',
+					content: '',
+					toolCalls: [
+						{
+							tool: 'get_node_types',
+							toolCallId: 'call-read',
+							input: { nodeTypes: ['n8n-nodes-base.gmail'] },
+							output: {},
+							state: 'done',
+						},
+						{
+							tool: 'workspace_write_file',
+							toolCallId: 'call-write',
+							input: writeInput,
+							state: 'running',
+						},
+					],
+				},
+			];
+			isPanelStreaming.value = true;
+			await flushPromises();
+
+			expect(
+				panelToolStepLabel.current?.('workspace_write_file', writeInput, {
+					toolCallId: 'call-write',
+					running: true,
+				}),
+			).toContain('Gmail');
 		});
 
 		it('gives the chat no specific tool label in the control arm', async () => {
 			setVariant(INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.control);
 			await renderLoadedThread();
 
-			expect(panelToolStepLabel.current?.('search_nodes', { queries: ['gmail'] })).toBeUndefined();
+			expect(
+				panelToolStepLabel.current?.('search_nodes', { queries: ['gmail'] }, doneStep),
+			).toBeUndefined();
 		});
 
 		it('gives the chat no thinking word in the control arm', async () => {

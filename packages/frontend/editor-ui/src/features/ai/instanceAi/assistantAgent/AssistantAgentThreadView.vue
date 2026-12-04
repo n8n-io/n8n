@@ -63,13 +63,11 @@ import InstanceAiWorkflowDraftPreview from '../components/InstanceAiWorkflowDraf
 import { useDraftWorkflowPreview } from '../composables/useDraftWorkflowPreview';
 import { useBuiltWorkflowViewedTelemetry } from '@/features/ai/instanceAi/useBuiltWorkflowViewedTelemetry';
 import { useDraftCanvasRenderTelemetry } from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry';
-import { useToolLabel } from '../toolLabels';
 import {
 	AGENT_CHAT_MARKDOWN_HOST_KEY,
 	AGENT_TOOL_STEP_LABEL_KEY,
 } from '@/features/agents/components/agentChatInjectionKeys';
 import { useArtifactLinks } from '@/features/ai/instanceAi/artifactLinks';
-import { isRecord } from '@n8n/utils/is-record';
 import LimitedModeNotice from '../components/LimitedModeNotice.vue';
 import InstanceAiWorkflowPreview, {
 	type WorkflowFailuresReport,
@@ -171,6 +169,7 @@ import { useAssistantAgentTargets } from './useAssistantAgentTargets';
 import { useAssistantAgentTrace } from './useAssistantAgentTrace';
 import { useAssistantAgentFeedback } from './useAssistantAgentFeedback';
 import { useAssistantArtifactThread } from './useAssistantArtifactThread';
+import { useAssistantToolStepLabel } from './useAssistantToolStepLabel';
 import { useAssistantWorkflowDrafts } from './useAssistantWorkflowDrafts';
 import { formatThreadTitle } from '@/features/agents/utils/thread-title';
 
@@ -615,9 +614,9 @@ const draftPreview = useDraftWorkflowPreview({
 	awaitedInput: () => (panel.value?.isAwaitingUserApproval ? 'approval' : 'answer'),
 });
 // The tool steps of the chat name what a node lookup or a workflow source write works on.
-const { getSpecificToolLabel } = useToolLabel();
-provide(AGENT_TOOL_STEP_LABEL_KEY, (toolName, input) =>
-	getSpecificToolLabel(toolName, isRecord(input) ? input : undefined),
+provide(
+	AGENT_TOOL_STEP_LABEL_KEY,
+	useAssistantToolStepLabel(() => thread.artifactTurns),
 );
 // EOF Experiment cleanup
 

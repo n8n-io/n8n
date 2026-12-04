@@ -192,7 +192,10 @@ export function useAgentActivityItems(options: {
 			return i18n.baseText('agents.chat.delegate.labelFallback');
 		}
 		if (isWriteTodosTool(tc.tool)) return writeTodosLabel(i18n);
-		const hostLabel = hostToolStepLabel?.(tc.tool, tc.input);
+		const hostLabel = hostToolStepLabel?.(tc.tool, tc.input, {
+			toolCallId: tc.toolCallId,
+			running: isToolStepLoading(tc) && !isToolStepWaiting(tc),
+		});
 		if (hostLabel) return hostLabel;
 		/** The compact "Memory noted" label only applies once the call has finished. */
 		return (

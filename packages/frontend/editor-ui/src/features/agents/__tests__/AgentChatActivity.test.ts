@@ -9,7 +9,10 @@ import { createTestProject } from '@/features/collaboration/projects/__tests__/u
 import AgentChatActivity from '../components/AgentChatActivity.vue';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
-import { AGENT_TOOL_STEP_LABEL_KEY } from '../components/agentChatInjectionKeys';
+import {
+	AGENT_TOOL_STEP_LABEL_KEY,
+	type AgentToolStepLabeler,
+} from '../components/agentChatInjectionKeys';
 import {
 	AGENTS_CHAT_INTERACTION_EXTENSIONS,
 	type AgentsChatHostEventItem,
@@ -1472,5 +1475,23 @@ describe('AgentChatActivity, host tool labels', () => {
 
 		expect(wrapper.text()).toContain('Search nodes');
 		expect(wrapper.text()).not.toContain('Searching for gmail');
+	});
+
+	it.each([
+		{ state: TOOL_CALL_STATE.PENDING, running: true },
+		{ state: TOOL_CALL_STATE.RUNNING, running: true },
+		{ state: TOOL_CALL_STATE.SUSPENDED, running: false },
+		{ state: TOOL_CALL_STATE.DONE, running: false },
+	])('tells the host if a $state step runs', ({ state, running }) => {
+		const labeler = vi.fn<AgentToolStepLabeler>(() => undefined);
+		mount(AgentChatActivity, {
+			props: { toolCalls: [{ ...searchCall, state }], projectId: 'project-1' },
+			global: { provide: { [AGENT_TOOL_STEP_LABEL_KEY as symbol]: labeler } },
+		});
+
+		expect(labeler).toHaveBeenCalledWith('search_nodes', searchCall.input, {
+			toolCallId: 'tc-search',
+			running,
+		});
 	});
 });

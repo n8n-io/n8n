@@ -56,10 +56,13 @@ function collectToolCalls(node: InstanceAiAgentNode): InstanceAiToolCallState[] 
 	return [...node.toolCalls, ...node.children.flatMap(collectToolCalls)];
 }
 
+/** A tool call as both runtimes give it: the artifact turns and the agent tree. */
+type ReadToolCall = Pick<InstanceAiToolCallState, 'toolName' | 'args'>;
+
 /** The node types the run read schemas for, in the order it read them. */
-function readNodeTypes(tree: InstanceAiAgentNode): string[] {
+function readNodeTypes(toolCalls: Iterable<ReadToolCall>): string[] {
 	return unique(
-		collectToolCalls(tree).flatMap((toolCall) => {
+		[...toolCalls].flatMap((toolCall) => {
 			// Older runs stored the former builder tool name.
 			if (resolveBuilderToolName(toolCall.toolName) !== SHARED_BUILDER_TOOL_NAMES.GET_NODE_TYPES) {
 				return [];
@@ -152,17 +155,17 @@ function waitingLabelKey(confirmation: InstanceAiConfirmation): BaseTextKey {
 }
 
 /**
- * The label of a running tool call. A long source write names one of the node
- * types the agent read, a different one every few seconds, so the label keeps
- * moving. Every place that shows a running call uses it, so they agree.
+ * The label of a running source write that names one of the node types the run
+ * read, a different one every few seconds, so the label keeps moving. Undefined
+ * for other tools, without node types, and in the control arm. Both runtimes
+ * use it, so they agree.
  */
-export function useActiveToolLabel() {
+export function useNodeTypeRotationLabel() {
 	const i18n = useI18n();
-	const { getToolLabel } = useToolLabel();
 	const specificProgress = useDraftWorkflowPreviewEnabled();
 
-	function nodeTypeDisplayNames(tree: InstanceAiAgentNode): string[] {
-		const nodeTypes = readNodeTypes(tree);
+	function nodeTypeDisplayNames(readCalls: Iterable<ReadToolCall>): string[] {
+		const nodeTypes = readNodeTypes(readCalls);
 		if (nodeTypes.length === 0) return [];
 		const nodeTypesStore = useNodeTypesStore();
 		return unique(
@@ -170,18 +173,34 @@ export function useActiveToolLabel() {
 		);
 	}
 
-	return (toolCall: InstanceAiToolCallState, tree: InstanceAiAgentNode, now: number): string => {
+	return (
+		toolCall: ReadToolCall,
+		readCalls: Iterable<ReadToolCall>,
+		now: () => number,
+	): string | undefined => {
+		if (!specificProgress.value) return undefined;
 		const toolName = resolveBuilderToolName(toolCall.toolName, toolCall.args.action);
-		const key =
-			specificProgress.value && Object.hasOwn(NODE_TYPE_ROTATION_KEYS, toolName)
-				? NODE_TYPE_ROTATION_KEYS[toolName]
-				: undefined;
-		const names = key ? nodeTypeDisplayNames(tree) : [];
-		if (key && names.length > 0) {
-			return i18n.baseText(key, { interpolate: { name: rotate(names, now) } });
-		}
-		return getToolLabel(toolCall.toolName, toolCall.args);
+		if (!Object.hasOwn(NODE_TYPE_ROTATION_KEYS, toolName)) return undefined;
+		const names = nodeTypeDisplayNames(readCalls);
+		if (names.length === 0) return undefined;
+		return i18n.baseText(NODE_TYPE_ROTATION_KEYS[toolName], {
+			interpolate: { name: rotate(names, now()) },
+		});
 	};
+}
+
+/**
+ * The label of a running tool call. A long source write names one of the node
+ * types the agent read, a different one every few seconds, so the label keeps
+ * moving. Every place that shows a running call uses it, so they agree.
+ */
+export function useActiveToolLabel() {
+	const { getToolLabel } = useToolLabel();
+	const nodeTypeRotationLabel = useNodeTypeRotationLabel();
+
+	return (toolCall: InstanceAiToolCallState, tree: InstanceAiAgentNode, now: number): string =>
+		nodeTypeRotationLabel(toolCall, collectToolCalls(tree), () => now) ??
+		getToolLabel(toolCall.toolName, toolCall.args);
 }
 
 /**
