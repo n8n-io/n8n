@@ -10,7 +10,6 @@ import { isUniqueConstraintError, ProjectRepository, TransactionRunner, type Use
 import { Service } from '@n8n/di';
 import { ConflictError, ForbiddenError, NotFoundError, UnexpectedError } from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
-import { customAlphabet } from 'nanoid';
 
 import { userHasScopes } from '@/permissions.ee/check-access';
 
@@ -24,11 +23,10 @@ import {
 	KnowledgeCollectionRepository,
 	type KnowledgeCollectionSummary,
 } from '../repositories/knowledge-collection.repository';
-import { SLUG_SUFFIX_LENGTH, slugFromName, slugWithSuffix } from './collection-slug';
+import { randomSlugSuffix, slugFromName, slugWithSuffix } from './collection-slug';
 
 const MAX_SLUG_ATTEMPTS = 5;
 const MAX_INSERT_ATTEMPTS = 2;
-const randomSlugSuffix = customAlphabet('abcdefghijklmnopqrstuvwxyz0123456789', SLUG_SUFFIX_LENGTH);
 
 /** A collection as a route addresses it: by its id and the project in the path. */
 export interface KnowledgeCollectionRef {

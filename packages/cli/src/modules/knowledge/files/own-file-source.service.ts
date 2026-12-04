@@ -1,13 +1,33 @@
-import type { ExecutionDataStorageLocation, OperationContext } from '@n8n/db';
+import {
+	TransactionRunner,
+	type ExecutionDataStorageLocation,
+	type OperationContext,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ConflictError, UnexpectedError } from '@n8n/errors';
 
+import { randomSlugSuffix, slugFromName, slugWithSuffix } from '../collections/collection-slug';
 import type { KnowledgeFile } from '../entities';
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
+import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
 import {
 	KnowledgeFileRepository,
 	type KnowledgeFileTotals,
 } from '../repositories/knowledge-file.repository';
+import {
+	separateDatabaseContent,
+	type KnowledgeFileOwner,
+	type KnowledgeFileStorageReference,
+} from './knowledge-file-store';
+
+/** The private collection of an agent is named after its agent id, so a rename of the agent changes nothing. */
+export function privateCollectionName(agentId: string): string {
+	return `agent-${agentId}`;
+}
+
+/** The base slug and then suffixed slugs, one for each attempt. */
+const MAX_SLUG_ATTEMPTS = 5;
 
 /** A file of an agent's own knowledge, whether its row is in `agent_files` or in `knowledge_file`. */
 export interface AgentOwnFile {
@@ -21,28 +41,58 @@ export interface AgentOwnFile {
 	createdAt: Date;
 }
 
+/** The row of a stored upload. The bytes are already in the file store. */
+export type NewAgentOwnFile = Pick<
+	AgentOwnFile,
+	'id' | 'fileName' | 'mimeType' | 'fileSizeBytes' | 'storedAt' | 'storageKey'
+>;
+
+/**
+ * What the first upload needs to create the private collection of the agent:
+ * its home project, the personal project of the service account of the agent,
+ * and the agent name that its slug comes from.
+ */
+export interface PrivateCollectionHome {
+	personalProjectId: string;
+	agentName: string;
+}
+
 /**
  * The own files of one agent, in one table. Resolve it once per request with
- * `KnowledgeOwnFileSourceService.forAgent`, so a read and the delete that
+ * `KnowledgeOwnFileSourceService.forAgent`, so a read and the write that
  * follows it hit the same table even if the collections flag flips in between.
  */
-export interface AgentOwnFileReader {
+export interface AgentOwnFileSource {
 	/** In upload order. */
 	list(ctx?: OperationContext): Promise<AgentOwnFile[]>;
 	hasFiles(ctx?: OperationContext): Promise<boolean>;
 	findById(fileId: string, ctx?: OperationContext): Promise<AgentOwnFile | null>;
+	/**
+	 * Where the bytes of the next uploads go. With collections on, the first
+	 * upload creates the private collection here, so run it inside the fence of
+	 * the consumer, before the bytes are written.
+	 */
+	prepareUpload(home: PrivateCollectionHome, ctx: OperationContext): Promise<KnowledgeFileOwner>;
+	/** The row of a stored upload. `prepareUpload` must have run in this request. */
+	insertFile(file: NewAgentOwnFile, ctx: OperationContext): Promise<AgentOwnFile>;
 	/** Deletes the row only. The caller deletes the stored content. */
 	deleteById(fileId: string, ctx?: OperationContext): Promise<void>;
+	/**
+	 * Deletes every row of the agent and the content that the database stores,
+	 * and returns the references of the content in a byte store, which the
+	 * caller deletes.
+	 */
+	deleteAll(): Promise<KnowledgeFileStorageReference[]>;
 	/** Zeros for an agent without files. */
 	getTotals(ctx?: OperationContext): Promise<KnowledgeFileTotals>;
 }
 
 /**
- * The one place that reads an agent's own files: the rows of `agent_files` with
- * collections off, the files of the private collection of the agent with
- * collections on. The flag selects one source and the two are never combined,
- * so a file uploaded under one flag state is not visible under the other until
- * the Phase 4 migration copies the `agent_files` rows.
+ * The one place that reads and writes an agent's own files: the rows of
+ * `agent_files` with collections off, the files of the private collection of
+ * the agent with collections on. The flag selects one source and the two are
+ * never combined, so a file uploaded under one flag state is not visible under
+ * the other until the Phase 4 migration copies the `agent_files` rows.
  */
 @Service()
 export class KnowledgeOwnFileSourceService {
@@ -50,15 +100,22 @@ export class KnowledgeOwnFileSourceService {
 		private readonly availabilityService: KnowledgeAvailabilityService,
 		private readonly agentFileRepository: KnowledgeFileRepository,
 		private readonly collectionFileRepository: KnowledgeCollectionFileRepository,
+		private readonly collectionRepository: KnowledgeCollectionRepository,
+		private readonly transactions: TransactionRunner,
 	) {}
 
-	/** Reads the flag once; every call on the reader uses the same table. */
-	async forAgent(agentId: string): Promise<AgentOwnFileReader> {
+	/** Reads the flag once; every call on the source uses the same table. */
+	async forAgent(agentId: string): Promise<AgentOwnFileSource> {
 		if (await this.readsPrivateCollection()) {
-			return new PrivateCollectionFileReader(agentId, this.collectionFileRepository);
+			return new PrivateCollectionFileSource(
+				agentId,
+				this.collectionFileRepository,
+				this.collectionRepository,
+				this.transactions,
+			);
 		}
 
-		return new AgentFileReader(agentId, this.agentFileRepository);
+		return new AgentFileSource(agentId, this.agentFileRepository);
 	}
 
 	/** Agents without files are not in the map. */
@@ -80,7 +137,7 @@ export class KnowledgeOwnFileSourceService {
 
 const NO_FILES: KnowledgeFileTotals = { fileCount: 0, totalBytes: 0 };
 
-class AgentFileReader implements AgentOwnFileReader {
+class AgentFileSource implements AgentOwnFileSource {
 	constructor(
 		private readonly agentId: string,
 		private readonly repository: KnowledgeFileRepository,
@@ -98,8 +155,22 @@ class AgentFileReader implements AgentOwnFileReader {
 		return await this.repository.findByIdAndAgentId(fileId, this.agentId, ctx);
 	}
 
+	async prepareUpload(): Promise<KnowledgeFileOwner> {
+		return { agentId: this.agentId };
+	}
+
+	async insertFile(file: NewAgentOwnFile, ctx: OperationContext): Promise<AgentOwnFile> {
+		return await this.repository.saveUploadedFile({ ...file, agentId: this.agentId }, ctx);
+	}
+
 	async deleteById(fileId: string, ctx: OperationContext = {}): Promise<void> {
 		await this.repository.deleteByIdAndAgentId(fileId, this.agentId, ctx);
+	}
+
+	async deleteAll(): Promise<KnowledgeFileStorageReference[]> {
+		const files = await this.repository.findByAgentId(this.agentId, {});
+		await this.repository.deleteByAgentId(this.agentId, {});
+		return files.map(({ storedAt, storageKey }) => ({ storedAt, storageKey }));
 	}
 
 	async getTotals(ctx: OperationContext = {}): Promise<KnowledgeFileTotals> {
@@ -108,10 +179,14 @@ class AgentFileReader implements AgentOwnFileReader {
 	}
 }
 
-class PrivateCollectionFileReader implements AgentOwnFileReader {
+class PrivateCollectionFileSource implements AgentOwnFileSource {
+	private collectionId: string | null = null;
+
 	constructor(
 		private readonly agentId: string,
 		private readonly repository: KnowledgeCollectionFileRepository,
+		private readonly collectionRepository: KnowledgeCollectionRepository,
+		private readonly transactions: TransactionRunner,
 	) {}
 
 	async list(ctx: OperationContext = {}): Promise<AgentOwnFile[]> {
@@ -128,13 +203,94 @@ class PrivateCollectionFileReader implements AgentOwnFileReader {
 		return file ? this.toAgentOwnFile(file) : null;
 	}
 
+	async prepareUpload(
+		home: PrivateCollectionHome,
+		ctx: OperationContext,
+	): Promise<KnowledgeFileOwner> {
+		const existing = await this.collectionRepository.findPrivateByAgentId(this.agentId, ctx);
+		this.collectionId = existing ? existing.id : await this.createCollection(home, ctx);
+		return { collectionId: this.collectionId };
+	}
+
+	async insertFile(file: NewAgentOwnFile, ctx: OperationContext): Promise<AgentOwnFile> {
+		if (!this.collectionId) {
+			throw new UnexpectedError('The private knowledge collection was not prepared for the upload');
+		}
+
+		const saved = await this.repository.saveUploadedFile(
+			{
+				id: file.id,
+				knowledgeCollectionId: this.collectionId,
+				name: file.fileName,
+				storedAt: file.storedAt,
+				storageKey: file.storageKey,
+				mimeType: file.mimeType,
+				fileSizeBytes: file.fileSizeBytes,
+				createdById: null,
+			},
+			ctx,
+		);
+
+		return this.toAgentOwnFile(saved);
+	}
+
 	async deleteById(fileId: string, ctx: OperationContext = {}): Promise<void> {
 		await this.repository.deleteByIdAndAgentId({ fileId, agentId: this.agentId }, ctx);
+	}
+
+	/**
+	 * The shape of a collection delete: the lock, the read of the storage
+	 * references and the delete of the `binary_data` content go in one
+	 * transaction with the collection row, which the cascade follows.
+	 */
+	async deleteAll(): Promise<KnowledgeFileStorageReference[]> {
+		return await this.transactions.run({}, async (ctx) => {
+			if (!(await this.collectionRepository.lockPrivateByAgentId(this.agentId, ctx))) {
+				return [];
+			}
+
+			const files = await this.repository.findStorageReferencesByAgentId(this.agentId, ctx);
+			const { databaseKeys, filesStoredOutsideDatabase } = separateDatabaseContent(files);
+			await this.repository.deleteDatabaseContent(databaseKeys, ctx);
+			await this.collectionRepository.deletePrivateByAgentId(this.agentId, ctx);
+
+			return filesStoredOutsideDatabase;
+		});
 	}
 
 	async getTotals(ctx: OperationContext = {}): Promise<KnowledgeFileTotals> {
 		const totals = await this.repository.getTotalsByAgentIds([this.agentId], ctx);
 		return totals.get(this.agentId) ?? NO_FILES;
+	}
+
+	/**
+	 * Two first uploads can race here: the insert ignores the conflict on the
+	 * agent and returns the collection of the winner. Only a taken slug is
+	 * retried. A taken name is a shared collection with the name of the private
+	 * one in the same project, and a new slug does not free it.
+	 */
+	private async createCollection(home: PrivateCollectionHome, ctx: OperationContext) {
+		const name = privateCollectionName(this.agentId);
+		const baseSlug = slugFromName(home.agentName);
+
+		for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt++) {
+			const slug = attempt === 0 ? baseSlug : slugWithSuffix(baseSlug, randomSlugSuffix());
+			const result = await this.collectionRepository.insertPrivateIfMissing(
+				{ name, slug, agentId: this.agentId, projectId: home.personalProjectId },
+				ctx,
+			);
+
+			if (result.status === 'ok') {
+				return result.collection.id;
+			}
+			if (result.status === 'name_taken') {
+				throw new ConflictError(
+					`A knowledge collection named "${name}" already exists in the project of the agent's service account`,
+				);
+			}
+		}
+
+		throw new UnexpectedError('Could not find a free slug for the private knowledge collection');
 	}
 
 	private toAgentOwnFile(file: KnowledgeFile): AgentOwnFile {

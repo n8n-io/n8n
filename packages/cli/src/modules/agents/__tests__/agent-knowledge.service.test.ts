@@ -1,5 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
-import type { OperationContext, Transaction, User } from '@n8n/db';
+import type { OperationContext, ProjectRepository, Transaction, User } from '@n8n/db';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,6 +13,7 @@ import type { KnowledgeFileCleanupService } from '@/modules/knowledge/files/know
 import type {
 	KnowledgeFileService,
 	KnowledgeFileUploadResult,
+	KnowledgeOwnFileWrite,
 } from '@/modules/knowledge/files/knowledge-file.service';
 import type { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
@@ -27,7 +28,13 @@ vi.unmock('node:fs/promises');
 
 const agentId = 'agent-1';
 const projectId = 'project-1';
+const personalProjectId = 'personal-project-1';
+const identityId = 'service-account-1';
 const scope: KnowledgeConsumerScope = { kind: 'agent', projectId, agentId };
+const agent = { id: agentId, projectId, name: 'Support agent', identityId };
+/** The fence of a write to the own files of the agent: both of its projects. */
+const ownFileProjectIds = [projectId, personalProjectId];
+const home: KnowledgeOwnFileWrite['home'] = { personalProjectId, agentName: agent.name };
 
 function makeMulterFile(overrides: Partial<Express.Multer.File> = {}): Express.Multer.File {
 	return {
@@ -64,6 +71,7 @@ describe('AgentKnowledgeService', () => {
 	let projectDeletion: Mocked<AgentProjectDeletionRepository>;
 	let knowledgeFileCleanupService: Mocked<KnowledgeFileCleanupService>;
 	let collectionCatalogService: Mocked<KnowledgeCollectionCatalogService>;
+	let projectRepository: Mocked<ProjectRepository>;
 	let logger: Mocked<Logger>;
 	let service: AgentKnowledgeService;
 
@@ -78,6 +86,7 @@ describe('AgentKnowledgeService', () => {
 			projectDeletion,
 			knowledgeFileCleanupService,
 			collectionCatalogService,
+			projectRepository,
 			logger,
 		);
 	}
@@ -85,77 +94,83 @@ describe('AgentKnowledgeService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		agentRepository = mock<AgentRepository>();
-		agentRepository.findByIdAndProjectId.mockResolvedValue({ id: agentId, projectId } as never);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(agent as never);
 		knowledgeFileService = mock<KnowledgeFileService>();
 		knowledgeRetrievalService = mock<KnowledgeRetrievalService>();
 		projectDeletion = mock<AgentProjectDeletionRepository>();
-		projectDeletion.withWritableProject.mockImplementation(
-			async (_projectId, write, ctx = {}) => await write(ctx),
+		projectDeletion.withWritableProjects.mockImplementation(
+			async (_projectIds, write, ctx = {}) => await write(ctx),
 		);
 		knowledgeFileCleanupService = mock<KnowledgeFileCleanupService>();
 		collectionCatalogService = mock<KnowledgeCollectionCatalogService>();
+		projectRepository = mock<ProjectRepository>();
+		projectRepository.getPersonalProjectForUserOrFail.mockResolvedValue({
+			id: personalProjectId,
+		} as never);
 		logger = mock<Logger>();
 		logger.scoped.mockReturnValue(logger);
 		service = makeService();
 	});
 
-	it('uploads with the agent scope and reserves each row inside the project-deletion fence', async () => {
+	it('uploads with the agent scope, the home of its private collection, and a fence on both of its projects', async () => {
 		const ctx: OperationContext = { trx: mock<Transaction>() };
-		projectDeletion.withWritableProject.mockImplementation(
-			async (_projectId, write) => await write(ctx),
+		projectDeletion.withWritableProjects.mockImplementation(
+			async (_projectIds, write) => await write(ctx),
 		);
 		const files = [makeMulterFile()];
-		knowledgeFileService.uploadFiles.mockImplementation(async (_scope, _files, reserveRow) => {
-			await expect(reserveRow(async (writeCtx) => writeCtx)).resolves.toBe(ctx);
+		knowledgeFileService.uploadFiles.mockImplementation(async (_scope, _files, { writeFence }) => {
+			await expect(writeFence(async (writeCtx) => writeCtx)).resolves.toBe(ctx);
 			return [uploadedFile];
 		});
 
 		await expect(service.uploadFiles(agentId, projectId, files)).resolves.toEqual([uploadedFile]);
 
-		expect(knowledgeFileService.uploadFiles).toHaveBeenCalledWith(
-			scope,
-			files,
-			expect.any(Function),
-		);
-		expect(projectDeletion.withWritableProject).toHaveBeenCalledWith(
-			projectId,
+		expect(knowledgeFileService.uploadFiles).toHaveBeenCalledWith(scope, files, {
+			writeFence: expect.any(Function),
+			home,
+		});
+		expect(projectRepository.getPersonalProjectForUserOrFail).toHaveBeenCalledWith(identityId);
+		expect(projectDeletion.withWritableProjects).toHaveBeenCalledWith(
+			ownFileProjectIds,
 			expect.any(Function),
 		);
 	});
 
-	it('uploads text files with the agent scope, inside the project-deletion fence', async () => {
+	it('uploads text files with the agent scope, inside the fence on both of its projects', async () => {
 		const ctx: OperationContext = { trx: mock<Transaction>() };
-		projectDeletion.withWritableProject.mockImplementation(
-			async (_projectId, write) => await write(ctx),
+		projectDeletion.withWritableProjects.mockImplementation(
+			async (_projectIds, write) => await write(ctx),
 		);
 		const files = [{ fileName: 'checkin.md', content: 'Check-in starts at 3 pm.' }];
-		knowledgeFileService.uploadTextFiles.mockImplementation(async (_scope, _files, fence) => {
-			await expect(fence(async (writeCtx) => writeCtx)).resolves.toBe(ctx);
-			return [uploadedFile];
-		});
+		knowledgeFileService.uploadTextFiles.mockImplementation(
+			async (_scope, _files, { writeFence }) => {
+				await expect(writeFence(async (writeCtx) => writeCtx)).resolves.toBe(ctx);
+				return [uploadedFile];
+			},
+		);
 
 		await expect(service.uploadTextFiles(agentId, projectId, files)).resolves.toEqual([
 			uploadedFile,
 		]);
 
-		expect(knowledgeFileService.uploadTextFiles).toHaveBeenCalledWith(
-			scope,
-			files,
+		expect(knowledgeFileService.uploadTextFiles).toHaveBeenCalledWith(scope, files, {
+			writeFence: expect.any(Function),
+			home,
+		});
+		expect(projectDeletion.withWritableProjects).toHaveBeenCalledWith(
+			ownFileProjectIds,
 			expect.any(Function),
 		);
 	});
 
 	it('refuses text files for an archived agent and writes nothing', async () => {
-		agentRepository.findByIdAndProjectId.mockResolvedValue({
-			id: agentId,
-			projectId,
-			isArchived: true,
-		} as never);
+		agentRepository.findByIdAndProjectId.mockResolvedValue({ ...agent, isArchived: true } as never);
 
 		await expect(
 			service.uploadTextFiles(agentId, projectId, [{ fileName: 'a.md', content: 'a' }]),
 		).rejects.toThrow(BadRequestError);
 		expect(knowledgeFileService.uploadTextFiles).not.toHaveBeenCalled();
+		expect(projectRepository.getPersonalProjectForUserOrFail).not.toHaveBeenCalled();
 	});
 
 	it('lists the files of the agent through the knowledge module', async () => {
@@ -173,11 +188,11 @@ describe('AgentKnowledgeService', () => {
 	});
 
 	it.each([true, false])(
-		'deletes a file with the agent scope and the project-deletion fence, and returns %s from the knowledge module',
+		'deletes a file with the agent scope and the fence on both of its projects, and returns %s from the knowledge module',
 		async (deleted) => {
 			const ctx: OperationContext = { trx: mock<Transaction>() };
-			projectDeletion.withWritableProject.mockImplementation(
-				async (_projectId, write) => await write(ctx),
+			projectDeletion.withWritableProjects.mockImplementation(
+				async (_projectIds, write) => await write(ctx),
 			);
 			knowledgeFileService.deleteFile.mockImplementation(async (_scope, _fileId, writeFence) => {
 				await expect(writeFence(async (writeCtx) => writeCtx)).resolves.toBe(ctx);
@@ -191,8 +206,8 @@ describe('AgentKnowledgeService', () => {
 				'file-1',
 				expect.any(Function),
 			);
-			expect(projectDeletion.withWritableProject).toHaveBeenCalledWith(
-				projectId,
+			expect(projectDeletion.withWritableProjects).toHaveBeenCalledWith(
+				ownFileProjectIds,
 				expect.any(Function),
 			);
 		},
@@ -231,11 +246,7 @@ describe('AgentKnowledgeService', () => {
 		['uploadFiles', async () => await service.uploadFiles(agentId, projectId, [makeMulterFile()])],
 		['deleteFile', async () => await service.deleteFile(agentId, projectId, 'file-1')],
 	])('rejects %s for an archived agent, and still lists its files', async (_name, call) => {
-		agentRepository.findByIdAndProjectId.mockResolvedValue({
-			id: agentId,
-			projectId,
-			isArchived: true,
-		} as never);
+		agentRepository.findByIdAndProjectId.mockResolvedValue({ ...agent, isArchived: true } as never);
 
 		await expect(call()).rejects.toThrow('Cannot update an archived agent');
 		expect(knowledgeFileService.uploadFiles).not.toHaveBeenCalled();
@@ -332,10 +343,10 @@ describe('AgentKnowledgeService', () => {
 			['addCollection', 'addAgent'],
 			['removeCollection', 'removeAgent'],
 		] as const)('%s', (method, catalogMethod) => {
-			it('writes through the project-deletion fence', async () => {
+			it('writes through the fence on the team project alone', async () => {
 				const ctx: OperationContext = { trx: mock<Transaction>() };
-				projectDeletion.withWritableProject.mockImplementation(
-					async (_projectId, write) => await write(ctx),
+				projectDeletion.withWritableProjects.mockImplementation(
+					async (_projectIds, write) => await write(ctx),
 				);
 				collectionCatalogService[catalogMethod].mockImplementation(
 					async (_user, _ref, _agentId, writeFence) => {
@@ -351,16 +362,16 @@ describe('AgentKnowledgeService', () => {
 					agentId,
 					expect.any(Function),
 				);
-				expect(projectDeletion.withWritableProject).toHaveBeenCalledWith(
-					projectId,
+				expect(projectDeletion.withWritableProjects).toHaveBeenCalledWith(
+					[projectId],
 					expect.any(Function),
 				);
+				expect(projectRepository.getPersonalProjectForUserOrFail).not.toHaveBeenCalled();
 			});
 
 			it('refuses an archived agent and writes nothing', async () => {
 				agentRepository.findByIdAndProjectId.mockResolvedValue({
-					id: agentId,
-					projectId,
+					...agent,
 					isArchived: true,
 				} as never);
 

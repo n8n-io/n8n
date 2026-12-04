@@ -1,10 +1,8 @@
 import { Service } from '@n8n/di';
 
+import { KnowledgeOwnFileSourceService } from '@/modules/knowledge/files/own-file-source.service';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
-import {
-	KnowledgeFileRepository,
-	type KnowledgeFileTotals,
-} from '@/modules/knowledge/repositories/knowledge-file.repository';
+import type { KnowledgeFileTotals } from '@/modules/knowledge/repositories/knowledge-file.repository';
 
 import { AgentRepository, type PublishedAgentVectorStores } from './repositories/agent.repository';
 
@@ -26,7 +24,7 @@ export interface AgentKnowledgeSnapshot {
 export class AgentKnowledgeSnapshotService {
 	constructor(
 		private readonly agentRepository: AgentRepository,
-		private readonly knowledgeFileRepository: KnowledgeFileRepository,
+		private readonly knowledgeOwnFileSource: KnowledgeOwnFileSourceService,
 		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
 	) {}
 
@@ -53,7 +51,7 @@ export class AgentKnowledgeSnapshotService {
 			return new Map();
 		}
 
-		return await this.knowledgeFileRepository.getKnowledgeTotalsByAgentIds(agentIds, {});
+		return await this.knowledgeOwnFileSource.getTotalsByAgentIds(agentIds);
 	}
 
 	/** A page with fewer than PAGE_SIZE agents is the last one. */

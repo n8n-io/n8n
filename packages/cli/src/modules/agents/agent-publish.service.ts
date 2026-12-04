@@ -23,11 +23,9 @@ import { v4 as uuid } from 'uuid';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { BadRequestError, ConflictError, NotFoundError, UserError } from '@n8n/errors';
+import { KnowledgeOwnFileSourceService } from '@/modules/knowledge/files/own-file-source.service';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
-import {
-	KnowledgeFileRepository,
-	type KnowledgeFileTotals,
-} from '@/modules/knowledge/repositories/knowledge-file.repository';
+import type { KnowledgeFileTotals } from '@/modules/knowledge/repositories/knowledge-file.repository';
 
 import { AgentDefinitionService } from './agent-definition.service';
 import { AgentsCredentialProvider } from './adapters/agents-credential-provider';
@@ -134,7 +132,7 @@ export class AgentPublishService {
 		private readonly definitionService: AgentDefinitionService,
 		private readonly agentPolicyService: AgentPolicyService,
 		private readonly agentSkillRefs: AgentSkillRefsService,
-		private readonly knowledgeFileRepository: KnowledgeFileRepository,
+		private readonly knowledgeOwnFileSource: KnowledgeOwnFileSourceService,
 		private readonly publishHistory: AgentPublishHistoryRepository,
 		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
 		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
@@ -441,7 +439,8 @@ export class AgentPublishService {
 		}
 
 		try {
-			return await this.knowledgeFileRepository.getKnowledgeTotals(agentId, {});
+			const own = await this.knowledgeOwnFileSource.forAgent(agentId);
+			return await own.getTotals();
 		} catch (error) {
 			this.logger.warn('Failed to read knowledge totals for the publish event', {
 				agentId,
