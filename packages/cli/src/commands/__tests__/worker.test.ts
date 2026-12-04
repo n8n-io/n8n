@@ -229,25 +229,24 @@ describe('Worker', () => {
 			);
 		});
 
-		it('should replay unsent events and send worker.started after the modules initialize', async () => {
-			const eventBus = Container.get(MessageEventBus);
+		it('should initialize the event bus and send worker.started after the modules initialize', async () => {
+			const send = Container.get(MessageEventBus).send as Mock;
 			const worker = createWorkerForInit();
 
 			await worker.init();
 
 			// @ts-expect-error - Accessing protected property for testing
 			const initModules = worker.moduleRegistry.initModules as Mock;
-			const replayUnsent = eventBus.replayUnsent as Mock;
-			const send = eventBus.send as Mock;
+			const initEventBus = worker.initEventBus as Mock;
 			const workerStartedCall = send.mock.calls.findIndex(
 				([msg]) => (msg as { eventName?: string }).eventName === 'n8n.worker.started',
 			);
-			expect(replayUnsent).toHaveBeenCalledTimes(1);
+			expect(initEventBus).toHaveBeenCalledTimes(1);
 			expect(initModules.mock.invocationCallOrder[0]).toBeLessThan(
-				replayUnsent.mock.invocationCallOrder[0],
+				initEventBus.mock.invocationCallOrder[0],
 			);
 			expect(workerStartedCall).toBeGreaterThanOrEqual(0);
-			expect(initModules.mock.invocationCallOrder[0]).toBeLessThan(
+			expect(initEventBus.mock.invocationCallOrder[0]).toBeLessThan(
 				send.mock.invocationCallOrder[workerStartedCall],
 			);
 		});

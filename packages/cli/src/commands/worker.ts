@@ -141,17 +141,15 @@ export class Worker extends BaseCommand<z.infer<typeof flagsSchema>> {
 		this.logger.debug('Data deduplication service init complete');
 		await this.initExternalHooks();
 		this.logger.debug('External hooks init complete');
-		await this.initEventBus();
-		this.logger.debug('Event bus init complete');
 		await this.initScalingService();
 		await this.initOrchestration();
 		this.logger.debug('Orchestration init complete');
 
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
 
-		const eventBus = Container.get(MessageEventBus);
-		await eventBus.replayUnsent();
-		await eventBus.send(
+		await this.initEventBus();
+		this.logger.debug('Event bus init complete');
+		await Container.get(MessageEventBus).send(
 			new EventMessageGeneric({
 				eventName: 'n8n.worker.started',
 				payload: {
