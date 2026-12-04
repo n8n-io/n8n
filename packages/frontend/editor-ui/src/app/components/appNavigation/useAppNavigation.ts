@@ -45,7 +45,8 @@ export type AppNavRailItem = {
 	id: string;
 	label: string;
 	icon: IconOrEmoji;
-	to: RouteLocationRaw;
+	/** Where the item goes. An item without a route opens its panel instead. */
+	to?: RouteLocationRaw;
 	/**
 	 * `main` items sit above the divider, `project` items below it, and `footer` items at the
 	 * bottom of the rail, above the account menu.
@@ -83,10 +84,24 @@ export type AppNavSection = {
 
 type NavProject = { id: string; type?: string; scopes?: Scope[] };
 
+/** A project in the Projects panel, with its pages */
+export type AppNavProject = {
+	id: string;
+	label: string;
+	icon: IconOrEmoji;
+	isPersonal: boolean;
+	/** The project has an item of its own in the rail. */
+	isPinned: boolean;
+	/** The current page belongs to the project. */
+	isCurrent: boolean;
+	links: AppNavLink[];
+};
+
 export const ASSISTANT_ITEM_ID = 'assistant';
 export const OVERVIEW_ITEM_ID = 'overview';
 export const INBOX_ITEM_ID = 'inbox';
 export const SETTINGS_ITEM_ID = 'settings';
+export const PROJECTS_ITEM_ID = 'projects';
 export const PROJECT_ITEM_PREFIX = 'project:';
 
 type SettingsItemIcon = ReturnType<
@@ -193,18 +208,24 @@ export function useAppNavigation() {
 	const favoritesStore = useFavoritesStore();
 	const favoriteNavItems = useFavoriteNavItems();
 
-	// Starred projects come first in the rail, then the rest, each by name.
 	const teamProjects = computed(() => {
 		if (!projectsStore.isTeamProjectFeatureEnabled) return [];
-		const starred = new Set(favoritesStore.projectFavoriteIds);
 		return projectsStore.myProjects
 			.filter((project) => project.type === ProjectTypes.Team)
-			.sort(
-				(a, b) =>
-					Number(starred.has(b.id)) - Number(starred.has(a.id)) ||
-					(a.name ?? '').localeCompare(b.name ?? ''),
-			);
+			.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
 	});
+
+	// A starred project is pinned to the rail, in the order the user pinned it.
+	const pinnedProjects = computed(() => {
+		const byId = new Map(teamProjects.value.map((project) => [project.id, project]));
+		return favoritesStore.projectFavoriteIds.flatMap((id) => {
+			const project = byId.get(id);
+			return project ? [project] : [];
+		});
+	});
+
+	const projectIcon = (icon: unknown): IconOrEmoji =>
+		isIconOrEmoji(icon) ? icon : DEFAULT_PROJECT_ICON;
 
 	const projectRoute = (projectId: string): RouteLocationRaw => ({
 		name: VIEWS.PROJECTS_WORKFLOWS,
@@ -241,6 +262,16 @@ export function useAppNavigation() {
 				testId: 'app-nav-inbox',
 			});
 		}
+		// Lists every project by name. Without team projects, Personal is the only project.
+		if (projectsStore.isTeamProjectFeatureEnabled) {
+			items.push({
+				id: PROJECTS_ITEM_ID,
+				label: i18n.baseText('projects.menu.title'),
+				icon: { type: 'icon', value: 'box' },
+				group: 'main',
+				testId: 'app-nav-projects',
+			});
+		}
 
 		const personalId = projectsStore.personalProject?.id;
 		if (personalId) {
@@ -253,11 +284,11 @@ export function useAppNavigation() {
 				testId: 'app-nav-personal',
 			});
 		}
-		for (const project of teamProjects.value) {
+		for (const project of pinnedProjects.value) {
 			items.push({
 				id: projectItemId(project.id),
 				label: project.name ?? '',
-				icon: isIconOrEmoji(project.icon) ? project.icon : DEFAULT_PROJECT_ICON,
+				icon: projectIcon(project.icon),
 				to: projectRoute(project.id),
 				group: 'project',
 				testId: 'app-nav-project',
@@ -297,6 +328,13 @@ export function useAppNavigation() {
 		if (projectId) {
 			const id = projectItemId(projectId);
 			if (railItems.value.some((item) => item.id === id)) return id;
+			// A project without a rail item of its own belongs to the Projects item.
+			if (
+				teamProjects.value.some((project) => project.id === projectId) &&
+				railItems.value.some((item) => item.id === PROJECTS_ITEM_ID)
+			) {
+				return PROJECTS_ITEM_ID;
+			}
 		}
 		return OVERVIEW_ITEM_ID;
 	});
@@ -529,8 +567,8 @@ export function useAppNavigation() {
 			}
 			return [{ id: 'overview-pages', links: pages }, favoritesSection()];
 		}
-		// The Inbox panel shows the Inbox list instead of links.
-		if (itemId === INBOX_ITEM_ID) return [];
+		// The Inbox and Projects panels show their own lists instead of links.
+		if (itemId === INBOX_ITEM_ID || itemId === PROJECTS_ITEM_ID) return [];
 		if (itemId.startsWith(PROJECT_ITEM_PREFIX)) {
 			const project = findProject(itemId.slice(PROJECT_ITEM_PREFIX.length));
 			if (!project) return [];
@@ -570,10 +608,67 @@ export function useAppNavigation() {
 	const railItemById = (itemId: string | null | undefined) =>
 		railItems.value.find((item) => item.id === itemId);
 
+	const currentProjectId = computed(() => {
+		if (routeProjectId.value) return routeProjectId.value;
+		return OVERVIEW_ROUTES.has(routeName.value) ? undefined : projectsStore.currentProject?.id;
+	});
+
+	/** Every project of the user, Personal first, each with its pages */
+	const projects = computed<AppNavProject[]>(() => {
+		const pinned = new Set(favoritesStore.projectFavoriteIds);
+		const entries: AppNavProject[] = [];
+		const personal = projectsStore.personalProject;
+		if (personal) {
+			entries.push({
+				id: personal.id,
+				label: i18n.baseText('projects.menu.personal'),
+				icon: { type: 'icon', value: 'user' },
+				isPersonal: true,
+				isPinned: true,
+				isCurrent: currentProjectId.value === personal.id,
+				links: pageLinks('project', personal),
+			});
+		}
+		for (const project of teamProjects.value) {
+			entries.push({
+				id: project.id,
+				label: project.name ?? '',
+				icon: projectIcon(project.icon),
+				isPersonal: false,
+				isPinned: pinned.has(project.id),
+				isCurrent: currentProjectId.value === project.id,
+				links: pageLinks('project', project),
+			});
+		}
+		return entries;
+	});
+
+	/**
+	 * The open page and the page its title path starts from: the rail item, or the project
+	 * for a project without a rail item of its own.
+	 */
+	const currentLocation = computed<{ rootTo: RouteLocationRaw; page: AppNavLink } | undefined>(
+		() => {
+			const itemId = activeItemId.value;
+			if (itemId === PROJECTS_ITEM_ID) {
+				const project = projects.value.find((entry) => entry.isCurrent);
+				const page = project?.links.find((link) => link.active);
+				return project && page ? { rootTo: projectRoute(project.id), page } : undefined;
+			}
+			const rootTo = railItemById(itemId)?.to;
+			const page = sectionsFor(itemId)
+				.flatMap((section) => section.links)
+				.find((link) => link.active);
+			return rootTo && page ? { rootTo, page } : undefined;
+		},
+	);
+
 	return {
 		railItems,
 		activeItemId,
 		sectionsFor,
 		railItemById,
+		projects,
+		currentLocation,
 	};
 }

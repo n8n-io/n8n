@@ -1,6 +1,6 @@
-import { computed, defineComponent, ref } from 'vue';
+import { computed, defineComponent, nextTick, ref } from 'vue';
 import { createRouter, createMemoryHistory } from 'vue-router';
-import { fireEvent, waitFor } from '@testing-library/vue';
+import { fireEvent, waitFor, within } from '@testing-library/vue';
 import { createTestingPinia } from '@pinia/testing';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
@@ -13,7 +13,8 @@ import { useInboxStore } from '@n8n/frontend-module-inbox';
 import { VIEWS } from '@/app/constants';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import AppNavigation from './AppNavigation.vue';
-import type { AppNavRailItem, AppNavSection } from './useAppNavigation';
+import type { AppNavProject, AppNavRailItem, AppNavSection } from './useAppNavigation';
+import { PROJECT_DRAG_TYPE } from './useProjectPinDrag';
 import { PEEK_CLOSE_DELAY, PEEK_OPEN_DELAY } from './useNavigationPeek';
 
 const activeItemId = ref<string | null>('overview');
@@ -78,8 +79,28 @@ vi.mock('./useAppNavigation', async (importOriginal) => ({
 		activeItemId: computed(() => activeItemId.value),
 		sectionsFor,
 		railItemById: (id: string | null | undefined) => railItems.find((item) => item.id === id),
+		projects: computed(() => navProjects.value),
 	}),
 }));
+
+const navProjects = ref<AppNavProject[]>([]);
+const navProject = (id: string, label: string, isPinned: boolean): AppNavProject => ({
+	id,
+	label,
+	icon: { type: 'icon', value: 'layers' },
+	isPersonal: id === 'personal',
+	isPinned,
+	isCurrent: false,
+	links: [
+		{
+			id: `${id}-workflows`,
+			label: `${label} workflows`,
+			icon: 'workflow',
+			to: '/workflows',
+			active: false,
+		},
+	],
+});
 
 const createProject = vi.hoisted(() => vi.fn());
 const goToUpgrade = vi.hoisted(() => vi.fn());
@@ -155,6 +176,7 @@ describe('AppNavigation', () => {
 	afterEach(() => {
 		vi.useRealTimers();
 		createProject.mockClear();
+		goToUpgrade.mockClear();
 	});
 
 	it('shows the rail items with a divider before the projects, and the account menu', () => {
@@ -278,72 +300,242 @@ describe('AppNavigation', () => {
 		expect(mockedStore(useFavoritesStore).toggleFavorite).toHaveBeenCalledWith('wf-1', 'workflow');
 	});
 
-	describe('create project', () => {
-		function setupCreate(options: {
-			quota?: boolean;
-			permission?: boolean;
-			readOnly?: boolean;
-		}) {
+	describe('projects', () => {
+		const projectsItem: AppNavRailItem = {
+			id: 'projects',
+			label: 'Projects',
+			icon: { type: 'icon', value: 'box' },
+			group: 'main',
+			testId: 'app-nav-projects',
+		};
+
+		beforeEach(() => {
+			railItems.splice(1, 0, projectsItem);
+			navProjects.value = [
+				navProject('personal', 'Personal', true),
+				navProject('p1', 'Marketing', true),
+				navProject('p2', 'Sales', false),
+			];
+			localStorage.clear();
+		});
+
+		afterEach(() => {
+			railItems.splice(railItems.indexOf(projectsItem), 1);
+		});
+
+		function setupProjects(before?: () => void) {
 			return setup({
 				collapsed: true,
 				before: () => {
 					const projectsStore = mockedStore(useProjectsStore);
 					projectsStore.isTeamProjectFeatureEnabled = true;
-					projectsStore.hasTeamProjectQuota = options.quota ?? true;
-					projectsStore.hasPermissionToCreateProjects = options.permission ?? true;
-					mockedStore(useSourceControlStore).preferences = {
-						...mockedStore(useSourceControlStore).preferences,
-						branchReadOnly: options.readOnly ?? false,
-					};
+					projectsStore.hasTeamProjectQuota = true;
+					projectsStore.hasPermissionToCreateProjects = true;
+					mockedStore(useFavoritesStore).toggleFavorite = vi.fn(async () => {});
+					before?.();
 				},
 			});
 		}
 
-		it('creates a project from the end of the project list', async () => {
-			const { getByTestId } = setupCreate({});
+		async function openProjects(result: ReturnType<typeof setupProjects>) {
+			await fireEvent.click(result.getByTestId('app-nav-projects'));
+			return result.getByTestId('app-nav-projects-list');
+		}
 
-			await fireEvent.click(getByTestId('app-nav-create-project'));
+		it('docks the Projects panel from the rail button, and a second click keeps it', async () => {
+			const result = setupProjects();
+			const button = result.getByTestId('app-nav-projects');
+			expect(button.tagName).toBe('BUTTON');
+
+			await openProjects(result);
+
+			expect(result.uiStore.toggleSidebarMenuCollapse).toHaveBeenCalledTimes(1);
+			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
+			expect(button).toHaveAttribute('aria-expanded', 'true');
+
+			await fireEvent.click(button);
+			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
+		});
+
+		it('selects Projects in the rail, in place of the open page, while its panel shows', async () => {
+			const result = setupProjects();
+			const projects = result.getByTestId('app-nav-projects');
+			const overview = result.getByTestId('app-nav-overview');
+			const icon = (item: HTMLElement) => within(item).getByTestId('rail-icon').dataset.icon;
+
+			await openProjects(result);
+			expect(icon(projects)).toBe('box-filled');
+			expect(icon(overview)).toBe('house');
+			// The open page is still the current page.
+			expect(overview).toHaveAttribute('aria-current', 'page');
+
+			await fireEvent.click(projects);
+			expect(icon(projects)).toBe('box-filled');
+
+			// The item of the open page brings back its own panel.
+			await fireEvent.click(overview);
+			await waitFor(() => expect(icon(overview)).toBe('house-filled'));
+			expect(icon(projects)).toBe('box');
+			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Overview');
+		});
+
+		it('lists every project by name and opens one to show its pages', async () => {
+			const result = setupProjects();
+			const list = await openProjects(result);
+
+			const rows = within(list).getAllByTestId('app-nav-projects-toggle');
+			expect(rows.map((row) => row.textContent?.trim())).toEqual([
+				'Personal',
+				'Marketing',
+				'Sales',
+			]);
+			expect(within(list).queryByText('Sales workflows')).not.toBeInTheDocument();
+
+			await fireEvent.click(rows[2]);
+			expect(rows[2]).toHaveAttribute('aria-expanded', 'true');
+			expect(within(list).getByText('Sales workflows')).toBeInTheDocument();
+		});
+
+		it('opens the project of the open page', async () => {
+			navProjects.value[2].isCurrent = true;
+			const result = setupProjects();
+			const list = await openProjects(result);
+
+			expect(within(list).getByText('Sales workflows')).toBeInTheDocument();
+		});
+
+		it('keeps the Projects panel after a page opens from it', async () => {
+			navProjects.value[1].isCurrent = true;
+			const result = setupProjects();
+			const list = await openProjects(result);
+
+			// The open project has a rail item of its own, but the panel stays on Projects.
+			activeItemId.value = 'project:p1';
+			await fireEvent.click(within(list).getByText('Marketing workflows'));
+			await result.router.push('/workflows');
+
+			await waitFor(() =>
+				expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects'),
+			);
+		});
+
+		it('pins and unpins a team project, but not Personal', async () => {
+			const result = setupProjects();
+			const list = await openProjects(result);
+
+			const pins = within(list).getAllByTestId('app-nav-projects-pin');
+			// Personal is always in the rail, so only the team projects have a pin button.
+			expect(pins).toHaveLength(2);
+			expect(pins[0]).toHaveAttribute('aria-label', 'Unpin from sidebar');
+			expect(pins[1]).toHaveAttribute('aria-label', 'Pin to sidebar');
+
+			const favoritesStore = mockedStore(useFavoritesStore);
+			favoritesStore.isFavorite = vi.fn((id: string) => id === 'p1');
+			await fireEvent.click(pins[1]);
+			expect(favoritesStore.toggleFavorite).toHaveBeenCalledWith('p2', 'project');
+			await fireEvent.click(pins[0]);
+			expect(favoritesStore.toggleFavorite).toHaveBeenCalledWith('p1', 'project');
+		});
+
+		it('pins a project dropped on the rail', async () => {
+			const result = setupProjects();
+			const list = await openProjects(result);
+			const favoritesStore = mockedStore(useFavoritesStore);
+			favoritesStore.isFavorite = vi.fn(() => false);
+
+			const data = new Map<string, string>();
+			const dataTransfer = {
+				setData: (type: string, value: string) => data.set(type, value),
+				getData: (type: string) => data.get(type) ?? '',
+				get types() {
+					return [...data.keys()];
+				},
+				effectAllowed: 'none',
+				dropEffect: 'none',
+			};
+			const [, , sales] = within(list).getAllByTestId('app-nav-projects-project');
+			expect(sales).toHaveAttribute('draggable', 'true');
+			// jsdom has no DataTransfer, so the events carry a stand-in.
+			const drag = async (target: HTMLElement, type: string) => {
+				const event = new Event(type, { bubbles: true, cancelable: true });
+				Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+				target.dispatchEvent(event);
+				await nextTick();
+				return event;
+			};
+			await drag(sales, 'dragstart');
+
+			const rail = result.getByTestId('app-nav-rail');
+			expect((await drag(rail, 'dragover')).defaultPrevented).toBe(true);
+			expect(result.getByTestId('app-nav-drop-slot')).toBeInTheDocument();
+			expect(data.get(PROJECT_DRAG_TYPE)).toBe('p2');
+
+			await drag(rail, 'drop');
+
+			expect(favoritesStore.toggleFavorite).toHaveBeenCalledWith('p2', 'project');
+			expect(result.queryByTestId('app-nav-drop-slot')).not.toBeInTheDocument();
+		});
+
+		it('creates a project from the panel', async () => {
+			const result = setupProjects();
+			const list = await openProjects(result);
+
+			const create = within(list).getByTestId('app-nav-projects-create');
+			await fireEvent.click(within(create).getByTestId('menu-item'));
 
 			expect(createProject).toHaveBeenCalledWith('navigation_rail');
 		});
 
 		it('opens the upgrade page when the instance is at its project limit', async () => {
-			const { getByTestId } = setupCreate({ quota: false });
+			const result = setupProjects(() => {
+				mockedStore(useProjectsStore).hasTeamProjectQuota = false;
+			});
+			const list = await openProjects(result);
 
-			const button = getByTestId('app-nav-create-project');
-			expect(button).not.toHaveAttribute('aria-disabled', 'true');
-			await fireEvent.click(button);
+			const create = within(list).getByTestId('app-nav-projects-create');
+			await fireEvent.click(within(create).getByTestId('menu-item'));
+
 			expect(createProject).not.toHaveBeenCalled();
 			expect(goToUpgrade).toHaveBeenCalledWith('rbac', 'upgrade-rbac');
 		});
 
 		it.each([
-			['the user may not create projects', { permission: false }],
-			['the instance is protected', { readOnly: true }],
-		])('disables the button, and says why, when %s', async (_, options) => {
-			const { getByTestId } = setupCreate(options);
+			[
+				'the user may not create projects',
+				() => {
+					mockedStore(useProjectsStore).hasPermissionToCreateProjects = false;
+				},
+			],
+			[
+				'the instance is protected',
+				() => {
+					mockedStore(useSourceControlStore).preferences = {
+						...mockedStore(useSourceControlStore).preferences,
+						branchReadOnly: true,
+					};
+				},
+			],
+		])('disables the create row when %s', async (_, before) => {
+			const result = setupProjects(before);
+			const list = await openProjects(result);
 
-			const button = getByTestId('app-nav-create-project');
-			// The button keeps focus, so keyboard and screen reader users learn the reason.
-			expect(button).toHaveAttribute('aria-disabled', 'true');
-			expect(button).not.toHaveAttribute('disabled');
-			const reasonId = button.getAttribute('aria-describedby');
-			expect(reasonId && document.getElementById(reasonId)?.textContent?.trim()).toBeTruthy();
+			const create = within(within(list).getByTestId('app-nav-projects-create')).getByTestId(
+				'menu-item',
+			);
+			expect(create).toHaveAttribute('aria-disabled', 'true');
+			await fireEvent.click(create);
 
-			await fireEvent.click(button);
 			expect(createProject).not.toHaveBeenCalled();
 			expect(goToUpgrade).not.toHaveBeenCalled();
 		});
 
-		it('hides the button without team projects', () => {
-			const { queryByTestId } = setup({
-				collapsed: true,
-				before: () => {
-					mockedStore(useProjectsStore).isTeamProjectFeatureEnabled = false;
-				},
+		it('hides the create row without team projects', async () => {
+			const result = setupProjects(() => {
+				mockedStore(useProjectsStore).isTeamProjectFeatureEnabled = false;
 			});
+			const list = await openProjects(result);
 
-			expect(queryByTestId('app-nav-create-project')).not.toBeInTheDocument();
+			expect(within(list).queryByTestId('app-nav-projects-create')).not.toBeInTheDocument();
 		});
 	});
 

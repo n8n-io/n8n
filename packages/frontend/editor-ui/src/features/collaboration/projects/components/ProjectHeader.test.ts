@@ -55,11 +55,13 @@ const navigationPage = vi.hoisted(() => ({
 }));
 vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
 	useAppNavigation: () => ({
-		activeItemId: { value: 'project:p1' },
-		sectionsFor: () => [
-			{ id: 'pages', links: navigationPage.current ? [navigationPage.current] : [] },
-		],
-		railItemById: () => ({ id: 'project:p1', label: 'My Project', to: '/projects/p1' }),
+		currentLocation: {
+			get value() {
+				return navigationPage.current
+					? { rootTo: '/projects/p1', page: navigationPage.current }
+					: undefined;
+			},
+		},
 	}),
 }));
 

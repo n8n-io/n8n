@@ -20,6 +20,7 @@ import {
 	ASSISTANT_ITEM_ID,
 	INBOX_ITEM_ID,
 	OVERVIEW_ITEM_ID,
+	PROJECTS_ITEM_ID,
 	SETTINGS_ITEM_ID,
 	projectItemId,
 	useAppNavigation,
@@ -151,36 +152,38 @@ describe('useAppNavigation', () => {
 	});
 
 	describe('rail items', () => {
-		it('lists Assistant, Overview, Inbox, then Personal and the team projects by name', () => {
+		it('lists Assistant, Overview, Inbox, Projects, then Personal', () => {
 			const { nav } = setup();
 
 			expect(nav.railItems.value.map((item) => item.id)).toEqual([
 				ASSISTANT_ITEM_ID,
 				OVERVIEW_ITEM_ID,
 				INBOX_ITEM_ID,
+				PROJECTS_ITEM_ID,
 				projectItemId('personal-1'),
-				projectItemId('team-a'),
-				projectItemId('team-b'),
 			]);
 			expect(nav.railItems.value.map((item) => item.group)).toEqual([
 				'main',
 				'main',
 				'main',
-				'project',
-				'project',
+				'main',
 				'project',
 			]);
+			// Projects has no page of its own: it opens its panel.
+			expect(nav.railItemById(PROJECTS_ITEM_ID)?.to).toBeUndefined();
 		});
 
-		it('puts starred team projects first, each group by name', () => {
-			mockedStore(useFavoritesStore).favorites = [favorite('team-b', 'project', 'Beta')];
+		it('adds the pinned team projects after Personal, in the order they were pinned', () => {
+			mockedStore(useFavoritesStore).favorites = [
+				favorite('team-b', 'project', 'Beta'),
+				favorite('team-a', 'project', 'alpha'),
+				favorite('gone', 'project', 'Removed project'),
+			];
 			const { nav } = setup();
 
-			expect(nav.railItems.value.map((item) => item.id).slice(3)).toEqual([
-				projectItemId('personal-1'),
-				projectItemId('team-b'),
-				projectItemId('team-a'),
-			]);
+			expect(
+				nav.railItems.value.filter((item) => item.group === 'project').map((i) => i.id),
+			).toEqual([projectItemId('personal-1'), projectItemId('team-b'), projectItemId('team-a')]);
 		});
 
 		it('leaves out the Assistant and Inbox when they are not available', () => {
@@ -196,11 +199,13 @@ describe('useAppNavigation', () => {
 			expect(ids).not.toContain(INBOX_ITEM_ID);
 		});
 
-		it('leaves out team projects without the team projects feature', () => {
+		it('leaves out Projects and team projects without the team projects feature', () => {
 			projectsStore.isTeamProjectFeatureEnabled = false;
+			mockedStore(useFavoritesStore).favorites = [favorite('team-b', 'project', 'Beta')];
 			const { nav } = setup();
 
 			expect(nav.railItems.value.filter((item) => item.group === 'project')).toHaveLength(1);
+			expect(nav.railItemById(PROJECTS_ITEM_ID)).toBeUndefined();
 		});
 	});
 
@@ -223,10 +228,23 @@ describe('useAppNavigation', () => {
 			expect(setup().nav.activeItemId.value).toBe(INBOX_ITEM_ID);
 		});
 
-		it('is the project of the route', () => {
+		it('is the pinned project of the route', () => {
+			mockedStore(useFavoritesStore).favorites = [favorite('team-b', 'project', 'Beta')];
 			route.current.name = VIEWS.PROJECTS_CREDENTIALS;
 			route.current.params = { projectId: 'team-b' };
 			expect(setup().nav.activeItemId.value).toBe(projectItemId('team-b'));
+		});
+
+		it('is Projects for a project that is not pinned', () => {
+			route.current.name = VIEWS.PROJECTS_CREDENTIALS;
+			route.current.params = { projectId: 'team-b' };
+			expect(setup().nav.activeItemId.value).toBe(PROJECTS_ITEM_ID);
+		});
+
+		it('is Personal for the personal project, which is always in the rail', () => {
+			route.current.name = VIEWS.PROJECTS_WORKFLOWS;
+			route.current.params = { projectId: 'personal-1' };
+			expect(setup().nav.activeItemId.value).toBe(projectItemId('personal-1'));
 		});
 
 		it('is Overview on an overview list, even if a project is still loaded', () => {
@@ -235,6 +253,7 @@ describe('useAppNavigation', () => {
 		});
 
 		it('is the home project of an open workflow', () => {
+			mockedStore(useFavoritesStore).favorites = [favorite('team-a', 'project', 'alpha')];
 			route.current.name = VIEWS.WORKFLOW;
 			projectsStore.currentProject = { ...personal, id: 'team-a' } as Project;
 			expect(setup().nav.activeItemId.value).toBe(projectItemId('team-a'));
@@ -270,6 +289,57 @@ describe('useAppNavigation', () => {
 			const [pages] = setup().nav.sectionsFor(OVERVIEW_ITEM_ID);
 
 			expect(pages.links.map((link) => link.id)).not.toContain(VIEWS.SHARED_WITH_ME);
+		});
+	});
+
+	describe('projects', () => {
+		it('lists Personal, then every team project by name, with their pages', () => {
+			mockedStore(useFavoritesStore).favorites = [favorite('team-b', 'project', 'Beta')];
+			route.current.name = VIEWS.PROJECTS_CREDENTIALS;
+			route.current.params = { projectId: 'team-a' };
+			const { nav } = setup();
+
+			expect(
+				nav.projects.value.map(({ id, label, isPersonal, isPinned, isCurrent }) => ({
+					id,
+					label,
+					isPersonal,
+					isPinned,
+					isCurrent,
+				})),
+			).toEqual([
+				{ id: 'personal-1', label: 'Personal', isPersonal: true, isPinned: true, isCurrent: false },
+				{ id: 'team-a', label: 'alpha', isPersonal: false, isPinned: false, isCurrent: true },
+				{ id: 'team-b', label: 'Beta', isPersonal: false, isPinned: true, isCurrent: false },
+			]);
+			const current = nav.projects.value[1].links.find((link) => link.active);
+			expect(current?.id).toBe(VIEWS.PROJECTS_CREDENTIALS);
+			expect(nav.projects.value[2].links.some((link) => link.active)).toBe(false);
+		});
+
+		it('gives the title path the project of an unpinned project page', () => {
+			route.current.name = VIEWS.PROJECTS_CREDENTIALS;
+			route.current.params = { projectId: 'team-b' };
+			const { nav } = setup();
+
+			expect(nav.currentLocation.value).toEqual({
+				rootTo: { name: VIEWS.PROJECTS_WORKFLOWS, params: { projectId: 'team-b' } },
+				page: expect.objectContaining({ id: VIEWS.PROJECTS_CREDENTIALS }),
+			});
+		});
+
+		it('gives the title path the rail item of any other page', () => {
+			route.current.name = VIEWS.CREDENTIALS;
+			const { nav } = setup();
+
+			expect(nav.currentLocation.value).toEqual({
+				rootTo: { name: VIEWS.HOMEPAGE },
+				page: expect.objectContaining({ id: VIEWS.CREDENTIALS }),
+			});
+		});
+
+		it('gives the Projects panel no links, because it shows its own list', () => {
+			expect(setup().nav.sectionsFor(PROJECTS_ITEM_ID)).toEqual([]);
 		});
 	});
 

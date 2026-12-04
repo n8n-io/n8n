@@ -17,6 +17,7 @@ import FilledSquare from './custom/filled-square.svg';
 import Form from './custom/form.svg';
 import GripLinesVertical from './custom/grip-lines-vertical.svg';
 import FolderFilled from './custom/brand/folder--solid-16.svg';
+import BoxFilled from './custom/brand/cube--solid-16.svg';
 import GroupFilled from './custom/brand/group--solid-16.svg';
 import HourglassFilled from './custom/brand/hourglass--solid-16.svg';
 import HouseFilled from './custom/brand/home--solid-16.svg';
@@ -679,6 +680,7 @@ export const updatedIconSet = {
 	'workflow-filled-12': WorkflowFilled12,
 	'star-filled': StarFilled,
 	// Solid twins of navigation icons, for the active item
+	'box-filled': BoxFilled,
 	'folder-filled': FolderFilled,
 	'house-filled': HouseFilled,
 	'inbox-filled': InboxFilled,

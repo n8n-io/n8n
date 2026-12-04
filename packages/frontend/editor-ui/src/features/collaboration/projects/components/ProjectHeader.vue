@@ -181,13 +181,8 @@ const showTabs = computed(() => pageType.value === 'shared');
 // While the navigation panel is collapsed, the title shows the path to the page, such as
 // "Monetization > Credentials", so the user still sees which page is open.
 const navigation = useAppNavigation();
-const currentPage = computed(() =>
-	navigation
-		.sectionsFor(navigation.activeItemId.value)
-		.flatMap((section) => section.links)
-		.find((link) => link.active),
-);
-const pathRoot = computed(() => navigation.railItemById(navigation.activeItemId.value));
+const currentPage = computed(() => navigation.currentLocation.value?.page);
+const pathRoot = computed(() => navigation.currentLocation.value?.rootTo);
 const showPagePath = computed(
 	() =>
 		(uiStore.sidebarMenuCollapsed ?? false) &&
@@ -605,7 +600,7 @@ const onSelect = (action: string, source: CreateSource) => {
 							data-test-id="project-page-path"
 						>
 							<RouterLink
-								:to="pathRoot.to"
+								:to="pathRoot"
 								:class="$style.pagePathRoot"
 								:title="projectName"
 								data-test-id="project-name"
