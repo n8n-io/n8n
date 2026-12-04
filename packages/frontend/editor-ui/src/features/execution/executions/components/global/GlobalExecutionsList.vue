@@ -21,7 +21,13 @@ import ExecutionsFilter from '../ExecutionsFilter.vue';
 import ExecutionStopAllText from '../ExecutionStopAllText.vue';
 import GlobalExecutionsListItem from './GlobalExecutionsListItem.vue';
 
-import { N8nButton, N8nCheckbox, N8nSelectedItemsInfo, N8nTableBase } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCheckbox,
+	N8nSelectedItemsInfo,
+	N8nSwitch,
+	N8nTableBase,
+} from '@n8n/design-system';
 import { ElSkeletonItem } from 'element-plus';
 
 const props = withDefaults(
@@ -360,10 +366,10 @@ const goToUpgrade = () => {
 				:is-initial-load="!executionsStore.initialLoadComplete"
 				@go-to-upgrade="goToUpgrade"
 			/>
-			<N8nCheckbox
+			<N8nSwitch
 				v-else
 				v-model="autoRefresh"
-				data-test-id="execution-auto-refresh-checkbox"
+				data-test-id="execution-auto-refresh-switch"
 				:label="i18n.baseText('executionsList.autoRefresh')"
 				@update:model-value="onAutoRefreshToggle"
 			/>

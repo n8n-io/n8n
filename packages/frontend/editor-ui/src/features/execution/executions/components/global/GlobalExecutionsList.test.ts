@@ -127,7 +127,7 @@ describe('GlobalExecutionsList', () => {
 		});
 		await waitAllPromises();
 
-		await userEvent.click(getByTestId('execution-auto-refresh-checkbox'));
+		await userEvent.click(getByTestId('execution-auto-refresh-switch'));
 
 		expect(queryAllByTestId('select-execution-checkbox').length).toBe(0);
 		expect(queryByTestId('load-more-button')).not.toBeInTheDocument();
