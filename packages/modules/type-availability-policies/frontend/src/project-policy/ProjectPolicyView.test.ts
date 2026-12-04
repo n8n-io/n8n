@@ -1258,6 +1258,9 @@ describe('ProjectPolicyView', () => {
 			route.query = query;
 			const pinia = createTestingPinia({ stubActions: false });
 			useSettingsStore().isModuleActive = vi.fn(() => true);
+			useSettingsStore().moduleSettings = {
+				'type-availability-policies': { projectPoliciesEnabled: true },
+			};
 			useRBACStore().setGlobalScopes(['nodeTypePolicy:manage', 'credentialTypePolicy:manage']);
 			vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 			return renderWithDialog({ pinia });
