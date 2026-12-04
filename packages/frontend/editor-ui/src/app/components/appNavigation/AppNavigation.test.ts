@@ -441,15 +441,61 @@ describe('AppNavigation', () => {
 			expect(result.router.currentRoute.value.path).toBe('/workflows');
 		});
 
-		it('keeps the open page when it belongs to a project of the list', async () => {
+		it('keeps the open page while Projects is already the selected item', async () => {
+			activeItemId.value = 'projects';
 			navProjects.value[2] = { ...navProjects.value[2], isCurrent: true };
 			const result = setupProjects();
-			await result.router.push('/workflows');
+			await result.router.push('/projects/p2/workflows');
 
 			await openProjects(result);
 
-			expect(result.router.currentRoute.value.path).toBe('/workflows');
+			expect(result.router.currentRoute.value.path).toBe('/projects/p2/workflows');
 			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
+		});
+
+		it('leaves a project with its own rail item for the first project', async () => {
+			activeItemId.value = 'project-p1';
+			navProjects.value[1] = { ...navProjects.value[1], isCurrent: true };
+			const result = setupProjects();
+			await result.router.push('/projects/p1/workflows');
+
+			await openProjects(result);
+
+			await waitFor(() =>
+				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
+			);
+		});
+
+		it('returns to the last page the user opened from Projects', async () => {
+			const result = setupProjects();
+			// The user opens a page of Sales, which has no rail item, so Projects is selected.
+			activeItemId.value = 'projects';
+			await result.router.push('/projects/p2/workflows?sort=nameAsc');
+			// The user then leaves for another page.
+			activeItemId.value = 'overview';
+			await result.router.push('/overview');
+
+			await openProjects(result);
+
+			await waitFor(() =>
+				expect(result.router.currentRoute.value.fullPath).toBe(
+					'/projects/p2/workflows?sort=nameAsc',
+				),
+			);
+		});
+
+		it('opens the first project when the last page belongs to a project that is gone', async () => {
+			localStorage.setItem(
+				'appNavigation.lastProjectsPage',
+				JSON.stringify({ projectId: 'gone', path: '/projects/gone/workflows' }),
+			);
+			const result = setupProjects();
+
+			await openProjects(result);
+
+			await waitFor(() =>
+				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
+			);
 		});
 
 		it('selects Projects in the rail, in place of the open page, while its panel shows', async () => {

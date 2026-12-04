@@ -11,7 +11,7 @@ import {
 	watch,
 } from 'vue';
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
-import { useEventListener } from '@vueuse/core';
+import { StorageSerializers, useEventListener, useLocalStorage } from '@vueuse/core';
 import {
 	N8nIcon,
 	N8nTooltip,
@@ -227,7 +227,7 @@ function onRailItemClick(item: AppNavRailItem) {
 	// An item without a page, such as Projects, shows its panel instead: docked when the
 	// panel is expanded, floating when the user collapsed it. A second click keeps the panel,
 	// like a second click on an item with a page.
-	if (item.id === PROJECTS_ITEM_ID) openFirstProject();
+	if (item.id === PROJECTS_ITEM_ID) openProjectsPage();
 	// A collapsed panel only floats, but the item still counts as the selected one.
 	if (!isExpanded.value) {
 		pinnedItemId.value = item.id;
@@ -239,16 +239,34 @@ function onRailItemClick(item: AppNavRailItem) {
 	peek.close();
 }
 
-// Projects opens the workflows of the first project in its list. A page that already
-// belongs to a project of the list stays open, and so does a full-view page, such as a
-// shared workflow, so the click does not move the user away.
-function openFirstProject() {
-	const first = projects.value[0];
-	if (!first || isFullViewPage.value || projects.value.some((project) => project.isCurrent)) {
-		return;
-	}
+// Like a tab, Projects returns to the last page the user opened from it. A page of a project
+// with its own rail item belongs to that item, so it does not count. The page stays across
+// reloads, like the open projects in the panel.
+const lastProjectsPage = useLocalStorage<{ projectId: string; path: string } | null>(
+	'appNavigation.lastProjectsPage',
+	null,
+	{ serializer: StorageSerializers.object },
+);
+watch([() => route.fullPath, selectedItemId], () => {
+	const projectId = route.params.projectId;
+	if (selectedItemId.value !== PROJECTS_ITEM_ID || isFullViewPage.value) return;
+	if (typeof projectId !== 'string') return;
+	lastProjectsPage.value = { projectId, path: route.fullPath };
+});
+
+// Projects opens its last page, or the workflows of the first project in its list. The click
+// keeps the page while Projects is already the selected item, and on a full-view page, such
+// as a shared workflow, so it does not move the user away.
+function openProjectsPage() {
+	if (selectedItemId.value === PROJECTS_ITEM_ID || isFullViewPage.value) return;
+	const last = lastProjectsPage.value;
+	const target =
+		last && projects.value.some((project) => project.id === last.projectId)
+			? last.path
+			: projects.value[0]?.to;
+	if (!target || router.resolve(target).fullPath === route.fullPath) return;
 	keepProjectsPanel = true;
-	void router.push(first.to);
+	void router.push(target);
 }
 
 const favoritesStore = useFavoritesStore();
