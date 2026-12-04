@@ -13,7 +13,6 @@ import {
 	N8nDialogTitle,
 	N8nEmptyState,
 	N8nExternalLink,
-	N8nHeading,
 	N8nTabs,
 	N8nText,
 	type BadgeVariant,
@@ -208,9 +207,9 @@ async function onApprove() {
 			<div :class="$style.titleRow">
 				<!-- Inline, so the state tag follows the last word of a title that wraps. -->
 				<div :class="$style.title">
-					<N8nHeading tag="h2" size="xlarge" bold :class="$style.titleText">
+					<N8nText tag="h2" step="xl" bold :class="$style.titleText">
 						{{ item.title ?? item.branchName ?? i18n.baseText('inbox.promotionReview.untitled') }}
-					</N8nHeading>
+					</N8nText>
 					<N8nBadge
 						:variant="stateBadge[item.reviewState]"
 						size="xxsmall"

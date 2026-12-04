@@ -8,7 +8,6 @@ import {
 	N8nBreadcrumbs,
 	N8nButton,
 	N8nEmptyState,
-	N8nHeading,
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
@@ -431,16 +430,16 @@ defineExpose({ refresh });
 						/>
 						<div :class="$style.titleRow">
 							<div :class="$style.title">
-								<N8nHeading
+								<N8nText
 									bold
 									tag="h1"
-									size="xlarge"
+									step="xl"
 									:class="$style.name"
 									data-test-id="mcp-server-name"
 									@dblclick="onTitleDoubleClick"
 								>
 									{{ server.name }}
-								</N8nHeading>
+								</N8nText>
 								<div :class="$style.url">
 									<N8nText
 										size="small"

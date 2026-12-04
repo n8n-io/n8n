@@ -4,7 +4,7 @@ import { getLocalTimeZone, parseDate, today } from '@internationalized/date';
 import type { InsightsSummaryType } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nHeading, N8nSpinner } from '@n8n/design-system';
+import { N8nText, N8nSpinner } from '@n8n/design-system';
 import { componentRegistry, type SlotProjectSelection } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client/utils';
@@ -210,9 +210,9 @@ onMounted(() => {
 <template>
 	<div :class="$style.insightsView">
 		<div :class="$style.insightsContainer">
-			<N8nHeading bold tag="h2" size="xlarge">
+			<N8nText bold tag="h2" step="xl">
 				{{ i18n.baseText('insights.dashboard.title') }}
-			</N8nHeading>
+			</N8nText>
 
 			<div class="mt-s" style="display: flex; gap: 12px; align-items: center">
 				<component
@@ -266,9 +266,9 @@ onMounted(() => {
 						<span>{{ i18n.baseText('insights.chart.loading') }}</span>
 					</div>
 					<div :class="$style.insightsChartWrapper">
-						<N8nHeading bold tag="h3" size="medium" class="mb-s">{{
+						<N8nText bold tag="h3" step="md" class="mb-s">{{
 							i18n.baseText('insights.dashboard.chart.title', { interpolate: { granularity } })
-						}}</N8nHeading>
+						}}</N8nText>
 						<component
 							:is="chartComponents[props.insightType]"
 							:type="props.insightType"
