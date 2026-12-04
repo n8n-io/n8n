@@ -689,7 +689,7 @@ const onSelect = (action: string, source: CreateSource) => {
 							>
 								<span :class="$style.pagePathRootLabel">{{ projectName }}</span>
 							</RouterLink>
-							<N8nIcon icon="chevron-right-12" :size="12" :class="$style.pagePathSeparator" />
+							<span :class="$style.pagePathSeparator" aria-hidden="true">/</span>
 							<N8nHeading
 								:class="$style.pagePathPageHeading"
 								bold
@@ -966,6 +966,10 @@ const onSelect = (action: string, source: CreateSource) => {
 .pagePathSeparator {
 	flex-shrink: 0;
 	color: var(--text-color--subtler);
+	font-size: var(--font-size--xl);
+	font-weight: var(--font-weight--regular);
+	line-height: var(--line-height--sm);
+	user-select: none;
 }
 
 // The project name gives way first, so the page name stays readable.
