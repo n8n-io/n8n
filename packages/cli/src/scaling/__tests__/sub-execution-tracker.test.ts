@@ -89,6 +89,15 @@ describe('SubExecutionTracker', () => {
 		expect(update).not.toHaveBeenCalled();
 	});
 
+	it('forgets a job and its sub-executions when they end', () => {
+		tracker.addSubExecution('done', 'root');
+		tracker.removeSubExecution('done');
+		tracker.addSubExecution('running', 'root');
+		tracker.endJob(job);
+
+		expect(tracker['jobByExecutionId'].size).toBe(0);
+	});
+
 	it('logs a failed write and keeps recording', async () => {
 		update.mockRejectedValueOnce(new Error('Redis unavailable'));
 
