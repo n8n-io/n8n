@@ -1,12 +1,14 @@
+import path from 'node:path';
+
 import { codexPathOf } from '../directory-loader';
 
 describe('codexPathOf', () => {
 	it.each([
-		['dist/nodes/Slack/Slack.node.js', 'dist/nodes/Slack/Slack.node.json'],
-		['dist/nodes/Slack/Slack.node.cjs', 'dist/nodes/Slack/Slack.node.json'],
-		['dist/nodes/Slack/Slack.node.mjs', 'dist/nodes/Slack/Slack.node.json'],
-		['/home/node/.n8n/custom/Slack.node.js', '/home/node/.n8n/custom/Slack.node.json'],
-	])('reads the codex of %s from %s', (nodeFilePath, codexFilePath) => {
-		expect(codexPathOf(nodeFilePath)).toBe(codexFilePath);
+		[path.join('dist', 'nodes', 'Slack'), 'Slack.node.js'],
+		[path.join('dist', 'nodes', 'Slack'), 'Slack.node.cjs'],
+		[path.join('dist', 'nodes', 'Slack'), 'Slack.node.mjs'],
+		[path.resolve('custom'), 'Slack.node.js'],
+	])('reads the codex of %s/%s from Slack.node.json', (folder, nodeFile) => {
+		expect(codexPathOf(path.join(folder, nodeFile))).toBe(path.join(folder, 'Slack.node.json'));
 	});
 });
