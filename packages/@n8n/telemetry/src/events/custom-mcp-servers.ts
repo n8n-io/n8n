@@ -123,6 +123,17 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			duration_ms: z.number().describe('Time from the call to the result, in milliseconds'),
 		}),
 	},
+	USER_READ_CUSTOM_MCP_SERVER_SKILL: {
+		name: 'User read custom MCP server skill',
+		description:
+			'An AI client read the SKILL.md of a skill of a custom MCP server. Fires once per read.',
+		properties: z.object({
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			skill_id: z.string(),
+		}),
+	},
 	USER_BLOCKED_PERSON_FROM_CUSTOM_MCP_SERVER: {
 		name: 'User blocked person from custom MCP server',
 		description:
