@@ -265,8 +265,16 @@ matched by name).
   mocks and the judge use the same date. Set it on every case with date rules.
 - `timezone`: the IANA timezone that `get_environment` reports with `now`, for
   example `"Europe/Berlin"`. Default: the instance timezone. It needs `now`.
-- The pin does not change the clock of memory timestamps, Data Table rows, or
-  `$now` in a workflow tool. Don't grade those against the pinned date.
+- Some clocks stay real, because they live in shared runtime code:
+  - Memory: the times in the observation log, and the `createdAt` that memory
+    recall and `read_history` return.
+  - Data Tables: the `createdAt` and `updatedAt` system columns of each row.
+  - Workflow tools: `$now`, `$today`, `DateTime.now()` and date helpers such
+    as `isInLast()`, in expressions and in Code nodes.
+- So don't grade against those clocks. Put each date the Agent must reason
+  about in a column you seed, such as `due_date`, not in `createdAt`. A
+  workflow tool that filters on `$now` reads the real date. Give the Agent the
+  date as a tool input instead.
 
 Write it with `update_test_case`.
 
