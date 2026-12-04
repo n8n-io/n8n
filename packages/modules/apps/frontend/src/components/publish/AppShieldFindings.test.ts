@@ -79,7 +79,7 @@ describe('AppShieldFindings', () => {
 		expect(screen.getByTestId('app-shield-finding')).toHaveTextContent('Your security scanner');
 		expect(screen.getByTestId('app-shield-finding-link')).toHaveTextContent('GHSA-xxxx');
 		expect(screen.getByTestId('app-shield-finding')).toHaveTextContent(
-			'package-lock.json:42 · Your security scanner · GHSA-xxxx',
+			/package-lock\.json:42\s*·\s*Your security scanner\s*·\s*GHSA-xxxx/,
 		);
 	});
 

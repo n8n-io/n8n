@@ -107,42 +107,46 @@ function location(finding: AppShieldReportedFinding) {
 							</N8nBadge>
 							<N8nText bold>{{ finding.title }}</N8nText>
 						</div>
+						<!-- Each separator sits with the item after it, so a wrapped line never starts or ends with one. -->
 						<div :class="$style.meta">
-							<N8nText
-								v-if="location(finding)"
-								size="small"
-								color="text-light"
-								:class="$style.location"
-								data-test-id="app-shield-finding-location"
-							>
-								{{ location(finding) }}
-							</N8nText>
-							<N8nText v-if="location(finding)" size="small" color="text-light" aria-hidden="true">
-								·
-							</N8nText>
-							<N8nText size="small" color="text-light" data-test-id="app-shield-finding-source">
-								{{ finding.tool ?? providerName(finding.provider) }}
-							</N8nText>
-							<N8nText
-								v-if="finding.url || finding.ruleId"
-								size="small"
-								color="text-light"
-								aria-hidden="true"
-							>
-								·
-							</N8nText>
-							<N8nLink
-								v-if="finding.url"
-								:to="finding.url"
-								new-window
-								size="small"
-								data-test-id="app-shield-finding-link"
-							>
-								{{ finding.ruleId ?? i18n.baseText('apps.shield.finding.details') }}
-							</N8nLink>
-							<N8nText v-else-if="finding.ruleId" size="small" color="text-light">
-								{{ finding.ruleId }}
-							</N8nText>
+							<span v-if="location(finding)" :class="$style.metaItem">
+								<N8nText
+									size="small"
+									color="text-light"
+									:class="$style.location"
+									data-test-id="app-shield-finding-location"
+								>
+									{{ location(finding) }}
+								</N8nText>
+							</span>
+							<span :class="$style.metaItem">
+								<N8nText
+									v-if="location(finding)"
+									size="small"
+									color="text-light"
+									aria-hidden="true"
+								>
+									·
+								</N8nText>
+								<N8nText size="small" color="text-light" data-test-id="app-shield-finding-source">
+									{{ finding.tool ?? providerName(finding.provider) }}
+								</N8nText>
+							</span>
+							<span v-if="finding.url || finding.ruleId" :class="$style.metaItem">
+								<N8nText size="small" color="text-light" aria-hidden="true">·</N8nText>
+								<N8nLink
+									v-if="finding.url"
+									:to="finding.url"
+									new-window
+									size="small"
+									data-test-id="app-shield-finding-link"
+								>
+									{{ finding.ruleId ?? i18n.baseText('apps.shield.finding.details') }}
+								</N8nLink>
+								<N8nText v-else size="small" color="text-light">
+									{{ finding.ruleId }}
+								</N8nText>
+							</span>
 						</div>
 						<N8nText v-if="finding.description" size="small" color="text-base">
 							{{ finding.description }}
@@ -192,6 +196,14 @@ function location(finding: AppShieldReportedFinding) {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--3xs);
+}
+
+.metaItem {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 .location {
