@@ -90,6 +90,13 @@ export const registerComponentSlots = () => {
 	);
 
 	componentRegistry.register(
+		'node-tool-settings',
+		defineAsyncComponent(
+			async () => await import('@/features/shared/toolConfig/NodeToolSettingsSlot.vue'),
+		),
+	);
+
+	componentRegistry.register(
 		'parameter-input-list',
 		defineAsyncComponent(
 			async () => await import('@/features/ndv/parameters/components/ParameterInputList.vue'),

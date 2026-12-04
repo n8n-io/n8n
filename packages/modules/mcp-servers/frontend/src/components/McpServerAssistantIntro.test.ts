@@ -45,14 +45,14 @@ describe('McpServerAssistantIntro', () => {
 		);
 		const suggestion = await screen.findByTestId('mcp-assistant-suggestion');
 		expect(suggestion).toHaveTextContent(
-			"Add the trigger 'When Executed by Another Workflow' to Weekly newsletter, so that it can be a tool.",
+			'Add a supported trigger to Weekly newsletter, so that it can be a tool: When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger.',
 		);
 
 		await userEvent.click(suggestion);
 		expect(emitted('select')).toEqual([
 			[
 				{
-					text: "Add the trigger 'When Executed by Another Workflow' to Weekly newsletter, so that it can be a tool.",
+					text: 'Add a supported trigger to Weekly newsletter, so that it can be a tool: When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger.',
 					prefillType: 'mcp_server_suggestion',
 				},
 			],

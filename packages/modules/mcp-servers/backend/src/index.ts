@@ -32,6 +32,20 @@ export {
 	type AgentToolRunOptions,
 	type AgentToolRunResult,
 } from './ports/agent-tool.port';
+export {
+	NodeToolPort,
+	type NodeToolCheck,
+	type NodeToolRefusal,
+	type NodeToolRunOptions,
+	type NodeToolRunResult,
+} from './ports/node-tool.port';
 export { TextDraftPort, type TextDraftResult } from './ports/text-draft.port';
 export { OAuthClientNamePort } from './ports/oauth-client-name.port';
 export { RefreshTokenPort } from './ports/refresh-token.port';
+export {
+	SkillPort,
+	type SkillCheck,
+	type SkillExtensionEntry,
+	type SkillFileContents,
+	type SkillListItem,
+} from './ports/skill.port';

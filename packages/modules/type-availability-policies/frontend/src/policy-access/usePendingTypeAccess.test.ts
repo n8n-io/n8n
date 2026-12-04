@@ -37,6 +37,16 @@ describe('usePendingTypeAccess', () => {
 		expect(pending.get('notion')?.savedVersion).toBe(3);
 	});
 
+	it('counts a pick as unsaved until its save returns a version', () => {
+		const { start, settle, isUnsaved } = setup(1);
+		expect(isUnsaved('slack')).toBe(false);
+		const change = start('slack', 'deny');
+
+		expect(isUnsaved('slack')).toBe(true);
+		settle([['slack', change]], 2);
+		expect(isUnsaved('slack')).toBe(false);
+	});
+
 	it('drops a pick when the save did not apply', () => {
 		const { pending, start, settle } = setup(1);
 		const change = start('slack', 'deny');

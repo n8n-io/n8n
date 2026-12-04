@@ -4,7 +4,11 @@
 // `sessions` on a scenario say how the simulated user talks to it.
 // ---------------------------------------------------------------------------
 
-import { agentConfigOverrideError, instanceAiEvalAgentRunOptionsSchema } from '@n8n/api-types';
+import {
+	agentConfigOverrideError,
+	instanceAiEvalAgentRunOptionsSchema,
+	mergeAgentConfigOverrides,
+} from '@n8n/api-types';
 import { z } from 'zod';
 
 /** Marks a direct run's results in `eval-results.json` (`testCases[].buildPath`),
@@ -16,17 +20,21 @@ export const MAX_USER_TURNS = 20;
 export const MAX_SESSIONS = 5;
 
 /** A case with `agentRun` restores its seeded Agent and runs the scenarios
- *  against it directly, with no assistant turn. A case without `agentRun` is an
- *  assistant build, as before. `keepMemory` and `configOverrides` are the eval
- *  endpoint's `agentRun` options, sent as they are on every turn of the run. */
+ *  against it directly, with no assistant turn, and with the Agent as seeded:
+ *  its memory is on when the seeded config has it on. A case without `agentRun`
+ *  is an assistant build, as before. `configOverrides` is sent as it is on every
+ *  turn of the run; turn memory off with `{ memory: { enabled: false } }`. */
 export const AgentRunSchema = z
 	.object({
 		/** The seed id of the Agent under test. Defaults to the first seeded Agent. */
 		agent: z.string().min(1).optional(),
+		configOverrides: instanceAiEvalAgentRunOptionsSchema.shape.configOverrides,
+		/** Removed and ignored: a direct run always keeps the seeded memory. Still
+		 *  accepted so stored cases load; `selectCases` warns about it. */
+		keepMemory: z.boolean().optional(),
 	})
-	.merge(instanceAiEvalAgentRunOptionsSchema)
 	.strict(
-		'agentRun takes only agent, keepMemory and configOverrides. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
+		'agentRun takes only agent and configOverrides. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
 	);
 
 export type AgentRun = z.infer<typeof AgentRunSchema>;
@@ -47,12 +55,33 @@ export function agentUnderTestIndex(
 	return seedAgents.findIndex((agent) => agent.id === wanted);
 }
 
-/** The options the eval endpoint takes from `agentRun`. */
-export function agentRunOptions(agentRun: AgentRun | undefined) {
+interface AgentRunOptionsCase {
+	agentRun?: AgentRun;
+	seed?: { mode: string; agents?: Array<{ id: string; config?: unknown }> };
+}
+
+/** Whether the Agent under test runs with memory: its seeded config with the
+ *  case's overrides merged in, as the run applies them. */
+function runsWithMemory(testCase: AgentRunOptionsCase): boolean {
+	const agents = testCase.seed?.mode === 'inline' ? (testCase.seed.agents ?? []) : [];
+	const seeded = agents[agentUnderTestIndex(testCase.agentRun, agents)]?.config;
+	const overrides = testCase.agentRun?.configOverrides;
+	const config = overrides ? mergeAgentConfigOverrides(seeded, overrides) : seeded;
+	if (typeof config !== 'object' || config === null) return false;
+	const memory = (config as { memory?: { enabled?: unknown } }).memory;
+	return memory?.enabled === true;
+}
+
+/** The options the eval endpoint takes from `agentRun`. A direct run uses the
+ *  Agent as seeded: `keepMemory` is sent exactly when its memory is on (the
+ *  case's own `keepMemory` is ignored), so a memory-off run is not treated as
+ *  a memory run. */
+export function agentRunOptions(testCase: AgentRunOptionsCase) {
+	const { agentRun } = testCase;
 	if (!agentRun) return undefined;
-	const { keepMemory, configOverrides } = agentRun;
+	const { configOverrides } = agentRun;
 	return {
-		...(keepMemory !== undefined ? { keepMemory } : {}),
+		...(runsWithMemory(testCase) ? { keepMemory: true } : {}),
 		...(configOverrides !== undefined ? { configOverrides } : {}),
 	};
 }

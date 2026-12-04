@@ -1,6 +1,7 @@
 import type { AgentPersonalisation, WorkflowReviewVersionSnapshot } from '@n8n/api-types';
 import type { DatatableColumn, DialogSize } from '@n8n/design-system';
 import type {
+	INode,
 	INodeParameters,
 	INodeProperties,
 	INodeTypeDescription,
@@ -64,6 +65,7 @@ export type ModuleComponentSlot =
 	| 'credential-type-icon'
 	| 'agent-modal-multi-step'
 	| 'tools-connection-modal'
+	| 'node-tool-settings'
 	| 'parameter-input-list'
 	| 'save-button';
 
@@ -119,6 +121,7 @@ export type SlotPromotionChangesProps = {
 export type SlotNodeTypeIconProps = {
 	nodeType: INodeTypeDescription | null;
 	size?: number;
+	circle?: boolean;
 };
 
 export type SlotParameterInputListProps = {
@@ -150,6 +153,20 @@ export type SlotSaveButtonProps = {
 export type SlotCredentialTypeIconProps = {
 	credentialTypeName: string;
 	size?: number;
+};
+
+export type SlotNodeToolSettingsProps = {
+	initialNode: INode;
+	existingToolNames?: string[];
+	projectId?: string;
+	parameterIssues?: Record<string, string[]>;
+	fromAiDisabledParameters?: string[];
+	readOnly?: boolean;
+};
+
+export type SlotNodeToolSettingsInstance = {
+	getNode: () => INode | null;
+	handleChangeName: (name: string) => void;
 };
 
 /**
@@ -320,6 +337,7 @@ export type SlotToolsConnectionModalProps = {
 	categories: SlotToolCategoryKey[];
 	hideEmptyCategories?: boolean;
 	iconlessRows?: boolean;
+	keepItemOrder?: boolean;
 	title?: string;
 	searchPlaceholder?: string;
 	size?: DialogSize;
