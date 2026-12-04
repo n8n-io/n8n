@@ -1094,7 +1094,7 @@ describe('processRunExecutionData', () => {
 			});
 		});
 
-		test.each(['v0', 'v1'] as const)(
+		test.each(['v0', 'v1', undefined] as const)(
 			'executes requested tools in request order before the requesting node resumes (executionOrder %s)',
 			async (workflowExecutionOrder) => {
 				// ARRANGE
@@ -1175,8 +1175,7 @@ describe('processRunExecutionData', () => {
 				const result = await workflowExecute.processRunExecutionData(workflow);
 
 				// ASSERT
-				// Tools run in request order, not reversed by the LIFO execution stack,
-				// and the requesting node resumes only after all of them
+				// Tools run in request order, and the requesting node resumes only after all of them
 				expect(executionOrder).toEqual([...toolNames, 'nodeWithRequests']);
 
 				// The responses handed back to the requesting node stay aligned with that order

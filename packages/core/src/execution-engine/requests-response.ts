@@ -279,7 +279,7 @@ export function handleRequest({
 	};
 
 	// 3. order the entries so that the requested nodes run in request order and the current
-	// node resumes after them: v1 enqueues with unshift (LIFO), v0 enqueues with push (FIFO)
+	// node resumes after them: v1 enqueues with unshift (LIFO), otherwise with push (FIFO)
 	if (workflow.settings.executionOrder === 'v1') {
 		nodesToBeExecuted.reverse();
 		nodesToBeExecuted.unshift(resumingNode);
