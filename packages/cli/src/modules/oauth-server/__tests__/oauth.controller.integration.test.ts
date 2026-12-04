@@ -17,11 +17,7 @@ import { createOwner } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
 import { OAuthClient } from '../database/entities/oauth-client.entity';
-<<<<<<< HEAD
-=======
 import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
-import { UserConsent } from '../database/entities/oauth-user-consent.entity';
->>>>>>> 803f0805 (feat(core): Record the token family of each OAuth refresh token (no-changelog) (#45945))
 import { OAuthServerConfig } from '../oauth-server.config';
 import type { OAuthController as OAuthControllerClass } from '../oauth.controller';
 import { pendingFlowFrom } from './oauth-flow-test-utils';
