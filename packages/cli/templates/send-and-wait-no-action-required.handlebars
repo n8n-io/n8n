@@ -4,22 +4,18 @@
 		<meta charset='UTF-8' />
 		<meta name='viewport' content='width=device-width, initial-scale=1.0' />
 		<link rel='icon' type='image/png' href='https://n8n.io/favicon.ico' />
-		<link
-			href='https://fonts.googleapis.com/css?family=Open+Sans'
-			rel='stylesheet'
-			type='text/css'
-		/>
 		<title>No action required</title>
 		<style>
-			*, ::after, ::before { box-sizing: border-box; margin: 0; padding: 0; } body { font-family:
-			Open Sans, sans-serif; font-weight: 400; font-size: 12px; display: flex; flex-direction:
-			column; justify-content: start; background-color: #FBFCFE; } .container { margin: auto;
-			text-align: center; padding-top: 24px; width: 448px; } .card { padding: 24px;
-			background-color: white; border: 1px solid #DBDFE7; border-radius: 8px; box-shadow: 0px 4px
-			16px 0px #634DFF0F; margin-bottom: 16px; } .n8n-link a { color: #7E8186; font-weight: 600;
+			{{> formDesignTokens}}
+			:root { --color-background: var(--color--neutral-50); --color-card-border: oklch(0% 0 0 / 0.07); }
+			*, ::after, ::before { box-sizing: border-box; margin: 0; padding: 0; } body { line-height: var(--line-height--lg); font-family: var(--font-family--sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; font-weight: var(--font-weight--regular); font-size: var(--font-size--2xs); display: flex; flex-direction:
+			column; justify-content: start; background-color: var(--color-background); } .container { margin: auto;
+			text-align: center; padding-top: 24px; width: 33.5rem; max-width: 100%; } .card { padding: var(--spacing--xl);
+			background-color: var(--background--surface); border: 1px solid var(--color-card-border); border-radius: var(--radius--lg); box-shadow: var(--shadow--xs); margin-bottom: 16px; } .n8n-link a { color: var(--text-color--subtler); font-weight: var(--font-weight--regular);
 			font-size: 12px; text-decoration: none; } .n8n-link svg { display: inline-block;
-			vertical-align: middle; } .header h1 { color: #525356; font-size: 20px; font-weight: 400;
-			padding-bottom: 8px; } .header p { color: #7E8186; font-size: 14px; font-weight: 400; }
+			vertical-align: middle; } .card > .n8n-link { padding-top: calc(var(--spacing--lg) + var(--spacing--4xs)); } .header h1 { color: var(--text-color); font-size: var(--font-size--form-title); font-weight: var(--font-weight--regular); line-height: var(--line-height--sm);
+			padding-bottom: var(--spacing--2xs); } .header p { color: var(--text-color--subtle); line-height: var(--line-height--lg); font-size: var(--font-size--sm); font-weight: var(--font-weight--regular); }
+			@media only screen and (max-width: 600px) { body { background-color: var(--background--surface); } .card { border: 0; border-radius: 0; box-shadow: none; } .card:has(> .n8n-link) { padding-bottom: var(--spacing--lg); } }
 		</style>
 	</head>
 
@@ -30,16 +26,16 @@
 					<div class='header'>
 						<h1>No action required</h1>
 					</div>
-				</div>
-				<div class='n8n-link'>
-					<a
-						href='https://n8n.io/?utm_source=n8n-internal&amp;utm_medium=form-trigger&amp'
-						target='_blank'
-					>
-						Form automated with
-						{{> n8nLogo}}
+					<div class='n8n-link'>
+						<a
+							href='https://n8n.io/?utm_source=n8n-internal&amp;utm_medium=form-trigger&amp'
+							target='_blank'
+						>
+							Form automated with
+							{{> n8nLogo}}
 
-					</a>
+						</a>
+					</div>
 				</div>
 			</section>
 		</div>
