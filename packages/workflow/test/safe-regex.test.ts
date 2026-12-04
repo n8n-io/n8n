@@ -35,6 +35,10 @@ describe('safeRegex', () => {
 		);
 	});
 
+	it('rethrows errors that are not timeouts', () => {
+		expect(() => safeRegex.test('[', 'a')).toThrow(/Invalid regular expression/);
+	});
+
 	describe('when the vm timeout fires', () => {
 		/**
 		 * Builds the default engine on a vm where `timesOut(run)` decides which script runs time out,
@@ -64,7 +68,8 @@ describe('safeRegex', () => {
 				threadCpuUsage: () => { user: number; system: number };
 			};
 			vi.spyOn(processWithThreadCpu, 'threadCpuUsage').mockImplementation(() => ({
-				user: reads++ % 2 === 0 ? 0 : cpuMs * 1000,
+				// Cumulative thread CPU time is never 0 in production
+				user: 10_000_000 + (reads++ % 2 === 0 ? 0 : cpuMs * 1000),
 				system: 0,
 			}));
 			resetSafeRegexEngine();
@@ -77,10 +82,10 @@ describe('safeRegex', () => {
 		});
 
 		it('retries with the rest of the budget when the thread used little CPU time', () => {
-			const timeouts = engineWithTimeouts({ timesOut: (run) => run === 0, cpuMs: 1 });
+			const timeouts = engineWithTimeouts({ timesOut: (run) => run === 0, cpuMs: 1.5 });
 
 			expect(safeRegex.test('(^o1([-\\d]+)?$)|(^o[3-9].*)|(^gpt-5.*)', 'gpt-5.4')).toBe(true);
-			expect(timeouts).toEqual([250, 249]);
+			expect(timeouts).toEqual([250, 248]);
 		});
 
 		it('returns the same results as without a retry for every operation', () => {

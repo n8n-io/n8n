@@ -90,6 +90,7 @@ describe('getNodeParametersIssues when a node-description check throws', () => {
 				message:
 					'Could not evaluate the validation rules of parameter "model" in the node description: Regular expression execution timed out',
 				level: 'error',
+				cause: expect.objectContaining({ message: 'Regular expression execution timed out' }),
 			}),
 		);
 	});
