@@ -7,7 +7,7 @@ import {
 } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
-import { N8nCard, N8nHeading, N8nIcon, N8nLogo, N8nSpinner, N8nText } from '@n8n/design-system';
+import { N8nCard, N8nIcon, N8nLogo, N8nSpinner, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -109,7 +109,7 @@ function onPublicClick(payload: {
 		<N8nCard v-else-if="state !== 'ready' || !share" :class="$style.card">
 			<div :class="$style.message" data-test-id="mcp-share-not-found">
 				<N8nIcon icon="circle-help" size="xlarge" />
-				<N8nHeading tag="h1" size="large" bold>{{ failureText.title }}</N8nHeading>
+				<N8nText tag="h1" step="lg" bold>{{ failureText.title }}</N8nText>
 				<N8nText color="text-light">{{ failureText.description }}</N8nText>
 			</div>
 		</N8nCard>
@@ -139,9 +139,9 @@ function onPublicClick(payload: {
 							</N8nText>
 						</div>
 					</div>
-					<N8nHeading tag="h1" size="xlarge" bold data-test-id="mcp-share-name">
+					<N8nText tag="h1" step="xl" bold data-test-id="mcp-share-name">
 						{{ i18n.baseText('mcpServers.share.heading', { interpolate: { name: share.name } }) }}
-					</N8nHeading>
+					</N8nText>
 					<N8nText color="text-light" data-test-id="mcp-share-who">
 						{{ i18n.baseText('mcpServers.share.kind') }}
 						<I18nT
@@ -189,9 +189,9 @@ function onPublicClick(payload: {
 				</section>
 
 				<section v-if="share.canConnect" :class="$style.section" data-test-id="mcp-share-tools">
-					<N8nHeading tag="h2" size="medium" bold>
+					<N8nText tag="h2" step="md" bold>
 						{{ i18n.baseText('mcpServers.share.tools.title') }}
-					</N8nHeading>
+					</N8nText>
 					<N8nText v-if="share.tools.length === 0" size="small" color="text-light">
 						{{ i18n.baseText('mcpServers.share.tools.empty') }}
 					</N8nText>
