@@ -164,6 +164,23 @@ describe('useSelfHealingStatus', () => {
 			expect(status.isWorkflowCovered('wf-1')).toBe(true);
 			expect(status.getWorkflowConfigurationId('wf-1')).toBe(1);
 		});
+
+		it('still applies an older valid response when a newer overlapping request fails', async () => {
+			const first = Promise.withResolvers<Record<string, WorkflowSelfHealingStatus>>();
+			getWorkflowStatusesMock
+				.mockReturnValueOnce(first.promise)
+				.mockRejectedValueOnce(new Error('network error'));
+
+			const status = useSelfHealingStatus();
+			const firstRequest = status.fetchWorkflowStatuses(['wf-1']);
+			await status.fetchWorkflowStatuses(['wf-1']);
+
+			first.resolve(coveredWorkflows(['wf-1']));
+			await firstRequest;
+
+			expect(status.isWorkflowCovered('wf-1')).toBe(true);
+			expect(status.getWorkflowConfigurationId('wf-1')).toBe(1);
+		});
 	});
 
 	describe('fetchExecutionStatuses', () => {
@@ -228,5 +245,19 @@ describe('useSelfHealingStatus', () => {
 
 		expect(status.getWorkflowStatus('wf-1')).toBeUndefined();
 		expect(status.hasExecutionFix('exec-1')).toBe(false);
+	});
+
+	it('ignores in-flight responses that started before clearSelfHealingStatusCache', async () => {
+		const inFlight = Promise.withResolvers<Record<string, WorkflowSelfHealingStatus>>();
+		getWorkflowStatusesMock.mockReturnValueOnce(inFlight.promise);
+
+		const status = useSelfHealingStatus();
+		const pending = status.fetchWorkflowStatuses(['wf-1']);
+		clearSelfHealingStatusCache();
+
+		inFlight.resolve(coveredWorkflows(['wf-1']));
+		await pending;
+
+		expect(status.getWorkflowStatus('wf-1')).toBeUndefined();
 	});
 });

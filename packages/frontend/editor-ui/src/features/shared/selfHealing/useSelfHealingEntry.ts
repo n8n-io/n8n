@@ -15,6 +15,7 @@ import {
 import { computed } from 'vue';
 import {
 	isNavigationFailure,
+	NavigationFailureType,
 	useRouter,
 	type LocationQueryRaw,
 	type RouteLocationRaw,
@@ -151,9 +152,13 @@ export function useSelfHealingEntry() {
 		});
 	}
 
-	/** Returns false when a guard stops the navigation. */
+	/** Returns false when a guard stops or supersedes the navigation. */
 	async function navigate(location: RouteLocationRaw): Promise<boolean> {
-		return !isNavigationFailure(await router.push(location));
+		const failure = await router.push(location);
+		return (
+			!isNavigationFailure(failure, NavigationFailureType.aborted) &&
+			!isNavigationFailure(failure, NavigationFailureType.cancelled)
+		);
 	}
 
 	async function openNewConfiguration(options: {
