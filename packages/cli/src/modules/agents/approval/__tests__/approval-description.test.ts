@@ -17,6 +17,7 @@ function setup(
 		inputSchema,
 		handler,
 		metadata,
+		systemInstruction: 'Use exact record names.',
 	};
 	const suspend = vi.fn().mockResolvedValue('waiting');
 	const registry = buildToolRegistry([tool]);
@@ -38,10 +39,10 @@ describe('approval descriptions', () => {
 		const { wrapped } = setup();
 
 		expect(wrapped.description).toContain('This tool requires approval before it runs.');
-		expect(wrapped.description).toContain(
-			'Once you have the required inputs, call the tool directly.',
-		);
-		expect(wrapped.description).toContain('Do not ask for a separate confirmation in chat');
+		expect(wrapped.systemInstruction).toContain('Use exact record names.');
+		expect(wrapped.systemInstruction).toContain('For the tool "write"');
+		expect(wrapped.systemInstruction).toContain('Calling the tool requests approval');
+		expect(wrapped.systemInstruction).toContain('explicitly require a separate confirmation');
 		expect(wrapped.description).toContain(
 			'include __approvalDescription based on the arguments you are passing',
 		);
@@ -181,11 +182,14 @@ describe('approval descriptions', () => {
 
 	it('does not require a description for an action without approval', async () => {
 		const handler = vi.fn().mockResolvedValue('done');
-		const tool = withApprovalDescription(
-			{ name: 'respond', description: 'Respond', handler },
-			() => false,
+		const tool = withApprovalDescription({ name: 'respond', description: 'Respond', handler }, [
+			'send_message',
+		]);
+		expect(tool.description).toContain('Actions that require approval: send_message.');
+		expect(tool.description).toContain('For these actions only, include __approvalDescription');
+		expect(tool.systemInstruction).toContain(
+			'Only for these actions of the tool "respond": send_message.',
 		);
-		expect(tool.description).toContain('For those actions only');
 		expect(tool.inputSchema).toMatchObject({ required: [] });
 		await tool.handler?.({ message: 'Hello' }, {});
 		expect(handler).toHaveBeenCalledWith({ message: 'Hello' }, expect.anything());
