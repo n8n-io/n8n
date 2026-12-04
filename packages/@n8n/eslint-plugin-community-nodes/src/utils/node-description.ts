@@ -132,20 +132,17 @@ function readNodeName(description: TSESTree.ObjectExpression): string | null {
 function readNodeVersion(
 	description: TSESTree.ObjectExpression,
 ): { readonly version: number | null } | null {
-	const defaultVersion = findObjectProperty(description, 'defaultVersion');
-	if (defaultVersion) {
-		return { version: numberLiteral(defaultVersion.value) };
-	}
-
-	const version = findObjectProperty(description, 'version');
-	if (!version) {
+	const property =
+		findObjectProperty(description, 'defaultVersion') ?? findObjectProperty(description, 'version');
+	if (!property) {
 		return null;
 	}
-	if (version.value.type !== AST_NODE_TYPES.ArrayExpression) {
-		return { version: numberLiteral(version.value) };
-	}
 
-	const versions = version.value.elements.map(numberLiteral);
+	const { value } = property;
+	const versions =
+		value.type === AST_NODE_TYPES.ArrayExpression
+			? value.elements.map(numberLiteral)
+			: [numberLiteral(value)];
 	return {
 		version:
 			versions.length > 0 && versions.every((entry) => entry !== null)
