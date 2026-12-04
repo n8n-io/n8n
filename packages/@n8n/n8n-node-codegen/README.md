@@ -39,7 +39,8 @@ flowchart LR
 - `packages/nodes-base/nodes/N8n/v2/overrides.ts` gives the decisions about the node.
   It has one entry for each `operationId` that needs a decision. An entry can have:
   - `exclude`: the reason why the operation is not in the node.
-  - `flatten`: the list that the operation sends with one item. See
+  - `flatten`: the object, or the list that the operation sends with one
+    item. Its fields become fields of the node. See
     [Send one item of a list](#send-one-item-of-a-list).
   - `fields`: changes to the fields of the operation. See
     [Change a field](#change-a-field).
@@ -63,6 +64,7 @@ The generator makes these parts of the node:
 | Optional parameter | Field in the `Options` collection. The node sends it only when the user adds it |
 | Path parameter | Part of the URL, through `toPathSegment`. A number path parameter, for example `executionId`, becomes a string field with an empty default |
 | `cursor` query parameter | `Return All` field. When it is off, `limit` sets the number of items, from 1. The node does not show `offset` |
+| List with enum items | Multi-select field. The options are the enum values, sorted by name |
 | String parameter with `format: date-time` | Date and time field. The picker stores a time without a time zone. The node reads this time in the time zone of the workflow and sends it in ISO 8601 with the offset, for example `2024-03-10T09:30:00.000+01:00`. A value with a time zone keeps its point in time. The node does not send an empty value |
 | Successful response without a body | The node returns `{ "success": true }` |
 
@@ -70,7 +72,8 @@ The schema of a parameter gives the type and the default of its field. If the
 schema has no default, a number gets its `minimum`, or `0` without a
 `minimum`. Other fields get an empty value. A string enum becomes a dropdown
 with the options sorted by name, except the enum `"true"`/`"false"`, which
-becomes a boolean. An object or an array becomes a JSON field.
+becomes a boolean. A list with enum items becomes a multi-select field. Other
+objects and lists become JSON fields.
 The tests in `src/__tests__/build-properties.test.ts` show each rule.
 
 ### Add an operation to the node
@@ -96,6 +99,12 @@ list with one item. To add two users, give the node two input items.
 
 Flatten only a list of independent actions. Do not flatten a list that sets the
 full new state, for example the tags of a workflow.
+
+`flatten` also takes an object. For example, `generateAudit` takes
+`additionalOptions`, an object with `categories` and `daysAbandonedWorkflow`.
+With `generateAudit: { flatten: 'additionalOptions' }`, these become fields of
+the node, and the node sends them in `additionalOptions`. When the object is
+optional, its fields are in `Options`.
 
 ### Defaults
 
@@ -177,6 +186,7 @@ you add it to the node.
 | Change the `default` of a field outside `Options`, or its `minimum` when it has no `default` | A workflow that kept the default gets the new value. A field in `Options` keeps its value. |
 | Add or remove the `cursor` parameter | `Return All` appears or disappears, and `limit` moves. |
 | Add or remove `format: date-time` on a parameter | The field changes between a text field and a date and time field. |
+| Add or remove the enum on the items of a list | The field changes between a JSON field and a multi-select field. |
 | Add a body to an empty response, or the opposite | The node returns different data. |
 | Add an operation to `flatten`, or remove it | The fields of the operation change. |
 | Change `defaultResource`, or move `default: true` to another operation | A workflow that kept the default gets another resource or operation. |

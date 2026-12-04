@@ -1,5 +1,6 @@
 import type { INodeProperties } from 'n8n-workflow';
 
+import { projectRoleField } from '../shared/ProjectRoles';
 import { workflowIdLocator } from '../shared/WorkflowLocator';
 
 type Fields = Record<string, Partial<INodeProperties>>;
@@ -17,7 +18,7 @@ export const overrides = {
 	'*': { fields: { workflowId: workflowIdLocator } },
 	activateWorkflow: { exclude: 'Deprecated. publishWorkflow replaces it.' },
 	addProjectToPromotionEnvironment: { exclude: 'Not reviewed yet' },
-	addUsersToProject: { exclude: 'Not reviewed yet', flatten: 'relations' },
+	addUsersToProject: { default: true, flatten: 'relations', fields: { role: projectRoleField } },
 	applyPackage: { exclude: 'Not reviewed yet' },
 	applyProjectSelection: { exclude: 'Not reviewed yet' },
 	archiveAgent: { exclude: 'Not reviewed yet' },
@@ -32,7 +33,7 @@ export const overrides = {
 	continueApplyProjectSelection: { exclude: 'Not reviewed yet' },
 	createAgent: { exclude: 'Not reviewed yet' },
 	createAiPreference: { exclude: 'Not reviewed yet' },
-	createCredential: { exclude: 'Not reviewed yet' },
+	createCredential: { default: true },
 	createCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
 	createDataTable: { exclude: 'Not reviewed yet' },
 	createDataTableColumn: { exclude: 'Not reviewed yet' },
@@ -54,7 +55,6 @@ export const overrides = {
 	deactivateWorkflow: { exclude: 'Deprecated. unpublishWorkflow replaces it.' },
 	deleteAgent: { exclude: 'Not reviewed yet' },
 	deleteAiPreference: { exclude: 'Not reviewed yet' },
-	deleteCredential: { exclude: 'Not reviewed yet' },
 	deleteCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
 	deleteDataTable: { exclude: 'Not reviewed yet' },
 	deleteDataTableColumn: { exclude: 'Not reviewed yet' },
@@ -76,14 +76,17 @@ export const overrides = {
 	disconnectPromotionCheckout: { exclude: 'Not reviewed yet' },
 	duplicateExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
 	exportPackage: { exclude: 'Not reviewed yet' },
-	generateAudit: { exclude: 'Not reviewed yet' },
+	generateAudit: {
+		default: true,
+		flatten: 'additionalOptions',
+		fields: { daysAbandonedWorkflow: { default: 90 } },
+	},
 	getAgent: { exclude: 'Not reviewed yet' },
 	getAgentVersion: { exclude: 'Not reviewed yet' },
 	getAiPreference: { exclude: 'Not reviewed yet' },
 	getAllRoles: { exclude: 'Not reviewed yet' },
 	getCredential: { exclude: 'Not reviewed yet' },
 	getCredentialDependencies: { exclude: 'Not reviewed yet' },
-	getCredentialType: { exclude: 'Not reviewed yet' },
 	getCredentialTypeInstancePolicy: { exclude: 'Not reviewed yet' },
 	getCredentialTypePolicyAttachments: { exclude: 'Not reviewed yet' },
 	getCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
@@ -146,7 +149,7 @@ export const overrides = {
 	getTestCases: { exclude: 'Not reviewed yet' },
 	getTestRun: { exclude: 'Not reviewed yet' },
 	getTestRuns: { exclude: 'Not reviewed yet' },
-	getUser: { exclude: 'Not reviewed yet' },
+	getUser: { default: true },
 	getUsers: { exclude: 'Not reviewed yet' },
 	getVariables: { exclude: 'Not reviewed yet' },
 	getWorkflowDependencies: { exclude: 'Not reviewed yet' },

@@ -8,8 +8,24 @@ export const properties: INodeProperties[] = [
 		noDataExpression: true,
 		options: [
 			{
+				name: "Audit",
+				value: "audit"
+			},
+			{
+				name: "Credential",
+				value: "credential"
+			},
+			{
 				name: "Execution",
 				value: "execution"
+			},
+			{
+				name: "Project",
+				value: "project"
+			},
+			{
+				name: "User",
+				value: "user"
 			},
 			{
 				name: "Workflow",
@@ -17,6 +33,341 @@ export const properties: INodeProperties[] = [
 			}
 		],
 		default: "workflow"
+	},
+	{
+		displayName: "Operation",
+		name: "operation",
+		type: "options",
+		noDataExpression: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"project"
+				]
+			}
+		},
+		options: [
+			{
+				name: "Add One or More Users to a Project",
+				value: "addUsersToProject",
+				action: "Add one or more users to a project",
+				routing: {
+					request: {
+						method: "POST",
+						url: "=/projects/{{ toPathSegment($parameter[\"projectId\"]) }}/users"
+					},
+					output: {
+						postReceive: [
+							{
+								type: "set",
+								properties: {
+									value: "={{ { \"success\": true } }}"
+								}
+							}
+						]
+					}
+				}
+			}
+		],
+		default: "addUsersToProject"
+	},
+	{
+		displayName: "Project ID",
+		name: "projectId",
+		type: "string",
+		default: "",
+		description: "The ID of the project",
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"project"
+				],
+				operation: [
+					"addUsersToProject"
+				]
+			}
+		}
+	},
+	{
+		displayName: "User ID",
+		name: "userId",
+		type: "string",
+		default: "",
+		description: "The unique identifier of the user",
+		routing: {
+			send: {
+				type: "body",
+				property: "relations[0].userId"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"project"
+				],
+				operation: [
+					"addUsersToProject"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Role Name or ID",
+		name: "role",
+		type: "options",
+		default: "project:viewer",
+		description: "Choose from the list, or specify an ID using an <a href=\"https://docs.n8n.io/code/expressions/\">expression</a>",
+		typeOptions: {
+			loadOptionsMethod: "getProjectRoles"
+		},
+		routing: {
+			send: {
+				type: "body",
+				property: "relations[0].role"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"project"
+				],
+				operation: [
+					"addUsersToProject"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Operation",
+		name: "operation",
+		type: "options",
+		noDataExpression: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				]
+			}
+		},
+		options: [
+			{
+				name: "Create a Credential",
+				value: "createCredential",
+				action: "Create a credential",
+				routing: {
+					request: {
+						method: "POST",
+						url: "/credentials"
+					}
+				}
+			},
+			{
+				name: "Delete Credential by ID",
+				value: "deleteCredential",
+				action: "Delete credential by ID",
+				routing: {
+					request: {
+						method: "DELETE",
+						url: "=/credentials/{{ toPathSegment($parameter[\"credentialId\"]) }}"
+					}
+				}
+			},
+			{
+				name: "Show Credential Data Schema",
+				value: "getCredentialSchema",
+				action: "Show credential data schema",
+				routing: {
+					request: {
+						method: "GET",
+						url: "=/credentials/schema/{{ toPathSegment($parameter[\"credentialTypeName\"]) }}"
+					}
+				}
+			}
+		],
+		default: "createCredential"
+	},
+	{
+		displayName: "Name",
+		name: "name",
+		type: "string",
+		default: "",
+		description: "The name of the credential",
+		routing: {
+			send: {
+				type: "body",
+				property: "name"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"createCredential"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Type",
+		name: "type",
+		type: "string",
+		default: "",
+		description: "The credential type",
+		routing: {
+			send: {
+				type: "body",
+				property: "type"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"createCredential"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Data",
+		name: "data",
+		type: "json",
+		default: "{}",
+		description: "The credential data. Fields also accept n8n expressions, which are strings that start with \"=\".",
+		routing: {
+			send: {
+				type: "body",
+				property: "data",
+				value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"createCredential"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Options",
+		name: "options",
+		type: "collection",
+		placeholder: "Add Option",
+		default: {},
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"createCredential"
+				]
+			}
+		},
+		options: [
+			{
+				displayName: "Description",
+				name: "description",
+				type: "string",
+				default: "",
+				description: "Plain text, up to 512 characters. A blank value is saved as null.",
+				routing: {
+					send: {
+						type: "body",
+						property: "description"
+					}
+				}
+			},
+			{
+				displayName: "ID",
+				name: "id",
+				type: "string",
+				default: "",
+				description: "An unused credential ID of 1–16 letters, digits, underscores, or hyphens. The supplied ID is preserved exactly. Omit to generate an ID.",
+				routing: {
+					send: {
+						type: "body",
+						property: "id"
+					}
+				}
+			},
+			{
+				displayName: "Is Resolvable",
+				name: "isResolvable",
+				type: "boolean",
+				default: false,
+				description: "Whether this credential has resolvable fields",
+				routing: {
+					send: {
+						type: "body",
+						property: "isResolvable"
+					}
+				}
+			},
+			{
+				displayName: "Project ID",
+				name: "projectId",
+				type: "string",
+				default: "",
+				description: "Project to create the credential in. Defaults to the user's personal project.",
+				routing: {
+					send: {
+						type: "body",
+						property: "projectId"
+					}
+				}
+			}
+		]
+	},
+	{
+		displayName: "Credential ID",
+		name: "credentialId",
+		type: "string",
+		default: "",
+		description: "The ID of the credential",
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"deleteCredential"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Credential Type Name",
+		name: "credentialTypeName",
+		type: "string",
+		default: "",
+		description: "The credential type name that you want to get the schema for",
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"credential"
+				],
+				operation: [
+					"getCredentialSchema"
+				]
+			}
+		}
 	},
 	{
 		displayName: "Operation",
@@ -1722,6 +2073,176 @@ export const properties: INodeProperties[] = [
 					send: {
 						type: "query",
 						property: "workflowId"
+					}
+				}
+			}
+		]
+	},
+	{
+		displayName: "Operation",
+		name: "operation",
+		type: "options",
+		noDataExpression: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"audit"
+				]
+			}
+		},
+		options: [
+			{
+				name: "Generate an Audit",
+				value: "generateAudit",
+				action: "Generate an audit",
+				routing: {
+					request: {
+						method: "POST",
+						url: "/audit"
+					}
+				}
+			}
+		],
+		default: "generateAudit"
+	},
+	{
+		displayName: "Options",
+		name: "options",
+		type: "collection",
+		placeholder: "Add Option",
+		default: {},
+		displayOptions: {
+			show: {
+				resource: [
+					"audit"
+				],
+				operation: [
+					"generateAudit"
+				]
+			}
+		},
+		options: [
+			{
+				displayName: "Categories",
+				name: "categories",
+				type: "multiOptions",
+				default: [],
+				options: [
+					{
+						name: "Credentials",
+						value: "credentials"
+					},
+					{
+						name: "Database",
+						value: "database"
+					},
+					{
+						name: "Filesystem",
+						value: "filesystem"
+					},
+					{
+						name: "Instance",
+						value: "instance"
+					},
+					{
+						name: "Nodes",
+						value: "nodes"
+					}
+				],
+				routing: {
+					send: {
+						type: "body",
+						property: "additionalOptions.categories"
+					}
+				}
+			},
+			{
+				displayName: "Days Abandoned Workflow",
+				name: "daysAbandonedWorkflow",
+				type: "number",
+				default: 90,
+				description: "Days for a workflow to be considered abandoned if not executed",
+				routing: {
+					send: {
+						type: "body",
+						property: "additionalOptions.daysAbandonedWorkflow"
+					}
+				}
+			}
+		]
+	},
+	{
+		displayName: "Operation",
+		name: "operation",
+		type: "options",
+		noDataExpression: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"user"
+				]
+			}
+		},
+		options: [
+			{
+				name: "Get User by ID/Email",
+				value: "getUser",
+				action: "Get user by ID/Email",
+				routing: {
+					request: {
+						method: "GET",
+						url: "=/users/{{ toPathSegment($parameter[\"userId\"]) }}"
+					}
+				}
+			}
+		],
+		default: "getUser"
+	},
+	{
+		displayName: "User ID",
+		name: "userId",
+		type: "string",
+		default: "",
+		description: "The ID or email of the user",
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"user"
+				],
+				operation: [
+					"getUser"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Options",
+		name: "options",
+		type: "collection",
+		placeholder: "Add Option",
+		default: {},
+		displayOptions: {
+			show: {
+				resource: [
+					"user"
+				],
+				operation: [
+					"getUser"
+				]
+			}
+		},
+		options: [
+			{
+				displayName: "Include Role",
+				name: "includeRole",
+				type: "boolean",
+				default: false,
+				routing: {
+					send: {
+						type: "query",
+						property: "includeRole",
+						value: "={{ String($value) }}"
 					}
 				}
 			}

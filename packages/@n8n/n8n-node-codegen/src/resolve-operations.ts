@@ -27,17 +27,24 @@ const blockersOf = (operation: SpecOperation) => [
 function flattened(operation: SpecOperation, field: string | undefined): SpecOperation {
 	const parameters = operation.parameters.flatMap((parameter) => {
 		const { type, items } = parameter.schema;
-		if (parameter.name !== field || parameter.location !== 'body' || type !== 'array') {
+		const isList = type === 'array';
+		if (
+			parameter.name !== field ||
+			parameter.location !== 'body' ||
+			!(isList || type === 'object')
+		) {
 			return [parameter];
 		}
-		const fields = Object.entries(items?.properties ?? {}).filter(
+		const object = isList ? items : parameter.schema;
+		const prefix = isList ? `${field}[0]` : field;
+		const fields = Object.entries(object?.properties ?? {}).filter(
 			([, schema]) => schema.readOnly !== true,
 		);
 		return fields.map(([name, schema]) => ({
 			name,
 			location: 'body' as const,
-			property: `${field}[0].${name}`,
-			required: parameter.required && (items?.required ?? []).includes(name),
+			property: `${prefix}.${name}`,
+			required: parameter.required && (object?.required ?? []).includes(name),
 			deprecated: schema.deprecated === true,
 			schema,
 			description: schema.description,
@@ -48,7 +55,9 @@ function flattened(operation: SpecOperation, field: string | undefined): SpecOpe
 
 function flattenErrors({ operationId, parameters }: SpecOperation, field: string): string[] {
 	if (!parameters.some((parameter) => parameter.property !== undefined)) {
-		return [`flatten: "${operationId}" has no body field "${field}" that is a list of objects.`];
+		return [
+			`flatten: "${operationId}" has no body field "${field}" that is an object or a list of objects.`,
+		];
 	}
 	const names = parameters.map((parameter) => parameter.name);
 	const repeated = [...new Set(names.filter((name, index) => names.indexOf(name) !== index))];
