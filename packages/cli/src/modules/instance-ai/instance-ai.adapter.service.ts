@@ -1,6 +1,10 @@
 import type { FetchFn } from '@n8n/agents';
 import { braveSearch, searxngSearch, type WebSearchResponse } from '@n8n/ai-utilities';
 import {
+	getDefaultNodeVersion,
+	selectDefaultNodeDescription,
+} from '@n8n/ai-utilities/node-catalog';
+import {
 	AI_GATEWAY_MANAGED_TAG,
 	CreateAppDto,
 	ListAppsQueryDto,
@@ -20,6 +24,7 @@ import {
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
+	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 } from '@n8n/api-types';
 import type { AiGatewayConfigDto, AppResponse } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
@@ -115,6 +120,8 @@ import type {
 	McpRegistryServerSummary,
 	ModelConfig,
 	FolderResolutionFailure,
+	InstanceAiStoreWorkflowFile,
+	InstanceAiWorkflowFileSource,
 } from '@n8n/instance-ai';
 import {
 	wrapUntrustedData,
@@ -133,8 +140,9 @@ import {
 import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { LessThan } from '@n8n/typeorm';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import type { WorkflowJSON } from '@n8n/workflow-sdk';
-import { InstanceSettings } from 'n8n-core';
+import { collectBinaryDataIds, InstanceSettings } from 'n8n-core';
 import {
 	type ICredentialsDecrypted,
 	type IDataObject,
@@ -152,6 +160,9 @@ import {
 	type DataTableRows,
 	type WorkflowExecuteMode,
 	type ExecutionError,
+	type ExecutionStatus,
+	type IBinaryData,
+	type IBinaryKeyData,
 	type IRunData,
 	type ITaskData,
 	NodeConnectionTypes,
@@ -208,8 +219,8 @@ import {
 } from '@/executions/pre-execution-checks';
 import { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import type { EngineV2RunOutcome } from '@/modules/engine-v2/engine-v2-run-awaiter.service';
 import { AgentsBuilderService } from '@/modules/agents/builder/agents-builder.service';
-
 import {
 	scopeCredentialProvider,
 	type AgentCredentialProvider,
@@ -244,6 +255,7 @@ import { AiGatewayService } from '@/services/ai-gateway.service';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { writeAssistantPreference } from '@/services/ai-preference-write';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
+import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { FolderService } from '@/services/folder.service';
 import {
 	getParameterOptionsCredentialReferences,
@@ -270,9 +282,10 @@ import { isAgentsAccessEnabled } from './agents-access';
 import { appNamespaceCandidates } from './app-namespace-candidates';
 import { extractResolvedNodeParameters } from './extract-resolved-node-parameters';
 import {
+	ENGINE_V2_CALL_TIMEOUT_MS,
+	type ExecutionWaitOutcome,
 	isEngineV2ExecutionUnsettled,
 	pollEngineV2Execution,
-	waitForEngineV2Execution,
 	waitForInstanceAiExecution,
 } from './instance-ai-execution-wait';
 import {
@@ -288,6 +301,15 @@ import {
 	pruneUnreachedVerificationPinData,
 	sdkPinDataToRuntime,
 } from './instance-ai-run-pin-data';
+import {
+	executionFilesContext,
+	type ItemWithFiles,
+	MAX_RUN_OUTPUT_FILES,
+	binaryIdsOf,
+	countItemFiles,
+	storeItemFiles,
+	storeRunOutputFiles,
+} from './instance-ai-run-output-files';
 import { InstanceAiSettingsService } from './instance-ai-settings.service';
 import { skipTimeBasedWaits } from './skip-time-based-waits';
 import type { TemporaryWorkflowMarkers } from './temporary-workflow-markers';
@@ -448,8 +470,6 @@ export interface InstanceAiFeatureFlags {
 	setupPanelVariant?: 'control' | 'variant';
 	/** Node-usage context surface: the `node-usage` action and the `nodeTypes` filter on `list`. */
 	nodeUsageEnabled: boolean;
-	/** Node attachments from the canvas and from Assistant mentions. */
-	nodeContextEnabled: boolean;
 	/** Folder attribution and folder scoping on the workflows list tool. */
 	folderExplorationEnabled: boolean;
 	credentialDescriptionsEnabled: boolean;
@@ -463,6 +483,10 @@ export interface InstanceAiFeatureFlags {
 	preferencesNoteVariant?: string;
 	/** Custom MCP servers: only the variant `test` of the flag turns them on. */
 	customMcpServersEnabled: boolean;
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	/** Only the `variant` arm gets the reminder hand-off instructions. */
+	unpublishedWorkflowsReminderEnabled?: boolean;
+	// EOF Experiment cleanup
 }
 
 const AGENT_FEEDBACK_SUMMARY_MAX_LENGTH = 1000;
@@ -884,8 +908,8 @@ export class InstanceAiAdapterService {
 	private async isCustomMcpServersEnabled(): Promise<boolean> {
 		try {
 			if (!Container.get(ModuleRegistry).isActive('mcp-servers')) return false;
-			const { CustomMcpServersFlagGate } = await import('@n8n/backend-module-mcp-servers');
-			return await Container.get(CustomMcpServersFlagGate).isEnabled();
+			const { CustomMcpServersGate } = await import('@n8n/backend-module-mcp-servers');
+			return await Container.get(CustomMcpServersGate).isEnabled();
 		} catch {
 			return false;
 		}
@@ -927,7 +951,6 @@ export class InstanceAiAdapterService {
 				? { setupPanelVariant }
 				: {}),
 			nodeUsageEnabled: flags[INSTANCE_AI_NODE_USAGE_FLAG] === true,
-			nodeContextEnabled: true,
 			folderExplorationEnabled: true,
 			approvalModesEnabled: flags[INSTANCE_AI_APPROVAL_MODES_FLAG] === true,
 			customMcpServersEnabled: await this.isCustomMcpServersEnabled(),
@@ -936,6 +959,11 @@ export class InstanceAiAdapterService {
 			...(skillSourcesEnabled ? { skillSourcesEnabled } : {}),
 			...(workflowsInSkillsEnabled ? { workflowsInSkillsEnabled } : {}),
 			...(typeof preferencesNoteVariant === 'string' ? { preferencesNoteVariant } : {}),
+			// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+			...(flags[UNPUBLISHED_WORKFLOWS_REMINDER_FLAG] === 'variant'
+				? { unpublishedWorkflowsReminderEnabled: true }
+				: {}),
+			// EOF Experiment cleanup
 		};
 	}
 
@@ -980,11 +1008,15 @@ export class InstanceAiAdapterService {
 					...(runId ? { run_id: runId } : {}),
 					category,
 					severity,
-					summary: redactTelemetryText(summary, { maxLength: AGENT_FEEDBACK_SUMMARY_MAX_LENGTH }),
+					summary: redactTelemetryText(summary, {
+						maxLength: AGENT_FEEDBACK_SUMMARY_MAX_LENGTH,
+						redactDates: true,
+					}),
 					...(toolName
 						? {
 								tool_name: redactTelemetryText(toolName, {
 									maxLength: AGENT_FEEDBACK_TOOL_NAME_MAX_LENGTH,
+									redactDates: true,
 								}),
 							}
 						: {}),
@@ -1095,6 +1127,40 @@ export class InstanceAiAdapterService {
 				// The caller supplies the node type and parameters, so a standalone run
 				// authors a workflow. See ADR-20261012-require-create-and-execute-scopes-for-standalone-node-runs.
 				const projectId = await resolveProjectId(['workflow:create', 'workflow:execute']);
+				// The privacy setting hides the output items, so it keeps their files out of the chat too.
+				const { storeOutputFile } = request;
+				const storeOutputFiles =
+					storeOutputFile && allowSendingParameterValues
+						? async (
+								items: Array<{ binary?: IBinaryKeyData }>,
+								source: InstanceAiWorkflowFileSource,
+							) => {
+								// The output items name the file of each binary, so the model can tell which item a file belongs to.
+								const fileIds = new Map<IBinaryData | string, string>();
+								const stored = await storeItemFiles(
+									items,
+									storeOutputFile,
+									`one node run returns at most ${MAX_RUN_OUTPUT_FILES} files`,
+									{
+										source,
+										// The temporary workflow of a node run uses the default binary mode.
+										combinedBinaryMode: false,
+										inputBinaryIds: binaryIdsOf(request.input ?? []),
+										onStored: (binary, fileId) => fileIds.set(binary.id ?? binary, fileId),
+									},
+								);
+								return {
+									...stored,
+									fileIdOf: (binary: IBinaryData) => fileIds.get(binary.id ?? binary),
+								};
+							}
+						: undefined;
+				const input = request.input as
+					| Array<{ json: IDataObject; binary?: IBinaryKeyData }>
+					| undefined;
+				// The tool resolves `binary` only from conversation files, so grant the run
+				// exactly those, as the workflow runs of the Assistant do.
+				const binaryDataAccess = input ? collectBinaryDataIds(input) : [];
 				const result = await executeNodeService.run(user, {
 					type: request.type,
 					version: request.version,
@@ -1102,7 +1168,9 @@ export class InstanceAiAdapterService {
 						parameters: request.config.parameters as INodeParameters,
 						credentials: request.config.credentials,
 					},
-					input: request.input as Array<{ json: IDataObject }> | undefined,
+					input,
+					...(binaryDataAccess.length > 0 ? { binaryDataAccess } : {}),
+					...(storeOutputFiles ? { storeOutputFiles } : {}),
 					timeoutMs: request.timeoutMs,
 					projectId,
 				});
@@ -1169,6 +1237,11 @@ export class InstanceAiAdapterService {
 		if (!this.teamProjectsLicensed()) {
 			hints.push(
 				'**Team projects** — this instance has no team-project license. `list_projects` returns only the user personal project and the project of this conversation, even when the instance holds more. Do not offer to create or move resources into another project. Team projects need a plan upgrade.',
+			);
+		}
+		if (this.licenseState?.isAPIDisabled()) {
+			hints.push(
+				'**n8n API**: the plan of this instance does not include the n8n API. Users cannot create API keys for this instance, so an n8n API credential (`n8nApi`) or the n8n node cannot connect to this instance. They can still connect to another n8n instance. Tell the user this before you give API key steps for this instance, before you build a workflow that calls its API, and before you open a setup card for it.',
 			);
 		}
 		return hints;
@@ -2359,6 +2432,7 @@ export class InstanceAiAdapterService {
 			nodeTypes,
 			roleService,
 			telemetry,
+			settingsService,
 			logger,
 			globalConfig,
 		} = this;
@@ -2419,17 +2493,26 @@ export class InstanceAiAdapterService {
 		};
 
 		/** The outcome of a run, read back for the agent. Missing data reads as `unknown`. */
-		const readOutcome = async (executionId: string, subNodeTarget?: string) => {
+		const readOutcome = async (
+			executionId: string,
+			subNodeTarget?: string,
+		): Promise<{
+			result: ExecutionResult;
+			telemetryError?: string;
+			execution?: IExecutionResponse;
+		}> => {
 			const execution = await loadExecutionForViewer(executionId, user);
 			if (!execution) {
 				return { result: { executionId, status: 'unknown' } satisfies ExecutionResult };
 			}
-			return await extractExecutionOutcome(
+			const outcome = await extractExecutionOutcome(
 				execution,
 				allowSendingParameterValues,
 				nodeTypes,
 				subNodeTarget,
 			);
+			// A caller can read more from the execution without a second load.
+			return { ...outcome, execution };
 		};
 
 		/**
@@ -2445,35 +2528,78 @@ export class InstanceAiAdapterService {
 			return execution?.status;
 		};
 
-		/**
-		 * Waits for a run this adapter started, and stops it on a timeout or an
-		 * abort. An engine v2 run never registers in `ActiveExecutions`, so the
-		 * wait polls the data plane for it.
-		 */
-		const waitForRun = async (args: {
-			executionId: string;
-			workflowId: string;
-			timeoutMs: number;
-			abortSignal?: AbortSignal;
-		}) => {
-			const { executionId, workflowId, timeoutMs, abortSignal } = args;
-			if (!isExecutionIdV2(executionId)) {
-				return await waitForInstanceAiExecution({
+		const cancelEngineV2Run = async (executionId: ExecutionIdV2) => {
+			try {
+				await withTimeout(
+					Container.get(EngineDataPlaneProxyService).cancelExecution(executionId),
+					ENGINE_V2_CALL_TIMEOUT_MS,
+					() => new OperationalError('Cancelling the engine v2 run timed out'),
+				);
+			} catch {
+				// A failed or slow cancel must not hide the outcome of the wait.
+			}
+		};
+
+		const settleEngineV2Wait = async (
+			executionId: ExecutionIdV2,
+			workflowId: string,
+			outcome: EngineV2RunOutcome,
+			timeoutMs: number,
+		): Promise<ExecutionWaitOutcome> => {
+			switch (outcome.kind) {
+				case 'finished':
+				// As in v1, a paused run counts as settled.
+				case 'paused':
+					return { kind: 'completed' };
+				case 'aborted':
+					await cancelEngineV2Run(executionId);
+					return { kind: 'cancelled', reason: 'abort', message: 'Execution was cancelled' };
+				case 'timeout': {
+					// The end event can be lost, or the run waits in a way that is not a pause.
+					const status = await withTimeout(
+						readEngineV2Status(executionId, workflowId),
+						ENGINE_V2_CALL_TIMEOUT_MS,
+						() => new OperationalError('Reading the engine v2 run status timed out'),
+					).catch(() => undefined);
+					if (status !== undefined && !isEngineV2ExecutionUnsettled(status)) {
+						return { kind: 'completed' };
+					}
+					await cancelEngineV2Run(executionId);
+					return {
+						kind: 'cancelled',
+						reason: 'timeout',
+						message: `Execution timed out after ${timeoutMs}ms and was cancelled`,
+					};
+				}
+			}
+		};
+
+		const startAndWait = async (
+			runData: IWorkflowExecutionDataProcess,
+			args: { workflowId: string; timeoutMs: number; abortSignal?: AbortSignal },
+		): Promise<{ executionId: string; waitOutcome: ExecutionWaitOutcome }> => {
+			const { workflowId, timeoutMs, abortSignal } = args;
+			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
+				const executionId = await workflowRunner.run(runData);
+				const waitOutcome = await waitForInstanceAiExecution({
 					activeExecutions,
 					executionId,
 					timeoutMs,
 					abortSignal,
 				});
+				return { executionId, waitOutcome };
 			}
 
-			return await waitForEngineV2Execution({
-				readStatus: async () => await readEngineV2Status(executionId, workflowId),
-				stop: async () => {
-					await Container.get(EngineDataPlaneProxyService).cancelExecution(executionId);
-				},
+			// Loaded here, because only an engine v2 run needs the module code.
+			const { EngineV2RunAwaiter } = await import(
+				'@/modules/engine-v2/engine-v2-run-awaiter.service.js'
+			);
+			const { executionId, outcome } = await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
 				timeoutMs,
 				abortSignal,
 			});
+			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);
+			return { executionId, waitOutcome };
 		};
 
 		/**
@@ -2577,6 +2703,12 @@ export class InstanceAiAdapterService {
 					options?.triggerNodeName !== undefined
 						? resolveRequestedTriggerNode(nodes, options.triggerNodeName)
 						: findTriggerNode(nodes);
+				// The files go to the trigger item. Without a trigger, the run would silently drop them.
+				if (options?.binary && !triggerNode) {
+					throw new UserError(
+						'This workflow has no trigger node, so a run cannot take files. Add a trigger to give it files.',
+					);
+				}
 
 				const timeoutMs = Math.min(options?.timeout ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS);
 
@@ -2636,6 +2768,8 @@ export class InstanceAiAdapterService {
 					workflowPinData: workflow.pinData ?? {},
 					verificationPinData: options?.verificationPinData,
 					inputData,
+					binary: options?.binary,
+					binaryMode: workflow.settings?.binaryMode,
 					triggerNode,
 				});
 				if (pinDataPlan.startNodeName) {
@@ -2708,6 +2842,18 @@ export class InstanceAiAdapterService {
 					});
 				}
 
+				// A node reads a stored binary only when its workflow owns it or the run grants it.
+				// Grant exactly the conversation files that the host resolved for `binary`. A binary
+				// id in `inputData` or in pin data gets no grant, so the core access check applies.
+				const binaryDataAccess = options?.binary
+					? collectBinaryDataIds([{ json: {}, binary: options.binary }])
+					: [];
+				if (binaryDataAccess.length > 0) {
+					runData.binaryDataAccess = binaryDataAccess;
+					// A run that starts from execution data, or runs on a worker, reads the grant there.
+					if (runData.executionData) runData.executionData.binaryDataAccess = binaryDataAccess;
+				}
+
 				const trackBuilderExecutedWorkflow = (
 					status: ExecutionResult['status'],
 					error?: string,
@@ -2725,7 +2871,7 @@ export class InstanceAiAdapterService {
 						// run that the user asked for, so send the reason for the run.
 						run_kind: options?.isVerificationRun ? 'verification' : 'execution',
 						status,
-						...(error ? { error: redactTelemetryText(error) } : {}),
+						...(error ? settingsService.telemetryContent('error', error) : {}),
 					});
 				};
 
@@ -2736,7 +2882,11 @@ export class InstanceAiAdapterService {
 				}
 
 				try {
-					const executionId = await workflowRunner.run(runData);
+					const { executionId, waitOutcome } = await startAndWait(runData, {
+						workflowId,
+						timeoutMs,
+						abortSignal: options?.abortSignal,
+					});
 					const pruneVerificationPins = async (executedNodeNames?: string[]) => {
 						try {
 							await pruneUnreachedVerificationPinData({
@@ -2753,30 +2903,35 @@ export class InstanceAiAdapterService {
 						}
 					};
 
-					// Wait for completion with timeout / abort protection
-					const waitOutcome = await waitForRun({
-						executionId,
-						workflowId,
-						timeoutMs,
-						abortSignal: options?.abortSignal,
-					});
-
 					if (waitOutcome.kind === 'cancelled') {
 						const result = {
 							executionId,
 							status: 'error',
 							error: waitOutcome.message,
+							cancelled: true,
 						} satisfies ExecutionResult;
 						await pruneVerificationPins();
 						trackBuilderExecutedWorkflow(result.status, result.error);
 						return result;
 					}
 
-					const { result, telemetryError } = withCredentialRefusal(
-						await readOutcome(executionId),
-						credentialRefusal,
-					);
+					const outcome = await readOutcome(executionId);
+					const { result, telemetryError } = withCredentialRefusal(outcome, credentialRefusal);
 					await pruneVerificationPins(result.executedNodeNames);
+					// The privacy setting hides the output items, so it keeps their files out of the chat too.
+					const storeOutputFile = allowSendingParameterValues
+						? options?.storeOutputFile
+						: undefined;
+					if (storeOutputFile && outcome.execution) {
+						Object.assign(
+							result,
+							await storeRunOutputFiles(outcome.execution, storeOutputFile, {
+								nodeTypes,
+								grantedBinaryIds: binaryDataAccess,
+								inputBinaryIds: binaryIdsOf([{ binary: options?.binary }]),
+							}),
+						);
+					}
 					trackBuilderExecutedWorkflow(result.status, telemetryError);
 					// Saved workflow pins fed this run (they ride every instance-ai run) —
 					// report them so callers don't mistake pin-fed nodes for live ones.
@@ -3053,7 +3208,7 @@ export class InstanceAiAdapterService {
 						run_kind: 'step',
 						input_mode: plan.inputMode,
 						status,
-						...(error ? { error: redactTelemetryText(error) } : {}),
+						...(error ? settingsService.telemetryContent('error', error) : {}),
 					});
 				};
 
@@ -3114,10 +3269,7 @@ export class InstanceAiAdapterService {
 				}
 
 				try {
-					const executionId = await workflowRunner.run(runData);
-
-					const waitOutcome = await waitForRun({
-						executionId,
+					const { executionId, waitOutcome } = await startAndWait(runData, {
 						workflowId,
 						timeoutMs,
 						abortSignal: options?.abortSignal,
@@ -3129,6 +3281,7 @@ export class InstanceAiAdapterService {
 							executionId,
 							status: 'error',
 							error: waitOutcome.message,
+							cancelled: true,
 						});
 					}
 
@@ -4470,7 +4623,7 @@ export class InstanceAiAdapterService {
 						displayName: n.displayName,
 						description: n.description ?? '',
 						group: n.group ?? [],
-						version: Array.isArray(n.version) ? n.version[n.version.length - 1] : n.version,
+						version: getDefaultNodeVersion(n),
 					};
 					const meta = buildMeta(gatewayConfig, n.name);
 					if (meta) summary.aiGateway = meta;
@@ -4498,6 +4651,7 @@ export class InstanceAiAdapterService {
 						displayName: n.displayName,
 						description: n.description ?? '',
 						version: n.version,
+						...(n.defaultVersion !== undefined ? { defaultVersion: n.defaultVersion } : {}),
 						inputs: toStringArray(n.inputs),
 						outputs: toStringArray(n.outputs),
 					};
@@ -4551,7 +4705,7 @@ export class InstanceAiAdapterService {
 					getAllNodes(),
 					options?.includeGatewayMetadata === false ? Promise.resolve(null) : getGatewayConfig(),
 				]);
-				let desc =
+				const exact =
 					version !== undefined
 						? nodes.find((n) => {
 								if (n.name !== nodeType) return false;
@@ -4559,10 +4713,9 @@ export class InstanceAiAdapterService {
 								return n.version === version;
 							})
 						: undefined;
-				// Fallback to any version if exact match not found
-				if (!desc) {
-					desc = nodes.find((n) => n.name === nodeType);
-				}
+				// Without an exact match, use the description a new node would get.
+				const desc =
+					exact ?? selectDefaultNodeDescription(nodes.filter((n) => n.name === nodeType));
 
 				if (!desc) {
 					throw new Error(`Node type ${nodeType} not found`);
@@ -4576,9 +4729,7 @@ export class InstanceAiAdapterService {
 					displayName: desc.displayName,
 					description: desc.description ?? '',
 					group: desc.group ?? [],
-					version: Array.isArray(desc.version)
-						? desc.version[desc.version.length - 1]
-						: desc.version,
+					version: exact && version !== undefined ? version : getDefaultNodeVersion(desc),
 					properties: desc.properties.map((p) => ({
 						displayName: p.displayName,
 						name: p.name,
@@ -5508,6 +5659,17 @@ function foldToolExecutorRun(
 	return folded;
 }
 
+const RESULT_STATUS: Record<ExecutionStatus, ExecutionResult['status']> = {
+	new: 'running',
+	running: 'running',
+	waiting: 'waiting',
+	success: 'success',
+	error: 'error',
+	crashed: 'error',
+	canceled: 'error',
+	unknown: 'unknown',
+};
+
 /**
  * The execution result the agent sees, plus the error string telemetry may use.
  * They differ when `N8N_AI_ALLOW_SENDING_PARAMETER_VALUES` is on: that setting
@@ -5531,14 +5693,7 @@ export async function extractExecutionOutcome(
 ): Promise<{ result: ExecutionResult; telemetryError?: string }> {
 	const executionId = execution.id;
 	const redaction = getExecutionRedaction(execution);
-	const status =
-		execution.status === 'error' || execution.status === 'crashed'
-			? 'error'
-			: execution.status === 'running' || execution.status === 'new'
-				? 'running'
-				: execution.status === 'waiting'
-					? 'waiting'
-					: 'success';
+	const status = RESULT_STATUS[execution.status];
 
 	// When N8N_AI_ALLOW_SENDING_PARAMETER_VALUES is disabled, only return
 	// status + error — no full node output data flows to the LLM provider
@@ -5597,11 +5752,14 @@ export async function extractExecutionOutcome(
 	// Extract error if present
 	const error = execution.data?.resultData?.error;
 	const redactedError = execution.data?.resultData?.redactedError;
+	// A cancel does not always record an error.
+	const cancelled = execution.status === 'canceled';
+	const cancelMessage = cancelled ? 'Execution was cancelled' : undefined;
 	const errorMessage = error
 		? formatExecutionError(error, includeOutputData)
 		: redactedError
 			? formatRedactedError(redactedError)
-			: undefined;
+			: cancelMessage;
 	const nodeErrors = extractNodeErrors(runData, includeOutputData, execution.workflowData?.nodes);
 
 	return {
@@ -5622,6 +5780,7 @@ export async function extractExecutionOutcome(
 			workflowVersionId: execution.workflowVersionId,
 			...(redaction ? { redaction } : {}),
 			error: errorMessage,
+			...(cancelled ? { cancelled } : {}),
 			startedAt: execution.startedAt?.toISOString(),
 			finishedAt: execution.stoppedAt?.toISOString(),
 		},
@@ -5629,7 +5788,7 @@ export async function extractExecutionOutcome(
 			? formatExecutionError(error, false)
 			: redactedError
 				? formatRedactedError(redactedError)
-				: undefined,
+				: cancelMessage,
 	};
 }
 
@@ -5801,11 +5960,16 @@ export function redactExecuteNodeResult(
 	// The items come from whatever service the node called, so they carry the same
 	// boundary tag the workflow-execution path puts on node output.
 	const output = wrapUntrustedData(JSON.stringify(kept, null, 2), 'execution-output');
-	if (shownItems === totalItems) return { status: 'success', output };
+	const storedFiles = {
+		...(result.files ? { files: result.files } : {}),
+		...(result.skippedFiles ? { skippedFiles: result.skippedFiles } : {}),
+	};
+	if (shownItems === totalItems) return { status: 'success', output, ...storedFiles };
 
 	return {
 		status: 'success',
 		output,
+		...storedFiles,
 		truncated: {
 			totalItems,
 			shownItems,
@@ -5880,7 +6044,7 @@ function resolveOutputNames(workflow: Workflow | undefined, nodeName: string): s
 export async function extractNodeOutput(
 	execution: IExecutionResponse,
 	nodeName: string,
-	options?: { startIndex?: number; maxItems?: number },
+	options?: { startIndex?: number; maxItems?: number; storeFile?: InstanceAiStoreWorkflowFile },
 	nodeTypes?: INodeTypes,
 ): Promise<NodeOutputResult> {
 	const executionId = execution.id;
@@ -5945,6 +6109,11 @@ export async function extractNodeOutput(
 	let index = 0;
 	let returnedCount = 0;
 	const outputs: NodeOutputBranch[] = [];
+	// The model sees only the JSON of an item, so the result counts the files apart.
+	// No grant: the reader can differ from the user who started the run. The store
+	// accepts a file of the reader's own chat, or a binary of the run's workflow.
+	const filesContext = executionFilesContext(execution);
+	const returnedItemsWithFiles: ItemWithFiles[] = [];
 	for (let outputIndex = 0; outputIndex < outputCount; outputIndex++) {
 		const collected: unknown[] = [];
 		let itemsOnOutput = 0;
@@ -5960,6 +6129,7 @@ export async function extractNodeOutput(
 							`node:${nodeName}${call}[${outputIndex}][${itemsOnOutput}]`,
 						),
 					);
+					if (item.binary || filesContext.combinedBinaryMode) returnedItemsWithFiles.push(item);
 					returnedCount++;
 				}
 				index++;
@@ -5975,12 +6145,26 @@ export async function extractNodeOutput(
 		});
 	}
 
+	const binaryFileCount = countItemFiles(returnedItemsWithFiles, filesContext.combinedBinaryMode);
+	const storedFiles =
+		options?.storeFile && binaryFileCount > 0
+			? await storeItemFiles(
+					returnedItemsWithFiles,
+					options.storeFile,
+					`one call stores at most ${MAX_RUN_OUTPUT_FILES} files; ask for fewer items with startIndex and maxItems to store the files of later items`,
+					// The model sees only the JSON of an item, so a file that the run passed on is listed too.
+					{ ...filesContext, listPassedOn: true },
+				)
+			: {};
+
 	return {
 		nodeName,
 		outputs,
 		totalItems: index,
 		returned: { from: startIndex, to: startIndex + returnedCount },
 		...(nodeRuns.length > 1 ? { totalRuns: nodeRuns.length } : {}),
+		...(binaryFileCount > 0 ? { binaryFileCount } : {}),
+		...storedFiles,
 	};
 }
 

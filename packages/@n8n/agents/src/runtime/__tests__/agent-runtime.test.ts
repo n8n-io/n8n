@@ -8555,8 +8555,9 @@ describe('reasoning', () => {
 
 		const callArgs = generateText.mock.calls[0][0] as Record<string, unknown>;
 		expect(callArgs.reasoning).toBe('high');
+		// The call-level cache marker moves to the last message, so no Anthropic option is left.
 		expect((callArgs.providerOptions as Record<string, Record<string, unknown>>).anthropic).toEqual(
-			{ cacheControl: { type: 'ephemeral' } },
+			{},
 		);
 	});
 

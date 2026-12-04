@@ -74,7 +74,7 @@ describe('selectCases on the Assistant agent', () => {
 	});
 });
 
-describe('selectCases with Agent run fields that are not acted on yet', () => {
+describe('selectCases with Agent run fields', () => {
 	const directEntry = (
 		fileSlug: string,
 		agentRun: Record<string, unknown>,
@@ -92,34 +92,53 @@ describe('selectCases with Agent run fields that are not acted on yet', () => {
 		},
 	});
 
-	it('warns for each case that sets an ignored field, and keeps the case', () => {
+	it('keeps memory and multi-turn cases without a warning: every field is acted on', () => {
 		const { args, logger } = setup('instance-ai');
 
 		const { testCasesWithFiles } = selectCases(
 			args,
 			[
-				directEntry('memory', { keepMemory: true, configOverrides: { memory: {} } }),
-				directEntry('multi-turn', {}, { userTurns: { goal: 'g', maxTurns: 6 } }),
+				directEntry('memory', { configOverrides: { memory: {} } }),
 				directEntry('sessions', {}, { sessions: [{ goal: 'g', maxTurns: 6 }] }),
 				directEntry('plain', {}),
 			],
 			logger,
 		);
 
-		expect(testCasesWithFiles).toHaveLength(4);
-		const warnings = logger.warn.mock.calls.map(([message]) => message);
-		// Multi-turn runs (userTurns, sessions) are implemented; only memory still waits.
-		expect(warnings).toEqual([
-			expect.stringMatching(/memory: .*keepMemory, configOverrides.* ignored/),
-		]);
+		expect(testCasesWithFiles).toHaveLength(3);
+		expect(logger.warn).not.toHaveBeenCalled();
 	});
 
-	it('does not warn when keepMemory is false', () => {
+	it('warns that userTurns is deprecated, and still runs the case', () => {
 		const { args, logger } = setup('instance-ai');
 
-		selectCases(args, [directEntry('memory-off', { keepMemory: false })], logger);
+		const { testCasesWithFiles } = selectCases(
+			args,
+			[
+				directEntry('old-chat', {}, { userTurns: { goal: 'g', maxTurns: 6 } }),
+				directEntry('new-chat', {}, { sessions: [{ goal: 'g', maxTurns: 6 }] }),
+			],
+			logger,
+		);
 
-		expect(logger.warn).not.toHaveBeenCalled();
+		expect(testCasesWithFiles).toHaveLength(2);
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+		expect(vi.mocked(logger.warn).mock.calls[0][0]).toMatch(/userTurns.*sessions.*old-chat/s);
+		expect(vi.mocked(logger.warn).mock.calls[0][0]).not.toMatch(/new-chat/);
+	});
+
+	it('warns that the removed keepMemory is ignored, and still runs the case', () => {
+		const { args, logger } = setup('instance-ai');
+
+		const { testCasesWithFiles } = selectCases(
+			args,
+			[directEntry('kept', { keepMemory: true }), directEntry('stripped', { keepMemory: false })],
+			logger,
+		);
+
+		expect(testCasesWithFiles).toHaveLength(2);
+		expect(logger.warn).toHaveBeenCalledTimes(1);
+		expect(vi.mocked(logger.warn).mock.calls[0][0]).toMatch(/keepMemory.*ignored.*kept, stripped/s);
 	});
 });
 

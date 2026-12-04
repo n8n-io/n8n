@@ -1,4 +1,5 @@
 import type {
+	CustomMcpWorkflowTriggerKind,
 	McpServerActionSource,
 	McpServerToolDraftField,
 	McpServerToolKind,
@@ -22,10 +23,13 @@ export type McpServerToolDraftStatus =
 
 export interface McpServerEventMap {
 	'mcp-server-created': McpServerActor & { serverId: string; projectId: string };
+	'mcp-server-url-changed': McpServerActor & { serverId: string; connectionCount: number };
 	'mcp-server-deleted': McpServerActor & { serverId: string; projectId: string };
 	'mcp-server-tool-added': McpServerActor & {
 		serverId: string;
 		toolKind: McpServerToolKind;
+		/** The trigger of a workflow tool. Absent for an agent tool. */
+		workflowTrigger?: CustomMcpWorkflowTriggerKind;
 	};
 	'mcp-server-tool-drafted': McpServerActor & {
 		serverId: string;
@@ -45,8 +49,17 @@ export interface McpServerEventMap {
 		userId: string;
 		clientName: string;
 		toolKind: McpServerToolKind;
+		/** The trigger of a workflow tool run. Absent for an agent tool or a call that did not start a run. */
+		workflowTrigger?: CustomMcpWorkflowTriggerKind;
 		status: 'success' | 'error';
 		durationMs: number;
+	};
+	/** An AI client read the `SKILL.md` of a skill of the server. */
+	'mcp-server-skill-read': {
+		serverId: string;
+		userId: string;
+		clientName: string;
+		skillId: string;
 	};
 	/** A load of the share page. `userId` is absent for a person who is not signed in. */
 	'mcp-server-share-viewed': {

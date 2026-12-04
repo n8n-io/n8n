@@ -81,10 +81,50 @@ describe('useInstancePolicyStore', () => {
 
 			await store.load(['node']);
 
-			expect(mocks.fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node');
+			expect(mocks.fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
+				includeUninstalledCommunityTypes: true,
+			});
 			expect(store.typeAccess.node?.version).toBe(3);
 			expect(store.typeAccess.node?.types.get('n8n-nodes-base.slack')?.access).toBe('allow');
 			expect(store.typeAccess.credential).toBeNull();
+		});
+
+		it('keeps one entry for each node type, with the community nodes and their catalog data', async () => {
+			mocks.fetchInstanceAccess.mockResolvedValue({
+				...accessWithInstalledAcme(),
+				uninstalledCommunityTypes: [
+					{
+						name: 'n8n-nodes-browserless.browserless',
+						access: 'deny',
+						matchedRuleId: 'rule-1',
+						displayName: 'Browserless',
+						iconUrl: 'https://cdn.example.com/browserless.svg',
+					},
+				],
+			});
+			const store = useInstancePolicyStore();
+
+			await store.load(['node']);
+
+			const types = store.typeAccess.node?.types;
+			expect(types?.get('n8n-nodes-base.slack')).toEqual({
+				name: 'n8n-nodes-base.slack',
+				access: 'allow',
+				matchedRuleId: null,
+			});
+			expect(types?.get('n8n-nodes-acme.acme')?.community).toEqual({ installed: true });
+			expect(types?.get('n8n-nodes-browserless.browserless')).toEqual({
+				name: 'n8n-nodes-browserless.browserless',
+				access: 'deny',
+				matchedRuleId: 'rule-1',
+				community: {
+					installed: false,
+					displayName: 'Browserless',
+					icon: undefined,
+					iconUrl: 'https://cdn.example.com/browserless.svg',
+					iconColor: undefined,
+				},
+			});
 		});
 
 		it('reads the access of the credential policy for its own version', async () => {
@@ -196,7 +236,12 @@ describe('useInstancePolicyStore', () => {
 
 			const result = await store.setAccess('node', DENY_SLACK_CHANGE);
 
-			expect(result).toEqual({ status: 'saved', warnings: [], accessError: new Error('offline') });
+			expect(result).toEqual({
+				status: 'saved',
+				version: 4,
+				warnings: [],
+				accessError: new Error('offline'),
+			});
 			expect(store.typeAccess.node?.version).toBe(3);
 			expect(store.policies.node?.version).toBe(4);
 		});
@@ -264,7 +309,7 @@ describe('useInstancePolicyStore', () => {
 			await store.setAccess('node', ALLOW_SLACK_CHANGE);
 			firstRead.reject(new Error('offline'));
 
-			expect(await first).toEqual({ status: 'saved', warnings: [] });
+			expect(await first).toEqual({ status: 'saved', version: 4, warnings: [] });
 			expect(store.typeAccess.node?.version).toBe(5);
 		});
 
@@ -309,6 +354,37 @@ describe('useInstancePolicyStore', () => {
 			expect(store.typeAccess.node?.types.get('n8n-nodes-acme.acme')?.access).toBe('deny');
 		});
 
+		it('does not read the access again while a read of the kind still runs', async () => {
+			mocks.fetchInstanceAccess.mockRejectedValueOnce(new Error('offline'));
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			const retry = createDeferredPromise<ReturnType<typeof accessResponse>>();
+			mocks.fetchInstanceAccess.mockReturnValueOnce(retry.promise);
+			const firstRetry = store.loadAccess(['node']);
+
+			await store.loadAccess(['node']);
+			retry.resolve(accessResponse(3));
+			await firstRetry;
+
+			expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(2);
+			expect(store.typeAccess.node?.version).toBe(3);
+		});
+
+		it('does not read the access while the policy of the kind loads again', async () => {
+			mocks.fetchInstanceAccess.mockRejectedValueOnce(new Error('offline'));
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			const policyRead = createDeferredPromise<InstancePolicy<'node'>>();
+			mocks.fetchInstancePolicy.mockReturnValueOnce(policyRead.promise);
+			const reload = store.load(['node']);
+
+			await store.loadAccess(['node']);
+			policyRead.resolve(nodePolicy(3));
+			await reload;
+
+			expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(2);
+		});
+
 		it('does not read the access again when it matches the policy', async () => {
 			const store = useInstancePolicyStore();
 			await store.load(['node']);
@@ -328,6 +404,63 @@ describe('useInstancePolicyStore', () => {
 			expect(store.policies.node).toEqual(nodePolicy(3));
 			expect(store.loadStates.node).toBe('loaded');
 			expect(store.typeAccess.node).toBeNull();
+		});
+	});
+
+	describe('pendingAccess', () => {
+		const SLACK = 'n8n-nodes-base.slack';
+		const NOTION = 'n8n-nodes-base.notion';
+
+		// Saves a pick as the tabs and the dialogs do: the pick settles after the read that follows.
+		async function saveDenyPick(store: ReturnType<typeof useInstancePolicyStore>, type: string) {
+			const pick = store.pendingAccess.node.start(type, 'deny');
+			const result = await store.setAccess('node', [{ type, access: 'deny' }]);
+			store.pendingAccess.node.settle(
+				[[type, pick]],
+				result.status === 'saved' ? result.version : undefined,
+			);
+		}
+
+		it('keeps the picks of the own saves when their access reads fail', async () => {
+			mocks.setInstanceTypeAccess
+				.mockResolvedValueOnce({ ...nodePolicy(4), warnings: [] })
+				.mockResolvedValueOnce({ ...nodePolicy(5), warnings: [] });
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+
+			await saveDenyPick(store, SLACK);
+			await saveDenyPick(store, NOTION);
+			await store.load(['node']);
+
+			expect([...store.pendingAccess.node.pending.keys()]).toEqual([SLACK, NOTION]);
+		});
+
+		it('drops the saved picks when a load brings a newer version and its access read fails', async () => {
+			mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(4), warnings: [] });
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+			await saveDenyPick(store, SLACK);
+			mocks.fetchInstancePolicy.mockResolvedValue(nodePolicy(5));
+
+			await store.load(['node']);
+
+			expect(store.pendingAccess.node.pending.size).toBe(0);
+		});
+
+		it('drops the saved picks when a save finds a newer version and its access read fails', async () => {
+			mocks.setInstanceTypeAccess.mockResolvedValueOnce({ ...nodePolicy(4), warnings: [] });
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+			await saveDenyPick(store, SLACK);
+			mocks.setInstanceTypeAccess.mockRejectedValue(conflict());
+			mocks.fetchInstancePolicy.mockResolvedValue(nodePolicy(5));
+
+			await saveDenyPick(store, NOTION);
+
+			expect(store.pendingAccess.node.pending.size).toBe(0);
 		});
 	});
 
@@ -448,6 +581,7 @@ describe('useInstancePolicyStore', () => {
 			});
 			expect(result).toEqual({
 				status: 'saved',
+				version: 4,
 				warnings: [{ kind: 'notLoaded', ruleId: 'deny-slack' }],
 			});
 			expect(store.policies.node?.version).toBe(4);

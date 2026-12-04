@@ -17,7 +17,12 @@ import type { z } from 'zod';
 import type { CheckOutcome } from './binaryChecks/types';
 import type { AgentModelResolution } from './credentials/model-resolver';
 import type { WorkflowResponse } from './clients/n8n-client';
-import type { AgentRun, AgentSession, AgentUserTurns } from './harness/agent-run-schema';
+import type {
+	AgentApprovals,
+	AgentRun,
+	AgentSession,
+	AgentUserTurns,
+} from './harness/agent-run-schema';
 import type { EvalAttribution } from './harness/attribution';
 import type { CaseSeed, ConversationTurnSchema, EvalTestCaseInput } from './harness/schema';
 
@@ -234,6 +239,8 @@ export interface ExecutionScenario {
 	sessions?: AgentSession[];
 	/** Separate graded statements about the Agent run. Required in direct mode. */
 	expectations?: string[];
+	/** What the simulated user answers to approval requests. Agent runs only. */
+	approvals?: AgentApprovals;
 }
 
 export type ConversationTurn = z.infer<typeof ConversationTurnSchema>;
@@ -384,9 +391,13 @@ export interface BuildExpectationResult {
 	expectation: string;
 	pass: boolean;
 	reason: string;
-	/** Judge returned no verdict (flaky/partial), or the expectation did not apply because
-	 *  the user turn it grades never came. Rendered neutrally, kept out of the count. */
+	/** Judge returned no verdict (flaky/partial), or the expectation was not tested.
+	 *  Rendered neutrally, kept out of the count. */
 	incomplete?: boolean;
+	/** The condition the expectation depends on did not occur in this trial, so the
+	 *  trial did not test it. Always set together with `incomplete`: it is not a pass
+	 *  and not a fail, but it is counted and reported on its own. */
+	notTested?: boolean;
 	/** Who owns a failed expectation. Stamped where the verdicts are attached to
 	 *  a row (the only place that also knows whether the build died on infra). */
 	attribution?: EvalAttribution;
@@ -556,6 +567,8 @@ export interface BuildExpectationAggregation {
 	runs: BuildExpectationResult[];
 	/** Runs where the judge returned a verdict (excludes `incomplete`). */
 	evaluatedCount: number;
+	/** Runs where the expectation's condition did not occur. Not in `evaluatedCount`. */
+	notTestedCount: number;
 	passCount: number;
 	passRate: number;
 	passAtK: number[];
