@@ -2977,7 +2977,7 @@
 	"network.error.tooltip": "No network connection. Workflow changes will be saved once the connection is restored.",
 	"noTagsView.createTag": "Create a tag",
 	"noTagsView.readyToOrganizeYourWorkflows": "Ready to organize your workflows?",
-	"noTagsView.withWorkflowTagsYouReFree": "With workflow tags, you're free to create the perfect tagging system for your flows",
+	"noTagsView.withWorkflowTagsYouReFree": "With workflow tags, you're free to create the perfect tagging system for your flows.",
 	"noAnnotationTagsView.title": "Organize your executions",
 	"noAnnotationTagsView.description": "Execution tags help you label and identify different classes of execution. Plus once you tag an execution, it’s never deleted",
 	"node.thisIsATriggerNode": "This is a Trigger node. <a target=\"_blank\" href=\"https://docs.n8n.io/workflows/components/nodes/\">Learn more</a>",

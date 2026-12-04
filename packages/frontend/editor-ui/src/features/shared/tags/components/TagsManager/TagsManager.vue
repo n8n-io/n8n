@@ -182,7 +182,7 @@ async function onDelete(id: string, deleteCallback: (deleted: boolean, error?: E
 				@enable-create="onEnableCreate"
 			/>
 		</N8nDialogBody>
-		<N8nDialogFooter>
+		<N8nDialogFooter v-if="hasTags">
 			<N8nButton
 				variant="outline"
 				:label="i18n.baseText('tagsManager.done')"

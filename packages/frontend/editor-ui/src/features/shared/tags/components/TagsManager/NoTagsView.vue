@@ -2,7 +2,7 @@
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
 
-import { N8nButton, N8nHeading } from '@n8n/design-system';
+import { N8nButton, N8nHeading, N8nIcon, N8nText } from '@n8n/design-system';
 type Props = {
 	titleLocaleKey: BaseTextKey;
 	descriptionLocaleKey: BaseTextKey;
@@ -21,72 +21,44 @@ const i18n = useI18n();
 </script>
 
 <template>
-	<div :class="$style.container">
-		<div class="notags" :class="$style.column">
-			<div class="icon">🗄️</div>
-			<div :class="$style.content">
-				<div class="mb-s">
-					<N8nHeading size="large">
-						{{ i18n.baseText(titleLocaleKey) }}
-					</N8nHeading>
-				</div>
-				<div class="description">
-					{{ i18n.baseText(descriptionLocaleKey) }}
-				</div>
-				<N8nButton
-					v-if="canCreate"
-					:label="i18n.baseText(`${createLocaleKey}`)"
-					size="large"
-					@click="$emit('enableCreate')"
-				/>
-			</div>
+	<div class="notags" :class="$style.column">
+		<N8nIcon icon="tags" size="xxlarge" color="foreground-xdark" :stroke-width="1.5" />
+		<div :class="$style.text">
+			<N8nHeading size="large" align="center">
+				{{ i18n.baseText(titleLocaleKey) }}
+			</N8nHeading>
+			<N8nText tag="div" color="text-base" align="center">
+				{{ i18n.baseText(descriptionLocaleKey) }}
+			</N8nText>
 		</div>
+		<N8nButton
+			v-if="canCreate"
+			:label="i18n.baseText(`${createLocaleKey}`)"
+			size="large"
+			@click="$emit('enableCreate')"
+		/>
 	</div>
 </template>
 
 <style lang="scss" module>
-$--footer-spacing: 45px;
-
-.container {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 4fr) minmax(0, 1fr);
-	align-items: center;
-	margin-top: $--footer-spacing;
-}
-
 .column {
-	grid-column: 2;
-	min-width: 0;
-}
-
-.content {
+	flex: 1;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-
-	> button {
-		margin-top: var(--spacing--md);
-	}
-}
-</style>
-
-<style lang="scss" scoped>
-.notags {
-	word-break: normal;
+	justify-content: center;
+	align-self: center;
+	gap: var(--spacing--md);
+	width: 100%;
 	text-align: center;
-
-	> * {
-		margin-bottom: 32px;
-	}
 }
 
-.icon {
-	font-size: 36px;
-	line-height: 14px;
-}
-
-.description {
-	font-size: 14px;
-	line-height: 21px;
+.text {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--spacing--2xs);
+	max-width: 32rem;
+	text-wrap: balance;
 }
 </style>
