@@ -243,6 +243,33 @@ describe('useExecutingNode composable', () => {
 			expect(executingNode.value).toEqual(['nodeA', 'nodeB']);
 		});
 
+		it('lists each run in flight until it finishes', () => {
+			const { addExecutingNode, removeExecutingNode, getRunsInFlight } = useExecutingNode();
+
+			addExecutingNode('nodeA', V2_ID, 0, 0);
+			addExecutingNode('nodeA', V2_ID, 1, 1);
+			addExecutingNode('nodeB', V2_ID, 2, 2);
+			expect(getRunsInFlight()).toEqual([
+				{ nodeName: 'nodeA', executionIndex: 0 },
+				{ nodeName: 'nodeA', executionIndex: 1 },
+				{ nodeName: 'nodeB', executionIndex: 2 },
+			]);
+
+			removeExecutingNode('nodeA', 0);
+			expect(getRunsInFlight()).toEqual([
+				{ nodeName: 'nodeA', executionIndex: 1 },
+				{ nodeName: 'nodeB', executionIndex: 2 },
+			]);
+		});
+
+		it('lists no runs in flight for a numeric execution ID', () => {
+			const { addExecutingNode, getRunsInFlight } = useExecutingNode();
+
+			addExecutingNode('nodeA', V1_ID, 0, 0);
+
+			expect(getRunsInFlight()).toEqual([]);
+		});
+
 		it('shows only the latest node after a clear for a numeric execution ID', () => {
 			const { executingNode, addExecutingNode, clearNodeExecutionQueue } = useExecutingNode();
 
