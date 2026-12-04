@@ -3,6 +3,7 @@ import type { User } from '@n8n/db';
 import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
+import type { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import type { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
 import { ReplayStore } from '@/modules/mcp-guard/replay-store';
 
@@ -69,6 +70,7 @@ describe('ModelComparisonRunner', () => {
 	const runs = mock<ModelComparisonRunRepository>();
 	const executionRepository = mock<AgentExecutionRepository>();
 	const goalChecker = mock<SessionGoalChecker>();
+	const threads = mock<AgentExecutionThreadRepository>();
 	const logger = mock<Logger>();
 	const conversationRun = vi.fn<GoldCaseConversationRunner['run']>();
 	const conversation = { run: conversationRun } as unknown as GoldCaseConversationRunner;
@@ -93,6 +95,7 @@ describe('ModelComparisonRunner', () => {
 			replayStore,
 			executionRepository,
 			goalChecker,
+			threads,
 		));
 
 	const start = async (models = [CANDIDATE]) =>
@@ -121,6 +124,7 @@ describe('ModelComparisonRunner', () => {
 		behavior = async () => {};
 		outcome = () => ({});
 
+		threads.renameOwned.mockResolvedValue(true);
 		planner.plan.mockResolvedValue(plan());
 		comparisons.create.mockResolvedValue({ id: 'cmp-1' } as ComparisonRow);
 		comparisons.update.mockResolvedValue();
@@ -170,6 +174,38 @@ describe('ModelComparisonRunner', () => {
 				...outcome(index),
 			} as GoldCaseConversation;
 		});
+	});
+
+	it('labels the replay session of each run with its model and number', async () => {
+		await start();
+		await finished();
+
+		const labels = threads.renameOwned.mock.calls.map(([, , threadId, title]) => [threadId, title]);
+		expect(labels).toEqual(
+			expect.arrayContaining([
+				['session-0', 'Replay: openai/gpt-4o-mini #1'],
+				['session-1', 'Replay: openai/gpt-4o-mini #2'],
+				['session-2', 'Replay: openai/gpt-4o #1'],
+				['session-3', 'Replay: openai/gpt-4o #2'],
+			]),
+		);
+		expect(threads.renameOwned).toHaveBeenCalledWith(
+			'agent-1',
+			'user-1',
+			'session-0',
+			expect.any(String),
+			{},
+		);
+	});
+
+	it('keeps a run when its session cannot be labelled', async () => {
+		threads.renameOwned.mockRejectedValue(new Error('db down'));
+
+		await start();
+		await finished();
+
+		expect(lastPatch('run-0')).toMatchObject({ status: 'completed' });
+		expect(logger.warn).toHaveBeenCalled();
 	});
 
 	it('returns the id and the skipped cases before the job ends', async () => {

@@ -6,6 +6,7 @@ import { UnexpectedError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import pLimit from 'p-limit';
 
+import { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
 import { ReplayRecording, ReplayStore } from '@/modules/mcp-guard/replay-store';
 
@@ -63,6 +64,7 @@ export class ModelComparisonRunner {
 		private readonly replayStore: ReplayStore,
 		private readonly executionRepository: AgentExecutionRepository,
 		private readonly goalChecker: SessionGoalChecker,
+		private readonly threads: AgentExecutionThreadRepository,
 	) {}
 
 	/** Plans the comparison, stores it, and starts its job. It returns before the job ends. */
@@ -228,6 +230,7 @@ export class ModelComparisonRunner {
 					},
 				},
 			);
+			await this.labelSession(job, row, conversation.sessionId);
 			if (signal.aborted) {
 				await this.runs.update(row.id, {
 					status: 'cancelled',
@@ -264,6 +267,27 @@ export class ModelComparisonRunner {
 			await this.runs.update(row.id, patch);
 		} finally {
 			if (guardRunId) this.replayStore.stop(guardRunId);
+		}
+	}
+
+	/**
+	 * A replay is a real session, so it shows in the Sessions list like a preview chat. The label tells
+	 * it apart. A title that the user sets is kept over a generated one, so this holds in either order.
+	 */
+	private async labelSession(job: Job, row: RunRow, sessionId: string): Promise<void> {
+		try {
+			await this.threads.renameOwned(
+				job.agentId,
+				job.user.id,
+				sessionId,
+				`Replay: ${row.model} #${row.repeatIndex + 1}`,
+				{},
+			);
+		} catch (error) {
+			this.logger.warn('[ModelComparison] The replay session was not labelled', {
+				sessionId,
+				error: getErrorMessage(error),
+			});
 		}
 	}
 
