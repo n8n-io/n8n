@@ -1096,7 +1096,6 @@ describe('ExecutionLimitsService', () => {
 			await assignmentService.assignPolicyToNewProject(project.id);
 
 			expect(await policyIdsOf(project.id)).toEqual([]);
-			// The lock creates the settings row, so no row means no lock.
 			expect(await settingsRow()).toBeNull();
 		});
 

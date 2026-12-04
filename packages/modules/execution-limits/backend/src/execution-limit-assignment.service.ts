@@ -153,7 +153,6 @@ export class ExecutionLimitAssignmentService {
 		return announce;
 	}
 
-	/** Gives a new team project the policy of the `newProjects` scope, if one is set. */
 	async assignPolicyToNewProject(projectId: string): Promise<void> {
 		if ((await this.assignmentRepository.findScopePolicyId('newProjects', {})) === null) return;
 

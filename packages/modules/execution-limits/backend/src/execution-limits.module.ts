@@ -36,7 +36,6 @@ export class ExecutionLimitsModule implements ModuleInterface {
 					ctx,
 				);
 			},
-			// The licence can change while n8n runs, so check it on each call.
 			afterTeamProjectCreated: async (projectId) => {
 				if (!Container.get(LicenseState).isExecutionLimitsLicensed()) return;
 				const { ExecutionLimitAssignmentService } = await import(
