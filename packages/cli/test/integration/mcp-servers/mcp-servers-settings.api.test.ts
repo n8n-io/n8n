@@ -1,15 +1,17 @@
 import { CUSTOM_MCP_SERVERS_FLAG, CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/api-types';
-import { ModuleRegistry } from '@n8n/backend-common';
+import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import {
 	clearMcpServerTables,
 	createMcpServer,
 	findMcpServer,
+	initMcpServersSettings,
 } from '@n8n/backend-module-mcp-servers/testing';
 import { PostHogClient, Publisher } from '@n8n/backend-services';
 import { createTeamProject, mockInstance } from '@n8n/backend-test-utils';
 import { SettingsRepository, type Project, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { v7 as uuidv7 } from 'uuid';
+import type { MockInstance } from 'vitest';
 
 import { createAdmin, createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
@@ -50,12 +52,64 @@ describe('Custom MCP servers admin switch', () => {
 		publisher.publishCommand.mockClear();
 	});
 
+	const ENABLED_KEY = 'mcpServers.enabled';
+
+	async function findSavedValue() {
+		return (await Container.get(SettingsRepository).findByKey(ENABLED_KEY))?.value;
+	}
+
+	let planSpy: MockInstance<LicenseState['isEnterprisePlan']> | undefined;
+
+	async function restartWithPlan(enterprise: boolean) {
+		await Container.get(SettingsRepository).delete({ key: ENABLED_KEY });
+		planSpy = vi.spyOn(Container.get(LicenseState), 'isEnterprisePlan').mockReturnValue(enterprise);
+		const enabled = await initMcpServersSettings();
+		await Container.get(ModuleRegistry).refreshModuleSettings('mcp-servers');
+		return enabled;
+	}
+
+	afterEach(() => {
+		planSpy?.mockRestore();
+		planSpy = undefined;
+	});
+
 	it('defaults to enabled and exposes the setting in module-settings', async () => {
+		expect(await restartWithPlan(false)).toBe(true);
+		expect(await findSavedValue()).toBeUndefined();
+
 		const settingsResponse = await owner.get('/mcp-servers/settings').expect(200);
 		expect(settingsResponse.body.data).toEqual({ enabled: true });
 
 		const moduleSettingsResponse = await owner.get('/module-settings').expect(200);
 		expect(moduleSettingsResponse.body.data['mcp-servers']).toEqual({ enabled: true });
+	});
+
+	describe('at startup with no saved value', () => {
+		it('saves the switch as on for an Enterprise instance with an active server', async () => {
+			await createMcpServer({ projectId: project.id, name: 'Sales tools', slug: 'sales-tools' });
+
+			expect(await restartWithPlan(true)).toBe(true);
+			expect(await findSavedValue()).toBe('true');
+		});
+
+		it('saves nothing and stays off for an Enterprise instance with only a deleted server', async () => {
+			await createMcpServer({
+				projectId: project.id,
+				name: 'Old tools',
+				slug: 'old-tools',
+				deletedAt: new Date(),
+			});
+
+			expect(await restartWithPlan(true)).toBe(false);
+			expect(await findSavedValue()).toBeUndefined();
+		});
+
+		it('saves nothing and stays on for a non-Enterprise instance', async () => {
+			await createMcpServer({ projectId: project.id, name: 'Sales tools', slug: 'sales-tools' });
+
+			expect(await restartWithPlan(false)).toBe(true);
+			expect(await findSavedValue()).toBeUndefined();
+		});
 	});
 
 	it('lets an owner or admin turn the feature off, hides all surfaces, and keeps saved servers', async () => {
