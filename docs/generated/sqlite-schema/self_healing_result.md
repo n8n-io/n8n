@@ -51,7 +51,8 @@ CREATE TABLE "self_healing_result" ("id" varchar(36) PRIMARY KEY NOT NULL, "work
 | IDX_8366669b58b0f63a07cf2bbffc | CREATE INDEX "IDX_8366669b58b0f63a07cf2bbffc" ON "self_healing_result" ("backgroundUserId")  |
 | IDX_9a3fe8a8f872917949d8de1bb4 | CREATE INDEX "IDX_9a3fe8a8f872917949d8de1bb4" ON "self_healing_result" ("workflowId")  |
 | IDX_self_healing_result_configurationId | CREATE INDEX "IDX_self_healing_result_configurationId" ON "self_healing_result" ("configurationId")  |
-| IDX_self_healing_result_executionId | CREATE INDEX "IDX_self_healing_result_executionId" ON "self_healing_result" ("executionId")  |
+| IDX_self_healing_result_executionId | CREATE INDEX "IDX_self_healing_result_executionId" ON "self_healing_result" ("executionId") WHERE "reviewState" = 'open' |
+| IDX_self_healing_result_workflowId | CREATE INDEX "IDX_self_healing_result_workflowId" ON "self_healing_result" ("workflowId") WHERE "reviewState" = 'open' |
 | sqlite_autoindex_self_healing_result_1 | PRIMARY KEY (id) |
 
 ## Relations

@@ -16,6 +16,8 @@ import { Column, Entity, Index, JoinColumn, ManyToOne, type Relation } from '@n8
 import { SelfHealingConfiguration } from './self-healing-configuration.entity';
 
 @Entity('self_healing_result')
+@Index(['executionId'], { where: '"reviewState" = \'open\'' })
+@Index(['workflowId'], { where: '"reviewState" = \'open\'' })
 export class SelfHealingResult extends WithTimestampsAndStringId {
 	@Index()
 	@Column({ type: 'int' })
@@ -62,7 +64,6 @@ export class SelfHealingResult extends WithTimestampsAndStringId {
 	completedAt: Date;
 
 	// Execution references can outlive v1 pruning and can point to the v2 data plane.
-	@Index()
 	@Column({ type: 'varchar', length: 36 })
 	executionId: string;
 
