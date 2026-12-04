@@ -468,6 +468,44 @@ export const Clearable = {
 	},
 } satisfies Story;
 
+export const InsideDialog = {
+	name: 'Inside Dialog',
+	render: () => ({
+		components: { Combobox, N8nButton, N8nDialog, N8nDialogBody, N8nDialogDescription },
+		setup() {
+			const open = ref(false);
+			const value = ref<string | undefined>('In Progress');
+			return { open, value, statusItems };
+		},
+		template: `
+		<div style="${storyContainerStyle}">
+			<N8nButton label="Open dialog" variant="outline" @click="open = true" />
+			<N8nDialog v-model:open="open" header="Edit status" size="small">
+				<N8nDialogBody>
+					<N8nDialogDescription>
+						Clear the selection. This dialog stays open.
+					</N8nDialogDescription>
+					<Combobox
+						v-model="value"
+						:items="statusItems"
+						clearable
+						placeholder="Search status..."
+					/>
+				</N8nDialogBody>
+			</N8nDialog>
+		</div>
+		`,
+	}),
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'A clearable combobox inside a dialog. Click the clear button. The selection clears and the dialog stays open.',
+			},
+		},
+	},
+} satisfies Story;
+
 export const Empty = {
 	name: 'Empty',
 	render: (args) => ({

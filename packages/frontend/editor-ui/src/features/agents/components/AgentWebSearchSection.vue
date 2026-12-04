@@ -21,8 +21,8 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import type { AgentJsonConfig } from '../types';
 import { AGENT_MODEL_PROVIDER_DEFINITIONS, isAgentModelProvider } from '../model-providers';
-import { PROVIDER_CAPABILITIES } from '../provider-capabilities';
-import { parseProvider } from '../utils/model-string';
+import { resolveModelCapabilities } from '../provider-capabilities';
+import { modelToString, parseProvider } from '../utils/model-string';
 import {
 	getNativeWebSearchArgs,
 	getWebSearchMethod,
@@ -60,7 +60,6 @@ onMounted(() => {
 	void aiGateway.fetchConfig();
 	if (aiGateway.isEnabled.value) void aiGateway.fetchWallet();
 });
-const DEFAULT_CAPABILITIES = { webSearch: false } as const;
 const ANTHROPIC_WEB_SEARCH_DEFAULT_MAX_USES = 5;
 const SEARCH_CONTEXT_SIZE_OPTIONS = ['low', 'medium', 'high'] as const;
 type SearchContextSize = (typeof SEARCH_CONTEXT_SIZE_OPTIONS)[number];
@@ -85,7 +84,9 @@ const searchContextSizeSegments = computed<Array<{ label: string; value: SearchC
 	},
 );
 const provider = computed(() => parseProvider(props.config?.model));
-const capabilities = computed(() => PROVIDER_CAPABILITIES[provider.value] ?? DEFAULT_CAPABILITIES);
+const capabilities = computed(() =>
+	resolveModelCapabilities(modelToString(props.config?.model) || provider.value),
+);
 const hasNativeWebSearch = computed(() => Boolean(capabilities.value.webSearch));
 const nativeWebSearchLabel = computed(() =>
 	isAgentModelProvider(provider.value)

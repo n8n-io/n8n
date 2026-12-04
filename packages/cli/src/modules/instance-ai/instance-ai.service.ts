@@ -84,10 +84,11 @@ import {
 	mergeInstanceContextReach,
 	type RunTokenUsage,
 	type RunDebugRecord,
+	type BuilderUsageItem,
 	WorkflowLoopStorage,
 } from '@n8n/instance-ai';
 import { buildResumeData, toConfirmationData } from '@n8n/instance-ai/confirmation-payload';
-import { redactTelemetryText, TELEMETRY_EVENT } from '@n8n/telemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
@@ -118,6 +119,10 @@ import {
 import { InstanceAiBrowserSessionService } from './browser/instance-ai-browser-session.service';
 import { InstanceAiCloudBrowserTaskService } from './browser/instance-ai-cloud-browser-task.service';
 import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
+import {
+	AssistantUsageService,
+	type AssistantUsageScope,
+} from './assistant-usage/assistant-usage.service';
 import { dropRejectedAttachmentsFromHistory } from './drop-rejected-attachments';
 import { EvalThreadCredentialAllowlistService } from './eval/thread-credential-allowlist.service';
 import { DurableEventLog } from './event-bus/durable-event-log';
@@ -503,6 +508,7 @@ export class InstanceAiService {
 		private readonly turnEnvironment: AssistantTurnEnvironmentFactory,
 		private readonly turnInput: AssistantTurnInputBuilder,
 		private readonly agentFactory: AssistantAgentFactory,
+		private readonly usageService: AssistantUsageService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		runProbe.registerActiveRunCountProvider(() => this.runState.activeRunCount());
@@ -590,7 +596,7 @@ export class InstanceAiService {
 			eventBus: this.eventBus,
 			backgroundTaskManager: this.backgroundTasks,
 			cloudBrowserService: this.cloudBrowserService,
-			creditService: this.creditService,
+			creditService: this.cloudBrowserCredits(),
 			tracing: this.tracing,
 			resolveTracingProxyConfig: async (user) =>
 				(await this.createProxyRunConfig(user)).tracingProxyConfig,
@@ -2076,6 +2082,60 @@ export class InstanceAiService {
 		);
 	}
 
+	/** Records a message that the user sent: a new run, or a correction to a running task. */
+	recordMessage(userId: string, threadId: string): void {
+		this.recordUsage(userId, threadId, async (scope) => {
+			await this.usageService.recordAction(scope, { type: 'message-sent' });
+		});
+	}
+
+	/**
+	 * Records Assistant usage in the background. The record names the working
+	 * project of the thread. A failure is logged, and never affects the run.
+	 */
+	private recordUsage(
+		userId: string,
+		threadId: string,
+		record: (scope: AssistantUsageScope) => Promise<void>,
+	): void {
+		void (async () => {
+			try {
+				const projectId = (await this.agentMemory.getThreadProjectId(threadId)) ?? null;
+				await record({ userId, threadId, projectId });
+			} catch (error) {
+				this.logger.warn('Failed to record Assistant usage', {
+					threadId,
+					error: getErrorMessage(error),
+				});
+			}
+		})();
+	}
+
+	/** Records the tokens of model calls as Assistant usage, at the points that claim their credits. */
+	private recordTokens(userId: string, threadId: string, usage: BuilderUsageItem[]): void {
+		if (usage.length === 0) return;
+		this.recordUsage(userId, threadId, async (scope) => {
+			await this.usageService.recordTokens(scope, usage);
+		});
+	}
+
+	/** Claims the credits of a cloud browser task, and records its tokens as Assistant usage. */
+	private cloudBrowserCredits(): Pick<InstanceAiCreditService, 'claimRunUsage'> {
+		return {
+			claimRunUsage: async (user, threadId, dedupeId, usage, status, source) => {
+				this.recordTokens(user.id, threadId, usage);
+				return await this.creditService.claimRunUsage(
+					user,
+					threadId,
+					dedupeId,
+					usage,
+					status,
+					source,
+				);
+			},
+		};
+	}
+
 	/** Binds the state of this runtime to one run, for the shared turn setup. */
 	private createTurnRuntime(user: User, threadId: string, runId: string): AssistantTurnRuntime {
 		return {
@@ -2118,6 +2178,15 @@ export class InstanceAiService {
 						error: getErrorMessage(error),
 					});
 				}
+				this.recordUsage(user.id, threadId, async (scope) => {
+					await this.usageService.recordArtifact(scope, artifact);
+				});
+			},
+			recordModelUsage: (usage) => this.recordTokens(user.id, threadId, usage),
+			recordAutoApproval: (approval) => {
+				this.recordUsage(user.id, threadId, async (scope) => {
+					await this.usageService.recordAutoApproval(scope, approval);
+				});
 			},
 			recordWorkflowCodeSnapshot: this.isRunDebugEnabled()
 				? (snapshot) => {
@@ -2508,13 +2577,10 @@ export class InstanceAiService {
 
 	/**
 	 * Splits a message's attachments into the resource references that feed the
-	 * context block. The canvas node-context and Assistant mentions flags both
-	 * accept `nodes` attachments. Workflow, agent, element and gateway-action
-	 * references always pass.
+	 * context block.
 	 */
 	private resolveContextAttachments(
 		attachments: InstanceAiAttachment[] | undefined,
-		nodeContextEnabled: boolean,
 	): InstanceAiResourceAttachment[] {
 		const attachmentsOrEmpty = attachments ?? [];
 
@@ -2542,7 +2608,7 @@ export class InstanceAiService {
 		return [
 			...workflowAttachments,
 			...agentAttachments,
-			...(nodeContextEnabled ? nodeAttachments : []),
+			...nodeAttachments,
 			...elementAttachments,
 			...gatewayActionAttachments,
 		];
@@ -2597,10 +2663,7 @@ export class InstanceAiService {
 		// The post-run checks in `finally` read this flag, also when the run fails
 		// before the turn environment writes it.
 		this.runState.setSetupPanelEnabled(threadId, experimentGates.setupPanelEnabled);
-		const contextAttachments = this.resolveContextAttachments(
-			attachments,
-			experimentGates.nodeContextEnabled,
-		);
+		const contextAttachments = this.resolveContextAttachments(attachments);
 
 		const signal = abortController.signal;
 		let tracing: InstanceAiTraceContext | undefined;
@@ -2730,6 +2793,9 @@ export class InstanceAiService {
 				undefined,
 				experimentGates,
 			);
+			// Recorded after the environment checks the thread, so a refused run counts nothing.
+			// An internal follow-up run has a resume reason, and no message of the user.
+			if (!resumeReason) this.recordMessage(user.id, threadId);
 			const {
 				context,
 				modelId: resolvedModelId,
@@ -3009,6 +3075,7 @@ export class InstanceAiService {
 						result.usage?.usage ?? [],
 						'suspended',
 					);
+					this.recordTokens(user.id, threadId, result.usage?.usage ?? []);
 				}
 
 				// Track intermediate message (text streamed before suspension)
@@ -3017,7 +3084,7 @@ export class InstanceAiService {
 					this.telemetry.track('Builder sent message', {
 						thread_id: threadId,
 						...(promptVersion ? { prompt_version: promptVersion } : {}),
-						message: redactTelemetryText(intermediateText),
+						...this.settingsService.telemetryContent('message', intermediateText),
 						is_intermediate: true,
 					});
 				}
@@ -3192,12 +3259,13 @@ export class InstanceAiService {
 				result.usage?.usage ?? [],
 				result.status,
 			);
+			this.recordTokens(user.id, threadId, result.usage?.usage ?? []);
 
 			if (result.status === 'completed') {
 				this.telemetry.track('Builder sent message', {
 					thread_id: threadId,
 					...(promptVersion ? { prompt_version: promptVersion } : {}),
-					message: redactTelemetryText(outputText),
+					...this.settingsService.telemetryContent('message', outputText),
 				});
 				this.telemetry.track('Builder satisfied user intent', {
 					thread_id: threadId,
@@ -3484,6 +3552,7 @@ export class InstanceAiService {
 				eventBus: this.eventBus,
 				checkpointStore: this.checkpointStore,
 				onMemoryTaskEvent: this.memoryTaskObserverFor(threadId, tracing),
+				recordModelUsage: (usage) => this.recordTokens(user.id, threadId, usage),
 				turnState: {
 					getObserverThresholdTokens: () => this.runState.getObserverThresholdTokens(threadId),
 				},
@@ -3755,6 +3824,14 @@ export class InstanceAiService {
 		const resumeExecutionToken = Symbol('instance-ai-resume-execution');
 		if (!this.runState.activateSuspendedRun(threadId, resumeExecutionToken)) {
 			return { ok: true, runId };
+		}
+		if (toolName) {
+			this.recordUsage(activeUser.id, threadId, async (scope) => {
+				await this.usageService.recordAction(scope, {
+					type: 'card-answered',
+					data: { toolName, approved: data.approved },
+				});
+			});
 		}
 
 		// The in-memory `suspendedRuns` map carries no resolver callback, so
@@ -4100,6 +4177,7 @@ export class InstanceAiService {
 						result.usage?.usage ?? [],
 						'suspended',
 					);
+					this.recordTokens(opts.user.id, opts.threadId, result.usage?.usage ?? []);
 				}
 
 				// Track intermediate message (text streamed before suspension)
@@ -4108,7 +4186,7 @@ export class InstanceAiService {
 					this.telemetry.track('Builder sent message', {
 						thread_id: opts.threadId,
 						...(promptVersion ? { prompt_version: promptVersion } : {}),
-						message: redactTelemetryText(intermediateText),
+						...this.settingsService.telemetryContent('message', intermediateText),
 						is_intermediate: true,
 					});
 				}
@@ -4294,6 +4372,7 @@ export class InstanceAiService {
 				result.usage?.usage ?? [],
 				result.status,
 			);
+			this.recordTokens(opts.user.id, opts.threadId, result.usage?.usage ?? []);
 
 			if (result.status === 'completed') {
 				completedSetupWorkflowId = this.getWorkflowSetupSuspensionWorkflowId(
@@ -4303,7 +4382,7 @@ export class InstanceAiService {
 				this.telemetry.track('Builder sent message', {
 					thread_id: opts.threadId,
 					...(promptVersion ? { prompt_version: promptVersion } : {}),
-					message: redactTelemetryText(outputText),
+					...this.settingsService.telemetryContent('message', outputText),
 				});
 				this.telemetry.track('Builder satisfied user intent', {
 					thread_id: opts.threadId,
@@ -4832,7 +4911,10 @@ export class InstanceAiService {
 				run_id: runId,
 				...(metadata?.promptVersion ? { prompt_version: metadata.promptVersion } : {}),
 				...this.telemetryModelId(metadata?.modelId),
-				error_message: redactTelemetryText(metadata?.errorMessage ?? reason ?? 'unknown'),
+				...this.settingsService.telemetryContent(
+					'error_message',
+					metadata?.errorMessage ?? reason ?? 'unknown',
+				),
 				...(metadata?.errorSource ? { error_source: metadata.errorSource } : {}),
 				...(userId ? { user_id: userId } : {}),
 			});

@@ -752,6 +752,7 @@ export class InstanceAiController {
 		this.requireInstanceAiEnabled();
 		await this.assertThreadAccess(req.user.id, threadId);
 		await this.instanceAiService.routeCorrectionToTask(threadId, taskId, payload.message);
+		this.instanceAiService.recordMessage(req.user.id, threadId);
 		return { ok: true };
 	}
 
