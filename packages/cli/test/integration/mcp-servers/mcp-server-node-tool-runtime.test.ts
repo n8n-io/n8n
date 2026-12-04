@@ -321,7 +321,12 @@ describe('Custom MCP server runtime with a node tool', () => {
 		expect(result.isError).toBe(true);
 		expect(emit).toHaveBeenCalledWith(
 			'mcp-server-tool-called',
-			expect.objectContaining({ serverId, toolKind: 'node', status: 'error' }),
+			expect.objectContaining({
+				serverId,
+				toolKind: 'node',
+				status: 'unfinished',
+				errorReason: 'still_running',
+			}),
 		);
 		expect(await findMcpServerToolCalls(serverId)).toEqual([
 			expect.objectContaining({

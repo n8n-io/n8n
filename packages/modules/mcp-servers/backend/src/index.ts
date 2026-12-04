@@ -7,7 +7,11 @@ export {
 	type McpServerToolCandidatePage,
 	type McpServerToolCandidateQuery,
 } from './services/mcp-server-tools.service';
-export type { McpServerActor, McpServerEventMap } from './utils/mcp-server-events';
+export type {
+	McpServerActor,
+	McpServerEventMap,
+	McpServerOAuthMetricsEventMap,
+} from './utils/mcp-server-events';
 export { McpServerAdapters } from './ports/mcp-server-adapters';
 export {
 	WorkflowToolPort,

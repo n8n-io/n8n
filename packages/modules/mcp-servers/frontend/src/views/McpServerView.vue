@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { InstanceAiPrefillPayload, McpServerResponse } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nActionToggle,
@@ -21,6 +22,7 @@ import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref, useId, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -69,6 +71,7 @@ const i18n = useI18n();
 const route = useRoute();
 const router = useRouter();
 const rootStore = useRootStore();
+const telemetry = useTelemetry();
 const toast = useToast();
 const { serverUrl, copyServerUrl, copyShareLink } = useMcpServerUrl();
 const latestFetch = useLatestFetch();
@@ -256,12 +259,24 @@ watch(
 
 async function openAssistant(prefill?: InstanceAiPrefillPayload) {
 	if (!server.value) return;
+	telemetry.track(
+		TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_OPENED_ASSISTANT_ON_CUSTOM_MCP_SERVER_PAGE,
+		{ server_id: server.value.id },
+	);
 	await assistant.openServer({
 		serverId: server.value.id,
 		projectId: server.value.projectId,
 		serverName: server.value.name,
 		...(prefill ? { prefill } : {}),
 	});
+}
+
+function onCopyServerUrl() {
+	if (!server.value) return;
+	telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_COPIED_CUSTOM_MCP_SERVER_URL, {
+		server_id: server.value.id,
+	});
+	void copyServerUrl(server.value);
 }
 
 async function onBuildWithAssistant() {
@@ -315,7 +330,7 @@ function onMenu(action: MenuAction) {
 	if (action === 'copy-share-link' && server.value && canShare.value) {
 		void copyShareLink(server.value);
 	}
-	if (action === 'copy-url' && server.value) void copyServerUrl(server.value);
+	if (action === 'copy-url' && server.value) onCopyServerUrl();
 	if (action === 'delete') deleteOpen.value = true;
 }
 
@@ -458,7 +473,7 @@ defineExpose({ refresh });
 											:label="i18n.baseText('mcpServers.actions.copyUrlShort')"
 											data-test-id="mcp-server-copy-url"
 											data-attr="mcp-server-copy-url"
-											@click="copyServerUrl(server)"
+											@click="onCopyServerUrl"
 										/>
 									</N8nTooltip>
 								</div>

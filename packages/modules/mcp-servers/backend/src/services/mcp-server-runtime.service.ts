@@ -2,6 +2,8 @@ import {
 	MCP_SERVER_SKILL_TOOL_NAMES,
 	type CustomMcpWorkflowTriggerKind,
 	type McpServerToolCallStatus,
+	type McpServerToolErrorReason,
+	type McpServerToolRefusalReason,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
@@ -154,11 +156,62 @@ const UNKNOWN_CLIENT_NAME = 'Unknown client';
 
 export type McpServerCaller = { userId: string; clientId?: string };
 
+export type ParsedInitializeParams = {
+	protocolVersion: string;
+	clientName?: string;
+	clientVersion?: string;
+	capabilities: string[];
+	extensions: string[];
+};
+
+/**
+ * Extracts protocol version, client identity, top-level capability keys, and extension IDs from an
+ * MCP `initialize` JSON-RPC request (single object or batch). Never reads capability values.
+ */
+export function parseInitializeParams(body: unknown): ParsedInitializeParams | null {
+	const items = Array.isArray(body) ? body : [body];
+	const initRequest = items.find((item) => isRecord(item) && item.method === 'initialize');
+	if (!isRecord(initRequest)) return null;
+
+	const params = isRecord(initRequest.params) ? initRequest.params : {};
+	const protocolVersion =
+		typeof params.protocolVersion === 'string' && params.protocolVersion.trim() !== ''
+			? params.protocolVersion.trim()
+			: 'unknown';
+
+	const clientInfo = isRecord(params.clientInfo) ? params.clientInfo : undefined;
+	const clientName =
+		typeof clientInfo?.name === 'string' && clientInfo.name.trim() !== ''
+			? clientInfo.name.trim()
+			: undefined;
+	const clientVersion =
+		typeof clientInfo?.version === 'string' && clientInfo.version.trim() !== ''
+			? clientInfo.version.trim()
+			: undefined;
+
+	const rawCapabilities = isRecord(params.capabilities) ? params.capabilities : undefined;
+	const capabilities = rawCapabilities ? Object.keys(rawCapabilities).sort() : [];
+	const extensions =
+		rawCapabilities && isRecord(rawCapabilities.extensions)
+			? Object.keys(rawCapabilities.extensions).sort()
+			: [];
+
+	return {
+		protocolVersion,
+		...(clientName !== undefined && { clientName }),
+		...(clientVersion !== undefined && { clientVersion }),
+		capabilities,
+		extensions,
+	};
+}
+
 type CallOutcome = {
 	result: CallToolResult;
 	status: McpServerToolCallStatus;
 	executionId?: string;
 	errorMessage?: string;
+	errorReason?: McpServerToolErrorReason;
+	refusalReason?: McpServerToolRefusalReason;
 	/** The trigger of the workflow run, for telemetry. */
 	workflowTrigger?: CustomMcpWorkflowTriggerKind;
 };
@@ -249,6 +302,22 @@ export class McpServerRuntimeService {
 
 	callerOf(context: SecurityContext): McpServerCaller {
 		return { userId: context.subject.id, clientId: context.clientId };
+	}
+
+	/** Tracks an authorized MCP `initialize` request. A failed lookup never fails the request. */
+	async trackInitialize(server: McpServer, caller: McpServerCaller, body: unknown): Promise<void> {
+		const parsed = parseInitializeParams(body);
+		if (!parsed) return;
+		const clientName = parsed.clientName ?? (await this.clientName(caller));
+		this.events.emit('mcp-server-client-initialized', {
+			serverId: server.id,
+			userId: caller.userId,
+			clientName,
+			...(parsed.clientVersion !== undefined && { clientVersion: parsed.clientVersion }),
+			protocolVersion: parsed.protocolVersion,
+			capabilities: parsed.capabilities,
+			extensions: parsed.extensions,
+		});
 	}
 
 	/** A new MCP server object for one request, as the instance MCP does. */
@@ -475,6 +544,7 @@ export class McpServerRuntimeService {
 				durationMs: Math.max(0, Date.now() - startedAt.getTime()),
 				executionId: null,
 				errorMessage: UNEXPECTED_FAILURE_MESSAGE,
+				errorReason: 'unexpected',
 			});
 			throw error;
 		}
@@ -486,6 +556,7 @@ export class McpServerRuntimeService {
 						durationMs: Math.max(0, Date.now() - startedAt.getTime()),
 						executionId: null,
 						errorMessage: outcome.invalidInput,
+						errorReason: 'invalid_input' as const,
 					}
 				: {
 						status: outcome.status,
@@ -493,7 +564,10 @@ export class McpServerRuntimeService {
 						durationMs: Math.max(0, Date.now() - startedAt.getTime()),
 						executionId: outcome.executionId ?? null,
 						errorMessage: outcome.errorMessage ?? null,
+						errorReason: outcome.errorReason,
+						refusalReason: outcome.refusalReason,
 						workflowTrigger: outcome.workflowTrigger,
+						resultBytes: Buffer.byteLength(JSON.stringify(outcome.result), 'utf8'),
 					};
 		await this.recordAndTrackCall(server, tool, caller, details);
 		return outcome;
@@ -511,18 +585,20 @@ export class McpServerRuntimeService {
 				status: 'error',
 				result: errorResult(REFUSAL_MESSAGES.not_found),
 				errorMessage: REFUSAL_MESSAGES.not_found,
+				errorReason: 'not_found',
 			};
 		}
 		switch (tool.kind) {
 			case 'workflow':
 				return await this.runWorkflowTool(server, tool, tool.targetId, input);
 			case 'agent':
-				return await this.runAgentTool(server, tool.targetId, input, caller);
+				return await this.runAgentTool(server, tool, tool.targetId, input, caller);
 			default:
 				return {
 					status: 'error',
 					result: errorResult(REFUSAL_MESSAGES.not_found),
 					errorMessage: REFUSAL_MESSAGES.not_found,
+					errorReason: 'not_found',
 				};
 		}
 	}
@@ -538,6 +614,8 @@ export class McpServerRuntimeService {
 				status: 'error',
 				result: errorResult(NODE_REFUSAL_MESSAGES.node_unavailable),
 				errorMessage: NODE_REFUSAL_MESSAGES.node_unavailable,
+				errorReason: 'refused',
+				refusalReason: 'node_unavailable',
 			};
 		}
 		const run = await this.inRunSlot(
@@ -552,13 +630,20 @@ export class McpServerRuntimeService {
 				status: 'error',
 				result: errorResult(SERVER_BUSY_MESSAGE),
 				errorMessage: SERVER_BUSY_MESSAGE,
+				errorReason: 'busy',
 			};
 		}
 
 		switch (run.status) {
 			case 'refused': {
 				const message = NODE_REFUSAL_MESSAGES[run.reason];
-				return { status: 'error', result: errorResult(message), errorMessage: message };
+				return {
+					status: 'error',
+					result: errorResult(message),
+					errorMessage: message,
+					errorReason: 'refused',
+					refusalReason: run.reason,
+				};
 			}
 			case 'invalid_input':
 				return { invalidInput: run.message };
@@ -572,18 +657,21 @@ export class McpServerRuntimeService {
 					status: 'error',
 					result: errorResult(run.message),
 					errorMessage: run.message,
+					errorReason: 'run_error',
 				};
 			case 'running':
 				return {
 					status: 'unfinished',
 					result: errorResult(NODE_RUNNING_MESSAGE),
 					errorMessage: NODE_RUNNING_MESSAGE,
+					errorReason: 'still_running',
 				};
 		}
 	}
 
 	private async runAgentTool(
 		server: McpServer,
+		tool: McpServerTool,
 		agentId: string,
 		input: unknown,
 		caller: McpServerCaller,
@@ -603,7 +691,18 @@ export class McpServerRuntimeService {
 					agentId,
 					{ message, sessionId: requestedSessionId },
 					{ serverId: server.id, userId: caller.userId },
-					{ waitMs: RUN_WAIT_MS, maxRunMs: AGENT_MAX_RUN_MS },
+					{
+						waitMs: RUN_WAIT_MS,
+						maxRunMs: AGENT_MAX_RUN_MS,
+						onHardStop: (durationMs) => {
+							this.events.emit('mcp-server-agent-run-stopped', {
+								serverId: server.id,
+								userId: caller.userId,
+								toolId: tool.id,
+								durationMs,
+							});
+						},
+					},
 				),
 		);
 		if (!run) {
@@ -611,13 +710,20 @@ export class McpServerRuntimeService {
 				status: 'error',
 				result: errorResult(SERVER_BUSY_MESSAGE),
 				errorMessage: SERVER_BUSY_MESSAGE,
+				errorReason: 'busy',
 			};
 		}
 
 		switch (run.status) {
 			case 'refused': {
 				const message = AGENT_REFUSAL_MESSAGES[run.reason];
-				return { status: 'error', result: errorResult(message), errorMessage: message };
+				return {
+					status: 'error',
+					result: errorResult(message),
+					errorMessage: message,
+					errorReason: 'refused',
+					refusalReason: run.reason,
+				};
 			}
 			case 'success': {
 				const answer = {
@@ -633,11 +739,21 @@ export class McpServerRuntimeService {
 			}
 			case 'error': {
 				const message = run.message ?? AGENT_FAILURE_MESSAGE;
-				return { status: 'error', result: errorResult(message), errorMessage: message };
+				return {
+					status: 'error',
+					result: errorResult(message),
+					errorMessage: message,
+					errorReason: 'run_error',
+				};
 			}
 			case 'running': {
 				const message = agentRunningMessage(run.sessionId);
-				return { status: 'unfinished', result: errorResult(message), errorMessage: message };
+				return {
+					status: 'unfinished',
+					result: errorResult(message),
+					errorMessage: message,
+					errorReason: 'still_running',
+				};
 			}
 		}
 	}
@@ -654,6 +770,8 @@ export class McpServerRuntimeService {
 				status: 'error',
 				result: errorResult(prepared.error),
 				errorMessage: prepared.error,
+				errorReason: prepared.errorReason,
+				...(prepared.refusalReason && { refusalReason: prepared.refusalReason }),
 			};
 		}
 
@@ -669,6 +787,7 @@ export class McpServerRuntimeService {
 				status: 'error',
 				result: errorResult(SERVER_BUSY_MESSAGE),
 				errorMessage: SERVER_BUSY_MESSAGE,
+				errorReason: 'busy',
 			};
 		}
 
@@ -679,7 +798,13 @@ export class McpServerRuntimeService {
 		switch (run.status) {
 			case 'refused': {
 				const message = REFUSAL_MESSAGES[run.reason];
-				return { status: 'error', result: errorResult(message), errorMessage: message };
+				return {
+					status: 'error',
+					result: errorResult(message),
+					errorMessage: message,
+					errorReason: 'refused',
+					refusalReason: run.reason,
+				};
 			}
 			case 'invalid_input':
 				return { invalidInput: run.message };
@@ -688,6 +813,7 @@ export class McpServerRuntimeService {
 					status: 'error',
 					result: errorResult(SERVER_BUSY_MESSAGE),
 					errorMessage: SERVER_BUSY_MESSAGE,
+					errorReason: 'busy',
 				};
 			case 'success':
 				return {
@@ -707,17 +833,20 @@ export class McpServerRuntimeService {
 					executionId: run.executionId,
 					...workflowTrigger,
 					errorMessage: message,
+					errorReason: 'run_error',
 					result: errorResult(message),
 				};
 			}
 			default: {
 				const message = RUN_STATUS_MESSAGES[run.status];
+				const isUnfinished = run.status === 'running' || run.status === 'waiting';
 				return {
 					// A running or waiting execution can still succeed: "View execution" shows the end.
-					status: run.status === 'running' || run.status === 'waiting' ? 'unfinished' : 'error',
+					status: isUnfinished ? 'unfinished' : 'error',
 					executionId: run.executionId,
 					...workflowTrigger,
 					errorMessage: message,
+					errorReason: isUnfinished ? 'still_running' : 'run_error',
 					result: errorResult(message),
 				};
 			}
@@ -753,7 +882,15 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		workflowId: string,
 		input: unknown,
-	): Promise<{ ok: true; input: unknown } | { ok: false; error: string }> {
+	): Promise<
+		| { ok: true; input: unknown }
+		| {
+				ok: false;
+				error: string;
+				errorReason: 'invalid_input' | 'refused';
+				refusalReason?: 'invalid_fixed_value';
+		  }
+	> {
 		const settings = readInputSettings(tool.toolData);
 		const needsDescribe = [...settings.values()].some(
 			(setting) => setting.mode === 'fixed' || setting.required,
@@ -764,11 +901,18 @@ export class McpServerRuntimeService {
 		if (!described.callable) return { ok: true, input };
 		const invalidFixed = invalidFixedInputs(described.inputSchema, settings);
 		if (invalidFixed.length > 0) {
-			return { ok: false, error: invalidFixedInputsMessage(invalidFixed) };
+			return {
+				ok: false,
+				error: invalidFixedInputsMessage(invalidFixed),
+				errorReason: 'refused',
+				refusalReason: 'invalid_fixed_value',
+			};
 		}
 		const declaredNames = inputNamesOf(described.inputSchema);
 		const missing = missingRequiredInputs(input, settings, declaredNames);
-		if (missing.length > 0) return { ok: false, error: missingInputsMessage(missing) };
+		if (missing.length > 0) {
+			return { ok: false, error: missingInputsMessage(missing), errorReason: 'invalid_input' };
+		}
 		return { ok: true, input: applyFixedInputs(input, settings, declaredNames) };
 	}
 
@@ -782,7 +926,10 @@ export class McpServerRuntimeService {
 			durationMs: number;
 			executionId: string | null;
 			errorMessage: string | null;
+			errorReason?: McpServerToolErrorReason;
+			refusalReason?: McpServerToolRefusalReason;
 			workflowTrigger?: CustomMcpWorkflowTriggerKind;
+			resultBytes?: number;
 		},
 	): Promise<void> {
 		// The client name only labels the log and event. A failed lookup must not fail the call.
@@ -818,12 +965,16 @@ export class McpServerRuntimeService {
 		this.events.emit('mcp-server-tool-called', {
 			serverId: server.id,
 			userId: caller.userId,
+			toolId: tool.id,
 			clientName: registered ?? 'unknown',
+			isCreator: typeof server.createdById === 'string' && server.createdById === caller.userId,
 			toolKind: tool.kind,
-			// The event keeps two values: a call that returned without a result did not succeed.
 			...(details.workflowTrigger && { workflowTrigger: details.workflowTrigger }),
-			status: details.status === 'success' ? 'success' : 'error',
+			status: details.status,
+			...(details.errorReason && { errorReason: details.errorReason }),
+			...(details.refusalReason && { refusalReason: details.refusalReason }),
 			durationMs: details.durationMs,
+			...(details.resultBytes !== undefined && { resultBytes: details.resultBytes }),
 		});
 	}
 }

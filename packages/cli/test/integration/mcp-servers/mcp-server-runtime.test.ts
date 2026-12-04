@@ -1350,7 +1350,10 @@ describe('Custom MCP server connections', () => {
 		]);
 		const connected = emit.mock.calls.filter(([name]) => name === 'mcp-server-connected');
 		expect(connected).toEqual([
-			['mcp-server-connected', { serverId, userId: member.id, clientName: 'Claude Code' }],
+			[
+				'mcp-server-connected',
+				{ serverId, userId: member.id, clientName: 'Claude Code', isCreator: false },
+			],
 		]);
 	});
 

@@ -1673,6 +1673,7 @@ describe('OAuthServerService', () => {
 				'old-refresh-token',
 				'client-123',
 				'https://n8n.example.com/mcp-server/http',
+				expect.any(Function),
 			);
 			expect(result).toEqual(newTokens);
 		});
@@ -1703,6 +1704,7 @@ describe('OAuthServerService', () => {
 				'old-refresh-token',
 				'client-123',
 				undefined,
+				expect.any(Function),
 			);
 		});
 
@@ -1761,7 +1763,75 @@ describe('OAuthServerService', () => {
 				'old-refresh-token',
 				'client-123',
 				'https://n8n.example.com/mcp-server/http', // slash stripped
+				expect.any(Function),
 			);
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'mcp-server-oauth-step',
+				expect.anything(),
+			);
+		});
+
+		it('should emit mcp-server-oauth-step for custom MCP server refreshes (even when resource is omitted)', async () => {
+			urlServiceMock.getInstanceBaseUrl.mockReturnValue('https://n8n.example.com');
+			const client = {
+				client_id: 'client-123',
+				client_name: 'Test Client',
+				redirect_uris: ['https://example.com/callback'],
+				grant_types: ['refresh_token'],
+				token_endpoint_auth_method: 'none',
+				response_types: ['code'],
+				scope: 'read',
+				logo_uri: undefined,
+				tos_uri: undefined,
+			};
+
+			tokenService.validateAndRotateRefreshToken.mockImplementation(
+				async (_token, _clientId, _resource, onResourceResolved) => {
+					onResourceResolved?.('https://n8n.example.com/mcp-servers/sales-tools');
+					return {
+						access_token: 'new-access-token',
+						token_type: 'Bearer',
+						expires_in: 3600,
+						refresh_token: 'new-refresh-token',
+					};
+				},
+			);
+
+			await service.exchangeRefreshToken(client, 'old-refresh-token');
+
+			expect(eventService.emit).toHaveBeenCalledWith('mcp-server-oauth-step', {
+				step: 'refresh',
+				outcome: 'ok',
+			});
+		});
+
+		it('should emit mcp-server-oauth-step failure for custom MCP server refresh errors', async () => {
+			urlServiceMock.getInstanceBaseUrl.mockReturnValue('https://n8n.example.com');
+			const client = {
+				client_id: 'client-123',
+				client_name: 'Test Client',
+				redirect_uris: ['https://example.com/callback'],
+				grant_types: ['refresh_token'],
+				token_endpoint_auth_method: 'none',
+				response_types: ['code'],
+				scope: 'read',
+				logo_uri: undefined,
+				tos_uri: undefined,
+			};
+
+			await expect(
+				service.exchangeRefreshToken(
+					client,
+					'old-refresh-token',
+					undefined,
+					new URL('https://n8n.example.com/mcp-servers/deleted-server'),
+				),
+			).rejects.toThrow(InvalidTargetError);
+
+			expect(eventService.emit).toHaveBeenCalledWith('mcp-server-oauth-step', {
+				step: 'refresh',
+				outcome: 'invalid_target',
+			});
 		});
 	});
 

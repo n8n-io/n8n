@@ -138,7 +138,9 @@ describe('McpServerToolsService.addAgentTool', () => {
 		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-added', {
 			...ACTOR,
 			serverId: SERVER_ID,
+			toolId: expect.any(String),
 			toolKind: 'agent',
+			draftSource: 'defaults',
 		});
 	});
 

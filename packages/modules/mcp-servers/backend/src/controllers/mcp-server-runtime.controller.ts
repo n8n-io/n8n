@@ -1,3 +1,4 @@
+import type { McpServerRequestOutcome } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
@@ -19,6 +20,10 @@ import {
 	MCP_SERVERS_PATH,
 	McpServerProtectedResource,
 } from '../services/mcp-server-protected-resource.service';
+import {
+	McpServerRequestMetricsService,
+	normalizeMcpMethod,
+} from '../services/mcp-server-request-metrics.service';
 import type { McpServerCaller } from '../services/mcp-server-runtime.service';
 import { McpServerRuntimeService } from '../services/mcp-server-runtime.service';
 
@@ -43,21 +48,36 @@ export class McpServerRuntimeController {
 		private readonly resources: McpServerProtectedResource,
 		private readonly runtime: McpServerRuntimeService,
 		private readonly connections: McpServerConnectionRecorder,
+		private readonly metrics: McpServerRequestMetricsService,
 		private readonly logger: Logger,
 	) {}
 
 	@Post('/:slug', routeOptions)
 	async handle(req: RuntimeRequest, res: Response) {
+		const startedAt = Date.now();
+		const method = normalizeMcpMethod(req.body);
+		const recordMetric = (outcome: McpServerRequestOutcome, serverId?: string) => {
+			this.metrics.recordRequest({
+				method,
+				outcome,
+				durationMs: Math.max(0, Date.now() - startedAt),
+				serverId,
+			});
+		};
+
 		this.setCorsHeaders(res);
-		const server = await this.resources.findServer(req.params.slug);
-		if (!server) {
+		const lookup = await this.resources.lookupServer(req.params.slug);
+		if (lookup.status !== 'found') {
+			recordMetric(lookup.status === 'disabled' ? 'disabled' : 'not_found');
 			res.status(404).end();
 			return;
 		}
+		const { server } = lookup;
 
 		const admitted = await this.runtime.admit(server, req);
 		if (!admitted.ok) {
 			const status = admitted.reason === 'insufficient_scope' ? 403 : 401;
+			recordMetric(status === 403 ? 'forbidden_blocked' : 'unauthorized', server.id);
 			res.set('WWW-Authenticate', await this.runtime.challenge(admitted));
 			res.status(status).end();
 			return;
@@ -78,8 +98,23 @@ export class McpServerRuntimeController {
 				{ legacy: 'stateless', onerror: (error) => this.logError(error) },
 			);
 			await toNodeHandler(handler)(req, res, req.body);
+			const outcome: McpServerRequestOutcome =
+				res.statusCode >= 400
+					? res.statusCode === 401
+						? 'unauthorized'
+						: res.statusCode === 403
+							? 'forbidden_blocked'
+							: res.statusCode === 404
+								? 'not_found'
+								: 'error'
+					: 'ok';
+			recordMetric(outcome, server.id);
+			if (outcome === 'ok') {
+				await this.trackInitialize(server, caller, req.body);
+			}
 		} catch (error) {
 			this.logError(error);
+			recordMetric('error', server.id);
 			if (!res.headersSent) {
 				res.status(500).json({
 					jsonrpc: '2.0',
@@ -116,6 +151,16 @@ export class McpServerRuntimeController {
 			await this.connections.recordUse(server, caller.userId, caller.clientId);
 		} catch (error) {
 			this.logger.warn('Could not record the use of a custom MCP server', {
+				error: ensureError(error).message,
+			});
+		}
+	}
+
+	private async trackInitialize(server: McpServer, caller: McpServerCaller, body: unknown) {
+		try {
+			await this.runtime.trackInitialize(server, caller, body);
+		} catch (error) {
+			this.logger.warn('Could not record initialize telemetry for a custom MCP server', {
 				error: ensureError(error).message,
 			});
 		}

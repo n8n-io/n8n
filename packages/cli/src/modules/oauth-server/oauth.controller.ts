@@ -19,7 +19,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import type { Response, Request, RequestHandler, Router } from 'express';
 import { z } from 'zod/v4';
 
-import { UrlService } from '@n8n/backend-services';
+import { EventService, UrlService } from '@n8n/backend-services';
 import { type ProtectedResource, ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 
 import { OAuthServerLocalAuthorizationServer } from './oauth-local-authorization-server';
@@ -33,6 +33,31 @@ const globalConfig = Container.get(GlobalConfig);
 const oauthServerConfig = Container.get(OAuthServerConfig);
 const logger = Container.get(Logger);
 const urlService = Container.get(UrlService);
+const eventService = Container.get(EventService);
+
+/**
+ * Counts DCR outcomes targeting custom MCP server resources (when the client sends a custom
+ * MCP server `resource` indicator). Leaves shared/instance-MCP registrations uncounted.
+ */
+const trackCustomMcpRegister: RequestHandler = (req, res, next) => {
+	const rawResource =
+		isRecord(req.body) && typeof req.body.resource === 'string' ? req.body.resource : undefined;
+	const baseUrl = urlService.getInstanceBaseUrl()?.replace(/\/+$/, '');
+	if (!baseUrl || !rawResource?.startsWith(`${baseUrl}/mcp-servers/`)) {
+		next();
+		return;
+	}
+	res.on('finish', () => {
+		const outcome =
+			res.statusCode >= 200 && res.statusCode < 300
+				? 'ok'
+				: res.statusCode === 503
+					? 'limit_reached'
+					: 'error';
+		eventService.emit('mcp-server-oauth-step', { step: 'register', outcome });
+	});
+	next();
+};
 
 /**
  * Surfaces that authenticate through the inbound-auth pipeline advertise the trusted sources
@@ -177,7 +202,7 @@ const sharedEndpointRouters = (basePath: '/mcp-oauth' | '/oauth'): StaticRouterM
 		path: `${basePath}/register`,
 		router: registerRouter,
 		skipAuth: true,
-		middlewares: [oauthClientLimitGuard],
+		middlewares: [trackCustomMcpRegister, oauthClientLimitGuard],
 		ipRateLimit: createIpRateLimit(
 			oauthServerConfig.rateLimitRegister,
 			5 * Time.minutes.toMilliseconds,

@@ -13,7 +13,11 @@ import type {
 	OAuthTokens,
 	OAuthTokenRevocationRequest,
 } from '@modelcontextprotocol/sdk/shared/auth.js';
-import type { McpClientConnectedPeriod, McpClientTypeFilter } from '@n8n/api-types';
+import type {
+	McpClientConnectedPeriod,
+	McpClientTypeFilter,
+	McpServerOAuthStep,
+} from '@n8n/api-types';
 import { getMcpClientType, MCP_CLIENT_TYPE_FILTER_BUCKETS } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, UrlService } from '@n8n/backend-services';
@@ -474,17 +478,34 @@ export class OAuthServerService implements OAuthServerProvider {
 		return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
 	}
 
+	private isCustomMcpServerResource(
+		resourceUrl: string | undefined,
+		resource?: ProtectedResource,
+	): boolean {
+		if (resource?.surface === 'mcp-servers') return true;
+		if (!resourceUrl) return false;
+		const baseUrl = this.urlService.getInstanceBaseUrl()?.replace(/\/+$/, '');
+		if (!baseUrl) return false;
+		return resourceUrl.startsWith(`${baseUrl}/mcp-servers/`);
+	}
+
+	private emitCustomMcpOAuthStep(step: McpServerOAuthStep, outcome: string): void {
+		this.eventService.emit('mcp-server-oauth-step', { step, outcome });
+	}
+
 	async authorize(
 		client: OAuthClientInformationFull,
 		params: AuthorizationParams,
 		res: Response,
 	): Promise<void> {
 		this.logger.debug('Starting OAuth authorization', { clientId: client.client_id });
+		const rawResource = params.resource?.toString();
+		let targetResource: ProtectedResource | undefined;
 
 		try {
-			const resource = await this.resolveAndValidateResourceIndicator(params.resource?.toString());
+			const resource = await this.resolveAndValidateResourceIndicator(rawResource);
 
-			const targetResource = resource
+			targetResource = resource
 				? await this.resourceRegistry.getByResourceUrl(resource)
 				: this.resourceRegistry.getDefaultResource();
 
@@ -496,6 +517,9 @@ export class OAuthServerService implements OAuthServerProvider {
 					clientId: client.client_id,
 					resource: targetResource.getResourceUrl(),
 				});
+				if (this.isCustomMcpServerResource(rawResource, targetResource)) {
+					this.emitCustomMcpOAuthStep('authorize', 'unavailable');
+				}
 				res.status(400).json({
 					error: 'invalid_target',
 					error_description: 'Resource is not available for authorization',
@@ -512,6 +536,9 @@ export class OAuthServerService implements OAuthServerProvider {
 						attemptedUri: params.redirectUri,
 					},
 				);
+				if (this.isCustomMcpServerResource(rawResource, targetResource)) {
+					this.emitCustomMcpOAuthStep('authorize', 'invalid_request');
+				}
 				res.status(400).json({
 					error: 'invalid_request',
 					error_description: 'Redirect URI not in allowed list',
@@ -536,11 +563,17 @@ export class OAuthServerService implements OAuthServerProvider {
 			const autoApproval = await this.tryAutoApproveConsent(res, sessionPayload, client);
 
 			if (autoApproval) {
+				if (this.isCustomMcpServerResource(rawResource, targetResource)) {
+					this.emitCustomMcpOAuthStep('authorize', 'ok');
+				}
 				res.redirect(autoApproval.redirectUrl);
 				return;
 			}
 
 			const flowId = this.oauthSessionService.createSession(res, sessionPayload);
+			if (this.isCustomMcpServerResource(rawResource, targetResource)) {
+				this.emitCustomMcpOAuthStep('authorize', 'ok');
+			}
 			res.redirect(`/oauth/consent?flow=${flowId}`);
 		} catch (error) {
 			if (error instanceof InvalidResourceIndicatorError) {
@@ -549,6 +582,9 @@ export class OAuthServerService implements OAuthServerProvider {
 					resource: error.resource,
 					expectedResource: error.expectedResource,
 				});
+				if (this.isCustomMcpServerResource(rawResource, targetResource)) {
+					this.emitCustomMcpOAuthStep('authorize', 'invalid_target');
+				}
 				res.status(400).json({
 					error: 'invalid_target',
 					error_description: 'Invalid resource indicator',
@@ -556,6 +592,9 @@ export class OAuthServerService implements OAuthServerProvider {
 				return;
 			}
 
+			if (this.isCustomMcpServerResource(rawResource, targetResource)) {
+				this.emitCustomMcpOAuthStep('authorize', 'error');
+			}
 			this.logger.error('Error in authorize method', { error, clientId: client.client_id });
 			res.status(500).json({ error: 'server_error', error_description: 'Internal server error' });
 		}
@@ -578,90 +617,114 @@ export class OAuthServerService implements OAuthServerProvider {
 		redirectUri?: string,
 		resource?: URL,
 	): Promise<OAuthTokens> {
-		const authRecord = await this.authorizationCodeService.findAuthorizationCode(
-			authorizationCode,
-			client.client_id,
-			redirectUri,
-		);
-
-		if (!authRecord) {
-			throw new InvalidGrantError('Invalid authorization code');
-		}
-
 		const resourceStr = resource?.toString();
-		const tokenResource = await this.resolveAndValidateResourceIndicator(resourceStr);
+		let resolvedResourceUrl = resourceStr;
+		let grantedResource: ProtectedResource | undefined;
 
-		// RFC 8707 §2.2: the authorization request's resource applies to the whole grant, so
-		// the token request may only name the resource the user approved. A code carrying no
-		// resource was approved against the registry's default resource — that is what the
-		// consent screen showed — so the token request may only name that one.
-		const approvedResource =
-			authRecord.resource ?? this.resourceRegistry.getDefaultResource()?.getResourceUrl();
-
-		if (
-			tokenResource &&
-			!(
-				approvedResource &&
-				(await isSameProtectedResource(this.resourceRegistry, tokenResource, approvedResource))
-			)
-		) {
-			throw new InvalidResourceIndicatorError(tokenResource, approvedResource ?? 'none');
-		}
-
-		const grantedResource = approvedResource
-			? await this.resourceRegistry.getByResourceUrl(approvedResource)
-			: this.resourceRegistry.getDefaultResource();
-
-		const tokens = await this.grantService.runForActiveUser(authRecord.userId, async (ctx) => {
-			await this.authorizationCodeService.markAuthorizationCodeAsUsed(authorizationCode, ctx);
-
-			const grantedScopes = authRecord.scope;
-
-			const { accessToken, refreshToken, audience } = this.tokenService.generateTokenPair(
-				authRecord.userId,
+		try {
+			const authRecord = await this.authorizationCodeService.findAuthorizationCode(
+				authorizationCode,
 				client.client_id,
-				approvedResource,
-				grantedScopes,
+				redirectUri,
 			);
 
-			await this.tokenService.saveTokenPair(
-				accessToken,
-				refreshToken,
-				client.client_id,
-				authRecord.userId,
-				grantedScopes,
-				audience,
-				ctx,
-			);
+			if (!authRecord) {
+				throw new InvalidGrantError('Invalid authorization code');
+			}
 
-			return {
-				access_token: accessToken,
-				token_type: 'Bearer',
-				expires_in: this.tokenService.getAccessTokenExpirySeconds(),
-				refresh_token: refreshToken,
-				// RFC 6749 §5.1: REQUIRED when the granted scopes differ from the
-				// requested ones — the user picks them on the consent screen.
-				scope: grantedScopes.join(' '),
-			};
-		});
-		// Completion of the authorization-code grant is the point at which the user
-		// has finished the OAuth flow for this client. The authorization server is
-		// shared by every protected resource on the instance (MCP, forms, ...), so
-		// only grants targeting the instance MCP server count as MCP usage.
-		if (grantedResource?.id === INSTANCE_MCP_RESOURCE_ID) {
-			this.eventService.emit('mcp-oauth-completed', {
-				userId: authRecord.userId,
-				clientId: client.client_id,
-				clientName: client.client_name,
+			if (authRecord.resource) {
+				resolvedResourceUrl = authRecord.resource;
+			}
+
+			const tokenResource = await this.resolveAndValidateResourceIndicator(resourceStr);
+
+			// RFC 8707 §2.2: the authorization request's resource applies to the whole grant, so
+			// the token request may only name the resource the user approved. A code carrying no
+			// resource was approved against the registry's default resource — that is what the
+			// consent screen showed — so the token request may only name that one.
+			const approvedResource =
+				authRecord.resource ?? this.resourceRegistry.getDefaultResource()?.getResourceUrl();
+
+			if (
+				tokenResource &&
+				!(
+					approvedResource &&
+					(await isSameProtectedResource(this.resourceRegistry, tokenResource, approvedResource))
+				)
+			) {
+				throw new InvalidResourceIndicatorError(tokenResource, approvedResource ?? 'none');
+			}
+
+			grantedResource = approvedResource
+				? await this.resourceRegistry.getByResourceUrl(approvedResource)
+				: this.resourceRegistry.getDefaultResource();
+
+			const tokens = await this.grantService.runForActiveUser(authRecord.userId, async (ctx) => {
+				await this.authorizationCodeService.markAuthorizationCodeAsUsed(authorizationCode, ctx);
+
+				const grantedScopes = authRecord.scope;
+
+				const { accessToken, refreshToken, audience } = this.tokenService.generateTokenPair(
+					authRecord.userId,
+					client.client_id,
+					approvedResource,
+					grantedScopes,
+				);
+
+				await this.tokenService.saveTokenPair(
+					accessToken,
+					refreshToken,
+					client.client_id,
+					authRecord.userId,
+					grantedScopes,
+					audience,
+					ctx,
+				);
+
+				return {
+					access_token: accessToken,
+					token_type: 'Bearer',
+					expires_in: this.tokenService.getAccessTokenExpirySeconds(),
+					refresh_token: refreshToken,
+					// RFC 6749 §5.1: REQUIRED when the granted scopes differ from the
+					// requested ones — the user picks them on the consent screen.
+					scope: grantedScopes.join(' '),
+				};
 			});
+			// Completion of the authorization-code grant is the point at which the user
+			// has finished the OAuth flow for this client. The authorization server is
+			// shared by every protected resource on the instance (MCP, forms, ...), so
+			// only grants targeting the instance MCP server count as MCP usage.
+			if (grantedResource?.id === INSTANCE_MCP_RESOURCE_ID) {
+				this.eventService.emit('mcp-oauth-completed', {
+					userId: authRecord.userId,
+					clientId: client.client_id,
+					clientName: client.client_name,
+				});
+			}
+
+			if (this.isCustomMcpServerResource(resolvedResourceUrl, grantedResource)) {
+				this.emitCustomMcpOAuthStep('token', 'ok');
+			}
+
+			this.logger.debug('OAuth token exchange succeeded', {
+				clientId: client.client_id,
+				userId: authRecord.userId,
+			});
+
+			return tokens;
+		} catch (error) {
+			if (this.isCustomMcpServerResource(resolvedResourceUrl, grantedResource)) {
+				const outcome =
+					error instanceof InvalidGrantError
+						? 'invalid_grant'
+						: error instanceof InvalidResourceIndicatorError || error instanceof InvalidTargetError
+							? 'invalid_target'
+							: 'error';
+				this.emitCustomMcpOAuthStep('token', outcome);
+			}
+			throw error;
 		}
-
-		this.logger.debug('OAuth token exchange succeeded', {
-			clientId: client.client_id,
-			userId: authRecord.userId,
-		});
-
-		return tokens;
 	}
 
 	// `resource` (when present) is normalized and validated against the registry here, then
@@ -674,12 +737,33 @@ export class OAuthServerService implements OAuthServerProvider {
 		_scopes?: string[],
 		resource?: URL,
 	): Promise<OAuthTokens> {
-		const resourceStr = resource?.toString();
-		return await this.tokenService.validateAndRotateRefreshToken(
-			refreshToken,
-			client.client_id,
-			await this.resolveAndValidateResourceIndicator(resourceStr),
-		);
+		let targetResourceUrl = resource?.toString();
+		try {
+			const validatedResource = await this.resolveAndValidateResourceIndicator(targetResourceUrl);
+			const tokens = await this.tokenService.validateAndRotateRefreshToken(
+				refreshToken,
+				client.client_id,
+				validatedResource,
+				(grantedResource) => {
+					targetResourceUrl = grantedResource;
+				},
+			);
+			if (this.isCustomMcpServerResource(targetResourceUrl)) {
+				this.emitCustomMcpOAuthStep('refresh', 'ok');
+			}
+			return tokens;
+		} catch (error) {
+			if (this.isCustomMcpServerResource(targetResourceUrl)) {
+				const outcome =
+					error instanceof InvalidGrantError
+						? 'invalid_grant'
+						: error instanceof InvalidResourceIndicatorError || error instanceof InvalidTargetError
+							? 'invalid_target'
+							: 'error';
+				this.emitCustomMcpOAuthStep('refresh', outcome);
+			}
+			throw error;
+		}
 	}
 
 	async verifyAccessToken(token: string): Promise<AuthInfo> {

@@ -149,7 +149,7 @@ export class AgentToolAdapter extends AgentToolPort {
 		agentId: string,
 		{ message, sessionId }: AgentToolRunInput,
 		caller: AgentToolCaller,
-		{ waitMs, maxRunMs }: AgentToolRunOptions,
+		{ waitMs, maxRunMs, onHardStop }: AgentToolRunOptions,
 	): Promise<AgentToolRunResult> {
 		const described = await this.describe(projectId, agentId);
 		if (!described.callable) return { status: 'refused', reason: described.reason };
@@ -161,6 +161,7 @@ export class AgentToolAdapter extends AgentToolPort {
 			(await this.ownsSession(services, { sessionId, projectId, agentId, resourceId }));
 		const threadId = continued ? sessionId : `${agentId}:mcp-server:${randomUUID()}`;
 		const controller = new AbortController();
+		const startedAt = Date.now();
 		const stream = services.orchestrator.executeForChatPublished({
 			agentId,
 			projectId,
@@ -178,7 +179,10 @@ export class AgentToolAdapter extends AgentToolPort {
 			abortSignal: controller.signal,
 		});
 
-		const hardStop = setTimeout(() => controller.abort(services.SESSION_STOPPED_REASON), maxRunMs);
+		const hardStop = setTimeout(() => {
+			controller.abort(services.SESSION_STOPPED_REASON);
+			onHardStop?.(Math.max(0, Date.now() - startedAt));
+		}, maxRunMs);
 		const outcome = this.readAnswer(stream, async () => {
 			const execution = await services.executions.findLatestSuspendedRun(threadId);
 			if (execution) {
