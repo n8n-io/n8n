@@ -133,8 +133,9 @@
 	Dark values from the design-system dark theme (theme-dark in _tokens.scss and
 	dark-theme-overrides in _primitives.scss). A page is dark when <html> has
 	data-theme="dark", or when the system is dark and data-theme is not "light".
-	A page with custom CSS does not follow the system, because that CSS was written
-	for the light page. Each page passes its own dark values as the partial block:
+	A page passes hasCustomCss when it has custom CSS. Such a page does not follow
+	the system, because that CSS was written for the light page. Each page passes
+	its own dark values as the partial block:
 	{{#> formDesignTokens}}--color-background: …;{{/formDesignTokens}}
 --}}
 {{#*inline "darkTokens"}}
@@ -185,7 +186,7 @@
 {{> darkTokens}}
 {{> @partial-block}}
 }
-{{#unless dangerousCustomCss}}
+{{#unless hasCustomCss}}
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme='light']) {
 {{> darkTokens}}

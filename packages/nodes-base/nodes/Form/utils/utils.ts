@@ -1303,6 +1303,7 @@ function renderFormShell({
 	credentials,
 	submitterEmail,
 	formWaitingPath,
+	hasCustomCss,
 }: {
 	res: Response;
 	req: Request;
@@ -1311,6 +1312,7 @@ function renderFormShell({
 	credentials: CredentialCheckStatus[];
 	submitterEmail?: string;
 	formWaitingPath?: string;
+	hasCustomCss?: boolean;
 }) {
 	// The iframe loads the same form via a real URL (so the form's relative POST
 	// works exactly as it does top-level today) flagged as the inner render.
@@ -1324,6 +1326,8 @@ function renderFormShell({
 		resourceUrl,
 		// The only paths the shell will move its frame to on the form's request.
 		formWaitingPath,
+		// A form with custom CSS stays light, so the shell around it stays light too.
+		hasCustomCss,
 		...buildFormShellViewModel(credentials, submitterEmail),
 	});
 }
@@ -1587,6 +1591,7 @@ export async function formWebhook(
 						credentials: credentialStatus.credentials,
 						submitterEmail: authedUser?.email,
 						formWaitingPath: getFormWaitingBasePath(context) ?? undefined,
+						hasCustomCss: Boolean(sanitizeCustomCss(options.customCss)),
 					});
 					return { noWebhookResponse: true };
 				}

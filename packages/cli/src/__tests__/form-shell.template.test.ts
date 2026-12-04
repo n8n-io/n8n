@@ -98,6 +98,23 @@ async function runShell() {
 }
 
 describe('form-shell.handlebars', () => {
+	describe('Dark mode', () => {
+		const view = { formTitle: 'Test', iframeSrc: '/form/abc?n8nShellInner=1', credentials: [] };
+
+		it('follows the system theme when the form has no custom CSS', async () => {
+			const html = await renderView(view);
+
+			expect(html).toContain('@media (prefers-color-scheme: dark)');
+		});
+
+		it('stays light like the form when the form has custom CSS', async () => {
+			const html = await renderView({ ...view, hasCustomCss: true });
+
+			expect(html).toContain(":root[data-theme='dark'] {");
+			expect(html).not.toContain('prefers-color-scheme');
+		});
+	});
+
 	describe('Disconnect', () => {
 		it('shows a pending state and locks the row while the request runs', async () => {
 			const shell = await runShell();
