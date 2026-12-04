@@ -102,6 +102,23 @@ describe('useTypeProjectAccess', () => {
 		expect(column.value?.state).toBe('loaded');
 	});
 
+	it('shows a refresh after a failed read as loading until it ends', async () => {
+		fetchTypeProjectAccess.mockRejectedValueOnce(new Error('offline'));
+		const { picked, column, refresh } = useTypeProjectAccess();
+		picked.value = NOTION;
+		await flushPromises();
+		expect(column.value?.state).toBe('failed');
+
+		const slow = createDeferredPromise<TypeProjectAccessResponse>();
+		fetchTypeProjectAccess.mockReturnValueOnce(slow.promise);
+		const refreshing = refresh();
+		expect(column.value?.state).toBe('loading');
+
+		slow.resolve(response('allow'));
+		await refreshing;
+		expect(column.value?.state).toBe('loaded');
+	});
+
 	it('does not read when nothing is picked', async () => {
 		const { refresh } = useTypeProjectAccess();
 

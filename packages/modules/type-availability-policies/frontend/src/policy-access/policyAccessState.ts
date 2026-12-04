@@ -58,7 +58,7 @@ export type PolicyAccessSource<P extends { version: number }, E extends { name: 
 		version: number,
 	) => Promise<P & { warnings: PolicyRuleWarnings }>;
 	/** Runs when a read or a save brings a newer policy version of a scope than the state held. */
-	onPolicyChanged?: () => void;
+	onPolicyChanged?: (kind: RestrictedTypeKind) => void;
 };
 
 const isConflict = (error: unknown) =>
@@ -164,7 +164,7 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 		if (current && policy.version > current.version) {
 			// A new version may come from a fix to the policy documents, so the next save tries again.
 			notEditable[kind] = false;
-			source.onPolicyChanged?.();
+			source.onPolicyChanged?.(kind);
 		}
 	}
 
