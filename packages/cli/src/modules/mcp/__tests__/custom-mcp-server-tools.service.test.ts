@@ -7,7 +7,7 @@ import type {
 	McpServerToolResponse,
 } from '@n8n/api-types';
 import {
-	CustomMcpServersFlagGate,
+	CustomMcpServersGate,
 	McpServersService,
 	McpServerToolsService,
 } from '@n8n/backend-module-mcp-servers';
@@ -24,7 +24,7 @@ import { shapeToStandardSchema } from '../tool-schema.util';
 import { McpCustomServerToolsService } from '../tools/mcp-servers/custom-mcp-server-tools.service';
 
 vi.mock('@n8n/backend-module-mcp-servers', () => ({
-	CustomMcpServersFlagGate: class CustomMcpServersFlagGate {},
+	CustomMcpServersGate: class CustomMcpServersGate {},
 	McpServersService: class McpServersService {},
 	McpServerToolsService: class McpServerToolsService {},
 }));
@@ -104,7 +104,7 @@ describe('McpCustomServerToolsService', () => {
 	const urlService = mock<UrlService>();
 	const servers = mock<McpServersService>();
 	const serverTools = mock<McpServerToolsService>();
-	const flagGate = mock<CustomMcpServersFlagGate>();
+	const flagGate = mock<CustomMcpServersGate>();
 	const service = new McpCustomServerToolsService(
 		telemetry,
 		projectScopeService,
@@ -124,7 +124,7 @@ describe('McpCustomServerToolsService', () => {
 		vi.clearAllMocks();
 		Container.set(McpServersService, servers);
 		Container.set(McpServerToolsService, serverTools);
-		Container.set(CustomMcpServersFlagGate, flagGate);
+		Container.set(CustomMcpServersGate, flagGate);
 
 		flagGate.assertEnabled.mockResolvedValue(undefined);
 		projectScopeService.hasScopes.mockResolvedValue(true);

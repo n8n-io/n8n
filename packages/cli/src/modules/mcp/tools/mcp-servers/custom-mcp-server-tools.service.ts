@@ -887,10 +887,10 @@ export class McpCustomServerToolsService {
 	}
 
 	private async loadServices() {
-		const { CustomMcpServersFlagGate, McpServersService, McpServerToolsService } = await import(
+		const { CustomMcpServersGate, McpServersService, McpServerToolsService } = await import(
 			'@n8n/backend-module-mcp-servers'
 		);
-		await Container.get(CustomMcpServersFlagGate).assertEnabled();
+		await Container.get(CustomMcpServersGate).assertEnabled();
 		return {
 			servers: Container.get(McpServersService),
 			tools: Container.get(McpServerToolsService),

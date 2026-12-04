@@ -56,8 +56,8 @@ export async function areCustomMcpServerToolsAvailable(
 	moduleRegistry: ModuleRegistry,
 ): Promise<boolean> {
 	if (!moduleRegistry.isActive('mcp-servers')) return false;
-	const { CustomMcpServersFlagGate } = await import('@n8n/backend-module-mcp-servers');
-	return await Container.get(CustomMcpServersFlagGate).isEnabled();
+	const { CustomMcpServersGate } = await import('@n8n/backend-module-mcp-servers');
+	return await Container.get(CustomMcpServersGate).isEnabled();
 }
 
 /**

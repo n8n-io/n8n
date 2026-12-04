@@ -30,7 +30,7 @@ import {
 import { registerWorkflowPreviewApp } from '@n8n/mcp-apps/server';
 import { InstanceSettings } from 'n8n-core';
 
-import { CustomMcpServersFlagGate } from '@n8n/backend-module-mcp-servers';
+import { CustomMcpServersGate } from '@n8n/backend-module-mcp-servers';
 import { McpPostSaveMetricsService } from '../mcp-post-save-metrics.service';
 import {
 	ACTIVITY_LOG_TOOLS,
@@ -1061,7 +1061,7 @@ describe('McpService scope enforcement', () => {
 			(server as { server: { _instructions?: string } }).server._instructions ?? '';
 
 		beforeEach(() => {
-			mockInstance(CustomMcpServersFlagGate).isEnabled.mockResolvedValue(true);
+			mockInstance(CustomMcpServersGate).isEnabled.mockResolvedValue(true);
 			mockInstance(ProjectScopeService);
 			mockInstance(ProjectRepository);
 			mockInstance(TelemetryProxy);
@@ -1101,7 +1101,7 @@ describe('McpService scope enforcement', () => {
 		});
 
 		it('registers none when the custom MCP servers feature flag is off', async () => {
-			mockInstance(CustomMcpServersFlagGate).isEnabled.mockResolvedValue(false);
+			mockInstance(CustomMcpServersGate).isEnabled.mockResolvedValue(false);
 			const server = await buildService({ mcpServersActive: true }).getServer(
 				user,
 				mcpFeatureFlags(),

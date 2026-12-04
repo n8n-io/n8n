@@ -30,7 +30,7 @@ import type { McpConfig } from '../mcp.config';
 import type { McpSettingsService } from '../mcp.settings.service';
 import type { UrlService } from '@n8n/backend-services';
 
-import { CustomMcpServersFlagGate } from '@n8n/backend-module-mcp-servers';
+import { CustomMcpServersGate } from '@n8n/backend-module-mcp-servers';
 import { Container } from '@n8n/di';
 
 import { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
@@ -92,8 +92,8 @@ describe('McpProtectedResource', () => {
 			mock<AiPreferenceSettingsService>({ isEnabled: true }),
 		);
 		Container.set(
-			CustomMcpServersFlagGate,
-			mock<CustomMcpServersFlagGate>({ isEnabled: vi.fn().mockResolvedValue(true) }),
+			CustomMcpServersGate,
+			mock<CustomMcpServersGate>({ isEnabled: vi.fn().mockResolvedValue(true) }),
 		);
 	});
 
@@ -331,8 +331,8 @@ describe('McpProtectedResource', () => {
 
 		it('withholds custom MCP server scopes and tools when the flag is off', async () => {
 			Container.set(
-				CustomMcpServersFlagGate,
-				mock<CustomMcpServersFlagGate>({ isEnabled: vi.fn().mockResolvedValue(false) }),
+				CustomMcpServersGate,
+				mock<CustomMcpServersGate>({ isEnabled: vi.fn().mockResolvedValue(false) }),
 			);
 
 			const advertisedScopes = await resource.getAdvertisedScopes();
@@ -645,8 +645,8 @@ describe('McpProtectedResource', () => {
 
 			it('withholds both scopes at consent when the feature flag is off', async () => {
 				Container.set(
-					CustomMcpServersFlagGate,
-					mock<CustomMcpServersFlagGate>({ isEnabled: vi.fn().mockResolvedValue(false) }),
+					CustomMcpServersGate,
+					mock<CustomMcpServersGate>({ isEnabled: vi.fn().mockResolvedValue(false) }),
 				);
 
 				const scopes = await resource.getGrantableScopes(user);

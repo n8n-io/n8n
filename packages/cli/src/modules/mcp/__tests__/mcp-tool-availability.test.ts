@@ -1,5 +1,5 @@
 import type { ModuleRegistry } from '@n8n/backend-common';
-import { CustomMcpServersFlagGate } from '@n8n/backend-module-mcp-servers';
+import { CustomMcpServersGate } from '@n8n/backend-module-mcp-servers';
 import { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import * as permissions from '@n8n/permissions';
@@ -156,29 +156,29 @@ describe('areCustomMcpServerToolsAvailable', () => {
 	});
 
 	test('available when the mcp-servers module is active and the feature flag is enabled', async () => {
-		const flagGate = mock<CustomMcpServersFlagGate>({
+		const flagGate = mock<CustomMcpServersGate>({
 			isEnabled: vi.fn().mockResolvedValue(true),
 		});
-		Container.set(CustomMcpServersFlagGate, flagGate);
+		Container.set(CustomMcpServersGate, flagGate);
 
 		await expect(areCustomMcpServerToolsAvailable(registry(true))).resolves.toBe(true);
 	});
 
 	test('unavailable when the mcp-servers module is inactive', async () => {
-		const flagGate = mock<CustomMcpServersFlagGate>({
+		const flagGate = mock<CustomMcpServersGate>({
 			isEnabled: vi.fn().mockResolvedValue(true),
 		});
-		Container.set(CustomMcpServersFlagGate, flagGate);
+		Container.set(CustomMcpServersGate, flagGate);
 
 		await expect(areCustomMcpServerToolsAvailable(registry(false))).resolves.toBe(false);
 		expect(flagGate.isEnabled).not.toHaveBeenCalled();
 	});
 
 	test('unavailable when the custom MCP servers feature flag is off', async () => {
-		const flagGate = mock<CustomMcpServersFlagGate>({
+		const flagGate = mock<CustomMcpServersGate>({
 			isEnabled: vi.fn().mockResolvedValue(false),
 		});
-		Container.set(CustomMcpServersFlagGate, flagGate);
+		Container.set(CustomMcpServersGate, flagGate);
 
 		await expect(areCustomMcpServerToolsAvailable(registry(true))).resolves.toBe(false);
 	});
