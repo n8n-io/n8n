@@ -232,11 +232,39 @@ describe('MigrationRuleDetail', () => {
 			await waitFor(() => {
 				expect(saveAs).toHaveBeenCalledWith(blob, 'migration-report-rule-1-2026-12-04.csv');
 			});
-			expect(breakingChangesApi.exportReportForRule).toHaveBeenCalledWith(
-				rootStore.restApiContext,
-				'rule-1',
-			);
+			const [context, ruleId, workflowIds] = vi.mocked(breakingChangesApi.exportReportForRule).mock
+				.calls[0];
+			expect(context).toBe(rootStore.restApiContext);
+			expect(ruleId).toBe('rule-1');
+			expect([...workflowIds].sort()).toEqual(['workflow-1', 'workflow-2']);
 			expect(showError).not.toHaveBeenCalled();
+		});
+
+		it('exports only the rows that a search leaves in the table', async () => {
+			const user = userEvent.setup({ delay: null });
+			vi.mocked(breakingChangesApi.exportReportForRule).mockResolvedValue({
+				blob: new Blob([]),
+				filename: 'migration-report-rule-1-2026-12-04.csv',
+			});
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+			await screen.findByText('2 affected');
+
+			await user.type(screen.getByPlaceholderText('Search workflows...'), 'workflow 1');
+			await vi.waitFor(
+				() => expect(screen.queryByText('Test Workflow 2')).not.toBeInTheDocument(),
+				{
+					timeout: 1000,
+				},
+			);
+			await user.click(screen.getByTestId('migration-rule-export'));
+
+			await waitFor(() => {
+				expect(breakingChangesApi.exportReportForRule).toHaveBeenCalledWith(
+					rootStore.restApiContext,
+					'rule-1',
+					['workflow-1'],
+				);
+			});
 		});
 
 		it('shows an error toast when the export fails', async () => {

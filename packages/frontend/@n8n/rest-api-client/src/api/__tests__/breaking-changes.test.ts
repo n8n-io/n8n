@@ -115,7 +115,7 @@ describe('exportReportForRule', () => {
 		pushRef: 'push-1',
 	} as IRestApiContext;
 
-	it('requests the rule CSV as a blob and returns it with the server file name', async () => {
+	it('posts the shown workflow ids and returns the CSV blob with the server file name', async () => {
 		const blob = new Blob(['rule_id\r\n'], { type: 'text/csv' });
 		vi.mocked(utils.requestResponse).mockResolvedValueOnce({
 			data: blob,
@@ -125,12 +125,13 @@ describe('exportReportForRule', () => {
 			},
 		} as unknown as Awaited<ReturnType<typeof utils.requestResponse>>);
 
-		const result = await exportReportForRule(restContext, 'removed-nodes-v3');
+		const result = await exportReportForRule(restContext, 'removed-nodes-v3', ['wf-2', 'wf-1']);
 
 		expect(utils.requestResponse).toHaveBeenCalledWith(
 			expect.objectContaining({
-				method: 'GET',
+				method: 'POST',
 				endpoint: '/breaking-changes/report/removed-nodes-v3/export',
+				data: { workflowIds: ['wf-2', 'wf-1'] },
 				responseType: 'blob',
 			}),
 		);

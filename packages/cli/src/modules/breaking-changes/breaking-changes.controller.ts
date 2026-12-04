@@ -4,6 +4,7 @@ import {
 	BreakingChangeReportQueryDto,
 	BreakingChangeRuleDetailResult,
 	BreakingChangeVersion,
+	ExportRuleFindingsRequestDto,
 	MigrationNotifyResult,
 	MigrationOwnerCandidate,
 	MigrationWorkflowOwnerResponse,
@@ -207,19 +208,30 @@ export class BreakingChangesController {
 	}
 
 	/**
-	 * The detail of one workflow rule as a CSV download: one row per affected
-	 * workflow with its migration owner, so an admin can contact each owner from
-	 * another system. Same scope as the detail page, with no row limit.
+	 * The rows of a rule detail page as a CSV download, with each migration owner,
+	 * so an admin can contact the owners from another system. The page searches,
+	 * filters and sorts in the browser, so it sends the workflow ids it shows, in
+	 * its order. An id outside the user's findings for the rule is dropped. The ids
+	 * are matched in memory, so a long list adds no database parameters.
 	 */
-	@Get('/report/:ruleId/export')
+	@Post('/report/:ruleId/export')
 	@GlobalScope('breakingChanges:list')
 	async exportRuleReport(
 		req: AuthenticatedRequest,
 		res: Response,
 		@Param('ruleId') ruleId: string,
+		@Body body: ExportRuleFindingsRequestDto,
 	): Promise<void> {
 		const result = await this.ruleFindingsFor(req.user, ruleId);
-		this.sendCsv(res, ruleFindingsCsvFilename(ruleId, new Date()), toRuleFindingsCsv(result));
+		const byId = new Map(result.affectedWorkflows.map((workflow) => [workflow.id, workflow]));
+		const affectedWorkflows = [...new Set(body.workflowIds)].flatMap(
+			(workflowId) => byId.get(workflowId) ?? [],
+		);
+		this.sendCsv(
+			res,
+			ruleFindingsCsvFilename(ruleId, new Date()),
+			toRuleFindingsCsv({ ...result, affectedWorkflows }),
+		);
 	}
 
 	/**

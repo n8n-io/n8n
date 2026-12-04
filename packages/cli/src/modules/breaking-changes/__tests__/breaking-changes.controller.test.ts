@@ -458,7 +458,7 @@ describe('BreakingChangesController', () => {
 			req.user = member;
 			queryService.getRuleFindings.mockResolvedValue(ruleResult('removed-nodes-v3'));
 
-			await controller.exportRuleReport(req, res, 'removed-nodes-v3');
+			await controller.exportRuleReport(req, res, 'removed-nodes-v3', { workflowIds: [] });
 
 			expect(syncService.syncIfStale).toHaveBeenCalledWith('v3');
 			expect(queryService.getRuleFindings).toHaveBeenCalledWith('v3', 'removed-nodes-v3', {
@@ -474,12 +474,41 @@ describe('BreakingChangesController', () => {
 			expect(body).toMatch(/^rule_id,rule_title,workflow_id,/);
 		});
 
+		it('writes only the requested workflows of the user, in the requested order', async () => {
+			const result = ruleResult('removed-nodes-v3');
+			const row = (id: string): BreakingChangeRuleDetailResult['affectedWorkflows'][number] => ({
+				id,
+				name: `Workflow ${id}`,
+				active: false,
+				isArchived: false,
+				numberOfExecutions: 0,
+				lastUpdatedAt: new Date(),
+				issues: [],
+				status: 'open',
+			});
+			result.affectedWorkflows = [row('wf-1'), row('wf-2'), row('wf-3')];
+			queryService.getRuleFindings.mockResolvedValue(result);
+
+			// `wf-9` is not a finding of this user, and `wf-3` appears twice.
+			await controller.exportRuleReport(req, res, 'removed-nodes-v3', {
+				workflowIds: ['wf-3', 'wf-9', 'wf-1', 'wf-3'],
+			});
+
+			const [body] = res.send.mock.calls[0];
+			const workflowIds = (body as string)
+				.trim()
+				.split('\r\n')
+				.slice(1)
+				.map((line) => line.split(',')[2]);
+			expect(workflowIds).toEqual(['wf-3', 'wf-1']);
+		});
+
 		it('rejects an unknown rule with not-found before syncing or reading', async () => {
 			ruleRegistry.getRule.mockReturnValue(undefined);
 
-			await expect(controller.exportRuleReport(req, res, 'unknown')).rejects.toBeInstanceOf(
-				NotFoundError,
-			);
+			await expect(
+				controller.exportRuleReport(req, res, 'unknown', { workflowIds: ['wf-1'] }),
+			).rejects.toBeInstanceOf(NotFoundError);
 			expect(syncService.syncIfStale).not.toHaveBeenCalled();
 			expect(res.send).not.toHaveBeenCalled();
 		});

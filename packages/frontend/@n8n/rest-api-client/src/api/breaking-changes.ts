@@ -45,15 +45,16 @@ function attachmentFilename(header: unknown): string | undefined {
 
 async function downloadCsv(
 	context: IRestApiContext,
+	method: 'GET' | 'POST',
 	endpoint: string,
-	query?: BreakingChangeQuery,
+	data?: object,
 ): Promise<MigrationReportExport> {
 	const response = await requestResponse<Blob>({
-		method: 'GET',
+		method,
 		baseURL: context.baseUrl,
 		endpoint,
 		headers: { 'push-ref': context.pushRef },
-		data: query,
+		data,
 		responseType: 'blob',
 	});
 	return {
@@ -68,15 +69,21 @@ export async function exportReport(
 	context: IRestApiContext,
 	query?: BreakingChangeQuery,
 ): Promise<MigrationReportExport> {
-	return await downloadCsv(context, '/breaking-changes/report/export', query);
+	return await downloadCsv(context, 'GET', '/breaking-changes/report/export', query);
 }
 
-/** The affected workflows of one rule and their migration owners as a CSV file, named by the server. */
+/**
+ * The given workflows of one rule, in the given order, with their migration owners,
+ * as a CSV file named by the server.
+ */
 export async function exportReportForRule(
 	context: IRestApiContext,
 	ruleId: string,
+	workflowIds: string[],
 ): Promise<MigrationReportExport> {
-	return await downloadCsv(context, `/breaking-changes/report/${ruleId}/export`);
+	return await downloadCsv(context, 'POST', `/breaking-changes/report/${ruleId}/export`, {
+		workflowIds,
+	});
 }
 
 export async function getReportForRule(

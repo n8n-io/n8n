@@ -125,25 +125,6 @@ const { state, isLoading } = useAsyncState<BreakingChangeRuleDetailResult>(
 	},
 );
 
-const toast = useToast();
-const isExporting = ref(false);
-
-// The file has every affected workflow and its owner, so an admin can contact owners from another system.
-async function exportRule() {
-	isExporting.value = true;
-	try {
-		const { blob, filename } = await breakingChangesApi.exportReportForRule(
-			rootStore.restApiContext,
-			props.migrationRuleId,
-		);
-		saveAs(blob, filename);
-	} catch (error) {
-		toast.showError(error, i18n.baseText('settings.migrationReport.export.error.title'));
-	} finally {
-		isExporting.value = false;
-	}
-}
-
 type AffectedWorkflow = BreakingChangeRuleDetailWorkflow;
 
 // The async state is shallow, so the list is replaced rather than mutated.
@@ -496,6 +477,26 @@ const sortedWorkflows = computed(() =>
 	sortWorkflows(filteredWorkflows.value, sortBy.value, unassignedLabel.value),
 );
 
+const toast = useToast();
+const isExporting = ref(false);
+
+// The file has the rows the table shows after search and filters, in the same order, across all pages.
+async function exportRule() {
+	isExporting.value = true;
+	try {
+		const { blob, filename } = await breakingChangesApi.exportReportForRule(
+			rootStore.restApiContext,
+			props.migrationRuleId,
+			sortedWorkflows.value.map((workflow) => workflow.id),
+		);
+		saveAs(blob, filename);
+	} catch (error) {
+		toast.showError(error, i18n.baseText('settings.migrationReport.export.error.title'));
+	} finally {
+		isExporting.value = false;
+	}
+}
+
 const page = ref(0);
 const itemsPerPage = ref(25);
 
@@ -643,7 +644,7 @@ watch(
 				icon="download"
 				:label="i18n.baseText('settings.migrationReport.exportButton')"
 				:loading="isExporting"
-				:disabled="isLoading || isExporting"
+				:disabled="isLoading || isExporting || sortedWorkflows.length === 0"
 				data-test-id="migration-rule-export"
 				@click="exportRule"
 			/>
