@@ -484,9 +484,8 @@ describe('PromotionsService', () => {
 		beforeEach(async () => {
 			const input = promoteInput();
 			resolver.resolveForEnvironment.mockResolvedValue(input);
-			resolver.findProjectIdsOutsideInstanceEnvironment.mockResolvedValue(new Set());
+			resolver.findInstanceEnvironmentProjectIds.mockResolvedValue(['project-a', 'project-b']);
 			await markCloned(input, 'staging');
-			projectRepository.findTeamProjectIds.mockResolvedValue(['project-a', 'project-b']);
 			inventoryReader.read.mockResolvedValue({
 				projects: [],
 				workflows: [],
@@ -911,7 +910,7 @@ describe('PromotionsService', () => {
 			});
 			const stagingFolder = n8nPackagesService.exportPackageToDirectory.mock.calls[0][1].targetDir;
 
-			expect(projectRepository.findTeamProjectIds).toHaveBeenCalled();
+			expect(resolver.findInstanceEnvironmentProjectIds).toHaveBeenCalledWith('promote');
 			expect(n8nPackagesService.exportPackageToDirectory).toHaveBeenCalledWith(
 				{
 					user: actor,

@@ -169,9 +169,9 @@ describe('PromotionEnvironmentResolver', () => {
 		});
 	});
 
-	describe('findProjectIdsOutsideInstanceEnvironment', () => {
+	describe('findInstanceEnvironmentProjectIds', () => {
 		it.each([{ enabled: false }, { enabled: true }])(
-			'returns the projects with their own Promote environment only while project environments are on (on: $enabled)',
+			'leaves out the projects with their own Promote environment only while project environments are on (on: $enabled)',
 			async ({ enabled }) => {
 				const { environment: projectPromote } = await createEnvironment({
 					name: 'teamPromote',
@@ -194,9 +194,10 @@ describe('PromotionEnvironmentResolver', () => {
 					projectEnvironments: enabled,
 				});
 
-				const outside = await resolver.findProjectIdsOutsideInstanceEnvironment('promote');
+				const covered = await resolver.findInstanceEnvironmentProjectIds('promote');
 
-				expect(outside).toEqual(new Set(enabled ? [promoteLinked.id] : []));
+				const expected = enabled ? [applyLinked.id] : [promoteLinked.id, applyLinked.id];
+				expect(covered).toEqual(expected.sort());
 			},
 		);
 	});
