@@ -78,6 +78,13 @@ ruleTester.run('single-regular-node', SingleRegularNodeRule, {
 			}),
 		},
 		{
+			name: 'a regular node and a .cjs trigger named like one',
+			...createPackage({
+				[node('Slack')]: regular('Slack'),
+				'dist/nodes/SlackTrigger/SlackTrigger.node.cjs': regular('SlackTrigger'),
+			}),
+		},
+		{
 			name: 'a regular node and a trigger in the trigger group',
 			...createPackage({
 				[node('Slack')]: regular('Slack'),

@@ -1,5 +1,6 @@
 import type { TSESTree } from '@typescript-eslint/typescript-estree';
 import { AST_NODE_TYPES, simpleTraverse } from '@typescript-eslint/typescript-estree';
+import path from 'node:path';
 
 import {
 	createRule,
@@ -130,7 +131,7 @@ function isTriggerDescription(description: TSESTree.ObjectExpression): boolean {
  * null when the file cannot be read or has no node description to classify
  */
 function isRegularNode(nodeFile: string): boolean | null {
-	if (nodeFile.endsWith('Trigger.node.ts') || nodeFile.endsWith('Trigger.node.js')) {
+	if (path.basename(nodeFile, path.extname(nodeFile)).endsWith('Trigger.node')) {
 		return false;
 	}
 
