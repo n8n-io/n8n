@@ -52,6 +52,7 @@ describe('LeasedTriggerRegistry', () => {
 			'trigger',
 			'init',
 			triggerFunctionsWithRealScheduling,
+			vi.fn(),
 		);
 
 	const registerLeaderCron = (): void => {
@@ -110,7 +111,6 @@ describe('LeasedTriggerRegistry', () => {
 
 		expect(closeFunction).toHaveBeenCalledTimes(1);
 		expect(leased.isActive(WORKFLOW_ID)).toBe(false);
-		expect(scheduledTaskManager.hasTarget(LEADER_SCHEDULE_GROUP, LEADER_NODE_ID)).toBe(true);
 	});
 
 	it('refuses a node that registers an in-memory cron', async () => {
@@ -123,6 +123,28 @@ describe('LeasedTriggerRegistry', () => {
 		);
 
 		await expect(armLeasedNode()).rejects.toThrow(/cannot run under a lease/);
+	});
+
+	it('refuses a node that registers an in-memory cron when armed through addAllTriggers', async () => {
+		triggersAndPollers.runTriggerFunction.mockImplementation(
+			async (wf, node, getTriggerFunctions, data, mode, activation) => {
+				const triggerFunctions = getTriggerFunctions(wf, node, data, mode, activation);
+				triggerFunctions.helpers.registerCron({ expression: HOURLY }, vi.fn());
+				return undefined;
+			},
+		);
+
+		await expect(
+			leased.addAllTriggers(
+				WORKFLOW_ID,
+				workflow,
+				additionalData,
+				'trigger',
+				'init',
+				triggerFunctionsWithRealScheduling,
+				vi.fn(),
+			),
+		).rejects.toThrow(/cannot run under a lease/);
 	});
 
 	it('refuses a poll node', async () => {

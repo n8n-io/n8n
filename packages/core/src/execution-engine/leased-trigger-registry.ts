@@ -3,7 +3,6 @@ import { CronLoggingConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import type {
-	INode,
 	IWorkflowExecuteAdditionalData,
 	Workflow,
 	WorkflowActivateMode,
@@ -37,9 +36,7 @@ const refusePollFunctions: IGetExecutePollFunctions = (_workflow, node) => {
 
 /** Holds the triggers armed under a lease, apart from the ones the leader arms. */
 @Service()
-export class LeasedTriggerRegistry {
-	private readonly triggers: ActiveWorkflowTriggers;
-
+export class LeasedTriggerRegistry extends ActiveWorkflowTriggers {
 	constructor(
 		logger: Logger,
 		instanceSettings: InstanceSettings,
@@ -49,21 +46,16 @@ export class LeasedTriggerRegistry {
 		pollTriggerExecutor: PollTriggerExecutor,
 	) {
 		// Private and always empty, so leader crons in the shared scheduler never count as leased state.
-		const leasedScheduledTaskManager = new ScheduledTaskManager(
-			instanceSettings,
+		super(
 			logger,
-			cronLoggingConfig,
-		);
-		this.triggers = new ActiveWorkflowTriggers(
-			logger,
-			leasedScheduledTaskManager,
+			new ScheduledTaskManager(instanceSettings, logger, cronLoggingConfig),
 			triggersAndPollers,
 			errorReporter,
 			pollTriggerExecutor,
 		);
 	}
 
-	async addTriggers(
+	override async addTriggers(
 		workflowId: string,
 		workflow: Workflow,
 		nodeIds: string[],
@@ -71,8 +63,9 @@ export class LeasedTriggerRegistry {
 		mode: WorkflowExecuteMode,
 		activation: WorkflowActivateMode,
 		getTriggerFunctions: IGetExecuteTriggerFunctions,
+		_getPollFunctions: IGetExecutePollFunctions,
 	): Promise<void> {
-		await this.triggers.addTriggers(
+		await super.addTriggers(
 			workflowId,
 			workflow,
 			nodeIds,
@@ -82,13 +75,5 @@ export class LeasedTriggerRegistry {
 			refuseInMemoryCrons(getTriggerFunctions),
 			refusePollFunctions,
 		);
-	}
-
-	async removeTriggers(workflowId: string, nodeIds: Set<INode['id']>): Promise<void> {
-		await this.triggers.removeTriggers(workflowId, nodeIds);
-	}
-
-	isActive(workflowId: string): boolean {
-		return this.triggers.isActive(workflowId);
 	}
 }
