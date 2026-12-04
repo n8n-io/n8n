@@ -265,6 +265,15 @@ watch(
 	{ immediate: true },
 );
 
+// The section reports a removal ending, but not when it unmounts first, for example on a tab
+// switch during the delete. Clear the flag then, and reload what the delete left behind.
+function onTriggersSectionUnmounted() {
+	if (!scheduleRemoving.value) return;
+	scheduleRemoving.value = false;
+	scheduleRefreshing.value = true;
+	void loadScheduleTestItems();
+}
+
 function onTasksChanged() {
 	scheduleRefreshing.value = true;
 	void loadScheduleTestItems();
@@ -453,6 +462,7 @@ defineExpose({ onSetupTaskAction });
 							@tasks-changed="onTasksChanged"
 							@preview-task="emit('preview-task', $event)"
 							@update:test-targets="scheduleRemoving = $event.removing"
+							@vue:unmounted="onTriggersSectionUnmounted"
 						/>
 					</AgentPanel>
 

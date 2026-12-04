@@ -416,6 +416,27 @@ describe('AgentBuilderEditorColumn', () => {
 			expect(disabled()).toBe(false);
 		});
 
+		it('re-enables the menu when the tab changes during a removal', async () => {
+			getAgentTasks.mockResolvedValueOnce([task('t1'), task('t2')]);
+			const wrapper = await mountColumn();
+			await flushPromises();
+			const disabled = () => wrapper.getComponent(AgentTestButton).props('schedulesDisabled');
+
+			wrapper
+				.getComponent({ name: 'AgentTriggersSection' })
+				.vm.$emit('update:test-targets', { schedules: [], removing: true });
+			await flushPromises();
+			expect(disabled()).toBe(true);
+
+			// The triggers section unmounts with the Build tab and can no longer report the end.
+			getAgentTasks.mockResolvedValueOnce([task('t2')]);
+			await wrapper.setProps({ activeMainTab: 'settings' });
+			await flushPromises();
+
+			expect(headerSchedules(wrapper)).toEqual([task('t2')]);
+			expect(disabled()).toBe(false);
+		});
+
 		it('ignores an older reload of the same agent that answers late', async () => {
 			const wrapper = await mountColumn();
 			await flushPromises();

@@ -120,7 +120,7 @@ function onMenuSelect(id: string) {
 				:data-state="props.iconOnly ? (props.isPreviewOpen ? 'on' : 'off') : undefined"
 				:class="{
 					[$style.pressed]: props.iconOnly && props.isPreviewOpen,
-					[$style.groupButtonLeft]: hasSchedules,
+					[$style.groupButtonStart]: hasSchedules,
 				}"
 				:disabled="isDisabled"
 				focusable-when-disabled
@@ -137,7 +137,7 @@ function onMenuSelect(id: string) {
 		>
 			<template #activator>
 				<N8nIconButton
-					:class="$style.groupButtonRight"
+					:class="$style.groupButtonEnd"
 					:variant="props.iconOnly ? 'outline' : props.variant"
 					icon="chevron-down"
 					:aria-label="i18n.baseText('agents.builder.tasks.test.menuAriaLabel' as BaseTextKey)"
@@ -165,16 +165,16 @@ function onMenuSelect(id: string) {
 		var(--button--shadow--active);
 }
 
-.groupButtonLeft,
-.groupButtonLeft:disabled,
-.groupButtonLeft:hover:disabled {
-	border-top-right-radius: 0;
-	border-bottom-right-radius: 0;
+.groupButtonStart,
+.groupButtonStart:disabled,
+.groupButtonStart:hover:disabled {
+	border-start-end-radius: 0;
+	border-end-end-radius: 0;
 }
 
-.groupButtonRight {
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
-	margin-left: -1px;
+.groupButtonEnd {
+	border-start-start-radius: 0;
+	border-end-start-radius: 0;
+	margin-inline-start: -1px;
 }
 </style>
