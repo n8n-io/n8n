@@ -1,0 +1,542 @@
+import type { Logger } from '@n8n/backend-common';
+import type { User } from '@n8n/db';
+import { BadRequestError } from '@n8n/errors';
+import { mock } from 'vitest-mock-extended';
+
+import type { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import { ReplayStore } from '@/modules/mcp-guard/replay-store';
+
+import type {
+	GoldCaseConversation,
+	GoldCaseConversationRunner,
+} from '../../gold-case/gold-case-conversation.service';
+import type {
+	ComparisonRow,
+	ModelComparisonRepository,
+} from '../../repositories/model-comparison.repository';
+import type {
+	ModelComparisonRunRepository,
+	NewRun,
+	RunRow,
+} from '../../repositories/model-comparison-run.repository';
+import type { SessionGoalChecker } from '../../session-goal/session-goal-checker.service';
+import type { ComparisonPlan, ModelComparisonPlanner } from '../comparison-planner.service';
+import { MAX_PARALLEL_RUNS } from '../constants';
+import { ModelComparisonRunner } from '../model-comparison-runner.service';
+
+const BASELINE = { model: 'openai/gpt-4o-mini', credential: 'cred-1' };
+const CANDIDATE = { model: 'openai/gpt-4o', credential: 'cred-1' };
+const OTHER = { model: 'anthropic/claude-sonnet-4', credential: 'cred-2' };
+
+const SESSION = {
+	thread: {
+		id: 's',
+		agentId: 'agent-1',
+		agentName: 'Agent',
+		title: null,
+		sessionNumber: 1,
+		createdAt: new Date(0),
+		updatedAt: new Date(0),
+	},
+	executions: [],
+} as GoldCaseConversation['session'];
+
+const plan = (overrides: Partial<ComparisonPlan> = {}): ComparisonPlan => ({
+	baseline: BASELINE,
+	candidates: [CANDIDATE],
+	repeats: 2,
+	cases: [
+		{
+			goldCaseId: 'case-1',
+			threadId: 'thread-1',
+			caseTitle: 'Where is my order?',
+			goal: 'Find the order',
+			userMessages: ['Where is my order?'],
+		},
+	],
+	skipped: [],
+	totalRuns: 4,
+	estimatedCostUsd: null,
+	...overrides,
+});
+
+type ConversationOptions = Parameters<GoldCaseConversationRunner['run']>[2];
+
+describe('ModelComparisonRunner', () => {
+	const user = mock<User>({ id: 'user-1' });
+	const planner = mock<ModelComparisonPlanner>();
+	const comparisons = mock<ModelComparisonRepository>();
+	const runs = mock<ModelComparisonRunRepository>();
+	const executionRepository = mock<AgentExecutionRepository>();
+	const goalChecker = mock<SessionGoalChecker>();
+	const logger = mock<Logger>();
+	const conversationRun = vi.fn<GoldCaseConversationRunner['run']>();
+	const conversation = { run: conversationRun } as unknown as GoldCaseConversationRunner;
+
+	let replayStore: ReplayStore;
+	let rows: Map<string, RunRow>;
+	let calls: number;
+	let events: string[];
+	// What a test does inside a conversation, after the guard hook ran. `index` is the order of the call.
+	let behavior: (index: number, sessionId: string, options: ConversationOptions) => Promise<void>;
+	let outcome: (index: number) => Partial<GoldCaseConversation>;
+
+	// One instance for a test: it holds the jobs that `cancel` aborts.
+	let instance: ModelComparisonRunner | undefined;
+	const runner = () =>
+		(instance ??= new ModelComparisonRunner(
+			logger,
+			planner,
+			comparisons,
+			runs,
+			conversation,
+			replayStore,
+			executionRepository,
+			goalChecker,
+		));
+
+	const start = async (models = [CANDIDATE]) =>
+		await runner().start(user, 'project-1', 'agent-1', { models });
+
+	const comparisonStatuses = () =>
+		comparisons.update.mock.calls.map(([, patch]) => patch.status).filter(Boolean);
+
+	const finished = async () =>
+		await vi.waitFor(() => {
+			expect(comparisonStatuses().some((s) => s !== 'running')).toBe(true);
+		});
+
+	const rowPatches = (runId: string) =>
+		runs.update.mock.calls.filter(([id]) => id === runId).map(([, patch]) => patch);
+
+	const lastPatch = (runId: string) => rowPatches(runId).at(-1);
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		replayStore = new ReplayStore();
+		instance = undefined;
+		rows = new Map();
+		calls = 0;
+		events = [];
+		behavior = async () => {};
+		outcome = () => ({});
+
+		planner.plan.mockResolvedValue(plan());
+		comparisons.create.mockResolvedValue({ id: 'cmp-1' } as ComparisonRow);
+		comparisons.update.mockResolvedValue();
+		comparisons.find.mockResolvedValue({ id: 'cmp-1' } as ComparisonRow);
+		runs.insertMany.mockImplementation(async (input: NewRun[]) => {
+			input.forEach((row, index) => {
+				rows.set(`run-${index}`, { ...row, id: `run-${index}`, status: 'queued' } as RunRow);
+			});
+			return [...rows.values()];
+		});
+		runs.update.mockImplementation(async (id, patch) => {
+			const row = rows.get(id);
+			if (row) Object.assign(row, patch);
+		});
+		runs.listByComparison.mockImplementation(async () => [...rows.values()]);
+		executionRepository.findUsageByThreadId.mockResolvedValue([
+			{
+				id: 'e1',
+				cost: 0.1,
+				promptTokens: 10,
+				completionTokens: 5,
+				totalTokens: 15,
+				duration: 100,
+			},
+		] as never);
+		executionRepository.findChildUsageByParentIds.mockResolvedValue([]);
+		goalChecker.check.mockResolvedValue({
+			status: 'completed',
+			goal: 'Find the order',
+			verdict: 'achieved',
+			reason: 'It did.',
+			usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2, cost: 0.02 },
+			latencyMs: 5,
+		});
+		conversationRun.mockImplementation(async (_seed, _ctx, options) => {
+			const index = calls++;
+			const sessionId = `session-${index}`;
+			events.push(`start:${index}`);
+			await options?.beforeFirstTurn?.(sessionId);
+			await behavior(index, sessionId, options);
+			events.push(`end:${index}`);
+			return {
+				sessionId,
+				turns: [{ userMessage: 'Hi', response: 'Hello', executionId: 'e1' }],
+				stopReason: 'goal_reached',
+				session: SESSION,
+				...outcome(index),
+			} as GoldCaseConversation;
+		});
+	});
+
+	it('returns the id and the skipped cases before the job ends', async () => {
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		behavior = async (index) => {
+			if (index === 0) await gate;
+		};
+		planner.plan.mockResolvedValue(
+			plan({ skipped: [{ goldCaseId: 'c9', threadId: 't9', reason: 'No goal.' }] }),
+		);
+
+		const result = await start();
+
+		expect(result).toEqual({
+			id: 'cmp-1',
+			skipped: [{ goldCaseId: 'c9', threadId: 't9', reason: 'No goal.' }],
+		});
+		await vi.waitFor(() =>
+			expect(comparisons.update).toHaveBeenCalledWith(
+				'cmp-1',
+				expect.objectContaining({ status: 'running' }),
+			),
+		);
+		expect(comparisonStatuses()).not.toContain('completed');
+		release();
+		await finished();
+		expect(comparisonStatuses().at(-1)).toBe('completed');
+	});
+
+	it('creates the comparison and the queued runs of the plan in order', async () => {
+		await start();
+		await finished();
+
+		expect(comparisons.create).toHaveBeenCalledWith({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			createdBy: 'user-1',
+			baseline: BASELINE,
+			models: [CANDIDATE],
+			repeats: 2,
+		});
+		const inserted = runs.insertMany.mock.calls[0][0];
+		expect(inserted.map((r) => `${r.isBaseline ? 'base' : 'cand'}#${r.repeatIndex}`)).toEqual([
+			'base#0',
+			'base#1',
+			'cand#0',
+			'cand#1',
+		]);
+		expect(inserted[2]).toMatchObject({
+			comparisonId: 'cmp-1',
+			goldCaseId: 'case-1',
+			originalThreadId: 'thread-1',
+			caseTitle: 'Where is my order?',
+			modelKey: 'openai/gpt-4o@cred-1',
+			model: 'openai/gpt-4o',
+			isBaseline: false,
+		});
+	});
+
+	it('does not create anything when the plan is refused', async () => {
+		planner.plan.mockRejectedValue(new BadRequestError('The guard is off.'));
+
+		await expect(start()).rejects.toThrow('The guard is off.');
+		expect(comparisons.create).not.toHaveBeenCalled();
+	});
+
+	it('finishes the first baseline run of a case before any other run of that case starts', async () => {
+		await start();
+		await finished();
+
+		expect(events[0]).toBe('start:0');
+		expect(events.indexOf('end:0')).toBeLessThan(events.indexOf('start:1'));
+		expect(events.indexOf('end:0')).toBeLessThan(events.indexOf('start:2'));
+		expect(events.indexOf('end:0')).toBeLessThan(events.indexOf('start:3'));
+	});
+
+	it('saves the recording of the first baseline run under comparisonId:goldCaseId', async () => {
+		behavior = async (index, sessionId) => {
+			if (index === 0)
+				replayStore.recordingFor(`agent-1-${sessionId}`)?.record('k1', { a: 1 }, false);
+		};
+
+		await start();
+		await finished();
+
+		const recording = await replayStore.loadRecording('cmp-1:case-1');
+		expect(recording?.entries()).toEqual([{ key: 'k1', overlay: { a: 1 }, shallow: false }]);
+	});
+
+	it('runs the candidates on the model override and the baseline on the saved model', async () => {
+		await start();
+		await finished();
+
+		const overrides = conversationRun.mock.calls.map(([, , options]) => options?.modelOverride);
+		expect(overrides.filter((o) => o === undefined)).toHaveLength(2);
+		expect(overrides.filter((o) => o?.model === CANDIDATE.model)).toEqual([CANDIDATE, CANDIDATE]);
+	});
+
+	it('hands the goal and the user messages of the case to the conversation', async () => {
+		await start();
+		await finished();
+
+		expect(conversationRun).toHaveBeenCalledWith(
+			{ goal: 'Find the order', userMessages: ['Where is my order?'] },
+			{ agentId: 'agent-1', projectId: 'project-1', user },
+			expect.objectContaining({ abortSignal: expect.any(AbortSignal) }),
+		);
+	});
+
+	it('starts a replay from the recording for every other run and reports the reads', async () => {
+		behavior = async (index, sessionId) => {
+			const guardRun = `agent-1-${sessionId}`;
+			if (index === 0) {
+				replayStore.recordingFor(guardRun)?.record('k1', { a: 1 }, false);
+			} else {
+				const session = replayStore.replayFor(guardRun);
+				expect(session?.report().recordedReads).toBe(1);
+				session?.noteServed('k1');
+				if (index === 1) session?.noteDeviation('k9');
+			}
+		};
+
+		await start();
+		await finished();
+
+		expect(lastPatch('run-0')).toMatchObject({ readsRecorded: 1, readsServed: 0, deviations: 0 });
+		expect(lastPatch('run-1')).toMatchObject({ readsRecorded: 1, readsServed: 1, deviations: 1 });
+		expect(lastPatch('run-2')).toMatchObject({ readsRecorded: 1, readsServed: 1, deviations: 0 });
+	});
+
+	it('stops the replay session of a run, also when the run throws', async () => {
+		behavior = async (index) => {
+			if (index === 1) throw new Error('boom');
+		};
+
+		await start();
+		await finished();
+
+		expect(replayStore.replayFor('agent-1-session-1')).toBeUndefined();
+		expect(replayStore.recordingFor('agent-1-session-0')).toBeUndefined();
+		expect(lastPatch('run-1')).toMatchObject({ status: 'failed', error: 'boom' });
+		expect(lastPatch('run-2')).toMatchObject({ status: 'completed' });
+		expect(comparisonStatuses().at(-1)).toBe('completed');
+	});
+
+	it('adds up the usage of the turns and of the delegated runs of the replay session', async () => {
+		executionRepository.findUsageByThreadId.mockResolvedValue([
+			{
+				id: 'e1',
+				cost: 0.2,
+				promptTokens: 100,
+				completionTokens: 10,
+				totalTokens: 110,
+				duration: 1000,
+			},
+			{
+				id: 'e2',
+				cost: 0.1,
+				promptTokens: 50,
+				completionTokens: 5,
+				totalTokens: 55,
+				duration: 500,
+			},
+		] as never);
+		executionRepository.findChildUsageByParentIds.mockResolvedValue([
+			{
+				id: 'c1',
+				parentExecutionId: 'e1',
+				cost: 0.05,
+				promptTokens: 20,
+				completionTokens: 2,
+				totalTokens: 22,
+				duration: 300,
+			},
+		] as never);
+
+		await start();
+		await finished();
+
+		expect(executionRepository.findUsageByThreadId).toHaveBeenCalledWith('session-0');
+		expect(executionRepository.findChildUsageByParentIds).toHaveBeenCalledWith(['e1', 'e2']);
+		const patch = lastPatch('run-0');
+		expect(patch?.costUsd).toBeCloseTo(0.35, 10);
+		expect(patch).toMatchObject({
+			promptTokens: 170,
+			completionTokens: 17,
+			totalTokens: 187,
+			latencyMs: 1500,
+		});
+	});
+
+	it('gives an unknown cost when a usage row has no price, and keeps the tokens', async () => {
+		executionRepository.findUsageByThreadId.mockResolvedValue([
+			{
+				id: 'e1',
+				cost: 0.2,
+				promptTokens: 100,
+				completionTokens: 10,
+				totalTokens: 110,
+				duration: 1000,
+			},
+			{
+				id: 'e2',
+				cost: null,
+				promptTokens: 50,
+				completionTokens: 5,
+				totalTokens: 55,
+				duration: 500,
+			},
+		] as never);
+
+		await start();
+		await finished();
+
+		expect(lastPatch('run-0')).toMatchObject({ costUsd: null, totalTokens: 165 });
+	});
+
+	it('marks a run failed when the conversation stops on an error, and goes on with the others', async () => {
+		outcome = (index) =>
+			index === 1 ? { stopReason: 'agent_error', error: 'The agent failed.', session: null } : {};
+
+		await start();
+		await finished();
+
+		expect(lastPatch('run-1')).toMatchObject({
+			status: 'failed',
+			stopReason: 'agent_error',
+			error: 'The agent failed.',
+		});
+		expect(lastPatch('run-2')).toMatchObject({ status: 'completed' });
+	});
+
+	it.each(['turn_limit', 'stuck', 'needs_approval', 'goal_reached'] as const)(
+		'marks a run completed when the conversation stops on %s',
+		async (stopReason) => {
+			outcome = () => ({ stopReason });
+
+			await start();
+			await finished();
+
+			expect(lastPatch('run-0')).toMatchObject({ status: 'completed', stopReason });
+		},
+	);
+
+	it('stores the verdict, the reason, the turns and the cost of the goal check', async () => {
+		await start();
+		await finished();
+
+		expect(goalChecker.check).toHaveBeenCalledWith(SESSION, {
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			user,
+		});
+		expect(lastPatch('run-0')).toMatchObject({
+			status: 'completed',
+			sessionId: 'session-0',
+			verdict: 'achieved',
+			verdictReason: 'It did.',
+			judgeCostUsd: 0.02,
+			turns: 1,
+		});
+	});
+
+	it('does not run the goal check when there is no session, and leaves the verdict empty', async () => {
+		outcome = () => ({ session: null });
+
+		await start();
+		await finished();
+
+		expect(goalChecker.check).not.toHaveBeenCalled();
+		expect(lastPatch('run-0')).toMatchObject({ status: 'completed', verdict: null });
+	});
+
+	it('leaves the verdict empty when the goal check did not run', async () => {
+		goalChecker.check.mockResolvedValue({
+			status: 'error',
+			goal: null,
+			verdict: null,
+			reason: 'The checker failed.',
+			usage: null,
+			latencyMs: 1,
+		});
+
+		await start();
+		await finished();
+
+		expect(lastPatch('run-0')).toMatchObject({
+			verdict: null,
+			verdictReason: 'The checker failed.',
+			judgeCostUsd: null,
+		});
+	});
+
+	it('runs at most MAX_PARALLEL_RUNS runs of a case at the same time', async () => {
+		planner.plan.mockResolvedValue(
+			plan({ candidates: [CANDIDATE, OTHER], repeats: 3, totalRuns: 9 }),
+		);
+		let active = 0;
+		let peak = 0;
+		behavior = async (index) => {
+			if (index === 0) return;
+			active += 1;
+			peak = Math.max(peak, active);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			active -= 1;
+		};
+
+		await start([CANDIDATE, OTHER]);
+		await finished();
+
+		expect(peak).toBe(MAX_PARALLEL_RUNS);
+		expect(calls).toBe(9);
+	});
+
+	it('cancels: aborts the runs in flight, cancels the rest and ends the comparison as cancelled', async () => {
+		planner.plan.mockResolvedValue(
+			plan({ candidates: [CANDIDATE, OTHER], repeats: 3, totalRuns: 9 }),
+		);
+		behavior = async (index, _sessionId, options) => {
+			if (index === 0) return;
+			await new Promise<void>((_resolve, reject) => {
+				options?.abortSignal?.addEventListener('abort', () => reject(new Error('aborted')));
+			});
+		};
+		await start([CANDIDATE, OTHER]);
+		await vi.waitFor(() => expect(calls).toBe(4));
+
+		const cancelled = await runner().cancel('agent-1', 'cmp-1');
+		await finished();
+
+		expect(cancelled).toBe(true);
+		expect(comparisonStatuses().at(-1)).toBe('cancelled');
+		expect(calls).toBe(4);
+		const statuses = [...rows.values()].map((row) => row.status);
+		expect(statuses.filter((s) => s === 'completed')).toHaveLength(1);
+		expect(statuses.filter((s) => s === 'cancelled')).toHaveLength(8);
+		expect(rows.get('run-0')?.status).toBe('completed');
+	});
+
+	it('does not cancel a comparison of another agent or one that is not running', async () => {
+		comparisons.find.mockResolvedValue(null);
+
+		expect(await runner().cancel('agent-2', 'cmp-1')).toBe(false);
+	});
+
+	it('ends the comparison as failed when a step outside a run fails', async () => {
+		comparisons.update.mockRejectedValueOnce(new Error('db down'));
+
+		await start();
+		await vi.waitFor(() =>
+			expect(comparisons.update).toHaveBeenCalledWith(
+				'cmp-1',
+				expect.objectContaining({ status: 'failed', error: 'db down' }),
+			),
+		);
+	});
+
+	it('ends the comparisons that a restart interrupted', async () => {
+		comparisons.markRunningAsFailed.mockResolvedValue(2);
+
+		await runner().cleanupInterrupted();
+
+		expect(comparisons.markRunningAsFailed).toHaveBeenCalledWith(
+			'The server restarted during the comparison.',
+		);
+	});
+});
