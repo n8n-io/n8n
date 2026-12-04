@@ -1220,6 +1220,19 @@ describe('AssistantAgentProvider', () => {
 				]);
 			});
 
+			it('redacts dates from the reply', async () => {
+				const { provider, telemetry } = setup();
+
+				const handle = await provider.prepareTurn(startTurn());
+				handle.onChunk?.(text('Saved Jane, born 12.04.1990.'));
+				await handle.onSettled?.({ executionId: 'exec-1', status: 'completed' });
+
+				expect(telemetry.track).toHaveBeenCalledWith('Builder sent message', {
+					...scope,
+					message: 'Saved Jane, born [REDACTED:date].',
+				});
+			});
+
 			it('sends only the text before the card of a suspended turn', async () => {
 				const { provider, telemetry } = setup();
 

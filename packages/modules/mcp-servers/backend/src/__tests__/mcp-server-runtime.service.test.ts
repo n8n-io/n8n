@@ -506,11 +506,11 @@ describe('McpServerRuntimeService JSON-RPC error signals', () => {
 	it('reports unknown_tool for a tool that the server does not have', async () => {
 		const { service, tools } = setup();
 		tools.findByName.mockResolvedValue(null);
-		const onRpcError = vi.fn();
+		const onUnknownTool = vi.fn();
 		const mcp = await service.createServer(
 			makeServer(),
 			{ userId: 'creator-1', clientId: 'c1' },
-			{ onRpcError },
+			{ onUnknownTool },
 		);
 		const handlers = (
 			mcp as unknown as {
@@ -525,6 +525,6 @@ describe('McpServerRuntimeService JSON-RPC error signals', () => {
 			),
 		).rejects.toThrow('Unknown tool');
 
-		expect(onRpcError).toHaveBeenCalledWith('unknown_tool');
+		expect(onUnknownTool).toHaveBeenCalled();
 	});
 });

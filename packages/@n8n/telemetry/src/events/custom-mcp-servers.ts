@@ -59,10 +59,7 @@ const workflowTrigger = z
 		'The trigger that a workflow tool starts with. Absent for an agent tool, and for a call that did not start a run',
 	);
 
-/**
- * Builder actions come from the editor or the n8n Assistant. The instance MCP adds the source
- * `mcp` to `mcpServerActionSourceSchema` when its custom MCP server tools ship.
- */
+/** Builder actions come from the editor, the n8n Assistant, or the n8n MCP server. */
 const builderSource = {
 	source: z.enum(mcpServerActionSourceSchema.options).describe('Where the builder did the action'),
 	thread_id: z
@@ -511,7 +508,7 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			requests: z
 				.string()
 				.describe(
-					`JSON text. One row for each MCP method and outcome: [{"method": "tools/call", "outcome": "ok", "count": 12}]. The method is a known MCP method, "other" or "unknown". Outcomes: ${MCP_SERVER_REQUEST_OUTCOMES.join(', ')}. no_credential and expired are part of a healthy sign-in. forbidden is a valid token of a person who has no access (blocked or not a member). unknown_tool and rpc_error are JSON-RPC errors in a 200 response`,
+					`JSON text. One row for each MCP method, outcome and JSON-RPC error code: [{"method": "tools/call", "outcome": "ok", "count": 12}, {"method": "tools/call", "outcome": "rpc_error", "code": -32602, "count": 2}]. The method is a known MCP method, "other" or "unknown". Outcomes: ${MCP_SERVER_REQUEST_OUTCOMES.join(', ')}. no_credential and expired are part of a healthy sign-in. forbidden is a valid token of a person who has no access (blocked or not a member). unknown_tool and rpc_error are JSON-RPC errors in a 200 response, and their rows have the JSON-RPC error code in "code" (for example -32601 method not found, -32602 invalid params, -32603 internal error). A code outside the JSON-RPC range -32768 to -32000 is 0`,
 				),
 			durations: z
 				.string()

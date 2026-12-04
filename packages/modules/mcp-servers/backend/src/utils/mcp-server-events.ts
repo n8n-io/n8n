@@ -16,7 +16,7 @@ import type {
 } from '@n8n/api-types';
 import '@n8n/backend-services';
 
-/** Who did a builder action, and where: in the editor, in the n8n Assistant, or over MCP. */
+/** Who did a builder action, and where: in the editor, in the n8n Assistant, or through n8n MCP. */
 export type McpServerActor = {
 	userId: string;
 	source: McpServerActionSource;
@@ -41,6 +41,8 @@ export type McpServerToolDraftStatus =
 export type McpServerRequestCountRow = {
 	method: string;
 	outcome: McpServerRequestOutcome;
+	/** The JSON-RPC error code of `rpc_error` and `unknown_tool` rows. */
+	code?: number;
 	count: number;
 };
 

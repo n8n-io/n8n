@@ -28,10 +28,13 @@ import type {
 	AppBindingsResponse,
 	AppBuildResponse,
 	AppResponse,
+	McpServerAgentToolCandidate,
 	McpServerDetailResponse,
+	McpServerNodeTool,
 	McpServerResponse,
 	McpServerToolCandidate,
 	McpServerToolDraftField,
+	McpServerToolDetailResponse,
 	McpServerToolDraftResponse,
 	McpServerSkillCandidatesResponse,
 	McpServerToolResponse,
@@ -1541,6 +1544,17 @@ export interface InstanceAiCustomMcpServerService {
 		options: CustomMcpServerCandidateQuery,
 	): Promise<CustomMcpServerCandidatePage>;
 	addTools(ref: CustomMcpServerRef, workflowIds: string[]): Promise<McpServerToolResponse[]>;
+	listAgentCandidates(ref: CustomMcpServerRef): Promise<McpServerAgentToolCandidate[]>;
+	addAgentTool(ref: CustomMcpServerRef, agentId: string): Promise<McpServerToolResponse>;
+	checkNodeTool(ref: CustomMcpServerRef, node: McpServerNodeTool): Promise<void>;
+	addNodeTool(ref: CustomMcpServerRef, node: McpServerNodeTool): Promise<McpServerToolResponse>;
+	/** One tool with its stored node when it is a node tool. */
+	getToolDetail(ref: CustomMcpServerRef, toolId: string): Promise<McpServerToolDetailResponse>;
+	updateNodeTool(
+		ref: CustomMcpServerRef,
+		toolId: string,
+		node: McpServerNodeTool,
+	): Promise<McpServerToolResponse>;
 	updateTool(
 		ref: CustomMcpServerRef,
 		toolId: string,

@@ -19,6 +19,9 @@ import { useModulePushDispatcher } from '@/app/composables/useModulePushDispatch
 import { useMcpDiscoveryEnrollment } from '@/experiments/surfaceMcpToClaudeTrialUsers/useMcpDiscovery';
 // EOF Experiment cleanup
 import { useTrialIntroModalAutoOpen } from '@/experiments/trialIntroModal/useTrialIntroModalAutoOpen';
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+import { useUnpublishedWorkflowsReminderAutoOpen } from '@/experiments/unpublishedWorkflowsReminder/composables/useUnpublishedWorkflowsReminderAutoOpen';
+// EOF Experiment cleanup
 import WorkflowErrorNudge from '@/features/ai/instanceAi/workflowErrorNudge/components/WorkflowErrorNudge.vue';
 import { CODEMIRROR_TOOLTIP_CONTAINER_ELEMENT_ID, HIRING_BANNER, VIEWS } from '@/app/constants';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
@@ -89,6 +92,9 @@ useBackendStatus();
 useModulePushDispatcher({ router });
 
 useTrialIntroModalAutoOpen();
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+useUnpublishedWorkflowsReminderAutoOpen();
+// EOF Experiment cleanup
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 useMcpDiscoveryEnrollment();
 // EOF Experiment cleanup

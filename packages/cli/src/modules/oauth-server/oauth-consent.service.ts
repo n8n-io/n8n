@@ -13,7 +13,11 @@ import type { OAuthFlowOutcome } from './oauth-server.events';
 import { OAuthHelpers } from './oauth.helpers';
 import { ForbiddenError, UserError } from '@n8n/errors';
 import { EventService, UrlService } from '@n8n/backend-services';
-import { ProtectedResourceRegistry, type ProtectedResource } from '@n8n/backend-services/auth';
+import {
+	ProtectedResourceRegistry,
+	type ProtectedResource,
+	advertisedScopesOf,
+} from '@n8n/backend-services/auth';
 
 type ConsentDetailsResult =
 	| {
@@ -191,7 +195,8 @@ export class OAuthConsentService {
 		user: User,
 	): Promise<string[]> {
 		if (!resource) return [];
-		return resource.getGrantableScopes ? await resource.getGrantableScopes(user) : resource.scopes;
+		if (resource.getGrantableScopes) return await resource.getGrantableScopes(user);
+		return await advertisedScopesOf(resource);
 	}
 
 	private grantableScopes(supportedScopes: string[], requestedScopes?: string[]): string[] {

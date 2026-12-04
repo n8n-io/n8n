@@ -1054,8 +1054,11 @@ describe('Telemetry', () => {
 					properties: expect.objectContaining({
 						user_id: 'user-1',
 						tool_name: 'validate_agent',
-						parameters: { agentId: '[REDACTED]', settings: { apiKey: '[REDACTED]' } },
-						results: { success: false, error: 'Agent "[REDACTED]" not found' },
+						parameters: {
+							agentId: '[REDACTED:secret]',
+							settings: { apiKey: '[REDACTED:secret]' },
+						},
+						results: { success: false, error: 'Agent "[REDACTED:secret]" not found' },
 					}),
 				}),
 			);

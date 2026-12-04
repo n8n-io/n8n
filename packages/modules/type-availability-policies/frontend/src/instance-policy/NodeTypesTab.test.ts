@@ -1,5 +1,6 @@
 import type { InstanceTypeAccessResponse, NodeTypeUsageResponse } from '@n8n/api-types';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import type { Scope } from '@n8n/permissions';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -13,6 +14,7 @@ import { useInstancePolicyStore } from './instance-policy.store';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import NodeTypesTab from './NodeTypesTab.vue';
 import { findPopupItem, MENU_ITEM } from '../__tests__/popups';
+import { FINANCE } from '../__tests__/projects';
 import { policyTableCells, rowCheckbox, type GetByRole } from '../__tests__/table';
 import type { InstancePolicy, NodeTypeSummary } from '../type-availability-policies.api';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
@@ -23,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 	fetchInstanceAccess: vi.fn(),
 	fetchNodeTypeSummaries: vi.fn(),
 	fetchNodeTypeUsage: vi.fn(),
+	fetchTypeProjectPolicies: vi.fn(),
 	showError: vi.fn(),
 	showMessage: vi.fn(),
 }));
@@ -64,17 +67,20 @@ const access = (
 
 const renderTab = createComponentRenderer(NodeTypesTab);
 
-const setup = async (arrangeAccessReads?: () => void) => {
+const setup = async (
+	arrangeAccessReads?: () => void,
+	scopes: Scope[] = ['nodeTypePolicy:manage'],
+) => {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
-	useRBACStore().setGlobalScopes(['nodeTypePolicy:manage']);
+	useRBACStore().setGlobalScopes(scopes);
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	arrangeAccessReads?.();
 	await useInstancePolicyStore().load(['node']);
 	return renderTab({ pinia });
 };
 
-const { accessCell, usageCells } = policyTableCells(SLACK);
+const { accessCell, usageCells, projectsCell } = policyTableCells(SLACK);
 
 const restrict = async (getByTestId: (id: string) => HTMLElement, name = SLACK) => {
 	await userEvent.click(accessCell(getByTestId, name));
@@ -92,13 +98,43 @@ describe('NodeTypesTab', () => {
 		} satisfies NodeTypeUsageResponse);
 	});
 
+	// `CredentialTypesTab.test.ts` covers the scope rule and the read on each visit.
+	it('shows the projects that restrict each node type to a user with both scopes', async () => {
+		mocks.fetchTypeProjectPolicies.mockResolvedValue({
+			projects: { finance: FINANCE },
+			types: { [SLACK]: { restrictedBy: ['finance'], optedInBy: [] } },
+		});
+		const { findByText, getByTestId } = await setup(undefined, [
+			'nodeTypePolicy:manage',
+			'credentialTypePolicy:manage',
+		]);
+
+		await findByText('Slack Trigger');
+		await waitFor(() =>
+			expect(projectsCell(getByTestId)).toHaveTextContent('Restricted in Finance Automation'),
+		);
+		expect(projectsCell(getByTestId, SLACK_TRIGGER)).toHaveTextContent('—');
+		expect(mocks.fetchTypeProjectPolicies).toHaveBeenCalledWith(expect.anything(), 'node');
+	});
+
+	it('has no Projects column and reads no project lists with the node scope only', async () => {
+		const { findByText, queryByRole, queryByTestId } = await setup(undefined, [
+			'nodeTypePolicy:manage',
+		]);
+
+		await findByText('Slack Trigger');
+		expect(queryByRole('columnheader', { name: 'Projects' })).not.toBeInTheDocument();
+		expect(queryByTestId(`instance-policy-projects-${SLACK}`)).not.toBeInTheDocument();
+		expect(mocks.fetchTypeProjectPolicies).not.toHaveBeenCalled();
+	});
+
 	// `useTypeUsage.test.ts` covers the loading and failure states.
 	it('shows the usage of each node type, and 0 for a node type that no workflow uses', async () => {
 		const { findByText, getByTestId } = await setup();
 
 		await findByText('Slack Trigger');
-		await waitFor(() => expect(usageCells(getByTestId)).toEqual(['1', '3', '2', '1']));
-		expect(usageCells(getByTestId, SLACK_TRIGGER)).toEqual(['0', '0', '0', '0']);
+		await waitFor(() => expect(usageCells(getByTestId)).toEqual(['3', '2', '1']));
+		expect(usageCells(getByTestId, SLACK_TRIGGER)).toEqual(['0', '0', '0']);
 		expect(mocks.fetchNodeTypeUsage).toHaveBeenCalledTimes(1);
 	});
 
@@ -162,7 +198,7 @@ describe('NodeTypesTab', () => {
 			expect(getByTestId(`instance-policy-community-${MCP_CLIENT}`)).toHaveTextContent(
 				/^Community node$/,
 			);
-			expect(usageCells(getByTestId, MCP_CLIENT)).toEqual(['1', '4', '2', '1']);
+			expect(usageCells(getByTestId, MCP_CLIENT)).toEqual(['4', '2', '1']);
 			expect(queryByText('Browserless')).not.toBeInTheDocument();
 		});
 
@@ -183,7 +219,7 @@ describe('NodeTypesTab', () => {
 				'src',
 				'https://cdn.example.com/browserless.svg',
 			);
-			expect(usageCells(getByTestId, BROWSERLESS)).toEqual(['—', '—', '—', '—']);
+			expect(usageCells(getByTestId, BROWSERLESS)).toEqual(['—', '—', '—']);
 		});
 
 		it('restricts a node that is not installed by its name', async () => {
@@ -294,7 +330,7 @@ describe('NodeTypesTab', () => {
 		await findByText('Slack');
 
 		const cell = accessCell(getByTestId);
-		expect(cell).toHaveTextContent('Open to project opt-in');
+		expect(cell).toHaveTextContent('Projects decide');
 		expect(within(cell).queryByRole('button')).not.toBeInTheDocument();
 	});
 

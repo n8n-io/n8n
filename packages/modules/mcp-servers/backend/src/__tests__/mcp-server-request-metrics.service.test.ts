@@ -104,6 +104,26 @@ describe('McpServerRequestMetricsService', () => {
 		expect(unsubscribe).toHaveBeenCalledTimes(1);
 	});
 
+	it('keeps one row for each JSON-RPC error code', () => {
+		const { service, emitSpy } = setup();
+		const call = (outcome: 'rpc_error' | 'unknown_tool', rpcCode: number) =>
+			service.recordRequest({ method: 'tools/call', outcome, durationMs: 1, rpcCode });
+
+		call('rpc_error', -32602);
+		call('rpc_error', -32602);
+		call('rpc_error', -32603);
+		call('unknown_tool', -32602);
+		service.flush();
+
+		expect(emitSpy.mock.calls[0][1]).toMatchObject({
+			requests: [
+				{ method: 'tools/call', outcome: 'rpc_error', code: -32602, count: 2 },
+				{ method: 'tools/call', outcome: 'rpc_error', code: -32603, count: 1 },
+				{ method: 'tools/call', outcome: 'unknown_tool', code: -32602, count: 1 },
+			],
+		});
+	});
+
 	it('counts only the OAuth steps of custom MCP server resources', () => {
 		const { service, emitSpy, oauthSteps, sendStep } = setup();
 		service.start(oauthSteps);

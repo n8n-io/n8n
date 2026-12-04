@@ -17,7 +17,12 @@ import type { z } from 'zod';
 import type { CheckOutcome } from './binaryChecks/types';
 import type { AgentModelResolution } from './credentials/model-resolver';
 import type { WorkflowResponse } from './clients/n8n-client';
-import type { AgentRun, AgentSession, AgentUserTurns } from './harness/agent-run-schema';
+import type {
+	AgentApprovals,
+	AgentRun,
+	AgentSession,
+	AgentUserTurns,
+} from './harness/agent-run-schema';
 import type { EvalAttribution } from './harness/attribution';
 import type { CaseSeed, ConversationTurnSchema, EvalTestCaseInput } from './harness/schema';
 
@@ -234,6 +239,8 @@ export interface ExecutionScenario {
 	sessions?: AgentSession[];
 	/** Separate graded statements about the Agent run. Required in direct mode. */
 	expectations?: string[];
+	/** What the simulated user answers to approval requests. Agent runs only. */
+	approvals?: AgentApprovals;
 }
 
 export type ConversationTurn = z.infer<typeof ConversationTurnSchema>;

@@ -112,14 +112,17 @@ export class McpServerRequestMetricsService {
 		outcome: McpServerRequestOutcome;
 		durationMs: number;
 		serverId?: string;
+		/** The JSON-RPC error code, when the server answered with an error. */
+		rpcCode?: number;
 	}): void {
-		const countKey = key(entry.method, entry.outcome);
+		const countKey = key(key(entry.method, entry.outcome), String(entry.rpcCode ?? ''));
 		const row = this.requestCounts.get(countKey);
 		if (row) row.count++;
 		else
 			this.requestCounts.set(countKey, {
 				method: entry.method,
 				outcome: entry.outcome,
+				...(entry.rpcCode !== undefined && { code: entry.rpcCode }),
 				count: 1,
 			});
 

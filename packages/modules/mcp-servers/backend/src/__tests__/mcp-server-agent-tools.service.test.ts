@@ -163,6 +163,17 @@ describe('McpServerToolsService.addAgentTool', () => {
 		},
 	);
 
+	it('refuses an unpublished agent when allowDraft is false', async () => {
+		const { service, tools, agents } = setup();
+		agents.describe.mockResolvedValue({ callable: false, reason: 'not_published' });
+
+		await expect(
+			service.addAgentTool(USER, PROJECT_ID, SERVER_ID, 'agent-9', ACTOR, { allowDraft: false }),
+		).rejects.toThrow(BadRequestError);
+		expect(agents.describe).toHaveBeenCalledWith(PROJECT_ID, 'agent-9', { allowDraft: false });
+		expect(tools.addAgentTool).not.toHaveBeenCalled();
+	});
+
 	it('keeps the text of the add step', async () => {
 		const { service, tools, agents } = setup();
 		agents.describe.mockResolvedValue({ callable: true, name: 'Copywriter', description: null });

@@ -73,6 +73,7 @@ import {
 	INSTANCE_AI_CONVERSATION_HISTORY_FLAG,
 	INSTANCE_AI_APPROVAL_MODES_FLAG,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
+	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
 	INSTANCE_AI_NODE_USAGE_FLAG,
 	INSTANCE_AI_CONVERSATION_HISTORY_ENABLED_VARIANT,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG,
@@ -6794,7 +6795,8 @@ describe('createExecutionAdapter run()', () => {
 		);
 		expect(tracked?.[1].error).not.toContain('jane.doe@example.com');
 		expect(tracked?.[1].error).not.toContain('sk-ant-api03');
-		expect(tracked?.[1].error).toContain('[REDACTED]');
+		expect(tracked?.[1].error).toContain('[REDACTED:email]');
+		expect(tracked?.[1].error).toContain('[REDACTED:secret]');
 	});
 
 	it('keeps upstream error details out of telemetry even when the privacy setting allows them', async () => {
@@ -9408,6 +9410,19 @@ describe('resolveExperimentGates', () => {
 			preferencesNoteVariant: variant,
 		});
 	});
+
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	it.each([
+		['variant', true],
+		['control', undefined],
+		[undefined, undefined],
+	])('enables the unpublished workflows reminder hand-off for %s: %s', async (variant, enabled) => {
+		stubContainer(variant ? { [UNPUBLISHED_WORKFLOWS_REMINDER_FLAG]: variant } : {});
+
+		const gates = await createAdapter().resolveExperimentGates(user);
+		expect(gates.unpublishedWorkflowsReminderEnabled).toBe(enabled);
+	});
+	// EOF Experiment cleanup
 
 	it('disables experiment gates for control variants', async () => {
 		stubContainer({

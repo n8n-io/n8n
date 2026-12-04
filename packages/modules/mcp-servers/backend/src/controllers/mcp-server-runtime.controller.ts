@@ -25,7 +25,7 @@ import {
 	McpServerRequestMetricsService,
 	normalizeMcpMethod,
 } from '../services/mcp-server-request-metrics.service';
-import type { McpServerCaller, McpServerRpcError } from '../services/mcp-server-runtime.service';
+import type { McpServerCaller } from '../services/mcp-server-runtime.service';
 import { McpServerRuntimeService } from '../services/mcp-server-runtime.service';
 
 type RuntimeRequest = Request<{ slug: string }>;
@@ -46,12 +46,25 @@ function refusalOutcome(reason: RefusalReason): McpServerRequestOutcome {
 	}
 }
 
+/** What the MCP handler reported about one request. */
+interface RpcSignals {
+	unknownTool: boolean;
+	errorCode?: number;
+}
+
 /** The outcome of a request that the MCP handler answered. */
-function responseOutcome(status: number, rpcError?: McpServerRpcError): McpServerRequestOutcome {
+function responseOutcome(status: number, rpc: RpcSignals): McpServerRequestOutcome {
 	if (status >= 500) return 'error';
 	if (status === 404) return 'not_found';
 	if (status >= 400) return 'bad_request';
-	return rpcError ?? 'ok';
+	if (rpc.unknownTool) return 'unknown_tool';
+	return rpc.errorCode === undefined ? 'ok' : 'rpc_error';
+}
+
+/** JSON-RPC reserves -32768 to -32000. Other codes go out as one value, to keep the rows few. */
+function rpcCodeOf(code: number | undefined): number | undefined {
+	if (code === undefined) return undefined;
+	return Number.isInteger(code) && code >= -32768 && code <= -32000 ? code : 0;
 }
 
 // The routes skip the n8n session and take a bearer token, so they get an IP rate limit, as the
@@ -81,12 +94,17 @@ export class McpServerRuntimeController {
 	async handle(req: RuntimeRequest, res: Response) {
 		const startedAt = Date.now();
 		const method = normalizeMcpMethod(req.body);
-		const recordMetric = (outcome: McpServerRequestOutcome, serverId?: string) => {
+		const recordMetric = (
+			outcome: McpServerRequestOutcome,
+			serverId?: string,
+			rpcCode?: number,
+		) => {
 			this.metrics.recordRequest({
 				method,
 				outcome,
 				durationMs: Math.max(0, Date.now() - startedAt),
 				serverId,
+				rpcCode,
 			});
 		};
 
@@ -118,20 +136,23 @@ export class McpServerRuntimeController {
 			const { toNodeHandler } = await lazyImport<typeof import('@modelcontextprotocol/node')>(
 				async () => await import('@modelcontextprotocol/node'),
 			);
-			// A JSON-RPC error goes back in a 200 response, so the handlers report it here.
-			let rpcError: McpServerRpcError | undefined;
+			// A JSON-RPC error goes back in a 200 response, so the server reports it here.
+			const rpc: RpcSignals = { unknownTool: false };
 			const handler = createMcpHandler(
 				async () =>
 					await this.runtime.createServer(server, caller, {
-						onRpcError: (kind) => {
-							rpcError ??= kind;
+						onUnknownTool: () => {
+							rpc.unknownTool = true;
+						},
+						onRpcErrorCode: (code) => {
+							rpc.errorCode ??= code;
 						},
 					}),
 				{ legacy: 'stateless', onerror: (error) => this.logError(error) },
 			);
 			await toNodeHandler(handler)(req, res, req.body);
-			const outcome = responseOutcome(res.statusCode, rpcError);
-			recordMetric(outcome, server.id);
+			const outcome = responseOutcome(res.statusCode, rpc);
+			recordMetric(outcome, server.id, rpcCodeOf(rpc.errorCode));
 			if (outcome === 'ok') {
 				await this.trackInitialize(server, caller, req.body);
 			}

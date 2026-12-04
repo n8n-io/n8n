@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	setInstanceTypeAccess: vi.fn(),
 	fetchNodeTypeUsage: vi.fn(),
 	fetchCredentialTypeUsage: vi.fn(),
+	fetchTypeProjectPolicies: vi.fn(),
 }));
 
 vi.mock('../type-availability-policies.api', () => ({
@@ -20,6 +21,7 @@ vi.mock('../type-availability-policies.api', () => ({
 	setInstanceTypeAccess: mocks.setInstanceTypeAccess,
 	fetchNodeTypeUsage: mocks.fetchNodeTypeUsage,
 	fetchCredentialTypeUsage: mocks.fetchCredentialTypeUsage,
+	fetchTypeProjectPolicies: mocks.fetchTypeProjectPolicies,
 }));
 
 vi.mock('@n8n/stores/useRootStore', () => ({
@@ -407,6 +409,63 @@ describe('useInstancePolicyStore', () => {
 		});
 	});
 
+	describe('pendingAccess', () => {
+		const SLACK = 'n8n-nodes-base.slack';
+		const NOTION = 'n8n-nodes-base.notion';
+
+		// Saves a pick as the tabs and the dialogs do: the pick settles after the read that follows.
+		async function saveDenyPick(store: ReturnType<typeof useInstancePolicyStore>, type: string) {
+			const pick = store.pendingAccess.node.start(type, 'deny');
+			const result = await store.setAccess('node', [{ type, access: 'deny' }]);
+			store.pendingAccess.node.settle(
+				[[type, pick]],
+				result.status === 'saved' ? result.version : undefined,
+			);
+		}
+
+		it('keeps the picks of the own saves when their access reads fail', async () => {
+			mocks.setInstanceTypeAccess
+				.mockResolvedValueOnce({ ...nodePolicy(4), warnings: [] })
+				.mockResolvedValueOnce({ ...nodePolicy(5), warnings: [] });
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+
+			await saveDenyPick(store, SLACK);
+			await saveDenyPick(store, NOTION);
+			await store.load(['node']);
+
+			expect([...store.pendingAccess.node.pending.keys()]).toEqual([SLACK, NOTION]);
+		});
+
+		it('drops the saved picks when a load brings a newer version and its access read fails', async () => {
+			mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(4), warnings: [] });
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+			await saveDenyPick(store, SLACK);
+			mocks.fetchInstancePolicy.mockResolvedValue(nodePolicy(5));
+
+			await store.load(['node']);
+
+			expect(store.pendingAccess.node.pending.size).toBe(0);
+		});
+
+		it('drops the saved picks when a save finds a newer version and its access read fails', async () => {
+			mocks.setInstanceTypeAccess.mockResolvedValueOnce({ ...nodePolicy(4), warnings: [] });
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+			await saveDenyPick(store, SLACK);
+			mocks.setInstanceTypeAccess.mockRejectedValue(conflict());
+			mocks.fetchInstancePolicy.mockResolvedValue(nodePolicy(5));
+
+			await saveDenyPick(store, NOTION);
+
+			expect(store.pendingAccess.node.pending.size).toBe(0);
+		});
+	});
+
 	describe('load', () => {
 		it('loads the policy of each kind', async () => {
 			const store = useInstancePolicyStore();
@@ -723,6 +782,45 @@ describe('useInstancePolicyStore', () => {
 	});
 
 	// `useTypeUsage.test.ts` covers the counts of one kind.
+	describe('project lists', () => {
+		const AIRTABLE = 'n8n-nodes-base.airtable';
+		const FINANCE = { projectId: 'finance', name: 'Finance', icon: null };
+		const MARKETING = { projectId: 'marketing', name: 'Marketing', icon: null };
+		const projects = { finance: FINANCE, marketing: MARKETING };
+
+		it('reads the lists again when the instance lets projects decide a type, so an opt-in shows', async () => {
+			// The server lists an opt-in only while the instance lets projects decide the type.
+			mocks.fetchTypeProjectPolicies
+				.mockResolvedValueOnce({ projects, types: {} })
+				.mockResolvedValueOnce({
+					projects,
+					types: { [AIRTABLE]: { restrictedBy: [], optedInBy: ['marketing'] } },
+				});
+			mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(4), warnings: [] });
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			await store.loadProjectPolicies('node');
+
+			await store.setAccess('node', [{ type: AIRTABLE, access: 'delegate' }]);
+
+			await vi.waitFor(() =>
+				expect(store.restrictedByOf('node', AIRTABLE, 'delegate')).toEqual([FINANCE]),
+			);
+			expect(mocks.fetchTypeProjectPolicies).toHaveBeenCalledTimes(2);
+			expect(mocks.fetchTypeProjectPolicies).toHaveBeenLastCalledWith(expect.anything(), 'node');
+		});
+
+		it('reads no lists after a save when the page did not read them', async () => {
+			mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(4), warnings: [] });
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+
+			await store.setAccess('node', [{ type: AIRTABLE, access: 'delegate' }]);
+
+			expect(mocks.fetchTypeProjectPolicies).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('loadUsage', () => {
 		const SLACK = 'n8n-nodes-base.slack';
 		const SLACK_USAGE = { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 };

@@ -1,18 +1,18 @@
-import type { InstanceTypeAccess, InstanceTypeAccessResponse } from '@n8n/api-types';
+import type { InstanceTypeAccess, InstanceTypeAccessResponse, PolicyAction } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { isCommunityPackageName } from 'n8n-workflow';
 import { defineStore } from 'pinia';
-import { markRaw } from 'vue';
 
+import { useTypeProjectPolicies } from './useTypeProjectPolicies';
 import type { CommunityNodeInfo } from '../policy-access/communityNode';
 import { usePolicyAccessState, type TypeAccessSnapshot } from '../policy-access/policyAccessState';
-import { usePendingTypeAccess } from '../policy-access/usePendingTypeAccess';
 import { loadMissingUsage as loadMissing, useTypeUsage } from '../policy-access/useTypeUsage';
 import {
 	fetchCredentialTypeUsage,
 	fetchInstancePolicy,
 	fetchInstanceAccess,
 	fetchNodeTypeUsage,
+	fetchTypeProjectPolicies,
 	setInstanceTypeAccess,
 	type InstancePolicy,
 } from '../type-availability-policies.api';
@@ -57,6 +57,16 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 	const rootStore = useRootStore();
 	const typeAvailabilityStore = useTypeAvailabilityPoliciesStore();
 
+	// Held here, because the Projects dialog of a tab reads the project names.
+	const projectPolicies = {
+		node: useTypeProjectPolicies(
+			async () => await fetchTypeProjectPolicies(rootStore.restApiContext, 'node'),
+		),
+		credential: useTypeProjectPolicies(
+			async () => await fetchTypeProjectPolicies(rootStore.restApiContext, 'credential'),
+		),
+	};
+
 	// The instance source: the three `/instance` calls. The state itself does not know the scope.
 	const state = usePolicyAccessState({
 		readPolicy: async (kind): Promise<InstancePolicy<RestrictedTypeKind>> =>
@@ -71,20 +81,16 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 				),
 			),
 		// The availability store holds the instance answer too, so a new instance policy refreshes it.
-		onPolicyChanged: () => {
+		// The project lists depend on it too: a project opts in only to a type that projects decide.
+		onPolicyChanged: (kind) => {
 			void typeAvailabilityStore.reload();
+			void projectPolicies[kind].reload();
 		},
 		writeAccess: async (kind, changes, version) =>
 			await setInstanceTypeAccess(rootStore.restApiContext, kind, {
 				changes: [...changes],
 				version,
 			}),
-	});
-
-	// The table and the access dialog share the picks of each kind, so both show a change that saves.
-	const pendingAccess = markRaw({
-		node: usePendingTypeAccess(() => state.typeAccess.node?.version),
-		credential: usePendingTypeAccess(() => state.typeAccess.credential?.version),
 	});
 
 	// Held here and not in each tab, because an access dialog shows the usage of both kinds.
@@ -100,6 +106,17 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 
 	const usageOf = (kind: RestrictedTypeKind, typeName: string) => usage[kind].usageOf(typeName);
 
+	const loadProjectPolicies = async (kind: RestrictedTypeKind) =>
+		await projectPolicies[kind].load();
+
+	const restrictedByOf = (kind: RestrictedTypeKind, typeName: string, access: PolicyAction) =>
+		projectPolicies[kind].restrictedByOf(typeName, access);
+
+	const projectOf = (kind: RestrictedTypeKind, projectId: string) =>
+		projectPolicies[kind].projectOf(projectId);
+
+	const projectCountOf = (kind: RestrictedTypeKind) => projectPolicies[kind].projectCount.value;
+
 	return {
 		policies: state.policies,
 		loadStates: state.loadStates,
@@ -111,7 +128,12 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 		loadUsage,
 		loadMissingUsage,
 		usageOf,
+		loadProjectPolicies,
+		restrictedByOf,
+		projectOf,
+		projectCountOf,
 		setAccess: state.setAccess,
-		pendingAccess,
+		pendingAccess: state.pendingAccess,
+		isCurrent: state.isCurrent,
 	};
 });

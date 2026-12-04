@@ -11,14 +11,16 @@ import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createReusableTemplate } from '@vueuse/core';
-import { computed, onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import CredentialTypesTab from './CredentialTypesTab.vue';
 import TypeAccessDialog from './access-dialog/TypeAccessDialog.vue';
+import { useInstanceTypeAccessScope } from './useInstanceTypeAccessScope';
 import NodeTypesTab from './NodeTypesTab.vue';
 import RestrictReviewDialog from '../policy-access/restrict-review/RestrictReviewDialog.vue';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
+import TypeProjectsDialog from './TypeProjectsDialog.vue';
 import { useInstancePolicy } from './useInstancePolicy';
 import { useTypeAccessDetails } from '../policy-access/useTypeAccessDetails';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
@@ -62,6 +64,17 @@ const { activeTab, details, openDetails, closeDetails, onDialogCloseAutoFocus } 
 			});
 		},
 	});
+
+// The type of the active tab whose access by project shows. Another tab closes the dialog.
+const projectsOf = ref<{ name: string; label: string } | null>(null);
+
+function openProjects(name: string, label: string) {
+	projectsOf.value = { name, label };
+}
+
+watch(activeTab, () => {
+	projectsOf.value = null;
+});
 
 // A user who skips the landing page on the way in goes back to Policies.
 const back = computed(() =>
@@ -117,12 +130,22 @@ onMounted(() => {
 				data-test-id="instance-policy-tabs"
 			/>
 		</DefineTabs>
-		<CredentialTypesTab v-if="activeTab === 'credential'" ref="tab" @open="openDetails">
+		<CredentialTypesTab
+			v-if="activeTab === 'credential'"
+			ref="tab"
+			@open="openDetails"
+			@open-projects="openProjects"
+		>
 			<template #toolbar-start>
 				<ReuseTabs />
 			</template>
 		</CredentialTypesTab>
-		<NodeTypesTab v-else-if="activeTab === 'node'" ref="tab" @open="openDetails">
+		<NodeTypesTab
+			v-else-if="activeTab === 'node'"
+			ref="tab"
+			@open="openDetails"
+			@open-projects="openProjects"
+		>
 			<template #toolbar-start>
 				<ReuseTabs />
 			</template>
@@ -132,8 +155,17 @@ onMounted(() => {
 			open
 			:kind="details.kind"
 			:name="details.name"
+			:use-scope="useInstanceTypeAccessScope"
 			@update:open="closeDetails"
 			@close-auto-focus="onDialogCloseAutoFocus"
+		/>
+		<TypeProjectsDialog
+			v-if="projectsOf && activeTab"
+			open
+			:kind="activeTab"
+			:type-name="projectsOf.name"
+			:type-label="projectsOf.label"
+			@update:open="projectsOf = null"
 		/>
 		<RestrictReviewDialog scope="instance" :stacked="!!details" />
 	</N8nSettingsLayout>

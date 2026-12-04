@@ -16,7 +16,7 @@ import { appNameSchema, appNamespaceSchema, appPreviewElementSchema } from './ap
 import { MAX_APP_BINDINGS } from './app-binding.schema';
 import { folderNameSchema } from './folder.schema';
 import type { McpRegistryServerIconResponse } from './mcp-registry.schema';
-import { TimeZoneSchema } from './timezone.schema';
+import { StrictTimeZoneSchema, TimeZoneSchema } from './timezone.schema';
 import { AgentJsonConfigSchema, type AgentJsonConfig } from '../agents/agent-json-config.schema';
 import {
 	AGENT_BUILDER_TOOL_NAMES,
@@ -1972,11 +1972,69 @@ export type InstanceAiMigrationReportHandoffContext = z.infer<
 	typeof instanceAiMigrationReportHandoffContextSchema
 >;
 
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+/**
+ * How close an unpublished workflow is to running on its own, from its last test run
+ * (the last full run, or else the last run of single steps):
+ * - `ready`: it has a real trigger, and a full run of the current version passed without pinned data
+ * - `needsTest`: it has a real trigger and a run passed, but it needs one more full test: only
+ *   single steps ran, it changed after the run, or it has pinned data
+ * - `manualOnly`: it has only a manual trigger and the run passed
+ * - `failed`: the run failed
+ */
+export const UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW_STATUSES = [
+	'ready',
+	'needsTest',
+	'manualOnly',
+	'failed',
+] as const;
+export type UnpublishedWorkflowsReminderWorkflowStatus =
+	(typeof UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW_STATUSES)[number];
+
+/** The PostHog flag of the unpublished workflows reminder experiment. The editor and the server read it. */
+export const UNPUBLISHED_WORKFLOWS_REMINDER_FLAG = '160_unpublished_workflows_reminder';
+
+/** A workflow that the unpublished workflows reminder can offer. */
+export interface UnpublishedWorkflowsReminderCandidate {
+	id: string;
+	name: string;
+	/** ISO date. */
+	updatedAt: string;
+	status: UnpublishedWorkflowsReminderWorkflowStatus;
+	/** ISO date of the test run that decided the status. */
+	testedAt: string;
+}
+
+export interface UnpublishedWorkflowsReminderCandidatesResponse {
+	workflows: UnpublishedWorkflowsReminderCandidate[];
+	/** The user had a successful production run of a workflow before this check. */
+	userActivated: boolean;
+}
+
+/** The workflows that the last modal showed, with their current status, in the order of the modal. */
+export interface UnpublishedWorkflowsReminderShownResponse {
+	workflows: UnpublishedWorkflowsReminderCandidate[];
+}
+
+/**
+ * Opens the Assistant on one workflow from the unpublished workflows reminder.
+ * The server reads the status of the workflow itself.
+ */
+export const instanceAiUnpublishedWorkflowsReminderHandoffContextSchema = z.object({
+	source: z.literal('unpublished-workflows-reminder'),
+	workflowId: z.string().min(1).max(64),
+});
+export type InstanceAiUnpublishedWorkflowsReminderHandoffContext = z.infer<
+	typeof instanceAiUnpublishedWorkflowsReminderHandoffContextSchema
+>;
+// EOF Experiment cleanup
+
 export const instanceAiHandoffContextSchema = z.discriminatedUnion('source', [
 	instanceAiCredentialHandoffContextSchema,
 	instanceAiAgentPreviewHandoffContextSchema,
 	instanceAiSetupPanelExecuteHandoffContextSchema,
 	instanceAiMigrationReportHandoffContextSchema,
+	instanceAiUnpublishedWorkflowsReminderHandoffContextSchema, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 ]);
 export type InstanceAiHandoffContext = z.infer<typeof instanceAiHandoffContextSchema>;
 
@@ -2116,6 +2174,8 @@ export interface InstanceAiCloudBrowserLoginToSaveResponse {
  * - `agent_preview` — send a preview chat session to Instance AI
  * - `self_healing_result` — continue from a saved Assistant report in the Inbox
  * - `migration_report`: fix one finding of the major-version migration report
+ * - `unpublished_workflows_reminder` — a workflow button in the unpublished workflows reminder (modal or workflow card).
+ *   Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
  * - `assistant_page` — first message typed on the Instance AI empty/home page
  * - `onboarding` — seeded "Welcome to n8n" thread for a new user; the greeting is stored before the first user turn
  * - `preferences_empty_state` — "Suggest preferences" on the empty AI preferences page
@@ -2141,6 +2201,7 @@ export const INSTANCE_AI_THREAD_SOURCES = [
 	'agent_preview',
 	'self_healing_result',
 	'migration_report',
+	'unpublished_workflows_reminder', // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	'assistant_page',
 	'onboarding',
 	'preferences_empty_state', // Experiment cleanup (127_preferences_empty_state)
@@ -2182,6 +2243,8 @@ export type InstanceAiThreadSourcePersisted =
  *   change request, dropped into the composer
  * - `handoff_migration_report`: fix one migration report finding, from the
  *   finding row or after an automated migration left work behind
+ * - `handoff_unpublished_workflows_reminder` — get one workflow from the unpublished workflows reminder running
+ * - `cloud_onboarding_build` — a Cloud onboarding prompt the owner chooses to send or edit
  * - `template_adjustment` — "start from this template and help me adapt it",
  *   from the in-app template preview or an n8n.io deep link
  * - `template_example` — a featured example card on the empty state
@@ -2205,6 +2268,10 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'handoff_setup_panel_execute',
 	'handoff_agent_change_request',
 	'handoff_migration_report',
+	'handoff_unpublished_workflows_reminder', // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	'cloud_onboarding_build',
+	// EOF Experiment cleanup
 	'template_adjustment',
 	'template_example',
 	'suggestion_catalog',
@@ -3311,6 +3378,8 @@ export interface InstanceAiEvalAgentToolCallRecord {
 	interceptedRequests: InstanceAiEvalInterceptedRequest[];
 	/** True when the call required approval and eval auto-approved it. */
 	autoApproved?: boolean;
+	/** True when the call required approval and the eval denied it (`approvals`). */
+	approvalDenied?: boolean;
 }
 
 /** One recorded (passthrough) call to the agent's real model provider. Bodies are redacted and truncated. */
@@ -3367,6 +3436,11 @@ export const instanceAiEvalAgentRunOptionsSchema = z.object({
 	/** Deep-merged onto the Agent config (objects merge, arrays and scalars
 	 *  replace), then validated against the Agent JSON config schema. */
 	configOverrides: z.record(z.string(), z.unknown()).optional(),
+	/** The time the Agent sees as now, so a date-dependent case gives the same
+	 *  result on any day. Omitted: the real clock. */
+	now: z.string().datetime({ offset: true }).optional(),
+	/** The timezone the Agent sees with `now`. Omitted: the instance timezone. */
+	timezone: StrictTimeZoneSchema.optional(),
 	/** Runs the Agent as the builder preview chat: preview chat policy, preview
 	 *  approvals and MCP guard, plus any preview-only tools (such as the assistant
 	 *  hand-off, AGENT-1689). */
@@ -3374,6 +3448,27 @@ export const instanceAiEvalAgentRunOptionsSchema = z.object({
 });
 
 export type InstanceAiEvalAgentRunOptions = z.infer<typeof instanceAiEvalAgentRunOptionsSchema>;
+
+/** The clock a direct Agent run pins (`agentRun.now` and `agentRun.timezone`). */
+export interface InstanceAiEvalAgentPinnedClock {
+	now: string;
+	timezone?: string;
+}
+
+/**
+ * What the eval does when a tool call of the Agent asks for approval:
+ * `approve` grants every request (the default), `deny` refuses every one, and
+ * `{ deny: [...] }` refuses the listed tools and grants the others. Tool names
+ * are the names the Agent calls, after `call_tool` resolves them.
+ */
+export const instanceAiEvalAgentApprovalPolicySchema = z.union([
+	z.enum(['approve', 'deny']),
+	z.object({ deny: z.array(z.string().min(1)).min(1).max(50) }).strict(),
+]);
+
+export type InstanceAiEvalAgentApprovalPolicy = z.infer<
+	typeof instanceAiEvalAgentApprovalPolicySchema
+>;
 
 export const instanceAiEvalAgentThreadTurnSchema = z.object({
 	threadId: z.string().uuid(),
@@ -3465,6 +3560,8 @@ export interface InstanceAiEvalAgentExecutionResult {
 	memory?: InstanceAiEvalAgentMemoryState;
 	/** Side-call model usage reported during the turn. Not in `usage`. */
 	sideCallUsage?: InstanceAiEvalAgentSideCallUsage[];
+	/** The clock the Agent ran on, when the request pinned one. */
+	pinnedClock?: InstanceAiEvalAgentPinnedClock;
 }
 
 export class InstanceAiEvalAgentExecutionRequest extends Z.class({
@@ -3485,6 +3582,8 @@ export class InstanceAiEvalAgentExecutionRequest extends Z.class({
 	thread: instanceAiEvalAgentThreadTurnSchema.optional(),
 	/** Memory and config variants of the run. Omitted: memory stripped. */
 	agentRun: instanceAiEvalAgentRunOptionsSchema.optional(),
+	/** What to do with tool calls that ask for approval. Omitted: approve all. */
+	approvals: instanceAiEvalAgentApprovalPolicySchema.optional(),
 	/**
 	 * With memory on and `thread` set: before responding, wait for the turn's
 	 * background memory work (observer, reflector, episodic) to finish, and fail

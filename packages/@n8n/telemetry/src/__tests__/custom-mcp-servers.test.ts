@@ -79,7 +79,7 @@ describe('custom MCP server events', () => {
 	);
 
 	it.each(builderEvents.map((event) => [event.name, event]))(
-		'%s says if the action came from the UI or the Assistant',
+		'%s says if the action came from the UI, the Assistant, or the n8n MCP',
 		(_name, event) => {
 			const shape = event.properties.shape as Record<
 				string,
@@ -87,6 +87,7 @@ describe('custom MCP server events', () => {
 			>;
 			expect(shape.source.safeParse('ui').success).toBe(true);
 			expect(shape.source.safeParse('assistant').success).toBe(true);
+			expect(shape.source.safeParse('mcp').success).toBe(true);
 			expect(shape.source.safeParse('api').success).toBe(false);
 		},
 	);

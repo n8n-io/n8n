@@ -1,7 +1,6 @@
 import {
 	MCP_SERVER_SKILL_TOOL_NAMES,
 	type CustomMcpWorkflowTriggerKind,
-	type McpServerRequestOutcome,
 	type McpServerToolCallStatus,
 	type McpServerToolErrorReason,
 	type McpServerToolRefusalReason,
@@ -153,12 +152,12 @@ const RUN_STATUS_MESSAGES = {
 
 const CLIENT_NAME_MAX_LENGTH = 255;
 
-/** A JSON-RPC error that the MCP SDK sends in a 200 response. */
-export type McpServerRpcError = Extract<McpServerRequestOutcome, 'unknown_tool' | 'rpc_error'>;
-
 /** Callbacks of one runtime request, for the request metrics. */
 export interface RuntimeSignals {
-	onRpcError?: (kind: McpServerRpcError) => void;
+	/** A `tools/call` named a tool that the server does not have. */
+	onUnknownTool?: () => void;
+	/** The server sent a JSON-RPC error response. The SDK sends it in a 200 response. */
+	onRpcErrorCode?: (code: number) => void;
 }
 
 /** The byte size of the text that goes back to the client. The text is already serialized. */
@@ -343,7 +342,7 @@ export class McpServerRuntimeService {
 		const sdk = await lazyImport<typeof import('@modelcontextprotocol/server')>(
 			async () => await import('@modelcontextprotocol/server'),
 		);
-		const { Server, ProtocolError, ProtocolErrorCode } = sdk;
+		const { Server, ProtocolError, ProtocolErrorCode, isJSONRPCErrorResponse } = sdk;
 		const skillIds = await this.workingSkillIds(server);
 		const mcp = new Server(
 			{ name: server.name, version: '1.0.0' },
@@ -358,6 +357,21 @@ export class McpServerRuntimeService {
 				...(server.description && { instructions: server.description }),
 			},
 		);
+
+		// The SDK connects this object to the transport of the request. Every error response, also
+		// the ones that the SDK makes itself (unknown method, invalid params), goes through `send`.
+		const { onRpcErrorCode } = signals;
+		if (onRpcErrorCode) {
+			const connect = mcp.connect.bind(mcp);
+			mcp.connect = async (transport) => {
+				const send = transport.send.bind(transport);
+				transport.send = async (message, options) => {
+					if (isJSONRPCErrorResponse(message)) onRpcErrorCode(message.error.code);
+					await send(message, options);
+				};
+				await connect(transport);
+			};
+		}
 
 		// A client without the skills extension reads the skills through tools. A 2025 client
 		// gets the tools even when it has the extension, because only a 2026 request says so.
@@ -382,7 +396,7 @@ export class McpServerRuntimeService {
 			// A skill row holds a key in the tool name column. It is not a tool.
 			if (!tool || tool.kind === 'skill') {
 				// Protocol-level InvalidParams errors have no tool or toolKind; skip logging so arbitrary client names do not pollute the log or filter list.
-				signals.onRpcError?.('unknown_tool');
+				signals.onUnknownTool?.();
 				throw new ProtocolError(
 					ProtocolErrorCode.InvalidParams,
 					`Unknown tool: ${request.params.name}`,
@@ -390,12 +404,11 @@ export class McpServerRuntimeService {
 			}
 			const outcome = await this.callTool(server, tool, request, caller);
 			if ('invalidInput' in outcome) {
-				signals.onRpcError?.('rpc_error');
 				throw new ProtocolError(ProtocolErrorCode.InvalidParams, outcome.invalidInput);
 			}
 			return outcome.result;
 		});
-		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, caller, skillIds, signals);
+		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, caller, skillIds);
 		return mcp;
 	}
 
@@ -420,7 +433,6 @@ export class McpServerRuntimeService {
 		server: McpServer,
 		caller: McpServerCaller,
 		skillIds: string[],
-		signals: RuntimeSignals,
 	) {
 		const { ProtocolError, ProtocolErrorCode, ResourceNotFoundError } = sdk;
 		mcp.setRequestHandler('skills/list', { params: skillsListParams }, async ({ cursor }) => {
@@ -435,7 +447,6 @@ export class McpServerRuntimeService {
 		mcp.setRequestHandler('skills/get', { params: skillsGetParams }, async ({ uri }) => {
 			const skill = await this.skills.get(server.projectId, skillIds, uri);
 			if (!skill) {
-				signals.onRpcError?.('rpc_error');
 				throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown skill: ${uri}`);
 			}
 			return { skill, ttlMs: 0, cacheScope: 'private' };

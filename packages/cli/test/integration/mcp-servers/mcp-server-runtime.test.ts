@@ -2019,7 +2019,44 @@ describe('Custom MCP server request metrics', () => {
 		await client.close();
 
 		expect(recordRequest).toHaveBeenCalledWith(
-			expect.objectContaining({ method: 'tools/call', outcome: 'unknown_tool', serverId }),
+			expect.objectContaining({
+				method: 'tools/call',
+				outcome: 'unknown_tool',
+				serverId,
+				rpcCode: -32602,
+			}),
+		);
+	});
+
+	it('counts a method that the server does not serve as rpc_error with its JSON-RPC code', async () => {
+		const recordRequest = recorded();
+		const token = await tokenFor(member, resourceUrl(serverSlug));
+
+		const response = await testServer.restlessAgent
+			.post(`/mcp-servers/${serverSlug}`)
+			.set('Accept', 'application/json, text/event-stream')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ jsonrpc: '2.0', id: 1, method: 'prompts/list', params: {} });
+
+		expect(response.status).toBe(200);
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({
+				method: 'prompts/list',
+				outcome: 'rpc_error',
+				serverId,
+				rpcCode: -32601,
+			}),
+		);
+	});
+
+	it('records no JSON-RPC code for a request that succeeds', async () => {
+		const recordRequest = recorded();
+		const token = await tokenFor(member, resourceUrl(serverSlug));
+
+		await post(serverSlug, token);
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ method: 'tools/list', outcome: 'ok', rpcCode: undefined }),
 		);
 	});
 });

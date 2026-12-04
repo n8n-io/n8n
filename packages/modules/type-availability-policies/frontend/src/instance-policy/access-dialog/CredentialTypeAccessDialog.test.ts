@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CredentialTypeAccessDialog from './CredentialTypeAccessDialog.vue';
 import TypeAccessDialog from './TypeAccessDialog.vue';
+import { typeAccessSelectStub } from '../../__tests__/mocks';
 import { useInstancePolicyStore } from '../instance-policy.store';
 import { useRestrictReviewStore } from '../../policy-access/restrict-review/restrict-review.store';
 import { useInstanceTypeAccessScope } from '../useInstanceTypeAccessScope';
@@ -48,14 +49,6 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 		},
 	};
 });
-
-// Element Plus selects do not open in jsdom, so the stub shows the value and picks the other one.
-const typeAccessSelectStub = {
-	props: ['modelValue', 'label', 'disabled'],
-	emits: ['update:modelValue'],
-	template:
-		'<button data-test-id="type-access-select" :data-value="modelValue" :disabled="disabled" @click="$emit(\'update:modelValue\', modelValue === \'deny\' ? \'allow\' : \'deny\')">{{ label }}</button>',
-};
 
 function nodeType(name: string, displayName: string, credentials: string[], version = 1) {
 	return {
@@ -421,6 +414,27 @@ describe('CredentialTypeAccessDialog', () => {
 		expect(credentialSelect()).toHaveAttribute('data-value', 'deny');
 	});
 
+	it('stops showing a saved access when a later policy version comes and its access fails to load', async () => {
+		const { getByTestId } = await setup('airtableApi');
+		mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+		const credentialSelect = () =>
+			within(getByTestId('credential-type-access-credential')).getByTestId('type-access-select');
+		await fireEvent.click(credentialSelect());
+		await waitFor(() => expect(toast.showError).toHaveBeenCalled());
+		expect(credentialSelect()).toHaveAttribute('data-value', 'deny');
+
+		// Another admin changed the policy since the save.
+		mocks.fetchInstancePolicy.mockResolvedValue({
+			scopeId: null,
+			rules: [],
+			defaultAction: 'allow',
+			version: 3,
+		});
+		await useInstancePolicyStore().load(['credential']);
+
+		await waitFor(() => expect(credentialSelect()).not.toHaveAttribute('data-value'));
+	});
+
 	it('keeps showing a later choice when the save of an earlier choice ends', async () => {
 		const firstSave = createDeferredPromise<unknown>();
 		const secondSave = createDeferredPromise<unknown>();
@@ -536,7 +550,12 @@ describe('CredentialTypeAccessDialog', () => {
 
 		const { getByTestId } = renderPageDialog({
 			pinia,
-			props: { kind: 'credential', name: 'airtableApi', open: true },
+			props: {
+				kind: 'credential',
+				name: 'airtableApi',
+				useScope: useInstanceTypeAccessScope,
+				open: true,
+			},
 		});
 
 		await waitFor(() =>

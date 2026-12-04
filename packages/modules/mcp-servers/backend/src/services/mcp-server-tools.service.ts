@@ -683,7 +683,13 @@ export class McpServerToolsService {
 		serverId: string,
 		agentId: string,
 		actor: McpServerActor,
-		options?: { toolName?: string; description?: string; draftSource?: McpServerToolDraftSource },
+		options?: {
+			toolName?: string;
+			description?: string;
+			draftSource?: McpServerToolDraftSource;
+			/** The UI adds a draft agent as a broken tool. MCP clients pass false to refuse it. */
+			allowDraft?: boolean;
+		},
 	): Promise<McpServerToolResponse> {
 		await this.assertCanAddAgents(user, projectId);
 		const server = await this.findServer(projectId, serverId);
@@ -691,7 +697,9 @@ export class McpServerToolsService {
 		if (targetIdsOf(existing, 'agent').has(agentId)) {
 			throw new McpServerAgentToolTakenError(agentId);
 		}
-		const described = await this.agents.describe(projectId, agentId, { allowDraft: true });
+		const described = await this.agents.describe(projectId, agentId, {
+			allowDraft: options?.allowDraft ?? true,
+		});
 		if (!described.callable) {
 			throw new BadRequestError(agentRefusalMessage(agentId, described.reason));
 		}
@@ -794,6 +802,10 @@ export class McpServerToolsService {
 			others.filter((other) => other.id !== exceptToolId).map((other) => other.toolName),
 		);
 		return uniqueToolName(toToolName(nodeName), taken);
+	}
+
+	async checkNodeTool(user: User, projectId: string, node: McpServerNodeTool): Promise<void> {
+		await this.checkNode(user, projectId, node);
 	}
 
 	private async checkNode(user: User, projectId: string, node: McpServerNodeTool): Promise<string> {
