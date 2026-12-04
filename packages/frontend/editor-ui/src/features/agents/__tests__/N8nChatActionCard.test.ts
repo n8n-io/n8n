@@ -276,7 +276,25 @@ describe('N8nChatActionCard', () => {
 		const wrapper = mountCard({ input: calloutCard });
 		const callout = wrapper.find('[data-testid="n8n-chat-card-callout"]');
 		expect(callout.exists()).toBe(true);
-		expect(callout.text()).toContain('Not published yet.');
+		expect(callout.text()).toContain('Not published yet');
 		expect(callout.text()).toContain('Publish the agent to activate the schedule.');
+	});
+
+	it('renders markdown links inside section blocks', () => {
+		const linkCard: N8nChatInteractionInput = {
+			card: {
+				components: [
+					{
+						type: 'section',
+						text: '[Open Preview](/projects/p1/agents/a1?openPreview=true) to try it with a sample lead.',
+					},
+				],
+			},
+		};
+		const wrapper = mountCard({ input: linkCard });
+		const link = wrapper.find('a');
+		expect(link.exists()).toBe(true);
+		expect(link.text()).toBe('Open Preview');
+		expect(link.attributes('href')).toContain('/projects/p1/agents/a1');
 	});
 });
