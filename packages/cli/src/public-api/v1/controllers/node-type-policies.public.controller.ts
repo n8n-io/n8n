@@ -46,7 +46,10 @@ import type { Response } from 'express';
 import { NotFoundError, ServiceUnavailableError, UnexpectedError } from '@n8n/errors';
 import { NODE_TYPES_KIND } from '@/modules/type-availability-policies/constants';
 import type { TypeAvailabilityPolicy } from '@/modules/type-availability-policies/database/entities/type-availability-policy.entity';
-import type { ScopeAttachments } from '@/modules/type-availability-policies/type-availability-policy.service';
+import type {
+	EffectivePolicyWithWarnings,
+	ScopeAttachments,
+} from '@/modules/type-availability-policies/type-availability-policy.service';
 import {
 	encodeNextCursor,
 	resolveOffsetPagination,
@@ -71,6 +74,22 @@ function toPublicDocument(policy: TypeAvailabilityPolicy): PolicyDocumentPublicD
 		updatedBy: policy.updatedBy,
 		createdAt: policy.createdAt.toISOString(),
 		updatedAt: policy.updatedAt.toISOString(),
+	};
+}
+
+/** A `GET` and a `PUT` of a scope's composed policy return the same shape. */
+function toPublicEffective(
+	effective: Pick<
+		EffectivePolicyWithWarnings,
+		'scopeId' | 'rules' | 'defaultAction' | 'version' | 'warnings'
+	>,
+): PolicyEffectivePublicDto {
+	return {
+		scopeId: effective.scopeId,
+		rules: toNodeTypeRules(effective.rules),
+		defaultAction: effective.defaultAction,
+		version: effective.version,
+		warnings: [...effective.warnings],
 	};
 }
 
@@ -112,20 +131,18 @@ export class NodeTypePoliciesPublicController {
 	@GlobalScope('nodeTypePolicy:manage')
 	@ApiSummary('Preview: Retrieve the instance node type policy')
 	@ApiDescription(
-		'**Preview** — breaking changes may still occur without major version bump.\n\nReturns the composed instance-scope policy: its default action and the rules of every attached policy document in evaluation order. An instance that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`.',
+		'**Preview** — breaking changes may still occur without major version bump.\n\nReturns the composed instance-scope policy: its default action and the rules of every attached policy document in evaluation order. An instance that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`. `warnings` is the list that a `PUT` of the same rules returns.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PolicyEffectivePublicDto)
 	@ApiErrorResponse(503)
 	async getNodeTypeInstancePolicy(): Promise<PolicyEffectivePublicDto> {
-		const effective = await (await this.service()).getEffectivePolicy(NODE_TYPES_KIND, null);
+		const effective = await (await this.service()).getEffectivePolicyWithWarnings(
+			NODE_TYPES_KIND,
+			null,
+		);
 
-		return {
-			scopeId: effective.scopeId,
-			rules: toNodeTypeRules(effective.rules),
-			defaultAction: effective.defaultAction,
-			version: effective.version,
-		};
+		return toPublicEffective(effective);
 	}
 
 	@Put('/instance')
@@ -154,13 +171,7 @@ export class NodeTypePoliciesPublicController {
 			req.ctx,
 		);
 
-		return {
-			scopeId: result.scopeId,
-			rules: toNodeTypeRules(result.rules),
-			defaultAction: result.defaultAction,
-			version: result.version,
-			warnings: [...result.warnings],
-		};
+		return toPublicEffective(result);
 	}
 
 	@Get('/projects/:projectId')
@@ -169,7 +180,7 @@ export class NodeTypePoliciesPublicController {
 	@ProjectScope('nodeTypePolicy:manage')
 	@ApiSummary("Preview: Retrieve a project's node type policy")
 	@ApiDescription(
-		"**Preview** — breaking changes may still occur without major version bump.\n\nReturns the project's own composed policy, not the result of combining it with the instance policy. A project that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`.",
+		"**Preview** — breaking changes may still occur without major version bump.\n\nReturns the project's own composed policy, not the result of combining it with the instance policy. A project that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`. `warnings` is the list that a `PUT` of the same rules returns, computed from the current instance policy. It includes `blockedByInstance` for an `allow` rule that the instance policy denies. A policy document write never returns `blockedByInstance`.",
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PolicyEffectivePublicDto)
@@ -179,14 +190,12 @@ export class NodeTypePoliciesPublicController {
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 	): Promise<PolicyEffectivePublicDto> {
-		const effective = await (await this.service()).getEffectivePolicy(NODE_TYPES_KIND, projectId);
+		const effective = await (await this.service()).getEffectivePolicyWithWarnings(
+			NODE_TYPES_KIND,
+			projectId,
+		);
 
-		return {
-			scopeId: effective.scopeId,
-			rules: toNodeTypeRules(effective.rules),
-			defaultAction: effective.defaultAction,
-			version: effective.version,
-		};
+		return toPublicEffective(effective);
 	}
 
 	@Put('/projects/:projectId')
@@ -218,13 +227,7 @@ export class NodeTypePoliciesPublicController {
 			req.ctx,
 		);
 
-		return {
-			scopeId: result.scopeId,
-			rules: toNodeTypeRules(result.rules),
-			defaultAction: result.defaultAction,
-			version: result.version,
-			warnings: [...result.warnings],
-		};
+		return toPublicEffective(result);
 	}
 
 	@Get('/policies')
