@@ -1,7 +1,7 @@
 import {
 	computeCost,
 	fetchProviderCatalog,
-	findProviderIdByApiHost,
+	findCatalogModelId,
 	getCachedCatalog,
 } from '../catalog';
 
@@ -334,41 +334,61 @@ describe('fetchProviderCatalog', () => {
 	});
 });
 
-describe('findProviderIdByApiHost', () => {
-	const model = { id: 'model', name: 'Model' };
-
+describe('findCatalogModelId', () => {
 	async function catalogWith(apis: Record<string, string | undefined>) {
 		const providers = Object.fromEntries(
-			Object.entries(apis).map(([id, api]) => [id, { id, name: id, api, models: { model } }]),
+			Object.entries(apis).map(([id, api]) => [
+				id,
+				{
+					id,
+					name: id,
+					api,
+					models: { 'mistral-small-4': { id: 'mistral-small-4', name: 'Mistral' } },
+				},
+			]),
 		);
-		const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => providers });
-		return await fetchProviderCatalog({ fetch: fetchMock as typeof fetch });
+		const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json(providers));
+		return await fetchProviderCatalog({ fetch: fetchMock });
 	}
 
-	it('finds the provider whose API runs on the host of the URL', async () => {
+	it('finds the id of a model that the provider on the host of the URL lists', async () => {
 		const catalog = await catalogWith({
 			eurouter: 'https://api.eurouter.ai/v1',
 			openrouter: 'https://openrouter.ai/api/v1',
 			openai: undefined,
 		});
 
-		expect(findProviderIdByApiHost(catalog, 'https://api.eurouter.ai/api/v1')).toBe('eurouter');
+		expect(findCatalogModelId(catalog, 'https://api.eurouter.ai/api/v1', 'mistral-small-4')).toBe(
+			'eurouter/mistral-small-4',
+		);
 	});
 
-	it('finds no provider for a host that more than one provider uses', async () => {
+	it('finds no id for a model that the provider does not list', async () => {
+		const catalog = await catalogWith({ eurouter: 'https://api.eurouter.ai/v1' });
+
+		expect(
+			findCatalogModelId(catalog, 'https://api.eurouter.ai/api/v1', 'my-deployment'),
+		).toBeUndefined();
+	});
+
+	it('finds no id on a host that more than one provider uses', async () => {
 		const catalog = await catalogWith({
 			zai: 'https://api.z.ai/api/paas/v4',
 			'zai-coding-plan': 'https://api.z.ai/api/coding/paas/v4',
 		});
 
-		expect(findProviderIdByApiHost(catalog, 'https://api.z.ai/api/paas/v4')).toBeUndefined();
+		expect(
+			findCatalogModelId(catalog, 'https://api.z.ai/api/paas/v4', 'mistral-small-4'),
+		).toBeUndefined();
 	});
 
-	it('finds no provider for an unknown host or a URL it cannot parse', async () => {
+	it.each([
+		['an unknown host', 'https://llm.example.com/v1'],
+		['a URL that it cannot parse', 'not a url'],
+	])('finds no id for %s', async (_, baseUrl) => {
 		const catalog = await catalogWith({ eurouter: 'https://api.eurouter.ai/v1' });
 
-		expect(findProviderIdByApiHost(catalog, 'https://llm.example.com/v1')).toBeUndefined();
-		expect(findProviderIdByApiHost(catalog, 'not a url')).toBeUndefined();
+		expect(findCatalogModelId(catalog, baseUrl, 'mistral-small-4')).toBeUndefined();
 	});
 });
 

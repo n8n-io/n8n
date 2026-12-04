@@ -325,14 +325,11 @@ function hostOf(url: string): string | undefined {
 }
 
 /**
- * Find the provider whose API runs on the host of `baseUrl`, such as the router
- * that an OpenAI-compatible community node calls. A host that more than one
- * provider uses, such as a provider and its coding plan, has no match.
+ * Find the models.dev provider whose API runs on the host of `baseUrl`, such as
+ * the router that an OpenAI-compatible community node calls. A host that more
+ * than one provider uses, such as a provider and its coding plan, has no match.
  */
-export function findProviderIdByApiHost(
-	catalog: ProviderCatalog,
-	baseUrl: string,
-): string | undefined {
+function findProviderIdByApiHost(catalog: ProviderCatalog, baseUrl: string): string | undefined {
 	const host = hostOf(baseUrl);
 	if (host === undefined) return undefined;
 	const matches = Object.values(catalog).filter(
@@ -342,18 +339,28 @@ export function findProviderIdByApiHost(
 }
 
 /**
- * The `provider/model` id under which the catalog lists a model that an
- * OpenAI-compatible API at `baseUrl` serves, so cost and context lookups find it.
+ * The `provider/model` id under which the models.dev catalog lists a model that
+ * an OpenAI-compatible API at `baseUrl` serves. A model that the provider does
+ * not list, such as an alias of a deployment, has no id.
  */
+export function findCatalogModelId(
+	catalog: ProviderCatalog,
+	baseUrl: string,
+	model: string,
+): string | undefined {
+	const provider = findProviderIdByApiHost(catalog, baseUrl);
+	const isListed = provider !== undefined && catalog[provider].models[model] !== undefined;
+	return isListed ? `${provider}/${model}` : undefined;
+}
+
+/** {@link findCatalogModelId} on the cached catalog, so cost and context lookups find the model. */
 export async function getCatalogModelIdForApi(
 	baseUrl: string,
 	model: string,
 	fetch?: typeof globalThis.fetch,
 ): Promise<string | undefined> {
 	const catalog = await getCachedCatalog({ fetch });
-	if (!catalog) return undefined;
-	const provider = findProviderIdByApiHost(catalog, baseUrl);
-	return provider === undefined ? undefined : `${provider}/${model}`;
+	return catalog === undefined ? undefined : findCatalogModelId(catalog, baseUrl, model);
 }
 
 /**

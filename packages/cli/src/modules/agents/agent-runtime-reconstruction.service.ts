@@ -1146,7 +1146,7 @@ export class AgentRuntimeReconstructionService {
 							additionalParams: withoutTools(supplied.additionalParams),
 						}
 					: supplied;
-				// The catalog lists the prices of some routers, such as EUrouter, under their API host.
+				// models.dev lists the prices of some routers, such as EUrouter, under their API host.
 				const catalogModelId = await getCatalogModelIdForApi(
 					supplied.baseUrl,
 					supplied.model,
