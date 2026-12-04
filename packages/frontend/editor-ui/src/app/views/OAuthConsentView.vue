@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { MCP_SERVER_CONSENT_TYPE, mcpServerConnectRefusalSchema } from '@n8n/api-types';
+import {
+	MCP_GATEWAY_TOKEN_SCOPE,
+	MCP_SERVER_CONSENT_TYPE,
+	mcpServerConnectRefusalSchema,
+} from '@n8n/api-types';
 import { useConsentStore } from '@/app/stores/consent.store';
 import { useUsersStore } from '@n8n/stores/users.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
@@ -129,6 +134,21 @@ const hasScopes = computed(() => availableScopes.value.length > 0);
 const trustRequired = computed(
 	() => !!clientDetails.value?.redirectUri && !clientDetails.value?.isFirstParty,
 );
+// Apps outside n8n spend Gateway credits with this scope, so the screen warns while it is ticked.
+// The daily limit comes from the MCP module settings, which every signed-in user loads.
+const settingsStore = useSettingsStore();
+const gatewayCreditsWarning = computed(() => {
+	if (!selectedScopes.value.includes(MCP_GATEWAY_TOKEN_SCOPE)) return null;
+	const clientName = clientDetails.value?.clientName ?? '';
+	const limit = settingsStore.moduleSettings.mcp?.gatewayCreditsDailyLimitUsd;
+	return limit === undefined
+		? i18n.baseText('oauth.consentView.gatewayCredits.warning.noLimit', {
+				interpolate: { clientName },
+			})
+		: i18n.baseText('oauth.consentView.gatewayCredits.warning', {
+				interpolate: { clientName, limit: String(limit) },
+			});
+});
 const noScopesSelected = computed(() => hasScopes.value && selectedScopes.value.length === 0);
 const allowDisabled = computed(
 	() =>
@@ -154,6 +174,16 @@ watch(
 	() => {
 		redirectUriTrusted.value = false;
 	},
+);
+
+// The module settings load once at sign-in. Reload them when the screen offers Gateway credits,
+// so the warning shows the daily limit that applies now. On a failure, the loaded limit stays.
+watch(
+	() => availableScopes.value.includes(MCP_GATEWAY_TOKEN_SCOPE),
+	(offered) => {
+		if (offered) void settingsStore.getModuleSettings().catch(() => {});
+	},
+	{ immediate: true },
 );
 
 // Preselect the user's previous grant for this client so re-consent respects
@@ -450,6 +480,13 @@ watch(
 						<li>{{ i18n.baseText('oauth.consentView.action.createDataTables') }}</li>
 						<li>{{ i18n.baseText('oauth.consentView.action.searchProjectsAndFolders') }}</li>
 					</ul>
+					<N8nCallout
+						v-if="hasScopes && gatewayCreditsWarning"
+						theme="warning"
+						data-test-id="consent-gateway-credits-warning"
+					>
+						{{ gatewayCreditsWarning }}
+					</N8nCallout>
 				</div>
 			</div>
 			<footer

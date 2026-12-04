@@ -14,6 +14,7 @@ import {
 import type { Response } from 'express';
 
 import { ForbiddenError } from '@n8n/errors';
+import { hasGlobalScope } from '@n8n/permissions';
 import { listQueryMiddleware } from '@/middlewares';
 import type { ListQuery } from '@/requests';
 import { WorkflowService } from '@/workflows/workflow.service';
@@ -44,6 +45,19 @@ export class McpSettingsController {
 			throw new ForbiddenError('MCP settings are managed via environment variables');
 		}
 
+		const gatewayCreditsChanges = {
+			gatewayCreditsAccess: dto.gatewayCreditsAccess,
+			dailySpendLimitUsd: dto.gatewayCreditsDailyLimitUsd,
+			gatewayCreditsAllowedRedirectUris: dto.gatewayCreditsAllowedRedirectUris,
+		};
+		const changesGatewayCredits = Object.values(gatewayCreditsChanges).some(
+			(value) => value !== undefined,
+		);
+		// Checked before any write: a custom role can have `mcp:manage` without this scope.
+		if (changesGatewayCredits && !hasGlobalScope(req.user, 'mcp:gatewayCredits')) {
+			throw new ForbiddenError('You are not allowed to change the Gateway credits settings');
+		}
+
 		if (dto.mcpAccessEnabled !== undefined) {
 			await this.mcpSettingsService.setEnabled(dto.mcpAccessEnabled);
 			this.eventService.emit('mcp-access-updated', {
@@ -60,6 +74,27 @@ export class McpSettingsController {
 			await this.mcpSettingsService.setPreferencesEnabled(dto.preferencesEnabled);
 		}
 
+		if (dto.gatewayCreditsAccess !== undefined) {
+			await this.mcpSettingsService.setGatewayCreditsAccess(dto.gatewayCreditsAccess);
+		}
+
+		if (dto.gatewayCreditsDailyLimitUsd !== undefined) {
+			await this.mcpSettingsService.setGatewayCreditsDailyLimitUsd(dto.gatewayCreditsDailyLimitUsd);
+		}
+
+		if (dto.gatewayCreditsAllowedRedirectUris !== undefined) {
+			await this.mcpSettingsService.setGatewayCreditsAllowedRedirectUris(
+				dto.gatewayCreditsAllowedRedirectUris,
+			);
+		}
+
+		if (changesGatewayCredits) {
+			this.eventService.emit('mcp-gateway-credits-settings-updated', {
+				user: req.user,
+				...gatewayCreditsChanges,
+			});
+		}
+
 		await this.refreshMcpModuleSettings();
 		try {
 			await this.publisher.publishCommand({ command: 'reload-mcp-settings' });
@@ -71,13 +106,41 @@ export class McpSettingsController {
 
 		// Always return every value (read back from the source of truth) so the
 		// client can sync local state without a follow-up module-settings fetch.
-		const [mcpAccessEnabled, autoExposeNewWorkflows, preferencesEnabled] = await Promise.all([
+		// The allowlist goes only to users who may manage Gateway credits.
+		const [
+			mcpAccessEnabled,
+			autoExposeNewWorkflows,
+			preferencesEnabled,
+			gatewayCreditsAccess,
+			gatewayCreditsDailyLimitUsd,
+			gatewayCreditsAllowedRedirectUris,
+		] = await Promise.all([
 			this.mcpSettingsService.getEnabled(),
 			this.mcpSettingsService.getAutoExposeNewWorkflows(),
 			this.mcpSettingsService.getPreferencesEnabled(),
+			this.mcpSettingsService.getGatewayCreditsAccess(),
+			this.mcpSettingsService.getGatewayCreditsDailyLimitUsd(),
+			hasGlobalScope(req.user, 'mcp:gatewayCredits')
+				? this.mcpSettingsService.getGatewayCreditsAllowedRedirectUris()
+				: undefined,
 		]);
 
-		return { mcpAccessEnabled, autoExposeNewWorkflows, preferencesEnabled };
+		return {
+			mcpAccessEnabled,
+			autoExposeNewWorkflows,
+			preferencesEnabled,
+			gatewayCreditsAccess,
+			gatewayCreditsDailyLimitUsd,
+			...(gatewayCreditsAllowedRedirectUris && { gatewayCreditsAllowedRedirectUris }),
+		};
+	}
+
+	/** The exact HTTPS redirect URIs of apps on other servers that can use Gateway credits. */
+	@GlobalScope('mcp:gatewayCredits')
+	@Get('/gateway-credits/allowed-redirect-uris')
+	async getGatewayCreditsAllowedRedirectUris() {
+		const uris = await this.mcpSettingsService.getGatewayCreditsAllowedRedirectUris();
+		return { uris };
 	}
 
 	@GlobalScope('mcpApiKey:create')

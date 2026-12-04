@@ -28,9 +28,38 @@ export const MCP_INSTANCE_SCOPES = [
 	...MCP_PREFERENCE_SCOPES,
 	'breakingChanges:list',
 	'breakingChanges:migrate',
+	'aiGateway:token',
 ] as const;
 
 export type McpScope = (typeof MCP_INSTANCE_SCOPES)[number];
+
+/**
+ * Scopes the consent screen offers only when the client names them in its
+ * authorization request. A client that asks for no scopes never gets them.
+ * `aiGateway:token` lets a client spend the user's Gateway credits from outside n8n.
+ */
+export const MCP_GATEWAY_TOKEN_SCOPE = 'aiGateway:token' satisfies McpScope;
+
+export const MCP_REQUEST_ONLY_SCOPES = [
+	MCP_GATEWAY_TOKEN_SCOPE,
+] as const satisfies readonly McpScope[];
+
+/**
+ * Who can let an app outside n8n use Gateway credits through an MCP OAuth connection.
+ * `admins` means users whose role has the `mcp:gatewayCredits` scope: the owner, admins
+ * and custom roles that include it.
+ */
+export const MCP_GATEWAY_CREDITS_ACCESS = ['off', 'admins', 'everyone'] as const;
+
+export type McpGatewayCreditsAccess = (typeof MCP_GATEWAY_CREDITS_ACCESS)[number];
+
+export const MCP_GATEWAY_CREDITS_DEFAULT_ACCESS: McpGatewayCreditsAccess = 'admins';
+
+/** Daily Gateway credits spend, in USD, of each user's apps outside n8n. */
+export const MCP_GATEWAY_CREDITS_DEFAULT_DAILY_LIMIT_USD = 5;
+
+/** The most redirect URIs an admin can allowlist for apps outside n8n on other servers. */
+export const MCP_GATEWAY_CREDITS_MAX_ALLOWED_REDIRECT_URIS = 20;
 
 export type McpClientType = 'cli' | 'ide' | 'editor' | 'assistant';
 

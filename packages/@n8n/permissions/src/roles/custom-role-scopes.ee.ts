@@ -149,11 +149,18 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'mcpServer:manage', // Custom MCP servers
 			'mcp:manage', // Instance-level MCP
 			'mcp:oauth', // MCP OAuth clients
+			'mcp:gatewayCredits', // Gateway credits in apps outside n8n
 			'mcpApiKey:create', // MCP personal API key
 			'mcpApiKey:rotate',
 		],
 		'Mcp use': ['mcp:oauth', 'mcpApiKey:create', 'mcpApiKey:rotate'],
-		'Mcp manage': ['mcp:manage', 'mcp:oauth', 'mcpApiKey:create', 'mcpApiKey:rotate'],
+		'Mcp manage': [
+			'mcp:manage',
+			'mcp:oauth',
+			'mcp:gatewayCredits',
+			'mcpApiKey:create',
+			'mcpApiKey:rotate',
+		],
 		'AiAssistant use': ['instanceAi:message', 'instanceAi:gateway'],
 		'AiAssistant manage': [
 			'aiAssistant:manage',

@@ -182,6 +182,7 @@ export const GLOBAL_OWNER_SCOPES: Scope[] = [
 	'role:list',
 	'mcp:manage',
 	'mcp:oauth',
+	'mcp:gatewayCredits',
 	'mcpApiKey:create',
 	'mcpApiKey:rotate',
 	'chatHub:manage',

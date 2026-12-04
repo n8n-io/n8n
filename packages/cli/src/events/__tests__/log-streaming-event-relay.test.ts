@@ -4472,6 +4472,22 @@ describe('LogStreamingEventRelay', () => {
 			});
 		});
 
+		it('should log on `mcp-gateway-token-issued` event', () => {
+			const event: RelayEventMap['mcp-gateway-token-issued'] = {
+				userId: 'user-mcp-1',
+				clientId: 'client-abc',
+				clientName: 'Nod',
+				dailySpendLimitUsd: 5,
+			};
+
+			eventService.emit('mcp-gateway-token-issued', event);
+
+			expect(eventBus.sendMcpEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.mcp.gateway.token.issued',
+				payload: event,
+			});
+		});
+
 		it('should log on `mcp-tool-called` event with redacted user and target workflow', () => {
 			const event: RelayEventMap['mcp-tool-called'] = {
 				user: {
@@ -4570,6 +4586,35 @@ describe('LogStreamingEventRelay', () => {
 					_lastName: 'Er',
 					globalRole: 'global:owner',
 					enabled: false,
+				},
+			});
+		});
+
+		it('should log on `mcp-gateway-credits-settings-updated` event with redacted user', () => {
+			const event: RelayEventMap['mcp-gateway-credits-settings-updated'] = {
+				user: {
+					id: 'user-mcp-5',
+					email: 'owner@n8n.io',
+					firstName: 'Own',
+					lastName: 'Er',
+					role: { slug: 'global:owner' },
+				},
+				gatewayCreditsAccess: 'everyone',
+				gatewayCreditsAllowedRedirectUris: ['https://nod.example.com/callback'],
+			};
+
+			eventService.emit('mcp-gateway-credits-settings-updated', event);
+
+			expect(eventBus.sendMcpEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.mcp.gateway.settings.updated',
+				payload: {
+					userId: 'user-mcp-5',
+					_email: 'owner@n8n.io',
+					_firstName: 'Own',
+					_lastName: 'Er',
+					globalRole: 'global:owner',
+					gatewayCreditsAccess: 'everyone',
+					gatewayCreditsAllowedRedirectUris: ['https://nod.example.com/callback'],
 				},
 			});
 		});

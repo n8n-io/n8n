@@ -2015,6 +2015,14 @@ export type RelayEventMap = ModuleEventMap & {
 		clientName?: string;
 	};
 
+	/** n8n gave an app outside n8n a token that uses the user's Gateway credits. */
+	'mcp-gateway-token-issued': {
+		userId: string;
+		clientId: string;
+		clientName?: string;
+		dailySpendLimitUsd: number;
+	};
+
 	/**
 	 * `authType` reports how the call authenticated, so an absent `clientId` is
 	 * explicit rather than inferred. `api_key` covers every non-OAuth bearer
@@ -2046,6 +2054,14 @@ export type RelayEventMap = ModuleEventMap & {
 	'mcp-access-updated': {
 		user: UserLike;
 		enabled: boolean;
+	};
+
+	/** An admin changed who and which apps outside n8n can use Gateway credits. Holds only the changed values. */
+	'mcp-gateway-credits-settings-updated': {
+		user: UserLike;
+		gatewayCreditsAccess?: string;
+		dailySpendLimitUsd?: number;
+		gatewayCreditsAllowedRedirectUris?: string[];
 	};
 
 	// #endregion
