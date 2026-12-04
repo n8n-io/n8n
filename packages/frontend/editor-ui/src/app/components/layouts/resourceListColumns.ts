@@ -53,6 +53,19 @@ export function nextColumnSort(
 	return sorts[(index + 1) % sorts.length];
 }
 
+/**
+ * The sort options of a list with column headings: each date newest and oldest first, and the
+ * name A-Z and Z-A. The first one is the default.
+ */
+export const RESOURCE_LIST_SORT_OPTIONS = [
+	'lastUpdated',
+	'updatedAsc',
+	'lastCreated',
+	'createdAsc',
+	'nameAsc',
+	'nameDesc',
+];
+
 /** Formats a creation date for a list column, for example "13 October" or "5 December, 2025" */
 export function formatResourceListDate(date: string | number | Date): string {
 	const isCurrentYear = new Date(date).getFullYear() === new Date().getFullYear();
@@ -91,15 +104,20 @@ export function useResourceListColumns() {
 			label: i18n.baseText('resourcesList.column.updated'),
 			width: RESOURCE_LIST_COLUMN_WIDTH.medium,
 			priority: 1,
-			// The lists sort dates newest first only.
-			sorts: [{ key: 'lastUpdated', direction: 'descending' }],
+			sorts: [
+				{ key: 'lastUpdated', direction: 'descending' },
+				{ key: 'updatedAsc', direction: 'ascending' },
+			],
 		}),
 		created: (): ResourceListColumn => ({
 			key: 'created',
 			label: i18n.baseText('resourcesList.column.created'),
 			width: RESOURCE_LIST_COLUMN_WIDTH.medium,
 			priority: 3,
-			sorts: [{ key: 'lastCreated', direction: 'descending' }],
+			sorts: [
+				{ key: 'lastCreated', direction: 'descending' },
+				{ key: 'createdAsc', direction: 'ascending' },
+			],
 		}),
 		/** Dependency count pill, without a heading */
 		dependencies: (): ResourceListColumn => ({

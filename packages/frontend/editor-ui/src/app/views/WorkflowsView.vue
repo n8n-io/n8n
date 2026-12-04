@@ -13,6 +13,7 @@ import ResourcesListLoadingState from '@/app/components/layouts/ResourcesListLoa
 import ResourcesListLayout from '@/app/components/layouts/ResourcesListLayout.vue';
 import {
 	RESOURCE_LIST_COLUMN_WIDTH,
+	RESOURCE_LIST_SORT_OPTIONS,
 	type ResourceListColumn,
 	useResourceListColumns,
 } from '@/app/components/layouts/resourceListColumns';
@@ -157,7 +158,9 @@ const StatusFilter = {
 /** Maps sort values from the ResourcesListLayout component to values expected by workflows endpoint */
 const WORKFLOWS_SORT_MAP = {
 	lastUpdated: 'updatedAt:desc',
+	updatedAsc: 'updatedAt:asc',
 	lastCreated: 'createdAt:desc',
+	createdAsc: 'createdAt:asc',
 	nameAsc: 'name:asc',
 	nameDesc: 'name:desc',
 } as const;
@@ -2407,6 +2410,7 @@ const onNameSubmit = async (name: string) => {
 	<ResourcesListLayout
 		v-else
 		ref="resourcesListLayout"
+		:sort-options="RESOURCE_LIST_SORT_OPTIONS"
 		v-model:filters="filters"
 		resource-key="workflows"
 		type="list-paginated"

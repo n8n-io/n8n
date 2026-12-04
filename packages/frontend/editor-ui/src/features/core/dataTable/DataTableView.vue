@@ -127,7 +127,9 @@ const addDataTableDisabledTooltip = computed(() =>
 
 const DATA_TABLE_SORT_MAP = {
 	lastUpdated: 'updatedAt:desc',
+	updatedAsc: 'updatedAt:asc',
 	lastCreated: 'createdAt:desc',
+	createdAsc: 'createdAt:asc',
 	nameAsc: 'name:asc',
 	nameDesc: 'name:desc',
 	sizeAsc: 'size:asc',

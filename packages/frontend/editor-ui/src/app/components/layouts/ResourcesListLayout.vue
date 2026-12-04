@@ -249,6 +249,30 @@ const filteredAndSortedResources = computed((): ResourceType[] => {
 				}
 
 				return 0;
+			case 'updatedAsc':
+				if (!sortableByDate) {
+					return 0;
+				}
+
+				if ('updatedAt' in a && 'updatedAt' in b) {
+					return props.sortFns.updatedAsc
+						? props.sortFns.updatedAsc(a, b)
+						: new Date(a.updatedAt ?? '').valueOf() - new Date(b.updatedAt ?? '').valueOf();
+				}
+
+				return 0;
+			case 'createdAsc':
+				if (!sortableByDate) {
+					return 0;
+				}
+
+				if ('createdAt' in a && 'createdAt' in b) {
+					return props.sortFns.createdAsc
+						? props.sortFns.createdAsc(a, b)
+						: new Date(a.createdAt ?? '').valueOf() - new Date(b.createdAt ?? '').valueOf();
+				}
+
+				return 0;
 			case 'nameAsc':
 				return props.sortFns.nameAsc
 					? props.sortFns.nameAsc(a, b)

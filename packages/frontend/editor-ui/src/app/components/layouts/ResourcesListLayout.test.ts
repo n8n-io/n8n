@@ -362,7 +362,10 @@ describe('ResourcesListLayout', () => {
 				{
 					key: 'updated',
 					label: 'Last updated',
-					sorts: [{ key: 'lastUpdated', direction: 'descending' as const }],
+					sorts: [
+						{ key: 'lastUpdated', direction: 'descending' as const },
+						{ key: 'updatedAsc', direction: 'ascending' as const },
+					],
 				},
 			];
 
@@ -372,6 +375,7 @@ describe('ResourcesListLayout', () => {
 						resources: TEST_WORKFLOWS,
 						type: 'list-full',
 						listColumns: sortableColumns,
+						sortOptions: ['lastUpdated', 'updatedAsc', 'nameAsc', 'nameDesc'],
 					},
 				});
 				await waitAllPromises();
@@ -391,6 +395,36 @@ describe('ResourcesListLayout', () => {
 				await userEvent.click(getByTestId('resources-list-sort-updated'));
 				await waitAllPromises();
 				expect(emitted()['update:pagination-and-sort'].pop()).toEqual([{ sort: 'lastUpdated' }]);
+
+				await userEvent.click(getByTestId('resources-list-sort-updated'));
+				await waitAllPromises();
+				expect(emitted()['update:pagination-and-sort'].pop()).toEqual([{ sort: 'updatedAsc' }]);
+			});
+
+			it('sorts a date column oldest first', async () => {
+				const { getAllByTestId, getByTestId } = renderComponent({
+					props: {
+						resources: [
+							{ ...TEST_WORKFLOWS[0], name: 'Older', updatedAt: '2024-01-01T00:00:00.000Z' },
+							{ ...TEST_WORKFLOWS[1], name: 'Newer', updatedAt: '2025-01-01T00:00:00.000Z' },
+						],
+						type: 'list-full',
+						listColumns: sortableColumns,
+						sortOptions: ['lastUpdated', 'updatedAsc', 'nameAsc', 'nameDesc'],
+					},
+					slots: {
+						default:
+							'<template #default="{ data }"><div data-test-id="row">{{ data.name }}</div></template>',
+					},
+				});
+				await waitAllPromises();
+				const names = () => getAllByTestId('row').map((row) => row.textContent?.trim());
+
+				expect(names()).toEqual(['Newer', 'Older']);
+
+				await userEvent.click(getByTestId('resources-list-sort-updated'));
+				await waitAllPromises();
+				expect(names()).toEqual(['Older', 'Newer']);
 			});
 
 			it('shows plain headings when the list cannot be sorted', async () => {

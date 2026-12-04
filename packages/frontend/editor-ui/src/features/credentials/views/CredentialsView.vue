@@ -4,6 +4,7 @@ import EmptySharedSectionActionBox from '@/features/core/folders/components/Empt
 import ResourcesListLayout from '@/app/components/layouts/ResourcesListLayout.vue';
 import {
 	RESOURCE_LIST_COLUMN_WIDTH,
+	RESOURCE_LIST_SORT_OPTIONS,
 	type ResourceListColumn,
 	useResourceListColumns,
 } from '@/app/components/layouts/resourceListColumns';
@@ -391,6 +392,7 @@ onMounted(() => {
 <template>
 	<ResourcesListLayout
 		ref="layout"
+		:sort-options="RESOURCE_LIST_SORT_OPTIONS"
 		v-model:filters="filters"
 		resource-key="credentials"
 		:resources="allCredentials"

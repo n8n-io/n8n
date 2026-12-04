@@ -18,6 +18,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 import ProjectHeader from '@/features/collaboration/projects/components/ProjectHeader.vue';
 import ResourcesListLayout from '@/app/components/layouts/ResourcesListLayout.vue';
 import {
+	RESOURCE_LIST_SORT_OPTIONS,
 	type ResourceListColumn,
 	useResourceListColumns,
 } from '@/app/components/layouts/resourceListColumns';
@@ -55,7 +56,9 @@ function isAgentListItem(value: unknown): value is AgentListItem {
 
 const AGENTS_SORT_MAP = {
 	lastUpdated: 'updatedAt:desc',
+	updatedAsc: 'updatedAt:asc',
 	lastCreated: 'createdAt:desc',
+	createdAsc: 'createdAt:asc',
 	nameAsc: 'name:asc',
 	nameDesc: 'name:desc',
 } as const;
@@ -184,8 +187,12 @@ watch(
 const sortFns = {
 	lastUpdated: (a: AgentListItem, b: AgentListItem) =>
 		new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+	updatedAsc: (a: AgentListItem, b: AgentListItem) =>
+		new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime(),
 	lastCreated: (a: AgentListItem, b: AgentListItem) =>
 		new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+	createdAsc: (a: AgentListItem, b: AgentListItem) =>
+		new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
 	nameAsc: (a: AgentListItem, b: AgentListItem) => a.name.localeCompare(b.name),
 	nameDesc: (a: AgentListItem, b: AgentListItem) => b.name.localeCompare(a.name),
 };
@@ -590,7 +597,7 @@ onMounted(async () => {
 			:resources-refreshing="loading"
 			:disabled="false"
 			:sort-fns="sortFns"
-			:sort-options="['lastUpdated', 'lastCreated', 'nameAsc', 'nameDesc']"
+			:sort-options="RESOURCE_LIST_SORT_OPTIONS"
 			:type-props="{ itemSize: 80 }"
 			:list-columns="listColumns"
 			:custom-page-size="DEFAULT_WORKFLOW_PAGE_SIZE"
