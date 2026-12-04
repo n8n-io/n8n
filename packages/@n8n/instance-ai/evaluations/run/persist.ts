@@ -585,7 +585,8 @@ export function writeEvalResults(
 					...(sr.agentTurnCount !== undefined ? { agentTurnCount: sr.agentTurnCount } : {}),
 					...(sr.durationMs !== undefined ? { durationMs: sr.durationMs } : {}),
 					...(sr.agentTranscript ? { transcript: sr.agentTranscript } : {}),
-					// Graded by its expectations, so not a scored scenario unit.
+					// The scenario is graded by its expectations. A run with no verdicts
+					// still counts as a failed trial of the scenario (`isScoredScenarioRun`).
 					...(isExpectationGraded(sa.scenario) ? { expectationGraded: true } : {}),
 					// Agent memory runs: the config the run used, the memory it stored.
 					...(sr.agentEvalResult?.memoryConfig

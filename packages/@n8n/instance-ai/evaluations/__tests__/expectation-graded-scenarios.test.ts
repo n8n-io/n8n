@@ -137,6 +137,28 @@ describe('scenarios graded by expectations whose run ended before the judge', ()
 		expect(computePassRatePerIter(ended())).toBe('50%');
 	});
 
+	it('are a failing gate unit', () => {
+		const gate = evaluateGate(ended(), {
+			slugByTestCase: new Map([[testCase, 'agent-case']]),
+		});
+
+		expect(gate.units).toContainEqual(
+			expect.objectContaining({ slug: 'agent-case/track-order', passCount: 0, total: 1 }),
+		);
+		expect(gate.green).toBe(false);
+	});
+
+	it('are a failed comparison unit', () => {
+		const bucket = bucketFromEvaluation(ended(), [{ testCase, fileSlug: 'agent-case' }], 'x');
+
+		expect(bucket.evaluationUnits.get('agent-case/track-order')).toMatchObject({
+			passed: 0,
+			total: 1,
+			failureCategories: { framework_issue: 1 },
+		});
+		expect(bucket.trialTotal).toBe(2);
+	});
+
 	it('stay out of the count when the run is incomplete', () => {
 		const result = runEndedBeforeJudge();
 		result.executionScenarioResults[0].incomplete = true;
