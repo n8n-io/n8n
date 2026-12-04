@@ -64,6 +64,12 @@ export type { EffectivePolicy } from './effective-policy';
 /** A fixed order, so that two writers always lock the scope rows in the same order. */
 const PROJECT_POLICY_KINDS = [NODE_TYPES_KIND, CREDENTIAL_TYPES_KIND] as const;
 
+/** The saved policy that `PATCH .../access` returns next to the access of its types. */
+export type AccessWritePolicy = Pick<
+	EffectivePolicy,
+	'scopeId' | 'rules' | 'defaultAction' | 'version'
+> & { readonly warnings: readonly PolicyRuleWarning[] };
+
 /** One attachment slot as the API accepts it, before the scope it belongs to is known. */
 export type AttachmentInput = {
 	readonly policyId: string;

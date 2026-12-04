@@ -3,6 +3,7 @@ import {
 	SetProjectTypeAccessDto,
 	type NodeTypeUsageResponse,
 	type ProjectTypeAccessResponse,
+	type ProjectTypeAccessWriteResult,
 } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -14,7 +15,10 @@ import { NodeTypes } from '@/node-types';
 import { NODE_TYPES_KIND } from './constants';
 import { ListedNodeTypes } from './listed-node-types';
 import { NodeTypeUsageService } from './node-type-usage.service';
-import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
+import {
+	TypeAvailabilityPolicyService,
+	type AccessWritePolicy,
+} from './type-availability-policy.service';
 
 /**
  * Project-scope REST surface for a project's own node type availability policy row. Every
@@ -81,7 +85,7 @@ export class TypeAvailabilityPolicyProjectController {
 		req: AuthenticatedRequest<{ projectId: string }>,
 		_res: Response,
 		@Body dto: SetProjectTypeAccessDto,
-	) {
+	): Promise<AccessWritePolicy & ProjectTypeAccessWriteResult> {
 		const result = await this.service.setProjectTypeAccess(
 			NODE_TYPES_KIND,
 			req.params.projectId,

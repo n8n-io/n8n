@@ -3,6 +3,7 @@ import {
 	SetProjectTypeAccessDto,
 	type CredentialTypeUsageResponse,
 	type ProjectTypeAccessResponse,
+	type ProjectTypeAccessWriteResult,
 } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -13,7 +14,10 @@ import { CredentialTypes } from '@/credential-types';
 
 import { CREDENTIAL_TYPES_KIND } from './constants';
 import { TypeUsageRepository } from './database/repositories/type-usage.repository';
-import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
+import {
+	TypeAvailabilityPolicyService,
+	type AccessWritePolicy,
+} from './type-availability-policy.service';
 
 /**
  * Project-scope REST surface for a project's own credential type availability policy row. Same
@@ -79,7 +83,7 @@ export class CredentialTypePolicyProjectController {
 		req: AuthenticatedRequest<{ projectId: string }>,
 		_res: Response,
 		@Body dto: SetProjectTypeAccessDto,
-	) {
+	): Promise<AccessWritePolicy & ProjectTypeAccessWriteResult> {
 		const result = await this.service.setProjectTypeAccess(
 			CREDENTIAL_TYPES_KIND,
 			req.params.projectId,

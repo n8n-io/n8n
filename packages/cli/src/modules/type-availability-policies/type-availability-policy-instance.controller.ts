@@ -7,6 +7,7 @@ import {
 	TypeProjectAccessQueryDto,
 	UpdatePolicyDocumentDto,
 	type InstanceTypeAccessResponse,
+	type InstanceTypeAccessWriteResult,
 	type NodeTypeUsageResponse,
 	type TypeProjectAccessResponse,
 	type TypeProjectPoliciesResponse,
@@ -36,7 +37,10 @@ import { UninstalledCommunityNodes, withUninstalledCommunityTypes } from './comm
 import { NODE_TYPES_KIND } from './constants';
 import { ListedNodeTypes } from './listed-node-types';
 import { NodeTypeUsageService } from './node-type-usage.service';
-import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
+import {
+	TypeAvailabilityPolicyService,
+	type AccessWritePolicy,
+} from './type-availability-policy.service';
 
 /**
  * Instance-scope REST surface for node type availability policies. Every route requires
@@ -119,7 +123,7 @@ export class TypeAvailabilityPolicyInstanceController {
 		_res: Response,
 		@Body dto: SetInstanceTypeAccessDto,
 		@Query query: GetInstanceNodeTypeAccessQueryDto,
-	) {
+	): Promise<AccessWritePolicy & InstanceTypeAccessWriteResult> {
 		const { typeNames, listTypes, catalogNodes } = await this.accessInputs(query);
 		const result = await this.service.setInstanceTypeAccess(
 			NODE_TYPES_KIND,
