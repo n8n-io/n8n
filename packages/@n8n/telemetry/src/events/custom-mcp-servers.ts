@@ -37,6 +37,14 @@ const builderSource = {
 };
 
 export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
+	USER_TOGGLED_CUSTOM_MCP_SERVERS: {
+		name: 'User toggled custom MCP servers',
+		description:
+			'An admin turned custom MCP servers on or off on Settings. The editor sends it after the save succeeds. Reports the resulting state.',
+		properties: z.object({
+			state: z.boolean().describe('Resulting state of the switch, not the prior one'),
+		}),
+	},
 	USER_CREATED_CUSTOM_MCP_SERVER: {
 		name: 'User created custom MCP server',
 		description: 'A builder created a custom MCP server in a project.',
@@ -121,6 +129,17 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 				.enum(['success', 'error'])
 				.describe('error for a failed run, a broken tool, or a busy server'),
 			duration_ms: z.number().describe('Time from the call to the result, in milliseconds'),
+		}),
+	},
+	USER_READ_CUSTOM_MCP_SERVER_SKILL: {
+		name: 'User read custom MCP server skill',
+		description:
+			'An AI client read the SKILL.md of a skill of a custom MCP server. Fires once per read.',
+		properties: z.object({
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			skill_id: z.string(),
 		}),
 	},
 	USER_BLOCKED_PERSON_FROM_CUSTOM_MCP_SERVER: {

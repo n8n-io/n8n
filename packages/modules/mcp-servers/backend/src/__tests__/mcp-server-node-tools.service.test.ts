@@ -73,6 +73,7 @@ function setup(existing: McpServerTool[] = []) {
 		mock<Logger>(),
 		ports.agents,
 		ports.nodes,
+		ports.skills,
 	);
 	return { service, tools, nodes: ports.nodes, events };
 }
@@ -106,6 +107,26 @@ describe('McpServerToolsService.addNodeTool', () => {
 			service.addNodeTool(USER, PROJECT_ID, SERVER_ID, slackNode(), ACTOR),
 		).rejects.toThrow('Credential "cred-1" is missing.');
 		expect(tools.addNodeTool).not.toHaveBeenCalled();
+	});
+});
+
+describe('McpServerToolsService.checkNodeTool', () => {
+	it('runs the check of addNodeTool and saves nothing', async () => {
+		const { service, tools, nodes } = setup();
+
+		await service.checkNodeTool(USER, PROJECT_ID, slackNode());
+
+		expect(nodes.check).toHaveBeenCalledWith(USER, PROJECT_ID, slackNode());
+		expect(tools.addNodeTool).not.toHaveBeenCalled();
+	});
+
+	it('throws the message of the check', async () => {
+		const { service, nodes } = setup();
+		nodes.check.mockResolvedValue({ ok: false, message: 'The node "x" cannot be a tool.' });
+
+		await expect(service.checkNodeTool(USER, PROJECT_ID, slackNode())).rejects.toThrow(
+			'The node "x" cannot be a tool.',
+		);
 	});
 });
 

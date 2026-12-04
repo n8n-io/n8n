@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from '@n8n/i18n';
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, useTemplateRef } from 'vue';
 
 import { useProjectPolicyStore } from './project-policy.store';
 import { useProjectTypeAccess } from './useProjectTypeAccess';
@@ -10,6 +10,8 @@ import { useTypeDecorations } from '../policy-access/useTypeDecorations';
 import type { RestrictedTypeKind } from '../type-availability-policies.constants';
 
 const props = defineProps<{ kind: RestrictedTypeKind }>();
+
+const emit = defineEmits<{ open: [name: string] }>();
 
 const i18n = useI18n();
 const store = useProjectPolicyStore();
@@ -30,16 +32,19 @@ const rows = computed<TypeAccessTableRow[]>(() =>
 );
 
 onMounted(loadDecorations);
+
+const table = useTemplateRef<InstanceType<typeof TypeAccessTable>>('table');
+
+defineExpose({ returnFocus: (name: string | undefined) => table.value?.returnFocus(name) });
 </script>
 
 <template>
-	<!-- The type dialog is not part of the project page yet. -->
 	<TypeAccessTable
+		ref="table"
 		v-model:selection="selection"
 		:rows="rows"
 		:bulk-busy="bulkBusy"
 		:loading="loading || !ready"
-		:openable="false"
 		:usage-columns="['uses', 'workflows', 'activeWorkflows']"
 		show-set-by
 		:search-placeholder="
@@ -49,6 +54,7 @@ onMounted(loadDecorations);
 		:data-test-id="`project-${kind}-types-tab`"
 		@change="changeAccess"
 		@bulk-change="bulkChange"
+		@open="emit('open', $event)"
 	>
 		<template #toolbar-start>
 			<slot name="toolbar-start" />

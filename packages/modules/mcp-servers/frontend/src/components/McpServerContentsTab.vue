@@ -3,6 +3,7 @@ import type {
 	McpServerAgentToolCandidate,
 	McpServerDetailResponse,
 	McpServerResponse,
+	McpServerSkillCandidate,
 	McpServerToolCandidate,
 	McpServerToolDetailResponse,
 	McpServerToolDraftField,
@@ -27,6 +28,7 @@ import {
 	getMcpServer,
 	getToolDetail,
 	listAgentToolCandidates,
+	listSkillCandidates,
 	listToolCandidates,
 	removeTool,
 	updateMcpServer,
@@ -40,8 +42,10 @@ import McpNodeToolModal from './McpNodeToolModal.vue';
 import McpServerChipRow from './McpServerChipRow.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
 import McpServerPanel from './McpServerPanel.vue';
+import McpServerSkillDialog from './McpServerSkillDialog.vue';
 import McpServerToolChip from './McpServerToolChip.vue';
 import McpServerToolDialog from './McpServerToolDialog.vue';
+import McpSkillAddModal from './McpSkillAddModal.vue';
 import McpWorkflowAddModal from './McpWorkflowAddModal.vue';
 
 const PENDING_AGENT_ID_STATE = 'instanceAiPendingAgentId';
@@ -72,6 +76,8 @@ const settingsStore = useSettingsStore();
 const latestFetch = useLatestFetch();
 /** Tool modal detail fetches: only the newest response populates the open modal. */
 const latestDetailFetch = useLatestFetch();
+/** Skill dialog detail fetches: only the newest response populates the open dialog. */
+const latestSkillFetch = useLatestFetch();
 /** Monotonic sequence for description PATCHes. */
 let descriptionSaveSeq = 0;
 /** Sequence of the newest description PATCH already applied to `server`. */
@@ -117,6 +123,19 @@ const draftedInputDescriptions = ref<Record<string, { value: string; revision: n
 const selectedToolDetail = ref<McpServerToolDetailResponse | null>(null);
 const selectedToolDetailLoading = ref(false);
 const selectedToolDetailError = ref(false);
+const skillPickerOpen = ref(false);
+const skillCandidates = ref<McpServerSkillCandidate[]>([]);
+const skillCandidatesLoading = ref(false);
+/** The first page of skill candidates is not complete, so each search asks the backend. */
+const skillCandidatesPaged = ref(false);
+/** Skill picker fetches: only the newest response fills or closes the picker. */
+const latestSkillCandidatesFetch = useLatestFetch();
+const selectedSkillId = ref<string | null>(null);
+const selectedSkillDetail = ref<McpServerToolDetailResponse | null>(null);
+const selectedSkillDetailLoading = ref(false);
+const selectedSkillDetailError = ref(false);
+/** Tracks the last `?skill=` value already opened so closing the dialog does not reopen it. */
+const handledSkill = ref('');
 
 const permissions = computed(() => getMcpServerPermissions(props.projectId));
 const canUpdate = computed(() => permissions.value.canUpdate);
@@ -139,9 +158,16 @@ const visibleTools = computed(() => [
 	...workflowTools.value,
 	...agentTools.value,
 ]);
-const existingToolNames = computed(
-	() => new Set(server.value?.tools.map((tool) => tool.toolName) ?? []),
+const skillTools = computed(
+	() => server.value?.tools.filter((tool) => tool.kind === 'skill') ?? [],
 );
+const selectedSkill = computed(
+	() => skillTools.value.find(({ id }) => id === selectedSkillId.value) ?? null,
+);
+/** A skill row stores `skill:<id>` as its tool name, so a skill name never blocks a tool name. */
+const existingToolNames = computed(() => new Set(visibleTools.value.map((tool) => tool.toolName)));
+/** The backend serves no skill while skills are off, so the panel is hidden. */
+const skillsEnabled = computed(() => settingsStore.isSkillsEnabled);
 const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
 	orderCapabilityRows(CAPABILITY_ROW_ORDER, {
 		tools: nodeTools.value.length,
@@ -174,14 +200,19 @@ function otherNodeNames(toolId?: string) {
 	);
 }
 /**
- * `?tool=<name>`, `?skill=<name>`, or `?expand=<name>` opens that item in its modal, for a deep
- * link. The first non-empty parameter wins. `?expand` keeps old links working.
+ * `?tool=<name>` or `?expand=<name>` opens that tool in its modal, for a deep link. The first
+ * non-empty parameter wins. `?expand` keeps old links working.
  */
 const expandName = computed(() => {
-	for (const param of [route?.query.tool, route?.query.skill, route?.query.expand]) {
+	for (const param of [route?.query.tool, route?.query.expand]) {
 		if (typeof param === 'string' && param) return param;
 	}
 	return '';
+});
+/** `?skill=<skill name>` opens the read-only dialog of that skill, for the pill on the card. */
+const skillParam = computed(() => {
+	const param = route?.query.skill;
+	return typeof param === 'string' ? param : '';
 });
 
 async function loadToolDetail(toolId: string) {
@@ -250,6 +281,120 @@ watch(
 	},
 	{ immediate: true },
 );
+
+watch(
+	[skillTools, skillParam],
+	([skills, target]) => {
+		if (!target) {
+			handledSkill.value = '';
+			return;
+		}
+		if (handledSkill.value === target) return;
+		const match = skills.find(({ toolName }) => toolName === target);
+		if (!match) return;
+		handledSkill.value = target;
+		selectedSkillId.value = match.id;
+	},
+	{ immediate: true },
+);
+
+watch(selectedSkillId, (skillId) => {
+	if (!skillId) {
+		latestSkillFetch.next();
+		selectedSkillDetail.value = null;
+		selectedSkillDetailLoading.value = false;
+		selectedSkillDetailError.value = false;
+		return;
+	}
+	void loadSkillDetail(skillId);
+});
+
+async function loadSkillDetail(toolId: string) {
+	const isLatest = latestSkillFetch.next();
+	selectedSkillDetail.value = null;
+	selectedSkillDetailLoading.value = true;
+	selectedSkillDetailError.value = false;
+	try {
+		const detail = await getToolDetail(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			toolId,
+		);
+		if (!isLatest()) return;
+		selectedSkillDetail.value = detail;
+		// The skill can be moved or deleted after the list loaded, so the row takes the new state.
+		const current = server.value?.tools.find(({ id }) => id === detail.id);
+		if (current && current.brokenReason !== detail.brokenReason) {
+			replaceTool({ ...current, brokenReason: detail.brokenReason });
+		}
+	} catch {
+		if (!isLatest()) return;
+		selectedSkillDetailError.value = true;
+	} finally {
+		if (isLatest()) selectedSkillDetailLoading.value = false;
+	}
+}
+
+function skillHref(skill: McpServerToolResponse | null): string | null {
+	if (!skill?.targetId || skill.brokenReason) return null;
+	return router.resolve({
+		name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+		query: { skillId: skill.targetId },
+	}).href;
+}
+
+function skillWarningReasons(skill: McpServerToolResponse): string[] {
+	if (!skill.brokenReason) return [];
+	return [
+		i18n.baseText(
+			`mcpServers.skills.broken.${skill.brokenReason === 'moved' ? 'moved' : 'deleted'}`,
+		),
+	];
+}
+
+async function openSkillPicker() {
+	const isLatest = latestSkillCandidatesFetch.next();
+	skillPickerOpen.value = true;
+	skillCandidatesLoading.value = true;
+	try {
+		const page = await listSkillCandidates(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+		);
+		if (!isLatest()) return;
+		skillCandidates.value = page.candidates;
+		skillCandidatesPaged.value = page.more;
+	} catch (error) {
+		if (!isLatest()) return;
+		skillPickerOpen.value = false;
+		toast.showError(error, i18n.baseText('mcpServers.skills.picker.loadError'));
+	} finally {
+		if (isLatest()) skillCandidatesLoading.value = false;
+	}
+}
+
+/**
+ * The picker filters the loaded skills in the browser. When the first page is not complete, a
+ * skill that sorts late is not loaded, so the backend searches instead. The search does not set
+ * `loading`, because the picker hides its search field while it loads.
+ */
+async function onSkillSearch(query: string) {
+	if (!skillCandidatesPaged.value) return;
+	const isLatest = latestSkillCandidatesFetch.next();
+	try {
+		const page = await listSkillCandidates(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			query.trim() || undefined,
+		);
+		if (isLatest()) skillCandidates.value = page.candidates;
+	} catch (error) {
+		if (isLatest()) toast.showError(error, i18n.baseText('mcpServers.skills.picker.loadError'));
+	}
+}
 
 function workflowHref(workflowId: string, nodeId?: string) {
 	return router.resolve({
@@ -323,14 +468,21 @@ async function reload() {
 			known ? next.tools.filter(({ id }) => !known.has(id)).map(({ id }) => id) : [],
 		);
 		// A tool that did not change keeps its object, so an open modal does not reset its fields.
+		// A skill takes its name and description from the skill, so an edit of the skill does not
+		// change `updatedAt` of the row.
 		const previous = new Map(server.value?.tools.map((tool) => [tool.id, tool]));
 		next.tools = next.tools.map((tool) => {
 			const old = previous.get(tool.id);
-			return old && old.updatedAt === tool.updatedAt && old.brokenReason === tool.brokenReason
+			return old &&
+				old.updatedAt === tool.updatedAt &&
+				old.brokenReason === tool.brokenReason &&
+				old.toolName === tool.toolName &&
+				old.description === tool.description
 				? old
 				: tool;
 		});
 		server.value = next;
+		if (selectedSkillId.value && !selectedSkill.value) selectedSkillId.value = null;
 		if (selectedToolId.value) {
 			if (selectedTool.value) {
 				void loadToolDetail(selectedToolId.value);
@@ -462,6 +614,14 @@ function backToPicker() {
 	void (kind === 'agent' ? openAgentPicker() : openPicker());
 }
 
+/** Closes the picker and shows the skill, for a click on a skill that the server has. */
+function onOpenAddedSkill(skillId: string) {
+	const skill = skillTools.value.find(({ targetId }) => targetId === skillId);
+	if (!skill) return;
+	skillPickerOpen.value = false;
+	selectedSkillId.value = skill.id;
+}
+
 function onToolAdded(added: McpServerToolResponse) {
 	if (server.value) server.value.tools = [...server.value.tools, added];
 }
@@ -574,10 +734,13 @@ async function onRemove(tool: McpServerToolResponse) {
 		await removeTool(rootStore.restApiContext, props.projectId, props.serverId, tool.id);
 		if (server.value) server.value.tools = server.value.tools.filter(({ id }) => id !== tool.id);
 		if (selectedToolId.value === tool.id) selectedToolId.value = null;
+		if (selectedSkillId.value === tool.id) selectedSkillId.value = null;
 		// The toast title capitalizes its first letter, so the exact tool name goes in the message.
 		toast.showMessage({
 			type: 'success',
-			title: i18n.baseText('mcpServers.tools.removed'),
+			title: i18n.baseText(
+				tool.kind === 'skill' ? 'mcpServers.skills.removed' : 'mcpServers.tools.removed',
+			),
 			message: h('span', { class: style.toastToolName }, tool.toolName),
 		});
 	} catch (error) {
@@ -721,6 +884,61 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 					</template>
 				</div>
 			</McpServerPanel>
+
+			<McpServerPanel
+				v-if="skillsEnabled"
+				:header="i18n.baseText('mcpServers.skills.title')"
+				:description="i18n.baseText('mcpServers.skills.hint')"
+				data-test-id="mcp-server-skills-panel"
+			>
+				<McpServerChipRow
+					v-if="skillTools.length > 0 || canUpdate"
+					:label="i18n.baseText('mcpServers.skills.title')"
+					:item-count="skillTools.length"
+					:add-label="i18n.baseText('mcpServers.skills.add')"
+					add-button-test-id="mcp-server-add-skill"
+					add-button-attr="mcp-server-add-skill"
+					:hide-add="!canUpdate"
+					data-test-id="mcp-server-row-skills"
+					@add="openSkillPicker"
+				>
+					<McpServerToolChip
+						v-for="skill in skillTools"
+						:key="skill.id"
+						:tool="skill"
+						:highlighted="highlightedIds.has(skill.id)"
+						:warning-reasons="skillWarningReasons(skill)"
+						@click="selectedSkillId = skill.id"
+					/>
+				</McpServerChipRow>
+				<N8nText v-else size="small" color="text-light" data-test-id="mcp-server-empty-skills">
+					{{ i18n.baseText('mcpServers.skills.empty') }}
+				</N8nText>
+			</McpServerPanel>
+
+			<McpServerSkillDialog
+				:skill="selectedSkill"
+				:detail="selectedSkillDetail"
+				:detail-loading="selectedSkillDetailLoading"
+				:detail-error="selectedSkillDetailError"
+				:can-update="canUpdate"
+				:removing="selectedSkill ? removingToolId === selectedSkill.id : false"
+				:skill-href="skillHref(selectedSkill)"
+				@close="selectedSkillId = null"
+				@remove="selectedSkill && onRemove(selectedSkill)"
+				@retry-detail="selectedSkill && loadSkillDetail(selectedSkill.id)"
+			/>
+
+			<McpSkillAddModal
+				v-model:open="skillPickerOpen"
+				:project-id="projectId"
+				:server-id="serverId"
+				:candidates="skillCandidates"
+				:loading="skillCandidatesLoading"
+				@added="onToolAdded"
+				@search="onSkillSearch"
+				@open="onOpenAddedSkill"
+			/>
 
 			<McpServerToolDialog
 				:tool="selectedNodeTool ? null : selectedTool"

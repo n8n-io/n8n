@@ -244,6 +244,11 @@ export class McpServerRepository {
 		return result.affected === 1;
 	}
 
+	/** Whether the instance has at least one server that is not deleted. */
+	async hasAnyActiveServer(ctx: OperationContext = {}): Promise<boolean> {
+		return await this.table.managerFor(ctx).existsBy(McpServer, { deletedAt: IsNull() });
+	}
+
 	async projectExists(projectId: string, ctx: OperationContext = {}): Promise<boolean> {
 		return await this.table.managerFor(ctx).existsBy(Project, { id: projectId });
 	}

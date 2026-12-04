@@ -64,7 +64,7 @@ import type {
 	SystemAgentProvider,
 	SystemAgentSkippedFile,
 	SystemAgentStartTurn,
-	SystemAgentStoredFile,
+	SystemAgentStoredWorkflowFile,
 	SystemAgentTurnHandle,
 	SystemAgentTurnOptions,
 	SystemAgentTurnOutcome,
@@ -1130,8 +1130,8 @@ export class SystemAgentExecutionService {
 		return {
 			readFile: async (fileId) => await this.readThreadFile(thread, resourceId, fileId),
 			readFileBinary: async (fileId) => await this.readThreadFileBinary(thread, resourceId, fileId),
-			storeWorkflowFile: async (binary, source) =>
-				await this.storeWorkflowFile(thread, resourceId, binary, source),
+			storeWorkflowFile: async (binary, source, options) =>
+				await this.storeWorkflowFile(thread, resourceId, binary, source, options),
 		};
 	}
 
@@ -1151,13 +1151,34 @@ export class SystemAgentExecutionService {
 	/**
 	 * Store a binary that a workflow run returned as a file of the thread. A file
 	 * of the thread that the run passed on unchanged gives that file, without a copy.
+	 * Gives a skipped file when storage fails: the run already happened, so an error
+	 * here must not fail the tool call and make the model run it again.
 	 */
 	private async storeWorkflowFile(
 		thread: AgentExecutionThread,
 		resourceId: string,
 		binary: IBinaryData,
 		source: SystemAgentWorkflowFileSource,
-	): Promise<SystemAgentStoredFile | SystemAgentSkippedFile | undefined> {
+		options: { passedOnOnly?: boolean } = {},
+	): Promise<SystemAgentStoredWorkflowFile | SystemAgentSkippedFile | undefined> {
+		try {
+			return await this.storeWorkflowFileOrThrow(thread, resourceId, binary, source, options);
+		} catch (error) {
+			this.logger.warn('Failed to store a workflow file in the system chat', {
+				threadId: thread.id,
+				error,
+			});
+			return { fileName: binary.fileName ?? 'file', reason: 'the file could not be stored' };
+		}
+	}
+
+	private async storeWorkflowFileOrThrow(
+		thread: AgentExecutionThread,
+		resourceId: string,
+		binary: IBinaryData,
+		source: SystemAgentWorkflowFileSource,
+		{ passedOnOnly = false }: { passedOnOnly?: boolean },
+	): Promise<SystemAgentStoredWorkflowFile | SystemAgentSkippedFile | undefined> {
 		// A file of this thread proves access to its bytes.
 		const threadFile = binary.id
 			? await this.attachmentService.findSystemAgentThreadFileByBinary(
@@ -1181,9 +1202,12 @@ export class SystemAgentExecutionService {
 					fileName: threadFile.fileName,
 					mimeType: threadFile.mimeType,
 					sizeBytes: threadFile.fileSizeBytes,
+					passedOn: true,
 				};
 			}
-		} else if (binary.id) {
+		}
+		if (passedOnOnly) return undefined;
+		if (!threadFile && binary.id) {
 			// Execution data can name any stored binary, for example in a Code node, so the
 			// id alone does not prove access. Accept only a binary of the workflow that ran,
 			// or one granted to the run, as the workflow tools of project agents do.
@@ -1203,7 +1227,7 @@ export class SystemAgentExecutionService {
 				};
 			}
 		}
-		return await this.fileBridge.adoptBinary(
+		const stored = await this.fileBridge.adoptBinary(
 			binary,
 			{
 				agentId: thread.agentId,
@@ -1215,6 +1239,10 @@ export class SystemAgentExecutionService {
 			undefined,
 			// The Assistant can read the same node output many times, so store its files one time.
 			{ reuseSameFile: true },
+		);
+		// The bridge logs a storage error and gives `undefined`.
+		return (
+			stored ?? { fileName: binary.fileName ?? 'file', reason: 'the file could not be stored' }
 		);
 	}
 
