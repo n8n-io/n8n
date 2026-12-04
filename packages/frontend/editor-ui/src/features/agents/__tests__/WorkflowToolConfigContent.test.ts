@@ -11,6 +11,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import {
 	agentsEventBus,
+	WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY,
 	type AgentWorkflowPublishHelpRequest,
 } from '@/features/agents/agents.eventBus';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
@@ -511,7 +512,11 @@ describe('WorkflowToolConfigContent', () => {
 		instanceAiReadyRef.value = true;
 		setProjectWorkflows([workflow('Notify Sales', { id: 'wf-42', activeVersionId: null })]);
 
-		const handleMock = vi.fn().mockResolvedValue(true);
+		const onAccepted = vi.fn();
+		const handleMock = vi.fn(async () => {
+			received[0].onAccepted?.();
+			return true;
+		});
 		const received: AgentWorkflowPublishHelpRequest[] = [];
 		const onRequest = (request: AgentWorkflowPublishHelpRequest) => {
 			received.push(request);
@@ -522,6 +527,7 @@ describe('WorkflowToolConfigContent', () => {
 		try {
 			const { findByTestId } = renderComponent({
 				props: { initialRef: createRef() },
+				global: { provide: { [WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY]: onAccepted } },
 			});
 
 			const askButton = await findByTestId(
@@ -536,6 +542,7 @@ describe('WorkflowToolConfigContent', () => {
 				workflow: { id: 'wf-42', name: 'Notify Sales' },
 			});
 			expect(handleMock).toHaveBeenCalledOnce();
+			expect(onAccepted).toHaveBeenCalledOnce();
 		} finally {
 			agentsEventBus.off('workflowPublishHelpRequested', onRequest);
 		}

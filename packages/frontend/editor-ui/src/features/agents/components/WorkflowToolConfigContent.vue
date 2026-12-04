@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Configure a workflow tool without changing its trigger. */
-import { computed, onMounted, ref, toRaw, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue';
 import dateformat from 'dateformat';
 import {
 	N8nButton,
@@ -17,6 +17,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { VIEWS } from '@/app/constants';
 import {
 	agentsEventBus,
+	WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY,
 	type AgentWorkflowPublishHelpRequest,
 } from '@/features/agents/agents.eventBus';
 import { AGENT_BUILDER_VIEW, AGENT_PREVIEW_VIEW } from '@/features/agents/constants';
@@ -47,6 +48,7 @@ const router = useRouter();
 const instanceAiReady = useInstanceAiReady();
 const { availableWorkflows, projectWorkflows, loadWorkflows } = useAgentToolCatalog();
 const isAskingAssistant = ref(false);
+const onPublishHelpAccepted = inject(WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY, undefined);
 const isAgentUi = computed(
 	() => route?.name === AGENT_BUILDER_VIEW || route?.name === AGENT_PREVIEW_VIEW,
 );
@@ -77,6 +79,9 @@ async function reloadWorkflows() {
 }
 
 onMounted(reloadWorkflows);
+onBeforeUnmount(() => {
+	isAskingAssistant.value = false;
+});
 
 watch(
 	() => props.initialRef,
@@ -165,6 +170,9 @@ async function askAssistantToPublish() {
 			projectId,
 			agentId,
 			workflow: { id: target.id, name: target.name },
+			onAccepted: () => {
+				if (isAskingAssistant.value) onPublishHelpAccepted?.();
+			},
 		};
 		agentsEventBus.emit('workflowPublishHelpRequested', request);
 		await request.handle?.();

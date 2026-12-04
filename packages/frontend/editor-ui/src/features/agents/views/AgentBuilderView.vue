@@ -661,7 +661,10 @@ function onWorkflowPublishHelpRequested(request: AgentWorkflowPublishHelpRequest
 				text: buildPublishWorkflowPrompt(request.workflow, locale),
 				prefillType: 'handoff_agent_change_request',
 			},
-			closeAgentModals,
+			() => {
+				request.onAccepted?.();
+				closeAgentModals();
+			},
 		);
 	};
 }

@@ -2231,10 +2231,12 @@ describe('AgentBuilderView — preview routing', () => {
 			setPrefillMock.mockReturnValueOnce(accepted);
 			modalsByIdMock[AGENT_TOOL_CONFIG_MODAL_KEY] = { open: true };
 			const wrapper = await renderView();
+			const onAccepted = vi.fn();
 			const request: AgentWorkflowPublishHelpRequest = {
 				projectId: 'p1',
 				agentId: 'a1',
 				workflow: { id: 'wf-42', name: 'Notify Sales' },
+				onAccepted,
 			};
 			agentsEventBus.emit('workflowPublishHelpRequested', request);
 			expect(await request.handle?.()).toBe(accepted);
@@ -2249,7 +2251,13 @@ describe('AgentBuilderView — preview routing', () => {
 				{ preserveDirty: true },
 			);
 			expect(closeModalMock).toHaveBeenCalledTimes(accepted ? 1 : 0);
-			if (accepted) expect(closeModalMock).toHaveBeenCalledWith(AGENT_TOOL_CONFIG_MODAL_KEY);
+			expect(onAccepted).toHaveBeenCalledTimes(accepted ? 1 : 0);
+			if (accepted) {
+				expect(onAccepted.mock.invocationCallOrder[0]).toBeLessThan(
+					closeModalMock.mock.invocationCallOrder[0],
+				);
+				expect(closeModalMock).toHaveBeenCalledWith(AGENT_TOOL_CONFIG_MODAL_KEY);
+			}
 			expect(routerPush).not.toHaveBeenCalled();
 		},
 	);

@@ -1,5 +1,8 @@
 import { createEventBus } from '@n8n/utils/event-bus';
 import type { InstanceAiCredentialContext } from '@/app/composables/useInstanceAiEditorCapability';
+import type { InjectionKey } from 'vue';
+
+export const WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY: InjectionKey<() => void> = Symbol();
 
 export interface AgentCredentialHelpRequest {
 	projectId: string;
@@ -15,6 +18,7 @@ export interface AgentWorkflowPublishHelpRequest {
 		id: string;
 		name: string;
 	};
+	onAccepted?: () => void;
 	handle?: () => Promise<boolean>;
 }
 
