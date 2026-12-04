@@ -196,14 +196,12 @@ const showPagePath = computed(
 const slots = useSlots();
 // The navigation lists no page for a project that the user is not a member of, such as
 // another user's personal project. A view that continues the path still shows it.
-const showPagePathWithoutPage = computed(
-	() => currentPage.value === undefined && !showTabs.value && !!projectName.value && !!slots.page,
-);
-const isPagePathShown = computed(
-	() =>
-		(showPagePath.value && !!projectName.value && !!currentPage.value) ||
-		showPagePathWithoutPage.value,
-);
+// `slots` is not reactive in production builds, so these are functions that each render
+// calls again, not computed values that would keep the first answer.
+const showPagePathWithoutPage = () =>
+	currentPage.value === undefined && !showTabs.value && !!projectName.value && !!slots.page;
+const isPagePathShown = () =>
+	(showPagePath.value && !!projectName.value && !!currentPage.value) || showPagePathWithoutPage();
 // While the panel is open, its header names the project, so the title names the page.
 const pageTitle = computed(() =>
 	!(uiStore.sidebarMenuCollapsed ?? false) && !showTabs.value
@@ -605,7 +603,7 @@ const onSelect = (action: string, source: CreateSource) => {
 				<div ref="projectInfoRef" :class="$style.projectInfo">
 					<div :class="$style.titleRow">
 						<nav
-							v-if="(showPagePath && projectName && currentPage) || showPagePathWithoutPage"
+							v-if="(showPagePath && projectName && currentPage) || showPagePathWithoutPage()"
 							:class="$style.pagePath"
 							:aria-label="i18n.baseText('projects.header.pagePath')"
 							data-test-id="project-page-path"
@@ -652,12 +650,12 @@ const onSelect = (action: string, source: CreateSource) => {
 							>{{ projectName }}</N8nHeading
 						>
 						<N8nPreviewBadge
-							v-if="(pageTitle || isPagePathShown) && currentPage?.pagePreview"
+							v-if="(pageTitle || isPagePathShown()) && currentPage?.pagePreview"
 							data-test-id="project-page-preview"
 						/>
 						<!-- The star belongs to the project, so it shows only next to the project name. -->
 						<N8nIconButton
-							v-if="isTeamProject && !pageTitle && !isPagePathShown"
+							v-if="isTeamProject && !pageTitle && !isPagePathShown()"
 							:class="[$style.favoriteBtn, isProjectFavorited && $style.favoriteBtnActive]"
 							:icon="favoriteIcon"
 							:aria-label="i18n.baseText(isProjectFavorited ? 'favorites.remove' : 'favorites.add')"
