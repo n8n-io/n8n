@@ -72,7 +72,7 @@ import {
 	type AppNavProject,
 	type AppNavRailItem,
 } from './useAppNavigation';
-import { useNavigationPeek } from './useNavigationPeek';
+import { PEEK_EDGE_BUFFER, useNavigationPeek } from './useNavigationPeek';
 import { useProjectPinDrag } from './useProjectPinDrag';
 
 const route = useRoute();
@@ -162,9 +162,62 @@ function onSwitcherOpen(open: boolean) {
 	});
 }
 
-function onNavigationLeave() {
-	if (!isSwitcherOpen.value) peek.onLeave();
+// A pointer that slips just past the floating panel's edges keeps the panel for a while, and
+// one that moves further away closes it at once.
+const floatingRef = useTemplateRef<HTMLElement>('floating');
+const isPointerNearPanel = ref(false);
+
+function isNearPanel(event: MouseEvent) {
+	const rect = floatingRef.value?.getBoundingClientRect();
+	if (!rect) return false;
+	return (
+		event.clientX >= rect.left - PEEK_EDGE_BUFFER &&
+		event.clientX <= rect.right + PEEK_EDGE_BUFFER &&
+		event.clientY >= rect.top - PEEK_EDGE_BUFFER &&
+		event.clientY <= rect.bottom + PEEK_EDGE_BUFFER
+	);
 }
+
+function isOnNavigation(target: EventTarget | null) {
+	return target instanceof Element && target.closest('[data-app-navigation]') !== null;
+}
+
+function onNavigationEnter() {
+	isPointerNearPanel.value = false;
+	peek.onPanelEnter();
+}
+
+function onNavigationLeave(event?: MouseEvent) {
+	if (isSwitcherOpen.value) return;
+	// The part the pointer moves to opens or keeps the panel itself.
+	if (event && isOnNavigation(event.relatedTarget)) return;
+	if (event && !isDocked.value && peek.peekItemId.value !== null) {
+		if (!isNearPanel(event)) {
+			peek.close();
+			return;
+		}
+		isPointerNearPanel.value = true;
+		peek.onLeave({ linger: true });
+		return;
+	}
+	peek.onLeave();
+}
+
+useEventListener(
+	document,
+	'pointermove',
+	(event: PointerEvent) => {
+		if (!isPointerNearPanel.value) return;
+		if (isDocked.value || peek.peekItemId.value === null) {
+			isPointerNearPanel.value = false;
+			return;
+		}
+		if (isOnNavigation(event.target) || isNearPanel(event)) return;
+		isPointerNearPanel.value = false;
+		peek.close();
+	},
+	{ passive: true },
+);
 
 // A panel that keyboard focus opened closes when focus moves to an element outside the
 // navigation, or on Escape. A click on a part that takes no focus, such as the panel title,
@@ -556,7 +609,7 @@ onBeforeUnmount(() => {
 		<div
 			:class="[$style.rail, { [$style.railLabeled]: showRailLabels }]"
 			data-test-id="app-nav-rail"
-			@mouseenter="peek.onPanelEnter"
+			@mouseenter="onNavigationEnter"
 			@mouseleave="onNavigationLeave"
 			@dragover="onRailDragOver"
 			@dragleave="onRailDragLeave"
@@ -583,7 +636,7 @@ onBeforeUnmount(() => {
 						"
 						:aria-expanded="showRailLabels"
 						data-test-id="app-nav-rail-toggle"
-						@mouseenter="peek.onLeave"
+						@mouseenter="peek.onLeave()"
 						@click="toggleRailLabels"
 					>
 						<N8nIcon icon="panel-left" size="large" />
@@ -630,7 +683,7 @@ onBeforeUnmount(() => {
 								:aria-label="i18n.baseText('projects.menu.create.project')"
 								:aria-disabled="createProjectDisabledReason ? 'true' : undefined"
 								data-test-id="app-nav-create-project"
-								@mouseenter="onNavigationLeave"
+								@mouseenter="onNavigationLeave()"
 								@click="onCreateProject"
 							>
 								<ProjectIcon
@@ -713,7 +766,7 @@ onBeforeUnmount(() => {
 				<McpDiscoveryEntry
 					placement="sidebar"
 					:collapsed="!showRailLabels"
-					@mouseenter="peek.onLeave"
+					@mouseenter="peek.onLeave()"
 				/>
 				<!-- EOF Experiment cleanup -->
 				<N8nTooltip
@@ -732,7 +785,7 @@ onBeforeUnmount(() => {
 						:aria-label="i18n.baseText('mainSidebar.insights')"
 						:aria-current="isInsightsActive ? 'page' : undefined"
 						data-test-id="app-nav-insights"
-						@mouseenter="peek.onLeave"
+						@mouseenter="peek.onLeave()"
 						@click="onInsightsClick"
 					>
 						<ProjectIcon
@@ -794,7 +847,7 @@ onBeforeUnmount(() => {
 						:class="$style.readOnly"
 						:aria-label="i18n.baseText('appNavigation.readOnly.tooltip')"
 						data-test-id="read-only-env-icon"
-						@mouseenter="peek.onLeave"
+						@mouseenter="peek.onLeave()"
 					>
 						<N8nIcon icon="lock" size="small" />
 					</a>
@@ -802,7 +855,7 @@ onBeforeUnmount(() => {
 				<MainSidebarSourceControl
 					:class="$style.sourceControl"
 					:is-collapsed="!showRailLabels"
-					@mouseenter="peek.onLeave"
+					@mouseenter="peek.onLeave()"
 				/>
 				<div :class="$style.divider" role="separator" />
 				<MainSidebarAccountMenu :is-collapsed="!showRailLabels" :show-divider="false" />
@@ -921,9 +974,10 @@ onBeforeUnmount(() => {
 		>
 			<div
 				v-if="!isDocked && panelItem"
+				ref="floating"
 				:class="[$style.floating, { [$style.floatingFromStrip]: stripProject }]"
 				data-test-id="app-nav-floating"
-				@mouseenter="peek.onPanelEnter"
+				@mouseenter="onNavigationEnter"
 				@mouseleave="onNavigationLeave"
 			>
 				<AppNavigationPanel

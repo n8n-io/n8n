@@ -19,7 +19,12 @@ import type {
 	AppNavRailItem,
 	AppNavSection,
 } from './useAppNavigation';
-import { PEEK_CLOSE_DELAY, PEEK_OPEN_DELAY } from './useNavigationPeek';
+import {
+	PEEK_CLOSE_DELAY,
+	PEEK_EDGE_BUFFER,
+	PEEK_EDGE_LINGER,
+	PEEK_OPEN_DELAY,
+} from './useNavigationPeek';
 import {
 	collapsedRailVariant,
 	isPanelStripEnabled,
@@ -731,24 +736,78 @@ describe('AppNavigation', () => {
 			expect(panelTitle(getByTestId('app-nav-floating'))).toBe('Marketing');
 		});
 
-		it('keeps the panel open while the pointer moves into it, and closes it after leaving', async () => {
-			vi.useFakeTimers();
-			const { getByTestId, queryByTestId } = setup({ collapsed: true });
-			await fireEvent.mouseEnter(getByTestId('app-nav-project'));
-			vi.advanceTimersByTime(PEEK_OPEN_DELAY);
-			await waitFor(() => expect(queryByTestId('app-nav-floating')).toBeInTheDocument());
-			const floating = getByTestId('app-nav-floating');
+		describe('leaving the floating panel', () => {
+			// The panel floats 4px past the rail, from x 56 to 296.
+			const panelRect = { left: 56, right: 296, top: 4, bottom: 804, width: 240, height: 800 };
+			const nearEdge = { clientX: panelRect.right + PEEK_EDGE_BUFFER - 2, clientY: 100 };
+			const farAway = { clientX: panelRect.right + PEEK_EDGE_BUFFER + 200, clientY: 100 };
 
-			await fireEvent.mouseLeave(getByTestId('app-nav-rail'));
-			vi.advanceTimersByTime(PEEK_CLOSE_DELAY / 2);
-			await fireEvent.mouseEnter(floating);
-			vi.advanceTimersByTime(PEEK_CLOSE_DELAY * 2);
-			await Promise.resolve();
-			expect(panelTitle(getByTestId('app-nav-floating'))).toBe('Marketing');
+			async function openPanel() {
+				vi.useFakeTimers();
+				const rendered = setup({ collapsed: true });
+				await fireEvent.mouseEnter(rendered.getByTestId('app-nav-project'));
+				vi.advanceTimersByTime(PEEK_OPEN_DELAY);
+				await waitFor(() => expect(rendered.queryByTestId('app-nav-floating')).toBeInTheDocument());
+				const floating = rendered.getByTestId('app-nav-floating');
+				vi.spyOn(floating, 'getBoundingClientRect').mockReturnValue(panelRect as DOMRect);
+				return { ...rendered, floating };
+			}
 
-			await fireEvent.mouseLeave(floating);
-			vi.advanceTimersByTime(PEEK_CLOSE_DELAY);
-			await waitFor(() => expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument());
+			it('keeps the panel open while the pointer crosses the gap from the rail into it', async () => {
+				const { getByTestId, floating } = await openPanel();
+
+				await fireEvent.mouseLeave(getByTestId('app-nav-rail'), { clientX: 54, clientY: 100 });
+				vi.advanceTimersByTime(PEEK_CLOSE_DELAY / 2);
+				await fireEvent.mouseEnter(floating);
+				vi.advanceTimersByTime(PEEK_EDGE_LINGER * 2);
+				await Promise.resolve();
+
+				expect(panelTitle(getByTestId('app-nav-floating'))).toBe('Marketing');
+			});
+
+			it('closes at once when the pointer leaves for the page', async () => {
+				const { queryByTestId, floating } = await openPanel();
+
+				await fireEvent.mouseLeave(floating, farAway);
+
+				await waitFor(() => expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument());
+			});
+
+			it('stays a while when the pointer rests just past its edge', async () => {
+				const { queryByTestId, floating } = await openPanel();
+
+				await fireEvent.mouseLeave(floating, nearEdge);
+				vi.advanceTimersByTime(PEEK_EDGE_LINGER - 1);
+				await Promise.resolve();
+				expect(queryByTestId('app-nav-floating')).toBeInTheDocument();
+
+				vi.advanceTimersByTime(1);
+				await waitFor(() => expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument());
+			});
+
+			it('stays when the pointer comes back from just past its edge', async () => {
+				const { getByTestId, floating } = await openPanel();
+
+				await fireEvent.mouseLeave(floating, nearEdge);
+				vi.advanceTimersByTime(PEEK_EDGE_LINGER / 2);
+				await fireEvent.mouseEnter(floating);
+				vi.advanceTimersByTime(PEEK_EDGE_LINGER * 2);
+				await Promise.resolve();
+
+				expect(panelTitle(getByTestId('app-nav-floating'))).toBe('Marketing');
+			});
+
+			it('closes at once when the pointer moves on from just past its edge', async () => {
+				const { queryByTestId, floating } = await openPanel();
+
+				await fireEvent.mouseLeave(floating, nearEdge);
+				document.dispatchEvent(new MouseEvent('pointermove', { ...nearEdge, bubbles: true }));
+				await Promise.resolve();
+				expect(queryByTestId('app-nav-floating')).toBeInTheDocument();
+
+				document.dispatchEvent(new MouseEvent('pointermove', { ...farAway, bubbles: true }));
+				await waitFor(() => expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument());
+			});
 		});
 
 		it('closes a panel that keyboard focus opened when focus leaves the navigation', async () => {
@@ -857,8 +916,7 @@ describe('AppNavigation', () => {
 
 			expect(queryByTestId('app-nav-floating')).toBeInTheDocument();
 
-			await fireEvent.mouseLeave(getByTestId('app-nav-rail'));
-			vi.advanceTimersByTime(PEEK_CLOSE_DELAY);
+			await fireEvent.mouseLeave(getByTestId('app-nav-rail'), { clientX: 800, clientY: 100 });
 
 			await waitFor(() => expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument());
 		});

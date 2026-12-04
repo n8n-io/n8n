@@ -4,6 +4,10 @@ import { onScopeDispose, ref, toValue, type MaybeRefOrGetter } from 'vue';
 export const PEEK_OPEN_DELAY = 80;
 /** Long enough to cross the gap between the rail and the panel */
 export const PEEK_CLOSE_DELAY = 100;
+/** How far past the panel's edges the pointer still counts as near the panel, in pixels */
+export const PEEK_EDGE_BUFFER = 10;
+/** How long the panel stays while the pointer rests near its edges */
+export const PEEK_EDGE_LINGER = 2000;
 /** How long an open panel waits for the next navigation to mount, see `carryOver` */
 export const PEEK_CARRY_OVER_WINDOW = 2000;
 
@@ -66,15 +70,21 @@ export function useNavigationPeek(
 		}, openDelay);
 	}
 
-	/** The pointer left the rail or the panel. */
-	function onLeave() {
+	/**
+	 * The pointer left the rail or the panel. With `linger`, it rests near the panel's edges,
+	 * so the panel waits longer before it closes.
+	 */
+	function onLeave({ linger = false }: { linger?: boolean } = {}) {
 		clearTimeout(openTimer);
 		openTimer = undefined;
 		if (peekItemId.value === null || closeTimer) return;
-		closeTimer = setTimeout(() => {
-			closeTimer = undefined;
-			peekItemId.value = null;
-		}, closeDelay);
+		closeTimer = setTimeout(
+			() => {
+				closeTimer = undefined;
+				peekItemId.value = null;
+			},
+			linger ? PEEK_EDGE_LINGER : closeDelay,
+		);
 	}
 
 	/** The pointer reached the panel, or came back to the rail, before it closed. */
