@@ -14,6 +14,8 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { ApplicationError, NodeConnectionTypes, NodeOperationError, Workflow } from 'n8n-workflow';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import type {
+	IExecuteFunctions,
+	INode,
 	INodeType,
 	INodeTypes,
 	IWorkflowExecuteAdditionalData,
@@ -458,6 +460,122 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
 			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
 			expect(reported).toBe(unexpectedError);
+		});
+	});
+
+	describe('execution cancellation', () => {
+		async function runAndCancelDuringExecution(
+			buildError: (node: INode, reason: Error) => Error,
+			workflowSettings: IWorkflowSettings = {},
+		): Promise<IRun> {
+			const nodeStarted = createDeferredPromise<boolean>();
+			const triggerNode = createNodeData({
+				name: 'ThrowingNode',
+				type: 'n8n-nodes-base.httpRequest',
+			});
+
+			const nodeType = mock<INodeType>({
+				description: {
+					name: 'httpRequest',
+					displayName: 'HTTP Request',
+					defaultVersion: 1,
+					properties: [],
+					inputs: [],
+					outputs: [{ type: NodeConnectionTypes.Main }],
+				},
+				execute: vi.fn(async function (this: IExecuteFunctions) {
+					const signal = this.getExecutionCancelSignal();
+					nodeStarted.resolve(true);
+					await new Promise<never>((_resolve, reject) => {
+						const onAbort = () => reject(buildError(triggerNode, signal?.reason as Error));
+						if (signal?.aborted) {
+							onAbort();
+							return;
+						}
+						signal?.addEventListener('abort', onAbort, { once: true });
+					});
+					return [[]];
+				}) as unknown as INodeType['execute'],
+			});
+			mockNodeTypes.getByNameAndVersion.mockReturnValue(nodeType);
+
+			const workflow = new Workflow({
+				id: 'test-cancel',
+				nodes: [triggerNode],
+				connections: {},
+				active: false,
+				nodeTypes: mockNodeTypes,
+				settings: workflowSettings,
+			});
+
+			const waitPromise = createDeferredPromise<IRun>();
+			const additionalData = makeAdditionalData(waitPromise);
+			const workflowExecute = new WorkflowExecute(additionalData, 'manual');
+
+			vi.spyOn(
+				workflowExecute as unknown as { checkForWorkflowIssues: () => void },
+				'checkForWorkflowIssues',
+			).mockImplementation(() => {});
+
+			const execution = workflowExecute.run({ workflow, startNode: triggerNode });
+			await nodeStarted.promise;
+			execution.cancel();
+			return await execution;
+		}
+
+		it('should not report a NodeOperationError wrapping the abort DOMException when cancelled', async () => {
+			const run = await runAndCancelDuringExecution(
+				(node, reason) => new NodeOperationError(node, reason, { level: 'error' }),
+			);
+
+			expect(mockErrorReporter.error).not.toHaveBeenCalled();
+			expect(run.data.resultData.error?.message).toBe('This operation was aborted');
+			expect(run.data.resultData.runData.ThrowingNode[0].error?.message).toBe(
+				'This operation was aborted',
+			);
+		});
+
+		it('should not report a raw abort DOMException when cancelled', async () => {
+			const run = await runAndCancelDuringExecution((_node, reason) => reason);
+
+			expect(mockErrorReporter.error).not.toHaveBeenCalled();
+			expect(run.data.resultData.error?.message).toBe('This operation was aborted');
+			expect(run.data.resultData.runData.ThrowingNode[0].error?.message).toBe(
+				'This operation was aborted',
+			);
+		});
+
+		it('should not report an ApplicationError wrapping the abort DOMException when cancelled', async () => {
+			await runAndCancelDuringExecution(
+				(_node, reason) => new ApplicationError('wrapper', { cause: reason }),
+			);
+
+			expect(mockErrorReporter.error).not.toHaveBeenCalled();
+		});
+
+		it('should still report an abort error when the execution was not cancelled', async () => {
+			const httpNode = createNodeData({
+				name: 'ThrowingNode',
+				type: 'n8n-nodes-base.httpRequest',
+			});
+			const abortError = new DOMException('This operation was aborted', 'AbortError');
+			const wrappedError = new NodeOperationError(httpNode, abortError, { level: 'error' });
+
+			await runWorkflowThatThrows(wrappedError, {}, {}, 'n8n-nodes-base.httpRequest');
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBe(wrappedError);
+		});
+
+		it('should still report a genuine 5xx error when the execution was not cancelled', async () => {
+			const serverError = new UnexpectedError('500 Internal Server Error');
+
+			await runWorkflowThatThrows(serverError, {}, {}, 'n8n-nodes-base.httpRequest');
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBe(serverError);
 		});
 	});
 });

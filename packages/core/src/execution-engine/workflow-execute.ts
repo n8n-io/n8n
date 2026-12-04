@@ -2160,6 +2160,11 @@ export class WorkflowExecute {
 		executionNode: INode,
 		workflow: Workflow,
 	): Error | undefined {
+		if (this.isCancelled) {
+			// Do not report errors that in-flight nodes throw after cancellation.
+			return undefined;
+		}
+
 		if (executionNode.type === STOP_AND_ERROR_NODE_TYPE && error instanceof NodeOperationError) {
 			// Stop and Error throws user-defined errors, so do not report them.
 			return undefined;
