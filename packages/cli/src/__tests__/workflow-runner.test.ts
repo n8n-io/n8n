@@ -64,6 +64,7 @@ import { OwnershipService } from '@/services/ownership.service';
 import { Telemetry } from '@/telemetry';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
+import { InProcessRunLeases } from '@/scaling/in-process-run-leases';
 import type { Job, JobFinishedProps } from '@/scaling/scaling.types';
 import { WorkflowRunner } from '@/workflow-runner';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
@@ -1156,7 +1157,8 @@ describe('run', () => {
 		await runner.run(data);
 
 		// ASSERT
-		expect(addNewRun).toHaveBeenCalledWith(data, admission);
+		// No lease callback: outside queue mode, queue recovery does not run.
+		expect(addNewRun).toHaveBeenCalledWith(data, admission, undefined);
 	});
 
 	describe('storedAt', () => {
@@ -1373,7 +1375,7 @@ describe('run', () => {
 			// ASSERT
 			expect(executionId).toBe('1');
 			expect(startSpy).not.toHaveBeenCalled();
-			expect(addSpy).toHaveBeenCalledWith(data, expect.anything());
+			expect(addSpy).toHaveBeenCalledWith(data, expect.anything(), undefined);
 		});
 	});
 
@@ -1438,7 +1440,13 @@ describe('run', () => {
 	describe('configureAdditionalData hook', () => {
 		function arrangeRunDeps(executionData?: IRunExecutionData) {
 			const activeExecutions = Container.get(ActiveExecutions);
-			vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
+			// Like the insert: `onInserted` runs before the row is saved.
+			vi.spyOn(activeExecutions, 'addNewRun').mockImplementation(
+				async (_data, _admission, onInserted) => {
+					await onInserted?.('1');
+					return '1';
+				},
+			);
 			vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
 				personalCredentialsCount: 0,
@@ -1509,6 +1517,8 @@ describe('run', () => {
 		});
 
 		describe('in queue mode', () => {
+			const leases = mockInstance(InProcessRunLeases);
+
 			beforeEach(() => {
 				globalConfig.executions.mode = 'queue';
 			});
@@ -1534,6 +1544,136 @@ describe('run', () => {
 				},
 			);
 
+			it('holds a lease for a run on this main until the run settles', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const postExecute = createDeferredPromise<IRun | undefined>();
+				vi.spyOn(Container.get(ActiveExecutions), 'getPostExecutePromise').mockReturnValue(
+					postExecute.promise,
+				);
+
+				const executionId = await runner.run(data);
+
+				// Queue recovery on the leader skips a run with a lease.
+				expect(leases.acquire).toHaveBeenCalledExactlyOnceWith(executionId);
+				expect(leases.release).not.toHaveBeenCalled();
+
+				postExecute.resolve(undefined);
+
+				await vi.waitFor(() => expect(leases.release).toHaveBeenCalledExactlyOnceWith(executionId));
+			});
+
+			it('releases the lease when the run fails to start', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				vi.spyOn(runner, 'runMainProcess').mockRejectedValueOnce(new Error('start failed'));
+
+				await expect(runner.run(data)).rejects.toThrow('start failed');
+
+				expect(leases.acquire).toHaveBeenCalledExactlyOnceWith('1');
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('releases the lease when the row fails to save after the lease', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				vi.mocked(Container.get(ActiveExecutions).addNewRun).mockImplementationOnce(
+					async (_data, _admission, onInserted) => {
+						await onInserted?.('1');
+						throw new Error('insert rolled back');
+					},
+				);
+
+				await expect(runner.run(data)).rejects.toThrow('insert rolled back');
+
+				expect(leases.acquire).toHaveBeenCalledExactlyOnceWith('1');
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('does not start a new run when the lease is not saved', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const leaseError = new Error('lease not saved');
+				leases.acquire.mockRejectedValueOnce(leaseError);
+				const runMainProcess = vi.spyOn(runner, 'runMainProcess');
+
+				// The error leaves the insert callback, so the insert rolls back.
+				await expect(runner.run(data)).rejects.toBe(leaseError);
+
+				expect(runMainProcess).not.toHaveBeenCalled();
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('fails a claimed run instead of starting it when the lease is not saved', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const existingExecution = { executionId: '1', expectedStatus: 'waiting' as const };
+				const activeExecutions = Container.get(ActiveExecutions);
+				vi.spyOn(activeExecutions, 'addExistingRun').mockResolvedValueOnce('1');
+				const leaseError = new Error('lease not saved');
+				leases.acquire.mockRejectedValueOnce(leaseError);
+				const failExecution = vi
+					.spyOn(runner as unknown as { failExecution: () => Promise<void> }, 'failExecution')
+					.mockResolvedValueOnce();
+				const runMainProcess = vi.spyOn(runner, 'runMainProcess');
+				const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+				await expect(
+					runner.run(data, undefined, false, existingExecution, responsePromise),
+				).rejects.toBe(leaseError);
+
+				// The claim moved the row to `running`, so it must end here and not wait for recovery.
+				expect(failExecution).toHaveBeenCalledExactlyOnceWith(
+					data,
+					'1',
+					leaseError,
+					'startFailed',
+					responsePromise,
+					existingExecution,
+				);
+				expect(runMainProcess).not.toHaveBeenCalled();
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('still ends a claimed run when the lease is not saved and a hook fails', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const existingExecution = { executionId: '1', expectedStatus: 'waiting' as const };
+				const activeExecutions = Container.get(ActiveExecutions);
+				vi.spyOn(activeExecutions, 'addExistingRun').mockResolvedValueOnce('1');
+				const finalizeExecution = vi
+					.spyOn(activeExecutions, 'finalizeExecution')
+					.mockReturnValueOnce();
+				const leaseError = new Error('lease not saved');
+				leases.acquire.mockRejectedValueOnce(leaseError);
+				vi.spyOn(ExecutionLifecycleHooks, 'getLifecycleHooksForRegularMain').mockReturnValueOnce(
+					mock<core.ExecutionLifecycleHooks>({
+						runHook: vi.fn().mockRejectedValue(new Error('execution not saved')),
+					}),
+				);
+				const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+				await expect(
+					runner.run(data, undefined, false, existingExecution, responsePromise),
+				).rejects.toBe(leaseError);
+
+				// Otherwise the run stays in activeExecutions and its caller waits for ever.
+				expect(finalizeExecution).toHaveBeenCalledExactlyOnceWith('1');
+				await expect(responsePromise.promise).rejects.toBe(leaseError);
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('takes no lease when the run is blocked before its row exists', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				vi.spyOn(runner, 'prepareNewExecution').mockRejectedValueOnce(new Error('blocked'));
+
+				await expect(runner.run(data)).rejects.toThrow('blocked');
+
+				expect(leases.acquire).not.toHaveBeenCalled();
+				expect(leases.release).not.toHaveBeenCalled();
+			});
+
 			it('still sends a run without the callback to a worker', async () => {
 				const { data } = arrangeRunDeps();
 				data.configureAdditionalData = undefined;
@@ -1543,6 +1683,8 @@ describe('run', () => {
 
 				expect(enqueueExecution).toHaveBeenCalledOnce();
 				expect(WorkflowExecute.prototype.processRunExecutionData).not.toHaveBeenCalled();
+				// The Bull job is what queue recovery looks for.
+				expect(leases.acquire).not.toHaveBeenCalled();
 			});
 		});
 	});
