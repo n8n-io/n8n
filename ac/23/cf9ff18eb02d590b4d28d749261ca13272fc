@@ -1,0 +1,24 @@
+packages/cli/src/__tests__/active-executions.test.ts
+  h_8a472ace01776f 236-247
+packages/cli/src/__tests__/workflow-runner.test.ts
+  h_8a472ace01776f 1160-1161,1378,1443-1449,1577-1603
+packages/cli/src/active-executions.ts
+  h_8a472ace01776f 82-85,89,96
+packages/cli/src/executions/__tests__/execution-persistence.test.ts
+  h_8a472ace01776f 245-258
+packages/cli/src/executions/execution-persistence.ts
+  h_8a472ace01776f 68-72,202
+packages/cli/src/workflow-runner.ts
+  h_8a472ace01776f 570-573,576-595,598-603,605-607,664,679,681,683,688-698
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ac23cf9ff18eb02d590b4d28d749261ca13272fc",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
