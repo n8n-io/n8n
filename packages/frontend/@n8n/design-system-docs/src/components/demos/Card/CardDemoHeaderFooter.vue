@@ -37,11 +37,11 @@ import { N8nButton, N8nCard, N8nText } from '@n8n/design-system';
 .footer {
 	flex: 1;
 	padding: var(--card--padding);
-	border-color: var(--border-color--subtle);
 }
 
 .header {
 	border-bottom: var(--border);
+	border-bottom-color: var(--border-color--subtle);
 }
 
 .footer {
@@ -49,5 +49,6 @@ import { N8nButton, N8nCard, N8nText } from '@n8n/design-system';
 	align-items: center;
 	justify-content: space-between;
 	border-top: var(--border);
+	border-top-color: var(--border-color--subtle);
 }
 </style>

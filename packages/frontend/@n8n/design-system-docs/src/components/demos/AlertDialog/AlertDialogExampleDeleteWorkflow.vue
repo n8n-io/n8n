@@ -15,7 +15,7 @@ const items = [
 	},
 ] as const;
 
-const menuOpen = ref(true);
+const menuOpen = ref(false);
 const dialogOpen = ref(false);
 const loading = ref(false);
 const deleted = ref(false);

@@ -4,11 +4,11 @@ import { N8nButton } from '@n8n/design-system';
 
 <template>
 	<div :class="$style.demoRow">
-		<N8nButton size="xsmall" label="xsmall" />
-		<N8nButton size="small" label="small" />
-		<N8nButton size="medium" label="medium" />
-		<N8nButton size="large" label="large" />
-		<N8nButton size="xlarge" label="xlarge" />
+		<N8nButton size="xsmall">xsmall</N8nButton>
+		<N8nButton size="small">small</N8nButton>
+		<N8nButton size="medium">medium</N8nButton>
+		<N8nButton size="large">large</N8nButton>
+		<N8nButton size="xlarge">xlarge</N8nButton>
 	</div>
 </template>
 

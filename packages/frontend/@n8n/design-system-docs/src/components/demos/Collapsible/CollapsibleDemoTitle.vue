@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import { N8nBadge, N8nCollapsiblePanel, N8nText } from '@n8n/design-system';
+
+const open = ref(false);
 </script>
 
 <template>
 	<div :class="$style.wrapper">
-		<N8nCollapsiblePanel :model-value="false">
+		<N8nCollapsiblePanel v-model="open">
 			<template #title>
 				<span :class="$style.title">
 					Test run 4

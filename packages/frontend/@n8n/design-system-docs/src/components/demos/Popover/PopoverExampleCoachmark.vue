@@ -4,7 +4,7 @@ import { N8nButton, N8nIconButton, N8nPopover } from '@n8n/design-system';
 
 const visible = ref(true);
 
-/** Hides the hint. The user must not see it again. */
+/** Hides the hint for this page view. Persist dismissal to hide it across visits. */
 function dismiss() {
 	visible.value = false;
 }

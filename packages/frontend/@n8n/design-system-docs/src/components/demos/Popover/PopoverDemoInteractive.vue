@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { N8nButton, N8nInput, N8nInputLabel, N8nPopover } from '@n8n/design-system';
 
 const open = ref(false);
 const name = ref('My workflow');
 const draft = ref(name.value);
+
+watch(open, (isOpen) => {
+	if (isOpen) draft.value = name.value;
+});
 
 /** Saves the new name, then closes the popover. */
 function save(close: () => void) {

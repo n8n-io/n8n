@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { N8nCallout, N8nIconButton } from '@n8n/design-system';
-import { ref } from 'vue';
+import { nextTick, ref, useTemplateRef } from 'vue';
 
 const visible = ref(true);
 
-/** Shows the callout again after it was dismissed. */
-function reset() {
-	visible.value = true;
+const dismissButton = useTemplateRef<InstanceType<typeof N8nIconButton>>('dismiss-button');
+const resetButton = useTemplateRef<InstanceType<typeof N8nIconButton>>('reset-button');
+
+/** Move focus to the button that replaces the activated button. */
+async function setVisible(show: boolean) {
+	visible.value = show;
+	await nextTick();
+	const button = (show ? dismissButton : resetButton).value?.$el;
+	if (button instanceof HTMLElement) button.focus();
 }
 </script>
 
@@ -15,22 +21,24 @@ function reset() {
 		Publish makes the migrated version live. It is a separate step.
 		<template #trailingContent>
 			<N8nIconButton
+				ref="dismiss-button"
 				icon="x"
 				variant="ghost"
 				size="xsmall"
 				icon-size="medium"
 				aria-label="Dismiss"
 				:class="$style.dismiss"
-				@click="visible = false"
+				@click="setVisible(false)"
 			/>
 		</template>
 	</N8nCallout>
 	<N8nIconButton
 		v-else
+		ref="reset-button"
 		icon="refresh-cw"
 		variant="outline"
 		aria-label="Show callout again"
-		@click="reset"
+		@click="setVisible(true)"
 	/>
 </template>
 

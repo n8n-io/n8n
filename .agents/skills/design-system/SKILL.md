@@ -19,20 +19,23 @@ This skill checks the design system documentation when working on the frontend.
 
 ## Documentation
 
-All documentation returns as Markdown. Run `scripts/docs.mjs` (relative to this skill). Inside the n8n monorepo it reads the local source, so it includes uncommitted changes. Everywhere else it fetches the site at the `N8N_DS_DOCS_URL` environment variable.
+All documentation returns as Markdown. Run these commands from the n8n repository root to read the local source, including uncommitted changes. Outside the monorepo, use the path to `scripts/docs.mjs` in the installed skill and set `N8N_DS_DOCS_URL` to the address of the docs site.
 
 ```bash
 # Get the documentation index of patterns and components. ALWAYS run first.
-node scripts/docs.mjs index
+node .agents/skills/design-system/scripts/docs.mjs index
 
-# Get pattern documentation, such as forms. Replace with pattern name or index path.
-node scripts/docs.mjs pattern [pattern]
+# Get pattern documentation by name.
+node .agents/skills/design-system/scripts/docs.mjs pattern forms
 
-# Get component documentation. Replace with component name or index path.
-node scripts/docs.mjs component [component]
+# Get component documentation by name.
+node .agents/skills/design-system/scripts/docs.mjs component button
 
-# Get DESIGN.md: all design tokens (colour, type, radius, shadow, motion) and icon names.
-node scripts/docs.mjs design
+# Use a Markdown path from the index as the only argument.
+node .agents/skills/design-system/scripts/docs.mjs /components/button.md
+
+# Get design tokens and icon names.
+node .agents/skills/design-system/scripts/docs.mjs design
 ```
 
 ### When to use each

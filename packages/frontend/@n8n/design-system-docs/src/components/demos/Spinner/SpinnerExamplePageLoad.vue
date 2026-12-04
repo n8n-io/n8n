@@ -4,8 +4,8 @@ import { N8nSpinner, N8nText } from '@n8n/design-system';
 
 <template>
 	<div :class="$style.wrapper">
-		<N8nSpinner type="brand" size="xlarge" />
-		<N8nText size="small" color="text-light">Loading workflow...</N8nText>
+		<N8nSpinner type="brand" size="xxlarge" />
+		<N8nText size="small" color="text-light">Loading workflow…</N8nText>
 	</div>
 </template>
 

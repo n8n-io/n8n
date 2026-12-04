@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import { N8nCard, N8nHeading, N8nIcon, N8nText } from '@n8n/design-system';
 import type { IconName } from '@n8n/design-system';
 
@@ -8,10 +9,7 @@ const tiles: Array<{ id: string; label: string; icon: IconName }> = [
 	{ id: 'workflow', label: 'Start from scratch', icon: 'workflow' },
 ];
 
-/** Start the action for the selected tile. */
-function selectTile(id: string) {
-	return id;
-}
+const selected = ref('');
 </script>
 
 <template>
@@ -26,9 +24,9 @@ function selectTile(id: string) {
 				hoverable
 				role="button"
 				tabindex="0"
-				@click="selectTile(tile.id)"
-				@keydown.enter.prevent="selectTile(tile.id)"
-				@keydown.space.prevent="selectTile(tile.id)"
+				@click="selected = tile.label"
+				@keydown.enter.prevent="selected = tile.label"
+				@keydown.space.prevent="selected = tile.label"
 			>
 				<div :class="$style.content">
 					<N8nIcon :icon="tile.icon" size="xlarge" color="foreground-dark" />
@@ -36,6 +34,9 @@ function selectTile(id: string) {
 				</div>
 			</N8nCard>
 		</div>
+		<N8nText role="status" size="small" color="text-light">
+			<template v-if="selected">Selected: {{ selected }}</template>
+		</N8nText>
 	</div>
 </template>
 

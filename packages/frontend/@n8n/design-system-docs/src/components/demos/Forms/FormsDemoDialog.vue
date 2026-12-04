@@ -12,20 +12,23 @@ import {
 } from '@n8n/design-system';
 
 interface Skill {
-	id?: string;
+	id: number;
 	name: string;
 	description: string;
 }
 
-const savedSkill: Skill = {
-	id: 'skill-1',
-	name: 'Summarize emails',
-	description: 'Write a short summary of each new email in the inbox.',
-};
+const savedSkills = ref<Skill[]>([
+	{
+		id: 1,
+		name: 'Summarize emails',
+		description: 'Write a short summary of each new email in the inbox.',
+	},
+]);
+let nextSkillId = 2;
 
 const open = ref(false);
 const isSaving = ref(false);
-const form = ref<Skill>({ name: '', description: '' });
+const form = ref<Omit<Skill, 'id'> & { id?: number }>({ name: '', description: '' });
 
 const isEditing = computed(() => Boolean(form.value.id));
 const title = computed(() => (isEditing.value ? 'Edit skill' : 'Add skill'));
@@ -51,14 +54,24 @@ function onOpenAutoFocus(event: Event) {
 
 /** Simulates a save request, then closes the dialog. */
 async function onSubmit() {
+	if (isSaving.value) return;
+
+	const draft = { ...form.value };
 	isSaving.value = true;
 	await new Promise((resolve) => setTimeout(resolve, 1000));
+	if (draft.id === undefined) {
+		savedSkills.value.push({ ...draft, id: nextSkillId++ });
+	} else {
+		const saved = { ...draft, id: draft.id };
+		savedSkills.value = savedSkills.value.map((skill) => (skill.id === saved.id ? saved : skill));
+	}
 	isSaving.value = false;
 	open.value = false;
 }
 
 /** Removes the skill and closes the dialog. */
 function onRemove() {
+	savedSkills.value = savedSkills.value.filter((skill) => skill.id !== form.value.id);
 	open.value = false;
 }
 </script>
@@ -66,8 +79,16 @@ function onRemove() {
 <template>
 	<div>
 		<div :class="$style.triggers">
-			<N8nButton label="Add skill" @click="openAdd" />
-			<N8nButton variant="outline" label="Edit skill" @click="openEdit(savedSkill)" />
+			<N8nButton label="Add skill" :disabled="isSaving" @click="openAdd" />
+			<N8nButton
+				v-for="skill in savedSkills"
+				:key="skill.id"
+				variant="outline"
+				:disabled="isSaving"
+				@click="openEdit(skill)"
+			>
+				Edit {{ skill.name }}
+			</N8nButton>
 		</div>
 		<N8nDialog v-model:open="open" :header="title" size="medium" @open-auto-focus="onOpenAutoFocus">
 			<form @submit.prevent="onSubmit">
@@ -112,6 +133,7 @@ function onRemove() {
 <style module lang="scss">
 .triggers {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--spacing--2xs);
 }
 
