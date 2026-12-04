@@ -22,6 +22,7 @@ import type { ApiKeyScope } from '@n8n/permissions';
 import { ElDatePicker } from 'element-plus';
 import {
 	N8nButton,
+	N8nSelect2,
 	N8nCopyInput,
 	N8nDialog,
 	N8nDialogBody,
@@ -30,7 +31,6 @@ import {
 	N8nInputLabel,
 	N8nText,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 defineOptions({ inheritAttrs: false });
 const EXPIRATION_OPTIONS = {
@@ -330,7 +330,8 @@ async function onRevokeConfirm() {
 	}
 }
 
-const onSelect = (value: number) => {
+const onSelect = (value: unknown) => {
+	if (typeof value !== 'number') return;
 	if (value === EXPIRATION_OPTIONS.CUSTOM) {
 		showExpirationDateSelector.value = true;
 		expirationDate.value = '';
@@ -346,6 +347,16 @@ const onSelect = (value: number) => {
 	expirationDate.value = '';
 	showExpirationDateSelector.value = false;
 };
+
+const expirationItems = computed(() =>
+	Object.keys(EXPIRATION_OPTIONS).map((key) => {
+		const value = EXPIRATION_OPTIONS[key];
+		return {
+			value,
+			label: getExpirationOptionLabel(value),
+		};
+	}),
+);
 
 async function handleEnterKey(event: KeyboardEvent) {
 	if (event.key === 'Enter') {
@@ -408,27 +419,13 @@ async function handleEnterKey(event: KeyboardEvent) {
 								:label="i18n.baseText('settings.api.view.modal.form.expiration')"
 								color="text-dark"
 							>
-								<N8nSelect
+								<N8nSelect2
 									v-model="expirationDaysFromNow"
+									:items="expirationItems"
 									size="large"
-									filterable
-									readonly
-									:teleported="false"
 									data-test-id="expiration-select"
 									@update:model-value="onSelect"
-								>
-									<N8nOption
-										v-for="key in Object.keys(EXPIRATION_OPTIONS)"
-										:key="key"
-										:value="EXPIRATION_OPTIONS[key as keyof typeof EXPIRATION_OPTIONS]"
-										:label="
-											getExpirationOptionLabel(
-												EXPIRATION_OPTIONS[key as keyof typeof EXPIRATION_OPTIONS],
-											)
-										"
-									>
-									</N8nOption>
-								</N8nSelect>
+								/>
 							</N8nInputLabel>
 							<ElDatePicker
 								v-if="showExpirationDateSelector"
