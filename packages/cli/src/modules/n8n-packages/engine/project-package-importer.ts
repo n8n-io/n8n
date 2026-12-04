@@ -5,7 +5,7 @@ import type {
 } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 
-import { UnexpectedError } from '@n8n/errors';
+import { BadRequestError, UnexpectedError } from '@n8n/errors';
 
 import {
 	credentialUpdateScope,
@@ -173,6 +173,12 @@ export class ProjectPackageImporter {
 		)
 			? await this.packageParser.getCredentials(reader)
 			: undefined;
+		const selectedCredentials = await this.readSelectedCredentials(
+			reader,
+			manifest,
+			selection,
+			packageCredentials,
+		);
 		// Read once: Agents in any project can reference an instance skill.
 		const packageSkills = manifest.skills?.length ? await this.packageParser.getSkills(reader) : [];
 		// Projects match by id, so a package project id is also its destination project id.
@@ -212,6 +218,7 @@ export class ProjectPackageImporter {
 				{
 					bundledVariables,
 					packageCredentials,
+					selectedCredentials,
 					packageSkills,
 					credentialUpdateScope: updateScope,
 				},
@@ -416,6 +423,7 @@ export class ProjectPackageImporter {
 		importWide: {
 			bundledVariables: Map<string, SerializedVariable> | undefined;
 			packageCredentials: Map<string, SerializedCredential> | undefined;
+			selectedCredentials: SerializedCredential[];
 			packageSkills: SerializedSkill[];
 			credentialUpdateScope: CredentialUpdateScope;
 		},
@@ -464,6 +472,7 @@ export class ProjectPackageImporter {
 			...(request.allowUnresolvedCredentialIds?.length
 				? { allowUnresolvedIds: new Set(request.allowUnresolvedCredentialIds) }
 				: {}),
+			selectedCredentials: importWide.selectedCredentials,
 		};
 
 		const dataTableRequest: DataTableImportRequest = {
@@ -525,6 +534,40 @@ export class ProjectPackageImporter {
 			explicitDeleteWorkflowIds: deletesForProject(request.selection, project.id),
 			checkRootPlacement: true,
 		};
+	}
+
+	/** The package files of the selected credentials. Each must sit in the selected project's folder. */
+	private async readSelectedCredentials(
+		reader: PackageReader,
+		manifest: PackageManifest,
+		selection: ImportSelection | undefined,
+		packageCredentials: Map<string, SerializedCredential> | undefined,
+	): Promise<SerializedCredential[]> {
+		const ids = new Set(selection?.selectedCredentialIds);
+		if (ids.size === 0) return [];
+
+		const projectTarget = manifest.projects?.find(
+			({ id }) => id === selection?.selectedProjectId,
+		)?.target;
+		const owned = new Set(
+			(manifest.credentials ?? [])
+				.filter(
+					({ target }) => projectTarget !== undefined && target.startsWith(`${projectTarget}/`),
+				)
+				.map(({ id }) => id),
+		);
+		const notSelectable = [...ids].filter((id) => !owned.has(id));
+		if (notSelectable.length > 0) {
+			throw new BadRequestError(
+				`The following credentials are not selectable in this project: ${notSelectable.join(', ')}`,
+			);
+		}
+		// The parser throws for a manifest entry without its file, so every selected id is found.
+		const loaded = packageCredentials ?? (await this.packageParser.getCredentials(reader, ids));
+		return [...ids].flatMap((id) => {
+			const credential = loaded.get(id);
+			return credential ? [credential] : [];
+		});
 	}
 
 	private assertAdequatePermissions(

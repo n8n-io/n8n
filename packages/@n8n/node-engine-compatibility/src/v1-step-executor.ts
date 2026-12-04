@@ -3,14 +3,17 @@ import type {
 	IStepExecutor,
 	StepExecutionRequest,
 	StepExecutionResult,
+	StepSlots,
 } from '@n8n/engine';
 import { attachStepErrorDetails } from '@n8n/engine';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
-import type { INodeExecutionData } from 'n8n-workflow';
+import type { INode, INodeExecutionData, Workflow } from 'n8n-workflow';
 import {
 	CHAT_NODE_TYPE,
 	Expression,
 	isNodeClassInstance,
+	NodeConnectionTypes,
+	NodeHelpers,
 	WAIT_FOR_SUB_EXECUTION,
 	WAIT_INDEFINITELY,
 } from 'n8n-workflow';
@@ -94,6 +97,38 @@ function toStepResult(
 }
 
 /**
+ * A node with Always Output Data that returned no items on any declared output
+ * gets one empty item on its first output, so the nodes after it still run. The
+ * item links to every input item. As in v1, a node with several outputs, such as
+ * If, gets no empty item while one of its outputs has items. Slots past the
+ * declared outputs do not count: the Filter node returns its discarded items in one.
+ */
+function ensureAlwaysOutputData(
+	nodeResult: INodeExecutionData[][],
+	inputs: StepSlots,
+	declaredMainOutputs: number,
+): INodeExecutionData[][] {
+	// A node may leave an output slot null; the type says otherwise.
+	const hasItems = nodeResult
+		.slice(0, declaredMainOutputs)
+		.some((items) => Array.isArray(items) && items.length > 0);
+	if (hasItems) return nodeResult;
+
+	const pairedItem = fromStepInputs(inputs).flatMap((items, input) =>
+		items.map((_, item) => ({ item, input })),
+	);
+	const [, ...rest] = nodeResult;
+	return [[{ json: {}, pairedItem }], ...rest];
+}
+
+function countMainOutputs(workflow: Workflow, node: INode, nodeType: ExecutableNodeType): number {
+	const outputs = NodeHelpers.getNodeOutputs(workflow, node, nodeType.description);
+	return NodeHelpers.getConnectionTypes(outputs).filter(
+		(output) => output === NodeConnectionTypes.Main,
+	).length;
+}
+
+/**
  * Runs `v1-node` steps by adapting them to the v1 node runtime.
  *
  * A step is executable when its type is `v1-node`, its config is a valid
@@ -160,7 +195,14 @@ export class V1StepExecutor implements IStepExecutor {
 
 		return await workflow.expression.withIsolate(async () => {
 			const nodeResult = await this.runNode({ nodeType, context });
-			return toStepResult(context, relinkOutputItems(nodeResult, links));
+			const outputs = stepConfig.alwaysOutputData
+				? ensureAlwaysOutputData(
+						nodeResult,
+						request.inputs,
+						countMainOutputs(workflow, node, nodeType),
+					)
+				: nodeResult;
+			return toStepResult(context, relinkOutputItems(outputs, links));
 		});
 	}
 

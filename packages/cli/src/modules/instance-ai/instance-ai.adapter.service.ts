@@ -121,6 +121,7 @@ import type {
 	ModelConfig,
 	FolderResolutionFailure,
 	InstanceAiStoreWorkflowFile,
+	InstanceAiWorkflowFileSource,
 } from '@n8n/instance-ai';
 import {
 	wrapUntrustedData,
@@ -160,6 +161,8 @@ import {
 	type WorkflowExecuteMode,
 	type ExecutionError,
 	type ExecutionStatus,
+	type IBinaryData,
+	type IBinaryKeyData,
 	type IRunData,
 	type ITaskData,
 	NodeConnectionTypes,
@@ -302,6 +305,7 @@ import {
 	executionFilesContext,
 	type ItemWithFiles,
 	MAX_RUN_OUTPUT_FILES,
+	binaryIdsOf,
 	countItemFiles,
 	storeItemFiles,
 	storeRunOutputFiles,
@@ -904,8 +908,8 @@ export class InstanceAiAdapterService {
 	private async isCustomMcpServersEnabled(): Promise<boolean> {
 		try {
 			if (!Container.get(ModuleRegistry).isActive('mcp-servers')) return false;
-			const { CustomMcpServersFlagGate } = await import('@n8n/backend-module-mcp-servers');
-			return await Container.get(CustomMcpServersFlagGate).isEnabled();
+			const { CustomMcpServersGate } = await import('@n8n/backend-module-mcp-servers');
+			return await Container.get(CustomMcpServersGate).isEnabled();
 		} catch {
 			return false;
 		}
@@ -1119,6 +1123,40 @@ export class InstanceAiAdapterService {
 				// The caller supplies the node type and parameters, so a standalone run
 				// authors a workflow. See ADR-20261012-require-create-and-execute-scopes-for-standalone-node-runs.
 				const projectId = await resolveProjectId(['workflow:create', 'workflow:execute']);
+				// The privacy setting hides the output items, so it keeps their files out of the chat too.
+				const { storeOutputFile } = request;
+				const storeOutputFiles =
+					storeOutputFile && allowSendingParameterValues
+						? async (
+								items: Array<{ binary?: IBinaryKeyData }>,
+								source: InstanceAiWorkflowFileSource,
+							) => {
+								// The output items name the file of each binary, so the model can tell which item a file belongs to.
+								const fileIds = new Map<IBinaryData | string, string>();
+								const stored = await storeItemFiles(
+									items,
+									storeOutputFile,
+									`one node run returns at most ${MAX_RUN_OUTPUT_FILES} files`,
+									{
+										source,
+										// The temporary workflow of a node run uses the default binary mode.
+										combinedBinaryMode: false,
+										inputBinaryIds: binaryIdsOf(request.input ?? []),
+										onStored: (binary, fileId) => fileIds.set(binary.id ?? binary, fileId),
+									},
+								);
+								return {
+									...stored,
+									fileIdOf: (binary: IBinaryData) => fileIds.get(binary.id ?? binary),
+								};
+							}
+						: undefined;
+				const input = request.input as
+					| Array<{ json: IDataObject; binary?: IBinaryKeyData }>
+					| undefined;
+				// The tool resolves `binary` only from conversation files, so grant the run
+				// exactly those, as the workflow runs of the Assistant do.
+				const binaryDataAccess = input ? collectBinaryDataIds(input) : [];
 				const result = await executeNodeService.run(user, {
 					type: request.type,
 					version: request.version,
@@ -1126,7 +1164,9 @@ export class InstanceAiAdapterService {
 						parameters: request.config.parameters as INodeParameters,
 						credentials: request.config.credentials,
 					},
-					input: request.input as Array<{ json: IDataObject }> | undefined,
+					input,
+					...(binaryDataAccess.length > 0 ? { binaryDataAccess } : {}),
+					...(storeOutputFiles ? { storeOutputFiles } : {}),
 					timeoutMs: request.timeoutMs,
 					projectId,
 				});
@@ -2884,6 +2924,7 @@ export class InstanceAiAdapterService {
 							await storeRunOutputFiles(outcome.execution, storeOutputFile, {
 								nodeTypes,
 								grantedBinaryIds: binaryDataAccess,
+								inputBinaryIds: binaryIdsOf([{ binary: options?.binary }]),
 							}),
 						);
 					}
@@ -5915,11 +5956,16 @@ export function redactExecuteNodeResult(
 	// The items come from whatever service the node called, so they carry the same
 	// boundary tag the workflow-execution path puts on node output.
 	const output = wrapUntrustedData(JSON.stringify(kept, null, 2), 'execution-output');
-	if (shownItems === totalItems) return { status: 'success', output };
+	const storedFiles = {
+		...(result.files ? { files: result.files } : {}),
+		...(result.skippedFiles ? { skippedFiles: result.skippedFiles } : {}),
+	};
+	if (shownItems === totalItems) return { status: 'success', output, ...storedFiles };
 
 	return {
 		status: 'success',
 		output,
+		...storedFiles,
 		truncated: {
 			totalItems,
 			shownItems,
@@ -6060,6 +6106,8 @@ export async function extractNodeOutput(
 	let returnedCount = 0;
 	const outputs: NodeOutputBranch[] = [];
 	// The model sees only the JSON of an item, so the result counts the files apart.
+	// No grant: the reader can differ from the user who started the run. The store
+	// accepts a file of the reader's own chat, or a binary of the run's workflow.
 	const filesContext = executionFilesContext(execution);
 	const returnedItemsWithFiles: ItemWithFiles[] = [];
 	for (let outputIndex = 0; outputIndex < outputCount; outputIndex++) {
@@ -6100,7 +6148,8 @@ export async function extractNodeOutput(
 					returnedItemsWithFiles,
 					options.storeFile,
 					`one call stores at most ${MAX_RUN_OUTPUT_FILES} files; ask for fewer items with startIndex and maxItems to store the files of later items`,
-					filesContext,
+					// The model sees only the JSON of an item, so a file that the run passed on is listed too.
+					{ ...filesContext, listPassedOn: true },
 				)
 			: {};
 

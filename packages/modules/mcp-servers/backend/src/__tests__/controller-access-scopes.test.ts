@@ -6,6 +6,7 @@ import { McpServerRuntimeController } from '../controllers/mcp-server-runtime.co
 import { McpServerToolCallsController } from '../controllers/mcp-server-tool-calls.controller';
 import { McpServerToolsController } from '../controllers/mcp-server-tools.controller';
 import { McpServersListController } from '../controllers/mcp-servers-list.controller';
+import { McpServersSettingsController } from '../controllers/mcp-servers-settings.controller';
 import { McpServersController } from '../controllers/mcp-servers.controller';
 
 function routesOf(controller: object) {
@@ -52,6 +53,16 @@ describe('McpServersListController route access scopes', () => {
 		({ route }) => {
 			expect(route.skipAuth).toBeFalsy();
 			expect(route.accessScope).toBeUndefined();
+		},
+	);
+});
+
+describe('McpServersSettingsController route access scopes', () => {
+	it.each(routesOf(McpServersSettingsController))(
+		'$handlerName is gated by global mcpServer:manage',
+		({ route }) => {
+			expect(route.skipAuth).toBeFalsy();
+			expect(route.accessScope).toEqual({ scope: 'mcpServer:manage', globalOnly: true });
 		},
 	);
 });
