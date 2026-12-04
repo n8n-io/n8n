@@ -7454,7 +7454,10 @@ describe('createExecutionAdapter runStep()', () => {
 
 	type StepOptions = {
 		reuseExecutionId?: string;
-		mockInput?: Array<{ json: Record<string, unknown> }>;
+		mockInput?: Array<{
+			json: Record<string, unknown>;
+			binary?: Record<string, { id?: string; data: string; mimeType: string }>;
+		}>;
 		toolArguments?: Record<string, unknown> | string;
 		versionId?: string;
 		timeout?: number;
@@ -7702,6 +7705,27 @@ describe('createExecutionAdapter runStep()', () => {
 		expect(runData.executionData.resultData.runData.Fetch).toBeDefined();
 		expect(runData.executionData.manualData.dirtyNodeNames).toEqual(['Send']);
 		expect(runData.executionData.manualData.source).toBe('instance_ai');
+	});
+
+	it('grants the run read access to the files of the mock input only', async () => {
+		const png = { id: 'filesystem-v2:a', data: 'filesystem-v2', mimeType: 'image/png' };
+		const mockInput = [{ json: {}, binary: { data: png } }];
+
+		const { runData } = await runStepOn(chainWorkflow, 'Send', { mockInput });
+		const { runData: queued } = await runStepOn(
+			chainWorkflow,
+			'Send',
+			{ mockInput },
+			{ queueMode: true },
+		);
+		const { runData: withoutFiles } = await runStepOn(chainWorkflow, 'Send', {
+			mockInput: [{ json: {} }],
+		});
+
+		// The workflow does not own the conversation files, so the node reads them through the grant.
+		expect(runData.binaryDataAccess).toEqual([png.id]);
+		expect(queued.executionData.binaryDataAccess).toEqual([png.id]);
+		expect(withoutFiles.binaryDataAccess).toBeUndefined();
 	});
 
 	it('leaves run data unset in queue mode for a chain run, so the worker runs the chain', async () => {
