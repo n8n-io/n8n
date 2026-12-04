@@ -38,6 +38,7 @@ export {
 	type AgentPendingApproval,
 	type AgentApprovalDecision,
 	type AgentApprovalAnswer,
+	type AgentSessionStatus,
 } from './ports/agent-tool.port';
 export {
 	NodeToolPort,

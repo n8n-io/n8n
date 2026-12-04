@@ -1,5 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { isRecord } from '@n8n/utils/is-record';
 import {
 	createIpRateLimit,
 	Delete,
@@ -23,6 +24,12 @@ import type { McpServerCaller } from '../services/mcp-server-runtime.service';
 import { McpServerRuntimeService } from '../services/mcp-server-runtime.service';
 
 type RuntimeRequest = Request<{ slug: string }>;
+
+const ROSTER_METHODS = new Set(['server/discover', 'initialize']);
+
+function requestMethodOf(body: unknown): string {
+	return isRecord(body) && typeof body.method === 'string' ? body.method : '';
+}
 
 // The routes skip the n8n session and take a bearer token, so they get an IP rate limit, as the
 // instance MCP does.
@@ -74,7 +81,10 @@ export class McpServerRuntimeController {
 				async () => await import('@modelcontextprotocol/node'),
 			);
 			const handler = createMcpHandler(
-				async () => await this.runtime.createServer(server, caller),
+				async () =>
+					await this.runtime.createServer(server, caller, {
+						withRoster: ROSTER_METHODS.has(requestMethodOf(req.body)),
+					}),
 				{ legacy: 'stateless', onerror: (error) => this.logError(error) },
 			);
 			await toNodeHandler(handler)(req, res, req.body);

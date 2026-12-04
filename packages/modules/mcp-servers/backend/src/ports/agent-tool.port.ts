@@ -82,6 +82,15 @@ export interface AgentTurnSnapshot {
 	waitsForOtherInput: boolean;
 }
 
+export interface AgentSessionStatus {
+	agentId: string;
+	agentName: string;
+	projectId: string;
+	title: string | null;
+	state: 'running' | 'awaiting_approval' | 'idle';
+	pendingApprovals: string[];
+}
+
 export interface AgentApprovalDecision {
 	approved: boolean;
 	reason?: string;
@@ -141,6 +150,12 @@ export abstract class AgentToolPort {
 		decision: AgentApprovalDecision,
 		options: { maxRunMs: number },
 	): Promise<AgentApprovalAnswer>;
+
+	abstract sessionStatus(
+		projectId: string,
+		caller: AgentToolCaller,
+		sessionId: string,
+	): Promise<AgentSessionStatus | null>;
 
 	abstract stopSession(
 		projectId: string,

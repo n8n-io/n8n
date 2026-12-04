@@ -48,6 +48,14 @@ import {
 	toSkillFileText,
 	toSkillList,
 } from '../utils/mcp-server-skill-tools';
+import {
+	AGENT_SESSION_TOOL_NAMES,
+	AGENT_SESSION_TOOLS,
+	agentRosterInstructions,
+	agentToolDescription,
+	sendMessageArguments,
+	sessionArguments,
+} from '../utils/mcp-server-agent-session-tools';
 import { declaresTasksExtension, TASKS_EXTENSION_ID } from '../utils/mcp-server-agent-task';
 import { readNodeTool } from '../utils/mcp-server-node-tool';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
@@ -260,12 +268,19 @@ export class McpServerRuntimeService {
 	}
 
 	/** A new MCP server object for one request, as the instance MCP does. */
-	async createServer(server: McpServer, caller: McpServerCaller) {
+	async createServer(
+		server: McpServer,
+		caller: McpServerCaller,
+		{ withRoster = false }: { withRoster?: boolean } = {},
+	) {
 		const sdk = await lazyImport<typeof import('@modelcontextprotocol/server')>(
 			async () => await import('@modelcontextprotocol/server'),
 		);
 		const { Server, ProtocolError, ProtocolErrorCode } = sdk;
 		const skillIds = await this.workingSkillIds(server);
+		const instructions = withRoster
+			? agentRosterInstructions(server.description, await this.rosterEntries(server))
+			: server.description;
 		const mcp = new Server(
 			{ name: server.name, version: '1.0.0' },
 			{
@@ -277,7 +292,7 @@ export class McpServerRuntimeService {
 						...(skillIds.length > 0 && { [SKILLS_EXTENSION_ID]: {} }),
 					},
 				},
-				...(server.description && { instructions: server.description }),
+				...(instructions && { instructions }),
 			},
 		);
 
@@ -297,6 +312,18 @@ export class McpServerRuntimeService {
 		});
 		mcp.setRequestHandler('tools/call', async (request, ctx) => {
 			const tool = await this.tools.findByName(server.id, request.params.name);
+			if (!tool && this.isSessionToolName(request.params.name)) {
+				const outcome = await this.callSessionTool(
+					server,
+					caller,
+					request,
+					declaresTasksExtension(ctx.mcpReq.envelope),
+				);
+				if ('invalidInput' in outcome) {
+					throw new ProtocolError(ProtocolErrorCode.InvalidParams, outcome.invalidInput);
+				}
+				return outcome.result;
+			}
 			const isSkillTool = SKILL_TOOLS.some(({ name }) => name === request.params.name);
 			if ((!tool || tool.kind === 'skill') && isSkillTool && skillToolsFor(ctx.mcpReq.envelope)) {
 				return await this.callSkillTool(server, caller, skillIds, request);
@@ -470,15 +497,118 @@ export class McpServerRuntimeService {
 		const tools = (await this.tools.listByServer(server.id)).filter(
 			(tool) => tool.kind !== 'skill',
 		);
-		return {
-			tools: await Promise.all(
-				tools.map(async (tool) => ({
+		const listed = await Promise.all(
+			tools.map(async (tool) => {
+				const description =
+					tool.kind === 'agent' && tool.targetId
+						? agentToolDescription(tool.description, await this.agentName(server, tool.targetId))
+						: tool.description;
+				return {
 					name: tool.toolName,
-					...(tool.description && { description: tool.description }),
+					...(description && { description }),
 					inputSchema: await this.inputSchema(server, tool),
-				})),
-			),
+				};
+			}),
+		);
+		if (!tools.some((tool) => tool.kind === 'agent')) return { tools: listed };
+		const names = new Set(listed.map((tool) => tool.name));
+		return {
+			tools: [
+				...listed,
+				...AGENT_SESSION_TOOLS.filter(
+					(tool) => this.isSessionToolName(tool.name) && !names.has(tool.name),
+				),
+			],
 		};
+	}
+
+	private async agentName(server: McpServer, agentId: string): Promise<string> {
+		const described = await this.agents.describe(server.projectId, agentId);
+		return described.callable ? described.name : 'agent';
+	}
+
+	private async rosterEntries(server: McpServer) {
+		const agentTools = await this.tools.listByServerAndKind(server.id, 'agent');
+		const entries = await Promise.all(
+			agentTools.map(async (tool) => {
+				if (!tool.targetId) return null;
+				const described = await this.agents.describe(server.projectId, tool.targetId);
+				if (!described.callable) return null;
+				return {
+					toolName: tool.toolName,
+					agentName: described.name,
+					description: tool.description || described.description,
+				};
+			}),
+		);
+		return entries.filter((entry) => entry !== null);
+	}
+
+	private isSessionToolName(name: string): boolean {
+		return (
+			name === AGENT_SESSION_TOOL_NAMES.sendMessage || name === AGENT_SESSION_TOOL_NAMES.stopSession
+		);
+	}
+
+	/** The tools that follow up on the agent sessions of the caller on this server. */
+	private async callSessionTool(
+		server: McpServer,
+		caller: McpServerCaller,
+		request: CallToolRequest,
+		asTask: boolean,
+	): Promise<CallOutcome | { invalidInput: string }> {
+		const agentCaller = { serverId: server.id, userId: caller.userId };
+		const args = sessionArguments.safeParse(request.params.arguments ?? {});
+		if (!args.success) return { invalidInput: 'Send the "sessionId" of a session.' };
+		const status = await this.agents.sessionStatus(
+			server.projectId,
+			agentCaller,
+			args.data.sessionId,
+		);
+		if (!status) {
+			const message = `There is no session "${args.data.sessionId}" of yours on this server. Use the sessionId from the result of a specialist tool.`;
+			return { status: 'error', result: errorResult(message), errorMessage: message };
+		}
+		if (request.params.name === AGENT_SESSION_TOOL_NAMES.stopSession) {
+			await this.agents.stopSession(server.projectId, agentCaller, args.data.sessionId);
+			const text = JSON.stringify({
+				sessionId: args.data.sessionId,
+				agent: status.agentName,
+				status: 'stopped',
+			});
+			return { status: 'success', result: { content: [{ type: 'text', text }] } };
+		}
+		const parsed = sendMessageArguments.safeParse(request.params.arguments ?? {});
+		if (!parsed.success) return { invalidInput: 'Send a "sessionId" and a "message".' };
+		if (status.state === 'awaiting_approval') {
+			const message = `The session waits for your approval of ${status.pendingApprovals.join(', ')}. Answer the approval request first, or stop the session with stop_session.`;
+			return { status: 'error', result: errorResult(message), errorMessage: message };
+		}
+		if (status.state === 'running') {
+			const message =
+				'The session is still working on its current turn. Wait for its task to complete, then send the message again.';
+			return { status: 'error', result: errorResult(message), errorMessage: message };
+		}
+		const agentTool = (await this.tools.listByServerAndKind(server.id, 'agent')).find(
+			(tool) => tool.targetId === status.agentId,
+		);
+		if (!agentTool) {
+			const message = `The agent "${status.agentName}" of this session is no longer on this server.`;
+			return { status: 'error', result: errorResult(message), errorMessage: message };
+		}
+		return await this.callTool(
+			server,
+			agentTool,
+			{
+				method: 'tools/call',
+				params: {
+					name: agentTool.toolName,
+					arguments: { message: parsed.data.message, sessionId: parsed.data.sessionId },
+				},
+			},
+			caller,
+			asTask,
+		);
 	}
 
 	private async inputSchema(server: McpServer, tool: McpServerTool): Promise<ToolInputSchema> {

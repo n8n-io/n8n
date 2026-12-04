@@ -4,6 +4,7 @@ import {
 	type AgentApprovalAnswer,
 	type AgentApprovalDecision,
 	type AgentPendingApproval,
+	type AgentSessionStatus,
 	type AgentToolAnswer,
 	type AgentTurnExecution,
 	type AgentTurnSnapshot,
@@ -29,6 +30,7 @@ import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-ste
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 const MCP_SERVER_AGENT_INTEGRATION_TYPE = 'mcp_server';
+const SESSION_LIVENESS_GRACE_MS = 90_000;
 
 const APPROVAL_MESSAGE =
 	'The agent waits for an approval or an input, and an AI client cannot give one. Ask a builder of the server to fix it.';
@@ -351,6 +353,34 @@ export class AgentToolAdapter extends AgentToolPort {
 			clearTimeout(hardStop),
 		);
 		return { status: 'resumed', finished };
+	}
+
+	async sessionStatus(
+		projectId: string,
+		caller: AgentToolCaller,
+		sessionId: string,
+	): Promise<AgentSessionStatus | null> {
+		const services = await sessionServices();
+		const thread = await this.findOwnedThread(services, projectId, caller, sessionId);
+		if (!thread) return null;
+		const [latest, checkpoint] = await Promise.all([
+			services.executionRows.findLatestByThreadId(sessionId),
+			services.checkpoints.findSuspendedForThread(thread.agentId, sessionId),
+		]);
+		const pendingApprovals = Object.values(checkpoint?.pendingToolCalls ?? {})
+			.filter((pending) => pending.suspended)
+			.map((pending) => pending.toolName);
+		const running =
+			latest?.status === 'running' &&
+			Date.now() - latest.updatedAt.getTime() <= SESSION_LIVENESS_GRACE_MS;
+		return {
+			agentId: thread.agentId,
+			agentName: thread.agentName,
+			projectId: thread.projectId,
+			title: thread.title,
+			state: pendingApprovals.length > 0 ? 'awaiting_approval' : running ? 'running' : 'idle',
+			pendingApprovals,
+		};
 	}
 
 	async stopSession(
