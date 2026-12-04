@@ -2,6 +2,8 @@ import { McpServersSettingsDto } from '@n8n/api-types';
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { Publisher } from '@n8n/backend-services';
 import type { AuthenticatedRequest } from '@n8n/db';
+import { PubSubMetadata } from '@n8n/decorators';
+import { Container } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
@@ -93,6 +95,20 @@ describe('McpServersSettingsController', () => {
 		expect(settings.load).toHaveBeenCalledTimes(1);
 		expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('mcp-servers');
 	});
+
+	it.each(['reload-mcp-servers-settings', 'pubsub-reconnected'])(
+		'reloads the switch on %s',
+		(eventName) => {
+			const handlers = Container.get(PubSubMetadata)
+				.getHandlers()
+				.filter(
+					({ eventName: name, eventHandlerClass }) =>
+						name === eventName && eventHandlerClass.name === 'McpServersSettingsController',
+				);
+
+			expect(handlers.map(({ methodName }) => methodName)).toEqual(['reloadSettings']);
+		},
+	);
 
 	it('logs a warning and still refreshes module settings when loading fails during reload', async () => {
 		const error = new Error('db boom');
