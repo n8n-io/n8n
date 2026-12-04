@@ -30,10 +30,10 @@ export function isContainedWithin(parentPath: string, childPath: string): boolea
 	return childPath.startsWith(parentPath + path.sep);
 }
 
-/** `replaceExtension('nodes/Foo.node.js', '.json')` is `nodes/Foo.node.json` */
-export function replaceExtension(filePath: string, extension: string): string {
-	const { dir, name } = path.parse(filePath);
-	return path.join(dir, `${name}${extension}`);
+/** n8n reads the codex of `nodes/Foo/Foo.node.js` from `nodes/Foo/Foo.node.json` */
+export function codexPathOf(nodePath: string): string {
+	const baseName = path.basename(nodePath, path.extname(nodePath));
+	return path.join(path.dirname(nodePath), `${baseName}.json`);
 }
 
 /**
