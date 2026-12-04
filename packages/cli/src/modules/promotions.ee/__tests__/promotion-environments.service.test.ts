@@ -33,6 +33,7 @@ import type { PromotionProvidersService } from '../promotion-providers.service';
 import type { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import type { PromotionsGitService } from '../promotions-git.service';
+import type { PromotionsService } from '../promotions.service';
 import { holdEnvironmentLock } from './utils/environment-lock';
 
 vi.mock('@/permissions.ee/check-access');
@@ -57,6 +58,7 @@ describe('PromotionEnvironmentsService', () => {
 	});
 	const eventService = mock<EventService>();
 	const promotionSettings = mock<PromotionSettingsService>();
+	const promotionsService = mock<PromotionsService>();
 	const actor = mock<User>({ id: 'user-1' });
 	const logger = mock<Logger>();
 	logger.scoped.mockReturnValue(logger);
@@ -141,6 +143,7 @@ describe('PromotionEnvironmentsService', () => {
 			logger,
 			eventService,
 			promotionSettings,
+			promotionsService,
 		);
 	});
 
@@ -668,6 +671,7 @@ describe('PromotionEnvironmentsService', () => {
 				service.addProject({ user, environmentId: ENVIRONMENT_ID, projectId: 'p1' }),
 			).rejects.toThrow(ForbiddenError);
 			expect(projectRepository.findOneBy).not.toHaveBeenCalled();
+			expect(promotionsService.removeProjectFromInstancePromoteEnvironment).not.toHaveBeenCalled();
 			expect(linkRepository.linkProject).not.toHaveBeenCalled();
 		});
 

@@ -6190,13 +6190,7 @@ describe('Promote with projects that have their own Promote environment', () => 
 			remoteUrl: remote.bareDir,
 			direction: 'promote',
 		});
-		const headBeforeDetach = await head(remote.bareDir);
-		await Container.get(PromotionEnvironmentsService).addProject({
-			user: owner,
-			environmentId: ownEnvironment.id,
-			projectId: orders.id,
-		});
-		expect(await head(remote.bareDir)).toBe(headBeforeDetach);
+		await linkRepository.linkProject(orders.id, ownEnvironment.id, 'promote');
 
 		await service.promote(environments.promote.id, owner, {});
 

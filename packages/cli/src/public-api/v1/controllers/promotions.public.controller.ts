@@ -568,11 +568,10 @@ export class PromotionsPublicController {
 		promotionEnvironmentId: string,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 	): Promise<PromotionEnvironmentProjectPublicDto> {
-		return await (await this.environmentsService()).addProject({
-			user: req.user,
-			environmentId: promotionEnvironmentId,
-			projectId,
-		});
+		return await (await this.environmentsService()).addProject(
+			{ user: req.user, environmentId: promotionEnvironmentId, projectId },
+			req.ctx,
+		);
 	}
 
 	@Delete('/environments/:promotionEnvironmentId/projects/:projectId')

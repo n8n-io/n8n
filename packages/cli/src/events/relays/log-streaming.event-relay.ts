@@ -256,6 +256,8 @@ export class LogStreamingEventRelay extends EventRelay {
 			'promotion-environment-created': (event) => this.promotionEnvironmentCreated(event),
 			'promotion-environment-updated': (event) => this.promotionEnvironmentUpdated(event),
 			'promotion-environment-deleted': (event) => this.promotionEnvironmentDeleted(event),
+			'promotion-environment-project-linked': (event) =>
+				this.promotionEnvironmentProjectLinked(event),
 			'mcp-oauth-completed': (event) => this.mcpOauthCompleted(event),
 			'mcp-tool-called': (event) => this.mcpToolCalled(event),
 			'mcp-access-updated': (event) => this.mcpAccessUpdated(event),
@@ -2320,6 +2322,32 @@ export class LogStreamingEventRelay extends EventRelay {
 				repository,
 				direction,
 				environmentScope,
+				...(loginId !== undefined && { loginId }),
+			},
+		});
+	}
+
+	@Redactable()
+	private promotionEnvironmentProjectLinked({
+		user,
+		environmentId,
+		environmentName,
+		direction,
+		projectId,
+		instanceEnvironmentId,
+		commitSha,
+		loginId,
+	}: RelayEventMap['promotion-environment-project-linked']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.promotions.environment.project-linked',
+			payload: {
+				...user,
+				environmentId,
+				environmentName,
+				direction,
+				projectId,
+				...(instanceEnvironmentId !== undefined && { instanceEnvironmentId }),
+				...(commitSha !== undefined && { commitSha }),
 				...(loginId !== undefined && { loginId }),
 			},
 		});

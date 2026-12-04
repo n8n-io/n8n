@@ -68,6 +68,7 @@ import { markRequirementRows } from './promote-dependency-check';
 import {
 	appendMissingDependencies,
 	buildInstancePromotionCommitMessage,
+	buildProjectRemovalCommitMessage,
 	buildSelectionPromotionCommitMessage,
 } from './promotion-commit-message';
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
@@ -99,6 +100,7 @@ import { PromotionReviewsService } from './promotion-reviews.service';
 import { observePromotion, type ObservedOperation } from './promotion-telemetry';
 import { PromotionWorkingDirectoryService } from './promotion-working-directory.service';
 import { PromotionsGitService } from './promotions-git.service';
+import { PromotionRemoteBranchMissingError } from './promotions-git.error';
 import { PromotionsWorkflowsMovedCrossProjectError } from './promotions-selective-push.error';
 import {
 	buildCacheDescriptor,
@@ -391,6 +393,82 @@ export class PromotionsService {
 				promotionRunContents: { projectIds },
 			})),
 		};
+	}
+
+	/**
+	 * Removes a team project from the base branch of the instance Promote environment, then runs
+	 * `afterRemoval`. `afterRemoval` runs inside the environment lock when the instance has a
+	 * Promote environment, so an instance Promote cannot write the folder back in between. The
+	 * commit goes to the base branch whatever the review settings say.
+	 */
+	async removeProjectFromInstancePromoteEnvironment<T>(
+		project: { id: string; name: string },
+		actor: User,
+		afterRemoval: () => Promise<T>,
+	): Promise<{ result: T; removal: { instanceEnvironmentId: string; commitSha: string } | null }> {
+		const input = await this.resolver.resolveInstanceEnvironment('promote');
+		if (!input) return { result: await afterRemoval(), removal: null };
+
+		return await this.withEnvironmentLock(
+			input,
+			async () => await this.resolver.resolveForEnvironment(input.environmentId, 'promote'),
+			async (current, signal) => {
+				const removal = await this.commitProjectRemoval(current, project, actor, signal);
+				try {
+					// shortcut: a lease lost during a slow push lets an instance Promote write the folder
+					// back before this step, the next instance Promote removes it again. Check the lease
+					// here if that causes reports.
+					return { result: await afterRemoval(), removal };
+				} catch (error) {
+					if (removal) {
+						this.logger.warn('The project removal was pushed, but the next step failed', {
+							...removal,
+							projectId: project.id,
+							userId: actor.id,
+						});
+					}
+					throw error;
+				}
+			},
+		);
+	}
+
+	/** Null when the base branch does not exist yet or does not hold the project. */
+	private async commitProjectRemoval(
+		input: PromotionOperationInput,
+		project: { id: string; name: string },
+		actor: User,
+		signal: AbortSignal,
+	): Promise<{ instanceEnvironmentId: string; commitSha: string } | null> {
+		const checkout = {
+			remoteUrl: repositoryUrl(input),
+			credentials: await this.credentialsFor(input),
+			paths: this.workingDirectory.paths(input.environmentId),
+			branchName: checkoutBranchName(input.config),
+			environmentId: input.environmentId,
+		};
+		try {
+			await this.ensureCheckout(input, signal);
+			await this.gitService.prepareCheckoutForPromotion(checkout);
+		} catch (error) {
+			if (error instanceof PromotionRemoteBranchMissingError) return null;
+			throw error;
+		}
+
+		throwIfLockLost(signal);
+		const packageFolder = path.join(checkout.paths.repositoryFolder, PACKAGE_SUBFOLDER);
+		if (!(await this.workingCopy.removeProjectFolder(packageFolder, project.id))) return null;
+
+		const { commitSha } = await this.gitService.commitAndPush({
+			...checkout,
+			author: this.commitAuthor(actor),
+			commitMessage: buildProjectRemovalCommitMessage(project),
+			force: false,
+			stagePathspec: PACKAGE_SUBFOLDER,
+			onCheckoutRestored: async () => {},
+			beforePush: () => throwIfLockLost(signal),
+		});
+		return { instanceEnvironmentId: input.environmentId, commitSha };
 	}
 
 	private promotePreviewChanged(

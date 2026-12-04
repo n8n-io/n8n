@@ -4,6 +4,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { InstanceSettings } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
+import type { Dirent } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -153,7 +154,7 @@ export class WorkingCopyUpdater {
 		);
 		const entries = await fs
 			.readdir(projectsFolder, { withFileTypes: true })
-			.catch((error: unknown) => {
+			.catch((error: unknown): Dirent[] => {
 				if (isRecord(error) && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) return [];
 				throw error;
 			});
