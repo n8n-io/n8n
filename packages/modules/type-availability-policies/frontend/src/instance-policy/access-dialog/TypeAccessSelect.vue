@@ -44,8 +44,6 @@ const options = computed<PolicyAction[]>(() =>
 	modelValue === 'delegate' ? ['allow', 'deny', 'delegate'] : ['allow', 'deny'],
 );
 
-const isDisabled = computed(() => disabled || modelValue === undefined);
-
 const valueIcon = computed(() => (modelValue ? ACCESS_ICON[modelValue] : undefined));
 
 function onChange(value: unknown) {
@@ -59,13 +57,13 @@ function onChange(value: unknown) {
 	<N8nSelect
 		:key="loading || valueIcon ? 'prefixed' : 'plain'"
 		:model-value="modelValue"
-		:disabled="isDisabled"
+		:disabled="disabled || modelValue === undefined"
 		:teleported="false"
 		:aria-label="
 			i18n.baseText('typeAvailabilityPolicies.access.ariaLabel', { interpolate: { name: label } })
 		"
 		size="small"
-		:class="[$style.select, { [$style.disabled]: isDisabled }]"
+		:class="[$style.select, { [$style.disabled]: disabled }]"
 		data-test-id="type-access-select"
 		@update:model-value="onChange"
 	>
@@ -111,6 +109,7 @@ function onChange(value: unknown) {
 }
 
 // The default disabled select looks like an enabled one, so a locked access would look editable.
+// An access that is not loaded keeps the default look, so it does not flash grey while it loads.
 .disabled :global(.el-input__inner) {
 	background-color: var(--background--disabled);
 	color: var(--text-color--disabled);
