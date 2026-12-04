@@ -11758,6 +11758,8 @@
 	"agents.builder.tasks.validation.cronMaxLength": "Schedule must be {max} characters or fewer.",
 	"agents.builder.editor.invalidJson": "Invalid JSON",
 	"agents.builder.editorColumn.ariaLabel": "Configuration editor",
+	"agents.builder.intro.title": "Create an agent",
+	"agents.builder.intro.subtitle": "Assign tasks and your agent does the work.",
 	"agents.builder.templates.title": "What should your agent do?",
 	"agents.builder.templates.subtitle": "Tell me the job. I'll handle the setup.",
 	"agents.builder.templates.prompt": "Build {name} agent to {description}",
