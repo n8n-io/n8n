@@ -4036,7 +4036,6 @@ export interface IWorkflowExecutionDataProcess {
 	userId?: string;
 	projectId?: string;
 	projectName?: string;
-	/** Lets execution admission skip its owner project lookup. */
 	projectType?: 'personal' | 'team';
 	/**
 	 * Who initiated this run. Unset means a regular user-initiated run;
