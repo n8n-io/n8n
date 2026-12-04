@@ -426,7 +426,9 @@ export async function createOpenAiConfigModel(
 	assertKnownProviderTools(config.providerTools ?? []);
 	const responsesApi = usesResponsesApi(config);
 	const model = await createBaseModel(config, transport, credentials, responsesApi);
-	const { n8nDefaultFailedAttemptHandler } = await import('@n8n/ai-utilities');
+	const { n8nDefaultFailedAttemptHandler } = await import(
+		'@n8n/ai-utilities/failed-attempt-handler'
+	);
 
 	const maxTokens = config.maxCompletionTokens ?? config.maxTokens;
 	const { wrapLanguageModel, defaultSettingsMiddleware } = loadAi();

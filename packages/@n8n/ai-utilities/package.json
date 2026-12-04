@@ -93,6 +93,11 @@
       "import": "./dist/esm/utils/fromai-helpers.js",
       "require": "./dist/cjs/utils/fromai-helpers.js"
     },
+    "./failed-attempt-handler": {
+      "types": "./dist/esm/utils/failed-attempt-handler/n8nDefaultFailedAttemptHandler.d.ts",
+      "import": "./dist/esm/utils/failed-attempt-handler/n8nDefaultFailedAttemptHandler.js",
+      "require": "./dist/cjs/utils/failed-attempt-handler/n8nDefaultFailedAttemptHandler.js"
+    },
     "./follow-redirects": {
       "types": "./dist/esm/utils/follow-redirects.d.ts",
       "import": "./dist/esm/utils/follow-redirects.js",
