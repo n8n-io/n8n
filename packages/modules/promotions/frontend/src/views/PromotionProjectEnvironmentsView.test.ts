@@ -128,11 +128,17 @@ describe('PromotionProjectEnvironmentsView', () => {
 		await userEvent.click(await screen.findByRole('option', { name: 'Apply' }));
 
 		await waitFor(() => expect(shownNames()).toEqual(['Billing production', 'Spare']));
-		expect(screen.getByTestId('promotion-project-environments-filters-trigger')).toHaveTextContent(
-			'1Filters',
+		const trigger = screen.getByTestId('promotion-project-environments-filters-trigger');
+		expect(screen.getByTestId('promotion-project-environments-filters-count')).toHaveTextContent(
+			'1',
 		);
-		await userEvent.click(screen.getByText('Reset all'));
+		expect(trigger).toHaveTextContent('Filters');
+		await userEvent.click(screen.getByTestId('promotion-project-environments-filters-reset'));
 		await waitFor(() => expect(shownNames()).toEqual(environments.map(({ name }) => name)));
+		expect(trigger).not.toHaveTextContent('Filters');
+		expect(
+			screen.queryByTestId('promotion-project-environments-filters-count'),
+		).not.toBeInTheDocument();
 	});
 
 	it('shows an empty state with an add button when there is no project environment', async () => {
@@ -223,6 +229,9 @@ describe('PromotionProjectEnvironmentsView', () => {
 				expect(api.deletePromotionEnvironment).toHaveBeenCalledWith(
 					expect.anything(),
 					'environment-spare',
+				);
+				await waitFor(() =>
+					expect(screen.getByRole('button', { name: 'Add project environment' })).toHaveFocus(),
 				);
 			} else {
 				await flushPromises();

@@ -16,6 +16,7 @@ import {
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nText,
+	N8nTooltip,
 	type SelectValue,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -155,23 +156,28 @@ async function remove(environment: PromotionEnvironmentSummary) {
 					<N8nIcon icon="search" />
 				</template>
 			</N8nInput>
-			<N8nPopover width="304px" align="end">
+			<N8nPopover width="calc(var(--spacing--5xl) + var(--spacing--2xl))" align="end">
 				<template #trigger>
-					<span :class="$style.trigger">
+					<N8nTooltip :content="i18n.baseText('forms.resourceFiltersDropdown.filters')" as-child>
 						<N8nButton
+							:class="$style.trigger"
 							variant="outline"
 							icon="funnel"
 							:icon-only="!direction"
-							:active="!!direction"
 							:aria-label="i18n.baseText('forms.resourceFiltersDropdown.filters')"
 							data-test-id="promotion-project-environments-filters-trigger"
 						>
 							<template v-if="direction">
-								<N8nBadge :class="$style.count" variant="primary">1</N8nBadge>
+								<N8nBadge
+									variant="primary"
+									data-test-id="promotion-project-environments-filters-count"
+								>
+									1
+								</N8nBadge>
 								<span>{{ i18n.baseText('forms.resourceFiltersDropdown.filters') }}</span>
 							</template>
 						</N8nButton>
-					</span>
+					</N8nTooltip>
 				</template>
 				<template #content>
 					<div :class="$style.filters">
@@ -303,17 +309,8 @@ async function remove(environment: PromotionEnvironmentSummary) {
 	padding: var(--spacing--sm);
 }
 
-.trigger {
-	display: inline-flex;
-
-	&[data-state='open'] button {
-		background-color: var(--button--color--background-active);
-	}
-}
-
-.count > span {
-	font-size: var(--font-size--3xs);
-	font-weight: var(--font-weight--semibold);
+.trigger[data-state='open'] {
+	background-color: var(--button--color--background-active);
 }
 
 /* flex: 1 fills the table's cover row, so the block centers. */
