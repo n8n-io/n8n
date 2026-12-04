@@ -1631,6 +1631,31 @@ describe('ProjectService', () => {
 				expectNothingMoved();
 			});
 
+			it.each([
+				{ case: 'no workflows', workflows: [], credentials: [ownedCredential] },
+				{
+					case: 'no credentials',
+					workflows: [mock<SharedWorkflow>({ workflowId: 'workflow-1' })],
+					credentials: [],
+				},
+				{ case: 'no workflows and no credentials', workflows: [], credentials: [] },
+			])('transfers the project when it has $case', async ({ workflows, credentials }) => {
+				sharedWorkflowRepository.find.mockResolvedValue(workflows);
+				sharedCredentialsRepository.find.mockResolvedValue(credentials);
+				workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(
+					new Set(workflows.map((sw) => sw.workflowId)),
+				);
+				credentialsFinderService.findCredentialIdsWithScopeForUser.mockResolvedValue(
+					new Set(credentials.map((sc) => sc.credentialsId)),
+				);
+
+				await expect(
+					projectService.deleteProject(user, project.id, { migrateToProject: 'team-2' }),
+				).resolves.toBeUndefined();
+
+				expect(projectRepository.removeProjectForDeletion).toHaveBeenCalled();
+			});
+
 			it('does not check move permissions when the project is deleted without a target', async () => {
 				projectRepository.findOneWithUserRoles.mockReset();
 				projectRepository.findOneWithUserRoles.mockResolvedValueOnce(project);
