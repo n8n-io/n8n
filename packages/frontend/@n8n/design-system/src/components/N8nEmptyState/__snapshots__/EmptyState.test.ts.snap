@@ -5,7 +5,7 @@ exports[`N8nEmptyState > should render correctly with emoji 1`] = `
   <div class="icon"><span>😿</span></div>
   <div class="text">
     <div class="heading">
-      <n8n-heading-stub align="center" tag="span" bold="false" size="xlarge"></n8n-heading-stub>
+      <n8n-text-stub step="xl" align="center" bold="false" size="medium" compact="false" tag="span"></n8n-text-stub>
     </div>
     <div class="description">
       <n8n-text-stub color="text-base" bold="false" size="medium" compact="false" tag="span"></n8n-text-stub>
@@ -24,7 +24,7 @@ exports[`N8nEmptyState > should render correctly with icon 1`] = `
   </div>
   <div class="text">
     <div class="heading">
-      <n8n-heading-stub align="center" tag="span" bold="false" size="xlarge"></n8n-heading-stub>
+      <n8n-text-stub step="xl" align="center" bold="false" size="medium" compact="false" tag="span"></n8n-text-stub>
     </div>
     <div class="description">
       <n8n-text-stub color="text-base" bold="false" size="medium" compact="false" tag="span"></n8n-text-stub>

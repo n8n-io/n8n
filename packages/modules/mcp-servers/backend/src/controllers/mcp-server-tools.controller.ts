@@ -141,6 +141,7 @@ export class McpServerToolsController {
 			req.params.serverId,
 			req.params.toolId,
 			dto.node,
+			{ userId: req.user.id, source: 'ui' },
 		);
 	}
 
@@ -200,6 +201,7 @@ export class McpServerToolsController {
 			req.params.serverId,
 			req.params.toolId,
 			dto,
+			{ userId: req.user.id, source: 'ui' },
 		);
 	}
 
@@ -230,6 +232,7 @@ export class McpServerToolsController {
 			req.params.projectId,
 			req.params.serverId,
 			req.params.toolId,
+			{ userId: req.user.id, source: 'ui' },
 		);
 	}
 }

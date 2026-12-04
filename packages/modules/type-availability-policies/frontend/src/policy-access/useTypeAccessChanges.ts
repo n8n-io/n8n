@@ -61,7 +61,7 @@ export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAcce
 		const names = toChange.map(({ name }) => name);
 		const changes = names.map((name): [string, PendingChange] => [name, start(name, access)]);
 		const result = await options.save(names, access);
-		settle(changes, result.status === 'saved' ? result.version : undefined);
+		settle(changes);
 		return result.status === 'saved' ? names.length : null;
 	}
 

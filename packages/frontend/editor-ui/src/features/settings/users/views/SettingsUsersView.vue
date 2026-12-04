@@ -34,7 +34,6 @@ import {
 	N8nAlert,
 	N8nEmptyState,
 	N8nButton,
-	N8nHeading,
 	N8nIcon,
 	N8nInput,
 	N8nLink,
@@ -456,7 +455,7 @@ const onSearch = (value: string) => {
 
 <template>
 	<div :class="$style.container">
-		<N8nHeading tag="h1" size="2xlarge" class="mb-xl">
+		<N8nText tag="h1" step="2xl" class="mb-xl">
 			{{ i18n.baseText('settings.users') }}
 			<N8nText v-if="!showUMSetupWarning" :class="$style.userCount" color="text-light">{{
 				i18n.baseText('settings.users.count', {
@@ -466,7 +465,7 @@ const onSearch = (value: string) => {
 					adjustToNumber: usersStore.usersList.state.count,
 				})
 			}}</N8nText>
-		</N8nHeading>
+		</N8nText>
 		<div v-if="!usersStore.usersLimitNotReached" :class="$style.setupInfoContainer">
 			<N8nEmptyState
 				:heading="

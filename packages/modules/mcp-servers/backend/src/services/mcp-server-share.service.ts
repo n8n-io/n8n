@@ -1,4 +1,9 @@
-import type { McpServerShare, McpServerSharePublic } from '@n8n/api-types';
+import type {
+	McpServerShare,
+	McpServerShareClickClient,
+	McpServerShareClickMethod,
+	McpServerSharePublic,
+} from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
 import { isPerson, UserRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -34,6 +39,24 @@ export class McpServerShareService {
 		const share = await this.findShareFor(slug, user);
 		this.trackView(share, user.id);
 		return share;
+	}
+
+	/**
+	 * Records a client button click from a signed-out visitor on the share page.
+	 * Returns `false` when the server does not exist or custom MCP servers are off.
+	 */
+	async trackPublicClick(
+		slug: string,
+		click: { client: McpServerShareClickClient; method: McpServerShareClickMethod },
+	): Promise<boolean> {
+		const server = await this.resources.findServer(slug);
+		if (!server) return false;
+		this.events.emit('mcp-server-share-clicked', {
+			serverId: server.id,
+			client: click.client,
+			method: click.method,
+		});
+		return true;
 	}
 
 	private async findShareFor(slug: string, user: User): Promise<McpServerShare | null> {

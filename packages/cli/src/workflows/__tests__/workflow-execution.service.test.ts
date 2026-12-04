@@ -114,7 +114,7 @@ const secondHackerNewsNode: INode = {
 const mockOwnershipService = () => {
 	const ownershipService = mock<OwnershipService>();
 	ownershipService.getWorkflowProjectCached.mockResolvedValue(
-		mock<Project>({ id: 'test-project-id', name: 'Test Project' }),
+		mock<Project>({ id: 'test-project-id', name: 'Test Project', type: 'team' }),
 	);
 	return ownershipService;
 };
@@ -896,6 +896,7 @@ describe('WorkflowExecutionService', () => {
 				dirtyNodeNames: runPayload.dirtyNodeNames,
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -1001,6 +1002,7 @@ describe('WorkflowExecutionService', () => {
 				userId,
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -1067,6 +1069,7 @@ describe('WorkflowExecutionService', () => {
 				triggerToStartFrom: { name: pinnedTrigger.name },
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -1129,6 +1132,7 @@ describe('WorkflowExecutionService', () => {
 				triggerToStartFrom: runPayload.triggerToStartFrom,
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});

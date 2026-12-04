@@ -3,8 +3,8 @@ import type { FormFieldValue, IFormInput, FormFieldValueUpdate, FormValues } fro
 import { createFormEventBus } from '../../utils';
 import N8nButton from '../N8nButton';
 import N8nFormInputs from '../N8nFormInputs';
-import N8nHeading from '../N8nHeading';
 import N8nLink from '../N8nLink';
+import N8nText from '../N8nText';
 
 interface FormBoxProps {
 	title?: string;
@@ -43,9 +43,9 @@ const onSecondaryButtonClick = (event: Event) => emit('secondaryClick', event);
 <template>
 	<div :class="['n8n-form-box', $style.container]">
 		<div v-if="title" :class="$style.heading">
-			<N8nHeading size="xlarge">
+			<N8nText step="xl">
 				{{ title }}
-			</N8nHeading>
+			</N8nText>
 		</div>
 		<div :class="$style.inputsContainer">
 			<N8nFormInputs
