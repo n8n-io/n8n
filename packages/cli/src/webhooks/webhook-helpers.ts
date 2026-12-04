@@ -839,8 +839,9 @@ async function bindingOf(
 
 /**
  * Records Last used for the OAuth client that called a trigger, as the instance MCP
- * server does. Only n8n's own authorization server creates local consents, so a token
- * from an external source is skipped.
+ * server does. Called only after the trigger node accepts the identity. Only n8n's own
+ * authorization server creates local consents, so a token from an external source is
+ * skipped.
  */
 function recordOAuthClientUse(res: express.Response, context: SecurityContext, token: string) {
 	if (context.subjectClaim?.sourceId !== SYSTEM_TRUSTED_SOURCE_ID) return;
@@ -936,6 +937,8 @@ async function prepareWebhookAdditionalData({
 				resource: string;
 				grant?: OAuthResourceGrant;
 				binding?: { sourceId: string; subject: string };
+				token: string;
+				context: SecurityContext;
 		  }
 		| undefined;
 
@@ -962,11 +965,12 @@ async function prepareWebhookAdditionalData({
 		const { context } = admitted;
 
 		req.ctx = { ...req.ctx, security: context };
-		recordOAuthClientUse(res, context, token);
 		admittedBy = {
 			resource: resourceUrl,
 			grant: resource.getGrant?.(),
 			binding: await bindingOf(context.subjectClaim),
+			token,
+			context,
 		};
 		const { subject } = context;
 		return {
@@ -1009,6 +1013,13 @@ async function prepareWebhookAdditionalData({
 		additionalData.encryptedRunnerIdentity = await Container.get(
 			ExecutionContextService,
 		).buildTriggerIdentityCredentials(token, resource, grant, subject, binding);
+
+		// The node accepted the admitted identity here. A node can still refuse an admitted
+		// token, for example the Chat trigger when another user is signed in.
+		if (admittedBy?.resource === resource && admittedBy.token === token) {
+			recordOAuthClientUse(res, admittedBy.context, token);
+		}
+
 		const runExecutionData = getRunExecutionData();
 		if (runExecutionData) {
 			await establishExecutionContext(workflow, runExecutionData, additionalData, executionMode);

@@ -2574,12 +2574,16 @@ describe('executeWebhook additional data', () => {
 				jwtService.decodeUnverified.mockReturnValue({ jti: 'token-1' });
 			});
 
-			it('records the use of a local grant when the trigger serves the request', async () => {
+			it('records the use of a local grant when the trigger accepts the identity', async () => {
 				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
 				const res = mock<express.Response>({ headersSent: false });
-				const { validateN8nOAuth2Token } = await resolveWithResource(request(), res);
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource(
+					request(),
+					res,
+				);
 
 				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
 
 				expect(jwtService.decodeUnverified).toHaveBeenCalledWith('the-token');
 				expect(clientUsage.recordUseWhenServed).toHaveBeenCalledWith(res, {
@@ -2590,6 +2594,25 @@ describe('executeWebhook additional data', () => {
 				});
 			});
 
+			it('does not record the use of a token that the trigger does not accept', async () => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
+				const { validateN8nOAuth2Token } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
+			it('does not record the use when the trigger accepts a different token', async () => {
+				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
+
+				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('other-token', RESOURCE_URL, 'user-1');
+
+				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
+			});
+
 			it.each([
 				{ name: 'from an external trusted source', admitted: context },
 				{
@@ -2598,9 +2621,10 @@ describe('executeWebhook additional data', () => {
 				},
 			])('does not record the use of a token $name', async ({ admitted }) => {
 				admission.admitBearer.mockResolvedValue({ ok: true, context: admitted });
-				const { validateN8nOAuth2Token } = await resolveWithResource();
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
 
 				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
 
 				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
 			});
@@ -2608,9 +2632,10 @@ describe('executeWebhook additional data', () => {
 			it('does not record the use of a token without a token id', async () => {
 				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
 				jwtService.decodeUnverified.mockReturnValue({});
-				const { validateN8nOAuth2Token } = await resolveWithResource();
+				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
 
 				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
 
 				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
 			});
