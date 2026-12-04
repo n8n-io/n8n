@@ -26,6 +26,9 @@ export interface GenerateAgentScenarioSeedOptions {
 	instructions: string;
 	tools: AgentSeedToolSummary[];
 	scenarioHints?: string;
+	/** The time the date anchors start from. Omitted: the real clock. An Agent eval
+	 *  that pins its date passes it, so the mock data agrees with the Agent's today. */
+	now?: Date;
 }
 
 const SYSTEM_PROMPT = `You are a test data planner for n8n AI agents. An agent (system prompt + tools) is exercised by sending it ONE opening user chat message; its tool calls are served by an API mock server. Your job is to produce that opening message, a consistent data context, and per-tool hints that guide the mock server to generate realistic, coherent responses.
@@ -79,7 +82,7 @@ function buildUserPrompt(options: GenerateAgentScenarioSeedOptions): string {
 	sections.push('  }', '}', '```');
 
 	// Anchors go last so they are the freshest context before generation.
-	sections.push('', '## Date anchors', buildDateAnchors(new Date()));
+	sections.push('', '## Date anchors', buildDateAnchors(options.now ?? new Date()));
 
 	return sections.join('\n');
 }

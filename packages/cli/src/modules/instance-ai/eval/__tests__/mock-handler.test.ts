@@ -1087,6 +1087,15 @@ describe('prompt construction', () => {
 		);
 	});
 
+	it('should anchor the dates to the clock the run pins', async () => {
+		llmSubmits({ type: 'json', body: {} });
+		const handler = createLlmMockHandler({ now: new Date('2027-09-13T07:00:00Z') });
+
+		await handler(baseRequest, baseNode);
+
+		expect(mockGenerate.mock.calls[0][0]).toContain('- today: 2027-09-13');
+	});
+
 	it('should add GraphQL format guidance for /graphql endpoints', async () => {
 		llmSubmits({ type: 'json', body: { data: { viewer: { id: '1' } } } });
 		const handler = createLlmMockHandler();

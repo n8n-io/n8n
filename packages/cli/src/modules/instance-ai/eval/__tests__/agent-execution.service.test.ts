@@ -493,6 +493,23 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		expect(result.pinnedClock).toEqual(pinned);
 	});
 
+	it('dates the seed and the tool mocks from the clock the request pins', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
+			close: vi.fn(),
+		});
+
+		await buildService().executeWithLlmMock('agent-1', user, {
+			...request,
+			agentRun: { now: '2027-09-13T09:00:00+02:00' },
+		});
+
+		const now = new Date('2027-09-13T07:00:00Z');
+		expect(vi.mocked(generateAgentScenarioSeed).mock.calls[0]?.[0].now).toEqual(now);
+		expect(vi.mocked(createLlmMockHandler).mock.calls[0]?.[0]?.now).toEqual(now);
+		expect(vi.mocked(createMcpMockFetch).mock.calls[0]?.[0].now).toEqual(now);
+	});
+
 	it('runs the Agent on the real clock when the request pins none', async () => {
 		buildRuntime.mockResolvedValue({
 			generate: vi.fn().mockResolvedValue(makeGenerateResult()),

@@ -188,6 +188,9 @@ export interface MockHandlerOptions {
 	chat?: boolean;
 	/** Aborted when the run ends: every later request fails, like a cancelled real request. */
 	signal?: AbortSignal;
+	/** The time the date anchors start from. Omitted: the real clock. An Agent eval
+	 *  that pins its date passes it, so the mock data agrees with the Agent's today. */
+	now?: Date;
 }
 
 // A real request never answers in zero time. Instant cache hits let a node that
@@ -526,6 +529,7 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				model: options?.model,
 				redactSecrets: options?.redactSecrets,
 				signal: controller.signal,
+				now: options?.now,
 			});
 			const generation: Generation = { promise: pending, controller, waiters: 0 };
 
@@ -669,6 +673,7 @@ interface MockResponseContext {
 	model?: MockModel;
 	redactSecrets?: boolean;
 	signal?: AbortSignal;
+	now?: Date;
 }
 
 async function generateMockResponse(
@@ -697,7 +702,7 @@ async function generateMockResponse(
 	const endpoint = extractEndpoint(request.url, context.redactSecrets);
 	const requestHostname = extractHostname(request.url);
 
-	const dateAnchors = buildDateAnchors(new Date());
+	const dateAnchors = buildDateAnchors(context.now ?? new Date());
 
 	const sections: string[] = [
 		'## Request',

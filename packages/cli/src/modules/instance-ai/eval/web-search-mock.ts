@@ -43,6 +43,9 @@ export interface WebSearchMockOptions {
 	searchHint?: string;
 	onSearch: (args: WebSearchMockArgs, result: WebSearchMockResult) => void;
 	logger: Logger;
+	/** The time the date anchors start from. Omitted: the real clock. An Agent eval
+	 *  that pins its date passes it, so the mock data agrees with the Agent's today. */
+	now?: Date;
 }
 
 const SEARCH_PROMPT = [
@@ -127,7 +130,7 @@ export function createWebSearchMock(
 						: []),
 					'',
 					'## Date anchors',
-					buildDateAnchors(new Date()),
+					buildDateAnchors(options.now ?? new Date()),
 				];
 				const results = await generateJson(
 					'eval-web-search',

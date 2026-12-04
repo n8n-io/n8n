@@ -564,6 +564,11 @@ export class EvalAgentExecutionService {
 				? truncateForLlm(redactSecretValuePatterns(caseInput), MAX_SCENARIO_HINT_CHARS)
 				: undefined);
 
+		// A pinned clock also dates the seed and the mocks, so their data agrees
+		// with the today the Agent reads from get_environment.
+		const pinnedClock = pinnedClockOf(options.agentRun);
+		const now = pinnedClock ? new Date(pinnedClock.now) : undefined;
+
 		let seed: InstanceAiEvalAgentScenarioSeed;
 		try {
 			seed = await generateAgentScenarioSeed({
@@ -571,6 +576,7 @@ export class EvalAgentExecutionService {
 				instructions: config.instructions,
 				tools: toolSummaries,
 				scenarioHints: scenarioSignal,
+				now,
 			});
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
@@ -592,6 +598,7 @@ export class EvalAgentExecutionService {
 			scenarioHints: scenarioSignal,
 			globalContext: seed.globalContext,
 			nodeHints: seed.toolHints,
+			now,
 		});
 
 		const evidence = { current: this.newEvidence() };
@@ -601,14 +608,14 @@ export class EvalAgentExecutionService {
 			scenarioSignal,
 			mockHandler,
 			evidence,
+			pinnedClock,
 		);
-		const pinnedClock = pinnedClockOf(options.agentRun);
 		return {
 			agentId,
 			userId: user.id,
 			preparation,
 			seed,
-			instrumentation: { ...instrumentation, ...(pinnedClock ? { pinnedClock } : {}) },
+			instrumentation,
 			evidence,
 			memoryOn: config.memory?.enabled === true,
 			threadIds: new Set(),
@@ -651,7 +658,9 @@ export class EvalAgentExecutionService {
 		scenarioSignal: string | undefined,
 		mockHandler: EvalLlmMockHandler,
 		evidence: { current: AgentRunEvidence },
+		pinnedClock?: InstanceAiEvalAgentPinnedClock,
 	): Promise<RuntimeInstrumentation> {
+		const now = pinnedClock ? new Date(pinnedClock.now) : undefined;
 		const pendingMcpCalls = new Map<string, McpMockToolCall[]>();
 		const mcpCallIdentity = (serverName: string, toolName: string) =>
 			JSON.stringify([serverName, toolName]);
@@ -675,6 +684,7 @@ export class EvalAgentExecutionService {
 			serverHints: seed.toolHints,
 			knownToolsByServer,
 			logger: this.logger,
+			now,
 			onToolCall: (call) => {
 				const identity = mcpCallIdentity(call.serverName, call.toolName);
 				const calls = pendingMcpCalls.get(identity) ?? [];
@@ -715,6 +725,7 @@ export class EvalAgentExecutionService {
 			globalContext: seed.globalContext,
 			searchHint: seed.toolHints?.web_search,
 			logger: this.logger,
+			now,
 			onSearch: (args, result) => {
 				const toolLedger = evidence.current.toolLedger;
 				let entries = toolLedger.get('web_search');
@@ -733,6 +744,7 @@ export class EvalAgentExecutionService {
 		});
 
 		return {
+			...(pinnedClock ? { pinnedClock } : {}),
 			modelFetch: evidence.current.recorder.fetch,
 			mcpFetch: () => mcpFetch,
 			onMcpToolCallSettled: ({ serverName, toolName, modelToolName }) => {

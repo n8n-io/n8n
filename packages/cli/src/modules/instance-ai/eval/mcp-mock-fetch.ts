@@ -51,6 +51,9 @@ export interface McpMockFetchOptions {
 	knownToolsByServer?: Record<string, McpMockCanonicalTool[]>;
 	onToolCall: (call: McpMockToolCall) => void;
 	logger: Logger;
+	/** The time the date anchors start from. Omitted: the real clock. An Agent eval
+	 *  that pins its date passes it, so the mock data agrees with the Agent's today. */
+	now?: Date;
 }
 
 interface McpMockTool {
@@ -275,7 +278,7 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 						: []),
 					'',
 					'## Date anchors',
-					buildDateAnchors(new Date()),
+					buildDateAnchors(options.now ?? new Date()),
 				];
 				const generated = await generateJson(
 					'eval-mcp-tool-call',
