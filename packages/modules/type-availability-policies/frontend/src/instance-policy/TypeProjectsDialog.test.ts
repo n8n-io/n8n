@@ -5,6 +5,7 @@ import type {
 	TypeProjectPoliciesResponse,
 } from '@n8n/api-types';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
@@ -337,6 +338,25 @@ describe('TypeProjectsDialog', () => {
 
 		await waitFor(() => expect(queryByTestId('type-projects-load-failed')).not.toBeInTheDocument());
 		expect(rowNames(getByTestId)).toHaveLength(3);
+		expect(mocks.fetchTypeProjectAccess).toHaveBeenCalledTimes(2);
+	});
+
+	it('shows the loading state, and no retry button, while a retry reads', async () => {
+		mocks.fetchTypeProjectAccess.mockRejectedValueOnce(new Error('offline'));
+		const { findByTestId, getByTestId, queryByTestId } = await setup();
+		const retry = await findByTestId('type-projects-retry');
+		const slow = createDeferredPromise<TypeProjectAccessResponse>();
+		mocks.fetchTypeProjectAccess.mockReturnValueOnce(slow.promise);
+
+		await userEvent.click(retry);
+
+		expect(getByTestId('type-projects-loading')).toBeVisible();
+		expect(queryByTestId('type-projects-load-failed')).not.toBeInTheDocument();
+		expect(queryByTestId('type-projects-retry')).not.toBeInTheDocument();
+		slow.resolve(
+			projectAccess('allow', { Marketing: 'allow', 'Finance Automation': 'deny', Sales: 'allow' }),
+		);
+		expect(await findByTestId('type-projects-summary')).toBeVisible();
 		expect(mocks.fetchTypeProjectAccess).toHaveBeenCalledTimes(2);
 	});
 
