@@ -711,7 +711,7 @@ defineExpose({
 		<div v-if="$slots.unavailable">
 			<slot name="unavailable" />
 		</div>
-		<div v-else-if="showLoadingState" class="resource-list-loading">
+		<div v-else-if="showLoadingState" :class="['resource-list-loading', $style.listBleed]">
 			<ResourceListSkeleton />
 		</div>
 		<template v-else>
@@ -730,7 +730,10 @@ defineExpose({
 
 				<slot name="preamble" />
 
-				<div v-if="resourcesRefreshing" class="resource-list-loading resource-list-loading-instant">
+				<div
+					v-if="resourcesRefreshing"
+					:class="['resource-list-loading resource-list-loading-instant', $style.listBleed]"
+				>
 					<ResourceListSkeleton />
 				</div>
 				<div
@@ -874,6 +877,22 @@ defineExpose({
 	}
 }
 
+// How far the row content sits in from the list edge: the list padding, the row border and
+// the row padding. The list reaches out by that much on both sides, so the row icons and the
+// header text line up with the page title and the content above, and the hover fill extends
+// past them.
+@mixin list-bleed {
+	--resource-list--inset: calc(var(--spacing--4xs) + var(--border-width, 1px) + var(--spacing--sm));
+
+	width: calc(100% + 2 * var(--resource-list--inset));
+	margin-inline: calc(-1 * var(--resource-list--inset));
+}
+
+// The loading skeleton bleeds like the list, so its rows line up with the loaded rows.
+.listBleed {
+	@include list-bleed;
+}
+
 .listWrapper {
 	// Render resource cards as flat rows: no frame, a hairline divider, a fill on hover.
 	--card--border: var(--border-width, 1px) solid transparent;
@@ -885,14 +904,7 @@ defineExpose({
 	--card--padding: var(--spacing--xs) var(--spacing--sm);
 	// A rounded corner bends the divider, so only the hover fill is rounded.
 	--card--radius: 0;
-	// How far the row content sits in from the list edge: the list padding, the row border
-	// and the row padding.
-	--resource-list--inset: calc(var(--spacing--4xs) + var(--border-width, 1px) + var(--spacing--sm));
-
-	// The list reaches out by that much on both sides, so the row icons and the header text
-	// line up with the page title and the content above, and the hover fill extends past them.
-	width: calc(100% + 2 * var(--resource-list--inset));
-	margin-inline: calc(-1 * var(--resource-list--inset));
+	@include list-bleed;
 
 	:global(.card:hover) {
 		--card--radius: var(--radius);
@@ -942,7 +954,6 @@ defineExpose({
 <style lang="scss" scoped>
 .resource-list-loading {
 	position: relative;
-	width: 100%;
 	// The list scrolls with the page, so cap the skeleton at one screen.
 	max-height: 100vh;
 	overflow: hidden;

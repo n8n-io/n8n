@@ -455,7 +455,9 @@ const goToUpgrade = () => {
 						</template>
 						<tr>
 							<td colspan="9" style="text-align: center">
-								<template v-if="!executions.length">
+								<!-- The placeholder rows stand for the list while it loads, so say nothing yet. -->
+								<template v-if="isInitialLoad && executionsStore.loading && !executions.length" />
+								<template v-else-if="!executions.length">
 									<span data-test-id="execution-list-empty">
 										{{ i18n.baseText('executionsList.empty') }}
 									</span>

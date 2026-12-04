@@ -123,7 +123,8 @@ const filters = ref<Filters>({
 		? { externalSecretsStore: route.query.externalSecretsStore.toString() }
 		: {}),
 } as Filters);
-const loading = ref(false);
+// The list loads on mount. Until then the store can still hold the credentials of another page.
+const loading = ref(true);
 
 const needsSetup = (credential: ICredentialsResponse): boolean => {
 	// Private (resolvable) credentials store their connection data per-user via a

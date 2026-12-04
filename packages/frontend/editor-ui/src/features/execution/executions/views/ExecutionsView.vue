@@ -17,7 +17,6 @@ import { useRoute, useRouter } from 'vue-router';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import PageViewLayout from '@/app/components/layouts/PageViewLayout.vue';
 import ResourcesListEmptyState from '@/app/components/layouts/ResourcesListEmptyState.vue';
-import ResourcesListLoadingState from '@/app/components/layouts/ResourcesListLoadingState.vue';
 import { useWorkflowsEmptyState } from '@/features/workflows/composables/useWorkflowsEmptyState';
 import { VIEWS } from '@/app/constants';
 
@@ -142,11 +141,8 @@ async function onExecutionStop() {
 }
 </script>
 <template>
-	<ResourcesListLoadingState
-		v-if="resolvingWorkflowsEmptiness"
-		data-test-id="executions-loading-state"
-	/>
-	<PageViewLayout v-else-if="hasNoWorkflows">
+	<!-- Keep the header in place while the page checks for workflows, so it does not jump. -->
+	<PageViewLayout v-if="resolvingWorkflowsEmptiness || hasNoWorkflows">
 		<template #header>
 			<ProjectHeader>
 				<InsightsSummary
@@ -157,7 +153,8 @@ async function onExecutionStop() {
 				/>
 			</ProjectHeader>
 		</template>
-		<div>
+		<div v-if="resolvingWorkflowsEmptiness" data-test-id="executions-loading-state" />
+		<div v-else>
 			<ResourcesListEmptyState
 				resource-key="executions"
 				:button-disabled="readOnlyEnv || !projectPermissions.workflow.create"
