@@ -40,8 +40,11 @@ function toIdentifierText(value: unknown, paramNumber: string): string {
 	return String(value);
 }
 
+// One part of a dotted name: a quoted part, or a run without dots and backticks
+const SQL_IDENTIFIER_PART = /(`(?:[^`]|``)*`|[^.`]+)/g;
+
 export function escapeSqlIdentifier(identifier: string): string {
-	const parts = identifier.match(/(`(?:[^`]|``)*`|[^.`]+)/g) ?? [];
+	const parts = identifier.match(SQL_IDENTIFIER_PART) ?? [];
 
 	return parts
 		.map((part) => {
@@ -54,6 +57,16 @@ export function escapeSqlIdentifier(identifier: string): string {
 			return `\`${trimmedPart}\``;
 		})
 		.join('.');
+}
+
+// The names that escapeSqlIdentifier quotes, without their quotes
+export function sqlIdentifierParts(identifier: string): string[] {
+	return (identifier.match(SQL_IDENTIFIER_PART) ?? []).map((part) => {
+		const name = part.trim();
+		return name.startsWith('`') && name.endsWith('`')
+			? name.slice(1, -1).replace(/``/g, '`')
+			: name;
+	});
 }
 
 // Quotes a value as one identifier. A dot or a backtick in the value stays part of the name.

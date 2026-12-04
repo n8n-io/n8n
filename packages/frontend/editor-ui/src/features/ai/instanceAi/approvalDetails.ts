@@ -164,16 +164,29 @@ export function formatApprovalDetails(details: InstanceAiApprovalDetails): strin
 				},
 			});
 		}
-		case 'run-workflow':
-			return (
+		case 'run-workflow': {
+			const lines = [
 				details.summary?.replace(/\s+/g, ' ').trim() ||
-				t(
-					details.trigger
-						? 'instanceAi.approval.runFromTrigger'
-						: 'instanceAi.approval.runWorkflow',
-					{ interpolate: { trigger: details.trigger ?? '' } },
-				)
-			);
+					t(
+						details.trigger
+							? 'instanceAi.approval.runFromTrigger'
+							: 'instanceAi.approval.runWorkflow',
+						{ interpolate: { trigger: details.trigger ?? '' } },
+					),
+			];
+			if (details.files?.length) {
+				const names = [...details.files];
+				if (details.moreFiles)
+					names.push(
+						t('instanceAi.approval.moreFiles', {
+							adjustToNumber: details.moreFiles,
+							interpolate: { count: details.moreFiles },
+						}),
+					);
+				lines.push(t('instanceAi.approval.inputFiles', { interpolate: { files: join(names) } }));
+			}
+			return lines.join('\n\n');
+		}
 		case 'publish-workflow': {
 			const lines = [
 				details.summary?.replace(/\s+/g, ' ').trim() ||
@@ -506,6 +519,22 @@ const approvalTitleKeys = new Map<string, BaseTextKey>(
 			'instanceAi.tools.skills.delete.imperativeWithResource',
 			'instanceAi.tools.skills.import-from-source.imperative',
 			'instanceAi.tools.skills.import-from-source.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.create.imperative',
+			'instanceAi.tools.custom-mcp-servers.create.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.update.imperative',
+			'instanceAi.tools.custom-mcp-servers.update.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.delete.imperative',
+			'instanceAi.tools.custom-mcp-servers.delete.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.add-tools.imperative',
+			'instanceAi.tools.custom-mcp-servers.add-tools.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.update-tool.imperative',
+			'instanceAi.tools.custom-mcp-servers.update-tool.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.generate.imperative',
+			'instanceAi.tools.custom-mcp-servers.generate.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.remove-tool.imperative',
+			'instanceAi.tools.custom-mcp-servers.remove-tool.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.add-skills.imperative',
+			'instanceAi.tools.custom-mcp-servers.add-skills.imperativeWithResource',
 			'instanceAi.tools.workspace.tag-workflow.imperative',
 			'instanceAi.tools.workspace.cleanup-test-executions.imperative',
 			'instanceAi.tools.workspace.create-folder.imperative',

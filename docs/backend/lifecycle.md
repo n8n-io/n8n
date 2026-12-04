@@ -1,6 +1,6 @@
 ---
 title: Lifecycle
-last_reviewed: 2026-11-20
+last_reviewed: 2026-12-03
 contact: ivov
 ---
 
@@ -10,7 +10,7 @@ contact: ivov
 
 ## Startup
 
-Every role runs the `n8n` command, from the [`n8n` npm package](https://www.npmjs.com/package/n8n).
+Every role runs the `n8n` command, from the `n8n` package in `packages/cli/`.
 
 Three subcommands start a role, and the process keeps running: `n8n start` for a main, `n8n worker`, and `n8n webhook`. Most other subcommands, e.g. `n8n export:workflow`, do one job and exit.
 

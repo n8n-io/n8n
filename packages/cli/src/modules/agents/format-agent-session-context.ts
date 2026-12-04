@@ -66,7 +66,9 @@ function formatTimelineEvent(
 		return message ? formatInput(message, limits.text) : '';
 	}
 	if (event.type === 'background-task-signal') {
-		return `Background task results received: ${stringifyToolValue(event.signal.tasks, limits.toolValue)}`;
+		return limits.toolValue === 0
+			? 'Background task results received'
+			: `Background task results received: ${stringifyToolValue(event.signal.tasks, limits.toolValue)}`;
 	}
 	if (event.type === 'text') {
 		return `Assistant: ${truncate(event.content, limits.text)}`;
@@ -78,13 +80,17 @@ function formatTimelineEvent(
 		return `[suspended waiting on ${event.toolName}]`;
 	}
 	if (event.type === 'hitl-response') {
-		return `Human response: ${stringifyToolValue(event.response, limits.toolValue)}`;
+		return limits.toolValue === 0
+			? 'Human response'
+			: `Human response: ${stringifyToolValue(event.response, limits.toolValue)}`;
 	}
 	if (event.type === 'guardrail') {
 		return `[stopped by guardrail ${event.code}]`;
 	}
 	if (event.type === 'host-event') {
-		return `Host event ${event.name}: ${stringifyToolValue(event.payload, limits.toolValue)}`;
+		return limits.toolValue === 0
+			? `Host event ${event.name}`
+			: `Host event ${event.name}: ${stringifyToolValue(event.payload, limits.toolValue)}`;
 	}
 	const durationMs = event.endTime > 0 ? event.endTime - event.startTime : null;
 	const headerParts = [
@@ -104,7 +110,7 @@ function formatTimelineEvent(
 }
 
 function formatExecution(execution: AgentSessionTurn, limits: ValueLimits): string {
-	const headerParts = [`status=${execution.status}`];
+	const headerParts = [`id=${execution.id}`, `status=${execution.status}`];
 	if (execution.model) headerParts.push(`model=${execution.model}`);
 	headerParts.push(`duration=${execution.duration}ms`);
 	if (execution.totalTokens !== null) headerParts.push(`tokens=${execution.totalTokens}`);

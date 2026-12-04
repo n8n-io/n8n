@@ -28,15 +28,8 @@ import { useDebounce } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@/app/constants';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
 
-import {
-	N8nButton,
-	N8nIcon,
-	N8nInput,
-	N8nLink,
-	N8nOption,
-	N8nSelect,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nInput, N8nLink, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 export interface Props {
 	modelValue: INodeParameterResourceLocator;

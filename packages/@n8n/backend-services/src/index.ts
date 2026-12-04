@@ -26,6 +26,10 @@ export {
 	toEndedFactsFromRun,
 } from './executions/execution-ledger-ended-facts';
 export {
+	CredentialConnectionCleanupProxy,
+	type CredentialConnectionCleanupProvider,
+} from './credentials/credential-connection-cleanup-proxy.service';
+export {
 	CredentialsFinderService,
 	CREDENTIAL_USABILITY_SCOPES,
 	type UnusableCredential,
@@ -75,6 +79,7 @@ export {
 export { WorkflowProjectService } from './services/workflow-project.service';
 export {
 	OwnershipTransferHandlerRegistry,
+	type AfterUserDeleted,
 	type ProjectOwnershipTransferHandler,
 	type UserDeletionActor,
 	type UserDeletionContext,
@@ -212,3 +217,10 @@ export * from './auth';
 export { ProjectNotFoundError } from './errors/project-not-found.error';
 
 export { ExecutionRetentionService } from './services/execution-retention.service';
+
+export {
+	toSharedPreferenceIssue,
+	SharedPreferenceApplyError,
+	type SharedPreferenceChange,
+	type SharedPreferencePlan,
+} from './services/ai-preference-changes';

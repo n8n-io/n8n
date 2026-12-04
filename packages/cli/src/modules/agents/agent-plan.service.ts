@@ -2,12 +2,13 @@ import { TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import {
 	parseStoredAgentPlan,
 	storeAgentPlan,
 	type AgentPlanDocument,
 } from './plans/agent-plan.schema';
-import { resolveAgentPlan } from './plans/agent-plan-state';
+import { planLeaves, resolveAgentPlan } from './plans/agent-plan-state';
 import {
 	getAgentPlanReadiness,
 	prepareAgentPlan,
@@ -35,20 +36,44 @@ export class AgentPlanService {
 		private readonly txRunner: TransactionRunner,
 		private readonly threads: AgentExecutionThreadRepository,
 		private readonly updates: AgentExecutionUpdateBroadcaster,
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 	) {}
 
 	async createActivePlan(
 		input: PlanDocumentInput & { id: string; threadId: string },
 		ctx: OperationContext,
 	) {
-		return await this.write(input.threadId, ctx, async (ctx) => {
-			const data = prepareAgentPlan(input.data, input.formatVersion, null, new Date());
+		const { snapshot, isFirstPlan, thread } = await this.write(
+			input.threadId,
+			ctx,
+			async (ctx, thread) => {
+				const data = prepareAgentPlan(input.data, input.formatVersion, null, new Date());
+				const priorPlan = await this.repository.findLatestPlan(input.threadId, ctx);
+				const created = await this.resolve(
+					await this.repository.createActivePlan({ ...input, data: storeAgentPlan(data) }, ctx),
+					ctx,
+				);
 
-			return await this.resolve(
-				await this.repository.createActivePlan({ ...input, data: storeAgentPlan(data) }, ctx),
-				ctx,
-			);
-		});
+				return {
+					snapshot: created,
+					isFirstPlan: priorPlan === null,
+					thread: thread ? { agentId: thread.agentId, ownerId: thread.ownerId } : null,
+				};
+			},
+		);
+
+		if (thread) {
+			void this.goalBasedTelemetry.trackPlanCreated({
+				agentId: thread.agentId,
+				threadId: input.threadId,
+				planId: snapshot.id,
+				userId: thread.ownerId ?? undefined,
+				isFirstPlan,
+				taskCount: planLeaves(snapshot.data).filter((item) => item.kind === 'task').length,
+			});
+		}
+
+		return snapshot;
 	}
 
 	async findActivePlan(threadId: string, ctx: OperationContext): Promise<AgentPlanSnapshot | null> {
@@ -121,12 +146,15 @@ export class AgentPlanService {
 	private async write<T>(
 		threadId: string,
 		ctx: OperationContext,
-		action: (ctx: OperationContext) => Promise<T>,
+		action: (
+			ctx: OperationContext,
+			thread: Awaited<ReturnType<AgentExecutionThreadRepository['lockById']>>,
+		) => Promise<T>,
 	) {
 		const { result, thread } = await this.txRunner.run(ctx, async (ctx) => {
 			const thread = await this.threads.lockById(threadId, ctx);
 
-			return { result: await action(ctx), thread };
+			return { result: await action(ctx, thread), thread };
 		});
 
 		if (thread) this.updates.notifyBackgroundJobsUpdated(thread.agentId, threadId);

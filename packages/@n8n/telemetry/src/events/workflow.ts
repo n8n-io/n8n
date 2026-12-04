@@ -102,7 +102,7 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 		name: 'User activated workflow',
 		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 		description:
-			'A workflow version became active. The empty-group count is calculated from that published version, not from the current draft.',
+			'A workflow version became active. The empty-group count is calculated from that published version, not from the current draft. The engine properties are sent only when the engine v2 module is active.',
 		properties: z.object({
 			user_id: z.string(),
 			workflow_id: z.string(),
@@ -113,6 +113,23 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			private_credential_types: z.array(z.string()),
 			// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 			empty_group_count: z.number().optional(),
+			engine_type: z.enum(['v1', 'v2']).optional().describe('The engine of the published version'),
+			previous_engine_type: z
+				.enum(['v1', 'v2'])
+				.optional()
+				.describe('The engine of the version that was live before. Absent on a first publish'),
+			engine_v2_incompatibilities: z
+				.array(
+					z.object({
+						code: z.string(),
+						kind: z.enum(['temporary', 'permanent', 'invalid']),
+						severity: z.enum(['blocking', 'warning']),
+					}),
+				)
+				.optional()
+				.describe(
+					'Sent only when the engine changes from v2 to v1. The engine v2 compatibility findings for the published version, one entry for each finding. Empty when the check finds nothing',
+				),
 		}),
 	},
 	USER_REQUESTED_WORKFLOW_TEST: {

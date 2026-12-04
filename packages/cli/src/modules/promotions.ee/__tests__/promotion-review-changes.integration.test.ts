@@ -1,9 +1,18 @@
-import type { PromotionResource } from '@n8n/api-types';
-import { createTeamProject, createWorkflow, mockInstance, testDb } from '@n8n/backend-test-utils';
+import { onTestFinished } from 'vitest';
+import type { PromotePackageResultDto, PromotionResource } from '@n8n/api-types';
+import {
+	createTeamProject,
+	createWorkflow,
+	linkUserToProject,
+	mockInstance,
+	testDb,
+} from '@n8n/backend-test-utils';
 import type { Person } from '@n8n/db';
 import {
+	CredentialsRepository,
 	GLOBAL_OWNER_ROLE,
 	ProjectRepository,
+	SettingsRepository,
 	SharedWorkflowRepository,
 	WorkflowRepository,
 } from '@n8n/db';
@@ -17,24 +26,34 @@ import path from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
-import { buildWorkflowReferencingCredential } from '@/modules/n8n-packages/__tests__/utils/test-builders';
+import {
+	buildWorkflowReferencingCredential,
+	executeWorkflowNode,
+} from '@/modules/n8n-packages/__tests__/utils/test-builders';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
-import { saveCredential } from '@test-integration/db/credentials';
-import { createOwner, createUserShell } from '@test-integration/db/users';
+import { saveCredential, shareCredentialWithProjects } from '@test-integration/db/credentials';
+import { createMember, createOwner, createUserShell } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
+import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
 import { PromotionReviewRepository } from '../database/repositories/promotion-review.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
 import { GitLabMergeRequestClient } from '../git-hosts/gitlab-merge-request.client';
 import type { GitLabMergeRequest } from '../git-hosts/gitlab-merge-request.types';
+import { PromotionReviewChangesService } from '../promotion-review-changes.service';
 import { PromotionReviewHostResolver } from '../promotion-review-host.resolver';
+import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import { PromotionsService } from '../promotions.service';
 
 import { createFixtureGit, createGitRemoteSeed, type TestRemote } from './utils/git-remote-fixture';
-import { insertTokenProvider } from './utils/promotion-fixtures';
+import {
+	createProjectEnvironment,
+	expectPushed,
+	insertTokenProvider,
+} from './utils/promotion-fixtures';
 
 const instanceFolder = mkdtempSync(path.join(tmpdir(), 'promotion-review-changes-'));
 const remoteSeedRoot = path.join(instanceFolder, 'remote-seed');
@@ -59,6 +78,7 @@ let remoteFolder: string;
 let remoteSeed: Promise<TestRemote> | undefined;
 let owner: Person;
 let environmentId: string;
+let providerId: string;
 /** What GitLab reports for each merge request, by iid. */
 let hostMergeRequests: Map<number, GitLabMergeRequest>;
 
@@ -77,6 +97,7 @@ beforeEach(async () => {
 	await Container.get(PromotionReviewRepository).delete({});
 	await Container.get(PromotionEnvironmentRepository).delete({});
 	await Container.get(PromotionProviderRepository).delete({});
+	await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
 	await testDb.truncate([
 		'SharedCredentials',
 		'CredentialsEntity',
@@ -118,11 +139,11 @@ beforeEach(async () => {
 		return mergeRequest;
 	});
 
-	const provider = await insertTokenProvider({ name: 'Reviews' });
+	providerId = (await insertTokenProvider({ name: 'Reviews' })).id;
 	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
 		name: 'Reviews',
 		scope: 'instance',
-		providerId: provider.id,
+		providerId,
 		remote: { schemaVersion: 1, remoteUrl: remoteFolder },
 		direction: 'promote',
 		settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
@@ -137,9 +158,16 @@ afterEach(async () => {
 
 /** Promotes to a new branch, opens its merge request, and publishes the GitLab head ref. */
 async function promote(commitMessage: string) {
-	const result = await Container.get(PromotionsService).promote(environmentId, owner, {
-		commitMessage,
-	});
+	return await publishReview(
+		await Container.get(PromotionsService).promote(environmentId, owner, {
+			commitMessage,
+		}),
+	);
+}
+
+/** Publishes the GitLab head ref of the review that a Promote opened. */
+async function publishReview(result: PromotePackageResultDto) {
+	expectPushed(result);
 	if (!result.review) throw new Error('The promotion opened no review');
 	const { reviewId, number: iid } = result.review;
 	await moveReviewHead(iid, result.git.commitSha);
@@ -243,7 +271,11 @@ it('lists the workflows and dependencies that an open review changes in several 
 
 	const changes = await changesOf(second.reviewId);
 
-	expect(changes).toMatchObject({ baselineCommitSha: first.commitSha, warnings: [] });
+	expect(changes).toMatchObject({
+		baselineCommitSha: first.commitSha,
+		warnings: [],
+		missingDependencies: [],
+	});
 	expect(changes.headCommitSha).toBe(second.commitSha);
 	expect(changed(changes.resources)).toEqual([
 		[`workflow:${ticket.id}`, 'added'],
@@ -281,6 +313,121 @@ it('lists the workflows and dependencies that an open review changes in several 
 			before: expect.objectContaining({ name: 'Quote' }),
 			after: expect.objectContaining({ name: 'Send quote' }),
 		}),
+	]);
+}, 60_000);
+
+it('lists the missing dependencies that the author confirmed, as each reviewer sees them now', async () => {
+	const sales = await createTeamProject('Sales', owner);
+	const support = await createTeamProject('Support', owner);
+	const credential = await saveCredential(
+		{ name: 'Helpdesk API', type: 'httpHeaderAuth', data: {} },
+		{ project: support, role: 'credential:owner' },
+	);
+	await shareCredentialWithProjects(credential, [sales]);
+	const helper = await createWorkflow({ name: 'My helper', nodes: [], connections: {} }, owner);
+	const ticket = await createWorkflow(
+		{
+			name: 'Open ticket',
+			nodes: [
+				{
+					id: 'http',
+					name: 'HTTP',
+					type: 'n8n-nodes-base.httpRequest',
+					typeVersion: 1,
+					position: [0, 0],
+					parameters: {},
+					credentials: { httpHeaderAuth: { id: credential.id, name: credential.name } },
+				},
+				executeWorkflowNode(helper.id),
+			],
+			connections: {},
+		},
+		sales,
+	);
+	const review = await publishReview(
+		await Container.get(PromotionsService).promoteProjectSelection(sales.id, owner, {
+			workflowIds: [ticket.id],
+			confirmMissingDependencies: true,
+		}),
+	);
+
+	const changes = await changesOf(review.reviewId);
+
+	const consumers = [
+		{
+			project: { id: sales.id, name: 'Sales' },
+			workflows: [{ id: ticket.id, name: 'Open ticket' }],
+		},
+	];
+	expect(changes.missingDependencies).toEqual([
+		{
+			kind: 'credential',
+			id: credential.id,
+			name: 'Helpdesk API',
+			credentialType: 'httpHeaderAuth',
+			group: 'other-project',
+			reason: 'not-on-branch',
+			accessible: true,
+			// The author can read Support, so the entry names it.
+			project: { id: support.id, name: 'Support' },
+			blocking: false,
+			consumers,
+		},
+		{
+			kind: 'workflow',
+			id: helper.id,
+			name: 'My helper',
+			group: 'personal',
+			reason: 'personal-project',
+			accessible: true,
+			blocking: false,
+			consumers,
+		},
+	]);
+	// The description of the merge request lists the same entries.
+	expect(hostMergeRequests.get(review.iid)?.description).toContain(
+		[
+			'Missing dependencies:',
+			`- credential: Helpdesk API (${credential.id})`,
+			`- workflow: My helper (${helper.id})`,
+		].join('\n'),
+	);
+
+	// A reviewer without access to Support or to the personal project of the author.
+	const reviewer = await createMember();
+	const forReviewer = await Container.get(PromotionReviewChangesService).getChanges(
+		reviewer,
+		review.reviewId,
+	);
+	expect(forReviewer.missingDependencies).toMatchObject([
+		{ id: credential.id, group: 'outside-access', reason: 'not-on-branch', accessible: false },
+		{ id: helper.id, group: 'personal', reason: 'personal-project', accessible: false },
+	]);
+	expect(JSON.stringify(forReviewer.missingDependencies)).not.toContain(support.id);
+	expect(JSON.stringify(forReviewer.missingDependencies)).not.toContain('Support');
+
+	// A reviewer who can read Support gets its name, as the author does.
+	const supportViewer = await createMember();
+	await linkUserToProject(supportViewer, support, 'project:viewer');
+	const forSupportViewer = await Container.get(PromotionReviewChangesService).getChanges(
+		supportViewer,
+		review.reviewId,
+	);
+	expect(forSupportViewer.missingDependencies).toMatchObject([
+		{
+			id: credential.id,
+			group: 'other-project',
+			accessible: true,
+			project: { id: support.id, name: 'Support' },
+		},
+		{ id: helper.id, group: 'personal', accessible: false },
+	]);
+	expect(forSupportViewer.missingDependencies[1]).not.toHaveProperty('project');
+
+	// A dependency that this instance no longer holds is not a missing dependency any more.
+	await Container.get(WorkflowRepository).delete(helper.id);
+	expect((await changesOf(review.reviewId)).missingDependencies).toMatchObject([
+		{ id: credential.id },
 	]);
 }, 60_000);
 
@@ -375,6 +522,7 @@ describe('when the host dropped the commits of a finished review', () => {
 				by: 'Ada Lovelace',
 				webUrl: hostMergeRequests.get(review.iid)?.web_url,
 			},
+			missingDependencies: [],
 		});
 	}, 60_000);
 
@@ -471,6 +619,7 @@ describe('when the host dropped the commits of a finished review', () => {
 			dependencies: [],
 			warnings: ['commitsUnavailable'],
 			outcome: closedByN8n,
+			missingDependencies: [],
 		});
 
 		finishOnHost(review.iid, {
@@ -528,7 +677,7 @@ describe('when the host dropped the commits of a finished review', () => {
 	}, 60_000);
 });
 
-it('lists what a full promotion removes: a credential that no workflow uses and a project', async () => {
+it('lists what a full promotion removes: a credential and a project that this instance no longer has', async () => {
 	const support = await createTeamProject('Support', owner);
 	const archive = await createTeamProject('Archive', owner);
 	const credential = await saveCredential(
@@ -544,6 +693,7 @@ it('lists what a full promotion removes: a credential that no workflow uses and 
 	await mergeOnHost(first.iid, first.commitSha);
 
 	await Container.get(WorkflowRepository).update(ticket.id, { nodes: [] });
+	await Container.get(CredentialsRepository).delete(credential.id);
 	await Container.get(ProjectRepository).delete({ id: archive.id });
 	const review = await promote('Cleanup');
 
@@ -631,6 +781,37 @@ it('reads a merged review from the target branch after the host deleted its head
 		[`project:${project.id}`, 'added'],
 		[`workflow:${quote.id}`, 'added'],
 	]);
+}, 60_000);
+
+it('lists a project that moved to its own Promote environment as deleted, and records only the exported projects in the run', async () => {
+	const orders = await createTeamProject('Orders', owner);
+	const order = await createWorkflow({ name: 'Process order', nodes: [], connections: {} }, orders);
+	const baseline = await promote('Baseline');
+	await mergeOnHost(baseline.iid, baseline.commitSha);
+	vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
+	const ownEnvironment = await createProjectEnvironment({
+		providerId,
+		remoteUrl: remoteFolder,
+		direction: 'promote',
+	});
+	await Container.get(PromotionEnvironmentProjectRepository).linkProject(
+		orders.id,
+		ownEnvironment.id,
+		'promote',
+	);
+
+	const review = await promote('Release 42');
+
+	expect(changed((await changesOf(review.reviewId)).resources)).toEqual([
+		[`project:${orders.id}`, 'deleted'],
+		[`workflow:${order.id}`, 'deleted'],
+	]);
+	const [run] = await Container.get(PromotionRunRepository).findByReviewIds([review.reviewId]);
+	expect(run.details).toMatchObject({ contents: { projectIds: [] } });
 }, 60_000);
 
 const writeUnreadableManifest = async (folder: string) => {
