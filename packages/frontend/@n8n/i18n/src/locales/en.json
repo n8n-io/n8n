@@ -2955,6 +2955,7 @@
 	"mcpServers.logs.status.error": "Error",
 	"mcpServers.logs.status.unfinished": "Unfinished",
 	"mcpServers.logs.viewExecution": "View execution",
+	"mcpServers.logs.viewSession": "View session",
 	"mcpServers.logs.filter.button": "Filters",
 	"mcpServers.logs.filter.tool": "Tool",
 	"mcpServers.logs.filter.allTools": "All tools",

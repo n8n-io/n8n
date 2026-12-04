@@ -14,6 +14,7 @@ import { AgentExecutionOrchestratorService } from './agent-execution-orchestrato
 import { AgentExecutionService } from './agent-execution.service';
 import { AgentMessageQueueService, type ClaimedAgentMessage } from './agent-message-queue.service';
 import { AgentQueuedTestStreamService } from './agent-queued-test-stream.service';
+import { hashAgentSandboxPrincipal } from './agent-sandbox-principal';
 import { emitChunkEvents, toChatErrorEvent } from './agent-sse-stream';
 import { AgentTestRunService } from './agent-test-run.service';
 import type { AgentExecutionThread } from './entities/agent-execution-thread.entity';
@@ -180,7 +181,10 @@ export class AgentMessageQueueConsumer {
 			controller.signal,
 			this.executionService.getAbortSignal(admission.executionId),
 		]);
-		const surface = payload.kind === 'integration' ? undefined : chatSurfaceForKind(payload.kind);
+		const surface =
+			payload.kind === 'integration' || payload.kind === 'mcp_server'
+				? undefined
+				: chatSurfaceForKind(payload.kind);
 		const sender = surface && this.previewStreams.createSender(item.id);
 
 		try {
@@ -205,6 +209,9 @@ export class AgentMessageQueueConsumer {
 				} else {
 					await this.consumePreview(claim, user, signal, sender.send, ctx);
 				}
+			} else if (payload.kind === 'mcp_server') {
+				signal.throwIfAborted();
+				await this.consumeMcpServer(claim, signal);
 			} else {
 				signal.throwIfAborted();
 				await this.consumeIntegration(claim, signal, bridge);
@@ -358,6 +365,29 @@ export class AgentMessageQueueConsumer {
 			if (chunk.type === 'tool-call-suspended' || chunk.type === 'error') completed = false;
 		}
 		if (completed) send({ type: 'done', sessionId: thread.id, executionId: admission.executionId });
+	}
+
+	private async consumeMcpServer(claim: ClaimedAgentMessage, signal: AbortSignal): Promise<void> {
+		const { thread, admission, payload } = claim;
+		if (payload.kind !== 'mcp_server') return;
+		const stream = this.orchestrator.executeForChatPublished({
+			agentId: thread.agentId,
+			projectId: thread.projectId,
+			message: payload.message,
+			memory: { threadId: thread.id, resourceId: payload.resourceId },
+			sessionMode: 'existing',
+			integrationType: 'mcp_server',
+			allowBackgroundTasks: false,
+			episodicScope: { disabled: true },
+			sandboxPrincipalHash: hashAgentSandboxPrincipal({
+				type: 'project-session',
+				projectId: thread.projectId,
+				sessionId: payload.resourceId,
+			}),
+			admittedExecution: admission,
+			abortSignal: signal,
+		});
+		for await (const _chunk of stream);
 	}
 
 	private async consumeIntegration(

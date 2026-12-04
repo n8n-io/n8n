@@ -9,10 +9,15 @@ import { AgentExecutionOrchestratorService } from '@/modules/agents/agent-execut
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 import { runRequiresApproval } from '@/modules/agents/agent-public-run.service';
 import { SESSION_STOPPED_REASON } from '@/modules/agents/agent-session-stop-reason';
+import { AgentSessionStopService } from '@/modules/agents/agent-session-stop.service';
 import { AgentsService } from '@/modules/agents/agents.service';
 import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import type { AgentExecution } from '@/modules/agents/entities/agent-execution.entity';
+import type { AgentMessageEntity } from '@/modules/agents/entities/agent-message.entity';
+import { N8NCheckpointStorage } from '@/modules/agents/integrations/n8n-checkpoint-storage';
 import { N8nMemory } from '@/modules/agents/integrations/n8n-memory';
+import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import { AgentMessageRepository } from '@/modules/agents/repositories/agent-message.repository';
 import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-steering';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
@@ -29,6 +34,18 @@ vi.mock('@/modules/agents/agent-execution-orchestrator.service', () => ({
 	AgentExecutionOrchestratorService: class {},
 }));
 vi.mock('@/modules/agents/integrations/n8n-memory', () => ({ N8nMemory: class {} }));
+vi.mock('@/modules/agents/integrations/n8n-checkpoint-storage', () => ({
+	N8NCheckpointStorage: class {},
+}));
+vi.mock('@/modules/agents/repositories/agent-execution.repository', () => ({
+	AgentExecutionRepository: class {},
+}));
+vi.mock('@/modules/agents/repositories/agent-message.repository', () => ({
+	AgentMessageRepository: class {},
+}));
+vi.mock('@/modules/agents/agent-session-stop.service', () => ({
+	AgentSessionStopService: class {},
+}));
 
 type ProjectAgent = NonNullable<Awaited<ReturnType<AgentsService['findById']>>>;
 
@@ -138,7 +155,7 @@ describe('AgentToolAdapter', () => {
 					name: 'Approver',
 					description: 'Writes posts.',
 					personalisation: PERSONALISATION,
-					reason: 'needs_approval',
+					reason: null,
 				},
 				{
 					agentId: 'agent-3',
@@ -201,7 +218,7 @@ describe('AgentToolAdapter', () => {
 		});
 
 		it.each([undefined, { allowDraft: true }])(
-			'describes a published agent with a tool that needs an approval as callable (%o)',
+			'describes a published agent with a tool that needs an approval as callable with no reason (%o)',
 			async (options) => {
 				const { adapter, agents } = setup();
 				agents.findById.mockResolvedValue(agent());
@@ -209,7 +226,6 @@ describe('AgentToolAdapter', () => {
 
 				await expect(adapter.describe(PROJECT_ID, 'agent-1', options)).resolves.toEqual({
 					callable: true,
-					reason: 'needs_approval',
 					name: 'Copywriter',
 					description: 'Writes posts.',
 				});
@@ -313,6 +329,7 @@ describe('AgentToolAdapter', () => {
 				text: 'Here is your post.',
 				sessionId: firstConfig.memory.threadId,
 				finished: expect.any(Promise),
+				answer: expect.any(Promise),
 			});
 			expect(firstConfig).toMatchObject({
 				agentId: 'agent-1',
@@ -324,9 +341,40 @@ describe('AgentToolAdapter', () => {
 				memory: { resourceId: 'mcp-server:server-1:user:user-1' },
 				sessionMode: 'new',
 			});
-			expect(firstConfig.memory.threadId).toMatch(/^agent-1:mcp-server:[0-9a-f-]{36}$/);
+			expect(firstConfig.memory.threadId).toMatch(/^[A-Za-z0-9]{10}$/);
 			expect(firstConfig.memory.threadId).not.toBe(secondConfig.memory.threadId);
 			expect(firstConfig.sandboxPrincipalHash).toBe(secondConfig.sandboxPrincipalHash);
+		});
+
+		it.each([
+			['the title that the client sends', { title: 'Acme export failure' }, 'Acme export failure'],
+			[
+				'a title made from the first message',
+				{},
+				'Find the invoices that failed in the Acme export last week...',
+			],
+		])('gives a new session %s', async (_name, input, expected) => {
+			const { adapter, agents, orchestrator, executions } = setup();
+			agents.findById.mockResolvedValue(agent());
+			orchestrator.executeForChatPublished.mockReturnValue(chunks());
+
+			await adapter.run(
+				PROJECT_ID,
+				'agent-1',
+				{
+					message: 'Find the invoices that failed in the Acme export last week and list them.',
+					...input,
+				},
+				CALLER,
+				OPTIONS,
+			);
+
+			const [[config]] = orchestrator.executeForChatPublished.mock.calls;
+			expect(executions.applyGeneratedTitle).toHaveBeenCalledWith(
+				{ projectId: PROJECT_ID, agentId: 'agent-1', threadId: config.memory.threadId },
+				expected,
+				null,
+			);
 		});
 
 		it('continues a session of the same caller and agent', async () => {
@@ -355,6 +403,7 @@ describe('AgentToolAdapter', () => {
 			);
 
 			expect(result).toMatchObject({ status: 'success', sessionId: 'session-1' });
+			expect(executions.applyGeneratedTitle).not.toHaveBeenCalled();
 			expect(orchestrator.executeForChatPublished).toHaveBeenCalledWith(
 				expect.objectContaining({
 					memory: { threadId: 'session-1', resourceId: 'mcp-server:server-1:user:user-1' },
@@ -409,7 +458,7 @@ describe('AgentToolAdapter', () => {
 			);
 
 			const [[config]] = orchestrator.executeForChatPublished.mock.calls;
-			expect(config.memory.threadId).toMatch(/^agent-1:mcp-server:[0-9a-f-]{36}$/);
+			expect(config.memory.threadId).toMatch(/^[A-Za-z0-9]{10}$/);
 			expect(config.sessionMode).toBe('new');
 			expect(result).toMatchObject({ sessionId: config.memory.threadId });
 		});
@@ -450,6 +499,7 @@ describe('AgentToolAdapter', () => {
 				message,
 				sessionId: expect.any(String),
 				finished: expect.any(Promise),
+				answer: expect.any(Promise),
 			});
 		});
 
@@ -470,6 +520,7 @@ describe('AgentToolAdapter', () => {
 				message: null,
 				sessionId: expect.any(String),
 				finished: expect.any(Promise),
+				answer: expect.any(Promise),
 			});
 		});
 
@@ -537,6 +588,116 @@ describe('AgentToolAdapter', () => {
 			expect(result.status).toBe('running');
 			await expect('finished' in result && result.finished).resolves.toBeUndefined();
 			expect(signal?.reason).toBe(SESSION_STOPPED_REASON);
+		});
+	});
+
+	describe('session scope', () => {
+		const SESSION = 'agent-1:mcp-server:session-1';
+		const OWN_RESOURCE = 'mcp-server:server-1:user:user-1';
+
+		function sessionSetup() {
+			const context = setup();
+			const messages = mock<AgentMessageRepository>();
+			const executionRows = mock<AgentExecutionRepository>();
+			const checkpoints = mock<N8NCheckpointStorage>();
+			Container.set(AgentMessageRepository, messages);
+			Container.set(AgentExecutionRepository, executionRows);
+			Container.set(N8NCheckpointStorage, checkpoints);
+			Container.set(AgentSessionStopService, mock<AgentSessionStopService>());
+			context.executions.findThreadById.mockResolvedValue(
+				mock<AgentExecutionThread>({
+					id: SESSION,
+					projectId: PROJECT_ID,
+					agentId: 'agent-1',
+					agentName: 'Copywriter',
+					title: 'Post ideas',
+				}),
+			);
+			return { ...context, messages, executionRows, checkpoints };
+		}
+
+		it('does not read the transcript of a session of another caller', async () => {
+			const { adapter, executions, memoryThreads } = sessionSetup();
+			memoryThreads.getThread.mockResolvedValue({ resourceId: 'mcp-server:server-1:user:user-2' });
+
+			await expect(adapter.readSession(PROJECT_ID, CALLER, SESSION, {})).resolves.toBeNull();
+			expect(executions.getThreadDetail).not.toHaveBeenCalled();
+		});
+
+		it('does not read a session of the same caller on another server', async () => {
+			const { adapter, executions, memoryThreads } = sessionSetup();
+			memoryThreads.getThread.mockResolvedValue({ resourceId: OWN_RESOURCE });
+
+			await expect(
+				adapter.readSession(PROJECT_ID, { ...CALLER, serverId: 'server-2' }, SESSION, {}),
+			).resolves.toBeNull();
+			expect(executions.getThreadDetail).not.toHaveBeenCalled();
+		});
+
+		it('lists only the sessions of the caller on this server, in this project', async () => {
+			const { adapter, messages, executions, executionRows, checkpoints } = sessionSetup();
+			messages.findThreadActivityByResourceId.mockResolvedValue([
+				{ threadId: SESSION, lastMessageAt: new Date('2026-12-04T12:00:00Z') },
+				{ threadId: 'agent-9:mcp-server:moved', lastMessageAt: new Date('2026-12-04T11:00:00Z') },
+			]);
+			executions.findThreadById.mockImplementation(async (threadId) =>
+				mock<AgentExecutionThread>({
+					id: threadId,
+					projectId: threadId === SESSION ? PROJECT_ID : 'project-2',
+					agentId: 'agent-1',
+					agentName: 'Copywriter',
+					title: 'Post ideas',
+				}),
+			);
+			executionRows.findLatestByThreadId.mockResolvedValue(
+				mock<AgentExecution>({ status: 'success', hitlStatus: null }),
+			);
+			checkpoints.findSuspendedForThread.mockResolvedValue(null);
+
+			const list = await adapter.listSessions(PROJECT_ID, CALLER, { agentIds: ['agent-1'] });
+
+			expect(messages.findThreadActivityByResourceId).toHaveBeenCalledWith(OWN_RESOURCE, {
+				agentIds: ['agent-1'],
+				offset: 0,
+				limit: 20,
+			});
+			expect(list).toEqual({
+				sessions: [
+					{
+						sessionId: SESSION,
+						agentId: 'agent-1',
+						agentName: 'Copywriter',
+						title: 'Post ideas',
+						status: 'success',
+						lastActivityAt: '2026-12-04T12:00:00.000Z',
+					},
+				],
+				nextCursor: null,
+			});
+		});
+
+		it('searches only the messages of the caller on this server', async () => {
+			const { adapter, messages } = sessionSetup();
+			messages.searchByResourceId.mockResolvedValue([
+				mock<AgentMessageEntity>({
+					threadId: SESSION,
+					createdAt: new Date('2026-12-04T12:00:00Z'),
+					content: {
+						role: 'user',
+						content: [{ type: 'text', text: 'Write about invoices.' }],
+					} as AgentMessageEntity['content'],
+				}),
+			]);
+
+			const hits = await adapter.searchSessions(PROJECT_ID, CALLER, 'invoice', {});
+
+			expect(messages.searchByResourceId).toHaveBeenCalledWith(OWN_RESOURCE, 'invoice', {
+				agentIds: undefined,
+				limit: 100,
+			});
+			expect(hits).toEqual([
+				expect.objectContaining({ sessionId: SESSION, snippet: 'Write about invoices.' }),
+			]);
 		});
 	});
 });

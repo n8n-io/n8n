@@ -18,18 +18,25 @@ export class McpServerRunCap {
 
 	/** Takes a slot for one run of the server, or returns `null` when the server is full. */
 	tryAcquire(serverId: string): ReleaseRunSlot | null {
-		const max = this.config.maxConcurrentRuns;
-		const count = this.inFlight.get(serverId) ?? 0;
+		return this.acquire(serverId, this.config.maxConcurrentRuns);
+	}
+
+	tryAcquireAgentRun(serverId: string): ReleaseRunSlot | null {
+		return this.acquire(`${serverId}:agent`, this.config.maxConcurrentAgentRuns);
+	}
+
+	private acquire(key: string, max: number): ReleaseRunSlot | null {
+		const count = this.inFlight.get(key) ?? 0;
 		if (max > 0 && count >= max) return null;
 
-		this.inFlight.set(serverId, count + 1);
+		this.inFlight.set(key, count + 1);
 		let released = false;
 		return () => {
 			if (released) return;
 			released = true;
-			const left = (this.inFlight.get(serverId) ?? 1) - 1;
-			if (left > 0) this.inFlight.set(serverId, left);
-			else this.inFlight.delete(serverId);
+			const left = (this.inFlight.get(key) ?? 1) - 1;
+			if (left > 0) this.inFlight.set(key, left);
+			else this.inFlight.delete(key);
 		};
 	}
 }

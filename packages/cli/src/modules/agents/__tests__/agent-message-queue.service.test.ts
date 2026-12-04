@@ -397,6 +397,59 @@ describe('AgentMessageQueueService', () => {
 		});
 	});
 
+	describe('enqueueMcpServerMessage', () => {
+		const input = {
+			threadId: 'thread-1',
+			userId: 'user-1',
+			resourceId: 'mcp-server:server-1:user:user-1',
+			message: 'Use the March invoices too.',
+		};
+
+		beforeEach(() => {
+			threadRepository.lockById.mockResolvedValue(makeThread({ accessScope: 'project' }));
+			messages.createInput.mockResolvedValue(mock({ id: 'message-1' }));
+			repository.enqueue.mockResolvedValue(
+				mock<AgentMessageQueue>({ id: 'queue-1', threadId: 'thread-1' }),
+			);
+		});
+
+		it('reserves the message for the running execution, which reads it at its next step', async () => {
+			steering.findEligible.mockResolvedValue(mock<AgentExecution>({ id: 'execution-1' }));
+
+			await service.enqueueMcpServerMessage(input);
+
+			expect(messages.createInput).toHaveBeenCalledWith(
+				expect.objectContaining({
+					threadId: 'thread-1',
+					resourceId: input.resourceId,
+					origin: { source: 'mcp_server' },
+				}),
+				expect.anything(),
+			);
+			expect(repository.enqueue).toHaveBeenCalledWith(
+				'thread-1',
+				'message-1',
+				{ kind: 'mcp_server' },
+				expect.anything(),
+			);
+			expect(repository.reserveSteering).toHaveBeenCalledWith(
+				'thread-1',
+				'queue-1',
+				'execution-1',
+				expect.anything(),
+			);
+		});
+
+		it('leaves the message in the queue for the next turn when no execution can read it', async () => {
+			steering.findEligible.mockResolvedValue(null);
+
+			await service.enqueueMcpServerMessage(input);
+
+			expect(repository.enqueue).toHaveBeenCalled();
+			expect(repository.reserveSteering).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('integration messages', () => {
 		it('keeps the chat mode of a preview message in the dispatch', async () => {
 			agentRepository.findByIdAndProjectId.mockResolvedValue(mock<ProjectAgent>({ name: 'Agent' }));

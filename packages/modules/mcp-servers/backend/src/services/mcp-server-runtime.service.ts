@@ -24,7 +24,12 @@ import type { McpServerTool } from '../database/entities/mcp-server-tool.entity'
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
-import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
+import {
+	AgentToolPort,
+	type AgentSessionStatus,
+	type AgentToolCaller,
+	type AgentToolRefusal,
+} from '../ports/agent-tool.port';
 import { NodeToolPort, type NodeToolRefusal } from '../ports/node-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import { SkillPort } from '../ports/skill.port';
@@ -48,10 +53,27 @@ import {
 	toSkillFileText,
 	toSkillList,
 } from '../utils/mcp-server-skill-tools';
+import {
+	AGENT_SESSION_TOOL_NAMES,
+	AGENT_SESSION_TOOLS,
+	agentRosterInstructions,
+	agentToolDescription,
+	getSessionArguments,
+	listSessionsArguments,
+	searchSessionsArguments,
+	sendMessageArguments,
+	sessionArguments,
+} from '../utils/mcp-server-agent-session-tools';
+import { declaresTasksExtension, TASKS_EXTENSION_ID } from '../utils/mcp-server-agent-task';
 import { readNodeTool } from '../utils/mcp-server-node-tool';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
+import {
+	McpServerAgentTasks,
+	TaskNotFoundError,
+	taskResultOf,
+} from './mcp-server-agent-tasks.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
-import { McpServerRunCap } from './mcp-server-run-cap.service';
+import { McpServerRunCap, type ReleaseRunSlot } from './mcp-server-run-cap.service';
 
 // The type imports and `lazyImport` both resolve the CommonJS declarations of the SDK, so the
 // controller can pass the `Server` of `createServer` to the SDK handler.
@@ -79,6 +101,7 @@ const skillsListParams = z.object({
 		.optional(),
 });
 const skillsGetParams = z.object({ uri: z.string() });
+const taskParams = z.object({ taskId: z.string() });
 
 /** An input schema that accepts any object, for a tool that cannot run. */
 const ANY_INPUT: WorkflowToolInputSchema = { type: 'object', additionalProperties: true };
@@ -104,7 +127,9 @@ const REFUSAL_MESSAGES: Record<WorkflowToolRefusal, string> = {
 		'The workflow of this tool does not allow calls from other workflows of its project. Change its settings to use this tool.',
 };
 
-const AGENT_MAX_RUN_MS = 5 * 60_000;
+const AGENT_TASK_START_WAIT_MS = 2_000;
+const LOG_LINK_MAX_LENGTH = 36;
+const SESSION_TITLE_MAX_LENGTH = 120;
 
 const AGENT_INPUT: ToolInputSchema = {
 	type: 'object',
@@ -114,6 +139,11 @@ const AGENT_INPUT: ToolInputSchema = {
 			type: 'string',
 			description:
 				'The sessionId from an earlier result of this tool. Send it to continue that conversation without having to repeat previous messages. Omit it to start a new conversation.',
+		},
+		title: {
+			type: 'string',
+			description:
+				'A short, specific title for a new conversation, for example "Acme export failure: affected invoices". n8n shows it in the session list. Ignored when you send a sessionId.',
 		},
 	},
 	required: ['message'],
@@ -197,6 +227,22 @@ function invalidFixedInputsMessage(names: string[]): string {
 		: `The fixed values for inputs ${list} no longer match the workflow trigger. Ask a builder of the server to update the tool.`;
 }
 
+function logLinkOf(sessionId: string): string | undefined {
+	return sessionId.length <= LOG_LINK_MAX_LENGTH ? sessionId : undefined;
+}
+
+function sessionTitleOf(title: unknown): string | undefined {
+	if (typeof title !== 'string') return undefined;
+	const text = title.replace(/\s+/g, ' ').trim();
+	return text === '' ? undefined : text.slice(0, SESSION_TITLE_MAX_LENGTH);
+}
+
+function requestedSessionIdOf(sessionId: unknown): string | undefined {
+	if (typeof sessionId !== 'string') return undefined;
+	const id = sessionId.trim().split('~')[0];
+	return id === '' ? undefined : id;
+}
+
 function agentRunningMessage(sessionId: string): string {
 	return `The agent is still working. Its answer is not available to this call. To continue this conversation after the agent finishes, send the sessionId "${sessionId}".`;
 }
@@ -220,6 +266,7 @@ export class McpServerRuntimeService {
 		private readonly agents: AgentToolPort,
 		private readonly nodes: NodeToolPort,
 		private readonly skills: SkillPort,
+		private readonly agentTasks: McpServerAgentTasks,
 		private readonly logger: Logger,
 	) {}
 
@@ -252,23 +299,34 @@ export class McpServerRuntimeService {
 	}
 
 	/** A new MCP server object for one request, as the instance MCP does. */
-	async createServer(server: McpServer, caller: McpServerCaller) {
+	async createServer(
+		server: McpServer,
+		caller: McpServerCaller,
+		{ withRoster = false }: { withRoster?: boolean } = {},
+	) {
 		const sdk = await lazyImport<typeof import('@modelcontextprotocol/server')>(
 			async () => await import('@modelcontextprotocol/server'),
 		);
 		const { Server, ProtocolError, ProtocolErrorCode } = sdk;
 		const skillIds = await this.workingSkillIds(server);
+		const hasAgentTools = (await this.tools.listByServerAndKind(server.id, 'agent')).length > 0;
+		const instructions = withRoster
+			? agentRosterInstructions(server.description, await this.rosterEntries(server))
+			: server.description;
 		const mcp = new Server(
 			{ name: server.name, version: '1.0.0' },
 			{
 				capabilities: {
 					tools: { listChanged: false },
-					...(skillIds.length > 0 && {
-						resources: {},
-						extensions: { [SKILLS_EXTENSION_ID]: {} },
+					...(skillIds.length > 0 && { resources: {} }),
+					...((hasAgentTools || skillIds.length > 0) && {
+						extensions: {
+							...(hasAgentTools && { [TASKS_EXTENSION_ID]: {} }),
+							...(skillIds.length > 0 && { [SKILLS_EXTENSION_ID]: {} }),
+						},
 					}),
 				},
-				...(server.description && { instructions: server.description }),
+				...(instructions && { instructions }),
 			},
 		);
 
@@ -288,6 +346,18 @@ export class McpServerRuntimeService {
 		});
 		mcp.setRequestHandler('tools/call', async (request, ctx) => {
 			const tool = await this.tools.findByName(server.id, request.params.name);
+			if (!tool && this.isSessionToolName(request.params.name)) {
+				const outcome = await this.callSessionTool(
+					server,
+					caller,
+					request,
+					declaresTasksExtension(ctx.mcpReq.envelope),
+				);
+				if ('invalidInput' in outcome) {
+					throw new ProtocolError(ProtocolErrorCode.InvalidParams, outcome.invalidInput);
+				}
+				return outcome.result;
+			}
 			const isSkillTool = SKILL_TOOLS.some(({ name }) => name === request.params.name);
 			if ((!tool || tool.kind === 'skill') && isSkillTool && skillToolsFor(ctx.mcpReq.envelope)) {
 				return await this.callSkillTool(server, caller, skillIds, request);
@@ -300,14 +370,59 @@ export class McpServerRuntimeService {
 					`Unknown tool: ${request.params.name}`,
 				);
 			}
-			const outcome = await this.callTool(server, tool, request, caller);
+			const asTask = tool.kind === 'agent' && declaresTasksExtension(ctx.mcpReq.envelope);
+			const outcome = await this.callTool(server, tool, request, caller, asTask);
 			if ('invalidInput' in outcome) {
 				throw new ProtocolError(ProtocolErrorCode.InvalidParams, outcome.invalidInput);
 			}
 			return outcome.result;
 		});
 		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, caller, skillIds);
+		this.registerTasks(sdk, mcp, server, caller);
 		return mcp;
+	}
+
+	private registerTasks(
+		sdk: typeof import('@modelcontextprotocol/server'),
+		// oxlint-disable-next-line typescript/no-deprecated
+		mcp: InstanceType<typeof sdk.Server>,
+		server: McpServer,
+		caller: McpServerCaller,
+	) {
+		const { ProtocolError, ProtocolErrorCode } = sdk;
+		const agentCaller = { serverId: server.id, userId: caller.userId };
+		const mapNotFound = async <T>(work: () => Promise<T>): Promise<T> => {
+			try {
+				return await work();
+			} catch (error) {
+				if (error instanceof TaskNotFoundError) {
+					throw new ProtocolError(ProtocolErrorCode.InvalidParams, error.message);
+				}
+				throw error;
+			}
+		};
+		mcp.setRequestHandler(
+			'tasks/get',
+			{ params: taskParams },
+			async ({ taskId }) =>
+				await mapNotFound(async () => await this.agentTasks.view(server, agentCaller, taskId)),
+		);
+		mcp.setRequestHandler('tasks/update', { params: taskParams }, async ({ taskId }, ctx) => {
+			await mapNotFound(
+				async () =>
+					await this.agentTasks.update(
+						server,
+						agentCaller,
+						taskId,
+						ctx.mcpReq.inputResponses ?? {},
+					),
+			);
+			return {};
+		});
+		mcp.setRequestHandler('tasks/cancel', { params: taskParams }, async ({ taskId }) => {
+			await mapNotFound(async () => await this.agentTasks.cancel(server, agentCaller, taskId));
+			return {};
+		});
 	}
 
 	/** The skills that the server can serve now, in their order. A broken skill is left out. */
@@ -416,14 +531,270 @@ export class McpServerRuntimeService {
 		const tools = (await this.tools.listByServer(server.id)).filter(
 			(tool) => tool.kind !== 'skill',
 		);
-		return {
-			tools: await Promise.all(
-				tools.map(async (tool) => ({
+		const listed = await Promise.all(
+			tools.map(async (tool) => {
+				const description =
+					tool.kind === 'agent' && tool.targetId
+						? agentToolDescription(tool.description, await this.agentName(server, tool.targetId))
+						: tool.description;
+				return {
 					name: tool.toolName,
-					...(tool.description && { description: tool.description }),
+					...(description && { description }),
 					inputSchema: await this.inputSchema(server, tool),
+				};
+			}),
+		);
+		if (!tools.some((tool) => tool.kind === 'agent')) return { tools: listed };
+		const names = new Set(listed.map((tool) => tool.name));
+		return {
+			tools: [
+				...listed,
+				...AGENT_SESSION_TOOLS.filter(
+					(tool) => this.isSessionToolName(tool.name) && !names.has(tool.name),
+				),
+			],
+		};
+	}
+
+	private async agentName(server: McpServer, agentId: string): Promise<string> {
+		const described = await this.agents.describe(server.projectId, agentId);
+		return described.callable ? described.name : 'agent';
+	}
+
+	private async rosterEntries(server: McpServer) {
+		const agentTools = await this.tools.listByServerAndKind(server.id, 'agent');
+		const entries = await Promise.all(
+			agentTools.map(async (tool) => {
+				if (!tool.targetId) return null;
+				const described = await this.agents.describe(server.projectId, tool.targetId);
+				if (!described.callable) return null;
+				return {
+					toolName: tool.toolName,
+					agentName: described.name,
+					description: tool.description || described.description,
+				};
+			}),
+		);
+		return entries.filter((entry) => entry !== null);
+	}
+
+	private isSessionToolName(name: string): boolean {
+		return Object.values<string>(AGENT_SESSION_TOOL_NAMES).includes(name);
+	}
+
+	private async agentIdsOf(server: McpServer, toolName: string | undefined) {
+		if (toolName === undefined) return { agentIds: undefined };
+		const tool = (await this.tools.listByServerAndKind(server.id, 'agent')).find(
+			(agentTool) => agentTool.toolName === toolName,
+		);
+		return tool?.targetId ? { agentIds: [tool.targetId] } : null;
+	}
+
+	private async callSessionReadTool(
+		server: McpServer,
+		agentCaller: { serverId: string; userId: string },
+		request: CallToolRequest,
+	): Promise<CallOutcome | { invalidInput: string }> {
+		const textResult = (body: unknown): CallOutcome => ({
+			status: 'success',
+			result: { content: [{ type: 'text', text: JSON.stringify(body) }] },
+		});
+		const failed = (message: string): CallOutcome => ({
+			status: 'error',
+			result: errorResult(message),
+			errorMessage: message,
+		});
+		const unknownAgent = (name: string) =>
+			failed(`There is no specialist tool "${name}" on this server.`);
+		const args = request.params.arguments ?? {};
+
+		if (request.params.name === AGENT_SESSION_TOOL_NAMES.listSessions) {
+			const parsed = listSessionsArguments.safeParse(args);
+			if (!parsed.success) return { invalidInput: 'Send a valid "status" or "cursor".' };
+			const filter = await this.agentIdsOf(server, parsed.data.agent);
+			if (!filter) return unknownAgent(parsed.data.agent ?? '');
+			const list = await this.agents.listSessions(server.projectId, agentCaller, {
+				...filter,
+				status: parsed.data.status,
+				cursor: parsed.data.cursor,
+			});
+			return textResult({
+				sessions: list.sessions.map(({ agentId, ...session }) => ({
+					...session,
+					url: this.agentTasks.sessionUrl(server.projectId, agentId, session.sessionId),
 				})),
-			),
+				nextCursor: list.nextCursor,
+			});
+		}
+
+		if (request.params.name === AGENT_SESSION_TOOL_NAMES.searchSessions) {
+			const parsed = searchSessionsArguments.safeParse(args);
+			if (!parsed.success) return { invalidInput: 'Send a "query" of at least 2 characters.' };
+			const filter = await this.agentIdsOf(server, parsed.data.agent);
+			if (!filter) return unknownAgent(parsed.data.agent ?? '');
+			const hits = await this.agents.searchSessions(
+				server.projectId,
+				agentCaller,
+				parsed.data.query,
+				filter,
+			);
+			return textResult({
+				matches: hits.map(({ agentId, ...hit }) => ({
+					...hit,
+					url: this.agentTasks.sessionUrl(server.projectId, agentId, hit.sessionId),
+				})),
+			});
+		}
+
+		const parsed = getSessionArguments.safeParse(args);
+		if (!parsed.success) {
+			return { invalidInput: 'Send a "sessionId", and a "maxToolValueLength" from 100 to 20000.' };
+		}
+		const session = await this.agents.readSession(
+			server.projectId,
+			agentCaller,
+			parsed.data.sessionId,
+			{
+				cursor: parsed.data.cursor,
+				maxToolValueLength: parsed.data.maxToolValueLength,
+			},
+		);
+		if (!session) {
+			return failed(
+				`There is no session "${parsed.data.sessionId}" of yours on this server. Use the sessionId from the result of a specialist tool.`,
+			);
+		}
+		if (session.status === 'invalid_cursor') {
+			return failed(
+				'The cursor does not match this transcript. The session changed, or maxToolValueLength differs from the first page. Read again without a cursor.',
+			);
+		}
+		const status = await this.agents.sessionStatus(
+			server.projectId,
+			agentCaller,
+			parsed.data.sessionId,
+		);
+		return textResult({
+			sessionId: parsed.data.sessionId,
+			agent: session.agentName,
+			title: session.title,
+			state: status?.state,
+			url: this.agentTasks.sessionUrl(server.projectId, session.agentId, parsed.data.sessionId),
+			transcript: session.transcript,
+			nextCursor: session.nextCursor,
+		});
+	}
+
+	private async callSessionTool(
+		server: McpServer,
+		caller: McpServerCaller,
+		request: CallToolRequest,
+		asTask: boolean,
+	): Promise<CallOutcome | { invalidInput: string }> {
+		const agentCaller = { serverId: server.id, userId: caller.userId };
+		if (
+			request.params.name !== AGENT_SESSION_TOOL_NAMES.sendMessage &&
+			request.params.name !== AGENT_SESSION_TOOL_NAMES.stopSession
+		) {
+			return await this.callSessionReadTool(server, agentCaller, request);
+		}
+		const args = sessionArguments.safeParse(request.params.arguments ?? {});
+		if (!args.success) return { invalidInput: 'Send the "sessionId" of a session.' };
+		const status = await this.agents.sessionStatus(
+			server.projectId,
+			agentCaller,
+			args.data.sessionId,
+		);
+		if (!status) {
+			const message = `There is no session "${args.data.sessionId}" of yours on this server. Use the sessionId from the result of a specialist tool.`;
+			return { status: 'error', result: errorResult(message), errorMessage: message };
+		}
+		if (request.params.name === AGENT_SESSION_TOOL_NAMES.stopSession) {
+			await this.agents.stopSession(server.projectId, agentCaller, args.data.sessionId);
+			const text = JSON.stringify({
+				sessionId: args.data.sessionId,
+				agent: status.agentName,
+				status: 'stopped',
+			});
+			return { status: 'success', result: { content: [{ type: 'text', text }] } };
+		}
+		const parsed = sendMessageArguments.safeParse(request.params.arguments ?? {});
+		if (!parsed.success) return { invalidInput: 'Send a "sessionId" and a "message".' };
+		const busy = await this.messageBusySession(
+			server.projectId,
+			agentCaller,
+			parsed.data.sessionId,
+			parsed.data.message,
+			status,
+		);
+		if (busy) return busy;
+		const agentTool = (await this.tools.listByServerAndKind(server.id, 'agent')).find(
+			(tool) => tool.targetId === status.agentId,
+		);
+		if (!agentTool) {
+			const message = `The agent "${status.agentName}" of this session is no longer on this server.`;
+			return { status: 'error', result: errorResult(message), errorMessage: message };
+		}
+		return await this.callTool(
+			server,
+			agentTool,
+			{
+				method: 'tools/call',
+				params: {
+					name: agentTool.toolName,
+					arguments: { message: parsed.data.message, sessionId: parsed.data.sessionId },
+				},
+			},
+			caller,
+			asTask,
+		);
+	}
+
+	private async messageSessionOfAgent(
+		projectId: string,
+		agentCaller: AgentToolCaller,
+		agentId: string,
+		sessionId: string | undefined,
+		message: string,
+	): Promise<CallOutcome | null> {
+		if (!sessionId) return null;
+		const status = await this.agents.sessionStatus(projectId, agentCaller, sessionId);
+		if (status?.agentId !== agentId) return null;
+		return await this.messageBusySession(projectId, agentCaller, sessionId, message, status);
+	}
+
+	private async messageBusySession(
+		projectId: string,
+		agentCaller: AgentToolCaller,
+		sessionId: string,
+		message: string,
+		status: AgentSessionStatus,
+	): Promise<CallOutcome | null> {
+		if (status.state === 'awaiting_approval') {
+			const text = `The session waits for your approval of ${status.pendingApprovals.join(', ')}. Answer the approval request first, or stop the session with stop_session.`;
+			return { status: 'error', result: errorResult(text), errorMessage: text };
+		}
+		if (status.state !== 'running') return null;
+		const delivered = await this.agents.sendToRunningSession(
+			projectId,
+			agentCaller,
+			sessionId,
+			message,
+		);
+		if (!delivered) {
+			const text = `There is no session "${sessionId}" of yours on this server.`;
+			return { status: 'error', result: errorResult(text), errorMessage: text };
+		}
+		const text = JSON.stringify({
+			sessionId,
+			agent: status.agentName,
+			status: 'delivered',
+			message: `${status.agentName} gets the message at its next step. The running task continues, and its result includes the answer.`,
+		});
+		return {
+			status: 'success',
+			executionId: logLinkOf(sessionId),
+			result: { content: [{ type: 'text', text }] },
 		};
 	}
 
@@ -463,11 +834,12 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		request: CallToolRequest,
 		caller: McpServerCaller,
+		asTask = false,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const startedAt = new Date();
 		let outcome: CallOutcome | { invalidInput: string };
 		try {
-			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller);
+			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller, asTask);
 		} catch (error) {
 			await this.recordAndTrackCall(server, tool, caller, {
 				status: 'error',
@@ -504,6 +876,7 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		input: unknown,
 		caller: McpServerCaller,
+		asTask: boolean,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		if (tool.kind === 'node') return await this.runNodeTool(server, tool, input);
 		if (!tool.targetId) {
@@ -517,7 +890,9 @@ export class McpServerRuntimeService {
 			case 'workflow':
 				return await this.runWorkflowTool(server, tool, tool.targetId, input);
 			case 'agent':
-				return await this.runAgentTool(server, tool.targetId, input, caller);
+				return asTask
+					? await this.startAgentTask(server, tool.targetId, input, caller)
+					: await this.runAgentTool(server, tool.targetId, input, caller);
 			default:
 				return {
 					status: 'error',
@@ -588,12 +963,19 @@ export class McpServerRuntimeService {
 		input: unknown,
 		caller: McpServerCaller,
 	): Promise<CallOutcome | { invalidInput: string }> {
-		const { message, sessionId } = isRecord(input) ? input : {};
+		const { message, sessionId, title } = isRecord(input) ? input : {};
 		if (typeof message !== 'string' || message.trim() === '') {
 			return { invalidInput: AGENT_MISSING_MESSAGE };
 		}
-		const requestedSessionId =
-			typeof sessionId === 'string' && sessionId.trim() !== '' ? sessionId.trim() : undefined;
+		const requestedSessionId = requestedSessionIdOf(sessionId);
+		const busy = await this.messageSessionOfAgent(
+			server.projectId,
+			{ serverId: server.id, userId: caller.userId },
+			agentId,
+			requestedSessionId,
+			message,
+		);
+		if (busy) return busy;
 
 		const run = await this.inRunSlot(
 			server.id,
@@ -601,10 +983,11 @@ export class McpServerRuntimeService {
 				await this.agents.run(
 					server.projectId,
 					agentId,
-					{ message, sessionId: requestedSessionId },
+					{ message, sessionId: requestedSessionId, title: sessionTitleOf(title) },
 					{ serverId: server.id, userId: caller.userId },
-					{ waitMs: RUN_WAIT_MS, maxRunMs: AGENT_MAX_RUN_MS },
+					{ waitMs: RUN_WAIT_MS, maxRunMs: this.agentTasks.maxRunMs },
 				),
+			(serverId) => this.runCap.tryAcquireAgentRun(serverId),
 		);
 		if (!run) {
 			return {
@@ -628,6 +1011,7 @@ export class McpServerRuntimeService {
 				};
 				return {
 					status: 'success',
+					executionId: logLinkOf(run.sessionId),
 					result: { content: [{ type: 'text', text: JSON.stringify(answer) }] },
 				};
 			}
@@ -637,9 +1021,83 @@ export class McpServerRuntimeService {
 			}
 			case 'running': {
 				const message = agentRunningMessage(run.sessionId);
-				return { status: 'unfinished', result: errorResult(message), errorMessage: message };
+				return {
+					status: 'unfinished',
+					executionId: logLinkOf(run.sessionId),
+					result: errorResult(message),
+					errorMessage: message,
+				};
 			}
 		}
+	}
+
+	private async startAgentTask(
+		server: McpServer,
+		agentId: string,
+		input: unknown,
+		caller: McpServerCaller,
+	): Promise<CallOutcome | { invalidInput: string }> {
+		const { message, sessionId, title } = isRecord(input) ? input : {};
+		if (typeof message !== 'string' || message.trim() === '') {
+			return { invalidInput: AGENT_MISSING_MESSAGE };
+		}
+		const requestedSessionId = requestedSessionIdOf(sessionId);
+		const agentCaller = { serverId: server.id, userId: caller.userId };
+		const busy = await this.messageSessionOfAgent(
+			server.projectId,
+			agentCaller,
+			agentId,
+			requestedSessionId,
+			message,
+		);
+		if (busy) return busy;
+		const startedAt = Date.now();
+		const run = await this.inRunSlot(
+			server.id,
+			async () =>
+				await this.agents.run(
+					server.projectId,
+					agentId,
+					{ message, sessionId: requestedSessionId, title: sessionTitleOf(title) },
+					agentCaller,
+					{
+						waitMs: AGENT_TASK_START_WAIT_MS,
+						maxRunMs: this.agentTasks.maxRunMs,
+						keepSuspended: true,
+					},
+				),
+			(serverId) => this.runCap.tryAcquireAgentRun(serverId),
+		);
+		if (!run) {
+			return {
+				status: 'error',
+				result: errorResult(SERVER_BUSY_MESSAGE),
+				errorMessage: SERVER_BUSY_MESSAGE,
+			};
+		}
+		if (run.status === 'refused') {
+			const refusal = AGENT_REFUSAL_MESSAGES[run.reason];
+			return { status: 'error', result: errorResult(refusal), errorMessage: refusal };
+		}
+		if (run.status === 'error') {
+			const failure = run.message ?? AGENT_FAILURE_MESSAGE;
+			return { status: 'error', result: errorResult(failure), errorMessage: failure };
+		}
+		const view = await this.agentTasks.register(
+			server,
+			agentCaller,
+			run.sessionId,
+			startedAt,
+			run.answer,
+			requestedSessionId !== undefined && requestedSessionId !== run.sessionId
+				? AGENT_NEW_SESSION_NOTE
+				: undefined,
+		);
+		return {
+			status: 'unfinished',
+			executionId: logLinkOf(run.sessionId),
+			result: taskResultOf(view),
+		};
 	}
 
 	private async runWorkflowTool(
@@ -727,8 +1185,9 @@ export class McpServerRuntimeService {
 	private async inRunSlot<T extends object>(
 		serverId: string,
 		start: () => Promise<T>,
+		acquire: (serverId: string) => ReleaseRunSlot | null = (id) => this.runCap.tryAcquire(id),
 	): Promise<T | null> {
-		const release = this.runCap.tryAcquire(serverId);
+		const release = acquire(serverId);
 		if (!release) return null;
 		let run: T;
 		try {

@@ -27,7 +27,7 @@ interface QueuedMessageInput {
  * published agent. System runs a code-defined system agent.
  */
 export interface QueuedUserChatMessage extends QueuedMessageInput {
-	kind: 'preview' | 'n8n_chat' | 'system';
+	kind: 'preview' | 'n8n_chat' | 'system' | 'mcp_server';
 	userId: string;
 	messageId?: string;
 	/** Turn options for a system agent. The queue keeps them opaque; the provider defines their shape. */
@@ -48,7 +48,7 @@ export interface QueuedUserChatMessage extends QueuedMessageInput {
  * A running hidden `system` turn accepts steering too: the user sees its output.
  */
 export const acceptsSteering = (kind: AgentQueuedMessage['kind']): boolean =>
-	kind === 'preview' || kind === 'n8n_chat' || kind === 'system';
+	kind === 'preview' || kind === 'n8n_chat' || kind === 'system' || kind === 'mcp_server';
 
 export interface QueuedIntegrationMessage extends QueuedMessageInput {
 	kind: 'integration';

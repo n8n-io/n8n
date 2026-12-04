@@ -96,7 +96,7 @@ describe('McpServerRuntimeController routes', () => {
 		({ route }) => {
 			expect(route.skipAuth).toBe(true);
 			expect(route.accessScope).toBeUndefined();
-			expect(route.ipRateLimit).toEqual({ limit: 100 });
+			expect(route.ipRateLimit).toEqual({ limit: 1000 });
 		},
 	);
 });

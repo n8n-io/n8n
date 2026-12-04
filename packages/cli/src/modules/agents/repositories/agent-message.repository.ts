@@ -3,18 +3,21 @@ import type { AgentMessageAuthor, AgentMessageIntegrationOrigin } from '@n8n/api
 import {
 	BaseRepository,
 	chunkIds,
+	escapeLike,
 	isUniqueConstraintError,
+	LIKE_ESCAPE_CLAUSE,
 	TransactionRunner,
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, In } from '@n8n/typeorm';
+import { DataSource, In, type SelectQueryBuilder } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
 import { AgentExecutionMessageLink } from '../entities/agent-execution-message-link.entity';
+import { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import { AgentExecution } from '../entities/agent-execution.entity';
 import { AgentMessageEntity, type AgentMessageOrigin } from '../entities/agent-message.entity';
 import { AgentResourceEntity } from '../entities/agent-resource.entity';
@@ -29,6 +32,15 @@ export class AgentMessageIdConflictError extends UserError {
 	constructor(readonly messageId: string) {
 		super('A message with this ID already exists');
 	}
+}
+
+function threadOfAgents(query: SelectQueryBuilder<AgentMessageEntity>) {
+	return `message.threadId IN ${query
+		.subQuery()
+		.select('thread.id')
+		.from(AgentExecutionThread, 'thread')
+		.where('thread.agentId IN (:...agentIds)')
+		.getQuery()}`;
 }
 
 @Service()
@@ -398,5 +410,45 @@ export class AgentMessageRepository extends BaseRepository<AgentMessageEntity> {
 			.getRawMany<{ threadId: string }>();
 
 		return rows.map(({ threadId }) => threadId);
+	}
+
+	async findThreadActivityByResourceId(
+		resourceId: string,
+		{ agentIds, offset, limit }: { agentIds?: string[]; offset: number; limit: number },
+	): Promise<Array<{ threadId: string; lastMessageAt: Date }>> {
+		const query = this.createQueryBuilder('message')
+			.select('message.threadId', 'threadId')
+			.addSelect('MAX(message.createdAt)', 'lastMessageAt')
+			.where('message.resourceId = :resourceId', { resourceId });
+		if (agentIds) query.andWhere(threadOfAgents, { agentIds });
+		const rows = await query
+			.groupBy('message.threadId')
+			.orderBy('MAX(message.createdAt)', 'DESC')
+			.offset(offset)
+			.limit(limit)
+			.getRawMany<{ threadId: string; lastMessageAt: Date | string }>();
+		return rows.map((row) => ({
+			threadId: row.threadId,
+			lastMessageAt: new Date(row.lastMessageAt),
+		}));
+	}
+
+	async searchByResourceId(
+		resourceId: string,
+		text: string,
+		{ agentIds, limit }: { agentIds?: string[]; limit: number },
+	): Promise<AgentMessageEntity[]> {
+		const content =
+			this.manager.connection.options.type === 'postgres'
+				? 'CAST(message.content AS TEXT)'
+				: 'message.content';
+		const query = this.createQueryBuilder('message')
+			.where('message.resourceId = :resourceId', { resourceId })
+			.andWhere('message.role IN (:...roles)', { roles: ['user', 'assistant'] })
+			.andWhere(`LOWER(${content}) LIKE LOWER(:text) ${LIKE_ESCAPE_CLAUSE}`, {
+				text: `%${escapeLike(text)}%`,
+			});
+		if (agentIds) query.andWhere(threadOfAgents, { agentIds });
+		return await query.orderBy('message.createdAt', 'DESC').limit(limit).getMany();
 	}
 }

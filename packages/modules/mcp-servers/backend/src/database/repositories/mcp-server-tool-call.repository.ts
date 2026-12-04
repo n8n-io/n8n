@@ -12,7 +12,7 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, type SelectQueryBuilder } from '@n8n/typeorm';
+import { Between, DataSource, type SelectQueryBuilder } from '@n8n/typeorm';
 
 import { McpServerToolCall } from '../entities/mcp-server-tool-call.entity';
 import { McpServerTool } from '../entities/mcp-server-tool.entity';
@@ -95,6 +95,25 @@ export class McpServerToolCallRepository {
 
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		this.table = new McpServerToolCallTable(dataSource, transactionRunner);
+	}
+
+	async finishUnfinishedAgentCall(
+		serverId: string,
+		sessionId: string,
+		startedBetween: { from: Date; to: Date },
+		finish: Pick<McpServerToolCall, 'status' | 'durationMs' | 'errorMessage'>,
+	): Promise<boolean> {
+		const result = await this.table.update(
+			{
+				serverId,
+				toolKind: 'agent',
+				executionId: sessionId,
+				status: 'unfinished',
+				startedAt: Between(startedBetween.from, startedBetween.to),
+			},
+			finish,
+		);
+		return (result.affected ?? 0) > 0;
 	}
 
 	async insert(row: NewMcpServerToolCall, ctx: OperationContext = {}): Promise<void> {
