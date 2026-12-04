@@ -168,7 +168,7 @@ catalog:
   '@types/lodash': 4.17.17
   '@types/lodash-es': ^4.17.12
   '@types/luxon': 3.2.0
-  '@types/markdown-it': ^13.0.2
+  '@types/markdown-it': ^14.2.0
   '@types/markdown-it-link-attributes': '^3.0.5'
   '@types/mime-types': 3.0.1
   '@types/ms': 2.1.0
@@ -248,7 +248,7 @@ catalog:
   lodash-es: 4.18.1
   lru-cache: 11.5.1
   luxon: 3.7.2
-  markdown-it: ^13.0.2
+  markdown-it: ^14.3.3
   markdown-it-link-attributes: ^4.0.1
   mermaid: ^11.17.0
   mime-types: 3.0.2
@@ -355,7 +355,7 @@ catalogs:
     vue: ^3.5.13
     vue-chartjs: ^5.2.0
     vue-i18n: 11.4.14
-    vue-markdown-render: ^2.2.1
+    vue-markdown-render: ^2.3.1
     vue-router: ^4.5.0
     vue-tsc: ^2.2.8
   nanoid-v6:

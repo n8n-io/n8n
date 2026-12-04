@@ -622,6 +622,8 @@ export function buildAgentVerificationArtifact(
 	};
 }
 
+const MAX_TOOL_INPUT_CHARS = 12_000;
+
 function agentJsonBlock(value: unknown, cap = 2_000): string {
 	let serialized: string;
 	try {
@@ -709,7 +711,15 @@ function buildAgentScenarioContextBlock(
 				'',
 			);
 			if (call.input !== undefined) {
-				sections.push('**Input:**', '```json', agentJsonBlock(call.input), '```', '');
+				// The input is what the agent wrote (an email body, a message), so the
+				// judge must see all of it to grade how it ends.
+				sections.push(
+					'**Input:**',
+					'```json',
+					agentJsonBlock(call.input, MAX_TOOL_INPUT_CHARS),
+					'```',
+					'',
+				);
 			}
 			if (call.error) {
 				sections.push(`**Error:** ${call.error}`, '');

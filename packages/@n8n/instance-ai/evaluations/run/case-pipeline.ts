@@ -183,8 +183,8 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 		return agentRow ? { agentTurnCount: turnsBeforeError(error) } : {};
 	};
 
-	/** A scenario graded by expectations is not a scored unit; its row says so on
-	 *  every outcome, so the baseline fetch can skip it too. */
+	/** A scenario graded by expectations says so on every row. The baseline
+	 *  fetch counts such a row as a trial only when it has no verdicts. */
 	const markExpectationGraded = (inputs: ScenarioRowInputs, output: TargetOutput): TargetOutput => {
 		const scenario = testCaseByFileSlug
 			.get(inputs.testCaseFile)
@@ -511,7 +511,7 @@ export function createCasePipeline(deps: CasePipelineDeps): CasePipeline {
 							seedContext,
 							projectId: agentRef.projectId,
 							...(testCase && isDirectAgentRun(testCase)
-								? { agentRun: agentRunOptions(testCase.agentRun) }
+								? { agentRun: agentRunOptions(testCase) }
 								: {}),
 						});
 						break;
