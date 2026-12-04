@@ -16,6 +16,13 @@ import {
 	type InstanceAiEvalAgentExecutionResult,
 	type InstanceAiEvalAgentThreadTurn,
 	type InstanceAiEvalExecutionResult,
+	type InstanceAiEvalExecutionRequest,
+	type InstanceAiEvalSimAdminRequest,
+	type InstanceAiEvalSimAdminResult,
+	type InstanceAiEvalSimRequestRequest,
+	type InstanceAiEvalSimRequestResult,
+	type InstanceAiEvalSimPollRequest,
+	type InstanceAiEvalSimPollResult,
 	type InstanceAiRunDebugResponse,
 	type InstanceAiEvalThreadMemoryResponse,
 	type InstanceAiThreadDebugRunsResponse,
@@ -735,6 +742,14 @@ export class N8nClient {
 		return result.data;
 	}
 
+	/**
+	 * Every node type's description (credentials, parameters, groups), as the editor loads it.
+	 * GET /types/nodes.json
+	 */
+	async getNodeTypes(): Promise<unknown> {
+		return await this.fetch('/types/nodes.json', { timeoutMs: 120_000 });
+	}
+
 	async stopExecution(executionId: string): Promise<void> {
 		await this.fetch(`/rest/executions/${executionId}/stop`, { method: 'POST', timeoutMs: 5_000 });
 	}
@@ -1068,6 +1083,18 @@ export class N8nClient {
 				credentialIds,
 				...(bypassCredentialTest?.length ? { bypassCredentialTest } : {}),
 			},
+		});
+	}
+
+	/**
+	 * Send the node requests of a build thread to simulated services: the Assistant's lookups,
+	 * credential tests and workflow runs then meet the accounts of that AI Gym tenant.
+	 * POST /rest/instance-ai/eval/thread-sim
+	 */
+	async setThreadSim(threadId: string, simTenant: string, services: string[]): Promise<void> {
+		await this.fetch(`${this.threadEvalBase}/thread-sim`, {
+			method: 'POST',
+			body: { threadId, simTenant, services },
 		});
 	}
 
@@ -1468,14 +1495,12 @@ export class N8nClient {
 		pinNodes?: string[],
 		seededDataTableIds?: string[],
 		scenarioDescription?: string,
+		/** The caller's trigger, and the simulated services that answer in this run (`--mocking sim`). */
+		caller: Partial<
+			Pick<InstanceAiEvalExecutionRequest, 'startNodeName' | 'triggerItems' | 'sim'>
+		> = {},
 	): Promise<InstanceAiEvalExecutionResult> {
-		const body: {
-			scenarioHints?: string;
-			scenarioDescription?: string;
-			pinNodes?: string[];
-			timeoutMs?: number;
-			seededDataTableIds?: string[];
-		} = {};
+		const body: Partial<InstanceAiEvalExecutionRequest> = { ...caller };
 		throwIfHintsTooLong(scenarioHints);
 		if (scenarioHints) body.scenarioHints = scenarioHints;
 		if (scenarioDescription) body.scenarioDescription = scenarioDescription;
@@ -1493,6 +1518,38 @@ export class N8nClient {
 			timeoutMs: serverBudgetMs + CLIENT_ABORT_MARGIN_MS,
 		})) as { data: InstanceAiEvalExecutionResult };
 		recordEvalUsage(result.data.llmUsage);
+		return result.data;
+	}
+
+	/** One request to the admin API of the AI Gym that runs in the eval instance. */
+	async simAdmin(request: InstanceAiEvalSimAdminRequest): Promise<InstanceAiEvalSimAdminResult> {
+		const result = (await this.fetch('/rest/instance-ai/eval/sim-admin', {
+			method: 'POST',
+			body: request,
+		})) as { data: InstanceAiEvalSimAdminResult };
+		return result.data;
+	}
+
+	/** One request to a simulated service, inside a tenant of the eval instance's AI Gym. */
+	async simRequest(
+		request: InstanceAiEvalSimRequestRequest,
+	): Promise<InstanceAiEvalSimRequestResult> {
+		const result = (await this.fetch('/rest/instance-ai/eval/sim-request', {
+			method: 'POST',
+			body: request,
+		})) as { data: InstanceAiEvalSimRequestResult };
+		return result.data;
+	}
+
+	/** The first poll of a polling start node against simulated services; returns its state. */
+	async pollWithSim(
+		workflowId: string,
+		request: InstanceAiEvalSimPollRequest,
+	): Promise<InstanceAiEvalSimPollResult> {
+		const result = (await this.fetch(`/rest/instance-ai/eval/poll-with-sim/${workflowId}`, {
+			method: 'POST',
+			body: request,
+		})) as { data: InstanceAiEvalSimPollResult };
 		return result.data;
 	}
 

@@ -1079,6 +1079,102 @@ describe('UserProxyLlm.respondToConfirmation', () => {
 		expect(proxy.getDecisionStats()['credential-test-bypassed']).toBe(1);
 	});
 
+	it("setup_workflow: a credential on the user's simulated account takes its data and no test bypass", async () => {
+		const agent = new FakeAgent();
+		agent.enqueue({
+			action: 'apply_setup_wizard',
+			nodeParametersJson: '{}',
+			nodeCredentialsJson: JSON.stringify({ 'Post To Slack': { slackApi: 'new' } }),
+			workingCredentialTypes: ['slackApi'],
+		});
+		const { client, createCredential, setThreadCredentialAllowlist } =
+			fakeCredentialClient('cred-sim');
+		const proxy = new UserProxyLlm({
+			conversation: [
+				{ role: 'user', text: 'Post to Slack every morning.' },
+				{ role: 'user', text: '[Set up the Slack credential now: it works.]' },
+			],
+			agent,
+			accountNotes: 'slack:\n- channel "uploads" (id C01UPLOADS)',
+			credentialCreation: {
+				client,
+				threadId: 'thread-1',
+				allowlistedCredentialIds: [],
+				simulatedData: async (type) =>
+					type === 'slackApi' ? { accessToken: 'xoxb-sim' } : undefined,
+			},
+		});
+
+		await proxy.respondToConfirmation(
+			setupWizardEvent('req-sw-sim', [
+				{
+					nodeId: 'n1',
+					nodeName: 'Post To Slack',
+					credentialType: 'slackApi',
+					existingCredentials: [],
+				},
+			]),
+		);
+
+		expect(createCredential.mock.calls[0][2]).toEqual({ accessToken: 'xoxb-sim' });
+		// The real test passes against the simulated service, and a bypass would turn its lookups off.
+		expect(setThreadCredentialAllowlist.mock.calls.at(-1)?.[2]).toEqual([]);
+		// The user answers from what its accounts hold, and the script still decides what it wants.
+		expect(agent.prompts[0]).toContain('- channel "uploads" (id C01UPLOADS)');
+		expect(agent.prompts[0]).toContain('Never bring up this list');
+	});
+
+	it('setup_workflow: a credential that the user calls expired takes no data of the simulated account', async () => {
+		const agent = new FakeAgent();
+		agent.enqueue({
+			action: 'apply_setup_wizard',
+			nodeParametersJson: '{}',
+			nodeCredentialsJson: JSON.stringify({
+				'Post To Slack': { slackApi: 'new' },
+				'Get Pages': { notionApi: 'new' },
+			}),
+			workingCredentialTypes: ['slackApi'],
+		});
+		const { client, createCredential } = fakeCredentialClient('cred-mixed');
+		const proxy = new UserProxyLlm({
+			conversation: [
+				{ role: 'user', text: 'Post the new Notion pages to Slack.' },
+				{
+					role: 'user',
+					text: '[Set up both credentials: Slack works, the Notion token is expired.]',
+				},
+			],
+			agent,
+			credentialCreation: {
+				client,
+				threadId: 'thread-1',
+				allowlistedCredentialIds: [],
+				simulatedData: async (type) => ({ token: `sim-${type}` }),
+			},
+		});
+
+		await proxy.respondToConfirmation(
+			setupWizardEvent('req-sw-mixed', [
+				{
+					nodeId: 'n1',
+					nodeName: 'Post To Slack',
+					credentialType: 'slackApi',
+					existingCredentials: [],
+				},
+				{
+					nodeId: 'n2',
+					nodeName: 'Get Pages',
+					credentialType: 'notionApi',
+					existingCredentials: [],
+				},
+			]),
+		);
+
+		const dataByType = new Map(createCredential.mock.calls.map((call) => [call[1], call[2]]));
+		expect(dataByType.get('slackApi')).toEqual({ token: 'sim-slackApi' });
+		expect(dataByType.get('notionApi')).not.toEqual({ token: 'sim-notionApi' });
+	});
+
 	it('setup_workflow: leaves the credential test alone when the direction says nothing about validity', async () => {
 		const agent = new FakeAgent();
 		agent.enqueue({

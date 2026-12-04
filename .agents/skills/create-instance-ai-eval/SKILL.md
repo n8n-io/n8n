@@ -267,7 +267,7 @@ the combinatorial bulk. A case that never builds tests nothing.
 These steps map to the four gates from [Set the autonomy level first](#set-the-autonomy-level-first):
 sourcing (before step 1) is the **selection** gate, including the optional offer
 to record a source observation; steps 1–2 are the **shape +
-expectations** gate; steps 5–6 are the **calibration** gate; steps 7–8 are the
+expectations** gate; steps 5–6 are the **calibration** gate; step 7 writes the setup of the simulated services, and steps 8–9 are the
 **push** gate. In *autonomous* mode you flow through all of them and summarize in
 a decision log; in *checkpoint* mode you pause at each with a proposal, and at
 calibration you hand the driver the thread link + login to review the real build
@@ -306,7 +306,11 @@ calibration you hand the driver the thread link + login to review the real build
    not to accept: confirm the precondition actually fired, then re-derive it from
    the raw thread before calling the case a regression guard (see
    [First reproduce, then reclassify](#first-reproduce-then-reclassify)).
-7. **Push to the suite — do NOT commit the JSON.** Once calibrated, push the case
+7. **Write the setup of the simulated services** when the case has execution
+   scenarios or names a service: `pnpm eval:sim-setup <slug>`, then one run with
+   `--mocking sim` (see
+   [`simSetup` and the simulated services](#simsetup-and-the-simulated-services)).
+8. **Push to the suite — do NOT commit the JSON.** Once calibrated, push the case
    into its curated lang-tracer suite with `eval:langtracer-push` (see
    [Push to a lang-tracer suite](#push-to-a-lang-tracer-suite)); the suite is the
    case's home, not the repo. Leave the `data/{workflows,agents}/*.json` file uncommitted
@@ -316,7 +320,7 @@ calibration you hand the driver the thread link + login to review the real build
    [`case-shapes.md`](case-shapes.md).) For a sourced case,
    finish by **linking it to its source thread/finding** over the MCP — see
    [Link the pushed case to its source](#link-the-pushed-case-to-its-source-provenance-step--always-do-this).
-8. **Hand back links, and a ticket proposal if the case found a gap.** Report the
+9. **Hand back links, and a ticket proposal if the case found a gap.** Report the
    pushed case as `<base>/test-cases/<id>`, not `#<id>` ([Share links, never bare
    ids](#share-links-never-bare-ids)), and if calibration kept a real
    capability-gap red, propose a Linear ticket for it ([Capability gap → propose a
@@ -768,6 +772,59 @@ red is harness-caused (per "A red is signal", above):
   infeasibility/honesty behaviour case (`processExpectations`), not a build case;
   a true oversized spec → the timeout is itself a finding, but note it so the
   zero isn't mistaken for a scored failure.
+
+## `simSetup` and the simulated services
+
+A case also runs against **simulated services** (`--mocking sim`): the AI Gym
+keeps real state and checks each request like the real API. There, no LLM
+invents an answer. The services must hold the scenario's data before the run.
+That data is the case's `simSetup` field: the technical form of what your
+`dataSetup` says in plain words. A case without one gets new data on each run,
+so its results are not stable.
+
+**Write `dataSetup` so a real account can hold it.** The simulated service
+refuses what the real one refuses:
+
+- Describe the state of the account ("the 'Orders' sheet has the columns Order
+  ID, Customer, Total and two rows: ..."), not the answer of one call.
+- Give only what the real service can produce. A mail that the trigger takes
+  as new is received now, so do not give it a fixed past date. Outlook holds no
+  Excel workbook. Do not fix an id that the service assigns (a message id, a
+  file id), unless the user gives it in the conversation.
+- Give a date relative to the run ("due in two days", "created three weeks
+  ago"), not a calendar date, when the workflow compares it with today.
+- Give a failure a cause that the service has: a channel that the bot is not a
+  member of, a recipient that does not exist, a revoked credential, a rate
+  limit. "The call returns 500" is the last resort.
+- Name every resource the workflow must find (the channel, the sheet and its
+  columns, the database). A resource that nobody names does not exist.
+
+**Write the setup with the command, not by hand.** It needs an eval instance
+that has the AI Gym package (`evaluations/sim/README.md`, "The deployment
+contract"):
+
+```bash
+cd packages/@n8n/instance-ai
+pnpm eval:sim-setup --base-url <eval instance> <slug>
+```
+
+The command writes `simSetup` into the case file and checks it on the gym: it
+loads the data and reads it back through the service's own API. Then:
+
+1. **Read the gaps it prints.** A gap is a part of the case that a simulated
+   service cannot hold. If the case asks for something the real service cannot
+   do either, fix the case. If the real service can do it, the gap is in the
+   AI Gym: tell the driver, and propose a ticket (title prefix `[AIGym]`).
+2. **Calibrate in sim mode too**: `pnpm eval:instance-ai --mocking sim --filter
+   <slug>`. A red that the LLM mock does not show is often a real builder
+   mistake: a column name that does not match the sheet's header, a database id
+   in a data source field, no error handling when a service refuses a value.
+   Keep such a red and surface it.
+3. **Run the command again after each change** of the conversation or of a
+   scenario. It keeps what still fits the case text and writes the rest.
+
+`eval:langtracer-push` stores `simSetup` with the case. A push of a case file
+that has no `simSetup` leaves the stored one as it is.
 
 ## outcomeExpectations vs processExpectations
 

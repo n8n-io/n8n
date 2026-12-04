@@ -305,6 +305,8 @@ export interface WorkflowTestCase {
 	seed?: CaseSeed;
 	/** How the seeded Agent is run. Omitted: an assistant build. */
 	agentRun?: AgentRun;
+	/** The setup of the simulated services for this case, as `pnpm eval:sim-setup` wrote it. */
+	simSetup?: Record<string, unknown>;
 	/** Logical groupings this case belongs to (e.g. `['pr', 'full']`). Defaults to `['full']`. */
 	datasets: string[];
 }
