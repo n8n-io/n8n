@@ -1914,6 +1914,7 @@ describe('instanceAiEvalAgentRunOptionsSchema pinned clock', () => {
 		{ now: '2027-09-13' },
 		{ now: 'next Monday' },
 		{ now: '2027-09-13T09:00:00Z', timezone: 'Mars/Olympus' },
+		{ now: '2027-09-13T09:00:00Z', timezone: '+05:00' },
 	])('rejects %o', (options) => {
 		expect(instanceAiEvalAgentRunOptionsSchema.safeParse(options).success).toBe(false);
 	});

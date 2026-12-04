@@ -16,7 +16,7 @@ import { appNameSchema, appNamespaceSchema, appPreviewElementSchema } from './ap
 import { MAX_APP_BINDINGS } from './app-binding.schema';
 import { folderNameSchema } from './folder.schema';
 import type { McpRegistryServerIconResponse } from './mcp-registry.schema';
-import { TimeZoneSchema } from './timezone.schema';
+import { StrictTimeZoneSchema, TimeZoneSchema } from './timezone.schema';
 import { AgentJsonConfigSchema, type AgentJsonConfig } from '../agents/agent-json-config.schema';
 import {
 	AGENT_BUILDER_TOOL_NAMES,
@@ -3370,17 +3370,8 @@ export const instanceAiEvalAgentRunOptionsSchema = z.object({
 	 *  result on any day. Omitted: the real clock. */
 	now: z.string().datetime({ offset: true }).optional(),
 	/** The timezone the Agent sees with `now`. Omitted: the instance timezone. */
-	timezone: z.string().refine(isIanaTimezone, 'must be an IANA timezone').optional(),
+	timezone: StrictTimeZoneSchema.optional(),
 });
-
-function isIanaTimezone(value: string): boolean {
-	try {
-		new Intl.DateTimeFormat('en-US', { timeZone: value });
-		return true;
-	} catch {
-		return false;
-	}
-}
 
 export type InstanceAiEvalAgentRunOptions = z.infer<typeof instanceAiEvalAgentRunOptionsSchema>;
 
