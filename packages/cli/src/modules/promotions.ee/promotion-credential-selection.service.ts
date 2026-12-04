@@ -61,6 +61,23 @@ export class PromotionCredentialSelectionService {
 		}
 	}
 
+	/** The credentials of the project that the user cannot read. Apply refuses to select them. */
+	async findUnreadableOwnedIds(
+		user: User,
+		projectId: string,
+		credentialIds?: readonly string[],
+	): Promise<Set<string>> {
+		const filter = credentialIds ? new Set(credentialIds) : undefined;
+		const ids = (await this.findOwned([projectId]))
+			.map(({ id }) => id)
+			.filter((id) => filter === undefined || filter.has(id));
+		if (ids.length === 0) return new Set();
+		const readable = await this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, user, [
+			'credential:read',
+		]);
+		return new Set(ids.filter((id) => !readable.has(id)));
+	}
+
 	/** Credentials that these projects own and that only their owner project can use. */
 	private async findOwned(projectIds: string[]): Promise<CredentialsEntity[]> {
 		const owned = await this.sharedCredentialsRepository.findOwnedCredentialsByProjects(projectIds);
