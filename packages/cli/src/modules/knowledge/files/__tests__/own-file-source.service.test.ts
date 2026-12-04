@@ -1,7 +1,7 @@
 import { mock } from 'vitest-mock-extended';
 
-import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/knowledge-availability.service';
 import type { AgentFile, KnowledgeFile } from '../../entities';
+import type { KnowledgeAvailabilityService } from '../../knowledge-availability.service';
 import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
 import type { KnowledgeFileRepository } from '../../repositories/knowledge-file.repository';
 import { KnowledgeOwnFileSourceService, type AgentOwnFile } from '../own-file-source.service';
@@ -48,15 +48,17 @@ const collectionFileAsOwnFile: AgentOwnFile = {
 };
 
 function makeService(collectionsEnabled: boolean) {
+	const availabilityService = mock<KnowledgeAvailabilityService>();
+	availabilityService.isCollectionsEnabled.mockResolvedValue(collectionsEnabled);
 	const agentFileRepository = mock<KnowledgeFileRepository>();
 	const collectionFileRepository = mock<KnowledgeCollectionFileRepository>();
 	const service = new KnowledgeOwnFileSourceService(
-		makeKnowledgeAvailabilityService({ collectionsFlag: collectionsEnabled }),
+		availabilityService,
 		agentFileRepository,
 		collectionFileRepository,
 	);
 
-	return { service, agentFileRepository, collectionFileRepository };
+	return { service, availabilityService, agentFileRepository, collectionFileRepository };
 }
 
 describe('KnowledgeOwnFileSourceService', () => {
@@ -70,11 +72,16 @@ describe('KnowledgeOwnFileSourceService', () => {
 				new Map([[agentId, { fileCount: 1, totalBytes: 10 }]]),
 			);
 
-			await expect(service.list(agentId)).resolves.toEqual([agentFile]);
-			await expect(service.hasFiles(agentId)).resolves.toBe(true);
-			await expect(service.findById(agentId, 'file-1')).resolves.toBe(agentFile);
-			await service.deleteById(agentId, 'file-1');
-			await expect(service.getTotals(agentId)).resolves.toEqual({ fileCount: 1, totalBytes: 10 });
+			const own = await service.forAgent(agentId);
+
+			await expect(own.list()).resolves.toEqual([agentFile]);
+			await expect(own.hasFiles()).resolves.toBe(true);
+			await expect(own.findById('file-1')).resolves.toBe(agentFile);
+			await own.deleteById('file-1');
+			await expect(own.getTotals()).resolves.toEqual({ fileCount: 1, totalBytes: 10 });
+			await expect(service.getTotalsByAgentIds([agentId])).resolves.toEqual(
+				new Map([[agentId, { fileCount: 1, totalBytes: 10 }]]),
+			);
 
 			expect(agentFileRepository.findByIdAndAgentId).toHaveBeenCalledWith('file-1', agentId, {});
 			expect(agentFileRepository.deleteByIdAndAgentId).toHaveBeenCalledWith('file-1', agentId, {});
@@ -90,7 +97,9 @@ describe('KnowledgeOwnFileSourceService', () => {
 			const { service, agentFileRepository } = makeService(false);
 			agentFileRepository.getKnowledgeTotalsByAgentIds.mockResolvedValue(new Map());
 
-			await expect(service.getTotals(agentId)).resolves.toEqual({ fileCount: 0, totalBytes: 0 });
+			const own = await service.forAgent(agentId);
+
+			await expect(own.getTotals()).resolves.toEqual({ fileCount: 0, totalBytes: 0 });
 		});
 	});
 
@@ -104,10 +113,13 @@ describe('KnowledgeOwnFileSourceService', () => {
 				new Map([[agentId, { fileCount: 1, totalBytes: 20 }]]),
 			);
 
-			await expect(service.list(agentId)).resolves.toEqual([collectionFileAsOwnFile]);
-			await expect(service.hasFiles(agentId)).resolves.toBe(true);
-			await expect(service.findById(agentId, 'file-2')).resolves.toEqual(collectionFileAsOwnFile);
-			await service.deleteById(agentId, 'file-2');
+			const own = await service.forAgent(agentId);
+
+			await expect(own.list()).resolves.toEqual([collectionFileAsOwnFile]);
+			await expect(own.hasFiles()).resolves.toBe(true);
+			await expect(own.findById('file-2')).resolves.toEqual(collectionFileAsOwnFile);
+			await own.deleteById('file-2');
+			await expect(own.getTotals()).resolves.toEqual({ fileCount: 1, totalBytes: 20 });
 			await expect(service.getTotalsByAgentIds([agentId])).resolves.toEqual(
 				new Map([[agentId, { fileCount: 1, totalBytes: 20 }]]),
 			);
@@ -131,7 +143,9 @@ describe('KnowledgeOwnFileSourceService', () => {
 			const { service, collectionFileRepository } = makeService(true);
 			collectionFileRepository.findByIdAndAgentId.mockResolvedValue(null);
 
-			await expect(service.findById(agentId, 'missing')).resolves.toBeNull();
+			const own = await service.forAgent(agentId);
+
+			await expect(own.findById('missing')).resolves.toBeNull();
 		});
 
 		it('maps a file of the private collection to the same DTO shape as an agent file', () => {
@@ -144,5 +158,20 @@ describe('KnowledgeOwnFileSourceService', () => {
 				createdAt: createdAt.toISOString(),
 			});
 		});
+	});
+
+	it('keeps a reader on the table it was resolved with when the flag flips', async () => {
+		const { service, availabilityService, agentFileRepository, collectionFileRepository } =
+			makeService(false);
+		agentFileRepository.findByIdAndAgentId.mockResolvedValue(agentFile);
+
+		const own = await service.forAgent(agentId);
+		await expect(own.findById('file-1')).resolves.toBe(agentFile);
+		availabilityService.isCollectionsEnabled.mockResolvedValue(true);
+		await own.deleteById('file-1');
+
+		expect(availabilityService.isCollectionsEnabled).toHaveBeenCalledOnce();
+		expect(agentFileRepository.deleteByIdAndAgentId).toHaveBeenCalledWith('file-1', agentId, {});
+		expect(collectionFileRepository.deleteByIdAndAgentId).not.toHaveBeenCalled();
 	});
 });
