@@ -43,8 +43,8 @@ export class PromotionEnvironmentResolver {
 
 	/**
 	 * A project's effective environment for one direction. Its own environment for
-	 * that direction wins; otherwise the instance environment for that direction
-	 * applies.
+	 * that direction wins while project environments are on; otherwise the instance
+	 * environment for that direction applies.
 	 */
 	async resolveForProject(
 		projectId: string,
@@ -56,7 +56,9 @@ export class PromotionEnvironmentResolver {
 			throw new BadRequestError('Only team projects can use a promotion environment');
 		}
 
-		const link = await this.linkRepository.findForProject(projectId, direction);
+		const link = (await this.promotionSettings.isProjectEnvironmentsEnabled())
+			? await this.linkRepository.findForProject(projectId, direction)
+			: null;
 		const environment =
 			link?.environment ?? (await this.environmentRepository.findInstanceEnvironment(direction));
 		if (!environment) {

@@ -139,7 +139,7 @@ const PROJECT_LINK_PUSH_REJECTED_MESSAGE =
 	'The Git host rejected the push. To link a project, n8n commits directly to the base branch of the instance Promote environment. Check the branch protection and push rules of this branch on the Git host, and allow the provider credentials to push to it.';
 
 const PROJECT_LINK_LOCKED_MESSAGE =
-	'Another promotion operation is running for the instance Promote environment. Nothing was linked. Try again when it finishes.';
+	"Another promotion operation is running for the instance Promote environment. n8n didn't link the project. Try again when the operation finishes.";
 
 type PushedPromotion = {
 	commitSha: string;

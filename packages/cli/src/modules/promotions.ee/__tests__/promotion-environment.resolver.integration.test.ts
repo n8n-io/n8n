@@ -127,6 +127,15 @@ describe('PromotionEnvironmentResolver', () => {
 	});
 
 	describe('resolveForProject', () => {
+		beforeEach(async () => {
+			vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+			await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
 		it("uses the project's environment for that direction over the instance one", async () => {
 			await createEnvironment({ name: 'instanceRepo', scope: 'instance' });
 			const { environment: projectEnvironment } = await createEnvironment({

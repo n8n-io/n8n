@@ -6081,6 +6081,11 @@ describe('Promotion base branch listing', () => {
 			direction: 'promote',
 			settings: { schemaVersion: 1, baseBranchName: 'production', createBranchOnPromotion: false },
 		});
+		vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
 		await linkRepository.linkProject(project.id, projectPromote.id, 'promote');
 		await service.clone(projectPromote.id, owner);
 

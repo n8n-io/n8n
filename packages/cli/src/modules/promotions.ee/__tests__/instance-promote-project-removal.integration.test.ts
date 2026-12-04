@@ -474,7 +474,9 @@ describe('Linking a project to its own Promote environment', () => {
 		await release();
 
 		expect(response.status).toBe(423);
-		expect(response.body.message).toMatch(/instance Promote environment\. Nothing was linked\./);
+		expect(response.body.message).toMatch(
+			/instance Promote environment\. n8n didn't link the project\./,
+		);
 		expect(await head()).toBe(before);
 		expect(await linkRows()).toEqual([]);
 		expect(linkedEvents()).toEqual([]);
@@ -572,5 +574,28 @@ describe("Promote of a project into the project's own Promote environment", () =
 		expect(manifest.projects?.map(({ id }) => id)).toEqual([orders.id]);
 		expect(manifest.workflows?.map(({ id }) => id)).toEqual([processOrder.id]);
 		expect(await head()).toBe(instanceHead);
+	});
+
+	it('promotes into the instance Promote repository while project environments are off, even with a stored link', async () => {
+		const ownRemote = await newRemote('own');
+		await linkRepository().linkProject(orders.id, ownPromote.id, 'promote');
+		// The settings API refuses this while project environments exist, so write the row.
+		await Container.get(SettingsRepository).upsertByKey(
+			'promotions.projectEnvironments',
+			'false',
+			false,
+			{},
+		);
+		const instanceHead = await head();
+
+		const response = await server
+			.publicApiAgentFor(owner)
+			.post(`/promotions/projects/${orders.id}/promote`)
+			.send({ workflowIds: [processOrder.id], commitMessage: 'Promote orders' });
+
+		expect(response.status, JSON.stringify(response.body)).toBe(200);
+		expect(response.body).toMatchObject({ status: 'promoted' });
+		expect(await commitsSince(instanceHead)).toBe(1);
+		expect(await refs(ownRemote)).toBe('');
 	});
 });
