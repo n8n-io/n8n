@@ -64,6 +64,10 @@ function deltaFrom(candidate: ModelAggregate, baseline: ModelAggregate): ModelAg
 	};
 }
 
+/** Runs that are over: completed, failed or cancelled. */
+export const countFinishedRuns = (runs: RunRow[]): number =>
+	runs.filter((run) => ['completed', 'failed', 'cancelled'].includes(run.status)).length;
+
 const byRepeat = (a: RunRow, b: RunRow) =>
 	a.repeatIndex - b.repeatIndex || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
@@ -125,8 +129,7 @@ export function buildReport(comparison: ComparisonRow, runs: RunRow[]): ModelCom
 		baselineModelKey: baseline.modelKey,
 		repeats: comparison.repeats,
 		totalRuns: runs.length,
-		finishedRuns: runs.filter((run) => ['completed', 'failed', 'cancelled'].includes(run.status))
-			.length,
+		finishedRuns: countFinishedRuns(runs),
 		createdAt: comparison.createdAt.toISOString(),
 		startedAt: comparison.startedAt?.toISOString() ?? null,
 		finishedAt: comparison.finishedAt?.toISOString() ?? null,

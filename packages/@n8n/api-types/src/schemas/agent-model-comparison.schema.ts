@@ -153,3 +153,17 @@ export interface ModelComparisonReport {
 	models: ModelAggregate[];
 	cases: ModelComparisonCaseRow[];
 }
+
+/** One row of the list of comparisons. The report has the numbers. */
+export interface ModelComparisonSummary {
+	id: string;
+	status: ModelComparisonStatus;
+	createdAt: string;
+	baselineModelKey: string;
+	/** The candidate models, in the order of the request. */
+	modelKeys: string[];
+	repeats: number;
+	totalRuns: number;
+	/** Completed, failed and cancelled runs. */
+	finishedRuns: number;
+}

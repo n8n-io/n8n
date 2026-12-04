@@ -1103,6 +1103,7 @@ export type {
 	ModelComparisonCaseRun,
 	ModelComparisonCaseRow,
 	ModelComparisonReport,
+	ModelComparisonSummary,
 } from './schemas/agent-model-comparison.schema';
 
 export {
