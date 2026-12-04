@@ -4982,34 +4982,38 @@ describe('AgentChatPanel', () => {
 		});
 
 		describe('message-accepted', () => {
-			it('confirms only the admitted request when the user retries a queued message and leaves', async () => {
-				const queuedAcceptance = vi.fn();
-				const retryAcceptance = vi.fn();
-				const beforeSend = vi.fn((message: AgentChatSend) => {
-					message.onAccepted(message.fromQueuedMessage ? queuedAcceptance : retryAcceptance);
-				});
-				const response = Promise.withResolvers<'sent'>();
-				sendMessageMock.mockResolvedValueOnce('busy').mockReturnValueOnce(response.promise);
-				const wrapper = mountPanel({ beforeSend });
+			it.each(['queued send', 'manual retry'] as const)(
+				'notifies the host once when the %s is accepted after unmount',
+				async (admittedRequest) => {
+					const admissions: string[] = [];
+					const beforeSend = (message: AgentChatSend) => {
+						message.onAccepted(() => {
+							admissions.push(message.fromQueuedMessage ? 'queued send' : 'manual retry');
+						});
+					};
+					const response = Promise.withResolvers<'sent'>();
+					if (admittedRequest === 'manual retry') sendMessageMock.mockResolvedValueOnce('busy');
+					sendMessageMock.mockReturnValueOnce(response.promise);
+					const wrapper = mountPanel({ beforeSend });
 
-				hostVm(wrapper).sendMessageFromOutside('hello');
-				await flushPromises();
-				composer(wrapper).vm.$emit('submit');
-				await flushPromises();
-				expect(beforeSend.mock.calls.map(([message]) => message.fromQueuedMessage)).toEqual([
-					true,
-					undefined,
-				]);
-				const accept = sendMessageMock.mock.lastCall?.[2];
-				wrapper.unmount();
-				accept?.();
-				accept?.();
-				response.resolve('sent');
-				await flushPromises();
+					hostVm(wrapper).sendMessageFromOutside('hello');
+					await flushPromises();
+					if (admittedRequest === 'manual retry') {
+						composer(wrapper).vm.$emit('submit');
+						await flushPromises();
+					}
+					expect(sendMessageMock).toHaveBeenCalledTimes(admittedRequest === 'queued send' ? 1 : 2);
+					const accept = sendMessageMock.mock.lastCall?.[2];
+					wrapper.unmount();
+					expect(admissions).toEqual([]);
+					accept();
+					accept();
+					response.resolve('sent');
+					await flushPromises();
 
-				expect(queuedAcceptance).not.toHaveBeenCalled();
-				expect(retryAcceptance).toHaveBeenCalledOnce();
-			});
+					expect(admissions).toEqual([admittedRequest]);
+				},
+			);
 
 			it('emits the text and files once the server accepts a new message', async () => {
 				const file = new File(['img'], 'photo.png', { type: 'image/png' });
