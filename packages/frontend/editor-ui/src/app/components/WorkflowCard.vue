@@ -689,12 +689,6 @@ const tags = computed(
 	>
 		<ResourceListRow>
 			<template #name>
-				<N8nIcon
-					:class="$style.cardIcon"
-					icon="workflow"
-					size="large"
-					data-test-id="workflow-card-icon"
-				/>
 				<N8nText
 					tag="h2"
 					bold
@@ -847,11 +841,6 @@ const tags = computed(
 </template>
 
 <style lang="scss" module>
-.cardIcon {
-	flex-shrink: 0;
-	color: var(--icon-color);
-}
-
 .cardHeading {
 	min-width: 0;
 	font-size: var(--font-size--sm);

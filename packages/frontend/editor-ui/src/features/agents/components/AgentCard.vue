@@ -252,7 +252,6 @@ async function toggleMCPAccess(enabled: boolean) {
 	<N8nCard data-test-id="agent-card" @click="emit('select', agent.id)">
 		<ResourceListRow>
 			<template #name>
-				<N8nIcon :class="$style.cardIcon" icon="bot" size="large" data-test-id="agent-card-icon" />
 				<N8nText
 					tag="h2"
 					:bold="!isUntitled"
@@ -378,11 +377,6 @@ async function toggleMCPAccess(enabled: boolean) {
 	overflow: hidden;
 	clip-path: inset(50%);
 	white-space: nowrap;
-}
-
-.cardIcon {
-	flex-shrink: 0;
-	color: var(--icon-color);
 }
 
 .cardHeading {
