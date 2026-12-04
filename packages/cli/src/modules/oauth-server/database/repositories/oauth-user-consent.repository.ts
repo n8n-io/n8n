@@ -45,6 +45,10 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 		super(UserConsent, dataSource.manager, transactionRunner);
 	}
 
+	/**
+	 * Creates or renews the grant. A renewal clears `lastUsedAt`, so Last used never shows a
+	 * time before the new "Connected on" time. The next use of the grant sets it again.
+	 */
 	async saveGrant(
 		userId: string,
 		clientId: string,
@@ -53,7 +57,7 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 	): Promise<void> {
 		await this.managerFor(ctx).upsert(
 			UserConsent,
-			{ userId, clientId, scope, grantedAt: Date.now() },
+			{ userId, clientId, scope, grantedAt: Date.now(), lastUsedAt: null },
 			['userId', 'clientId'],
 		);
 	}

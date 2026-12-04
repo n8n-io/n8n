@@ -18,6 +18,7 @@ let accessTokens: AccessTokenRepository;
 let user: User;
 const clientId = 'last-used-client';
 const accessToken = 'access-token-1';
+const resource = 'http://localhost:5678/mcp-server/http';
 
 const lastUsedAt = async () =>
 	(await consents.findOneBy({ userId: user.id, clientId }))?.lastUsedAt ?? null;
@@ -56,7 +57,7 @@ beforeEach(async () => {
 			tokenEndpointAuthMethod: 'none',
 		});
 	await consents.saveGrant(user.id, clientId, ['workflow:read'], {});
-	await accessTokens.insertToken({ token: accessToken, userId: user.id, clientId }, {});
+	await accessTokens.insertToken({ token: accessToken, userId: user.id, clientId, resource }, {});
 });
 
 afterEach(async () => {
@@ -103,7 +104,10 @@ describe('UserConsentRepository.recordLastUsed', () => {
 		await recordLastUsed(USED_AT);
 		await revokeGrant();
 		await consents.saveGrant(user.id, clientId, ['workflow:read'], {});
-		await accessTokens.insertToken({ token: 'access-token-2', userId: user.id, clientId }, {});
+		await accessTokens.insertToken(
+			{ token: 'access-token-2', userId: user.id, clientId, resource },
+			{},
+		);
 
 		expect(await lastUsedAt()).toBeNull();
 
@@ -115,7 +119,10 @@ describe('UserConsentRepository.recordLastUsed', () => {
 	test('does not stamp a recreated grant with a use of the revoked grant', async () => {
 		await revokeGrant();
 		await consents.saveGrant(user.id, clientId, ['workflow:read'], {});
-		await accessTokens.insertToken({ token: 'access-token-2', userId: user.id, clientId }, {});
+		await accessTokens.insertToken(
+			{ token: 'access-token-2', userId: user.id, clientId, resource },
+			{},
+		);
 
 		// A request admitted with the old token before revocation, or its delayed write.
 		await recordLastUsed(USED_AT);
@@ -135,7 +142,7 @@ describe('UserConsentRepository.recordLastUsed', () => {
 				tokenEndpointAuthMethod: 'none',
 			});
 		await accessTokens.insertToken(
-			{ token: 'other-client-token', userId: user.id, clientId: 'other-client' },
+			{ token: 'other-client-token', userId: user.id, clientId: 'other-client', resource },
 			{},
 		);
 
@@ -146,5 +153,19 @@ describe('UserConsentRepository.recordLastUsed', () => {
 
 	test('does nothing for a missing grant', async () => {
 		await expect(recordLastUsed(USED_AT, accessToken, 'missing-client')).resolves.toBeUndefined();
+	});
+});
+
+describe('UserConsentRepository.saveGrant', () => {
+	test('clears the last use when the user authorizes the client again', async () => {
+		await recordLastUsed(USED_AT);
+		const before = await consents.findOneBy({ userId: user.id, clientId });
+
+		await consents.saveGrant(user.id, clientId, ['workflow:read', 'workflow:list'], {});
+
+		const after = await consents.findOneBy({ userId: user.id, clientId });
+		expect(after?.id).toBe(before?.id);
+		expect(after?.scope).toEqual(['workflow:read', 'workflow:list']);
+		expect(after?.lastUsedAt).toBeNull();
 	});
 });
