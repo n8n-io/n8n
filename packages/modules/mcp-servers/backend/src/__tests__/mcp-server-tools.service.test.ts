@@ -285,6 +285,7 @@ describe('McpServerToolsService.listTools', () => {
 
 describe('McpServerToolsService.updateTool', () => {
 	const TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a02';
+	const ACTOR = { userId: 'user-1', source: 'ui' as const };
 
 	function setupTool() {
 		const servers = mock<McpServerRepository>();
@@ -294,13 +295,18 @@ describe('McpServerToolsService.updateTool', () => {
 			serverId: SERVER_ID,
 			kind: 'workflow',
 			targetId: 'workflow-1',
+			draftSource: 'defaults',
 			toolData: { inputs: { days: { description: 'How many days.', required: false } } },
 			createdAt: new Date(),
 			updatedAt: new Date(),
 		});
 		servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
 		tools.findInServer.mockResolvedValue(tool);
-		tools.updateInServer.mockResolvedValue(tool);
+		tools.updateInServer.mockImplementation(
+			async (_serverId, _toolId, changes) => ({ ...tool, ...changes }) as McpServerTool,
+		);
+		tools.deleteInServer.mockResolvedValue(true);
+		const events = mock<EventService>();
 		const { workflows, textDrafts } = mockMcpServerPorts();
 		workflows.check.mockResolvedValue({ callable: true });
 		workflows.listInputs.mockResolvedValue([
@@ -312,46 +318,76 @@ describe('McpServerToolsService.updateTool', () => {
 			tools,
 			workflows,
 			textDrafts,
-			mock<EventService>(),
+			events,
 			mock<Logger>(),
 			mock<AgentToolPort>(),
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
 		);
-		return { service, tools, workflows };
+		return { service, tools, workflows, events, tool };
 	}
 
-	it('marks an edit of the builder as edited', async () => {
-		const { service, tools } = setupTool();
+	it('marks an edit of the builder as edited and emits mcp-server-tool-updated', async () => {
+		const { service, tools, events } = setupTool();
 
-		await service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { description: 'New' });
+		await service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { description: 'New' }, ACTOR);
 
 		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
 			description: 'New',
 			draftSource: 'edited',
 		});
+		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-updated', {
+			...ACTOR,
+			serverId: SERVER_ID,
+			toolId: TOOL_ID,
+			toolKind: 'workflow',
+			fields: ['description'],
+			draftSource: 'edited',
+		});
 	});
 
 	it('keeps the draft source that the caller gives, such as ai for the Assistant', async () => {
-		const { service, tools } = setupTool();
+		const { service, tools, events } = setupTool();
+		const assistantActor = { userId: 'user-1', source: 'assistant' as const, threadId: 'thread-1' };
 
-		await service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { description: 'New' }, 'ai');
+		await service.updateTool(
+			PROJECT_ID,
+			SERVER_ID,
+			TOOL_ID,
+			{ description: 'New' },
+			assistantActor,
+			'ai',
+		);
 
 		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
 			description: 'New',
 			draftSource: 'ai',
 		});
+		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-updated', {
+			...assistantActor,
+			serverId: SERVER_ID,
+			toolId: TOOL_ID,
+			toolKind: 'workflow',
+			fields: ['description'],
+			draftSource: 'ai',
+		});
 	});
 
 	it('stores the settings of trigger inputs, keeps the other inputs, and ignores unknown names', async () => {
-		const { service, tools, workflows } = setupTool();
+		const { service, tools, workflows, events } = setupTool();
 
-		await service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, {
-			inputs: {
-				campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: true },
-				unknown_input: { mode: 'ai', description: 'Not in the trigger.', required: true },
+		await service.updateTool(
+			PROJECT_ID,
+			SERVER_ID,
+			TOOL_ID,
+			{
+				inputs: {
+					campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: true },
+					unknown_input: { mode: 'ai', description: 'Not in the trigger.', required: true },
+				},
 			},
-		});
+			ACTOR,
+		);
 
 		expect(workflows.listInputs).toHaveBeenCalledWith(PROJECT_ID, 'workflow-1');
 		// A change of only the input settings is not a change of the tool text.
@@ -363,27 +399,58 @@ describe('McpServerToolsService.updateTool', () => {
 				},
 			},
 		});
+		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-updated', {
+			...ACTOR,
+			serverId: SERVER_ID,
+			toolId: TOOL_ID,
+			toolKind: 'workflow',
+			fields: ['inputs'],
+			draftSource: 'defaults',
+		});
 	});
 
-	it('saves nothing when every input name is unknown', async () => {
-		const { service, tools } = setupTool();
+	it('saves nothing and emits no event when every input name is unknown', async () => {
+		const { service, tools, events } = setupTool();
 
-		await service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, {
-			inputs: { unknown_input: { mode: 'ai', description: 'Not in the trigger.', required: true } },
-		});
+		await service.updateTool(
+			PROJECT_ID,
+			SERVER_ID,
+			TOOL_ID,
+			{
+				inputs: {
+					unknown_input: { mode: 'ai', description: 'Not in the trigger.', required: true },
+				},
+			},
+			ACTOR,
+		);
 
 		expect(tools.updateInServer).not.toHaveBeenCalled();
+		expect(events.emit).not.toHaveBeenCalled();
 	});
 
 	it('saves the text and the input settings in one update', async () => {
-		const { service, tools } = setupTool();
+		const { service, tools, events } = setupTool();
 
-		await service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, {
-			description: 'New',
-			inputs: { days: { mode: 'ai', description: 'The number of days.', required: true } },
-		});
+		await service.updateTool(
+			PROJECT_ID,
+			SERVER_ID,
+			TOOL_ID,
+			{
+				description: 'New',
+				inputs: { days: { mode: 'ai', description: 'The number of days.', required: true } },
+			},
+			ACTOR,
+		);
 
 		expect(tools.updateInServer).toHaveBeenCalledTimes(1);
+		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-updated', {
+			...ACTOR,
+			serverId: SERVER_ID,
+			toolId: TOOL_ID,
+			toolKind: 'workflow',
+			fields: ['description', 'inputs'],
+			draftSource: 'edited',
+		});
 		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
 			description: 'New',
 			draftSource: 'edited',
@@ -470,6 +537,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			field: 'both',
 			stage: 'tool',
 			status: 'drafted',
+			durationMs: expect.any(Number),
 		});
 	});
 
@@ -1225,6 +1293,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			field: 'both',
 			stage: 'add_step',
 			status: 'drafted',
+			durationMs: expect.any(Number),
 		});
 		expect(result).toEqual({
 			status: 'drafted',
@@ -1300,6 +1369,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 
 describe('McpServerToolsService.updateTool fixed inputs', () => {
 	const TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a05';
+	const ACTOR = { userId: 'user-1', source: 'ui' as const };
 
 	function setupUpdate(toolData: Record<string, unknown> | null = null) {
 		const servers = mock<McpServerRepository>();
@@ -1369,16 +1439,22 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 	it('saves valid fixed values alongside AI settings without changing draftSource', async () => {
 		const { service, tools } = setupUpdate();
 
-		await service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, {
-			inputs: {
-				campaign_id: { mode: 'ai', description: 'The ID.', required: true },
-				days: { mode: 'fixed', value: 30 },
-				active: { mode: 'fixed', value: false },
-				tags: { mode: 'fixed', value: ['q4'] },
-				filters: { mode: 'fixed', value: { tier: 1 } },
-				extra: { mode: 'fixed', value: 'anything' },
+		await service.updateTool(
+			PROJECT_ID,
+			SERVER_ID,
+			TOOL_ID,
+			{
+				inputs: {
+					campaign_id: { mode: 'ai', description: 'The ID.', required: true },
+					days: { mode: 'fixed', value: 30 },
+					active: { mode: 'fixed', value: false },
+					tags: { mode: 'fixed', value: ['q4'] },
+					filters: { mode: 'fixed', value: { tier: 1 } },
+					extra: { mode: 'fixed', value: 'anything' },
+				},
 			},
-		});
+			ACTOR,
+		);
 
 		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
 			toolData: {
@@ -1404,10 +1480,64 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 		const { service, tools } = setupUpdate();
 
 		await expect(
-			service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, {
-				inputs: { [name]: { mode: 'fixed', value } },
-			}),
+			service.updateTool(
+				PROJECT_ID,
+				SERVER_ID,
+				TOOL_ID,
+				{
+					inputs: { [name]: { mode: 'fixed', value } },
+				},
+				ACTOR,
+			),
 		).rejects.toBeInstanceOf(BadRequestError);
 		expect(tools.updateInServer).not.toHaveBeenCalled();
+	});
+});
+
+describe('McpServerToolsService.removeTool', () => {
+	const TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a02';
+	const ACTOR = { userId: 'user-1', source: 'ui' as const };
+	it('deletes the tool and emits mcp-server-tool-removed with tool age in seconds', async () => {
+		vi.useFakeTimers({ now: new Date('2026-12-04T12:00:00.000Z') });
+		try {
+			const servers = mock<McpServerRepository>();
+			const tools = mock<McpServerToolRepository>();
+			const events = mock<EventService>();
+			const { workflows, textDrafts } = mockMcpServerPorts();
+			servers.findInProject.mockResolvedValue(mock<McpServer>({ id: SERVER_ID }));
+			tools.findInServer.mockResolvedValue(
+				mock<McpServerTool>({
+					id: TOOL_ID,
+					serverId: SERVER_ID,
+					kind: 'workflow',
+					createdAt: new Date('2026-12-04T11:50:00.000Z'),
+				}),
+			);
+			tools.deleteInServer.mockResolvedValue(true);
+			const service = new McpServerToolsService(
+				servers,
+				tools,
+				workflows,
+				textDrafts,
+				events,
+				mock<Logger>(),
+				mock<AgentToolPort>(),
+				mock<NodeToolPort>(),
+				mock<SkillPort>(),
+			);
+
+			await service.removeTool(PROJECT_ID, SERVER_ID, TOOL_ID, ACTOR);
+
+			expect(tools.deleteInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID);
+			expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-removed', {
+				...ACTOR,
+				serverId: SERVER_ID,
+				toolId: TOOL_ID,
+				toolKind: 'workflow',
+				toolAgeSeconds: 600,
+			});
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

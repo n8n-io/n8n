@@ -1,4 +1,5 @@
-import type { ModuleInterface } from '@n8n/decorators';
+import { GlobalConfig } from '@n8n/config';
+import type { ModuleInterface, SystemTaskClass } from '@n8n/decorators';
 import { BackendModule, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 
@@ -62,12 +63,31 @@ export class McpServersModule implements ModuleInterface {
 		Container.get(ProtectedResourceRegistry).registerResolver(
 			Container.get(McpServerProtectedResource),
 		);
+		const { McpServerRequestMetricsService } = await import(
+			'./services/mcp-server-request-metrics.service.js'
+		);
+		Container.get(McpServerRequestMetricsService).start(adapters.oauthFlowSteps);
+	}
+
+	async systemTasks(): Promise<SystemTaskClass[]> {
+		if (!Container.get(GlobalConfig).diagnostics.enabled) {
+			return [];
+		}
+		const [{ McpServerSnapshotTask }, { McpServerRequestsSummaryTask }] = await Promise.all([
+			import('./services/mcp-server-snapshot.task.js'),
+			import('./services/mcp-server-requests-summary.task.js'),
+		]);
+		return [McpServerSnapshotTask, McpServerRequestsSummaryTask];
 	}
 
 	@OnShutdown()
 	async shutdown() {
 		this.unsubscribeLicenseRefresh?.();
 		this.unsubscribeLicenseRefresh = undefined;
+		const { McpServerRequestMetricsService } = await import(
+			'./services/mcp-server-request-metrics.service.js'
+		);
+		Container.get(McpServerRequestMetricsService).stop();
 	}
 
 	/**

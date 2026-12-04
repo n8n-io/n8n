@@ -239,7 +239,10 @@ export class PromotionsService {
 		};
 	}
 
-	/** Exports every team project and pushes the package to the configured branch. */
+	/**
+	 * Exports every team project that the instance environment covers and pushes the package to
+	 * the configured branch.
+	 */
 	async promote(
 		environmentId: string,
 		actor: User,
@@ -281,9 +284,7 @@ export class PromotionsService {
 			target?.baseCommitSha,
 		);
 
-		// The instance environment covers every team project, including projects with
-		// their own environment. Personal projects stay out of scope.
-		const projectIds = await this.projectRepository.findTeamProjectIds();
+		const projectIds = await this.resolver.findInstanceEnvironmentProjectIds('promote');
 
 		this.logger.info('Exporting projects for a promotion', {
 			environmentId: input.environmentId,
@@ -388,6 +389,7 @@ export class PromotionsService {
 				commitSha: pushed.commitSha,
 				commitMessage: pushed.commitMessage,
 				promotionRunContents: { projectIds },
+				reviewProjectId: null,
 			})),
 		};
 	}
@@ -432,7 +434,7 @@ export class PromotionsService {
 	async checkPromote(environmentId: string, actor: User): Promise<PromotionPromoteCheck> {
 		const input = await this.resolver.resolveForEnvironment(environmentId, 'promote');
 		this.assertInstanceScope(input, 'The Promote check');
-		const projectIds = await this.projectRepository.findTeamProjectIds();
+		const projectIds = await this.resolver.findInstanceEnvironmentProjectIds('promote');
 		return await this.promotePreviewService.buildInstanceCheck(actor, projectIds);
 	}
 
@@ -445,6 +447,8 @@ export class PromotionsService {
 			commitSha: string;
 			commitMessage: string;
 			promotionRunContents: PromotionRunContents;
+			/** The project whose approvers can approve the review. NULL for the whole instance. */
+			reviewProjectId: string | null;
 		},
 	): Promise<Pick<PromotedResult, 'review' | 'warnings'>> {
 		const recorded = await this.recordPromoteRun(input, actor, {
@@ -483,6 +487,7 @@ export class PromotionsService {
 			input,
 			actor,
 			{
+				projectId: push.reviewProjectId,
 				branchName: push.promotionBranchName,
 				baseBranchName: checkoutBranchName(input.config),
 				commitSha: push.commitSha,
@@ -731,6 +736,7 @@ export class PromotionsService {
 				commitSha: pushed.commitSha,
 				commitMessage: pushed.commitMessage,
 				promotionRunContents: { projectIds: [selection.projectId] },
+				reviewProjectId: selection.projectId,
 			})),
 		};
 	}

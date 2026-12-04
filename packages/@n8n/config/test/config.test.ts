@@ -416,6 +416,7 @@ describe('GlobalConfig', () => {
 			maxConcurrentRuns: -1,
 			maxConcurrentRunsPerUser: -1,
 			maxConcurrentSubAgents: -1,
+			unpublishedWorkflowsReminderIntervalMinutes: 4320,
 			observationMaxWindowTokens: 200_000,
 			observationLogPlacement: 'message',
 			observationFailurePolicy: 'retry',

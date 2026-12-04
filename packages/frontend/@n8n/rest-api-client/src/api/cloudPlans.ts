@@ -103,6 +103,15 @@ export async function getCloudUserInfo(context: IRestApiContext): Promise<Cloud.
 	return await get(context.baseUrl, '/cloud/proxy/user/me');
 }
 
+// Experiment cleanup (162_onboarding_builds_prompt)
+export async function claimOnboardingPrompt(
+	context: IRestApiContext,
+	claim: { id: string; claimId: string; supportsAutoSubmit: boolean },
+): Promise<unknown> {
+	return await post(context.baseUrl, '/cloud/proxy/onboarding-prompt/claim', claim);
+}
+// EOF Experiment cleanup
+
 export async function getUpgradeOffer(
 	context: IRestApiContext,
 ): Promise<Cloud.UpgradeOffer | Record<string, never>> {

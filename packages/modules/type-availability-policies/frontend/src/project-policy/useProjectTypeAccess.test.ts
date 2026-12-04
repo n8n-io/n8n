@@ -34,6 +34,8 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 const SLACK = 'n8n-nodes-base.slack';
 const TELEGRAM = 'n8n-nodes-base.telegram';
 const NOTION = 'n8n-nodes-base.notion';
+const SLACK_API = 'slackApi';
+const GITHUB_API = 'githubApi';
 const IN_USE = { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 };
 
 const policy = (
@@ -68,15 +70,25 @@ const access = (projectVersion: number, types: ProjectTypeAccess[]) => ({
 	types,
 });
 
-const setup = async () => {
+/** A saved write at `version`, with the access of the types under it. */
+const written = (version: number, types: ProjectTypeAccess[]) => ({
+	...policy(version),
+	access: access(version, types),
+});
+
+const SLACK_RESTRICTED = [type(SLACK, 'deny', 'project'), type(TELEGRAM, 'deny', 'instance')];
+
+const setup = async (kind: 'node' | 'credential' = 'node') => {
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	const store = useProjectPolicyStore();
 	store.open('project-1');
-	await store.load(['node']);
-	const access = useProjectTypeAccess('node');
+	await store.load([kind]);
+	const access = useProjectTypeAccess(kind, () => 'Security Engineering');
 	// The tab adds the bulk selection, as here.
 	return { ...access, ...useBulkSelection(access.changeAccessMany) };
 };
+
+const SUCCESS_TOAST = expect.objectContaining({ type: 'success' });
 
 describe('useProjectTypeAccess', () => {
 	beforeEach(() => {
@@ -174,7 +186,7 @@ describe('useProjectTypeAccess', () => {
 
 	describe('changeAccess', () => {
 		it('restricts a type with a deny change', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, SLACK_RESTRICTED));
 			const { changeAccess } = await setup();
 
 			await changeAccess(SLACK, 'deny', 'Slack');
@@ -192,7 +204,7 @@ describe('useProjectTypeAccess', () => {
 
 		it('allows a type again with an inherit change, and not with an allow rule', async () => {
 			mocks.fetchProjectAccess.mockResolvedValue(access(1, [type(SLACK, 'deny', 'project')]));
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, [type(SLACK, 'allow', 'instance')]));
 			const { changeAccess } = await setup();
 
 			await changeAccess(SLACK, 'allow', 'Slack');
@@ -209,7 +221,7 @@ describe('useProjectTypeAccess', () => {
 		});
 
 		it('changes the selected types in one save, and leaves out a locked type', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, SLACK_RESTRICTED));
 			const { changeAccessMany, selection, bulkChange } = await setup();
 			selection.value = [SLACK];
 
@@ -247,6 +259,7 @@ describe('useProjectTypeAccess', () => {
 
 			expect(selection.value).toEqual([SLACK]);
 			expect(bulkBusy.value).toBe(false);
+			expect(mocks.showMessage).not.toHaveBeenCalledWith(SUCCESS_TOAST);
 		});
 
 		it('sends nothing for an access that a project cannot set', async () => {
@@ -257,20 +270,14 @@ describe('useProjectTypeAccess', () => {
 			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
 		});
 
-		it('shows a restriction as set by this project until the access of the saved version arrives', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+		it('shows a restriction as set by this project with the access that the save returns', async () => {
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, SLACK_RESTRICTED));
 			const { types, changeAccess } = await setup();
 
-			const change = changeAccess(SLACK, 'deny', 'Slack');
-			await waitFor(() =>
-				expect(types.value[0]).toEqual(
-					expect.objectContaining({ access: 'deny', setBy: 'project' }),
-				),
-			);
-			await change;
+			await changeAccess(SLACK, 'deny', 'Slack');
 
-			// The read after the save still answers with version 1, so the pick must stay.
 			expect(types.value[0]).toEqual(expect.objectContaining({ access: 'deny', setBy: 'project' }));
+			expect(mocks.fetchProjectAccess).toHaveBeenCalledTimes(1);
 		});
 
 		it('shows the server values again when the save fails', async () => {
@@ -286,26 +293,11 @@ describe('useProjectTypeAccess', () => {
 			);
 			expect(mocks.showError).toHaveBeenCalled();
 		});
-
-		it('is loading while the access is read after a save', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
-			const { loading, changeAccess } = await setup();
-			expect(loading.value).toBe(false);
-			const read = createDeferredPromise<ReturnType<typeof access>>();
-			mocks.fetchProjectAccess.mockReturnValue(read.promise);
-
-			const change = changeAccess(SLACK, 'deny', 'Slack');
-			await waitFor(() => expect(loading.value).toBe(true));
-
-			read.resolve(access(2, [type(SLACK, 'deny', 'project')]));
-			await change;
-			expect(loading.value).toBe(false);
-		});
 	});
 
 	describe('impact review', () => {
 		beforeEach(() => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, SLACK_RESTRICTED));
 			mocks.fetchProjectTypeUsage.mockResolvedValue({ [SLACK]: IN_USE });
 		});
 
@@ -407,6 +399,7 @@ describe('useProjectTypeAccess', () => {
 
 			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
 			expect(selection.value).toEqual([SLACK]);
+			expect(mocks.showMessage).not.toHaveBeenCalledWith(SUCCESS_TOAST);
 		});
 
 		it('asks once for a bulk restriction, and lists only the types that this project uses', async () => {
@@ -450,6 +443,101 @@ describe('useProjectTypeAccess', () => {
 					version: 1,
 				},
 			);
+		});
+	});
+
+	describe('bulk success toast', () => {
+		beforeEach(() => {
+			// The toast counts the sent changes, so the returned rows do not matter here.
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, []));
+			mocks.fetchProjectAccess.mockResolvedValue(
+				access(1, [
+					type(SLACK, 'allow', 'instance'),
+					type(NOTION, 'allow', 'instance'),
+					type(TELEGRAM, 'allow', 'instance'),
+				]),
+			);
+		});
+
+		const allThree = [
+			{ name: SLACK, label: 'Slack' },
+			{ name: NOTION, label: 'Notion' },
+			{ name: TELEGRAM, label: 'Telegram' },
+		];
+
+		it.each([
+			{
+				kind: 'node',
+				action: 'deny',
+				names: [SLACK, NOTION, TELEGRAM],
+				title: '3 nodes restricted in Security Engineering',
+			},
+			{
+				kind: 'node',
+				action: 'deny',
+				names: [SLACK],
+				title: '1 node restricted in Security Engineering',
+			},
+			{
+				kind: 'credential',
+				action: 'allow',
+				names: [GITHUB_API, SLACK_API],
+				title: '2 credential types allowed in Security Engineering',
+			},
+			{
+				kind: 'credential',
+				action: 'allow',
+				names: [SLACK_API],
+				title: '1 credential type allowed in Security Engineering',
+			},
+		] as const)(
+			'says "$title" after the bulk change saves',
+			async ({ kind, action, names, title }) => {
+				// Each type starts with the other access, so the save changes all of them.
+				mocks.fetchProjectAccess.mockResolvedValue(
+					access(
+						1,
+						names.map((name) =>
+							action === 'deny' ? type(name, 'allow', 'instance') : type(name, 'deny', 'project'),
+						),
+					),
+				);
+				const { bulkChange } = await setup(kind);
+
+				await bulkChange(
+					names.map((name) => ({ name, label: name })),
+					action,
+				);
+
+				expect(mocks.showMessage).toHaveBeenCalledWith({ type: 'success', title });
+			},
+		);
+
+		it('counts only the types that the save changed', async () => {
+			mocks.fetchProjectAccess.mockResolvedValue(
+				access(1, [
+					type(SLACK, 'deny', 'project'),
+					type(NOTION, 'allow', 'instance'),
+					type(TELEGRAM, 'allow', 'instance'),
+				]),
+			);
+			const { bulkChange } = await setup();
+
+			await bulkChange(allThree, 'deny');
+
+			expect(mocks.showMessage).toHaveBeenCalledWith({
+				type: 'success',
+				title: '2 nodes restricted in Security Engineering',
+			});
+		});
+
+		it('shows no success toast for a change of one row', async () => {
+			const { changeAccess } = await setup();
+
+			await changeAccess(SLACK, 'deny', 'Slack');
+
+			expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1);
+			expect(mocks.showMessage).not.toHaveBeenCalledWith(SUCCESS_TOAST);
 		});
 	});
 });

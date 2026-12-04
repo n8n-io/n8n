@@ -23,7 +23,6 @@ import {
 	N8nDialogBody,
 	N8nDialogDescription,
 	N8nDialogFooter,
-	N8nHeading,
 	N8nInfoTip,
 	N8nInput,
 	N8nNotice,
@@ -235,11 +234,9 @@ const openCommunityRegisterModal = () => {
 
 <template>
 	<div class="settings-usage-and-plan">
-		<N8nHeading tag="h2" size="2xlarge">{{
-			locale.baseText('settings.usageAndPlan.title')
-		}}</N8nHeading>
+		<N8nText tag="h2" step="2xl">{{ locale.baseText('settings.usageAndPlan.title') }}</N8nText>
 		<div v-if="!usageStore.isLoading">
-			<N8nHeading tag="h3" :class="$style.title" size="large">
+			<N8nText tag="h3" :class="$style.title" step="lg">
 				<I18nT keypath="settings.usageAndPlan.description" tag="span" scope="global">
 					<template #name>{{ badgedPlanName.name ?? usageStore.planName }}</template>
 					<template #type>
@@ -265,7 +262,7 @@ const openCommunityRegisterModal = () => {
 						<N8nBadge>{{ badgedPlanName.badge }}</N8nBadge>
 					</N8nTooltip>
 				</span>
-			</N8nHeading>
+			</N8nText>
 
 			<N8nNotice v-if="isCommunity && canUserRegisterCommunityPlus" class="mt-0" theme="warning">
 				<I18nT keypath="settings.usageAndPlan.callOut" scope="global">

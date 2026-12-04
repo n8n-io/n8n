@@ -11,20 +11,28 @@ import { nextTick, reactive } from 'vue';
 
 import InstancePolicyView from './InstancePolicyView.vue';
 import { useInstancePolicyStore } from './instance-policy.store';
+import { FINANCE } from '../__tests__/projects';
 import { accessFilter } from '../__tests__/table';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { POLICIES_LANDING_VIEW } from '../type-availability-policies.constants';
 
-const { route, push, replace, track, fetchInstancePolicy, fetchInstanceAccess } = vi.hoisted(
-	() => ({
-		route: { query: {} as Record<string, string> },
-		track: vi.fn(),
-		push: vi.fn(),
-		replace: vi.fn(),
-		fetchInstancePolicy: vi.fn(),
-		fetchInstanceAccess: vi.fn(),
-	}),
-);
+const {
+	route,
+	push,
+	replace,
+	track,
+	fetchInstancePolicy,
+	fetchInstanceAccess,
+	fetchTypeProjectPolicies,
+} = vi.hoisted(() => ({
+	route: { query: {} as Record<string, string> },
+	track: vi.fn(),
+	push: vi.fn(),
+	replace: vi.fn(),
+	fetchInstancePolicy: vi.fn(),
+	fetchInstanceAccess: vi.fn(),
+	fetchTypeProjectPolicies: vi.fn(),
+}));
 
 vi.mock('../type-availability-policies.api', () => ({
 	fetchInstancePolicy,
@@ -38,6 +46,7 @@ vi.mock('../type-availability-policies.api', () => ({
 	),
 	fetchCredentialTypeUsage: vi.fn(async () => ({})),
 	fetchNodeTypeUsage: vi.fn(async () => ({})),
+	fetchTypeProjectPolicies,
 }));
 
 vi.mock('@n8n/composables/useTelemetry', () => ({
@@ -76,11 +85,19 @@ const credentialTypeAccessDialogStub = {
 		'<button data-test-id="credential-type-access-dialog" :data-credential-type="credentialType" @click="close" />',
 };
 
+const typeProjectsDialogStub = {
+	props: ['open', 'kind', 'typeName', 'typeLabel'],
+	emits: ['update:open'],
+	template:
+		'<button data-test-id="type-projects-dialog" :data-kind="kind" :data-type-name="typeName" :data-type-label="typeLabel" @click="$emit(\'update:open\', false)" />',
+};
+
 const renderView = createComponentRenderer(InstancePolicyView, {
 	global: {
 		stubs: {
 			NodeTypeAccessDialog: nodeTypeAccessDialogStub,
 			CredentialTypeAccessDialog: credentialTypeAccessDialogStub,
+			TypeProjectsDialog: typeProjectsDialogStub,
 		},
 	},
 });
@@ -116,6 +133,7 @@ const setupAfterEarlierVisit = async (query: Record<string, string>) => {
 describe('InstancePolicyView', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		fetchTypeProjectPolicies.mockResolvedValue({ projects: {}, types: {} });
 		fetchInstancePolicy.mockResolvedValue({
 			scopeId: null,
 			rules: [],
@@ -431,6 +449,53 @@ describe('InstancePolicyView', () => {
 
 		expect(replace).toHaveBeenCalledWith({
 			query: { tab: 'node', details: 'n8n-nodes-base.notion' },
+		});
+	});
+
+	describe('projects dialog', () => {
+		beforeEach(() => {
+			fetchTypeProjectPolicies.mockResolvedValue({
+				projects: { finance: FINANCE },
+				types: { bitlyApi: { restrictedBy: ['finance'], optedInBy: [] } },
+			});
+		});
+
+		const openBitlyProjects = async () => {
+			const view = setup(BOTH_SCOPES, { tab: 'credential' });
+			await fireEvent.click(
+				await view.findByRole('button', {
+					name: 'Bitly API: Restricted in Finance Automation. Show projects',
+				}),
+			);
+			return view;
+		};
+
+		it('opens the projects of a type when the admin clicks its Projects cell', async () => {
+			const { getByTestId } = await openBitlyProjects();
+
+			const dialog = getByTestId('type-projects-dialog');
+			expect(dialog).toHaveAttribute('data-kind', 'credential');
+			expect(dialog).toHaveAttribute('data-type-name', 'bitlyApi');
+			expect(dialog).toHaveAttribute('data-type-label', 'Bitly API');
+			// The cell does not also open the access dialog of the row.
+			expect(replace).not.toHaveBeenCalled();
+		});
+
+		it('closes the projects dialog when it asks to close', async () => {
+			const { getByTestId, queryByTestId } = await openBitlyProjects();
+
+			await fireEvent.click(getByTestId('type-projects-dialog'));
+
+			expect(queryByTestId('type-projects-dialog')).not.toBeInTheDocument();
+		});
+
+		it('closes the projects dialog when the tab changes', async () => {
+			const { queryByTestId } = await openBitlyProjects();
+
+			reactiveRoute.query = { tab: 'node' };
+			await nextTick();
+
+			expect(queryByTestId('type-projects-dialog')).not.toBeInTheDocument();
 		});
 	});
 
