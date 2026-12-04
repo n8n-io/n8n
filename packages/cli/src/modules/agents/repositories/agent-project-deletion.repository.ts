@@ -7,7 +7,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
 
 class ProjectDeletionTable extends BaseRepository<Project> {
 	constructor(dataSource: DataSource, transactions: TransactionRunner) {
@@ -75,13 +75,18 @@ export class AgentProjectDeletionRepository {
 		write: (ctx: OperationContext) => Promise<T>,
 		ctx: OperationContext = {},
 	): Promise<T> {
+		const fencedProjectIds = [...new Set(projectIds)].sort();
+		// Without a project there is nothing to lock or to check: that is a caller bug, not a free pass.
+		if (fencedProjectIds.length === 0) {
+			throw new UnexpectedError('An agent write needs at least one project to fence on');
+		}
 		return await this.transactions.run(ctx, async (ctx) => {
 			const manager = this.table.managerFor(ctx);
 			const lock =
 				manager.connection.options.type === 'postgres'
 					? { mode: 'pessimistic_read' as const }
 					: undefined;
-			for (const projectId of [...new Set(projectIds)].sort()) {
+			for (const projectId of fencedProjectIds) {
 				const project = await manager.findOne(Project, { where: { id: projectId }, lock });
 				if (!project || (await manager.existsBy(Settings, { key: this.markerKey(projectId) })))
 					throw new UserError('This project is being deleted. Agent writes are unavailable.');
