@@ -43,16 +43,6 @@ export const properties: INodeProperties[] = [
 				}
 			},
 			{
-				name: "Delete a Workflow",
-				value: "deleteWorkflow",
-				action: "Delete a workflow",
-				routing: {
-					request: {
-						method: "DELETE"
-					}
-				}
-			},
-			{
 				name: "Publish a Workflow",
 				value: "publishWorkflow",
 				action: "Publish a workflow",
@@ -336,80 +326,6 @@ export const properties: INodeProperties[] = [
 				}
 			}
 		]
-	},
-	{
-		displayName: "Workflow",
-		name: "workflowId",
-		type: "resourceLocator",
-		default: {
-			mode: "list",
-			value: ""
-		},
-		description: "The ID of the workflow",
-		modes: [
-			{
-				displayName: "From List",
-				name: "list",
-				type: "list",
-				placeholder: "Select a Workflow...",
-				initType: "workflow",
-				typeOptions: {
-					searchListMethod: "searchWorkflows",
-					searchFilterRequired: false,
-					searchable: true
-				}
-			},
-			{
-				displayName: "By URL",
-				name: "url",
-				type: "string",
-				placeholder: "https://myinstance.app.n8n.cloud/workflow/1",
-				validation: [
-					{
-						type: "regex",
-						properties: {
-							regex: ".*/workflow/([0-9a-zA-Z]{1,})",
-							errorMessage: "Not a valid Workflow URL"
-						}
-					}
-				],
-				extractValue: {
-					type: "regex",
-					regex: ".*/workflow/([0-9a-zA-Z]{1,})"
-				}
-			},
-			{
-				displayName: "ID",
-				name: "id",
-				type: "string",
-				validation: [
-					{
-						type: "regex",
-						properties: {
-							regex: "[0-9a-zA-Z]{1,}",
-							errorMessage: "Not a valid Workflow ID"
-						}
-					}
-				],
-				placeholder: "1"
-			}
-		],
-		routing: {
-			request: {
-				url: "=/workflows/{{ toPathSegment($value) }}"
-			}
-		},
-		required: true,
-		displayOptions: {
-			show: {
-				resource: [
-					"workflow"
-				],
-				operation: [
-					"deleteWorkflow"
-				]
-			}
-		}
 	},
 	{
 		displayName: "Workflow",
