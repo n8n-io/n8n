@@ -654,6 +654,11 @@ describe('InstanceAiEmptyView', () => {
 		const prompt = 'When a lead emails me, add a row to Google Sheets.';
 		const draftClaim = { intent: 'draft', prompt } as const;
 		const buildClaim = { intent: 'build', prompt } as const;
+		const loadedEvent = TELEMETRY_EVENT.INSTANCE_AI.USER_LOADED_ONBOARDING_PROMPT_IN_ASSISTANT;
+		const acceptedEvent = TELEMETRY_EVENT.INSTANCE_AI.ASSISTANT_ACCEPTED_ONBOARDING_PROMPT;
+		const treatment = { variant: 'variant', '$feature/162_onboarding_builds_prompt': 'variant' };
+		const eventPayloads = (event: typeof loadedEvent | typeof acceptedEvent) =>
+			telemetryTrack.mock.calls.filter(([name]) => name === event).map(([, payload]) => payload);
 		const restContext = { baseUrl: '/rest', pushRef: 'test-push-ref' };
 		type CloudClaim = Awaited<ReturnType<typeof claimOnboardingBuild>>;
 		const renderDraft = () => renderView({ global: { stubs: { InstanceAiInput: false } } });
@@ -696,9 +701,13 @@ describe('InstanceAiEmptyView', () => {
 		});
 
 		it('submits an authorized build and opens its thread without a click', async () => {
+			const admission = createDeferredPromise<boolean>();
+			vi.mocked(thread.sendMessage).mockReturnValueOnce(admission.promise);
 			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
 			const first = renderDraft();
 			await flushPromises();
+			expect(eventPayloads(loadedEvent)).toEqual([{ ...treatment, onboarding_action: 'build' }]);
+			expect(eventPayloads(acceptedEvent)).toEqual([]);
 			expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith(
 				prompt,
 				expect.objectContaining({
@@ -709,6 +718,16 @@ describe('InstanceAiEmptyView', () => {
 					},
 				}),
 			);
+			admission.resolve(true);
+			await flushPromises();
+			expect(eventPayloads(acceptedEvent)).toEqual([
+				{
+					...treatment,
+					onboarding_action: 'build',
+					submission_mode: 'auto',
+					prompt_change: 'unchanged',
+				},
+			]);
 			expect(replaceMock).toHaveBeenCalledWith({
 				name: INSTANCE_AI_THREAD_VIEW,
 				params: { threadId: 'thread-placeholder' },
@@ -719,11 +738,33 @@ describe('InstanceAiEmptyView', () => {
 			const reopened = renderDraft();
 			await flushPromises();
 			expect(reopened.getByRole('textbox')).toHaveValue('');
+			expect(eventPayloads(loadedEvent)).toHaveLength(1);
+			expect(eventPayloads(acceptedEvent)).toHaveLength(1);
 			expect(thread.sendMessage).toHaveBeenCalledOnce();
 			expect(store.syncThread).toHaveBeenCalledOnce();
 			expect(replaceMock).toHaveBeenLastCalledWith(expect.objectContaining({ hash: '' }));
 			expect(showMessageMock).toHaveBeenCalledWith(
 				expect.objectContaining({ title: 'This build link has already been opened' }),
+			);
+		});
+
+		it('still submits the build and opens its thread when onboarding telemetry throws', async () => {
+			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+			await telemetryTrack.withImplementation(
+				(event) => {
+					if (event === loadedEvent || event === acceptedEvent)
+						throw new Error('Transport unavailable');
+				},
+				async () => {
+					renderDraft();
+					await flushPromises();
+					expect(eventPayloads(loadedEvent)).toHaveLength(1);
+					expect(eventPayloads(acceptedEvent)).toHaveLength(1);
+					expect(thread.sendMessage).toHaveBeenCalledOnce();
+					expect(replaceMock).toHaveBeenCalledWith(
+						expect.objectContaining({ name: INSTANCE_AI_THREAD_VIEW }),
+					);
+				},
 			);
 		});
 
@@ -790,20 +831,25 @@ describe('InstanceAiEmptyView', () => {
 			},
 		);
 
-		it('stays on the new page when a build is accepted after the owner has left', async () => {
-			const admission = createDeferredPromise<boolean>();
-			vi.mocked(thread.sendMessage).mockReturnValueOnce(admission.promise);
-			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
-			const view = renderDraft();
-			await flushPromises();
-			expect(thread.sendMessage).toHaveBeenCalledOnce();
+		it.each(['page', 'owner'])(
+			'keeps the destination and attributes a late acceptance to the original owner only (%s changed)',
+			async (changed) => {
+				const admission = createDeferredPromise<boolean>();
+				vi.mocked(thread.sendMessage).mockReturnValueOnce(admission.promise);
+				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+				const view = renderDraft();
+				await flushPromises();
+				expect(thread.sendMessage).toHaveBeenCalledOnce();
 
-			view.unmount();
-			admission.resolve(true);
-			await flushPromises();
-			expect(replaceMock).not.toHaveBeenCalled();
-			expect(showMessageMock).not.toHaveBeenCalled();
-		});
+				view.unmount();
+				if (changed === 'owner') mockedStore(useUsersStore).currentUserId = 'next-owner';
+				admission.resolve(true);
+				await flushPromises();
+				expect(eventPayloads(acceptedEvent)).toHaveLength(changed === 'owner' ? 0 : 1);
+				expect(replaceMock).not.toHaveBeenCalled();
+				expect(showMessageMock).not.toHaveBeenCalled();
+			},
+		);
 
 		it('restores the build for manual retry after a refused send and confirmed thread deletion', async () => {
 			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
@@ -814,6 +860,17 @@ describe('InstanceAiEmptyView', () => {
 			expect(store.deleteThread).toHaveBeenCalledWith('thread-placeholder', { silent: true });
 			expect(view.getByRole('textbox')).toHaveValue(prompt);
 			expect(replaceMock).not.toHaveBeenCalled();
+			expect(eventPayloads(acceptedEvent)).toEqual([]);
+			await fireEvent.click(view.getByTestId('instance-ai-send-button'));
+			await flushPromises();
+			expect(eventPayloads(acceptedEvent)).toEqual([
+				{
+					...treatment,
+					onboarding_action: 'build',
+					submission_mode: 'manual',
+					prompt_change: 'unchanged',
+				},
+			]);
 		});
 
 		it.each(['send threw', 'thread deletion failed'])(
@@ -868,6 +925,8 @@ describe('InstanceAiEmptyView', () => {
 				await flushPromises();
 				const input = view.getByRole('textbox');
 				expect(input).toHaveValue(prompt);
+				expect(eventPayloads(loadedEvent)).toEqual([{ ...treatment, onboarding_action: 'edit' }]);
+				expect(eventPayloads(acceptedEvent)).toEqual([]);
 				expect(mockedStore(useProjectsStore).getPersonalProject).not.toHaveBeenCalled();
 				expect(store.syncThread).not.toHaveBeenCalled();
 				expect(thread.sendMessage).not.toHaveBeenCalled();
@@ -886,6 +945,48 @@ describe('InstanceAiEmptyView', () => {
 						},
 					}),
 				);
+				expect(eventPayloads(acceptedEvent)).toEqual([
+					{
+						...treatment,
+						onboarding_action: 'edit',
+						submission_mode: 'manual',
+						prompt_change: edited ? 'edited' : 'unchanged',
+					},
+				]);
+			},
+		);
+
+		it.each(['clear then type', 'select all then paste'])(
+			'attributes the replacement prompt after %s',
+			async (method) => {
+				const view = renderDraft();
+				await flushPromises();
+				const input = view.getByRole('textbox') as HTMLTextAreaElement;
+				const replacement = 'Notify me when a support ticket opens.';
+				if (method === 'clear then type') {
+					await fireEvent.update(input, '');
+				} else {
+					input.select();
+					await fireEvent(
+						input,
+						new InputEvent('beforeinput', {
+							bubbles: true,
+							inputType: 'insertFromPaste',
+							data: replacement,
+						}),
+					);
+				}
+				await fireEvent.update(input, replacement);
+				await fireEvent.click(view.getByTestId('instance-ai-send-button'));
+				await flushPromises();
+				expect(eventPayloads(acceptedEvent)).toEqual([
+					{
+						...treatment,
+						onboarding_action: 'edit',
+						submission_mode: 'manual',
+						prompt_change: 'replaced',
+					},
+				]);
 			},
 		);
 
@@ -935,6 +1036,45 @@ describe('InstanceAiEmptyView', () => {
 				router.back();
 				await flushPromises();
 				expect(router.currentRoute.value.fullPath).toBe('/home/workflows');
+			});
+
+			it('recognizes a full paste in the rich composer before the thread accepts it', async () => {
+				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce({
+					...draftClaim,
+					prompt: prompt + '\nUse the sales spreadsheet.',
+				});
+				const view = renderDraft();
+				const paragraph = await view.findByText(prompt);
+				const editor = paragraph.closest<HTMLElement>('[contenteditable="true"]');
+				if (!editor) throw new Error('Missing rich composer');
+				editor.focus();
+				const selection = document.getSelection();
+				const range = document.createRange();
+				range.selectNodeContents(editor);
+				selection?.removeAllRanges();
+				selection?.addRange(range);
+				await fireEvent(document, new Event('selectionchange'));
+				const replacement = 'Send a weekly summary to Slack.';
+				await fireEvent.paste(editor, {
+					clipboardData: { files: [], items: [], getData: () => replacement },
+				});
+				expect(editor).toHaveTextContent(replacement);
+				await fireEvent.click(view.getByTestId('instance-ai-send-button'));
+				await flushPromises();
+				const pending = consumePendingAssistantAgentMessage('thread-placeholder');
+				expect(pending?.text).toBe(replacement);
+				expect(eventPayloads(acceptedEvent)).toEqual([]);
+				const onboarding = pending?.onboardingPrompt;
+				if (!pending || !onboarding) throw new Error('Missing onboarding prompt');
+				onboarding.tracking.onAccepted(pending.text, onboarding.mode)();
+				expect(eventPayloads(acceptedEvent)).toEqual([
+					{
+						...treatment,
+						onboarding_action: 'edit',
+						submission_mode: 'manual',
+						prompt_change: 'replaced',
+					},
+				]);
 			});
 
 			it('hands the build to the Assistant agent once without a click', async () => {
@@ -1088,6 +1228,7 @@ describe('InstanceAiEmptyView', () => {
 				claim.resolve(result);
 				await flushPromises();
 				expect(input).toHaveValue('My own draft');
+				expect(eventPayloads(loadedEvent)).toEqual([]);
 				expect(thread.sendMessage).not.toHaveBeenCalled();
 			},
 		);

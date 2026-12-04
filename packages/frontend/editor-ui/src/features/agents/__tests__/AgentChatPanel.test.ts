@@ -29,7 +29,7 @@ import {
 	buildAgentConfigFingerprint,
 	type AgentConfigFingerprint,
 } from '../composables/agentTelemetry.utils';
-import type { AgentJsonConfig } from '../types';
+import type { AgentChatSend, AgentJsonConfig } from '@/features/agents/types';
 import AgentChatPlan from '../components/AgentChatPlan.vue';
 import { planMessage, planView, planTask, planSnapshot } from './fixtures/agent-plan';
 import type { AgentsChatInteractionExtension } from '@/features/ai/shared/agentsChat/interactionRegistry';
@@ -472,7 +472,7 @@ describe('AgentChatPanel', () => {
 			agentConfig: AgentJsonConfig | null;
 			attachmentCapabilities: ProviderAttachmentCapabilities;
 			acceptedMimeTypes: string;
-			beforeSend: () => Promise<void> | void;
+			beforeSend: NonNullable<InstanceType<typeof AgentChatPanel>['$props']['beforeSend']>;
 			backgroundJobsActive: boolean;
 			increaseBudget: (payload: {
 				field: 'monthlyBudgetUsd' | 'sessionCostCapUsd';
@@ -4982,6 +4982,35 @@ describe('AgentChatPanel', () => {
 		});
 
 		describe('message-accepted', () => {
+			it('confirms only the admitted request when the user retries a queued message and leaves', async () => {
+				const queuedAcceptance = vi.fn();
+				const retryAcceptance = vi.fn();
+				const beforeSend = vi.fn((message: AgentChatSend) => {
+					message.onAccepted(message.fromQueuedMessage ? queuedAcceptance : retryAcceptance);
+				});
+				const response = Promise.withResolvers<'sent'>();
+				sendMessageMock.mockResolvedValueOnce('busy').mockReturnValueOnce(response.promise);
+				const wrapper = mountPanel({ beforeSend });
+
+				hostVm(wrapper).sendMessageFromOutside('hello');
+				await flushPromises();
+				composer(wrapper).vm.$emit('submit');
+				await flushPromises();
+				expect(beforeSend.mock.calls.map(([message]) => message.fromQueuedMessage)).toEqual([
+					true,
+					undefined,
+				]);
+				const accept = sendMessageMock.mock.lastCall?.[2];
+				wrapper.unmount();
+				accept?.();
+				accept?.();
+				response.resolve('sent');
+				await flushPromises();
+
+				expect(queuedAcceptance).not.toHaveBeenCalled();
+				expect(retryAcceptance).toHaveBeenCalledOnce();
+			});
+
 			it('emits the text and files once the server accepts a new message', async () => {
 				const file = new File(['img'], 'photo.png', { type: 'image/png' });
 				sendMessageMock.mockImplementationOnce(

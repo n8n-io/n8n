@@ -2,7 +2,16 @@
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 import ClaudeEntryPoint from '@/experiments/surfaceMcpToClaudeTrialUsers/McpDiscoveryEntry.vue';
 // EOF Experiment cleanup
-import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	nextTick,
+	onMounted,
+	onUnmounted,
+	ref,
+	shallowRef,
+	useTemplateRef,
+	watch,
+} from 'vue';
 import { storeToRefs } from 'pinia';
 import { useRoute, useRouter } from 'vue-router';
 import { useResizeObserver } from '@vueuse/core';
@@ -39,6 +48,12 @@ import { useCloudPlanStore } from '@n8n/stores/cloudPlan.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { ResponseError } from '@n8n/rest-api-client';
 import { claimOnboardingBuild } from './onboardingBuild';
+import {
+	createOnboardingPromptTracking,
+	useOnboardingPromptEdits,
+	type OnboardingPromptTracking,
+	type OnboardingPromptSubmission,
+} from './onboardingPromptTelemetry';
 import { getOnboardingBuildId } from './onboardingHandoff';
 import { useInstanceAiReady } from './composables/useInstanceAiAvailability';
 // EOF Experiment cleanup
@@ -676,6 +691,11 @@ const canAutoSubmit = computed(
 );
 let activeAutoBuild: { isCurrent: () => boolean; isSameOwner: () => boolean } | undefined;
 let hasSubmittedFromView = false;
+const onboardingTracking = shallowRef<OnboardingPromptTracking>();
+useOnboardingPromptEdits(
+	() => chatInputRef.value?.getEditorElement?.(),
+	() => onboardingTracking.value,
+);
 
 function showBuildHistoryNotice() {
 	toast.showMessage({
@@ -712,6 +732,7 @@ async function openOnboardingPrompt() {
 		isCurrent,
 		() => {
 			active = false;
+			onboardingTracking.value = undefined;
 			onboardingProactiveStarter.value = undefined;
 		},
 		{ once: true, flush: 'sync' },
@@ -737,6 +758,13 @@ async function openOnboardingPrompt() {
 		const input = chatInputRef.value;
 		if (!input || input.isDirty()) return;
 		input.setPrefill({ text: claim.prompt, prefillType: 'cloud_onboarding_build' });
+		onboardingTracking.value = createOnboardingPromptTracking(
+			claim.prompt,
+			claim.intent === 'build' ? 'build' : 'edit',
+			isSameOwner,
+			telemetry,
+		);
+		onboardingTracking.value.loaded();
 		if (claim.intent === 'build' && supportsAutoSubmit && canAutoSubmit.value) {
 			// The composer emits submit with the same checks and authorship as a Send click.
 			activeAutoBuild = { isCurrent, isSameOwner };
@@ -850,6 +878,9 @@ async function handleSubmit(
 	// Experiment cleanup (162_onboarding_builds_prompt): keep the ordinary send and draft
 	// restoration below. Remove the autoBuild checks when Cloud can no longer submit a prompt.
 	const autoBuild = activeAutoBuild;
+	const onboardingPrompt: OnboardingPromptSubmission | undefined = onboardingTracking.value
+		? { tracking: onboardingTracking.value, mode: autoBuild ? 'auto' : 'manual' }
+		: undefined;
 	// The composer becomes empty before navigation finishes. Ignore any outstanding Cloud claim.
 	hasSubmittedFromView = true;
 	// EOF Experiment cleanup
@@ -861,10 +892,15 @@ async function handleSubmit(
 			restoreDraft,
 			authorship,
 			mentionCounts,
+			onboardingPrompt,
 		);
 		return;
 	}
 
+	const onOnboardingPromptAccepted = onboardingPrompt?.tracking.onAccepted(
+		message,
+		onboardingPrompt.mode,
+	); // Experiment cleanup (162_onboarding_builds_prompt)
 	let threadId: string;
 	isStartingThread.value = true;
 	// The composer clears on submit, but this view stays up until the send is
@@ -954,6 +990,7 @@ async function handleSubmit(
 		return;
 	}
 
+	onOnboardingPromptAccepted?.(); // Experiment cleanup (162_onboarding_builds_prompt)
 	// Track message-with-nodes only after a successful send, so refused sends and
 	// retries don't inflate the node-count metric.
 	const nodeCount = countAttachedNodes(attachments);
@@ -1001,6 +1038,7 @@ async function startAssistantAgentThread(
 	restoreDraft: () => boolean,
 	authorship: InstanceAiMessageAuthorship,
 	mentionCounts: AssistantMentionCounts,
+	onboardingPrompt?: OnboardingPromptSubmission, // Experiment cleanup (162_onboarding_builds_prompt)
 ) {
 	const acceptString = ASSISTANT_AGENT_ACCEPTED_MIME_TYPES;
 	const fileAttachments: InstanceAiFileAttachment[] = [];
@@ -1032,6 +1070,7 @@ async function startAssistantAgentThread(
 		references: (attachments ?? []).filter((attachment) => attachment.type !== 'file'),
 		authorship,
 		mentionCounts,
+		...(onboardingPrompt ? { onboardingPrompt } : {}), // Experiment cleanup (162_onboarding_builds_prompt)
 	};
 	stashPendingAssistantAgentMessage(pendingMessage);
 	const subject = pendingAppSubject(projectId);
