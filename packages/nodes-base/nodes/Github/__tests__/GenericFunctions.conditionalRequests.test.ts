@@ -227,6 +227,41 @@ describe.each([
 		});
 	});
 
+	it('updates cached metadata in place on 304 without re-inserting the body', async () => {
+		const initialContext = createExecutionContext();
+		initialContext.helpers.requestWithAuthentication.mockResolvedValueOnce({
+			statusCode: 200,
+			headers: {
+				etag,
+				date: 'Tue, 01 Dec 2026 00:00:00 GMT',
+				'x-ratelimit-remaining': '4998',
+			},
+			body,
+		});
+		await githubApiRequest.call(initialContext, 'GET', endpoint, {}, query);
+
+		const setSpy = vi.spyOn(pullRequestCache, 'set');
+		const updateMetadataSpy = vi.spyOn(pullRequestCache, 'updateMetadata');
+
+		const revalidationContext = createExecutionContext();
+		revalidationContext.helpers.requestWithAuthentication.mockResolvedValueOnce({
+			statusCode: 304,
+			headers: {
+				etag,
+				date: 'Tue, 01 Dec 2026 00:01:00 GMT',
+				'x-ratelimit-remaining': '4999',
+			},
+			body: '',
+		});
+		const nextResult = await githubApiRequest.call(revalidationContext, 'GET', endpoint, {}, query);
+
+		expect(nextResult).toEqual(body);
+		expect(setSpy).not.toHaveBeenCalled();
+		expect(updateMetadataSpy).toHaveBeenCalledTimes(1);
+		setSpy.mockRestore();
+		updateMetadataSpy.mockRestore();
+	});
+
 	it('keeps reusable responses after many responses without ETags', async () => {
 		await githubApiRequest.call(createExecutionContext(), 'GET', endpoint, {}, query);
 

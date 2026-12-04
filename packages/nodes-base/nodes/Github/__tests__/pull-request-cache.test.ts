@@ -141,4 +141,89 @@ describe('PullRequestCache', () => {
 			'maxTotalBytes must be at least 1',
 		);
 	});
+
+	it('updates ETag and headers without copying the stored body and adjusts totalBytes', () => {
+		const cache = new PullRequestCache({
+			maxEntries: 10,
+			maxEntryBytes: 1024,
+			maxTotalBytes: 4096,
+		});
+		cache.set('a', makeEntry('payload', 'W/"v1"'));
+		const before = cache.get('a')!;
+		const bytesBefore = cache.totalBytes;
+		const nextHeaders: IDataObject = {
+			etag: 'W/"v2"',
+			link: '<https://api.github.com/repos/o/r/pulls?page=2>; rel="next"',
+		};
+
+		expect(cache.updateMetadata('a', before, 'W/"v2"', nextHeaders)).toBe(true);
+		nextHeaders.link = 'mutated';
+
+		const after = cache.get('a')!;
+		expect(after.body).toBe(before.body);
+		expect(after.etag).toBe('W/"v2"');
+		expect(after.headers).toEqual({
+			etag: 'W/"v2"',
+			link: '<https://api.github.com/repos/o/r/pulls?page=2>; rel="next"',
+		});
+		expect(cache.totalBytes).toBeGreaterThan(bytesBefore);
+	});
+
+	it('skips updateMetadata when the key is missing or replaced by a newer entry', () => {
+		const cache = new PullRequestCache({
+			maxEntries: 10,
+			maxEntryBytes: 1024,
+			maxTotalBytes: 4096,
+		});
+		cache.set('a', makeEntry('v1', 'W/"v1"'));
+		const staleEntry = cache.get('a')!;
+		cache.set('a', makeEntry('v2', 'W/"v2"'));
+
+		expect(cache.updateMetadata('missing', staleEntry, 'W/"v3"', { etag: 'W/"v3"' })).toBe(false);
+		expect(cache.updateMetadata('a', staleEntry, 'W/"v3"', { etag: 'W/"v3"' })).toBe(false);
+		expect(cache.get('a')?.etag).toBe('W/"v2"');
+		expect(cache.get('a')?.body).toEqual({ content: 'v2' });
+	});
+
+	it('deletes the entry when updated metadata pushes it above maxEntryBytes', () => {
+		const cache = new PullRequestCache({
+			maxEntries: 10,
+			maxEntryBytes: 200,
+			maxTotalBytes: 1000,
+		});
+		expect(cache.set('a', makeEntry('payload', 'W/"v1"'))).toBe(true);
+		const stored = cache.get('a')!;
+
+		expect(
+			cache.updateMetadata('a', stored, 'W/"v2"', {
+				etag: 'W/"v2"',
+				link: 'x'.repeat(200),
+			}),
+		).toBe(false);
+		expect(cache.get('a')).toBeUndefined();
+		expect(cache.size).toBe(0);
+		expect(cache.totalBytes).toBe(0);
+	});
+
+	it('evicts older entries when updated metadata pushes totalBytes above maxTotalBytes', () => {
+		const cache = new PullRequestCache({
+			maxEntries: 10,
+			maxEntryBytes: 400,
+			maxTotalBytes: 450,
+		});
+		expect(cache.set('older', makeEntry('o'.repeat(120)))).toBe(true);
+		expect(cache.set('newer', makeEntry('n'.repeat(120)))).toBe(true);
+		expect(cache.size).toBe(2);
+		const stored = cache.get('newer')!;
+
+		expect(
+			cache.updateMetadata('newer', stored, 'W/"v2"', {
+				etag: 'W/"v2"',
+				link: 'l'.repeat(150),
+			}),
+		).toBe(true);
+		expect(cache.totalBytes).toBeLessThanOrEqual(450);
+		expect(cache.get('older')).toBeUndefined();
+		expect(cache.get('newer')?.body).toBe(stored.body);
+	});
 });

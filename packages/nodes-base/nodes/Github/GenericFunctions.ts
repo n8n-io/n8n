@@ -107,12 +107,8 @@ export async function githubApiRequest(
 					etag: nextEtag,
 				};
 
-				if (Object.keys(liveHeaders).length > 0 && pullRequestCache.get(key) === cached) {
-					pullRequestCache.set(key, {
-						etag: nextEtag,
-						headers: mergedHeaders,
-						body: cached.body,
-					});
+				if (Object.keys(liveHeaders).length > 0) {
+					pullRequestCache.updateMetadata(key, cached, nextEtag, mergedHeaders);
 				}
 
 				if (!option.resolveWithFullResponse) {

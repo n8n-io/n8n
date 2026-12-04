@@ -15,6 +15,7 @@ export interface PullRequestCacheOptions {
 
 interface StoredPullRequestCacheEntry {
 	entry: PullRequestCacheEntry;
+	bodyBytes: number;
 	bytes: number;
 }
 
@@ -75,12 +76,15 @@ function estimateValueBytes(value: unknown, limit: number): number {
 	return bytes;
 }
 
-function estimateEntryBytes(key: string, entry: PullRequestCacheEntry, limit: number): number {
-	let bytes = Buffer.byteLength(key, 'utf8') + Buffer.byteLength(entry.etag, 'utf8');
+function estimateMetadataBytes(
+	key: string,
+	etag: string,
+	headers: IDataObject,
+	limit: number,
+): number {
+	let bytes = Buffer.byteLength(key, 'utf8') + Buffer.byteLength(etag, 'utf8');
 	if (bytes > limit) return bytes;
-	bytes += estimateValueBytes(entry.headers, limit - bytes);
-	if (bytes > limit) return bytes;
-	bytes += estimateValueBytes(entry.body, limit - bytes);
+	bytes += estimateValueBytes(headers, limit - bytes);
 	return bytes;
 }
 
@@ -119,9 +123,26 @@ export class PullRequestCache {
 		return stored.entry;
 	}
 
+	private evict(): void {
+		while (this.entries.size > this.maxEntries || this.storedBytes > this.maxTotalBytes) {
+			const oldest = this.entries.entries().next().value;
+			if (!oldest) break;
+			const [oldestKey, oldestValue] = oldest;
+			this.entries.delete(oldestKey);
+			this.storedBytes -= oldestValue.bytes;
+		}
+	}
+
 	set(key: string, entry: PullRequestCacheEntry): boolean {
 		const entryLimit = Math.min(this.maxEntryBytes, this.maxTotalBytes);
-		const bytes = estimateEntryBytes(key, entry, entryLimit);
+		const metaBytes = estimateMetadataBytes(key, entry.etag, entry.headers, entryLimit);
+		if (metaBytes > entryLimit) {
+			this.delete(key);
+			return false;
+		}
+
+		const bodyBytes = estimateValueBytes(entry.body, entryLimit - metaBytes);
+		const bytes = metaBytes + bodyBytes;
 		if (bytes > entryLimit) {
 			this.delete(key);
 			return false;
@@ -134,17 +155,45 @@ export class PullRequestCache {
 				headers: deepCopy(entry.headers),
 				body: deepCopy(entry.body),
 			},
+			bodyBytes,
 			bytes,
 		});
 		this.storedBytes += bytes;
+		this.evict();
 
-		while (this.entries.size > this.maxEntries || this.storedBytes > this.maxTotalBytes) {
-			const oldest = this.entries.entries().next().value;
-			if (!oldest) break;
-			const [oldestKey, oldestValue] = oldest;
-			this.entries.delete(oldestKey);
-			this.storedBytes -= oldestValue.bytes;
+		return true;
+	}
+
+	updateMetadata(
+		key: string,
+		expectedEntry: PullRequestCacheEntry,
+		etag: string,
+		headers: IDataObject,
+	): boolean {
+		const stored = this.entries.get(key);
+		if (stored === undefined || stored.entry !== expectedEntry) {
+			return false;
 		}
+
+		const entryLimit = Math.min(this.maxEntryBytes, this.maxTotalBytes);
+		const metaLimit = entryLimit - stored.bodyBytes;
+		const metaBytes = estimateMetadataBytes(key, etag, headers, metaLimit);
+		const nextBytes = metaBytes + stored.bodyBytes;
+		if (nextBytes > entryLimit) {
+			this.delete(key);
+			return false;
+		}
+
+		this.storedBytes += nextBytes - stored.bytes;
+		stored.bytes = nextBytes;
+		stored.entry = {
+			etag,
+			headers: deepCopy(headers),
+			body: stored.entry.body,
+		};
+		this.entries.delete(key);
+		this.entries.set(key, stored);
+		this.evict();
 
 		return true;
 	}

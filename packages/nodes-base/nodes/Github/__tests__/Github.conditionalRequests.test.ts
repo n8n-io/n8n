@@ -99,6 +99,7 @@ describe('GitHub conditional pull request reads', () => {
 	afterEach(() => {
 		const pending = nock.pendingMocks();
 		nock.cleanAll();
+		vi.unstubAllEnvs();
 		vi.restoreAllMocks();
 		expect(pending).toEqual([]);
 	});
@@ -234,6 +235,131 @@ describe('GitHub conditional pull request reads', () => {
 			expect(credentialWrites).not.toHaveBeenCalled();
 		},
 	);
+
+	function useGitHubOAuth2Authentication(
+		context: ReturnType<typeof createContext>,
+		workflowId = 'workflow-id',
+	) {
+		const credentials: ICredentialDataDecryptedObject = {
+			server,
+			grantType: 'authorizationCode',
+			clientId: 'oauth2-client-id',
+			clientSecret: 'oauth2-client-secret',
+			accessTokenUrl: 'https://github.com/login/oauth/access_token',
+			authentication: 'header',
+			oauthTokenData: {
+				access_token: 'oauth2-access-token',
+				refresh_token: 'oauth2-refresh-token',
+				token_type: 'Bearer',
+			},
+		};
+		const node = context.getNode();
+		node.credentials = { githubOAuth2Api: { id: 'oauth2-credential', name: 'GitHub OAuth2' } };
+		const getNodeParameter = context.getNodeParameter.getMockImplementation()!;
+		context.getNodeParameter.mockImplementation((name, index, fallback) =>
+			name === 'authentication' ? 'oAuth2' : getNodeParameter(name, index, fallback),
+		);
+		context.getCredentials.mockResolvedValue(credentials);
+		const additionalData = mockDeep<IWorkflowExecuteAdditionalData>();
+		additionalData.evalLlmMockHandler = undefined;
+		additionalData.evalEgressProxy = undefined;
+		additionalData.ssrfBridge = undefined;
+		additionalData.credentialsHelper.getParentTypes.mockImplementation((type) =>
+			type === 'githubOAuth2Api' ? ['oAuth2Api'] : [],
+		);
+		additionalData.credentialsHelper.runPreAuthentication.mockResolvedValue(undefined);
+		additionalData.credentialsHelper.getDecrypted.mockResolvedValue(credentials);
+		const helpers = getRequestHelperFunctions(
+			mock<Workflow>({ id: workflowId }),
+			node,
+			additionalData,
+		);
+		context.helpers.request.mockImplementation(helpers.request);
+		context.helpers.httpRequest.mockImplementation(helpers.httpRequest);
+		context.helpers.httpRequestWithAuthentication.mockImplementation(
+			helpers.httpRequestWithAuthentication,
+		);
+		context.helpers.requestWithAuthentication.mockImplementation(helpers.requestWithAuthentication);
+		return {
+			authenticate: additionalData.credentialsHelper.authenticate,
+			updateCredentialsOauthTokenData:
+				additionalData.credentialsHelper.updateCredentialsOauthTokenData,
+			runHook: additionalData.hooks!.runHook,
+		};
+	}
+
+	it.each([
+		{ resource: 'pullRequest', operation: 'get', path: `${endpoint}/42`, body: pullRequest },
+		{ resource: 'repository', operation: 'getPullRequests', path: endpoint, body: [pullRequest] },
+	])(
+		'revalidates cached $resource:$operation responses over OAuth2 without refreshing the token',
+		async ({ resource, operation, path, body }) => {
+			const context = createContext({ resource, operation });
+			const { authenticate, updateCredentialsOauthTokenData, runHook } =
+				useGitHubOAuth2Authentication(context);
+			nock(server)
+				.matchHeader('authorization', 'Bearer oauth2-access-token')
+				.get(path)
+				.query(true)
+				.reply(200, body, { ETag: etag });
+			const firstOutput = await new Github().execute.call(context);
+			expect(firstOutput[0].map((item) => item.json)).toEqual([pullRequest]);
+			expect(runHook).toHaveBeenCalledExactlyOnceWith('nodeFetchedData', [
+				'workflow-id',
+				context.getNode(),
+			]);
+
+			nock(server)
+				.matchHeader('authorization', 'Bearer oauth2-access-token')
+				.matchHeader('if-none-match', etag)
+				.get(path)
+				.query(true)
+				.reply(304);
+
+			expect(await new Github().execute.call(context)).toEqual(firstOutput);
+			expect(context.helpers.request).toHaveBeenCalledTimes(2);
+			expect(authenticate).not.toHaveBeenCalled();
+			expect(updateCredentialsOauthTokenData).not.toHaveBeenCalled();
+			expect(runHook).toHaveBeenCalledTimes(2);
+		},
+	);
+
+	it('refreshes an OAuth2 token after a 401 and revalidates the cached body', async () => {
+		for (const envVar of ['HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy']) {
+			vi.stubEnv(envVar, '');
+		}
+		const context = createContext();
+		const { updateCredentialsOauthTokenData } = useGitHubOAuth2Authentication(context);
+		nock(server)
+			.matchHeader('authorization', 'Bearer oauth2-access-token')
+			.get(`${endpoint}/42`)
+			.reply(200, pullRequest, { ETag: etag });
+		const firstOutput = await new Github().execute.call(context);
+
+		nock(server)
+			.matchHeader('authorization', 'Bearer oauth2-access-token')
+			.matchHeader('if-none-match', etag)
+			.get(`${endpoint}/42`)
+			.reply(401, { message: 'Bad credentials' });
+		nock('https://github.com')
+			.post('/login/oauth/access_token', {
+				grant_type: 'refresh_token',
+				refresh_token: 'oauth2-refresh-token',
+			})
+			.reply(200, {
+				access_token: 'refreshed-oauth2-token',
+				refresh_token: 'oauth2-refresh-token',
+				token_type: 'Bearer',
+			});
+		nock(server)
+			.matchHeader('authorization', 'Bearer refreshed-oauth2-token')
+			.matchHeader('if-none-match', etag)
+			.get(`${endpoint}/42`)
+			.reply(304);
+
+		expect(await new Github().execute.call(context)).toEqual(firstOutput);
+		expect(updateCredentialsOauthTokenData).toHaveBeenCalledTimes(1);
+	});
 
 	it('refreshes a GitHub App token after a 401 and revalidates the cached body', async () => {
 		vi.spyOn(jwt, 'sign').mockImplementation(() => 'test-app-jwt');
