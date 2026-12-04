@@ -334,7 +334,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			await openLinkDialog();
 
 			expect(await screen.findByRole('note')).toHaveTextContent(
-				'When the instance Promote environment holds this project, n8n removes it there with a commit to the base branch.',
+				'If the instance Promote environment contains this project, n8n removes the project from it with a commit to its base branch.',
 			);
 		});
 
@@ -432,6 +432,9 @@ describe('PromotionProjectEnvironmentsView', () => {
 			await userEvent.click(screen.getByTestId('promotion-project-link-cancel'));
 
 			expect(await within(ordersRow()).findByText('Orders')).toBeInTheDocument();
+			await waitFor(() =>
+				expect(screen.getByRole('button', { name: 'Add project environment' })).toHaveFocus(),
+			);
 		});
 
 		it.each([
@@ -450,7 +453,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 							teamProject('project-marketing', 'Marketing'),
 						],
 					}),
-				reason: 'No team project is left to link.',
+				reason: 'Every team project already has a Promote environment.',
 			},
 		])('disables the link when $case', async ({ setup, reason }) => {
 			setup();
@@ -460,6 +463,8 @@ describe('PromotionProjectEnvironmentsView', () => {
 			const confirm = screen.getByTestId('promotion-project-link-confirm');
 			await waitFor(() => expect(confirm).toHaveAccessibleDescription(reason));
 			expect(confirm).toHaveAttribute('aria-disabled', 'true');
+			await userEvent.click(confirm);
+			expect(api.linkProjectToPromotionEnvironment).not.toHaveBeenCalled();
 		});
 	});
 });

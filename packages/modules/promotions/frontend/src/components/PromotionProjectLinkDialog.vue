@@ -12,7 +12,7 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { searchProjects, type ProjectListItem } from '@n8n/rest-api-client';
+import { searchProjects, type ProjectSharingData } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { computed, nextTick, onMounted, ref, useId, useTemplateRef } from 'vue';
@@ -42,7 +42,7 @@ const rootStore = useRootStore();
 const field = useTemplateRef<{ focusOnInput: () => void }>('field');
 const blockedReasonId = useId();
 
-const projects = ref<ProjectListItem[]>([]);
+const projects = ref<ProjectSharingData[]>([]);
 const isLoadingProjects = ref(true);
 const loadFailed = ref(false);
 const projectId = ref<string>();
@@ -75,7 +75,8 @@ const fieldDescribedBy = computed(() => {
 });
 
 onMounted(async () => {
-	// shortcut: loads every team project at once, use the server search (search, take) when a large instance shows a slow dialog
+	// shortcut: the unpaged path loads every team project at once, without role, scopes or count;
+	// use the server search (search, take) when a large instance shows a slow dialog
 	try {
 		projects.value = (await searchProjects(rootStore.restApiContext, { type: 'team' })).data;
 	} catch {
@@ -167,7 +168,7 @@ async function submit() {
 							:model-value="projectId"
 							:items="items"
 							:loading="isLoadingProjects"
-							:disabled="isSubmitting"
+							:disabled="isSubmitting || loadFailed"
 							:placeholder="
 								i18n.baseText('settings.promotions.projectEnvironments.link.dialog.placeholder')
 							"

@@ -54,6 +54,7 @@ const loadError = ref(false);
 const removing = ref(false);
 const reloading = ref(false);
 const linking = ref<PromotionEnvironmentSummary>();
+let linkTrigger: Element | null = null;
 const search = ref('');
 const direction = ref<PromotionDirection>();
 
@@ -127,6 +128,20 @@ async function reloadEnvironments() {
 async function focusAddButton() {
 	await nextTick();
 	addButton.value?.$el?.focus();
+}
+
+function openLinkDialog(environment: PromotionEnvironmentSummary) {
+	linkTrigger = document.activeElement;
+	linking.value = environment;
+}
+
+// The dialog restores focus while the reload still disables the Link button, so focus it again.
+async function onOutdated() {
+	const trigger = linkTrigger;
+	await reloadEnvironments();
+	await nextTick();
+	if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+	else await focusAddButton();
 }
 
 async function onLinked(project: { name: string }) {
@@ -271,7 +286,7 @@ async function remove(environment: PromotionEnvironmentSummary) {
 			:busy="removing || reloading"
 			@edit="edit"
 			@remove="remove"
-			@link="linking = $event"
+			@link="openLinkDialog"
 		>
 			<template v-if="!isLoading && rows.length === 0" #empty>
 				<div
@@ -312,7 +327,7 @@ async function remove(environment: PromotionEnvironmentSummary) {
 			:linked-project-ids="promoteProjectIds"
 			@update:open="linking = undefined"
 			@linked="onLinked"
-			@outdated="reloadEnvironments"
+			@outdated="onOutdated"
 		/>
 	</N8nSettingsLayout>
 </template>
