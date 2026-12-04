@@ -80,6 +80,7 @@ describe('usePolicyAdminAccess', () => {
 
 	it('lets a user with both global scopes manage project policies', () => {
 		const { canManageProjectPolicies } = setup({
+			projectPoliciesEnabled: true,
 			globalScopes: ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'],
 		});
 
@@ -89,7 +90,10 @@ describe('usePolicyAdminAccess', () => {
 	it.each<Scope>(['nodeTypePolicy:manage', 'credentialTypePolicy:manage'])(
 		'does not let a user with only %s manage project policies',
 		(scope) => {
-			const { canManageProjectPolicies } = setup({ globalScopes: [scope] });
+			const { canManageProjectPolicies } = setup({
+				projectPoliciesEnabled: true,
+				globalScopes: [scope],
+			});
 
 			expect(canManageProjectPolicies.value).toBe(false);
 		},
@@ -111,15 +115,6 @@ describe('usePolicyAdminAccess', () => {
 
 	describe('project policies', () => {
 		const bothScopes: Scope[] = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'];
-
-		it('lets an admin manage project policies when the instance turns them on', () => {
-			const { canManageProjectPolicies } = setup({
-				projectPoliciesEnabled: true,
-				globalScopes: bothScopes,
-			});
-
-			expect(canManageProjectPolicies.value).toBe(true);
-		});
 
 		it('hides project policies when the instance turns them off', () => {
 			const { canManageProjectPolicies } = setup({

@@ -108,6 +108,9 @@ const setup = (scopes: Scope[] = BOTH_SCOPES, query: Record<string, string> = {}
 	route.query = query;
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	useSettingsStore().moduleSettings = {
+		'type-availability-policies': { projectPoliciesEnabled: true },
+	};
 	useRBACStore().setGlobalScopes(scopes);
 	return renderView({ pinia });
 };
@@ -124,6 +127,9 @@ const setupAfterEarlierVisit = async (query: Record<string, string>) => {
 	route.query = query;
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	useSettingsStore().moduleSettings = {
+		'type-availability-policies': { projectPoliciesEnabled: true },
+	};
 	useRBACStore().setGlobalScopes(BOTH_SCOPES);
 	fetchInstanceAccess.mockResolvedValueOnce(credentialAccess(['bitlyApi']));
 	await useInstancePolicyStore().load(['credential']);

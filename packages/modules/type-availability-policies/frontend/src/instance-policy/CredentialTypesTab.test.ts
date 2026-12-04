@@ -63,9 +63,13 @@ const BOTH_SCOPES: Scope[] = ['nodeTypePolicy:manage', 'credentialTypePolicy:man
 const setup = async (
 	arrangeAccessReads?: () => void,
 	scopes: Scope[] = ['credentialTypePolicy:manage'],
+	{ projectPoliciesEnabled = true } = {},
 ) => {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	useSettingsStore().moduleSettings = {
+		'type-availability-policies': { projectPoliciesEnabled },
+	};
 	useRBACStore().setGlobalScopes(scopes);
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	arrangeAccessReads?.();
@@ -120,6 +124,17 @@ describe('CredentialTypesTab', () => {
 
 		it('has no Projects column and reads no project lists without both scopes', async () => {
 			const { findByText, queryByRole, queryByTestId } = await setup();
+
+			await findByText('Bitly API');
+			expect(queryByRole('columnheader', { name: 'Projects' })).not.toBeInTheDocument();
+			expect(queryByTestId('instance-policy-projects-bitlyApi')).not.toBeInTheDocument();
+			expect(mocks.fetchTypeProjectPolicies).not.toHaveBeenCalled();
+		});
+
+		it('has no Projects column and reads no project lists when project policies are off', async () => {
+			const { findByText, queryByRole, queryByTestId } = await setup(undefined, BOTH_SCOPES, {
+				projectPoliciesEnabled: false,
+			});
 
 			await findByText('Bitly API');
 			expect(queryByRole('columnheader', { name: 'Projects' })).not.toBeInTheDocument();
