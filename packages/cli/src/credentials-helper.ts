@@ -395,41 +395,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 	 * Returns all the properties of the credentials with the given name
 	 */
 	getCredentialsProperties(type: string): INodeProperties[] {
-		const credentialTypeData = this.credentialTypes.getByName(type);
-
-		if (credentialTypeData === undefined) {
-			throw new UnexpectedError('Unknown credential type', { tags: { credentialType: type } });
-		}
-
-		if (credentialTypeData.extends === undefined) {
-			// Manually add the special OAuth parameter which stores
-			// data like access- and refresh-token
-			if (['oAuth1Api', 'oAuth2Api'].includes(type)) {
-				return [
-					...credentialTypeData.properties,
-					{
-						displayName: 'oauthTokenData',
-						name: 'oauthTokenData',
-						type: 'json',
-						required: false,
-						default: {},
-					},
-				];
-			}
-
-			return credentialTypeData.properties;
-		}
-
-		const combineProperties = [] as INodeProperties[];
-		for (const credentialsTypeName of credentialTypeData.extends) {
-			const mergeCredentialProperties = this.getCredentialsProperties(credentialsTypeName);
-			NodeHelpers.mergeNodeProperties(combineProperties, mergeCredentialProperties);
-		}
-
-		// The properties defined on the parent credentials take precedence
-		NodeHelpers.mergeNodeProperties(combineProperties, credentialTypeData.properties);
-
-		return combineProperties;
+		return this.credentialTypes.getProperties(type);
 	}
 
 	private resolveCredentialExpressions(
@@ -905,6 +871,47 @@ export class CredentialsHelper extends ICredentialsHelper {
 		};
 
 		await this.credentialsRepository.update(findQuery, newCredentialsData);
+	}
+
+	/**
+	 * Removes the caller's stored token of a per-user credential after the provider
+	 * rejected its refresh token. The pre-run check then reports the credential as
+	 * missing, and the next webhook call answers with a connect link.
+	 * Shared credentials keep their token: the owner reconnects them in the editor.
+	 */
+	async discardRejectedOauthTokenData(
+		nodeCredentials: INodeCredentialsDetails,
+		type: string,
+		rejectedRefreshToken: string,
+		additionalData: IWorkflowExecuteAdditionalData,
+	): Promise<void> {
+		const credentialsEntity = await this.getCredentialsEntity(nodeCredentials, type);
+
+		const resolverId =
+			credentialsEntity.resolverId ??
+			this.dynamicCredentialsProxy.getEffectiveResolverId(additionalData.workflowSettings);
+
+		if (
+			!credentialsEntity.isResolvable ||
+			!resolverId ||
+			!additionalData.executionContext?.credentials
+		) {
+			return;
+		}
+
+		await this.dynamicCredentialsProxy.discardRejectedOAuthTokenDataIfNeeded(
+			{
+				id: credentialsEntity.id,
+				name: credentialsEntity.name,
+				type: credentialsEntity.type,
+				isResolvable: credentialsEntity.isResolvable,
+				resolverId,
+			},
+			rejectedRefreshToken,
+			additionalData.executionContext,
+			additionalData.workflowSettings,
+			additionalData.executionId,
+		);
 	}
 
 	/**

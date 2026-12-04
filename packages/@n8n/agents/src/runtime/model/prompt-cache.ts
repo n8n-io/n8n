@@ -311,3 +311,45 @@ export function applyRuntimeCacheBreakpoints(params: {
 
 	return { messages: nextMessages, aiTools: nextTools };
 }
+
+/**
+ * Moves a call-level Anthropic `cacheControl` onto the last user or tool message.
+ * The call-level form is a request-level field that caches up to the last block.
+ * A marker on that block does the same, and some gateways forward block-level
+ * markers only.
+ */
+export function moveCallCacheControlToLastMessage(params: {
+	system: SystemModelMessage | SystemModelMessage[];
+	messages: ModelMessage[];
+	aiTools: ToolSet;
+	providerOptions: ProviderOptions | undefined;
+	modelId: string;
+}): { messages: ModelMessage[]; providerOptions: ProviderOptions | undefined } {
+	const { system, messages, aiTools, providerOptions, modelId } = params;
+	const { cacheControl, ...callOptions } = providerOptions?.anthropic ?? {};
+	const lastMessage = messages.at(-1);
+	if (
+		!isAnthropicMessagesProvider(modelId) ||
+		!isRecord(cacheControl) ||
+		(lastMessage?.role !== 'user' && lastMessage?.role !== 'tool')
+	) {
+		return { messages, providerOptions };
+	}
+
+	// The request-level field is one more breakpoint, so drop it even when no marker is added.
+	const nextProviderOptions = { ...providerOptions, anthropic: callOptions };
+	if (
+		lastContentPartHasAnthropicCacheControl(lastMessage) ||
+		countAnthropicBreakpoints(system, aiTools, messages) >= MAX_ANTHROPIC_CACHE_BREAKPOINTS
+	) {
+		return { messages, providerOptions: nextProviderOptions };
+	}
+
+	const marked = {
+		...lastMessage,
+		providerOptions: mergeProviderOptions(lastMessage.providerOptions, {
+			anthropic: { cacheControl },
+		}),
+	};
+	return { messages: [...messages.slice(0, -1), marked], providerOptions: nextProviderOptions };
+}

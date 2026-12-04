@@ -42,6 +42,20 @@ export const blockedReasonSchema = z.enum([
 	'not_simulatable',
 ]);
 
+/**
+ * What a served tool call did, as the simulation backend reports it. A closed list: it never
+ * carries request or reply data. The names hold for any backend.
+ */
+export const toolCallEvidenceSchema = z.enum([
+	// Read from the real service. Nothing was written to it.
+	'real_read',
+	// Read from the simulated world.
+	'world_read',
+	// Wrote to the simulated world only.
+	'world_write',
+]);
+export type ToolCallEvidence = z.infer<typeof toolCallEvidenceSchema>;
+
 /** The reasons that fit each route, so a payload cannot claim a blocked call was served. */
 const REASONS_BY_ROUTE: Record<ToolCallRoute, readonly ToolCallReason[]> = {
 	simulated: ['served_from_world'],
@@ -55,10 +69,29 @@ export const toolCallSimulationSchema = z
 		reason: toolCallReasonSchema,
 		/** Short detail that is safe to show to the user. */
 		detail: z.string().optional(),
+		/** Each value at most once, in the order of the enum. Absent when the backend reports none. */
+		evidence: z
+			.array(toolCallEvidenceSchema)
+			.min(1)
+			.refine(
+				(items) =>
+					items.every(
+						(item, index) =>
+							index === 0 ||
+							toolCallEvidenceSchema.options.indexOf(items[index - 1]) <
+								toolCallEvidenceSchema.options.indexOf(item),
+					),
+				{ message: 'Evidence holds each value at most once, in the order of the enum' },
+			)
+			.optional(),
 	})
 	.refine(({ route, reason }) => REASONS_BY_ROUTE[route].includes(reason), {
 		message: 'The reason does not fit the route',
 		path: ['reason'],
+	})
+	.refine(({ route, evidence }) => route !== 'blocked' || evidence === undefined, {
+		message: 'A blocked call has no evidence',
+		path: ['evidence'],
 	});
 export type ToolCallSimulation = z.infer<typeof toolCallSimulationSchema>;
 
@@ -96,3 +129,37 @@ export type ToolTestability = ToolTestCapability['testability'];
 export interface AgentTestRunToolsResponse {
 	tools: ToolTestCapability[];
 }
+
+export interface AgentTestRunResetResponse {
+	reset: boolean;
+}
+
+/** The most held write actions a test chat keeps, and so the most one commit can replay. */
+export const AGENT_TEST_RUN_MAX_HELD_ACTIONS = 500;
+
+/** Request body to replay held write actions from a test run against real services. */
+export const agentTestRunCommitRequestSchema = z.object({
+	testChatId: z.string().min(1),
+	executionId: z.string().min(1).optional(),
+	/** Non-empty list of held tool call IDs to replay in order. */
+	actionIds: z.array(z.string().min(1)).min(1).max(AGENT_TEST_RUN_MAX_HELD_ACTIONS),
+});
+export type AgentTestRunCommitRequest = z.infer<typeof agentTestRunCommitRequestSchema>;
+
+/** Outcome of one held action replay. */
+export const agentTestRunCommitActionStatusSchema = z.enum(['done', 'failed', 'already_committed']);
+export type AgentTestRunCommitActionStatus = z.infer<typeof agentTestRunCommitActionStatusSchema>;
+
+export const agentTestRunCommitActionResultSchema = z.object({
+	actionId: z.string(),
+	toolName: z.string(),
+	status: agentTestRunCommitActionStatusSchema,
+	error: z.string().optional(),
+});
+export type AgentTestRunCommitActionResult = z.infer<typeof agentTestRunCommitActionResultSchema>;
+
+export const agentTestRunCommitResponseSchema = z.object({
+	committedAt: z.string(),
+	results: z.array(agentTestRunCommitActionResultSchema),
+});
+export type AgentTestRunCommitResponse = z.infer<typeof agentTestRunCommitResponseSchema>;

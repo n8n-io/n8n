@@ -12,7 +12,7 @@ import {
 	TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE,
 	buildWorkflowActionSessionGrantKey,
 } from '@n8n/api-types';
-import type { InstanceAiApprovalDetails } from '@n8n/api-types';
+import type { InstanceAiApprovalDetails, WorkflowReviewBlockedDetails } from '@n8n/api-types';
 import { Tool } from '@n8n/agents';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
@@ -34,10 +34,6 @@ import {
 } from './credentials.tool';
 import { formatTimestamp } from '../utils/format-timestamp';
 import { formatClaimDisclosure } from '../workflow-loop/render-claim';
-import {
-	describeSavedPublishState,
-	type SavedWorkflowState,
-} from './workflows/saved-workflow-state';
 import { filterSatisfiedSetupCredentialTypes } from './workflows/setup-credential-selections';
 import { isSetupPanelEnabled, requestsCredentialReplacement } from './workflows/setup-items';
 import {
@@ -67,6 +63,8 @@ import {
 	applyCredentialHints,
 	applyNodeChanges,
 	buildCompletedReport,
+	findParametersWithSecrets,
+	SECRET_PARAMETERS_GUIDANCE,
 } from './workflows/setup-workflow.service';
 import {
 	exceedsFullPayloadLimit,
@@ -530,7 +528,7 @@ async function reportWorkflowChange<T>(
 	result: T,
 ): Promise<T> {
 	if (isRecord(result) && result.success === true) {
-		await context.onArtifactChanged?.({ type: 'workflow', id: workflowId });
+		await context.onArtifactChanged?.({ type: 'workflow', id: workflowId, change: 'modified' });
 	}
 	return result;
 }
@@ -977,30 +975,8 @@ async function handleUnarchive(
 	return { success: true };
 }
 
-type SetupState = { currentRequestId: string | null; preTestSnapshot: WorkflowJSON | null };
+type SetupState = { currentRequestId: string | null };
 type SetupResumeData = NonNullable<WorkflowToolContext['resumeData']>;
-
-/** Run a single trigger node and map the execution status to a setup trigger-test result. */
-async function runTriggerTest(
-	context: InstanceAiContext,
-	workflowId: string,
-	triggerNodeName: string,
-): Promise<{ status: 'success' | 'error' | 'listening'; error?: string }> {
-	try {
-		const result = await context.executionService.run(workflowId, undefined, {
-			timeout: 30_000,
-			triggerNodeName,
-		});
-		if (result.status === 'success') return { status: 'success' };
-		if (result.status === 'waiting') return { status: 'listening' };
-		return { status: 'error', error: result.error ?? 'Trigger test failed' };
-	} catch (error) {
-		return {
-			status: 'error',
-			error: error instanceof Error ? error.message : 'Trigger test failed',
-		};
-	}
-}
 
 /** Collect nodes whose applied credential failed its test, so they move from completed to failed. */
 function collectCredentialTestFailures(
@@ -1026,7 +1002,7 @@ function collectCredentialTestFailures(
 
 /**
  * Carry the "user asked for a fresh credential" types into every setup analysis
- * of this call, so no re-analysis (trigger test, apply) quietly reinstates the
+ * of this call, so no re-analysis (apply) quietly reinstates the
  * auto-applied credential the first analysis withheld.
  *
  * Types the user has just applied a credential for are dropped: that ask is
@@ -1144,97 +1120,6 @@ async function suspendForCredentialDestination(
 	});
 }
 
-/** Setup state 3: persist setup, run the trigger, and re-suspend with the refreshed requests. */
-async function handleSetupTestTrigger(
-	context: InstanceAiContext,
-	input: Extract<Input, { action: 'setup' }>,
-	ctx: WorkflowToolContext,
-	state: SetupState,
-	resumeData: SetupResumeData,
-	testTriggerNode: string,
-) {
-	state.preTestSnapshot ??= await context.workflowService.getAsWorkflowJSON(input.workflowId);
-
-	const preTestApply = await applyNodeChanges(
-		context,
-		input.workflowId,
-		resumeData.credentials,
-		resumeData.nodeParameters,
-	);
-	const applyFailures = preTestApply.failed;
-
-	if (applyFailures.length > 0) {
-		return {
-			success: false,
-			error: `Failed to apply setup before trigger test: ${applyFailures.map((f) => `${f.nodeName}: ${f.error}`).join('; ')}`,
-			publishState: preTestApply.publishState,
-			publishStateNote: preTestApply.publishStateNote,
-			failedNodes: applyFailures,
-		};
-	}
-
-	const triggerTestResult = await runTriggerTest(context, input.workflowId, testTriggerNode);
-
-	const refreshedRequests = await analyzeWorkflow(
-		context,
-		input.workflowId,
-		{ [testTriggerNode]: triggerTestResult },
-		{
-			...preferNewCredentialOptions(input, resumeData.credentials),
-			appliedCredentialIds: appliedCredentialIdList(resumeData.credentials, preTestApply.applied),
-		},
-	);
-	// Re-derived from scratch, so it has to be scoped and partitioned again: this is the second
-	// path that builds the panel, and without it a trigger test mid-session puts back the cards
-	// state 1 left out. The destination check below still sees every node.
-	const { pending: refreshedPending } = partitionSkippedSetupRequests(
-		await filterToSetupScope(context, input, refreshedRequests),
-		input.workflowId,
-		getSkippedSetupSubjects(context),
-	);
-	applyCredentialHints(refreshedPending, input.credentialHints);
-	const destinationInspection = inspectCredentialDestinations(
-		input.workflowId,
-		refreshedPending,
-		refreshedRequests,
-	);
-	if (destinationInspection.problems.length > 0) {
-		return {
-			error: 'invalid_credential_hints',
-			message: INVALID_SETUP_HINT_MESSAGE,
-			problems: destinationInspection.problems,
-			publishState: preTestApply.publishState,
-			publishStateNote: preTestApply.publishStateNote,
-		};
-	}
-
-	const destination = findUnapprovedCredentialDestination(
-		context,
-		destinationInspection.destinations,
-	);
-	if (destination) {
-		return await suspendForCredentialDestination(ctx, state, input.workflowId, destination);
-	}
-
-	// Generate a new requestId so the frontend doesn't filter it
-	// as already-resolved from the previous suspend cycle
-	state.currentRequestId = nanoid();
-
-	// The thread-bound project is authoritative for credential scoping; without
-	// it the frontend falls back to the user's personal project and offers
-	// credentials from outside the conversation's project.
-	const projectId = context.projectId ?? input.projectId;
-
-	return await ctx.suspend({
-		requestId: state.currentRequestId,
-		message: 'Configure credentials for your workflow',
-		severity: 'info' as const,
-		setupRequests: refreshedPending,
-		workflowId: input.workflowId,
-		...(projectId ? { projectId } : {}),
-	});
-}
-
 /**
  * Fold the panel's skip decisions into the thread's skip memory and return the requests
  * that are now suppressed. Anything just configured wins over a skip of the same subject:
@@ -1270,16 +1155,13 @@ async function reconcileSetupSkips(
 	);
 }
 
-/** Setup state 4: apply credentials and parameters atomically and report the outcome. */
+/** Setup state 3: apply credentials and parameters atomically and report the outcome. */
 async function handleSetupApply(
 	context: InstanceAiContext,
 	input: Extract<Input, { action: 'setup' }>,
-	state: SetupState,
 	resumeData: SetupResumeData,
 ) {
 	try {
-		state.preTestSnapshot = null;
-
 		const applyResult = await applyNodeChanges(
 			context,
 			input.workflowId,
@@ -1369,6 +1251,16 @@ async function handleSetupApply(
 					}
 				: {};
 
+		// Saved as typed so the user is not blocked; the agent moves the secret into a credential.
+		const parametersWithSecrets = findParametersWithSecrets(
+			resumeData.nodeParameters,
+			applyResult.applied,
+		);
+		const secretParametersReport =
+			parametersWithSecrets.length > 0
+				? { parametersWithSecrets, parametersWithSecretsGuidance: SECRET_PARAMETERS_GUIDANCE }
+				: {};
+
 		if (pendingRequests.length > 0) {
 			// Carry the parameter issues, not just the node name: a value the connected
 			// credential can't reach (e.g. a model outside the free-credits allowlist) is
@@ -1390,6 +1282,7 @@ async function handleSetupApply(
 				completedNodes: validCompletedNodes,
 				nodesStillNeedingSetup,
 				...skippedByUserReport,
+				...secretParametersReport,
 				failedNodes: mergedFailedNodes,
 				updatedNodes,
 				updatedConnections,
@@ -1402,6 +1295,7 @@ async function handleSetupApply(
 			publishStateNote: applyResult.publishStateNote,
 			completedNodes: validCompletedNodes,
 			...skippedByUserReport,
+			...secretParametersReport,
 			failedNodes: mergedFailedNodes,
 			updatedNodes,
 			updatedConnections,
@@ -1446,8 +1340,8 @@ async function resolveSetupScopeNodeNames(
 
 /**
  * Narrow requests to the build-bound setup scope. Every path that builds or reports the setup
- * card goes through here, so a node the card left out cannot come back through a trigger test,
- * the apply report, or a skip the user never made.
+ * card goes through here, so a node the card left out cannot come back through the apply
+ * report or a skip the user never made.
  */
 async function filterToSetupScope(
 	context: InstanceAiContext,
@@ -1612,10 +1506,11 @@ async function handleSetup(
 	const destinationDecision = resumeData?.credentialDestination;
 
 	if (destinationDecision && !resumeData.approved) {
+		// Auto mode never answers this card. Say so, or the model blames Auto mode for the denial.
 		return {
 			success: false,
 			denied: true,
-			reason: `User did not approve credential use with ${destinationDecision.origin}.`,
+			reason: `The user chose not to use this credential with ${destinationDecision.origin}. The user answered this card. "Approve for me" (Auto mode) never answers it.`,
 		};
 	}
 
@@ -1834,18 +1729,8 @@ async function handleSetup(
 		});
 	}
 
-	// State 2: User declined — revert any trigger-test changes
+	// State 2: User declined
 	if (!resumeData.approved) {
-		let savedState: SavedWorkflowState = {};
-		if (state.preTestSnapshot) {
-			const saved = await context.workflowService.updateFromWorkflowJSON(
-				input.workflowId,
-				state.preTestSnapshot,
-			);
-			await refreshWorkflowSourceFileBindingFromSave(context, input.workflowId, saved);
-			savedState = describeSavedPublishState(saved);
-			state.preTestSnapshot = null;
-		}
 		// Re-analyze rather than remembering what was suspended: the closure state doesn't
 		// survive a resume in another process, and a skip that silently fails to persist is
 		// the whole bug. Everything in scope still needing setup is what the user just
@@ -1857,7 +1742,6 @@ async function handleSetup(
 		return {
 			success: true,
 			deferred: true,
-			...savedState,
 			reason: 'User skipped workflow setup for now.',
 			...(dismissed.length > 0
 				? {
@@ -1868,20 +1752,8 @@ async function handleSetup(
 		};
 	}
 
-	// State 3: Test trigger — persist changes, run, re-suspend with result
-	if (resumeData.action === 'test-trigger' && resumeData.testTriggerNode) {
-		return await handleSetupTestTrigger(
-			context,
-			input,
-			ctx,
-			state,
-			resumeData,
-			resumeData.testTriggerNode,
-		);
-	}
-
-	// State 4: Apply — save credentials and parameters atomically
-	return await handleSetupApply(context, input, state, resumeData);
+	// State 3: Apply — save credentials and parameters atomically
+	return await handleSetupApply(context, input, resumeData);
 }
 
 async function handleValidate(
@@ -1926,6 +1798,9 @@ async function handlePublish(
 	for (const id of [input.workflowId, ...supportingWorkflowIds]) {
 		await context.assertInThreadProject?.({ kind: 'workflow', id });
 	}
+	// Before the approval card: the user must not approve a publish that the review rules refuse.
+	const reviewBlock = await findPublishReviewBlock(context, input, supportingWorkflowIds);
+	if (reviewBlock) return reviewBlock;
 	const verification = await resolveUnverifiedPublishDisclosure(context, input.workflowId);
 	const unverifiedDisclosure = verification?.message;
 
@@ -2076,6 +1951,42 @@ async function rollbackPublishedWorkflows(
 	}
 
 	return result;
+}
+
+const REVIEW_BLOCK_GUIDANCE: Record<WorkflowReviewBlockedDetails['reason'], string> = {
+	review_required:
+		'This workflow needs an approved review before it can go live. Tell the user to open it in the editor and use Submit for review. Do not retry the publish.',
+	review_pending:
+		'A review is open for this workflow, so it cannot go live until the review closes. Tell the user. Do not retry the publish.',
+	changes_requested:
+		'A review is open for this workflow and the reviewer requested changes, so it cannot go live until the review closes. Tell the user. Do not retry the publish.',
+};
+
+async function findPublishReviewBlock(
+	context: InstanceAiContext,
+	input: PublishInput,
+	supportingWorkflowIds: string[],
+) {
+	const targets = [
+		{ workflowId: input.workflowId, versionId: input.versionId },
+		...supportingWorkflowIds.map((workflowId) => ({ workflowId, versionId: undefined })),
+	];
+	for (const { workflowId, versionId } of targets) {
+		// A failed check falls through: the publish itself applies the same rules and reports them.
+		const reason = await context.workflowService
+			.getPublishReviewBlock?.(workflowId, versionId)
+			.catch(() => undefined);
+		if (reason) {
+			return {
+				success: false,
+				denied: true,
+				reason,
+				workflowId,
+				guidance: REVIEW_BLOCK_GUIDANCE[reason],
+			};
+		}
+	}
+	return undefined;
 }
 
 function buildPublishFailure(error: unknown, rollback: PublishRollbackResult) {
@@ -2319,10 +2230,7 @@ export function createWorkflowTool(
 ) {
 	const options = normalizeOptions(optionsInput);
 	// Closure state for the setup suspend/resume cycle
-	const setupState: { currentRequestId: string | null; preTestSnapshot: WorkflowJSON | null } = {
-		currentRequestId: null,
-		preTestSnapshot: null,
-	};
+	const setupState: SetupState = { currentRequestId: null };
 	const name = WORKFLOW_TOOL_NAME_BY_ACTION[action];
 	const schema = getActionSchema(context, action, options);
 
@@ -2385,7 +2293,7 @@ async function runWorkflowAction(
 	options: WorkflowsToolOptions,
 	workflowInput: Input,
 	ctx: WorkflowToolContext,
-	setupState: { currentRequestId: string | null; preTestSnapshot: WorkflowJSON | null },
+	setupState: SetupState,
 ) {
 	switch (workflowInput.action) {
 		case 'list':

@@ -13,8 +13,6 @@ import {
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
-	N8nOption,
-	N8nSelect,
 	N8nSettingsEnableRow,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
@@ -22,6 +20,7 @@ import {
 	N8nSettingsSaveBar,
 	N8nSettingsSection,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { computed, ref, watch, onMounted } from 'vue';

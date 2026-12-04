@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import type { AgentApproval } from '@n8n/api-types';
-import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
+import type {
+	AgentApproval,
+	AgentConfigValidationIssue,
+	AgentTaskDto,
+	ChatIntegrationDescriptor,
+} from '@n8n/api-types';
+import { AGENT_TASK_NAME_MAX_LENGTH, N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nIcon, N8nText, type DropdownMenuItemProps } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, onUnmounted, ref, watch } from 'vue';
 
@@ -12,6 +17,7 @@ import {
 	getAgentChannelPlatform,
 } from '../channels/registry';
 import { useN8nChatChannel } from '../channels/n8nChat/useN8nChatChannel';
+import { n8nChatRemoveLabelKey } from '../composables/useAgentsN8nChatVariantC';
 import type {
 	AgentChannelRestart,
 	AgentChannelRuntime,
@@ -24,8 +30,11 @@ import { useAgentIntegrationStatus } from '../composables/useAgentIntegrationSta
 import { useAgentIntegrationsCatalog } from '../composables/useAgentIntegrationsCatalog';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import AgentChannelApprovalSetting from './AgentChannelApprovalSetting.vue';
-import AgentChannelListItem from './AgentChannelListItem.vue';
+import AgentChannelCard from './AgentChannelCard.vue';
+import AgentTaskForm from './AgentTaskForm.vue';
+import AgentTestButton from './AgentTestButton.vue';
 import AgentModalMultiStep from './modals/AgentModalMultiStep.vue';
+import { AGENT_SCHEDULE_VIEW_TYPE } from '../constants';
 
 export type ChannelView = AgentChannelView;
 
@@ -37,11 +46,23 @@ interface Props {
 	disabled?: boolean;
 	isPublished?: boolean;
 	simpleSetup?: boolean;
+	stacked?: boolean;
+	/** Restricts the picker when a caller supports only some platforms. */
+	channelTypes?: readonly string[];
 	ensureAgentPersisted?: () => Promise<void>;
 	/** n8n Chat's saved description, seeded into its view when opened. */
 	savedDescription?: string;
 	/** Persists n8n Chat's description. It skips the request when nothing changed. */
 	saveDescription?: (description: string) => Promise<void>;
+	/** Shows the schedule row and the schedule views. */
+	showSchedule?: boolean;
+	/** The task that the schedule edit view shows. */
+	task?: AgentTaskDto | null;
+	/** The saved enabled state of `task`. */
+	taskEnabled?: boolean;
+	isRunnable?: boolean;
+	validationIssues?: AgentConfigValidationIssue[];
+	previewDisabledReason?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -49,6 +70,12 @@ const props = withDefaults(defineProps<Props>(), {
 	isPublished: false,
 	simpleSetup: false,
 	ensureAgentPersisted: undefined,
+	showSchedule: false,
+	task: null,
+	taskEnabled: true,
+	isRunnable: false,
+	validationIssues: () => [],
+	previewDisabledReason: undefined,
 });
 
 const emit = defineEmits<{
@@ -57,6 +84,8 @@ const emit = defineEmits<{
 	'channel-connected': [channelType: string];
 	'channel-disconnected': [channelType: string];
 	'agent-changed': [];
+	'tasks-changed': [];
+	'preview-task': [instructions: string];
 }>();
 
 const i18n = useI18n();
@@ -66,6 +95,7 @@ const { catalog, ensureLoaded } = useAgentIntegrationsCatalog();
 const integrationStatus = useAgentIntegrationStatus(props.projectId, props.agentId);
 const {
 	fetchStatus,
+	n8nChatPublishedEnabled,
 	connectedCredentials,
 	integrationSettings,
 	integrationApproval,
@@ -115,24 +145,37 @@ const selectedChannelType = computed(() => {
 const isSetupMode = computed(() => currentView.value.endsWith('_setup'));
 const isEditMode = computed(() => currentView.value.endsWith('_edit'));
 const isN8nChatSelected = computed(() => selectedChannelType.value === N8N_CHAT_INTEGRATION_TYPE);
+const isScheduleSelected = computed(
+	() => props.showSchedule && selectedChannelType.value === AGENT_SCHEDULE_VIEW_TYPE,
+);
+
+const scheduleIntegration = computed<ChatIntegrationDescriptor>(() => ({
+	type: AGENT_SCHEDULE_VIEW_TYPE,
+	label: i18n.baseText('agents.builder.tasks.title'),
+	icon: 'clock',
+	credentialTypes: [],
+}));
+const taskFormRef = ref<InstanceType<typeof AgentTaskForm>>();
+const taskName = ref('');
+/** The task the schedule view shows. Setup always starts a new task. */
+const scheduleTask = computed(() => (isEditMode.value ? props.task : null));
+const taskBusy = computed(
+	() => taskFormRef.value?.saving === true || taskFormRef.value?.deleting === true,
+);
 
 const { withN8nChat } = useN8nChatChannel();
-const channelList = computed(() => withN8nChat(catalog.value ?? []));
-const n8nChatAvailableLabel = computed(() => i18n.baseText('agents.channels.n8nChat.available'));
-const removeChannelLabel = computed(() =>
-	i18n.baseText(
-		isN8nChatSelected.value
-			? 'agents.channels.n8nChat.makeUnavailable'
-			: 'agents.channels.modal.removeChannel',
+const channelList = computed(() =>
+	withN8nChat(catalog.value ?? []).filter(
+		(channel) => !props.channelTypes || props.channelTypes.includes(channel.type),
 	),
 );
-const n8nChatSaveLabel = computed(() =>
-	i18n.baseText(isSetupMode.value ? 'agents.channels.n8nChat.makeAvailable' : 'generic.save'),
+// Variant C reads "Remove" for Chat; every other channel (and variant) reads "Disconnect".
+const removeChannelLabel = computed(() =>
+	i18n.baseText(isN8nChatSelected.value ? n8nChatRemoveLabelKey() : 'generic.disconnect'),
 );
-const n8nChatMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => [
-	{ id: 'edit', label: i18n.baseText('agents.channels.n8nChat.edit') },
-	{ id: 'remove', label: i18n.baseText('agents.channels.n8nChat.makeUnavailable') },
-]);
+const n8nChatSaveLabel = computed(() =>
+	i18n.baseText(isSetupMode.value ? 'generic.connect' : 'generic.save'),
+);
 
 const currentIntegration = computed(() => {
 	if (!selectedChannelType.value) return null;
@@ -261,6 +304,7 @@ const channelViewLoading = computed(() => channelViewRef.value?.loading === true
 const actionInFlight = computed(
 	() =>
 		channelActionInFlight.value ||
+		taskBusy.value ||
 		removingChannel.value ||
 		channelViewLoading.value ||
 		(selectedChannelType.value ? isLoading(selectedChannelType.value) : false),
@@ -327,7 +371,9 @@ const setupCanFinish = computed(
 const showFooterActions = computed(
 	() =>
 		selectedChannelType.value !== null &&
-		(isEditMode.value || (isSetupMode.value && isN8nChatSelected.value)),
+		(isScheduleSelected.value ||
+			isEditMode.value ||
+			(isSetupMode.value && isN8nChatSelected.value)),
 );
 
 const currentChannelCredentialId = computed(() =>
@@ -340,10 +386,11 @@ const credentialMissing = computed(
 const headerText = computed(() => {
 	const isListMode = currentView.value === 'list';
 	const channel = selectedChannelType.value;
+	if (isScheduleSelected.value) return taskName.value;
 	if (channel && !isListMode) {
 		return currentIntegration.value?.label ?? channel;
 	}
-	return i18n.baseText('agents.channels.modal.title');
+	return i18n.baseText('agents.builder.addTrigger.modal.title');
 });
 const currentStep = computed(() => (currentView.value === 'list' ? 'list' : 'configure'));
 
@@ -379,7 +426,7 @@ function connectAction(channelType: string) {
 	);
 }
 
-function listDescription(channelType: string): string | undefined {
+function listCardContent(channelType: string) {
 	return getAgentChannelPlatform(channelType).getListDescription?.({
 		text: (key) => i18n.baseText(key),
 	});
@@ -622,9 +669,23 @@ function restartSetup(channelType: string, restart: AgentChannelRestart) {
 	goToSetup(channelType);
 }
 
-/** The list's "Make unavailable" menu item. n8n Chat has no credential to carry. */
-function handleChannelRemove(channelType: string) {
-	void requestDisconnect(channelType, '');
+async function saveTask() {
+	if (!(await taskFormRef.value?.save())) return;
+	emit('tasks-changed');
+	completeAndClose();
+}
+
+async function removeTask() {
+	if (!(await taskFormRef.value?.remove())) return;
+	emit('tasks-changed');
+	completeAndClose();
+}
+
+function previewTask() {
+	const objective = taskFormRef.value?.previewObjective();
+	if (!objective || props.previewDisabledReason) return;
+	completeAndClose();
+	emit('preview-task', objective);
 }
 
 async function loadChannelState() {
@@ -660,8 +721,15 @@ watch(
 <template>
 	<AgentModalMultiStep
 		:open="open"
+		:stacked="stacked"
 		:step="currentStep"
 		:title="headerText"
+		:editable-title="isScheduleSelected"
+		:title-placeholder="
+			isScheduleSelected ? i18n.baseText('agents.builder.tasks.name.placeholder') : ''
+		"
+		:title-max-length="AGENT_TASK_NAME_MAX_LENGTH"
+		:title-error="isScheduleSelected ? (taskFormRef?.visibleNameError ?? '') : ''"
 		:show-back="currentView !== 'list' && openedFromList"
 		:show-footer="showFooterActions"
 		:show-cancel="!isN8nChatSelected"
@@ -670,6 +738,7 @@ watch(
 		:disable-outside-pointer-events="!credentialModalOpen"
 		@interact-outside="handleInteractOutside"
 		@update:open="handleModalOpenUpdate"
+		@update:title="taskName = $event"
 		@back="goBackToList"
 	>
 		<template #headerActions>
@@ -684,28 +753,47 @@ watch(
 		<div data-testid="agent-channel-modal" :class="$style.container">
 			<div v-show="currentView === 'list'" key="list" :class="$style.listView">
 				<ul :class="$style.channelList">
-					<AgentChannelListItem
+					<AgentChannelCard
 						v-for="integration in channelList"
 						:key="integration.type"
 						:integration="integration"
-						:description="listDescription(integration.type)"
+						:description="listCardContent(integration.type)?.description"
+						:requirement="listCardContent(integration.type)?.requirement"
 						:configured="isConfigured(integration.type)"
 						:connected="isConnected(integration.type)"
 						:not-running="hasRuntimeError(integration.type)"
 						:runtime-error="runtimeErrors[integration.type]"
 						:loading="listLoading"
 						:connect-action="connectAction(integration.type)"
-						:configured-label="
-							integration.type === N8N_CHAT_INTEGRATION_TYPE ? n8nChatAvailableLabel : undefined
-						"
-						:menu-items="
-							integration.type === N8N_CHAT_INTEGRATION_TYPE ? n8nChatMenuItems : undefined
-						"
 						@setup="goToSetup"
 						@edit="goToEdit"
-						@remove="handleChannelRemove"
+					/>
+					<AgentChannelCard
+						v-if="showSchedule"
+						:integration="scheduleIntegration"
+						:description="i18n.baseText('agents.builder.tasks.description')"
+						:configured="false"
+						:connected="false"
+						:loading="listLoading"
+						:connect-action="{ label: i18n.baseText('generic.add') }"
+						data-testid="agent-channel-schedule-row"
+						@setup="goToSetup"
 					/>
 				</ul>
+			</div>
+
+			<div v-if="isScheduleSelected" :class="$style.editView">
+				<AgentTaskForm
+					:key="`${currentView}-${viewSession}-${scheduleTask?.id ?? 'new'}`"
+					ref="taskFormRef"
+					v-model:name="taskName"
+					:project-id="projectId"
+					:agent-id="agentId"
+					:task="scheduleTask"
+					:is-published="isPublished"
+					:enabled="isEditMode ? taskEnabled : true"
+					:ensure-agent-persisted="ensureAgentPersisted"
+				/>
 			</div>
 
 			<div
@@ -715,6 +803,7 @@ watch(
 			>
 				<component
 					:is="isSetupMode ? currentPlatform.setupComponent : currentPlatform.editComponent"
+					v-bind="isN8nChatSelected ? { availableInChat: n8nChatPublishedEnabled } : {}"
 					:key="viewSession"
 					ref="channelViewRef"
 					v-model="selectedCredentials[currentIntegration.type]"
@@ -779,7 +868,20 @@ watch(
 			</div>
 		</div>
 
-		<template v-if="showFooterActions && isEditMode" #footerLeft>
+		<template v-if="isScheduleSelected && isEditMode" #footerLeft>
+			<N8nButton
+				variant="ghost"
+				size="medium"
+				:loading="taskFormRef?.deleting"
+				:disabled="disabled || actionInFlight"
+				data-testid="agent-task-delete"
+				@click="removeTask"
+			>
+				<template #icon><N8nIcon icon="trash-2" :size="16" /></template>
+				{{ i18n.baseText('agents.builder.tasks.delete') }}
+			</N8nButton>
+		</template>
+		<template v-else-if="showFooterActions && isEditMode && !isScheduleSelected" #footerLeft>
 			<N8nButton
 				variant="ghost"
 				size="medium"
@@ -788,12 +890,33 @@ watch(
 				data-testid="agent-channel-remove-channel"
 				@click="removeCurrentChannel()"
 			>
-				<template v-if="!isN8nChatSelected" #icon><N8nIcon icon="trash-2" :size="16" /></template>
+				<template #icon><N8nIcon icon="trash-2" :size="16" /></template>
 				{{ removeChannelLabel }}
 			</N8nButton>
 		</template>
+		<template v-if="isScheduleSelected" #footerBeforeCancel>
+			<AgentTestButton
+				:disabled-reason="previewDisabledReason"
+				:is-runnable="isRunnable"
+				:validation-issues="validationIssues"
+				variant="ghost"
+				test-id="agent-task-preview"
+				@open-preview="previewTask"
+			/>
+		</template>
 		<template v-if="showFooterActions" #footerActions>
-			<template v-if="isN8nChatSelected">
+			<N8nButton
+				v-if="isScheduleSelected"
+				variant="solid"
+				size="medium"
+				:loading="taskFormRef?.saving"
+				:disabled="actionInFlight"
+				data-testid="agent-task-save"
+				@click="saveTask"
+			>
+				{{ i18n.baseText('generic.save') }}
+			</N8nButton>
+			<template v-else-if="isN8nChatSelected">
 				<N8nButton
 					variant="ghost"
 					size="medium"
@@ -838,6 +961,8 @@ watch(
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/mixins' as scrollbar-mixins;
+
 .container {
 	display: flex;
 	flex-direction: column;
@@ -850,9 +975,15 @@ watch(
 }
 
 .channelList {
-	display: flex;
-	flex-direction: column;
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+	align-items: stretch;
+	gap: var(--spacing--xs);
 	padding-bottom: var(--spacing--xs);
+	max-height: min(60dvh, calc(var(--height--5xl) * 5));
+	overflow-y: auto;
+
+	@include scrollbar-mixins.scroll-bar;
 }
 
 .setupView,

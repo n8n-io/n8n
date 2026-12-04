@@ -3,7 +3,6 @@ import {
 	appAgentBindingSchema,
 	appBindingKeySchema,
 	appBindingSchema,
-	appBlueprintErrorsSchema,
 	appBlueprintResumeSchema,
 	appBlueprintSchema,
 	appDataTableBindingSchema,
@@ -18,7 +17,6 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 
 import { sanitizeInputSchema } from '../../agent/sanitize-mcp-schemas';
-import { AppNamespaceTakenError } from '../../errors/app-namespace-taken.error';
 import type { InstanceAiAppService, InstanceAiContext } from '../../types';
 import { addAppTarget, readPendingAppTarget } from './app-target-binding';
 import {
@@ -31,6 +29,10 @@ import {
 } from './app-workspace';
 
 const MAX_LOG_CHARS = 4000;
+
+const APP_URL_NOTE =
+	'`url` is the address of the app. It works only after the user publishes the app. ' +
+	'`publishedUrl` is null until then.';
 
 const appIdSchema = z.string().uuid().describe('ID of the app');
 
@@ -52,11 +54,13 @@ const ACTION_SCHEMAS = {
 		blueprint: appBlueprintProposalSchema.describe('The app you propose to build'),
 	}),
 	list: z.object({
-		action: z.literal('list').describe('List the apps of the project with their ids and URLs'),
+		action: z
+			.literal('list')
+			.describe(`List the apps of the project with their ids and URLs. ${APP_URL_NOTE}`),
 		search: z.string().max(128).optional().describe('Only apps whose name contains this text'),
 	}),
 	get: z.object({
-		action: z.literal('get').describe('Get the state of an app'),
+		action: z.literal('get').describe(`Get the state of an app. ${APP_URL_NOTE}`),
 		appId: appIdSchema,
 	}),
 	open: z.object({
@@ -178,7 +182,6 @@ async function createApp(
 		(await apps.createApp({
 			name: blueprint.name,
 			namespace: blueprint.namespace,
-			visibility: blueprint.visibility,
 			id: pendingId,
 		}));
 	await reportChangedApp(context, app.id, async () => app);
@@ -257,11 +260,11 @@ async function handle(
 		case 'list': {
 			const { data, count } = await apps.listApps({ name: input.search });
 			return {
-				apps: data.map(({ id, name, namespace, visibility, publishedUrl }) => ({
+				apps: data.map(({ id, name, namespace, url, publishedUrl }) => ({
 					id,
 					name,
 					namespace,
-					visibility,
+					url,
 					publishedUrl,
 				})),
 				count,
@@ -323,7 +326,6 @@ function createCreateAppTool(context: InstanceAiContext) {
 				severity: z.literal('info'),
 				inputType: z.literal('app-blueprint'),
 				appBlueprint: appBlueprintSchema,
-				appBlueprintErrors: appBlueprintErrorsSchema.optional(),
 			}),
 		)
 		.resume(appBlueprintResumeSchema)
@@ -354,19 +356,6 @@ function createCreateAppTool(context: InstanceAiContext) {
 							...(await createApp(context, apps, blueprint)),
 						};
 					} catch (error) {
-						// The user can fix the namespace on the card, so show it again
-						// with the edits they made instead of handing the error to the model.
-						// A new requestId keeps the frontend from treating it as answered.
-						if (error instanceof AppNamespaceTakenError) {
-							return await ctx.suspend({
-								requestId: nanoid(),
-								message: `Review the blueprint for ${blueprint.name}`,
-								severity: 'info',
-								inputType: 'app-blueprint',
-								appBlueprint: blueprint,
-								appBlueprintErrors: { namespace: 'taken' },
-							});
-						}
 						return {
 							approved: true,
 							blueprint,

@@ -338,6 +338,23 @@ describe('create-workflow-from-code MCP tool', () => {
 			);
 		});
 
+		test('saves config.pinData with every item wrapped in json', async () => {
+			mockParseAndValidate.mockResolvedValue({
+				warnings: [],
+				workflow: {
+					...mockWorkflowJson,
+					pinData: { Set: [{ id: 'fx-17' }, { json: { id: 'fx-18' } }] },
+				},
+			});
+
+			await callHandler({ code: 'const wf = ...' });
+
+			const passedWorkflow = createWorkflowMock.mock.calls[0][1] as WorkflowEntity;
+			expect(passedWorkflow.pinData).toEqual({
+				Set: [{ json: { id: 'fx-17' } }, { json: { id: 'fx-18' } }],
+			});
+		});
+
 		test('uses provided name over code name', async () => {
 			await callHandler({ code: 'const wf = ...', name: 'My Custom Name' });
 

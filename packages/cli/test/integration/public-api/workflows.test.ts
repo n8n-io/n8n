@@ -152,8 +152,6 @@ beforeEach(async () => {
 
 	authOwnerAgent = testServer.publicApiAgentFor(owner);
 	authMemberAgent = testServer.publicApiAgentFor(member);
-
-	globalConfig.tags.disabled = false;
 });
 
 afterAll(() => {
@@ -380,6 +378,68 @@ describe('GET /workflows', () => {
 		expect(response.body.nextCursor).toBeNull();
 	});
 
+	test('should filter workflows by isArchived', async () => {
+		const [archived, active] = await Promise.all([
+			createWorkflowWithHistory({ isArchived: true, name: 'Archived workflow' }, member),
+			createWorkflowWithHistory({ name: 'Active workflow' }, member),
+		]);
+
+		const included = await authMemberAgent.get('/workflows');
+
+		expect(included.statusCode).toBe(200);
+		expect(included.body.data.map((workflow: { id: string }) => workflow.id).sort()).toEqual(
+			[archived.id, active.id].sort(),
+		);
+
+		const onlyArchived = await authMemberAgent.get('/workflows?isArchived=true');
+
+		expect(onlyArchived.statusCode).toBe(200);
+		expect(onlyArchived.body.data).toHaveLength(1);
+		expect(onlyArchived.body.data[0].id).toBe(archived.id);
+		expect(onlyArchived.body.data[0].isArchived).toBe(true);
+
+		const onlyActive = await authMemberAgent.get('/workflows?isArchived=false');
+
+		expect(onlyActive.statusCode).toBe(200);
+		expect(onlyActive.body.data).toHaveLength(1);
+		expect(onlyActive.body.data[0].id).toBe(active.id);
+		expect(onlyActive.body.data[0].isArchived).toBe(false);
+		expect(onlyActive.body.nextCursor).toBeNull();
+	});
+
+	test('should keep full pages when isArchived filters workflows before pagination', async () => {
+		const archived = await createWorkflowWithHistory({ isArchived: true }, member);
+		await Promise.all([
+			createWorkflowWithHistory({}, member),
+			createWorkflowWithHistory({}, member),
+		]);
+
+		const firstPage = await authMemberAgent.get('/workflows?isArchived=false&limit=1');
+
+		expect(firstPage.statusCode).toBe(200);
+		expect(firstPage.body.data).toHaveLength(1);
+		expect(firstPage.body.data[0].id).not.toBe(archived.id);
+		expect(firstPage.body.data[0].isArchived).toBe(false);
+		expect(firstPage.body.nextCursor).not.toBeNull();
+
+		const secondPage = await authMemberAgent.get(
+			`/workflows?isArchived=false&limit=1&cursor=${firstPage.body.nextCursor}`,
+		);
+
+		expect(secondPage.statusCode).toBe(200);
+		expect(secondPage.body.data).toHaveLength(1);
+		expect(secondPage.body.data[0].id).not.toBe(firstPage.body.data[0].id);
+		expect(secondPage.body.data[0].id).not.toBe(archived.id);
+		expect(secondPage.body.data[0].isArchived).toBe(false);
+		expect(secondPage.body.nextCursor).toBeNull();
+	});
+
+	test('should reject an invalid isArchived value', async () => {
+		const response = await authMemberAgent.get('/workflows?isArchived=yes');
+
+		expect(response.statusCode).toBe(400);
+	});
+
 	test('should return all owned workflows filtered by tag', async () => {
 		const tag = await createTag({});
 
@@ -420,23 +480,6 @@ describe('GET /workflows', () => {
 
 		expect(wfTags.length).toBe(1);
 		expect(wfTags[0].id).toBe(tag.id);
-	});
-
-	test('should omit tags entirely when tags are disabled', async () => {
-		globalConfig.tags.disabled = true;
-
-		try {
-			const tag = await createTag({ name: 'production' });
-			await createWorkflowWithHistory({ tags: [tag] }, member);
-
-			const response = await authMemberAgent.get('/workflows');
-
-			expect(response.statusCode).toBe(200);
-			expect(response.body.data).toHaveLength(1);
-			expect(response.body.data[0]).not.toHaveProperty('tags');
-		} finally {
-			globalConfig.tags.disabled = false;
-		}
 	});
 
 	test('should return all owned workflows filtered by tags', async () => {
@@ -976,21 +1019,6 @@ describe('GET /workflows/:id', () => {
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body.tags).toEqual([expect.objectContaining({ id: tag.id, name: tag.name })]);
-	});
-
-	test('should omit tags entirely when tags are disabled', async () => {
-		globalConfig.tags.disabled = true;
-
-		try {
-			const workflow = await createWorkflowWithHistory({}, member);
-
-			const response = await authMemberAgent.get(`/workflows/${workflow.id}`);
-
-			expect(response.statusCode).toBe(200);
-			expect(response.body).not.toHaveProperty('tags');
-		} finally {
-			globalConfig.tags.disabled = false;
-		}
 	});
 
 	test('should retrieve non-owned workflow for custom global role with workflow:read', async () => {
@@ -3200,9 +3228,9 @@ describe('PUT /workflows/:id', () => {
 				},
 				{
 					id: 'uuid-5678',
-					parameters: {},
-					name: 'Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [400, 300],
 					customTelemetryTags: {
@@ -3284,9 +3312,9 @@ describe('PUT /workflows/:id', () => {
 			nodes: [
 				{
 					id: 'uuid-updated',
-					parameters: { triggerTimes: { item: [{ mode: 'everyMinute' }] } },
-					name: 'Updated Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Updated Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [300, 400],
 				},
@@ -3513,9 +3541,9 @@ describe('PUT /workflows/:id', () => {
 				},
 				{
 					id: 'uuid-2',
-					parameters: {},
-					name: 'Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [400, 300],
 				},
@@ -4043,15 +4071,6 @@ describe('GET /workflows/:id/tags', () => {
 		expect(response.statusCode).toBe(401);
 	});
 
-	test('should fail if N8N_WORKFLOW_TAGS_DISABLED', async () => {
-		globalConfig.tags.disabled = true;
-
-		const response = await authOwnerAgent.get('/workflows/2/tags');
-
-		expect(response.statusCode).toBe(400);
-		expect(response.body.message).toBe('Workflow Tags Disabled');
-	});
-
 	test('should fail due to non-existing workflow', async () => {
 		const response = await authOwnerAgent.get('/workflows/2/tags');
 
@@ -4105,15 +4124,6 @@ describe('PUT /workflows/:id/tags', () => {
 		const response = await testServer.publicApiAgentWithApiKey('abcXYZ').put('/workflows/2/tags');
 
 		expect(response.statusCode).toBe(401);
-	});
-
-	test('should fail if N8N_WORKFLOW_TAGS_DISABLED', async () => {
-		globalConfig.tags.disabled = true;
-
-		const response = await authOwnerAgent.put('/workflows/2/tags').send([]);
-
-		expect(response.statusCode).toBe(400);
-		expect(response.body.message).toBe('Workflow Tags Disabled');
 	});
 
 	test('should fail due to non-existing workflow', async () => {
@@ -4541,6 +4551,35 @@ describe('POST /workflows/:workflowId/run', () => {
 
 			const executions = await fetchExecutionsForWorkflow(workflow.id);
 			expect(executions).toEqual([expect.objectContaining({ id: executionId, mode: 'manual' })]);
+		});
+
+		test('should mark the run as started by the public API in its telemetry', async () => {
+			const workflow = await createMockWorkflow();
+			const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
+
+			const response = await authOwnerAgent.post(`/workflows/${workflow.id}/run`).send({
+				runData: { [TRIGGER_NODE_NAME]: taskData({}) },
+				destinationNode: toLastNode,
+			});
+
+			expect(response.statusCode).toBe(200);
+			await waitForExecution(response.body.executionId);
+
+			expect(emitSpy).toHaveBeenCalledWith(
+				'workflow-post-execute',
+				expect.objectContaining({
+					executionId: response.body.executionId,
+					runData: expect.objectContaining({
+						data: expect.objectContaining({
+							// A partial run reuses the output of the trigger node, which is recorded as its trigger.
+							startData: expect.objectContaining({
+								triggerNodeType: 'n8n-nodes-base.manualTrigger',
+							}),
+						}),
+					}),
+					telemetryMetadata: expect.objectContaining({ origin: { caller: 'public_api' } }),
+				}),
+			);
 		});
 
 		test('should accept dirty node names', async () => {
