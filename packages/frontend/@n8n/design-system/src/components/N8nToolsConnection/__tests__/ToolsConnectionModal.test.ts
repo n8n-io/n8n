@@ -107,6 +107,7 @@ function renderWith(
 		groupSearchResults: boolean;
 		debounceSearchValue: number;
 		hideEmptyCategories: boolean;
+		keepItemOrder: boolean;
 		createAction: {
 			category?: ToolCategoryKey;
 			label: string;
@@ -125,6 +126,7 @@ function renderWith(
 			groupSearchResults: props.groupSearchResults,
 			debounceSearchValue: props.debounceSearchValue,
 			hideEmptyCategories: props.hideEmptyCategories,
+			keepItemOrder: props.keepItemOrder,
 			createAction: props.createAction,
 		},
 		slots: {
@@ -337,6 +339,49 @@ describe('ToolsConnectionModal', () => {
 
 		await fireEvent.click(getByTestId('tab-app-action'));
 		await waitFor(() => expect(hasFreeCreditsPill()).toEqual([false, false]));
+	});
+
+	describe('order of the All tab', () => {
+		const skill = (id: string, status: ToolConnectionItem['status']): ToolConnectionItem => ({
+			id: `skill:${id}`,
+			kind: 'skill',
+			skillId: id,
+			title: id,
+			category: 'project',
+			status,
+			attached: status === 'connected',
+		});
+		const items = [skill('alpha', 'none'), skill('beta', 'none'), skill('gamma', 'connected')];
+		const rowTitles = (rows: HTMLElement[]) =>
+			rows.map((row) => row.textContent?.match(/alpha|beta|gamma/)?.[0]);
+
+		it('lists connected items first by default', async () => {
+			const { getAllByTestId } = renderWith({ items, categories: ['all', 'project'] });
+
+			await waitFor(() =>
+				expect(rowTitles(getAllByTestId('tools-connection-row'))).toEqual([
+					'gamma',
+					'alpha',
+					'beta',
+				]),
+			);
+		});
+
+		it('keeps the order of the items with keepItemOrder', async () => {
+			const { getAllByTestId } = renderWith({
+				items,
+				categories: ['all', 'project'],
+				keepItemOrder: true,
+			});
+
+			await waitFor(() =>
+				expect(rowTitles(getAllByTestId('tools-connection-row'))).toEqual([
+					'alpha',
+					'beta',
+					'gamma',
+				]),
+			);
+		});
 	});
 
 	it('lists connectors on Gateway credits first on the Connectors tab, keeping their order', async () => {

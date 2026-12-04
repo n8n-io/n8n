@@ -45,6 +45,8 @@ const props = withDefaults(
 		hideEmptyCategories?: boolean;
 		/** Align the create action with rows that have no leading icon. */
 		iconlessRows?: boolean;
+		/** Keep the supplied item order in the All tab instead of ranking connected items first. */
+		keepItemOrder?: boolean;
 		categoryLabels?: Partial<Record<ToolCategoryKey, string>>;
 		loading?: boolean;
 		groupSearchResults?: boolean;
@@ -83,6 +85,7 @@ const props = withDefaults(
 		embedded: false,
 		showConnectActions: false,
 		persistentScrollbar: false,
+		keepItemOrder: false,
 	},
 );
 
@@ -240,9 +243,12 @@ function isGatewayDuplicate(item: ToolConnectionItem): boolean {
 function itemsForCategory(category: ToolCategoryKey): ToolConnectionItem[] {
 	// Stable sort keeps each bucket in its original order (Array.sort is stable).
 	if (category === 'all') {
-		return props.items
-			.filter((item) => !isGatewayDuplicate(item) && categoryOf(item) !== 'recommended')
-			.sort((a, b) => allSortRank(a) - allSortRank(b));
+		const allItems = props.items.filter(
+			(item) => !isGatewayDuplicate(item) && categoryOf(item) !== 'recommended',
+		);
+		return props.keepItemOrder
+			? allItems
+			: allItems.sort((a, b) => allSortRank(a) - allSortRank(b));
 	}
 	if (category === 'connected') return props.items.filter((item) => hasToolConnection(item.status));
 	const categoryItems = props.items.filter(
