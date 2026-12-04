@@ -14,7 +14,8 @@ import type { UserFavorite } from '@/app/api/favorites';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { Project, ProjectListItem } from '@/features/collaboration/projects/projects.types';
 import { INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
-import { AGENTS_LIST_VIEW, PROJECT_AGENTS } from '@/features/agents/constants';
+import { AGENT_BUILDER_VIEW, AGENTS_LIST_VIEW, PROJECT_AGENTS } from '@/features/agents/constants';
+import { DATA_TABLE_DETAILS } from '@/features/core/dataTable/constants';
 import type { RecentChatItem } from '@/features/agents/n8nChatPage/mergeRecentChats';
 import {
 	ASSISTANT_ITEM_ID,
@@ -253,11 +254,21 @@ describe('useAppNavigation', () => {
 			expect(setup().nav.activeItemId.value).toBe(OVERVIEW_ITEM_ID);
 		});
 
-		it('is the home project of an open workflow', () => {
+		it.each([
+			{ page: 'a workflow', name: VIEWS.WORKFLOW },
+			{ page: 'a workflow page of the workflow layout', name: 'Other', layout: 'workflow' },
+			{ page: 'an Agent', name: AGENT_BUILDER_VIEW, projectId: 'team-a' },
+			{ page: 'a data table', name: DATA_TABLE_DETAILS, projectId: 'team-a' },
+		])('is none on $page, which opens in full view', ({ name, layout, projectId }) => {
 			mockedStore(useFavoritesStore).favorites = [favorite('team-a', 'project', 'alpha')];
-			route.current.name = VIEWS.WORKFLOW;
+			route.current.name = name;
+			route.current.params = projectId ? { projectId } : {};
+			if (layout) route.current.meta = { layout };
 			projectsStore.currentProject = { ...personal, id: 'team-a' } as Project;
-			expect(setup().nav.activeItemId.value).toBe(projectItemId('team-a'));
+			const { nav } = setup();
+
+			expect(nav.activeItemId.value).toBeNull();
+			expect(nav.isFullViewPage.value).toBe(true);
 		});
 
 		it('follows the route', () => {

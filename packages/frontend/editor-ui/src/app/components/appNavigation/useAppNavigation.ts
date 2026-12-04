@@ -32,8 +32,21 @@ import {
 	INSTANCE_AI_VIEW,
 } from '@/features/ai/instanceAi/constants';
 import { useInstanceAiAvailable } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
-import { AGENT_N8N_CHAT_VIEW, AGENTS_LIST_VIEW, PROJECT_AGENTS } from '@/features/agents/constants';
-import { DATA_TABLE_VIEW, PROJECT_DATA_TABLES } from '@/features/core/dataTable/constants';
+import {
+	AGENT_BUILDER_VIEW,
+	AGENT_N8N_CHAT_VIEW,
+	AGENT_PREVIEW_VIEW,
+	AGENT_SESSION_DETAIL_VIEW,
+	AGENT_SESSIONS_LIST_VIEW,
+	AGENT_VIEW,
+	AGENTS_LIST_VIEW,
+	PROJECT_AGENTS,
+} from '@/features/agents/constants';
+import {
+	DATA_TABLE_DETAILS,
+	DATA_TABLE_VIEW,
+	PROJECT_DATA_TABLES,
+} from '@/features/core/dataTable/constants';
 import { useRecentChats } from '@/features/agents/n8nChatPage/useRecentChats';
 import {
 	chatItemRoute,
@@ -129,6 +142,22 @@ const ASSISTANT_ROUTES = new Set<string>([
  * is active and no panel shows on them.
  */
 const STANDALONE_ROUTES = new Set<string>([VIEWS.INSIGHTS]);
+
+/**
+ * Pages that open one workflow, Agent or data table in full view. Like a standalone page, no
+ * rail item is active and no panel docks on them. Every page of the workflow layout is one.
+ */
+const FULL_VIEW_ROUTES = new Set<string>([
+	VIEWS.WORKFLOW,
+	VIEWS.NEW_WORKFLOW,
+	VIEWS.WORKFLOW_HISTORY,
+	AGENT_VIEW,
+	AGENT_BUILDER_VIEW,
+	AGENT_PREVIEW_VIEW,
+	AGENT_SESSIONS_LIST_VIEW,
+	AGENT_SESSION_DETAIL_VIEW,
+	DATA_TABLE_DETAILS,
+]);
 
 /** The pages of the items that other users shared with the user */
 const SHARED_ROUTES = new Set<string>([
@@ -317,15 +346,20 @@ export function useAppNavigation() {
 		typeof route.params?.projectId === 'string' ? route.params.projectId : undefined,
 	);
 
-	/** `null` on a standalone page, which no rail item owns */
+	/** A workflow, Agent or data table open in full view */
+	const isFullViewPage = computed(
+		() => route.meta?.layout === 'workflow' || FULL_VIEW_ROUTES.has(routeName.value),
+	);
+
+	/** `null` on a standalone or full-view page, which no rail item owns */
 	const activeItemId = computed<string | null>(() => {
 		const name = routeName.value;
-		if (STANDALONE_ROUTES.has(name)) return null;
+		if (STANDALONE_ROUTES.has(name) || isFullViewPage.value) return null;
 		if (route.meta?.layout === 'settings') return SETTINGS_ITEM_ID;
 		if (ASSISTANT_ROUTES.has(name)) return ASSISTANT_ITEM_ID;
 		if (isInboxRoute(route)) return INBOX_ITEM_ID;
 
-		// A workflow or other page outside the lists belongs to the project it lives in.
+		// Another page outside the lists belongs to the project it lives in.
 		const projectId =
 			routeProjectId.value ??
 			(OVERVIEW_ROUTES.has(name) ? undefined : projectsStore.currentProject?.id);
@@ -670,6 +704,7 @@ export function useAppNavigation() {
 	return {
 		railItems,
 		activeItemId,
+		isFullViewPage,
 		sectionsFor,
 		railItemById,
 		projects,

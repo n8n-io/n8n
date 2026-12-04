@@ -18,6 +18,7 @@ import { PROJECT_DRAG_TYPE } from './useProjectPinDrag';
 import { PEEK_CLOSE_DELAY, PEEK_OPEN_DELAY } from './useNavigationPeek';
 
 const activeItemId = ref<string | null>('overview');
+const isFullViewPage = ref(false);
 const topUp = vi.fn();
 
 // Reactive, so a test can take an item off the rail.
@@ -78,6 +79,7 @@ vi.mock('./useAppNavigation', async (importOriginal) => ({
 	useAppNavigation: () => ({
 		railItems: computed(() => [...railItems]),
 		activeItemId: computed(() => activeItemId.value),
+		isFullViewPage: computed(() => isFullViewPage.value),
 		sectionsFor,
 		railItemById: (id: string | null | undefined) => railItems.find((item) => item.id === id),
 		projects: computed(() => navProjects.value),
@@ -161,6 +163,7 @@ function setup({ collapsed, before }: { collapsed: boolean; before?: () => void 
 				'/projects/p1',
 				'/workflows',
 				'/projects/:projectId/folders/:folderId/workflows',
+				'/projects/:projectId/agents/:agentId',
 			].map((path) => ({
 				path,
 				component: Empty,
@@ -178,6 +181,7 @@ const panelTitle = (el: HTMLElement) => el.querySelector('h2')?.textContent?.tri
 describe('AppNavigation', () => {
 	beforeEach(() => {
 		activeItemId.value = 'overview';
+		isFullViewPage.value = false;
 	});
 
 	afterEach(() => {
@@ -466,6 +470,21 @@ describe('AppNavigation', () => {
 			await waitFor(() =>
 				expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Overview'),
 			);
+		});
+
+		it('docks no panel when a workflow, Agent or data table opens in full view', async () => {
+			navProjects.value[1].isCurrent = true;
+			const result = setupProjects();
+			await openProjects(result);
+
+			// An Agent page is inside its project, but it opens in full view.
+			activeItemId.value = null;
+			isFullViewPage.value = true;
+			await result.router.push('/projects/p1/agents/a1');
+
+			await waitFor(() => expect(result.queryByTestId('app-nav-docked')).not.toBeInTheDocument());
+			const rail = result.getByTestId('app-nav-rail');
+			expect(rail.querySelector('[aria-current="page"]')).toBeNull();
 		});
 
 		it('does not keep the Projects panel for a later navigation after a link to the open page', async () => {

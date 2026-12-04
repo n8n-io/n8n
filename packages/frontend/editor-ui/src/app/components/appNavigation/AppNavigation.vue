@@ -116,7 +116,8 @@ function onInsightsClick() {
 const uiStore = useUIStore();
 const agentTelemetry = useAgentTelemetry();
 
-const { railItems, activeItemId, sectionsFor, railItemById, projects } = useAppNavigation();
+const { railItems, activeItemId, isFullViewPage, sectionsFor, railItemById, projects } =
+	useAppNavigation();
 
 const isExpanded = computed(() => !(uiStore.sidebarMenuCollapsed ?? false));
 
@@ -127,14 +128,16 @@ const pinnedItemId = ref<string | null>(null);
 // A page opened from the Projects panel keeps that panel, even for a project with its own
 // rail item, so the list does not change under the pointer. The panel also stays while the
 // user moves inside project pages, for example into a folder. A page outside a project,
-// or a click on the rail, shows the panel of its own item.
+// or a click on the rail, shows the panel of its own item. A full-view page, such as a
+// workflow, docks no panel.
 let keepProjectsPanel = false;
 watch(
 	() => route.fullPath,
 	() => {
 		const staysInProject =
 			pinnedItemId.value === PROJECTS_ITEM_ID && typeof route.params.projectId === 'string';
-		pinnedItemId.value = keepProjectsPanel || staysInProject ? PROJECTS_ITEM_ID : null;
+		pinnedItemId.value =
+			!isFullViewPage.value && (keepProjectsPanel || staysInProject) ? PROJECTS_ITEM_ID : null;
 		keepProjectsPanel = false;
 	},
 );
