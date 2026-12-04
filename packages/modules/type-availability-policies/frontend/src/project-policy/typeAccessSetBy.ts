@@ -26,8 +26,9 @@ export function accessOptionsOf(type: ProjectTypeAccess): readonly AccessOption[
 
 /**
  * Who decides the access of a type in a project. `picked` is an access that the admin chose and
- * the server has not confirmed yet. The server places a project rule only when the instance
- * policy does not give that access, so the label is a guess until the server answers.
+ * the server has not confirmed yet. The server places a project rule when the other project
+ * rules, composed with the instance policy, give another verdict. The label guesses from the
+ * instance access alone until the server answers.
  */
 export function setByOf(type: ProjectTypeAccess, picked?: PolicyAction): TypeAccessSetBy {
 	if (picked !== undefined) return (picked === 'allow') === isOptIn(type) ? 'project' : 'instance';
