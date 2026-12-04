@@ -24,6 +24,7 @@ import HouseFilled from './custom/brand/home--solid-16.svg';
 import InboxFilled from './custom/brand/inbox--solid-16.svg';
 import LayersFilled from './custom/brand/layers--solid-16.svg';
 import N8nAssistantFilled from './custom/brand/n8n-assistant--solid-16.svg';
+import PinFilled from './custom/brand/thumbtack--solid-16.svg';
 import UserFilled from './custom/brand/person--solid-16.svg';
 import Linear from './custom/linear.svg';
 import Lovable from './custom/lovable.svg';
@@ -679,13 +680,14 @@ export const updatedIconSet = {
 	'workflow-filled': NodeExtract,
 	'workflow-filled-12': WorkflowFilled12,
 	'star-filled': StarFilled,
-	// Solid twins of navigation icons, for the active item
+	// Solid twins of navigation icons, for the active or pinned item
 	'box-filled': BoxFilled,
 	'folder-filled': FolderFilled,
 	'house-filled': HouseFilled,
 	'inbox-filled': InboxFilled,
 	'layers-filled': LayersFilled,
 	'n8n-assistant-filled': N8nAssistantFilled,
+	'pin-filled': PinFilled,
 	'user-filled': UserFilled,
 	'vector-square': VectorSquare,
 	'continue-on-error': Continue,

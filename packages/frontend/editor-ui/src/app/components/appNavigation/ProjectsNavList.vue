@@ -134,7 +134,8 @@ function onDragStart(event: DragEvent, project: AppNavProject) {
 							:class="$style.pin"
 							variant="ghost"
 							size="mini"
-							:icon="project.isPinned ? 'pin-off' : 'pin'"
+							icon-size="medium"
+							:icon="project.isPinned ? 'pin-filled' : 'pin'"
 							:aria-label="
 								project.isPinned
 									? i18n.baseText('appNavigation.projects.unpin')
