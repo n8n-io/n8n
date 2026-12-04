@@ -6,6 +6,7 @@ import type {
 } from '@n8n/api-types';
 import {
 	BaseRepository,
+	chunkIds,
 	SharedWorkflow,
 	SharedWorkflowRepository,
 	TransactionRunner,
@@ -14,7 +15,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
-import type { Scope } from '@n8n/permissions';
+import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { DataSource } from '@n8n/typeorm';
 
 import { WorkflowSuggestion } from '../../workflow-suggestions/database/workflow-suggestion.entity';
@@ -73,7 +74,10 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 	}
 
 	private inboxQuery({ user, ...roles }: SelfHealingInboxAccess) {
-		const accessible = this.sharedWorkflows.buildSharedWorkflowIdsSubquery(user, roles);
+		const hasGlobalWorkflowAccess = hasGlobalScope(user, roles.globalScopes, { mode: 'allOf' });
+		const accessible = hasGlobalWorkflowAccess
+			? null
+			: this.sharedWorkflows.buildSharedWorkflowIdsSubquery(user, roles);
 		const query = this.createQueryBuilder('result')
 			.innerJoin(
 				SharedWorkflow,
@@ -81,9 +85,12 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 				'owner.workflowId = result.workflowId AND owner.projectId = result.projectId AND owner.role = :resultOwnerRole',
 				{ resultOwnerRole: 'workflow:owner' },
 			)
-			.innerJoin('result.configuration', 'configuration')
-			.where(`result.workflowId IN (${accessible.getQuery()})`)
-			.setParameters(accessible.getParameters());
+			.innerJoin('result.configuration', 'configuration');
+		if (accessible) {
+			query
+				.where(`result.workflowId IN (${accessible.getQuery()})`)
+				.setParameters(accessible.getParameters());
+		}
 		const inaccessibleSuggestion = query
 			.subQuery()
 			.select('1')
@@ -95,7 +102,9 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 			)
 			.where('target.selfHealingResultId = result.id')
 			.andWhere(
-				`(target.workflowId NOT IN (${accessible.getQuery()}) OR targetOwner.workflowId IS NULL)`,
+				accessible
+					? `(target.workflowId NOT IN (${accessible.getQuery()}) OR targetOwner.workflowId IS NULL)`
+					: 'targetOwner.workflowId IS NULL',
 			)
 			.getQuery();
 		query.andWhere(`NOT EXISTS ${inaccessibleSuggestion}`).setParameter('reviewerId', user.id);
@@ -228,34 +237,44 @@ export class SelfHealingResultRepository extends BaseRepository<SelfHealingResul
 	): Promise<Map<string, number>> {
 		if (workflowIds.length === 0) return new Map();
 
-		const rows = await this.inboxQuery(access)
-			.leftJoin(
-				WorkflowSuggestion,
-				'suggestion',
-				"suggestion.selfHealingResultId = result.id AND suggestion.state = 'pending'",
-			)
-			.select('result.id', 'resultId')
-			.addSelect('result.workflowId', 'triggerId')
-			.addSelect('suggestion.workflowId', 'targetId')
-			.andWhere("result.reviewState = 'open'")
-			.andWhere(
-				'(result.workflowId IN (:...workflowIds) OR suggestion.workflowId IN (:...workflowIds))',
-				{
-					workflowIds,
-				},
-			)
-			.getRawMany<{ resultId: string; triggerId: string; targetId: string | null }>();
+		// Look up candidate result-workflow pairs with separate indexed queries instead of an OR
+		// across a LEFT JOIN, which would prevent index use on self_healing_result.workflowId.
+		const [triggered, targeted] = await Promise.all([
+			this.createQueryBuilder('result')
+				.select('result.id', 'resultId')
+				.addSelect('result.workflowId', 'workflowId')
+				.where('result.workflowId IN (:...workflowIds)', { workflowIds })
+				.andWhere("result.reviewState = 'open'")
+				.getRawMany<{ resultId: string; workflowId: string }>(),
+			this.manager
+				.createQueryBuilder(WorkflowSuggestion, 'suggestion')
+				.select('suggestion.selfHealingResultId', 'resultId')
+				.addSelect('suggestion.workflowId', 'workflowId')
+				.innerJoin('suggestion.selfHealingResult', 'result')
+				.where('suggestion.workflowId IN (:...workflowIds)', { workflowIds })
+				.andWhere("suggestion.state = 'pending'")
+				.andWhere("result.reviewState = 'open'")
+				.getRawMany<{ resultId: string; workflowId: string }>(),
+		]);
+		const candidates = [...triggered, ...targeted];
+		if (candidates.length === 0) return new Map();
 
-		const requested = new Set(workflowIds);
+		const candidateIds = [...new Set(candidates.map(({ resultId }) => resultId))];
+		const visibleIds = new Set<string>();
+		for (const chunk of chunkIds(candidateIds)) {
+			const visibleRows = await this.inboxQuery(access)
+				.select('result.id', 'resultId')
+				.andWhere('result.id IN (:...candidateIds)', { candidateIds: chunk })
+				.andWhere("result.reviewState = 'open'")
+				.getRawMany<{ resultId: string }>();
+			for (const { resultId } of visibleRows) visibleIds.add(resultId);
+		}
+		if (visibleIds.size === 0) return new Map();
 		const resultIdsByWorkflowId = new Map<string, Set<string>>();
-		const add = (workflowId: string | null, resultId: string) => {
-			if (workflowId === null || !requested.has(workflowId)) return;
+		for (const { resultId, workflowId } of candidates) {
+			if (!visibleIds.has(resultId)) continue;
 			const resultIds = resultIdsByWorkflowId.get(workflowId) ?? new Set<string>();
 			resultIdsByWorkflowId.set(workflowId, resultIds.add(resultId));
-		};
-		for (const row of rows) {
-			add(row.triggerId, row.resultId);
-			add(row.targetId, row.resultId);
 		}
 		return new Map(
 			[...resultIdsByWorkflowId].map(([workflowId, resultIds]) => [workflowId, resultIds.size]),
