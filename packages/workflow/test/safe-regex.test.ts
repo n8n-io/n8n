@@ -105,6 +105,13 @@ describe('safeRegex', () => {
 			expect(timeouts).toEqual([250]);
 		});
 
+		it('does not retry when the thread CPU time went backwards', () => {
+			const timeouts = engineWithTimeouts({ timesOut: (run) => run === 0, cpuMs: -86_400_000 });
+
+			expect(() => safeRegex.test('b', 'abc')).toThrow('Regular expression execution timed out');
+			expect(timeouts).toEqual([250]);
+		});
+
 		it('throws when the retry also times out', () => {
 			const timeouts = engineWithTimeouts({ timesOut: () => true, cpuMs: 81 });
 

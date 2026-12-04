@@ -165,7 +165,8 @@ function nodeVmEngine(vm: VmModule): RegexEngine {
 		const cpuAtTimeout = threadCpuTime();
 		if (cpuAtStart !== undefined && cpuAtTimeout !== undefined) {
 			const cpuMs = cpuAtTimeout - cpuAtStart;
-			if (cpuMs < REGEX_TIMEOUT_MS / 2) {
+			// On Windows, libuv wraps thread CPU time every 24 hours, so cpuMs can be negative
+			if (cpuMs >= 0 && cpuMs < REGEX_TIMEOUT_MS / 2) {
 				LoggerProxy.warn(
 					'Retrying a regular expression that timed out while the process was paused',
 					{
