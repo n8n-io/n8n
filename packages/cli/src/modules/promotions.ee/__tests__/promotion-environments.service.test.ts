@@ -1,7 +1,13 @@
 import type { CreatePromotionEnvironmentDto, UpdatePromotionEnvironmentDto } from '@n8n/api-types';
 import { LockService, type Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
-import type { OperationContext, ProjectRepository, TransactionRunner, User } from '@n8n/db';
+import type {
+	OperationContext,
+	Project,
+	ProjectRepository,
+	TransactionRunner,
+	User,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { SecurityContext } from '@n8n/permissions';
 import type { InstanceSettings } from 'n8n-core';
@@ -11,7 +17,7 @@ import path from 'node:path';
 import type { MockedFunction } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { ConflictError, ForbiddenError, LockedError } from '@n8n/errors';
+import { ConflictError, ForbiddenError, LockedError, NotFoundError } from '@n8n/errors';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import type { Publisher } from '@n8n/backend-services';
 
@@ -663,6 +669,21 @@ describe('PromotionEnvironmentsService', () => {
 			).rejects.toThrow(ForbiddenError);
 			expect(projectRepository.findOneBy).not.toHaveBeenCalled();
 			expect(linkRepository.linkProject).not.toHaveBeenCalled();
+		});
+
+		it('reports a missing environment or project when the link insert finds neither', async () => {
+			environmentRepository.findByIdWithProvider.mockResolvedValue({
+				...environment(),
+				direction: 'apply',
+				settings: { schemaVersion: 1, branchName: 'main' },
+			} as PromotionEnvironment);
+			projectRepository.findOneBy.mockResolvedValue(mock<Project>({ id: 'p1', type: 'team' }));
+			linkRepository.findForProject.mockResolvedValue(null);
+			linkRepository.linkProject.mockResolvedValue(null);
+
+			await expect(
+				service.addProject({ user, environmentId: ENVIRONMENT_ID, projectId: 'p1' }),
+			).rejects.toThrow(NotFoundError);
 		});
 
 		it('rejects unlinking a project the caller cannot edit', async () => {

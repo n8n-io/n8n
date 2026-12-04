@@ -318,11 +318,12 @@ export class PromotionEnvironmentsService {
 		await this.assertProjectAccess(user, projectId);
 		await this.assertProjectIsTeam(projectId);
 
-		const link = await mapPromotionConflicts(
+		const saved = await mapPromotionConflicts(
 			async () =>
 				await this.linkRepository.linkProject(projectId, environmentId, environment.direction),
 		);
-		return { projectId: link.projectId, environmentId: link.environmentId };
+		if (!saved) throw new NotFoundError('Promotion environment or project not found');
+		return { projectId: saved.link.projectId, environmentId: saved.link.environmentId };
 	}
 
 	async removeProject({ user, environmentId, projectId }: ManageProjectLinkOptions): Promise<void> {
