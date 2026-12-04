@@ -763,6 +763,10 @@ export class McpServerToolsService {
 		return uniqueToolName(toToolName(nodeName), taken);
 	}
 
+	async checkNodeTool(user: User, projectId: string, node: McpServerNodeTool): Promise<void> {
+		await this.checkNode(user, projectId, node);
+	}
+
 	private async checkNode(user: User, projectId: string, node: McpServerNodeTool): Promise<string> {
 		const check = await this.nodes.check(user, projectId, node);
 		if (!check.ok) throw new BadRequestError(check.message);
