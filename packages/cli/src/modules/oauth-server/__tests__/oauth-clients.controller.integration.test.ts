@@ -98,20 +98,21 @@ describe('GET /rest/mcp/oauth-clients', () => {
 			grantTypes: ['authorization_code'],
 			tokenEndpointAuthMethod: 'none',
 		});
+		const usedAt = new Date('2026-11-13T10:00:00.000Z');
+		const grantedAt = usedAt.getTime() - Time.hours.toMilliseconds;
 		await userConsentRepository.save({
 			userId: owner.id,
 			clientId: client.id,
-			grantedAt: Date.now(),
+			grantedAt,
 			scope: ['workflow:read'],
 		});
 		await userConsentRepository.save({
 			userId: member.id,
 			clientId: client.id,
-			grantedAt: Date.now(),
+			grantedAt,
 			scope: ['workflow:read'],
 		});
 
-		const usedAt = new Date('2026-11-13T10:00:00.000Z');
 		await Container.get(AccessTokenRepository).insertToken(
 			{ token: 'used-client-token', userId: owner.id, clientId: client.id, resource: MCP_RESOURCE },
 			{},

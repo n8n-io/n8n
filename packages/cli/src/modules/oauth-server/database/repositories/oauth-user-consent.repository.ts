@@ -79,6 +79,9 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 	 * The write also requires `accessToken` to still exist for this user and client.
 	 * Revocation deletes the grant's tokens, so a delayed use of an old grant cannot
 	 * stamp a grant that was created again after it.
+	 *
+	 * The write also requires `usedAt` to be at or after `grantedAt`. A renewal clears
+	 * `lastUsedAt`, so a delayed write of a use from before the renewal must not set it again.
 	 */
 	async recordLastUsed({
 		userId,
@@ -104,7 +107,12 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 		await this.createQueryBuilder()
 			.update(UserConsent)
 			.set({ lastUsedAt: usedAt })
-			.where({ userId, clientId, lastUsedAt: Or(IsNull(), LessThanOrEqual(staleBefore)) })
+			.where({
+				userId,
+				clientId,
+				grantedAt: LessThanOrEqual(usedAt.getTime()),
+				lastUsedAt: Or(IsNull(), LessThanOrEqual(staleBefore)),
+			})
 			.andWhere(`EXISTS (${activeToken.getQuery()})`, activeToken.getParameters())
 			.execute();
 	}
