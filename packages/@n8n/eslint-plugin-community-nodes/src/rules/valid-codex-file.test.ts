@@ -42,8 +42,8 @@ export class Slack implements INodeType {
 const codex = (nodeVersion?: string | number) =>
 	JSON.stringify(
 		nodeVersion === undefined
-			? { node: 'n8n-nodes-example.slack' }
-			: { node: 'n8n-nodes-example.slack', nodeVersion },
+			? { node: 'n8n-nodes-example.slack', codexVersion: '1.0' }
+			: { node: 'n8n-nodes-example.slack', nodeVersion, codexVersion: '1.0' },
 	);
 
 /**
@@ -316,22 +316,17 @@ ruleTester.run('valid-codex-file: unsupported fields', ValidCodexFileRule, {
 		{
 			name: 'a codex with some of the supported fields',
 			filename: 'Example.node.json',
-			code: '{ "node": "n8n-nodes-example.example", "categories": ["Development"] }',
-		},
-		{
-			name: 'an empty codex',
-			filename: 'Example.node.json',
-			code: '{}',
+			code: '{ "codexVersion": "1.0", "categories": ["Development"] }',
 		},
 		{
 			name: 'fields nested in a supported field are not checked',
 			filename: 'Example.node.json',
-			code: '{ "resources": { "somethingElse": [] } }',
+			code: '{ "codexVersion": "1.0", "resources": { "somethingElse": [] } }',
 		},
 		{
 			name: 'a path in a nested directory',
 			filename: 'nodes/Example/Example.node.json',
-			code: '{ "node": "n8n-nodes-example.example" }',
+			code: '{ "codexVersion": "1.0" }',
 		},
 		{
 			name: 'a JSON file that is not a codex file is ignored',
@@ -343,13 +338,13 @@ ruleTester.run('valid-codex-file: unsupported fields', ValidCodexFileRule, {
 		{
 			name: 'an unsupported field',
 			filename: 'Example.node.json',
-			code: '{ "node": "n8n-nodes-example.example", "subcategories": {} }',
+			code: '{ "codexVersion": "1.0", "subcategories": {} }',
 			errors: [{ messageId: 'unsupportedCodexField', data: { field: 'subcategories' } }],
 		},
 		{
 			name: 'each unsupported field is reported',
 			filename: 'Example.node.json',
-			code: '{ "node": "n8n-nodes-example.example", "icon": "icon.svg", "tags": ["a"] }',
+			code: '{ "codexVersion": "1.0", "icon": "icon.svg", "tags": ["a"] }',
 			errors: [
 				{ messageId: 'unsupportedCodexField', data: { field: 'icon' } },
 				{ messageId: 'unsupportedCodexField', data: { field: 'tags' } },
@@ -358,13 +353,13 @@ ruleTester.run('valid-codex-file: unsupported fields', ValidCodexFileRule, {
 		{
 			name: 'a field that differs only in casing',
 			filename: 'Example.node.json',
-			code: '{ "Categories": ["Development"] }',
+			code: '{ "codexVersion": "1.0", "Categories": ["Development"] }',
 			errors: [{ messageId: 'unsupportedCodexField', data: { field: 'Categories' } }],
 		},
 		{
 			name: 'an unsupported field in a codex in a nested directory',
 			filename: 'nodes/Example/Example.node.json',
-			code: '{ "node": "n8n-nodes-example.example", "version": 1 }',
+			code: '{ "codexVersion": "1.0", "version": 1 }',
 			errors: [{ messageId: 'unsupportedCodexField', data: { field: 'version' } }],
 		},
 	],
@@ -379,11 +374,13 @@ ruleTester.run('valid-codex-file: all findings of one file', ValidCodexFileRule,
 				'{"node":"n8n-nodes-example","nodeVersion":"2.0","color":"red"}',
 			);
 			return {
-				name: 'a codex with a wrong node, a wrong nodeVersion and an unsupported field',
+				name: 'a codex with a wrong node, a wrong nodeVersion, an unsupported field and no codexVersion',
 				filename,
 				code,
-				output: '{"node":"n8n-nodes-example.slack","nodeVersion":"1.0","color":"red"}',
+				output:
+					'{"codexVersion": "1.0","node":"n8n-nodes-example.slack","nodeVersion":"1.0","color":"red"}',
 				errors: [
+					{ messageId: 'missingCodexVersion', data: { expected: '1.0' } },
 					{
 						messageId: 'wrongNode',
 						data: { actual: 'n8n-nodes-example', expected: 'n8n-nodes-example.slack' },
@@ -407,11 +404,6 @@ ruleTester.run('valid-codex-file: codexVersion', ValidCodexFileRule, {
 			code: '{ "codexVersion": "1.0" }',
 		},
 		{
-			name: 'no codexVersion',
-			filename: 'Example.node.json',
-			code: '{ "categories": ["Development"] }',
-		},
-		{
 			name: 'a version in a file that is not a codex',
 			filename: 'package.json',
 			code: '{ "codexVersion": "2.0" }',
@@ -423,6 +415,27 @@ ruleTester.run('valid-codex-file: codexVersion', ValidCodexFileRule, {
 		},
 	],
 	invalid: [
+		{
+			name: 'no codexVersion',
+			filename: 'Example.node.json',
+			code: '{ "categories": ["Development"] }',
+			output: '{ "codexVersion": "1.0", "categories": ["Development"] }',
+			errors: [{ messageId: 'missingCodexVersion', data: { expected: '1.0' } }],
+		},
+		{
+			name: 'no codexVersion in a formatted codex',
+			filename: 'Example.node.json',
+			code: '{\n\t"categories": ["Development"]\n}\n',
+			output: '{\n\t"codexVersion": "1.0",\n\t"categories": ["Development"]\n}\n',
+			errors: [{ messageId: 'missingCodexVersion' }],
+		},
+		{
+			name: 'an empty codex',
+			filename: 'Example.node.json',
+			code: '{}',
+			output: '{"codexVersion": "1.0"}',
+			errors: [{ messageId: 'missingCodexVersion' }],
+		},
 		{
 			name: 'an outdated codex version',
 			filename: 'Example.node.json',

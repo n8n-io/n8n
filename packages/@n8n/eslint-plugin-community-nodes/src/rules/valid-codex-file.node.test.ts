@@ -74,7 +74,8 @@ class ${className} {
 exports.${className} = ${className};
 `;
 
-const codex = (node?: string) => JSON.stringify(node === undefined ? {} : { node });
+const codex = (node?: string) =>
+	JSON.stringify(node === undefined ? { codexVersion: '1.0' } : { node, codexVersion: '1.0' });
 
 /**
  * The Luma package from a source checkout: an action node and a trigger,
@@ -327,10 +328,10 @@ ruleTester.run('valid-codex-file: node', ValidCodexFileRule, {
 			name: 'missing node field',
 			...lumaPackage(undefined, undefined).trigger,
 			errors: [{ messageId: 'missingNode', data: { expected: 'n8n-nodes-luma.lumaTrigger' } }],
-			output: '{"node": "n8n-nodes-luma.lumaTrigger"}',
+			output: '{"node": "n8n-nodes-luma.lumaTrigger","codexVersion":"1.0"}',
 		},
 		(() => {
-			const code = '{"categories":["Development"]}';
+			const code = '{"codexVersion":"1.0","categories":["Development"]}';
 			const file = createPackage('n8n-nodes-luma', ['dist/nodes/Luma/Luma.node.js'], {
 				'nodes/Luma/Luma.node.ts': nodeSource('Luma', 'luma'),
 				'nodes/Luma/Luma.node.json': code,
@@ -340,11 +341,11 @@ ruleTester.run('valid-codex-file: node', ValidCodexFileRule, {
 				filename: file('nodes/Luma/Luma.node.json'),
 				code,
 				errors: [{ messageId: 'missingNode' as const }],
-				output: '{"node": "n8n-nodes-luma.luma","categories":["Development"]}',
+				output: '{"node": "n8n-nodes-luma.luma","codexVersion":"1.0","categories":["Development"]}',
 			};
 		})(),
 		(() => {
-			const code = '{\n\t"categories": ["Development"]\n}\n';
+			const code = '{\n\t"codexVersion": "1.0"\n}\n';
 			const file = createPackage('n8n-nodes-luma', ['dist/nodes/Luma/Luma.node.js'], {
 				'nodes/Luma/Luma.node.ts': nodeSource('Luma', 'luma'),
 				'nodes/Luma/Luma.node.json': code,
@@ -354,7 +355,7 @@ ruleTester.run('valid-codex-file: node', ValidCodexFileRule, {
 				filename: file('nodes/Luma/Luma.node.json'),
 				code,
 				errors: [{ messageId: 'missingNode' as const }],
-				output: '{\n\t"node": "n8n-nodes-luma.luma",\n\t"categories": ["Development"]\n}\n',
+				output: '{\n\t"node": "n8n-nodes-luma.luma",\n\t"codexVersion": "1.0"\n}\n',
 			};
 		})(),
 		(() => {

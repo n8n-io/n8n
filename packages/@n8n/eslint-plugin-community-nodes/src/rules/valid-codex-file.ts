@@ -27,7 +27,7 @@ const ALLOWED_CODEX_FIELDS = new Set([
 ]);
 
 type AllowedFieldsMessageId = 'unsupportedCodexField';
-type CodexVersionMessageId = 'wrongCodexVersion';
+type CodexVersionMessageId = 'missingCodexVersion' | 'wrongCodexVersion';
 type NodeNameMessageId = 'missingNode' | 'wrongNode';
 type NodeVersionMessageId = 'missingNodeVersion' | 'wrongNodeVersion';
 
@@ -42,6 +42,8 @@ export const ValidCodexFileRule = createRule({
 		messages: {
 			unsupportedCodexField:
 				'"{{ field }}" is not a supported field in a codex file. Remove it. Only "node", "nodeVersion", "codexVersion", "categories", "resources" and "alias" are supported.',
+			missingCodexVersion:
+				'Add a "codexVersion" field set to "{{ expected }}", the current version of the codex format.',
 			wrongCodexVersion:
 				'"codexVersion" is "{{ actual }}" but the current codex version is "{{ expected }}".',
 			missingNode:
@@ -119,7 +121,15 @@ function checkCodexVersion(
 	sourceCode: TSESLint.SourceCode,
 ): Problem<CodexVersionMessageId> | null {
 	const value = findJsonProperty(root, 'codexVersion')?.value;
-	if (!value || getStringLiteralValue(value) === CODEX_VERSION) {
+	if (!value) {
+		return {
+			node: root,
+			messageId: 'missingCodexVersion',
+			data: { expected: CODEX_VERSION },
+			fix: (fixer) => insertFirstField(fixer, root, sourceCode, 'codexVersion', CODEX_VERSION),
+		};
+	}
+	if (getStringLiteralValue(value) === CODEX_VERSION) {
 		return null;
 	}
 
@@ -168,18 +178,11 @@ function checkNodeName(
 	const value = findJsonProperty(root, 'node')?.value;
 
 	if (!value) {
-		const [firstProperty] = root.properties;
-		const afterBrace = root.range[0] + 1;
-		// Repeat the whitespace after "{", so the new field lines up with the others
-		const indent = firstProperty ? sourceCode.text.slice(afterBrace, firstProperty.range[0]) : '';
-		const field = `${indent}"node": ${JSON.stringify(expected)}${firstProperty ? ',' : ''}`;
 		return {
 			node: root,
 			messageId: 'missingNode',
 			data: { expected },
-			fix: nodeName
-				? (fixer) => fixer.insertTextAfterRange([root.range[0], afterBrace], field)
-				: null,
+			fix: nodeName ? (fixer) => insertFirstField(fixer, root, sourceCode, 'node', expected) : null,
 		};
 	}
 
@@ -197,6 +200,21 @@ function checkNodeName(
 		data: { actual: displayValue(value, sourceCode), expected },
 		fix: nodeName ? (fixer) => fixer.replaceText(value, JSON.stringify(expected)) : null,
 	};
+}
+
+function insertFirstField(
+	fixer: TSESLint.RuleFixer,
+	root: TSESTree.ObjectExpression,
+	sourceCode: TSESLint.SourceCode,
+	key: string,
+	value: string,
+): TSESLint.RuleFix {
+	const [firstProperty] = root.properties;
+	const afterBrace = root.range[0] + 1;
+	// Repeat the whitespace after "{", so the new field lines up with the others
+	const indent = firstProperty ? sourceCode.text.slice(afterBrace, firstProperty.range[0]) : '';
+	const field = `${indent}"${key}": ${JSON.stringify(value)}${firstProperty ? ',' : ''}`;
+	return fixer.insertTextAfterRange([root.range[0], afterBrace], field);
 }
 
 /** A string without its quotes, any other value as written */
