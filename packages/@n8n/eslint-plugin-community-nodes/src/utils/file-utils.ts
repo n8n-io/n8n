@@ -156,9 +156,10 @@ export function readPackageJsonRegisteredFiles(packageJsonPath: string): Registe
 }
 
 export function readPackageJsonCredentials(packageJsonPath: string): Set<string> {
-	const n8nConfig = readPackageJsonN8n(packageJsonPath);
-	const credentialPaths = n8nConfig.credentials;
-	const credentialFiles = resolveN8nFilePaths(packageJsonPath, credentialPaths);
+	const credentialFiles = resolveN8nFilePaths(
+		packageJsonPath,
+		readPackageJsonN8n(packageJsonPath).credentials,
+	);
 	const credentialNames: string[] = [];
 
 	for (const credentialFile of credentialFiles) {
@@ -227,9 +228,7 @@ export function validateIconPath(
 }
 
 export function readPackageJsonNodes(packageJsonPath: string): string[] {
-	const n8nConfig = readPackageJsonN8n(packageJsonPath);
-	const nodePaths = n8nConfig.nodes;
-	return resolveN8nFilePaths(packageJsonPath, nodePaths);
+	return resolveN8nFilePaths(packageJsonPath, readPackageJsonN8n(packageJsonPath).nodes);
 }
 
 function findFilesRecursively(dir: string, matches: (fileName: string) => boolean): string[] {
