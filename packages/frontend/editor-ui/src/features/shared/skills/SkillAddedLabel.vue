@@ -7,7 +7,7 @@ const props = defineProps<{ scopes?: Array<{ label: string }> }>();
 const i18n = useI18n();
 const addedTo = computed(() => {
 	const scope = new Intl.ListFormat(i18n.locale, { type: 'unit', style: 'short' }).format(
-		props.scopes?.map(({ label }) => label),
+		props.scopes?.map(({ label }) => label) ?? [],
 	);
 	return i18n.baseText('settings.context.skills.catalog.addedTo', { interpolate: { scope } });
 });
