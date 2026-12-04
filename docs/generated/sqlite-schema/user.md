@@ -445,8 +445,10 @@ erDiagram
 }
 "oauth_refresh_tokens" {
   varchar clientId FK
+  bigint consumedAt
   datetime_3_ createdAt
   bigint expiresAt
+  varchar familyId
   varchar resource
   TEXT scope
   varchar_255_ token PK

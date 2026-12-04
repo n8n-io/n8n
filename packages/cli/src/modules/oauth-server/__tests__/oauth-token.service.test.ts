@@ -237,9 +237,21 @@ describe('OAuthTokenService', () => {
 					expiresAt: expect.any(Number),
 					scope: ['workflow:read'],
 					resource: TEST_RESOURCE_URL,
+					familyId: expect.any(String),
 				},
 				expect.anything(),
 			);
+		});
+
+		it('should start a new token family for each sign-in', async () => {
+			await service.saveTokenPair('a1', 'r1', 'client', 'user', [], TEST_RESOURCE_URL);
+			await service.saveTokenPair('a2', 'r2', 'client', 'user', [], TEST_RESOURCE_URL);
+
+			const [first, second] = refreshTokenRepository.insertToken.mock.calls.map(
+				([token]) => token.familyId,
+			);
+			expect(first).toEqual(expect.any(String));
+			expect(first).not.toBe(second);
 		});
 	});
 
@@ -291,6 +303,29 @@ describe('OAuthTokenService', () => {
 			expect(refreshTokenRepository.deleteValidByToken).toHaveBeenCalled();
 			expect(accessTokenRepository.insertToken).toHaveBeenCalledTimes(1);
 			expect(refreshTokenRepository.insertToken).toHaveBeenCalledTimes(1);
+		});
+
+		it('carries the family onto the rotated refresh token', async () => {
+			const clientId = 'client-123';
+			refreshTokenRepository.findByToken.mockResolvedValue(
+				mock<RefreshToken>({
+					token: 'current-token',
+					clientId,
+					userId: 'user-456',
+					expiresAt: Date.now() + 1000000,
+					scope: [],
+					resource: TEST_RESOURCE_URL,
+					familyId: 'family-1',
+				}),
+			);
+			refreshTokenRepository.deleteValidByToken.mockResolvedValue(1);
+
+			await service.validateAndRotateRefreshToken('current-token', clientId);
+
+			expect(refreshTokenRepository.insertToken).toHaveBeenCalledWith(
+				expect.objectContaining({ familyId: 'family-1' }),
+				expect.anything(),
+			);
 		});
 
 		it('should honor resource when rotating refresh token', async () => {
