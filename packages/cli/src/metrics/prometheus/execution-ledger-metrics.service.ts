@@ -39,6 +39,7 @@ export class PrometheusExecutionLedgerMetricsService implements PrometheusMetric
 	private initBacklogGauges() {
 		const prefix = this.config.prefix;
 		const query = this.databaseQueries.executionLedgerBacklog(BACKLOG_CACHE_TTL_MS);
+		const parkedQuery = this.databaseQueries.executionLedgerParkedRows(BACKLOG_CACHE_TTL_MS);
 
 		new promClient.Gauge({
 			name: `${prefix}execution_ledger_backlog_rows`,
@@ -58,6 +59,21 @@ export class PrometheusExecutionLedgerMetricsService implements PrometheusMetric
 						oldestMs === null ? 0 : Math.max(0, takenAtMs - oldestMs) * Time.milliseconds.toSeconds,
 					),
 				);
+			},
+		});
+
+		new promClient.Gauge({
+			name: `${prefix}execution_ledger_parked_rows`,
+			help: 'Number of parked execution ledger rows by fold step, including _unreadable and unregistered steps.',
+			labelNames: ['step'],
+			async collect() {
+				const counts = await parkedQuery.get();
+				if (counts === undefined) return;
+
+				this.reset();
+				for (const [step, rows] of Object.entries(counts)) {
+					this.set({ step }, rows);
+				}
 			},
 		});
 	}
