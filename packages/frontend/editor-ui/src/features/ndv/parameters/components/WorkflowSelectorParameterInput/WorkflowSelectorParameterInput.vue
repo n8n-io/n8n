@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { ComponentPublicInstance } from 'vue';
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
@@ -18,7 +17,6 @@ import ExpressionParameterInput from '../ExpressionParameterInput.vue';
 import ResourceLocatorDropdown from '../ResourceLocator/ResourceLocatorDropdown.vue';
 import ResourceLocatorListToggle from '../ResourceLocator/ResourceLocatorListToggle.vue';
 import ParameterIssues from '../ParameterIssues.vue';
-import { onClickOutside } from '@vueuse/core';
 import { useRouter } from 'vue-router';
 import { useResourceLocatorDropdown } from '../../composables/useResourceLocatorDropdown';
 import { useResourceLocatorModes } from '../../composables/useResourceLocatorModes';
@@ -80,12 +78,11 @@ const router = useRouter();
 const i18n = useI18n();
 const container = ref<HTMLDivElement>();
 const dropdownTriggerRef = ref<InstanceType<typeof ResourceLocatorListToggle>>();
-const dropdown = ref<ComponentPublicInstance<typeof ResourceLocatorDropdown>>();
+const dropdown = ref<InstanceType<typeof ResourceLocatorDropdown>>();
 const telemetry = useTelemetry();
 const toast = useToast();
 
 const width = ref(0);
-const inputRef = ref<HTMLInputElement | undefined>();
 
 const {
 	hasMoreWorkflowsToLoad,
@@ -109,7 +106,7 @@ const { isListMode, getUpdatedModePayload, selectedMode, supportedModes, getMode
 	);
 
 const { hideDropdown, isDropdownVisible, showDropdown, toggleDropdown, openFromKeyboard } =
-	useResourceLocatorDropdown(isListMode, inputRef);
+	useResourceLocatorDropdown(isListMode, dropdown, dropdownTriggerRef);
 
 const { onDocumentVisible } = useDocumentVisibility();
 
@@ -279,17 +276,6 @@ watch(
 	},
 );
 
-onClickOutside(
-	dropdown,
-	(event) => {
-		if (event.target instanceof HTMLElement && dropdown.value?.isWithinDropdown(event.target)) {
-			return;
-		}
-		isDropdownVisible.value = false;
-	},
-	{ ignore: [dropdownTriggerRef] },
-);
-
 const onAddResourceClicked = async () => {
 	try {
 		const projectId = projectStore.currentProjectId;
@@ -429,7 +415,6 @@ const onAddResourceClicked = async () => {
 							>
 								<ExpressionParameterInput
 									v-if="isValueExpression || forceShowExpression"
-									ref="input"
 									:model-value="expressionDisplayValue"
 									:path="path"
 									:is-read-only="isReadOnly"
@@ -439,7 +424,6 @@ const onAddResourceClicked = async () => {
 								/>
 								<N8nInput
 									v-else
-									ref="input"
 									:class="{ [$style.selectInput]: isListMode }"
 									:size="inputSize"
 									:model-value="valueToDisplay"

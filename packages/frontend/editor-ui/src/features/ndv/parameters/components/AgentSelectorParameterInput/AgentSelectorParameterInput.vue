@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { ComponentPublicInstance } from 'vue';
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createEventBus } from '@n8n/utils/event-bus';
@@ -11,7 +10,6 @@ import type {
 	ResourceLocatorModes,
 } from 'n8n-workflow';
 import { useI18n } from '@n8n/i18n';
-import { onClickOutside } from '@vueuse/core';
 import { useRouter } from 'vue-router';
 import DraggableTarget from '@/app/components/DraggableTarget.vue';
 import ExpressionParameterInput from '../ExpressionParameterInput.vue';
@@ -76,8 +74,7 @@ const { debounce } = useDebounce();
 
 const container = ref<HTMLDivElement>();
 const dropdownTriggerRef = ref<InstanceType<typeof ResourceLocatorListToggle>>();
-const dropdown = ref<ComponentPublicInstance<typeof ResourceLocatorDropdown>>();
-const inputRef = ref<HTMLInputElement | undefined>();
+const dropdown = ref<InstanceType<typeof ResourceLocatorDropdown>>();
 const width = ref(0);
 
 // Scope to the workflow's owning project so the picker only lists agents that
@@ -117,7 +114,7 @@ const { isListMode, getUpdatedModePayload, selectedMode, supportedModes, getMode
 	);
 
 const { hideDropdown, isDropdownVisible, showDropdown, toggleDropdown, openFromKeyboard } =
-	useResourceLocatorDropdown(isListMode, inputRef);
+	useResourceLocatorDropdown(isListMode, dropdown, dropdownTriggerRef);
 
 const valueToDisplay = computed<INodeParameterResourceLocator['value']>(() => {
 	const value = typeof props.modelValue === 'object' ? props.modelValue?.value : props.modelValue;
@@ -289,17 +286,6 @@ watch(
 	},
 );
 
-onClickOutside(
-	dropdown,
-	(event) => {
-		if (event.target instanceof HTMLElement && dropdown.value?.isWithinDropdown(event.target)) {
-			return;
-		}
-		isDropdownVisible.value = false;
-	},
-	{ ignore: [dropdownTriggerRef] },
-);
-
 defineExpose({ showDropdown });
 </script>
 <template>
@@ -391,7 +377,6 @@ defineExpose({ showDropdown });
 							>
 								<ExpressionParameterInput
 									v-if="isValueExpression || forceShowExpression"
-									ref="input"
 									:model-value="expressionDisplayValue"
 									:path="path"
 									:is-read-only="isReadOnly"
@@ -401,7 +386,6 @@ defineExpose({ showDropdown });
 								/>
 								<N8nInput
 									v-else
-									ref="input"
 									:class="{ [$style.selectInput]: isListMode }"
 									:size="inputSize"
 									:model-value="valueToDisplay"
