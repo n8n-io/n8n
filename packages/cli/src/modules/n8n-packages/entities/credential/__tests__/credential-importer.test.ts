@@ -1388,11 +1388,11 @@ describe('CredentialImporter', () => {
 		});
 
 		it('prepares a planned update before any write', async () => {
-			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
-				owned(targetProject.id, 'Old name'),
-			]);
+			const destination = owned(targetProject.id, 'Old name');
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([destination]);
+			credentialsFinder.findById.mockResolvedValueOnce(destination);
 			const plan = await importer.plan(context, selectedRequest());
-			credentialsService.prepareUpdateData.mockRejectedValue(new ForbiddenError('Not allowed'));
+			credentialsService.prepareUpdateData.mockRejectedValueOnce(new ForbiddenError('Not allowed'));
 
 			await expect(importer.assertCanUpdate(context, selectedRequest(), plan)).rejects.toThrow(
 				ForbiddenError,
