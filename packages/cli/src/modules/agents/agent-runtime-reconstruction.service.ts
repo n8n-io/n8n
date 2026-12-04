@@ -1085,7 +1085,7 @@ export class AgentRuntimeReconstructionService {
 	private modelNodeResolver(
 		projectId: string,
 		credentialProvider: AgentCredentialProvider,
-		instrumentation?: Pick<AgentRuntimeInstrumentation, 'modelFetch' | 'disableProviderTools'>,
+		instrumentation?: Pick<AgentRuntimeInstrumentation, 'wrapModelFetch' | 'disableProviderTools'>,
 	): ModelNodeResolver {
 		return async (config) =>
 			await this.resolveModelNode(config, projectId, credentialProvider, instrumentation);
@@ -1100,7 +1100,7 @@ export class AgentRuntimeReconstructionService {
 		{ modelNode: node, credential: credentialId, model: modelId }: ModelNodeConfig,
 		projectId: string,
 		credentialProvider: AgentCredentialProvider,
-		instrumentation?: Pick<AgentRuntimeInstrumentation, 'modelFetch' | 'disableProviderTools'>,
+		instrumentation?: Pick<AgentRuntimeInstrumentation, 'wrapModelFetch' | 'disableProviderTools'>,
 	): Promise<LanguageModel> {
 		if (!isNodeParameters(node.nodeParameters)) {
 			throw new UserError(`The parameters of the model node "${node.nodeType}" are not valid`);
@@ -1132,7 +1132,7 @@ export class AgentRuntimeReconstructionService {
 					? withoutProviderTools(supplied)
 					: supplied;
 				return await createOpenAiConfigModel(config, egressFilter, {
-					fetch: instrumentation?.modelFetch,
+					wrapFetch: instrumentation?.wrapModelFetch,
 					id: modelId,
 					// A redirect must stay within the allowed domains too.
 					assertAllowedUrl,

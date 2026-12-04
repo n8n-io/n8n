@@ -652,19 +652,42 @@ describe('createOpenAiConfigModel', () => {
 		await vi.waitFor(() => expect(closedRequests).toBe(1));
 	});
 
-	it('sends the request through a replacement transport', async () => {
+	it('sends the request through a wrapper that replaces the transport', async () => {
 		const fetch = vi.fn<typeof globalThis.fetch>(
 			async () =>
 				new Response(JSON.stringify(completion({ content: 'Recorded' })), {
 					headers: { 'content-type': 'application/json' },
 				}),
 		);
-		const model = await createOpenAiConfigModel(integratorConfig(), blockAll, { fetch });
+		const model = await createOpenAiConfigModel(integratorConfig(), blockAll, {
+			wrapFetch: () => fetch,
+		});
 
 		const result = await generateText({ model, prompt: 'Hi' });
 
 		expect(result.text).toBe('Recorded');
 		expect(fetch).toHaveBeenCalledWith(`${baseUrl}/chat/completions`, expect.anything());
+		expect(requests).toHaveLength(0);
+	});
+
+	it('keeps the egress filter of the node under a wrapper that records the calls', async () => {
+		const recorded: Array<RequestInfo | URL> = [];
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), maxRetries: 0 },
+			blockAll,
+			{
+				wrapFetch: (transport) => async (input, init) => {
+					recorded.push(input);
+					return await transport(input, init);
+				},
+			},
+		);
+
+		await expect(generateText({ model, prompt: 'Hi', maxRetries: 0 })).rejects.toThrow(
+			'Blocked by the egress policy',
+		);
+
+		expect(recorded).toEqual([`${baseUrl}/chat/completions`]);
 		expect(requests).toHaveLength(0);
 	});
 
