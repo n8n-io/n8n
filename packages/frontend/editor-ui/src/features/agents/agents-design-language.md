@@ -157,8 +157,8 @@ Do not cap configuration at a fixed maximum width. Below 680 pixels of available
 workspace, fill the viewport with one panel at a time, above the sidebar. Measure
 the original workspace to keep this layout stable when the sidebar is open.
 Close either chat to show the full-width configuration. Use Chat to reopen the
-selected mode. Keep both panels mounted. Keep the mode selector and composer
-actions inside the input at narrow widths. Show the same preview disclaimer
+selected mode. Keep both panels mounted. Keep the mode selector row and the
+composer actions inside the chat panel at narrow widths. Show the same preview disclaimer
 below both composers, including empty chats. Use the same footer spacing.
 
 Keep both composers at the same fixed height. Put the placeholder and prompt text
