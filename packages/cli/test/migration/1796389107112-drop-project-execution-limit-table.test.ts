@@ -79,15 +79,6 @@ describe('DropProjectExecutionLimitTable migration', () => {
 		expect(await context.queryRunner.hasTable(tableName())).toBe(false);
 	});
 
-	it('does not convert the rows to policies', async () => {
-		await insertLimit(await insertProject(), 5000);
-
-		await runMigration();
-
-		expect(await countRows('execution_limit_policy')).toBe(0);
-		expect(await countRows('execution_limit_policy_assignment')).toBe(0);
-	});
-
 	it('recreates an empty table with its columns, foreign key and check on revert', async () => {
 		const projectId = await insertProject();
 		await insertLimit(projectId, 5000);

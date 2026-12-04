@@ -10,10 +10,9 @@ import { createAdmin, createMember, createOwner, createUser } from '@test-integr
 import * as utils from '@test-integration/utils';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['execution-limits', 'project'],
+	endpointGroups: ['execution-limits'],
 	modules: ['execution-limits'],
-	enabledFeatures: [LICENSE_FEATURES.EXECUTION_LIMITS, LICENSE_FEATURES.PROJECT_ROLE_ADMIN],
-	quotas: { 'quota:maxTeamProjects': -1 },
+	enabledFeatures: [LICENSE_FEATURES.EXECUTION_LIMITS],
 });
 
 const INSTANCE_PATH = '/execution-limits/instance';
