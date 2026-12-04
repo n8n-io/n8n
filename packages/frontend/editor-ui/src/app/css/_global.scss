@@ -24,7 +24,7 @@
 	font-weight: var(--font-weight--regular);
 }
 
-// Dialog
+// Element Plus overlay. Message boxes and drawers still use it.
 .el-overlay {
 	background-color: var(--dialog--overlay--color--background--dark);
 	pointer-events: auto;
@@ -32,47 +32,6 @@
 
 #app-modals .el-overlay {
 	position: absolute;
-}
-
-.el-dialog {
-	border: var(--border);
-	box-shadow: 0 6px 16px rgb(68 28 23 / 6%);
-	border-radius: 8px;
-
-	&.classic {
-		.el-dialog__header {
-			padding: 15px 20px;
-		}
-
-		.el-dialog__headerbtn {
-			position: absolute;
-			top: 0;
-			right: -50px;
-			color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
-			background-color: light-dark(var(--color--neutral-950), var(--color--neutral-150));
-			border-radius: 0 18px 18px 0;
-			z-index: 110;
-			font-size: 1.7em;
-			text-align: center;
-			line-height: 30px;
-			height: 50px;
-			width: 50px;
-			.el-dialog__close {
-				color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
-				font-weight: var(--font-weight--regular);
-			}
-			.el-dialog__close:hover {
-				transform: scale(1.2);
-			}
-		}
-		.el-dialog__body {
-			color: var(--text-color);
-			padding: 0 20px 20px;
-		}
-		.el-dialog__title {
-			color: var(--text-color);
-		}
-	}
 }
 
 .el-message-box {
