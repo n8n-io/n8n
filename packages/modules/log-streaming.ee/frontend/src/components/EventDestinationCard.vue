@@ -12,7 +12,6 @@ import { assert } from '@n8n/utils/assert';
 import {
 	N8nActionDropdown,
 	N8nCard,
-	N8nHeading,
 	N8nSwitch,
 	N8nText,
 	type ActionDropdownItem,
@@ -157,9 +156,9 @@ async function onAction(action: string) {
 	<N8nCard :class="$style.cardLink" data-test-id="destination-card" @click="onClick">
 		<template #header>
 			<div>
-				<N8nHeading tag="h2" bold :class="$style.cardHeading">
+				<N8nText tag="h2" bold :class="$style.cardHeading" step="md">
 					{{ destination.label }}
-				</N8nHeading>
+				</N8nText>
 				<div :class="$style.cardDescription">
 					<N8nText color="text-light" size="small">
 						<span>{{ i18n.baseText(typeLabelName) }}</span>

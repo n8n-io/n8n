@@ -145,6 +145,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		refreshToken: string,
 		clientId: string,
 		resource?: string,
+		onResourceResolved?: (grantedResource: string) => void,
 	): Promise<OAuthTokens> {
 		const refreshTokenRecord = await this.refreshTokenRepository.findByToken(
 			refreshToken,
@@ -164,6 +165,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		// Checked before the row is consumed, so a refused request leaves the refresh
 		// token usable.
 		const grantedResource = refreshTokenRecord.resource;
+		onResourceResolved?.(grantedResource);
 		if (
 			resource &&
 			!(await isSameProtectedResource(this.resourceRegistry, resource, grantedResource))

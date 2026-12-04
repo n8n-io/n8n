@@ -65,7 +65,6 @@ describe('AgentBuilderEditorColumn — childrenDisabled composes streaming and c
 				plugins: [createTestingPinia({ createSpy: vi.fn })],
 				stubs: {
 					N8nCard: { template: '<div><slot /></div>' },
-					N8nHeading: { template: '<div><slot /></div>' },
 					N8nButton: { template: '<button><slot /><slot name="icon" /></button>' },
 					N8nIcon: { template: '<span />', props: ['icon', 'size'] },
 					N8nIconButton: { template: '<button />' },
@@ -164,7 +163,6 @@ describe('AgentBuilderEditorColumn — childrenDisabled composes streaming and c
 				plugins: [createTestingPinia({ createSpy: vi.fn })],
 				stubs: {
 					N8nCard: { template: '<div><slot /></div>' },
-					N8nHeading: { template: '<div><slot /></div>' },
 					N8nIcon: { template: '<span />', props: ['icon', 'size'] },
 					N8nIconButton: { template: '<button />' },
 					N8nOption: { template: '<div />', props: ['value', 'label', 'disabled'] },

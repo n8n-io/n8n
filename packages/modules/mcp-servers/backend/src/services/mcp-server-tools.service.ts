@@ -50,7 +50,11 @@ import {
 	type WorkflowToolListItem,
 	type WorkflowToolRefusal,
 } from '../ports/workflow-tool.port';
-import type { McpServerActor, McpServerToolDraftStatus } from '../utils/mcp-server-events';
+import type {
+	McpServerActor,
+	McpServerToolDraftStatus,
+	McpServerToolUpdatedField,
+} from '../utils/mcp-server-events';
 import {
 	applyInputSettings,
 	invalidFixedInputs,
@@ -366,7 +370,9 @@ export class McpServerToolsService {
 			this.events.emit('mcp-server-tool-added', {
 				...actor,
 				serverId: server.id,
+				toolId: tool.id,
 				toolKind: tool.kind,
+				draftSource: tool.draftSource,
 			});
 		}
 		return saved.map((tool) => toSkillResponse(tool, checks.get(tool.targetId ?? '')));
@@ -640,7 +646,9 @@ export class McpServerToolsService {
 			this.events.emit('mcp-server-tool-added', {
 				...actor,
 				serverId: server.id,
+				toolId: tool.id,
 				toolKind: tool.kind,
+				draftSource: tool.draftSource,
 				...(workflowTrigger && { workflowTrigger }),
 			});
 		}
@@ -709,7 +717,9 @@ export class McpServerToolsService {
 		this.events.emit('mcp-server-tool-added', {
 			...actor,
 			serverId: server.id,
+			toolId: saved.id,
 			toolKind: saved.kind,
+			draftSource: saved.draftSource,
 		});
 		return toToolResponse(saved, described.reason ?? null);
 	}
@@ -731,7 +741,9 @@ export class McpServerToolsService {
 		this.events.emit('mcp-server-tool-added', {
 			...actor,
 			serverId: server.id,
+			toolId: saved.id,
 			toolKind: saved.kind,
+			draftSource: saved.draftSource,
 		});
 		return toToolResponse(saved, null);
 	}
@@ -742,12 +754,14 @@ export class McpServerToolsService {
 		serverId: string,
 		toolId: string,
 		node: McpServerNodeTool,
+		actor: McpServerActor,
 	): Promise<McpServerToolResponse> {
 		const tool = await this.findTool(projectId, serverId, toolId);
 		if (tool.kind !== 'node') throw new BadRequestError('Only a node tool has a node.');
 		const description = await this.checkNode(user, projectId, node);
+		const prevNode = readNodeTool(tool.toolData);
 		const toolName =
-			readNodeTool(tool.toolData)?.name === node.name
+			prevNode?.name === node.name
 				? tool.toolName
 				: await this.nodeToolName(tool.serverId, node.name, tool.id);
 		const updated = await this.tools.updateInServer(tool.serverId, tool.id, {
@@ -756,6 +770,25 @@ export class McpServerToolsService {
 			toolData: { node },
 		});
 		if (!updated) throw new McpServerToolNotFoundError();
+		const fields: McpServerToolUpdatedField[] = [
+			...(toolName !== tool.toolName ? (['tool_name'] as const) : []),
+			...(description !== tool.description ? (['description'] as const) : []),
+		];
+		if (
+			fields.length === 0 ||
+			JSON.stringify(prevNode?.nodeParameters) !== JSON.stringify(node.nodeParameters) ||
+			JSON.stringify(prevNode?.credentials) !== JSON.stringify(node.credentials)
+		) {
+			fields.push('inputs');
+		}
+		this.events.emit('mcp-server-tool-updated', {
+			...actor,
+			serverId: updated.serverId,
+			toolId: updated.id,
+			toolKind: updated.kind,
+			fields,
+			draftSource: updated.draftSource,
+		});
 		return toToolResponse(updated, null);
 	}
 
@@ -791,6 +824,7 @@ export class McpServerToolsService {
 		serverId: string,
 		toolId: string,
 		changes: UpdateMcpServerToolDto,
+		actor: McpServerActor,
 		draftSource: Extract<McpServerToolDraftSource, 'ai' | 'edited'> = 'edited',
 	): Promise<McpServerToolResponse> {
 		const tool = await this.findTool(projectId, serverId, toolId);
@@ -808,6 +842,11 @@ export class McpServerToolsService {
 			inputs && Object.keys(inputs).length > 0
 				? await this.inputSettingsChange(projectId, tool, inputs)
 				: undefined;
+		const fields: McpServerToolUpdatedField[] = [
+			...(textChanges.toolName !== undefined ? (['tool_name'] as const) : []),
+			...(textChanges.description !== undefined ? (['description'] as const) : []),
+			...(toolData ? (['inputs'] as const) : []),
+		];
 		const update: McpServerToolChanges = {
 			...textChanges,
 			...(textChanged && { draftSource }),
@@ -818,6 +857,16 @@ export class McpServerToolsService {
 				? await this.tools.updateInServer(tool.serverId, tool.id, update)
 				: tool;
 		if (!updated) throw new McpServerToolNotFoundError();
+		if (fields.length > 0) {
+			this.events.emit('mcp-server-tool-updated', {
+				...actor,
+				serverId: updated.serverId,
+				toolId: updated.id,
+				toolKind: updated.kind,
+				fields,
+				draftSource: updated.draftSource,
+			});
+		}
 		return toToolResponse(updated, await this.brokenReason(projectId, updated));
 	}
 
@@ -881,6 +930,7 @@ export class McpServerToolsService {
 			throw new McpServerNodeToolTextFixedError();
 		}
 		if (tool.kind === 'agent') await this.assertCanAddAgents(user, projectId);
+		const startedAt = Date.now();
 		const track = (status: McpServerToolDraftStatus) =>
 			this.events.emit('mcp-server-tool-drafted', {
 				...actor,
@@ -888,6 +938,7 @@ export class McpServerToolsService {
 				field: field ?? 'both',
 				stage: 'tool',
 				status,
+				durationMs: Math.max(0, Date.now() - startedAt),
 			});
 		if (!(await this.textDrafts.isAvailable(user))) {
 			track('not_available');
@@ -1021,6 +1072,7 @@ export class McpServerToolsService {
 	): Promise<McpServerWorkflowToolDraftResponse> {
 		await this.assertCanAddAgents(user, projectId);
 		const server = await this.findServer(projectId, serverId);
+		const startedAt = Date.now();
 		const track = (status: McpServerToolDraftStatus) =>
 			this.events.emit('mcp-server-tool-drafted', {
 				...actor,
@@ -1028,6 +1080,7 @@ export class McpServerToolsService {
 				field: input.field ?? 'both',
 				stage: 'add_step',
 				status,
+				durationMs: Math.max(0, Date.now() - startedAt),
 			});
 		if (!(await this.textDrafts.isAvailable(user))) {
 			track('not_available');
@@ -1075,6 +1128,7 @@ export class McpServerToolsService {
 		actor: McpServerActor,
 	): Promise<McpServerWorkflowToolDraftResponse> {
 		const server = await this.findServer(projectId, serverId);
+		const startedAt = Date.now();
 		const track = (status: McpServerToolDraftStatus) =>
 			this.events.emit('mcp-server-tool-drafted', {
 				...actor,
@@ -1082,6 +1136,7 @@ export class McpServerToolsService {
 				field: input.field ?? 'both',
 				stage: 'add_step',
 				status,
+				durationMs: Math.max(0, Date.now() - startedAt),
 			});
 		if (!(await this.textDrafts.isAvailable(user))) {
 			track('not_available');
@@ -1258,9 +1313,65 @@ export class McpServerToolsService {
 		}
 	}
 
-	async removeTool(projectId: string, serverId: string, toolId: string): Promise<void> {
+	async removeTool(
+		projectId: string,
+		serverId: string,
+		toolId: string,
+		actor: McpServerActor,
+	): Promise<void> {
 		const tool = await this.findTool(projectId, serverId, toolId);
-		await this.tools.deleteInServer(tool.serverId, tool.id);
+		const deleted = await this.tools.deleteInServer(tool.serverId, tool.id);
+		if (deleted) {
+			const toolAgeSeconds =
+				tool.createdAt instanceof Date
+					? Math.max(0, Math.floor((Date.now() - tool.createdAt.getTime()) / 1000))
+					: 0;
+			this.events.emit('mcp-server-tool-removed', {
+				...actor,
+				serverId: tool.serverId,
+				toolId: tool.id,
+				toolKind: tool.kind,
+				toolAgeSeconds,
+			});
+		}
+	}
+
+	/**
+	 * Counts broken tools across the given active servers, grouped by broken reason.
+	 * Uses the same per-tool checks as `listTools`, batched and cancellable for the daily snapshot.
+	 */
+	async countBrokenToolsByReason(
+		servers: Array<{ id: string; projectId: string }>,
+		toolsByServer: Map<string, McpServerTool[]>,
+		signal?: AbortSignal,
+	): Promise<Partial<Record<McpServerToolBrokenReason, number>>> {
+		const counts: Partial<Record<McpServerToolBrokenReason, number>> = {};
+		const increment = (reason: McpServerToolBrokenReason | null) => {
+			if (reason) counts[reason] = (counts[reason] ?? 0) + 1;
+		};
+
+		for (const server of servers) {
+			if (signal?.aborted) return counts;
+			const serverTools = toolsByServer.get(server.id);
+			if (!serverTools || serverTools.length === 0) continue;
+
+			const skillChecks = await this.checkSkills(server.projectId, serverTools);
+			for (let i = 0; i < serverTools.length; i += CHECK_BATCH_SIZE) {
+				if (signal?.aborted) return counts;
+				const batch = serverTools.slice(i, i + CHECK_BATCH_SIZE);
+				const reasons = await Promise.all(
+					batch.map(async (tool) => {
+						if (tool.kind === 'skill') {
+							const check = skillChecks.get(tool.targetId ?? '');
+							return !check || !check.available ? (check?.reason ?? 'deleted') : null;
+						}
+						return await this.brokenReason(server.projectId, tool);
+					}),
+				);
+				for (const reason of reasons) increment(reason);
+			}
+		}
+		return counts;
 	}
 
 	private async assertCanAddAgents(user: User, projectId: string): Promise<void> {

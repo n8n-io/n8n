@@ -5,13 +5,7 @@ import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
-import {
-	N8nButton,
-	N8nHeading,
-	N8nSettingsLayout,
-	N8nSettingsPageHeader,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nButton, N8nSettingsLayout, N8nSettingsPageHeader, N8nText } from '@n8n/design-system';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { VIEWS } from '@/app/constants';
@@ -135,9 +129,9 @@ onMounted(async () => {
 		>
 			<template #empty>
 				<div :class="$style.empty" data-test-id="collections-empty-state">
-					<N8nHeading tag="h2" size="medium" bold>
+					<N8nText tag="h2" step="md" bold>
 						{{ i18n.baseText('settings.context.collections.empty.title') }}
-					</N8nHeading>
+					</N8nText>
 					<N8nText color="text-light">
 						{{ i18n.baseText('settings.context.collections.empty.description') }}
 					</N8nText>

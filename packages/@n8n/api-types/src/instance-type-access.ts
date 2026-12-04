@@ -38,3 +38,9 @@ export type InstanceTypeAccessResponse = {
 	 */
 	uninstalledCommunityTypes?: UninstalledCommunityNodeAccess[];
 };
+
+/**
+ * What `PATCH /node-type-policies/instance/access` and `PATCH /credential-type-policies/instance/access`
+ * return next to the saved policy: the access of each type under the version that the write left.
+ */
+export type InstanceTypeAccessWriteResult = { access: InstanceTypeAccessResponse };

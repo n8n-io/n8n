@@ -6,7 +6,6 @@ import {
 	N8nEmptyState,
 	N8nActionDropdown,
 	N8nButton,
-	N8nHeading,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
@@ -131,9 +130,9 @@ const onTableAction = (action: string, settings: ChatProviderSettingsDto) => {
 		</div>
 		<div v-else>
 			<div :class="$style.header">
-				<N8nHeading size="medium" :bold="true">
+				<N8nText step="md" :bold="true">
 					{{ i18n.baseText('settings.chatHub.providers.table.title') }}
-				</N8nHeading>
+				</N8nText>
 				<div :class="$style.actions">
 					<N8nTooltip :content="i18n.baseText('settings.chatHub.providers.table.refresh.tooltip')">
 						<N8nButton

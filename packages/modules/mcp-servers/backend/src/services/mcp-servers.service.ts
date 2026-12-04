@@ -21,7 +21,7 @@ import {
 } from '../database/repositories/mcp-server.repository';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { RefreshTokenPort } from '../ports/refresh-token.port';
-import type { McpServerActor } from '../utils/mcp-server-events';
+import type { McpServerActor, McpServerUpdatedField } from '../utils/mcp-server-events';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 
 function toResponse(server: McpServer, project: McpServerProject): McpServerResponse {
@@ -118,9 +118,20 @@ export class McpServersService {
 		if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
 
 		const { slug, expectedSlug, ...rest } = dto;
+		const updatedFields: McpServerUpdatedField[] = [
+			...(rest.name !== undefined ? (['name'] as const) : []),
+			...(rest.description !== undefined ? (['description'] as const) : []),
+		];
 		if (slug === undefined) {
 			const server = await this.servers.update(projectId, serverId, rest);
 			if (!server) throw new McpServerNotFoundError();
+			if (updatedFields.length > 0) {
+				this.events.emit('mcp-server-updated', {
+					...actor,
+					serverId: server.id,
+					fields: updatedFields,
+				});
+			}
 			return await this.withProject(server);
 		}
 
@@ -166,6 +177,13 @@ export class McpServersService {
 				connectionCount,
 			});
 		}
+		if (updatedFields.length > 0) {
+			this.events.emit('mcp-server-updated', {
+				...actor,
+				serverId: server.id,
+				fields: updatedFields,
+			});
+		}
 
 		return await this.withProject(server);
 	}
@@ -178,7 +196,18 @@ export class McpServersService {
 		if (!(await this.servers.softDelete(projectId, server.id))) {
 			throw new McpServerNotFoundError();
 		}
-		this.events.emit('mcp-server-deleted', { ...actor, serverId, projectId });
+		const toolCounts = await this.tools.countByServers([server.id]);
+		const serverAgeSeconds =
+			server.createdAt instanceof Date
+				? Math.max(0, Math.floor((Date.now() - server.createdAt.getTime()) / 1000))
+				: 0;
+		this.events.emit('mcp-server-deleted', {
+			...actor,
+			serverId,
+			projectId,
+			serverAgeSeconds,
+			toolCount: toolCounts?.get(server.id) ?? 0,
+		});
 	}
 
 	/**

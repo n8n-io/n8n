@@ -106,6 +106,26 @@ const CREDENTIAL_ACCESS = {
 	airtableOAuth2Api: 'deny',
 } as const;
 
+/** A saved write at `version`, with the access of each type of `kind` after `changes`. */
+const written = (
+	kind: string,
+	changes: ReadonlyArray<{ type: string; access: PolicyAction }>,
+	version = 2,
+) => ({
+	scopeId: null,
+	rules: [],
+	defaultAction: 'allow',
+	version,
+	warnings: [],
+	access: access(
+		{
+			...(kind === 'node' ? NODE_ACCESS : CREDENTIAL_ACCESS),
+			...Object.fromEntries(changes.map(({ type, access }) => [type, access])),
+		},
+		version,
+	),
+});
+
 const renderDialog = createComponentRenderer(CredentialTypeAccessDialog, {
 	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
 });
@@ -152,13 +172,10 @@ describe('CredentialTypeAccessDialog', () => {
 		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
 			access(kind === 'node' ? NODE_ACCESS : CREDENTIAL_ACCESS),
 		);
-		mocks.setInstanceTypeAccess.mockImplementation(async () => ({
-			scopeId: null,
-			rules: [],
-			defaultAction: 'allow',
-			version: 2,
-			warnings: [],
-		}));
+		mocks.setInstanceTypeAccess.mockImplementation(
+			async (_context, kind: string, { changes }: { changes: Parameters<typeof written>[1] }) =>
+				written(kind, changes),
+		);
 		mocks.fetchNodeTypeUsage.mockResolvedValue({
 			'n8n-nodes-base.airtable': { uses: 1, workflows: 1, activeWorkflows: 1, projects: 1 },
 		});
@@ -295,11 +312,13 @@ describe('CredentialTypeAccessDialog', () => {
 		await fireEvent.click(selectsIn(getByTestId('credential-type-access-related-node'))[0]);
 
 		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1));
-		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
-			changes: [{ type: 'n8n-nodes-base.airtable', access: 'deny' }],
-			version: 1,
-		});
-		// Lets the save and its access read end, so that a later save of the credential type would show.
+		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(
+			expect.anything(),
+			'node',
+			{ changes: [{ type: 'n8n-nodes-base.airtable', access: 'deny' }], version: 1 },
+			{ includeUninstalledCommunityTypes: true },
+		);
+		// Lets the save end, so that a later save of the credential type would show.
 		await new Promise((resolve) => setTimeout(resolve));
 		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1);
 		expect(
@@ -343,10 +362,12 @@ describe('CredentialTypeAccessDialog', () => {
 		review.resolve(true);
 
 		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1));
-		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'credential', {
-			changes: [{ type: 'airtableTokenApi', access: 'deny' }],
-			version: 1,
-		});
+		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(
+			expect.anything(),
+			'credential',
+			{ changes: [{ type: 'airtableTokenApi', access: 'deny' }], version: 1 },
+			undefined,
+		);
 	});
 
 	it('shows node types without access for a user who cannot manage them', async () => {
@@ -397,7 +418,7 @@ describe('CredentialTypeAccessDialog', () => {
 		await waitFor(() => expect(airtableSelect()).toHaveAttribute('data-value', 'allow'));
 	});
 
-	it('keeps the saved access, not the access before the save, when the read after a save fails', async () => {
+	it('shows the access that a save returns, with no new read of the access', async () => {
 		const { getByTestId } = await setup('airtableApi');
 		mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
 		const credentialSelect = () =>
@@ -405,22 +426,20 @@ describe('CredentialTypeAccessDialog', () => {
 
 		await fireEvent.click(credentialSelect());
 
-		await waitFor(() =>
-			expect(toast.showError).toHaveBeenCalledWith(
-				expect.any(Error),
-				'Could not load the access of the types',
-			),
-		);
+		await waitFor(() => expect(useInstancePolicyStore().typeAccess.credential?.version).toBe(2));
 		expect(credentialSelect()).toHaveAttribute('data-value', 'deny');
+		expect(useInstancePolicyStore().typeAccess.credential?.types.get('airtableApi')?.access).toBe(
+			'deny',
+		);
+		expect(toast.showError).not.toHaveBeenCalled();
 	});
 
 	it('stops showing a saved access when a later policy version comes and its access fails to load', async () => {
 		const { getByTestId } = await setup('airtableApi');
-		mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
 		const credentialSelect = () =>
 			within(getByTestId('credential-type-access-credential')).getByTestId('type-access-select');
 		await fireEvent.click(credentialSelect());
-		await waitFor(() => expect(toast.showError).toHaveBeenCalled());
+		await waitFor(() => expect(useInstancePolicyStore().typeAccess.credential?.version).toBe(2));
 		expect(credentialSelect()).toHaveAttribute('data-value', 'deny');
 
 		// Another admin changed the policy since the save.
@@ -430,6 +449,7 @@ describe('CredentialTypeAccessDialog', () => {
 			defaultAction: 'allow',
 			version: 3,
 		});
+		mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
 		await useInstancePolicyStore().load(['credential']);
 
 		await waitFor(() => expect(credentialSelect()).not.toHaveAttribute('data-value'));
@@ -442,12 +462,6 @@ describe('CredentialTypeAccessDialog', () => {
 			.mockReturnValueOnce(firstSave.promise)
 			.mockReturnValueOnce(secondSave.promise);
 		const { getByTestId } = await setup('airtableApi');
-		// The server reads the type as restricted after the first save.
-		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
-			kind === 'node'
-				? access(NODE_ACCESS)
-				: access({ ...CREDENTIAL_ACCESS, airtableApi: 'deny' }, 2),
-		);
 		const credentialSelect = () =>
 			within(getByTestId('credential-type-access-credential')).getByTestId('type-access-select');
 
@@ -455,13 +469,7 @@ describe('CredentialTypeAccessDialog', () => {
 		await fireEvent.click(credentialSelect());
 		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1));
 		await fireEvent.click(credentialSelect());
-		firstSave.resolve({
-			scopeId: null,
-			rules: [],
-			defaultAction: 'allow',
-			version: 2,
-			warnings: [],
-		});
+		firstSave.resolve(written('credential', [{ type: 'airtableApi', access: 'deny' }]));
 		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(2));
 		await waitFor(() =>
 			expect(useInstancePolicyStore().typeAccess.credential?.types.get('airtableApi')?.access).toBe(
@@ -505,16 +513,21 @@ describe('CredentialTypeAccessDialog', () => {
 			),
 		);
 		const { getByTestId } = await setup('airtableApi');
+		const token = () => selectsIn(getByTestId('credential-type-access-related-credential'))[1];
+		expect(token()).toBeDisabled();
+
+		// Another admin changed the policy, and the access of that version does not load.
+		mocks.fetchInstancePolicy.mockResolvedValue({
+			scopeId: null,
+			rules: [],
+			defaultAction: 'allow',
+			version: 2,
+		});
 		mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+		await useInstancePolicyStore().load(['credential']);
 
-		await fireEvent.click(
-			within(getByTestId('credential-type-access-credential')).getByTestId('type-access-select'),
-		);
-		await waitFor(() => expect(toast.showError).toHaveBeenCalled());
-
-		const [, token] = selectsIn(getByTestId('credential-type-access-related-credential'));
-		expect(token).not.toHaveAttribute('data-value');
-		expect(token).toBeEnabled();
+		await waitFor(() => expect(token()).not.toHaveAttribute('data-value'));
+		expect(token()).toBeEnabled();
 	});
 
 	it('closes on Done', async () => {
