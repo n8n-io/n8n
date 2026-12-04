@@ -38,10 +38,15 @@ export interface ItemFilesContext {
 	combinedBinaryMode: boolean;
 }
 
-/** The file context of the items of a saved execution. */
+/**
+ * The file context of the items of a saved execution. `grantedBinaryIds` are the
+ * binaries that this caller granted to the run. Never pass the grant that is
+ * saved on the execution: it was given to the user who started the run, and
+ * any user who can read the run would get it.
+ */
 export function executionFilesContext(
 	execution: IExecutionResponse,
-	grantedBinaryIds = execution.data?.binaryDataAccess,
+	grantedBinaryIds?: string[],
 ): ItemFilesContext {
 	return {
 		source: {

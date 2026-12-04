@@ -885,8 +885,10 @@ type is given again, not stored again, so a second call on the same output
 gives the same fileIds. A file without a usable name matches on its bytes and
 type only. To find a file that the run passed on unchanged, such as a file of
 a mock input, the host matches the binary id. That file is listed with
-`passedOn: true` and does not count against the cap. A redacted execution
-stores no files. The host offers
+`passedOn: true` and does not count against the cap. The action stores only a
+file of this conversation or a binary of the run's workflow. It ignores the
+read access that is saved on the execution, because the user who reads the
+execution can be a different user. A redacted execution stores no files. The host offers
 `storeFiles` only when it sets `readBinary` and `storeWorkflowFile` on
 `storedFiles`.
 

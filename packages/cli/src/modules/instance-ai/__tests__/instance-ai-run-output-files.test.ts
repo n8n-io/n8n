@@ -346,6 +346,16 @@ describe('storeRunOutputFiles', () => {
 		});
 	});
 
+	it('passes only the binaries that the caller granted, not the grant saved on the run', async () => {
+		const storeOutputFile = vi.fn(async (b: IBinaryData) => storedFile(b));
+		const execution = executionOf(runOf({ Resize: [{ json: {}, binary: { data: binary('a') } }] }));
+		execution.data.binaryDataAccess = ['filesystem-v2:saved'];
+
+		await storeRunOutputFiles(execution, storeOutputFile, options);
+
+		expect(storeOutputFile).toHaveBeenCalledWith(binary('a'), { workflowId: 'wf-1' });
+	});
+
 	it('stores the files of the node that ran last, not of the last node in the run data', async () => {
 		const storeOutputFile = vi.fn(async (b: IBinaryData) => storedFile(b));
 		// A loop ran Loop again after Process, so Loop ran last.
@@ -472,6 +482,16 @@ describe('extractNodeOutput with files', () => {
 
 		expect(result.binaryFileCount).toBe(2);
 		expect(result).not.toHaveProperty('files');
+	});
+
+	it('does not pass the grant saved on the run to the store, because the reader can be another user', async () => {
+		const storeFile = vi.fn(async (b: IBinaryData) => storedFile(b));
+		const saved = executionOf(runOf({ Resize: [{ json: {}, binary: { data: binary('a') } }] }));
+		saved.data.binaryDataAccess = ['filesystem-v2:a'];
+
+		await extractNodeOutput(saved, 'Resize', { storeFile });
+
+		expect(storeFile).toHaveBeenCalledWith(binary('a'), { workflowId: 'wf-1' });
 	});
 
 	it('stores only the files of the returned page', async () => {

@@ -6096,6 +6096,8 @@ export async function extractNodeOutput(
 	let returnedCount = 0;
 	const outputs: NodeOutputBranch[] = [];
 	// The model sees only the JSON of an item, so the result counts the files apart.
+	// No grant: the reader can differ from the user who started the run. The store
+	// accepts a file of the reader's own chat, or a binary of the run's workflow.
 	const filesContext = executionFilesContext(execution);
 	const returnedItemsWithFiles: ItemWithFiles[] = [];
 	for (let outputIndex = 0; outputIndex < outputCount; outputIndex++) {
