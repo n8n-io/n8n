@@ -874,10 +874,10 @@ defineExpose({
 }
 
 .search {
-	width: 196px;
+	width: 256px;
 
 	@include breakpoints.breakpoint('sm-and-down') {
-		width: 140px;
+		width: 180px;
 	}
 }
 
