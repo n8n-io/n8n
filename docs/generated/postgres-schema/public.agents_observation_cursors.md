@@ -10,7 +10,7 @@
 | lastObservedAt | timestamp(3) with time zone |  | false |  |  |  |
 | lastObservedMessageId | varchar(36) |  | false |  |  |  |
 | lastRequestTokens | integer |  | true |  |  | Input tokens the provider reported for the last model request |
-| observationScopeId | varchar(255) |  | false |  | [public.agents_threads](public.agents_threads.md) | agents_threads.id source stream checkpointed by this cursor |
+| observationScopeId | varchar(1024) |  | false |  | [public.agents_threads](public.agents_threads.md) | agents_threads.id source stream checkpointed by this cursor |
 | resumeFromAt | timestamp(3) with time zone |  | true |  |  | Creation time of resumeFromMessageId |
 | resumeFromMessageId | varchar(36) |  | true |  |  | Last message replaced by resumeNotes; later requests start after it |
 | resumeNotes | text |  | true |  |  | Observation notes as sent to the model at the resume point |
@@ -53,7 +53,7 @@ erDiagram
   timestamp_3__with_time_zone lastObservedAt
   varchar_36_ lastObservedMessageId
   integer lastRequestTokens
-  varchar_255_ observationScopeId FK
+  varchar_1024_ observationScopeId FK
   timestamp_3__with_time_zone resumeFromAt
   varchar_36_ resumeFromMessageId
   text resumeNotes
@@ -85,9 +85,9 @@ erDiagram
 }
 "public.agents_threads" {
   timestamp_3__with_time_zone createdAt
-  varchar_128_ id
+  varchar_1024_ id
   text metadata
-  varchar_255_ resourceId
+  varchar_1024_ resourceId
   varchar_255_ title
   timestamp_3__with_time_zone updatedAt
 }

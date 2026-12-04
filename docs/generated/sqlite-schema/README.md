@@ -566,14 +566,14 @@ erDiagram
 "agent_attention_flags" {
   datetime_3_ createdAt
   varchar id PK
-  varchar_128_ sessionId FK
+  varchar_1024_ sessionId FK
   varchar_32_ type
   datetime_3_ updatedAt
 }
 "agent_background_job" {
   INTEGER callerExecutionId FK
   varchar_36_ childExecutionId
-  varchar_128_ childThreadId
+  varchar_1024_ childThreadId
   datetime_3_ createdAt
   TEXT error
   TEXT files
@@ -582,9 +582,9 @@ erDiagram
   datetime_3_ notifiedAt
   varchar_36_ parentAgentId FK
   varchar_64_ parentPrincipalHash
-  varchar_255_ parentResourceId
+  varchar_1024_ parentResourceId
   varchar_128_ parentRunId
-  varchar_128_ parentThreadId
+  varchar_1024_ parentThreadId
   varchar pauseRequestId
   varchar planId FK
   varchar planTaskId
@@ -606,7 +606,7 @@ erDiagram
 }
 "agent_budget_spend" {
   datetime_3_ createdAt
-  varchar_128_ key PK
+  varchar_1024_ key PK
   REAL totalUsd
   datetime_3_ updatedAt
 }
@@ -628,15 +628,15 @@ erDiagram
   TEXT binaryDataId
   VARCHAR_64_ contentHash
   datetime_3_ createdAt
-  varchar_128_ createdByThreadId
+  varchar_1024_ createdByThreadId
   varchar_255_ fileName
   INTEGER fileSizeBytes
   varchar_16_ id PK
   varchar_255_ mimeType
   varchar_36_ projectId FK
-  varchar_255_ resourceId
+  varchar_1024_ resourceId
   varchar_32_ source
-  varchar_128_ threadId
+  varchar_1024_ threadId
   datetime_3_ updatedAt
 }
 "agent_chat_subscriptions" {
@@ -644,7 +644,7 @@ erDiagram
   datetime_3_ createdAt
   varchar_255_ credentialId PK
   varchar_64_ integrationType PK
-  varchar_255_ threadId PK
+  varchar_1024_ threadId PK
   datetime_3_ updatedAt
 }
 "agent_checkpoints" {
@@ -741,7 +741,7 @@ erDiagram
   varchar_16_ status
   datetime_3_ stoppedAt
   varchar_2_ storedAt
-  varchar_128_ threadId FK
+  varchar_1024_ threadId FK
   TEXT timeline
   INTEGER totalTokens
   datetime_3_ updatedAt
@@ -764,11 +764,11 @@ erDiagram
   varchar_255_ agentName
   datetime_3_ createdAt
   varchar_8_ emoji
-  varchar_128_ id PK
+  varchar_1024_ id PK
   boolean isTestChat
   varchar ownerId FK
   varchar_36_ parentAgentId
-  varchar_128_ parentThreadId
+  varchar_1024_ parentThreadId
   varchar_255_ projectId FK
   INTEGER sessionNumber
   varchar_32_ taskId
@@ -784,7 +784,7 @@ erDiagram
 "agent_file_grants" {
   varchar_16_ attachmentId PK
   datetime_3_ createdAt
-  varchar_128_ threadId PK
+  varchar_1024_ threadId PK
   datetime_3_ updatedAt
 }
 "agent_files" {
@@ -826,7 +826,7 @@ erDiagram
   INTEGER position
   varchar_36_ steeringExecutionId FK
   INTEGER steeringOrder
-  varchar_128_ threadId FK
+  varchar_1024_ threadId FK
   datetime_3_ updatedAt
 }
 "agent_plan" {
@@ -836,7 +836,7 @@ erDiagram
   INTEGER formatVersion
   varchar id PK
   INTEGER revision
-  varchar_128_ threadId FK
+  varchar_1024_ threadId FK
   datetime_3_ updatedAt
 }
 "agent_plan_history" {
@@ -895,7 +895,7 @@ erDiagram
 "agent_thread_grants" {
   datetime_3_ createdAt
   varchar_512_ grantKey PK
-  varchar_128_ threadId PK
+  varchar_1024_ threadId PK
   datetime_3_ updatedAt
 }
 "agent_version_skill_dependency" {
@@ -942,7 +942,7 @@ erDiagram
   varchar_36_ id PK
   datetime_3_ lastSeenAt
   TEXT metadata
-  varchar_255_ resourceId FK
+  varchar_1024_ resourceId FK
   varchar_16_ status
   varchar_36_ supersededBy FK
   datetime_3_ updatedAt
@@ -955,11 +955,11 @@ erDiagram
   TEXT evidenceText
   varchar_36_ id PK
   varchar_32_ kind
-  varchar_255_ resourceId FK
+  varchar_1024_ resourceId FK
   varchar_255_ runId
   varchar_36_ sourceMessageId FK
   varchar_16_ status
-  varchar_255_ threadId FK
+  varchar_1024_ threadId FK
   varchar_255_ toolCallId
   datetime_3_ updatedAt
 }
@@ -968,7 +968,7 @@ erDiagram
   datetime_3_ createdAt
   datetime_3_ heldUntil
   varchar_64_ holderId
-  varchar_255_ resourceId PK
+  varchar_1024_ resourceId PK
   datetime_3_ updatedAt
 }
 "agents_memory_entry_sources" {
@@ -980,7 +980,7 @@ erDiagram
   varchar_36_ id PK
   varchar_36_ memoryEntryId FK
   varchar_36_ observationId FK
-  varchar_255_ threadId FK
+  varchar_1024_ threadId FK
   datetime_3_ updatedAt
 }
 "agents_messages" {
@@ -991,9 +991,9 @@ erDiagram
   TEXT modelContent
   DATETIME modelContextAt
   TEXT origin
-  varchar_255_ resourceId
+  varchar_1024_ resourceId
   varchar_36_ role
-  varchar_255_ threadId FK
+  varchar_1024_ threadId FK
   varchar_36_ type
   datetime_3_ updatedAt
 }
@@ -1004,7 +1004,7 @@ erDiagram
   datetime_3_ lastObservedAt
   varchar_36_ lastObservedMessageId
   INTEGER lastRequestTokens
-  varchar_255_ observationScopeId PK
+  varchar_1024_ observationScopeId PK
   datetime_3_ resumeFromAt
   varchar_36_ resumeFromMessageId
   TEXT resumeNotes
@@ -1016,7 +1016,7 @@ erDiagram
   datetime_3_ createdAt
   datetime_3_ heldUntil
   varchar_64_ holderId
-  varchar_255_ observationScopeId PK
+  varchar_1024_ observationScopeId PK
   varchar_20_ taskKind PK
   datetime_3_ updatedAt
 }
@@ -1025,7 +1025,7 @@ erDiagram
   datetime_3_ createdAt
   varchar_36_ id PK
   varchar_16_ marker
-  varchar_255_ observationScopeId FK
+  varchar_1024_ observationScopeId FK
   varchar_36_ parentId FK
   varchar_16_ status
   varchar_36_ supersededBy FK
@@ -1035,7 +1035,7 @@ erDiagram
 }
 "agents_resources" {
   datetime_3_ createdAt
-  varchar_255_ id PK
+  varchar_1024_ id PK
   TEXT metadata
   datetime_3_ updatedAt
 }
@@ -1045,9 +1045,9 @@ erDiagram
 }
 "agents_threads" {
   datetime_3_ createdAt
-  varchar_128_ id PK
+  varchar_1024_ id PK
   TEXT metadata
-  varchar_255_ resourceId
+  varchar_1024_ resourceId
   varchar_255_ title
   datetime_3_ updatedAt
 }

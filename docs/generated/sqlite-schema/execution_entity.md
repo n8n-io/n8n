@@ -93,7 +93,7 @@ erDiagram
 "agent_background_job" {
   INTEGER callerExecutionId FK
   varchar_36_ childExecutionId
-  varchar_128_ childThreadId
+  varchar_1024_ childThreadId
   datetime_3_ createdAt
   TEXT error
   TEXT files
@@ -102,9 +102,9 @@ erDiagram
   datetime_3_ notifiedAt
   varchar_36_ parentAgentId FK
   varchar_64_ parentPrincipalHash
-  varchar_255_ parentResourceId
+  varchar_1024_ parentResourceId
   varchar_128_ parentRunId
-  varchar_128_ parentThreadId
+  varchar_1024_ parentThreadId
   varchar pauseRequestId
   varchar planId FK
   varchar planTaskId
