@@ -77,6 +77,7 @@ vi.mock('@n8n/composables/useToast', () => ({
 const SLACK = 'n8n-nodes-base.slack';
 const SLACK_TRIGGER = 'n8n-nodes-base.slackTrigger';
 const TELEGRAM = 'n8n-nodes-base.telegram';
+const NOTION = 'n8n-nodes-base.notion';
 const SLACK_API = 'slackApi';
 const NOTION_API = 'notionApi';
 
@@ -207,6 +208,14 @@ async function answerReview(button: string) {
 	const review = (await screen.findByTestId('restrict-review-dialog')).closest('[role]');
 	if (!(review instanceof HTMLElement)) throw new Error('The review was not rendered');
 	await userEvent.click(within(review).getByRole('button', { name: button }));
+}
+
+/** Selects the rows with these names and clicks Restrict in the bulk bar. */
+async function restrictSelected(names: string[]) {
+	for (const name of names) await userEvent.click(rowCheckbox(screen.getByRole, name));
+	await userEvent.click(
+		within(screen.getByTestId('selected-items-info')).getByRole('button', { name: 'Restrict' }),
+	);
 }
 
 const setByOf = (getByTestId: (id: string) => HTMLElement, name: string) =>
@@ -689,7 +698,7 @@ describe('ProjectPolicyView', () => {
 
 			expect(
 				await screen.findByText(
-					"Users of this project won't be able to add or use this node. In this project it's currently used in:",
+					"Users in this project won't be able to add or use this node. It's currently used in:",
 				),
 			).toBeInTheDocument();
 			expect(screen.getByText('3 uses across 2 workflows')).toBeInTheDocument();
@@ -909,20 +918,36 @@ describe('ProjectPolicyView', () => {
 		});
 
 		it('lets the admin select rows, except a locked one, and restrict them together', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			// The read that follows the save returns the new state, and no read before it does.
+			let saved = false;
+			mocks.setProjectTypeAccess.mockImplementation(async () => {
+				saved = true;
+				return { ...policy(2, [DENY_SLACK]), warnings: [] };
+			});
+			mocks.fetchProjectAccess.mockImplementation(
+				async (_context: unknown, kind: RestrictedTypeKind) => {
+					if (kind === 'credential') return access(1, CREDENTIAL_TYPES);
+					return saved
+						? access(2, [
+								type(SLACK, 'deny', 'project'),
+								type(SLACK_TRIGGER, 'deny', 'project'),
+								type(TELEGRAM, 'deny', 'instance'),
+							])
+						: access(1, NODE_TYPES);
+				},
+			);
 			const { findByText, getByRole, getByTestId, queryByTestId } = renderPage();
 			await findByText('Slack');
 
 			expect(getByTestId('instance-policy-select-all')).toHaveTextContent('Select all 2 rows');
 			expect(rowCheckbox(getByRole, 'Telegram')).toBeDisabled();
 
-			await userEvent.click(rowCheckbox(getByRole, 'Slack'));
-			await userEvent.click(rowCheckbox(getByRole, 'Slack Trigger'));
-			await userEvent.click(
-				within(getByTestId('selected-items-info')).getByRole('button', { name: 'Restrict' }),
-			);
-			// Only Slack is in use, so the review names it, and it restricts both rows.
-			await answerReview('Restrict 2');
+			await restrictSelected(['Slack', 'Slack Trigger']);
+			// Only Slack is in use, so the review counts it, and it restricts both rows.
+			expect(
+				await screen.findByText('Restrict 2 nodes in Security Engineering?'),
+			).toBeInTheDocument();
+			await answerReview('Restrict');
 
 			await waitFor(() =>
 				expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
@@ -938,8 +963,93 @@ describe('ProjectPolicyView', () => {
 					},
 				),
 			);
+			await waitFor(() =>
+				expect(mocks.showMessage).toHaveBeenCalledWith({
+					type: 'success',
+					title: '2 nodes restricted in Security Engineering',
+				}),
+			);
 			// The saved rows leave the selection, so the bar goes.
 			await waitFor(() => expect(queryByTestId('selected-items-info')).not.toBeInTheDocument());
+			await waitFor(() => expect(setByOf(getByTestId, SLACK)).toBe('This project'));
+			expect(setByOf(getByTestId, SLACK_TRIGGER)).toBe('This project');
+			expect(setByOf(getByTestId, TELEGRAM)).toBe('Locked by instance');
+		});
+
+		it('says "this project" in the review and the toast while the project list loads', async () => {
+			mocks.fetchProjectPolicies.mockReturnValue(new Promise(() => {}));
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			const { findByText } = renderPage();
+			await findByText('Slack');
+
+			await restrictSelected(['Slack', 'Slack Trigger']);
+
+			expect(await screen.findByText('Restrict 2 nodes in this project?')).toBeInTheDocument();
+			await answerReview('Restrict');
+
+			await waitFor(() =>
+				expect(mocks.showMessage).toHaveBeenCalledWith({
+					type: 'success',
+					title: '2 nodes restricted in this project',
+				}),
+			);
+		});
+
+		it('shows the usage in this project of the selected types, and changes nothing when the admin cancels', async () => {
+			mocks.fetchProjectAccess.mockImplementation(
+				async (_context: unknown, kind: RestrictedTypeKind) =>
+					access(
+						1,
+						kind === 'node' ? [...NODE_TYPES, type(NOTION, 'allow', 'instance')] : CREDENTIAL_TYPES,
+					),
+			);
+			mocks.fetchNodeTypeSummaries.mockResolvedValue(
+				new Map([
+					[SLACK, nodeSummary('Slack')],
+					[SLACK_TRIGGER, nodeSummary('Slack Trigger')],
+					[TELEGRAM, nodeSummary('Telegram')],
+					[NOTION, nodeSummary('Notion')],
+				]),
+			);
+			mocks.fetchProjectTypeUsage.mockResolvedValue({
+				[SLACK]: { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 },
+				[NOTION]: { uses: 5, workflows: 1, activeWorkflows: 0, projects: 1 },
+			});
+			const { findByText, getByRole, getByTestId } = renderPage();
+			await findByText('Notion');
+
+			await restrictSelected(['Slack', 'Slack Trigger', 'Notion']);
+
+			expect(
+				await screen.findByText('Restrict 3 nodes in Security Engineering?'),
+			).toBeInTheDocument();
+			expect(
+				screen.getByText(
+					"Users in this project won't be able to add or use them. 2 of them are currently used in:",
+				),
+			).toBeInTheDocument();
+			// The counts of this project, not of the instance.
+			expect(
+				screen.getByText('Slack: 3 uses across 2 workflows, 1 active workflow'),
+			).toBeInTheDocument();
+			expect(
+				screen.getByText('Notion: 5 uses across 1 workflow, 0 active workflows'),
+			).toBeInTheDocument();
+			expect(mocks.fetchNodeTypeUsage).not.toHaveBeenCalled();
+
+			await answerReview('Cancel');
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('restrict-review-dialog')).not.toBeInTheDocument(),
+			);
+			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
+			for (const name of [SLACK, SLACK_TRIGGER, NOTION]) {
+				expect(accessCell(getByTestId, name)).toHaveTextContent('Allowed');
+			}
+			for (const name of ['Slack', 'Slack Trigger', 'Notion']) {
+				expect(rowCheckbox(getByRole, name)).toBeChecked();
+			}
+			expect(getByTestId('selected-items-info')).toBeInTheDocument();
 		});
 
 		it('lists the filters by who sets the access', async () => {
@@ -1024,6 +1134,43 @@ describe('ProjectPolicyView', () => {
 			// The change did not apply, so Slack keeps its access.
 			expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Allowed');
 			expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1);
+		});
+
+		it('says that the policy changed, and loads it again, when another admin changed it during a bulk restriction', async () => {
+			mocks.setProjectTypeAccess.mockRejectedValue(
+				new ResponseError('stale', { httpStatusCode: 409 }),
+			);
+			mocks.fetchProjectPolicy.mockResolvedValueOnce(policy(1)).mockResolvedValue(policy(5));
+			mocks.fetchProjectAccess
+				.mockResolvedValueOnce(access(1, NODE_TYPES))
+				.mockResolvedValueOnce(access(1, CREDENTIAL_TYPES))
+				.mockResolvedValue(
+					access(5, [
+						type(SLACK, 'allow', 'instance'),
+						type(SLACK_TRIGGER, 'allow', 'instance'),
+						type(TELEGRAM, 'allow', 'instance'),
+					]),
+				);
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack');
+
+			await restrictSelected(['Slack', 'Slack Trigger']);
+			await answerReview('Restrict');
+
+			await waitFor(() =>
+				expect(mocks.showMessage).toHaveBeenCalledWith(
+					expect.objectContaining({ title: 'The policy changed' }),
+				),
+			);
+			// The read of the newer version shows that another admin allowed Telegram.
+			await waitFor(() => expect(accessCell(getByTestId, TELEGRAM)).toHaveTextContent('Allowed'));
+			// The change did not apply, so the selected rows keep their access.
+			expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Allowed');
+			expect(accessCell(getByTestId, SLACK_TRIGGER)).toHaveTextContent('Allowed');
+			expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1);
+			expect(mocks.showMessage).not.toHaveBeenCalledWith(
+				expect.objectContaining({ type: 'success' }),
+			);
 		});
 	});
 

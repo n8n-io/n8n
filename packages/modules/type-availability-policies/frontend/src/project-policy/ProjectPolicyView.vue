@@ -59,6 +59,12 @@ const project = computed(() =>
 	projects.value?.find((candidate) => candidate.projectId === projectId.value),
 );
 
+// The table and its review can open before the project list loads, so the texts need a name then.
+const projectName = computed(
+	() => project.value?.name ?? i18n.baseText('typeAvailabilityPolicies.projectPolicy.thisProject'),
+);
+const useAccessScope = () => useProjectTypeAccessScope(() => projectName.value);
+
 /** `null` until a read succeeds, which keeps the delete off. */
 const policies = shallowRef<ProjectPolicyByKind | null>(null);
 const deleting = ref(false);
@@ -295,6 +301,7 @@ onMounted(() => {
 				:key="`${projectId}:${activeTab}`"
 				ref="tab"
 				:kind="activeTab"
+				:project-name="projectName"
 				@open="openDetails"
 			>
 				<template #toolbar-start>
@@ -314,11 +321,11 @@ onMounted(() => {
 			:kind="details.kind"
 			:name="details.name"
 			:project-name="project.name"
-			:use-scope="useProjectTypeAccessScope"
+			:use-scope="useAccessScope"
 			@update:open="closeDetails"
 			@close-auto-focus="onDialogCloseAutoFocus"
 		/>
-		<RestrictReviewDialog scope="project" :stacked="!!details" />
+		<RestrictReviewDialog scope="project" :project-name="projectName" :stacked="!!details" />
 	</N8nSettingsLayout>
 </template>
 
