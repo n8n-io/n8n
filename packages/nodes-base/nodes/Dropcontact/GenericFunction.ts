@@ -23,7 +23,7 @@ export async function dropcontactApiRequest(
 ) {
 	const options: WithRequestTarget<IRequestOptions, 'uri'> = {
 		method,
-		uri: requestUrl`https://api.dropcontact.io${endpoint}`,
+		uri: requestUrl`https://api.dropcontact.com${endpoint}`,
 		qs,
 		body,
 		json: true,
