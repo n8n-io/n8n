@@ -11,7 +11,13 @@ vi.mock('@n8n/di', () => ({
 
 import { Container } from '@n8n/di';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
-import { ApplicationError, NodeConnectionTypes, NodeOperationError, Workflow } from 'n8n-workflow';
+import {
+	ApplicationError,
+	NodeApiError,
+	NodeConnectionTypes,
+	NodeOperationError,
+	Workflow,
+} from 'n8n-workflow';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import type {
 	IExecuteFunctions,
@@ -571,6 +577,15 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 						{ level: 'error' },
 					),
 			],
+			[
+				'a NodeApiError wrapping a plain ERR_CANCELED errorResponse',
+				(node) =>
+					new NodeApiError(
+						node,
+						{ name: 'CanceledError', code: 'ERR_CANCELED', message: 'canceled' },
+						{ level: 'error' },
+					),
+			],
 		])('should not report %s when cancelled', async (_label, createError) => {
 			await runAndCancelDuringExecution((node) => createError(node));
 
@@ -588,10 +603,36 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 			expect(reported.name).toBe('TypeError');
 		});
 
+		it('should still report a cleanup TypeError whose cause is the abort error after cancellation', async () => {
+			await runAndCancelDuringExecution(
+				(_node, reason) =>
+					new TypeError("Cannot read properties of undefined (reading 'close')", {
+						cause: reason,
+					}),
+			);
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBeInstanceOf(Error);
+			expect(reported.name).toBe('TypeError');
+		});
+
 		it('should still report an UnexpectedError thrown after cancellation', async () => {
 			const unexpectedError = new UnexpectedError('cleanup failed after timeout');
 
 			await runAndCancelDuringExecution(() => unexpectedError);
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBe(unexpectedError);
+		});
+
+		it('should still report an UnexpectedError whose cause is the abort error after cancellation', async () => {
+			let unexpectedError: UnexpectedError | undefined;
+			await runAndCancelDuringExecution((_node, reason) => {
+				unexpectedError = new UnexpectedError('cleanup failed after timeout', { cause: reason });
+				return unexpectedError;
+			});
 
 			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
 			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
@@ -604,6 +645,22 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 				wrappedError = new NodeOperationError(node, new TypeError('cleanup bug'), {
 					level: 'error',
 				});
+				return wrappedError;
+			});
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBe(wrappedError);
+		});
+
+		it('should still report a NodeOperationError wrapping a cleanup TypeError caused by the abort error', async () => {
+			let wrappedError: NodeOperationError | undefined;
+			await runAndCancelDuringExecution((node, reason) => {
+				wrappedError = new NodeOperationError(
+					node,
+					new TypeError('cleanup bug', { cause: reason }),
+					{ level: 'error' },
+				);
 				return wrappedError;
 			});
 

@@ -5,7 +5,7 @@
 import { isAxiosError } from '@n8n/backend-network';
 import { TOOL_EXECUTOR_NODE_NAME } from '@n8n/constants';
 import { Container } from '@n8n/di';
-import { errorChain } from '@n8n/utils/errors/error-chain';
+import { isRecord } from '@n8n/utils/is-record';
 import { sleep } from '@n8n/utils/sleep';
 import * as assert from 'assert/strict';
 import { setMaxListeners } from 'events';
@@ -55,6 +55,7 @@ import {
 	ApplicationError,
 	isNodeClassInstance,
 	NodeApiError,
+	NodeError,
 	NodeOperationError,
 	TimeoutExecutionCancelledError,
 	ManualExecutionCancelledError,
@@ -102,6 +103,14 @@ import { TriggersAndPollers } from './triggers-and-pollers';
 import { convertBinaryData } from '../utils/convert-binary-data';
 
 const STOP_AND_ERROR_NODE_TYPE = 'n8n-nodes-base.stopAndError';
+const MAX_ABORT_UNWRAP_DEPTH = 5;
+
+function isAbortMarker(value: unknown, cancelReason: unknown): boolean {
+	if (cancelReason !== undefined && value === cancelReason) return true;
+	if (!isRecord(value)) return false;
+
+	return value.name === 'AbortError' || value.code === 'ABORT_ERR' || value.code === 'ERR_CANCELED';
+}
 
 interface RunWorkflowOptions {
 	workflow: Workflow;
@@ -2150,13 +2159,26 @@ export class WorkflowExecute {
 		if (!this.isCancelled) return false;
 
 		const cancelReason: unknown = this.abortController.signal.reason;
-		return errorChain(error).some(
-			(entry) =>
-				(cancelReason !== undefined && entry === cancelReason) ||
-				entry.name === 'AbortError' ||
-				entry.code === 'ABORT_ERR' ||
-				entry.code === 'ERR_CANCELED',
-		);
+		const seen = new Set<unknown>();
+		let current: unknown = error;
+
+		for (let depth = 0; depth <= MAX_ABORT_UNWRAP_DEPTH && current !== undefined; depth++) {
+			if (isAbortMarker(current, cancelReason)) return true;
+			if (seen.has(current)) return false;
+			seen.add(current);
+
+			// Unwrap only transparent node/application wrappers so non-abort bugs
+			// (e.g. a cleanup TypeError with the abort error as its cause) still report.
+			if (current instanceof NodeError) {
+				current = current.cause ?? current.errorResponse;
+			} else if (current instanceof ApplicationError) {
+				current = current.cause;
+			} else {
+				return false;
+			}
+		}
+
+		return false;
 	}
 
 	/**
