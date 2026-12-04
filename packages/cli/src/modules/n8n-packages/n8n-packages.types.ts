@@ -128,8 +128,10 @@ export const ExportVersionPolicy = {
 } as const;
 
 export const CredentialExportPolicy = {
-	/** Bundles expression-valued fields from credential data. A literal travels only when it decides whether a field with a bundled expression shows. */
+	/** Bundles expression-valued fields from credential data. A literal travels only when it decides whether a field with a bundled expression shows.*/
 	ExpressionValuesOnly: 'expression-values-only',
+	/** Bundles expressions and settings (toggles, dropdowns, numbers) and names the fields that stay behind. */
+	ExpressionsAndSettings: 'expressions-and-settings',
 	/** Keeps credential data out of the package; credential.json carries id, name and type only. */
 	NoValues: 'no-values',
 } as const;
@@ -374,6 +376,8 @@ export interface ImportSelection {
 	deletedSkillIds?: string[];
 	/** Source folder IDs from the selected project. Their parents come along. */
 	selectedFolderIds?: string[];
+	/** Source credential IDs from the selected project. Promotion-only. */
+	selectedCredentialIds?: string[];
 	/** Destination workflow IDs to remove. */
 	deletedWorkflowIds?: string[];
 }

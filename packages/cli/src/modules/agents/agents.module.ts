@@ -1,6 +1,11 @@
 import { Logger } from '@n8n/backend-common';
-import { AgentsConfig, GlobalConfig } from '@n8n/config';
-import { LEGACY_AGENT_APPROVAL_MODULE } from '@n8n/constants';
+import {
+	AgentsConfig,
+	GlobalConfig,
+	isHumanReviewEnabled,
+	setHumanReviewFlagResolver,
+} from '@n8n/config';
+import { AGENT_APPROVAL_MODULE, LEGACY_AGENT_APPROVAL_MODULE } from '@n8n/constants';
 import type { ModuleInterface, SystemTaskClass } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -9,6 +14,10 @@ import { InstanceSettings } from 'n8n-core';
 @BackendModule({ name: 'agents' })
 export class AgentsModule implements ModuleInterface {
 	async init() {
+		const { AgentApprovalsFlagGate } = await import('./agent-approvals-flag-gate.js');
+		setHumanReviewFlagResolver(
+			async () => await Container.get(AgentApprovalsFlagGate).isFlagEnabled(),
+		);
 		const { registerApprovalRuntime } = await import('./approval/register-approval-runtime.js');
 		registerApprovalRuntime();
 		const { FolderContentService } = await import('@/services/folder-content.service.js');
@@ -26,10 +35,16 @@ export class AgentsModule implements ModuleInterface {
 		const { registerServiceAccountUsage } = await import('./register-service-account-usage.js');
 		registerServiceAccountUsage();
 
-		// The knowledge module starts before this module. Register what it needs from this one:
-		// the sandbox for its files, and the listener it calls after a collection delete.
+		// The knowledge module starts before this module. Register the sandbox for its files,
+		// and listen to the changes it reports, such as a collection delete.
 		const { registerKnowledgeAdapters } = await import('./register-knowledge-adapters.js');
 		registerKnowledgeAdapters();
+
+		// Registers the Gym only when it is selected. The instance AI module registers the LLM mock otherwise.
+		const { registerGymSimulationBackend } = await import(
+			'./simulation/gym/register-gym-simulation-backend.js'
+		);
+		registerGymSimulationBackend();
 
 		// Imported for its `@OnLifecycleEvent` registration, which happens at
 		// class-decoration time — nothing else references this service.
@@ -282,12 +297,19 @@ export class AgentsModule implements ModuleInterface {
 		);
 		const aiService = Container.get(AiService);
 		const proxyEnabled = aiService.isProxyEnabled();
+		const approvalsEnabled = await isHumanReviewEnabled(config);
+		const modules: string[] = [...config.modules];
+		if (approvalsEnabled) {
+			if (!modules.includes(AGENT_APPROVAL_MODULE)) {
+				modules.push(AGENT_APPROVAL_MODULE);
+			}
+			if (!modules.includes(LEGACY_AGENT_APPROVAL_MODULE)) {
+				modules.push(LEGACY_AGENT_APPROVAL_MODULE);
+			}
+		}
 		return {
 			enabled: await Container.get(AgentsSettingsService).getEnabled(),
-			modules: [
-				...config.modules,
-				...(config.humanReviewEnabled ? [LEGACY_AGENT_APPROVAL_MODULE] : []),
-			],
+			modules,
 			knowledgeBaseEnabled: Container.get(KnowledgeAvailabilityService).isFileKnowledgeEnabled(),
 			sandboxEnabled: Container.get(SandboxSettingsService).isAgentSandboxEnabled(),
 			sandboxEgressPolicy: config.sandboxEgressPolicy,

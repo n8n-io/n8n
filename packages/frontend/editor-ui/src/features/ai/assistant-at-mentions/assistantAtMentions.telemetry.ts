@@ -74,7 +74,10 @@ export function useAssistantAtMentionsTelemetry(options: {
 				source: openSource,
 				// The one mention property that carries user text: scrub it like every
 				// other free-text value that leaves the browser.
-				query: redactTelemetryText(query, { maxLength: ASSISTANT_MENTION_QUERY_TEXT_MAX_LENGTH }),
+				query: redactTelemetryText(query, {
+					maxLength: ASSISTANT_MENTION_QUERY_TEXT_MAX_LENGTH,
+					redactDates: true,
+				}),
 				query_length: query.length,
 				matched_node_type: findNamedNodeType(query),
 				artifact_count: context.artifactCount,

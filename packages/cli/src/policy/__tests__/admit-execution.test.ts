@@ -4,7 +4,7 @@ import { EntityNotFoundError } from '@n8n/typeorm';
 import type { WorkflowExecutionSource } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
-import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import type { OwnershipService } from '@/services/ownership.service';
 
@@ -19,14 +19,19 @@ describe('admitExecution', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		policyEnforcementService.hasChecksFor.mockReturnValue(true);
-		ownershipService.getWorkflowProjectCached.mockResolvedValue(mock<Project>({ id: 'project-1' }));
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'project-1', type: 'team' }),
+		);
 	});
 
-	const admit = async (overrides: { projectId?: string; workflowId?: string } = {}) =>
+	const admit = async (
+		overrides: { projectId?: string; projectType?: 'personal' | 'team'; workflowId?: string } = {},
+	) =>
 		await admitExecution(policyEnforcementService, ownershipService, {
 			workflow: { ...workflow, id: overrides.workflowId ?? workflow.id },
 			mode: 'webhook',
 			projectId: overrides.projectId,
+			projectType: overrides.projectType,
 		});
 
 	const enforcedContext = () => policyEnforcementService.enforceExecutionAdmission.mock.calls[0][0];
@@ -41,6 +46,7 @@ describe('admitExecution', () => {
 		expect(policyEnforcementService.hasChecksFor).toHaveBeenCalledWith('executionAdmission');
 		expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
 		expect(enforcedContext().projectId).toBeNull();
+		expect(enforcedContext().projectType).toBeNull();
 	});
 
 	it('keeps a supplied project id when nothing is registered for executionAdmission', async () => {
@@ -48,15 +54,60 @@ describe('admitExecution', () => {
 
 		await admit({ projectId: 'supplied-project' });
 
+		expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
 		expect(enforcedContext().projectId).toBe('supplied-project');
+		expect(enforcedContext().projectType).toBeNull();
 	});
 
-	it('uses a supplied project id without a lookup', async () => {
-		await admit({ projectId: 'supplied-project' });
+	it('uses a supplied project id and type without a lookup', async () => {
+		await admit({ projectId: 'supplied-project', projectType: 'personal' });
 
 		expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
 		expect(enforcedContext().projectId).toBe('supplied-project');
+		expect(enforcedContext().projectType).toBe('personal');
 	});
+
+	it('keeps a supplied project type when nothing is registered for executionAdmission', async () => {
+		policyEnforcementService.hasChecksFor.mockReturnValue(false);
+
+		await admit({ projectId: 'supplied-project', projectType: 'team' });
+
+		expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
+		expect(enforcedContext().projectType).toBe('team');
+	});
+
+	it('looks up the owner project when a type is supplied with an empty project id', async () => {
+		await admit({ projectId: '', projectType: 'personal' });
+
+		expect(ownershipService.getWorkflowProjectCached).toHaveBeenCalledWith('workflow-1');
+		expect(enforcedContext().projectId).toBe('project-1');
+		expect(enforcedContext().projectType).toBe('team');
+	});
+
+	it('looks up the owner project when only a project id is supplied and the lookup wins', async () => {
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'other-project', type: 'personal' }),
+		);
+
+		await admit({ projectId: 'supplied-project' });
+
+		expect(ownershipService.getWorkflowProjectCached).toHaveBeenCalledExactlyOnceWith('workflow-1');
+		expect(enforcedContext().projectId).toBe('other-project');
+		expect(enforcedContext().projectType).toBe('personal');
+	});
+
+	it.each(['personal', 'team'] as const)(
+		'reports a %s project type from the lookup',
+		async (type) => {
+			ownershipService.getWorkflowProjectCached.mockResolvedValue(
+				mock<Project>({ id: 'project-1', type }),
+			);
+
+			await admit();
+
+			expect(enforcedContext().projectType).toBe(type);
+		},
+	);
 
 	it('treats an empty project id as unknown and looks up the owner project', async () => {
 		await admit({ projectId: '' });
@@ -72,7 +123,7 @@ describe('admitExecution', () => {
 		expect(enforcedContext().projectId).toBe('project-1');
 	});
 
-	it('uses a null project when the lookup finds no entity', async () => {
+	it('uses a null project and type when the lookup finds no entity', async () => {
 		ownershipService.getWorkflowProjectCached.mockRejectedValue(
 			new EntityNotFoundError('Project', {}),
 		);
@@ -80,6 +131,18 @@ describe('admitExecution', () => {
 		await admit();
 
 		expect(enforcedContext().projectId).toBeNull();
+		expect(enforcedContext().projectType).toBeNull();
+	});
+
+	it('keeps a supplied project id with a null type when the lookup finds no entity', async () => {
+		ownershipService.getWorkflowProjectCached.mockRejectedValue(
+			new EntityNotFoundError('Project', {}),
+		);
+
+		await admit({ projectId: 'supplied-project' });
+
+		expect(enforcedContext().projectId).toBe('supplied-project');
+		expect(enforcedContext().projectType).toBeNull();
 	});
 
 	it('uses a null project without a lookup when the workflow id is empty', async () => {
@@ -87,6 +150,7 @@ describe('admitExecution', () => {
 
 		expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
 		expect(enforcedContext().projectId).toBeNull();
+		expect(enforcedContext().projectType).toBeNull();
 	});
 
 	it('propagates any other lookup error and does not enforce', async () => {
@@ -103,6 +167,7 @@ describe('admitExecution', () => {
 		expect(enforcedContext()).toEqual({
 			artifact: { kind: 'workflow', id: 'workflow-1', name: 'Test Workflow' },
 			projectId: 'project-1',
+			projectType: 'team',
 			mode: 'webhook',
 			source: null,
 			engine: 'v1',

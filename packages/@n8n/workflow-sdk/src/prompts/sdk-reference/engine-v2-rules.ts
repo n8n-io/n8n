@@ -28,7 +28,6 @@ const NODE_SETTING_PROBES: Record<EngineV2NodeSettingCode, NodeSettings> = {
 	RETRY_ON_FAIL: { retryOnFail: true },
 	CONTINUE_ERROR_OUTPUT: { onError: 'continueErrorOutput' },
 	EXECUTE_ONCE: { executeOnce: true },
-	ALWAYS_OUTPUT_DATA: { alwaysOutputData: true },
 };
 
 /**

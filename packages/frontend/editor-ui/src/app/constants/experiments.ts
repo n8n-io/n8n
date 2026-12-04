@@ -7,6 +7,7 @@ import {
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
 	WORKFLOWS_IN_SKILLS_FLAG,
+	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
 } from '@n8n/api-types';
 
 function createExperiment<
@@ -194,6 +195,7 @@ export const AGENTS_N8N_CHAT_EXPERIMENT = createExperiment(AGENTS_N8N_CHAT_FLAG,
 	control: 'control',
 	variantA: 'variant-a',
 	variantB: 'variant-b',
+	variantC: 'variant-c',
 });
 
 /**
@@ -269,6 +271,52 @@ export const CUSTOM_MCP_SERVERS_EXPERIMENT = createExperiment(CUSTOM_MCP_SERVERS
 	test: CUSTOM_MCP_SERVERS_FLAG_VARIANT,
 });
 
+// Experiment cleanup (157_new_cloud_onboarding_tracks)
+/**
+ * Splits new Cloud traffic into two tracks, one per onboarding experiment, so
+ * their controls never mix. Each experiment flag depends on its own track.
+ * n8n Cloud evaluates it at signup and saves the track on the Cloud account.
+ * It assigns no treatment, so it is not in EXPERIMENTS_TO_TRACK.
+ */
+// The key and variants match the shared PostHog flag. The other track runs
+// 162_onboarding_builds_prompt.
+export const NEW_CLOUD_ONBOARDING_TRACKS = createExperiment('157_new_cloud_onboarding_tracks', {
+	buildManually: 'build-manually',
+	assistantPrompt: 'onboarding_builds_prompt',
+});
+// EOF Experiment cleanup
+
+// Experiment cleanup (158_build_manually_by_default)
+/**
+ * n8n Cloud assigns the arm at signup and saves it on the Cloud account. The
+ * experiment store reads it and tracks participation, so it is not in
+ * EXPERIMENTS_TO_TRACK.
+ */
+export const BUILD_MANUALLY_BY_DEFAULT_EXPERIMENT = createExperiment(
+	'158_build_manually_by_default',
+	{
+		control: 'control',
+		canvas: 'canvas',
+		canvasComposer: 'canvas-composer',
+	},
+);
+// EOF Experiment cleanup
+
+// Experiment cleanup (162_onboarding_builds_prompt)
+// Cloud assigns participation at signup. The editor only reports the treatment handoff.
+export const ONBOARDING_BUILDS_PROMPT_EXPERIMENT = createExperiment('162_onboarding_builds_prompt');
+// EOF Experiment cleanup
+
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
+	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
+	{
+		control: 'control',
+		variant: 'variant',
+	},
+);
+// EOF Experiment cleanup
+
 export const EXPERIMENTS_TO_TRACK = [
 	AGENT_SETUP_HEADER_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
@@ -329,4 +377,7 @@ export const EXPERIMENTS_TO_TRACK = [
 	TEST_BUTTON_PRIMARY_COLOR_EXPERIMENT.name,
 	AGENTS_INVOCATION_STEP_EXPERIMENT.name,
 	AGENT_TEST_SCENARIOS_EXPERIMENT.name,
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name,
+	// EOF Experiment cleanup
 ];

@@ -154,6 +154,11 @@ responses:
                               type: number
                             resetsAt:
                               type: string
+                            policyId:
+                              type: string
+                            policyName:
+                              type: string
+                              nullable: true
                           required:
                             - kind
                             - checkId

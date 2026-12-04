@@ -166,6 +166,7 @@ describe('NodeTypePoliciesPublicController handler bodies', () => {
 		version: 4,
 		rules,
 		warnings: [{ kind: 'shadowed' as const, ruleId: 'r2', shadowedByRuleId: 'r1' }],
+		policy: effectivePolicy,
 	};
 
 	it('fails loudly instead of returning an extends rule, which no node type write accepts', async () => {

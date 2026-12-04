@@ -56,22 +56,23 @@ export class InstanceAiConfig {
 	modelApiKey: string = '';
 
 	/**
-	 * Google Cloud project for `google-vertex-anthropic/*` models.
-	 * Falls back to `GOOGLE_VERTEX_PROJECT`, then `project_id` in the service-account JSON.
+	 * Google Cloud project ID for `google-vertex/*` and `google-vertex-anthropic/*` models.
+	 * When unset, n8n uses `GOOGLE_VERTEX_PROJECT`, then `project_id` from `N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON`.
 	 */
 	@Env('N8N_INSTANCE_AI_VERTEX_PROJECT_ID')
 	vertexProjectId: string = '';
 
 	/**
-	 * Vertex location for `google-vertex-anthropic/*` models (e.g. `global`, `us-east5`).
-	 * Empty falls back to `GOOGLE_VERTEX_LOCATION`, then `global`.
+	 * Google Cloud location for `google-vertex/*` and `google-vertex-anthropic/*` models, for example `global` or `us-east5`.
+	 * When unset, n8n uses `GOOGLE_VERTEX_LOCATION`, then `global`.
 	 */
 	@Env('N8N_INSTANCE_AI_VERTEX_LOCATION')
 	vertexLocation: string = '';
 
 	/**
-	 * Service-account JSON for `google-vertex-anthropic/*` models.
-	 * Omit to use ADC (`gcloud auth application-default login`).
+	 * Service-account JSON object for `google-vertex/*` and `google-vertex-anthropic/*` models.
+	 * Required for `google-vertex/*`.
+	 * Optional for `google-vertex-anthropic/*` when using Application Default Credentials.
 	 */
 	@Env('N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON')
 	vertexServiceAccountJson: string = '';
@@ -373,4 +374,17 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_MAX_CONCURRENT_SUB_AGENTS', concurrencyLimitSchema)
 	maxConcurrentSubAgents: number = -1;
+
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	/**
+	 * For testing only. Minutes before the unpublished workflows reminder can open again for
+	 * the same user. Set a few minutes on a test instance to see the reminder again without
+	 * waiting days.
+	 */
+	@Env(
+		'N8N_UNPUBLISHED_WORKFLOWS_REMINDER_INTERVAL_MINUTES',
+		z.number({ coerce: true }).int().min(1),
+	)
+	unpublishedWorkflowsReminderIntervalMinutes: number = 3 * 24 * 60;
+	// EOF Experiment cleanup
 }

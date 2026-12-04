@@ -3,7 +3,6 @@ import type { ProjectPolicySummary } from '@n8n/api-types';
 import {
 	N8nButton,
 	N8nEmptyState,
-	N8nHeading,
 	N8nSettingsRow,
 	N8nSettingsRowConfigure,
 	N8nSettingsRowGroup,
@@ -21,7 +20,10 @@ import { useRouter } from 'vue-router';
 import AddProjectPolicyDialog from './AddProjectPolicyDialog.vue';
 import { projectPolicySummary } from './projectPolicySummary';
 import ProjectPolicyIcon from '../components/ProjectPolicyIcon.vue';
-import { PROJECT_POLICY_VIEW } from '../type-availability-policies.constants';
+import {
+	PROJECT_POLICIES_VIEW,
+	PROJECT_POLICY_VIEW,
+} from '../type-availability-policies.constants';
 
 const MAX_PROJECT_CARDS = 4;
 
@@ -62,9 +64,9 @@ function openProjectPolicy(projectId: string) {
 	>
 		<template #title>
 			<div :class="$style.header">
-				<N8nHeading tag="h2" step="md" color="text-dark">
+				<N8nText tag="h2" step="md" color="text-dark">
 					{{ i18n.baseText('typeAvailabilityPolicies.landing.projects') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nTooltip v-if="withPolicy.length > 0" :disabled="canAdd">
 					<template #content>
 						{{ i18n.baseText('typeAvailabilityPolicies.landing.projects.allHavePolicy') }}
@@ -143,6 +145,7 @@ function openProjectPolicy(projectId: string) {
 			</N8nSettingsRowGroup>
 			<N8nSettingsRowGroup>
 				<N8nSettingsRow
+					clickable
 					:title="i18n.baseText('typeAvailabilityPolicies.landing.projects.all')"
 					:description="
 						i18n.baseText('typeAvailabilityPolicies.landing.projects.allCount', {
@@ -151,7 +154,14 @@ function openProjectPolicy(projectId: string) {
 						})
 					"
 					data-test-id="policies-landing-all-projects-row"
-				/>
+					@click="router.push({ name: PROJECT_POLICIES_VIEW })"
+				>
+					<template #action>
+						<N8nSettingsRowConfigure
+							:value="i18n.baseText('typeAvailabilityPolicies.projectsOverview.viewAll')"
+						/>
+					</template>
+				</N8nSettingsRow>
 			</N8nSettingsRowGroup>
 		</template>
 

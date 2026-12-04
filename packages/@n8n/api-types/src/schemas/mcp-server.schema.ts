@@ -3,6 +3,10 @@ import { isRecord } from '@n8n/utils/is-record';
 import { jsonSizeExceeds } from '@n8n/utils/json/json-size-exceeds';
 import { z } from 'zod';
 
+import {
+	AgentPersonalisationConfigSchema,
+	NodeConfigSchema,
+} from '../agents/agent-json-config.schema';
 import { jsonValueSchema } from './json-value.schema';
 import { projectTypeSchema } from './project.schema';
 
@@ -25,10 +29,12 @@ export const MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES = 16_384;
 export const MCP_SERVER_TOOL_FIXED_VALUE_MAX_DEPTH = 32;
 /** The most input settings that one tool update can carry. */
 export const MCP_SERVER_TOOL_INPUTS_MAX_COUNT = 200;
+/** The most skills that one server holds. Claude Code loads at most 100 skills from a server. */
+export const MCP_SERVER_SKILLS_MAX_COUNT = 100;
 
 export const mcpServerNameSchema = z.string().trim().min(1).max(MCP_SERVER_NAME_MAX_LENGTH);
 
-/** Path segment of the server URL `/mcp-servers/<slug>`. It never changes after the create. */
+/** Path segment of the server URL `/mcp-servers/<slug>`. */
 export const mcpServerSlugSchema = z
 	.string()
 	.trim()
@@ -61,11 +67,26 @@ export function mcpServerSlugFromName(name: string): string {
 /** Clients get the description as the MCP instructions. */
 export const mcpServerDescriptionSchema = z.string().trim().max(MCP_SERVER_DESCRIPTION_MAX_LENGTH);
 
+/**
+ * The tools that read the skills of a server, for a client without the MCP skills extension.
+ * A tool of the server cannot take these names.
+ */
+export const MCP_SERVER_SKILL_TOOL_NAMES = { list: 'list_skills', read: 'read_skill' } as const;
+const reservedToolNames: ReadonlySet<string> = new Set(Object.values(MCP_SERVER_SKILL_TOOL_NAMES));
+
+export function isReservedMcpServerToolName(name: string): boolean {
+	return reservedToolNames.has(name);
+}
+
 export const mcpServerToolNameSchema = z
 	.string()
 	.min(1)
 	.max(MCP_SERVER_TOOL_NAME_MAX_LENGTH)
-	.regex(/^[a-z0-9_]+$/, 'Use lowercase letters, numbers, and underscores.');
+	.regex(/^[a-z0-9_]+$/, 'Use lowercase letters, numbers, and underscores.')
+	.refine(
+		(name) => !isReservedMcpServerToolName(name),
+		'The server uses this name for its skills.',
+	);
 
 const FALLBACK_MCP_SERVER_TOOL_NAME = 'tool';
 
@@ -87,13 +108,15 @@ export function mcpServerToolNameFromTitle(title: string): string {
 	return trimmed || FALLBACK_MCP_SERVER_TOOL_NAME;
 }
 
-/** Adds `_2`, `_3`, and so on, when the server already has the name. */
+/** Adds `_2`, `_3`, and so on, when the server already has the name or the name is reserved. */
 export function uniqueMcpServerToolName(name: string, taken: ReadonlySet<string>): string {
-	if (!taken.has(name)) return name;
+	const isTaken = (candidate: string) =>
+		taken.has(candidate) || isReservedMcpServerToolName(candidate);
+	if (!isTaken(name)) return name;
 	for (let n = 2; ; n++) {
 		const suffix = `_${n}`;
 		const candidate = `${name.slice(0, MCP_SERVER_TOOL_NAME_MAX_LENGTH - suffix.length)}${suffix}`;
-		if (!taken.has(candidate)) return candidate;
+		if (!isTaken(candidate)) return candidate;
 	}
 }
 
@@ -228,6 +251,14 @@ export const mcpServerToolCandidateReasonSchema = z.enum([
 ]);
 export type McpServerToolCandidateReason = z.infer<typeof mcpServerToolCandidateReasonSchema>;
 
+export const mcpServerAgentUnavailableReasonSchema = z.enum(['not_published', 'needs_approval']);
+export type McpServerAgentUnavailableReason = z.infer<typeof mcpServerAgentUnavailableReasonSchema>;
+
+export const mcpServerAgentToolCandidateReasonSchema = z.enum([
+	...mcpServerAgentUnavailableReasonSchema.options,
+	'already_added',
+]);
+
 /**
  * Why a tool is broken. A broken tool stays in the list, and a call returns the reason.
  * `moved`: the workflow still exists, but another project owns it now.
@@ -235,9 +266,13 @@ export type McpServerToolCandidateReason = z.infer<typeof mcpServerToolCandidate
  */
 export const mcpServerToolBrokenReasonSchema = z.enum([
 	...mcpServerWorkflowUnavailableReasonSchema.options,
+	'needs_approval',
+	'agents_disabled',
 	'deleted',
 	'moved',
 	'invalid_fixed_value',
+	'node_unavailable',
+	'credential_unavailable',
 ]);
 export type McpServerToolBrokenReason = z.infer<typeof mcpServerToolBrokenReasonSchema>;
 
@@ -306,23 +341,29 @@ export const mcpServerShareSchema = z.discriminatedUnion('canConnect', [
 ]);
 export type McpServerShare = z.infer<typeof mcpServerShareSchema>;
 
-/** `reserved`: a deleted server used the slug. Its URL never points to another server. */
+/** `reserved`: a deleted server used the slug, or a server moved away from it. Its URL never points to another server. */
 export const mcpServerSlugAvailabilitySchema = z.object({
 	available: z.boolean(),
 	reason: z.enum(['taken', 'reserved']).nullable(),
 });
 export type McpServerSlugAvailability = z.infer<typeof mcpServerSlugAvailabilitySchema>;
 
+/**
+ * One item of a server. For a skill, `targetId` is the skill id, and `toolName` and `description`
+ * are the name and the description of the skill. A skill keeps its own text.
+ */
 export const mcpServerToolSchema = z.object({
 	id: z.string().uuid(),
 	serverId: z.string().uuid(),
 	kind: mcpServerToolKindSchema,
 	targetId: z.string().nullable(),
-	toolName: mcpServerToolNameSchema,
+	toolName: z.string(),
 	description: z.string(),
 	draftSource: mcpServerToolDraftSourceSchema,
 	position: z.number().int(),
 	brokenReason: mcpServerToolBrokenReasonSchema.nullable(),
+	nodeName: z.string().optional(),
+	nodeType: z.string().optional(),
 	createdAt: z.string().datetime(),
 	updatedAt: z.string().datetime(),
 });
@@ -375,6 +416,8 @@ export function isValidFixedInputValue(
 export const mcpServerToolFieldSchema = z.object({
 	name: z.string(),
 	type: mcpServerToolFieldTypeSchema,
+	/** The text of a trigger input in the workflow, when the name differs from it (a Form field label). */
+	label: z.string().optional(),
 });
 export type McpServerToolField = z.infer<typeof mcpServerToolFieldSchema>;
 
@@ -392,16 +435,63 @@ export const mcpServerToolInputFieldSchema = z.discriminatedUnion('mode', [
 ]);
 export type McpServerToolInputField = z.infer<typeof mcpServerToolInputFieldSchema>;
 
+/** Who owns a skill: the project of the server, or the instance. */
+export const mcpServerSkillScopeSchema = z.enum(['project', 'instance']);
+export type McpServerSkillScope = z.infer<typeof mcpServerSkillScopeSchema>;
+
+/** The content of a skill for the read-only skill dialog: the latest saved version. */
+export const mcpServerSkillContentSchema = z.object({
+	skillId: z.string(),
+	name: z.string(),
+	description: z.string(),
+	instructions: z.string(),
+	scope: mcpServerSkillScopeSchema,
+	/** The paths of the reference files. */
+	files: z.array(z.string()),
+});
+export type McpServerSkillContent = z.infer<typeof mcpServerSkillContentSchema>;
+
 /**
  * Full details for one tool modal: the tool itself, the source name (for example the workflow
  * name), its declared trigger inputs with their settings, and the output fields of its last
  * successful execution.
  * `outputs` is `null` when no readable successful execution exists.
  */
+/** The node of a node tool. `name` is the node name, which the tool name comes from. */
+export const mcpServerNodeToolSchema = NodeConfigSchema.extend({
+	name: z.string().trim().min(1).max(MCP_SERVER_NAME_MAX_LENGTH),
+}).strict();
+export type McpServerNodeTool = z.infer<typeof mcpServerNodeToolSchema>;
+
+export const MCP_SERVER_HTTP_REQUEST_NODE_TYPES: readonly string[] = [
+	'n8n-nodes-base.httpRequest',
+	'n8n-nodes-base.httpRequestTool',
+];
+
+export function isMcpServerNodeToolUrlExpression(nodeType: string, url: unknown): boolean {
+	return (
+		MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(nodeType) &&
+		typeof url === 'string' &&
+		url.startsWith('=')
+	);
+}
+
+export function isMcpServerNodeToolVariableRoute(nodeType: string, options: unknown): boolean {
+	if (!MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(nodeType) || !isRecord(options)) return false;
+	const pagination = isRecord(options.pagination) ? options.pagination.pagination : undefined;
+	return (
+		(typeof options.proxy === 'string' && options.proxy.startsWith('=')) ||
+		(isRecord(pagination) && pagination.paginationMode === 'responseContainsNextURL')
+	);
+}
+
 export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 	sourceName: z.string().nullable(),
 	inputs: z.array(mcpServerToolInputFieldSchema),
 	outputs: z.array(mcpServerToolFieldSchema).nullable(),
+	/** Only for a skill that the server can serve. */
+	skill: mcpServerSkillContentSchema.optional(),
+	node: mcpServerNodeToolSchema.nullable().optional(),
 });
 export type McpServerToolDetailResponse = z.infer<typeof mcpServerToolDetailSchema>;
 
@@ -451,6 +541,34 @@ export const mcpServerToolCandidateSchema = z.object({
 });
 export type McpServerToolCandidate = z.infer<typeof mcpServerToolCandidateSchema>;
 
+/** A skill that the builder can add. `already_added`: the server has the skill. */
+export const mcpServerSkillCandidateSchema = z.object({
+	skillId: z.string(),
+	name: z.string(),
+	description: z.string(),
+	scope: mcpServerSkillScopeSchema,
+	reason: z.enum(['already_added']).nullable(),
+});
+export type McpServerSkillCandidate = z.infer<typeof mcpServerSkillCandidateSchema>;
+
+/** `more`: more skills match than the list holds. A search narrows the list. */
+export const mcpServerSkillCandidatesResponseSchema = z.object({
+	candidates: z.array(mcpServerSkillCandidateSchema),
+	more: z.boolean(),
+});
+export type McpServerSkillCandidatesResponse = z.infer<
+	typeof mcpServerSkillCandidatesResponseSchema
+>;
+
+export const mcpServerAgentToolCandidateSchema = z.object({
+	agentId: z.string(),
+	name: z.string(),
+	description: z.string().nullable(),
+	personalisation: AgentPersonalisationConfigSchema.nullable(),
+	reason: mcpServerAgentToolCandidateReasonSchema.nullable(),
+});
+export type McpServerAgentToolCandidate = z.infer<typeof mcpServerAgentToolCandidateSchema>;
+
 /** A person in the Connections tab. A service account never connects, so every row is a person. */
 export const mcpServerPersonSchema = z.object({
 	userId: z.string().uuid(),
@@ -480,9 +598,163 @@ export const mcpServerConnectionsResponseSchema = z.object({
 });
 export type McpServerConnectionsResponse = z.infer<typeof mcpServerConnectionsResponseSchema>;
 
-/** Where a builder action came from. Telemetry and the Assistant tool use it. */
-export const mcpServerActionSourceSchema = z.enum(['ui', 'assistant']);
+/** `unfinished`: the run was still going when the call stopped waiting for it. */
+export const mcpServerToolCallStatusSchema = z.enum(['success', 'error', 'unfinished']);
+export type McpServerToolCallStatus = z.infer<typeof mcpServerToolCallStatusSchema>;
+
+export const mcpServerToolCallSortBySchema = z.enum([
+	'startedAt',
+	'durationMs',
+	'toolName',
+	'status',
+]);
+export type McpServerToolCallSortBy = z.infer<typeof mcpServerToolCallSortBySchema>;
+
+export const mcpServerToolCallSortDirectionSchema = z.enum(['asc', 'desc']);
+export type McpServerToolCallSortDirection = z.infer<typeof mcpServerToolCallSortDirectionSchema>;
+
+/** One logged tool call on a custom MCP server. */
+export const mcpServerToolCallSchema = z.object({
+	id: z.number().int(),
+	toolId: z.string().uuid().nullable(),
+	toolName: z.string(),
+	toolKind: mcpServerToolKindSchema,
+	targetId: z.string().nullable(),
+	/** `null` when the user who made the call was deleted. */
+	caller: mcpServerPersonSchema.nullable(),
+	clientName: z.string(),
+	status: mcpServerToolCallStatusSchema,
+	durationMs: z.number().int().nonnegative(),
+	/** Workflow execution ID when a workflow run started. `null` otherwise. */
+	executionId: z.string().nullable(),
+	/** Safe error summary returned to the client on failure. `null` on success. */
+	errorMessage: z.string().nullable(),
+	startedAt: z.string().datetime(),
+});
+export type McpServerToolCallResponse = z.infer<typeof mcpServerToolCallSchema>;
+
+export const mcpServerToolCallsResponseSchema = z.object({
+	items: z.array(mcpServerToolCallSchema),
+	/** Number of matching calls, at most `MCP_SERVER_TOOL_CALLS_MAX_ROWS`. */
+	total: z.number().int().nonnegative(),
+	/** Distinct tools and callers available to filter on for this server. */
+	filters: z.object({
+		tools: z.array(z.string()),
+		callers: z.array(mcpServerPersonSchema),
+	}),
+});
+export type McpServerToolCallsResponse = z.infer<typeof mcpServerToolCallsResponseSchema>;
+
+/** Where a builder action came from. Telemetry, the Assistant tool, and n8n MCP tools use it. */
+export const mcpServerActionSourceSchema = z.enum(['ui', 'assistant', 'mcp']);
 export type McpServerActionSource = z.infer<typeof mcpServerActionSourceSchema>;
+
+/** Client IDs shown on the share page and Connect modal setup picker. */
+export const MCP_SERVER_SHARE_CLICK_CLIENTS = [
+	'claude-code',
+	'codex',
+	'gemini-cli',
+	'claude-ai',
+	'chatgpt',
+	'mistral-vibe',
+	'antigravity',
+	'cursor',
+	'devin',
+	'vscode',
+] as const;
+export const mcpServerShareClickClientSchema = z.enum(MCP_SERVER_SHARE_CLICK_CLIENTS);
+export type McpServerShareClickClient = z.infer<typeof mcpServerShareClickClientSchema>;
+
+/** Setup actions a person can click on the share page or Connect modal. */
+export const MCP_SERVER_SHARE_CLICK_METHODS = [
+	'deep_link',
+	'copy_command',
+	'copy_sign_in_command',
+	'copy_url',
+	'copy_config',
+] as const;
+export const mcpServerShareClickMethodSchema = z.enum(MCP_SERVER_SHARE_CLICK_METHODS);
+export type McpServerShareClickMethod = z.infer<typeof mcpServerShareClickMethodSchema>;
+
+/** Why a custom MCP server tool call did not finish with a result. */
+export const MCP_SERVER_TOOL_ERROR_REASONS = [
+	'invalid_input',
+	'busy',
+	'refused',
+	'not_found',
+	'run_error',
+	'still_running',
+	'unexpected',
+] as const;
+export const mcpServerToolErrorReasonSchema = z.enum(MCP_SERVER_TOOL_ERROR_REASONS);
+export type McpServerToolErrorReason = z.infer<typeof mcpServerToolErrorReasonSchema>;
+
+/** Why a target refused to run a tool call (mirrors workflow, agent, and node refusal reasons). */
+export const MCP_SERVER_TOOL_REFUSAL_REASONS = [
+	'not_found',
+	'moved',
+	'not_published',
+	'no_supported_trigger',
+	'incompatible_nodes',
+	'not_callable',
+	'agents_disabled',
+	'node_unavailable',
+	'credential_unavailable',
+	'invalid_fixed_value',
+] as const;
+export const mcpServerToolRefusalReasonSchema = z.enum(MCP_SERVER_TOOL_REFUSAL_REASONS);
+export type McpServerToolRefusalReason = z.infer<typeof mcpServerToolRefusalReasonSchema>;
+
+/**
+ * Outcomes counted per MCP method in the hourly runtime summary. `no_credential` and `expired`
+ * are part of a healthy sign-in, so they stay apart from the other refused tokens.
+ */
+export const MCP_SERVER_REQUEST_OUTCOMES = [
+	'ok',
+	'no_credential',
+	'expired',
+	'audience_mismatch',
+	'unauthorized',
+	'forbidden',
+	'not_found',
+	'disabled',
+	'bad_request',
+	'unknown_tool',
+	'rpc_error',
+	'error',
+] as const;
+export const mcpServerRequestOutcomeSchema = z.enum(MCP_SERVER_REQUEST_OUTCOMES);
+export type McpServerRequestOutcome = z.infer<typeof mcpServerRequestOutcomeSchema>;
+
+/** OAuth steps counted for custom MCP server resources in the hourly runtime summary. */
+export const MCP_SERVER_OAUTH_STEPS = [
+	'register',
+	'authorize',
+	'consent',
+	'token',
+	'refresh',
+] as const;
+export const mcpServerOAuthStepSchema = z.enum(MCP_SERVER_OAUTH_STEPS);
+export type McpServerOAuthStep = z.infer<typeof mcpServerOAuthStepSchema>;
+
+/**
+ * Outcomes of an OAuth step in the hourly runtime summary. The `consent` step uses `approved`,
+ * `denied` and `refused`. The other steps use the rest.
+ */
+export const MCP_SERVER_OAUTH_OUTCOMES = [
+	'ok',
+	'approved',
+	'denied',
+	'refused',
+	'invalid_request',
+	'invalid_target',
+	'invalid_grant',
+	'unavailable',
+	'limit_reached',
+	'error',
+] as const;
+export const mcpServerOAuthOutcomeSchema = z.enum(MCP_SERVER_OAUTH_OUTCOMES);
+export type McpServerOAuthOutcome = z.infer<typeof mcpServerOAuthOutcomeSchema>;
 
 /**
  * The project scope of each action on custom MCP servers. The REST routes and the n8n Assistant
@@ -501,7 +773,11 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	updateTool: 'mcpServer:update',
 	draftTool: 'mcpServer:update',
 	removeTool: 'mcpServer:update',
+	// The skill picker and a skill add are a change of the server. A skill leaves with `removeTool`.
+	skillCandidates: 'mcpServer:update',
+	addSkills: 'mcpServer:update',
 	listConnections: 'mcpServer:read',
+	listToolCalls: 'mcpServer:read',
 	// Block, restore access, and remove change who can use the server.
 	blockPerson: 'mcpServer:update',
 	restoreAccess: 'mcpServer:update',

@@ -2,14 +2,7 @@
 import { computed, ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { type TableHeader } from '@n8n/design-system/legacy';
-import {
-	N8nEmptyState,
-	N8nActionToggle,
-	N8nButton,
-	N8nHeading,
-	N8nText,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nEmptyState, N8nActionToggle, N8nButton, N8nText, N8nTooltip } from '@n8n/design-system';
 import { N8nDataTableServer, N8nLoading } from '@n8n/design-system/legacy';
 import {
 	type ChatHubLLMProvider,
@@ -131,9 +124,9 @@ const onTableAction = (action: string, settings: ChatProviderSettingsDto) => {
 		</div>
 		<div v-else>
 			<div :class="$style.header">
-				<N8nHeading size="medium" :bold="true">
+				<N8nText step="md" :bold="true">
 					{{ i18n.baseText('settings.chatHub.providers.table.title') }}
-				</N8nHeading>
+				</N8nText>
 				<div :class="$style.actions">
 					<N8nTooltip :content="i18n.baseText('settings.chatHub.providers.table.refresh.tooltip')">
 						<N8nButton

@@ -203,6 +203,7 @@ exports[`Scope Information > ensure scopes are defined correctly 1`] = `
   "mcpServer:delete",
   "mcpServer:list",
   "mcpServer:connect",
+  "mcpServer:manage",
   "chatHub:manage",
   "chatHub:message",
   "chatHubAgent:create",
