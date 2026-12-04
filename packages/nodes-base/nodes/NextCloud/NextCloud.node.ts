@@ -1028,6 +1028,7 @@ export class NextCloud implements INodeType {
 							// Without a body Nextcloud returns its default props, which never include oc:fileid
 							body = ITEM_PROPFIND_BODY;
 							headers['Content-Type'] = 'application/xml';
+							headers.Depth = '1';
 						}
 					}
 				}
