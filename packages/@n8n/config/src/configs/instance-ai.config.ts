@@ -374,4 +374,17 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_MAX_CONCURRENT_SUB_AGENTS', concurrencyLimitSchema)
 	maxConcurrentSubAgents: number = -1;
+
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	/**
+	 * For testing only. Minutes before the unpublished workflows reminder can open again for
+	 * the same user. Set a few minutes on a test instance to see the reminder again without
+	 * waiting days.
+	 */
+	@Env(
+		'N8N_UNPUBLISHED_WORKFLOWS_REMINDER_INTERVAL_MINUTES',
+		z.number({ coerce: true }).int().min(1),
+	)
+	unpublishedWorkflowsReminderIntervalMinutes: number = 3 * 24 * 60;
+	// EOF Experiment cleanup
 }
