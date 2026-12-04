@@ -1049,72 +1049,83 @@ describe('EphemeralNodeExecutor', () => {
 			mockGetBase.mockResolvedValue({ credentialsHelper });
 		});
 
-		it('returns the model and the egress filter of the node with the verified credential', async () => {
-			const model = { type: 'openai' };
-			let observedCredentials: Record<string, INodeCredentialsDetails> | undefined;
-			const supplyData = vi.fn(function (this: ISupplyDataFunctions) {
-				observedCredentials = this.getNode().credentials;
-				return { response: model };
-			});
+		/** A chat model node whose `supplyData` returns `response`, with a credential usable in the project. */
+		function givenChatModelNode(
+			supplyData = vi.fn(async () => ({ response: { type: 'openai' } })),
+		) {
 			nodeTypes.getByNameAndVersion.mockReturnValue(
 				mockNodeType({ description: chatModelDescription, supplyData }),
 			);
 			credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([
 				mock<CredentialsEntity>({ id: 'c1', name: 'EUrouter', type: 'eUrouterApi' }),
 			]);
+			return supplyData;
+		}
 
+		it('returns the model that the node supplies with the verified credential', async () => {
+			const model = { type: 'openai' };
+			const supplyData = givenChatModelNode(vi.fn(async () => ({ response: model })));
 			const onModel = vi.fn(async () => 'built');
 
 			const result = await executor.supplyLanguageModel(request, onModel);
 
 			expect(result).toBe('built');
-			expect(onModel).toHaveBeenCalledWith(model, expect.anything());
-			expect(observedCredentials).toEqual({ eUrouterApi: { id: 'c1', name: 'EUrouter' } });
-			expect(policyEnforcementService.enforceWorkflowStart).toHaveBeenCalled();
+			expect(onModel).toHaveBeenCalledWith(model, {
+				egressFilter: expect.anything(),
+				assertAllowedUrl: expect.any(Function),
+			});
+			const context = supplyData.mock.contexts[0] as ISupplyDataFunctions;
+			expect(context.getNode().credentials).toEqual({
+				eUrouterApi: { id: 'c1', name: 'EUrouter' },
+			});
 		});
 
-		it.each([
-			[
-				'is built',
-				async (events: string[]) => {
-					events.push('built');
-				},
-				'fulfilled',
-				['built', 'closed'],
-			],
-			[
-				'fails to build',
-				async () => {
-					throw new Error('No model');
-				},
-				'rejected',
-				['closed'],
-			],
-		])(
-			'closes the resources of the node after the model %s',
-			async (_, buildModel, expectedStatus, expected) => {
-				const events: string[] = [];
-				const supplyData = vi.fn(async () => ({
+		it('checks the run policy of the project before it runs the node', async () => {
+			givenChatModelNode();
+
+			await executor.supplyLanguageModel(request, vi.fn());
+
+			expect(policyEnforcementService.enforceWorkflowStart).toHaveBeenCalledWith(
+				expect.objectContaining({ projectId: request.projectId }),
+				{ kind: 'system', reason: 'execution' },
+			);
+		});
+
+		/** A chat model node whose resources record when they close. */
+		function givenClosableChatModelNode(events: string[]) {
+			givenChatModelNode(
+				vi.fn(async () => ({
 					response: { type: 'openai' },
 					closeFunction: async () => {
 						events.push('closed');
 					},
-				}));
-				nodeTypes.getByNameAndVersion.mockReturnValue(
-					mockNodeType({ description: chatModelDescription, supplyData }),
-				);
-				credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([
-					mock<CredentialsEntity>({ id: 'c1', name: 'EUrouter', type: 'eUrouterApi' }),
-				]);
+				})),
+			);
+		}
 
-				const [outcome] = await Promise.allSettled([
-					executor.supplyLanguageModel(request, async () => await buildModel(events)),
-				]);
+		it('closes the resources of the node after the model is built', async () => {
+			const events: string[] = [];
+			givenClosableChatModelNode(events);
 
-				expect(outcome.status).toBe(expectedStatus);
-				expect(events).toEqual(expected);
-			},
-		);
+			await executor.supplyLanguageModel(request, async () => {
+				events.push('built');
+			});
+
+			expect(events).toEqual(['built', 'closed']);
+		});
+
+		it('closes the resources of the node when the model fails to build', async () => {
+			const events: string[] = [];
+			givenClosableChatModelNode(events);
+
+			await expect(
+				executor.supplyLanguageModel(request, async () => {
+					throw new Error('No model');
+				}),
+			).rejects.toThrow('No model');
+
+			expect(events).toEqual(['closed']);
+		});
 
 		it('does not run a node that does not supply a language model', async () => {
 			const supplyData = vi.fn();
@@ -1129,43 +1140,36 @@ describe('EphemeralNodeExecutor', () => {
 			expect(credentialsRepository.findCredentialsUsableInProject).not.toHaveBeenCalled();
 		});
 
-		it.each([
-			[
-				'allows a base URL in the allowed domains of the credential',
-				'https://api.eurouter.ai/v1',
-				'fulfilled',
-			],
-			[
-				'rejects a base URL outside the allowed domains of the credential',
-				'https://other.example/v1',
-				'rejected',
-			],
-		])('%s', async (_, baseUrl, expectedStatus) => {
-			nodeTypes.getByNameAndVersion.mockReturnValue(
-				mockNodeType({
-					description: chatModelDescription,
-					supplyData: vi.fn(async () => ({ response: { type: 'openai' } })),
-				}),
-			);
-			credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([
-				mock<CredentialsEntity>({ id: 'c1', name: 'EUrouter', type: 'eUrouterApi' }),
-			]);
-			const credentialsHelper = mock<ICredentialsHelper>();
-			credentialsHelper.isCredentialUsableByNode.mockReturnValue(true);
-			credentialsHelper.getDecrypted.mockResolvedValue({
-				apiKey: 'key',
-				allowedHttpRequestDomains: 'domains',
-				allowedDomains: '*.eurouter.ai',
+		describe('with a credential that allows only some domains', () => {
+			const restrictToAllowedDomains = 'domains';
+			const checkBaseUrl =
+				(baseUrl: string) =>
+				async (__: unknown, { assertAllowedUrl }: ModelEndpointChecks) =>
+					assertAllowedUrl(baseUrl);
+
+			beforeEach(() => {
+				givenChatModelNode();
+				const credentialsHelper = mock<ICredentialsHelper>();
+				credentialsHelper.isCredentialUsableByNode.mockReturnValue(true);
+				credentialsHelper.getDecrypted.mockResolvedValue({
+					apiKey: 'key',
+					allowedHttpRequestDomains: restrictToAllowedDomains,
+					allowedDomains: '*.eurouter.ai',
+				});
+				mockGetBase.mockResolvedValue({ credentialsHelper });
 			});
-			mockGetBase.mockResolvedValue({ credentialsHelper });
 
-			const [outcome] = await Promise.allSettled([
-				executor.supplyLanguageModel(request, async (__, { assertAllowedUrl }) =>
-					assertAllowedUrl(baseUrl),
-				),
-			]);
+			it('allows a base URL in the allowed domains of the credential', async () => {
+				await expect(
+					executor.supplyLanguageModel(request, checkBaseUrl('https://api.eurouter.ai/v1')),
+				).resolves.toBeUndefined();
+			});
 
-			expect(outcome.status).toBe(expectedStatus);
+			it('rejects a base URL outside the allowed domains of the credential', async () => {
+				await expect(
+					executor.supplyLanguageModel(request, checkBaseUrl('https://other.example/v1')),
+				).rejects.toThrow('other.example');
+			});
 		});
 
 		it('does not read a Gateway credential for the URL checks', async () => {

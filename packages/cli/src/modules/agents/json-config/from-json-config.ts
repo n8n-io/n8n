@@ -744,10 +744,9 @@ export async function resolveModelConfig(
 	}: Pick<BuildFromJsonOptions, 'credentialProvider' | 'resolveModelNode'>,
 ): Promise<ModelConfig> {
 	switch (true) {
-		case config.modelNode !== undefined:
-			if (!resolveModelNode) {
-				throw new UserError('This agent runtime cannot run a model from a node');
-			}
+		case config.modelNode !== undefined && resolveModelNode === undefined:
+			throw new UserError('This agent runtime cannot run a model from a node');
+		case config.modelNode !== undefined && resolveModelNode !== undefined:
 			return await resolveModelNode({
 				model: config.model,
 				credential: config.credential,
