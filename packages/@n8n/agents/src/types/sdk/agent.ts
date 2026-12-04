@@ -254,6 +254,8 @@ export interface AgentInputBoundary {
 }
 
 export interface ExecutionOptions {
+	/** Tool calls in thread history whose background work can still resume. */
+	pendingBackgroundToolCallIds?: readonly string[];
 	/** Allow tool calls. Defaults to true. Keep tool definitions for history replay when false. */
 	toolsEnabled?: boolean;
 	/**
@@ -323,6 +325,11 @@ export interface ExecutionOptions {
 	onThreadTitle?: (update: ThreadTitleUpdate) => void | Promise<void>;
 	/** Thread allowances supplied for this execution. Not stored in checkpoints. */
 	approvalContext?: ToolApprovalContext;
+	/**
+	 * Opaque value from the host for this run. The runtime passes it unchanged to
+	 * tool handlers as `ToolContext.hostContext`. It is not stored in checkpoints.
+	 */
+	hostContext?: unknown;
 	onStepStart?: (event: GenerateTextStepStartEvent) => void | Promise<void>;
 	onStepEnd?: (event: GenerateTextStepEndEvent) => void | Promise<void>;
 	/**
@@ -414,6 +421,7 @@ export interface ToolResultEntry {
 	output: unknown;
 	transformed?: boolean;
 	canceled?: boolean;
+	error?: string;
 }
 
 export interface GenerateResult {
@@ -467,6 +475,8 @@ export interface StreamResult {
 export interface ResumeOptions {
 	runId: string;
 	toolCallId: string;
+	/** For a single suspended call. Refresh history after it settles, then give the model this instruction. */
+	continuationInstruction?: string;
 	/** Merge these host metadata keys after the resume claim succeeds. Requires persistence. */
 	hostMetadata?: JSONObject;
 	/** @internal Host lifecycle hook invoked after the checkpoint claim succeeds. */

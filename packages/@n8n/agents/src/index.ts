@@ -227,7 +227,7 @@ export { deriveSubAgentTelemetry } from './runtime/telemetry/sub-agent-telemetry
 export { X_N8N_FUNCTION_ID_HEADER } from './runtime/telemetry/function-id';
 export { LangSmithTelemetry } from './integrations/langsmith';
 export type { LangSmithTelemetryConfig } from './integrations/langsmith';
-export { Agent } from './sdk/agent';
+export { Agent, BackgroundTasksTimeoutError } from './sdk/agent';
 export {
 	PROMPT_SIZE_BUCKET_THRESHOLDS,
 	withPromptSizeBreakdown,
@@ -422,6 +422,8 @@ export type {
 	SubAgentTaskDifficulty,
 } from './runtime/tools/delegate-sub-agent-tool';
 export { WRITE_TODOS_TOOL_NAME, createWriteTodosTool } from './runtime/tools/write-todos-tool';
+export { FIND_TOOLS_TOOL_NAME } from './runtime/tools/tool-catalog';
+export { READ_HISTORY_TOOL_NAME } from './runtime/memory/history-recall-tool';
 export { createPlannerTodosTool } from './runtime/tools/planner-todos-tool';
 export type { CreatePlannerTodosToolOptions } from './runtime/tools/planner-todos-tool';
 export type { CreateWriteTodosToolOptions } from './runtime/tools/write-todos-tool';
@@ -539,6 +541,9 @@ export type {
 	RunObservationLogReflectorResult,
 } from './runtime/memory/observation-log-reflector';
 export type {
+	MemoryTaskEvent,
+	MemoryTaskInfo,
+	MemoryTaskKind,
 	ScopedMemoryTaskDescriptor,
 	ScopedMemoryTaskError,
 	ScopedMemoryTaskEvent,
@@ -554,6 +559,7 @@ export { BaseFilesystem } from './workspace';
 export { BaseSandbox } from './workspace';
 export {
 	CORE_WORKSPACE_TOOL_NAMES,
+	WORKSPACE_TOOL_NAMES,
 	createScopedWorkspace,
 	createWorkspaceTools,
 	reconcileToolResultRuns,

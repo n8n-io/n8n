@@ -5,10 +5,12 @@ import { useDebounceFn } from '@vueuse/core';
 import {
 	AGENT_REASONING_LEVELS,
 	getModelPromptCachingCapability,
+	isAzureFoundryAnthropicModel,
 	resolveAgentSandboxEgressEnabled,
 	type AgentReasoningLevel,
 } from '@n8n/api-types';
-import { N8nInputNumber, N8nOption, N8nSelect, N8nSwitch2, N8nText } from '@n8n/design-system';
+import { N8nInputNumber, N8nSwitch2, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import AgentMemoryModelSetting from './AgentMemoryModelSetting.vue';
@@ -221,6 +223,36 @@ function onReasoningLevelChange(value: AgentReasoningLevel) {
 	emitReasoning();
 }
 
+const showResponsesApiToggle = computed(() => {
+	const model = modelToString(props.config?.model);
+	const parsed = parseModelString(model);
+	return parsed?.provider === 'azure-openai' && !isAzureFoundryAnthropicModel(model);
+});
+const responsesApiEnabled = computed(() => props.config?.config?.responsesApiEnabled === true);
+
+function onResponsesApiToggle(enabled: boolean) {
+	const rest = { ...(props.config?.config ?? {}) };
+	if (enabled) {
+		emit('update:config', { config: { ...rest, responsesApiEnabled: true } });
+		return;
+	}
+	delete rest.responsesApiEnabled;
+	emit('update:config', { config: rest });
+}
+
+// The switch is hidden for this model. Remove the stored flag. A later Foundry
+// deployment then starts with the switch off.
+watch(
+	() => modelToString(props.config?.model),
+	(model, previous) => {
+		if (props.disabled || previous === undefined || model === previous) return;
+		if (showResponsesApiToggle.value || props.config?.config?.responsesApiEnabled !== true) {
+			return;
+		}
+		onResponsesApiToggle(false);
+	},
+);
+
 function emitPromptCaching(enabled: boolean) {
 	const ttl = props.config?.config?.promptCaching?.anthropic?.ttl;
 	emit('update:config', {
@@ -337,6 +369,29 @@ function onSandboxEgressToggle(enabled: boolean) {
 							</N8nSelect>
 						</div>
 					</div>
+				</div>
+
+				<div
+					v-if="showResponsesApiToggle"
+					:class="shared.settingRow"
+					data-testid="agent-responses-api-row"
+				>
+					<div :class="shared.settingLabel">
+						<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
+							i18n.baseText('agents.builder.advanced.responsesApi.label')
+						}}</N8nText>
+						<N8nText size="small" :class="shared.dataEntrySubLabel">
+							{{ i18n.baseText('agents.builder.advanced.responsesApi.hint') }}
+						</N8nText>
+					</div>
+					<N8nSwitch2
+						:model-value="responsesApiEnabled"
+						:disabled="props.disabled"
+						:class="[$style.switchControl, shared.settingControl]"
+						data-testid="agent-responses-api-toggle"
+						data-attr="agent-responses-api-toggle"
+						@update:model-value="(v) => onResponsesApiToggle(Boolean(v))"
+					/>
 				</div>
 
 				<div v-if="promptCachingCapability" :class="$style.settingGroup">

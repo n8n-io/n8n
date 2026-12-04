@@ -1,4 +1,5 @@
-import { ExecutionsConfig } from '@n8n/config';
+import type { ProjectType } from '@n8n/api-types';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type {
@@ -17,24 +18,22 @@ import { ExternalHooks } from '@/external-hooks';
 import { NodeTypes } from '@/node-types';
 import { admitExecution } from '@/policy/admit-execution';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
 import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 
-/**
- * Runs the checks that can refuse a run before its execution row is created: the
- * `executionAdmission` policy, then the `workflow.preExecute` hook. A throw means the run
- * never started — no row, no Insights/license count.
- *
- * When `N8N_PRE_EXECUTE_ERROR_CREATES_EXECUTION` is true, only the policy runs here; the
- * lifecycle hook then runs after persist (legacy).
- */
+export type PreExecuteResult = {
+	admission: PolicyCleared<'executionAdmission'>;
+	/** Set only when the `workflow.preExecute` hook ran. */
+	workflow?: Workflow;
+};
+
 @Service()
 export class WorkflowPreExecute {
 	constructor(
 		private readonly externalHooks: ExternalHooks,
 		private readonly workflowContext: WorkflowHookContextService,
 		private readonly nodeTypes: NodeTypes,
-		private readonly executionsConfig: ExecutionsConfig,
 		private readonly policyEnforcementService: PolicyEnforcementService,
 		private readonly ownershipService: OwnershipService,
 	) {}
@@ -45,21 +44,25 @@ export class WorkflowPreExecute {
 		source?: WorkflowExecutionSource,
 		pinData?: IPinData,
 		projectId?: string,
-	): Promise<Workflow | undefined> {
+		projectType?: ProjectType,
+	): Promise<PreExecuteResult> {
 		// A refused run must not reach the hook, where n8n Cloud counts its quota.
-		await admitExecution(this.policyEnforcementService, this.ownershipService, {
-			workflow: workflowData,
-			mode,
-			source,
-			projectId,
-		});
-
-		if (this.executionsConfig.preExecuteErrorCreatesExecution) {
-			return;
+		let admission: PreExecuteResult['admission'];
+		try {
+			admission = await admitExecution(this.policyEnforcementService, this.ownershipService, {
+				workflow: workflowData,
+				mode,
+				source,
+				projectId,
+				projectType,
+			});
+		} catch (error) {
+			// A failed check is not a refusal, so it stays unwrapped.
+			throw error instanceof PolicyViolationError ? new PreExecuteBlockedError(error) : error;
 		}
 
 		if (!this.externalHooks.hasHook('workflow.preExecute')) {
-			return;
+			return { admission };
 		}
 
 		const workflow = new Workflow({
@@ -86,7 +89,7 @@ export class WorkflowPreExecute {
 		}
 
 		this.writeHookMutations(workflowData, workflow, pinData !== undefined);
-		return workflow;
+		return { admission, workflow };
 	}
 
 	private writeHookMutations(

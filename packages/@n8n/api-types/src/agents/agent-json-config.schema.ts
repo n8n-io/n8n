@@ -140,7 +140,7 @@ export const AgentPersonalisationGradientSchema = z
 	})
 	.strict();
 
-const AgentPersonalisationConfigSchema = z
+export const AgentPersonalisationConfigSchema = z
 	.object({
 		icon: z.string().trim().min(1).max(64),
 		gradient: AgentPersonalisationGradientSchema.default(() => ({
@@ -774,6 +774,12 @@ export const AgentJsonConfigBaseSchema = z.object({
 	config: z
 		.object({
 			reasoning: z.enum(AGENT_REASONING_LEVELS).optional(),
+			responsesApiEnabled: z
+				.boolean()
+				.optional()
+				.describe(
+					'Microsoft Foundry only. When true, call the deployment on the Responses API. Leave unset for Chat Completions. Ignored unless the model is azure-openai and not a Claude deployment.',
+				),
 			promptCaching: PromptCachingConfigSchema.optional(),
 			webSearch: WebSearchConfigSchema.optional(),
 			toolCallConcurrency: z.number().int().min(1).max(100).optional(),

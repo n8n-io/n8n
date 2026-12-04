@@ -2,13 +2,24 @@ import type { McpScope } from '@n8n/api-types';
 import { MCP_INSTANCE_SCOPES } from '@n8n/api-types';
 
 import {
+	MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME,
+	MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME,
+	MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME,
+	MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_GET_MIGRATION_FINDINGS_TOOL_NAME,
 	MCP_GET_MIGRATION_REPORT_TOOL_NAME,
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
+	MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME,
+	MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
 	MCP_MIGRATE_WORKFLOW_TOOL_NAME,
+	MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_SAVE_USER_PREFERENCE_TOOL_NAME,
 	MCP_SET_MIGRATION_FINDING_STATUS_TOOL_NAME,
 	MCP_UNDO_USER_PREFERENCE_TOOL_NAME,
+	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
+	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_UPDATE_USER_PREFERENCE_TOOL_NAME,
 } from './mcp.constants';
 
@@ -106,6 +117,21 @@ export const TOOLS_BY_SCOPE: Record<McpScope, readonly string[]> = {
 		'list_skill_sources',
 		'discover_skill_source',
 		'import_skills_from_source',
+	],
+	'mcpServer:read': [MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME, MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME],
+	// Building a server starts by listing/reading servers and candidates, so the read tools ride along.
+	'mcpServer:write': [
+		MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME,
+		MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME,
+		MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
+		MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+		MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+		MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME,
+		MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME,
+		MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME,
+		MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME,
+		MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
+		MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
 	],
 	// explore_node_resources queries external services with stored credentials,
 	// so it must sit behind the credential scope rather than a workflow one.
@@ -245,6 +271,15 @@ export const AGENT_TOOLS: ReadonlySet<string> = new Set([
 export const SKILL_TOOLS: ReadonlySet<string> = new Set([
 	...TOOLS_BY_SCOPE['skill:read'],
 	...TOOLS_BY_SCOPE['skill:write'],
+]);
+
+/**
+ * Tools for building custom MCP servers. Require the `mcp-servers` module to be active and the
+ * `155_custom_mcp_servers` instance flag to be enabled.
+ */
+export const CUSTOM_MCP_SERVER_TOOLS: ReadonlySet<string> = new Set([
+	...TOOLS_BY_SCOPE['mcpServer:read'],
+	...TOOLS_BY_SCOPE['mcpServer:write'],
 ]);
 
 /** Registered only while Skill Sync is on. */

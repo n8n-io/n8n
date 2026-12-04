@@ -24,6 +24,7 @@ import { PromotionCheckoutCleanupService } from '../promotion-checkout-cleanup.s
 import { PromotionEnvironmentLockService } from '../promotion-environment-lock.service';
 import { PromotionEnvironmentsService } from '../promotion-environments.service';
 import type { PromotionProvidersService } from '../promotion-providers.service';
+import type { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import type { PromotionsGitService } from '../promotions-git.service';
 import { holdEnvironmentLock } from './utils/environment-lock';
@@ -49,6 +50,7 @@ describe('PromotionEnvironmentsService', () => {
 			await fn(ctx),
 	});
 	const eventService = mock<EventService>();
+	const settingsService = mock<PromotionSettingsService>();
 	const actor = mock<User>({ id: 'user-1' });
 	const logger = mock<Logger>();
 	logger.scoped.mockReturnValue(logger);
@@ -100,6 +102,7 @@ describe('PromotionEnvironmentsService', () => {
 		await environmentLock.run(ENVIRONMENT_ID, async () => true).catch(() => false);
 
 	beforeEach(async () => {
+		vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
 		vi.clearAllMocks();
 		logger.scoped.mockReturnValue(logger);
 		userHasScopesMock.mockResolvedValue(true);
@@ -107,6 +110,8 @@ describe('PromotionEnvironmentsService', () => {
 		environmentRepository.findByIdWithProvider.mockResolvedValue(environment());
 		publisher.publishCommand.mockResolvedValue();
 		reviewRepository.closeOpenByEnvironmentId.mockResolvedValue(0);
+		settingsService.isProjectEnvironmentsEnabled.mockResolvedValue(true);
+		linkRepository.findLinksByEnvironmentIds.mockResolvedValue([]);
 
 		n8nFolder = await mkdtemp(path.join(tmpdir(), 'n8n-promotions-environments-'));
 		workingDirectory = new PromotionWorkingDirectoryService(mock<InstanceSettings>({ n8nFolder }));
@@ -130,6 +135,7 @@ describe('PromotionEnvironmentsService', () => {
 			txRunner,
 			logger,
 			eventService,
+			settingsService,
 		);
 	});
 

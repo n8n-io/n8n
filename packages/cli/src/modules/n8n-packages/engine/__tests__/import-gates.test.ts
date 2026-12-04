@@ -33,7 +33,7 @@ it.each([
 	({ preferences }) => {
 		expect(
 			packageImportScopes({
-				packageFormatVersion: '3',
+				packageFormatVersion: '2',
 				sourceN8nVersion: '2.0.0',
 				sourceId: 'source',
 				preferences,
@@ -47,7 +47,7 @@ it.each([{}, { credentials: [], workflows: [], agents: [], variables: [] }])(
 	(requirements) => {
 		expect(
 			packageImportScopes({
-				packageFormatVersion: '3',
+				packageFormatVersion: '2',
 				sourceN8nVersion: '2.0.0',
 				sourceId: 'source',
 				preferences: [],
@@ -60,7 +60,7 @@ it.each([{}, { credentials: [], workflows: [], agents: [], variables: [] }])(
 it('keeps workflow:import when a Preference package has requirements', () => {
 	expect(
 		packageImportScopes({
-			packageFormatVersion: '3',
+			packageFormatVersion: '2',
 			sourceN8nVersion: '2.0.0',
 			sourceId: 'source',
 			preferences: [],
@@ -80,7 +80,7 @@ it('keeps workflow:import when a Preference package has requirements', () => {
 it('keeps workflow:import for loose content exported with Preferences', () => {
 	expect(
 		packageImportScopes({
-			packageFormatVersion: '3',
+			packageFormatVersion: '2',
 			sourceN8nVersion: '2.0.0',
 			sourceId: 'source',
 			preferences: [{ id: 'rule', name: 'Preference', target: 'preferences/rule' }],
@@ -201,6 +201,20 @@ describe('assertCredentialUpdatesAllowed', () => {
 			]),
 		).not.toThrow();
 	});
+
+	it.each(['fail', 'keep-existing', 'overwrite'] as const)(
+		'requires credential:update for a selected rename under %s',
+		(policy) => {
+			const plans = [{ updates: [], selected: { missing: [], updates: [update], unchanged: [] } }];
+
+			expect(() => assertCredentialUpdatesAllowed(['workflow:import'], policy, plans)).toThrow(
+				ForbiddenError,
+			);
+			expect(() =>
+				assertCredentialUpdatesAllowed(['credential:update'], policy, plans),
+			).not.toThrow();
+		},
+	);
 
 	it('skips the check without API key scopes', () => {
 		expect(() =>

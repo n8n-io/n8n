@@ -1,7 +1,6 @@
 import type { ContextCueEntry } from '@n8n/agents';
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import { LockNamespace, LockService, Logger } from '@n8n/backend-common';
-import { AgentsConfig } from '@n8n/config';
 import { UserRepository } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -69,7 +68,6 @@ export class AgentWakeService {
 		private readonly lockService: LockService,
 		private readonly publisher: Publisher,
 		private readonly instanceSettings: InstanceSettings,
-		private readonly agentsConfig: AgentsConfig,
 		private readonly logger: Logger,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly planService: AgentPlanService,
@@ -78,8 +76,6 @@ export class AgentWakeService {
 	}
 
 	async requestWake(threadId: string): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
-
 		if (this.instanceSettings.isWorker) {
 			await this.publisher.publishCommand({
 				command: 'wake-agent-background-job',
@@ -92,14 +88,10 @@ export class AgentWakeService {
 
 	@OnPubSubEvent('wake-agent-background-job', { instanceType: 'main' })
 	handleWakeRelay({ threadId }: { threadId: string }): void {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
-
 		this.scheduleLocal(threadId);
 	}
 
 	async drainUnconsumed(): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
-
 		const threadIds = await this.jobRepository.findThreadsWithUnconsumedMail();
 
 		for (const threadId of threadIds) this.scheduleLocal(threadId);
@@ -111,6 +103,12 @@ export class AgentWakeService {
 
 	async onParentTurnFinished(threadId: string): Promise<void> {
 		this.failures.delete(threadId);
+		const pending = await this.jobRepository.findWakeableUnconsumed(threadId);
+		if (
+			pending.length === 0 &&
+			(await this.jobRepository.findUnconsumedSettledApprovals({ threadId })).length === 0
+		)
+			return;
 		await this.requestWake(threadId);
 	}
 
@@ -125,7 +123,6 @@ export class AgentWakeService {
 		resourceId: string,
 		sentCueIds: ReadonlySet<string> = new Set(),
 	): Promise<ContextCueEntry[]> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return [];
 		if (this.activeWakes.has(threadId)) return [];
 
 		const [pending, stopIds] = await Promise.all([
@@ -181,8 +178,6 @@ export class AgentWakeService {
 	}
 
 	async attemptWake(threadId: string): Promise<void> {
-		if (!this.agentsConfig.backgroundTasksEnabled) return;
-
 		try {
 			await this.lockService.withLease(
 				LockNamespace.KNOWN_LOCKS,
@@ -200,6 +195,9 @@ export class AgentWakeService {
 
 		// The Stop report describes the state that Stop left. Wakes on its thread run after it.
 		if (pendingStops.some((stop) => stop.threadId === threadId)) return;
+
+		// A decision can settle before its originating turn releases the thread.
+		await this.backgroundJobService.reconcileSettledApprovals({ threadId, signal });
 
 		// The report delivers the results of captured jobs. Late results wake as usual.
 		const owned = new Set(pendingStops.map((stop) => stop.pause.id));
@@ -261,6 +259,8 @@ export class AgentWakeService {
 			const { running, suspendedCheckpoint } = await this.conversationState.inspect(
 				first.parentAgentId,
 				threadId,
+				{},
+				{ includeBackground: false },
 			);
 			if (running || suspendedCheckpoint !== null) return;
 			await this.runWake(agent, identity, jobs, threadId, first.parentResourceId, signal, {

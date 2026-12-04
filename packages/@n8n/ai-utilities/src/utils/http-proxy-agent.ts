@@ -32,6 +32,11 @@ import { pipeline, type Readable, Transform } from 'node:stream';
 import type { Dispatcher } from 'undici';
 import { OperationalError } from '@n8n/errors';
 
+import {
+	assertHeaderByteStrings,
+	rethrowCredentialHeaderTypeError,
+} from '../model-discovery/request';
+
 /**
  * Options for configuring HTTP agent timeouts.
  * These timeouts are passed to the underlying undici agents to override default 5-minute timeouts.
@@ -168,6 +173,11 @@ export interface ProxyFetchOptions {
 	egressFilter: EgressFilter;
 }
 
+function assertOutgoingFetchHeaders(input: RequestInfo | URL, init?: RequestInit): void {
+	assertHeaderByteStrings(init?.headers);
+	if (isRequest(input)) assertHeaderByteStrings(input.headers);
+}
+
 /**
  * Make a fetch() request with a dispatcher that has configured timeouts.
  * If proxy environment variables are set, the dispatcher routes through the proxy.
@@ -217,21 +227,27 @@ async function fetchThrough(
 	// fetch only recognizes its own Request class and stringifies any other, so
 	// a Request (the Mistral SDK builds one with the global class) is passed
 	// as url + init instead.
-	if (!isRequest(input)) return await dispatchedFetch(dispatcher, input, init, responseSizeLimit);
+	assertOutgoingFetchHeaders(input, init);
+	try {
+		if (!isRequest(input)) return await dispatchedFetch(dispatcher, input, init, responseSizeLimit);
 
-	return await dispatchedFetch(
-		dispatcher,
-		input.url,
-		{
-			method: input.method,
-			headers: [...input.headers],
-			body: input.body === null ? undefined : await input.arrayBuffer(),
-			signal: input.signal,
-			redirect: input.redirect,
-			...init,
-		},
-		responseSizeLimit,
-	);
+		return await dispatchedFetch(
+			dispatcher,
+			input.url,
+			{
+				method: input.method,
+				headers: [...input.headers],
+				body: input.body === null ? undefined : await input.arrayBuffer(),
+				signal: input.signal,
+				redirect: input.redirect,
+				...init,
+			},
+			responseSizeLimit,
+		);
+	} catch (error) {
+		rethrowCredentialHeaderTypeError(error);
+		throw error;
+	}
 }
 
 /**
@@ -242,7 +258,13 @@ async function fetchThrough(
  * the global undici still see the request.
  */
 export async function aiClientFetch(...args: Parameters<typeof fetch>): Promise<Response> {
-	return limitResponseBody(await fetch(...args), responseSizeLimit);
+	assertOutgoingFetchHeaders(args[0], args[1]);
+	try {
+		return limitResponseBody(await fetch(...args), responseSizeLimit);
+	} catch (error) {
+		rethrowCredentialHeaderTypeError(error);
+		throw error;
+	}
 }
 
 /**

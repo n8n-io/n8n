@@ -25,7 +25,10 @@ interface BaseExecutionRecord {
 	mode: ExecutionMode;
 	/** As stored: the engine's own marks on top of what the caller sent. */
 	graph: StoredWorkflowGraph;
-	/** Stored for the read path only. Nothing on the execution path reads it. */
+	/**
+	 * Stored for the read path and for the error workflow resolver, which reads
+	 * the error workflow settings from it. `loadExecution` does not load it.
+	 */
 	workflow: WorkflowDocument;
 	triggerOutputs: TriggerOutputs | null;
 	callerContext: CallerContext;
@@ -79,6 +82,21 @@ export interface StaleQueuedExecution {
 	staleAfter: Date;
 }
 
+/** An ended execution whose error execution is due. */
+export interface DueErrorWorkflow {
+	id: string;
+	dueAt: Date;
+}
+
+/** What the error start reads of an ended execution. */
+export interface ErrorWorkflowState {
+	/** When the repair may act, or `null` when no error execution is due. */
+	dueAt: Date | null;
+	/** Whether this execution already has an error execution. */
+	hasErrorExecution: boolean;
+	workflow: WorkflowDocument;
+}
+
 /** An ended execution that the retention sweep can delete. */
 export interface PrunableExecution {
 	id: string;
@@ -94,6 +112,19 @@ export interface PrunableExecutionQuery {
 	limit: number;
 	/** The last row of the previous batch. The result starts after it. */
 	after?: Pick<PrunableExecution, 'id' | 'finishedAt'>;
+}
+
+/**
+ * What an execution waits for, over all of its steps that are `waiting` when
+ * the store writes the `waiting` status.
+ */
+export interface ExecutionWaitSummary {
+	/** When the store wrote the `waiting` status. */
+	at: Date;
+	/** A waiting step accepts a resume request, with or without a deadline. */
+	awaitsRequest: boolean;
+	/** The latest deadline of the waiting steps that only a deadline can end, or `null` for none. */
+	lastDeadline: Date | null;
 }
 
 /** Thrown by `loadExecution` when no execution exists for the given id. */
@@ -188,6 +219,28 @@ export interface ExecutionStore {
 	 */
 	cancelExecution(id: string): Promise<{ finishedAt: Date } | null>;
 
+	/** What the error start needs of an execution. Throws `ExecutionNotFoundError` if absent. */
+	loadErrorWorkflowState(id: string): Promise<ErrorWorkflowState>;
+
+	/**
+	 * The executions whose pending error workflow marker is `at` or earlier,
+	 * oldest first, at most `limit`. A plain read: it locks no row.
+	 */
+	findDueErrorWorkflows(at: Date, limit: number): Promise<DueErrorWorkflow[]>;
+
+	/**
+	 * Moves the marker of a pending error workflow forward. A compare-and-set on
+	 * the `dueAt` value the caller read, so only one of several concurrent
+	 * callers gets `true`.
+	 */
+	deferErrorWorkflow(id: string, dueAt: Date): Promise<boolean>;
+
+	/**
+	 * Clears the marker: the error execution started elsewhere, or no error
+	 * workflow runs. Writes nothing when no marker is set, and keeps `updated_at`.
+	 */
+	clearErrorWorkflowDue(id: string): Promise<void>;
+
 	/**
 	 * The executions that are `queued` and whose `stale_after` time is `at` or
 	 * earlier, oldest first, at most `limit`. A plain read: it locks no row.
@@ -211,8 +264,12 @@ export interface ExecutionStore {
 	 * The refresh takes no lock, so it can lose a race and confuse `running`
 	 * with `waiting`. Callers may test whether the execution ended, as both step
 	 * handlers do. Read the step rows to tell `running` from `waiting`.
+	 *
+	 * Returns what the execution waits for only when this call changed the
+	 * status to `waiting`, and `undefined` otherwise. The same race can make
+	 * the summary wrong.
 	 */
-	refreshLiveStatus(id: string): Promise<void>;
+	refreshLiveStatus(id: string): Promise<ExecutionWaitSummary | undefined>;
 
 	/**
 	 * The ids of the sub-executions of an execution that have not ended: `queued`,

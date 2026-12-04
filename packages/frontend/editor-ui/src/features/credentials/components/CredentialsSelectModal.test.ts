@@ -50,9 +50,27 @@ vi.mock('@n8n/design-system', async () => {
 		N8nDialogHeader: slot,
 		N8nDialogTitle: slot,
 		N8nSpinner: defineComponent({ template: '<div />' }),
+		N8nButton: defineComponent({
+			name: 'N8nButton',
+			props: { label: { type: String, default: '' }, disabled: { type: Boolean, default: false } },
+			emits: ['click'],
+			template: '<button :disabled="disabled" @click="$emit(\'click\')">{{ label }}</button>',
+		}),
+		N8nIcon: defineComponent({ template: '<i />' }),
+		N8nText: defineComponent({ template: '<span><slot /></span>' }),
+	};
+});
+
+vi.mock('@n8n/design-system/legacy', async () => {
+	const { defineComponent } = await import('vue');
+
+	return {
 		N8nSelect: defineComponent({
 			name: 'N8nSelect',
-			props: { modelValue: { type: String, default: '' } },
+			props: {
+				modelValue: { type: String, default: '' },
+				filterMethod: { type: Function, default: undefined },
+			},
 			emits: ['update:modelValue', 'visible-change'],
 			setup(_, { expose }) {
 				expose({ blur: selectBlur, focus: selectFocus });
@@ -73,14 +91,6 @@ vi.mock('@n8n/design-system', async () => {
 				><slot /></div>
 			`,
 		}),
-		N8nButton: defineComponent({
-			name: 'N8nButton',
-			props: { label: { type: String, default: '' }, disabled: { type: Boolean, default: false } },
-			emits: ['click'],
-			template: '<button :disabled="disabled" @click="$emit(\'click\')">{{ label }}</button>',
-		}),
-		N8nIcon: defineComponent({ template: '<i />' }),
-		N8nText: defineComponent({ template: '<span><slot /></span>' }),
 	};
 });
 
@@ -114,13 +124,13 @@ const types = [
 	{ name: 'zoomApi', displayName: 'Zoom', properties: [] },
 ] satisfies ICredentialType[];
 
-function mountModal() {
-	useCredentialsStore().setCredentialTypes(types);
+function mountModal(credentialTypes: ICredentialType[] = types) {
+	useCredentialsStore().setCredentialTypes(credentialTypes);
 	return mount(CredentialsSelectModal);
 }
 
-async function mountLoaded() {
-	const wrapper = mountModal();
+async function mountLoaded(credentialTypes: ICredentialType[] = types) {
+	const wrapper = mountModal(credentialTypes);
 	await flushPromises();
 	return wrapper;
 }
@@ -142,6 +152,15 @@ async function openList(wrapper: ReturnType<typeof mountModal>) {
 
 async function select(wrapper: ReturnType<typeof mountModal>, name: string) {
 	wrapper.findComponent({ name: 'N8nSelect' }).vm.$emit('update:modelValue', name);
+	await nextTick();
+}
+
+async function search(wrapper: ReturnType<typeof mountModal>, query: string) {
+	const filterMethod = wrapper.findComponent({ name: 'N8nSelect' }).props('filterMethod') as
+		| ((query: string) => void)
+		| undefined;
+	expect(filterMethod).toBeTypeOf('function');
+	filterMethod?.(query);
 	await nextTick();
 }
 
@@ -298,5 +317,160 @@ describe('CredentialsSelectModal — restricted credential types', () => {
 			typeName: 'n8n-nodes-base.mailjet',
 			audience: 'instance',
 		});
+	});
+});
+
+describe('CredentialsSelectModal — search', () => {
+	const searchTypes = [
+		{ name: 'lineNotifyOAuth2Api', displayName: 'Line Notify OAuth2 API', properties: [] },
+		{ name: 'nocoDb', displayName: 'NocoDB', properties: [] },
+		{ name: 'notionApi', displayName: 'Notion API', properties: [] },
+		{ name: 'serviceNowOAuth2Api', displayName: 'ServiceNow OAuth2 API', properties: [] },
+		{ name: 'slackApi', displayName: 'Slack', properties: [] },
+		{ name: 'snowflake', displayName: 'Snowflake', properties: [] },
+	] satisfies ICredentialType[];
+
+	beforeEach(() => {
+		setActivePinia(createTestingPinia({ createSpy: vi.fn, stubActions: false }));
+		selectBlur.mockClear();
+		selectFocus.mockClear();
+		const credentialsStore = mockedStore(useCredentialsStore);
+		credentialsStore.fetchCredentialTypes = vi.fn().mockResolvedValue(undefined);
+		mockRestrictedCredentialTypes({});
+		mockRestrictedNodeTypes({});
+	});
+
+	it('filters options by query and restores the full list when cleared', async () => {
+		const wrapper = await mountLoaded(searchTypes);
+
+		expect(names(wrapper)).toEqual([
+			'lineNotifyOAuth2Api',
+			'nocoDb',
+			'notionApi',
+			'serviceNowOAuth2Api',
+			'slackApi',
+			'snowflake',
+		]);
+
+		await search(wrapper, 'Notion');
+		expect(names(wrapper)).toEqual(['notionApi']);
+
+		await search(wrapper, '');
+		expect(names(wrapper)).toEqual([
+			'lineNotifyOAuth2Api',
+			'nocoDb',
+			'notionApi',
+			'serviceNowOAuth2Api',
+			'slackApi',
+			'snowflake',
+		]);
+	});
+
+	// Regression test for IAM-2011: prefix matches must appear before substring matches.
+	it('lists credential types that start with the query ahead of substring matches', async () => {
+		const wrapper = await mountLoaded(searchTypes);
+
+		await search(wrapper, 'NO');
+
+		expect(names(wrapper)).toEqual([
+			'nocoDb',
+			'notionApi',
+			'lineNotifyOAuth2Api',
+			'serviceNowOAuth2Api',
+			'snowflake',
+		]);
+	});
+
+	it('keeps multi-word substring matches available below prefix matches', async () => {
+		const wrapper = await mountLoaded([
+			{ name: 'googleSheetsOAuth2Api', displayName: 'Google Sheets OAuth2 API', properties: [] },
+			{ name: 'sheetDbApi', displayName: 'SheetDB API', properties: [] },
+			{ name: 'smartsheetApi', displayName: 'Smartsheet API', properties: [] },
+		]);
+
+		await search(wrapper, 'Sheets');
+		expect(names(wrapper)).toEqual(['googleSheetsOAuth2Api']);
+
+		await search(wrapper, 'Sheet');
+		expect(names(wrapper)).toEqual(['sheetDbApi', 'googleSheetsOAuth2Api', 'smartsheetApi']);
+	});
+
+	it('ignores surrounding whitespace in the search query', async () => {
+		const wrapper = await mountLoaded(searchTypes);
+
+		await search(wrapper, '  no  ');
+		expect(names(wrapper)).toEqual([
+			'nocoDb',
+			'notionApi',
+			'lineNotifyOAuth2Api',
+			'serviceNowOAuth2Api',
+			'snowflake',
+		]);
+
+		await search(wrapper, '   ');
+		expect(names(wrapper)).toEqual([
+			'lineNotifyOAuth2Api',
+			'nocoDb',
+			'notionApi',
+			'serviceNowOAuth2Api',
+			'slackApi',
+			'snowflake',
+		]);
+	});
+
+	it('clears the search query and restores the full list when the dropdown closes', async () => {
+		const wrapper = await mountLoaded(searchTypes);
+
+		await search(wrapper, 'Notion');
+		expect(names(wrapper)).toEqual(['notionApi']);
+
+		wrapper.findComponent({ name: 'N8nSelect' }).vm.$emit('visible-change', false);
+		await nextTick();
+
+		expect(names(wrapper)).toEqual([
+			'lineNotifyOAuth2Api',
+			'nocoDb',
+			'notionApi',
+			'serviceNowOAuth2Api',
+			'slackApi',
+			'snowflake',
+		]);
+	});
+
+	it('ranks prefix matches within each usability group so restricted types stay below usable ones', async () => {
+		const mixedTypes = [
+			...searchTypes,
+			{
+				name: 'mailjetNotifyApi',
+				displayName: 'Mailjet Notify',
+				properties: [],
+				supportedNodes: ['n8n-nodes-base.mailjet'],
+			},
+			{
+				name: 'nodeBlockedNotionApi',
+				displayName: 'Notion Blocked Nodes',
+				properties: [],
+				supportedNodes: ['n8n-nodes-base.mailjet'],
+			},
+		] satisfies ICredentialType[];
+
+		mockRestrictedCredentialTypes({ nocoDb: 'instance', serviceNowOAuth2Api: 'instance' });
+		mockRestrictedNodeTypes({ 'n8n-nodes-base.mailjet': 'instance' });
+		const wrapper = await mountLoaded(mixedTypes);
+
+		await search(wrapper, 'NO');
+
+		expect(names(wrapper)).toEqual([
+			// Usable: prefix first, then substring (A–Z)
+			'notionApi',
+			'lineNotifyOAuth2Api',
+			'snowflake',
+			// Blocked: prefix first, then substring (A–Z)
+			'nocoDb',
+			'serviceNowOAuth2Api',
+			// Nodes blocked: prefix first, then substring (A–Z)
+			'nodeBlockedNotionApi',
+			'mailjetNotifyApi',
+		]);
 	});
 });

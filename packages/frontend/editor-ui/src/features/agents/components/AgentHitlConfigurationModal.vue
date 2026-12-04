@@ -50,12 +50,6 @@ const toolKeys = ref(hitlConfigurationToolKeys(props.context.getConfig(), props.
 const toolsChanged = ref(false);
 const hasTools = computed(() => hitlToolKeys(props.context.getConfig()).length > 0);
 
-/**
- * Guardrails that send the content they flag to this review. A channel
- * destination can neither block, redact, nor notify, so saving a channel
- * switch would silently rewrite those guardrails to blocking. The menu then
- * offers workflow destinations only, and the hint below says why.
- */
 const usedByGuardrails = computed(() =>
 	(props.context.getConfig()?.config?.guardrails?.tools ?? []).filter(
 		(guardrail) => guardrail.approvalConfigurationId === props.configuration.id,

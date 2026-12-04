@@ -10,6 +10,8 @@ export type ProjectTypeAccess = {
 	matchedRuleId: string | null;
 	/** The instance delegates this type and the project does not allow it, so the project can opt in. */
 	optInAvailable: boolean;
+	/** The instance restricts this type, so the project `allow` rule that matches it cannot apply. */
+	blockedAllow: boolean;
 };
 
 /**
@@ -22,3 +24,10 @@ export type ProjectTypeAccessResponse = {
 	projectVersion: number;
 	types: ProjectTypeAccess[];
 };
+
+/**
+ * What `PATCH /projects/:projectId/node-type-policies/project/access` and
+ * `PATCH /projects/:projectId/credential-type-policies/project/access` return next to the saved
+ * policy: the access of each type under the project version that the write left.
+ */
+export type ProjectTypeAccessWriteResult = { access: ProjectTypeAccessResponse };

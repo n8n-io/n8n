@@ -1,9 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
-import { defineComponent, h, ref, shallowRef } from 'vue';
-import { fireEvent, waitFor } from '@testing-library/vue';
-import { createRunExecutionData, type INodeTypeDescription, type IRunData } from 'n8n-workflow';
+import { computed, defineComponent, h, inject, nextTick, ref, shallowRef } from 'vue';
+import { fireEvent, waitFor, within } from '@testing-library/vue';
+import {
+	createRunExecutionData,
+	type IConnections,
+	type INodeTypeDescription,
+	type IRunData,
+} from 'n8n-workflow';
 import type { NodeTypeAvailabilityScope } from '@n8n/api-types';
 
 import { createTestNode, createTestWorkflow } from '@/__tests__/mocks';
@@ -11,6 +16,7 @@ import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-
 import { createComponentRenderer } from '@/__tests__/render';
 
 import NodeSettings from './NodeSettings.vue';
+import { NodeVersionNewParameterKey } from '@/app/constants';
 import { MESSAGE_AN_AGENT_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { NdvAgentConfigKey } from '@/features/ndv/agents/composables/useNdvAgentConfig';
 import type { UseNdvAgentConfigReturn } from '@/features/ndv/agents/composables/useNdvAgentConfig';
@@ -45,6 +51,11 @@ vi.mock('@/features/ndv/settings/composables/useNodeVersionPickerFlag', async ()
 	const { computed } = await import('vue');
 	return { useNodeVersionPickerFlag: () => computed(() => versionPickerFlag.enabled) };
 });
+
+const saveCurrentWorkflow = vi.hoisted(() => vi.fn());
+vi.mock('@/app/composables/useWorkflowSaving', () => ({
+	useWorkflowSaving: () => ({ saveCurrentWorkflow }),
+}));
 
 vi.mock('vue-router', () => ({
 	useRouter: () => ({}),
@@ -126,6 +137,9 @@ const agentNodeType = {
 interface RenderOptions {
 	runData?: IRunData;
 	node?: typeof httpNode;
+	/** The other nodes of the workflow. Each end of a connection must be a node. */
+	nodes?: Array<typeof httpNode>;
+	connections?: IConnections;
 	nodeType?: INodeTypeDescription;
 	/** Registers these descriptions and not `nodeType`. Use it for a node type with many versions. */
 	nodeTypes?: INodeTypeDescription[];
@@ -142,6 +156,8 @@ const renderNodeSettings = (options: RenderOptions = {}) => {
 	const {
 		runData,
 		node = httpNode,
+		nodes = [],
+		connections = {},
 		nodeType = httpNodeType,
 		nodeTypes = [nodeType],
 		provide = {},
@@ -154,7 +170,7 @@ const renderNodeSettings = (options: RenderOptions = {}) => {
 	const pinia = createTestingPinia({ stubActions: false });
 	setActivePinia(pinia);
 
-	const workflow = createTestWorkflow({ nodes: [node], connections: {} });
+	const workflow = createTestWorkflow({ nodes: [node, ...nodes], connections });
 	const workflowsStore = useWorkflowsStore();
 	const nodeTypesStore = useNodeTypesStore();
 	const settingsStore = useSettingsStore();
@@ -741,9 +757,19 @@ describe('NodeSettings', () => {
 					')" />',
 			},
 			ParameterInputList: {
-				props: ['parameters', 'nodeValues', 'hiddenIssuesInputs'],
+				props: ['parameters', 'nodeValues', 'hiddenIssuesInputs', 'path'],
+				setup(props: { parameters: Array<{ name: string }>; path: string }) {
+					const isNew = inject(NodeVersionNewParameterKey, () => false);
+					const newNames = computed(() =>
+						props.parameters
+							.map(({ name }) => name)
+							.filter((name) => isNew(props.path ? `${props.path}.${name}` : name))
+							.join(),
+					);
+					return { newNames };
+				},
 				template:
-					'<div data-test-id="parameters-stub" :data-names="parameters.map((parameter) => parameter.name).join()" :data-values="JSON.stringify(nodeValues.parameters)" :data-hidden-issues="hiddenIssuesInputs.join()" />',
+					'<div data-test-id="parameters-stub" :data-path="path" :data-new="newNames" :data-names="parameters.map((parameter) => parameter.name).join()" :data-values="JSON.stringify(nodeValues.parameters)" :data-hidden-issues="hiddenIssuesInputs.join()" />',
 			},
 		});
 		const pickerStubs = pickerStubsEmitting(2);
@@ -821,10 +847,53 @@ describe('NodeSettings', () => {
 
 			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(1);
 			expect(markStateDirty).not.toHaveBeenCalled();
+			expect(useNDVStore(workflowDocumentStore.documentId).nodeVersionChanges).toEqual({});
+		});
+
+		it('saves pending edits before the version change and the change after it', async () => {
+			saveCurrentWorkflow.mockReset().mockResolvedValue(true);
+			const { findByTestId, workflowDocumentStore } = renderVersioned();
+			const calls: string[] = [];
+			saveCurrentWorkflow.mockImplementation(async () => {
+				calls.push(`save at v${workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion}`);
+				return await Promise.resolve(true);
+			});
+			Object.assign(useUIStore(), { stateIsDirty: true });
+
+			await fireEvent.click(await findByTestId('node-version-select'));
+
+			await waitFor(() => expect(calls).toEqual(['save at v1', 'save at v2']));
+		});
+
+		it('disables the picker while the save runs', async () => {
+			let finishSave: (saved: boolean) => void = () => {};
+			saveCurrentWorkflow
+				.mockReset()
+				.mockReturnValue(new Promise<boolean>((resolve) => (finishSave = resolve)));
+			const { findByTestId } = renderVersioned();
+			Object.assign(useUIStore(), { stateIsDirty: true });
+			const picker = await findByTestId('node-version-select');
+
+			await fireEvent.click(picker);
+			await waitFor(() => expect(picker).toHaveAttribute('data-disabled', 'true'));
+
+			finishSave(false);
+			await waitFor(() => expect(picker).toHaveAttribute('data-disabled', 'false'));
+		});
+
+		it('keeps the node as it is when the save before the change fails', async () => {
+			saveCurrentWorkflow.mockReset().mockResolvedValue(false);
+			const { findByTestId, workflowDocumentStore } = renderVersioned();
+			Object.assign(useUIStore(), { stateIsDirty: true });
+
+			await fireEvent.click(await findByTestId('node-version-select'));
+
+			await waitFor(() => expect(saveCurrentWorkflow).toHaveBeenCalledTimes(1));
+			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(1);
 		});
 
 		it('writes a version that shares its description with other versions', async () => {
-			const { findByTestId, workflowDocumentStore } = renderVersioned({
+			const { findByTestId, workflowDocumentStore, getByTestId } = renderVersioned({
 				nodeTypes: [typeV1, typeV2AndV2Point1],
 				stubs: pickerStubsEmitting(2.1),
 			});
@@ -834,6 +903,137 @@ describe('NodeSettings', () => {
 			const node = workflowDocumentStore.getNodeByName(httpNode.name);
 			expect(node?.typeVersion).toBe(2.1);
 			expect(node?.parameters.mode).toBe('fast');
+
+			const banner = getByTestId('node-version-change-banner');
+			expect(banner).toHaveTextContent('Updated to version 2.1. All parameters are set.');
+			expect(banner.querySelector('details')).toBeNull();
+		});
+
+		it.each([
+			['the panel has no active node', null],
+			['another node is the active node', 'Other node'],
+		])('keeps the version line when %s', async (_, activeNodeName) => {
+			const node = nodeOnVersion(1);
+			const { findByTestId, queryByTestId } = renderVersioned({
+				node,
+				props: { activeNode: node },
+				beforeMount: () => {
+					useNDVStore(createWorkflowDocumentId(useWorkflowsStore().workflowId)).activeNodeName =
+						activeNodeName;
+				},
+			});
+
+			expect(await findByTestId('node-version')).toBeInTheDocument();
+			expect(queryByTestId('node-version-select')).not.toBeInTheDocument();
+		});
+
+		it.each([true, false])(
+			'shows the banner of a stored version change only with the flag on: %s',
+			async (enabled) => {
+				versionPickerFlag.enabled = enabled;
+				const node = nodeOnVersion(1);
+				const { findByTestId, queryByTestId } = renderVersioned({
+					node,
+					beforeMount: () => {
+						useNDVStore(
+							createWorkflowDocumentId(useWorkflowsStore().workflowId),
+						).setNodeVersionChange(node.id, {
+							setAside: [],
+							changedDefaults: [],
+							removedConnections: [],
+							droppedCredentials: [],
+							fromVersion: 1,
+						});
+					},
+				});
+				await findByTestId('tab-params');
+
+				if (enabled) {
+					expect(queryByTestId('node-version-change-banner')).toBeInTheDocument();
+				} else {
+					expect(queryByTestId('node-version-change-banner')).not.toBeInTheDocument();
+				}
+			},
+		);
+
+		describe('new parameter tags', () => {
+			/**
+			 * Waits for the three parameter lists: the node parameters, the parameters of the
+			 * Settings tab and the node settings. The last one has no path prefix.
+			 */
+			const expectNewNames = async (
+				findAllByTestId: (id: string) => Promise<HTMLElement[]>,
+				expected: string,
+			) =>
+				await waitFor(async () =>
+					expect(
+						(await findAllByTestId('parameters-stub')).map((list) => [
+							list.getAttribute('data-path'),
+							list.getAttribute('data-new'),
+						]),
+					).toEqual([
+						['parameters', expected],
+						['parameters', ''],
+						['', ''],
+					]),
+				);
+
+			it('marks the parameters that the old description does not have', async () => {
+				// `notes` is also the name of a node setting. That list has no path prefix.
+				const typeV2WithNotes = versionedType(2, {
+					properties: [
+						...typeV2.properties,
+						{ displayName: 'Notes', name: 'notes', type: 'string', default: '' },
+					],
+				});
+				const { findByTestId, findAllByTestId } = renderVersioned({
+					nodeTypes: [typeV1, typeV2WithNotes],
+				});
+				await expectNewNames(findAllByTestId, '');
+
+				await fireEvent.click(await findByTestId('node-version-select'));
+
+				await expectNewNames(findAllByTestId, 'method,token,notes');
+			});
+
+			it('marks the parameter that a shared description shows from the new version', async () => {
+				const { findByTestId, findAllByTestId } = renderVersioned({
+					node: nodeOnVersion(2),
+					nodeTypes: [typeV1, typeV2AndV2Point1],
+					stubs: pickerStubsEmitting(2.1),
+				});
+
+				await fireEvent.click(await findByTestId('node-version-select'));
+
+				await expectNewNames(findAllByTestId, 'mode');
+			});
+
+			it.each([
+				[true, 'method,token'],
+				[false, ''],
+			])(
+				'marks the parameters of a stored version change only with the flag on: %s',
+				async (enabled, expected) => {
+					versionPickerFlag.enabled = enabled;
+					const node = nodeOnVersion(2);
+					const { findAllByTestId } = renderVersioned({
+						node,
+						beforeMount: () => {
+							useNDVStore(
+								createWorkflowDocumentId(useWorkflowsStore().workflowId),
+							).setNodeVersionChange(node.id, {
+								setAside: [],
+								changedDefaults: [],
+								removedConnections: [],
+								droppedCredentials: [],
+								fromVersion: 1,
+							});
+						},
+					});
+
+					await expectNewNames(findAllByTestId, expected);
+				},
+			);
 		});
 
 		it('writes the default for a value that the new version does not accept', async () => {
@@ -860,8 +1060,8 @@ describe('NodeSettings', () => {
 		});
 
 		describe('after the user confirms a version', () => {
-			const renderAndUpdate = async () => {
-				const rendered = renderVersioned();
+			const renderAndUpdate = async (options: RenderOptions = {}) => {
+				const rendered = renderVersioned(options);
 				const settingsTab = await rendered.findByTestId('tab-settings');
 				await fireEvent.mouseDown(settingsTab.querySelector<HTMLElement>('.tab')!);
 				await waitFor(() => {
@@ -918,6 +1118,239 @@ describe('NodeSettings', () => {
 				});
 				expect(hiddenIssuesBefore).toBe('credentials,url,timeout');
 				expect(parameters).toHaveAttribute('data-hidden-issues', '');
+			});
+
+			it('keeps the version change with the version the node came from', async () => {
+				const { workflowDocumentStore } = await renderAndUpdate();
+
+				const node = workflowDocumentStore.getNodeByName(httpNode.name);
+				expect(node?.typeVersion).toBe(2);
+				expect(useNDVStore(workflowDocumentStore.documentId).nodeVersionChanges).toEqual({
+					[httpNode.id]: {
+						setAside: [],
+						changedDefaults: [
+							{ name: 'timeout', displayName: 'Timeout', oldDefault: 10, newDefault: 30 },
+						],
+						removedConnections: [],
+						droppedCredentials: [],
+						fromVersion: 1,
+					},
+				});
+			});
+
+			it('turns the banner green when the required parameter of that version gets a value', async () => {
+				const { getByTestId, findByText } = await renderAndUpdate();
+
+				const banner = getByTestId('node-version-change-banner');
+				expect(banner).toHaveTextContent(
+					'Updated to version 2. Set the highlighted parameters below.',
+				);
+				const [defaultsRow] = within(getByTestId('node-version-change-defaults')).getAllByRole(
+					'listitem',
+				);
+				expect(Array.from(defaultsRow.children, (part) => part.textContent)).toEqual([
+					'Timeout',
+					'10',
+					'→',
+					'30',
+				]);
+
+				ndvEventBus.emit('updateParameterValue', {
+					node: httpNode.name,
+					name: 'parameters.token',
+					value: 'x',
+				});
+
+				expect(await findByText(/All parameters are set\./)).toBeInTheDocument();
+			});
+
+			const otherNode = (name: string) =>
+				createTestNode({ name, type: httpNode.type, typeVersion: 2 });
+			const main = (node: string, index = 0) => ({ node, type: 'main' as const, index });
+			const twoOutputs = () => ({ main: [[main('A')], [main('B')]] });
+
+			it('removes the connection of an output that the version does not have', async () => {
+				const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
+					nodeTypes: [{ ...typeV1, outputs: ['main', 'main'] }, typeV2],
+					nodes: [otherNode('A'), otherNode('B')],
+					connections: { [httpNode.name]: twoOutputs() },
+				});
+
+				// The store removes the connection and keeps the slot.
+				expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual({
+					main: [[main('A')], []],
+				});
+				expect(
+					getByTestId('node-version-change-connections').querySelector('summary'),
+				).toHaveTextContent('1 connection removed');
+			});
+
+			it('counts the outputs that depend on a parameter of that version', async () => {
+				const { workflowDocumentStore } = await renderAndUpdate({
+					nodeTypes: [
+						{ ...typeV1, outputs: ['main', 'main'] },
+						{
+							...typeV2,
+							outputs: "={{ Array.from({ length: $parameter.count }, () => 'main') }}",
+							properties: [
+								...typeV2.properties,
+								{ displayName: 'Count', name: 'count', type: 'number', default: 1 },
+							],
+						} as INodeTypeDescription,
+					],
+					nodes: [otherNode('A'), otherNode('B')],
+					connections: { [httpNode.name]: twoOutputs() },
+				});
+
+				expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual({
+					main: [[main('A')], []],
+				});
+			});
+
+			it('removes the connection that the port filter of that version excludes', async () => {
+				const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
+					nodeTypes: [
+						typeV1,
+						{
+							...typeV2,
+							outputs: [{ type: 'main', filter: { nodes: ['n8n-nodes-base.other'] } }],
+						} as INodeTypeDescription,
+					],
+					nodes: [otherNode('A')],
+					connections: { [httpNode.name]: { main: [[main('A')]] } },
+				});
+
+				expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual({
+					main: [[]],
+				});
+				expect(
+					getByTestId('node-version-change-connections').querySelector('summary'),
+				).toHaveTextContent('1 connection removed');
+			});
+
+			it('removes the connection that moves between an output and the error output', async () => {
+				const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
+					node: { ...nodeOnVersion(1), onError: 'continueErrorOutput' },
+					nodeTypes: [{ ...typeV1, outputs: ['main', 'main'] }, typeV2],
+					nodes: [otherNode('A'), otherNode('B'), otherNode('C')],
+					connections: { [httpNode.name]: { main: [[main('A')], [main('B')], [main('C')]] } },
+				});
+
+				// Output 1 is the error output on the new version, and the old error output is gone.
+				expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual({
+					main: [[main('A')], [], []],
+				});
+				expect(
+					getByTestId('node-version-change-connections').querySelector('summary'),
+				).toHaveTextContent('2 connections removed');
+			});
+
+			it('keeps the connections when the outputs of that version cannot be read', async () => {
+				const { workflowDocumentStore, queryByTestId } = await renderAndUpdate({
+					nodeTypes: [
+						{ ...typeV1, outputs: ['main', 'main'] },
+						{
+							...typeV2,
+							outputs: '={{ (() => { throw new Error("x") })() }}',
+						} as INodeTypeDescription,
+					],
+					nodes: [otherNode('A'), otherNode('B')],
+					connections: { [httpNode.name]: twoOutputs() },
+				});
+
+				expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual(twoOutputs());
+				expect(queryByTestId('node-version-change-connections')).not.toBeInTheDocument();
+			});
+
+			it('keeps the connections that fit the version', async () => {
+				const connections = {
+					A: { main: [[main(httpNode.name)]] },
+					[httpNode.name]: { main: [[main('B')]] },
+				};
+				const { workflowDocumentStore, queryByTestId } = await renderAndUpdate({
+					nodes: [otherNode('A'), otherNode('B')],
+					connections: structuredClone(connections),
+				});
+
+				expect(workflowDocumentStore.connectionsBySourceNode).toEqual(connections);
+				expect(queryByTestId('node-version-change-connections')).not.toBeInTheDocument();
+			});
+
+			it('removes the connection into an input that the version does not have', async () => {
+				const { workflowDocumentStore } = await renderAndUpdate({
+					nodeTypes: [{ ...typeV1, inputs: ['main', 'main'] }, typeV2],
+					nodes: [otherNode('A'), otherNode('B')],
+					connections: {
+						A: { main: [[main(httpNode.name, 0)]] },
+						B: { main: [[main(httpNode.name, 1)]] },
+					},
+				});
+
+				expect(workflowDocumentStore.connectionsBySourceNode).toEqual({
+					A: { main: [[main(httpNode.name, 0)]] },
+					B: { main: [[]] },
+				});
+			});
+
+			it('names the credential that the version does not use', async () => {
+				const { getByTestId } = await renderAndUpdate({
+					node: {
+						...nodeOnVersion(1),
+						credentials: { httpBasicAuth: { id: '1', name: 'My Basic Auth' } },
+					},
+					nodeTypes: [
+						{
+							...typeV1,
+							credentials: [{ name: 'httpBasicAuth', displayOptions: { show: { timeout: [10] } } }],
+						},
+						typeV2,
+					],
+				});
+
+				expect(getByTestId('node-version-change-unused-credential')).toHaveTextContent(
+					'The credential My Basic Auth is no longer used by this node.',
+				);
+			});
+
+			it('reports the required credential of that version', async () => {
+				const { workflowDocumentStore } = await renderAndUpdate({
+					nodeTypes: [typeV1, { ...typeV2, credentials: [{ name: 'testApi', required: true }] }],
+				});
+
+				const node = workflowDocumentStore.getNodeByName(httpNode.name);
+				expect(Object.keys(node?.issues?.credentials ?? {})).toEqual(['testApi']);
+			});
+
+			it('reports the required input of that version', async () => {
+				const { workflowDocumentStore } = await renderAndUpdate({
+					nodeTypes: [
+						typeV1,
+						{ ...typeV2, inputs: ['main', { type: 'ai_languageModel', required: true }] },
+					],
+				});
+
+				const node = workflowDocumentStore.getNodeByName(httpNode.name);
+				expect(Object.keys(node?.issues?.input ?? {})).toEqual(['ai_languageModel']);
+			});
+
+			it('reports the required input of a node that lost its connection', async () => {
+				const agentType = {
+					...httpNodeType,
+					name: 'n8n-nodes-base.agent',
+					version: 1,
+					inputs: ['main', { type: 'ai_tool', required: true }],
+				} as INodeTypeDescription;
+				const { workflowDocumentStore } = await renderAndUpdate({
+					nodeTypes: [{ ...typeV1, outputs: ['ai_tool'] }, typeV2, agentType],
+					nodes: [createTestNode({ name: 'Agent', type: agentType.name, typeVersion: 1 })],
+					connections: {
+						[httpNode.name]: { ai_tool: [[{ node: 'Agent', type: 'ai_tool', index: 0 }]] },
+					},
+				});
+				await nextTick();
+
+				const agent = workflowDocumentStore.getNodeByName('Agent');
+				expect(Object.keys(agent?.issues?.input ?? {})).toEqual(['ai_tool']);
 			});
 		});
 
