@@ -1342,6 +1342,22 @@ describe('Telemetry', () => {
 
 				expect(missingUserIdWarnings(logger)).toHaveLength(0);
 			});
+
+			test('should stay quiet for an event that has no user_id on purpose', () => {
+				const INSTANCE_TELEMETRY = defineTelemetryEvents({
+					INSTANCE_TESTED_ENTRY: {
+						name: 'Instance tested entry',
+						description: 'Fires when an instance-level registry entry is exercised in tests.',
+						userIdOptional: true,
+						properties: z.object({ count: z.number() }),
+					},
+				});
+				const { logger, instance } = buildTelemetry();
+
+				instance.track(INSTANCE_TELEMETRY.INSTANCE_TESTED_ENTRY, { count: 1 });
+
+				expect(missingUserIdWarnings(logger)).toHaveLength(0);
+			});
 		});
 	});
 
