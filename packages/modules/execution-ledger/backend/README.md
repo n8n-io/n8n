@@ -98,6 +98,7 @@ instances report these metrics, and only when the module is on. The default pref
 | `execution_ledger_fold_last_success_timestamp_seconds` | gauge | Last fold that held the lock and committed. |
 | `execution_ledger_fold_rows_total` | counter | Rows claimed, parked rows included. Its rate is the fold throughput. A step that parks every batch shows in `fold_step_failures_total`, not here. When `backlog_rows` grows while the rate stays flat, the fold does not keep up. |
 | `execution_ledger_fold_step_failures_total{step}` | counter | Failed fold attempts for each step. |
+| `execution_ledger_parked_rows{step}` | gauge | Number of parked rows by fold step, including `_unreadable` and unregistered steps. Cached for 60 seconds per main (shared across mains when a shared cache backend is configured). |
 
 The backlog gauges read only the primary key, so the query stays cheap at any backlog size.
 The count comes from the id range. Each run that rolled back since the fold last caught up
@@ -123,6 +124,13 @@ time() - max(n8n_execution_ledger_fold_last_success_timestamp_seconds) > 120
 max(n8n_execution_ledger_backlog_oldest_row_age_seconds) > 300
 # A step failed. Each park adds 2 failures, a retry that worked adds 1.
 sum by (step) (increase(n8n_execution_ledger_fold_step_failures_total[5m])) >= 2
+# Parked rows exist. Replay registered steps (and _unreadable after an upgrade); unregistered steps are pruned only by age.
+# Use max() because all mains read the same DB table.
+max by (step) (n8n_execution_ledger_parked_rows) > 0
+# Higher severity for workflow_statistics, which feeds cumulative licence counters.
+max(n8n_execution_ledger_parked_rows{step="workflow_statistics"}) > 0
+# Unreadable rows left after a rolling upgrade finishes.
+max(n8n_execution_ledger_parked_rows{step="_unreadable"}) > 0
 ```
 
 When the module is on but no fold step is registered, the fold claims nothing and the lag
