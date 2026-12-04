@@ -327,9 +327,6 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 		return id;
 	};
 
-	const projectIdsOf = (items: Array<{ projectId: string }>) =>
-		items.map(({ projectId }) => projectId);
-
 	// A frozen clock keeps the inserted day and the queried period in the same period.
 	beforeEach(() => {
 		vi.useFakeTimers({ toFake: ['Date'] });

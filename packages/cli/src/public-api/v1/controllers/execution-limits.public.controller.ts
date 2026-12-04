@@ -2,6 +2,7 @@ import {
 	ExecutionUsageDto,
 	InstanceExecutionLimitDto,
 	ProjectExecutionUsageDto,
+	projectIdParamSchema,
 	PutInstanceExecutionLimitDto,
 	toExecutionUsage,
 	toInstanceExecutionLimit,
@@ -111,7 +112,7 @@ export class ExecutionLimitsPublicController {
 	async getProjectExecutionUsage(
 		_req: AuthenticatedRequest,
 		_res: Response,
-		@Param('projectId') projectId: string,
+		@Param('projectId', projectIdParamSchema) projectId: string,
 	): Promise<ProjectExecutionUsageDto> {
 		const { usage, limits } = await (await this.service()).getProjectUsage(projectId);
 
