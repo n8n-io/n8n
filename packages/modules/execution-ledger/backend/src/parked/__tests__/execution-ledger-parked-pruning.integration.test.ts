@@ -88,7 +88,7 @@ describe('ExecutionLedgerParkedPruningTask (integration)', () => {
 			registry,
 			logger,
 		);
-		await task.run();
+		await task.run(new AbortController().signal);
 
 		vi.useRealTimers();
 

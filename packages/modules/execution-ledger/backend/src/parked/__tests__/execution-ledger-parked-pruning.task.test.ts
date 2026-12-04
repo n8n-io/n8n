@@ -83,7 +83,7 @@ describe('ExecutionLedgerParkedPruningTask', () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date('2026-11-25T23:30:00.000Z'));
 
-		await task.run();
+		await task.run(new AbortController().signal);
 
 		expect(repository.deleteOccurredBefore).toHaveBeenCalledExactlyOnceWith(
 			new Date('2025-09-21T00:00:00.000Z'),
@@ -105,7 +105,7 @@ describe('ExecutionLedgerParkedPruningTask', () => {
 				]),
 			);
 
-		await task.run();
+		await task.run(new AbortController().signal);
 
 		expect(repository.deleteOccurredBefore).toHaveBeenCalledTimes(2);
 		expect(scopedLogger.warn).toHaveBeenNthCalledWith(
@@ -145,7 +145,7 @@ describe('ExecutionLedgerParkedPruningTask', () => {
 			removed_step: 7,
 		});
 
-		await task.run();
+		await task.run(new AbortController().signal);
 
 		expect(scopedLogger.warn).toHaveBeenCalledExactlyOnceWith(
 			'Parked execution ledger rows belong to an unregistered fold step and will be pruned only by age',
