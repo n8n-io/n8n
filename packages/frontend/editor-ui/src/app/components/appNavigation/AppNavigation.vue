@@ -858,7 +858,7 @@ onBeforeUnmount(() => {
 					@mouseenter="peek.onLeave()"
 				/>
 				<div :class="$style.divider" role="separator" />
-				<MainSidebarAccountMenu :is-collapsed="!showRailLabels" :show-divider="false" />
+				<MainSidebarAccountMenu :is-collapsed="!showRailLabels" :show-divider="false" rail />
 			</div>
 		</div>
 
@@ -1281,8 +1281,8 @@ $peek-easing: var(--easing--ease-out-quint);
 	gap: var(--spacing--4xs);
 	margin-top: auto;
 	padding-top: var(--spacing--2xs);
-	// Some room under the avatar, so it does not sit on the window's edge.
-	padding-bottom: var(--spacing--3xs);
+	// The same room under the avatar as above the first item.
+	padding-bottom: var(--spacing--2xs);
 }
 
 .docked {

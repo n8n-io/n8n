@@ -42,8 +42,10 @@ const props = withDefaults(
 		isCollapsed: boolean;
 		/** Draw the hairline above the account row. A host with its own divider turns it off. */
 		showDivider?: boolean;
+		/** Take the box of the app rail's items, so the avatar and name line up with theirs. */
+		rail?: boolean;
 	}>(),
-	{ showDivider: true },
+	{ showDivider: true, rail: false },
 );
 
 const i18n = useI18n();
@@ -318,7 +320,11 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 		ref="accountEl"
 		:class="[
 			$style.account,
-			{ [$style.collapsed]: isCollapsed, [$style.withoutDivider]: !showDivider },
+			{
+				[$style.collapsed]: isCollapsed,
+				[$style.withoutDivider]: !showDivider,
+				[$style.rail]: rail,
+			},
 		]"
 		data-test-id="main-sidebar-account"
 	>
@@ -531,6 +537,17 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 		padding-top: 0;
 		border-top: none;
 	}
+
+	// The rail sets the inset. Collapsed, the circle sits in a row as tall as the items.
+	&.rail {
+		padding: 0;
+		border-top: none;
+
+		&.collapsed {
+			align-items: center;
+			height: var(--spacing--xl);
+		}
+	}
 }
 
 // Same box, padding, gap and text as the menu items above, so the row reads as one of them.
@@ -594,6 +611,22 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 				0 0 0 3px var(--focus--border-color);
 		}
 	}
+
+	// The rail items' box: no border, their padding, gap, states and focus ring.
+	.rail:not(.collapsed) & {
+		gap: var(--spacing--3xs);
+		border: none;
+		color: var(--text-color--subtle);
+
+		&:hover,
+		&[data-state='open'] {
+			background-color: var(--background--hover);
+		}
+
+		&:focus-visible {
+			@include focus.focus-ring-offset;
+		}
+	}
 }
 
 .avatar {
@@ -640,6 +673,10 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--regular);
 	line-height: var(--font-size--lg);
+
+	.rail & {
+		color: var(--text-color);
+	}
 }
 
 .chevron {
