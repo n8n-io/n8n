@@ -1390,6 +1390,25 @@ export class PlaywrightAdapter {
 		}
 	}
 
+	async getElementAttributes(
+		pageId: string,
+		target: ElementTarget,
+		names: string[],
+	): Promise<Record<string, string>> {
+		await this.ensurePage(pageId);
+		const locator = await this.resolveLocator(pageId, target);
+		const values = await locator.evaluate(
+			(element, attributeNames) =>
+				attributeNames.map((name) => [name, element.getAttribute(name)] as const),
+			names,
+		);
+		const attributes: Record<string, string> = {};
+		for (const [name, value] of values) {
+			if (value !== null) attributes[name] = value;
+		}
+		return attributes;
+	}
+
 	/**
 	 * Whether the element is an input that only takes its whole value at once. Typed key by
 	 * key, "2026-12-01" lands in a date input's locale-ordered segments as "61201-02-20".

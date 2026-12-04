@@ -10,7 +10,12 @@ import type {
 	BrowserScriptStepResult,
 	BrowserScriptTarget,
 } from 'n8n-workflow';
-import { snapshotToEntries, snapshotToText, targetForRef } from 'n8n-workflow';
+import {
+	BROWSER_HEAL_MAX_REVEALS,
+	snapshotToEntries,
+	snapshotToText,
+	targetForRef,
+} from 'n8n-workflow';
 
 import type { BrowserLocalMcpServer } from './browser-local-mcp-server';
 import { InstanceAiBrowserSessionService } from './instance-ai-browser-session.service';
@@ -157,7 +162,7 @@ export class BrowserScriptRunnerService {
 				continue;
 			}
 			const note = outcome.healedUnsaved
-				? 'Repaired for this run only. The new element has no name and no stable selector, so the step can not be updated. Give the element an accessible name or a test ID on the page.'
+				? 'Repaired for this run only. The new element, or a click that healing added before it, has no name and no stable selector, so the step can not be updated. Give the element an accessible name or a test ID on the page.'
 				: step.action === 'navigate'
 					? await this.redirectNote(server, step.value)
 					: undefined;
@@ -167,6 +172,7 @@ export class BrowserScriptRunnerService {
 				...(note ? { note } : {}),
 				...(outcome.exists !== undefined ? { exists: outcome.exists } : {}),
 				...(outcome.healedTarget ? { healedTarget: outcome.healedTarget } : {}),
+				...(outcome.addedStepsBefore?.length ? { addedStepsBefore: outcome.addedStepsBefore } : {}),
 				...(outcome.extracted !== undefined ? { extracted: outcome.extracted } : {}),
 				...(outcome.extractedEntries ? { extractedEntries: outcome.extractedEntries } : {}),
 				...(outcome.snapshot !== undefined ? { snapshot: outcome.snapshot } : {}),
@@ -212,6 +218,7 @@ export class BrowserScriptRunnerService {
 	): Promise<StepOutcome> {
 		let element: ElementTarget | undefined;
 		let healedTarget: BrowserScriptTarget | undefined;
+		let addedStepsBefore: BrowserScriptStep[] = [];
 
 		// A presence check never fails or heals. It reports whether the element is there.
 		if (step.action === 'exists' && step.target) {
@@ -236,13 +243,16 @@ export class BrowserScriptRunnerService {
 						error: `${missing}. ${where} It looks like a sign-in page. Sign in in your browser, then run the workflow again.`,
 					};
 				}
-				const healed = heal && page ? await this.healTarget(step, page.snapshot, heal) : undefined;
+				const healed =
+					heal && page ? await this.healTarget(server, step, page.snapshot, heal) : undefined;
+				if (healed && 'error' in healed) return { error: healed.error };
 				if (!healed) {
 					const where = describePage(page, await this.currentUrl(server));
 					return { error: `${missing} on the page. ${where}` };
 				}
 				element = { ref: healed.ref };
 				healedTarget = healed.target;
+				addedStepsBefore = healed.addedSteps;
 			}
 		}
 
@@ -250,12 +260,14 @@ export class BrowserScriptRunnerService {
 		let result = await this.callBrowserTool(server, call.name, call.args);
 		// A locator that matches several elements is as good as a missing one: healing can pick one.
 		const ambiguous = result.isError && isAmbiguousLocator(result);
-		if (ambiguous && !healedTarget && step.target && heal) {
+		if (ambiguous && !healedTarget && step.target && heal && !step.optional) {
 			const page = await this.readPage(server);
-			const healed = page ? await this.healTarget(step, page.snapshot, heal) : undefined;
+			const healed = page ? await this.healTarget(server, step, page.snapshot, heal) : undefined;
+			if (healed && 'error' in healed) return { error: healed.error };
 			if (healed) {
 				element = { ref: healed.ref };
 				healedTarget = healed.target;
+				addedStepsBefore = healed.addedSteps;
 				call = toToolCall(step, element);
 				result = await this.callBrowserTool(server, call.name, call.args);
 			}
@@ -270,15 +282,19 @@ export class BrowserScriptRunnerService {
 		}
 
 		// A name or a stable selector finds the element again. Without either, a saved target would
-		// match any element of that role, so the repair holds for this run only.
+		// match any element of that role, so the repair holds for this run only. The same applies
+		// to each click that healing added: the steps are saved together or not at all.
 		let healedUnsaved = false;
 		if (healedTarget) {
-			const stable = result.structuredContent?.stableSelector;
-			const selector = typeof stable === 'string' && stable ? stable : undefined;
-			if (healedTarget.name || selector) {
+			const selector = stableSelectorOf(result);
+			const savable =
+				(healedTarget.name || selector) &&
+				addedStepsBefore.every((added) => added.target && canSave(added.target));
+			if (savable) {
 				healedTarget = { ...healedTarget, ...(selector ? { selector } : {}) };
 			} else {
 				healedTarget = undefined;
+				addedStepsBefore = [];
 				healedUnsaved = true;
 			}
 		}
@@ -296,7 +312,14 @@ export class BrowserScriptRunnerService {
 		const rawSnapshot = step.extractAs === 'snapshot' ? read : undefined;
 		return expectError
 			? { error: expectError }
-			: { healedTarget, healedUnsaved, extracted, extractedEntries, snapshot: rawSnapshot };
+			: {
+					healedTarget,
+					healedUnsaved,
+					addedStepsBefore,
+					extracted,
+					extractedEntries,
+					snapshot: rawSnapshot,
+				};
 	}
 
 	/**
@@ -359,20 +382,90 @@ export class BrowserScriptRunnerService {
 		return result.isError || typeof snapshot !== 'string' ? undefined : { snapshot };
 	}
 
-	/** Asks the healer for the element that matches the step's intent on the current page. */
+	/**
+	 * Asks the healer for the element that matches the step's intent on the current page. The
+	 * healer can first ask for clicks that show a hidden element, such as a menu button. Each
+	 * click is checked on the page, made, and recorded as a step to add before this one.
+	 */
 	private async healTarget(
+		server: BrowserLocalMcpServer,
 		step: BrowserScriptStep,
 		snapshot: string,
 		heal: BrowserScriptHealer,
-	): Promise<{ ref: string; target: BrowserScriptTarget } | undefined> {
-		const ref = await heal({ step, snapshot });
-		if (!ref) return undefined;
+	): Promise<HealResult | undefined> {
+		const addedSteps: BrowserScriptStep[] = [];
+		const revealed: BrowserScriptTarget[] = [];
+		let page = snapshot;
 
-		// Only a ref that is on the page counts, because the model can invent one. The ref is
-		// exact, so it works for this run even when the element has no name. Whether the step can
-		// save the element is decided later, from its name or its selector.
-		const target = targetForRef(snapshot, ref);
-		return target ? { ref, target } : undefined;
+		for (let turn = 0; turn <= BROWSER_HEAL_MAX_REVEALS; turn++) {
+			const canReveal = revealed.length < BROWSER_HEAL_MAX_REVEALS;
+			const answer = await heal({ step, snapshot: page, revealed: [...revealed], canReveal });
+			if (!answer) return undefined;
+
+			// Only a ref that is on the page counts, because the model can invent one. The ref is
+			// exact, so it works for this run even when the element has no name. Whether the step
+			// can save the element is decided later, from its name or its selector.
+			const target = targetForRef(page, answer.ref);
+			if (!target) return undefined;
+			if (answer.kind === 'target') return { ref: answer.ref, target, addedSteps };
+			if (!canReveal) return undefined;
+
+			// Check the real element, not the model's answer: only a control that opens a menu or
+			// a panel may be clicked. A click on another control can change data.
+			const control = await this.opensContent(server, answer.ref);
+			if (!control) {
+				return {
+					error: `Healing wanted to click ${describeTarget(target)} to reveal the element, but it does not open a menu or panel, so it was not clicked.`,
+				};
+			}
+			const clicked = await server.callScriptTool('browser_click', {
+				element: { ref: control.ref },
+			});
+			if (clicked.isError) {
+				return {
+					error: `Healing could not click ${describeTarget(target)} to reveal the element: ${errorText(clicked.structuredContent, clicked.content)}`,
+				};
+			}
+
+			const selector = stableSelectorOf(clicked);
+			revealed.push(target);
+			addedSteps.push({
+				intent: `Open "${target.name || target.role}" to reach "${step.target?.name || step.target?.role || step.intent}"`,
+				action: 'click',
+				target: { ...target, ...(selector ? { selector } : {}) },
+			});
+
+			const next = await this.readPage(server);
+			if (!next) return undefined;
+			page = next.snapshot;
+		}
+		return undefined;
+	}
+
+	/**
+	 * Whether the element has `aria-haspopup` (other than "false") or `aria-expanded`. Returns the
+	 * ref to click, or `undefined` when the element does not open content.
+	 *
+	 * A snapshot without refs makes Playwright drop the page's refs, so the model's ref would be
+	 * stale for the click. A snapshot with refs keeps them, and its first ref is the element itself.
+	 */
+	private async opensContent(
+		server: BrowserLocalMcpServer,
+		ref: string,
+	): Promise<{ ref: string } | undefined> {
+		const result = await server.callScriptTool('browser_snapshot', {
+			scope: { ref },
+			interactive: true,
+			attributes: ['aria-haspopup', 'aria-expanded'],
+		});
+		const attributes = result.structuredContent?.attributes;
+		if (result.isError || !isRecord(attributes)) return undefined;
+		const popup = attributes['aria-haspopup'];
+		const opens = (typeof popup === 'string' && popup !== 'false') || 'aria-expanded' in attributes;
+		if (!opens) return undefined;
+		const tree = result.structuredContent?.snapshot;
+		const fresh = typeof tree === 'string' ? /\[ref=([a-z0-9]+)\]/.exec(tree)?.[1] : undefined;
+		return { ref: fresh ?? ref };
 	}
 
 	private async checkExpectation(
@@ -434,9 +527,26 @@ interface StepOutcome {
 	/** Healing found the element, but it has no name or selector, so the step can't save it. */
 	healedUnsaved?: boolean;
 	healedTarget?: BrowserScriptTarget;
+	/** Clicks that healing made to show the element, as steps to add before this one. */
+	addedStepsBefore?: BrowserScriptStep[];
 	extracted?: string;
 	extractedEntries?: Array<Record<string, string>>;
 	snapshot?: string;
+}
+
+type HealResult =
+	| { ref: string; target: BrowserScriptTarget; addedSteps: BrowserScriptStep[] }
+	| { error: string };
+
+/** A target can be saved when its name or its selector finds the element again. */
+function canSave(target: BrowserScriptTarget): boolean {
+	return Boolean(target.name || target.selector);
+}
+
+/** The selector that an action tool read from the element before it acted. */
+function stableSelectorOf(result: McpToolCallResult): string | undefined {
+	const stable = result.structuredContent?.stableSelector;
+	return typeof stable === 'string' && stable ? stable : undefined;
 }
 
 /** Playwright rejects a locator that matches several elements when a step needs exactly one. */

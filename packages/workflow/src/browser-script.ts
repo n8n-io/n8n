@@ -73,6 +73,11 @@ export interface BrowserScriptStepResult {
 	exists?: boolean;
 	/** For a healed step: the element that matched the intent. Apply it to the step to stop healing it. */
 	healedTarget?: BrowserScriptTarget;
+	/**
+	 * For a healed step: clicks that healing added before the step to show its element, for
+	 * example a menu button. Add them as steps before this one to stop healing it.
+	 */
+	addedStepsBefore?: BrowserScriptStep[];
 	/** For an `extract` step: the text of the element. */
 	extracted?: string;
 	/** For an `extract` step with `extractAs: 'list'`: one record for each row or list item. */
@@ -81,16 +86,36 @@ export interface BrowserScriptStepResult {
 	snapshot?: string;
 }
 
+/** The most clicks that one repair can make to show a hidden element, such as a menu button. */
+export const BROWSER_HEAL_MAX_REVEALS = 2;
+
 export interface BrowserScriptHealRequest {
 	step: BrowserScriptStep;
 	/** An accessibility snapshot of the page, with `[ref=...]` on each element. */
 	snapshot: string;
+	/** The clicks that this repair already made to show the element, oldest first. */
+	revealed?: BrowserScriptTarget[];
+	/** Whether the healer can still ask for a click that shows the element. */
+	canReveal?: boolean;
 }
 
-/** Returns the ref of the element that matches the step's intent, or `undefined` when none does. */
+/**
+ * `target`: the ref of the element that matches the step's intent.
+ * `reveal`: the ref of a control (menu button, dropdown, accordion, tab) to click first, because
+ * it shows the element. The runner clicks it, reads the page again and asks again.
+ */
+export interface BrowserScriptHealAnswer {
+	kind: 'target' | 'reveal';
+	ref: string;
+}
+
+/**
+ * Called once for each turn of a repair. The runner owns the browser: it clicks a reveal and
+ * reads the page again between turns. Returns `undefined` when no element matches.
+ */
 export type BrowserScriptHealer = (
 	request: BrowserScriptHealRequest,
-) => Promise<string | undefined>;
+) => Promise<BrowserScriptHealAnswer | undefined>;
 
 export interface BrowserScriptRunOptions {
 	/** Without a healer, a step whose target is not found fails. */

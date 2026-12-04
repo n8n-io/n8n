@@ -15,6 +15,7 @@ import {
 import { useI18n } from '@n8n/i18n';
 import type { IRunData } from 'n8n-workflow';
 import type { WorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import { insertBrowserStepsBefore } from '@/features/execution/healing/insertBrowserSteps';
 import { useHealedSteps } from '@/features/execution/healing/useHealedSteps';
 
 const i18n = useI18n();
@@ -56,7 +57,19 @@ function toggle(nodeId: string, checked: boolean) {
 function apply() {
 	const chosen = steps.value.filter((step) => selected.value.has(step.nodeId));
 	for (const step of chosen) {
-		props.documentStore.setNodeParameters({ name: step.nodeName, value: step.parameters }, true);
+		if (step.addedSteps.length > 0) {
+			insertBrowserStepsBefore(
+				props.documentStore,
+				step.insertBefore,
+				step.addedSteps.map((added) => added.parameters),
+			);
+		}
+		if (step.targetChange) {
+			props.documentStore.setNodeParameters(
+				{ name: step.nodeName, value: step.targetChange.parameters },
+				true,
+			);
+		}
 	}
 	open.value = false;
 	emit('applied', chosen.length);
@@ -112,14 +125,26 @@ function apply() {
 						/>
 						<N8nText v-if="step.intent" size="small" color="text-light">{{ step.intent }}</N8nText>
 						<div :class="$style.change">
-							<N8nText size="small" color="text-light">
-								{{ i18n.baseText('browserScript.healed.before') }}
-							</N8nText>
-							<code>{{ step.before }}</code>
-							<N8nText size="small" color="text-light">
-								{{ i18n.baseText('browserScript.healed.after') }}
-							</N8nText>
-							<code>{{ step.after }}</code>
+							<template v-for="added in step.addedSteps" :key="added.element">
+								<N8nText size="small" color="text-light">
+									{{ i18n.baseText('browserScript.healed.addBefore') }}
+								</N8nText>
+								<code>{{
+									i18n.baseText('browserScript.healed.addBefore.click', {
+										interpolate: { element: added.element },
+									})
+								}}</code>
+							</template>
+							<template v-if="step.targetChange">
+								<N8nText size="small" color="text-light">
+									{{ i18n.baseText('browserScript.healed.before') }}
+								</N8nText>
+								<code>{{ step.targetChange.before }}</code>
+								<N8nText size="small" color="text-light">
+									{{ i18n.baseText('browserScript.healed.after') }}
+								</N8nText>
+								<code>{{ step.targetChange.after }}</code>
+							</template>
 						</div>
 					</li>
 				</ul>

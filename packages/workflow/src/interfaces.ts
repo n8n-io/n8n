@@ -3394,6 +3394,11 @@ export type NodeHint = {
 	group?: NodeHintGroup;
 	/** Parameters of the node that the editor can apply, so the user does not copy them by hand. */
 	suggestedParameters?: Record<string, string>;
+	/**
+	 * Nodes of the same type that the editor can add before this node, as their parameters,
+	 * oldest first. For example a click that opens a menu before a step that uses the menu.
+	 */
+	suggestedNodesBefore?: Array<Record<string, string>>;
 };
 
 export type NodeExecutionHint = Omit<NodeHint, 'whenToDisplay' | 'displayCondition'>;

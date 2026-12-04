@@ -35,6 +35,13 @@ const browserSnapshotSchema = z
 			.describe(
 				'When true, annotate interactive elements with @eN refs for use in click/type/etc. tools. Default: true.',
 			),
+		attributes: z
+			.array(z.string())
+			.max(10)
+			.optional()
+			.describe(
+				'For a scope element: names of its HTML attributes to return, such as aria-haspopup',
+			),
 		pageId: pageIdField,
 	})
 	.describe('Get ref-annotated accessibility tree of the page');
@@ -43,6 +50,8 @@ const browserSnapshotOutputSchema = z.object({
 	snapshot: z.string(),
 	/** For a snapshot scoped to a ref: a selector that finds the element again, when it has one. */
 	stableSelector: z.string().optional(),
+	/** For a snapshot scoped to an element: the asked attributes that the element has. */
+	attributes: z.record(z.string()).optional(),
 });
 
 function browserSnapshot(connection: BrowserConnection): ToolDefinition {
@@ -57,10 +66,15 @@ function browserSnapshot(connection: BrowserConnection): ToolDefinition {
 			const stableSelector = input.scope
 				? await readStableSelector(state.adapter, pageId, input.scope)
 				: undefined;
+			const attributes =
+				input.scope && input.attributes?.length && state.adapter.getElementAttributes
+					? await state.adapter.getElementAttributes(pageId, input.scope, input.attributes)
+					: undefined;
 			const result = await state.adapter.snapshot(pageId, input.scope, input.interactive);
 			return formatCallToolResult({
 				snapshot: result.tree,
 				...(stableSelector ? { stableSelector } : {}),
+				...(attributes ? { attributes } : {}),
 			});
 		},
 		browserSnapshotOutputSchema,

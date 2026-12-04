@@ -161,6 +161,15 @@ export interface Adapter {
 	 */
 	getStableSelector?(pageId: string, target: ElementTarget): Promise<string | undefined>;
 	/**
+	 * The values of the named attributes of the element. An attribute that the element does not
+	 * have is left out. Playwright adapter only.
+	 */
+	getElementAttributes?(
+		pageId: string,
+		target: ElementTarget,
+		names: string[],
+	): Promise<Record<string, string>>;
+	/**
 	 * Deletes the cookies and site storage of every site except `domain` and its subdomains. Closes
 	 * every page first, so call it only before the browser closes. Playwright adapter only.
 	 */

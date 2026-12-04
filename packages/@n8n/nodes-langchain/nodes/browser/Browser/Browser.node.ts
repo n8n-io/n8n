@@ -156,14 +156,6 @@ return ['${NodeConnectionTypes.Main}'];
 					},
 				],
 			},
-			{
-				displayName:
-					'Add Browser nodes after this one. Each node is one step. Connect a chat model to Self-Healing Model to let a step find its element again when a page changes.',
-				name: 'startSessionNotice',
-				type: 'notice',
-				default: '',
-				displayOptions: { show: { operation: ['startSession'] } },
-			},
 			recordBrowserStepsCallout,
 			{
 				displayName: 'Start URL',
@@ -455,8 +447,14 @@ return ['${NodeConnectionTypes.Main}'];
 		}
 
 		if (stepResult?.status === 'healed' && stepResult.healedTarget) {
+			const added = stepResult.addedStepsBefore ?? [];
+			const change = `${describeTarget(step.target)} → ${describeTarget(stepResult.healedTarget)}`;
+			const message =
+				added.length > 0
+					? `Healed: added ${added.map((s) => `a click on ${describeTarget(s.target)}`).join(' and ')} before this step; then ${change}. Apply the changes to stop healing it on every run.`
+					: `Healed: ${change}. Update the element to stop healing it on every run.`;
 			this.addExecutionHints({
-				message: `Healed: ${describeTarget(step.target)} → ${describeTarget(stepResult.healedTarget)}. Update the element to stop healing it on every run.`,
+				message,
 				type: 'warning',
 				location: 'outputPane',
 				suggestedParameters: {
@@ -464,6 +462,7 @@ return ['${NodeConnectionTypes.Main}'];
 					targetName: stepResult.healedTarget.name,
 					targetSelector: stepResult.healedTarget.selector ?? '',
 				},
+				...(added.length > 0 ? { suggestedNodesBefore: added.map(toClickNodeParameters) } : {}),
 			});
 		}
 
@@ -621,6 +620,18 @@ function readStep(ctx: IExecuteFunctions): BrowserScriptStep {
 	}
 
 	return step;
+}
+
+/** The parameters of a Page → Click node for a step that healing added. */
+function toClickNodeParameters(step: BrowserScriptStep): Record<string, string> {
+	return {
+		resource: 'page',
+		operation: 'click',
+		intent: step.intent,
+		targetRole: step.target?.role ?? '',
+		targetName: step.target?.name ?? '',
+		targetSelector: step.target?.selector ?? '',
+	};
 }
 
 /** The parameter that holds the step's value, for the operations that have one. */
