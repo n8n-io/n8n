@@ -234,8 +234,8 @@ packages/modules/promotions/frontend/src/promotionsSettings.api.ts
   s_4a494bfdece475::t_78765d2aeeac9f 16,175-183
   s_4a494bfdece475::t_c1b40a936093d1 184-185
 packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
-  s_4a494bfdece475::t_ee64fb7ff26b48 28,30,33-34,37-38,44,1133,1170,1256,1265-1266,1272,1273-1371,1414-1470,1472-1481,1484-1530,1534-1594,2344
-  s_4a494bfdece475::t_fa7ac0735d994e 30,33-34,37-38,44,1133,1170,1256,1265-1266,1272,1278-1283,1285-1294,1296-1363,1370-1371,1414-1438,1472-1481,1472-1473,1475-1481,1484-1524,1484,1485-1524,1526,1528-1529,1534-1546,1548-1594,2344
+  s_4a494bfdece475::t_ee64fb7ff26b48 28,30,33-34,37-38,44,1133,1170,1256,1265-1266,1272,1273-1371,1414-1470,1472-1481,1484-1530,1534-1594,2344,2395
+  s_4a494bfdece475::t_fa7ac0735d994e 30,33-34,37-38,44,1133,1170,1256,1265-1266,1272,1278-1283,1285-1294,1296-1363,1370-1371,1414-1438,1472-1481,1472-1473,1475-1481,1484-1524,1484,1485-1524,1526,1528-1529,1534-1546,1548-1594,2344,2395
   s_4a494bfdece475::t_79c40c870f0549 1273-1277
   s_4a494bfdece475::t_0e948bb98b47ef 1295,1364-1369
   s_4a494bfdece475::t_add0473e2150b4 28
@@ -412,6 +412,7 @@ packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
 packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
   s_4a494bfdece475::t_87d22554e4012d 301-306,346-351,354-358,414-417,456-460,464-465,470
   s_4a494bfdece475::t_6a2025760336e0 346-351,354-358,414-417,470
+  s_4a494bfdece475::t_ec8fb04ece1777 461-463
 packages/cli/src/modules/n8n-packages/entities/credential/credential.types.ts
   s_4a494bfdece475::t_87d22554e4012d 163-164
 packages/cli/src/modules/n8n-packages/entities/workflow/workflow-importer.ts
@@ -419,6 +420,7 @@ packages/cli/src/modules/n8n-packages/entities/workflow/workflow-importer.ts
 packages/cli/src/modules/n8n-packages/entities/credential/credential-importer.ts
   s_4a494bfdece475::t_87d22554e4012d 24,62-72,91-94,96-113
   s_4a494bfdece475::t_56eaa303a2240b 114-116
+  s_4a494bfdece475::t_084f95575464b9 95
 packages/cli/src/workflows/__tests__/workflow-creation.service.test.ts
   s_4a494bfdece475::t_87d22554e4012d 181-213
 packages/cli/src/modules/n8n-packages/entities/credential/credential-missing-mode.ts
