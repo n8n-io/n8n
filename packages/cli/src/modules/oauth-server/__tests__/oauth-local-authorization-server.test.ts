@@ -37,7 +37,7 @@ describe('OAuthServerLocalAuthorizationServer', () => {
 		vi.resetAllMocks();
 		urlService.getInstanceBaseUrl.mockReturnValue(BASE_URL);
 		urlService.getInstanceJwksUri.mockReturnValue(JWKS_URI);
-		registry.getAllScopes.mockReturnValue([]);
+		registry.getAllAdvertisedScopes.mockResolvedValue([]);
 	});
 
 	describe('getMetadata', () => {
@@ -62,7 +62,7 @@ describe('OAuthServerLocalAuthorizationServer', () => {
 		});
 
 		test('advertises the scopes of every registered resource', async () => {
-			registry.getAllScopes.mockReturnValue(['tool:read', 'tool:write']);
+			registry.getAllAdvertisedScopes.mockResolvedValue(['tool:read', 'tool:write']);
 
 			const metadata = await server.getMetadata();
 

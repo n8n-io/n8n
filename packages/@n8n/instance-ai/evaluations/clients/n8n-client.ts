@@ -12,7 +12,9 @@ import {
 	type AgentConfigResponse,
 	type InstanceAiConfirmRequest,
 	type InstanceAiRichMessagesResponse,
+	type InstanceAiEvalAgentExecutionRequest,
 	type InstanceAiEvalAgentExecutionResult,
+	type InstanceAiEvalAgentThreadTurn,
 	type InstanceAiEvalExecutionResult,
 	type InstanceAiRunDebugResponse,
 	type InstanceAiEvalThreadMemoryResponse,
@@ -29,6 +31,7 @@ import {
 	instanceAiEvalFailedExecutionEnvelopeSchema,
 	type InstanceAiEvalFailedExecutionEnvelope,
 	type ProjectIcon,
+	INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH,
 } from '@n8n/api-types';
 import type { ExecutionStatus } from 'n8n-workflow';
 import { Agent, setGlobalDispatcher } from 'undici';
@@ -101,8 +104,19 @@ const RestoreThreadEnvelope = z.object({
 		dataTableIds: z.array(z.string()).default([]),
 		agentIds: z.array(z.string()).default([]),
 		folderIds: z.array(z.string()).default([]),
+		knowledgeFileCount: z.number().default(0),
 	}),
 });
+
+/** The response defaults the count to 0 for a backend that predates knowledge
+ *  file seeding, which would leave the agent without its documents unnoticed. */
+function assertKnowledgeFilesAttached(agents: InstanceAiEvalSeedAgent[], attached: number): void {
+	const requested = agents.reduce((total, agent) => total + (agent.knowledgeFiles?.length ?? 0), 0);
+	if (requested === attached) return;
+	throw new Error(
+		`Restore was asked to attach ${String(requested)} knowledge file(s) but the response carried ${String(attached)} — the backend likely predates knowledge file seeding.`,
+	);
+}
 
 // ---------------------------------------------------------------------------
 // Browser-use relay response shapes (Zod-validated to keep the client honest
@@ -264,6 +278,19 @@ export class N8nApiError extends Error {
 	) {
 		super(message);
 	}
+}
+
+/**
+ * The eval endpoints refuse hints over their limit, so every run of the
+ * scenario would fail with a 400. Fail it here, before the request, with a
+ * message that says what to shorten. Not transient, so it is not retried.
+ */
+function throwIfHintsTooLong(scenarioHints: string | undefined): void {
+	const length = scenarioHints?.length ?? 0;
+	if (length <= INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH) return;
+	throw new Error(
+		`FRAMEWORK ISSUE: the scenario's dataSetup is ${String(length)} characters, and the eval endpoint takes at most ${String(INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH)}. Shorten the dataSetup.`,
+	);
 }
 
 export class N8nClient {
@@ -1086,6 +1113,7 @@ export class N8nClient {
 		dataTableIds: string[];
 		agentIds: string[];
 		folderIds: string[];
+		knowledgeFileCount: number;
 	}> {
 		const folders = options.folders ?? [];
 		const body: Record<string, unknown> = {
@@ -1118,6 +1146,7 @@ export class N8nClient {
 				`Restore was asked to seed ${String(folders.length)} folder(s) but the response carried ${String(restored.folderIds.length)} — the backend likely predates folder seeding.`,
 			);
 		}
+		assertKnowledgeFilesAttached(agents, restored.knowledgeFileCount);
 		return restored;
 	}
 
@@ -1447,6 +1476,7 @@ export class N8nClient {
 			timeoutMs?: number;
 			seededDataTableIds?: string[];
 		} = {};
+		throwIfHintsTooLong(scenarioHints);
 		if (scenarioHints) body.scenarioHints = scenarioHints;
 		if (scenarioDescription) body.scenarioDescription = scenarioDescription;
 		if (pinNodes && pinNodes.length > 0) body.pinNodes = pinNodes;
@@ -1476,9 +1506,30 @@ export class N8nClient {
 		projectId: string,
 		scenarioHints?: string,
 		timeoutMs: number = 120_000,
+		/** A turn of a multi-turn run. Omitted: single-shot, as before. */
+		thread?: InstanceAiEvalAgentThreadTurn,
+		/** Memory and config variants, whether to wait for memory, and the approval policy. */
+		options: Pick<
+			InstanceAiEvalAgentExecutionRequest,
+			'agentRun' | 'awaitMemory' | 'approvals'
+		> = {},
 	): Promise<InstanceAiEvalAgentExecutionResult> {
-		const body: { projectId: string; scenarioHints?: string; timeoutMs?: number } = { projectId };
+		const body: Pick<
+			InstanceAiEvalAgentExecutionRequest,
+			| 'projectId'
+			| 'scenarioHints'
+			| 'timeoutMs'
+			| 'thread'
+			| 'agentRun'
+			| 'awaitMemory'
+			| 'approvals'
+		> = { projectId };
+		throwIfHintsTooLong(scenarioHints);
 		if (scenarioHints) body.scenarioHints = scenarioHints;
+		if (thread) body.thread = thread;
+		if (options.agentRun) body.agentRun = options.agentRun;
+		if (options.awaitMemory) body.awaitMemory = true;
+		if (options.approvals) body.approvals = options.approvals;
 		const serverBudgetMs = serverBudgetFor(timeoutMs);
 		body.timeoutMs = serverBudgetMs;
 

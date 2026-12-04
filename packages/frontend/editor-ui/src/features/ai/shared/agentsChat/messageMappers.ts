@@ -3,6 +3,7 @@ import {
 	N8N_CHAT_ACTION_TOOL_NAME,
 	WAIT_TOOL_NAME,
 	instanceAiApprovalAskReasonSchema,
+	toolCallSimulationSchema,
 	type AgentBuilderOpenSuspension,
 	type AgentPersistedMessageDto,
 } from '@n8n/api-types';
@@ -393,6 +394,10 @@ export function convertDbMessages(
 				}
 
 				const call = resolveToolCatalogCall(part.toolName, part.input);
+				const parsedSimulation =
+					part.simulation !== undefined
+						? toolCallSimulationSchema.safeParse(part.simulation)
+						: undefined;
 				const toolCall: ToolCall = {
 					tool: call.tool,
 					toolCallId: part.toolCallId ?? '',
@@ -404,6 +409,7 @@ export function convertDbMessages(
 					...(part.endTime !== undefined && { endTime: part.endTime }),
 					...(part.suspendPayload !== undefined && { suspendPayload: part.suspendPayload }),
 					...(part.childTrace && { childProgress: part.childTrace }),
+					...(parsedSimulation?.success && { simulation: parsedSimulation.data }),
 					displaySummary: summariseToolCall(call.tool, output, call.input),
 				};
 				toolCalls.push(toolCall);
@@ -452,8 +458,8 @@ export function convertDbMessages(
 
 		// A turn that ended in an error carries the recorded run error — render
 		// it as its own error bubble, mirroring what the live stream showed.
-		// Without this, an errored turn reloads as red-marked partial output (or
-		// nothing at all) with no explanation.
+		// Without this, an errored turn reloads as partial output (or nothing at
+		// all) with no explanation. Only this bubble gets the error style.
 		if (msg.executionError) {
 			result.push({
 				id: `${chatMessage.id}:error`,
@@ -461,6 +467,7 @@ export function convertDbMessages(
 				content: msg.executionError,
 				toolCalls: [],
 				status: CHAT_MESSAGE_STATUS.ERROR,
+				errorNotice: true,
 				...(msg.executionId ? { executionId: msg.executionId } : {}),
 			});
 		}

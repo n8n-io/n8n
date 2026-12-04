@@ -86,9 +86,14 @@ export function useArtifactLinks() {
 		return true;
 	}
 
-	/** Adds the router base and keeps the path, query and fragment as written. */
+	/**
+	 * Adds the router base and keeps the path, query and fragment as written.
+	 * Returns `#` when the result is not an app path on this origin.
+	 */
 	function routerPathHref(fullPath: string): string {
-		return router.options.history.createHref(fullPath);
+		if (!fullPath.startsWith('/')) return '#';
+		const href = router.options.history.createHref(fullPath);
+		return getSameOriginUrl(href) ? href : '#';
 	}
 
 	/**

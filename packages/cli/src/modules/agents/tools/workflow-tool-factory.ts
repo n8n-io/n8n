@@ -86,6 +86,7 @@ import {
 } from '../background/agent-background-job.service';
 import { sanitizeToolName } from '../json-config/agent-config-composition';
 import { readWorkflowCaller } from '../approval/workflow-caller';
+import { getRunOperationContext } from '../utils/run-operation-context';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -408,11 +409,11 @@ export async function executeWorkflow(
 
 	// Test runs and evals decorate the sub-execution's additionalData (HTTP mock
 	// handler, node guard, credentials helper). The closure only applies in this
-	// main process, so a run that would go to a queue worker or Engine v2 is
-	// refused here, before it starts.
+	// main process. The runner keeps a run with this hook on this main, also in
+	// queue mode. Engine v2 does not apply the hook, so that run is refused here.
 	let instrumentationApplied = false;
 	if (instrument && instrumentedToolName) {
-		assertInstrumentedRunStaysOnMain(workflow, context.executionMode);
+		assertInstrumentedRunStaysOnMain(workflow);
 		runData.configureAdditionalData = (additionalData) => {
 			instrument(additionalData, { toolName: instrumentedToolName, toolKind: 'workflow' });
 			instrumentationApplied = true;
@@ -666,6 +667,7 @@ function agentRunOf(
 ): RelatedAgentRun | undefined {
 	const threadId = ctx.persistence?.threadId;
 	if (!context.agentId || !threadId || !ctx.runId || !ctx.toolCallId) return undefined;
+	const requesterId = getRunOperationContext(ctx.hostContext).requester?.id;
 
 	return {
 		agentId: context.agentId,
@@ -679,6 +681,7 @@ function agentRunOf(
 			? { published: context.usePublishedWorkflowVersion === true }
 			: {}),
 		...(context.userId ? { userId: context.userId } : {}),
+		...(requesterId ? { requesterId } : {}),
 		...(context.previewChat ? { previewChat: true } : {}),
 		...(context.publishedN8nChat ? { publishedN8nChat: true } : {}),
 		...(context.agentServiceAccountId

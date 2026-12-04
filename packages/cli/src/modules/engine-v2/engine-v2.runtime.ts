@@ -6,10 +6,10 @@ import { Service } from '@n8n/di';
 import type {
 	EngineRole,
 	EngineRuntime,
-	EngineWorkQueues,
 	ExecutionResponseSender,
 	IStepExecutor,
 	LifecycleEventCallback,
+	WorkQueueFactory,
 } from '@n8n/engine';
 import {
 	AllowAllAdmittance,
@@ -39,6 +39,7 @@ import { NodeTypesProxy } from '@n8n/backend-services';
 import { EngineAdditionalDataBuilder } from './engine-additional-data';
 import { EngineControlPlaneTransport } from './control-plane/engine-control-plane-transport';
 import { EngineCredentialsClient } from './credentials/engine-credentials-client';
+import { createErrorWorkflowResolver } from './workflow-resolve/engine-error-workflow-resolver';
 import { EngineWorkflowResolveClient } from './workflow-resolve/engine-workflow-resolve-client';
 import type { EngineMetrics } from './engine-metrics';
 import { EngineMtls } from './engine-mtls';
@@ -50,8 +51,8 @@ export interface EngineV2RuntimeOptions {
 	responseSender: ExecutionResponseSender;
 	/** Without it, the engine publishes no lifecycle events. */
 	lifecycleEventSender?: { send: LifecycleEventCallback };
-	/** The queues the engine runs on. The caller closes their connections. */
-	queues: EngineWorkQueues;
+	/** Builds the queues the engine runs on. `shutdown()` stops their consumers. The caller closes the connections. */
+	workQueueFactory: WorkQueueFactory;
 	/** The engine roles this process runs. Without it, the process runs every role. */
 	roles?: readonly EngineRole[];
 	/** Where the data plane metrics register. Without it, none register. */
@@ -64,7 +65,7 @@ export interface EngineV2RuntimeOptions {
  * This is the integrated-mode composition root. It chooses the adapters the
  * engine needs — the data plane `DataSource`, the admittance policy, the v1 step
  * executor — and owns the connection and the HTTP listener. Its caller chooses
- * the work queues. The engine owns its own wiring, so this host never sees the
+ * the work queue adapter. The engine owns its own wiring, so this host never sees the
  * workers.
  */
 @Service()
@@ -164,7 +165,7 @@ export class EngineV2Runtime {
 	private initEngine({
 		responseSender,
 		lifecycleEventSender,
-		queues,
+		workQueueFactory,
 		roles,
 	}: EngineV2RuntimeOptions): void {
 		assert(this.dataSource, 'Engine v2 cannot start without a data source');
@@ -192,7 +193,11 @@ export class EngineV2Runtime {
 			logger: this.logger,
 			responseSender,
 			resumeSecret: this.engineConfig.resumeSecret,
-			queues: metrics ? metrics.wrapQueues(queues) : queues,
+			workQueueFactory: metrics ? metrics.wrapWorkQueueFactory(workQueueFactory) : workQueueFactory,
+			concurrency: {
+				orchestration: this.engineConfig.orchestrationConcurrency,
+				step: this.engineConfig.stepConcurrency,
+			},
 			instrumentation: metrics ? { wrapStores: (stores) => metrics.wrapStores(stores) } : undefined,
 			retention,
 			externalDependencies: ({ executionStore, stepStore }) => ({
@@ -204,6 +209,11 @@ export class EngineV2Runtime {
 					await this.binaryDataService.deleteMany([
 						FileLocation.ofExecution(workflowId, executionId),
 					]),
+				resolveErrorWorkflow: createErrorWorkflowResolver(
+					this.workflowResolveClient,
+					this.logger,
+					stopping.signal,
+				),
 				v1StepExecutor: this.withMetrics(
 					new V1StepExecutor({
 						nodeTypes: this.nodeTypes,

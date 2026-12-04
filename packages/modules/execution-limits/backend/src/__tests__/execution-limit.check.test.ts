@@ -15,6 +15,7 @@ const contextOf = (
 ): ExecutionAdmissionContext => ({
 	artifact: { kind: 'workflow', id: 'wf-1', name: 'Nightly sync' },
 	projectId: PROJECT_ID,
+	projectType: 'team',
 	mode: 'trigger',
 	source: null,
 	engine: 'v1',
@@ -30,9 +31,18 @@ describe('ExecutionLimitPolicyCheck', () => {
 
 	const setLimits = (projectMaxExecutions: number | null, instanceMaxExecutions: number | null) =>
 		limitsService.getApplicableLimits.mockReturnValue({
-			periodUnit: 'month',
-			projectMaxExecutions,
-			instanceMaxExecutions,
+			instance:
+				instanceMaxExecutions === null
+					? null
+					: { periodUnit: 'month', maxExecutions: instanceMaxExecutions },
+			project:
+				projectMaxExecutions === null
+					? null
+					: {
+							periodUnit: 'month',
+							maxExecutions: projectMaxExecutions,
+							policy: { id: 'policy-1', name: 'Free tier' },
+						},
 		});
 
 	const setUsage = (project: number | null, instance: number | null) =>
@@ -110,6 +120,8 @@ describe('ExecutionLimitPolicyCheck', () => {
 				scope: 'project',
 				limit: 10,
 				usage: 12,
+				policyId: 'policy-1',
+				policyName: 'Free tier',
 			},
 			{
 				...common,
@@ -121,14 +133,31 @@ describe('ExecutionLimitPolicyCheck', () => {
 		]);
 	});
 
+	it('gives a null policy name when the limit is the own limit of the project', async () => {
+		limitsService.getApplicableLimits.mockReturnValue({
+			instance: null,
+			project: {
+				periodUnit: 'month',
+				maxExecutions: 10,
+				policy: { id: 'own-policy', name: null },
+			},
+		});
+		setUsage(12, null);
+
+		expect(await run()).toEqual([
+			expect.objectContaining({ scope: 'project', policyId: 'own-policy', policyName: null }),
+		]);
+	});
+
 	it('checks only the instance limit for a run with no project', async () => {
 		setLimits(null, 50);
 		setUsage(null, 50);
 
-		const violations = await run(contextOf({ projectId: null }));
+		const violations = await run(contextOf({ projectId: null, projectType: null }));
 
 		expect(violations).toHaveLength(1);
 		expect(violations[0]).not.toHaveProperty('projectId');
+		expect(violations[0]).not.toHaveProperty('policyId');
 		expect(usageService.getCachedUsage).toHaveBeenCalledExactlyOnceWith({ type: 'instance' });
 	});
 

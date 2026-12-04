@@ -1,0 +1,832 @@
+import type {
+	McpServerAgentToolCandidate,
+	McpServerListItem,
+	McpServerResponse,
+	McpServerToolCandidate,
+	McpServerToolDetailResponse,
+	McpServerToolResponse,
+} from '@n8n/api-types';
+import {
+	CustomMcpServersGate,
+	McpServersService,
+	McpServerToolsService,
+} from '@n8n/backend-module-mcp-servers';
+import type { ProjectScopeService, TelemetryProxy, UrlService } from '@n8n/backend-services';
+import { Project, type ProjectRepository, User } from '@n8n/db';
+import { Container } from '@n8n/di';
+import { NotFoundError } from '@n8n/errors';
+import { mock } from 'vitest-mock-extended';
+
+import { CUSTOM_MCP_SERVER_TOOLS } from '../mcp-scopes';
+import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
+import type { RegisterToolFn, ToolDefinition } from '../mcp.types';
+import { shapeToStandardSchema } from '../tool-schema.util';
+import { McpCustomServerToolsService } from '../tools/mcp-servers/custom-mcp-server-tools.service';
+
+vi.mock('@n8n/backend-module-mcp-servers', () => ({
+	CustomMcpServersGate: class CustomMcpServersGate {},
+	McpServersService: class McpServersService {},
+	McpServerToolsService: class McpServerToolsService {},
+}));
+
+type ToolResult = { structuredContent: Record<string, unknown>; isError?: boolean };
+type Handler = (input: Record<string, unknown>, extra: unknown) => Promise<ToolResult>;
+
+const SERVER_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a01';
+const TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a02';
+const PERSONAL_PROJECT_ID = 'personal-project-1';
+const TEAM_PROJECT_ID = 'team-project-1';
+
+const serverResponse: McpServerResponse = {
+	id: SERVER_ID,
+	projectId: TEAM_PROJECT_ID,
+	project: { name: 'Sales', type: 'team' },
+	name: 'Sales tools',
+	slug: 'sales-tools',
+	description: 'Pipeline helpers for sales.',
+	createdAt: '2026-11-24T10:00:00.000Z',
+	updatedAt: '2026-11-24T11:00:00.000Z',
+};
+
+const listItem: McpServerListItem = {
+	...serverResponse,
+	toolCount: 2,
+	connectionCount: 1,
+};
+
+const workflowTool: McpServerToolResponse = {
+	id: TOOL_ID,
+	serverId: SERVER_ID,
+	kind: 'workflow',
+	targetId: 'wf-1',
+	toolName: 'get_pipeline',
+	description: 'Returns open deals.',
+	draftSource: 'edited',
+	position: 0,
+	brokenReason: null,
+	createdAt: '2026-11-24T10:05:00.000Z',
+	updatedAt: '2026-11-24T10:05:00.000Z',
+};
+
+const workflowToolDetail: McpServerToolDetailResponse = {
+	...workflowTool,
+	sourceName: 'Pipeline summary',
+	inputs: [
+		{ name: 'owner', type: 'string', mode: 'ai', description: 'Owner email', required: true },
+	],
+	outputs: [{ name: 'deals', type: 'number' }],
+};
+
+const agentTool: McpServerToolResponse = {
+	...workflowTool,
+	kind: 'agent',
+	targetId: 'agent-1',
+	toolName: 'sales_coach',
+	description: 'Helps qualify deals.',
+};
+
+const nodeTool: McpServerToolResponse = {
+	...workflowTool,
+	kind: 'node',
+	targetId: null,
+	toolName: 'slack_post_message',
+	description: 'Posts a Slack message.',
+	nodeName: 'Slack Post Message',
+	nodeType: 'n8n-nodes-base.slackTool',
+};
+
+describe('McpCustomServerToolsService', () => {
+	const user = Object.assign(new User(), { id: 'user-1' });
+	const actor = { userId: 'user-1', source: 'mcp' };
+	const telemetry = mock<TelemetryProxy>();
+	const projectScopeService = mock<ProjectScopeService>();
+	const projectRepository = mock<ProjectRepository>();
+	const urlService = mock<UrlService>();
+	const servers = mock<McpServersService>();
+	const serverTools = mock<McpServerToolsService>();
+	const flagGate = mock<CustomMcpServersGate>();
+	const service = new McpCustomServerToolsService(
+		telemetry,
+		projectScopeService,
+		projectRepository,
+		urlService,
+	);
+
+	let registered: Map<string, { definition: ToolDefinition; handler: Handler }>;
+
+	const callTool = async (name: string, input: Record<string, unknown> = {}) => {
+		const entry = registered.get(name);
+		if (!entry) throw new Error(`Tool "${name}" is not registered`);
+		return await entry.handler(input, {});
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		Container.set(McpServersService, servers);
+		Container.set(McpServerToolsService, serverTools);
+		Container.set(CustomMcpServersGate, flagGate);
+
+		flagGate.assertEnabled.mockResolvedValue(undefined);
+		projectScopeService.hasScopes.mockResolvedValue(true);
+		projectRepository.getPersonalProjectForUserOrFail.mockResolvedValue(
+			Object.assign(new Project(), { id: PERSONAL_PROJECT_ID, type: 'personal' }),
+		);
+		urlService.getInstanceBaseUrl.mockReturnValue('https://n8n.example.com/');
+
+		registered = new Map();
+		const registerTool: RegisterToolFn = (tool) => {
+			registered.set(tool.name, {
+				definition: tool as unknown as ToolDefinition,
+				handler: tool.handler as unknown as Handler,
+			});
+		};
+		service.registerTools(registerTool, user);
+	});
+
+	it('registers exactly the custom MCP server tools of the scope map (drift guard)', () => {
+		expect(new Set(registered.keys())).toEqual(CUSTOM_MCP_SERVER_TOOLS);
+	});
+
+	it('converts every tool input schema to JSON Schema Draft 2020-12 without throwing', () => {
+		for (const [name, { definition }] of registered) {
+			const shape = definition.config.inputSchema;
+			expect(shape, name).toBeDefined();
+			const jsonSchema = shapeToStandardSchema(shape!)['~standard'].jsonSchema.input({
+				target: 'draft-2020-12',
+			});
+			expect(jsonSchema, name).toMatchObject({ type: 'object' });
+		}
+	});
+
+	describe('list_custom_mcp_servers', () => {
+		it('lists servers across all accessible projects when projectId is omitted', async () => {
+			servers.listForUser.mockResolvedValue([listItem]);
+
+			const result = await callTool('list_custom_mcp_servers', {});
+
+			expect(result.isError).toBeUndefined();
+			expect(servers.listForUser).toHaveBeenCalledWith(user);
+			expect(projectScopeService.hasScopes).not.toHaveBeenCalled();
+			expect(result.structuredContent).toEqual({
+				ok: true,
+				count: 1,
+				servers: [
+					{
+						id: SERVER_ID,
+						projectId: TEAM_PROJECT_ID,
+						projectName: 'Sales',
+						projectType: 'team',
+						name: 'Sales tools',
+						slug: 'sales-tools',
+						description: 'Pipeline helpers for sales.',
+						serverUrl: 'https://n8n.example.com/mcp-servers/sales-tools',
+						shareUrl: 'https://n8n.example.com/mcp-share/sales-tools',
+						editorUrl: `https://n8n.example.com/projects/${TEAM_PROJECT_ID}/mcp-servers/${SERVER_ID}`,
+						toolCount: 2,
+						connectionCount: 1,
+						createdAt: serverResponse.createdAt,
+						updatedAt: serverResponse.updatedAt,
+					},
+				],
+			});
+			expect(telemetry.track).toHaveBeenCalledWith(
+				USER_CALLED_MCP_TOOL_EVENT,
+				expect.objectContaining({
+					user_id: 'user-1',
+					tool_name: 'list_custom_mcp_servers',
+					results: { success: true },
+				}),
+			);
+		});
+
+		it('checks mcpServer:list when filtering by projectId', async () => {
+			servers.list.mockResolvedValue([listItem]);
+
+			await callTool('list_custom_mcp_servers', { projectId: TEAM_PROJECT_ID });
+
+			expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, TEAM_PROJECT_ID, [
+				'mcpServer:list',
+			]);
+			expect(servers.list).toHaveBeenCalledWith(TEAM_PROJECT_ID, user);
+		});
+
+		it('returns an error when the user lacks mcpServer:list in the project', async () => {
+			projectScopeService.hasScopes.mockResolvedValue(false);
+
+			const result = await callTool('list_custom_mcp_servers', { projectId: TEAM_PROJECT_ID });
+
+			expect(result.isError).toBe(true);
+			expect(servers.list).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('get_custom_mcp_server', () => {
+		it('reads the server and its tools using the personal project by default', async () => {
+			servers.get.mockResolvedValue({ ...serverResponse, projectId: PERSONAL_PROJECT_ID });
+			serverTools.listTools.mockResolvedValue([workflowTool]);
+
+			const result = await callTool('get_custom_mcp_server', { serverId: SERVER_ID });
+
+			expect(result.isError).toBeUndefined();
+			expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, PERSONAL_PROJECT_ID, [
+				'mcpServer:read',
+			]);
+			expect(servers.get).toHaveBeenCalledWith(PERSONAL_PROJECT_ID, SERVER_ID);
+			expect(serverTools.listTools).toHaveBeenCalledWith(PERSONAL_PROJECT_ID, SERVER_ID);
+			expect(result.structuredContent).toMatchObject({
+				ok: true,
+				server: { id: SERVER_ID, slug: 'sales-tools' },
+				tools: [{ id: TOOL_ID, toolName: 'get_pipeline', kind: 'workflow', targetId: 'wf-1' }],
+			});
+		});
+
+		it('reads one tool detail when toolId is provided', async () => {
+			servers.get.mockResolvedValue(serverResponse);
+			serverTools.getToolDetail.mockResolvedValue(workflowToolDetail);
+
+			const result = await callTool('get_custom_mcp_server', {
+				serverId: SERVER_ID,
+				projectId: TEAM_PROJECT_ID,
+				toolId: TOOL_ID,
+			});
+
+			expect(result.isError).toBeUndefined();
+			expect(serverTools.getToolDetail).toHaveBeenCalledWith(
+				user,
+				TEAM_PROJECT_ID,
+				SERVER_ID,
+				TOOL_ID,
+			);
+			expect(result.structuredContent).toMatchObject({
+				ok: true,
+				tool: {
+					id: TOOL_ID,
+					sourceName: 'Pipeline summary',
+					inputs: workflowToolDetail.inputs,
+					outputs: workflowToolDetail.outputs,
+				},
+			});
+		});
+	});
+
+	describe('create_custom_mcp_server', () => {
+		it('derives the slug from name, defaults to personal project, and records source "mcp"', async () => {
+			servers.create.mockResolvedValue({ ...serverResponse, projectId: PERSONAL_PROJECT_ID });
+
+			const result = await callTool('create_custom_mcp_server', {
+				name: 'Sales Tools',
+				description: 'Pipeline helpers.',
+			});
+
+			expect(result.isError).toBeUndefined();
+			expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, PERSONAL_PROJECT_ID, [
+				'mcpServer:create',
+			]);
+			expect(servers.create).toHaveBeenCalledWith(
+				PERSONAL_PROJECT_ID,
+				expect.objectContaining({
+					name: 'Sales Tools',
+					slug: 'sales-tools',
+					description: 'Pipeline helpers.',
+				}),
+				actor,
+			);
+			expect(result.structuredContent).toMatchObject({
+				ok: true,
+				server: {
+					id: SERVER_ID,
+					serverUrl: 'https://n8n.example.com/mcp-servers/sales-tools',
+				},
+			});
+		});
+
+		it('uses explicit projectId and slug when provided', async () => {
+			servers.create.mockResolvedValue(serverResponse);
+
+			await callTool('create_custom_mcp_server', {
+				projectId: TEAM_PROJECT_ID,
+				name: 'Sales',
+				slug: 'custom-slug',
+			});
+
+			expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, TEAM_PROJECT_ID, [
+				'mcpServer:create',
+			]);
+			expect(servers.create).toHaveBeenCalledWith(
+				TEAM_PROJECT_ID,
+				expect.objectContaining({ name: 'Sales', slug: 'custom-slug', description: '' }),
+				actor,
+			);
+		});
+
+		it('returns an error when name has no URL characters and slug is omitted', async () => {
+			const result = await callTool('create_custom_mcp_server', { name: '!!!' });
+
+			expect(result.isError).toBe(true);
+			expect(result.structuredContent.error).toContain('Pass a slug');
+			expect(servers.create).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('update_custom_mcp_server', () => {
+		it('checks mcpServer:update and updates name, description, and slug', async () => {
+			servers.update.mockResolvedValue({ ...serverResponse, slug: 'revops' });
+
+			const result = await callTool('update_custom_mcp_server', {
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+				name: 'RevOps',
+				slug: 'revops',
+				expectedSlug: 'sales-tools',
+			});
+
+			expect(result.isError).toBeUndefined();
+			expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, TEAM_PROJECT_ID, [
+				'mcpServer:update',
+			]);
+			expect(servers.update).toHaveBeenCalledWith(
+				TEAM_PROJECT_ID,
+				SERVER_ID,
+				expect.objectContaining({ name: 'RevOps', slug: 'revops', expectedSlug: 'sales-tools' }),
+				actor,
+			);
+		});
+	});
+
+	describe('delete_custom_mcp_server', () => {
+		it('checks mcpServer:delete and deletes the server', async () => {
+			servers.delete.mockResolvedValue(undefined);
+
+			const result = await callTool('delete_custom_mcp_server', {
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+			});
+
+			expect(result.isError).toBeUndefined();
+			expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, TEAM_PROJECT_ID, [
+				'mcpServer:delete',
+			]);
+			expect(servers.delete).toHaveBeenCalledWith(TEAM_PROJECT_ID, SERVER_ID, actor);
+			expect(result.structuredContent).toEqual({
+				ok: true,
+				deleted: true,
+				serverId: SERVER_ID,
+				projectId: TEAM_PROJECT_ID,
+			});
+		});
+	});
+
+	describe('list_custom_mcp_server_tool_candidates', () => {
+		it('lists workflow candidates by default', async () => {
+			const candidate: McpServerToolCandidate = {
+				workflowId: 'wf-1',
+				name: 'Pipeline summary',
+				description: 'Summarises open deals',
+				reason: null,
+			};
+			serverTools.findCandidates.mockResolvedValue({
+				candidates: [candidate],
+				unusable: 2,
+				more: false,
+			});
+
+			const result = await callTool('list_custom_mcp_server_tool_candidates', {
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+				kind: 'workflow',
+				query: 'pipe',
+				limit: 10,
+				includeUnusable: false,
+			});
+
+			expect(result.isError).toBeUndefined();
+			expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, TEAM_PROJECT_ID, [
+				'mcpServer:update',
+			]);
+			expect(serverTools.findCandidates).toHaveBeenCalledWith(TEAM_PROJECT_ID, SERVER_ID, {
+				query: 'pipe',
+				limit: 10,
+				includeUnusable: false,
+			});
+			expect(result.structuredContent).toEqual({
+				ok: true,
+				kind: 'workflow',
+				candidates: [candidate],
+				more: false,
+				unusableLeftOut: 2,
+			});
+		});
+
+		it('lists and filters agent candidates when kind is "agent"', async () => {
+			const candidates: McpServerAgentToolCandidate[] = [
+				{
+					agentId: 'agent-1',
+					name: 'Sales Coach',
+					description: 'Qualifies leads',
+					personalisation: null,
+					reason: null,
+				},
+				{
+					agentId: 'agent-2',
+					name: 'Sales Draft',
+					description: null,
+					personalisation: null,
+					reason: 'needs_approval',
+				},
+				{
+					agentId: 'agent-3',
+					name: 'Sales Added',
+					description: null,
+					personalisation: null,
+					reason: 'already_added',
+				},
+				{
+					agentId: 'agent-4',
+					name: 'Support Bot',
+					description: null,
+					personalisation: null,
+					reason: null,
+				},
+			];
+			serverTools.listAgentCandidates.mockResolvedValue(candidates);
+
+			const result = await callTool('list_custom_mcp_server_tool_candidates', {
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+				kind: 'agent',
+				query: 'sales',
+				limit: 50,
+				includeUnusable: false,
+			});
+
+			expect(result.isError).toBeUndefined();
+			expect(serverTools.listAgentCandidates).toHaveBeenCalledWith(
+				user,
+				TEAM_PROJECT_ID,
+				SERVER_ID,
+			);
+			expect(result.structuredContent).toEqual({
+				ok: true,
+				kind: 'agent',
+				candidates: [
+					{
+						agentId: 'agent-1',
+						name: 'Sales Coach',
+						description: 'Qualifies leads',
+						reason: null,
+					},
+				],
+				more: false,
+				unusableLeftOut: 1,
+			});
+		});
+	});
+
+	describe('add_custom_mcp_server_workflow_tools', () => {
+		it('adds workflows with custom fields and marks draftSource edited', async () => {
+			serverTools.addWorkflowTools.mockResolvedValue([workflowTool]);
+
+			const result = await callTool('add_custom_mcp_server_workflow_tools', {
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+				workflowIds: ['wf-1'],
+				toolName: 'get_pipeline',
+				description: 'Returns open deals.',
+				inputDescriptions: { owner: 'Owner email' },
+				allowDraft: false,
+			});
+
+			expect(result.isError).toBeUndefined();
+			expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, TEAM_PROJECT_ID, [
+				'mcpServer:update',
+			]);
+			expect(serverTools.addWorkflowTools).toHaveBeenCalledWith(
+				TEAM_PROJECT_ID,
+				SERVER_ID,
+				['wf-1'],
+				actor,
+				{
+					allowDraft: false,
+					toolName: 'get_pipeline',
+					description: 'Returns open deals.',
+					draftSource: 'edited',
+					inputDescriptions: { owner: 'Owner email' },
+				},
+			);
+			expect(result.structuredContent).toMatchObject({
+				ok: true,
+				tools: [{ id: TOOL_ID, toolName: 'get_pipeline' }],
+			});
+		});
+	});
+
+	describe('add_custom_mcp_server_agent_tool', () => {
+		it('adds an agent tool and checks mcpServer:update', async () => {
+			serverTools.addAgentTool.mockResolvedValue(agentTool);
+
+			const result = await callTool('add_custom_mcp_server_agent_tool', {
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+				agentId: 'agent-1',
+				toolName: 'sales_coach',
+				description: 'Helps qualify deals.',
+			});
+
+			expect(result.isError).toBeUndefined();
+			expect(serverTools.addAgentTool).toHaveBeenCalledWith(
+				user,
+				TEAM_PROJECT_ID,
+				SERVER_ID,
+				'agent-1',
+				actor,
+				{
+					toolName: 'sales_coach',
+					description: 'Helps qualify deals.',
+					draftSource: 'edited',
+					allowDraft: false,
+				},
+			);
+			expect(result.structuredContent).toMatchObject({
+				ok: true,
+				tool: { id: TOOL_ID, kind: 'agent', targetId: 'agent-1' },
+			});
+		});
+
+		it('passes allowDraft=true to add an unpublished agent', async () => {
+			serverTools.addAgentTool.mockResolvedValue(agentTool);
+
+			await callTool('add_custom_mcp_server_agent_tool', {
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+				agentId: 'agent-1',
+				allowDraft: true,
+			});
+
+			expect(serverTools.addAgentTool).toHaveBeenCalledWith(
+				user,
+				TEAM_PROJECT_ID,
+				SERVER_ID,
+				'agent-1',
+				actor,
+				{ allowDraft: true },
+			);
+		});
+	});
+
+	describe('add_custom_mcp_server_node_tool', () => {
+		it('adds a node tool and returns nodeName and nodeType', async () => {
+			serverTools.addNodeTool.mockResolvedValue(nodeTool);
+			const node = {
+				name: 'Slack Post Message',
+				nodeType: 'n8n-nodes-base.slackTool',
+				nodeTypeVersion: 2,
+				nodeParameters: { channel: 'general' },
+			};
+
+			const result = await callTool('add_custom_mcp_server_node_tool', {
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+				node,
+			});
+
+			expect(result.isError).toBeUndefined();
+			expect(serverTools.addNodeTool).toHaveBeenCalledWith(
+				user,
+				TEAM_PROJECT_ID,
+				SERVER_ID,
+				node,
+				actor,
+			);
+			expect(result.structuredContent).toMatchObject({
+				ok: true,
+				tool: {
+					id: TOOL_ID,
+					kind: 'node',
+					nodeName: 'Slack Post Message',
+					nodeType: 'n8n-nodes-base.slackTool',
+				},
+			});
+		});
+	});
+
+	describe('update_custom_mcp_server_tool', () => {
+		it('updates workflow or agent tool text and inputs', async () => {
+			serverTools.updateTool.mockResolvedValue(workflowTool);
+
+			const result = await callTool('update_custom_mcp_server_tool', {
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+				toolId: TOOL_ID,
+				toolName: 'get_pipeline',
+				description: 'Updated description',
+				inputs: {
+					owner: { mode: 'ai', description: 'Owner email', required: true },
+					region: { mode: 'fixed', value: 'EMEA' },
+				},
+			});
+
+			expect(result.isError).toBeUndefined();
+			expect(serverTools.updateTool).toHaveBeenCalledWith(
+				TEAM_PROJECT_ID,
+				SERVER_ID,
+				TOOL_ID,
+				expect.objectContaining({
+					toolName: 'get_pipeline',
+					description: 'Updated description',
+					inputs: {
+						owner: { mode: 'ai', description: 'Owner email', required: true },
+						region: { mode: 'fixed', value: 'EMEA' },
+					},
+				}),
+				actor,
+				'edited',
+			);
+		});
+
+		it('updates a node tool when node is provided', async () => {
+			serverTools.updateNodeTool.mockResolvedValue(nodeTool);
+			const node = {
+				name: 'Slack Post Message',
+				nodeType: 'n8n-nodes-base.slackTool',
+				nodeTypeVersion: 2,
+				nodeParameters: { channel: 'sales' },
+			};
+
+			const result = await callTool('update_custom_mcp_server_tool', {
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+				toolId: TOOL_ID,
+				node,
+			});
+
+			expect(result.isError).toBeUndefined();
+			expect(serverTools.updateNodeTool).toHaveBeenCalledWith(
+				user,
+				TEAM_PROJECT_ID,
+				SERVER_ID,
+				TOOL_ID,
+				node,
+				actor,
+			);
+		});
+
+		it('rejects empty updates and mixed node + text updates', async () => {
+			const empty = await callTool('update_custom_mcp_server_tool', {
+				serverId: SERVER_ID,
+				toolId: TOOL_ID,
+			});
+			expect(empty.isError).toBe(true);
+
+			const mixed = await callTool('update_custom_mcp_server_tool', {
+				serverId: SERVER_ID,
+				toolId: TOOL_ID,
+				toolName: 'renamed',
+				node: {
+					name: 'Slack',
+					nodeType: 'n8n-nodes-base.slackTool',
+					nodeTypeVersion: 2,
+					nodeParameters: {},
+				},
+			});
+			expect(mixed.isError).toBe(true);
+			expect(serverTools.updateTool).not.toHaveBeenCalled();
+			expect(serverTools.updateNodeTool).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('remove_custom_mcp_server_tool', () => {
+		it('checks mcpServer:update and removes the tool', async () => {
+			serverTools.removeTool.mockResolvedValue(undefined);
+
+			const result = await callTool('remove_custom_mcp_server_tool', {
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+				toolId: TOOL_ID,
+			});
+
+			expect(result.isError).toBeUndefined();
+			expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, TEAM_PROJECT_ID, [
+				'mcpServer:update',
+			]);
+			expect(serverTools.removeTool).toHaveBeenCalledWith(
+				TEAM_PROJECT_ID,
+				SERVER_ID,
+				TOOL_ID,
+				actor,
+			);
+			expect(result.structuredContent).toEqual({
+				ok: true,
+				removed: true,
+				serverId: SERVER_ID,
+				toolId: TOOL_ID,
+			});
+		});
+	});
+
+	describe('project scope of each tool', () => {
+		const node = {
+			name: 'Slack Post Message',
+			nodeType: 'n8n-nodes-base.slackTool',
+			nodeTypeVersion: 2,
+			nodeParameters: { channel: 'general' },
+		};
+		const server = { projectId: TEAM_PROJECT_ID, serverId: SERVER_ID };
+
+		// Each handler passes its own scope, apart from the REST decorators.
+		const cases: Array<[string, string, Record<string, unknown>, () => unknown]> = [
+			[
+				'list_custom_mcp_servers',
+				'mcpServer:list',
+				{ projectId: TEAM_PROJECT_ID },
+				() => servers.list,
+			],
+			['get_custom_mcp_server', 'mcpServer:read', server, () => servers.get],
+			[
+				'create_custom_mcp_server',
+				'mcpServer:create',
+				{ projectId: TEAM_PROJECT_ID, name: 'Sales tools' },
+				() => servers.create,
+			],
+			[
+				'update_custom_mcp_server',
+				'mcpServer:update',
+				{ ...server, name: 'Renamed' },
+				() => servers.update,
+			],
+			['delete_custom_mcp_server', 'mcpServer:delete', server, () => servers.delete],
+			[
+				'list_custom_mcp_server_tool_candidates',
+				'mcpServer:update',
+				server,
+				() => serverTools.findCandidates,
+			],
+			[
+				'add_custom_mcp_server_workflow_tools',
+				'mcpServer:update',
+				{ ...server, workflowIds: ['wf-1'] },
+				() => serverTools.addWorkflowTools,
+			],
+			[
+				'add_custom_mcp_server_agent_tool',
+				'mcpServer:update',
+				{ ...server, agentId: 'agent-1' },
+				() => serverTools.addAgentTool,
+			],
+			[
+				'add_custom_mcp_server_node_tool',
+				'mcpServer:update',
+				{ ...server, node },
+				() => serverTools.addNodeTool,
+			],
+			[
+				'update_custom_mcp_server_tool',
+				'mcpServer:update',
+				{ ...server, toolId: TOOL_ID, toolName: 'renamed' },
+				() => serverTools.updateTool,
+			],
+			[
+				'remove_custom_mcp_server_tool',
+				'mcpServer:update',
+				{ ...server, toolId: TOOL_ID },
+				() => serverTools.removeTool,
+			],
+		];
+
+		it('covers every registered tool', () => {
+			expect(new Set(cases.map(([name]) => name))).toEqual(CUSTOM_MCP_SERVER_TOOLS);
+		});
+
+		it.each(cases)('%s checks %s', async (name, scope, input) => {
+			await callTool(name, input);
+
+			expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, TEAM_PROJECT_ID, [scope]);
+		});
+
+		it.each(cases)(
+			'%s refuses a user without the scope',
+			async (name, _scope, input, moduleCall) => {
+				projectScopeService.hasScopes.mockResolvedValue(false);
+
+				const result = await callTool(name, input);
+
+				expect(result.isError).toBe(true);
+				expect(result.structuredContent).toMatchObject({ ok: false });
+				expect(moduleCall()).not.toHaveBeenCalled();
+			},
+		);
+	});
+
+	it('refuses calls when the feature flag turns off before execution', async () => {
+		flagGate.assertEnabled.mockRejectedValue(new NotFoundError('Not found'));
+
+		const result = await callTool('list_custom_mcp_servers', {});
+
+		expect(result.isError).toBe(true);
+		expect(result.structuredContent).toMatchObject({
+			ok: false,
+			code: 'custom_mcp_server_tool_error',
+			error: 'Not found',
+		});
+		expect(servers.listForUser).not.toHaveBeenCalled();
+	});
+});

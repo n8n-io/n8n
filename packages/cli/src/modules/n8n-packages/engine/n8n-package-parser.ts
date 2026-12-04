@@ -29,7 +29,7 @@ import * as WorkflowHelpers from '@/workflow-helpers';
 import { deriveParentFolderId, foldersInScope, workflowsInScope } from './package-layout';
 import { toImportBlockedError } from './import-blocked.error';
 import { agentBodyIssues } from '../entities/agent/agent-body-issues';
-import { dropUnconfirmedCredentialData } from '../entities/credential/credential-display-controllers';
+import { dropUnshareableCredentialData } from '../entities/credential/credential-shareable-values';
 import type { PreparedAgent } from '../entities/agent/agent-import.types';
 import type { PreparedFolder } from '../entities/folder/folder-import.types';
 import type { PreparedProject } from '../entities/project/project-import.types';
@@ -143,7 +143,7 @@ export class N8nPackageParser {
 				entry.target.startsWith('preferences/') && entry.target.split('/').length === 2;
 			if (
 				(!project && !topLevel) ||
-				(preference.scope === 'instance' && !topLevel) ||
+				(preference.scope !== 'project' && !topLevel) ||
 				(preference.scope === 'project' && manifest.projects?.length && !project)
 			) {
 				throw new BadRequestError('Preference scope does not match the package layout.');
@@ -558,17 +558,17 @@ export class N8nPackageParser {
 			);
 		}
 
-		return this.dropUnconfirmedPlainValues(credential, path);
+		return this.dropUnshareableValues(credential, path);
 	}
 
-	private dropUnconfirmedPlainValues(
+	private dropUnshareableValues(
 		credential: SerializedCredential,
 		path: string,
 	): SerializedCredential {
-		const result = dropUnconfirmedCredentialData(credential, this.credentialTypes);
-		if (result.dropped.length > 0) {
+		const result = dropUnshareableCredentialData(credential, this.credentialTypes);
+		if (result.omitted.length > 0) {
 			this.logger.warn(
-				`Package credential file at ${path}: dropped values of ${result.dropped.join(', ')}. Only expressions and values that control which fields show can travel in a package.`,
+				`Package credential file at ${path}: dropped values of ${result.omitted.join(', ')}. Only expressions and settings can travel in a package.`,
 			);
 		}
 		return result.credential;

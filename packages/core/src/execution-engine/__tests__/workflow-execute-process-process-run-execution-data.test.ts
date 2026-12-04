@@ -1,3 +1,4 @@
+import { UnexpectedError } from '@n8n/errors';
 import type {
 	IDataObject,
 	IWorkflowExecuteAdditionalData,
@@ -5,14 +6,12 @@ import type {
 	EngineResponse,
 	WorkflowExecuteMode,
 	IExecuteFunctions,
-	IPairedItemData,
 	INode,
 	INodeExecutionData,
 	INodeType,
 	IRunExecutionData,
 } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeOperationError, createRunExecutionData } from 'n8n-workflow';
-import { UnexpectedError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { NodeTypes } from '@test/helpers';
@@ -129,6 +128,81 @@ describe('processRunExecutionData', () => {
 
 		expect(result.status).toBe('success');
 		expect(result.data.resultData.failedBeforeStart).toBeUndefined();
+	});
+
+	describe('alwaysOutputData', () => {
+		const multiOutputNode: INodeType = {
+			...passThroughNode,
+			description: { ...passThroughNode.description, outputs: ['main', 'main'] },
+		};
+
+		const runWorkflowWithNodeOutput = async (nodeType: INodeType) => {
+			const trigger = createNodeData({ name: 'trigger', type: types.passThrough });
+			const node = {
+				...createNodeData({ name: 'node', type: 'multiOutput' }),
+				alwaysOutputData: true,
+			};
+			const nodeTypes = NodeTypes({
+				...nodeTypeArguments,
+				multiOutput: { type: nodeType, sourcePath: '' },
+			});
+			const workflow = new DirectedGraph()
+				.addNodes(trigger, node)
+				.addConnections({ from: trigger, to: node })
+				.toWorkflow({ name: '', active: false, nodeTypes, settings: { executionOrder: 'v1' } });
+
+			const executionData = createRunExecutionData({
+				startData: { startNodes: [{ name: trigger.name, sourceData: null }] },
+				executionData: {
+					nodeExecutionStack: [
+						{ data: { main: [[{ json: { foo: 1 } }]] }, node: trigger, source: null },
+					],
+				},
+			});
+
+			const workflowExecute = new WorkflowExecute(additionalData, executionMode, executionData);
+			const result = await workflowExecute.processRunExecutionData(workflow);
+			return result.data.resultData.runData.node[0].data?.main;
+		};
+
+		test('does not add an empty item to the first output when another output has data', async () => {
+			const nodeType = modifyNode(multiOutputNode)
+				.return([[], [{ json: { routed: true } }]])
+				.done();
+
+			const main = await runWorkflowWithNodeOutput(nodeType);
+
+			expect(main?.[0]).toEqual([]);
+			expect(main?.[1]).toMatchObject([{ json: { routed: true } }]);
+		});
+
+		test('adds an empty item to the first output when every output is empty', async () => {
+			const nodeType = modifyNode(multiOutputNode).return([[], []]).done();
+
+			const main = await runWorkflowWithNodeOutput(nodeType);
+
+			expect(main?.[0]).toMatchObject([{ json: {} }]);
+			expect(main?.[1]).toEqual([]);
+		});
+
+		test('ignores a slot that the node returns but does not declare', async () => {
+			// Like the Filter node, which returns its discarded items in a second slot.
+			const nodeType = modifyNode(passThroughNode)
+				.return([[], [{ json: { discarded: true } }]])
+				.done();
+
+			const main = await runWorkflowWithNodeOutput(nodeType);
+
+			expect(main?.[0]).toMatchObject([{ json: {} }]);
+		});
+
+		test('adds an empty item when a single-output node returns no data', async () => {
+			const nodeType = modifyNode(passThroughNode).return([[]]).done();
+
+			const main = await runWorkflowWithNodeOutput(nodeType);
+
+			expect(main?.[0]).toMatchObject([{ json: {} }]);
+		});
 	});
 
 	test('calls the right hooks in the right order', async () => {
@@ -1031,94 +1105,102 @@ describe('processRunExecutionData', () => {
 			});
 		});
 
-		test('executes requested tools in the order the actions were requested', async () => {
-			// ARRANGE
-			const executionOrder: string[] = [];
-			let response: EngineResponse | undefined;
+		test.each(['v0', 'v1', undefined] as const)(
+			'executes requested tools in request order before the requesting node resumes (executionOrder %s)',
+			async (workflowExecutionOrder) => {
+				// ARRANGE
+				const executionOrder: string[] = [];
+				let response: EngineResponse | undefined;
 
-			const recordingTool = (name: string): INodeType => ({
-				...passThroughNode,
-				async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
-					executionOrder.push(name);
-					return [this.getInputData()];
-				},
-			});
+				const recordingTool = (name: string): INodeType => ({
+					...passThroughNode,
+					async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+						executionOrder.push(name);
+						return [this.getInputData()];
+					},
+				});
 
-			const toolNames = ['tool1', 'tool2', 'tool3'];
-			const toolNodes = toolNames.map((name) => createNodeData({ name, type: `${name}Type` }));
+				const toolNames = ['tool1', 'tool2', 'tool3'];
+				const toolNodes = toolNames.map((name) => createNodeData({ name, type: `${name}Type` }));
 
-			const nodeTypeWithRequests = modifyNode(passThroughNode)
-				.return({
-					actions: toolNames.map((nodeName, index) => ({
-						actionType: 'ExecutionNodeAction',
-						nodeName,
-						input: { query: nodeName },
-						type: 'ai_tool',
-						id: `action_${index}`,
-						metadata: { itemIndex: 0 },
-					})),
-					metadata: {},
-				})
-				.return((r) => {
-					response = r;
-					return [[{ json: { done: true } }]];
-				})
-				.done();
+				const nodeTypeWithRequests = modifyNode(passThroughNode)
+					.return({
+						actions: toolNames.map((nodeName, index) => ({
+							actionType: 'ExecutionNodeAction',
+							nodeName,
+							input: { query: nodeName },
+							type: 'ai_tool',
+							id: `action_${index}`,
+							metadata: { itemIndex: 0 },
+						})),
+						metadata: {},
+					})
+					.return((r) => {
+						executionOrder.push('nodeWithRequests');
+						// The engine keeps filling in the run data after this call, so copy what the node saw
+						response = structuredClone(r);
+						return [[{ json: { done: true } }]];
+					})
+					.done();
 
-			const nodeWithRequests = createNodeData({
-				name: 'nodeWithRequests',
-				type: 'nodeWithRequests',
-			});
+				const nodeWithRequests = createNodeData({
+					name: 'nodeWithRequests',
+					type: 'nodeWithRequests',
+				});
 
-			const nodeTypes = NodeTypes({
-				...nodeTypeArguments,
-				nodeWithRequests: { type: nodeTypeWithRequests, sourcePath: '' },
-				...Object.fromEntries(
-					toolNames.map((name) => [`${name}Type`, { type: recordingTool(name), sourcePath: '' }]),
-				),
-			});
+				const nodeTypes = NodeTypes({
+					...nodeTypeArguments,
+					nodeWithRequests: { type: nodeTypeWithRequests, sourcePath: '' },
+					...Object.fromEntries(
+						toolNames.map((name) => [`${name}Type`, { type: recordingTool(name), sourcePath: '' }]),
+					),
+				});
 
-			const graph = new DirectedGraph().addNodes(nodeWithRequests, ...toolNodes);
-			for (const toolNode of toolNodes) {
-				graph.addConnections({ from: toolNode, to: nodeWithRequests, type: 'ai_tool' });
-			}
-			const workflow = graph.toWorkflow({
-				name: '',
-				active: false,
-				nodeTypes,
-				settings: { executionOrder: 'v1' },
-			});
+				const graph = new DirectedGraph().addNodes(nodeWithRequests, ...toolNodes);
+				for (const toolNode of toolNodes) {
+					graph.addConnections({ from: toolNode, to: nodeWithRequests, type: 'ai_tool' });
+				}
+				const workflow = graph.toWorkflow({
+					name: '',
+					active: false,
+					nodeTypes,
+					settings: { executionOrder: workflowExecutionOrder },
+				});
 
-			const executionData = createRunExecutionData({
-				startData: { startNodes: [{ name: nodeWithRequests.name, sourceData: null }] },
-				executionData: {
-					nodeExecutionStack: [
-						{
-							data: { main: [[{ json: { prompt: 'test prompt' } }]] },
-							node: nodeWithRequests,
-							source: { main: [{ previousNode: 'Start' }] },
-						},
-					],
-				},
-			});
+				const executionData = createRunExecutionData({
+					startData: { startNodes: [{ name: nodeWithRequests.name, sourceData: null }] },
+					executionData: {
+						nodeExecutionStack: [
+							{
+								data: { main: [[{ json: { prompt: 'test prompt' } }]] },
+								node: nodeWithRequests,
+								source: { main: [{ previousNode: 'Start' }] },
+							},
+						],
+					},
+				});
 
-			const workflowExecute = new WorkflowExecute(additionalData, executionMode, executionData);
+				const workflowExecute = new WorkflowExecute(additionalData, executionMode, executionData);
 
-			// ACT
-			const result = await workflowExecute.processRunExecutionData(workflow);
+				// ACT
+				const result = await workflowExecute.processRunExecutionData(workflow);
 
-			// ASSERT
-			// Tools run in request order, not reversed by the LIFO execution stack
-			expect(executionOrder).toEqual(toolNames);
+				// ASSERT
+				// Tools run in request order, and the requesting node resumes only after all of them
+				expect(executionOrder).toEqual([...toolNames, 'nodeWithRequests']);
 
-			// The responses handed back to the requesting node stay aligned with that order
-			expect((response?.actionResponses ?? []).map((r) => r.action.nodeName)).toEqual(toolNames);
+				// The responses handed back to the requesting node stay aligned with that order
+				expect((response?.actionResponses ?? []).map((r) => r.action.nodeName)).toEqual(toolNames);
 
-			// ...and so does what the logs panel sorts on
-			const runData = result.data.resultData.runData;
-			const executionIndexes = toolNames.map((name) => runData[name][0].executionIndex);
-			expect(executionIndexes).toEqual([...executionIndexes].sort((a, b) => a - b));
-		});
+				// ...and so does what the logs panel sorts on
+				const runData = result.data.resultData.runData;
+				const executionIndexes = toolNames.map((name) => runData[name][0].executionIndex);
+				expect(executionIndexes).toEqual([...executionIndexes].sort((a, b) => a - b));
+
+				// Each response carries the output of a tool that ran, not its placeholder run
+				expect(response?.actionResponses.every((r) => r.data.data !== undefined)).toBe(true);
+			},
+		);
 
 		test('skips waiting tools processing when parent node cannot be found', async () => {
 			// ARRANGE
@@ -1475,14 +1557,8 @@ describe('processRunExecutionData', () => {
 				.return(function (this: IExecuteFunctions, response?: EngineResponse) {
 					try {
 						const proxy = this.getWorkflowDataProxy(0);
-						const connectionInputData =
-							(this as IExecuteFunctions & { connectionInputData: INodeExecutionData[] })
-								.connectionInputData || [];
-						const firstItem = connectionInputData[0];
-						const pairedItem = (firstItem?.pairedItem as IPairedItemData) ?? { item: 0 };
-						const sourceData = this.getExecuteData().source?.main?.[0] ?? null;
 
-						const dataNodeItem = proxy.$getPairedItem('DataNode', sourceData, pairedItem);
+						const dataNodeItem = proxy.$('DataNode').item as INodeExecutionData;
 						const fieldValue = dataNodeItem?.json?.field;
 						const nestedValue = (dataNodeItem?.json?.nested as IDataObject)?.value;
 
@@ -1619,14 +1695,8 @@ describe('processRunExecutionData', () => {
 				.return(function (this: IExecuteFunctions) {
 					try {
 						const proxy = this.getWorkflowDataProxy(0);
-						const connectionInputData =
-							(this as IExecuteFunctions & { connectionInputData: INodeExecutionData[] })
-								.connectionInputData ?? [];
-						const firstItem = connectionInputData[0];
-						const pairedItem = (firstItem?.pairedItem as IPairedItemData) ?? { item: 0 };
-						const sourceData = this.getExecuteData().source?.main?.[0] ?? null;
 
-						const dataNodeItem = proxy.$getPairedItem('DataNode', sourceData, pairedItem);
+						const dataNodeItem = proxy.$('DataNode').item as INodeExecutionData;
 						const email = dataNodeItem?.json?.email;
 
 						return [

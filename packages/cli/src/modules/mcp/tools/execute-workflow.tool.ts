@@ -1,4 +1,4 @@
-import type { WorkflowsConfig } from '@n8n/config';
+import { GlobalConfig, type WorkflowsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -9,12 +9,14 @@ import {
 	WEBHOOK_NODE_TYPE,
 	type INode,
 	type IPinData,
+	type IWorkflowSettings,
 	type IWorkflowExecutionDataProcess,
 	type WorkflowExecuteMode,
 	jsonStringify,
 	SCHEDULE_TRIGGER_NODE_TYPE,
 	createRunExecutionData,
 } from 'n8n-workflow';
+import { randomUUID } from 'node:crypto';
 import z from 'zod';
 
 import {
@@ -39,6 +41,7 @@ import { getMcpWorkflow, type FoundWorkflow } from './workflow-validation.utils'
 
 import type { McpService } from '@/modules/mcp/mcp.service';
 import type { WorkflowRunner } from '@/workflow-runner';
+import { buildCallableTriggerPinData } from '@/workflows/callable/callable-workflow-triggers';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import {
 	type TelemetryProxy,
@@ -319,7 +322,7 @@ const buildRunData = async (
 	// This will enable us to run the workflow from the trigger node with the provided inputs without waiting for an actual trigger event
 	runData.startNodes = [{ name: triggerNode.name, sourceData: null }];
 
-	const triggerPinData = await getPinDataForTrigger(triggerNode, inputs);
+	const triggerPinData = await getPinDataForTrigger(triggerNode, inputs, settings);
 	const workflowPinData = isManualExecution ? (workflow.pinData ?? {}) : {};
 	runData.pinData = { ...workflowPinData, ...triggerPinData };
 
@@ -491,6 +494,7 @@ const getExecutionModeForTrigger = (node: INode): WorkflowExecuteMode => {
 const getPinDataForTrigger = async (
 	node: INode,
 	inputs: ExecuteWorkflowInput['inputs'],
+	settings: IWorkflowSettings | undefined,
 ): Promise<IPinData> => {
 	switch (node.type) {
 		case MANUAL_TRIGGER_NODE_TYPE:
@@ -517,7 +521,7 @@ const getPinDataForTrigger = async (
 				[node.name]: [
 					{
 						json: {
-							sessionId: `mcp-session-${Date.now()}`,
+							sessionId: `mcp-session-${randomUUID()}`,
 							action: 'sendMessage',
 							chatInput,
 						},
@@ -539,30 +543,14 @@ const getPinDataForTrigger = async (
 				],
 			};
 		}
-		case SCHEDULE_TRIGGER_NODE_TYPE: {
-			const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-			const moment = (await import('moment-timezone')).default;
-			const momentTz = moment.tz(timezone);
-			return {
-				[node.name]: [
-					{
-						json: {
-							timestamp: momentTz.toISOString(true),
-							'Readable date': momentTz.format('MMMM Do YYYY, h:mm:ss a'),
-							'Readable time': momentTz.format('h:mm:ss a'),
-							'Day of week': momentTz.format('dddd'),
-							Year: momentTz.format('YYYY'),
-							Month: momentTz.format('MMMM'),
-							'Day of month': momentTz.format('DD'),
-							Hour: momentTz.format('HH'),
-							Minute: momentTz.format('mm'),
-							Second: momentTz.format('ss'),
-							Timezone: `${timezone} (UTC${momentTz.format('Z')})`,
-						},
-					},
-				],
-			};
-		}
+		case SCHEDULE_TRIGGER_NODE_TYPE:
+			// Same items as a custom MCP server tool: the workflow timezone, then the instance one.
+			return await buildCallableTriggerPinData(
+				{ node, triggerType: 'scheduleTrigger' },
+				{},
+				{ settings },
+				Container.get(GlobalConfig).generic.timezone,
+			);
 		default:
 			return { [node.name]: [{ json: {} }] };
 	}

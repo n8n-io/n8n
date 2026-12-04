@@ -186,6 +186,7 @@ export function useCredentialOAuth() {
 
 	async function getOAuthAuthorizationUrl(
 		credential: ICredentialsResponse,
+		signal?: AbortSignal,
 	): Promise<Result<string, 'api-error' | 'no-url'>> {
 		const parentTypes = getParentTypes(credential.type);
 
@@ -197,10 +198,12 @@ export function useCredentialOAuth() {
 				return createResultOk(await credentialsStore.oAuth1Authorize(credential));
 			}
 		} catch (error) {
-			toast.showError(
-				error,
-				i18n.baseText('credentialEdit.credentialEdit.showError.generateAuthorizationUrl.title'),
-			);
+			if (!signal?.aborted) {
+				toast.showError(
+					error,
+					i18n.baseText('credentialEdit.credentialEdit.showError.generateAuthorizationUrl.title'),
+				);
+			}
 			return createResultError('api-error');
 		}
 
@@ -250,6 +253,11 @@ export function useCredentialOAuth() {
 		signal?: AbortSignal,
 		options: OAuthAuthorizationOptions = {},
 	): Promise<boolean> {
+		if (signal?.aborted) {
+			options.popup?.window.close();
+			return false;
+		}
+
 		const popupWindow = options.popup?.window ?? openOAuthPopup(signal);
 		if (!popupWindow) {
 			showPopupBlockedError();
@@ -266,7 +274,17 @@ export function useCredentialOAuth() {
 
 		let outcome: OAuthFlowOutcome;
 		while (true) {
-			const urlResult = await getOAuthAuthorizationUrl(credential);
+			if (signal?.aborted) {
+				popup.window.close();
+				return false;
+			}
+
+			const urlResult = await getOAuthAuthorizationUrl(credential, signal);
+			if (signal?.aborted) {
+				popup.window.close();
+				return false;
+			}
+
 			if (!urlResult.ok) {
 				popup.window.close();
 				if (urlResult.error === 'no-url') showOAuthUrlError();

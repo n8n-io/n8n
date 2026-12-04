@@ -2,7 +2,7 @@ import type { ModuleRegistry } from '@n8n/backend-common';
 import {
 	getNodeGatingModule,
 	isHumanReviewNodeType,
-	HUMAN_REVIEW_MODULE,
+	AGENT_APPROVAL_MODULE,
 	MODULE_GATED_NODE_TYPES,
 	type NodeGatingModule,
 } from '@n8n/constants';
@@ -16,7 +16,7 @@ function isModuleEnabled(
 		return false;
 	if (!isHumanReviewNodeType(nodeType)) return true;
 	const modules = moduleRegistry.settings.get('agents')?.modules;
-	return Array.isArray(modules) && modules.includes(HUMAN_REVIEW_MODULE);
+	return Array.isArray(modules) && modules.includes(AGENT_APPROVAL_MODULE);
 }
 
 // An admin can turn agents off in Settings > Agents. The module then reports `enabled: false`.
@@ -43,7 +43,7 @@ export function getModuleDisabledNotice(
 		isHumanReviewNodeType(nodeType) &&
 		moduleRegistry.isActive('agents') &&
 		!isTurnedOffInSettings(moduleRegistry, 'agents')
-			? 'Enable human-review in N8N_AGENTS_MODULES to use this node.'
+			? `Set N8N_AGENTS_MODULES=${AGENT_APPROVAL_MODULE} to use this node.`
 			: moduleRegistry.isActive(moduleName)
 				? `An admin turned "${moduleName}" off in the instance settings.`
 				: `The "${moduleName}" module is disabled on this instance.`;
