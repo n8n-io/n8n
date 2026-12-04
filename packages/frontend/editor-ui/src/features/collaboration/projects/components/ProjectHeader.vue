@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue';
+import { computed, defineAsyncComponent, inject, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useElementSize, useResizeObserver } from '@vueuse/core';
 import type { TabOptions, UserAction } from '@n8n/design-system';
@@ -9,6 +9,8 @@ import { ProjectTypes } from '../projects.types';
 import { useProjectsStore } from '../projects.store';
 import { canConfigureSelfHealing, selfHealingLocation } from '../projects.utils';
 import ProjectTabs from './ProjectTabs.vue';
+import { useAppNavigation } from '@/app/components/appNavigation/useAppNavigation';
+import { ResourceListToolbarTargetKey } from '@/app/components/layouts/resourceListToolbar';
 import ProjectIcon from './ProjectIcon.vue';
 import { getResourcePermissions } from '@n8n/permissions';
 import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
@@ -30,7 +32,14 @@ import { useAgentPermissions } from '@/features/agents/composables/useAgentPermi
 import ReadyToRunButton from '@/features/workflows/readyToRun/components/ReadyToRunButton.vue';
 import { loadPromotionPreviewBadges } from '@n8n/frontend-module-promotions';
 
-import { N8nButton, N8nHeading, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nHeading,
+	N8nIcon,
+	N8nIconButton,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
 import { VARIABLE_MODAL_KEY } from '@/features/settings/environments.ee/environments.constants';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useCreateAgent } from '@/features/agents/composables/useCreateAgent';
@@ -43,6 +52,12 @@ import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMc
 
 // Lazy, so the badges and their preview code stay out of the boot chunk.
 const PromotionPreviewBadges = defineAsyncComponent(loadPromotionPreviewBadges);
+
+// A list page puts its search, sort and filters at the end of the tab row
+const setListToolbarTarget = inject(ResourceListToolbarTargetKey, undefined);
+const onListToolbarTargetRef = (element: unknown) => {
+	setListToolbarTarget?.(element instanceof HTMLElement ? element : null);
+};
 
 const route = useRoute();
 const router = useRouter();
@@ -159,6 +174,34 @@ const pageType = computed(() => {
 	}
 });
 
+// The navigation panel lists the pages of Overview and of each project, so only the shared
+// pages, which the panel does not list, keep the tabs.
+const showTabs = computed(() => pageType.value === 'shared');
+
+// While the navigation panel is collapsed, the title shows the path to the page, such as
+// "Monetization > Credentials", so the user still sees which page is open.
+const navigation = useAppNavigation();
+const currentPage = computed(() =>
+	navigation
+		.sectionsFor(navigation.activeItemId.value)
+		.flatMap((section) => section.links)
+		.find((link) => link.active),
+);
+const pathRoot = computed(() => navigation.railItemById(navigation.activeItemId.value));
+const showPagePath = computed(
+	() =>
+		(uiStore.sidebarMenuCollapsed ?? false) &&
+		!showTabs.value &&
+		currentPage.value !== undefined &&
+		pathRoot.value !== undefined,
+);
+// While the panel is open, its header names the project, so the title names the page.
+const pageTitle = computed(() =>
+	!(uiStore.sidebarMenuCollapsed ?? false) && !showTabs.value
+		? currentPage.value?.label
+		: undefined,
+);
+
 const personalSelfHealingTab = computed((): TabOptions<string> | null => {
 	const project = projectsStore.currentProject;
 	if (
@@ -205,7 +248,7 @@ type ActionTypes = (typeof ACTION_TYPES)[keyof typeof ACTION_TYPES];
 
 const createWorkflowButton = computed(() => ({
 	value: ACTION_TYPES.WORKFLOW,
-	label: i18n.baseText('projects.header.create.workflow'),
+	label: i18n.baseText('projects.menu.create.workflow'),
 	icon: sourceControlStore.preferences.branchReadOnly ? ('lock' as IconName) : undefined,
 	size: 'mini' as const,
 	disabled:
@@ -215,7 +258,7 @@ const createWorkflowButton = computed(() => ({
 
 const createCredentialButton = computed(() => ({
 	value: ACTION_TYPES.CREDENTIAL,
-	label: i18n.baseText('projects.header.create.credential'),
+	label: i18n.baseText('projects.menu.create.credential'),
 	icon: sourceControlStore.preferences.branchReadOnly ? ('lock' as IconName) : undefined,
 	size: 'mini' as const,
 	disabled:
@@ -225,7 +268,7 @@ const createCredentialButton = computed(() => ({
 
 const createDataTableButton = computed(() => ({
 	value: ACTION_TYPES.DATA_TABLE,
-	label: i18n.baseText('dataTable.add.button.label'),
+	label: i18n.baseText('projects.menu.create.dataTable'),
 	icon: sourceControlStore.preferences.branchReadOnly ? ('lock' as IconName) : undefined,
 	size: 'mini' as const,
 	disabled:
@@ -235,7 +278,7 @@ const createDataTableButton = computed(() => ({
 
 const createVariableButton = computed(() => ({
 	value: ACTION_TYPES.VARIABLE,
-	label: i18n.baseText('variables.add.button.label'),
+	label: i18n.baseText('projects.menu.create.variable'),
 	icon: sourceControlStore.preferences.branchReadOnly ? ('lock' as IconName) : undefined,
 	size: 'mini' as const,
 	disabled:
@@ -246,7 +289,7 @@ const createVariableButton = computed(() => ({
 
 const createAgentButton = computed(() => ({
 	value: ACTION_TYPES.AGENT,
-	label: i18n.baseText('projects.header.create.agent'),
+	label: i18n.baseText('projects.menu.create.agent'),
 	size: 'mini' as const,
 	disabled: props.disableAgentCreation || !canCreateAgent.value,
 }));
@@ -326,7 +369,7 @@ const menu = computed(() => {
 	if (selectedMainButtonType.value !== ACTION_TYPES.WORKFLOW) {
 		items.push({
 			value: ACTION_TYPES.WORKFLOW,
-			label: i18n.baseText('projects.header.create.workflow'),
+			label: i18n.baseText('projects.menu.create.workflow'),
 			disabled:
 				sourceControlStore.preferences.branchReadOnly ||
 				!getResourcePermissions(homeProject.value?.scopes).workflow.create,
@@ -337,7 +380,7 @@ const menu = computed(() => {
 	if (selectedMainButtonType.value !== ACTION_TYPES.CREDENTIAL) {
 		items.push({
 			value: ACTION_TYPES.CREDENTIAL,
-			label: i18n.baseText('projects.header.create.credential'),
+			label: i18n.baseText('projects.menu.create.credential'),
 			disabled:
 				sourceControlStore.preferences.branchReadOnly ||
 				!getResourcePermissions(homeProject.value?.scopes).credential.create,
@@ -350,7 +393,7 @@ const menu = computed(() => {
 	) {
 		items.push({
 			value: ACTION_TYPES.VARIABLE,
-			label: i18n.baseText('variables.add.button.label'),
+			label: i18n.baseText('projects.menu.create.variable'),
 			disabled:
 				sourceControlStore.preferences.branchReadOnly ||
 				!getResourcePermissions(homeProject.value?.scopes).projectVariable.create,
@@ -360,7 +403,7 @@ const menu = computed(() => {
 	if (showFolders.value && !props.hideFolderCreation) {
 		items.push({
 			value: ACTION_TYPES.FOLDER,
-			label: i18n.baseText('projects.header.create.folder'),
+			label: i18n.baseText('projects.menu.create.folder'),
 			disabled:
 				sourceControlStore.preferences.branchReadOnly ||
 				!getResourcePermissions(homeProject.value?.scopes).folder.create,
@@ -374,7 +417,7 @@ const menu = computed(() => {
 		// TODO: this should probably be moved to the module descriptor as a setting
 		items.push({
 			value: ACTION_TYPES.DATA_TABLE,
-			label: i18n.baseText('dataTable.add.button.label'),
+			label: i18n.baseText('projects.menu.create.dataTable'),
 			disabled:
 				sourceControlStore.preferences.branchReadOnly ||
 				!getResourcePermissions(homeProject.value?.scopes)?.dataTable?.create,
@@ -384,7 +427,7 @@ const menu = computed(() => {
 	if (settingsStore.isAgentsEnabled && selectedMainButtonType.value !== ACTION_TYPES.AGENT) {
 		items.push({
 			value: ACTION_TYPES.AGENT,
-			label: i18n.baseText('projects.header.create.agent'),
+			label: i18n.baseText('projects.menu.create.agent'),
 			disabled: createAgentButton.value.disabled,
 		});
 	}
@@ -402,7 +445,10 @@ const menu = computed(() => {
 
 const showProjectIcon = computed(() => {
 	return (
-		!projectPages.isOverviewSubPage && !projectPages.isSharedSubPage && !isPersonalProject.value
+		!pageTitle.value &&
+		!projectPages.isOverviewSubPage &&
+		!projectPages.isSharedSubPage &&
+		!isPersonalProject.value
 	);
 });
 
@@ -492,26 +538,6 @@ const actions: Record<ActionTypes, (projectId: string, source: CreateSource) => 
 	},
 } as const;
 
-const sectionDescription = computed(() => {
-	if (projectPages.isSharedSubPage) {
-		return i18n.baseText('projects.header.shared.subtitle');
-	} else if (projectPages.isOverviewSubPage) {
-		return i18n.baseText(
-			settingsStore.isDataTableFeatureEnabled
-				? 'projects.header.overview.subtitleWithDataTables'
-				: 'projects.header.overview.subtitle',
-		);
-	} else if (isPersonalProject.value) {
-		return i18n.baseText(
-			settingsStore.isDataTableFeatureEnabled
-				? 'projects.header.personal.subtitleWithDataTables'
-				: 'projects.header.personal.subtitle',
-		);
-	}
-
-	return null;
-});
-
 const projectDescription = computed(() => {
 	if (projectPages.isProjectsSubPage) {
 		return projectsStore.currentProject?.description;
@@ -569,8 +595,44 @@ const onSelect = (action: string, source: CreateSource) => {
 				<ProjectIcon v-if="showProjectIcon" :icon="headerIcon" :border-less="true" size="medium" />
 				<div ref="projectInfoRef" :class="$style.projectInfo">
 					<div :class="$style.titleRow">
+						<nav
+							v-if="showPagePath && projectName && pathRoot && currentPage"
+							:class="$style.pagePath"
+							:aria-label="i18n.baseText('projects.header.pagePath')"
+							data-test-id="project-page-path"
+						>
+							<RouterLink
+								:to="pathRoot.to"
+								:class="$style.pagePathRoot"
+								:title="projectName"
+								data-test-id="project-name"
+							>
+								{{ projectName }}
+							</RouterLink>
+							<N8nIcon icon="chevron-right-12" :size="12" :class="$style.pagePathSeparator" />
+							<N8nHeading
+								:class="$style.projectName"
+								:title="currentPage.label"
+								bold
+								tag="h2"
+								size="xlarge"
+								aria-current="page"
+								data-test-id="project-page-name"
+								>{{ currentPage.label }}</N8nHeading
+							>
+						</nav>
 						<N8nHeading
-							v-if="projectName"
+							v-else-if="pageTitle"
+							:class="$style.projectName"
+							:title="pageTitle"
+							bold
+							tag="h2"
+							size="xlarge"
+							data-test-id="project-page-name"
+							>{{ pageTitle }}</N8nHeading
+						>
+						<N8nHeading
+							v-else-if="projectName"
 							:class="$style.projectName"
 							:title="projectName"
 							bold
@@ -579,8 +641,9 @@ const onSelect = (action: string, source: CreateSource) => {
 							data-test-id="project-name"
 							>{{ projectName }}</N8nHeading
 						>
+						<!-- The star belongs to the project, so it shows only next to the project name. -->
 						<N8nIconButton
-							v-if="isTeamProject"
+							v-if="isTeamProject && !pageTitle"
 							:class="[$style.favoriteBtn, isProjectFavorited && $style.favoriteBtnActive]"
 							:icon="favoriteIcon"
 							:aria-label="i18n.baseText(isProjectFavorited ? 'favorites.remove' : 'favorites.add')"
@@ -591,23 +654,18 @@ const onSelect = (action: string, source: CreateSource) => {
 						/>
 						<PromotionPreviewBadges :class="$style.promotionBadges" />
 					</div>
-					<N8nText v-if="sectionDescription" color="text-light" data-test-id="project-subtitle">
-						{{ sectionDescription }}
-					</N8nText>
-					<template v-else-if="projectDescription">
-						<div :class="$style.projectDescriptionWrapper">
-							<N8nText
-								:class="$style.descriptionText"
-								color="text-light"
-								data-test-id="project-subtitle"
-							>
-								{{ projectDescriptionTruncated || projectDescription }}
-							</N8nText>
-							<div v-if="projectDescriptionTruncated" :class="$style.tooltip">
-								<N8nText color="text-light">{{ projectDescription }}</N8nText>
-							</div>
+					<div v-if="projectDescription && !pageTitle" :class="$style.projectDescriptionWrapper">
+						<N8nText
+							:class="$style.descriptionText"
+							color="text-light"
+							data-test-id="project-subtitle"
+						>
+							{{ projectDescriptionTruncated || projectDescription }}
+						</N8nText>
+						<div v-if="projectDescriptionTruncated" :class="$style.tooltip">
+							<N8nText color="text-light">{{ projectDescription }}</N8nText>
 						</div>
-					</template>
+					</div>
 				</div>
 			</div>
 			<div v-if="route.name !== VIEWS.PROJECT_SETTINGS" :class="[$style.headerActions]">
@@ -616,6 +674,13 @@ const onSelect = (action: string, source: CreateSource) => {
 					:content="i18n.baseText('readOnlyEnv.cantAdd.any')"
 				>
 					<div style="display: flex; gap: var(--spacing--xs); align-items: center">
+						<!-- Without tabs, the list search, sort and filter sit before the main button. -->
+						<div
+							v-if="setListToolbarTarget && !showTabs"
+							:ref="onListToolbarTargetRef"
+							:class="[$style.listToolbar, $style.listToolbarInHeader]"
+							data-test-id="project-header-list-toolbar"
+						/>
 						<ReadyToRunButton :has-active-callouts="props.hasActiveCallouts" />
 						<ProjectCreateResource
 							data-test-id="add-resource-buttons"
@@ -637,12 +702,19 @@ const onSelect = (action: string, source: CreateSource) => {
 			</div>
 		</div>
 		<slot></slot>
-		<div :class="$style.actions">
+		<div v-if="showTabs" :class="$style.actions">
 			<ProjectTabs
+				:class="$style.tabs"
 				:page-type="pageType"
 				:show-executions="!projectPages.isSharedSubPage"
 				:show-settings="showSettings"
 				:additional-tabs="customProjectTabs"
+			/>
+			<div
+				v-if="setListToolbarTarget"
+				:ref="onListToolbarTargetRef"
+				:class="$style.listToolbar"
+				data-test-id="project-header-list-toolbar"
 			/>
 		</div>
 	</div>
@@ -656,7 +728,7 @@ const onSelect = (action: string, source: CreateSource) => {
 	align-items: flex-start;
 	justify-content: space-between;
 	gap: var(--spacing--sm);
-	min-height: var(--spacing--3xl);
+	min-height: var(--spacing--2xl);
 }
 
 .projectDetails {
@@ -686,7 +758,50 @@ const onSelect = (action: string, source: CreateSource) => {
 }
 
 .actions {
-	padding: var(--spacing--xs) 0 var(--spacing--xs);
+	display: flex;
+	align-items: flex-end;
+	gap: var(--spacing--sm);
+	// Reserve the list toolbar height, so the row keeps its size on tabs without
+	// the toolbar and while a list page remounts on a tab change
+	min-height: calc(var(--height--md) + var(--spacing--3xs));
+	margin: var(--spacing--2xs) 0 var(--spacing--xs);
+	// A hairline under the whole tab row; the active tab underline paints over it.
+	box-shadow: inset 0 calc(-1 * var(--border-width, 1px)) 0 var(--border-color);
+
+	:global(.n8n-tabs) {
+		--tabs--tab--padding-bottom: var(--spacing--xs);
+	}
+
+	// Bottom-align the tabs so every underline lands on the hairline.
+	:global(.n8n-tabs [role='tablist']) {
+		align-items: flex-end;
+	}
+
+	// The badge is taller than a label. Trim it to the label height so its tab label stays in line.
+	:global(.n8n-tabs [role='tablist'] .n8n-badge) {
+		margin-block: calc(var(--spacing--3xs) / -2);
+	}
+}
+
+// The tab row pads the toolbar to sit above its hairline; next to the main button it needs none.
+.listToolbar.listToolbarInHeader {
+	padding-bottom: 0;
+}
+
+.tabs {
+	flex: 1;
+	min-width: 0;
+}
+
+// Center the controls on the tab labels, above the hairline
+.listToolbar {
+	display: flex;
+	align-items: center;
+	padding-bottom: var(--spacing--3xs);
+
+	&:empty {
+		display: none;
+	}
 }
 
 .projectDescriptionWrapper {
@@ -726,6 +841,37 @@ const onSelect = (action: string, source: CreateSource) => {
 	&.favoriteBtnActive {
 		color: var(--color--yellow-500);
 	}
+}
+
+.pagePath {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	min-width: 0;
+}
+
+// The project is the way back; the page name carries the weight.
+.pagePathRoot {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text-color--subtle);
+	font-size: var(--font-size--xl);
+	font-weight: var(--font-weight--medium);
+	line-height: var(--line-height--sm);
+	text-decoration: none;
+	// The project name gives way first, so the page name stays readable.
+	flex-shrink: 1;
+
+	&:hover {
+		color: var(--text-color);
+	}
+}
+
+.pagePathSeparator {
+	flex-shrink: 0;
+	color: var(--text-color--subtler);
 }
 
 .titleRow {

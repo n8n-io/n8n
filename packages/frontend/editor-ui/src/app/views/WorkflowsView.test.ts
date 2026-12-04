@@ -29,6 +29,15 @@ import { useAgentListStore } from '@/features/agents/agentList.store';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
+// The project header asks the navigation for the page name in its title path.
+vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
+	useAppNavigation: () => ({
+		activeItemId: { value: undefined },
+		sectionsFor: () => [],
+		railItemById: () => undefined,
+	}),
+}));
+
 vi.mock('@/features/collaboration/projects/projects.api');
 vi.mock('@n8n/rest-api-client/api/users');
 vi.mock('@/features/integrations/sourceControl.ee/sourceControl.api');
@@ -166,6 +175,19 @@ describe('WorkflowsView', () => {
 			expect(getByTestId('show-archived-link')).toBeVisible();
 			const emptyState = getByTestId('empty-resources-list');
 			expect(within(emptyState).getByText('Create your first automation')).toBeVisible();
+		});
+
+		it('without the archived hint while the list is still loading', async () => {
+			foldersStore.totalWorkflowCount = 3;
+			foldersStore.fetchTotalWorkflowsAndFoldersCount.mockResolvedValue(3);
+			// The stored count is known, but the rows are still on their way.
+			workflowsListStore.fetchWorkflowsPage.mockReturnValue(new Promise(() => {}));
+
+			const { queryByTestId } = renderComponent({ pinia });
+			await waitAllPromises();
+
+			expect(queryByTestId('show-archived-link')).not.toBeInTheDocument();
+			expect(queryByTestId('empty-resources-list')).not.toBeInTheDocument();
 		});
 
 		describe('when onboardingExperiment -> False', () => {
@@ -715,7 +737,7 @@ describe('Folders', () => {
 		expect(getByTestId('folder-card-name')).toHaveTextContent(TEST_FOLDER_RESOURCE.name);
 	});
 
-	it('should show folder actions menu when not in the overview or sharing pages', async () => {
+	it('should not show the folder path at the project root', async () => {
 		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
 		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
 		const projectsStore = mockedStore(useProjectsStore);
@@ -727,12 +749,12 @@ describe('Folders', () => {
 		} as Project;
 
 		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([TEST_WORKFLOW_RESOURCE]);
-		const { getByTestId } = renderComponent({
+		const { queryByTestId } = renderComponent({
 			pinia,
 		});
 		await waitAllPromises();
 
-		expect(getByTestId('folder-breadcrumbs-actions')).toBeInTheDocument();
+		expect(queryByTestId('main-breadcrumbs')).not.toBeInTheDocument();
 	});
 
 	it('should keep the folder name in edit mode after the breadcrumb rename action', async () => {

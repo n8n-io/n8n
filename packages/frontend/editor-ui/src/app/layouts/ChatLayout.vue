@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import BaseLayout from './BaseLayout.vue';
+import LayoutRouterView from '@/app/components/app/LayoutRouterView.vue';
 import ChatHubSidebar from '@/features/ai/chatHub/components/ChatHubSidebar.vue';
 </script>
 
@@ -8,6 +9,6 @@ import ChatHubSidebar from '@/features/ai/chatHub/components/ChatHubSidebar.vue'
 		<template #sidebar>
 			<ChatHubSidebar />
 		</template>
-		<RouterView />
+		<LayoutRouterView />
 	</BaseLayout>
 </template>

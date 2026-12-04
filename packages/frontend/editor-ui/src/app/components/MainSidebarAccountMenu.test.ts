@@ -17,6 +17,8 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useVersionsStore } from '@n8n/stores/versions.store';
+import { useRBACStore } from '@n8n/stores/rbac.store';
+import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
 
 const routerPushMock = vi.hoisted(() => vi.fn());
 const trackMock = vi.hoisted(() => vi.fn());
@@ -270,11 +272,11 @@ describe('MainSidebarAccountMenu', () => {
 		});
 	});
 
-	it('goes to personal settings and reports the row', async () => {
+	it('opens settings from one row and reports the row', async () => {
 		const { getByTestId } = renderComponent();
 		const menu = await openMenu(getByTestId('main-sidebar-account-trigger'));
 
-		await userEvent.click(within(menu).getByTestId('main-sidebar-account-personal-settings'));
+		await userEvent.click(within(menu).getByTestId('main-sidebar-account-settings'));
 
 		expect(routerPushMock).toHaveBeenCalledWith({ name: VIEWS.PERSONAL_SETTINGS });
 		expect(trackMock).toHaveBeenCalledWith(
@@ -568,6 +570,40 @@ describe('MainSidebarAccountMenu', () => {
 				'User clicked help resource',
 				expect.objectContaining({ type: 'docs' }),
 			);
+		});
+	});
+
+	describe('workspace rows', () => {
+		beforeEach(() => {
+			settingsStore.isTemplatesEnabled = true;
+			settingsStore.isModuleActive = vi.fn(() => true);
+			mockedStore(useRBACStore).hasScope = vi.fn(() => true);
+			const templatesStore = mockedStore(useTemplatesStore);
+			templatesStore.hasCustomTemplatesHost = true;
+		});
+
+		it('lists Templates after Settings, with no separate instance settings row', async () => {
+			const { getByTestId } = renderComponent({ props: { isCollapsed: true } });
+			const menu = await openMenu(getByTestId('main-sidebar-account-trigger'));
+
+			const rows = rowsOf(menu);
+			// The navigation rail shows Insights.
+			expect(rows).not.toContain('main-sidebar-account-insights');
+			expect(rows).not.toContain('main-sidebar-account-personal-settings');
+			expect(rows.filter((row) => row === 'main-sidebar-account-settings')).toHaveLength(1);
+			expect(rows.indexOf('main-sidebar-account-templates')).toBe(
+				rows.indexOf('main-sidebar-account-settings') + 1,
+			);
+		});
+
+		it('hides Templates when the user cannot reach them', async () => {
+			settingsStore.isTemplatesEnabled = false;
+			const { getByTestId } = renderComponent();
+			const menu = await openMenu(getByTestId('main-sidebar-account-trigger'));
+
+			const rows = rowsOf(menu);
+			expect(rows).not.toContain('main-sidebar-account-templates');
+			expect(rows).toContain('main-sidebar-account-settings');
 		});
 	});
 });
