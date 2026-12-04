@@ -300,6 +300,7 @@ defineExpose({
 	appendText,
 	setText,
 	setPrefill,
+	submit: handleSubmit, // Experiment cleanup (162_onboarding_builds_prompt)
 	setTextIfEmpty,
 	clearTextIfMatches,
 	isDirty,

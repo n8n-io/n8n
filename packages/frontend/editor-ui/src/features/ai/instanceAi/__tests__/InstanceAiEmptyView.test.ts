@@ -30,6 +30,7 @@ import { defaultModuleSettings } from './createThreadComponentRenderer';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useUsersStore } from '@n8n/stores/users.store';
+import * as availability from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import { claimOnboardingBuild } from '@/features/ai/instanceAi/onboardingBuild';
 
 vi.mock('@/features/ai/instanceAi/onboardingBuild', () => ({ claimOnboardingBuild: vi.fn() }));
@@ -651,6 +652,10 @@ describe('InstanceAiEmptyView', () => {
 	describe('Cloud onboarding draft', () => {
 		const id = '20000000-0000-4000-8000-000000000000';
 		const prompt = 'When a lead emails me, add a row to Google Sheets.';
+		const draftClaim = { intent: 'draft', prompt } as const;
+		const buildClaim = { intent: 'build', prompt } as const;
+		const restContext = { baseUrl: '/rest', pushRef: 'test-push-ref' };
+		type CloudClaim = Awaited<ReturnType<typeof claimOnboardingBuild>>;
 		const renderDraft = () => renderView({ global: { stubs: { InstanceAiInput: false } } });
 		function deferPersonalProject() {
 			const projects = mockedStore(useProjectsStore);
@@ -668,8 +673,11 @@ describe('InstanceAiEmptyView', () => {
 			const users = mockedStore(useUsersStore);
 			users.currentUserId = 'owner';
 			users.isInstanceOwner = true;
-			vi.mocked(claimOnboardingBuild).mockResolvedValue(prompt);
+			vi.mocked(claimOnboardingBuild).mockResolvedValue(draftClaim);
+			vi.spyOn(availability, 'useInstanceAiReady').mockReturnValue(computed(() => true));
 		});
+
+		afterEach(() => vi.mocked(availability.useInstanceAiReady).mockRestore());
 
 		it('reopens the same unsent draft on reload', async () => {
 			const first = renderDraft();
@@ -681,11 +689,177 @@ describe('InstanceAiEmptyView', () => {
 			await flushPromises();
 			expect(reopened.getByRole('textbox')).toHaveValue(prompt);
 			expect(vi.mocked(claimOnboardingBuild).mock.calls).toEqual([
-				[{ baseUrl: '/rest', pushRef: 'test-push-ref' }, id],
-				[{ baseUrl: '/rest', pushRef: 'test-push-ref' }, id],
+				[restContext, id, true],
+				[restContext, id, true],
 			]);
 			expect(thread.sendMessage).not.toHaveBeenCalled();
 		});
+
+		it('submits an authorized build and opens its thread without a click', async () => {
+			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+			const first = renderDraft();
+			await flushPromises();
+			expect(thread.sendMessage).toHaveBeenCalledExactlyOnceWith(
+				prompt,
+				expect.objectContaining({
+					authorship: {
+						kind: 'prefill',
+						prefillType: 'cloud_onboarding_build',
+						promptModified: false,
+					},
+				}),
+			);
+			expect(replaceMock).toHaveBeenCalledWith({
+				name: INSTANCE_AI_THREAD_VIEW,
+				params: { threadId: 'thread-placeholder' },
+			});
+
+			first.unmount();
+			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce({ intent: 'already-claimed' });
+			const reopened = renderDraft();
+			await flushPromises();
+			expect(reopened.getByRole('textbox')).toHaveValue('');
+			expect(thread.sendMessage).toHaveBeenCalledOnce();
+			expect(store.syncThread).toHaveBeenCalledOnce();
+			expect(replaceMock).toHaveBeenLastCalledWith(expect.objectContaining({ hash: '' }));
+			expect(showMessageMock).toHaveBeenCalledWith(
+				expect.objectContaining({ title: 'This build link has already been opened' }),
+			);
+		});
+
+		it.each(['no credits', 'incomplete setup', 'unavailable builder'])(
+			'requests a reloadable draft when %s prevents automatic sending',
+			async (reason) => {
+				const settings = reactive({
+					...defaultModuleSettings,
+					workflowBuilderAvailable: reason !== 'unavailable builder',
+				});
+				useSettingsStore().moduleSettings = { 'instance-ai': settings };
+				if (reason === 'no credits') creditsStore.isOutOfCredits = true;
+				if (reason === 'incomplete setup')
+					vi.mocked(availability.useInstanceAiReady).mockReturnValue(computed(() => false));
+				const view = renderDraft();
+				await flushPromises();
+				expect(claimOnboardingBuild).toHaveBeenCalledExactlyOnceWith(restContext, id, false);
+				expect(view.getByRole('textbox')).toHaveValue(prompt);
+				view.unmount();
+
+				creditsStore.isOutOfCredits = false;
+				vi.mocked(availability.useInstanceAiReady).mockReturnValue(computed(() => true));
+				settings.workflowBuilderAvailable = true;
+				const reopened = renderDraft();
+				await flushPromises();
+				expect(claimOnboardingBuild).toHaveBeenLastCalledWith(restContext, id, true);
+				expect(reopened.getByRole('textbox')).toHaveValue(prompt);
+				expect(thread.sendMessage).not.toHaveBeenCalled();
+				expect(store.syncThread).not.toHaveBeenCalled();
+			},
+		);
+
+		it('keeps the text if the owner runs out of credits while an automatic claim is pending', async () => {
+			const claim = createDeferredPromise<CloudClaim>();
+			vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
+			const view = renderDraft();
+			await flushPromises();
+			expect(claimOnboardingBuild).toHaveBeenCalledExactlyOnceWith(restContext, id, true);
+			creditsStore.isOutOfCredits = true;
+			claim.resolve(buildClaim);
+			await flushPromises();
+			expect(view.getByRole('textbox')).toHaveValue(prompt);
+			expect(thread.sendMessage).not.toHaveBeenCalled();
+			expect(store.syncThread).not.toHaveBeenCalled();
+		});
+
+		it.each(['page', 'owner'])(
+			'skips sending when the %s changes while the build thread is being created',
+			async (changed) => {
+				const creation = createDeferredPromise<undefined>();
+				store.syncThread.mockReturnValueOnce(creation.promise);
+				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+				const view = renderDraft();
+				await flushPromises();
+				expect(store.syncThread).toHaveBeenCalledOnce();
+
+				if (changed === 'owner') mockedStore(useUsersStore).currentUserId = 'another-owner';
+				else view.unmount();
+				creation.resolve(undefined);
+				await flushPromises();
+				expect(thread.sendMessage).not.toHaveBeenCalled();
+				expect(replaceMock).not.toHaveBeenCalled();
+				if (changed === 'owner') expect(store.deleteThread).not.toHaveBeenCalled();
+			},
+		);
+
+		it('stays on the new page when a build is accepted after the owner has left', async () => {
+			const admission = createDeferredPromise<boolean>();
+			vi.mocked(thread.sendMessage).mockReturnValueOnce(admission.promise);
+			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+			const view = renderDraft();
+			await flushPromises();
+			expect(thread.sendMessage).toHaveBeenCalledOnce();
+
+			view.unmount();
+			admission.resolve(true);
+			await flushPromises();
+			expect(replaceMock).not.toHaveBeenCalled();
+			expect(showMessageMock).not.toHaveBeenCalled();
+		});
+
+		it('restores the build for manual retry after a refused send and confirmed thread deletion', async () => {
+			vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+			vi.mocked(thread.sendMessage).mockResolvedValueOnce(false);
+			const view = renderDraft();
+			await flushPromises();
+			expect(thread.sendMessage).toHaveBeenCalledOnce();
+			expect(store.deleteThread).toHaveBeenCalledWith('thread-placeholder', { silent: true });
+			expect(view.getByRole('textbox')).toHaveValue(prompt);
+			expect(replaceMock).not.toHaveBeenCalled();
+		});
+
+		it.each(['send threw', 'thread deletion failed'])(
+			'directs the owner to chat history when the send is uncertain (%s)',
+			async (outcome) => {
+				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+				if (outcome === 'send threw') {
+					vi.mocked(thread.sendMessage).mockRejectedValueOnce(new Error('Connection closed'));
+				} else {
+					vi.mocked(thread.sendMessage).mockResolvedValueOnce(false);
+					store.deleteThread.mockResolvedValueOnce(false);
+				}
+				const view = renderDraft();
+				await flushPromises();
+				expect(thread.sendMessage).toHaveBeenCalledOnce();
+				expect(view.getByRole('textbox')).toHaveValue('');
+				expect(showMessageMock).toHaveBeenCalledWith(
+					expect.objectContaining({
+						message: expect.stringContaining('Check your chat history'),
+						duration: 0,
+					}),
+				);
+				expect(replaceMock).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each(['cancelled', 'rejected'])(
+			'keeps an accepted build out of the composer when navigation is %s',
+			async (failure) => {
+				const error = new Error('Could not open the thread');
+				if (failure === 'rejected') replaceMock.mockRejectedValueOnce(error);
+				else replaceMock.mockResolvedValueOnce(error);
+				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+				const view = renderDraft();
+				await flushPromises();
+				expect(thread.sendMessage).toHaveBeenCalledOnce();
+				expect(view.getByRole('textbox')).toHaveValue('');
+				expect(showMessageMock).toHaveBeenCalledWith(
+					expect.objectContaining({
+						title: 'Your message was sent',
+						message: 'Open chat history to continue the conversation.',
+						duration: 0,
+					}),
+				);
+			},
+		);
 
 		it.each([false, true])(
 			'sends the draft only when the owner clicks Send (edited: %s)',
@@ -763,8 +937,52 @@ describe('InstanceAiEmptyView', () => {
 				expect(router.currentRoute.value.fullPath).toBe('/home/workflows');
 			});
 
+			it('hands the build to the Assistant agent once without a click', async () => {
+				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
+				renderDraft();
+				await flushPromises();
+				expect(router.currentRoute.value.name).toBe(INSTANCE_AI_THREAD_VIEW);
+				expect(consumePendingAssistantAgentMessage('thread-placeholder')).toMatchObject({
+					text: prompt,
+					authorship: { kind: 'prefill', prefillType: 'cloud_onboarding_build' },
+				});
+				expect(consumePendingAssistantAgentMessage('thread-placeholder')).toBeUndefined();
+				expect(thread.sendMessage).not.toHaveBeenCalled();
+
+				router.back();
+				await flushPromises();
+				expect(router.currentRoute.value.fullPath).toBe('/home/workflows');
+			});
+
+			it('keeps the owner’s first message when a build arrives during navigation', async () => {
+				const claim = createDeferredPromise<CloudClaim>();
+				vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
+				const navigation = createDeferredPromise<void>();
+				router.beforeEach(() => navigation.promise);
+				const view = renderDraft();
+				await flushPromises();
+
+				const paragraph = view
+					.getByTestId('chat-input-composer')
+					.querySelector('[contenteditable="true"] p');
+				if (!paragraph) throw new Error('Missing Assistant composer');
+				const manual = 'Summarize my task list';
+				paragraph.textContent = manual;
+				await fireEvent.input(paragraph);
+				await fireEvent.click(view.getByTestId('instance-ai-send-button'));
+				await flushPromises();
+				expect(pushMock).toHaveBeenCalledOnce();
+				claim.resolve(buildClaim);
+				await flushPromises();
+				navigation.resolve();
+				await flushPromises();
+				expect(pushMock).toHaveBeenCalledOnce();
+				expect(router.currentRoute.value.name).toBe(INSTANCE_AI_THREAD_VIEW);
+				expect(consumePendingAssistantAgentMessage('thread-placeholder')?.text).toBe(manual);
+			});
+
 			it('preserves the new URL without showing an error when a draft expires after navigation', async () => {
-				const claim = createDeferredPromise<string>();
+				const claim = createDeferredPromise<CloudClaim>();
 				vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
 				const view = renderDraft();
 				await flushPromises();
@@ -859,17 +1077,20 @@ describe('InstanceAiEmptyView', () => {
 			expect(view.getByTestId('instance-ai-proactive-starter')).toBeVisible();
 		});
 
-		it('keeps text typed while the Cloud draft is loading', async () => {
-			const claim = createDeferredPromise<string>();
-			vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
-			const view = renderDraft();
-			const input = view.getByRole('textbox');
-			await fireEvent.update(input, 'My own draft');
-			claim.resolve(prompt);
-			await flushPromises();
-			expect(input).toHaveValue('My own draft');
-			expect(thread.sendMessage).not.toHaveBeenCalled();
-		});
+		it.each([draftClaim, buildClaim])(
+			'keeps text typed while the Cloud $intent is loading',
+			async (result) => {
+				const claim = createDeferredPromise<CloudClaim>();
+				vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
+				const view = renderDraft();
+				const input = view.getByRole('textbox');
+				await fireEvent.update(input, 'My own draft');
+				claim.resolve(result);
+				await flushPromises();
+				expect(input).toHaveValue('My own draft');
+				expect(thread.sendMessage).not.toHaveBeenCalled();
+			},
+		);
 
 		it('retries a failed claim on reload', async () => {
 			vi.mocked(claimOnboardingBuild).mockRejectedValueOnce(new Error('offline'));
@@ -901,14 +1122,14 @@ describe('InstanceAiEmptyView', () => {
 		it.each(['route', 'owner'])(
 			'discards the response if the %s changes during the claim',
 			async (changed) => {
-				const claim = createDeferredPromise<string>();
+				const claim = createDeferredPromise<CloudClaim>();
 				vi.mocked(claimOnboardingBuild).mockReturnValueOnce(claim.promise);
 				const view = renderDraft();
 				await flushPromises();
 				expect(claimOnboardingBuild).toHaveBeenCalledOnce();
 				if (changed === 'route') buildRoute.name = INSTANCE_AI_THREAD_VIEW;
 				else mockedStore(useUsersStore).currentUserId = 'another-owner';
-				claim.resolve(prompt);
+				claim.resolve(buildClaim);
 				await flushPromises();
 				expect(view.getByRole('textbox')).toHaveValue('');
 				expect(replaceMock).not.toHaveBeenCalled();

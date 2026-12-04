@@ -38,16 +38,24 @@ describe('Cloud onboarding draft', () => {
 		request
 			.mockRejectedValueOnce(new Error('offline'))
 			.mockResolvedValue({ prompt: 'Build my workflow', intent: 'draft' });
-		await expect(claimOnboardingBuild(context, id)).rejects.toThrow('offline');
-		expect(await claimOnboardingBuild(context, id)).toBe('Build my workflow');
+		await expect(claimOnboardingBuild(context, id, false)).rejects.toThrow('offline');
+		expect(await claimOnboardingBuild(context, id, false)).toEqual({
+			prompt: 'Build my workflow',
+			intent: 'draft',
+		});
 		const [, firstClaim] = request.mock.calls[0];
-		expect(firstClaim).toEqual({ id, claimId: expect.stringMatching(/^[a-f0-9-]{36}$/) });
+		expect(firstClaim).toEqual({
+			id,
+			claimId: expect.stringMatching(/^[a-f0-9-]{36}$/),
+			supportsAutoSubmit: false,
+		});
 		expect(request.mock.calls[1]).toEqual([context, firstClaim]);
 		expect(sessionStorage.length).toBe(1);
 		expect(sessionStorage.key(0)).toBe('n8n.cloud.onboardingBuild');
 		expect(sessionStorage.getItem('n8n.cloud.onboardingBuild')).toBe(`${id}/${firstClaim.claimId}`);
 		expect(localStorage.length).toBe(0);
-		await claimOnboardingBuild(context, other);
+		await claimOnboardingBuild(context, other, true);
+		expect(request.mock.calls[2][1].supportsAutoSubmit).toBe(true);
 		expect(request.mock.calls[2][1].claimId).not.toBe(firstClaim.claimId);
 	});
 
@@ -55,19 +63,30 @@ describe('Cloud onboarding draft', () => {
 		{},
 		'Plan this',
 		{ prompt: 'Plan this' },
-		{ prompt: 'Plan this', intent: 'build' },
 		{ prompt: '   ', intent: 'draft' },
 		{ prompt: 'x'.repeat(EXTENDED_PROMPT_MAX_LENGTH + 1), intent: 'draft' },
+		{ prompt: '   ', intent: 'build' },
+		{ prompt: 'x'.repeat(EXTENDED_PROMPT_MAX_LENGTH + 1), intent: 'build' },
 		{ prompt: 'Plan this', intent: 'other' },
 	])('rejects an invalid claim response', async (response) => {
 		vi.mocked(claimOnboardingPrompt).mockResolvedValue(response);
-		await expect(claimOnboardingBuild(context, id)).rejects.toThrow('Invalid onboarding prompt');
+		await expect(claimOnboardingBuild(context, id, true)).rejects.toThrow(
+			'Invalid onboarding prompt',
+		);
 	});
 
-	it('accepts drafts up to the composer limit', async () => {
-		const prompt = 'x'.repeat(EXTENDED_PROMPT_MAX_LENGTH);
-		vi.mocked(claimOnboardingPrompt).mockResolvedValue({ prompt, intent: 'draft' });
-		expect(await claimOnboardingBuild(context, id)).toBe(prompt);
+	it.each(['build', 'draft'])(
+		'preserves the Cloud intent %s for a valid prompt',
+		async (intent) => {
+			const response = { prompt: 'x'.repeat(EXTENDED_PROMPT_MAX_LENGTH), intent };
+			vi.mocked(claimOnboardingPrompt).mockResolvedValue(response);
+			expect(await claimOnboardingBuild(context, id, true)).toEqual(response);
+		},
+	);
+
+	it('recognizes a build already claimed from another page without requiring a prompt', async () => {
+		vi.mocked(claimOnboardingPrompt).mockResolvedValue({ intent: 'already-claimed' });
+		expect(await claimOnboardingBuild(context, id, true)).toEqual({ intent: 'already-claimed' });
 	});
 });
 // EOF Experiment cleanup

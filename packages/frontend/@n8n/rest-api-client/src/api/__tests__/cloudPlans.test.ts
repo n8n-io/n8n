@@ -4,13 +4,20 @@ import { claimOnboardingPrompt } from '../cloudPlans';
 
 vi.mock('../../utils', () => ({ post: vi.fn() }));
 
-it('claims the Cloud onboarding prompt with the handoff ID and the claim ID', async () => {
-	const context = { baseUrl: '/rest', pushRef: 'test-push-ref' };
-	const claim = { id: 'handoff-id', claimId: 'claim-id' };
-	const draft = { prompt: 'Build my workflow', intent: 'draft' };
-	vi.mocked(post).mockResolvedValue(draft);
+it.each([true, false])(
+	'claims the Cloud onboarding prompt with auto-submit support %s',
+	async (supportsAutoSubmit) => {
+		const context = { baseUrl: '/rest', pushRef: 'test-push-ref' };
+		const claim = { id: 'handoff-id', claimId: 'claim-id', supportsAutoSubmit };
+		const draft = { prompt: 'Build my workflow', intent: 'draft' };
+		vi.mocked(post).mockResolvedValue(draft);
 
-	await expect(claimOnboardingPrompt(context, claim)).resolves.toEqual(draft);
-	expect(post).toHaveBeenCalledWith(context.baseUrl, '/cloud/proxy/onboarding-prompt/claim', claim);
-});
+		await expect(claimOnboardingPrompt(context, claim)).resolves.toEqual(draft);
+		expect(post).toHaveBeenLastCalledWith(
+			context.baseUrl,
+			'/cloud/proxy/onboarding-prompt/claim',
+			claim,
+		);
+	},
+);
 // EOF Experiment cleanup

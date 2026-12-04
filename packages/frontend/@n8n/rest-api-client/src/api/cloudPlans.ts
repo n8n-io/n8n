@@ -106,7 +106,7 @@ export async function getCloudUserInfo(context: IRestApiContext): Promise<Cloud.
 // Experiment cleanup (162_onboarding_builds_prompt)
 export async function claimOnboardingPrompt(
 	context: IRestApiContext,
-	claim: { id: string; claimId: string },
+	claim: { id: string; claimId: string; supportsAutoSubmit: boolean },
 ): Promise<unknown> {
 	return await post(context.baseUrl, '/cloud/proxy/onboarding-prompt/claim', claim);
 }

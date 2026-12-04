@@ -29,21 +29,30 @@ function claimFor(id: string): Claim {
 	return inMemoryClaim;
 }
 
-export async function claimOnboardingBuild(context: IRestApiContext, id: string): Promise<string> {
-	const result = await claimOnboardingPrompt(context, claimFor(id));
-	if (
-		!result ||
-		typeof result !== 'object' ||
-		!('prompt' in result) ||
-		typeof result.prompt !== 'string' ||
-		!result.prompt.trim() ||
-		result.prompt.length > EXTENDED_PROMPT_MAX_LENGTH ||
-		!('intent' in result) ||
-		result.intent !== 'draft'
-	) {
+type OnboardingBuild =
+	| { intent: 'draft' | 'build'; prompt: string }
+	| { intent: 'already-claimed' };
+
+export async function claimOnboardingBuild(
+	context: IRestApiContext,
+	id: string,
+	supportsAutoSubmit: boolean,
+): Promise<OnboardingBuild> {
+	const result = await claimOnboardingPrompt(context, { ...claimFor(id), supportsAutoSubmit });
+	if (!result || typeof result !== 'object' || !('intent' in result)) {
 		throw new Error('Invalid onboarding prompt response');
 	}
-	return result.prompt;
+	if (result.intent === 'already-claimed') return { intent: result.intent };
+	if (
+		(result.intent === 'draft' || result.intent === 'build') &&
+		'prompt' in result &&
+		typeof result.prompt === 'string' &&
+		result.prompt.trim() &&
+		result.prompt.length <= EXTENDED_PROMPT_MAX_LENGTH
+	) {
+		return { intent: result.intent, prompt: result.prompt };
+	}
+	throw new Error('Invalid onboarding prompt response');
 }
 
 // EOF Experiment cleanup
