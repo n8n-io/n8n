@@ -150,21 +150,6 @@ describe('KnowledgeOwnFileSourceService', () => {
 
 			await expect(own.getTotals()).resolves.toEqual({ fileCount: 0, totalBytes: 0 });
 		});
-
-		it('deletes every row and hands back every stored content for the caller to delete', async () => {
-			const { service, agentFileRepository, transactions } = makeService(false);
-			const databaseFile = { ...agentFile, id: 'file-db', storedAt: 'db', storageKey: 'db-key' };
-			agentFileRepository.findByAgentId.mockResolvedValue([agentFile, databaseFile as AgentFile]);
-
-			const own = await service.forAgent(agentId);
-
-			await expect(own.deleteAll()).resolves.toEqual([
-				{ storedAt: 'fs', storageKey: agentFile.storageKey },
-				{ storedAt: 'db', storageKey: 'db-key' },
-			]);
-			expect(agentFileRepository.deleteByAgentId).toHaveBeenCalledWith(agentId, {});
-			expect(transactions.run).not.toHaveBeenCalled();
-		});
 	});
 
 	describe('with collections on', () => {
@@ -348,12 +333,29 @@ describe('KnowledgeOwnFileSourceService', () => {
 				expect(collectionFileRepository.saveUploadedFile).not.toHaveBeenCalled();
 			});
 		});
+	});
 
-		describe('deleteAll', () => {
-			it('locks the collection, deletes the database content and the collection in one transaction, and hands back the rest', async () => {
-				const { service, collectionRepository, collectionFileRepository, transactions, ctx } =
-					makeService(true);
+	describe('deleteAll', () => {
+		it.each([true, false])(
+			'deletes agent_files and the private collection whatever the flag says (collections on: %s), and hands back the content in a byte store',
+			async (collectionsEnabled) => {
+				const {
+					service,
+					availabilityService,
+					agentFileRepository,
+					collectionRepository,
+					collectionFileRepository,
+					transactions,
+					ctx,
+				} = makeService(collectionsEnabled);
 				const order: string[] = [];
+				agentFileRepository.findByAgentId.mockResolvedValue([
+					agentFile,
+					{ ...agentFile, id: 'file-db', storedAt: 'db', storageKey: 'legacy-db-key' } as AgentFile,
+				]);
+				agentFileRepository.deleteByAgentId.mockImplementation(async () => {
+					order.push('agent_files');
+				});
 				collectionRepository.lockPrivateByAgentId.mockImplementation(async () => {
 					order.push('lock');
 					return true;
@@ -373,13 +375,15 @@ describe('KnowledgeOwnFileSourceService', () => {
 					order.push('collection');
 				});
 
-				const own = await service.forAgent(agentId);
-
-				await expect(own.deleteAll()).resolves.toEqual([
+				await expect(service.deleteAll(agentId)).resolves.toEqual([
+					{ storedAt: 'fs', storageKey: agentFile.storageKey },
+					{ storedAt: 'db', storageKey: 'legacy-db-key' },
 					{ storedAt: 'fs', storageKey: 'fs-key' },
 					{ storedAt: 's3', storageKey: 's3-key' },
 				]);
-				expect(order).toEqual(['lock', 'read', 'content', 'collection']);
+				expect(order).toEqual(['agent_files', 'lock', 'read', 'content', 'collection']);
+				expect(availabilityService.isCollectionsEnabled).not.toHaveBeenCalled();
+				expect(agentFileRepository.deleteByAgentId).toHaveBeenCalledWith(agentId, {});
 				expect(transactions.run).toHaveBeenCalledOnce();
 				expect(collectionRepository.lockPrivateByAgentId).toHaveBeenCalledWith(agentId, ctx);
 				expect(collectionFileRepository.deleteDatabaseContent).toHaveBeenCalledWith(
@@ -387,18 +391,18 @@ describe('KnowledgeOwnFileSourceService', () => {
 					ctx,
 				);
 				expect(collectionRepository.deletePrivateByAgentId).toHaveBeenCalledWith(agentId, ctx);
-			});
+			},
+		);
 
-			it('deletes nothing for an agent without a private collection', async () => {
-				const { service, collectionRepository, collectionFileRepository } = makeService(true);
-				collectionRepository.lockPrivateByAgentId.mockResolvedValue(false);
+		it('deletes no collection for an agent without a private collection', async () => {
+			const { service, agentFileRepository, collectionRepository, collectionFileRepository } =
+				makeService(true);
+			agentFileRepository.findByAgentId.mockResolvedValue([]);
+			collectionRepository.lockPrivateByAgentId.mockResolvedValue(false);
 
-				const own = await service.forAgent(agentId);
-
-				await expect(own.deleteAll()).resolves.toEqual([]);
-				expect(collectionFileRepository.findStorageReferencesByAgentId).not.toHaveBeenCalled();
-				expect(collectionRepository.deletePrivateByAgentId).not.toHaveBeenCalled();
-			});
+			await expect(service.deleteAll(agentId)).resolves.toEqual([]);
+			expect(collectionFileRepository.findStorageReferencesByAgentId).not.toHaveBeenCalled();
+			expect(collectionRepository.deletePrivateByAgentId).not.toHaveBeenCalled();
 		});
 	});
 

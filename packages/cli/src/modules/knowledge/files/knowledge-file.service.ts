@@ -258,10 +258,9 @@ export class KnowledgeFileService {
 		return true;
 	}
 
-	/** Deletes every file of the scope and its stored bytes. */
+	/** Deletes every file of the scope, in both sources, and its stored bytes. */
 	async deleteAll(scope: KnowledgeConsumerScope): Promise<void> {
-		const own = await this.ownFileSource.forAgent(scope.agentId);
-		const files = await own.deleteAll();
+		const files = await this.ownFileSource.deleteAll(scope.agentId);
 		if (files.length > 0) {
 			await this.fileStore.delete(files).catch((error) => {
 				this.logger.warn('Failed to delete knowledge file blobs', {

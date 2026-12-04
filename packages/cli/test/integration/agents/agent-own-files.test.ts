@@ -162,10 +162,10 @@ describe('Own files of an agent in its private collection', () => {
 			(file) => file.id === hours.file.id,
 		);
 
-		expect((await facade.listFiles(agent.id, project.id)).map((file) => file.fileName)).toEqual([
-			'hours.md',
-			'returns.md',
-		]);
+		// Sorted: the two rows of one upload can share a creation time.
+		expect(
+			(await facade.listFiles(agent.id, project.id)).map((file) => file.fileName).sort(),
+		).toEqual(['hours.md', 'returns.md']);
 
 		await expect(facade.deleteFile(agent.id, project.id, hours.file.id)).resolves.toBe(true);
 
@@ -174,8 +174,13 @@ describe('Own files of an agent in its private collection', () => {
 		]);
 		expect(await storedContent(hoursRow.storageKey)).toBeNull();
 		await expect(facade.deleteFile(agent.id, project.id, hours.file.id)).resolves.toBe(false);
-		// An empty private collection stays for the next upload.
+
+		await expect(facade.deleteFile(agent.id, project.id, returns.file.id)).resolves.toBe(true);
+
+		// An emptied private collection stays for the next upload.
+		expect(await facade.listFiles(agent.id, project.id)).toEqual([]);
 		expect(await privateCollections()).toHaveLength(1);
+		expect(await collectionFiles(collection.id)).toEqual([]);
 	});
 
 	it('refuses a name that the private collection already has, as for agent_files', async () => {
@@ -256,6 +261,24 @@ describe('Own files of an agent in its private collection', () => {
 			await dataSource.getRepository(KnowledgeFile).findBy({ id: keptFile.file.id }),
 		).toHaveLength(1);
 		expect(await storedContent(keptRow.storageKey)).toEqual(Buffer.from('Stays.'));
+	});
+
+	it('deletes the content of both sources with the agent, whatever the flag says', async () => {
+		const [privateFile] = await upload([{ fileName: 'private.md', content: 'In the collection.' }]);
+		Container.get(KnowledgeConfig).collectionsEnabled = false;
+		const [legacy] = await upload([{ fileName: 'legacy.md', content: 'In agent_files.' }]);
+		const [collection] = await privateCollections();
+		const [privateRow] = await collectionFiles(collection.id);
+		const [legacyRow] = await agentFileRows();
+		expect(privateRow.id).toBe(privateFile.file.id);
+		expect(legacyRow.id).toBe(legacy.file.id);
+
+		await Container.get(AgentsService).delete(agent.id, owner, project.id);
+
+		expect(await privateCollections()).toEqual([]);
+		expect(await agentFileRows()).toEqual([]);
+		expect(await storedContent(privateRow.storageKey)).toBeNull();
+		expect(await storedContent(legacyRow.storageKey)).toBeNull();
 	});
 
 	it('deletes the private collections of the agents of a project with the project', async () => {

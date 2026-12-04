@@ -77,12 +77,6 @@ export interface AgentOwnFileSource {
 	insertFile(file: NewAgentOwnFile, ctx: OperationContext): Promise<AgentOwnFile>;
 	/** Deletes the row only. The caller deletes the stored content. */
 	deleteById(fileId: string, ctx?: OperationContext): Promise<void>;
-	/**
-	 * Deletes every row of the agent and the content that the database stores,
-	 * and returns the references of the content in a byte store, which the
-	 * caller deletes.
-	 */
-	deleteAll(): Promise<KnowledgeFileStorageReference[]>;
 	/** Zeros for an agent without files. */
 	getTotals(ctx?: OperationContext): Promise<KnowledgeFileTotals>;
 }
@@ -92,7 +86,8 @@ export interface AgentOwnFileSource {
  * `agent_files` with collections off, the files of the private collection of
  * the agent with collections on. The flag selects one source and the two are
  * never combined, so a file uploaded under one flag state is not visible under
- * the other until the Phase 4 migration copies the `agent_files` rows.
+ * the other until the Phase 4 migration copies the `agent_files` rows. Only
+ * `deleteAll` covers both, so an agent delete leaves no content behind.
  */
 @Service()
 export class KnowledgeOwnFileSourceService {
@@ -111,11 +106,45 @@ export class KnowledgeOwnFileSourceService {
 				agentId,
 				this.collectionFileRepository,
 				this.collectionRepository,
-				this.transactions,
 			);
 		}
 
 		return new AgentFileSource(agentId, this.agentFileRepository);
+	}
+
+	/**
+	 * Deletes every own file of the agent in both tables, whatever the flag says,
+	 * because a file uploaded under the other flag state still has content. The
+	 * private collection goes in the shape of a collection delete: the lock, the
+	 * read of the storage references and the delete of the `binary_data` content
+	 * in one transaction with the collection row, which the cascade follows.
+	 * Returns the references of the content in a byte store, which the caller
+	 * deletes after the commit.
+	 */
+	async deleteAll(agentId: string): Promise<KnowledgeFileStorageReference[]> {
+		const agentFiles = await this.agentFileRepository.findByAgentId(agentId, {});
+		await this.agentFileRepository.deleteByAgentId(agentId, {});
+
+		const privateFiles = await this.transactions.run({}, async (ctx) => {
+			if (!(await this.collectionRepository.lockPrivateByAgentId(agentId, ctx))) {
+				return [];
+			}
+
+			const files = await this.collectionFileRepository.findStorageReferencesByAgentId(
+				agentId,
+				ctx,
+			);
+			const { databaseKeys, filesStoredOutsideDatabase } = separateDatabaseContent(files);
+			await this.collectionFileRepository.deleteDatabaseContent(databaseKeys, ctx);
+			await this.collectionRepository.deletePrivateByAgentId(agentId, ctx);
+
+			return filesStoredOutsideDatabase;
+		});
+
+		return [
+			...agentFiles.map(({ storedAt, storageKey }) => ({ storedAt, storageKey })),
+			...privateFiles,
+		];
 	}
 
 	/** Agents without files are not in the map. */
@@ -167,12 +196,6 @@ class AgentFileSource implements AgentOwnFileSource {
 		await this.repository.deleteByIdAndAgentId(fileId, this.agentId, ctx);
 	}
 
-	async deleteAll(): Promise<KnowledgeFileStorageReference[]> {
-		const files = await this.repository.findByAgentId(this.agentId, {});
-		await this.repository.deleteByAgentId(this.agentId, {});
-		return files.map(({ storedAt, storageKey }) => ({ storedAt, storageKey }));
-	}
-
 	async getTotals(ctx: OperationContext = {}): Promise<KnowledgeFileTotals> {
 		const totals = await this.repository.getKnowledgeTotalsByAgentIds([this.agentId], ctx);
 		return totals.get(this.agentId) ?? NO_FILES;
@@ -186,7 +209,6 @@ class PrivateCollectionFileSource implements AgentOwnFileSource {
 		private readonly agentId: string,
 		private readonly repository: KnowledgeCollectionFileRepository,
 		private readonly collectionRepository: KnowledgeCollectionRepository,
-		private readonly transactions: TransactionRunner,
 	) {}
 
 	async list(ctx: OperationContext = {}): Promise<AgentOwnFile[]> {
@@ -236,26 +258,6 @@ class PrivateCollectionFileSource implements AgentOwnFileSource {
 
 	async deleteById(fileId: string, ctx: OperationContext = {}): Promise<void> {
 		await this.repository.deleteByIdAndAgentId({ fileId, agentId: this.agentId }, ctx);
-	}
-
-	/**
-	 * The shape of a collection delete: the lock, the read of the storage
-	 * references and the delete of the `binary_data` content go in one
-	 * transaction with the collection row, which the cascade follows.
-	 */
-	async deleteAll(): Promise<KnowledgeFileStorageReference[]> {
-		return await this.transactions.run({}, async (ctx) => {
-			if (!(await this.collectionRepository.lockPrivateByAgentId(this.agentId, ctx))) {
-				return [];
-			}
-
-			const files = await this.repository.findStorageReferencesByAgentId(this.agentId, ctx);
-			const { databaseKeys, filesStoredOutsideDatabase } = separateDatabaseContent(files);
-			await this.repository.deleteDatabaseContent(databaseKeys, ctx);
-			await this.collectionRepository.deletePrivateByAgentId(this.agentId, ctx);
-
-			return filesStoredOutsideDatabase;
-		});
 	}
 
 	async getTotals(ctx: OperationContext = {}): Promise<KnowledgeFileTotals> {
