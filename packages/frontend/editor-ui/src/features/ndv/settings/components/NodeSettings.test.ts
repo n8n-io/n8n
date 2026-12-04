@@ -1236,14 +1236,14 @@ describe('NodeSettings', () => {
 
 				it('keeps a node that is not on the version the command expects to leave', async () => {
 					const { workflowDocumentStore } = await renderAndUpdate();
-					const edited = { ...v2Parameters, url: 'https://edited.example' };
-					workflowDocumentStore.setNodeParameters({ name: httpNode.name, value: edited });
+					const edited = { ...v1Parameters, url: 'https://edited.example' };
+					// The node is on another version than the command expects to leave (2).
+					workflowDocumentStore.setNodeTypeVersion(httpNode.name, 1, edited);
 
-					// The reverse of a command that was not reverted expects the node on version 1.
-					await lastCommand().getReverseCommand(Date.now()).revert();
+					await lastCommand().revert();
 
 					const node = workflowDocumentStore.getNodeByName(httpNode.name);
-					expect(node?.typeVersion).toBe(2);
+					expect(node?.typeVersion).toBe(1);
 					expect(node?.parameters).toEqual(edited);
 				});
 

@@ -258,5 +258,21 @@ describe('useHistoryHelper', () => {
 			expect(payloads[0]).toMatchObject({ restoreTo: before, fromVersion: 2 });
 			expect(payloads[1]).toMatchObject({ restoreTo: editedNode, fromVersion: 1 });
 		});
+
+		it('keeps the undo entry and the dirty state when the revert is skipped', async () => {
+			historyBus.off('revertChangeNodeVersion', onRevert);
+			const before = { name: 'HTTP', typeVersion: 1, parameters: {} };
+			const after = { name: 'HTTP', typeVersion: 2, parameters: {} };
+			const command = new ChangeNodeVersionCommand('node-1', before, after, [], [], 1);
+			popUndoableToUndoMock.mockReturnValue(command);
+			render(TestComponent, { props: { route: workflowRoute } });
+
+			await userEvent.keyboard('{Control>}z');
+			await waitFor(() => expect(pushCommandToUndoMock).toHaveBeenCalledTimes(1));
+
+			expect(pushCommandToUndoMock).toHaveBeenCalledWith(command, false);
+			expect(pushUndoableToRedoMock).not.toHaveBeenCalled();
+			expect(markStateDirtyMock).not.toHaveBeenCalled();
+		});
 	});
 });
