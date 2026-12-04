@@ -56,6 +56,13 @@ export interface ExecuteNodeRequest {
 	 */
 	input?: Array<{ json: IDataObject; binary?: IBinaryKeyData }>;
 	/**
+	 * The stored binaries that the node can read without an owner check. A node
+	 * reads a stored binary only when its workflow owns it or the run grants it,
+	 * and the temporary workflow owns none. Grant only the binaries that the
+	 * caller resolved for the user, such as conversation files.
+	 */
+	binaryDataAccess?: string[];
+	/**
 	 * Keep the files of the output items. The temporary execution and its binary
 	 * data are deleted after the run, so the callback must copy the bytes. It
 	 * runs only for a successful run whose data is not redacted.
@@ -174,14 +181,7 @@ export class ExecuteNodeService {
 				const { message, description } = refusal;
 				return { status: 'error', error: { message, description, refused: true } };
 			}
-			return await this.execute(
-				user,
-				workflow,
-				node,
-				inputItems,
-				timeoutMs,
-				request.storeOutputFiles,
-			);
+			return await this.execute(user, workflow, node, inputItems, timeoutMs, request);
 		} catch (error) {
 			return { status: 'error', error: this.toErrorResponse(error) };
 		} finally {
@@ -312,7 +312,7 @@ export class ExecuteNodeService {
 		node: INode,
 		inputItems: INodeExecutionData[],
 		timeoutMs: number,
-		storeOutputFiles?: ExecuteNodeRequest['storeOutputFiles'],
+		{ binaryDataAccess, storeOutputFiles }: ExecuteNodeRequest,
 	): Promise<ExecuteNodeResult> {
 		const executionData = createRunExecutionData({
 			startData: {},
@@ -326,6 +326,8 @@ export class ExecuteNodeService {
 			},
 			// Top-level runData fields don't survive queue serialization; the worker reads this.
 			manualData: { userId: user.id },
+			// The engine and a queue worker read the grant from the execution data.
+			...(binaryDataAccess?.length ? { binaryDataAccess } : {}),
 		});
 
 		const executionId = await this.workflowRunner.run({

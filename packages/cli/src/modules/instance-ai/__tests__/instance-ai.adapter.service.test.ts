@@ -2310,6 +2310,8 @@ describe('executeNodeService adapter', () => {
 			const { request, storeOutputFile } = await runWithFiles(true);
 
 			expect(request.input).toEqual([{ json: {}, binary: { data: png } }]);
+			// The temporary workflow does not own the conversation files, so the run gets a grant.
+			expect(request.binaryDataAccess).toEqual([png.id]);
 			const result = await request.storeOutputFiles([
 				{ json: {}, binary: { data: png } },
 				{ json: {}, binary: { copy: png } },

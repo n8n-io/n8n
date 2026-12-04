@@ -302,6 +302,16 @@ describe('ExecuteNodeService', () => {
 			});
 		});
 
+		it('grants the run read access to the given binaries only', async () => {
+			await service.run(user, baseRequest({ binaryDataAccess: ['filesystem-v2:a'] }));
+			await service.run(user, baseRequest());
+
+			const [granted, notGranted] = workflowRunner.run.mock.calls.map(([data]) => data);
+			// The engine and a queue worker read the grant from the execution data.
+			expect(granted.executionData?.binaryDataAccess).toEqual(['filesystem-v2:a']);
+			expect(notGranted.executionData?.binaryDataAccess).toBeUndefined();
+		});
+
 		it('stores the output files before it deletes the temporary execution', async () => {
 			const item = {
 				json: {},

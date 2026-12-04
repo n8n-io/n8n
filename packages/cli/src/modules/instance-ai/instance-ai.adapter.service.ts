@@ -1141,6 +1141,12 @@ export class InstanceAiAdapterService {
 								};
 							}
 						: undefined;
+				const input = request.input as
+					| Array<{ json: IDataObject; binary?: IBinaryKeyData }>
+					| undefined;
+				// The tool resolves `binary` only from conversation files, so grant the run
+				// exactly those, as the workflow runs of the Assistant do.
+				const binaryDataAccess = input ? collectBinaryDataIds(input) : [];
 				const result = await executeNodeService.run(user, {
 					type: request.type,
 					version: request.version,
@@ -1148,7 +1154,8 @@ export class InstanceAiAdapterService {
 						parameters: request.config.parameters as INodeParameters,
 						credentials: request.config.credentials,
 					},
-					input: request.input as Array<{ json: IDataObject; binary?: IBinaryKeyData }> | undefined,
+					input,
+					...(binaryDataAccess.length > 0 ? { binaryDataAccess } : {}),
 					...(storeOutputFiles ? { storeOutputFiles } : {}),
 					timeoutMs: request.timeoutMs,
 					projectId,
