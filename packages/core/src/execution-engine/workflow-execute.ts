@@ -2226,11 +2226,12 @@ export class WorkflowExecute {
 	private ensureAlwaysOutputData(
 		nodeSuccessData: INodeExecutionData[][] | null | undefined,
 		executionData: IExecuteData,
+		workflow: Workflow,
 	): INodeExecutionData[][] | null | undefined {
-		const hasOutputData =
-			!!nodeSuccessData && nodeSuccessData.some((outputData) => !!outputData?.length);
-		if (hasOutputData) return nodeSuccessData;
 		if (executionData.node.alwaysOutputData !== true) return nodeSuccessData;
+		if (this.hasItemsOnDeclaredOutput(nodeSuccessData, executionData.node, workflow)) {
+			return nodeSuccessData;
+		}
 
 		// Get pairedItem from all input items
 		const pairedItem: IPairedItemData[] = [];
@@ -2246,6 +2247,27 @@ export class WorkflowExecute {
 		nodeSuccessData ??= [];
 		nodeSuccessData[0] = [{ json: {}, pairedItem }];
 		return nodeSuccessData;
+	}
+
+	/**
+	 * Whether a declared main output of the node has items. Only declared outputs
+	 * count, because some nodes return more slots than they declare. The Filter
+	 * node, for example, returns its discarded items in a second slot.
+	 */
+	private hasItemsOnDeclaredOutput(
+		nodeSuccessData: INodeExecutionData[][] | null | undefined,
+		node: INode,
+		workflow: Workflow,
+	): boolean {
+		if (!nodeSuccessData) return false;
+
+		const nodeType = workflow.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
+		const outputs = NodeHelpers.getNodeOutputs(workflow, node, nodeType.description);
+		const mainOutputCount = NodeHelpers.getConnectionTypes(outputs).filter(
+			(output) => output === NodeConnectionTypes.Main,
+		).length;
+
+		return nodeSuccessData.slice(0, mainOutputCount).some((outputData) => !!outputData?.length);
 	}
 
 	/** Build the task record for a finished node run. */
@@ -2677,7 +2699,11 @@ export class WorkflowExecute {
 								this.runExecutionData.resultData.lastNodeExecuted = executionData.node.name;
 							}
 
-							nodeSuccessData = this.ensureAlwaysOutputData(nodeSuccessData, executionData);
+							nodeSuccessData = this.ensureAlwaysOutputData(
+								nodeSuccessData,
+								executionData,
+								workflow,
+							);
 
 							if (nodeSuccessData === null && !this.runExecutionData.waitTill) {
 								// If null gets returned it means that the node did succeed
