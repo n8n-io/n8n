@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed, inject } from 'vue';
-import { N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 import ResourceListRow from './ResourceListRow.vue';
@@ -54,22 +54,25 @@ function onSort(column: ResourceListColumn) {
 	<div v-if="columns.length" :class="$style.header" data-test-id="resources-list-header">
 		<ResourceListRow>
 			<template v-for="(column, index) in columns" :key="column.key" #[column.key]>
-				<button
+				<N8nButton
 					v-if="column.label && columnSorts(column).length"
-					type="button"
+					variant="ghost"
+					size="xsmall"
 					:class="[$style.sortButton, { [$style.sortButtonActive]: activeSort(column) }]"
 					:aria-label="sortLabel(column)"
 					:data-test-id="`resources-list-sort-${column.key}`"
 					@click="onSort(column)"
 				>
-					<N8nText size="small" :class="$style.label">{{ column.label }}</N8nText>
-					<N8nIcon
-						v-if="activeSort(column)"
-						:icon="activeSort(column)?.direction === 'ascending' ? 'arrow-up' : 'arrow-down'"
-						size="xsmall"
-						:class="$style.sortIcon"
-					/>
-				</button>
+					<span :class="$style.sortButtonContent">
+						<N8nText size="small" :class="$style.label">{{ column.label }}</N8nText>
+						<N8nIcon
+							v-if="activeSort(column)"
+							:icon="activeSort(column)?.direction === 'ascending' ? 'arrow-up' : 'arrow-down'"
+							size="xsmall"
+							:class="$style.sortIcon"
+						/>
+					</span>
+				</N8nButton>
 				<N8nText v-else-if="column.label" size="small" color="text-light" :class="$style.label">
 					{{ column.label }}
 				</N8nText>
@@ -88,7 +91,6 @@ function onSort(column: ResourceListColumn) {
 </template>
 
 <style lang="scss" module>
-@use '@n8n/design-system/css/mixins/focus';
 @use '@n8n/design-system/css/mixins/utils';
 
 .header {
@@ -102,24 +104,26 @@ function onSort(column: ResourceListColumn) {
 }
 
 .sortButton {
+	--button--color: var(--text-color--subtle);
+
+	min-width: 0;
+	max-width: 100%;
+	// The button padding moves the label; pull it back in line with the column below.
+	margin-inline-start: calc(-1 * var(--spacing--2xs));
+	// Keep the heading row as tall as the plain labels make it.
+	margin-block: calc(-1 * var(--spacing--4xs));
+
+	&:hover,
+	&.sortButtonActive {
+		--button--color: var(--text-color);
+	}
+}
+
+.sortButtonContent {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--4xs);
 	min-width: 0;
-	padding: 0;
-	border: none;
-	border-radius: var(--radius--sm);
-	background: none;
-	color: var(--text-color--subtle);
-	font: inherit;
-	cursor: pointer;
-
-	&:hover,
-	&.sortButtonActive {
-		color: var(--text-color);
-	}
-
-	@include focus.focus-visible-ring-offset;
 }
 
 .sortIcon {

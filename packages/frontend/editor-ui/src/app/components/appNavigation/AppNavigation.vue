@@ -240,10 +240,13 @@ function onRailItemClick(item: AppNavRailItem) {
 }
 
 // Projects opens the workflows of the first project in its list. A page that already
-// belongs to a project of the list stays open, so the click does not move the user away.
+// belongs to a project of the list stays open, and so does a full-view page, such as a
+// shared workflow, so the click does not move the user away.
 function openFirstProject() {
 	const first = projects.value[0];
-	if (!first || projects.value.some((project) => project.isCurrent)) return;
+	if (!first || isFullViewPage.value || projects.value.some((project) => project.isCurrent)) {
+		return;
+	}
 	keepProjectsPanel = true;
 	void router.push(first.to);
 }

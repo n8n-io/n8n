@@ -94,7 +94,7 @@ const navProject = (id: string, label: string, isPinned: boolean): AppNavProject
 	isPersonal: id === 'personal',
 	isPinned,
 	isCurrent: false,
-	to: `/projects/${id}`,
+	to: `/projects/${id}/workflows`,
 	links: [
 		{
 			id: `${id}-workflows`,
@@ -161,7 +161,8 @@ function setup({ collapsed, before }: { collapsed: boolean; before?: () => void 
 			...[
 				'/',
 				'/overview',
-				'/projects/:projectId',
+				'/projects/p1',
+				'/projects/:projectId/workflows',
 				'/workflows',
 				'/projects/:projectId/folders/:folderId/workflows',
 				'/projects/:projectId/agents/:agentId',
@@ -400,7 +401,9 @@ describe('AppNavigation', () => {
 
 			await openProjects(result);
 
-			await waitFor(() => expect(result.router.currentRoute.value.path).toBe('/projects/personal'));
+			await waitFor(() =>
+				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
+			);
 			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
 		});
 
@@ -409,7 +412,9 @@ describe('AppNavigation', () => {
 
 			await openProjects(result);
 
-			await waitFor(() => expect(result.router.currentRoute.value.path).toBe('/projects/personal'));
+			await waitFor(() =>
+				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
+			);
 			expect(result.queryByTestId('app-nav-docked')).not.toBeInTheDocument();
 		});
 
@@ -418,10 +423,22 @@ describe('AppNavigation', () => {
 			const icon = (item: HTMLElement) => within(item).getByTestId('rail-icon').dataset.icon;
 
 			await openProjects(result);
-			await waitFor(() => expect(result.router.currentRoute.value.path).toBe('/projects/personal'));
+			await waitFor(() =>
+				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
+			);
 
 			expect(icon(result.getByTestId('app-nav-projects'))).toBe('box-filled');
 			expect(icon(result.getByTestId('app-nav-overview'))).toBe('house');
+		});
+
+		it('keeps a full-view page, such as a shared workflow, open', async () => {
+			isFullViewPage.value = true;
+			const result = setupProjects();
+			await result.router.push('/workflows');
+
+			await openProjects(result);
+
+			expect(result.router.currentRoute.value.path).toBe('/workflows');
 		});
 
 		it('keeps the open page when it belongs to a project of the list', async () => {

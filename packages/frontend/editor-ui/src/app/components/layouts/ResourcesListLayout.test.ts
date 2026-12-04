@@ -7,6 +7,7 @@ import type router from 'vue-router';
 import { waitAllPromises } from '@/__tests__/utils';
 import userEvent from '@testing-library/user-event';
 import type { ProjectSharingData } from '@/features/collaboration/projects/projects.types';
+import { LIST_REFRESH_SKELETON_DELAY } from '@/app/constants/durations';
 
 const TEST_HOME_PROJECT: ProjectSharingData = vi.hoisted(() => ({
 	id: '1',
@@ -158,6 +159,33 @@ describe('ResourcesListLayout', () => {
 		});
 
 		expect(getByTestId('resources-list-search')).toBeInTheDocument();
+	});
+
+	it('keeps the rows during a quick refresh, and shows the skeleton only when it takes a while', async () => {
+		vi.useFakeTimers();
+		try {
+			const { getByTestId, queryByTestId, rerender } = renderComponent({
+				props: {
+					resources: TEST_WORKFLOWS,
+					type: 'list-paginated',
+				},
+				slots: { item: '<div data-test-id="row">Row</div>' },
+			});
+
+			await rerender({ resourcesRefreshing: true });
+			expect(getByTestId('paginated-list')).toBeInTheDocument();
+			expect(queryByTestId('resources-list-skeleton')).not.toBeInTheDocument();
+
+			await vi.advanceTimersByTimeAsync(LIST_REFRESH_SKELETON_DELAY);
+			expect(getByTestId('resources-list-skeleton')).toBeInTheDocument();
+			expect(queryByTestId('paginated-list')).not.toBeInTheDocument();
+
+			await rerender({ resourcesRefreshing: false });
+			expect(getByTestId('paginated-list')).toBeInTheDocument();
+			expect(queryByTestId('resources-list-skeleton')).not.toBeInTheDocument();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('should render scrollable list based on `type` prop', () => {

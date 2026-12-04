@@ -21,6 +21,7 @@ import { useDebounce } from '@n8n/composables/useDebounce';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useRoute, useRouter } from 'vue-router';
 import { useIntersectionObserver } from '@/app/composables/useIntersectionObserver';
+import { LIST_REFRESH_SKELETON_DELAY } from '@/app/constants/durations';
 
 import type { BaseFilters, Resource, SortingAndPaginationUpdates } from '@/Interface';
 import { isSharedResource, isResourceSortableByDate } from '@/app/utils/typeGuards';
@@ -174,6 +175,25 @@ const showLoadingState = computed(() => {
 			!filtersModel.value.search)
 	);
 });
+
+// A refresh keeps the current rows, so a quick one changes the list in place. Only a slow
+// refresh replaces them with the skeleton.
+const showRefreshSkeleton = ref(false);
+let refreshSkeletonTimer: ReturnType<typeof setTimeout> | undefined;
+watch(
+	() => props.resourcesRefreshing,
+	(refreshing) => {
+		clearTimeout(refreshSkeletonTimer);
+		if (!refreshing) {
+			showRefreshSkeleton.value = false;
+			return;
+		}
+		refreshSkeletonTimer = setTimeout(() => {
+			showRefreshSkeleton.value = true;
+		}, LIST_REFRESH_SKELETON_DELAY);
+	},
+	{ immediate: true },
+);
 
 const sortMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() =>
 	props.sortOptions.map((sortOption) => ({
@@ -360,6 +380,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
 	window.removeEventListener('keydown', captureSearchHotKey);
+	clearTimeout(refreshSkeletonTimer);
 });
 
 //methods
@@ -734,7 +755,7 @@ defineExpose({
 				<ResourceListHeader
 					v-if="
 						listColumns &&
-						!resourcesRefreshing &&
+						!showRefreshSkeleton &&
 						filteredAndSortedResources.length + prependedRowCount > 0
 					"
 					:class="$style.columnHeader"
@@ -764,9 +785,7 @@ defineExpose({
 
 				<slot name="preamble" />
 
-				<!-- Like the first load, a refresh shows the skeleton only when it takes a while, so a
-				quick one does not flash the skeleton before the result. -->
-				<div v-if="resourcesRefreshing" :class="['resource-list-loading', $style.listBleed]">
+				<div v-if="showRefreshSkeleton" :class="[$style.refreshSkeleton, $style.listBleed]">
 					<ResourceListSkeleton />
 				</div>
 				<div
@@ -994,6 +1013,13 @@ defineExpose({
 
 .datatableFooter {
 	padding-inline: var(--resource-list--inset);
+}
+
+.refreshSkeleton {
+	position: relative;
+	// The list scrolls with the page, so cap the skeleton at one screen.
+	max-height: 100vh;
+	overflow: hidden;
 }
 </style>
 
