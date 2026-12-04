@@ -1063,7 +1063,10 @@ export class TypeAvailabilityPolicyService {
 	) {
 		// Checked here too, because a change that leaves the rules as they are returns without a write.
 		await this.assertTeamProject(projectId);
-		const effective = await this.getEffectivePolicy(kind, projectId);
+		const [effective, instance] = await Promise.all([
+			this.getEffectivePolicy(kind, projectId),
+			projectId === null ? null : this.getEffectivePolicy(kind, null),
+		]);
 		if (effective.version !== expectedVersion) {
 			throw scopeVersionConflict(expectedVersion, effective.version);
 		}
@@ -1076,7 +1079,6 @@ export class TypeAvailabilityPolicyService {
 			policedType,
 			newRuleId: generateNanoId,
 		};
-		const instance = projectId === null ? null : await this.getEffectivePolicy(kind, null);
 		const rules =
 			instance === null
 				? applyAccessChanges(effective.rules, changes, resolvers)

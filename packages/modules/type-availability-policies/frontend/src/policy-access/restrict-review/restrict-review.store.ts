@@ -96,7 +96,7 @@ export const useRestrictReviewStore = defineStore(RESTRICT_REVIEW_STORE_ID, () =
 		kind: RestrictedTypeKind,
 		access: ReviewedAccess,
 		types: readonly SelectedType[],
-		total = types.length,
+		total: number,
 	): Promise<boolean> {
 		const changes = types.map((type) => ({ ...type, id: startChange(kind, type.name, true) }));
 		return await confirmRestrict(source, kind, changes, (items) => {

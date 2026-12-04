@@ -46,7 +46,6 @@ export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAcce
 			const row = options.rowOf(type.name);
 			return row?.editable ? [{ type, current: row.access }] : [];
 		});
-		const reviewed: ReviewedAccess | null = access === 'allow' ? null : access;
 		// Projects decide restricts an allowed type in every project without an allow rule, but
 		// loosens a restricted one.
 		const needsReview = ({ current }: { current: PolicyAction }) =>
@@ -65,7 +64,11 @@ export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAcce
 		if (toChange.length === 0) return null;
 		const toReview = toChange.filter(needsReview).map(({ type }) => type);
 		// A refused review leaves no pending entry, so the rows keep their access.
-		if (reviewed && toReview.length > 0 && !(await review(toReview, reviewed, toChange.length))) {
+		if (
+			access !== 'allow' &&
+			toReview.length > 0 &&
+			!(await review(toReview, access, toChange.length))
+		) {
 			return null;
 		}
 
