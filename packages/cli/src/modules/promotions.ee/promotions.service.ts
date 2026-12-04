@@ -1058,8 +1058,12 @@ export class PromotionsService {
 		);
 		const invalidCredentialIds = credentialIds.filter((id) => !branchCredentialIds.has(id));
 		if (invalidCredentialIds.length > 0) {
+			const displayedIds = invalidCredentialIds.slice(0, 20);
+			const omittedCount = invalidCredentialIds.length - displayedIds.length;
 			throw new BadRequestError(
-				`The following credentials are not selectable in this project: ${invalidCredentialIds.join(', ')}`,
+				`The following credentials are not selectable in this project: ${displayedIds.join(', ')}${
+					omittedCount > 0 ? `, and ${omittedCount} more` : ''
+				}`,
 			);
 		}
 
