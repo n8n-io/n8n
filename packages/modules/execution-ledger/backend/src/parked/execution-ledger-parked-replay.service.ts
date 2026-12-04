@@ -27,7 +27,6 @@ const REPLAY_BATCH_DELAY_MS = 250;
 const REPLAY_LOCK_TIMEOUT_MS = 30_000;
 
 export type ParkedReplayOptions = {
-	signal?: AbortSignal;
 	batchSize?: number;
 	batchDelayMs?: number;
 };
@@ -71,9 +70,9 @@ export class ExecutionLedgerParkedReplayService {
 		const batchSize = options.batchSize ?? REPLAY_BATCH_SIZE;
 		const batchDelayMs = options.batchDelayMs ?? REPLAY_BATCH_DELAY_MS;
 
-		const maxParkedId = await this.parkedRepository.findMaxParkedIdForStep(stepName, {});
+		const maxParkedId = await this.parkedRepository.findMaxParkedIdForStep(stepName);
 		if (maxParkedId === null) {
-			const remainingByStep = await this.parkedRepository.countRowsByStep({});
+			const remainingByStep = await this.parkedRepository.countRowsByStep();
 			return {
 				step: stepName,
 				targetSteps,
@@ -94,7 +93,7 @@ export class ExecutionLedgerParkedReplayService {
 		let afterLedgerId: string | undefined;
 
 		try {
-			while (!options.signal?.aborted) {
+			for (;;) {
 				const outcome = await this.dbLockService.withLockContext(
 					DbLock.EXECUTION_LEDGER_FOLD,
 					async (ctx) =>
@@ -118,17 +117,11 @@ export class ExecutionLedgerParkedReplayService {
 				}
 				afterLedgerId = outcome.lastLedgerId;
 
-				if (batchDelayMs > 0) {
-					try {
-						await sleep(batchDelayMs, options.signal);
-					} catch {
-						// `sleep` rejects only on abort, which the loop checks next.
-					}
-				}
+				if (batchDelayMs > 0) await sleep(batchDelayMs);
 			}
 		} catch (error) {
 			const remainingByStep = await this.parkedRepository
-				.countRowsByStep({})
+				.countRowsByStep()
 				.catch((): Record<string, number> => ({}));
 			this.logger.error('Replay of parked execution ledger rows stopped after an error', {
 				step: stepName,
@@ -140,7 +133,7 @@ export class ExecutionLedgerParkedReplayService {
 			throw error;
 		}
 
-		const remainingByStep = await this.parkedRepository.countRowsByStep({});
+		const remainingByStep = await this.parkedRepository.countRowsByStep();
 		this.logger.info('Finished replay of parked execution ledger rows', {
 			step: stepName,
 			targetSteps,
@@ -172,7 +165,7 @@ export class ExecutionLedgerParkedReplayService {
 		const step = this.stepRegistry.get(stepName);
 		if (!step) {
 			const registeredNames = this.stepRegistry.getAll().map((s) => s.name);
-			const parkedCounts = await this.parkedRepository.countRowsByStep({});
+			const parkedCounts = await this.parkedRepository.countRowsByStep();
 			throw new ParkedStepNotRegisteredError(stepName, registeredNames, parkedCounts);
 		}
 		return [step];

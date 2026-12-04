@@ -4,16 +4,10 @@ import { Container } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { DataSource } from '@n8n/typeorm';
 
-import { ledgerRow } from '../../../__tests__/ledger-rows';
+import { ledgerRow, rawRow } from '../../../__tests__/ledger-rows';
 import { ExecutionLedgerParkedEntity } from '../../entities/execution-ledger-parked.entity';
 import type { RawLedgerRow } from '../../ledger-row.parser';
 import { ExecutionLedgerParkedRepository } from '../execution-ledger-parked.repository';
-
-const rawRow = (id: number, overrides: Partial<RawLedgerRow> = {}): RawLedgerRow => ({
-	id: String(id),
-	...ledgerRow({ executionId: `exec-${id}` }),
-	...overrides,
-});
 
 describe('ExecutionLedgerParkedRepository', () => {
 	let parked: ExecutionLedgerParkedRepository;
