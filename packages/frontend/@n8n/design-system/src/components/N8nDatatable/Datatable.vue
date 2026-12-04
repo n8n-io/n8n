@@ -55,7 +55,7 @@ function getThStyle(column: DatatableColumn) {
 
 <template>
 	<div class="datatable datatableWrapper" v-bind="$attrs">
-		<N8nTableBase>
+		<N8nTableBase :variant="variant">
 			<thead>
 				<tr>
 					<th

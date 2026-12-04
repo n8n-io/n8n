@@ -49,6 +49,9 @@ const summaryTitles = computed<Record<keyof InsightsSummary, string>>(() => ({
 	averageRunTime: i18n.baseText('insights.banner.title.averageRunTime'),
 }));
 
+// With no data to show and none on the way, an empty frame would look broken.
+const hasContent = computed(() => props.loading || props.summary.length > 0);
+
 const summaryHasNoData = computed(() => {
 	const summaryValues = Object.values(props.summary);
 	return summaryValues.length > 0 && summaryValues.every((summary) => !summary.value);
@@ -83,7 +86,7 @@ const trackTabClick = (insightType: keyof InsightsSummary) => {
 </script>
 
 <template>
-	<div :class="$style.insightsWrapper">
+	<div v-if="hasContent" :class="$style.insightsWrapper">
 		<div :class="$style.insights">
 			<ul data-test-id="insights-summary-tabs">
 				<li

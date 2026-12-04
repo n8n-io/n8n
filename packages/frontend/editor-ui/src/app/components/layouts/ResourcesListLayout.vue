@@ -783,6 +783,7 @@ defineExpose({
 					<N8nDatatable
 						v-if="type === 'datatable'"
 						data-test-id="resources-table"
+						variant="flat"
 						:class="$style.datatable"
 						:columns="getColumns()"
 						:rows="filteredAndSortedResources"
@@ -796,7 +797,9 @@ defineExpose({
 						</template>
 
 						<template #postdata>
-							<slot name="postdata" />
+							<div :class="$style.datatableFooter">
+								<slot name="postdata" />
+							</div>
 						</template>
 					</N8nDatatable>
 				</div>
@@ -947,7 +950,16 @@ defineExpose({
 }
 
 .datatable {
-	padding-bottom: var(--spacing--sm);
+	// The wrapper reaches out by the inset, so the cell text lines up with the page title.
+	--n8n-table--inset: var(--resource-list--inset);
+
+	:global(.pagination) {
+		padding-inline: var(--resource-list--inset);
+	}
+}
+
+.datatableFooter {
+	padding-inline: var(--resource-list--inset);
 }
 </style>
 
