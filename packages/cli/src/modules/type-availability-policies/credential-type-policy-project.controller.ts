@@ -80,12 +80,13 @@ export class CredentialTypePolicyProjectController {
 		_res: Response,
 		@Body dto: SetProjectTypeAccessDto,
 	) {
-		const result = await this.service.setTypeAccess(
+		const result = await this.service.setProjectTypeAccess(
 			CREDENTIAL_TYPES_KIND,
 			req.params.projectId,
 			dto.changes,
 			dto.version,
 			req.user.id,
+			Object.keys(this.credentialTypes.getKnownTypes()),
 		);
 
 		return {
@@ -94,6 +95,7 @@ export class CredentialTypePolicyProjectController {
 			defaultAction: result.defaultAction,
 			version: result.version,
 			warnings: result.warnings,
+			access: result.access,
 		};
 	}
 

@@ -113,12 +113,12 @@ export class CredentialTypePolicyInstanceController {
 		_res: Response,
 		@Body dto: SetInstanceTypeAccessDto,
 	) {
-		const result = await this.service.setTypeAccess(
+		const result = await this.service.setInstanceTypeAccess(
 			CREDENTIAL_TYPES_KIND,
-			null,
 			dto.changes,
 			dto.version,
 			req.user.id,
+			Object.keys(this.credentialTypes.getKnownTypes()),
 		);
 
 		return {
@@ -127,6 +127,7 @@ export class CredentialTypePolicyInstanceController {
 			defaultAction: result.defaultAction,
 			version: result.version,
 			warnings: result.warnings,
+			access: result.access,
 		};
 	}
 

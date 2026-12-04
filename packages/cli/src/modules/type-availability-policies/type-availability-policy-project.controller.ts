@@ -82,12 +82,14 @@ export class TypeAvailabilityPolicyProjectController {
 		_res: Response,
 		@Body dto: SetProjectTypeAccessDto,
 	) {
-		const result = await this.service.setTypeAccess(
+		const result = await this.service.setProjectTypeAccess(
 			NODE_TYPES_KIND,
 			req.params.projectId,
 			dto.changes,
 			dto.version,
 			req.user.id,
+			Object.keys(this.nodeTypes.getKnownTypes()),
+			await this.listedNodeTypes.filter(),
 		);
 
 		return {
@@ -96,6 +98,7 @@ export class TypeAvailabilityPolicyProjectController {
 			defaultAction: result.defaultAction,
 			version: result.version,
 			warnings: result.warnings,
+			access: result.access,
 		};
 	}
 

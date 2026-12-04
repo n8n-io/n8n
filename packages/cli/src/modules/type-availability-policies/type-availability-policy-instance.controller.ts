@@ -77,6 +77,17 @@ export class TypeAvailabilityPolicyInstanceController {
 		_res: Response,
 		@Query query: GetInstanceNodeTypeAccessQueryDto,
 	): Promise<InstanceTypeAccessResponse> {
+		const { typeNames, listTypes, catalogNodes } = await this.accessInputs(query);
+		const access = await this.service.getInstanceAccess(NODE_TYPES_KIND, typeNames, listTypes);
+
+		return withUninstalledCommunityTypes(access, catalogNodes);
+	}
+
+	/**
+	 * The installed types and, when the query asks for them, the uninstalled catalog nodes. One
+	 * evaluation covers both lists, so that the `version` of the access holds for each row.
+	 */
+	private async accessInputs(query: GetInstanceNodeTypeAccessQueryDto) {
 		const installedNames = Object.keys(this.nodeTypes.getKnownTypes());
 		const [catalogNodes, listTypes] = await Promise.all([
 			query.includeUninstalledCommunityTypes
@@ -84,14 +95,12 @@ export class TypeAvailabilityPolicyInstanceController {
 				: [],
 			this.listedNodeTypes.filter(),
 		]);
-		// One evaluation for both lists, so that the `version` of the response holds for each row.
-		const access = await this.service.getInstanceAccess(
-			NODE_TYPES_KIND,
-			[...installedNames, ...catalogNodes.map((node) => node.name)],
-			listTypes,
-		);
 
-		return withUninstalledCommunityTypes(access, catalogNodes);
+		return {
+			typeNames: [...installedNames, ...catalogNodes.map((node) => node.name)],
+			listTypes,
+			catalogNodes,
+		};
 	}
 
 	@Get('/project-access')
@@ -112,13 +121,16 @@ export class TypeAvailabilityPolicyInstanceController {
 		req: AuthenticatedRequest,
 		_res: Response,
 		@Body dto: SetInstanceTypeAccessDto,
+		@Query query: GetInstanceNodeTypeAccessQueryDto,
 	) {
-		const result = await this.service.setTypeAccess(
+		const { typeNames, listTypes, catalogNodes } = await this.accessInputs(query);
+		const result = await this.service.setInstanceTypeAccess(
 			NODE_TYPES_KIND,
-			null,
 			dto.changes,
 			dto.version,
 			req.user.id,
+			typeNames,
+			listTypes,
 		);
 
 		return {
@@ -127,6 +139,7 @@ export class TypeAvailabilityPolicyInstanceController {
 			defaultAction: result.defaultAction,
 			version: result.version,
 			warnings: result.warnings,
+			access: withUninstalledCommunityTypes(result.access, catalogNodes),
 		};
 	}
 
