@@ -27,6 +27,7 @@ import {
 	RestController,
 } from '@n8n/decorators';
 import type { NextFunction, Response } from 'express';
+import { sanitizeFilename } from '@n8n/utils/files/sanitize-filename';
 import { DataTableRowReturn } from 'n8n-workflow';
 
 import {
@@ -314,17 +315,12 @@ export class DataTableController {
 				query.includeSystemColumns,
 			);
 
-			const safeTableName =
-				Array.from(dataTableName, (character) => {
-					const code = character.charCodeAt(0);
-					return code < 32 || code === 127 || character === '/' || character === '\\'
-						? '_'
-						: character;
-				}).join('') || 'data-table';
-			const filename = `${safeTableName}.csv`;
+			const filename = `${sanitizeFilename(dataTableName)}.csv`;
 			res.attachment(filename);
 			res.setHeader('Content-Type', 'text/csv; charset=utf-8');
 			res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+			res.setHeader('Cache-Control', 'no-store');
+			res.setHeader('X-Accel-Buffering', 'no');
 			return csvStream;
 		} catch (e: unknown) {
 			if (e instanceof DataTableNotFoundError) {

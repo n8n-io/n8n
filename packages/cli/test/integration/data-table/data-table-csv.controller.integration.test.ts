@@ -138,6 +138,8 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 		expect(response.headers['content-disposition']).toContain('People.csv');
 		expect(response.headers['content-type']).toBe('text/csv; charset=utf-8');
 		expect(response.headers['access-control-expose-headers']).toBe('Content-Disposition');
+		expect(response.headers['cache-control']).toBe('no-store');
+		expect(response.headers['x-accel-buffering']).toBe('no');
 		expect(response.text.charCodeAt(0)).toBe(0xfeff);
 		expect(response.text.split('\uFEFF')).toHaveLength(2);
 
@@ -373,7 +375,7 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			.expect(200);
 
 		expect(response.headers['content-disposition']).toContain(
-			'T%C3%A4ble%20%22With%22%20Special%2C%20Chars%20%E2%98%83.csv',
+			'T%C3%A4ble%20_With_%20Special%2C%20Chars%20%E2%98%83.csv',
 		);
 	});
 
