@@ -45,7 +45,9 @@ describe('WorkflowPreExecute', () => {
 		externalHooks.run.mockResolvedValue(undefined);
 		policyEnforcementService.hasChecksFor.mockReturnValue(false);
 		policyEnforcementService.enforceExecutionAdmission.mockReset();
-		ownershipService.getWorkflowProjectCached.mockResolvedValue(mock<Project>({ id: 'project-1' }));
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'project-1', type: 'team' }),
+		);
 	});
 
 	it('runs workflow.preExecute before a row would be created', async () => {
@@ -229,14 +231,31 @@ describe('WorkflowPreExecute', () => {
 			await expect(preExecute.run(workflowData, 'webhook')).rejects.toBe(error);
 		});
 
-		it('passes the project id to the admission context', async () => {
+		it('passes the looked-up project id and type to the admission context', async () => {
 			await preExecute.run(workflowData, 'webhook', undefined, undefined, 'project-1');
 
+			expect(ownershipService.getWorkflowProjectCached).toHaveBeenCalledTimes(1);
 			expect(policyEnforcementService.enforceExecutionAdmission).toHaveBeenCalledWith(
-				expect.objectContaining({ projectId: 'project-1', mode: 'webhook' }),
+				expect.objectContaining({ projectId: 'project-1', projectType: 'team', mode: 'webhook' }),
 				{ kind: 'system', reason: 'execution' },
 			);
+		});
+
+		it('skips the project lookup when the caller passes the project id and type', async () => {
+			await preExecute.run(
+				workflowData,
+				'webhook',
+				undefined,
+				undefined,
+				'supplied-project',
+				'personal',
+			);
+
 			expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
+			expect(policyEnforcementService.enforceExecutionAdmission).toHaveBeenCalledWith(
+				expect.objectContaining({ projectId: 'supplied-project', projectType: 'personal' }),
+				{ kind: 'system', reason: 'execution' },
+			);
 		});
 	});
 });

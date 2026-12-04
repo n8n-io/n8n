@@ -428,7 +428,7 @@ export async function executeWorkflow(
 	}
 
 	const { OwnershipService } = await import('@/services/ownership.service.js');
-	const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+	const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 		Container.get(OwnershipService),
 		workflowData.id,
 	);
@@ -441,6 +441,7 @@ export async function executeWorkflow(
 			runData.source,
 			undefined,
 			projectId,
+			projectType,
 		));
 	} catch (error) {
 		throw PreExecuteBlockedError.unwrap(error);
