@@ -30,6 +30,12 @@ export function isContainedWithin(parentPath: string, childPath: string): boolea
 	return childPath.startsWith(parentPath + path.sep);
 }
 
+/** `replaceExtension('nodes/Foo.node.js', '.json')` is `nodes/Foo.node.json` */
+export function replaceExtension(filePath: string, extension: string): string {
+	const { dir, name } = path.parse(filePath);
+	return path.join(dir, `${name}${extension}`);
+}
+
 /**
  * Joins the given paths to the parentPath, ensuring that the resulting path
  * is still contained within the parentPath. If not, it throws an error to

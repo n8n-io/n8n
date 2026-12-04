@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { findObjectProperty, getStringLiteralValue } from './ast-utils.js';
-import { isContainedWithin, readPackageJsonN8n } from './file-utils.js';
+import { isContainedWithin, readPackageJsonN8n, replaceExtension } from './file-utils.js';
 
 export type CodexOwner =
 	| { readonly status: 'unregistered' }
@@ -26,30 +26,33 @@ function readRegisteredNodes(packageJsonPath: string): string[] {
 
 /**
  * Finds the node in "n8n.nodes" that a codex file belongs to. n8n reads the
- * codex at `${filePath}on` of the registered file (`dist/nodes/Foo/Foo.node.js`
- * → `Foo.node.json`), and a source checkout keeps it next to the TypeScript
- * source. The node file next to the codex wins, so a stale `dist/` does not
- * shadow the source.
+ * codex next to the registered file, with a `.json` extension
+ * (`dist/nodes/Foo/Foo.node.js` → `Foo.node.json`), and a source checkout keeps
+ * it next to the TypeScript source. The node file next to the codex wins, so a
+ * stale `dist/` does not shadow the source.
  */
 export function findCodexOwner(packageJsonPath: string, codexPath: string): CodexOwner {
 	const packageDir = path.dirname(packageJsonPath);
 	const codex = path.resolve(codexPath);
 
 	for (const registeredPath of readRegisteredNodes(packageJsonPath)) {
-		const sourcePath = registeredPath.replace(/^dist\//, '');
-		const nodeFiles = [
-			{ codexOwner: registeredPath, nodePath: registeredPath },
-			{ codexOwner: sourcePath, nodePath: sourcePath.replace(/\.js$/, '.ts') },
-		];
+		// n8n appends "on" to the node file path, so only a `.js` node gets a `.json`
+		// codex. A `.cjs` node gets `.cjson`
+		if (path.extname(registeredPath) !== '.js') {
+			continue;
+		}
+
+		const sourcePath = replaceExtension(registeredPath.replace(/^dist\//, ''), '.ts');
+		const nodeFiles = [registeredPath, sourcePath];
 		const nextToCodex = nodeFiles.find(
-			({ codexOwner }) => resolveInPackage(packageDir, `${codexOwner}on`) === codex,
+			(nodePath) => resolveInPackage(packageDir, replaceExtension(nodePath, '.json')) === codex,
 		);
 		if (!nextToCodex) {
 			continue;
 		}
 
-		const nodeFile = [nextToCodex, ...nodeFiles.filter((candidate) => candidate !== nextToCodex)]
-			.map(({ nodePath }) => resolveInPackage(packageDir, nodePath))
+		const nodeFile = [nextToCodex, ...nodeFiles.filter((nodePath) => nodePath !== nextToCodex)]
+			.map((nodePath) => resolveInPackage(packageDir, nodePath))
 			.find((candidate) => candidate !== null && existsSync(candidate));
 		return nodeFile ? { status: 'found', nodeFile } : { status: 'nodeFileMissing' };
 	}
