@@ -272,4 +272,16 @@ describe('useExecutionPushRepair', () => {
 			useExecutionDataStore(createExecutionDataId(V2_ID)).execution?.data?.resultData.runData,
 		).toEqual({});
 	});
+
+	it('does not fetch for a queued repair when a v1 run took over', async () => {
+		trackRun();
+		const answer = holdServerAnswer();
+
+		void repair.repair('reconnect');
+		void repair.repair('silence');
+		executionState().setActiveExecutionId('42');
+		await answer(serverExecution('running'));
+
+		expect(getExecution).toHaveBeenCalledTimes(1);
+	});
 });
