@@ -2172,7 +2172,10 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 				direction,
 			);
 		} else {
-			qb.orderBy(`workflow.${column}`, direction);
+			qb.orderBy(
+				`CASE WHEN workflow.${column} IS NULL THEN 1 ELSE 0 END`,
+				'ASC',
+			).addOrderBy(`workflow.${column}`, direction);
 		}
 
 		// Equal values need a unique key so offset pages do not skip or repeat a row.
