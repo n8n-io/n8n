@@ -1,4 +1,4 @@
-import { computed, defineComponent, nextTick, ref } from 'vue';
+import { computed, defineComponent, nextTick, reactive, ref } from 'vue';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import { fireEvent, waitFor, within } from '@testing-library/vue';
 import { createTestingPinia } from '@pinia/testing';
@@ -20,7 +20,8 @@ import { PEEK_CLOSE_DELAY, PEEK_OPEN_DELAY } from './useNavigationPeek';
 const activeItemId = ref<string | null>('overview');
 const topUp = vi.fn();
 
-const railItems: AppNavRailItem[] = [
+// Reactive, so a test can take an item off the rail.
+const railItems = reactive<AppNavRailItem[]>([
 	{
 		id: 'overview',
 		label: 'Overview',
@@ -37,7 +38,7 @@ const railItems: AppNavRailItem[] = [
 		group: 'project',
 		testId: 'app-nav-project',
 	},
-];
+]);
 
 const sectionsFor = (itemId: string | null | undefined): AppNavSection[] =>
 	itemId
@@ -75,7 +76,7 @@ const sectionsFor = (itemId: string | null | undefined): AppNavSection[] =>
 vi.mock('./useAppNavigation', async (importOriginal) => ({
 	...(await importOriginal<typeof import('./useAppNavigation')>()),
 	useAppNavigation: () => ({
-		railItems: computed(() => railItems),
+		railItems: computed(() => [...railItems]),
 		activeItemId: computed(() => activeItemId.value),
 		sectionsFor,
 		railItemById: (id: string | null | undefined) => railItems.find((item) => item.id === id),
@@ -323,9 +324,9 @@ describe('AppNavigation', () => {
 			railItems.splice(railItems.indexOf(projectsItem), 1);
 		});
 
-		function setupProjects(before?: () => void) {
+		function setupProjects(before?: () => void, { collapsed = true } = {}) {
 			return setup({
-				collapsed: true,
+				collapsed,
 				before: () => {
 					const projectsStore = mockedStore(useProjectsStore);
 					projectsStore.isTeamProjectFeatureEnabled = true;
@@ -419,6 +420,77 @@ describe('AppNavigation', () => {
 			);
 		});
 
+		it('does not keep the Projects panel for a later navigation after a link to the open page', async () => {
+			navProjects.value[1].isCurrent = true;
+			const result = setupProjects();
+			await result.router.push('/workflows');
+			const list = await openProjects(result);
+
+			// The link opens the page that is already open, so no navigation follows.
+			await fireEvent.click(within(list).getByText('Marketing workflows'));
+			activeItemId.value = 'overview';
+			await result.router.push('/overview');
+
+			await waitFor(() =>
+				expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Overview'),
+			);
+		});
+
+		it('keeps the docked Projects panel when it pins the project of the open page', async () => {
+			// An unpinned project page selects Projects, which docks its panel.
+			activeItemId.value = 'projects';
+			const salesItem: AppNavRailItem = {
+				id: 'project:p2',
+				label: 'Sales',
+				icon: { type: 'icon', value: 'layers' },
+				to: '/projects/p2',
+				group: 'project',
+				testId: 'app-nav-project-sales',
+			};
+			const result = setupProjects(
+				() => {
+					const favoritesStore = mockedStore(useFavoritesStore);
+					favoritesStore.isFavorite = vi.fn(() => false);
+					// The pinned project gets its own rail item, and becomes the active item.
+					favoritesStore.toggleFavorite = vi.fn(async () => {
+						railItems.push(salesItem);
+						activeItemId.value = salesItem.id;
+					});
+				},
+				{ collapsed: false },
+			);
+			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
+
+			const list = result.getByTestId('app-nav-projects-list');
+			try {
+				await fireEvent.click(within(list).getAllByTestId('app-nav-projects-pin')[1]);
+
+				await waitFor(() => expect(activeItemId.value).toBe(salesItem.id));
+				expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
+			} finally {
+				const index = railItems.findIndex((item) => item.id === salesItem.id);
+				if (index !== -1) railItems.splice(index, 1);
+			}
+		});
+
+		it('starts no pin drag from a page link of a project', async () => {
+			const result = setupProjects();
+			const list = await openProjects(result);
+			const [, , salesToggle] = within(list).getAllByTestId('app-nav-projects-toggle');
+			await fireEvent.click(salesToggle);
+
+			const link = within(list).getByText('Sales workflows');
+			const setData = vi.fn();
+			const event = new Event('dragstart', { bubbles: true, cancelable: true });
+			Object.defineProperty(event, 'dataTransfer', { value: { setData } });
+			link.dispatchEvent(event);
+			await nextTick();
+
+			expect(setData).not.toHaveBeenCalled();
+			await fireEvent.dragOver(result.getByTestId('app-nav-rail'));
+			expect(result.queryByTestId('app-nav-drop-slot')).not.toBeInTheDocument();
+		});
+
 		it('pins and unpins a team project, but not Personal', async () => {
 			const result = setupProjects();
 			const list = await openProjects(result);
@@ -453,7 +525,8 @@ describe('AppNavigation', () => {
 				effectAllowed: 'none',
 				dropEffect: 'none',
 			};
-			const [, , sales] = within(list).getAllByTestId('app-nav-projects-project');
+			const [personal, , sales] = within(list).getAllByTestId('app-nav-projects-row');
+			expect(personal).toHaveAttribute('draggable', 'false');
 			expect(sales).toHaveAttribute('draggable', 'true');
 			// jsdom has no DataTransfer, so the events carry a stand-in.
 			const drag = async (target: HTMLElement, type: string) => {
@@ -709,6 +782,27 @@ describe('AppNavigation', () => {
 			expect(uiStore.sidebarMenuCollapsed).toBe(false);
 			// The pinned panel keeps the hovered item, not the active one.
 			await waitFor(() => expect(panelTitle(getByTestId('app-nav-docked'))).toBe('Marketing'));
+		});
+
+		it('shows the panel of the open page when the pinned item leaves the rail', async () => {
+			vi.useFakeTimers();
+			const { getByTestId } = setup({ collapsed: true });
+			await fireEvent.mouseEnter(getByTestId('app-nav-project'));
+			vi.advanceTimersByTime(PEEK_OPEN_DELAY);
+			await waitFor(() => expect(getByTestId('app-nav-floating')).toBeInTheDocument());
+			const toggle = getByTestId('app-nav-floating').querySelector(
+				'[data-test-id="app-nav-toggle"]',
+			);
+			await fireEvent.click(toggle!);
+			await waitFor(() => expect(panelTitle(getByTestId('app-nav-docked'))).toBe('Marketing'));
+
+			// Unstarring the project takes it off the rail without a navigation.
+			const [marketing] = railItems.splice(1, 1);
+			try {
+				await waitFor(() => expect(panelTitle(getByTestId('app-nav-docked'))).toBe('Overview'));
+			} finally {
+				railItems.splice(1, 0, marketing);
+			}
 		});
 
 		it('keeps the floating panel open after a rail click, until the pointer leaves', async () => {

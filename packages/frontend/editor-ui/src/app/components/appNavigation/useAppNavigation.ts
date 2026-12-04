@@ -215,10 +215,11 @@ export function useAppNavigation() {
 			.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
 	});
 
-	// A starred project is pinned to the rail, in the order the user pinned it.
+	// A starred project is pinned to the rail, in the order the user pinned it, so a new pin
+	// goes to the end. The server lists the newest favorite first.
 	const pinnedProjects = computed(() => {
 		const byId = new Map(teamProjects.value.map((project) => [project.id, project]));
-		return favoritesStore.projectFavoriteIds.flatMap((id) => {
+		return [...favoritesStore.projectFavoriteIds].reverse().flatMap((id) => {
 			const project = byId.get(id);
 			return project ? [project] : [];
 		});

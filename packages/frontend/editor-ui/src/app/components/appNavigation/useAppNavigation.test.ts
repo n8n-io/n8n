@@ -174,6 +174,7 @@ describe('useAppNavigation', () => {
 		});
 
 		it('adds the pinned team projects after Personal, in the order they were pinned', () => {
+			// The server lists the newest favorite first.
 			mockedStore(useFavoritesStore).favorites = [
 				favorite('team-b', 'project', 'Beta'),
 				favorite('team-a', 'project', 'alpha'),
@@ -183,7 +184,7 @@ describe('useAppNavigation', () => {
 
 			expect(
 				nav.railItems.value.filter((item) => item.group === 'project').map((i) => i.id),
-			).toEqual([projectItemId('personal-1'), projectItemId('team-b'), projectItemId('team-a')]);
+			).toEqual([projectItemId('personal-1'), projectItemId('team-a'), projectItemId('team-b')]);
 		});
 
 		it('leaves out the Assistant and Inbox when they are not available', () => {

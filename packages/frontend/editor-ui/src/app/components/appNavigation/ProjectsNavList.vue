@@ -92,13 +92,17 @@ function onDragStart(event: DragEvent, project: AppNavProject) {
 				v-for="project in projects"
 				:key="project.id"
 				:class="$style.project"
-				:draggable="!project.isPersonal"
 				data-test-id="app-nav-projects-project"
 				:data-project-id="project.id"
-				@dragstart="onDragStart($event, project)"
-				@dragend="endDrag"
 			>
-				<div :class="$style.projectRow">
+				<!-- Only the row drags, so a drag of a page link below it pins nothing. -->
+				<div
+					:class="$style.projectRow"
+					:draggable="!project.isPersonal"
+					data-test-id="app-nav-projects-row"
+					@dragstart="!project.isPersonal && onDragStart($event, project)"
+					@dragend="endDrag"
+				>
 					<button
 						type="button"
 						:class="$style.projectToggle"
@@ -188,10 +192,6 @@ function onDragStart(event: DragEvent, project: AppNavProject) {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--5xs);
-
-	&[draggable='true'] .projectToggle {
-		cursor: grab;
-	}
 }
 
 .projectRow {
@@ -202,6 +202,10 @@ function onDragStart(event: DragEvent, project: AppNavProject) {
 	&:hover .pin,
 	.pin:focus-visible {
 		opacity: 1;
+	}
+
+	&[draggable='true'] .projectToggle {
+		cursor: grab;
 	}
 }
 

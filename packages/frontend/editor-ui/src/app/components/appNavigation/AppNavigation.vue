@@ -10,7 +10,7 @@ import {
 	useTemplateRef,
 	watch,
 } from 'vue';
-import { RouterLink, useRoute, type RouteLocationRaw } from 'vue-router';
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 import { useEventListener } from '@vueuse/core';
 import {
 	N8nIcon,
@@ -68,6 +68,7 @@ import { useNavigationPeek } from './useNavigationPeek';
 import { useProjectPinDrag } from './useProjectPinDrag';
 
 const route = useRoute();
+const router = useRouter();
 const i18n = useI18n();
 const telemetry = useTelemetry();
 const settingsStore = useSettingsStore();
@@ -138,6 +139,12 @@ const dockedItemId = computed(() =>
 	isExpanded.value ? (pinnedItemId.value ?? activeItemId.value) : null,
 );
 const isDocked = computed(() => dockedItemId.value !== null);
+// A pinned item can leave the rail without a navigation, such as an unstarred project.
+watch(railItems, (items) => {
+	if (pinnedItemId.value !== null && !items.some((item) => item.id === pinnedItemId.value)) {
+		pinnedItemId.value = null;
+	}
+});
 const peek = useNavigationPeek({ enabled: () => !isDocked.value, carryOver: true });
 
 // A panel that keyboard focus opened closes when focus moves to an element outside the
@@ -159,9 +166,10 @@ const { scrollMaskAttrs } = useScrollEdges(railProjectsRef, { axis: 'vertical' }
 const panelItemId = computed(() => (isDocked.value ? dockedItemId.value : peek.peekItemId.value));
 // A docked item without a page, such as Projects, is the selected item while its panel shows.
 // Otherwise the item of the open page is.
-const isPagelessItemDocked = computed(
-	() => isDocked.value && railItemById(dockedItemId.value)?.to === undefined,
-);
+const isPagelessItemDocked = computed(() => {
+	const item = isDocked.value ? railItemById(dockedItemId.value) : undefined;
+	return item !== undefined && item.to === undefined;
+});
 const selectedItemId = computed(() =>
 	isPagelessItemDocked.value ? dockedItemId.value : activeItemId.value,
 );
@@ -218,6 +226,8 @@ const toast = useToast();
 
 async function setProjectPinned(projectId: string, pinned: boolean) {
 	if (favoritesStore.isFavorite(projectId, 'project') === pinned) return;
+	// The current project gets its own rail item, which would take over the docked Projects list.
+	if (dockedItemId.value === PROJECTS_ITEM_ID) pinnedItemId.value = PROJECTS_ITEM_ID;
 	try {
 		await favoritesStore.toggleFavorite(projectId, 'project');
 	} catch (error) {
@@ -274,7 +284,12 @@ async function onUnfavorite(link: AppNavLink) {
 
 function onLinkNavigate(link: AppNavLink) {
 	link.action?.();
-	keepProjectsPanel = isDocked.value && panelItemId.value === PROJECTS_ITEM_ID;
+	// Only a link to another page navigates, and the next route change clears the flag.
+	keepProjectsPanel =
+		isDocked.value &&
+		panelItemId.value === PROJECTS_ITEM_ID &&
+		link.to !== undefined &&
+		router.resolve(link.to).fullPath !== route.fullPath;
 	// A starred workflow can live in any project, so it opens without a current project.
 	if (link.favorite?.resourceType === 'workflow') projectsStore.setCurrentProject(null);
 	if (link.id === 'new-chat') {

@@ -58,6 +58,7 @@ vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
 		activeItemId: { value: undefined },
 		sectionsFor: () => [],
 		railItemById: () => undefined,
+		currentLocation: { value: undefined },
 	}),
 }));
 
