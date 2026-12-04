@@ -54,14 +54,16 @@ export const CodexMatchesNodeFilenameRule = createRule({
 					const expected = path.basename(`${registeredPath}on`);
 					// A file that several nodes could own is only blamed on the node it is
 					// named after, so a node without a codex is not reported for another's
-					const found = orphans
-						.filter(
-							(orphan) =>
-								claimCounts.get(orphan) === 1 ||
-								path.basename(orphan).toLowerCase() === expected.toLowerCase(),
-						)
-						.map((orphan) => path.basename(orphan));
-					if (found.length === 0) {
+					const found = new Set(
+						orphans
+							.filter(
+								(orphan) =>
+									claimCounts.get(orphan) === 1 ||
+									path.basename(orphan).toLowerCase() === expected.toLowerCase(),
+							)
+							.map((orphan) => path.basename(orphan)),
+					);
+					if (found.size === 0) {
 						continue;
 					}
 
@@ -71,7 +73,7 @@ export const CodexMatchesNodeFilenameRule = createRule({
 						data: {
 							registeredPath,
 							expected,
-							found: [...new Set(found)].map((name) => `"${name}"`).join(', '),
+							found: [...found].map((name) => `"${name}"`).join(', '),
 						},
 					});
 				}
@@ -105,12 +107,8 @@ function findOrphanCodexFiles(
 	const orphans: string[] = [];
 
 	for (const codexPath of codexLocations(packageDir, registeredPath)) {
-		let fileNames: string[];
-		try {
-			fileNames = readdirSync(path.dirname(codexPath));
-		} catch {
-			continue;
-		}
+		const folder = path.dirname(codexPath);
+		const fileNames = listFolder(folder);
 
 		// Compare with the directory listing, since a case-insensitive file system
 		// would find `foo.node.json` for `Foo.node.json`, which n8n on Linux does not.
@@ -121,10 +119,19 @@ function findOrphanCodexFiles(
 		orphans.push(
 			...fileNames
 				.filter((fileName) => fileName.endsWith('.node.json'))
-				.map((fileName) => path.resolve(path.dirname(codexPath), fileName))
+				.map((fileName) => path.resolve(folder, fileName))
 				.filter((filePath) => !expectedCodexFiles.has(filePath)),
 		);
 	}
 	// Both places are the same folder when the registered path is not under `dist/`
 	return [...new Set(orphans)];
+}
+
+/** Empty when the folder does not exist */
+function listFolder(folder: string): string[] {
+	try {
+		return readdirSync(folder);
+	} catch {
+		return [];
+	}
 }
