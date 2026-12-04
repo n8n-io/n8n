@@ -264,7 +264,7 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 			expect(gauge.value({ step: '_unreadable' })).toBe(0);
 		});
 
-		it('keeps last values without resetting when the database is unavailable', async () => {
+		it('reports NaN for known steps when the database is unavailable', async () => {
 			parkedStats.getParkedRowCounts.mockResolvedValueOnce({
 				_unreadable: 0,
 				workflow_statistics: 3,
@@ -274,8 +274,8 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 			dbConnection.connectionState.connected = false;
 
 			const gauge = await collectParked();
-			expect(gauge.value({ step: '_unreadable' })).toBe(0);
-			expect(gauge.value({ step: 'workflow_statistics' })).toBe(3);
+			expect(gauge.value({ step: '_unreadable' })).toBeNaN();
+			expect(gauge.value({ step: 'workflow_statistics' })).toBeNaN();
 		});
 	});
 });
