@@ -1284,3 +1284,40 @@ describe('onboarding loading state', () => {
 		});
 	});
 });
+
+describe('project MCP access action', () => {
+	const TEAM_PROJECT = {
+		id: '1',
+		name: 'Project 1',
+		type: 'team',
+		scopes: ['workflow:update'],
+	} as unknown as Project;
+
+	beforeEach(async () => {
+		pinia = createTestingPinia({ initialState });
+		workflowsListStore = mockedStore(useWorkflowsListStore);
+		foldersStore = mockedStore(useFoldersStore);
+		settingsStore = mockedStore(useSettingsStore);
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
+		workflowsListStore.fetchActiveWorkflows.mockResolvedValue([]);
+		foldersStore.fetchTotalWorkflowsAndFoldersCount.mockResolvedValue(0);
+		settingsStore.isModuleActive.mockImplementation((name: string) => name === 'mcp');
+		mockedStore(useProjectsStore).currentProject = TEAM_PROJECT;
+	});
+
+	it('shows the MCP access action in the project header at the project root', async () => {
+		await router.push('/1');
+		const { getByTestId } = renderComponent({ pinia });
+		await waitAllPromises();
+
+		expect(getByTestId('project-header-actions')).toBeInTheDocument();
+	});
+
+	it('leaves the MCP access action to the breadcrumbs inside a folder', async () => {
+		await router.push('/1/folders/2');
+		const { queryByTestId } = renderComponent({ pinia });
+		await waitAllPromises();
+
+		expect(queryByTestId('project-header-actions')).not.toBeInTheDocument();
+	});
+});

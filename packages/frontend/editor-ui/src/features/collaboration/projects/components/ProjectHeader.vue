@@ -695,6 +695,7 @@ const onSelect = (action: string, source: CreateSource) => {
 								@click="onSelect(selectedMainButtonType, 'button')"
 							/>
 						</ProjectCreateResource>
+						<slot name="actions"></slot>
 					</div>
 				</N8nTooltip>
 			</div>

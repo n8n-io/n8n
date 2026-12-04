@@ -110,7 +110,7 @@ import {
 	type ProjectSharingData,
 	ProjectTypes,
 } from '@/features/collaboration/projects/projects.types';
-import type { PathItem } from '@n8n/design-system';
+import type { DropdownMenuItemProps, PathItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
 import { createEventBus } from '@n8n/utils/event-bus';
@@ -126,12 +126,15 @@ import {
 	N8nCallout,
 	N8nCard,
 	N8nCheckbox,
+	N8nDropdownMenu,
 	N8nIcon,
+	N8nIconButton,
 	N8nInfoTip,
 	N8nInlineTextEdit,
 	N8nInputLabel,
 	N8nLink,
 	N8nText,
+	N8nTooltip,
 } from '@n8n/design-system';
 import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
@@ -535,6 +538,26 @@ const mcpAccessBreadcrumbsAction = computed<BreadcrumbAction | null>(() => {
 			},
 		],
 	};
+});
+
+type HeaderMenuItem = DropdownMenuItemProps<string, { tooltip?: string }>;
+
+function toHeaderMenuItem(action: BreadcrumbAction): HeaderMenuItem {
+	return {
+		id: action.value,
+		testId: `action-${action.value}`,
+		label: action.label,
+		disabled: action.disabled,
+		children: action.children?.map(toHeaderMenuItem),
+		data: action.tooltip ? { tooltip: action.tooltip } : undefined,
+	};
+}
+
+// The project root shows no breadcrumbs, so the project header holds its MCP access action.
+const projectHeaderMenuItems = computed<HeaderMenuItem[]>(() => {
+	const mcpAction = mcpAccessBreadcrumbsAction.value;
+	if (currentFolderId.value || !mcpAction) return [];
+	return [toHeaderMenuItem(mcpAction)];
 });
 
 const breadcrumbsActions = computed<BreadcrumbAction[]>(() => {
@@ -2415,6 +2438,41 @@ const onNameSubmit = async (name: string) => {
 					:summary="insightsStore.weeklySummary.state"
 					time-range="week"
 				/>
+				<template v-if="projectHeaderMenuItems.length" #actions>
+					<N8nDropdownMenu
+						:items="projectHeaderMenuItems"
+						placement="bottom-end"
+						content-test-id="project-header-actions-dropdown"
+						@select="onBreadCrumbsAction"
+					>
+						<template #trigger>
+							<N8nIconButton
+								variant="ghost"
+								icon="ellipsis-12"
+								size="medium"
+								:aria-label="i18n.baseText('projects.header.moreActions')"
+								data-test-id="project-header-actions"
+							/>
+						</template>
+						<template #item-label="{ item, ui }">
+							<N8nTooltip
+								:disabled="!item.data?.tooltip"
+								:content="item.data?.tooltip"
+								placement="left"
+								:show-after="300"
+								teleported
+							>
+								<N8nText
+									:class="ui.class"
+									size="medium"
+									:color="item.disabled ? 'text-light' : 'text-dark'"
+								>
+									{{ item.label }}
+								</N8nText>
+							</N8nTooltip>
+						</template>
+					</N8nDropdownMenu>
+				</template>
 			</ProjectHeader>
 		</template>
 		<template #callout>
