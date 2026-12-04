@@ -57,7 +57,7 @@ export class McpServerToolsController {
 		_res: unknown,
 		@Query query: McpServerSkillCandidatesQueryDto,
 	) {
-		await this.flagGate.assertEnabled();
+		await this.gate.assertEnabled();
 		return await this.toolsService.findSkillCandidates(
 			req.user,
 			req.params.projectId,
@@ -69,7 +69,7 @@ export class McpServerToolsController {
 	@Post('/skills')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.addSkills)
 	async addSkills(req: ToolsRequest, _res: unknown, @Body dto: AddMcpServerSkillsDto) {
-		await this.flagGate.assertEnabled();
+		await this.gate.assertEnabled();
 		return await this.toolsService.addSkills(
 			req.user,
 			req.params.projectId,
