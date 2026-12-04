@@ -346,6 +346,37 @@ describe('AgentToolAdapter', () => {
 			expect(firstConfig.sandboxPrincipalHash).toBe(secondConfig.sandboxPrincipalHash);
 		});
 
+		it.each([
+			['the title that the client sends', { title: 'Acme export failure' }, 'Acme export failure'],
+			[
+				'a title made from the first message',
+				{},
+				'Find the invoices that failed in the Acme export last week...',
+			],
+		])('gives a new session %s', async (_name, input, expected) => {
+			const { adapter, agents, orchestrator, executions } = setup();
+			agents.findById.mockResolvedValue(agent());
+			orchestrator.executeForChatPublished.mockReturnValue(chunks());
+
+			await adapter.run(
+				PROJECT_ID,
+				'agent-1',
+				{
+					message: 'Find the invoices that failed in the Acme export last week and list them.',
+					...input,
+				},
+				CALLER,
+				OPTIONS,
+			);
+
+			const [[config]] = orchestrator.executeForChatPublished.mock.calls;
+			expect(executions.applyGeneratedTitle).toHaveBeenCalledWith(
+				{ projectId: PROJECT_ID, agentId: 'agent-1', threadId: config.memory.threadId },
+				expected,
+				null,
+			);
+		});
+
 		it('continues a session of the same caller and agent', async () => {
 			const { adapter, agents, orchestrator, executions, memoryThreads } = setup();
 			agents.findById.mockResolvedValue(agent());
@@ -372,6 +403,7 @@ describe('AgentToolAdapter', () => {
 			);
 
 			expect(result).toMatchObject({ status: 'success', sessionId: 'session-1' });
+			expect(executions.applyGeneratedTitle).not.toHaveBeenCalled();
 			expect(orchestrator.executeForChatPublished).toHaveBeenCalledWith(
 				expect.objectContaining({
 					memory: { threadId: 'session-1', resourceId: 'mcp-server:server-1:user:user-1' },

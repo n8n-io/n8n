@@ -129,6 +129,7 @@ const REFUSAL_MESSAGES: Record<WorkflowToolRefusal, string> = {
 
 const AGENT_TASK_START_WAIT_MS = 2_000;
 const LOG_LINK_MAX_LENGTH = 36;
+const SESSION_TITLE_MAX_LENGTH = 120;
 
 const AGENT_INPUT: ToolInputSchema = {
 	type: 'object',
@@ -138,6 +139,11 @@ const AGENT_INPUT: ToolInputSchema = {
 			type: 'string',
 			description:
 				'The sessionId from an earlier result of this tool. Send it to continue that conversation without having to repeat previous messages. Omit it to start a new conversation.',
+		},
+		title: {
+			type: 'string',
+			description:
+				'A short, specific title for a new conversation, for example "Acme export failure: affected invoices". n8n shows it in the session list. Ignored when you send a sessionId.',
 		},
 	},
 	required: ['message'],
@@ -223,6 +229,12 @@ function invalidFixedInputsMessage(names: string[]): string {
 
 function logLinkOf(sessionId: string): string | undefined {
 	return sessionId.length <= LOG_LINK_MAX_LENGTH ? sessionId : undefined;
+}
+
+function sessionTitleOf(title: unknown): string | undefined {
+	if (typeof title !== 'string') return undefined;
+	const text = title.replace(/\s+/g, ' ').trim();
+	return text === '' ? undefined : text.slice(0, SESSION_TITLE_MAX_LENGTH);
 }
 
 function requestedSessionIdOf(sessionId: unknown): string | undefined {
@@ -951,7 +963,7 @@ export class McpServerRuntimeService {
 		input: unknown,
 		caller: McpServerCaller,
 	): Promise<CallOutcome | { invalidInput: string }> {
-		const { message, sessionId } = isRecord(input) ? input : {};
+		const { message, sessionId, title } = isRecord(input) ? input : {};
 		if (typeof message !== 'string' || message.trim() === '') {
 			return { invalidInput: AGENT_MISSING_MESSAGE };
 		}
@@ -971,7 +983,7 @@ export class McpServerRuntimeService {
 				await this.agents.run(
 					server.projectId,
 					agentId,
-					{ message, sessionId: requestedSessionId },
+					{ message, sessionId: requestedSessionId, title: sessionTitleOf(title) },
 					{ serverId: server.id, userId: caller.userId },
 					{ waitMs: RUN_WAIT_MS, maxRunMs: this.agentTasks.maxRunMs },
 				),
@@ -1025,7 +1037,7 @@ export class McpServerRuntimeService {
 		input: unknown,
 		caller: McpServerCaller,
 	): Promise<CallOutcome | { invalidInput: string }> {
-		const { message, sessionId } = isRecord(input) ? input : {};
+		const { message, sessionId, title } = isRecord(input) ? input : {};
 		if (typeof message !== 'string' || message.trim() === '') {
 			return { invalidInput: AGENT_MISSING_MESSAGE };
 		}
@@ -1046,7 +1058,7 @@ export class McpServerRuntimeService {
 				await this.agents.run(
 					server.projectId,
 					agentId,
-					{ message, sessionId: requestedSessionId },
+					{ message, sessionId: requestedSessionId, title: sessionTitleOf(title) },
 					agentCaller,
 					{
 						waitMs: AGENT_TASK_START_WAIT_MS,

@@ -39,6 +39,7 @@ const MCP_SERVER_AGENT_INTEGRATION_TYPE = 'mcp_server';
 const SESSION_LIVENESS_GRACE_MS = 90_000;
 const SESSION_LIST_PAGE_SIZE = 20;
 const SESSION_ID_LENGTH = 10;
+const MESSAGE_TITLE_MAX_LENGTH = 60;
 const SEARCH_RESULT_LIMIT = 20;
 const SNIPPET_RADIUS = 120;
 
@@ -75,6 +76,14 @@ function snippetAround(text: string, query: string): string {
 	const start = Math.max(0, at - SNIPPET_RADIUS);
 	const end = Math.min(flat.length, Math.max(at, 0) + query.length + SNIPPET_RADIUS);
 	return `${start > 0 ? '...' : ''}${flat.slice(start, end)}${end < flat.length ? '...' : ''}`;
+}
+
+function titleFromMessage(message: string): string {
+	const text = message.replace(/\s+/g, ' ').trim();
+	if (text.length <= MESSAGE_TITLE_MAX_LENGTH) return text;
+	const cut = text.slice(0, MESSAGE_TITLE_MAX_LENGTH);
+	const lastSpace = cut.lastIndexOf(' ');
+	return `${(lastSpace > MESSAGE_TITLE_MAX_LENGTH / 2 ? cut.slice(0, lastSpace) : cut).trim()}...`;
 }
 
 function withoutBuilderText(transcript: string): string {
@@ -291,7 +300,7 @@ export class AgentToolAdapter extends AgentToolPort {
 	async run(
 		projectId: string,
 		agentId: string,
-		{ message, sessionId }: AgentToolRunInput,
+		{ message, sessionId, title }: AgentToolRunInput,
 		caller: AgentToolCaller,
 		{ waitMs, maxRunMs, keepSuspended = false }: AgentToolRunOptions,
 	): Promise<AgentToolRunResult> {
@@ -340,6 +349,14 @@ export class AgentToolAdapter extends AgentToolPort {
 			sleep(waitMs, 'running' as const, { signal: waitEnd.signal }),
 		]);
 		waitEnd.abort();
+		if (!continued) {
+			const session = { projectId, agentId, threadId };
+			const sessionTitle = title ?? titleFromMessage(message);
+			await services.executions.applyGeneratedTitle(session, sessionTitle, null);
+			void finished.then(
+				async () => await services.executions.applyGeneratedTitle(session, sessionTitle, null),
+			);
+		}
 		return settled === 'running'
 			? { status: 'running', sessionId: threadId, finished, answer: outcome }
 			: { ...settled, sessionId: threadId, finished, answer: outcome };

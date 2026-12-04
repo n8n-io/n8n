@@ -32,6 +32,7 @@ export interface AgentToolCaller {
 export interface AgentToolRunInput {
 	message: string;
 	sessionId?: string;
+	title?: string;
 }
 
 export interface AgentToolRunOptions {

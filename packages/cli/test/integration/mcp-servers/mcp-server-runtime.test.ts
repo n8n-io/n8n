@@ -678,7 +678,7 @@ describe('Custom MCP server runtime with an agent tool', () => {
 		});
 	});
 
-	it('lists the agent tool with a required message and an optional sessionId', async () => {
+	it('lists the agent tool with a required message and an optional sessionId and title', async () => {
 		const client = await connect(await tokenFor(viewer, resourceUrl(serverSlug)));
 
 		const { tools } = await client.listTools();
@@ -692,6 +692,10 @@ describe('Custom MCP server runtime with an agent tool', () => {
 					properties: {
 						message: { type: 'string', description: 'The message to the agent.' },
 						sessionId: { type: 'string', description: expect.stringContaining('Omit it') },
+						title: {
+							type: 'string',
+							description: expect.stringContaining('short, specific title'),
+						},
 					},
 					required: ['message'],
 				},
