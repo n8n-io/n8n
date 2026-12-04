@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, ref, watch, onMounted } from 'vue';
+import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import { MAX_WORKFLOW_NAME_LENGTH } from '@/app/constants';
 import { useToast } from '@n8n/composables/useToast';
 import WorkflowTagsDropdown from '@/features/shared/tags/components/WorkflowTagsDropdown.vue';
@@ -64,7 +64,15 @@ const onTagsEsc = () => {
 	currentTagIds.value = prevTagIds.value;
 };
 
+// The open flag is shared. This instance must not close a dialog that opened after it unmounted.
+let unmounted = false;
+
+onBeforeUnmount(() => {
+	unmounted = true;
+});
+
 const closeDialog = () => {
+	if (unmounted) return;
 	if (uiStore.modalsById[props.modalName]?.open !== true) return;
 	uiStore.closeModal(props.modalName);
 };
@@ -167,10 +175,11 @@ onMounted(async () => {
 		:open="modalOpen"
 		size="medium"
 		:header="i18n.baseText('duplicateWorkflowDialog.duplicateWorkflow')"
+		:data-test-id="`${modalName}-modal`"
 		@update:open="onDialogOpenUpdate"
 	>
 		<N8nDialogBody>
-			<div :class="$style.content" :data-test-id="`${modalName}-modal`" @keydown.enter="save">
+			<div :class="$style.content" @keydown.enter="save">
 				<N8nInput
 					v-model="name"
 					:placeholder="i18n.baseText('duplicateWorkflowDialog.enterWorkflowName')"
