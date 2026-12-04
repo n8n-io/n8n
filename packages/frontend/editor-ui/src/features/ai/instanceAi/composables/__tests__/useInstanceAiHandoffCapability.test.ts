@@ -326,11 +326,27 @@ describe('useInstanceAiHandoffCapability', () => {
 		it('opens the node again when the thread does not start', async () => {
 			mocks.getWorkflowById.mockReturnValue({ id: 'temporary-workflow-id' });
 			mocks.activeNode = { name: 'HTTP Request' };
+			mocks.unsetActiveNodeName.mockImplementationOnce(() => {
+				mocks.activeNode = null;
+			});
 			mocks.startThread.mockResolvedValueOnce('failed');
 
 			await openWorkflowFromBanner();
 
 			expect(mocks.setActiveNodeName).toHaveBeenCalledWith('HTTP Request', 'other');
+		});
+
+		it('leaves the node the user opened meanwhile when the thread does not start', async () => {
+			mocks.getWorkflowById.mockReturnValue({ id: 'temporary-workflow-id' });
+			mocks.activeNode = { name: 'HTTP Request' };
+			mocks.startThread.mockImplementationOnce(async () => {
+				mocks.activeNode = { name: 'Other node' };
+				return 'failed';
+			});
+
+			await openWorkflowFromBanner();
+
+			expect(mocks.setActiveNodeName).not.toHaveBeenCalled();
 		});
 
 		it('leaves the node closed after the thread starts', async () => {
