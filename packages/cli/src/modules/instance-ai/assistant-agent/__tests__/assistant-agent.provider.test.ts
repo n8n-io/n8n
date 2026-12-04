@@ -673,6 +673,28 @@ describe('AssistantAgentProvider', () => {
 			);
 		});
 
+		// The model reads the chosen actions in the context block.
+		it('keeps a Gateway credits action that the user chose', async () => {
+			const { provider, turnInput } = setup();
+			const action = {
+				type: 'gateway-action',
+				slug: 'n8n-connect-read-web-page',
+				nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+				title: 'Read web page',
+			};
+			const turn = startTurn({
+				options: { ...startTurn().options, request: { attachments: [action] } },
+			});
+
+			await provider.prepareTurn(turn);
+
+			expect(turnInput.buildInput).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.anything(),
+				expect.objectContaining({ contextAttachments: [action] }),
+			);
+		});
+
 		it('gives parse-file the stored files of the thread, and keeps the input as text', async () => {
 			const { provider, turnInput, environment } = setup();
 			const ref = { id: 'att-1', fileName: 'notes.csv', mimeType: 'text/csv', sizeBytes: 3 };
