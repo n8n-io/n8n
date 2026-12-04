@@ -1281,12 +1281,40 @@ describe('CredentialImporter', () => {
 		};
 
 		beforeEach(() => {
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				owned(targetProject.id, 'Stripe'),
+			]);
 			credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set(['cred-sel']));
 			credentialsService.decryptOrFail.mockResolvedValue({ apiKey: 'stored-secret' });
 		});
 
+		it('looks up unique IDs in one batch and keeps the request order', async () => {
+			const credential = { id: 'cred-sel', name: 'Stripe', type: 'stripeApi' };
+			const second = { ...credential, id: 'cred-second' };
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				owned('project-other', 'Stripe', { id: second.id }),
+				owned('project-other', 'Stripe'),
+			]);
+
+			const { selected } = await importer.plan(context, {
+				...selectedRequest(),
+				selectedCredentials: [credential, { ...credential, id: 'missing' }, second, credential],
+			});
+
+			expect(credentialsFinder.findProjectCredentialsByIds).toHaveBeenCalledExactlyOnceWith(
+				['cred-sel', 'missing', 'cred-second'],
+				{ includeSharedProject: true },
+			);
+			expect(credentialsFinder.findById).not.toHaveBeenCalled();
+			expect(selected).toEqual({
+				missing: ['missing'],
+				updates: [],
+				unchanged: ['cred-sel', 'cred-second', 'cred-sel'],
+			});
+		});
+
 		it('never creates a missing credential', async () => {
-			credentialsFinder.findById.mockResolvedValue(null);
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([]);
 			const request = selectedRequest({ data: { apiKey: EXPRESSION } });
 			const plan = await importer.plan(context, request);
 
@@ -1299,8 +1327,6 @@ describe('CredentialImporter', () => {
 		});
 
 		it('plans no write for a credential that the package does not change', async () => {
-			credentialsFinder.findById.mockResolvedValue(owned(targetProject.id, 'Stripe'));
-
 			const { selected } = await importer.plan(context, selectedRequest());
 
 			expect(selected.unchanged).toEqual(['cred-sel']);
@@ -1313,8 +1339,6 @@ describe('CredentialImporter', () => {
 			['expression', { data: { apiKey: EXPRESSION } }],
 			['description', { description: 'Payments' }],
 		])('plans an update for a different %s', async (_field, changed) => {
-			credentialsFinder.findById.mockResolvedValue(owned(targetProject.id, 'Stripe'));
-
 			const { selected, forbidden } = await importer.plan(context, selectedRequest(changed));
 
 			expect(selected.updates).toMatchObject([
@@ -1324,7 +1348,6 @@ describe('CredentialImporter', () => {
 		});
 
 		it('keeps the stored settings and plans only the expressions of a plain write', async () => {
-			credentialsFinder.findById.mockResolvedValue(owned(targetProject.id, 'Stripe'));
 			credentialsService.decryptOrFail.mockResolvedValue({
 				apiKey: 'a',
 				allowedHttpRequestDomains: 'all',
@@ -1342,7 +1365,6 @@ describe('CredentialImporter', () => {
 		});
 
 		it('plans no write when only a setting differs', async () => {
-			credentialsFinder.findById.mockResolvedValue(owned(targetProject.id, 'Stripe'));
 			credentialsService.decryptOrFail.mockResolvedValue({ useSsl: false });
 
 			const { selected } = await importer.plan(
@@ -1355,8 +1377,6 @@ describe('CredentialImporter', () => {
 		});
 
 		it('writes name and description but no expressions for a package of another type', async () => {
-			credentialsFinder.findById.mockResolvedValue(owned(targetProject.id, 'Stripe'));
-
 			const { selected } = await importer.plan(
 				context,
 				selectedRequest({ type: 'otherApi', name: 'Stripe live', data: { apiKey: EXPRESSION } }),
@@ -1368,7 +1388,9 @@ describe('CredentialImporter', () => {
 		});
 
 		it('prepares a planned update before any write', async () => {
-			credentialsFinder.findById.mockResolvedValue(owned(targetProject.id, 'Old name'));
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				owned(targetProject.id, 'Old name'),
+			]);
 			const plan = await importer.plan(context, selectedRequest());
 			credentialsService.prepareUpdateData.mockRejectedValue(new ForbiddenError('Not allowed'));
 
@@ -1379,7 +1401,9 @@ describe('CredentialImporter', () => {
 		});
 
 		it('plans nothing for a credential that another project owns', async () => {
-			credentialsFinder.findById.mockResolvedValue(owned('project-other', 'Old name'));
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				owned('project-other', 'Old name'),
+			]);
 
 			const { selected } = await importer.plan(context, selectedRequest());
 
@@ -1395,7 +1419,9 @@ describe('CredentialImporter', () => {
 			['dynamic', { isResolvable: true }],
 			['instance', { usageScope: 'instance' as const }],
 		])('plans nothing and does not decrypt a %s credential', async (_kind, overrides) => {
-			credentialsFinder.findById.mockResolvedValue(owned(targetProject.id, 'Old name', overrides));
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				owned(targetProject.id, 'Old name', overrides),
+			]);
 
 			const { selected, forbidden } = await importer.plan(
 				context,
@@ -1408,7 +1434,9 @@ describe('CredentialImporter', () => {
 		});
 
 		it('blocks a credential that the user cannot read, with the package name and no decrypt', async () => {
-			credentialsFinder.findById.mockResolvedValue(owned(targetProject.id, 'Hidden name'));
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				owned(targetProject.id, 'Hidden name'),
+			]);
 			denyScope('credential:read');
 
 			const { selected, forbidden } = await importer.plan(context, selectedRequest());
@@ -1431,8 +1459,6 @@ describe('CredentialImporter', () => {
 				['description', { description: 'Payments' }],
 				['expression', { data: { apiKey: EXPRESSION } }],
 			])('blocks a different %s, which it cannot compare without a read', async (_f, changed) => {
-				credentialsFinder.findById.mockResolvedValue(owned(targetProject.id, 'Stripe'));
-
 				const { selected, forbidden } = await importer.plan(context, selectedRequest(changed));
 
 				expect(selected.unchanged).toEqual([]);
@@ -1441,9 +1467,9 @@ describe('CredentialImporter', () => {
 			});
 
 			it('sees an equal name and description and no expression as unchanged', async () => {
-				credentialsFinder.findById.mockResolvedValue(
+				credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
 					owned(targetProject.id, 'Stripe', { description: 'Payments' }),
-				);
+				]);
 
 				const { selected, forbidden } = await importer.plan(
 					context,

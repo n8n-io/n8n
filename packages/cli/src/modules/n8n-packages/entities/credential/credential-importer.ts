@@ -118,13 +118,11 @@ export class CredentialImporter {
 		const requested = request.selectedCredentials ?? [];
 		if (requested.length === 0) return { selected, forbidden };
 
-		const destinations = new Map<string, CredentialsEntity>();
-		await Promise.all(
-			requested.map(async ({ id }) => {
-				const found = await this.credentialsFinder.findById(id, { includeSharedProject: true });
-				if (found) destinations.set(id, found);
-			}),
-		);
+		const requestedIds = [...new Set(requested.map(({ id }) => id))];
+		const credentials = await this.credentialsFinder.findProjectCredentialsByIds(requestedIds, {
+			includeSharedProject: true,
+		});
+		const destinations = new Map(credentials.map((credential) => [credential.id, credential]));
 		const ids = [...destinations.keys()];
 		const [updatable, readable] =
 			ids.length > 0
