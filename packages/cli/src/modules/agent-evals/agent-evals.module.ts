@@ -31,6 +31,7 @@ export class AgentEvalsModule implements ModuleInterface {
 
 	async init() {
 		await import('./agent-evals.controller.js');
+		await import('./agent-model-comparison.controller.js');
 
 		const { AgentEvalRunnerService } = await import('./agent-eval-runner.service.js');
 		const runner = Container.get(AgentEvalRunnerService);
