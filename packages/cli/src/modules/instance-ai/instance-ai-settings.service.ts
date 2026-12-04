@@ -23,7 +23,7 @@ import type {
 	InstanceAiSetupState,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { GlobalConfig, readEnvValue } from '@n8n/config';
+import { GlobalConfig, readBooleanEnvValue, readEnvValue } from '@n8n/config';
 import type { InstanceAiConfig, DeploymentConfig } from '@n8n/config';
 import { DbLock, DbLockService, SettingsRepository } from '@n8n/db';
 import type { CredentialsEntity, ICredentialsDb, OperationContext, User } from '@n8n/db';
@@ -109,10 +109,9 @@ const ADMIN_SWITCH_ENV_VARS: Record<EnvBackedAdminSwitch, string> = {
 	cloudBrowserEnabled: 'N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED',
 };
 
-/** Mirrors `@Env`: a boolean env var with any other value falls back to the default. */
+/** Whether `@Env` took a value from this variable, so it overrides the saved one. */
 function isBooleanEnvSet(envName: string): boolean {
-	const value = readEnvValue(envName)?.toLowerCase();
-	return value !== undefined && ['true', '1', 'false', '0'].includes(value);
+	return readBooleanEnvValue(envName) !== undefined;
 }
 
 type UserInstanceAiPreferences = NonNullable<IUserSettings['instanceAi']>;
@@ -1952,8 +1951,12 @@ export class InstanceAiSettingsService {
 		return {
 			...base,
 			...update,
+			// Save the full set: a partial set would let `executeNode` follow a blocked `runWorkflow`.
 			permissions: update.permissions
-				? { ...base.permissions, ...update.permissions }
+				? {
+						...resolveInstanceAiPermissions(base.permissions ?? {}),
+						...update.permissions,
+					}
 				: base.permissions,
 		};
 	}

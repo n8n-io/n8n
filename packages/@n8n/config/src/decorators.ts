@@ -50,6 +50,21 @@ export const readEnvValue = (envName: string): string | undefined => {
 	return value === undefined ? undefined : normalizeEnvValue(value);
 };
 
+const parseBooleanEnv = (value: string): boolean | undefined => {
+	if (['true', '1'].includes(value.toLowerCase())) return true;
+	if (['false', '0'].includes(value.toLowerCase())) return false;
+	return undefined;
+};
+
+/**
+ * Reads a boolean env value exactly as `@Env` parses it. Returns `undefined` when the
+ * variable is unset or `@Env` would ignore its value and keep the default.
+ */
+export const readBooleanEnvValue = (envName: string): boolean | undefined => {
+	const value = readEnv(envName);
+	return value === undefined ? undefined : parseBooleanEnv(value);
+};
+
 export const Config: ClassDecorator = (ConfigClass: Class) => {
 	const factory = function (...args: unknown[]) {
 		const config = new (ConfigClass as new (...a: unknown[]) => Record<PropertyKey, unknown>)(
@@ -92,12 +107,11 @@ export const Config: ClassDecorator = (ConfigClass: Class) => {
 						config[key] = parsed;
 					}
 				} else if (type === Boolean) {
-					if (['true', '1'].includes(value.toLowerCase())) {
-						config[key] = true;
-					} else if (['false', '0'].includes(value.toLowerCase())) {
-						config[key] = false;
-					} else {
+					const parsed = parseBooleanEnv(value);
+					if (parsed === undefined) {
 						console.warn(`Invalid boolean value for ${envName}: ${value}`);
+					} else {
+						config[key] = parsed;
 					}
 				} else if (type === Date) {
 					const timestamp = Date.parse(value);

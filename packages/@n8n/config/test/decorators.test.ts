@@ -2,7 +2,7 @@ import { Container } from '@n8n/di';
 import fs from 'fs';
 import { z } from 'zod';
 
-import { Config, Env, readEnvValue } from '../src/decorators';
+import { Config, Env, readBooleanEnvValue, readEnvValue } from '../src/decorators';
 
 vi.mock('fs');
 const mockFs = vi.mocked(fs);
@@ -213,5 +213,41 @@ describe('decorators', () => {
 
 			consoleWarnSpy.mockRestore();
 		});
+	});
+
+	describe('readBooleanEnvValue', () => {
+		it('should return undefined when the env var is not set', () => {
+			expect(readBooleanEnvValue('TEST_VALUE')).toBeUndefined();
+		});
+
+		it.each([
+			['true', true],
+			['TRUE', true],
+			['1', true],
+			['false', false],
+			['0', false],
+		])('should parse %s as %s', (value, expected) => {
+			process.env.TEST_VALUE = value;
+
+			expect(readBooleanEnvValue('TEST_VALUE')).toBe(expected);
+		});
+
+		it.each([' true', '"true"', 'yes', ''])(
+			'should return undefined for %j, which @Env ignores',
+			(value) => {
+				process.env.TEST_VALUE = value;
+				const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+				@Config
+				class TestConfig {
+					@Env('TEST_VALUE')
+					value: boolean = true;
+				}
+
+				expect(readBooleanEnvValue('TEST_VALUE')).toBeUndefined();
+				expect(Container.get(TestConfig).value).toBe(true);
+				consoleWarnSpy.mockRestore();
+			},
+		);
 	});
 });

@@ -1446,16 +1446,19 @@ describe('InstanceAiSettingsService', () => {
 			});
 		});
 
-		it('treats an env var that fails to parse as unset', async () => {
-			vi.stubEnv('N8N_INSTANCE_AI_BROWSER_USE_ENABLED', 'yes');
-			persistedSettingsValue = JSON.stringify({ browserUseEnabled: false });
+		it.each(['yes', ' false', '"false"'])(
+			'treats %j as unset, because config parsing ignores it',
+			async (value) => {
+				vi.stubEnv('N8N_INSTANCE_AI_BROWSER_USE_ENABLED', value);
+				persistedSettingsValue = JSON.stringify({ browserUseEnabled: false });
 
-			await service.loadFromDb();
-			const settings = await service.getAdminSettings();
+				await service.loadFromDb();
+				const settings = await service.getAdminSettings();
 
-			expect(settings.browserUseEnabled).toBe(false);
-			expect(settings.envManaged.browserUseEnabled).toBe(false);
-		});
+				expect(settings.browserUseEnabled).toBe(false);
+				expect(settings.envManaged.browserUseEnabled).toBe(false);
+			},
+		);
 
 		it('detects an env var set through its _FILE variant', async () => {
 			const file = join(await mkdtemp(join(tmpdir(), 'instance-ai-env-')), 'value');
@@ -1496,12 +1499,24 @@ describe('InstanceAiSettingsService', () => {
 		});
 
 		it('saves only the values an admin changed', async () => {
-			await service.updateAdminSettings({ permissions: { createWorkflow: 'always_allow' } });
+			await service.updateAdminSettings({ browserUseEnabled: false });
 
 			expect(jsonParse(persistedSettingsValue ?? '{}')).toEqual({
-				permissions: { createWorkflow: 'always_allow' },
+				browserUseEnabled: false,
 				modelName: null,
 			});
+		});
+
+		it('saves the full permission set when one permission changes', async () => {
+			await service.updateAdminSettings({ permissions: { runWorkflow: 'blocked' } });
+			await service.loadFromDb();
+
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toMatchObject({
+				permissions: { ...DEFAULT_INSTANCE_AI_PERMISSIONS, runWorkflow: 'blocked' },
+			});
+			expect((await service.getAdminSettings()).permissions.executeNode).toBe(
+				DEFAULT_INSTANCE_AI_PERMISSIONS.executeNode,
+			);
 		});
 
 		it('keeps values saved before and adds the new ones', async () => {
@@ -1538,7 +1553,7 @@ describe('InstanceAiSettingsService', () => {
 			expect(service.isMcpAccessEnabled()).toBe(false);
 			expect(jsonParse(persistedSettingsValue ?? '{}')).toEqual({
 				mcpAccessEnabled: false,
-				permissions: { createWorkflow: 'always_allow' },
+				permissions: { ...DEFAULT_INSTANCE_AI_PERMISSIONS, createWorkflow: 'always_allow' },
 				modelName: null,
 			});
 		});
