@@ -198,6 +198,21 @@ describe('useExecutionPushRepair', () => {
 		expect(await fetchesAfter(EXECUTION_PUSH_SILENCE_REPAIR_DELAY)).toBe(6);
 	});
 
+	it('keeps the shortest wait when a message arrives during a fetch that changes nothing', async () => {
+		trackRun();
+		repair.start();
+		const answer = holdServerAnswer();
+
+		await vi.advanceTimersByTimeAsync(EXECUTION_PUSH_SILENCE_REPAIR_DELAY);
+		expect(getExecution).toHaveBeenCalledTimes(1);
+
+		repair.onPushMessage(nodeMessage('nodeExecuteBefore', 'Fast', 0));
+		await answer(serverExecution('running'));
+
+		await vi.advanceTimersByTimeAsync(EXECUTION_PUSH_SILENCE_REPAIR_DELAY);
+		expect(getExecution).toHaveBeenCalledTimes(2);
+	});
+
 	it('does not fetch a silent run while the tab is hidden, and fetches it when the tab is visible again', async () => {
 		trackRun();
 		repair.start();

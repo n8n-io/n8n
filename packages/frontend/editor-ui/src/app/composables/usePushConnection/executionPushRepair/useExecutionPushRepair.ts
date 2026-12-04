@@ -37,6 +37,7 @@ export function useExecutionPushRepair({
 	let repairInFlight = false;
 	let pendingTrigger: ExecutionPushRepairTrigger | undefined;
 	let lastSequence: SequenceMark | undefined;
+	let sawPushDuringFetch = false;
 
 	const silenceTimer = useExecutionPushSilenceTimer({
 		getExecutionId: getActiveV2ExecutionId,
@@ -94,6 +95,7 @@ export function useExecutionPushRepair({
 		const rememberedRuns = executionState.executingNode.getRunsInFlight();
 
 		let execution: IExecutionResponse | undefined;
+		sawPushDuringFetch = false;
 		try {
 			execution = await useWorkflowsStore().getExecution(executionId);
 		} catch {
@@ -122,7 +124,8 @@ export function useExecutionPushRepair({
 		if (execution.status === 'waiting') return;
 		// Each read carries all run data, so a long node must not cause a fixed-rate poll.
 		if (changed) silenceTimer.arm();
-		else silenceTimer.backOff();
+		// A message during the fetch already armed the shortest wait. Keep it.
+		else if (!sawPushDuringFetch) silenceTimer.backOff();
 	}
 
 	/** Fetches the tracked run and repairs the canvas. Runs one request at a time. */
@@ -155,6 +158,7 @@ export function useExecutionPushRepair({
 		}
 
 		silenceTimer.arm();
+		sawPushDuringFetch = true;
 
 		if (event.type !== 'nodeExecuteBefore' && event.type !== 'nodeExecuteAfter') return;
 		const sequence: SequenceMark = { executionId, sequenceNumber: event.data.sequenceNumber };
