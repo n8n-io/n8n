@@ -14,6 +14,8 @@ user-invocable: false
 
 **Scope of a diff review.** Read every function the diff touches in full, not only the changed lines. A bug in an unchanged line of a touched function is in scope: report it as pre-existing. Tests the diff adds or changes are claims too: check that what each one asserts is the right behavior, not only what the code does today. A test that asserts a broken result locks the bug in.
 
+**Rate by the end result.** Before you tag a finding `[MINOR]`, route it to a follow-up, or call it a comment fix, follow one concrete input or caller through to what the user sees. If it ends in lost data, a trigger that stops firing, or a published workflow that starts to fail, it is `[MAJOR]` whatever the size of the change. Two copies of the same logic that already differ get fixed in this change, not in a follow-up.
+
 **Format.** Findings only, highest severity first, at most ~10, merged where they share a cause. No preamble, no recap.
 - Tag each `[BLOCKER]` (breaks something or misses the requirement), `[MAJOR]` (real gap or risk), `[MINOR]` (polish).
 - Give file/line (or the part of the plan) and the smallest concrete fix.

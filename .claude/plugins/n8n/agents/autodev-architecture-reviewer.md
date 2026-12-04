@@ -30,6 +30,8 @@ Assess:
 - When the change contains two paths that do the same job (create at activation and re-create at runtime, a helper and its inline twin, a validated call next to an unvalidated one in the same chain), compare what each accepts, deletes, validates, and persists.
 - A difference the PR does not explain is a finding. If it is expected while the rest is brought across separately, report it as `[MINOR]` and say the difference is expected, so the next reader is not surprised.
 
-**Backwards compatibility is about what is already live**, not only saved artifacts: an active workflow, a stored id, a provider subscription or cursor created by the old code must keep working through the upgrade. Show it by naming the path that is byte-identical to the base and the inputs that can no longer reach the code.
+**Inputs to a destructive decision.** When the change deletes, overwrites or drops something because it is missing from a set the code computed (not in the listing, not required, not proven), for example the teams and channels a Watch All trigger reads, check that every input to that set is complete: every page of a paged API, and every error outcome. A 429, a 5xx or a network error means unknown, not absent. A stricter delete rule turns a partial read that was harmless before into data loss.
+
+**Backwards compatibility is about what is already live**, not only saved artifacts: an active workflow, a stored id, a provider subscription or cursor created by the old code must keep working through the upgrade. Show it by naming the path that is byte-identical to the base and the inputs that can no longer reach the code. New keys in a node's output items are a change for live workflows too: a downstream node that rejects unknown keys (a Postgres or MySQL insert with auto-map) starts to fail. Name one such consumer, or show that none is reachable, before you call added fields harmless.
 
 If it is architecturally clean, say so explicitly.

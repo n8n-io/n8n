@@ -24,6 +24,8 @@ n8n executes user-defined workflows and expressions: be especially alert to anyt
 
 **Swallowed failures.** Where code discards, skips, or swallows something (catch-and-continue, filtered batches, dropped items), check the blast radius: is a whole batch lost because one item was bad, and is the loss diagnosable afterwards? An aggregate count does not tell an operator which item went and why.
 
+**Thrown after partial success.** When code throws after part of a batch has already passed (some items accepted, some writes done), check what happens to the part that passed. If the request was already acknowledged (a trigger webhook answered `202` before the work, a queue message acknowledged), nothing is sent again and those items are lost. Keep or emit what passed and report the rest.
+
 **Changed validation.** When validation or normalization of a value changes, flag any consumer the fix misses. The architecture reviewer owns the full end-to-end trace; you only add the security angle (a state that passes checks in one place and fails in another).
 
 **Tightening cuts both ways.** A recommendation that narrows accepted input is itself a behavior change that can break legitimate traffic.

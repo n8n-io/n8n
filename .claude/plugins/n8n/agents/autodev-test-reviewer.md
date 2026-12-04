@@ -20,6 +20,8 @@ Judge whether the proposed test strategy is adequate:
 
 Check that new tests assert meaningful behaviour of the real code under test, follow the repo's testing patterns and runner, and are deterministic. Check whether existing tests still make sense and whether any were weakened. Run the relevant tests if it helps.
 
+**Tests that skip the framework.** A parameter hidden by `displayOptions` never reaches node code: the `Workflow` constructor resolves the parameters with `NodeHelpers.getNodeParameters` (`packages/workflow/src/workflow.ts`) and drops hidden ones. A guard that reads a hidden parameter is dead code, and a test that calls the node code directly with that parameter set proves nothing. Check such a guard through a real `Workflow` built from the node's own `description.properties`.
+
 **Meaningless or made-up tests** (`[BLOCKER]` or `[MAJOR]`). A misleading test is worse than no test: it buys false confidence. Catch:
 - asserting on a mock/stub instead of the code under test (mocking the function being tested; checking a mock was called with what the test itself passed in)
 - tautologies (`expect(x).toBe(x)`, asserting a constant the test just set)
