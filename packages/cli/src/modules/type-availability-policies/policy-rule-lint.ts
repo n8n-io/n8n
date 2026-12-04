@@ -44,13 +44,14 @@ export function lintRulesForMissingTypes(
  * `isDeniedByInstance` answers for the flattened instance rule list, in the evaluator's order.
  * It returns a boolean so that no instance rule id can reach a warning.
  *
- * The candidate types are the known type names plus every `name` value in `rules`: a synthetic
- * tool variant is not a known type, but a rule can name it.
+ * The candidate types are the known type names plus every `name` value in `rules`. The known
+ * type names include each generated tool variant. A rule can also name a type that is not
+ * loaded.
  *
- * `instanceTypeNames` are the `name` values of the instance rules. The instance can treat a
- * tool variant apart from its base node only by its name, so these names complete the check.
- * A type that only the instance names can clear a warning, but it cannot create one: one such
- * type does not show that the instance denies the rest of its package.
+ * `instanceTypeNames` are the `name` values of the instance rules. They add each type that the
+ * instance names and that is not a candidate yet. A type that only the instance names can clear
+ * a warning, but it cannot create one: one such type does not show that the instance denies the
+ * rest of its package.
  */
 export function lintRulesForInstanceBlock(
 	rules: readonly PolicyRule[],

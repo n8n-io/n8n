@@ -258,9 +258,10 @@ the rule is the first match, the project policy cannot re-allow them. The write 
 `blockedByInstance` warning for that rule. The warning applies to project scope only, because
 the instance has no higher scope. A rule that the instance cuts in part gets no warning. An
 instance `delegate` gets no warning either. The check uses the same type resolution as the
-evaluator, including tool variants. It also checks each type that an instance rule names, so a
+evaluator, including tool variants. The known types include each generated tool variant, so a
 project `allow` of a base node gets no warning when the instance delegates or allows its tool
-variant by name. The warning has no instance rule id, because a project admin
+variant by name. The check also covers each type that an instance rule names and that is not
+loaded. The warning has no instance rule id, because a project admin
 cannot read the instance policy. It shows what `GET .../project/access` already shows: whether
 the instance denies a type. Nothing is stored. Every request computes the warning from the
 current instance policy. A policy document write has no project, so it never returns
