@@ -677,11 +677,11 @@ const onSelect = (action: string, source: CreateSource) => {
 					:content="i18n.baseText('readOnlyEnv.cantAdd.any')"
 				>
 					<div style="display: flex; gap: var(--spacing--xs); align-items: center">
-						<!-- Without tabs, the list search, sort and filter sit before the main button. -->
+						<!-- The list search, sort and filter sit before the main button on every page. -->
 						<div
-							v-if="setListToolbarTarget && !showTabs"
+							v-if="setListToolbarTarget"
 							:ref="onListToolbarTargetRef"
-							:class="[$style.listToolbar, $style.listToolbarInHeader]"
+							:class="$style.listToolbar"
 							data-test-id="project-header-list-toolbar"
 						/>
 						<ReadyToRunButton :has-active-callouts="props.hasActiveCallouts" />
@@ -714,12 +714,6 @@ const onSelect = (action: string, source: CreateSource) => {
 				:show-executions="!projectPages.isSharedSubPage"
 				:show-settings="showSettings"
 				:additional-tabs="customProjectTabs"
-			/>
-			<div
-				v-if="setListToolbarTarget"
-				:ref="onListToolbarTargetRef"
-				:class="$style.listToolbar"
-				data-test-id="project-header-list-toolbar"
 			/>
 		</div>
 	</div>
@@ -766,9 +760,6 @@ const onSelect = (action: string, source: CreateSource) => {
 	display: flex;
 	align-items: flex-end;
 	gap: var(--spacing--sm);
-	// Reserve the list toolbar height, so the row keeps its size on tabs without
-	// the toolbar and while a list page remounts on a tab change
-	min-height: calc(var(--height--md) + var(--spacing--3xs));
 	margin: var(--spacing--2xs) 0 var(--spacing--xs);
 	// A hairline under the whole tab row; the active tab underline paints over it.
 	box-shadow: inset 0 calc(-1 * var(--border-width, 1px)) 0 var(--border-color);
@@ -788,21 +779,14 @@ const onSelect = (action: string, source: CreateSource) => {
 	}
 }
 
-// The tab row pads the toolbar to sit above its hairline; next to the main button it needs none.
-.listToolbar.listToolbarInHeader {
-	padding-bottom: 0;
-}
-
 .tabs {
 	flex: 1;
 	min-width: 0;
 }
 
-// Center the controls on the tab labels, above the hairline
 .listToolbar {
 	display: flex;
 	align-items: center;
-	padding-bottom: var(--spacing--3xs);
 
 	&:empty {
 		display: none;

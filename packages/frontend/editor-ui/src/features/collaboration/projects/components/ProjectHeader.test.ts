@@ -162,11 +162,10 @@ describe('ProjectHeader', () => {
 
 		const toolbar = getByTestId('project-header-list-toolbar');
 		expect(setToolbarTarget).toHaveBeenCalledWith(toolbar);
-		// Without tabs, the toolbar shares the row of the main button.
 		expect(toolbar.parentElement).toContainElement(getByTestId('add-resource-buttons'));
 	});
 
-	it('should put the list toolbar at the end of the tab row on the shared pages', async () => {
+	it('should put the list toolbar before the main button on the shared pages too', async () => {
 		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
 		const setToolbarTarget = vi.fn();
 		const { getByTestId, getAllByTestId } = renderComponent({
@@ -176,7 +175,7 @@ describe('ProjectHeader', () => {
 		const toolbar = getByTestId('project-header-list-toolbar');
 		expect(getAllByTestId('project-header-list-toolbar')).toHaveLength(1);
 		expect(setToolbarTarget).toHaveBeenCalledWith(toolbar);
-		expect(toolbar.parentElement).not.toContainElement(getByTestId('add-resource-buttons'));
+		expect(toolbar.parentElement).toContainElement(getByTestId('add-resource-buttons'));
 	});
 
 	it('should not render a toolbar place outside a list layout', async () => {
