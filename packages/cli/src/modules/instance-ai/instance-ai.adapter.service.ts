@@ -778,6 +778,7 @@ export class InstanceAiAdapterService {
 						user,
 						allowSendingParameterValues,
 						projectId,
+						runNodeRequests,
 					)
 				: undefined,
 			conversationHistoryService: conversationHistory,
@@ -1135,6 +1136,7 @@ export class InstanceAiAdapterService {
 		user: User,
 		allowSendingParameterValues: boolean,
 		boundProjectId?: string,
+		runNodeRequests: NodeRequestScope = sendToNetwork,
 	): InstanceAiExecuteNodeService {
 		const { resolveProjectId } = this.createProjectScopeHelpers(user, boundProjectId);
 		return {
@@ -1177,19 +1179,22 @@ export class InstanceAiAdapterService {
 				// The tool resolves `binary` only from conversation files, so grant the run
 				// exactly those, as the workflow runs of the Assistant do.
 				const binaryDataAccess = input ? collectBinaryDataIds(input) : [];
-				const result = await executeNodeService.run(user, {
-					type: request.type,
-					version: request.version,
-					config: {
-						parameters: request.config.parameters as INodeParameters,
-						credentials: request.config.credentials,
-					},
-					input,
-					...(binaryDataAccess.length > 0 ? { binaryDataAccess } : {}),
-					...(storeOutputFiles ? { storeOutputFiles } : {}),
-					timeoutMs: request.timeoutMs,
-					projectId,
-				});
+				const result = await runNodeRequests(
+					async () =>
+						await executeNodeService.run(user, {
+							type: request.type,
+							version: request.version,
+							config: {
+								parameters: request.config.parameters as INodeParameters,
+								credentials: request.config.credentials,
+							},
+							input,
+							...(binaryDataAccess.length > 0 ? { binaryDataAccess } : {}),
+							...(storeOutputFiles ? { storeOutputFiles } : {}),
+							timeoutMs: request.timeoutMs,
+							projectId,
+						}),
+				);
 				return redactExecuteNodeResult(result, allowSendingParameterValues);
 			},
 		};
