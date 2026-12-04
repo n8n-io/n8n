@@ -1,4 +1,6 @@
 import { McpClient } from '../../sdk/mcp-client';
+import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+
 import { McpConnection } from '../mcp/mcp-connection';
 import { executeTool } from '../tools/tool-adapter';
 
@@ -372,6 +374,42 @@ describe('McpConnection - tool call settled callback', () => {
 		await expect(conn.callTool('echo', { message: 'bad' })).rejects.toThrow('boom');
 
 		expect(onToolCallSettled).toHaveBeenCalledWith({ toolName: 'echo', success: false });
+	});
+
+	it('reconnects and retries once when the server no longer knows the session (404)', async () => {
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+		});
+		await conn.connect();
+		clientConnect.mockClear();
+		clientCallTool
+			.mockRejectedValueOnce(new StreamableHTTPError(404, 'Session not found'))
+			.mockResolvedValueOnce({ content: [{ type: 'text', text: 'ok' }] });
+
+		const result = await conn.callTool('echo', { message: 'hi' });
+
+		expect(result.content).toEqual([{ type: 'text', text: 'ok' }]);
+		expect(clientClose).toHaveBeenCalledTimes(1);
+		expect(clientConnect).toHaveBeenCalledTimes(1);
+		expect(clientCallTool).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not retry other HTTP errors', async () => {
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+		});
+		await conn.connect();
+		clientConnect.mockClear();
+		clientCallTool.mockRejectedValueOnce(new StreamableHTTPError(500, 'Internal Server Error'));
+
+		await expect(conn.callTool('echo', { message: 'hi' })).rejects.toThrow('Internal Server Error');
+
+		expect(clientConnect).not.toHaveBeenCalled();
+		expect(clientCallTool).toHaveBeenCalledTimes(1);
 	});
 
 	it('passes resetTimeoutOnProgress: true to the SDK client so stalled calls die at the idle deadline', async () => {
