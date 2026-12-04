@@ -413,6 +413,17 @@ describe('AppNavigation', () => {
 			expect(result.queryByTestId('app-nav-docked')).not.toBeInTheDocument();
 		});
 
+		it('selects Projects in the rail after its click, also with the panel collapsed', async () => {
+			const result = setupProjects(undefined, { collapsed: true });
+			const icon = (item: HTMLElement) => within(item).getByTestId('rail-icon').dataset.icon;
+
+			await openProjects(result);
+			await waitFor(() => expect(result.router.currentRoute.value.path).toBe('/projects/personal'));
+
+			expect(icon(result.getByTestId('app-nav-projects'))).toBe('box-filled');
+			expect(icon(result.getByTestId('app-nav-overview'))).toBe('house');
+		});
+
 		it('keeps the open page when it belongs to a project of the list', async () => {
 			navProjects.value[2] = { ...navProjects.value[2], isCurrent: true };
 			const result = setupProjects();

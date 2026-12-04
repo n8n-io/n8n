@@ -173,15 +173,15 @@ function setRailProjects(el: unknown) {
 const { scrollMaskAttrs } = useScrollEdges(railProjectsRef, { axis: 'vertical' });
 
 const panelItemId = computed(() => (isDocked.value ? dockedItemId.value : peek.peekItemId.value));
-// A docked item without a page, such as Projects, is the selected item while its panel shows.
-// Otherwise the item of the open page is.
-const isPagelessItemDocked = computed(() => {
-	const item = isDocked.value ? railItemById(dockedItemId.value) : undefined;
-	return item !== undefined && item.to === undefined;
+// An item without a page, such as Projects, is the selected item while its panel shows, or,
+// with the panel collapsed, while the user is in the pages they opened from it. Otherwise the
+// item of the open page is.
+const pagelessItemId = computed(() => {
+	const itemId = isDocked.value ? dockedItemId.value : pinnedItemId.value;
+	const item = railItemById(itemId);
+	return item !== undefined && item.to === undefined ? item.id : null;
 });
-const selectedItemId = computed(() =>
-	isPagelessItemDocked.value ? dockedItemId.value : activeItemId.value,
-);
+const selectedItemId = computed(() => pagelessItemId.value ?? activeItemId.value);
 const panelItem = computed(() => railItemById(panelItemId.value));
 const panelSections = computed(() => sectionsFor(panelItem.value?.id));
 
@@ -228,7 +228,9 @@ function onRailItemClick(item: AppNavRailItem) {
 	// panel is expanded, floating when the user collapsed it. A second click keeps the panel,
 	// like a second click on an item with a page.
 	if (item.id === PROJECTS_ITEM_ID) openFirstProject();
+	// A collapsed panel only floats, but the item still counts as the selected one.
 	if (!isExpanded.value) {
+		pinnedItemId.value = item.id;
 		peek.open(item.id);
 		return;
 	}
@@ -548,7 +550,7 @@ onBeforeUnmount(() => {
 						:to="{ name: VIEWS.INSIGHTS }"
 						:class="[
 							$style.railItem,
-							{ [$style.railItemActive]: isInsightsActive && !isPagelessItemDocked },
+							{ [$style.railItemActive]: isInsightsActive && pagelessItemId === null },
 						]"
 						:aria-label="i18n.baseText('mainSidebar.insights')"
 						:aria-current="isInsightsActive ? 'page' : undefined"
