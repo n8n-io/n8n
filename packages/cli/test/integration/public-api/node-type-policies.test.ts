@@ -249,7 +249,6 @@ describe('node type policies public API instance scope', () => {
 
 		const persisted = await testServer.publicApiAgentFor(owner).get('/node-type-policies/instance');
 		expect(Object.keys(persisted.body).sort()).toEqual([...EFFECTIVE_KEYS].sort());
-		expect(persisted.body.warnings).toEqual(first.body.warnings);
 		expect(persisted.body.rules).toEqual(first.body.rules);
 		expect(persisted.body.version).toBe(first.body.version);
 

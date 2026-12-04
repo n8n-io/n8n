@@ -2,9 +2,9 @@ import type {
 	CreatePolicyDocumentDto,
 	ReplaceAttachmentsDto,
 	UpdatePolicyDocumentDto,
-	PolicyEffectiveWriteResultPublicDto,
 	PutInstancePolicyDto,
 	PutProjectPolicyDto,
+	PolicyEffectivePublicDto,
 } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
 import { LICENSE_FEATURES } from '@n8n/constants';
@@ -254,7 +254,7 @@ describe('NodeTypePoliciesPublicController handler bodies', () => {
 		service.setEffectivePolicy.mockResolvedValue(effectiveWrite);
 		const dto = { rules, defaultAction: 'deny', version: 3 } as PutInstancePolicyDto;
 
-		const result: PolicyEffectiveWriteResultPublicDto = await controller.putNodeTypeInstancePolicy(
+		const result: PolicyEffectivePublicDto = await controller.putNodeTypeInstancePolicy(
 			req,
 			res,
 			dto,

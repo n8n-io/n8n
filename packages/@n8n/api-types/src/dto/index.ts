@@ -514,14 +514,12 @@ export {
 	CredentialTypePolicyDocumentPublicDto,
 	CredentialTypePolicyDocumentWriteResultPublicDto,
 	CredentialTypePolicyEffectivePublicDto,
-	CredentialTypePolicyEffectiveWriteResultPublicDto,
 	ListNodeTypePolicyDocumentsQueryDto,
 	PolicyAttachmentsPublicDto,
 	PolicyDocumentListPublicDto,
 	PolicyDocumentPublicDto,
 	PolicyDocumentWriteResultPublicDto,
 	PolicyEffectivePublicDto,
-	PolicyEffectiveWriteResultPublicDto,
 } from './type-availability-policies/node-type-policy-public.dto';
 export {
 	UsersListFilterDto,

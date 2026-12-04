@@ -6,7 +6,6 @@ import {
 	PolicyDocumentPublicDto,
 	PolicyDocumentWriteResultPublicDto,
 	PolicyEffectivePublicDto,
-	PolicyEffectiveWriteResultPublicDto,
 	PutInstancePolicyDto,
 	PutProjectPolicyDto,
 	ReplaceAttachmentsDto,
@@ -154,14 +153,14 @@ export class NodeTypePoliciesPublicController {
 		'**Preview** — breaking changes may still occur without major version bump.\n\nSets the instance default action and replaces the rules of its single policy document, creating both on first write. `version` must equal the version last read; a stale value is rejected with 409. Rule ids must be unique within the list.',
 	)
 	@ApiTags(tags)
-	@ApiResponse(200, PolicyEffectiveWriteResultPublicDto)
+	@ApiResponse(200, PolicyEffectivePublicDto)
 	@ApiErrorResponse(409)
 	@ApiErrorResponse(503)
 	async putNodeTypeInstancePolicy(
 		req: AuthenticatedRequest,
 		_res: Response,
 		@Body dto: PutInstancePolicyDto,
-	): Promise<PolicyEffectiveWriteResultPublicDto> {
+	): Promise<PolicyEffectivePublicDto> {
 		const result = await (await this.service()).setEffectivePolicy(
 			NODE_TYPES_KIND,
 			null,
@@ -180,7 +179,7 @@ export class NodeTypePoliciesPublicController {
 	@ProjectScope('nodeTypePolicy:manage')
 	@ApiSummary("Preview: Retrieve a project's node type policy")
 	@ApiDescription(
-		"**Preview** — breaking changes may still occur without major version bump.\n\nReturns the project's own composed policy, not the result of combining it with the instance policy. A project that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`. `warnings` is the list that a `PUT` of the same rules returns, computed from the current instance policy. It includes `blockedByInstance` for an `allow` rule that the instance policy denies. A policy document write never returns `blockedByInstance`.",
+		"**Preview** — breaking changes may still occur without major version bump.\n\nReturns the project's own composed policy, not the result of combining it with the instance policy. A project that was never configured reports `scopeId: null`, no rules, `defaultAction: allow`, and `version: 0`. `warnings` is the list that a `PUT` of the same rules returns, computed from the current instance policy. It includes `blockedByInstance` for an `allow` rule that the instance policy denies.",
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PolicyEffectivePublicDto)
@@ -207,7 +206,7 @@ export class NodeTypePoliciesPublicController {
 		"**Preview** — breaking changes may still occur without major version bump.\n\nSets the project's default action and replaces the rules of its single policy document, creating both on first write. Only a team project can have a policy; a personal project is rejected with 400. The `delegate` action is not accepted at project scope. `version` must equal the version last read; a stale value is rejected with 409, as is a project document that is shared with another scope.",
 	)
 	@ApiTags(tags)
-	@ApiResponse(200, PolicyEffectiveWriteResultPublicDto)
+	@ApiResponse(200, PolicyEffectivePublicDto)
 	@ApiErrorResponse(400)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409)
@@ -217,7 +216,7 @@ export class NodeTypePoliciesPublicController {
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 		@Body dto: PutProjectPolicyDto,
-	): Promise<PolicyEffectiveWriteResultPublicDto> {
+	): Promise<PolicyEffectivePublicDto> {
 		const result = await (await this.service()).setEffectivePolicy(
 			NODE_TYPES_KIND,
 			projectId,

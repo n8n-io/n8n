@@ -62,7 +62,6 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 	});
 
 	return {
-		// A `GET` and a `PUT` of a scope return this same shape.
 		effective: effectivePolicy.shape,
 		document: policyDocument.shape,
 		documentWriteResult: { policy: policyDocument, warnings: z.array(ruleWarningSchema) },
@@ -75,11 +74,8 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 const nodeType = publicSchemasFor(nodeTypePolicyRuleSchemas.rule);
 const credentialType = publicSchemasFor(credentialTypePolicyRuleSchemas.rule);
 
-/** `GET` of a scope's composed node type policy, plus rule warnings. */
+/** `GET` and `PUT` of a scope's composed node type policy, plus rule warnings. */
 export class PolicyEffectivePublicDto extends Z.class(nodeType.effective) {}
-
-/** `PUT` of a scope's composed node type policy: the new state plus rule warnings. */
-export class PolicyEffectiveWriteResultPublicDto extends Z.class(nodeType.effective) {}
 
 /** One reusable node type policy document. */
 export class PolicyDocumentPublicDto extends Z.class(nodeType.document) {}
@@ -93,10 +89,6 @@ export class PolicyDocumentListPublicDto extends Z.class(nodeType.documentList) 
 export class PolicyAttachmentsPublicDto extends Z.class(nodeType.attachments) {}
 
 export class CredentialTypePolicyEffectivePublicDto extends Z.class(credentialType.effective) {}
-
-export class CredentialTypePolicyEffectiveWriteResultPublicDto extends Z.class(
-	credentialType.effective,
-) {}
 
 export class CredentialTypePolicyDocumentPublicDto extends Z.class(credentialType.document) {}
 
