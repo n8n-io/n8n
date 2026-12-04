@@ -4,7 +4,7 @@ import {
 	type AgentConfigValidationIssue,
 	type AgentJsonTaskConfig,
 } from '@n8n/api-types';
-import { N8nButton, N8nIcon, N8nSwitch2, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nSwitch, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -243,7 +243,7 @@ defineExpose({ reloadTasks });
 					</template>
 				</AgentChatChip>
 				<div v-if="isN8nChat(channel)" :class="$style.actions">
-					<N8nSwitch2
+					<N8nSwitch
 						:model-value="channel.connected"
 						:disabled="props.disabled || props.removingChannel"
 						:aria-label="
@@ -288,7 +288,7 @@ defineExpose({ reloadTasks });
 					</N8nTooltip>
 				</button>
 				<div :class="$style.actions">
-					<N8nSwitch2
+					<N8nSwitch
 						:model-value="task.enabled"
 						:disabled="props.disabled || removingTaskId !== null"
 						:aria-label="

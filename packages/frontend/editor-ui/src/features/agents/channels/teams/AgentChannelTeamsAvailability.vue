@@ -13,7 +13,7 @@ import {
 	N8nIcon,
 	N8nSettingsRow,
 	N8nSettingsRowGroup,
-	N8nSwitch2,
+	N8nSwitch,
 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import {
@@ -196,7 +196,7 @@ const summary = computed(() => {
 						:description="i18n.baseText(row.hint)"
 					>
 						<template #action>
-							<N8nSwitch2
+							<N8nSwitch
 								:model-value="value[row.key]"
 								:aria-label="i18n.baseText(row.title)"
 								:data-testid="row.testId"

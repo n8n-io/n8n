@@ -5,7 +5,7 @@ import {
 	N8nDropdownMenu,
 	N8nInputNumber,
 	N8nSegmentControl,
-	N8nSwitch2,
+	N8nSwitch,
 	N8nText,
 	N8nIcon,
 	type DropdownMenuItemProps,
@@ -424,7 +424,7 @@ function onCreateFallbackCredential() {
 							{{ i18n.baseText('agents.builder.advanced.webSearch.externalAccess.hint') }}
 						</N8nText>
 					</div>
-					<N8nSwitch2
+					<N8nSwitch
 						:model-value="webSearchExternalAccess"
 						:disabled="props.disabled"
 						:class="[$style.switchControl, shared.settingControl]"

@@ -19,7 +19,7 @@ import N8nIcon from '../N8nIcon/Icon.vue';
 import N8nCheckbox from '../../v2/components/Checkbox/Checkbox.vue';
 import N8nInput from '../N8nInput/Input.vue';
 import N8nInputLabel from '../N8nInputLabel/InputLabel.vue';
-import N8nSwitch2 from '../N8nSwitch/Switch.vue';
+import N8nSwitch from '../N8nSwitch/Switch.vue';
 import N8nSelect2 from '../../v2/components/Select/Select.vue';
 import N8nText from '../N8nText/Text.vue';
 
@@ -1051,7 +1051,7 @@ export const Form: Story = {
 			N8nInput,
 			N8nInputLabel,
 			N8nSelect2,
-			N8nSwitch2,
+			N8nSwitch,
 		},
 		setup() {
 			const isOpen = ref(false);
@@ -1128,7 +1128,7 @@ export const Form: Story = {
 						</N8nInputLabel>
 
 						<N8nCheckbox v-model="notify" label="Send a confirmation email" />
-						<N8nSwitch2 v-model="active" label="Active" />
+						<N8nSwitch v-model="active" label="Active" />
 					</form>
 				</N8nDialogBody>
 

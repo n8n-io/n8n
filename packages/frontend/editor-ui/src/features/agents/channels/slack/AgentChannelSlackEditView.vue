@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { AgentSlackSettingsSchema, type AgentSlackIntegrationSettings } from '@n8n/api-types';
-import { N8nSettingsRow, N8nSettingsRowGroup, N8nSwitch2, N8nText } from '@n8n/design-system';
+import { N8nSettingsRow, N8nSettingsRowGroup, N8nSwitch, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 import AgentIntegrationCredentialConnection from '../../components/AgentIntegrationCredentialConnection.vue';
@@ -91,7 +91,7 @@ defineExpose({ currentSettings, validationError, loading, beforeSave });
 							i18n.baseText('agents.channels.slack.settings.onlyRespondWhenMentionedHint')
 						"
 					>
-						<N8nSwitch2
+						<N8nSwitch
 							id="slack-only-respond-when-mentioned"
 							v-model="onlyRespondWhenMentioned"
 							:aria-label="i18n.baseText('agents.channels.slack.settings.onlyRespondWhenMentioned')"
