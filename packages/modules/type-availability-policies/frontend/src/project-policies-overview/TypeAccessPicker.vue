@@ -5,7 +5,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
 import { computed, onMounted, ref, shallowRef } from 'vue';
 
-import type { PickedType } from './useTypeProjectAccess';
+import type { PickedType } from '../policy-access/useTypeProjectAccess';
 import { FALLBACK_NODE_TYPE_ICON } from '../policy-access/nodeTypeIcon';
 import type { TypeIcon } from '../policy-access/typeAccessTable.types';
 import { useTypeDecorations } from '../policy-access/useTypeDecorations';

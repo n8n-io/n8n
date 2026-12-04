@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TeamProjectTypeAccess, TypeProjectAccessResponse } from '@n8n/api-types';
+import type { TeamProjectTypeAccess } from '@n8n/api-types';
 import {
 	N8nButton,
 	N8nDialog,
@@ -14,14 +14,13 @@ import {
 	type TextColor,
 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, ref, shallowRef } from 'vue';
+import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 
 import { useInstancePolicy } from './useInstancePolicy';
 import ProjectPolicyIcon from '../components/ProjectPolicyIcon.vue';
 import { ACCESS_ICON, ACCESS_LABEL_KEY } from '../policy-access/accessDisplay';
-import { fetchTypeProjectAccess } from '../type-availability-policies.api';
+import { useTypeProjectAccess } from '../policy-access/useTypeProjectAccess';
 import {
 	PROJECT_POLICY_VIEW,
 	type RestrictedTypeKind,
@@ -67,36 +66,27 @@ const TITLE_KEY: Record<RestrictedTypeKind, BaseTextKey> = {
 };
 
 const i18n = useI18n();
-const rootStore = useRootStore();
 const instancePolicy = useInstancePolicy();
+const typeAccess = useTypeProjectAccess();
 
-const access = shallowRef<TypeProjectAccessResponse | null>(null);
-const loadFailed = ref(false);
 const segment = ref<Segment>('all');
 const search = ref('');
 
 // The page mounts the dialog for one type, and the dialog is modal, so the type does not change.
-async function load() {
-	loadFailed.value = false;
-	try {
-		access.value = await fetchTypeProjectAccess(
-			rootStore.restApiContext,
-			props.kind,
-			props.typeName,
-		);
-	} catch {
-		loadFailed.value = true;
-	}
-}
+typeAccess.picked.value = { kind: props.kind, name: props.typeName, displayName: props.typeLabel };
 
-void load();
+const state = computed(() => typeAccess.column.value?.state ?? 'loading');
+
+function retry() {
+	void typeAccess.refresh();
+}
 
 const collator = new Intl.Collator();
 
 // The page read the project names already. A project added since that read has no name yet, so
 // it shows after the page reads again.
 const rows = computed(() =>
-	(access.value?.projects ?? [])
+	[...(typeAccess.column.value?.projects.values() ?? [])]
 		.flatMap((entry) => {
 			const project = instancePolicy.projectOf(props.kind, entry.projectId);
 			return project ? [{ ...project, access: entry.access, status: statusOf(entry) }] : [];
@@ -110,7 +100,7 @@ const rows = computed(() =>
 
 const restrictedCount = computed(() => rows.value.filter((row) => row.access === 'deny').length);
 const allowedCount = computed(() => rows.value.length - restrictedCount.value);
-const instanceAccess = computed(() => access.value?.instance.access);
+const instanceAccess = computed(() => typeAccess.column.value?.instance);
 
 const summary = computed(() => {
 	const total = rows.value.length;
@@ -236,18 +226,22 @@ const personalNote = computed(() =>
 	>
 		<N8nDialogBody :class="$style.body">
 			<N8nText
-				v-if="loadFailed"
+				v-if="state === 'failed'"
 				tag="p"
 				color="danger"
 				:class="$style.failed"
 				data-test-id="type-projects-load-failed"
 			>
 				{{ i18n.baseText('typeAvailabilityPolicies.instancePolicy.projects.dialog.loadFailed') }}
-				<N8nButton variant="ghost" size="small" data-test-id="type-projects-retry" @click="load">
+				<N8nButton variant="ghost" size="small" data-test-id="type-projects-retry" @click="retry">
 					{{ i18n.baseText('generic.retry') }}
 				</N8nButton>
 			</N8nText>
-			<div v-else-if="!access" :class="$style.loading" data-test-id="type-projects-loading">
+			<div
+				v-else-if="state === 'loading'"
+				:class="$style.loading"
+				data-test-id="type-projects-loading"
+			>
 				<N8nIcon icon="loader-circle" spin />
 			</div>
 			<template v-else>
