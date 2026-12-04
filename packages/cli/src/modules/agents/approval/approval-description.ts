@@ -5,7 +5,7 @@ import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { UnexpectedError, UserError } from '@n8n/errors';
 import { z } from 'zod';
 
-import { approvalArgsNeedRedaction } from '../execution-recorder';
+import { approvalSummaryNeedsRedaction } from '../execution-recorder';
 import { buildToolRegistry } from '../tool-registry';
 
 const DESCRIPTION_FIELD = '__approvalDescription';
@@ -79,7 +79,8 @@ export function withApprovalDescription(
 				: argumentsInput;
 			// A summary can repeat values that the approval display redacts.
 			const approvalDescription =
-				parsedDescription.success && !approvalArgsNeedRedaction(toolInput, registryEntry)
+				parsedDescription.success &&
+				!approvalSummaryNeedsRedaction(toolInput, parsedDescription.data, registryEntry)
 					? scrubSecretsInText(parsedDescription.data)
 					: undefined;
 			return await tool.handler?.(toolInput, { ...ctx, approvalDescription });

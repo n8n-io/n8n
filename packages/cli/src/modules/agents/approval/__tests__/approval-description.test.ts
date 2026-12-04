@@ -128,6 +128,32 @@ describe('approval descriptions', () => {
 	});
 
 	it.each([
+		{ value: 'configured-private-value', summary: 'Update record.', description: 'Update record.' },
+		{ value: 'configured-private-value', summary: 'Use configured-private-value.' },
+		{ value: 'a', summary: 'Update record.', description: 'Update record.' },
+		{ value: 42, summary: 'Use code 42.' },
+	])(
+		'keeps fixed node values masked in the approval request ($summary)',
+		async ({ value, summary, description }) => {
+			const { wrapped, context, suspend } = setup(undefined, {
+				kind: 'node',
+				nodeType: 'example',
+				nodeParameters: { nodeCredentialType: value },
+			});
+
+			await wrapped.handler?.({ target: 'record', __approvalDescription: summary }, context);
+
+			const payload = suspend.mock.calls[0][0];
+			expect(payload.args).toEqual({
+				parameters: { nodeCredentialType: '[REDACTED]' },
+				input: { target: 'record' },
+			});
+			if (description === undefined) expect(payload).not.toHaveProperty('description');
+			else expect(payload.description).toBe(description);
+		},
+	);
+
+	it.each([
 		{ parameter: 'destination', displayed: 'record', description: 'Update record.' },
 		{ parameter: 'password', displayed: '[REDACTED]', description: undefined },
 	])(
@@ -153,6 +179,24 @@ describe('approval descriptions', () => {
 			else expect(payload.description).toBe(description);
 		},
 	);
+
+	it.each([
+		'={{ $json.target }}',
+		"={{ $json['target'] }}",
+		"={{ $fromAI('target', '', 'string', 'record') }}",
+	])('omits the summary for a masked expression (%s)', async (alias) => {
+		const { wrapped, context, suspend } = setup(undefined, {
+			kind: 'node',
+			nodeType: 'example',
+			nodeParameters: { credentials: [{ alias }] },
+		});
+
+		await wrapped.handler?.({ target: 'record', __approvalDescription: 'Update record.' }, context);
+
+		const payload = suspend.mock.calls[0][0];
+		expect(payload.args.parameters).toEqual({ credentials: '[REDACTED]' });
+		expect(payload).not.toHaveProperty('description');
+	});
 
 	it('sanitizes the summary independently of the displayed arguments', async () => {
 		const { wrapped, context, suspend } = setup();
