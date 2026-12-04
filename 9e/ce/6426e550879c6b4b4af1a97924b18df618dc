@@ -1,0 +1,35 @@
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.service.test.ts
+  s_3327c391716409::t_2c8afda79462a4 32
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.test.ts
+  s_3327c391716409::t_d796175b63632c 201-202,361,363-365,368-392
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_3327c391716409::t_e6cecfbce6490b 3399-3408,3410-3424,3434
+packages/cli/src/modules/promotions.ee/apply-dependency-check.ts
+  s_3327c391716409::t_147f4d49896574 72-73,137,243,249
+packages/cli/src/modules/promotions.ee/package-references.ts
+  s_3327c391716409::t_72dc542516d439 37-38,120-122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9ece6426e550879c6b4b4af1a97924b18df618dc",
+  "prompts": {},
+  "sessions": {
+    "s_3327c391716409": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a174dd5fb72a34706",
+        "model": "unknown"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    },
+    "s_4a494bfdece475": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "64240406-7a90-4cf7-9a1d-31fa1cac357e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
