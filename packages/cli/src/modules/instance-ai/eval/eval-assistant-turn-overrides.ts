@@ -5,6 +5,7 @@ import {
 	type AssistantCredentialTestTarget,
 } from '../turn-setup/assistant-turn-overrides';
 import { EvalSimGym } from './sim-gym';
+import { inNodeRequestScope } from './sim-request-scope';
 import { EvalThreadCredentialAllowlistService } from './thread-credential-allowlist.service';
 
 export interface EvalAssistantThreadOverrides {
@@ -43,9 +44,11 @@ export class EvalAssistantTurnOverrides extends AssistantTurnOverrides {
 
 	override async runNodeRequests<T>(threadId: string, work: () => Promise<T>): Promise<T> {
 		const sim = this.credentialAllowlists.getSim(threadId);
-		if (!sim) return await work();
+		if (!sim) return await inNodeRequestScope(work);
 		const tenant = await this.simGym.tenant(sim.tenant);
-		return await tenant.run({ services: sim.services, unmatched: 'passthrough' }, work);
+		return await inNodeRequestScope(
+			async () => await tenant.run({ services: sim.services, unmatched: 'passthrough' }, work),
+		);
 	}
 
 	override getCredentialIdAllowlist(threadId: string): string[] | undefined {

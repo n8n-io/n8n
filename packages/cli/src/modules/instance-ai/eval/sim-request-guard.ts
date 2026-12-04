@@ -26,7 +26,7 @@ export function isSimHost(host: string, patterns: readonly string[]): boolean {
 const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]*:\/\//i;
 
 /** Where the node sent the request: the URL it wrote, before the query parameters are added. */
-function targetOf(sent: GuardedRequest): URL {
+export function targetOf(sent: GuardedRequest): URL {
 	const base = sent.options.baseURL?.replace(/\/+$/, '');
 	const target =
 		sent.library === 'legacy' ? (sent.options.uri ?? sent.options.url ?? '') : sent.options.url;

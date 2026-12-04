@@ -5,8 +5,19 @@ import type {
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
 
-import type { EvalLlmMockHandler, GuardedRequest } from '@/execution-engine';
+import type { EvalLlmMockHandler, GuardedRequest, NodeRequestGuard } from '@/execution-engine';
 import { callEvalMockHandler, normalizeLegacyRequest } from '@/execution-engine/eval-mock-helpers';
+
+let defaultGuard: NodeRequestGuard | undefined;
+
+/**
+ * Sets the guard of an execution that has none. An eval instance with simulated services
+ * sets it, so that a node request cannot reach the network by a path that has no guard.
+ * It is never set in a normal instance.
+ */
+export function setDefaultNodeRequestGuard(guard: NodeRequestGuard | undefined): void {
+	defaultGuard = guard;
+}
 
 /**
  * Asks the guard of this execution to answer a request that is about to be sent.
@@ -18,7 +29,7 @@ export async function answerWithRequestGuard(
 	node: INode | undefined,
 	request: GuardedRequest,
 ): Promise<{ value: unknown } | undefined> {
-	const guard = additionalData?.nodeRequestGuard;
+	const guard = additionalData?.nodeRequestGuard ?? defaultGuard;
 	if (!guard || !node) return undefined;
 	let answered = false;
 	const answer: EvalLlmMockHandler = async (options, guardedNode) => {

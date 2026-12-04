@@ -9,6 +9,7 @@ import type { EvalLlmMockHandler } from '@/execution-engine';
 
 import { proxyRequestToAxios } from '../legacy-request-adapter';
 import { sendHttpRequest } from '../outbound-request';
+import { setDefaultNodeRequestGuard } from '../request-guard';
 
 describe('request guard of a node execution', () => {
 	const node = mock<INode>({ name: 'Gmail', type: 'n8n-nodes-base.gmail' });
@@ -36,6 +37,28 @@ describe('request guard of a node execution', () => {
 
 	describe('sendHttpRequest', () => {
 		const options = { url: 'https://api.example.test/items', method: 'GET' as const };
+
+		it('asks the default guard when the execution has no guard, and the own guard comes first', async () => {
+			const fallback = vi.fn(async () => ({
+				statusCode: 200,
+				headers: {},
+				body: { from: 'default' },
+			}));
+			const own = vi.fn(async () => ({ statusCode: 200, headers: {}, body: { from: 'own' } }));
+			setDefaultNodeRequestGuard(fallback);
+			try {
+				expect(await sendHttpRequest(options, additionalDataWith(), node)).toEqual({
+					from: 'default',
+				});
+				expect(await sendHttpRequest(options, additionalDataWith(own), node)).toEqual({
+					from: 'own',
+				});
+			} finally {
+				setDefaultNodeRequestGuard(undefined);
+			}
+			expect(await sendHttpRequest(options, additionalDataWith(), node)).toBe('network-body');
+			expect(fallback).toHaveBeenCalledTimes(1);
+		});
 
 		it('answers the request with the guard and does not send it', async () => {
 			const guard = vi.fn(async () => ({ statusCode: 200, headers: {}, body: { ok: 1 } }));

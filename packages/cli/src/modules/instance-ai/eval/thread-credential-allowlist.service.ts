@@ -1,6 +1,7 @@
 import { Service } from '@n8n/di';
 
 import type { AssistantCredentialTestTarget } from '../turn-setup/assistant-turn-overrides';
+import { refuseNodeRequestsOutsideScope } from './sim-request-scope';
 
 /** The simulated services that answer the node requests of a thread. */
 export interface EvalThreadSim {
@@ -35,6 +36,7 @@ export class EvalThreadCredentialAllowlistService {
 	/** Send the node requests of the thread to simulated services. */
 	setSim(threadId: string, sim: EvalThreadSim): void {
 		this.simByThread.set(threadId, { tenant: sim.tenant, services: [...sim.services] });
+		refuseNodeRequestsOutsideScope(true);
 	}
 
 	getSim(threadId: string): EvalThreadSim | undefined {
@@ -87,5 +89,6 @@ export class EvalThreadCredentialAllowlistService {
 		this.testBypassByThread.delete(threadId);
 		this.testTargetsByThread.delete(threadId);
 		this.simByThread.delete(threadId);
+		refuseNodeRequestsOutsideScope(this.simByThread.size > 0);
 	}
 }
