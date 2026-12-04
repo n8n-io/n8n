@@ -4,13 +4,7 @@
  * start, immutable for the execution's lifetime.
  */
 
-/**
- * `attached` is what v1 calls a sub-node (for example a chat model or a tool).
- * It links to the node that uses it through an attachment, not an edge. The engine never
- * plans it from edges, never uses it as a trigger and never creates a step for
- * it when the execution starts.
- */
-export type StepType = 'trigger' | 'v1-node' | 'wait' | 'subworkflow' | 'batch' | 'attached';
+export type StepType = 'trigger' | 'v1-node' | 'wait' | 'subworkflow' | 'batch';
 
 /**
  * Per-step configuration. The engine persists it with the graph without
@@ -60,11 +54,14 @@ export interface GraphNode {
 }
 
 /**
- * Links an `attached` node to the node that uses it. It is not an edge: no data flows
- * through it, and no algorithm that follows the edges reads it.
+ * Links an attached node to the node that uses it. It is not a regular edge: no data
+ * flows through it, and no algorithm that follows regular edges reads it.
+ *
+ * An attached node is what v1 calls a sub-node (for example a chat model or a
+ * tool).
  */
 export interface GraphAttachment {
-	/** The `attached` node. */
+	/** The attached node. */
 	from: string;
 	/** The node that `from` attaches to. */
 	to: string;
@@ -72,7 +69,7 @@ export interface GraphAttachment {
 	 * The v1 connection type of the attachment, for example `ai_tool`,
 	 * `ai_languageModel`, `ai_memory` or `ai_outputParser`. The engine only
 	 * compares it with `actionTargetKinds`; the shim uses it to rebuild the v1
-	 * connections, and the read path to key the output of the `attached` node.
+	 * connections, and the read path to key the output of the attached node.
 	 */
 	kind: string;
 	/** Which input of `to` of this kind the attachment feeds. */

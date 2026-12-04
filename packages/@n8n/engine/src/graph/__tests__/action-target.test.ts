@@ -85,15 +85,6 @@ describe('resolveActionTargetPath', () => {
 		expect(resolveActionTargetPath(agentGraph(), 'agent', target)).toBeNull();
 	});
 
-	it('rejects a node that is not attached as a target, even when it has an attachment', () => {
-		const graph = withAttachments([
-			...agentGraph().attachments!,
-			{ from: 'respond', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
-		]);
-
-		expect(resolveActionTargetPath(graph, 'agent', 'respond')).toBeNull();
-	});
-
 	it('rejects a tool that attaches to another node', () => {
 		expect(resolveActionTargetPath(agentGraph(), 'approval', 'calc')).toBeNull();
 	});
@@ -106,7 +97,7 @@ describe('resolveActionTargetPath', () => {
 				{ from: 'delete', to: 'agent-tool', kind: 'ai_tool', inputIndex: 0 },
 			],
 			[
-				{ id: 'agent-tool', name: 'Agent tool', type: 'attached', actionTargetKinds: ['ai_tool'] },
+				{ id: 'agent-tool', name: 'Agent tool', type: 'v1-node', actionTargetKinds: ['ai_tool'] },
 				tool('delete', 'Delete record'),
 			],
 		);

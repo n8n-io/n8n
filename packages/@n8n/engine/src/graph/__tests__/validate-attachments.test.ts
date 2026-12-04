@@ -42,14 +42,14 @@ describe('validateExecutableGraph with attachments', () => {
 		expect(() => validateExecutableGraph(graph)).toThrow(reason);
 	});
 
-	it('rejects an attachment that starts at a node that is not attached', () => {
+	it('rejects an attachment that starts at the trigger', () => {
 		const graph = withAttachments([
 			...agentGraph().attachments!,
-			{ from: 'respond', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
+			{ from: 'trigger', to: 'agent', kind: 'ai_tool', inputIndex: 0 },
 		]);
 
 		expect(() => validateExecutableGraph(graph)).toThrow(
-			'starts at "Respond", which is not an attached node',
+			'Trigger "Trigger" attaches to another node; a trigger links to other nodes only through edges',
 		);
 	});
 
@@ -188,15 +188,6 @@ describe('validateExecutableGraph with attachments', () => {
 		expect(() => validateExecutableGraph(graph)).toThrow('form a cycle of attachments');
 	});
 
-	it('rejects an attached node with no attachment', () => {
-		const graph = withAttachments(agentGraph().attachments!, [tool('loose', 'Loose tool')]);
-
-		expect(() => validateExecutableGraph(graph)).toThrow(GraphValidationError);
-		expect(() => validateExecutableGraph(graph)).toThrow(
-			'Attached node "Loose tool" does not lead to a node that the trigger reaches',
-		);
-	});
-
 	it('rejects an attached node that leads only to a node the trigger does not reach', () => {
 		const base = agentGraph();
 		const graph: WorkflowGraph = {
@@ -263,7 +254,7 @@ describe('validateExecutableGraph with attachments', () => {
 });
 
 describe('workflowGraphSchema with attachments', () => {
-	it('parses attached nodes, action target kinds and attachments', () => {
+	it('parses action target kinds and attachments', () => {
 		const graph = agentGraph();
 
 		expect(workflowGraphSchema.parse(graph)).toEqual(graph);
