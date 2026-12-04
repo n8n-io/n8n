@@ -2,10 +2,12 @@ import type { RowDataPacket } from 'mysql2/promise';
 import type {
 	IDataObject,
 	IExecuteFunctions,
+	ILoadOptionsFunctions,
 	INode,
 	INodeExecutionData,
 	IPairedItemData,
 	NodeExecutionWithMetadata,
+	ResourceMapperField,
 } from 'n8n-workflow';
 import { isExpression, NodeOperationError } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
@@ -20,6 +22,7 @@ import { isInsideQuotes } from '@utils/sql-query-parameters';
 import type {
 	Mysql2Pool,
 	Mysql2PoolConnection,
+	MysqlNodeCredentials,
 	ParameterMatch,
 	QueryMode,
 	QueryRunner,
@@ -28,7 +31,7 @@ import type {
 	SortRule,
 	WhereClause,
 } from './interfaces';
-import { BATCH_MODE } from './interfaces';
+import { BATCH_MODE, DATA_MODE } from './interfaces';
 import { operatorOptions } from '../actions/common.descriptions';
 
 // A $N:name placeholder needs text for the identifier; a value resolved from
@@ -72,6 +75,88 @@ export function sqlIdentifierParts(identifier: string): string[] {
 // Quotes a value as one identifier. A dot or a backtick in the value stays part of the name.
 export function quoteSqlIdentifier(name: string): string {
 	return `\`${name.trim().replace(/`/g, '``')}\``;
+}
+
+// BIGINT and DECIMAL stay text: the mapper parses a number value to a JS number, which
+// loses digits. Date, time and JSON columns stay text too: the mapper turns those types
+// into objects, and mysql2 writes an object as a list of `key` = value pairs.
+const MAPPER_NUMBER_TYPES = new Set([
+	'tinyint',
+	'smallint',
+	'mediumint',
+	'int',
+	'integer',
+	'float',
+	'double',
+	'real',
+	'year',
+]);
+
+function enumValues(columnType: string) {
+	return [...columnType.matchAll(/'((?:[^']|'')*)'/g)].map(([, value]) => {
+		const name = value.replace(/''/g, "'");
+		return { name, value: name };
+	});
+}
+
+/** Maps a column type from SHOW COLUMNS to the field type of the Columns resource mapper */
+export function mapMySqlType(columnType: string): Pick<ResourceMapperField, 'type' | 'options'> {
+	const baseType = /^[a-z]+/.exec(columnType.toLowerCase())?.[0] ?? '';
+
+	if (baseType === 'enum') return { type: 'options', options: enumValues(columnType) };
+	if (MAPPER_NUMBER_TYPES.has(baseType)) return { type: 'number' };
+	return { type: 'string' };
+}
+
+// The table and database part of a SHOW COLUMNS or SHOW INDEX statement
+export function showTableSource(
+	ctx: ILoadOptionsFunctions,
+	credentials: MysqlNodeCredentials,
+): string {
+	const table = ctx.getNodeParameter('table', 0, { extractValue: true }) as string;
+	const database = ctx.getNodeParameter('database', '', { extractValue: true });
+
+	return `${escapeSqlIdentifier(table)} FROM ${
+		typeof database === 'string' && database
+			? quoteSqlIdentifier(database)
+			: escapeSqlIdentifier(credentials.database)
+	}`;
+}
+
+/**
+ * Reads the Columns resource mapper of Update and Upsert, from version 2.7.
+ * Returns the row values to write and the one column to match on.
+ */
+export function getMappedColumns(
+	ctx: IExecuteFunctions,
+	inputItem: IDataObject,
+	itemIndex: number,
+): { item: IDataObject; columnToMatchOn: string } {
+	const node = ctx.getNode();
+	const matchingColumns = ctx.getNodeParameter('columns.matchingColumns', itemIndex, []) as
+		| string[]
+		| undefined;
+
+	if (!matchingColumns?.length) {
+		throw new NodeOperationError(node, 'Select a column to match on', {
+			itemIndex,
+			description: 'Choose the column to match on in Columns',
+		});
+	}
+	if (matchingColumns.length > 1) {
+		throw new NodeOperationError(node, 'Select only one column to match on', {
+			itemIndex,
+			description: `Columns has ${matchingColumns.length} columns to match on. MySQL matches on one column.`,
+		});
+	}
+
+	const mappingMode = ctx.getNodeParameter('columns.mappingMode', itemIndex) as string;
+	if (mappingMode === DATA_MODE.AUTO_MAP) {
+		return { item: inputItem, columnToMatchOn: matchingColumns[0] };
+	}
+
+	const value = ctx.getNodeParameter('columns.value', itemIndex, {}) as IDataObject | null;
+	return { item: value ?? {}, columnToMatchOn: matchingColumns[0] };
 }
 
 // The raw read does not depend on the item, so index 0 is enough.

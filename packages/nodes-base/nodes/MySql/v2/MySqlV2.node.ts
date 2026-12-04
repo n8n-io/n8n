@@ -8,7 +8,7 @@ import type {
 
 import { router } from './actions/router';
 import { versionDescription } from './actions/versionDescription';
-import { listSearch, credentialTest, loadOptions } from './methods';
+import { listSearch, credentialTest, loadOptions, resourceMapping } from './methods';
 
 export class MySqlV2 implements INodeType {
 	description: INodeTypeDescription;
@@ -20,7 +20,7 @@ export class MySqlV2 implements INodeType {
 		};
 	}
 
-	methods = { listSearch, loadOptions, credentialTest };
+	methods = { listSearch, loadOptions, credentialTest, resourceMapping };
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		return await router.call(this);

@@ -12,11 +12,12 @@ import type { QueryRunner, QueryValues, QueryWithValues } from '../../helpers/in
 import { AUTO_MAP, DATA_MODE } from '../../helpers/interfaces';
 import {
 	escapeSqlIdentifier,
+	getMappedColumns,
 	getTableName,
 	prepareErrorItem,
 	replaceEmptyStringsByNulls,
 } from '../../helpers/utils';
-import { optionsCollection } from '../common.descriptions';
+import { columnsResourceMapper, optionsCollection } from '../common.descriptions';
 
 const properties: INodeProperties[] = [
 	{
@@ -38,6 +39,11 @@ const properties: INodeProperties[] = [
 		default: AUTO_MAP,
 		description:
 			'Whether to map node input properties and the table data automatically or manually',
+		displayOptions: {
+			show: {
+				'@version': [{ _cnd: { lt: 2.7 } }],
+			},
+		},
 	},
 	{
 		displayName: `
@@ -48,6 +54,7 @@ const properties: INodeProperties[] = [
 		default: '',
 		displayOptions: {
 			show: {
+				'@version': [{ _cnd: { lt: 2.7 } }],
 				dataMode: [DATA_MODE.AUTO_MAP],
 			},
 		},
@@ -67,6 +74,11 @@ const properties: INodeProperties[] = [
 		},
 		default: '',
 		hint: "Used to find the correct row to update. Doesn't get changed.",
+		displayOptions: {
+			show: {
+				'@version': [{ _cnd: { lt: 2.7 } }],
+			},
+		},
 	},
 	{
 		displayName: 'Value of Column to Match On',
@@ -77,6 +89,7 @@ const properties: INodeProperties[] = [
 			'Rows with a value in the specified "Column to Match On" that corresponds to the value in this field will be updated',
 		displayOptions: {
 			show: {
+				'@version': [{ _cnd: { lt: 2.7 } }],
 				dataMode: [DATA_MODE.MANUAL],
 			},
 		},
@@ -92,6 +105,7 @@ const properties: INodeProperties[] = [
 		},
 		displayOptions: {
 			show: {
+				'@version': [{ _cnd: { lt: 2.7 } }],
 				dataMode: [DATA_MODE.MANUAL],
 			},
 		},
@@ -125,6 +139,7 @@ const properties: INodeProperties[] = [
 			},
 		],
 	},
+	columnsResourceMapper('update'),
 	optionsCollection,
 ];
 
@@ -148,6 +163,7 @@ export async function execute(
 ): Promise<INodeExecutionData[]> {
 	let returnData: INodeExecutionData[] = [];
 	const items = replaceEmptyStringsByNulls(inputItems, nodeOptions.replaceEmptyStrings as boolean);
+	const useResourceMapper = Number(nodeOptions.nodeVersion) >= 2.7;
 
 	const queries: QueryWithValues[] = [];
 
@@ -155,28 +171,45 @@ export async function execute(
 		try {
 			const table = getTableName(this, i);
 
-			const columnToMatchOn = this.getNodeParameter('columnToMatchOn', i) as string;
-
-			const dataMode = this.getNodeParameter('dataMode', i) as string;
-
+			let columnToMatchOn: string;
 			let item: IDataObject = {};
 			let valueToMatchOn: string | IDataObject = '';
 
-			if (dataMode === DATA_MODE.AUTO_MAP) {
-				item = items[i].json;
+			if (useResourceMapper) {
+				({ item, columnToMatchOn } = getMappedColumns(this, items[i].json, i));
+
+				if (!Object.hasOwn(item, columnToMatchOn) || item[columnToMatchOn] === undefined) {
+					throw new NodeOperationError(
+						this.getNode(),
+						`The column to match on, "${columnToMatchOn}", has no value`,
+						{
+							itemIndex: i,
+							description: `Map a value to "${columnToMatchOn}" in Columns, or add a "${columnToMatchOn}" field to the input item`,
+						},
+					);
+				}
 				valueToMatchOn = item[columnToMatchOn] as string;
-			}
+			} else {
+				columnToMatchOn = this.getNodeParameter('columnToMatchOn', i) as string;
 
-			if (dataMode === DATA_MODE.MANUAL) {
-				const valuesToSend = (this.getNodeParameter('valuesToSend', i, []) as IDataObject)
-					.values as IDataObject[];
+				const dataMode = this.getNodeParameter('dataMode', i) as string;
 
-				item = valuesToSend.reduce((acc, { column, value }) => {
-					acc[column as string] = value;
-					return acc;
-				}, {} as IDataObject);
+				if (dataMode === DATA_MODE.AUTO_MAP) {
+					item = items[i].json;
+					valueToMatchOn = item[columnToMatchOn] as string;
+				}
 
-				valueToMatchOn = this.getNodeParameter('valueToMatchOn', i) as string;
+				if (dataMode === DATA_MODE.MANUAL) {
+					const valuesToSend = (this.getNodeParameter('valuesToSend', i, []) as IDataObject)
+						.values as IDataObject[];
+
+					item = valuesToSend.reduce((acc, { column, value }) => {
+						acc[column as string] = value;
+						return acc;
+					}, {} as IDataObject);
+
+					valueToMatchOn = this.getNodeParameter('valueToMatchOn', i) as string;
+				}
 			}
 
 			const values: QueryValues = [];
