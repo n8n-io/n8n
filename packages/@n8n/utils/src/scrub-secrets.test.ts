@@ -133,6 +133,16 @@ describe('scrubSecretsInText', () => {
 		expect(out).toContain('[REDACTED]');
 	});
 
+	it('keeps a secret-named key that opens an object or array, and checks its fields', () => {
+		expect(scrubSecretsInText("node({ credentials: { slackApi: newCredential('Slack') } })")).toBe(
+			"node({ credentials: { slackApi: newCredential('Slack') } })",
+		);
+		expect(scrubSecretsInText('secrets: [one]')).toBe('secrets: [one]');
+
+		const out = scrubSecretsInText('credentials: { password: hunter2 }');
+		expect(out).toBe('credentials: { [REDACTED] }');
+	});
+
 	it('redacts single-quoted and mixed-quote JS object credential fields', () => {
 		const out = scrubSecretsInText("config = {'apiKey': 'abc123XYZ'}");
 		expect(out).not.toContain('abc123XYZ');

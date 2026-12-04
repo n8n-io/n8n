@@ -239,10 +239,9 @@ function userMessageOf(run: Run): string | undefined {
 }
 
 /** LangSmith redacts the `credentials:` key in captured SDK code; restore the
- *  opener so the code parses (secret values were never captured anyway). Only a
- *  marker followed by a `key:` is the opener; other markers are secret values. */
-export function unredactCode(code: string): string {
-	return code.replace(/\[REDACTED(?::secret)?\](?=\s*[\w$]+\s*:)/g, 'credentials: {');
+ *  opener so the code parses (secret values were never captured anyway). */
+function unredactCode(code: string): string {
+	return code.replace(/\[REDACTED\]/g, 'credentials: {');
 }
 
 /** A HITL suspend artifact (the pending request, no result) — dropped in favour
@@ -898,8 +897,8 @@ function warnRedactionMarkers(
 	workflowId: string,
 	nodes: Array<Record<string, unknown>>,
 ): void {
-	// Bracketed markers, with or without a category, plus the bare form that
-	// older traces carry in query values and path segments.
+	// Bracketed markers, with or without a category, plus the URL-safe bare form
+	// the structure-preserving pass writes into query values and path segments.
 	const count = (
 		JSON.stringify(nodes).match(
 			/\[REDACTED(?::[a-z_-]+(?::\d+)?)?\]|\[redacted\]|[=/]REDACTED\b/g,

@@ -13,7 +13,7 @@ vi.mock('../harness/parse-seed-workflow', () => ({
 	}),
 }));
 
-import { configFor, reconstructSeedFromThread, unredactCode } from '../harness/langsmith-seed';
+import { configFor, reconstructSeedFromThread } from '../harness/langsmith-seed';
 
 // Discovery test doubles return fixed, already-resolved workspace lists.
 /* eslint-disable @typescript-eslint/promise-function-async */
@@ -69,23 +69,6 @@ function tool(
 		extra: { metadata: { langsmith_root_run_id: 'r1' } },
 	};
 }
-
-describe('unredactCode', () => {
-	it('restores the credentials opener and keeps other secret markers', () => {
-		const code =
-			"node({ [REDACTED:secret] slackApi: newCredential('x') }, params: { apiKey: [REDACTED:secret] } })";
-
-		expect(unredactCode(code)).toBe(
-			"node({ credentials: { slackApi: newCredential('x') }, params: { apiKey: [REDACTED:secret] } })",
-		);
-	});
-
-	it('restores the opener in code from older traces', () => {
-		expect(unredactCode('node({ [REDACTED]\n\tslackApi: x } })')).toBe(
-			'node({ credentials: {\n\tslackApi: x } })',
-		);
-	});
-});
 
 describe('reconstructSeedFromThread', () => {
 	it('splits at the last user turn: seed = before, liveTurn = last', async () => {
