@@ -19,6 +19,8 @@ const MAX_RECORDED_RESPONSE_CHARS = 16_000;
 
 export interface AgentModelTurnRecorder {
 	fetch: FetchFn;
+	/** Records the calls through another transport, such as the one of a model node. */
+	wrap: (transport: FetchFn) => FetchFn;
 	turns: InstanceAiEvalAgentModelTurnRecord[];
 	/** Await all in-flight response tees. Call before assembling the result. */
 	flush(): Promise<void>;
@@ -87,59 +89,62 @@ export function createAgentModelTurnRecorder(
 	const turns: InstanceAiEvalAgentModelTurnRecord[] = [];
 	const pendingReads: Array<Promise<void>> = [];
 
-	const recordingFetch: FetchFn = async (input, init) => {
-		const url = resolveUrl(input);
-		const turn: InstanceAiEvalAgentModelTurnRecord = {
-			url: stripQuery(url),
-			provider: providerFromUrl(url),
-			streamed: false,
-			requestBody: recordableRequestBody(init?.body),
-		};
-		turns.push(turn);
-		const startedAt = Date.now();
-
-		let response: Response;
-		try {
-			response = await baseFetch(input, init);
-		} catch (error) {
-			turn.durationMs = Date.now() - startedAt;
-			turn.error = error instanceof Error ? error.message : String(error);
-			throw error;
-		}
-
-		turn.durationMs = Date.now() - startedAt;
-		turn.status = response.status;
-		turn.streamed = (response.headers.get('content-type') ?? '').includes('text/event-stream');
-
-		// Tee the body off a clone so the live consumer (the AI SDK) is never
-		// affected — a failed tee only loses the recording.
-		try {
-			const teed = response.clone();
-			pendingReads.push(
-				teed
-					.text()
-					.then((text) => {
-						turn.responseBody = recordableText(text, MAX_RECORDED_RESPONSE_CHARS);
-					})
-					.catch((error: unknown) => {
-						logger.debug('[EvalAgentMock] Model turn tee failed', {
-							url: stripQuery(url),
-							error: error instanceof Error ? error.message : String(error),
-						});
-					}),
-			);
-		} catch (error) {
-			logger.debug('[EvalAgentMock] Model response clone failed', {
+	const wrap =
+		(transport: FetchFn): FetchFn =>
+		async (input, init) => {
+			const url = resolveUrl(input);
+			const turn: InstanceAiEvalAgentModelTurnRecord = {
 				url: stripQuery(url),
-				error: error instanceof Error ? error.message : String(error),
-			});
-		}
+				provider: providerFromUrl(url),
+				streamed: false,
+				requestBody: recordableRequestBody(init?.body),
+			};
+			turns.push(turn);
+			const startedAt = Date.now();
 
-		return response;
-	};
+			let response: Response;
+			try {
+				response = await transport(input, init);
+			} catch (error) {
+				turn.durationMs = Date.now() - startedAt;
+				turn.error = error instanceof Error ? error.message : String(error);
+				throw error;
+			}
+
+			turn.durationMs = Date.now() - startedAt;
+			turn.status = response.status;
+			turn.streamed = (response.headers.get('content-type') ?? '').includes('text/event-stream');
+
+			// Tee the body off a clone so the live consumer (the AI SDK) is never
+			// affected — a failed tee only loses the recording.
+			try {
+				const teed = response.clone();
+				pendingReads.push(
+					teed
+						.text()
+						.then((text) => {
+							turn.responseBody = recordableText(text, MAX_RECORDED_RESPONSE_CHARS);
+						})
+						.catch((error: unknown) => {
+							logger.debug('[EvalAgentMock] Model turn tee failed', {
+								url: stripQuery(url),
+								error: error instanceof Error ? error.message : String(error),
+							});
+						}),
+				);
+			} catch (error) {
+				logger.debug('[EvalAgentMock] Model response clone failed', {
+					url: stripQuery(url),
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+
+			return response;
+		};
 
 	return {
-		fetch: recordingFetch,
+		fetch: wrap(baseFetch),
+		wrap,
 		turns,
 		async flush() {
 			await Promise.allSettled(pendingReads);

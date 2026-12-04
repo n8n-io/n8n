@@ -50,6 +50,11 @@ export interface AgentMcpToolCallSettledContext extends McpToolCallSettledEvent 
 export interface AgentRuntimeInstrumentation {
 	/** Replaces the default proxy-aware transport for the agent's model calls. */
 	modelFetch?: FetchFn;
+	/**
+	 * Wraps the transport of a model that a chat model node supplies. The
+	 * transport keeps the egress filter, proxy and timeout of the node.
+	 */
+	wrapModelFetch?: (transport: FetchFn) => FetchFn;
 	/** Replaces the default SSRF-guarded transport for the traffic of each MCP server. */
 	mcpFetch?: (serverName: string) => FetchFn;
 	/** Receives exact model-facing names for MCP calls after they settle. */

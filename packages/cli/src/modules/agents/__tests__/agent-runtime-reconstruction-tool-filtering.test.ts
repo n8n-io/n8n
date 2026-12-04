@@ -1592,21 +1592,22 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 		await resolveModelNode();
 
 		expect(createOpenAiConfigModel).toHaveBeenCalledWith(suppliedModelConfig, egressFilter, {
-			fetch: undefined,
+			wrapFetch: undefined,
 			id: modelNodeConfig.model,
 			assertAllowedUrl,
 		});
 	});
 
-	it('uses the transport of a test run and leaves out provider tools that it disables', async () => {
+	it('wraps the transport of the node for a test run and leaves out provider tools that it disables', async () => {
 		const modelFetch = vi.fn<typeof fetch>();
+		const wrapModelFetch = vi.fn((transport: typeof fetch) => transport);
 
-		await resolveModelNode({ modelFetch, disableProviderTools: true });
+		await resolveModelNode({ modelFetch, wrapModelFetch, disableProviderTools: true });
 
 		expect(createOpenAiConfigModel).toHaveBeenCalledWith(
 			{ ...suppliedModelConfig, providerTools: undefined, additionalParams: {} },
 			egressFilter,
-			{ fetch: modelFetch, id: modelNodeConfig.model, assertAllowedUrl },
+			{ wrapFetch: wrapModelFetch, id: modelNodeConfig.model, assertAllowedUrl },
 		);
 		expect(getCatalogModelIdForApi).toHaveBeenCalledWith(
 			suppliedModelConfig.baseUrl,
@@ -1621,7 +1622,7 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 		await resolveModelNode();
 
 		expect(createOpenAiConfigModel).toHaveBeenCalledWith(suppliedModelConfig, egressFilter, {
-			fetch: undefined,
+			wrapFetch: undefined,
 			id: 'eurouter/mistral-small',
 			assertAllowedUrl,
 		});
