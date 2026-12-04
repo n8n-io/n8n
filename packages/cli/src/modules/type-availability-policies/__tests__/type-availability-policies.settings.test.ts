@@ -7,6 +7,7 @@ const ENV_NAME = 'N8N_NODE_AND_CREDENTIAL_PROJECT_POLICIES_ENABLED';
 describe('TypeAvailabilityPoliciesModule settings', () => {
 	// The config reads the env when the container builds it, so each test needs a fresh one.
 	beforeEach(() => {
+		delete process.env[ENV_NAME];
 		Container.reset();
 	});
 
