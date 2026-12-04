@@ -88,8 +88,8 @@ export const CodexMatchesNodeFilenameRule = createRule({
 
 /**
  * Where the codex of a registered node can live: n8n reads it next to the node
- * file, with a `.json` extension (`dist/nodes/Foo/Foo.node.js` →
- * `Foo.node.json`), and a source checkout keeps it next to the source, one
+ * file, with a `.json` extension (`dist/nodes/Slack/Slack.node.js` →
+ * `Slack.node.json`), and a source checkout keeps it next to the source, one
  * `dist/` less. n8n takes the name from the node file.
  */
 function codexLocations(packageDir: string, registeredPath: string): string[] {
@@ -115,7 +115,7 @@ function findOrphanCodexFiles(
 		const fileNames = listFolder(folder);
 
 		// Compare with the directory listing, since a case-insensitive file system
-		// would find `foo.node.json` for `Foo.node.json`, which n8n on Linux does not.
+		// would find `slack.node.json` for `Slack.node.json`, which n8n on Linux does not.
 		if (fileNames.includes(path.basename(codexPath))) {
 			return [];
 		}
