@@ -1328,6 +1328,9 @@ const onShowArchived = async () => {
 
 const onClearWontExecuteFilter = async () => {
 	filters.value.executionBlockedBy = [];
+	telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_CHANGED_WILL_NOT_EXECUTE_FILTER, {
+		selected_causes: [],
+	});
 	await onFiltersUpdated();
 };
 

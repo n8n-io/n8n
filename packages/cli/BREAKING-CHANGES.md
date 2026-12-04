@@ -112,6 +112,10 @@ A missing credential without an owner project on the branch is now an entry in `
 A missing credential in a project where you cannot create a credential is now only in `missingDependencies`, with the group `outside-access`. It is no longer in `missingBindings`.
 Such an Apply still returns `blocked`.
 
+A Promote or an Apply with missing dependencies now stops, returns the list and changes nothing.
+To continue without them, send `confirmMissingDependencies: true` with the Promote or with the Apply Continue.
+The instance Promote now returns a `status`, as the selective Promote does.
+
 # 3.0.0
 
 ### What changed?

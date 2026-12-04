@@ -10,6 +10,7 @@ import {
 	KnowledgeFileService,
 	type KnowledgeWriteRunner,
 	type KnowledgeFileUploadResult,
+	type KnowledgeTextFile,
 } from '@/modules/knowledge/files/knowledge-file.service';
 import { cleanupUploadedTempFiles } from '@/modules/knowledge/files/knowledge-upload.middleware';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
@@ -57,6 +58,20 @@ export class AgentKnowledgeService {
 		}
 
 		return await this.knowledgeFileService.uploadFiles(scope, files, this.writeFence(projectId));
+	}
+
+	/** Attaches text documents without a multer request, through the checks of an upload. */
+	async uploadTextFiles(
+		agentId: string,
+		projectId: string,
+		files: KnowledgeTextFile[],
+	): Promise<KnowledgeFileUploadResult[]> {
+		const scope = await this.scopeFor(agentId, projectId, { forWrite: true });
+		return await this.knowledgeFileService.uploadTextFiles(
+			scope,
+			files,
+			this.writeFence(projectId),
+		);
 	}
 
 	async listFiles(agentId: string, projectId: string): Promise<AgentFileDto[]> {

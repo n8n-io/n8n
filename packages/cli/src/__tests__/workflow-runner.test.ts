@@ -857,6 +857,8 @@ describe('run', () => {
 			const data = mock<IWorkflowExecutionDataProcess>({
 				executionMode: 'trigger',
 				workflowData: { id: 'workflow-id', nodes: [], staticData: {} },
+				// A deep mock would invent this hook, and a run with it stays on main.
+				configureAdditionalData: undefined,
 			});
 
 			await runner.run(data, true);
@@ -1504,6 +1506,44 @@ describe('run', () => {
 			// Not setting data.configureAdditionalData
 
 			await expect(runner.run(data)).resolves.toBe('1');
+		});
+
+		describe('in queue mode', () => {
+			beforeEach(() => {
+				globalConfig.executions.mode = 'queue';
+			});
+
+			afterEach(() => {
+				globalConfig.executions.mode = 'regular';
+			});
+
+			it.each(['manual', 'integrated'] as const)(
+				'keeps a %s run with the callback on this main instead of a worker',
+				async (executionMode) => {
+					const { data, additionalData } = arrangeRunDeps();
+					data.executionMode = executionMode;
+					const configureAdditionalData = vi.fn();
+					data.configureAdditionalData = configureAdditionalData;
+					const enqueueExecution = vi.spyOn(runner, 'enqueueExecution');
+
+					await runner.run(data);
+
+					// A queue job carries no closure, so a worker would run without the hooks.
+					expect(enqueueExecution).not.toHaveBeenCalled();
+					expect(configureAdditionalData).toHaveBeenCalledExactlyOnceWith(additionalData);
+				},
+			);
+
+			it('still sends a run without the callback to a worker', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = undefined;
+				const enqueueExecution = vi.spyOn(runner, 'enqueueExecution').mockResolvedValue();
+
+				await runner.run(data);
+
+				expect(enqueueExecution).toHaveBeenCalledOnce();
+				expect(WorkflowExecute.prototype.processRunExecutionData).not.toHaveBeenCalled();
+			});
 		});
 	});
 

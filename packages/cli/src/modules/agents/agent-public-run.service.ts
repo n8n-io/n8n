@@ -179,7 +179,9 @@ function toIsoTimestamp(value: Date | string): string {
 }
 
 /** Whether the configuration a run would use contains anything that can pause for approval. */
-function runRequiresApproval(config: Pick<ProjectAgent, 'schema' | 'integrations'>): boolean {
+export function runRequiresApproval(
+	config: Pick<ProjectAgent, 'schema' | 'integrations'>,
+): boolean {
 	const tools = config.schema?.tools ?? [];
 	if (tools.some((tool) => tool.enabled !== false && tool.requireApproval)) return true;
 

@@ -38,6 +38,8 @@ const assistantAgentThreadsStore = useAssistantAgentThreadsStore();
 const i18n = useI18n();
 const router = useRouter();
 const toast = useToast();
+// Icons follow the flag (variant C keeps the Assistant glyph); agent rows are left out by
+// `useMergedChatHistory`.
 const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
 
 useDocumentTitle().set(i18n.baseText('instanceAi.sidebar.chatHistory'));

@@ -21,6 +21,7 @@ const props = withDefaults(
 		credentials: CredentialUsages;
 		selectedCredentialId: string | null;
 		source?: SetupCredentialsModalSource;
+		credentialModalAppendToBody?: boolean;
 	}>(),
 	{
 		selectedCredentialId: null,
@@ -106,6 +107,7 @@ const onCredentialModalOpened = () => {
 				:app-name="appName"
 				:credential-type="props.credentials.credentialType"
 				:selected-credential-id="selectedCredentialId"
+				:credential-modal-append-to-body="credentialModalAppendToBody"
 				@credential-selected="
 					emit('credentialSelected', {
 						credentialUsageKey: $props.credentials.key,
