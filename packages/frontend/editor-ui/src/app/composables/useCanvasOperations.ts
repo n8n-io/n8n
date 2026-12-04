@@ -1988,9 +1988,7 @@ export function useCanvasOperations() {
 	}
 
 	function resolveNodeName(node: INodeUi) {
-		const localizedName = i18n.localizeNodeName(rootStore.defaultLocale, node.name, node.type);
-
-		node.name = uniqueNodeName(localizedName);
+		node.name = uniqueNodeName(nodeHelpers.localizeDefaultNodeName(node, node.name));
 	}
 
 	/**
@@ -3089,7 +3087,7 @@ export function useCanvasOperations() {
 
 			oldName = node.name;
 
-			const localized = i18n.localizeNodeName(rootStore.defaultLocale, node.name, node.type);
+			const localized = nodeHelpers.localizeDefaultNodeName(node, node.name);
 
 			newNodeNames.delete(oldName);
 			newName = uniqueNodeName(localized, Array.from(newNodeNames));

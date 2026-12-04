@@ -6,6 +6,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { SIMPLE_MEMORY_NODE_TYPE } from '@/app/constants';
 import { mockedStore } from '@/__tests__/utils';
+import { i18n, i18nInstance, setLanguage } from '@n8n/i18n';
 
 let posthogStore: ReturnType<typeof usePostHog>;
 let settingsStore: ReturnType<typeof mockedStore<typeof useSettingsStore>>;
@@ -632,6 +633,75 @@ describe('useActionsGenerator', () => {
 			const nodeNames = mergedNodes.map((n) => n.name);
 			expect(nodeNames).not.toContain(SIMPLE_MEMORY_NODE_TYPE);
 			expect(nodeNames).toContain('n8n-nodes-base.regularNode');
+		});
+	});
+	describe('translations', () => {
+		const locale = 'xx-actions';
+		const key = (resource: string, field: string) =>
+			`nodeTypes.${NODE_NAME}.nodeView.resource.options.${resource}.operation.options.get.${field}`;
+
+		const operation = (resource: string): INodeProperties => ({
+			displayName: 'Operation',
+			name: 'operation',
+			type: 'options',
+			displayOptions: { show: { resource: [resource] } },
+			options: [
+				{ name: 'Get', value: 'get', action: `Get a ${resource}`, description: `Get ${resource}` },
+			],
+			default: 'get',
+		});
+
+		const node: INodeTypeDescription = {
+			...baseV2NodeWoProps,
+			properties: [
+				{
+					displayName: 'Resource',
+					name: 'resource',
+					type: 'options',
+					options: [
+						{ name: 'Label', value: 'label' },
+						{ name: 'Draft', value: 'draft' },
+					],
+					default: 'label',
+				},
+				operation('label'),
+				operation('draft'),
+			],
+		};
+
+		beforeEach(() => {
+			i18nInstance.global.setLocaleMessage(locale, {
+				[key('label', 'action')]: 'Obtener una etiqueta',
+				[key('label', 'description')]: 'Obtiene una etiqueta',
+				[key('draft', 'action')]: 'Obtener un borrador',
+				[`nodeTypes.${NODE_NAME}.nodeView.resource.options.label.displayName`]: 'Etiqueta',
+			});
+			setLanguage(locale);
+		});
+
+		afterEach(() => {
+			setLanguage('en');
+		});
+
+		it('translates actions with keys scoped by resource', () => {
+			const { actions } = generateMergedNodesAndActions([node], []);
+
+			expect(actions[NODE_NAME]).toEqual([
+				expect.objectContaining({
+					displayName: 'Obtener una etiqueta',
+					description: 'Obtiene una etiqueta',
+					codex: expect.objectContaining({
+						label: `Etiqueta ${i18n.baseText('nodeCreator.actionsCategory.actions')}`,
+					}),
+				}),
+				expect.objectContaining({
+					displayName: 'Obtener un borrador',
+					description: 'Get draft',
+					codex: expect.objectContaining({
+						label: `Draft ${i18n.baseText('nodeCreator.actionsCategory.actions')}`,
+					}),
+				}),
+			]);
 		});
 	});
 });

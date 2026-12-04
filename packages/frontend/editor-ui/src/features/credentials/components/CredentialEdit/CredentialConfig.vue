@@ -13,7 +13,7 @@ import { isCommunityPackageName } from 'n8n-workflow';
 import type { IUpdateInformation } from '@/Interface';
 import CredentialModeSelector, { type CredentialModeOption } from './CredentialModeSelector.vue';
 import EnterpriseEdition from '@/app/components/EnterpriseEdition.ee.vue';
-import { useI18n, addCredentialTranslation } from '@n8n/i18n';
+import { useI18n, addCredentialTranslation, credentialTypeKey } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import {
 	BUILTIN_CREDENTIALS_DOCS_URL,
@@ -143,7 +143,7 @@ onBeforeMount(async () => {
 
 	if (rootStore.defaultLocale === 'en') return;
 
-	const key = `n8n-nodes-base.credentials.${props.credentialType.name}`;
+	const key = credentialTypeKey(props.credentialType.name);
 
 	if (i18n.exists(key)) return;
 

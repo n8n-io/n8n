@@ -20,7 +20,7 @@ import {
 	type INodeTypeDescription,
 } from 'n8n-workflow';
 
-import { i18n } from '@n8n/i18n';
+import { i18n, i18nVersion } from '@n8n/i18n';
 
 import { getCredentialOnlyNodeType } from '@/app/utils/credentialOnlyNodes';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -34,8 +34,29 @@ function translate(...args: Parameters<typeof i18n.baseText>) {
 }
 
 // Memoize the translation function so we don't have to re-translate the same string
-// multiple times when generating the actions
-const cachedBaseText = memoize(translate, (...args) => JSON.stringify(args));
+// multiple times when generating the actions. The version scopes the cache to the loaded messages.
+const cachedBaseText = memoize(translate, (...args) =>
+	JSON.stringify([i18nVersion.value, ...args]),
+);
+
+/**
+ * Translated name and description of an action. `optionPath` is the key path of the option
+ * below `nodeView`, for example `resource.options.message.operation.options.send`.
+ */
+function translateAction(
+	nodeType: string,
+	optionPath: string,
+	fallback: { displayName: string; description: string },
+) {
+	return {
+		displayName: i18n.nodeTypeText(nodeType, `nodeView.${optionPath}.action`, fallback.displayName),
+		description: i18n.nodeTypeText(
+			nodeType,
+			`nodeView.${optionPath}.description`,
+			fallback.description,
+		),
+	};
+}
 
 const customNodeActionsParsers: {
 	[key: string]: (
@@ -161,8 +182,11 @@ function operationsCategory(nodeTypeDescription: INodeTypeDescription): ActionTy
 	const items = filteredOutItems.map((item: INodePropertyOptions) => ({
 		...getNodeTypeBase(nodeTypeDescription),
 		actionKey: item.value as string,
-		displayName: item.action ?? startCase(item.name),
-		description: item.description ?? '',
+		...translateAction(
+			nodeTypeDescription.name,
+			`${matchedProperty.name}.options.${String(item.value)}`,
+			{ displayName: item.action ?? startCase(item.name), description: item.description ?? '' },
+		),
 		displayOptions: matchedProperty.displayOptions,
 		outputConnectionType: item.outputConnectionType,
 		values: {
@@ -192,8 +216,11 @@ function modeCategory(nodeTypeDescription: INodeTypeDescription): ActionTypeDesc
 	const items = modeOptions.map((item: INodePropertyOptions) => ({
 		...getNodeTypeBase(nodeTypeDescription),
 		actionKey: item.value as string,
-		displayName: item.action ?? startCase(item.name),
-		description: item.description ?? '',
+		...translateAction(
+			nodeTypeDescription.name,
+			`${matchedProperty.name}.options.${String(item.value)}`,
+			{ displayName: item.action ?? startCase(item.name), description: item.description ?? '' },
+		),
 		displayOptions: matchedProperty.displayOptions,
 		outputConnectionType: item.outputConnectionType,
 		values: {
@@ -245,12 +272,18 @@ function triggersCategory(nodeTypeDescription: INodeTypeDescription): ActionType
 		filteredOutItems.map((categoryItem: INodePropertyOptions) => ({
 			...getNodeTypeBase(nodeTypeDescription),
 			actionKey: categoryItem.value as string,
-			displayName:
-				categoryItem.action ??
-				cachedBaseText('nodeCreator.actionsCategory.onEvent', {
-					interpolate: { event: formatTriggerActionName(categoryItem.name) },
-				}),
-			description: categoryItem.description ?? '',
+			...translateAction(
+				nodeTypeDescription.name,
+				`${matchedProperty.name}.options.${String(categoryItem.value)}`,
+				{
+					displayName:
+						categoryItem.action ??
+						cachedBaseText('nodeCreator.actionsCategory.onEvent', {
+							interpolate: { event: formatTriggerActionName(categoryItem.name) },
+						}),
+					description: categoryItem.description ?? '',
+				},
+			),
 			displayOptions: matchedProperty.displayOptions,
 			values: {
 				[matchedProperty.name]:
@@ -288,10 +321,26 @@ function resourceCategories(nodeTypeDescription: INodeTypeDescription): ActionTy
 
 				if (!operations?.options) return;
 
+				const resourcePath = `resource.options.${String(resourceOption.value)}`;
+				const resourceName = i18n.nodeTypeText(
+					nodeTypeDescription.name,
+					`nodeView.${resourcePath}.displayName`,
+					resourceOption.name,
+				);
+
 				const items = ((operations.options as INodePropertyOptions[]) || []).map(
 					(operationOption) => {
-						const displayName =
-							operationOption.action ?? `${resourceOption.name} ${startCase(operationOption.name)}`;
+						// Operation values repeat across resources, so the key includes the resource.
+						const { displayName, description } = translateAction(
+							nodeTypeDescription.name,
+							`${resourcePath}.operation.options.${String(operationOption.value)}`,
+							{
+								displayName:
+									operationOption.action ??
+									`${resourceOption.name} ${startCase(operationOption.name)}`,
+								description: operationOption?.description ?? '',
+							},
+						);
 
 						// We need to manually populate displayOptions as they are not present in the node description
 						// if the resource has only one option
@@ -302,10 +351,10 @@ function resourceCategories(nodeTypeDescription: INodeTypeDescription): ActionTy
 						return {
 							...getNodeTypeBase(
 								nodeTypeDescription,
-								`${resourceOption.name} ${cachedBaseText('nodeCreator.actionsCategory.actions')}`,
+								`${resourceName} ${cachedBaseText('nodeCreator.actionsCategory.actions')}`,
 							),
 							actionKey: operationOption.value as string,
-							description: operationOption?.description ?? '',
+							description,
 							displayOptions,
 							values: {
 								operation:

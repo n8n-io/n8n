@@ -75,10 +75,7 @@ const description = computed<string>(() => {
 		return '';
 	}
 
-	return i18n.headerText({
-		key: `headers.${shortNodeType.value}.description`,
-		fallback: props.nodeType.description,
-	});
+	return i18n.nodeTypeText(props.nodeType.name, 'header.description', props.nodeType.description);
 });
 
 const showActionArrow = computed(() => {
@@ -122,8 +119,6 @@ const nodeListIconSize = computed(() => {
 	return getNodeIconSize('nodeList', iconName);
 });
 
-const shortNodeType = computed<string>(() => i18n.shortNodeType(props.nodeType.name) || '');
-
 const draggableStyle = computed<{ top: string; left: string }>(() => ({
 	top: `${draggablePosition.value.y}px`,
 	left: `${draggablePosition.value.x}px`,
@@ -135,10 +130,11 @@ const isCommunityNodePreview = computed<boolean>(() => isNodePreviewKey(props.no
 const displayName = computed<string>(() => {
 	const trimmedDisplayName = props.nodeType.displayName.trimEnd();
 
-	return i18n.headerText({
-		key: `headers.${shortNodeType.value}.displayName`,
-		fallback: hasActions.value ? trimmedDisplayName.replace('Trigger', '') : trimmedDisplayName,
-	});
+	return i18n.nodeTypeText(
+		props.nodeType.name,
+		'header.displayName',
+		hasActions.value ? trimmedDisplayName.replace('Trigger', '') : trimmedDisplayName,
+	);
 });
 
 const isTrigger = computed<boolean>(() => {

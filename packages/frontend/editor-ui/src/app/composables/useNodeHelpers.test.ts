@@ -4,12 +4,14 @@ import type {
 	ExecutionStatus,
 	IRunData,
 	INode,
+	INodeParameters,
 	INodeTypeDescription,
 	Workflow,
 } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeHelpers, mapConnectionsByDestination } from 'n8n-workflow';
 import { createTestingPinia } from '@pinia/testing';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
+import { i18nInstance, setLanguage } from '@n8n/i18n';
 import { createTestNode, createMockEnterpriseSettings } from '@/__tests__/mocks';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -1756,6 +1758,112 @@ describe('useNodeHelpers()', () => {
 					"End-user credentials aren't supported by this workflow's trigger",
 				);
 			});
+		});
+	});
+	describe('localized default node names', () => {
+		const locale = 'xx-node-names';
+		const type = 'n8n-nodes-base.mailer';
+		const actionKey = (resource: string, operation: string) =>
+			`nodeTypes.${type}.nodeView.resource.options.${resource}.operation.options.${operation}.action`;
+
+		const nodeType = {
+			name: type,
+			group: ['output'],
+			description: '',
+			inputs: [],
+			outputs: [],
+			displayName: 'Mailer',
+			defaults: { name: 'Mailer' },
+			version: 1,
+			properties: [
+				{
+					displayName: 'Resource',
+					name: 'resource',
+					type: 'options',
+					options: [
+						{ name: 'Message', value: 'message' },
+						{ name: 'Label', value: 'label' },
+					],
+					default: 'message',
+				},
+				{
+					displayName: 'Operation',
+					name: 'operation',
+					type: 'options',
+					displayOptions: { show: { resource: ['message'] } },
+					options: [{ name: 'Send', value: 'send', action: 'Send a message' }],
+					default: 'send',
+				},
+				{
+					displayName: 'Operation',
+					name: 'operation',
+					type: 'options',
+					displayOptions: { show: { resource: ['label'] } },
+					options: [{ name: 'Get', value: 'get', action: 'Get a label' }],
+					default: 'get',
+				},
+			],
+		} as INodeTypeDescription;
+
+		const node = (parameters: INodeParameters) =>
+			createTestNode({ type, typeVersion: 1, parameters });
+
+		beforeEach(() => {
+			mockedStore(useNodeTypesStore).getNodeType = vi.fn().mockReturnValue(nodeType);
+			i18nInstance.global.setLocaleMessage(locale, {
+				[actionKey('message', 'send')]: 'Enviar un mensaje',
+				[`nodeTypes.${type}.header.displayName`]: 'Correo',
+			});
+			setLanguage(locale);
+		});
+
+		afterEach(() => {
+			setLanguage('en');
+		});
+
+		it('should translate a default action name and keep its number suffix', () => {
+			const { localizeDefaultNodeName } = useNodeHelpers();
+			const sendNode = node({ resource: 'message', operation: 'send' });
+
+			expect(localizeDefaultNodeName(sendNode, 'Send a message')).toBe('Enviar un mensaje');
+			expect(localizeDefaultNodeName(sendNode, 'Send a message2')).toBe('Enviar un mensaje2');
+		});
+
+		it('should keep a name that the user chose', () => {
+			const { localizeDefaultNodeName } = useNodeHelpers();
+			const sendNode = node({ resource: 'message', operation: 'send' });
+
+			expect(localizeDefaultNodeName(sendNode, 'Notify the team')).toBe('Notify the team');
+			expect(localizeDefaultNodeName(sendNode, 'Mailer')).toBe('Mailer');
+		});
+
+		it('should show the English action when the catalog has no action key', () => {
+			const { localizeDefaultNodeName } = useNodeHelpers();
+
+			expect(
+				localizeDefaultNodeName(node({ resource: 'label', operation: 'get' }), 'Get a label'),
+			).toBe('Get a label');
+		});
+
+		it('should translate the node type name when the name has no action', () => {
+			const { localizeDefaultNodeName } = useNodeHelpers();
+			const withoutAction = node({ resource: 'message', operation: 'unknown' });
+			mockedStore(useNodeTypesStore).getNodeType = vi
+				.fn()
+				.mockReturnValue({ ...nodeType, skipNameGeneration: true });
+
+			expect(localizeDefaultNodeName(withoutAction, 'Mailer')).toBe('Correo');
+			expect(localizeDefaultNodeName(withoutAction, 'Mailer1')).toBe('Correo1');
+		});
+
+		it('should treat the English and the localized default names as default names', () => {
+			const { isLocalizedDefaultNodeName, makeLocalizedNodeName } = useNodeHelpers();
+			const parameters = { resource: 'message', operation: 'send' };
+
+			expect(makeLocalizedNodeName(parameters, nodeType)).toBe('Enviar un mensaje');
+			expect(isLocalizedDefaultNodeName('Enviar un mensaje3', nodeType, parameters)).toBe(true);
+			expect(isLocalizedDefaultNodeName('Send a message', nodeType, parameters)).toBe(true);
+			expect(isLocalizedDefaultNodeName('Enviar un correo', nodeType, parameters)).toBe(false);
 		});
 	});
 });

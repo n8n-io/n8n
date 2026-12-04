@@ -379,7 +379,7 @@ watch(
 				// while defaults.name stays as the base ("Airtable").
 				const nameForCheck = nodeData.name.replace(/ \(\d+\)$/, '');
 				userEditedName.value = !(
-					NodeHelpers.isDefaultNodeName(
+					nodeHelpers.isLocalizedDefaultNodeName(
 						nameForCheck,
 						nodeTypeDescription.value,
 						nodeData.parameters,
@@ -388,7 +388,7 @@ watch(
 
 				// Generate resource/operation-based automatic name for non-edited names
 				if (!userEditedName.value) {
-					const newName = NodeHelpers.makeNodeName(
+					const newName = nodeHelpers.makeLocalizedNodeName(
 						nodeData.parameters ?? {},
 						nodeTypeDescription.value,
 					);
@@ -416,7 +416,10 @@ watch(
 	() => {
 		if (userEditedName.value || !node.value || !nodeTypeDescription.value) return;
 
-		const newName = NodeHelpers.makeNodeName(node.value.parameters, nodeTypeDescription.value);
+		const newName = nodeHelpers.makeLocalizedNodeName(
+			node.value.parameters,
+			nodeTypeDescription.value,
+		);
 		if (newName) {
 			const uniqueName = makeUniqueName(newName, existingToolNames.value);
 			if (uniqueName !== node.value.name) {

@@ -380,9 +380,10 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 
 		nodesInformation.forEach((nodeInformation) => {
 			if (nodeInformation.translation) {
-				const nodeType = nodeInformation.name.replace('n8n-nodes-base.', '');
-
-				addNodeTranslation({ [nodeType]: nodeInformation.translation }, rootStore.defaultLocale);
+				addNodeTranslation(
+					{ [nodeInformation.name]: nodeInformation.translation },
+					rootStore.defaultLocale,
+				);
 			}
 		});
 		if (replace) setNodeTypes(nodesInformation);

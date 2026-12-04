@@ -127,7 +127,8 @@ flowchart LR
    | Node name, description | `nodeTypes.<type>.header.displayName`, `nodeTypes.<type>.header.description` |
    | Parameter | `nodeTypes.<type>.nodeView.<path>.displayName` (also `description`, `hint`, `placeholder`) |
    | Option | `nodeTypes.<type>.nodeView.<path>.options.<value>.displayName` (also `description`) |
-   | Action (new) | `nodeTypes.<type>.nodeView.<param>.options.<value>.action` |
+   | Action (new), node with resources | `nodeTypes.<type>.nodeView.resource.options.<resource>.operation.options.<op>.action` |
+   | Action (new), other nodes | `nodeTypes.<type>.nodeView.<param>.options.<value>.action` (`<param>` is `operation`, `mode`, or the event parameter of a trigger) |
    | Collection buttons | `nodeTypes.<type>.nodeView.<param>.multipleValueButtonText`, `….addOptionalFieldButtonText` |
    | Event trigger text | `nodeTypes.<type>.nodeView.eventTriggerDescription` |
    | Credential field | `credentialTypes.<credType>.<param>.displayName` (also `description`, `hint`, `placeholder`, `options.<value>.*`) |
@@ -139,6 +140,10 @@ flowchart LR
      `nodeView.*`). The docs explain one format for files, catalogs, and packages.
    - `en.json` has no keys under `nodeTypes` or `credentialTypes`. Thus the new roots do not
      collide with UI keys.
+   - The action key of a node with resources includes the resource, because operation values
+     repeat across resources. In Gmail, `get` is "Get a message", "Get a label info", and
+     "Get a draft". The action description uses the same path with `.description`. The resource
+     group label ("Message Actions") uses `nodeView.resource.options.<resource>.displayName`.
    - Built-in keys are longer. This is not a problem, because translators start from the output
      of the extraction tool.
    - Engineers can challenge this decision later. Record it in an ADR (see Docs).
@@ -240,14 +245,18 @@ because the backend does not make keys: the old translation files have keys rela
 3. **Rewrite old catalog keys (decision 2).** In `loadLanguage()` or in `fetchLocaleCatalog()`,
    rewrite the old keys before the merge. Log one deprecation warning for each catalog.
 4. **Actions.** In `useActionsGeneration.ts`, look up the `.action` key for `operationsCategory`,
-   `modeCategory`, and the resource categories. Use the `.options.<value>.description` key for the
+   `modeCategory`, `triggersCategory`, and the resource categories. The resource categories use
+   the keys scoped by resource (decision 1). Use the `.description` key at the same path for the
    action description. Fall back to the English text.
 5. **Locale changes.** Generate the actions again when the locale changes. Clear the memoized
    `cachedBaseText`.
 6. **Search.** Make the node creator search find the translated node names and action names, and
    also the English names.
-7. **Canvas node names.** `useCanvasOperations.ts` passes `rootStore.defaultLocale` to
-   `localizeNodeName()`. Pass the active locale.
+7. **Canvas node names.** A new node gets its name from `NodeHelpers.makeNodeName()`, usually
+   the English action ("Send a message"). Translate this default name with the action key, and
+   with `header.displayName` only when the name has no action. Keep names that the user chose.
+   The automatic rename after an operation change accepts the English and the translated default
+   name. This replaces `localizeNodeName()`, which replaced every name with the node type name.
 8. **Safe render.** Wrap `t()` in `dynamicRender()` in `try`/`catch`.
 9. **Credentials.** Make sure `credText()` works with flat keys for custom credential types.
 
@@ -306,8 +315,9 @@ as breaking.
   a new key that the rewrite must not overwrite, and one deprecation warning for each catalog.
 - Old loaders: `addNodeTranslation()`, `addHeaders()`, and `addCredentialTranslation()` write keys
   that `nodeText()`, `headerText()`, and `credText()` find, also for `CUSTOM.*` nodes.
-- `useActionsGeneration`: translated action names and descriptions, the fallback to English, and
-  generation again after a locale change.
+- `useActionsGeneration`: translated action names and descriptions, different translations for the
+  same operation of two resources, the fallback to English, and generation again after a locale
+  change.
 - Key derivation in `n8n-workflow`: the same keys as the current frontend for nested collections
   and fixed collections.
 - Loader: the key mapping for `PackageDirectoryLoader` and `CustomDirectoryLoader`, the dropped

@@ -14,7 +14,7 @@ import {
 	N8nTooltip,
 } from '@n8n/design-system';
 import type { DropdownMenuItemProps } from '@n8n/design-system';
-import { addCredentialTranslation, useI18n } from '@n8n/i18n';
+import { addCredentialTranslation, credentialTypeKey, useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -647,7 +647,7 @@ async function initialize() {
 		const initialization = form.initialize();
 		const type = props.item.credentialType;
 		const locale = rootStore.defaultLocale;
-		if (locale !== 'en' && !i18n.exists(`n8n-nodes-base.credentials.${type}`)) {
+		if (locale !== 'en' && !i18n.exists(credentialTypeKey(type))) {
 			const translation = await credentialsStore
 				.getCredentialTranslation(type)
 				.catch(() => undefined);

@@ -1,5 +1,13 @@
 /* eslint-disable id-denylist */
-import { I18nClass, loadLanguage, i18nInstance } from './index';
+import {
+	I18nClass,
+	addCredentialTranslation,
+	addHeaders,
+	addNodeTranslation,
+	i18nInstance,
+	loadLanguage,
+	setLanguage,
+} from './index';
 import type { LocaleMessages } from './types';
 
 // Store original state for cleanup
@@ -380,5 +388,78 @@ describe('loadLanguage', () => {
 		html?.setAttribute('lang', originalLang);
 		testLocales.add(locale1);
 		testLocales.add(locale2);
+	});
+});
+
+describe('node and credential keys', () => {
+	const locale = 'xx-node-keys';
+	const i18n = new I18nClass();
+	const original = i18nInstance.global.locale.value;
+
+	beforeAll(() => {
+		loadLanguage(locale, {
+			nested: { ui: 'UI' },
+			'nodeTypes.n8n-nodes-base.gmail.header.displayName': 'Gmail ES',
+			'nodeTypes.n8n-nodes-base.gmail.nodeView.resource.options.label.operation.options.get.action':
+				'Obtener una etiqueta',
+			'nodeTypes.n8n-nodes-base.gmail.nodeView.resource.options.draft.operation.options.get.action':
+				'Obtener un borrador',
+			'nodeTypes.CUSTOM.example.nodeView.myString.displayName': 'Mi texto',
+			'nodeTypes.@acme/n8n-nodes-x.thing.nodeView.p.displayName': 'P',
+			'nodeTypes.n8n-nodes-base.gmail.nodeView.broken.displayName': 'a @ b',
+		} as unknown as LocaleMessages);
+	});
+
+	afterAll(() => {
+		setLanguage(original);
+	});
+
+	it('should resolve flat keys of built-in, custom, and scoped node types', () => {
+		expect(i18n.nodeTypeText('n8n-nodes-base.gmail', 'header.displayName', 'Gmail')).toBe(
+			'Gmail ES',
+		);
+		expect(
+			i18n
+				.nodeText('CUSTOM.example')
+				.inputLabelDisplayName(
+					{ name: 'myString', displayName: 'My String' } as never,
+					'parameters.myString',
+				),
+		).toBe('Mi texto');
+		expect(i18n.nodeTypeText('@acme/n8n-nodes-x.thing', 'nodeView.p.displayName', 'en')).toBe('P');
+	});
+
+	it('should keep the action keys of different resources apart', () => {
+		const key = (resource: string) =>
+			`nodeView.resource.options.${resource}.operation.options.get.action`;
+		expect(i18n.nodeTypeText('n8n-nodes-base.gmail', key('label'), 'en')).toBe(
+			'Obtener una etiqueta',
+		);
+		expect(i18n.nodeTypeText('n8n-nodes-base.gmail', key('draft'), 'en')).toBe(
+			'Obtener un borrador',
+		);
+		expect(i18n.nodeTypeText('n8n-nodes-base.gmail', key('message'), 'Get a message')).toBe(
+			'Get a message',
+		);
+	});
+
+	it('should show the fallback when a message does not compile', () => {
+		expect(i18n.nodeTypeText('n8n-nodes-base.gmail', 'nodeView.broken.displayName', 'A at B')).toBe(
+			'A at B',
+		);
+	});
+
+	it('should write the old translation formats as flat keys', () => {
+		addNodeTranslation({ okta: { nodeView: { a: { displayName: 'A ES' } } } }, locale);
+		addNodeTranslation({ 'CUSTOM.example': { nodeView: { b: { displayName: 'B ES' } } } }, locale);
+		addHeaders({ okta: { displayName: 'Okta ES', description: 'D' } } as never, locale);
+		addCredentialTranslation({ oktaApi: { url: { displayName: 'URL ES' } } }, locale);
+
+		expect(i18n.nodeTypeText('n8n-nodes-base.okta', 'nodeView.a.displayName', 'en')).toBe('A ES');
+		expect(i18n.nodeTypeText('CUSTOM.example', 'nodeView.b.displayName', 'en')).toBe('B ES');
+		expect(i18n.nodeTypeText('n8n-nodes-base.okta', 'header.displayName', 'Okta')).toBe('Okta ES');
+		expect(
+			i18n.credText('oktaApi').inputLabelDisplayName({ name: 'url', displayName: 'URL' } as never),
+		).toBe('URL ES');
 	});
 });

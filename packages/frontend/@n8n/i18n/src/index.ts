@@ -30,6 +30,35 @@ export const i18nInstance: I18n<LooseSchema, LooseSchema, LooseSchema, string, f
 // Reactive version to signal i18n message updates to Vue computations
 export const i18nVersion = ref(0);
 
+/** Key of a node text, for example `nodeTypes.n8n-nodes-base.gmail.header.displayName`. */
+export function nodeTypeKey(nodeType: string, rest?: string) {
+	const root = `nodeTypes.${nodeType}`;
+	return rest ? `${root}.${rest}` : root;
+}
+
+/** Key of a credential text, for example `credentialTypes.gmailOAuth2.scope.displayName`. */
+export function credentialTypeKey(credentialType: string, rest?: string) {
+	const root = `credentialTypes.${credentialType}`;
+	return rest ? `${root}.${rest}` : root;
+}
+
+/** The old translation files and headers omit the `n8n-nodes-base.` prefix of built-in nodes. */
+function fullNodeType(shortNodeType: string) {
+	return shortNodeType.includes('.') ? shortNodeType : `n8n-nodes-base.${shortNodeType}`;
+}
+
+/** Flatten nested translation objects to dotted keys, so node types with dots stay one segment. */
+function flattenMessages(prefix: string, value: unknown, out: Record<string, string> = {}) {
+	if (typeof value === 'string') {
+		out[prefix] = value;
+	} else if (value && typeof value === 'object' && !Array.isArray(value)) {
+		for (const [key, child] of Object.entries(value)) {
+			flattenMessages(`${prefix}.${key}`, child, out);
+		}
+	}
+	return out;
+}
+
 type BaseTextOptions = {
 	adjustToNumber?: number;
 	interpolate?: Record<string, string | number>;
@@ -48,10 +77,6 @@ export class I18nClass {
 
 	exists(key: string) {
 		return this.i18n.te(key);
-	}
-
-	shortNodeType(longNodeType: string) {
-		return longNodeType.replace('n8n-nodes-base.', '');
 	}
 
 	get locale() {
@@ -104,7 +129,14 @@ export class I18nClass {
 	 * Render a string of dynamic text, i.e. a string with a constructed path to the localized value.
 	 */
 	private dynamicRender({ key, fallback }: { key: string; fallback?: string }) {
-		return this.i18n.te(key) ? this.i18n.t(key).toString() : (fallback ?? '');
+		if (!this.i18n.te(key)) return fallback ?? '';
+
+		// A translation with vue-i18n syntax errors must not break the UI.
+		try {
+			return this.i18n.t(key).toString();
+		} catch {
+			return fallback ?? '';
+		}
 	}
 
 	displayTimer(msPassed: number, showMs = false): string {
@@ -145,10 +177,18 @@ export class I18nClass {
 	}
 
 	/**
+	 * Render a node text by its key below `nodeTypes.<nodeType>`, for example
+	 * `header.description` or `nodeView.operation.options.send.action`.
+	 */
+	nodeTypeText(nodeType: string, rest: string, fallback: string) {
+		return this.dynamicRender({ key: nodeTypeKey(nodeType, rest), fallback });
+	}
+
+	/**
 	 * Namespace for methods to render text in the credentials details modal.
 	 */
 	credText(credentialType: string | null) {
-		const credentialPrefix = `n8n-nodes-base.credentials.${credentialType}`;
+		const credentialPrefix = credentialTypeKey(credentialType ?? '');
 		const context = this;
 
 		return {
@@ -232,8 +272,7 @@ export class I18nClass {
 	 * except for `eventTriggerDescription`.
 	 */
 	nodeText(activeNodeType?: string | null) {
-		const shortNodeType = activeNodeType ? this.shortNodeType(activeNodeType) : ''; // unused in eventTriggerDescription
-		const initialKey = `n8n-nodes-base.nodes.${shortNodeType}.nodeView`;
+		const initialKey = nodeTypeKey(activeNodeType ?? '', 'nodeView'); // unused in eventTriggerDescription
 		const context = this;
 
 		return {
@@ -384,22 +423,11 @@ export class I18nClass {
 
 			eventTriggerDescription(nodeType: string, eventTriggerDescription: string) {
 				return context.dynamicRender({
-					key: `n8n-nodes-base.nodes.${nodeType}.nodeView.eventTriggerDescription`,
+					key: nodeTypeKey(nodeType, 'nodeView.eventTriggerDescription'),
 					fallback: eventTriggerDescription,
 				});
 			},
 		};
-	}
-
-	localizeNodeName(language: string, nodeName: string, type: string) {
-		if (language === 'en') return nodeName;
-
-		const nodeTypeName = this.shortNodeType(type);
-
-		return this.headerText({
-			key: `headers.${nodeTypeName}.displayName`,
-			fallback: nodeName,
-		});
 	}
 
 	autocompleteUIValues: Record<string, string | undefined> = {
@@ -444,11 +472,10 @@ export function addNodeTranslation(
 	nodeTranslation: { [nodeType: string]: object },
 	language: string,
 ) {
-	const newMessages = {
-		'n8n-nodes-base': {
-			nodes: nodeTranslation,
-		},
-	};
+	const newMessages: Record<string, string> = {};
+	for (const [nodeType, translation] of Object.entries(nodeTranslation)) {
+		flattenMessages(nodeTypeKey(fullNodeType(nodeType)), translation, newMessages);
+	}
 
 	i18nInstance.global.mergeLocaleMessage(language, newMessages);
 }
@@ -474,11 +501,10 @@ export function addCredentialTranslation(
 	nodeCredentialTranslation: { [credentialType: string]: object },
 	language: string,
 ) {
-	const newMessages = {
-		'n8n-nodes-base': {
-			credentials: nodeCredentialTranslation,
-		},
-	};
+	const newMessages: Record<string, string> = {};
+	for (const [credentialType, translation] of Object.entries(nodeCredentialTranslation)) {
+		flattenMessages(credentialTypeKey(credentialType), translation, newMessages);
+	}
 
 	i18nInstance.global.mergeLocaleMessage(language, newMessages);
 }
@@ -487,7 +513,12 @@ export function addCredentialTranslation(
  * Add a node's header strings to the i18n instance's `messages` object.
  */
 export function addHeaders(headers: INodeTranslationHeaders, language: string) {
-	i18nInstance.global.mergeLocaleMessage(language, { headers });
+	const newMessages: Record<string, string> = {};
+	for (const [nodeType, header] of Object.entries(headers)) {
+		flattenMessages(nodeTypeKey(fullNodeType(nodeType), 'header'), header, newMessages);
+	}
+
+	i18nInstance.global.mergeLocaleMessage(language, newMessages);
 }
 
 export const i18n: I18nClass = new I18nClass();

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { watch, reactive, toRefs, computed, onBeforeUnmount, onMounted, inject, ref } from 'vue';
 
+import { i18nVersion } from '@n8n/i18n';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import SlideTransition from '@/app/components/transitions/SlideTransition.vue';
@@ -172,6 +173,8 @@ watch(
 	() => ({
 		httpOnlyCredentials: useCredentialsStore().httpOnlyCredentialTypes,
 		nodeTypes: useNodeTypesStore().visibleNodeTypes,
+		// Generate the actions again when a catalog loads or the locale changes.
+		i18nVersion: i18nVersion.value,
 	}),
 	({ nodeTypes, httpOnlyCredentials }) => {
 		const { actions, mergedNodes } = generateMergedNodesAndActions(nodeTypes, httpOnlyCredentials);

@@ -138,8 +138,10 @@ export function useNodeSettingsParameters() {
 			}
 		}
 
-		if (NodeHelpers.isDefaultNodeName(node.name, nodeTypeDescription, node.parameters ?? {})) {
-			const newName = NodeHelpers.makeNodeName(nodeParameters ?? {}, nodeTypeDescription);
+		if (
+			nodeHelpers.isLocalizedDefaultNodeName(node.name, nodeTypeDescription, node.parameters ?? {})
+		) {
+			const newName = nodeHelpers.makeLocalizedNodeName(nodeParameters ?? {}, nodeTypeDescription);
 			// Account for unique-ified nodes with `<name><digit>`
 			if (!node.name.startsWith(newName)) {
 				// We need a timeout here to support events reacting to the valueChange based on node names

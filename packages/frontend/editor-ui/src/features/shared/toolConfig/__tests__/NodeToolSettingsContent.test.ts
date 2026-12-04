@@ -20,6 +20,7 @@ import { defineComponent, inject, type PropType } from 'vue';
 vi.mock('@n8n/i18n', () => {
 	const i18n = {
 		baseText: (key: string) => key,
+		nodeTypeText: (_nodeType: string, _key: string, fallback: string) => fallback,
 		nodeText: () => ({
 			topParameterPanel: () => '',
 			inputLabelDisplayName: (parameter: { displayName: string }) => parameter.displayName,

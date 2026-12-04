@@ -50,7 +50,8 @@ credentialTypes.<credential type>.<parameter name>.<field>
 | Parameter placeholder | `nodeTypes.<type>.nodeView.<param>.placeholder` |
 | Option label | `nodeTypes.<type>.nodeView.<param>.options.<value>.displayName` |
 | Option description | `nodeTypes.<type>.nodeView.<param>.options.<value>.description` |
-| Action in the nodes panel | `nodeTypes.<type>.nodeView.operation.options.<value>.action` |
+| Action in the nodes panel, node with resources | `nodeTypes.<type>.nodeView.resource.options.<resource>.operation.options.<value>.action` |
+| Action in the nodes panel, other nodes | `nodeTypes.<type>.nodeView.operation.options.<value>.action` |
 | Button to add a value | `nodeTypes.<type>.nodeView.<param>.multipleValueButtonText` |
 | Button to add an optional field | `nodeTypes.<type>.nodeView.<param>.addOptionalFieldButtonText` |
 | Text of a waiting trigger | `nodeTypes.<type>.nodeView.eventTriggerDescription` |
@@ -59,7 +60,17 @@ credentialTypes.<credential type>.<parameter name>.<field>
 
 `<param>` is the `name` of the parameter, not its label. `<value>` is the `value` of the option.
 
-The description of an action uses the option description key.
+The description of an action uses the same key with `description` instead of `action`.
+
+A node with resources, for example Gmail, has the same operation for more than one resource. The
+action key includes the resource, so each resource can have its own text:
+
+```json
+{
+  "nodeTypes.n8n-nodes-base.gmail.nodeView.resource.options.message.operation.options.get.action": "Obtener un mensaje",
+  "nodeTypes.n8n-nodes-base.gmail.nodeView.resource.options.draft.operation.options.get.action": "Obtener un borrador"
+}
+```
 
 ### Keys of nested parameters
 
@@ -101,7 +112,7 @@ The file has the keys of all installed nodes and their English text:
   "nodeTypes.n8n-nodes-base.okta.header.description": "Use the Okta API",
   "nodeTypes.n8n-nodes-base.okta.nodeView.operation.displayName": "Operation",
   "nodeTypes.n8n-nodes-base.okta.nodeView.operation.options.create.displayName": "Create",
-  "nodeTypes.n8n-nodes-base.okta.nodeView.operation.options.create.action": "Create a new user"
+  "nodeTypes.n8n-nodes-base.okta.nodeView.resource.options.user.operation.options.create.action": "Create a new user"
 }
 ```
 
@@ -119,7 +130,7 @@ Replace the English text with your translation:
   "nodeTypes.n8n-nodes-base.okta.header.description": "Usar la API de Okta",
   "nodeTypes.n8n-nodes-base.okta.nodeView.operation.displayName": "Operación",
   "nodeTypes.n8n-nodes-base.okta.nodeView.operation.options.create.displayName": "Crear",
-  "nodeTypes.n8n-nodes-base.okta.nodeView.operation.options.create.action": "Crear un usuario"
+  "nodeTypes.n8n-nodes-base.okta.nodeView.resource.options.user.operation.options.create.action": "Crear un usuario"
 }
 ```
 

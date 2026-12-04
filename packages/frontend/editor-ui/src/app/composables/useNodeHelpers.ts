@@ -11,6 +11,7 @@ import {
 	getParentNodes,
 	nodeIssuesToString,
 	getUnconnectedRequiredInputs,
+	isINodePropertyOptions,
 } from 'n8n-workflow';
 import type {
 	INodeProperties,
@@ -1075,23 +1076,112 @@ export function useNodeHelpers() {
 		return hints;
 	}
 
+	function getNodeParametersWithDefaults(node: AddedNode | INode, nodeType: INodeTypeDescription) {
+		return (
+			NodeHelpers.getNodeParameters(
+				nodeType.properties,
+				node.parameters ?? {},
+				true,
+				false,
+				node.typeVersion ? { typeVersion: node.typeVersion } : null,
+				nodeType,
+			) ?? {}
+		);
+	}
+
 	function getDefaultNodeName(node: AddedNode | INode) {
 		const nodeType = nodeTypesStore.getNodeType(node.type, node.typeVersion);
 		if (nodeType === null) return null;
-		const parameters = NodeHelpers.getNodeParameters(
-			nodeType?.properties,
-			node.parameters ?? {},
-			true,
-			false,
-			node.typeVersion ? { typeVersion: node.typeVersion } : null,
+
+		return NodeHelpers.makeNodeName(getNodeParametersWithDefaults(node, nodeType), nodeType);
+	}
+
+	/**
+	 * Translate a name from `NodeHelpers.makeNodeName()`. An action name uses the action key of
+	 * the node creator. The node type name uses the header key.
+	 */
+	function translateDefaultNodeName(
+		englishName: string,
+		parameters: INodeParameters,
+		nodeType: INodeTypeDescription,
+	) {
+		const { resource, operation } = parameters;
+		if (typeof resource === 'string' && typeof operation === 'string') {
+			// Same lookup as `resolveResourceAndOperation()` in n8n-workflow
+			const operationProperty = nodeType.properties.find(
+				(property) =>
+					property.name === 'operation' &&
+					property.displayOptions?.show?.resource?.includes(resource),
+			);
+			let action: string | undefined;
+			for (const option of operationProperty?.options ?? []) {
+				if (isINodePropertyOptions(option) && option.value === operation) {
+					action = option.action;
+					break;
+				}
+			}
+
+			if (action && englishName.startsWith(action)) {
+				const translatedAction = i18n.nodeTypeText(
+					nodeType.name,
+					`nodeView.resource.options.${resource}.operation.options.${operation}.action`,
+					action,
+				);
+				// Keep the suffix of tool nodes, for example ` in Gmail`
+				return translatedAction + englishName.slice(action.length);
+			}
+		}
+
+		if (englishName === (nodeType.defaults.name ?? nodeType.displayName)) {
+			return i18n.nodeTypeText(nodeType.name, 'header.displayName', englishName);
+		}
+
+		return englishName;
+	}
+
+	/** `NodeHelpers.makeNodeName()` in the active language. */
+	function makeLocalizedNodeName(parameters: INodeParameters, nodeType: INodeTypeDescription) {
+		return translateDefaultNodeName(
+			NodeHelpers.makeNodeName(parameters, nodeType),
+			parameters,
 			nodeType,
 		);
+	}
 
-		return NodeHelpers.makeNodeName(parameters ?? {}, nodeType);
+	/** `NodeHelpers.isDefaultNodeName()` that also accepts the default name in the active language. */
+	function isLocalizedDefaultNodeName(
+		name: string,
+		nodeType: INodeTypeDescription,
+		parameters: INodeParameters,
+	) {
+		if (NodeHelpers.isDefaultNodeName(name, nodeType, parameters)) return true;
+
+		const localizedName = makeLocalizedNodeName(parameters, nodeType);
+		return name.startsWith(localizedName) && /^\d*$/.test(name.slice(localizedName.length));
+	}
+
+	/**
+	 * Translate the name of a node if it is the English default name, also with a number suffix.
+	 * Other names stay unchanged, because the user chose them.
+	 */
+	function localizeDefaultNodeName(node: AddedNode | INode, name: string) {
+		const nodeType = nodeTypesStore.getNodeType(node.type, node.typeVersion);
+		if (nodeType === null) return name;
+
+		const parameters = getNodeParametersWithDefaults(node, nodeType);
+		if (!NodeHelpers.isDefaultNodeName(name, nodeType, parameters)) return name;
+
+		const englishName = NodeHelpers.makeNodeName(parameters, nodeType);
+		return (
+			translateDefaultNodeName(englishName, parameters, nodeType) + name.slice(englishName.length)
+		);
 	}
 
 	return {
 		isCustomApiCallSelected,
+		makeLocalizedNodeName,
+		isLocalizedDefaultNodeName,
+		localizeDefaultNodeName,
 		isNodeExecutable,
 		getForeignCredentialsIfSharingEnabled,
 		displayParameter,

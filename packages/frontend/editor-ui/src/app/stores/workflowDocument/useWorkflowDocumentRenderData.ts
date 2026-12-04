@@ -203,10 +203,12 @@ export function useWorkflowDocumentRenderData(workflowDocumentId: WorkflowDocume
 		if (pinned) return undefined;
 
 		if (typeof nodeTypeDescription.eventTriggerDescription === 'string') {
-			const nodeName = i18n.shortNodeType(nodeTypeDescription.name);
 			return i18n
 				.nodeText(nodeTypeDescription.name)
-				.eventTriggerDescription(nodeName, nodeTypeDescription.eventTriggerDescription ?? '');
+				.eventTriggerDescription(
+					nodeTypeDescription.name,
+					nodeTypeDescription.eventTriggerDescription ?? '',
+				);
 		}
 		return i18n.baseText('node.waitingForYouToCreateAnEventIn', {
 			interpolate: {
