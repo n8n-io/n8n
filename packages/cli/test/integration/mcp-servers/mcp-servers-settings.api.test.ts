@@ -181,7 +181,6 @@ describe('Custom MCP servers admin switch', () => {
 							method: route.method,
 							path: `${basePath}${route.path}`.replace(/\/$/, ''),
 							rootLevel: registerOnRootPath,
-							validatesInput: route.args.some(({ type }) => type === 'body' || type === 'query'),
 						}));
 				});
 		}
@@ -206,14 +205,40 @@ describe('Custom MCP servers admin switch', () => {
 				toolId: uuidv7(),
 				userId: ownerUser.id,
 			};
+			// Schema-valid payloads and queries so DTO validation passes and each handler runs its gate.
+			const nodeTool = {
+				name: 'HTTP Request',
+				nodeType: 'n8n-nodes-base.httpRequest',
+				nodeTypeVersion: 4,
+			};
+			const routeInputs: Record<
+				string,
+				{ body?: Record<string, unknown>; query?: Record<string, string> }
+			> = {
+				'McpServersController.create': {
+					body: { name: 'Other tools', slug: 'other-tools' },
+				},
+				'McpServersController.slugAvailable': { query: { slug: 'sales-tools' } },
+				'McpServersController.serverSlugAvailable': { query: { slug: 'sales-tools' } },
+				'McpServerToolsController.addAgent': { body: { agentId: 'agent-1' } },
+				'McpServerToolsController.draftAgent': { body: { agentId: 'agent-1' } },
+				'McpServerToolsController.addNode': { body: { node: nodeTool } },
+				'McpServerToolsController.updateNode': { body: { node: nodeTool } },
+				'McpServerToolsController.add': { body: { workflowIds: ['workflow-1'] } },
+				'McpServerToolsController.draftWorkflow': { body: { workflowId: 'workflow-1' } },
+				'McpServerAccessController.block': { body: { userId: ownerUser.id } },
+			};
 			const open: string[] = [];
 			for (const route of routes) {
 				const path = route.path.replace(/:(\w+)/g, (_, name: string) => params[name]);
 				const agent = route.rootLevel ? server.restlessAgent : owner;
-				const response = await agent[route.method](path).send({});
-				// The DTO check runs before the handler, so an empty payload can stop there with 400.
-				const closed = response.status === 404 || (route.validatesInput && response.status === 400);
-				if (!closed) open.push(`${route.name} ${response.status}`);
+				const input = routeInputs[route.name];
+				const request = agent[route.method](path);
+				if (input?.query) request.query(input.query);
+				const hasBody =
+					input?.body !== undefined || ['post', 'put', 'patch'].includes(route.method);
+				const response = hasBody ? await request.send(input?.body ?? {}) : await request;
+				if (response.status !== 404) open.push(`${route.name} ${response.status}`);
 			}
 
 			expect(open).toEqual([]);
