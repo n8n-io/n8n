@@ -185,6 +185,20 @@ describe('PollTriggerExecutor', () => {
 			expect(acquireIsolate).not.toHaveBeenCalled();
 		});
 
+		it('does not run the poll when superseded while its cursor resolves', async () => {
+			let isCurrent = true;
+			pollFunctions.__runPoll.mockImplementationOnce(async (poll) => {
+				isCurrent = false;
+				return await poll();
+			});
+
+			const execute = executor.create(workflow, node, pollFunctions, () => isCurrent);
+			await execute();
+
+			expect(triggersAndPollers.runPollFunction).not.toHaveBeenCalled();
+			expect(releaseIsolate).toHaveBeenCalledTimes(1);
+		});
+
 		it('drops an in-flight result when superseded after the poll resolves', async () => {
 			let isCurrent = true;
 			triggersAndPollers.runPollFunction.mockImplementationOnce(async () => {

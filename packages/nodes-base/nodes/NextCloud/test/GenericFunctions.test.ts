@@ -539,6 +539,7 @@ describe('NextCloud GenericFunctions', () => {
 			type: 'file',
 			eTag: 'file-etag',
 		};
+		const folder = { lastModified: 'Mon, 01 Jan 2024', type: 'folder', eTag: 'folder-etag' };
 
 		const response = (href: string, props: string) => `
   <d:response>
@@ -554,43 +555,62 @@ describe('NextCloud GenericFunctions', () => {
 			[
 				'a standard WebDAV URL',
 				[response('/remote.php/webdav/projects/file1.txt', fileProps)],
+				[{ path: '/projects/file1.txt', ...file }],
 				[{ path: 'projects/file1.txt', ...file }],
 			],
 			[
 				'a sub-path install',
 				[response('/nextcloud/remote.php/webdav/projects/file1.txt', fileProps)],
+				[{ path: '/projects/file1.txt', ...file }],
 				[{ path: 'projects/file1.txt', ...file }],
 			],
 			[
 				'a per-user dav URL',
 				[response('/remote.php/dav/files/alice/projects/file1.txt', fileProps)],
+				[{ path: '/projects/file1.txt', ...file }],
 				[{ path: 'projects/file1.txt', ...file }],
 			],
 			[
 				'a folder entry',
 				[response('/remote.php/webdav/projects/archive/', folderProps)],
-				[
-					{
-						path: 'projects/archive/',
-						lastModified: 'Mon, 01 Jan 2024',
-						type: 'folder',
-						eTag: 'folder-etag',
-					},
-				],
+				[{ path: '/projects/archive', ...folder }],
+				[{ path: 'projects/archive/', ...folder }],
 			],
 			[
 				'an encoded name',
 				[response('/remote.php/webdav/My%20Folder/a%20b%23c%3F%25d%C3%A9.txt', fileProps)],
+				[{ path: '/My Folder/a b#c?%dé.txt', ...file }],
 				[{ path: 'My Folder/a b#c?%dé.txt', ...file }],
 			],
 			[
 				'an href without a WebDAV root',
 				[response('/other/a%20b.txt', fileProps)],
 				[{ path: '/other/a b.txt', ...file }],
+				[{ path: '/other/a b.txt', ...file }],
 			],
-			['an empty folder', [], []],
-		])('parses the folder list for %s', async (_, children, expected) => {
-			expect(await parseFolderList(multistatus(children))).toEqual(expected);
+			['an empty folder', [], [], []],
+		])('parses the folder list for %s', async (_, children, expected, expectedV11) => {
+			expect(await parseFolderList(multistatus(children), 1.2)).toEqual(expected);
+			expect(await parseFolderList(multistatus(children), 1.1)).toEqual(expectedV11);
+		});
+
+		it('returns the file ID and upload time only from version 1.2', async () => {
+			const list = multistatus([
+				response(
+					'/remote.php/webdav/projects/file1.txt',
+					`${fileProps}<oc:fileid>42</oc:fileid><nc:upload_time>1704153600</nc:upload_time>`,
+				),
+			]);
+
+			expect(await parseFolderList(list, 1.2)).toEqual([
+				{
+					path: '/projects/file1.txt',
+					...file,
+					fileId: '42',
+					uploadTime: 'Tue, 02 Jan 2024 00:00:00 GMT',
+				},
+			]);
+			expect(await parseFolderList(list, 1.1)).toEqual([{ path: 'projects/file1.txt', ...file }]);
 		});
 
 		it.each([
@@ -603,11 +623,11 @@ describe('NextCloud GenericFunctions', () => {
 			],
 		])('strips the same WebDAV root from %s and from its hrefs', async (url, root) => {
 			const href = `${new URL(url).pathname.replace(/\/*$/, '')}/a.txt`;
+			const list = multistatus([response(href, fileProps)]);
 
 			expect(nextCloudRootUrl(url)).toBe(root);
-			expect(await parseFolderList(multistatus([response(href, fileProps)]))).toEqual([
-				{ path: 'a.txt', ...file },
-			]);
+			expect(await parseFolderList(list, 1.2)).toEqual([{ path: '/a.txt', ...file }]);
+			expect(await parseFolderList(list, 1.1)).toEqual([{ path: 'a.txt', ...file }]);
 		});
 	});
 

@@ -42,3 +42,10 @@ export {
 export { TextDraftPort, type TextDraftResult } from './ports/text-draft.port';
 export { OAuthClientNamePort } from './ports/oauth-client-name.port';
 export { RefreshTokenPort } from './ports/refresh-token.port';
+export {
+	SkillPort,
+	type SkillCheck,
+	type SkillExtensionEntry,
+	type SkillFileContents,
+	type SkillListItem,
+} from './ports/skill.port';
