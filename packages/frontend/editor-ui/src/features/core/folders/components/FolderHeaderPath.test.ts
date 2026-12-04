@@ -102,6 +102,17 @@ describe('FolderHeaderPath', () => {
 		expect(emitted('projectDrop')).toEqual([[{ id: 'p1', name: 'Personal' }]]);
 	});
 
+	it('takes a dragged item on a folder in the menu', async () => {
+		const { getByTestId, findByTestId, emitted, foldersStore } = setup();
+		foldersStore.draggedElement = { type: 'workflow', id: 'w1', name: 'Workflow' };
+
+		await userEvent.hover(getByTestId('folder-header-path-more'));
+		await findByTestId('folder-header-path-hidden-items');
+		await fireEvent.mouseUp(getByTestId('folder-header-path-hidden-item'));
+
+		expect(emitted('folderDrop')).toEqual([[{ id: 'a', name: 'animals' }]]);
+	});
+
 	it('ignores a mouse up without a dragged item', async () => {
 		const { getByTestId, emitted } = setup();
 

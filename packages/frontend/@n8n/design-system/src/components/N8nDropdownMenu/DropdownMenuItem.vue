@@ -55,6 +55,8 @@ const emit = defineEmits<{
 	search: [searchTerm: string, itemId: T];
 	'update:subMenuOpen': [open: boolean];
 	pointermove: [event: PointerEvent];
+	// The menu listens for it to take a dragged item on a row.
+	mouseup: [event: MouseEvent];
 }>();
 
 const $style = useCssModule();
@@ -282,6 +284,7 @@ onBeforeUnmount(() => {
 				@keydown.capture="handleSelectableParentKeydown"
 				@click.capture="handleSubMenuTriggerClick"
 				@pointermove.capture="handlePointerMove"
+				@mouseup="emit('mouseup', $event)"
 			>
 				<slot name="item-leading" :item="props" :ui="leadingProps">
 					<Icon
@@ -494,6 +497,7 @@ onBeforeUnmount(() => {
 				{ 'is-disabled': !!disabled, [$style.destructive]: destructive },
 			]"
 			@pointermove.capture="handlePointerMove"
+			@mouseup="emit('mouseup', $event)"
 			@select="handleItemSelect"
 		>
 			<slot name="item-leading" :item="props" :ui="leadingProps">
@@ -544,6 +548,7 @@ onBeforeUnmount(() => {
 					{ 'is-disabled': !!disabled, [$style.destructive]: destructive },
 				]"
 				@pointermove.capture="handlePointerMove"
+				@mouseup="emit('mouseup', $event)"
 				@select="handleItemSelect"
 			>
 				<slot name="item-leading" :item="props" :ui="leadingProps">

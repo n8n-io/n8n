@@ -188,6 +188,27 @@ describe('ResourcesListLayout', () => {
 		}
 	});
 
+	it('shows the skeleton at once when a refresh starts with no rows to keep', async () => {
+		vi.useFakeTimers();
+		try {
+			const { getByTestId, queryByTestId, rerender } = renderComponent({
+				props: {
+					resources: [],
+					type: 'list-paginated',
+					filters: { search: 'no match', homeProject: '' },
+				},
+			});
+			expect(getByTestId('resources-list-empty')).toBeInTheDocument();
+
+			await rerender({ resourcesRefreshing: true });
+
+			expect(getByTestId('resources-list-skeleton')).toBeInTheDocument();
+			expect(queryByTestId('resources-list-empty')).not.toBeInTheDocument();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('should render scrollable list based on `type` prop', () => {
 		const { getByTestId } = renderComponent({
 			props: {

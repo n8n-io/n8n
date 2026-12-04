@@ -629,6 +629,15 @@ const prependedRowCount = computed(() =>
 	Math.max(0, (props.loadedCount ?? props.resources.length) - props.resources.length),
 );
 
+// A refresh with no rows on screen has nothing to keep, so it shows the skeleton at once.
+// Otherwise a search with no match flashes "No results" until the refresh ends.
+const isRefreshSkeletonShown = computed(
+	() =>
+		showRefreshSkeleton.value ||
+		(props.resourcesRefreshing &&
+			filteredAndSortedResources.value.length + prependedRowCount.value === 0),
+);
+
 // Shown in the column header. A paginated list counts all resources, not only the loaded ones.
 const resourceCount = computed(() =>
 	props.type === 'list-paginated' ? props.totalItems : filteredAndSortedResources.value.length,
@@ -755,7 +764,7 @@ defineExpose({
 				<ResourceListHeader
 					v-if="
 						listColumns &&
-						!showRefreshSkeleton &&
+						!isRefreshSkeletonShown &&
 						filteredAndSortedResources.length + prependedRowCount > 0
 					"
 					:class="$style.columnHeader"
@@ -785,7 +794,7 @@ defineExpose({
 
 				<slot name="preamble" />
 
-				<div v-if="showRefreshSkeleton" :class="[$style.refreshSkeleton, $style.listBleed]">
+				<div v-if="isRefreshSkeletonShown" :class="[$style.refreshSkeleton, $style.listBleed]">
 					<ResourceListSkeleton />
 				</div>
 				<div

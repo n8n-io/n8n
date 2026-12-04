@@ -87,6 +87,11 @@ function onHiddenItemSelect(folderId: string) {
 	void router.push(props.folderTo(folderId));
 }
 
+// While the user drags, the menu opens on hover, so a hidden folder can take the drop.
+function onHiddenItemDrop(item: DropdownMenuItemProps<string>) {
+	if (isDragging.value && item.label) emit('folderDrop', { id: item.id, name: item.label });
+}
+
 function onTargetEnter(type: 'folder' | 'project', target: DropTarget) {
 	if (!isDragging.value) return;
 	foldersStore.activeDropTarget = { type, ...target };
@@ -127,8 +132,10 @@ defineExpose({
 			<N8nDropdownMenu
 				:items="hiddenItems"
 				placement="bottom-start"
+				:trigger="isDragging ? 'hover' : 'click'"
 				content-test-id="folder-header-path-hidden-items"
 				@select="onHiddenItemSelect"
+				@item-mouseup="onHiddenItemDrop"
 			>
 				<template #trigger>
 					<N8nIconButton
