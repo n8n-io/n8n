@@ -1,0 +1,15 @@
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.vue
+  ai_agent 308
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
+  ai_agent 522
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.test.ts
+  ai_agent 498-502
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsRow.vue
+  ai_agent 51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b20d8311d509eb76fb9c1c4a107495cf93153048",
+  "prompts": {}
+}

@@ -1,0 +1,24 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_f8b427917eda26 11525-11526
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderIntro.test.ts
+  h_f8b427917eda26 16-17
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  h_f8b427917eda26 4981-5025,8579,8587-8607,8611-8616,8618-8620,8622,8625,8627,8629,8641-8642,8645-8646,8648-8653,8659-8660,8665,8669-8670,8675,8691-8693,8702,8705,8713-8716,8718-8743,8746-8760,8763-8773,8775-8813
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderIntro.vue
+  h_f8b427917eda26 8,21-23,25,39-42
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_f8b427917eda26 386,1198,1209-1213,1217,1222-1225,2504-2508,2510-2528,2809,3170,3200,3231-3235,3647-3651,3756,3771,3773,3818,4271-4273
+packages/frontend/editor-ui/src/features/ai/instanceAi/embed/AssistantAgentPanelThread.vue
+  h_f8b427917eda26 379,381
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2559879ee01caaf006be28c8443ea0201a923715",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

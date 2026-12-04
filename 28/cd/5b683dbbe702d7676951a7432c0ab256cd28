@@ -1,0 +1,29 @@
+packages/frontend/editor-ui/src/features/shared/commandBar/composables/useInstanceAiCommands.test.ts
+  s_f6142adf1cc1a6::t_b7e8ae8854ee69 1-102
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_f6142adf1cc1a6::t_29ce27884b083a 9232-9233
+packages/frontend/editor-ui/src/features/shared/commandBar/composables/useCommandBar.test.ts
+  s_f6142adf1cc1a6::t_ff0b07b9ee3e54 113-114,178-188,228,262-280,492,497-508
+  s_f6142adf1cc1a6::t_1606e5a3e70ddd 509-510
+packages/frontend/editor-ui/src/features/shared/commandBar/composables/useCommandBar.ts
+  s_f6142adf1cc1a6::t_29ce27884b083a 173,186-188,428
+packages/frontend/editor-ui/src/features/shared/commandBar/composables/useInstanceAiCommands.ts
+  s_f6142adf1cc1a6::t_c87aeff29ef58b 5,9,25,27-29,44,49,56,58,65-72,74
+  s_f6142adf1cc1a6::t_caac73ad173cc0 30-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "28cd5b683dbbe702d7676951a7432c0ab256cd28",
+  "prompts": {},
+  "sessions": {
+    "s_f6142adf1cc1a6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62c5c414-b8b6-4d3f-9cb4-2441c9f1f256",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+packages/cli/src/modules/skills/__tests__/skill.service.snapshot-import.test.ts
+  s_49b08ab387b87a::t_aa9fd863fe0d7f 113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f3fbfba3509c0bf8958117aae5c61a66ae28b951",
+  "prompts": {},
+  "sessions": {
+    "s_49b08ab387b87a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b9c-536c-7932-8993-3224953becbe",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}
