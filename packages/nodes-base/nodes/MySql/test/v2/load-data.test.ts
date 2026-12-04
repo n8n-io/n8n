@@ -337,17 +337,21 @@ describe('MySQL v2 / LOAD DATA / loadData', () => {
 		expect(fake.log).toContain('COMMIT');
 	});
 
-	it('loads a BIT column through a variable and a CAST, whatever the case of its name', async () => {
+	it.each([
+		[' FLAG', '`FLAG`'],
+		['`flag`', '`flag`'],
+		['`FLAG`', '`FLAG`'],
+	])('loads the BIT column written as %s through a variable and a CAST', async (column, quoted) => {
 		const fake = createFakePool({ bitColumns: [{ name: 'flag' }] });
 
 		await loadData.call(context(), fake.pool, {
 			...request(),
-			columns: ['id', ' FLAG', 'name'],
+			columns: ['id', column, 'name'],
 			rows: [[1, true, 'a']],
 		});
 
 		expect(fake.loadOptions()?.sql).toMatch(
-			/\(`id`, @n8n_1, `name`\) SET `FLAG` = CAST\(@n8n_1 AS UNSIGNED\)$/,
+			new RegExp(`\\(\`id\`, @n8n_1, \`name\`\\) SET ${quoted} = CAST\\(@n8n_1 AS UNSIGNED\\)$`),
 		);
 	});
 

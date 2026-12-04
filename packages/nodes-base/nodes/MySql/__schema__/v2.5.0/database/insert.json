@@ -1,29 +1,9 @@
 {
-    "type": "object",
-    "properties": {
-        "success": {
-            "type": "boolean"
-        },
-        "affectedRows": {
-            "type": "integer"
-        },
-        "warnings": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "Level": {
-                        "type": "string"
-                    },
-                    "Code": {
-                        "type": "integer"
-                    },
-                    "Message": {
-                        "type": "string"
-                    }
-                }
-            }
-        }
-    },
-    "version": 1
+	"type": "object",
+	"properties": {
+		"success": {
+			"type": "boolean"
+		}
+	},
+	"version": 1
 }
