@@ -51,12 +51,12 @@ export class ExecutionLedgerParkedPruningTask implements SystemTask {
 		this.logger = this.logger.scoped('execution-ledger');
 	}
 
-	async run(signal?: AbortSignal): Promise<void> {
+	async run(signal: AbortSignal): Promise<void> {
 		const cutoff = this.computeCutoff(new Date());
 		const deletedByStep = new Map<string, number>();
 
 		try {
-			while (!signal?.aborted) {
+			while (!signal.aborted) {
 				const batch = await this.transactionRunner.run(
 					{},
 					async (ctx) =>
@@ -84,7 +84,7 @@ export class ExecutionLedgerParkedPruningTask implements SystemTask {
 			}
 		}
 
-		if (signal?.aborted) return;
+		if (signal.aborted) return;
 
 		await this.warnUnregisteredSteps();
 	}
