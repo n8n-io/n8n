@@ -435,11 +435,6 @@ export class AgentMessageQueueService {
 		this.updates.notifyQueueUpdated(input.threadId);
 	}
 
-	/**
-	 * Add a message from the client of a custom MCP server to its session. The running
-	 * execution reads it at its next step. When no execution can take it, it waits in the
-	 * queue and runs as the next turn. The caller checked that the client owns the session.
-	 */
 	async enqueueMcpServerMessage(input: {
 		threadId: string;
 		userId: string;

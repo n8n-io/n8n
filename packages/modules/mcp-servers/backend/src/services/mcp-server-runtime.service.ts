@@ -657,7 +657,6 @@ export class McpServerRuntimeService {
 		});
 	}
 
-	/** The tools that follow up on the agent sessions of the caller on this server. */
 	private async callSessionTool(
 		server: McpServer,
 		caller: McpServerCaller,
@@ -958,7 +957,6 @@ export class McpServerRuntimeService {
 		}
 	}
 
-	/** Starts a turn of an agent session that the client follows as an MCP task. */
 	private async startAgentTask(
 		server: McpServer,
 		agentId: string,

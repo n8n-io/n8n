@@ -58,10 +58,6 @@ function readDecision(response: unknown): { approved: boolean; reason?: string }
 	return { approved: response.content.approve === true, ...(reason && { reason }) };
 }
 
-/**
- * The MCP tasks of the agent sessions of custom MCP servers. A task is one turn of a session.
- * Its state comes from the database and the shared cache, so any main can answer.
- */
 @Service()
 export class McpServerAgentTasks {
 	constructor(
@@ -82,7 +78,6 @@ export class McpServerAgentTasks {
 		return `${base}/projects/${projectId}/agents/${agentId}/sessions/${encodeURIComponent(sessionId)}`;
 	}
 
-	/** Registers the turn that a tool call started, and returns its first task view. */
 	async register(
 		server: McpServer,
 		caller: AgentToolCaller,
@@ -141,10 +136,6 @@ export class McpServerAgentTasks {
 		};
 	}
 
-	/**
-	 * Applies the answers of the client. Each tool call takes one answer: a repeated answer,
-	 * or an answer that arrives after the approval is gone, does nothing.
-	 */
 	async update(
 		server: McpServer,
 		caller: AgentToolCaller,

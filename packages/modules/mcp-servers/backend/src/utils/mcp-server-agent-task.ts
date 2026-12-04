@@ -267,11 +267,6 @@ export function approvalRequest(
 	};
 }
 
-/**
- * Maps the database state of one turn of a session to a task state. A turn holds every
- * execution of the session from the start of the task, so a resume after an approval
- * belongs to the same task.
- */
 export function toTaskState(snapshot: AgentTurnSnapshot | null, context: TaskContext): TaskState {
 	const executions = (snapshot?.executions ?? []).filter(
 		(execution) => execution.createdAt >= context.startedAt - 1_000,

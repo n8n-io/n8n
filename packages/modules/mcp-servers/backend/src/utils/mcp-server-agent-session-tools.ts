@@ -153,11 +153,6 @@ function shorten(text: string, maxLength: number): string {
 	return text.length <= maxLength ? text : `${text.slice(0, Math.max(0, maxLength - 3)).trim()}...`;
 }
 
-/**
- * The server instructions: the description of the builder, then one line for each
- * specialist and how to use them. Clients cut long instructions, so lines get shorter
- * before specialists are left out.
- */
 export function agentRosterInstructions(
 	description: string | null,
 	entries: RosterEntry[],

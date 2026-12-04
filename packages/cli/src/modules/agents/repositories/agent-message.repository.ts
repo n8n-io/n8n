@@ -412,7 +412,6 @@ export class AgentMessageRepository extends BaseRepository<AgentMessageEntity> {
 		return rows.map(({ threadId }) => threadId);
 	}
 
-	/** The threads of a resource with their last message time, newest first. */
 	async findThreadActivityByResourceId(
 		resourceId: string,
 		{ threadPrefixes, offset, limit }: { threadPrefixes?: string[]; offset: number; limit: number },
@@ -434,7 +433,6 @@ export class AgentMessageRepository extends BaseRepository<AgentMessageEntity> {
 		}));
 	}
 
-	/** The newest user and assistant messages of a resource whose content contains the text. */
 	async searchByResourceId(
 		resourceId: string,
 		text: string,
