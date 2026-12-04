@@ -321,6 +321,24 @@ describe('InstanceAiCredentialSetup', () => {
 			expect(getByTestId('credential-picker').getAttribute('data-for-agent')).toBe('true');
 		});
 
+		it('offers only fixed credentials when it creates a credential for an Agent', async () => {
+			const credentialsStore = useCredentialsStore();
+			stubUsableCredentials(credentialsStore, () => []);
+			const requests = makeCredentialRequests(1).map((request) => ({
+				...request,
+				existingCredentials: [],
+				target: 'agent' as const,
+			}));
+			const { getByTestId } = renderComponent({
+				props: { credentialRequests: requests, message: 'Set up credentials' },
+			});
+
+			await userEvent.click(getByTestId('instance-ai-credential-setup-button'));
+
+			const options = vi.mocked(useUIStore().openNewCredential).mock.calls[0][7];
+			expect(options).toMatchObject({ fixedCredentialsOnly: true });
+		});
+
 		it('renders the setup button (modal path) for a plain type with no usable credentials', () => {
 			const credentialsStore = useCredentialsStore();
 			stubUsableCredentials(credentialsStore, () => []);

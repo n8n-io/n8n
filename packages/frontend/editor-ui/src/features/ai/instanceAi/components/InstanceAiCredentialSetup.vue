@@ -457,6 +457,8 @@ function openCreateCredential() {
 		undefined,
 		undefined,
 		{
+			// Agents drop dynamic credentials on save, so do not offer the option.
+			...(isForAgent.value ? { fixedCredentialsOnly: true } : {}),
 			closeOnSave: true,
 			credentialSetupHint: req.setupHint,
 			instanceAiCredentialHelp: instanceAiCredentialHelp.value,
