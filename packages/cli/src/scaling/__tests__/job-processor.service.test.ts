@@ -910,6 +910,7 @@ describe('JobProcessor', () => {
 			executionsConfig,
 			mock(),
 			mock(),
+			mock(),
 		);
 
 		await jobProcessor.processJob(

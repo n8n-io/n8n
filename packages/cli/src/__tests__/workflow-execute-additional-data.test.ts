@@ -1803,7 +1803,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 					}) as unknown as PCancelable<IRun>,
 				);
 				const running = executeWorkflow(
-					mock<IExecuteWorkflowInfo>(),
+					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 					mock<IWorkflowExecuteAdditionalData>(),
 					mockExecuteOptions({
 						loadedWorkflowData: undefined,
