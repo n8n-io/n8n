@@ -31,6 +31,9 @@
       "http-proxy-agent": [
         "dist/esm/utils/http-proxy-agent.d.ts"
       ],
+      "failed-attempt-handler": [
+        "dist/esm/utils/failed-attempt-handler/n8nDefaultFailedAttemptHandler.d.ts"
+      ],
       "refreshing-auth-fetch": [
         "dist/esm/utils/refreshing-auth-fetch.d.ts"
       ],
