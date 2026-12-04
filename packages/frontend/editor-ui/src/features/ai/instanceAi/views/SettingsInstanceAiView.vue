@@ -7,6 +7,7 @@ import {
 	N8nEmptyState,
 	N8nEnterpriseReadinessBadge,
 	N8nExternalLink,
+	N8nLink,
 	N8nSettingsEnableRow,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
@@ -28,7 +29,7 @@ import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { useAsyncState } from '@vueuse/core';
-import { MODAL_CONFIRM } from '@/app/constants';
+import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useMessage } from '@/app/composables/useMessage';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -72,6 +73,10 @@ const DATA_SHARING_DOCS_URL =
 	'https://docs.n8n.io/build/ways-of-building-workflows/use-the-ai-assistant#ai-usage-settings';
 
 const isAdmin = computed(() => store.canManage);
+// The usage page is a tab of Insights.
+const showUsageInsights = computed(
+	() => store.canViewUsage && settingsStore.isModuleActive('insights'),
+);
 const isEnabled = computed(
 	() => store.settings?.enabled ?? settingsStore.moduleSettings?.['instance-ai']?.enabled ?? false,
 );
@@ -854,6 +859,30 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 								data-test-id="n8n-agent-model-training-toggle"
 								@update:model-value="handleModelTrainingToggle"
 							/>
+						</template>
+					</N8nSettingsRow>
+				</N8nSettingsRowGroup>
+			</N8nSettingsSection>
+
+			<N8nSettingsSection
+				v-if="showUsageInsights"
+				:title="i18n.baseText('settings.n8nAgent.usageInsights.title')"
+				data-test-id="n8n-agent-usage-insights-section"
+			>
+				<N8nSettingsRowGroup>
+					<N8nSettingsRow
+						:title="i18n.baseText('settings.n8nAgent.usageInsights.label')"
+						:description="i18n.baseText('settings.n8nAgent.usageInsights.description')"
+					>
+						<template #action>
+							<N8nLink
+								:to="{ name: VIEWS.INSIGHTS_ASSISTANT }"
+								bold
+								data-test-id="n8n-agent-usage-insights-link"
+								data-attr="n8n-agent-usage-insights-link"
+							>
+								{{ i18n.baseText('settings.n8nAgent.usageInsights.link') }}
+							</N8nLink>
 						</template>
 					</N8nSettingsRow>
 				</N8nSettingsRowGroup>
