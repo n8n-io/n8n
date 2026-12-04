@@ -125,4 +125,18 @@ describe('resolveBinaryUpload', () => {
 		expect(upload.fileName).toBe('file');
 		expect(helpers.getBinaryStream).not.toHaveBeenCalled();
 	});
+
+	it('does not open the binary stream when getBinaryMetadata fails', async () => {
+		const { context, helpers } = makeContext({
+			id: 'filesystem:abc',
+			data: '',
+			fileName: 'rows.csv',
+			mimeType: 'text/csv',
+		});
+		helpers.getBinaryMetadata.mockRejectedValueOnce(new Error('Metadata failed'));
+
+		await expect(resolveBinaryUpload(context, 0, 'data')).rejects.toThrow('Metadata failed');
+
+		expect(helpers.getBinaryStream).not.toHaveBeenCalled();
+	});
 });

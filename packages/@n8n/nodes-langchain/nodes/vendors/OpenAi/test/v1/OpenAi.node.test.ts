@@ -726,4 +726,61 @@ describe('OpenAi', () => {
 			});
 		});
 	});
+
+	describe('OpenAi, File upload stream cleanup', () => {
+		const createStreamingContext = (stream: import('node:stream').Readable) => {
+			const base = createExecuteFunctionsMock({
+				binaryPropertyName: 'data',
+				options: { purpose: 'assistants' },
+			});
+			base.helpers.assertBinaryData = () => ({
+				id: 'bin-1',
+				data: '',
+				fileName: 'data.jsonl',
+				mimeType: 'application/json',
+			});
+			base.helpers.getBinaryStream = vi.fn(async () => stream);
+			return base;
+		};
+
+		it('upload => should destroy the binary stream when apiRequest fails', async () => {
+			const { Readable } = await import('node:stream');
+			const stream = Readable.from([Buffer.from('{"a":1}\n')]);
+			apiRequestMock.mockRejectedValueOnce(new Error('OpenAI request failed'));
+
+			await expect(file.upload.execute.call(createStreamingContext(stream), 0)).rejects.toThrow(
+				'OpenAI request failed',
+			);
+
+			expect(stream.destroyed).toBe(true);
+		});
+
+		it('upload => should read the full binary stream on success (control)', async () => {
+			const { Readable } = await import('node:stream');
+			const stream = Readable.from([Buffer.from('{"a":1}\n'), Buffer.from('{"b":2}\n')]);
+			let formPayload = '';
+			apiRequestMock.mockImplementationOnce(
+				async (_m: string, _ep: unknown, params: { option: { formData: FormData } }) => {
+					const chunks: Buffer[] = [];
+					await new Promise<void>((resolve, reject) => {
+						params.option.formData.on('data', (chunk: Buffer | string) => {
+							chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+						});
+						params.option.formData.on('end', resolve);
+						params.option.formData.on('error', reject);
+						params.option.formData.resume();
+					});
+					formPayload = Buffer.concat(chunks).toString();
+					return { id: 'file-123', filename: 'data.jsonl' };
+				},
+			);
+
+			const result = await file.upload.execute.call(createStreamingContext(stream), 0);
+
+			expect(formPayload).toContain('{"a":1}\n{"b":2}\n');
+			expect(result).toEqual([
+				{ json: { id: 'file-123', filename: 'data.jsonl' }, pairedItem: { item: 0 } },
+			]);
+		});
+	});
 });
