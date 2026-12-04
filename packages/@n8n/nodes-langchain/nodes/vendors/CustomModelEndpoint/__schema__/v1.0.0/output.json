@@ -27,7 +27,7 @@
 				"id": { "type": "string" },
 				"model": { "type": "string" },
 				"choices": { "type": "array", "items": { "type": "object" } },
-				"usage": { "type": "object" }
+				"usage": { "type": ["object", "null"] }
 			}
 		}
 	},

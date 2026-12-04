@@ -28,7 +28,7 @@
 				"model": { "type": "string" },
 				"status": { "type": "string" },
 				"output": { "type": "array", "items": { "type": "object" } },
-				"usage": { "type": "object" }
+				"usage": { "type": ["object", "null"] }
 			}
 		}
 	},
