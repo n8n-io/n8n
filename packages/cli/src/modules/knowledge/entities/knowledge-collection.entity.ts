@@ -16,10 +16,7 @@ import { Column, Entity, Index } from '@n8n/typeorm';
 @Index(['projectId', 'name'], { unique: true })
 @Index(['agentId'], { unique: true })
 export class KnowledgeCollection extends WithTimestampsAndStringId {
-	/**
-	 * Unique in the home project, for both kinds. A private collection is alone in
-	 * the personal project of its service account, so the index restricts nothing there.
-	 */
+	/** Unique in the home project, for both kinds: a private collection counts too. */
 	@Column({ type: 'varchar', length: 128 })
 	name: string;
 
