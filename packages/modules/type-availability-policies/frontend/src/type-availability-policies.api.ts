@@ -9,7 +9,6 @@ import type {
 	InstanceTypeAccessResponse,
 	NodeTypeUsageResponse,
 	PolicyEffectivePublicDto,
-	PolicyEffectiveWriteResultPublicDto,
 	ProjectPoliciesResponse,
 	ProjectPolicySummary,
 	ProjectTypeAccessResponse,
@@ -36,11 +35,7 @@ type InstancePolicyByKind = {
 export type InstancePolicy<K extends RestrictedTypeKind> = InstancePolicyByKind[K];
 
 /** Rules that saved but deserve a second look. Both kinds return the same shape. */
-export type PolicyRuleWarnings = PolicyEffectiveWriteResultPublicDto['warnings'];
-
-export type InstancePolicyWriteResult<K extends RestrictedTypeKind> = InstancePolicy<K> & {
-	warnings: PolicyRuleWarnings;
-};
+export type PolicyRuleWarnings = PolicyEffectivePublicDto['warnings'];
 
 const INSTANCE_POLICY_ENDPOINT = {
 	node: '/node-type-policies/instance',
@@ -63,7 +58,7 @@ export async function setInstanceTypeAccess<K extends RestrictedTypeKind>(
 	context: IRestApiContext,
 	kind: K,
 	body: SetInstanceTypeAccessDto,
-): Promise<InstancePolicyWriteResult<K>> {
+): Promise<InstancePolicy<K>> {
 	return await makeRestApiRequest(
 		context,
 		'PATCH',
@@ -128,7 +123,7 @@ export async function setProjectTypeAccess<K extends RestrictedTypeKind>(
 	kind: K,
 	projectId: string,
 	body: SetProjectTypeAccessDto,
-): Promise<InstancePolicyWriteResult<K>> {
+): Promise<InstancePolicy<K>> {
 	return await makeRestApiRequest(
 		context,
 		'PATCH',
@@ -163,7 +158,7 @@ export async function createProjectPolicy(
 }
 
 /** The composed policy of one kind in a project. A read returns the warnings that a save returns. */
-export type ProjectPolicy<K extends RestrictedTypeKind> = InstancePolicyWriteResult<K>;
+export type ProjectPolicy<K extends RestrictedTypeKind> = InstancePolicy<K>;
 
 export type ProjectPolicyByKind = { [K in RestrictedTypeKind]: ProjectPolicy<K> };
 

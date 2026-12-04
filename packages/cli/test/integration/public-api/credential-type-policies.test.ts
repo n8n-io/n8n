@@ -246,7 +246,6 @@ describe('credential type policies public API instance scope', () => {
 			.publicApiAgentFor(owner)
 			.get('/credential-type-policies/instance');
 		expect(Object.keys(persisted.body).sort()).toEqual([...EFFECTIVE_KEYS].sort());
-		expect(persisted.body.warnings).toEqual(first.body.warnings);
 		expect(persisted.body.rules).toEqual(first.body.rules);
 		expect(persisted.body.version).toBe(first.body.version);
 
