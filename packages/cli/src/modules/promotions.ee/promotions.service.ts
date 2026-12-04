@@ -455,9 +455,11 @@ export class PromotionsService {
 			throw error;
 		}
 
-		throwIfLockLost(signal);
 		const packageFolder = path.join(checkout.paths.repositoryFolder, PACKAGE_SUBFOLDER);
-		if (!(await this.workingCopy.removeProjectFolder(packageFolder, project.id))) return null;
+		const removed = await this.workingCopy.removeProjectFolder(packageFolder, project.id, () =>
+			throwIfLockLost(signal),
+		);
+		if (!removed) return null;
 
 		const { commitSha } = await this.gitService.commitAndPush({
 			...checkout,

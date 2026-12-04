@@ -1528,6 +1528,21 @@ describe('WorkingCopyUpdater', () => {
 		});
 	});
 
+	describe('removeProjectFolder', () => {
+		it('refuses a folder named for the project ID that holds another project', async () => {
+			const other = JSON.stringify({ id: 'p2', name: 'Beta' });
+			await writeTree(exportFolder, {
+				'manifest.json': manifestFile(makeManifest()),
+				'projects/alpha-p1/project.json': other,
+			});
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				'"projects/alpha-p1" on the branch holds another project. Remove it and retry.',
+			);
+			expect(await readExported('projects/alpha-p1/project.json')).toBe(other);
+		});
+	});
+
 	describe('symbolic links on the branch', () => {
 		let outside: string;
 
@@ -1569,7 +1584,7 @@ describe('WorkingCopyUpdater', () => {
 			await writeTree(exportFolder, { 'projects/alpha-p1/project.json': projectFile });
 			await symlink(path.join(outside, 'manifest.json'), path.join(exportFolder, 'manifest.json'));
 
-			await expect(updater.removeProjectFolder(exportFolder, 'p1')).rejects.toThrow(
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
 				/"manifest.json" on the branch is a symbolic link/,
 			);
 			expect(await readFile(path.join(outside, 'manifest.json'), 'utf-8')).toBe(
@@ -1583,10 +1598,22 @@ describe('WorkingCopyUpdater', () => {
 			await writeTree(exportFolder, { 'manifest.json': manifestFile(makeManifest()) });
 			await symlink(outside, path.join(exportFolder, 'projects'));
 
-			await expect(updater.removeProjectFolder(exportFolder, 'p1')).rejects.toThrow(
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
 				/"projects" on the branch is a symbolic link/,
 			);
 			expect(await readdir(path.join(outside, 'alpha-p1'))).toEqual(['project.json']);
+		});
+
+		it('refuses a project folder that is a symbolic link', async () => {
+			await writeTree(outside, { 'project.json': projectFile });
+			await writeTree(exportFolder, { 'manifest.json': manifestFile(makeManifest()) });
+			await mkdir(path.join(exportFolder, 'projects'));
+			await symlink(outside, path.join(exportFolder, 'projects/alpha-p1'));
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				/"projects\/alpha-p1" on the branch is a symbolic link/,
+			);
+			expect(await readdir(outside)).toEqual(['project.json']);
 		});
 
 		it('rejects a stale target whose parent is a symbolic link instead of deleting through it', async () => {
