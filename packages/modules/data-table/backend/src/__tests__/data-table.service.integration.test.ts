@@ -83,6 +83,39 @@ describe('dataTable', () => {
 			expect(lines[3]).toMatch(/^4,row-4,/);
 			expect(csv).not.toContain('late-row');
 		});
+
+		it('excludes a row that reuses the ID of a deleted top row', async () => {
+			const { id: dataTableId } = await dataTableService.createDataTable(project1.id, {
+				name: 'CSV export id reuse',
+				columns: [{ name: 'value', type: 'string' }],
+			});
+			const rows = Array.from({ length: 5 }, (_, index) => ({ value: `row-${index + 1}` }));
+			const ids = await dataTableService.insertRows(dataTableId, project1.id, rows, 'id');
+
+			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, project1.id);
+			await dataTableService.deleteRows(dataTableId, project1.id, {
+				filter: {
+					type: 'and',
+					filters: [{ columnName: 'id', condition: 'eq', value: ids[4].id }],
+				},
+			});
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			await dataTableService.insertRows(
+				dataTableId,
+				project1.id,
+				[{ value: 'reused-id-row' }],
+				'id',
+			);
+
+			const chunks: Buffer[] = [];
+			for await (const chunk of csvStream) chunks.push(Buffer.from(chunk));
+			const csv = Buffer.concat(chunks).toString('utf8');
+			const lines = csv.replace(/^\uFEFF/, '').split('\n');
+
+			expect(csv).not.toContain('reused-id-row');
+			expect(csv).not.toContain('row-5');
+			expect(lines).toHaveLength(5);
+		});
 	});
 
 	beforeEach(async () => {

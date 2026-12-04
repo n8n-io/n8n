@@ -960,9 +960,26 @@ describe('DataTableService', () => {
 				name: 'CSV table',
 			} as DataTable);
 			mockDataTableColumnRepository.getColumnsInContext.mockResolvedValue([column]);
+			mockDataTableRowsRepository.getDatabaseTime.mockResolvedValue('2026-01-01 00:00:00.000');
 			mockDataTableRowsRepository.getMaxId.mockResolvedValue(1);
 			mockDataTableRowsRepository.getRowsAfterId.mockResolvedValue([row]);
 			mockTransactionRunner.run.mockImplementation(async (_ctx, fn) => await fn({}));
+		});
+
+		it('reads every page within the snapshot taken when the export starts', async () => {
+			mockDataTableRowsRepository.getMaxId.mockResolvedValue(2);
+			mockDataTableRowsRepository.getRowsAfterId
+				.mockResolvedValueOnce([row])
+				.mockResolvedValueOnce([{ ...row, id: 2, value: 'two' }]);
+			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, projectId);
+
+			await consume(csvStream);
+
+			const snapshot = { maxId: 2, startedAt: '2026-01-01 00:00:00.000' };
+			expect(mockDataTableRowsRepository.getRowsAfterId.mock.calls.map((call) => call[3])).toEqual([
+				snapshot,
+				snapshot,
+			]);
 		});
 
 		it('emits one BOM and reads the next page when requested', async () => {
@@ -1090,7 +1107,7 @@ describe('DataTableService', () => {
 
 			await consume(csvStream);
 
-			const limits = mockDataTableRowsRepository.getRowsAfterId.mock.calls.map((call) => call[3]);
+			const limits = mockDataTableRowsRepository.getRowsAfterId.mock.calls.map((call) => call[2]);
 			expect(limits).toEqual([100, 100, 100]);
 		});
 	});

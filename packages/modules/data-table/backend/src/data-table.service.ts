@@ -49,7 +49,7 @@ import { DATA_TABLE_SYSTEM_COLUMN_TYPE_MAP, validateFieldType } from 'n8n-workfl
 import { DataTableColumn } from './data-table-column.entity';
 import { DataTableColumnRepository } from './data-table-column.repository';
 import { DataTableCsvImportService } from './data-table-csv-import.service';
-import { DataTableRowsRepository } from './data-table-rows.repository';
+import { DataTableRowsRepository, type CsvExportSnapshot } from './data-table-rows.repository';
 import { DataTableSizeValidator } from './data-table-size-validator.service';
 import type { DataTable } from './data-table.entity';
 import { DataTableRepository } from './data-table.repository';
@@ -1103,19 +1103,20 @@ export class DataTableService {
 		includeSystemColumns = true,
 	): Promise<{ csvStream: Readable; dataTableName: string }> {
 		const dataTable = await this.validateDataTableExists(dataTableId, projectId);
-		const { columns, maxId } = await this.transactionRunner.run(
+		const { columns, snapshot } = await this.transactionRunner.run(
 			{},
 			async (ctx) => {
+				const startedAt = await this.dataTableRowsRepository.getDatabaseTime(ctx);
 				const columns = await this.dataTableColumnRepository.getColumnsInContext(dataTableId, ctx);
 				const maxId = await this.dataTableRowsRepository.getMaxId(dataTableId, ctx);
-				return { columns, maxId };
+				return { columns, snapshot: { maxId, startedAt } };
 			},
 			{ readOnly: true },
 		);
 
 		return {
 			csvStream: Readable.from(
-				this.streamCsvRows(dataTableId, columns, maxId, includeSystemColumns),
+				this.streamCsvRows(dataTableId, columns, snapshot, includeSystemColumns),
 				{ objectMode: false, highWaterMark: 1 },
 			),
 			dataTableName: dataTable.name,
@@ -1125,7 +1126,7 @@ export class DataTableService {
 	private async *streamCsvRows(
 		dataTableId: string,
 		columns: DataTableColumn[],
-		maxId: number,
+		snapshot: CsvExportSnapshot,
 		includeSystemColumns: boolean,
 	): AsyncGenerator<Buffer> {
 		const sortedColumns = [...columns].sort((a, b) => a.index - b.index);
@@ -1136,15 +1137,15 @@ export class DataTableService {
 		yield Buffer.from(`\uFEFF${headers.map((header) => this.escapeCsvValue(header)).join(',')}`);
 
 		let lastId = 0;
-		while (lastId < maxId) {
+		while (lastId < snapshot.maxId) {
 			const page = await this.transactionRunner.run(
 				{},
 				async (ctx) =>
 					await this.dataTableRowsRepository.getRowsAfterId(
 						dataTableId,
 						lastId,
-						maxId,
 						CSV_EXPORT_PAGE_ROWS,
+						snapshot,
 						columns,
 						ctx,
 					),
