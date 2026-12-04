@@ -10,7 +10,9 @@ persisted in settings takes precedence over `N8N_INSTANCE_AI_SANDBOX_PROVIDER`.
 The on/off switches `N8N_INSTANCE_AI_ENABLED`, `N8N_INSTANCE_AI_SANDBOX_ENABLED`,
 `N8N_INSTANCE_AI_BROWSER_USE_ENABLED`, and `N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED` work the
 other way. When one of them is set, it wins over the saved value, and the settings page locks
-the switch. The settings store only the values that an admin changed.
+the switch. A save stores only the values that an admin changed. Older versions saved every
+value, including values copied from env vars. When the env var is unset, such a saved value
+still applies.
 
 ### Core
 

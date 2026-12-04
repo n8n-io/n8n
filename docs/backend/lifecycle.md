@@ -29,7 +29,7 @@ Decorators from `@n8n/decorators`, e.g. `@RestController()` or `@SystemTask()`, 
 Configuration comes from env vars, through `@Config` classes at `@n8n/config`. The container creates each `@Config` class once, at startup. Some settings also have a value in the database, which the owner or an admin saves in the UI.
 
 > [!IMPORTANT]
-> **Each setting decides if its env var or the saved value wins.** For example, an Assistant setting follows its env var when the env var is set, and the settings page locks the setting. When the env var is not set, the value that the admin saved applies.
+> **Each setting decides if its env var or the saved value wins.** For example, the Assistant on/off switches follow their env vars when the env vars are set, and the settings page locks those switches. When the env var is not set, the value that the admin saved applies. Other Assistant settings, such as the model connection, keep their own rules.
 
 Each process has a **host ID**, e.g. `main-6bf523178bc6`. A pubsub message names its sender by host ID. Do not confuse the host ID with the **instance ID**, which identifies the whole deployment. Telemetry and the license rely on the instance ID. n8n also sends an **install ID** in telemetry and when it activates or renews a license. The first server process to start stores this random ID in the database. Deployments that share an encryption key still report different install IDs. A one-off CLI command on a database that has no install ID yet sends none.
 
@@ -75,7 +75,7 @@ Before a worker exits, the worker waits for its running jobs, up to 30 seconds b
    - B. It waits until a main has migrated.
    - C. It runs pending migrations itself.
    - D. It reads the schema from Redis.
-2. An admin turned off the sandbox in the Assistant settings. Later, an operator sets `N8N_INSTANCE_AI_SANDBOX_ENABLED` to `true`. Is the sandbox on?
+2. An admin turned off the sandbox in the Assistant settings. Later, an operator sets `N8N_INSTANCE_AI_SANDBOX_ENABLED` to `true` and restarts n8n. Is the sandbox on?
    - A. Yes. The env var wins.
    - B. No. The saved value wins.
    - C. It depends on the license.
