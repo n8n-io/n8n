@@ -319,6 +319,7 @@ describe('automated release PR CI bypass', () => {
 		const quality = workflowFile('ci-pr-quality.yml');
 		assert.equal(quality.jobs['pr-policy'].uses, './.github/workflows/ci-pr-policy-reusable.yml');
 		assertUsesPrPolicy(quality.jobs.changes);
+		assertUsesPrPolicy(quality.jobs['check-n8n-node']);
 		assertUsesPrPolicy(quality.jobs['check-knip']);
 		assertUsesPrPolicy(quality.jobs['check-do-not-merge']);
 		assert.equal(quality.jobs['required-pr-quality-checks'].if, 'always()');

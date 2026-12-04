@@ -42,12 +42,12 @@ export class InstanceAiCustomMcpServersAdapterService {
 		const actor = { userId: user.id, source: 'assistant' as const, threadId };
 
 		const services = async () => {
-			const { CustomMcpServersFlagGate, McpServersService, McpServerToolsService } = await import(
+			const { CustomMcpServersGate, McpServersService, McpServerToolsService } = await import(
 				'@n8n/backend-module-mcp-servers'
 			);
 			// As the REST routes do on each request: the gates of a turn are read once, and an
 			// approval can resume after the flag changed.
-			await Container.get(CustomMcpServersFlagGate).assertEnabled();
+			await Container.get(CustomMcpServersGate).assertEnabled();
 			return {
 				servers: Container.get(McpServersService),
 				tools: Container.get(McpServerToolsService),

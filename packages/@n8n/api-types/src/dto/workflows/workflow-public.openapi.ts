@@ -335,7 +335,7 @@ export const includeParentFolderOpenApi: ZodOpenAPIMetadata = {
 
 export const isArchivedFilterOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'Filter by archived state. Leave this parameter unset to return archived and non-archived workflows.',
+		'Whether the workflows are archived. Leave this parameter unset to return archived and non-archived workflows.',
 };
 
 /** `ZodOpenAPIMetadata` is a union, which will not assign into a nested `properties` slot. */
