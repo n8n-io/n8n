@@ -354,6 +354,8 @@ export async function executeWorkflow(
 			workflowData,
 			runData.executionMode,
 			runData.source,
+			undefined,
+			options.parentWorkflowId,
 		);
 	} catch (error) {
 		throw PreExecuteBlockedError.unwrap(error);

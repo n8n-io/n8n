@@ -34,6 +34,7 @@ export class WorkflowPreExecute {
 		mode: WorkflowExecuteMode,
 		source?: WorkflowExecutionSource,
 		pinData?: IPinData,
+		parentWorkflowId?: string,
 	): Promise<Workflow | undefined> {
 		if (!this.externalHooks.hasHook('workflow.preExecute')) {
 			return;
@@ -57,6 +58,7 @@ export class WorkflowPreExecute {
 				mode,
 				this.workflowContext,
 				source,
+				parentWorkflowId ? { id: parentWorkflowId } : undefined,
 			]);
 		} catch (error) {
 			throw new PreExecuteBlockedError(ensureError(error));
