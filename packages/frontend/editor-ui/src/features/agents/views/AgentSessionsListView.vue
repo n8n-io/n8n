@@ -11,7 +11,12 @@ import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
 import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 import AgentGoldCaseToggle from '@/features/agents/components/AgentGoldCaseToggle.vue';
 import { useAgentEvalsFlag } from '@/features/ai/evaluation.ee/composables/useAgentEvalsFlag';
-import { AGENT_SESSION_DETAIL_VIEW } from '@/features/agents/constants';
+import {
+	AGENT_MODEL_COMPARISON_LIST_VIEW,
+	AGENT_MODEL_COMPARISON_MODAL_KEY,
+	AGENT_SESSION_DETAIL_VIEW,
+} from '@/features/agents/constants';
+import { useUIStore } from '@/app/stores/ui.store';
 import { useThreadTitle } from '@/features/agents/utils/thread-title';
 import { useAgentSessionStop } from '@/features/agents/composables/useAgentSessionStop';
 import { useAgentAttentionFlags } from '@/features/agents/composables/useAgentAttentionFlags';
@@ -84,7 +89,10 @@ const { canStop, stoppingSessionIds, stop: stopSession } = useAgentSessionStop(p
 
 const goldCasesStore = useAgentGoldCasesStore();
 const isEvalsEnabled = useAgentEvalsFlag();
-const { canUpdate } = useAgentPermissions(projectId);
+const { canUpdate, canExecute } = useAgentPermissions(projectId);
+const uiStore = useUIStore();
+// Starting a comparison needs the execute scope, and the same flag as the gold cases.
+const comparisonEnabled = computed(() => isEvalsEnabled.value && canExecute.value);
 // Marking a gold case writes eval data, so it needs the update scope as well as the flag.
 const goldCaseEnabled = computed(() => isEvalsEnabled.value && canUpdate.value);
 const columnCount = computed(() => (goldCaseEnabled.value ? 6 : 5));
@@ -101,6 +109,20 @@ watch(
 	},
 	{ immediate: true },
 );
+
+function openCompareModal() {
+	uiStore.openModalWithData({
+		name: AGENT_MODEL_COMPARISON_MODAL_KEY,
+		data: { projectId: projectId.value, agentId: agentId.value },
+	});
+}
+
+function openComparisons() {
+	void router.push({
+		name: AGENT_MODEL_COMPARISON_LIST_VIEW,
+		params: { projectId: projectId.value, agentId: agentId.value },
+	});
+}
 
 // A failed session cannot be a gold case.
 function canMarkGoldCase(thread: AgentExecutionThread): boolean {
@@ -470,7 +492,30 @@ async function onFiltersChange(value: AgentSessionFilters) {
 				:label="i18n.baseText('executionsList.autoRefresh')"
 				@update:model-value="onAutoRefreshChange"
 			/>
-			<AgentSessionsFilter :model-value="sessionsStore.filters" @filter-changed="onFiltersChange" />
+			<div :class="$style.toolbar">
+				<template v-if="comparisonEnabled">
+					<N8nButton
+						variant="ghost"
+						size="small"
+						data-test-id="agent-comparisons-link"
+						@click="openComparisons"
+					>
+						{{ i18n.baseText('agentComparison.pastComparisons') }}
+					</N8nButton>
+					<N8nButton
+						variant="outline"
+						size="small"
+						data-test-id="agent-compare-models"
+						@click="openCompareModal"
+					>
+						{{ i18n.baseText('agentComparison.compareButton') }}
+					</N8nButton>
+				</template>
+				<AgentSessionsFilter
+					:model-value="sessionsStore.filters"
+					@filter-changed="onFiltersChange"
+				/>
+			</div>
 		</div>
 		<AgentSessionFlagCard
 			:count="flaggedSessionCount"
@@ -662,8 +707,17 @@ async function onFiltersChange(value: AgentSessionFilters) {
 
 .filters {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
+	gap: var(--spacing--2xs);
+}
+
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--spacing--2xs);
 }
 
 .goldCell {

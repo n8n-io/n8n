@@ -14,6 +14,8 @@ import {
 	AGENT_VIEW,
 	AGENT_SESSIONS_LIST_VIEW,
 	AGENT_SESSION_DETAIL_VIEW,
+	AGENT_MODEL_COMPARISON_LIST_VIEW,
+	AGENT_MODEL_COMPARISON_REPORT_VIEW,
 	PROJECT_AGENTS,
 } from '@/features/agents/constants';
 import { isAgentsN8nChatFlagEnabledOnceEvaluated } from '@/features/agents/composables/useAgentsN8nChatFlag';
@@ -30,6 +32,10 @@ const AgentSessionsListView = async (): Promise<unknown> =>
 	await import('@/features/agents/views/AgentSessionsListView.vue');
 const AgentSessionTimelineView = async (): Promise<unknown> =>
 	await import('@/features/agents/views/AgentSessionTimelineView.vue');
+const AgentModelComparisonListView = async (): Promise<unknown> =>
+	await import('@/features/agents/views/AgentModelComparisonListView.vue');
+const AgentModelComparisonReportView = async (): Promise<unknown> =>
+	await import('@/features/agents/views/AgentModelComparisonReportView.vue');
 const AgentN8nChatView = async (): Promise<unknown> =>
 	await import('@/features/agents/n8nChatPage/AgentN8nChatView.vue');
 const N8nChatAgentLibraryView = async (): Promise<unknown> =>
@@ -115,6 +121,16 @@ export const AgentsModule = defineFrontendModule({
 					name: AGENT_SESSION_DETAIL_VIEW,
 					path: 'sessions/:threadId',
 					component: AgentSessionTimelineView,
+				},
+				{
+					name: AGENT_MODEL_COMPARISON_LIST_VIEW,
+					path: 'comparisons',
+					component: AgentModelComparisonListView,
+				},
+				{
+					name: AGENT_MODEL_COMPARISON_REPORT_VIEW,
+					path: 'comparisons/:comparisonId',
+					component: AgentModelComparisonReportView,
 				},
 			],
 		},

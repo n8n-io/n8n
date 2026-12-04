@@ -248,6 +248,8 @@ vi.mock('@/app/utils/formatters/dateFormatter', () => ({
 
 vi.mock('@/features/agents/constants', () => ({
 	AGENT_SESSION_DETAIL_VIEW: 'AgentSessionDetailView',
+	AGENT_MODEL_COMPARISON_LIST_VIEW: 'AgentModelComparisonListView',
+	AGENT_MODEL_COMPARISON_MODAL_KEY: 'agentModelComparisonModal',
 	CONTINUE_SESSION_ID_PARAM: 'continueSessionId',
 	EXECUTIONS_SECTION_KEY: '__executions',
 }));
@@ -261,6 +263,7 @@ import AgentSessionsListView from '../views/AgentSessionsListView.vue';
 import { computed, reactive } from 'vue';
 import { AGENT_PREVIEW_HANDOFF_MAX_SESSIONS } from '@n8n/api-types';
 import { AGENT_SESSION_ASSISTANT_KEY } from '../components/agentBuilderInjectionKeys';
+import { useUIStore } from '@/app/stores/ui.store';
 
 const defaultFilters: AgentSessionFilters = {
 	status: 'all',
@@ -795,6 +798,7 @@ describe('AgentSessionsListView gold case toggle', () => {
 	beforeEach(() => {
 		goldCases.enabled.value = true;
 		agentPermissions.canUpdate.value = true;
+		agentPermissions.canExecute.value = true;
 		goldCases.state = {};
 		goldCases.load.mockReset().mockResolvedValue(undefined);
 		goldCases.setState.mockReset().mockResolvedValue(undefined);
@@ -892,5 +896,59 @@ describe('AgentSessionsListView gold case toggle', () => {
 		await flushPromises();
 
 		expect(goldCases.showError).toHaveBeenCalledWith(error, expect.any(String));
+	});
+});
+
+describe('AgentSessionsListView model comparison entry points', () => {
+	beforeEach(() => {
+		goldCases.enabled.value = true;
+		agentPermissions.canExecute.value = true;
+		agentPermissions.canUpdate.value = true;
+		goldCases.state = {};
+		goldCases.load.mockReset().mockResolvedValue(undefined);
+		routerPush.mockReset();
+		fetchThreads.mockReset().mockResolvedValue(undefined);
+	});
+
+	afterEach(() => {
+		goldCases.enabled.value = false;
+	});
+
+	it('opens the compare modal for this agent', async () => {
+		const wrapper = await mountView();
+		const uiStore = useUIStore();
+
+		await wrapper.get('[data-test-id="agent-compare-models"]').trigger('click');
+
+		expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+			name: 'agentModelComparisonModal',
+			data: { projectId: 'project-1', agentId: 'agent-1' },
+		});
+	});
+
+	it('opens the list of past comparisons', async () => {
+		const wrapper = await mountView();
+
+		await wrapper.get('[data-test-id="agent-comparisons-link"]').trigger('click');
+
+		expect(routerPush).toHaveBeenCalledWith({
+			name: 'AgentModelComparisonListView',
+			params: { projectId: 'project-1', agentId: 'agent-1' },
+		});
+	});
+
+	it('shows no entry point when the evals flag is off', async () => {
+		goldCases.enabled.value = false;
+		const wrapper = await mountView();
+
+		expect(wrapper.find('[data-test-id="agent-compare-models"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="agent-comparisons-link"]').exists()).toBe(false);
+	});
+
+	it('shows no entry point without the permission to run the agent', async () => {
+		agentPermissions.canExecute.value = false;
+		const wrapper = await mountView();
+
+		expect(wrapper.find('[data-test-id="agent-compare-models"]').exists()).toBe(false);
 	});
 });

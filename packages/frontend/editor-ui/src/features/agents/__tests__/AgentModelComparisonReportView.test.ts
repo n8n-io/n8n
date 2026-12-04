@@ -1,0 +1,204 @@
+/* eslint-disable import-x/no-extraneous-dependencies -- test-only Vue mounting */
+import type { ModelComparisonReport } from '@n8n/api-types';
+import { flushPromises, mount } from '@vue/test-utils';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import AgentModelComparisonReportView from '@/features/agents/views/AgentModelComparisonReportView.vue';
+
+const state = vi.hoisted(() => ({
+	reports: {} as Record<string, unknown>,
+	load: vi.fn(),
+	cancel: vi.fn(),
+	routerPush: vi.fn(),
+	showError: vi.fn(),
+	pollingStart: vi.fn(),
+	pollingStop: vi.fn(),
+	pollingFetch: undefined as undefined | (() => Promise<{ status: string }>),
+}));
+
+vi.mock('@n8n/i18n', () => ({
+	useI18n: () => ({
+		baseText: (key: string, options?: { interpolate?: Record<string, unknown> }) =>
+			options?.interpolate ? `${key}:${JSON.stringify(options.interpolate)}` : key,
+	}),
+}));
+vi.mock('vue-router', () => ({
+	useRoute: () => ({ params: { projectId: 'p-1', agentId: 'a-1', comparisonId: 'cmp-1' } }),
+	useRouter: () => ({ push: state.routerPush }),
+}));
+vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError: state.showError }) }));
+vi.mock('@/features/agents/agentComparisons.store', () => ({
+	useAgentComparisonsStore: () => ({
+		reports: state.reports,
+		load: state.load,
+		cancel: state.cancel,
+	}),
+}));
+vi.mock('@/features/agents/composables/useComparisonPolling', () => ({
+	useComparisonPolling: (fetch: () => Promise<{ status: string }>) => {
+		state.pollingFetch = fetch;
+		return { polling: { value: false }, start: state.pollingStart, stop: state.pollingStop };
+	},
+}));
+
+const report = (overrides: Partial<ModelComparisonReport> = {}): ModelComparisonReport => ({
+	id: 'cmp-1',
+	agentId: 'a-1',
+	status: 'completed',
+	baselineModelKey: 'openai/gpt-4o-mini@c1',
+	repeats: 2,
+	totalRuns: 4,
+	finishedRuns: 4,
+	createdAt: '2026-12-04T10:00:00.000Z',
+	startedAt: '2026-12-04T10:00:01.000Z',
+	finishedAt: '2026-12-04T10:05:00.000Z',
+	error: null,
+	models: [
+		{
+			modelKey: 'openai/gpt-4o-mini@c1',
+			model: 'openai/gpt-4o-mini',
+			isBaseline: true,
+			runs: 2,
+			achieved: 2,
+			notAchieved: 0,
+			inconclusive: 0,
+			failed: 0,
+			achievedRate: 1,
+			costRuns: 2,
+			meanCostUsd: 0.01,
+			meanLatencyMs: 1000,
+			meanTotalTokens: 100,
+			meanDeviations: 0,
+			totalDeviations: 0,
+			meanJudgeCostUsd: null,
+			delta: null,
+		},
+	],
+	cases: [
+		{
+			originalThreadId: 'thread-1',
+			caseTitle: 'Where is my order?',
+			byModel: {
+				'openai/gpt-4o-mini@c1': [
+					{
+						runId: 'r1',
+						repeatIndex: 0,
+						status: 'completed',
+						verdict: 'achieved',
+						sessionId: 'session-1',
+					},
+				],
+			},
+		},
+	],
+	...overrides,
+});
+
+async function mountReport(current: ModelComparisonReport | null = report()) {
+	state.reports = current ? { 'cmp-1': current } : {};
+	const wrapper = mount(AgentModelComparisonReportView);
+	await flushPromises();
+	return wrapper;
+}
+
+describe('AgentModelComparisonReportView', () => {
+	beforeEach(() => {
+		state.reports = {};
+		state.load.mockReset().mockResolvedValue(undefined);
+		state.cancel.mockReset().mockResolvedValue(true);
+		state.routerPush.mockReset();
+		state.showError.mockReset();
+		state.pollingStart.mockReset();
+		state.pollingStop.mockReset();
+	});
+
+	it('starts polling the report when the page opens', async () => {
+		await mountReport();
+
+		expect(state.pollingStart).toHaveBeenCalledTimes(1);
+		await state.pollingFetch?.();
+		expect(state.load).toHaveBeenCalledWith('p-1', 'a-1', 'cmp-1');
+	});
+
+	it('shows the status, the progress, the table of models and the cases', async () => {
+		const wrapper = await mountReport();
+
+		expect(wrapper.get('[data-test-id="comparison-status"]').text()).toContain(
+			'agentComparison.status.completed',
+		);
+		expect(wrapper.get('[data-test-id="comparison-progress"]').text()).toContain(
+			'agentComparison.report.progress:{"finished":4,"total":4}',
+		);
+		expect(wrapper.findAll('[data-test-id="comparison-row"]')).toHaveLength(1);
+		expect(wrapper.findAll('[data-test-id="comparison-case-row"]')).toHaveLength(1);
+	});
+
+	it('offers Cancel while the comparison runs, and cancels it', async () => {
+		const wrapper = await mountReport(report({ status: 'running', finishedRuns: 1 }));
+
+		await wrapper.get('[data-test-id="comparison-cancel"]').trigger('click');
+		await flushPromises();
+
+		expect(state.cancel).toHaveBeenCalledWith('p-1', 'a-1', 'cmp-1');
+		expect(state.load).toHaveBeenCalledWith('p-1', 'a-1', 'cmp-1');
+	});
+
+	it.each(['completed', 'failed', 'cancelled'] as const)(
+		'offers no Cancel for a comparison that is %s',
+		async (status) => {
+			const wrapper = await mountReport(report({ status }));
+
+			expect(wrapper.find('[data-test-id="comparison-cancel"]').exists()).toBe(false);
+		},
+	);
+
+	it('shows why a comparison failed', async () => {
+		const wrapper = await mountReport(
+			report({ status: 'failed', error: 'The server restarted during the comparison.' }),
+		);
+
+		expect(wrapper.get('[data-test-id="comparison-error"]').text()).toContain(
+			'The server restarted during the comparison.',
+		);
+	});
+
+	it('opens the replayed session of a run', async () => {
+		const wrapper = await mountReport();
+
+		await wrapper.get('[data-test-id="comparison-run"] button').trigger('click');
+
+		expect(state.routerPush).toHaveBeenCalledWith({
+			name: 'AgentSessionDetailView',
+			params: { projectId: 'p-1', agentId: 'a-1', threadId: 'session-1' },
+		});
+	});
+
+	it('goes back to the list of comparisons', async () => {
+		const wrapper = await mountReport();
+
+		await wrapper.get('[data-test-id="comparison-back"]').trigger('click');
+
+		expect(state.routerPush).toHaveBeenCalledWith({
+			name: 'AgentModelComparisonListView',
+			params: { projectId: 'p-1', agentId: 'a-1' },
+		});
+	});
+
+	it('shows no report and no number before the first report arrives', async () => {
+		const wrapper = await mountReport(null);
+
+		expect(wrapper.find('[data-test-id="comparison-row"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="comparison-progress"]').exists()).toBe(false);
+	});
+
+	it('shows an error when the report cannot be loaded', async () => {
+		const error = new Error('Comparison "cmp-1" not found');
+		state.load.mockRejectedValue(error);
+		await mountReport(null);
+
+		await state.pollingFetch?.().catch(() => {});
+		await flushPromises();
+
+		expect(state.showError).toHaveBeenCalledWith(error, 'agentComparison.report.loadError');
+	});
+});
