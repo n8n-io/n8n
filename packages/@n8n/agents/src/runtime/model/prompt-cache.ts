@@ -13,7 +13,7 @@ import { createHash } from 'crypto';
 import type { PromptCachingConfig } from '../../types/sdk/agent';
 
 /** Anthropic hard-errors past this many `cacheControl` breakpoints in one request. */
-const MAX_ANTHROPIC_CACHE_BREAKPOINTS = 4;
+export const MAX_ANTHROPIC_CACHE_BREAKPOINTS = 4;
 
 /** Shallow-merge provider-specific keys across provider option objects. Later objects win per key. */
 export function mergeProviderOptions(

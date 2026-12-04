@@ -3,6 +3,16 @@ import type * as AiSdk from 'ai';
 
 import { loadAi } from './lazy-ai';
 import type { FetchFn } from './model-factory';
+import {
+	countToolErrorsThisTurn,
+	isN8nRouterTier,
+	MAX_MODEL_CALLS_PER_TIER,
+	nextTier,
+	TOOL_ERRORS_PER_TIER,
+	type N8nRouterTier,
+} from './n8n-router-escalation';
+import { withPromptCacheMarkers } from './n8n-router-prompt-cache';
+import { N8N_ROUTER_TIER_HEADER } from './n8n-router-side-call';
 import type { ModelConfig } from '../../types/sdk/agent';
 
 /** The current AI SDK model interface, which every chat provider package implements. */
@@ -149,11 +159,20 @@ function canFallBack(error: unknown, signal: AbortSignal | undefined): boolean {
 	);
 }
 
-/** The models of one decision. `models` are built on first use; `start` is the one to call. */
+/** The models of one decision, and what the turn has needed from them so far. */
 interface Route {
+	/** The chosen model first, then its fallbacks in order. */
 	choices: N8nRouterChoice[];
+	/** Built on first use. */
 	models: Array<RoutedModel | undefined>;
+	/** Index of the model to call: the chosen one, or the fallback that worked. */
 	start: number;
+	/** The tier that the gateway gave the ask. */
+	tier?: N8nRouterTier;
+	/** Model calls made on this route. */
+	calls: number;
+	/** Failed tool calls of the turn at the time the route was chosen. */
+	toolErrorsBefore: number;
 }
 
 /**
@@ -165,31 +184,49 @@ interface Route {
  * The choice is kept while the ask stays the same, so the model calls of one
  * agent turn (the tool loop) use one model and cost one decide request.
  *
- * The gateway can name fallbacks with its choice. When a call fails before it
- * answers, the next fallback gets the call, and the rest of the turn stays on
- * the model that worked. A stream that breaks after it started is not retried:
- * its output is already with the caller.
+ * Fallback: the gateway can name fallbacks with its choice. When a call fails
+ * before it answers, the next fallback gets the call, and the rest of the turn
+ * stays on the model that worked. A stream that breaks after it started is not
+ * retried: its output is already with the caller.
+ *
+ * Escalation: a turn that struggles on its model (tool calls that fail, or a
+ * tool loop that does not end) moves one tier up in the preset, and again while
+ * the trouble goes on. So a cheap first choice is a bounded risk.
  */
 export function createN8nRouterModel(options: N8nRouterModelOptions): RoutedModel {
-	const decideUrl = `${options.baseURL.replace(/\/+$/, '')}/decide`;
+	const routerUrl = options.baseURL.replace(/\/+$/, '');
+	const send = options.fetch ?? globalThis.fetch;
+	const authHeaders = {
+		'content-type': 'application/json',
+		authorization: `Bearer ${options.apiKey}`,
+	};
+	// A side call sets its own tier, so trouble on it never moves it.
+	const tierIsSet = Object.keys(options.headers ?? {}).some(
+		(header) => header.toLowerCase() === N8N_ROUTER_TIER_HEADER,
+	);
 	let current: { key: string; route: Promise<Route> } | undefined;
 
-	async function decide(view: RequestView, signal?: AbortSignal): Promise<Route> {
+	async function decide(
+		callOptions: CallOptions,
+		view: RequestView,
+		escalateTo?: N8nRouterTier,
+	): Promise<Route> {
+		const decideUrl = `${routerUrl}/decide`;
 		const requestBodyValues = {
 			model: options.preset,
 			request: view,
 			...(options.credentialTypes && { credentialTypes: options.credentialTypes }),
+			...(escalateTo && { reason: 'escalation' }),
 		};
-		const send = options.fetch ?? globalThis.fetch;
 		const response = await send(decideUrl, {
 			method: 'POST',
 			headers: {
 				...options.headers,
-				'content-type': 'application/json',
-				authorization: `Bearer ${options.apiKey}`,
+				...(escalateTo && { [N8N_ROUTER_TIER_HEADER]: escalateTo }),
+				...authHeaders,
 			},
 			body: JSON.stringify(requestBodyValues),
-			signal,
+			signal: callOptions.abortSignal,
 		});
 		const responseBody = await response.text();
 		let parsed: unknown;
@@ -208,21 +245,49 @@ export function createN8nRouterModel(options: N8nRouterModelOptions): RoutedMode
 				responseBody,
 			});
 		}
-		return { choices, models: [], start: 0 };
+		const tier = isRecord(parsed) && isN8nRouterTier(parsed.tier) ? parsed.tier : undefined;
+		return {
+			choices,
+			models: [],
+			start: 0,
+			...(tier && { tier }),
+			calls: 0,
+			toolErrorsBefore: countToolErrorsThisTurn(callOptions.prompt),
+		};
 	}
 
+	/** The route of the ask, moved one tier up when the turn struggles on it. */
 	async function routeFor(callOptions: CallOptions): Promise<Route> {
 		const view = buildRequestView(callOptions);
 		const key = JSON.stringify([view.ask, view.hasTools, view.hasImages]);
 		if (current?.key !== key) {
-			const entry = { key, route: decide(view, callOptions.abortSignal) };
+			const entry = { key, route: decide(callOptions, view) };
 			current = entry;
 			// A failed decision is not kept: the next call asks again.
 			entry.route.catch(() => {
 				if (current === entry) current = undefined;
 			});
 		}
-		return await current.route;
+		const route = await current.route;
+
+		const toolErrors = countToolErrorsThisTurn(callOptions.prompt);
+		const struggles =
+			route.calls >= MAX_MODEL_CALLS_PER_TIER ||
+			toolErrors - route.toolErrorsBefore >= TOOL_ERRORS_PER_TIER;
+		const higherTier = struggles && route.tier && !tierIsSet ? nextTier(route.tier) : undefined;
+		if (!higherTier) return route;
+		try {
+			const escalated = await decide(callOptions, view, higherTier);
+			current = { key, route: Promise.resolve(escalated) };
+			return escalated;
+		} catch {
+			// The turn goes on with the model it has. The trouble has to build up
+			// again before the next try, so a gateway that is down is not asked on
+			// every call.
+			route.calls = 0;
+			route.toolErrorsBefore = toolErrors;
+			return route;
+		}
 	}
 
 	async function modelAt(route: Route, index: number): Promise<RoutedModel> {
@@ -237,16 +302,37 @@ export function createN8nRouterModel(options: N8nRouterModelOptions): RoutedMode
 		return model;
 	}
 
+	/** Tell the gateway that a call left `failed`, so fallbacks show in its metrics. */
+	function reportFallback(route: Route, failed: N8nRouterChoice, used?: N8nRouterChoice): void {
+		const report = async () =>
+			await send(`${routerUrl}/fallbacks`, {
+				method: 'POST',
+				headers: authHeaders,
+				body: JSON.stringify({ model: options.preset, tier: route.tier, failed, used }),
+			});
+		// Only a count: a report that fails must not fail the turn.
+		void report().catch(() => {});
+	}
+
 	async function call<T>(
 		callOptions: CallOptions,
-		run: (model: RoutedModel) => PromiseLike<T>,
+		run: (model: RoutedModel, callOptions: CallOptions) => PromiseLike<T>,
 	): Promise<T> {
 		const route = await routeFor(callOptions);
+		route.calls++;
+		const first = route.start;
 		let firstError: unknown;
-		for (let index = route.start; index < route.choices.length; index++) {
+		for (let index = first; index < route.choices.length; index++) {
+			const choice = route.choices[index];
 			try {
-				const result = await run(await modelAt(route, index));
-				route.start = index;
+				const result = await run(
+					await modelAt(route, index),
+					withPromptCacheMarkers(choice.credentialType, callOptions),
+				);
+				if (index !== first) {
+					route.start = index;
+					reportFallback(route, route.choices[first], choice);
+				}
 				return result;
 			} catch (error) {
 				if (!canFallBack(error, callOptions.abortSignal)) throw error;
@@ -254,6 +340,7 @@ export function createN8nRouterModel(options: N8nRouterModelOptions): RoutedMode
 				firstError ??= error;
 			}
 		}
+		if (route.choices.length - first > 1) reportFallback(route, route.choices[first]);
 		throw firstError;
 	}
 
@@ -265,8 +352,8 @@ export function createN8nRouterModel(options: N8nRouterModelOptions): RoutedMode
 		// SDK downloads files and sends their data, which every provider accepts.
 		supportedUrls: {},
 		doGenerate: async (callOptions) =>
-			await call(callOptions, async (model) => await model.doGenerate(callOptions)),
+			await call(callOptions, async (model, prepared) => await model.doGenerate(prepared)),
 		doStream: async (callOptions) =>
-			await call(callOptions, async (model) => await model.doStream(callOptions)),
+			await call(callOptions, async (model, prepared) => await model.doStream(prepared)),
 	};
 }
