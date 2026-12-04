@@ -99,9 +99,18 @@ const storedFile = (b: IBinaryData) => ({
 	sizeBytes: 3,
 });
 
-/** Storage as the host does it: the binary of the conversation file "upload" is that file, passed on. */
-const storePassingOnUpload = async (b: IBinaryData) =>
-	b.id === 'filesystem-v2:upload' ? { ...storedFile(b), passedOn: true as const } : storedFile(b);
+/**
+ * Storage as the host does it: the binary of the conversation file "upload" is
+ * that file, passed on. With `passedOnOnly`, it stores no other file.
+ */
+const storePassingOnUpload = async (
+	b: IBinaryData,
+	_source?: unknown,
+	options?: { passedOnOnly?: boolean },
+) => {
+	if (b.id === 'filesystem-v2:upload') return { ...storedFile(b), passedOn: true as const };
+	return options?.passedOnOnly ? undefined : storedFile(b);
+};
 
 describe('storeRunOutputFiles', () => {
 	it('stores the files of the last node one time each, and not the files of earlier nodes', async () => {
@@ -186,7 +195,7 @@ describe('storeRunOutputFiles', () => {
 		expect(storeOutputFile).toHaveBeenCalledTimes(MAX_RUN_OUTPUT_FILES + 1);
 	});
 
-	it('skips a binary with an input id after the cap is full when storage gives a new file', async () => {
+	it('skips a binary with an input id after the cap is full, and does not let storage keep a new file', async () => {
 		const storeOutputFile = vi.fn(storePassingOnUpload);
 		const outputs = Array.from({ length: MAX_RUN_OUTPUT_FILES }, (_, i) => ({
 			json: {},
@@ -205,6 +214,25 @@ describe('storeRunOutputFiles', () => {
 		expect(result.skippedFiles).toEqual({
 			total: 1,
 			files: [{ fileName: 'changed.png', reason: 'cap' }],
+		});
+		expect(storeOutputFile).toHaveBeenLastCalledWith(changed, filesContext.source, {
+			passedOnOnly: true,
+		});
+	});
+
+	it('skips a file with a reason when storage gives nothing', async () => {
+		const result = await storeItemFiles(
+			[{ json: {}, binary: { data: binary('a') } }],
+			async () => undefined,
+			'cap',
+			filesContext,
+		);
+
+		expect(result).toEqual({
+			skippedFiles: {
+				total: 1,
+				files: [{ fileName: 'a.png', reason: 'the file could not be stored' }],
+			},
 		});
 	});
 

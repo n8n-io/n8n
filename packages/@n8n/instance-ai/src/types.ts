@@ -2029,11 +2029,14 @@ export type InstanceAiStoredWorkflowFile = InstanceAiConversationFile & { passed
  * Stores a binary that a workflow run returned as a conversation file. Gives a
  * skipped file with the reason for a file over a cap, a file that storage
  * could not take, or a binary that the run's workflow does not own and was not
- * granted.
+ * granted. With `passedOnOnly`, it only looks up a conversation file that the
+ * run passed on unchanged and never stores a new file: it gives `undefined`
+ * for any other binary.
  */
 export type InstanceAiStoreWorkflowFile = (
 	binary: IBinaryData,
 	source: InstanceAiWorkflowFileSource,
+	options?: { passedOnOnly?: boolean },
 ) => Promise<InstanceAiStoredWorkflowFile | InstanceAiSkippedFile | undefined>;
 
 // ── Context bundle ───────────────────────────────────────────────────────────

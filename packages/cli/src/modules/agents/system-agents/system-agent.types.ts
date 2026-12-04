@@ -106,11 +106,14 @@ interface SystemAgentTurnBase<TLease> {
 	 * agents. `passedOn` marks a file of this thread that the run passed on
 	 * unchanged. Gives a skipped file with the reason for a file over a cap, a
 	 * file that storage could not take, or a binary that the run's workflow does
-	 * not own and was not granted.
+	 * not own and was not granted. With `passedOnOnly`, it only looks up a file
+	 * of this thread that the run passed on unchanged and never stores a new
+	 * file: it gives `undefined` for any other binary.
 	 */
 	storeWorkflowFile(
 		binary: IBinaryData,
 		source: SystemAgentWorkflowFileSource,
+		options?: { passedOnOnly?: boolean },
 	): Promise<SystemAgentStoredWorkflowFile | SystemAgentSkippedFile | undefined>;
 	/**
 	 * The sandbox files of project agents, for this turn. It is set only when

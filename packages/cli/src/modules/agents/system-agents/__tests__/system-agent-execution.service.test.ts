@@ -1235,6 +1235,37 @@ describe('SystemAgentExecutionService', () => {
 					expect(fileBridge.adoptBinary).not.toHaveBeenCalled();
 				});
 
+				it('only looks up a passed-on file of the thread with passedOnOnly, and never stores a new file', async () => {
+					const { turn, fileBridge, attachmentService, binaryDataAccess } =
+						await startTurnWithAttachment();
+					attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(threadFile);
+					attachmentService.hasStoredData.mockResolvedValue(true);
+					const passedOnOnly = { passedOnOnly: true };
+
+					await expect(turn.storeWorkflowFile(passedOn, source, passedOnOnly)).resolves.toEqual(
+						expect.objectContaining({ fileId: 'upload-1', passedOn: true }),
+					);
+					await expect(
+						turn.storeWorkflowFile({ ...passedOn, fileName: 'b.png' }, source, passedOnOnly),
+					).resolves.toBeUndefined();
+					attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(null);
+					await expect(
+						turn.storeWorkflowFile(binary, source, passedOnOnly),
+					).resolves.toBeUndefined();
+					expect(fileBridge.adoptBinary).not.toHaveBeenCalled();
+					expect(binaryDataAccess.assertIsAllowed).not.toHaveBeenCalled();
+				});
+
+				it('skips the file with a reason when storage cannot take it', async () => {
+					const { turn, fileBridge } = await startTurnWithAttachment();
+					// The bridge logs a storage error and gives no file.
+					fileBridge.adoptBinary.mockResolvedValue(undefined);
+
+					await expect(
+						turn.storeWorkflowFile({ data: 'aGk=', mimeType: 'text/plain' }, source),
+					).resolves.toEqual({ fileName: 'file', reason: 'the file could not be stored' });
+				});
+
 				it('stores inline binary data without an access check', async () => {
 					const { turn, fileBridge, binaryDataAccess } = await startTurnWithAttachment();
 					const inline = { data: 'aGk=', mimeType: 'text/plain' };

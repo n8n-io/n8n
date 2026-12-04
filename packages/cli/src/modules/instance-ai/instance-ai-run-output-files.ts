@@ -124,14 +124,20 @@ export async function storeItemFiles(
 			skip({ fileName: binary.fileName ?? key, reason: limitReason });
 			continue;
 		}
-		const stored = await storeFile(binary, options.source);
-		if (!stored) continue;
-		if ('reason' in stored) {
+		// At the cap, a renamed input file must not become a new file that no result names.
+		const stored = atCap
+			? await storeFile(binary, options.source, { passedOnOnly: true })
+			: await storeFile(binary, options.source);
+		if (stored && 'reason' in stored) {
 			skip(stored);
 			continue;
 		}
-		if (atCap && !stored.passedOn) {
+		if (atCap && !stored?.passedOn) {
 			skip({ fileName: binary.fileName ?? key, reason: limitReason });
+			continue;
+		}
+		if (!stored) {
+			skip({ fileName: binary.fileName ?? key, reason: 'the file could not be stored' });
 			continue;
 		}
 		options.onStored?.(binary, stored.fileId);
