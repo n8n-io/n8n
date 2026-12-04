@@ -84,4 +84,21 @@ export class PromotionEnvironmentProjectRepository extends BaseRepository<Promot
 			.getRawMany<{ id: string }>();
 		return rows.map(({ id }) => id);
 	}
+
+	/** Joins the team project of each link for its name, ordered by project ID. */
+	async findLinksByEnvironmentIds(
+		environmentIds: string[],
+	): Promise<Array<{ environmentId: string; projectId: string; projectName: string }>> {
+		if (environmentIds.length === 0) return [];
+		return await this.createQueryBuilder('link')
+			.innerJoin(Project, 'project', 'project.id = link.projectId AND project.type = :type', {
+				type: 'team',
+			})
+			.select('link.environmentId', 'environmentId')
+			.addSelect('link.projectId', 'projectId')
+			.addSelect('project.name', 'projectName')
+			.where('link.environmentId IN (:...environmentIds)', { environmentIds })
+			.orderBy('link.projectId', 'ASC')
+			.getRawMany();
+	}
 }

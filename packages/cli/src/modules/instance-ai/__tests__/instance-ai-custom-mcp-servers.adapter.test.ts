@@ -1,7 +1,7 @@
 import type { McpServerListItem, McpServerResponse, McpServerToolResponse } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
 import {
-	CustomMcpServersFlagGate,
+	CustomMcpServersGate,
 	McpServersService,
 	McpServerToolsService,
 } from '@n8n/backend-module-mcp-servers';
@@ -15,7 +15,7 @@ import {
 } from '../instance-ai-custom-mcp-servers.adapter';
 
 vi.mock('@n8n/backend-module-mcp-servers', () => ({
-	CustomMcpServersFlagGate: class CustomMcpServersFlagGate {},
+	CustomMcpServersGate: class CustomMcpServersGate {},
 	McpServersService: class McpServersService {},
 	McpServerToolsService: class McpServerToolsService {},
 }));
@@ -36,7 +36,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
 	const servers = mock<McpServersService>();
 	const tools = mock<McpServerToolsService>();
-	const flagGate = mock<CustomMcpServersFlagGate>();
+	const flagGate = mock<CustomMcpServersGate>();
 	const moduleRegistry = mock<ModuleRegistry>();
 	const access = mock<CustomMcpServerProjectAccess>();
 	const adapter = new InstanceAiCustomMcpServersAdapterService(moduleRegistry);
@@ -52,7 +52,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 		vi.clearAllMocks();
 		Container.set(McpServersService, servers);
 		Container.set(McpServerToolsService, tools);
-		Container.set(CustomMcpServersFlagGate, flagGate);
+		Container.set(CustomMcpServersGate, flagGate);
 		flagGate.assertEnabled.mockReset().mockResolvedValue(undefined);
 		moduleRegistry.isActive.mockReturnValue(true);
 		access.assertInBoundProject.mockReset();
@@ -253,7 +253,12 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 		await service.delete({ serverId: SERVER_ID });
 
 		expect(access.resolveProjectId).toHaveBeenNthCalledWith(1, ['mcpServer:update'], undefined);
-		expect(servers.update).toHaveBeenCalledWith('bound', SERVER_ID, { name: 'Campaign Tools' });
+		expect(servers.update).toHaveBeenCalledWith(
+			'bound',
+			SERVER_ID,
+			{ name: 'Campaign Tools' },
+			actor,
+		);
 		expect(access.resolveProjectId).toHaveBeenNthCalledWith(2, ['mcpServer:delete'], undefined);
 		expect(servers.delete).toHaveBeenCalledWith('bound', SERVER_ID, actor);
 	});
@@ -305,5 +310,57 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 		expect(tools.removeTool).toHaveBeenCalledWith('project-1', SERVER_ID, TOOL_ID);
 		// Reading the candidates writes nothing, so it may look at another project.
 		expect(access.assertInBoundProject).toHaveBeenCalledTimes(4);
+	});
+
+	describe('skills', () => {
+		const ref = { serverId: SERVER_ID, projectId: 'project-1' };
+
+		it('reads the candidates and the names with the update scope, and writes nothing', async () => {
+			tools.findSkillCandidates.mockResolvedValue({ candidates: [], more: false });
+			tools.skillNames.mockResolvedValue([{ skillId: 'skill-1', name: 'Brand voice' }]);
+			const service = createService();
+
+			await service.listSkillCandidates(ref, { query: 'brand' });
+			const names = await service.skillNames(ref, ['skill-1']);
+
+			expect(access.resolveProjectId.mock.calls).toEqual([
+				[['mcpServer:update'], 'project-1'],
+				[['mcpServer:update'], 'project-1'],
+			]);
+			expect(tools.findSkillCandidates).toHaveBeenCalledWith(user, 'project-1', SERVER_ID, {
+				query: 'brand',
+			});
+			expect(tools.skillNames).toHaveBeenCalledWith(user, 'project-1', ['skill-1']);
+			expect(names).toEqual([{ skillId: 'skill-1', name: 'Brand voice' }]);
+			expect(access.assertInBoundProject).not.toHaveBeenCalled();
+		});
+
+		it('refuses a search over the limit of the REST query', async () => {
+			await expect(
+				createService().listSkillCandidates(ref, { query: 'x'.repeat(129) }),
+			).rejects.toThrow();
+			expect(tools.findSkillCandidates).not.toHaveBeenCalled();
+		});
+
+		it('adds skills in the project of the conversation, with the Assistant source', async () => {
+			tools.addSkills.mockResolvedValue([tool]);
+
+			await createService().addSkills(ref, ['skill-1', 'skill-2']);
+
+			expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:update'], 'project-1');
+			expect(access.assertInBoundProject).toHaveBeenCalledWith('project-1');
+			expect(tools.addSkills).toHaveBeenCalledWith(
+				user,
+				'project-1',
+				SERVER_ID,
+				['skill-1', 'skill-2'],
+				actor,
+			);
+		});
+
+		it('refuses an empty list of skills', async () => {
+			await expect(createService().addSkills(ref, [])).rejects.toThrow();
+			expect(tools.addSkills).not.toHaveBeenCalled();
+		});
 	});
 });

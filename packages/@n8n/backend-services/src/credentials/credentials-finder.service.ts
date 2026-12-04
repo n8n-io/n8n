@@ -148,6 +148,16 @@ export class CredentialsFinderService {
 		});
 	}
 
+	async findProjectCredentialsByIds(
+		credentialIds: string[],
+		options: { includeSharedProject?: boolean } = {},
+	): Promise<CredentialsEntity[]> {
+		return await this.credentialAccessRepository.findProjectCredentialsByIds(
+			credentialIds,
+			options.includeSharedProject ?? false,
+		);
+	}
+
 	/**
 	 * Merges global credentials with the provided credentials list,
 	 * deduplicating based on credential ID.

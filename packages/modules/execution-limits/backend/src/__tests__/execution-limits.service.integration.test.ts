@@ -194,7 +194,7 @@ describe('ExecutionLimitsService', () => {
 			expect(service.getApplicableLimits(free.id)?.project).toBeNull();
 		});
 
-		it('applies the lowest policy of a project with two rows', async () => {
+		it('applies the lowest policy of a project with two rows, and names that policy', async () => {
 			const project = await createTeamProject();
 			const high = await insertPolicy({ name: 'High', maxExecutions: 500 });
 			const low = await insertPolicy({ name: 'Low', maxExecutions: 20 });
@@ -203,7 +203,10 @@ describe('ExecutionLimitsService', () => {
 
 			await reloadSnapshot();
 
-			expect(service.getApplicableLimits(project.id)?.project?.maxExecutions).toBe(20);
+			expect(service.getApplicableLimits(project.id)?.project).toMatchObject({
+				maxExecutions: 20,
+				policy: { id: low, name: 'Low' },
+			});
 		});
 
 		it('accepts an instance limit below the policy of a project and keeps the policy', async () => {

@@ -9,7 +9,7 @@ import type {
 import { promotionProviderTypeCapabilities } from '@n8n/api-types';
 import type { IconName } from '@n8n/design-system';
 
-import type { PromotionEnvironment, PromotionProvider } from './promotionsSettings.api';
+import type { PromotionEnvironmentSummary, PromotionProvider } from './promotionsSettings.api';
 
 export type ProviderFormState = {
 	name: string;
@@ -33,10 +33,22 @@ export const promotionDirectionIcon = {
 	promote: 'arrow-up',
 } satisfies Record<PromotionDirection, IconName>;
 
-export const promotionEnvironmentBranch = (environment: PromotionEnvironment): string =>
+export const promotionEnvironmentBranch = (environment: PromotionEnvironmentSummary): string =>
 	environment.direction === 'apply'
 		? environment.settings.branchName
 		: environment.settings.baseBranchName;
+
+/** The part of a remote that tells repositories apart. SCP-style remotes are not URLs. */
+export const promotionRepositoryLabel = (remote: PromotionEnvironmentSummary['remote']): string => {
+	if (remote.repositoryPath) return remote.repositoryPath;
+	let path: string;
+	try {
+		path = new URL(remote.remoteUrl).pathname;
+	} catch {
+		path = remote.remoteUrl.slice(remote.remoteUrl.indexOf(':') + 1);
+	}
+	return path.replace(/^\/+/, '').replace(/\.git$/, '') || remote.remoteUrl;
+};
 
 export const promotionEnvironmentDirectionFields = (
 	direction: PromotionDirection,
