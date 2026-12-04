@@ -35,6 +35,7 @@ import {
 	agentChatModeSchema,
 	agentTestRunCommitRequestSchema,
 } from '../schemas/agent-safe-testing.schema';
+import { projectIconSchema } from '../schemas/project.schema';
 import { alsoNullable } from '../dto/openapi-nullable';
 import { workflowParentFolderPublicSchema } from '../dto/workflows/workflow-public.dto';
 import {
@@ -495,6 +496,15 @@ const agentProjectResponseSchema = z
 	})
 	.nullable();
 
+const agentListItemProjectResponseSchema = z
+	.object({
+		id: z.string(),
+		name: z.string(),
+		type: z.string(),
+		icon: projectIconSchema.nullable().optional(),
+	})
+	.nullable();
+
 // OpenAPI metadata only: the runtime guard stays permissive, because stored
 // configs predate the current write schema. The metadata documents the fields
 // every integration carries, so generated clients can work with a channel.
@@ -696,7 +706,7 @@ const agentListItemShape = {
 	projectId: z.string(),
 	parentFolderId: z.string().nullable().optional(),
 	folderPath: z.array(z.string()).optional(),
-	project: agentProjectResponseSchema,
+	project: agentListItemProjectResponseSchema,
 	availableInMCP: z.boolean(),
 	isArchived: z.boolean(),
 	versionId: z.string().nullable(),
