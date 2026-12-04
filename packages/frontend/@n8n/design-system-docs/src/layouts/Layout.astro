@@ -1,15 +1,15 @@
 ---
 import Nav from '../components/docs/Nav.astro';
-import '../styles/global.css';
+import '../styles/global.scss';
 
 interface Props {
-  title?: string;
-  description?: string;
+	title?: string;
+	description?: string;
 }
 
 const {
-  title = 'Overview',
-  description = 'Components and guidance for building with the n8n design system.',
+	title = 'Overview',
+	description = 'Components and guidance for building with the n8n design system.',
 } = Astro.props;
 ---
 <!doctype html>

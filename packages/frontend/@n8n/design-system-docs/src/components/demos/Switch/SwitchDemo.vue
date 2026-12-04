@@ -6,5 +6,5 @@ const enabled = ref(false);
 </script>
 
 <template>
-  <N8nSwitch2 id="switch-demo-enabled" v-model="enabled" label="Send email on failure" />
+	<N8nSwitch2 id="switch-demo-enabled" v-model="enabled" label="Send email on failure" />
 </template>

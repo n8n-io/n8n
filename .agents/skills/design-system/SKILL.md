@@ -1,8 +1,8 @@
 ---
-name: design-system
+name: n8n:design-system
 description: >
   Effectively use the @n8n/design-system.
-  Use before creatings or editing any .vue|css|scss files.
+  Use before creating or editing any .vue|css|scss files.
   Triggers when a task mentions layout, styling, spacing, colour, icons,
   or UI components, or when you answer questions about the design system.
 ---

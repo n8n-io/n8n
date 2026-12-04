@@ -6,11 +6,11 @@ const icon = ref<IconOrEmoji>({ type: 'icon', value: 'bot' });
 </script>
 
 <template>
-  <N8nIconPicker
-    v-model="icon"
-    button-tooltip="Change agent icon"
-    button-size="xlarge"
-    icons-only
-    fallback-icon="bot"
-  />
+	<N8nIconPicker
+		v-model="icon"
+		button-tooltip="Change agent icon"
+		button-size="xlarge"
+		icons-only
+		fallback-icon="bot"
+	/>
 </template>

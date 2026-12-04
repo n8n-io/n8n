@@ -6,5 +6,5 @@ const pinned = ref(false);
 </script>
 
 <template>
-  <N8nToggle v-model="pinned" label="Pin workflow" icon="pin" />
+	<N8nToggle v-model="pinned" label="Pin workflow" icon="pin" />
 </template>

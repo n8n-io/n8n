@@ -7,16 +7,26 @@ const savePastExecutions = ref(true);
 </script>
 
 <template>
-  <div :class="$style.stack">
-    <N8nSwitch2 id="switch-sizes-small" v-model="ignoreSsl" label="Ignore SSL issues" size="small" />
-    <N8nSwitch2 id="switch-sizes-large" v-model="savePastExecutions" label="Save successful executions" size="large" />
-  </div>
+	<div :class="$style.stack">
+		<N8nSwitch2
+			id="switch-sizes-small"
+			v-model="ignoreSsl"
+			label="Ignore SSL issues"
+			size="small"
+		/>
+		<N8nSwitch2
+			id="switch-sizes-large"
+			v-model="savePastExecutions"
+			label="Save successful executions"
+			size="large"
+		/>
+	</div>
 </template>
 
 <style module lang="scss">
 .stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing--sm);
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
 }
 </style>

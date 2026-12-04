@@ -1,18 +1,18 @@
 ---
-import { Code } from "astro:components";
-import CodeBlock from "./CodeBlock.vue";
-import { n8nTheme } from "../../lib/code-theme";
-import type { CodeLanguage } from "astro";
+import { Code } from 'astro:components';
+import CodeBlock from './CodeBlock.vue';
+import { n8nTheme } from '../../lib/code-theme';
+import type { CodeLanguage } from 'astro';
 
 /** Highlight code on the server, then pass it to the Vue component for copy and expand controls. */
 interface Props {
-  code: string;
-  variant?: "ghost" | "contained";
-  lang?: string;
-  defaultCollapsed?: boolean;
+	code: string;
+	variant?: 'ghost' | 'contained';
+	lang?: string;
+	defaultCollapsed?: boolean;
 }
 
-const { code, lang = "vue", variant = "contained", defaultCollapsed = false } = Astro.props;
+const { code, lang = 'vue', variant = 'contained', defaultCollapsed = false } = Astro.props;
 ---
 
 <CodeBlock code={code} variant={variant} defaultCollapsed={defaultCollapsed} client:visible>

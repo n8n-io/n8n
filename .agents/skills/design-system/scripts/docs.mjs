@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 const DOCS_URL = process.env.N8N_DS_DOCS_URL ?? 'http://localhost:4321';
-const LOCAL_DOCS = 'packages/frontend/@n8n/ds-docs';
+const LOCAL_DOCS = 'packages/frontend/@n8n/design-system-docs';
 const USAGE = 'Usage: docs.mjs index | design | component <name> | pattern <name> | </path.md>';
 
 /**

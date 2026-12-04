@@ -1,14 +1,14 @@
 ---
-import {N8nIcon} from "@n8n/design-system";
-import type { HTMLAttributes } from "astro/types";
+import { N8nIcon } from '@n8n/design-system';
+import type { HTMLAttributes } from 'astro/types';
 
-interface Props extends HTMLAttributes<"h2"> {
-  level: 1 | 2 | 3 | 4 | 5 | 6;
-  id: string;
+interface Props extends HTMLAttributes<'h2'> {
+	level: 1 | 2 | 3 | 4 | 5 | 6;
+	id: string;
 }
 
 const { level, id, ...attributes } = Astro.props;
-const Tag = `h${level}`;
+const Tag = `h${level}` as const;
 ---
 
 <Tag {...attributes} id={id} class:list={["docs-heading", Astro.props.class]}>

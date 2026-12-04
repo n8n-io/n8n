@@ -9,7 +9,11 @@ const messageExample = JSON.stringify({ message: 'What is the status of order 10
 
 <template>
 	<div :class="$style.wrapper">
-		<N8nCollapsiblePanel v-model="open" title="How to call this webhook" :show-actions-on-hover="false">
+		<N8nCollapsiblePanel
+			v-model="open"
+			title="How to call this webhook"
+			:show-actions-on-hover="false"
+		>
 			<div :class="$style.content">
 				<N8nText size="small" bold>Send a message</N8nText>
 				<N8nText size="small" color="text-light">

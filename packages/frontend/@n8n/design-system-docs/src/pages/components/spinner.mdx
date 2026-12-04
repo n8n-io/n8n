@@ -35,8 +35,8 @@ when the action is complete.
 
 ### Sizes
 
-The `size` prop applies to the `grid` and `dots` types. The default is `medium`.
-The `ring` type has a fixed size of 48 pixels.
+The `size` prop applies to all types. The default is `medium`. The `brand` type
+uses the size as its height.
 
 <CodeExample code="SpinnerDemoSizes">
   <SpinnerDemoSizes client:only="vue" />
@@ -45,9 +45,9 @@ The `ring` type has a fixed size of 48 pixels.
 ### Status with a label
 
 Put a short text next to the spinner to tell the user what loads. Use a small
-spinner with small text. The `grid` type has a status role and a "Loading"
-label. The `dots` and `ring` types do not have them, so put the text in a
-parent with `role="status"`.
+spinner with small text. The `grid` and `brand` types have a status role and a
+"Loading" label. The `dots` type does not have them, so put the text in a parent
+with `role="status"`.
 
 <CodeExample code="SpinnerDemoLabel">
   <SpinnerDemoLabel client:only="vue" />
@@ -67,8 +67,7 @@ complete, replace the spinner with the result.
 ### Page load
 
 The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/app/views/LoadingView.vue">LoadingView</CodeLink> shows one large spinner in the center of an empty
-panel while the workflow loads. The product uses a newer spinner type. This
-example uses `ring`.
+panel while the workflow loads. This example uses `brand`.
 
 <CodeExample showCode={false}>
   <SpinnerExamplePageLoad client:only="vue" />
@@ -95,11 +94,12 @@ while a tool runs. When the tool is complete, an icon shows the result.
 
 ## Rules
 
+- **Use** `brand` while a page or component loads.
 - **Use** `grid` or `dots` for activity status.
-- **Must** give a text status when you use `dots` or `ring`, because they have
-  no role and no label.
-- **Must** not put a `grid` spinner in a parent with `role="status"`. This
-  makes two status regions.
+- **Must** give a text status when you use `dots`, because it has no role and
+  no label.
+- **Must** not put a `grid` or `brand` spinner in a parent with `role="status"`.
+  This makes two status regions.
 - **Use** `v-if` to remove the spinner when the action is complete.
 
 ## API reference

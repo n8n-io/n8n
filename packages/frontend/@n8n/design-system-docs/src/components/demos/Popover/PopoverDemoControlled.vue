@@ -55,14 +55,14 @@ function runAction(close: () => void) {
 						<N8nButton
 							variant="outline"
 							size="small"
-							icon="headphones"
+							icon="mic"
 							label="Huddle"
 							@click="runAction(close)"
 						/>
 						<N8nButton
 							variant="outline"
 							size="small"
-							icon="user-plus"
+							icon="person-plus"
 							label="VIP"
 							@click="runAction(close)"
 						/>

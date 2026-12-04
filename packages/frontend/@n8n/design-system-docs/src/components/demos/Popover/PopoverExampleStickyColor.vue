@@ -15,7 +15,10 @@ function changeColor(color: number) {
 </script>
 
 <template>
-	<div class="sticky" :style="{ backgroundColor: `var(--sticky--color--background--variant-${selected})` }">
+	<div
+		class="sticky"
+		:style="{ backgroundColor: `var(--sticky--color--background--variant-${selected})` }"
+	>
 		<div class="toolbar">
 			<N8nPopover
 				v-model:open="open"

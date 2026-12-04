@@ -6,5 +6,5 @@ const icon = ref<IconOrEmoji>({ type: 'icon', value: 'smile' });
 </script>
 
 <template>
-  <N8nIconPicker v-model="icon" button-tooltip="Select a project icon" />
+	<N8nIconPicker v-model="icon" button-tooltip="Select a project icon" />
 </template>

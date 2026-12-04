@@ -1,10 +1,12 @@
-import type { App } from "vue";
-import { n8nHtml } from "@n8n/design-system";
+import { IconBodyLoaderKey, loadLucideIconBody } from '@n8n/design-system/icons/lucide';
+import { N8nPlugin } from '@n8n/design-system/plugin';
+import type { App } from 'vue';
 
 /**
- * Sets up each Vue island. Design system components, such as the N8nTabs
- * tooltip, render HTML with `v-n8n-html`, so register the directive globally.
+ * Sets up each Vue island. Design system components need the directives, such as `v-n8n-html`,
+ * and an icon loader, because the docs use the design system source and not its built `dist`.
  */
 export default function setupApp(app: App) {
-  app.directive("n8n-html", n8nHtml);
+	app.use(N8nPlugin, {});
+	app.provide(IconBodyLoaderKey, loadLucideIconBody);
 }

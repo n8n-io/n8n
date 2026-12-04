@@ -1,16 +1,15 @@
 ---
-import CodeBlock from "./CodeBlockWrapper.astro";
-import { getDemoSource } from "../../lib/demo-sources";
+import CodeBlock from './CodeBlockWrapper.astro';
+import { getDemoSource } from '../../lib/demo-sources';
 
 interface Props {
-  code?: string;
-  lang?: string;
-  showCode?:boolean
+	code?: string;
+	lang?: string;
+	showCode?: boolean;
 }
 
-const { code, lang = "vue", showCode = true } = Astro.props;
-const resolvedCode = code ? getDemoSource(code) : "";
-
+const { code, lang = 'vue', showCode = true } = Astro.props;
+const resolvedCode = code ? getDemoSource(code) : '';
 ---
 
 <div class="code-example">

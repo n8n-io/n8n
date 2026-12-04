@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nCodeBlock } from "@n8n/design-system";
+import { N8nCodeBlock } from '@n8n/design-system';
 
 const code = `const workflow = {
   name: "Example workflow",
@@ -8,12 +8,17 @@ const code = `const workflow = {
 </script>
 
 <template>
-  <N8nCodeBlock :code="code" language="typescript" aria-label="Example TypeScript code" :class="$style.block" />
+	<N8nCodeBlock
+		:code="code"
+		language="typescript"
+		aria-label="Example TypeScript code"
+		:class="$style.block"
+	/>
 </template>
 
 <style module lang="scss">
 .block {
-  width: 100%;
-  background-color: var(--background--surface);
+	width: 100%;
+	background-color: var(--background--surface);
 }
 </style>

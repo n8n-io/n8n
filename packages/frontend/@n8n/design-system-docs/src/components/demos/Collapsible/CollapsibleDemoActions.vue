@@ -28,7 +28,9 @@ function onMenuToggle(open: boolean) {
 				<N8nHeaderAction icon="trash-2" label="Delete options" danger />
 			</template>
 			<div>
-				<N8nText size="small" color="text-light">Move the pointer over the header to see the actions.</N8nText>
+				<N8nText size="small" color="text-light"
+					>Move the pointer over the header to see the actions.</N8nText
+				>
 			</div>
 		</N8nCollapsiblePanel>
 		<N8nCollapsiblePanel title="Headers" :show-actions-on-hover="false">

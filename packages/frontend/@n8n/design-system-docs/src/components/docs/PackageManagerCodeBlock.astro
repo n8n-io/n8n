@@ -1,9 +1,9 @@
 ---
-import CodeBlock from "./CodeBlockWrapper.astro";
-import PackageManagerTabs from "./PackageManagerTabs.vue";
+import CodeBlock from './CodeBlockWrapper.astro';
+import PackageManagerTabs from './PackageManagerTabs.vue';
 
 interface Props {
-  commands: Record<"pnpm" | "npm" | "yarn" | "bun", string>;
+	commands: Record<'pnpm' | 'npm' | 'yarn' | 'bun', string>;
 }
 
 const { commands } = Astro.props;
