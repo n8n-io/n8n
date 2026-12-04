@@ -87,10 +87,7 @@ export function usePolicyAccess(
 			);
 		}
 
-		if (
-			(result.status === 'saved' || result.status === 'changed') &&
-			result.accessError !== undefined
-		) {
+		if (result.status === 'changed' && result.accessError !== undefined) {
 			showAccessError(result.accessError);
 		}
 

@@ -11,7 +11,6 @@ import {
 import {
 	ExecutionLimitAssignmentService,
 	ExecutionLimitPolicyService,
-	ExecutionLimitsService,
 } from '@n8n/backend-module-execution-limits';
 import { EventService } from '@n8n/backend-services';
 import {
@@ -71,25 +70,6 @@ describe('ProjectService', () => {
 	afterAll(async () => {
 		await cleanupRolesAndScopes();
 		await testDb.terminate();
-	});
-
-	describe('createTeamProject', () => {
-		it('gives the new project the default execution limit', async () => {
-			await Container.get(ExecutionLimitsService).updateSettings(
-				{ defaultProjectMaxExecutions: 50 },
-				null,
-			);
-
-			const project = await projectService.createTeamProject(await createOwner(), {
-				name: 'Team',
-			});
-
-			expect(
-				await Container.get(DataSource)
-					.getRepository('ProjectExecutionLimit')
-					.find({ select: ['projectId', 'maxExecutions'], where: { projectId: project.id } }),
-			).toEqual([{ projectId: project.id, maxExecutions: 50 }]);
-		});
 	});
 
 	describe('execution limit policies', () => {

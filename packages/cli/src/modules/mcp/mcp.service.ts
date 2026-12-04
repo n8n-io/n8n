@@ -63,6 +63,7 @@ import {
 	INSTALL_COMMUNITY_NODE_TOOL,
 	MCP_INSTANCE_READ_ONLY_ERROR_MESSAGE,
 	MCP_CREATE_AGENT_TOOL_NAME,
+	MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_EMPTY_PREFERENCES_NOTE_FLAG,
 	MCP_GET_MIGRATION_REPORT_TOOL_NAME,
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
@@ -73,6 +74,7 @@ import {
 import { FOLDER_FEATURE_TOOLS, getAllowedToolNames } from './mcp-scopes';
 import {
 	areAgentToolsAvailable,
+	areCustomMcpServerToolsAvailable,
 	areMcpPreferencesAvailable,
 	canReadMigrationReport,
 	isCommunityNodeInstallAvailable,
@@ -475,7 +477,9 @@ export class McpService {
 	 * is neither listed nor callable.
 	 *
 	 * `featureFlags` is the caller's per-request resolution (see
-	 * `resolveFeatureFlags`); this method trusts it and never queries PostHog.
+	 * `resolveFeatureFlags`). This method trusts it for per-user flags and
+	 * reads the instance-level custom MCP servers PostHog flag directly through
+	 * `areCustomMcpServerToolsAvailable`.
 	 *
 	 * The rest of `auth` labels tool-call events: how the request authenticated
 	 * and, for OAuth, which registered client it authenticated as, so usage can
@@ -525,6 +529,10 @@ export class McpService {
 		const migrationReportInstructionsEnabled =
 			migrationReportReadable &&
 			(allowedToolNames?.has(MCP_GET_MIGRATION_REPORT_TOOL_NAME) ?? true);
+		const customMcpServersEnabled = await areCustomMcpServerToolsAvailable(this.moduleRegistry);
+		const customMcpServersInstructionsEnabled =
+			customMcpServersEnabled &&
+			(allowedToolNames?.has(MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME) ?? true);
 		const server = new McpServer(
 			{
 				name: 'n8n MCP Server',
@@ -544,6 +552,7 @@ export class McpService {
 					migrationReportTargetVersion: migrationReportInstructionsEnabled
 						? (MIGRATION_REPORT_TARGET_VERSION ?? undefined)
 						: undefined,
+					isCustomMcpServersEnabled: customMcpServersInstructionsEnabled,
 					credentialDescriptionsEnabled: featureFlags.credentialDescriptionsEnabled === true,
 				}),
 			},
@@ -949,6 +958,13 @@ export class McpService {
 				);
 				Container.get(McpSkillExtensionService).register(server, user);
 			}
+		}
+
+		if (customMcpServersEnabled) {
+			const { McpCustomServerToolsService } = await import(
+				'./tools/mcp-servers/custom-mcp-server-tools.service.js'
+			);
+			Container.get(McpCustomServerToolsService).registerTools(registerIfAllowed, user);
 		}
 
 		return server;

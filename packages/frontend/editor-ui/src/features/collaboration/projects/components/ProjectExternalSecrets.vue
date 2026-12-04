@@ -16,7 +16,6 @@ import {
 	N8nIcon,
 	N8nInput,
 	N8nEmptyState,
-	N8nHeading,
 	N8nText,
 } from '@n8n/design-system';
 import { N8nDataTableServer } from '@n8n/design-system/legacy';
@@ -305,9 +304,9 @@ defineExpose({
 			description="yes"
 		>
 			<template #description>
-				<N8nHeading tag="h3" size="small" class="mb-2xs">
+				<N8nText tag="h3" step="sm" class="mb-2xs">
 					{{ emptyStateConfig.heading }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText size="small" color="text-base" :class="$style.description">
 					{{ emptyStateConfig.description }}
 				</N8nText>

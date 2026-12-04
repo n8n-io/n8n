@@ -1,14 +1,7 @@
 <script lang="ts" setup>
 import { computed, toRef } from 'vue';
 import SecretsProviderImage from './SecretsProviderImage.ee.vue';
-import {
-	N8nActionToggle,
-	N8nBadge,
-	N8nCard,
-	N8nHeading,
-	N8nText,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nActionToggle, N8nBadge, N8nCard, N8nText, N8nTooltip } from '@n8n/design-system';
 import type { SecretProviderConnection, SecretProviderTypeResponse } from '@n8n/api-types';
 import { DateTime } from 'luxon';
 import { isDateObject } from '@/app/utils/typeGuards';
@@ -179,9 +172,9 @@ function onAction(action: string) {
 		</template>
 		<template #header>
 			<div :class="$style.headerContainer">
-				<N8nHeading tag="h2" bold data-test-id="secrets-provider-name">{{
+				<N8nText tag="h2" bold data-test-id="secrets-provider-name" step="md">{{
 					provider.name
-				}}</N8nHeading>
+				}}</N8nText>
 				<N8nBadge v-if="isDisabled" variant="outline" size="xsmall" data-test-id="disabled-badge">
 					{{ i18n.baseText('settings.secretsProviderConnections.state.disabled') }}
 				</N8nBadge>

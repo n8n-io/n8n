@@ -13,7 +13,7 @@ import FolderCardActions, { type FolderCardAction } from './FolderCardActions.vu
 import FolderCardSubtitle from './FolderCardSubtitle.vue';
 import ProjectCardBadge from '@/features/collaboration/projects/components/ProjectCardBadge.vue';
 
-import { N8nBadge, N8nBreadcrumbs, N8nCard, N8nHeading, N8nIcon } from '@n8n/design-system';
+import { N8nBadge, N8nBreadcrumbs, N8nCard, N8nText, N8nIcon } from '@n8n/design-system';
 
 type Props = {
 	data: FolderResource;
@@ -142,9 +142,9 @@ const onBreadcrumbItemClick = async (item: PathItem) => {
 				</template>
 				<template #header>
 					<div :class="$style['card-header']">
-						<N8nHeading tag="h2" bold size="small" data-test-id="folder-card-name">
+						<N8nText tag="h2" bold step="sm" data-test-id="folder-card-name">
 							{{ data.name }}
-						</N8nHeading>
+						</N8nText>
 						<N8nBadge v-if="readOnly" class="ml-3xs" variant="outline">
 							{{ i18n.baseText('workflows.item.readonly') }}
 						</N8nBadge>

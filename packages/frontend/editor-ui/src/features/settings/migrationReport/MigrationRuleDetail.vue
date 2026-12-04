@@ -34,7 +34,9 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { createEventBus } from '@n8n/utils/event-bus';
+import { useToast } from '@n8n/composables/useToast';
 import { useAsyncState, useDebounceFn } from '@vueuse/core';
+import { saveAs } from 'file-saver';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { I18nT } from 'vue-i18n';
@@ -475,6 +477,26 @@ const sortedWorkflows = computed(() =>
 	sortWorkflows(filteredWorkflows.value, sortBy.value, unassignedLabel.value),
 );
 
+const toast = useToast();
+const isExporting = ref(false);
+
+// The file has the rows the table shows after search and filters, in the same order, across all pages.
+async function exportRule() {
+	isExporting.value = true;
+	try {
+		const { blob, filename } = await breakingChangesApi.exportReportForRule(
+			rootStore.restApiContext,
+			props.migrationRuleId,
+			sortedWorkflows.value.map((workflow) => workflow.id),
+		);
+		saveAs(blob, filename);
+	} catch (error) {
+		toast.showError(error, i18n.baseText('settings.migrationReport.export.error.title'));
+	} finally {
+		isExporting.value = false;
+	}
+}
+
 const page = ref(0);
 const itemsPerPage = ref(25);
 
@@ -615,6 +637,16 @@ watch(
 				:projects="projectFilterOptions"
 				:current-user-id="currentUserId"
 				:counts="quickFilterCounts"
+			/>
+			<N8nButton
+				variant="outline"
+				size="small"
+				icon="download"
+				:label="i18n.baseText('settings.migrationReport.exportButton')"
+				:loading="isExporting"
+				:disabled="isLoading || isExporting || sortedWorkflows.length === 0"
+				data-test-id="migration-rule-export"
+				@click="exportRule"
 			/>
 		</div>
 

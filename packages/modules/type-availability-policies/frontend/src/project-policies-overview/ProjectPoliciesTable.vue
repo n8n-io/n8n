@@ -23,7 +23,7 @@ import { computed, ref, useTemplateRef, watch } from 'vue';
 import PolicyCountsCell from './PolicyCountsCell.vue';
 import TypeAccessCell from './TypeAccessCell.vue';
 import TypeAccessPicker from './TypeAccessPicker.vue';
-import type { PickedType, TypeAccessColumn } from './useTypeProjectAccess';
+import type { PickedType, TypeAccessColumn } from '../policy-access/useTypeProjectAccess';
 import ProjectPolicyIcon from '../components/ProjectPolicyIcon.vue';
 
 type SetByFilter = 'all' | 'project' | 'instance';

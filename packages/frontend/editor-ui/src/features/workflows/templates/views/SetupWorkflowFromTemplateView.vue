@@ -8,7 +8,7 @@ import TemplatesView from '@/features/workflows/templates/views/TemplatesView.vu
 import { VIEWS } from '@/app/constants';
 import { useI18n } from '@n8n/i18n';
 
-import { N8nButton, N8nHeading, N8nLink, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nText, N8nLink, N8nTooltip } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 // Store
 const setupTemplateStore = useSetupTemplateStore();
@@ -88,9 +88,9 @@ onMounted(async () => {
 <template>
 	<TemplatesView :go-back-enabled="true">
 		<template #header>
-			<N8nHeading v-if="isReady" tag="h1" size="2xlarge"
+			<N8nText v-if="isReady" tag="h1" step="2xl"
 				>{{ i18n.baseText('templateSetup.title', { interpolate: { name: title } }) }}
-			</N8nHeading>
+			</N8nText>
 			<N8nLoading v-else variant="h1" />
 		</template>
 

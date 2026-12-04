@@ -11,7 +11,7 @@ import WorkerMemoryMonitorAccordion from './WorkerMemoryMonitorAccordion.vue';
 import { sortByProperty } from '@n8n/utils/sort/sort-by-property';
 import { useI18n } from '@n8n/i18n';
 
-import { N8nCard, N8nHeading, N8nText } from '@n8n/design-system';
+import { N8nCard, N8nText } from '@n8n/design-system';
 let interval: NodeJS.Timeout;
 
 const orchestrationStore = useOrchestrationStore();
@@ -63,7 +63,8 @@ onBeforeUnmount(() => {
 <template>
 	<N8nCard v-if="worker" :class="$style.cardLink">
 		<template #header>
-			<N8nHeading
+			<N8nText
+				step="md"
 				tag="h2"
 				bold
 				:class="stale ? [$style.cardHeading, $style.stale] : [$style.cardHeading]"
@@ -82,7 +83,7 @@ onBeforeUnmount(() => {
 					)
 				}}GB
 				{{ stale ? ' (stale)' : '' }}
-			</N8nHeading>
+			</N8nText>
 		</template>
 		<div :class="$style.cardDescription">
 			<N8nText color="text-light" size="small" :class="$style.container">

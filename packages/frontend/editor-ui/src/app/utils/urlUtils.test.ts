@@ -15,6 +15,25 @@ describe('getSanitizedCurrentPath', () => {
 		).toBe('/signin?sessionExpired=true');
 	});
 
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	it('preserves only validated Assistant handoffs through sign-in', () => {
+		const id = '21000000-0000-4000-8000-000000000000';
+		const destination = `/assistant#onboardingBuild=${id}`;
+		const path = getSanitizedCurrentPath({ fullPath: destination });
+		expect(path).toBe(destination);
+		expect(getSsoRedirectPath(encodeURIComponent(path))).toBe(destination);
+		expect(getSanitizedCurrentPath({ fullPath: `/assistant#onboardingDraft=${id}` })).toBe(
+			'/assistant',
+		);
+		expect(getSanitizedCurrentPath({ fullPath: '/assistant#onboardingBuild=private-text' })).toBe(
+			'/assistant',
+		);
+		expect(getSanitizedCurrentPath({ fullPath: `/home/workflows#onboardingBuild=${id}` })).toBe(
+			'/home/workflows',
+		);
+	});
+	// EOF Experiment cleanup
+
 	it('returns just the path when there is no query string', () => {
 		expect(getSanitizedCurrentPath({ fullPath: '/workflow/1' })).toBe('/workflow/1');
 	});

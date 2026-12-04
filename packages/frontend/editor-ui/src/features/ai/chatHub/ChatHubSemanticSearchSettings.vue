@@ -10,7 +10,7 @@ import {
 	type ChatHubSemanticSearchSettings,
 	type ChatHubVectorStoreProvider,
 } from '@n8n/api-types';
-import { N8nHeading, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -215,9 +215,9 @@ watch(
 </script>
 <template>
 	<div :class="$style.section">
-		<N8nHeading size="medium" :bold="true" :class="$style.sectionTitle">
+		<N8nText step="md" :bold="true" :class="$style.sectionTitle">
 			{{ i18n.baseText('settings.chatHub.semanticSearch.title') }}
-		</N8nHeading>
+		</N8nText>
 		<div :class="$style.semanticSearchCard">
 			<div :class="$style.semanticSearchRow">
 				<div :class="$style.rowInfo">

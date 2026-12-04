@@ -17,9 +17,12 @@ import {
 	NodeConnectionTypes,
 	NodeOperationError,
 	Workflow,
+	WorkflowConfigurationError,
+	createRunExecutionData,
 } from 'n8n-workflow';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import type {
+	ExecutionError,
 	IExecuteFunctions,
 	INode,
 	INodeType,
@@ -641,6 +644,118 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
 			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
 			expect(reported).toBe(wrappedError);
+		});
+	});
+
+	describe('previously failed webhook node (rethrowLastNodeError)', () => {
+		async function runWithPreviousWebhookError(serializedError: ExecutionError): Promise<IRun> {
+			const webhookNodeType = mock<INodeType>({
+				description: {
+					name: 'webhook',
+					displayName: 'Webhook',
+					defaultVersion: 2,
+					properties: [],
+					inputs: [],
+					outputs: [{ type: NodeConnectionTypes.Main }],
+				},
+				webhook: vi.fn(),
+			});
+			mockNodeTypes.getByNameAndVersion.mockReturnValue(webhookNodeType);
+
+			const webhookNode = createNodeData({
+				name: 'Webhook',
+				type: 'n8n-nodes-base.webhook',
+			});
+			const workflow = new Workflow({
+				id: 'test-webhook-error',
+				nodes: [webhookNode],
+				connections: {},
+				active: true,
+				nodeTypes: mockNodeTypes,
+				settings: {},
+			});
+
+			const runExecutionData = createRunExecutionData({
+				executionData: {
+					nodeExecutionStack: [
+						{
+							node: webhookNode,
+							data: { main: [[{ json: {} }]] },
+							source: null,
+						},
+					],
+				},
+				resultData: {
+					runData: {},
+					lastNodeExecuted: webhookNode.name,
+					error: serializedError,
+				},
+			});
+
+			const waitPromise = createDeferredPromise<IRun>();
+			const additionalData = makeAdditionalData(waitPromise);
+			const workflowExecute = new WorkflowExecute(additionalData, 'webhook', runExecutionData);
+
+			vi.spyOn(
+				workflowExecute as unknown as { checkForWorkflowIssues: () => void },
+				'checkForWorkflowIssues',
+			).mockImplementation(() => {});
+
+			await workflowExecute.processRunExecutionData(workflow);
+			return await waitPromise.promise;
+		}
+
+		it('should not report a serialized WorkflowConfigurationError and should preserve its message and description', async () => {
+			const webhookNode = createNodeData({
+				name: 'Webhook',
+				type: 'n8n-nodes-base.webhook',
+			});
+			const configError = new WorkflowConfigurationError(
+				webhookNode,
+				new Error('Unused Respond to Webhook node found in the workflow'),
+				{
+					description:
+						'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
+				},
+			);
+			const serializedError = {
+				...configError,
+				message: configError.message,
+				stack: configError.stack,
+			} as unknown as ExecutionError;
+
+			const run = await runWithPreviousWebhookError(serializedError);
+
+			expect(mockErrorReporter.error).not.toHaveBeenCalled();
+			expect(run.status).toBe('error');
+			expect(run.data.resultData.error?.name).toBe('WorkflowConfigurationError');
+			expect(run.data.resultData.error?.message).toBe(
+				'Unused Respond to Webhook node found in the workflow',
+			);
+			expect(run.data.resultData.error?.description).toBe(
+				'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
+			);
+			expect(run.data.resultData.runData.Webhook[0].error?.message).toBe(
+				'Unused Respond to Webhook node found in the workflow',
+			);
+		});
+
+		it('should still report a serialized genuine 5xx webhook failure to ErrorReporter', async () => {
+			const serverError = new UnexpectedError('internal webhook failure');
+			const serializedError = {
+				...serverError,
+				message: serverError.message,
+				stack: serverError.stack,
+			} as unknown as ExecutionError;
+
+			const run = await runWithPreviousWebhookError(serializedError);
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBeInstanceOf(Error);
+			expect(reported.stack).toContain('workflow-execute-node-error-reporting.test.ts');
+			expect(run.status).toBe('error');
+			expect(run.data.resultData.error?.message).toBe('internal webhook failure');
 		});
 	});
 });

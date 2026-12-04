@@ -8,7 +8,7 @@ import { injectWorkflowExecutionStateStore } from '@/app/stores/workflowExecutio
 import WorkflowExecutionsInfoAccordion from './WorkflowExecutionsInfoAccordion.vue';
 import { useI18n } from '@n8n/i18n';
 
-import { N8nButton, N8nHeading, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nText } from '@n8n/design-system';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 const router = useRouter();
 const route = useRoute();
@@ -41,9 +41,9 @@ function onSetupFirstStep(): void {
 	<div :class="['workflow-executions-container', $style.container]">
 		<div v-if="executionCount === 0" :class="[$style.messageContainer, $style.noExecutionsMessage]">
 			<div v-if="!containsTrigger" data-test-id="workflow-execution-no-trigger-content">
-				<N8nHeading tag="h2" size="xlarge" color="text-dark" class="mb-2xs">
+				<N8nText tag="h2" step="xl" color="text-dark" class="mb-2xs">
 					{{ locale.baseText('executionsLandingPage.emptyState.noTrigger.heading') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText size="medium">
 					{{ locale.baseText('executionsLandingPage.emptyState.message') }}
 				</N8nText>
@@ -52,9 +52,9 @@ function onSetupFirstStep(): void {
 				</N8nButton>
 			</div>
 			<div v-else data-test-id="workflow-execution-no-content">
-				<N8nHeading tag="h2" size="xlarge" color="text-dark" class="mb-2xs">
+				<N8nText tag="h2" step="xl" color="text-dark" class="mb-2xs">
 					{{ locale.baseText('executionsLandingPage.emptyState.heading') }}
-				</N8nHeading>
+				</N8nText>
 				<WorkflowExecutionsInfoAccordion />
 			</div>
 		</div>

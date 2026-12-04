@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
 	N8nActionDropdown,
 	N8nButton,
-	N8nHeading,
 	N8nIcon,
 	N8nIconButton,
 	N8nInput,
@@ -16,6 +15,7 @@ import { useToast } from '@n8n/composables/useToast';
 import PageViewLayout from '@/app/components/layouts/PageViewLayout.vue';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { formatTimeAgo } from '@/app/utils/formatters/dateFormatter';
+import { useCanExecuteAnyAgent } from '@/features/agents/composables/useAgentPermissions';
 import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
 import RecentChatIcon from '@/features/agents/n8nChatPage/components/RecentChatIcon.vue';
 import { useAgentN8nChatThreadsStore } from '@/features/agents/n8nChatPage/n8nChatThreads.store';
@@ -39,8 +39,10 @@ const i18n = useI18n();
 const router = useRouter();
 const toast = useToast();
 // Icons follow the flag (variant C keeps the Assistant glyph); agent rows are left out by
-// `useMergedChatHistory`.
+// `useMergedChatHistory`. Execute still hides the icon when the user cannot talk to an agent.
 const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
+const canExecuteAnyAgent = useCanExecuteAnyAgent();
+const showChatIcons = computed(() => isAgentsN8nChatFlag.value && canExecuteAnyAgent.value);
 
 useDocumentTitle().set(i18n.baseText('instanceAi.sidebar.chatHistory'));
 
@@ -137,9 +139,9 @@ async function handleAgentThreadAction(
 					:aria-label="i18n.baseText('instanceAi.threads.backToAssistant')"
 					@click="router.push({ name: INSTANCE_AI_VIEW })"
 				/>
-				<N8nHeading :class="$style.heading" tag="h1" size="xlarge" bold>
+				<N8nText :class="$style.heading" tag="h1" step="xl" bold>
 					{{ i18n.baseText('instanceAi.sidebar.chatHistory') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nInput
 					v-model="search"
 					:class="$style.search"
@@ -183,7 +185,7 @@ async function handleAgentThreadAction(
 							:title="itemTitle(item)"
 							@dblclick.prevent="isAssistantChatItem(item) && startRename(item)"
 						>
-							<template v-if="isAgentsN8nChatFlag">
+							<template v-if="showChatIcons">
 								<RecentChatIcon :class="$style.icon" :item="item" :size="20" />
 							</template>
 							<N8nIcon v-else :class="$style.icon" icon="message-circle" size="medium" />

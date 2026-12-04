@@ -10,6 +10,8 @@ import type {
 	McpServerListItem,
 	McpServerResponse,
 	McpServerShare,
+	McpServerShareClickClient,
+	McpServerShareClickMethod,
 	McpServerSharePublic,
 	McpServerSkillCandidatesResponse,
 	McpServerSlugAvailability,
@@ -324,6 +326,20 @@ export async function getMcpServerPublicShare(
 		context,
 		'GET',
 		`/mcp-servers/share/${encodeURIComponent(slug)}/public`,
+	);
+}
+
+/** Records a client button click from a signed-out visitor on the share page. */
+export async function trackMcpServerPublicShareClick(
+	context: IRestApiContext,
+	slug: string,
+	body: { client: McpServerShareClickClient; method: McpServerShareClickMethod },
+): Promise<void> {
+	await makeRestApiRequest(
+		context,
+		'POST',
+		`/mcp-servers/share/${encodeURIComponent(slug)}/public/click`,
+		body,
 	);
 }
 

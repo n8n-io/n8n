@@ -6,7 +6,6 @@ import {
 	N8nActionDropdown,
 	N8nBadge,
 	N8nButton,
-	N8nHeading,
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
@@ -246,9 +245,9 @@ async function remove(environment: PromotionEnvironmentSummary) {
 					:class="$style.empty"
 					data-test-id="promotion-project-environments-empty"
 				>
-					<N8nHeading tag="h2" size="medium" bold>
+					<N8nText tag="h2" step="md" bold>
 						{{ i18n.baseText('settings.promotions.projectEnvironments.empty') }}
-					</N8nHeading>
+					</N8nText>
 					<N8nText color="text-light">
 						{{ i18n.baseText('settings.promotions.projectEnvironments.empty.description') }}
 					</N8nText>

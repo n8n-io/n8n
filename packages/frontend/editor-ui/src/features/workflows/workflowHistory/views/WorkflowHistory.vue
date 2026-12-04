@@ -35,14 +35,7 @@ import { getResourcePermissions } from '@n8n/permissions';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import type { IUser } from 'n8n-workflow';
 
-import {
-	N8nBadge,
-	N8nDialog,
-	N8nDialogBody,
-	N8nHeading,
-	N8nIcon,
-	N8nTabs,
-} from '@n8n/design-system';
+import { N8nBadge, N8nDialog, N8nDialogBody, N8nText, N8nIcon, N8nTabs } from '@n8n/design-system';
 import type { TabOptions } from '@n8n/design-system';
 import { createEventBus } from '@n8n/utils/event-bus';
 import type { WorkflowHistoryVersionUnpublishModalEventBusEvents } from '../components/WorkflowHistoryVersionUnpublishModal.vue';
@@ -659,9 +652,9 @@ watchEffect(async () => {
 <template>
 	<div :class="$style.view">
 		<div :class="$style.header">
-			<N8nHeading tag="h2" size="medium">
+			<N8nText tag="h2" step="md">
 				{{ publishedWorkflow?.name }}
-			</N8nHeading>
+			</N8nText>
 			<span v-if="publishedWorkflow?.isArchived">
 				<N8nBadge class="ml-s" variant="outline" data-test-id="workflow-archived-tag">
 					{{ i18n.baseText('workflows.item.archived') }}
