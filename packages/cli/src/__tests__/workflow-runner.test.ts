@@ -2833,7 +2833,9 @@ describe('streaming functionality', () => {
 		// sendChunk handler is still registered on lifecycle hooks
 		expect(mockHooks.addHandler).toHaveBeenCalledWith('sendChunk', expect.any(Function));
 
-		const sendChunk = mockHooks.addHandler.mock.calls.find(([name]) => name === 'sendChunk')?.[1];
+		const sendChunk = mockHooks.addHandler.mock.calls.find(([name]) => name === 'sendChunk')?.[1] as
+			| core.ExecutionLifecycleHooks['handlers']['sendChunk'][number]
+			| undefined;
 		const chunk = createErrorChunk('The run failed', 'node-1', 'Webhook');
 		await sendChunk?.call(mockHooks, chunk);
 		expect(mockResponse.write).toHaveBeenCalledWith(`${JSON.stringify(chunk)}\n`);
