@@ -985,7 +985,9 @@ export class TypeAvailabilityPolicyService {
 				documentAfter,
 				documentCreated,
 				policyId,
-				attachmentAfter,
+				policyAfter: toEffectivePolicy({ id: scopeId, kind, projectId, ...scopeAfter }, [
+					attachmentAfter,
+				]),
 			};
 		});
 
@@ -1042,15 +1044,7 @@ export class TypeAvailabilityPolicyService {
 			version: result.scopeAfter.version,
 			rules: [...result.documentAfter.rules],
 			warnings,
-			policy: {
-				scopeId: result.scopeId,
-				kind,
-				projectId,
-				defaultAction: result.scopeAfter.defaultAction,
-				version: result.scopeAfter.version,
-				rules: [...result.documentAfter.rules],
-				attachments: [result.attachmentAfter],
-			},
+			policy: result.policyAfter,
 		};
 	}
 

@@ -192,7 +192,7 @@ describe('usePolicyAccess', () => {
 	});
 
 	it('uses the access that a save returns and does not read it again', async () => {
-		const { load, setAccessMany } = setup();
+		const { store, load, setAccessMany } = setup();
 		await load();
 		mocks.setInstanceTypeAccess.mockResolvedValue(written(2));
 		mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
@@ -200,6 +200,7 @@ describe('usePolicyAccess', () => {
 		const result = await setAccessMany('node', ['a'], 'deny');
 
 		expect(result.status).toBe('saved');
+		expect(store.typeAccess.node?.version).toBe(2);
 		expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(1);
 		expect(mocks.showError).not.toHaveBeenCalled();
 	});

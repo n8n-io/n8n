@@ -443,6 +443,29 @@ describe('PATCH /projects/:projectId/<kind>/project/access returns the access of
 	});
 
 	test.each([
+		[NODE_KIND_ROUTE, NOTION],
+		[CREDENTIAL_KIND_ROUTE, 'notionApi'],
+	])(
+		'%s returns what a read returns after a save that updates the policy',
+		async (kindRoute, type) => {
+			await putInstancePolicy(kindRoute, [rule('delegate', 'delegate', type)]);
+			const first = await patchAccess(kindRoute, [{ type, access: 'allow' }], 0);
+			expect(first.statusCode).toBe(200);
+
+			const response = await patchAccess(
+				kindRoute,
+				[{ type, access: 'deny' }],
+				first.body.data.version,
+			);
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data.version).toBe(first.body.data.version + 1);
+			expect(response.body.data.access.projectVersion).toBe(response.body.data.version);
+			expect(response.body.data.access).toEqual((await readAccess(kindRoute)).body.data);
+		},
+	);
+
+	test.each([
 		[NODE_KIND_ROUTE, SLACK],
 		[CREDENTIAL_KIND_ROUTE, 'slackApi'],
 	])('%s returns the access of the read version when nothing changes', async (kindRoute, type) => {

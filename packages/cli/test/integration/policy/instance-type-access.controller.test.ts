@@ -606,6 +606,30 @@ describe('PATCH /instance/access returns the access of the version that it wrote
 		[NODE_ROUTE, SLACK],
 		[CREDENTIAL_ROUTE, 'slackApi'],
 	])(
+		'%s/instance/access returns what a read returns after a save that updates the policy',
+		async (route, type) => {
+			const first = await testServer
+				.authAgentFor(owner)
+				.patch(`${route}/instance/access`)
+				.send({ changes: [{ type, access: 'deny' }], version: 0 });
+			expect(first.statusCode).toBe(200);
+
+			const response = await testServer
+				.authAgentFor(owner)
+				.patch(`${route}/instance/access`)
+				.send({ changes: [{ type, access: 'allow' }], version: first.body.data.version });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data.version).toBe(first.body.data.version + 1);
+			expect(response.body.data.access.version).toBe(response.body.data.version);
+			expect(response.body.data.access).toEqual(await readAccess(route));
+		},
+	);
+
+	test.each([
+		[NODE_ROUTE, SLACK],
+		[CREDENTIAL_ROUTE, 'slackApi'],
+	])(
 		'%s/instance/access returns the access of the read version when nothing changes',
 		async (route, type) => {
 			const response = await testServer
