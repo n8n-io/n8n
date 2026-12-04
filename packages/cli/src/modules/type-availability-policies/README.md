@@ -492,8 +492,8 @@ server decision. `policy-access-changes.ts` places the rules:
 The project endpoint reads `allow` and `deny` as the composed verdict that the type must get, and
 uses the fewest project rules for it. `applyProjectAccessChanges` first removes the `name` rules
 for the type, as `inherit` does. Then it composes the remaining project rules with the instance
-policy (`evaluateComposedType`). It places a `name` rule, as described above, only when that
-verdict is not the requested one. Thus:
+policy (`evaluateComposedType`). It places a `name` rule, as described above, when that
+verdict is not the requested one or when the instance denies the type. Thus:
 
 - `allow` of a type that the instance allows removes the project rules that name it. When a
   project `package` or `extends` rule restricts the type, it places an `allow` rule before it.
