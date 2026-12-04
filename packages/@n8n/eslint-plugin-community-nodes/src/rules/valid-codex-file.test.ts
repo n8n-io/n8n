@@ -26,10 +26,10 @@ import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
 const VERSION = 1;
 ${before}
 
-export class Foo implements INodeType {
+export class Slack implements INodeType {
 	description: INodeTypeDescription = {
-		displayName: 'Foo',
-		name: 'foo',
+		displayName: 'Slack',
+		name: 'slack',
 		${versionProperties}
 		group: ['transform'],
 		inputs: [],
@@ -42,8 +42,8 @@ export class Foo implements INodeType {
 const codex = (nodeVersion?: string | number) =>
 	JSON.stringify(
 		nodeVersion === undefined
-			? { node: 'n8n-nodes-example.foo' }
-			: { node: 'n8n-nodes-example.foo', nodeVersion },
+			? { node: 'n8n-nodes-example.slack' }
+			: { node: 'n8n-nodes-example.slack', nodeVersion },
 	);
 
 /**
@@ -54,11 +54,14 @@ function nodePackage(versionProperties: string, codexContent: string, before = '
 	const packageDir = join(fixturesDir, `package-${++packageCount}`);
 	writeFile(
 		join(packageDir, 'package.json'),
-		JSON.stringify({ name: 'n8n-nodes-example', n8n: { nodes: ['dist/nodes/Foo/Foo.node.js'] } }),
+		JSON.stringify({
+			name: 'n8n-nodes-example',
+			n8n: { nodes: ['dist/nodes/Slack/Slack.node.js'] },
+		}),
 	);
-	writeFile(join(packageDir, 'nodes/Foo/Foo.node.ts'), nodeSource(versionProperties, before));
-	writeFile(join(packageDir, 'nodes/Foo/Foo.node.json'), codexContent);
-	return { filename: join(packageDir, 'nodes/Foo/Foo.node.json'), code: codexContent };
+	writeFile(join(packageDir, 'nodes/Slack/Slack.node.ts'), nodeSource(versionProperties, before));
+	writeFile(join(packageDir, 'nodes/Slack/Slack.node.json'), codexContent);
+	return { filename: join(packageDir, 'nodes/Slack/Slack.node.json'), code: codexContent };
 }
 
 const ruleTester = new RuleTester();
@@ -108,24 +111,24 @@ ruleTester.run('valid-codex-file: nodeVersion', ValidCodexFileRule, {
 				join(packageDir, 'package.json'),
 				JSON.stringify({
 					name: 'n8n-nodes-example',
-					n8n: { nodes: ['dist/nodes/Foo/Foo.node.js'] },
+					n8n: { nodes: ['dist/nodes/Slack/Slack.node.js'] },
 				}),
 			);
 			writeFile(
-				join(packageDir, 'dist/nodes/Foo/Foo.node.js'),
+				join(packageDir, 'dist/nodes/Slack/Slack.node.js'),
 				`"use strict";
-class Foo {
+class Slack {
     constructor() {
-        this.description = { displayName: 'Foo', name: 'foo', version: 1, properties: [] };
+        this.description = { displayName: 'Slack', name: 'slack', version: 1, properties: [] };
     }
 }
-exports.Foo = Foo;
+exports.Slack = Slack;
 `,
 			);
-			writeFile(join(packageDir, 'dist/nodes/Foo/Foo.node.json'), code);
+			writeFile(join(packageDir, 'dist/nodes/Slack/Slack.node.json'), code);
 			return {
 				name: 'a published package with a compiled node',
-				filename: join(packageDir, 'dist/nodes/Foo/Foo.node.json'),
+				filename: join(packageDir, 'dist/nodes/Slack/Slack.node.json'),
 				code,
 			};
 		})(),
@@ -136,11 +139,11 @@ exports.Foo = Foo;
 				join(packageDir, 'package.json'),
 				JSON.stringify({ name: 'n8n-nodes-example', n8n: { nodes: [] } }),
 			);
-			writeFile(join(packageDir, 'nodes/Foo/Foo.node.ts'), nodeSource('version: 1,'));
-			writeFile(join(packageDir, 'nodes/Foo/Foo.node.json'), code);
+			writeFile(join(packageDir, 'nodes/Slack/Slack.node.ts'), nodeSource('version: 1,'));
+			writeFile(join(packageDir, 'nodes/Slack/Slack.node.json'), code);
 			return {
 				name: 'a codex of a node that is not in "n8n.nodes"',
-				filename: join(packageDir, 'nodes/Foo/Foo.node.json'),
+				filename: join(packageDir, 'nodes/Slack/Slack.node.json'),
 				code,
 			};
 		})(),
@@ -151,13 +154,13 @@ exports.Foo = Foo;
 				join(packageDir, 'package.json'),
 				JSON.stringify({
 					name: 'n8n-nodes-example',
-					n8n: { nodes: ['dist/nodes/Foo/Foo.node.js'] },
+					n8n: { nodes: ['dist/nodes/Slack/Slack.node.js'] },
 				}),
 			);
-			writeFile(join(packageDir, 'nodes/Foo/Foo.node.json'), code);
+			writeFile(join(packageDir, 'nodes/Slack/Slack.node.json'), code);
 			return {
 				name: 'a registered node whose file is missing',
-				filename: join(packageDir, 'nodes/Foo/Foo.node.json'),
+				filename: join(packageDir, 'nodes/Slack/Slack.node.json'),
 				code,
 			};
 		})(),
@@ -379,11 +382,11 @@ ruleTester.run('valid-codex-file: all findings of one file', ValidCodexFileRule,
 				name: 'a codex with a wrong node, a wrong nodeVersion and an unsupported field',
 				filename,
 				code,
-				output: '{"node":"n8n-nodes-example.foo","nodeVersion":"1.0","color":"red"}',
+				output: '{"node":"n8n-nodes-example.slack","nodeVersion":"1.0","color":"red"}',
 				errors: [
 					{
 						messageId: 'wrongNode',
-						data: { actual: 'n8n-nodes-example', expected: 'n8n-nodes-example.foo' },
+						data: { actual: 'n8n-nodes-example', expected: 'n8n-nodes-example.slack' },
 					},
 					{
 						messageId: 'wrongNodeVersion',

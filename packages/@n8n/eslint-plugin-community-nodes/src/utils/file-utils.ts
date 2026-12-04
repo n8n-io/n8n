@@ -30,7 +30,7 @@ export function isContainedWithin(parentPath: string, childPath: string): boolea
 	return childPath.startsWith(parentPath + path.sep);
 }
 
-/** n8n reads the codex of `nodes/Foo/Foo.node.js` from `nodes/Foo/Foo.node.json` */
+/** n8n reads the codex of `nodes/Slack/Slack.node.js` from `nodes/Slack/Slack.node.json` */
 export function codexPathOf(nodePath: string): string {
 	const baseName = path.basename(nodePath, path.extname(nodePath));
 	return path.join(path.dirname(nodePath), `${baseName}.json`);
