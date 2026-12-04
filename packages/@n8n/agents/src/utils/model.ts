@@ -1,3 +1,5 @@
+import { isRecord } from '@n8n/utils/is-record';
+
 import type { ModelConfig } from '../types/sdk/agent';
 
 export function modelConfigToId(modelConfig: ModelConfig): string | undefined {
@@ -44,4 +46,18 @@ export function getModelIdString(model: ModelConfig): string {
 		return `${provider}/${model.modelId}`;
 	}
 	return 'unknown';
+}
+
+/**
+ * Add HTTP headers to the requests of a model config object. A model id string
+ * or a built model instance has no headers to extend, so it stays unchanged.
+ */
+export function withModelConfigHeaders(
+	model: ModelConfig,
+	headers: Record<string, string>,
+): ModelConfig {
+	const value: unknown = model;
+	if (!isRecord(value) || typeof value.id !== 'string') return model;
+	const existing = isRecord(value.headers) ? value.headers : {};
+	return { ...value, id: value.id, headers: { ...existing, ...headers } };
 }

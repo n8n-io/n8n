@@ -185,7 +185,7 @@ defineExpose({
 
 		<template #item-label="{ item, ui }">
 			<template v-if="item.data?.parts">
-				<div :class="[$style.flattenedLabel, ui.class]">
+				<div :class="[$style.flattenedLabel, ui.class, item.data.subtitle && $style.withSubtitle]">
 					<template v-for="(part, index) in item.data.parts" :key="index">
 						<N8nText v-if="index > 0" color="text-light" :class="$style.separator">
 							<N8nIcon icon="chevron-right" size="small" />
@@ -197,9 +197,20 @@ defineExpose({
 							{{ part }}
 						</N8nText>
 					</template>
+					<N8nText
+						v-if="item.data.subtitle"
+						size="small"
+						color="text-light"
+						:class="$style.subtitle"
+					>
+						{{ item.data.subtitle }}
+					</N8nText>
 				</div>
 			</template>
-			<div v-else :class="[$style.labelWithBadge, ui.class]">
+			<div
+				v-else
+				:class="[$style.labelWithBadge, ui.class, item.data?.subtitle && $style.withSubtitle]"
+			>
 				<span v-if="item.data?.loading" :class="$style.modelLoading" aria-hidden="true"></span>
 				<N8nText v-else size="medium" :color="item.disabled ? 'text-xlight' : 'text-dark'">
 					{{ item.label }}
@@ -227,6 +238,14 @@ defineExpose({
 					<N8nIcon icon="check" size="small" :class="$style.connectedIcon" />
 					<N8nText size="small" color="text-light">{{ item.data.connectedLabel }}</N8nText>
 				</span>
+				<N8nText
+					v-if="item.data?.subtitle"
+					size="small"
+					color="text-light"
+					:class="$style.subtitle"
+				>
+					{{ item.data.subtitle }}
+				</N8nText>
 			</div>
 		</template>
 
@@ -405,6 +424,18 @@ defineExpose({
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+/* An item with a subtitle wraps it onto a full-width line under its label row. */
+.withSubtitle {
+	flex-wrap: wrap;
+	row-gap: var(--spacing--5xs);
+}
+
+.withSubtitle > .subtitle {
+	flex-basis: 100%;
+	white-space: normal;
+	line-height: var(--line-height--lg);
 }
 
 .badge {

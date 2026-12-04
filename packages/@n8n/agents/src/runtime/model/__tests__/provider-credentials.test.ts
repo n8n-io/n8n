@@ -5,6 +5,31 @@ import {
 	isAzureEntraCredential,
 } from '../provider-credentials';
 
+describe('n8n Router credential schema', () => {
+	const schema = PROVIDER_CREDENTIAL_SCHEMAS['n8n-router'];
+	const resolveTarget = async () => await Promise.resolve('openai/gpt-6-luna');
+	const valid = { apiKey: 'jwt', baseURL: 'https://gw.example/v1', resolveTarget };
+
+	it('accepts a token, a base URL and a target resolver', () => {
+		expect(schema.safeParse(valid).success).toBe(true);
+	});
+
+	it('keeps the credential types the host can call', () => {
+		const parsed = schema.parse({ ...valid, credentialTypes: ['openAiApi', 'anthropicApi'] });
+		expect(parsed.credentialTypes).toEqual(['openAiApi', 'anthropicApi']);
+		expect(parsed.resolveTarget).toBe(resolveTarget);
+	});
+
+	it.each([
+		['the base URL', { apiKey: 'jwt', resolveTarget }],
+		['the token', { baseURL: 'https://gw.example/v1', resolveTarget }],
+		['an empty base URL', { apiKey: 'jwt', baseURL: '', resolveTarget }],
+		['a target resolver', { apiKey: 'jwt', baseURL: 'https://gw.example/v1' }],
+	])('rejects a credential without %s', (_name, creds) => {
+		expect(schema.safeParse(creds).success).toBe(false);
+	});
+});
+
 describe('azure-openai auth predicates', () => {
 	describe('hasAzureApiKey', () => {
 		it('treats a non-empty string as present', () => {

@@ -16,6 +16,7 @@ export const AGENT_MODEL_PROVIDERS = [
 	'moonshotai',
 	'alibaba',
 	'minimax',
+	'n8n-router',
 ] as const;
 
 /** Canonical `provider/model-name` validation shared by API schemas and editor parsing. */
@@ -54,6 +55,9 @@ export const AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES = {
 	moonshotai: ['moonshotApi'],
 	alibaba: ['alibabaCloudApi'],
 	minimax: ['minimaxApi'],
+	// n8n Router: zero-config model that picks the model for each request.
+	// Served only through Gateway credits (no user credential).
+	'n8n-router': ['n8nRouterApi'],
 } as const satisfies Record<AgentModelProvider, readonly [string, ...string[]]>;
 
 /** Credential types for a provider prefix, or `[]` when it is not a model provider. */
@@ -68,6 +72,8 @@ export interface AgentCatalogModel {
 	releaseDate?: string;
 	reasoning?: boolean;
 	toolCall: boolean;
+	/** Input and output types of the model, when the catalog reports them. */
+	modalities?: { input?: string[]; output?: string[] };
 	cost?: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
 	limits?: { context?: number; output?: number };
 	/** Pickers list models with a priority first, highest first. Reported by the models API. */

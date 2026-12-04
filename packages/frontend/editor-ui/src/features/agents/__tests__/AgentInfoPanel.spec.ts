@@ -47,6 +47,30 @@ function makeCatalog(): ProviderCatalog {
 const modelCatalog = ref<ProviderCatalog>(makeCatalog());
 
 // Mutable holder so tests can vary the composable's (localStorage-backed) selection state.
+const { managedOpenAiModels } = vi.hoisted(() => ({
+	managedOpenAiModels: {
+		models: ['gpt-6-luna', 'gpt-image-2', 'whisper-1'].map((model) => ({
+			provider: 'openai',
+			model,
+			name: model,
+			description: null,
+			createdAt: null,
+			metadata: { functionCalling: true, available: true },
+		})),
+	},
+}));
+
+// The credential types that Gateway credits serve on the instance.
+const { servedCredentialTypes } = vi.hoisted(() => ({
+	servedCredentialTypes: { value: ['openAiApi'] },
+}));
+
+vi.mock('@/app/stores/aiGateway.store', () => ({
+	useAiGatewayStore: () => ({
+		canServeCredentialType: (type: string) => servedCredentialTypes.value.includes(type),
+	}),
+}));
+
 const { credsHolder } = vi.hoisted(() => ({
 	credsHolder: { value: { anthropic: 'credential-1' } as Record<string, string | null> },
 }));
@@ -125,7 +149,23 @@ vi.mock('../composables/useModelCatalog', () => ({
 	useModelCatalog: () => ({
 		catalog: modelCatalog,
 		ensureLoaded: ensureLoadedMock,
-		getModelsForPicker: () => ({
+		getModelsForPicker: (credentials: Record<string, string | null> | null) => ({
+			// The managed (Gateway credits) list, for the n8n Router custom preset editor.
+			...(credentials?.openai === '__AI_GATEWAY_MANAGED__' && { openai: managedOpenAiModels }),
+			...(credentials?.deepseek === '__AI_GATEWAY_MANAGED__' && {
+				deepseek: {
+					models: [
+						{
+							provider: 'deepseek',
+							model: 'deepseek-v4-pro',
+							name: 'DeepSeek V4 Pro',
+							description: null,
+							createdAt: null,
+							metadata: { functionCalling: true, available: true },
+						},
+					],
+				},
+			}),
 			anthropic: {
 				models: [
 					{
@@ -156,8 +196,23 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 	default: {
 		name: 'AgentModelSelector',
 		template: '<div data-testid="agent-model-selector" />',
-		props: ['selectedModel', 'credentials', 'warnMissingCredentials', 'modelsByProvider'],
-		emits: ['change', 'select-credential', 'configure-credential'],
+		props: [
+			'selectedModel',
+			'credentials',
+			'warnMissingCredentials',
+			'modelsByProvider',
+			'allowCustomRouterPreset',
+		],
+		emits: ['change', 'select-credential', 'configure-credential', 'edit-router-preset'],
+	},
+}));
+
+vi.mock('../components/AgentN8nRouterPresetModal.vue', () => ({
+	default: {
+		name: 'AgentN8nRouterPresetModal',
+		template: '<div />',
+		props: ['open', 'preset', 'modelsByProvider', 'disabled'],
+		emits: ['update:open', 'save'],
 	},
 }));
 
@@ -207,6 +262,7 @@ describe('AgentInfoPanel', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		modelCatalog.value = makeCatalog();
+		servedCredentialTypes.value = ['openAiApi'];
 		credsHolder.value = { anthropic: 'credential-1' };
 		defaultModelHolder.value = null;
 	});
@@ -281,6 +337,116 @@ describe('AgentInfoPanel', () => {
 		wrapper.getComponent({ name: 'N8nMarkdownEditor' }).vm.$emit('update:modelValue', 'Crisp.');
 
 		expect(wrapper.emitted('draft:config')).toHaveLength(1);
+	});
+
+	it('saves a custom n8n Router preset with the managed credential and keeps other settings', async () => {
+		credsHolder.value = { anthropic: 'credential-1', 'n8n-router': AI_GATEWAY_MANAGED_TAG };
+		const preset = {
+			label: 'Support routing',
+			tiers: {
+				simple: { provider: 'openai', model: 'gpt-6-luna' },
+				moderate: { provider: 'openai', model: 'gpt-6.1-terra' },
+				complex: { provider: 'openai', model: 'gpt-6.2-sol' },
+			},
+		};
+		const wrapper = mount(AgentInfoPanel, {
+			props: {
+				config: {
+					name: 'Support agent',
+					model: 'anthropic/claude-sonnet-5-5',
+					credential: 'credential-1',
+					instructions: 'Help users.',
+					config: { toolCallConcurrency: 2 },
+				},
+				projectId: 'project-1',
+				showInstructions: false,
+				embedded: true,
+				allowCustomRouterPreset: true,
+			},
+		});
+
+		wrapper.findComponent({ name: 'AgentModelSelector' }).vm.$emit('edit-router-preset');
+		await wrapper.vm.$nextTick();
+		const modal = wrapper.findComponent({ name: 'AgentN8nRouterPresetModal' });
+		expect(modal.props('open')).toBe(true);
+
+		modal.vm.$emit('save', preset);
+		await wrapper.vm.$nextTick();
+
+		const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Partial<AgentJsonConfig>;
+		expect(last).toMatchObject({ model: 'n8n-router/custom', credential: AI_GATEWAY_MANAGED_TAG });
+		expect(last.config).toMatchObject({ toolCallConcurrency: 2, n8nRouter: preset });
+	});
+
+	it('offers only the chat models of gateway-served providers in the custom preset editor', async () => {
+		// Anthropic has models in the picker, but Gateway credits do not serve it here.
+		servedCredentialTypes.value = ['openAiApi', 'deepSeekApi'];
+		modelCatalog.value = {
+			...makeCatalog(),
+			openai: {
+				id: 'openai',
+				name: 'OpenAI',
+				models: {
+					'gpt-6-luna': { id: 'gpt-6-luna', name: 'gpt-6-luna', toolCall: true },
+					// Calls tools, but writes images: not a chat model.
+					'gpt-image-2': {
+						id: 'gpt-image-2',
+						name: 'gpt-image-2',
+						toolCall: true,
+						modalities: { input: ['text', 'image'], output: ['text', 'image'] },
+					},
+					'whisper-1': { id: 'whisper-1', name: 'whisper-1', toolCall: false },
+				},
+			},
+			deepseek: {
+				id: 'deepseek',
+				name: 'DeepSeek',
+				models: {
+					'deepseek-v4-pro': {
+						id: 'deepseek-v4-pro',
+						name: 'DeepSeek V4 Pro',
+						toolCall: true,
+						modalities: { input: ['text'], output: ['text'] },
+					},
+				},
+			},
+		};
+		const wrapper = mount(AgentInfoPanel, {
+			props: {
+				config: {
+					name: 'Support agent',
+					model: 'anthropic/claude-sonnet-5-5',
+					credential: 'credential-1',
+					instructions: 'Help users.',
+				},
+				projectId: 'project-1',
+				showInstructions: false,
+				embedded: true,
+				allowCustomRouterPreset: true,
+			},
+		});
+
+		wrapper.findComponent({ name: 'AgentModelSelector' }).vm.$emit('edit-router-preset');
+		await wrapper.vm.$nextTick();
+
+		const models = wrapper
+			.findComponent({ name: 'AgentN8nRouterPresetModal' })
+			.props('modelsByProvider') as Record<string, { models: Array<{ model: string }> }>;
+		expect(Object.keys(models)).toEqual(['openai', 'deepseek']);
+		expect(models.openai.models.map((m) => m.model)).toEqual(['gpt-6-luna']);
+		expect(models.deepseek.models.map((m) => m.model)).toEqual(['deepseek-v4-pro']);
+	});
+
+	it('does not offer the custom preset unless the host allows it (inline agents have no config)', () => {
+		const wrapper = mountModelPanel({
+			name: 'Support agent',
+			model: 'anthropic/claude-sonnet-5-5',
+			credential: 'credential-1',
+			instructions: 'Help users.',
+		});
+
+		expect(selectorProps(wrapper).allowCustomRouterPreset).toBe(false);
+		expect(wrapper.findComponent({ name: 'AgentN8nRouterPresetModal' }).exists()).toBe(false);
 	});
 
 	it('removes reasoning immediately when selecting a model that does not support it', async () => {

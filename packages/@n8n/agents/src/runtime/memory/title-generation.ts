@@ -15,6 +15,7 @@ import { createFilteredLogger } from '../logger';
 import { incrementTokenCountFromUsage } from '../loop/execution-counter';
 import { computeSideCallCost } from '../loop/side-call-cost';
 import { loadAi } from '../model/lazy-ai';
+import { asN8nRouterSideCall } from '../model/n8n-router-side-call';
 import { createModel, type FetchFn } from '../model/model-factory';
 import { toTokenUsage } from '../streaming/stream';
 import { buildFunctionIdHeaders } from '../telemetry/function-id';
@@ -273,7 +274,8 @@ export async function generateThreadTitle(opts: {
 		const userText = opts.titleText ?? firstUserText(opts.turnDelta);
 		if (!userText) return;
 
-		const titleModelId = opts.titleConfig.model ?? opts.agentModel;
+		// A title on the n8n Router runs on the preset's simple model, whatever the ask.
+		const titleModelId = opts.titleConfig.model ?? asN8nRouterSideCall(opts.agentModel);
 		const titleModel = createModel(titleModelId, opts.modelFetch, opts.telemetry);
 		const generated = await generateTitleAndEmojiFromMessage(titleModel, userText, {
 			instructions: opts.titleConfig.instructions,

@@ -34,6 +34,9 @@ function customCredentialHeaders(c: ResolvedCredential): Record<string, string> 
 const PROVIDER_CREDENTIAL_MAPPERS: Record<string, CredMapper> = {
 	// OpenAiApi.credentials.ts        → apiKey, url (base URL), header/headerName/headerValue
 	openai: (c) => ({ apiKey: c.apiKey, baseURL: c.url, headers: customCredentialHeaders(c) }),
+	// n8nRouterApi (minted by Gateway credits) → apiKey (JWT), url (gateway base of
+	// the router, where it chooses the model).
+	'n8n-router': (c) => ({ apiKey: c.apiKey, baseURL: c.url }),
 	// AnthropicApi.credentials.ts     → apiKey, url (base URL), header/headerName/headerValue
 	anthropic: (c) => ({ apiKey: c.apiKey, baseURL: c.url, headers: customCredentialHeaders(c) }),
 	// GooglePalmApi.credentials.ts    → apiKey, host (base URL)

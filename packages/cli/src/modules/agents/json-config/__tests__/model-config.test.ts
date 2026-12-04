@@ -232,6 +232,64 @@ describe('resolveCredentialAwareModelConfig', () => {
 		});
 	});
 
+	it('resolves an n8n Router preset on the managed tag to the router credential', async () => {
+		const credentialProvider = mock<CredentialProvider & AiGatewayModelCredentialResolver>();
+		credentialProvider.resolveAiGatewayModelCredential.mockResolvedValue({
+			apiKey: 'gateway-jwt',
+			url: 'https://gw.example/v1/gateway/n8n-router/v1',
+		} as ResolvedCredential);
+
+		const result = await resolveCredentialAwareModelConfig(
+			'n8n-router/openai',
+			AI_GATEWAY_MANAGED_TAG,
+			credentialProvider,
+		);
+
+		expect(credentialProvider.resolveAiGatewayModelCredential).toHaveBeenCalledWith('n8n-router');
+		expect(result).toEqual({
+			id: 'n8n-router/openai',
+			apiKey: 'gateway-jwt',
+			baseURL: 'https://gw.example/v1/gateway/n8n-router/v1',
+			// The providers the router may choose among, as the gateway names them.
+			credentialTypes: expect.arrayContaining(['openAiApi', 'anthropicApi', 'moonshotApi']),
+			resolveTarget: expect.any(Function),
+		});
+	});
+
+	it('resolves the model that the n8n Router chooses on Gateway credits', async () => {
+		const credentialProvider = mock<CredentialProvider & AiGatewayModelCredentialResolver>();
+		credentialProvider.resolveAiGatewayModelCredential.mockImplementation(
+			async (provider) =>
+				({
+					apiKey: 'gateway-jwt',
+					url: `https://gw.example/v1/gateway/${provider}/v1`,
+				}) as ResolvedCredential,
+		);
+		const router = (await resolveCredentialAwareModelConfig(
+			'n8n-router/openai',
+			AI_GATEWAY_MANAGED_TAG,
+			credentialProvider,
+		)) as {
+			resolveTarget: (choice: { credentialType: string; model: string }) => Promise<unknown>;
+		};
+
+		// n8n's provider id, not the gateway's name for it.
+		expect(await router.resolveTarget({ credentialType: 'moonshotApi', model: 'kimi-k3' })).toEqual(
+			{
+				id: 'moonshotai/kimi-k3',
+				apiKey: 'gateway-jwt',
+				baseURL: 'https://gw.example/v1/gateway/moonshotai/v1',
+			},
+		);
+		// An OpenAI target keeps the route that the gateway serves.
+		expect(
+			await router.resolveTarget({ credentialType: 'openAiApi', model: 'gpt-6-luna' }),
+		).toMatchObject({ id: 'openai/gpt-6-luna', apiStyle: 'responses' });
+		await expect(
+			router.resolveTarget({ credentialType: 'openRouterApi', model: 'x' }),
+		).rejects.toThrow('cannot call');
+	});
+
 	it('throws for the managed tag when the provider cannot mint gateway credentials', async () => {
 		// Resolving the tag as an ordinary credential id would surface as a confusing
 		// "credential not found" instead of naming the real problem.

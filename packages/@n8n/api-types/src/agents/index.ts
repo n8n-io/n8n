@@ -27,6 +27,7 @@ export * from './dto';
 export * from './attention-flags';
 export * from './model-id';
 export * from './model-providers';
+export * from './n8n-router.schema';
 export * from './provider-capabilities';
 export * from './reasoning';
 export * from './rich-card.schema';

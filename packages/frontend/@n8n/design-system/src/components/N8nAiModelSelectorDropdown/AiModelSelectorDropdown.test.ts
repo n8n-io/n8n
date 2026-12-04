@@ -97,6 +97,30 @@ describe('N8nAiModelSelectorDropdown', () => {
 		expect(getByText('Claude Sonnet 4')).toBeVisible();
 	});
 
+	it.each([
+		['a regular item', {}],
+		['a search result', { parts: ['n8n Router', 'Balanced'] }],
+	])('shows the subtitle under the label of %s', async (_name, extraData) => {
+		const { getByTestId, getByText } = render(N8nAiModelSelectorDropdown, {
+			props: {
+				...defaultProps,
+				items: [
+					{
+						id: 'n8n-router::model::balanced',
+						label: 'Balanced',
+						data: { subtitle: 'Weigh cost against capability per prompt', ...extraData },
+					},
+				],
+			},
+		});
+
+		await userEvent.click(getByTestId('ai-model-selector'));
+
+		await waitFor(() =>
+			expect(getByText('Weigh cost against capability per prompt')).toBeVisible(),
+		);
+	});
+
 	it('shows the connected label for models that have a connectedLabel value', async () => {
 		const { getByTestId, getByText } = render(N8nAiModelSelectorDropdown, {
 			props: {

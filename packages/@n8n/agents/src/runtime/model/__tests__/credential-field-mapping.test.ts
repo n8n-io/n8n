@@ -20,6 +20,15 @@ describe('mapCredentialForProvider', () => {
 		expect(mapCredentialForProvider('vercel', { apiKey: 'key' })).toEqual({ apiKey: 'key' });
 	});
 
+	it('maps the n8n Router credential to apiKey and the gateway baseURL', () => {
+		const url = 'https://ai-assistant.n8n.io/v1/gateway/n8n-router/v1';
+		expect(mapCredentialForProvider('n8n-router', { apiKey: 'gateway-jwt', url })).toEqual({
+			apiKey: 'gateway-jwt',
+			baseURL: url,
+		});
+		expect(isSupportedAgentProvider('n8n-router')).toBe(true);
+	});
+
 	describe.each([
 		['moonshotai', 'https://api.moonshot.cn/v1'],
 		['minimax', 'https://api.minimaxi.com/v1'],

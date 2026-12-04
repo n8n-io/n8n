@@ -16,7 +16,14 @@ import { useToast } from '@n8n/composables/useToast';
 import { useAgentProjectId } from '../composables/useAgentProjectId';
 import { useUsersStore } from '@n8n/stores/users.store';
 import shared from '../styles/agent-panel.module.scss';
-import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
+import {
+	AI_GATEWAY_MANAGED_TAG,
+	getN8nRouterTargetCredentialType,
+	N8N_ROUTER_TARGET_PROVIDERS,
+	type N8nRouterCustomPreset,
+} from '@n8n/api-types';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import type { ModelInfo } from '../composables/useAgentApi';
 import { useAgentModelCredentials } from '../composables/useAgentModelCredentials';
 import { useModelCatalog } from '../composables/useModelCatalog';
 import {
@@ -26,6 +33,7 @@ import {
 	type AgentModelSelection,
 	isAgentModelProvider,
 	type AgentModelsByProvider,
+	type AgentCredentialsByProvider,
 } from '../model-providers';
 import { resolveModelCapabilities } from '../provider-capabilities';
 import type { AgentJsonConfig } from '../types';
@@ -34,6 +42,7 @@ import { normalizeWebSearchForModelChange } from '../utils/nativeWebSearch';
 import { normalizePromptCachingForModelChange } from '../utils/promptCaching';
 import { normalizeReasoningForModelChange } from '../utils/reasoning';
 import AgentModelSelector from './AgentModelSelector.vue';
+import AgentN8nRouterPresetModal from './AgentN8nRouterPresetModal.vue';
 
 const props = withDefaults(
 	defineProps<{
@@ -49,10 +58,16 @@ const props = withDefaults(
 		 * autosaving hosts (builder) keep the debounce.
 		 */
 		immediateUpdates?: boolean;
+		/**
+		 * Offer the n8n Router custom preset. Only saved agents can hold its tiers
+		 * in `config`; inline agents have no `config` block.
+		 */
+		allowCustomRouterPreset?: boolean;
 	}>(),
 	{
 		disabled: false,
 		embedded: false,
+		allowCustomRouterPreset: false,
 		showModel: true,
 		showInstructions: true,
 		immediateUpdates: false,
@@ -69,6 +84,7 @@ const usersStore = useUsersStore();
 const { showError } = useToast();
 const { catalog, ensureLoaded, getModelsForPicker, getDefaultModelForPicker, isLoading } =
 	useModelCatalog();
+const aiGatewayStore = useAiGatewayStore();
 
 const projectId = useAgentProjectId(() => props.projectId);
 
@@ -136,7 +152,12 @@ const selectedAgent = computed<AgentModelOption | null>(() => {
 	};
 });
 
-function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' = 'user') {
+function onModelChange(
+	selection: AgentModelSelection,
+	source: 'user' | 'auto' = 'user',
+	/** Settings that come with this model, for example the tiers of a custom n8n Router preset. */
+	modelConfig?: Partial<NonNullable<AgentJsonConfig['config']>>,
+) {
 	const credentialId = effectiveCredentials.value?.[selection.provider];
 	if (!credentialId) {
 		showError(new Error(i18n.baseText('credentials.noResults')), i18n.baseText('error'));
@@ -169,6 +190,13 @@ function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' =
 			...webSearchChanges,
 			...promptCachingChanges,
 			...reasoningChanges,
+			// After the normalizations, so their config changes are kept.
+			...(modelConfig && {
+				config: {
+					...('config' in reasoningChanges ? reasoningChanges.config : normalizedConfig),
+					...modelConfig,
+				},
+			}),
 		},
 		// A pending agent must not be persisted just because a default model was
 		// auto-applied — let the host apply it to the draft without autosaving.
@@ -222,6 +250,45 @@ watch(
 	},
 	{ immediate: true },
 );
+
+const routerPresetModalOpen = ref(false);
+
+/**
+ * A chat model, as the catalog knows it: it calls tools and writes only text.
+ * Agents always send tools, so image, speech, and embedding models cannot serve
+ * them, and the router does not route to a model that writes images or audio.
+ */
+function isChatModel(model: ModelInfo | undefined): boolean {
+	if (model?.toolCall !== true) return false;
+	return (model.modalities?.output ?? ['text']).every((type) => type === 'text');
+}
+
+/**
+ * Models a custom n8n Router preset can use: the chat models of each router
+ * target that Gateway credits serve on this instance. Loaded only while the
+ * editor is open.
+ */
+const routerPresetModels = computed<AgentModelsByProvider>(() => {
+	if (!routerPresetModalOpen.value) return {};
+	const targets = N8N_ROUTER_TARGET_PROVIDERS.filter((provider) =>
+		aiGatewayStore.canServeCredentialType(getN8nRouterTargetCredentialType(provider)),
+	);
+	const managed: AgentCredentialsByProvider = {};
+	for (const provider of targets) managed[provider] = AI_GATEWAY_MANAGED_TAG;
+	const served = getModelsForPicker(managed);
+	const result: AgentModelsByProvider = {};
+	for (const provider of targets) {
+		const known = catalog.value[provider]?.models ?? {};
+		result[provider] = {
+			models: (served[provider]?.models ?? []).filter((m) => isChatModel(known[m.model])),
+		};
+	}
+	return result;
+});
+
+function onRouterPresetSave(preset: N8nRouterCustomPreset) {
+	onModelChange({ provider: 'n8n-router', model: 'custom' }, 'user', { n8nRouter: preset });
+}
 
 function onSelectCredential(provider: AgentModelProvider, credentialId: string | null) {
 	selectCredential(provider, credentialId);
@@ -295,9 +362,20 @@ defineExpose({ focusInstructions, focusModel });
 						:project-id="projectId"
 						:warn-missing-credentials="true"
 						:bound-credential-id="props.config?.credential ?? null"
+						:allow-custom-router-preset="props.allowCustomRouterPreset"
+						:custom-router-preset-label="props.config?.config?.n8nRouter?.label ?? null"
 						data-testid="agent-model-selector"
 						@change="onModelChange"
 						@select-credential="onSelectCredential"
+						@edit-router-preset="routerPresetModalOpen = true"
+					/>
+					<AgentN8nRouterPresetModal
+						v-if="props.allowCustomRouterPreset"
+						v-model:open="routerPresetModalOpen"
+						:preset="props.config?.config?.n8nRouter ?? null"
+						:models-by-provider="routerPresetModels"
+						:disabled="props.disabled"
+						@save="onRouterPresetSave"
 					/>
 					<N8nCallout
 						v-if="defaultModelHint && !props.disabled"
