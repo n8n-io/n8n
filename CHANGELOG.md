@@ -1,3 +1,23 @@
+## [3.5.3](https://github.com/n8n-io/n8n/compare/n8n@3.5.2...n8n@3.5.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ai-builder, core:** Use the default node version, not the latest, in AI builders ([#46057](https://github.com/n8n-io/n8n/issues/46057)) ([785e85a](https://github.com/n8n-io/n8n/commit/785e85a2d4b250bae36329c998168676d465cb64))
+* **ai-builder:** Stop credential and agent prompt checks from blocking existing credentials and unchanged nodes ([#46128](https://github.com/n8n-io/n8n/issues/46128)) ([27242e3](https://github.com/n8n-io/n8n/commit/27242e33796457db60b759cbd1f29c062a33abd0))
+* **ai-builder:** Stop deprecated catalog models from blocking workflow builds ([#46106](https://github.com/n8n-io/n8n/issues/46106)) ([d01b5a8](https://github.com/n8n-io/n8n/commit/d01b5a8bf9ab970ccb9411bbcf12c618b77a82ab))
+* **core:** Accept a single string for the SSO project role claim ([#46270](https://github.com/n8n-io/n8n/issues/46270)) ([317f282](https://github.com/n8n-io/n8n/commit/317f28279133730176e15bfe8546fb484a674231))
+* **core:** Catch throwing non-enumerable cause getters in Error transfer ([#46213](https://github.com/n8n-io/n8n/issues/46213)) ([32c505c](https://github.com/n8n-io/n8n/commit/32c505cfe183b44c15d0ed2e2e6980b439a6709c))
+* **core:** Clean up walk.open when encodeOnce throws ([#46221](https://github.com/n8n-io/n8n/issues/46221)) ([39e3cc3](https://github.com/n8n-io/n8n/commit/39e3cc3bd449c83b3fa7f3114ae83c7f878195e3))
+
+
+### Features
+
+* **core:** Enable agent approvals from the instance flag ([#46319](https://github.com/n8n-io/n8n/issues/46319)) ([f67ed13](https://github.com/n8n-io/n8n/commit/f67ed13fafe5ea05b7b33420efaf4dbed1cbbb20))
+* **core:** Gate tool guardrails behind the approvals module ([#46249](https://github.com/n8n-io/n8n/issues/46249)) ([f75a0a3](https://github.com/n8n-io/n8n/commit/f75a0a32bfac3a323abb23399f5e589e1248a9a9))
+* **editor:** Make QuickJS the default expression engine of the editor ([#46342](https://github.com/n8n-io/n8n/issues/46342)) ([a15658e](https://github.com/n8n-io/n8n/commit/a15658e8cbd62dc4201da6b68007cb3bcb76328d))
+
+
 ## [3.5.2](https://github.com/n8n-io/n8n/compare/n8n@3.5.1...n8n@3.5.2) (2026-12-03)
 
 
