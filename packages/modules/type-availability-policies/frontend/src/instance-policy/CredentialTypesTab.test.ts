@@ -1,4 +1,9 @@
-import type { CredentialTypeUsageResponse, InstanceTypeAccessResponse } from '@n8n/api-types';
+import type {
+	CredentialTypeUsageResponse,
+	InstanceTypeAccessResponse,
+	TypeProjectPoliciesResponse,
+} from '@n8n/api-types';
+import type { Scope } from '@n8n/permissions';
 import {
 	createComponentRenderer,
 	waitAllPromises as flushPromises,
@@ -8,6 +13,7 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
+import { getActivePinia } from 'pinia';
 import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -16,6 +22,7 @@ import CredentialTypesTab from './CredentialTypesTab.vue';
 import { useInstancePolicyStore } from './instance-policy.store';
 import type { InstancePolicy } from '../type-availability-policies.api';
 import { findPopupItem, MENU_ITEM, popupLabels } from '../__tests__/popups';
+import { FINANCE } from '../__tests__/projects';
 import { accessFilter, policyTableCells, rowCheckbox } from '../__tests__/table';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
@@ -25,6 +32,7 @@ const mocks = vi.hoisted(() => ({
 	fetchInstanceAccess: vi.fn(),
 	fetchCredentialTypeSummaries: vi.fn(),
 	fetchCredentialTypeUsage: vi.fn(),
+	fetchTypeProjectPolicies: vi.fn(),
 	showError: vi.fn(),
 	showMessage: vi.fn(),
 }));
@@ -61,17 +69,28 @@ const BITLY_DENIED = [
 
 const renderTab = createComponentRenderer(CredentialTypesTab);
 
-const setup = async (arrangeAccessReads?: () => void) => {
+const BOTH_SCOPES: Scope[] = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'];
+
+const setup = async (
+	arrangeAccessReads?: () => void,
+	scopes: Scope[] = ['credentialTypePolicy:manage'],
+) => {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
-	useRBACStore().setGlobalScopes(['credentialTypePolicy:manage']);
+	useRBACStore().setGlobalScopes(scopes);
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	arrangeAccessReads?.();
 	await useInstancePolicyStore().load(['credential']);
 	return renderTab({ pinia });
 };
 
-const { accessCell, usageCells } = policyTableCells('bitlyApi');
+const { accessCell, usageCells, projectsCell } = policyTableCells('bitlyApi');
+
+const projectLists = (
+	types: TypeProjectPoliciesResponse['types'] = {
+		bitlyApi: { restrictedBy: ['finance'], optedInBy: [] },
+	},
+): TypeProjectPoliciesResponse => ({ projects: { finance: FINANCE }, types });
 
 const restrictBitly = async (getByTestId: (id: string) => HTMLElement) => {
 	await userEvent.click(accessCell(getByTestId));
@@ -92,6 +111,77 @@ describe('CredentialTypesTab', () => {
 				['notionApi', { displayName: 'Notion API' }],
 			]),
 		);
+	});
+
+	describe('Projects column', () => {
+		beforeEach(() => {
+			mocks.fetchTypeProjectPolicies.mockResolvedValue(projectLists());
+		});
+
+		it('shows the projects that restrict each credential type to a user with both scopes', async () => {
+			const { findByText, getByTestId } = await setup(undefined, BOTH_SCOPES);
+
+			await findByText('Bitly API');
+			await waitFor(() =>
+				expect(projectsCell(getByTestId)).toHaveTextContent('Restricted in Finance Automation'),
+			);
+			expect(projectsCell(getByTestId, 'notionApi')).toHaveTextContent('—');
+			expect(mocks.fetchTypeProjectPolicies).toHaveBeenCalledWith(expect.anything(), 'credential');
+		});
+
+		it('has no Projects column and reads no project lists without both scopes', async () => {
+			const { findByText, queryByRole, queryByTestId } = await setup();
+
+			await findByText('Bitly API');
+			expect(queryByRole('columnheader', { name: 'Projects' })).not.toBeInTheDocument();
+			expect(queryByTestId('instance-policy-projects-bitlyApi')).not.toBeInTheDocument();
+			expect(mocks.fetchTypeProjectPolicies).not.toHaveBeenCalled();
+		});
+
+		it('reads the project lists again when the tab opens again', async () => {
+			const first = await setup(undefined, BOTH_SCOPES);
+			await waitFor(() =>
+				expect(projectsCell(first.getByTestId)).toHaveTextContent(
+					'Restricted in Finance Automation',
+				),
+			);
+			first.unmount();
+			// An admin deleted the only project policy that restricts Bitly API.
+			mocks.fetchTypeProjectPolicies.mockResolvedValue(projectLists({}));
+
+			const { getByTestId } = renderTab({ pinia: getActivePinia() });
+
+			await waitFor(() => expect(projectsCell(getByTestId)).toHaveTextContent('—'));
+			expect(mocks.fetchTypeProjectPolicies).toHaveBeenCalledTimes(2);
+		});
+
+		it('shows no value, and not the lists of the first read, when the read fails as the tab opens again', async () => {
+			const first = await setup(undefined, BOTH_SCOPES);
+			await waitFor(() =>
+				expect(projectsCell(first.getByTestId)).toHaveTextContent(
+					'Restricted in Finance Automation',
+				),
+			);
+			first.unmount();
+			mocks.fetchTypeProjectPolicies.mockRejectedValue(new Error('offline'));
+
+			const { getByTestId } = renderTab({ pinia: getActivePinia() });
+
+			await waitFor(() => expect(mocks.fetchTypeProjectPolicies).toHaveBeenCalledTimes(2));
+			await waitFor(() => expect(projectsCell(getByTestId)).toHaveTextContent('—'));
+			expect(projectsCell(getByTestId)).not.toHaveTextContent('Finance Automation');
+		});
+
+		it('asks for the projects of a credential type on a click of its cell', async () => {
+			const { getByTestId, emitted } = await setup(undefined, BOTH_SCOPES);
+			await waitFor(() =>
+				expect(projectsCell(getByTestId)).toHaveTextContent('Restricted in Finance Automation'),
+			);
+
+			await userEvent.click(projectsCell(getByTestId));
+
+			expect(emitted('openProjects')).toEqual([['bitlyApi', 'Bitly API']]);
+		});
 	});
 
 	it('lists every credential type with its display name and access', async () => {
@@ -135,7 +225,7 @@ describe('CredentialTypesTab', () => {
 		const { findByText, getByTestId } = await setup();
 		await findByText('Bitly API');
 
-		await waitFor(() => expect(usageCells(getByTestId)).toEqual(['1', '3', '2', '1']));
+		await waitFor(() => expect(usageCells(getByTestId)).toEqual(['3', '2', '1']));
 		expect(mocks.fetchCredentialTypeUsage).toHaveBeenCalledTimes(1);
 	});
 
@@ -143,7 +233,7 @@ describe('CredentialTypesTab', () => {
 		const { findByText, getByTestId } = await setup();
 		await findByText('Notion API');
 
-		await waitFor(() => expect(usageCells(getByTestId, 'notionApi')).toEqual(['0', '0', '0', '0']));
+		await waitFor(() => expect(usageCells(getByTestId, 'notionApi')).toEqual(['0', '0', '0']));
 	});
 
 	it('shows no usage value while the usage loads', async () => {
@@ -152,10 +242,10 @@ describe('CredentialTypesTab', () => {
 		const { findByText, getByTestId } = await setup();
 		await findByText('Notion API');
 
-		expect(usageCells(getByTestId, 'notionApi')).toEqual(['—', '—', '—', '—']);
+		expect(usageCells(getByTestId, 'notionApi')).toEqual(['—', '—', '—']);
 
 		usage.resolve({});
-		await waitFor(() => expect(usageCells(getByTestId, 'notionApi')).toEqual(['0', '0', '0', '0']));
+		await waitFor(() => expect(usageCells(getByTestId, 'notionApi')).toEqual(['0', '0', '0']));
 	});
 
 	it('shows the rows with no usage value when the usage does not load', async () => {
@@ -166,8 +256,8 @@ describe('CredentialTypesTab', () => {
 		await flushPromises();
 
 		expect(accessCell(getByTestId, 'notionApi')).toHaveTextContent('Restricted');
-		expect(usageCells(getByTestId)).toEqual(['—', '—', '—', '—']);
-		expect(usageCells(getByTestId, 'notionApi')).toEqual(['—', '—', '—', '—']);
+		expect(usageCells(getByTestId)).toEqual(['—', '—', '—']);
+		expect(usageCells(getByTestId, 'notionApi')).toEqual(['—', '—', '—']);
 		expect(mocks.showError).not.toHaveBeenCalled();
 	});
 
@@ -176,7 +266,7 @@ describe('CredentialTypesTab', () => {
 		const { findByText, getByTestId } = await setup();
 		await findByText('bitlyApi');
 
-		await waitFor(() => expect(usageCells(getByTestId)).toEqual(['1', '3', '2', '1']));
+		await waitFor(() => expect(usageCells(getByTestId)).toEqual(['3', '2', '1']));
 	});
 
 	it('sends the access of only the changed credential type', async () => {
@@ -297,7 +387,7 @@ describe('CredentialTypesTab', () => {
 		await findByText('Bitly API');
 
 		const cell = getByTestId('instance-policy-access-bitlyApi');
-		expect(cell).toHaveTextContent('Open to project opt-in');
+		expect(cell).toHaveTextContent('Projects decide');
 		expect(within(cell).queryByRole('button')).not.toBeInTheDocument();
 	});
 

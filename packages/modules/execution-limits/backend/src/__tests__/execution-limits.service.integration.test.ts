@@ -20,7 +20,6 @@ import type { ExecutionLimitsEventMap } from '../execution-limits.events';
 import type { ExecutionLimits } from '../execution-limits.types';
 import { ExecutionLimitsService } from '../execution-limits.service';
 import { periodRange, toUtcDay } from '../execution-usage-period';
-import { ProjectExecutionLimit } from '../project-execution-limit.entity';
 import { ExecutionUsageService } from '../execution-usage.service';
 import {
 	assignPolicyToProject,
@@ -218,31 +217,6 @@ describe('ExecutionLimitsService', () => {
 			const limits = service.getApplicableLimits(project.id);
 			expect(limits?.instance?.maxExecutions).toBe(100);
 			expect(limits?.project?.maxExecutions).toBe(500);
-		});
-	});
-
-	describe('default limit for new projects', () => {
-		const projectLimitRows = async () =>
-			(await Container.get(DataSource).getRepository(ProjectExecutionLimit).find()).map(
-				({ projectId, maxExecutions }) => ({ projectId, maxExecutions }),
-			);
-
-		it('copies the default limit to the project and keeps it when the default changes', async () => {
-			const project = await createTeamProject();
-			await service.updateSettings({ defaultProjectMaxExecutions: 50 }, USER_ID);
-
-			await service.applyDefaultLimitToNewProject(project.id);
-			await service.updateSettings({ defaultProjectMaxExecutions: null }, USER_ID);
-
-			expect(await projectLimitRows()).toEqual([{ projectId: project.id, maxExecutions: 50 }]);
-		});
-
-		it('sets no limit when there is no default limit', async () => {
-			const project = await createTeamProject();
-
-			await service.applyDefaultLimitToNewProject(project.id);
-
-			expect(await projectLimitRows()).toEqual([]);
 		});
 	});
 

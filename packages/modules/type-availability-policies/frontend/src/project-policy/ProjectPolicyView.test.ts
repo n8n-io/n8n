@@ -623,11 +623,11 @@ describe('ProjectPolicyView', () => {
 			for (const name of ['Uses', 'Workflows', 'Active workflows']) {
 				expect(getByRole('columnheader', { name })).toBeInTheDocument();
 			}
-			// After the Set by cell: a type with no entry has no usage.
-			await waitFor(() =>
-				expect(usageCells(getByTestId, SLACK)).toEqual(['Instance', '3', '2', '1']),
-			);
-			expect(usageCells(getByTestId, TELEGRAM)).toEqual(['Locked by instance', '0', '0', '0']);
+			// A type with no entry has no usage.
+			await waitFor(() => expect(usageCells(getByTestId, SLACK)).toEqual(['3', '2', '1']));
+			expect(usageCells(getByTestId, TELEGRAM)).toEqual(['0', '0', '0']);
+			expect(setByCell(getByTestId, SLACK)).toHaveTextContent('Instance');
+			expect(setByCell(getByTestId, TELEGRAM)).toHaveTextContent('Locked by instance');
 			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledWith(
 				expect.anything(),
 				'node',
@@ -641,7 +641,7 @@ describe('ProjectPolicyView', () => {
 			await findByText('Slack');
 
 			await waitFor(() => expect(mocks.fetchProjectTypeUsage).toHaveBeenCalled());
-			expect(usageCells(getByTestId, SLACK)).toEqual(['Instance', '—', '—', '—']);
+			expect(usageCells(getByTestId, SLACK)).toEqual(['—', '—', '—']);
 		});
 
 		it('restricts a type, and shows it as set by this project', async () => {

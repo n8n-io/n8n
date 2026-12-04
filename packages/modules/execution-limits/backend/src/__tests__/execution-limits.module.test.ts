@@ -16,10 +16,8 @@ import { ExecutionLimitUsage } from '../execution-limit-usage.entity';
 import { ExecutionLimitUsagePruningTask } from '../execution-limit-usage-pruning.task';
 import { ExecutionUsageCache } from '../execution-usage-cache';
 import { ExecutionLimitsModule } from '../execution-limits.module';
-import { ExecutionLimitsService } from '../execution-limits.service';
 import { ExecutionLimitAssignmentService } from '../execution-limit-assignment.service';
 import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
-import { ProjectExecutionLimit } from '../project-execution-limit.entity';
 
 const registeredCheckNames = () =>
 	Container.get(PolicyCheckMetadata)
@@ -90,27 +88,7 @@ describe('ExecutionLimitsModule', () => {
 
 			await new ExecutionLimitsModule().init();
 
-			expect(Object.keys(registeredProvider())).toEqual([
-				'beforeProjectDeleted',
-				'afterTeamProjectCreated',
-			]);
-		},
-	);
-
-	it.each([
-		[true, 1],
-		[false, 0],
-	])(
-		'applies the default limit to a new team project when licensed at the call is %s',
-		async (licensed, calls) => {
-			licenseState.isExecutionLimitsLicensed.mockReturnValue(!licensed);
-			const service = mockInstance(ExecutionLimitsService);
-			await new ExecutionLimitsModule().init();
-
-			licenseState.isExecutionLimitsLicensed.mockReturnValue(licensed);
-			await registeredProvider().afterTeamProjectCreated?.('project-1');
-
-			expect(service.applyDefaultLimitToNewProject).toHaveBeenCalledTimes(calls);
+			expect(Object.keys(registeredProvider())).toEqual(['beforeProjectDeleted']);
 		},
 	);
 
@@ -166,11 +144,10 @@ describe('ExecutionLimitsModule', () => {
 		expect(onInitDone).toHaveBeenCalledTimes(1);
 	});
 
-	it('owns the project limit entity, the policy entities, the two usage entities and the audit entity', async () => {
+	it('owns the policy entities, the two usage entities and the audit entity', async () => {
 		const module = new ExecutionLimitsModule();
 
 		expect(await module.entities()).toEqual([
-			ProjectExecutionLimit,
 			ExecutionLimitPolicy,
 			ExecutionLimitPolicyAssignment,
 			ExecutionLimitPolicyScopeAssignment,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { PolicyAction, TypeUsage } from '@n8n/api-types';
+import type { PolicyAction, PolicyProject, TypeUsage } from '@n8n/api-types';
 import {
 	N8nButton,
 	N8nCheckbox,
@@ -18,6 +18,7 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
 import { ACCESS_ICON, ACCESS_LABEL_KEY } from './accessDisplay';
+import ProjectPoliciesCell from './ProjectPoliciesCell.vue';
 import type { TypeAccessRow, TypeIcon } from './typeAccessTable.types';
 import PolicySelectionBar from '../components/PolicySelectionBar.vue';
 import { SET_BY_LABEL_KEY, type TypeAccessSetBy } from '../type-availability-policies.constants';
@@ -31,7 +32,12 @@ export type TypeAccessTableRow = TypeAccessRow & {
 	setBy?: TypeAccessSetBy;
 	/** A locked row that a project `allow` rule cannot open. */
 	blockedAllow?: boolean;
+	/** The team projects whose own policy restricts the type. Null when the lists are not known. */
+	restrictedBy?: PolicyProject[] | null;
 };
+
+/** The usage counts that the table shows. The Projects column shows project policies instead. */
+type UsageColumnKey = Exclude<keyof TypeUsage, 'projects'>;
 
 /** The filters by who sets the access. A row that the instance sets and allows has none. */
 type SetByFilter = Exclude<TypeAccessSetBy, 'instance'>;
@@ -52,15 +58,21 @@ const props = withDefaults(
 		/** Adds the Source section to the filter, for the rows that carry `community`. */
 		showSource?: boolean;
 		/** The usage columns to show, in table order. An empty list shows none. */
-		usageColumns?: Array<keyof TypeUsage>;
+		usageColumns?: UsageColumnKey[];
 		/** Shows the Set by column, and the filters by who sets the access. */
 		showSetBy?: boolean;
+		/** Shows the Projects column, from `restrictedBy` of each row. */
+		showProjectPolicies?: boolean;
+		/** Every team project, so a cell can say that all of them restrict the type. */
+		projectCount?: number;
 	}>(),
 	{
 		bulkBusy: false,
 		selectable: true,
-		usageColumns: () => ['projects', 'uses', 'workflows', 'activeWorkflows'],
+		usageColumns: () => ['uses', 'workflows', 'activeWorkflows'],
 		showSetBy: false,
+		showProjectPolicies: false,
+		projectCount: 0,
 	},
 );
 
@@ -69,6 +81,8 @@ const emit = defineEmits<{
 	/** The admin gives the selected types the same access. */
 	bulkChange: [types: Array<{ name: string; label: string }>, access: PolicyAction];
 	open: [name: string];
+	/** The admin asks which projects restrict the type. */
+	openProjects: [name: string, label: string];
 }>();
 
 /**
@@ -79,8 +93,7 @@ const selection = defineModel<string[]>('selection', { default: () => [] });
 
 const i18n = useI18n();
 
-const USAGE_COLUMNS: Array<{ key: keyof TypeUsage; title: BaseTextKey }> = [
-	{ key: 'projects', title: 'typeAvailabilityPolicies.instancePolicy.table.projects' },
+const USAGE_COLUMNS: Array<{ key: UsageColumnKey; title: BaseTextKey }> = [
 	{ key: 'uses', title: 'typeAvailabilityPolicies.instancePolicy.table.uses' },
 	{ key: 'workflows', title: 'typeAvailabilityPolicies.instancePolicy.table.workflows' },
 	{
@@ -118,6 +131,13 @@ const selectHeader: TableHeader<TypeAccessTableRow> = {
 	resize: false,
 };
 
+const projectsHeader = (): TableHeader<TypeAccessTableRow> => ({
+	title: i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.projects'),
+	key: 'restrictedBy',
+	width: 230,
+	disableSort: true,
+});
+
 // The name column is pinned, and the select column too when it shows.
 const pinnedColumns = computed(() => (props.selectable ? 2 : 1));
 
@@ -148,6 +168,7 @@ const headers = computed<Array<TableHeader<TypeAccessTableRow>>>(() => [
 				},
 			]
 		: []),
+	...(props.showProjectPolicies ? [projectsHeader()] : []),
 	...shownUsageColumns.value.map((column) => ({
 		title: i18n.baseText(column.title),
 		key: column.key,
@@ -160,7 +181,16 @@ const headers = computed<Array<TableHeader<TypeAccessTableRow>>>(() => [
 	})),
 ]);
 
-function isUsageKey(id: string | undefined): id is keyof TypeUsage {
+/**
+ * A type that is not allowed outright in the scope of the table shows muted, as in the design. On
+ * the instance page, that is a type that is restricted or that projects decide. On a project page,
+ * it is a type that is restricted in that project, by the project or by the instance.
+ */
+function isMuted(row: TypeAccessTableRow): boolean {
+	return row.access !== 'allow';
+}
+
+function isUsageKey(id: string | undefined): id is UsageColumnKey {
 	return USAGE_COLUMNS.some((column) => column.key === id);
 }
 
@@ -268,7 +298,7 @@ const filterItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 	const accessItems: Array<DropdownMenuItemProps<string>> = [];
 	for (const access of filterOptions.value) {
 		const count = countRows(access, sourceFilter.value);
-		// Open to project opt-in is rare, so it shows only when a row has it or it is the filter.
+		// Projects decide is rare, so it shows only when a row has it or it is the filter.
 		if (access === 'delegate' && count === 0 && accessFilter.value !== 'delegate') continue;
 		accessItems.push({
 			id: `access:${access}`,
@@ -645,11 +675,20 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 					:data-type-name="item.name"
 					@click.stop="emit('open', item.name)"
 				>
-					<N8nNodeIcon v-bind="item.icon" :size="20" :class="$style.nameIcon" />
+					<!-- Only the name and the icon show muted. The Access cell keeps its colour. -->
+					<N8nNodeIcon
+						v-bind="item.icon"
+						:size="20"
+						:class="[$style.nameIcon, { [$style.nameIconMuted]: isMuted(item) }]"
+					/>
 					<span :class="$style.nameLabel">
-						<N8nText color="text-dark" bold :class="$style.nameText">{{
-							item.displayName
-						}}</N8nText>
+						<N8nText
+							:color="isMuted(item) ? 'text-light' : 'text-dark'"
+							bold
+							:class="$style.nameText"
+							:data-test-id="`instance-policy-name-${item.name}`"
+							>{{ item.displayName }}</N8nText
+						>
 						<N8nText
 							v-if="item.community"
 							size="xsmall"
@@ -725,6 +764,16 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 				<N8nText v-if="item.setBy" color="text-base">
 					{{ i18n.baseText(SET_BY_LABEL_KEY[item.setBy]) }}
 				</N8nText>
+			</template>
+			<template #[`item.restrictedBy`]="{ item }">
+				<ProjectPoliciesCell
+					:type-name="item.name"
+					:type-label="item.displayName"
+					:access="item.access"
+					:restricted-by="item.restrictedBy"
+					:project-count="projectCount"
+					@open="emit('openProjects', item.name, item.displayName)"
+				/>
 			</template>
 		</N8nDataTableServer>
 		<div v-if="filteredRows.length > PAGE_SIZES[0]" :class="$style.footer">
@@ -866,6 +915,11 @@ async function onAccessChange(row: TypeAccessTableRow, access: PolicyAction) {
 
 .nameIcon {
 	flex-shrink: 0;
+}
+
+.nameIconMuted {
+	opacity: 0.6;
+	filter: grayscale(1);
 }
 
 .nameLabel {

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	setInstanceTypeAccess: vi.fn(),
 	fetchNodeTypeUsage: vi.fn(),
 	fetchCredentialTypeUsage: vi.fn(),
+	fetchTypeProjectPolicies: vi.fn(),
 }));
 
 vi.mock('../type-availability-policies.api', () => ({
@@ -20,6 +21,7 @@ vi.mock('../type-availability-policies.api', () => ({
 	setInstanceTypeAccess: mocks.setInstanceTypeAccess,
 	fetchNodeTypeUsage: mocks.fetchNodeTypeUsage,
 	fetchCredentialTypeUsage: mocks.fetchCredentialTypeUsage,
+	fetchTypeProjectPolicies: mocks.fetchTypeProjectPolicies,
 }));
 
 vi.mock('@n8n/stores/useRootStore', () => ({
@@ -788,6 +790,45 @@ describe('useInstancePolicyStore', () => {
 	});
 
 	// `useTypeUsage.test.ts` covers the counts of one kind.
+	describe('project lists', () => {
+		const AIRTABLE = 'n8n-nodes-base.airtable';
+		const FINANCE = { projectId: 'finance', name: 'Finance', icon: null };
+		const MARKETING = { projectId: 'marketing', name: 'Marketing', icon: null };
+		const projects = { finance: FINANCE, marketing: MARKETING };
+
+		it('reads the lists again when the instance lets projects decide a type, so an opt-in shows', async () => {
+			// The server lists an opt-in only while the instance lets projects decide the type.
+			mocks.fetchTypeProjectPolicies
+				.mockResolvedValueOnce({ projects, types: {} })
+				.mockResolvedValueOnce({
+					projects,
+					types: { [AIRTABLE]: { restrictedBy: [], optedInBy: ['marketing'] } },
+				});
+			mocks.setInstanceTypeAccess.mockResolvedValue(written(4));
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			await store.loadProjectPolicies('node');
+
+			await store.setAccess('node', [{ type: AIRTABLE, access: 'delegate' }]);
+
+			await vi.waitFor(() =>
+				expect(store.restrictedByOf('node', AIRTABLE, 'delegate')).toEqual([FINANCE]),
+			);
+			expect(mocks.fetchTypeProjectPolicies).toHaveBeenCalledTimes(2);
+			expect(mocks.fetchTypeProjectPolicies).toHaveBeenLastCalledWith(expect.anything(), 'node');
+		});
+
+		it('reads no lists after a save when the page did not read them', async () => {
+			mocks.setInstanceTypeAccess.mockResolvedValue(written(4));
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+
+			await store.setAccess('node', [{ type: AIRTABLE, access: 'delegate' }]);
+
+			expect(mocks.fetchTypeProjectPolicies).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('loadUsage', () => {
 		const SLACK = 'n8n-nodes-base.slack';
 		const SLACK_USAGE = { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 };

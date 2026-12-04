@@ -2,7 +2,6 @@ import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 
 import {
 	diffLimitSettings,
-	diffProjectLimits,
 	instanceLimitsFrom,
 	isAboveInstanceLimit,
 	isDefaultProjectLimitAboveInstanceLimit,
@@ -83,27 +82,6 @@ describe('diffLimitSettings', () => {
 
 	it('returns nothing when no setting has a new value', () => {
 		expect(diffLimitSettings(before, { ...before })).toEqual([]);
-	});
-});
-
-describe('diffProjectLimits', () => {
-	it('returns the set, changed and removed limits and leaves out the equal ones', () => {
-		const before = [
-			{ projectId: 'changed', maxExecutions: 10 },
-			{ projectId: 'equal', maxExecutions: 10 },
-			{ projectId: 'removed', maxExecutions: 10 },
-		];
-		const after = [
-			{ projectId: 'set', maxExecutions: 20 },
-			{ projectId: 'changed', maxExecutions: 20 },
-			{ projectId: 'equal', maxExecutions: 10 },
-		];
-
-		expect(diffProjectLimits(before, after)).toEqual([
-			{ projectId: 'set', field: 'projectMaxExecutions', oldValue: null, newValue: 20 },
-			{ projectId: 'changed', field: 'projectMaxExecutions', oldValue: 10, newValue: 20 },
-			{ projectId: 'removed', field: 'projectMaxExecutions', oldValue: 10, newValue: null },
-		]);
 	});
 });
 

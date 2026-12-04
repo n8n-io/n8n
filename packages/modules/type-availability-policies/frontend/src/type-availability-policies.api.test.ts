@@ -16,6 +16,7 @@ import {
 	fetchProjectTypeUsage,
 	fetchProjectPolicy,
 	fetchTypeProjectAccess,
+	fetchTypeProjectPolicies,
 	setInstanceTypeAccess,
 	setProjectTypeAccess,
 } from './type-availability-policies.api';
@@ -255,6 +256,24 @@ describe('instance access requests', () => {
 		await fetchNodeTypeUsage(context);
 
 		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', '/node-type-policies/usage');
+	});
+
+	it('reads the project lists of each kind from the projects route', async () => {
+		await fetchTypeProjectPolicies(context, 'node');
+		await fetchTypeProjectPolicies(context, 'credential');
+
+		expect(makeRestApiRequest).toHaveBeenNthCalledWith(
+			1,
+			context,
+			'GET',
+			'/node-type-policies/projects',
+		);
+		expect(makeRestApiRequest).toHaveBeenNthCalledWith(
+			2,
+			context,
+			'GET',
+			'/credential-type-policies/projects',
+		);
 	});
 
 	it('reads the name, icon and parents of each credential type and skips malformed entries', async () => {
