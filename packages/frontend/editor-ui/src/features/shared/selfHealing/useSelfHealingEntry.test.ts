@@ -342,6 +342,20 @@ describe('useSelfHealingEntry', () => {
 			expect(await entry.openInboxFix({ source: 'execution_preview_header' })).toBe(false);
 		});
 
+		it('returns true when navigation resolves as duplicated on the current route', async () => {
+			const duplicateRouter = createRouter({
+				history: createMemoryHistory(),
+				routes: [{ path: '/:path(.*)*', component: {} }],
+			});
+			await duplicateRouter.push('/same');
+			push.mockResolvedValue(await duplicateRouter.push('/same'));
+			const entry = useSelfHealingEntry();
+
+			expect(
+				await entry.openNewConfiguration({ project: 'proj-team', source: 'workflow_settings' }),
+			).toBe(true);
+		});
+
 		it('navigates and tracks telemetry when opening an Inbox fix link', async () => {
 			const entry = useSelfHealingEntry();
 

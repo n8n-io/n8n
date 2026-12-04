@@ -271,7 +271,7 @@ function parsePrefillQuery() {
 	const explicitScope = scopeValue === 'all' || scopeValue === 'selected' ? scopeValue : undefined;
 
 	return {
-		scope: explicitScope ?? (requestedIds.length > 0 ? 'selected' : undefined),
+		scope: requestedIds.length > 0 ? 'selected' : explicitScope,
 		workflowIds: [...workflowIds],
 		includeSubWorkflows: parseBooleanQuery(
 			firstQueryValue(SELF_HEALING_CONFIG_QUERY.INCLUDE_SUB_WORKFLOWS),
@@ -348,9 +348,11 @@ async function load() {
 	}
 }
 
-watch(() => [props.projectId, props.configurationId, prefillQueryKey(route.query)], load, {
-	immediate: true,
-});
+watch(
+	[() => props.projectId, () => props.configurationId, () => prefillQueryKey(route.query)],
+	load,
+	{ immediate: true },
+);
 
 function discard() {
 	if (savedForm.value) {

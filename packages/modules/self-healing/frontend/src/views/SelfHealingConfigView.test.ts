@@ -1104,4 +1104,41 @@ describe('URL query prefill', () => {
 		expect(view.getByRole('radio', { name: 'All' })).toBeChecked();
 		expect(view.getByRole('switch', { name: 'Include sub-workflows' })).not.toBeChecked();
 	});
+
+	it('gives workflowIds precedence over scope=all on a new configuration', async () => {
+		await router.push({
+			path: '/projects/project/settings/self-healing/new',
+			query: { scope: 'all', workflowIds: 'wf-1' },
+		});
+		const view = render(RouterView, { global: { plugins: [router] } });
+
+		const rows = await view.findAllByTestId('self-healing-selected-workflow');
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toHaveTextContent('Workflow One');
+		expect(view.getByRole('radio', { name: 'Select manually' })).toBeChecked();
+	});
+
+	it('keeps unsaved edits when an unrelated query parameter or hash changes', async () => {
+		const store = useSelfHealingStore();
+		store.configurations.project = [configuration];
+		const loadSpy = vi.spyOn(store, 'load').mockResolvedValue();
+		const view = await renderView('1');
+
+		const subWorkflowSwitch = await view.findByRole('switch', { name: 'Include sub-workflows' });
+		expect(subWorkflowSwitch).not.toBeChecked();
+		await fireEvent.click(subWorkflowSwitch);
+		expect(subWorkflowSwitch).toBeChecked();
+		expect(loadSpy).toHaveBeenCalledTimes(1);
+
+		await router.push({
+			path: '/projects/project/settings/self-healing/1',
+			query: { sourceControl: 'push' },
+			hash: '#section',
+		});
+		await waitAllPromises();
+
+		expect(loadSpy).toHaveBeenCalledTimes(1);
+		expect(subWorkflowSwitch).toBeChecked();
+		expect(view.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+	});
 });
