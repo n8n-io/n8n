@@ -1,18 +1,26 @@
-import { executionLimitSettingsSchema, type ExecutionLimitSettings } from '@n8n/api-types';
+import {
+	executionLimitSettingsSchema,
+	type ExecutionLimitPeriodUnit,
+	type ExecutionLimitSettings,
+} from '@n8n/api-types';
+import { ProjectRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { BadRequestError } from '@n8n/errors';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
 
+import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
 import {
 	diffLimitSettings,
 	instanceLimitsFrom,
 	isDefaultProjectLimitAboveInstanceLimit,
+	resolveProjectPolicies,
+	toProjectLimits,
 } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import { ExecutionLimitWriter } from './execution-limit.writer';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type { ExecutionUsage } from './execution-usage';
 import { ExecutionUsageService } from './execution-usage.service';
-import type { ApplicableLimits } from './execution-limits.types';
+import type { ApplicableLimits, ProjectUsage } from './execution-limits.types';
 
 @Service()
 export class ExecutionLimitsService {
@@ -21,6 +29,8 @@ export class ExecutionLimitsService {
 		private readonly snapshot: ExecutionLimitsSnapshot,
 		private readonly writer: ExecutionLimitWriter,
 		private readonly usageService: ExecutionUsageService,
+		private readonly assignmentRepository: ExecutionLimitAssignmentRepository,
+		private readonly projectRepository: ProjectRepository,
 	) {}
 
 	/**
@@ -38,17 +48,68 @@ export class ExecutionLimitsService {
 	}
 
 	/**
+	 * The period unit and the maximum of the instance limit. The one place that reads them,
+	 * so a move of the instance limit into a policy changes only this method.
+	 */
+	private async getInstanceLimits() {
+		return instanceLimitsFrom(await this.getSettings());
+	}
+
+	/**
 	 * The usage of the current period against the instance limit. Reads the database, so not
-	 * for an execution start. The period unit comes from here only.
+	 * for an execution start.
 	 */
 	async getInstanceUsage(): Promise<{ usage: ExecutionUsage; maxExecutions: number | null }> {
-		const { periodUnit, maxExecutions } = instanceLimitsFrom(await this.getSettings());
+		const { periodUnit, maxExecutions } = await this.getInstanceLimits();
 		const usage = await this.usageService.getUsage({
 			scope: { type: 'instance' },
 			period: periodUnit,
 		});
 
 		return { usage, maxExecutions };
+	}
+
+	/**
+	 * The usage of the current period of one team project, with the limits of its policy.
+	 * A given `period` changes only the period of the count. The limits stay those of the
+	 * policy. A project with no policy has `null` limits and needs a `period`. Reads the
+	 * database, so not for an execution start.
+	 */
+	async getProjectUsage(
+		projectId: string,
+		period?: ExecutionLimitPeriodUnit,
+	): Promise<ProjectUsage> {
+		const [project] = await this.projectRepository.findTypesByIds([projectId]);
+		// Personal projects get a policy in a later version, so they have no usage to read yet.
+		if (project?.type !== 'team') {
+			throw new NotFoundError(`The team project ${projectId} does not exist`);
+		}
+
+		const [limits = null] = await this.findLimitsOfProjects([projectId]);
+		const countedPeriod = period ?? limits?.periodUnit;
+		if (!countedPeriod) {
+			throw new BadRequestError(
+				`The project ${projectId} has no execution limit policy, so it has no period to count over. Give a period: day, week, or month.`,
+			);
+		}
+
+		const usage = await this.usageService.getUsage({
+			scope: { type: 'project', projectId },
+			period: countedPeriod,
+		});
+
+		return { projectId, usage, limits };
+	}
+
+	/** The limits of each project, in the order of `projectIds`, from the same rule as the limit check. */
+	private async findLimitsOfProjects(projectIds: string[]) {
+		const rows = await this.assignmentRepository.findAssignmentsOfProjects(projectIds, {});
+		const { byProject } = resolveProjectPolicies(rows);
+
+		return projectIds.map((projectId) => {
+			const row = byProject.get(projectId);
+			return row ? toProjectLimits(row) : null;
+		});
 	}
 
 	/**

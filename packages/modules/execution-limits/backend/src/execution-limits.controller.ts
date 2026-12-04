@@ -1,14 +1,27 @@
 import {
+	ProjectExecutionUsageQueryDto,
 	PutInstanceExecutionLimitDto,
 	toExecutionUsage,
 	toInstanceExecutionLimit,
+	toProjectExecutionUsage,
 	type ExecutionUsageDto,
 	type InstanceExecutionLimitDto,
+	type ProjectExecutionUsageDto,
 } from '@n8n/api-types';
 import { loginIdOf } from '@n8n/backend-services';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { AuthenticatedRequest } from '@n8n/db';
-import { Body, Get, GlobalScope, Licensed, Put, RestController } from '@n8n/decorators';
+import {
+	Body,
+	Get,
+	GlobalScope,
+	Licensed,
+	Param,
+	ProjectScope,
+	Put,
+	Query,
+	RestController,
+} from '@n8n/decorators';
 
 import { ExecutionLimitsService } from './execution-limits.service';
 
@@ -30,6 +43,23 @@ export class ExecutionLimitsController {
 		const { usage, maxExecutions } = await this.executionLimitsService.getInstanceUsage();
 
 		return toExecutionUsage(usage, maxExecutions);
+	}
+
+	@Get('/projects/:projectId/usage')
+	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
+	@ProjectScope('projectExecutionLimit:read')
+	async getProjectUsage(
+		_req: AuthenticatedRequest,
+		_res: unknown,
+		@Param('projectId') projectId: string,
+		@Query query: ProjectExecutionUsageQueryDto,
+	): Promise<ProjectExecutionUsageDto> {
+		const { usage, limits } = await this.executionLimitsService.getProjectUsage(
+			projectId,
+			query.period,
+		);
+
+		return toProjectExecutionUsage(projectId, usage, limits);
 	}
 
 	@Put('/instance')
