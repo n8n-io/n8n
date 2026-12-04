@@ -7,6 +7,11 @@ import {
 } from '@n8n/design-system';
 import { computed, onUnmounted, ref } from 'vue';
 
+const CHAT_URLS = new Map([
+	['chatgpt', 'https://chatgpt.com/?q='],
+	['claude', 'https://claude.ai/new?q='],
+]);
+
 const props = defineProps<{ markdownUrl: string; sourceUrl?: string }>();
 const busy = ref(false);
 const message = ref('');
@@ -89,13 +94,8 @@ async function selectAction(action: string) {
 	const prompt = encodeURIComponent(
 		`Read ${markdownUrl} and help me understand this documentation.`,
 	);
-	const url =
-		action === 'chatgpt'
-			? `https://chatgpt.com/?q=${prompt}`
-			: action === 'claude'
-				? `https://claude.ai/new?q=${prompt}`
-				: undefined;
-	if (url) window.open(url, '_blank', 'noopener,noreferrer');
+	const chatUrl = CHAT_URLS.get(action);
+	if (chatUrl) window.open(`${chatUrl}${prompt}`, '_blank', 'noopener,noreferrer');
 }
 
 onUnmounted(() => {
@@ -104,10 +104,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-	<div class="copy-page">
-		<div class="copy-page__buttons" role="group" aria-label="Page actions">
+	<div :class="$style.copyPage">
+		<div :class="$style.buttons" role="group" aria-label="Page actions">
 			<N8nButton
-				class="copy-page__primary"
+				:class="$style.primary"
 				variant="ghost"
 				:icon="copiedPage ? 'check' : 'copy'"
 				:disabled="busy"
@@ -119,6 +119,7 @@ onUnmounted(() => {
 				<template #item-leading="{ item }">
 					<svg
 						v-if="item.id === 'source'"
+						:class="$style.itemIcon"
 						aria-hidden="true"
 						width="16"
 						height="16"
@@ -131,6 +132,7 @@ onUnmounted(() => {
 					</svg>
 					<svg
 						v-else-if="item.id === 'claude'"
+						:class="$style.itemIcon"
 						aria-hidden="true"
 						fill="none"
 						viewBox="0 0 12 12"
@@ -143,6 +145,7 @@ onUnmounted(() => {
 					</svg>
 					<svg
 						v-else-if="item.id === 'chatgpt'"
+						:class="$style.itemIcon"
 						aria-hidden="true"
 						xmlns="http://www.w3.org/2000/svg"
 						fill="currentColor"
@@ -159,7 +162,7 @@ onUnmounted(() => {
 				</template>
 				<template #trigger>
 					<N8nButton
-						class="copy-page__trigger"
+						:class="$style.trigger"
 						variant="ghost"
 						icon="chevron-down"
 						icon-only
@@ -168,42 +171,42 @@ onUnmounted(() => {
 				</template>
 			</N8nDropdownMenu>
 		</div>
-		<span class="copy-page__status" role="status">{{ message }}</span>
+		<span :class="$style.status" role="status">{{ message }}</span>
 	</div>
 </template>
 
-<style scoped>
-svg {
+<style module lang="scss">
+@use '@n8n/design-system/css/mixins/utils';
+
+.itemIcon {
 	width: var(--spacing--sm);
 	height: var(--spacing--sm);
 	flex-shrink: 0;
 }
-.copy-page {
+.copyPage {
 	position: relative;
 	display: inline-flex;
 }
-.copy-page__buttons {
+.buttons {
 	display: inline-flex;
 	align-items: stretch;
 	border: 1px solid var(--border-color);
 	border-radius: var(--radius--full);
 }
-.copy-page__primary {
-	border-radius: var(--radius--full) 0 0 var(--radius--full);
+.primary {
+	border-start-start-radius: var(--radius--full);
+	border-end-start-radius: var(--radius--full);
+	border-start-end-radius: 0;
+	border-end-end-radius: 0;
 }
-.copy-page__trigger {
-	border-left: 1px solid var(--border-color);
-	border-radius: 0 var(--radius--full) var(--radius--full) 0;
+.trigger {
+	border-inline-start: 1px solid var(--border-color);
+	border-start-start-radius: 0;
+	border-end-start-radius: 0;
+	border-start-end-radius: var(--radius--full);
+	border-end-end-radius: var(--radius--full);
 }
-.copy-page__status {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	padding: 0;
-	margin: -1px;
-	overflow: hidden;
-	clip-path: inset(50%);
-	white-space: nowrap;
-	border: 0;
+.status {
+	@include utils.utils-sr-only;
 }
 </style>

@@ -3,7 +3,7 @@ import { N8nButton, N8nCard, N8nText } from '@n8n/design-system';
 </script>
 
 <template>
-	<N8nCard class="card">
+	<N8nCard :class="$style.card">
 		<template #header>
 			<N8nText tag="h3" step="md" bold>Delete role "Auditor"?</N8nText>
 		</template>
@@ -11,7 +11,7 @@ import { N8nButton, N8nCard, N8nText } from '@n8n/design-system';
 			3 users have this role. They will move to the role you select. You cannot undo this action.
 		</N8nText>
 		<template #footer>
-			<div class="footer">
+			<div :class="$style.footer">
 				<N8nButton variant="outline" label="Cancel" />
 				<N8nButton variant="destructive" label="Delete and reassign" />
 			</div>
@@ -19,7 +19,7 @@ import { N8nButton, N8nCard, N8nText } from '@n8n/design-system';
 	</N8nCard>
 </template>
 
-<style scoped>
+<style module>
 .card {
 	--card--padding: var(--spacing--md);
 	max-width: 420px;

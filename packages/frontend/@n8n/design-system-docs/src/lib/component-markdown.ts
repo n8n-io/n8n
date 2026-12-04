@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import remarkStringify from 'remark-stringify';
 import type { Root, RootContent } from 'mdast';
 import { getDemoSource } from './demo-sources.ts';
+import { frontmatterField } from './docs-files.ts';
 
 const processor = unified()
 	.use(remarkParse)
@@ -13,11 +14,6 @@ const processor = unified()
 	.use(remarkFrontmatter)
 	.use(remarkGfm)
 	.use(remarkStringify, { fences: true });
-
-/** Read one plain `key: value` line from the frontmatter. */
-function frontmatterField(yaml: string, key: string): string | undefined {
-	return yaml.match(new RegExp(`^${key}: (.+)$`, 'm'))?.[1]?.trim();
-}
 
 /** Keep the source link and add the title and description as body text. */
 function pageHeader(yaml: string): RootContent[] {
@@ -98,22 +94,6 @@ function convertNodes(nodes: RootContent[]): RootContent[] {
 
 			if (node.name === 'RefTable') {
 				return [];
-			}
-
-			/** The gallery is interactive. Point agents to the typed icon names instead. */
-			if (node.name === 'IconGalery') {
-				return [
-					{
-						type: 'paragraph',
-						children: [
-							{ type: 'text', value: 'For the list of icon names, see the ' },
-							{ type: 'inlineCode', value: 'IconName' },
-							{ type: 'text', value: ' type in ' },
-							{ type: 'inlineCode', value: '@n8n/design-system' },
-							{ type: 'text', value: '.' },
-						],
-					},
-				];
 			}
 
 			if (node.name === 'CodeExample') {

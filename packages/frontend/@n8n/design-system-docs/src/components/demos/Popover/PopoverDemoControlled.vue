@@ -21,30 +21,30 @@ function runAction(close: () => void) {
 <template>
 	<N8nPopover v-model:open="open" width="320px" :enable-scrolling="false">
 		<template #trigger>
-			<N8nButton variant="ghost" class="trigger">
+			<N8nButton variant="ghost" :class="$style.trigger">
 				<N8nAvatar :first-name="user.firstName" :last-name="user.lastName" size="xsmall" />
 				{{ user.firstName }} {{ user.lastName }}
 			</N8nButton>
 		</template>
 		<template #content="{ close }">
-			<div class="profile">
-				<div class="header">
+			<div>
+				<div :class="$style.header">
 					<N8nAvatar :first-name="user.firstName" :last-name="user.lastName" size="large" />
-					<div class="details">
-						<div class="name">
+					<div :class="$style.details">
+						<div :class="$style.name">
 							<N8nText bold>{{ user.firstName }} {{ user.lastName }}</N8nText>
-							<span class="status" aria-label="Online" />
+							<span :class="$style.status" aria-label="Online" />
 						</div>
 						<N8nText size="small">{{ user.title }}</N8nText>
 						<N8nText size="small" color="text-light">{{ user.pronouns }}</N8nText>
 					</div>
 				</div>
-				<div class="footer">
-					<div class="time">
+				<div :class="$style.footer">
+					<div :class="$style.time">
 						<N8nIcon icon="clock" color="text-light" aria-hidden="true" />
 						<N8nText size="small">{{ user.localTime }} local time</N8nText>
 					</div>
-					<div class="actions">
+					<div :class="$style.actions">
 						<N8nButton
 							variant="outline"
 							size="small"
@@ -73,7 +73,7 @@ function runAction(close: () => void) {
 	</N8nPopover>
 </template>
 
-<style scoped>
+<style module>
 .trigger {
 	gap: var(--spacing--2xs);
 }
@@ -102,7 +102,7 @@ function runAction(close: () => void) {
 	width: var(--spacing--2xs);
 	height: var(--spacing--2xs);
 	border-radius: 50%;
-	background-color: var(--color--success);
+	background-color: var(--icon-color--success);
 }
 
 .footer {

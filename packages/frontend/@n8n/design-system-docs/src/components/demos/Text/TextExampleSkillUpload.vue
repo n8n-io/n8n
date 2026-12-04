@@ -11,8 +11,8 @@ function upload() {
 </script>
 
 <template>
-	<div class="example">
-		<div class="actions">
+	<div :class="$style.example">
+		<div :class="$style.actions">
 			<N8nButton variant="outline" @click="upload">Import folder</N8nButton>
 			<N8nButton variant="outline" @click="upload">Import SKILL.md</N8nButton>
 		</div>
@@ -23,7 +23,7 @@ function upload() {
 	</div>
 </template>
 
-<style scoped>
+<style module>
 .example {
 	display: flex;
 	flex-direction: column;

@@ -18,7 +18,9 @@ const isExternal = /^https?:\/\//.test(href);
   rel={isExternal ? "noopener noreferrer" : undefined}
 ><code><slot /></code></a>
 
-<style>
+<style lang="scss">
+  @use "@n8n/design-system/css/mixins/focus";
+
   .code-link {
     display: inline;
     white-space: nowrap;
@@ -38,7 +40,6 @@ const isExternal = /^https?:\/\//.test(href);
   }
 
   .code-link:focus-visible code {
-    outline: var(--focus--border-width, 2px) solid var(--docs-accent);
-    outline-offset: 2px;
+    @include focus.focus-ring-offset;
   }
 </style>

@@ -10,14 +10,14 @@ function increment() {
 </script>
 
 <template>
-	<div class="demo-row">
+	<div :class="$style.demoRow">
 		<N8nButton label="Run workflow" @click="increment" />
 		<span role="status">Runs: {{ count }}</span>
 	</div>
 </template>
 
-<style scoped>
-.demo-row {
+<style module>
+.demoRow {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;

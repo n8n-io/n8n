@@ -6,9 +6,12 @@ related: [] # Optional. Pattern slugs, such as [forms]. Listed at the end of the
 hide: false # Optional. Set to true to hide the page from the nav, search, and Markdown endpoints.
 ---
 
-/\*_ AGENT: Create component demos and import them here _/
+{/* AGENT: Create component demos in components/demos/<Component>/ and import them here. */}
 import ComponentDemo from "../../components/demos/ComponentDemo/ComponentDemo.vue";
+import ComponentDemoUsage from "../../components/demos/ComponentDemo/ComponentDemoUsage.vue";
+import ComponentDemoExample from "../../components/demos/ComponentDemo/ComponentDemoExample.vue";
 import CodeExample from "../../components/docs/CodeExample.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
 import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
 import RefTable from "../../components/docs/RefTable.astro";
 
@@ -31,13 +34,13 @@ Add 2-3 usage sections that show demos in detail.
 
 Each usage example should have a demo showing that usage in action. Focus on the component. Prefer not adding helper text or additional elements outside it.
 
-<CodeExample code="ComponentDemoExample">
+<CodeExample code="ComponentDemoUsage">
   <ComponentDemoUsage client:only="vue" />
 </CodeExample>
 
-### Examples
+## Examples
 
-Add 2-3 real examples from editor-ui
+Add 2-3 real examples from editor-ui.
 
 ### Example
 
@@ -53,7 +56,7 @@ Use `showCode = false` for all example demos here.
 ## Rules
 
 Bullet list of rules using must/use/consider statements about how to use this component.
-Only include things we're 100% sure about.
+Only include rules that you can confirm.
 These should not cover rules that the code itself enforces (e.g this prop is required)
 
 ## API reference

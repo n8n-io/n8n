@@ -1,15 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { useDocsFixture } from './__tests__/docs-fixture.ts';
 import { componentMarkdown } from './component-markdown.ts';
 
-vi.mock('./demo-sources.ts', () => ({
-	getDemoSource(name: string) {
-		if (name === 'ButtonDemo') {
-			return '<template>\n  <N8nButton />\n</template>\n\n';
-		}
-
-		throw new Error(`Could not find demo "${name}"`);
-	},
-}));
+useDocsFixture({
+	'src/components/demos/Button/ButtonDemo.vue': '<template>\n  <N8nButton />\n</template>\n\n',
+});
 
 describe('componentMarkdown', () => {
 	it('keeps the source and turns the title and description into body text', () => {
@@ -19,6 +14,12 @@ describe('componentMarkdown', () => {
 
 		expect(output).toBe(
 			'---\nsource: https://example.com/Button.vue\n---\n\n# Button\n\nStarts an action.\n\nBody text.\n',
+		);
+	});
+
+	it('removes the quotes around a quoted title', () => {
+		expect(componentMarkdown('---\ntitle: "Alert [beta]"\n---\n\nBody text.\n')).toBe(
+			'# Alert \\[beta]\n\nBody text.\n',
 		);
 	});
 
@@ -66,12 +67,6 @@ describe('componentMarkdown', () => {
 
 	it('removes RefTable', () => {
 		expect(componentMarkdown('<RefTable name="N8nButton" />\n\nText.\n')).toBe('Text.\n');
-	});
-
-	it('replaces IconGalery with a pointer to the IconName type', () => {
-		expect(componentMarkdown('<IconGalery />\n')).toBe(
-			'For the list of icon names, see the `IconName` type in `@n8n/design-system`.\n',
-		);
 	});
 
 	it('replaces CodeExample with the trimmed demo source', () => {

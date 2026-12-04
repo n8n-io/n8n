@@ -95,7 +95,9 @@ const items: ContextMenuNode[] = [
 	</div>
 </template>
 
-<style module>
+<style module lang="scss">
+@use '@n8n/design-system/css/mixins/mixins';
+
 .canvas {
 	display: flex;
 	align-items: center;
@@ -103,8 +105,7 @@ const items: ContextMenuNode[] = [
 	width: 100%;
 	height: 320px;
 	background-color: var(--canvas--color--background);
-	background-image: radial-gradient(var(--canvas--dot--color) 1px, transparent 1px);
-	background-size: 20px 20px;
+	@include mixins.dotted-background(var(--spacing--md), var(--canvas--dot--color));
 	border-radius: var(--radius);
 }
 

@@ -3,19 +3,19 @@ import { N8nButton, N8nCard, N8nIconButton, N8nText } from '@n8n/design-system';
 </script>
 
 <template>
-	<div class="example">
+	<div :class="$style.example">
 		<N8nIconButton icon="funnel" variant="outline" aria-label="Filter" />
-		<N8nCard class="popover">
+		<N8nCard :class="$style.popover">
 			<template #header>
 				<N8nText tag="p" step="sm" bold color="text-dark">Date range</N8nText>
 			</template>
-			<div class="range">
+			<div :class="$style.range">
 				<N8nText step="sm" color="text-base">1 May 2025</N8nText>
 				<N8nText step="sm" color="text-light">–</N8nText>
 				<N8nText step="sm" color="text-base">31 May 2025</N8nText>
 			</div>
 			<template #footer>
-				<div class="footer">
+				<div :class="$style.footer">
 					<N8nButton variant="ghost" size="small" label="Clear" />
 					<N8nButton variant="solid" size="small" label="Apply" />
 				</div>
@@ -24,7 +24,7 @@ import { N8nButton, N8nCard, N8nIconButton, N8nText } from '@n8n/design-system';
 	</div>
 </template>
 
-<style scoped>
+<style module>
 .example {
 	display: flex;
 	flex-direction: column;

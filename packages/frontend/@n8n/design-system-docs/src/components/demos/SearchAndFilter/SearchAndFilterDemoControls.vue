@@ -98,6 +98,6 @@ function setTag(tag: Tag, checked: boolean) {
 	gap: var(--spacing--3xs);
 	width: 100%;
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 </style>

@@ -39,7 +39,7 @@ import { N8nButton, N8nText } from '@n8n/design-system';
 	border-top: var(--border);
 	border-left: var(--border);
 	border-top-left-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	overflow: hidden;
 }
 

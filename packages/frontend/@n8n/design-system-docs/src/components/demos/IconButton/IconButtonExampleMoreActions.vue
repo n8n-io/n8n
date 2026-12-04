@@ -24,7 +24,7 @@ const items = [
 </script>
 
 <template>
-	<header class="header">
+	<header :class="$style.header">
 		<N8nDropdownMenu :items="[...items]" placement="bottom-start">
 			<template #trigger>
 				<N8nIconButton
@@ -39,7 +39,7 @@ const items = [
 	</header>
 </template>
 
-<style scoped>
+<style module>
 .header {
 	display: flex;
 	align-items: center;

@@ -16,10 +16,10 @@ function changeColor(color: number) {
 
 <template>
 	<div
-		class="sticky"
+		:class="$style.sticky"
 		:style="{ backgroundColor: `var(--sticky--color--background--variant-${selected})` }"
 	>
-		<div class="toolbar">
+		<div :class="$style.toolbar">
 			<N8nPopover
 				v-model:open="open"
 				side="top"
@@ -31,7 +31,7 @@ function changeColor(color: number) {
 					<N8nIconButton variant="ghost" size="small" icon="palette" aria-label="Change color" />
 				</template>
 				<template #content>
-					<div class="colors">
+					<div :class="$style.colors">
 						<button
 							v-for="color in colors"
 							:key="color"
@@ -49,11 +49,11 @@ function changeColor(color: number) {
 				</template>
 			</N8nPopover>
 		</div>
-		<p class="text">Add API keys to the credentials before you run this workflow.</p>
+		<p :class="$style.text">Add API keys to the credentials before you run this workflow.</p>
 	</div>
 </template>
 
-<style scoped>
+<style module>
 .sticky {
 	width: 240px;
 	padding: var(--spacing--xs);
@@ -68,7 +68,7 @@ function changeColor(color: number) {
 .text {
 	margin: 0;
 	font-size: var(--font-size--sm);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .colors {
@@ -86,6 +86,6 @@ function changeColor(color: number) {
 }
 
 .selected {
-	box-shadow: 0 0 0 var(--spacing--5xs) var(--color--primary);
+	box-shadow: 0 0 0 var(--spacing--5xs) var(--border-color--stronger);
 }
 </style>

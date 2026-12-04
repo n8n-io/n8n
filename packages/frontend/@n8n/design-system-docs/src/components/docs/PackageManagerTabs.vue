@@ -118,6 +118,8 @@ function handleKeydown(event: KeyboardEvent, index: number) {
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/focus';
+
 .container {
 	overflow: hidden;
 	border: 1px solid var(--border-color);
@@ -133,7 +135,7 @@ function handleKeydown(event: KeyboardEvent, index: number) {
 	padding: var(--spacing--2xs);
 	gap: 1px;
 	overflow-x: auto;
-	border-bottom: 1px solid var(--border-color--subtle);
+	border-block-end: 1px solid var(--border-color--subtle);
 	background-color: var(--background--subtle);
 
 	button {
@@ -159,15 +161,8 @@ function handleKeydown(event: KeyboardEvent, index: number) {
 	}
 }
 
-.terminal {
-	padding-inline: var(--spacing--xs);
-	color: var(--text-color--subtle);
-	font-family: var(--font-family--monospace);
-}
-
-.container button:focus-visible,
-.container [role='tabpanel']:focus-visible {
-	outline: 2px solid var(--text-color);
-	outline-offset: -2px;
+.container button,
+.container [role='tabpanel'] {
+	@include focus.focus-visible-ring;
 }
 </style>

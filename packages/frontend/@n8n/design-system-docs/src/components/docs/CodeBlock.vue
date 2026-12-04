@@ -70,13 +70,17 @@ onBeforeUnmount(() => {
 
 <template>
 	<div
-		class="not-prose code-block"
-		:class="{ 'code-block--contained': variant === 'contained' }"
+		:class="[
+			'not-prose',
+			'code-block',
+			$style.codeBlock,
+			{ [$style.contained]: variant === 'contained' },
+		]"
 		:data-collapsible="collapsible ? '' : undefined"
 		:data-expanded="expanded ? '' : undefined"
 	>
-		<div :id="contentId" ref="content" class="code-block-content"><slot /></div>
-		<div class="code-block-copy">
+		<div :id="contentId" ref="content" :class="$style.codeBlockContent"><slot /></div>
+		<div :class="$style.codeBlockCopy">
 			<N8nTooltip :content="copied ? 'Copied!' : 'Copy code'">
 				<N8nButton
 					variant="ghost"
@@ -88,7 +92,7 @@ onBeforeUnmount(() => {
 				/>
 			</N8nTooltip>
 		</div>
-		<div v-if="collapsible" class="code-block-toggle">
+		<div v-if="collapsible" :class="$style.codeBlockToggle">
 			<N8nTooltip :content="expanded ? 'Hide code' : 'View code'">
 				<N8nButton
 					variant="solid"
@@ -105,19 +109,22 @@ onBeforeUnmount(() => {
 	</div>
 </template>
 
-<style scoped lang="scss">
+<style module lang="scss">
 /** Darker palette steps keep syntax readable on the light surface. */
-.code-block {
+.codeBlock {
 	--code-comment: var(--color--neutral-600);
 	--code-keyword: var(--color--pink-800);
 	--code-string: var(--color--mint-800);
 	--code-constant: var(--color--orange-800);
 	--code-function: var(--color--purple-700);
 	--code-property: var(--color--blue-700);
+
+	display: block;
+	position: relative;
 }
 
 /** Lighter palette steps keep the same syntax roles on the dark surface. */
-:global(html[data-theme='dark'] .code-block) {
+:global(html[data-theme='dark']) .codeBlock {
 	--code-comment: var(--color--neutral-400);
 	--code-keyword: var(--color--pink-400);
 	--code-string: var(--color--mint-300);
@@ -125,61 +132,56 @@ onBeforeUnmount(() => {
 	--code-function: var(--color--purple-300);
 	--code-property: var(--color--blue-300);
 }
-.code-block {
-	display: block;
-	position: relative;
-}
-.code-block[data-collapsible]:not([data-expanded]) .code-block-content {
+.codeBlock[data-collapsible]:not([data-expanded]) .codeBlockContent {
 	max-height: 8rem;
 	overflow: hidden;
 	mask-image: linear-gradient(to bottom, black calc(100% - var(--spacing--4xl)), transparent);
 }
-.code-block-toggle {
+.codeBlockToggle {
 	position: absolute;
-	bottom: 0;
-	left: 0;
-	right: 0;
+	inset-block-end: 0;
+	inset-inline: 0;
 	z-index: 1;
 	display: flex;
 	justify-content: center;
 	padding: var(--spacing--xs);
 	pointer-events: none;
 }
-.code-block-toggle :deep(button) {
+.codeBlockToggle :global(button) {
 	pointer-events: auto;
 }
-.code-block-copy {
+.codeBlockCopy {
 	position: absolute;
-	top: var(--spacing--xs);
-	right: var(--spacing--xs);
+	inset-block-start: var(--spacing--xs);
+	inset-inline-end: var(--spacing--xs);
 	opacity: 0;
 	pointer-events: none;
 }
-.code-block:hover .code-block-copy,
-.code-block:focus-within .code-block-copy {
+.codeBlock:hover .codeBlockCopy,
+.codeBlock:focus-within .codeBlockCopy {
 	opacity: 1;
 	pointer-events: auto;
 }
 @media (hover: none) {
-	.code-block-copy {
+	.codeBlockCopy {
 		opacity: 1;
 		pointer-events: auto;
 	}
 }
-.code-block :deep(pre.astro-code),
-.code-block :deep(pre.astro-code code) {
+.codeBlock :global(pre.astro-code),
+.codeBlock :global(pre.astro-code code) {
 	white-space: pre;
 	tab-size: 2;
 }
-.code-block :deep(pre.astro-code) {
+.codeBlock :global(pre.astro-code) {
 	overflow-x: auto;
 	font-size: var(--font-size--sm);
 	margin: 0;
 	padding: var(--spacing--sm);
-	padding-right: calc(var(--spacing--sm) * 2 + 32px);
+	padding-inline-end: calc(var(--spacing--xs) * 2 + var(--height--sm));
 	background-color: transparent !important;
 }
-.code-block--contained {
+.contained {
 	background-color: var(--background--surface);
 	border: 1px solid var(--border-color);
 	background-clip: padding-box;

@@ -3,7 +3,7 @@ import { N8nIconButton, N8nText } from '@n8n/design-system';
 </script>
 
 <template>
-	<div class="row">
+	<div :class="$style.row">
 		<N8nIconButton
 			icon="arrow-left"
 			variant="ghost"
@@ -14,7 +14,7 @@ import { N8nIconButton, N8nText } from '@n8n/design-system';
 	</div>
 </template>
 
-<style scoped>
+<style module>
 .row {
 	display: flex;
 	align-items: center;

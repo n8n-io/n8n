@@ -46,42 +46,32 @@ const groups = getReferenceGroups(component, cssVariables);
 </div>
 
 <script>
-  function initializeTableScrollMasks() {
-    const controller = new AbortController();
-    const observer = new ResizeObserver(updateMasks);
-    const regions = document.querySelectorAll('.ref-table .table-scroll');
-
-    function updateMasks() {
-      for (const region of regions) {
-        region.classList.toggle(
-          'has-overflow-bottom',
-          region.scrollHeight - region.clientHeight - region.scrollTop > 1,
-        );
-      }
-    }
-
-    for (const region of regions) {
-      observer.observe(region);
-      const table = region.querySelector('table');
-      if (table) observer.observe(table);
-      region.addEventListener('scroll', updateMasks, {
-        passive: true,
-        signal: controller.signal,
-      });
-    }
-    updateMasks();
-
-    document.addEventListener('astro:before-swap', () => {
-      observer.disconnect();
-      controller.abort();
-    }, { once: true });
+  /** Sets the `data-scroll-mask-*` attributes that `scroll-mask-when-y` reads. */
+  function updateMask(region: Element) {
+    const hiddenBelow = region.scrollHeight - region.clientHeight - region.scrollTop > 1;
+    region.toggleAttribute('data-scroll-mask-top', region.scrollTop > 1);
+    region.toggleAttribute('data-scroll-mask-bottom', hiddenBelow);
   }
 
-  document.addEventListener('astro:page-load', initializeTableScrollMasks);
+  const observer = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      const region = entry.target.closest('.table-scroll');
+      if (region) updateMask(region);
+    }
+  });
+
+  for (const region of document.querySelectorAll('.ref-table .table-scroll')) {
+    observer.observe(region);
+    const table = region.querySelector('table');
+    if (table) observer.observe(table);
+    region.addEventListener('scroll', () => updateMask(region), { passive: true });
+    updateMask(region);
+  }
 </script>
 
 <style lang="scss">
   @use "@n8n/design-system/css/mixins/mixins.scss" as mixins;
+  @use "@n8n/design-system/css/mixins/focus" as focus;
 
 
   .reference-group + .reference-group {
@@ -93,16 +83,16 @@ const groups = getReferenceGroups(component, cssVariables);
     font-weight: var(--font-weight--medium);
   }
   .table-scroll {
-    max-height:564px;
+    max-height: 35.25rem;
     width: 100%;
     overflow-y: auto;
     border: 1px solid var(--border-color);
     border-radius: var(--radius--md);
+    @include mixins.scroll-mask-when-y;
+    @include focus.focus-visible-ring;
   }
-  .table-scroll:focus-visible,
-  summary:focus-visible {
-    outline: 2px solid currentColor;
-    outline-offset: -2px;
+  summary {
+    @include focus.focus-visible-ring;
   }
   table {
     width: 100%;
@@ -189,9 +179,8 @@ const groups = getReferenceGroups(component, cssVariables);
     white-space: pre;
     overflow-wrap: normal;
   }
-  .type-scroll:focus-visible {
-    outline: 2px solid currentColor;
-    outline-offset: -2px;
+  .type-scroll {
+    @include focus.focus-visible-ring;
   }
   .full-value {
     min-width: 12rem;

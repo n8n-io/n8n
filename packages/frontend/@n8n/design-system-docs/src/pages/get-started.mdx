@@ -23,7 +23,7 @@ Install the package:
   }}
 />
 
-FYI: Requires peer deps `vue vue-router @vue/language-core sass`
+The package needs these peer dependencies: `vue`, `vue-router`, and `@vue/language-core`. To use the SCSS mixins, also install `sass`.
 
 ## Styles
 
@@ -59,7 +59,9 @@ Run this command from the same project directory:
   }}
 />
 
-This installs the skill into your project. Once installed, your AI assistant automatically loads it when working with Vue components.
+This installs the skill into your project. Your AI assistant then loads it when it works with Vue components.
+
+Outside the n8n monorepo, the skill fetches the docs from the site at the `N8N_DS_DOCS_URL` environment variable. Set it to the address of this site.
 
 Learn more about skills at [skills.sh](https://skills.sh).
 
@@ -73,4 +75,4 @@ Give it to your agent or design tool, such as Claude, the Paper MCP, or the Figm
 
 Read the [index](/index.md) to see what is available.
 
-Explore the [Components](/components/alert).
+Explore the components, such as <CodeLink href="/components/button">Button</CodeLink>.

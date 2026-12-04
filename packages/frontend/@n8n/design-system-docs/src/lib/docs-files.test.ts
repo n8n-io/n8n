@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { useDocsFixture } from './__tests__/docs-fixture.ts';
-import { isHidden, listPages, packagePath, readDemoSources, readPage } from './docs-files.ts';
+import {
+	frontmatterField,
+	isHidden,
+	listPages,
+	listSitePages,
+	packagePath,
+	readDemoSources,
+	readPage,
+} from './docs-files.ts';
 
 const writeFiles = useDocsFixture({
 	'src/pages/components/button.mdx': '---\ntitle: Button\n---\nButton body',
@@ -13,6 +21,22 @@ const writeFiles = useDocsFixture({
 describe('packagePath', () => {
 	it('resolves segments from the current working directory', () => {
 		expect(packagePath('src', 'pages')).toBe(`${process.cwd()}/src/pages`);
+	});
+});
+
+describe('frontmatterField', () => {
+	it('reads a plain value and removes a trailing comment', () => {
+		expect(frontmatterField('title: Button\nhide: true # draft', 'title')).toBe('Button');
+		expect(frontmatterField('title: Button\nhide: true # draft', 'hide')).toBe('true');
+	});
+
+	it('removes the quotes around a quoted value and keeps a # inside it', () => {
+		expect(frontmatterField('title: "Alert [beta]"', 'title')).toBe('Alert [beta]');
+		expect(frontmatterField("title: 'C # notes' # comment", 'title')).toBe('C # notes');
+	});
+
+	it('returns undefined for a missing key', () => {
+		expect(frontmatterField('title: Button', 'description')).toBeUndefined();
 	});
 });
 
@@ -46,6 +70,24 @@ describe('listPages', () => {
 
 	it('returns an empty list for a group without pages', () => {
 		expect(listPages('patterns')).toEqual([]);
+	});
+});
+
+describe('listSitePages', () => {
+	it('lists top-level pages, then patterns, then components, with their URLs', () => {
+		writeFiles({
+			'src/pages/index.mdx': '---\ntitle: Overview\n---',
+			'src/pages/get-started.mdx': '---\ntitle: Get started\ndescription: "Install it."\n---',
+			'src/pages/patterns/forms.mdx': '---\ntitle: Forms\n---',
+		});
+
+		expect(listSitePages()).toEqual([
+			{ title: 'Get started', url: '/get-started/', description: 'Install it.', group: null },
+			{ title: 'Overview', url: '/', description: '', group: null },
+			{ title: 'Forms', url: '/patterns/forms/', description: '', group: 'patterns' },
+			{ title: 'Alert', url: '/components/alert/', description: '', group: 'components' },
+			{ title: 'Button', url: '/components/button/', description: '', group: 'components' },
+		]);
 	});
 });
 

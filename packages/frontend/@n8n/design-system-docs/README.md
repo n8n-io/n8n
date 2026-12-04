@@ -78,7 +78,7 @@ src/
 ├── lib/           Shared utilities and registry code
 ├── pages/         MDX and Astro routes
 └── styles/        Shared and docs-only styles
-astro.config.mjs   Astro, MDX, Vue, and custom plugin configuration
+astro.config.ts    Astro, MDX, Vue, and custom plugin configuration
 ```
 
 - `src/layouts/Layout.astro` owns the HTML shell, metadata, and shared styles.
@@ -86,13 +86,13 @@ astro.config.mjs   Astro, MDX, Vue, and custom plugin configuration
 - `src/components/demos/` contains runnable examples. Registry code generation is not yet configured.
 - `src/components/docs/` contains documentation UI, not design system examples.
 - `src/lib/` contains shared logic, separate from UI components.
-- `src/styles/global.css` loads design system styles.
+- `src/styles/global.scss` loads design system styles.
 - `src/styles/docs.css` contains docs-only rules. Use docs-prefixed selectors to protect component examples.
 
 Consider adding an isolated preview route when examples need different themes or global styles.
 
 ## DS Tasks
 
-These are tasks that, after writing documentation, need to done on the DS package:
+These are tasks that, after writing documentation, must be done in the DS package:
 
-- [x] Add JSDoc to each motion mixin explaining what css varibles we can overwrite.
+- [x] Add JSDoc to each motion mixin explaining which CSS variables you can override.

@@ -3,7 +3,7 @@ import { N8nIconButton, N8nTooltip } from '@n8n/design-system';
 </script>
 
 <template>
-	<div class="states">
+	<div :class="$style.states">
 		<N8nTooltip content="Refresh results">
 			<N8nIconButton icon="refresh-cw" variant="outline" aria-label="Refresh results" />
 		</N8nTooltip>
@@ -20,7 +20,7 @@ import { N8nIconButton, N8nTooltip } from '@n8n/design-system';
 	</div>
 </template>
 
-<style scoped>
+<style module>
 .states {
 	display: flex;
 	gap: var(--spacing--sm);

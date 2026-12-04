@@ -5,7 +5,7 @@ const webhookUrl = 'https://example.app.n8n.cloud/webhook/orders';
 </script>
 
 <template>
-	<div class="field">
+	<div :class="$style.field">
 		<N8nInputLabel label="Webhook URL" />
 		<N8nCopyInput
 			:value="webhookUrl"
@@ -30,7 +30,7 @@ const webhookUrl = 'https://example.app.n8n.cloud/webhook/orders';
 	</div>
 </template>
 
-<style scoped>
+<style module>
 .field {
 	display: grid;
 	gap: var(--spacing--3xs);

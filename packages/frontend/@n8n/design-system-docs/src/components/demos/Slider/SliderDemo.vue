@@ -6,7 +6,7 @@ const value = ref<SliderValue>([50]);
 </script>
 
 <template>
-	<div class="slider-demo">
+	<div :class="$style.sliderDemo">
 		<N8nSlider
 			v-model="value"
 			label="Volume"
@@ -18,8 +18,8 @@ const value = ref<SliderValue>([50]);
 	</div>
 </template>
 
-<style scoped>
-.slider-demo {
+<style module>
+.sliderDemo {
 	width: 100%;
 }
 </style>

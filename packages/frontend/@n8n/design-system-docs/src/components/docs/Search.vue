@@ -1,18 +1,16 @@
 <script setup lang="ts">
 import {
-	N8nButton,
 	N8nCommandBar,
 	N8nIcon,
 	N8nText,
 	N8nKeyboardShortcut,
-	N8nTooltip,
 	type CommandBarItem,
 	type CommandBarSection,
 	type CommandBarSelectOptions,
 	type CommandBarTab,
 	type IconName,
 } from '@n8n/design-system';
-import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 
 interface SearchPage {
 	title: string;
@@ -47,47 +45,38 @@ function getPageIcon(page: SearchPage): IconName {
 	return PAGE_ICONS[page.url] ?? (page.group ? GROUP_ICONS[page.group] : undefined) ?? 'file-text';
 }
 
+/** Return the tab and section id and label for the group of one page. */
+function getGroupMeta(page: SearchPage): { id: string; label: string } {
+	if (page.group === null) return { id: 'root', label: 'General' };
+	return {
+		id: `group:${page.group}`,
+		label: page.group.charAt(0).toUpperCase() + page.group.slice(1),
+	};
+}
+
 const tabs = computed<CommandBarTab[]>(() => {
-	const result: CommandBarTab[] = [{ id: 'all', label: 'All' }];
-	const seen = new Set<string>();
-
-	for (const page of pages.value) {
-		const id = page.group === null ? 'root' : `group:${page.group}`;
-
-		if (seen.has(id)) continue;
-
-		seen.add(id);
-		result.push({
-			id,
-			label: page.group ? page.group.charAt(0).toUpperCase() + page.group.slice(1) : 'General',
-		});
-	}
-
-	return result;
+	const groups = new Map(pages.value.map((page) => [getGroupMeta(page).id, getGroupMeta(page)]));
+	return [{ id: 'all', label: 'All' }, ...groups.values()];
 });
 
 const sections = computed<CommandBarSection[]>(() => {
-	const groups = new Map<string | null, CommandBarSection>();
+	const groups = new Map<string, CommandBarSection>();
 	const terms = query.value.trim().toLowerCase().split(/\s+/);
 
 	for (const page of pages.value) {
-		const groupId = page.group === null ? 'root' : `group:${page.group}`;
+		const group = getGroupMeta(page);
 
-		if (activeTab.value !== 'all' && activeTab.value !== groupId) continue;
+		if (activeTab.value !== 'all' && activeTab.value !== group.id) continue;
 
 		const text = `${page.title} ${page.description} ${page.group ?? ''}`.toLowerCase();
 
 		if (!terms.every((term) => text.includes(term))) continue;
 
-		let section = groups.get(page.group);
+		let section = groups.get(group.id);
 
 		if (!section) {
-			section = {
-				id: page.group === null ? 'root' : `group:${page.group}`,
-				title: page.group ? page.group.charAt(0).toUpperCase() + page.group.slice(1) : 'General',
-				items: [],
-			};
-			groups.set(page.group, section);
+			section = { id: group.id, title: group.label, items: [] };
+			groups.set(group.id, section);
 		}
 
 		section.items.push({
@@ -167,14 +156,19 @@ onMounted(() => {
 });
 onMounted(loadPages);
 onUnmounted(() => controller.abort());
+
+/** Try again when the user opens search after a failed load. */
+watch(open, (isOpen) => {
+	if (isOpen && error.value && !loading.value) void loadPages();
+});
 </script>
 
 <template>
-	<div>
-		<button class="search" @click="open = true">
+	<div :class="$style.container">
+		<button :class="$style.search" @click="open = true">
 			<N8nIcon icon="search" color="text-light" aria-hidden="true" />
 			<N8nText step="sm" color="text-light">Search</N8nText>
-			<N8nKeyboardShortcut v-if="mounted" class="search-shortcut" :keys="['K']" meta-key />
+			<N8nKeyboardShortcut v-if="mounted" :class="$style.shortcut" :keys="['K']" meta-key />
 		</button>
 		<N8nCommandBar
 			v-model:open="open"
@@ -186,24 +180,34 @@ onUnmounted(() => controller.abort());
 			placeholder="Search docs, goto page..."
 			@select="selectPage"
 		/>
+		<N8nText v-if="error" :class="$style.error" role="status" size="small" color="danger">
+			{{ error }}
+		</N8nText>
 	</div>
 </template>
 
-<style scoped lang="scss">
+<style module lang="scss">
 @use '@n8n/design-system/css/mixins/_focus.scss' as focus;
 
-.tooltip-content {
+.container {
 	display: flex;
-	flex-direction: row;
-	align-items: center;
-	gap: var(--spacing--2xs);
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	width: 100%;
+	min-width: 0;
 }
+
+.error {
+	margin-inline: calc(var(--spacing--2xs) * -1);
+}
+
 .search {
+	flex: 1;
 	appearance: none;
 	box-sizing: border-box;
 	width: auto;
 	align-self: stretch;
-	height: var(--height--md);
+	min-height: var(--height--md);
 	background-color: var(--background--surface);
 	border: var(--border);
 	background-clip: padding-box;
@@ -217,7 +221,7 @@ onUnmounted(() => controller.abort());
 	padding-inline-start: var(--spacing--xs);
 	margin-inline: calc(var(--spacing--2xs) * -1);
 
-	.search-shortcut {
+	.shortcut {
 		margin-inline-start: auto;
 	}
 

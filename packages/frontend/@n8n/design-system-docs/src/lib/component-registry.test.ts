@@ -48,16 +48,13 @@ describe('getReferenceGroups', () => {
 		]);
 	});
 
-	it('gives one row per prop, with required flag and default', () => {
-		const api = getComponentApi(name);
-		const props = getReferenceGroups(name)[0];
+	it('gives one row per prop, with the name, the required flag, and the default', () => {
+		const rows = getReferenceGroups(name)[0]?.rows ?? [];
+		const row = (prop: string) => rows.find((entry) => entry[0]?.value === prop);
 
-		expect(props?.rows).toHaveLength(api.props.length);
-		props?.rows.forEach((row, index) => {
-			const prop = api.props[index];
-			expect(row[0]).toEqual({ value: prop?.name, code: true, required: prop?.required });
-			expect(row[2]).toEqual({ value: prop?.default ?? '—', code: true });
-		});
+		expect(row('variant')?.[0]).toEqual({ value: 'variant', code: true, required: false });
+		expect(row('variant')?.[2]).toEqual({ value: '"solid"', code: true });
+		expect(row('label')?.[2]).toEqual({ value: '—', code: false });
 	});
 
 	it('shows a dash for an empty default and description in emits and slots', () => {

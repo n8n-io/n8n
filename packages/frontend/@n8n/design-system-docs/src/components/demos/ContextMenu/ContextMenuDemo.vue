@@ -17,14 +17,14 @@ function select(action: string) {
 	<div>
 		<N8nContextMenu :items="items" @select="select">
 			<template #trigger>
-				<div class="target" tabindex="0">Right-click to view workflow actions.</div>
+				<div :class="$style.target" tabindex="0">Right-click to view workflow actions.</div>
 			</template>
 		</N8nContextMenu>
 		<p v-if="selected" role="status">Selected action: {{ selected }}</p>
 	</div>
 </template>
 
-<style scoped>
+<style module>
 .target {
 	padding: var(--spacing--lg);
 	border: var(--border);

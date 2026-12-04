@@ -8,7 +8,7 @@ import { N8nButton, N8nHoverCard, N8nText } from '@n8n/design-system';
 			<N8nButton variant="outline" label="Publish" />
 		</template>
 		<template #content>
-			<N8nText tag="p" step="xs" color="text-base" class="content">
+			<N8nText tag="p" step="xs" color="text-base" :class="$style.content">
 				Publishing makes this workflow run on its trigger.
 				<a
 					href="https://docs.n8n.io/workflows/components/nodes/"
@@ -22,7 +22,7 @@ import { N8nButton, N8nHoverCard, N8nText } from '@n8n/design-system';
 	</N8nHoverCard>
 </template>
 
-<style scoped>
+<style module>
 .content {
 	margin: 0;
 	padding: var(--spacing--xs);

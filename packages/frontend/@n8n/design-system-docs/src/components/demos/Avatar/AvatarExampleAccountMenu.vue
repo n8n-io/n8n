@@ -30,12 +30,12 @@ import { N8nAvatar, N8nIcon } from '@n8n/design-system';
 	border: none;
 	border-radius: var(--radius);
 	background: transparent;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-size: var(--font-size--sm);
 	cursor: pointer;
 
 	&:hover {
-		background: var(--color--foreground--tint-1);
+		background: var(--background--hover);
 	}
 }
 
@@ -44,6 +44,6 @@ import { N8nAvatar, N8nIcon } from '@n8n/design-system';
 }
 
 .chevron {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

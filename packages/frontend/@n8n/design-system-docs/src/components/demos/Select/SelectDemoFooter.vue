@@ -56,11 +56,11 @@ function onCreateProject() {
 	padding: 0 var(--spacing--xs);
 	border: none;
 	background: transparent;
-	color: var(--color--primary);
+	color: var(--text-color);
 	cursor: pointer;
 
 	&:hover {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--subtle);
 	}
 }
 </style>

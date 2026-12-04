@@ -1,6 +1,6 @@
 /** Keep docs rules scoped so component examples retain their own styles. */
 :root {
-	--docs-accent: var(--color--primary);
+	--docs-accent: var(--text-color);
 	--docs-border: var(--border-color);
 }
 
@@ -26,25 +26,60 @@ body {
 	overflow: hidden;
 	line-height: 1.5;
 	margin: 0;
-	background: light-dark(var(--background--subtle), var(--color--neutral-950));
+	background: var(--background--subtle);
 	color: var(--text-color);
 	font-family: var(--font-family);
 	font-weight: var(--font-weight--regular);
 	letter-spacing: 0;
 }
 
+/** Below 48rem the nav is a full-screen overlay that the mobile header opens. */
+body {
+	--docs-header-height: calc(var(--height--md) + var(--spacing--xs) * 2);
+
+	@media (width < 48rem) {
+		flex-direction: column;
+	}
+}
+
+.docs-mobile-header {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: space-between;
+	block-size: var(--docs-header-height);
+	padding-inline: var(--spacing--sm);
+	border-block-end: 1px solid var(--border-color--subtle);
+
+	@media (width >= 48rem) {
+		display: none;
+	}
+}
+
+.docs-home-link {
+	display: inline-flex;
+}
+
 aside {
 	display: none;
-	width: min(18rem, 33vw);
+	flex-direction: column;
+	padding: var(--spacing--sm);
+	padding-block-end: var(--spacing--2xs);
+	padding-block-start: var(--spacing--md);
 	overflow-y: scroll;
 
 	@media (width >= 48rem) {
 		display: flex;
-		flex-direction: column;
-		padding: var(--spacing--sm);
-		padding-block-end: var(--spacing--2xs);
-		padding-block-start: var(--spacing--md);
+		width: min(18rem, 33vw);
 	}
+}
+
+body[data-nav-open] aside {
+	position: fixed;
+	inset: var(--docs-header-height) 0 0;
+	z-index: 10;
+	display: flex;
+	background: var(--background--subtle);
 }
 
 main {
@@ -55,15 +90,7 @@ main {
 	min-height: 0;
 	min-width: 0;
 	flex: 1;
-	/*margin: var(--spacing--2xs);
-  border: 1px solid var(--border-color--subtle);
-  background-clip: padding-box;
-  box-shadow: var(--shadow--xs);
-  border-radius: var(--radius--lg);*/
-	background-color: light-dark(
-		color-mix(in oklch, var(--color--neutral-white), black 1%),
-		color-mix(in oklch, var(--color--neutral-950), white 2%)
-	);
+	background-color: var(--background--surface);
 
 	@media (width >= 48rem) {
 		border-inline-start: 1px solid var(--border-color--subtle);
@@ -223,7 +250,7 @@ main {
 
 		&:where(dt) {
 			margin-block-start: 1em;
-			font-weight: 600;
+			font-weight: var(--font-weight--medium);
 		}
 
 		&:where(dd) {
@@ -266,7 +293,7 @@ main {
 			border-collapse: collapse;
 			font-size: var(--font-size--sm);
 			line-height: 1.5;
-			background-color: var(--background--surace);
+			background-color: var(--background--surface);
 			box-shadow: var(--shadow--outline), var(--shadow--xs);
 			border-radius: var(--radius--lg);
 			overflow: hidden;
@@ -328,21 +355,17 @@ main {
 
 .docs-skip {
 	position: absolute;
-	top: -100px;
+	inset-block-start: var(--spacing--xs);
+	inset-inline-start: var(--spacing--xs);
+	z-index: 20;
+	padding: var(--spacing--xs);
+	background: var(--background--surface);
+	translate: 0 calc(-100% - var(--spacing--lg));
 }
 .docs-skip:focus {
-	top: 8px;
-	left: 8px;
-	padding: 12px;
-	background: var(--background--color);
-	z-index: 10;
+	translate: none;
 }
-@media (max-width: 720px) {
-	.docs-nav {
-		padding: 16px;
-		border-bottom: 1px solid var(--docs-border);
-	}
-	.docs-content {
-		padding: 28px 20px;
-	}
+
+main:focus {
+	outline: none;
 }

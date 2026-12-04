@@ -3,7 +3,7 @@ import { N8nButton } from '@n8n/design-system';
 </script>
 
 <template>
-	<div class="demo-row">
+	<div :class="$style.demoRow">
 		<N8nButton size="xsmall" label="xsmall" />
 		<N8nButton size="small" label="small" />
 		<N8nButton size="medium" label="medium" />
@@ -12,8 +12,8 @@ import { N8nButton } from '@n8n/design-system';
 	</div>
 </template>
 
-<style scoped>
-.demo-row {
+<style module>
+.demoRow {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;

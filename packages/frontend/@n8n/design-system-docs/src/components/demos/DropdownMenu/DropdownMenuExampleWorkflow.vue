@@ -85,6 +85,8 @@ const items: Array<DropdownMenuItemProps<string>> = [
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/mixins';
+
 /** Cancel the right and bottom padding of the demo container so the app reaches its edges. */
 .frame {
 	flex: 1;
@@ -106,22 +108,22 @@ const items: Array<DropdownMenuItemProps<string>> = [
 	border-top: var(--border);
 	border-left: var(--border);
 	border-top-left-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	overflow: hidden;
 }
 
 .header {
 	display: flex;
 	align-items: center;
-	height: var(--navbar--height, 56px);
+	height: var(--spacing--3xl);
 	padding: var(--spacing--xs) var(--spacing--md);
-	border-bottom: var(--border-width) var(--border-style) var(--color--foreground);
+	border-bottom: var(--border-width) var(--border-style) var(--border-color);
 }
 
 .breadcrumbs {
 	display: flex;
 	align-items: center;
-	margin-right: var(--spacing--sm);
+	margin-inline-end: var(--spacing--sm);
 }
 
 .project {
@@ -133,7 +135,7 @@ const items: Array<DropdownMenuItemProps<string>> = [
 
 .separator {
 	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-	color: var(--color--foreground);
+	color: var(--border-color);
 	font-size: var(--font-size--xl);
 }
 
@@ -143,8 +145,7 @@ const items: Array<DropdownMenuItemProps<string>> = [
 
 .canvas {
 	height: 100%;
-	background-color: var(--color--background--light-2, var(--color--background));
-	background-image: radial-gradient(var(--color--foreground) 1px, transparent 1px);
-	background-size: 20px 20px;
+	background-color: var(--background--surface);
+	@include mixins.dotted-background(var(--spacing--md), var(--border-color));
 }
 </style>

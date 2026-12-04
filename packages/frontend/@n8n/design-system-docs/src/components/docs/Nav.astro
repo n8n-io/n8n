@@ -2,41 +2,17 @@
 import { N8nLogo } from '@n8n/design-system';
 import ThemeToggle from './ThemeToggle.vue';
 import Search from './Search.vue';
-
-type Group = 'components' | 'patterns';
-
-const enum LinkGroup {
-	Components = 'components',
-	Patterns = 'patterns',
-}
+import { listSitePages, type PageGroup } from '../../lib/docs-files.ts';
 
 interface Link {
 	href: string;
 	label: string;
-	group?: Group;
+	group?: PageGroup;
 }
 
-const groupedPages = import.meta.glob<{
-	frontmatter: { title: string; hide?: boolean };
-}>(['../../pages/components/**/*.mdx', '../../pages/patterns/**/*.mdx', '!../../pages/**/_*.mdx'], {
-	eager: true,
-});
-
-/** Find the nav group from the page path. */
-function getLinkGroup(path: string): LinkGroup {
-	if (path.startsWith('../../pages/patterns/')) return LinkGroup.Patterns;
-	return LinkGroup.Components;
-}
-
-const groupedLinks: Link[] = Object.entries(groupedPages)
-	.filter(([, page]) => page.frontmatter.hide !== true)
-	.map(
-		([path, page]): Link => ({
-			href: path.replace('../../pages', '').replace(/(?:\/index)?\.mdx$/, '/'),
-			label: page.frontmatter.title,
-			group: getLinkGroup(path),
-		}),
-	)
+const groupedLinks: Link[] = listSitePages()
+	.filter((page) => page.group !== null)
+	.map((page) => ({ href: page.url, label: page.title, group: page.group ?? undefined }))
 	.sort((a, b) => a.label.localeCompare(b.label));
 
 const DOC_LINKS: Link[] = [
@@ -48,8 +24,8 @@ const DOC_LINKS: Link[] = [
 
 const linkGroups = [
 	{ label: undefined, links: DOC_LINKS.filter((link) => !link.group) },
-	{ label: 'Patterns', links: DOC_LINKS.filter((link) => link.group === LinkGroup.Patterns) },
-	{ label: 'Components', links: DOC_LINKS.filter((link) => link.group === LinkGroup.Components) },
+	{ label: 'Patterns', links: DOC_LINKS.filter((link) => link.group === 'patterns') },
+	{ label: 'Components', links: DOC_LINKS.filter((link) => link.group === 'components') },
 ];
 
 const pathname = Astro.url.pathname.replace(/\/$/, '') || '/';
@@ -58,7 +34,7 @@ const pathname = Astro.url.pathname.replace(/\/$/, '') || '/';
 <nav>
   <div class="nav-header">
     <a class="home-link" href="/" aria-label="Home">
-      <N8nLogo size="small" collapsed={false} client:load />
+      <N8nLogo size="small" collapsed={false} />
     </a>
     <div class="nav-controls">
       <ThemeToggle client:load />
@@ -138,6 +114,11 @@ const pathname = Astro.url.pathname.replace(/\/$/, '') || '/';
   }
   .home-link {
     display: inline-flex;
+
+    /** The mobile header already shows the logo. */
+    @media (width < 48rem) {
+      display: none;
+    }
 
     &:focus-visible {
       @include focus.focus-ring;

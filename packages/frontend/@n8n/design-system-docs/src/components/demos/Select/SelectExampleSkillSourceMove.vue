@@ -58,7 +58,7 @@ const credentialItems = [
 	padding: var(--spacing--lg);
 	border: var(--border);
 	border-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 }
 
 .field {

@@ -23,13 +23,6 @@ function updateActive() {
 	active.value = current;
 }
 
-function connect() {
-	scrollRoot?.removeEventListener('scroll', updateActive);
-	scrollRoot = document.querySelector('.main-inner');
-	scrollRoot?.addEventListener('scroll', updateActive, { passive: true });
-	updateActive();
-}
-
 function closeOnFocusLeave(event: FocusEvent) {
 	if (
 		event.currentTarget instanceof HTMLElement &&
@@ -57,13 +50,13 @@ function navigate(slug: string) {
 }
 
 onMounted(() => {
-	connect();
-	document.addEventListener('astro:page-load', connect);
+	scrollRoot = document.querySelector('.main-inner');
+	scrollRoot?.addEventListener('scroll', updateActive, { passive: true });
+	updateActive();
 });
 
 onUnmounted(() => {
 	scrollRoot?.removeEventListener('scroll', updateActive);
-	document.removeEventListener('astro:page-load', connect);
 });
 </script>
 
@@ -234,7 +227,7 @@ onUnmounted(() => {
 
 .toc-links a[aria-current],
 .toc-links a:hover {
-	color: var(--color--primary);
+	color: var(--text-color);
 }
 
 @media (width < 64rem) {

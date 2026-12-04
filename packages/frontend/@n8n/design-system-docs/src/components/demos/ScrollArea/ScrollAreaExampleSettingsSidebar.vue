@@ -48,7 +48,7 @@ const sections = [
 .back {
 	padding: var(--spacing--sm);
 	font-size: var(--font-size--sm);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-decoration: none;
 }
 .scrollArea {
@@ -67,11 +67,11 @@ const sections = [
 	padding: var(--spacing--3xs) var(--spacing--xs);
 	border-radius: var(--radius--sm);
 	font-size: var(--font-size--sm);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-decoration: none;
 }
 .item:hover,
 .item:focus-visible {
-	background-color: var(--color--background--light-1);
+	background-color: var(--background--subtle);
 }
 </style>
