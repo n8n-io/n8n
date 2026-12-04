@@ -20,6 +20,7 @@ import {
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -42,6 +43,7 @@ const emit = defineEmits<{ updated: [app: AppResponse] }>();
 const open = defineModel<boolean>('open', { required: true });
 
 const i18n = useI18n();
+const toast = useToast();
 const rootStore = useRootStore();
 
 const label = ref('');
@@ -114,18 +116,41 @@ function toShieldReport(error: unknown): AppShieldReport | null {
 	return parsed.success ? parsed.data : null;
 }
 
+/** Says which checks passed, so a clean result still shows that n8n Shield ran. */
+function showShieldPassed(report: AppShieldReport) {
+	const tools = report.tools ?? [];
+	const below = report.findings.length;
+	const parts = [
+		tools.length > 0
+			? i18n.baseText('apps.shield.passed.withTools', { interpolate: { tools: tools.join(', ') } })
+			: i18n.baseText('apps.shield.passed.message'),
+		below > 0
+			? i18n.baseText('apps.shield.passed.belowThreshold', {
+					interpolate: {
+						count: String(below),
+						threshold: i18n.baseText(`apps.shield.severity.${report.threshold}`),
+					},
+				})
+			: null,
+	];
+	toast.showMessage({
+		type: 'success',
+		title: i18n.baseText('apps.shield.passed.title'),
+		message: parts.filter((part) => part !== null).join(' '),
+	});
+}
+
 async function publish() {
 	busy.value = true;
 	try {
-		emit(
-			'updated',
-			await publishApp(rootStore.restApiContext, props.app.projectId, props.app.id, {
-				versionId: props.version.id,
-				label: label.value,
-				description: description.value,
-				publishResources: publishResources.value,
-			}),
-		);
+		const result = await publishApp(rootStore.restApiContext, props.app.projectId, props.app.id, {
+			versionId: props.version.id,
+			label: label.value,
+			description: description.value,
+			publishResources: publishResources.value,
+		});
+		emit('updated', result);
+		if (result.shield) showShieldPassed(result.shield);
 		open.value = false;
 	} catch (error) {
 		shieldReport.value = toShieldReport(error);

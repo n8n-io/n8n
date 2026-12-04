@@ -6,7 +6,11 @@ import { mock } from 'vitest-mock-extended';
 import type { AppVersionService } from '../../versions/app-version.service';
 import { AppShieldBlockedError } from '../app-shield-blocked.error';
 import type { AppShieldConfig } from '../app-shield.config';
-import { AppShieldProvider, type AppShieldScanInput } from '../app-shield-provider';
+import {
+	AppShieldProvider,
+	type AppShieldScanInput,
+	type AppShieldScanResult,
+} from '../app-shield-provider';
 import { AppShieldProviderRegistry } from '../app-shield-provider-registry';
 import { AppShieldService } from '../app-shield.service';
 import type { AppShieldWebhookProvider } from '../providers/app-shield-webhook.provider';
@@ -17,7 +21,7 @@ const versionId = 'version-1';
 
 class FakeProvider extends AppShieldProvider {
 	readonly scan =
-		vi.fn<(input: AppShieldScanInput, signal: AbortSignal) => Promise<AppShieldFinding[]>>();
+		vi.fn<(input: AppShieldScanInput, signal: AbortSignal) => Promise<AppShieldScanResult>>();
 
 	constructor(readonly name: string) {
 		super();
@@ -39,8 +43,8 @@ function setup({
 	const webhook = new FakeProvider('webhook');
 	registry.register(scanner);
 	registry.register(webhook);
-	scanner.scan.mockResolvedValue([]);
-	webhook.scan.mockResolvedValue([]);
+	scanner.scan.mockResolvedValue({ findings: [] });
+	webhook.scan.mockResolvedValue({ findings: [] });
 	const versions = mock<AppVersionService>();
 	versions.readSource.mockResolvedValue(
 		new Map([
@@ -103,7 +107,7 @@ describe('AppShieldService', () => {
 
 	it('passes a version whose findings are below the threshold', async () => {
 		const { service, scanner } = setup();
-		scanner.scan.mockResolvedValue([finding({ severity: 'medium' })]);
+		scanner.scan.mockResolvedValue({ findings: [finding({ severity: 'medium' })] });
 
 		await expect(service.assertVersionPasses(projectId, appId, versionId)).resolves.toBeUndefined();
 		expect(await service.check(projectId, appId, versionId)).toMatchObject({
@@ -113,7 +117,9 @@ describe('AppShieldService', () => {
 
 	it('blocks a version with a finding at or above the threshold', async () => {
 		const { service, scanner } = setup({ providers: ['scanner', 'webhook'] });
-		scanner.scan.mockResolvedValue([finding({ severity: 'high' }), finding({ severity: 'low' })]);
+		scanner.scan.mockResolvedValue({
+			findings: [finding({ severity: 'high' }), finding({ severity: 'low' })],
+		});
 
 		const report = await blockedReport(service.assertVersionPasses(projectId, appId, versionId));
 
@@ -125,6 +131,18 @@ describe('AppShieldService', () => {
 			],
 			failures: [],
 		});
+	});
+
+	it('names the tools that checked the version, from the provider and its findings', async () => {
+		const { service, scanner } = setup();
+		scanner.scan.mockResolvedValue({
+			findings: [finding({ severity: 'low', tool: 'npm audit' })],
+			tools: ['Semgrep', 'npm audit'],
+		});
+
+		const report = await service.check(projectId, appId, versionId);
+
+		expect(report?.tools).toEqual(['Semgrep', 'npm audit']);
 	});
 
 	it('blocks and names the provider when a check fails', async () => {
@@ -159,9 +177,9 @@ describe('AppShieldService', () => {
 
 	it('blocks when a provider returns a finding in an unknown format', async () => {
 		const { service, scanner } = setup();
-		scanner.scan.mockResolvedValue([
-			{ severity: 'urgent', title: 'x' } as unknown as AppShieldFinding,
-		]);
+		scanner.scan.mockResolvedValue({
+			findings: [{ severity: 'urgent', title: 'x' } as unknown as AppShieldFinding],
+		});
 
 		const report = await blockedReport(service.assertVersionPasses(projectId, appId, versionId));
 
@@ -181,7 +199,7 @@ describe('AppShieldService', () => {
 
 	it('checks a blocked version again, so a change in the security tool takes effect', async () => {
 		const { service, scanner } = setup();
-		scanner.scan.mockResolvedValueOnce([finding({ severity: 'high' })]);
+		scanner.scan.mockResolvedValueOnce({ findings: [finding({ severity: 'high' })] });
 
 		await expect(service.assertVersionPasses(projectId, appId, versionId)).rejects.toThrow();
 		await service.assertVersionPasses(projectId, appId, versionId);

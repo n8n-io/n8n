@@ -1,4 +1,10 @@
-import { PublishAppDto, RestoreAppVersionDto, appVersionSchema } from '@n8n/api-types';
+import {
+	PublishAppDto,
+	RestoreAppVersionDto,
+	appVersionSchema,
+	type AppResponse,
+	type AppShieldPublishResult,
+} from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Body, Get, Post, ProjectScope, RestController } from '@n8n/decorators';
 import type { Response } from 'express';
@@ -6,6 +12,7 @@ import type { Response } from 'express';
 import { AppPublicationService } from './app-publication.service';
 import { AppsService } from '../apps.service';
 import { AppBindingsService } from '../bindings/app-bindings.service';
+import { AppShieldService } from '../shield/app-shield.service';
 import type { AppVersion } from '../versions/app-version.entity';
 import { AppVersionService } from '../versions/app-version.service';
 
@@ -27,6 +34,7 @@ export class AppPublicationController {
 		private readonly apps: AppsService,
 		private readonly versions: AppVersionService,
 		private readonly bindings: AppBindingsService,
+		private readonly shield: AppShieldService,
 	) {}
 
 	@Get('/versions')
@@ -59,7 +67,11 @@ export class AppPublicationController {
 
 	@Post('/publish')
 	@ProjectScope('app:update')
-	async publish(req: AppRequest, _res: Response, @Body dto: PublishAppDto) {
+	async publish(
+		req: AppRequest,
+		_res: Response,
+		@Body dto: PublishAppDto,
+	): Promise<AppResponse & AppShieldPublishResult> {
 		const { projectId, appId } = req.params;
 		const { versionId, publishResources, ...details } = dto;
 		if (publishResources) {
@@ -67,7 +79,10 @@ export class AppPublicationController {
 			await this.bindings.publishResources(req.user, projectId, appId, versionId);
 		}
 		await this.publication.publish(projectId, appId, versionId, details, { userId: req.user.id });
-		return await this.apps.getApp(projectId, appId);
+		const app = await this.apps.getApp(projectId, appId);
+		// The publish just passed the check, so this reads the kept report and runs no scan.
+		const shield = await this.shield.check(projectId, appId, versionId);
+		return shield ? { ...app, shield } : app;
 	}
 
 	@Post('/unpublish')

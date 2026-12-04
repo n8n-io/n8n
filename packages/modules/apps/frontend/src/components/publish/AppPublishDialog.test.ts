@@ -14,6 +14,9 @@ import { APP_SHIELD_FIX_KEY } from './appShieldFix';
 
 vi.mock('../../apps.api');
 
+const { showMessage } = vi.hoisted(() => ({ showMessage: vi.fn() }));
+vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showMessage }) }));
+
 const renderComponent = createComponentRenderer(AppPublishDialog, {
 	props: { open: true, app: testApp(), version: testVersion },
 	global: {
@@ -132,6 +135,48 @@ describe('AppPublishDialog', () => {
 				.compareDocumentPosition(screen.getByTestId('app-publish-name')) &
 				Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
+	});
+
+	it('says which tools passed when n8n Shield checked the version', async () => {
+		vi.mocked(publishApp).mockResolvedValue({
+			...testApp(),
+			shield: {
+				threshold: 'high',
+				findings: [
+					{
+						provider: 'webhook',
+						blocking: false,
+						severity: 'medium',
+						title: 'Company policy',
+						description: '',
+					},
+				],
+				failures: [],
+				tools: ['Semgrep', 'npm audit'],
+			},
+		});
+		renderComponent();
+
+		await userEvent.click(await screen.findByTestId('app-publish-dialog-confirm'));
+
+		await waitFor(() =>
+			expect(showMessage).toHaveBeenCalledWith({
+				type: 'success',
+				title: 'App published',
+				message:
+					"n8n Shield checked this version with Semgrep, npm audit. No blocking issues. Issues below High: 1. They don't block publishing.",
+			}),
+		);
+	});
+
+	it('shows no n8n Shield message when no checks ran', async () => {
+		vi.mocked(publishApp).mockResolvedValue(testApp());
+		renderComponent();
+
+		await userEvent.click(await screen.findByTestId('app-publish-dialog-confirm'));
+
+		await waitFor(() => expect(publishApp).toHaveBeenCalled());
+		expect(showMessage).not.toHaveBeenCalled();
 	});
 
 	describe('fix with the Assistant', () => {

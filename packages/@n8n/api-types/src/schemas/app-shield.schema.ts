@@ -50,5 +50,10 @@ export const appShieldReportSchema = z.object({
 	threshold: appShieldSeveritySchema,
 	findings: z.array(appShieldReportedFindingSchema),
 	failures: z.array(appShieldProviderFailureSchema),
+	/** The tools that checked the version, so a passing check can name them. */
+	tools: z.array(z.string()).optional(),
 });
 export type AppShieldReport = z.infer<typeof appShieldReportSchema>;
+
+/** A publish that passed n8n Shield returns the report, so the editor can say what checked it. */
+export type AppShieldPublishResult = { shield?: AppShieldReport };

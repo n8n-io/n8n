@@ -1,17 +1,23 @@
-import { appShieldFindingSchema, type AppShieldFinding } from '@n8n/api-types';
+import { appShieldFindingSchema } from '@n8n/api-types';
 import { OutboundHttp, type HttpRequestClient } from '@n8n/backend-network';
 import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 import { z } from 'zod';
 
 import { AppShieldConfig } from '../app-shield.config';
-import { AppShieldProvider, type AppShieldScanInput } from '../app-shield-provider';
+import {
+	AppShieldProvider,
+	type AppShieldScanInput,
+	type AppShieldScanResult,
+} from '../app-shield-provider';
 
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 
 /** The response that a webhook scanner sends back. An empty list means the version passes. */
 const webhookResponseSchema = z.object({
 	findings: z.array(appShieldFindingSchema).max(1000),
+	/** The tools that the scanner ran, for example `["Semgrep", "npm audit"]`. */
+	tools: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
 });
 
 export type AppShieldWebhookFile = { path: string; encoding: 'utf8' | 'base64'; content: string };
@@ -42,7 +48,7 @@ export class AppShieldWebhookProvider extends AppShieldProvider {
 		this.http = outboundHttp.requests();
 	}
 
-	async scan(input: AppShieldScanInput, signal: AbortSignal): Promise<AppShieldFinding[]> {
+	async scan(input: AppShieldScanInput, signal: AbortSignal): Promise<AppShieldScanResult> {
 		const { webhookUrl, webhookToken, webhookMaxRequestBytes, timeoutMs } = this.config;
 		if (!webhookUrl) {
 			throw new OperationalError(
@@ -86,7 +92,7 @@ export class AppShieldWebhookProvider extends AppShieldProvider {
 				`The webhook response is not in the expected format${where}: ${issue.message}`,
 			);
 		}
-		return parsed.data.findings;
+		return parsed.data;
 	}
 }
 

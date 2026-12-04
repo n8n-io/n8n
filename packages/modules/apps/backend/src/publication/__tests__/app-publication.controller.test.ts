@@ -8,6 +8,7 @@ import { AppPublicationController } from '../app-publication.controller';
 import type { AppPublicationService } from '../app-publication.service';
 import type { AppsService } from '../../apps.service';
 import type { AppBindingsService } from '../../bindings/app-bindings.service';
+import type { AppShieldService } from '../../shield/app-shield.service';
 import type { AppVersion } from '../../versions/app-version.entity';
 import type { AppVersionService } from '../../versions/app-version.service';
 import { AppAuthController } from '../../auth/app-auth.controller';
@@ -85,6 +86,7 @@ describe('AppPublicationController.restoreVersion', () => {
 			mock<AppsService>(),
 			mock<AppVersionService>(),
 			bindings,
+			mock<AppShieldService>(),
 		);
 		const user = mock<User>();
 		const req = mock<AuthenticatedRequest<{ projectId: string; appId: string; versionId: string }>>(
@@ -130,13 +132,16 @@ describe('AppPublicationController.publish', () => {
 	function setup() {
 		const publication = mock<AppPublicationService>();
 		const bindings = mock<AppBindingsService>();
+		const apps = mock<AppsService>();
+		const shield = mock<AppShieldService>();
 		const controller = new AppPublicationController(
 			publication,
-			mock<AppsService>(),
+			apps,
 			mock<AppVersionService>(),
 			bindings,
+			shield,
 		);
-		return { controller, publication, bindings };
+		return { controller, publication, bindings, apps, shield };
 	}
 
 	it('checks the app, then publishes the attached resources, then the app', async () => {
@@ -167,6 +172,18 @@ describe('AppPublicationController.publish', () => {
 			{ userId: 'user-1' },
 		);
 		expect(order).toEqual(['check', 'resources', 'app']);
+	});
+
+	it('returns the n8n Shield report of a passing publish, so the editor can name the checks', async () => {
+		const { controller, apps, shield } = setup();
+		apps.getApp.mockResolvedValue(mock({ id: 'app-1' }));
+		const report = { threshold: 'high' as const, findings: [], failures: [], tools: ['Semgrep'] };
+		shield.check.mockResolvedValue(report);
+
+		const result = await controller.publish(req, mock<Response>(), { versionId, label: 'v1' });
+
+		expect(shield.check).toHaveBeenCalledWith('p1', 'app-1', versionId);
+		expect(result).toMatchObject({ id: 'app-1', shield: report });
 	});
 
 	it('publishes no resource when the app cannot be published', async () => {

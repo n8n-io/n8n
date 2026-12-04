@@ -26,6 +26,13 @@ export type AppShieldScanInput = {
 	dependencies: LockedDependency[];
 };
 
+/** What a security check returns for one app version. */
+export type AppShieldScanResult = {
+	findings: AppShieldFinding[];
+	/** The tools that checked the version. A passing check has no findings to name them. */
+	tools?: string[];
+};
+
 /** A security check that n8n runs before it publishes an app version. */
 export abstract class AppShieldProvider {
 	/** The name an admin uses in `N8N_APPS_SHIELD_PROVIDERS`. */
@@ -35,7 +42,7 @@ export abstract class AppShieldProvider {
 	 * Returns the findings for one app version. Throw when the check cannot finish:
 	 * n8n then blocks the publish. Stop work when `signal` aborts.
 	 */
-	abstract scan(input: AppShieldScanInput, signal: AbortSignal): Promise<AppShieldFinding[]>;
+	abstract scan(input: AppShieldScanInput, signal: AbortSignal): Promise<AppShieldScanResult>;
 }
 
 const NODE_MODULES = 'node_modules/';

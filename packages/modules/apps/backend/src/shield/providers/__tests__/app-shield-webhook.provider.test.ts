@@ -78,7 +78,7 @@ describe('AppShieldWebhookProvider', () => {
 			],
 		});
 
-		const findings = await provider.scan(input, signal);
+		const { findings } = await provider.scan(input, signal);
 
 		expect(findings).toEqual([
 			{
@@ -105,6 +105,16 @@ describe('AppShieldWebhookProvider', () => {
 		expect(JSON.parse(request.body as string)).toEqual(toWebhookRequest(input));
 	});
 
+	it('returns the tools that the scanner ran', async () => {
+		const { provider, respond } = setup();
+		respond(200, { findings: [], tools: ['Semgrep', 'npm audit'] });
+
+		await expect(provider.scan(input, signal)).resolves.toEqual({
+			findings: [],
+			tools: ['Semgrep', 'npm audit'],
+		});
+	});
+
 	it('sends no Authorization header without a token', async () => {
 		const { provider, client, respond } = setup({ webhookToken: '' });
 		respond(200, { findings: [] });
@@ -118,9 +128,9 @@ describe('AppShieldWebhookProvider', () => {
 		const { provider, respond } = setup();
 		respond(200, JSON.stringify({ findings: [{ severity: 'low', title: 'Note' }] }));
 
-		await expect(provider.scan(input, signal)).resolves.toEqual([
-			{ severity: 'low', title: 'Note', description: '' },
-		]);
+		await expect(provider.scan(input, signal)).resolves.toEqual({
+			findings: [{ severity: 'low', title: 'Note', description: '' }],
+		});
 	});
 
 	it('fails without a webhook URL', async () => {

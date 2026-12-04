@@ -30,7 +30,7 @@ import { AppVersionService } from '../versions/app-version.service';
 const MAX_REASON_LENGTH = 500;
 
 type ProviderResult =
-	| { provider: string; findings: AppShieldReportedFinding[] }
+	| { provider: string; findings: AppShieldReportedFinding[]; tools: string[] }
 	| { provider: string; failure: string };
 
 /** Runs the configured security checks on an app version before it is published. */
@@ -92,13 +92,17 @@ export class AppShieldService {
 		const results = await Promise.all(providers.map(async (name) => await this.run(name, input)));
 
 		const report: AppShieldReport = { threshold: blockSeverity, findings: [], failures: [] };
+		const tools = new Set<string>();
 		for (const result of results) {
 			if ('failure' in result) {
 				report.failures.push({ provider: result.provider, reason: result.failure });
 			} else {
 				report.findings.push(...result.findings);
+				for (const tool of result.tools) tools.add(tool);
+				for (const { tool } of result.findings) if (tool) tools.add(tool);
 			}
 		}
+		if (tools.size > 0) report.tools = [...tools];
 		// Keep only passing reports. A blocked version is checked again, so a fix in the
 		// security tool or its rules takes effect on the next publish.
 		const passed =
@@ -126,7 +130,7 @@ export class AppShieldService {
 			};
 		}
 		try {
-			return { provider: name, findings: await this.scan(provider, input) };
+			return { provider: name, ...(await this.scan(provider, input)) };
 		} catch (error) {
 			this.logger.warn('An app security check did not finish.', {
 				provider: name,
@@ -141,16 +145,16 @@ export class AppShieldService {
 	private async scan(
 		provider: AppShieldProvider,
 		input: AppShieldScanInput,
-	): Promise<AppShieldReportedFinding[]> {
+	): Promise<{ findings: AppShieldReportedFinding[]; tools: string[] }> {
 		const { timeoutMs } = this.config;
 		const blockSeverity = this.blockSeverity();
 		const signal = AbortSignal.timeout(timeoutMs);
-		const findings = await raceAbort(
+		const result = await raceAbort(
 			provider.scan(input, signal),
 			signal,
 			() => new OperationalError(`No response after ${timeoutMs} ms.`),
 		);
-		return findings.map((finding) => {
+		const findings = result.findings.map((finding) => {
 			const parsed = appShieldFindingSchema.safeParse(finding);
 			if (!parsed.success) {
 				throw new OperationalError('The security check returned a finding in an unknown format.');
@@ -161,6 +165,7 @@ export class AppShieldService {
 				blocking: isAppShieldSeverityAtLeast(parsed.data.severity, blockSeverity),
 			};
 		});
+		return { findings, tools: result.tools ?? [] };
 	}
 }
 

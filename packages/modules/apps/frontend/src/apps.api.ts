@@ -8,6 +8,7 @@ import {
 	type AppListResponse,
 	type AppPreviewResponse,
 	type AppResponse,
+	type AppShieldPublishResult,
 	type AppVersionResponse,
 	type PublishAppDto,
 	type RestoreAppVersionDto,
@@ -102,7 +103,7 @@ export async function publishApp(
 	projectId: string,
 	appId: string,
 	publication: PublishAppDto,
-): Promise<AppResponse> {
+): Promise<AppResponse & AppShieldPublishResult> {
 	return await makeRestApiRequest(
 		context,
 		'POST',
