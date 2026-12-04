@@ -204,6 +204,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 					scope: 'instance',
 					matchedRuleId: 'deny-slack',
 					optInAvailable: false,
+					blockedAllow: false,
 				},
 				{
 					name: NOTION,
@@ -211,6 +212,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 					scope: 'project',
 					matchedRuleId: 'allow-notion',
 					optInAvailable: false,
+					blockedAllow: false,
 				},
 				{
 					name: GMAIL,
@@ -218,9 +220,25 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 					scope: 'instance',
 					matchedRuleId: null,
 					optInAvailable: false,
+					blockedAllow: false,
 				},
 			],
 		});
+	});
+
+	test('flags each type that the instance restricts under a project allow rule', async () => {
+		await putInstancePolicy(NODE_KIND_ROUTE, [rule('deny-slack', 'deny', SLACK)]);
+		await putProjectPolicy(NODE_KIND_ROUTE, [
+			{ id: 'allow-base', action: 'allow', selector: { kind: 'package', value: 'n8n-nodes-base' } },
+		]);
+
+		const response = await readAccess(NODE_KIND_ROUTE);
+
+		expect(response.body.data.types).toEqual([
+			expect.objectContaining({ name: SLACK, access: 'deny', blockedAllow: true }),
+			expect.objectContaining({ name: NOTION, access: 'allow', blockedAllow: false }),
+			expect.objectContaining({ name: GMAIL, access: 'allow', blockedAllow: false }),
+		]);
 	});
 
 	test('reports a delegated type without an opt-in as restricted by the instance, with opt-in available', async () => {
@@ -235,6 +253,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 			scope: 'instance',
 			matchedRuleId: 'delegate-notion',
 			optInAvailable: true,
+			blockedAllow: false,
 		});
 	});
 
@@ -282,6 +301,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 				scope: 'project',
 				matchedRuleId: 'deny-gmail-tool',
 				optInAvailable: false,
+				blockedAllow: false,
 			});
 		});
 
@@ -308,6 +328,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 				scope: 'instance',
 				matchedRuleId: 'deny-gmail-tool',
 				optInAvailable: false,
+				blockedAllow: false,
 			});
 		});
 
@@ -323,6 +344,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 				scope: 'project',
 				matchedRuleId: 'deny-gmail',
 				optInAvailable: false,
+				blockedAllow: false,
 			});
 		});
 
@@ -352,6 +374,7 @@ describe('GET /projects/:projectId/node-type-policies/project/access', () => {
 				scope: 'instance',
 				matchedRuleId: 'deny-gmail',
 				optInAvailable: false,
+				blockedAllow: false,
 			});
 		});
 	});
@@ -381,6 +404,7 @@ describe('GET /projects/:projectId/credential-type-policies/project/access', () 
 					scope: 'project',
 					matchedRuleId: 'allow-notion',
 					optInAvailable: false,
+					blockedAllow: false,
 				},
 				{
 					name: 'slackApi',
@@ -388,6 +412,7 @@ describe('GET /projects/:projectId/credential-type-policies/project/access', () 
 					scope: 'instance',
 					matchedRuleId: null,
 					optInAvailable: false,
+					blockedAllow: false,
 				},
 			],
 		});
