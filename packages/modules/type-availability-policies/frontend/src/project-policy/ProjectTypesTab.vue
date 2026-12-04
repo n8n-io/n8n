@@ -11,8 +11,7 @@ import type { RestrictedTypeKind } from '../type-availability-policies.constants
 
 const props = defineProps<{
 	kind: RestrictedTypeKind;
-	/** Not set while the project list loads. */
-	projectName?: string;
+	projectName: string;
 }>();
 
 const emit = defineEmits<{ open: [name: string] }>();

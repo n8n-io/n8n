@@ -28,12 +28,9 @@ const BULK_SAVED_KEY: Record<NonDelegatingPolicyAction, Record<RestrictedTypeKin
 
 /**
  * The access of every type of one kind in the open project, for a tab of the project page. A tab
- * adds its own bulk selection. `projectName` is `undefined` while the project list loads.
+ * adds its own bulk selection.
  */
-export function useProjectTypeAccess(
-	kind: RestrictedTypeKind,
-	projectName: () => string | undefined,
-) {
+export function useProjectTypeAccess(kind: RestrictedTypeKind, projectName: () => string) {
 	const i18n = useI18n();
 	const toast = useToast();
 	const store = useProjectPolicyStore();
@@ -47,8 +44,7 @@ export function useProjectTypeAccess(
 				adjustToNumber: count,
 				interpolate: {
 					count: String(count),
-					project:
-						projectName() ?? i18n.baseText('typeAvailabilityPolicies.projectPolicy.thisProject'),
+					project: projectName(),
 				},
 			}),
 		});

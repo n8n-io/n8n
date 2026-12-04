@@ -210,6 +210,14 @@ async function answerReview(button: string) {
 	await userEvent.click(within(review).getByRole('button', { name: button }));
 }
 
+/** Selects the rows with these names and clicks Restrict in the bulk bar. */
+async function restrictSelected(names: string[]) {
+	for (const name of names) await userEvent.click(rowCheckbox(screen.getByRole, name));
+	await userEvent.click(
+		within(screen.getByTestId('selected-items-info')).getByRole('button', { name: 'Restrict' }),
+	);
+}
+
 const setByOf = (getByTestId: (id: string) => HTMLElement, name: string) =>
 	setByCell(getByTestId, name).textContent?.trim();
 
@@ -690,7 +698,7 @@ describe('ProjectPolicyView', () => {
 
 			expect(
 				await screen.findByText(
-					"Users of this project won't be able to add or use this node. In this project it's currently used in:",
+					"Users in this project won't be able to add or use this node. It's currently used in:",
 				),
 			).toBeInTheDocument();
 			expect(screen.getByText('3 uses across 2 workflows')).toBeInTheDocument();
@@ -934,11 +942,7 @@ describe('ProjectPolicyView', () => {
 			expect(getByTestId('instance-policy-select-all')).toHaveTextContent('Select all 2 rows');
 			expect(rowCheckbox(getByRole, 'Telegram')).toBeDisabled();
 
-			await userEvent.click(rowCheckbox(getByRole, 'Slack'));
-			await userEvent.click(rowCheckbox(getByRole, 'Slack Trigger'));
-			await userEvent.click(
-				within(getByTestId('selected-items-info')).getByRole('button', { name: 'Restrict' }),
-			);
+			await restrictSelected(['Slack', 'Slack Trigger']);
 			// Only Slack is in use, so the review counts it, and it restricts both rows.
 			expect(
 				await screen.findByText('Restrict 2 nodes in Security Engineering?'),
@@ -972,6 +976,25 @@ describe('ProjectPolicyView', () => {
 			expect(setByOf(getByTestId, TELEGRAM)).toBe('Locked by instance');
 		});
 
+		it('says "this project" in the review and the toast while the project list loads', async () => {
+			mocks.fetchProjectPolicies.mockReturnValue(new Promise(() => {}));
+			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			const { findByText } = renderPage();
+			await findByText('Slack');
+
+			await restrictSelected(['Slack', 'Slack Trigger']);
+
+			expect(await screen.findByText('Restrict 2 nodes in this project?')).toBeInTheDocument();
+			await answerReview('Restrict');
+
+			await waitFor(() =>
+				expect(mocks.showMessage).toHaveBeenCalledWith({
+					type: 'success',
+					title: '2 nodes restricted in this project',
+				}),
+			);
+		});
+
 		it('shows the usage in this project of the selected types, and changes nothing when the admin cancels', async () => {
 			mocks.fetchProjectAccess.mockImplementation(
 				async (_context: unknown, kind: RestrictedTypeKind) =>
@@ -995,12 +1018,7 @@ describe('ProjectPolicyView', () => {
 			const { findByText, getByRole, getByTestId } = renderPage();
 			await findByText('Notion');
 
-			for (const name of ['Slack', 'Slack Trigger', 'Notion']) {
-				await userEvent.click(rowCheckbox(getByRole, name));
-			}
-			await userEvent.click(
-				within(getByTestId('selected-items-info')).getByRole('button', { name: 'Restrict' }),
-			);
+			await restrictSelected(['Slack', 'Slack Trigger', 'Notion']);
 
 			expect(
 				await screen.findByText('Restrict 3 nodes in Security Engineering?'),
@@ -1011,8 +1029,12 @@ describe('ProjectPolicyView', () => {
 				),
 			).toBeInTheDocument();
 			// The counts of this project, not of the instance.
-			expect(screen.getByText('8 uses across 3 workflows')).toBeInTheDocument();
-			expect(screen.getByText('1 active workflow')).toBeInTheDocument();
+			expect(
+				screen.getByText('Slack: 3 uses across 2 workflows, 1 active workflow'),
+			).toBeInTheDocument();
+			expect(
+				screen.getByText('Notion: 5 uses across 1 workflow, 0 active workflows'),
+			).toBeInTheDocument();
 			expect(mocks.fetchNodeTypeUsage).not.toHaveBeenCalled();
 
 			await answerReview('Cancel');
@@ -1129,14 +1151,10 @@ describe('ProjectPolicyView', () => {
 						type(TELEGRAM, 'allow', 'instance'),
 					]),
 				);
-			const { findByText, getByRole, getByTestId } = renderPage();
+			const { findByText, getByTestId } = renderPage();
 			await findByText('Slack');
 
-			await userEvent.click(rowCheckbox(getByRole, 'Slack'));
-			await userEvent.click(rowCheckbox(getByRole, 'Slack Trigger'));
-			await userEvent.click(
-				within(getByTestId('selected-items-info')).getByRole('button', { name: 'Restrict' }),
-			);
+			await restrictSelected(['Slack', 'Slack Trigger']);
 			await answerReview('Restrict');
 
 			await waitFor(() =>

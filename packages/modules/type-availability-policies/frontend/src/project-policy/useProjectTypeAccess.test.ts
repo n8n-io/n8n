@@ -34,6 +34,8 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 const SLACK = 'n8n-nodes-base.slack';
 const TELEGRAM = 'n8n-nodes-base.telegram';
 const NOTION = 'n8n-nodes-base.notion';
+const SLACK_API = 'slackApi';
+const GITHUB_API = 'githubApi';
 const IN_USE = { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 };
 
 const policy = (
@@ -68,15 +70,12 @@ const access = (projectVersion: number, types: ProjectTypeAccess[]) => ({
 	types,
 });
 
-const setup = async (
-	kind: 'node' | 'credential' = 'node',
-	projectName: () => string | undefined = () => 'Security Engineering',
-) => {
+const setup = async (kind: 'node' | 'credential' = 'node') => {
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	const store = useProjectPolicyStore();
 	store.open('project-1');
 	await store.load([kind]);
-	const access = useProjectTypeAccess(kind, projectName);
+	const access = useProjectTypeAccess(kind, () => 'Security Engineering');
 	// The tab adds the bulk selection, as here.
 	return { ...access, ...useBulkSelection(access.changeAccessMany) };
 };
@@ -478,38 +477,53 @@ describe('useProjectTypeAccess', () => {
 			{ name: TELEGRAM, label: 'Telegram' },
 		];
 
-		it('names the count and the project after a bulk restriction saves', async () => {
-			const { bulkChange } = await setup();
-
-			await bulkChange(allThree, 'deny');
-
-			expect(mocks.showMessage).toHaveBeenCalledWith({
-				type: 'success',
+		it.each([
+			{
+				kind: 'node',
+				action: 'deny',
+				names: [SLACK, NOTION, TELEGRAM],
 				title: '3 nodes restricted in Security Engineering',
-			});
-		});
+			},
+			{
+				kind: 'node',
+				action: 'deny',
+				names: [SLACK],
+				title: '1 node restricted in Security Engineering',
+			},
+			{
+				kind: 'credential',
+				action: 'allow',
+				names: [GITHUB_API, SLACK_API],
+				title: '2 credential types allowed in Security Engineering',
+			},
+			{
+				kind: 'credential',
+				action: 'allow',
+				names: [SLACK_API],
+				title: '1 credential type allowed in Security Engineering',
+			},
+		] as const)(
+			'says "$title" after the bulk change saves',
+			async ({ kind, action, names, title }) => {
+				// Each type starts with the other access, so the save changes all of them.
+				mocks.fetchProjectAccess.mockResolvedValue(
+					access(
+						1,
+						names.map((name) =>
+							action === 'deny' ? type(name, 'allow', 'instance') : type(name, 'deny', 'project'),
+						),
+					),
+				);
+				const { bulkChange } = await setup(kind);
 
-		it('names the count and the project after a bulk allow saves', async () => {
-			const GITHUB_API = 'githubApi';
-			const SLACK_API = 'slackApi';
-			mocks.fetchProjectAccess.mockResolvedValue(
-				access(1, [type(GITHUB_API, 'deny', 'project'), type(SLACK_API, 'deny', 'project')]),
-			);
-			const { bulkChange } = await setup('credential');
+				await bulkChange(
+					names.map((name) => ({ name, label: name })),
+					action,
+				);
 
-			await bulkChange(
-				[
-					{ name: GITHUB_API, label: 'GitHub API' },
-					{ name: SLACK_API, label: 'Slack API' },
-				],
-				'allow',
-			);
-
-			expect(mocks.showMessage).toHaveBeenCalledWith({
-				type: 'success',
-				title: '2 credentials allowed in Security Engineering',
-			});
-		});
+				expect(mocks.showMessage).toHaveBeenCalledWith({ type: 'success', title });
+			},
+		);
 
 		it('counts only the types that the save changed', async () => {
 			mocks.fetchProjectAccess.mockResolvedValue(
@@ -526,17 +540,6 @@ describe('useProjectTypeAccess', () => {
 			expect(mocks.showMessage).toHaveBeenCalledWith({
 				type: 'success',
 				title: '2 nodes restricted in Security Engineering',
-			});
-		});
-
-		it('says "this project" while the project name is not known', async () => {
-			const { bulkChange } = await setup('node', () => undefined);
-
-			await bulkChange(allThree, 'deny');
-
-			expect(mocks.showMessage).toHaveBeenCalledWith({
-				type: 'success',
-				title: '3 nodes restricted in this project',
 			});
 		});
 
