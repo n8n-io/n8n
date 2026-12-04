@@ -1,0 +1,59 @@
+packages/frontend/@n8n/design-system-docs/src/components/demos/ContextMenu/ContextMenuExampleCanvasNode.vue
+  s_d7585e5be1f6cd::t_aeaf6dda0a0c92 98-100,108
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuExampleWorkflow.vue
+  s_d7585e5be1f6cd::t_aeaf6dda0a0c92 88-89,111,118,120,126,138,148-149
+packages/frontend/@n8n/design-system-docs/src/components/demos/Avatar/AvatarExampleAccountMenu.vue
+  s_d7585e5be1f6cd::t_86fbe70bd2ead3 33,38,47
+packages/frontend/@n8n/design-system-docs/src/components/demos/Button/ButtonExampleProjectHeader.vue
+  s_d7585e5be1f6cd::t_ec6f9e4d6f484d 42
+packages/frontend/@n8n/design-system-docs/src/components/demos/DropdownMenu/DropdownMenuExampleWorkflowCard.vue
+  s_d7585e5be1f6cd::t_11ebaba44cc53a 120
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonExampleDismiss.vue
+  s_d7585e5be1f6cd::t_b18a37c2fda99d 19,27,34,42
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverDemoControlled.vue
+  s_d7585e5be1f6cd::t_f6b6c5b39a3bbf 24,30-31,33-34,36,42-43,47,76,105
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverExampleExecutionsFilter.vue
+  s_d7585e5be1f6cd::t_d2bf187d8aab3d 47-48,52,68,83
+packages/frontend/@n8n/design-system-docs/src/components/demos/Popover/PopoverExampleStickyColor.vue
+  s_d7585e5be1f6cd::t_dd6df8c0bcc492 19,22,34,52,56,71,89
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupExampleApiKeyScopes.vue
+  s_d7585e5be1f6cd::t_7f152dee10a534 61-62
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaExampleSettingsSidebar.vue
+  s_d7585e5be1f6cd::t_da38d1c933a35a 51,70,75
+packages/frontend/@n8n/design-system-docs/src/components/demos/SearchAndFilter/SearchAndFilterDemoControls.vue
+  s_d7585e5be1f6cd::t_eed8942442440f 101
+packages/frontend/@n8n/design-system-docs/src/components/demos/SearchAndFilter/SearchAndFilterDemoUsage.vue
+  s_d7585e5be1f6cd::t_b12e4e312e83c0 345
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectDemoFooter.vue
+  s_d7585e5be1f6cd::t_8890e16fc20b24 59,63
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectExamplePlanMode.vue
+  s_d7585e5be1f6cd::t_998b109415e938 68
+packages/frontend/@n8n/design-system-docs/src/components/demos/Select/SelectExampleSkillSourceMove.vue
+  s_d7585e5be1f6cd::t_94b14d50a3efcd 61
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerExampleDataTable.vue
+  s_d7585e5be1f6cd::t_3af1d56071496a 53
+packages/frontend/@n8n/design-system-docs/src/components/demos/Spinner/SpinnerExamplePageLoad.vue
+  s_d7585e5be1f6cd::t_26b8c871250a32 21
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchExampleNodeParameters.vue
+  s_d7585e5be1f6cd::t_2f436e3948dce2 34
+packages/frontend/@n8n/design-system-docs/src/components/docs/TableOfContents.vue
+  s_d7585e5be1f6cd::t_d464d6960ecbca 53-55,230
+packages/frontend/@n8n/design-system-docs/src/styles/docs.css
+  s_d7585e5be1f6cd::t_4cd6e877418a60 3,29,36-62,65-68,73,77-84,93,253,296,358-363,366,368-370
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "59ac774af8f47bdbb0fa24b8abbac205e6317c83",
+  "prompts": {},
+  "sessions": {
+    "s_d7585e5be1f6cd": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a241c5-7290-76c9-b15e-eb0a6c170835",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
