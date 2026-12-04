@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // Agent runtime case contract. Shared with lang-tracer:
-// `agentRun` on the case says how its seeded Agent is run, and `userTurns` /
-// `sessions` on a scenario say how the simulated user talks to it.
+// `agentRun` on the case says how its seeded Agent is run, and `sessions` on a
+// scenario say how the simulated user talks to it.
 // ---------------------------------------------------------------------------
 
 import {
@@ -143,9 +143,12 @@ export const AgentApprovalsSchema = instanceAiEvalAgentApprovalPolicySchema;
 
 export type AgentApprovals = z.infer<typeof AgentApprovalsSchema>;
 
-/** A session may grade what happened in it, e.g. recall in a later session. Its
+/** A session may grade what happened in it, e.g. recall in a later session.
+ *  `firstMessage` is sent word for word as the session's first message;
+ *  without it the simulated user writes the opening from `goal`. Its
  *  `approvals` replaces the scenario's for the session. */
 export const AgentSessionSchema = AgentUserTurnsSchema.extend({
+	firstMessage: z.string().min(1).optional(),
 	expectations: AgentExpectationsSchema.optional(),
 	approvals: AgentApprovalsSchema.optional(),
 }).strict();
@@ -158,9 +161,11 @@ export const AgentSessionsSchema = z.array(AgentSessionSchema).min(1).max(MAX_SE
 export const agentScenarioFields = {
 	/** Required (≥1, here or on a session) in direct mode. */
 	expectations: AgentExpectationsSchema.optional(),
-	/** Omitted = a single opening message, as today. */
+	/** Deprecated: use one session instead. Still runs, as one session that
+	 *  opens with the seed's message; `selectCases` warns about it. */
 	userTurns: AgentUserTurnsSchema.optional(),
-	/** One thread per session, all for the same user (episodic memory). */
+	/** Omitted = a single opening message. One thread per session, all for the
+	 *  same user (episodic memory). */
 	sessions: AgentSessionsSchema.optional(),
 	/** Omitted = every approval request is granted. */
 	approvals: AgentApprovalsSchema.optional(),

@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
-// Multi-turn Agent runs. A scenario with `userTurns` or
-// `sessions` talks to the Agent through a simulated user, one eval thread
+// Multi-turn Agent runs. A scenario with `sessions` (or the deprecated
+// `userTurns`) talks to the Agent through a simulated user, one eval thread
 // per session, all for the same simulated user (resource id). The server
 // keeps each thread (agent-execution.service.ts, `thread`).
 //
@@ -29,14 +29,13 @@ import type {
 
 /** One thread the simulated user drives toward `goal`. `opening`: who writes the
  *  thread's first message — the seed (generated from the data setup, as a
- *  single-shot run does) or the simulated user, from the goal. */
-export interface AgentSessionPlan {
-	goal: string;
-	maxTurns: number;
-	opening: 'seed' | 'user';
-	/** Sent on every turn of the session. Omitted: every approval is granted. */
-	approvals?: AgentApprovals;
-}
+ *  single-shot run does), the case (`firstMessage`, word for word), or the
+ *  simulated user, from the goal. `approvals` is sent on every turn of the
+ *  session; omitted, every approval is granted. */
+export type AgentSessionPlan = { goal: string; maxTurns: number; approvals?: AgentApprovals } & (
+	| { opening: 'seed' | 'user' }
+	| { opening: 'fixed'; firstMessage: string }
+);
 
 export interface AgentConversationTurn {
 	userMessage: string;
@@ -54,7 +53,7 @@ export interface AgentConversationSession {
 export interface AgentConversation {
 	resourceId: string;
 	sessions: AgentConversationSession[];
-	/** The scenario declares `sessions`, so the transcript marks each one, even a single one. */
+	/** The transcript marks each session (see `marksSessions`). */
 	usesSessions: boolean;
 }
 
@@ -94,18 +93,28 @@ export function agentSessionPlans(scenario: ExecutionScenario): AgentSessionPlan
 		return effective === undefined ? {} : { approvals: effective };
 	};
 	if (scenario.sessions) {
-		return scenario.sessions.map(({ goal, maxTurns, approvals }) => ({
-			goal,
-			maxTurns,
-			opening: 'user',
-			...policy(approvals),
-		}));
+		return scenario.sessions.map(({ goal, maxTurns, firstMessage, approvals }) =>
+			firstMessage !== undefined
+				? { goal, maxTurns, opening: 'fixed', firstMessage, ...policy(approvals) }
+				: { goal, maxTurns, opening: 'user', ...policy(approvals) },
+		);
 	}
+	// Deprecated: one session that opens with the seed's message.
 	if (scenario.userTurns) {
 		const { goal, maxTurns } = scenario.userTurns;
 		return [{ goal, maxTurns, opening: 'seed', ...policy(undefined) }];
 	}
 	return undefined;
+}
+
+/**
+ * Whether the judge's transcript marks each session: when there are several,
+ * or when a session grades its own expectations ("In session 1: …"). A lone
+ * session graded by the scenario reads as one plain chat.
+ */
+export function marksSessions(scenario: ExecutionScenario): boolean {
+	const sessions = scenario.sessions ?? [];
+	return sessions.length > 1 || sessions.some((session) => (session.expectations ?? []).length > 0);
 }
 
 export function newEvalResourceId(): string {
@@ -123,12 +132,14 @@ interface ConversationContext {
 
 /**
  * Run every session in order, each in a new thread for the same resource id.
- * A `userTurns` thread opens with the seed's message; every session of a
- * `sessions` scenario with the simulated user's own opening for its goal. A
- * failed turn ends the conversation.
+ * Each session opens as its plan says: with the seed's message, its fixed
+ * first message, or the simulated user's own opening for its goal. A failed
+ * turn ends the conversation.
  */
 export async function runAgentConversation(input: {
 	plans: AgentSessionPlan[];
+	/** Mark each session in the transcript (`marksSessions`). */
+	markSessions?: boolean;
 	dataSetup: string;
 	user: AgentUserProxy;
 	executeTurn: ExecuteAgentTurn;
@@ -158,9 +169,7 @@ export async function runAgentConversation(input: {
 		throw withTurnCount(error, countTurns(sessions));
 	}
 	await releaseWorld(sessions, context);
-	// Only `sessions` plans open with the simulated user's message (agentSessionPlans).
-	const usesSessions = input.plans.some((plan) => plan.opening === 'user');
-	return { resourceId: context.resourceId, sessions, usesSessions };
+	return { resourceId: context.resourceId, sessions, usesSessions: input.markSessions === true };
 }
 
 /**
@@ -226,9 +235,8 @@ async function runSession(
 			transcript: userTurnsOf(session.turns),
 			earlierSessions: earlier.map((done) => userTurnsOf(done.turns)),
 		});
-	const fromUser = plan.opening === 'user';
-	let message = fromUser ? await nextMessage() : undefined;
-	if (fromUser && message === undefined) return;
+	let message = await openingMessage(plan, nextMessage);
+	if (plan.opening !== 'seed' && message === undefined) return;
 	while (session.turns.length < plan.maxTurns) {
 		const expectedTurn = session.turns.length + 1;
 		const final = last && expectedTurn === plan.maxTurns;
@@ -241,6 +249,15 @@ async function runSession(
 		message = await nextMessage();
 		if (message === undefined) break;
 	}
+}
+
+/** The session's first message; undefined lets the seed open it. */
+async function openingMessage(
+	plan: AgentSessionPlan,
+	fromUser: () => Promise<string | undefined>,
+): Promise<string | undefined> {
+	if (plan.opening === 'fixed') return plan.firstMessage;
+	return plan.opening === 'user' ? await fromUser() : undefined;
 }
 
 async function runTurn(

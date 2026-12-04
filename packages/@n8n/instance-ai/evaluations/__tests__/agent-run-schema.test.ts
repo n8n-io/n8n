@@ -349,6 +349,32 @@ describe('scenario userTurns and sessions', () => {
 		]);
 	});
 
+	it('keeps a session firstMessage', () => {
+		const parsed = EvalTestCaseSchema.parse(
+			directCase({
+				executionScenarios: [
+					{ ...scenario, sessions: [{ goal: 'g', firstMessage: 'Refund order 42, please.' }] },
+				],
+			}),
+		);
+
+		expect(parsed.executionScenarios?.[0].sessions?.[0]).toEqual({
+			goal: 'g',
+			maxTurns: 6,
+			firstMessage: 'Refund order 42, please.',
+		});
+	});
+
+	it('rejects an empty firstMessage', () => {
+		expect(
+			issueMessages(
+				directCase({
+					executionScenarios: [{ ...scenario, sessions: [{ goal: 'g', firstMessage: '' }] }],
+				}),
+			),
+		).not.toEqual([]);
+	});
+
 	it.each([0, 21, 2.5])('rejects maxTurns %s', (maxTurns) => {
 		expect(
 			issueMessages(

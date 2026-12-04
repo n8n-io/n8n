@@ -25,6 +25,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import {
 	agentSessionPlans,
+	marksSessions,
 	conversationTranscript,
 	conversationTurnCount,
 	mergeConversationResult,
@@ -380,6 +381,7 @@ async function runAgentScenarioTurns(
 	if (!plans) return { evalResult: await executeAgentTurn(client, target), turnCount: 1 };
 	const conversation = await runAgentConversation({
 		plans,
+		markSessions: marksSessions(target.scenario),
 		dataSetup: target.scenario.dataSetup,
 		user: agentSessionPlans(target.scenario)
 			? createAgentUserProxy({ logger: target.logger })
@@ -520,7 +522,7 @@ async function gradeAgentExpectations(
  * result — the agent-artifact counterpart of runScenario. The agent reasons
  * with its real model; its tools' outbound HTTP is served by the mock layer and
  * its Data Table tools read the real table, seeded with the scenario's rows first.
- * A scenario with `userTurns` or `sessions` runs as a conversation; one with
+ * A scenario with `sessions` (or the deprecated `userTurns`) runs as a conversation; one with
  * `expectations` is graded per expectation and passes only if all of them hold.
  */
 export async function executeAgentScenario(
