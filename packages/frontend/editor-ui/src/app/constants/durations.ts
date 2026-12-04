@@ -57,6 +57,9 @@ export const TRIMMED_RUN_DATA_FILL_DELAY = 3 * TIME.SECOND;
 /** How long an active engine v2 run can send no push message before the editor fetches it. */
 export const EXECUTION_PUSH_SILENCE_REPAIR_DELAY = 10 * TIME.SECOND;
 
+/** The longest wait between two fetches of a silent run. The wait doubles after each fetch that changes nothing. */
+export const EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY = 60 * TIME.SECOND;
+
 export const LOADING_ANIMATION_MIN_DURATION = 1000;
 
 export const AGENT_EXTERNAL_UPDATE_NOTICE_DURATION = 5 * TIME.MINUTE;

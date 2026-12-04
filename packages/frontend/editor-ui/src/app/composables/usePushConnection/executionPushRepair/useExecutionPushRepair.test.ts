@@ -4,7 +4,10 @@ import { createPinia, setActivePinia } from 'pinia';
 import type { PushMessage } from '@n8n/api-types';
 import type { ExecutionStatus, IConnections, IRunData, ITaskData } from 'n8n-workflow';
 import { createTestWorkflowExecutionResponse } from '@/__tests__/mocks';
-import { EXECUTION_PUSH_SILENCE_REPAIR_DELAY } from '@/app/constants';
+import {
+	EXECUTION_PUSH_SILENCE_REPAIR_DELAY,
+	EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY,
+} from '@/app/constants';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import {
 	createWorkflowDocumentId,
@@ -173,6 +176,41 @@ describe('useExecutionPushRepair', () => {
 		await vi.advanceTimersByTimeAsync(EXECUTION_PUSH_SILENCE_REPAIR_DELAY);
 		expect(getExecution).toHaveBeenCalledTimes(2);
 		expect(executionState().activeExecutionId).toBeUndefined();
+	});
+
+	it('doubles the wait after each fetch that changes nothing, up to a minute, and resets it on a message', async () => {
+		trackRun();
+		repair.start();
+
+		const fetchesAfter = async (ms: number) => {
+			await vi.advanceTimersByTimeAsync(ms);
+			return getExecution.mock.calls.length;
+		};
+
+		expect(await fetchesAfter(EXECUTION_PUSH_SILENCE_REPAIR_DELAY)).toBe(1);
+		expect(await fetchesAfter(2 * EXECUTION_PUSH_SILENCE_REPAIR_DELAY - 1)).toBe(1);
+		expect(await fetchesAfter(1)).toBe(2);
+		expect(await fetchesAfter(4 * EXECUTION_PUSH_SILENCE_REPAIR_DELAY)).toBe(3);
+		expect(await fetchesAfter(EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY)).toBe(4);
+		expect(await fetchesAfter(EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY)).toBe(5);
+
+		repair.onPushMessage(nodeMessage('nodeExecuteBefore', 'Fast', 0));
+		expect(await fetchesAfter(EXECUTION_PUSH_SILENCE_REPAIR_DELAY)).toBe(6);
+	});
+
+	it('does not fetch a silent run while the tab is hidden, and fetches it when the tab is visible again', async () => {
+		trackRun();
+		repair.start();
+		const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+
+		await vi.advanceTimersByTimeAsync(5 * EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY);
+		expect(getExecution).not.toHaveBeenCalled();
+
+		hidden.mockReturnValue(false);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(getExecution).toHaveBeenCalledTimes(1);
+		hidden.mockRestore();
 	});
 
 	it('ends a run whose finished message was lost', async () => {

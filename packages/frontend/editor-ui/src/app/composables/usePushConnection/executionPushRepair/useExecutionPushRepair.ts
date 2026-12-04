@@ -60,7 +60,7 @@ export function useExecutionPushRepair({
 		executionState,
 		rememberedRuns,
 		execution,
-	}: ApplyRepairPlanOptions): void {
+	}: ApplyRepairPlanOptions): boolean {
 		const executionDataStore = useExecutionDataStore(createExecutionDataId(executionId));
 		const startedData = executionDataStore.executionStartedData;
 		const plan = planExecutionPushRepair({
@@ -82,6 +82,7 @@ export function useExecutionPushRepair({
 		for (const run of plan.runsToStop) {
 			executionState.executingNode.removeExecutingNode(run.nodeName, run.executionIndex);
 		}
+		return plan.tasksToWrite.length > 0 || plan.runsToStop.length > 0;
 	}
 
 	async function fetchAndApply(): Promise<void> {
@@ -96,7 +97,7 @@ export function useExecutionPushRepair({
 			execution = await useWorkflowsStore().getExecution(executionId);
 		} catch {
 			// Try again later. The run-end refetch also fills the canvas.
-			silenceTimer.arm();
+			silenceTimer.backOff();
 			return;
 		}
 
@@ -114,10 +115,13 @@ export function useExecutionPushRepair({
 		}
 
 		if (!hasExecutionDataStore(createExecutionDataId(executionId))) return;
-		applyRepairPlan({ executionId, executionState, rememberedRuns, execution });
+		const changed = applyRepairPlan({ executionId, executionState, rememberedRuns, execution });
 
 		// A run parked in a Wait node sends no messages for a long time. Do not poll it.
-		if (execution.status !== 'waiting') silenceTimer.arm();
+		if (execution.status === 'waiting') return;
+		// Each read carries all run data, so a long node must not cause a fixed-rate poll.
+		if (changed) silenceTimer.arm();
+		else silenceTimer.backOff();
 	}
 
 	/** Fetches the tracked run and repairs the canvas. Runs one request at a time. */
