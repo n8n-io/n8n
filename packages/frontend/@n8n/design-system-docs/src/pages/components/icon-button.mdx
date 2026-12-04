@@ -1,0 +1,122 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Icon Button
+description: A clickable icon that triggers an action.
+cssVariables: []
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nIconButton
+---
+
+import IconButtonDemo from "../../components/demos/IconButton/IconButtonDemo.vue";
+import IconButtonDemoSizes from "../../components/demos/IconButton/IconButtonDemoSizes.vue";
+import IconButtonDemoStates from "../../components/demos/IconButton/IconButtonDemoStates.vue";
+import IconButtonDemoLink from "../../components/demos/IconButton/IconButtonDemoLink.vue";
+import IconButtonDemoLabelledAlternative from "../../components/demos/IconButton/IconButtonDemoLabelledAlternative.vue";
+import IconButtonDemoTooltip from "../../components/demos/IconButton/IconButtonDemoTooltip.vue";
+import IconButtonDemoFamiliarActions from "../../components/demos/IconButton/IconButtonDemoFamiliarActions.vue";
+import IconButtonDemoControlGroup from "../../components/demos/IconButton/IconButtonDemoControlGroup.vue";
+import IconButtonExampleDismiss from "../../components/demos/IconButton/IconButtonExampleDismiss.vue";
+import IconButtonExampleMoreActions from "../../components/demos/IconButton/IconButtonExampleMoreActions.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+
+<CodeExample code="IconButtonDemo">
+  <IconButtonDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nIconButton } from "@n8n/design-system";
+```
+
+## Usage
+
+Use an icon button for a secondary action in a toolbar, table row, panel header,
+or menu trigger. Set the `icon` prop and an `aria-label` that names the action.
+Use `ghost` for most icon buttons. Use `outline` when the button is next to form
+fields and must show its boundary.
+
+Prefer `N8nButton` with text for primary or unfamiliar actions.
+
+### Tooltips as labels
+
+An icon button has no visible text, so its tooltip is its label.
+The tooltip shows the name of the action to sighted users on hover and on keyboard focus. The `aria-label` gives the same name to screen reader users.
+
+<CodeExample code="IconButtonDemoTooltip">
+  <IconButtonDemoTooltip client:only="vue" />
+</CodeExample>
+
+### Familiar actions
+
+Use an icon button only when most users know the icon without help. Copy,
+close, search, edit, delete, and more actions are good examples. Use the same
+icon for the same action across the product.
+
+<CodeExample code="IconButtonDemoFamiliarActions">
+  <IconButtonDemoFamiliarActions client:only="vue" />
+</CodeExample>
+
+### Groups of actions
+
+Icon buttons work well grouping similar actions in a 'toolbar'.
+Use `N8nButtonList` to display the list correctly, providing an `aria-label` that names its purpose, such as "Canvas
+controls". Use the same `variant` and `size` for all buttons in the group.
+
+<CodeExample code="IconButtonDemoControlGroup">
+  <IconButtonDemoControlGroup client:only="vue" />
+</CodeExample>
+
+### When a visible label is better
+
+When an action is high-priority or unfamilar, using <CodeLink href="/components/Button">N8nButton</CodeLink> is better.
+A tooltip cannot make an unfamiliar icon clear before the user selects it.
+
+<CodeExample code="IconButtonDemoLabelledAlternative" showCode={false}>
+  <IconButtonDemoLabelledAlternative client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Dismiss a notice
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/experiments/instanceAiFreeNudge/components/InstanceAiFreeNudge.vue">InstanceAiFreeNudge</CodeLink> uses
+a ghost `x` button to close the notice. The button is `xsmall` to fit the pill,
+and its label is "Dismiss".
+
+<CodeExample showCode={false}>
+  <IconButtonExampleDismiss client:only="vue" />
+</CodeExample>
+
+### More actions menu
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/app/components/MainHeader/ActionsDropdownMenu.vue">ActionsDropdownMenu</CodeLink> uses
+a `ellipsis` button to open the workflow menu. The menu gives the button
+its open state.
+
+<CodeExample showCode={false}>
+  <IconButtonExampleMoreActions client:only="vue" />
+</CodeExample>
+
+### Canvas controls
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/buttons/CanvasControlButtons.vue">CanvasControlButtons</CodeLink> use
+ghost icon buttons in an `N8nButtonList` with the `toolbar` variant. Each button
+has a tooltip with the same words as its `aria-label`.
+
+<CodeExample showCode={false}>
+  <IconButtonDemoControlGroup client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** provide a tooltip or aria-label. Name the action, such as
+  "Delete credential", not the icon, such as "Trash icon".
+- **Use** the horizontal `ellipsis` icon for more-actions menus.
+- **Use** `href` for navigation, not a click handler.
+- **Consider** `N8nButton` with visible text for primary or unfamiliar actions.
+
+## API reference
+
+<RefTable component="N8nIconButton" cssVariables={frontmatter.cssVariables} />

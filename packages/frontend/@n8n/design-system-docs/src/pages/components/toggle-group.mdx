@@ -1,0 +1,20 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Toggle Group
+description: A set of related toggle controls.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nToggleGroup
+hide: true
+---
+
+import ToggleGroupDemo from "../../components/demos/ToggleGroup/ToggleGroupDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+
+<CodeExample code="ToggleGroupDemo">
+  <ToggleGroupDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nToggleGroup, N8nToggle } from "@n8n/design-system";
+```

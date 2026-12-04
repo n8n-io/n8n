@@ -1,0 +1,21 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Tree
+description: A nested list that shows a hierarchy.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/v2/components/Tree
+hide: true
+---
+
+import TreeDemo from "../../components/demos/Tree/TreeDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+
+<CodeExample code="TreeDemo">
+  <TreeDemo client:only="vue" />
+</CodeExample>
+
+
+## Import
+
+```ts
+import { N8nTree2, type TreeBranch } from '@n8n/design-system';
+```

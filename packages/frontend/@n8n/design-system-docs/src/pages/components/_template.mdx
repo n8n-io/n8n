@@ -1,0 +1,78 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Component Name
+description: Describe the component in one sentence of 52 characters or fewer, ideally 48 or fewer. End with a period.
+related: [] # Optional. Pattern slugs, such as [forms]. Listed at the end of the Markdown output.
+hide: false # Optional. Set to true to hide the page from the nav, search, and Markdown endpoints.
+---
+
+/\*_ AGENT: Create component demos and import them here _/
+import ComponentDemo from "../../components/demos/ComponentDemo/ComponentDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+
+<CodeExample code="ComponentDemo">
+  <ComponentDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { Component } from "@n8n/design-system";
+```
+
+## Usage
+
+Give summary of usage in a single paragraph.
+Add 2-3 usage sections that show demos in detail.
+
+### Usage section
+
+Each usage example should have a demo showing that usage in action. Focus on the component. Prefer not adding helper text or additional elements outside it.
+
+<CodeExample code="ComponentDemoExample">
+  <ComponentDemoUsage client:only="vue" />
+</CodeExample>
+
+### Examples
+
+Add 2-3 real examples from editor-ui
+
+### Example
+
+A single paragraph explaining the example and when/why to use it.
+These should link to real examples from `editor-ui` in `n8n`.
+Use `CodeLink` to link back to component used.
+Use `showCode = false` for all example demos here.
+
+<CodeExample showCode={false}>
+  <ComponentDemoExample client:only="vue" />
+</CodeExample>
+
+## Rules
+
+Bullet list of rules using must/use/consider statements about how to use this component.
+Only include things we're 100% sure about.
+These should not cover rules that the code itself enforces (e.g this prop is required)
+
+## API reference
+
+<RefTable component="N8nComponent" />
+
+<MarkdownOnly>
+
+## Guidance for agents
+
+Add a verified repository and file path for a useful example of this component.
+Explain which behavior the example demonstrates.
+
+Replace `N8nComponent` in `RefTable` with the exact component export name from
+`src/data/manifest.mock.json`, such as `N8nButton`. One `RefTable` shows props,
+emits, slots, and public CSS variables. Empty groups are hidden. Do not add
+separate tables for each group.
+
+For a page with multiple components, add a `RefTable` for each export. Use a
+unique `id` if the same export appears more than once on the page.
+
+</MarkdownOnly>

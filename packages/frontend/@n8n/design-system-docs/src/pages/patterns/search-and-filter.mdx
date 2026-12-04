@@ -1,0 +1,119 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Search and filter
+description: Find items in a large list from the server.
+related: [input, popover, select, checkbox, switch, button, text]
+---
+
+import CodeLink from "../../components/docs/CodeLink.astro";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import SearchAndFilterDemoUsage from "../../components/demos/SearchAndFilter/SearchAndFilterDemoUsage.vue";
+import SearchAndFilterDemoSearchOnly from "../../components/demos/SearchAndFilter/SearchAndFilterDemoSearchOnly.vue";
+import SearchAndFilterDemoControls from "../../components/demos/SearchAndFilter/SearchAndFilterDemoControls.vue";
+import SearchAndFilterDemoNoResults from "../../components/demos/SearchAndFilter/SearchAndFilterDemoNoResults.vue";
+
+## When to use this pattern
+
+Use search and filters when the user must find items in a list that is too large to scan, such as workflows, credentials, executions, or users. Search and filters appear in a toolbar above the list, on a page or in a side panel.
+
+The server does the search and the filtering. The pattern uses <CodeLink href="/components/input">Input</CodeLink> for the search, <CodeLink href="/components/popover">Popover</CodeLink> and <CodeLink href="/components/button">Button</CodeLink> for the filters, and <CodeLink href="/components/select">Select</CodeLink>, <CodeLink href="/components/checkbox">Checkbox</CodeLink>, and <CodeLink href="/components/switch">Switch</CodeLink> for the filter values.
+
+## Usage
+
+<CodeExample showCode={false}>
+  <SearchAndFilterDemoUsage client:only="vue" />
+</CodeExample>
+
+- **Must** use a debounce if results filter from the server to cut-down on over fetching.
+- **Must** keep the old results on screen while new results load. Do not show an empty list during a request.
+- **Must** show a loading state only when a request is slow. If you show one for fast requests, the list flickers.
+- **Must** go back to the first page when the search, a filter, or the sort changes.
+- **Must** keep the search, filters, sort, and page in the URL. Use `router.replace`, so that each change does not add a history entry.
+- **Must** show empty state (e.g "No \{items\} found") when the query has no results. Use a different empty state when the list has no items yet.
+- **Use** an `N8nInput` with a `search` icon prefix and `clearable` for the search. Use the placeholder "Search \{items\}".
+
+| Do | Don't |
+| -- | ----- |
+| Send the request after the user stops typing | Send a request for each key press |
+| Keep the old results on screen while the request runs | Clear the list while the request runs |
+| Show a loading state only for slow requests | Show a loading state for each request |
+
+## Search only
+
+The user knows the name of the item, and the items have few attributes to filter by, for example users. A search field is sufficient.
+
+Do not add a filter button for one filter. If the user must make the list shorter by attribute, use search with filters.
+
+<CodeExample showCode={false}>
+  <SearchAndFilterDemoSearchOnly client:only="vue" />
+</CodeExample>
+
+| Do | Don't |
+| -- | ----- |
+| Search all the text that the user can see in a row, e.g. the name and the email | Search only a field that the user cannot see |
+| Tell the user what the search finds, e.g. "Search by name or email" | Use "Search" when the search finds more than the name |
+| Show only the search field | Add a filter button with one filter in it |
+
+## Search with filters
+
+The user must make the list shorter by attribute, for example by status or by tag. The filters are in a popover next to the search field, so that the toolbar stays small. The demo in [Usage](#usage) shows this scenario.
+
+| Do | Don't |
+| -- | ----- |
+| Show a dot on the filter button when filters are active | Show a count badge on the filter button |
+| Show "Reset filters" in the popover only when filters are active | Show a disabled "Reset filters" |
+| Apply each filter when the user changes it | Add an "Apply" button to the popover |
+
+### Rules
+
+- **Must** give the user a control to reset all active filters.
+- **Use** an outline icon button with the `funnel` icon to open the filters in an `N8nPopover`.
+- **Use** a dot on the filter button to show that filters are active. Put the number of active filters in the `aria-label`, e.g. "Filters (2 active)".
+- **Use** a line of text below the toolbar when filters are active: "Some \{items\} may be hidden since filters are applied." Add a "Remove filters" link.
+
+## Choose a filter control
+
+Each filter needs a control that matches the type of value. The control tells the user how many values they can select.
+
+<CodeExample showCode={false}>
+  <SearchAndFilterDemoControls client:only="vue" />
+</CodeExample>
+
+| Filter type | Control | Example |
+| -- | -- | -- |
+| One value from a short list | `N8nSelect2` with an "Any \{attribute\}" item | Status |
+| More than one value | Checkbox group. No selection matches all values | Tags |
+| One on/off condition | `N8nSwitch2` | Only my workflows |
+| A long list of values, or values from the server | Search field in the popover | Owner |
+
+| Do | Don't |
+| -- | ----- |
+| Add an "Any \{attribute\}" item as the default value of a select | Leave the select empty |
+| Use a checkbox group in a `fieldset` with a `legend` | Use a select for more than one value |
+| Use a switch for one condition | Use one checkbox for one condition |
+
+### Rules
+
+- **Must** show all items when no value is selected in a filter.
+- **Must** give each control a visible label.
+- **Use** the order in which the user thinks about the data. Put the most used filter first.
+
+## No results
+
+The list is empty for one of two reasons: the user has no items yet, or the search and filters hide all items. Each reason needs a different empty state, so that the user knows what to do next.
+
+<CodeExample showCode={false}>
+  <SearchAndFilterDemoNoResults client:only="vue" />
+</CodeExample>
+
+| Do | Don't |
+| -- | ----- |
+| Show a create action when the user has no items yet | Show "No \{items\} found" for an empty list |
+| Tell the user that filters can hide items | Show "No results" with no reason |
+| Keep the search field and filters on screen | Hide the toolbar when there are no results |
+
+### Rules
+
+- **Must** show "No \{items\} found" when the search or filters hide all items.
+- **Must** give a "Remove filters" link when filters are active.
+- **Use** a heading, a description, and a create action when the user has no items yet.

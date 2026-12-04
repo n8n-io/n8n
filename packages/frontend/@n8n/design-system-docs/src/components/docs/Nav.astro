@@ -1,0 +1,214 @@
+---
+import { N8nLogo } from "@n8n/design-system";
+import ThemeToggle from "./ThemeToggle.vue";
+import Search from "./Search.vue";
+
+type Group = "components" | "patterns";
+
+enum LinkGroup {
+  Components = "components",
+  Patterns = "patterns"
+}
+
+interface Link {
+  href: string;
+  label: string;
+  group?: Group;
+}
+
+const groupedPages = import.meta.glob<{
+  frontmatter: { title: string; hide?: boolean };
+}>([
+  "../../pages/components/**/*.mdx",
+  "../../pages/patterns/**/*.mdx",
+  "!../../pages/**/_*.mdx",
+], { eager: true });
+
+/** Find the nav group from the page path. */
+function getLinkGroup(path: string): LinkGroup {
+  if (path.startsWith("../../pages/patterns/")) return LinkGroup.Patterns;
+  return LinkGroup.Components;
+}
+
+const groupedLinks: Link[] = Object.entries(groupedPages)
+  .filter(([, page]) => page.frontmatter.hide !== true)
+  .map(([path, page]): Link => ({
+    href: path.replace("../../pages", "").replace(/(?:\/index)?\.mdx$/, "/"),
+    label: page.frontmatter.title,
+    group: getLinkGroup(path),
+  }))
+  .sort((a, b) => a.label.localeCompare(b.label));
+
+const DOC_LINKS: Link[] = [
+  ...groupedLinks,
+  { href: "/get-started/", label: "Get started" },
+  { href: "/design.md", label: "DESIGN.md" },
+  { href: "/changelog/", label: "Changelog" },
+];
+
+const linkGroups = [
+  { label: undefined, links: DOC_LINKS.filter((link) => !link.group) },
+  { label: "Patterns", links: DOC_LINKS.filter((link) => link.group === LinkGroup.Patterns) },
+  { label: "Components", links: DOC_LINKS.filter((link) => link.group === LinkGroup.Components) },
+];
+
+const pathname = Astro.url.pathname.replace(/\/$/, "") || "/";
+---
+
+<nav>
+  <div class="nav-header">
+    <a class="home-link" href="/" aria-label="Home">
+      <N8nLogo client:load />
+    </a>
+    <div class="nav-controls">
+      <ThemeToggle client:load />
+    </div>
+  </div>
+  <Search client:load />
+  {linkGroups.map((group) => (
+    <ul aria-label={group.label}>
+      {group.label && <li><span>{group.label}</span></li>}
+      {group.links.map((link) => (
+        <li>
+          <a
+            data-active={pathname === (link.href.replace(/\/$/, "") || "/")}
+            href={link.href}
+          >
+            {link.label}
+          </a>
+        </li>
+      ))}
+    </ul>
+  ))}
+</nav>
+
+<script is:inline>
+  /**
+   * Keep the nav scroll position across page loads.
+   * This script runs inline, so it restores the position before first paint.
+   */
+  (function restoreNavScroll() {
+    const STORAGE_KEY = 'n8n-docs-nav-scroll';
+    const container = document.currentScript?.closest('aside');
+    if (!container) return;
+
+    try {
+      const saved = Number(sessionStorage.getItem(STORAGE_KEY));
+      if (saved > 0) container.scrollTop = saved;
+    } catch {
+      /** Ignore when storage is blocked. */
+    }
+
+    function saveNavScroll() {
+      try {
+        sessionStorage.setItem(STORAGE_KEY, String(container.scrollTop));
+      } catch {
+        /** Ignore when storage is blocked. */
+      }
+    }
+
+    container.addEventListener('click', function onNavClick(event) {
+      if (event.target instanceof Element && event.target.closest('a[href]')) {
+        saveNavScroll();
+      }
+    });
+    window.addEventListener('pagehide', saveNavScroll);
+  })();
+</script>
+
+<style lang="scss">
+  @use "@n8n/design-system/css/mixins/_focus" as focus;
+  nav {
+    display:flex;
+    flex:1;
+    flex-direction: column;
+    align-items: flex-start;
+    width:100%;
+    min-width:0;
+    flex-direction:column;
+    gap:var(--spacing--lg);
+  }
+  .nav-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    gap: var(--spacing--2xs);
+  }
+  .home-link {
+    display: inline-flex;
+
+    &:focus-visible {
+      @include focus.focus-ring;
+    }
+  }
+  .nav-controls {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    margin-inline-start:auto;
+  }
+
+  ul {
+    width:100%;
+    min-width:0;
+    display:flex;
+    flex-direction:column;
+    gap:1px;
+    margin:0;
+    padding:0;
+  }
+  li {
+    flex:1;
+    min-width:0;
+    margin-inline:calc(var(--spacing--2xs) * -1);
+  }
+
+  li span {
+    display:block;
+    min-width:0;
+    width:100%;
+    flex:1;
+    user-select:none;
+    border-radius:var(--radius);
+    font-size:var(--font-size--sm);
+    font-weight:var(--font-weight--medium);
+    color:var(--text-color--subtler);
+    padding-inline:var(--spacing--2xs);
+    height:var(--height--sm);
+  }
+
+  li a {
+    display:flex;
+    min-width:0;
+    width:100%;
+    flex:1;
+    justify-content:flex-start;
+    align-items:center;
+    gap:var(--spacing--2xs);
+    padding-inline:var(--spacing--2xs);
+    height:var(--height--sm);
+    border-radius:var(--radius);
+    font-size:var(--font-size--sm);
+    font-weight:var(--font-weight--medium);
+    color:var(--text-color);
+    background-color:transparent;
+    text-decoration: none;
+    border:1px solid transparent;
+
+    &:hover {
+      background-color:var(--background--hover);
+    }
+
+    &[data-active='true'] {
+      background-color:var(--background--active);
+    }
+
+    &:focus-visible {
+      background-color:var(--background--hover);
+      @include focus.focus-ring;
+    }
+  }
+
+
+</style>

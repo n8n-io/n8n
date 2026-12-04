@@ -1,0 +1,161 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Select
+description: A control to choose one option from a list.
+related: [forms]
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/v2/components/Select
+---
+
+import SelectDemo from "../../components/demos/Select/SelectDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import SelectDemoLabel from "../../components/demos/Select/SelectDemoLabel.vue";
+import SelectDemoGroups from "../../components/demos/Select/SelectDemoGroups.vue";
+import SelectDemoGhost from "../../components/demos/Select/SelectDemoGhost.vue";
+import SelectDemoClearable from "../../components/demos/Select/SelectDemoClearable.vue";
+import SelectDemoSizes from "../../components/demos/Select/SelectDemoSizes.vue";
+import SelectDemoFlush from "../../components/demos/Select/SelectDemoFlush.vue";
+import SelectDemoFooter from "../../components/demos/Select/SelectDemoFooter.vue";
+import SelectExampleWorkflowReviews from "../../components/demos/Select/SelectExampleWorkflowReviews.vue";
+import SelectExampleSkillSourceMove from "../../components/demos/Select/SelectExampleSkillSourceMove.vue";
+import SelectExamplePlanMode from "../../components/demos/Select/SelectExamplePlanMode.vue";
+
+<CodeExample code="SelectDemo">
+  <SelectDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nSelect2 } from "@n8n/design-system";
+```
+
+## Usage
+
+Use Select when the user must choose one value from a fixed list, and the list
+is too long for radio buttons. Give the options in the `items` prop and bind the
+value with `v-model`. Each option needs a `value` and a `label`. Use
+`N8nSelect2` for new work. Do not use the legacy `N8nSelect`. Use a
+DropdownMenu when the user must do an action, not set a value.
+
+### Labels
+
+Each Select must have an accessible name. In a form, put a visible label above
+the Select and connect it with `aria-labelledby`. In a compact settings row,
+where text next to the control already names it, use `aria-label`.
+
+<CodeExample code="SelectDemoLabel">
+  <SelectDemoLabel client:only="vue" />
+</CodeExample>
+
+### Groups and separators
+
+Use items with `type: 'group'` and `type: 'separator'` to put a long list in
+sections. Give each group a label. Disable an option when the user cannot
+choose it now, but must know that it exists.
+
+<CodeExample code="SelectDemoGroups">
+  <SelectDemoGroups client:only="vue" />
+</CodeExample>
+
+### Inline switcher
+
+Use the `ghost` variant to change a view in a header or a toolbar. Do not use
+`ghost` for form fields. Use the `default` variant in forms.
+
+<CodeExample code="SelectDemoGhost">
+  <SelectDemoGhost client:only="vue" />
+</CodeExample>
+
+### Clearable
+
+Add `clearable` when an empty value is valid. The clear button removes the
+value and emits `clear`. The placeholder then tells the user what an empty
+value means.
+
+<CodeExample code="SelectDemoClearable">
+  <SelectDemoClearable client:only="vue" />
+</CodeExample>
+
+### Sizes
+
+Use the `size` prop to set the height of the Select. The sizes are `mini`,
+`small`, `medium`, `large`, and `xlarge`. The default is `small`. Use the same
+size as the other controls in the same form or row.
+
+<CodeExample code="SelectDemoSizes">
+  <SelectDemoSizes client:only="vue" />
+</CodeExample>
+
+### Flush
+
+Use the `flush` variant when the Select must look like text, for example a sort
+control next to a label. This variant has no border, no background, and no
+padding. The text is subtle until the user moves the pointer over it. Do not
+use `flush` for form fields.
+
+<CodeExample code="SelectDemoFlush">
+  <SelectDemoFlush client:only="vue" />
+</CodeExample>
+
+### Footer
+
+Use the `footer` slot to add an action below the list, for example to create a
+new option. Close the list when the user clicks the action.
+
+<CodeExample code="SelectDemoFooter">
+  <SelectDemoFooter client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Settings row
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/settings/security/WorkflowReviewsSection.vue">WorkflowReviewsSection</CodeLink> puts a Select in the action slot of a
+settings row. The row title names the setting, and `aria-label` gives the same
+name to the Select.
+
+<CodeExample showCode={false}>
+  <SelectExampleWorkflowReviews client:only="vue" />
+</CodeExample>
+
+### Dialog form
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/settings/context/components/SkillSourceMoveDialog.vue">SkillSourceMoveDialog</CodeLink> uses two Selects with visible labels. The
+first Select has a placeholder and no value. The second Select shows only after
+the user chooses a destination.
+
+<CodeExample showCode={false}>
+  <SelectExampleSkillSourceMove client:only="vue" />
+</CodeExample>
+
+### Builder mode
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/PlanModeSelector.vue">PlanModeSelector</CodeLink> in the AI builder uses a `ghost` Select
+in the chat input toolbar. The trigger shows the icon and label of the current
+mode. The `item-label` slot adds a description below each option.
+
+<CodeExample showCode={false}>
+  <SelectExamplePlanMode client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** give each Select an accessible name with a visible label
+  (`aria-labelledby`) or with `aria-label`.
+- **Must** give each option a unique, non-empty `value` and a non-empty `label`.
+  Select skips options without them.
+- **Must** use `N8nSelect2` for new work. Do not use the legacy `N8nSelect`.
+- **Use** `v-model`, or `modelValue` with `update:modelValue`, to control the value.
+- **Use** `type: 'group'` and `type: 'separator'` items to organize options. Do
+  not build structure in the `item` slot.
+- **Use** `textValue` when a slot renders the label, so typeahead still works.
+- **Use** `onSelect` with `event.preventDefault()` for options that do an action
+  and must not change the value.
+- **Use** the `ghost` variant only for inline switchers outside forms.
+- **Consider** `clearable` when an empty value is valid.
+
+## API reference
+
+<RefTable component="N8nSelect2" />

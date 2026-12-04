@@ -1,0 +1,17 @@
+---
+import CodeBlock from "./CodeBlockWrapper.astro";
+import PackageManagerTabs from "./PackageManagerTabs.vue";
+
+interface Props {
+  commands: Record<"pnpm" | "npm" | "yarn" | "bun", string>;
+}
+
+const { commands } = Astro.props;
+---
+
+<PackageManagerTabs client:visible>
+  <CodeBlock slot="pnpm" code={commands.pnpm} lang="bash" variant="ghost" />
+  <CodeBlock slot="npm" code={commands.npm} lang="bash" variant="ghost" />
+  <CodeBlock slot="yarn" code={commands.yarn} lang="bash" variant="ghost" />
+  <CodeBlock slot="bun" code={commands.bun} lang="bash" variant="ghost" />
+</PackageManagerTabs>
