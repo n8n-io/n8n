@@ -3,7 +3,7 @@
 <!-- One step per screen. A step is a scale, an open question, a call offer or a link. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
-import { N8nButton, N8nIcon, N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nCard, N8nIcon, N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { MICRO_SURVEY_FEEDBACK_MAX_LENGTH, PRIVACY_POLICY_URL } from '../microSurveys.config';
 import { useMicroSurveysStore } from '../microSurveys.store';
@@ -134,178 +134,188 @@ const surfaceStyle = computed(() =>
 </script>
 
 <template>
-	<section
+	<div
 		v-if="survey"
 		ref="surface"
 		:class="$style.surface"
 		:style="surfaceStyle"
-		data-state="open"
 		role="dialog"
 		:aria-label="heading"
 		data-test-id="micro-survey-card"
 		@pointerdown="store.interact"
 		@focusin="store.interact"
 	>
-		<div :class="$style.header">
-			<N8nText
-				tag="p"
-				size="medium"
-				bold
-				:class="$style.heading"
-				:data-test-id="store.stage === 'opted_out' ? 'micro-survey-opted-out' : undefined"
-			>
-				{{ heading }}
-			</N8nText>
-			<N8nIconButton
-				icon="x"
-				variant="ghost"
-				size="small"
-				:class="$style.close"
-				:aria-label="i18n.baseText('microSurvey.close')"
-				data-test-id="micro-survey-close"
-				@click="store.dismiss"
-			/>
-		</div>
+		<N8nCard>
+			<template #header>
+				<div :class="$style.header">
+					<N8nText
+						tag="p"
+						size="medium"
+						bold
+						:class="$style.heading"
+						:data-test-id="store.stage === 'opted_out' ? 'micro-survey-opted-out' : undefined"
+					>
+						{{ heading }}
+					</N8nText>
+					<N8nIconButton
+						icon="x"
+						variant="ghost"
+						size="small"
+						:class="$style.close"
+						:aria-label="i18n.baseText('microSurvey.close')"
+						data-test-id="micro-survey-close"
+						@click="store.dismiss"
+					/>
+				</div>
+			</template>
 
-		<div v-if="step?.type === 'scale'" :class="$style.scale">
-			<div
-				:class="$style.scores"
-				role="group"
-				:aria-label="step.question"
-				data-test-id="micro-survey-scores"
-			>
-				<N8nButton
-					v-for="score in scores"
-					:key="score"
-					variant="outline"
-					size="small"
-					:class="$style.score"
-					:label="String(score)"
-					:data-test-id="`micro-survey-score-${score}`"
-					@click="store.respond(score)"
-				/>
-			</div>
-			<div v-if="step.lowLabel || step.highLabel" :class="$style.labels">
-				<N8nText size="small" color="text-base">{{ step.lowLabel }}</N8nText>
-				<N8nText size="small" color="text-base">{{ step.highLabel }}</N8nText>
-			</div>
-		</div>
+			<div v-if="step" :class="$style.step">
+				<div v-if="step?.type === 'scale'" :class="$style.scale">
+					<div
+						:class="$style.scores"
+						role="group"
+						:aria-label="step.question"
+						data-test-id="micro-survey-scores"
+					>
+						<N8nButton
+							v-for="score in scores"
+							:key="score"
+							variant="outline"
+							size="small"
+							:class="$style.score"
+							:label="String(score)"
+							:data-test-id="`micro-survey-score-${score}`"
+							@click="store.respond(score)"
+						/>
+					</div>
+					<div v-if="step.lowLabel || step.highLabel" :class="$style.labels">
+						<N8nText size="small" color="text-base">{{ step.lowLabel }}</N8nText>
+						<N8nText size="small" color="text-base">{{ step.highLabel }}</N8nText>
+					</div>
+				</div>
 
-		<template v-else-if="step?.type === 'text'">
-			<N8nInput
-				v-model="answer"
-				type="textarea"
-				:rows="3"
-				:maxlength="MICRO_SURVEY_FEEDBACK_MAX_LENGTH"
-				:placeholder="step.placeholder ?? i18n.baseText('microSurvey.text.placeholder')"
-				:class="$style.answer"
-				data-test-id="micro-survey-feedback"
-			/>
-			<div :class="$style.actions">
-				<N8nButton
-					variant="solid"
-					size="small"
-					:label="
-						store.isLastStep
-							? i18n.baseText('microSurvey.text.send')
-							: i18n.baseText('generic.next')
-					"
-					:disabled="!answer.trim()"
-					data-test-id="micro-survey-send"
-					@click="store.submitText(answer)"
-				/>
-				<N8nButton
-					v-if="!step.required"
-					variant="ghost"
-					size="small"
-					:label="i18n.baseText('microSurvey.text.skip')"
-					data-test-id="micro-survey-skip"
-					@click="store.skipStep"
-				/>
-			</div>
-		</template>
+				<template v-else-if="step?.type === 'text'">
+					<N8nInput
+						v-model="answer"
+						type="textarea"
+						:rows="3"
+						:maxlength="MICRO_SURVEY_FEEDBACK_MAX_LENGTH"
+						:placeholder="step.placeholder ?? i18n.baseText('microSurvey.text.placeholder')"
+						:class="$style.answer"
+						data-test-id="micro-survey-feedback"
+					/>
+					<div :class="$style.actions">
+						<N8nButton
+							variant="solid"
+							size="small"
+							:label="
+								store.isLastStep
+									? i18n.baseText('microSurvey.text.send')
+									: i18n.baseText('generic.next')
+							"
+							:disabled="!answer.trim()"
+							data-test-id="micro-survey-send"
+							@click="store.submitText(answer)"
+						/>
+						<N8nButton
+							v-if="!step.required"
+							variant="ghost"
+							size="small"
+							:label="i18n.baseText('microSurvey.text.skip')"
+							data-test-id="micro-survey-skip"
+							@click="store.skipStep"
+						/>
+					</div>
+				</template>
 
-		<template v-else-if="step?.type === 'call' || step?.type === 'link'">
-			<N8nText
-				v-if="linkBody"
-				tag="p"
-				size="small"
-				color="text-base"
-				:class="$style.body"
-				data-test-id="micro-survey-call-body"
-			>
-				{{ linkBody }}
-			</N8nText>
-			<div :class="$style.actions">
-				<N8nButton
-					variant="solid"
-					size="small"
-					data-test-id="micro-survey-link"
-					@click="store.openBooking"
-				>
-					{{ linkLabel }}
-					<N8nIcon icon="external-link" size="small" />
-				</N8nButton>
+				<template v-else-if="step?.type === 'call' || step?.type === 'link'">
+					<N8nText
+						v-if="linkBody"
+						tag="p"
+						size="small"
+						color="text-base"
+						:class="$style.body"
+						data-test-id="micro-survey-call-body"
+					>
+						{{ linkBody }}
+					</N8nText>
+					<div :class="$style.actions">
+						<N8nButton
+							variant="solid"
+							size="small"
+							data-test-id="micro-survey-link"
+							@click="store.openBooking"
+						>
+							{{ linkLabel }}
+							<N8nIcon icon="external-link" size="small" />
+						</N8nButton>
+					</div>
+				</template>
 			</div>
-		</template>
 
-		<!-- The legend: only secondary links, at the two ends of the last row. -->
-		<div v-if="step" :class="$style.footer">
-			<button
-				type="button"
-				:class="$style.footerLink"
-				data-test-id="micro-survey-opt-out"
-				@click="store.optOut"
-			>
-				{{ i18n.baseText('generic.dontShowAgain') }}
-			</button>
-			<a
-				:href="PRIVACY_POLICY_URL"
-				target="_blank"
-				rel="noopener noreferrer"
-				:class="$style.footerLink"
-				data-test-id="micro-survey-privacy-policy"
-			>
-				{{ i18n.baseText('microSurvey.privacyPolicy') }}
-			</a>
-		</div>
-	</section>
+			<!-- The legend: only secondary links, at the two ends of the last row. -->
+			<template v-if="step" #footer>
+				<div :class="$style.footer">
+					<button
+						type="button"
+						:class="$style.footerLink"
+						data-test-id="micro-survey-opt-out"
+						@click="store.optOut"
+					>
+						{{ i18n.baseText('generic.dontShowAgain') }}
+					</button>
+					<a
+						:href="PRIVACY_POLICY_URL"
+						target="_blank"
+						rel="noopener noreferrer"
+						:class="$style.footerLink"
+						data-test-id="micro-survey-privacy-policy"
+					>
+						{{ i18n.baseText('microSurvey.privacyPolicy') }}
+					</a>
+				</div>
+			</template>
+		</N8nCard>
+	</div>
 </template>
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/focus';
-@use '@n8n/design-system/css/mixins/popover';
+@use '@n8n/design-system/css/mixins/motion';
 
-// The design system popover surface: a floating layer over the canvas.
+// N8nCard draws the card. This wrapper only places it as a floating layer in the corner.
 .surface {
-	@include popover.popover-surface(var(--micro-survey--z));
+	// Appears the way design system popovers do, growing from the bottom right corner.
+	--animation--popover-in--translate-y: var(--spacing--5xs);
 
-	// Grows up from the bottom right corner, where it is anchored.
-	--n8n--popover--offset--slide-y: var(--n8n--popover--offset--slide-distance);
-	--n8n--popover--offset--origin-x: right;
-	--n8n--popover--offset--origin-y: bottom;
-
-	// Bottom right, above the logs bar, so it never covers the canvas Execute button.
 	position: fixed;
+	z-index: var(--micro-survey--z);
+	// Bottom right, above the logs bar, so it never covers the canvas Execute button.
 	bottom: max(
 		var(--spacing--2xl),
 		calc(var(--micro-survey--toasts-height, 0px) + var(--spacing--xs))
 	);
 	right: var(--spacing--md);
-	transition: bottom var(--duration--snappy) var(--easing--ease-out);
-
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--xs);
 	// The width of n8n's toasts, so both line up in the same corner. No size token has it.
 	width: min(330px, calc(100vw - 2 * var(--spacing--md)));
-	padding: var(--spacing--sm);
+	transform-origin: right bottom;
+	transition: bottom var(--duration--snappy) var(--easing--ease-out);
+
+	@include motion.popover-in;
 }
 
 .header {
 	display: flex;
 	align-items: flex-start;
 	gap: var(--spacing--2xs);
+	width: 100%;
+}
+
+.step {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--xs);
+	margin-top: var(--spacing--xs);
 }
 
 .heading,
@@ -371,7 +381,8 @@ const surfaceStyle = computed(() =>
 	align-items: baseline;
 	justify-content: space-between;
 	gap: var(--spacing--sm);
-	margin-top: var(--spacing--2xs);
+	width: 100%;
+	margin-top: var(--spacing--md);
 	white-space: nowrap;
 }
 
