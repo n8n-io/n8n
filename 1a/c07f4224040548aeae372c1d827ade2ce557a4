@@ -13,6 +13,7 @@ packages/@n8n/permissions/src/public-api-permissions.ee.ts
 packages/cli/src/modules/promotions.ee/promotions.service.ts
   s_a4c75bbee26312::t_99b24fc5afe6cd 79
   s_a4c75bbee26312::t_e03328fc29d16d 1251-1252,1254-1257
+  s_054496f0d7ca9d::t_b0fe93421120ce 1253
 packages/modules/promotions/frontend/src/composables/usePromotionBindingCreation.ts
   s_a4c75bbee26312::t_97aa2ed98b8f4b 103-114,301
 packages/cli/src/modules/promotions.ee/local-package-entities.service.ts
@@ -23,6 +24,7 @@ packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
   s_a4c75bbee26312::t_5063d45dd47c0e 470-474
 packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
   s_a4c75bbee26312::t_9f4a9fcb1fa4a6 156
+  s_054496f0d7ca9d::t_969d0373bb9cd4 139
 packages/cli/src/modules/n8n-packages/entities/project/__tests__/project-importer.test.ts
   s_a4c75bbee26312::t_f776db7f9da8a1 144
   s_a4c75bbee26312::t_3f42c0f3f2fe68 109,120,131
@@ -30,6 +32,8 @@ packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.
   s_a4c75bbee26312::t_c6f72722145b01 4503,4508
   s_a4c75bbee26312::t_66cb7b39931824 108-111,113,4310-4323,4325-4327,4345-4348,4362-4363
   s_a4c75bbee26312::t_8b34f05ca87eb3 4364
+  s_054496f0d7ca9d::t_95b2ea66e1fe4a 4304,4307-4309
+  s_054496f0d7ca9d::t_1e2521a2390e60 112
 packages/modules/promotions/frontend/src/promotions.module.test.ts
   s_a4c75bbee26312::t_267655c7f79ccd 250-259,261-262,264-265,267-271,273-274,277
 packages/cli/src/modules/n8n-packages/entities/project/project-importer.ts
@@ -43,6 +47,7 @@ packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.t
   s_a4c75bbee26312::t_846cfb9b8ee994 1424
   s_a4c75bbee26312::t_224edf1d2596ac 1351-1355,1393
   s_a4c75bbee26312::t_3aec8ab75d1d19 920,923-924,930-934,936,944-953,956-964,972-975
+  s_054496f0d7ca9d::t_d6f44c1eaa4452 67
 packages/cli/src/modules/promotions.ee/apply-preview.service.ts
   s_a4c75bbee26312::t_52dd49f651af38 280
   s_a4c75bbee26312::t_e03328fc29d16d 20,100-110,113-119,221-226
@@ -53,6 +58,7 @@ packages/cli/src/modules/promotions.ee/apply-preview.service.ts
   s_a4c75bbee26312::t_65f8242fe6e56f 346-349
 packages/modules/promotions/frontend/src/promotions.module.ts
   s_a4c75bbee26312::t_f3c8434895441d 49
+  s_054496f0d7ca9d::t_be3696037d12af 53,55-57
 packages/modules/promotions/frontend/src/components/preview/PromotionBlockers.vue
   s_a4c75bbee26312::t_167f4e9fd4b5de 236
   s_a4c75bbee26312::t_04a40108d5180e 227-235,237,240-241,243-245
@@ -75,10 +81,14 @@ packages/modules/promotions/frontend/src/components/PromotionPreviewBadges.vue
   s_a4c75bbee26312::t_f3c8434895441d 37
 packages/@n8n/cli/docs/commands/promotions.md
   s_a4c75bbee26312::t_21665e06aecc2a 35-40,1124-1126
+  s_054496f0d7ca9d::t_b0fe93421120ce 1123
 packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
   s_a4c75bbee26312::t_af2b8edc319aa3 872,904
+  s_054496f0d7ca9d::t_b0fe93421120ce 662,729,785,876
 packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
   s_a4c75bbee26312::t_5063d45dd47c0e 827-829
+packages/cli/src/modules/promotions.ee/__tests__/utils/promotion-fixtures.ts
+  s_054496f0d7ca9d::t_d6f44c1eaa4452 36-55
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -86,6 +96,14 @@ packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
   "base_commit_sha": "1ac07f4224040548aeae372c1d827ade2ce557a4",
   "prompts": {},
   "sessions": {
+    "s_054496f0d7ca9d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc9cb6ec-56ea-4519-a3a4-0d1f7d23c5bb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    },
     "s_a4c75bbee26312": {
       "agent_id": {
         "tool": "claude",
