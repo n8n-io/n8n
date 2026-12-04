@@ -210,7 +210,6 @@ defineExpose({ forceFocus, forceCancel });
 
 .inlineRenamePreview {
 	width: fit-content;
-	transform: translateY(1.5px);
 	white-space: nowrap;
 	text-overflow: ellipsis;
 	overflow: hidden;
