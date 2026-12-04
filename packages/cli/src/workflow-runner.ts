@@ -112,11 +112,14 @@ function flushResponse(res: { flush?: () => void }) {
 
 /**
  * Whether `WorkflowRunner.run` hands a v1 run to a queue worker instead of running it in this
- * process. Test runs and evals ask this too (`instrumentedRunGap`): their hooks only apply in
- * this process, so keep this the one place the queue decision is made.
+ * process. A run with `configureAdditionalData` (a test run or an eval) stays in this process:
+ * the hook is a closure over state in this process, and a queue job cannot carry it.
  */
-export function runsOnQueueWorker(executionsConfig: Pick<ExecutionsConfig, 'mode'>): boolean {
-	return executionsConfig.mode === 'queue';
+export function runsOnQueueWorker(
+	executionsConfig: Pick<ExecutionsConfig, 'mode'>,
+	data: Pick<IWorkflowExecutionDataProcess, 'configureAdditionalData'>,
+): boolean {
+	return executionsConfig.mode === 'queue' && data.configureAdditionalData === undefined;
 }
 
 @Service()
@@ -592,8 +595,9 @@ export class WorkflowRunner {
 		// can save static data during that wait. Read it again, also for new executions.
 		const shouldReloadStaticData = loadStaticData === true;
 
+		const onQueueWorker = runsOnQueueWorker(this.executionsConfig, data);
 		try {
-			if (runsOnQueueWorker(this.executionsConfig)) {
+			if (onQueueWorker) {
 				await this.enqueueExecution(
 					executionId,
 					workflowId,
@@ -618,10 +622,10 @@ export class WorkflowRunner {
 			throw error;
 		}
 
-		// only run these when not in queue mode or when the execution is manual,
+		// only run these when the run stays in this process or when the execution is manual,
 		// since these calls are now done by the worker directly
 		if (
-			this.executionsConfig.mode !== 'queue' ||
+			!onQueueWorker ||
 			this.instanceSettings.instanceType === 'worker' ||
 			data.executionMode === 'manual' ||
 			data.executionMode === 'chat'

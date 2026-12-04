@@ -26,6 +26,7 @@ const props = withDefaults(
 		showBack?: boolean;
 		showFooter?: boolean;
 		iconlessRows?: boolean;
+		keepItemOrder?: boolean;
 		connectLabel?: (item: SlotToolConnectionItem) => string;
 		connectAriaLabel?: (item: SlotToolConnectionItem) => string;
 		connectedLabel?: (item: SlotToolConnectionItem) => string;
@@ -44,6 +45,7 @@ const props = withDefaults(
 		showBack: false,
 		showFooter: false,
 		iconlessRows: false,
+		keepItemOrder: false,
 		connectLabel: undefined,
 		connectAriaLabel: undefined,
 		connectedLabel: undefined,
@@ -59,6 +61,8 @@ const emit = defineEmits<{
 	select: [item: SlotToolConnectionItem];
 	create: [category: SlotToolCategoryKey];
 	back: [];
+	/** The search text after the picker's debounce. */
+	search: [query: string];
 	'update:title': [title: string];
 }>();
 
@@ -144,6 +148,7 @@ function onActivate(item: SlotToolConnectionItem) {
 			:create-action-loading="createActionLoading"
 			:loading="loading"
 			:iconless-rows="iconlessRows"
+			:keep-item-order="keepItemOrder"
 			:connect-label="connectLabel"
 			:connect-aria-label="connectAriaLabel"
 			:connected-label="connectedLabel"
@@ -153,6 +158,7 @@ function onActivate(item: SlotToolConnectionItem) {
 			@connect="onActivate"
 			@open-detail="onActivate"
 			@create="emit('create', $event)"
+			@update:search-query="emit('search', $event)"
 		>
 			<template v-if="$slots['row-footer']" #row-footer="slotProps">
 				<slot name="row-footer" v-bind="slotProps" />

@@ -101,7 +101,7 @@ export class PromotionEnvironmentsService {
 		private readonly txRunner: TransactionRunner,
 		private readonly logger: Logger,
 		private readonly eventService: EventService,
-		private readonly promotionSettings: PromotionSettingsService,
+		private readonly settingsService: PromotionSettingsService,
 		private readonly promotionsService: PromotionsService,
 	) {
 		this.logger = this.logger.scoped('promotions');
@@ -120,13 +120,24 @@ export class PromotionEnvironmentsService {
 
 		const environment = await mapPromotionConflicts(
 			async () =>
-				await this.environmentRepository.insertEnvironment({
-					name: input.name,
-					scope: input.scope,
-					providerId: input.providerId,
-					remote,
-					direction: input.direction,
-					settings,
+				await this.txRunner.run(ctx, async (trxCtx) => {
+					if (
+						input.scope === 'projects' &&
+						!(await this.settingsService.isProjectEnvironmentsEnabled(trxCtx))
+					) {
+						throw new ForbiddenError('Project environments are turned off on this instance');
+					}
+					return await this.environmentRepository.insertEnvironment(
+						{
+							name: input.name,
+							scope: input.scope,
+							providerId: input.providerId,
+							remote,
+							direction: input.direction,
+							settings,
+						},
+						trxCtx,
+					);
 				}),
 		);
 
@@ -160,11 +171,14 @@ export class PromotionEnvironmentsService {
 			limit,
 			filter,
 		});
+		const projects = await this.linkedProjectsByEnvironment(data);
 		return {
 			count,
 			data: data.flatMap((environment) => {
 				const resolved = resolveStoredConfig(environment);
-				return resolved ? [this.toSummary(environment, resolved)] : [];
+				return resolved
+					? [this.toSummary(environment, resolved, projects.get(environment.id) ?? [])]
+					: [];
 			}),
 		};
 	}
@@ -315,7 +329,7 @@ export class PromotionEnvironmentsService {
 		{ user, environmentId, projectId }: ManageProjectLinkOptions,
 		ctx: OperationContext = {},
 	): Promise<PromotionEnvironmentProjectPublicDto> {
-		if (!(await this.promotionSettings.isProjectEnvironmentsEnabled())) {
+		if (!(await this.settingsService.isProjectEnvironmentsEnabled())) {
 			throw projectEnvironmentsUnavailableError();
 		}
 		const environment = await this.getEntity(environmentId);
@@ -390,15 +404,33 @@ export class PromotionEnvironmentsService {
 		if (!resolved) {
 			throw new BadRequestError('The stored promotion environment cannot be read');
 		}
+		const projects = await this.linkedProjectsByEnvironment([environment]);
 		return {
-			...this.toSummary(environment, resolved),
+			...this.toSummary(environment, resolved, projects.get(environment.id) ?? []),
 			checkout: await this.checkoutStateFor(environment, resolved),
 		};
+	}
+
+	/** Ordered by project ID. */
+	private async linkedProjectsByEnvironment(
+		environments: PromotionEnvironment[],
+	): Promise<Map<string, PromotionEnvironmentSummary['projects']>> {
+		const byEnvironment = new Map<string, PromotionEnvironmentSummary['projects']>();
+		const ids = environments.filter((e) => e.scope === 'projects').map((e) => e.id);
+		if (ids.length === 0) return byEnvironment;
+
+		for (const link of await this.linkRepository.findLinksByEnvironmentIds(ids)) {
+			const list = byEnvironment.get(link.environmentId) ?? [];
+			list.push({ id: link.projectId, name: link.projectName });
+			byEnvironment.set(link.environmentId, list);
+		}
+		return byEnvironment;
 	}
 
 	private toSummary(
 		environment: PromotionEnvironment,
 		resolved: ResolvedPromotionConfig,
+		projects: PromotionEnvironmentSummary['projects'],
 	): PromotionEnvironmentSummary {
 		return {
 			id: environment.id,
@@ -411,6 +443,7 @@ export class PromotionEnvironmentsService {
 				}),
 			},
 			provider: this.providersService.toSummary(environment.provider),
+			projects,
 			...resolved,
 			createdAt: environment.createdAt.toISOString(),
 			updatedAt: environment.updatedAt.toISOString(),

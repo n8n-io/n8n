@@ -57,7 +57,7 @@ describe('PromotionEnvironmentsService', () => {
 			await fn(ctx),
 	});
 	const eventService = mock<EventService>();
-	const promotionSettings = mock<PromotionSettingsService>();
+	const settingsService = mock<PromotionSettingsService>();
 	const promotionsService = mock<PromotionsService>();
 	const actor = mock<User>({ id: 'user-1' });
 	const logger = mock<Logger>();
@@ -118,7 +118,8 @@ describe('PromotionEnvironmentsService', () => {
 		environmentRepository.findByIdWithProvider.mockResolvedValue(environment());
 		publisher.publishCommand.mockResolvedValue();
 		reviewRepository.closeOpenByEnvironmentId.mockResolvedValue(0);
-		promotionSettings.isProjectEnvironmentsEnabled.mockResolvedValue(true);
+		settingsService.isProjectEnvironmentsEnabled.mockResolvedValue(true);
+		linkRepository.findLinksByEnvironmentIds.mockResolvedValue([]);
 
 		n8nFolder = await mkdtemp(path.join(tmpdir(), 'n8n-promotions-environments-'));
 		workingDirectory = new PromotionWorkingDirectoryService(mock<InstanceSettings>({ n8nFolder }));
@@ -142,7 +143,7 @@ describe('PromotionEnvironmentsService', () => {
 			txRunner,
 			logger,
 			eventService,
-			promotionSettings,
+			settingsService,
 			promotionsService,
 		);
 	});

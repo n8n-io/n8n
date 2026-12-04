@@ -2,6 +2,8 @@ import type { TypeUsage } from '@n8n/api-types';
 import { singleFlight } from '@n8n/utils/promise/single-flight';
 import { shallowRef } from 'vue';
 
+import type { RestrictedTypeKind } from '../type-availability-policies.constants';
+
 const NO_USAGE: TypeUsage = { uses: 0, workflows: 0, activeWorkflows: 0, projects: 0 };
 
 /**
@@ -31,4 +33,14 @@ export function useTypeUsage(fetchUsage: () => Promise<Record<string, TypeUsage>
 	const isLoaded = () => usage.value !== null;
 
 	return { load, usageOf, isLoaded };
+}
+
+/** Reads the usage counts of each kind that has none yet, for example after a failed read. */
+export async function loadMissingUsage(
+	usage: Record<RestrictedTypeKind, ReturnType<typeof useTypeUsage>>,
+	kinds: readonly RestrictedTypeKind[],
+): Promise<void> {
+	await Promise.all(
+		kinds.filter((kind) => !usage[kind].isLoaded()).map(async (kind) => await usage[kind].load()),
+	);
 }

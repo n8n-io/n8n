@@ -899,8 +899,8 @@ export class InstanceAiAdapterService {
 	private async isCustomMcpServersEnabled(): Promise<boolean> {
 		try {
 			if (!Container.get(ModuleRegistry).isActive('mcp-servers')) return false;
-			const { CustomMcpServersFlagGate } = await import('@n8n/backend-module-mcp-servers');
-			return await Container.get(CustomMcpServersFlagGate).isEnabled();
+			const { CustomMcpServersGate } = await import('@n8n/backend-module-mcp-servers');
+			return await Container.get(CustomMcpServersGate).isEnabled();
 		} catch {
 			return false;
 		}

@@ -5,6 +5,7 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | clientId | varchar |  | false |  | [public.oauth_clients](public.oauth_clients.md) |  |
+| resource | varchar |  | true |  |  | RFC 8707 resource indicator the token was minted for. NULL on rows created before this column existed |
 | token | varchar |  | false |  |  |  |
 | userId | uuid |  | false |  | [public.user](public.user.md) |  |
 
@@ -23,6 +24,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_oauth_access_tokens_resource | CREATE INDEX "IDX_oauth_access_tokens_resource" ON public.oauth_access_tokens USING btree (resource) WHERE (resource IS NOT NULL) |
 | PK_dcd71f96a5d5f4bf79e67d322bf | CREATE UNIQUE INDEX "PK_dcd71f96a5d5f4bf79e67d322bf" ON public.oauth_access_tokens USING btree (token) |
 
 ## Relations
@@ -35,6 +37,7 @@ erDiagram
 
 "public.oauth_access_tokens" {
   varchar clientId FK
+  varchar resource
   varchar token
   uuid userId FK
 }
@@ -66,6 +69,7 @@ erDiagram
   varchar_255_ password
   json personalizationAnswers
   varchar_128_ roleSlug FK
+  integer sessionGeneration
   json settings
   timestamp_3__with_time_zone updatedAt
 }
