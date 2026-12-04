@@ -44,7 +44,10 @@ const MAX_SCANNED_WORKFLOWS = 50;
 const MAX_RUNS_PER_WORKFLOW = 5;
 /** Run data reads for one request, so that a user with many runs does not slow down the app load. */
 const MAX_RUN_DATA_READS = 15;
-/** Run data above this size is not loaded. Such a manual run counts as a full run. */
+/**
+ * Run data above this size is not loaded. We do not know if such a run tested the whole
+ * workflow, so we count it as partial. The workflow goes to the Assistant, not straight to Publish.
+ */
 const MAX_RUN_DATA_BYTES = 256 * 1024;
 
 type RunKind = 'full' | 'partial';

@@ -78,7 +78,6 @@ export const useUnpublishedWorkflowsReminderStore = defineStore(
 		const projectsStore = useProjectsStore();
 		const cloudPlanStore = useCloudPlanStore();
 		const seenStorage = useStorage(UNPUBLISHED_WORKFLOWS_REMINDER_SEEN_STORAGE_KEY);
-		/** `<userId>:<timestamp>` of the last check that found no workflow. */
 		/** `<userId>:<timestamp>` of the last activity, shared by all tabs of this browser. */
 		const lastActiveStorage = useStorage(UNPUBLISHED_WORKFLOWS_REMINDER_LAST_ACTIVE_STORAGE_KEY);
 
