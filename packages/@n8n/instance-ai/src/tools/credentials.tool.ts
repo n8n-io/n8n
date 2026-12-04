@@ -721,7 +721,39 @@ async function handleSearchTypes(context: InstanceAiContext, input: SearchTypesI
 		};
 	}
 
-	return { results };
+	// Surface existing credentials on each matching type so callers see which
+	// auth variant is already connected without a separate lookup per type.
+	const existingByType = new Map<string, Array<{ id: string; name: string }>>();
+	try {
+		const stored = await context.credentialService.list(
+			context.projectId ? { projectId: context.projectId } : undefined,
+		);
+		for (const credential of stored) {
+			const group = existingByType.get(credential.type);
+			const entry = { id: credential.id, name: credential.name };
+			if (group) group.push(entry);
+			else existingByType.set(credential.type, [entry]);
+		}
+	} catch {
+		// Soft signal — return the matching types even if listing existing credentials fails.
+	}
+
+	const enrichedResults = results.map((result) => {
+		const existing = existingByType.get(result.type);
+		return existing?.length ? { ...result, existingCredentials: existing } : result;
+	});
+	const typesWithExisting = enrichedResults
+		.filter((result) => 'existingCredentials' in result)
+		.map((result) => result.type);
+
+	return {
+		results: enrichedResults,
+		...(typesWithExisting.length === 1
+			? {
+					guidance: `Existing credentials already exist for ${typesWithExisting[0]}. Unless the user explicitly asked for a new credential or named another auth type, prefer ${typesWithExisting[0]} and omit requireUserSelection so setup can reuse it.`,
+				}
+			: {}),
+	};
 }
 
 /**

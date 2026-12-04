@@ -333,6 +333,7 @@ defineExpose({ clearBudgetStops });
 					</KeyboardShortcutTooltip>
 				</div>
 			</header>
+			<slot name="sub-header" />
 
 			<AgentTestChatPage
 				ref="previewChatPage"
@@ -368,6 +369,9 @@ defineExpose({ clearBudgetStops });
 			>
 				<template v-if="$slots['empty-state']" #empty-state="emptyStateProps">
 					<slot name="empty-state" v-bind="emptyStateProps" />
+				</template>
+				<template v-if="$slots['after-reply']" #after-reply="replyProps">
+					<slot name="after-reply" v-bind="replyProps" />
 				</template>
 				<template v-if="$slots['above-input']" #above-input>
 					<slot name="above-input" />

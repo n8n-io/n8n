@@ -18,7 +18,6 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import shared from '../styles/agent-panel.module.scss';
 import {
 	AI_GATEWAY_MANAGED_TAG,
-	getModelPromptCachingCapability,
 	getN8nRouterTargetCredentialType,
 	N8N_ROUTER_TARGET_PROVIDERS,
 	type N8nRouterCustomPreset,
@@ -36,7 +35,7 @@ import {
 	type AgentModelsByProvider,
 	type AgentCredentialsByProvider,
 } from '../model-providers';
-import { PROVIDER_CAPABILITIES } from '../provider-capabilities';
+import { resolveModelCapabilities } from '../provider-capabilities';
 import type { AgentJsonConfig } from '../types';
 import { parseModelString, modelToString, sanitizeModelId } from '../utils/model-string';
 import { normalizeWebSearchForModelChange } from '../utils/nativeWebSearch';
@@ -166,16 +165,13 @@ function onModelChange(
 	}
 	const modelName = sanitizeModelId(selection.provider, selection.model);
 	const model = `${selection.provider}/${modelName}`;
-	const capabilities = PROVIDER_CAPABILITIES[selection.provider];
-	const webSearchChanges = normalizeWebSearchForModelChange(
-		props.config,
-		capabilities?.webSearch ?? false,
-	);
+	const capabilities = resolveModelCapabilities(model);
+	const webSearchChanges = normalizeWebSearchForModelChange(props.config, capabilities.webSearch);
 	const webSearchConfig =
 		'config' in webSearchChanges ? webSearchChanges.config : props.config?.config;
 	const promptCachingChanges = normalizePromptCachingForModelChange(
 		webSearchConfig,
-		getModelPromptCachingCapability(model),
+		capabilities.promptCaching,
 	);
 	const normalizedConfig =
 		'config' in promptCachingChanges ? promptCachingChanges.config : webSearchConfig;

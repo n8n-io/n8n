@@ -523,7 +523,12 @@ oneOf:
           data:
             type: object
             additionalProperties:
-              $ref: promotionCredentialExpressionValue.generated.yml
+              $ref: promotionCredentialDataValue.generated.yml
+          omittedFields:
+            type: array
+            items:
+              type: string
+              minLength: 1
           dataIsComplete:
             type: boolean
         required:
@@ -551,7 +556,12 @@ oneOf:
           data:
             type: object
             additionalProperties:
-              $ref: promotionCredentialExpressionValue.generated.yml
+              $ref: promotionCredentialDataValue.generated.yml
+          omittedFields:
+            type: array
+            items:
+              type: string
+              minLength: 1
           dataIsComplete:
             type: boolean
         required:

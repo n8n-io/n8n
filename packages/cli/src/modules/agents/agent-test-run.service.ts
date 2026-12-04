@@ -10,7 +10,7 @@ import {
 	type AgentChatMode,
 	type ToolCallSimulation,
 } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ForbiddenError, UnexpectedError, UserError } from '@n8n/errors';
 import { z } from 'zod';
@@ -152,6 +152,8 @@ export interface ExecutePublishedRunInput {
 	user: User;
 	sessionId?: string;
 	message: string;
+	/** The `ctx` of the Public API request, with the API key user as requester. */
+	ctx?: OperationContext;
 	abortSignal?: AbortSignal;
 }
 
@@ -333,6 +335,7 @@ export class AgentTestRunService {
 		user,
 		sessionId,
 		message,
+		ctx,
 		abortSignal,
 	}: ExecutePublishedRunInput): Promise<PublishedRunResult> {
 		const sessionMode: AgentSessionMode = sessionId ? 'existing' : 'new';
@@ -352,6 +355,7 @@ export class AgentTestRunService {
 
 		let executionId: string | undefined;
 		const stream = this.agentExecutionOrchestratorService.executeForPublicApiPublished({
+			...(ctx ? { ctx } : {}),
 			agentId,
 			projectId,
 			message,

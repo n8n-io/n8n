@@ -57,6 +57,13 @@ const platformCanFinish = ref(false);
 const platformCredentialRequired = ref<boolean | undefined>();
 const credentialModalOpen = ref(false);
 
+const variantC = vi.hoisted(() => ({ value: false }));
+vi.mock('../composables/useAgentsN8nChatVariantC', () => ({
+	useAgentsN8nChatVariantC: () => ({ isVariantC: variantC }),
+	n8nChatRemoveLabelKey: () => (variantC.value ? 'agents.chatChip.remove' : 'generic.disconnect'),
+	n8nChatChannelLabelKey: () => 'agents.channels.n8nChat.label',
+}));
+
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({ baseText: (key: string) => key }),
 }));
@@ -1298,6 +1305,37 @@ describe('AgentChannelModal', () => {
 			expect(
 				wrapper.get('[data-testid="n8n-chat-view"]').attributes('data-available-in-chat'),
 			).toBe('true');
+		});
+
+		describe.each([
+			[false, 'generic.disconnect'],
+			[true, 'agents.chatChip.remove'],
+		])('with n8n Chat variant C = %s', (isVariantC, removeLabel) => {
+			beforeEach(() => {
+				variantC.value = isVariantC;
+			});
+			afterEach(() => {
+				variantC.value = false;
+			});
+
+			it('labels the setup save button Connect', async () => {
+				const wrapper = mountModal('n8n_chat_setup', false, { savedDescription: '' });
+				await flushPromises();
+
+				expect(wrapper.get('[data-testid="agent-channel-save-channel-config"]').text()).toBe(
+					'generic.connect',
+				);
+			});
+
+			it('labels the footer remove button', async () => {
+				statuses.value.n8n_chat = 'configured';
+				const wrapper = mountModal('n8n_chat_edit', true);
+				await flushPromises();
+
+				expect(wrapper.get('[data-testid="agent-channel-remove-channel"]').text()).toBe(
+					removeLabel,
+				);
+			});
 		});
 
 		it('hides n8n Chat when its feature flag is off', async () => {

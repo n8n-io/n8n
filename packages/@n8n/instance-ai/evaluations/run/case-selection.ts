@@ -22,6 +22,7 @@ export function selectCases(
 	loaded: WorkflowTestCaseWithFile[],
 	logger: EvalLogger,
 ): { testCasesWithFiles: WorkflowTestCaseWithFile[]; prebuiltManifest?: PrebuiltManifest } {
+	warnAboutRemovedKeepMemory(loaded, logger);
 	let testCasesWithFiles = loaded;
 	const prebuiltManifest = args.prebuiltWorkflows
 		? loadPrebuiltManifest(args.prebuiltWorkflows)
@@ -121,4 +122,15 @@ export function selectCases(
 		for (const { testCase } of testCasesWithFiles) resolveEvalPromptVersion(testCase);
 	}
 	return { testCasesWithFiles, prebuiltManifest };
+}
+
+/** `agentRun.keepMemory` was removed: a direct run always keeps the seeded memory. */
+function warnAboutRemovedKeepMemory(loaded: WorkflowTestCaseWithFile[], logger: EvalLogger): void {
+	const slugs = loaded
+		.filter(({ testCase }) => testCase.agentRun?.keepMemory !== undefined)
+		.map(({ fileSlug }) => fileSlug);
+	if (slugs.length === 0) return;
+	logger.warn(
+		`agentRun.keepMemory is ignored: a direct run always keeps the seeded Agent's memory. To run without memory, set agentRun.configOverrides: { memory: { enabled: false } }. Remove keepMemory from: ${slugs.join(', ')}`,
+	);
 }
