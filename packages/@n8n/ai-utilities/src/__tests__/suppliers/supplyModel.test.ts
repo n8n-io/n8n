@@ -299,8 +299,7 @@ describe('isOpenAiModel', () => {
 			} satisfies ChatModel,
 		],
 		[
-			// Another copy of this package has its own BaseChatModel, so instanceof fails.
-			'a ChatModel with type "openai" from another copy of the package',
+			'a ChatModel with type "openai" that fails instanceof (another copy of the package)',
 			{
 				type: 'openai',
 				provider: 'vendor',
