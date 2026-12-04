@@ -10,7 +10,12 @@ import {
 	type ExecutionWithStepsView,
 	type StepView,
 } from '../../execution';
-import type { CancelExecutionResponse, ExecutionSnapshot, StepDetail } from '../api.types';
+import type {
+	CancelExecutionResponse,
+	ExecutionSnapshot,
+	SetExecutionRetentionResponse,
+	StepDetail,
+} from '../api.types';
 import { fail } from '../error-response';
 
 const ExecutionIdParams = z.object({ id: z.string().uuid() });
@@ -36,6 +41,7 @@ const ExecutionStatusSchema = z.enum([
 /** Which executions a search matches. The search body adds the paging. */
 const ExecutionFilterShape = {
 	workflowIds: z.union([z.literal('all'), z.array(z.string().min(1)).min(1).max(10_000)]),
+	executionIds: z.array(z.string().uuid()).min(1).max(10_000).optional(),
 	status: z.array(ExecutionStatusSchema).min(1).optional(),
 	hostMode: z.string().min(1).max(32).optional(),
 	/** Only the executions this one started. */
@@ -222,6 +228,49 @@ export function createCancelExecutionHandler(
 			executionId: id,
 			status: result.status,
 			finishedAt: result.finishedAt.toISOString(),
+		};
+		res.status(200).json(body);
+	};
+}
+
+const SetExecutionRetentionBody = z.object({ retained: z.boolean() }).strict();
+
+export function createSetExecutionRetentionHandler(
+	executionRetention:
+		| { setExecutionRetention(id: string, retained: boolean): Promise<void> }
+		| undefined,
+): RequestHandler {
+	return async (req, res) => {
+		if (!executionRetention) {
+			fail(res, 501, {
+				error: 'unimplemented',
+				reason: 'Execution retention updates are not configured',
+			});
+			return;
+		}
+
+		const id = parseExecutionId(req, res);
+		if (id === null) return;
+
+		const parsed = SetExecutionRetentionBody.safeParse(req.body);
+		if (!parsed.success) {
+			fail(res, 400, { error: 'invalid_request', details: parsed.error.flatten() });
+			return;
+		}
+
+		try {
+			await executionRetention.setExecutionRetention(id, parsed.data.retained);
+		} catch (error) {
+			if (error instanceof ExecutionNotFoundError) {
+				fail(res, 404, { error: 'not_found' });
+				return;
+			}
+			throw error;
+		}
+
+		const body: SetExecutionRetentionResponse = {
+			executionId: id,
+			retained: parsed.data.retained,
 		};
 		res.status(200).json(body);
 	};

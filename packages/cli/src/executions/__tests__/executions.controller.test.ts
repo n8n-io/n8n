@@ -2,7 +2,7 @@ import { DeleteExecutionsDto } from '@n8n/api-types';
 import type { AuthenticatedRequest, ExecutionSummaries, User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
-import { BadRequestError, NotFoundError, NotImplementedError } from '@n8n/errors';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
 import type { ExecutionCursor } from '@/executions/execution-cursor';
 import type { ExecutionListService } from '@/executions/execution-list.service';
 import type { ExecutionService } from '@/executions/execution.service';
@@ -53,12 +53,27 @@ describe('ExecutionsController', () => {
 			await expect(executionsController.update(req)).rejects.toThrow(BadRequestError);
 		});
 
-		it('should 501 for an engine v2 id, which has no annotation store', async () => {
+		it('should annotate an engine v2 id and return the updated execution', async () => {
 			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
-			const req = mock<ExecutionRequest.Update>({ params: { id: V2_EXECUTION_ID } });
+			const updatedExecution = {
+				id: V2_EXECUTION_ID,
+				annotation: { vote: 'up', tags: [] },
+			} as never;
+			executionService.findOne.mockResolvedValue(updatedExecution);
+			const req = mock<ExecutionRequest.Update>({
+				params: { id: V2_EXECUTION_ID },
+				body: { vote: 'up', tags: ['tag-1'] },
+			});
 
-			await expect(executionsController.update(req)).rejects.toThrow(NotImplementedError);
-			expect(executionService.annotate).not.toHaveBeenCalled();
+			const result = await executionsController.update(req);
+
+			expect(executionService.annotate).toHaveBeenCalledWith(
+				V2_EXECUTION_ID,
+				{ vote: 'up', tags: ['tag-1'] },
+				['wf-1'],
+			);
+			expect(executionService.findOne).toHaveBeenCalledWith(req, ['wf-1']);
+			expect(result).toBe(updatedExecution);
 		});
 
 		it('should 404 for an engine v2 id when no workflows are accessible', async () => {

@@ -311,6 +311,7 @@ export function createEngineRuntime({
 			startExecution,
 			cancelExecution,
 			executionQuery: new ExecutionQueryService(executionViewStore),
+			executionRetention: executionStore,
 			resumeRequests:
 				resumeSecret === undefined
 					? undefined

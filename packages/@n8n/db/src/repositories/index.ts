@@ -42,6 +42,11 @@ export {
 } from './evaluation-collection.repository';
 export { EvaluationConfigRepository } from './evaluation-config.repository';
 export { ExecutionAnnotationRepository } from './execution-annotation.repository';
+export {
+	ExecutionAnnotationV2Repository,
+	type ExecutionAnnotationV2Filter,
+	type SerializedExecutionAnnotationV2,
+} from './execution-annotation-v2.repository';
 export { ExecutionDataRepository } from './execution-data.repository';
 export { ExecutionListRepository } from './execution-list.repository';
 export { ExecutionMetadataRepository } from './execution-metadata.repository';

@@ -36,13 +36,13 @@ export class AnnotationTagService {
 		if (options?.withUsageCount) {
 			const allTags = await this.tagRepository.find({
 				select: ['id', 'name', 'createdAt', 'updatedAt'],
-				relations: ['annotationMappings'],
+				relations: ['annotationMappings', 'annotationMappingsV2'],
 			});
 
-			return allTags.map(({ annotationMappings, ...rest }) => {
+			return allTags.map(({ annotationMappings, annotationMappingsV2, ...rest }) => {
 				return {
 					...rest,
-					usageCount: annotationMappings.length,
+					usageCount: annotationMappings.length + (annotationMappingsV2?.length ?? 0),
 				};
 			});
 		}

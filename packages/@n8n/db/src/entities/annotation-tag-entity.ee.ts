@@ -3,7 +3,9 @@ import { IsString, Length } from 'class-validator';
 
 import { WithTimestampsAndStringId } from './abstract-entity';
 import type { AnnotationTagMapping } from './annotation-tag-mapping.ee';
+import type { AnnotationTagMappingV2 } from './annotation-tag-mapping-v2.ee';
 import type { ExecutionAnnotation } from './execution-annotation.ee';
+import type { ExecutionAnnotationV2 } from './execution-annotation-v2.ee';
 
 @Entity()
 export class AnnotationTagEntity extends WithTimestampsAndStringId {
@@ -18,4 +20,10 @@ export class AnnotationTagEntity extends WithTimestampsAndStringId {
 
 	@OneToMany('AnnotationTagMapping', 'tags')
 	annotationMappings: AnnotationTagMapping[];
+
+	@ManyToMany('ExecutionAnnotationV2', 'tags')
+	annotationsV2: ExecutionAnnotationV2[];
+
+	@OneToMany('AnnotationTagMappingV2', 'tag')
+	annotationMappingsV2: AnnotationTagMappingV2[];
 }

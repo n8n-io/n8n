@@ -32,6 +32,15 @@ export interface CancelExecutionResponse {
 	finishedAt: string;
 }
 
+export interface SetExecutionRetentionRequest {
+	retained: boolean;
+}
+
+export interface SetExecutionRetentionResponse {
+	executionId: string;
+	retained: boolean;
+}
+
 /** `T` without its `K` fields. */
 type Without<T, K extends keyof T> = Omit<T, K>;
 

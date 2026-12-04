@@ -7,6 +7,7 @@ import {
 	createFindLatestExecutionHandler,
 	createGetExecutionHandler,
 	createSearchExecutionsHandler,
+	createSetExecutionRetentionHandler,
 } from './workflow-executions.handlers';
 import { AdmittanceRejectedError } from '../../admittance';
 import { jsonObjectSchema, jsonValueSchema, UnimplementedError } from '../../common';
@@ -88,6 +89,7 @@ export function createWorkflowExecutionsRouter(deps: EngineServerDeps): RouterTy
 
 	router.get('/:id', createGetExecutionHandler(deps.executionQuery));
 	router.post('/:id/cancel', createCancelExecutionHandler(deps.cancelExecution));
+	router.patch('/:id/retention', createSetExecutionRetentionHandler(deps.executionRetention));
 
 	return router;
 }

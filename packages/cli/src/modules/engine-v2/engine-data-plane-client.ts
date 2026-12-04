@@ -13,6 +13,7 @@ import type {
 	ResolveStepResponse,
 	ResumeLocateRequest,
 	ResumeTargetResponse,
+	SetExecutionRetentionResponse,
 	StartExecutionRequest,
 	StartExecutionResult,
 	SearchExecutionsRequest,
@@ -183,6 +184,24 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 
 		const { finishedAt } = response.body as CancelExecutionResponse;
 		return { cancelled: true, finishedAt: new Date(finishedAt) };
+	}
+
+	async setExecutionRetention(id: ExecutionIdV2, retained: boolean): Promise<boolean> {
+		const response = await this.http.request<SetExecutionRetentionResponse | EngineErrorResponse>({
+			url: `/api/workflow-executions/${encodeURIComponent(id)}/retention`,
+			method: 'PATCH',
+			body: { retained },
+			json: true,
+			returnFullResponse: true,
+			ignoreHttpStatusErrors: true,
+			disableFollowRedirect: true,
+		});
+
+		if (response.statusCode === 404) return false;
+
+		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
+
+		return true;
 	}
 
 	async locateResume(request: ResumeLocateRequest): Promise<ResumeOutcome<ResumeTargetResponse>> {

@@ -82,7 +82,9 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.evaluation_config](public.evaluation_config.md) | 12 |  | BASE TABLE |
 | [public.event_destinations](public.event_destinations.md) | 4 |  | BASE TABLE |
 | [public.execution_annotation_tags](public.execution_annotation_tags.md) | 2 |  | BASE TABLE |
+| [public.execution_annotation_tags_v2](public.execution_annotation_tags_v2.md) | 2 |  | BASE TABLE |
 | [public.execution_annotations](public.execution_annotations.md) | 6 |  | BASE TABLE |
+| [public.execution_annotations_v2](public.execution_annotations_v2.md) | 6 |  | BASE TABLE |
 | [public.execution_data](public.execution_data.md) | 4 |  | BASE TABLE |
 | [public.execution_entity](public.execution_entity.md) | 20 |  | BASE TABLE |
 | [public.execution_ledger](public.execution_ledger.md) | 16 |  | BASE TABLE |
@@ -371,7 +373,10 @@ erDiagram
 "public.evaluation_config" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
 "public.execution_annotation_tags" }o--|| "public.execution_annotations" : "FOREIGN KEY (#quot;annotationId#quot;) REFERENCES execution_annotations(id) ON DELETE CASCADE"
 "public.execution_annotation_tags" }o--|| "public.annotation_tag_entity" : "FOREIGN KEY (#quot;tagId#quot;) REFERENCES annotation_tag_entity(id) ON DELETE CASCADE"
+"public.execution_annotation_tags_v2" }o--|| "public.annotation_tag_entity" : "FOREIGN KEY (#quot;tagId#quot;) REFERENCES annotation_tag_entity(id) ON DELETE CASCADE"
+"public.execution_annotation_tags_v2" }o--|| "public.execution_annotations_v2" : "FOREIGN KEY (#quot;executionId#quot;) REFERENCES execution_annotations_v2(#quot;executionId#quot;) ON DELETE CASCADE"
 "public.execution_annotations" }o--|| "public.execution_entity" : "FOREIGN KEY (#quot;executionId#quot;) REFERENCES execution_entity(id) ON DELETE CASCADE"
+"public.execution_annotations_v2" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
 "public.execution_data" |o--|| "public.execution_entity" : "FOREIGN KEY (#quot;executionId#quot;) REFERENCES execution_entity(id) ON DELETE CASCADE"
 "public.execution_entity" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
 "public.execution_limit_policy_assignment" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
@@ -1350,6 +1355,10 @@ erDiagram
   integer annotationId FK
   varchar_24_ tagId FK
 }
+"public.execution_annotation_tags_v2" {
+  uuid executionId FK
+  varchar_24_ tagId FK
+}
 "public.execution_annotations" {
   timestamp_3__with_time_zone createdAt
   integer executionId FK
@@ -1357,6 +1366,14 @@ erDiagram
   text note
   timestamp_3__with_time_zone updatedAt
   varchar_6_ vote
+}
+"public.execution_annotations_v2" {
+  timestamp_3__with_time_zone createdAt
+  uuid executionId
+  text note
+  timestamp_3__with_time_zone updatedAt
+  varchar_6_ vote
+  varchar_36_ workflowId FK
 }
 "public.execution_data" {
   text data
