@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import type { MockedFunction } from 'vitest';
 
 import {
+	createProxyFetch,
 	getNodeProxyAgent,
 	getProxyAgent,
 	proxyFetch,
@@ -562,6 +563,28 @@ describe('proxyFetch', () => {
 
 			expect(result).toBe(errorResponse);
 		});
+	});
+});
+
+describe('createProxyFetch', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mockDispatchedFetch.mockImplementation(async () => new Response('{}'));
+	});
+
+	it('builds one dispatcher for all the requests to its endpoint', async () => {
+		const fetch = createProxyFetch({
+			targetUrl: 'https://api.example.com/v1',
+			timeoutOptions: { headersTimeout: 1000 },
+			egressFilter: makeEgressFilter(),
+		});
+
+		await fetch('https://api.example.com/v1/chat/completions');
+		await fetch('https://api.example.com/v1/chat/completions');
+
+		expect(mockBuildDispatcher).toHaveBeenCalledTimes(1);
+		const [[first], [second]] = mockDispatchedFetch.mock.calls;
+		expect(second).toBe(first);
 	});
 });
 
