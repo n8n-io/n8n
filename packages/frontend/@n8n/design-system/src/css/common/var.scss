@@ -142,7 +142,10 @@ $checkbox-disabled-icon-color: var(--icon-color--subtle);
 
 $checkbox-disabled-checked-input-fill: var(--border-color--subtle);
 $checkbox-disabled-checked-input-border-color: var(--border-color);
-$checkbox-disabled-checked-icon-color: var(--icon-color--subtle);
+$checkbox-disabled-checked-icon-color: light-dark(
+	var(--color--neutral-600),
+	var(--color--neutral-400)
+);
 
 /// color||Color|0
 $checkbox-checked-font-color: var(--color--primary);
@@ -211,7 +214,10 @@ $radio-disabled-icon-color: $disabled-fill-base;
 
 $radio-disabled-checked-input-border-color: $disabled-border-base;
 $radio-disabled-checked-input-fill: $disabled-fill-base;
-$radio-disabled-checked-icon-color: var(--icon-color--subtle);
+$radio-disabled-checked-icon-color: light-dark(
+	var(--color--neutral-600),
+	var(--color--neutral-400)
+);
 
 /// color||Color|0
 $radio-checked-font-color: var(--color--primary);
