@@ -348,6 +348,25 @@ describe('ResourcesListLayout', () => {
 
 			expect(getByTestId('resources-list-count')).toHaveTextContent('123');
 		});
+
+		it.each([
+			{ name: 'prepended rows only', loadedCount: 2, shown: true },
+			{ name: 'no rows', loadedCount: 0, shown: false },
+		])('should show the column header for $name', async ({ loadedCount, shown }) => {
+			const { queryByTestId } = renderComponent({
+				props: {
+					resources: [],
+					type: 'list-paginated',
+					totalItems: loadedCount,
+					loadedCount,
+					hasEmptyState: false,
+					listColumns: [{ key: 'name', label: 'Name' }],
+				},
+			});
+			await waitAllPromises();
+
+			expect(queryByTestId('resources-list-header') !== null).toBe(shown);
+		});
 	});
 
 	it('should display info text if filters are applied', async () => {

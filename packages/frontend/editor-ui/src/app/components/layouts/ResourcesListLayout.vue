@@ -569,6 +569,11 @@ const hasMoreResources = computed(
 		(props.loadedCount ?? props.resources.length) < props.totalItems,
 );
 
+// Rows in the `list-prepend` slot, for example folders. They sit under the column header too.
+const prependedRowCount = computed(() =>
+	Math.max(0, (props.loadedCount ?? props.resources.length) - props.resources.length),
+);
+
 // Shown in the column header. A paginated list counts all resources, not only the loaded ones.
 const resourceCount = computed(() =>
 	props.type === 'list-paginated' ? props.totalItems : filteredAndSortedResources.value.length,
@@ -693,7 +698,11 @@ defineExpose({
 				<div v-if="$slots.breadcrumbs" class="pb-xs" />
 
 				<ResourceListHeader
-					v-if="listColumns && !resourcesRefreshing && filteredAndSortedResources.length > 0"
+					v-if="
+						listColumns &&
+						!resourcesRefreshing &&
+						filteredAndSortedResources.length + prependedRowCount > 0
+					"
 					:class="$style.columnHeader"
 					:count="resourceCount"
 				/>

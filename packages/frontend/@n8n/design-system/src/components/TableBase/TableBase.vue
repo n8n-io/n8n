@@ -150,8 +150,8 @@ const scrollStyle = computed(() => {
 	}
 
 	th {
-		// 28px + the divider: the height of the resource list header
-		height: 28px;
+		// With the divider, the height of the resource list header (29px)
+		height: var(--height--sm);
 		background-color: transparent;
 		color: var(--text-color--subtler);
 		font-size: var(--font-size--2xs);
@@ -165,8 +165,8 @@ const scrollStyle = computed(() => {
 	}
 
 	td {
-		// 53px + the divider: the height of a resource list row
-		height: 53px;
+		// With the divider, the height of a resource list row (54px)
+		height: calc(var(--height--3xl) - var(--spacing--5xs) - var(--border-width, 1px));
 		color: var(--text-color);
 		border-bottom: var(--n8n-table--divider);
 	}
