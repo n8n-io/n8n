@@ -1815,6 +1815,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 			};
 
 			beforeEach(() => {
+				workflowsConfig.useWorkflowPublicationService = false;
 				subExecutionTracker.addSubExecution.mockClear();
 				subExecutionTracker.removeSubExecution.mockClear();
 			});
