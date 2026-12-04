@@ -2,8 +2,8 @@ import { EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING } from '../../../schemas/executi
 import {
 	CreateExecutionLimitPolicyDto,
 	DuplicateExecutionLimitPolicyDto,
+	ExecutionLimitPolicyDto,
 	ExecutionLimitPolicyPageQueryDto,
-	toExecutionLimitPolicy,
 	UpdateExecutionLimitPolicyDto,
 } from '../execution-limit-policy.dto';
 
@@ -123,8 +123,8 @@ describe('ExecutionLimitPolicyPageQueryDto', () => {
 	});
 });
 
-describe('toExecutionLimitPolicy', () => {
-	test('maps the policy fields and drops extra ones', () => {
+describe('ExecutionLimitPolicyDto', () => {
+	test('drops fields that are not public', () => {
 		const source = {
 			id: 'a1',
 			name: 'Standard',
@@ -134,7 +134,7 @@ describe('toExecutionLimitPolicy', () => {
 			createdAt: new Date(),
 		};
 
-		expect(toExecutionLimitPolicy(source)).toEqual({
+		expect(ExecutionLimitPolicyDto.parse(source)).toEqual({
 			id: 'a1',
 			name: 'Standard',
 			periodUnit: 'week',

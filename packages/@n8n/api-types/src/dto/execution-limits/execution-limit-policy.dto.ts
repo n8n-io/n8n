@@ -57,14 +57,3 @@ export class ExecutionLimitPolicyPageQueryDto extends Z.class({
 	limit: publicApiPaginationSchema.limit,
 	cursor: z.string().optional(),
 }) {}
-
-/** Keeps the public fields only. */
-export function toExecutionLimitPolicy(policy: ExecutionLimitPolicyDto): ExecutionLimitPolicyDto {
-	return {
-		id: policy.id,
-		name: policy.name,
-		periodUnit: policy.periodUnit,
-		maxExecutions: policy.maxExecutions,
-		projectCount: policy.projectCount,
-	};
-}

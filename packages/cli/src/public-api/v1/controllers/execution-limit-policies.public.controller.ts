@@ -6,7 +6,6 @@ import {
 	ExecutionLimitPolicyPageQueryDto,
 	UpdateExecutionLimitPolicyDto,
 	executionLimitPolicyIdParamSchema,
-	toExecutionLimitPolicy,
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
 import type { ExecutionLimitPolicyService } from '@n8n/backend-module-execution-limits';
@@ -84,7 +83,7 @@ export class ExecutionLimitPoliciesPublicController {
 		const { items, count } = await (await this.policies()).listPolicies({ offset, limit });
 
 		return {
-			data: items.map(toExecutionLimitPolicy),
+			data: items,
 			nextCursor: encodeNextCursor({ offset, limit, numberOfTotalRecords: count }),
 		};
 	}
@@ -106,9 +105,7 @@ export class ExecutionLimitPoliciesPublicController {
 		_res: Response,
 		@Body dto: CreateExecutionLimitPolicyDto,
 	): Promise<ExecutionLimitPolicyDto> {
-		const policy = await (await this.policies()).createPolicy(dto, req.user.id, loginIdOf(req.ctx));
-
-		return toExecutionLimitPolicy(policy);
+		return await (await this.policies()).createPolicy(dto, req.user.id, loginIdOf(req.ctx));
 	}
 
 	@Get('/:policyId')
@@ -126,7 +123,7 @@ export class ExecutionLimitPoliciesPublicController {
 		_res: Response,
 		@Param('policyId', executionLimitPolicyIdParamSchema) policyId: string,
 	): Promise<ExecutionLimitPolicyDto> {
-		return toExecutionLimitPolicy(await (await this.policies()).getPolicy(policyId));
+		return await (await this.policies()).getPolicy(policyId);
 	}
 
 	@Patch('/:policyId')
@@ -148,14 +145,12 @@ export class ExecutionLimitPoliciesPublicController {
 		@Param('policyId', executionLimitPolicyIdParamSchema) policyId: string,
 		@Body dto: UpdateExecutionLimitPolicyDto,
 	): Promise<ExecutionLimitPolicyDto> {
-		const policy = await (await this.policies()).updatePolicy(
+		return await (await this.policies()).updatePolicy(
 			policyId,
 			dto,
 			req.user.id,
 			loginIdOf(req.ctx),
 		);
-
-		return toExecutionLimitPolicy(policy);
 	}
 
 	@Delete('/:policyId')
@@ -197,13 +192,11 @@ export class ExecutionLimitPoliciesPublicController {
 		@Param('policyId', executionLimitPolicyIdParamSchema) policyId: string,
 		@Body dto: DuplicateExecutionLimitPolicyDto,
 	): Promise<ExecutionLimitPolicyDto> {
-		const copy = await (await this.policies()).duplicatePolicy(
+		return await (await this.policies()).duplicatePolicy(
 			policyId,
 			dto.name,
 			req.user.id,
 			loginIdOf(req.ctx),
 		);
-
-		return toExecutionLimitPolicy(copy);
 	}
 }
