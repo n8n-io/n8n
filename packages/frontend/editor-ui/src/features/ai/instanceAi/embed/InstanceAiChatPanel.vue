@@ -378,7 +378,7 @@ function setPrefill(
 		if (options?.preserveDirty && conversation.isDirty()) {
 			toast.showMessage({
 				title: i18n.baseText('instanceAi.input.finishDraftBeforeHandoff.title'),
-				message: i18n.baseText('instanceAi.input.finishDraftBeforeHandoff.message'),
+				message: i18n.baseText('instanceAi.input.finishDraftBeforePrefill.message'),
 				type: 'warning',
 			});
 			return false;

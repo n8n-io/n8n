@@ -9392,6 +9392,7 @@
 	"instanceAi.input.disclaimer": "Preview version. AI can make mistakes; always verify responses.",
 	"instanceAi.input.finishDraftBeforeHandoff.title": "Finish your current message",
 	"instanceAi.input.finishDraftBeforeHandoff.message": "Send or clear it before sending this session to the Assistant",
+	"instanceAi.input.finishDraftBeforePrefill.message": "Send or clear it before you add a new request",
 	"instanceAi.handoff.openFailed.title": "Couldn't open n8n Assistant",
 	"instanceAi.handoff.openFailed.message": "The conversation couldn't be opened. Try again.",
 	"instanceAi.migrationReport.prompt": "Help me resolve \"{ruleTitle}\" in this workflow before the update to n8n {version}.",
