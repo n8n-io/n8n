@@ -15,11 +15,14 @@ const CONFIRM_DESCRIPTIONS: Record<Operation, string> = {
 		'Apply without the missing dependencies that do not stop the Apply. They stay missing on this instance. Apply does not create them. Workflows that use them cannot be published until the dependencies exist here.',
 };
 
+const CONFIRMATION_SCOPE =
+	'Without --expected-preview-revision, the flag confirms each missing dependency when the command runs. This includes a dependency that was not in the list that you reviewed.';
+
 /** Confirms the missing dependencies, so the operation continues without them. */
 export function confirmMissingDependenciesFlag(operation: Operation) {
 	return {
 		confirmMissingDependencies: Flags.boolean({
-			description: CONFIRM_DESCRIPTIONS[operation],
+			description: `${CONFIRM_DESCRIPTIONS[operation]} ${CONFIRMATION_SCOPE}`,
 			aliases: ['confirm-missing-dependencies'],
 		}),
 	};

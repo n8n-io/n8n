@@ -842,6 +842,22 @@ describe.each([
 	},
 );
 
+describe('the help of --confirm-missing-dependencies', () => {
+	it.each([
+		PromotionEnvironmentPromote,
+		PromotionEnvironmentPromoteSelection,
+		PromotionEnvironmentApplyContinue,
+		PromotionEnvironmentApplySelectionContinue,
+	])(
+		'tells that the confirmation covers more than the reviewed list without a revision',
+		(commandClass) => {
+			expect(commandClass.flags.confirmMissingDependencies.description).toContain(
+				'Without --expected-preview-revision, the flag confirms each missing dependency when the command runs. This includes a dependency that was not in the list that you reviewed.',
+			);
+		},
+	);
+});
+
 describe('exit codes of Promote and Apply', () => {
 	const PROMOTE_STATUSES = [
 		{ title: 'promoted', result: PROMOTED, code: 0 },
