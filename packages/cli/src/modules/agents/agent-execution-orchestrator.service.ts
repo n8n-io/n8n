@@ -35,6 +35,7 @@ import {
 	type AgentReviewRequester,
 } from './approval/review-requester';
 import { AgentExecutionService, type StartExecutionParams } from './agent-execution.service';
+import type { ModelOverride } from './agent-context.contracts';
 import {
 	AgentChatExecutionService,
 	type CancelSuspendedRunParams,
@@ -180,6 +181,8 @@ export interface ExecuteForChatConfig extends ChatExecutionInput, ChatExecutionC
 	 * callers (AI Assistant test calls, MCP, "Run now") leave it unset.
 	 */
 	previewChat?: boolean;
+	/** Run on this model and credential instead of the saved ones. Used by model comparisons. */
+	modelOverride?: ModelOverride;
 	/** Preview chat sends the approaching-budget card. The run continues. */
 	onBudgetNotice?: (notice: AgentBudgetNotice) => void;
 	abortSignal?: AbortSignal;
@@ -2202,6 +2205,7 @@ export class AgentExecutionOrchestratorService {
 				user: setup.runtime.user,
 				sandboxPrincipalHash: setup.sandboxPrincipalHash,
 				previewChat: setup.runtime.previewChat,
+				...(config.modelOverride ? { modelOverride: config.modelOverride } : {}),
 				...simulationRuntimeParams(config.simulationSession),
 			},
 			{

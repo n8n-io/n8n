@@ -168,6 +168,17 @@ describe('GoldCaseConversationRunner', () => {
 		expect(getThreadDetail).not.toHaveBeenCalled();
 	});
 
+	it('passes the model override to the turn executor', async () => {
+		const modelOverride = { model: 'openai/gpt-4o', credential: 'cred-1' };
+
+		await runner().run(goldCase, ctx, { modelOverride });
+
+		expect(createExecutorMock).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ modelOverride }),
+		);
+	});
+
 	it('passes the limits to the loop', async () => {
 		userReplies = [{ kind: 'message', message: 'more' }];
 

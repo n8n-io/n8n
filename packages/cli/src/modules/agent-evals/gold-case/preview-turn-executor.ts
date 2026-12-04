@@ -2,6 +2,7 @@ import type { User } from '@n8n/db';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { ModelOverride } from '@/modules/agents/agent-context.contracts';
 import type {
 	AgentTestRunResult,
 	AgentTestRunService,
@@ -49,9 +50,11 @@ export function createPreviewTurnExecutor(
 		user: User;
 		sessionId: string;
 		abortSignal?: AbortSignal;
+		/** Runs every turn on this model. The saved agent stays unchanged. */
+		modelOverride?: ModelOverride;
 	},
 ): ExecuteTurn {
-	const { agentId, projectId, user, sessionId, abortSignal } = input;
+	const { agentId, projectId, user, sessionId, abortSignal, modelOverride } = input;
 	let firstTurn = true;
 	return async (message) => {
 		const newSession = firstTurn;
@@ -68,6 +71,7 @@ export function createPreviewTurnExecutor(
 				source: GOLD_CASE_REPLAY_SOURCE,
 				credentialProvider: createAgentCredentialProvider(deps.credentialsService, projectId, user),
 				...(abortSignal ? { abortSignal } : {}),
+				...(modelOverride ? { modelOverride } : {}),
 			});
 			return toOutcome(result);
 		} catch (error) {

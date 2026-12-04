@@ -10,6 +10,7 @@ import { GoldCaseConversationRunner } from '@/modules/agent-evals/gold-case/gold
 import { GOLD_CASE_REPLAY_SOURCE } from '@/modules/agent-evals/gold-case/preview-turn-executor';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 
 import { createAgent } from '../shared/db/agents';
 import { saveCredential } from '../shared/db/credentials';
@@ -23,7 +24,7 @@ import { initCredentialsTypes, setupTestServer } from '../shared/utils';
  * turns, such as the thread gate that refuses a second turn. This test can.
  */
 
-const modelRequests: Array<{ input: unknown }> = [];
+const modelRequests: Array<{ model?: string; input: unknown }> = [];
 const modelReplies: string[] = [];
 
 let sequenceNumber = 0;
@@ -114,11 +115,11 @@ vi.mock('@/utils/ai-proxy-fetch', async (importOriginal) => {
 	return {
 		...original,
 		createAiProxyFetch: () => async (_input: RequestInfo | URL, init?: RequestInit) => {
-			const body = jsonParse<{ stream?: boolean; input?: unknown }>(
+			const body = jsonParse<{ stream?: boolean; model?: string; input?: unknown }>(
 				typeof init?.body === 'string' ? init.body : '{}',
 			);
 			if (!body.stream) return plainReply('Scripted title');
-			modelRequests.push({ input: body.input });
+			modelRequests.push({ model: body.model, input: body.input });
 			const text = modelReplies.shift();
 			if (text === undefined) throw new Error('The model was called more often than scripted');
 			return streamedReply(text);
@@ -185,7 +186,7 @@ describe('gold case replay on the real agent runtime', () => {
 			schema: storedAgentConfig(schema),
 			versionId: randomUUID(),
 		});
-		return { owner, project, agent };
+		return { owner, project, agent, credential };
 	}
 
 	it('runs two turns in one session and hands the session to the goal check', async () => {
@@ -230,5 +231,23 @@ describe('gold case replay on the real agent runtime', () => {
 		expect(execution?.source).toBe(GOLD_CASE_REPLAY_SOURCE);
 		expect(result.session).not.toBeNull();
 		expect(JSON.stringify(result.session)).toContain('The tasks are: write docs and fix tests.');
+	}, 180_000);
+
+	it('runs the agent on the model override and leaves the saved agent unchanged', async () => {
+		const { owner, project, agent, credential } = await createDraftAgent();
+		modelReplies.push('You have two open tasks.');
+		userReplies.push({ kind: 'done' });
+
+		const result = await Container.get(GoldCaseConversationRunner).run(
+			{ goal: 'Learn which tasks are open.', userMessages: ['How many tasks are open?'] },
+			{ agentId: agent.id, projectId: project.id, user: owner },
+			{ modelOverride: { model: 'openai/gpt-4o', credential: credential.id } },
+		);
+
+		expect(result.error).toBeUndefined();
+		expect(modelRequests).toHaveLength(1);
+		expect(modelRequests[0].model).toBe('gpt-4o');
+		const saved = await Container.get(AgentRepository).findOneByOrFail({ id: agent.id });
+		expect(saved.schema).toMatchObject({ model: 'openai/gpt-4o-mini' });
 	}, 180_000);
 });

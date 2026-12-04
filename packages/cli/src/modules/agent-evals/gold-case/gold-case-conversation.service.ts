@@ -5,7 +5,7 @@ import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { randomUUID } from 'node:crypto';
 
 import { CredentialsService } from '@/credentials/credentials.service';
-import type { AgentSessionDetail } from '@/modules/agents/agent-context.contracts';
+import type { AgentSessionDetail, ModelOverride } from '@/modules/agents/agent-context.contracts';
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 import { toAgentSessionDetail } from '@/modules/agents/agent-session-read';
 import { AgentTestRunService } from '@/modules/agents/agent-test-run.service';
@@ -41,6 +41,8 @@ export interface GoldCaseConversationOptions {
 	 */
 	beforeFirstTurn?: (sessionId: string) => Promise<void>;
 	abortSignal?: AbortSignal;
+	/** Runs every turn of the agent on this model and credential. The simulated user keeps the saved model. */
+	modelOverride?: ModelOverride;
 }
 
 /**
@@ -89,6 +91,7 @@ export class GoldCaseConversationRunner {
 				user: ctx.user,
 				sessionId,
 				abortSignal: options.abortSignal,
+				modelOverride: options.modelOverride,
 			},
 		);
 		const result = await runSimulatedConversation({

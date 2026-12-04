@@ -106,6 +106,25 @@ describe('createPreviewTurnExecutor', () => {
 		expect(await run('Again')).toEqual({ kind: 'error', message: 'forbidden' });
 	});
 
+	it('passes the model override on every turn', async () => {
+		const modelOverride = { model: 'openai/gpt-4o', credential: 'cred-1' };
+		const run = createPreviewTurnExecutor(
+			{ testRunService, credentialsService },
+			{ ...input, modelOverride },
+		);
+		await run('Hi');
+		await run('Next');
+
+		expect(executeDraftRun.mock.calls[0][0]).toMatchObject({ modelOverride });
+		expect(executeDraftRun.mock.calls[1][0]).toMatchObject({ modelOverride });
+	});
+
+	it('sends no model override key when none is set', async () => {
+		await executor()('Hi');
+
+		expect(executeDraftRun.mock.calls[0][0]).not.toHaveProperty('modelOverride');
+	});
+
 	it('passes the abort signal on', async () => {
 		const abortSignal = new AbortController().signal;
 		await createPreviewTurnExecutor(
