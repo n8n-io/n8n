@@ -32,9 +32,10 @@ export const AgentRunSchema = z
 		/** Removed and ignored: a direct run always keeps the seeded memory. Still
 		 *  accepted so stored cases load; `selectCases` warns about it. */
 		keepMemory: z.boolean().optional(),
+		previewChat: instanceAiEvalAgentRunOptionsSchema.shape.previewChat,
 	})
 	.strict(
-		'agentRun takes only agent and configOverrides. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
+		'agentRun takes only agent, configOverrides and previewChat. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
 	);
 
 export type AgentRun = z.infer<typeof AgentRunSchema>;
@@ -79,10 +80,11 @@ function runsWithMemory(testCase: AgentRunOptionsCase): boolean {
 export function agentRunOptions(testCase: AgentRunOptionsCase) {
 	const { agentRun } = testCase;
 	if (!agentRun) return undefined;
-	const { configOverrides } = agentRun;
+	const { configOverrides, previewChat } = agentRun;
 	return {
 		...(runsWithMemory(testCase) ? { keepMemory: true } : {}),
 		...(configOverrides !== undefined ? { configOverrides } : {}),
+		...(previewChat === true ? { previewChat } : {}),
 	};
 }
 

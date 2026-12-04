@@ -3364,6 +3364,10 @@ export const instanceAiEvalAgentRunOptionsSchema = z.object({
 	/** Deep-merged onto the Agent config (objects merge, arrays and scalars
 	 *  replace), then validated against the Agent JSON config schema. */
 	configOverrides: z.record(z.string(), z.unknown()).optional(),
+	/** Runs the Agent as the builder preview chat: preview chat policy, preview
+	 *  approvals and MCP guard, plus any preview-only tools (such as the assistant
+	 *  hand-off, AGENT-1689). */
+	previewChat: z.boolean().optional(),
 });
 
 export type InstanceAiEvalAgentRunOptions = z.infer<typeof instanceAiEvalAgentRunOptionsSchema>;
