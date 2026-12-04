@@ -115,6 +115,15 @@ describe('AgentProjectDeletionRepository', () => {
 			expect(write).not.toHaveBeenCalled();
 		});
 
+		it('refuses a write without a project to fence on', async () => {
+			const write = vi.fn(async () => undefined);
+
+			await expect(repository.withWritableProjects([], write)).rejects.toThrow(
+				'at least one project',
+			);
+			expect(write).not.toHaveBeenCalled();
+		});
+
 		it('refuses the write when a project of the fence is gone', async () => {
 			await Container.get(ProjectRepository).delete(otherProjectId);
 			const write = vi.fn(async () => undefined);
