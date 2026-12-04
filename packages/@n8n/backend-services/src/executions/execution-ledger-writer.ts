@@ -55,4 +55,6 @@ export interface ExecutionLedgerWriter {
 	): Promise<ExecutionLedgerWriteResult>;
 	/** For monitoring. The writer owns the table, so it also reads its backlog. */
 	getBacklogStats(): Promise<ExecutionLedgerBacklogStats>;
+	/** Parked rows per fold step, with 0 for each registered step and `_unreadable`. */
+	getParkedRowCounts(): Promise<Record<string, number>>;
 }

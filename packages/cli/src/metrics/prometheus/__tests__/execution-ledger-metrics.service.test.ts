@@ -1,4 +1,3 @@
-import { ExecutionLedgerParkedStatsService } from '@n8n/backend-module-execution-ledger';
 import type { CacheService, EventService, ExecutionLedger } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { PrometheusMetricsConfig } from '@n8n/config';
@@ -27,7 +26,6 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 		connectionState: { connected: true, migrated: true },
 	});
 	const ledger = mock<ExecutionLedger>();
-	const parkedStats = mockInstance(ExecutionLedgerParkedStatsService);
 
 	let service: PrometheusExecutionLedgerMetricsService;
 	const instancesByName = new Map<string, FakeMetric>();
@@ -91,7 +89,7 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 		cacheService.get.mockResolvedValue(undefined);
 		dbConnection.connectionState.connected = true;
 		ledger.getBacklogStats.mockResolvedValue({ rows: 0, oldestOccurredAt: null });
-		parkedStats.getParkedRowCounts.mockResolvedValue({ _unreadable: 0 });
+		ledger.getParkedRowCounts.mockResolvedValue({ _unreadable: 0 });
 		Object.assign(ledger, { isEnabled: true });
 
 		service = new PrometheusExecutionLedgerMetricsService(
@@ -236,7 +234,7 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 		});
 
 		it('reports parked row counts per step including _unreadable and unregistered steps', async () => {
-			parkedStats.getParkedRowCounts.mockResolvedValue({
+			ledger.getParkedRowCounts.mockResolvedValue({
 				_unreadable: 2,
 				workflow_statistics: 5,
 				execution_limit_usage: 0,
@@ -252,7 +250,7 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 		});
 
 		it('clears stale unregistered step labels after replay or pruning', async () => {
-			parkedStats.getParkedRowCounts
+			ledger.getParkedRowCounts
 				.mockResolvedValueOnce({ _unreadable: 0, removed_step: 4 })
 				.mockResolvedValueOnce({ _unreadable: 0 });
 
@@ -265,7 +263,7 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 		});
 
 		it('keeps last values without resetting when the database is unavailable', async () => {
-			parkedStats.getParkedRowCounts.mockResolvedValueOnce({
+			ledger.getParkedRowCounts.mockResolvedValueOnce({
 				_unreadable: 0,
 				workflow_statistics: 3,
 			});
