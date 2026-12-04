@@ -72,10 +72,14 @@ const selectedCount = computed(() => {
 	return Object.keys(selectedItems.value).length;
 });
 
-// Offer to select executions beyond the loaded page only when more exist. `total` can be an
-// estimate on large instances, so the cursor-based `hasMoreExecutions` decides.
+// Offer to extend the selection beyond the loaded rows only when more executions exist.
+// `total` can be an estimate on large instances, so the cursor-based `hasMoreExecutions` decides.
 const showSelectAllExisting = computed(
-	() => allVisibleSelected.value && props.total > 0 && executionsStore.hasMoreExecutions,
+	() =>
+		allVisibleSelected.value &&
+		!allExistingSelected.value &&
+		props.total > 0 &&
+		executionsStore.hasMoreExecutions,
 );
 
 const workflows = computed<IWorkflowDb[]>(() => {
@@ -117,10 +121,10 @@ watch(
 	},
 );
 
-function handleCheckAllExistingChange() {
-	allExistingSelected.value = !allExistingSelected.value;
-	allVisibleSelected.value = !allExistingSelected.value;
-	handleCheckAllVisibleChange();
+function handleSelectAllExisting() {
+	allExistingSelected.value = true;
+	allVisibleSelected.value = true;
+	selectAllVisibleExecutions();
 }
 
 function handleCheckAllVisibleChange() {
@@ -155,6 +159,9 @@ async function handleDeleteSelected() {
 		i18n.baseText('executionsList.confirmMessage.message', {
 			interpolate: { count: selectedCount.value.toString() },
 		}),
+		allExistingSelected.value &&
+			executionsStore.hasMoreExecutions &&
+			i18n.baseText('executionsList.confirmMessage.includesNotLoaded'),
 	]
 		.filter(Boolean)
 		.join(' ');
@@ -259,7 +266,12 @@ function adjustSelectionAfterMoreItemsLoaded() {
 	if (allExistingSelected.value) {
 		allVisibleSelected.value = true;
 		selectAllVisibleExecutions();
+		return;
 	}
+	// Newly loaded rows are not selected, so the header checkbox must not stay ticked.
+	allVisibleSelected.value =
+		props.executions.length > 0 &&
+		props.executions.every((execution) => selectedItems.value[execution.id]);
 }
 
 async function retrySavedExecution(execution: ExecutionSummary) {
@@ -387,24 +399,6 @@ const goToUpgrade = () => {
 			<div :class="$style.execTable">
 				<N8nTableBase>
 					<thead>
-						<tr v-if="showSelectAllExisting">
-							<th style="width: 50px">
-								<N8nCheckbox
-									:model-value="allExistingSelected"
-									data-test-id="select-all-executions-checkbox"
-									class="mb-0"
-									@update:model-value="handleCheckAllExistingChange"
-								/>
-							</th>
-							<th colspan="8">
-								{{
-									i18n.baseText('executionsList.selectAll', {
-										adjustToNumber: total,
-										interpolate: { count: `${total}` },
-									})
-								}}
-							</th>
-						</tr>
 						<tr>
 							<th style="width: 50px">
 								<N8nCheckbox
@@ -489,7 +483,25 @@ const goToUpgrade = () => {
 				:selected-count="selectedCount"
 				@delete-selected="handleDeleteSelected"
 				@clear-selection="handleClearSelection"
-			/>
+			>
+				<template #actions>
+					<N8nButton
+						v-if="showSelectAllExisting"
+						variant="outline"
+						data-test-id="select-all-executions-button"
+						:label="
+							i18n.baseText('executionsList.selectAll', { interpolate: { count: `${total}` } })
+						"
+						@click="handleSelectAllExisting"
+					/>
+					<N8nButton
+						variant="outline"
+						data-test-id="delete-selected-button"
+						:label="i18n.baseText('generic.delete')"
+						@click="handleDeleteSelected"
+					/>
+				</template>
+			</N8nSelectedItemsInfo>
 		</div>
 	</div>
 </template>
