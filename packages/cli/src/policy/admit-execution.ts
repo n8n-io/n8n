@@ -1,4 +1,5 @@
-import { isEntityNotFoundError } from '@n8n/db';
+import type { ProjectType } from '@n8n/api-types';
+import { isEntityNotFoundError, type Project } from '@n8n/db';
 import type { PolicyCleared } from '@n8n/decorators';
 import type { IWorkflowBase, WorkflowExecuteMode, WorkflowExecutionSource } from 'n8n-workflow';
 
@@ -25,16 +26,18 @@ export async function admitExecution(
 	ownershipService: OwnershipService,
 	{ workflow, mode, source, projectId }: ExecutionToAdmit,
 ): Promise<PolicyCleared<'executionAdmission'>> {
-	const resolvedProjectId =
-		projectId ||
-		(policyEnforcementService.hasChecksFor('executionAdmission')
-			? await findOwnerProjectId(ownershipService, workflow.id)
-			: null);
+	const supplied = projectId ? { id: projectId, type: null } : null;
+	// Take the ID and type from one project, so a check never sees the type of another project.
+	const owner: { id: string; type: ProjectType | null } | null =
+		policyEnforcementService.hasChecksFor('executionAdmission')
+			? ((await findOwnerProject(ownershipService, workflow.id)) ?? supplied)
+			: supplied;
 
 	return await policyEnforcementService.enforceExecutionAdmission(
 		{
 			artifact: { kind: 'workflow', id: workflow.id, name: workflow.name },
-			projectId: resolvedProjectId,
+			projectId: owner?.id ?? null,
+			projectType: owner?.type ?? null,
 			mode,
 			source: source ?? null,
 			engine: 'v1',
@@ -44,11 +47,14 @@ export async function admitExecution(
 }
 
 /** Null when the workflow has no owner project, for example an unsaved workflow. */
-async function findOwnerProjectId(ownershipService: OwnershipService, workflowId: string) {
+async function findOwnerProject(
+	ownershipService: OwnershipService,
+	workflowId: string,
+): Promise<Pick<Project, 'id' | 'type'> | null> {
 	if (!workflowId) return null;
 
 	try {
-		return (await ownershipService.getWorkflowProjectCached(workflowId)).id;
+		return await ownershipService.getWorkflowProjectCached(workflowId);
 	} catch (error) {
 		if (isEntityNotFoundError(error)) return null;
 		throw error;
