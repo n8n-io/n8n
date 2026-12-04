@@ -9,11 +9,12 @@ import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
 const MAX_PROJECTS_PER_REQUEST = 100;
+const MAX_PROJECT_ID_LENGTH = 36;
 
 const TOO_MANY_PROJECTS = `A request can change at most ${MAX_PROJECTS_PER_REQUEST} projects`;
 
 const projectIdsSchema = z
-	.array(z.string().min(1).max(36))
+	.array(z.string().min(1).max(MAX_PROJECT_ID_LENGTH))
 	.min(1)
 	.max(MAX_PROJECTS_PER_REQUEST, TOO_MANY_PROJECTS);
 
@@ -86,8 +87,8 @@ export class AssignExecutionLimitPolicyProjectsDto extends Z.class(
 	{ strict: true },
 ) {}
 
-// Caps the raw string before the split: 100 ids of 36 characters, with a comma after each.
-const MAX_PROJECT_IDS_QUERY_LENGTH = MAX_PROJECTS_PER_REQUEST * 37;
+// Caps the raw string before the split: each id plus its comma.
+const MAX_PROJECT_IDS_QUERY_LENGTH = MAX_PROJECTS_PER_REQUEST * (MAX_PROJECT_ID_LENGTH + 1);
 
 export class UnassignExecutionLimitPolicyProjectsQueryDto extends Z.class({
 	projectIds: z

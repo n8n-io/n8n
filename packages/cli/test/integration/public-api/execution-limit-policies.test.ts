@@ -246,6 +246,7 @@ describe('Public API /api/v1/execution-limits/policies', () => {
 			).toBe(404);
 			expect((await agent().get(`${POLICIES}/${id}/projects`)).statusCode).toBe(404);
 			expect((await assignProjects(id, [project.id])).statusCode).toBe(404);
+			expect((await unassignProjects(id, project.id)).statusCode).toBe(404);
 		}
 		expect(await policyIdsOf(project.id)).toEqual([projectSpecific.id]);
 	});
