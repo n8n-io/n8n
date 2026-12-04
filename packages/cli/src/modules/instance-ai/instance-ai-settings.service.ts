@@ -23,7 +23,7 @@ import type {
 	InstanceAiSetupState,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { GlobalConfig, readBooleanEnvValue, readEnvValue } from '@n8n/config';
+import { GlobalConfig, readEnvValue } from '@n8n/config';
 import type { InstanceAiConfig, DeploymentConfig } from '@n8n/config';
 import { DbLock, DbLockService, SettingsRepository } from '@n8n/db';
 import type { CredentialsEntity, ICredentialsDb, OperationContext, User } from '@n8n/db';
@@ -109,9 +109,13 @@ const ADMIN_SWITCH_ENV_VARS: Record<EnvBackedAdminSwitch, string> = {
 	cloudBrowserEnabled: 'N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED',
 };
 
-/** Whether `@Env` took a value from this variable, so it overrides the saved one. */
+/**
+ * Whether `@Env` took a value from this variable, so it overrides the saved one. `@Env` parses
+ * a direct boolean value as it is, without trimming or unquoting, and ignores any other value.
+ */
 function isBooleanEnvSet(envName: string): boolean {
-	return readBooleanEnvValue(envName) !== undefined;
+	const value = envName in process.env ? process.env[envName] : readEnvValue(envName);
+	return value !== undefined && ['true', '1', 'false', '0'].includes(value.toLowerCase());
 }
 
 type UserInstanceAiPreferences = NonNullable<IUserSettings['instanceAi']>;
