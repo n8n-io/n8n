@@ -116,7 +116,11 @@ export function getNewParameterPaths(
 /**
  * Checks a parameter path from the panel against the new paths. A repeated collection puts an
  * index in the path (`rows[0].timeout`), while the new paths have none (`rows.timeout`).
+ * A dropdown value comes after the first `=`. Leave it as it is.
  */
 export function isNewParameterPath(newPaths: ReadonlySet<string>, path: string): boolean {
-	return newPaths.has(path.replace(/\[\d+\](?=\.)/g, ''));
+	const eq = path.indexOf('=');
+	if (eq === -1) return newPaths.has(path.replace(/\[\d+\](?=\.)/g, ''));
+	// Before the `=`, the path of a repeated dropdown ends in an index (`values[0]=foo`).
+	return newPaths.has(path.slice(0, eq).replace(/\[\d+\](?=\.|$)/g, '') + path.slice(eq));
 }

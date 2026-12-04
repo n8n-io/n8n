@@ -253,4 +253,11 @@ describe('isNewParameterPath', () => {
 		expect(isNewParameterPath(newPaths, 'parameters.rows[0]')).toBe(false);
 		expect(isNewParameterPath(newPaths, 'parameters.other.timeout')).toBe(false);
 	});
+
+	it('matches a dropdown value of a repeated dropdown, and keeps an index inside the value', () => {
+		const values = new Set(['parameters.values=foo', 'parameters.mode=a[0].b']);
+		expect(isNewParameterPath(values, 'parameters.values[0]=foo')).toBe(true);
+		expect(isNewParameterPath(values, 'parameters.mode=a[0].b')).toBe(true);
+		expect(isNewParameterPath(values, 'parameters.mode=a.b')).toBe(false);
+	});
 });
