@@ -6,7 +6,6 @@ import {
 	throwIfAborted,
 	type Agent as RuntimeAgent,
 	type AgentMessage,
-	type AgentPersistenceOptions,
 	type GenerateResult,
 	type JSONObject,
 	type MemoryTaskEvent,
@@ -136,6 +135,12 @@ interface EvalAgentWorld {
 }
 
 type AgentInput = string | AgentMessage[];
+
+interface EvalPersistence {
+	threadId: string;
+	resourceId: string;
+	hostMetadata?: JSONObject;
+}
 
 /** A thread turn with memory on: the runtime loads and stores the thread itself. */
 interface MemoryTurn {
@@ -519,7 +524,7 @@ export class EvalAgentExecutionService {
 		threadId: string,
 		resourceId: string,
 		hostMetadata?: JSONObject,
-	): AgentPersistenceOptions {
+	): EvalPersistence {
 		return {
 			threadId,
 			resourceId,
@@ -704,7 +709,7 @@ export class EvalAgentExecutionService {
 		world: EvalAgentWorld,
 		input: AgentInput,
 		options: InstanceAiEvalAgentExecutionRequest,
-		turnContext?: { persistence?: AgentPersistenceOptions; memoryTurn?: MemoryTurn },
+		turnContext?: { persistence?: EvalPersistence; memoryTurn?: MemoryTurn },
 	) {
 		const evidence = this.newEvidence();
 		world.evidence.current = evidence;
@@ -846,7 +851,7 @@ export class EvalAgentExecutionService {
 			memoryTurn,
 		}: {
 			timeoutMs: number;
-			persistence?: AgentPersistenceOptions;
+			persistence?: EvalPersistence;
 			memoryTurn?: MemoryTurn;
 		},
 	): Promise<{ output: InstanceAiEvalAgentExecutionResult; threadMessages?: AgentMessage[] }> {
@@ -1002,7 +1007,7 @@ export class EvalAgentExecutionService {
 		options: {
 			abortSignal: AbortSignal;
 			maxIterations: number;
-			persistence?: AgentPersistenceOptions;
+			persistence?: EvalPersistence;
 			onSideCallUsage: (report: SideCallUsageReport) => void;
 		},
 	): Promise<AgentRunOutput> {
