@@ -5,4 +5,3 @@ export {
 	type ParkedReplayOptions,
 	type ParkedReplayResult,
 } from './parked/execution-ledger-parked-replay.service';
-export { ExecutionLedgerParkedStatsService } from './parked/execution-ledger-parked-stats.service';

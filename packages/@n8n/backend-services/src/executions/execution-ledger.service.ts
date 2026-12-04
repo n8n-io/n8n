@@ -62,6 +62,11 @@ export class ExecutionLedger {
 		return await this.writer.getBacklogStats();
 	}
 
+	async getParkedRowCounts(): Promise<Record<string, number>> {
+		if (!this.writer) throw new UnexpectedError('No execution ledger writer is registered');
+		return await this.writer.getParkedRowCounts();
+	}
+
 	/**
 	 * Writes the rows for a new execution row, in its transaction. A reclaimed tombstone
 	 * never ran, so it ends blocked. A row created finished also gets its `ended` row here.
