@@ -5,6 +5,7 @@ import N8nEnterpriseReadinessBadge from '../EnterpriseReadinessBadge/EnterpriseR
 import N8nPreviewBadge from '../PreviewBadge/PreviewBadge.vue';
 import N8nSwitch from '../N8nSwitch';
 import N8nText from '../N8nText';
+import N8nTooltip from '../N8nTooltip';
 
 export interface SettingsEnableRowProps {
 	/** Row title. The switch uses it as its accessible name. */
@@ -16,6 +17,11 @@ export interface SettingsEnableRowProps {
 	 * @default false
 	 */
 	disabled?: boolean;
+	/**
+	 * Tooltip on the switch, for example to say why it's disabled.
+	 * No tooltip shows when unset.
+	 */
+	switchTooltip?: string;
 	/** Test id for the switch. */
 	switchTestId?: string;
 	/**
@@ -48,6 +54,7 @@ defineOptions({ name: 'N8nSettingsEnableRow' });
 
 const props = withDefaults(defineProps<SettingsEnableRowProps>(), {
 	disabled: false,
+	switchTooltip: undefined,
 	switchTestId: undefined,
 	showPreviewBadge: false,
 	showEnterpriseReadinessBadge: false,
@@ -94,15 +101,17 @@ function onEnabledChange(value: boolean) {
 				</N8nText>
 			</label>
 		</div>
-		<N8nSwitch
-			v-bind="settingsSwitchProps"
-			:id="switchId"
-			:model-value="enabled"
-			:disabled="disabled"
-			:aria-label="title"
-			:data-test-id="switchTestId"
-			@update:model-value="onEnabledChange"
-		/>
+		<N8nTooltip :disabled="!switchTooltip" :content="switchTooltip">
+			<N8nSwitch
+				v-bind="settingsSwitchProps"
+				:id="switchId"
+				:model-value="enabled"
+				:disabled="disabled"
+				:aria-label="title"
+				:data-test-id="switchTestId"
+				@update:model-value="onEnabledChange"
+			/>
+		</N8nTooltip>
 		<span :class="$style.divider" data-test-id="settings-row-divider" aria-hidden="true" />
 	</div>
 </template>
