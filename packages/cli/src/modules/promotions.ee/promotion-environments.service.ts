@@ -370,7 +370,7 @@ export class PromotionEnvironmentsService {
 		};
 	}
 
-	/** Ordered by project ID. A link whose team project is not found is left out. */
+	/** Ordered by project ID. */
 	private async linkedProjectsByEnvironment(
 		environments: PromotionEnvironment[],
 	): Promise<Map<string, PromotionEnvironmentSummary['projects']>> {
@@ -378,17 +378,10 @@ export class PromotionEnvironmentsService {
 		const ids = environments.filter((e) => e.scope === 'projects').map((e) => e.id);
 		if (ids.length === 0) return byEnvironment;
 
-		const links = await this.linkRepository.findLinksByEnvironmentIds(ids);
-		const projects = await this.projectRepository.findTeamProjectInfoByIds([
-			...new Set(links.map((link) => link.projectId)),
-		]);
-		const names = new Map(projects.map((project) => [project.id, project.name]));
-		for (const { environmentId, projectId } of links) {
-			const name = names.get(projectId);
-			if (name === undefined) continue;
-			const list = byEnvironment.get(environmentId) ?? [];
-			list.push({ id: projectId, name });
-			byEnvironment.set(environmentId, list);
+		for (const link of await this.linkRepository.findLinksByEnvironmentIds(ids)) {
+			const list = byEnvironment.get(link.environmentId) ?? [];
+			list.push({ id: link.projectId, name: link.projectName });
+			byEnvironment.set(link.environmentId, list);
 		}
 		return byEnvironment;
 	}
