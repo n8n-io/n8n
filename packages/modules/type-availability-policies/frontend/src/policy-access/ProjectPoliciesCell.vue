@@ -24,8 +24,9 @@ const label = computed(() => {
 	// The instance restricts the type in every project, so no project policy changes it.
 	if (!projects || props.access === 'deny') return null;
 	if (projects.length === 0) {
-		// Projects decide such a type, so "none" is news: every project opted in to it.
-		return props.access === 'delegate'
+		// Projects decide such a type, so "none" is news: every project opted in to it. With no team
+		// project, no project opted in, and personal projects follow the instance, which restricts it.
+		return props.access === 'delegate' && props.projectCount > 0
 			? i18n.baseText('typeAvailabilityPolicies.instancePolicy.projects.cell.none')
 			: null;
 	}

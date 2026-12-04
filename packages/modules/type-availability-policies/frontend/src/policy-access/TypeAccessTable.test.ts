@@ -514,6 +514,17 @@ describe('TypeAccessTable', () => {
 			expect(emitted('openProjects')).toEqual([['airtableApi', 'Airtable API']]);
 		});
 
+		it('shows no value for a type open to project opt-in when there is no team project', () => {
+			const { getByTestId } = setup([withProjects('airtableApi', 'Airtable API', [], 'delegate')], {
+				showProjectPolicies: true,
+				projectCount: 0,
+			});
+
+			const cell = getByTestId('instance-policy-projects-airtableApi');
+			expect(cell).toHaveTextContent('—');
+			expect(cell.tagName).not.toBe('BUTTON');
+		});
+
 		it('has no Projects column unless asked', () => {
 			const { getByTestId, queryByTestId } = setup(PROJECT_ROWS, { projectCount: 3 });
 

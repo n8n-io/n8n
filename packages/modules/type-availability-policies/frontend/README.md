@@ -52,8 +52,9 @@ kind changes, because the server lists an opt-in only for a type that projects d
 asks only for the manage scope of the kind. The column shows only with both manage scopes
 (`canManageProjectPolicies`), because the dialog links to the project policy pages, which need
 both. For a type that projects decide, each team project that
-does not opt in to it counts as restricting it. A type that the instance restricts shows no
-value, because no project policy changes it. A click opens `TypeProjectsDialog`, which reads the
+does not opt in to it counts as restricting it. With no team project, such a type shows no value,
+because personal projects follow the instance, which restricts it. A type that the instance
+restricts shows no value, because no project policy changes it. A click opens `TypeProjectsDialog`, which reads the
 access of that one type in every team project from `…/project-access` and takes the project names
 from the lists the tab read. A project that follows the default of a type that projects decide is
 "Restricted by default" there.
