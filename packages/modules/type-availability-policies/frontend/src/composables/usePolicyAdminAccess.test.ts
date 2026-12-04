@@ -12,10 +12,12 @@ import {
 
 const setup = ({
 	moduleActive = true,
+	projectPoliciesEnabled,
 	globalScopes = [],
 	projectScopes = [],
 }: {
 	moduleActive?: boolean;
+	projectPoliciesEnabled?: boolean;
 	globalScopes?: Scope[];
 	projectScopes?: Scope[];
 }) => {
@@ -23,6 +25,11 @@ const setup = ({
 	useSettingsStore().isModuleActive = vi.fn(
 		(moduleName: string) => moduleActive && moduleName === 'type-availability-policies',
 	);
+	if (projectPoliciesEnabled !== undefined) {
+		useSettingsStore().moduleSettings = {
+			'type-availability-policies': { projectPoliciesEnabled },
+		};
+	}
 	const rbacStore = useRBACStore();
 	rbacStore.setGlobalScopes(globalScopes);
 	for (const scope of projectScopes) {
@@ -100,5 +107,39 @@ describe('usePolicyAdminAccess', () => {
 		const { entryRouteName } = setup({ globalScopes: ['credentialTypePolicy:manage'] });
 
 		expect(entryRouteName.value).toBe(INSTANCE_POLICY_VIEW);
+	});
+
+	describe('project policies', () => {
+		const bothScopes: Scope[] = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'];
+
+		it('lets an admin manage project policies when the instance turns them on', () => {
+			const { canManageProjectPolicies } = setup({
+				projectPoliciesEnabled: true,
+				globalScopes: bothScopes,
+			});
+
+			expect(canManageProjectPolicies.value).toBe(true);
+		});
+
+		it('hides project policies when the instance turns them off', () => {
+			const { canManageProjectPolicies } = setup({
+				projectPoliciesEnabled: false,
+				globalScopes: bothScopes,
+			});
+
+			expect(canManageProjectPolicies.value).toBe(false);
+		});
+
+		it('hides project policies when the instance sends no setting', () => {
+			const { canManageProjectPolicies } = setup({ globalScopes: bothScopes });
+
+			expect(canManageProjectPolicies.value).toBe(false);
+		});
+
+		it('hides project policies from a user who cannot manage policies', () => {
+			const { canManageProjectPolicies } = setup({ projectPoliciesEnabled: true });
+
+			expect(canManageProjectPolicies.value).toBe(false);
+		});
 	});
 });

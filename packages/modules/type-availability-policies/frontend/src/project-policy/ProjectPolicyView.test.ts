@@ -164,9 +164,13 @@ function renderWithScopes(
 		'nodeTypePolicy:manage',
 		'credentialTypePolicy:manage',
 	],
+	{ projectPoliciesEnabled = true } = {},
 ) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	useSettingsStore().moduleSettings = {
+		'type-availability-policies': { projectPoliciesEnabled },
+	};
 	useRBACStore().setGlobalScopes(scopes);
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	return renderView({ pinia });
@@ -301,6 +305,14 @@ describe('ProjectPolicyView', () => {
 			expect(queryByRole('button', { name: 'Policy actions' })).not.toBeInTheDocument();
 		},
 	);
+
+	it('redirects the admin to the landing page when project policies are off', () => {
+		renderWithScopes(undefined, { projectPoliciesEnabled: false });
+
+		expect(mocks.replace).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW });
+		expect(mocks.fetchProjectPolicies).not.toHaveBeenCalled();
+		expect(mocks.fetchProjectPolicyByKind).not.toHaveBeenCalled();
+	});
 
 	describe('delete policy', () => {
 		it('turns the action off with a reason when the project has no policy', async () => {

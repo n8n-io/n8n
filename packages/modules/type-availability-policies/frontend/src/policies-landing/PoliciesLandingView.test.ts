@@ -89,9 +89,12 @@ const renderView = createComponentRenderer(PoliciesLandingView, {
 
 const renderDefault = () => renderView({ pinia: createTestingPinia() });
 
-function renderForAdmin() {
+function renderForAdmin({ projectPoliciesEnabled = true } = {}) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	useSettingsStore().moduleSettings = {
+		'type-availability-policies': { projectPoliciesEnabled },
+	};
 	useRBACStore().setGlobalScopes(['nodeTypePolicy:manage', 'credentialTypePolicy:manage']);
 	return renderView({ pinia });
 }
@@ -419,6 +422,15 @@ describe('PoliciesLandingView', () => {
 			expect(api.fetchProjectPolicies).toHaveBeenCalled();
 			expect(getByTestId('policies-landing-instance-row')).toBeInTheDocument();
 			expect(queryByTestId('policies-landing-projects-section')).not.toBeInTheDocument();
+		});
+
+		it('shows no Projects section and reads no project list when project policies are off', async () => {
+			const { getByTestId, queryByTestId } = renderForAdmin({ projectPoliciesEnabled: false });
+			await flushPromises();
+
+			expect(getByTestId('policies-landing-instance-row')).toBeInTheDocument();
+			expect(queryByTestId('policies-landing-projects-section')).not.toBeInTheDocument();
+			expect(api.fetchProjectPolicies).not.toHaveBeenCalled();
 		});
 
 		it.each(['nodeTypePolicy:manage', 'credentialTypePolicy:manage'] as const)(

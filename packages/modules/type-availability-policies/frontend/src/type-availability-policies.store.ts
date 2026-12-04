@@ -62,6 +62,14 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 			() => settingsStore.isModuleActive(TYPE_AVAILABILITY_POLICIES_MODULE_ID) ?? false,
 		);
 
+		/** Hides only the project policy pages. Project policies that exist still apply. */
+		const isProjectPoliciesEnabled = computed(
+			() =>
+				isEnabled.value &&
+				settingsStore.moduleSettings[TYPE_AVAILABILITY_POLICIES_MODULE_ID]
+					?.projectPoliciesEnabled === true,
+		);
+
 		async function fetchForProject(projectId: string): Promise<void> {
 			if (!isEnabled.value) return;
 			if (pendingLoad && requestedProjectId.value === projectId) return await pendingLoad;
@@ -216,6 +224,7 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 
 		return {
 			isEnabled,
+			isProjectPoliciesEnabled,
 			isLoading,
 			loadedProjectId,
 			requestedProjectId,

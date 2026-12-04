@@ -34,7 +34,7 @@ const router = useRouter();
 const toast = useToast();
 const rootStore = useRootStore();
 const documentTitle = useDocumentTitle();
-const { entryRouteName } = usePolicyAdminAccess();
+const { entryRouteName, canManageProjectPolicies } = usePolicyAdminAccess();
 const { projects, instance, load } = useProjectPolicies();
 const typeAccess = useTypeProjectAccess();
 const { picked: pickedType, column: typeAccessColumn } = typeAccess;
@@ -216,7 +216,7 @@ function onConfirmOpenChange(open: boolean) {
 
 onMounted(() => {
 	// The Policies row skips the landing page for some users, and a direct link must skip it too.
-	if (entryRouteName.value !== POLICIES_LANDING_VIEW) {
+	if (entryRouteName.value !== POLICIES_LANDING_VIEW || !canManageProjectPolicies.value) {
 		void router.replace({ name: entryRouteName.value });
 		return;
 	}

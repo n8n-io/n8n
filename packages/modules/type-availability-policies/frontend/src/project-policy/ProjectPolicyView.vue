@@ -44,7 +44,7 @@ const documentTitle = useDocumentTitle();
 const toast = useToast();
 const message = useMessage();
 const rootStore = useRootStore();
-const { manageableKinds, entryRouteName } = usePolicyAdminAccess();
+const { manageableKinds, entryRouteName, canManageProjectPolicies } = usePolicyAdminAccess();
 const { projects, load } = useProjectPolicies();
 const store = useProjectPolicyStore();
 const { load: loadPolicy } = usePolicyAccess(store, POLICY_KINDS);
@@ -244,7 +244,7 @@ onBeforeUnmount(() => {
 
 onMounted(() => {
 	// The route opens for either policy scope. A project policy covers both kinds.
-	if (entryRouteName.value !== POLICIES_LANDING_VIEW) {
+	if (entryRouteName.value !== POLICIES_LANDING_VIEW || !canManageProjectPolicies.value) {
 		void router.replace({ name: entryRouteName.value });
 		return;
 	}
