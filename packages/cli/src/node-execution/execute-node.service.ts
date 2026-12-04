@@ -345,7 +345,10 @@ export class ExecuteNodeService {
 			};
 		}
 
-		return await this.extractResult(executionId, node.type, user, storeOutputFiles);
+		return await this.extractResult(executionId, node.type, user, {
+			binaryDataAccess,
+			storeOutputFiles,
+		});
 	}
 
 	private async waitForCompletion(executionId: string, timeoutMs: number): Promise<boolean> {
@@ -405,7 +408,10 @@ export class ExecuteNodeService {
 		executionId: string,
 		nodeTypeName: string,
 		user: User,
-		storeOutputFiles?: ExecuteNodeRequest['storeOutputFiles'],
+		{
+			binaryDataAccess,
+			storeOutputFiles,
+		}: Pick<ExecuteNodeRequest, 'binaryDataAccess' | 'storeOutputFiles'>,
 	): Promise<ExecuteNodeResult> {
 		const execution = await loadExecutionForViewer(executionId, user);
 
@@ -453,12 +459,13 @@ export class ExecuteNodeService {
 		}
 
 		// The caller deletes the execution after this read, so its files are kept now.
-		const grantedBinaryIds = execution.data.binaryDataAccess;
+		// Only the caller's own grant counts, never the grant saved on the execution.
+		// The run's new files belong to its workflow, so they need no grant.
 		const { fileIdOf, ...storedFiles } = await this.storeOutputFiles(
 			branches.flatMap((branch) => branch ?? []),
 			{
 				workflowId: execution.workflowId,
-				...(grantedBinaryIds?.length ? { grantedBinaryIds } : {}),
+				...(binaryDataAccess?.length ? { grantedBinaryIds: binaryDataAccess } : {}),
 			},
 			storeOutputFiles,
 		);

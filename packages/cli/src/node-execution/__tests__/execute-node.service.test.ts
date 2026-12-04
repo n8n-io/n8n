@@ -333,6 +333,23 @@ describe('ExecuteNodeService', () => {
 			);
 		});
 
+		it('passes the request grant to the store, not the grant saved on the execution', async () => {
+			const execution = successExecution([{ data: { main: [[{ json: {} }]] } }]);
+			execution.data.binaryDataAccess = ['filesystem-v2:a', 'filesystem-v2:saved'];
+			executionPersistence.findSingleExecution.mockResolvedValue(execution as never);
+			const storeOutputFiles = vi.fn(async () => ({}));
+
+			await service.run(
+				user,
+				baseRequest({ binaryDataAccess: ['filesystem-v2:a'], storeOutputFiles }),
+			);
+
+			expect(storeOutputFiles).toHaveBeenCalledWith(expect.anything(), {
+				workflowId: 'temp-wf',
+				grantedBinaryIds: ['filesystem-v2:a'],
+			});
+		});
+
 		it('names the stored file of each output binary on its item', async () => {
 			const stored = { id: 'filesystem-v2:b', data: 'filesystem-v2', mimeType: 'image/png' };
 			const notStored = { id: 'filesystem-v2:c', data: 'filesystem-v2', mimeType: 'image/png' };
