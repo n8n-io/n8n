@@ -46,7 +46,11 @@ export const useCloudPlanStore = defineStore(STORES.CLOUD_PLAN, () => {
 		_isInstanceOwner.value = getter;
 	};
 
+	// The request that is running now, so callers at the same time share one request.
+	let userCloudAccountRequest: Promise<void> | null = null;
+
 	const reset = () => {
+		userCloudAccountRequest = null;
 		currentUserCloudInfo.value = null;
 		state.data = null;
 		state.usage = null;
@@ -140,10 +144,20 @@ export const useCloudPlanStore = defineStore(STORES.CLOUD_PLAN, () => {
 
 	const getUserCloudAccount = async () => {
 		if (!hasCloudPlan.value) throw new Error('User does not have a cloud plan');
-		let cloudUser: Cloud.UserAccount | null = null;
+		if (!userCloudAccountRequest) {
+			const request: Promise<void> = cloudApi
+				.getCloudUserInfo(rootStore.restApiContext)
+				.then((cloudUser) => {
+					// A reset during the request (logout) discards the answer.
+					if (userCloudAccountRequest === request) currentUserCloudInfo.value = cloudUser;
+				})
+				.finally(() => {
+					if (userCloudAccountRequest === request) userCloudAccountRequest = null;
+				});
+			userCloudAccountRequest = request;
+		}
 		try {
-			cloudUser = await cloudApi.getCloudUserInfo(rootStore.restApiContext);
-			currentUserCloudInfo.value = cloudUser;
+			await userCloudAccountRequest;
 		} catch (error) {
 			throw new Error((error as Error).message);
 		}

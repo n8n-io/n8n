@@ -2,8 +2,11 @@ import type { Logger } from '@n8n/backend-common';
 import type { BinaryDataService } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
+import type { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
+
 import {
 	AgentFileLimitError,
+	hashFileContent,
 	type AgentChatAttachmentService,
 } from '../agent-chat-attachment.service';
 import { AgentFileBridge } from '../agent-file-bridge.service';
@@ -31,19 +34,28 @@ describe('AgentFileBridge', () => {
 		projectId: 'project-1',
 		threadId: 'thread-1',
 		resourceId: 'draft-chat:user-1',
+		workflowId: 'workflow-1',
 	};
 	const logger = mock<Logger>();
 	const binaryDataService = mock<BinaryDataService>();
+	const binaryDataAccessService = mock<BinaryDataAccessService>();
 	const attachmentService = mock<AgentChatAttachmentService>({
 		maxGeneratedFileBytes: MAX_GENERATED_FILE_BYTES,
 	});
 	const sandboxFiles = mock<AgentSandboxFilesService>();
-	const bridge = new AgentFileBridge(logger, binaryDataService, attachmentService, sandboxFiles);
+	const bridge = new AgentFileBridge(
+		logger,
+		binaryDataService,
+		binaryDataAccessService,
+		attachmentService,
+		sandboxFiles,
+	);
 
 	beforeEach(() => {
 		vi.resetAllMocks();
 		sandboxFiles.resolveFileRefs.mockImplementation(async (refs) => refs);
 		binaryDataService.getAsBuffer.mockResolvedValue(PNG);
+		binaryDataAccessService.assertIsAllowed.mockResolvedValue();
 		attachmentService.storeInbound.mockResolvedValue(
 			mock<AgentChatAttachment>({ id: 'aid-1', fileSizeBytes: PNG.byteLength }),
 		);
@@ -62,6 +74,7 @@ describe('AgentFileBridge', () => {
 			fileName: 'cat.png',
 			mimeType: 'image/png',
 			data: PNG,
+			contentHash: hashFileContent(PNG),
 		});
 		expect(result.items).toEqual([
 			{ json: { a: 1 } },
@@ -99,6 +112,21 @@ describe('AgentFileBridge', () => {
 			skippedFiles: [],
 		});
 		expect(logger.warn).toHaveBeenCalled();
+	});
+
+	it('does not read an inaccessible binary', async () => {
+		binaryDataAccessService.assertIsAllowed.mockRejectedValue(new Error('denied'));
+
+		const result = await bridge.adoptFromItems([{ json: {}, binary: { data: pngBinary } }], scope);
+
+		expect(binaryDataService.getMetadata).not.toHaveBeenCalled();
+		expect(binaryDataService.getAsBuffer).not.toHaveBeenCalled();
+		expect(attachmentService.storeInbound).not.toHaveBeenCalled();
+		expect(result).toEqual({
+			items: [{ json: {}, binary: {} }],
+			files: [],
+			skippedFiles: [],
+		});
 	});
 
 	describe('binary IDs in json', () => {
@@ -165,6 +193,20 @@ describe('AgentFileBridge', () => {
 				files: [],
 				skippedFiles: [{ fileName: 'cat.png', reason: 'larger than 50 MB' }],
 			});
+		});
+
+		it('uses the stored size and not the size that the item gives', async () => {
+			binaryDataService.getMetadata.mockResolvedValue({
+				fileSize: MAX_GENERATED_FILE_BYTES + 1,
+			});
+
+			const result = await bridge.adoptFromItems(
+				[{ json: {}, binary: { data: { ...pngBinary, bytes: 1 } } }],
+				scope,
+			);
+
+			expect(binaryDataService.getAsBuffer).not.toHaveBeenCalled();
+			expect(result.skippedFiles).toEqual([{ fileName: 'cat.png', reason: 'larger than 50 MB' }]);
 		});
 
 		it('lists a too-large binary that many items and calls pass on one time', async () => {
@@ -263,6 +305,104 @@ describe('AgentFileBridge', () => {
 			const { id, fileName } = await storedName({ fileName: `${'a'.repeat(296)}.png` });
 
 			expect(fileName).toBe(`${id}.png`);
+		});
+	});
+
+	describe('adoptBinary', () => {
+		it('stores one binary as a tool file', async () => {
+			await expect(bridge.adoptBinary(pngBinary, scope)).resolves.toEqual({
+				fileId: 'aid-1',
+				fileName: 'cat.png',
+				mimeType: 'image/png',
+				sizeBytes: PNG.byteLength,
+			});
+			expect(attachmentService.storeInbound).toHaveBeenCalledWith(
+				expect.objectContaining({ ...scope, source: 'tool', fileName: 'cat.png' }),
+			);
+		});
+
+		it('reports a binary over the limit as skipped and does not store it', async () => {
+			await expect(
+				bridge.adoptBinary({ ...pngBinary, bytes: MAX_GENERATED_FILE_BYTES + 1 }, scope),
+			).resolves.toEqual({ fileName: 'cat.png', reason: 'larger than 50 MB' });
+			expect(attachmentService.storeInbound).not.toHaveBeenCalled();
+		});
+
+		describe('with reuseSameFile', () => {
+			const hash = hashFileContent(PNG);
+			const sameFile = (overrides: Partial<AgentChatAttachment> = {}) =>
+				({
+					id: 'earlier',
+					agentId: scope.agentId,
+					resourceId: scope.resourceId,
+					fileName: 'cat.png',
+					mimeType: 'image/png',
+					fileSizeBytes: PNG.byteLength,
+					contentHash: hash,
+					...overrides,
+				}) as AgentChatAttachment;
+			const reuse = { reuseSameFile: true };
+
+			beforeEach(() => {
+				attachmentService.hasStoredData.mockResolvedValue(true);
+			});
+
+			it('gives a file of the thread with the same bytes, name and type, without a copy', async () => {
+				attachmentService.findReadableByHashes.mockResolvedValue(new Map([[hash, [sameFile()]]]));
+
+				await expect(bridge.adoptBinary(pngBinary, scope, 'data', reuse)).resolves.toEqual({
+					fileId: 'earlier',
+					fileName: 'cat.png',
+					mimeType: 'image/png',
+					sizeBytes: PNG.byteLength,
+				});
+				expect(attachmentService.findReadableByHashes).toHaveBeenCalledWith([hash], scope);
+				expect(attachmentService.storeInbound).not.toHaveBeenCalled();
+			});
+
+			it('matches any name when the binary has no usable name', async () => {
+				attachmentService.findReadableByHashes.mockResolvedValue(
+					new Map([[hash, [sameFile({ fileName: 'abc.png' })]]]),
+				);
+
+				await expect(
+					bridge.adoptBinary({ ...pngBinary, fileName: 'data' }, scope, 'data', reuse),
+				).resolves.toMatchObject({ fileId: 'earlier' });
+				expect(attachmentService.storeInbound).not.toHaveBeenCalled();
+			});
+
+			it.each([
+				['another name', { fileName: 'dog.png' }],
+				['another type', { mimeType: 'image/jpeg' }],
+				['another memory resource', { resourceId: 'draft-chat:user-2' }],
+				['another agent', { agentId: 'agent-2' }],
+			])('stores a new file when the earlier file has %s', async (_, overrides) => {
+				attachmentService.findReadableByHashes.mockResolvedValue(
+					new Map([[hash, [sameFile(overrides)]]]),
+				);
+
+				await expect(bridge.adoptBinary(pngBinary, scope, 'data', reuse)).resolves.toMatchObject({
+					fileId: 'aid-1',
+				});
+				expect(attachmentService.storeInbound).toHaveBeenCalledWith(
+					expect.objectContaining({ contentHash: hash }),
+				);
+			});
+
+			it('stores a new file when the bytes of the earlier file are gone', async () => {
+				attachmentService.findReadableByHashes.mockResolvedValue(new Map([[hash, [sameFile()]]]));
+				attachmentService.hasStoredData.mockResolvedValue(false);
+
+				await expect(bridge.adoptBinary(pngBinary, scope, 'data', reuse)).resolves.toMatchObject({
+					fileId: 'aid-1',
+				});
+			});
+
+			it('does not look for an earlier file without the option', async () => {
+				await bridge.adoptBinary(pngBinary, scope);
+
+				expect(attachmentService.findReadableByHashes).not.toHaveBeenCalled();
+			});
 		});
 	});
 

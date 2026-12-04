@@ -1,3 +1,7 @@
+import {
+	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
+	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
+} from '@n8n/api-types';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
@@ -193,6 +197,34 @@ const agentKnowledgeModification = {
 };
 
 /**
+ * Aggregate Skill version-pin state of the Agent draft at event time. Counts
+ * draft references in `agent_skill_dependency` only — never automatic pins in
+ * saved Agent versions (`agent_version_skill_dependency`). Always reports zero
+ * counts after CONTEXT-645; absent on rows before CONTEXT-645 or when metadata
+ * lookup failed.
+ */
+const agentDraftSkillPinState = {
+	draft_skill_count: z
+		.number()
+		.optional()
+		.describe(
+			'Total Skills attached to the Agent draft, including 0. Absent on rows before CONTEXT-645.',
+		),
+	draft_pinned_skill_count: z
+		.number()
+		.optional()
+		.describe(
+			'Attached draft Skills pinned to a specific saved Skill version, including 0. Excludes automatic pins in saved Agent versions. Absent on rows before CONTEXT-645.',
+		),
+	draft_outdated_pinned_skill_count: z
+		.number()
+		.optional()
+		.describe(
+			'Attached draft Skills pinned to a version older than the Skill latest saved version at event time, including 0. Absent on rows before CONTEXT-645.',
+		),
+};
+
+/**
  * Shared by the six creation and modification events, which differ only in
  * which surface wrote and whether the write was the agent's first — so they
  * union into one picture of every agent write. `event_version` is per-event.
@@ -200,6 +232,7 @@ const agentKnowledgeModification = {
 const agentWrite = {
 	...agentActorIdentity,
 	...agentCapabilityProfile,
+	...agentDraftSkillPinState,
 	changed_parts: z
 		.array(agentConfigPart)
 		.describe(
@@ -233,9 +266,22 @@ const n8nChatHint = z
 	.enum(['channel_chip', 'new_chat_sidebar'])
 	.describe('Which n8n Chat hint popover the event is about');
 
+const goalBasedFlagProperties = {
+	goal_based_enabled: z
+		.boolean()
+		.describe(
+			'Whether goal-based runs (plan tools) were enabled for this instance when the event fired',
+		),
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+	'$feature/161_agents_goal_based_runs': z
+		.boolean()
+		.describe('PostHog feature flag state for 161_agents_goal_based_runs'),
+};
+
 const agentPublish = {
 	...agentActorIdentity,
 	...agentCapabilityProfile,
+	...agentDraftSkillPinState,
 	trigger: agentPublishTrigger,
 	version_id: z.string().describe('AgentHistory versionId that became active'),
 	knowledge_file_count: z
@@ -356,6 +402,114 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 					'Configured chat integrations; draft channels and n8n Chat excluded, because new agents get n8n Chat by default',
 				),
 			status: agentStatus,
+		}),
+	},
+	AGENT_SENT_FEEDBACK: {
+		name: 'Agent sent feedback',
+		description:
+			'An agent with trace collection on called send_feedback because it was not sure how to do something, a tool or n8n behaved wrong, or n8n could not do what the user needed. Not sent when the instance does not share data.',
+		properties: z.object({
+			agent_id: z.string(),
+			project_id: z.string(),
+			thread_id: z
+				.string()
+				.optional()
+				.describe('The agent session. Joins the feedback with the collected trace'),
+			run_id: z.string().optional(),
+			category: z.enum(INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES),
+			severity: z
+				.enum(INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)
+				.describe(
+					'blocked: the task could not finish. workaround: the agent continued another way',
+				),
+			summary: z
+				.string()
+				.describe('Written by the agent. Secrets and personal data are removed before sending'),
+			tool_name: z.string().optional().describe('The tool that the feedback is about'),
+		}),
+	},
+	AGENT_SKILL_VERSION_CHANGED: {
+		name: 'Agent skill version changed',
+		description:
+			"An Agent draft changed how one attached Skill selects its version: pinned a version, changed a pin to another version, or returned to following the latest version. Fires once per affected Skill after the database transaction commits. Failed and unchanged requests emit nothing. Automatic pins in saved Agent versions emit nothing. Filter `origin = 'explicit'` to count deliberate version selection separately from `agent_restore` (restoring an Agent version) and `skill_edit_unpin` (automatic unpin when editing a Skill pinned to latest). Payloads contain IDs, enums, booleans, and version numbers only — never Skill names, instructions, or file contents.",
+		properties: z.object({
+			...agentActorIdentity,
+			skill_id: z.string().describe('Attached Skill ID. Never a Skill name or content.'),
+			action: z
+				.enum(['pin', 'change_pin', 'use_latest'])
+				.describe(
+					'`pin`: set a version pin on a Skill that followed latest or was attached with a pin. `change_pin`: switched from one pinned version to another. `use_latest`: removed a pin to follow the latest version.',
+				),
+			origin: z
+				.enum(['explicit', 'agent_restore', 'skill_edit_unpin'])
+				.describe(
+					'`explicit`: deliberate draft config update. `agent_restore`: pin created or changed by restoring an Agent version. `skill_edit_unpin`: automatic unpin when editing a Skill that was pinned to its latest version.',
+				),
+			surface: z
+				.enum(['user', 'builder', 'mcp'])
+				.describe(
+					'Actor surface that persisted the change: editor/API user, Instance AI builder, or MCP client.',
+				),
+			previous_selection: z
+				.enum(['latest', 'pinned', 'unattached'])
+				.describe(
+					'Selection state before the change. `unattached` means the Skill was attached directly with a pin.',
+				),
+			selection: z.enum(['latest', 'pinned']).describe('Selection state after the change.'),
+			previous_version: z
+				.number()
+				.optional()
+				.describe(
+					'Skill version number the draft ran before the change. Absent when `previous_selection` is `unattached`.',
+				),
+			selected_version: z
+				.number()
+				.describe('Skill version number the draft runs after the change.'),
+			latest_version: z
+				.number()
+				.describe('Latest saved version number of the Skill when the change committed.'),
+			is_older_than_latest: z
+				.boolean()
+				.describe(
+					'True when the draft is now pinned to a version older than `latest_version`. Always false for `use_latest`.',
+				),
+		}),
+	},
+	AGENT_RAN_SKILL_WORKFLOW: {
+		name: 'Agent ran skill workflow',
+		description:
+			'An agent called the tool of a workflow that one of its skills mentions, and n8n started the workflow or failed to start it. Fires once for each call, when the tool returns. A workflow that the user attached to the agent as a tool sends no event, also when a skill mentions it. Fires only when the workflows in skills flag is on.',
+		properties: z.object({
+			agent_id: z.string(),
+			user_id: z
+				.string()
+				.optional()
+				.describe(
+					'Absent for runs without an n8n user, such as some chat integrations, and for agents that a workflow starts. PostHog drops events without a user, so count these runs in BigQuery',
+				),
+			workflow_id: z.string(),
+			skill_ids: z
+				.array(z.string())
+				.describe('The attached skills of the agent that mention the workflow'),
+			run_type: agentRunType,
+			status: z
+				.enum(['success', 'failure', 'pending'])
+				.describe(
+					'`success` is a finished execution. `failure` is an execution that failed or was canceled, or a workflow that n8n could not run. `pending` is an execution that waits, for example at a Wait node, or that runs in the background. The event does not report how a pending execution ends',
+				),
+			failure_reason: z
+				.enum([
+					'workflow_error',
+					'canceled',
+					'not_found',
+					'not_published',
+					'incompatible',
+					'unexpected',
+				])
+				.optional()
+				.describe(
+					'Only for `failure`. `workflow_error` is an execution that ended with an error. `canceled` is an execution or an agent run that was stopped. `not_found`, `not_published` and `incompatible` are workflows that n8n could not run. `unexpected` is any other error',
+				),
 		}),
 	},
 	AGENT_RUN_USED_KNOWLEDGE: {
@@ -1107,6 +1261,34 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			push_ref: pushRef,
 		}),
 	},
+	USER_CLICKED_FINISH_SETUP: {
+		name: 'User clicked finish setup',
+		description:
+			'The user opened the Finish setup checklist in the agent builder. Excludes popover closure.',
+		properties: z.object({
+			agent_id: z.string().optional(),
+			push_ref: pushRef,
+		}),
+	},
+	USER_CLICKED_SETUP_LIST_ITEM: {
+		name: 'User clicked setup list item',
+		description:
+			'The user selected an incomplete setup item from the Finish setup checklist in the agent builder by click or keyboard.',
+		properties: z.object({
+			agent_id: z.string().optional(),
+			item_name: z
+				.enum([
+					'choose-model',
+					'add-tool',
+					'add-instructions',
+					'test-agent',
+					'add-trigger',
+					'publish-agent',
+				])
+				.describe('Identifier of the selected setup checklist item'),
+			push_ref: pushRef,
+		}),
+	},
 	USER_SAVED_AGENT_SKILL: {
 		name: 'User saved agent skill',
 		description: 'An agent skill autosave completed in the builder.',
@@ -1317,10 +1499,10 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_SELECTED_N8N_CHAT_AGENT: {
 		name: 'User selected n8n chat agent',
 		description:
-			'The user picked a published agent to chat with over n8n Chat, from a card, the agents library, or the chat-page agent picker dropdown.',
+			'The user picked a published agent to chat with over n8n Chat, from a card or the agents library.',
 		properties: z.object({
 			agent_id: z.string(),
-			source: z.enum(['card', 'library', 'dropdown']),
+			source: z.enum(['card', 'library']),
 			variant: n8nChatVariant,
 			push_ref: pushRef,
 		}),
@@ -1374,6 +1556,84 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agent_id: z.string().optional().describe('The agent on screen; absent for new_chat_sidebar'),
 			variant: n8nChatVariant,
 			push_ref: pushRef,
+		}),
+	},
+	AGENT_SESSION_STARTED: {
+		name: 'Agent session started',
+		description:
+			'A new agent session started. Fires once per session across all channels. Excludes sub-agent sessions and the built-in n8n Assistant.',
+		properties: z.object({
+			agent_id: z.string(),
+			thread_id: z.string(),
+			user_id: z
+				.string()
+				.optional()
+				.describe(
+					'Present for sessions started by an n8n user; absent for chat integrations, workflows, and scheduled tasks without a user',
+				),
+			run_type: agentRunType,
+			source: agentRunSource,
+			...goalBasedFlagProperties,
+		}),
+	},
+	AGENT_CREATED_PLAN: {
+		name: 'Agent created plan',
+		description:
+			'An agent created a plan through create_plan. Fires once per plan. Filter is_first_plan = true (or count distinct thread_id) to count sessions that used a plan.',
+		properties: z.object({
+			agent_id: z.string(),
+			thread_id: z.string(),
+			plan_id: z.string(),
+			user_id: z
+				.string()
+				.optional()
+				.describe(
+					'Session owner when the thread belongs to an n8n user; absent for project-scoped integration threads',
+				),
+			source: agentRunSource,
+			is_first_plan: z
+				.boolean()
+				.describe(
+					'True when this is the first plan created in this session. Filter is_first_plan = true to count each goal-based session once',
+				),
+			task_count: z
+				.number()
+				.int()
+				.nonnegative()
+				.describe('Number of leaf tasks in the created plan'),
+			...goalBasedFlagProperties,
+		}),
+	},
+	USER_STOPPED_AGENT_RUN: {
+		name: 'User stopped agent run',
+		description:
+			'A user stopped a running or paused agent session, turn, or task group. Covers Stop all tasks, background task stop, foreground Stop, and Stop session.',
+		properties: z.object({
+			agent_id: z.string(),
+			thread_id: z.string(),
+			user_id: z.string(),
+			surface: z
+				.enum(['preview', 'n8n_chat', 'sessions'])
+				.describe('UI surface where the user triggered the stop'),
+			source: agentRunSource,
+			stop_kind: z
+				.enum(['stop_all_tasks', 'stop_background_tasks', 'foreground', 'session'])
+				.describe('Which stop action the user invoked'),
+			has_plan: z
+				.boolean()
+				.describe(
+					'True when this session has ever had a plan, matching the session-level goal-based run definition',
+				),
+			has_active_plan: z
+				.boolean()
+				.describe(
+					'True when this session had an open, unfinished plan when the user triggered the stop',
+				),
+			plan_id: z
+				.string()
+				.optional()
+				.describe('ID of the latest plan in this session, when has_plan is true'),
+			...goalBasedFlagProperties,
 		}),
 	},
 });

@@ -73,6 +73,7 @@ import { buildSuspendCardPayload } from './agent-chat-suspension-cards';
 import { CallbackStore, type CallbackMetadata } from './callback-store';
 import type { ComponentMapper, ShortenCallback } from './component-mapper';
 import { loadChatSdk } from './esm-loader';
+import { getInboundMessageText } from './inbound-message-text';
 import { IntegrationMessageContextService } from './integration-message-context.service';
 import { resolveEpisodicScopeDecision } from './episodic-scope-resolver';
 import { buildIntegrationOrigin, recordIntegrationOriginNames } from './integration-origin';
@@ -192,7 +193,11 @@ interface AgentExecutor extends Pick<AgentExecutionOrchestratorService, 'resumeF
 	getSuspendedRun?(config: {
 		agentId: string;
 		runId: string;
-	}): Promise<{ threadId: string; toolResults: EarlierToolResult[] } | null>;
+	}): Promise<{
+		threadId: string;
+		toolResults: EarlierToolResult[];
+		backgroundApproval?: true;
+	} | null>;
 }
 
 /** An open checkpoint prevents automatic session rotation. */
@@ -881,7 +886,7 @@ export class AgentChatBridge {
 	): Promise<InboundMessage | null> {
 		const platformAgentContext = this.getPlatformAgentContext();
 		const text = this.prepareInboundText(
-			await this.getInboundText(message),
+			await getInboundMessageText(message, { preserveCode: this.integration.type === 'slack' }),
 			platformAgentContext,
 		).trim();
 		// `?? []` guards rehydrated/serialized messages that predate the field.
@@ -1451,7 +1456,24 @@ export class AgentChatBridge {
 			return 'failed';
 		}
 
-		const cardPayload = buildSuspendCardPayload(suspendPayload);
+		let cardPayload = buildSuspendCardPayload(suspendPayload);
+		if (
+			cardPayload &&
+			isRecord(suspendPayload) &&
+			suspendPayload.backgroundApproval === true &&
+			(await this.isBackgroundApproval(runId))
+		) {
+			cardPayload = {
+				...cardPayload,
+				components: [
+					...(cardPayload.components ?? []).slice(0, -1),
+					{
+						type: 'section',
+						text: 'You can keep chatting while you wait. To cancel this action, ask the agent to cancel the pending approval.',
+					},
+				],
+			};
+		}
 		if (!cardPayload) return 'skipped';
 		const callbackMetadata: CallbackMetadata = {
 			groupId: JSON.stringify([runId, toolCallId]),
@@ -1476,6 +1498,25 @@ export class AgentChatBridge {
 				error: error instanceof Error ? error.message : String(error),
 			});
 			return 'failed';
+		}
+	}
+
+	private async isBackgroundApproval(runId: string): Promise<boolean> {
+		try {
+			const suspension = await this.agentService.getSuspendedRun?.({
+				agentId: this.agentId,
+				runId,
+			});
+			return suspension?.backgroundApproval === true;
+		} catch {
+			this.logger.warn(
+				'[AgentChatBridge] Could not check whether approval runs in the background',
+				{
+					agentId: this.agentId,
+					runId,
+				},
+			);
+			return false;
 		}
 	}
 
@@ -1539,22 +1580,6 @@ export class AgentChatBridge {
 
 	private getPlatformAgentContext(): PlatformAgentContext {
 		return this.integrationImpl?.getPlatformAgentContext?.(this.chat) ?? {};
-	}
-
-	/** Keep labelled-link URLs because the Chat SDK plain-text projection removes them. */
-	private async getInboundText(message: Message): Promise<string> {
-		if (!message.formatted) return message.text;
-		const { isLinkNode, text, toPlainText, walkAst } = await loadChatSdk();
-		// Keep raw platform markdown when the adapter does not use the SDK projection.
-		if (toPlainText(message.formatted) !== message.text) return message.text;
-		const formatted = walkAst(structuredClone(message.formatted), (node) => {
-			if (!isLinkNode(node)) return node;
-			const label = toPlainText({ type: 'root', children: [node] });
-			// Keep GFM autolinks because their labels already contain the URL.
-			if ([label, `http://${label}`, `mailto:${label}`].includes(node.url)) return node;
-			return text(`[${label}](${node.url})`);
-		});
-		return toPlainText(formatted);
 	}
 
 	private prepareInboundText(text: string | undefined, context: PlatformAgentContext): string {

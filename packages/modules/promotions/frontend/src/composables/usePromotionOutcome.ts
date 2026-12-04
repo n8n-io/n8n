@@ -1,4 +1,4 @@
-import type { PromotePackageResultDto } from '@n8n/api-types';
+import type { PromotedResult } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
@@ -19,7 +19,7 @@ export function usePromotionOutcome() {
 	const projectContext = capabilityRegistry.use(capabilities.projectContext);
 	const usersStore = useUsersStore();
 
-	function showPromoted(projectId: string, result: PromotePackageResultDto) {
+	function showPromoted(projectId: string, result: PromotedResult) {
 		promotionEventBus.emit('promoted', { projectId });
 		toast.showMessage({
 			title: i18n.baseText('promotions.operation.toast.success.title'),

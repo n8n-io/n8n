@@ -1437,7 +1437,7 @@ describe('createModel', () => {
 					project: 'my-project',
 					googleCredentials: 'not-json',
 				}),
-			).toThrow(/googleCredentials must be valid JSON/);
+			).toThrow(/googleCredentials must be a valid JSON object/);
 		});
 	});
 

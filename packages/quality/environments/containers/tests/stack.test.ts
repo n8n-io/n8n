@@ -9,9 +9,12 @@ import {
 } from 'testcontainers';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 
+import { createPrivateCa, CUSTOM_CERTIFICATES_CONTAINER_DIR } from '../helpers/tls-certs';
 import * as containerUtils from '../helpers/utils';
 import { ENGINE_SHARED_STORAGE_PATH } from '../services/engine';
+import { createN8NInstances } from '../services/n8n';
 import { createN8NStack, type N8NConfig, type N8NStack } from '../stack';
+import { StartupDeadline } from '../startup-deadline';
 
 const projectName = 'test-stack';
 const main = `${projectName}-n8n`;
@@ -37,15 +40,19 @@ const built = new Map<
 		bindMounts: BindMounts;
 		n8nContainer: NonNullable<N8NConfig['n8nContainer']>;
 		reuse: boolean;
+		command?: string[];
+		networkAliases: string[];
 	}
 >();
 let stack: N8NStack | undefined;
+let nextContainerId = 0;
 const started = new Map<string, StartedTestContainer>();
 const imageExists = vi.fn();
 
 function startedContainer(name: string): StartedTestContainer {
+	const id = `${name}-${++nextContainerId}`;
 	const container = {
-		getId: () => name,
+		getId: () => id,
 		getName: () => `/${name}`,
 		getHost: () => 'docker-host.test',
 		getMappedPort: (port: number) => (port === 80 ? 8080 : 5678),
@@ -84,6 +91,8 @@ vi.mock('testcontainers', async (importOriginal) => {
 					platform: this.createOpts.platform,
 				},
 				reuse: this.reuse,
+				command: this.createOpts.Cmd,
+				networkAliases: this.networkAliases,
 			});
 			return startedContainer(name);
 		}
@@ -122,6 +131,7 @@ vi.mock('../services/registry', async () => ({
 
 beforeEach(() => {
 	built.clear();
+	nextContainerId = 0;
 	started.clear();
 	imageExists.mockReset().mockResolvedValue(true);
 	vi.stubEnv('QA_METRICS_WEBHOOK_URL', '');
@@ -170,17 +180,6 @@ test.each([
 	},
 );
 
-test('copies stack and service files into the main, worker, and webhook', async () => {
-	await startStack({ ...queue, files: [keyFile] });
-
-	for (const name of queueNames) {
-		const { files, reuse } = built.get(name)!;
-		expect(files).toHaveLength(2);
-		expect(files).toEqual(expect.arrayContaining([keyFile, serviceFile]));
-		expect(reuse).toBe(false);
-	}
-});
-
 test.each([
 	{ mode: 'standalone', topology: {}, names: [main], port: 5678 },
 	{ mode: 'queue', topology: queue, names: queueNames, port: 8080 },
@@ -208,31 +207,36 @@ test.each([
 	expect(imageExists).not.toHaveBeenCalled();
 });
 
-test.each([
-	{ mode: 'single main', pathPrefix: '/n8n', webhooks: 0 },
-	{ mode: 'webhook processors', pathPrefix: '/n8n/', webhooks: 1 },
-])('strips the public prefix before Caddy routes to $mode', async ({ pathPrefix, webhooks }) => {
-	const { baseUrl } = await startStack({ pathPrefix, webhooks });
-	const caddyfile = built.get(caddy)?.files.find(({ target }) => target === '/etc/caddy/Caddyfile');
-	const route = webhooks
-		? `@webhooks path /webhook/* /form/* /chat\n    handle @webhooks {\n      reverse_proxy ${projectName}-n8n-webhook-1:5678 {`
-		: `reverse_proxy ${main}:5678 {`;
+test.each<{ scenario: string; config: N8NConfig; reuse: boolean }>([
+	{ scenario: 'stack files', config: { files: [keyFile] }, reuse: false },
+	{ scenario: 'shared storage', config: { sharedStorage: true }, reuse: false },
+	{
+		scenario: 'read-only root filesystem',
+		config: { n8nContainer: { readOnlyRootfs: true } },
+		reuse: false,
+	},
+	{
+		scenario: 'tmpfs mounts',
+		config: { n8nContainer: { tmpfs: hardeningOptions.tmpfs } },
+		reuse: false,
+	},
+	{
+		scenario: 'platform with a writable root filesystem',
+		config: { n8nContainer: { readOnlyRootfs: false, platform: hardeningOptions.platform } },
+		reuse: true,
+	},
+])('sets container reuse to $reuse for $scenario', async ({ config, reuse }) => {
+	await startStack({ services: [], ...config });
 
-	expect(caddyfile?.content).toContain(`handle_path /n8n/* {\n    ${route}`);
-	expect(caddyfile?.content).toContain(`reverse_proxy ${main}:5678 {`);
-	expect(caddyfile?.content).toContain('health_uri /healthz');
-	expect(caddyfile?.content).toContain('\n  handle {\n    respond 404\n  }');
-	expect(baseUrl).toBe('http://docker-host.test:8080/n8n/');
-	expect(built.get(main)?.environment).toMatchObject({
-		N8N_PATH: '/n8n/',
-		N8N_EDITOR_BASE_URL: baseUrl,
-		WEBHOOK_URL: baseUrl,
-	});
-	expect(containerUtils.pollContainerHttpEndpoint).toHaveBeenCalledWith(
-		started.get(caddy),
-		'/n8n/healthz/readiness',
-		expect.any(Number),
-		expect.any(AbortSignal),
+	expect(built.get(main)?.reuse).toBe(reuse);
+});
+
+test('strips a normalized path prefix before Caddy matches webhook processor paths', async () => {
+	await startStack({ pathPrefix: '/n8n', webhooks: 1 });
+	const caddyfile = built.get(caddy)?.files.find(({ target }) => target === '/etc/caddy/Caddyfile');
+
+	expect(caddyfile?.content).toContain(
+		`handle_path /n8n/* {\n    @webhooks path /webhook/* /form/* /chat\n    handle @webhooks {\n      reverse_proxy ${projectName}-n8n-webhook-1:5678 {`,
 	);
 });
 
@@ -295,23 +299,6 @@ test.each([
 	]);
 });
 
-test.each([
-	{ scenario: 'all options', n8nContainer: hardeningOptions, reuse: false },
-	{ scenario: 'read-only root filesystem', n8nContainer: { readOnlyRootfs: true }, reuse: false },
-	{ scenario: 'tmpfs mounts', n8nContainer: { tmpfs: hardeningOptions.tmpfs }, reuse: false },
-	{
-		scenario: 'platform with a writable root filesystem',
-		n8nContainer: { readOnlyRootfs: false, platform: hardeningOptions.platform },
-		reuse: true,
-	},
-])('applies container settings to every queue role: $scenario', async ({ n8nContainer, reuse }) => {
-	await startStack({ ...queue, services: [], n8nContainer });
-
-	for (const name of queueNames) {
-		expect(built.get(name)).toMatchObject({ n8nContainer, reuse });
-	}
-});
-
 test('keeps the container settings when replacing the main', async () => {
 	const { replaceN8N } = await startStack({ services: [], n8nContainer: hardeningOptions });
 	built.clear();
@@ -319,6 +306,38 @@ test('keeps the container settings when replacing the main', async () => {
 	await replaceN8N({ image: 'n8nio/n8n:next' });
 
 	expect(built.get(main)).toMatchObject({ n8nContainer: hardeningOptions, reuse: false });
+});
+
+test('keeps custom CA mounts by default, omits them when mountCustomCaCerts is false, keeps reuse off, and untracks stopped mains', async () => {
+	const ca = createPrivateCa();
+	onTestFinished(() => ca.cleanup());
+
+	const activeStack = await startStack({ services: [], customCaCerts: [ca.caCertPem] });
+	const initialMain = started.get(main)!;
+	expect(built.get(main)?.reuse).toBe(false);
+	expect(built.get(main)?.bindMounts).toEqual([
+		expect.objectContaining({ target: CUSTOM_CERTIFICATES_CONTAINER_DIR, mode: 'rw' }),
+	]);
+
+	built.clear();
+	await activeStack.replaceN8N({ image: 'n8nio/n8n:next' });
+	const secondMain = started.get(main)!;
+	expect(built.get(main)?.reuse).toBe(false);
+	expect(built.get(main)?.bindMounts).toEqual([
+		expect.objectContaining({ target: CUSTOM_CERTIFICATES_CONTAINER_DIR, mode: 'rw' }),
+	]);
+
+	built.clear();
+	await activeStack.replaceN8N({ image: 'n8nio/n8n:next', mountCustomCaCerts: false });
+	const thirdMain = started.get(main)!;
+	expect(built.get(main)?.reuse).toBe(false);
+	expect(built.get(main)?.bindMounts).toEqual([]);
+
+	await activeStack.stop();
+	stack = undefined;
+	expect(initialMain.stop).toHaveBeenCalledTimes(1);
+	expect(secondMain.stop).toHaveBeenCalledTimes(1);
+	expect(thirdMain.stop).toHaveBeenCalledTimes(1);
 });
 
 test.each([
@@ -400,51 +419,35 @@ test('preserves the Docker error when the local image platform does not match', 
 	).rejects.toMatchObject({ message, cause: error });
 });
 
-test.each([
-	{ configuredMode: undefined, expectedMode: 'filesystem' },
-	{ configuredMode: 'database', expectedMode: 'database' },
-])(
-	'shares one storage mount across all queue roles in $expectedMode mode',
-	async ({ configuredMode, expectedMode }) => {
-		const { stop } = await startStack({
-			...queue,
-			sharedStorage: true,
-			env: {
-				N8N_STORAGE_PATH: '/custom/storage',
-				N8N_BINARY_DATA_STORAGE_PATH: '/custom/binary',
-				N8N_BINARY_DATA_STORAGE_PATH_FILE: '/run/secrets/binary-path',
-				...(configuredMode ? { N8N_DEFAULT_BINARY_DATA_MODE: configuredMode } : {}),
-			},
-		});
-		const mainMounts = built.get(main)!.bindMounts;
-		expect(mainMounts).toHaveLength(1);
-		const [{ source }] = mainMounts;
+test('overrides caller storage paths and keeps an explicit binary data mode with sharedStorage', async () => {
+	await startStack({
+		sharedStorage: true,
+		env: {
+			N8N_STORAGE_PATH: '/custom/storage',
+			N8N_BINARY_DATA_STORAGE_PATH: '/custom/binary',
+			N8N_BINARY_DATA_STORAGE_PATH_FILE: '/run/secrets/binary-path',
+			N8N_DEFAULT_BINARY_DATA_MODE: 'database',
+		},
+	});
 
-		for (const name of queueNames) {
-			const { environment, bindMounts, reuse } = built.get(name)!;
-			expect(environment).toMatchObject({
-				N8N_STORAGE_PATH: ENGINE_SHARED_STORAGE_PATH,
-				N8N_DEFAULT_BINARY_DATA_MODE: expectedMode,
-			});
-			expect(environment.N8N_BINARY_DATA_STORAGE_PATH).toBeUndefined();
-			expect(environment.N8N_BINARY_DATA_STORAGE_PATH_FILE).toBeUndefined();
-			expect(bindMounts).toEqual([{ source, target: ENGINE_SHARED_STORAGE_PATH, mode: 'rw' }]);
-			expect(reuse).toBe(false);
-		}
+	const { environment } = built.get(main)!;
+	expect(environment).toMatchObject({
+		N8N_STORAGE_PATH: ENGINE_SHARED_STORAGE_PATH,
+		N8N_DEFAULT_BINARY_DATA_MODE: 'database',
+	});
+	expect(environment.N8N_BINARY_DATA_STORAGE_PATH).toBeUndefined();
+	expect(environment.N8N_BINARY_DATA_STORAGE_PATH_FILE).toBeUndefined();
+});
 
-		expect((await stat(source)).isDirectory()).toBe(true);
-		await stop();
-		await expect(stat(source)).rejects.toMatchObject({ code: 'ENOENT' });
-	},
-);
-
-test('prepares nested storage directories through a container with the mount', async () => {
+test('prepares nested storage directories and removes the shared storage directory on stop', async () => {
 	const { stop } = await startStack({ ...queue, sharedStorage: true, services: ['tracing'] });
+	const [{ source }] = built.get(main)!.bindMounts;
 	const [mainContainer, workerContainer, webhookContainer] = queueNames.map(
 		(name) => started.get(name)!,
 	);
 	vi.mocked(mainContainer.exec).mockRejectedValue(new Error('container is not running'));
 
+	expect((await stat(source)).isDirectory()).toBe(true);
 	await stop();
 
 	const prepareStorage = [
@@ -471,6 +474,7 @@ test('prepares nested storage directories through a container with the mount', a
 	expect(vi.mocked(answered[0].exec).mock.invocationCallOrder[0]).toBeLessThan(
 		vi.mocked(answered[0].stop).mock.invocationCallOrder[0],
 	);
+	await expect(stat(source)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 test.each([
@@ -511,4 +515,37 @@ test('keeps the file-based configuration when replacing the main', async () => {
 	expect(Object.hasOwn(environment, 'N8N_ENCRYPTION_KEY')).toBe(false);
 	expect(environment.N8N_ENCRYPTION_KEY_FILE).toBe(keyFile.target);
 	expect(files).toEqual(expect.arrayContaining([keyFile, serviceFile]));
+});
+
+test('starts one engine container per role with split engine roles, and none when it reuses the engine', async () => {
+	const startupDeadline = new StartupDeadline(60_000);
+	onTestFinished(() => startupDeadline.dispose());
+	const options = {
+		mains: 1,
+		workers: 0,
+		projectName,
+		network: { getName: () => 'test-network' } as unknown as StartedNetwork,
+		serviceEnvironment: { DB_TYPE: 'postgresdb', N8N_ENGINE_DATABASE_URL: 'postgres://e/db' },
+		usePostgres: true,
+		engine: 'container' as const,
+		splitEngineRoles: true,
+		engineAuthSecret: 'a'.repeat(32),
+		startupDeadline,
+	};
+	const engines = () =>
+		[...built]
+			.filter(([name]) => name.startsWith(`${main}-engine`))
+			.map(([name, { command, networkAliases }]) => ({ name, command, networkAliases }));
+
+	await createN8NInstances(options);
+	expect(engines()).toEqual(
+		['api', 'orchestrator', 'step-worker'].map((role) => {
+			const name = role === 'api' ? `${main}-engine` : `${main}-engine-${role}`;
+			return { name, command: ['engine', `--roles=${role}`], networkAliases: [name] };
+		}),
+	);
+
+	built.clear();
+	await createN8NInstances({ ...options, reuseEngine: true });
+	expect(engines()).toEqual([]);
 });

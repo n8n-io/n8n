@@ -3,13 +3,12 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
-	N8nOption,
 	N8nPopover,
 	N8nSegmentControl,
-	N8nSelect,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 import {
