@@ -20,10 +20,11 @@ vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal()),
 	useRouter: () => ({
-		resolve: (location: { params?: Record<string, string> }) => ({
-			href: location.params?.threadId
-				? `/projects/${location.params.projectId}/agents/${location.params.agentId}/sessions/${location.params.threadId}`
-				: `/workflow/${location.params?.workflowId}/executions/${location.params?.executionId}`,
+		resolve: (location: string | { params?: { workflowId?: string; executionId?: string } }) => ({
+			href:
+				typeof location === 'string'
+					? location
+					: `/workflow/${location.params?.workflowId}/executions/${location.params?.executionId}`,
 		}),
 	}),
 }));

@@ -56,6 +56,7 @@ function setup() {
 	urls.getInstanceBaseUrl.mockReturnValue('http://localhost:5678');
 	const { agents } = mockMcpServerPorts();
 	const toolCalls = mock<McpServerToolCallRepository>();
+	toolCalls.finishUnfinishedAgentCall.mockResolvedValue(true);
 	const tasks = new McpServerAgentTasks(
 		cache,
 		urls,
@@ -83,6 +84,18 @@ describe('McpServerAgentTasks', () => {
 			{ from: new Date(STARTED_AT - 60_000), to: new Date(STARTED_AT) },
 			{ status: 'success', durationMs: 4_000, errorMessage: null },
 		);
+	});
+
+	it('tries again on the next poll when the log row did not exist yet', async () => {
+		const { tasks, agents, toolCalls } = setup();
+		agents.readTurn.mockResolvedValue(snapshot());
+		toolCalls.finishUnfinishedAgentCall.mockResolvedValueOnce(false);
+
+		await tasks.view(SERVER, CALLER, TASK_ID);
+		await tasks.view(SERVER, CALLER, TASK_ID);
+		await tasks.view(SERVER, CALLER, TASK_ID);
+
+		expect(toolCalls.finishUnfinishedAgentCall).toHaveBeenCalledTimes(2);
 	});
 
 	it('finishes the log row as an error when the session was stopped', async () => {

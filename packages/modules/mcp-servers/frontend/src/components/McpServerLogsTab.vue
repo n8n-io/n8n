@@ -22,7 +22,6 @@ import {
 	N8nTooltip,
 } from '@n8n/design-system';
 import { N8nDataTableServer, type TableHeader, type TableOptions } from '@n8n/design-system/legacy';
-import { AGENT_SESSION_DETAIL_VIEW } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed } from 'vue';
@@ -164,14 +163,9 @@ function displayName(person: McpServerPerson | null): string {
 function executionHref(item: McpServerToolCallResponse): string | null {
 	if (!item.targetId || !item.executionId) return null;
 	if (item.toolKind === 'agent') {
-		return router.resolve({
-			name: AGENT_SESSION_DETAIL_VIEW,
-			params: {
-				projectId: props.server.projectId,
-				agentId: item.targetId,
-				threadId: item.executionId,
-			},
-		}).href;
+		return router.resolve(
+			`/projects/${props.server.projectId}/agents/${item.targetId}/sessions/${encodeURIComponent(item.executionId)}`,
+		).href;
 	}
 	if (item.toolKind !== 'workflow') return null;
 	return router.resolve({

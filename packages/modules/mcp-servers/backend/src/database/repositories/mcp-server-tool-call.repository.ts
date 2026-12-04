@@ -102,8 +102,8 @@ export class McpServerToolCallRepository {
 		sessionId: string,
 		startedBetween: { from: Date; to: Date },
 		finish: Pick<McpServerToolCall, 'status' | 'durationMs' | 'errorMessage'>,
-	): Promise<void> {
-		await this.table.update(
+	): Promise<boolean> {
+		const result = await this.table.update(
 			{
 				serverId,
 				toolKind: 'agent',
@@ -113,6 +113,7 @@ export class McpServerToolCallRepository {
 			},
 			finish,
 		);
+		return (result.affected ?? 0) > 0;
 	}
 
 	async insert(row: NewMcpServerToolCall, ctx: OperationContext = {}): Promise<void> {

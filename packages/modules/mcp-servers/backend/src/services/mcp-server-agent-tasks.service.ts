@@ -231,9 +231,8 @@ export class McpServerAgentTasks {
 		const key = this.key('logged', taskId);
 		try {
 			if (await this.cache.get<boolean>(key)) return;
-			await this.cache.set(key, true, TASK_TTL_MS);
 			const failed = state.status === 'cancelled' || state.result?.isError === true;
-			await this.toolCalls.finishUnfinishedAgentCall(
+			const finished = await this.toolCalls.finishUnfinishedAgentCall(
 				serverId,
 				task.sessionId,
 				{ from: new Date(task.startedAt - LOG_ROW_WINDOW_MS), to: new Date(task.startedAt) },
@@ -243,6 +242,7 @@ export class McpServerAgentTasks {
 					errorMessage: failed ? failureMessageOf(state) : null,
 				},
 			);
+			if (finished) await this.cache.set(key, true, TASK_TTL_MS);
 		} catch (error) {
 			this.logger.warn('Could not finish the log row of an agent task', {
 				error: ensureError(error).message,
