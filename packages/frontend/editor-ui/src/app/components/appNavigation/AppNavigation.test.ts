@@ -460,6 +460,21 @@ describe('AppNavigation', () => {
 			await waitFor(() => expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument());
 		});
 
+		it('closes a floating panel on a click outside the navigation, but not on a click in it', async () => {
+			vi.useFakeTimers();
+			const { getByTestId, queryByTestId } = setup({ collapsed: true });
+			await fireEvent.focus(getByTestId('app-nav-project'));
+			vi.advanceTimersByTime(PEEK_OPEN_DELAY);
+			await waitFor(() => expect(queryByTestId('app-nav-floating')).toBeInTheDocument());
+
+			await fireEvent.pointerDown(getByTestId('app-nav-floating'));
+			expect(queryByTestId('app-nav-floating')).toBeInTheDocument();
+
+			// The page takes no focus, so only the click tells the panel to close.
+			await fireEvent.pointerDown(document.body);
+			await waitFor(() => expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument());
+		});
+
 		it('keeps the panel while focus stays in the navigation or goes nowhere, and closes it on Escape', async () => {
 			vi.useFakeTimers();
 			const { getByTestId, queryByTestId } = setup({ collapsed: true });

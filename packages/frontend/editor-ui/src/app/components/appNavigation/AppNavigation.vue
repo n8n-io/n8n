@@ -12,6 +12,7 @@ import {
 	watch,
 } from 'vue';
 import { useRoute } from 'vue-router';
+import { useEventListener } from '@vueuse/core';
 import {
 	N8nIcon,
 	N8nIconButton,
@@ -297,6 +298,20 @@ onMounted(() => {
 	document.addEventListener('pointermove', onFirstPointerMove, { once: true });
 });
 onBeforeUnmount(() => document.removeEventListener('pointermove', onFirstPointerMove));
+
+// A click outside the navigation closes a floating panel. A panel that keyboard focus opened
+// needs this: a click on a part of the page that takes no focus sends no focus-out to close it.
+useEventListener(
+	document,
+	'pointerdown',
+	(event: PointerEvent) => {
+		if (isDocked.value || peek.peekItemId.value === null) return;
+		const target = event.target;
+		if (target instanceof Node && navigationRef.value?.contains(target)) return;
+		peek.close();
+	},
+	{ capture: true },
+);
 
 onBeforeUnmount(() => {
 	sourceControlEventBus.off('pull', reloadMyProjects);

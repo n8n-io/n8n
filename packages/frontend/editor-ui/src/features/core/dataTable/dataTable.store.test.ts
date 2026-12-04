@@ -123,6 +123,19 @@ describe('dataTable.store', () => {
 		});
 	});
 
+	describe('setDataTables', () => {
+		it('replaces the list and its count', () => {
+			dataTableStore.dataTables = [createTable({ id: 'old' })];
+			dataTableStore.totalCount = 1;
+			const tables = [createTable({ id: 'dt-1' }), createTable({ id: 'dt-2' })];
+
+			dataTableStore.setDataTables({ data: tables, count: 120 });
+
+			expect(dataTableStore.dataTables.map(({ id }) => id)).toEqual(['dt-1', 'dt-2']);
+			expect(dataTableStore.totalCount).toBe(120);
+		});
+	});
+
 	describe('appendDataTables', () => {
 		it('should add the new tables and update the count', () => {
 			dataTableStore.dataTables = [createTable({ id: 'dt-1' })];
