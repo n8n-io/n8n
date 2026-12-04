@@ -10,7 +10,7 @@ import {
 	type ReadableSpan,
 	type SpanProcessor,
 } from '@opentelemetry/sdk-trace-base';
-import { ParentBasedSampler, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace-node';
+import { TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace-node';
 import { InstanceSettings } from 'n8n-core';
 import { OperationalError } from '@n8n/errors';
 
@@ -36,6 +36,7 @@ import {
 	type ShutdownErrors,
 	type TracingPipeline,
 } from '@/observability/swappable-pipeline';
+import { tracesSamplerFromEnv } from '@/observability/traces-sampler';
 
 export type OtelTestTraceResult = { success: true } | { success: false; error: string };
 
@@ -65,6 +66,8 @@ const stripEmptyResolutionNote = (message: string) =>
 export class OtelService {
 	private readonly outbound = outboundPropagatorFromEnv();
 
+	private readonly tracesSampler = tracesSamplerFromEnv();
+
 	private activeExport?: ActiveExport;
 
 	private isShutDown = false;
@@ -83,6 +86,7 @@ export class OtelService {
 
 	async init(): Promise<void> {
 		this.warnUnknownPropagators();
+		this.logTracesSampler();
 
 		try {
 			await this.externalHooks.run('otel.configure', [this.configureHook.api]);
@@ -103,6 +107,30 @@ export class OtelService {
 			'Ignored a propagator in OTEL_PROPAGATORS that n8n does not carry. n8n writes the W3C trace context and baggage only.',
 			{ unknown },
 		);
+	}
+
+	private logTracesSampler(): void {
+		if (!this.otelSdk.isRunning) return;
+
+		const { name, usesSampleRate, unknownName, ignoredSamplerArg } = this.tracesSampler;
+		if (unknownName !== undefined) {
+			this.logger.warn(
+				'Ignored the value of OTEL_TRACES_SAMPLER, because n8n does not support it. n8n uses the default sampler parentbased_traceidratio.',
+				{ unknown: unknownName },
+			);
+		}
+		if (!usesSampleRate) {
+			this.logger.info(
+				'The sampler from OTEL_TRACES_SAMPLER does not use a sample rate, so the trace sample rate has no effect.',
+				{ sampler: name },
+			);
+		}
+		if (ignoredSamplerArg !== undefined) {
+			this.logger.warn(
+				'The n8n OpenTelemetry export ignores OTEL_TRACES_SAMPLER_ARG. It takes the sample rate from N8N_OTEL_TRACES_SAMPLE_RATE or from the OpenTelemetry settings.',
+				{ value: ignoredSamplerArg },
+			);
+		}
 	}
 
 	readonly applySavedSettings = latestWins(async () => {
@@ -233,9 +261,7 @@ export class OtelService {
 
 		return {
 			spanProcessors: activeExport.spanProcessors,
-			sampler: new ParentBasedSampler({
-				root: new TraceIdRatioBasedSampler(settings.tracesSampleRate),
-			}),
+			sampler: this.tracesSampler.samplerFor(settings.tracesSampleRate),
 			propagator: settings.injectOutbound ? this.outbound.propagator : TRACING_OFF.propagator,
 		};
 	}
