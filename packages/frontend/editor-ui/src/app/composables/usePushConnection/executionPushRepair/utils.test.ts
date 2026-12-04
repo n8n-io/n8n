@@ -79,11 +79,33 @@ describe('planExecutionPushRepair', () => {
 			rememberedRuns: [{ nodeName: 'Execute Workflow', executionIndex: 2 }],
 			runsInFlight: [{ nodeName: 'Execute Workflow', executionIndex: 2 }],
 			liveRunData: {},
-			fetchedRunData: { 'Execute Workflow': [task('waiting', 5)] },
+			fetchedRunData: {
+				'Execute Workflow': [
+					{
+						...task('waiting', 5),
+						metadata: { subExecution: { executionId: 'sub-1', workflowId: 'wf-sub' } },
+					},
+				],
+			},
 			startedRuns: { 'Execute Workflow': [{ executionIndex: 2, startTime: 500 }] },
 		});
 
 		expect(plan).toEqual({ runsToStop: [], tasksToWrite: [] });
+	});
+
+	it('stops a parked Wait node whose waiting message was lost, and writes its waiting run', () => {
+		const plan = planExecutionPushRepair({
+			rememberedRuns: [{ nodeName: 'Wait', executionIndex: 2 }],
+			runsInFlight: [{ nodeName: 'Wait', executionIndex: 2 }],
+			liveRunData: {},
+			fetchedRunData: { Wait: [task('waiting', 5)] },
+			startedRuns: { Wait: [{ executionIndex: 2, startTime: 500 }] },
+		});
+
+		expect(plan).toEqual({
+			runsToStop: [{ nodeName: 'Wait', executionIndex: 2 }],
+			tasksToWrite: [{ nodeName: 'Wait', task: { ...task('waiting', 2), startTime: 500 } }],
+		});
 	});
 
 	it('stops a resumed Wait node whose finished message was lost', () => {

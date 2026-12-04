@@ -8,9 +8,18 @@ import type {
 	SequenceMark,
 } from './types';
 
-// A waiting run has not finished: it resumes later under the same run.
+// A live waiting run has not finished: it resumes later under the same run.
 function isSettled(task: ITaskData): boolean {
 	return task.executionStatus === 'success' || task.executionStatus === 'error';
+}
+
+// A fetched run parked in a Wait node also counts, so a lost waiting message
+// stops the spinner. A step that waits for a sub-workflow still runs.
+function isFetchedSettled(task: ITaskData): boolean {
+	return (
+		isSettled(task) ||
+		(task.executionStatus === 'waiting' && task.metadata?.subExecution === undefined)
+	);
 }
 
 function isSameRun(a: RunInFlight, b: RunInFlight): boolean {
@@ -38,7 +47,7 @@ export function planExecutionPushRepair(input: ExecutionPushRepairInput): Execut
 		if (fetchedTasks.some((task) => task.executionStatus === 'running')) continue;
 
 		const liveTasks = input.liveRunData[nodeName] ?? [];
-		const fetchedSettled = fetchedTasks.filter(isSettled).length;
+		const fetchedSettled = fetchedTasks.filter(isFetchedSettled).length;
 		const liveSettled = liveTasks.filter(isSettled).length;
 		const inFlight = input.runsInFlight.filter((run) => run.nodeName === nodeName).length;
 		if (fetchedSettled < liveSettled + inFlight) continue;

@@ -88,8 +88,9 @@ export function useExecutionPushRepair({
 	async function fetchAndApply(): Promise<void> {
 		const documentId = workflowDocumentStore.value.documentId;
 		const executionState = useWorkflowExecutionStateStore(documentId);
-		const executionId = executionState.activeExecutionId;
-		if (typeof executionId !== 'string') return;
+		// A queued repair can run after a v1 run took over.
+		const executionId = getActiveV2ExecutionId();
+		if (executionId === undefined) return;
 		const rememberedRuns = executionState.executingNode.getRunsInFlight();
 
 		let execution: IExecutionResponse | undefined;
