@@ -887,6 +887,50 @@ describe('GET /workflows', () => {
 		expect(mismatchedSort.body.message).toBe('sortBy and sortOrder must match the cursor');
 	});
 
+	test('should treat a cursor without a sort as id ascending', async () => {
+		await createWorkflowWithHistory({ id: 'legacy-cursor-a', name: 'Bravo' }, member);
+		const secondById = await createWorkflowWithHistory(
+			{ id: 'legacy-cursor-b', name: 'Charlie' },
+			member,
+		);
+		await createWorkflowWithHistory({ id: 'legacy-cursor-c', name: 'Alpha' }, member);
+
+		const legacyCursor = Buffer.from(JSON.stringify({ offset: 1, limit: 1 })).toString('base64');
+
+		const resumed = await authMemberAgent.get('/workflows').query({ cursor: legacyCursor });
+
+		expect(resumed.statusCode).toBe(200);
+		expect(resumed.body.data.map((workflow: { id: string }) => workflow.id)).toEqual([
+			secondById.id,
+		]);
+
+		const matchingSort = await authMemberAgent
+			.get('/workflows')
+			.query({ cursor: legacyCursor, sortBy: 'id', sortOrder: 'asc' });
+
+		expect(matchingSort.statusCode).toBe(200);
+		expect(matchingSort.body.data.map((workflow: { id: string }) => workflow.id)).toEqual([
+			secondById.id,
+		]);
+
+		const mismatchedSort = await authMemberAgent
+			.get('/workflows')
+			.query({ cursor: legacyCursor, sortBy: 'name' });
+
+		expect(mismatchedSort.statusCode).toBe(400);
+		expect(mismatchedSort.body.message).toBe('sortBy and sortOrder must match the cursor');
+
+		const limitOnlyCursor = Buffer.from(JSON.stringify({ lastId: 'abc', limit: 1 })).toString(
+			'base64',
+		);
+		const mismatchedLimitOnly = await authMemberAgent
+			.get('/workflows')
+			.query({ cursor: limitOnlyCursor, sortBy: 'name' });
+
+		expect(mismatchedLimitOnly.statusCode).toBe(400);
+		expect(mismatchedLimitOnly.body.message).toBe('sortBy and sortOrder must match the cursor');
+	});
+
 	test('should sort by any scalar workflow field and keep equal rows in id order', async () => {
 		const firstByField = await createWorkflowWithHistory(
 			{

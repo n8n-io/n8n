@@ -126,13 +126,18 @@ function parseTagNames(tags: string): string[] {
 	return tags.split(',').map((tag) => tag.trim());
 }
 
-function readWorkflowListCursorSort(
-	decoded: object,
-): { sortBy: WorkflowListSortField; sortOrder: WorkflowListSortOrder } | undefined {
+function readWorkflowListCursorSort(decoded: object): {
+	sortBy: WorkflowListSortField;
+	sortOrder: WorkflowListSortOrder;
+} {
 	const hasSortBy = Object.hasOwn(decoded, 'sortBy');
 	const hasSortOrder = Object.hasOwn(decoded, 'sortOrder');
+	// A cursor from before sorting stored no field. Those pages used id ascending.
 	if (!hasSortBy && !hasSortOrder) {
-		return undefined;
+		return {
+			sortBy: DEFAULT_WORKFLOW_LIST_SORT_FIELD,
+			sortOrder: DEFAULT_WORKFLOW_LIST_SORT_ORDER,
+		};
 	}
 
 	const sortBy = Reflect.get(decoded, 'sortBy');
@@ -294,16 +299,14 @@ export class WorkflowsPublicController {
 				limit = decoded.limit ?? limit;
 
 				const cursorSort = readWorkflowListCursorSort(decoded);
-				if (cursorSort) {
-					if (
-						(sortBy !== undefined && sortBy !== cursorSort.sortBy) ||
-						(sortOrder !== undefined && sortOrder !== cursorSort.sortOrder)
-					) {
-						throw new BadRequestError('sortBy and sortOrder must match the cursor');
-					}
-					sortBy = cursorSort.sortBy;
-					sortOrder = cursorSort.sortOrder;
+				if (
+					(sortBy !== undefined && sortBy !== cursorSort.sortBy) ||
+					(sortOrder !== undefined && sortOrder !== cursorSort.sortOrder)
+				) {
+					throw new BadRequestError('sortBy and sortOrder must match the cursor');
 				}
+				sortBy = cursorSort.sortBy;
+				sortOrder = cursorSort.sortOrder;
 			} catch (error) {
 				if (error instanceof BadRequestError) {
 					throw error;
