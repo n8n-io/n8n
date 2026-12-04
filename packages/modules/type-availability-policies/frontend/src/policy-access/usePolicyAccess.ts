@@ -51,10 +51,7 @@ export function usePolicyAccess(
 		);
 	}
 
-	/**
-	 * Gives every type in `typeNames` the same access in one write, so either all of them apply or
-	 * none does. Tells the admin when the write did not save.
-	 */
+	/** Gives every type in `typeNames` the same access, as `setAccess` does. */
 	async function setAccessMany(
 		kind: RestrictedTypeKind,
 		typeNames: readonly string[],
@@ -66,6 +63,10 @@ export function usePolicyAccess(
 		);
 	}
 
+	/**
+	 * Saves the changes in one write, so either all of them apply or none does. Tells the admin when
+	 * the write did not save.
+	 */
 	async function setAccess(
 		kind: RestrictedTypeKind,
 		changes: readonly TypeAccessChange[],
@@ -104,5 +105,5 @@ export function usePolicyAccess(
 		return result;
 	}
 
-	return { load, loadAccess, setAccessMany };
+	return { load, loadAccess, setAccess, setAccessMany };
 }
