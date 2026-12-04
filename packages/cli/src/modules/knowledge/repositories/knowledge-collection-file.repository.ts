@@ -105,7 +105,11 @@ export class KnowledgeCollectionFileRepository {
 			.getOne();
 	}
 
-	/** Deletes nothing when the file is not in the private collection of the agent. */
+	/**
+	 * Deletes nothing when the file is not in the private collection of the agent.
+	 * The read and the delete need no transaction: a file never changes collection,
+	 * so a concurrent delete between them deletes nothing twice.
+	 */
 	async deleteByIdAndAgentId(
 		{ fileId, agentId }: { fileId: string; agentId: string },
 		ctx: OperationContext,
