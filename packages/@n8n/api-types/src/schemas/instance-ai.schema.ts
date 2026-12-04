@@ -2107,6 +2107,7 @@ export interface InstanceAiCloudBrowserLoginToSaveResponse {
  * - `canvas_action_button` — Instance AI button on the workflow canvas
  * - `canvas_choice_prompt` — empty-canvas choice prompt that opens Instance AI
  * - `node_error_view` — "Ask AI" from a node error / failed-execution view
+ * - `node_version_banner` - "Fix with Assistant" on the banner that shows after a node version change
  * - `workflow_error_nudge` — nudge on a workflow error toast that opens the Assistant to fix the run
  * - `credential_edit` — credential setup help from the credential edit modal
  * - `credentials_list` — credential setup help from the credentials list
@@ -2132,6 +2133,7 @@ export const INSTANCE_AI_THREAD_SOURCES = [
 	'canvas_action_button',
 	'canvas_choice_prompt',
 	'node_error_view',
+	'node_version_banner',
 	'workflow_error_nudge',
 	'credential_edit',
 	'credentials_list',
@@ -2182,6 +2184,8 @@ export type InstanceAiThreadSourcePersisted =
  *   change request, dropped into the composer
  * - `handoff_migration_report`: fix one migration report finding, from the
  *   finding row or after an automated migration left work behind
+ * - `handoff_node_version_change` - the values and defaults that a node version
+ *   change left behind, from the banner in the node settings
  * - `template_adjustment` — "start from this template and help me adapt it",
  *   from the in-app template preview or an n8n.io deep link
  * - `template_example` — a featured example card on the empty state
@@ -2205,6 +2209,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'handoff_setup_panel_execute',
 	'handoff_agent_change_request',
 	'handoff_migration_report',
+	'handoff_node_version_change',
 	'template_adjustment',
 	'template_example',
 	'suggestion_catalog',
