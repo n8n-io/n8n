@@ -247,6 +247,9 @@ matched by name).
   Agent.
 - The run keeps the seeded Agent's memory. `configOverrides`: see
   [Memory cases](SKILL.md#memory-cases).
+- `previewChat: true`: runs the Agent as the builder preview chat: preview chat
+  policy, preview approvals and MCP guard, plus any preview-only tools (such as
+  the assistant hand-off, AGENT-1689). Default off.
 - `configOverrides` can't set credentials or models. Keys that start with
   `credential` or end in `Model`, and `model` and `modelsByDifficulty`, are
   refused. The resolver owns them.

@@ -15,7 +15,6 @@ import {
 import {
 	CredentialsRepository,
 	FolderRepository,
-	type Project,
 	ProjectRepository,
 	SettingsRepository,
 	SharedWorkflowRepository,
@@ -31,7 +30,7 @@ import { mkdtempSync } from 'node:fs';
 import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { onTestFinished, vi } from 'vitest';
+import { vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
@@ -52,7 +51,7 @@ import { TagService } from '@/services/tag.service';
 import { createAgent } from '@test-integration/db/agents';
 import { saveCredential } from '@test-integration/db/credentials';
 import { createTag } from '@test-integration/db/tags';
-import { createMember, createOwner, createOwnerWithApiKey } from '@test-integration/db/users';
+import { createOwner, createOwnerWithApiKey } from '@test-integration/db/users';
 import { createFolder } from '@test-integration/db/folders';
 import { createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
@@ -66,7 +65,11 @@ import { PromotionsService } from '../promotions.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 import { createFixtureGit } from './utils/git-remote-fixture';
-import { insertTokenProvider, writeInstancePromotionPackage } from './utils/promotion-fixtures';
+import {
+	createPromotingProjectAdmin,
+	insertTokenProvider,
+	writeInstancePromotionPackage,
+} from './utils/promotion-fixtures';
 
 const instanceFolder = mkdtempSync(path.join(tmpdir(), 'promotion-preview-'));
 const emptyRemoteSeed = path.join(instanceFolder, 'empty-remote.git');
@@ -191,18 +194,6 @@ function sourceOf(environment: PromotionEnvironment) {
 /** The resources that the operation changes. Unchanged resources only give context. */
 function changedResources({ resources }: { resources: PromotionResource[] }) {
 	return resources.filter(({ change }) => change !== 'unchanged');
-}
-
-/** A member who administers the project, while "Who can promote" allows project admins. */
-async function createPromotingProjectAdmin(owner: User, project: Project) {
-	const settings = Container.get(PromotionSettingsService);
-	onTestFinished(async () => {
-		await settings.update(owner, { whoCanPromote: 'instanceAdmins' });
-	});
-	await settings.update(owner, { whoCanPromote: 'projectAdmins' });
-	const projectAdmin = await createMember();
-	await linkUserToProject(projectAdmin, project, 'project:admin');
-	return projectAdmin;
 }
 
 function changedWorkflows(preview: { resources: PromotionResource[] }) {

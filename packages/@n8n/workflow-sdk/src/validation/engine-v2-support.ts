@@ -29,7 +29,7 @@ const V1_FALLBACK = "set `engineType: 'v1'` in the workflow settings";
 /** Node settings that engine v2 does not support yet, but that have a v2 way. */
 export type EngineV2NodeSettingCode = Extract<
 	EngineV2ReasonCode,
-	'RETRY_ON_FAIL' | 'CONTINUE_ERROR_OUTPUT' | 'EXECUTE_ONCE' | 'ALWAYS_OUTPUT_DATA'
+	'RETRY_ON_FAIL' | 'CONTINUE_ERROR_OUTPUT' | 'EXECUTE_ONCE'
 >;
 
 export interface EngineV2NodeSettingRule {
@@ -69,13 +69,6 @@ export const ENGINE_V2_NODE_SETTING_RULES: Record<
 			'To use only the first item, add a Limit node (1 item) before this node. ' +
 			'To use all items in one run, add an Aggregate node before this node. The Aggregate node combines the items into one item, so update the expressions of this node. ' +
 			`If the workflow must use Execute Once, ${V1_FALLBACK}.`,
-	},
-	ALWAYS_OUTPUT_DATA: {
-		setting: '`alwaysOutputData: true`',
-		text:
-			'engine v2 does not support Always Output Data yet. Remove `alwaysOutputData`. ' +
-			'Make sure that the workflow can stop at this node when the node returns no items. ' +
-			`If the next nodes must run when this node returns no items, ${V1_FALLBACK}.`,
 	},
 };
 

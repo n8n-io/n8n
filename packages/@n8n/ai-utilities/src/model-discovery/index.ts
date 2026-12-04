@@ -96,5 +96,5 @@ export {
 export { listOpenRouterModels } from './providers/openrouter';
 export { listVercelModels } from './providers/vercel';
 export { listXaiModels } from './providers/xai';
-export { ensureUrlPathSuffix } from './request';
+export { assertHeaderByteStrings, ensureUrlPathSuffix } from './request';
 export type { ListModelsFn, ListModelsOptions, ProviderModel } from './types';
