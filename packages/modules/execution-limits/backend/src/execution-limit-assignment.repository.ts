@@ -76,18 +76,20 @@ export class ExecutionLimitAssignmentRepository {
 		ctx: OperationContext,
 	): Promise<Page<ProjectOfPolicy>> {
 		const manager = this.table.managerFor(ctx);
-		const items = await manager
-			.createQueryBuilder(ExecutionLimitPolicyAssignment, 'assignment')
-			.innerJoin(Project, 'project', 'project.id = assignment.projectId')
-			.select('project.id', 'id')
-			.addSelect('project.name', 'name')
-			.where('assignment.policyId = :policyId', { policyId })
-			.orderBy('project.name', 'ASC')
-			.addOrderBy('project.id', 'ASC')
-			.offset(offset)
-			.limit(limit)
-			.getRawMany<ProjectOfPolicy>();
-		const count = await manager.countBy(ExecutionLimitPolicyAssignment, { policyId });
+		const [items, count] = await Promise.all([
+			manager
+				.createQueryBuilder(ExecutionLimitPolicyAssignment, 'assignment')
+				.innerJoin(Project, 'project', 'project.id = assignment.projectId')
+				.select('project.id', 'id')
+				.addSelect('project.name', 'name')
+				.where('assignment.policyId = :policyId', { policyId })
+				.orderBy('project.name', 'ASC')
+				.addOrderBy('project.id', 'ASC')
+				.offset(offset)
+				.limit(limit)
+				.getRawMany<ProjectOfPolicy>(),
+			manager.countBy(ExecutionLimitPolicyAssignment, { policyId }),
+		]);
 
 		return { items, count };
 	}
