@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nCard, N8nHeading, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nCard, N8nIcon, N8nText } from '@n8n/design-system';
 import type { IconName } from '@n8n/design-system';
 
 const tiles: Array<{ id: string; label: string; icon: IconName }> = [
@@ -14,7 +14,7 @@ const selected = ref('');
 
 <template>
 	<div :class="$style.layout">
-		<N8nHeading tag="h2" size="xlarge" align="center">Welcome, Nathan</N8nHeading>
+		<N8nText tag="h2" step="xl" align="center">Welcome, Nathan</N8nText>
 		<N8nText color="text-base" align="center">Create your first workflow</N8nText>
 		<div :class="$style.tiles">
 			<N8nCard
