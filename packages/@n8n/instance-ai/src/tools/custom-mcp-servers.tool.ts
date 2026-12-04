@@ -1,6 +1,7 @@
 import { Tool } from '@n8n/agents';
 import {
 	MCP_SERVER_DESCRIPTION_MAX_LENGTH,
+	MCP_SERVER_SKILLS_MAX_COUNT,
 	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
 	mcpServerNameSchema,
 	mcpServerSlugFromName,
@@ -43,6 +44,14 @@ const descriptionField = z
 	.optional()
 	.describe(
 		'For a server: what the server is for. AI clients get it as the server instructions. For a tool: when an AI client should call the tool, and what it returns',
+	);
+
+const queryField = z
+	.string()
+	.max(128)
+	.optional()
+	.describe(
+		'Only workflows (tool-candidates) or skills (skill-candidates) whose name or description contains this text, in any case',
 	);
 
 const serverRefShape = { serverId: serverIdField, projectId: projectIdField };
@@ -97,10 +106,7 @@ const toolCandidatesAction = z.object({
 			'List the workflows of the project of the server that can be a tool, in name order. The result counts the workflows that it left out',
 		),
 	...serverRefShape,
-	query: z
-		.string()
-		.optional()
-		.describe('Only workflows whose name or description contains this text, in any case'),
+	query: queryField,
 	limit: z
 		.number()
 		.int()
@@ -156,10 +162,34 @@ const generateAction = z.object({
 		.describe('Only this field. Default: both fields'),
 });
 
+const skillCandidatesAction = z.object({
+	action: z
+		.literal('skill-candidates')
+		.describe(
+			'List the skills that can go on the server: the skills of its project and the instance skills, in name order. A skill that the server has has the reason "already_added"',
+		),
+	...serverRefShape,
+	query: queryField,
+});
+
+const addSkillsAction = z.object({
+	action: z
+		.literal('add-skills')
+		.describe(
+			'Add skills to a server. A skill keeps its own name and description. AI clients that support MCP skills, such as Claude and VS Code, get them. Remove a skill with remove-tool',
+		),
+	...serverRefShape,
+	skillIds: z
+		.array(z.string().min(1))
+		.min(1)
+		.max(MCP_SERVER_SKILLS_MAX_COUNT)
+		.describe('Skill IDs from skill-candidates whose reason is null'),
+});
+
 const removeToolAction = z.object({
 	action: z
 		.literal('remove-tool')
-		.describe('Remove a tool from a server. The workflow stays as it is'),
+		.describe('Remove a tool or a skill from a server. The workflow or the skill stays as it is'),
 	...serverRefShape,
 	toolId: toolIdField,
 });
@@ -175,6 +205,8 @@ const inputSchema = z.discriminatedUnion('action', [
 	updateToolAction,
 	generateAction,
 	removeToolAction,
+	skillCandidatesAction,
+	addSkillsAction,
 ]);
 
 type Input = z.infer<typeof inputSchema>;
@@ -185,9 +217,13 @@ const DESCRIPTION =
 	'Build the custom MCP servers of a project: a builder puts workflows on a server, and the people of the project connect AI clients, such as Claude or Cursor, to it. ' +
 	'Not `mcp-servers`, which connects third-party MCP servers to this conversation. ' +
 	'To build a server: create it, read tool-candidates, add the workflows that fit with add-tools, then improve the tool text with generate. ' +
-	'A workflow that is not published, or has no "When Executed by Another Workflow" trigger, cannot be a tool. Fix it with the workflow tools first.';
+	'A server can also hold skills: read skill-candidates, then add-skills. ' +
+	'A workflow that is not published, or has no supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger), cannot be a tool. Fix it with the workflow tools first.';
 
-type WriteAction = Exclude<Input['action'], 'list' | 'get' | 'tool-candidates'>;
+type WriteAction = Exclude<
+	Input['action'],
+	'list' | 'get' | 'tool-candidates' | 'skill-candidates'
+>;
 
 /**
  * "Allow for this chat" covers one action, as in the skills tool. The key matches the
@@ -199,6 +235,7 @@ const SESSION_GRANT_ACTIONS: ReadonlySet<WriteAction> = new Set([
 	'add-tools',
 	'update-tool',
 	'generate',
+	'add-skills',
 ]);
 
 /** The project scope of each change, as on the REST routes: `mcpServer:<change>`. */
@@ -210,6 +247,7 @@ const WRITE_SCOPE: Record<WriteAction, 'create' | 'update' | 'delete'> = {
 	'update-tool': 'update',
 	generate: 'update',
 	'remove-tool': 'update',
+	'add-skills': 'update',
 };
 
 function sessionGrantKey(action: WriteAction): string {
@@ -277,7 +315,8 @@ function summary(server: McpServerResponse) {
 function toolSummary(tool: McpServerToolResponse) {
 	return {
 		id: tool.id,
-		workflowId: tool.targetId,
+		kind: tool.kind,
+		...(tool.kind === 'skill' ? { skillId: tool.targetId } : { workflowId: tool.targetId }),
 		toolName: tool.toolName,
 		description: tool.description,
 		brokenReason: tool.brokenReason,
@@ -303,6 +342,10 @@ function changesMessage(
 
 function countWorkflows(count: number): string {
 	return count === 1 ? '1 workflow' : `${count} workflows`;
+}
+
+function countSkills(count: number): string {
+	return count === 1 ? '1 skill' : `${count} skills`;
 }
 
 async function reportServerArtifact(
@@ -405,6 +448,46 @@ async function handleAddTools(
 	);
 }
 
+async function handleAddSkills(
+	context: InstanceAiContext,
+	service: InstanceAiCustomMcpServerService,
+	input: ActionInput<'add-skills'>,
+	ctx: ConfirmationToolContext,
+) {
+	return await withApproval(
+		context,
+		ctx,
+		'add-skills',
+		input.projectId,
+		async () => {
+			const [server, skillNames] = await Promise.all([
+				service.getServer(toRef(input)),
+				service.skillNames(toRef(input), input.skillIds),
+			]);
+			const names = new Map(skillNames.map(({ skillId, name }) => [skillId, name]));
+			const skills = input.skillIds.map((id) => names.get(id) ?? id).join(', ');
+			return {
+				message: `Add ${countSkills(input.skillIds.length)}: ${skills}. People who connect get them, also when they cannot open the skill in n8n.`,
+				resourceName: server.name,
+				severity: 'info',
+			};
+		},
+		async () => {
+			const skills = (await service.addSkills(toRef(input), input.skillIds)).map(toolSummary);
+			const server = await service.getServer(toRef(input));
+			await reportServerArtifact(context, server);
+			return { server: summary(server), skills };
+		},
+	);
+}
+
+/** A skill keeps its own name and description, so the backend refuses both actions. */
+const SKILL_TEXT_REFUSAL = {
+	success: false,
+	refused: true,
+	reason: 'A skill keeps its own name and description. Edit the skill instead.',
+} as const;
+
 async function handleUpdateTool(
 	context: InstanceAiContext,
 	service: InstanceAiCustomMcpServerService,
@@ -420,6 +503,7 @@ async function handleUpdateTool(
 		};
 	}
 	const { server, tool } = await service.getTool(toRef(input), input.toolId);
+	if (tool.kind === 'skill') return SKILL_TEXT_REFUSAL;
 	return await withApproval(
 		context,
 		ctx,
@@ -452,6 +536,7 @@ async function handleGenerate(
 	ctx: ConfirmationToolContext,
 ) {
 	const { server, tool, toolDraftsAvailable } = await service.getTool(toRef(input), input.toolId);
+	if (tool.kind === 'skill') return SKILL_TEXT_REFUSAL;
 	if (!toolDraftsAvailable) {
 		return { success: false, refused: true, reason: DRAFTS_NOT_AVAILABLE };
 	}
@@ -495,7 +580,10 @@ async function handleRemoveTool(
 		'remove-tool',
 		input.projectId,
 		async () => ({
-			message: `Remove the tool from ${server.name}. AI clients cannot call it after this.`,
+			message:
+				tool.kind === 'skill'
+					? `Remove the skill from ${server.name}. AI clients do not get it after this.`
+					: `Remove the tool from ${server.name}. AI clients cannot call it after this.`,
 			resourceName: tool.toolName,
 			severity: 'warning',
 		}),
@@ -608,6 +696,10 @@ export function createCustomMcpServersTool(context: InstanceAiContext) {
 						return await handleGenerate(context, service, input, ctx);
 					case 'remove-tool':
 						return await handleRemoveTool(context, service, input, ctx);
+					case 'skill-candidates':
+						return await service.listSkillCandidates(toRef(input), { query: input.query });
+					case 'add-skills':
+						return await handleAddSkills(context, service, input, ctx);
 				}
 			})
 			.build()

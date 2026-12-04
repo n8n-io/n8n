@@ -3,6 +3,7 @@ import type {
 	AddMcpServerNodeToolDto,
 	CreateMcpServerDto,
 	DraftMcpServerAgentToolDto,
+	McpServerAgentToolCandidate,
 	McpServerBlockResponse,
 	McpServerConnectionsResponse,
 	McpServerDetailResponse,
@@ -10,8 +11,12 @@ import type {
 	McpServerResponse,
 	McpServerShare,
 	McpServerSharePublic,
+	McpServerSkillCandidatesResponse,
 	McpServerSlugAvailability,
-	McpServerAgentToolCandidate,
+	McpServerToolCallSortBy,
+	McpServerToolCallSortDirection,
+	McpServerToolCallsResponse,
+	McpServerToolCallStatus,
 	McpServerToolCandidate,
 	McpServerToolDetailResponse,
 	McpServerToolDraftField,
@@ -238,6 +243,36 @@ export async function updateTool(
 	);
 }
 
+/**
+ * The skills of the project and the instance skills, in name order, at most 100. With `search`,
+ * only the skills whose name or description contains the text.
+ */
+export async function listSkillCandidates(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	search?: string,
+): Promise<McpServerSkillCandidatesResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/skill-candidates`,
+		search ? { search } : undefined,
+	);
+}
+
+export async function addSkills(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	skillIds: string[],
+): Promise<McpServerToolResponse[]> {
+	return await makeRestApiRequest(context, 'POST', `${serverPath(projectId, serverId)}/skills`, {
+		skillIds,
+	});
+}
+
+/** Removes a tool or a skill. */
 export async function removeTool(
 	context: IRestApiContext,
 	projectId: string,
@@ -336,5 +371,42 @@ export async function removeMcpServerUser(
 		context,
 		'DELETE',
 		`${serverPath(projectId, serverId)}/connections/${userId}`,
+	);
+}
+
+export interface ListMcpServerToolCallsParams {
+	toolName?: string;
+	userId?: string;
+	status?: McpServerToolCallStatus;
+	startedAfter?: string;
+	startedBefore?: string;
+	sortBy?: McpServerToolCallSortBy;
+	sortDirection?: McpServerToolCallSortDirection;
+	limit?: number;
+	offset?: number;
+}
+
+/** Logged tool calls of a server, with optional filtering, sorting, and pagination. */
+export async function listMcpServerToolCalls(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	params: ListMcpServerToolCallsParams = {},
+): Promise<McpServerToolCallsResponse> {
+	const query: Record<string, string | number> = {};
+	if (params.toolName) query.toolName = params.toolName;
+	if (params.userId) query.userId = params.userId;
+	if (params.status) query.status = params.status;
+	if (params.startedAfter) query.startedAfter = params.startedAfter;
+	if (params.startedBefore) query.startedBefore = params.startedBefore;
+	if (params.sortBy) query.sortBy = params.sortBy;
+	if (params.sortDirection) query.sortDirection = params.sortDirection;
+	if (params.limit !== undefined) query.limit = params.limit;
+	if (params.offset !== undefined) query.offset = params.offset;
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/tool-calls`,
+		query,
 	);
 }

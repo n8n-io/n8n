@@ -440,6 +440,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'mcp-server-deleted': (event) => this.mcpServerDeleted(event),
 			'mcp-server-tool-added': (event) => this.mcpServerToolAdded(event),
 			'mcp-server-tool-called': (event) => this.mcpServerToolCalled(event),
+			'mcp-server-skill-read': (event) => this.mcpServerSkillRead(event),
 			'mcp-server-connected': (event) => this.mcpServerConnected(event),
 			'mcp-server-person-blocked': (event) => this.mcpServerPersonBlocked(event),
 			'mcp-server-access-restored': (event) => this.mcpServerAccessRestored(event),
@@ -696,6 +697,7 @@ export class TelemetryEventRelay extends EventRelay {
 		source,
 		threadId,
 		toolKind,
+		workflowTrigger,
 	}: RelayEventMap['mcp-server-tool-added']) {
 		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_ADDED_TOOL_TO_CUSTOM_MCP_SERVER, {
 			server_id: serverId,
@@ -703,6 +705,7 @@ export class TelemetryEventRelay extends EventRelay {
 			source,
 			thread_id: threadId,
 			tool_kind: toolKind,
+			workflow_trigger: workflowTrigger,
 		});
 	}
 
@@ -711,6 +714,7 @@ export class TelemetryEventRelay extends EventRelay {
 		userId,
 		clientName,
 		toolKind,
+		workflowTrigger,
 		status,
 		durationMs,
 	}: RelayEventMap['mcp-server-tool-called']) {
@@ -719,8 +723,23 @@ export class TelemetryEventRelay extends EventRelay {
 			user_id: userId,
 			client_name: clientName,
 			tool_kind: toolKind,
+			workflow_trigger: workflowTrigger,
 			status,
 			duration_ms: durationMs,
+		});
+	}
+
+	private mcpServerSkillRead({
+		serverId,
+		userId,
+		clientName,
+		skillId,
+	}: RelayEventMap['mcp-server-skill-read']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_READ_CUSTOM_MCP_SERVER_SKILL, {
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			skill_id: skillId,
 		});
 	}
 

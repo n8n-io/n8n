@@ -20,6 +20,7 @@ describe('public API', () => {
 			'NodeToolPort',
 			'OAuthClientNamePort',
 			'RefreshTokenPort',
+			'SkillPort',
 			'TextDraftPort',
 			'WorkflowToolPort',
 		]);
