@@ -94,6 +94,55 @@ describe('N8nChatIntegration', () => {
 		expect(result).toMatchObject({ ok: true, files: [outputFile], messageContext: {} });
 	});
 
+	it('respond with a table spec succeeds so the chat can render it', async () => {
+		const result = await integration.executeAction({
+			chat: undefined,
+			descriptor: mock(),
+			action: 'respond',
+			input: {
+				message: {
+					spec: {
+						root: 'card',
+						elements: {
+							card: { type: 'Card', props: { title: 'Flags' }, children: ['table'] },
+							table: {
+								type: 'Table',
+								props: { headers: ['Flag', 'Rollout'], rows: [['agent_cards', '10%']] },
+								children: [],
+							},
+						},
+					},
+				},
+			},
+			currentMessageContext: makeContext(),
+		});
+		expect(result).toMatchObject({ ok: true, messageContext: {} });
+	});
+
+	it('respond with a chart spec returns the issue so the model can switch to a card', async () => {
+		const result = await integration.executeAction({
+			chat: undefined,
+			descriptor: mock(),
+			action: 'respond',
+			input: {
+				message: {
+					spec: {
+						root: 'card',
+						elements: {
+							card: { type: 'Card', children: ['chart'] },
+							chart: { type: 'Chart', props: {}, children: [] },
+						},
+					},
+				},
+			},
+			currentMessageContext: makeContext(),
+		});
+		expect(result).toMatchObject({
+			ok: false,
+			error: { code: 'ACTION_FAILED', message: expect.stringContaining('Chart "chart"') },
+		});
+	});
+
 	it('respond without current context returns NO_MESSAGE_CONTEXT', async () => {
 		const result = await integration.executeAction({
 			chat: undefined,

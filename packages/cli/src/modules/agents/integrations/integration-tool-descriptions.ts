@@ -56,6 +56,11 @@ export function buildActionToolDescription(
 					'Use message.card for cards, images, key-value summaries, and feedback requests. Include components such as section, fields, table, image, divider, button, select, or radio_select.',
 					'For fields components, use { type: "fields", fields: [{ label: "Account", value: "Acme" }] }. The key items is also accepted as a fields alias.',
 					'For table components, use { type: "table", headers: ["Flag", "Rollout"], rows: [["agent_cards", "10%"]] }. Every row needs one cell for each header, and every cell is a string.',
+					...(descriptor.supportedComponents?.includes('table')
+						? [
+								'As an alternative to message.card, use message.spec for a display-only json-render spec: { root: "card", elements: { card: { type: "Card", props: { title: "Flags" }, children: ["table"] }, table: { type: "Table", props: { headers: ["Flag", "Rollout"], rows: [["agent_cards", "10%"]] }, children: [] } } }. The root element must be a Card. Use Text, Fields with Field, Table, Divider, and Image elements. Never set message.card and message.spec together. A spec has no interactive components, so use message.card for buttons and selects.',
+							]
+						: []),
 					'For button components, use { type: "button", label: "Approve", value: "approve" }. If label is omitted, text is used as the button label.',
 					'For radio-style choices, use { type: "radio_select", label: "Next step", options: [{ label: "Approve", value: "approve" }] }.',
 					'Use only the generic shape: message.text plus optional message.card. Do not provide platform-native component payloads, formatted text objects, or attachments; rendering is handled internally.',

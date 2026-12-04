@@ -697,6 +697,101 @@ describe('ChatIntegrationActionExecutor', () => {
 		]);
 	});
 
+	describe('json-render spec', () => {
+		const currentMessageContext = {
+			integrationConnectionId: 'slack:cred-a',
+			platform: 'slack',
+			target: {
+				type: 'thread' as const,
+				threadId: 'slack:C123:123.456',
+				channelId: 'slack:C123',
+			},
+			messageId: '123.456',
+			updatedAt: '2026-05-18T10:00:00.000Z',
+		};
+
+		const setup = () => {
+			const thread = {
+				post: vi.fn().mockResolvedValue({ id: '123.456', threadId: 'slack:C123:123.456' }),
+				subscribe: vi.fn().mockResolvedValue(undefined),
+			};
+			const chat = mock<ChatInstance>();
+			chat.thread.mockReturnValue(thread as never);
+			const chatIntegrationService = mock<ChatIntegrationService>();
+			chatIntegrationService.getChatInstanceForTools.mockResolvedValue(chat);
+			const registry = buildRegistry();
+			Container.set(ChatIntegrationRegistry, registry);
+			const executor = new ChatIntegrationActionExecutor(
+				chatIntegrationService,
+				registry,
+				new ChannelRateLimitGuard(),
+				mock<AgentOutboundFiles>(),
+			);
+			const descriptor = getIntegrationToolConnectionDescriptors([slack], 'agent-1')[0];
+			return { thread, executor, descriptor };
+		};
+
+		it('posts a table spec as a native card', async () => {
+			const { thread, executor, descriptor } = setup();
+
+			const result = await executor.execute({
+				descriptor,
+				action: 'respond',
+				input: {
+					message: {
+						spec: {
+							root: 'card',
+							elements: {
+								card: { type: 'Card', props: { title: 'Flags' }, children: ['table'] },
+								table: {
+									type: 'Table',
+									props: { headers: ['Flag', 'Rollout'], rows: [['agent_cards', '10%']] },
+									children: [],
+								},
+							},
+						},
+					},
+				},
+				awaitResponse: false,
+				currentMessageContext,
+			});
+
+			expect(result).toEqual(expect.objectContaining({ ok: true }));
+			const postable = thread.post.mock.calls[0][0] as {
+				card: { children: Array<{ type: string; rows?: string[][] }> };
+			};
+			expect(postable.card.children).toEqual([
+				expect.objectContaining({ type: 'table', rows: [['agent_cards', '10%']] }),
+			]);
+		});
+
+		it('returns the spec issues to the model when a component is invalid', async () => {
+			const { thread, executor, descriptor } = setup();
+
+			const result = await executor.execute({
+				descriptor,
+				action: 'respond',
+				input: {
+					message: {
+						spec: {
+							root: 'card',
+							elements: {
+								card: { type: 'Card', props: { title: 'Broken' }, children: ['table'] },
+								table: { type: 'Table', props: { rows: [['a', '100%']] }, children: [] },
+							},
+						},
+					},
+				},
+				awaitResponse: false,
+				currentMessageContext,
+			});
+
+			expect(result).toEqual(expect.objectContaining({ ok: false }));
+			expect(JSON.stringify(result)).toContain('headers');
+			expect(thread.post).not.toHaveBeenCalled();
+		});
+	});
+
 	it('shortens Telegram action card callback payloads before posting', async () => {
 		const sentMessage = {
 			id: 'telegram-message-1',

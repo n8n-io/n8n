@@ -152,6 +152,8 @@
     "@grpc/grpc-js": "^1.14.3",
     "@iconify-json/lucide": "catalog:",
     "@joplin/turndown-plugin-gfm": "catalog:",
+    "@json-render/chat": "catalog:",
+    "@json-render/core": "catalog:",
     "@langchain/core": "catalog:",
     "@microsoft/opentelemetry": "catalog:",
     "@modelcontextprotocol/node": "catalog:",

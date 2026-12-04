@@ -1,6 +1,7 @@
 import { richMessageSchema } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
+import { toCard } from '@json-render/chat';
 import type { Adapter, SentMessage } from 'chat';
 import { z } from 'zod';
 
@@ -286,14 +287,15 @@ export class ChatIntegrationActionExecutor implements IntegrationActionExecutor 
 		const isAutomaticReplyTarget =
 			params.currentMessageContext?.replyExpectation !== undefined &&
 			(replyTargetThreadId === undefined || replyTargetThreadId === threadId);
-		if (!input.message.card && isAutomaticReplyTarget && files.length > 0) {
+		const hasCard = input.message.card !== undefined || input.message.spec !== undefined;
+		if (!hasCard && isAutomaticReplyTarget && files.length > 0) {
 			// The bridge posts the files with the final reply, so the user gets one message.
 			return await this.queueReplyFiles(params, files);
 		}
-		if (!input.message.card && isAutomaticReplyTarget) {
+		if (!hasCard && isAutomaticReplyTarget) {
 			return integrationError(
 				INTEGRATION_ERROR_CODES.ACTION_FAILED,
-				'Plain text is already delivered to this conversation as your normal reply — write the text directly in your reply instead of calling respond. Call respond only with message.card, or use an explicit send action for a different target.',
+				'Plain text is already delivered to this conversation as your normal reply — write the text directly in your reply instead of calling respond. Call respond only with message.card or message.spec, or use an explicit send action for a different target.',
 			);
 		}
 
@@ -424,6 +426,10 @@ export class ChatIntegrationActionExecutor implements IntegrationActionExecutor 
 		message: MessagePayload,
 		params: { awaitResponse: boolean; runId?: string; toolCallId?: string },
 	) {
+		// A json-render spec becomes a native card. A spec with an invalid component
+		// throws a CardSpecError, and its issues go back to the model to correct it.
+		if (message.spec) return { card: toCard(message.spec) };
+
 		const cardPayload = message.card;
 		// A raw string renders as plain text. `{ markdown }` lets the adapter
 		// convert the text to the platform format, like streamed replies do.
