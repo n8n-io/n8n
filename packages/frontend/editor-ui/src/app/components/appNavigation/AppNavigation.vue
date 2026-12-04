@@ -24,7 +24,6 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { useKeybindings } from '@/app/composables/useKeybindings';
 import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
-import GlobalCreateMenu from '@/app/components/GlobalCreateMenu.vue';
 import MainSidebarAccountMenu from '@/app/components/MainSidebarAccountMenu.vue';
 import MainSidebarSourceControl from '@/app/components/MainSidebarSourceControl.vue';
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
@@ -269,23 +268,6 @@ onBeforeUnmount(() => {
 			@mouseenter="peek.onPanelEnter"
 			@mouseleave="peek.onLeave"
 		>
-			<div :class="$style.railGroup">
-				<GlobalCreateMenu placement="right-start">
-					<template #trigger>
-						<button
-							type="button"
-							:class="[$style.railItem, $style.railButton]"
-							:aria-label="i18n.baseText('mainSidebar.header.addNewItem')"
-							:title="i18n.baseText('mainSidebar.header.addNewItem')"
-							data-test-id="app-nav-create"
-							@mouseenter="peek.onLeave"
-						>
-							<N8nIcon icon="circle-plus" size="large" />
-						</button>
-					</template>
-				</GlobalCreateMenu>
-			</div>
-			<div :class="$style.divider" role="separator" />
 			<template v-for="group in [mainItems, projectItems]" :key="group[0]?.group">
 				<div
 					v-if="group.length > 0"
@@ -594,12 +576,6 @@ $panel-width: 240px;
 		0 0 0 var(--border-width, 1px) var(--app-shell--rail--color--background);
 	transition: box-shadow var(--duration--snappy) var(--easing--ease-out);
 	pointer-events: none;
-}
-
-.railButton {
-	border: none;
-	background-color: var(--rail-item--state-color);
-	cursor: pointer;
 }
 
 // Matches the lock on the logo of the old sidebar: the instance is read-only.

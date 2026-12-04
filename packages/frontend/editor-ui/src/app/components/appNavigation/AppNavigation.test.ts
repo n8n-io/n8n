@@ -96,9 +96,6 @@ const renderComponent = createComponentRenderer(AppNavigation, {
 			MainSidebarAccountMenu: { template: '<div data-test-id="account-menu" />' },
 			MainSidebarSourceControl: { template: '<div data-test-id="source-control" />' },
 			McpDiscoveryEntry: { template: '<div data-test-id="mcp-discovery" />' },
-			GlobalCreateMenu: {
-				template: '<div data-test-id="create-menu"><slot name="trigger" /></div>',
-			},
 			ProjectIcon: {
 				props: ['icon'],
 				template: '<span data-test-id="rail-icon" :data-icon="icon.value" />',
@@ -153,16 +150,14 @@ describe('AppNavigation', () => {
 
 		expect(getByTestId('app-nav-overview')).toHaveAttribute('aria-current', 'page');
 		expect(getByTestId('app-nav-project')).not.toHaveAttribute('aria-current');
-		// One divider under the create button, one before the projects, one above the account menu.
-		expect(getAllByRole('separator')).toHaveLength(3);
+		// One divider before the projects, one above the account menu.
+		expect(getAllByRole('separator')).toHaveLength(2);
 		expect(getByTestId('account-menu')).toBeInTheDocument();
 	});
 
-	it('shows the create menu, source control and the MCP entry that the old sidebar had', () => {
+	it('shows source control and the MCP entry that the old sidebar had', () => {
 		const { getByTestId } = setup({ collapsed: false });
 
-		expect(getByTestId('create-menu')).toContainElement(getByTestId('app-nav-create'));
-		expect(getByTestId('app-nav-create')).toHaveAccessibleName('Add new item');
 		expect(getByTestId('source-control')).toBeInTheDocument();
 		expect(getByTestId('mcp-discovery')).toBeInTheDocument();
 	});
