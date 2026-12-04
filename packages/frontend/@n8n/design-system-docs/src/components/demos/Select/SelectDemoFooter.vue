@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { N8nIcon, N8nSelect2, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nSelect2, N8nText } from '@n8n/design-system';
 
 const project = ref<string | number | undefined>('marketing');
 const open = ref(false);
@@ -29,10 +29,9 @@ function onCreateProject() {
 			aria-label="Project"
 		>
 			<template #footer>
-				<button type="button" :class="$style.action" @click.stop="onCreateProject">
-					<N8nIcon icon="plus" size="small" />
-					<N8nText tag="span" size="small">Create new project</N8nText>
-				</button>
+				<N8nButton variant="ghost" icon="plus" :class="$style.action" @click.stop="onCreateProject">
+					Create new project
+				</N8nButton>
 			</template>
 		</N8nSelect2>
 		<N8nText size="small" color="text-light">Create clicked {{ createCount }} times</N8nText>
@@ -48,19 +47,7 @@ function onCreateProject() {
 }
 
 .action {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
 	width: 100%;
-	min-height: var(--height--xl);
-	padding: 0 var(--spacing--xs);
-	border: none;
-	background: transparent;
-	color: var(--text-color);
-	cursor: pointer;
-
-	&:hover {
-		background-color: var(--background--subtle);
-	}
+	justify-items: start;
 }
 </style>

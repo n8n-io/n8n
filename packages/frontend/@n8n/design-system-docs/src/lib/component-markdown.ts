@@ -55,6 +55,13 @@ function convertNodes(nodes: RootContent[]): RootContent[] {
 			}
 		}
 
+		if (
+			(node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement') &&
+			node.name === 'MarkdownOnly'
+		) {
+			return convertNodes(node.children);
+		}
+
 		if (omittedSectionDepth !== undefined) {
 			return [];
 		}
@@ -68,10 +75,6 @@ function convertNodes(nodes: RootContent[]): RootContent[] {
 		}
 
 		if (node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement') {
-			if (node.name === 'MarkdownOnly') {
-				return convertNodes(node.children);
-			}
-
 			if (node.name === 'CodeLink') {
 				const href = node.attributes.find(
 					(entry) => entry.type === 'mdxJsxAttribute' && entry.name === 'href',
