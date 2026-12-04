@@ -227,20 +227,28 @@ export class KnowledgeCollectionRepository {
 		ctx: OperationContext,
 	): Promise<PrivateCollectionInsertResult> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
-			await manager
-				.createQueryBuilder()
-				.insert()
-				.into(KnowledgeCollection)
-				.values({
-					id: generateNanoId(),
-					...collection,
-					kind: 'agent',
-					description: null,
-					isGlobal: false,
-					createdById: null,
-				})
-				.orIgnore()
-				.execute();
+			try {
+				await manager
+					.createQueryBuilder()
+					.insert()
+					.into(KnowledgeCollection)
+					.values({
+						id: generateNanoId(),
+						...collection,
+						kind: 'agent',
+						description: null,
+						isGlobal: false,
+						createdById: null,
+					})
+					.orIgnore()
+					.execute();
+			} catch (error) {
+				// `orIgnore` covers the unique indexes only. The agent or the project was deleted after the caller's checks.
+				if (isForeignKeyConstraintError(error)) {
+					throw new NotFoundError('Agent or project not found');
+				}
+				throw error;
+			}
 
 			const saved = await manager.findOneBy(KnowledgeCollection, {
 				agentId: collection.agentId,

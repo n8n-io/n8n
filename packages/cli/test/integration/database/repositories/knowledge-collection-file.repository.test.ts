@@ -301,6 +301,19 @@ describe('Knowledge collection repositories', () => {
 				expect(await shareTable.countBy({ knowledgeCollectionId: first.id })).toBe(1);
 			});
 
+			it('throws not found when the agent or the project does not exist', async () => {
+				const agent = await createAgent({ projectId });
+				const params = privateCollectionParams(agent, await personalProjectIdOf(agent));
+
+				await expect(
+					collectionRepo.insertPrivateIfMissing({ ...params, agentId: 'missing-agent' }, {}),
+				).rejects.toThrow(NotFoundError);
+				await expect(
+					collectionRepo.insertPrivateIfMissing({ ...params, projectId: 'missing-project' }, {}),
+				).rejects.toThrow(NotFoundError);
+				expect(await collectionTable.countBy({ agentId: agent.id })).toBe(0);
+			});
+
 			it('reports a taken slug and inserts nothing', async () => {
 				const agent = await createAgent({ projectId });
 				const params = privateCollectionParams(agent, await personalProjectIdOf(agent));
