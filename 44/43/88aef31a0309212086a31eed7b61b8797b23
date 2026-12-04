@@ -1,0 +1,35 @@
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.vue
+  s_7b180ea0db8da1::t_b29a93d6fdde7e 159
+packages/modules/promotions/frontend/src/promotionProjectEnvironments.ts
+  s_7b180ea0db8da1::t_b29a93d6fdde7e 8,13-14
+packages/modules/promotions/frontend/src/promotions.module.ts
+  s_7b180ea0db8da1::t_b29a93d6fdde7e 9,34-35
+packages/modules/promotions/frontend/src/_settings-subpage.scss
+  s_7b180ea0db8da1::t_b29a93d6fdde7e 12
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.vue
+  s_7b180ea0db8da1::t_b29a93d6fdde7e 38,63,266
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsTable.vue
+  s_7b180ea0db8da1::t_b29a93d6fdde7e 28,128-129,143
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_7b180ea0db8da1::t_b29a93d6fdde7e 5691,5700
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  s_7b180ea0db8da1::t_b29a93d6fdde7e 88,136,146,161
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.test.ts
+  s_7b180ea0db8da1::t_3d855eee9fbae9 457,462
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "444388aef31a0309212086a31eed7b61b8797b23",
+  "prompts": {},
+  "sessions": {
+    "s_7b180ea0db8da1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "34b49083-8d5c-494f-9a90-2f2915fc9bdb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
