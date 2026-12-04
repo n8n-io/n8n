@@ -44,11 +44,11 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 			this.values.set(key, (this.values.get(key) ?? 0) + delta);
 		});
 		set = vi.fn((labelsOrValue: object | number, maybeValue?: number) => {
-			if (typeof labelsOrValue === 'number') {
-				this.values.set('', labelsOrValue);
-			} else {
-				this.values.set(JSON.stringify(labelsOrValue), maybeValue!);
-			}
+			const [key, value] =
+				typeof labelsOrValue === 'number'
+					? ['', labelsOrValue]
+					: [JSON.stringify(labelsOrValue), maybeValue!];
+			this.values.set(key, value);
 		});
 		reset = vi.fn(() => {
 			this.values.clear();

@@ -15,16 +15,9 @@ export class ExecutionLedgerParkedStatsService {
 	) {}
 
 	async getParkedRowCounts(): Promise<Record<string, number>> {
-		const dbCounts = await this.parkedRepository.countRowsByStep({});
-		const counts: Record<string, number> = { [UNREADABLE_ROWS_STEP]: 0 };
+		const dbCounts = await this.parkedRepository.countRowsByStep();
+		const registered = this.stepRegistry.getAll().map((step) => [step.name, 0]);
 
-		for (const step of this.stepRegistry.getAll()) {
-			counts[step.name] = 0;
-		}
-		for (const [step, rows] of Object.entries(dbCounts)) {
-			counts[step] = rows;
-		}
-
-		return counts;
+		return { [UNREADABLE_ROWS_STEP]: 0, ...Object.fromEntries(registered), ...dbCounts };
 	}
 }
