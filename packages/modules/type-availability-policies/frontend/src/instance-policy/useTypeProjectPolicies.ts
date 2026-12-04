@@ -1,4 +1,5 @@
 import type { PolicyAction, PolicyProject, TypeProjectPoliciesResponse } from '@n8n/api-types';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { singleFlight } from '@n8n/utils/promise/single-flight';
 import { computed, shallowRef } from 'vue';
 
@@ -11,19 +12,19 @@ const NO_PROJECTS: PolicyProject[] = [];
  */
 export function useTypeProjectPolicies(fetchLists: () => Promise<TypeProjectPoliciesResponse>) {
 	const lists = shallowRef<TypeProjectPoliciesResponse | null>(null);
+	const reads = useLatestFetch();
 	let requested = false;
-	let latestRead = 0;
 
 	// The answer to the latest request wins, so an answer from before a save cannot replace one from
 	// after it.
 	async function read(): Promise<void> {
-		const id = ++latestRead;
+		const isLatest = reads.next();
 		try {
 			const response = await fetchLists();
-			if (id === latestRead) lists.value = response;
+			if (isLatest()) lists.value = response;
 		} catch {
 			// Callers show no value instead of the lists of an earlier load, which can be out of date.
-			if (id === latestRead) lists.value = null;
+			if (isLatest()) lists.value = null;
 		}
 	}
 
@@ -62,10 +63,13 @@ export function useTypeProjectPolicies(fetchLists: () => Promise<TypeProjectPoli
 					entry.restrictedBy.flatMap((id) => projectOf(id) ?? []),
 				]),
 			),
+			// Only a type that a project opts in to needs an entry. `restrictedByOf` reads every project
+			// for the others.
 			notOptedIn: new Map(
-				entries.map(([typeName, entry]) => {
+				entries.flatMap(([typeName, entry]): Array<[string, PolicyProject[]]> => {
+					if (entry.optedInBy.length === 0) return [];
 					const optedIn = new Set(entry.optedInBy);
-					return [typeName, all.filter((project) => !optedIn.has(project.projectId))];
+					return [[typeName, all.filter((project) => !optedIn.has(project.projectId))]];
 				}),
 			),
 		};

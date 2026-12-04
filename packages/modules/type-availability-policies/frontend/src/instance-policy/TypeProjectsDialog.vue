@@ -15,6 +15,7 @@ import {
 	type TextColor,
 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
 import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 
@@ -174,14 +175,13 @@ const segmentOptions = computed(() => [
 
 const showSearch = computed(() => rows.value.length >= SEARCH_FROM);
 
-const visibleRows = computed(() => {
-	const query = search.value.trim().toLowerCase();
-	return rows.value.filter(
+const visibleRows = computed(() =>
+	rows.value.filter(
 		(row) =>
 			(segment.value === 'all' || (segment.value === 'restricted') === (row.access === 'deny')) &&
-			(!query || row.name.toLowerCase().includes(query)),
-	);
-});
+			matchesAllTerms(search.value, [row.name]),
+	),
+);
 
 const emptyText = computed(() => {
 	const query = search.value.trim();
