@@ -20,6 +20,12 @@ const isElement = (node: TemplateChildNode): node is ElementNode => node.type ==
 const getModuleName = (node: TSESTree.Identifier | TSESTree.StringLiteral): string =>
 	node.type === TSESTree.AST_NODE_TYPES.Identifier ? node.name : node.value;
 
+const unwrapTypeExpression = (node: TSESTree.Node): TSESTree.Node =>
+	node.type === TSESTree.AST_NODE_TYPES.TSAsExpression ||
+	node.type === TSESTree.AST_NODE_TYPES.TSSatisfiesExpression
+		? unwrapTypeExpression(node.expression)
+		: node;
+
 const getPropertyKeyName = (node: TSESTree.Property): string | undefined => {
 	if (node.computed) return undefined;
 	if (node.key.type === TSESTree.AST_NODE_TYPES.Identifier) return node.key.name;
@@ -99,6 +105,23 @@ export const NoRemovedComponentsRule = ESLintUtils.RuleCreator.withoutDocs({
 			});
 		};
 
+		const checkStubArray = (expression: TSESTree.Node) => {
+			const unwrapped = unwrapTypeExpression(expression);
+			if (unwrapped.type !== TSESTree.AST_NODE_TYPES.ArrayExpression) return;
+
+			for (const element of unwrapped.elements) {
+				if (
+					element?.type === TSESTree.AST_NODE_TYPES.Literal &&
+					typeof element.value === 'string'
+				) {
+					const elementBan = banByName.get(element.value) ?? banByTemplateName.get(element.value);
+					if (elementBan !== undefined) {
+						report(element, element.value, elementBan);
+					}
+				}
+			}
+		};
+
 		return {
 			ImportDeclaration(node) {
 				for (const specifier of node.specifiers) {
@@ -115,12 +138,23 @@ export const NoRemovedComponentsRule = ESLintUtils.RuleCreator.withoutDocs({
 						}
 						continue;
 					}
-					if (specifier.type === TSESTree.AST_NODE_TYPES.ImportDefaultSpecifier) {
+					if (
+						specifier.type === TSESTree.AST_NODE_TYPES.ImportDefaultSpecifier ||
+						specifier.type === TSESTree.AST_NODE_TYPES.ImportNamespaceSpecifier
+					) {
 						const localBan = banByName.get(specifier.local.name);
 						if (localBan !== undefined) {
 							report(specifier, specifier.local.name, localBan);
 						}
 					}
+				}
+			},
+			ExportAllDeclaration(node) {
+				if (node.exported === null) return;
+				const exportedName = getModuleName(node.exported);
+				const exportedBan = banByName.get(exportedName);
+				if (exportedBan !== undefined) {
+					report(node.exported, exportedName, exportedBan);
 				}
 			},
 			ExportNamedDeclaration(node) {
@@ -144,6 +178,9 @@ export const NoRemovedComponentsRule = ESLintUtils.RuleCreator.withoutDocs({
 				if (ban !== undefined) {
 					report(node.id, node.id.name, ban);
 				}
+				if (node.id.name === 'stubs' && node.init !== null) {
+					checkStubArray(node.init);
+				}
 			},
 			Property(node) {
 				const keyName = getPropertyKeyName(node);
@@ -165,6 +202,10 @@ export const NoRemovedComponentsRule = ESLintUtils.RuleCreator.withoutDocs({
 					if (valueBan !== undefined) {
 						report(node.value, node.value.value, valueBan);
 					}
+				}
+
+				if (keyName === 'stubs') {
+					checkStubArray(node.value);
 				}
 			},
 			Program(program) {

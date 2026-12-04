@@ -50,12 +50,24 @@ ruleTester.run('no-removed-components', NoRemovedComponentsRule, {
 			code: "import N8nSwitch from '../N8nSwitch/Switch.vue';",
 		},
 		{
+			name: 'replacement namespace import',
+			code: "import * as N8nSwitch from './components/N8nSwitch/Switch.vue';",
+		},
+		{
 			name: 'replacement export',
 			code: "export { default as N8nSwitch } from './components/N8nSwitch/Switch.vue';",
 		},
 		{
+			name: 'replacement namespace export and bare export all',
+			code: "export * as N8nSwitch from './components/N8nSwitch/Switch.vue'; export * from './components/N8nSwitch';",
+		},
+		{
 			name: 'replacement test stub and component lookup',
 			code: "const stubs = { N8nSwitch: { name: 'N8nSwitch', template: '<button />' } }; wrapper.findComponent({ name: 'N8nSwitch' });",
+		},
+		{
+			name: 'replacement array stubs',
+			code: "const options = { global: { stubs: ['N8nSwitch', 'N8nButton'] } }; const stubs = ['N8nSwitch'];",
 		},
 		{
 			name: 'unrelated component name',
@@ -84,8 +96,23 @@ ruleTester.run('no-removed-components', NoRemovedComponentsRule, {
 			errors: [error('N8nSwitch2', switch2Ban)],
 		},
 		{
+			name: 'namespace import using removed name',
+			code: "import * as N8nSwitch2 from '../N8nSwitch/Switch.vue';",
+			errors: [error('N8nSwitch2', switch2Ban)],
+		},
+		{
 			name: 're-exporting under removed alias',
 			code: "export { default as N8nSwitch2 } from './components/N8nSwitch/Switch.vue';",
+			errors: [error('N8nSwitch2', switch2Ban)],
+		},
+		{
+			name: 'namespace re-export under removed alias',
+			code: "export * as N8nSwitch2 from './components/N8nSwitch/Switch.vue';",
+			errors: [error('N8nSwitch2', switch2Ban)],
+		},
+		{
+			name: 'string-literal namespace re-export under removed alias',
+			code: "export * as 'N8nSwitch2' from './components/N8nSwitch/Switch.vue';",
 			errors: [error('N8nSwitch2', switch2Ban)],
 		},
 		{
@@ -106,6 +133,21 @@ ruleTester.run('no-removed-components', NoRemovedComponentsRule, {
 		{
 			name: 'string-literal stub key using removed name',
 			code: "const stubs = { 'N8nSwitch2': { template: '<button />' } };",
+			errors: [error('N8nSwitch2', switch2Ban)],
+		},
+		{
+			name: 'array stubs property using removed name',
+			code: "const options = { global: { stubs: ['N8nButton', 'N8nSwitch2'] } };",
+			errors: [error('N8nSwitch2', switch2Ban)],
+		},
+		{
+			name: 'array stubs property with kebab-case removed tag and const assertion',
+			code: "const options = { global: { stubs: ['n8n-switch2'] as const } };",
+			errors: [error('n8n-switch2', switch2Ban)],
+		},
+		{
+			name: 'array stubs variable using removed name',
+			code: "const stubs = ['N8nSwitch2'];",
 			errors: [error('N8nSwitch2', switch2Ban)],
 		},
 		{
