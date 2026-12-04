@@ -20,8 +20,8 @@ import {
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
 	N8nText,
-	useMessage,
 } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';

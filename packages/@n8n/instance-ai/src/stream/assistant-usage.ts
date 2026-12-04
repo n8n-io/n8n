@@ -62,6 +62,7 @@ const CUSTOM_MCP_SERVERS_ACTION_TIERS: Readonly<
 	list: 'broad',
 	get: 'broad',
 	'tool-candidates': 'broad',
+	'skill-candidates': 'broad',
 	create: 'strict',
 	update: 'strict',
 	delete: 'strict',
@@ -69,6 +70,7 @@ const CUSTOM_MCP_SERVERS_ACTION_TIERS: Readonly<
 	'update-tool': 'strict',
 	generate: 'strict',
 	'remove-tool': 'strict',
+	'add-skills': 'strict',
 };
 
 /**

@@ -1,11 +1,14 @@
 ---
 name: n8n:create-instance-ai-eval
 description: >-
-  Authors a new Instance AI workflow or Agent eval case — written locally as
+  Authors a new Instance AI workflow eval case — written locally as
   JSON, calibrated against a real build, then pushed to the LangTracer suite CI
   runs — build cases, behaviour/process cases, credential cases, and seeded
   (mid-conversation) cases — with intent-driven expectations. Use when adding
-  or changing an Instance AI eval, or debugging why one is flaky.
+  or changing an Instance AI eval, or debugging why one is flaky. For
+  standalone Agent evals, use create-agent-builder-eval (grades the build) or
+  create-agent-runtime-eval (runs the Agent). If a request does not say
+  which one, ask before you start.
 ---
 
 # Create an Instance AI eval
@@ -14,6 +17,11 @@ Each eval is **one JSON case**. Author workflow cases in
 `packages/@n8n/instance-ai/evaluations/data/workflows/`. Author standalone Agent
 cases in `packages/@n8n/instance-ai/evaluations/data/agents/` and follow the
 [`create-agent-builder-eval` skill](../create-agent-builder-eval/SKILL.md).
+To test the Agent itself (a seeded Agent runs directly against a simulated
+user, with no assistant turn), follow the
+[`create-agent-runtime-eval` skill](../create-agent-runtime-eval/SKILL.md).
+If an Agent eval request does not say whether it grades building the Agent or
+running it, ask the user before you do anything else.
 The disk loader auto-discovers `*.json` in both directories. A LangTracer suite
 is the durable home. Cases validate against
 [`harness/schema.ts`](../../../packages/@n8n/instance-ai/evaluations/harness/schema.ts)
@@ -53,6 +61,9 @@ Recommend `baseline`:
 
 - `baseline` (recommended): the general corpus. The Instance AI (INS) team
   monitors it, and it runs nightly.
+- [Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135): for runtime cases that run a
+  standalone Agent directly. The Agents team owns it. Runtime cases follow
+  [create-agent-runtime-eval](../create-agent-runtime-eval/SKILL.md).
 - Any other suite, such as `agents` or `node-gauntlet`: call `list_suites` and
   offer the live list. Do not use a hardcoded list, because suites are added
   and retired.
@@ -1039,7 +1050,9 @@ in *checkpoint* mode calibration this is how the driver opens the built thread
 ## Other eval harnesses (not this skill)
 
 Use the [`create-agent-builder-eval` skill](../create-agent-builder-eval/SKILL.md)
-for standalone Agent cases. Three other harnesses have their own data dirs and
+for standalone Agent cases that grade the builder. Use the
+[`create-agent-runtime-eval` skill](../create-agent-runtime-eval/SKILL.md) to
+test the Agent itself: it runs directly, with no assistant turn. Three other harnesses have their own data dirs and
 CLIs: **`eval:subagent`** (workflow-build compatibility corpus,
 binary-check scored), **`eval:discovery`** (asserts first-hop tool/dispatch
 routing, no n8n server), **`eval:pairwise`** (head-to-head build comparison vs

@@ -2119,6 +2119,7 @@ export interface InstanceAiCloudBrowserLoginToSaveResponse {
  * - `assistant_page` — first message typed on the Instance AI empty/home page
  * - `onboarding` — seeded "Welcome to n8n" thread for a new user; the greeting is stored before the first user turn
  * - `preferences_empty_state` — "Suggest preferences" on the empty AI preferences page
+ * - `empty_canvas_composer` — prompt sent from the composer on an empty canvas (experiment 158)
  * - `evals` — Instance AI evaluation harness / offline eval runners
  * - `playwright` — Playwright E2E helpers that create threads via the REST API
  * Experiment cleanup: remove with openWorkflowInAssistant.
@@ -2143,6 +2144,7 @@ export const INSTANCE_AI_THREAD_SOURCES = [
 	'assistant_page',
 	'onboarding',
 	'preferences_empty_state', // Experiment cleanup (127_preferences_empty_state)
+	'empty_canvas_composer', // Experiment cleanup (158_build_manually_by_default)
 	// Experiment cleanup: remove with openWorkflowInAssistant.
 	'workflow_list_auto',
 	'workflow_list_button',
@@ -3185,9 +3187,6 @@ export const CONFIG_EVALUATIONS_FLAG = '088_config_evaluations';
 /** Enabled arm of `CONFIG_EVALUATIONS_FLAG` (matches the editor-ui experiment). */
 export const CONFIG_EVALUATIONS_ENABLED_VARIANT = 'variant';
 
-/** Enables workflow, node, and canvas group mentions in the n8n Assistant */
-export const AI_ASSISTANT_AT_MENTIONS_FLAG = '116_at_mentions_enabled';
-
 /** Enables the conversation-history tool and the past-conversations first-turn hint */
 export const INSTANCE_AI_CONVERSATION_HISTORY_FLAG = '109_instance_ai_conversation_history';
 
@@ -3362,7 +3361,8 @@ export interface InstanceAiEvalThreadMemoryResponse {
  * eval harness's `agentRun` case field.
  */
 export const instanceAiEvalAgentRunOptionsSchema = z.object({
-	/** Keep the Agent's memory config. Omitted or false: memory is stripped. */
+	/** Keep the Agent's memory config. Omitted or false: memory is stripped.
+	 *  The eval harness sets it on every direct Agent run; cases do not. */
 	keepMemory: z.boolean().optional(),
 	/** Deep-merged onto the Agent config (objects merge, arrays and scalars
 	 *  replace), then validated against the Agent JSON config schema. */
@@ -3722,6 +3722,69 @@ export const instanceAiEvalAgentToolBodiesSchema = z.record(
 		.strict(),
 );
 
+/** The most knowledge files one seeded agent can carry. */
+export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT = 10;
+/** The largest seeded knowledge file, in UTF-8 bytes. */
+export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES = 200 * 1024;
+/** The largest total of seeded knowledge files across all agents of a seed, in
+ *  UTF-8 bytes. The case and the restore request carry every file. */
+export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES = 512 * 1024;
+
+/** A base name before the extension: a bare `.md` has no extension to the knowledge base. */
+const SEED_KNOWLEDGE_FILE_EXTENSION = /.\.(md|txt|csv)$/i;
+
+const isControlCharacter = (character: string) => {
+	const code = character.charCodeAt(0);
+	return code < 32 || code === 127;
+};
+
+/** No path separator and no control character, so the name stays one file. */
+const isPlainFileName = (name: string) =>
+	!/[\\/]/.test(name) && ![...name].some(isControlCharacter);
+
+const utf8ByteLength = (value: string) => new TextEncoder().encode(value).length;
+
+/** A synthetic document attached to a seeded agent as an uploaded knowledge
+ *  file. Text only: a seed carries no binary, so a PDF cannot be seeded. */
+export const instanceAiEvalSeedKnowledgeFileSchema = z
+	.object({
+		name: z
+			.string()
+			.max(255)
+			.refine((name) => isPlainFileName(name) && SEED_KNOWLEDGE_FILE_EXTENSION.test(name), {
+				message: 'must be a plain file name ending in .md, .txt or .csv',
+			}),
+		content: z
+			.string()
+			.min(1)
+			.refine(
+				(content) => utf8ByteLength(content) <= INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
+				{
+					message: `is larger than ${INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES / 1024} KB`,
+				},
+			),
+	})
+	.strict();
+
+export type InstanceAiEvalSeedKnowledgeFile = z.infer<typeof instanceAiEvalSeedKnowledgeFileSchema>;
+
+const instanceAiEvalSeedKnowledgeFilesSchema = z
+	.array(instanceAiEvalSeedKnowledgeFileSchema)
+	.max(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT)
+	.superRefine((files, ctx) => {
+		const seen = new Set<string>();
+		for (const [index, file] of files.entries()) {
+			if (seen.has(file.name)) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					path: [index, 'name'],
+					message: `Duplicate knowledge file name "${file.name}"; an agent's files are named uniquely`,
+				});
+			}
+			seen.add(file.name);
+		}
+	});
+
 /** An agent a conversation seed references, recreated at its given id in the
  *  thread's project. `config`/`skills` are the shapes the agent's own config and
  *  skills routes return, so a seed can be authored from a fetched agent verbatim.
@@ -3736,6 +3799,10 @@ export const instanceAiEvalSeedAgentSchema = z
 		/** Custom tool bodies keyed by the ids `config.tools[]` custom refs use, as the
 		 *  agent row stores them: the key is the tool's descriptor name. */
 		tools: instanceAiEvalAgentToolBodiesSchema.optional(),
+		/** Documents attached as the agent's uploaded knowledge files, so its
+		 *  knowledge tools have something to find. Restoring them needs the agent
+		 *  sandbox and the knowledge module. */
+		knowledgeFiles: instanceAiEvalSeedKnowledgeFilesSchema.optional(),
 	})
 	// A reference the seed can't back restores an agent that is missing the
 	// capability the case grades, which reads as a build failure rather than a
@@ -3781,6 +3848,20 @@ export const instanceAiEvalSeedAgentSchema = z
 
 export type InstanceAiEvalSeedAgent = z.infer<typeof instanceAiEvalSeedAgentSchema>;
 
+/** Cross-agent, so the agent schema can't own it: the total size of the seeded
+ *  knowledge files. Empty when the seed is within the limit. */
+export function findSeedKnowledgeFileIssues(
+	agents: Array<Pick<InstanceAiEvalSeedAgent, 'knowledgeFiles'>>,
+): string[] {
+	const total = agents
+		.flatMap((agent) => agent.knowledgeFiles ?? [])
+		.reduce((sum, file) => sum + utf8ByteLength(file.content), 0);
+	if (total <= INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES) return [];
+	return [
+		`Seed knowledge files total ${Math.ceil(total / 1024)} KB, above the ${INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES / 1024} KB limit across agents`,
+	];
+}
+
 export class InstanceAiEvalRestoreThreadRequest extends Z.class({
 	threadId: z.string().uuid(),
 	/** Native agent message log (ISO `createdAt`), stored verbatim. May be empty
@@ -3817,6 +3898,9 @@ export class InstanceAiEvalRestoreThreadRequest extends Z.class({
 			// Unlike `workflows`, this array carries no uniqueness invariant of its own —
 			// and the harness remaps ids through a Set, so duplicates collapse to ONE
 			// fresh id and the second `create` aborts the whole restore on the pinned id.
+			for (const message of findSeedKnowledgeFileIssues(agents)) {
+				ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+			}
 			const seenIds = new Set<string>();
 			for (const [index, agent] of agents.entries()) {
 				if (seenIds.has(agent.id)) {
@@ -3966,3 +4050,27 @@ export type InstanceAiAgentFeedbackCategory =
 export const INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES = ['blocked', 'workaround', 'minor'] as const;
 export type InstanceAiAgentFeedbackSeverity =
 	(typeof INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)[number];
+
+/**
+ * Input of the `send_feedback` tool. The n8n Assistant and n8n Agents share it,
+ * so the model sees the same guidance on both.
+ */
+export const agentFeedbackToolInputSchema = z.object({
+	category: z
+		.enum(INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES)
+		.describe(
+			'unsure = no source tells you how to do this. bug = a tool or n8n behaved wrong. missing_capability = n8n or a tool cannot do what the user needs. confusing_tool = a tool description or result misled you.',
+		),
+	severity: z
+		.enum(INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)
+		.describe(
+			'blocked = you cannot complete the task. workaround = you continued another way. minor = small friction.',
+		),
+	summary: z
+		.string()
+		.min(1)
+		.describe(
+			'One to three sentences: the goal, what you tried, and where you got stuck. Do not include credentials, personal data, or data copied from the user.',
+		),
+	toolName: z.string().optional().describe('The tool that the report is about, if any'),
+});

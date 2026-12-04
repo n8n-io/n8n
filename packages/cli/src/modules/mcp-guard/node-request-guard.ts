@@ -60,6 +60,23 @@ function toBody(options: IHttpRequestOptions, headers: Record<string, string>): 
 	return Buffer.from(JSON.stringify(body));
 }
 
+const isBinary = (value: unknown): boolean => Buffer.isBuffer(value) || isStream(value);
+
+// The legacy `formData` option reaches the guard as a plain object. A file is a Buffer, a stream or
+// `{ value, options }`. The guard cannot send such a file to the gym, so it refuses the call.
+function holdsFile(body: unknown): boolean {
+	if (typeof body !== 'object' || body === null || Array.isArray(body) || isBinary(body)) {
+		return false;
+	}
+	return Object.values(body).some(
+		(field) =>
+			isBinary(field) ||
+			(typeof field === 'object' &&
+				field !== null &&
+				isBinary((field as { value?: unknown }).value)),
+	);
+}
+
 // The guard knows a request when a vendor serves its host and path, or when it is a token exchange.
 const hasVendor = (req: CapturedRequest): boolean =>
 	isTokenExchange(req) ||
@@ -161,6 +178,16 @@ export function createNodeRequestGuard(scope: NodeRequestGuardScope): EvalLlmMoc
 				: { url: req.url.href, body: options.body };
 			const resolved = { ...options, url, body, baseURL: undefined, qs: undefined };
 			return await Container.get(HttpSimulator).respond(resolved, node, scope);
+		}
+		// A file in the body would become a list of numbers in JSON, and reach the hydration prompt.
+		if (holdsFile(options.body)) {
+			return await toMockResponse(
+				new Response('mcp-guard: a preview chat cannot send a file. Send the call without it.', {
+					status: 400,
+				}),
+				options.encoding,
+				options.returnFullResponse,
+			);
 		}
 		// Load the guard only when a node tool makes a call. Most chats never do.
 		const { HttpGuardService } = await import('./http-guard.service.js');

@@ -31,6 +31,8 @@ export interface LeaseSessionManagerDeps {
 
 export interface LeaseSessionListener {
 	onSessionStarted(sessionId: string): void;
+	onSessionRenewed(sessionId: string): void;
+	onSessionLost(sessionId: string): void;
 }
 
 interface InsertInFlight {
@@ -147,6 +149,7 @@ export class LeaseSessionManager {
 		this.watchdogTimer = undefined;
 		this.inFlightInsert?.giveUp();
 
+		// No `onSessionLost` here: the claimer stops first and aborts its leases with `shutdown`.
 		const id = this.currentId;
 		this.currentId = undefined;
 		if (id !== undefined) this.deleteRow(id);
@@ -187,6 +190,22 @@ export class LeaseSessionManager {
 	private notifySessionStarted(id: string): void {
 		try {
 			this.listener?.onSessionStarted(id);
+		} catch (error) {
+			this.warn('Lease session listener failed', { sessionId: id, error });
+		}
+	}
+
+	private notifySessionRenewed(id: string): void {
+		try {
+			this.listener?.onSessionRenewed(id);
+		} catch (error) {
+			this.warn('Lease session listener failed', { sessionId: id, error });
+		}
+	}
+
+	private notifySessionLost(id: string): void {
+		try {
+			this.listener?.onSessionLost(id);
 		} catch (error) {
 			this.warn('Lease session listener failed', { sessionId: id, error });
 		}
@@ -246,6 +265,7 @@ export class LeaseSessionManager {
 		if (renewed) {
 			if (this.currentId === id) {
 				this.moveDeadlines(sent);
+				this.notifySessionRenewed(id);
 			} else {
 				this.deleteRow(id);
 			}
@@ -289,6 +309,7 @@ export class LeaseSessionManager {
 		this.currentId = undefined;
 		this.warn('Lost lease session', { sessionId: id, reason });
 		this.deleteRow(id);
+		this.notifySessionLost(id);
 	}
 
 	private deleteRow(id: string): void {
