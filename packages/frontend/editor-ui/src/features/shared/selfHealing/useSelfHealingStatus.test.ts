@@ -1,15 +1,9 @@
-import {
-	SELF_HEALING_FLAG,
-	type ExecutionSelfHealingStatus,
-	type WorkflowSelfHealingStatus,
-} from '@n8n/api-types';
-import { useSettingsStore } from '@n8n/stores/settings.store';
+import type { ExecutionSelfHealingStatus, WorkflowSelfHealingStatus } from '@n8n/api-types';
 import { createPinia, setActivePinia } from 'pinia';
 
-import { usePostHog } from '@/app/stores/posthog.store';
-
 import * as selfHealingApi from './selfHealing.api';
-import { useSelfHealingStatus } from './useSelfHealingStatus';
+import { setSelfHealingAvailability } from './selfHealing.test.utils';
+import { clearSelfHealingStatusCache, useSelfHealingStatus } from './useSelfHealingStatus';
 
 vi.mock('./selfHealing.api', () => ({
 	getWorkflowSelfHealingStatuses: vi.fn(),
@@ -18,28 +12,6 @@ vi.mock('./selfHealing.api', () => ({
 
 const getWorkflowStatusesMock = vi.mocked(selfHealingApi.getWorkflowSelfHealingStatuses);
 const getExecutionStatusesMock = vi.mocked(selfHealingApi.getExecutionSelfHealingStatuses);
-
-function enableSelfHealing(
-	options: {
-		setting?: boolean;
-		cloudManaged?: boolean;
-		flag?: boolean;
-		plan?: string;
-	} = {},
-) {
-	const { setting = true, cloudManaged = false, flag = true, plan = 'Community' } = options;
-	const settingsStore = useSettingsStore();
-	settingsStore.moduleSettings = {
-		'instance-ai': {
-			workflowSuggestionsEnabled: setting,
-			enabled: true,
-			setupCompleted: true,
-			cloudManaged,
-		},
-	} as typeof settingsStore.moduleSettings;
-	settingsStore.settings.license = { planName: plan } as typeof settingsStore.settings.license;
-	usePostHog().overrides[SELF_HEALING_FLAG] = { value: flag };
-}
 
 const coveredWorkflows = (ids: string[]): Record<string, WorkflowSelfHealingStatus> =>
 	Object.fromEntries(
@@ -64,8 +36,8 @@ describe('useSelfHealingStatus', () => {
 	beforeEach(() => {
 		setActivePinia(createPinia());
 		vi.clearAllMocks();
-		useSelfHealingStatus().clearCache();
-		enableSelfHealing();
+		clearSelfHealingStatusCache();
+		setSelfHealingAvailability();
 	});
 
 	describe('feature gating', () => {
@@ -83,7 +55,7 @@ describe('useSelfHealingStatus', () => {
 				options: { setting: true, cloudManaged: true, flag: false, plan: 'Community' },
 			},
 		])('makes zero network calls when $label', async ({ options }) => {
-			enableSelfHealing(options);
+			setSelfHealingAvailability(options);
 			const status = useSelfHealingStatus();
 
 			await status.fetchWorkflowStatuses(['wf-1']);
@@ -244,5 +216,17 @@ describe('useSelfHealingStatus', () => {
 
 			expect(status.getExecutionStatus('exec-1')?.resultId).toBe('res-exec-1');
 		});
+	});
+	it('clears cached statuses so a later user cannot read them', async () => {
+		getWorkflowStatusesMock.mockResolvedValue(coveredWorkflows(['wf-1']));
+		getExecutionStatusesMock.mockResolvedValue({ 'exec-1': executionFix('exec-1') });
+		const status = useSelfHealingStatus();
+		await status.fetchWorkflowStatuses(['wf-1']);
+		await status.fetchExecutionStatuses(['exec-1']);
+
+		clearSelfHealingStatusCache();
+
+		expect(status.getWorkflowStatus('wf-1')).toBeUndefined();
+		expect(status.hasExecutionFix('exec-1')).toBe(false);
 	});
 });

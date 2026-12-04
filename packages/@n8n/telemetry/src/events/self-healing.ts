@@ -11,7 +11,7 @@ const reviewState = z.enum(['open', 'closed', 'applied', 'dismissed', 'outdated'
 
 const originalAction = z.enum(['publish', 'continue', 'open_editor', 'dismiss']);
 
-export const SELF_HEALING_ENTRY_SOURCES = [
+const SELF_HEALING_ENTRY_SOURCES = [
 	'workflow_card_menu',
 	'workflow_card_badge',
 	'workflow_settings',
@@ -25,7 +25,7 @@ export const SELF_HEALING_ENTRY_SOURCES = [
 
 export type SelfHealingEntrySource = (typeof SELF_HEALING_ENTRY_SOURCES)[number];
 
-export const SELF_HEALING_ENTRY_ACTIONS = [
+const SELF_HEALING_ENTRY_ACTIONS = [
 	'create_configuration',
 	'edit_configuration',
 	'view_fix',
@@ -185,14 +185,19 @@ export const SELF_HEALING_TELEMETRY = defineTelemetryEvents({
 	USER_CLICKED_SELF_HEALING_ENTRY_POINT: {
 		name: 'User clicked self healing entry point',
 		description:
-			'A user selected a self-healing configuration or fix link from a discoverability surface outside the Inbox and project settings.',
+			'A user selected a self-healing configuration or fix link from a discoverability surface outside the Inbox and project settings. Fires on the click, before navigation.',
 		properties: z.object({
 			source: entrySource.describe('Discoverability surface where the user clicked the link'),
 			action: entryAction.describe(
 				'Target destination: new configuration, existing configuration, or Inbox fix view',
 			),
 			project_id: z.string().optional(),
-			workflow_id: z.string().optional(),
+			workflow_id: z
+				.string()
+				.optional()
+				.describe(
+					'Workflow of the entry point. For create_configuration without one, the first prefilled workflow',
+				),
 			execution_id: z.string().optional(),
 			configuration_id: z.number().optional(),
 			result_id: z.string().optional(),

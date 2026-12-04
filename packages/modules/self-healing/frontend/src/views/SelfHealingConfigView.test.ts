@@ -1018,7 +1018,7 @@ describe('URL query prefill', () => {
 		const save = vi.spyOn(store, 'save').mockResolvedValue(configuration);
 		await router.push({
 			path: '/projects/project/settings/self-healing/new',
-			query: { scope: 'selected', workflowIds: 'wf-1,wf-2', includeSubWorkflows: 'false' },
+			query: { scope: 'selected', workflowIds: ['wf-1', 'wf-2'], includeSubWorkflows: 'false' },
 		});
 		const view = render(RouterView, { global: { plugins: [router] } });
 
@@ -1067,7 +1067,7 @@ describe('URL query prefill', () => {
 		];
 		await router.push({
 			path: '/projects/project/settings/self-healing/new',
-			query: { workflowIds: 'missing-id,wf-reserved,wf-1' },
+			query: { workflowIds: ['missing-id', 'wf-reserved', 'wf-1'] },
 		});
 		const view = render(RouterView, { global: { plugins: [router] } });
 
@@ -1077,16 +1077,50 @@ describe('URL query prefill', () => {
 		expect(view.getByRole('button', { name: 'Create configuration' })).toBeEnabled();
 	});
 
-	it('falls back to default scope when all workflow IDs are invalid and scope is not set', async () => {
+	it('uses selected scope when a link has workflow IDs but none of them is valid', async () => {
 		await router.push({
 			path: '/projects/project/settings/self-healing/new',
 			query: { workflowIds: 'missing-id', includeSubWorkflows: 'invalid' },
 		});
 		const view = render(RouterView, { global: { plugins: [router] } });
 
-		await view.findByRole('button', { name: 'Create configuration' });
-		expect(view.getByRole('radio', { name: 'All' })).toBeChecked();
+		expect(await view.findByRole('button', { name: 'Create configuration' })).toBeDisabled();
+		expect(view.getByRole('radio', { name: 'Select manually' })).toBeChecked();
 		expect(view.getByRole('switch', { name: 'Include sub-workflows' })).toBeChecked();
+	});
+
+	it('matches each workflowIds value as one whole workflow ID', async () => {
+		const store = useSelfHealingStore();
+		store.options.project.workflows.push({ id: 'wf-1,wf-2', name: 'Comma Workflow' });
+		await router.push({
+			path: '/projects/project/settings/self-healing/new',
+			query: { workflowIds: 'wf-1,wf-2' },
+		});
+		const view = render(RouterView, { global: { plugins: [router] } });
+
+		const rows = await view.findAllByTestId('self-healing-selected-workflow');
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toHaveTextContent('Comma Workflow');
+	});
+
+	it('applies a new prefill when only the query changes', async () => {
+		await router.push({
+			path: '/projects/project/settings/self-healing/new',
+			query: { workflowIds: 'wf-1' },
+		});
+		const view = render(RouterView, { global: { plugins: [router] } });
+		expect(await view.findByTestId('self-healing-selected-workflow')).toHaveTextContent(
+			'Workflow One',
+		);
+
+		await router.push({
+			path: '/projects/project/settings/self-healing/new',
+			query: { workflowIds: 'wf-2' },
+		});
+
+		await waitFor(() =>
+			expect(view.getByTestId('self-healing-selected-workflow')).toHaveTextContent('Workflow Two'),
+		);
 	});
 
 	it('ignores scope=all when an all-workflows configuration already exists', async () => {
