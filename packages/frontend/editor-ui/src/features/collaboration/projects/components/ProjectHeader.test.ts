@@ -278,7 +278,8 @@ describe('ProjectHeader', () => {
 
 			expect(getByTestId('project-page-path')).toBeInTheDocument();
 			expect(getByTestId('project-name')).toHaveTextContent('My Project');
-			expect(getByTestId('project-name')).toHaveAttribute('href', '/projects/p1');
+			// The path only tells where the page is, so it links nowhere.
+			expect(getByTestId('project-page-path').querySelector('a')).toBeNull();
 			expect(getByTestId('project-page-name')).toHaveTextContent('Credentials');
 		});
 

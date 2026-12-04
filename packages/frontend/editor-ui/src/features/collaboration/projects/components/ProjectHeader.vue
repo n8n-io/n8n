@@ -185,19 +185,16 @@ const pageType = computed(() => {
 const showTabs = computed(() => pageType.value === 'shared');
 
 // While the navigation panel is collapsed, the title shows the path to the page, such as
-// "Monetization > Credentials", so the user still sees which page is open.
+// "Monetization > Credentials", so the user still sees which page is open. The path only
+// tells where the page is: the rail and the floating panel do the navigation.
 const navigation = useAppNavigation();
 const currentPage = computed(() => navigation.currentLocation.value?.page);
-const pathRoot = computed(() => navigation.currentLocation.value?.rootTo);
 const showPagePath = computed(
 	() =>
-		(uiStore.sidebarMenuCollapsed ?? false) &&
-		!showTabs.value &&
-		currentPage.value !== undefined &&
-		pathRoot.value !== undefined,
+		(uiStore.sidebarMenuCollapsed ?? false) && !showTabs.value && currentPage.value !== undefined,
 );
 const isPagePathShown = computed(
-	() => showPagePath.value && !!projectName.value && !!pathRoot.value && !!currentPage.value,
+	() => showPagePath.value && !!projectName.value && !!currentPage.value,
 );
 // While the panel is open, its header names the project, so the title names the page.
 const pageTitle = computed(() =>
@@ -600,19 +597,14 @@ const onSelect = (action: string, source: CreateSource) => {
 				<div ref="projectInfoRef" :class="$style.projectInfo">
 					<div :class="$style.titleRow">
 						<nav
-							v-if="showPagePath && projectName && pathRoot && currentPage"
+							v-if="showPagePath && projectName && currentPage"
 							:class="$style.pagePath"
 							:aria-label="i18n.baseText('projects.header.pagePath')"
 							data-test-id="project-page-path"
 						>
-							<RouterLink
-								:to="pathRoot"
-								:class="$style.pagePathRoot"
-								:title="projectName"
-								data-test-id="project-name"
-							>
+							<span :class="$style.pagePathRoot" :title="projectName" data-test-id="project-name">
 								{{ projectName }}
-							</RouterLink>
+							</span>
 							<N8nIcon icon="chevron-right-12" :size="12" :class="$style.pagePathSeparator" />
 							<N8nHeading
 								:class="$style.projectName"
@@ -857,7 +849,7 @@ const onSelect = (action: string, source: CreateSource) => {
 	min-width: 0;
 }
 
-// The project is the way back; the page name carries the weight.
+// The page name carries the weight.
 .pagePathRoot {
 	min-width: 0;
 	overflow: hidden;
@@ -867,15 +859,8 @@ const onSelect = (action: string, source: CreateSource) => {
 	font-size: var(--font-size--xl);
 	font-weight: var(--font-weight--medium);
 	line-height: var(--line-height--sm);
-	text-decoration: underline;
-	text-decoration-color: var(--border-color--strong);
-	text-underline-offset: 0.2em;
 	// The project name gives way first, so the page name stays readable.
 	flex-shrink: 1;
-
-	&:hover {
-		color: var(--text-color);
-	}
 }
 
 .pagePathSeparator {
