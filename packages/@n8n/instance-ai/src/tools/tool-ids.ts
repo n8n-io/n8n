@@ -75,6 +75,7 @@ export const DOMAIN_TOOL_IDS = {
 	ACTIVITY: 'activity',
 	SAVE_USER_PREFERENCE: 'save_user_preference',
 	SEND_FEEDBACK: 'send_feedback',
+	RENDER_CARD: 'render_card',
 	SKILLS: 'skills',
 } as const;
 
@@ -165,6 +166,7 @@ export const ALWAYS_LOADED_TOOL_NAMES = new Set<string>([
 	// The agent reaches for this at the moment it is stuck. Behind `find_tools`, it
 	// would have to know the tool exists first, so it would not report the problem.
 	DOMAIN_TOOL_IDS.SEND_FEEDBACK,
+	DOMAIN_TOOL_IDS.RENDER_CARD,
 	'web-search',
 	'fetch-url',
 	DOMAIN_TOOL_IDS.SKILLS,

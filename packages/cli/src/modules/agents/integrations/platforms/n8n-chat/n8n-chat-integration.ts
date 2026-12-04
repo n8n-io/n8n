@@ -65,6 +65,8 @@ export class N8nChatIntegration extends AgentChatIntegration {
 		'divider',
 		'image',
 		'fields',
+		'table',
+		'callout',
 	];
 
 	readonly contextToolDefinitions = resolveIntegrationContextQueryDefinitions([

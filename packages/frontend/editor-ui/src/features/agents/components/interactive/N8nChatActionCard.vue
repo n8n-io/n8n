@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { N8nButton, N8nRadioGroup, N8nRadioGroupItem, N8nText } from '@n8n/design-system';
+import type { RichCardBadgeTone, RichCardTableCell } from '@n8n/api-types';
+import {
+	N8nBadge,
+	N8nButton,
+	N8nCallout,
+	N8nRadioGroup,
+	N8nRadioGroupItem,
+	N8nText,
+	type BadgeVariant,
+} from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 import type {
@@ -92,6 +101,27 @@ function isOptionSelected(component: SelectComponent, value: string): boolean {
 function selectedOptionValue(component: SelectComponent): string | undefined {
 	const match = component.options.find((option) => isOptionSelected(component, option.value));
 	return match?.value;
+}
+
+function isBadgeCell(cell: RichCardTableCell): cell is Exclude<RichCardTableCell, string> {
+	return typeof cell === 'object' && cell !== null && 'badge' in cell;
+}
+
+function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
+	switch (tone) {
+		case 'primary':
+			return 'primary';
+		case 'info':
+			return 'info';
+		case 'warning':
+			return 'warning';
+		case 'danger':
+			return 'danger';
+		case 'success':
+			return 'success';
+		default:
+			return 'subtle';
+	}
 }
 </script>
 
@@ -209,6 +239,59 @@ function selectedOptionValue(component: SelectComponent): string | undefined {
 					:alt="block.component.alt ?? block.component.altText ?? ''"
 					:class="$style.image"
 				/>
+
+				<div
+					v-else-if="block.component.type === 'table'"
+					:class="$style.tableWrapper"
+					data-testid="n8n-chat-card-table"
+				>
+					<table :class="$style.table">
+						<thead>
+							<tr>
+								<th
+									v-for="(column, colIdx) in block.component.columns"
+									:key="colIdx"
+									:class="$style.tableHeaderCell"
+								>
+									{{ column }}
+								</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr
+								v-for="(row, rowIdx) in block.component.rows"
+								:key="rowIdx"
+								:class="$style.tableRow"
+							>
+								<td
+									v-for="(cell, cellIdx) in row"
+									:key="cellIdx"
+									:class="[$style.tableCell, cellIdx === 0 && $style.tableKeyCell]"
+								>
+									<N8nBadge
+										v-if="isBadgeCell(cell)"
+										:variant="badgeVariant(cell.tone)"
+										size="xsmall"
+									>
+										{{ cell.badge }}
+									</N8nBadge>
+									<span v-else>{{ cell }}</span>
+								</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+
+				<N8nCallout
+					v-else-if="block.component.type === 'callout'"
+					:theme="block.component.theme ?? 'info'"
+					slim
+					:class="$style.callout"
+					data-testid="n8n-chat-card-callout"
+				>
+					<strong v-if="block.component.title">{{ block.component.title }}. </strong>
+					{{ block.component.text }}
+				</N8nCallout>
 			</template>
 		</template>
 	</div>
@@ -283,5 +366,49 @@ function selectedOptionValue(component: SelectComponent): string | undefined {
 	max-width: 100%;
 	height: auto;
 	border-radius: var(--radius--sm);
+}
+
+.tableWrapper {
+	width: 100%;
+	overflow-x: auto;
+}
+
+.table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: var(--font-size--2xs);
+	line-height: var(--line-height--md);
+}
+
+.tableHeaderCell {
+	padding: var(--spacing--3xs) var(--spacing--2xs) var(--spacing--3xs) 0;
+	text-align: left;
+	font-weight: var(--font-weight--bold);
+	color: var(--color--text--tint-1);
+	border-bottom: var(--border-width, 1px) var(--border-style, solid) var(--border-color);
+	white-space: nowrap;
+}
+
+.tableRow {
+	border-bottom: var(--border-width, 1px) var(--border-style, solid) var(--border-color--light);
+
+	&:last-child {
+		border-bottom: none;
+	}
+}
+
+.tableCell {
+	padding: var(--spacing--2xs) var(--spacing--2xs) var(--spacing--2xs) 0;
+	vertical-align: top;
+	color: var(--color--text--shade-1);
+}
+
+.tableKeyCell {
+	font-weight: var(--font-weight--bold);
+	white-space: nowrap;
+}
+
+.callout {
+	margin-top: var(--spacing--4xs);
 }
 </style>

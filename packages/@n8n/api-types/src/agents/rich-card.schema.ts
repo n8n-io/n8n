@@ -20,6 +20,8 @@ export const RICH_CARD_COMPONENT_TYPES = [
 	'button',
 	'select',
 	'radio_select',
+	'table',
+	'callout',
 ] as const;
 export type RichCardComponentType = (typeof RICH_CARD_COMPONENT_TYPES)[number];
 
@@ -30,7 +32,29 @@ export type RichCardComponentType = (typeof RICH_CARD_COMPONENT_TYPES)[number];
 export const RICH_CARD_BUTTON_STYLES = ['primary', 'danger', 'default'] as const;
 export type RichCardButtonStyle = (typeof RICH_CARD_BUTTON_STYLES)[number];
 
+export const RICH_CARD_BADGE_TONES = [
+	'primary',
+	'neutral',
+	'info',
+	'warning',
+	'danger',
+	'success',
+] as const;
+export type RichCardBadgeTone = (typeof RICH_CARD_BADGE_TONES)[number];
+
+export const RICH_CARD_CALLOUT_THEMES = ['info', 'warning', 'danger', 'success'] as const;
+export type RichCardCalloutTheme = (typeof RICH_CARD_CALLOUT_THEMES)[number];
+
 const richCardButtonStyleSchema = z.enum(RICH_CARD_BUTTON_STYLES);
+
+const richCardBadgeCellSchema = z
+	.object({
+		badge: z.string(),
+		tone: z.enum(RICH_CARD_BADGE_TONES).optional(),
+	})
+	.strict();
+
+const richCardTableCellSchema = z.union([z.string(), richCardBadgeCellSchema]);
 
 const richCardFieldPairSchema = z
 	.object({
@@ -114,6 +138,21 @@ export const richCardComponentSchema = z.union([
 			options: z.array(richCardSelectOptionSchema).min(1),
 		})
 		.strict(),
+	z
+		.object({
+			type: z.literal('table'),
+			columns: z.array(z.string().min(1)).min(1),
+			rows: z.array(z.array(richCardTableCellSchema).min(1)).min(1),
+		})
+		.strict(),
+	z
+		.object({
+			type: z.literal('callout'),
+			theme: z.enum(RICH_CARD_CALLOUT_THEMES).optional(),
+			title: z.string().optional(),
+			text: z.string(),
+		})
+		.strict(),
 ]);
 
 export const richCardSchema = z
@@ -147,6 +186,7 @@ export const richMessageSchema = z
 export type RichCardComponent = z.infer<typeof richCardComponentSchema>;
 export type RichCardButton = z.infer<typeof richCardButtonSchema>;
 export type RichCardSelectOption = z.infer<typeof richCardSelectOptionSchema>;
+export type RichCardTableCell = z.infer<typeof richCardTableCellSchema>;
 export type RichCard = z.infer<typeof richCardSchema>;
 export type RichMessage = z.infer<typeof richMessageSchema>;
 
