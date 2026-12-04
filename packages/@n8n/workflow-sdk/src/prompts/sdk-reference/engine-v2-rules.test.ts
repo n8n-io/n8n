@@ -48,7 +48,6 @@ describe('getEngineV2BuildRules', () => {
 		for (const rule of Object.values(ENGINE_V2_NODE_SETTING_RULES)) {
 			expect(rules).toContain(`${rule.setting}: ${rule.text}`);
 		}
-		expect(rules).toContain('add a Limit node (1 item) before this node');
 		expect(rules).toContain("`onError: 'continueRegularOutput'` is v2-safe");
 	});
 });

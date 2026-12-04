@@ -94,6 +94,19 @@ function toStepResult(
 }
 
 /**
+ * With Execute Once on, the node gets only the first item of each input, as in
+ * v1 (`WorkflowExecute.handleExecuteOnce`). Item links stay valid, because they
+ * are indexed by item and the first item keeps its index.
+ */
+function applyExecuteOnce(
+	itemsByConnection: INodeExecutionData[][],
+	{ executeOnce }: V1NodeStepConfig,
+): INodeExecutionData[][] {
+	if (!executeOnce) return itemsByConnection;
+	return itemsByConnection.map((items) => items.slice(0, 1));
+}
+
+/**
  * Runs `v1-node` steps by adapting them to the v1 node runtime.
  *
  * A step is executable when its type is `v1-node`, its config is a valid
@@ -147,7 +160,7 @@ export class V1StepExecutor implements IStepExecutor {
 			),
 			additionalData,
 			stepContext: request.context,
-			itemsByConnection: fromStepInputs(request.inputs),
+			itemsByConnection: applyExecuteOnce(fromStepInputs(request.inputs), stepConfig),
 			itemLinks: links,
 			resumeToken: this.deps.resumeToken?.({ executionId: request.context.executionId }),
 			subWorkflowCalls: new SubWorkflowCalls(node, request.context, this.deps.resolveSubWorkflow),

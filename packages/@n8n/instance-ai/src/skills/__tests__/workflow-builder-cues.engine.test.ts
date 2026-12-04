@@ -26,13 +26,8 @@ describe('getWorkflowBuilderCues', () => {
 		(newWorkflowEngine) => {
 			const cues = getWorkflowBuilderCues({ engineV2Available: true, newWorkflowEngine });
 
-			// The duplicate-notifications hint belongs to the v1 advice, so it comes before v2.
-			expect(cueText(cues, 'execute-once')).toMatch(
-				/^On engine v1: set `executeOnce: true`.*Duplicate notifications mean it is missing\. On engine v2: /,
-			);
-			expect(cueText(cues, 'execute-once')).toContain(
-				`On engine v2: ${ENGINE_V2_NODE_SETTING_RULES.EXECUTE_ONCE.text}`,
-			);
+			// Engine v2 supports Execute Once, so this cue keeps its v1 text.
+			expect(cueText(cues, 'execute-once')).toBe(cueText(WORKFLOW_BUILDER_CUES, 'execute-once'));
 			expect(cueText(cues, 'zero-items-end-branch')).toContain(
 				`On engine v2: ${ENGINE_V2_NODE_SETTING_RULES.ALWAYS_OUTPUT_DATA.text}`,
 			);
@@ -60,11 +55,11 @@ describe('getWorkflowBuilderCues', () => {
 		expect(cueText(cues, 'zero-items-end-branch')).toMatch(
 			new RegExp(`^${escapeRegExp(v1('zero-items-end-branch'))} On engine v2: `),
 		);
-		for (const id of ['execute-once', 'always-output-data-empty-json']) {
-			expect(cueText(cues, id)).toMatch(
-				new RegExp(`^On engine v1: ${escapeRegExp(lowerFirst(v1(id)))} On engine v2: `),
-			);
-		}
+		expect(cueText(cues, 'always-output-data-empty-json')).toMatch(
+			new RegExp(
+				`^On engine v1: ${escapeRegExp(lowerFirst(v1('always-output-data-empty-json')))} On engine v2: `,
+			),
+		);
 	});
 
 	it('keeps the ids, phases and other cues', () => {
@@ -87,21 +82,17 @@ describe('getWorkflowBuilderCues', () => {
 				await importOriginal<typeof import('@n8n/workflow-sdk/prompts/sdk-reference')>();
 			return {
 				...actual,
-				// Engine v2 supports everything but Execute Once.
+				// Engine v2 supports everything but the error output.
 				getBlockedEngineV2NodeSettingRules: () => ({
-					EXECUTE_ONCE: actual.ENGINE_V2_NODE_SETTING_RULES.EXECUTE_ONCE,
+					CONTINUE_ERROR_OUTPUT: actual.ENGINE_V2_NODE_SETTING_RULES.CONTINUE_ERROR_OUTPUT,
 				}),
 			};
 		});
 		const fresh = await import('../context-cues/workflow-builder.cues.js');
 		const cues = fresh.getWorkflowBuilderCues({ engineV2Available: true, newWorkflowEngine: 'v2' });
 
-		expect(cueText(cues, 'execute-once')).toContain('On engine v2:');
-		for (const id of [
-			'zero-items-end-branch',
-			'always-output-data-empty-json',
-			'on-error-one-handler',
-		]) {
+		expect(cueText(cues, 'on-error-one-handler')).toContain('On engine v2:');
+		for (const id of ['zero-items-end-branch', 'always-output-data-empty-json', 'execute-once']) {
 			expect(cueText(cues, id)).toBe(cueText(fresh.WORKFLOW_BUILDER_CUES, id));
 		}
 		expect(cueText(cues, 'engine-v2-retry-on-fail')).toBeUndefined();

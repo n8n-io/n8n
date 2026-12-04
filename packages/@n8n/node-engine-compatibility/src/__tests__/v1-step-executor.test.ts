@@ -244,6 +244,30 @@ describe('V1StepExecutor', () => {
 		expect(result.outputs).toEqual([[expect.objectContaining({ json: { list: 0 } })]]);
 	});
 
+	it('runs a node with Execute Once on the first input item only', async () => {
+		const graph = converter.convert(
+			v1Workflow(
+				[
+					{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+					{
+						id: 'n',
+						name: 'Subject',
+						type: 'test.echoParam',
+						parameters: { message: '={{ $json.a }}' },
+						executeOnce: true,
+					},
+				],
+				manualTriggerTo('Subject'),
+			),
+		);
+
+		const result = await testStepExecutor(graph).execute(
+			stepRequest(graph, 'n', items({ a: 1 }, { a: 2 }, { a: 3 })),
+		);
+
+		expect(result.outputs).toEqual([[{ json: { message: 1 } }]]);
+	});
+
 	it('rejects non-v1-node steps', async () => {
 		const graph = graphWith('n8n-nodes-base.noOp');
 		const triggerStep = stepRequest(graph, 't', []);

@@ -52,7 +52,7 @@ const V1_FALLBACK = "set `engineType: 'v1'` in the workflow settings.";
 describe('engine v2 support validation', () => {
 	describe('isEngineV2NodeSettingCode', () => {
 		it('accepts the node setting codes', () => {
-			expect(isEngineV2NodeSettingCode('EXECUTE_ONCE')).toBe(true);
+			expect(isEngineV2NodeSettingCode('RETRY_ON_FAIL')).toBe(true);
 			expect(isEngineV2NodeSettingCode('ALWAYS_OUTPUT_DATA')).toBe(true);
 		});
 
@@ -113,13 +113,13 @@ describe('engine v2 support validation', () => {
 		it('passes the engine option through validateWorkflowBuilder', () => {
 			const builder = {
 				validate: () => ({ valid: true, errors: [], warnings: [] }),
-				toJSON: () => workflowJson(node({ executeOnce: true })),
+				toJSON: () => workflowJson(node({ retryOnFail: true })),
 			};
 
 			expect(validateWorkflowBuilder(builder).ok).toBe(true);
 			const onV2 = validateWorkflowBuilder(builder, { engine: 'v2' });
 			expect(onV2.ok).toBe(false);
-			expect(onV2.blocking.map((issue) => issue.code)).toContain('ENGINE_V2_EXECUTE_ONCE');
+			expect(onV2.blocking.map((issue) => issue.code)).toContain('ENGINE_V2_RETRY_ON_FAIL');
 		});
 	});
 
@@ -138,14 +138,6 @@ describe('engine v2 support validation', () => {
 				"`Fetch Orders`: engine v2 does not support the error output (`onError: 'continueErrorOutput'`) yet. " +
 					"Set `onError: 'continueRegularOutput'` and connect an IF node that checks for the `error` field in the output. " +
 					`If the workflow must have a separate error output, ${V1_FALLBACK}`,
-			],
-			[
-				'EXECUTE_ONCE',
-				{ executeOnce: true },
-				'`Fetch Orders`: engine v2 does not support Execute Once yet. Remove `executeOnce`. ' +
-					'To use only the first item, add a Limit node (1 item) before this node. ' +
-					'To use all items in one run, add an Aggregate node before this node. The Aggregate node combines the items into one item, so update the expressions of this node. ' +
-					`If the workflow must use Execute Once, ${V1_FALLBACK}`,
 			],
 			[
 				'ALWAYS_OUTPUT_DATA',
@@ -171,7 +163,6 @@ describe('engine v2 support validation', () => {
 			expect(engineErrors(result.errors).map((error) => error.code)).toEqual([
 				'ENGINE_V2_RETRY_ON_FAIL',
 				'ENGINE_V2_ALWAYS_OUTPUT_DATA',
-				'ENGINE_V2_EXECUTE_ONCE',
 			]);
 		});
 

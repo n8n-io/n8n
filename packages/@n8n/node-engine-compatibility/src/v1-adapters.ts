@@ -279,6 +279,7 @@ export function toV1Node(graphNode: GraphNode, config: V1NodeStepConfig): INode 
 		parameters: config.parameters,
 		continueOnFail: config.continueOnFail,
 	};
+	if (config.executeOnce) node.executeOnce = true;
 	if (config.credentials !== undefined) node.credentials = config.credentials;
 	return node;
 }

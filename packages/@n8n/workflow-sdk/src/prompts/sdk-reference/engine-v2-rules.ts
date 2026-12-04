@@ -12,9 +12,7 @@ import {
 	type EngineV2NodeSettingRule,
 } from '../../validation/engine-v2-support';
 
-type NodeSettings = Partial<
-	Pick<INode, 'executeOnce' | 'alwaysOutputData' | 'retryOnFail' | 'onError'>
->;
+type NodeSettings = Partial<Pick<INode, 'alwaysOutputData' | 'retryOnFail' | 'onError'>>;
 
 type ProbeNode = Pick<INode, 'type'> &
 	Partial<Pick<INode, 'typeVersion' | 'parameters'>> &
@@ -27,7 +25,6 @@ type ProbeNode = Pick<INode, 'type'> &
 const NODE_SETTING_PROBES: Record<EngineV2NodeSettingCode, NodeSettings> = {
 	RETRY_ON_FAIL: { retryOnFail: true },
 	CONTINUE_ERROR_OUTPUT: { onError: 'continueErrorOutput' },
-	EXECUTE_ONCE: { executeOnce: true },
 	ALWAYS_OUTPUT_DATA: { alwaysOutputData: true },
 };
 

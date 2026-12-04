@@ -381,6 +381,22 @@ describe('V1WorkflowConverter', () => {
 			expect(noOp?.config).toMatchObject({ continueOnFail: false });
 		});
 
+		it('keeps Execute Once in the config only when it is on', () => {
+			const convert = (executeOnce?: boolean) =>
+				converter
+					.convert(
+						workflow({
+							nodes: [manualTrigger, node('noop-uuid', 'No Operation', { executeOnce })],
+							connections: { 'When clicking Execute': { main: [[main('No Operation')]] } },
+						}),
+					)
+					.nodes.find((n) => n.id === 'noop-uuid')?.config;
+
+			expect(convert(true)).toMatchObject({ executeOnce: true });
+			expect(convert(false)).not.toHaveProperty('executeOnce');
+			expect(convert(undefined)).not.toHaveProperty('executeOnce');
+		});
+
 		it('keeps the credential references of a node in its config', () => {
 			const credentials = { httpHeaderAuth: { id: 'cred-1', name: 'Header Auth account' } };
 			const graph = converter.convert(
@@ -475,10 +491,25 @@ describe('V1WorkflowConverter', () => {
 				extra: { alwaysOutputData: true },
 				error: 'Always Output Data',
 			},
-			{ setting: 'Execute Once', extra: { executeOnce: true }, error: 'Execute Once' },
 		])('rejects a node with $setting on', ({ extra, error }) => {
 			expect(convertNoOp(extra)).toThrow(UnsupportedWorkflowError);
 			expect(convertNoOp(extra)).toThrow(error);
+		});
+
+		it('rejects a Split In Batches node with Execute Once on, which the engine runs itself', () => {
+			const loop = node('loop-uuid', 'Loop', {
+				type: 'n8n-nodes-base.splitInBatches',
+				typeVersion: 3,
+				executeOnce: true,
+			});
+			expect(() =>
+				converter.convert(
+					workflow({
+						nodes: [manualTrigger, loop],
+						connections: { 'When clicking Execute': { main: [[main('Loop')]] } },
+					}),
+				),
+			).toThrow('Split In Batches node with Execute Once');
 		});
 
 		it('accepts a node with the execution settings explicitly off', () => {
