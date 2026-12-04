@@ -217,6 +217,7 @@ export {
 } from './execution-limits/execution-usage.dto';
 export {
 	ProjectExecutionUsageDto,
+	ProjectExecutionUsageQueryDto,
 	toProjectExecutionUsage,
 	type ProjectLimitsSource,
 } from './execution-limits/project-execution-usage.dto';

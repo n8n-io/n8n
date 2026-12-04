@@ -1,5 +1,9 @@
 import type { ExecutionUsageSource } from '../execution-usage.dto';
-import { ProjectExecutionUsageDto, toProjectExecutionUsage } from '../project-execution-usage.dto';
+import {
+	ProjectExecutionUsageDto,
+	ProjectExecutionUsageQueryDto,
+	toProjectExecutionUsage,
+} from '../project-execution-usage.dto';
 
 const POLICY_ID = '0195f3a2-8c41-7d2e-9b6a-3f1e2d4c5b6a';
 
@@ -21,8 +25,35 @@ const valid = {
 };
 
 describe('toProjectExecutionUsage', () => {
+	test('returns the period unit of the policy and the usage of the counted period', () => {
+		const dayUsage: ExecutionUsageSource = {
+			period: {
+				unit: 'day',
+				firstDay: '2026-12-04',
+				resetsAt: new Date('2026-12-05T00:00:00.000Z'),
+			},
+			executions: 30,
+		};
+
+		expect(
+			toProjectExecutionUsage('project-1', dayUsage, {
+				periodUnit: 'month',
+				maxExecutions: 1000,
+				policy: { id: POLICY_ID, name: 'Standard team' },
+			}),
+		).toMatchObject({
+			periodUnit: 'month',
+			periodStart: '2026-12-04',
+			resetsAt: '2026-12-05T00:00:00.000Z',
+			workflowExecutions: 30,
+			maxExecutions: 1000,
+			remaining: 970,
+		});
+	});
+
 	test('maps the usage, the limit and the name and ID of a named policy', () => {
 		const result = toProjectExecutionUsage('project-1', usage, {
+			periodUnit: 'week',
 			maxExecutions: 100,
 			policy: { id: POLICY_ID, name: 'Standard team' },
 		});
@@ -33,6 +64,7 @@ describe('toProjectExecutionUsage', () => {
 
 	test('returns the policy ID and a null policy name for the own limits of a project', () => {
 		const result = toProjectExecutionUsage('project-1', usage, {
+			periodUnit: 'week',
 			maxExecutions: 100,
 			policy: { id: POLICY_ID, name: null },
 		});
@@ -43,6 +75,7 @@ describe('toProjectExecutionUsage', () => {
 
 	test('returns null for maxExecutions and remaining when the policy has no maximum', () => {
 		const result = toProjectExecutionUsage('project-1', usage, {
+			periodUnit: 'week',
 			maxExecutions: null,
 			policy: { id: POLICY_ID, name: 'Unlimited' },
 		});
@@ -56,10 +89,11 @@ describe('toProjectExecutionUsage', () => {
 		expect(ProjectExecutionUsageDto.safeParse(result).success).toBe(true);
 	});
 
-	test('returns null for the limit and the policy fields when the project has no policy', () => {
+	test('returns the period unit of the usage and null for the limit and the policy fields when the project has no policy', () => {
 		const result = toProjectExecutionUsage('project-1', usage, null);
 
 		expect(result).toMatchObject({
+			periodUnit: 'week',
 			maxExecutions: null,
 			remaining: null,
 			policyId: null,
@@ -71,7 +105,7 @@ describe('toProjectExecutionUsage', () => {
 	test('returns only the public fields', () => {
 		const limits = {
 			maxExecutions: 100,
-			periodUnit: 'week',
+			periodUnit: 'week' as const,
 			policy: { id: POLICY_ID, name: 'Standard team', internal: true },
 		};
 
@@ -90,5 +124,15 @@ describe('ProjectExecutionUsageDto', () => {
 		['negative workflowExecutions', { workflowExecutions: -1 }],
 	])('rejects an item with %s', (_, override) => {
 		expect(ProjectExecutionUsageDto.safeParse({ ...valid, ...override }).success).toBe(false);
+	});
+});
+
+describe('ProjectExecutionUsageQueryDto', () => {
+	test('accepts no period and each period unit, and rejects an unknown period', () => {
+		expect(ProjectExecutionUsageQueryDto.parse({})).toEqual({});
+		for (const period of ['day', 'week', 'month']) {
+			expect(ProjectExecutionUsageQueryDto.parse({ period })).toEqual({ period });
+		}
+		expect(ProjectExecutionUsageQueryDto.safeParse({ period: 'year' }).success).toBe(false);
 	});
 });

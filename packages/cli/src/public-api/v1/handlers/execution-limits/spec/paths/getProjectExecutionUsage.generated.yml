@@ -14,7 +14,8 @@ description: |-
   - `workflowExecutions` can be above `maxExecutions`, for example after the limit was lowered. `remaining` is then 0.
   - A project with no executions in the period has `workflowExecutions: 0`.
   - The count can be a few seconds behind the latest executions.
-  - When the project has no policy, `periodUnit` is the period unit of the instance limit, and `maxExecutions`, `remaining`, `policyId`, and `policyName` are `null`.
+  - A `period` changes only the period of the count: `periodStart`, `resetsAt`, and `workflowExecutions` use it. `periodUnit`, `maxExecutions`, `policyId`, and `policyName` stay those of the policy, and `remaining` is `maxExecutions` minus `workflowExecutions`. So when `period` is not the period of the policy, `remaining` is not the number of executions that the limit still allows.
+  - When the project has no policy, `period` is required, because the project has no period of its own. Without it, returns 400. `periodUnit` is the given `period`, and `maxExecutions`, `remaining`, `policyId`, and `policyName` are `null`.
   - Returns 404 when no team project has this ID. A personal project also returns 404.
 
   Requires the `executionLimit:read` API key scope.
@@ -26,6 +27,17 @@ parameters:
     description: The ID of the project.
     name: projectId
     in: path
+  - schema:
+      type: string
+      enum:
+        - day
+        - week
+        - month
+      description: The period to count the executions over. The limit and the policy stay the same. Required when the project has no policy.
+      example: week
+    required: false
+    name: period
+    in: query
 responses:
   '200':
     description: Operation successful.
@@ -40,7 +52,7 @@ responses:
                 - day
                 - week
                 - month
-              description: The period over which executions are counted.
+              description: The period of the policy of the project, or the given `period` when the project has no policy. `periodStart`, `resetsAt`, and `workflowExecutions` use the given `period` when there is one.
               example: month
             periodStart:
               type: string
@@ -95,6 +107,8 @@ responses:
             - projectId
             - policyId
             - policyName
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
   '401':
     $ref: ../../../../shared/spec/responses/unauthorized.yml
   '403':

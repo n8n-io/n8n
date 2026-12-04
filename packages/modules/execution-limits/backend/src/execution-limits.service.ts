@@ -1,4 +1,8 @@
-import { executionLimitSettingsSchema, type ExecutionLimitSettings } from '@n8n/api-types';
+import {
+	executionLimitSettingsSchema,
+	type ExecutionLimitPeriodUnit,
+	type ExecutionLimitSettings,
+} from '@n8n/api-types';
 import { ProjectRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
@@ -66,11 +70,15 @@ export class ExecutionLimitsService {
 	}
 
 	/**
-	 * The usage of the current period of one team project, against the limit of its policy.
-	 * A project with no policy counts over the period unit of the instance settings and has
-	 * `null` limits. Reads the database, so not for an execution start.
+	 * The usage of the current period of one team project, with the limits of its policy.
+	 * A given `period` changes only the period of the count. The limits stay those of the
+	 * policy. A project with no policy has `null` limits and needs a `period`. Reads the
+	 * database, so not for an execution start.
 	 */
-	async getProjectUsage(projectId: string): Promise<ProjectUsage> {
+	async getProjectUsage(
+		projectId: string,
+		period?: ExecutionLimitPeriodUnit,
+	): Promise<ProjectUsage> {
 		const [project] = await this.projectRepository.findTypesByIds([projectId]);
 		// Personal projects get a policy in a later version, so they have no usage to read yet.
 		if (project?.type !== 'team') {
@@ -78,10 +86,16 @@ export class ExecutionLimitsService {
 		}
 
 		const [limits = null] = await this.findLimitsOfProjects([projectId]);
-		const period = limits?.periodUnit ?? (await this.getInstanceLimits()).periodUnit;
+		const countedPeriod = period ?? limits?.periodUnit;
+		if (!countedPeriod) {
+			throw new BadRequestError(
+				`The project ${projectId} has no execution limit policy, so it has no period to count over. Give a period: day, week, or month.`,
+			);
+		}
+
 		const usage = await this.usageService.getUsage({
 			scope: { type: 'project', projectId },
-			period,
+			period: countedPeriod,
 		});
 
 		return { projectId, usage, limits };

@@ -1276,14 +1276,37 @@ describe('ExecutionLimitsService', () => {
 				});
 			});
 
-			it('reads a project with no policy over the period of the instance, with null limits', async () => {
-				await service.updateSettings({ periodUnit: 'day', instanceMaxExecutions: 100 }, USER_ID);
+			it('reads a project with no policy over the given period, with null limits', async () => {
 				const project = await createTeamProject();
 				await countToday(project.id, 4);
 
-				expect(await service.getProjectUsage(project.id)).toMatchObject({
+				expect(await service.getProjectUsage(project.id, 'day')).toMatchObject({
 					usage: { period: periodRange('day', NOW), executions: 4 },
 					limits: null,
+				});
+			});
+
+			it('rejects a project with no policy and no period with BadRequestError', async () => {
+				const project = await createTeamProject();
+
+				await expect(service.getProjectUsage(project.id)).rejects.toThrow(BadRequestError);
+			});
+
+			it('counts over the given period and keeps the limits of the policy', async () => {
+				const { projectId, policyId } = await projectWithPolicy({
+					name: 'Team',
+					periodUnit: 'week',
+					maxExecutions: 50,
+				});
+				await countToday(projectId, 3);
+
+				expect(await service.getProjectUsage(projectId, 'day')).toMatchObject({
+					usage: { period: periodRange('day', NOW), executions: 3 },
+					limits: {
+						periodUnit: 'week',
+						maxExecutions: 50,
+						policy: { id: policyId, name: 'Team' },
+					},
 				});
 			});
 

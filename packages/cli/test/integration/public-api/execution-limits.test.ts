@@ -373,20 +373,72 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 			});
 		});
 
-		test('reads a project with no policy with null limit and policy fields', async () => {
+		test('reads a project with no policy over the given period with null limit and policy fields, and rejects it with 400 without a period', async () => {
 			const project = await createTeamProject();
 
-			const response = await testServer.publicApiAgentFor(owner).get(projectUsagePath(project.id));
+			const withPeriod = await testServer
+				.publicApiAgentFor(owner)
+				.get(projectUsagePath(project.id))
+				.query({ period: 'week' });
+			const withoutPeriod = await testServer
+				.publicApiAgentFor(owner)
+				.get(projectUsagePath(project.id));
 
-			expect(response.statusCode).toBe(200);
-			expect(response.body).toMatchObject({
-				periodUnit: 'month',
+			expect(withPeriod.statusCode).toBe(200);
+			expect(withPeriod.body).toMatchObject({
+				periodUnit: 'week',
 				maxExecutions: null,
 				remaining: null,
 				workflowExecutions: 0,
 				policyId: null,
 				policyName: null,
 			});
+			expect(withoutPeriod.statusCode).toBe(400);
+		});
+
+		test('counts over the given period and keeps the period unit, the limit, and the policy of the policy', async () => {
+			const project = await createTeamProject();
+			const policyId = await givePolicy(project.id, {
+				name: 'Team',
+				periodUnit: 'month',
+				maxExecutions: 50,
+			});
+			await dataSource()
+				.getRepository('ExecutionLimitUsage')
+				.insert({
+					projectId: project.id,
+					day: new Date().toISOString().slice(0, 10),
+					entityType: 'workflow',
+					startedCount: 12,
+					blockedCount: 2,
+				});
+
+			const response = await testServer
+				.publicApiAgentFor(owner)
+				.get(projectUsagePath(project.id))
+				.query({ period: 'day' });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body).toEqual({
+				projectId: project.id,
+				periodUnit: 'month',
+				periodStart: new Date().toISOString().slice(0, 10),
+				resetsAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/),
+				maxExecutions: 50,
+				workflowExecutions: 10,
+				remaining: 40,
+				policyId,
+				policyName: 'Team',
+			});
+		});
+
+		test('rejects an unknown period with 400', async () => {
+			const response = await testServer
+				.publicApiAgentFor(owner)
+				.get(projectUsagePath((await createTeamProject()).id))
+				.query({ period: 'year' });
+
+			expect(response.statusCode).toBe(400);
 		});
 
 		test('returns 404 for an unknown project and for a personal project', async () => {
@@ -400,7 +452,7 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 		});
 
 		test('allows a key with the read scope and rejects a missing API key or RBAC scope with 403', async () => {
-			const path = projectUsagePath((await createTeamProject()).id);
+			const path = `${projectUsagePath((await createTeamProject()).id)}?period=day`;
 
 			expect((await testServer.publicApiAgentFor(readOnlyOwner).get(path)).statusCode).toBe(200);
 			// The key does not have the scope.
@@ -410,7 +462,7 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 		});
 
 		test('rejects with 401 without an API key, 403 without the license feature, and 503 without the module', async () => {
-			const path = projectUsagePath((await createTeamProject()).id);
+			const path = `${projectUsagePath((await createTeamProject()).id)}?period=day`;
 
 			expect((await testServer.publicApiAgentWithoutApiKey().get(path)).statusCode).toBe(401);
 

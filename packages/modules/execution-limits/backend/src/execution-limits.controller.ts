@@ -1,4 +1,5 @@
 import {
+	ProjectExecutionUsageQueryDto,
 	PutInstanceExecutionLimitDto,
 	toExecutionUsage,
 	toInstanceExecutionLimit,
@@ -18,6 +19,7 @@ import {
 	Param,
 	ProjectScope,
 	Put,
+	Query,
 	RestController,
 } from '@n8n/decorators';
 
@@ -50,8 +52,12 @@ export class ExecutionLimitsController {
 		_req: AuthenticatedRequest,
 		_res: unknown,
 		@Param('projectId') projectId: string,
+		@Query query: ProjectExecutionUsageQueryDto,
 	): Promise<ProjectExecutionUsageDto> {
-		const { usage, limits } = await this.executionLimitsService.getProjectUsage(projectId);
+		const { usage, limits } = await this.executionLimitsService.getProjectUsage(
+			projectId,
+			query.period,
+		);
 
 		return toProjectExecutionUsage(projectId, usage, limits);
 	}
