@@ -363,6 +363,27 @@ describe('ExecuteNodeService', () => {
 			});
 		});
 
+		it('keeps the metadata of a binary whose key is __proto__', async () => {
+			// JSON.parse defines `__proto__` as an own key, as a node output can.
+			const item = JSON.parse(
+				'{"json":{},"binary":{"__proto__":{"id":"filesystem-v2:p","data":"filesystem-v2","mimeType":"image/png"}}}',
+			);
+			executionPersistence.findSingleExecution.mockResolvedValue(
+				successExecution([{ data: { main: [[item]] } }]) as never,
+			);
+			const storeOutputFiles = vi.fn(async () => ({ fileIdOf: () => 'f-1' }));
+
+			const result = await service.run(user, baseRequest({ storeOutputFiles }));
+
+			expect(result.status).toBe('success');
+			const { output } = result as Extract<typeof result, { status: 'success' }>;
+			const binary = output[0][0].binary ?? {};
+			expect(Object.getOwnPropertyDescriptor(binary, '__proto__')?.value).toEqual({
+				mimeType: 'image/png',
+				fileId: 'f-1',
+			});
+		});
+
 		it('succeeds without files when storing them fails, because the node already ran', async () => {
 			executionPersistence.findSingleExecution.mockResolvedValue(
 				successExecution([{ data: { main: [[{ json: { sent: true } }]] } }]) as never,

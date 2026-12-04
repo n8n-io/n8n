@@ -499,16 +499,19 @@ export class ExecuteNodeService {
 	): ExecuteNodeOutputItem {
 		if (!item.binary) return { json: item.json };
 
-		const binary: ExecuteNodeOutputItem['binary'] = {};
-		for (const [key, value] of Object.entries(item.binary)) {
-			const fileId = fileIdOf?.(value);
-			binary[key] = {
-				fileName: value.fileName,
-				mimeType: value.mimeType,
-				fileSize: value.fileSize,
-				...(fileId ? { fileId } : {}),
-			};
-		}
+		// `fromEntries` defines own properties, so a binary key such as `__proto__` stays a key.
+		const binary: ExecuteNodeOutputItem['binary'] = Object.fromEntries(
+			Object.entries(item.binary).map(([key, value]) => {
+				const fileId = fileIdOf?.(value);
+				const metadata = {
+					fileName: value.fileName,
+					mimeType: value.mimeType,
+					fileSize: value.fileSize,
+					...(fileId ? { fileId } : {}),
+				};
+				return [key, metadata];
+			}),
+		);
 		return { json: item.json, binary };
 	}
 
