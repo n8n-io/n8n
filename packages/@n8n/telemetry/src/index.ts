@@ -14,7 +14,6 @@ export { INTERNAL_API_USAGE_JSON_FIELDS } from './events/internal-api';
 export { PUBLIC_API_USAGE_JSON_FIELDS } from './events/public-api';
 export { POLICY_KINDS } from './events/type-availability-policies';
 export type { PolicyKind, RestrictedTypeSurface } from './events/type-availability-policies';
-export { SELF_HEALING_ENTRY_ACTIONS, SELF_HEALING_ENTRY_SOURCES } from './events/self-healing';
 export type { SelfHealingEntryAction, SelfHealingEntrySource } from './events/self-healing';
 export { findPageHideEvent, PAGE_HIDE_EVENTS } from './page-hide-events';
 export type { PageHideEvent } from './page-hide-events';

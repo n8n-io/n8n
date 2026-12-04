@@ -1,15 +1,12 @@
-import { SELF_HEALING_FLAG } from '@n8n/api-types';
-import { INBOX_ASSISTANT_RESULT_VIEW, INBOX_VIEW } from '@n8n/frontend-constants/inbox';
+import { INBOX_VIEW } from '@n8n/frontend-constants/inbox';
 import {
 	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
 	SELF_HEALING_CONFIGURATION_VIEW,
 } from '@n8n/frontend-constants/self-healing';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createPinia, setActivePinia } from 'pinia';
-
-import { usePostHog } from '@/app/stores/posthog.store';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import {
 	ProjectTypes,
@@ -17,7 +14,10 @@ import {
 	type ProjectListItem,
 } from '@/features/collaboration/projects/projects.types';
 
+import { setSelfHealingAvailability } from './selfHealing.test.utils';
 import { useSelfHealingEntry } from './useSelfHealingEntry';
+
+const INBOX_ASSISTANT_RESULT_VIEW = 'InboxAssistantResult';
 
 const { push, track } = vi.hoisted(() => ({
 	push: vi.fn(),
@@ -33,28 +33,6 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track }),
 }));
 
-function setSelfHealingAvailability(
-	options: {
-		setting?: boolean;
-		cloudManaged?: boolean;
-		flag?: boolean;
-		plan?: string;
-	} = {},
-) {
-	const { setting = true, cloudManaged = false, flag = true, plan = 'Community' } = options;
-	const settingsStore = useSettingsStore();
-	settingsStore.moduleSettings = {
-		'instance-ai': {
-			workflowSuggestionsEnabled: setting,
-			enabled: true,
-			setupCompleted: true,
-			cloudManaged,
-		},
-	} as typeof settingsStore.moduleSettings;
-	settingsStore.settings.license = { planName: plan } as typeof settingsStore.settings.license;
-	usePostHog().overrides[SELF_HEALING_FLAG] = { value: flag };
-}
-
 describe('useSelfHealingEntry', () => {
 	const personalProject: Project = {
 		id: 'proj-personal',
@@ -65,6 +43,7 @@ describe('useSelfHealingEntry', () => {
 		updatedAt: '',
 		relations: [{ id: 'user-1', role: 'project:personalOwner' }],
 		scopes: ['project:read'],
+		rolesManaged: false,
 	};
 
 	const teamAdminProject: ProjectListItem = {
@@ -181,7 +160,7 @@ describe('useSelfHealingEntry', () => {
 			expect(
 				entry.getNewConfigurationLocation('proj-personal', {
 					scope: 'selected',
-					workflowIds: ['wf-1', 'wf-2', 'wf-1', ' '],
+					workflowIds: ['wf-1', 'wf-2', 'wf-1'],
 					includeSubWorkflows: false,
 				}),
 			).toEqual({
@@ -189,7 +168,7 @@ describe('useSelfHealingEntry', () => {
 				params: { projectId: 'proj-personal', configurationId: 'new' },
 				query: {
 					scope: 'selected',
-					workflowIds: 'wf-1,wf-2',
+					workflowIds: ['wf-1', 'wf-2'],
 					includeSubWorkflows: 'false',
 				},
 			});
@@ -232,6 +211,14 @@ describe('useSelfHealingEntry', () => {
 			expect(entry.getInboxFixLocation()).toEqual({ name: INBOX_VIEW });
 		});
 
+		it('keeps a workflow ID that contains a comma as one query value', () => {
+			const entry = useSelfHealingEntry();
+
+			expect(
+				entry.getNewConfigurationLocation('proj-team', { workflowIds: ['one,two'] }),
+			).toMatchObject({ query: { workflowIds: ['one,two'] } });
+		});
+
 		it('returns null when project cannot be resolved for configuration links', () => {
 			const entry = useSelfHealingEntry();
 
@@ -265,7 +252,7 @@ describe('useSelfHealingEntry', () => {
 			expect(push).toHaveBeenCalledWith({
 				name: SELF_HEALING_CONFIGURATION_VIEW,
 				params: { projectId: 'proj-team', configurationId: 'new' },
-				query: { scope: 'selected', workflowIds: 'wf-1' },
+				query: { scope: 'selected', workflowIds: ['wf-1'] },
 			});
 		});
 
@@ -308,6 +295,28 @@ describe('useSelfHealingEntry', () => {
 				name: PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
 				params: { projectId: 'proj-personal', configurationId: '12' },
 			});
+		});
+
+		it('returns false when a navigation guard stops the navigation', async () => {
+			const blockingRouter = createRouter({
+				history: createMemoryHistory(),
+				routes: [{ path: '/:path(.*)*', component: {} }],
+			});
+			blockingRouter.beforeEach(() => false);
+			push.mockResolvedValue(await blockingRouter.push('/blocked'));
+			const entry = useSelfHealingEntry();
+
+			expect(
+				await entry.openNewConfiguration({ project: 'proj-team', source: 'workflow_settings' }),
+			).toBe(false);
+			expect(
+				await entry.openConfiguration({
+					project: 'proj-team',
+					configurationId: 1,
+					source: 'workflow_settings',
+				}),
+			).toBe(false);
+			expect(await entry.openInboxFix({ source: 'execution_preview_header' })).toBe(false);
 		});
 
 		it('navigates and tracks telemetry when opening an Inbox fix link', async () => {

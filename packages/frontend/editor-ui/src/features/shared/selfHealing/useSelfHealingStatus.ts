@@ -11,7 +11,13 @@ import { isSelfHealingEnabled } from '@/features/collaboration/projects/projects
 import * as selfHealingApi from './selfHealing.api';
 
 const workflowStatusMap = ref(new Map<string, WorkflowSelfHealingStatus>());
-const executionStatusMap = ref(new Map<string, ExecutionSelfHealingStatus | null>());
+const executionStatusMap = ref(new Map<string, ExecutionSelfHealingStatus>());
+
+// Overlapping refetches can resolve out of order. Track the newest request per ID,
+// so only that request may write its result to the cache.
+let requestCounter = 0;
+const workflowRequestGeneration = new Map<string, number>();
+const executionRequestGeneration = new Map<string, number>();
 
 // The backend omits uncovered workflows without open fixes (and inaccessible ones),
 // so a missing ID means "not covered and no open fixes", not "unknown".
@@ -30,16 +36,46 @@ function toBatches(ids: string[]): string[][] {
 	return batches;
 }
 
-// Overlapping refetches can resolve out of order. Track the newest request per ID,
-// so only that request may write its result to the cache.
-let requestCounter = 0;
-const workflowRequestGeneration = new Map<string, number>();
-const executionRequestGeneration = new Map<string, number>();
-
 function claimGeneration(generations: Map<string, number>, ids: string[]): number {
 	const generation = ++requestCounter;
 	for (const id of ids) generations.set(id, generation);
 	return generation;
+}
+
+/**
+ * Fetches statuses in batches. `write` receives `undefined` for an ID that the response
+ * omits. A failed batch keeps the cached values, because status indicators are supplementary.
+ */
+async function fetchInBatches<T>(
+	ids: string[],
+	generations: Map<string, number>,
+	request: (batch: string[]) => Promise<Record<string, T>>,
+	write: (id: string, status: T | undefined) => void,
+): Promise<void> {
+	if (!isSelfHealingEnabled()) return;
+
+	await Promise.all(
+		toBatches(ids).map(async (batch) => {
+			const generation = claimGeneration(generations, batch);
+			try {
+				const result = await request(batch);
+				for (const id of batch) {
+					if (generations.get(id) !== generation) continue;
+					write(id, Object.hasOwn(result, id) ? result[id] : undefined);
+				}
+			} catch {
+				// Keep the cached values of this batch.
+			}
+		}),
+	);
+}
+
+/** Clears cached statuses. The statuses depend on the signed-in user, so logout calls this. */
+export function clearSelfHealingStatusCache(): void {
+	workflowStatusMap.value = new Map();
+	executionStatusMap.value = new Map();
+	workflowRequestGeneration.clear();
+	executionRequestGeneration.clear();
 }
 
 export function useSelfHealingStatus() {
@@ -47,49 +83,26 @@ export function useSelfHealingStatus() {
 
 	/** Fetch batch self-healing status (coverage, configuration ID, open fix count) for workflows. */
 	async function fetchWorkflowStatuses(workflowIds: string[]): Promise<void> {
-		if (!isSelfHealingEnabled()) return;
-
-		await Promise.all(
-			toBatches(workflowIds).map(async (batch) => {
-				const generation = claimGeneration(workflowRequestGeneration, batch);
-				try {
-					const result = await selfHealingApi.getWorkflowSelfHealingStatuses(
-						rootStore.restApiContext,
-						batch,
-					);
-					for (const id of batch) {
-						if (workflowRequestGeneration.get(id) !== generation) continue;
-						const status = Object.hasOwn(result, id) ? result[id] : emptyWorkflowStatus();
-						workflowStatusMap.value.set(id, status);
-					}
-				} catch {
-					// Status indicators are supplementary — silently ignore errors
-				}
-			}),
+		await fetchInBatches(
+			workflowIds,
+			workflowRequestGeneration,
+			async (batch) =>
+				await selfHealingApi.getWorkflowSelfHealingStatuses(rootStore.restApiContext, batch),
+			(id, status) => workflowStatusMap.value.set(id, status ?? emptyWorkflowStatus()),
 		);
 	}
 
 	/** Fetch batch self-healing open fix links for executions. */
 	async function fetchExecutionStatuses(executionIds: string[]): Promise<void> {
-		if (!isSelfHealingEnabled()) return;
-
-		await Promise.all(
-			toBatches(executionIds).map(async (batch) => {
-				const generation = claimGeneration(executionRequestGeneration, batch);
-				try {
-					const result = await selfHealingApi.getExecutionSelfHealingStatuses(
-						rootStore.restApiContext,
-						batch,
-					);
-					for (const id of batch) {
-						if (executionRequestGeneration.get(id) !== generation) continue;
-						const status = Object.hasOwn(result, id) ? result[id] : null;
-						executionStatusMap.value.set(id, status);
-					}
-				} catch {
-					// Status indicators are supplementary — silently ignore errors
-				}
-			}),
+		await fetchInBatches(
+			executionIds,
+			executionRequestGeneration,
+			async (batch) =>
+				await selfHealingApi.getExecutionSelfHealingStatuses(rootStore.restApiContext, batch),
+			(id, status) => {
+				if (status) executionStatusMap.value.set(id, status);
+				else executionStatusMap.value.delete(id);
+			},
 		);
 	}
 
@@ -110,18 +123,11 @@ export function useSelfHealingStatus() {
 	}
 
 	function getExecutionStatus(executionId: string): ExecutionSelfHealingStatus | undefined {
-		return executionStatusMap.value.get(executionId) ?? undefined;
+		return executionStatusMap.value.get(executionId);
 	}
 
 	function hasExecutionFix(executionId: string): boolean {
-		return getExecutionStatus(executionId) !== undefined;
-	}
-
-	function clearCache(): void {
-		workflowStatusMap.value = new Map();
-		executionStatusMap.value = new Map();
-		workflowRequestGeneration.clear();
-		executionRequestGeneration.clear();
+		return executionStatusMap.value.has(executionId);
 	}
 
 	return {
@@ -133,6 +139,6 @@ export function useSelfHealingStatus() {
 		getOpenFixCount,
 		getExecutionStatus,
 		hasExecutionFix,
-		clearCache,
+		clearCache: clearSelfHealingStatusCache,
 	};
 }
