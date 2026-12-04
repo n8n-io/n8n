@@ -916,5 +916,54 @@ describe('AgentAdvancedPanel', () => {
 
 			expect(wrapper.emitted('update:config')).toEqual([[{ config: { maxIterations: 25 } }]]);
 		});
+
+		it.each(['openai/gpt-4.1', 'azure-openai/anthropic/my-claude'])(
+			'clears responsesApiEnabled when the model changes to %s',
+			async (model) => {
+				const wrapper = mount(AgentAdvancedPanel, {
+					props: {
+						config: makeConfig({
+							model: 'azure-openai/gpt-6-luna',
+							config: { maxIterations: 25, responsesApiEnabled: true },
+						}),
+						projectId: 'project-1',
+					},
+					global: { stubs: globalStubs },
+				});
+
+				await wrapper.setProps({
+					config: makeConfig({
+						model,
+						config: { maxIterations: 25, responsesApiEnabled: true },
+					}),
+				});
+				await nextTick();
+
+				expect(wrapper.emitted('update:config')).toEqual([[{ config: { maxIterations: 25 } }]]);
+			},
+		);
+
+		it('keeps responsesApiEnabled when the model stays a Foundry OpenAI deployment', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'azure-openai/gpt-6-luna',
+						config: { maxIterations: 25, responsesApiEnabled: true },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.setProps({
+				config: makeConfig({
+					model: 'azure-openai/gpt-4o',
+					config: { maxIterations: 25, responsesApiEnabled: true },
+				}),
+			});
+			await nextTick();
+
+			expect(wrapper.emitted('update:config')).toBeUndefined();
+		});
 	});
 });

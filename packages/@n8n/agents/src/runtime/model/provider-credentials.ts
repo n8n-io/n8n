@@ -77,10 +77,10 @@ export const PROVIDER_CREDENTIAL_SCHEMAS = {
 			endpointType: z.enum(['classic', 'foundry']).optional(),
 			/**
 			 * Set by the agent config flag, not by the credential. Only a Foundry
-			 * non-Claude build reads it: `responses` calls the Responses API, and
-			 * `chat` or unset stays on Chat Completions. Classic ignores it.
+			 * non-Claude build reads it. `responses` calls the Responses API.
+			 * Unset stays on Chat Completions. Classic ignores it.
 			 */
-			apiStyle: z.enum(['responses', 'chat']).optional(),
+			apiStyle: z.literal('responses').optional(),
 			/**
 			 * Catalog id of the model a Foundry deployment serves, for example
 			 * `azure-openai/claude-opus-4-5`. The SDK reads limits and thinking

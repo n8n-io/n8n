@@ -240,6 +240,19 @@ function onResponsesApiToggle(enabled: boolean) {
 	emit('update:config', { config: rest });
 }
 
+// The switch is hidden for this model. Remove the stored flag. A later Foundry
+// deployment then starts with the switch off.
+watch(
+	() => modelToString(props.config?.model),
+	(model, previous) => {
+		if (props.disabled || previous === undefined || model === previous) return;
+		if (showResponsesApiToggle.value || props.config?.config?.responsesApiEnabled !== true) {
+			return;
+		}
+		onResponsesApiToggle(false);
+	},
+);
+
 function emitPromptCaching(enabled: boolean) {
 	const ttl = props.config?.config?.promptCaching?.anthropic?.ttl;
 	emit('update:config', {

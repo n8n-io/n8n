@@ -6,7 +6,7 @@ import {
 } from '@n8n/agents';
 import type { AgentCredentialProvider } from '../agent-credential-provider.contracts';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
-import { AI_GATEWAY_MANAGED_TAG, AZURE_FOUNDRY_ANTHROPIC_PREFIX } from '@n8n/api-types';
+import { AI_GATEWAY_MANAGED_TAG, isAzureFoundryAnthropicModel } from '@n8n/api-types';
 import { OutboundHttp, SsrfProtectionService } from '@n8n/backend-network';
 import { SsrfProtectionConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
@@ -92,8 +92,7 @@ function isFoundryOpenAiModelConfig(
 	if (typeof modelConfig !== 'object' || modelConfig === null) return false;
 	if (!('id' in modelConfig) || typeof modelConfig.id !== 'string') return false;
 	if (!modelConfig.id.startsWith('azure-openai/')) return false;
-	const deployment = modelConfig.id.slice('azure-openai/'.length);
-	if (deployment.startsWith(AZURE_FOUNDRY_ANTHROPIC_PREFIX)) return false;
+	if (isAzureFoundryAnthropicModel(modelConfig.id)) return false;
 	return 'endpointType' in modelConfig && modelConfig.endpointType === 'foundry';
 }
 

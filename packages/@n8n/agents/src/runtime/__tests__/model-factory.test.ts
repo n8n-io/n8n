@@ -1070,23 +1070,6 @@ describe('createModel', () => {
 			expect(paths).toEqual(['/openai/v1/responses']);
 		});
 
-		it('keeps Chat Completions when a Foundry deployment sets apiStyle to chat', () => {
-			const foundryURL = 'https://my-resource.services.ai.azure.com/openai/v1';
-			const model = createModel({
-				id: 'azure-openai/gpt-4o',
-				apiKey: 'az-key',
-				endpointType: 'foundry',
-				baseURL: foundryURL,
-				apiStyle: 'chat',
-			}) as unknown as Record<string, unknown>;
-
-			expect(model.provider).toBe('azure-openai');
-			expect(model.modelId).toBe('gpt-4o');
-			expect(model.baseURL).toBe(foundryURL);
-			expect(model.builder).toBeUndefined();
-			expect(model.useDeploymentBasedUrls).toBeUndefined();
-		});
-
 		it('keeps the Anthropic endpoint when a Claude deployment sets apiStyle to responses', () => {
 			const model = createModel({
 				id: 'azure-openai/anthropic/my-claude',

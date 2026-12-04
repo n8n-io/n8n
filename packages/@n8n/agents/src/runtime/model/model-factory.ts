@@ -408,7 +408,7 @@ function buildAzureFoundryModel(
 		});
 	}
 	// Azure does not say which API a deployment serves. The agent flag selects
-	// Responses. Chat Completions stays the default, including an explicit `chat`.
+	// Responses. An unset style stays on Chat Completions.
 	if (creds.apiStyle === 'responses') {
 		return buildAzureFoundryResponsesModel(creds, model, transport, isEntra);
 	}
