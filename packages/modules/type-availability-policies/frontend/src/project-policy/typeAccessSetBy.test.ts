@@ -75,13 +75,13 @@ describe('setByOf', () => {
 	});
 
 	it.each([
-		['a type the instance allows', type('allow', 'instance'), 'deny', 'project'],
-		['a type the instance allows', type('allow', 'instance'), 'allow', 'instance'],
-		['a delegated type', restrictedByDefault, 'allow', 'project'],
-		['a delegated type', allowedByProject('allow-slack'), 'deny', 'instance'],
+		['a type the instance allows', 'deny', 'project', type('allow', 'instance')],
+		['a type the instance allows', 'allow', 'instance', type('allow', 'instance')],
+		['a delegated type', 'allow', 'project', restrictedByDefault],
+		['a delegated type', 'deny', 'instance', allowedByProject('allow-slack')],
 	] as const)(
 		'shows a pick for %s that the server has not confirmed: %s as set by %s',
-		(_label, access, picked, setBy) => {
+		(_label, picked, setBy, access) => {
 			expect(setByOf(access, picked)).toBe(setBy);
 		},
 	);
