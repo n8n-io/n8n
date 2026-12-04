@@ -262,7 +262,6 @@ describe('GitHub conditional pull request reads', () => {
 		context.getCredentials.mockResolvedValue(credentials);
 		const additionalData = mockDeep<IWorkflowExecuteAdditionalData>();
 		additionalData.evalLlmMockHandler = undefined;
-		additionalData.evalEgressProxy = undefined;
 		additionalData.ssrfBridge = undefined;
 		additionalData.credentialsHelper.getParentTypes.mockImplementation((type) =>
 			type === 'githubOAuth2Api' ? ['oAuth2Api'] : [],
