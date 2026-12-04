@@ -57,7 +57,6 @@ export {
 } from './utils/tokenizer/token-estimator';
 export { encodingForModel, getEncoding } from './utils/tokenizer/tiktoken';
 export { makeN8nLlmFailedAttemptHandler } from './utils/failed-attempt-handler/n8nLlmFailedAttemptHandler';
-export { n8nDefaultFailedAttemptHandler } from './utils/failed-attempt-handler/n8nDefaultFailedAttemptHandler';
 export {
 	getProxyAgent,
 	aiClientFetch,
