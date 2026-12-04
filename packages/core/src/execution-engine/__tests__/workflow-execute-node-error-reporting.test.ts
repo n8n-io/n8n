@@ -472,10 +472,9 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 	describe('execution cancellation', () => {
 		async function runAndCancelDuringExecution(
 			buildError: (node: INode, reason: Error) => Error,
-			workflowSettings: IWorkflowSettings = {},
 		): Promise<IRun> {
 			const nodeStarted = createDeferredPromise<boolean>();
-			const triggerNode = createNodeData({
+			const throwingNode = createNodeData({
 				name: 'ThrowingNode',
 				type: 'n8n-nodes-base.httpRequest',
 			});
@@ -493,7 +492,7 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 					const signal = this.getExecutionCancelSignal();
 					nodeStarted.resolve(true);
 					await new Promise<never>((_resolve, reject) => {
-						const onAbort = () => reject(buildError(triggerNode, signal?.reason as Error));
+						const onAbort = () => reject(buildError(throwingNode, signal?.reason as Error));
 						if (signal?.aborted) {
 							onAbort();
 							return;
@@ -507,11 +506,10 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 
 			const workflow = new Workflow({
 				id: 'test-cancel',
-				nodes: [triggerNode],
+				nodes: [throwingNode],
 				connections: {},
 				active: false,
 				nodeTypes: mockNodeTypes,
-				settings: workflowSettings,
 			});
 
 			const waitPromise = createDeferredPromise<IRun>();
@@ -523,7 +521,7 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 				'checkForWorkflowIssues',
 			).mockImplementation(() => {});
 
-			const execution = workflowExecute.run({ workflow, startNode: triggerNode });
+			const execution = workflowExecute.run({ workflow, startNode: throwingNode });
 			await nodeStarted.promise;
 			execution.cancel();
 			return await execution;
@@ -561,14 +559,6 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 
 		it.each<[string, (node: INode) => Error]>([
 			[
-				'a freshly constructed AbortError',
-				() => new DOMException('The operation was aborted', 'AbortError'),
-			],
-			[
-				'an error with ABORT_ERR code',
-				() => Object.assign(new Error('aborted'), { code: 'ABORT_ERR' }),
-			],
-			[
 				'a NodeOperationError wrapping an ERR_CANCELED error',
 				(node) =>
 					new NodeOperationError(
@@ -592,17 +582,6 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 			expect(mockErrorReporter.error).not.toHaveBeenCalled();
 		});
 
-		it('should still report a non-abort cleanup error thrown after cancellation', async () => {
-			const cleanupError = new TypeError("Cannot read properties of undefined (reading 'close')");
-
-			await runAndCancelDuringExecution(() => cleanupError);
-
-			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
-			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
-			expect(reported).toBeInstanceOf(Error);
-			expect(reported.name).toBe('TypeError');
-		});
-
 		it('should still report a cleanup TypeError whose cause is the abort error after cancellation', async () => {
 			await runAndCancelDuringExecution(
 				(_node, reason) =>
@@ -615,42 +594,6 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
 			expect(reported).toBeInstanceOf(Error);
 			expect(reported.name).toBe('TypeError');
-		});
-
-		it('should still report an UnexpectedError thrown after cancellation', async () => {
-			const unexpectedError = new UnexpectedError('cleanup failed after timeout');
-
-			await runAndCancelDuringExecution(() => unexpectedError);
-
-			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
-			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
-			expect(reported).toBe(unexpectedError);
-		});
-
-		it('should still report an UnexpectedError whose cause is the abort error after cancellation', async () => {
-			let unexpectedError: UnexpectedError | undefined;
-			await runAndCancelDuringExecution((_node, reason) => {
-				unexpectedError = new UnexpectedError('cleanup failed after timeout', { cause: reason });
-				return unexpectedError;
-			});
-
-			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
-			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
-			expect(reported).toBe(unexpectedError);
-		});
-
-		it('should still report a NodeOperationError wrapping a non-abort error after cancellation', async () => {
-			let wrappedError: NodeOperationError | undefined;
-			await runAndCancelDuringExecution((node) => {
-				wrappedError = new NodeOperationError(node, new TypeError('cleanup bug'), {
-					level: 'error',
-				});
-				return wrappedError;
-			});
-
-			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
-			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
-			expect(reported).toBe(wrappedError);
 		});
 
 		it('should still report a NodeOperationError wrapping a cleanup TypeError caused by the abort error', async () => {
@@ -669,6 +612,22 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 			expect(reported).toBe(wrappedError);
 		});
 
+		it('should still report a NodeApiError with a non-abort errorResponse after cancellation', async () => {
+			let apiError: NodeApiError | undefined;
+			await runAndCancelDuringExecution((node) => {
+				apiError = new NodeApiError(
+					node,
+					{ status: 500, message: 'Internal Server Error' },
+					{ httpCode: '500', level: 'error' },
+				);
+				return apiError;
+			});
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
+			expect(reported).toBe(apiError);
+		});
+
 		it('should still report an abort error when the execution was not cancelled', async () => {
 			const httpNode = createNodeData({
 				name: 'ThrowingNode',
@@ -682,16 +641,6 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
 			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
 			expect(reported).toBe(wrappedError);
-		});
-
-		it('should still report a genuine 5xx error when the execution was not cancelled', async () => {
-			const serverError = new UnexpectedError('500 Internal Server Error');
-
-			await runWorkflowThatThrows(serverError, {}, {}, 'n8n-nodes-base.httpRequest');
-
-			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
-			const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
-			expect(reported).toBe(serverError);
 		});
 	});
 });

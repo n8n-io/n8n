@@ -109,7 +109,7 @@ function isAbortMarker(value: unknown, cancelReason: unknown): boolean {
 	if (cancelReason !== undefined && value === cancelReason) return true;
 	if (!isRecord(value)) return false;
 
-	return value.name === 'AbortError' || value.code === 'ABORT_ERR' || value.code === 'ERR_CANCELED';
+	return value.name === 'AbortError' || value.code === 'ERR_CANCELED';
 }
 
 interface RunWorkflowOptions {
@@ -2159,13 +2159,10 @@ export class WorkflowExecute {
 		if (!this.isCancelled) return false;
 
 		const cancelReason: unknown = this.abortController.signal.reason;
-		const seen = new Set<unknown>();
 		let current: unknown = error;
 
 		for (let depth = 0; depth <= MAX_ABORT_UNWRAP_DEPTH && current !== undefined; depth++) {
 			if (isAbortMarker(current, cancelReason)) return true;
-			if (seen.has(current)) return false;
-			seen.add(current);
 
 			// Unwrap only transparent node/application wrappers so non-abort bugs
 			// (e.g. a cleanup TypeError with the abort error as its cause) still report.
