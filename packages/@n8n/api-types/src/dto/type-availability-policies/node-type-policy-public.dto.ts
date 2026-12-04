@@ -39,6 +39,8 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 		rules,
 		defaultAction: policyActionSchema,
 		version: z.number().int().nonnegative(),
+		// The same list that a save of these rules returns.
+		warnings: z.array(ruleWarningSchema),
 	});
 
 	const policyDocument = z.object({
@@ -60,8 +62,8 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 	});
 
 	return {
+		// A `GET` and a `PUT` of a scope return this same shape.
 		effective: effectivePolicy.shape,
-		effectiveWriteResult: { ...effectivePolicy.shape, warnings: z.array(ruleWarningSchema) },
 		document: policyDocument.shape,
 		documentWriteResult: { policy: policyDocument, warnings: z.array(ruleWarningSchema) },
 		documentList: { data: z.array(policyDocument), nextCursor: z.string().nullable() },
@@ -73,11 +75,11 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 const nodeType = publicSchemasFor(nodeTypePolicyRuleSchemas.rule);
 const credentialType = publicSchemasFor(credentialTypePolicyRuleSchemas.rule);
 
-/** `GET` of a scope's composed node type policy. */
+/** `GET` of a scope's composed node type policy, plus rule warnings. */
 export class PolicyEffectivePublicDto extends Z.class(nodeType.effective) {}
 
 /** `PUT` of a scope's composed node type policy: the new state plus rule warnings. */
-export class PolicyEffectiveWriteResultPublicDto extends Z.class(nodeType.effectiveWriteResult) {}
+export class PolicyEffectiveWriteResultPublicDto extends Z.class(nodeType.effective) {}
 
 /** One reusable node type policy document. */
 export class PolicyDocumentPublicDto extends Z.class(nodeType.document) {}
@@ -93,7 +95,7 @@ export class PolicyAttachmentsPublicDto extends Z.class(nodeType.attachments) {}
 export class CredentialTypePolicyEffectivePublicDto extends Z.class(credentialType.effective) {}
 
 export class CredentialTypePolicyEffectiveWriteResultPublicDto extends Z.class(
-	credentialType.effectiveWriteResult,
+	credentialType.effective,
 ) {}
 
 export class CredentialTypePolicyDocumentPublicDto extends Z.class(credentialType.document) {}

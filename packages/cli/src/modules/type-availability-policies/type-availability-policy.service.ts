@@ -61,6 +61,11 @@ import { TypeAvailabilityPolicySnapshot } from './type-availability-policy-snaps
 
 export type { EffectivePolicy } from './effective-policy';
 
+/** A scope's effective policy with the warnings that a save of the same rules returns. */
+export type EffectivePolicyWithWarnings = EffectivePolicy & {
+	readonly warnings: readonly PolicyRuleWarning[];
+};
+
 /** A fixed order, so that two writers always lock the scope rows in the same order. */
 const PROJECT_POLICY_KINDS = [NODE_TYPES_KIND, CREDENTIAL_TYPES_KIND] as const;
 
@@ -449,7 +454,7 @@ export class TypeAvailabilityPolicyService {
 	async getEffectivePolicyWithWarnings(
 		kind: string,
 		projectId: string | null,
-	): Promise<EffectivePolicy & { warnings: readonly PolicyRuleWarning[] }> {
+	): Promise<EffectivePolicyWithWarnings> {
 		const effective = await this.getEffectivePolicy(kind, projectId);
 		const instance = await this.readInstanceForLint(kind, projectId, effective.rules);
 

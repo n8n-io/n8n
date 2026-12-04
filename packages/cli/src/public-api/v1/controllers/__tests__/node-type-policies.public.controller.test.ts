@@ -160,6 +160,11 @@ describe('NodeTypePoliciesPublicController handler bodies', () => {
 		attachments: [],
 	};
 
+	const effectiveRead = {
+		...effectivePolicy,
+		warnings: [{ kind: 'blockedByInstance' as const, ruleId: 'r1' }],
+	};
+
 	const effectiveWrite = {
 		scopeId: 'scope-id',
 		defaultAction: 'deny' as const,
@@ -170,8 +175,8 @@ describe('NodeTypePoliciesPublicController handler bodies', () => {
 	};
 
 	it('fails loudly instead of returning an extends rule, which no node type write accepts', async () => {
-		service.getEffectivePolicy.mockResolvedValue({
-			...effectivePolicy,
+		service.getEffectivePolicyWithWarnings.mockResolvedValue({
+			...effectiveRead,
 			rules: [{ id: 'r1', action: 'deny', selector: { kind: 'extends', value: 'oAuth2Api' } }],
 		});
 
@@ -210,30 +215,38 @@ describe('NodeTypePoliciesPublicController handler bodies', () => {
 	});
 
 	it('getNodeTypeInstancePolicy reads the null-project scope and maps the response', async () => {
-		service.getEffectivePolicy.mockResolvedValue(effectivePolicy);
+		service.getEffectivePolicyWithWarnings.mockResolvedValue(effectiveRead);
 
 		const result = await controller.getNodeTypeInstancePolicy();
 
-		expect(service.getEffectivePolicy).toHaveBeenCalledWith(NODE_TYPES_KIND, null);
+		expect(service.getEffectivePolicyWithWarnings).toHaveBeenCalledWith(NODE_TYPES_KIND, null);
 		expect(result).toEqual({
 			scopeId: effectivePolicy.scopeId,
 			rules: effectivePolicy.rules,
 			defaultAction: effectivePolicy.defaultAction,
 			version: effectivePolicy.version,
+			warnings: effectiveRead.warnings,
 		});
 	});
 
 	it('getNodeTypeProjectPolicy reads the given project scope and maps the response', async () => {
-		service.getEffectivePolicy.mockResolvedValue({ ...effectivePolicy, projectId: 'project-id' });
+		service.getEffectivePolicyWithWarnings.mockResolvedValue({
+			...effectiveRead,
+			projectId: 'project-id',
+		});
 
 		const result = await controller.getNodeTypeProjectPolicy(req, res, 'project-id');
 
-		expect(service.getEffectivePolicy).toHaveBeenCalledWith(NODE_TYPES_KIND, 'project-id');
+		expect(service.getEffectivePolicyWithWarnings).toHaveBeenCalledWith(
+			NODE_TYPES_KIND,
+			'project-id',
+		);
 		expect(result).toEqual({
 			scopeId: effectivePolicy.scopeId,
 			rules: effectivePolicy.rules,
 			defaultAction: effectivePolicy.defaultAction,
 			version: effectivePolicy.version,
+			warnings: effectiveRead.warnings,
 		});
 	});
 
