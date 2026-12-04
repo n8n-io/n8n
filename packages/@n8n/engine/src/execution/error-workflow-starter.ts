@@ -3,7 +3,7 @@ import type {
 	ErrorWorkflowSource,
 	ErrorWorkflowStart,
 } from '../dependencies';
-import { GraphValidationError } from '../graph';
+import { findGraphNode, GraphValidationError } from '../graph';
 import type { EngineLogger } from '../logging';
 import type { ExecutionRecord, ExecutionStore } from './execution-store';
 import type { WorkflowDocument } from './execution.types';
@@ -144,7 +144,7 @@ export class ErrorWorkflowStarter {
 		};
 		const [step] = await this.stepStore.loadFailedSteps(execution.id);
 		if (!step) return source;
-		const node = execution.graph.nodes.find(({ id }) => id === step.nodeId);
+		const node = findGraphNode(execution.graph, step.nodeId);
 		const { name, message, details } = step.error ?? {
 			name: 'Error',
 			message: `Execution ${execution.id} failed`,

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import type { WorkflowGraph } from '../workflow-graph';
 import {
+	allGraphNodes,
 	createNodeLabeler,
+	findGraphNode,
 	findTriggerNode,
 	getDescendantNodeIds,
 	getPredecessorNodeIds,
@@ -31,6 +33,27 @@ describe('createNodeLabeler', () => {
 
 	it('falls back to the quoted id for an id that is not in the graph', () => {
 		expect(createNodeLabeler(graph)('missing')).toBe('"missing"');
+	});
+});
+
+describe('action targets', () => {
+	const withTarget: WorkflowGraph = {
+		...graph,
+		actionTargets: [{ id: 'tool', name: 'Tool', type: 'v1-node' }],
+	};
+
+	it('lists the nodes, then the action targets', () => {
+		expect(allGraphNodes(withTarget).map((node) => node.id)).toEqual(['trigger', 'a', 'b', 'tool']);
+	});
+
+	it('finds a node and an action target by id', () => {
+		expect(findGraphNode(withTarget, 'a')?.name).toBe('A');
+		expect(findGraphNode(withTarget, 'tool')?.name).toBe('Tool');
+		expect(findGraphNode(withTarget, 'missing')).toBeUndefined();
+	});
+
+	it('labels an action target with its name', () => {
+		expect(createNodeLabeler(withTarget)('tool')).toBe('"Tool"');
 	});
 });
 

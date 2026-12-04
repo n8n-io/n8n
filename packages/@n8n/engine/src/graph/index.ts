@@ -9,8 +9,10 @@ export type {
 	WorkflowGraph,
 } from './workflow-graph';
 export {
+	allGraphNodes,
 	compareByConcatenationOrder,
 	createNodeLabeler,
+	findGraphNode,
 	findTriggerNode,
 	getDescendantNodeIds,
 	getPredecessorNodeIds,

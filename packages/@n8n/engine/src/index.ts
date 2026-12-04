@@ -94,8 +94,10 @@ export { jsonObjectSchema, UnimplementedError } from './common';
 export type { JsonObject, JsonValue } from './common';
 
 export {
+	allGraphNodes,
 	compareByConcatenationOrder,
 	deriveLoops,
+	findGraphNode,
 	GraphValidationError,
 	isActionTargetOf,
 	isBatchStepConfig,

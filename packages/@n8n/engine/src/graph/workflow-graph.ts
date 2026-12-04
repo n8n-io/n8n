@@ -4,12 +4,7 @@
  * start, immutable for the execution's lifetime.
  */
 
-/**
- * An `action-target` node runs only when an action of another node targets it.
- * It has no edges. The engine never plans it from edges, never uses it as a
- * trigger and never creates a step for it when the execution starts.
- */
-export type StepType = 'trigger' | 'v1-node' | 'wait' | 'subworkflow' | 'batch' | 'action-target';
+export type StepType = 'trigger' | 'v1-node' | 'wait' | 'subworkflow' | 'batch';
 
 /**
  * Per-step configuration. The engine persists it with the graph without
@@ -51,10 +46,10 @@ export interface GraphNode {
 	 */
 	idempotent?: boolean;
 	/**
-	 * The ids of the `action-target` nodes that an action of this node can
-	 * target. Only a node that has them can declare actions. Absent means none.
+	 * The ids of the action targets that an action of this node can target.
+	 * Only a node that has them can declare actions. Absent means none.
 	 */
-	actionTargets?: string[];
+	actionTargetIds?: string[];
 }
 
 export interface GraphEdge {
@@ -77,6 +72,13 @@ export interface WorkflowGraph {
 	 */
 	nodes: GraphNode[];
 	edges: GraphEdge[];
+	/**
+	 * The nodes that run only when an action of another node targets them. No
+	 * edge links them, and the engine never plans them from edges. They are
+	 * kept apart from `nodes`, so the code that follows the edges never sees
+	 * them. Absent means none.
+	 */
+	actionTargets?: GraphNode[];
 }
 
 /**

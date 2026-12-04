@@ -5,13 +5,23 @@ export function findTriggerNode(graph: WorkflowGraph): GraphNode | undefined {
 	return graph.nodes.find((node) => node.type === 'trigger');
 }
 
+/** The nodes and the action targets: every node that a step can run. */
+export function allGraphNodes(graph: WorkflowGraph): GraphNode[] {
+	return [...graph.nodes, ...(graph.actionTargets ?? [])];
+}
+
+/** The node or the action target with the id, or `undefined` if there is none. */
+export function findGraphNode(graph: WorkflowGraph, nodeId: string): GraphNode | undefined {
+	return allGraphNodes(graph).find((node) => node.id === nodeId);
+}
+
 /**
  * Returns a function that labels a node id for user-facing messages: the
  * node's name in quotes, or the quoted id when no node has it. Node ids are
  * opaque to users, so messages must name the node.
  */
 export function createNodeLabeler(graph: WorkflowGraph): (nodeId: string) => string {
-	const namesById = new Map(graph.nodes.map((node) => [node.id, node.name]));
+	const namesById = new Map(allGraphNodes(graph).map((node) => [node.id, node.name]));
 	return (nodeId) => `"${namesById.get(nodeId) ?? nodeId}"`;
 }
 

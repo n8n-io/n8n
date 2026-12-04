@@ -15,34 +15,38 @@ import type { GraphEdge, GraphNode, WorkflowGraph } from '../workflow-graph';
  * The agent declares the approval first and the search tool once a human
  * approved, so it lists both.
  */
-function agentGraph(overrides: { nodes?: GraphNode[]; edges?: GraphEdge[] } = {}): WorkflowGraph {
+function agentGraph(
+	overrides: { agentTargetIds?: string[]; actionTargets?: GraphNode[]; edges?: GraphEdge[] } = {},
+): WorkflowGraph {
 	return {
-		nodes: overrides.nodes ?? [
+		nodes: [
 			{ id: 'trigger', name: 'Trigger', type: 'trigger' },
 			{
 				id: 'agent',
 				name: 'AI Agent',
 				type: 'v1-node',
-				actionTargets: ['approval', 'search', 'calc'],
+				actionTargetIds: overrides.agentTargetIds ?? ['approval', 'search', 'calc'],
 			},
 			{ id: 'respond', name: 'Respond', type: 'v1-node' },
-			{ id: 'approval', name: 'Approval', type: 'action-target' },
-			{ id: 'search', name: 'Search tool', type: 'action-target' },
-			{ id: 'calc', name: 'Calculator tool', type: 'action-target' },
 		],
 		edges: overrides.edges ?? [
 			{ from: 'trigger', to: 'agent', outputIndex: 0, inputIndex: 0 },
 			{ from: 'agent', to: 'respond', outputIndex: 0, inputIndex: 0 },
 		],
+		actionTargets: overrides.actionTargets ?? [
+			{ id: 'approval', name: 'Approval', type: 'v1-node' },
+			{ id: 'search', name: 'Search tool', type: 'v1-node' },
+			{ id: 'calc', name: 'Calculator tool', type: 'v1-node' },
+		],
 	};
 }
 
-function withAgentTargets(actionTargets: string[]): WorkflowGraph {
-	const graph = agentGraph();
-	return agentGraph({
-		nodes: graph.nodes.map((node) => (node.id === 'agent' ? { ...node, actionTargets } : node)),
-	});
-}
+const target = (id: string, name = id, extra: Partial<GraphNode> = {}): GraphNode => ({
+	id,
+	name,
+	type: 'v1-node',
+	...extra,
+});
 
 describe('validateExecutableGraph with action targets', () => {
 	it('accepts the agent graph', () => {
@@ -53,81 +57,125 @@ describe('validateExecutableGraph with action targets', () => {
 		const graph: WorkflowGraph = {
 			nodes: [
 				{ id: 'trigger', name: 'Trigger', type: 'trigger' },
-				{ id: 'a', name: 'A', type: 'v1-node', actionTargets: [] },
+				{ id: 'a', name: 'A', type: 'v1-node', actionTargetIds: [] },
 			],
 			edges: [{ from: 'trigger', to: 'a', outputIndex: 0, inputIndex: 0 }],
 		};
 
 		expect(() => validateExecutableGraph(graph)).not.toThrow();
+		expect(() => validateExecutableGraph({ ...graph, actionTargets: [] })).not.toThrow();
 	});
 
-	it('accepts an action-target node that targets other action-target nodes', () => {
+	it('accepts an action target that targets other action targets', () => {
 		const graph = agentGraph({
-			nodes: [
-				...agentGraph().nodes.map((node) =>
-					node.id === 'calc' ? { ...node, actionTargets: ['search'] } : node,
-				),
+			agentTargetIds: ['subagent'],
+			actionTargets: [
+				target('subagent', 'Sub-agent tool', { actionTargetIds: ['search'] }),
+				target('search', 'Search tool'),
 			],
 		});
 
 		expect(() => validateExecutableGraph(graph)).not.toThrow();
 	});
 
-	it('accepts an action-target node that no node targets', () => {
-		expect(() => validateExecutableGraph(withAgentTargets(['search']))).not.toThrow();
+	it('accepts an action target that no node targets', () => {
+		expect(() => validateExecutableGraph(agentGraph({ agentTargetIds: ['search'] }))).not.toThrow();
 	});
 
 	it.each([
 		{
-			name: 'a node that is not in the graph',
-			actionTargets: ['ghost'],
-			reason: 'Action target "ghost" of "AI Agent" is not a node in the graph',
+			name: 'the id of a node',
+			actionTargets: [target('respond', 'Respond tool')],
+			reason: 'Action target "Respond tool" has the id respond, which another node also has',
 		},
 		{
-			name: 'a node that is not an action-target node',
-			actionTargets: ['respond'],
-			reason: 'Action target "Respond" of "AI Agent" is not an action-target node',
+			name: 'the id of another action target',
+			actionTargets: [target('search', 'Search tool'), target('search', 'Second search tool')],
+			reason: 'Action target "Second search tool" has the id search, which another node also has',
 		},
-		{
-			name: 'the node itself',
-			actionTargets: ['agent'],
-			reason: 'Action target "AI Agent" of "AI Agent" is the node itself',
-		},
-		{
-			name: 'a target listed twice',
-			actionTargets: ['search', 'search'],
-			reason: 'Action target "Search tool" of "AI Agent" appears more than once',
-		},
-	])('rejects $name as an action target', ({ actionTargets, reason }) => {
-		const graph = withAgentTargets(actionTargets);
+	])('rejects an action target with $name', ({ actionTargets, reason }) => {
+		const graph = agentGraph({ agentTargetIds: [], actionTargets });
 
 		expect(() => validateExecutableGraph(graph)).toThrow(GraphValidationError);
 		expect(() => validateExecutableGraph(graph)).toThrow(reason);
 	});
 
+	it.each(['trigger', 'batch'] as const)('rejects a %s node as an action target', (type) => {
+		const graph = agentGraph({
+			agentTargetIds: ['other'],
+			actionTargets: [target('other', 'Other', { type })],
+		});
+
+		expect(() => validateExecutableGraph(graph)).toThrow(
+			`Action target "Other" is a ${type} node, which only runs through edges`,
+		);
+	});
+
+	it.each([
+		{
+			name: 'an id that is not an action target',
+			agentTargetIds: ['ghost'],
+			reason: 'Action target "ghost" of "AI Agent" is not an action target of the graph',
+		},
+		{
+			name: 'a node of the graph',
+			agentTargetIds: ['respond'],
+			reason: 'Action target "Respond" of "AI Agent" is not an action target of the graph',
+		},
+		{
+			name: 'a target listed twice',
+			agentTargetIds: ['search', 'search'],
+			reason: 'Action target "Search tool" of "AI Agent" appears more than once',
+		},
+	])('rejects $name in the action targets of a node', ({ agentTargetIds, reason }) => {
+		const graph = agentGraph({ agentTargetIds });
+
+		expect(() => validateExecutableGraph(graph)).toThrow(GraphValidationError);
+		expect(() => validateExecutableGraph(graph)).toThrow(reason);
+	});
+
+	it('rejects an action target that targets itself', () => {
+		const graph = agentGraph({
+			agentTargetIds: ['search'],
+			actionTargets: [target('search', 'Search tool', { actionTargetIds: ['search'] })],
+		});
+
+		expect(() => validateExecutableGraph(graph)).toThrow(
+			'Action target "Search tool" of "Search tool" is the node itself',
+		);
+	});
+
 	it.each([
 		{ name: 'into', edge: { from: 'agent', to: 'calc', outputIndex: 0, inputIndex: 0 } },
-		// Without the action-target rule, the reachability rule would reject this edge.
 		{ name: 'out of', edge: { from: 'calc', to: 'respond', outputIndex: 0, inputIndex: 0 } },
-	])('rejects an edge $name an action-target node', ({ edge }) => {
+	])('rejects an edge $name an action target', ({ edge }) => {
 		const graph = agentGraph({ edges: [...agentGraph().edges, edge] });
 
 		expect(() => validateExecutableGraph(graph)).toThrow(
-			'links action-target node "Calculator tool"; an action-target node has no edges',
+			'links action target "Calculator tool"; an action target has no edges',
 		);
 	});
 });
 
 describe('workflowGraphSchema with action targets', () => {
-	it('parses action-target nodes and action targets', () => {
+	it('parses action targets and the action target ids of a node', () => {
 		const graph = agentGraph();
 
 		expect(workflowGraphSchema.parse(graph)).toEqual(graph);
 	});
 
+	it('parses a graph without action targets', () => {
+		const parsed = workflowGraphSchema.parse({
+			nodes: [{ id: 'trigger', name: 'Trigger', type: 'trigger' }],
+			edges: [],
+		});
+
+		expect(parsed.actionTargets).toBeUndefined();
+	});
+
 	it('rejects an empty action target id', () => {
 		const result = workflowGraphSchema.safeParse({
-			nodes: [{ id: 'a', name: 'A', type: 'v1-node', actionTargets: [''] }],
+			nodes: [{ id: 'a', name: 'A', type: 'v1-node', actionTargetIds: [''] }],
 			edges: [],
 		});
 
@@ -140,6 +188,14 @@ describe('isActionTargetOf', () => {
 		expect(isActionTargetOf(agentGraph(), 'agent', 'search')).toBe(true);
 	});
 
+	it('accepts a target that a declaring action target lists', () => {
+		const graph = agentGraph({
+			actionTargets: [target('subagent', 'Sub-agent tool', { actionTargetIds: ['search'] })],
+		});
+
+		expect(isActionTargetOf(graph, 'subagent', 'search')).toBe(true);
+	});
+
 	it.each([
 		{
 			name: 'a target that the declaring node does not list',
@@ -148,7 +204,7 @@ describe('isActionTargetOf', () => {
 		},
 		{ name: 'a declaring node without action targets', declaring: 'respond', target: 'search' },
 		{ name: 'a declaring node that is not in the graph', declaring: 'ghost', target: 'search' },
-	])('rejects $name', ({ declaring, target }) => {
-		expect(isActionTargetOf(agentGraph(), declaring, target)).toBe(false);
+	])('rejects $name', ({ declaring, target: targetId }) => {
+		expect(isActionTargetOf(agentGraph(), declaring, targetId)).toBe(false);
 	});
 });

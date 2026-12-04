@@ -1,31 +1,55 @@
 import { GraphValidationError } from './graph-validation.error';
 import type { WorkflowGraph } from './workflow-graph';
-import { createNodeLabeler } from './workflow-graph-queries';
+import { createNodeLabeler, findGraphNode } from './workflow-graph-queries';
 
 /**
  * Structural rules for action targets:
  *
- * 1. Each id in the `actionTargets` of a node names an `action-target` node of
- *    the graph. A node cannot target itself, and it lists each target once.
- * 2. An `action-target` node has no edge. It runs only when an action targets it.
+ * 1. No node or other action target has the id of an action target.
+ * 2. An action target is not a trigger or a batch node. Both depend on edges.
+ * 3. No edge links an action target.
+ * 4. Each id in the `actionTargetIds` of a node or an action target names an
+ *    action target. An action target cannot target itself, and a node lists
+ *    each target once.
  */
 export function validateActionTargets(graph: WorkflowGraph): void {
-	const nodesById = new Map(graph.nodes.map((node) => [node.id, node]));
+	const targets = graph.actionTargets ?? [];
 	const name = createNodeLabeler(graph);
 
-	for (const node of graph.nodes) {
+	const nodeIds = new Set(graph.nodes.map((node) => node.id));
+	const targetIds = new Set<string>();
+	for (const target of targets) {
+		if (nodeIds.has(target.id) || targetIds.has(target.id)) {
+			throw new GraphValidationError(
+				`Action target "${target.name}" has the id ${target.id}, which another node also has`,
+			);
+		}
+		targetIds.add(target.id);
+		if (target.type === 'trigger' || target.type === 'batch') {
+			throw new GraphValidationError(
+				`Action target ${name(target.id)} is a ${target.type} node, which only runs through edges`,
+			);
+		}
+	}
+
+	for (const edge of graph.edges) {
+		const targetEnd = [edge.from, edge.to].find((id) => targetIds.has(id));
+		if (targetEnd !== undefined) {
+			throw new GraphValidationError(
+				`Edge ${name(edge.from)} -> ${name(edge.to)} links action target ${name(targetEnd)}; an action target has no edges`,
+			);
+		}
+	}
+
+	for (const node of [...graph.nodes, ...targets]) {
 		const seen = new Set<string>();
-		for (const targetId of node.actionTargets ?? []) {
+		for (const targetId of node.actionTargetIds ?? []) {
 			const label = `Action target ${name(targetId)} of ${name(node.id)}`;
 			if (targetId === node.id) {
 				throw new GraphValidationError(`${label} is the node itself`);
 			}
-			const target = nodesById.get(targetId);
-			if (!target) {
-				throw new GraphValidationError(`${label} is not a node in the graph`);
-			}
-			if (target.type !== 'action-target') {
-				throw new GraphValidationError(`${label} is not an action-target node`);
+			if (!targetIds.has(targetId)) {
+				throw new GraphValidationError(`${label} is not an action target of the graph`);
 			}
 			if (seen.has(targetId)) {
 				throw new GraphValidationError(`${label} appears more than once`);
@@ -33,28 +57,16 @@ export function validateActionTargets(graph: WorkflowGraph): void {
 			seen.add(targetId);
 		}
 	}
-
-	for (const edge of graph.edges) {
-		const targetEnd = [edge.from, edge.to].find(
-			(id) => nodesById.get(id)?.type === 'action-target',
-		);
-		if (targetEnd !== undefined) {
-			throw new GraphValidationError(
-				`Edge ${name(edge.from)} -> ${name(edge.to)} links action-target node ${name(targetEnd)}; an action-target node has no edges`,
-			);
-		}
-	}
 }
 
 /**
  * The target check for an action: the declaring node lists the target in its
- * `actionTargets`. Expects a graph that `validateActionTargets` accepted.
+ * `actionTargetIds`. Expects a graph that `validateActionTargets` accepted.
  */
 export function isActionTargetOf(
 	graph: WorkflowGraph,
 	declaringNodeId: string,
 	targetNodeId: string,
 ): boolean {
-	const declaringNode = graph.nodes.find((node) => node.id === declaringNodeId);
-	return declaringNode?.actionTargets?.includes(targetNodeId) ?? false;
+	return findGraphNode(graph, declaringNodeId)?.actionTargetIds?.includes(targetNodeId) ?? false;
 }

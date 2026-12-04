@@ -104,14 +104,14 @@ describe('collectSubExecutionResult', () => {
 });
 
 describe('terminalNodeIds', () => {
-	it('skips action-target nodes, which no edge leaves', () => {
+	it('ignores action targets, which no edge leaves', () => {
 		const graph: WorkflowGraph = {
 			nodes: [
 				{ id: 'trigger', name: 'T', type: 'trigger' },
-				{ id: 'agent', name: 'Agent', type: 'v1-node', actionTargets: ['tool'] },
-				{ id: 'tool', name: 'Tool', type: 'action-target' },
+				{ id: 'agent', name: 'Agent', type: 'v1-node', actionTargetIds: ['tool'] },
 			],
 			edges: [{ from: 'trigger', to: 'agent', outputIndex: 0, inputIndex: 0 }],
+			actionTargets: [{ id: 'tool', name: 'Tool', type: 'v1-node' }],
 		};
 
 		expect(terminalNodeIds(graph)).toEqual(['agent']);
