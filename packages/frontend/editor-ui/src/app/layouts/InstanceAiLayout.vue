@@ -45,7 +45,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-	<BaseLayout>
+	<!-- Like the other pages, the content is a raised panel next to the sidebar. -->
+	<BaseLayout :inset="showSidebar">
 		<template v-if="showSidebar" #sidebar>
 			<AppSidebar />
 		</template>
