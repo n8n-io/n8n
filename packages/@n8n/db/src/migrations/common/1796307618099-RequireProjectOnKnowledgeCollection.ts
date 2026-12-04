@@ -24,8 +24,8 @@ const projectIdComment =
  *
  * No code writes a private collection before this migration, so the backfill
  * is a no-op; it covers a row that the old schema permits. A private collection
- * whose agent has no personal project is deleted with a warning, so the NOT
- * NULL does not block the start.
+ * that cannot get the personal project of its agent is deleted with a warning,
+ * so the NOT NULL does not block the start.
  *
  * On SQLite the three schema steps rebuild the table three times. It holds one
  * row for each collection.
@@ -100,24 +100,39 @@ export class RequireProjectOnKnowledgeCollection1796307618099 implements Reversi
 		);
 	}
 
-	/** The personal project of the service account, as `getPersonalProjectForUser` finds it. */
+	/**
+	 * The personal project of the service account, as `getPersonalProjectForUser`
+	 * finds it. The name is unique in a project, so a private collection whose
+	 * name is taken there takes the name that the code gives a private collection.
+	 * A row whose name is still taken keeps no project and is deleted below.
+	 */
 	private async backfillProjectOfPrivateCollections({ escape, runQuery }: MigrationContext) {
 		const collections = escape.tableName(collectionTable);
-		const [projectId, agentId, id, identityId, creatorId, type] = [
+		const [projectId, agentId, id, identityId, creatorId, type, name] = [
 			'projectId',
 			'agentId',
 			'id',
 			'identityId',
 			'creatorId',
 			'type',
+			'name',
 		].map((columnName) => escape.columnName(columnName));
 
+		const personalProjectOfAgent = `SELECT MIN(p.${id}) FROM ${escape.tableName('project')} p
+			INNER JOIN ${escape.tableName('agents')} a ON a.${identityId} = p.${creatorId}
+			WHERE a.${id} = ${collections}.${agentId} AND p.${type} = 'personal'`;
+		const nameTakenInThatProject = `EXISTS (
+			SELECT 1 FROM ${collections} other
+			WHERE other.${projectId} = (${personalProjectOfAgent}) AND other.${name} = ${collections}.${name}
+		)`;
+
 		await runQuery(
-			`UPDATE ${collections} SET ${projectId} = (
-				SELECT MIN(p.${id}) FROM ${escape.tableName('project')} p
-				INNER JOIN ${escape.tableName('agents')} a ON a.${identityId} = p.${creatorId}
-				WHERE a.${id} = ${collections}.${agentId} AND p.${type} = 'personal'
-			) WHERE ${projectId} IS NULL`,
+			`UPDATE ${collections} SET ${name} = 'agent-' || ${agentId}
+			WHERE ${projectId} IS NULL AND ${nameTakenInThatProject}`,
+		);
+		await runQuery(
+			`UPDATE ${collections} SET ${projectId} = (${personalProjectOfAgent})
+			WHERE ${projectId} IS NULL AND NOT ${nameTakenInThatProject}`,
 		);
 	}
 
@@ -136,7 +151,7 @@ export class RequireProjectOnKnowledgeCollection1796307618099 implements Reversi
 		if (Number(count) === 0) return;
 
 		logger.warn(
-			`[${migrationName}] Deleting ${count} private knowledge collection(s) whose agent has no personal project, with their file and vector store rows`,
+			`[${migrationName}] Deleting ${count} private knowledge collection(s) that cannot get the personal project of their agent (no such project, or the name is taken there), with their file and vector store rows`,
 		);
 		const matching = `SELECT ${escape.columnName('id')} FROM ${collections} WHERE ${condition}`;
 		for (const dependentTable of dependentTables) {
