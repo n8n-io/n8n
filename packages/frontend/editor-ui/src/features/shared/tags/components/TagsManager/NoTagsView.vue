@@ -24,10 +24,10 @@ const i18n = useI18n();
 	<div class="notags" :class="$style.column">
 		<N8nIcon icon="tags" size="xxlarge" color="foreground-xdark" :stroke-width="1.5" />
 		<div :class="$style.text">
-			<N8nHeading size="large" align="center">
+			<N8nHeading size="large" align="center" :class="$style.heading">
 				{{ i18n.baseText(titleLocaleKey) }}
 			</N8nHeading>
-			<N8nText tag="div" color="text-base" align="center">
+			<N8nText tag="div" color="text-base" align="center" :class="$style.description">
 				{{ i18n.baseText(descriptionLocaleKey) }}
 			</N8nText>
 		</div>
@@ -59,6 +59,13 @@ const i18n = useI18n();
 	align-items: center;
 	gap: var(--spacing--2xs);
 	max-width: 32rem;
+}
+
+.heading {
 	text-wrap: balance;
+}
+
+.description {
+	text-wrap: pretty;
 }
 </style>
