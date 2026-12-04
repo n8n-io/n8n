@@ -15,6 +15,7 @@ import {
 	getMappedColumns,
 	getTableName,
 	prepareErrorItem,
+	quoteSqlIdentifier,
 	replaceEmptyStringsByNulls,
 } from '../../helpers/utils';
 import { columnsResourceMapper, optionsCollection } from '../common.descriptions';
@@ -166,6 +167,8 @@ export async function execute(
 	const items = replaceEmptyStringsByNulls(inputItems, nodeOptions.replaceEmptyStrings as boolean);
 
 	const useResourceMapper = Number(nodeOptions.nodeVersion) >= 2.7;
+	// The mapper takes the column names from SHOW COLUMNS, so a dot is part of the name
+	const escapeColumn = useResourceMapper ? quoteSqlIdentifier : escapeSqlIdentifier;
 
 	const queries: QueryWithValues[] = [];
 
@@ -203,7 +206,7 @@ export async function execute(
 			const onConflict = 'ON DUPLICATE KEY UPDATE';
 
 			const columns = Object.keys(item);
-			const escapedColumns = columns.map(escapeSqlIdentifier).join(', ');
+			const escapedColumns = columns.map((column) => escapeColumn(column)).join(', ');
 			const placeholder = `${columns.map(() => '?').join(',')}`;
 
 			const insertQuery = `INSERT INTO ${escapeSqlIdentifier(
@@ -217,7 +220,7 @@ export async function execute(
 			const updates: string[] = [];
 
 			for (const column of updateColumns) {
-				updates.push(`${escapeSqlIdentifier(column)} = ?`);
+				updates.push(`${escapeColumn(column)} = ?`);
 				values.push(item[column] as string);
 			}
 

@@ -7,7 +7,6 @@ import type {
 	INodeExecutionData,
 	IPairedItemData,
 	NodeExecutionWithMetadata,
-	ResourceMapperField,
 } from 'n8n-workflow';
 import { isExpression, NodeOperationError } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
@@ -77,37 +76,6 @@ export function quoteSqlIdentifier(name: string): string {
 	return `\`${name.trim().replace(/`/g, '``')}\``;
 }
 
-// BIGINT and DECIMAL stay text: the mapper parses a number value to a JS number, which
-// loses digits. Date, time and JSON columns stay text too: the mapper turns those types
-// into objects, and mysql2 writes an object as a list of `key` = value pairs.
-const MAPPER_NUMBER_TYPES = new Set([
-	'tinyint',
-	'smallint',
-	'mediumint',
-	'int',
-	'integer',
-	'float',
-	'double',
-	'real',
-	'year',
-]);
-
-function enumValues(columnType: string) {
-	return [...columnType.matchAll(/'((?:[^']|'')*)'/g)].map(([, value]) => {
-		const name = value.replace(/''/g, "'");
-		return { name, value: name };
-	});
-}
-
-/** Maps a column type from SHOW COLUMNS to the field type of the Columns resource mapper */
-export function mapMySqlType(columnType: string): Pick<ResourceMapperField, 'type' | 'options'> {
-	const baseType = /^[a-z]+/.exec(columnType.toLowerCase())?.[0] ?? '';
-
-	if (baseType === 'enum') return { type: 'options', options: enumValues(columnType) };
-	if (MAPPER_NUMBER_TYPES.has(baseType)) return { type: 'number' };
-	return { type: 'string' };
-}
-
 // The table and database part of a SHOW COLUMNS or SHOW INDEX statement
 export function showTableSource(
 	ctx: ILoadOptionsFunctions,
@@ -116,16 +84,18 @@ export function showTableSource(
 	const table = ctx.getNodeParameter('table', 0, { extractValue: true }) as string;
 	const database = ctx.getNodeParameter('database', '', { extractValue: true });
 
-	return `${escapeSqlIdentifier(table)} FROM ${
-		typeof database === 'string' && database
-			? quoteSqlIdentifier(database)
-			: escapeSqlIdentifier(credentials.database)
-	}`;
+	if (typeof database === 'string' && database) {
+		return `${escapeSqlIdentifier(table)} FROM ${quoteSqlIdentifier(database)}`;
+	}
+	// A FROM clause wins over the database in the table name, so only add it when there is none
+	if (sqlIdentifierParts(table).length > 1) return escapeSqlIdentifier(table);
+	return `${escapeSqlIdentifier(table)} FROM ${escapeSqlIdentifier(credentials.database)}`;
 }
 
 /**
  * Reads the Columns resource mapper of Update and Upsert, from version 2.7.
  * Returns the row values to write and the one column to match on.
+ * The column to match on has a value, and at least one other column has a value.
  */
 export function getMappedColumns(
 	ctx: IExecuteFunctions,
@@ -133,11 +103,13 @@ export function getMappedColumns(
 	itemIndex: number,
 ): { item: IDataObject; columnToMatchOn: string } {
 	const node = ctx.getNode();
-	const matchingColumns = ctx.getNodeParameter('columns.matchingColumns', itemIndex, []) as
-		| string[]
-		| undefined;
+	const matchingColumns = ctx.getNodeParameter(
+		'columns.matchingColumns',
+		itemIndex,
+		[],
+	) as string[];
 
-	if (!matchingColumns?.length) {
+	if (!matchingColumns.length) {
 		throw new NodeOperationError(node, 'Select a column to match on', {
 			itemIndex,
 			description: 'Choose the column to match on in Columns',
@@ -150,13 +122,34 @@ export function getMappedColumns(
 		});
 	}
 
+	const columnToMatchOn = matchingColumns[0];
 	const mappingMode = ctx.getNodeParameter('columns.mappingMode', itemIndex) as string;
-	if (mappingMode === DATA_MODE.AUTO_MAP) {
-		return { item: inputItem, columnToMatchOn: matchingColumns[0] };
+	const item =
+		mappingMode === DATA_MODE.AUTO_MAP
+			? inputItem
+			: ((ctx.getNodeParameter('columns.value', itemIndex, {}) as IDataObject | null) ?? {});
+	const fix =
+		mappingMode === DATA_MODE.AUTO_MAP ? 'add the field to the input item' : 'map it in Columns';
+
+	// A null value would give `WHERE column = NULL`, which matches no row
+	if (!Object.hasOwn(item, columnToMatchOn) || item[columnToMatchOn] == null) {
+		throw new NodeOperationError(
+			node,
+			`The column to match on, "${columnToMatchOn}", has no value`,
+			{
+				itemIndex,
+				description: `Give "${columnToMatchOn}" a value: ${fix}`,
+			},
+		);
+	}
+	if (Object.keys(item).every((column) => column === columnToMatchOn)) {
+		throw new NodeOperationError(node, 'There are no columns to update', {
+			itemIndex,
+			description: `Give a column other than "${columnToMatchOn}" a value: ${fix}`,
+		});
 	}
 
-	const value = ctx.getNodeParameter('columns.value', itemIndex, {}) as IDataObject | null;
-	return { item: value ?? {}, columnToMatchOn: matchingColumns[0] };
+	return { item, columnToMatchOn };
 }
 
 // The raw read does not depend on the item, so index 0 is enough.

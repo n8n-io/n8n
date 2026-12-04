@@ -7,8 +7,27 @@ import type {
 } from 'n8n-workflow';
 
 import type { MysqlNodeCredentials } from '../helpers/interfaces';
-import { mapMySqlType, showTableSource } from '../helpers/utils';
+import { showTableSource } from '../helpers/utils';
 import { createPool } from '../transport';
+
+// ON DUPLICATE KEY UPDATE conflicts on a whole unique index. Upsert matches on one column,
+// so only the column of a unique index with one key part can be matched on.
+function singleColumnUniqueKeys(indexes: RowDataPacket[]): Set<string> {
+	const keyParts = new Map<string, Array<string | null>>();
+	for (const index of indexes) {
+		if (Number(index.Non_unique) !== 0) continue;
+		const keyName = String(index.Key_name);
+		const parts = keyParts.get(keyName) ?? [];
+		parts.push(index.Column_name == null ? null : String(index.Column_name).toLowerCase());
+		keyParts.set(keyName, parts);
+	}
+
+	const columns = new Set<string>();
+	for (const parts of keyParts.values()) {
+		if (parts.length === 1 && parts[0] !== null) columns.add(parts[0]);
+	}
+	return columns;
+}
 
 export async function getMappingColumns(
 	this: ILoadOptionsFunctions,
@@ -34,12 +53,7 @@ export async function getMappingColumns(
 			connection.release();
 		}
 
-		// ON DUPLICATE KEY UPDATE acts on any unique index, so upsert matches on the columns of one
-		const uniqueColumns = new Set(
-			indexes
-				.filter((index) => Number(index.Non_unique) === 0 && index.Column_name != null)
-				.map((index) => String(index.Column_name).toLowerCase()),
-		);
+		const uniqueColumns = singleColumnUniqueKeys(indexes);
 		const primaryKey = columns.filter((column) => column.Key === 'PRI');
 
 		const fields: ResourceMapperField[] = columns.map((column) => {
@@ -56,7 +70,10 @@ export async function getMappingColumns(
 				defaultMatch: canBeUsedToMatch && primaryKey.length === 1 && column.Key === 'PRI',
 				display: true,
 				canBeUsedToMatch,
-				...mapMySqlType(String(column.Type)),
+				// Every column is text: the mapper then passes the value on unchanged and MySQL
+				// converts it, as in version 2.6. A number type turns '' into 0, and the other
+				// types reject values that MySQL accepts, such as 'DONE' for ENUM('done').
+				type: 'string',
 			};
 		});
 

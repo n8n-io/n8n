@@ -1552,6 +1552,58 @@ describe('Test MySql V2, operations', () => {
 			},
 		);
 
+		it.each([
+			['update', update, 'missing', { name: 'mapped' }],
+			['update', update, 'null', { id: null, name: 'mapped' }],
+			['upsert', upsert, 'missing', { name: 'mapped' }],
+			['upsert', upsert, 'null', { id: null, name: 'mapped' }],
+		])(
+			'%s, should throw when the value to match on is %s',
+			async (_name, operation, _case, value) => {
+				await expect(
+					queriesOf(operation, { mappingMode: 'defineBelow', value, matchingColumns: ['id'] }),
+				).rejects.toThrow('The column to match on, "id", has no value');
+			},
+		);
+
+		it('upsert, should throw when the input item has no value to match on in auto-map mode', async () => {
+			await expect(
+				queriesOf(upsert, {
+					mappingMode: 'autoMapInputData',
+					value: null,
+					matchingColumns: ['email'],
+				}),
+			).rejects.toThrow('The column to match on, "email", has no value');
+		});
+
+		it.each([update, upsert])(
+			'should throw when only the column to match on has a value',
+			async (operation) => {
+				await expect(
+					queriesOf(operation, {
+						mappingMode: 'defineBelow',
+						value: { id: 1 },
+						matchingColumns: ['id'],
+					}),
+				).rejects.toThrow('There are no columns to update');
+			},
+		);
+
+		it('should keep a dot in a mapped column name as part of the name', async () => {
+			const columns = {
+				mappingMode: 'defineBelow',
+				value: { 'a.id': 1, 'b.name': 'x' },
+				matchingColumns: ['a.id'],
+			};
+
+			expect((await queriesOf(update, columns)).queries).toEqual([
+				"UPDATE `test_table` SET `b.name` = 'x' WHERE `a.id` = 1",
+			]);
+			expect((await queriesOf(upsert, columns)).queries).toEqual([
+				"INSERT INTO `test_table`(`a.id`, `b.name`) VALUES(1,'x') ON DUPLICATE KEY UPDATE `b.name` = 'x'",
+			]);
+		});
+
 		it('upsert, should insert the mapped set and update every column except the one to match on', async () => {
 			const { queries } = await queriesOf(upsert, {
 				mappingMode: 'defineBelow',
@@ -1601,6 +1653,46 @@ describe('Test MySql V2, operations', () => {
 					itemIndex: 0,
 				},
 			]);
+		});
+
+		describe('v2.6 manual mode', () => {
+			const manualQueriesOf = async (operation: typeof update | typeof upsert) => {
+				const runQueries = vi.fn(async (_queries: QueryWithValues[]) => []);
+				await operation.execute.call(
+					createMockExecuteFunction(
+						{
+							table,
+							dataMode: 'defineBelow',
+							columnToMatchOn: 'email',
+							valueToMatchOn: 'bob@example.com',
+							valuesToSend: {
+								values: [
+									{ column: 'name', value: 'Bobby' },
+									{ column: 'db.visits', value: 3 },
+								],
+							},
+							options: {},
+						},
+						mySqlMockNode,
+					),
+					inputItems,
+					runQueries,
+					{ nodeVersion: 2.6 },
+				);
+				return runQueries.mock.calls[0][0].map(({ query, values }) => mysql2.format(query, values));
+			};
+
+			it('update, should send the same SQL as before v2.7', async () => {
+				expect(await manualQueriesOf(update)).toEqual([
+					"UPDATE `test_table` SET `name` = 'Bobby', `db`.`visits` = 3 WHERE `email` = 'bob@example.com'",
+				]);
+			});
+
+			it('upsert, should send the same SQL as before v2.7', async () => {
+				expect(await manualQueriesOf(upsert)).toEqual([
+					"INSERT INTO `test_table`(`name`, `db`.`visits`, `email`) VALUES('Bobby',3,'bob@example.com') ON DUPLICATE KEY UPDATE `name` = 'Bobby', `db`.`visits` = 3",
+				]);
+			});
 		});
 	});
 

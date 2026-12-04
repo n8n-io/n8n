@@ -15,6 +15,7 @@ import {
 	getMappedColumns,
 	getTableName,
 	prepareErrorItem,
+	quoteSqlIdentifier,
 	replaceEmptyStringsByNulls,
 } from '../../helpers/utils';
 import { columnsResourceMapper, optionsCollection } from '../common.descriptions';
@@ -164,6 +165,8 @@ export async function execute(
 	let returnData: INodeExecutionData[] = [];
 	const items = replaceEmptyStringsByNulls(inputItems, nodeOptions.replaceEmptyStrings as boolean);
 	const useResourceMapper = Number(nodeOptions.nodeVersion) >= 2.7;
+	// The mapper takes the column names from SHOW COLUMNS, so a dot is part of the name
+	const escapeColumn = useResourceMapper ? quoteSqlIdentifier : escapeSqlIdentifier;
 
 	const queries: QueryWithValues[] = [];
 
@@ -177,17 +180,6 @@ export async function execute(
 
 			if (useResourceMapper) {
 				({ item, columnToMatchOn } = getMappedColumns(this, items[i].json, i));
-
-				if (!Object.hasOwn(item, columnToMatchOn) || item[columnToMatchOn] === undefined) {
-					throw new NodeOperationError(
-						this.getNode(),
-						`The column to match on, "${columnToMatchOn}", has no value`,
-						{
-							itemIndex: i,
-							description: `Map a value to "${columnToMatchOn}" in Columns, or add a "${columnToMatchOn}" field to the input item`,
-						},
-					);
-				}
 				valueToMatchOn = item[columnToMatchOn] as string;
 			} else {
 				columnToMatchOn = this.getNodeParameter('columnToMatchOn', i) as string;
@@ -219,11 +211,11 @@ export async function execute(
 			const updates: string[] = [];
 
 			for (const column of updateColumns) {
-				updates.push(`${escapeSqlIdentifier(column)} = ?`);
+				updates.push(`${escapeColumn(column)} = ?`);
 				values.push(item[column] as string);
 			}
 
-			const condition = `${escapeSqlIdentifier(columnToMatchOn)} = ?`;
+			const condition = `${escapeColumn(columnToMatchOn)} = ?`;
 			values.push(valueToMatchOn);
 
 			const query = `UPDATE ${escapeSqlIdentifier(table)} SET ${updates.join(

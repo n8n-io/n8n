@@ -1,8 +1,8 @@
-/* eslint-disable n8n-nodes-base/node-param-display-name-miscased */
 import type { Mock } from 'vitest';
 import type { ILoadOptionsFunctions } from 'n8n-workflow';
 
-import { mapMySqlType } from '../../v2/helpers/utils';
+import { MySqlV2 } from '../../v2/MySqlV2.node';
+import { versionDescription } from '../../v2/actions/versionDescription';
 import { getMappingColumns } from '../../v2/methods/resourceMapping';
 
 vi.mock('../../v2/transport', () => ({ createPool: vi.fn() }));
@@ -15,6 +15,7 @@ const columns = [
 	{ Field: 'tenant', Type: 'int', Null: 'NO', Key: 'MUL', Default: null, Extra: '' },
 	{ Field: 'code', Type: 'varchar(8)', Null: 'YES', Key: '', Default: null, Extra: '' },
 	{ Field: 'status', Type: "enum('new','it''s done')", Null: 'NO', Key: '', Default: 'new' },
+	{ Field: 'slug', Type: 'varchar(32)', Null: 'YES', Key: 'UNI', Default: null, Extra: '' },
 ];
 
 const indexes = [
@@ -24,10 +25,17 @@ const indexes = [
 	{ Key_name: 'uq_pair', Non_unique: 0, Column_name: 'code' },
 	{ Key_name: 'idx_status', Non_unique: 1, Column_name: 'status' },
 	{ Key_name: 'uq_expr', Non_unique: 0, Column_name: null },
+	{ Key_name: 'uq_slug_expr', Non_unique: 0, Column_name: 'slug' },
+	{ Key_name: 'uq_slug_expr', Non_unique: 0, Column_name: null },
 ];
 
-const setup = (operation: string, database = '') => {
-	const query = vi.fn(async (sql: string) => [sql.startsWith('SHOW INDEX') ? indexes : columns]);
+const setup = (
+	operation: string,
+	{ database = '', table = 'users', tableColumns = columns } = {},
+) => {
+	const query = vi.fn(async (sql: string) => [
+		sql.startsWith('SHOW INDEX') ? indexes : tableColumns,
+	]);
 	const release = vi.fn();
 	const end = vi.fn(async () => {});
 	(createPool as Mock).mockResolvedValue({
@@ -37,7 +45,7 @@ const setup = (operation: string, database = '') => {
 	const parameters: Record<string, unknown> = {
 		operation,
 		options: {},
-		table: 'users',
+		table,
 		database,
 	};
 	const context = {
@@ -50,8 +58,14 @@ const setup = (operation: string, database = '') => {
 describe('MySQL v2 / resourceMapping / getMappingColumns', () => {
 	beforeEach(() => vi.clearAllMocks());
 
-	it('should list every column with its type, and every column can be matched on for update', async () => {
-		const { context, query, release, end } = setup('update', 'other_db');
+	it('should be a resource mapping method of the node', () => {
+		const node = new MySqlV2(versionDescription);
+
+		expect(node.methods.resourceMapping.getMappingColumns).toBe(getMappingColumns);
+	});
+
+	it('should list every column as text, and every column can be matched on for update', async () => {
+		const { context, query, release, end } = setup('update', { database: 'other_db' });
 
 		const { fields } = await getMappingColumns.call(context);
 
@@ -59,60 +73,26 @@ describe('MySQL v2 / resourceMapping / getMappingColumns', () => {
 		expect(query).toHaveBeenCalledWith('SHOW COLUMNS FROM `users` FROM `other_db`');
 		expect(release).toHaveBeenCalled();
 		expect(end).toHaveBeenCalled();
+		const field = (id: string, required: boolean, defaultMatch = false) => ({
+			id,
+			displayName: id,
+			required,
+			defaultMatch,
+			display: true,
+			canBeUsedToMatch: true,
+			type: 'string',
+		});
 		expect(fields).toEqual([
-			{
-				id: 'id',
-				displayName: 'id',
-				required: false,
-				defaultMatch: true,
-				display: true,
-				canBeUsedToMatch: true,
-				type: 'number',
-			},
-			{
-				id: 'email',
-				displayName: 'email',
-				required: true,
-				defaultMatch: false,
-				display: true,
-				canBeUsedToMatch: true,
-				type: 'string',
-			},
-			{
-				id: 'tenant',
-				displayName: 'tenant',
-				required: true,
-				defaultMatch: false,
-				display: true,
-				canBeUsedToMatch: true,
-				type: 'number',
-			},
-			{
-				id: 'code',
-				displayName: 'code',
-				required: false,
-				defaultMatch: false,
-				display: true,
-				canBeUsedToMatch: true,
-				type: 'string',
-			},
-			{
-				id: 'status',
-				displayName: 'status',
-				required: false,
-				defaultMatch: false,
-				display: true,
-				canBeUsedToMatch: true,
-				type: 'options',
-				options: [
-					{ name: 'new', value: 'new' },
-					{ name: "it's done", value: "it's done" },
-				],
-			},
+			field('id', false, true),
+			field('email', true),
+			field('tenant', true),
+			field('code', false),
+			field('status', false),
+			field('slug', false),
 		]);
 	});
 
-	it('should mark only the columns of a unique index as matchable for upsert', async () => {
+	it('should mark only the columns of a unique index with one key part as matchable for upsert', async () => {
 		const { context, query } = setup('upsert');
 
 		const { fields } = await getMappingColumns.call(context);
@@ -122,22 +102,32 @@ describe('MySQL v2 / resourceMapping / getMappingColumns', () => {
 		expect(Object.fromEntries(fields.map((field) => [field.id, field.canBeUsedToMatch]))).toEqual({
 			id: true,
 			email: true,
-			tenant: true,
-			code: true,
+			tenant: false,
+			code: false,
 			status: false,
+			slug: false,
 		});
 	});
 
 	it('should not pick a default match for a primary key of more than one column', async () => {
-		const { context } = setup('update');
-		columns[1].Key = 'PRI';
-		try {
-			const { fields } = await getMappingColumns.call(context);
+		const { context } = setup('update', {
+			tableColumns: columns.map((column) =>
+				column.Field === 'email' ? { ...column, Key: 'PRI' } : column,
+			),
+		});
 
-			expect(fields.filter((field) => field.defaultMatch)).toEqual([]);
-		} finally {
-			columns[1].Key = 'UNI';
-		}
+		const { fields } = await getMappingColumns.call(context);
+
+		expect(fields.filter((field) => field.defaultMatch)).toEqual([]);
+	});
+
+	it('should read the database from the table name when Database is empty', async () => {
+		const { context, query } = setup('upsert', { table: 'other_db.items' });
+
+		await getMappingColumns.call(context);
+
+		expect(query).toHaveBeenCalledWith('SHOW COLUMNS FROM `other_db`.`items`');
+		expect(query).toHaveBeenCalledWith('SHOW INDEX FROM `other_db`.`items`');
 	});
 
 	it('should close the pool when the query fails', async () => {
@@ -147,32 +137,5 @@ describe('MySQL v2 / resourceMapping / getMappingColumns', () => {
 		await expect(getMappingColumns.call(context)).rejects.toThrow("doesn't exist");
 		expect(release).toHaveBeenCalled();
 		expect(end).toHaveBeenCalled();
-	});
-});
-
-describe('MySQL v2 / resourceMapping / mapMySqlType', () => {
-	it.each([
-		['int', 'number'],
-		['int unsigned', 'number'],
-		['tinyint(1)', 'number'],
-		['smallint', 'number'],
-		['mediumint', 'number'],
-		['float', 'number'],
-		['double', 'number'],
-		['year', 'number'],
-		['bigint', 'string'],
-		['decimal(10,2)', 'string'],
-		['varchar(255)', 'string'],
-		['text', 'string'],
-		['datetime(3)', 'string'],
-		['timestamp', 'string'],
-		['date', 'string'],
-		['time', 'string'],
-		['json', 'string'],
-		["set('a','b')", 'string'],
-		['bit(1)', 'string'],
-		['INT', 'number'],
-	])('should map %s to %s', (columnType, type) => {
-		expect(mapMySqlType(columnType).type).toBe(type);
 	});
 });

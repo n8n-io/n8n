@@ -24,6 +24,7 @@ export const columnsResourceMapper = (mode: 'update' | 'upsert'): INodePropertie
 			},
 			addAllFields: true,
 			multiKeyMatch: false,
+			allowEmptyValues: true,
 		},
 	},
 	displayOptions: {

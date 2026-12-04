@@ -315,7 +315,7 @@ describe('MySQL Integration - Update and Upsert with the Columns resource mapper
 	const resetTable = async () => {
 		await admin.query(`DROP TABLE IF EXISTS ${table}`);
 		await admin.query(
-			`CREATE TABLE ${table} (id INT PRIMARY KEY, email VARCHAR(64) NOT NULL UNIQUE, name VARCHAR(32), status ENUM('new','done') NOT NULL DEFAULT 'new', visits BIGINT NULL)`,
+			`CREATE TABLE ${table} (id INT PRIMARY KEY, email VARCHAR(64) NOT NULL UNIQUE, name VARCHAR(32), status ENUM('new','done') NOT NULL DEFAULT 'new', visits BIGINT NULL, tenant INT NULL, code VARCHAR(8) NULL, UNIQUE KEY uq_pair (tenant, code))`,
 		);
 		await admin.query(`INSERT INTO ${table} (id, email, name, status) VALUES ?`, [
 			seedRows.map(({ id, email, name, status }) => [id, email, name, status]),
@@ -359,10 +359,14 @@ describe('MySQL Integration - Update and Upsert with the Columns resource mapper
 		};
 	};
 
-	const mappingColumns = async (operation: string) => {
-		const params: IDataObject = { operation, table, database: '', options: {} };
+	const mappingColumns = async (
+		operation: string,
+		tableName = table,
+		creds: MysqlNodeCredentials = credentials,
+	) => {
+		const params: IDataObject = { operation, table: tableName, database: '', options: {} };
 		return await getMappingColumns.call({
-			getCredentials: async () => credentials,
+			getCredentials: async () => creds,
 			getNodeParameter: (name: string, fallback?: unknown) => params[name] ?? fallback,
 		} as unknown as ILoadOptionsFunctions);
 	};
@@ -385,57 +389,60 @@ describe('MySQL Integration - Update and Upsert with the Columns resource mapper
 	describe('getMappingColumns', () => {
 		const fieldsOf = async (operation: string) =>
 			(await mappingColumns(operation)).fields.map(
-				({ id, type, options, required, canBeUsedToMatch, defaultMatch }) => ({
+				({ id, type, required, canBeUsedToMatch, defaultMatch }) => ({
 					id,
 					type,
-					options: options?.map(({ value }) => value),
 					required,
 					canBeUsedToMatch,
 					defaultMatch,
 				}),
 			);
 
-		test('lists the columns with their types, and any column can be matched on for update', async () => {
+		test('lists the columns as text, and any column can be matched on for update', async () => {
+			const field = (id: string, required: boolean, defaultMatch = false) => ({
+				id,
+				type: 'string',
+				required,
+				canBeUsedToMatch: true,
+				defaultMatch,
+			});
 			expect(await fieldsOf('update')).toEqual([
-				{ id: 'id', type: 'number', required: true, canBeUsedToMatch: true, defaultMatch: true },
-				{
-					id: 'email',
-					type: 'string',
-					required: true,
-					canBeUsedToMatch: true,
-					defaultMatch: false,
-				},
-				{
-					id: 'name',
-					type: 'string',
-					required: false,
-					canBeUsedToMatch: true,
-					defaultMatch: false,
-				},
-				{
-					id: 'status',
-					type: 'options',
-					options: ['new', 'done'],
-					required: false,
-					canBeUsedToMatch: true,
-					defaultMatch: false,
-				},
-				{
-					id: 'visits',
-					type: 'string',
-					required: false,
-					canBeUsedToMatch: true,
-					defaultMatch: false,
-				},
+				field('id', true, true),
+				field('email', true),
+				field('name', false),
+				field('status', false),
+				field('visits', false),
+				field('tenant', false),
+				field('code', false),
 			]);
 		});
 
-		test('marks only the columns of a unique index as matchable for upsert', async () => {
+		test('marks only the columns of a unique index with one column as matchable for upsert', async () => {
 			const fields = await fieldsOf('upsert');
 
 			expect(fields.filter((field) => field.canBeUsedToMatch).map(({ id }) => id)).toEqual([
 				'id',
 				'email',
+			]);
+		});
+
+		test('reads the database from the table name when Database is empty', async () => {
+			// The mysql system database has no mapper_test table
+			const { fields } = await mappingColumns('upsert', `${credentials.database}.${table}`, {
+				...credentials,
+				user: 'root',
+				password: 'root_password',
+				database: 'mysql',
+			});
+
+			expect(fields.map(({ id }) => id)).toEqual([
+				'id',
+				'email',
+				'name',
+				'status',
+				'visits',
+				'tenant',
+				'code',
 			]);
 		});
 	});
@@ -605,6 +612,36 @@ describe('MySQL Integration - Update and Upsert with the Columns resource mapper
 			expect(mapped.sql).toEqual(legacy.sql);
 			expect(mapped.rows).toEqual(legacy.rows);
 		});
+
+		test.each([
+			['missing', { id: 3, name: 'Cat' }],
+			['null', { id: 3, name: 'Cat', email: null }],
+		])('rejects a value to match on that is %s and changes no row', async (_case, value) => {
+			await expect(
+				run(2.7, {
+					operation: 'upsert',
+					columns: { mappingMode: 'defineBelow', value, matchingColumns: ['email'] },
+				}),
+			).rejects.toThrow('The column to match on, "email", has no value');
+			expect(await selectRows()).toEqual(seedRows);
+		});
+
+		test.each(['update', 'upsert'])(
+			'%s rejects a mapped set with only the column to match on',
+			async (operation) => {
+				await expect(
+					run(2.7, {
+						operation,
+						columns: {
+							mappingMode: 'defineBelow',
+							value: { email: 'bob@example.com' },
+							matchingColumns: ['email'],
+						},
+					}),
+				).rejects.toThrow('There are no columns to update');
+				expect(await selectRows()).toEqual(seedRows);
+			},
+		);
 	});
 });
 

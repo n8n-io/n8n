@@ -45,6 +45,7 @@ describe('MySQL v2, Update and Upsert columns', () => {
 			resourceMapperMethod: 'getMappingColumns',
 			mode: op,
 			multiKeyMatch: false,
+			allowEmptyValues: true,
 		});
 	});
 
