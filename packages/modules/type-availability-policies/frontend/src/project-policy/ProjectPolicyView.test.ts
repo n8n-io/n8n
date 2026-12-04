@@ -11,13 +11,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
 
 import ProjectPolicyView from './ProjectPolicyView.vue';
-import { mockProjectPolicy } from '../__tests__/mocks';
+import { blockedByInstance, mockProjectPolicy } from '../__tests__/mocks';
 import { findPopupItem, MENU_ITEM, popupLabels } from '../__tests__/popups';
-import { accessFilter, policyTableCells, rowCheckbox } from '../__tests__/table';
+import {
+	accessFilter,
+	hoverTooltipTrigger,
+	policyTableCells,
+	rowCheckbox,
+} from '../__tests__/table';
 import type {
 	CredentialTypeSummary,
 	InstancePolicy,
 	NodeTypeSummary,
+	ProjectPolicy,
 } from '../type-availability-policies.api';
 import {
 	INSTANCE_POLICY_VIEW,
@@ -85,18 +91,27 @@ const DENY_SLACK: InstancePolicy<'node'>['rules'][number] = {
 const policy = (
 	version: number,
 	rules: InstancePolicy<'node'>['rules'] = [],
-): InstancePolicy<'node'> => ({ scopeId: 'scope-1', rules, defaultAction: 'allow', version });
+	warnings: ProjectPolicy<'node'>['warnings'] = [],
+): ProjectPolicy<'node'> => ({
+	scopeId: 'scope-1',
+	rules,
+	defaultAction: 'allow',
+	version,
+	warnings,
+});
 
 const type = (
 	name: string,
 	access: ProjectTypeAccess['access'],
 	scope: ProjectTypeAccess['scope'],
+	blockedAllow = false,
 ): ProjectTypeAccess => ({
 	name,
 	access,
 	scope,
 	matchedRuleId: scope === 'project' && access === 'deny' ? 'deny-slack' : null,
 	optInAvailable: false,
+	blockedAllow,
 });
 
 const access = (projectVersion: number, types: ProjectTypeAccess[]): ProjectTypeAccessResponse => ({
@@ -803,18 +818,92 @@ describe('ProjectPolicyView', () => {
 
 			// The cell is the trigger of the tooltip, and a keyboard user can focus it.
 			expect(cell).toHaveAttribute('tabindex', '0');
-			cell.dispatchEvent(
-				new PointerEvent('pointermove', {
-					bubbles: true,
-					pointerType: 'mouse',
-					clientX: 1,
-					clientY: 1,
-				}),
-			);
+			hoverTooltipTrigger(cell);
 
 			// Reka also renders a hidden copy for screen readers, so more than one element has the text.
 			expect(await within(document.body).findAllByText(LOCKED_TOOLTIP)).not.toHaveLength(0);
 			expect(cell).toHaveAttribute('aria-describedby');
+		});
+
+		describe('allow rules that cannot apply', () => {
+			const BLOCKED_TOOLTIP = `${LOCKED_TOOLTIP} This project's allow rule can't apply while the instance restricts it.`;
+			const ALLOW_TELEGRAM: InstancePolicy<'node'>['rules'][number] = {
+				id: 'allow-telegram',
+				selector: { kind: 'name', value: TELEGRAM },
+				action: 'allow',
+			};
+			const ALLOW_NOTION: InstancePolicy<'node'>['rules'][number] = {
+				id: 'allow-notion',
+				selector: { kind: 'name', value: NOTION_API },
+				action: 'allow',
+			};
+
+			const projectPolicies = (node: ProjectPolicy<'node'>, credential = policy(1)) =>
+				mocks.fetchProjectPolicy.mockImplementation(
+					async (_context: unknown, _projectId: string, kind: RestrictedTypeKind) =>
+						kind === 'node' ? node : credential,
+				);
+
+			it('says how many cannot apply, and adds why to the tooltip of the locked row', async () => {
+				projectPolicies(policy(2, [ALLOW_TELEGRAM], [blockedByInstance('allow-telegram')]));
+				mocks.fetchProjectAccess.mockImplementation(
+					async (_context: unknown, kind: RestrictedTypeKind) =>
+						access(
+							1,
+							kind === 'node'
+								? [type(SLACK, 'allow', 'instance'), type(TELEGRAM, 'deny', 'instance', true)]
+								: CREDENTIAL_TYPES,
+						),
+				);
+				const { findByTestId, findByText, getByTestId } = renderPage();
+				await findByText('Telegram');
+
+				expect(await findByTestId('project-policy-blocked-allow-callout')).toHaveTextContent(
+					"1 allow rule in this policy can't apply because the instance restricts what it allows. Only an instance admin can change that.",
+				);
+
+				hoverTooltipTrigger(accessCell(getByTestId, TELEGRAM));
+				expect(await within(document.body).findAllByText(BLOCKED_TOOLTIP)).not.toHaveLength(0);
+			});
+
+			it('counts the rules of both kinds', async () => {
+				projectPolicies(
+					policy(2, [ALLOW_TELEGRAM], [blockedByInstance('allow-telegram')]),
+					policy(3, [ALLOW_NOTION], [blockedByInstance('allow-notion')]),
+				);
+				const { getByTestId } = renderPage();
+
+				await waitFor(() =>
+					expect(getByTestId('project-policy-blocked-allow-callout')).toHaveTextContent(
+						"2 allow rules in this policy can't apply because the instance restricts what they allow.",
+					),
+				);
+			});
+
+			it('hides the callout when a save returns no blocked rule', async () => {
+				projectPolicies(policy(2, [ALLOW_TELEGRAM], [blockedByInstance('allow-telegram')]));
+				mocks.setProjectTypeAccess.mockResolvedValue(policy(3, [DENY_SLACK]));
+				const { findByTestId, findByText, getByTestId, queryByTestId } = renderPage();
+				await findByText('Slack');
+				await findByTestId('project-policy-blocked-allow-callout');
+
+				await pickAccess(getByTestId, 'Restricted', SLACK);
+				await answerReview('Restrict');
+
+				await waitFor(() =>
+					expect(queryByTestId('project-policy-blocked-allow-callout')).not.toBeInTheDocument(),
+				);
+			});
+
+			it('shows no callout when every allow rule applies', async () => {
+				projectPolicies(
+					policy(2, [ALLOW_TELEGRAM], [{ kind: 'notLoaded', ruleId: 'allow-telegram' }]),
+				);
+				const { findByText, queryByTestId } = renderPage();
+				await findByText('Telegram');
+
+				expect(queryByTestId('project-policy-blocked-allow-callout')).not.toBeInTheDocument();
+			});
 		});
 
 		it('lets the admin select rows, except a locked one, and restrict them together', async () => {

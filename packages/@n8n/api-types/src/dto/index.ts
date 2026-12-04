@@ -11,6 +11,8 @@ export { CreateMcpServerDto } from './mcp-server/create-mcp-server.dto';
 export { UpdateMcpServerDto } from './mcp-server/update-mcp-server.dto';
 export { McpServerSlugQueryDto } from './mcp-server/mcp-server-slug-query.dto';
 export { AddMcpServerToolsDto } from './mcp-server/add-mcp-server-tools.dto';
+export { AddMcpServerSkillsDto } from './mcp-server/add-mcp-server-skills.dto';
+export { McpServerSkillCandidatesQueryDto } from './mcp-server/mcp-server-skill-candidates-query.dto';
 export { UpdateMcpServerToolDto } from './mcp-server/update-mcp-server-tool.dto';
 export { DraftMcpServerToolDto } from './mcp-server/draft-mcp-server-tool.dto';
 export { DraftMcpServerWorkflowToolDto } from './mcp-server/draft-mcp-server-workflow-tool.dto';
@@ -19,6 +21,7 @@ export { DraftMcpServerAgentToolDto } from './mcp-server/draft-mcp-server-agent-
 export { AddMcpServerNodeToolDto } from './mcp-server/add-mcp-server-node-tool.dto';
 export { UpdateMcpServerNodeToolDto } from './mcp-server/update-mcp-server-node-tool.dto';
 export { BlockMcpServerUserDto } from './mcp-server/block-mcp-server-user.dto';
+export { McpServersSettingsDto } from './mcp-server/mcp-servers-settings.dto';
 export {
 	ListMcpServerToolCallsDto,
 	MCP_SERVER_TOOL_CALLS_DEFAULT_LIMIT,

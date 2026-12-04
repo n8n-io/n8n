@@ -36,6 +36,7 @@ export const packagedModules: PackagedModules = {
 		const { TextDraftAdapter } = await import('./mcp-servers/text-draft.adapter.js');
 		const { OAuthClientNameAdapter } = await import('./mcp-servers/oauth-client-name.adapter.js');
 		const { RefreshTokenAdapter } = await import('./mcp-servers/refresh-token.adapter.js');
+		const { SkillAdapter } = await import('./mcp-servers/skill.adapter.js');
 		Container.set(McpServerAdapters, {
 			resolve: () => ({
 				workflows: Container.get(WorkflowToolAdapter),
@@ -44,6 +45,7 @@ export const packagedModules: PackagedModules = {
 				textDrafts: Container.get(TextDraftAdapter),
 				clients: Container.get(OAuthClientNameAdapter),
 				refreshTokens: Container.get(RefreshTokenAdapter),
+				skills: Container.get(SkillAdapter),
 			}),
 		});
 		return await import('@n8n/backend-module-mcp-servers/module');

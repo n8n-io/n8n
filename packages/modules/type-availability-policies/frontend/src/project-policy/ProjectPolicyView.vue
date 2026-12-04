@@ -4,6 +4,7 @@ import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nActionToggle,
 	N8nBadge,
+	N8nCallout,
 	N8nSegmentControl,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
@@ -86,6 +87,11 @@ const pageActions = computed(() => {
 watch(title, (value) => {
 	if (value) documentTitle.set(value);
 });
+
+// Counts both tabs, because a rule of the tab that is not open still does nothing.
+const blockedAllowRuleCount = computed(() =>
+	manageableKinds.value.reduce((count, kind) => count + store.blockedAllowRuleIds[kind].length, 0),
+);
 
 const tabOptions = computed(() =>
 	manageableKinds.value.map((kind) => ({
@@ -273,6 +279,17 @@ onMounted(() => {
 				/>
 			</template>
 		</N8nSettingsPageHeader>
+		<N8nCallout
+			v-if="blockedAllowRuleCount > 0"
+			theme="warning"
+			data-test-id="project-policy-blocked-allow-callout"
+		>
+			{{
+				i18n.baseText('typeAvailabilityPolicies.projectPolicy.blockedAllow', {
+					adjustToNumber: blockedAllowRuleCount,
+				})
+			}}
+		</N8nCallout>
 		<template v-if="activeTab">
 			<!-- Another kind or another project is another instance, so it starts with its own state. -->
 			<ProjectTypesTab :key="`${projectId}:${activeTab}`" :kind="activeTab">

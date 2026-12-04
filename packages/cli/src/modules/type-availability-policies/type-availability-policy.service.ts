@@ -50,6 +50,7 @@ import { applyAccessChanges } from './policy-access-changes';
 import {
 	evaluateComposedType,
 	evaluateRules,
+	isProjectAllowBlocked,
 	orderedAttachments,
 	type ComposedVerdict,
 	type PolicedType,
@@ -1252,6 +1253,8 @@ export class TypeAvailabilityPolicyService {
 			kind,
 			typeNames.filter((name) => listed.has(name)),
 		)(instance, project);
+		const policedType = policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials);
+		const resolvePackage = packageResolverFor(kind, this.loadNodesAndCredentials);
 
 		return {
 			instanceVersion: instance.version,
@@ -1262,6 +1265,7 @@ export class TypeAvailabilityPolicyService {
 				scope,
 				matchedRuleId,
 				optInAvailable,
+				blockedAllow: isProjectAllowBlocked(instance, project, policedType(name), resolvePackage),
 			})),
 		};
 	}

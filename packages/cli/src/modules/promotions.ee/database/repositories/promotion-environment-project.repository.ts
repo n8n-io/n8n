@@ -1,5 +1,5 @@
 import type { PromotionDirection } from '@n8n/api-types';
-import { BaseRepository, TransactionRunner } from '@n8n/db';
+import { BaseRepository, Project, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
@@ -64,5 +64,22 @@ export class PromotionEnvironmentProjectRepository extends BaseRepository<Promot
 			order: { projectId: 'ASC' },
 		});
 		return rows.map((row) => row.projectId);
+	}
+
+	/** Joins the team project of each link for its name, ordered by project ID. */
+	async findLinksByEnvironmentIds(
+		environmentIds: string[],
+	): Promise<Array<{ environmentId: string; projectId: string; projectName: string }>> {
+		if (environmentIds.length === 0) return [];
+		return await this.createQueryBuilder('link')
+			.innerJoin(Project, 'project', 'project.id = link.projectId AND project.type = :type', {
+				type: 'team',
+			})
+			.select('link.environmentId', 'environmentId')
+			.addSelect('link.projectId', 'projectId')
+			.addSelect('project.name', 'projectName')
+			.where('link.environmentId IN (:...environmentIds)', { environmentIds })
+			.orderBy('link.projectId', 'ASC')
+			.getRawMany();
 	}
 }
