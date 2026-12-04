@@ -95,7 +95,8 @@ export function showTableSource(
 /**
  * Reads the Columns resource mapper of Update and Upsert, from version 2.7.
  * Returns the row values to write and the one column to match on.
- * The column to match on has a value, and at least one other column has a value.
+ * The column to match on has a value that is not null or blank text,
+ * and at least one other column has a value.
  */
 export function getMappedColumns(
 	ctx: IExecuteFunctions,
@@ -131,8 +132,13 @@ export function getMappedColumns(
 	const fix =
 		mappingMode === DATA_MODE.AUTO_MAP ? 'add the field to the input item' : 'map it in Columns';
 
-	// A null value would give `WHERE column = NULL`, which matches no row
-	if (!Object.hasOwn(item, columnToMatchOn) || item[columnToMatchOn] == null) {
+	const valueToMatchOn = Object.hasOwn(item, columnToMatchOn) ? item[columnToMatchOn] : undefined;
+	// A null value would give `WHERE column = NULL`, which matches no row.
+	// MySQL casts blank text to 0 for a number column, so it would match the row with 0.
+	if (
+		valueToMatchOn == null ||
+		(typeof valueToMatchOn === 'string' && valueToMatchOn.trim() === '')
+	) {
 		throw new NodeOperationError(
 			node,
 			`The column to match on, "${columnToMatchOn}", has no value`,

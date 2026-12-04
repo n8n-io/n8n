@@ -13,8 +13,8 @@
 			"parameters": {
 				"assignments": {
 					"assignments": [
-						{ "id": "b1", "name": "id", "value": "", "type": "string" },
-						{ "id": "b2", "name": "name", "value": "Ann", "type": "string" }
+						{ "id": "b1", "name": "code", "value": "A1", "type": "string" },
+						{ "id": "b2", "name": "qty", "value": "", "type": "string" }
 					]
 				},
 				"options": {}
@@ -36,14 +36,14 @@
 				"columns": {
 					"mappingMode": "defineBelow",
 					"value": {
-						"id": "={{ $json.id }}",
-						"name": "={{ $json.name }}"
+						"code": "={{ $json.code }}",
+						"qty": "={{ $json.qty }}"
 					},
-					"matchingColumns": ["id"],
+					"matchingColumns": ["code"],
 					"schema": [
 						{
-							"id": "id",
-							"displayName": "id",
+							"id": "code",
+							"displayName": "code",
 							"required": false,
 							"defaultMatch": true,
 							"display": true,
@@ -51,8 +51,8 @@
 							"canBeUsedToMatch": true
 						},
 						{
-							"id": "name",
-							"displayName": "name",
+							"id": "qty",
+							"displayName": "qty",
 							"required": false,
 							"defaultMatch": false,
 							"display": true,

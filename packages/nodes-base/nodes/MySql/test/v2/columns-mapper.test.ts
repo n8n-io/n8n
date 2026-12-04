@@ -41,7 +41,7 @@ describe('Test MySqlV2, upsert with the Columns resource mapper', () => {
 		customAssertions() {
 			expect(mockPool.query).toHaveBeenCalledTimes(1);
 			expect(mockPool.query).toHaveBeenCalledWith(
-				"INSERT INTO `orders`(`id`, `name`) VALUES('','Ann') ON DUPLICATE KEY UPDATE `name` = 'Ann'",
+				"INSERT INTO `orders`(`code`, `qty`) VALUES('A1','') ON DUPLICATE KEY UPDATE `qty` = ''",
 			);
 		},
 	});

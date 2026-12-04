@@ -130,6 +130,15 @@ describe('MySQL v2 / resourceMapping / getMappingColumns', () => {
 		expect(query).toHaveBeenCalledWith('SHOW INDEX FROM `other_db`.`items`');
 	});
 
+	it('should keep a backticked table name with a dot from the table picker as one name', async () => {
+		const { context, query } = setup('upsert', { table: '`other_db.items`' });
+
+		await getMappingColumns.call(context);
+
+		expect(query).toHaveBeenCalledWith('SHOW COLUMNS FROM `other_db.items` FROM `test_db`');
+		expect(query).toHaveBeenCalledWith('SHOW INDEX FROM `other_db.items` FROM `test_db`');
+	});
+
 	it('should close the pool when the query fails', async () => {
 		const { context, query, release, end } = setup('update');
 		query.mockRejectedValueOnce(new Error("Table 'users' doesn't exist"));

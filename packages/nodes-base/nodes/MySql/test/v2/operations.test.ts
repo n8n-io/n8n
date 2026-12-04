@@ -1555,8 +1555,12 @@ describe('Test MySql V2, operations', () => {
 		it.each([
 			['update', update, 'missing', { name: 'mapped' }],
 			['update', update, 'null', { id: null, name: 'mapped' }],
+			['update', update, 'an empty string', { id: '', name: 'mapped' }],
+			['update', update, 'blank text', { id: '  ', name: 'mapped' }],
 			['upsert', upsert, 'missing', { name: 'mapped' }],
 			['upsert', upsert, 'null', { id: null, name: 'mapped' }],
+			['upsert', upsert, 'an empty string', { id: '', name: 'mapped' }],
+			['upsert', upsert, 'blank text', { id: '  ', name: 'mapped' }],
 		])(
 			'%s, should throw when the value to match on is %s',
 			async (_name, operation, _case, value) => {
