@@ -398,7 +398,7 @@ describe('AgentChatBridge — consumeStream', () => {
 		registry.register(new StreamingTestIntegration());
 		registry.register(new FormattedBufferedTestIntegration());
 		registry.register(new RestrictedTestIntegration());
-		registry.register(new SlackIntegration(mock<AgentRepository>()));
+		registry.register(new SlackIntegration(mock<AgentRepository>(), mock()));
 		Container.set(ChatIntegrationRegistry, registry);
 		mockSessionGenerations();
 	});
@@ -595,6 +595,65 @@ describe('AgentChatBridge — consumeStream', () => {
 			expect(thread.post).toHaveBeenNthCalledWith(2, { card: { kind: 'card' } });
 			expect(thread.post).toHaveBeenNthCalledWith(3, { markdown: 'After resume.' });
 		});
+
+		it.each([true, false])(
+			'posts the approval card when background checkpoint lookup succeeds=%s',
+			async (lookupSucceeded) => {
+				const { bot, handlers } = makeBot();
+				const thread = makeThread();
+				componentMapper.toCard.mockResolvedValue({ kind: 'card' } as never);
+				const suspendPayload = {
+					type: 'workflow_wait',
+					backgroundApproval: true,
+					title: 'Waiting for approval',
+					components: [{ type: 'section', text: 'The Agent will continue after approval.' }],
+				};
+				const agentExecutor = {
+					...makeAgentExecutor([
+						{
+							type: 'tool-call-suspended',
+							runId: 'run-1',
+							toolCallId: 'tool-1',
+							toolName: 'send',
+							suspendPayload,
+						},
+					]),
+					getSuspendedRun: lookupSucceeded
+						? vi.fn().mockResolvedValue({ backgroundApproval: true })
+						: vi.fn().mockRejectedValue(new Error('Checkpoint unavailable')),
+				};
+
+				makeQueuedBridge(
+					bot as unknown as ChatBotLike,
+					'agent-1',
+					agentExecutor as never,
+					componentMapper,
+					logger,
+					'project-1',
+					bufferedIntegration,
+				);
+
+				await handlers.mention!(thread, {
+					text: 'hi',
+					author: { userId: 'u1', userName: 'user1' },
+				});
+				expect(agentExecutor.getSuspendedRun).toHaveBeenCalledWith({
+					agentId: 'agent-1',
+					runId: 'run-1',
+				});
+				expect(componentMapper.toCard.mock.calls[0][0]).toEqual(
+					lookupSucceeded
+						? {
+								...suspendPayload,
+								components: [
+									{ type: 'section', text: expect.stringContaining('You can keep chatting') },
+								],
+							}
+						: suspendPayload,
+				);
+				expect(thread.post).toHaveBeenCalledExactlyOnceWith({ card: { kind: 'card' } });
+			},
+		);
 
 		it('posts tool approval cards without raw JSON input', async () => {
 			const { bot, handlers } = makeBot();
@@ -4060,7 +4119,7 @@ describe('AgentChatBridge — Slack thread history', () => {
 
 	beforeEach(() => {
 		const registry = new ChatIntegrationRegistry();
-		registry.register(new SlackIntegration(mock<AgentRepository>()));
+		registry.register(new SlackIntegration(mock<AgentRepository>(), mock()));
 		Container.set(ChatIntegrationRegistry, registry);
 		mockSessionGenerations();
 	});
@@ -4070,7 +4129,19 @@ describe('AgentChatBridge — Slack thread history', () => {
 		vi.clearAllMocks();
 	});
 
-	it('prepends prior thread messages as context on a new mention inside a real thread', async () => {
+	it('prepends prior thread messages as context on a new mention inside a real thread', async ({
+		onTestFinished,
+	}) => {
+		const chatSdk = await import('chat');
+		const loadChatSdkSpy = vi.spyOn(esmLoader, 'loadChatSdk').mockResolvedValue(chatSdk);
+		onTestFinished(() => {
+			loadChatSdkSpy.mockRestore();
+		});
+		// AGENT-1680: The Slack SDK projects labelled links to plain text.
+		const { SlackFormatConverter } = await import('@chat-adapter/slack');
+		const formatted = new SlackFormatConverter().toAst(
+			'See <https://example.com/folder?view=1|folder>, <http://example.com|example.com> and <https://example.com/video|video>.',
+		);
 		const { bot, handlers } = makeBot();
 		bot.getAdapter.mockReturnValue({ botUserId: 'U_BOT' });
 		// thread.messages yields newest-first; trigger first, then bob, then alice.
@@ -4078,7 +4149,12 @@ describe('AgentChatBridge — Slack thread history', () => {
 			[Symbol.asyncIterator]: () => {
 				return (async function* () {
 					yield { id: 'trigger', text: '@U_BOT help', author: { userId: 'u1', userName: 'alice' } };
-					yield { id: 'm2', text: 'let me check', author: { userId: 'u2', userName: 'bob' } };
+					yield {
+						id: 'm2',
+						text: chatSdk.toPlainText(formatted),
+						formatted,
+						author: { userId: 'u2', userName: 'bob' },
+					};
 					yield {
 						id: 'm1',
 						text: 'what should we do?',
@@ -4114,10 +4190,12 @@ describe('AgentChatBridge — Slack thread history', () => {
 		const call = agentExecutor.captured[0];
 		expect(call.modelMessage).toContain('<slack_thread_history>');
 		expect(call.modelMessage).toContain('[alice]: what should we do?');
-		expect(call.modelMessage).toContain('[bob]: let me check');
+		expect(call.modelMessage).toContain(
+			'[bob]: See [folder](https://example.com/folder?view=1), [example.com](http://example.com) and [video](https://example.com/video).',
+		);
 		// Chronological order: alice's message (older) appears before bob's.
 		expect(call.modelMessage.indexOf('[alice]: what should we do?')).toBeLessThan(
-			call.modelMessage.indexOf('[bob]: let me check'),
+			call.modelMessage.indexOf('[bob]: See [folder]'),
 		);
 		// Triggering message is excluded, and the mention text is appended after.
 		expect(call.modelMessage).not.toContain('@U_BOT help');

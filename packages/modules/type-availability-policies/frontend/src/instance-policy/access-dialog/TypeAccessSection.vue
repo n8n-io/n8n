@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TypeUsage } from '@n8n/api-types';
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nNodeIcon, N8nText } from '@n8n/design-system';
 import { componentRegistry } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import type { INodeTypeDescription } from 'n8n-workflow';
@@ -8,15 +8,16 @@ import { computed, ref } from 'vue';
 
 import TypeAccessSelect from './TypeAccessSelect.vue';
 import type { RelatedTypeItem } from './useRelatedTypeIndex';
-import { useTypeAccessEdits } from './useTypeAccessEdits';
+import type { TypeAccessScope } from '../../policy-access/typeAccessScope';
 import type { RestrictedTypeKind } from '../../type-availability-policies.constants';
-import { useInstancePolicy } from '../useInstancePolicy';
 
 const {
+	scope,
 	kind,
 	items,
 	iconSize = 20,
 } = defineProps<{
+	scope: TypeAccessScope;
 	kind: RestrictedTypeKind;
 	heading: string;
 	items: RelatedTypeItem[];
@@ -31,8 +32,7 @@ const SECTION_LIMIT = 6;
 const i18n = useI18n();
 const NodeTypeIcon = computed(() => componentRegistry.get('node-type-icon'));
 const CredentialTypeIcon = computed(() => componentRegistry.get('credential-type-icon'));
-const { accessOf, isLocked, canManage, setAccess } = useTypeAccessEdits();
-const instancePolicy = useInstancePolicy();
+const { accessOf, isLocked, isChecking, canManage, usageOf, setAccess } = scope;
 
 const expanded = ref(false);
 
@@ -56,7 +56,7 @@ function usageText(usage: TypeUsage): string {
 
 const visibleItems = computed(() =>
 	(expanded.value ? items : items.slice(0, SECTION_LIMIT)).map((item) => {
-		const usage = instancePolicy.usageOf(kind, item.name);
+		const usage = usageOf(kind, item.name);
 		return { ...item, usage: usage ? usageText(usage) : undefined };
 	}),
 );
@@ -72,9 +72,10 @@ const visibleItems = computed(() =>
 				:class="$style.item"
 				data-test-id="type-access-item"
 			>
+				<N8nNodeIcon v-if="item.icon" v-bind="item.icon" :size="iconSize" />
 				<component
 					:is="NodeTypeIcon"
-					v-if="kind === 'node' && NodeTypeIcon"
+					v-else-if="kind === 'node' && NodeTypeIcon"
 					:node-type="nodeTypeOf(item.name)"
 					:size="iconSize"
 				/>
@@ -101,7 +102,8 @@ const visibleItems = computed(() =>
 					:model-value="accessOf(kind, item.name)"
 					:label="item.label"
 					:disabled="isLocked(kind, item.name)"
-					@update:model-value="(action) => setAccess(kind, item.name, action)"
+					:loading="isChecking(kind, item.name)"
+					@update:model-value="(action) => setAccess(kind, item.name, action, item.label)"
 				/>
 			</li>
 		</ul>

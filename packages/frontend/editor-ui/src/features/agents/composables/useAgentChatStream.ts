@@ -8,6 +8,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import type {
 	AgentBuilderOpenSuspension,
 	AgentChatMessagesResponse,
+	AgentChatMode,
 	AgentChatQueueItem,
 	AgentPersistedMessageDto,
 	AgentSseEvent,
@@ -19,6 +20,7 @@ import {
 	applyForwardedChildChunk,
 	APPROVAL_TOOL_NAME,
 	emptyChildTrace,
+	toolCallSimulationSchema,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { convertFileToBinaryData, resolveFileMimeType } from '@/app/utils/fileUtils';
@@ -95,6 +97,12 @@ export interface UseAgentChatStreamParams {
 	 * between channels.
 	 */
 	channel?: Ref<AgentChatChannel>;
+	/**
+	 * Preview chat execution mode when safe testing is enabled (`'test'` runs
+	 * simulated; `'live'` runs against real services). Omitted when safe testing
+	 * is disabled so the request body stays unchanged.
+	 */
+	chatMode?: Ref<AgentChatMode | undefined>;
 	onHistoryLoaded?: (count: number) => void;
 	onSessionCreated?: (sessionId: string) => void;
 	onUsageUpdated?: (update: AgentUsageUpdate) => void;
@@ -241,6 +249,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		}
 		acknowledgedSessionId = sessionId;
 		params.onSessionCreated?.(sessionId);
+	}
+	/** The server creates a client-minted session with its first message. Before that, any read gets a 404. */
+	function isUncreatedNewSession(): boolean {
+		const sessionId = params.continueSessionId?.value;
+		return params.newSession?.value === true && !!sessionId && sessionId !== acknowledgedSessionId;
 	}
 	/**
 	 * Set when the backend rejects the stream because the agent itself is
@@ -468,6 +481,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	async function loadHistory(): Promise<void> {
 		if (historyLoaded.value) return;
+		if (isUncreatedNewSession()) {
+			historyLoaded.value = true;
+			params.onHistoryLoaded?.(0);
+			return;
+		}
 		isLoadingHistory.value = true;
 		isRecovering.value = true;
 		const queue = refreshQueue();
@@ -683,6 +701,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	function refresh() {
 		retryCount = 0;
 		clearTimeout(retryTimer);
+		// Push updates still refresh: they prove that the session exists.
+		if (isUncreatedNewSession()) {
+			isRecovering.value = false;
+			return;
+		}
 		refreshHistoryFromPush();
 	}
 	watch(
@@ -1399,6 +1422,12 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							? TOOL_CALL_STATE.CANCELLED
 							: TOOL_CALL_STATE.DONE;
 					found.tc.canceled = toolResultEvent.canceled === true;
+					if (event.simulation !== undefined) {
+						const parsedSimulation = toolCallSimulationSchema.safeParse(event.simulation);
+						if (parsedSimulation.success) {
+							found.tc.simulation = parsedSimulation.data;
+						}
+					}
 					found.tc.displaySummary = summariseToolCall(found.tc.tool, event.output, found.tc.input);
 					addReplyAttachments(found.msg, found.tc);
 					const currentInteractive = getMessageInteractive(found.msg, event.toolCallId);
@@ -1556,6 +1585,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							content: event.message,
 							toolCalls: [],
 							status: CHAT_MESSAGE_STATUS.ERROR,
+							errorNotice: true,
 						}),
 					);
 				}
@@ -1854,6 +1884,9 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			body.messageId = userMessage?.id;
 			if (newSession) body.newSession = true;
 		}
+		if (channel.value === 'chat' && params.chatMode?.value) {
+			body.mode = params.chatMode.value;
+		}
 		if (clientContext) body.clientContext = clientContext;
 		if (files?.length) {
 			body.attachments = await Promise.all(
@@ -1893,7 +1926,14 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	 * the resume fails, falling back to the previous card state if history is unavailable.
 	 */
 	async function resume(payload: ResumePayload, onAccepted?: () => void): Promise<'sent' | 'busy'> {
-		if (isStreaming.value || isCancelling.value) return 'busy';
+		// A card shows when its tool suspends, a moment before the server ends the
+		// response of that turn. An answer in that moment waits for the response to end.
+		const controller = abortController.value;
+		const endedTurn =
+			controller && streams.get(controller)?.terminalEventReceived
+				? streamSettlements.get(controller)
+				: undefined;
+		if ((isStreaming.value && !endedTurn) || isCancelling.value) return 'busy';
 
 		const isCancellation = 'cancelled' in payload;
 		const text = isCancellation ? payload.text.trim() : '';
@@ -1965,12 +2005,25 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			});
 		}
 
+		let taken = false;
+		if (endedTurn) {
+			const target = targetKey();
+			await endedTurn;
+			if (disposed || target !== targetKey()) return 'busy';
+			// Another answer or a stop can take the turn during the wait.
+			taken = isStreaming.value || isCancelling.value;
+		}
+
 		const url = `${agentChatBaseUrl(rootStore.restApiContext, params.projectId.value, params.agentId.value, channel.value)}/resume`;
-		const { outcome } = await postAndConsume(
-			url,
-			{ runId: payload.runId, toolCallId: payload.toolCallId, resumeData },
-			onAccepted,
-		);
+		const outcome = taken
+			? 'busy'
+			: (
+					await postAndConsume(
+						url,
+						{ runId: payload.runId, toolCallId: payload.toolCallId, resumeData },
+						onAccepted,
+					)
+				).outcome;
 		let reconciled = false;
 		if (outcome === 'failed' || outcome === 'busy') {
 			reconciled = await refreshHistory();

@@ -236,15 +236,18 @@ export class AgentBackgroundJobRepository extends BaseRepository<AgentBackground
 		];
 	}
 
-	async findUnconsumedSettledApprovals(parent?: { runId: string; agentId: string }): Promise<
-		AgentBackgroundJob[]
-	> {
+	async findUnconsumedSettledApprovals(
+		parent?: { runId: string; agentId: string } | { threadId: string },
+	): Promise<AgentBackgroundJob[]> {
 		return await this.find({
 			where: {
 				kind: 'approval',
 				status: In(['completed', 'failed', 'cancelled']),
 				notifiedAt: IsNull(),
-				...(parent ? { parentRunId: parent.runId, parentAgentId: parent.agentId } : {}),
+				...(parent &&
+					('threadId' in parent
+						? { parentThreadId: parent.threadId }
+						: { parentRunId: parent.runId, parentAgentId: parent.agentId })),
 			},
 		});
 	}
@@ -405,6 +408,23 @@ export class AgentBackgroundJobRepository extends BaseRepository<AgentBackground
 			{ ...scope, kind: 'subagent', status: In(['running', 'suspended', 'paused']) },
 			{ ...scope, kind: 'workflow', notifiedAt: IsNull() },
 		]);
+	}
+
+	async findRequestedStopIds(parentThreadId: string, parentResourceId: string): Promise<string[]> {
+		const rows = await this.createQueryBuilder('job')
+			.select('DISTINCT job.pauseRequestId', 'pauseRequestId')
+			.where('job.parentThreadId = :parentThreadId', { parentThreadId })
+			.andWhere('job.parentResourceId = :parentResourceId', { parentResourceId })
+			.andWhere('job.pauseRequestId IS NOT NULL')
+			.andWhere(
+				"((job.kind = 'subagent' AND job.status IN ('running', 'suspended', 'paused')) OR (job.kind = 'workflow' AND job.notifiedAt IS NULL))",
+			)
+			.getRawMany<{ pauseRequestId: string | null }>();
+
+		return rows
+			.map(({ pauseRequestId }) => pauseRequestId)
+			.filter((id): id is string => id !== null)
+			.sort();
 	}
 
 	async findSettledSubAgentsWithCheckpoints(): Promise<AgentBackgroundJob[]> {

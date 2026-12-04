@@ -8,7 +8,12 @@ import {
 	testDb,
 	testModules,
 } from '@n8n/backend-test-utils';
-import { ExecutionLimitsService } from '@n8n/backend-module-execution-limits';
+import {
+	ExecutionLimitAssignmentService,
+	ExecutionLimitPolicyService,
+	ExecutionLimitsService,
+} from '@n8n/backend-module-execution-limits';
+import { EventService } from '@n8n/backend-services';
 import {
 	ProjectRelationRepository,
 	ProjectRelation,
@@ -58,7 +63,9 @@ describe('ProjectService', () => {
 			'WorkflowEntity',
 			'SharedWorkflow',
 			'Settings',
+			'ExecutionLimitAudit',
 		]);
+		await Container.get(DataSource).getRepository('ExecutionLimitPolicy').delete({});
 	});
 
 	afterAll(async () => {
@@ -68,16 +75,104 @@ describe('ProjectService', () => {
 
 	describe('createTeamProject', () => {
 		it('gives the new project the default execution limit', async () => {
-			const executionLimitsService = Container.get(ExecutionLimitsService);
-			await executionLimitsService.updateSettings({ defaultProjectMaxExecutions: 50 }, null);
+			await Container.get(ExecutionLimitsService).updateSettings(
+				{ defaultProjectMaxExecutions: 50 },
+				null,
+			);
 
 			const project = await projectService.createTeamProject(await createOwner(), {
 				name: 'Team',
 			});
 
-			expect(await executionLimitsService.getProjectLimits([project.id])).toEqual([
-				{ projectId: project.id, maxExecutions: 50 },
-			]);
+			expect(
+				await Container.get(DataSource)
+					.getRepository('ProjectExecutionLimit')
+					.find({ select: ['projectId', 'maxExecutions'], where: { projectId: project.id } }),
+			).toEqual([{ projectId: project.id, maxExecutions: 50 }]);
+		});
+	});
+
+	describe('execution limit policies', () => {
+		const changes: unknown[] = [];
+		let policyService: ExecutionLimitPolicyService;
+		let assignmentService: ExecutionLimitAssignmentService;
+		let owner: User;
+
+		const assignmentsOf = async (projectId: string) =>
+			(
+				await Container.get(DataSource)
+					.getRepository('ExecutionLimitPolicyAssignment')
+					.findBy({ projectId })
+			).map((row) => (row as { policyId: string }).policyId);
+
+		beforeAll(() => {
+			policyService = Container.get(ExecutionLimitPolicyService);
+			assignmentService = Container.get(ExecutionLimitAssignmentService);
+			Container.get(EventService).on('execution-limit-updated', (event) => changes.push(event));
+		});
+
+		beforeEach(async () => {
+			owner = await createOwner();
+			changes.length = 0;
+		});
+
+		it('deletes the project-specific limits of a project when the project is deleted', async () => {
+			const project = await createTeamProject('Project-specific limits', owner);
+			await assignmentService.setProjectSpecificLimits(
+				project.id,
+				{ periodUnit: 'week', maxExecutions: 10 },
+				owner.id,
+			);
+			const [ownPolicyId] = await assignmentsOf(project.id);
+
+			await projectService.deleteProject(owner, project.id);
+
+			expect(
+				await Container.get(DataSource)
+					.getRepository('ExecutionLimitPolicy')
+					.findOneBy({ id: ownPolicyId }),
+			).toBeNull();
+		});
+
+		describe('deleteProject', () => {
+			let project: Project;
+			let policyId: string;
+
+			beforeEach(async () => {
+				project = await createTeamProject('Limited', owner);
+				({ id: policyId } = await policyService.createPolicy(
+					{ name: 'Limited', periodUnit: 'month', maxExecutions: 10 },
+					owner.id,
+				));
+				await assignmentService.assignPolicyToProjects(policyId, [project.id], owner.id);
+				changes.length = 0;
+			});
+
+			it('removes the assignment of the project and keeps the shared policy', async () => {
+				await projectService.deleteProject(owner, project.id);
+
+				expect(await assignmentsOf(project.id)).toEqual([]);
+				expect(
+					await Container.get(DataSource)
+						.getRepository('ExecutionLimitPolicy')
+						.findOneBy({ id: policyId }),
+				).not.toBeNull();
+				expect(changes).toEqual([]);
+			});
+
+			it('keeps the policy when the project delete fails', async () => {
+				vi.spyOn(
+					Container.get(ProjectRepository),
+					'removeProjectForDeletion',
+				).mockRejectedValueOnce(new Error('The project delete failed'));
+
+				await expect(projectService.deleteProject(owner, project.id)).rejects.toThrow(
+					'The project delete failed',
+				);
+
+				expect(await assignmentsOf(project.id)).toEqual([policyId]);
+				expect(changes).toEqual([]);
+			});
 		});
 	});
 

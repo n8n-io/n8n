@@ -1,4 +1,10 @@
-import type { JsonValue, StepExecutionResult, StepSlots, WorkflowGraph } from '@n8n/engine';
+import type {
+	JsonValue,
+	StepExecutionResult,
+	StepInputSources,
+	StepSlots,
+	WorkflowGraph,
+} from '@n8n/engine';
 import { mintApprovalCallback, stepErrorDetails } from '@n8n/engine';
 import {
 	parseHitlCallbackReference,
@@ -499,6 +505,156 @@ describe('V1StepExecutor', () => {
 			expect(result.outputs).toEqual([[{ json: { message: 'A' } }]]);
 		});
 
+		describe('a slot fed by two edges', () => {
+			// Manual fans out to A and B, which both feed N's only input.
+			const convergingWorkflow = (nType: string, nParameters: IDataObject = {}) =>
+				converter.convert(
+					v1Workflow(
+						[
+							{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+							{ id: 'a', name: 'A', type: 'test.echoParam' },
+							{ id: 'b', name: 'B', type: 'test.echoParam' },
+							{ id: 'n', name: 'N', type: nType, parameters: nParameters },
+						],
+						{
+							Manual: {
+								main: [
+									[
+										{ node: 'A', type: 'main', index: 0 },
+										{ node: 'B', type: 'main', index: 0 },
+									],
+								],
+							},
+							A: { main: [[{ node: 'N', type: 'main', index: 0 }]] },
+							B: { main: [[{ node: 'N', type: 'main', index: 0 }]] },
+						},
+					),
+				);
+			// A's item links to the trigger's first item, B's to its second.
+			const outputsByNodeId: Record<string, StepSlots> = {
+				t: items({ seed: 1 }, { seed: 2 }),
+				a: [[{ json: { message: 'from-A' }, pairedItem: { item: 0 } }]],
+				b: [[{ json: { message: 'from-B' }, pairedItem: { item: 1 } }]],
+			};
+			const inputs: StepSlots = [
+				[{ json: { message: 'from-A' } }, { json: { message: 'from-B' } }],
+			];
+			const inputSources: StepInputSources = [
+				[
+					{ nodeId: 'a', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 },
+					{ nodeId: 'b', outputIndex: 0, iteration: 0, offset: 0, itemCount: 1 },
+				],
+			];
+
+			it('resolves $(...).item through the edge that fed each item', async () => {
+				const graph = convergingWorkflow('test.echoParam', {
+					message: "={{ $('Manual').item.json.seed }}",
+				});
+
+				const result = await testStepExecutor(graph, outputsByNodeId).execute(
+					stepRequest(graph, 'n', inputs, inputSources),
+				);
+
+				expect(result.outputs).toEqual([[{ json: { message: 1 } }, { json: { message: 2 } }]]);
+			});
+
+			it('resolves $(...).item through a later edge when the first edge is dead', async () => {
+				const graph = convergingWorkflow('test.echoParam', {
+					message: "={{ $('Manual').item.json.seed }}",
+				});
+				const { a: _deadEdge, ...onlyB } = outputsByNodeId;
+
+				const result = await testStepExecutor(graph, onlyB).execute(
+					stepRequest(graph, 'n', [[{ json: { message: 'from-B' } }]], [[inputSources[0][1]]]),
+				);
+
+				expect(result.outputs).toEqual([[{ json: { message: 2 } }]]);
+			});
+
+			describe('$prevNode', () => {
+				// B's connections come first, but A comes first in node order.
+				const edgesListedBFirst = converter.convert(
+					v1Workflow(
+						[
+							{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+							{ id: 'a', name: 'A', type: 'test.echoParam' },
+							{ id: 'b', name: 'B', type: 'test.echoParam' },
+							{
+								id: 'n',
+								name: 'N',
+								type: 'test.echoParam',
+								parameters: { message: '={{ $prevNode.name }}' },
+							},
+						],
+						{
+							Manual: {
+								main: [
+									[
+										{ node: 'B', type: 'main', index: 0 },
+										{ node: 'A', type: 'main', index: 0 },
+									],
+								],
+							},
+							B: { main: [[{ node: 'N', type: 'main', index: 0 }]] },
+							A: { main: [[{ node: 'N', type: 'main', index: 0 }]] },
+						},
+					),
+				);
+
+				it('names the first source in node order, not in edge order', async () => {
+					const result = await testStepExecutor(edgesListedBFirst, outputsByNodeId).execute(
+						stepRequest(edgesListedBFirst, 'n', inputs, inputSources),
+					);
+
+					expect(result.outputs).toEqual([
+						[{ json: { message: 'A' } }, { json: { message: 'A' } }],
+					]);
+				});
+
+				it('names the first live source when the first edge is dead', async () => {
+					const { a: _deadEdge, ...onlyB } = outputsByNodeId;
+
+					const result = await testStepExecutor(edgesListedBFirst, onlyB).execute(
+						stepRequest(
+							edgesListedBFirst,
+							'n',
+							[[{ json: { message: 'from-B' } }]],
+							[[inputSources[0][1]]],
+						),
+					);
+
+					expect(result.outputs).toEqual([[{ json: { message: 'B' } }]]);
+				});
+			});
+
+			it('links output items from every edge to their own source', async () => {
+				const graph = convergingWorkflow('test.linksToInput');
+
+				const result = await testStepExecutor(graph, outputsByNodeId).execute(
+					stepRequest(graph, 'n', inputs, inputSources),
+				);
+
+				expect(result.outputs).toEqual([
+					[
+						{
+							json: { message: 'from-A' },
+							pairedItem: {
+								item: 0,
+								sourceOverwrite: { previousNode: 'A', previousNodeOutput: 0, previousNodeRun: 0 },
+							},
+						},
+						{
+							json: { message: 'from-B' },
+							pairedItem: {
+								item: 0,
+								sourceOverwrite: { previousNode: 'B', previousNodeOutput: 0, previousNodeRun: 0 },
+							},
+						},
+					],
+				]);
+			});
+		});
+
 		it('rejects a reference to an unexecuted node', async () => {
 			const graph = expressionWorkflow({ message: "={{ $('A').first().json.message }}" });
 			const execution = testStepExecutor(graph).execute(stepRequest(graph, 'b', items({})));
@@ -827,6 +983,7 @@ describe('sub-workflows', () => {
 		graph: subWorkflowGraph,
 		workflow: { id: 'sub-workflow', name: 'Sub-workflow' },
 		triggerOutputs: [[{ json: { a: 1 } }]],
+		resolveErrorWorkflowOnFailure: true,
 	};
 	const input = items({ a: 1 }, { a: 2 });
 	const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -884,6 +1041,24 @@ describe('sub-workflows', () => {
 			],
 		});
 	});
+
+	it.each([true, false])(
+		'passes resolveErrorWorkflowOnFailure %s from the host into the declaration',
+		async (resolveErrorWorkflowOnFailure) => {
+			const { graph, executor } = executorWith('test.runsSubWorkflow', {
+				resolveSubWorkflow: vi
+					.fn()
+					.mockResolvedValue({ ...resolved, resolveErrorWorkflowOnFailure }),
+			});
+
+			const result = await executor.execute(stepRequest(graph, 'n', input));
+
+			// Read through the engine's declaration type, so a renamed field fails to compile.
+			expect(result.subExecution?.resolveErrorWorkflowOnFailure).toBe(
+				resolveErrorWorkflowOnFailure,
+			);
+		},
+	);
 
 	it('starts a fire-and-forget call as a detached sub-execution and keeps the node outputs', async () => {
 		const { graph, executor } = executorWith('test.firesSubWorkflow');

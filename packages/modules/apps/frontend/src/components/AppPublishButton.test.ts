@@ -17,7 +17,7 @@ const { confirm, showError, showMessage, track } = vi.hoisted(() => ({
 	showMessage: vi.fn(),
 	track: vi.fn(),
 }));
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal()),
 	useMessage: () => ({ confirm }),
 }));
@@ -31,7 +31,6 @@ const app = (publishedVersionId: string | null = null): AppResponse => ({
 	projectId: 'project-1',
 	name: 'Expense tracker',
 	namespace: 'expenses',
-	visibility: 'project',
 	draftVersionId: 'v2',
 	publishedVersionId,
 	publishedUrl: publishedVersionId ? PUBLISHED_URL : null,

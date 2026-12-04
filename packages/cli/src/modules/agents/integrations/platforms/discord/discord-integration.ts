@@ -40,6 +40,7 @@ import {
 import { DiscordGateway, type DiscordConnection } from './discord-gateway';
 import {
 	executeDiscordContextQuery,
+	fetchDiscordAccount,
 	fetchDiscordApplicationMetadata,
 	settleDiscordActionMessage,
 } from './discord-operations';
@@ -102,6 +103,15 @@ export class DiscordIntegration extends AgentChatIntegration {
 		useNodeToolWhen: [
 			'Discord is only a backend API step and the agent does not need to be connected as a Discord chat surface.',
 			'The Discord operation is performed by a non-Agent workflow, or the exact operation is not listed in the Agent integration capabilities.',
+		],
+		setupSteps: [
+			'Each Agent needs its own Discord application and bot, so setup always creates a new credential. A bot that a workflow or another Agent uses does not work here.',
+			'The user needs the Manage Server permission on the Discord server.',
+			'Click Open Discord Developer Portal and create a new application. On General Information, copy the Application ID and Public Key.',
+			'Open the Bot section and copy the bot token. If it is hidden, click Reset Token first. Turn on Message Content Intent.',
+			'Open OAuth2, then URL Generator. Select the bot scope and the permissions View Channels, Send Messages, Send Messages in Threads, Create Public Threads, Embed Links, Add Reactions and Read Message History. Open the generated URL to invite the bot to the server.',
+			'In the card, click New credential, enter the bot token, Application ID and Public Key, then connect. After the Agent is published, paste the interactions endpoint URL from the card into Interactions Endpoint URL on General Information, so that approval buttons work.',
+			'Messages reach the Agent also when this n8n instance runs on localhost. Approval buttons work only when Discord can reach the instance from the internet over HTTPS.',
 		],
 	};
 
@@ -231,6 +241,14 @@ export class DiscordIntegration extends AgentChatIntegration {
 
 	async fetchOriginNames(input: OriginInput, origin: AgentMessageIntegrationOrigin) {
 		return await fetchDiscordOriginNames(input, origin);
+	}
+
+	async describeAccount(credential: Record<string, unknown>) {
+		return await fetchDiscordAccount({
+			httpClient: this.httpClient,
+			apiUrl: DISCORD_API_URL,
+			botToken: this.extractBotToken(credential),
+		});
 	}
 
 	/** Episodic memory stays off until this channel defines its ownership policy. */
