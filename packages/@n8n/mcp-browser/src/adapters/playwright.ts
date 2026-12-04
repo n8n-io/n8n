@@ -330,11 +330,17 @@ export class PlaywrightAdapter {
 				resolve(page);
 				return;
 			}
+			if (this.findPageState(page)) return;
+			// A tab that newPage() made: use the relay's tab ID, so tab_list marks it active.
+			const createdTabId = this.relay?.takeLastCreatedTabId();
+			if (createdTabId && !this.pageStates.has(createdTabId)) {
+				log.debug('page event: created tab, id =', createdTabId);
+				this.trackPage(page, createdTabId);
+				return;
+			}
 			// Fallback: page appeared without a pending activation (e.g. popup)
 			log.debug('page event: no pendingActivation, assigning random id');
-			if (!this.findPageState(page)) {
-				this.trackPage(page);
-			}
+			this.trackPage(page);
 		});
 
 		// Detect unexpected disconnection from the browser (process crash, etc.)
@@ -402,8 +408,8 @@ export class PlaywrightAdapter {
 	): Promise<PageInfo> {
 		log.debug('newPage: creating page, url =', url ?? '(none)');
 		const page = await this.requireContext().newPage();
-		// The relay assigned an ID during Target.createTarget → createTab()
-		const tabId = this.relay?.getLastCreatedTabId();
+		// The 'page' event usually tracked it under the relay's tab ID already.
+		const tabId = this.relay?.takeLastCreatedTabId();
 		log.debug('newPage: relay tabId =', tabId);
 		const state = this.findPageState(page) ?? this.trackPage(page, tabId);
 

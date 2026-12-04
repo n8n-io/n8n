@@ -235,9 +235,14 @@ export class CDPRelayServer {
 	// Public helpers for the adapter
 	// =========================================================================
 
-	/** Get the ID of the most recently created tab (for adapter.newPage). */
-	getLastCreatedTabId(): string | undefined {
-		return this.lastCreatedTabId;
+	/**
+	 * The ID of the tab that `createTab` made last, once. The adapter tracks the new page
+	 * under this ID, so the page ID matches the tab ID that `listTabs` returns.
+	 */
+	takeLastCreatedTabId(): string | undefined {
+		const id = this.lastCreatedTabId;
+		this.lastCreatedTabId = undefined;
+		return id;
 	}
 
 	/** Check if a tab ID is known to the relay. */

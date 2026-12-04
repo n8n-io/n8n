@@ -300,7 +300,11 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 			throw new UserError('Only the browser nodes can use the browser');
 		}
 		// The steps run in the browser the user connected, so they need to know who runs them.
-		const { userId } = this.additionalData;
+		// A manual run that resumes after a wait (for example through a wait node's webhook)
+		// comes back without its user, so use the user whose editor started it.
+		const userId =
+			this.additionalData.userId ??
+			(this.mode === 'manual' ? this.runExecutionData?.pushRefUserId : undefined);
 		if (!userId) {
 			throw new UserError('Browser steps only run in executions that a user starts');
 		}
