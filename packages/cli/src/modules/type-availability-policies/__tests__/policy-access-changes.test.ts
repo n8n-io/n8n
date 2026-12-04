@@ -309,7 +309,10 @@ describe('applyProjectAccessChanges', () => {
 		attachments: [{ policyId: 'instance', rules, priority: 0, isFloor: false }],
 		defaultAction,
 	});
-	const projectOf = (rules: PolicyRule[]) => ({ rules, defaultAction: 'allow' as const });
+	const projectOf = (rules: PolicyRule[], defaultAction: 'allow' | 'deny' = 'allow') => ({
+		rules,
+		defaultAction,
+	});
 
 	const composedOf = (
 		instance: ScopePolicy,
@@ -408,6 +411,48 @@ describe('applyProjectAccessChanges', () => {
 		);
 
 		expect(after).toEqual([]);
+	});
+
+	it('inherit removes the name rules for the type and keeps the package and extends rules', () => {
+		const before = [
+			rule('deny-slack', 'deny', { kind: 'name', value: SLACK }),
+			rule('allow-base', 'allow', { kind: 'package', value: 'n8n-nodes-base' }),
+			rule('deny-oauth', 'deny', { kind: 'extends', value: 'oAuth2Api' }),
+		];
+
+		const after = applyProjectAccessChanges(
+			projectOf(before),
+			delegateSlack,
+			[{ type: SLACK, access: 'inherit' }],
+			nodeResolvers(),
+		);
+
+		expect(after.map((r) => r.id)).toEqual(['allow-base', 'deny-oauth']);
+		expect(composedOf(delegateSlack, after, SLACK)).toBe('allow');
+	});
+
+	describe('a project whose default action is deny', () => {
+		it('allow of a type that the instance allows adds an allow rule', () => {
+			const after = applyProjectAccessChanges(
+				projectOf([], 'deny'),
+				scopeOf([]),
+				[{ type: SLACK, access: 'allow' }],
+				nodeResolvers(),
+			);
+
+			expect(after).toEqual([rule('new-1', 'allow', { kind: 'name', value: SLACK })]);
+		});
+
+		it('deny of a type that the instance allows adds no rule', () => {
+			const after = applyProjectAccessChanges(
+				projectOf([rule('allow-slack', 'allow', { kind: 'name', value: SLACK })], 'deny'),
+				scopeOf([]),
+				[{ type: SLACK, access: 'deny' }],
+				nodeResolvers(),
+			);
+
+			expect(after).toEqual([]);
+		});
 	});
 
 	it('leaves the rules as they are when the same change runs again', () => {

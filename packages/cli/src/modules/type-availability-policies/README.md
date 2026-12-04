@@ -495,13 +495,14 @@ policy (`evaluateComposedType`). It places a `name` rule, as described above, wh
 verdict is not the requested one or when the instance denies the type. Thus:
 
 - `allow` of a type that the instance allows removes the project rules that name it. When a
-  project `package` or `extends` rule restricts the type, it places an `allow` rule before it.
+  project `package` or `extends` rule or the project default action restricts the type, it
+  places an `allow` rule.
 - `allow` of a type that the instance leaves to projects places an `allow` rule, unless another
   project rule already allows the type.
 - `deny` of a type that the instance leaves to projects removes the `name` rules for it. When
   another project rule still allows the type, it places a `deny` rule.
 - `deny` of a type that the instance allows places a `deny` rule, unless another project rule
-  already restricts the type.
+  or the project default action already restricts the type.
 - When the instance denies the type, no project rule changes the verdict. The write places the
   requested rule, and an `allow` rule gets the `blockedByInstance` warning.
 
