@@ -235,7 +235,7 @@ describe('useRestrictReviewStore', () => {
 			const review = useRestrictReviewStore();
 
 			await expect(
-				review.reviewBulkRestrict(useInstancePolicyStore(), 'node', 'deny', types),
+				review.reviewBulkRestrict(useInstancePolicyStore(), 'node', 'deny', types, types.length),
 			).resolves.toBe(true);
 			expect(review.bulkRequest).toBeNull();
 		});
@@ -247,7 +247,13 @@ describe('useRestrictReviewStore', () => {
 			});
 			const review = useRestrictReviewStore();
 
-			const confirmed = review.reviewBulkRestrict(useInstancePolicyStore(), 'node', 'deny', types);
+			const confirmed = review.reviewBulkRestrict(
+				useInstancePolicyStore(),
+				'node',
+				'deny',
+				types,
+				types.length,
+			);
 			await vi.waitFor(() =>
 				expect(review.bulkRequest).toEqual({
 					kind: 'node',
@@ -267,7 +273,13 @@ describe('useRestrictReviewStore', () => {
 			mocks.fetchNodeTypeUsage.mockRejectedValue(new Error('offline'));
 			const review = useRestrictReviewStore();
 
-			const confirmed = review.reviewBulkRestrict(useInstancePolicyStore(), 'node', 'deny', types);
+			const confirmed = review.reviewBulkRestrict(
+				useInstancePolicyStore(),
+				'node',
+				'deny',
+				types,
+				types.length,
+			);
 			await vi.waitFor(() =>
 				expect(review.bulkRequest?.items).toEqual(types.map((type) => ({ ...type, usage: null }))),
 			);
@@ -281,7 +293,13 @@ describe('useRestrictReviewStore', () => {
 			mocks.fetchNodeTypeUsage.mockReturnValue(counts.promise);
 			const review = useRestrictReviewStore();
 
-			const confirmed = review.reviewBulkRestrict(useInstancePolicyStore(), 'node', 'deny', types);
+			const confirmed = review.reviewBulkRestrict(
+				useInstancePolicyStore(),
+				'node',
+				'deny',
+				types,
+				types.length,
+			);
 			expect(types.every(({ name }) => review.isChecking('node', name))).toBe(true);
 
 			counts.resolve({});
@@ -294,7 +312,13 @@ describe('useRestrictReviewStore', () => {
 			mocks.fetchNodeTypeUsage.mockReturnValue(counts.promise);
 			const review = useRestrictReviewStore();
 
-			const confirmed = review.reviewBulkRestrict(useInstancePolicyStore(), 'node', 'deny', types);
+			const confirmed = review.reviewBulkRestrict(
+				useInstancePolicyStore(),
+				'node',
+				'deny',
+				types,
+				types.length,
+			);
 			review.supersede('node', [SLACK]);
 			counts.resolve({ [NOTION]: IN_USE });
 
@@ -305,7 +329,13 @@ describe('useRestrictReviewStore', () => {
 		it('cancels the open bulk review when all reviews are cancelled', async () => {
 			const review = useRestrictReviewStore();
 
-			const confirmed = review.reviewBulkRestrict(useInstancePolicyStore(), 'node', 'deny', types);
+			const confirmed = review.reviewBulkRestrict(
+				useInstancePolicyStore(),
+				'node',
+				'deny',
+				types,
+				types.length,
+			);
 			await vi.waitFor(() => expect(review.bulkRequest).not.toBeNull());
 			review.cancelAll();
 

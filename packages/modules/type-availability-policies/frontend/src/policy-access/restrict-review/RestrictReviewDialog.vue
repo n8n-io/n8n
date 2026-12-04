@@ -82,7 +82,7 @@ const CONSEQUENCE_KEY: Record<NodeTypeAvailabilityScope, BaseTextKey> = {
 	project: 'typeAvailabilityPolicies.restrictReview.project.consequence',
 };
 
-type TitleKeys = {
+type ReviewKeys = {
 	title: BaseTextKey;
 	bulkTitle: Record<RestrictedTypeKind, BaseTextKey>;
 	bulkDescription: Record<RestrictedTypeKind, BaseTextKey>;
@@ -90,7 +90,7 @@ type TitleKeys = {
 	bulkConfirm: BaseTextKey;
 };
 
-const TITLE_KEY: Record<ReviewedAccess, TitleKeys> = {
+const REVIEW_KEY: Record<ReviewedAccess, ReviewKeys> = {
 	deny: {
 		title: 'typeAvailabilityPolicies.restrictReview.title',
 		bulkTitle: {
@@ -213,16 +213,16 @@ function projectBulkContent(bulk: BulkRestrictReviewRequest, known: number): Rev
 function instanceBulkContent(bulk: BulkRestrictReviewRequest, used: number): ReviewContent {
 	return {
 		bulk: true,
-		title: i18n.baseText(TITLE_KEY[bulk.access].bulkTitle[bulk.kind], {
+		title: i18n.baseText(REVIEW_KEY[bulk.access].bulkTitle[bulk.kind], {
 			adjustToNumber: bulk.total,
 			interpolate: { count: String(bulk.total) },
 		}),
-		description: i18n.baseText(TITLE_KEY[bulk.access].bulkDescription[bulk.kind], {
+		description: i18n.baseText(REVIEW_KEY[bulk.access].bulkDescription[bulk.kind], {
 			adjustToNumber: used,
 			interpolate: { affected: String(used), total: String(bulk.total) },
 		}),
 		lines: bulkItemLines(bulk.items),
-		actionLabel: i18n.baseText(TITLE_KEY[bulk.access].bulkConfirm, {
+		actionLabel: i18n.baseText(REVIEW_KEY[bulk.access].bulkConfirm, {
 			interpolate: { count: String(bulk.total) },
 		}),
 	};
@@ -240,14 +240,14 @@ const content = computed((): ReviewContent | null => {
 	if (!single) return null;
 	return {
 		bulk: false,
-		title: i18n.baseText(TITLE_KEY[single.access].title, {
+		title: i18n.baseText(REVIEW_KEY[single.access].title, {
 			interpolate: { name: single.label },
 		}),
 		description: i18n.baseText(
 			descriptionKeys(single.access, single.kind)[single.usage ? 'known' : 'unknown'],
 		),
 		lines: single.usage ? [usesText(single.usage), activeText(single.usage)] : [],
-		actionLabel: i18n.baseText(TITLE_KEY[single.access].confirm),
+		actionLabel: i18n.baseText(REVIEW_KEY[single.access].confirm),
 	};
 });
 
