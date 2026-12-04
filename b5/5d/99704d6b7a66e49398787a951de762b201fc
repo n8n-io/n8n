@@ -1,0 +1,19 @@
+packages/cli/src/modules/apps/bindings/app-workflow.adapter.ts
+  s_e3862a4c339a0a::t_85f3999a29e3b4 42,74,78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b55d99704d6b7a66e49398787a951de762b201fc",
+  "prompts": {},
+  "sessions": {
+    "s_e3862a4c339a0a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9f125aeb-bea3-4136-be51-71986c35f2a5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

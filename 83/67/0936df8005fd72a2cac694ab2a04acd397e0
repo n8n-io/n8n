@@ -1,0 +1,19 @@
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_006cac13d0acb1::t_4b91dd3fc7610f 73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "83670936df8005fd72a2cac694ab2a04acd397e0",
+  "prompts": {},
+  "sessions": {
+    "s_006cac13d0acb1": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "fcfb5688-d45c-45bd-a210-1efd634087a8",
+        "model": "grok-4.7"
+      },
+      "human_author": "Ali Elkhateeb <ali.elkhateeb@n8n.io>"
+    }
+  }
+}

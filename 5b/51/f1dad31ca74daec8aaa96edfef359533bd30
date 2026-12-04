@@ -1,0 +1,39 @@
+packages/@n8n/api-types/src/dto/promotions/promotion-environment.dto.ts
+  s_7b180ea0db8da1::t_d14ca3ff231ff5 197-200
+packages/cli/src/modules/promotions.ee/database/repositories/promotion-environment-project.repository.ts
+  s_7b180ea0db8da1::t_d14ca3ff231ff5 4,68-77
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
+  s_7b180ea0db8da1::t_33e26a972df647 86
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-environment.dto.test.ts
+  s_7b180ea0db8da1::t_d14ca3ff231ff5 43
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionEnvironmentPublicDto.generated.yml
+  ai_agent 64-78,120,188-202,247
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionEnvironments.generated.yml
+  ai_agent 8,112-126,158,225-239,274
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  s_7b180ea0db8da1::t_15a50e164e3bf1 169,174-176,366,368,373-395,399,412
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environments.service.test.ts
+  s_7b180ea0db8da1::t_47c52d0eaf1f7f 114-115
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_7b180ea0db8da1::t_aed7647ab91c57 2694-2714,2723-2737
+  s_7b180ea0db8da1::t_f5faf65e366dfd 2716-2717
+  s_7b180ea0db8da1::t_48833600421ff6 2715,2718-2722
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_7b180ea0db8da1::t_1b1a276f5f9b18 356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "5b51f1dad31ca74daec8aaa96edfef359533bd30",
+  "prompts": {},
+  "sessions": {
+    "s_7b180ea0db8da1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "34b49083-8d5c-494f-9a90-2f2915fc9bdb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
