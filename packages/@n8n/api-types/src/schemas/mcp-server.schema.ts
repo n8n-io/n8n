@@ -34,7 +34,7 @@ export const MCP_SERVER_SKILLS_MAX_COUNT = 100;
 
 export const mcpServerNameSchema = z.string().trim().min(1).max(MCP_SERVER_NAME_MAX_LENGTH);
 
-/** Path segment of the server URL `/mcp-servers/<slug>`. It never changes after the create. */
+/** Path segment of the server URL `/mcp-servers/<slug>`. */
 export const mcpServerSlugSchema = z
 	.string()
 	.trim()
@@ -341,7 +341,7 @@ export const mcpServerShareSchema = z.discriminatedUnion('canConnect', [
 ]);
 export type McpServerShare = z.infer<typeof mcpServerShareSchema>;
 
-/** `reserved`: a deleted server used the slug. Its URL never points to another server. */
+/** `reserved`: a deleted server used the slug, or a server moved away from it. Its URL never points to another server. */
 export const mcpServerSlugAvailabilitySchema = z.object({
 	available: z.boolean(),
 	reason: z.enum(['taken', 'reserved']).nullable(),
@@ -416,6 +416,8 @@ export function isValidFixedInputValue(
 export const mcpServerToolFieldSchema = z.object({
 	name: z.string(),
 	type: mcpServerToolFieldTypeSchema,
+	/** The text of a trigger input in the workflow, when the name differs from it (a Form field label). */
+	label: z.string().optional(),
 });
 export type McpServerToolField = z.infer<typeof mcpServerToolFieldSchema>;
 
@@ -596,6 +598,53 @@ export const mcpServerConnectionsResponseSchema = z.object({
 });
 export type McpServerConnectionsResponse = z.infer<typeof mcpServerConnectionsResponseSchema>;
 
+/** `unfinished`: the run was still going when the call stopped waiting for it. */
+export const mcpServerToolCallStatusSchema = z.enum(['success', 'error', 'unfinished']);
+export type McpServerToolCallStatus = z.infer<typeof mcpServerToolCallStatusSchema>;
+
+export const mcpServerToolCallSortBySchema = z.enum([
+	'startedAt',
+	'durationMs',
+	'toolName',
+	'status',
+]);
+export type McpServerToolCallSortBy = z.infer<typeof mcpServerToolCallSortBySchema>;
+
+export const mcpServerToolCallSortDirectionSchema = z.enum(['asc', 'desc']);
+export type McpServerToolCallSortDirection = z.infer<typeof mcpServerToolCallSortDirectionSchema>;
+
+/** One logged tool call on a custom MCP server. */
+export const mcpServerToolCallSchema = z.object({
+	id: z.number().int(),
+	toolId: z.string().uuid().nullable(),
+	toolName: z.string(),
+	toolKind: mcpServerToolKindSchema,
+	targetId: z.string().nullable(),
+	/** `null` when the user who made the call was deleted. */
+	caller: mcpServerPersonSchema.nullable(),
+	clientName: z.string(),
+	status: mcpServerToolCallStatusSchema,
+	durationMs: z.number().int().nonnegative(),
+	/** Workflow execution ID when a workflow run started. `null` otherwise. */
+	executionId: z.string().nullable(),
+	/** Safe error summary returned to the client on failure. `null` on success. */
+	errorMessage: z.string().nullable(),
+	startedAt: z.string().datetime(),
+});
+export type McpServerToolCallResponse = z.infer<typeof mcpServerToolCallSchema>;
+
+export const mcpServerToolCallsResponseSchema = z.object({
+	items: z.array(mcpServerToolCallSchema),
+	/** Number of matching calls, at most `MCP_SERVER_TOOL_CALLS_MAX_ROWS`. */
+	total: z.number().int().nonnegative(),
+	/** Distinct tools and callers available to filter on for this server. */
+	filters: z.object({
+		tools: z.array(z.string()),
+		callers: z.array(mcpServerPersonSchema),
+	}),
+});
+export type McpServerToolCallsResponse = z.infer<typeof mcpServerToolCallsResponseSchema>;
+
 /** Where a builder action came from. Telemetry and the Assistant tool use it. */
 export const mcpServerActionSourceSchema = z.enum(['ui', 'assistant']);
 export type McpServerActionSource = z.infer<typeof mcpServerActionSourceSchema>;
@@ -621,6 +670,7 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	skillCandidates: 'mcpServer:update',
 	addSkills: 'mcpServer:update',
 	listConnections: 'mcpServer:read',
+	listToolCalls: 'mcpServer:read',
 	// Block, restore access, and remove change who can use the server.
 	blockPerson: 'mcpServer:update',
 	restoreAccess: 'mcpServer:update',

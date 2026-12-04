@@ -436,6 +436,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'app-interacted': (event) => this.appInteracted(event),
 			'app-bindings-changed': (event) => this.appBindingsChanged(event),
 			'mcp-server-created': (event) => this.mcpServerCreated(event),
+			'mcp-server-url-changed': (event) => this.mcpServerUrlChanged(event),
 			'mcp-server-deleted': (event) => this.mcpServerDeleted(event),
 			'mcp-server-tool-added': (event) => this.mcpServerToolAdded(event),
 			'mcp-server-tool-called': (event) => this.mcpServerToolCalled(event),
@@ -658,6 +659,22 @@ export class TelemetryEventRelay extends EventRelay {
 		});
 	}
 
+	private mcpServerUrlChanged({
+		serverId,
+		userId,
+		connectionCount,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-url-changed']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CHANGED_CUSTOM_MCP_SERVER_URL, {
+			server_id: serverId,
+			user_id: userId,
+			connection_count: connectionCount,
+			source,
+			thread_id: threadId,
+		});
+	}
+
 	private mcpServerDeleted({
 		serverId,
 		projectId,
@@ -680,6 +697,7 @@ export class TelemetryEventRelay extends EventRelay {
 		source,
 		threadId,
 		toolKind,
+		workflowTrigger,
 	}: RelayEventMap['mcp-server-tool-added']) {
 		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_ADDED_TOOL_TO_CUSTOM_MCP_SERVER, {
 			server_id: serverId,
@@ -687,6 +705,7 @@ export class TelemetryEventRelay extends EventRelay {
 			source,
 			thread_id: threadId,
 			tool_kind: toolKind,
+			workflow_trigger: workflowTrigger,
 		});
 	}
 
@@ -695,6 +714,7 @@ export class TelemetryEventRelay extends EventRelay {
 		userId,
 		clientName,
 		toolKind,
+		workflowTrigger,
 		status,
 		durationMs,
 	}: RelayEventMap['mcp-server-tool-called']) {
@@ -703,6 +723,7 @@ export class TelemetryEventRelay extends EventRelay {
 			user_id: userId,
 			client_name: clientName,
 			tool_kind: toolKind,
+			workflow_trigger: workflowTrigger,
 			status,
 			duration_ms: durationMs,
 		});

@@ -724,11 +724,11 @@ describe('McpServerContentsTab', () => {
 			// Blocked workflows stay in the list with their reason, an open link, and no Set up
 			const manualRow = rowFor('Manual start');
 			expect(within(manualRow).getByTestId('mcp-workflow-picker-reason')).toHaveTextContent(
-				"Needs the trigger 'When Executed by Another Workflow'",
+				'Needs a supported trigger',
 			);
 			expect(within(manualRow).getByTestId('tools-connection-row-disabled')).toHaveAttribute(
 				'aria-label',
-				'An MCP server runs each tool as a sub-workflow. This trigger receives the inputs from the AI client and starts the workflow.',
+				'Workflow tools must start with one of these triggers: When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger.',
 			);
 			expect(within(manualRow).getByTestId('mcp-workflow-picker-open')).toHaveAttribute(
 				'href',
@@ -1306,6 +1306,40 @@ describe('McpServerContentsTab', () => {
 			expect(link).toHaveTextContent('Open workflow');
 			expect(link.closest('a') ?? link).toHaveAttribute('href', '/workflow/wf-5');
 			expect(link.closest('a') ?? link).toHaveAttribute('target', '_blank');
+		});
+
+		it('shows the Form label next to an input name that differs from it', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.getToolDetail.mockResolvedValue(
+				toolDetail({
+					inputs: [
+						{
+							name: 'field_7ec26292',
+							label: '名前',
+							type: 'string',
+							mode: 'ai',
+							description: '',
+							required: false,
+						},
+						{ name: 'days', type: 'number', mode: 'ai', description: '', required: false },
+					],
+				}),
+			);
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+
+			const inputRows = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+			expect(within(inputRows[0]).getByTestId('mcp-tool-dialog-input-name')).toHaveTextContent(
+				'field_7ec26292',
+			);
+			expect(within(inputRows[0]).getByTestId('mcp-tool-dialog-input-label')).toHaveTextContent(
+				'名前',
+			);
+			expect(
+				within(inputRows[1]).queryByTestId('mcp-tool-dialog-input-label'),
+			).not.toBeInTheDocument();
 		});
 
 		it('lists trigger inputs and last-execution output fields in open sections', async () => {

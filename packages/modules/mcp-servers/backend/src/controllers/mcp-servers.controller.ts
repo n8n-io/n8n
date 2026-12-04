@@ -59,6 +59,19 @@ export class McpServersController {
 		return await this.service.slugAvailability(query.slug);
 	}
 
+	/** Slug check for renaming an existing server, gated by `update` instead of `create`. */
+	@Get('/:serverId/slug-available')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.update)
+	async serverSlugAvailable(
+		req: ServerRequest,
+		_res: unknown,
+		@Query query: McpServerSlugQueryDto,
+	) {
+		await this.flagGate.assertEnabled();
+		const { projectId, serverId } = req.params;
+		return await this.service.slugAvailability(query.slug, { projectId, serverId });
+	}
+
 	/** One server with its tools. Each tool says if it is broken, and why. */
 	@Get('/:serverId')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.read)
@@ -77,7 +90,10 @@ export class McpServersController {
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.update)
 	async update(req: ServerRequest, _res: unknown, @Body dto: UpdateMcpServerDto) {
 		await this.flagGate.assertEnabled();
-		return await this.service.update(req.params.projectId, req.params.serverId, dto);
+		return await this.service.update(req.params.projectId, req.params.serverId, dto, {
+			userId: req.user.id,
+			source: 'ui',
+		});
 	}
 
 	@Delete('/:serverId')
