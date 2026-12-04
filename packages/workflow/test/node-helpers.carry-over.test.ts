@@ -1367,6 +1367,25 @@ describe('carryOverNodeParameters', () => {
 			expect(result.droppedCredentials).toEqual([]);
 		});
 
+		it('should list a credential when the types of the current version are not known', () => {
+			const result = carry(
+				node(
+					3,
+					{
+						url: 'https://example.com',
+						authentication: 'genericCredentialType',
+						genericAuthType: '={{ $json.type }}',
+					},
+					{ httpBasicAuth: basicAuth },
+				),
+				httpRequestV3,
+				desc(4, []),
+				4,
+			);
+
+			expect(result.droppedCredentials).toEqual(['httpBasicAuth']);
+		});
+
 		it('should list nothing when an expression selects the credential type', () => {
 			const result = carry(
 				node(
@@ -1399,6 +1418,34 @@ describe('getUnfitNodeConnections', () => {
 		expect(getUnfitNodeConnections('Node', connections, ['main'], ['main', 'main'])).toEqual([
 			[main('Node', 3), main('C')],
 		]);
+	});
+
+	it('should return the connections of an output that changed to or from the error output', () => {
+		const error = { type: 'main' as const, category: 'error' as const };
+		const connections: IConnections = {
+			Node: { main: [[main('A')], [main('B')], [main('C')]] },
+		};
+
+		expect(
+			getUnfitNodeConnections('Node', connections, ['main'], ['main', error], undefined, [
+				'main',
+				'main',
+				error,
+			]),
+		).toEqual([
+			[main('Node', 1), main('B')],
+			[main('Node', 2), main('C')],
+		]);
+		expect(
+			getUnfitNodeConnections(
+				'Node',
+				connections,
+				['main'],
+				['main', 'main', 'main', error],
+				undefined,
+				['main', 'main', error],
+			),
+		).toEqual([[main('Node', 2), main('C')]]);
 	});
 
 	it('should return nothing when all connections fit', () => {

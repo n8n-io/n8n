@@ -258,6 +258,9 @@ const showVersionPicker = computed(
 	() =>
 		isVersionPickerEnabled.value &&
 		!props.isEmbeddedInCanvas &&
+		// The result banner shows only for the node that is open in the node details view.
+		!!node.value &&
+		ndvStore.value.activeNodeName === node.value.name &&
 		versionChoices.value.listed.length > 1,
 );
 
@@ -715,6 +718,9 @@ const applyNodeVersion = (targetVersion: number) => {
 	);
 
 	const fromVersion = currentNode.typeVersion;
+	const workflow = { expression: workflowDocumentStore.value.getExpressionHandler() };
+	// The write changes the node in place, so read the outputs of the current version first.
+	const previousOutputs = NodeHelpers.getNodeOutputs(workflow, currentNode, currentType);
 	workflowDocumentStore.value.setNodeTypeVersion(
 		currentNode.name,
 		targetVersion,
@@ -723,7 +729,6 @@ const applyNodeVersion = (targetVersion: number) => {
 
 	// The ports can depend on the parameters of the node, so read them after the write.
 	const updatedNode = workflowDocumentStore.value.getNodeByName(currentNode.name) ?? currentNode;
-	const workflow = { expression: workflowDocumentStore.value.getExpressionHandler() };
 	// A port expression that gives no list did not resolve. Keep every connection then.
 	const arePortsKnown = [targetType.inputs, targetType.outputs].every((ports) => {
 		if (Array.isArray(ports)) return true;
@@ -742,6 +747,7 @@ const applyNodeVersion = (targetVersion: number) => {
 				NodeHelpers.getNodeInputs(workflow, updatedNode, targetType),
 				NodeHelpers.getNodeOutputs(workflow, updatedNode, targetType),
 				(name) => workflowDocumentStore.value.getNodeByName(name)?.type,
+				previousOutputs,
 			)
 		: [];
 	const removedConnections: typeof unfitConnections = [];
@@ -756,15 +762,13 @@ const applyNodeVersion = (targetVersion: number) => {
 		removedConnections.push(connection);
 	}
 
-	if (ndvStore.value.activeNodeName === currentNode.name) {
-		ndvStore.value.setNodeVersionChange(currentNode.id, {
-			setAside,
-			changedDefaults,
-			removedConnections,
-			droppedCredentials,
-			fromVersion,
-		});
-	}
+	ndvStore.value.setNodeVersionChange(currentNode.id, {
+		setAside,
+		changedDefaults,
+		removedConnections,
+		droppedCredentials,
+		fromVersion,
+	});
 
 	// The node object keeps its identity, so the node watcher does not run.
 	setNodeValues();

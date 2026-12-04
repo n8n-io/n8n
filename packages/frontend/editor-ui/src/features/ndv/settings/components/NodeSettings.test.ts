@@ -854,9 +854,9 @@ describe('NodeSettings', () => {
 		it.each([
 			['the panel has no active node', null],
 			['another node is the active node', 'Other node'],
-		])('updates the node but keeps no version change when %s', async (_, activeNodeName) => {
+		])('keeps the version line when %s', async (_, activeNodeName) => {
 			const node = nodeOnVersion(1);
-			const { findByTestId, queryByTestId, workflowDocumentStore } = renderVersioned({
+			const { findByTestId, queryByTestId } = renderVersioned({
 				node,
 				props: { activeNode: node },
 				beforeMount: () => {
@@ -865,11 +865,8 @@ describe('NodeSettings', () => {
 				},
 			});
 
-			await fireEvent.click(await findByTestId('node-version-select'));
-
-			expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(2);
-			expect(useNDVStore(workflowDocumentStore.documentId).nodeVersionChanges).toEqual({});
-			expect(queryByTestId('node-version-change-banner')).not.toBeInTheDocument();
+			expect(await findByTestId('node-version')).toBeInTheDocument();
+			expect(queryByTestId('node-version-select')).not.toBeInTheDocument();
 		});
 
 		it.each([true, false])(
@@ -1032,13 +1029,13 @@ describe('NodeSettings', () => {
 			const otherNode = (name: string) =>
 				createTestNode({ name, type: httpNode.type, typeVersion: 2 });
 			const main = (node: string, index = 0) => ({ node, type: 'main' as const, index });
-			const twoOutputs = { main: [[main('A')], [main('B')]] };
+			const twoOutputs = () => ({ main: [[main('A')], [main('B')]] });
 
 			it('removes the connection of an output that the version does not have', async () => {
 				const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
 					nodeTypes: [{ ...typeV1, outputs: ['main', 'main'] }, typeV2],
 					nodes: [otherNode('A'), otherNode('B')],
-					connections: { [httpNode.name]: twoOutputs },
+					connections: { [httpNode.name]: twoOutputs() },
 				});
 
 				// The store removes the connection and keeps the slot.
@@ -1064,7 +1061,7 @@ describe('NodeSettings', () => {
 						} as INodeTypeDescription,
 					],
 					nodes: [otherNode('A'), otherNode('B')],
-					connections: { [httpNode.name]: twoOutputs },
+					connections: { [httpNode.name]: twoOutputs() },
 				});
 
 				expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual({
@@ -1093,6 +1090,23 @@ describe('NodeSettings', () => {
 				).toHaveTextContent('1 connection removed');
 			});
 
+			it('removes the connection that moves between an output and the error output', async () => {
+				const { workflowDocumentStore, getByTestId } = await renderAndUpdate({
+					node: { ...nodeOnVersion(1), onError: 'continueErrorOutput' },
+					nodeTypes: [{ ...typeV1, outputs: ['main', 'main'] }, typeV2],
+					nodes: [otherNode('A'), otherNode('B'), otherNode('C')],
+					connections: { [httpNode.name]: { main: [[main('A')], [main('B')], [main('C')]] } },
+				});
+
+				// Output 1 is the error output on the new version, and the old error output is gone.
+				expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual({
+					main: [[main('A')], [], []],
+				});
+				expect(
+					getByTestId('node-version-change-connections').querySelector('summary'),
+				).toHaveTextContent('2 connections removed');
+			});
+
 			it('keeps the connections when the outputs of that version cannot be read', async () => {
 				const { workflowDocumentStore, queryByTestId } = await renderAndUpdate({
 					nodeTypes: [
@@ -1103,10 +1117,10 @@ describe('NodeSettings', () => {
 						} as INodeTypeDescription,
 					],
 					nodes: [otherNode('A'), otherNode('B')],
-					connections: { [httpNode.name]: structuredClone(twoOutputs) },
+					connections: { [httpNode.name]: twoOutputs() },
 				});
 
-				expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual(twoOutputs);
+				expect(workflowDocumentStore.connectionsBySourceNode[httpNode.name]).toEqual(twoOutputs());
 				expect(queryByTestId('node-version-change-connections')).not.toBeInTheDocument();
 			});
 
