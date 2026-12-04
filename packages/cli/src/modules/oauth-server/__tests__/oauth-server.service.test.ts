@@ -1433,7 +1433,13 @@ describe('OAuthServerService', () => {
 				'https://example.com/callback',
 			);
 
-			expect(eventService.emit).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalledWith('mcp-oauth-completed', expect.anything());
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'token',
+				outcome: 'ok',
+				resourceUrl: formResourceUrl,
+				surface: 'trigger',
+			});
 		});
 
 		it('should handle authorization code exchange without redirect URI', async () => {
@@ -1765,13 +1771,14 @@ describe('OAuthServerService', () => {
 				'https://n8n.example.com/mcp-server/http', // slash stripped
 				expect.any(Function),
 			);
-			expect(eventService.emit).not.toHaveBeenCalledWith(
-				'mcp-server-oauth-step',
-				expect.anything(),
-			);
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'refresh',
+				outcome: 'ok',
+				resourceUrl: 'https://n8n.example.com/mcp-server/http',
+			});
 		});
 
-		it('should emit mcp-server-oauth-step for custom MCP server refreshes (even when resource is omitted)', async () => {
+		it('should record the granted resource of a refresh when the request names none', async () => {
 			urlServiceMock.getInstanceBaseUrl.mockReturnValue('https://n8n.example.com');
 			const client = {
 				client_id: 'client-123',
@@ -1799,13 +1806,14 @@ describe('OAuthServerService', () => {
 
 			await service.exchangeRefreshToken(client, 'old-refresh-token');
 
-			expect(eventService.emit).toHaveBeenCalledWith('mcp-server-oauth-step', {
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
 				step: 'refresh',
 				outcome: 'ok',
+				resourceUrl: 'https://n8n.example.com/mcp-servers/sales-tools',
 			});
 		});
 
-		it('should emit mcp-server-oauth-step failure for custom MCP server refresh errors', async () => {
+		it('should record a failed refresh with its outcome and rethrow the error', async () => {
 			urlServiceMock.getInstanceBaseUrl.mockReturnValue('https://n8n.example.com');
 			const client = {
 				client_id: 'client-123',
@@ -1828,9 +1836,137 @@ describe('OAuthServerService', () => {
 				),
 			).rejects.toThrow(InvalidTargetError);
 
-			expect(eventService.emit).toHaveBeenCalledWith('mcp-server-oauth-step', {
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
 				step: 'refresh',
 				outcome: 'invalid_target',
+				resourceUrl: 'https://n8n.example.com/mcp-servers/deleted-server',
+			});
+		});
+	});
+
+	describe('OAuth flow steps', () => {
+		const client = {
+			client_id: 'client-123',
+			client_name: 'Test Client',
+			redirect_uris: ['https://example.com/callback'],
+			grant_types: ['authorization_code'],
+			token_endpoint_auth_method: 'none',
+			response_types: ['code'],
+			scope: 'read',
+			logo_uri: undefined,
+			tos_uri: undefined,
+		};
+		const params = {
+			redirectUri: 'https://example.com/callback',
+			codeChallenge: 'challenge-123',
+			resource: new URL(TEST_RESOURCE_URL),
+		};
+
+		function authorizeResponse() {
+			const res = mock<Response>();
+			res.status.mockReturnThis();
+			res.json.mockReturnThis();
+			return res;
+		}
+
+		it('records a started authorization as ok', async () => {
+			getAllowedRedirectUris.mockResolvedValue(['https://example.com/callback']);
+
+			await service.authorize(client, params, authorizeResponse());
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'oauth-flow-step',
+				expect.objectContaining({
+					step: 'authorize',
+					outcome: 'ok',
+					resourceUrl: TEST_RESOURCE_URL,
+				}),
+			);
+		});
+
+		it('records an unavailable resource', async () => {
+			isResourceAvailable.mockResolvedValue(false);
+
+			await service.authorize(client, params, authorizeResponse());
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'oauth-flow-step',
+				expect.objectContaining({ step: 'authorize', outcome: 'unavailable' }),
+			);
+		});
+
+		it('records a redirect URI that is not allowed', async () => {
+			getAllowedRedirectUris.mockResolvedValue(['https://other.example.com/callback']);
+
+			await service.authorize(client, params, authorizeResponse());
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'oauth-flow-step',
+				expect.objectContaining({ step: 'authorize', outcome: 'invalid_request' }),
+			);
+		});
+
+		it('records an unknown resource indicator', async () => {
+			const unknown = 'https://n8n.example.com/not-a-resource';
+
+			await service.authorize(
+				client,
+				{ ...params, resource: new URL(unknown) },
+				authorizeResponse(),
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'authorize',
+				outcome: 'invalid_target',
+				resourceUrl: unknown,
+			});
+		});
+
+		it('records an unknown authorization code and rethrows the error', async () => {
+			authorizationCodeService.findAuthorizationCode.mockResolvedValue(null);
+
+			await expect(
+				service.exchangeAuthorizationCode(
+					client,
+					'unknown-code',
+					undefined,
+					undefined,
+					new URL(TEST_RESOURCE_URL),
+				),
+			).rejects.toBeInstanceOf(InvalidGrantError);
+
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'token',
+				outcome: 'invalid_grant',
+				resourceUrl: TEST_RESOURCE_URL,
+			});
+		});
+
+		it('still returns the tokens when a listener of the step throws', async () => {
+			authorizationCodeService.findAuthorizationCode.mockResolvedValue({
+				userId: 'user-456',
+				clientId: 'client-123',
+				resource: TEST_RESOURCE_URL,
+				scope: ['workflow:read'],
+			} as AuthorizationCode);
+			tokenService.generateTokenPair.mockReturnValue({
+				accessToken: 'access-token-123',
+				refreshToken: 'refresh-token-456',
+				audience: TEST_RESOURCE_URL,
+			});
+			tokenService.saveTokenPair.mockResolvedValue();
+			tokenService.getAccessTokenExpirySeconds.mockReturnValue(3600);
+			authorizationCodeService.markAuthorizationCodeAsUsed.mockResolvedValue();
+			eventService.emit.mockImplementation((name) => {
+				if (name === 'oauth-flow-step') throw new Error('listener failed');
+				return true;
+			});
+
+			const result = await service.exchangeAuthorizationCode(client, 'auth-code-123');
+
+			expect(result.access_token).toBe('access-token-123');
+			expect(logger.warn).toHaveBeenCalledWith('Could not record an OAuth flow step', {
+				error: 'listener failed',
 			});
 		});
 	});

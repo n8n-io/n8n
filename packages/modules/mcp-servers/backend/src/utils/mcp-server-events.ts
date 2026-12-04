@@ -1,6 +1,7 @@
 import type {
 	CustomMcpWorkflowTriggerKind,
 	McpServerActionSource,
+	McpServerOAuthOutcome,
 	McpServerOAuthStep,
 	McpServerRequestOutcome,
 	McpServerShareClickClient,
@@ -36,10 +37,27 @@ export type McpServerToolDraftStatus =
 	| 'no_credits'
 	| 'not_available';
 
-export type McpServerMethodDurationStats = {
+/** One row of the hourly summary: the requests of one MCP method with one outcome. */
+export type McpServerRequestCountRow = {
+	method: string;
+	outcome: McpServerRequestOutcome;
+	count: number;
+};
+
+/** One row of the hourly summary: the duration statistics of one MCP method. */
+export type McpServerMethodDurationRow = {
+	method: string;
+	count: number;
 	p50: number;
 	p95: number;
 	max: number;
+};
+
+/** One row of the hourly summary: the OAuth steps of custom servers with one outcome. */
+export type McpServerOAuthStepRow = {
+	step: McpServerOAuthStep;
+	outcome: McpServerOAuthOutcome;
+	count: number;
 };
 
 export interface McpServerEventMap {
@@ -157,21 +175,13 @@ export interface McpServerEventMap {
 	};
 	/** Hourly summary of runtime requests and OAuth steps per main process (BigQuery only). */
 	'mcp-server-requests-summary': {
-		requestsByMethod: Record<string, Partial<Record<McpServerRequestOutcome, number>>>;
-		durationMsByMethod: Record<string, McpServerMethodDurationStats>;
-		oauthByStep: Partial<Record<McpServerOAuthStep, Record<string, number>>>;
+		requests: McpServerRequestCountRow[];
+		durations: McpServerMethodDurationRow[];
+		oauthSteps: McpServerOAuthStepRow[];
 		serverCountWithRequests: number;
 	};
 }
 
-export interface McpServerOAuthMetricsEventMap {
-	/** Internal signal from the shared OAuth server for custom MCP server resources. */
-	'mcp-server-oauth-step': {
-		step: McpServerOAuthStep;
-		outcome: string;
-	};
-}
-
 declare module '@n8n/backend-services' {
-	interface EventMap extends McpServerEventMap, McpServerOAuthMetricsEventMap {}
+	interface EventMap extends McpServerEventMap {}
 }

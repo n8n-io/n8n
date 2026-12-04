@@ -563,7 +563,7 @@ describe('McpServerView', () => {
 
 			expect(track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_COPIED_CUSTOM_MCP_SERVER_URL,
-				{ server_id: server.id },
+				{ server_id: server.id, link: 'url', source: 'server_page' },
 			);
 		});
 

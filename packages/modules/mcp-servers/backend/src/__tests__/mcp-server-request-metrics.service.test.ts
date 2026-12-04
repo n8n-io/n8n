@@ -1,6 +1,9 @@
 import { EventService } from '@n8n/backend-services';
 import { mock } from 'vitest-mock-extended';
 
+import type { OAuthFlowStepSignal, OAuthFlowStepsPort } from '../ports/oauth-flow-steps.port';
+import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
+
 import {
 	McpServerRequestMetricsService,
 	normalizeMcpMethod,
@@ -19,20 +22,40 @@ describe('normalizeMcpMethod', () => {
 });
 
 describe('McpServerRequestMetricsService', () => {
+	const BASE_URL = 'https://n8n.example.com';
+
+	function setup() {
+		const events = new EventService();
+		const emitSpy = vi.spyOn(events, 'emit');
+		const resources = mock<McpServerProtectedResource>();
+		resources.ownsResourceUrl.mockImplementation((url) =>
+			url.startsWith(`${BASE_URL}/mcp-servers/`),
+		);
+		let listener: ((signal: OAuthFlowStepSignal) => void) | undefined;
+		const unsubscribe = vi.fn(() => {
+			listener = undefined;
+		});
+		const oauthSteps = mock<OAuthFlowStepsPort>();
+		oauthSteps.subscribe.mockImplementation((next) => {
+			listener = next;
+			return unsubscribe;
+		});
+		const service = new McpServerRequestMetricsService(events, resources);
+		const sendStep = (signal: OAuthFlowStepSignal) => listener?.(signal);
+		return { service, emitSpy, oauthSteps, sendStep, unsubscribe };
+	}
+
 	it('emits nothing on flush when no requests or OAuth steps occurred', () => {
-		const events = mock<EventService>();
-		const service = new McpServerRequestMetricsService(events);
+		const { service, emitSpy } = setup();
 
 		service.flush();
 
-		expect(events.emit).not.toHaveBeenCalled();
+		expect(emitSpy).not.toHaveBeenCalled();
 	});
 
 	it('aggregates runtime requests, duration percentiles, server count, and OAuth steps then resets', () => {
-		const events = new EventService();
-		const emitSpy = vi.spyOn(events, 'emit');
-		const service = new McpServerRequestMetricsService(events);
-		service.start();
+		const { service, emitSpy, oauthSteps, sendStep, unsubscribe } = setup();
+		service.start(oauthSteps);
 
 		service.recordRequest({ method: 'tools/call', outcome: 'ok', durationMs: 100, serverId: 's1' });
 		service.recordRequest({ method: 'tools/call', outcome: 'ok', durationMs: 200, serverId: 's1' });
@@ -44,27 +67,31 @@ describe('McpServerRequestMetricsService', () => {
 		});
 		service.recordRequest({ method: 'initialize', outcome: 'disabled', durationMs: 5 });
 
-		events.emit('mcp-server-oauth-step', { step: 'authorize', outcome: 'ok' });
-		events.emit('mcp-server-oauth-step', { step: 'token', outcome: 'invalid_grant' });
-		events.emit('mcp-server-oauth-step', { step: 'refresh', outcome: 'ok' });
+		sendStep({ step: 'authorize', outcome: 'ok', surface: 'mcp-servers' });
+		sendStep({
+			step: 'token',
+			outcome: 'invalid_grant',
+			resourceUrl: `${BASE_URL}/mcp-servers/sales`,
+		});
+		sendStep({ step: 'consent', outcome: 'denied', resourceUrl: `${BASE_URL}/mcp-servers/sales` });
 
-		emitSpy.mockClear();
 		service.flush();
 
 		expect(emitSpy).toHaveBeenCalledExactlyOnceWith('mcp-server-requests-summary', {
-			requestsByMethod: {
-				'tools/call': { ok: 2, error: 1 },
-				initialize: { disabled: 1 },
-			},
-			durationMsByMethod: {
-				'tools/call': { p50: 200, p95: 500, max: 500 },
-				initialize: { p50: 5, p95: 5, max: 5 },
-			},
-			oauthByStep: {
-				authorize: { ok: 1 },
-				token: { invalid_grant: 1 },
-				refresh: { ok: 1 },
-			},
+			requests: [
+				{ method: 'tools/call', outcome: 'ok', count: 2 },
+				{ method: 'tools/call', outcome: 'error', count: 1 },
+				{ method: 'initialize', outcome: 'disabled', count: 1 },
+			],
+			durations: [
+				{ method: 'tools/call', count: 3, p50: 200, p95: 500, max: 500 },
+				{ method: 'initialize', count: 1, p50: 5, p95: 5, max: 5 },
+			],
+			oauthSteps: [
+				{ step: 'authorize', outcome: 'ok', count: 1 },
+				{ step: 'token', outcome: 'invalid_grant', count: 1 },
+				{ step: 'consent', outcome: 'denied', count: 1 },
+			],
 			serverCountWithRequests: 2,
 		});
 
@@ -73,11 +100,27 @@ describe('McpServerRequestMetricsService', () => {
 		service.flush();
 		expect(emitSpy).not.toHaveBeenCalled();
 
-		// Stop unsubscribes from OAuth step events.
 		service.stop();
-		events.emit('mcp-server-oauth-step', { step: 'authorize', outcome: 'ok' });
-		emitSpy.mockClear();
+		expect(unsubscribe).toHaveBeenCalledTimes(1);
+	});
+
+	it('counts only the OAuth steps of custom MCP server resources', () => {
+		const { service, emitSpy, oauthSteps, sendStep } = setup();
+		service.start(oauthSteps);
+
+		sendStep({ step: 'authorize', outcome: 'ok', surface: 'instance-mcp' });
+		sendStep({ step: 'token', outcome: 'ok', resourceUrl: `${BASE_URL}/mcp-server/http` });
+		sendStep({ step: 'register', outcome: 'ok' });
+		// A known surface wins over a URL that looks like a custom server.
+		sendStep({
+			step: 'refresh',
+			outcome: 'ok',
+			surface: 'form-trigger',
+			resourceUrl: `${BASE_URL}/mcp-servers/sales`,
+		});
+
 		service.flush();
+
 		expect(emitSpy).not.toHaveBeenCalled();
 	});
 });

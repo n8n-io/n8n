@@ -159,8 +159,8 @@ function openServer(server: McpServerListItem) {
 						:server="server"
 						:to="serverRoute(server)"
 						@open="openServer(server)"
-						@copy-share-link="copyShareLink(server)"
-						@copy-url="copyServerUrl(server)"
+						@copy-share-link="copyShareLink(server, 'list_card')"
+						@copy-url="copyServerUrl(server, 'list_card')"
 					/>
 				</div>
 				<N8nText

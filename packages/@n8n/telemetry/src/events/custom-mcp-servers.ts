@@ -1,5 +1,6 @@
 import {
 	CUSTOM_MCP_WORKFLOW_TRIGGER_KINDS,
+	MCP_SERVER_OAUTH_OUTCOMES,
 	MCP_SERVER_OAUTH_STEPS,
 	MCP_SERVER_REQUEST_OUTCOMES,
 	MCP_SERVER_SHARE_CLICK_METHODS,
@@ -58,7 +59,10 @@ const workflowTrigger = z
 		'The trigger that a workflow tool starts with. Absent for an agent tool, and for a call that did not start a run',
 	);
 
-/** Builder actions come from the editor, the n8n Assistant, or the instance MCP. */
+/**
+ * Builder actions come from the editor or the n8n Assistant. The instance MCP adds the source
+ * `mcp` to `mcpServerActionSourceSchema` when its custom MCP server tools ship.
+ */
 const builderSource = {
 	source: z.enum(mcpServerActionSourceSchema.options).describe('Where the builder did the action'),
 	thread_id: z
@@ -66,12 +70,6 @@ const builderSource = {
 		.optional()
 		.describe('The n8n Assistant thread that did the action. Absent outside the Assistant'),
 };
-
-const methodDurationStats = z.object({
-	p50: z.number().min(0).describe('Median request duration in milliseconds'),
-	p95: z.number().min(0).describe('95th percentile request duration in milliseconds'),
-	max: z.number().min(0).describe('Maximum request duration in milliseconds'),
-});
 
 export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 	USER_TOGGLED_CUSTOM_MCP_SERVERS: {
@@ -100,9 +98,20 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 	},
 	USER_COPIED_CUSTOM_MCP_SERVER_URL: {
 		name: 'User copied custom MCP server URL',
-		description: 'A builder copied the URL of a custom MCP server on the server page.',
+		description:
+			'A builder copied the server URL or the share link of a custom MCP server. Events before the link and source properties came only from the URL copy on the server page.',
 		properties: z.object({
 			server_id: serverId,
+			link: z
+				.enum(['url', 'share_link'])
+				.optional()
+				.describe('url: the MCP server URL. share_link: the link to the share page'),
+			source: z
+				.enum(['server_page', 'server_menu', 'list_card', 'connections_tab'])
+				.optional()
+				.describe(
+					'Where the builder clicked: the button on the server page, the menu of the server page, the menu of the card in the list, or the Connections tab',
+				),
 		}),
 	},
 	USER_OPENED_ASSISTANT_ON_CUSTOM_MCP_SERVER_PAGE: {
@@ -263,7 +272,7 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 				.enum(MCP_SERVER_TOOL_ERROR_REASONS)
 				.optional()
 				.describe(
-					'Reason the call did not succeed: invalid_input, busy, refused, not_found, run_error, still_running, or unexpected. Absent on success',
+					'Reason the call did not succeed: invalid_input, busy, refused, not_found, run_error, still_running, or unexpected. Absent on success. not_found: the tool has no target any more. A target that the workflow or agent reports as gone is refused, with refusal_reason not_found or moved, so count all three for "target gone"',
 				),
 			refusal_reason: z
 				.enum(MCP_SERVER_TOOL_REFUSAL_REASONS)
@@ -276,7 +285,7 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 				.min(0)
 				.optional()
 				.describe(
-					'UTF-8 byte length of the serialized MCP tool result. Absent when no result was built',
+					'UTF-8 byte length of the text content of the MCP tool result that went back to the client. Absent when no result was built',
 				),
 		}),
 	},
@@ -360,6 +369,7 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 		name: 'User viewed MCP server share page',
 		description:
 			'A person opened the share page of a custom MCP server. The backend sends it once per page load, also for a link that finds no server. Without a sign-in the event has no user_id, so PostHog drops it and only the warehouse has it.',
+		userIdOptional: true,
 		properties: z.object({
 			server_id: serverId.optional().describe('Absent when the link finds no server'),
 			user_id: z
@@ -379,6 +389,7 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 		name: 'User clicked client on MCP server share page',
 		description:
 			'A person used a client button on the share page of a custom MCP server. Signed-in clicks come from the editor; signed-out clicks come from the public share click endpoint with signed_in: false and no user_id (warehouse only). Connect-modal clicks use "User clicked client in custom MCP server Connect modal".',
+		userIdOptional: true,
 		properties: z.object({
 			server_id: serverId,
 			client: z
@@ -451,6 +462,7 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 		name: 'Custom MCP servers snapshot',
 		description:
 			'Daily instance-wide snapshot of custom MCP server adoption and health. Sent once a day per instance to BigQuery only (no user_id). Each event carries current totals, not increments.',
+		userIdOptional: true,
 		properties: z.object({
 			enabled: z.boolean().describe('True when both the rollout flag and the admin switch are on'),
 			server_count: z
@@ -493,35 +505,30 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 	CUSTOM_MCP_SERVER_REQUESTS_SUMMARY: {
 		name: 'Custom MCP server requests summary',
 		description:
-			'Hourly summary of custom MCP server runtime requests and OAuth sign-in steps per main process. Sent to BigQuery only (no user_id), and omitted for hours with no activity.',
+			'Hourly summary of custom MCP server runtime requests and OAuth sign-in steps per main process. Sent to BigQuery only (no user_id), and omitted for hours with no activity. Each main process sends its own event: add up the counts across events, but do not add up or average the percentiles or the server count',
+		userIdOptional: true,
 		properties: z.object({
-			requests_by_method: z
-				.record(
-					z.string(),
-					z.partialRecord(z.enum(MCP_SERVER_REQUEST_OUTCOMES), z.number().int().min(0)),
-				)
+			requests: z
+				.string()
 				.describe(
-					'Request counts grouped by MCP method and outcome (ok, unauthorized, forbidden_blocked, not_found, disabled, error)',
+					`JSON text. One row for each MCP method and outcome: [{"method": "tools/call", "outcome": "ok", "count": 12}]. The method is a known MCP method, "other" or "unknown". Outcomes: ${MCP_SERVER_REQUEST_OUTCOMES.join(', ')}. no_credential and expired are part of a healthy sign-in. forbidden is a valid token of a person who has no access (blocked or not a member). unknown_tool and rpc_error are JSON-RPC errors in a 200 response`,
 				),
-			duration_ms_by_method: z
-				.record(z.string(), methodDurationStats)
+			durations: z
+				.string()
 				.describe(
-					'Request duration statistics (p50, p95, max in milliseconds) grouped by MCP method',
+					'JSON text. One row for each MCP method, for this main process and this hour: [{"method": "tools/call", "count": 12, "p50": 40, "p95": 900, "max": 1200}]. Durations in milliseconds. For tool call latency across processes, use "User called custom MCP server tool"',
 				),
-			oauth_by_step: z
-				.partialRecord(
-					z.enum(MCP_SERVER_OAUTH_STEPS),
-					z.record(z.string(), z.number().int().min(0)),
-				)
+			oauth: z
+				.string()
 				.describe(
-					'OAuth request counts for custom MCP server resources, grouped by step (register, authorize, token, refresh) and outcome',
+					`JSON text. One row for each OAuth step and outcome of custom MCP server resources: [{"step": "token", "outcome": "ok", "count": 3}]. Steps: ${MCP_SERVER_OAUTH_STEPS.join(', ')}. Outcomes: ${MCP_SERVER_OAUTH_OUTCOMES.join(', ')}. The consent step uses approved, denied and refused`,
 				),
 			server_count_with_requests: z
 				.number()
 				.int()
 				.min(0)
 				.describe(
-					'Number of distinct custom MCP servers that received at least one request in this hour',
+					'Number of distinct custom MCP servers that got at least one request on this main process in this hour. Do not add up across events. For distinct servers, use "User called custom MCP server tool"',
 				),
 		}),
 	},

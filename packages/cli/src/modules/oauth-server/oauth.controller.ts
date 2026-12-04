@@ -15,6 +15,7 @@ import {
 } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { AuthenticationService, type SurfaceId } from '@n8n/inbound-auth';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import type { Response, Request, RequestHandler, Router } from 'express';
 import { z } from 'zod/v4';
@@ -23,6 +24,7 @@ import { EventService, UrlService } from '@n8n/backend-services';
 import { type ProtectedResource, ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 
 import { OAuthServerLocalAuthorizationServer } from './oauth-local-authorization-server';
+import type { OAuthFlowOutcome } from './oauth-server.events';
 import { OAuthServerConfig } from './oauth-server.config';
 import { OAuthServerService } from './oauth-server.service';
 import { buildOAuthClientLimitReachedMessage } from './oauth.errors';
@@ -36,25 +38,29 @@ const urlService = Container.get(UrlService);
 const eventService = Container.get(EventService);
 
 /**
- * Counts DCR outcomes targeting custom MCP server resources (when the client sends a custom
- * MCP server `resource` indicator). Leaves shared/instance-MCP registrations uncounted.
+ * Records the outcome of each client registration as an OAuth flow step. Consumers keep only
+ * the steps of their own resources, from the `resource` the client sent.
  */
-const trackCustomMcpRegister: RequestHandler = (req, res, next) => {
-	const rawResource =
+const trackRegisterStep: RequestHandler = (req, res, next) => {
+	const resourceUrl =
 		isRecord(req.body) && typeof req.body.resource === 'string' ? req.body.resource : undefined;
-	const baseUrl = urlService.getInstanceBaseUrl()?.replace(/\/+$/, '');
-	if (!baseUrl || !rawResource?.startsWith(`${baseUrl}/mcp-servers/`)) {
-		next();
-		return;
-	}
 	res.on('finish', () => {
-		const outcome =
+		const outcome: OAuthFlowOutcome =
 			res.statusCode >= 200 && res.statusCode < 300
 				? 'ok'
 				: res.statusCode === 503
 					? 'limit_reached'
 					: 'error';
-		eventService.emit('mcp-server-oauth-step', { step: 'register', outcome });
+		// Telemetry only. A throw in a `finish` handler is an uncaught exception.
+		try {
+			eventService.emit('oauth-flow-step', {
+				step: 'register',
+				outcome,
+				...(resourceUrl !== undefined && { resourceUrl }),
+			});
+		} catch (error) {
+			logger.warn('Could not record an OAuth flow step', { error: ensureError(error).message });
+		}
 	});
 	next();
 };
@@ -202,7 +208,7 @@ const sharedEndpointRouters = (basePath: '/mcp-oauth' | '/oauth'): StaticRouterM
 		path: `${basePath}/register`,
 		router: registerRouter,
 		skipAuth: true,
-		middlewares: [trackCustomMcpRegister, oauthClientLimitGuard],
+		middlewares: [trackRegisterStep, oauthClientLimitGuard],
 		ipRateLimit: createIpRateLimit(
 			oauthServerConfig.rateLimitRegister,
 			5 * Time.minutes.toMilliseconds,

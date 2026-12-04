@@ -23,6 +23,9 @@ import { CustomMcpServersGate } from './custom-mcp-servers-gate';
 /** The path of the runtime endpoint, after the instance base URL. */
 export const MCP_SERVERS_PATH = '/mcp-servers';
 
+/** The surface of every protected resource of a custom server. */
+export const MCP_SERVERS_SURFACE = 'mcp-servers';
+
 const CONNECT_SCOPE: Scope = 'mcpServer:connect';
 
 /**
@@ -49,6 +52,11 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		return `${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/${server.slug}`;
 	}
 
+	/** True for a URL that `serverUrl` can return. The server itself can be gone. */
+	ownsResourceUrl(url: string): boolean {
+		return url.startsWith(`${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/`);
+	}
+
 	forServer(server: McpServer): ProtectedResource {
 		const url = this.serverUrl(server);
 		// The server row or the instance switch can change between sign-in and a later request.
@@ -58,7 +66,7 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		};
 		return {
 			id: `mcp-server:${server.id}`,
-			surface: 'mcp-servers',
+			surface: MCP_SERVERS_SURFACE,
 			displayName: server.name,
 			uiHints: { icon: 'mcp', consentType: MCP_SERVER_CONSENT_TYPE },
 			scopes: [],

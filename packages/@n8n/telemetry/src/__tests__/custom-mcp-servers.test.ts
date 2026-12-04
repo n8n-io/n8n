@@ -296,20 +296,46 @@ describe('custom MCP server events', () => {
 
 		expect(
 			getEventValidationError(events.CUSTOM_MCP_SERVER_REQUESTS_SUMMARY, {
-				requests_by_method: {
-					'tools/call': { ok: 10, error: 2 },
-					initialize: { ok: 3 },
-				},
-				duration_ms_by_method: {
-					'tools/call': { p50: 120, p95: 450, max: 900 },
-				},
-				oauth_by_step: {
-					authorize: { ok: 3 },
-					token: { ok: 2, invalid_grant: 1 },
-				},
+				requests: JSON.stringify([
+					{ method: 'tools/call', outcome: 'ok', count: 10 },
+					{ method: 'tools/call', outcome: 'rpc_error', count: 2 },
+				]),
+				durations: JSON.stringify([
+					{ method: 'tools/call', count: 12, p50: 120, p95: 450, max: 900 },
+				]),
+				oauth: JSON.stringify([{ step: 'consent', outcome: 'denied', count: 1 }]),
 				server_count_with_requests: 2,
 			}),
 		).toBeNull();
+	});
+
+	it('marks the events that have no user_id on purpose', () => {
+		expect(events.CUSTOM_MCP_SERVERS_SNAPSHOT.userIdOptional).toBe(true);
+		expect(events.CUSTOM_MCP_SERVER_REQUESTS_SUMMARY.userIdOptional).toBe(true);
+		expect(events.USER_VIEWED_MCP_SERVER_SHARE_PAGE.userIdOptional).toBe(true);
+		expect(events.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE.userIdOptional).toBe(true);
+		expect(
+			(events.USER_CALLED_CUSTOM_MCP_SERVER_TOOL as { userIdOptional?: true }).userIdOptional,
+		).toBeUndefined();
+	});
+
+	it('accepts a URL or share link copy with its source, and an old copy without one', () => {
+		expect(
+			getEventValidationError(events.USER_COPIED_CUSTOM_MCP_SERVER_URL, {
+				server_id: 'server-1',
+				link: 'share_link',
+				source: 'list_card',
+			}),
+		).toBeNull();
+		expect(
+			getEventValidationError(events.USER_COPIED_CUSTOM_MCP_SERVER_URL, { server_id: 'server-1' }),
+		).toBeNull();
+		expect(
+			getEventValidationError(events.USER_COPIED_CUSTOM_MCP_SERVER_URL, {
+				server_id: 'server-1',
+				source: 'somewhere',
+			}),
+		).not.toBeNull();
 	});
 
 	it('accepts a URL change with the connection count, and refuses a negative count', () => {

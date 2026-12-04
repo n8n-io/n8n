@@ -10,6 +10,7 @@ import {
 	RootLevelController,
 } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import type { RefusalReason } from '@n8n/inbound-auth';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import type { Request, Response } from 'express';
 
@@ -24,10 +25,34 @@ import {
 	McpServerRequestMetricsService,
 	normalizeMcpMethod,
 } from '../services/mcp-server-request-metrics.service';
-import type { McpServerCaller } from '../services/mcp-server-runtime.service';
+import type { McpServerCaller, McpServerRpcError } from '../services/mcp-server-runtime.service';
 import { McpServerRuntimeService } from '../services/mcp-server-runtime.service';
 
 type RuntimeRequest = Request<{ slug: string }>;
+
+/** The outcome of a request with a refused token. Healthy sign-in steps stay apart. */
+function refusalOutcome(reason: RefusalReason): McpServerRequestOutcome {
+	switch (reason) {
+		case 'insufficient_scope':
+			return 'forbidden';
+		case 'no-credential':
+			return 'no_credential';
+		case 'expired':
+			return 'expired';
+		case 'audience-mismatch':
+			return 'audience_mismatch';
+		default:
+			return 'unauthorized';
+	}
+}
+
+/** The outcome of a request that the MCP handler answered. */
+function responseOutcome(status: number, rpcError?: McpServerRpcError): McpServerRequestOutcome {
+	if (status >= 500) return 'error';
+	if (status === 404) return 'not_found';
+	if (status >= 400) return 'bad_request';
+	return rpcError ?? 'ok';
+}
 
 // The routes skip the n8n session and take a bearer token, so they get an IP rate limit, as the
 // instance MCP does.
@@ -77,7 +102,7 @@ export class McpServerRuntimeController {
 		const admitted = await this.runtime.admit(server, req);
 		if (!admitted.ok) {
 			const status = admitted.reason === 'insufficient_scope' ? 403 : 401;
-			recordMetric(status === 403 ? 'forbidden_blocked' : 'unauthorized', server.id);
+			recordMetric(refusalOutcome(admitted.reason), server.id);
 			res.set('WWW-Authenticate', await this.runtime.challenge(admitted));
 			res.status(status).end();
 			return;
@@ -93,21 +118,19 @@ export class McpServerRuntimeController {
 			const { toNodeHandler } = await lazyImport<typeof import('@modelcontextprotocol/node')>(
 				async () => await import('@modelcontextprotocol/node'),
 			);
+			// A JSON-RPC error goes back in a 200 response, so the handlers report it here.
+			let rpcError: McpServerRpcError | undefined;
 			const handler = createMcpHandler(
-				async () => await this.runtime.createServer(server, caller),
+				async () =>
+					await this.runtime.createServer(server, caller, {
+						onRpcError: (kind) => {
+							rpcError ??= kind;
+						},
+					}),
 				{ legacy: 'stateless', onerror: (error) => this.logError(error) },
 			);
 			await toNodeHandler(handler)(req, res, req.body);
-			const outcome: McpServerRequestOutcome =
-				res.statusCode >= 400
-					? res.statusCode === 401
-						? 'unauthorized'
-						: res.statusCode === 403
-							? 'forbidden_blocked'
-							: res.statusCode === 404
-								? 'not_found'
-								: 'error'
-					: 'ok';
+			const outcome = responseOutcome(res.statusCode, rpcError);
 			recordMetric(outcome, server.id);
 			if (outcome === 'ok') {
 				await this.trackInitialize(server, caller, req.body);

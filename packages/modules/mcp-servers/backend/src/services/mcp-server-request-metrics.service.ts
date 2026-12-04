@@ -1,9 +1,22 @@
-import type { McpServerOAuthStep, McpServerRequestOutcome } from '@n8n/api-types';
+import type {
+	McpServerOAuthOutcome,
+	McpServerOAuthStep,
+	McpServerRequestOutcome,
+} from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 
-import type { McpServerMethodDurationStats } from '../utils/mcp-server-events';
+import type { OAuthFlowStepSignal, OAuthFlowStepsPort } from '../ports/oauth-flow-steps.port';
+import type {
+	McpServerMethodDurationRow,
+	McpServerOAuthStepRow,
+	McpServerRequestCountRow,
+} from '../utils/mcp-server-events';
+import {
+	MCP_SERVERS_SURFACE,
+	McpServerProtectedResource,
+} from './mcp-server-protected-resource.service';
 
 const KNOWN_MCP_METHODS: ReadonlySet<string> = new Set([
 	'initialize',
@@ -46,16 +59,21 @@ export function normalizeMcpMethod(body: unknown): string {
 	return KNOWN_MCP_METHODS.has(method) ? method : 'other';
 }
 
-function summarizeDurations(bucket: DurationBucket): McpServerMethodDurationStats {
+function summarizeDurations(method: string, bucket: DurationBucket): McpServerMethodDurationRow {
 	const sorted = [...bucket.samples].sort((a, b) => a - b);
 	const p50Index = Math.floor((sorted.length - 1) * 0.5);
 	const p95Index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
 	return {
+		method,
+		count: bucket.count,
 		p50: sorted[p50Index] ?? 0,
 		p95: sorted[p95Index] ?? 0,
 		max: bucket.max,
 	};
 }
+
+/** Map keys of the in-memory counters. A NUL byte cannot occur in a method label. */
+const key = (a: string, b: string) => `${a}\u0000${b}`;
 
 /**
  * Counts custom MCP server runtime requests and OAuth sign-in steps in memory per main process,
@@ -63,27 +81,29 @@ function summarizeDurations(bucket: DurationBucket): McpServerMethodDurationStat
  */
 @Service()
 export class McpServerRequestMetricsService {
-	private requestsByMethod: Record<string, Partial<Record<McpServerRequestOutcome, number>>> = {};
+	private requestCounts = new Map<string, McpServerRequestCountRow>();
 	private durationsByMethod = new Map<string, DurationBucket>();
-	private oauthByStep: Partial<Record<McpServerOAuthStep, Record<string, number>>> = {};
+	private oauthCounts = new Map<string, McpServerOAuthStepRow>();
 	private serverIds = new Set<string>();
 	private totalEvents = 0;
 
-	private oauthListener?: (payload: { step: McpServerOAuthStep; outcome: string }) => void;
+	private unsubscribeOAuthSteps?: () => void;
 
-	constructor(private readonly events: EventService) {}
+	constructor(
+		private readonly events: EventService,
+		private readonly resources: McpServerProtectedResource,
+	) {}
 
-	start(): void {
-		if (this.oauthListener) return;
-		this.oauthListener = (payload) => this.recordOAuthStep(payload.step, payload.outcome);
-		this.events.on('mcp-server-oauth-step', this.oauthListener);
+	start(oauthSteps: OAuthFlowStepsPort): void {
+		if (this.unsubscribeOAuthSteps) return;
+		this.unsubscribeOAuthSteps = oauthSteps.subscribe((signal) => {
+			if (this.isOwnResource(signal)) this.recordOAuthStep(signal.step, signal.outcome);
+		});
 	}
 
 	stop(): void {
-		if (this.oauthListener) {
-			this.events.off('mcp-server-oauth-step', this.oauthListener);
-			this.oauthListener = undefined;
-		}
+		this.unsubscribeOAuthSteps?.();
+		this.unsubscribeOAuthSteps = undefined;
 		this.flush();
 	}
 
@@ -93,8 +113,15 @@ export class McpServerRequestMetricsService {
 		durationMs: number;
 		serverId?: string;
 	}): void {
-		const methodCounts = (this.requestsByMethod[entry.method] ??= {});
-		methodCounts[entry.outcome] = (methodCounts[entry.outcome] ?? 0) + 1;
+		const countKey = key(entry.method, entry.outcome);
+		const row = this.requestCounts.get(countKey);
+		if (row) row.count++;
+		else
+			this.requestCounts.set(countKey, {
+				method: entry.method,
+				outcome: entry.outcome,
+				count: 1,
+			});
 
 		const duration = Math.max(0, Math.round(entry.durationMs));
 		let bucket = this.durationsByMethod.get(entry.method);
@@ -116,9 +143,11 @@ export class McpServerRequestMetricsService {
 		this.totalEvents++;
 	}
 
-	recordOAuthStep(step: McpServerOAuthStep, outcome: string): void {
-		const stepCounts = (this.oauthByStep[step] ??= {});
-		stepCounts[outcome] = (stepCounts[outcome] ?? 0) + 1;
+	recordOAuthStep(step: McpServerOAuthStep, outcome: McpServerOAuthOutcome): void {
+		const countKey = key(step, outcome);
+		const row = this.oauthCounts.get(countKey);
+		if (row) row.count++;
+		else this.oauthCounts.set(countKey, { step, outcome, count: 1 });
 		this.totalEvents++;
 	}
 
@@ -126,25 +155,30 @@ export class McpServerRequestMetricsService {
 	flush(): void {
 		if (this.totalEvents === 0) return;
 
-		const requestsByMethod = this.requestsByMethod;
-		const durationMsByMethod: Record<string, McpServerMethodDurationStats> = {};
-		for (const [method, bucket] of this.durationsByMethod.entries()) {
-			durationMsByMethod[method] = summarizeDurations(bucket);
-		}
-		const oauthByStep = this.oauthByStep;
+		const requests = [...this.requestCounts.values()];
+		const durations = [...this.durationsByMethod.entries()].map(([method, bucket]) =>
+			summarizeDurations(method, bucket),
+		);
+		const oauthSteps = [...this.oauthCounts.values()];
 		const serverCountWithRequests = this.serverIds.size;
 
-		this.requestsByMethod = {};
+		this.requestCounts = new Map();
 		this.durationsByMethod.clear();
-		this.oauthByStep = {};
+		this.oauthCounts = new Map();
 		this.serverIds.clear();
 		this.totalEvents = 0;
 
 		this.events.emit('mcp-server-requests-summary', {
-			requestsByMethod,
-			durationMsByMethod,
-			oauthByStep,
+			requests,
+			durations,
+			oauthSteps,
 			serverCountWithRequests,
 		});
+	}
+
+	/** The shared OAuth server serves every resource of the instance. Only custom servers count. */
+	private isOwnResource(signal: OAuthFlowStepSignal): boolean {
+		if (signal.surface !== undefined) return signal.surface === MCP_SERVERS_SURFACE;
+		return signal.resourceUrl !== undefined && this.resources.ownsResourceUrl(signal.resourceUrl);
 	}
 }

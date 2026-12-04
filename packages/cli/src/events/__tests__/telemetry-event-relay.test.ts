@@ -7692,19 +7692,22 @@ describe('TelemetryEventRelay', () => {
 				},
 			);
 
+			const requests = [{ method: 'tools/call', outcome: 'ok' as const, count: 10 }];
+			const durations = [{ method: 'tools/call', count: 10, p50: 100, p95: 300, max: 500 }];
+			const oauthSteps = [{ step: 'authorize' as const, outcome: 'ok' as const, count: 2 }];
 			mcpEventService.emit('mcp-server-requests-summary', {
-				requestsByMethod: { 'tools/call': { ok: 10, error: 1 } },
-				durationMsByMethod: { 'tools/call': { p50: 100, p95: 300, max: 500 } },
-				oauthByStep: { authorize: { ok: 2 } },
+				requests,
+				durations,
+				oauthSteps,
 				serverCountWithRequests: 2,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_REQUESTS_SUMMARY,
 				{
-					requests_by_method: { 'tools/call': { ok: 10, error: 1 } },
-					duration_ms_by_method: { 'tools/call': { p50: 100, p95: 300, max: 500 } },
-					oauth_by_step: { authorize: { ok: 2 } },
+					requests: JSON.stringify(requests),
+					durations: JSON.stringify(durations),
+					oauth: JSON.stringify(oauthSteps),
 					server_count_with_requests: 2,
 				},
 			);

@@ -66,7 +66,7 @@ export class McpServersModule implements ModuleInterface {
 		const { McpServerRequestMetricsService } = await import(
 			'./services/mcp-server-request-metrics.service.js'
 		);
-		Container.get(McpServerRequestMetricsService).start();
+		Container.get(McpServerRequestMetricsService).start(adapters.oauthFlowSteps);
 	}
 
 	async systemTasks(): Promise<SystemTaskClass[]> {

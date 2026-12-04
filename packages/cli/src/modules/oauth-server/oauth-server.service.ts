@@ -13,11 +13,7 @@ import type {
 	OAuthTokens,
 	OAuthTokenRevocationRequest,
 } from '@modelcontextprotocol/sdk/shared/auth.js';
-import type {
-	McpClientConnectedPeriod,
-	McpClientTypeFilter,
-	McpServerOAuthStep,
-} from '@n8n/api-types';
+import type { McpClientConnectedPeriod, McpClientTypeFilter } from '@n8n/api-types';
 import { getMcpClientType, MCP_CLIENT_TYPE_FILTER_BUCKETS } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, UrlService } from '@n8n/backend-services';
@@ -27,6 +23,7 @@ import { INSTANCE_MCP_RESOURCE_ID, Time } from '@n8n/constants';
 import { accountSummary, isPerson, type OperationContext, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { hasGlobalScope } from '@n8n/permissions';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type { Response } from 'express';
 
 import { AuthService } from '@/auth/auth.service';
@@ -44,6 +41,7 @@ import {
 	OAuthSessionService,
 } from './oauth-session.service';
 import { OAuthGrantService } from './oauth-grant.service';
+import type { OAuthFlowOutcome, OAuthFlowStep } from './oauth-server.events';
 import { OAuthTokenService } from './oauth-token.service';
 import { OAuthClientLimitReachedError } from './oauth.errors';
 import { isSameProtectedResource } from './resource-identity';
@@ -478,19 +476,33 @@ export class OAuthServerService implements OAuthServerProvider {
 		return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
 	}
 
-	private isCustomMcpServerResource(
+	/** Telemetry only. A failing listener must not change the result of the OAuth flow. */
+	private recordFlowStep(
+		step: OAuthFlowStep,
+		outcome: OAuthFlowOutcome,
 		resourceUrl: string | undefined,
 		resource?: ProtectedResource,
-	): boolean {
-		if (resource?.surface === 'mcp-servers') return true;
-		if (!resourceUrl) return false;
-		const baseUrl = this.urlService.getInstanceBaseUrl()?.replace(/\/+$/, '');
-		if (!baseUrl) return false;
-		return resourceUrl.startsWith(`${baseUrl}/mcp-servers/`);
+	): void {
+		try {
+			this.eventService.emit('oauth-flow-step', {
+				step,
+				outcome,
+				...(resourceUrl !== undefined && { resourceUrl }),
+				...(resource?.surface !== undefined && { surface: resource.surface }),
+			});
+		} catch (error) {
+			this.logger.warn('Could not record an OAuth flow step', {
+				error: ensureError(error).message,
+			});
+		}
 	}
 
-	private emitCustomMcpOAuthStep(step: McpServerOAuthStep, outcome: string): void {
-		this.eventService.emit('mcp-server-oauth-step', { step, outcome });
+	private grantErrorOutcome(error: unknown): OAuthFlowOutcome {
+		if (error instanceof InvalidGrantError) return 'invalid_grant';
+		if (error instanceof InvalidResourceIndicatorError || error instanceof InvalidTargetError) {
+			return 'invalid_target';
+		}
+		return 'error';
 	}
 
 	async authorize(
@@ -501,6 +513,8 @@ export class OAuthServerService implements OAuthServerProvider {
 		this.logger.debug('Starting OAuth authorization', { clientId: client.client_id });
 		const rawResource = params.resource?.toString();
 		let targetResource: ProtectedResource | undefined;
+		const recordStep = (outcome: OAuthFlowOutcome) =>
+			this.recordFlowStep('authorize', outcome, rawResource, targetResource);
 
 		try {
 			const resource = await this.resolveAndValidateResourceIndicator(rawResource);
@@ -517,9 +531,7 @@ export class OAuthServerService implements OAuthServerProvider {
 					clientId: client.client_id,
 					resource: targetResource.getResourceUrl(),
 				});
-				if (this.isCustomMcpServerResource(rawResource, targetResource)) {
-					this.emitCustomMcpOAuthStep('authorize', 'unavailable');
-				}
+				recordStep('unavailable');
 				res.status(400).json({
 					error: 'invalid_target',
 					error_description: 'Resource is not available for authorization',
@@ -536,9 +548,7 @@ export class OAuthServerService implements OAuthServerProvider {
 						attemptedUri: params.redirectUri,
 					},
 				);
-				if (this.isCustomMcpServerResource(rawResource, targetResource)) {
-					this.emitCustomMcpOAuthStep('authorize', 'invalid_request');
-				}
+				recordStep('invalid_request');
 				res.status(400).json({
 					error: 'invalid_request',
 					error_description: 'Redirect URI not in allowed list',
@@ -563,17 +573,13 @@ export class OAuthServerService implements OAuthServerProvider {
 			const autoApproval = await this.tryAutoApproveConsent(res, sessionPayload, client);
 
 			if (autoApproval) {
-				if (this.isCustomMcpServerResource(rawResource, targetResource)) {
-					this.emitCustomMcpOAuthStep('authorize', 'ok');
-				}
+				recordStep('ok');
 				res.redirect(autoApproval.redirectUrl);
 				return;
 			}
 
 			const flowId = this.oauthSessionService.createSession(res, sessionPayload);
-			if (this.isCustomMcpServerResource(rawResource, targetResource)) {
-				this.emitCustomMcpOAuthStep('authorize', 'ok');
-			}
+			recordStep('ok');
 			res.redirect(`/oauth/consent?flow=${flowId}`);
 		} catch (error) {
 			if (error instanceof InvalidResourceIndicatorError) {
@@ -582,9 +588,7 @@ export class OAuthServerService implements OAuthServerProvider {
 					resource: error.resource,
 					expectedResource: error.expectedResource,
 				});
-				if (this.isCustomMcpServerResource(rawResource, targetResource)) {
-					this.emitCustomMcpOAuthStep('authorize', 'invalid_target');
-				}
+				recordStep('invalid_target');
 				res.status(400).json({
 					error: 'invalid_target',
 					error_description: 'Invalid resource indicator',
@@ -592,9 +596,7 @@ export class OAuthServerService implements OAuthServerProvider {
 				return;
 			}
 
-			if (this.isCustomMcpServerResource(rawResource, targetResource)) {
-				this.emitCustomMcpOAuthStep('authorize', 'error');
-			}
+			recordStep('error');
 			this.logger.error('Error in authorize method', { error, clientId: client.client_id });
 			res.status(500).json({ error: 'server_error', error_description: 'Internal server error' });
 		}
@@ -703,9 +705,7 @@ export class OAuthServerService implements OAuthServerProvider {
 				});
 			}
 
-			if (this.isCustomMcpServerResource(resolvedResourceUrl, grantedResource)) {
-				this.emitCustomMcpOAuthStep('token', 'ok');
-			}
+			this.recordFlowStep('token', 'ok', resolvedResourceUrl, grantedResource);
 
 			this.logger.debug('OAuth token exchange succeeded', {
 				clientId: client.client_id,
@@ -714,15 +714,12 @@ export class OAuthServerService implements OAuthServerProvider {
 
 			return tokens;
 		} catch (error) {
-			if (this.isCustomMcpServerResource(resolvedResourceUrl, grantedResource)) {
-				const outcome =
-					error instanceof InvalidGrantError
-						? 'invalid_grant'
-						: error instanceof InvalidResourceIndicatorError || error instanceof InvalidTargetError
-							? 'invalid_target'
-							: 'error';
-				this.emitCustomMcpOAuthStep('token', outcome);
-			}
+			this.recordFlowStep(
+				'token',
+				this.grantErrorOutcome(error),
+				resolvedResourceUrl,
+				grantedResource,
+			);
 			throw error;
 		}
 	}
@@ -740,6 +737,7 @@ export class OAuthServerService implements OAuthServerProvider {
 		let targetResourceUrl = resource?.toString();
 		try {
 			const validatedResource = await this.resolveAndValidateResourceIndicator(targetResourceUrl);
+			if (validatedResource) targetResourceUrl = validatedResource;
 			const tokens = await this.tokenService.validateAndRotateRefreshToken(
 				refreshToken,
 				client.client_id,
@@ -748,20 +746,10 @@ export class OAuthServerService implements OAuthServerProvider {
 					targetResourceUrl = grantedResource;
 				},
 			);
-			if (this.isCustomMcpServerResource(targetResourceUrl)) {
-				this.emitCustomMcpOAuthStep('refresh', 'ok');
-			}
+			this.recordFlowStep('refresh', 'ok', targetResourceUrl);
 			return tokens;
 		} catch (error) {
-			if (this.isCustomMcpServerResource(targetResourceUrl)) {
-				const outcome =
-					error instanceof InvalidGrantError
-						? 'invalid_grant'
-						: error instanceof InvalidResourceIndicatorError || error instanceof InvalidTargetError
-							? 'invalid_target'
-							: 'error';
-				this.emitCustomMcpOAuthStep('refresh', outcome);
-			}
+			this.recordFlowStep('refresh', this.grantErrorOutcome(error), targetResourceUrl);
 			throw error;
 		}
 	}

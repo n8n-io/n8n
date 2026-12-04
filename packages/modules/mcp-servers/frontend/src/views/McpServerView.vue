@@ -273,10 +273,7 @@ async function openAssistant(prefill?: InstanceAiPrefillPayload) {
 
 function onCopyServerUrl() {
 	if (!server.value) return;
-	telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_COPIED_CUSTOM_MCP_SERVER_URL, {
-		server_id: server.value.id,
-	});
-	void copyServerUrl(server.value);
+	void copyServerUrl(server.value, 'server_page');
 }
 
 async function onBuildWithAssistant() {
@@ -328,9 +325,9 @@ function openRename() {
 function onMenu(action: MenuAction) {
 	if (action === 'rename') openRename();
 	if (action === 'copy-share-link' && server.value && canShare.value) {
-		void copyShareLink(server.value);
+		void copyShareLink(server.value, 'server_menu');
 	}
-	if (action === 'copy-url' && server.value) onCopyServerUrl();
+	if (action === 'copy-url' && server.value) void copyServerUrl(server.value, 'server_menu');
 	if (action === 'delete') deleteOpen.value = true;
 }
 
@@ -522,7 +519,7 @@ defineExpose({ refresh });
 										:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
 										data-test-id="mcp-server-share-button"
 										data-attr="mcp-server-share-button"
-										@click="copyShareLink(server)"
+										@click="copyShareLink(server, 'server_page')"
 									/>
 								</N8nTooltip>
 								<N8nVisuallyHidden v-if="!canShare" :id="shareDisabledReasonId">

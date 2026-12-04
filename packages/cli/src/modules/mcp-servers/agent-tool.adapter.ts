@@ -1,4 +1,5 @@
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	AgentToolPort,
 	type AgentToolCaller,
@@ -181,7 +182,14 @@ export class AgentToolAdapter extends AgentToolPort {
 
 		const hardStop = setTimeout(() => {
 			controller.abort(services.SESSION_STOPPED_REASON);
-			onHardStop?.(Math.max(0, Date.now() - startedAt));
+			// Telemetry only. A throw in a timer is an uncaught exception on main.
+			try {
+				onHardStop?.(Math.max(0, Date.now() - startedAt));
+			} catch (error) {
+				this.logger.warn('Could not record the hard stop of an agent tool run', {
+					error: ensureError(error).message,
+				});
+			}
 		}, maxRunMs);
 		const outcome = this.readAnswer(stream, async () => {
 			const execution = await services.executions.findLatestSuspendedRun(threadId);

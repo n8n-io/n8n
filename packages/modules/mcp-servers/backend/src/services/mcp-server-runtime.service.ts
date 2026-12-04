@@ -1,6 +1,7 @@
 import {
 	MCP_SERVER_SKILL_TOOL_NAMES,
 	type CustomMcpWorkflowTriggerKind,
+	type McpServerRequestOutcome,
 	type McpServerToolCallStatus,
 	type McpServerToolErrorReason,
 	type McpServerToolRefusalReason,
@@ -151,6 +152,23 @@ const RUN_STATUS_MESSAGES = {
 } as const;
 
 const CLIENT_NAME_MAX_LENGTH = 255;
+
+/** A JSON-RPC error that the MCP SDK sends in a 200 response. */
+export type McpServerRpcError = Extract<McpServerRequestOutcome, 'unknown_tool' | 'rpc_error'>;
+
+/** Callbacks of one runtime request, for the request metrics. */
+export interface RuntimeSignals {
+	onRpcError?: (kind: McpServerRpcError) => void;
+}
+
+/** The byte size of the text that goes back to the client. The text is already serialized. */
+function resultBytes(result: CallToolResult): number {
+	let bytes = 0;
+	for (const item of result.content ?? []) {
+		if (item.type === 'text') bytes += Buffer.byteLength(item.text, 'utf8');
+	}
+	return bytes;
+}
 const ERROR_MESSAGE_MAX_LENGTH = 2000;
 const UNKNOWN_CLIENT_NAME = 'Unknown client';
 
@@ -321,7 +339,7 @@ export class McpServerRuntimeService {
 	}
 
 	/** A new MCP server object for one request, as the instance MCP does. */
-	async createServer(server: McpServer, caller: McpServerCaller) {
+	async createServer(server: McpServer, caller: McpServerCaller, signals: RuntimeSignals = {}) {
 		const sdk = await lazyImport<typeof import('@modelcontextprotocol/server')>(
 			async () => await import('@modelcontextprotocol/server'),
 		);
@@ -364,6 +382,7 @@ export class McpServerRuntimeService {
 			// A skill row holds a key in the tool name column. It is not a tool.
 			if (!tool || tool.kind === 'skill') {
 				// Protocol-level InvalidParams errors have no tool or toolKind; skip logging so arbitrary client names do not pollute the log or filter list.
+				signals.onRpcError?.('unknown_tool');
 				throw new ProtocolError(
 					ProtocolErrorCode.InvalidParams,
 					`Unknown tool: ${request.params.name}`,
@@ -371,11 +390,12 @@ export class McpServerRuntimeService {
 			}
 			const outcome = await this.callTool(server, tool, request, caller);
 			if ('invalidInput' in outcome) {
+				signals.onRpcError?.('rpc_error');
 				throw new ProtocolError(ProtocolErrorCode.InvalidParams, outcome.invalidInput);
 			}
 			return outcome.result;
 		});
-		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, caller, skillIds);
+		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, caller, skillIds, signals);
 		return mcp;
 	}
 
@@ -400,6 +420,7 @@ export class McpServerRuntimeService {
 		server: McpServer,
 		caller: McpServerCaller,
 		skillIds: string[],
+		signals: RuntimeSignals,
 	) {
 		const { ProtocolError, ProtocolErrorCode, ResourceNotFoundError } = sdk;
 		mcp.setRequestHandler('skills/list', { params: skillsListParams }, async ({ cursor }) => {
@@ -414,6 +435,7 @@ export class McpServerRuntimeService {
 		mcp.setRequestHandler('skills/get', { params: skillsGetParams }, async ({ uri }) => {
 			const skill = await this.skills.get(server.projectId, skillIds, uri);
 			if (!skill) {
+				signals.onRpcError?.('rpc_error');
 				throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown skill: ${uri}`);
 			}
 			return { skill, ttlMs: 0, cacheScope: 'private' };
@@ -567,7 +589,7 @@ export class McpServerRuntimeService {
 						errorReason: outcome.errorReason,
 						refusalReason: outcome.refusalReason,
 						workflowTrigger: outcome.workflowTrigger,
-						resultBytes: Buffer.byteLength(JSON.stringify(outcome.result), 'utf8'),
+						resultBytes: resultBytes(outcome.result),
 					};
 		await this.recordAndTrackCall(server, tool, caller, details);
 		return outcome;

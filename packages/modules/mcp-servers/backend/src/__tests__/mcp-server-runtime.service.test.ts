@@ -13,6 +13,7 @@ import {
 	McpServerRuntimeService,
 	parseInitializeParams,
 } from '../services/mcp-server-runtime.service';
+import type { WorkflowToolDescription } from '../ports/workflow-tool.port';
 import { mockMcpServerPorts } from './test-utils/ports';
 
 const SERVER_ID = '0190a8d6-4a2e-7000-8000-000000000001';
@@ -164,12 +165,20 @@ describe('McpServerRuntimeService telemetry', () => {
 		ports.workflows.run.mockResolvedValue({
 			status: 'success',
 			executionId: 'exec-1',
-			trigger: 'executeWorkflowTrigger',
-			output: { count: 42 },
+			trigger: 'executeWorkflow',
+			output: [{ count: 42 }],
 			finished: Promise.resolve(),
 		});
 
-		await callViaServer(service, server, { userId: 'creator-1', clientId: 'c1' }, 'run_report');
+		const result = (await callViaServer(
+			service,
+			server,
+			{ userId: 'creator-1', clientId: 'c1' },
+			'run_report',
+		)) as { content: Array<{ type: string; text: string }> };
+		const textBytes = result.content
+			.filter((item) => item.type === 'text')
+			.reduce((sum, item) => sum + Buffer.byteLength(item.text, 'utf8'), 0);
 
 		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-called', {
 			serverId: SERVER_ID,
@@ -178,10 +187,10 @@ describe('McpServerRuntimeService telemetry', () => {
 			clientName: 'Claude Code',
 			isCreator: true,
 			toolKind: 'workflow',
-			workflowTrigger: 'executeWorkflowTrigger',
+			workflowTrigger: 'executeWorkflow',
 			status: 'success',
 			durationMs: expect.any(Number),
-			resultBytes: expect.any(Number),
+			resultBytes: textBytes,
 		});
 		const payload = events.emit.mock.calls[0][1] as Record<string, unknown>;
 		expect(payload.errorReason).toBeUndefined();
@@ -350,5 +359,172 @@ describe('McpServerRuntimeService telemetry', () => {
 				refusalReason: 'credential_unavailable',
 			}),
 		);
+	});
+});
+
+describe('McpServerRuntimeService error_reason mapping', () => {
+	const finished = Promise.resolve();
+	const nodeToolData = {
+		node: {
+			name: 'Post',
+			nodeType: 'n8n-nodes-base.slackTool',
+			nodeTypeVersion: 2.3,
+			nodeParameters: {},
+		},
+	};
+	const describedWorkflow: WorkflowToolDescription = {
+		callable: true,
+		name: 'Report',
+		description: null,
+		inputSchema: {
+			type: 'object',
+			properties: { count: { type: 'number' }, topic: { type: 'string' } },
+			additionalProperties: false,
+		},
+		nodeNames: [],
+	};
+
+	type Ports = ReturnType<typeof setup>['ports'];
+	type Case = {
+		name: string;
+		tool: Partial<McpServerTool>;
+		arrange: (ports: Ports) => void;
+		args?: Record<string, unknown>;
+		expected: Record<string, unknown>;
+	};
+
+	const cases: Case[] = [
+		{
+			name: 'workflow run error to run_error',
+			tool: {},
+			arrange: (ports) =>
+				ports.workflows.run.mockResolvedValue({
+					status: 'error',
+					executionId: 'exec-1',
+					finished,
+					error: { message: 'boom', nodeType: 'n8n-nodes-base.code' },
+				}),
+			expected: { status: 'error', errorReason: 'run_error' },
+		},
+		{
+			name: 'workflow busy to busy',
+			tool: {},
+			arrange: (ports) => ports.workflows.run.mockResolvedValue({ status: 'busy' }),
+			expected: { status: 'error', errorReason: 'busy' },
+		},
+		{
+			name: 'workflow waiting to unfinished and still_running',
+			tool: {},
+			arrange: (ports) =>
+				ports.workflows.run.mockResolvedValue({
+					status: 'waiting',
+					executionId: 'exec-1',
+					finished,
+				}),
+			expected: { status: 'unfinished', errorReason: 'still_running' },
+		},
+		{
+			name: 'workflow canceled to run_error',
+			tool: {},
+			arrange: (ports) =>
+				ports.workflows.run.mockResolvedValue({
+					status: 'canceled',
+					executionId: 'exec-1',
+					finished,
+				}),
+			expected: { status: 'error', errorReason: 'run_error' },
+		},
+		{
+			name: 'fixed value that no longer fits the input to refused and invalid_fixed_value',
+			tool: { toolData: { inputs: { count: { mode: 'fixed', value: 'not a number' } } } },
+			arrange: (ports) => ports.workflows.describe.mockResolvedValue(describedWorkflow),
+			expected: { status: 'error', errorReason: 'refused', refusalReason: 'invalid_fixed_value' },
+		},
+		{
+			name: 'missing required input to invalid_input',
+			tool: {
+				toolData: { inputs: { topic: { mode: 'ai', description: 'Topic', required: true } } },
+			},
+			arrange: (ports) => ports.workflows.describe.mockResolvedValue(describedWorkflow),
+			expected: { status: 'error', errorReason: 'invalid_input' },
+		},
+		{
+			name: 'agent run error to run_error',
+			tool: { kind: 'agent', targetId: 'agent-1', toolName: 'run_report' },
+			arrange: (ports) =>
+				ports.agents.run.mockResolvedValue({
+					status: 'error',
+					message: null,
+					sessionId: 'sess-1',
+					finished,
+				}),
+			args: { message: 'Summarize Q4' },
+			expected: { status: 'error', errorReason: 'run_error' },
+		},
+		{
+			name: 'node run error to run_error',
+			tool: { kind: 'node', targetId: null, toolData: nodeToolData },
+			arrange: (ports) =>
+				ports.nodes.run.mockResolvedValue({ status: 'error', message: 'boom', finished }),
+			expected: { status: 'error', errorReason: 'run_error' },
+		},
+		{
+			name: 'node tool without readable node data to refused and node_unavailable',
+			tool: { kind: 'node', targetId: null, toolData: null },
+			arrange: () => {},
+			expected: { status: 'error', errorReason: 'refused', refusalReason: 'node_unavailable' },
+		},
+	];
+
+	it.each(cases)(
+		'maps $name',
+		async ({ tool: { toolData, ...overrides }, arrange, args, expected }) => {
+			const { service, tools, events, ports } = setup();
+			// A deep mock wraps nested objects, so the tool data is set after the mock is made.
+			const tool = makeTool(overrides);
+			if (toolData !== undefined) tool.toolData = toolData;
+			tools.findByName.mockResolvedValue(tool);
+			arrange(ports);
+
+			await callViaServer(
+				service,
+				makeServer(),
+				{ userId: 'creator-1', clientId: 'c1' },
+				'run_report',
+				args,
+			).catch(() => {});
+
+			expect(events.emit).toHaveBeenCalledWith(
+				'mcp-server-tool-called',
+				expect.objectContaining({ toolId: TOOL_ID, ...expected }),
+			);
+		},
+	);
+});
+
+describe('McpServerRuntimeService JSON-RPC error signals', () => {
+	it('reports unknown_tool for a tool that the server does not have', async () => {
+		const { service, tools } = setup();
+		tools.findByName.mockResolvedValue(null);
+		const onRpcError = vi.fn();
+		const mcp = await service.createServer(
+			makeServer(),
+			{ userId: 'creator-1', clientId: 'c1' },
+			{ onRpcError },
+		);
+		const handlers = (
+			mcp as unknown as {
+				_requestHandlers: Map<string, (req: unknown, extra: unknown) => Promise<unknown>>;
+			}
+		)._requestHandlers;
+
+		await expect(
+			handlers.get('tools/call')!(
+				{ method: 'tools/call', params: { name: 'gone_tool', arguments: {} } },
+				{ mcpReq: { envelope: {}, requestState: () => undefined } },
+			),
+		).rejects.toThrow('Unknown tool');
+
+		expect(onRpcError).toHaveBeenCalledWith('unknown_tool');
 	});
 });

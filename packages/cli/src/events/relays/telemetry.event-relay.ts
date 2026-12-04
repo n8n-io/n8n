@@ -1003,15 +1003,16 @@ export class TelemetryEventRelay extends EventRelay {
 	}
 
 	private mcpServerRequestsSummary({
-		requestsByMethod,
-		durationMsByMethod,
-		oauthByStep,
+		requests,
+		durations,
+		oauthSteps,
 		serverCountWithRequests,
 	}: RelayEventMap['mcp-server-requests-summary']) {
+		// JSON text keeps one warehouse column per property, whatever methods and outcomes occur.
 		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_REQUESTS_SUMMARY, {
-			requests_by_method: requestsByMethod,
-			duration_ms_by_method: durationMsByMethod,
-			oauth_by_step: oauthByStep,
+			requests: JSON.stringify(requests),
+			durations: JSON.stringify(durations),
+			oauth: JSON.stringify(oauthSteps),
 			server_count_with_requests: serverCountWithRequests,
 		});
 	}

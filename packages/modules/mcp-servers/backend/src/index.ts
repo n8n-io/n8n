@@ -7,11 +7,7 @@ export {
 	type McpServerToolCandidatePage,
 	type McpServerToolCandidateQuery,
 } from './services/mcp-server-tools.service';
-export type {
-	McpServerActor,
-	McpServerEventMap,
-	McpServerOAuthMetricsEventMap,
-} from './utils/mcp-server-events';
+export type { McpServerActor, McpServerEventMap } from './utils/mcp-server-events';
 export { McpServerAdapters } from './ports/mcp-server-adapters';
 export {
 	WorkflowToolPort,
@@ -46,6 +42,7 @@ export {
 export { TextDraftPort, type TextDraftResult } from './ports/text-draft.port';
 export { OAuthClientNamePort } from './ports/oauth-client-name.port';
 export { RefreshTokenPort } from './ports/refresh-token.port';
+export { OAuthFlowStepsPort, type OAuthFlowStepSignal } from './ports/oauth-flow-steps.port';
 export {
 	SkillPort,
 	type SkillCheck,
