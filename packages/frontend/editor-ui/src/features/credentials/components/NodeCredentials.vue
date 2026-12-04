@@ -94,11 +94,10 @@ import {
 	N8nInput,
 	N8nInputLabel,
 	N8nLink,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 
 type Props = {
@@ -1809,6 +1808,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 						{{ entryPlaceholder(type.name) }}
 					</span>
 					<CredentialTypeRestrictedMarker
+						telemetry-source="node_credentials"
 						v-if="typeRestrictions[type.name]"
 						placement="field"
 						:name="credentialTypeNames[type.name]"
@@ -1984,6 +1984,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 											}}
 										</N8nText>
 										<CredentialTypeRestrictedMarker
+											telemetry-source="node_credentials"
 											v-if="openedCredentialSelectTypes.has(type.name) && row.restriction"
 											:name="row.option.typeDisplayName"
 											:restriction="row.restriction"
@@ -2055,6 +2056,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 					</div>
 
 					<CredentialTypeRestrictedMarker
+						telemetry-source="node_credentials"
 						v-if="selectedTypeRestrictions[type.name]"
 						placement="field"
 						:name="selectedTypeRestrictions[type.name].displayName"
@@ -2136,6 +2138,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 			</N8nInputLabel>
 		</div>
 		<ContactAdminModal
+			telemetry-source="node_credentials"
 			v-model:open="isContactAdminOpen"
 			kind="credential"
 			:type-name="contactAdmin.subject"

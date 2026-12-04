@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AppResponse } from '@n8n/api-types';
-import { N8nHeading, N8nIconButton, N8nPopover } from '@n8n/design-system';
+import { N8nText, N8nIconButton, N8nPopover } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 import AppLinkField from './AppLinkField.vue';
@@ -23,7 +23,7 @@ const i18n = useI18n();
 		</template>
 		<template #content>
 			<div :class="$style.content" data-test-id="app-share-content">
-				<N8nHeading tag="h3" size="medium" color="text-dark">{{ app.name }}</N8nHeading>
+				<N8nText tag="h3" step="md" color="text-dark">{{ app.name }}</N8nText>
 				<AppLinkField :url="url" />
 				<AppProjectAccessNote />
 			</div>

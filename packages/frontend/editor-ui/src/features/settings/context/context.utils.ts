@@ -4,7 +4,7 @@ import type {
 	AiPreferenceUserDto,
 } from '@n8n/api-types';
 import { AI_PREFERENCES_SORT_OPTIONS, aiPreferenceScopeOf } from '@n8n/api-types';
-import type { TableOptions } from '@n8n/design-system';
+import type { TableOptions } from '@n8n/design-system/legacy';
 import { getResourcePermissions } from '@n8n/permissions';
 import { ResponseError } from '@n8n/rest-api-client';
 

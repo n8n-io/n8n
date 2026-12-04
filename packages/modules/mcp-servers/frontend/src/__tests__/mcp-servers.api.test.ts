@@ -2,11 +2,16 @@ import type { IRestApiContext } from '@n8n/rest-api-client';
 
 import {
 	addWorkflowTools,
+	checkMcpServerSlug,
 	draftTool,
 	draftWorkflowTool,
 	getMcpServerPublicShare,
 	getMcpServerShare,
+	getMcpServersSettings,
 	getToolDetail,
+	listMcpServerToolCalls,
+	trackMcpServerPublicShareClick,
+	updateMcpServersSettings,
 } from '../mcp-servers.api';
 
 const makeRestApiRequest = vi.hoisted(() => vi.fn());
@@ -25,6 +30,26 @@ describe('share page requests', () => {
 		await request(context, '../../some-route');
 
 		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', path);
+	});
+});
+
+describe('checkMcpServerSlug', () => {
+	it('uses the create-scoped endpoint without a server ID and the update-scoped endpoint with one', async () => {
+		await checkMcpServerSlug(context, 'project-1', 'sales-tools');
+		expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+			context,
+			'GET',
+			'/projects/project-1/mcp-servers/slug-available',
+			{ slug: 'sales-tools' },
+		);
+
+		await checkMcpServerSlug(context, 'project-1', 'sales-tools', 'server-1');
+		expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+			context,
+			'GET',
+			'/projects/project-1/mcp-servers/server-1/slug-available',
+			{ slug: 'sales-tools' },
+		);
 	});
 });
 
@@ -90,6 +115,58 @@ describe('tool draft request', () => {
 			'POST',
 			'/projects/project-1/mcp-servers/server-1/tools/tool-1/draft',
 			{ field: 'toolName', persist: false },
+		);
+	});
+});
+
+describe('settings requests', () => {
+	it('reads and updates /mcp-servers/settings', async () => {
+		await getMcpServersSettings(context);
+		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', '/mcp-servers/settings');
+
+		await updateMcpServersSettings(context, { enabled: false });
+		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'PUT', '/mcp-servers/settings', {
+			enabled: false,
+		});
+	});
+	it('posts signed-out share page clicks to the public click endpoint', async () => {
+		await trackMcpServerPublicShareClick(context, 'sales-tools', {
+			client: 'cursor',
+			method: 'deep_link',
+		});
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'POST',
+			'/mcp-servers/share/sales-tools/public/click',
+			{ client: 'cursor', method: 'deep_link' },
+		);
+	});
+});
+
+describe('tool call log request', () => {
+	it('sends only defined filter, sort, and pagination parameters', async () => {
+		await listMcpServerToolCalls(context, 'project-1', 'server-1', {
+			toolName: 'get_pipeline',
+			status: 'error',
+			sortBy: 'durationMs',
+			sortDirection: 'asc',
+			limit: 25,
+			offset: 0,
+		});
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/projects/project-1/mcp-servers/server-1/tool-calls',
+			{
+				toolName: 'get_pipeline',
+				status: 'error',
+				sortBy: 'durationMs',
+				sortDirection: 'asc',
+				limit: 25,
+				offset: 0,
+			},
 		);
 	});
 });

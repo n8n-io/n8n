@@ -1,3 +1,4 @@
+import { parseGoogleVertexServiceAccount } from '@n8n/ai-utilities/agent-config';
 import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
 import { EventService, CredentialsFinderService } from '@n8n/backend-services';
 import { isDeepStrictEqual } from 'node:util';
@@ -30,10 +31,12 @@ import { Container, Service } from '@n8n/di';
 import {
 	hasCustomModelDefaults,
 	resolveCustomModelExperimentDefaultsFromEnv,
+	type GoogleVertexModelConfig,
 	type ModelConfig,
 	type VertexAnthropicModelConfig,
 } from '@n8n/instance-ai';
 import { hasGlobalScope } from '@n8n/permissions';
+import { redactTelemetryText } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type { ICredentialDataDecryptedObject, IUserSettings } from 'n8n-workflow';
 import { jsonParse } from 'n8n-workflow';
@@ -176,17 +179,8 @@ function isVertexAnthropicModelId(
 	return id.startsWith('google-vertex-anthropic/');
 }
 
-/** `project_id` from a GCP service-account JSON blob, if present and parseable. */
-function projectIdFromServiceAccountJson(json: string | undefined): string {
-	if (!json?.trim()) return '';
-	try {
-		const parsed: unknown = JSON.parse(json);
-		if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return '';
-		const projectId = (parsed as Record<string, unknown>).project_id;
-		return typeof projectId === 'string' ? projectId.trim() : '';
-	} catch {
-		return '';
-	}
+function isGoogleVertexModelId(id: `${string}/${string}`): id is `google-vertex/${string}` {
+	return id.startsWith('google-vertex/');
 }
 
 function validateSearchCredential({
@@ -311,6 +305,8 @@ export class InstanceAiSettingsService {
 
 	private readonly environmentN8nSandboxServiceUrl: string;
 
+	private warnedInvalidVertexServiceAccount = false;
+
 	constructor(
 		globalConfig: GlobalConfig,
 		private readonly dbLockService: DbLockService,
@@ -334,6 +330,33 @@ export class InstanceAiSettingsService {
 	/** Whether this instance is running on the cloud platform. */
 	private get isCloud(): boolean {
 		return this.deploymentConfig.type === 'cloud';
+	}
+
+	/**
+	 * Reply text and error text can contain the content of the instance owner.
+	 * Only a Cloud instance with a loaded plan below Enterprise sends this text as telemetry.
+	 */
+	canSendContentInTelemetry(): boolean {
+		// Resolved on every read because the license plan can change at runtime.
+		// A license with no valid certificate reports the Community plan, so the plan name must exist.
+		return (
+			this.isCloud &&
+			this.license.getValue('planName') !== undefined &&
+			!this.license.isEnterprisePlan()
+		);
+	}
+
+	/**
+	 * Returns one redacted text property for a telemetry event. Returns no
+	 * property when the instance must not send content, so the event keeps its
+	 * ids, counts and status. Dates are redacted too, because Assistant text can
+	 * hold a date of birth.
+	 */
+	telemetryContent<K extends string>(key: K, text: string): { [P in K]?: string } {
+		const content: { [P in K]?: string } = {};
+		if (this.canSendContentInTelemetry())
+			content[key] = redactTelemetryText(text, { redactDates: true });
+		return content;
 	}
 
 	/** Whether the AI service proxy is active (model, search, sandbox managed externally). */
@@ -446,14 +469,7 @@ export class InstanceAiSettingsService {
 		const providerModelApiKeyConfigured = Boolean(
 			modelProviderApiKeyEnv && process.env[modelProviderApiKeyEnv]?.trim(),
 		);
-		const vertexModelEnvConfigured =
-			modelProvider === 'google-vertex-anthropic' && Boolean(this.resolveVertexProjectId());
-		const modelConnectionEnvConfigured = Boolean(
-			c.modelApiKey.trim() ||
-				c.modelUrl.trim() ||
-				providerModelApiKeyConfigured ||
-				vertexModelEnvConfigured,
-		);
+		const modelConnectionEnvConfigured = this.hasEnvironmentModelConnection();
 		const sandboxEnvConfigured = this.hasEnvironmentSandboxConnection();
 		const searchEnvConfigured = this.hasEnvironmentSearchConnection();
 		const directEnvironmentConfig = !isManaged;
@@ -1649,8 +1665,8 @@ export class InstanceAiSettingsService {
 
 	private hasEnvironmentModelConnection(): boolean {
 		const provider = this.config.model.split('/', 1)[0] ?? '';
-		if (provider === 'google-vertex-anthropic') {
-			return Boolean(this.resolveVertexProjectId());
+		if (provider === 'google-vertex' || provider === 'google-vertex-anthropic') {
+			return this.hasVertexEnvironmentConnection(provider);
 		}
 		const providerApiKeyEnv = MODEL_PROVIDER_API_KEY_ENV.get(provider);
 		return Boolean(
@@ -1687,7 +1703,7 @@ export class InstanceAiSettingsService {
 			: `custom/${model}`;
 		const customOptions = this.customModelOptionsFor(id);
 
-		const vertexConfig = this.vertexAnthropicModelConfig(id);
+		const vertexConfig = this.vertexModelConfig(id);
 		if (vertexConfig) return vertexConfig;
 
 		if (modelUrl) {
@@ -1713,11 +1729,51 @@ export class InstanceAiSettingsService {
 		return model;
 	}
 
-	private resolveVertexProjectId(): string {
+	private hasVertexEnvironmentConnection(provider: string): boolean {
+		const rawJson = this.config.vertexServiceAccountJson;
+		const serviceAccount = parseGoogleVertexServiceAccount(rawJson);
+		if (provider === 'google-vertex-anthropic') {
+			if (rawJson?.trim() && !serviceAccount) {
+				this.warnInvalidVertexServiceAccount(
+					'N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON is set but could not be parsed as a JSON object; ignoring it',
+				);
+			}
+			// Supports ADC, so a project ID is enough without service-account JSON.
+			return Boolean(this.resolveVertexProjectId(serviceAccount?.projectId));
+		}
+		if (provider === 'google-vertex') {
+			// Requires explicit service-account credentials; @n8n/agents does not use ADC here.
+			if (rawJson?.trim()) {
+				if (!serviceAccount) {
+					this.warnInvalidVertexServiceAccount(
+						'N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON is set for a google-vertex/* model but could not be parsed as a JSON object; falling back to saved settings',
+					);
+				} else if (!serviceAccount.clientEmail || !serviceAccount.privateKey) {
+					this.warnInvalidVertexServiceAccount(
+						'N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON is set for a google-vertex/* model but is missing client_email or private_key; falling back to saved settings',
+					);
+				}
+			}
+			return Boolean(
+				this.resolveVertexProjectId(serviceAccount?.projectId) &&
+					serviceAccount?.clientEmail &&
+					serviceAccount?.privateKey,
+			);
+		}
+		return false;
+	}
+
+	private warnInvalidVertexServiceAccount(message: string): void {
+		if (this.warnedInvalidVertexServiceAccount) return;
+		this.warnedInvalidVertexServiceAccount = true;
+		Container.get(Logger).scoped('instance-ai').warn(message);
+	}
+
+	private resolveVertexProjectId(fallbackProjectId?: string): string {
 		return (
 			this.config.vertexProjectId?.trim() ||
 			process.env.GOOGLE_VERTEX_PROJECT?.trim() ||
-			projectIdFromServiceAccountJson(this.config.vertexServiceAccountJson) ||
+			fallbackProjectId?.trim() ||
 			''
 		);
 	}
@@ -1729,21 +1785,37 @@ export class InstanceAiSettingsService {
 	}
 
 	/**
-	 * Build a typed Vertex Anthropic model config from Instance AI env vars.
-	 * Returns null when the model id is not `google-vertex-anthropic/*`.
+	 * Build a typed Vertex model config from Instance AI env vars.
+	 * Returns null when the model id is not `google-vertex/*` or `google-vertex-anthropic/*`.
 	 */
-	private vertexAnthropicModelConfig(id: `${string}/${string}`): VertexAnthropicModelConfig | null {
-		if (!isVertexAnthropicModelId(id)) return null;
+	private vertexModelConfig(
+		id: `${string}/${string}`,
+	): VertexAnthropicModelConfig | GoogleVertexModelConfig | null {
+		if (isVertexAnthropicModelId(id)) {
+			const googleCredentials = this.config.vertexServiceAccountJson?.trim() || undefined;
+			const serviceAccount = parseGoogleVertexServiceAccount(googleCredentials);
+			return {
+				kind: 'vertex-anthropic',
+				id,
+				project: this.resolveVertexProjectId(serviceAccount?.projectId),
+				location: this.resolveVertexLocation(),
+				...(googleCredentials ? { googleCredentials } : {}),
+			};
+		}
 
-		const googleCredentials = this.config.vertexServiceAccountJson?.trim() || undefined;
+		if (isGoogleVertexModelId(id)) {
+			const serviceAccount = parseGoogleVertexServiceAccount(this.config.vertexServiceAccountJson);
+			return {
+				kind: 'google-vertex',
+				id,
+				project: this.resolveVertexProjectId(serviceAccount?.projectId),
+				location: this.resolveVertexLocation(),
+				clientEmail: serviceAccount?.clientEmail ?? '',
+				privateKey: serviceAccount?.privateKey ?? '',
+			};
+		}
 
-		return {
-			kind: 'vertex-anthropic',
-			id,
-			project: this.resolveVertexProjectId(),
-			location: this.resolveVertexLocation(),
-			...(googleCredentials ? { googleCredentials } : {}),
-		};
+		return null;
 	}
 
 	/** Optional custom/* knobs from env override → known-model map → omit. */

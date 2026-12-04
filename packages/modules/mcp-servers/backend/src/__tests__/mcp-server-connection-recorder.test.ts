@@ -8,7 +8,7 @@ import { McpServerConnectionRecorder } from '../services/mcp-server-connection-r
 import { mockMcpServerPorts } from './test-utils/ports';
 
 const NOW = new Date('2026-11-25T12:00:00.000Z');
-const server = mock<McpServer>({ id: 'server-1' });
+const server = mock<McpServer>({ id: 'server-1', slug: 'sales-tools' });
 const key = { serverId: 'server-1', userId: 'user-1', oauthClientId: 'client-1' };
 
 function setup({
@@ -51,11 +51,35 @@ describe('McpServerConnectionRecorder', () => {
 
 			await recorder.recordUse(server, 'user-1', 'client-1');
 
-			expect(connections.insertFirstUse).toHaveBeenCalledWith(key, 'Claude Code', NOW);
+			expect(connections.insertFirstUse).toHaveBeenCalledWith(
+				key,
+				'sales-tools',
+				'Claude Code',
+				NOW,
+			);
 			expect(events.emit).toHaveBeenCalledWith('mcp-server-connected', {
 				serverId: 'server-1',
 				userId: 'user-1',
 				clientName: 'Claude Code',
+				isCreator: false,
+			});
+		});
+
+		it('sets isCreator to true when the connecting person created the server', async () => {
+			const { recorder, events } = setup({ name: 'Claude Code' });
+			const ownServer = mock<McpServer>({
+				id: 'server-1',
+				slug: 'sales-tools',
+				createdById: 'user-1',
+			});
+
+			await recorder.recordUse(ownServer, 'user-1', 'client-1');
+
+			expect(events.emit).toHaveBeenCalledWith('mcp-server-connected', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				clientName: 'Claude Code',
+				isCreator: true,
 			});
 		});
 
@@ -67,7 +91,12 @@ describe('McpServerConnectionRecorder', () => {
 
 			await recorder.recordUse(server, 'user-1', 'client-1');
 
-			expect(connections.insertFirstUse).toHaveBeenCalledWith(key, 'Unknown client', NOW);
+			expect(connections.insertFirstUse).toHaveBeenCalledWith(
+				key,
+				'sales-tools',
+				'Unknown client',
+				NOW,
+			);
 		});
 
 		it('cuts a long name to the 255 characters of the column', async () => {
@@ -75,7 +104,12 @@ describe('McpServerConnectionRecorder', () => {
 
 			await recorder.recordUse(server, 'user-1', 'client-1');
 
-			expect(connections.insertFirstUse).toHaveBeenCalledWith(key, 'a'.repeat(255), NOW);
+			expect(connections.insertFirstUse).toHaveBeenCalledWith(
+				key,
+				'sales-tools',
+				'a'.repeat(255),
+				NOW,
+			);
 		});
 
 		it('sends no event when another main wrote the row first', async () => {

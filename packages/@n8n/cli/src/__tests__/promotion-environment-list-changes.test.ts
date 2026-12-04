@@ -154,9 +154,7 @@ const APPLY_LISTS = [
 const PROMOTE_PREVIEW_WITH_LISTS: PromotionPreview = {
 	...PREVIEW,
 	missingDependencies: [OTHER_PROJECT],
-	warnings: [
-		{ kind: 'variable', code: 'missing-on-source', name: 'API_URL', blocking: false, consumers },
-	],
+	warnings: [{ kind: 'variable', code: 'missing-on-source', name: 'API_URL', consumers }],
 };
 
 const applyPreview = (missingDependencies: PromotionMissingDependency[]) =>
@@ -247,7 +245,7 @@ describe('promotion-environment list-changes command', () => {
 				...PREVIEW,
 				resources: [],
 				dependencies: [],
-				blocker: { code: 'reviewOpen', reviewId: 'review-1' },
+				blocker: { code: 'reviewOpen', reviewId: 'review-1', viewerCanRead: true },
 			},
 		);
 

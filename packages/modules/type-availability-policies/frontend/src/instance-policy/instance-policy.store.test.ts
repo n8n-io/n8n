@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	setInstanceTypeAccess: vi.fn(),
 	fetchNodeTypeUsage: vi.fn(),
 	fetchCredentialTypeUsage: vi.fn(),
+	fetchTypeProjectPolicies: vi.fn(),
 }));
 
 vi.mock('../type-availability-policies.api', () => ({
@@ -20,6 +21,7 @@ vi.mock('../type-availability-policies.api', () => ({
 	setInstanceTypeAccess: mocks.setInstanceTypeAccess,
 	fetchNodeTypeUsage: mocks.fetchNodeTypeUsage,
 	fetchCredentialTypeUsage: mocks.fetchCredentialTypeUsage,
+	fetchTypeProjectPolicies: mocks.fetchTypeProjectPolicies,
 }));
 
 vi.mock('@n8n/stores/useRootStore', () => ({
@@ -58,6 +60,23 @@ const accessWithInstalledAcme = () => ({
 		...accessResponse(3).types,
 		{ name: 'n8n-nodes-acme.acme', access: 'deny' as const, matchedRuleId: null },
 	],
+});
+
+/** What a save returns: the saved policy, and the access of its types under the saved version. */
+const written = (
+	version: number,
+	rules: Array<InstancePolicy<'node'>['rules'][number]> = [],
+	warnings: unknown[] = [],
+) => ({
+	...nodePolicy(version, rules),
+	warnings,
+	access: accessResponse(version, rules.length > 0 ? 'deny' : 'allow'),
+});
+
+const writtenCredential = (version: number) => ({
+	...credentialPolicy(version),
+	warnings: [],
+	access: { scopeId: 'scope-credential', version, defaultAction: 'allow' as const, types: [] },
 });
 
 const conflict = () => new ResponseError('Policy scope has changed', { httpStatusCode: 409 });
@@ -158,19 +177,42 @@ describe('useInstancePolicyStore', () => {
 			expect(store.typeAccess.node?.types.get('n8n-nodes-acme.acme')?.access).toBe('deny');
 		});
 
-		it('reads the access again before a save resolves', async () => {
-			mocks.setInstanceTypeAccess.mockResolvedValue({
-				...nodePolicy(4, [DENY_SLACK]),
-				warnings: [],
-			});
+		it('keeps the access that a save returns, and does not read it again', async () => {
+			mocks.setInstanceTypeAccess.mockResolvedValue(written(4, [DENY_SLACK]));
 			const store = useInstancePolicyStore();
 			await store.load(['node']);
-			mocks.fetchInstanceAccess.mockResolvedValue(accessResponse(4, 'deny'));
 
 			await store.setAccess('node', DENY_SLACK_CHANGE);
 
+			expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(1);
 			expect(store.typeAccess.node?.version).toBe(4);
 			expect(store.typeAccess.node?.types.get('n8n-nodes-base.slack')?.access).toBe('deny');
+			expect(store.isCurrent('node')).toBe(true);
+		});
+
+		it('keeps the uninstalled community nodes that a node save returns', async () => {
+			mocks.setInstanceTypeAccess.mockResolvedValue({
+				...written(4),
+				access: {
+					...accessResponse(4),
+					uninstalledCommunityTypes: [
+						{
+							name: 'n8n-nodes-browserless.browserless',
+							access: 'deny',
+							matchedRuleId: 'rule-1',
+							displayName: 'Browserless',
+						},
+					],
+				},
+			});
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(
+				store.typeAccess.node?.types.get('n8n-nodes-browserless.browserless')?.community,
+			).toMatchObject({ installed: false, displayName: 'Browserless' });
 		});
 
 		it('keeps a newer access when an older answer arrives late', async () => {
@@ -205,18 +247,14 @@ describe('useInstancePolicyStore', () => {
 			expect(store.typeAccess.node?.types.get('n8n-nodes-acme.acme')?.access).toBe('deny');
 		});
 
-		it('reports no read error for a load when a save read the current access after it', async () => {
+		it('reports no read error for a load when a save returned the current access after it', async () => {
 			const store = useInstancePolicyStore();
 			await store.load(['node']);
 			const loadRead = createDeferredPromise<ReturnType<typeof accessResponse>>();
 			mocks.fetchInstanceAccess.mockReturnValueOnce(loadRead.promise);
 			const load = store.load(['node']);
 			await vi.waitFor(() => expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(2));
-			mocks.setInstanceTypeAccess.mockResolvedValue({
-				...nodePolicy(4, [DENY_SLACK]),
-				warnings: [],
-			});
-			mocks.fetchInstanceAccess.mockResolvedValue(accessResponse(4, 'deny'));
+			mocks.setInstanceTypeAccess.mockResolvedValue(written(4, [DENY_SLACK]));
 
 			await store.setAccess('node', DENY_SLACK_CHANGE);
 			loadRead.reject(new Error('offline'));
@@ -225,20 +263,58 @@ describe('useInstancePolicyStore', () => {
 			expect(store.typeAccess.node?.version).toBe(4);
 		});
 
-		it('keeps the older access, and its older version, when the read after a save fails', async () => {
-			mocks.setInstanceTypeAccess.mockResolvedValue({
-				...nodePolicy(4, [DENY_SLACK]),
-				warnings: [],
-			});
+		it('ends a read that still runs when a save returns the access', async () => {
 			const store = useInstancePolicyStore();
 			await store.load(['node']);
-			mocks.fetchInstanceAccess.mockRejectedValue(new Error('offline'));
+			const olderRead = createDeferredPromise<ReturnType<typeof accessResponse>>();
+			mocks.fetchInstanceAccess.mockReturnValueOnce(olderRead.promise);
+			const reload = store.load(['node']);
+			await vi.waitFor(() => expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(2));
+			mocks.setInstanceTypeAccess.mockResolvedValue(written(4, [DENY_SLACK]));
 
-			const result = await store.setAccess('node', DENY_SLACK_CHANGE);
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+			olderRead.resolve(accessResponse(3));
+			await reload;
 
-			expect(result).toEqual({ status: 'saved', warnings: [], accessError: new Error('offline') });
-			expect(store.typeAccess.node?.version).toBe(3);
-			expect(store.policies.node?.version).toBe(4);
+			expect(store.typeAccess.node?.version).toBe(4);
+			expect(store.accessLoading.node).toBe(false);
+		});
+
+		it('keeps a newer access when a save returns an older one', async () => {
+			const save = createDeferredPromise<ReturnType<typeof written>>();
+			mocks.setInstanceTypeAccess.mockReturnValueOnce(save.promise);
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+
+			const saving = store.setAccess('node', DENY_SLACK_CHANGE);
+			mocks.fetchInstancePolicy.mockResolvedValue(nodePolicy(5));
+			mocks.fetchInstanceAccess.mockResolvedValue(accessResponse(5, 'deny'));
+			await store.load(['node']);
+			save.resolve(written(4));
+			await saving;
+
+			expect(store.typeAccess.node?.version).toBe(5);
+		});
+
+		it('keeps the read of a newer policy when an older save answers while that read runs', async () => {
+			const save = createDeferredPromise<ReturnType<typeof written>>();
+			mocks.setInstanceTypeAccess.mockReturnValueOnce(save.promise);
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			const saving = store.setAccess('node', DENY_SLACK_CHANGE);
+			const newerRead = createDeferredPromise<ReturnType<typeof accessResponse>>();
+			mocks.fetchInstancePolicy.mockResolvedValue(nodePolicy(5));
+			mocks.fetchInstanceAccess.mockReturnValueOnce(newerRead.promise);
+			const reload = store.load(['node']);
+			await vi.waitFor(() => expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(2));
+
+			save.resolve(written(4));
+			await saving;
+			newerRead.resolve(accessResponse(5, 'deny'));
+			await reload;
+
+			expect(store.typeAccess.node?.version).toBe(5);
+			expect(store.isCurrent('node')).toBe(true);
 		});
 
 		it('reads the access of the new policy when a save finds that the policy changed', async () => {
@@ -266,46 +342,6 @@ describe('useInstancePolicyStore', () => {
 			expect(result).toEqual({ status: 'changed', accessError: new Error('offline') });
 			expect(store.typeAccess.node?.version).toBe(3);
 			expect(store.policies.node?.version).toBe(4);
-		});
-
-		it('sends the next save of a kind before the access read of the previous save ends', async () => {
-			const store = useInstancePolicyStore();
-			await store.load(['node']);
-			const firstRead = createDeferredPromise<ReturnType<typeof accessResponse>>();
-			mocks.fetchInstanceAccess.mockReturnValueOnce(firstRead.promise);
-			mocks.fetchInstanceAccess.mockResolvedValue(accessResponse(5, 'deny'));
-			mocks.setInstanceTypeAccess
-				.mockResolvedValueOnce({ ...nodePolicy(4, [DENY_SLACK]), warnings: [] })
-				.mockResolvedValueOnce({ ...nodePolicy(5, [DENY_SLACK]), warnings: [] });
-
-			const first = store.setAccess('node', DENY_SLACK_CHANGE);
-			const second = store.setAccess('node', ALLOW_SLACK_CHANGE);
-			await vi.waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(2));
-			await second;
-			firstRead.resolve(accessResponse(4));
-			await first;
-
-			expect(store.policies.node?.version).toBe(5);
-			expect(store.typeAccess.node?.version).toBe(5);
-			expect(store.typeAccess.node?.types.get('n8n-nodes-base.slack')?.access).toBe('deny');
-		});
-
-		it('reports no read error for a save when a later save already read the current access', async () => {
-			const store = useInstancePolicyStore();
-			await store.load(['node']);
-			const firstRead = createDeferredPromise<ReturnType<typeof accessResponse>>();
-			mocks.fetchInstanceAccess.mockReturnValueOnce(firstRead.promise);
-			mocks.fetchInstanceAccess.mockResolvedValue(accessResponse(5, 'deny'));
-			mocks.setInstanceTypeAccess
-				.mockResolvedValueOnce({ ...nodePolicy(4, [DENY_SLACK]), warnings: [] })
-				.mockResolvedValueOnce({ ...nodePolicy(5, [DENY_SLACK]), warnings: [] });
-
-			const first = store.setAccess('node', DENY_SLACK_CHANGE);
-			await store.setAccess('node', ALLOW_SLACK_CHANGE);
-			firstRead.reject(new Error('offline'));
-
-			expect(await first).toEqual({ status: 'saved', warnings: [] });
-			expect(store.typeAccess.node?.version).toBe(5);
 		});
 
 		it('keeps no access when an older read ends after a newer read failed', async () => {
@@ -349,6 +385,37 @@ describe('useInstancePolicyStore', () => {
 			expect(store.typeAccess.node?.types.get('n8n-nodes-acme.acme')?.access).toBe('deny');
 		});
 
+		it('does not read the access again while a read of the kind still runs', async () => {
+			mocks.fetchInstanceAccess.mockRejectedValueOnce(new Error('offline'));
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			const retry = createDeferredPromise<ReturnType<typeof accessResponse>>();
+			mocks.fetchInstanceAccess.mockReturnValueOnce(retry.promise);
+			const firstRetry = store.loadAccess(['node']);
+
+			await store.loadAccess(['node']);
+			retry.resolve(accessResponse(3));
+			await firstRetry;
+
+			expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(2);
+			expect(store.typeAccess.node?.version).toBe(3);
+		});
+
+		it('does not read the access while the policy of the kind loads again', async () => {
+			mocks.fetchInstanceAccess.mockRejectedValueOnce(new Error('offline'));
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			const policyRead = createDeferredPromise<InstancePolicy<'node'>>();
+			mocks.fetchInstancePolicy.mockReturnValueOnce(policyRead.promise);
+			const reload = store.load(['node']);
+
+			await store.loadAccess(['node']);
+			policyRead.resolve(nodePolicy(3));
+			await reload;
+
+			expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(2);
+		});
+
 		it('does not read the access again when it matches the policy', async () => {
 			const store = useInstancePolicyStore();
 			await store.load(['node']);
@@ -368,6 +435,21 @@ describe('useInstancePolicyStore', () => {
 			expect(store.policies.node).toEqual(nodePolicy(3));
 			expect(store.loadStates.node).toBe('loaded');
 			expect(store.typeAccess.node).toBeNull();
+		});
+	});
+
+	describe('pendingAccess', () => {
+		it('shows the saved access when the pick of a save settles', async () => {
+			mocks.setInstanceTypeAccess.mockResolvedValue(written(4, [DENY_SLACK]));
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			const pick = store.pendingAccess.node.start('n8n-nodes-base.slack', 'deny');
+
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+			store.pendingAccess.node.settle([['n8n-nodes-base.slack', pick]]);
+
+			expect(store.pendingAccess.node.pending.size).toBe(0);
+			expect(store.typeAccess.node?.types.get('n8n-nodes-base.slack')?.access).toBe('deny');
 		});
 	});
 
@@ -411,7 +493,7 @@ describe('useInstancePolicyStore', () => {
 		it('keeps a newer policy when an older answer arrives late', async () => {
 			const late = createDeferredPromise<InstancePolicy<'node'>>();
 			mocks.fetchInstancePolicy.mockReturnValueOnce(late.promise);
-			mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(4), warnings: [] });
+			mocks.setInstanceTypeAccess.mockResolvedValue(written(4));
 			const store = useInstancePolicyStore();
 			store.policies.node = nodePolicy(3);
 
@@ -473,21 +555,23 @@ describe('useInstancePolicyStore', () => {
 
 	describe('setAccess', () => {
 		it('sends the change with the loaded version and keeps the saved policy', async () => {
-			mocks.setInstanceTypeAccess.mockResolvedValue({
-				...nodePolicy(4, [DENY_SLACK]),
-				warnings: [{ kind: 'notLoaded', ruleId: 'deny-slack' }],
-			});
+			mocks.setInstanceTypeAccess.mockResolvedValue(
+				written(4, [DENY_SLACK], [{ kind: 'notLoaded', ruleId: 'deny-slack' }]),
+			);
 			const store = useInstancePolicyStore();
 			await store.load(['node']);
 
 			const result = await store.setAccess('node', DENY_SLACK_CHANGE);
 
-			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
-				changes: DENY_SLACK_CHANGE,
-				version: 3,
-			});
+			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				{ changes: DENY_SLACK_CHANGE, version: 3 },
+				{ includeUninstalledCommunityTypes: true },
+			);
 			expect(result).toEqual({
 				status: 'saved',
+				version: 4,
 				warnings: [{ kind: 'notLoaded', ruleId: 'deny-slack' }],
 			});
 			expect(store.policies.node?.version).toBe(4);
@@ -495,7 +579,7 @@ describe('useInstancePolicyStore', () => {
 		});
 
 		it('reloads the builder restrictions after a save', async () => {
-			mocks.setInstanceTypeAccess.mockResolvedValue({ ...nodePolicy(4), warnings: [] });
+			mocks.setInstanceTypeAccess.mockResolvedValue(written(4));
 			const store = useInstancePolicyStore();
 			await store.load(['node']);
 
@@ -508,24 +592,43 @@ describe('useInstancePolicyStore', () => {
 			const first = createDeferredPromise<unknown>();
 			mocks.setInstanceTypeAccess
 				.mockReturnValueOnce(first.promise)
-				.mockResolvedValueOnce({ ...nodePolicy(5), warnings: [] });
+				.mockResolvedValueOnce(written(5));
 			const store = useInstancePolicyStore();
 			await store.load(['node']);
 
 			const firstSave = store.setAccess('node', DENY_SLACK_CHANGE);
 			const secondSave = store.setAccess('node', ALLOW_SLACK_CHANGE);
-			first.resolve({ ...nodePolicy(4, [DENY_SLACK]), warnings: [] });
+			first.resolve(written(4, [DENY_SLACK]));
 			await Promise.all([firstSave, secondSave]);
 
-			expect(mocks.setInstanceTypeAccess).toHaveBeenNthCalledWith(2, expect.anything(), 'node', {
-				changes: ALLOW_SLACK_CHANGE,
-				version: 4,
-			});
+			expect(mocks.setInstanceTypeAccess).toHaveBeenNthCalledWith(
+				2,
+				expect.anything(),
+				'node',
+				{ changes: ALLOW_SLACK_CHANGE, version: 4 },
+				{ includeUninstalledCommunityTypes: true },
+			);
+		});
+
+		it('sends a credential save without the catalog query', async () => {
+			mocks.setInstanceTypeAccess.mockResolvedValue(writtenCredential(8));
+			const store = useInstancePolicyStore();
+			await store.load(['credential']);
+
+			await store.setAccess('credential', [{ type: 'slackApi', access: 'deny' }]);
+
+			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				'credential',
+				{ changes: [{ type: 'slackApi', access: 'deny' }], version: 7 },
+				undefined,
+			);
+			expect(store.typeAccess.credential?.version).toBe(8);
 		});
 
 		it('does not wait for a save of the other kind', async () => {
 			mocks.setInstanceTypeAccess.mockImplementation(async (_context, kind: string) =>
-				kind === 'node' ? await new Promise(() => {}) : { ...credentialPolicy(8), warnings: [] },
+				kind === 'node' ? await new Promise(() => {}) : writtenCredential(8),
 			);
 			const store = useInstancePolicyStore();
 			await store.load(['node', 'credential']);
@@ -569,7 +672,7 @@ describe('useInstancePolicyStore', () => {
 		it('saves a change made after the conflict on the new version', async () => {
 			mocks.setInstanceTypeAccess
 				.mockRejectedValueOnce(conflict())
-				.mockResolvedValueOnce({ ...nodePolicy(5), warnings: [] });
+				.mockResolvedValueOnce(written(5));
 			const store = useInstancePolicyStore();
 			await store.load(['node']);
 			mocks.fetchInstancePolicy.mockResolvedValue(nodePolicy(4));
@@ -582,6 +685,7 @@ describe('useInstancePolicyStore', () => {
 				expect.anything(),
 				'node',
 				expect.objectContaining({ version: 4 }),
+				{ includeUninstalledCommunityTypes: true },
 			);
 		});
 
@@ -624,7 +728,7 @@ describe('useInstancePolicyStore', () => {
 			await store.load(['node']);
 			await store.setAccess('node', DENY_SLACK_CHANGE);
 			mocks.fetchInstancePolicy.mockResolvedValue(nodePolicy(4));
-			mocks.setInstanceTypeAccess.mockResolvedValueOnce({ ...nodePolicy(5), warnings: [] });
+			mocks.setInstanceTypeAccess.mockResolvedValueOnce(written(5));
 
 			await store.load(['node']);
 			const result = await store.setAccess('node', DENY_SLACK_CHANGE);
@@ -636,7 +740,7 @@ describe('useInstancePolicyStore', () => {
 		it('runs the next save of a kind after a save rejects', async () => {
 			mocks.setInstanceTypeAccess
 				.mockRejectedValueOnce(conflict())
-				.mockResolvedValueOnce({ ...nodePolicy(5), warnings: [] });
+				.mockResolvedValueOnce(written(5));
 			const store = useInstancePolicyStore();
 			await store.load(['node']);
 			mocks.fetchInstancePolicy.mockResolvedValue(nodePolicy(4));
@@ -686,6 +790,45 @@ describe('useInstancePolicyStore', () => {
 	});
 
 	// `useTypeUsage.test.ts` covers the counts of one kind.
+	describe('project lists', () => {
+		const AIRTABLE = 'n8n-nodes-base.airtable';
+		const FINANCE = { projectId: 'finance', name: 'Finance', icon: null };
+		const MARKETING = { projectId: 'marketing', name: 'Marketing', icon: null };
+		const projects = { finance: FINANCE, marketing: MARKETING };
+
+		it('reads the lists again when the instance lets projects decide a type, so an opt-in shows', async () => {
+			// The server lists an opt-in only while the instance lets projects decide the type.
+			mocks.fetchTypeProjectPolicies
+				.mockResolvedValueOnce({ projects, types: {} })
+				.mockResolvedValueOnce({
+					projects,
+					types: { [AIRTABLE]: { restrictedBy: [], optedInBy: ['marketing'] } },
+				});
+			mocks.setInstanceTypeAccess.mockResolvedValue(written(4));
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+			await store.loadProjectPolicies('node');
+
+			await store.setAccess('node', [{ type: AIRTABLE, access: 'delegate' }]);
+
+			await vi.waitFor(() =>
+				expect(store.restrictedByOf('node', AIRTABLE, 'delegate')).toEqual([FINANCE]),
+			);
+			expect(mocks.fetchTypeProjectPolicies).toHaveBeenCalledTimes(2);
+			expect(mocks.fetchTypeProjectPolicies).toHaveBeenLastCalledWith(expect.anything(), 'node');
+		});
+
+		it('reads no lists after a save when the page did not read them', async () => {
+			mocks.setInstanceTypeAccess.mockResolvedValue(written(4));
+			const store = useInstancePolicyStore();
+			await store.load(['node']);
+
+			await store.setAccess('node', [{ type: AIRTABLE, access: 'delegate' }]);
+
+			expect(mocks.fetchTypeProjectPolicies).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('loadUsage', () => {
 		const SLACK = 'n8n-nodes-base.slack';
 		const SLACK_USAGE = { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 };

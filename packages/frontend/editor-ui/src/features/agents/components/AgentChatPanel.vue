@@ -26,7 +26,9 @@ import {
 	N8nTooltip,
 	type IconName,
 	N8nChatScrollArea,
+	type ChatInputTokenQueryEnd,
 	type ChatScrollAreaExposed,
+	type N8nChatInputTokenOptions,
 } from '@n8n/design-system';
 import { createReusableTemplate, useDocumentVisibility, useIntervalFn } from '@vueuse/core';
 import { useI18n } from '@n8n/i18n';
@@ -92,6 +94,7 @@ import {
 	type AgentChatComposerChip,
 } from '../utils/composer-attachments';
 import type {
+	AgentChatSend,
 	AgentContinueLoadedEvent,
 	AgentUsageUpdate,
 	AgentSendToAssistantEvent,
@@ -144,7 +147,7 @@ const props = withDefaults(
 		connectedTriggers: string[];
 		canSendToAssistant?: boolean;
 		dismissedFixToolCallIds?: string[];
-		beforeSend?: () => Promise<void> | void;
+		beforeSend?: (message: AgentChatSend) => Promise<void> | void;
 		inputDraft?: string;
 		backgroundJobsActive?: boolean;
 		/** `'chat'` (default) talks to the builder's draft/test chat; `'n8n-chat'` talks to the published n8n Chat channel; `'system'` talks to a system agent, such as the n8n Assistant. */
@@ -165,9 +168,16 @@ const props = withDefaults(
 		increaseBudget?: (payload: { field: BudgetAmountField; amount: number }) => Promise<boolean>;
 		/**
 		 * Builds the client context that is sent with each new message (for
-		 * example the user's time zone). Project agents ignore it.
+		 * example the user's time zone), from the text of that message. Project
+		 * agents ignore it.
 		 */
-		clientContext?: () => Record<string, unknown> | undefined;
+		clientContext?: (message: { text: string }) => Record<string, unknown> | undefined;
+		/**
+		 * Turns on inline tokens in the composer, such as @-mentions. A token stays
+		 * in the message text as `[@label](n8n-resource://…)`, and the sent message
+		 * shows it in place.
+		 */
+		inlineTokens?: N8nChatInputTokenOptions;
 		/**
 		 * The resources that a sent message shows, from the client context it
 		 * sends. The `user-message-references` slot renders them.
@@ -227,6 +237,7 @@ const props = withDefaults(
 		budgetCards: false,
 		increaseBudget: undefined,
 		clientContext: undefined,
+		inlineTokens: undefined,
 		messageReferences: undefined,
 		placeholder: undefined,
 		showAttachButton: true,
@@ -267,6 +278,8 @@ const emit = defineEmits<{
 	'stream-event': [event: AgentSseEvent];
 	/** The user removed the card of a staged chip. The panel already dropped the chip. */
 	'composer-attachment-removed': [id: string];
+	/** With `inlineTokens`: the query after `@`, or `undefined` with the reason when it ends without a pick. */
+	'token-query': [query: string | undefined, end?: ChatInputTokenQueryEnd];
 	/**
 	 * The chat posts a new message now, before the server answers, so a refused
 	 * send emits this too. Typed text that cancels an open card emits this, but
@@ -499,9 +512,9 @@ function onChatInputKeydown(event: KeyboardEvent) {
 	/** Keep text navigation, modified shortcuts, and composition unchanged. */
 	if (
 		event.key === 'ArrowUp' &&
-		event.target instanceof HTMLTextAreaElement &&
-		event.target === chatInput.value?.getInputElement() &&
-		!event.target.value &&
+		event.target instanceof HTMLElement &&
+		event.target === chatInput.value?.getEditorElement() &&
+		!inputText.value &&
 		!event.defaultPrevented &&
 		!event.altKey &&
 		!event.ctrlKey &&
@@ -520,7 +533,8 @@ function onChatInputKeydown(event: KeyboardEvent) {
 	}
 
 	if (
-		!(event.target instanceof HTMLTextAreaElement) ||
+		!(event.target instanceof HTMLElement) ||
+		event.target !== chatInput.value?.getEditorElement() ||
 		event.key !== 'ArrowUp' ||
 		!event.altKey ||
 		event.ctrlKey ||
@@ -533,7 +547,7 @@ function onChatInputKeydown(event: KeyboardEvent) {
 	) {
 		return;
 	}
-	const item = queuedMessages.value.at(-1);
+	const item = queueRows.value.at(-1);
 	if (!item || isQueueItemBusy(item)) return;
 	event.preventDefault();
 	event.stopPropagation();
@@ -963,8 +977,8 @@ watch(
 
 const attachmentCapabilities = computed(() => {
 	if (props.attachmentCapabilities) return props.attachmentCapabilities;
-	const provider = props.agentConfig?.model?.split('/')[0];
-	return provider ? getProviderAttachmentCapabilities(provider) : undefined;
+	const model = props.agentConfig?.model;
+	return model ? getProviderAttachmentCapabilities(model) : undefined;
 });
 // Data files work with every model, so the attach button shows unless the host turns uploads off.
 const showAttach = computed(() =>
@@ -1461,7 +1475,7 @@ function shouldClearSubmittedDraft(text: string, staleControlledDraft?: string):
 async function submitDraft(
 	text: string,
 	files: File[],
-	options: { staleControlledDraft?: string } = {},
+	options: { staleControlledDraft?: string; fromQueuedMessage?: true } = {},
 ): Promise<SubmitResult> {
 	if (!text && files.length === 0) return 'rejected';
 	if (isSubmissionBlocked.value) return 'busy';
@@ -1469,9 +1483,9 @@ async function submitDraft(
 	// suggestion, stays as the user's draft.
 	if (isWaitingOnOpenCard.value) return 'busy';
 	// Taken before any await, so a user send made while this hand-off runs cannot claim it.
-	const ownedHandoffPreview = submittingQueuedExternalMessage ? handoffPreview : undefined;
+	const ownedHandoffPreview = options.fromQueuedMessage ? handoffPreview : undefined;
 	if (ownedHandoffPreview) handoffPreview = undefined;
-	const ownedClientContext = submittingQueuedExternalMessage ? externalClientContext : undefined;
+	const ownedClientContext = options.fromQueuedMessage ? externalClientContext : undefined;
 	const hadNoMessagesBeforeSend = messages.value.length === 0;
 	const isCurrentTarget = captureTarget();
 
@@ -1492,7 +1506,7 @@ async function submitDraft(
 		text,
 		files,
 		fromComposer: true,
-		staleControlledDraft: options.staleControlledDraft,
+		...options,
 		handoffPreview: ownedHandoffPreview,
 		clientContext: ownedClientContext,
 	});
@@ -1506,6 +1520,8 @@ interface SendRequest {
 	 * send clears the composer. A host send leaves the composer to the user.
 	 */
 	fromComposer: boolean;
+	/** The panel submits a queued handoff. A retry from the composer has its own request. */
+	fromQueuedMessage?: true;
 	/** Controlled draft value before handoff, so an un-flushed `v-model` echo still clears. */
 	staleControlledDraft?: string;
 	/** The bubble a hand-off installed before it was sent. */
@@ -1528,8 +1544,16 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 
 	isPreparingToSend.value = true;
 	try {
+		let notifyHostOnAcceptance: (() => void) | undefined;
 		try {
-			await props.beforeSend?.();
+			await props.beforeSend?.({
+				text,
+				isFirstMessage: !messages.value.some((entry) => entry.role === 'user'),
+				...(request.fromQueuedMessage && { fromQueuedMessage: request.fromQueuedMessage }),
+				onAccepted: (callback) => {
+					notifyHostOnAcceptance = callback;
+				},
+			});
 		} catch {
 			return 'rejected';
 		}
@@ -1548,13 +1572,15 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 		// Build the client context after `beforeSend`, so it reflects the host state at
 		// send time. The staged chip patches go on top of it.
 		const sentAttachments = fromComposer ? [...composerAttachments.value] : [];
-		const hostClientContext = props.clientContext?.();
+		const hostClientContext = props.clientContext?.({ text });
 		const clientContext = mergeClientContextPatches(
 			sentAttachments,
 			ownedClientContext ? { ...hostClientContext, ...ownedClientContext } : hostClientContext,
 		);
 		const sentFiles = files.length > 0 ? files : undefined;
 		const onAccepted = (queueId?: string) => {
+			// Admission belongs to the originating request, even if its panel has since changed.
+			if (!accepted) notifyHostOnAcceptance?.();
 			accepted = true;
 			if (!isCurrentTarget()) return;
 			// The retry is the wallet re-check: drop the stale credits stop. A
@@ -1680,6 +1706,7 @@ async function submitQueuedExternalMessage() {
 	try {
 		if (wroteDraft) inputText.value = message;
 		result = await submitDraft(message.trim(), [...attachedFiles.value], {
+			fromQueuedMessage: true,
 			staleControlledDraft,
 		});
 	} finally {
@@ -1746,9 +1773,17 @@ function openFilePicker() {
 	chatInput.value?.openFilePicker();
 }
 
-/** Returns the composer textarea while it is mounted, for example to anchor a picker. */
-function getInputElement(): HTMLTextAreaElement | undefined {
-	return chatInput.value?.getInputElement();
+/**
+ * Returns the element of the composer that takes the text while it is mounted:
+ * the textarea, or the rich editor with `inlineTokens`. For example to anchor a picker.
+ */
+function getInputElement(): HTMLElement | undefined {
+	return chatInput.value?.getEditorElement();
+}
+
+/** The token commands of the composer, while `inlineTokens` is set. */
+function getTokenEditor() {
+	return chatInput.value?.getTokenEditor();
 }
 
 /**
@@ -1756,14 +1791,19 @@ function getInputElement(): HTMLTextAreaElement | undefined {
  * mounted composer, appends the text to the draft.
  */
 async function insertText(text: string) {
+	const tokenEditor = getTokenEditor();
+	if (tokenEditor) {
+		tokenEditor.insertText(text);
+		return;
+	}
 	const current = inputText.value;
-	const element = getInputElement();
+	const element = chatInput.value?.getInputElement();
 	const start = element ? Math.min(element.selectionStart, current.length) : current.length;
 	const end = element ? Math.min(Math.max(element.selectionEnd, start), current.length) : start;
 	inputText.value = current.slice(0, start) + text + current.slice(end);
 	await nextTick();
 	const caret = start + text.length;
-	const updated = getInputElement();
+	const updated = chatInput.value?.getInputElement();
 	if (!updated) return;
 	updated.focus();
 	updated.setSelectionRange(caret, caret);
@@ -1939,6 +1979,7 @@ defineExpose({
 	clearDraftIfMatches,
 	openFilePicker,
 	getInputElement,
+	getTokenEditor,
 	insertText,
 	addComposerAttachment,
 	removeComposerAttachment,
@@ -1956,6 +1997,8 @@ defineExpose({
 	isSubmitting: computed(() => isSubmitting.value),
 	/** The chat waits for the user to answer a card, such as an approval or a question. A waiting card does not count, because the workflow resumes the run. */
 	isAwaitingUserAnswer: computed(() => hasOpenInteraction.value && !hasOpenWaitCard.value),
+	/** The composer text answers an open question card. That answer goes without the client context. */
+	isAnsweringQuestion: computed(() => hasOpenInteractiveQuestion.value),
 	/** The card that the chat waits on is an approval. */
 	isAwaitingUserApproval: computed(() => hasOpenApproval.value),
 	focusOpenInteraction,
@@ -2147,6 +2190,7 @@ onBeforeUnmount(() => {
 						"
 						:composer-height="composerHeight"
 						:max-length="maxLength"
+						:tokens="inlineTokens"
 						:is-streaming="false"
 						:show-stop-button="showStop"
 						show-voice
@@ -2160,6 +2204,7 @@ onBeforeUnmount(() => {
 						@stop="stopGenerating"
 						@files-selected="handleFilesSelected"
 						@files-rejected="handleFilesRejected"
+						@token-query="(query, end) => emit('token-query', query, end)"
 						@keydown="onChatInputKeydown"
 					>
 						<template #above>

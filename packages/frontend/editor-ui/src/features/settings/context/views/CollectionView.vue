@@ -13,7 +13,6 @@ import {
 	N8nBreadcrumbs,
 	N8nContextMenu,
 	N8nDropdownMenu,
-	N8nHeading,
 	N8nIconButton,
 	N8nInlineTextEdit,
 	N8nText,
@@ -393,7 +392,7 @@ async function removeFile(fileId: string) {
 			<div v-if="collection" :class="$style.column">
 				<div :class="$style.heading">
 					<!-- A user who cannot change the collection sees the name as plain text. -->
-					<N8nHeading tag="h1" size="xlarge">
+					<N8nText tag="h1" step="xl">
 						<!-- A new edit clears the error: the user may put back the saved name, which sends nothing. -->
 						<N8nInlineTextEdit
 							v-if="canEdit"
@@ -409,7 +408,7 @@ async function removeFile(fileId: string) {
 							@focusin="renameError = ''"
 						/>
 						<template v-else>{{ collection.name }}</template>
-					</N8nHeading>
+					</N8nText>
 					<N8nText
 						v-if="renameError"
 						role="alert"

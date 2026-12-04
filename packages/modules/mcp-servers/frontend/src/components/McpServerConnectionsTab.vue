@@ -10,14 +10,12 @@ import {
 	N8nAvatar,
 	N8nBadge,
 	N8nButton,
-	N8nDataTableServer,
 	N8nEmptyState,
-	N8nLoading,
 	N8nText,
 	N8nTimeAgo,
 	N8nTooltip,
-	type TableHeader,
 } from '@n8n/design-system';
+import { N8nDataTableServer, N8nLoading, type TableHeader } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, useId } from 'vue';
@@ -38,7 +36,7 @@ const props = defineProps<{
 	canShare?: boolean;
 }>();
 
-const emit = defineEmits<{ changed: [] }>();
+const emit = defineEmits<{ changed: []; connect: [] }>();
 
 const i18n = useI18n();
 const toast = useToast();
@@ -253,23 +251,42 @@ const removeDescription = computed(() => {
 		>
 			<template #additionalContent>
 				<div :class="$style.emptyShare">
-					<N8nTooltip
-						as-child
-						:disabled="canShare"
-						:content="i18n.baseText('mcpServers.actions.share.noTools')"
-					>
-						<N8nButton
-							variant="solid"
-							icon="share"
-							:label="i18n.baseText('mcpServers.actions.share')"
-							:disabled="!canShare"
-							focusable-when-disabled
-							:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
-							data-test-id="mcp-server-connections-share"
-							data-attr="mcp-server-connections-share"
-							@click="copyShareLink(server)"
-						/>
-					</N8nTooltip>
+					<div :class="$style.emptyButtons">
+						<N8nTooltip
+							as-child
+							:disabled="canShare"
+							:content="i18n.baseText('mcpServers.actions.share.noTools')"
+						>
+							<N8nButton
+								variant="outline"
+								icon="plug"
+								:label="i18n.baseText('mcpServers.actions.connect')"
+								:disabled="!canShare"
+								focusable-when-disabled
+								:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
+								data-test-id="mcp-server-connections-connect"
+								data-attr="mcp-server-connections-connect"
+								@click="emit('connect')"
+							/>
+						</N8nTooltip>
+						<N8nTooltip
+							as-child
+							:disabled="canShare"
+							:content="i18n.baseText('mcpServers.actions.share.noTools')"
+						>
+							<N8nButton
+								variant="solid"
+								icon="share"
+								:label="i18n.baseText('mcpServers.actions.share')"
+								:disabled="!canShare"
+								focusable-when-disabled
+								:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
+								data-test-id="mcp-server-connections-share"
+								data-attr="mcp-server-connections-share"
+								@click="copyShareLink(server, 'connections_tab')"
+							/>
+						</N8nTooltip>
+					</div>
 					<N8nText
 						v-if="!canShare"
 						:id="shareDisabledReasonId"
@@ -416,6 +433,11 @@ const removeDescription = computed(() => {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
+	gap: var(--spacing--2xs);
+}
+
+.emptyButtons {
+	display: flex;
 	gap: var(--spacing--2xs);
 }
 

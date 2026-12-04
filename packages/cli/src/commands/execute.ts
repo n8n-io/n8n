@@ -8,7 +8,7 @@ import { UnexpectedError, UserError } from '@n8n/errors';
 import { z } from 'zod';
 
 import { ActiveExecutions } from '@/active-executions';
-import { isPolicyCheckFailure } from '@/modules/policy-infrastructure/policy-check-failed.error';
+import { isPolicyCheckFailure } from '@/policy/policy-check-failed.error';
 import { isPolicyRefusal } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
 import { findCliWorkflowStart, isWorkflowIdValid } from '@/utils';

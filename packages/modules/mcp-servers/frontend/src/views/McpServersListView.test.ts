@@ -3,6 +3,7 @@ import { capabilities, capabilityRegistry, componentRegistry } from '@n8n/fronte
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import type { Scope } from '@n8n/permissions';
 import { useUsersStore } from '@n8n/stores/users.store';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/vue';
 import { defineComponent, h, onMounted, type PropType } from 'vue';
@@ -13,6 +14,9 @@ import McpServersListView from './McpServersListView.vue';
 
 const api = vi.hoisted(() => ({ listMcpServers: vi.fn() }));
 vi.mock('../mcp-servers.api', () => api);
+
+const track = vi.hoisted(() => vi.fn());
+vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 
 const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
 /** The same route, reactive, so a test can move it to another project. */
@@ -250,7 +254,7 @@ describe('McpServersListView', () => {
 		renderComponent();
 
 		const emptyState = await screen.findByTestId('mcp-servers-empty-state');
-		expect(emptyState).toHaveTextContent('Package workflows into a custom MCP server');
+		expect(emptyState).toHaveTextContent('Package workflows into an MCP server');
 
 		await userEvent.click(screen.getByTestId('mcp-servers-empty-create'));
 
@@ -266,5 +270,22 @@ describe('McpServersListView', () => {
 		await screen.findByTestId('mcp-servers-empty-state');
 
 		expect(screen.queryByTestId('mcp-servers-empty-create')).not.toBeInTheDocument();
+		expect(track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_VIEWED_CUSTOM_MCP_SERVERS_TAB,
+			{ project_id: 'project-1', server_count: 0 },
+		);
+	});
+
+	it('tracks opening the tab on Overview without project_id', async () => {
+		api.listMcpServers.mockResolvedValue([server({}), server({ id: 'server-2' })]);
+		setUp();
+		renderComponent();
+
+		await screen.findAllByTestId('mcp-server-card');
+
+		expect(track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_VIEWED_CUSTOM_MCP_SERVERS_TAB,
+			{ server_count: 2 },
+		);
 	});
 });

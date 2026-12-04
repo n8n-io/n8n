@@ -1,0 +1,144 @@
+import type { ExecutionLimitSettings } from '@n8n/api-types';
+import type { OperationContext } from '@n8n/db';
+import { Service } from '@n8n/di';
+import { ConflictError, NotFoundError } from '@n8n/errors';
+import { v7 as uuidv7 } from 'uuid';
+
+import { rejectAboveInstanceLimit, toValidPolicyInput } from './execution-limit-policy-input';
+import { ExecutionLimitPolicyRepository } from './execution-limit-policy.repository';
+import { isSamePolicy } from './execution-limit-rules';
+import { ExecutionLimitWriter, unaudited } from './execution-limit.writer';
+import type {
+	Page,
+	PageRequest,
+	SharedPolicyInput,
+	SharedPolicyWithProjectCount,
+} from './execution-limits.types';
+
+/** Reads, makes, changes, duplicates and deletes the shared policies. */
+@Service()
+export class ExecutionLimitPolicyService {
+	constructor(
+		private readonly writer: ExecutionLimitWriter,
+		private readonly policyRepository: ExecutionLimitPolicyRepository,
+	) {}
+
+	async listPolicies(page: PageRequest): Promise<Page<SharedPolicyWithProjectCount>> {
+		return await this.policyRepository.findSharedPoliciesWithProjectCount(page, {});
+	}
+
+	async getPolicy(policyId: string): Promise<SharedPolicyWithProjectCount> {
+		return await this.getPolicyOrFail(policyId, {});
+	}
+
+	/** The maximum cannot be above the instance limit. The name must be free. */
+	async createPolicy(
+		values: SharedPolicyInput,
+		updatedBy: string | null,
+		loginId?: string,
+	): Promise<SharedPolicyWithProjectCount> {
+		const validValues = toValidPolicyInput(values);
+
+		return await this.writer.commit(updatedBy, loginId, async (ctx, settings) => {
+			return unaudited(await this.insertPolicy(validValues, settings, ctx));
+		});
+	}
+
+	/**
+	 * Changes the given values of a shared policy. A new period or maximum reaches every project
+	 * of the policy. A rename is accepted when the maximum is already above the instance limit.
+	 */
+	async updatePolicy(
+		policyId: string,
+		changes: Partial<SharedPolicyInput>,
+		updatedBy: string | null,
+		loginId?: string,
+	): Promise<SharedPolicyWithProjectCount> {
+		return await this.writer.commit(updatedBy, loginId, async (ctx, settings) => {
+			const current = await this.getPolicyOrFail(policyId, ctx);
+			const next = toValidPolicyInput({
+				name: changes.name ?? current.name,
+				periodUnit: changes.periodUnit ?? current.periodUnit,
+				maxExecutions:
+					changes.maxExecutions === undefined ? current.maxExecutions : changes.maxExecutions,
+			});
+
+			if (next.name !== current.name) await this.rejectUsedName(next.name, ctx);
+			rejectAboveInstanceLimit(next, settings, current);
+
+			if (!isSamePolicy(current, next)) {
+				await this.policyRepository.updateSharedPolicy(current.id, next, ctx);
+			}
+
+			return unaudited({ id: current.id, ...next, projectCount: current.projectCount });
+		});
+	}
+
+	/** Makes a policy with the same period and maximum and a new name. It has no projects. */
+	async duplicatePolicy(
+		policyId: string,
+		name: string,
+		updatedBy: string | null,
+		loginId?: string,
+	): Promise<SharedPolicyWithProjectCount> {
+		return await this.writer.commit(updatedBy, loginId, async (ctx, settings) => {
+			const { periodUnit, maxExecutions } = await this.getPolicyOrFail(policyId, ctx);
+			const values = toValidPolicyInput({ name, periodUnit, maxExecutions });
+
+			return unaudited(await this.insertPolicy(values, settings, ctx));
+		});
+	}
+
+	/** A policy that a project or a scope uses cannot be deleted, so no limit goes away silently. */
+	async deletePolicy(policyId: string, updatedBy: string | null, loginId?: string): Promise<void> {
+		await this.writer.commit(updatedBy, loginId, async (ctx) => {
+			const { id } = await this.getPolicyOrFail(policyId, ctx);
+			await this.rejectUsedPolicy(id, ctx);
+			await this.policyRepository.deleteSharedPolicies([id], ctx);
+
+			return unaudited(undefined);
+		});
+	}
+
+	private async insertPolicy(
+		values: SharedPolicyInput,
+		settings: ExecutionLimitSettings,
+		ctx: OperationContext,
+	): Promise<SharedPolicyWithProjectCount> {
+		await this.rejectUsedName(values.name, ctx);
+		rejectAboveInstanceLimit(values, settings);
+
+		const policy = { id: uuidv7(), ...values };
+		await this.policyRepository.insertSharedPolicy(policy, ctx);
+
+		return { ...policy, projectCount: 0 };
+	}
+
+	// Use the returned id: Postgres accepts a uuid in any case and returns it in lower case.
+	private async getPolicyOrFail(
+		policyId: string,
+		ctx: OperationContext,
+	): Promise<SharedPolicyWithProjectCount> {
+		const policy = await this.policyRepository.findSharedPolicyWithProjectCount(policyId, ctx);
+		if (!policy) throw new NotFoundError(`The execution limit policy ${policyId} does not exist`);
+
+		return policy;
+	}
+
+	// Each write holds the settings lock, so no other write can assign the policy after this.
+	private async rejectUsedPolicy(policyId: string, ctx: OperationContext): Promise<void> {
+		const { projects, scopes } = await this.policyRepository.countPolicyUses(policyId, ctx);
+		if (projects === 0 && scopes === 0) return;
+
+		throw new ConflictError(
+			`The execution limit policy ${policyId} is used by ${projects} project(s) and ${scopes} scope(s). Remove it from them first.`,
+		);
+	}
+
+	// Each write holds the settings lock, so no other write can take the name after this.
+	private async rejectUsedName(name: string, ctx: OperationContext): Promise<void> {
+		if (await this.policyRepository.isPolicyNameUsed(name, ctx)) {
+			throw new ConflictError(`An execution limit policy with the name "${name}" already exists`);
+		}
+	}
+}
