@@ -9,7 +9,7 @@ import type {
 	INodeTypeDescription,
 } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeOperationError, requestPath } from 'n8n-workflow';
-import type { Readable } from 'stream';
+import { Readable } from 'stream';
 import { Builder } from 'xml2js';
 
 import { uriEncodeS3CopySource } from '../../../../credentials/common/aws/utils';
@@ -877,49 +877,56 @@ export class AwsS3V2 implements INodeType {
 									binaryPropertyData.id,
 									UPLOAD_CHUNK_SIZE,
 								);
-								const createMultiPartUpload = await awsApiRequestREST.call(
-									this,
-									servicePath,
-									'POST',
-									path,
-									body,
-									{ uploads: '', ...qs },
-									{ ...neededHeaders, ...multipartHeaders },
-									{},
-									region as string,
-								);
+								let uploadId: string;
+								try {
+									const createMultiPartUpload = await awsApiRequestREST.call(
+										this,
+										servicePath,
+										'POST',
+										path,
+										body,
+										{ uploads: '', ...qs },
+										{ ...neededHeaders, ...multipartHeaders },
+										{},
+										region as string,
+									);
 
-								const uploadId = createMultiPartUpload.InitiateMultipartUploadResult.UploadId;
-								let part = 1;
-								for await (const chunk of uploadData) {
-									const chunkBuffer = await this.helpers.binaryToBuffer(chunk as Readable);
-									const listHeaders: IDataObject = {
-										'Content-Length': chunk.length,
-										'Content-MD5': createHash('MD5').update(chunkBuffer).digest('base64'),
-										...neededHeaders,
-									};
-									try {
-										await awsApiRequestREST.call(
-											this,
-											servicePath,
-											'PUT',
-											path,
-											chunk,
-											{ partNumber: part, uploadId, ...qs },
-											listHeaders,
-											{},
-											region as string,
-										);
-										part++;
-									} catch (error) {
+									uploadId = createMultiPartUpload.InitiateMultipartUploadResult.UploadId;
+									let part = 1;
+									for await (const chunk of uploadData) {
+										const chunkBuffer = await this.helpers.binaryToBuffer(chunk as Readable);
+										const listHeaders: IDataObject = {
+											'Content-Length': chunk.length,
+											'Content-MD5': createHash('MD5').update(chunkBuffer).digest('base64'),
+											...neededHeaders,
+										};
 										try {
-											await awsApiRequestREST.call(this, servicePath, 'DELETE', path, undefined, {
-												uploadId,
-											});
-										} catch (err) {
-											throw new NodeOperationError(this.getNode(), err as Error);
+											await awsApiRequestREST.call(
+												this,
+												servicePath,
+												'PUT',
+												path,
+												chunk,
+												{ partNumber: part, uploadId, ...qs },
+												listHeaders,
+												{},
+												region as string,
+											);
+											part++;
+										} catch (error) {
+											try {
+												await awsApiRequestREST.call(this, servicePath, 'DELETE', path, undefined, {
+													uploadId,
+												});
+											} catch (err) {
+												throw new NodeOperationError(this.getNode(), err as Error);
+											}
+											if (error.response?.status !== 308) throw error;
 										}
-										if (error.response?.status !== 308) throw error;
+									}
+								} finally {
+									if (uploadData instanceof Readable) {
+										uploadData.destroy();
 									}
 								}
 

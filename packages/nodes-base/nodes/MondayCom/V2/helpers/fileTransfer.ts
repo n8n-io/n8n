@@ -28,10 +28,8 @@ export async function resolveBinaryUpload(
 	const fileName = binaryData.fileName ?? 'file';
 
 	if (binaryData.id) {
-		const [body, metadata] = await Promise.all([
-			context.helpers.getBinaryStream(binaryData.id),
-			context.helpers.getBinaryMetadata(binaryData.id),
-		]);
+		const metadata = await context.helpers.getBinaryMetadata(binaryData.id);
+		const body = await context.helpers.getBinaryStream(binaryData.id);
 		return {
 			body,
 			contentLength: metadata.fileSize,
