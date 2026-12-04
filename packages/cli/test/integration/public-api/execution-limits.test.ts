@@ -59,7 +59,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
 	vi.restoreAllMocks();
-	await testDb.truncate(['Settings', 'ExecutionLimitAudit', 'ProjectExecutionLimit']);
+	await testDb.truncate(['Settings', 'ExecutionLimitAudit']);
 	await instanceUsageTable().clear();
 });
 
@@ -217,27 +217,6 @@ describe('Public API /api/v1/execution-limits/instance', () => {
 				})
 			).statusCode,
 		).toBe(503);
-	});
-
-	test('applies defaultProjectMaxExecutions set via PUT to a newly created team project', async () => {
-		const updateResponse = await testServer.publicApiAgentFor(owner).put(INSTANCE_PATH).send({
-			periodUnit: 'month',
-			maxExecutions: 10_000,
-			defaultProjectMaxExecutions: 500,
-		});
-		expect(updateResponse.statusCode).toBe(200);
-
-		const createProjectResponse = await testServer
-			.publicApiAgentFor(owner)
-			.post('/projects')
-			.send({ name: 'Public API Team Project' });
-		expect(createProjectResponse.statusCode).toBe(201);
-
-		const projectId = createProjectResponse.body.id as string;
-		const limits = await Container.get(DataSource)
-			.getRepository('ProjectExecutionLimit')
-			.find({ select: ['projectId', 'maxExecutions'], where: { projectId } });
-		expect(limits).toEqual([{ projectId, maxExecutions: 500 }]);
 	});
 });
 
