@@ -191,6 +191,35 @@ describe('GlobalExecutionsList', () => {
 		expect(queryByTestId('select-all-executions-checkbox')).not.toBeInTheDocument();
 	}, 10000);
 
+	it('should not offer to select all executions when every execution is already loaded', async () => {
+		const executionsStore = mockedStore(useExecutionsStore);
+		executionsStore.hasMoreExecutions = false;
+
+		const executions = executionsData[0].results.slice(0, 5) as ExecutionSummaryWithScopes[];
+		const { getByTestId, getAllByTestId, queryByTestId } = renderComponent({
+			props: {
+				executions,
+				total: executions.length,
+				filters: {} as ExecutionFilterType,
+			},
+		});
+		await waitAllPromises();
+
+		await userEvent.click(getByTestId('select-visible-executions-checkbox'));
+
+		await retry(() => {
+			expect(
+				getAllByTestId('select-execution-checkbox').filter(
+					(el) => el.getAttribute('data-state') === 'checked',
+				).length,
+			).toBe(5);
+		});
+		expect(getByTestId('selected-items-info').textContent).toContain(5);
+		expect(queryByTestId('select-all-executions-checkbox')).not.toBeInTheDocument();
+
+		executionsStore.hasMoreExecutions = true;
+	});
+
 	it('should stop offering "load more" once all executions are shown, even on a large instance', async () => {
 		const executionsStore = mockedStore(useExecutionsStore);
 

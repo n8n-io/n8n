@@ -72,6 +72,12 @@ const selectedCount = computed(() => {
 	return Object.keys(selectedItems.value).length;
 });
 
+// Offer to select executions beyond the loaded page only when more exist. `total` can be an
+// estimate on large instances, so the cursor-based `hasMoreExecutions` decides.
+const showSelectAllExisting = computed(
+	() => allVisibleSelected.value && props.total > 0 && executionsStore.hasMoreExecutions,
+);
+
 const workflows = computed<IWorkflowDb[]>(() => {
 	return [
 		{
@@ -381,7 +387,7 @@ const goToUpgrade = () => {
 			<div :class="$style.execTable">
 				<N8nTableBase>
 					<thead>
-						<tr v-if="allVisibleSelected && total > 0">
+						<tr v-if="showSelectAllExisting">
 							<th style="width: 50px">
 								<N8nCheckbox
 									:model-value="allExistingSelected"
