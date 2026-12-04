@@ -39,7 +39,7 @@ export interface Connection {
 	lastTestedAt: string | null;
 	lastTestStatus: 'ok' | 'error' | null;
 	lastTestError: string | null;
-	isDefault: boolean;
+	isActive: boolean;
 	createdAt: string;
 }
 
@@ -164,7 +164,7 @@ function toConnection(row: Row): Connection {
 		lastTestedAt: optStr(row, 'last_tested_at'),
 		lastTestStatus: status === 'ok' || status === 'error' ? status : null,
 		lastTestError: optStr(row, 'last_test_error'),
-		isDefault: bool(row, 'is_default'),
+		isActive: bool(row, 'is_active'),
 		createdAt: str(row, 'created_at'),
 	};
 }
@@ -475,31 +475,46 @@ export class Store {
 		return this.db.run('DELETE FROM n8n_instance WHERE id = ? AND owner_id = ?', id, ownerId) > 0;
 	}
 
-	// ---- Default connections ----
+	// ---- Active connections ----
 
-	findDefaultConnection(ownerId: string, integrationSlug: string): Connection | undefined {
+	findActiveConnection(ownerId: string, integrationSlug: string): Connection | undefined {
 		const row = this.db.get(
-			`SELECT * FROM connection WHERE owner_id = ? AND integration_slug = ?
-			ORDER BY is_default DESC, created_at ASC LIMIT 1`,
+			'SELECT * FROM connection WHERE owner_id = ? AND integration_slug = ? AND is_active = 1 LIMIT 1',
 			ownerId,
 			integrationSlug,
 		);
 		return row ? toConnection(row) : undefined;
 	}
 
-	setDefaultConnection(ownerId: string, connection: Pick<Connection, 'id' | 'integrationSlug'>) {
-		this.db.run(
-			'UPDATE connection SET is_default = (id = ?) WHERE owner_id = ? AND integration_slug = ?',
-			connection.id,
+	countConnections(ownerId: string, integrationSlug: string): number {
+		const row = this.db.get(
+			'SELECT COUNT(*) AS count FROM connection WHERE owner_id = ? AND integration_slug = ?',
 			ownerId,
-			connection.integrationSlug,
+			integrationSlug,
 		);
+		return row ? num(row, 'count') : 0;
 	}
 
-	/** Makes sure an integration with connections has exactly one default. */
-	ensureDefaultConnection(ownerId: string, integrationSlug: string) {
-		const current = this.findDefaultConnection(ownerId, integrationSlug);
-		if (current && !current.isDefault) this.setDefaultConnection(ownerId, current);
+	/** Activating a connection turns off the other connections of its integration. */
+	setConnectionActive(
+		ownerId: string,
+		connection: Pick<Connection, 'id' | 'integrationSlug'>,
+		active: boolean,
+	) {
+		if (active) {
+			this.db.run(
+				'UPDATE connection SET is_active = (id = ?) WHERE owner_id = ? AND integration_slug = ?',
+				connection.id,
+				ownerId,
+				connection.integrationSlug,
+			);
+		} else {
+			this.db.run(
+				'UPDATE connection SET is_active = 0 WHERE id = ? AND owner_id = ?',
+				connection.id,
+				ownerId,
+			);
+		}
 	}
 
 	// ---- Tool settings ----

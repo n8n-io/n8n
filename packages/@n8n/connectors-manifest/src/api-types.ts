@@ -133,8 +133,11 @@ export interface ConnectionDto {
 	lastTestedAt: IsoDate | null;
 	lastTestStatus: 'ok' | 'error' | null;
 	lastTestError: string | null;
-	/** Tool calls use the default connection of each integration. */
-	isDefault: boolean;
+	/**
+	 * Tool calls use the active connection of the integration. An integration has at
+	 * most one active connection. With none, its tools are turned off.
+	 */
+	isActive: boolean;
 	createdAt: IsoDate;
 }
 
@@ -153,8 +156,8 @@ export interface CreateConnectionBody {
 
 export interface UpdateConnectionBody {
 	name?: string;
-	/** `true` makes this the default connection of its integration. */
-	isDefault?: true;
+	/** `true` makes this the active connection of its integration and turns the others off. */
+	isActive?: boolean;
 	/** Merged into the stored data. An empty string for a secret field keeps the stored value. */
 	data?: Record<string, string>;
 }
@@ -236,8 +239,11 @@ export interface IntegrationToolDto {
 
 export interface IntegrationToolsDto {
 	integrationSlug: string;
+	/** `true` when the integration has an active connection. */
 	connected: boolean;
-	defaultConnectionId: string | null;
+	activeConnectionId: string | null;
+	/** All connections of the integration, active or not. */
+	connectionCount: number;
 	tools: IntegrationToolDto[];
 	/** Why the upstream MCP tools could not be listed, if they could not. */
 	mcpError: string | null;
@@ -259,6 +265,8 @@ export interface ConnectLinkDto {
 	iconUrl: string | null;
 	expiresAt: IsoDate;
 	status: 'pending' | 'used' | 'expired';
+	/** The active connection that a new connection from this link replaces. */
+	activeConnectionName: string | null;
 }
 
 // GET  /api/connect-links/:code → ConnectLinkDto (the link must belong to the signed-in user)

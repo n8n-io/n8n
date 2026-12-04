@@ -58,6 +58,8 @@ export class ConnectLinkService {
 			iconUrl: this.registry.iconUrl(integration),
 			expiresAt: link.expiresAt,
 			status: linkStatus(link),
+			activeConnectionName:
+				this.store.findActiveConnection(userId, link.integrationSlug)?.name ?? null,
 		};
 	}
 
@@ -105,9 +107,9 @@ export class ConnectLinkService {
 		}
 
 		this.store.useConnectLink(hashToken(code));
-		// The service the agent asked for must work at once, so the new connection becomes the default.
+		// The service the agent asked for must work at once, so the new connection becomes active.
 		const connection = this.connections.get(userId, connectionId);
-		this.store.setDefaultConnection(userId, connection);
+		this.store.setConnectionActive(userId, connection, true);
 		const test = await this.connections.test(userId, connectionId);
 		return { connection: this.connections.toDto(this.connections.get(userId, connectionId)), test };
 	}

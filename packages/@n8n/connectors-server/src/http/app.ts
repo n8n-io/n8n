@@ -63,7 +63,7 @@ const createConnectionBody = z.object({
 });
 const updateConnectionBody = z.object({
 	name: z.string().trim().min(1).optional(),
-	isDefault: z.literal(true).optional(),
+	isActive: z.boolean().optional(),
 	data: z.record(z.string(), z.string()).optional(),
 });
 const createInstanceBody = z.object({

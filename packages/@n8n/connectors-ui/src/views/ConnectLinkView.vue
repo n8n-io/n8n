@@ -263,6 +263,18 @@ async function submit() {
 					{{ t('connectLink.description', { integration: link.integrationTitle }) }}
 				</N8nText>
 				<N8nText size="small" color="text-light">{{ t('connectLink.secretsHint') }}</N8nText>
+				<N8nCallout
+					v-if="link.activeConnectionName"
+					theme="info"
+					data-test-id="connect-link-replaces"
+				>
+					{{
+						t('connectLink.replaces', {
+							name: link.activeConnectionName,
+							integration: link.integrationTitle,
+						})
+					}}
+				</N8nCallout>
 
 				<N8nTabs v-model="mode" :options="modeTabs" show-border data-test-id="connect-link-mode" />
 

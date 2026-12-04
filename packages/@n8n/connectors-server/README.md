@@ -52,7 +52,10 @@ To serve the example private registry, run
   - `search_tools`: search the tools of the whole catalog (`scope: "all"`) or of
     the connected services only (`scope: "connected"`).
   - `connect`: get a single-use link where the user connects a service.
-  - `call_tool`: run a tool. It uses the default connection of the service.
+  - `call_tool`: run a tool. It uses the active connection of the service.
+    A service has at most one active connection. When the user turns off
+    all connections of a service, its tools do not run and the agent gets no
+    connect link.
   - `list_connections`: the connected services.
 - `/.well-known/*`, `/register`, `/authorize`, `/token`, `/revoke`: the OAuth
   authorization server for agents (MCP authorization spec, with dynamic client

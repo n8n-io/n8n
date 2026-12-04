@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS connection (
 	last_tested_at TEXT,
 	last_test_status TEXT,
 	last_test_error TEXT,
-	is_default INTEGER NOT NULL DEFAULT 0,
+	is_active INTEGER NOT NULL DEFAULT 0,
 	created_at TEXT NOT NULL
 );
 
@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS tool_call_log (
 CREATE INDEX IF NOT EXISTS tool_call_log_created_at ON tool_call_log (created_at);
 `;
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 export type Row = Record<string, unknown>;
 
@@ -152,16 +152,29 @@ export class Database {
 		this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 	}
 
-	/** Upgrades a data directory from iteration 1, which had toolsets. */
+	/**
+	 * Upgrades an older data directory. Version 1 had toolsets. Version 2 had a
+	 * default connection, which is now the active connection.
+	 */
 	private migrate() {
 		const version = num(this.get('PRAGMA user_version') ?? { user_version: 0 }, 'user_version');
-		if (version >= 2) return;
-		this.db.exec(
-			'DROP TABLE IF EXISTS toolset_token; DROP TABLE IF EXISTS toolset; DROP TABLE IF EXISTS tool_call_log;',
-		);
+		if (version >= 3) return;
+		if (version < 2) {
+			this.db.exec(
+				'DROP TABLE IF EXISTS toolset_token; DROP TABLE IF EXISTS toolset; DROP TABLE IF EXISTS tool_call_log;',
+			);
+		}
 		const columns = this.all('PRAGMA table_info(connection)').map((row) => row.name);
-		if (columns.length > 0 && !columns.includes('is_default')) {
-			this.db.exec('ALTER TABLE connection ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0');
+		if (columns.length === 0 || columns.includes('is_active')) return;
+		if (columns.includes('is_default')) {
+			this.db.exec('ALTER TABLE connection RENAME COLUMN is_default TO is_active');
+		} else {
+			// Version 1 had no default, so the oldest connection of each integration becomes active.
+			this.db.exec(`ALTER TABLE connection ADD COLUMN is_active INTEGER NOT NULL DEFAULT 0;
+				UPDATE connection SET is_active = 1 WHERE id IN (
+					SELECT id FROM connection c WHERE created_at = (
+						SELECT MIN(created_at) FROM connection
+						WHERE owner_id = c.owner_id AND integration_slug = c.integration_slug));`);
 		}
 	}
 

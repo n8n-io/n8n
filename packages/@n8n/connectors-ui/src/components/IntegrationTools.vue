@@ -42,8 +42,8 @@ const kindLabel: Record<ToolKind, MessageKey> = {
 
 const tools = computed(() => data.value?.tools ?? []);
 const enabledCount = computed(() => tools.value.filter((tool) => tool.enabled).length);
-const defaultConnection = computed(() =>
-	connections.value.find((connection) => connection.id === data.value?.defaultConnectionId),
+const activeConnection = computed(() =>
+	connections.value.find((connection) => connection.id === data.value?.activeConnectionId),
 );
 
 async function load() {
@@ -154,9 +154,18 @@ const disableAll = async () => await setAll(() => false);
 					<N8nBadge variant="success" leading-icon="circle-check">
 						{{ t('tools.connected') }}
 					</N8nBadge>
-					<N8nText v-if="defaultConnection" size="small" color="text-light">
-						{{ t('tools.defaultConnection', { name: defaultConnection.name }) }}
+					<N8nText v-if="activeConnection" size="small" color="text-light">
+						{{ t('tools.activeConnection', { name: activeConnection.name }) }}
 					</N8nText>
+					<N8nLink :to="{ name: 'connections' }" size="small">
+						{{ t('tools.manageConnections') }}
+					</N8nLink>
+				</template>
+				<template v-else-if="data.connectionCount > 0">
+					<N8nBadge variant="warning" data-test-id="tools-turned-off">
+						{{ t('tools.turnedOff') }}
+					</N8nBadge>
+					<N8nText size="small" color="text-light">{{ t('tools.turnedOffHint') }}</N8nText>
 					<N8nLink :to="{ name: 'connections' }" size="small">
 						{{ t('tools.manageConnections') }}
 					</N8nLink>

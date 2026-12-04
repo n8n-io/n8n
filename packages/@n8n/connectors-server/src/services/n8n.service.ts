@@ -244,7 +244,7 @@ export class N8nService {
 						sourceCredentialName: exported.name,
 					});
 
-				this.store.ensureDefaultConnection(ownerId, connection.integrationSlug);
+				if (!existing) this.connections.activateIfFirst(ownerId, connection);
 				const test = await this.connections.test(ownerId, connection.id);
 				result.imported.push({
 					connection: this.connections.toDto(this.connections.get(ownerId, connection.id)),

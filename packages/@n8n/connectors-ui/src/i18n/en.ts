@@ -61,7 +61,10 @@ export const en = {
 	'tools.connected': 'Connected',
 	'tools.notConnected': 'Not connected',
 	'tools.notConnectedHint': 'Connect an account so that agents can use these tools.',
-	'tools.defaultConnection': 'Uses "{name}"',
+	'tools.activeConnection': 'Uses "{name}"',
+	'tools.turnedOff': 'Off',
+	'tools.turnedOffHint':
+		'No connection is active, so agents cannot use these tools. Turn a connection on to use them again.',
 	'tools.manageConnections': 'Manage connections',
 	'tools.connect': 'Connect',
 	'tools.count': 'Enabled: {enabled} of {total}',
@@ -177,17 +180,16 @@ export const en = {
 
 	'connections.title': 'Connections',
 	'connections.description':
-		'A connection stores your account details for one integration. Agents use the default connection of each integration.',
+		'A connection stores your account details for one integration. Agents use the active connection of each integration. Turn off all connections of an integration to stop agents from using it.',
 	'connections.add': 'Add connection',
 	'connections.import': 'Import from n8n',
 	'connections.empty': 'No connections yet. Add one, or import credentials from n8n.',
+	'connections.column.active': 'Active',
 	'connections.column.name': 'Name',
 	'connections.column.integration': 'Integration',
 	'connections.column.source': 'Source',
 	'connections.column.lastTest': 'Last test',
-	'connections.default.badge': 'Default',
-	'connections.default.make': 'Make default',
-	'connections.default.done': '"{name}" is now the default',
+	'connections.active.label': 'Active: {name}',
 	'connections.source.manual': 'Manual',
 	'connections.source.n8n': 'Imported from n8n',
 	'connections.source.ref': '{instance} / {credential}',
@@ -207,13 +209,13 @@ export const en = {
 	'connections.deleted': 'Connection deleted',
 	'connections.delete.title': 'Delete connection?',
 	'connections.delete.message':
-		'Agents can no longer use "{name}". If it is the default, the oldest other connection becomes the default.',
+		'Agents can no longer use "{name}". If it is active, no other connection turns on in its place.',
 	'connections.delete.confirm': 'Delete connection',
 	'connections.test.ok': '"{name}" works',
 	'connections.test.failed': '"{name}" failed the test',
 	'connections.error.load': "Couldn't load connections",
 	'connections.error.delete': "Couldn't delete the connection",
-	'connections.error.default': "Couldn't change the default connection",
+	'connections.error.active': "Couldn't change the active connection",
 
 	'import.title': 'Import from n8n',
 	'import.description':
@@ -330,6 +332,8 @@ export const en = {
 	'connectLink.description':
 		'Your agent asked to use {integration}. Connect your account here. Then the agent continues.',
 	'connectLink.secretsHint': 'Enter secrets only on this page. Never paste them in the chat.',
+	'connectLink.replaces':
+		'This connection replaces "{name}" as the active {integration} connection. "{name}" stays saved, but agents stop using it.',
 	'connectLink.mode.manual': 'Enter details',
 	'connectLink.mode.n8n': 'Import from n8n',
 	'connectLink.n8n.noInstances': 'Add an n8n instance to import its credentials.',

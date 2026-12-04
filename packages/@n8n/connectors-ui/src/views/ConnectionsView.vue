@@ -5,6 +5,7 @@ import {
 	N8nButton,
 	N8nIconButton,
 	N8nLoading,
+	N8nSwitch,
 	N8nTableBase,
 	N8nText,
 } from '@n8n/design-system';
@@ -30,7 +31,7 @@ const connections = ref<ConnectionDto[]>([]);
 const integrations = ref<IntegrationSummaryDto[]>([]);
 const loading = ref(true);
 const testing = ref<Set<string>>(new Set());
-const makingDefault = ref<string | null>(null);
+const switching = ref<string | null>(null);
 const dialogOpen = ref(false);
 const importOpen = ref(false);
 const editing = ref<ConnectionDto | null>(null);
@@ -89,16 +90,16 @@ async function test(connection: ConnectionDto) {
 	}
 }
 
-async function makeDefault(connection: ConnectionDto) {
-	makingDefault.value = connection.id;
+/** Turning a connection on turns off the other connections of its integration on the server. */
+async function setActive(connection: ConnectionDto, isActive: boolean) {
+	switching.value = connection.id;
 	try {
-		await connectionsApi.update(connection.id, { isDefault: true });
+		await connectionsApi.update(connection.id, { isActive });
 		connections.value = await connectionsApi.list();
-		showSuccess(t('connections.default.done', { name: connection.name }));
 	} catch (error) {
-		showError(error, t('connections.error.default'));
+		showError(error, t('connections.error.active'));
 	} finally {
-		makingDefault.value = null;
+		switching.value = null;
 	}
 }
 
@@ -111,7 +112,6 @@ async function remove(connection: ConnectionDto) {
 	if (!confirmed) return;
 	try {
 		await connectionsApi.remove(connection.id);
-		// The server picks a new default connection when the default is deleted.
 		connections.value = await connectionsApi.list();
 		showSuccess(t('connections.deleted'));
 	} catch (error) {
@@ -148,6 +148,7 @@ async function onImported() {
 		<N8nTableBase v-else data-test-id="connections-table">
 			<thead>
 				<tr>
+					<th>{{ t('connections.column.active') }}</th>
 					<th>{{ t('connections.column.name') }}</th>
 					<th>{{ t('connections.column.integration') }}</th>
 					<th>{{ t('connections.column.source') }}</th>
@@ -158,18 +159,16 @@ async function onImported() {
 			<tbody>
 				<tr v-for="connection in connections" :key="connection.id" data-test-id="connection-row">
 					<td>
-						<div :class="$style.name">
-							<N8nText bold>{{ connection.name }}</N8nText>
-							<N8nBadge
-								v-if="connection.isDefault"
-								variant="info"
-								size="xsmall"
-								leading-icon="star"
-								data-test-id="connection-default"
-							>
-								{{ t('connections.default.badge') }}
-							</N8nBadge>
-						</div>
+						<N8nSwitch
+							:model-value="connection.isActive"
+							:disabled="switching !== null"
+							:aria-label="t('connections.active.label', { name: connection.name })"
+							data-test-id="connection-active"
+							@update:model-value="setActive(connection, $event === true)"
+						/>
+					</td>
+					<td>
+						<N8nText bold>{{ connection.name }}</N8nText>
 					</td>
 					<td>
 						<div :class="$style.integration">
@@ -221,17 +220,6 @@ async function onImported() {
 					<td>
 						<div :class="$style.rowActions">
 							<N8nButton
-								v-if="!connection.isDefault"
-								variant="ghost"
-								size="small"
-								:loading="makingDefault === connection.id"
-								:disabled="makingDefault !== null"
-								data-test-id="connection-make-default"
-								@click="makeDefault(connection)"
-							>
-								{{ t('connections.default.make') }}
-							</N8nButton>
-							<N8nButton
 								variant="outline"
 								size="small"
 								:loading="testing.has(connection.id)"
@@ -268,13 +256,6 @@ async function onImported() {
 </template>
 
 <style module>
-.name {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--spacing--2xs);
-}
-
 .integration {
 	display: flex;
 	align-items: center;

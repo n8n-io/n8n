@@ -16,6 +16,7 @@ import type { ToolService } from '../services/tool.service';
 const INSTRUCTIONS = `n8n Connectors gives you tools for the services in its catalog, for example GitHub.
 1. Call search_tools to find a tool. By default it searches every service, also services that the user has not connected yet.
 2. If the tool's service is not connected, call connect and give the link to the user. Wait until the user says they are done.
+   If the user turned the service off, tell them. Call connect only if the user asks for a new connection.
 3. Call call_tool with the tool name and arguments that match its input schema.
 Never ask the user for passwords, API keys or tokens in the chat. The connect page is the only place for them.`;
 
@@ -27,7 +28,8 @@ const META_TOOLS: Tool[] = [
 			'Search the tools of the services in n8n Connectors. Start here, because every service tool runs through call_tool. ' +
 			'scope "all" (the default) searches every service in the catalog, also services that the user has not connected. ' +
 			'scope "connected" searches only tools that can run now. ' +
-			'Each result has the tool name, its input schema and whether its service is connected.',
+			'Each result has the tool name, its input schema and whether its service is connected. ' +
+			'"turnedOff": true means that the user turned the service off. Do not use its tools.',
 		inputSchema: {
 			type: 'object',
 			required: ['query'],
@@ -84,7 +86,9 @@ const META_TOOLS: Tool[] = [
 	{
 		name: 'list_connections',
 		title: 'List connected services',
-		description: 'List the services that the user has connected, with the number of enabled tools.',
+		description:
+			'List the services that the user has connected, with the number of enabled tools. ' +
+			'A service with "active": false is turned off, and its tools do not run.',
 		inputSchema: { type: 'object', properties: {} },
 		annotations: { title: 'List connected services', readOnlyHint: true },
 	},
@@ -150,7 +154,8 @@ export function createMcpHandler({ tools, connectLinks, registry }: McpHandlerDe
 				const connected = tools
 					.listConnected(userId)
 					.find((c) => c.integration === integration.manifest.slug);
-				if (connected) return json({ connected: true, connection: connected.connection });
+				if (connected?.active) return json({ connected: true, connection: connected.connection });
+				// A service that the user turned off still gets a link. The user decides on the connect page.
 				const link = connectLinks.create(userId, integration.manifest.slug);
 				return json({
 					connected: false,

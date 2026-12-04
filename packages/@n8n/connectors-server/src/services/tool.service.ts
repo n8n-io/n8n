@@ -13,6 +13,7 @@ import {
 	type UpdateToolSettingsBody,
 } from '@n8n/connectors-manifest';
 
+import type { Config } from '../config';
 import type { Connection, Store } from '../db/store';
 import { badRequest, errorMessage, notFound, ToolError } from '../errors';
 import type { Executor } from '../execution/executor';
@@ -53,7 +54,20 @@ export interface SearchResult {
 	inputSchema: Tool['inputSchema'] | null;
 	annotations?: ToolAnnotations;
 	connected: boolean;
+	/** Set when the service has connections, but the user turned all of them off. */
+	turnedOff?: true;
 }
+
+export type ConnectedService = { integration: string; integrationTitle: string } & (
+	| { active: false; note: string }
+	| {
+			active: true;
+			connection: string;
+			lastTest: Connection['lastTestStatus'];
+			enabledActions: number;
+			disabledTools: number;
+	  }
+);
 
 export const PROXY_INPUT_SCHEMA: Tool['inputSchema'] = {
 	type: 'object',
@@ -104,11 +118,12 @@ function score(entry: ToolEntry, tokens: string[]): number {
 
 /**
  * The tools that a user's agents can use: listing, switches, search and calls.
- * Tool calls always use the default connection of the integration.
+ * Tool calls always use the active connection of the integration.
  */
 export class ToolService {
 	constructor(
 		private readonly store: Store,
+		private readonly config: Config,
 		private readonly registry: RegistryService,
 		private readonly connections: ConnectionService,
 		private readonly executor: Executor,
@@ -169,7 +184,7 @@ export class ToolService {
 	/** Lists every tool of an integration, enabled or not. */
 	async listTools(userId: string, integration: ResolvedIntegration): Promise<IntegrationTools> {
 		const { manifest } = integration;
-		const connection = this.store.findDefaultConnection(userId, manifest.slug);
+		const connection = this.store.findActiveConnection(userId, manifest.slug);
 		const entries = manifest.actions.map((action) => this.actionEntry(integration, action));
 		let mcpError: string | null = null;
 
@@ -241,7 +256,8 @@ export class ToolService {
 		return {
 			integrationSlug: slug,
 			connected: connection !== undefined,
-			defaultConnectionId: connection?.id ?? null,
+			activeConnectionId: connection?.id ?? null,
+			connectionCount: this.store.countConnections(userId, slug),
 			tools,
 			mcpError,
 		};
@@ -268,25 +284,31 @@ export class ToolService {
 			.getCatalog()
 			.integrations.filter((i) => !options.integration || i.manifest.slug === options.integration);
 
-		const matches: Array<{ entry: ToolEntry; connected: boolean; score: number }> = [];
+		const matches: Array<{
+			entry: ToolEntry;
+			connected: boolean;
+			turnedOff: boolean;
+			score: number;
+		}> = [];
 		for (const integration of integrations) {
-			const connected =
-				this.store.findDefaultConnection(userId, integration.manifest.slug) !== undefined;
+			const { slug } = integration.manifest;
+			const connected = this.store.findActiveConnection(userId, slug) !== undefined;
 			if (options.scope === 'connected' && !connected) continue;
+			const turnedOff = !connected && this.store.countConnections(userId, slug) > 0;
 			const { entries } = await this.listTools(userId, integration);
 			const disabled = this.store.listDisabledTools(userId, integration.manifest.slug);
 			for (const entry of entries) {
 				if (disabled.has(entry.key)) continue;
 				// An empty query lists everything in scope.
 				const value = tokens.length === 0 ? 1 : score(entry, tokens);
-				if (value > 0) matches.push({ entry, connected, score: value });
+				if (value > 0) matches.push({ entry, connected, turnedOff, score: value });
 			}
 		}
 
 		matches.sort((a, b) => b.score - a.score);
 		return matches
 			.slice(0, Math.min(options.limit, MAX_SEARCH_RESULTS))
-			.map(({ entry, connected }) => ({
+			.map(({ entry, connected, turnedOff }) => ({
 				name: entry.toolName,
 				integration: entry.integration.manifest.slug,
 				integrationTitle: entry.integration.manifest.title,
@@ -295,21 +317,36 @@ export class ToolService {
 				inputSchema: entry.inputSchema,
 				...(entry.annotations ? { annotations: entry.annotations } : {}),
 				connected,
+				...(turnedOff ? { turnedOff: true as const } : {}),
 			}));
 	}
 
-	/** Connected integrations of a user, for the `list_connections` meta-tool. */
-	listConnected(userId: string) {
-		return this.registry.getCatalog().integrations.flatMap((integration) => {
-			const connection = this.store.findDefaultConnection(userId, integration.manifest.slug);
-			if (!connection) return [];
+	/**
+	 * Integrations that have connections, for the `list_connections` meta-tool.
+	 * `active: false` means that the user turned the integration off.
+	 */
+	listConnected(userId: string): ConnectedService[] {
+		return this.registry.getCatalog().integrations.flatMap((integration): ConnectedService[] => {
 			const { manifest } = integration;
+			const connection = this.store.findActiveConnection(userId, manifest.slug);
+			if (!connection) {
+				if (this.store.countConnections(userId, manifest.slug) === 0) return [];
+				return [
+					{
+						integration: manifest.slug,
+						integrationTitle: manifest.title,
+						active: false,
+						note: `The user turned ${manifest.title} off. Its tools do not run.`,
+					},
+				];
+			}
 			const disabled = this.store.listDisabledTools(userId, manifest.slug);
 			const disabledActions = manifest.actions.filter((a) => disabled.has(`action:${a.name}`));
 			return [
 				{
 					integration: manifest.slug,
 					integrationTitle: manifest.title,
+					active: true,
 					connection: connection.name,
 					lastTest: connection.lastTestStatus,
 					enabledActions: manifest.actions.length - disabledActions.length,
@@ -354,7 +391,13 @@ export class ToolService {
 			);
 		}
 
-		const connection = this.store.findDefaultConnection(userId, manifest.slug);
+		const connection = this.store.findActiveConnection(userId, manifest.slug);
+		if (!connection && this.store.countConnections(userId, manifest.slug) > 0) {
+			throw new ToolError(
+				`The user turned ${manifest.title} off in n8n Connectors. Do not try to use it. ` +
+					`Tell the user if the task needs it. They can turn it on at ${this.config.publicUrl}/connections`,
+			);
+		}
 		if (!connection) {
 			const link = this.connectLinks.create(userId, manifest.slug);
 			throw new ToolError(

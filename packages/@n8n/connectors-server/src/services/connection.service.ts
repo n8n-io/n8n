@@ -75,7 +75,7 @@ export class ConnectionService {
 			lastTestedAt: connection.lastTestedAt,
 			lastTestStatus: connection.lastTestStatus,
 			lastTestError: connection.lastTestError,
-			isDefault: connection.isDefault,
+			isActive: connection.isActive,
 			createdAt: connection.createdAt,
 		};
 	}
@@ -127,8 +127,18 @@ export class ConnectionService {
 			encryptedData: this.secrets.encrypt(data),
 			source: 'manual',
 		});
-		this.store.ensureDefaultConnection(ownerId, connection.integrationSlug);
+		this.activateIfFirst(ownerId, connection);
 		return this.get(ownerId, connection.id);
+	}
+
+	/**
+	 * The first connection of an integration becomes active. A later connection
+	 * stays inactive, so it never changes the account that agents use without a request.
+	 */
+	activateIfFirst(ownerId: string, connection: Connection) {
+		if (this.store.countConnections(ownerId, connection.integrationSlug) === 1) {
+			this.store.setConnectionActive(ownerId, connection, true);
+		}
 	}
 
 	update(ownerId: string, id: string, body: UpdateConnectionBody): Connection {
@@ -150,14 +160,16 @@ export class ConnectionService {
 			encryptedData = this.secrets.encrypt(data);
 		}
 		this.store.updateConnection(ownerId, id, { name: body.name, encryptedData });
-		if (body.isDefault) this.store.setDefaultConnection(ownerId, connection);
+		if (body.isActive !== undefined) {
+			this.store.setConnectionActive(ownerId, connection, body.isActive);
+		}
 		return this.get(ownerId, id);
 	}
 
+	/** Deleting the active connection leaves the integration with no active connection. */
 	delete(ownerId: string, id: string) {
-		const connection = this.get(ownerId, id);
+		this.get(ownerId, id);
 		this.store.deleteConnection(ownerId, id);
-		this.store.ensureDefaultConnection(ownerId, connection.integrationSlug);
 	}
 
 	/** Builds the auth of a connection for requests. Throws a ToolError when it cannot be used. */

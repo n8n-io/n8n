@@ -346,7 +346,7 @@ describe('n8n Connectors end to end', () => {
 			{ mode: 'manual', authMethodId: 'pat', data: { token: 'good-token' } },
 		);
 		expect(completed.test.ok).toBe(true);
-		expect(completed.connection.isDefault).toBe(true);
+		expect(completed.connection.isActive).toBe(true);
 		expect((await api<ConnectLinkDto>('GET', `/api/connect-links/${code}`)).status).toBe('used');
 		await expect(
 			api('POST', `/api/connect-links/${code}/complete`, {
@@ -401,32 +401,97 @@ describe('n8n Connectors end to end', () => {
 			changes: [{ key: 'action:list_issues', enabled: true }],
 		});
 
-		// Calls use the default connection.
+		// A new connection stays inactive until the user turns it on. Calls use the active one.
+		const first = completed.connection;
 		const second = await api<ConnectionDto>('POST', '/api/connections', {
 			name: 'Second',
 			integrationSlug: 'github',
 			authMethodId: 'pat',
 			data: { token: 'bad-token' },
 		});
-		expect(second.isDefault).toBe(false);
-		await api('PATCH', `/api/connections/${second.id}`, { isDefault: true });
+		expect(second.isActive).toBe(false);
+		await api('PATCH', `/api/connections/${second.id}`, { isActive: true });
+		const activeStates = async () =>
+			(await api<ConnectionDto[]>('GET', '/api/connections')).map((c) => [c.name, c.isActive]);
+		expect(await activeStates()).toEqual([
+			['GitHub', false],
+			['Second', true],
+		]);
 		const withBad = await call('call_tool', {
 			name: 'github__list_issues',
 			arguments: { owner: 'n8n-io', repo: 'n8n' },
 		});
 		expect(text(withBad)).toContain('401');
-		await api('DELETE', `/api/connections/${second.id}`);
-		const connections = await api<ConnectionDto[]>('GET', '/api/connections');
-		expect(connections.map((c) => [c.name, c.isDefault])).toEqual([['GitHub', true]]);
 
-		const listed = JSON.parse(text(await call('list_connections'))) as {
-			connections: Array<{ integration: string }>;
+		// With no active connection, the service is turned off and no connect link is offered.
+		await api('PATCH', `/api/connections/${second.id}`, { isActive: false });
+		const turnedOff = await call('call_tool', {
+			name: 'github__list_issues',
+			arguments: { owner: 'n8n-io', repo: 'n8n' },
+		});
+		expect(turnedOff.isError).toBe(true);
+		expect(text(turnedOff)).toContain('turned GitHub off');
+		expect(text(turnedOff)).not.toContain('/connect/');
+		const offSearch = JSON.parse(text(await call('search_tools', { query: 'list issues' }))) as {
+			results: Array<{ name: string; connected: boolean; turnedOff?: boolean }>;
 		};
-		expect(listed.connections.map((c) => c.integration)).toEqual(['github']);
+		expect(offSearch.results[0]).toMatchObject({ connected: false, turnedOff: true });
+		const offConnected = JSON.parse(
+			text(await call('search_tools', { query: 'issues', scope: 'connected' })),
+		) as { results: unknown[] };
+		expect(offConnected.results).toEqual([]);
+		const offList = JSON.parse(text(await call('list_connections'))) as {
+			connections: Array<{ integration: string; active: boolean }>;
+		};
+		expect(offList.connections).toMatchObject([{ integration: 'github', active: false }]);
+		const tools = await api<IntegrationToolsDto>('GET', '/api/tools?integration=github');
+		expect(tools).toMatchObject({ connected: false, activeConnectionId: null, connectionCount: 2 });
+
+		// The agent can still ask for a connect link. The page names no active connection.
+		const offLink = JSON.parse(text(await call('connect', { integration: 'github' }))) as {
+			url: string;
+		};
+		const offCode = offLink.url.split('/connect/')[1];
+		expect(
+			(await api<ConnectLinkDto>('GET', `/api/connect-links/${offCode}`)).activeConnectionName,
+		).toBeNull();
+
+		await api('PATCH', `/api/connections/${first.id}`, { isActive: true });
+		const replaceLink = JSON.parse(text(await call('connect', { integration: 'github' }))) as {
+			connected: boolean;
+		};
+		expect(replaceLink.connected).toBe(true);
+		expect(
+			(await api<ConnectLinkDto>('GET', `/api/connect-links/${offCode}`)).activeConnectionName,
+		).toBe('GitHub');
+
+		// A connection from a connect link replaces the active connection.
+		const replacement = await api<CompleteConnectLinkResultDto>(
+			'POST',
+			`/api/connect-links/${offCode}/complete`,
+			{ mode: 'manual', name: 'Replacement', authMethodId: 'pat', data: { token: 'good-token' } },
+		);
+		expect(await activeStates()).toEqual([
+			['GitHub', false],
+			['Second', false],
+			['Replacement', true],
+		]);
+
+		// Deleting the active connection does not turn on another one.
+		await api('DELETE', `/api/connections/${replacement.connection.id}`);
+		expect(await activeStates()).toEqual([
+			['GitHub', false],
+			['Second', false],
+		]);
+		await api('DELETE', `/api/connections/${first.id}`);
+		await api('DELETE', `/api/connections/${second.id}`);
+		const listed = JSON.parse(text(await call('list_connections'))) as { connections: unknown[] };
+		expect(listed.connections).toEqual([]);
 		await client.close();
 
 		const activity = await api<ToolCallDto[]>('GET', '/api/activity?agent=Token%3A%20test');
 		expect(activity.map((a) => [a.tool, a.status])).toEqual([
+			['github__list_issues', 'error'],
 			['github__list_issues', 'error'],
 			['github__list_issues', 'error'],
 			['github__mcp__search_code', 'success'],

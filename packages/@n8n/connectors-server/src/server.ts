@@ -41,7 +41,15 @@ export function createServices(
 	const n8n = new N8nService(store, secrets, registry, connections, config.requestTimeoutMs);
 	const connectLinks = new ConnectLinkService(store, config, registry, connections);
 	connectLinks.n8n = n8n;
-	const tools = new ToolService(store, registry, connections, executor, upstream, connectLinks);
+	const tools = new ToolService(
+		store,
+		config,
+		registry,
+		connections,
+		executor,
+		upstream,
+		connectLinks,
+	);
 	const auth = new AuthService(store);
 	const oauth = new OAuthProvider(store, config);
 

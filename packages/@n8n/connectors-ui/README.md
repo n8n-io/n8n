@@ -27,7 +27,7 @@ Every other `GET` path that is not a server path (see the list above) must retur
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `/agent`                        | Connect your agent: the MCP URL, config snippets, connected agents and personal access tokens. The landing page after sign-in |
 | `/catalog`, `/catalog/:slug`    | The catalog. The detail page has the tool switches and the provenance of each item                                            |
-| `/connections`                  | Connections. Each integration has one default connection                                                                      |
+| `/connections`                  | Connections. Each integration has at most one active connection                                                               |
 | `/activity`                     | Tool calls, with filters for the agent and the status                                                                         |
 | `/n8n-instances`, `/registries` | n8n instances to import credentials from, and registries                                                                      |
 | `/connect/:code`                | A connect link from an agent. Connect one integration, then go back to the agent                                              |
