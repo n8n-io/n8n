@@ -2,6 +2,7 @@ import type { DbPoolStats } from '@n8n/db';
 import type {
 	EngineStores,
 	ExecutionStore,
+	ExecutionViewStore,
 	IStepExecutor,
 	OrchestrationMessage,
 	StepMessage,
@@ -10,7 +11,7 @@ import type {
 	WorkQueuePublisher,
 } from '@n8n/engine';
 import { Registry } from 'prom-client';
-import { mock } from 'vitest-mock-extended';
+import { mock, type MockProxy } from 'vitest-mock-extended';
 
 import { createEngineMetrics } from '../engine-metrics';
 
@@ -32,10 +33,13 @@ const valueOf = async (
 };
 
 /** Plain stores, like the runtime builds them, so a spread keeps every store. */
-const plainStores = (executionStore = mock<ExecutionStore>()): EngineStores => ({
+const plainStores = (
+	executionStore = mock<ExecutionStore>(),
+	executionViewStore = mock<ExecutionViewStore>(),
+): EngineStores => ({
 	executionStore,
 	stepStore: mock<EngineStores['stepStore']>(),
-	executionViewStore: mock<EngineStores['executionViewStore']>(),
+	executionViewStore,
 });
 
 const fakeQueue = <TMessage>(size = 0) => {
@@ -329,11 +333,14 @@ describe('createEngineMetrics', () => {
 		const wrap = () => {
 			const registry = new Registry();
 			const executionStore = mock<ExecutionStore>();
-			const stores = plainStores(executionStore);
+			const executionViewStore = mock<ExecutionViewStore>();
+			const stores = plainStores(executionStore, executionViewStore);
 			const wrapped = createEngineMetrics({ registry, prefix: 'n8n_' }).wrapStores(stores);
 			const finished = async (status: string) =>
 				await valueOf(registry, 'n8n_engine_executions_finished_total', undefined, { status });
-			return { executionStore, stores, wrapped, finished };
+			const live = async (status: string) =>
+				await valueOf(registry, 'n8n_engine_executions_live', undefined, { status });
+			return { registry, executionStore, executionViewStore, stores, wrapped, finished, live };
 		};
 
 		it('reports every terminal status from zero', async () => {
@@ -374,6 +381,90 @@ describe('createEngineMetrics', () => {
 			await wrapped.executionStore.cancelExecution('e1');
 
 			expect(await finished('cancelled')).toBe(1);
+		});
+
+		it('reports the live executions by status from the view store on every scrape', async () => {
+			const { executionViewStore, live } = wrap();
+			executionViewStore.countLiveExecutions.mockResolvedValue({ running: 3, waiting: 1 });
+
+			expect(await live('running')).toBe(3);
+			expect(await live('waiting')).toBe(1);
+
+			executionViewStore.countLiveExecutions.mockResolvedValue({ running: 0, waiting: 2 });
+
+			expect(await live('running')).toBe(0);
+			expect(await live('waiting')).toBe(2);
+		});
+
+		it.each([
+			[
+				'fails',
+				(store: MockProxy<ExecutionViewStore>) =>
+					store.countLiveExecutions.mockRejectedValue(new Error('database is down')),
+			],
+			[
+				'does not answer in time',
+				(store: MockProxy<ExecutionViewStore>) =>
+					store.countLiveExecutions.mockReturnValue(new Promise(() => {})),
+			],
+		])(
+			'drops the live executions when the store %s, and keeps the other series',
+			async (_label, breakStore) => {
+				const { registry, executionViewStore } = wrap();
+				executionViewStore.countLiveExecutions.mockResolvedValue({ running: 3, waiting: 1 });
+				await registry.metrics();
+				breakStore(executionViewStore);
+				vi.useFakeTimers();
+				try {
+					const scrape = registry.metrics();
+					await vi.advanceTimersByTimeAsync(1000);
+					const output = await scrape;
+
+					expect(output).not.toContain('n8n_engine_executions_live{');
+					expect(output).toContain('n8n_engine_executions_finished_total{status="completed"} 0');
+				} finally {
+					vi.useRealTimers();
+				}
+			},
+		);
+
+		it('runs one store read at a time, so scrapes that time out do not pile up queries', async () => {
+			const { registry, executionViewStore, live } = wrap();
+			let answer!: (counts: Awaited<ReturnType<ExecutionViewStore['countLiveExecutions']>>) => void;
+			executionViewStore.countLiveExecutions.mockReturnValue(
+				new Promise((resolve) => {
+					answer = resolve;
+				}),
+			);
+			vi.useFakeTimers();
+			try {
+				for (let scrape = 0; scrape < 3; scrape++) {
+					const output = registry.metrics();
+					await vi.advanceTimersByTimeAsync(1000);
+					expect(await output).not.toContain('n8n_engine_executions_live{');
+				}
+				expect(executionViewStore.countLiveExecutions).toHaveBeenCalledTimes(1);
+
+				answer({ running: 1, waiting: 0 });
+				await vi.advanceTimersByTimeAsync(0);
+			} finally {
+				vi.useRealTimers();
+			}
+			executionViewStore.countLiveExecutions.mockResolvedValue({ running: 2, waiting: 0 });
+
+			// The read has answered, so the next scrape reads again.
+			expect(await live('running')).toBe(2);
+			expect(executionViewStore.countLiveExecutions).toHaveBeenCalledTimes(2);
+		});
+
+		it('reads again on the next scrape after a read failed', async () => {
+			const { executionViewStore, live } = wrap();
+			executionViewStore.countLiveExecutions
+				.mockRejectedValueOnce(new Error('database is down'))
+				.mockResolvedValue({ running: 2, waiting: 0 });
+
+			expect(await live('running')).toBeUndefined();
+			expect(await live('running')).toBe(2);
 		});
 
 		it('leaves the other stores and the other execution store methods as they are', async () => {

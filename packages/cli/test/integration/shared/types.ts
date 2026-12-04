@@ -94,6 +94,7 @@ type ModuleName =
 	| 'inbound-auth-core'
 	| 'mcp-servers'
 	| 'scim'
+	| 'skills'
 	| 'execution-ledger'
 	| 'execution-limits';
 

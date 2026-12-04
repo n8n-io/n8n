@@ -716,7 +716,7 @@ const getNodeParameterOptionsInputSchema = z.object({
 		.number()
 		.optional()
 		.describe(
-			'Pass in an optional version number if you want to use a specific version of the node, e.g. 4.7. Otherwise, it defaults to the latest version of the node.',
+			"Pass in an optional version number if you want to use a specific version of the node, e.g. 4.7. Otherwise, it defaults to the node's default version, which is not always the latest.",
 		),
 	nodeTypeVersion: z.number().optional().describe('Alias for version'),
 	parameterPath: z

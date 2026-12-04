@@ -16,8 +16,11 @@ vi.mock('@/app/composables/useIntersectionObserver', () => ({
 
 vi.mock('@n8n/design-system', () => ({
 	N8nButton: { template: '<button @click="$emit(\'click\')"><slot /></button>', emits: ['click'] },
-	N8nLoading: { name: 'N8nLoading', template: '<div />', props: ['loading', 'rows', 'animated'] },
 	N8nText: { name: 'N8nText', template: '<span><slot /></span>', props: ['size', 'color'] },
+}));
+
+vi.mock('@n8n/design-system/legacy', () => ({
+	N8nLoading: { name: 'N8nLoading', template: '<div />', props: ['loading', 'rows', 'animated'] },
 }));
 
 vi.mock('../components/VersionHistory/AgentVersionListItem.vue', () => ({

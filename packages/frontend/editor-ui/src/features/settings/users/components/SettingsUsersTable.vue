@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { ROLE, type UsersList } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
-import type { TableHeader, TableOptions } from '@n8n/design-system';
+import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
 import type { IUser } from '@n8n/rest-api-client/api/users';
 import SettingsUsersRoleCell from './SettingsUsersRoleCell.vue';
 import SettingsUsersProjectsCell from './SettingsUsersProjectsCell.vue';
@@ -11,7 +11,8 @@ import SettingsUsersLastActiveCell from './SettingsUsersLastActiveCell.vue';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import type { UsersInfoProps } from '@n8n/design-system';
 
-import { N8nDataTableServer, N8nText, N8nUserInfo, type UserAction } from '@n8n/design-system';
+import { N8nText, N8nUserInfo, type UserAction } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRolesStore } from '@n8n/stores/roles.store';
 type Item = UsersList['items'][number];

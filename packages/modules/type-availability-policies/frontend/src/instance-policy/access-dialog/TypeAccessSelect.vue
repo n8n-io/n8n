@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { policyActionSchema, type PolicyAction } from '@n8n/api-types';
-import { N8nIcon, N8nOption, N8nSelect, type IconColor, type IconName } from '@n8n/design-system';
+import { N8nIcon, type IconColor, type IconName } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed } from 'vue';
 
@@ -52,7 +53,9 @@ function onChange(value: unknown) {
 </script>
 
 <template>
+	<!-- ElInput reads the prefix slot only on mount, so the select remounts when the prefix appears. -->
 	<N8nSelect
+		:key="loading || valueIcon ? 'prefixed' : 'plain'"
 		:model-value="modelValue"
 		:disabled="disabled || modelValue === undefined"
 		:teleported="false"

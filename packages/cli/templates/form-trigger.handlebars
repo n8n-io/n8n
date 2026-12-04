@@ -1062,21 +1062,19 @@
 					}
 
 					if (text === "null") {
-						form.style.display = 'none';
-						document.querySelector('#submitted-form').style.display = 'block';
-						document.querySelector('#submitted-header').textContent = 'Could not get execution status';
-						document.querySelector('#submitted-content').textContent =
-							'Make sure "Save successful production executions" is enabled in your workflow settings';
+						showFormError(
+							'Could not get execution status',
+							'Make sure "Save successful production executions" is enabled in your workflow settings',
+						);
 						clearTimeout(timeoutId);
 						return;
 					}
 
 					if(["canceled", "crashed", "error" ].includes(text)) {
-						form.style.display = 'none';
-						document.querySelector('#submitted-form').style.display = 'block';
-						document.querySelector('#submitted-header').textContent = 'Problem submitting response';
-						document.querySelector('#submitted-content').textContent =
-							'Please try again or contact support if the problem persists';
+						showFormError(
+							'Problem submitting response',
+							'Please try again or contact support if the problem persists',
+						);
 						clearTimeout(timeoutId);
 						return;
 					}
@@ -1087,6 +1085,19 @@
 					console.error("Error fetching data:", error);
 				}
 			};
+
+			function showFormError(header, message) {
+				form.style.display = 'none';
+				document.querySelector('#submitted-form').style.display = 'block';
+				document.querySelector('#submitted-header').textContent = header;
+				let content = document.querySelector('#submitted-content');
+				if (!content) {
+					content = document.createElement('p');
+					content.id = 'submitted-content';
+					document.querySelector('#submitted-form .form-header').appendChild(content);
+				}
+				content.textContent = message;
+			}
 
 			form.addEventListener('submit', (e) => {
 				const valid = [];
@@ -1181,6 +1192,20 @@
 								}
 							{{/if}}
 
+							if (response.status === 403 || response.status === 429 || response.status === 503) {
+								const errorBody = await response.clone().json().catch(() => null);
+								if (
+									errorBody?.meta?.code === 'policy_refusal' &&
+									typeof errorBody.message === 'string' &&
+									errorBody.message
+								) {
+									showFormError('Problem submitting response', errorBody.message);
+									clearTimeout(timeoutId);
+									interval = 0;
+									return;
+								}
+							}
+
 							// Handle 413 before useResponseData paints the JSON error body over the page,
 							// and keep the submitter on the form so they can replace the files.
 							if (response.status === 413) {
@@ -1252,11 +1277,10 @@
 									document.querySelector('#submitted-form').style.display = 'block';
 								}
 							} else {
-								form.style.display = 'none';
-								document.querySelector('#submitted-form').style.display = 'block';
-								document.querySelector('#submitted-header').textContent = 'Problem submitting response';
-								document.querySelector('#submitted-content').textContent =
-									'Please try again or contact support if the problem persists';
+								showFormError(
+									'Problem submitting response',
+									'Please try again or contact support if the problem persists',
+								);
 							}
 
 							return;
@@ -1276,11 +1300,10 @@
 								keepFormOpen = true;
 								return;
 							}
-							form.style.display = 'none';
-							document.querySelector('#submitted-form').style.display = 'block';
-							document.querySelector('#submitted-header').textContent = 'Problem submitting response';
-							document.querySelector('#submitted-content').textContent =
-								'The form could not be submitted. Please check your connection and try again, or contact support if the problem persists.';
+							showFormError(
+								'Problem submitting response',
+								'The form could not be submitted. Please check your connection and try again, or contact support if the problem persists.',
+							);
 						})
 						.finally(() => {
 							if (!keepFormOpen && window.location.href.includes('form-waiting')) {

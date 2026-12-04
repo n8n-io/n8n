@@ -39,6 +39,8 @@ export {
 	type AssistantSkillFileContent,
 	type AssistantSkillSummary,
 	type LatestSkill,
+	type McpServerSkillOption,
+	type McpServerSkillCheck,
 	type McpSkillContent,
 	type McpSkillFile,
 	type McpSkillListItem,

@@ -52,6 +52,7 @@ export const expectationResultsSchema = z.array(
 		pass: z.boolean(),
 		reason: z.string().default(''),
 		incomplete: z.boolean().optional(),
+		notTested: z.boolean().optional(),
 		/** Stamped in case-pipeline's `stampExpectations` — zod strips unknown
 		 *  keys, so an omission here silently drops it from `eval-results.json`. */
 		attribution: z.enum(EVAL_ATTRIBUTIONS).optional(),

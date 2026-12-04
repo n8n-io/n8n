@@ -3,12 +3,13 @@ import { z } from 'zod';
 import { credentialDescriptionSchema } from '../../schemas/credential-description.schema';
 
 /**
- * A plain value (boolean, string) can only be a value of a field that decides which other
- * fields show. The package reader checks this against the credential type and drops every other
- * plain value, so the schema accepts the shape and the reader decides.
+ * A plain value (boolean, number, string) can only be a setting of the credential type, or the
+ * allowed domains list. The package reader checks this against the credential type and drops
+ * every other plain value, so the schema accepts the shape and the reader decides.
  */
 export type SerializedCredentialDataValue =
 	| string
+	| number
 	| boolean
 	| SerializedCredentialDataValue[]
 	| { [key: string]: SerializedCredentialDataValue };
@@ -16,6 +17,7 @@ export type SerializedCredentialDataValue =
 const serializedCredentialDataValueSchema: z.ZodType<SerializedCredentialDataValue> = z.lazy(() =>
 	z.union([
 		z.string(),
+		z.number().finite(),
 		z.boolean(),
 		z.array(serializedCredentialDataValueSchema),
 		z.record(serializedCredentialDataValueSchema),
@@ -34,6 +36,8 @@ export const serializedCredentialSchema = z
 		// Absent in packages that older n8n versions exported.
 		description: credentialDescriptionSchema.optional(),
 		data: serializedCredentialDataSchema.optional(),
+		/** Names of the fields that have a value on the source but are not in the package. */
+		omittedFields: z.array(z.string().min(1)).optional(),
 		dataIsComplete: z.boolean().optional(),
 	})
 	.strict();

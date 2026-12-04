@@ -97,6 +97,16 @@ export class PollTriggerExecutor {
 								isolateAcquired = true;
 							}
 
+							// Cursor resolution and the isolate can wait. A superseded poll must not start,
+							// because its node data can now belong to the poller that replaced it.
+							if (!testingTrigger && !isCurrent()) {
+								this.logger.debug(`Skipping poll for superseded workflow "${workflow.name}"`, {
+									workflowId: workflow.id,
+								});
+								span.setStatus({ code: SpanStatus.ok });
+								return;
+							}
+
 							const pollResponse = await this.triggersAndPollers.runPollFunction(
 								workflow,
 								node,

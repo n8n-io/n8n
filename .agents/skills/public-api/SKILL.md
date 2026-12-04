@@ -186,7 +186,12 @@ defect to remove, not a contract to preserve. Detail:
    GitBook builds the page URL from the display name, so do not change an
    existing `x-displayName` without checking the docs URLs.
    `openapi-tags.test.ts` fails if the tag is not declared or is out of order.
-6. Add the route to `packages/nodes-base/nodes/N8n/n8n-api-coverage.json`.
+6. Run `pnpm --filter @n8n/n8n-node-codegen generate --check`. For each new
+   operation, ask the user if there is a reason to keep it out of the n8n
+   node. If there is, add `exclude` with this reason in
+   `packages/nodes-base/nodes/N8n/v2/overrides.ts`. If not,
+   [add the operation](../../../packages/@n8n/n8n-node-codegen/README.md#add-an-operation-to-the-node)
+   and make sure that it is clear and easy to use in the node.
 7. Tests.
 
 ## Testing
