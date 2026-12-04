@@ -63,14 +63,6 @@ export class TypeAvailabilityPoliciesModule implements ModuleInterface {
 		await Container.get(TypeAvailabilityPolicySnapshot).start();
 	}
 
-	async settings() {
-		const { TypeAvailabilityPoliciesConfig } = await import(
-			'./type-availability-policies.config.js'
-		);
-		const { projectPoliciesEnabled } = Container.get(TypeAvailabilityPoliciesConfig);
-		return { projectPoliciesEnabled };
-	}
-
 	async entities() {
 		const { TypeAvailabilityPolicy } = await import(
 			'./database/entities/type-availability-policy.entity.js'

@@ -25,6 +25,7 @@ import {
 	POLICIES_LANDING_VIEW,
 	PROJECT_POLICY_VIEW,
 } from '../type-availability-policies.constants';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const { push, replace, showMessage, api } = vi.hoisted(() => ({
 	push: vi.fn(),
@@ -136,9 +137,7 @@ function render(
 ) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
-	useSettingsStore().moduleSettings = {
-		'type-availability-policies': { projectPoliciesEnabled },
-	};
+	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(scopes as never);
 	return renderView({ pinia });
 }

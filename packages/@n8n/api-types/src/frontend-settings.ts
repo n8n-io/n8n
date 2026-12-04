@@ -408,14 +408,6 @@ export type FrontendModuleSettings = {
 	};
 
 	/**
-	 * Client settings for the node and credential policies module. Present only on a licensed instance.
-	 */
-	'type-availability-policies'?: {
-		/** Whether the policy settings show the project policy pages. */
-		projectPoliciesEnabled: boolean;
-	};
-
-	/**
 	 * Client settings for Chat module.
 	 */
 	'chat-hub'?: {

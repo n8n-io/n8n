@@ -34,6 +34,7 @@ import {
 } from '../type-availability-policies.constants';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const mocks = vi.hoisted(() => ({
 	push: vi.fn(),
@@ -168,9 +169,7 @@ function renderWithScopes(
 ) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
-	useSettingsStore().moduleSettings = {
-		'type-availability-policies': { projectPoliciesEnabled },
-	};
+	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(scopes);
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	return renderView({ pinia });
@@ -1258,9 +1257,7 @@ describe('ProjectPolicyView', () => {
 			route.query = query;
 			const pinia = createTestingPinia({ stubActions: false });
 			useSettingsStore().isModuleActive = vi.fn(() => true);
-			useSettingsStore().moduleSettings = {
-				'type-availability-policies': { projectPoliciesEnabled: true },
-			};
+			setProjectPoliciesFlag(true);
 			useRBACStore().setGlobalScopes(['nodeTypePolicy:manage', 'credentialTypePolicy:manage']);
 			vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 			return renderWithDialog({ pinia });

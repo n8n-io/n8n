@@ -9,6 +9,7 @@ import {
 	INSTANCE_POLICY_VIEW,
 	POLICIES_LANDING_VIEW,
 } from '../type-availability-policies.constants';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const setup = ({
 	moduleActive = true,
@@ -26,9 +27,7 @@ const setup = ({
 		(moduleName: string) => moduleActive && moduleName === 'type-availability-policies',
 	);
 	if (projectPoliciesEnabled !== undefined) {
-		useSettingsStore().moduleSettings = {
-			'type-availability-policies': { projectPoliciesEnabled },
-		};
+		setProjectPoliciesFlag(projectPoliciesEnabled);
 	}
 	const rbacStore = useRBACStore();
 	rbacStore.setGlobalScopes(globalScopes);

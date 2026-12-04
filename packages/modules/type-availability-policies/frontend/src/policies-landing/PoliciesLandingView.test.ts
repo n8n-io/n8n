@@ -19,6 +19,7 @@ import {
 	PROJECT_POLICIES_VIEW,
 	PROJECT_POLICY_VIEW,
 } from '../type-availability-policies.constants';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const { push, replace, api } = vi.hoisted(() => ({
 	push: vi.fn(),
@@ -92,9 +93,7 @@ const renderDefault = () => renderView({ pinia: createTestingPinia() });
 function renderForAdmin({ projectPoliciesEnabled = true } = {}) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
-	useSettingsStore().moduleSettings = {
-		'type-availability-policies': { projectPoliciesEnabled },
-	};
+	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(['nodeTypePolicy:manage', 'credentialTypePolicy:manage']);
 	return renderView({ pinia });
 }

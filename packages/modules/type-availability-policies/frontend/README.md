@@ -67,8 +67,8 @@ reads the list again after each add, also when the admin closed the dialog befor
 list again. If the first list read fails, the page shows the Global section only. A later read that
 fails keeps the last list, and a read that ends after a newer one is ignored.
 
-The project policy pages show only when `N8N_NODE_AND_CREDENTIAL_PROJECT_POLICIES_ENABLED` is
-`true`. The backend sends this as `projectPoliciesEnabled` in the module settings, and
+The project policy pages show only when the env feature flag `N8N_ENV_FEAT_PROJECT_POLICIES` is
+`true`. The backend sends it in `envFeatureFlags` with the other `N8N_ENV_FEAT_` flags, and
 `canManageProjectPolicies` reads it. When it is off, the landing page shows the Global section
 only, the instance policy page has no Projects column, and the project pages send the admin back to
 the entry page. Project policies that exist still apply, and the restriction callouts still name
