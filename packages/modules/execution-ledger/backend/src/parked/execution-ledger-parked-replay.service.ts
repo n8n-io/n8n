@@ -19,10 +19,10 @@ import { ExecutionLedgerParkedRepository } from '../database/repositories/execut
 import { ParkedRowsChangedError, ParkedStepNotRegisteredError } from './parked-replay.errors';
 
 /** Small enough that each batch transaction finishes quickly and yields the fold lock. */
-export const REPLAY_BATCH_SIZE = 1000;
+const REPLAY_BATCH_SIZE = 1000;
 
 /** Pause between full batches so the 5-second fold task can acquire the lock. */
-export const REPLAY_BATCH_DELAY_MS = 250;
+const REPLAY_BATCH_DELAY_MS = 250;
 
 const REPLAY_LOCK_TIMEOUT_MS = 30_000;
 
@@ -113,7 +113,7 @@ export class ExecutionLedgerParkedReplayService {
 					}
 				}
 
-				if (outcome.fetchedCount < batchSize || outcome.lastLedgerId === undefined) {
+				if (outcome.fetchedCount < batchSize) {
 					break;
 				}
 				afterLedgerId = outcome.lastLedgerId;
@@ -190,16 +190,6 @@ export class ExecutionLedgerParkedReplayService {
 			{ step: stepName, maxParkedId, afterLedgerId, limit: batchSize },
 			ctx,
 		);
-		if (batch.length === 0) {
-			return {
-				fetchedCount: 0,
-				replayedCount: 0,
-				unreadableCount: 0,
-				lastLedgerId: undefined,
-				afterCommit: [],
-			};
-		}
-
 		const readableRows: ExecutionLedgerRow[] = [];
 		const readableParkedIds: number[] = [];
 		let unreadableCount = 0;
@@ -235,7 +225,7 @@ export class ExecutionLedgerParkedReplayService {
 			fetchedCount: batch.length,
 			replayedCount: readableRows.length,
 			unreadableCount,
-			lastLedgerId: batch[batch.length - 1].ledgerId,
+			lastLedgerId: batch.at(-1)?.ledgerId,
 			afterCommit,
 		};
 	}

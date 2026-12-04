@@ -6,7 +6,3 @@ export {
 	type ParkedReplayResult,
 } from './parked/execution-ledger-parked-replay.service';
 export { ExecutionLedgerParkedStatsService } from './parked/execution-ledger-parked-stats.service';
-export {
-	ParkedRowsChangedError,
-	ParkedStepNotRegisteredError,
-} from './parked/parked-replay.errors';

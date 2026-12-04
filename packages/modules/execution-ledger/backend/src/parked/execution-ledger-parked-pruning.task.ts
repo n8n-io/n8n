@@ -104,7 +104,7 @@ export class ExecutionLedgerParkedPruningTask implements SystemTask {
 		const remaining = await this.parkedRepository.countRowsByStep({});
 		const unregistered = Object.entries(remaining)
 			.filter(
-				([step, rows]) => rows > 0 && step !== UNREADABLE_ROWS_STEP && !this.stepRegistry.has(step),
+				([step, rows]) => rows > 0 && step !== UNREADABLE_ROWS_STEP && !this.stepRegistry.get(step),
 			)
 			.sort(([a], [b]) => a.localeCompare(b));
 

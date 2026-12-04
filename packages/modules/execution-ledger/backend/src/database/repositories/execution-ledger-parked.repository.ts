@@ -11,8 +11,6 @@ import { DataSource, LessThan, LessThanOrEqual, MoreThan } from '@n8n/typeorm';
 import { ExecutionLedgerParkedEntity } from '../entities/execution-ledger-parked.entity';
 import { coerceLedgerRow, type RawLedgerRow } from '../ledger-row.parser';
 
-export { UNREADABLE_ROWS_STEP };
-
 /** Keeps one insert far below the Postgres limit of 65,535 parameters. */
 const INSERT_CHUNK_SIZE = 500;
 
@@ -21,7 +19,7 @@ const DELETE_CHUNK_SIZE = 500;
 
 const ERROR_MAX_LENGTH = 255;
 
-export type ParkedReplayRow = {
+type ParkedReplayRow = {
 	parkedId: number;
 	ledgerId: string;
 	raw: RawLedgerRow;
