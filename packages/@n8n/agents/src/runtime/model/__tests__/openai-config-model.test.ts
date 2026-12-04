@@ -306,38 +306,35 @@ describe('createOpenAiConfigModel', () => {
 	});
 
 	it.each([
-		['marks a tool strict', true, undefined, true],
-		['marks a tool not strict', false, undefined, false],
-		['keeps the strict setting of a tool', true, false, false],
-	])(
-		'%s by the supportsStrictToolCalling default',
-		async (_, supportsStrictToolCalling, toolStrict, expected) => {
-			responders.push(json(completion({ content: 'Hello' })));
-			const model = await createOpenAiConfigModel(
-				{ ...integratorConfig(), supportsStrictToolCalling },
-				allowAll,
-			);
+		['marks a tool strict when supportsStrictToolCalling is on', true, undefined, true],
+		['marks a tool not strict when supportsStrictToolCalling is off', false, undefined, false],
+		['keeps the strict setting that a tool sets itself', true, false, false],
+	])('%s', async (_, supportsStrictToolCalling, toolStrict, expected) => {
+		responders.push(json(completion({ content: 'Hello' })));
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), supportsStrictToolCalling },
+			allowAll,
+		);
 
-			await generateText({
-				model,
-				prompt: 'Weather in Berlin?',
-				tools: {
-					getWeather: tool({
-						description: 'Get the weather for a city',
-						inputSchema: z.object({ city: z.string() }),
-						strict: toolStrict,
-					}),
-				},
-			});
+		await generateText({
+			model,
+			prompt: 'Weather in Berlin?',
+			tools: {
+				getWeather: tool({
+					description: 'Get the weather for a city',
+					inputSchema: z.object({ city: z.string() }),
+					strict: toolStrict,
+				}),
+			},
+		});
 
-			expect(requests[0].body.tools).toEqual([
-				{
-					type: 'function',
-					function: expect.objectContaining({ name: 'getWeather', strict: expected }),
-				},
-			]);
-		},
-	);
+		expect(requests[0].body.tools).toEqual([
+			{
+				type: 'function',
+				function: expect.objectContaining({ name: 'getWeather', strict: expected }),
+			},
+		]);
+	});
 
 	it('does not let additionalParams replace the conversation of a request', async () => {
 		responders.push(json(completion({ content: 'Hello' })));
@@ -387,6 +384,15 @@ describe('createOpenAiConfigModel', () => {
 		expect(requests[0].body.stop).toEqual(['END']);
 	});
 
+	it('sends the stop sequences of the call in place of stop', async () => {
+		responders.push(json(completion({ content: 'Hello' })));
+		const model = await createOpenAiConfigModel({ ...integratorConfig(), stop: ['END'] }, allowAll);
+
+		await generateText({ model, prompt: 'Hi', stopSequences: ['STOP'] });
+
+		expect(requests[0].body.stop).toEqual(['STOP']);
+	});
+
 	it('does not ask for usage on stream when streamUsage is off', async () => {
 		responders.push(textStream);
 		const model = await createOpenAiConfigModel(
@@ -403,7 +409,7 @@ describe('createOpenAiConfigModel', () => {
 		responders.push(serverError, json(completion({ content: 'Hello' })));
 		const model = await createOpenAiConfigModel({ ...integratorConfig(), maxRetries: 1 }, allowAll);
 
-		const result = await generateText({ model, prompt: 'Hi' });
+		const result = await generateText({ model, prompt: 'Hi', maxRetries: 0 });
 
 		expect(result.text).toBe('Hello');
 		expect(requests).toHaveLength(2);
@@ -413,10 +419,9 @@ describe('createOpenAiConfigModel', () => {
 		responders.push(serverError);
 		const model = await createOpenAiConfigModel({ ...integratorConfig(), maxRetries: 0 }, allowAll);
 
-		// generateText retries a retryable error twice by default.
 		await expect(generateText({ model, prompt: 'Hi' })).rejects.toThrow('Overloaded');
 
-		expect(requests).toHaveLength(1);
+		expect(requests, 'generateText retries a retryable error twice by default').toHaveLength(1);
 	});
 
 	it('gives each failure to onFailedAttempt, which can stop the retries', async () => {
@@ -581,6 +586,20 @@ describe('createOpenAiConfigModel', () => {
 
 			expect(requests).toHaveLength(1);
 		});
+
+		it('does not follow a redirect to another origin, which must not see the headers of the node', async () => {
+			const port = new URL(baseUrl).port;
+			responders.push(redirectTo(`http://localhost:${port}/v1/chat/completions`));
+			const model = await createOpenAiConfigModel(integratorConfig(), allowAll, {
+				assertAllowedUrl: vi.fn(),
+			});
+
+			await expect(generateText({ model, prompt: 'Hi', maxRetries: 0 })).rejects.toThrow(
+				'redirected to another origin',
+			);
+
+			expect(requests).toHaveLength(1);
+		});
 	});
 
 	it('gives up when the endpoint sends no headers within the config timeout', async () => {
@@ -630,6 +649,22 @@ describe('createOpenAiConfigModel', () => {
 			response_format: { type: 'json_object' },
 			provider: { data_residency: 'eu' },
 		});
+	});
+
+	it('keeps the service tier that a call sets over the one of the config', async () => {
+		responders.push(json(responsesReply));
+		const model = await createOpenAiConfigModel(
+			{ ...integratorConfig(), useResponsesApi: true, service_tier: 'auto' },
+			allowAll,
+		);
+
+		await generateText({
+			model,
+			prompt: 'Hi',
+			providerOptions: { openai: { serviceTier: 'default' } },
+		});
+
+		expect(requests[0].body.service_tier).toBe('default');
 	});
 
 	it('does not send penalties to the Responses endpoint', async () => {
@@ -743,6 +778,39 @@ describe('createOpenAiConfigModel', () => {
 
 		expect(requests[0].url).toBe('/v1/responses');
 		expect(requests[0].body.tools).toEqual([{ type: 'web_search', search_context_size: 'low' }]);
+	});
+
+	it('converts nested tool arguments but keeps the header names of an MCP server', async () => {
+		responders.push(json(responsesReply));
+		const model = await createOpenAiConfigModel(
+			{
+				...integratorConfig(),
+				providerTools: [
+					{
+						type: 'provider',
+						name: 'mcp',
+						args: {
+							server_label: 'docs',
+							server_url: 'https://mcp.example.com',
+							allowed_tools: { read_only: true },
+							headers: { 'X-API-Key': 'mcp-key' },
+						},
+					},
+				],
+			},
+			allowAll,
+		);
+
+		await generateText({ model, prompt: 'Search the docs' });
+
+		expect(requests[0].body.tools).toEqual([
+			expect.objectContaining({
+				type: 'mcp',
+				server_label: 'docs',
+				allowed_tools: { read_only: true },
+				headers: { 'X-API-Key': 'mcp-key' },
+			}),
+		]);
 	});
 
 	it('keeps a tool of the agent that has the name of a provider tool', async () => {

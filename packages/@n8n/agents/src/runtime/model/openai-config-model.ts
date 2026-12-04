@@ -144,10 +144,16 @@ function strictToolsByDefault(strict: boolean): LanguageModelMiddleware {
 	};
 }
 
+/** Tool arguments whose keys the user names, such as the HTTP headers of an MCP server. */
+const FREE_FORM_ARGS = new Set(['headers']);
+
 /** Nodes write tool arguments in snake case, as the OpenAI API names them. The AI SDK reads camel case. */
 function toCamelCaseKeys(record: Readonly<Record<string, unknown>>): Record<string, unknown> {
 	return Object.fromEntries(
-		Object.entries(record).map(([key, value]) => [camelCase(key), withCamelCaseKeys(value)]),
+		Object.entries(record).map(([key, value]) => [
+			camelCase(key),
+			FREE_FORM_ARGS.has(key) ? value : withCamelCaseKeys(value),
+		]),
 	);
 }
 
@@ -236,7 +242,11 @@ function withRetries(
 	};
 }
 
-/** Follows redirects one by one, so `assertAllowedUrl` sees each URL before the request goes out. */
+/**
+ * Follows redirects one by one, so each URL is checked before the request goes
+ * out. A redirect to another origin stops the call, because the headers of the
+ * node can hold a key that only the original origin may see.
+ */
 async function checkingEachHop(
 	transport: FetchFn,
 	assertAllowedUrl: (url: string) => void,
@@ -245,7 +255,12 @@ async function checkingEachHop(
 	return async (input, init) => {
 		if (typeof input === 'string' || input instanceof URL) {
 			return await fetchFollowingRedirects(transport, input, init, {
-				onBeforeHop: (url) => assertAllowedUrl(url),
+				onBeforeHop: (url, { crossedOrigin }) => {
+					assertAllowedUrl(url);
+					if (crossedOrigin) {
+						throw new Error(`The model endpoint redirected to another origin: ${url}`);
+					}
+				},
 			});
 		}
 		// The AI SDK sends a URL, not a Request. A Request keeps its body only without redirects.
