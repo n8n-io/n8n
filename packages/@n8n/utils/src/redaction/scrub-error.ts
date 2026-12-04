@@ -9,15 +9,9 @@ function causeToText(cause: unknown): string {
 	if (typeof cause === 'number' || typeof cause === 'boolean' || typeof cause === 'bigint') {
 		return cause.toString();
 	}
-	if (typeof cause !== 'object' || cause === null) return typeof cause;
-
-	try {
-		// `JSON.stringify` returns undefined when `toJSON()` does.
-		return JSON.stringify(cause) ?? 'object';
-	} catch {
-		// Cyclic or BigInt values cannot be serialized, so keep only the type.
-		return 'object';
-	}
+	// Keep only the type of objects. The scrubber matches known key names only,
+	// and an object such as a response body can hold secrets under any key.
+	return typeof cause;
 }
 
 function scrub(error: Error, depth: number): Error {
@@ -40,7 +34,8 @@ function scrub(error: Error, depth: number): Error {
  * Copies an error and scrubs secrets from its message, stack and cause chain.
  * The copy is a plain `Error`. It keeps the name, message, stack and causes.
  * It drops all other properties, such as `extra`, `tags` and response data,
- * because they can hold secrets in any shape.
+ * because they can hold secrets in any shape. For the same reason, a cause
+ * that is not an `Error` and not a primitive becomes only its type.
  */
 export function scrubErrorCopy(error: Error): Error {
 	return scrub(error, 0);

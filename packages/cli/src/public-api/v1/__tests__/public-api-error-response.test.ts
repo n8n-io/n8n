@@ -284,12 +284,18 @@ describe('sendPublicApiErrorResponse', () => {
 	});
 
 	describe('Sentry reporting', () => {
-		it('reports a scrubbed copy of a server error in an isolated scope with the public API tag', () => {
+		it('reports a scrubbed copy of a server error in an isolated scope with endpoint tags', () => {
 			const error = new Error('call failed with Bearer abcdefghijklmnop', {
 				cause: new Error('password=hunter2hunter2'),
 			});
+			const req = {
+				method: 'GET',
+				baseUrl: '/api/v1',
+				path: '/tags/123',
+				route: { path: '/tags/:tagId' },
+			};
 
-			sendPublicApiErrorResponse(createMockRes(), error);
+			sendPublicApiErrorResponse(createMockRes(req), error);
 
 			expect(errorReporter.error).toHaveBeenCalledTimes(1);
 			const [reported, options] = errorReporter.error.mock.calls[0];
@@ -299,8 +305,15 @@ describe('sendPublicApiErrorResponse', () => {
 			expect(options).toEqual({
 				shouldBeLogged: false,
 				shouldIsolate: true,
-				tags: { source: 'public-api' },
+				tags: { source: 'public-api', method: 'GET', route: '/api/v1/tags/:tagId' },
 			});
+		});
+
+		it('leaves out the route tag when no route template is set', () => {
+			sendPublicApiErrorResponse(createMockRes(), new Error('plain'));
+
+			const [, options] = errorReporter.error.mock.calls[0];
+			expect(options?.tags).toEqual({ source: 'public-api', method: 'GET' });
 		});
 
 		it('does not report client errors', () => {

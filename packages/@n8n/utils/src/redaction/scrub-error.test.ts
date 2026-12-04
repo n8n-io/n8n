@@ -43,11 +43,12 @@ describe('scrubErrorCopy', () => {
 		expect(copy.cause).toBe('[REDACTED]');
 	});
 
-	it('scrubs an object cause', () => {
-		const copy = scrubErrorCopy(new Error('outer', { cause: { password: 'hunter2hunter2' } }));
+	it('keeps only the type of an object cause, whatever its key names', () => {
+		const copy = scrubErrorCopy(
+			new Error('outer', { cause: { pass: 'hunter2', data: { email: 'a@example.com' } } }),
+		);
 
-		expect(copy.cause).toEqual(expect.any(String));
-		expect(copy.cause).not.toContain('hunter2hunter2');
+		expect(copy.cause).toBe('object');
 	});
 
 	it.each([
@@ -56,16 +57,10 @@ describe('scrubErrorCopy', () => {
 		['a bigint', BigInt(7), '7'],
 		['a symbol', Symbol('x'), 'symbol'],
 		['a function', () => 'x', 'function'],
-		['an object whose toJSON returns undefined', { toJSON: () => undefined }, 'object'],
+		['null', null, 'object'],
+		['an array', ['hunter2'], 'object'],
 	])('turns %s cause into text', (_, cause, expected) => {
 		expect(scrubErrorCopy(new Error('outer', { cause })).cause).toBe(expected);
-	});
-
-	it('keeps only the type of an object cause that cannot be serialized', () => {
-		const cause: Record<string, unknown> = { password: 'hunter2hunter2' };
-		cause.self = cause;
-
-		expect(scrubErrorCopy(new Error('outer', { cause })).cause).toBe('object');
 	});
 
 	it('keeps a missing stack missing', () => {

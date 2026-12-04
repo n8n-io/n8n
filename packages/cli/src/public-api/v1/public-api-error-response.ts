@@ -3,7 +3,7 @@ import { classifyRestError, RestErrorKind, serializePublicApiError } from '@n8n/
 import { isAuthenticatedRequest } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ErrorReporter, shouldReportError } from 'n8n-core';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
 import { scrubErrorCopy } from '@n8n/utils/redaction/scrub-error';
@@ -35,12 +35,24 @@ function runSafely(failureMessage: string, action: () => void): void {
 	}
 }
 
+/**
+ * Returns the method and the route template, such as `/api/v1/tags/:tagId`.
+ * `route` is undefined when no route matched, because the real path can hold IDs.
+ */
+function getRequestContext(req: Request): { method: string; route: string | undefined } {
+	const path: unknown = req.route?.path;
+	return {
+		method: req.method,
+		route: typeof path === 'string' ? `${req.baseUrl}${path}` : undefined,
+	};
+}
+
 function logServerError(res: Response, error: Error): void {
 	const logger = Container.get(Logger);
 	const req = res.req;
 
 	const method = req.method;
-	const route = `${req.baseUrl}${req.route?.path ?? req.path}`;
+	const route = getRequestContext(req).route ?? `${req.baseUrl}${req.path}`;
 	const userId = isAuthenticatedRequest(req) ? req.user.id : undefined;
 	const message = sanitizeErrorDetail(error.message, MAX_LOGGED_MESSAGE_LENGTH);
 	const frames = getStackFrames(error);
@@ -60,13 +72,15 @@ function logServerError(res: Response, error: Error): void {
  * error class that the drop rules read. `logServerError` writes the scrubbed
  * log line, so the raw log line of `ErrorReporter` is turned off.
  */
-function reportServerError(error: Error): void {
+function reportServerError(res: Response, error: Error): void {
 	if (!shouldReportError(error)) return;
 
+	// The isolated scope drops the request data, so tags identify the endpoint.
+	const { method, route } = getRequestContext(res.req);
 	Container.get(ErrorReporter).error(scrubErrorCopy(error), {
 		shouldBeLogged: false,
 		shouldIsolate: true,
-		tags: { source: 'public-api' },
+		tags: { source: 'public-api', method, ...(route ? { route } : {}) },
 	});
 }
 
@@ -84,7 +98,7 @@ export function sendPublicApiErrorResponse(res: Response, error: Error): void {
 	// Logging and reporting must never change the response.
 	if (isServerError) {
 		runSafely('Failed to log Public API server error', () => logServerError(res, error));
-		runSafely('Failed to report Public API server error', () => reportServerError(error));
+		runSafely('Failed to report Public API server error', () => reportServerError(res, error));
 	}
 
 	const { status, body } = serializePublicApiError(descriptor);
