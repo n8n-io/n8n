@@ -87,13 +87,13 @@ export class Webhook extends BaseCommand {
 		await this.initExternalHooks();
 		this.logger.debug('External hooks init complete');
 
+		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
+
 		// Before initialize(), which runs crash recovery.
 		Container.get(LogStreamingEventRelay).init();
 		await Container.get(MessageEventBus).initialize({
 			webhookProcessorId: this.instanceSettings.hostId,
 		});
-
-		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
 
 		// Re-register pubsub event handlers after modules have been initialized
 		// As modules can add new event handlers we need to make sure they are registered
