@@ -748,6 +748,13 @@ $panel-width: 240px;
 	height: var(--spacing--xl);
 	border-radius: var(--radius);
 	color: var(--text-color--subtle);
+
+	// A rail item is a link, and the app-wide link style colors a pressed link. An icon
+	// without a usable color would take that color.
+	&:active {
+		color: var(--text-color--subtle);
+	}
+
 	// The state color tints the item, and the dot's ring repeats it to match the item.
 	--rail-item--state-color: transparent;
 	background-color: var(--rail-item--state-color);
