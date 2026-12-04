@@ -207,7 +207,13 @@ defineExpose({
 .current {
 	flex-shrink: 0;
 	color: var(--text-color);
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
+
+	// The preview moves its text down a little, which puts the name below the baseline of
+	// the path and makes it jump when the rename input replaces it.
+	[data-test-id='inline-edit-preview'] {
+		transform: none;
+	}
 }
 
 // While the user drags a workflow or a folder, the page and the parent take the drop.
