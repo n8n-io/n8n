@@ -1,9 +1,11 @@
 import {
 	AddMcpServerAgentToolDto,
 	AddMcpServerNodeToolDto,
+	AddMcpServerSkillsDto,
 	AddMcpServerToolsDto,
 	CreateMcpServerDto,
 	MCP_SERVER_ACTION_SCOPES,
+	McpServerSkillCandidatesQueryDto,
 	mcpServerSlugFromName,
 	UpdateMcpServerDto,
 	UpdateMcpServerNodeToolDto,
@@ -247,6 +249,35 @@ export class InstanceAiCustomMcpServersAdapterService {
 					await writeProject(MCP_SERVER_ACTION_SCOPES.removeTool, projectId),
 					serverId,
 					toolId,
+				);
+			},
+			listSkillCandidates: async ({ serverId, projectId }, options) => {
+				const query = McpServerSkillCandidatesQueryDto.parse({ search: options.query });
+				const { tools } = await services();
+				return await tools.findSkillCandidates(
+					user,
+					await readProject(MCP_SERVER_ACTION_SCOPES.skillCandidates, projectId),
+					serverId,
+					{ query: query.search },
+				);
+			},
+			skillNames: async ({ projectId }, skillIds) => {
+				const { tools } = await services();
+				return await tools.skillNames(
+					user,
+					await readProject(MCP_SERVER_ACTION_SCOPES.skillCandidates, projectId),
+					skillIds,
+				);
+			},
+			addSkills: async ({ serverId, projectId }, skillIds) => {
+				const dto = AddMcpServerSkillsDto.parse({ skillIds });
+				const { tools } = await services();
+				return await tools.addSkills(
+					user,
+					await writeProject(MCP_SERVER_ACTION_SCOPES.addSkills, projectId),
+					serverId,
+					dto.skillIds,
+					actor,
 				);
 			},
 		};

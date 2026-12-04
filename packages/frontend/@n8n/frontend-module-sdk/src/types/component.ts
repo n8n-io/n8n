@@ -337,6 +337,7 @@ export type SlotToolsConnectionModalProps = {
 	categories: SlotToolCategoryKey[];
 	hideEmptyCategories?: boolean;
 	iconlessRows?: boolean;
+	keepItemOrder?: boolean;
 	title?: string;
 	searchPlaceholder?: string;
 	size?: DialogSize;

@@ -539,6 +539,8 @@ const approvalTitleKeys = new Map<string, BaseTextKey>(
 			'instanceAi.tools.custom-mcp-servers.generate.imperativeWithResource',
 			'instanceAi.tools.custom-mcp-servers.remove-tool.imperative',
 			'instanceAi.tools.custom-mcp-servers.remove-tool.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.add-skills.imperative',
+			'instanceAi.tools.custom-mcp-servers.add-skills.imperativeWithResource',
 			'instanceAi.tools.workspace.tag-workflow.imperative',
 			'instanceAi.tools.workspace.cleanup-test-executions.imperative',
 			'instanceAi.tools.workspace.create-folder.imperative',
