@@ -4820,6 +4820,13 @@ export interface IUserSettings {
 		impressions: number;
 		lastShownAt: number;
 	};
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	unpublishedWorkflowsReminder?: {
+		/** Server time (ms) when the unpublished workflows reminder modal last opened. */
+		lastShownAt: number;
+		/** The workflows that the modal showed then, in its order. The workflow cards highlight them. */
+		shownWorkflowIds: string[];
+	};
 }
 
 export interface IProcessedDataConfig {

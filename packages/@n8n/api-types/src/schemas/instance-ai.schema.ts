@@ -1972,11 +1972,69 @@ export type InstanceAiMigrationReportHandoffContext = z.infer<
 	typeof instanceAiMigrationReportHandoffContextSchema
 >;
 
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+/**
+ * How close an unpublished workflow is to running on its own, from its last test run
+ * (the last full run, or else the last run of single steps):
+ * - `ready`: it has a real trigger, and a full run of the current version passed without pinned data
+ * - `needsTest`: it has a real trigger and a run passed, but it needs one more full test: only
+ *   single steps ran, it changed after the run, or it has pinned data
+ * - `manualOnly`: it has only a manual trigger and the run passed
+ * - `failed`: the run failed
+ */
+export const UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW_STATUSES = [
+	'ready',
+	'needsTest',
+	'manualOnly',
+	'failed',
+] as const;
+export type UnpublishedWorkflowsReminderWorkflowStatus =
+	(typeof UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW_STATUSES)[number];
+
+/** The PostHog flag of the unpublished workflows reminder experiment. The editor and the server read it. */
+export const UNPUBLISHED_WORKFLOWS_REMINDER_FLAG = '160_unpublished_workflows_reminder';
+
+/** A workflow that the unpublished workflows reminder can offer. */
+export interface UnpublishedWorkflowsReminderCandidate {
+	id: string;
+	name: string;
+	/** ISO date. */
+	updatedAt: string;
+	status: UnpublishedWorkflowsReminderWorkflowStatus;
+	/** ISO date of the test run that decided the status. */
+	testedAt: string;
+}
+
+export interface UnpublishedWorkflowsReminderCandidatesResponse {
+	workflows: UnpublishedWorkflowsReminderCandidate[];
+	/** The user had a successful production run of a workflow before this check. */
+	userActivated: boolean;
+}
+
+/** The workflows that the last modal showed, with their current status, in the order of the modal. */
+export interface UnpublishedWorkflowsReminderShownResponse {
+	workflows: UnpublishedWorkflowsReminderCandidate[];
+}
+
+/**
+ * Opens the Assistant on one workflow from the unpublished workflows reminder.
+ * The server reads the status of the workflow itself.
+ */
+export const instanceAiUnpublishedWorkflowsReminderHandoffContextSchema = z.object({
+	source: z.literal('unpublished-workflows-reminder'),
+	workflowId: z.string().min(1).max(64),
+});
+export type InstanceAiUnpublishedWorkflowsReminderHandoffContext = z.infer<
+	typeof instanceAiUnpublishedWorkflowsReminderHandoffContextSchema
+>;
+// EOF Experiment cleanup
+
 export const instanceAiHandoffContextSchema = z.discriminatedUnion('source', [
 	instanceAiCredentialHandoffContextSchema,
 	instanceAiAgentPreviewHandoffContextSchema,
 	instanceAiSetupPanelExecuteHandoffContextSchema,
 	instanceAiMigrationReportHandoffContextSchema,
+	instanceAiUnpublishedWorkflowsReminderHandoffContextSchema, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 ]);
 export type InstanceAiHandoffContext = z.infer<typeof instanceAiHandoffContextSchema>;
 
@@ -2116,6 +2174,8 @@ export interface InstanceAiCloudBrowserLoginToSaveResponse {
  * - `agent_preview` — send a preview chat session to Instance AI
  * - `self_healing_result` — continue from a saved Assistant report in the Inbox
  * - `migration_report`: fix one finding of the major-version migration report
+ * - `unpublished_workflows_reminder` — a workflow button in the unpublished workflows reminder (modal or workflow card).
+ *   Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
  * - `assistant_page` — first message typed on the Instance AI empty/home page
  * - `onboarding` — seeded "Welcome to n8n" thread for a new user; the greeting is stored before the first user turn
  * - `preferences_empty_state` — "Suggest preferences" on the empty AI preferences page
@@ -2141,6 +2201,7 @@ export const INSTANCE_AI_THREAD_SOURCES = [
 	'agent_preview',
 	'self_healing_result',
 	'migration_report',
+	'unpublished_workflows_reminder', // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	'assistant_page',
 	'onboarding',
 	'preferences_empty_state', // Experiment cleanup (127_preferences_empty_state)
@@ -2182,6 +2243,7 @@ export type InstanceAiThreadSourcePersisted =
  *   change request, dropped into the composer
  * - `handoff_migration_report`: fix one migration report finding, from the
  *   finding row or after an automated migration left work behind
+ * - `handoff_unpublished_workflows_reminder` — get one workflow from the unpublished workflows reminder running
  * - `template_adjustment` — "start from this template and help me adapt it",
  *   from the in-app template preview or an n8n.io deep link
  * - `template_example` — a featured example card on the empty state
@@ -2205,6 +2267,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'handoff_setup_panel_execute',
 	'handoff_agent_change_request',
 	'handoff_migration_report',
+	'handoff_unpublished_workflows_reminder', // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	'template_adjustment',
 	'template_example',
 	'suggestion_catalog',
