@@ -3,15 +3,19 @@ import { promotionDirectionSchema, type PromotionDirection } from '@n8n/api-type
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
 import {
+	N8nActionDropdown,
+	N8nBadge,
 	N8nButton,
-	N8nDropdownMenu,
+	N8nHeading,
 	N8nIcon,
 	N8nInput,
+	N8nInputLabel,
+	N8nLink,
+	N8nPopover,
 	N8nSelect2,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nText,
-	type DropdownMenuExposed,
 	type SelectValue,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -40,7 +44,7 @@ const documentTitle = useDocumentTitle({
 	releaseChannel: useSettingsStore().settings.releaseChannel,
 });
 const { removeEnvironment } = usePromotionEnvironmentRemoval();
-const addMenu = useTemplateRef<DropdownMenuExposed>('addMenu');
+const addButton = useTemplateRef<{ $el?: HTMLElement }>('addButton');
 
 const environments = ref<PromotionEnvironmentSummary[]>([]);
 const isLoading = ref(true);
@@ -119,7 +123,7 @@ async function remove(environment: PromotionEnvironmentSummary) {
 		type: 'success',
 	});
 	await nextTick();
-	addMenu.value?.focusTrigger();
+	addButton.value?.$el?.focus();
 }
 </script>
 
@@ -151,32 +155,68 @@ async function remove(environment: PromotionEnvironmentSummary) {
 					<N8nIcon icon="search" />
 				</template>
 			</N8nInput>
-			<N8nSelect2
-				:class="$style.filter"
-				:model-value="direction"
-				:items="directionItems"
-				size="medium"
-				clearable
-				:placeholder="i18n.baseText('settings.promotions.projectEnvironments.filter.all')"
-				:aria-label="i18n.baseText('settings.promotions.projectEnvironments.direction')"
-				data-test-id="promotion-project-environments-direction-filter"
-				@update:model-value="onDirection"
-			/>
-			<div :class="$style.add">
-				<N8nDropdownMenu
-					ref="addMenu"
-					:items="addItems"
-					placement="bottom-end"
-					data-test-id="promotion-project-environments-add"
-					@select="add"
-				>
-					<template #trigger>
-						<N8nButton icon="plus">
-							{{ i18n.baseText('settings.promotions.projectEnvironments.page.add') }}
+			<N8nPopover width="304px" align="end">
+				<template #trigger>
+					<span :class="$style.trigger">
+						<N8nButton
+							variant="outline"
+							icon="funnel"
+							:icon-only="!direction"
+							:active="!!direction"
+							:aria-label="i18n.baseText('forms.resourceFiltersDropdown.filters')"
+							data-test-id="promotion-project-environments-filters-trigger"
+						>
+							<template v-if="direction">
+								<N8nBadge :class="$style.count" variant="primary">1</N8nBadge>
+								<span>{{ i18n.baseText('forms.resourceFiltersDropdown.filters') }}</span>
+							</template>
 						</N8nButton>
-					</template>
-				</N8nDropdownMenu>
-			</div>
+					</span>
+				</template>
+				<template #content>
+					<div :class="$style.filters">
+						<N8nInputLabel
+							:label="i18n.baseText('settings.promotions.projectEnvironments.direction')"
+							:bold="false"
+							size="small"
+							color="text-base"
+							class="mb-3xs"
+						/>
+						<N8nSelect2
+							:model-value="direction"
+							:items="directionItems"
+							size="medium"
+							clearable
+							:placeholder="i18n.baseText('settings.promotions.projectEnvironments.filter.all')"
+							:aria-label="i18n.baseText('settings.promotions.projectEnvironments.direction')"
+							data-test-id="promotion-project-environments-direction-filter"
+							@update:model-value="onDirection"
+						/>
+						<div v-if="direction" class="mt-s">
+							<N8nLink
+								data-test-id="promotion-project-environments-filters-reset"
+								@click="direction = undefined"
+							>
+								{{ i18n.baseText('forms.resourceFiltersDropdown.reset') }}
+							</N8nLink>
+						</div>
+					</div>
+				</template>
+			</N8nPopover>
+			<div :class="$style.spacer" />
+			<N8nActionDropdown
+				:items="addItems"
+				placement="bottom-end"
+				data-test-id="promotion-project-environments-add"
+				@select="add"
+			>
+				<template #activator>
+					<N8nButton ref="addButton">
+						{{ i18n.baseText('settings.promotions.projectEnvironments.page.add') }}
+						<N8nIcon icon="chevron-down" size="small" />
+					</N8nButton>
+				</template>
+			</N8nActionDropdown>
 		</div>
 
 		<N8nText
@@ -195,14 +235,33 @@ async function remove(environment: PromotionEnvironmentSummary) {
 			@remove="remove"
 		>
 			<template v-if="!isLoading && rows.length === 0" #empty>
-				<N8nText color="text-light" data-test-id="promotion-project-environments-empty">
-					{{
-						i18n.baseText(
-							environments.length === 0
-								? 'settings.promotions.projectEnvironments.empty'
-								: 'settings.promotions.projectEnvironments.noMatch',
-						)
-					}}
+				<div
+					v-if="environments.length === 0"
+					:class="$style.empty"
+					data-test-id="promotion-project-environments-empty"
+				>
+					<N8nHeading tag="h2" size="medium" bold>
+						{{ i18n.baseText('settings.promotions.projectEnvironments.empty') }}
+					</N8nHeading>
+					<N8nText color="text-light">
+						{{ i18n.baseText('settings.promotions.projectEnvironments.empty.description') }}
+					</N8nText>
+					<N8nActionDropdown
+						:items="addItems"
+						placement="bottom"
+						data-test-id="promotion-project-environments-empty-add"
+						@select="add"
+					>
+						<template #activator>
+							<N8nButton>
+								{{ i18n.baseText('settings.promotions.projectEnvironments.page.add') }}
+								<N8nIcon icon="chevron-down" size="small" />
+							</N8nButton>
+						</template>
+					</N8nActionDropdown>
+				</div>
+				<N8nText v-else color="text-light" data-test-id="promotion-project-environments-no-match">
+					{{ i18n.baseText('settings.promotions.projectEnvironments.noMatch') }}
 				</N8nText>
 			</template>
 		</PromotionProjectEnvironmentsTable>
@@ -235,12 +294,36 @@ async function remove(environment: PromotionEnvironmentSummary) {
 	max-width: 20rem;
 }
 
-/* The select trigger is full width by default. Hug the label instead. */
-.filter.filter {
-	width: fit-content;
+.spacer {
+	flex: 1;
 }
 
-.add {
-	margin-inline-start: auto;
+// The popover scroll area clips its content, so the padding stays inside it for the focus rings.
+.filters {
+	padding: var(--spacing--sm);
+}
+
+.trigger {
+	display: inline-flex;
+
+	&[data-state='open'] button {
+		background-color: var(--button--color--background-active);
+	}
+}
+
+.count > span {
+	font-size: var(--font-size--3xs);
+	font-weight: var(--font-weight--semibold);
+}
+
+/* flex: 1 fills the table's cover row, so the block centers. */
+.empty {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--spacing--xs);
+	padding: var(--spacing--2xl) var(--spacing--md);
+	text-align: center;
 }
 </style>

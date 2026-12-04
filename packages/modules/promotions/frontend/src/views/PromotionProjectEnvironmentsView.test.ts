@@ -123,36 +123,46 @@ describe('PromotionProjectEnvironmentsView', () => {
 		await searchFor('market');
 		expect(shownNames()).toEqual(['Shared staging']);
 		await searchFor('');
-		await userEvent.click(screen.getByRole('combobox', { name: 'Direction' }));
+		await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
+		await userEvent.click(await screen.findByRole('combobox', { name: 'Direction' }));
 		await userEvent.click(await screen.findByRole('option', { name: 'Apply' }));
 
 		await waitFor(() => expect(shownNames()).toEqual(['Billing production', 'Spare']));
+		expect(screen.getByTestId('promotion-project-environments-filters-trigger')).toHaveTextContent(
+			'1Filters',
+		);
+		await userEvent.click(screen.getByText('Reset all'));
+		await waitFor(() => expect(shownNames()).toEqual(environments.map(({ name }) => name)));
 	});
 
-	it.each([
-		{
-			state: 'no project environment',
-			loaded: [],
-			search: '',
-			text: 'No project environments yet',
-		},
-		{
-			state: 'no match',
-			loaded: environments,
-			search: 'nothing like this',
-			text: 'No project environments match the search or the filter',
-		},
-	])('shows a text row without a button when there is $state', async ({ loaded, search, text }) => {
-		api.fetchPromotionEnvironments.mockResolvedValue(loaded);
+	it('shows an empty state with an add button when there is no project environment', async () => {
+		api.fetchPromotionEnvironments.mockResolvedValue([]);
 		renderView();
-		if (search) {
-			await screen.findByText('Spare');
-			await searchFor(search);
-		}
 
 		const empty = await screen.findByTestId('promotion-project-environments-empty');
-		expect(empty).toHaveTextContent(text);
-		expect(within(empty.closest('td')!).queryByRole('button')).not.toBeInTheDocument();
+		expect(
+			within(empty).getByRole('heading', { name: 'No project environments yet' }),
+		).toBeVisible();
+		expect(empty).toHaveTextContent(
+			'Add a project environment to give team projects their own repository and branch.',
+		);
+		await userEvent.click(within(empty).getByRole('button', { name: 'Add project environment' }));
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Apply' }));
+
+		expect(push).toHaveBeenCalledWith({
+			name: PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
+			params: { direction: 'apply' },
+		});
+	});
+
+	it('shows a text row without a button when nothing matches', async () => {
+		renderView();
+		await screen.findByText('Spare');
+		await searchFor('nothing like this');
+
+		const noMatch = await screen.findByTestId('promotion-project-environments-no-match');
+		expect(noMatch).toHaveTextContent('No project environments match the search or the filter');
+		expect(within(noMatch.closest('td')!).queryByRole('button')).not.toBeInTheDocument();
 	});
 
 	it('shows an error instead of the text row when loading fails', async () => {
@@ -163,6 +173,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			await screen.findByTestId('promotion-project-environments-load-error'),
 		).toHaveTextContent("Couldn't load environments");
 		expect(screen.queryByTestId('promotion-project-environments-empty')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('promotion-project-environments-no-match')).not.toBeInTheDocument();
 	});
 
 	it('opens the add page for the chosen direction, and goes back to the Environments page', async () => {
