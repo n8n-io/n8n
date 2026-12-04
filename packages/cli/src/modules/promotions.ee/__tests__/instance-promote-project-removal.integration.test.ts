@@ -239,8 +239,8 @@ describe('Linking a project to its own Promote environment', () => {
 				sorted((baseline[collection] ?? []).filter(({ target }) => !inOrders(target))),
 			);
 		}
-		const withoutOrders = <T extends { usedBy: Array<{ kind: string; id: string }> }>(
-			rows: T[] | undefined,
+		const withoutOrders = (
+			rows: Array<{ usedBy: Array<{ kind: string; id: string }> }> | undefined,
 		) =>
 			(rows ?? [])
 				.map((row) => ({
