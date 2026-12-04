@@ -17,7 +17,11 @@ import type { McpClientConnectedPeriod, McpClientTypeFilter } from '@n8n/api-typ
 import { getMcpClientType, MCP_CLIENT_TYPE_FILTER_BUCKETS } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, UrlService } from '@n8n/backend-services';
-import { ProtectedResourceRegistry, type ProtectedResource } from '@n8n/backend-services/auth';
+import {
+	ProtectedResourceRegistry,
+	type ProtectedResource,
+	advertisedScopesOf,
+} from '@n8n/backend-services/auth';
 import { GlobalConfig } from '@n8n/config';
 import { INSTANCE_MCP_RESOURCE_ID, Time } from '@n8n/constants';
 import { accountSummary, isPerson, type OperationContext, type User } from '@n8n/db';
@@ -521,9 +525,7 @@ export class OAuthServerService implements OAuthServerProvider {
 
 			// Unknown requested scopes (e.g. `openid`) are dropped rather than
 			// rejected — the user picks the effective scopes on the consent screen.
-			const supportedScopes = targetResource?.getAdvertisedScopes
-				? await targetResource.getAdvertisedScopes()
-				: (targetResource?.scopes ?? []);
+			const supportedScopes = targetResource ? await advertisedScopesOf(targetResource) : [];
 			const requestedScopes = params.scopes?.filter((scope) => supportedScopes.includes(scope));
 
 			const sessionPayload: OAuthSessionPayload = {
