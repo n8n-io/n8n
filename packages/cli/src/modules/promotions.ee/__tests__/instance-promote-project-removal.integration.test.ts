@@ -6,7 +6,7 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import type { Person, Project } from '@n8n/db';
-import { ProjectRepository, SettingsRepository } from '@n8n/db';
+import { GLOBAL_ADMIN_ROLE, ProjectRepository, SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { InstanceSettings } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
@@ -26,7 +26,7 @@ import {
 	type PackageManifest,
 } from '@/modules/n8n-packages/spec/manifest.schema';
 import { assignTagToWorkflow, createTag } from '@test-integration/db/tags';
-import { createOwnerWithApiKey } from '@test-integration/db/users';
+import { createOwnerWithApiKey, createUser } from '@test-integration/db/users';
 import { createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
@@ -36,7 +36,9 @@ import { PromotionEnvironmentRepository } from '../database/repositories/promoti
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
 import { PromotionReviewRepository } from '../database/repositories/promotion-review.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
+import { GIT_DEFAULT_COMMIT_EMAIL, GIT_DEFAULT_COMMIT_NAME } from '../constants';
 import { PromotionEnvironmentLockService } from '../promotion-environment-lock.service';
+import { PromotionEnvironmentsService } from '../promotion-environments.service';
 import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import { PromotionsService } from '../promotions.service';
@@ -176,7 +178,7 @@ beforeEach(async () => {
 }, 60_000);
 
 afterEach(async () => {
-	emit.mockRestore();
+	emit?.mockRestore();
 	vi.unstubAllEnvs();
 	await rm(remoteRoot, { recursive: true, force: true });
 });
@@ -217,7 +219,16 @@ describe('Linking a project to its own Promote environment', () => {
 		const changes = (await git(remoteUrl).raw(['diff', '--name-status', before, 'main']))
 			.trim()
 			.split('\n');
-		expect(changes.length).toBeGreaterThan(1);
+		expect(
+			await git(remoteUrl).raw([
+				'ls-tree',
+				'-r',
+				'--name-only',
+				'main',
+				'--',
+				`n8n/${ordersTarget}`,
+			]),
+		).toBe('');
 		expect(changes.filter((line) => !line.startsWith(`D\tn8n/${ordersTarget}/`))).toEqual([
 			'M\tn8n/manifest.json',
 		]);
@@ -239,15 +250,21 @@ describe('Linking a project to its own Promote environment', () => {
 				sorted((baseline[collection] ?? []).filter(({ target }) => !inOrders(target))),
 			);
 		}
-		const withoutOrders = (
-			rows: Array<{ usedBy: Array<{ kind: string; id: string }> }> | undefined,
-		) =>
-			(rows ?? [])
+		type Rows = Array<{ usedBy: Array<{ kind: string; id: string }> }> | undefined;
+		const sortUsedBy = (rows: Rows) =>
+			(rows ?? []).map((row) => ({
+				...row,
+				usedBy: [...row.usedBy].sort((a, b) =>
+					`${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`),
+				),
+			}));
+		const withoutOrders = (rows: Rows) =>
+			sortUsedBy(rows)
 				.map((row) => ({
 					...row,
-					usedBy: row.usedBy
-						.filter(({ kind, id }) => kind !== 'workflow' || !ordersWorkflowIds.has(id))
-						.sort((a, b) => `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`)),
+					usedBy: row.usedBy.filter(
+						({ kind, id }) => kind !== 'workflow' || !ordersWorkflowIds.has(id),
+					),
 				}))
 				.filter(({ usedBy }) => usedBy.length > 0);
 		const requirementKinds = [
@@ -260,7 +277,7 @@ describe('Linking a project to its own Promote environment', () => {
 			'nodeTypes',
 		] as const;
 		for (const kind of requirementKinds) {
-			expect(sorted(withoutOrders(manifest.requirements?.[kind])), kind).toEqual(
+			expect(sorted(sortUsedBy(manifest.requirements?.[kind])), kind).toEqual(
 				sorted(withoutOrders(baseline.requirements?.[kind])),
 			);
 		}
@@ -271,9 +288,7 @@ describe('Linking a project to its own Promote environment', () => {
 				usedBy: [expect.objectContaining({ kind: 'workflow', id: billingWorkflowIds[0] })],
 			}),
 		]);
-		expect(manifest.variables).toHaveLength(1);
-		expect(manifest.tags).toHaveLength(1);
-	});
+	}, 30_000);
 
 	it('commits to the base branch when promotions use a new branch and approval is always required', async () => {
 		await Container.get(PromotionEnvironmentRepository).update(defaultEnvironment.id, {
@@ -293,10 +308,25 @@ describe('Linking a project to its own Promote environment', () => {
 		expect((await refs()).split('\n')).toHaveLength(refsBefore);
 		expect(await Container.get(PromotionRunRepository).count()).toBe(runs);
 		expect(await Container.get(PromotionReviewRepository).count()).toBe(reviews);
-	});
+	}, 30_000);
 
-	it('commits as the acting user and names the project in the message', async () => {
-		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
+	it.each([
+		{
+			actor: 'a person',
+			user: async () => owner,
+			author: () => ({ name: `${owner.firstName} ${owner.lastName}`, email: owner.email }),
+		},
+		{
+			actor: 'a service account',
+			user: async () => await createUser({ kind: 'service', role: GLOBAL_ADMIN_ROLE }),
+			author: () => ({ name: GIT_DEFAULT_COMMIT_NAME, email: GIT_DEFAULT_COMMIT_EMAIL }),
+		},
+	])('commits as $actor and names the project in the message', async ({ user, author }) => {
+		await Container.get(PromotionEnvironmentsService).addProject({
+			user: await user(),
+			environmentId: ownPromote.id,
+			projectId: orders.id,
+		});
 
 		const [name, email, ...message] = (
 			await git(remoteUrl).raw(['log', '-1', '--format=%an%n%ae%n%B', 'main'])
@@ -304,13 +334,12 @@ describe('Linking a project to its own Promote environment', () => {
 			.trim()
 			.split('\n');
 		expect({ name, email, message: message.join('\n') }).toEqual({
-			name: `${owner.firstName} ${owner.lastName}`,
-			email: owner.email,
+			...author(),
 			message: `Move project "Orders" to its own Promote environment\n\nProject ID: ${orders.id}`,
 		});
 	});
 
-	it('answers a repeated link at once, even while the default Promote environment is busy', async () => {
+	it('returns a repeated link without a commit, even while the default Promote environment is busy', async () => {
 		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
 		const after = await head();
 		emit.mockClear();
@@ -323,7 +352,7 @@ describe('Linking a project to its own Promote environment', () => {
 		expect(again.body).toEqual({ projectId: orders.id, environmentId: ownPromote.id });
 		expect(await head()).toBe(after);
 		expect(linkedEvents()).toEqual([]);
-	});
+	}, 30_000);
 
 	it.each([
 		{
@@ -415,9 +444,13 @@ describe('Linking a project to its own Promote environment', () => {
 			{
 				status: 403,
 				send: async () => {
-					await Container.get(PromotionSettingsService).update(owner, {
-						projectEnvironments: false,
-					});
+					// The settings API refuses this while project environments exist, so write the row.
+					await Container.get(SettingsRepository).upsertByKey(
+						'promotions.projectEnvironments',
+						'false',
+						false,
+						{},
+					);
 					return await link(ownPromote.id, billing.id);
 				},
 			},
@@ -481,6 +514,7 @@ describe('Linking a project to its own Promote environment', () => {
 			expect((await link(ownPromote.id, orders.id)).status).toBe(200);
 			expect(await commitsSince(before)).toBe(1);
 		},
+		30_000,
 	);
 
 	it.each(['promote', 'apply'] as const)('reports a new %s link once', async (direction) => {

@@ -2633,7 +2633,13 @@ describe('Promotions in Public API', () => {
 			const linked = await createTeamProject('Linked project', owner);
 			const other = await createTeamProject('Other project', owner);
 			await agent.post(`/promotions/environments/${applyId}/projects/${linked.id}`);
-			await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: false });
+			// The settings API refuses this while project environments exist, so write the row.
+			await Container.get(SettingsRepository).upsertByKey(
+				'promotions.projectEnvironments',
+				'false',
+				false,
+				{},
+			);
 
 			const links = [
 				await agent.post(`/promotions/environments/${applyId}/projects/${other.id}`),
