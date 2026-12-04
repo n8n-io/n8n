@@ -332,13 +332,13 @@ describe('NodeTypesTab', () => {
 	});
 
 	it('lets the admin change a node type that a rule leaves to projects', async () => {
-		mocks.setInstanceTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+		mocks.setInstanceTypeAccess.mockResolvedValue(
+			written(2, access(2, [{ name: SLACK, access: 'allow', matchedRuleId: null }])),
+		);
 		const { findByText, getByTestId } = await setup(() =>
-			mocks.fetchInstanceAccess
-				.mockResolvedValueOnce(
-					access(1, [{ name: SLACK, access: 'delegate', matchedRuleId: 'rule-1' }]),
-				)
-				.mockResolvedValue(access(2, [{ name: SLACK, access: 'allow', matchedRuleId: null }])),
+			mocks.fetchInstanceAccess.mockResolvedValue(
+				access(1, [{ name: SLACK, access: 'delegate', matchedRuleId: 'rule-1' }]),
+			),
 		);
 		await findByText('Slack');
 		expect(accessCell(getByTestId)).toHaveTextContent('Projects decide');
@@ -347,10 +347,12 @@ describe('NodeTypesTab', () => {
 		await userEvent.click(await findPopupItem(MENU_ITEM, 'Allowed'));
 
 		await waitFor(() =>
-			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
-				changes: [{ type: SLACK, access: 'allow' }],
-				version: 1,
-			}),
+			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				{ changes: [{ type: SLACK, access: 'allow' }], version: 1 },
+				{ includeUninstalledCommunityTypes: true },
+			),
 		);
 		await waitFor(() => expect(accessCell(getByTestId)).toHaveTextContent('Allowed'));
 	});
