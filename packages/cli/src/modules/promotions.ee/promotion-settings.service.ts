@@ -18,21 +18,30 @@ import {
 
 import type { UserLike } from '@/types/user-like.types';
 
-const REQUIRE_APPROVAL_KEY = 'promotions.requireApproval';
+import { isProjectEnvironmentsAvailable } from './project-environments-flag';
 
-const PROMOTION_SETTINGS = [...PROMOTION_PROJECT_ACCESS_SETTINGS, 'requireApproval'] as const;
+const REQUIRE_APPROVAL_KEY = 'promotions.requireApproval';
+const PROJECT_ENVIRONMENTS_KEY = 'promotions.projectEnvironments';
+
+const PROMOTION_SETTINGS = [
+	...PROMOTION_PROJECT_ACCESS_SETTINGS,
+	'requireApproval',
+	'projectEnvironments',
+] as const;
 type PromotionSetting = (typeof PROMOTION_SETTINGS)[number];
 
 const SETTING_KEYS = {
 	...PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
 	requireApproval: REQUIRE_APPROVAL_KEY,
-} as const satisfies Record<keyof PromotionSettings, string>;
+	projectEnvironments: PROJECT_ENVIRONMENTS_KEY,
+} as const satisfies Record<PromotionSetting, string>;
 
 const POLICY_SETTING_NAMES = {
 	whoCanPromote: 'promotions_who_can_promote',
 	whoCanApprove: 'promotions_who_can_approve',
 	whoCanApply: 'promotions_who_can_apply',
 	requireApproval: 'promotions_require_approval',
+	projectEnvironments: 'promotions_project_environments',
 } as const satisfies Record<PromotionSetting, string>;
 
 /** A missing or unknown value is the default, so an instance needs no stored row. */
@@ -55,6 +64,7 @@ export class PromotionSettingsService {
 		return {
 			...readPromotionProjectAccess(rows),
 			requireApproval: readRequireApproval(rows.find((r) => r.key === REQUIRE_APPROVAL_KEY)?.value),
+			projectEnvironments: rows.find((r) => r.key === PROJECT_ENVIRONMENTS_KEY)?.value === 'true',
 		};
 	}
 
@@ -79,7 +89,12 @@ export class PromotionSettingsService {
 				const value = settings[setting];
 				// A setting that the request leaves out keeps its value.
 				if (value === undefined) continue;
-				await this.settingsRepository.upsertByKey(SETTING_KEYS[setting], value, false, trxCtx);
+				await this.settingsRepository.upsertByKey(
+					SETTING_KEYS[setting],
+					String(value),
+					false,
+					trxCtx,
+				);
 			}
 		});
 
@@ -94,6 +109,13 @@ export class PromotionSettingsService {
 		}
 
 		return after;
+	}
+
+	/** Has no license check: callers live in the licensed module or behind a licensed route. */
+	async isProjectEnvironmentsEnabled(ctx: OperationContext = {}): Promise<boolean> {
+		if (!isProjectEnvironmentsAvailable()) return false;
+		const row = await this.settingsRepository.findByKeyInContext(PROJECT_ENVIRONMENTS_KEY, ctx);
+		return row?.value === 'true';
 	}
 
 	/**

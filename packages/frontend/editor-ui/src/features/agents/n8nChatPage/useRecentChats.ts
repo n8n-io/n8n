@@ -20,6 +20,7 @@ const asRouteParam = (value: unknown): string | undefined =>
  */
 export function useRecentChats() {
 	const route = useRoute();
+	// Off for variant C, and while the user cannot execute an agent.
 	const isAgentsN8nChatAvailable = useAgentsN8nChatAvailable();
 	const instanceAiStore = useInstanceAiStore();
 	const agentThreadsStore = useAgentN8nChatThreadsStore();

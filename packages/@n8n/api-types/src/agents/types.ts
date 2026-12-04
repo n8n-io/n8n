@@ -166,6 +166,13 @@ export interface ChatIntegrationDescriptor {
 	capabilities?: string[];
 	useIntegrationWhen?: string[];
 	useNodeToolWhen?: string[];
+	/** Agent Builder only: what the user needs and does to connect this channel. */
+	setupSteps?: string[];
+	/**
+	 * Agent Builder only: set when this channel needs a public webhook URL and
+	 * this instance does not have one, so the channel would get no messages.
+	 */
+	webhookUrlWarning?: string;
 	/** Actions a user can hold for approval, in the order they should be listed. */
 	approvableActions?: ChatIntegrationApprovableAction[];
 }

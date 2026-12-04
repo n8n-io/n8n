@@ -5,7 +5,10 @@ import { createPinia, setActivePinia } from 'pinia';
 
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useAgentsN8nChatAvailable } from '../composables/useAgentsN8nChatAvailable';
+import {
+	useAgentsN8nChatAvailable,
+	useAgentsN8nChatEntry,
+} from '../composables/useAgentsN8nChatAvailable';
 import { useAgentsN8nChatFlag, useAgentsN8nChatVariant } from '../composables/useAgentsN8nChatFlag';
 
 describe('useAgentsN8nChatFlag', () => {
@@ -105,6 +108,14 @@ describe('useAgentsN8nChatAvailable', () => {
 		enableFlag();
 		signIn(['agent:execute']);
 		expect(useAgentsN8nChatAvailable().value).toBe(true);
+		expect(useAgentsN8nChatEntry().value).toBe(true);
+	});
+
+	it('keeps agent threads out of Chat in variant C, and keeps the New chat entry', () => {
+		usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-c' } };
+		signIn(['agent:execute']);
+		expect(useAgentsN8nChatAvailable().value).toBe(false);
+		expect(useAgentsN8nChatEntry().value).toBe(true);
 	});
 
 	it('turns on when one project grants execute access', () => {

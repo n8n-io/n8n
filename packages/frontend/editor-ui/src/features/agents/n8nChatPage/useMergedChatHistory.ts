@@ -30,6 +30,7 @@ export type UseMergedChatHistoryOptions = {
  * agent paging is the shared {@link usePagedN8nChatThreads}.
  */
 export function useMergedChatHistory(options?: UseMergedChatHistoryOptions) {
+	// Off for variant C, and while the user cannot execute an agent.
 	const isAgentsN8nChatAvailable = useAgentsN8nChatAvailable();
 	// The committed search term lives in the store; both sources key off it.
 	const instanceAiStore = useInstanceAiStore();

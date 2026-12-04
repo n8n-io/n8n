@@ -467,6 +467,39 @@ describe('a direct-mode case end to end', () => {
 		expect(mocks.sendMessage).not.toHaveBeenCalled();
 	});
 
+	it("keeps the seeded memory and passes the case's configOverrides to every scenario run", async () => {
+		const configOverrides = { instructions: 'Answer in one sentence.' };
+		const withMemory = {
+			...seedAgent(SUPPORT_AGENT, 'Support'),
+			config: {
+				...seedAgent(SUPPORT_AGENT, 'Support').config,
+				memory: { enabled: true, storage: 'n8n' },
+			},
+		};
+		const { laneState } = await runAllRows(
+			{},
+			{
+				testCase: directCase({
+					seed: { mode: 'inline', agents: [withMemory] },
+					agentRun: { configOverrides },
+				}),
+			},
+		);
+
+		const sent = vi.mocked(laneState.tracedExecuteAgent).mock.calls.map(([call]) => call.agentRun);
+		expect(sent).toEqual([
+			{ keepMemory: true, configOverrides },
+			{ keepMemory: true, configOverrides },
+		]);
+	});
+
+	it('does not keep memory for an Agent seeded without it', async () => {
+		const { laneState } = await runAllRows({});
+
+		const sent = vi.mocked(laneState.tracedExecuteAgent).mock.calls.map(([call]) => call.agentRun);
+		expect(sent).toEqual([{}, {}]);
+	});
+
 	it('skips the MCP builder too', async () => {
 		const { outputs, laneState } = await runAllRows({ buildViaMcp: true });
 

@@ -1,5 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { AgentsConfig, GlobalConfig } from '@n8n/config';
+import { LEGACY_AGENT_APPROVAL_MODULE } from '@n8n/constants';
 import type { ModuleInterface, SystemTaskClass } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -25,10 +26,16 @@ export class AgentsModule implements ModuleInterface {
 		const { registerServiceAccountUsage } = await import('./register-service-account-usage.js');
 		registerServiceAccountUsage();
 
-		// The knowledge module starts before this module. Register what it needs from this one:
-		// the sandbox for its files, and the listener it calls after a collection delete.
+		// The knowledge module starts before this module. Register the sandbox for its files,
+		// and listen to the changes it reports, such as a collection delete.
 		const { registerKnowledgeAdapters } = await import('./register-knowledge-adapters.js');
 		registerKnowledgeAdapters();
+
+		// Registers the Gym only when it is selected. The instance AI module registers the LLM mock otherwise.
+		const { registerGymSimulationBackend } = await import(
+			'./simulation/gym/register-gym-simulation-backend.js'
+		);
+		registerGymSimulationBackend();
 
 		// Imported for its `@OnLifecycleEvent` registration, which happens at
 		// class-decoration time — nothing else references this service.
@@ -59,6 +66,7 @@ export class AgentsModule implements ModuleInterface {
 		await import('./agent-sandbox.controller.js');
 		await import('./agents-list.controller.js');
 		await import('./agent-mcp-access.controller.js');
+		await import('./agent-trace-collection.controller.js');
 		const { AgentsService } = await import('./agents.service.js');
 		Container.get(AgentsService);
 
@@ -282,11 +290,17 @@ export class AgentsModule implements ModuleInterface {
 		const proxyEnabled = aiService.isProxyEnabled();
 		return {
 			enabled: await Container.get(AgentsSettingsService).getEnabled(),
-			modules: [...config.modules],
+			modules: [
+				...config.modules,
+				...(config.humanReviewEnabled ? [LEGACY_AGENT_APPROVAL_MODULE] : []),
+			],
 			knowledgeBaseEnabled: Container.get(KnowledgeAvailabilityService).isFileKnowledgeEnabled(),
 			sandboxEnabled: Container.get(SandboxSettingsService).isAgentSandboxEnabled(),
 			sandboxEgressPolicy: config.sandboxEgressPolicy,
 			proxyEnabled,
+			serviceAccountsEnabled: config.serviceAccountsEnabled,
+			// Collected traces go out through the proxy, so the setting is useless without it.
+			traceCollectionAllowed: config.allowReportingTraces && proxyEnabled,
 		};
 	}
 

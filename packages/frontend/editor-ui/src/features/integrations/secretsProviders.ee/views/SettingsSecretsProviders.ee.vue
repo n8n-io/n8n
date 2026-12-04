@@ -17,9 +17,9 @@ import {
 	N8nHeading,
 	N8nIcon,
 	N8nLink,
-	N8nLoading,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, onMounted } from 'vue';
 import { I18nT } from 'vue-i18n';

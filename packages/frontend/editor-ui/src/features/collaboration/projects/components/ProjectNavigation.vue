@@ -30,7 +30,10 @@ import {
 	AGENT_N8N_CHAT_RECENT_THREADS_LIMIT,
 } from '@/features/agents/constants';
 import N8nChatHintPopover from '@/features/agents/components/N8nChatHintPopover.vue';
-import { useAgentsN8nChatAvailable } from '@/features/agents/composables/useAgentsN8nChatAvailable';
+import {
+	useAgentsN8nChatAvailable,
+	useAgentsN8nChatEntry,
+} from '@/features/agents/composables/useAgentsN8nChatAvailable';
 import { useAssistantAgentThreadsStore } from '@/features/ai/instanceAi/assistantAgent/assistantAgentThreads.store';
 import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
@@ -68,6 +71,8 @@ const usersStore = useUsersStore();
 const favoritesStore = useFavoritesStore();
 const instanceAiStore = useInstanceAiStore();
 const agentThreadsStore = useAgentN8nChatThreadsStore();
+// Variant C keeps the "New chat" entry. Agent threads and the hint stay out of Chat.
+const isAgentsN8nChatEntry = useAgentsN8nChatEntry();
 const isAgentsN8nChatAvailable = useAgentsN8nChatAvailable();
 const assistantAgentThreadsStore = useAssistantAgentThreadsStore();
 const instanceAiSettingsStore = useInstanceAiSettingsStore();
@@ -192,8 +197,8 @@ const hasFavorites = computed(() => favoritesStore.favorites.length > 0);
 
 const instanceAi = computed<IMenuItem>(() => ({
 	id: 'instance-ai',
-	icon: isAgentsN8nChatAvailable.value ? 'message-square-plus' : 'n8n-assistant',
-	label: isAgentsN8nChatAvailable.value
+	icon: isAgentsN8nChatEntry.value ? 'message-square-plus' : 'n8n-assistant',
+	label: isAgentsN8nChatEntry.value
 		? locale.baseText('instanceAi.thread.new')
 		: locale.baseText('projects.menu.instanceAi'),
 	route: { to: { name: INSTANCE_AI_VIEW } },
@@ -417,7 +422,7 @@ onBeforeUnmount(() => {
 						scroll-label-on-overflow
 						@click="onChatItemClick(item)"
 					>
-						<template v-if="isAgentsN8nChatAvailable" #icon>
+						<template v-if="isAgentsN8nChatEntry" #icon>
 							<RecentChatIcon :item="item" />
 						</template>
 					</N8nMenuItem>

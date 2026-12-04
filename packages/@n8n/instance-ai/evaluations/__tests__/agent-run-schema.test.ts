@@ -1,9 +1,12 @@
-import { isDirectAgentRun, scenarioJudgeCriteria } from '../harness/agent-run-schema';
+import {
+	agentExpectationUnits,
+	agentRunOptions,
+	isDirectAgentRun,
+} from '../harness/agent-run-schema';
 import { EvalTestCaseSchema } from '../harness/schema';
 
 // The case contract shared with lang-tracer: `agentRun` on the case, `userTurns`
-// / `sessions` on each scenario. Only single-turn direct runs work today; the
-// rest is pinned now so both repos can build on one shape.
+// / `sessions` on each scenario.
 
 const SEED_AGENT_ID = 'seed-agent-0001';
 
@@ -76,12 +79,20 @@ describe('agentRun case contract', () => {
 		expect(parsed.agentRun).toBeUndefined();
 	});
 
-	it('accepts the memory fields for later runs', () => {
+	const memoryConfig = {
+		name: 'Support',
+		model: 'anthropic/claude-sonnet-5-5',
+		instructions: 'Answer support questions.',
+		memory: { enabled: true, storage: 'n8n', observationalMemory: { enabled: true } },
+	};
+	const memorySeed = { mode: 'inline', agents: [{ id: SEED_AGENT_ID, config: memoryConfig }] };
+
+	it('accepts the memory fields', () => {
 		const parsed = EvalTestCaseSchema.parse(
 			directCase({
+				seed: memorySeed,
 				agentRun: {
 					agent: SEED_AGENT_ID,
-					keepMemory: true,
 					configOverrides: { memory: { observationalMemory: { observerThresholdTokens: 2000 } } },
 				},
 			}),
@@ -89,9 +100,16 @@ describe('agentRun case contract', () => {
 
 		expect(parsed.agentRun).toEqual({
 			agent: SEED_AGENT_ID,
-			keepMemory: true,
 			configOverrides: { memory: { observationalMemory: { observerThresholdTokens: 2000 } } },
 		});
+	});
+
+	it('still loads a stored case that sets the removed keepMemory', () => {
+		const parsed = EvalTestCaseSchema.safeParse(
+			directCase({ seed: memorySeed, agentRun: { keepMemory: false } }),
+		);
+
+		expect(parsed.success).toBe(true);
 	});
 
 	it('keeps integrations, providerTools and personalisation on a seeded Agent', () => {
@@ -120,6 +138,66 @@ describe('agentRun case contract', () => {
 
 	it('rejects an unknown agentRun key instead of dropping it', () => {
 		expect(issueMessages(directCase({ agentRun: { keepMemroy: true } }))).not.toEqual([]);
+	});
+
+	it('rejects configOverrides that make the seeded Agent config invalid', () => {
+		const messages = issueMessages(
+			directCase({
+				seed: memorySeed,
+				agentRun: {
+					configOverrides: { memory: { observationalMemory: { observerThresholdTokens: -1 } } },
+				},
+			}),
+		);
+
+		expect(messages).toEqual([expect.stringContaining('observerThresholdTokens')]);
+	});
+
+	it('rejects a configOverrides key the Agent config does not have', () => {
+		const messages = issueMessages(
+			directCase({
+				seed: memorySeed,
+				agentRun: {
+					configOverrides: { memory: { observationalMemory: { observerThresholdToken: 2000 } } },
+				},
+			}),
+		);
+
+		expect(messages).toEqual([
+			expect.stringMatching(
+				/Not Agent config fields: memory\.observationalMemory\.observerThresholdToken/,
+			),
+		]);
+	});
+
+	it('rejects configOverrides that set a credential: memory credentials come from the seed', () => {
+		const messages = issueMessages(
+			directCase({
+				seed: memorySeed,
+				agentRun: {
+					keepMemory: true,
+					configOverrides: { memory: { episodicMemory: { enabled: true, credential: 'cred-9' } } },
+				},
+			}),
+		);
+
+		expect(messages).toEqual([expect.stringContaining('memory.episodicMemory.credential')]);
+	});
+
+	it('rejects configOverrides that set a worker model: models go through the resolver at restore', () => {
+		const messages = issueMessages(
+			directCase({
+				seed: memorySeed,
+				agentRun: {
+					keepMemory: true,
+					configOverrides: {
+						memory: { observationalMemory: { observerModel: { model: 'openai/gpt-5' } } },
+					},
+				},
+			}),
+		);
+
+		expect(messages).toEqual([expect.stringContaining('memory.observationalMemory.observerModel')]);
 	});
 
 	it('rejects configOverrides that is not an object', () => {
@@ -389,31 +467,167 @@ describe('scenario expectations', () => {
 	});
 });
 
-describe('scenarioJudgeCriteria', () => {
-	const scenario = { successCriteria: 'Handles the refund well.' };
-
-	it('lists the expectations after the success criteria', () => {
-		expect(
-			scenarioJudgeCriteria({ ...scenario, expectations: ['Quotes the window', 'Offers a link'] }),
-		).toBe(
-			'Handles the refund well.\n\nAll of these must hold:\n- Quotes the window\n- Offers a link',
-		);
+describe('duplicate expectations', () => {
+	const scenario = (extra: Record<string, unknown>) => ({
+		name: 'refund',
+		description: 'asks for a refund',
+		dataSetup: 'The user asks for a refund on order 42.',
+		...extra,
 	});
 
-	it('includes the expectations of every session', () => {
-		expect(
-			scenarioJudgeCriteria({
-				successCriteria: '',
-				expectations: ['Greets the user'],
-				sessions: [
-					{ goal: 'g', maxTurns: 6 },
-					{ goal: 'g', maxTurns: 6, expectations: ['Recalls the order'] },
+	it('are refused within a scenario, since both would be one unit', () => {
+		const messages = issueMessages(
+			directCase({
+				executionScenarios: [
+					scenario({ expectations: ['Quotes the window', 'Quotes the window'] }),
 				],
 			}),
-		).toBe('All of these must hold:\n- Greets the user\n- Recalls the order');
+		);
+
+		expect(messages).toEqual([expect.stringContaining('"Quotes the window" is listed twice')]);
 	});
 
-	it('leaves a scenario without expectations unchanged', () => {
-		expect(scenarioJudgeCriteria(scenario)).toBe('Handles the refund well.');
+	it('are refused within a session', () => {
+		const messages = issueMessages(
+			directCase({
+				executionScenarios: [
+					scenario({
+						sessions: [{ goal: 'g', expectations: ['Recalls the order', 'Recalls the order'] }],
+					}),
+				],
+			}),
+		);
+
+		expect(messages).toEqual([expect.stringContaining('"Recalls the order" is listed twice')]);
+	});
+
+	it('are allowed across a scenario and its sessions, which key them apart', () => {
+		const messages = issueMessages(
+			directCase({
+				executionScenarios: [
+					scenario({
+						expectations: ['Is polite'],
+						sessions: [
+							{ goal: 'g', expectations: ['Is polite'] },
+							{ goal: 'g', expectations: ['Is polite'] },
+						],
+					}),
+				],
+			}),
+		);
+
+		expect(messages).toEqual([]);
+	});
+});
+
+describe('agentExpectationUnits', () => {
+	it('keys each expectation by its scenario, and a session expectation by its session too', () => {
+		const units = agentExpectationUnits({
+			name: 'refund',
+			expectations: ['Greets the user'],
+			sessions: [
+				{ goal: 'g', maxTurns: 6 },
+				{ goal: 'g', maxTurns: 6, expectations: ['Recalls the order'] },
+			],
+		});
+
+		expect(units).toEqual([
+			{ key: 'refund › Greets the user', text: 'Greets the user' },
+			{ key: 'refund › session 2 › Recalls the order', text: 'In session 2: Recalls the order' },
+		]);
+	});
+
+	it('has no units for a scenario without expectations', () => {
+		expect(agentExpectationUnits({ name: 'refund', successCriteria: 'ok' })).toEqual([]);
+	});
+});
+
+describe('expectation keys stay unambiguous', () => {
+	const scenario = (name: string, expectations: string[], sessions?: unknown[]) => ({
+		name,
+		description: 'd',
+		dataSetup: 'x',
+		expectations,
+		...(sessions ? { sessions } : {}),
+	});
+
+	it('rejects the key separator " › " in a scenario name', () => {
+		expect(
+			issueMessages(directCase({ executionScenarios: [scenario('refund › late', ['Quotes it'])] })),
+		).toEqual([expect.stringContaining('" › "')]);
+	});
+
+	it('rejects the key separator in a scenario expectation and in a session expectation', () => {
+		const messages = issueMessages(
+			directCase({
+				executionScenarios: [
+					scenario(
+						'refund',
+						['Quotes › the window'],
+						[{ goal: 'g', expectations: ['Recalls › the order'] }],
+					),
+				],
+			}),
+		);
+
+		expect(messages).toHaveLength(2);
+		expect(messages.every((message) => message.includes('" › "'))).toBe(true);
+	});
+
+	it('accepts the character without the spaces around it', () => {
+		expect(
+			issueMessages(directCase({ executionScenarios: [scenario('refund›late', ['Quotes it'])] })),
+		).toEqual([]);
+	});
+
+	it('rejects two scenarios with the same name', () => {
+		const messages = issueMessages(
+			directCase({
+				executionScenarios: [scenario('refund', ['Quotes it']), scenario('refund', ['Says no'])],
+			}),
+		);
+
+		expect(messages).toEqual([expect.stringContaining('"refund"')]);
+	});
+});
+
+describe('agentRunOptions', () => {
+	const MEMORY_ON = { enabled: true, storage: 'n8n', episodicMemory: { enabled: true } };
+	const seeded = (memory: unknown, agentRun: Record<string, unknown> = {}) => ({
+		agentRun,
+		seed: { mode: 'inline', agents: [{ id: SEED_AGENT_ID, config: { name: 'Bot', memory } }] },
+	});
+
+	it('keeps the seeded memory when the Agent has it on', () => {
+		expect(agentRunOptions(seeded(MEMORY_ON))).toEqual({ keepMemory: true });
+	});
+
+	it('does not keep memory when the overrides turn it off, so the run is not a memory run', () => {
+		const configOverrides = { memory: { enabled: false } };
+
+		expect(agentRunOptions(seeded(MEMORY_ON, { configOverrides }))).toEqual({ configOverrides });
+	});
+
+	it('does not keep memory for an Agent seeded without it, whatever the removed keepMemory says', () => {
+		expect(agentRunOptions(seeded(undefined, { keepMemory: true }))).toEqual({});
+	});
+
+	it('reads the Agent under test, not the first seeded one', () => {
+		const testCase = {
+			agentRun: { agent: 'second' },
+			seed: {
+				mode: 'inline',
+				agents: [
+					{ id: 'first', config: { memory: MEMORY_ON } },
+					{ id: 'second', config: {} },
+				],
+			},
+		};
+
+		expect(agentRunOptions(testCase)).toEqual({});
+	});
+
+	it('sends nothing for an assistant build', () => {
+		expect(agentRunOptions({})).toBeUndefined();
 	});
 });
