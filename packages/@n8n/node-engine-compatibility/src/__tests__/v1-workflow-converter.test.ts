@@ -381,6 +381,22 @@ describe('V1WorkflowConverter', () => {
 			expect(noOp?.config).toMatchObject({ continueOnFail: false });
 		});
 
+		it('keeps Always Output Data in the config only when it is on', () => {
+			const convert = (alwaysOutputData?: boolean) =>
+				converter
+					.convert(
+						workflow({
+							nodes: [manualTrigger, node('noop-uuid', 'No Operation', { alwaysOutputData })],
+							connections: { 'When clicking Execute': { main: [[main('No Operation')]] } },
+						}),
+					)
+					.nodes.find((n) => n.id === 'noop-uuid')?.config;
+
+			expect(convert(true)).toMatchObject({ alwaysOutputData: true });
+			expect(convert(false)).not.toHaveProperty('alwaysOutputData');
+			expect(convert(undefined)).not.toHaveProperty('alwaysOutputData');
+		});
+
 		it('keeps Execute Once in the config only when it is on', () => {
 			const convert = (executeOnce?: boolean) =>
 				converter
@@ -486,14 +502,25 @@ describe('V1WorkflowConverter', () => {
 
 		it.each<{ setting: string; extra: Partial<INode>; error: string }>([
 			{ setting: 'Retry On Fail', extra: { retryOnFail: true }, error: 'Retry On Fail' },
-			{
-				setting: 'Always Output Data',
-				extra: { alwaysOutputData: true },
-				error: 'Always Output Data',
-			},
 		])('rejects a node with $setting on', ({ extra, error }) => {
 			expect(convertNoOp(extra)).toThrow(UnsupportedWorkflowError);
 			expect(convertNoOp(extra)).toThrow(error);
+		});
+
+		it('rejects a Split In Batches node with Always Output Data on, which the engine runs itself', () => {
+			const loop = node('loop-uuid', 'Loop', {
+				type: 'n8n-nodes-base.splitInBatches',
+				typeVersion: 3,
+				alwaysOutputData: true,
+			});
+			expect(() =>
+				converter.convert(
+					workflow({
+						nodes: [manualTrigger, loop],
+						connections: { 'When clicking Execute': { main: [[main('Loop')]] } },
+					}),
+				),
+			).toThrow('Split In Batches node with Always Output Data');
 		});
 
 		it('rejects a Split In Batches node with Execute Once on, which the engine runs itself', () => {
@@ -513,9 +540,7 @@ describe('V1WorkflowConverter', () => {
 		});
 
 		it('accepts a node with the execution settings explicitly off', () => {
-			expect(
-				convertNoOp({ retryOnFail: false, alwaysOutputData: false, executeOnce: false }),
-			).not.toThrow();
+			expect(convertNoOp({ retryOnFail: false, executeOnce: false })).not.toThrow();
 		});
 
 		it('ignores the execution settings of the fired trigger', () => {
@@ -523,7 +548,7 @@ describe('V1WorkflowConverter', () => {
 				converter.convert(
 					workflow({
 						nodes: [
-							{ ...manualTrigger, retryOnFail: true, alwaysOutputData: true, executeOnce: true },
+							{ ...manualTrigger, retryOnFail: true, executeOnce: true },
 							node('noop-uuid', 'No Operation'),
 						],
 						connections: toNoOp,

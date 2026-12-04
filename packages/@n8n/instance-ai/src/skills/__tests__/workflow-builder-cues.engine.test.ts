@@ -26,14 +26,10 @@ describe('getWorkflowBuilderCues', () => {
 		(newWorkflowEngine) => {
 			const cues = getWorkflowBuilderCues({ engineV2Available: true, newWorkflowEngine });
 
-			// Engine v2 supports Execute Once, so this cue keeps its v1 text.
-			expect(cueText(cues, 'execute-once')).toBe(cueText(WORKFLOW_BUILDER_CUES, 'execute-once'));
-			expect(cueText(cues, 'zero-items-end-branch')).toContain(
-				`On engine v2: ${ENGINE_V2_NODE_SETTING_RULES.ALWAYS_OUTPUT_DATA.text}`,
-			);
-			expect(cueText(cues, 'always-output-data-empty-json')).toContain(
-				`On engine v2: ${ENGINE_V2_NODE_SETTING_RULES.ALWAYS_OUTPUT_DATA.text}`,
-			);
+			// Engine v2 supports Always Output Data and Execute Once, so these cues keep their v1 text.
+			for (const id of ['zero-items-end-branch', 'always-output-data-empty-json', 'execute-once']) {
+				expect(cueText(cues, id)).toBe(cueText(WORKFLOW_BUILDER_CUES, id));
+			}
 			expect(cueText(cues, 'on-error-one-handler')).toContain(
 				ENGINE_V2_NODE_SETTING_RULES.CONTINUE_ERROR_OUTPUT.text,
 			);
@@ -46,19 +42,10 @@ describe('getWorkflowBuilderCues', () => {
 	it('builds each engine-aware text from the v1 cue text', () => {
 		const cues = getWorkflowBuilderCues({ engineV2Available: true, newWorkflowEngine: 'v2' });
 		const v1 = (id: string) => cueText(WORKFLOW_BUILDER_CUES, id) ?? '';
-		const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 		// An edit to a v1 cue reaches its engine-aware text, so the two cannot drift.
 		expect(cueText(cues, 'on-error-one-handler')).toMatch(
 			new RegExp(`^${escapeRegExp(v1('on-error-one-handler'))} On engine v2: `),
-		);
-		expect(cueText(cues, 'zero-items-end-branch')).toMatch(
-			new RegExp(`^${escapeRegExp(v1('zero-items-end-branch'))} On engine v2: `),
-		);
-		expect(cueText(cues, 'always-output-data-empty-json')).toMatch(
-			new RegExp(
-				`^On engine v1: ${escapeRegExp(lowerFirst(v1('always-output-data-empty-json')))} On engine v2: `,
-			),
 		);
 	});
 

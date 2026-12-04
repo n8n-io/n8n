@@ -29,7 +29,7 @@ const V1_FALLBACK = "set `engineType: 'v1'` in the workflow settings";
 /** Node settings that engine v2 does not support yet, but that have a v2 way. */
 export type EngineV2NodeSettingCode = Extract<
 	EngineV2ReasonCode,
-	'RETRY_ON_FAIL' | 'CONTINUE_ERROR_OUTPUT' | 'ALWAYS_OUTPUT_DATA'
+	'RETRY_ON_FAIL' | 'CONTINUE_ERROR_OUTPUT'
 >;
 
 export interface EngineV2NodeSettingRule {
@@ -61,13 +61,6 @@ export const ENGINE_V2_NODE_SETTING_RULES: Record<
 			"engine v2 does not support the error output (`onError: 'continueErrorOutput'`) yet. " +
 			"Set `onError: 'continueRegularOutput'` and connect an IF node that checks for the `error` field in the output. " +
 			`If the workflow must have a separate error output, ${V1_FALLBACK}.`,
-	},
-	ALWAYS_OUTPUT_DATA: {
-		setting: '`alwaysOutputData: true`',
-		text:
-			'engine v2 does not support Always Output Data yet. Remove `alwaysOutputData`. ' +
-			'Make sure that the workflow can stop at this node when the node returns no items. ' +
-			`If the next nodes must run when this node returns no items, ${V1_FALLBACK}.`,
 	},
 };
 

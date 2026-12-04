@@ -261,7 +261,7 @@ describe('EngineV2CompatibilityDialog', () => {
 	// One pair of keys for these codes. Each finding names its setting as the node settings do.
 	it.each<[Code, string]>([
 		['RETRY_ON_FAIL', 'Retry On Fail'],
-		['ALWAYS_OUTPUT_DATA', 'Always Output Data'],
+		['SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA', 'Always Output Data'],
 		['SPLIT_IN_BATCHES_EXECUTE_ONCE', 'Execute Once'],
 	])('names the node setting of %s in what is not supported and in the fix', async (code, name) => {
 		const { getAllByTestId } = await renderDialog([reason(code, 'temporary')]);
@@ -315,7 +315,7 @@ describe('EngineV2CompatibilityDialog', () => {
 	it('shows a node with two findings once, with both findings', async () => {
 		const { getAllByTestId } = await renderDialog([
 			reason('RETRY_ON_FAIL', 'temporary', { nodeId: 'node-1', nodeName: 'HTTP Request' }),
-			reason('ALWAYS_OUTPUT_DATA', 'temporary', { nodeId: 'node-1', nodeName: 'HTTP Request' }),
+			reason('CONTINUE_ERROR_OUTPUT', 'temporary', { nodeId: 'node-1', nodeName: 'HTTP Request' }),
 		]);
 
 		expect(getAllByTestId('engine-v2-compatibility-group')).toHaveLength(1);

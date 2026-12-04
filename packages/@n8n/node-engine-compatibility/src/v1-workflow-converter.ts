@@ -23,11 +23,8 @@ import { isRecord } from './guards';
 import type { TriggerStepConfig, V1NodeStepConfig } from './types';
 
 /** Node settings the step executor ignores, with the label the editor shows for each. */
-const UNSUPPORTED_EXECUTION_SETTINGS: Array<
-	[keyof Pick<INode, 'retryOnFail' | 'alwaysOutputData'>, string]
-> = [
+const UNSUPPORTED_EXECUTION_SETTINGS: Array<[keyof Pick<INode, 'retryOnFail'>, string]> = [
 	['retryOnFail', 'Retry On Fail'],
-	['alwaysOutputData', 'Always Output Data'],
 ];
 
 /**
@@ -166,7 +163,12 @@ export class V1WorkflowConverter {
 		if (node.type === MERGE_TYPE) this.assertSupportedMergeMode(node);
 
 		if (node.type === SPLIT_IN_BATCHES_TYPE) {
-			// The engine runs a batch node itself, and does not apply this setting.
+			// The engine runs a batch node itself, and does not apply these settings.
+			if (node.alwaysOutputData === true) {
+				throw new UnsupportedWorkflowError(
+					`Node "${node.name}" is a Split In Batches node with Always Output Data, which is not supported yet.`,
+				);
+			}
 			if (node.executeOnce === true) {
 				throw new UnsupportedWorkflowError(
 					`Node "${node.name}" is a Split In Batches node with Execute Once, which is not supported yet.`,
@@ -182,6 +184,7 @@ export class V1WorkflowConverter {
 			continueOnFail: node.continueOnFail === true || node.onError === 'continueRegularOutput',
 		};
 		// Set only when present, so a node without them serializes without the keys.
+		if (node.alwaysOutputData === true) config.alwaysOutputData = true;
 		if (node.executeOnce === true) config.executeOnce = true;
 		if (node.credentials !== undefined) config.credentials = node.credentials;
 
