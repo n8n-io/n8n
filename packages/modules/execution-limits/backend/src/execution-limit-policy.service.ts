@@ -11,7 +11,6 @@ import { ExecutionLimitWriter, unaudited } from './execution-limit.writer';
 import type {
 	Page,
 	PageRequest,
-	SharedPolicy,
 	SharedPolicyInput,
 	SharedPolicyWithProjectCount,
 } from './execution-limits.types';
@@ -29,10 +28,7 @@ export class ExecutionLimitPolicyService {
 	}
 
 	async getPolicy(policyId: string): Promise<SharedPolicyWithProjectCount> {
-		const policy = await this.policyRepository.findSharedPolicyWithProjectCount(policyId, {});
-		if (!policy) throw new NotFoundError(`The execution limit policy ${policyId} does not exist`);
-
-		return policy;
+		return await this.getPolicyOrFail(policyId, {});
 	}
 
 	/** The maximum cannot be above the instance limit. The name must be free. */
@@ -59,9 +55,7 @@ export class ExecutionLimitPolicyService {
 		loginId?: string,
 	): Promise<SharedPolicyWithProjectCount> {
 		return await this.writer.commit(updatedBy, loginId, async (ctx, settings) => {
-			const current = await this.policyRepository.findSharedPolicyWithProjectCount(policyId, ctx);
-			if (!current)
-				throw new NotFoundError(`The execution limit policy ${policyId} does not exist`);
+			const current = await this.getPolicyOrFail(policyId, ctx);
 			const next = toValidPolicyInput({
 				name: changes.name ?? current.name,
 				periodUnit: changes.periodUnit ?? current.periodUnit,
@@ -121,8 +115,11 @@ export class ExecutionLimitPolicyService {
 	}
 
 	// Use the returned id: Postgres accepts a uuid in any case and returns it in lower case.
-	private async getPolicyOrFail(policyId: string, ctx: OperationContext): Promise<SharedPolicy> {
-		const policy = await this.policyRepository.findSharedPolicy(policyId, ctx);
+	private async getPolicyOrFail(
+		policyId: string,
+		ctx: OperationContext,
+	): Promise<SharedPolicyWithProjectCount> {
+		const policy = await this.policyRepository.findSharedPolicyWithProjectCount(policyId, ctx);
 		if (!policy) throw new NotFoundError(`The execution limit policy ${policyId} does not exist`);
 
 		return policy;

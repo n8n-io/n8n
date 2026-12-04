@@ -94,14 +94,14 @@ export class ExecutionLimitPolicyRepository {
 		{ offset, limit }: PageRequest,
 		ctx: OperationContext,
 	): Promise<Page<SharedPolicyWithProjectCount>> {
-		const rows = await this.queryWithProjectCount(ctx)
-			.orderBy('policy.name', 'ASC')
-			.offset(offset)
-			.limit(limit)
-			.getRawMany<PolicyWithProjectCountRow>();
-		const count = await this.table
-			.managerFor(ctx)
-			.countBy(ExecutionLimitPolicy, { name: Not(IsNull()) });
+		const [rows, count] = await Promise.all([
+			this.queryWithProjectCount(ctx)
+				.orderBy('policy.name', 'ASC')
+				.offset(offset)
+				.limit(limit)
+				.getRawMany<PolicyWithProjectCountRow>(),
+			this.table.managerFor(ctx).countBy(ExecutionLimitPolicy, { name: Not(IsNull()) }),
+		]);
 
 		return { items: rows.map(toPolicyWithProjectCount), count };
 	}
