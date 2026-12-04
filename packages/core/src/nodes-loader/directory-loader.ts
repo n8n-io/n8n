@@ -55,7 +55,8 @@ type Codex = {
 
 /**
  * The codex of a node is the `.json` file named after the node file, so
- * `Slack.node.js` and `Slack.node.cjs` both have `Slack.node.json`
+ * `Slack.node.js`, `Slack.node.cjs` and `Slack.node.mjs` all have
+ * `Slack.node.json`
  */
 export function codexPathOf(nodeFilePath: string): string {
 	const baseName = path.basename(nodeFilePath, path.extname(nodeFilePath));
