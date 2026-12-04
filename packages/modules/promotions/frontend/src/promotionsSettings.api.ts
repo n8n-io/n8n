@@ -8,6 +8,7 @@ import type {
 	ListPromotionRepositoriesQueryDto,
 	ListPromotionBranchesQueryDto,
 	PromotionCheckoutPublicDto,
+	PromotionEnvironmentProjectPublicDto,
 	PromotionEnvironmentPublicDto,
 	PromotionEnvironmentSummary,
 	PromotionMissingProjectListPublicDto,
@@ -160,6 +161,18 @@ export const deletePromotionEnvironment = async (
 ): Promise<void> => {
 	await makePublicApiRequest(context, 'DELETE', `${promotionsApiRoot}/environments/${id}`);
 };
+
+/** For a Promote environment, the server first removes the project from the instance Promote environment. */
+export const linkProjectToPromotionEnvironment = async (
+	context: PublicApiContext,
+	environmentId: string,
+	projectId: string,
+): Promise<PromotionEnvironmentProjectPublicDto> =>
+	await makePublicApiRequest(
+		context,
+		'POST',
+		`${promotionsApiRoot}/environments/${encodeURIComponent(environmentId)}/projects/${encodeURIComponent(projectId)}`,
+	);
 
 /** Connects the environment on the instance. For Git, this clones its branch. Safe to repeat. */
 export const connectPromotionCheckout = async (
