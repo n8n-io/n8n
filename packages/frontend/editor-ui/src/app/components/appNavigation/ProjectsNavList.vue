@@ -94,6 +94,7 @@ function onDragStart(event: DragEvent, project: AppNavProject) {
 				:class="$style.project"
 				data-test-id="app-nav-projects-project"
 				:data-project-id="project.id"
+				:data-current="project.isCurrent"
 			>
 				<!-- Only the row drags, so a drag of a page link below it pins nothing. -->
 				<div

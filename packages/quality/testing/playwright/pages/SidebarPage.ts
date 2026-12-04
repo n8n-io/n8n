@@ -34,13 +34,27 @@ export class SidebarPage extends BasePage {
 		await this.page.waitForURL(PROJECT_ROUTE);
 	}
 
+	/**
+	 * The page links of the open project or Overview, in the docked panel. In the Projects
+	 * panel, other expanded projects list the same links, so only the open project counts.
+	 */
+	getPageLink(label: string): Locator {
+		return this.getDockedPanel()
+			.locator(
+				'[data-test-id^="app-nav-section-"] [data-test-id="app-nav-link"], ' +
+					'[data-test-id="app-nav-projects-project"][data-current="true"] [data-test-id="app-nav-link"]',
+			)
+			.filter({ hasText: new RegExp(`^\\s*${label}\\s*$`) });
+	}
+
 	async clickWorkflowsLink(): Promise<void> {
-		// Project navigation renders as tabs outside the sidebar.
-		await this.page.getByTestId('project-tabs').getByRole('tab', { name: 'Workflows' }).click();
+		await this.expand();
+		await this.getPageLink('Workflows').click();
 	}
 
 	async clickCredentialsLink(): Promise<void> {
-		await this.page.getByTestId('project-tabs').getByRole('tab', { name: 'Credentials' }).click();
+		await this.expand();
+		await this.getPageLink('Credentials').click();
 	}
 
 	getProjectsList(): Locator {
@@ -53,8 +67,9 @@ export class SidebarPage extends BasePage {
 		await expect(this.getProjectsList()).toBeVisible();
 	}
 
+	/** The menu item inside the create row, which carries its disabled state */
 	getCreateProjectButton(): Locator {
-		return this.getProjectsList().getByTestId('app-nav-projects-create');
+		return this.getProjectsList().getByTestId('app-nav-projects-create').getByRole('menuitem');
 	}
 
 	/** The team projects of the Projects panel. Only they have a pin button; Personal does not. */
@@ -186,8 +201,14 @@ export class SidebarPage extends BasePage {
 		await expect(this.getAccountMenuTrigger()).toBeVisible();
 		if (await this.getDockedPanel().isVisible()) return;
 
-		// A collapsed rail floats a panel on hover. Its toggle docks the panel.
-		await this.container.getByTestId('app-nav-overview').hover();
+		// A collapsed rail floats a panel on hover. Its toggle docks the panel. The item of the
+		// open page keeps the panel of that page.
+		const current = this.container.getByTestId('app-nav-rail').locator('[aria-current="page"]');
+		const item =
+			(await current.count()) > 0
+				? current.first()
+				: this.container.getByTestId('app-nav-overview');
+		await item.hover();
 		await this.container.getByTestId('app-nav-floating').getByTestId('app-nav-toggle').click();
 		await expect(this.getDockedPanel()).toBeVisible();
 	}

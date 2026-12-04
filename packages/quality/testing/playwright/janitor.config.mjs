@@ -99,9 +99,6 @@ export default defineConfig({
 				/^pages\/WorkflowSettingsModal\.ts:WorkflowSettingsModal: this\.page\.getByTestId\('workflow-settings-save-button'\)$/,
 				// The sharing select teleports its options to the body.
 				/^pages\/WorkflowSharingModal\.ts:WorkflowSharingModal: this\.page\.locator\('\.el-select-dropdown__item'\)\.filter\(\{ hasText: text \}\)$/,
-				// Project tabs render in the main content header, outside the sidebar.
-				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.getByTestId\('project-tabs'\)\.getByRole\('tab', \{ name: 'Workflows' \}\)\.click\(\)$/,
-				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.getByTestId\('project-tabs'\)\.getByRole\('tab', \{ name: 'Credentials' \}\)\.click\(\)$/,
 				// The account menu and its help submenu render in portals.
 				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.getByTestId\('main-sidebar-account-menu'\)$/,
 				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.getByTestId\('main-sidebar-log-out'\)$/,

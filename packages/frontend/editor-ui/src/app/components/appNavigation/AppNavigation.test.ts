@@ -403,6 +403,8 @@ describe('AppNavigation', () => {
 			const list = await openProjects(result);
 
 			expect(within(list).getByText('Sales workflows')).toBeInTheDocument();
+			const entries = within(list).getAllByTestId('app-nav-projects-project');
+			expect(entries.map((entry) => entry.dataset.current)).toEqual(['false', 'false', 'true']);
 		});
 
 		it('keeps the Projects panel after a page opens from it', async () => {

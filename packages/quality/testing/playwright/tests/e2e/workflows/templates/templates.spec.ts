@@ -161,12 +161,12 @@ test.describe(
 				await setupRequirements(createTemplateHostRequirements());
 				await n8n.navigate.toWorkflows();
 
-				// The menu item opens the website in a new tab. Record the URL instead of loading it.
+				// The menu item opens the website in a new tab. Record the call instead of loading it.
 				await n8n.page.evaluate(() => {
-					const openedUrls: string[] = [];
-					Object.assign(window, { openedUrls });
-					window.open = (url?: string | URL) => {
-						openedUrls.push(String(url));
+					const openCalls: string[][] = [];
+					Object.assign(window, { openCalls });
+					window.open = (url?: string | URL, target?: string, features?: string) => {
+						openCalls.push([String(url), target ?? '', features ?? '']);
 						return null;
 					};
 				});
@@ -174,10 +174,12 @@ test.describe(
 				await n8n.sideBar.openAccountMenu();
 				await n8n.sideBar.getTemplatesMenuItem().click();
 
-				const href = await n8n.page.evaluate(
-					() => (window as unknown as { openedUrls: string[] }).openedUrls[0],
+				const [href, target, features] = await n8n.page.evaluate(
+					() => (window as unknown as { openCalls: string[][] }).openCalls[0],
 				);
 				expect(href).toContain(URLS.N8N_WORKFLOWS);
+				expect(target).toBe('_blank');
+				expect(features).toContain('noopener');
 				expect(n8n.page.url()).toBe(pageUrl);
 
 				const url = new URL(href);

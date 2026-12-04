@@ -39,16 +39,19 @@ export class WorkflowComposer {
 	}
 
 	/**
-	 * Creates a new workflow by clicking the add workflow button
-	 * Workflow is autosaved after a name update
-	 * @param workflowName - The name of the workflow to create
+	 * Opens a new workflow from a project's page. The navigation has no create menu.
+	 * @param projectName - The project to create the workflow in, such as 'Personal'
 	 */
-	/** The navigation has no create menu: a new workflow starts from the project's page. */
 	async addWorkflowToProject(projectName: string) {
 		await this.n8n.sideBar.openProject(projectName);
 		await this.n8n.workflows.addResource.workflow();
 	}
 
+	/**
+	 * Creates a new workflow by clicking the add workflow button
+	 * Workflow is autosaved after a name update
+	 * @param workflowName - The name of the workflow to create
+	 */
 	async createWorkflowFromSidebar(workflowName = 'My New Workflow') {
 		await this.addWorkflowToProject('Personal');
 		await this.n8n.canvas.saveNewWorkflow(workflowName);
