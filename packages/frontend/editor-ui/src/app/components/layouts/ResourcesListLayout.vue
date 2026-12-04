@@ -8,6 +8,7 @@ import ResourceListSkeleton from '@/app/components/layouts/ResourceListSkeleton.
 import {
 	type ResourceListColumn,
 	ResourceListColumnsKey,
+	ResourceListSortKey,
 } from '@/app/components/layouts/resourceListColumns';
 import { ResourceListToolbarTargetKey } from '@/app/components/layouts/resourceListToolbar';
 import ResourceFiltersDropdown from '@/app/components/forms/ResourceFiltersDropdown.vue';
@@ -391,6 +392,15 @@ const setSorting = async (sort: string, persistUpdate = true) => {
 		sort,
 	});
 };
+
+// The column headings sort the list like the sort menu.
+provide(ResourceListSortKey, {
+	current: computed(() => sortBy.value),
+	options: computed(() => (props.uiConfig.sortEnabled ? props.sortOptions : [])),
+	select: (sort) => {
+		void setSorting(sort);
+	},
+});
 
 const setCurrentPage = async (page: number, persistUpdate = true) => {
 	const pageChanged = currentPage.value !== page;
@@ -869,7 +879,8 @@ defineExpose({
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
-	gap: var(--spacing--4xs);
+	// A page header sets the gap, so the toolbar spaces its controls like the rest of the row.
+	gap: var(--resource-list-toolbar--gap, var(--spacing--2xs));
 }
 
 .search {

@@ -52,6 +52,10 @@ const listColumns = computed<ResourceListColumn[]>(() => [
 		label: i18n.baseText('resourcesList.column.size'),
 		width: RESOURCE_LIST_COLUMN_WIDTH.narrow,
 		priority: 2,
+		sorts: [
+			{ key: 'sizeDesc', direction: 'descending' },
+			{ key: 'sizeAsc', direction: 'ascending' },
+		],
 	},
 	{
 		key: 'columns',

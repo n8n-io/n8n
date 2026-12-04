@@ -2449,7 +2449,7 @@ const onNameSubmit = async (name: string) => {
 					>
 						<template #trigger>
 							<N8nIconButton
-								variant="ghost"
+								variant="outline"
 								icon="ellipsis-12"
 								size="medium"
 								:aria-label="i18n.baseText('projects.header.moreActions')"

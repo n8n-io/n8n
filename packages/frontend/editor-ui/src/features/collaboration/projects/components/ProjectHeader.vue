@@ -684,7 +684,7 @@ const onSelect = (action: string, source: CreateSource) => {
 					:disabled="!sourceControlStore.preferences.branchReadOnly"
 					:content="i18n.baseText('readOnlyEnv.cantAdd.any')"
 				>
-					<div style="display: flex; gap: var(--spacing--xs); align-items: center">
+					<div :class="$style.headerActionGroup">
 						<ReadyToRunButton :has-active-callouts="props.hasActiveCallouts" />
 						<!-- Secondary actions sit before the main button, so it stays at the end of the row. -->
 						<slot name="actions"></slot>
@@ -785,15 +785,20 @@ const onSelect = (action: string, source: CreateSource) => {
 	min-width: 0;
 }
 
-.headerActions {
+// Every control in the header row sits the same distance from the next one: the list search,
+// sort and filter, the secondary actions and the main button.
+.headerActions,
+.headerActionGroup {
+	--project-header--control-gap: var(--spacing--2xs);
 	display: flex;
 	align-items: center;
-	gap: var(--spacing--xs);
+	gap: var(--project-header--control-gap);
 }
 
 .listToolbar {
 	display: flex;
 	align-items: center;
+	--resource-list-toolbar--gap: var(--project-header--control-gap);
 
 	&:empty {
 		display: none;

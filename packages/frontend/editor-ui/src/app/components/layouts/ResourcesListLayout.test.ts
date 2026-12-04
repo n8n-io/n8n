@@ -349,6 +349,65 @@ describe('ResourcesListLayout', () => {
 			expect(getByTestId('resources-list-count')).toHaveTextContent('123');
 		});
 
+		describe('column sorting', () => {
+			const sortableColumns = [
+				{
+					key: 'name',
+					label: 'Name',
+					sorts: [
+						{ key: 'nameAsc', direction: 'ascending' as const },
+						{ key: 'nameDesc', direction: 'descending' as const },
+					],
+				},
+				{
+					key: 'updated',
+					label: 'Last updated',
+					sorts: [{ key: 'lastUpdated', direction: 'descending' as const }],
+				},
+			];
+
+			it('sorts the list when the user clicks a column heading, and toggles the direction', async () => {
+				const { getByTestId, emitted } = renderComponent({
+					props: {
+						resources: TEST_WORKFLOWS,
+						type: 'list-full',
+						listColumns: sortableColumns,
+					},
+				});
+				await waitAllPromises();
+
+				await userEvent.click(getByTestId('resources-list-sort-name'));
+				await waitAllPromises();
+				expect(emitted()['update:pagination-and-sort'].pop()).toEqual([{ sort: 'nameAsc' }]);
+				expect(getByTestId('resources-list-sort-name')).toHaveAttribute(
+					'aria-label',
+					'Name, sorted ascending',
+				);
+
+				await userEvent.click(getByTestId('resources-list-sort-name'));
+				await waitAllPromises();
+				expect(emitted()['update:pagination-and-sort'].pop()).toEqual([{ sort: 'nameDesc' }]);
+
+				await userEvent.click(getByTestId('resources-list-sort-updated'));
+				await waitAllPromises();
+				expect(emitted()['update:pagination-and-sort'].pop()).toEqual([{ sort: 'lastUpdated' }]);
+			});
+
+			it('shows plain headings when the list cannot be sorted', async () => {
+				const { queryByTestId } = renderComponent({
+					props: {
+						resources: TEST_WORKFLOWS,
+						type: 'list-full',
+						listColumns: sortableColumns,
+						uiConfig: { searchEnabled: true, showFiltersDropdown: true, sortEnabled: false },
+					},
+				});
+				await waitAllPromises();
+
+				expect(queryByTestId('resources-list-sort-name')).not.toBeInTheDocument();
+			});
+		});
+
 		it.each([
 			{ name: 'prepended rows only', loadedCount: 2, shown: true },
 			{ name: 'no rows', loadedCount: 0, shown: false },
