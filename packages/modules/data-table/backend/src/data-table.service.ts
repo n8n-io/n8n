@@ -1137,29 +1137,34 @@ export class DataTableService {
 		yield Buffer.from(`\uFEFF${headers.map((header) => this.escapeCsvValue(header)).join(',')}`);
 
 		let lastId = 0;
-		while (lastId < snapshot.maxId) {
-			const page = await this.transactionRunner.run(
-				{},
-				async (ctx) =>
-					await this.dataTableRowsRepository.getRowsAfterId(
-						dataTableId,
-						lastId,
-						CSV_EXPORT_PAGE_ROWS,
-						snapshot,
-						columns,
-						ctx,
-					),
-				{ readOnly: true },
-			);
-			if (page.length === 0) break;
+		try {
+			while (lastId < snapshot.maxId) {
+				const page = await this.transactionRunner.run(
+					{},
+					async (ctx) =>
+						await this.dataTableRowsRepository.getRowsAfterId(
+							dataTableId,
+							lastId,
+							CSV_EXPORT_PAGE_ROWS,
+							snapshot,
+							columns,
+							ctx,
+						),
+					{ readOnly: true },
+				);
+				if (page.length === 0) break;
 
-			const chunk = Buffer.from(
-				page
-					.map((row) => `\n${this.formatCsvRow(row, sortedColumns, includeSystemColumns)}`)
-					.join(''),
-			);
-			lastId = page[page.length - 1].id;
-			yield chunk;
+				const chunk = Buffer.from(
+					page
+						.map((row) => `\n${this.formatCsvRow(row, sortedColumns, includeSystemColumns)}`)
+						.join(''),
+				);
+				lastId = page[page.length - 1].id;
+				yield chunk;
+			}
+		} catch (error) {
+			this.logger.error('Data table CSV export failed', { dataTableId, lastId, error });
+			throw error;
 		}
 	}
 

@@ -116,6 +116,35 @@ describe('dataTable', () => {
 			expect(csv).not.toContain('row-5');
 			expect(lines).toHaveLength(5);
 		});
+
+		it('ends the stream with an error when a column is dropped during the export', async () => {
+			const { id: dataTableId, columns } = await dataTableService.createDataTable(project1.id, {
+				name: 'CSV export dropped column',
+				columns: [
+					{ name: 'keep', type: 'string' },
+					{ name: 'drop', type: 'string' },
+				],
+			});
+			const rows = Array.from({ length: 3 }, (_, index) => ({
+				keep: `keep-${index + 1}`,
+				drop: `drop-${index + 1}`,
+			}));
+			await dataTableService.insertRows(dataTableId, project1.id, rows, 'id');
+
+			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, project1.id);
+			const dropColumn = columns.find((column) => column.name === 'drop');
+			await dataTableService.deleteColumn(dataTableId, project1.id, dropColumn!.id);
+
+			const chunks: Buffer[] = [];
+			const consume = async () => {
+				for await (const chunk of csvStream) chunks.push(Buffer.from(chunk));
+			};
+
+			await expect(consume()).rejects.toThrow();
+			expect(chunks.map((chunk) => chunk.toString('utf8'))).toEqual([
+				'\uFEFFid,keep,drop,createdAt,updatedAt',
+			]);
+		});
 	});
 
 	beforeEach(async () => {

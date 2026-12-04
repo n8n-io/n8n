@@ -1063,14 +1063,20 @@ describe('DataTableService', () => {
 		});
 
 		it('fails the stream when a later page cannot be read', async () => {
+			const failure = new Error('later page failed');
 			mockDataTableRowsRepository.getMaxId.mockResolvedValue(2);
 			mockDataTableRowsRepository.getRowsAfterId
 				.mockResolvedValueOnce([row])
-				.mockRejectedValueOnce(new Error('later page failed'));
+				.mockRejectedValueOnce(failure);
 			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, projectId);
 
-			await expect(consume(csvStream)).rejects.toThrow('later page failed');
+			await expect(consume(csvStream)).rejects.toBe(failure);
 			expect(mockDataTableRowsRepository.getRowsAfterId).toHaveBeenCalledTimes(2);
+			expect(mockLogger.error).toHaveBeenCalledWith('Data table CSV export failed', {
+				dataTableId,
+				lastId: 1,
+				error: failure,
+			});
 		});
 
 		it('does not request another page after the stream is destroyed during a pending page read', async () => {
