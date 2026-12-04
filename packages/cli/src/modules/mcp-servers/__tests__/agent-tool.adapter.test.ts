@@ -341,7 +341,7 @@ describe('AgentToolAdapter', () => {
 				memory: { resourceId: 'mcp-server:server-1:user:user-1' },
 				sessionMode: 'new',
 			});
-			expect(firstConfig.memory.threadId).toMatch(/^agent-1:mcp-server:[0-9a-f-]{36}$/);
+			expect(firstConfig.memory.threadId).toMatch(/^[A-Za-z0-9]{10}$/);
 			expect(firstConfig.memory.threadId).not.toBe(secondConfig.memory.threadId);
 			expect(firstConfig.sandboxPrincipalHash).toBe(secondConfig.sandboxPrincipalHash);
 		});
@@ -426,7 +426,7 @@ describe('AgentToolAdapter', () => {
 			);
 
 			const [[config]] = orchestrator.executeForChatPublished.mock.calls;
-			expect(config.memory.threadId).toMatch(/^agent-1:mcp-server:[0-9a-f-]{36}$/);
+			expect(config.memory.threadId).toMatch(/^[A-Za-z0-9]{10}$/);
 			expect(config.sessionMode).toBe('new');
 			expect(result).toMatchObject({ sessionId: config.memory.threadId });
 		});
@@ -625,7 +625,7 @@ describe('AgentToolAdapter', () => {
 			const list = await adapter.listSessions(PROJECT_ID, CALLER, { agentIds: ['agent-1'] });
 
 			expect(messages.findThreadActivityByResourceId).toHaveBeenCalledWith(OWN_RESOURCE, {
-				threadPrefixes: ['agent-1:'],
+				agentIds: ['agent-1'],
 				offset: 0,
 				limit: 20,
 			});
@@ -660,7 +660,7 @@ describe('AgentToolAdapter', () => {
 			const hits = await adapter.searchSessions(PROJECT_ID, CALLER, 'invoice', {});
 
 			expect(messages.searchByResourceId).toHaveBeenCalledWith(OWN_RESOURCE, 'invoice', {
-				threadPrefixes: undefined,
+				agentIds: undefined,
 				limit: 100,
 			});
 			expect(hits).toEqual([

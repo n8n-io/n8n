@@ -5,6 +5,7 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 
 import type { McpServer } from '../database/entities/mcp-server.entity';
+import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServersConfig } from '../mcp-servers.config';
 import {
 	AgentToolPort,
@@ -23,6 +24,7 @@ import { McpServerRunCap } from './mcp-server-run-cap.service';
 const TASK_TTL_MS = 24 * 60 * 60_000;
 const POLL_INTERVAL_MS = 2_000;
 const CACHE_PREFIX = 'mcp-servers:agent-task';
+const LOG_ROW_WINDOW_MS = 60_000;
 
 export const TASK_NOT_FOUND_MESSAGE = 'Failed to retrieve task: Task not found';
 
@@ -43,6 +45,21 @@ export type TaskView = TaskState & {
 export class TaskNotFoundError extends Error {
 	constructor() {
 		super(TASK_NOT_FOUND_MESSAGE);
+	}
+}
+
+function failureMessageOf(state: TaskState): string {
+	if (state.status === 'cancelled') return 'The session was stopped.';
+	const body = jsonOf(state.result?.content[0]?.text);
+	return isRecord(body) && typeof body.error === 'string' ? body.error : 'The agent task failed.';
+}
+
+function jsonOf(text: string | undefined): unknown {
+	if (!text) return undefined;
+	try {
+		return JSON.parse(text);
+	} catch {
+		return undefined;
 	}
 }
 
@@ -67,6 +84,7 @@ export class McpServerAgentTasks {
 		private readonly agents: AgentToolPort,
 		private readonly runCap: McpServerRunCap,
 		private readonly config: McpServersConfig,
+		private readonly toolCalls: McpServerToolCallRepository,
 		private readonly logger: Logger,
 	) {}
 
@@ -129,6 +147,12 @@ export class McpServerAgentTasks {
 			startedAt: parsed.startedAt,
 			now,
 		});
+		if (state.status === 'completed' || state.status === 'cancelled') {
+			const latest = snapshot?.executions.at(-1);
+			await this.finishLogRow(server.id, taskId, parsed, state, {
+				endedAt: latest ? (latest.stoppedAt ?? latest.updatedAt) : now,
+			});
+		}
 		return {
 			taskId,
 			...state,
@@ -186,6 +210,36 @@ export class McpServerAgentTasks {
 		if (!parsed) throw new TaskNotFoundError();
 		await this.view(server, caller, taskId);
 		await this.agents.stopSession(server.projectId, caller, parsed.sessionId);
+		await this.view(server, caller, taskId);
+	}
+
+	private async finishLogRow(
+		serverId: string,
+		taskId: string,
+		task: { sessionId: string; startedAt: number },
+		state: TaskState,
+		{ endedAt }: { endedAt: number },
+	) {
+		const key = this.key('logged', taskId);
+		try {
+			if (await this.cache.get<boolean>(key)) return;
+			await this.cache.set(key, true, TASK_TTL_MS);
+			const failed = state.status === 'cancelled' || state.result?.isError === true;
+			await this.toolCalls.finishUnfinishedAgentCall(
+				serverId,
+				task.sessionId,
+				{ from: new Date(task.startedAt - LOG_ROW_WINDOW_MS), to: new Date(task.startedAt) },
+				{
+					status: failed ? 'error' : 'success',
+					durationMs: Math.max(0, endedAt - task.startedAt),
+					errorMessage: failed ? failureMessageOf(state) : null,
+				},
+			);
+		} catch (error) {
+			this.logger.warn('Could not finish the log row of an agent task', {
+				error: ensureError(error).message,
+			});
+		}
 	}
 
 	private async answers(sessionId: string) {

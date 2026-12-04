@@ -128,6 +128,7 @@ const REFUSAL_MESSAGES: Record<WorkflowToolRefusal, string> = {
 };
 
 const AGENT_TASK_START_WAIT_MS = 2_000;
+const LOG_LINK_MAX_LENGTH = 36;
 
 const AGENT_INPUT: ToolInputSchema = {
 	type: 'object',
@@ -218,6 +219,10 @@ function invalidFixedInputsMessage(names: string[]): string {
 	return names.length === 1
 		? `The fixed value for input ${list} no longer matches the workflow trigger. Ask a builder of the server to update the tool.`
 		: `The fixed values for inputs ${list} no longer match the workflow trigger. Ask a builder of the server to update the tool.`;
+}
+
+function logLinkOf(sessionId: string): string | undefined {
+	return sessionId.length <= LOG_LINK_MAX_LENGTH ? sessionId : undefined;
 }
 
 function requestedSessionIdOf(sessionId: unknown): string | undefined {
@@ -776,6 +781,7 @@ export class McpServerRuntimeService {
 		});
 		return {
 			status: 'success',
+			executionId: logLinkOf(sessionId),
 			result: { content: [{ type: 'text', text }] },
 		};
 	}
@@ -993,6 +999,7 @@ export class McpServerRuntimeService {
 				};
 				return {
 					status: 'success',
+					executionId: logLinkOf(run.sessionId),
 					result: { content: [{ type: 'text', text: JSON.stringify(answer) }] },
 				};
 			}
@@ -1004,6 +1011,7 @@ export class McpServerRuntimeService {
 				const message = agentRunningMessage(run.sessionId);
 				return {
 					status: 'unfinished',
+					executionId: logLinkOf(run.sessionId),
 					result: errorResult(message),
 					errorMessage: message,
 				};
@@ -1075,6 +1083,7 @@ export class McpServerRuntimeService {
 		);
 		return {
 			status: 'unfinished',
+			executionId: logLinkOf(run.sessionId),
 			result: taskResultOf(view),
 		};
 	}

@@ -742,7 +742,7 @@ describe('Custom MCP server runtime with an agent tool', () => {
 				targetId: AGENT_ID,
 				userId: viewer.id,
 				status: 'success',
-				executionId: null,
+				executionId: 'session-1',
 				errorMessage: null,
 			}),
 		]);

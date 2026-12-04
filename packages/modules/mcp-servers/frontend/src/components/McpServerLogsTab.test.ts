@@ -20,8 +20,10 @@ vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal()),
 	useRouter: () => ({
-		resolve: (location: { params?: { workflowId?: string; executionId?: string } }) => ({
-			href: `/workflow/${location.params?.workflowId}/executions/${location.params?.executionId}`,
+		resolve: (location: { params?: Record<string, string> }) => ({
+			href: location.params?.threadId
+				? `/projects/${location.params.projectId}/agents/${location.params.agentId}/sessions/${location.params.threadId}`
+				: `/workflow/${location.params?.workflowId}/executions/${location.params?.executionId}`,
 		}),
 	}),
 }));
@@ -130,6 +132,25 @@ describe('McpServerLogsTab', () => {
 		expect(secondRow.getByText('Cursor')).toBeInTheDocument();
 		expect(secondRow.getByText('Error')).toBeInTheDocument();
 		expect(secondRow.queryByTestId('mcp-server-log-view-execution')).not.toBeInTheDocument();
+	});
+
+	it('links an agent tool call to its session', async () => {
+		api.listMcpServerToolCalls.mockResolvedValue(
+			makeResponse([
+				makeCall({
+					toolName: 'support_specialist',
+					toolKind: 'agent',
+					targetId: 'agent-1',
+					executionId: 'a1B2c3D4e5',
+				}),
+			]),
+		);
+
+		renderComponent({ props: { server } });
+
+		const link = await screen.findByTestId('mcp-server-log-view-execution');
+		expect(link).toHaveAttribute('href', '/projects/project-1/agents/agent-1/sessions/a1B2c3D4e5');
+		expect(link).toHaveTextContent('View session');
 	});
 
 	it('shows the empty state when no tool calls exist', async () => {

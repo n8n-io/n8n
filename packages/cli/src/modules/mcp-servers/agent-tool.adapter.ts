@@ -26,7 +26,7 @@ import type { User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
-import { randomUUID } from 'node:crypto';
+import { randomString } from 'n8n-workflow';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import type { Agent } from '@/modules/agents/entities/agent.entity';
@@ -38,6 +38,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 const MCP_SERVER_AGENT_INTEGRATION_TYPE = 'mcp_server';
 const SESSION_LIVENESS_GRACE_MS = 90_000;
 const SESSION_LIST_PAGE_SIZE = 20;
+const SESSION_ID_LENGTH = 10;
 const SEARCH_RESULT_LIMIT = 20;
 const SNIPPET_RADIUS = 120;
 
@@ -302,7 +303,7 @@ export class AgentToolAdapter extends AgentToolPort {
 		const continued =
 			sessionId !== undefined &&
 			(await this.ownsSession(services, { sessionId, projectId, agentId, resourceId }));
-		const threadId = continued ? sessionId : `${agentId}:mcp-server:${randomUUID()}`;
+		const threadId = continued ? sessionId : randomString(SESSION_ID_LENGTH);
 		const controller = new AbortController();
 		const stream = services.orchestrator.executeForChatPublished({
 			agentId,
@@ -473,7 +474,7 @@ export class AgentToolAdapter extends AgentToolPort {
 		const services = await transcriptServices();
 		const offset = cursor && /^\d+$/.test(cursor) ? Number(cursor) : 0;
 		const activity = await services.messages.findThreadActivityByResourceId(resourceIdOf(caller), {
-			threadPrefixes: agentIds?.map((agentId) => `${agentId}:`),
+			agentIds,
 			offset,
 			limit: SESSION_LIST_PAGE_SIZE,
 		});
@@ -543,7 +544,7 @@ export class AgentToolAdapter extends AgentToolPort {
 	): Promise<AgentSessionSearchHit[]> {
 		const services = await transcriptServices();
 		const rows = await services.messages.searchByResourceId(resourceIdOf(caller), query, {
-			threadPrefixes: agentIds?.map((agentId) => `${agentId}:`),
+			agentIds,
 			limit: SEARCH_RESULT_LIMIT * 5,
 		});
 		const hits = new Map<string, AgentSessionSearchHit>();
