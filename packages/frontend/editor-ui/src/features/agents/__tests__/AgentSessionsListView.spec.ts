@@ -135,15 +135,15 @@ vi.mock('@n8n/design-system', () => ({
 		template: '<span><span :data-icon="leadingIcon" /><slot /></span>',
 	},
 	N8nButton: { template: '<button><slot /><slot name="icon" /></button>' },
-	N8nCheckbox: {
-		props: ['modelValue', 'label'],
-		emits: ['update:modelValue'],
-		template:
-			'<label><input type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />{{ label }}</label>',
-	},
 	N8nIcon: { template: '<span :data-icon="icon" />', props: ['icon', 'size'] },
 	N8nIconButton: {
 		template: '<button v-bind="$attrs"><slot /></button>',
+	},
+	N8nSwitch: {
+		props: ['modelValue', 'label'],
+		emits: ['update:modelValue'],
+		template:
+			'<label><input type="checkbox" role="switch" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />{{ label }}</label>',
 	},
 	N8nTableBase: { template: '<table><slot /></table>' },
 	N8nText: {
