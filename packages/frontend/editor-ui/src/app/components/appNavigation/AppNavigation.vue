@@ -227,6 +227,7 @@ function onRailItemClick(item: AppNavRailItem) {
 	// An item without a page, such as Projects, shows its panel instead: docked when the
 	// panel is expanded, floating when the user collapsed it. A second click keeps the panel,
 	// like a second click on an item with a page.
+	if (item.id === PROJECTS_ITEM_ID) openFirstProject();
 	if (!isExpanded.value) {
 		peek.open(item.id);
 		return;
@@ -234,6 +235,15 @@ function onRailItemClick(item: AppNavRailItem) {
 	if (isDocked.value && dockedItemId.value === item.id) return;
 	pinnedItemId.value = item.id;
 	peek.close();
+}
+
+// Projects opens the workflows of the first project in its list. A page that already
+// belongs to a project of the list stays open, so the click does not move the user away.
+function openFirstProject() {
+	const first = projects.value[0];
+	if (!first || projects.value.some((project) => project.isCurrent)) return;
+	keepProjectsPanel = true;
+	void router.push(first.to);
 }
 
 const favoritesStore = useFavoritesStore();

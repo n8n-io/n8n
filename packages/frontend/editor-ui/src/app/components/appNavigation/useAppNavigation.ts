@@ -110,6 +110,8 @@ export type AppNavProject = {
 	isPinned: boolean;
 	/** The current page belongs to the project. */
 	isCurrent: boolean;
+	/** The workflows of the project, the page that opens the project */
+	to: RouteLocationRaw;
 	links: AppNavLink[];
 };
 
@@ -664,6 +666,7 @@ export function useAppNavigation() {
 				isPersonal: true,
 				isPinned: true,
 				isCurrent: currentProjectId.value === personal.id,
+				to: projectRoute(personal.id),
 				links: pageLinks('project', personal),
 			});
 		}
@@ -675,6 +678,7 @@ export function useAppNavigation() {
 				isPersonal: false,
 				isPinned: pinned.has(project.id),
 				isCurrent: currentProjectId.value === project.id,
+				to: projectRoute(project.id),
 				links: pageLinks('project', project),
 			});
 		}

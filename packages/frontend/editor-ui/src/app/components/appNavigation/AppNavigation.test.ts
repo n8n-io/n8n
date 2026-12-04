@@ -94,6 +94,7 @@ const navProject = (id: string, label: string, isPinned: boolean): AppNavProject
 	isPersonal: id === 'personal',
 	isPinned,
 	isCurrent: false,
+	to: `/projects/${id}`,
 	links: [
 		{
 			id: `${id}-workflows`,
@@ -160,7 +161,7 @@ function setup({ collapsed, before }: { collapsed: boolean; before?: () => void 
 			...[
 				'/',
 				'/overview',
-				'/projects/p1',
+				'/projects/:projectId',
 				'/workflows',
 				'/projects/:projectId/folders/:folderId/workflows',
 				'/projects/:projectId/agents/:agentId',
@@ -392,6 +393,35 @@ describe('AppNavigation', () => {
 			expect(result.uiStore.toggleSidebarMenuCollapse).not.toHaveBeenCalled();
 			expect(result.queryByTestId('app-nav-docked')).not.toBeInTheDocument();
 			expect(result.getByTestId('app-nav-projects-list')).toBeInTheDocument();
+		});
+
+		it('opens the workflows of the first project in the list', async () => {
+			const result = setupProjects();
+
+			await openProjects(result);
+
+			await waitFor(() => expect(result.router.currentRoute.value.path).toBe('/projects/personal'));
+			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
+		});
+
+		it('opens the first project also when the user collapsed the panel', async () => {
+			const result = setupProjects(undefined, { collapsed: true });
+
+			await openProjects(result);
+
+			await waitFor(() => expect(result.router.currentRoute.value.path).toBe('/projects/personal'));
+			expect(result.queryByTestId('app-nav-docked')).not.toBeInTheDocument();
+		});
+
+		it('keeps the open page when it belongs to a project of the list', async () => {
+			navProjects.value[2] = { ...navProjects.value[2], isCurrent: true };
+			const result = setupProjects();
+			await result.router.push('/workflows');
+
+			await openProjects(result);
+
+			expect(result.router.currentRoute.value.path).toBe('/workflows');
+			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
 		});
 
 		it('selects Projects in the rail, in place of the open page, while its panel shows', async () => {
