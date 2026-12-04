@@ -638,6 +638,7 @@ export {
 	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
 	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
 	agentFeedbackToolInputSchema,
+	INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH,
 } from './schemas/instance-ai.schema';
 
 export type {

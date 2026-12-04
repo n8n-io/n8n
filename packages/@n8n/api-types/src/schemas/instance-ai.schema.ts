@@ -3258,8 +3258,11 @@ export interface InstanceAiEvalExecutionResult {
 	llmUsage?: InstanceAiEvalLlmUsage[];
 }
 
+/** Longest scenario hint (a scenario's data setup) the eval endpoints take. */
+export const INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH = 2000;
+
 export class InstanceAiEvalExecutionRequest extends Z.class({
-	scenarioHints: z.string().max(2000).optional(),
+	scenarioHints: z.string().max(INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH).optional(),
 	/** What the scenario tests. Used only to pick the start trigger when the workflow has several. */
 	scenarioDescription: z.string().optional(),
 	/**
@@ -3467,7 +3470,7 @@ export interface InstanceAiEvalAgentExecutionResult {
 export class InstanceAiEvalAgentExecutionRequest extends Z.class({
 	/** Project the agent lives in (agent routes are project-scoped). */
 	projectId: z.string().min(1),
-	scenarioHints: z.string().max(2000).optional(),
+	scenarioHints: z.string().max(INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH).optional(),
 	/**
 	 * Overall run budget. Server default applies when omitted. Shares the workflow
 	 * variant's ceiling — the old 900_000 cap truncated a `complex` case's budget.
