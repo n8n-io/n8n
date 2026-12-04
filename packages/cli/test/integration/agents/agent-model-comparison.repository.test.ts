@@ -1,0 +1,272 @@
+import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
+import { Container } from '@n8n/di';
+
+import { GoldCaseRepository } from '@/modules/agent-evals/repositories/gold-case.repository';
+import { ModelComparisonRecordingRepository } from '@/modules/agent-evals/repositories/model-comparison-recording.repository';
+import { ModelComparisonRunRepository } from '@/modules/agent-evals/repositories/model-comparison-run.repository';
+import { ModelComparisonRepository } from '@/modules/agent-evals/repositories/model-comparison.repository';
+
+import { createAgent } from '../shared/db/agents';
+import { createOwner } from '../shared/db/users';
+
+beforeAll(async () => {
+	await testModules.loadModules(['agents', 'agent-evals']);
+	await testDb.init();
+});
+
+afterAll(async () => {
+	await testDb.terminate();
+});
+
+async function setup() {
+	const owner = await createOwner();
+	const project = await createTeamProject();
+	const agent = await createAgent({ projectId: project.id });
+	const other = await createAgent({ projectId: project.id });
+	return { owner, project, agent, other };
+}
+
+const baseline = { model: 'openai/gpt-4o-mini', credential: 'cred-1' };
+const candidate = { model: 'openai/gpt-4o', credential: 'cred-1' };
+
+describe('GoldCaseRepository', () => {
+	const repo = () => Container.get(GoldCaseRepository);
+
+	const input = (agentId: string, createdBy: string, threadId: string) => ({
+		agentId,
+		threadId,
+		state: 'gold' as const,
+		userMessages: ['Where is my order?'],
+		createdBy,
+	});
+
+	it('keeps one row for a session, changes its state and keeps its goal', async () => {
+		const { owner, agent } = await setup();
+		const first = await repo().upsert(input(agent.id, owner.id, 'thread-1'));
+		await repo().setGoal(first.id, 'Find the order');
+
+		const second = await repo().upsert({
+			...input(agent.id, owner.id, 'thread-1'),
+			state: 'rejected',
+		});
+
+		expect(second.id).toBe(first.id);
+		expect(second.state).toBe('rejected');
+		expect(second.goal).toBe('Find the order');
+		expect(await repo().listByAgent(agent.id)).toHaveLength(1);
+	});
+
+	it('lists the gold cases of one agent only', async () => {
+		const { owner, agent, other } = await setup();
+		await repo().upsert(input(agent.id, owner.id, 'thread-1'));
+		await repo().upsert(input(other.id, owner.id, 'thread-2'));
+
+		const rows = await repo().listByAgent(agent.id);
+
+		expect(rows.map((row) => row.threadId)).toEqual(['thread-1']);
+	});
+
+	it('finds rows by id for one agent and ignores the ids of another agent', async () => {
+		const { owner, agent, other } = await setup();
+		const mine = await repo().upsert(input(agent.id, owner.id, 'thread-1'));
+		const theirs = await repo().upsert(input(other.id, owner.id, 'thread-2'));
+
+		const rows = await repo().findByIds(agent.id, [mine.id, theirs.id]);
+
+		expect(rows.map((row) => row.id)).toEqual([mine.id]);
+		expect(await repo().findByIds(agent.id, [])).toEqual([]);
+	});
+
+	it('finds a row by session and removes only that session', async () => {
+		const { owner, agent } = await setup();
+		await repo().upsert(input(agent.id, owner.id, 'thread-1'));
+		await repo().upsert(input(agent.id, owner.id, 'thread-2'));
+
+		await repo().remove(agent.id, 'thread-1');
+
+		expect(await repo().findByThread(agent.id, 'thread-1')).toBeNull();
+		expect((await repo().findByThread(agent.id, 'thread-2'))?.threadId).toBe('thread-2');
+	});
+});
+
+describe('ModelComparisonRepository', () => {
+	const repo = () => Container.get(ModelComparisonRepository);
+
+	const create = async (agentId: string, projectId: string, createdBy: string) =>
+		await repo().create({
+			agentId,
+			projectId,
+			createdBy,
+			baseline,
+			models: [candidate],
+			repeats: 3,
+		});
+
+	it('creates a queued comparison that only its agent can find', async () => {
+		const { owner, project, agent, other } = await setup();
+
+		const created = await create(agent.id, project.id, owner.id);
+
+		expect(created.status).toBe('queued');
+		expect((await repo().find(agent.id, created.id))?.models).toEqual([candidate]);
+		expect(await repo().find(other.id, created.id)).toBeNull();
+	});
+
+	it('lists the comparisons of an agent, newest first', async () => {
+		const { owner, project, agent } = await setup();
+		const older = await create(agent.id, project.id, owner.id);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		const newer = await create(agent.id, project.id, owner.id);
+
+		const rows = await repo().listByAgent(agent.id);
+
+		expect(rows.map((row) => row.id)).toEqual([newer.id, older.id]);
+	});
+
+	it('changes the status and the dates', async () => {
+		const { owner, project, agent } = await setup();
+		const created = await create(agent.id, project.id, owner.id);
+		const startedAt = new Date('2026-12-04T10:00:00.000Z');
+
+		await repo().update(created.id, { status: 'running', startedAt });
+
+		const saved = await repo().find(agent.id, created.id);
+		expect(saved?.status).toBe('running');
+		expect(saved?.startedAt?.toISOString()).toBe(startedAt.toISOString());
+	});
+
+	it('fails the queued and running comparisons only, and returns the count', async () => {
+		const { owner, project, agent } = await setup();
+		const queued = await create(agent.id, project.id, owner.id);
+		const running = await create(agent.id, project.id, owner.id);
+		const completed = await create(agent.id, project.id, owner.id);
+		const cancelled = await create(agent.id, project.id, owner.id);
+		await repo().update(running.id, { status: 'running' });
+		await repo().update(completed.id, { status: 'completed' });
+		await repo().update(cancelled.id, { status: 'cancelled' });
+
+		const count = await repo().markRunningAsFailed('The server restarted.');
+
+		expect(count).toBeGreaterThanOrEqual(2);
+		const status = async (id: string) => (await repo().find(agent.id, id))?.status;
+		expect(await status(queued.id)).toBe('failed');
+		expect(await status(running.id)).toBe('failed');
+		expect(await status(completed.id)).toBe('completed');
+		expect(await status(cancelled.id)).toBe('cancelled');
+		expect((await repo().find(agent.id, running.id))?.error).toBe('The server restarted.');
+	});
+
+	it('removes a comparison with its runs and recordings, only for its agent', async () => {
+		const { owner, project, agent, other } = await setup();
+		const created = await create(agent.id, project.id, owner.id);
+		const [run] = await Container.get(ModelComparisonRunRepository).insertMany([
+			{
+				comparisonId: created.id,
+				goldCaseId: null,
+				originalThreadId: 'thread-1',
+				caseTitle: 'Where is my order?',
+				modelKey: 'openai/gpt-4o@cred-1',
+				model: 'openai/gpt-4o',
+				isBaseline: false,
+				repeatIndex: 0,
+			},
+		]);
+		await Container.get(ModelComparisonRecordingRepository).save(
+			`${created.id}:case-1`,
+			created.id,
+			null,
+			[],
+			0,
+		);
+
+		expect(await repo().remove(other.id, created.id)).toBe(false);
+		expect(await repo().remove(agent.id, created.id)).toBe(true);
+
+		expect(await repo().find(agent.id, created.id)).toBeNull();
+		expect(await Container.get(ModelComparisonRunRepository).listByComparison(created.id)).toEqual(
+			[],
+		);
+		expect(
+			await Container.get(ModelComparisonRecordingRepository).load(`${created.id}:case-1`),
+		).toBeUndefined();
+		expect(run.id).toBeDefined();
+	});
+});
+
+describe('ModelComparisonRunRepository', () => {
+	it('inserts queued runs with ids and defaults, patches them and lists them', async () => {
+		const { owner, project, agent } = await setup();
+		const comparison = await Container.get(ModelComparisonRepository).create({
+			agentId: agent.id,
+			projectId: project.id,
+			createdBy: owner.id,
+			baseline,
+			models: [candidate],
+			repeats: 1,
+		});
+		const repo = Container.get(ModelComparisonRunRepository);
+
+		const rows = await repo.insertMany(
+			[0, 1].map((repeatIndex) => ({
+				comparisonId: comparison.id,
+				goldCaseId: null,
+				originalThreadId: 'thread-1',
+				caseTitle: 'Where is my order?',
+				modelKey: 'openai/gpt-4o@cred-1',
+				model: 'openai/gpt-4o',
+				isBaseline: false,
+				repeatIndex,
+			})),
+		);
+
+		expect(rows).toHaveLength(2);
+		expect(new Set(rows.map((row) => row.id)).size).toBe(2);
+		expect(rows.every((row) => row.status === 'queued' && row.turns === 0)).toBe(true);
+
+		await repo.update(rows[0].id, {
+			status: 'completed',
+			verdict: 'achieved',
+			costUsd: null,
+			totalTokens: 120,
+			deviations: 2,
+		});
+
+		const listed = await repo.listByComparison(comparison.id);
+		const patched = listed.find((row) => row.id === rows[0].id);
+		expect(patched).toMatchObject({
+			status: 'completed',
+			verdict: 'achieved',
+			costUsd: null,
+			totalTokens: 120,
+			deviations: 2,
+		});
+		expect(listed).toHaveLength(2);
+	});
+});
+
+describe('ModelComparisonRecordingRepository', () => {
+	it('saves, replaces, loads and removes the entries of a recording', async () => {
+		const { owner, project, agent } = await setup();
+		const comparison = await Container.get(ModelComparisonRepository).create({
+			agentId: agent.id,
+			projectId: project.id,
+			createdBy: owner.id,
+			baseline,
+			models: [candidate],
+			repeats: 1,
+		});
+		const repo = Container.get(ModelComparisonRecordingRepository);
+		const id = `${comparison.id}:case-1`;
+		const entries = [{ key: 'linear_list_teams:{}', overlay: { teams: [] }, shallow: false }];
+
+		expect(await repo.load(id)).toBeUndefined();
+		await repo.save(id, comparison.id, 'case-1', entries, 1);
+		expect(await repo.load(id)).toEqual(entries);
+
+		await repo.save(id, comparison.id, 'case-1', [], 0);
+		expect(await repo.load(id)).toEqual([]);
+
+		await repo.remove(id);
+		expect(await repo.load(id)).toBeUndefined();
+	});
+});
