@@ -7,6 +7,22 @@ import type { AgentTriggerChannelItem } from '../components/AgentTriggersList.ty
 
 enableAutoUnmount(afterEach);
 
+vi.mock('../composables/useAgentsN8nChatVariantC', async () => {
+	const { ref } = await import('vue');
+	return { useAgentsN8nChatVariantC: () => ({ isVariantC: ref(false) }) };
+});
+
+vi.mock('../composables/useAgentPermissions', () => ({
+	useAgentPermissions: () => ({ canExecute: { value: true } }),
+}));
+
+vi.mock('../composables/useTalkToAgent', () => ({
+	useTalkToAgent: () => ({
+		isTalkToAgentEnabled: { value: false },
+		agentChatHref: (agentId: string) => `/assistant/agents/${agentId}`,
+	}),
+}));
+
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: {} }),
 }));
@@ -290,6 +306,33 @@ describe('AgentTriggersList', () => {
 
 			expect(wrapper.emitted('add-channel')).toHaveLength(1);
 			expect(openModalWithDataSpy).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('suggested channels', () => {
+		it('shows suggestions when the channel list is empty', () => {
+			const wrapper = mountList();
+
+			const suggestions = wrapper.get('[data-testid="agent-triggers-suggested-channels"]');
+			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.slack');
+			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.telegram');
+			expect(suggestions.text()).toContain('agents.builder.triggers.suggestions.discord');
+		});
+
+		it('shows suggestions when only n8n Chat is configured', () => {
+			const wrapper = mountList({
+				channels: [makeChannel({ type: 'n8n_chat', label: 'n8n Chat' })],
+			});
+
+			expect(wrapper.find('[data-testid="agent-triggers-suggested-channels"]').exists()).toBe(true);
+		});
+
+		it('hides suggestions when another channel is configured', () => {
+			const wrapper = mountList({ channels: [makeChannel()] });
+
+			expect(wrapper.find('[data-testid="agent-triggers-suggested-channels"]').exists()).toBe(
+				false,
+			);
 		});
 	});
 });

@@ -42,10 +42,6 @@ function unsupportedNodeSetting(setting: BaseTextKey): ReasonKeys {
  * `null`.
  */
 const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
-	ERROR_WORKFLOW: {
-		reason: 'engineV2Compatibility.reason.errorWorkflow',
-		fix: 'engineV2Compatibility.fix.errorWorkflow',
-	},
 	REDACTION_POLICY: {
 		reason: 'engineV2Compatibility.reason.redactionPolicy',
 		fix: 'engineV2Compatibility.fix.redactionPolicy',
