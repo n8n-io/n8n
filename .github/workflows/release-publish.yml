@@ -112,7 +112,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ needs.determine-version-info.outputs.version }}
         run: |
-          npm deprecate "n8n@$VERSION" 'The n8n npm package is deprecated since v3 and only receives security fixes. Use the official Docker image instead: https://docs.n8n.io/deploy/host-n8n '
+          npm deprecate "n8n@$VERSION" 'The n8n npm package is deprecated since v3 and only receives security fixes. Use our one-line Docker install instead: https://docs.n8n.io/deploy/host-n8n '
 
           latest="$(npm view n8n dist-tags.latest --prefer-online)"
           latest_core="${latest%%[-+]*}"
