@@ -49,7 +49,7 @@ describe('validateExecutableGraph with attachments', () => {
 		]);
 
 		expect(() => validateExecutableGraph(graph)).toThrow(
-			'Trigger "Trigger" attaches to another node; a trigger links to other nodes only through edges',
+			'Trigger "Trigger" is an attachment on another node; a trigger links to other nodes only through edges, not attachments"',
 		);
 	});
 
