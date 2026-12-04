@@ -79,6 +79,17 @@ export class PromotionEnvironmentResolver {
 	}
 
 	/**
+	 * The team projects that the instance environment covers for a direction: all of
+	 * them while project environments are off, else those without their own environment.
+	 */
+	async findInstanceEnvironmentProjectIds(direction: PromotionDirection): Promise<string[]> {
+		if (!(await this.promotionSettings.isProjectEnvironmentsEnabled())) {
+			return await this.projectRepository.findTeamProjectIds();
+		}
+		return await this.linkRepository.findTeamProjectIdsWithoutOwnEnvironment(direction);
+	}
+
+	/**
 	 * Reads the joined row into plain values, so the transport never sees a live
 	 * entity, and rejects a stored payload this version cannot read.
 	 */
