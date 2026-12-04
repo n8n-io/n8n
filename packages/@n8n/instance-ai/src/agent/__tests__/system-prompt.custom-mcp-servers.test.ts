@@ -4,7 +4,9 @@ describe('getSystemPrompt — custom MCP servers', () => {
 	it('routes a request to build an MCP server to the custom-mcp-servers tool', () => {
 		const prompt = getSystemPrompt({ customMcpServersEnabled: true });
 
-		expect(prompt).toContain('To build an MCP server from workflows, use a custom MCP server.');
+		expect(prompt).toContain(
+			'To build an MCP server from workflows, agents, or nodes, use a custom MCP server.',
+		);
 		expect(prompt).toContain('run `custom-mcp-servers` through `call_tool`');
 		// The custom server rule comes first, so the two-servers question does not catch the request.
 		expect(prompt.indexOf('use a custom MCP server')).toBeLessThan(

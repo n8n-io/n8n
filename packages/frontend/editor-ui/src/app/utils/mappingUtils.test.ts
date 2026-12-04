@@ -266,6 +266,21 @@ describe('Mapping Utils', () => {
 			);
 		});
 
+		it('should generate an expression that reads a key with a backslash', () => {
+			const result = getMappedExpression({
+				nodeName: 'nodeName',
+				distanceFromActive: 1,
+				path: ['C:\\temp', "it's\\here"],
+			});
+			expect(result).toBe("{{ $json['C:\\\\temp']['it\\'s\\\\here'] }}");
+
+			// The expression must read the same keys back when it runs
+			const read = new Function('$json', `return ${result.slice(3, -3)}`) as (
+				json: unknown,
+			) => unknown;
+			expect(read({ 'C:\\temp': { "it's\\here": 42 } })).toBe(42);
+		});
+
 		it('should generate a mapped expression with various path elements', () => {
 			const input = {
 				nodeName: 'nodeName',
@@ -307,6 +322,16 @@ describe('Mapping Utils', () => {
 				expect(propertyNameFromExpression("{{ $json['with spaces\\' here'] }}")).toBe(
 					"with spaces' here",
 				);
+			});
+
+			test('should keep a backslash in the property name', () => {
+				expect(propertyNameFromExpression("{{ $json['C:\\\\temp'] }}")).toBe('C:\\temp');
+			});
+
+			test('should return a double-quoted key from the JSON view as it is', () => {
+				// The JSON view puts the raw key between double quotes, without escaping it
+				const key = 'a\\\\b';
+				expect(propertyNameFromExpression(`{{ $json["${key}"] }}`)).toBe(key);
 			});
 
 			test('should extract property name from previous node (nested)', () => {
@@ -364,6 +389,7 @@ describe('Mapping Utils', () => {
 		test.each([
 			{ input: 'Normal node name (here)', output: 'Normal node name (here)' },
 			{ input: "'Should es'ape quotes here'", output: "\\'Should es\\'ape quotes here\\'" },
+			{ input: "back\\slash and quote'", output: "back\\\\slash and quote\\'" },
 		])('should escape "$input" to "$output"', ({ input, output }) => {
 			expect(escapeMappingString(input)).toEqual(output);
 		});

@@ -261,6 +261,7 @@ export class InstanceAiOnboardingService {
 						.map((answer) => answer.customText?.trim())
 						.filter(Boolean)
 						.join('\n'),
+					{ redactDates: true },
 				) || null,
 		});
 		// The card showed only what the survey left open; the agent gets every line, in opening order.

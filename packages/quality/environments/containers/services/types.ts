@@ -3,6 +3,7 @@ import type { StartedTestContainer, StartedNetwork } from 'testcontainers';
 import type { EngineMode } from './engine';
 import type { PostgresTlsOptions } from './postgres';
 import type { RedisAclOptions, RedisTlsOptions } from './redis';
+import type { TlsProxyOptions } from './tls-proxy';
 
 /** Hostname that containers use to reach the host machine (Docker Desktop built-in) */
 export const EXTERNAL_HOST = 'host.docker.internal';
@@ -114,6 +115,21 @@ export interface StackConfig {
 	 * On non-queue stacks without `engine: 'container'`, this configures only the Redis cache; enable queue mode to exercise Bull queue connections.
 	 */
 	redisAcl?: boolean | RedisAclOptions;
+	/**
+	 * Opt-in private-CA HTTPS target (Caddy). Off by default.
+	 * Pass `true` to start an HTTPS endpoint signed by an ephemeral private CA (removed on `stack.stop()`),
+	 * or pass an options object to reuse a CA fixture or set `mountCaCert: true` to mount the CA into
+	 * `/opt/custom-certificates` on n8n containers.
+	 * Never sets `NODE_EXTRA_CA_CERTS` or `NODE_TLS_REJECT_UNAUTHORIZED`.
+	 */
+	tlsProxy?: boolean | TlsProxyOptions;
+	/**
+	 * Opt-in PEM-encoded CA certificates to mount into `/opt/custom-certificates` on n8n containers.
+	 * Off by default. Mounted from an ephemeral container-writable host directory so `c_rehash`
+	 * succeeds at startup, and removed automatically on `stack.stop()`.
+	 * Incompatible with `external: true`, `files` targeting `/opt/custom-certificates`, and tmpfs mounts that hide `/opt/custom-certificates`.
+	 */
+	customCaCerts?: readonly string[];
 	/**
 	 * Runs engine v2. `container` starts a data plane container next to the
 	 * main; `in-process` hosts it in the main. Needs Postgres (`postgres: true`

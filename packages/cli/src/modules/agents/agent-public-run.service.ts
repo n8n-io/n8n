@@ -4,7 +4,7 @@ import type {
 	RunAgentPublicDto,
 	StoppedAgentExecutionPublicDto,
 } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { NotFoundError, UnexpectedError, UnprocessableRequestError } from '@n8n/errors';
 
@@ -17,6 +17,7 @@ import type { ProjectAgent } from './entities/agent.entity';
 import { AgentExecutionRepository } from './repositories/agent-execution.repository';
 import { publicApiMemoryResourceId } from './utils/agent-memory-scope';
 import { threadBelongsTo } from './utils/agent-thread-access';
+import { createRunOperationContext } from './utils/run-operation-context';
 
 const NOT_PUBLISHED = 'This agent has no published version. The Public API cannot run it.';
 const NEEDS_APPROVAL = 'This agent uses a tool that needs approval. The Public API cannot run it.';
@@ -31,7 +32,13 @@ export class AgentPublicRunService {
 		private readonly sessionStopService: AgentSessionStopService,
 	) {}
 
-	async run(user: User, agentId: string, body: RunAgentPublicDto, abortSignal?: AbortSignal) {
+	async run(
+		user: User,
+		agentId: string,
+		body: RunAgentPublicDto,
+		abortSignal?: AbortSignal,
+		ctx?: OperationContext,
+	) {
 		const agent = await this.agentsService.findById(agentId);
 		if (!agent) throw new NotFoundError('Not Found');
 
@@ -52,6 +59,7 @@ export class AgentPublicRunService {
 			message: body.message,
 			sessionId: body.sessionId,
 			user,
+			ctx: createRunOperationContext(user, ctx),
 			...(abortSignal ? { abortSignal } : {}),
 		});
 
@@ -171,7 +179,9 @@ function toIsoTimestamp(value: Date | string): string {
 }
 
 /** Whether the configuration a run would use contains anything that can pause for approval. */
-function runRequiresApproval(config: Pick<ProjectAgent, 'schema' | 'integrations'>): boolean {
+export function runRequiresApproval(
+	config: Pick<ProjectAgent, 'schema' | 'integrations'>,
+): boolean {
 	const tools = config.schema?.tools ?? [];
 	if (tools.some((tool) => tool.enabled !== false && tool.requireApproval)) return true;
 

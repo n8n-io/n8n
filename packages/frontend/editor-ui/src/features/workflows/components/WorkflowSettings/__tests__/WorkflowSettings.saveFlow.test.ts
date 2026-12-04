@@ -5,12 +5,13 @@ import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import WorkflowSettingsVue from '@/features/workflows/components/WorkflowSettings/WorkflowSettings.vue';
 import {
-	createWorkflowSettingsStubs,
 	getSavedSettings,
+	isWorkflowSettingsModalOpen,
 	saveSettings,
 	selectOption,
 	setupWorkflowSettingsTest,
 	TEST_WORKFLOW_ID,
+	workflowSettingsStubs,
 	type WorkflowSettingsTestContext,
 } from './utils';
 
@@ -39,9 +40,8 @@ vi.mock('@/app/composables/useExternalHooks', () => ({
 	useExternalHooks: () => ({ run: runExternalHook }),
 }));
 
-const onModalClose = vi.fn();
 const renderComponent = createComponentRenderer(WorkflowSettingsVue, {
-	global: { stubs: createWorkflowSettingsStubs(onModalClose) },
+	global: { stubs: workflowSettingsStubs },
 });
 
 describe('WorkflowSettings save flow', () => {
@@ -75,7 +75,7 @@ describe('WorkflowSettings save flow', () => {
 				type: 'success',
 			});
 			expect(toast.showError).not.toHaveBeenCalled();
-			expect(onModalClose).toHaveBeenCalledTimes(1);
+			expect(isWorkflowSettingsModalOpen(context.uiStore)).toBe(false);
 		});
 
 		it('sends the request for the open workflow with its version and checksum', async () => {
@@ -107,6 +107,19 @@ describe('WorkflowSettings save flow', () => {
 			expect(stored).not.toHaveProperty('errorWorkflow');
 			expect(stored).not.toHaveProperty('saveDataErrorExecution');
 			expect(Object.values(stored)).not.toContain('DEFAULT');
+		});
+
+		it('stores the timeout in seconds in the workflow document without the instance maximum', async () => {
+			context.rootStore.setMaxExecutionTimeout(3600);
+			const rendered = await renderSettings();
+
+			await userEvent.click(rendered.getByTestId('workflow-settings-timeout-workflow'));
+			await fireEvent.update(rendered.getByTestId('workflow-settings-timeout-minutes'), '30');
+			await saveSettings(rendered);
+
+			const stored = context.workflowDocumentStore.getSettingsSnapshot();
+			expect(stored.executionTimeout).toBe(1800);
+			expect(stored).not.toHaveProperty('maxExecutionTimeout');
 		});
 
 		it('reports the save to telemetry and to the external hook with the old settings', async () => {
@@ -148,7 +161,7 @@ describe('WorkflowSettings save flow', () => {
 
 			expect(toast.showError).toHaveBeenCalledWith(saveError, 'Problem saving settings');
 			expect(toast.showMessage).not.toHaveBeenCalled();
-			expect(onModalClose).not.toHaveBeenCalled();
+			expect(isWorkflowSettingsModalOpen(context.uiStore)).toBe(true);
 			expect(track).not.toHaveBeenCalledWith('User updated workflow settings', expect.anything());
 		});
 
@@ -175,13 +188,10 @@ describe('WorkflowSettings save flow', () => {
 				title: 'Workflow settings saved',
 				type: 'success',
 			});
-			expect(onModalClose).toHaveBeenCalledTimes(1);
+			expect(isWorkflowSettingsModalOpen(context.uiStore)).toBe(false);
 		});
 
-		// Current behaviour, not the wanted one: the first save removes the instance maximum
-		// from the form, so the next save does not check the timeout against it.
-		// Change this test with the fix: https://linear.app/n8n/issue/CAP-843
-		it('does not check the maximum timeout on the next try', async () => {
+		it('checks the maximum timeout again on the next try', async () => {
 			context.rootStore.setMaxExecutionTimeout(3600);
 			const rendered = await renderSettings();
 
@@ -190,8 +200,14 @@ describe('WorkflowSettings save flow', () => {
 			await fireEvent.update(rendered.getByTestId('workflow-settings-timeout-hours'), '5');
 			await saveSettings(rendered);
 
-			expect(toast.showError).toHaveBeenCalledTimes(1);
-			expect(getSavedSettings(context.workflowsStore).executionTimeout).toBe(18000);
+			expect(toast.showError).toHaveBeenCalledTimes(2);
+			expect(toast.showError).toHaveBeenLastCalledWith(
+				new Error('Maximum timeout is: 1 hours, 0 minutes, 0 seconds'),
+				'Problem saving settings',
+				{ message: 'The timeout is longer than allowed:' },
+			);
+			expect(context.workflowsStore.updateWorkflow).toHaveBeenCalledTimes(1);
+			expect(isWorkflowSettingsModalOpen(context.uiStore)).toBe(true);
 		});
 	});
 });

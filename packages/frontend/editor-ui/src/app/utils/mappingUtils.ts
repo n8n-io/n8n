@@ -27,7 +27,8 @@ export function generatePath(root: string, path: Array<string | number>): string
 }
 
 export function escapeMappingString(str: string): string {
-	return str.replace(/\'/g, "\\'");
+	// Escape backslashes first, so the ones added for quotes are not escaped again
+	return str.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
 export function getMappedExpression({
@@ -72,8 +73,9 @@ const unquote = (str: string) => {
 		return str.slice(1, -1).replace(/\\"/g, '"');
 	}
 
+	// Only single-quoted keys come from escapeMappingString, so only they have escaped backslashes
 	if (str.startsWith("'") && str.endsWith("'")) {
-		return str.slice(1, -1).replace(/\\'/g, "'");
+		return str.slice(1, -1).replace(/\\(['\\])/g, '$1');
 	}
 
 	return str;

@@ -7,7 +7,7 @@ import type {
 } from '@n8n/api-types';
 import { AGENT_TASK_NAME_MAX_LENGTH, N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nIcon, N8nText, type DropdownMenuItemProps } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, onUnmounted, ref, watch } from 'vue';
 
@@ -17,6 +17,7 @@ import {
 	getAgentChannelPlatform,
 } from '../channels/registry';
 import { useN8nChatChannel } from '../channels/n8nChat/useN8nChatChannel';
+import { n8nChatRemoveLabelKey } from '../composables/useAgentsN8nChatVariantC';
 import type {
 	AgentChannelRestart,
 	AgentChannelRuntime,
@@ -29,7 +30,7 @@ import { useAgentIntegrationStatus } from '../composables/useAgentIntegrationSta
 import { useAgentIntegrationsCatalog } from '../composables/useAgentIntegrationsCatalog';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import AgentChannelApprovalSetting from './AgentChannelApprovalSetting.vue';
-import AgentChannelListItem from './AgentChannelListItem.vue';
+import AgentChannelCard from './AgentChannelCard.vue';
 import AgentTaskForm from './AgentTaskForm.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentModalMultiStep from './modals/AgentModalMultiStep.vue';
@@ -168,21 +169,13 @@ const channelList = computed(() =>
 		(channel) => !props.channelTypes || props.channelTypes.includes(channel.type),
 	),
 );
-const n8nChatAvailableLabel = computed(() => i18n.baseText('agents.channels.n8nChat.available'));
+// Variant C reads "Remove" for Chat; every other channel (and variant) reads "Disconnect".
 const removeChannelLabel = computed(() =>
-	i18n.baseText(
-		isN8nChatSelected.value
-			? 'agents.channels.n8nChat.makeUnavailable'
-			: 'agents.channels.modal.removeChannel',
-	),
+	i18n.baseText(isN8nChatSelected.value ? n8nChatRemoveLabelKey() : 'generic.disconnect'),
 );
 const n8nChatSaveLabel = computed(() =>
-	i18n.baseText(isSetupMode.value ? 'agents.channels.n8nChat.makeAvailable' : 'generic.save'),
+	i18n.baseText(isSetupMode.value ? 'generic.connect' : 'generic.save'),
 );
-const n8nChatMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => [
-	{ id: 'edit', label: i18n.baseText('agents.channels.n8nChat.edit') },
-	{ id: 'remove', label: i18n.baseText('agents.channels.n8nChat.makeUnavailable') },
-]);
 
 const currentIntegration = computed(() => {
 	if (!selectedChannelType.value) return null;
@@ -433,7 +426,7 @@ function connectAction(channelType: string) {
 	);
 }
 
-function listDescription(channelType: string): string | undefined {
+function listCardContent(channelType: string) {
 	return getAgentChannelPlatform(channelType).getListDescription?.({
 		text: (key) => i18n.baseText(key),
 	});
@@ -695,11 +688,6 @@ function previewTask() {
 	emit('preview-task', objective);
 }
 
-/** The list's "Make unavailable" menu item. n8n Chat has no credential to carry. */
-function handleChannelRemove(channelType: string) {
-	void requestDisconnect(channelType, '');
-}
-
 async function loadChannelState() {
 	const integrations = await ensureLoaded(props.projectId).catch(() => catalog.value ?? []);
 	await Promise.all([
@@ -765,28 +753,22 @@ watch(
 		<div data-testid="agent-channel-modal" :class="$style.container">
 			<div v-show="currentView === 'list'" key="list" :class="$style.listView">
 				<ul :class="$style.channelList">
-					<AgentChannelListItem
+					<AgentChannelCard
 						v-for="integration in channelList"
 						:key="integration.type"
 						:integration="integration"
-						:description="listDescription(integration.type)"
+						:description="listCardContent(integration.type)?.description"
+						:requirement="listCardContent(integration.type)?.requirement"
 						:configured="isConfigured(integration.type)"
 						:connected="isConnected(integration.type)"
 						:not-running="hasRuntimeError(integration.type)"
 						:runtime-error="runtimeErrors[integration.type]"
 						:loading="listLoading"
 						:connect-action="connectAction(integration.type)"
-						:configured-label="
-							integration.type === N8N_CHAT_INTEGRATION_TYPE ? n8nChatAvailableLabel : undefined
-						"
-						:menu-items="
-							integration.type === N8N_CHAT_INTEGRATION_TYPE ? n8nChatMenuItems : undefined
-						"
 						@setup="goToSetup"
 						@edit="goToEdit"
-						@remove="handleChannelRemove"
 					/>
-					<AgentChannelListItem
+					<AgentChannelCard
 						v-if="showSchedule"
 						:integration="scheduleIntegration"
 						:description="i18n.baseText('agents.builder.tasks.description')"
@@ -908,7 +890,7 @@ watch(
 				data-testid="agent-channel-remove-channel"
 				@click="removeCurrentChannel()"
 			>
-				<template v-if="!isN8nChatSelected" #icon><N8nIcon icon="trash-2" :size="16" /></template>
+				<template #icon><N8nIcon icon="trash-2" :size="16" /></template>
 				{{ removeChannelLabel }}
 			</N8nButton>
 		</template>
@@ -979,6 +961,8 @@ watch(
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/mixins' as scrollbar-mixins;
+
 .container {
 	display: flex;
 	flex-direction: column;
@@ -991,9 +975,15 @@ watch(
 }
 
 .channelList {
-	display: flex;
-	flex-direction: column;
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+	align-items: stretch;
+	gap: var(--spacing--xs);
 	padding-bottom: var(--spacing--xs);
+	max-height: min(60dvh, calc(var(--height--5xl) * 5));
+	overflow-y: auto;
+
+	@include scrollbar-mixins.scroll-bar;
 }
 
 .setupView,

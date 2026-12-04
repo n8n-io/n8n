@@ -4,6 +4,7 @@ import {
 	type AgentBackgroundJobSignal,
 	type InstanceAiApprovalAskReason,
 	type N8N_CHAT_ACTION_TOOL_NAME,
+	type ToolCallSimulation,
 	type WAIT_TOOL_NAME,
 } from '@n8n/api-types';
 
@@ -58,6 +59,8 @@ export interface ToolCall {
 		reasoningSegments: ThinkingSegment[];
 		steps: Array<{ toolCallId: string; toolName: string; running: boolean }>;
 	};
+	/** How the tool call ran in a test run (safe testing). */
+	simulation?: ToolCallSimulation;
 }
 
 interface InteractivePayloadBase {
@@ -177,6 +180,12 @@ export interface AgentsChatMessage {
 	thinking?: string;
 	toolCalls?: ToolCall[];
 	status?: ChatMessageStatus;
+	/**
+	 * Set on the message that shows the error of a failed run. The chat shows
+	 * only this message in the error style. A reply that the failure cut off
+	 * also has the `error` status, but it keeps the normal style.
+	 */
+	errorNotice?: boolean;
 	interactives?: InteractivePayload[];
 	interactive?: InteractivePayload;
 	attachments?: ChatMessageAttachment[];

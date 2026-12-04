@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { InboxWorkflowReviewItem, WorkflowReviewRequestSummary } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nEmptyState, N8nHeading, N8nLoading } from '@n8n/design-system';
+import { N8nEmptyState, N8nHeading } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { storeToRefs } from 'pinia';
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue';

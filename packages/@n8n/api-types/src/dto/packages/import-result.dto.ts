@@ -3,6 +3,7 @@ import '../../openapi-extend';
 import { z } from 'zod';
 
 import { importBlockingIssueSchema } from './import-blocking-issue.schema';
+import { importedSkillSummarySchema, skillImportCountsSchema } from './skill-import.schema';
 import { Z } from '../../zod-class';
 
 const importPackageSummarySchema = z.object({
@@ -323,6 +324,7 @@ const serializedBindingsSchema = z
 
 export const importResultSchema = z.object({
 	package: importPackageSummarySchema,
+	skills: z.array(importedSkillSummarySchema).optional(),
 	agents: z.array(importedAgentSummarySchema),
 	preferences: z
 		.array(
@@ -331,12 +333,12 @@ export const importResultSchema = z.object({
 					id: z.string().uuid(),
 					scope: z.literal('project'),
 					projectId: z.string().min(1),
-					status: z.enum(['create', 'update', 'delete', 'skip']),
+					status: z.enum(['created', 'updated', 'deleted', 'skipped']),
 				}),
 				z.object({
 					id: z.string().uuid(),
-					scope: z.literal('instance'),
-					status: z.enum(['create', 'update', 'delete', 'skip']),
+					scope: z.enum(['instance', 'user']),
+					status: z.enum(['created', 'updated', 'deleted', 'skipped']),
 				}),
 			]),
 		)
@@ -350,6 +352,7 @@ export const importResultSchema = z.object({
 				skipped: z.number(),
 			})
 			.optional(),
+		skills: skillImportCountsSchema.optional(),
 		agents: z.object({
 			created: z.number().int().nonnegative(),
 			updated: z.number().int().nonnegative(),
@@ -384,10 +387,11 @@ export const importResultSchema = z.object({
 
 export class ImportResultDto extends Z.class(importResultSchema.shape) {}
 
-/** Completed Preference changes remain saved when an import fails. */
+/** Completed Preference and Skill changes remain saved when an import fails. */
 export class ImportBlockedErrorDto extends Z.class({
 	message: z.string(),
 	issues: z.array(importBlockingIssueSchema).optional(),
 	preferences: importResultSchema.shape.preferences,
-	counts: importResultSchema.shape.counts.pick({ preferences: true }).optional(),
+	skills: z.array(importedSkillSummarySchema).optional(),
+	counts: importResultSchema.shape.counts.pick({ preferences: true, skills: true }).optional(),
 }) {}
