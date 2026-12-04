@@ -148,7 +148,7 @@ export const projectsRoutes: RouteRecordRaw[] = [
 					}))
 					.concat([
 						{
-							path: 'settings',
+							path: 'settings/:section?',
 							name: VIEWS.PROJECT_SETTINGS,
 							component: ProjectSettings,
 							meta: {

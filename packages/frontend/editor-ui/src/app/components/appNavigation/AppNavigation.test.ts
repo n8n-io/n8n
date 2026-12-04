@@ -13,9 +13,19 @@ import { useInboxStore } from '@n8n/frontend-module-inbox';
 import { VIEWS } from '@/app/constants';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import AppNavigation from './AppNavigation.vue';
-import type { AppNavProject, AppNavRailItem, AppNavSection } from './useAppNavigation';
-import { PROJECT_DRAG_TYPE } from './useProjectPinDrag';
+import type {
+	AppNavFavorite,
+	AppNavProject,
+	AppNavRailItem,
+	AppNavSection,
+} from './useAppNavigation';
 import { PEEK_CLOSE_DELAY, PEEK_OPEN_DELAY } from './useNavigationPeek';
+import {
+	collapsedRailVariant,
+	isPanelStripEnabled,
+	isRailExpanded,
+	projectsNavVariant,
+} from './projectsNavVariant';
 
 const activeItemId = ref<string | null>('overview');
 const topUp = vi.fn();
@@ -81,18 +91,18 @@ vi.mock('./useAppNavigation', async (importOriginal) => ({
 		sectionsFor,
 		railItemById: (id: string | null | undefined) => railItems.find((item) => item.id === id),
 		projects: computed(() => navProjects.value),
+		favorites: computed(() => navFavorites.value),
+		panelOverride: computed(() => null),
+		panelProjectFor: (id: string | null | undefined) =>
+			navProjects.value.find((project) => `project:${project.id}` === id),
+		switchTarget: () => '/',
 	}),
 }));
 
 const navProjects = ref<AppNavProject[]>([]);
-const navProject = (id: string, label: string, isPinned: boolean): AppNavProject => ({
-	id,
-	label,
-	icon: { type: 'icon', value: 'layers' },
-	isPersonal: id === 'personal',
-	isPinned,
-	isCurrent: false,
-	links: [
+const navFavorites = ref<AppNavFavorite[]>([]);
+const navProject = (id: string, label: string, isPinned: boolean): AppNavProject => {
+	const links = [
 		{
 			id: `${id}-workflows`,
 			label: `${label} workflows`,
@@ -100,8 +110,18 @@ const navProject = (id: string, label: string, isPinned: boolean): AppNavProject
 			to: '/workflows',
 			active: false,
 		},
-	],
-});
+	];
+	return {
+		id,
+		label,
+		icon: { type: 'icon', value: 'layers' },
+		isPersonal: id === 'personal',
+		isPinned,
+		isCurrent: false,
+		links,
+		sections: [{ id: `project:${id}-pages`, links }],
+	};
+};
 
 const createProject = vi.hoisted(() => vi.fn());
 const goToUpgrade = vi.hoisted(() => vi.fn());
@@ -171,7 +191,9 @@ const panelTitle = (el: HTMLElement) => el.querySelector('h2')?.textContent?.tri
 
 describe('AppNavigation', () => {
 	beforeEach(() => {
+		projectsNavVariant.value = 'panel';
 		activeItemId.value = 'overview';
+		isPanelStripEnabled.value = false;
 	});
 
 	afterEach(() => {
@@ -301,12 +323,12 @@ describe('AppNavigation', () => {
 		expect(mockedStore(useFavoritesStore).toggleFavorite).toHaveBeenCalledWith('wf-1', 'workflow');
 	});
 
-	describe('projects', () => {
+	describe('favorites and projects', () => {
 		const projectsItem: AppNavRailItem = {
 			id: 'projects',
-			label: 'Projects',
+			label: 'Favorites and projects',
 			icon: { type: 'icon', value: 'box' },
-			group: 'main',
+			group: 'project',
 			testId: 'app-nav-projects',
 		};
 
@@ -317,6 +339,7 @@ describe('AppNavigation', () => {
 				navProject('p1', 'Marketing', true),
 				navProject('p2', 'Sales', false),
 			];
+			navFavorites.value = [];
 			localStorage.clear();
 		});
 
@@ -390,11 +413,15 @@ describe('AppNavigation', () => {
 				'Marketing',
 				'Sales',
 			]);
-			expect(within(list).queryByText('Sales workflows')).not.toBeInTheDocument();
+			// The pages of a shut project stay in the page, out of reach, so they can slide open.
+			const salesPages = document.getElementById(rows[2].getAttribute('aria-controls') ?? '');
+			expect(rows[2]).toHaveAttribute('aria-expanded', 'false');
+			expect(salesPages).toHaveAttribute('inert');
 
 			await fireEvent.click(rows[2]);
 			expect(rows[2]).toHaveAttribute('aria-expanded', 'true');
-			expect(within(list).getByText('Sales workflows')).toBeInTheDocument();
+			expect(salesPages).not.toHaveAttribute('inert');
+			expect(within(salesPages!).getByText('Sales workflows')).toBeInTheDocument();
 		});
 
 		it('opens the project of the open page', async () => {
@@ -465,7 +492,7 @@ describe('AppNavigation', () => {
 
 			const list = result.getByTestId('app-nav-projects-list');
 			try {
-				await fireEvent.click(within(list).getAllByTestId('app-nav-projects-pin')[1]);
+				await fireEvent.click(within(list).getAllByTestId('app-nav-projects-favorite')[1]);
 
 				await waitFor(() => expect(activeItemId.value).toBe(salesItem.id));
 				expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
@@ -493,70 +520,83 @@ describe('AppNavigation', () => {
 			expect(result.queryByTestId('app-nav-drop-slot')).not.toBeInTheDocument();
 		});
 
-		it('pins and unpins a team project, but not Personal', async () => {
+		it('stars and unstars a team project, but not Personal', async () => {
 			const result = setupProjects();
 			const list = await openProjects(result);
 
-			const pins = within(list).getAllByTestId('app-nav-projects-pin');
-			// Personal is always in the rail, so only the team projects have a pin button.
-			expect(pins).toHaveLength(2);
-			expect(pins[0]).toHaveAttribute('aria-label', 'Unpin from sidebar');
-			expect(pins[1]).toHaveAttribute('aria-label', 'Pin to sidebar');
+			const stars = within(list).getAllByTestId('app-nav-projects-favorite');
+			// Personal is always listed, so only the team projects have a star.
+			expect(stars).toHaveLength(2);
+			expect(stars[0]).toHaveAttribute('aria-label', 'Unfavorite');
+			expect(stars[0]).toHaveAttribute('aria-pressed', 'true');
+			expect(stars[1]).toHaveAttribute('aria-label', 'Favorite');
 
 			const favoritesStore = mockedStore(useFavoritesStore);
 			favoritesStore.isFavorite = vi.fn((id: string) => id === 'p1');
-			await fireEvent.click(pins[1]);
+			await fireEvent.click(stars[1]);
 			expect(favoritesStore.toggleFavorite).toHaveBeenCalledWith('p2', 'project');
-			await fireEvent.click(pins[0]);
+			await fireEvent.click(stars[0]);
 			expect(favoritesStore.toggleFavorite).toHaveBeenCalledWith('p1', 'project');
 		});
 
-		it('pins a project dropped on the rail', async () => {
+		it('lists the favorites first, with a starred project under Favorites only', async () => {
+			navFavorites.value = [
+				{
+					id: 'project:p1',
+					label: 'Marketing',
+					icon: navProjects.value[1].icon,
+					to: '/',
+					projectId: 'p1',
+				},
+				{
+					id: 'favorite:wf-1',
+					label: 'Daily report',
+					icon: { type: 'icon', value: 'workflow' },
+					to: '/workflows',
+					link: {
+						id: 'wf-1',
+						label: 'Daily report',
+						icon: 'workflow',
+						to: '/workflows',
+						active: false,
+						favorite: { resourceId: 'wf-1', resourceType: 'workflow' },
+					},
+				},
+			];
 			const result = setupProjects();
 			const list = await openProjects(result);
-			const favoritesStore = mockedStore(useFavoritesStore);
-			favoritesStore.isFavorite = vi.fn(() => false);
 
-			const data = new Map<string, string>();
-			const dataTransfer = {
-				setData: (type: string, value: string) => data.set(type, value),
-				getData: (type: string) => data.get(type) ?? '',
-				get types() {
-					return [...data.keys()];
-				},
-				effectAllowed: 'none',
-				dropEffect: 'none',
-			};
-			const [personal, , sales] = within(list).getAllByTestId('app-nav-projects-row');
-			expect(personal).toHaveAttribute('draggable', 'false');
-			expect(sales).toHaveAttribute('draggable', 'true');
-			// jsdom has no DataTransfer, so the events carry a stand-in.
-			const drag = async (target: HTMLElement, type: string) => {
-				const event = new Event(type, { bubbles: true, cancelable: true });
-				Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
-				target.dispatchEvent(event);
-				await nextTick();
-				return event;
-			};
-			await drag(sales, 'dragstart');
+			const favorites = result.getByTestId('app-nav-tree-favorites');
+			const projects = result.getByTestId('app-nav-tree-projects');
+			const names = (group: HTMLElement) =>
+				within(group)
+					.queryAllByTestId('app-nav-projects-toggle')
+					.map((row) => row.textContent?.trim());
+			expect(names(favorites)).toEqual(['Marketing']);
+			expect(within(favorites).getByText('Daily report')).toBeInTheDocument();
+			expect(names(projects)).toEqual(['Personal', 'Sales']);
 
-			const rail = result.getByTestId('app-nav-rail');
-			expect((await drag(rail, 'dragover')).defaultPrevented).toBe(true);
-			expect(result.getByTestId('app-nav-drop-slot')).toBeInTheDocument();
-			expect(data.get(PROJECT_DRAG_TYPE)).toBe('p2');
+			await fireEvent.click(within(list).getByTestId('app-nav-unfavorite'));
+			expect(mockedStore(useFavoritesStore).toggleFavorite).toHaveBeenCalledWith(
+				'wf-1',
+				'workflow',
+			);
+		});
 
-			await drag(rail, 'drop');
+		it('says how to add favorites while there are none', async () => {
+			const result = setupProjects();
+			await openProjects(result);
 
-			expect(favoritesStore.toggleFavorite).toHaveBeenCalledWith('p2', 'project');
-			expect(result.queryByTestId('app-nav-drop-slot')).not.toBeInTheDocument();
+			expect(
+				within(result.getByTestId('app-nav-tree-favorites')).getByTestId('app-nav-tree-empty'),
+			).toBeInTheDocument();
 		});
 
 		it('creates a project from the panel', async () => {
 			const result = setupProjects();
 			const list = await openProjects(result);
 
-			const create = within(list).getByTestId('app-nav-projects-create');
-			await fireEvent.click(within(create).getByTestId('menu-item'));
+			await fireEvent.click(within(list).getByTestId('app-nav-projects-create'));
 
 			expect(createProject).toHaveBeenCalledWith('navigation_rail');
 		});
@@ -567,8 +607,7 @@ describe('AppNavigation', () => {
 			});
 			const list = await openProjects(result);
 
-			const create = within(list).getByTestId('app-nav-projects-create');
-			await fireEvent.click(within(create).getByTestId('menu-item'));
+			await fireEvent.click(within(list).getByTestId('app-nav-projects-create'));
 
 			expect(createProject).not.toHaveBeenCalled();
 			expect(goToUpgrade).toHaveBeenCalledWith('rbac', 'upgrade-rbac');
@@ -590,13 +629,11 @@ describe('AppNavigation', () => {
 					};
 				},
 			],
-		])('disables the create row when %s', async (_, before) => {
+		])('disables the create button when %s', async (_, before) => {
 			const result = setupProjects(before);
 			const list = await openProjects(result);
 
-			const create = within(within(list).getByTestId('app-nav-projects-create')).getByTestId(
-				'menu-item',
-			);
+			const create = within(list).getByTestId('app-nav-projects-create');
 			expect(create).toHaveAttribute('aria-disabled', 'true');
 			await fireEvent.click(create);
 
@@ -604,7 +641,7 @@ describe('AppNavigation', () => {
 			expect(goToUpgrade).not.toHaveBeenCalled();
 		});
 
-		it('hides the create row without team projects', async () => {
+		it('hides the create button without team projects', async () => {
 			const result = setupProjects(() => {
 				mockedStore(useProjectsStore).isTeamProjectFeatureEnabled = false;
 			});
@@ -824,6 +861,110 @@ describe('AppNavigation', () => {
 			vi.advanceTimersByTime(PEEK_CLOSE_DELAY);
 
 			await waitFor(() => expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument());
+		});
+	});
+
+	describe('collapsed panel strip', () => {
+		const projectsItem: AppNavRailItem = {
+			id: 'projects',
+			label: 'Favorites and projects',
+			icon: { type: 'icon', value: 'box' },
+			group: 'project',
+			testId: 'app-nav-projects',
+		};
+
+		beforeEach(() => {
+			projectsNavVariant.value = 'rail';
+			isPanelStripEnabled.value = true;
+			collapsedRailVariant.value = 'grouped';
+			isRailExpanded.value = false;
+			railItems.push(projectsItem);
+			activeItemId.value = 'projects';
+			const operations = navProject('ops', 'Operations', false);
+			operations.isCurrent = true;
+			operations.links = [
+				{ ...operations.links[0], active: true },
+				{
+					id: VIEWS.PROJECT_SETTINGS,
+					label: 'Project settings',
+					icon: 'settings',
+					to: '/projects/p1',
+					active: false,
+				},
+			];
+			navProjects.value = [navProject('personal', 'Personal', true), operations];
+		});
+
+		afterEach(() => {
+			railItems.splice(railItems.indexOf(projectsItem), 1);
+			collapsedRailVariant.value = 'icons';
+			isRailExpanded.value = true;
+			navProjects.value = [];
+		});
+
+		it("leaves the open project's pages as icons when the panel is unpinned", () => {
+			const { getByTestId, getAllByTestId } = setup({ collapsed: true });
+
+			expect(getByTestId('app-nav-strip')).toHaveAttribute('aria-label', 'Operations pages');
+			const links = getAllByTestId('app-nav-strip-link');
+			expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
+				'Operations workflows',
+				'Project settings',
+			]);
+			expect(links[0]).toHaveAttribute('aria-current', 'page');
+		});
+
+		it('shows no strip while the panel is pinned, or outside a project', async () => {
+			const pinned = setup({ collapsed: false });
+			expect(pinned.queryByTestId('app-nav-strip')).not.toBeInTheDocument();
+			pinned.unmount();
+
+			const { queryByTestId } = setup({ collapsed: true });
+			activeItemId.value = 'overview';
+			await waitFor(() => expect(queryByTestId('app-nav-strip')).not.toBeInTheDocument());
+		});
+
+		it('opens the projects panel over the strip on hover, and pins it back', async () => {
+			vi.useFakeTimers();
+			const { getByTestId, queryByTestId, uiStore } = setup({ collapsed: true });
+			await fireEvent.mouseEnter(getByTestId('app-nav-strip'));
+			vi.advanceTimersByTime(PEEK_OPEN_DELAY);
+			await waitFor(() => expect(queryByTestId('app-nav-floating')).toBeInTheDocument());
+			expect(panelTitle(getByTestId('app-nav-floating'))).toBe('Projects');
+
+			const toggle = getByTestId('app-nav-floating').querySelector(
+				'[data-test-id="app-nav-toggle"]',
+			);
+			await fireEvent.click(toggle!);
+
+			expect(uiStore.sidebarMenuCollapsed).toBe(false);
+			await waitFor(() => expect(queryByTestId('app-nav-strip')).not.toBeInTheDocument());
+			expect(getByTestId('app-nav-docked')).toBeInTheDocument();
+		});
+
+		it("opens the project's own panel from the strip when the project has a rail item", async () => {
+			vi.useFakeTimers();
+			collapsedRailVariant.value = 'icons';
+			activeItemId.value = 'project:ops';
+			railItems.push({ ...railItems[1], id: 'project:ops', label: 'Operations' });
+			try {
+				const { getByTestId, queryByTestId } = setup({ collapsed: true });
+				expect(getByTestId('app-nav-strip')).toHaveAttribute('aria-label', 'Operations pages');
+
+				await fireEvent.mouseEnter(getByTestId('app-nav-strip'));
+				vi.advanceTimersByTime(PEEK_OPEN_DELAY);
+				await waitFor(() => expect(queryByTestId('app-nav-floating')).toBeInTheDocument());
+				expect(getByTestId('app-nav-floating')).toHaveTextContent('project:ops workflows');
+			} finally {
+				railItems.pop();
+			}
+		});
+
+		it('shows no strip when the prototype turns it off', () => {
+			isPanelStripEnabled.value = false;
+			const { queryByTestId } = setup({ collapsed: true });
+
+			expect(queryByTestId('app-nav-strip')).not.toBeInTheDocument();
 		});
 	});
 });

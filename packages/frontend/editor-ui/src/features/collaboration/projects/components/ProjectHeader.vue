@@ -9,7 +9,13 @@ import { ProjectTypes } from '../projects.types';
 import { useProjectsStore } from '../projects.store';
 import { canConfigureSelfHealing, selfHealingLocation } from '../projects.utils';
 import ProjectTabs from './ProjectTabs.vue';
-import { useAppNavigation } from '@/app/components/appNavigation/useAppNavigation';
+import {
+	useAppNavigation,
+	type AppNavLink,
+	type AppNavProject,
+} from '@/app/components/appNavigation/useAppNavigation';
+import ProjectSwitcher from '@/app/components/appNavigation/ProjectSwitcher.vue';
+import { useCreateProjectAction } from '@/app/components/appNavigation/useCreateProjectAction';
 import { ResourceListToolbarTargetKey } from '@/app/components/layouts/resourceListToolbar';
 import ProjectIcon from './ProjectIcon.vue';
 import { getResourcePermissions } from '@n8n/permissions';
@@ -34,11 +40,13 @@ import { loadPromotionPreviewBadges } from '@n8n/frontend-module-promotions';
 
 import {
 	N8nButton,
+	N8nDropdownMenu,
 	N8nHeading,
 	N8nIcon,
 	N8nIconButton,
 	N8nText,
 	N8nTooltip,
+	type DropdownMenuItemProps,
 } from '@n8n/design-system';
 import { VARIABLE_MODAL_KEY } from '@/features/settings/environments.ee/environments.constants';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -193,6 +201,37 @@ const showPagePath = computed(
 const isPagePathShown = computed(
 	() => showPagePath.value && !!projectName.value && !!pathRoot.value && !!currentPage.value,
 );
+
+// Each part of the path switches: the project to another project, the page to another page.
+const pathProject = computed(() => navigation.currentLocation.value?.project);
+const { showCreateProject, createProjectDisabledReason, createProject } =
+	useCreateProjectAction('project_header');
+
+async function onSwitchProject(project: AppNavProject) {
+	await router.push(navigation.switchTarget(project));
+}
+
+async function onOpenFavorite(link: AppNavLink) {
+	if (link.to) await router.push(link.to);
+}
+
+const pathPages = computed(() => navigation.currentLocation.value?.pages ?? []);
+const pathPageItems = computed<Array<DropdownMenuItemProps<string>>>(() =>
+	pathPages.value.map((link) => ({
+		id: link.id,
+		label: link.label,
+		icon: { type: 'icon', value: link.icon as IconName },
+		checked: link.active,
+		testId: 'project-page-switcher-item',
+	})),
+);
+
+async function onSelectPage(id: string) {
+	const link = pathPages.value.find((entry) => entry.id === id);
+	if (!link || link.active) return;
+	if (link.to) await router.push(link.to);
+	else link.action?.();
+}
 // While the panel is open, its header names the project, so the title names the page.
 const pageTitle = computed(() =>
 	!(uiStore.sidebarMenuCollapsed ?? false) && !showTabs.value
@@ -590,7 +629,12 @@ const onSelect = (action: string, source: CreateSource) => {
 	<div>
 		<div ref="projectHeaderRef" :class="$style.projectHeader">
 			<div :class="$style.projectDetails">
-				<ProjectIcon v-if="showProjectIcon" :icon="headerIcon" :border-less="true" size="medium" />
+				<ProjectIcon
+					v-if="showProjectIcon && !(isPagePathShown && pathProject)"
+					:icon="headerIcon"
+					:border-less="true"
+					size="medium"
+				/>
 				<div ref="projectInfoRef" :class="$style.projectInfo">
 					<div :class="$style.titleRow">
 						<nav
@@ -599,25 +643,95 @@ const onSelect = (action: string, source: CreateSource) => {
 							:aria-label="i18n.baseText('projects.header.pagePath')"
 							data-test-id="project-page-path"
 						>
+							<ProjectSwitcher
+								v-if="pathProject"
+								:class="$style.pagePathRootGroup"
+								:project="pathProject"
+								:projects="navigation.projects.value"
+								:favorites="navigation.favorites.value"
+								:show-create="showCreateProject"
+								:create-disabled-reason="createProjectDisabledReason"
+								@select="onSwitchProject"
+								@open="onOpenFavorite"
+								@create="createProject"
+							>
+								<template #trigger>
+									<button
+										type="button"
+										:class="[$style.pagePathMenuButton, $style.pagePathRootButton]"
+										:title="projectName"
+										:aria-label="
+											i18n.baseText('appNavigation.projectSwitcher.label', {
+												interpolate: { project: pathProject.label },
+											})
+										"
+										data-test-id="project-page-path-project-switcher"
+									>
+										<ProjectIcon
+											:icon="pathProject.icon"
+											border-less
+											size="small"
+											color="text-base"
+										/>
+										<span :class="$style.pagePathRootLabel" data-test-id="project-name">
+											{{ projectName }}
+										</span>
+										<N8nIcon icon="chevron-down" size="small" :class="$style.pagePathChevron" />
+									</button>
+								</template>
+							</ProjectSwitcher>
 							<RouterLink
+								v-else
 								:to="pathRoot"
-								:class="$style.pagePathRoot"
+								:class="[$style.pagePathMenuButton, $style.pagePathRootButton]"
 								:title="projectName"
 								data-test-id="project-name"
 							>
-								{{ projectName }}
+								<span :class="$style.pagePathRootLabel">{{ projectName }}</span>
 							</RouterLink>
 							<N8nIcon icon="chevron-right-12" :size="12" :class="$style.pagePathSeparator" />
 							<N8nHeading
-								:class="$style.projectName"
-								:title="currentPage.label"
+								:class="$style.pagePathPageHeading"
 								bold
 								tag="h2"
 								size="xlarge"
-								aria-current="page"
 								data-test-id="project-page-name"
-								>{{ currentPage.label }}</N8nHeading
 							>
+								<N8nDropdownMenu
+									v-if="pathPageItems.length > 1"
+									:items="pathPageItems"
+									placement="bottom-start"
+									max-height="360px"
+									content-test-id="project-page-switcher-menu"
+									@select="onSelectPage"
+								>
+									<template #trigger>
+										<button
+											type="button"
+											:class="$style.pagePathMenuButton"
+											:title="currentPage.label"
+											aria-current="page"
+											:aria-label="
+												i18n.baseText('projects.header.pageSwitcher.label', {
+													interpolate: { page: currentPage.label },
+												})
+											"
+											data-test-id="project-page-switcher"
+										>
+											<span :class="$style.projectName">{{ currentPage.label }}</span>
+											<N8nIcon icon="chevron-down" size="small" :class="$style.pagePathChevron" />
+										</button>
+									</template>
+								</N8nDropdownMenu>
+								<span
+									v-else
+									:class="$style.projectName"
+									:title="currentPage.label"
+									aria-current="page"
+								>
+									{{ currentPage.label }}
+								</span>
+							</N8nHeading>
 						</nav>
 						<N8nHeading
 							v-else-if="pageTitle"
@@ -720,6 +834,7 @@ const onSelect = (action: string, source: CreateSource) => {
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/breakpoints';
+@use '@n8n/design-system/css/mixins/focus';
 
 .projectHeader {
 	display: flex;
@@ -844,34 +959,111 @@ const onSelect = (action: string, source: CreateSource) => {
 .pagePath {
 	display: flex;
 	align-items: center;
-	gap: var(--spacing--3xs);
+	gap: var(--spacing--4xs);
 	min-width: 0;
-}
-
-// The project is the way back; the page name carries the weight.
-.pagePathRoot {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	color: var(--text-color--subtle);
-	font-size: var(--font-size--xl);
-	font-weight: var(--font-weight--medium);
-	line-height: var(--line-height--sm);
-	text-decoration: underline;
-	text-decoration-color: var(--border-color--strong);
-	text-underline-offset: 0.2em;
-	// The project name gives way first, so the page name stays readable.
-	flex-shrink: 1;
-
-	&:hover {
-		color: var(--text-color);
-	}
 }
 
 .pagePathSeparator {
 	flex-shrink: 0;
 	color: var(--text-color--subtler);
+}
+
+// The project name gives way first, so the page name stays readable.
+.pagePathRootGroup {
+	display: flex;
+	min-width: 0;
+	flex-shrink: 1;
+}
+
+.pagePathPageHeading {
+	display: flex;
+	min-width: 0;
+	flex-shrink: 0;
+	max-width: 70%;
+}
+
+// Each part of the path is one ghost button: its whole width opens its menu.
+.pagePathMenuButton {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--4xs);
+	min-width: 0;
+	height: var(--height--md);
+	padding-inline: var(--spacing--3xs);
+	border: none;
+	border-radius: var(--radius);
+	background-color: transparent;
+	color: inherit;
+	font: inherit;
+	text-decoration: none;
+	cursor: pointer;
+	transition:
+		background-color var(--duration--snappy) var(--easing--ease-out),
+		color var(--duration--snappy) var(--easing--ease-out);
+
+	&:hover,
+	&[data-state='open'] {
+		background-color: var(--background--hover);
+	}
+
+	&:active {
+		background-color: var(--background--active);
+	}
+
+	@include focus.focus-visible-ring;
+}
+
+// The project is where the page lives; the page name carries the weight.
+.pagePathRootButton {
+	max-width: 100%;
+	// The icon brings its own inset, so the button needs none before it.
+	padding-inline-start: 0;
+	color: var(--text-color--subtle);
+	font-size: var(--font-size--md);
+
+	&:hover,
+	&[data-state='open'] {
+		color: var(--text-color);
+	}
+}
+
+.pagePathRootLabel {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--font-size--xl);
+	font-weight: var(--font-weight--medium);
+	line-height: var(--line-height--sm);
+}
+
+// A path without a project starts with its label.
+a.pagePathRootButton {
+	padding-inline-start: var(--spacing--3xs);
+}
+
+.pagePathChevron {
+	flex-shrink: 0;
+	color: var(--text-color--subtler);
+	transition:
+		transform var(--duration--snappy) var(--easing--ease-out),
+		color var(--duration--snappy) var(--easing--ease-out);
+
+	.pagePathMenuButton:hover &,
+	.pagePathMenuButton[data-state='open'] & {
+		color: var(--text-color--subtle);
+	}
+
+	.pagePathMenuButton[data-state='open'] & {
+		transform: rotate(180deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.pagePathMenuButton,
+	.pagePathChevron {
+		transition: none;
+	}
 }
 
 .titleRow {
