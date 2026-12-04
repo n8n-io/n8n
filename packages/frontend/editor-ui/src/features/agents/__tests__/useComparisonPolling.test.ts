@@ -1,7 +1,7 @@
 import { effectScope } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useComparisonPolling } from '../composables/useComparisonPolling';
+import { useComparisonPolling } from '@/features/agents/composables/useComparisonPolling';
 
 describe('useComparisonPolling', () => {
 	beforeEach(() => {

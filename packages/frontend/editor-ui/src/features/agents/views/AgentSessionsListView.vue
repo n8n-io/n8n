@@ -7,6 +7,10 @@ import { AGENT_PREVIEW_HANDOFF_MAX_SESSIONS } from '@n8n/api-types';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
+import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
+import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
+import AgentGoldCaseToggle from '@/features/agents/components/AgentGoldCaseToggle.vue';
+import { useAgentEvalsFlag } from '@/features/ai/evaluation.ee/composables/useAgentEvalsFlag';
 import { AGENT_SESSION_DETAIL_VIEW } from '@/features/agents/constants';
 import { useThreadTitle } from '@/features/agents/utils/thread-title';
 import { useAgentSessionStop } from '@/features/agents/composables/useAgentSessionStop';
@@ -77,6 +81,40 @@ let managesStoreLifecycle = false;
 const projectId = computed(() => props.projectId ?? (route.params.projectId as string));
 const agentId = computed(() => props.agentId ?? (route.params.agentId as string));
 const { canStop, stoppingSessionIds, stop: stopSession } = useAgentSessionStop(projectId, agentId);
+
+const goldCasesStore = useAgentGoldCasesStore();
+const isEvalsEnabled = useAgentEvalsFlag();
+const { canUpdate } = useAgentPermissions(projectId);
+// Marking a gold case writes eval data, so it needs the update scope as well as the flag.
+const goldCaseEnabled = computed(() => isEvalsEnabled.value && canUpdate.value);
+const columnCount = computed(() => (goldCaseEnabled.value ? 6 : 5));
+
+watch(
+	[projectId, agentId, goldCaseEnabled],
+	async ([targetProjectId, targetAgentId, enabled]) => {
+		if (!enabled || !targetProjectId || !targetAgentId) return;
+		try {
+			await goldCasesStore.load(targetProjectId, targetAgentId);
+		} catch (error) {
+			toast.showError(error, i18n.baseText('agentSessions.goldCase.loadError.title'));
+		}
+	},
+	{ immediate: true },
+);
+
+// A failed session cannot be a gold case.
+function canMarkGoldCase(thread: AgentExecutionThread): boolean {
+	return thread.status !== 'error';
+}
+
+async function onToggleGoldCase(thread: AgentExecutionThread) {
+	const next = goldCasesStore.stateFor(thread.id) === 'gold' ? 'rejected' : 'gold';
+	try {
+		await goldCasesStore.setState(projectId.value, agentId.value, thread.id, next);
+	} catch (error) {
+		toast.showError(error, i18n.baseText('agentSessions.goldCase.error.title'));
+	}
+}
 const {
 	flags: attentionFlags,
 	flaggedSessionIds,
@@ -453,6 +491,14 @@ async function onFiltersChange(value: AgentSessionFilters) {
 						data-test-id="agent-session-list-item"
 						@click="onViewTrace({ agentId, threadId: thread.id })"
 					>
+						<td v-if="goldCaseEnabled" :class="$style.goldCell" @click.stop>
+							<AgentGoldCaseToggle
+								v-if="canMarkGoldCase(thread)"
+								variant="icon"
+								:state="goldCasesStore.stateFor(thread.id)"
+								@toggle="onToggleGoldCase(thread)"
+							/>
+						</td>
 						<td :class="$style.titleCell">
 							<button type="button" :class="$style.sessionOpen" data-test-id="agent-session-open">
 								<span :class="$style.sessionTitleRow">
@@ -510,7 +556,7 @@ async function onFiltersChange(value: AgentSessionFilters) {
 					</tr>
 					<template v-if="sessionsStore.loading && !sessionsStore.threads.length">
 						<tr v-for="item in 5" :key="item" :class="$style.skeletonRow">
-							<td v-for="col in 5" :key="col">
+							<td v-for="col in columnCount" :key="col">
 								<ElSkeletonItem />
 							</td>
 						</tr>
@@ -519,7 +565,7 @@ async function onFiltersChange(value: AgentSessionFilters) {
 						v-if="!sessionsStore.loading && !sessionsStore.threads.length"
 						:class="$style.lastRow"
 					>
-						<td :colspan="5" style="text-align: center; padding: var(--spacing--lg)">
+						<td :colspan="columnCount" style="text-align: center; padding: var(--spacing--lg)">
 							<template v-if="!sessionsStore.threads.length && !sessionsStore.loading">
 								<div :class="$style.emptyState">
 									<span data-test-id="agent-sessions-empty">
@@ -541,7 +587,7 @@ async function onFiltersChange(value: AgentSessionFilters) {
 						</td>
 					</tr>
 					<tr :class="$style.lastRow" v-if="sessionsStore.nextCursor">
-						<td :colspan="5">
+						<td :colspan="columnCount">
 							<N8nButton
 								icon="refresh-cw"
 								variant="ghost"
@@ -618,6 +664,11 @@ async function onFiltersChange(value: AgentSessionFilters) {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+}
+
+.goldCell {
+	width: 1%;
+	min-width: var(--spacing--2xl);
 }
 
 .titleCell {

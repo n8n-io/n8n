@@ -17,6 +17,8 @@ import { computed, ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import type { SessionTimelineMetadata } from '@/features/agents/types';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
+import type { GoldCaseUiState } from '@/features/agents/agentGoldCases.store';
+import AgentGoldCaseToggle from './AgentGoldCaseToggle.vue';
 import SessionUsageBreakdown from './timeline-items/SessionUsageBreakdown.vue';
 
 interface SessionDropdownData {
@@ -37,6 +39,8 @@ const props = defineProps<{
 	isDeletingSession?: boolean;
 	showStop?: boolean;
 	stopLoading?: boolean;
+	/** The gold case state of the session. Without it, the header shows no gold case toggle. */
+	goldCaseState?: GoldCaseUiState;
 }>();
 
 const emit = defineEmits<{
@@ -46,6 +50,7 @@ const emit = defineEmits<{
 	'copy-link': [];
 	'delete-session': [];
 	stop: [];
+	'gold-case-toggle': [];
 	close: [];
 }>();
 
@@ -247,6 +252,12 @@ const usagePrice = computed(() => {
 					<N8nText step="xs" bold>{{ metadata.durationLabel }}</N8nText>
 				</li>
 			</ul>
+			<AgentGoldCaseToggle
+				v-if="props.goldCaseState"
+				variant="pill"
+				:state="props.goldCaseState"
+				@toggle="emit('gold-case-toggle')"
+			/>
 			<N8nTooltip placement="bottom" :content="i18n.baseText('agentSessions.actions')">
 				<N8nDropdownMenu
 					:items="menuItems"

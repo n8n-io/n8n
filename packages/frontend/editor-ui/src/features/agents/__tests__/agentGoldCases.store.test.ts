@@ -2,14 +2,14 @@ import type { GoldCaseRecord } from '@n8n/api-types';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useAgentGoldCasesStore } from '../agentGoldCases.store';
+import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
 
 const { listGoldCases, setGoldCaseState } = vi.hoisted(() => ({
 	listGoldCases: vi.fn(),
 	setGoldCaseState: vi.fn(),
 }));
 
-vi.mock('../agentGoldCases.api', () => ({ listGoldCases, setGoldCaseState }));
+vi.mock('@/features/agents/agentGoldCases.api', () => ({ listGoldCases, setGoldCaseState }));
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: '/rest' } }),
 }));

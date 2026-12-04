@@ -1,0 +1,105 @@
+<script setup lang="ts">
+/**
+ * The toggle that marks a session as a gold case: a medal button for a row of the Sessions list
+ * (`icon`) and a labelled button for the header of a session (`pill`). A click on a gold case
+ * removes it. A click on any other state makes the session a gold case. The parent owns the state
+ * and the request.
+ */
+import { N8nButton, N8nIcon, N8nText, N8nTooltip, type IconName } from '@n8n/design-system';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { computed } from 'vue';
+
+import type { GoldCaseUiState } from '@/features/agents/agentGoldCases.store';
+
+const props = withDefaults(
+	defineProps<{
+		state: GoldCaseUiState;
+		variant: 'icon' | 'pill';
+		disabled?: boolean;
+	}>(),
+	{ disabled: false },
+);
+
+const emit = defineEmits<{ toggle: [] }>();
+
+const i18n = useI18n();
+
+const PILL_KEYS = {
+	gold: 'agentSessions.goldCase.pill.gold',
+	rejected: 'agentSessions.goldCase.pill.rejected',
+	empty: 'agentSessions.goldCase.pill.empty',
+} as const satisfies Record<GoldCaseUiState, BaseTextKey>;
+
+// Names what a click does, not what the state is.
+const ARIA_KEYS = {
+	gold: 'agentSessions.goldCase.aria.gold',
+	rejected: 'agentSessions.goldCase.aria.rejected',
+	empty: 'agentSessions.goldCase.aria.empty',
+} as const satisfies Record<GoldCaseUiState, BaseTextKey>;
+
+const TOOLTIP_TITLE_KEYS = {
+	gold: 'agentSessions.goldCase.tooltip.gold.title',
+	rejected: 'agentSessions.goldCase.tooltip.rejected.title',
+	empty: 'agentSessions.goldCase.tooltip.empty.title',
+} as const satisfies Record<GoldCaseUiState, BaseTextKey>;
+
+const TOOLTIP_BODY_KEYS = {
+	gold: 'agentSessions.goldCase.tooltip.gold.body',
+	rejected: 'agentSessions.goldCase.tooltip.rejected.body',
+	empty: 'agentSessions.goldCase.tooltip.empty.body',
+} as const satisfies Record<GoldCaseUiState, BaseTextKey>;
+
+const ICONS: Record<GoldCaseUiState, { icon: IconName; color: 'warning' | 'text-light' }> = {
+	gold: { icon: 'badge-check', color: 'warning' },
+	rejected: { icon: 'circle-x', color: 'text-light' },
+	empty: { icon: 'badge-check', color: 'text-light' },
+};
+
+const icon = computed(() => ICONS[props.state]);
+</script>
+
+<template>
+	<N8nTooltip placement="bottom">
+		<N8nButton
+			:variant="props.variant === 'pill' ? 'outline' : 'ghost'"
+			size="small"
+			:icon-only="props.variant === 'icon'"
+			:disabled="props.disabled"
+			:aria-label="i18n.baseText(ARIA_KEYS[props.state])"
+			:aria-pressed="props.state === 'gold'"
+			:data-state="props.state"
+			data-test-id="agent-gold-case-toggle"
+			@click.stop="emit('toggle')"
+		>
+			<N8nIcon :icon="icon.icon" :color="icon.color" />
+			<N8nText
+				v-if="props.variant === 'pill'"
+				size="small"
+				:color="props.state === 'gold' ? 'warning' : 'text-base'"
+			>
+				{{ i18n.baseText(PILL_KEYS[props.state]) }}
+			</N8nText>
+		</N8nButton>
+		<template #content>
+			<div :class="$style.tooltip">
+				<span :class="$style.tooltipTitle">
+					{{ i18n.baseText(TOOLTIP_TITLE_KEYS[props.state]) }}
+				</span>
+				<span>{{ i18n.baseText(TOOLTIP_BODY_KEYS[props.state]) }}</span>
+			</div>
+		</template>
+	</N8nTooltip>
+</template>
+
+<style module lang="scss">
+.tooltip {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	max-width: 18rem;
+}
+
+.tooltipTitle {
+	font-weight: var(--font-weight--medium);
+}
+</style>

@@ -10849,6 +10849,7 @@
 	"agentSessions.goldCase.tooltip.empty.title": "Make this a gold case",
 	"agentSessions.goldCase.tooltip.empty.body": "Mark this as an example of good, expected behaviour, so we can check the agent keeps behaving like this.",
 	"agentSessions.goldCase.error.title": "Could not update the gold case",
+	"agentSessions.goldCase.loadError.title": "Could not load the gold cases",
 	"agents.chat.backgroundTasks.resultsReceived": "Background task results received",
 	"agents.chat.backgroundTasks.result": "{title} • {status}",
 	"agents.chat.backgroundTasks.runningCount": "Running {count} background task | Running {count} background tasks",

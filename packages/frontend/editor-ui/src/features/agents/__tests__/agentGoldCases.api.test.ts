@@ -1,7 +1,7 @@
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { listGoldCases, setGoldCaseState } from '../agentGoldCases.api';
+import { listGoldCases, setGoldCaseState } from '@/features/agents/agentGoldCases.api';
 
 vi.mock('@n8n/rest-api-client', () => ({
 	makeRestApiRequest: vi.fn(),

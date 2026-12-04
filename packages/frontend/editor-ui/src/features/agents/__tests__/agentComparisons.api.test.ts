@@ -8,7 +8,7 @@ import {
 	getComparison,
 	listComparisons,
 	startComparison,
-} from '../agentComparisons.api';
+} from '@/features/agents/agentComparisons.api';
 
 vi.mock('@n8n/rest-api-client', () => ({
 	makeRestApiRequest: vi.fn(),

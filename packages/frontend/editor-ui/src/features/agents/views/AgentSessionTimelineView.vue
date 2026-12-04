@@ -8,6 +8,8 @@ import { useAgentConfirmationModal } from '../composables/useAgentConfirmationMo
 import { MODAL_CONFIRM } from '@/app/constants';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
 import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
+import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
+import { useAgentEvalsFlag } from '@/features/ai/evaluation.ee/composables/useAgentEvalsFlag';
 import {
 	AGENT_BUILDER_VIEW,
 	PROJECT_AGENTS,
@@ -290,6 +292,44 @@ function onStopSession() {
 	if (canStopSession.value) void stopSession(threadId.value);
 }
 
+const goldCasesStore = useAgentGoldCasesStore();
+const isEvalsEnabled = useAgentEvalsFlag();
+// Marking a gold case writes eval data, so it needs the update scope. A failed session cannot be one.
+const showGoldCase = computed(
+	() =>
+		isEvalsEnabled.value &&
+		canUpdate.value &&
+		hasLoadedThread.value &&
+		executions.value.at(-1)?.status !== 'error',
+);
+const goldCaseState = computed(() =>
+	showGoldCase.value ? goldCasesStore.stateFor(threadId.value) : undefined,
+);
+
+watch(
+	[projectId, agentId, () => isEvalsEnabled.value && canUpdate.value],
+	async ([targetProjectId, targetAgentId, enabled]) => {
+		if (!enabled || !targetProjectId || !targetAgentId) return;
+		try {
+			await goldCasesStore.load(targetProjectId, targetAgentId);
+		} catch (error) {
+			if (!isDisposed)
+				toast.showError(error, i18n.baseText('agentSessions.goldCase.loadError.title'));
+		}
+	},
+	{ immediate: true },
+);
+
+async function onToggleGoldCase() {
+	if (!showGoldCase.value) return;
+	const next = goldCasesStore.stateFor(threadId.value) === 'gold' ? 'rejected' : 'gold';
+	try {
+		await goldCasesStore.setState(projectId.value, agentId.value, threadId.value, next);
+	} catch (error) {
+		if (!isDisposed) toast.showError(error, i18n.baseText('agentSessions.goldCase.error.title'));
+	}
+}
+
 const totalCost = computed(() => sessionUsage.value.cost);
 const durationLabel = computed(() => formatDuration(duration.value));
 const sessionMetadata = computed<SessionTimelineMetadata>(() => ({
@@ -388,12 +428,14 @@ async function onIncreaseBudget(payload: {
 			:is-deleting-session="isDeletingSession"
 			:show-stop="canStopSession"
 			:stop-loading="stoppingSessionIds.has(threadId)"
+			:gold-case-state="goldCaseState"
 			@copy-link="copySessionLink"
 			@delete-session="deleteSession"
 			@breadcrumb-select="onBreadcrumbSelect"
 			@session-select="onSessionSelect"
 			@langsmith-export="sendSession({ projectId, agentId, threadId })"
 			@stop="onStopSession"
+			@gold-case-toggle="onToggleGoldCase"
 			@close="closeTimeline"
 		/>
 

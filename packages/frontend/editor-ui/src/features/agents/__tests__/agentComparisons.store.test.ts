@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useAgentComparisonsStore } from '../agentComparisons.store';
+import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.store';
 
 const api = vi.hoisted(() => ({
 	estimateComparison: vi.fn(),
@@ -12,7 +12,7 @@ const api = vi.hoisted(() => ({
 	deleteComparison: vi.fn(),
 }));
 
-vi.mock('../agentComparisons.api', () => api);
+vi.mock('@/features/agents/agentComparisons.api', () => api);
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: '/rest' } }),
 }));
