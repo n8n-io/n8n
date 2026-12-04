@@ -1601,7 +1601,7 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 		await resolveModelNode({ modelFetch, disableProviderTools: true });
 
 		expect(createOpenAiConfigModel).toHaveBeenCalledWith(
-			{ ...suppliedModelConfig, providerTools: undefined },
+			{ ...suppliedModelConfig, providerTools: undefined, additionalParams: {} },
 			egressFilter,
 			{ fetch: modelFetch, id: modelNodeConfig.model, assertAllowedUrl },
 		);

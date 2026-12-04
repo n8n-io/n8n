@@ -28,6 +28,7 @@ import { wrapToolForApproval } from '@n8n/agents/tool';
 import { isRecord } from '@n8n/utils/is-record';
 import { actionNeedsApproval } from './integrations/integration-tool-definitions';
 import { getProviderPrefix } from '@n8n/ai-utilities/agent-config';
+import type { OpenAiModel } from '@n8n/ai-utilities';
 import type { LanguageModel } from 'ai';
 import { z } from 'zod';
 import {
@@ -450,11 +451,21 @@ const SuppliedModelConfigSchema = z.object({
 	providerTools: z.array(z.object({ name: z.string().min(1) })).optional(),
 });
 
-/** Leaves out the tools that a node adds through `additionalParams`, which a test run must not call. */
-function withoutTools(params?: Record<string, unknown>): Record<string, unknown> | undefined {
-	if (params === undefined) return undefined;
-	const { tools: _tools, tool_choice: _toolChoice, ...rest } = params;
-	return rest;
+/** A community package supplies the config, so the agent checks its shape before it calls the model. */
+async function toRunnableModelConfig(response: unknown): Promise<OpenAiModel | undefined> {
+	const { getSuppliedModelOptions, isOpenAiModel } = await import('@n8n/ai-utilities');
+	const supplied = getSuppliedModelOptions(response);
+	const isRunnable =
+		supplied !== undefined &&
+		isOpenAiModel(supplied) &&
+		SuppliedModelConfigSchema.safeParse(supplied).success;
+	return isRunnable ? supplied : undefined;
+}
+
+/** A test run must not call provider tools, also not those that a node adds through `additionalParams`. */
+function withoutProviderTools(config: OpenAiModel): OpenAiModel {
+	const { tools: _tools, tool_choice: _toolChoice, ...params } = config.additionalParams ?? {};
+	return { ...config, providerTools: undefined, additionalParams: params };
 }
 
 /** A `workflow`-kind guardrail needs the callable-workflow machinery on the runtime. */
@@ -1109,27 +1120,16 @@ export class AgentRuntimeReconstructionService {
 		return await this.ephemeralNodeExecutor.supplyLanguageModel(
 			request,
 			async (response, { egressFilter, assertAllowedUrl }) => {
-				const { getSuppliedModelOptions, isOpenAiModel } = await import('@n8n/ai-utilities');
-				const supplied = getSuppliedModelOptions(response);
-				// A community package supplies the config, so its shape is checked before it is used.
-				if (
-					!supplied ||
-					!isOpenAiModel(supplied) ||
-					!SuppliedModelConfigSchema.safeParse(supplied).success
-				) {
+				const supplied = await toRunnableModelConfig(response);
+				if (!supplied) {
 					throw new UserError(
 						`The node "${node.nodeType}" does not supply a model that the agent can run`,
 					);
 				}
 				// The node sends its credential to this URL, so the credential must allow it.
 				assertAllowedUrl(supplied.baseUrl);
-				// A test run replaces the transport and keeps calls off provider tools, as for any model.
 				const config = instrumentation?.disableProviderTools
-					? {
-							...supplied,
-							providerTools: undefined,
-							additionalParams: withoutTools(supplied.additionalParams),
-						}
+					? withoutProviderTools(supplied)
 					: supplied;
 				return await createOpenAiConfigModel(config, egressFilter, {
 					fetch: instrumentation?.modelFetch,
@@ -1162,7 +1162,8 @@ export class AgentRuntimeReconstructionService {
 		const guardrails = config.config?.guardrails?.tools;
 		// A model node supplies the model, so it does not need a model id.
 		const hasModel = config.modelNode !== undefined || config.model.trim() !== '';
-		if (!guardrails?.some(isModelBasedKind) || !hasModel) return undefined;
+		const needsGuardModel = hasModel && (guardrails ?? []).some(isModelBasedKind);
+		if (!needsGuardModel) return undefined;
 
 		try {
 			const modelConfig = await resolveModelConfig(config, {

@@ -578,6 +578,19 @@ export class AgentValidationService {
 		}
 	}
 
+	/** A model that is missing or not valid has its own issue, so the credential fits it. */
+	private credentialFitsModel(config: AgentJsonConfig, credentialType: string): boolean {
+		const model = config.model?.trim() ?? '';
+		switch (true) {
+			case config.modelNode !== undefined:
+				return this.modelNodeDeclaresCredential(config.modelNode, credentialType);
+			case !AgentModelSchema.safeParse(model).success:
+				return true;
+			default:
+				return this.credentialSupportsModel(credentialType, model);
+		}
+	}
+
 	private modelNodeDeclaresCredential(node: AgentModelNodeConfig, credentialType: string): boolean {
 		const declared = this.findModelNodeType(node)?.description.credentials ?? [];
 		return declared.some(({ name }) => name === credentialType);
@@ -629,16 +642,7 @@ export class AgentValidationService {
 			return;
 		}
 
-		const model = config.model?.trim();
-		if (config.modelNode) {
-			if (!this.modelNodeDeclaresCredential(config.modelNode, credential.type)) {
-				issues.push(agentIssue('incompatible_credential', 'credential'));
-			}
-		} else if (
-			model &&
-			AgentModelSchema.safeParse(model).success &&
-			!this.credentialSupportsModel(credential.type, model)
-		) {
+		if (!this.credentialFitsModel(config, credential.type)) {
 			issues.push(agentIssue('incompatible_credential', 'credential'));
 		}
 
