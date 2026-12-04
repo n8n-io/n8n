@@ -49,13 +49,7 @@ export function applyAccessChanges(
 	return working;
 }
 
-/**
- * Gives each changed type of a project the requested composed verdict with the fewest project
- * rules. `allow` and `deny` first remove the `name` rules for the type, and place a `name` rule
- * only when the project and instance rules that remain give a different verdict. When the
- * instance denies the type, no project rule changes the verdict, so the requested rule is placed
- * as `applyAccessChanges` places it. The module README explains this.
- */
+/** Places the fewest project rules that give each type the requested verdict (see README). */
 export function applyProjectAccessChanges(
 	project: { readonly rules: readonly PolicyRule[]; readonly defaultAction: PolicyAction },
 	instance: ScopePolicy,
@@ -69,32 +63,42 @@ export function applyProjectAccessChanges(
 			resolvers.policedType(typeName),
 			resolvers.resolvePackage,
 		);
-	const instanceDenies = (typeName: string) =>
-		evaluateType(
-			instance.attachments,
-			instance.defaultAction,
-			resolvers.policedType(typeName),
-			resolvers.resolvePackage,
-		).action === 'deny';
+	// No project rule changes the verdict of these types, so they get the requested rule as asked.
+	const deniedByInstance = new Set(
+		changes
+			.map(({ type }) => type)
+			.filter(
+				(typeName) =>
+					evaluateType(
+						instance.attachments,
+						instance.defaultAction,
+						resolvers.policedType(typeName),
+						resolvers.resolvePackage,
+					).action === 'deny',
+			),
+	);
+	const isVerdictChange = ({ type, access }: TypeAccessChange) =>
+		(access === 'allow' || access === 'deny') && !deniedByInstance.has(type);
 
 	let working = [...project.rules];
 
-	for (const { type: typeName, access } of basesFirst(changes, resolvers.policedType)) {
-		const withoutRules = withoutNameRules(working, typeName, resolvers.policedType);
-		// `delegate` is placed as asked, so the project rule validation rejects it.
-		const reached =
-			access === 'inherit' ||
-			(access !== 'delegate' &&
-				!instanceDenies(typeName) &&
-				verdictOf(withoutRules, typeName).action === access);
+	for (const change of basesFirst(changes, resolvers.policedType)) {
+		const { type: typeName, access } = change;
+		if (access !== 'inherit' && !isVerdictChange(change)) {
+			working = withNameRule(working, typeName, access, resolvers).rules;
+			continue;
+		}
 
+		const withoutRules = withoutNameRules(working, typeName, resolvers.policedType);
+		const reached = access === 'inherit' || verdictOf(withoutRules, typeName).action === access;
 		working = reached ? withoutRules : withNameRule(working, typeName, access, resolvers).rules;
 	}
 
-	for (const { type: typeName, access } of changes) {
-		if ((access !== 'allow' && access !== 'deny') || instanceDenies(typeName)) continue;
-		if (verdictOf(working, typeName).action !== access) {
-			throw new UnexpectedError(`The project rules do not give "${typeName}" "${access}"`);
+	for (const change of changes.filter(isVerdictChange)) {
+		if (verdictOf(working, change.type).action !== change.access) {
+			throw new UnexpectedError(
+				`The project rules do not give "${change.type}" "${change.access}"`,
+			);
 		}
 	}
 

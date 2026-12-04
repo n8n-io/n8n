@@ -36,11 +36,7 @@ export class SetInstanceTypeAccessDto extends Z.class({
 	version: versionSchema,
 }) {}
 
-/**
- * Same shape as `SetInstanceTypeAccessDto`, except `delegate`: no scope is narrower than project.
- * The server reads `allow` and `deny` as the composed verdict and places the fewest project rules
- * for it.
- */
+/** Same as `SetInstanceTypeAccessDto`, except `delegate`: no scope is narrower than project. */
 export class SetProjectTypeAccessDto extends Z.class({
 	changes: changeListFor(nonDelegatingTypeAccessChangeSchema),
 	version: versionSchema,

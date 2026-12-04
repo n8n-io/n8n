@@ -305,7 +305,7 @@ describe('applyAccessChanges', () => {
 });
 
 describe('applyProjectAccessChanges', () => {
-	const instanceOf = (rules: PolicyRule[], defaultAction: PolicyAction = 'allow'): ScopePolicy => ({
+	const scopeOf = (rules: PolicyRule[], defaultAction: PolicyAction = 'allow'): ScopePolicy => ({
 		attachments: [{ policyId: 'instance', rules, priority: 0, isFloor: false }],
 		defaultAction,
 	});
@@ -318,10 +318,10 @@ describe('applyProjectAccessChanges', () => {
 		policedType = nodePolicedType,
 		resolvePackage = nodeTypePackageResolver,
 	) =>
-		evaluateComposedType(instance, instanceOf([...rules]), policedType(typeName), resolvePackage)
+		evaluateComposedType(instance, scopeOf([...rules]), policedType(typeName), resolvePackage)
 			.action;
 
-	const delegateSlack = instanceOf([
+	const delegateSlack = scopeOf([
 		rule('delegate-slack', 'delegate', { kind: 'name', value: SLACK }),
 	]);
 
@@ -385,7 +385,7 @@ describe('applyProjectAccessChanges', () => {
 
 	it('allow lifts a project package deny with a name rule before it', () => {
 		const before = [rule('deny-base', 'deny', { kind: 'package', value: 'n8n-nodes-base' })];
-		const instance = instanceOf([]);
+		const instance = scopeOf([]);
 
 		const after = applyProjectAccessChanges(
 			projectOf(before),
@@ -402,7 +402,7 @@ describe('applyProjectAccessChanges', () => {
 	it('allow under an instance allow removes the project allow rule', () => {
 		const after = applyProjectAccessChanges(
 			projectOf([rule('allow-slack', 'allow', { kind: 'name', value: SLACK })]),
-			instanceOf([]),
+			scopeOf([]),
 			[{ type: SLACK, access: 'allow' }],
 			nodeResolvers(),
 		);
@@ -417,14 +417,14 @@ describe('applyProjectAccessChanges', () => {
 		]);
 		const changes: TypeAccessChange[] = [{ type: SLACK, access: 'allow' }];
 
-		const once = applyProjectAccessChanges(project, instanceOf([]), changes, resolvers);
-		const twice = applyProjectAccessChanges(projectOf(once), instanceOf([]), changes, resolvers);
+		const once = applyProjectAccessChanges(project, scopeOf([]), changes, resolvers);
+		const twice = applyProjectAccessChanges(projectOf(once), scopeOf([]), changes, resolvers);
 
 		expect(twice).toEqual(once);
 	});
 
 	it('places the requested rule when the instance denies the type', () => {
-		const instance = instanceOf([rule('deny-slack', 'deny', { kind: 'name', value: SLACK })]);
+		const instance = scopeOf([rule('deny-slack', 'deny', { kind: 'name', value: SLACK })]);
 
 		const after = applyProjectAccessChanges(
 			projectOf([]),
@@ -438,7 +438,7 @@ describe('applyProjectAccessChanges', () => {
 	});
 
 	describe('generated tool variants', () => {
-		const delegateGmail = instanceOf([
+		const delegateGmail = scopeOf([
 			rule('delegate-gmail', 'delegate', { kind: 'name', value: GMAIL }),
 		]);
 		const allowGmail = [rule('allow-gmail', 'allow', { kind: 'name', value: GMAIL })];
@@ -507,7 +507,7 @@ describe('applyProjectAccessChanges', () => {
 	});
 
 	describe('credential extends rules', () => {
-		const instance = instanceOf([
+		const instance = scopeOf([
 			rule('delegate-oauth2', 'delegate', { kind: 'extends', value: 'oAuth2Api' }),
 		]);
 		const before = [rule('allow-google', 'allow', { kind: 'extends', value: 'googleOAuth2Api' })];

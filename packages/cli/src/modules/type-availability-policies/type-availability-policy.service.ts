@@ -822,6 +822,7 @@ export class TypeAvailabilityPolicyService {
 		expectedVersion: number,
 		updatedBy: string,
 		ctx: OperationContext = {},
+		instanceForLint?: EffectivePolicy,
 	): Promise<{
 		scopeId: string;
 		defaultAction: PolicyAction;
@@ -832,7 +833,8 @@ export class TypeAvailabilityPolicyService {
 		assertNoDelegateAtProjectScope(projectId, input.defaultAction, input.rules);
 		this.assertRulesValid(kind, input.rules);
 		await this.assertTeamProject(projectId);
-		const instance = await this.readInstanceForLint(kind, projectId, input.rules);
+		const instance =
+			instanceForLint ?? (await this.readInstanceForLint(kind, projectId, input.rules));
 		const warnings = this.lintRules(kind, input.rules, instance);
 
 		const result = await this.transactionRunner.run({}, async (ctx) => {
@@ -1087,6 +1089,8 @@ export class TypeAvailabilityPolicyService {
 			{ rules, defaultAction: effective.defaultAction },
 			expectedVersion,
 			updatedBy,
+			{},
+			instance ?? undefined,
 		);
 	}
 
