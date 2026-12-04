@@ -76,6 +76,16 @@ function snippetAround(text: string, query: string): string {
 	return `${start > 0 ? '...' : ''}${flat.slice(start, end)}${end < flat.length ? '...' : ''}`;
 }
 
+function withoutBuilderText(transcript: string): string {
+	return transcript
+		.replace(/^<preview_session_context>\nPreview session transcript/, 'Session transcript')
+		.replace(
+			'\n\nThe user shared this transcript of a real conversation with the target agent\nso you can assess its behavior and improve its configuration.',
+			'',
+		)
+		.replace(/\n<\/preview_session_context>$/, '');
+}
+
 function toTurnEvent(event: TimelineEvent): AgentTurnTimelineEvent[] {
 	switch (event.type) {
 		case 'text':
@@ -152,12 +162,14 @@ async function sessionServices() {
 		{ AgentExecutionRepository },
 		{ AgentSessionStopService },
 		{ parseStandardApprovalSuspension },
+		{ toSessionTitle },
 	] = await Promise.all([
 		runServices(),
 		import('@/modules/agents/integrations/n8n-checkpoint-storage.js'),
 		import('@/modules/agents/repositories/agent-execution.repository.js'),
 		import('@/modules/agents/agent-session-stop.service.js'),
 		import('@/modules/agents/standard-approval.js'),
+		import('@/modules/agents/agent-session-read.js'),
 	]);
 	return {
 		...run,
@@ -165,6 +177,7 @@ async function sessionServices() {
 		executionRows: Container.get(AgentExecutionRepository),
 		sessionStop: Container.get(AgentSessionStopService),
 		parseStandardApprovalSuspension,
+		toSessionTitle,
 	};
 }
 
@@ -187,7 +200,7 @@ async function transcriptServices() {
 		session,
 		{ AgentMessageRepository },
 		{ formatAgentSessionTranscriptPage },
-		{ toAgentSessionDetail, toSessionTitle },
+		{ toAgentSessionDetail },
 	] = await Promise.all([
 		sessionServices(),
 		import('@/modules/agents/repositories/agent-message.repository.js'),
@@ -199,7 +212,6 @@ async function transcriptServices() {
 		messages: Container.get(AgentMessageRepository),
 		formatAgentSessionTranscriptPage,
 		toAgentSessionDetail,
-		toSessionTitle,
 	};
 }
 
@@ -368,6 +380,7 @@ export class AgentToolAdapter extends AgentToolPort {
 				toolCallId,
 				toolName: approval.toolName,
 				displayName: approval.displayName ?? null,
+				description: approval.description ?? null,
 				args: approval.args,
 			});
 		}
@@ -375,7 +388,7 @@ export class AgentToolAdapter extends AgentToolPort {
 			agentId: thread.agentId,
 			agentName: thread.agentName,
 			projectId: thread.projectId,
-			sessionTitle: thread.title,
+			sessionTitle: services.toSessionTitle(thread.title, thread.sessionNumber),
 			executions,
 			pendingApprovals,
 			waitsForOtherInput,
@@ -424,6 +437,7 @@ export class AgentToolAdapter extends AgentToolPort {
 		caller: AgentToolCaller,
 		sessionId: string,
 	): Promise<AgentSessionStatus | null> {
+		if (!this.agentsEnabled()) return null;
 		const services = await sessionServices();
 		const thread = await this.findOwnedThread(services, projectId, caller, sessionId);
 		if (!thread) return null;
@@ -441,7 +455,7 @@ export class AgentToolAdapter extends AgentToolPort {
 			agentId: thread.agentId,
 			agentName: thread.agentName,
 			projectId: thread.projectId,
-			title: thread.title,
+			title: services.toSessionTitle(thread.title, thread.sessionNumber),
 			state: pendingApprovals.length > 0 ? 'awaiting_approval' : running ? 'running' : 'idle',
 			pendingApprovals,
 		};
@@ -471,7 +485,7 @@ export class AgentToolAdapter extends AgentToolPort {
 					sessionId: threadId,
 					agentId: thread.agentId,
 					agentName: thread.agentName,
-					title: thread.title,
+					title: services.toSessionTitle(thread.title, thread.sessionNumber),
 					status: await this.listStatus(services, thread.agentId, threadId),
 					lastActivityAt: lastMessageAt.toISOString(),
 				};
@@ -516,7 +530,7 @@ export class AgentToolAdapter extends AgentToolPort {
 			agentId: thread.agentId,
 			agentName: thread.agentName,
 			title,
-			transcript: page.transcript,
+			transcript: withoutBuilderText(page.transcript),
 			nextCursor: page.nextCursor,
 		};
 	}
@@ -544,7 +558,7 @@ export class AgentToolAdapter extends AgentToolPort {
 				sessionId: row.threadId,
 				agentId: thread.agentId,
 				agentName: thread.agentName,
-				title: thread.title,
+				title: services.toSessionTitle(thread.title, thread.sessionNumber),
 				snippet: snippetAround(text, query),
 				at: row.createdAt.toISOString(),
 			});

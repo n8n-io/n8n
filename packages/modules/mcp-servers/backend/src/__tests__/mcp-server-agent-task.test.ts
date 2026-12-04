@@ -177,6 +177,7 @@ describe('toTaskState', () => {
 						toolCallId: 'call-refund',
 						toolName: 'send_refund',
 						displayName: 'Send refund',
+						description: null,
 						args: { input: { invoice: '4411', amount: 120 } },
 					},
 				],
@@ -185,10 +186,56 @@ describe('toTaskState', () => {
 		);
 		expect(state.status).toBe('input_required');
 		const request = state.inputRequests?.['call-refund'];
-		expect(request?.params.message).toContain('Invoice specialist ("Invoice 4411")');
-		expect(request?.params.message).toContain('"Send refund"');
-		expect(request?.params.message).toContain('{"invoice":"4411","amount":120}');
-		expect(request?.params.requestedSchema.required).toEqual(['approve']);
+		expect(request?.params.message).toContain(
+			'Invoice specialist (session "Invoice 4411") wants to run "Send refund".',
+		);
+		expect(request?.params.message).toContain('\nInvoice: 4411\nAmount: 120\n');
+		expect(request?.params.requestedSchema).toEqual({
+			type: 'object',
+			properties: {
+				note: expect.objectContaining({
+					type: 'string',
+					title: 'Note to the specialist (optional)',
+				}),
+			},
+			required: [],
+		});
+	});
+
+	it('shows the approval description and each input value on its own lines', () => {
+		const body = `Hello Jana,\n${'The export works again. '.repeat(100)}`;
+		const state = toTaskState(
+			snapshot({
+				executions: [parked],
+				pendingApprovals: [
+					{
+						toolCallId: 'call-mail',
+						toolName: 'send_customer_update',
+						displayName: null,
+						description: 'Send the update about the export failures to Acme Corp.',
+						args: {
+							input: {
+								to_email: 'jana@acme.example',
+								subject: 'Export failures',
+								body,
+								__approvalDescription: 'hidden',
+								cc: null,
+							},
+						},
+					},
+				],
+			}),
+			context(),
+		);
+		const message = state.inputRequests?.['call-mail']?.params.message ?? '';
+		expect(message).toContain('wants to run "Send customer update".');
+		expect(message).toContain('\n\nSend the update about the export failures to Acme Corp.\n');
+		expect(message).toContain(
+			'\nTo email: jana@acme.example\nSubject: Export failures\nBody:\nHello Jana,\n',
+		);
+		expect(message).toContain(`${body.slice(0, 1_497)}...`);
+		expect(message).not.toContain('hidden');
+		expect(message).not.toContain('Cc');
 	});
 
 	it('does not ask again for an approval that was answered but not yet resumed', () => {
@@ -196,7 +243,13 @@ describe('toTaskState', () => {
 			snapshot({
 				executions: [parked],
 				pendingApprovals: [
-					{ toolCallId: 'call-refund', toolName: 'send_refund', displayName: null, args: {} },
+					{
+						toolCallId: 'call-refund',
+						toolName: 'send_refund',
+						displayName: null,
+						description: null,
+						args: {},
+					},
 				],
 			}),
 			context({ answeredToolCallIds: new Set(['call-refund']), answeredAt: NOW - 1_000 }),
@@ -209,7 +262,13 @@ describe('toTaskState', () => {
 			snapshot({
 				executions: [parked],
 				pendingApprovals: [
-					{ toolCallId: 'call-refund', toolName: 'send_refund', displayName: null, args: {} },
+					{
+						toolCallId: 'call-refund',
+						toolName: 'send_refund',
+						displayName: null,
+						description: null,
+						args: {},
+					},
 				],
 			}),
 			context({
@@ -225,7 +284,13 @@ describe('toTaskState', () => {
 	it('stays working after an answer that came long after the run parked', () => {
 		const longParked = execution({ ...parked, updatedAt: NOW - 600_000, stoppedAt: NOW - 600_000 });
 		const pending = [
-			{ toolCallId: 'call-refund', toolName: 'send_refund', displayName: null, args: {} },
+			{
+				toolCallId: 'call-refund',
+				toolName: 'send_refund',
+				displayName: null,
+				description: null,
+				args: {},
+			},
 		];
 		const answered = context({
 			answeredToolCallIds: new Set(['call-refund']),
@@ -280,7 +345,7 @@ describe('toTaskState', () => {
 			sessionId: SESSION,
 			answer: 'The refund is sent.',
 			activity: {
-				steps: 1,
+				toolCalls: 1,
 				tools: [{ tool: 'Send refund', calls: 1 }],
 				approvals: [{ tool: 'Send refund', decision: 'approved' }],
 			},
@@ -315,7 +380,7 @@ describe('toTaskState', () => {
 			context({ answeredToolCallIds: new Set(['call-refund']), answeredAt: NOW - 1_000 }),
 		);
 		expect(resultBody(state)?.activity).toMatchObject({
-			steps: 1,
+			toolCalls: 1,
 			tools: [{ tool: 'Send refund', calls: 1 }],
 			failedToolCalls: 0,
 		});
@@ -334,7 +399,7 @@ describe('toTaskState', () => {
 		).toBe('working');
 	});
 
-	it('answers with the text after the last message that steered the run', () => {
+	it('answers with the reply to each message of a steered run', () => {
 		const steered = execution({
 			status: 'success',
 			timeline: [
@@ -344,7 +409,8 @@ describe('toTaskState', () => {
 			],
 		});
 		const state = toTaskState(snapshot({ executions: [steered] }), context());
-		expect(resultBody(state)?.answer).toBe('PINEAPPLE revenue grew 4%.');
+		expect(resultBody(state)?.answer).toBe('Here is the Q3 summary.\n\nPINEAPPLE revenue grew 4%.');
+		expect(resultBody(state)?.activity).toMatchObject({ replies: 2, toolCalls: 0 });
 	});
 
 	it('maps a stopped session to cancelled', () => {

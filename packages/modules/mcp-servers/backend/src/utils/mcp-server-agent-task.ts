@@ -51,6 +51,7 @@ export interface TaskContext {
 	url: string;
 	answeredToolCallIds: ReadonlySet<string>;
 	answeredAt?: number;
+	sessionNote?: string;
 	queuedMessages: number;
 	failure?: { at: number; message: string };
 	startedAt: number;
@@ -103,15 +104,21 @@ function toolCalls(executions: AgentTurnExecution[]): ToolCallEvent[] {
 	return [...calls.values()];
 }
 
-function finalText(execution: AgentTurnExecution): string {
-	const lastBreak = execution.timeline.findLastIndex(
-		(event) => event.type === 'tool-call' || event.type === 'input',
-	);
-	return execution.timeline
-		.slice(lastBreak + 1)
-		.flatMap((event) => (event.type === 'text' ? [event.content] : []))
-		.join('')
-		.trim();
+function replies(executions: AgentTurnExecution[]): string[] {
+	const texts: string[] = [];
+	for (const execution of executions) {
+		let reply = '';
+		for (const event of execution.timeline) {
+			if (event.type === 'text') reply += event.content;
+			else if (event.type === 'tool-call' || event.type === 'suspension') reply = '';
+			else if (event.type === 'input') {
+				if (reply.trim()) texts.push(reply.trim());
+				reply = '';
+			}
+		}
+		if (reply.trim()) texts.push(reply.trim());
+	}
+	return texts;
 }
 
 function runningMessage(executions: AgentTurnExecution[], current: AgentTurnExecution): string {
@@ -151,7 +158,8 @@ function activitySummary(executions: AgentTurnExecution[]) {
 	const last = executions.at(-1);
 	const end = last ? (last.stoppedAt ?? last.updatedAt) : 0;
 	return {
-		steps: calls.length,
+		replies: replies(executions).length,
+		toolCalls: calls.length,
 		tools: [...counts].map(([tool, calls]) => ({ tool, calls })),
 		failedToolCalls: calls.filter((call) => call.endTime !== 0 && !call.success).length,
 		approvals: approvalsGiven(executions),
@@ -184,6 +192,7 @@ function resultOf(
 		agent: snapshot.agentName,
 		sessionId: context.sessionId,
 		...(snapshot.sessionTitle && { title: snapshot.sessionTitle }),
+		...(context.sessionNote && { sessionNote: context.sessionNote }),
 		...(outcome.answer !== undefined && { answer: outcome.answer }),
 		...(outcome.error !== undefined && { error: outcome.error }),
 		activity: activitySummary(executions),
@@ -228,40 +237,57 @@ function failureResult(
 	};
 }
 
-function formatArgs(args: unknown): string {
-	if (args === undefined || args === null) return '';
+const APPROVAL_VALUE_MAX_LENGTH = 1_500;
+
+function shortenValue(text: string): string {
+	return text.length > APPROVAL_VALUE_MAX_LENGTH
+		? `${text.slice(0, APPROVAL_VALUE_MAX_LENGTH - 3)}...`
+		: text;
+}
+
+function approvalInputLines(args: unknown): string[] {
+	if (args === undefined || args === null) return [];
 	const source = isRecord(args) && isRecord(args.input) ? args.input : args;
-	const text = typeof source === 'string' ? source : JSON.stringify(source);
-	return text.length > 300 ? `${text.slice(0, 297)}...` : text;
+	if (!isRecord(source)) {
+		return [shortenValue(typeof source === 'string' ? source : JSON.stringify(source))];
+	}
+	return Object.entries(source).flatMap(([key, value]) => {
+		if (key.startsWith('__') || value === undefined || value === null || value === '') return [];
+		const text = shortenValue(typeof value === 'string' ? value : JSON.stringify(value));
+		const label = humanizeToolName(key);
+		return text.includes('\n') ? [`${label}:`, text] : [`${label}: ${text}`];
+	});
 }
 
 export function approvalRequest(
 	snapshot: AgentTurnSnapshot,
 	approval: AgentPendingApproval,
 ): ElicitationRequest {
-	const session = snapshot.sessionTitle ? `"${snapshot.sessionTitle}"` : 'a session';
-	const args = formatArgs(approval.args);
+	const session = snapshot.sessionTitle ? ` (session "${snapshot.sessionTitle}")` : '';
 	const tool = approval.displayName?.trim() || humanizeToolName(approval.toolName);
+	const description = approval.description?.trim();
+	const input = approvalInputLines(approval.args);
 	return {
 		method: 'elicitation/create',
 		params: {
 			mode: 'form',
 			message: [
-				`${snapshot.agentName} (${session}) wants to run "${tool}".`,
-				...(args ? [`Input: ${args}`] : []),
-				'Approve this action?',
+				`${snapshot.agentName}${session} wants to run "${tool}".`,
+				...(description ? ['', description] : []),
+				...(input.length > 0 ? ['', ...input] : []),
+				'',
+				'Accept to approve, or Decline.',
 			].join('\n'),
 			requestedSchema: {
 				type: 'object',
 				properties: {
-					approve: { type: 'boolean', title: 'Approve' },
-					reason: {
+					note: {
 						type: 'string',
-						title: 'Reason',
-						description: 'Optional. The agent reads it, for example to explain a decline.',
+						title: 'Note to the specialist (optional)',
+						description: 'The specialist reads it, for example to explain a decline.',
 					},
 				},
-				required: ['approve'],
+				required: [],
 			},
 		},
 	};
@@ -359,7 +385,7 @@ export function toTaskState(snapshot: AgentTurnSnapshot | null, context: TaskCon
 				status: 'completed',
 				result: resultOf(snapshot, executions, context, {
 					status: 'completed',
-					answer: finalText(latest),
+					answer: replies(executions).join('\n\n'),
 				}),
 			};
 		}

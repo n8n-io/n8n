@@ -749,6 +749,40 @@ describe('Custom MCP server runtime with an agent tool', () => {
 		await client.close();
 	});
 
+	it('sends the message to a running session of the agent and starts no new run', async () => {
+		const agents = Container.get(AgentToolPort);
+		const run = vi.spyOn(agents, 'run');
+		const status = vi.spyOn(agents, 'sessionStatus').mockResolvedValue({
+			agentId: AGENT_ID,
+			agentName: 'Copywriter',
+			projectId: project.id,
+			title: 'Launch post',
+			state: 'running',
+			pendingApprovals: [],
+		});
+		const steer = vi.spyOn(agents, 'sendToRunningSession').mockResolvedValue(true);
+		const client = await connect(await tokenFor(viewer, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({
+			name: 'write_copy',
+			arguments: { message: 'Make it shorter.', sessionId: 'session-1~mx93w2wl' },
+		});
+
+		expect(run).not.toHaveBeenCalled();
+		expect(steer).toHaveBeenCalledWith(
+			project.id,
+			{ serverId, userId: viewer.id },
+			'session-1',
+			'Make it shorter.',
+		);
+		const [content] = result.content as { text: string }[];
+		expect(JSON.parse(content.text)).toMatchObject({ sessionId: 'session-1', status: 'delivered' });
+		await client.close();
+		status.mockRestore();
+		steer.mockRestore();
+		run.mockRestore();
+	});
+
 	it('continues the session that the client sends', async () => {
 		const run = vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
 			answer: new Promise(() => {}),

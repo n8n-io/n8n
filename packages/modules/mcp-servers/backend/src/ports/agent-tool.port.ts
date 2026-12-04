@@ -70,6 +70,7 @@ export interface AgentPendingApproval {
 	toolCallId: string;
 	toolName: string;
 	displayName: string | null;
+	description: string | null;
 	args: unknown;
 }
 
@@ -77,7 +78,7 @@ export interface AgentTurnSnapshot {
 	agentId: string;
 	agentName: string;
 	projectId: string;
-	sessionTitle: string | null;
+	sessionTitle: string;
 	executions: AgentTurnExecution[];
 	pendingApprovals: AgentPendingApproval[];
 	waitsForOtherInput: boolean;
@@ -88,7 +89,7 @@ export interface AgentSessionStatus {
 	agentId: string;
 	agentName: string;
 	projectId: string;
-	title: string | null;
+	title: string;
 	state: 'running' | 'awaiting_approval' | 'idle';
 	pendingApprovals: string[];
 }
@@ -104,7 +105,7 @@ export interface AgentSessionListItem {
 	sessionId: string;
 	agentId: string;
 	agentName: string;
-	title: string | null;
+	title: string;
 	status: AgentSessionListStatus;
 	lastActivityAt: string;
 }
@@ -119,7 +120,7 @@ export type AgentSessionTranscript =
 			status: 'ok';
 			agentId: string;
 			agentName: string;
-			title: string | null;
+			title: string;
 			transcript: string;
 			nextCursor: string | null;
 	  }
@@ -129,7 +130,7 @@ export interface AgentSessionSearchHit {
 	sessionId: string;
 	agentId: string;
 	agentName: string;
-	title: string | null;
+	title: string;
 	snippet: string;
 	at: string;
 }

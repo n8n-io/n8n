@@ -24,7 +24,12 @@ import type { McpServerTool } from '../database/entities/mcp-server-tool.entity'
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
-import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
+import {
+	AgentToolPort,
+	type AgentSessionStatus,
+	type AgentToolCaller,
+	type AgentToolRefusal,
+} from '../ports/agent-tool.port';
 import { NodeToolPort, type NodeToolRefusal } from '../ports/node-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import { SkillPort } from '../ports/skill.port';
@@ -213,6 +218,12 @@ function invalidFixedInputsMessage(names: string[]): string {
 	return names.length === 1
 		? `The fixed value for input ${list} no longer matches the workflow trigger. Ask a builder of the server to update the tool.`
 		: `The fixed values for inputs ${list} no longer match the workflow trigger. Ask a builder of the server to update the tool.`;
+}
+
+function requestedSessionIdOf(sessionId: unknown): string | undefined {
+	if (typeof sessionId !== 'string') return undefined;
+	const id = sessionId.trim().split('~')[0];
+	return id === '' ? undefined : id;
 }
 
 function agentRunningMessage(sessionId: string): string {
@@ -692,29 +703,14 @@ export class McpServerRuntimeService {
 		}
 		const parsed = sendMessageArguments.safeParse(request.params.arguments ?? {});
 		if (!parsed.success) return { invalidInput: 'Send a "sessionId" and a "message".' };
-		if (status.state === 'awaiting_approval') {
-			const message = `The session waits for your approval of ${status.pendingApprovals.join(', ')}. Answer the approval request first, or stop the session with stop_session.`;
-			return { status: 'error', result: errorResult(message), errorMessage: message };
-		}
-		if (status.state === 'running') {
-			const delivered = await this.agents.sendToRunningSession(
-				server.projectId,
-				agentCaller,
-				parsed.data.sessionId,
-				parsed.data.message,
-			);
-			if (!delivered) {
-				const message = `There is no session "${parsed.data.sessionId}" of yours on this server.`;
-				return { status: 'error', result: errorResult(message), errorMessage: message };
-			}
-			const text = JSON.stringify({
-				sessionId: parsed.data.sessionId,
-				agent: status.agentName,
-				status: 'delivered',
-				message: `${status.agentName} gets the message at its next step. The running task continues, and its result includes the answer.`,
-			});
-			return { status: 'success', result: { content: [{ type: 'text', text }] } };
-		}
+		const busy = await this.messageBusySession(
+			server.projectId,
+			agentCaller,
+			parsed.data.sessionId,
+			parsed.data.message,
+			status,
+		);
+		if (busy) return busy;
 		const agentTool = (await this.tools.listByServerAndKind(server.id, 'agent')).find(
 			(tool) => tool.targetId === status.agentId,
 		);
@@ -735,6 +731,53 @@ export class McpServerRuntimeService {
 			caller,
 			asTask,
 		);
+	}
+
+	private async messageSessionOfAgent(
+		projectId: string,
+		agentCaller: AgentToolCaller,
+		agentId: string,
+		sessionId: string | undefined,
+		message: string,
+	): Promise<CallOutcome | null> {
+		if (!sessionId) return null;
+		const status = await this.agents.sessionStatus(projectId, agentCaller, sessionId);
+		if (status?.agentId !== agentId) return null;
+		return await this.messageBusySession(projectId, agentCaller, sessionId, message, status);
+	}
+
+	private async messageBusySession(
+		projectId: string,
+		agentCaller: AgentToolCaller,
+		sessionId: string,
+		message: string,
+		status: AgentSessionStatus,
+	): Promise<CallOutcome | null> {
+		if (status.state === 'awaiting_approval') {
+			const text = `The session waits for your approval of ${status.pendingApprovals.join(', ')}. Answer the approval request first, or stop the session with stop_session.`;
+			return { status: 'error', result: errorResult(text), errorMessage: text };
+		}
+		if (status.state !== 'running') return null;
+		const delivered = await this.agents.sendToRunningSession(
+			projectId,
+			agentCaller,
+			sessionId,
+			message,
+		);
+		if (!delivered) {
+			const text = `There is no session "${sessionId}" of yours on this server.`;
+			return { status: 'error', result: errorResult(text), errorMessage: text };
+		}
+		const text = JSON.stringify({
+			sessionId,
+			agent: status.agentName,
+			status: 'delivered',
+			message: `${status.agentName} gets the message at its next step. The running task continues, and its result includes the answer.`,
+		});
+		return {
+			status: 'success',
+			result: { content: [{ type: 'text', text }] },
+		};
 	}
 
 	private async inputSchema(server: McpServer, tool: McpServerTool): Promise<ToolInputSchema> {
@@ -906,8 +949,15 @@ export class McpServerRuntimeService {
 		if (typeof message !== 'string' || message.trim() === '') {
 			return { invalidInput: AGENT_MISSING_MESSAGE };
 		}
-		const requestedSessionId =
-			typeof sessionId === 'string' && sessionId.trim() !== '' ? sessionId.trim() : undefined;
+		const requestedSessionId = requestedSessionIdOf(sessionId);
+		const busy = await this.messageSessionOfAgent(
+			server.projectId,
+			{ serverId: server.id, userId: caller.userId },
+			agentId,
+			requestedSessionId,
+			message,
+		);
+		if (busy) return busy;
 
 		const run = await this.inRunSlot(
 			server.id,
@@ -952,7 +1002,11 @@ export class McpServerRuntimeService {
 			}
 			case 'running': {
 				const message = agentRunningMessage(run.sessionId);
-				return { status: 'unfinished', result: errorResult(message), errorMessage: message };
+				return {
+					status: 'unfinished',
+					result: errorResult(message),
+					errorMessage: message,
+				};
 			}
 		}
 	}
@@ -967,9 +1021,16 @@ export class McpServerRuntimeService {
 		if (typeof message !== 'string' || message.trim() === '') {
 			return { invalidInput: AGENT_MISSING_MESSAGE };
 		}
-		const requestedSessionId =
-			typeof sessionId === 'string' && sessionId.trim() !== '' ? sessionId.trim() : undefined;
+		const requestedSessionId = requestedSessionIdOf(sessionId);
 		const agentCaller = { serverId: server.id, userId: caller.userId };
+		const busy = await this.messageSessionOfAgent(
+			server.projectId,
+			agentCaller,
+			agentId,
+			requestedSessionId,
+			message,
+		);
+		if (busy) return busy;
 		const startedAt = Date.now();
 		const run = await this.inRunSlot(
 			server.id,
@@ -1008,8 +1069,14 @@ export class McpServerRuntimeService {
 			run.sessionId,
 			startedAt,
 			run.answer,
+			requestedSessionId !== undefined && requestedSessionId !== run.sessionId
+				? AGENT_NEW_SESSION_NOTE
+				: undefined,
 		);
-		return { status: 'unfinished', result: taskResultOf(view) };
+		return {
+			status: 'unfinished',
+			result: taskResultOf(view),
+		};
 	}
 
 	private async runWorkflowTool(

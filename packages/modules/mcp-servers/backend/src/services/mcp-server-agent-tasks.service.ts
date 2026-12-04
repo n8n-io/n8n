@@ -29,6 +29,7 @@ export const TASK_NOT_FOUND_MESSAGE = 'Failed to retrieve task: Task not found';
 interface TaskRecord {
 	serverId: string;
 	userId: string;
+	sessionNote?: string;
 }
 
 export type TaskView = TaskState & {
@@ -47,15 +48,15 @@ export class TaskNotFoundError extends Error {
 
 function readDecision(response: unknown): { approved: boolean; reason?: string } | undefined {
 	if (!isRecord(response)) return undefined;
+	const content = isRecord(response.content) ? response.content : {};
+	const note = [content.note, content.reason]
+		.find((value): value is string => typeof value === 'string' && value.trim() !== '')
+		?.trim();
 	if (response.action === 'decline' || response.action === 'cancel') {
-		return { approved: false, reason: 'The user declined the action.' };
+		return { approved: false, reason: note ?? 'The user declined the action.' };
 	}
-	if (response.action !== 'accept' || !isRecord(response.content)) return undefined;
-	const reason =
-		typeof response.content.reason === 'string' && response.content.reason.trim() !== ''
-			? response.content.reason.trim()
-			: undefined;
-	return { approved: response.content.approve === true, ...(reason && { reason }) };
+	if (response.action !== 'accept') return undefined;
+	return { approved: content.approve !== false, ...(note && { reason: note }) };
 }
 
 @Service()
@@ -84,11 +85,12 @@ export class McpServerAgentTasks {
 		sessionId: string,
 		startedAt: number,
 		answer: Promise<AgentToolAnswer>,
+		sessionNote?: string,
 	): Promise<TaskView> {
 		const taskId = toTaskId(sessionId, startedAt);
 		await this.cache.set(
 			this.key('task', taskId),
-			{ serverId: server.id, userId: caller.userId } satisfies TaskRecord,
+			{ serverId: server.id, userId: caller.userId, sessionNote } satisfies TaskRecord,
 			TASK_TTL_MS,
 		);
 		this.recordFailures(sessionId, answer);
@@ -121,6 +123,7 @@ export class McpServerAgentTasks {
 				? this.sessionUrl(snapshot.projectId, snapshot.agentId, parsed.sessionId)
 				: this.urls.getInstanceBaseUrl(),
 			...answers,
+			sessionNote: record?.sessionNote,
 			queuedMessages: snapshot?.queuedMessages ?? 0,
 			failure: failure && failure.at >= parsed.startedAt ? failure : undefined,
 			startedAt: parsed.startedAt,
