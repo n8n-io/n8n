@@ -452,6 +452,28 @@ describe('PromotionEnvironmentView', () => {
 			);
 		});
 
+		it('offers the new branch option on a project Promote environment', async () => {
+			api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment()]);
+			api.createPromotionEnvironment.mockResolvedValue(projectEnvironment());
+			await renderAt('/project-environments/add/promote');
+
+			await userEvent.click(await screen.findByTestId('promotion-provider-type-git'));
+			await fillInput('promotion-environment-name-input', 'Billing');
+			await userEvent.click(screen.getByRole('checkbox', { name: /Push to a new branch/ }));
+			await userEvent.click(screen.getByTestId('promotion-environment-save'));
+
+			await waitFor(() =>
+				expect(api.createPromotionEnvironment).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.objectContaining({
+						scope: 'projects',
+						direction: 'promote',
+						settings: expect.objectContaining({ createBranchOnPromotion: true }),
+					}),
+				),
+			);
+		});
+
 		it.each([
 			{ path: '/project-environments/add/apply', button: 'Cancel' },
 			{ path: '/project-environments/add/apply', button: 'Back to Project environments' },
