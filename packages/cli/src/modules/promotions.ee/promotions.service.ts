@@ -37,7 +37,13 @@ import path from 'node:path';
 import { jsonParse } from 'n8n-workflow';
 import { z } from 'zod';
 
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import {
+	BadRequestError,
+	ConflictError,
+	ForbiddenError,
+	LockedError,
+	NotFoundError,
+} from '@n8n/errors';
 
 import {
 	PackageDirectoryInventoryReader,
@@ -101,7 +107,10 @@ import { PromotionReviewsService } from './promotion-reviews.service';
 import { observePromotion, type ObservedOperation } from './promotion-telemetry';
 import { PromotionWorkingDirectoryService } from './promotion-working-directory.service';
 import { PromotionsGitService } from './promotions-git.service';
-import { PromotionRemoteBranchMissingError } from './promotions-git.error';
+import {
+	PromotionPushRejectedError,
+	PromotionRemoteBranchMissingError,
+} from './promotions-git.error';
 import { PromotionsWorkflowsMovedCrossProjectError } from './promotions-selective-push.error';
 import {
 	buildCacheDescriptor,
@@ -125,6 +134,12 @@ import {
 type ProjectReconciliationResult = { deletedProjectIds: string[] };
 
 type ProjectRemoval = { instanceEnvironmentId: string; commitSha: string };
+
+const PROJECT_LINK_PUSH_REJECTED_MESSAGE =
+	'The Git host rejected the push. To link a project, n8n commits directly to the base branch of the instance Promote environment. Check the branch protection and push rules of this branch on the Git host, and allow the provider credentials to push to it.';
+
+const PROJECT_LINK_LOCKED_MESSAGE =
+	'Another promotion operation is running for the instance Promote environment. Nothing was linked. Try again when it finishes.';
 
 type PushedPromotion = {
 	commitSha: string;
@@ -412,30 +427,35 @@ export class PromotionsService {
 		const input = await this.resolver.resolveInstanceEnvironment('promote');
 		if (!input) return { result: await afterRemoval(), removal: null };
 
-		return await this.withEnvironmentLock(
-			input,
-			async () => await this.resolver.resolveForEnvironment(input.environmentId, 'promote'),
-			async (current, signal) => {
-				const removal = await this.commitProjectRemoval(current, project, actor, signal);
-				try {
-					// After a lost lease an instance Promote can write the folder back, so do not link.
-					throwIfLockLost(signal);
-					return { result: await afterRemoval(), removal };
-				} catch (error) {
-					if (removal) {
-						this.logger.warn(
-							'Failed to save the project link after the project removal was pushed',
-							{
-								...removal,
-								projectId: project.id,
-								userId: actor.id,
-							},
-						);
+		try {
+			return await this.withEnvironmentLock(
+				input,
+				async () => await this.resolver.resolveForEnvironment(input.environmentId, 'promote'),
+				async (current, signal) => {
+					const removal = await this.commitProjectRemoval(current, project, actor, signal);
+					try {
+						// After a lost lease an instance Promote can write the folder back, so do not link.
+						throwIfLockLost(signal);
+						return { result: await afterRemoval(), removal };
+					} catch (error) {
+						if (removal) {
+							this.logger.warn(
+								'Failed to save the project link after the project removal was pushed',
+								{
+									...removal,
+									projectId: project.id,
+									userId: actor.id,
+								},
+							);
+						}
+						throw error;
 					}
-					throw error;
-				}
-			},
-		);
+				},
+			);
+		} catch (error) {
+			if (error instanceof LockedError) throw new LockedError(PROJECT_LINK_LOCKED_MESSAGE);
+			throw error;
+		}
 	}
 
 	/** Null when the base branch does not exist yet or does not hold the project. */
@@ -466,16 +486,28 @@ export class PromotionsService {
 		);
 		if (!removed) return null;
 
-		const { commitSha } = await this.gitService.commitAndPush({
-			...checkout,
-			author: this.commitAuthor(actor),
-			commitMessage: buildProjectRemovalCommitMessage(project),
-			force: false,
-			stagePathspec: PACKAGE_SUBFOLDER,
-			onCheckoutRestored: async () => {},
-			beforePush: () => throwIfLockLost(signal),
-		});
-		return { instanceEnvironmentId: input.environmentId, commitSha };
+		try {
+			const { commitSha } = await this.gitService.commitAndPush({
+				...checkout,
+				author: this.commitAuthor(actor),
+				commitMessage: buildProjectRemovalCommitMessage(project),
+				force: false,
+				stagePathspec: PACKAGE_SUBFOLDER,
+				onCheckoutRestored: async () => {},
+				beforePush: () => throwIfLockLost(signal),
+			});
+			return { instanceEnvironmentId: input.environmentId, commitSha };
+		} catch (error) {
+			if (error instanceof PromotionPushRejectedError) {
+				throw new PromotionPushRejectedError(
+					PROJECT_LINK_PUSH_REJECTED_MESSAGE,
+					undefined,
+					undefined,
+					error,
+				);
+			}
+			throw error;
+		}
 	}
 
 	private promotePreviewChanged(

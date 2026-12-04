@@ -39,6 +39,7 @@ import { deleteTrash, isMissing, moveToTrash } from './promotion-working-directo
 import {
 	PromotionGitError,
 	PromotionLocalGitError,
+	PromotionPushRejectedError,
 	PromotionRemoteBranchMissingError,
 } from './promotions-git.error';
 import {
@@ -1059,7 +1060,10 @@ export class PromotionsGitService {
 			{ ...ctx, cause, ...(httpStatus && { httpStatus }) },
 		);
 		const message = failure?.message ?? GIT_FAILURE_MESSAGE;
-		return remote ? new PromotionGitError(message) : new PromotionLocalGitError(message);
+		if (!remote) return new PromotionLocalGitError(message);
+		return cause === 'push_rejected'
+			? new PromotionPushRejectedError(message)
+			: new PromotionGitError(message);
 	}
 }
 

@@ -473,6 +473,7 @@ describe('Linking a project to its own Promote environment', () => {
 		await release();
 
 		expect(response.status).toBe(423);
+		expect(response.body.message).toMatch(/instance Promote environment\. Nothing was linked\./);
 		expect(await head()).toBe(before);
 		expect(await linkRows()).toEqual([]);
 		expect(linkedEvents()).toEqual([]);
@@ -489,7 +490,8 @@ describe('Linking a project to its own Promote environment', () => {
 		},
 		{
 			case: 'the remote rejects the push',
-			message: /^The Git host rejected the push/,
+			message:
+				/^The Git host rejected the push\. .*base branch of the instance Promote environment\. .*branch protection and push rules.*provider credentials to push/,
 			cause: async () => {
 				const hook = path.join(remoteUrl, 'hooks', 'pre-receive');
 				await writeFile(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
