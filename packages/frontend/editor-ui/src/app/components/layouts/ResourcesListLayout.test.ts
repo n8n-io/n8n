@@ -454,8 +454,16 @@ describe('ResourcesListLayout', () => {
 				const { getAllByTestId, getByTestId } = renderComponent({
 					props: {
 						resources: [
-							{ ...TEST_WORKFLOWS[0], name: 'Older', updatedAt: '2024-01-01T00:00:00.000Z' },
-							{ ...TEST_WORKFLOWS[1], name: 'Newer', updatedAt: '2025-01-01T00:00:00.000Z' },
+							{
+								...TEST_WORKFLOWS[0],
+								name: 'Older',
+								updatedAt: '2024-01-01T00:00:00.000Z',
+							} as Resource,
+							{
+								...TEST_WORKFLOWS[1],
+								name: 'Newer',
+								updatedAt: '2025-01-01T00:00:00.000Z',
+							} as Resource,
 						],
 						type: 'list-full',
 						listColumns: sortableColumns,

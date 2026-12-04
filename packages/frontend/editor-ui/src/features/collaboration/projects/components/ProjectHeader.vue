@@ -607,7 +607,11 @@ const onSelect = (action: string, source: CreateSource) => {
 							:aria-label="i18n.baseText('projects.header.pagePath')"
 							data-test-id="project-page-path"
 						>
-							<span :class="$style.pagePathRoot" :title="projectName" data-test-id="project-name">
+							<span
+								:class="$style.pagePathRoot"
+								:title="projectName ?? undefined"
+								data-test-id="project-name"
+							>
 								{{ projectName }}
 							</span>
 							<N8nIcon icon="chevron-right-12" :size="12" :class="$style.pagePathSeparator" />

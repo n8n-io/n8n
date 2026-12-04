@@ -131,7 +131,6 @@ import {
 	N8nIcon,
 	N8nIconButton,
 	N8nInfoTip,
-	N8nInlineTextEdit,
 	N8nInputLabel,
 	N8nLink,
 	N8nText,
