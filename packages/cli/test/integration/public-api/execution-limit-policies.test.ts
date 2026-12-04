@@ -182,6 +182,15 @@ describe('Public API /api/v1/execution-limits/policies', () => {
 		expect(await policyIdsOf(project.id)).toEqual([id]);
 	});
 
+	test('finds a policy by its id in upper case', async () => {
+		const id = await createPolicy();
+
+		const response = await agent().get(`${POLICIES}/${id.toUpperCase()}`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.id).toBe(id);
+	});
+
 	test('deletes a policy that nothing uses', async () => {
 		const id = await createPolicy();
 
