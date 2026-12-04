@@ -7,11 +7,14 @@ import {
 
 import { tracesSamplerFromEnv } from '../traces-sampler';
 
+const clearSamplerEnv = () => {
+	delete process.env.OTEL_TRACES_SAMPLER;
+	delete process.env.OTEL_TRACES_SAMPLER_ARG;
+};
+
 describe('tracesSamplerFromEnv', () => {
-	afterEach(() => {
-		delete process.env.OTEL_TRACES_SAMPLER;
-		delete process.env.OTEL_TRACES_SAMPLER_ARG;
-	});
+	beforeEach(clearSamplerEnv);
+	afterEach(clearSamplerEnv);
 
 	it.each([
 		[

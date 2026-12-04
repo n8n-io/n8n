@@ -217,7 +217,7 @@ export class OtelSdk {
 	}
 }
 
-// n8n reads OTEL_TRACES_SAMPLER itself, so the SDK reports fallbacks for a sampler that n8n does not use.
+// n8n reads OTEL_TRACES_SAMPLER itself, so these SDK fallbacks apply only to the @n8n/agents providers.
 function isSamplerEnvDiagnostic(args: unknown[]): boolean {
 	const [message] = args;
 	return typeof message === 'string' && message.includes('OTEL_TRACES_SAMPLER');

@@ -5,6 +5,7 @@ import type { TracingSourcesConfig } from '@n8n/config';
 import type { AuthenticatedRequest } from '@n8n/db';
 import {
 	context,
+	type Context,
 	diag,
 	metrics,
 	propagation,
@@ -111,8 +112,8 @@ function releaseHeldExports() {
 	for (const release of heldExports.splice(0)) release();
 }
 
-function startWorkflowSpan() {
-	return trace.getTracer('n8n-workflow').startSpan('workflow.execute');
+function startWorkflowSpan(parent?: Context) {
+	return trace.getTracer('n8n-workflow').startSpan('workflow.execute', {}, parent);
 }
 
 const REMOTE_PARENT = { traceId: '0af7651916cd43dd8448eb211c80319c', spanId: 'b7ad6b7169203331' };
@@ -136,6 +137,8 @@ describe('OtelService on the startup OTel setup', () => {
 	let configureHook: OtelConfigureHook;
 
 	beforeEach(() => {
+		delete process.env.OTEL_TRACES_SAMPLER;
+		delete process.env.OTEL_TRACES_SAMPLER_ARG;
 		process.env.OTEL_NODE_RESOURCE_DETECTORS = 'env';
 		process.env.OTEL_RESOURCE_ATTRIBUTES = 'deployment.environment=repro,service.version=from-env';
 		process.env.OTEL_SERVICE_NAME = 'from-otel-env';
@@ -197,14 +200,14 @@ describe('OtelService on the startup OTel setup', () => {
 		{ parentSampled: false, tracesSampleRate: 1, isRecording: false },
 		{ parentSampled: true, tracesSampleRate: 0, isRecording: true },
 	])(
-		'follows an incoming traceparent with sampled=$parentSampled at sample rate $tracesSampleRate',
+		'samples as 2.47 does with parentSampled=$parentSampled at sample rate $tracesSampleRate',
 		async ({ parentSampled, tracesSampleRate, isRecording }) => {
 			otelSettingsService.loadSettings.mockResolvedValue({ ...enabledSettings, tracesSampleRate });
 			await service.init();
 			const parent =
 				parentSampled === undefined ? ROOT_CONTEXT : remoteParentContext(parentSampled);
 
-			const span = trace.getTracer('n8n-workflow').startSpan('workflow.execute', {}, parent);
+			const span = startWorkflowSpan(parent);
 
 			expect(span.isRecording()).toBe(isRecording);
 		},
@@ -217,10 +220,7 @@ describe('OtelService on the startup OTel setup', () => {
 			service = createService();
 			await service.init();
 
-			trace
-				.getTracer('n8n-workflow')
-				.startSpan('workflow.execute', {}, remoteParentContext(false))
-				.end();
+			startWorkflowSpan(remoteParentContext(false)).end();
 
 			const [exported] = await exportedAfterFlush();
 			expect(exported.span.parentSpanContext?.spanId).toBe(REMOTE_PARENT.spanId);
@@ -232,17 +232,13 @@ describe('OtelService on the startup OTel setup', () => {
 		process.env.OTEL_TRACES_SAMPLER = 'traceidratio';
 		service = createService();
 		await service.init();
-		const startSpanUnder = (sampled: boolean) =>
-			trace
-				.getTracer('n8n-workflow')
-				.startSpan('workflow.execute', {}, remoteParentContext(sampled));
 
-		expect(startSpanUnder(false).isRecording()).toBe(true);
+		expect(startWorkflowSpan(remoteParentContext(false)).isRecording()).toBe(true);
 
 		otelSettingsService.loadSettings.mockResolvedValue({ ...enabledSettings, tracesSampleRate: 0 });
 		await service.applySavedSettings();
 
-		expect(startSpanUnder(true).isRecording()).toBe(false);
+		expect(startWorkflowSpan(remoteParentContext(true)).isRecording()).toBe(false);
 	});
 
 	it('exports workflow spans with the saved settings, keeps the startup resource attributes and lets the n8n attributes win', async () => {

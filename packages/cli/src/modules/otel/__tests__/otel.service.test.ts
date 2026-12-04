@@ -672,10 +672,12 @@ describe('OtelService', () => {
 		});
 
 		describe('when OTEL_TRACES_SAMPLER is set', () => {
-			afterEach(() => {
+			const clearSamplerEnv = () => {
 				delete process.env.OTEL_TRACES_SAMPLER;
 				delete process.env.OTEL_TRACES_SAMPLER_ARG;
-			});
+			};
+			beforeEach(clearSamplerEnv);
+			afterEach(clearSamplerEnv);
 
 			const UNKNOWN_SAMPLER =
 				'Ignored the value of OTEL_TRACES_SAMPLER, because n8n does not support it. n8n uses the default sampler parentbased_traceidratio.';
