@@ -115,8 +115,8 @@ export class McpServerAgentTasks {
 		);
 		if (!record && !snapshot) throw new TaskNotFoundError();
 
-		const [answered, failure] = await Promise.all([
-			this.answeredToolCallIds(parsed.sessionId),
+		const [answers, failure] = await Promise.all([
+			this.answers(parsed.sessionId),
 			this.cache.get<{ at: number; message: string }>(this.key('failure', parsed.sessionId)),
 		]);
 		const now = Date.now();
@@ -125,7 +125,7 @@ export class McpServerAgentTasks {
 			url: snapshot
 				? this.sessionUrl(snapshot.projectId, snapshot.agentId, parsed.sessionId)
 				: this.urls.getInstanceBaseUrl(),
-			answeredToolCallIds: answered,
+			...answers,
 			queuedMessages: 0,
 			failure: failure && failure.at >= parsed.startedAt ? failure : undefined,
 			startedAt: parsed.startedAt,
@@ -175,6 +175,10 @@ export class McpServerAgentTasks {
 					void answer.finished.finally(() => release?.());
 				} else {
 					release?.();
+					await this.recordFailure(
+						parsed.sessionId,
+						'The approval is no longer available, for example because the session was stopped.',
+					);
 				}
 			} catch (error) {
 				release?.();
@@ -190,25 +194,33 @@ export class McpServerAgentTasks {
 		await this.agents.stopSession(server.projectId, caller, parsed.sessionId);
 	}
 
-	private async answeredToolCallIds(sessionId: string): Promise<Set<string>> {
-		const answers = await this.cache.getHash<number>(this.key('answers', sessionId));
-		return new Set(Object.keys(answers ?? {}));
+	private async answers(sessionId: string) {
+		const answers =
+			(await this.cache.get<Record<string, number>>(this.key('answers', sessionId))) ?? {};
+		const times = Object.values(answers);
+		return {
+			answeredToolCallIds: new Set(Object.keys(answers)),
+			...(times.length > 0 && { answeredAt: Math.max(...times) }),
+		};
 	}
 
 	private async claimAnswer(sessionId: string, toolCallId: string): Promise<boolean> {
 		const key = this.key('answers', sessionId);
-		const answers = await this.cache.getHash<number>(key);
-		if (answers && toolCallId in answers) return false;
-		await this.cache.setHash(key, { [toolCallId]: Date.now() });
-		await this.cache.expire(key, TASK_TTL_MS);
+		const answers = (await this.cache.get<Record<string, number>>(key)) ?? {};
+		if (toolCallId in answers) return false;
+		await this.cache.set(key, { ...answers, [toolCallId]: Date.now() }, TASK_TTL_MS);
 		return true;
 	}
 
 	private recordFailures(sessionId: string, answer: Promise<AgentToolAnswer>) {
 		void answer
 			.then(async (settled) => {
-				if (settled.status === 'error' && settled.message) {
-					await this.recordFailure(sessionId, settled.message);
+				if (settled.status === 'error') {
+					await this.recordFailure(
+						sessionId,
+						settled.message ??
+							'The agent failed. A builder of the server can see the details in the session.',
+					);
 				}
 			})
 			.catch(async (error: unknown) => {

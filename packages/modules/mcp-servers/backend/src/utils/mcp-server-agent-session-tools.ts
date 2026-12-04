@@ -101,18 +101,23 @@ export const AGENT_SESSION_TOOLS: Tool[] = [
 	},
 ];
 
+const sessionIdArgument = z
+	.string()
+	.min(1)
+	.transform((id) => id.split('~')[0]);
+
 export const sendMessageArguments = z.object({
-	sessionId: z.string().min(1),
+	sessionId: sessionIdArgument,
 	message: z.string().trim().min(1),
 });
-export const sessionArguments = z.object({ sessionId: z.string().min(1) });
+export const sessionArguments = z.object({ sessionId: sessionIdArgument });
 export const listSessionsArguments = z.object({
 	agent: z.string().optional(),
 	status: z.enum(['running', 'awaiting_approval', 'success', 'error', 'cancelled']).optional(),
 	cursor: z.string().optional(),
 });
 export const getSessionArguments = z.object({
-	sessionId: z.string().min(1),
+	sessionId: sessionIdArgument,
 	cursor: z.string().optional(),
 	maxToolValueLength: z.number().int().min(100).max(20_000).optional(),
 });

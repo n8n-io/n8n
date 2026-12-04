@@ -50,6 +50,7 @@ export interface TaskContext {
 	sessionId: string;
 	url: string;
 	answeredToolCallIds: ReadonlySet<string>;
+	answeredAt?: number;
 	queuedMessages: number;
 	failure?: { at: number; message: string };
 	startedAt: number;
@@ -290,6 +291,14 @@ export function toTaskState(snapshot: AgentTurnSnapshot | null, context: TaskCon
 		const open = snapshot.pendingApprovals.filter(
 			(approval) => !context.answeredToolCallIds.has(approval.toolCallId),
 		);
+		if (open.length === 0 && context.now - (context.answeredAt ?? 0) > RESUME_GRACE_MS) {
+			return failureResult(
+				snapshot,
+				executions,
+				context,
+				'Your answer to the approval did not reach the agent. Answer it in the session in n8n, or stop the session and send the message again.',
+			);
+		}
 		if (open.length === 0)
 			return { status: 'working', statusMessage: 'Resuming after your answer' };
 		return {
@@ -330,7 +339,7 @@ export function toTaskState(snapshot: AgentTurnSnapshot | null, context: TaskCon
 				const answered = suspensions.some((event) =>
 					context.answeredToolCallIds.has(event.toolCallId),
 				);
-				if (answered && context.now - latest.updatedAt <= RESUME_GRACE_MS) {
+				if (answered && context.now - (context.answeredAt ?? 0) <= RESUME_GRACE_MS) {
 					return { status: 'working', statusMessage: 'Resuming after your answer' };
 				}
 				return failureResult(

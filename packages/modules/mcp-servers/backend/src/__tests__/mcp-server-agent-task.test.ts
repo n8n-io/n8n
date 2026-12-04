@@ -198,15 +198,49 @@ describe('toTaskState', () => {
 					{ toolCallId: 'call-refund', toolName: 'send_refund', displayName: null, args: {} },
 				],
 			}),
-			context({ answeredToolCallIds: new Set(['call-refund']) }),
+			context({ answeredToolCallIds: new Set(['call-refund']), answeredAt: NOW - 1_000 }),
 		);
 		expect(state).toEqual({ status: 'working', statusMessage: 'Resuming after your answer' });
+	});
+
+	it('fails an answered approval whose resume did not start within the grace', () => {
+		const state = toTaskState(
+			snapshot({
+				executions: [parked],
+				pendingApprovals: [
+					{ toolCallId: 'call-refund', toolName: 'send_refund', displayName: null, args: {} },
+				],
+			}),
+			context({
+				answeredToolCallIds: new Set(['call-refund']),
+				answeredAt: NOW - 1_000,
+				now: NOW + 120_000,
+			}),
+		);
+		expect(state.status).toBe('completed');
+		expect(resultBody(state)?.error).toContain('did not reach the agent');
+	});
+
+	it('stays working after an answer that came long after the run parked', () => {
+		const longParked = execution({ ...parked, updatedAt: NOW - 600_000, stoppedAt: NOW - 600_000 });
+		const pending = [
+			{ toolCallId: 'call-refund', toolName: 'send_refund', displayName: null, args: {} },
+		];
+		const answered = context({
+			answeredToolCallIds: new Set(['call-refund']),
+			answeredAt: NOW - 1_000,
+		});
+		expect(
+			toTaskState(snapshot({ executions: [longParked], pendingApprovals: pending }), answered)
+				.status,
+		).toBe('working');
+		expect(toTaskState(snapshot({ executions: [longParked] }), answered).status).toBe('working');
 	});
 
 	it('stays working between the claim of the checkpoint and the start of the resumed run', () => {
 		const state = toTaskState(
 			snapshot({ executions: [parked] }),
-			context({ answeredToolCallIds: new Set(['call-refund']) }),
+			context({ answeredToolCallIds: new Set(['call-refund']), answeredAt: NOW - 1_000 }),
 		);
 		expect(state.status).toBe('working');
 	});
@@ -215,7 +249,7 @@ describe('toTaskState', () => {
 		const resumed = execution({ id: 'resumed', hitlStatus: 'resumed', createdAt: NOW - 2_000 });
 		const state = toTaskState(
 			snapshot({ executions: [parked, resumed] }),
-			context({ answeredToolCallIds: new Set(['call-refund']) }),
+			context({ answeredToolCallIds: new Set(['call-refund']), answeredAt: NOW - 1_000 }),
 		);
 		expect(state.status).toBe('working');
 	});
@@ -235,7 +269,7 @@ describe('toTaskState', () => {
 		});
 		const state = toTaskState(
 			snapshot({ executions: [parked, resumed] }),
-			context({ answeredToolCallIds: new Set(['call-refund']) }),
+			context({ answeredToolCallIds: new Set(['call-refund']), answeredAt: NOW - 1_000 }),
 		);
 		expect(state.status).toBe('completed');
 		const body = resultBody(state);
@@ -291,6 +325,7 @@ describe('toTaskState', () => {
 			snapshot({ executions: [parked] }),
 			context({
 				answeredToolCallIds: new Set(['call-refund']),
+				answeredAt: NOW - 1_000,
 				failure: { at: NOW - 1_000, message: 'The resume failed.' },
 			}),
 		);
