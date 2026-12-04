@@ -33,6 +33,10 @@ export class AgentEvalsModule implements ModuleInterface {
 		await import('./agent-evals.controller.js');
 		await import('./agent-model-comparison.controller.js');
 
+		// The guard keeps the reads of a baseline run here, so a comparison survives a long job.
+		const { useDbReplayStore } = await import('./model-comparison/db-replay-storage.js');
+		useDbReplayStore();
+
 		const { AgentEvalRunnerService } = await import('./agent-eval-runner.service.js');
 		const runner = Container.get(AgentEvalRunnerService);
 		// The runner can't resume runs interrupted by a restart — sweep any left
