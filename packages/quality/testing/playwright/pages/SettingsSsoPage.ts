@@ -38,16 +38,14 @@ export class SettingsSsoPage extends BasePage {
 	}
 
 	async isOidcLoginEnabled(): Promise<boolean> {
-		const inputValue = await this.getOidcLoginToggle().locator('input').inputValue();
-		return inputValue === 'Enabled';
+		const label = await this.getOidcLoginToggle().innerText();
+		return label.includes('Enabled');
 	}
 
 	async enableOidcLogin(): Promise<void> {
-		const isEnabled = await this.isOidcLoginEnabled();
-		if (!isEnabled) {
-			await this.getOidcLoginToggle().locator('.el-select').click();
-			await this.page.getByTestId('sso-oidc-toggle-option').filter({ hasText: 'Enabled' }).click();
-		}
+		if (await this.isOidcLoginEnabled()) return;
+		await this.getOidcLoginToggle().click();
+		await this.getVisiblePopoverOption('Enabled').click();
 	}
 
 	/** Fill the OIDC form. Discovery endpoint default value is cleared first. */

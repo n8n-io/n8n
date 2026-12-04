@@ -933,9 +933,8 @@ describe('SettingsSso View', () => {
 
 		const chooseScimValue = async (getByTestId: (id: string) => HTMLElement, label: string) => {
 			await waitFor(() => expect(getByTestId('sso-scim-enabled-select')).toBeInTheDocument());
-			await userEvent.click(within(getByTestId('sso-scim-enabled-select')).getByRole('combobox'));
-			const options = await screen.findAllByTestId('sso-scim-enabled-option');
-			await userEvent.click(options.find((option) => option.textContent?.includes(label))!);
+			await userEvent.click(getByTestId('sso-scim-enabled-select'));
+			await userEvent.click(await screen.findByRole('option', { name: label }));
 		};
 
 		it('saves the SCIM select with the save button', async () => {

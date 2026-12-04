@@ -40,7 +40,7 @@ export class SettingsLogStreamingPage extends BasePage {
 	}
 
 	getSelectDestinationTypeItems(): Locator {
-		return this.page.locator('.el-select-dropdown__item');
+		return this.getVisiblePopoverOption();
 	}
 
 	getSelectDestinationButton(): Locator {
@@ -265,7 +265,7 @@ export class SettingsLogStreamingPage extends BasePage {
 	}
 
 	getMethodInput(): Locator {
-		return this.getDestinationModal().getByTestId('parameter-input-method').locator('input');
+		return this.getDestinationModal().getByTestId('parameter-input-method');
 	}
 
 	/** Selects an HTTP method (GET/POST/PUT) from the method options dropdown. */
@@ -275,7 +275,8 @@ export class SettingsLogStreamingPage extends BasePage {
 	}
 
 	async getMethodValue(): Promise<string> {
-		return await this.getMethodInput().inputValue();
+		const label = await this.getMethodInput().innerText();
+		return label.trim();
 	}
 
 	/** Toggles the "Add Headers" switch to reveal the header parameter rows. */
