@@ -64,6 +64,7 @@ export class InstanceAiModule implements ModuleInterface {
 		await Container.get(InstanceAiSetupTelemetryService).recordSetupCompletedIfNeeded();
 		await import('./instance-ai.controller.js');
 		await import('./assistant.controller.js');
+		await import('./assistant-usage/assistant-usage.controller.js');
 		await import('./mcp/instance-ai-mcp-connection.controller.js');
 		if (Container.get(InstanceAiConfig).evalInstance) {
 			await import('./eval/eval.controller.js');
