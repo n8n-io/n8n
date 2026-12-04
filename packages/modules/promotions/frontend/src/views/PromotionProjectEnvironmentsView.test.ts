@@ -220,4 +220,23 @@ describe('PromotionProjectEnvironmentsView', () => {
 			}
 		},
 	);
+
+	it('disables every row menu while a removal runs', async () => {
+		mockConfirm.mockResolvedValue('confirm');
+		const removal = Promise.withResolvers<undefined>();
+		api.deletePromotionEnvironment.mockReturnValue(removal.promise);
+		renderView();
+
+		await openMenu('Spare');
+		await userEvent.click(await screen.findByTestId('action-remove'));
+
+		const menus = environments.map(({ name }) =>
+			screen.getByRole('button', { name: `Actions for ${name}` }),
+		);
+		await waitFor(() => menus.forEach((menu) => expect(menu).toBeDisabled()));
+		removal.resolve(undefined);
+		await waitFor(() =>
+			expect(screen.getByRole('button', { name: 'Actions for Billing production' })).toBeEnabled(),
+		);
+	});
 });

@@ -14,7 +14,8 @@ import {
 defineProps<{
 	environments: PromotionEnvironmentSummary[];
 	loading: boolean;
-	removingId?: string;
+	/** A removal reloads the whole table, so every row waits for it. */
+	busy?: boolean;
 }>();
 
 defineSlots<{ empty?: () => unknown }>();
@@ -130,7 +131,7 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 		<template #[`item.actions`]="{ item }">
 			<N8nActionToggle
 				:actions="actions"
-				:disabled="removingId === item.id"
+				:disabled="busy"
 				data-test-id="promotion-project-environment-menu"
 				@action="onAction($event, item)"
 			>
@@ -138,7 +139,7 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 					variant="ghost"
 					icon="ellipsis"
 					size="small"
-					:disabled="removingId === item.id"
+					:disabled="busy"
 					:aria-label="
 						i18n.baseText('settings.promotions.projectEnvironments.table.menu', {
 							interpolate: { name: item.name },

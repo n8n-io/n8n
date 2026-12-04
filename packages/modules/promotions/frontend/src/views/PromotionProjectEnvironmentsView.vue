@@ -45,7 +45,7 @@ const addMenu = useTemplateRef<DropdownMenuExposed>('addMenu');
 const environments = ref<PromotionEnvironmentSummary[]>([]);
 const isLoading = ref(true);
 const loadError = ref(false);
-const removingId = ref<string>();
+const removing = ref(false);
 const search = ref('');
 const direction = ref<PromotionDirection>();
 
@@ -105,13 +105,13 @@ function edit(environment: PromotionEnvironmentSummary) {
 }
 
 async function remove(environment: PromotionEnvironmentSummary) {
-	const removed = await removeEnvironment(environment, () => (removingId.value = environment.id));
+	const removed = await removeEnvironment(environment, () => (removing.value = true));
 	if (!removed) {
-		removingId.value = undefined;
+		removing.value = false;
 		return;
 	}
 	await load();
-	removingId.value = undefined;
+	removing.value = false;
 	toast.showMessage({
 		title: i18n.baseText('settings.promotions.environment.toast.removed', {
 			interpolate: { name: environment.name },
@@ -190,7 +190,7 @@ async function remove(environment: PromotionEnvironmentSummary) {
 			v-else
 			:environments="rows"
 			:loading="isLoading"
-			:removing-id="removingId"
+			:busy="removing"
 			@edit="edit"
 			@remove="remove"
 		>
