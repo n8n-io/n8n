@@ -1,6 +1,6 @@
 import userEvent from '@testing-library/user-event';
 import { fireEvent, render, waitFor } from '@testing-library/vue';
-import type { Editor } from '@tiptap/core';
+import type { Editor, JSONContent } from '@tiptap/core';
 
 import N8nMarkdownEditor from './MarkdownEditor.vue';
 
@@ -224,6 +224,661 @@ describe('components/N8nMarkdownEditor', () => {
 			expect(getEditorElement(wrapper.container)).toHaveTextContent(updatedContent);
 		},
 	);
+
+	it('preserves instruction text after a one-character edit', async () => {
+		// AGENT-1109: A UI edit must not change identifiers or placeholders.
+		const instructions =
+			'Call detect_anomalies(as_of) for github_* and custom:<metric_id> & report results';
+		const { wrapper } = await renderEditor(instructions);
+		const paragraph = getEditorElement(wrapper.container)!.querySelector('p')!;
+		const updatedInstructions = `${instructions}.`;
+
+		expect(paragraph).toHaveTextContent(instructions);
+		expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+
+		// Browser typing changes the DOM before ProseMirror reads the new text.
+		paragraph.textContent = updatedInstructions;
+
+		await waitFor(() => expect(wrapper.emitted('update:modelValue')).toBeDefined());
+
+		expect(paragraph).toHaveTextContent(updatedInstructions);
+		expect(wrapper.emitted<string[]>('update:modelValue').at(-1)?.[0]).toBe(updatedInstructions);
+	});
+
+	it.each([
+		'Use C:\\reports\\daily, an unmatched `, github_*, [metric_id], a~b, <x> & > 0',
+		'Use **detect_anomalies(as_of)** for github_* and custom:<metric_id> & report results',
+		'Use `github_* &lt;metric_id&gt;`\n\n```text\nC:\\reports\\daily github_* <metric_id> &lt; &\n```\n\nFinish',
+	])('keeps literal characters and code after repeated edits: %s', async (instructions) => {
+		const { wrapper, editor } = await renderEditor(instructions);
+
+		for (const suffix of ['.', '..']) {
+			editor.commands.insertContentAt(editor.state.doc.content.size - 1, '.');
+			const updatedInstructions = `${instructions}${suffix}`;
+			expect(wrapper.emitted<string[]>('update:modelValue').at(-1)?.[0]).toBe(updatedInstructions);
+			await wrapper.rerender({ modelValue: updatedInstructions, showToolbar: 'never' });
+			editor.commands.setContent(updatedInstructions, {
+				contentType: 'markdown',
+				emitUpdate: false,
+			});
+			expect(editor.getMarkdown()).toBe(updatedInstructions);
+		}
+	});
+
+	it.each([
+		'Use \\*literal\\* and \\`ticks\\` with identifier_a',
+		'\\* item with identifier_a',
+		'Before\n\\* item with identifier_a',
+		'Before\n  \\* item with identifier_a',
+		'\\* **item** with identifier_a',
+		'**github_\\*** and identifier_a',
+		'**github_\\*\\*** and identifier_a',
+		'Use [run_bigquery](https://example.com/run_bigquery) with identifier_a',
+		'Use [a\\]b](https://example.com) with identifier_a',
+		'Use [see \\[1](https://example.com) with identifier_a',
+		'[a\\]b identifier_a](https://example.com)',
+		'[a\\]b\\]](https://example.com) with identifier_a',
+		'[\\]a](https://example.com) with identifier_a',
+		'[**a\\]b**](https://example.com) with identifier_a',
+		'[<metric_id> a\\]b](https://example.com) with identifier_a',
+		'[a\\\\\\]b](https://example.com) with identifier_a',
+		'\\> literal quote with identifier_a',
+		'Before\n  \\> literal quote with identifier_a',
+		'Use <metric>**literal**</metric> with identifier_a',
+		'| Key | Value |\n| --- | --- |\n| metric_id | A & <metric_id> |\n\nFinish identifier_a',
+	])('keeps Markdown structure after saving and loading: %s', async (instructions) => {
+		const { editor } = await renderEditor(instructions);
+
+		for (let edit = 0; edit < 2; edit++) {
+			editor.commands.insertContentAt(editor.state.doc.content.size - 1, '.');
+			const document = editor.getJSON();
+			const markdown = editor.getMarkdown();
+
+			editor.commands.setContent(markdown, { contentType: 'markdown' });
+
+			expect(editor.getJSON()).toEqual(document);
+			expect(editor.getMarkdown()).toBe(markdown);
+			expect(markdown).toContain('identifier_a.');
+		}
+	});
+
+	it.each<{ name: string; content: JSONContent[]; unescaped: string[] }>([
+		{
+			name: 'fenced backtick opener at line start',
+			content: [
+				{ type: 'paragraph', content: [{ type: 'text', text: '```' }] },
+				{ type: 'paragraph', content: [{ type: 'text', text: 'Keep identifier_a' }] },
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'fenced backtick with language at line start',
+			content: [
+				{ type: 'paragraph', content: [{ type: 'text', text: '```ts' }] },
+				{ type: 'paragraph', content: [{ type: 'text', text: 'Keep identifier_a' }] },
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'fenced tilde opener at line start',
+			content: [
+				{ type: 'paragraph', content: [{ type: 'text', text: '~~~' }] },
+				{ type: 'paragraph', content: [{ type: 'text', text: 'Keep identifier_a' }] },
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'asterisk thematic break at line start',
+			content: [
+				{ type: 'paragraph', content: [{ type: 'text', text: '***' }] },
+				{ type: 'paragraph', content: [{ type: 'text', text: 'Keep identifier_a' }] },
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'spaced underscore thematic break at line start',
+			content: [
+				{ type: 'paragraph', content: [{ type: 'text', text: '  _ _ _' }] },
+				{ type: 'paragraph', content: [{ type: 'text', text: 'Keep identifier_a' }] },
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'link reference definition at line start',
+			content: [
+				{ type: 'paragraph', content: [{ type: 'text', text: '[ref]: https://example.com' }] },
+				{ type: 'paragraph', content: [{ type: 'text', text: 'See [ref] and identifier_a' }] },
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'link reference definition without space after colon',
+			content: [
+				{ type: 'paragraph', content: [{ type: 'text', text: '[ref]:/docs/guide' }] },
+				{ type: 'paragraph', content: [{ type: 'text', text: 'See [ref] and identifier_a' }] },
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'unclosed HTML comment at line start',
+			content: [
+				{ type: 'paragraph', content: [{ type: 'text', text: '<!-- TODO check identifier_a' }] },
+				{ type: 'paragraph', content: [{ type: 'text', text: 'Keep this' }] },
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'closed HTML comment at line start',
+			content: [
+				{
+					type: 'paragraph',
+					content: [{ type: 'text', text: '<!-- TODO check identifier_a -->' }],
+				},
+				{ type: 'paragraph', content: [{ type: 'text', text: 'Keep this' }] },
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'processing instruction at line start',
+			content: [
+				{ type: 'paragraph', content: [{ type: 'text', text: '<?php echo identifier_a;' }] },
+				{ type: 'paragraph', content: [{ type: 'text', text: 'Keep this' }] },
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'DOCTYPE declaration at line start',
+			content: [
+				{ type: 'paragraph', content: [{ type: 'text', text: '<!DOCTYPE html>' }] },
+				{ type: 'paragraph', content: [{ type: 'text', text: 'Keep identifier_a' }] },
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'CDATA section at line start',
+			content: [
+				{ type: 'paragraph', content: [{ type: 'text', text: '<![CDATA[identifier_a]]>' }] },
+				{ type: 'paragraph', content: [{ type: 'text', text: 'Keep this' }] },
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'bullet item starting with unchecked task marker',
+			content: [
+				{
+					type: 'bulletList',
+					content: [
+						{
+							type: 'listItem',
+							content: [
+								{ type: 'paragraph', content: [{ type: 'text', text: '[ ] x with identifier_a' }] },
+							],
+						},
+					],
+				},
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'bullet item starting with uppercase checked task marker',
+			content: [
+				{
+					type: 'bulletList',
+					content: [
+						{
+							type: 'listItem',
+							content: [
+								{ type: 'paragraph', content: [{ type: 'text', text: '[X] x with identifier_a' }] },
+							],
+						},
+					],
+				},
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'nested bullet item starting with unchecked task marker',
+			content: [
+				{
+					type: 'bulletList',
+					content: [
+						{
+							type: 'listItem',
+							content: [
+								{ type: 'paragraph', content: [{ type: 'text', text: 'Outer identifier_a' }] },
+								{
+									type: 'bulletList',
+									content: [
+										{
+											type: 'listItem',
+											content: [
+												{ type: 'paragraph', content: [{ type: 'text', text: '[ ] inner task' }] },
+											],
+										},
+									],
+								},
+							],
+						},
+					],
+				},
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'blockquote paragraph starting with literal quote and thematic break',
+			content: [
+				{
+					type: 'blockquote',
+					content: [
+						{ type: 'paragraph', content: [{ type: 'text', text: '> nested identifier_a' }] },
+						{ type: 'paragraph', content: [{ type: 'text', text: '***' }] },
+					],
+				},
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'table cell with HTML-like tags wrapping a bold node',
+			content: [
+				{
+					type: 'table',
+					content: [
+						{
+							type: 'tableRow',
+							content: [
+								{
+									type: 'tableHeader',
+									content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Key' }] }],
+								},
+								{
+									type: 'tableHeader',
+									content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Value' }] }],
+								},
+							],
+						},
+						{
+							type: 'tableRow',
+							content: [
+								{
+									type: 'tableCell',
+									content: [{ type: 'paragraph', content: [{ type: 'text', text: 'metric_id' }] }],
+								},
+								{
+									type: 'tableCell',
+									content: [
+										{
+											type: 'paragraph',
+											content: [
+												{ type: 'text', text: '<answer> ' },
+												{ type: 'text', text: 'detect_anomalies', marks: [{ type: 'bold' }] },
+												{ type: 'text', text: ' </answer> identifier_a' },
+											],
+										},
+									],
+								},
+							],
+						},
+					],
+				},
+			],
+			unescaped: ['metric_id', 'detect_anomalies', 'identifier_a'],
+		},
+		{
+			name: 'bullet item starting with checked task marker and bold',
+			content: [
+				{
+					type: 'bulletList',
+					content: [
+						{
+							type: 'listItem',
+							content: [
+								{
+									type: 'paragraph',
+									content: [
+										{ type: 'text', text: '[x] ' },
+										{ type: 'text', text: 'identifier_a', marks: [{ type: 'bold' }] },
+									],
+								},
+							],
+						},
+					],
+				},
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'indented blockquote marker after soft line break',
+			content: [
+				{ type: 'paragraph', content: [{ type: 'text', text: 'line\n  > text identifier_a' }] },
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'indented blockquote marker after hard break',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'text', text: 'line' },
+						{ type: 'hardBreak' },
+						{ type: 'text', text: '  > text identifier_a' },
+					],
+				},
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'standalone &nbsp; paragraph',
+			content: [
+				{ type: 'paragraph', content: [{ type: 'text', text: '&nbsp;' }] },
+				{ type: 'paragraph', content: [{ type: 'text', text: 'Keep identifier_a' }] },
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'unmatched asterisks across a hard break',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'text', text: 'Match *.json' },
+						{ type: 'hardBreak' },
+						{ type: 'text', text: 'and data*.csv for identifier_a' },
+					],
+				},
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'unmatched backticks across a bold node',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'text', text: '`before ' },
+						{ type: 'text', text: 'detect_anomalies', marks: [{ type: 'bold' }] },
+						{ type: 'text', text: ' after` for identifier_a' },
+					],
+				},
+			],
+			unescaped: ['detect_anomalies', 'identifier_a'],
+		},
+		{
+			name: 'unmatched underscores across a bold node',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'text', text: 'a _b ' },
+						{ type: 'text', text: 'word', marks: [{ type: 'bold' }] },
+						{ type: 'text', text: ' c_ for identifier_a' },
+					],
+				},
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'unmatched tildes across a bold node',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'text', text: 'a ~~b ' },
+						{ type: 'text', text: 'word', marks: [{ type: 'bold' }] },
+						{ type: 'text', text: ' c~~ for identifier_a' },
+					],
+				},
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'unmatched backtick with trailing space before a code span',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'text', text: 'use ` ' },
+						{ type: 'text', text: 'x', marks: [{ type: 'code' }] },
+						{ type: 'text', text: ' for identifier_a' },
+					],
+				},
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'link syntax split across a bold node',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'text', text: 'see [foo ' },
+						{ type: 'text', text: 'word', marks: [{ type: 'bold' }] },
+						{ type: 'text', text: ' bar](/docs) for identifier_a' },
+					],
+				},
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'HTML-like tags wrapping a bold node across text boundaries',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'text', text: '<answer> ' },
+						{ type: 'text', text: 'detect_anomalies', marks: [{ type: 'bold' }] },
+						{ type: 'text', text: ' </answer> for identifier_a' },
+					],
+				},
+			],
+			unescaped: ['detect_anomalies', 'identifier_a'],
+		},
+		{
+			name: 'HTML-like tag on a line followed by a hard break and bold text',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'text', text: '<customer_name>' },
+						{ type: 'hardBreak' },
+						{ type: 'text', text: 'important', marks: [{ type: 'bold' }] },
+						{ type: 'text', text: ' for identifier_a' },
+					],
+				},
+			],
+			unescaped: ['customer_name', 'identifier_a'],
+		},
+		{
+			name: 'HTML-like tag on a line followed by a hard break and plain text',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'text', text: '<customer_name>' },
+						{ type: 'hardBreak' },
+						{ type: 'text', text: 'plain text for identifier_a' },
+					],
+				},
+			],
+			unescaped: ['customer_name', 'identifier_a'],
+		},
+		{
+			name: 'link label with an unbalanced opening bracket',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{
+							type: 'text',
+							text: 'see [1',
+							marks: [{ type: 'link', attrs: { href: 'https://example.com' } }],
+						},
+						{ type: 'text', text: ' for identifier_a' },
+					],
+				},
+			],
+			unescaped: ['identifier_a'],
+		},
+		{
+			name: 'multi-node link label with an unbalanced opening bracket',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{
+							type: 'text',
+							text: 'see [1 ',
+							marks: [{ type: 'link', attrs: { href: 'https://example.com' } }],
+						},
+						{
+							type: 'text',
+							text: 'detect_anomalies',
+							marks: [{ type: 'link', attrs: { href: 'https://example.com' } }, { type: 'bold' }],
+						},
+						{ type: 'text', text: ' for identifier_a' },
+					],
+				},
+			],
+			unescaped: ['detect_anomalies', 'identifier_a'],
+		},
+		{
+			name: 'link label with balanced brackets and underscore identifier',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{
+							type: 'text',
+							text: '[metric_id]',
+							marks: [{ type: 'link', attrs: { href: 'https://example.com' } }],
+						},
+						{ type: 'text', text: ' for identifier_a' },
+					],
+				},
+			],
+			unescaped: ['metric_id', 'identifier_a'],
+		},
+		{
+			name: 'multiple cross-node issues in the same paragraph',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'text', text: '<answer> ' },
+						{ type: 'text', text: 'detect_anomalies', marks: [{ type: 'bold' }] },
+						{ type: 'text', text: ' </answer>' },
+						{ type: 'hardBreak' },
+						{ type: 'text', text: 'Match *.json' },
+						{ type: 'hardBreak' },
+						{ type: 'text', text: 'and data*.csv for identifier_a' },
+					],
+				},
+			],
+			unescaped: ['detect_anomalies', 'identifier_a'],
+		},
+	])(
+		'preserves typed document structure on save and reload: $name',
+		async ({ content, unescaped }) => {
+			const { editor } = await renderEditor('');
+			editor.commands.setContent({ type: 'doc', content }, { emitUpdate: false });
+
+			for (let edit = 0; edit < 2; edit++) {
+				editor.commands.insertContentAt(editor.state.doc.content.size - 1, '.');
+				const document = editor.getJSON();
+				const markdown = editor.getMarkdown();
+
+				editor.commands.setContent(markdown, { contentType: 'markdown' });
+
+				expect(editor.getJSON()).toEqual(document);
+				expect(editor.getMarkdown()).toBe(markdown);
+				for (const token of unescaped) {
+					expect(markdown).toContain(token);
+				}
+			}
+		},
+	);
+
+	it('does not add line-start escapes to mid-line punctuation or plain bracket notes', async () => {
+		const { editor } = await renderEditor(
+			'[NOTE]: Call detect_anomalies(as_of)\n\n**bold** > 0 and **bold** * item',
+		);
+		editor.commands.insertContentAt(editor.state.doc.content.size - 1, '.');
+
+		expect(editor.getMarkdown()).toBe(
+			'[NOTE]: Call detect_anomalies(as_of)\n\n**bold** > 0 and **bold** * item.',
+		);
+	});
+
+	it('does not add escapes when a paragraph only has pre-existing Markdown syntax', async () => {
+		const { editor } = await renderEditor('');
+		editor.commands.setContent(
+			{
+				type: 'doc',
+				content: [
+					{ type: 'paragraph', content: [{ type: 'text', text: '# literal detect_anomalies' }] },
+				],
+			},
+			{ emitUpdate: false },
+		);
+
+		expect(editor.getMarkdown()).toBe('# literal detect_anomalies');
+	});
+
+	it('stays round-trip safe when a paragraph exceeds the surgical repair check budget', async () => {
+		const { editor } = await renderEditor('');
+		const inlineNodes: JSONContent[] = [];
+		for (let i = 0; i < 40; i++) {
+			if (i > 0) inlineNodes.push({ type: 'hardBreak' });
+			inlineNodes.push({ type: 'text', text: `match *.file${i}` });
+		}
+		editor.commands.setContent(
+			{ type: 'doc', content: [{ type: 'paragraph', content: inlineNodes }] },
+			{ emitUpdate: false },
+		);
+
+		const document = editor.getJSON();
+		const markdown = editor.getMarkdown();
+		editor.commands.setContent(markdown, { contentType: 'markdown' });
+
+		expect(editor.getJSON()).toEqual(document);
+		expect(editor.getMarkdown()).toBe(markdown);
+	});
+
+	it('repairs only the failing block when another block has pre-existing Markdown syntax', async () => {
+		const { editor } = await renderEditor('');
+		editor.commands.setContent(
+			{
+				type: 'doc',
+				content: [
+					{ type: 'paragraph', content: [{ type: 'text', text: '# literal detect_anomalies' }] },
+					{
+						type: 'paragraph',
+						content: [
+							{ type: 'text', text: '<answer> ' },
+							{ type: 'text', text: 'bold_value', marks: [{ type: 'bold' }] },
+							{ type: 'text', text: ' </answer>' },
+						],
+					},
+				],
+			},
+			{ emitUpdate: false },
+		);
+
+		const markdown = editor.getMarkdown();
+		expect(markdown).toContain('# literal detect_anomalies');
+		expect(markdown).toContain('**bold_value**');
+
+		editor.commands.setContent(markdown, { contentType: 'markdown' });
+		const secondParagraph = editor.getJSON().content?.[1];
+		expect(secondParagraph).toEqual({
+			type: 'paragraph',
+			content: [
+				{ type: 'text', text: '<answer> ' },
+				{ type: 'text', text: 'bold_value', marks: [{ type: 'bold' }] },
+				{ type: 'text', text: ' </answer>' },
+			],
+		});
+	});
 
 	it('does not show the collapse control by default', async () => {
 		const wrapper = render(N8nMarkdownEditor, {
