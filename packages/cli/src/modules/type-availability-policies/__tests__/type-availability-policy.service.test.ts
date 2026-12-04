@@ -3046,6 +3046,7 @@ describe('TypeAvailabilityPolicyService', () => {
 							scope: 'project',
 							matchedRuleId: rule.id,
 							optInAvailable: false,
+							blockedAllow: false,
 						},
 						{
 							name: GMAIL,
@@ -3053,6 +3054,7 @@ describe('TypeAvailabilityPolicyService', () => {
 							scope: 'instance',
 							matchedRuleId: null,
 							optInAvailable: false,
+							blockedAllow: false,
 						},
 					],
 				});
