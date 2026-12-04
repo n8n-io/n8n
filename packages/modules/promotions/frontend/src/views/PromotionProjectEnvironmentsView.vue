@@ -191,7 +191,7 @@ async function remove(environment: PromotionEnvironmentSummary) {
 						<N8nSelect2
 							:model-value="direction"
 							:items="directionItems"
-							size="medium"
+							size="large"
 							clearable
 							:placeholder="i18n.baseText('settings.promotions.projectEnvironments.filter.all')"
 							:aria-label="i18n.baseText('settings.promotions.projectEnvironments.direction')"
@@ -217,7 +217,7 @@ async function remove(environment: PromotionEnvironmentSummary) {
 				@select="add"
 			>
 				<template #activator>
-					<N8nButton ref="addButton">
+					<N8nButton ref="addButton" data-test-id="promotion-project-environments-add-button">
 						{{ i18n.baseText('settings.promotions.projectEnvironments.page.add') }}
 						<N8nIcon icon="chevron-down" size="small" />
 					</N8nButton>
@@ -259,7 +259,7 @@ async function remove(environment: PromotionEnvironmentSummary) {
 						@select="add"
 					>
 						<template #activator>
-							<N8nButton>
+							<N8nButton data-test-id="promotion-project-environments-empty-add-button">
 								{{ i18n.baseText('settings.promotions.projectEnvironments.page.add') }}
 								<N8nIcon icon="chevron-down" size="small" />
 							</N8nButton>
