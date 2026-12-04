@@ -46,7 +46,7 @@ import {
 	packageResolverFor,
 	policedTypeFor,
 } from './package-resolver';
-import { applyAccessChanges } from './policy-access-changes';
+import { applyAccessChanges, applyProjectAccessChanges } from './policy-access-changes';
 import {
 	evaluateComposedType,
 	evaluateRules,
@@ -829,6 +829,7 @@ export class TypeAvailabilityPolicyService {
 		expectedVersion: number,
 		updatedBy: string,
 		ctx: OperationContext = {},
+		instanceForLint?: EffectivePolicy,
 	): Promise<{
 		scopeId: string;
 		defaultAction: PolicyAction;
@@ -840,7 +841,8 @@ export class TypeAvailabilityPolicyService {
 		assertNoDelegateAtProjectScope(projectId, input.defaultAction, input.rules);
 		this.assertRulesValid(kind, input.rules);
 		await this.assertTeamProject(projectId);
-		const instance = await this.readInstanceForLint(kind, projectId, input.rules);
+		const instance =
+			instanceForLint ?? (await this.readInstanceForLint(kind, projectId, input.rules));
 		const warnings = this.lintRules(kind, input.rules, instance);
 
 		const result = await this.transactionRunner.run({}, async (ctx) => {
@@ -1069,16 +1071,20 @@ export class TypeAvailabilityPolicyService {
 		const policedType = policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials);
 		assertNoNestedToolVariants(changes, policedType);
 
-		const rules = applyAccessChanges(effective.rules, changes, {
+		const resolvers = {
 			resolvePackage: packageResolverFor(kind, this.loadNodesAndCredentials),
 			policedType,
 			newRuleId: generateNanoId,
-		});
+		};
+		const instance = projectId === null ? null : await this.getEffectivePolicy(kind, null);
+		const rules =
+			instance === null
+				? applyAccessChanges(effective.rules, changes, resolvers)
+				: applyProjectAccessChanges(effective, instance, changes, resolvers);
 
 		// A write moves the version, which fails the next write of every admin who read the old one.
 		if (isDeepStrictEqual(rules, effective.rules)) {
 			this.assertRulesValid(kind, rules);
-			const instance = await this.readInstanceForLint(kind, projectId, rules);
 
 			return {
 				scopeId: effective.scopeId,
@@ -1096,6 +1102,8 @@ export class TypeAvailabilityPolicyService {
 			{ rules, defaultAction: effective.defaultAction },
 			expectedVersion,
 			updatedBy,
+			{},
+			instance ?? undefined,
 		);
 	}
 

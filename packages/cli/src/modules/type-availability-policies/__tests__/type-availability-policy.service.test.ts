@@ -2075,7 +2075,8 @@ describe('TypeAvailabilityPolicyService', () => {
 					created: false,
 				});
 				scopeRepository.findScopeById.mockResolvedValue(projectScope);
-				policyRepository.createPolicy.mockResolvedValue(makePolicy({ rules: [allowSlack] }));
+				policyRepository.findByIdAndKind.mockResolvedValue(makePolicy({ rules: [allowSlack] }));
+				policyRepository.updateRules.mockResolvedValue(makePolicy({ rules: [allowSlack] }));
 				attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([projectScope.id]);
 
 				const result = await service.setTypeAccess(
@@ -2087,6 +2088,53 @@ describe('TypeAvailabilityPolicyService', () => {
 				);
 
 				expect(result.warnings).toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-allow' });
+			});
+
+			it('places no project rule for an allow that the instance already gives', async () => {
+				arrange([], 'allow');
+
+				const result = await service.setTypeAccess(
+					KIND,
+					PROJECT_ID,
+					[{ type: 'n8n-nodes-base.github', access: 'allow' }],
+					1,
+					'user-1',
+				);
+
+				expect(result.rules).toEqual([]);
+				expect(transactionRunner.run).not.toHaveBeenCalled();
+			});
+
+			it('places a project allow rule for a type that the instance leaves to projects', async () => {
+				arrange([], 'delegate');
+				scopeRepository.createScopeIfAbsent.mockResolvedValue({
+					scope: projectScope,
+					created: false,
+				});
+				scopeRepository.findScopeById.mockResolvedValue(projectScope);
+				policyRepository.findByIdAndKind.mockResolvedValue(makePolicy({ rules: [] }));
+				policyRepository.updateRules.mockResolvedValue(makePolicy({ rules: [] }));
+				attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([projectScope.id]);
+
+				await service.setTypeAccess(
+					KIND,
+					PROJECT_ID,
+					[{ type: 'n8n-nodes-base.github', access: 'allow' }],
+					1,
+					'user-1',
+				);
+
+				expect(policyRepository.updateRules).toHaveBeenCalledWith(
+					expect.any(String),
+					[
+						expect.objectContaining({
+							action: 'allow',
+							selector: { kind: 'name', value: 'n8n-nodes-base.github' },
+						}),
+					],
+					'user-1',
+					expect.anything(),
+				);
 			});
 		});
 
