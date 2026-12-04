@@ -260,9 +260,14 @@ describe('RoleService custom role scope whitelist', () => {
 			});
 		});
 
-		it('runs connection cleanup inside the same transaction when scopes change for assigned users', async () => {
+		it('runs connection cleanup inside the same transaction when credential:connect is removed', async () => {
 			const txCtx: OperationContext = { trx: mock<Transaction>() };
 			transactionRunner.run.mockImplementationOnce(async (_ctx, fn) => await fn(txCtx));
+			roleRepository.findBySlug.mockResolvedValueOnce({
+				slug: 'project:custom-abc123',
+				roleType: 'project',
+				scopes: [{ slug: 'credential:connect' }, { slug: 'workflow:execute' }],
+			} as unknown as Role);
 			roleRepository.findUserIdsWithRole.mockResolvedValueOnce(['user-1', 'user-2']);
 
 			await roleService.updateCustomRole({
@@ -271,6 +276,10 @@ describe('RoleService custom role scope whitelist', () => {
 				userId: 'admin-id',
 			});
 
+			expect(roleRepository.findBySlug).toHaveBeenCalledWith('project:custom-abc123', txCtx);
+			expect(roleRepository.findBySlug.mock.invocationCallOrder[0]).toBeLessThan(
+				roleRepository.updateRole.mock.invocationCallOrder[0],
+			);
 			expect(roleRepository.updateRole).toHaveBeenCalledWith(
 				'project:custom-abc123',
 				expect.objectContaining({ scopes: expect.any(Array) }),
@@ -283,6 +292,45 @@ describe('RoleService custom role scope whitelist', () => {
 			expect(
 				credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers,
 			).toHaveBeenCalledExactlyOnceWith(['user-1', 'user-2'], txCtx);
+			expect(roleCacheService.invalidateCache).toHaveBeenCalledOnce();
+		});
+
+		it('skips connection cleanup when the same scopes are saved again', async () => {
+			roleRepository.findBySlug.mockResolvedValueOnce({
+				slug: 'project:custom-abc123',
+				roleType: 'project',
+				scopes: [{ slug: 'credential:connect' }, { slug: 'workflow:execute' }],
+			} as unknown as Role);
+
+			await roleService.updateCustomRole({
+				slug: 'project:custom-abc123',
+				newRole: { scopes: ['credential:connect', 'workflow:execute'] },
+				userId: 'admin-id',
+			});
+
+			expect(roleRepository.findUserIdsWithRole).not.toHaveBeenCalled();
+			expect(
+				credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers,
+			).not.toHaveBeenCalled();
+		});
+
+		it('skips connection cleanup when credential:connect is added', async () => {
+			roleRepository.findBySlug.mockResolvedValueOnce({
+				slug: 'project:custom-abc123',
+				roleType: 'project',
+				scopes: [{ slug: 'workflow:execute' }],
+			} as unknown as Role);
+
+			await roleService.updateCustomRole({
+				slug: 'project:custom-abc123',
+				newRole: { scopes: ['credential:connect', 'workflow:execute'] },
+				userId: 'admin-id',
+			});
+
+			expect(roleRepository.findUserIdsWithRole).not.toHaveBeenCalled();
+			expect(
+				credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers,
+			).not.toHaveBeenCalled();
 		});
 
 		it('skips connection cleanup when only metadata fields change', async () => {
@@ -292,10 +340,33 @@ describe('RoleService custom role scope whitelist', () => {
 				userId: 'admin-id',
 			});
 
+			expect(roleRepository.findBySlug).not.toHaveBeenCalled();
 			expect(roleRepository.findUserIdsWithRole).not.toHaveBeenCalled();
 			expect(
 				credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers,
 			).not.toHaveBeenCalled();
+		});
+
+		it('invalidates the role cache when the update transaction fails', async () => {
+			roleRepository.findBySlug.mockResolvedValueOnce({
+				slug: 'project:custom-abc123',
+				roleType: 'project',
+				scopes: [{ slug: 'credential:connect' }, { slug: 'workflow:execute' }],
+			} as unknown as Role);
+			roleRepository.findUserIdsWithRole.mockResolvedValueOnce(['user-1']);
+			credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers.mockRejectedValueOnce(
+				new Error('cleanup failed'),
+			);
+
+			await expect(
+				roleService.updateCustomRole({
+					slug: 'project:custom-abc123',
+					newRole: { scopes: ['workflow:execute'] },
+					userId: 'admin-id',
+				}),
+			).rejects.toThrow('cleanup failed');
+
+			expect(roleCacheService.invalidateCache).toHaveBeenCalledOnce();
 		});
 	});
 
@@ -381,6 +452,40 @@ describe('RoleService custom role scope whitelist', () => {
 			expect(
 				credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers,
 			).not.toHaveBeenCalled();
+			expect(roleCacheService.invalidateCache).toHaveBeenCalledOnce();
+		});
+
+		it('invalidates the role cache when the reassignment transaction fails', async () => {
+			const customRole = {
+				slug: 'project:custom-abc123',
+				roleType: 'project',
+				systemRole: false,
+				scopes: [],
+			} as unknown as Role;
+			const targetRole = {
+				slug: 'project:viewer',
+				roleType: 'project',
+				systemRole: true,
+				scopes: [],
+			} as unknown as Role;
+
+			roleRepository.findBySlug.mockResolvedValueOnce(customRole).mockResolvedValueOnce(targetRole);
+			roleRepository.countUsersWithRole.mockResolvedValueOnce(1);
+			roleDeletionCheckProxy.findRoleDeletionBlockers.mockResolvedValueOnce([]);
+			roleRepository.findUserIdsWithRole.mockResolvedValueOnce(['user-1']);
+			credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers.mockRejectedValueOnce(
+				new Error('cleanup failed'),
+			);
+
+			await expect(
+				roleService.removeCustomRole({
+					slug: 'project:custom-abc123',
+					reassignRoleSlug: 'project:viewer',
+					userId: 'admin-id',
+				}),
+			).rejects.toThrow('cleanup failed');
+
+			expect(roleCacheService.invalidateCache).toHaveBeenCalledOnce();
 		});
 	});
 });

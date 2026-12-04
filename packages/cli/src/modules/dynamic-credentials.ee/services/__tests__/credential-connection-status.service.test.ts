@@ -158,19 +158,21 @@ describe('CredentialConnectionStatusService', () => {
 		it('is a no-op when userIds is empty', async () => {
 			await service.cleanupOrphanedEntriesForUsersInContext([], {});
 
+			expect(repository.runInTransaction).not.toHaveBeenCalled();
 			expect(roleRepository.runInTransaction).not.toHaveBeenCalled();
 		});
 
-		it('runs cleanup using the transaction manager resolved from the context', async () => {
+		it('runs cleanup using the transaction manager resolved from DynamicCredentialUserEntryRepository', async () => {
 			const ctx: OperationContext = { trx: mock<Transaction>() };
-			roleRepository.runInTransaction.mockImplementationOnce(
+			repository.runInTransaction.mockImplementationOnce(
 				async (passedCtx, fn) => await fn(em, passedCtx),
 			);
 			em.find.mockResolvedValueOnce([]);
 
 			await service.cleanupOrphanedEntriesForUsersInContext(['user-1'], ctx);
 
-			expect(roleRepository.runInTransaction).toHaveBeenCalledWith(ctx, expect.any(Function));
+			expect(repository.runInTransaction).toHaveBeenCalledWith(ctx, expect.any(Function));
+			expect(roleRepository.runInTransaction).not.toHaveBeenCalled();
 			expect(em.find).toHaveBeenCalledWith(
 				DynamicCredentialUserEntry,
 				expect.objectContaining({ select: ['credentialId', 'userId'] }),

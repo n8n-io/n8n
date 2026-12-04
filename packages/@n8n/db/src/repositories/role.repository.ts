@@ -196,8 +196,8 @@ export class RoleRepository extends BaseRepository<Role> {
 		return relations.map(({ user }) => toRoleMember(user, roleSlug));
 	}
 
-	async findBySlug(slug: string) {
-		return await this.findOne({
+	async findBySlug(slug: string, ctx: OperationContext = {}) {
+		return await this.managerFor(ctx).findOne(Role, {
 			where: { slug },
 			relations: ['scopes'],
 		});
@@ -246,52 +246,38 @@ export class RoleRepository extends BaseRepository<Role> {
 		});
 	}
 
-	private async updateEntityWithManager(
-		entityManager: EntityManager,
-		slug: string,
-		newData: Partial<Pick<Role, 'description' | 'scopes' | 'displayName'>>,
-	) {
-		const role = await entityManager.findOne(Role, {
-			where: { slug },
-			relations: ['scopes'],
-		});
-		if (!role) {
-			throw new UserError('Role not found');
-		}
-		if (role.systemRole) {
-			throw new UserError('Cannot update system roles');
-		}
-
-		// Only update fields that are explicitly provided (not undefined)
-		// This preserves existing scopes when scopes is undefined
-		if (newData.displayName !== undefined) {
-			role.displayName = newData.displayName;
-		}
-
-		if (newData.description !== undefined) {
-			role.description = newData.description;
-		}
-
-		if (newData.scopes !== undefined) {
-			role.scopes = newData.scopes;
-		}
-
-		return await entityManager.save<Role>(role);
-	}
-
 	async updateRole(
 		slug: string,
 		newData: Partial<Pick<Role, 'description' | 'scopes' | 'displayName'>>,
-		ctx?: OperationContext,
+		ctx: OperationContext = {},
 	) {
-		if (ctx) {
-			return await this.runInTransaction(ctx, async (transactionManager) => {
-				return await this.updateEntityWithManager(transactionManager, slug, newData);
+		return await this.runInTransaction(ctx, async (transactionManager) => {
+			const role = await transactionManager.findOne(Role, {
+				where: { slug },
+				relations: ['scopes'],
 			});
-		}
+			if (!role) {
+				throw new UserError('Role not found');
+			}
+			if (role.systemRole) {
+				throw new UserError('Cannot update system roles');
+			}
 
-		return await this.manager.transaction(async (transactionManager) => {
-			return await this.updateEntityWithManager(transactionManager, slug, newData);
+			// Update only fields that are explicitly provided.
+			// Existing scopes stay unchanged when scopes is undefined.
+			if (newData.displayName !== undefined) {
+				role.displayName = newData.displayName;
+			}
+
+			if (newData.description !== undefined) {
+				role.description = newData.description;
+			}
+
+			if (newData.scopes !== undefined) {
+				role.scopes = newData.scopes;
+			}
+
+			return await transactionManager.save<Role>(role);
 		});
 	}
 }

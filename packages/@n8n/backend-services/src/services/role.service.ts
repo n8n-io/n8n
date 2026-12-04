@@ -177,10 +177,9 @@ export class RoleService {
 			await this.reassignUsersAndRemoveRole(role, reassignRoleSlug);
 		} else {
 			await this.roleRepository.removeBySlug(slug);
+			// Invalidate the role cache after role deletion.
+			await this.roleCacheService.invalidateCache();
 		}
-
-		// Invalidate cache after role deletion
-		await this.roleCacheService.invalidateCache();
 
 		const result = this.dbRoleToRoleDTO(role);
 
@@ -205,18 +204,24 @@ export class RoleService {
 			throw new BadRequestError('Reassignment role must be of the same type as the deleted role');
 		}
 
-		await this.transactionRunner.run({}, async (ctx) => {
-			// Capture affected users before reassignment updates their role slug.
-			const affectedUserIds = await this.roleRepository.findUserIdsWithRole(role, ctx);
-			await this.roleRepository.reassignUsersAndRemove(role, reassignRoleSlug, ctx);
+		try {
+			await this.transactionRunner.run({}, async (ctx) => {
+				// Capture affected users before reassignment updates their role slug.
+				const affectedUserIds = await this.roleRepository.findUserIdsWithRole(role, ctx);
+				await this.roleRepository.reassignUsersAndRemove(role, reassignRoleSlug, ctx);
 
-			if (affectedUserIds.length > 0) {
-				await this.credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers(
-					affectedUserIds,
-					ctx,
-				);
-			}
-		});
+				if (affectedUserIds.length > 0) {
+					await this.credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers(
+						affectedUserIds,
+						ctx,
+					);
+				}
+			});
+		} finally {
+			// Invalidate the role cache after the transaction finishes.
+			// Cleanup inside the transaction can refill the cache with uncommitted changes.
+			await this.roleCacheService.invalidateCache();
+		}
 	}
 
 	private async resolveScopes(
@@ -276,32 +281,46 @@ export class RoleService {
 		try {
 			const resolvedScopes = await this.resolveScopes(scopeSlugs, roleType);
 
-			const updatedRole = await this.transactionRunner.run({}, async (ctx) => {
-				const role = await this.roleRepository.updateRole(
-					slug,
-					{
-						displayName,
-						description,
-						scopes: resolvedScopes,
-					},
-					ctx,
-				);
+			let updatedRole: Role;
+			try {
+				updatedRole = await this.transactionRunner.run({}, async (ctx) => {
+					const previousScopes =
+						resolvedScopes !== undefined
+							? ((await this.roleRepository.findBySlug(slug, ctx))?.scopes.map((s) => s.slug) ?? [])
+							: [];
 
-				if (resolvedScopes !== undefined) {
-					const affectedUserIds = await this.roleRepository.findUserIdsWithRole(role, ctx);
-					if (affectedUserIds.length > 0) {
-						await this.credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers(
-							affectedUserIds,
-							ctx,
-						);
+					const role = await this.roleRepository.updateRole(
+						slug,
+						{
+							displayName,
+							description,
+							scopes: resolvedScopes,
+						},
+						ctx,
+					);
+
+					const connectScopeRemoved =
+						resolvedScopes !== undefined &&
+						previousScopes.includes('credential:connect') &&
+						!resolvedScopes.some((s) => s.slug === 'credential:connect');
+
+					if (connectScopeRemoved) {
+						const affectedUserIds = await this.roleRepository.findUserIdsWithRole(role, ctx);
+						if (affectedUserIds.length > 0) {
+							await this.credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers(
+								affectedUserIds,
+								ctx,
+							);
+						}
 					}
-				}
 
-				return role;
-			});
-
-			// Invalidate cache after role update
-			await this.roleCacheService.invalidateCache();
+					return role;
+				});
+			} finally {
+				// Invalidate the role cache after the transaction finishes.
+				// Cleanup inside the transaction can refill the cache with uncommitted scopes.
+				await this.roleCacheService.invalidateCache();
+			}
 
 			const result = this.dbRoleToRoleDTO(updatedRole);
 

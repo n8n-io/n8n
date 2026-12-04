@@ -36,8 +36,8 @@ import { saveCredential, shareCredentialWithProjects } from '../shared/db/creden
 import { createMember, createOwner } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
 
-// Regression tests for IAM-2013: updating or reassigning a custom role when
-// `credential:connect` is removed cleans up orphaned per-user dynamic credential connections.
+// Verify that removing `credential:connect` through a custom role update or reassignment
+// deletes orphaned per-user dynamic credential connections.
 const testServer = setupTestServer({
 	endpointGroups: ['role', 'credentials'],
 	enabledFeatures: ['feat:sharing', 'feat:customRoles', 'feat:dynamicCredentials'],
@@ -374,6 +374,57 @@ describe('RoleService.updateCustomRole — dynamic credential connection cleanup
 		}
 	});
 
+	test('invalidates the role cache when deleteByPairs throws during a scope update', async () => {
+		const member = await createMember();
+		const customRole = await roleService.createCustomRole({
+			displayName: 'Cache Rollback Role',
+			roleType: 'project',
+			scopes: ['credential:read', 'credential:connect', 'workflow:execute'],
+		});
+		await linkUserToProject(member, teamProject, customRole.slug as AssignableProjectRole);
+
+		const credential = await saveResolvableCredential();
+		await n8nResolver.setSecret(
+			credential.id,
+			createManualContext(member),
+			{ oauthTokenData: { access_token: 'cache-rollback-token' } },
+			systemResolverHandle,
+		);
+
+		// Clear the role cache so cleanup refills it inside the open transaction.
+		await roleCacheService.invalidateCache();
+
+		const deleteSpy = vi
+			.spyOn(userEntryRepository, 'deleteByPairs')
+			.mockRejectedValueOnce(new Error('delete failure'));
+
+		try {
+			await expect(
+				roleService.updateCustomRole({
+					slug: customRole.slug,
+					newRole: {
+						scopes: ['credential:read', 'workflow:execute', 'workflow:update'],
+					},
+					userId: owner.id,
+				}),
+			).rejects.toThrow('delete failure');
+
+			const persistedRole = await roleRepository.findBySlug(customRole.slug);
+			const persistedScopes = persistedRole?.scopes.map((s) => s.slug) ?? [];
+			expect(persistedScopes).toContain('credential:connect');
+			expect(persistedScopes).not.toContain('workflow:update');
+
+			expect(await roleService.rolesWithScope('project', 'workflow:update')).not.toContain(
+				customRole.slug,
+			);
+			expect(await roleService.rolesWithScope('project', 'credential:connect')).toContain(
+				customRole.slug,
+			);
+		} finally {
+			deleteSpy.mockRestore();
+		}
+	});
+
 	test('removes per-user connections when custom project role is updated through PATCH /roles/:slug', async () => {
 		const member = await createMember();
 		const customRole = await roleService.createCustomRole({
@@ -524,6 +575,50 @@ describe('RoleService.updateCustomRole — dynamic credential connection cleanup
 			await expect(
 				n8nResolver.getSecret(credential.id, memberContext, systemResolverHandle),
 			).rejects.toThrow(CredentialResolverError);
+		});
+
+		test('invalidates the role cache when deleteByPairs throws during reassignment', async () => {
+			const member = await createMember();
+			const customRole = await roleService.createCustomRole({
+				displayName: 'Rollback Reassigned Connector',
+				roleType: 'project',
+				scopes: ['credential:read', 'credential:connect', 'workflow:execute'],
+			});
+			await linkUserToProject(member, teamProject, customRole.slug as AssignableProjectRole);
+
+			const credential = await saveResolvableCredential();
+			await n8nResolver.setSecret(
+				credential.id,
+				createManualContext(member),
+				{ oauthTokenData: { access_token: 'reassigned-rollback-token' } },
+				systemResolverHandle,
+			);
+
+			// Clear the role cache so cleanup refills it inside the open transaction.
+			await roleCacheService.invalidateCache();
+
+			const deleteSpy = vi
+				.spyOn(userEntryRepository, 'deleteByPairs')
+				.mockRejectedValueOnce(new Error('delete failure'));
+
+			try {
+				await expect(
+					roleService.removeCustomRole({
+						slug: customRole.slug,
+						reassignRoleSlug: 'project:viewer',
+						userId: owner.id,
+					}),
+				).rejects.toThrow('delete failure');
+
+				const persistedRole = await roleRepository.findBySlug(customRole.slug);
+				expect(persistedRole).not.toBeNull();
+				expect(persistedRole?.scopes.map((s) => s.slug)).toContain('credential:connect');
+				expect(await roleService.rolesWithScope('project', 'credential:connect')).toContain(
+					customRole.slug,
+				);
+			} finally {
+				deleteSpy.mockRestore();
+			}
 		});
 	});
 });

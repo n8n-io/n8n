@@ -171,7 +171,7 @@ export class CredentialConnectionStatusService implements ICredentialConnectionS
 	): Promise<void> {
 		if (userIds.length === 0) return;
 
-		await this.roleRepository.runInTransaction(ctx, async (em) => {
+		await this.repository.runInTransaction(ctx, async (em) => {
 			await this.cleanupOrphanedEntriesForUsers(userIds, em);
 		});
 	}

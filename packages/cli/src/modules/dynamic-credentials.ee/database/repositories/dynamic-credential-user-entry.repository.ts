@@ -1,13 +1,14 @@
+import { BaseRepository, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { EntityManager } from '@n8n/typeorm';
-import { DataSource, Repository } from '@n8n/typeorm';
+import { DataSource } from '@n8n/typeorm';
 
 import { DynamicCredentialUserEntry } from '../entities/dynamic-credential-user-entry';
 
 @Service()
-export class DynamicCredentialUserEntryRepository extends Repository<DynamicCredentialUserEntry> {
-	constructor(dataSource: DataSource) {
-		super(DynamicCredentialUserEntry, dataSource.manager);
+export class DynamicCredentialUserEntryRepository extends BaseRepository<DynamicCredentialUserEntry> {
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		super(DynamicCredentialUserEntry, dataSource.manager, transactionRunner);
 	}
 
 	async deleteByPairs(

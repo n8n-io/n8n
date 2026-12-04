@@ -264,6 +264,24 @@ describe('RoleRepository', () => {
 		});
 	});
 
+	describe('findBySlug', () => {
+		it('uses the transaction manager when an active OperationContext is passed', async () => {
+			const txManager = mock<EntityManager>();
+			const role = Object.assign(new Role(), { slug: 'project:custom', scopes: [] });
+			txManager.findOne.mockResolvedValueOnce(role);
+
+			const ctx: OperationContext = { trx: new TypeOrmTransaction(txManager) };
+			const found = await roleRepository.findBySlug('project:custom', ctx);
+
+			expect(txManager.findOne).toHaveBeenCalledWith(Role, {
+				where: { slug: 'project:custom' },
+				relations: ['scopes'],
+			});
+			expect(entityManager.findOne).not.toHaveBeenCalled();
+			expect(found).toBe(role);
+		});
+	});
+
 	describe('updateRole', () => {
 		it('runs inside the provided OperationContext when ctx is given', async () => {
 			const txManager = mock<EntityManager>();
@@ -291,27 +309,25 @@ describe('RoleRepository', () => {
 			expect(updated.displayName).toBe('New Name');
 		});
 
-		it('uses manager.transaction when ctx is omitted', async () => {
-			const txManager = mock<EntityManager>();
+		it('runs through TransactionRunner with an empty context when ctx is omitted', async () => {
 			const existingRole = Object.assign(new Role(), {
 				slug: 'project:custom',
 				displayName: 'Old Name',
 				systemRole: false,
 				scopes: [],
 			});
-			txManager.findOne.mockResolvedValueOnce(existingRole);
-			txManager.save.mockResolvedValueOnce(existingRole);
-			entityManager.transaction.mockImplementationOnce(
-				async (runInTransaction: unknown) =>
-					await (runInTransaction as (em: EntityManager) => Promise<Role>)(txManager),
-			);
+			entityManager.findOne.mockResolvedValueOnce(existingRole);
+			entityManager.save.mockResolvedValueOnce(existingRole);
 
 			const updated = await roleRepository.updateRole('project:custom', {
 				displayName: 'New Name',
 			});
 
-			expect(entityManager.transaction).toHaveBeenCalledOnce();
-			expect(transactionRunner.run).not.toHaveBeenCalled();
+			expect(transactionRunner.run).toHaveBeenCalledWith({}, expect.any(Function));
+			expect(entityManager.transaction).not.toHaveBeenCalled();
+			expect(entityManager.save).toHaveBeenCalledWith(
+				expect.objectContaining({ slug: 'project:custom', displayName: 'New Name' }),
+			);
 			expect(updated.displayName).toBe('New Name');
 		});
 	});
