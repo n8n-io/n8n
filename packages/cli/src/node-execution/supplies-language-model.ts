@@ -2,7 +2,7 @@ import { NodeConnectionTypes, nodeHasOutputType, type INodeType } from 'n8n-work
 
 type ModelNodeType = Pick<INodeType, 'description' | 'supplyData'>;
 
-/** Whether a node supplies a language model through `supplyData`, like a chat model node. */
+/** Detected by `supplyData` together with an AI language model output, as on a chat model node. */
 export function suppliesLanguageModel<T extends ModelNodeType>(
 	nodeType: T,
 ): nodeType is T & Required<Pick<INodeType, 'supplyData'>> {

@@ -149,9 +149,10 @@ const suppliedModelConfig = vi.hoisted(
 		providerTools: [{ type: 'provider', name: 'web_search' }],
 	}),
 );
+const getSuppliedModelOptions = vi.hoisted(() => vi.fn((): unknown => suppliedModelConfig));
 vi.mock('@n8n/ai-utilities', async (importOriginal) => ({
 	...(await importOriginal<object>()),
-	getSuppliedModelOptions: () => suppliedModelConfig,
+	getSuppliedModelOptions,
 }));
 
 // Mock buildFromJson so reconstruction doesn't try to actually build an agent;
@@ -1548,6 +1549,7 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		assertAllowedUrl.mockReset();
+		createOpenAiConfigModel.mockReset();
 		getCatalogModelIdForApi.mockResolvedValue(undefined);
 		builtAgent.hasCheckpointStorage.mockReturnValue(true);
 		Container.set(SubAgentRunner, mock<SubAgentRunner>());
@@ -1557,13 +1559,18 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 		Container.reset();
 	});
 
-	/** Reconstructs the agent and resolves its model node, as `buildFromJson` does. */
-	async function resolveModelNode(instrumentation?: AgentRuntimeInstrumentation) {
+	/** An executor that hands the supplied config of the node to the model builder. */
+	function makeModelNodeExecutor() {
 		const ephemeralNodeExecutor = mock<EphemeralNodeExecutor>();
 		ephemeralNodeExecutor.supplyLanguageModel.mockImplementation(
 			async (_, onModel) => await onModel({}, { egressFilter, assertAllowedUrl }),
 		);
-		const { service } = makeService({ ephemeralNodeExecutor });
+		return ephemeralNodeExecutor;
+	}
+
+	/** Reconstructs the agent and resolves its model node, as the agent build does. */
+	async function resolveModelNode(instrumentation?: AgentRuntimeInstrumentation) {
+		const { service } = makeService({ ephemeralNodeExecutor: makeModelNodeExecutor() });
 
 		await service.reconstructFromAgentEntity(
 			makeAgentEntity([]),
@@ -1620,11 +1627,33 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 		});
 	});
 
-	it('runs a model-based guardrail on the model node, also without a model id', async () => {
-		const ephemeralNodeExecutor = mock<EphemeralNodeExecutor>();
-		ephemeralNodeExecutor.supplyLanguageModel.mockImplementation(
-			async (_, onModel) => await onModel({}, { egressFilter, assertAllowedUrl }),
+	it('leaves out the tools that a node adds through additionalParams in a test run', async () => {
+		getSuppliedModelOptions.mockReturnValueOnce({
+			...suppliedModelConfig,
+			additionalParams: { tools: [{ type: 'web_search' }], tool_choice: 'required', top_k: 5 },
+		});
+
+		await resolveModelNode({ disableProviderTools: true });
+
+		expect(createOpenAiConfigModel).toHaveBeenCalledWith(
+			expect.objectContaining({ providerTools: undefined, additionalParams: { top_k: 5 } }),
+			egressFilter,
+			expect.anything(),
 		);
+	});
+
+	it('builds no model from a config whose shape the agent cannot run', async () => {
+		getSuppliedModelOptions.mockReturnValueOnce({ ...suppliedModelConfig, baseUrl: 'not a url' });
+
+		await expect(resolveModelNode()).rejects.toThrow(
+			'does not supply a model that the agent can run',
+		);
+
+		expect(createOpenAiConfigModel).not.toHaveBeenCalled();
+	});
+
+	it('runs a model-based guardrail on the model node, also without a model id', async () => {
+		const ephemeralNodeExecutor = makeModelNodeExecutor();
 		const nodeModel: Exclude<Awaited<ReturnType<typeof agents.createOpenAiConfigModel>>, string> = {
 			specificationVersion: 'v4',
 			provider: 'community',
