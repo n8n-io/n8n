@@ -42,6 +42,7 @@ import {
 import { OAuthGrantService } from './oauth-grant.service';
 import { OAuthTokenService } from './oauth-token.service';
 import { OAuthClientLimitReachedError } from './oauth.errors';
+import { OAuthHelpers } from './oauth.helpers';
 import { isSameProtectedResource } from './resource-identity';
 
 /** Maximum number of redirect URIs per client */
@@ -470,6 +471,17 @@ export class OAuthServerService implements OAuthServerProvider {
 		});
 	}
 
+	/** The resource's scopes, narrowed to what it allows for the client's registered redirect URIs. */
+	private async scopesOfferedFor(
+		resource: ProtectedResource | undefined,
+		redirectUris: readonly string[],
+	): Promise<string[]> {
+		const scopes = resource?.scopes ?? [];
+		return resource?.narrowScopesForClient
+			? await resource.narrowScopesForClient(scopes, redirectUris)
+			: scopes;
+	}
+
 	private isLoopbackHost(hostname: string): boolean {
 		return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
 	}
@@ -521,8 +533,31 @@ export class OAuthServerService implements OAuthServerProvider {
 
 			// Unknown requested scopes (e.g. `openid`) are dropped rather than
 			// rejected — the user picks the effective scopes on the consent screen.
-			const supportedScopes = targetResource?.scopes ?? [];
-			const requestedScopes = params.scopes?.filter((scope) => supportedScopes.includes(scope));
+			const offeredScopes = await this.scopesOfferedFor(targetResource, client.redirect_uris);
+			const requestedScopes = params.scopes?.filter((scope) => offeredScopes.includes(scope));
+
+			// A client that asks only for a scope it must request by name, and that this
+			// instance can't grant now, gets `invalid_scope`. Dropping the scope would
+			// leave an empty request, and an empty request is offered the default scopes.
+			const requestOnlyScopes = targetResource?.requestOnlyScopes ?? [];
+			const asksForRequestOnlyScope =
+				params.scopes?.some((scope) => requestOnlyScopes.includes(scope)) ?? false;
+			if (asksForRequestOnlyScope && !requestedScopes?.length) {
+				this.logger.warn('MCP OAuth authorization rejected: requested scopes are not available', {
+					clientId: client.client_id,
+					requestedScopes: params.scopes,
+				});
+				res.redirect(
+					OAuthHelpers.buildErrorRedirectUrl(
+						params.redirectUri,
+						'invalid_scope',
+						'The requested scopes cannot be granted for this authorization request',
+						params.state ?? null,
+						this.urlService.getInstanceBaseUrl(),
+					),
+				);
+				return;
+			}
 
 			const sessionPayload: OAuthSessionPayload = {
 				clientId: client.client_id,
