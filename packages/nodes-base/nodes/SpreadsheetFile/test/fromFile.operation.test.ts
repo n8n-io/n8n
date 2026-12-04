@@ -1051,6 +1051,27 @@ describe('fromFile.operation - xlsx parsing logic', () => {
 			await expect(execute.call(mockExecuteFunctions, items)).rejects.toThrow(
 				'stream read failure',
 			);
+			expect(mockStream.destroyed).toBe(true);
+		});
+
+		it('should destroy source stream when CSV parser fails on malformed input', async () => {
+			const mockStream = new Readable({ read() {} });
+			mockStream.push('id,name\n1,Alice,extra\n2,Bob\n');
+
+			const binaryData: IBinaryData = {
+				id: 'binary-data-id-csv',
+				data: '',
+				mimeType: 'text/csv',
+				fileExtension: 'csv',
+				fileName: 'test.csv',
+			};
+			mockExecuteFunctions.helpers.assertBinaryData.mockReturnValue(binaryData);
+			mockExecuteFunctions.helpers.getBinaryStream.mockResolvedValue(mockStream);
+
+			const items: INodeExecutionData[] = [{ json: {} }];
+			await expect(execute.call(mockExecuteFunctions, items)).rejects.toThrow();
+
+			expect(mockStream.destroyed).toBe(true);
 		});
 	});
 });
