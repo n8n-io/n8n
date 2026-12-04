@@ -244,6 +244,7 @@ function defineNDVStore(id: NDVStoreId) {
 		const unsetActiveNodeName = (): void => {
 			activeNodeName.value = null;
 			lastSetActiveNodeSource.value = undefined;
+			// `nodeVersionChanges` is kept on purpose: the banner outlives the panel and is cleared on publish.
 		};
 
 		const setActiveNodeName = (nodeName: string, source: TelemetryNdvSource): void => {

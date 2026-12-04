@@ -22,6 +22,20 @@ const historyStoreMock = {
 	pushCommandToUndo: pushCommandToUndoMock,
 	pushBulkCommandToUndo: pushBulkCommandToUndoMock,
 	bulkInProgress: false,
+	// Mirrors `useHistoryStore().revertCommand`, which has its own test.
+	revertCommand: async (command: Command, from: 'undo' | 'redo', timestamp: number) => {
+		await command.revert();
+		const skipped = command instanceof ChangeNodeVersionCommand && !command.reverted;
+		if (skipped) {
+			if (from === 'undo') pushCommandToUndoMock(command, false);
+			else pushUndoableToRedoMock(command);
+			return false;
+		}
+		const reverse = command.getReverseCommand(timestamp);
+		if (from === 'undo') pushUndoableToRedoMock(reverse);
+		else pushCommandToUndoMock(reverse, false);
+		return true;
+	},
 };
 const markStateDirtyMock = vi.fn();
 

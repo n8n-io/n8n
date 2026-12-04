@@ -875,14 +875,9 @@ const undoNodeVersion = async () => {
 
 	historyStore.popUndoableToUndo();
 	// The banner hides itself once the node is off the version it describes, and comes back on Redo.
-	// `revert()` emits before it resolves, so the node is written in this call.
-	await command.revert();
-	if (!command.reverted) {
-		historyStore.pushCommandToUndo(command, false);
-		return;
-	}
 	// Redo brings the update back, as it does after Ctrl+Z.
-	historyStore.pushUndoableToRedo(command.getReverseCommand(Date.now()));
+	if (!(await historyStore.revertCommand(command, 'undo'))) return;
+	telemetry.track('User hit undo', { commands_length: 1, commands: [command.name] });
 
 	// The node object keeps its identity, so the node watcher does not run.
 	setNodeValues();

@@ -1372,9 +1372,11 @@ describe('NodeSettings', () => {
 					const { findAllByTestId, getByTestId } = await renderAndUpdate();
 					await fireEvent.click(getByTestId('node-version-change-undo'));
 
-					const [parameters] = await findAllByTestId('parameters-stub');
-					expect(parameters).toHaveAttribute('data-names', 'url,timeout');
-					expect(JSON.parse(parameters.getAttribute('data-values') ?? '')).toEqual(v1Parameters);
+					await waitFor(async () => {
+						const [parameters] = await findAllByTestId('parameters-stub');
+						expect(parameters).toHaveAttribute('data-names', 'url,timeout');
+						expect(JSON.parse(parameters.getAttribute('data-values') ?? '')).toEqual(v1Parameters);
+					});
 				});
 
 				it('does not render the banner again with the old version, as an awaited revert before the clear would', async () => {
