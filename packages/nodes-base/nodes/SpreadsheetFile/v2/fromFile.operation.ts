@@ -145,8 +145,17 @@ export async function execute(
 					try {
 						await new Promise<void>((resolve, reject) => {
 							stream.on('error', reject);
+							stream.on('close', () => {
+								if (!stream.readableEnded) {
+									reject(stream.errored ?? new Error('Binary data stream closed before end'));
+								}
+							});
 							parser.on('error', reject);
 							parser.on('end', resolve);
+							if (stream.closed && !stream.readableEnded) {
+								reject(stream.errored ?? new Error('Binary data stream closed before end'));
+								return;
+							}
 							stream.pipe(parser);
 						});
 					} finally {
