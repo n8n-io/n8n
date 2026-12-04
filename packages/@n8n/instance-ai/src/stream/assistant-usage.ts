@@ -233,10 +233,13 @@ function tierOf({ toolName, action }: ToolCallSummary): AssistantUsageTier {
 }
 
 function countsTowardUsage(call: ToolCallSummary): boolean {
-	return call.returned === true && !call.denied;
+	return call.returned === true && !call.denied && !call.refused;
 }
 
-/** The highest tier of the calls that returned a result that the user or an admin did not deny. */
+/**
+ * The highest tier of the calls that returned a result that the user or an admin did not deny,
+ * and that the tool did not refuse.
+ */
 export function deriveAssistantUsageTier(toolCalls: ToolCallSummary[]): AssistantUsageTier {
 	let tier: AssistantUsageTier = 'none';
 	for (const call of toolCalls) {
