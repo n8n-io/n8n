@@ -17,10 +17,7 @@ import type { CodexOwner, NodeIdentity } from '../utils/index.js';
 
 const CODEX_VERSION = '1.0';
 
-/**
- * The documented fields, plus "subcategories" and "alias", which n8n reads
- * too (`getCodex` in packages/core/src/nodes-loader/directory-loader.ts)
- */
+/** The documented fields, plus "subcategories" and "alias", which n8n reads too */
 const ALLOWED_CODEX_FIELDS = new Set([
 	'node',
 	'nodeVersion',
@@ -154,7 +151,6 @@ function checkCodexVersion(
 	};
 }
 
-/** n8n reads the documentation links from "resources" and drops the whole codex without it */
 function checkResources(root: TSESTree.ObjectExpression): Problem<ResourcesMessageId> | null {
 	const value = findJsonProperty(root, 'resources')?.value;
 	if (value?.type === AST_NODE_TYPES.ObjectExpression) {
