@@ -247,10 +247,11 @@ const lastProjectsPage = useLocalStorage<{ projectId: string; path: string } | n
 	null,
 	{ serializer: StorageSerializers.object },
 );
+const hasOwnRailItem = (projectId: string) => railItemById(projectItemId(projectId)) !== undefined;
 watch([() => route.fullPath, selectedItemId], () => {
 	const projectId = route.params.projectId;
 	if (selectedItemId.value !== PROJECTS_ITEM_ID || isFullViewPage.value) return;
-	if (typeof projectId !== 'string') return;
+	if (typeof projectId !== 'string' || hasOwnRailItem(projectId)) return;
 	lastProjectsPage.value = { projectId, path: route.fullPath };
 });
 
@@ -261,7 +262,9 @@ function openProjectsPage() {
 	if (selectedItemId.value === PROJECTS_ITEM_ID || isFullViewPage.value) return;
 	const last = lastProjectsPage.value;
 	const target =
-		last && projects.value.some((project) => project.id === last.projectId)
+		last &&
+		!hasOwnRailItem(last.projectId) &&
+		projects.value.some((project) => project.id === last.projectId)
 			? last.path
 			: projects.value[0]?.to;
 	if (!target || router.resolve(target).fullPath === route.fullPath) return;

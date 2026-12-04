@@ -341,6 +341,25 @@ describe('ProjectHeader', () => {
 
 			expect(queryByTestId('project-page-path')).not.toBeInTheDocument();
 		});
+
+		it.each([
+			['collapsed', true],
+			['open', false],
+		])(
+			'lets the page continue the path without a navigation page while the panel is %s',
+			(_, collapsed) => {
+				uiStore.sidebarMenuCollapsed = collapsed;
+				navigationPage.current = undefined;
+				projectsStore.currentProject = { name: 'Their Project', type: 'personal' } as Project;
+				const { getByTestId } = renderComponent({
+					slots: {
+						page: '<template #page="{ page }"><span data-test-id="page-slot">{{ page?.label ?? \'Workflows\' }} › Folder</span></template>',
+					},
+				});
+
+				expect(getByTestId('project-page-path')).toHaveTextContent('Workflows › Folder');
+			},
+		);
 	});
 
 	it('Team project: should render the correct title and no subtitle if there is no description', async () => {

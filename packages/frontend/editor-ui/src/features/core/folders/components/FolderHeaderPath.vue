@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useTemplateRef } from 'vue';
+import { computed, useTemplateRef, watch } from 'vue';
 import { RouterLink, useRouter, type RouteLocationRaw } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import {
@@ -37,20 +37,41 @@ const foldersStore = useFoldersStore();
 
 const isDragging = computed(() => foldersStore.draggedElement !== null);
 
-/** The folders above the current folder, from the top folder down, as far as they are known */
-const ancestors = computed(() => {
-	const result: FolderShortInfo[] = [];
+/**
+ * The folders above the current folder, from the top folder down, as far as they are known,
+ * and the first folder up the path that is not known yet
+ */
+const knownPath = computed(() => {
+	const ancestors: FolderShortInfo[] = [];
 	const seen = new Set<string>([props.currentFolder.id]);
 	let parentId = props.currentFolder.parentFolder;
 	while (parentId && !seen.has(parentId)) {
 		const folder = foldersStore.breadcrumbsCache[parentId];
-		if (!folder) break;
-		result.unshift(folder);
+		if (!folder) return { ancestors, missingId: parentId };
+		ancestors.unshift(folder);
 		seen.add(parentId);
 		parentId = folder.parentFolder;
 	}
-	return result;
+	return { ancestors, missingId: undefined };
 });
+const ancestors = computed(() => knownPath.value.ancestors);
+
+// Folders reached by a search or a link are not in the cache. Load their path once, so the
+// path does not start in the middle as if that folder were at the project root.
+const requestedPaths = new Set<string>();
+watch(
+	() => knownPath.value.missingId,
+	async (missingId) => {
+		if (!missingId || requestedPaths.has(missingId)) return;
+		requestedPaths.add(missingId);
+		try {
+			await foldersStore.getFolderPath(props.project.id, missingId);
+		} catch {
+			// The path shows the known folders only.
+		}
+	},
+	{ immediate: true },
+);
 
 // The parent folder shows; the folders above it fold into a menu, so the path stays short.
 const parent = computed(() => ancestors.value.at(-1));
@@ -151,6 +172,8 @@ defineExpose({
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/utils';
+
 .path {
 	display: flex;
 	align-items: center;
@@ -162,10 +185,8 @@ defineExpose({
 
 // The page and the parent are the way back; the current folder carries the weight.
 .link {
+	@include utils.utils-ellipsis;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 	color: var(--text-color--subtle);
 	font-weight: var(--font-weight--medium);
 	text-decoration: none;

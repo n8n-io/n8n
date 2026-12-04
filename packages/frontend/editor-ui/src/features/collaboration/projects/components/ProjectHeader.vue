@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, inject, ref } from 'vue';
+import { computed, defineAsyncComponent, inject, ref, useSlots } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useElementSize, useResizeObserver } from '@vueuse/core';
 import type { TabOptions, UserAction } from '@n8n/design-system';
@@ -193,8 +193,16 @@ const showPagePath = computed(
 	() =>
 		(uiStore.sidebarMenuCollapsed ?? false) && !showTabs.value && currentPage.value !== undefined,
 );
+const slots = useSlots();
+// The navigation lists no page for a project that the user is not a member of, such as
+// another user's personal project. A view that continues the path still shows it.
+const showPagePathWithoutPage = computed(
+	() => currentPage.value === undefined && !showTabs.value && !!projectName.value && !!slots.page,
+);
 const isPagePathShown = computed(
-	() => showPagePath.value && !!projectName.value && !!currentPage.value,
+	() =>
+		(showPagePath.value && !!projectName.value && !!currentPage.value) ||
+		showPagePathWithoutPage.value,
 );
 // While the panel is open, its header names the project, so the title names the page.
 const pageTitle = computed(() =>
@@ -597,7 +605,7 @@ const onSelect = (action: string, source: CreateSource) => {
 				<div ref="projectInfoRef" :class="$style.projectInfo">
 					<div :class="$style.titleRow">
 						<nav
-							v-if="showPagePath && projectName && currentPage"
+							v-if="(showPagePath && projectName && currentPage) || showPagePathWithoutPage"
 							:class="$style.pagePath"
 							:aria-label="i18n.baseText('projects.header.pagePath')"
 							data-test-id="project-page-path"
@@ -610,13 +618,13 @@ const onSelect = (action: string, source: CreateSource) => {
 							<slot name="page" :page="currentPage">
 								<N8nHeading
 									:class="$style.projectName"
-									:title="currentPage.label"
+									:title="currentPage?.label"
 									bold
 									tag="h2"
 									size="xlarge"
 									aria-current="page"
 									data-test-id="project-page-name"
-									>{{ currentPage.label }}</N8nHeading
+									>{{ currentPage?.label }}</N8nHeading
 								>
 							</slot>
 						</nav>

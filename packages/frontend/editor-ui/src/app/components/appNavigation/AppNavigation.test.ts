@@ -484,6 +484,25 @@ describe('AppNavigation', () => {
 			);
 		});
 
+		it('does not return to a page of a project with its own rail item', async () => {
+			localStorage.setItem(
+				'appNavigation.lastProjectsPage',
+				JSON.stringify({ projectId: 'p1', path: '/projects/p1/workflows?sort=nameAsc' }),
+			);
+			const result = setupProjects();
+			// The docked Projects panel stays selected while the user opens pinned P1 from it.
+			activeItemId.value = 'projects';
+			await result.router.push('/projects/p1/workflows');
+			activeItemId.value = 'overview';
+			await result.router.push('/overview');
+
+			await openProjects(result);
+
+			await waitFor(() =>
+				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
+			);
+		});
+
 		it('opens the first project when the last page belongs to a project that is gone', async () => {
 			localStorage.setItem(
 				'appNavigation.lastProjectsPage',

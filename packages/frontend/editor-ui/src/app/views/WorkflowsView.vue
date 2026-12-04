@@ -2436,8 +2436,8 @@ const onNameSubmit = async (name: string) => {
 				>
 					<FolderHeaderPath
 						ref="renameInput"
-						:page-label="page.label"
-						:page-to="page.to ?? projectRootRoute"
+						:page-label="page?.label ?? i18n.baseText('mainSidebar.workflows')"
+						:page-to="page?.to ?? projectRootRoute"
 						:project="{
 							id: currentBreadcrumbsProject.id,
 							name: currentBreadcrumbsProjectName ?? '',

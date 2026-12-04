@@ -66,6 +66,22 @@ describe('FolderHeaderPath', () => {
 		);
 	});
 
+	it('loads the path once when a folder above is not known yet', async () => {
+		const { getByTestId, findByTestId, foldersStore } = setup();
+		foldersStore.getFolderPath.mockClear();
+		foldersStore.getFolderPath.mockImplementation(async () => {
+			foldersStore.breadcrumbsCache.a = { id: 'a', name: 'animals' };
+			return [];
+		});
+
+		delete foldersStore.breadcrumbsCache.a;
+
+		await vi.waitFor(() => expect(foldersStore.getFolderPath).toHaveBeenCalledWith('p1', 'a'));
+		await userEvent.click(getByTestId('folder-header-path-more'));
+		expect(await findByTestId('folder-header-path-hidden-items')).toHaveTextContent('animals');
+		expect(foldersStore.getFolderPath).toHaveBeenCalledTimes(1);
+	});
+
 	it('shows no menu and no parent for a folder at the project root', () => {
 		const { queryByTestId } = setup({ currentFolder: { id: 'a', name: 'animals' } });
 
