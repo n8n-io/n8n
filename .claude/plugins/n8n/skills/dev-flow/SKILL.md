@@ -256,8 +256,10 @@ Apply fixes for the real findings (loop back into Phase 3-style implementation a
 missing high-value tests the testing lens identified). For anything you judge a false positive,
 record a one-line reason rather than changing code. Keep the fix **minimal** while you're at it: the
 smallest change that resolves the finding — never gold-plate or add scope in response to a review note.
+When a finding shows two places that apply the same rule differently, make them share one helper
+instead of covering only the input the finding names.
 
-After fixing, **re-run the affected review lenses** on the new diff. Repeat fix → re-review until
+After fixing, **re-run the affected review lenses** on the new diff. Re-run the lenses whose findings were addressed, plus the architecture lens whenever a fix adds new logic (a function, query, parser or branch, not only a changed value or message): new code that repeats an existing rule, such as how a name is parsed, quoted or matched, drifts from it, and architecture owns comparing those paths. Repeat fix → re-review until
 **no `[BLOCKER]` or `[MAJOR]` findings remain** and the package test suite is green — or the
 3-round cap is hit, then escalate with the unresolved findings. Commit fixes atomically.
 When the loop is clean, run the one second-opinion pass on the diff (Phase 4). Fix real findings,

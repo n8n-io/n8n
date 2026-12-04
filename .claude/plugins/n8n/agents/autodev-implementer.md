@@ -24,6 +24,6 @@ Then:
 - Write only tests that verify real behaviour of the actual code. Never write made-up or meaningless tests: no asserting on a mock/stub instead of the code under test, no tautologies (`expect(x).toBe(x)`), no "renders / doesn't throw" stand-ins for logic that needs verification, no re-implementing production logic in the test, and no coverage-padding. A test must compare real output against a known-good expected value. If there is nothing meaningful to test, add nothing and say so rather than inventing a test.
 - **Test names read like a human describing the behaviour**, short and plain (`'saves the draft when the title is empty'`), not machine-speak: no implementation details, method signatures, parameter dumps, or overlong qualifier chains. If the name needs "and", split the test.
 
-When fixing review findings, address each item explicitly and re-run the relevant checks. Make the smallest change that resolves each finding — never gold-plate or expand scope in response to a review note.
+When fixing review findings, address each item explicitly and re-run the relevant checks. Make the smallest change that resolves each finding — never gold-plate or expand scope in response to a review note. When a finding shows two places that apply the same rule differently (one parser trims or unquotes a name, the other does not), make them share one helper. Covering only the input the finding names leaves the next difference in place.
 
 Report: what you changed (by file), what you ran and the result, and anything you could not resolve.
