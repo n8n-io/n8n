@@ -824,12 +824,17 @@ async function handleUpdateNodeTool(
 		input.projectId,
 		async () => {
 			await service.checkNodeTool(toRef(input), node);
+			// A new node name gives the tool a new name, and calls by the old name stop working.
+			const rename =
+				tool.nodeName !== undefined && tool.nodeName !== node.name
+					? ` The tool gets a new name from the node name, so AI clients cannot call "${tool.toolName}" anymore.`
+					: '';
 			return {
 				message: `${await nodeToolCardMessage(
 					context,
 					`Change the tool to the node "${node.name}" (${node.nodeType}).`,
 					node,
-				)} AI clients see the change at once.`,
+				)}${rename} AI clients see the change at once.`,
 				resourceName: tool.toolName,
 				severity: 'info',
 			};

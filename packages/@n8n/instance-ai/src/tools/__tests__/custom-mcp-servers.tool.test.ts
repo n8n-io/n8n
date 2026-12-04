@@ -1653,6 +1653,24 @@ describe('custom-mcp-servers tool', () => {
 			expect(service.updateNodeTool).not.toHaveBeenCalled();
 		});
 
+		it('says on the card that a new node name gives the tool a new name', async () => {
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ ...input, node: { ...changedNode, name: 'Post to Slack' } },
+				suspendCtx(suspend),
+			);
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					message: expect.stringContaining(
+						'The tool gets a new name from the node name, so AI clients cannot call "send_slack_message" anymore.',
+					),
+				}),
+			);
+		});
+
 		it('shows no card when the user cannot change the server', async () => {
 			service.assertCanWrite.mockRejectedValue(
 				new Error('User does not have the required permissions in this project'),
