@@ -1,5 +1,5 @@
 import { Logger } from '@n8n/backend-common';
-import { CredentialAccessRepository, CredentialsRepository } from '@n8n/db';
+import { CredentialAccessRepository, CredentialsRepository, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { Tool as LangChainTool, type Tool as LangChainToolType } from '@langchain/core/tools';
@@ -49,6 +49,8 @@ export type EphemeralWorkflowToolLike = {
 	nodeName?: string;
 	/** Eval-only additionalData decoration (e.g. HTTP mock handler) — never set on production paths. */
 	configureAdditionalData?: (additionalData: IWorkflowExecuteAdditionalData) => void;
+	/** The `ctx` of the run that starts this execution. Credential checks use it in a later change. */
+	ctx?: OperationContext;
 };
 
 export interface InlineNodeExecutionRequest {
@@ -68,6 +70,8 @@ export interface InlineNodeExecutionRequest {
 	nodeName?: string;
 	/** Eval-only additionalData decoration (e.g. HTTP mock handler) — never set on production paths. */
 	configureAdditionalData?: (additionalData: IWorkflowExecuteAdditionalData) => void;
+	/** The `ctx` of the run that starts this execution. Credential checks use it in a later change. */
+	ctx?: OperationContext;
 }
 
 export interface NodeExecutionResult {
@@ -508,6 +512,7 @@ export class EphemeralNodeExecutor {
 			credentials: mergedCredentials,
 			nodeName: request.nodeName,
 			configureAdditionalData: request.configureAdditionalData,
+			ctx: request.ctx,
 		};
 
 		// Native tool nodes (toolWikipedia, toolCalculator, etc.) expose their real
