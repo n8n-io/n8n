@@ -180,9 +180,14 @@ const serializeRawBody = (data: JSONOutput['data'], mediaType?: string): string 
 	if (typeof data === 'string') return data;
 
 	if (mediaType === 'application/x-www-form-urlencoded') {
-		return new URLSearchParams(
-			jsonBodyToNodeParameters(data).map(({ name, value }): [string, string] => [name, value]),
-		).toString();
+		// Append each value so repeated keys (`a=1&a=2`) stay as they were.
+		const params = new URLSearchParams();
+		for (const [key, value] of Object.entries(data)) {
+			for (const item of Array.isArray(value) ? value : [value]) {
+				params.append(key, typeof item === 'string' ? item : JSON.stringify(item));
+			}
+		}
+		return params.toString();
 	}
 
 	return JSON.stringify(data);
