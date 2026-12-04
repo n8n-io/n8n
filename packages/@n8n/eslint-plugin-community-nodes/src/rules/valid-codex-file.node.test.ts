@@ -21,7 +21,7 @@ let packageCount = 0;
  */
 function createPackage(
 	packageName: string,
-	nodes: string[],
+	nodes: unknown,
 	files: Record<string, string>,
 ): (relativePath: string) => string {
 	const packageDir = join(fixturesDir, `package-${++packageCount}`);
@@ -219,6 +219,30 @@ ruleTester.run('valid-codex-file: node', ValidCodexFileRule, {
 				code,
 			};
 		})(),
+		(() => {
+			const code = codex('n8n-nodes-luma');
+			const file = createPackage('n8n-nodes-luma', 123, {
+				'nodes/Luma/Luma.node.ts': nodeSource('Luma', 'luma'),
+				'nodes/Luma/Luma.node.json': code,
+			});
+			return {
+				name: 'malformed non-array "n8n.nodes" does not crash',
+				filename: file('nodes/Luma/Luma.node.json'),
+				code,
+			};
+		})(),
+		(() => {
+			const code = codex('n8n-nodes-luma');
+			const file = createPackage('n8n-nodes-luma', 'dist/nodes/Luma/Luma.node.js', {
+				'nodes/Luma/Luma.node.ts': nodeSource('Luma', 'luma'),
+				'nodes/Luma/Luma.node.json': code,
+			});
+			return {
+				name: 'malformed string "n8n.nodes" does not crash',
+				filename: file('nodes/Luma/Luma.node.json'),
+				code,
+			};
+		})(),
 		{
 			name: 'unrelated JSON file',
 			filename: 'package.json',
@@ -355,6 +379,25 @@ ruleTester.run('valid-codex-file: node', ValidCodexFileRule, {
 				code,
 				errors: [{ messageId: 'wrongNode' as const }],
 				output: null,
+			};
+		})(),
+		(() => {
+			const code = codex('n8n-nodes-luma');
+			const file = createPackage('n8n-nodes-luma', [123, null, 'dist/nodes/Luma/Luma.node.js'], {
+				'nodes/Luma/Luma.node.ts': nodeSource('Luma', 'luma'),
+				'nodes/Luma/Luma.node.json': code,
+			});
+			return {
+				name: 'non-string entries in "n8n.nodes" are ignored instead of crashing',
+				filename: file('nodes/Luma/Luma.node.json'),
+				code,
+				errors: [
+					{
+						messageId: 'wrongNode' as const,
+						data: { actual: 'n8n-nodes-luma', expected: 'n8n-nodes-luma.luma' },
+					},
+				],
+				output: codex('n8n-nodes-luma.luma'),
 			};
 		})(),
 	],
