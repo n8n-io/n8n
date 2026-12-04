@@ -54,6 +54,8 @@ export interface McpMockFetchOptions {
 	/** The time the date anchors start from. Omitted: the real clock. An Agent eval
 	 *  that pins its date passes it, so the mock data agrees with the Agent's today. */
 	now?: Date;
+	/** The IANA zone whose calendar day is "today" in the date anchors. Omitted: UTC. */
+	timeZone?: string;
 }
 
 interface McpMockTool {
@@ -278,7 +280,7 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 						: []),
 					'',
 					'## Date anchors',
-					buildDateAnchors(options.now ?? new Date()),
+					buildDateAnchors(options.now ?? new Date(), options.timeZone),
 				];
 				const generated = await generateJson(
 					'eval-mcp-tool-call',

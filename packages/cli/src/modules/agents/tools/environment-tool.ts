@@ -13,6 +13,11 @@ const DESCRIPTION =
 
 export const GET_ENVIRONMENT_TOOL_NAME = 'get_environment';
 
+/** The zone the Agent sees: the pinned one, else the instance's. */
+export function environmentTimeZone(pinnedClock?: InstanceAiEvalAgentPinnedClock): string {
+	return pinnedClock?.timezone ?? Container.get(GlobalConfig).generic.timezone;
+}
+
 /** `pinnedClock`: set by eval runs only, so a case sees the same date on any day. */
 export function createGetEnvironmentTool(pinnedClock?: InstanceAiEvalAgentPinnedClock) {
 	return (
@@ -21,7 +26,7 @@ export function createGetEnvironmentTool(pinnedClock?: InstanceAiEvalAgentPinned
 			.input(z.object({}))
 			// eslint-disable-next-line @typescript-eslint/require-await -- Tool.handler() expects an async callback
 			.handler(async () => {
-				const timezone = pinnedClock?.timezone ?? Container.get(GlobalConfig).generic.timezone;
+				const timezone = environmentTimeZone(pinnedClock);
 				const instant = pinnedClock ? DateTime.fromISO(pinnedClock.now) : DateTime.now();
 				const now = instant.setZone(timezone);
 				return {

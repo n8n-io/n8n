@@ -191,6 +191,8 @@ export interface MockHandlerOptions {
 	/** The time the date anchors start from. Omitted: the real clock. An Agent eval
 	 *  that pins its date passes it, so the mock data agrees with the Agent's today. */
 	now?: Date;
+	/** The IANA zone whose calendar day is "today" in the date anchors. Omitted: UTC. */
+	timeZone?: string;
 }
 
 // A real request never answers in zero time. Instant cache hits let a node that
@@ -530,6 +532,7 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				redactSecrets: options?.redactSecrets,
 				signal: controller.signal,
 				now: options?.now,
+				timeZone: options?.timeZone,
 			});
 			const generation: Generation = { promise: pending, controller, waiters: 0 };
 
@@ -674,6 +677,7 @@ interface MockResponseContext {
 	redactSecrets?: boolean;
 	signal?: AbortSignal;
 	now?: Date;
+	timeZone?: string;
 }
 
 async function generateMockResponse(
@@ -702,7 +706,7 @@ async function generateMockResponse(
 	const endpoint = extractEndpoint(request.url, context.redactSecrets);
 	const requestHostname = extractHostname(request.url);
 
-	const dateAnchors = buildDateAnchors(context.now ?? new Date());
+	const dateAnchors = buildDateAnchors(context.now ?? new Date(), context.timeZone);
 
 	const sections: string[] = [
 		'## Request',
