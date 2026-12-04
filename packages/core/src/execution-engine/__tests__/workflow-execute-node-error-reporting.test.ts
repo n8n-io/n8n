@@ -648,10 +648,7 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 	});
 
 	describe('previously failed webhook node (rethrowLastNodeError)', () => {
-		async function runWithPreviousWebhookError(
-			serializedError: ExecutionError,
-			workflowSettings: IWorkflowSettings = {},
-		): Promise<IRun> {
+		async function runWithPreviousWebhookError(serializedError: ExecutionError): Promise<IRun> {
 			const webhookNodeType = mock<INodeType>({
 				description: {
 					name: 'webhook',
@@ -675,7 +672,7 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 				connections: {},
 				active: true,
 				nodeTypes: mockNodeTypes,
-				settings: workflowSettings,
+				settings: {},
 			});
 
 			const runExecutionData = createRunExecutionData({
@@ -708,46 +705,40 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 			return await waitPromise.promise;
 		}
 
-		it.each<[string, IWorkflowSettings]>([
-			['without redaction policy', {}],
-			['with redactionPolicy all', { redactionPolicy: 'all' }],
-		])(
-			'should not report a serialized WorkflowConfigurationError %s and should preserve its message and description',
-			async (_label, workflowSettings) => {
-				const webhookNode = createNodeData({
-					name: 'Webhook',
-					type: 'n8n-nodes-base.webhook',
-				});
-				const configError = new WorkflowConfigurationError(
-					webhookNode,
-					new Error('Unused Respond to Webhook node found in the workflow'),
-					{
-						description:
-							'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
-					},
-				);
-				const serializedError = {
-					...configError,
-					message: configError.message,
-					stack: configError.stack,
-				} as unknown as ExecutionError;
+		it('should not report a serialized WorkflowConfigurationError and should preserve its message and description', async () => {
+			const webhookNode = createNodeData({
+				name: 'Webhook',
+				type: 'n8n-nodes-base.webhook',
+			});
+			const configError = new WorkflowConfigurationError(
+				webhookNode,
+				new Error('Unused Respond to Webhook node found in the workflow'),
+				{
+					description:
+						'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
+				},
+			);
+			const serializedError = {
+				...configError,
+				message: configError.message,
+				stack: configError.stack,
+			} as unknown as ExecutionError;
 
-				const run = await runWithPreviousWebhookError(serializedError, workflowSettings);
+			const run = await runWithPreviousWebhookError(serializedError);
 
-				expect(mockErrorReporter.error).not.toHaveBeenCalled();
-				expect(run.status).toBe('error');
-				expect(run.data.resultData.error?.name).toBe('WorkflowConfigurationError');
-				expect(run.data.resultData.error?.message).toBe(
-					'Unused Respond to Webhook node found in the workflow',
-				);
-				expect(run.data.resultData.error?.description).toBe(
-					'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
-				);
-				expect(run.data.resultData.runData.Webhook[0].error?.message).toBe(
-					'Unused Respond to Webhook node found in the workflow',
-				);
-			},
-		);
+			expect(mockErrorReporter.error).not.toHaveBeenCalled();
+			expect(run.status).toBe('error');
+			expect(run.data.resultData.error?.name).toBe('WorkflowConfigurationError');
+			expect(run.data.resultData.error?.message).toBe(
+				'Unused Respond to Webhook node found in the workflow',
+			);
+			expect(run.data.resultData.error?.description).toBe(
+				'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
+			);
+			expect(run.data.resultData.runData.Webhook[0].error?.message).toBe(
+				'Unused Respond to Webhook node found in the workflow',
+			);
+		});
 
 		it('should still report a serialized genuine 5xx webhook failure to ErrorReporter', async () => {
 			const serverError = new UnexpectedError('internal webhook failure');

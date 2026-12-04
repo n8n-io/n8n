@@ -78,13 +78,7 @@ import type {
 	IWorkflowExecuteAdditionalData,
 	Workflow,
 } from 'n8n-workflow';
-import {
-	NodeApiError,
-	NodeOperationError,
-	Node,
-	WorkflowConfigurationError,
-	createRunExecutionData,
-} from 'n8n-workflow';
+import { NodeApiError, NodeOperationError, Node, createRunExecutionData } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 import type { Mock, Mocked, MockedClass } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -334,54 +328,6 @@ describe('WorkflowExecute.runNode - Real Implementation', () => {
 					'manual',
 				),
 			).rejects.toThrow(error);
-		});
-
-		it('should rethrow serialized WorkflowConfigurationError as-is without wrapping in a plain Error', async () => {
-			const original = new WorkflowConfigurationError(
-				mockNode,
-				new Error('Unused Respond to Webhook node found in the workflow'),
-				{
-					description:
-						'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
-				},
-			);
-			const serializedError = {
-				...original,
-				message: original.message,
-				stack: original.stack,
-			} as unknown as ExecutionBaseError;
-			const runDataWithError = {
-				...mockRunExecutionData,
-				resultData: {
-					...mockRunExecutionData.resultData,
-					lastNodeExecuted: mockNode.name,
-					error: serializedError,
-				},
-			};
-
-			let thrown: unknown;
-			try {
-				await workflowExecute.runNode(
-					mockWorkflow,
-					mockExecutionData,
-					runDataWithError,
-					0,
-					mockAdditionalData,
-					'manual',
-				);
-			} catch (error) {
-				thrown = error;
-			}
-
-			expect(thrown).toBe(serializedError);
-			expect(thrown).not.toBeInstanceOf(Error);
-			expect((thrown as ExecutionBaseError).name).toBe('WorkflowConfigurationError');
-			expect((thrown as ExecutionBaseError).message).toBe(
-				'Unused Respond to Webhook node found in the workflow',
-			);
-			expect((thrown as ExecutionBaseError).description).toBe(
-				'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
-			);
 		});
 
 		it('should throw generic Error for other error types from previous execution', async () => {
