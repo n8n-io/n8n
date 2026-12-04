@@ -132,6 +132,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.mcp_server_connection](public.mcp_server_connection.md) | 6 |  | BASE TABLE |
 | [public.mcp_server_reserved_slug](public.mcp_server_reserved_slug.md) | 3 |  | BASE TABLE |
 | [public.mcp_server_tool](public.mcp_server_tool.md) | 11 |  | BASE TABLE |
+| [public.mcp_server_tool_call](public.mcp_server_tool_call.md) | 14 |  | BASE TABLE |
 | [public.migration_finding](public.migration_finding.md) | 10 |  | BASE TABLE |
 | [public.migration_finding_sync](public.migration_finding_sync.md) | 3 |  | BASE TABLE |
 | [public.migration_workflow_owner](public.migration_workflow_owner.md) | 7 |  | BASE TABLE |
@@ -189,7 +190,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.type_availability_policy](public.type_availability_policy.md) | 7 |  | BASE TABLE |
 | [public.type_availability_policy_attachment](public.type_availability_policy_attachment.md) | 6 |  | BASE TABLE |
 | [public.type_availability_policy_scope](public.type_availability_policy_scope.md) | 8 |  | BASE TABLE |
-| [public.user](public.user.md) | 16 |  | BASE TABLE |
+| [public.user](public.user.md) | 17 |  | BASE TABLE |
 | [public.user_api_keys](public.user_api_keys.md) | 9 |  | BASE TABLE |
 | [public.user_favorites](public.user_favorites.md) | 4 |  | BASE TABLE |
 | [public.variables](public.variables.md) | 5 |  | BASE TABLE |
@@ -429,6 +430,10 @@ erDiagram
 "public.mcp_server_connection" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.mcp_server_reserved_slug" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.mcp_server_tool" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
+"public.mcp_server_tool_call" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.mcp_server_tool_call" }o--o| "public.oauth_clients" : "FOREIGN KEY (#quot;oauthClientId#quot;) REFERENCES oauth_clients(id) ON DELETE SET NULL"
+"public.mcp_server_tool_call" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
+"public.mcp_server_tool_call" }o--o| "public.mcp_server_tool" : "FOREIGN KEY (#quot;toolId#quot;) REFERENCES mcp_server_tool(id) ON DELETE SET NULL"
 "public.migration_finding" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
 "public.migration_workflow_owner" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.migration_workflow_owner" }o--o| "public.user" : "FOREIGN KEY (#quot;assignedById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
@@ -1845,6 +1850,22 @@ erDiagram
   varchar_64_ toolName
   timestamp_3__with_time_zone updatedAt
 }
+"public.mcp_server_tool_call" {
+  varchar_255_ clientName
+  integer durationMs
+  text errorMessage
+  varchar_36_ executionId
+  integer id
+  varchar oauthClientId FK
+  uuid serverId FK
+  timestamp_3__with_time_zone startedAt
+  varchar_16_ status
+  varchar_36_ targetId
+  uuid toolId FK
+  varchar_16_ toolKind
+  varchar_64_ toolName
+  uuid userId FK
+}
 "public.migration_finding" {
   timestamp_3__with_time_zone createdAt
   integer id
@@ -2423,6 +2444,7 @@ erDiagram
   varchar_255_ password
   json personalizationAnswers
   varchar_128_ roleSlug FK
+  integer sessionGeneration
   json settings
   timestamp_3__with_time_zone updatedAt
 }

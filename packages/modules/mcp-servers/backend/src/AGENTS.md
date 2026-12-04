@@ -6,8 +6,8 @@ and the [root AGENTS.md](../../../../../AGENTS.md) for repo-wide conventions.
 
 ## What the module owns
 
-- The four tables: `mcp_server`, `mcp_server_tool`, `mcp_server_connection`, and `mcp_server_block`.
-- The REST routes for builders, overview listing, share pages, connections, and blocks.
+- The five tables: `mcp_server`, `mcp_server_tool`, `mcp_server_tool_call`, `mcp_server_connection`, and `mcp_server_block`.
+- The REST routes for builders, overview listing, share pages, connections, blocks, and tool call logs.
 - The stateless MCP runtime endpoint (`/mcp-servers/:slug`) and its per-server concurrency cap.
 - The OAuth protected resource resolver for AI client sign-in (`McpServerProtectedResource`).
 
@@ -82,6 +82,7 @@ This package exposes three entrypoints in `package.json`:
 | `TextDraftPort`, `TextDraftResult`           | Port for generating tool name and description drafts via Assistant  | `packages/cli` (`TextDraftAdapter`)                                     |
 | `OAuthClientNamePort`                        | Port for reading registered OAuth client names                      | `packages/cli` (`OAuthClientNameAdapter`, runtime integration tests)    |
 | `RefreshTokenPort`                           | Port for revoking OAuth refresh tokens on block, restore, or delete | `packages/cli` (`RefreshTokenAdapter`, connections integration tests)   |
+| `SkillPort` and skill types                  | Port for checking, listing, and reading the skills of a server      | `packages/cli` (`SkillAdapter`)                                         |
 
 ### Exports of `@n8n/backend-module-mcp-servers/testing` (`src/testing/index.ts`)
 
@@ -91,7 +92,8 @@ This package exposes three entrypoints in `package.json`:
 | `createMcpServerTool`, `findMcpServerTools`                                                              | Create and read tool rows                                       | `packages/cli/test/integration/mcp-servers/`                 |
 | `createMcpServerConnection`, `findMcpServerConnection`, `findMcpServerConnections`, `updateMcpServerConnectionLastUsedAt` | Create, read, and update connection rows       | `packages/cli/test/integration/mcp-servers/`                 |
 | `createMcpServerBlock`, `findMcpServerBlocks`                                                            | Create and read block rows                                      | `packages/cli/test/integration/mcp-servers/`                 |
-| `clearMcpServerTables`                                                                                   | Delete all rows from the four module tables between test cases  | `packages/cli/test/integration/mcp-servers/`                 |
+| `createMcpServerToolCall`, `findMcpServerToolCalls`                                                      | Create and read tool call log rows                              | `packages/cli/test/integration/mcp-servers/`                 |
+| `clearMcpServerTables`                                                                                   | Delete all rows from the five module tables between test cases  | `packages/cli/test/integration/mcp-servers/`                 |
 
 Do not add symbols to `src/index.ts` or `src/testing/index.ts` unless a package outside this
 module imports them.
@@ -118,8 +120,8 @@ flowchart LR
 
 Ownership across the boundary:
 
-- **This package owns** the six port contracts (`WorkflowToolPort`, `AgentToolPort`, `NodeToolPort`, `TextDraftPort`, `OAuthClientNamePort`, `RefreshTokenPort`), `McpServerAdapters`, and all custom MCP server business rules.
-- **`packages/cli/src/modules/mcp-servers/` owns** the six concrete adapters (`WorkflowToolAdapter`, `AgentToolAdapter`, `NodeToolAdapter`, `TextDraftAdapter`, `OAuthClientNameAdapter`, `RefreshTokenAdapter`) that talk to CLI services.
+- **This package owns** the seven port contracts (`WorkflowToolPort`, `AgentToolPort`, `NodeToolPort`, `TextDraftPort`, `OAuthClientNamePort`, `RefreshTokenPort`, `SkillPort`), `McpServerAdapters`, and all custom MCP server business rules.
+- **`packages/cli/src/modules/mcp-servers/` owns** the seven concrete adapters (`WorkflowToolAdapter`, `AgentToolAdapter`, `NodeToolAdapter`, `TextDraftAdapter`, `OAuthClientNameAdapter`, `RefreshTokenAdapter`, `SkillAdapter`) that talk to CLI services. `SkillAdapter` uses the skill codec of the instance MCP (`packages/cli/src/modules/mcp/tools/skills/skill-codec.ts`), so both MCP servers serve skills in the same format.
 - **`packages/cli/src/modules/modules.manifest.ts` owns** the wiring. It registers a lazy `McpServerAdapters` resolver in `@n8n/di` before importing `@n8n/backend-module-mcp-servers/module`. `McpServersModule.init()` calls `resolve()` once the database is ready and binds each port in `Container`.
 
 Other layers inside this package do not use hexagonal indirection: controllers, services, and
