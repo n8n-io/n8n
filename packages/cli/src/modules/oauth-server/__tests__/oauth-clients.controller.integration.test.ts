@@ -12,6 +12,8 @@ import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { AccessTokenRepository } from '../database/repositories/oauth-access-token.repository';
 import { UserConsentRepository } from '../database/repositories/oauth-user-consent.repository';
 
+const MCP_RESOURCE = 'http://localhost:5678/mcp-server/http';
+
 // The integration runner uses a migrated SQLite template in CI.
 const testServer = setupTestServer({ endpointGroups: ['mcp'], modules: ['oauth-server', 'mcp'] });
 
@@ -111,7 +113,7 @@ describe('GET /rest/mcp/oauth-clients', () => {
 
 		const usedAt = new Date('2026-11-13T10:00:00.000Z');
 		await Container.get(AccessTokenRepository).insertToken(
-			{ token: 'used-client-token', userId: owner.id, clientId: client.id },
+			{ token: 'used-client-token', userId: owner.id, clientId: client.id, resource: MCP_RESOURCE },
 			{},
 		);
 		await userConsentRepository.recordLastUsed({
