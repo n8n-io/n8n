@@ -174,25 +174,32 @@ Write 1–3 scenarios. Each tests one behavior the user built the Agent for.
     data it can't know.
 - **Channel metadata.** Direct mode has no channel. A Telegram chat id or
   sender name, for example, does not exist. If the instructions need one, put
-  an explicit marker in the opening message through the goal or `dataSetup`.
-- `userTurns`: `{ goal, maxTurns }` (default 6, max 20). The goal guides the
-  simulated user. Write it as a person: who they are, what they ask, in what
-  order, when they agree or refuse, and when to stop. Omit `userTurns` for a
-  single opening message.
-- **The opening message of a `userTurns` scenario comes from `dataSetup`,
-  not from the goal.** The goal steers turns 2 and later only. If the
-  `dataSetup` doesn't give the first message, the seed model writes one. It
-  often puts later steps into it (all the booking details at once, a
-  location already attached), and the precondition of an expectation never
-  happens. So end the `dataSetup` with the exact first message and its
-  channel marker: `The user's first message is exactly this text; send it
-  verbatim as the opening message: "[Telegram chat_id: 700000123]\nHi! How
-  much is …?"`. If the first message must lack something, say so too
-  ("Nothing is attached: no photo and no location."). In a `sessions`
-  scenario, the simulated user writes each opening from its session's goal.
-- `sessions`: 1–5 threads for the same user, each with its own `goal`,
-  `maxTurns`, and `expectations`. Use it for episodic memory. A scenario has
-  `userTurns` or `sessions`, not both.
+  an explicit marker in the session's `firstMessage`.
+- `sessions`: 1–5 chat threads for the same user. Omit it for a single
+  opening message that the seed model writes from `dataSetup`. Each session
+  has:
+  - `goal`: guides the simulated user. Write it as a person: who they are,
+    what they ask, in what order, when they agree or refuse, and when to
+    stop.
+  - `maxTurns`: default 6, max 20.
+  - `firstMessage`: optional. The harness sends it word for word as the
+    session's first message. Without it, the simulated user writes the
+    opening from the goal. It often puts later steps into it (all the
+    booking details at once, a location already attached), and the
+    precondition of an expectation never happens. So set `firstMessage`
+    when the opening matters, with its channel marker:
+    `"[Telegram chat_id: 700000123]\nHi! How much is …?"`. Then the goal
+    steers turns 2 and later only.
+  - `expectations`: optional. Grades what happened in this session, for
+    example recall in a later session.
+
+  A one-thread chat is one session: `sessions: [{ goal, maxTurns,
+  firstMessage }]`, with the expectations on the scenario. Use several
+  sessions for episodic memory. `dataSetup` describes only the mock world:
+  don't put the opening message in it.
+- `userTurns` is deprecated. It still runs, as one session that opens with
+  a message the seed model writes from `dataSetup`, and the run warns. Use
+  `sessions` instead.
 - `expectations`: see the main [SKILL.md](SKILL.md#write-expectations-that-grade-the-agent).
 - `successCriteria`: optional, one or two sentences, not graded.
 - `approvals`: what the user answers when a tool asks for approval.
