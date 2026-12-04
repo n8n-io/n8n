@@ -132,7 +132,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/agent-candidates', () =
 				name: 'Approver',
 				description: expect.any(String),
 				personalisation: null,
-				reason: 'needs_approval',
+				reason: null,
 			},
 			{
 				agentId: published.id,
@@ -231,7 +231,7 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/agent-tools', () => {
 		expect(await findMcpServerTools(serverId)).toHaveLength(1);
 	});
 
-	it('adds an agent with a tool that needs an approval as a broken tool', async () => {
+	it('adds an agent with a tool that needs an approval as a working tool', async () => {
 		const serverId = await createServer();
 		const approval = await createPublishedAgent('Approver', {
 			...PUBLISHED_SCHEMA,
@@ -247,7 +247,7 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/agent-tools', () => {
 		expect(response.body.data).toMatchObject({
 			kind: 'agent',
 			targetId: approval.id,
-			brokenReason: 'needs_approval',
+			brokenReason: null,
 		});
 	});
 

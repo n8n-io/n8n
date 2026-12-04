@@ -281,6 +281,7 @@ export class McpServerRuntimeService {
 		);
 		const { Server, ProtocolError, ProtocolErrorCode } = sdk;
 		const skillIds = await this.workingSkillIds(server);
+		const hasAgentTools = (await this.tools.listByServerAndKind(server.id, 'agent')).length > 0;
 		const instructions = withRoster
 			? agentRosterInstructions(server.description, await this.rosterEntries(server))
 			: server.description;
@@ -290,10 +291,12 @@ export class McpServerRuntimeService {
 				capabilities: {
 					tools: { listChanged: false },
 					...(skillIds.length > 0 && { resources: {} }),
-					extensions: {
-						[TASKS_EXTENSION_ID]: {},
-						...(skillIds.length > 0 && { [SKILLS_EXTENSION_ID]: {} }),
-					},
+					...((hasAgentTools || skillIds.length > 0) && {
+						extensions: {
+							...(hasAgentTools && { [TASKS_EXTENSION_ID]: {} }),
+							...(skillIds.length > 0 && { [SKILLS_EXTENSION_ID]: {} }),
+						},
+					}),
 				},
 				...(instructions && { instructions }),
 			},

@@ -686,7 +686,7 @@ describe('Custom MCP server runtime with an agent tool', () => {
 		expect(tools).toContainEqual(
 			expect.objectContaining({
 				name: 'write_copy',
-				description: 'Writes on-brand copy.',
+				description: expect.stringMatching(/^Writes on-brand copy\.\n\nThis starts a session/),
 				inputSchema: {
 					type: 'object',
 					properties: {
@@ -729,7 +729,7 @@ describe('Custom MCP server runtime with an agent tool', () => {
 			AGENT_ID,
 			{ message: 'Write a launch post.', sessionId: undefined },
 			{ serverId, userId: viewer.id },
-			expect.objectContaining({ waitMs: expect.any(Number), maxRunMs: 300_000 }),
+			expect.objectContaining({ waitMs: expect.any(Number), maxRunMs: 3_600_000 }),
 		);
 		expect(emit).toHaveBeenCalledWith(
 			'mcp-server-tool-called',
@@ -885,10 +885,10 @@ describe('Custom MCP server runtime with an agent tool', () => {
 
 	it('keeps the run cap slot of a long run until it finishes', async () => {
 		const config = Container.get(McpServersConfig);
-		const cap = config.maxConcurrentRuns;
-		config.maxConcurrentRuns = 1;
+		const cap = config.maxConcurrentAgentRuns;
+		config.maxConcurrentAgentRuns = 1;
 		onTestFinished(() => {
-			config.maxConcurrentRuns = cap;
+			config.maxConcurrentAgentRuns = cap;
 		});
 		let finish = () => {};
 		const finished = new Promise<void>((resolve) => (finish = resolve));
