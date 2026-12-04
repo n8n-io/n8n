@@ -37,7 +37,59 @@ export interface AgentToolRunInput {
 export interface AgentToolRunOptions {
 	waitMs: number;
 	maxRunMs: number;
+	keepSuspended?: boolean;
 }
+
+export type AgentTurnTimelineEvent =
+	| { type: 'text'; content: string }
+	| {
+			type: 'tool-call';
+			toolCallId: string;
+			name: string;
+			displayName: string | null;
+			startTime: number;
+			endTime: number;
+			success: boolean;
+	  }
+	| { type: 'suspension'; toolCallId: string; toolName: string }
+	| { type: 'hitl-response'; toolCallId: string; response: unknown };
+
+export interface AgentTurnExecution {
+	id: string;
+	status: 'running' | 'success' | 'error' | 'cancelled' | 'interrupted' | 'awaiting';
+	hitlStatus: 'suspended' | 'resumed' | null;
+	finishReason: string | null;
+	createdAt: number;
+	updatedAt: number;
+	stoppedAt: number | null;
+	timeline: AgentTurnTimelineEvent[];
+}
+
+export interface AgentPendingApproval {
+	toolCallId: string;
+	toolName: string;
+	displayName: string | null;
+	args: unknown;
+}
+
+export interface AgentTurnSnapshot {
+	agentId: string;
+	agentName: string;
+	projectId: string;
+	sessionTitle: string | null;
+	executions: AgentTurnExecution[];
+	pendingApprovals: AgentPendingApproval[];
+	waitsForOtherInput: boolean;
+}
+
+export interface AgentApprovalDecision {
+	approved: boolean;
+	reason?: string;
+}
+
+export type AgentApprovalAnswer =
+	| { status: 'resumed'; finished: Promise<AgentToolAnswer> }
+	| { status: 'not_found' };
 
 export type AgentToolAnswer =
 	| { status: 'success'; text: string }
@@ -73,4 +125,26 @@ export abstract class AgentToolPort {
 		caller: AgentToolCaller,
 		options: AgentToolRunOptions,
 	): Promise<AgentToolRunResult>;
+
+	abstract readTurn(
+		projectId: string,
+		caller: AgentToolCaller,
+		sessionId: string,
+		since: number,
+	): Promise<AgentTurnSnapshot | null>;
+
+	abstract answerApproval(
+		projectId: string,
+		caller: AgentToolCaller,
+		sessionId: string,
+		toolCallId: string,
+		decision: AgentApprovalDecision,
+		options: { maxRunMs: number },
+	): Promise<AgentApprovalAnswer>;
+
+	abstract stopSession(
+		projectId: string,
+		caller: AgentToolCaller,
+		sessionId: string,
+	): Promise<boolean>;
 }

@@ -138,7 +138,7 @@ describe('AgentToolAdapter', () => {
 					name: 'Approver',
 					description: 'Writes posts.',
 					personalisation: PERSONALISATION,
-					reason: 'needs_approval',
+					reason: null,
 				},
 				{
 					agentId: 'agent-3',
@@ -201,7 +201,7 @@ describe('AgentToolAdapter', () => {
 		});
 
 		it.each([undefined, { allowDraft: true }])(
-			'describes a published agent with a tool that needs an approval as callable (%o)',
+			'describes a published agent with a tool that needs an approval as callable with no reason (%o)',
 			async (options) => {
 				const { adapter, agents } = setup();
 				agents.findById.mockResolvedValue(agent());
@@ -209,7 +209,6 @@ describe('AgentToolAdapter', () => {
 
 				await expect(adapter.describe(PROJECT_ID, 'agent-1', options)).resolves.toEqual({
 					callable: true,
-					reason: 'needs_approval',
 					name: 'Copywriter',
 					description: 'Writes posts.',
 				});
@@ -313,6 +312,7 @@ describe('AgentToolAdapter', () => {
 				text: 'Here is your post.',
 				sessionId: firstConfig.memory.threadId,
 				finished: expect.any(Promise),
+				answer: expect.any(Promise),
 			});
 			expect(firstConfig).toMatchObject({
 				agentId: 'agent-1',
@@ -450,6 +450,7 @@ describe('AgentToolAdapter', () => {
 				message,
 				sessionId: expect.any(String),
 				finished: expect.any(Promise),
+				answer: expect.any(Promise),
 			});
 		});
 
@@ -470,6 +471,7 @@ describe('AgentToolAdapter', () => {
 				message: null,
 				sessionId: expect.any(String),
 				finished: expect.any(Promise),
+				answer: expect.any(Promise),
 			});
 		});
 

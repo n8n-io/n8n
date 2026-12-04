@@ -702,6 +702,7 @@ describe('Custom MCP server runtime with an agent tool', () => {
 
 	it('sends the message to the agent and returns its answer with the sessionId', async () => {
 		const run = vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			answer: new Promise(() => {}),
 			status: 'success',
 			text: 'Here is your post.',
 			sessionId: 'session-1',
@@ -750,6 +751,7 @@ describe('Custom MCP server runtime with an agent tool', () => {
 
 	it('continues the session that the client sends', async () => {
 		const run = vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			answer: new Promise(() => {}),
 			status: 'success',
 			text: 'Shorter now.',
 			sessionId: 'session-1',
@@ -780,6 +782,7 @@ describe('Custom MCP server runtime with an agent tool', () => {
 
 	it('tells the client when its sessionId was not found and a new session started', async () => {
 		vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			answer: new Promise(() => {}),
 			status: 'success',
 			text: 'Hello.',
 			sessionId: 'session-2',
@@ -848,6 +851,7 @@ describe('Custom MCP server runtime with an agent tool', () => {
 
 	it('returns a general error result for a failed run without a safe message', async () => {
 		vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			answer: new Promise(() => {}),
 			status: 'error',
 			message: null,
 			sessionId: 'session-1',
@@ -889,6 +893,7 @@ describe('Custom MCP server runtime with an agent tool', () => {
 		let finish = () => {};
 		const finished = new Promise<void>((resolve) => (finish = resolve));
 		vi.spyOn(Container.get(AgentToolPort), 'run').mockResolvedValue({
+			answer: new Promise(() => {}),
 			status: 'running',
 			sessionId: 'session-1',
 			finished,

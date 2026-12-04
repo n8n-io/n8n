@@ -24,11 +24,7 @@ import type { McpServerTool } from '../database/entities/mcp-server-tool.entity'
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
-import {
-	AgentToolPort,
-	type AgentToolAnswer,
-	type AgentToolRefusal,
-} from '../ports/agent-tool.port';
+import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
 import { NodeToolPort, type NodeToolRefusal } from '../ports/node-tool.port';
 import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import { SkillPort } from '../ports/skill.port';
@@ -52,10 +48,16 @@ import {
 	toSkillFileText,
 	toSkillList,
 } from '../utils/mcp-server-skill-tools';
+import { declaresTasksExtension, TASKS_EXTENSION_ID } from '../utils/mcp-server-agent-task';
 import { readNodeTool } from '../utils/mcp-server-node-tool';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
+import {
+	McpServerAgentTasks,
+	TaskNotFoundError,
+	taskResultOf,
+} from './mcp-server-agent-tasks.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
-import { McpServerRunCap } from './mcp-server-run-cap.service';
+import { McpServerRunCap, type ReleaseRunSlot } from './mcp-server-run-cap.service';
 
 // The type imports and `lazyImport` both resolve the CommonJS declarations of the SDK, so the
 // controller can pass the `Server` of `createServer` to the SDK handler.
@@ -85,75 +87,6 @@ const skillsListParams = z.object({
 const skillsGetParams = z.object({ uri: z.string() });
 const taskParams = z.object({ taskId: z.string() });
 
-const TASKS_EXTENSION_ID = 'io.modelcontextprotocol/tasks';
-const TASK_TTL_MS = 60 * 60_000;
-const TASK_POLL_INTERVAL_MS = 2_000;
-const SPIKE_APPROVAL_KEY = 'show-answer';
-
-type SpikeTask = {
-	id: string;
-	userId: string;
-	createdAt: Date;
-	answer?: AgentToolAnswer;
-	approval?: unknown;
-	cancelled?: boolean;
-};
-
-const spikeTasks = new Map<string, SpikeTask>();
-
-function declaresTasksExtension(envelope: unknown): boolean {
-	if (!isRecord(envelope)) return false;
-	const capabilities = envelope['io.modelcontextprotocol/clientCapabilities'];
-	if (!isRecord(capabilities) || !isRecord(capabilities.extensions)) return false;
-	return TASKS_EXTENSION_ID in capabilities.extensions;
-}
-
-function answerResult(task: SpikeTask, answer: AgentToolAnswer): CallToolResult {
-	if (answer.status === 'error') return errorResult(answer.message ?? AGENT_FAILURE_MESSAGE);
-	const text = JSON.stringify({
-		response: answer.text,
-		sessionId: task.id,
-		approval: task.approval,
-	});
-	return { content: [{ type: 'text', text }] };
-}
-
-function spikeTaskView(task: SpikeTask) {
-	const base = {
-		taskId: task.id,
-		createdAt: task.createdAt.toISOString(),
-		lastUpdatedAt: new Date().toISOString(),
-		ttlMs: TASK_TTL_MS,
-		pollIntervalMs: TASK_POLL_INTERVAL_MS,
-	};
-	if (task.cancelled) return { ...base, status: 'cancelled' as const };
-	if (!task.answer) {
-		return { ...base, status: 'working' as const, statusMessage: 'The agent is working.' };
-	}
-	if (task.approval === undefined) {
-		return {
-			...base,
-			status: 'input_required' as const,
-			statusMessage: 'The agent finished. Waiting for your approval to show the answer.',
-			inputRequests: {
-				[SPIKE_APPROVAL_KEY]: {
-					method: 'elicitation/create',
-					params: {
-						mode: 'form',
-						message: 'The agent finished. Show its answer to Claude?',
-						requestedSchema: {
-							type: 'object',
-							properties: { show: { type: 'boolean', title: 'Show the answer' } },
-							required: ['show'],
-						},
-					},
-				},
-			},
-		};
-	}
-	return { ...base, status: 'completed' as const, result: answerResult(task, task.answer) };
-}
-
 /** An input schema that accepts any object, for a tool that cannot run. */
 const ANY_INPUT: WorkflowToolInputSchema = { type: 'object', additionalProperties: true };
 
@@ -178,7 +111,7 @@ const REFUSAL_MESSAGES: Record<WorkflowToolRefusal, string> = {
 		'The workflow of this tool does not allow calls from other workflows of its project. Change its settings to use this tool.',
 };
 
-const AGENT_MAX_RUN_MS = 5 * 60_000;
+const AGENT_TASK_START_WAIT_MS = 2_000;
 
 const AGENT_INPUT: ToolInputSchema = {
 	type: 'object',
@@ -294,6 +227,7 @@ export class McpServerRuntimeService {
 		private readonly agents: AgentToolPort,
 		private readonly nodes: NodeToolPort,
 		private readonly skills: SkillPort,
+		private readonly agentTasks: McpServerAgentTasks,
 		private readonly logger: Logger,
 	) {}
 
@@ -375,80 +309,57 @@ export class McpServerRuntimeService {
 					`Unknown tool: ${request.params.name}`,
 				);
 			}
-			if (tool.kind === 'agent' && tool.targetId && declaresTasksExtension(ctx.mcpReq.envelope)) {
-				return await this.startAgentTask(server, tool.targetId, request, caller);
-			}
-			const outcome = await this.callTool(server, tool, request, caller);
+			const asTask = tool.kind === 'agent' && declaresTasksExtension(ctx.mcpReq.envelope);
+			const outcome = await this.callTool(server, tool, request, caller, asTask);
 			if ('invalidInput' in outcome) {
 				throw new ProtocolError(ProtocolErrorCode.InvalidParams, outcome.invalidInput);
 			}
 			return outcome.result;
 		});
 		if (skillIds.length > 0) this.registerSkills(sdk, mcp, server, caller, skillIds);
-		this.registerTasks(sdk, mcp, caller);
+		this.registerTasks(sdk, mcp, server, caller);
 		return mcp;
-	}
-
-	private async startAgentTask(
-		server: McpServer,
-		agentId: string,
-		request: CallToolRequest,
-		caller: McpServerCaller,
-	): Promise<CallToolResult> {
-		const { message } = isRecord(request.params.arguments) ? request.params.arguments : {};
-		if (typeof message !== 'string' || message.trim() === '') {
-			return errorResult(AGENT_MISSING_MESSAGE);
-		}
-		const run = await this.inRunSlot(
-			server.id,
-			async () =>
-				await this.agents.run(
-					server.projectId,
-					agentId,
-					{ message },
-					{ serverId: server.id, userId: caller.userId },
-					{ waitMs: 0, maxRunMs: AGENT_MAX_RUN_MS },
-				),
-		);
-		if (!run) return errorResult(SERVER_BUSY_MESSAGE);
-		if (run.status === 'refused') return errorResult(AGENT_REFUSAL_MESSAGES[run.reason]);
-		const task: SpikeTask = { id: run.sessionId, userId: caller.userId, createdAt: new Date() };
-		spikeTasks.set(task.id, task);
-		void run.answer.then((answer) => {
-			task.answer = answer;
-		});
-		return { content: [], resultType: 'task', ...spikeTaskView(task) };
 	}
 
 	private registerTasks(
 		sdk: typeof import('@modelcontextprotocol/server'),
 		// oxlint-disable-next-line typescript/no-deprecated
 		mcp: InstanceType<typeof sdk.Server>,
+		server: McpServer,
 		caller: McpServerCaller,
 	) {
 		const { ProtocolError, ProtocolErrorCode } = sdk;
-		const findTask = (taskId: string) => {
-			const task = spikeTasks.get(taskId);
-			if (!task || task.userId !== caller.userId) {
-				throw new ProtocolError(
-					ProtocolErrorCode.InvalidParams,
-					'Failed to retrieve task: Task not found',
-				);
+		const agentCaller = { serverId: server.id, userId: caller.userId };
+		const mapNotFound = async <T>(work: () => Promise<T>): Promise<T> => {
+			try {
+				return await work();
+			} catch (error) {
+				if (error instanceof TaskNotFoundError) {
+					throw new ProtocolError(ProtocolErrorCode.InvalidParams, error.message);
+				}
+				throw error;
 			}
-			return task;
 		};
-		mcp.setRequestHandler('tasks/get', { params: taskParams }, async ({ taskId }) =>
-			spikeTaskView(findTask(taskId)),
+		mcp.setRequestHandler(
+			'tasks/get',
+			{ params: taskParams },
+			async ({ taskId }) =>
+				await mapNotFound(async () => await this.agentTasks.view(server, agentCaller, taskId)),
 		);
 		mcp.setRequestHandler('tasks/update', { params: taskParams }, async ({ taskId }, ctx) => {
-			const task = findTask(taskId);
-			const response = ctx.mcpReq.inputResponses?.[SPIKE_APPROVAL_KEY];
-			if (response !== undefined) task.approval = response;
-			this.logger.info('Spike task update', { taskId, response });
+			await mapNotFound(
+				async () =>
+					await this.agentTasks.update(
+						server,
+						agentCaller,
+						taskId,
+						ctx.mcpReq.inputResponses ?? {},
+					),
+			);
 			return {};
 		});
 		mcp.setRequestHandler('tasks/cancel', { params: taskParams }, async ({ taskId }) => {
-			findTask(taskId).cancelled = true;
+			await mapNotFound(async () => await this.agentTasks.cancel(server, agentCaller, taskId));
 			return {};
 		});
 	}
@@ -606,11 +517,12 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		request: CallToolRequest,
 		caller: McpServerCaller,
+		asTask = false,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const startedAt = new Date();
 		let outcome: CallOutcome | { invalidInput: string };
 		try {
-			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller);
+			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller, asTask);
 		} catch (error) {
 			await this.recordAndTrackCall(server, tool, caller, {
 				status: 'error',
@@ -647,6 +559,7 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		input: unknown,
 		caller: McpServerCaller,
+		asTask: boolean,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		if (tool.kind === 'node') return await this.runNodeTool(server, tool, input);
 		if (!tool.targetId) {
@@ -660,7 +573,9 @@ export class McpServerRuntimeService {
 			case 'workflow':
 				return await this.runWorkflowTool(server, tool, tool.targetId, input);
 			case 'agent':
-				return await this.runAgentTool(server, tool.targetId, input, caller);
+				return asTask
+					? await this.startAgentTask(server, tool.targetId, input, caller)
+					: await this.runAgentTool(server, tool.targetId, input, caller);
 			default:
 				return {
 					status: 'error',
@@ -746,8 +661,9 @@ export class McpServerRuntimeService {
 					agentId,
 					{ message, sessionId: requestedSessionId },
 					{ serverId: server.id, userId: caller.userId },
-					{ waitMs: RUN_WAIT_MS, maxRunMs: AGENT_MAX_RUN_MS },
+					{ waitMs: RUN_WAIT_MS, maxRunMs: this.agentTasks.maxRunMs },
 				),
+			(serverId) => this.runCap.tryAcquireAgentRun(serverId),
 		);
 		if (!run) {
 			return {
@@ -783,6 +699,62 @@ export class McpServerRuntimeService {
 				return { status: 'unfinished', result: errorResult(message), errorMessage: message };
 			}
 		}
+	}
+
+	/** Starts a turn of an agent session that the client follows as an MCP task. */
+	private async startAgentTask(
+		server: McpServer,
+		agentId: string,
+		input: unknown,
+		caller: McpServerCaller,
+	): Promise<CallOutcome | { invalidInput: string }> {
+		const { message, sessionId } = isRecord(input) ? input : {};
+		if (typeof message !== 'string' || message.trim() === '') {
+			return { invalidInput: AGENT_MISSING_MESSAGE };
+		}
+		const requestedSessionId =
+			typeof sessionId === 'string' && sessionId.trim() !== '' ? sessionId.trim() : undefined;
+		const agentCaller = { serverId: server.id, userId: caller.userId };
+		const startedAt = Date.now();
+		const run = await this.inRunSlot(
+			server.id,
+			async () =>
+				await this.agents.run(
+					server.projectId,
+					agentId,
+					{ message, sessionId: requestedSessionId },
+					agentCaller,
+					{
+						waitMs: AGENT_TASK_START_WAIT_MS,
+						maxRunMs: this.agentTasks.maxRunMs,
+						keepSuspended: true,
+					},
+				),
+			(serverId) => this.runCap.tryAcquireAgentRun(serverId),
+		);
+		if (!run) {
+			return {
+				status: 'error',
+				result: errorResult(SERVER_BUSY_MESSAGE),
+				errorMessage: SERVER_BUSY_MESSAGE,
+			};
+		}
+		if (run.status === 'refused') {
+			const refusal = AGENT_REFUSAL_MESSAGES[run.reason];
+			return { status: 'error', result: errorResult(refusal), errorMessage: refusal };
+		}
+		if (run.status === 'error') {
+			const failure = run.message ?? AGENT_FAILURE_MESSAGE;
+			return { status: 'error', result: errorResult(failure), errorMessage: failure };
+		}
+		const view = await this.agentTasks.register(
+			server,
+			agentCaller,
+			run.sessionId,
+			startedAt,
+			run.answer,
+		);
+		return { status: 'unfinished', result: taskResultOf(view) };
 	}
 
 	private async runWorkflowTool(
@@ -870,8 +842,9 @@ export class McpServerRuntimeService {
 	private async inRunSlot<T extends object>(
 		serverId: string,
 		start: () => Promise<T>,
+		acquire: (serverId: string) => ReleaseRunSlot | null = (id) => this.runCap.tryAcquire(id),
 	): Promise<T | null> {
-		const release = this.runCap.tryAcquire(serverId);
+		const release = acquire(serverId);
 		if (!release) return null;
 		let run: T;
 		try {

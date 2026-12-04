@@ -1,6 +1,13 @@
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
 	AgentToolPort,
+	type AgentApprovalAnswer,
+	type AgentApprovalDecision,
+	type AgentPendingApproval,
+	type AgentToolAnswer,
+	type AgentTurnExecution,
+	type AgentTurnSnapshot,
+	type AgentTurnTimelineEvent,
 	type AgentToolCaller,
 	type AgentToolDescription,
 	type AgentToolInspection,
@@ -16,6 +23,8 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import type { Agent } from '@/modules/agents/entities/agent.entity';
+import type { AgentExecution } from '@/modules/agents/entities/agent-execution.entity';
+import type { TimelineEvent } from '@/modules/agents/execution-recorder';
 import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-steering';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
@@ -31,8 +40,54 @@ const STOPPED_MESSAGES: Partial<Record<string, string>> = {
 };
 
 type RunServices = Awaited<ReturnType<typeof runServices>>;
+type SessionServices = Awaited<ReturnType<typeof sessionServices>>;
 
-type RunAnswer = { status: 'success'; text: string } | { status: 'error'; message: string | null };
+type RunAnswer = AgentToolAnswer;
+
+function resourceIdOf(caller: AgentToolCaller) {
+	return `mcp-server:${caller.serverId}:user:${caller.userId}`;
+}
+
+function toTurnEvent(event: TimelineEvent): AgentTurnTimelineEvent[] {
+	switch (event.type) {
+		case 'text':
+			return [{ type: 'text', content: event.content }];
+		case 'tool-call':
+			return [
+				{
+					type: 'tool-call',
+					toolCallId: event.toolCallId,
+					name: event.name,
+					displayName: event.workflowName ?? event.nodeDisplayName ?? null,
+					startTime: event.startTime,
+					endTime: event.endTime,
+					success: event.success,
+				},
+			];
+		case 'suspension':
+			return [{ type: 'suspension', toolCallId: event.toolCallId, toolName: event.toolName }];
+		case 'hitl-response':
+			return [{ type: 'hitl-response', toolCallId: event.toolCallId, response: event.response }];
+		default:
+			return [];
+	}
+}
+
+function toTurnExecution(
+	execution: AgentExecution,
+	timeline: TimelineEvent[] | null,
+): AgentTurnExecution {
+	return {
+		id: execution.id,
+		status: execution.status,
+		hitlStatus: execution.hitlStatus,
+		finishReason: execution.finishReason,
+		createdAt: execution.createdAt.getTime(),
+		updatedAt: execution.updatedAt.getTime(),
+		stoppedAt: execution.stoppedAt?.getTime() ?? null,
+		timeline: (timeline ?? []).flatMap(toTurnEvent),
+	};
+}
 
 async function runServices() {
 	const [
@@ -60,29 +115,40 @@ async function runServices() {
 	};
 }
 
-async function agentServices() {
-	const [{ AgentsService }, { runRequiresApproval }] = await Promise.all([
-		import('@/modules/agents/agents.service.js'),
-		import('@/modules/agents/agent-public-run.service.js'),
+async function sessionServices() {
+	const [
+		run,
+		{ N8NCheckpointStorage },
+		{ AgentExecutionRepository },
+		{ AgentSessionStopService },
+		{ parseStandardApprovalSuspension },
+	] = await Promise.all([
+		runServices(),
+		import('@/modules/agents/integrations/n8n-checkpoint-storage.js'),
+		import('@/modules/agents/repositories/agent-execution.repository.js'),
+		import('@/modules/agents/agent-session-stop.service.js'),
+		import('@/modules/agents/standard-approval.js'),
 	]);
-	return { agents: Container.get(AgentsService), runRequiresApproval };
+	return {
+		...run,
+		checkpoints: Container.get(N8NCheckpointStorage),
+		executionRows: Container.get(AgentExecutionRepository),
+		sessionStop: Container.get(AgentSessionStopService),
+		parseStandardApprovalSuspension,
+	};
+}
+
+async function agentServices() {
+	const { AgentsService } = await import('@/modules/agents/agents.service.js');
+	return { agents: Container.get(AgentsService) };
 }
 
 function publishedConfig(agent: Pick<Agent, 'activeVersionId' | 'activeVersion'>) {
 	return agent.activeVersionId ? (agent.activeVersion?.schema ?? null) : null;
 }
 
-function unavailableReason(
-	agent: Pick<Agent, 'activeVersionId' | 'activeVersion' | 'schema' | 'integrations'>,
-	runRequiresApproval: (config: Pick<Agent, 'schema' | 'integrations'>) => boolean,
-) {
-	const published = publishedConfig(agent);
-	if (
-		runRequiresApproval({ schema: published ?? agent.schema, integrations: agent.integrations })
-	) {
-		return 'needs_approval';
-	}
-	return published ? null : 'not_published';
+function unavailableReason(agent: Pick<Agent, 'activeVersionId' | 'activeVersion'>) {
+	return publishedConfig(agent) ? null : 'not_published';
 }
 
 @Service()
@@ -100,7 +166,7 @@ export class AgentToolAdapter extends AgentToolPort {
 
 	async list(projectId: string): Promise<AgentToolListItem[]> {
 		if (!this.agentsEnabled()) return [];
-		const { agents, runRequiresApproval } = await agentServices();
+		const { agents } = await agentServices();
 		const projectAgents = await agents.findByProjectId(projectId);
 		return projectAgents
 			.filter((agent) => !agent.isArchived)
@@ -109,7 +175,7 @@ export class AgentToolAdapter extends AgentToolPort {
 				name: agent.name,
 				description: (publishedConfig(agent) ?? agent.schema)?.description || null,
 				personalisation: agent.schema?.personalisation ?? null,
-				reason: unavailableReason(agent, runRequiresApproval),
+				reason: unavailableReason(agent),
 			}));
 	}
 
@@ -119,13 +185,13 @@ export class AgentToolAdapter extends AgentToolPort {
 		options?: { allowDraft?: boolean },
 	): Promise<AgentToolDescription> {
 		if (!this.agentsEnabled()) return { callable: false, reason: 'agents_disabled' };
-		const { agents, runRequiresApproval } = await agentServices();
+		const { agents } = await agentServices();
 		const agent = await agents.findById(agentId);
 		if (!agent || agent.isArchived) return { callable: false, reason: 'not_found' };
 		if (agent.projectId !== projectId) return { callable: false, reason: 'moved' };
 		const published = publishedConfig(agent);
 		if (!published && !options?.allowDraft) return { callable: false, reason: 'not_published' };
-		const reason = unavailableReason(agent, runRequiresApproval);
+		const reason = unavailableReason(agent);
 		return {
 			callable: true,
 			...(reason ? { reason } : {}),
@@ -149,13 +215,13 @@ export class AgentToolAdapter extends AgentToolPort {
 		agentId: string,
 		{ message, sessionId }: AgentToolRunInput,
 		caller: AgentToolCaller,
-		{ waitMs, maxRunMs }: AgentToolRunOptions,
+		{ waitMs, maxRunMs, keepSuspended = false }: AgentToolRunOptions,
 	): Promise<AgentToolRunResult> {
 		const described = await this.describe(projectId, agentId);
 		if (!described.callable) return { status: 'refused', reason: described.reason };
 
 		const services = await runServices();
-		const resourceId = `mcp-server:${caller.serverId}:user:${caller.userId}`;
+		const resourceId = resourceIdOf(caller);
 		const continued =
 			sessionId !== undefined &&
 			(await this.ownsSession(services, { sessionId, projectId, agentId, resourceId }));
@@ -179,12 +245,16 @@ export class AgentToolAdapter extends AgentToolPort {
 		});
 
 		const hardStop = setTimeout(() => controller.abort(services.SESSION_STOPPED_REASON), maxRunMs);
-		const outcome = this.readAnswer(stream, async () => {
-			const execution = await services.executions.findLatestSuspendedRun(threadId);
-			if (execution) {
-				await services.chatExecution.cancelSessionSuspension(agentId, threadId, execution.id);
-			}
-		}).finally(() => clearTimeout(hardStop));
+		const outcome = this.readAnswer(
+			stream,
+			async () => {
+				const execution = await services.executions.findLatestSuspendedRun(threadId);
+				if (execution) {
+					await services.chatExecution.cancelSessionSuspension(agentId, threadId, execution.id);
+				}
+			},
+			keepSuspended,
+		).finally(() => clearTimeout(hardStop));
 		const finished = outcome.then(() => undefined);
 		const waitEnd = new AbortController();
 		const settled = await Promise.race([
@@ -195,6 +265,125 @@ export class AgentToolAdapter extends AgentToolPort {
 		return settled === 'running'
 			? { status: 'running', sessionId: threadId, finished, answer: outcome }
 			: { ...settled, sessionId: threadId, finished, answer: outcome };
+	}
+
+	async readTurn(
+		projectId: string,
+		caller: AgentToolCaller,
+		sessionId: string,
+		since: number,
+	): Promise<AgentTurnSnapshot | null> {
+		const services = await sessionServices();
+		const thread = await this.findOwnedThread(services, projectId, caller, sessionId);
+		if (!thread) return null;
+		const rows = (await services.executionRows.findByThreadIdOrdered(sessionId)).filter(
+			(row) => row.createdAt.getTime() >= since - 1_000,
+		);
+		const executions = await Promise.all(
+			rows.map(async (row) =>
+				toTurnExecution(
+					row,
+					row.storedAt === 'db' && row.timeline
+						? row.timeline
+						: await services.executions.findExecutionTimeline(thread.agentId, sessionId, row.id),
+				),
+			),
+		);
+		const checkpoint = await services.checkpoints.findSuspendedForThread(thread.agentId, sessionId);
+		const pendingApprovals: AgentPendingApproval[] = [];
+		let waitsForOtherInput = false;
+		for (const [toolCallId, pending] of Object.entries(checkpoint?.pendingToolCalls ?? {})) {
+			if (!pending.suspended) continue;
+			const approval = services.parseStandardApprovalSuspension(pending);
+			if (!approval) {
+				waitsForOtherInput = true;
+				continue;
+			}
+			pendingApprovals.push({
+				toolCallId,
+				toolName: approval.toolName,
+				displayName: approval.displayName ?? null,
+				args: approval.args,
+			});
+		}
+		return {
+			agentId: thread.agentId,
+			agentName: thread.agentName,
+			projectId: thread.projectId,
+			sessionTitle: thread.title,
+			executions,
+			pendingApprovals,
+			waitsForOtherInput,
+		};
+	}
+
+	async answerApproval(
+		projectId: string,
+		caller: AgentToolCaller,
+		sessionId: string,
+		toolCallId: string,
+		decision: AgentApprovalDecision,
+		{ maxRunMs }: { maxRunMs: number },
+	): Promise<AgentApprovalAnswer> {
+		const services = await sessionServices();
+		const thread = await this.findOwnedThread(services, projectId, caller, sessionId);
+		if (!thread) return { status: 'not_found' };
+		const runId = await services.checkpoints.findApprovalRunId(
+			thread.agentId,
+			sessionId,
+			toolCallId,
+		);
+		if (!runId) return { status: 'not_found' };
+		const controller = new AbortController();
+		const stream = services.orchestrator.resumeForChat({
+			agentId: thread.agentId,
+			projectId,
+			runId,
+			toolCallId,
+			resumeData: decision,
+			integrationType: MCP_SERVER_AGENT_INTEGRATION_TYPE,
+			expectedMemory: { threadId: sessionId, resourceId: resourceIdOf(caller) },
+			allowBackgroundTasks: false,
+			abortSignal: controller.signal,
+		});
+		const hardStop = setTimeout(() => controller.abort(services.SESSION_STOPPED_REASON), maxRunMs);
+		const finished = this.readAnswer(stream, async () => {}, true).finally(() =>
+			clearTimeout(hardStop),
+		);
+		return { status: 'resumed', finished };
+	}
+
+	async stopSession(
+		projectId: string,
+		caller: AgentToolCaller,
+		sessionId: string,
+	): Promise<boolean> {
+		const services = await sessionServices();
+		const thread = await this.findOwnedThread(services, projectId, caller, sessionId);
+		if (!thread) return false;
+		await services.sessionStop.stopSession(projectId, thread.agentId, sessionId, caller.userId);
+		const suspended = await services.executions.findLatestSuspendedRun(sessionId);
+		if (suspended) {
+			await services.chatExecution.cancelSessionSuspension(thread.agentId, sessionId, suspended.id);
+		}
+		return true;
+	}
+
+	private async findOwnedThread(
+		services: SessionServices,
+		projectId: string,
+		caller: AgentToolCaller,
+		sessionId: string,
+	) {
+		const thread = await services.executions.findThreadById(sessionId);
+		if (!thread || thread.projectId !== projectId) return null;
+		const owned = await this.ownsSession(services, {
+			sessionId,
+			projectId,
+			agentId: thread.agentId,
+			resourceId: resourceIdOf(caller),
+		});
+		return owned ? thread : null;
 	}
 
 	private async ownsSession(
@@ -215,6 +404,7 @@ export class AgentToolAdapter extends AgentToolPort {
 	private async readAnswer(
 		stream: AsyncGenerator<AgentExecutionStreamChunk>,
 		cancelSuspension: () => Promise<void>,
+		keepSuspended = false,
 	): Promise<RunAnswer> {
 		let text = '';
 		let suspended = false;
@@ -233,6 +423,7 @@ export class AgentToolAdapter extends AgentToolPort {
 		} catch (error) {
 			failure ??= error;
 		}
+		if (suspended && keepSuspended) return { status: 'success', text };
 		if (suspended) {
 			await cancelSuspension().catch((error: unknown) =>
 				this.logger.error('Could not cancel a parked agent run of a custom MCP server.', { error }),

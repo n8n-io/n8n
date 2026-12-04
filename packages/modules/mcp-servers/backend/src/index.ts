@@ -31,6 +31,13 @@ export {
 	type AgentToolRunInput,
 	type AgentToolRunOptions,
 	type AgentToolRunResult,
+	type AgentToolAnswer,
+	type AgentTurnSnapshot,
+	type AgentTurnExecution,
+	type AgentTurnTimelineEvent,
+	type AgentPendingApproval,
+	type AgentApprovalDecision,
+	type AgentApprovalAnswer,
 } from './ports/agent-tool.port';
 export {
 	NodeToolPort,
