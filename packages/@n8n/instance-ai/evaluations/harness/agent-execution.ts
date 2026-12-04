@@ -16,6 +16,7 @@ import {
 	type AgentConfigOverrides,
 	type InstanceAiEvalAgentExecutionResult,
 	type InstanceAiEvalAgentMemoryState,
+	type InstanceAiEvalAgentPinnedClock,
 	type InstanceAiEvalAgentRunOptions,
 	type InstanceAiEvalAgentThreadTurn,
 } from '@n8n/api-types';
@@ -633,6 +634,15 @@ function agentJsonBlock(value: unknown, cap = 2_000): string {
 	return serialized;
 }
 
+/** The judge must grade dates against the pinned clock, not its own today. */
+function pinnedClockLines(clock: InstanceAiEvalAgentPinnedClock | undefined): string[] {
+	if (!clock) return [];
+	const zone = clock.timezone ? ` (timezone ${clock.timezone})` : '';
+	return [
+		`**Current date for this run:** ${clock.now}${zone}. The eval pinned it: the Agent's get_environment tool reported this time, not the real clock.`,
+	];
+}
+
 function buildAgentScenarioContextBlock(
 	scenario: ExecutionScenario,
 	evalResult: InstanceAiEvalAgentExecutionResult,
@@ -675,6 +685,7 @@ function buildAgentScenarioContextBlock(
 		'## Agent run',
 		'',
 		`**Opening user message (generated from the data setup):** ${evalResult.seed.openingMessage}`,
+		...pinnedClockLines(evalResult.pinnedClock),
 		`**Run status:** ${evalResult.success ? 'completed' : 'FAILED'}${evalResult.finishReason ? ` (finishReason: ${evalResult.finishReason})` : ''}${evalResult.model ? ` — model: ${evalResult.model}` : ''}`,
 		'',
 	);

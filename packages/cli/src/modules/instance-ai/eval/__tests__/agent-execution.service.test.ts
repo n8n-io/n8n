@@ -475,6 +475,37 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		expect(result.skippedFeatures).toEqual([]);
 	});
 
+	it('runs the Agent on the clock the request pins and reports it', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
+			close: vi.fn(),
+		});
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, {
+			...request,
+			agentRun: { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' },
+		});
+
+		const instrumentation = buildRuntime.mock.calls[0][0] as { pinnedClock?: unknown };
+		const pinned = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+		expect(instrumentation.pinnedClock).toEqual(pinned);
+		expect(result.success).toBe(true);
+		expect(result.pinnedClock).toEqual(pinned);
+	});
+
+	it('runs the Agent on the real clock when the request pins none', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
+			close: vi.fn(),
+		});
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+		const instrumentation = buildRuntime.mock.calls[0][0] as { pinnedClock?: unknown };
+		expect(instrumentation.pinnedClock).toBeUndefined();
+		expect(result.pinnedClock).toBeUndefined();
+	});
+
 	it('surfaces errored tool calls omitted from the run result via the intercepted ledger', async () => {
 		// Node tools throw on failure and the SDK drops them from
 		// GenerateResult.toolCalls — the intercepted request (e.g. an injected

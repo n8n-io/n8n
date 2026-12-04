@@ -29,12 +29,17 @@ export const AgentRunSchema = z
 		/** The seed id of the Agent under test. Defaults to the first seeded Agent. */
 		agent: z.string().min(1).optional(),
 		configOverrides: instanceAiEvalAgentRunOptionsSchema.shape.configOverrides,
+		/** The time the Agent sees as now (ISO date-time with offset), so a
+		 *  date-dependent case gives the same result on any day. */
+		now: instanceAiEvalAgentRunOptionsSchema.shape.now,
+		/** The IANA timezone the Agent sees with `now`. Default: the instance's. */
+		timezone: instanceAiEvalAgentRunOptionsSchema.shape.timezone,
 		/** Removed and ignored: a direct run always keeps the seeded memory. Still
 		 *  accepted so stored cases load; `selectCases` warns about it. */
 		keepMemory: z.boolean().optional(),
 	})
 	.strict(
-		'agentRun takes only agent and configOverrides. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
+		'agentRun takes only agent, configOverrides, now and timezone. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
 	);
 
 export type AgentRun = z.infer<typeof AgentRunSchema>;
@@ -79,10 +84,12 @@ function runsWithMemory(testCase: AgentRunOptionsCase): boolean {
 export function agentRunOptions(testCase: AgentRunOptionsCase) {
 	const { agentRun } = testCase;
 	if (!agentRun) return undefined;
-	const { configOverrides } = agentRun;
+	const { configOverrides, now, timezone } = agentRun;
 	return {
 		...(runsWithMemory(testCase) ? { keepMemory: true } : {}),
 		...(configOverrides !== undefined ? { configOverrides } : {}),
+		...(now !== undefined ? { now } : {}),
+		...(timezone !== undefined ? { timezone } : {}),
 	};
 }
 
@@ -284,6 +291,17 @@ function agentRefIssues(c: AgentRunCaseView): CaseIssue[] {
 	];
 }
 
+/** A timezone only says how the pinned `now` reads. */
+function pinnedClockIssues(c: AgentRunCaseView): CaseIssue[] {
+	if (c.agentRun?.timezone === undefined || c.agentRun.now !== undefined) return [];
+	return [
+		{
+			path: ['agentRun', 'timezone'],
+			message: 'agentRun.timezone sets the zone of the pinned date — set agentRun.now too',
+		},
+	];
+}
+
 /** Overrides must give the Agent under test a valid config, as the server checks too. */
 function configOverrideIssues(c: AgentRunCaseView): CaseIssue[] {
 	const overrides = c.agentRun?.configOverrides;
@@ -421,6 +439,7 @@ export function findAgentRunIssues(c: AgentRunCaseView): CaseIssue[] {
 		...seedIssues(c),
 		...agentRefIssues(c),
 		...configOverrideIssues(c),
+		...pinnedClockIssues(c),
 		...scenarioCountIssues(c),
 		...scenarioNameIssues(c),
 		...scenarioExpectationIssues(c),

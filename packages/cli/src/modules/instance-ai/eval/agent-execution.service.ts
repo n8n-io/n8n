@@ -18,6 +18,7 @@ import type {
 	InstanceAiEvalAgentToolCallRecord,
 	InstanceAiEvalInterceptedRequest,
 	InstanceAiEvalAgentMemoryTask,
+	InstanceAiEvalAgentPinnedClock,
 	InstanceAiEvalAgentRunOptions,
 	InstanceAiEvalAgentSideCallUsage,
 } from '@n8n/api-types';
@@ -163,7 +164,17 @@ function agentRunKey(agentRun: InstanceAiEvalAgentRunOptions | undefined): strin
 	return canonicalJson({
 		keepMemory: agentRun?.keepMemory === true,
 		configOverrides: agentRun?.configOverrides ?? null,
+		now: agentRun?.now ?? null,
+		timezone: agentRun?.timezone ?? null,
 	});
+}
+
+/** The clock a run pins, or undefined to run on the real clock. */
+function pinnedClockOf(
+	agentRun: InstanceAiEvalAgentRunOptions | undefined,
+): InstanceAiEvalAgentPinnedClock | undefined {
+	if (agentRun?.now === undefined) return undefined;
+	return { now: agentRun.now, ...(agentRun.timezone ? { timezone: agentRun.timezone } : {}) };
 }
 
 function sideCallUsageOf(report: SideCallUsageReport): InstanceAiEvalAgentSideCallUsage {
@@ -591,12 +602,13 @@ export class EvalAgentExecutionService {
 			mockHandler,
 			evidence,
 		);
+		const pinnedClock = pinnedClockOf(options.agentRun);
 		return {
 			agentId,
 			userId: user.id,
 			preparation,
 			seed,
-			instrumentation,
+			instrumentation: { ...instrumentation, ...(pinnedClock ? { pinnedClock } : {}) },
 			evidence,
 			memoryOn: config.memory?.enabled === true,
 			threadIds: new Set(),
@@ -621,7 +633,7 @@ export class EvalAgentExecutionService {
 	) {
 		const evidence = this.newEvidence();
 		world.evidence.current = evidence;
-		return await this.executePreparedRuntime(
+		const turn = await this.executePreparedRuntime(
 			world.preparation,
 			{ ...world.instrumentation, modelFetch: evidence.recorder.fetch },
 			world.seed,
@@ -629,6 +641,8 @@ export class EvalAgentExecutionService {
 			input,
 			{ timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS, memoryTurn },
 		);
+		const { pinnedClock } = world.instrumentation;
+		return pinnedClock ? { ...turn, output: { ...turn.output, pinnedClock } } : turn;
 	}
 
 	private async createRuntimeInstrumentation(

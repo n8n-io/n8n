@@ -821,6 +821,7 @@ export type {
 	InstanceAiEvalAgentThreadEcho,
 	InstanceAiEvalAgentThreadTurn,
 	InstanceAiEvalAgentRunOptions,
+	InstanceAiEvalAgentPinnedClock,
 	InstanceAiEvalAgentMemoryState,
 	InstanceAiEvalAgentMemoryTask,
 	InstanceAiEvalAgentSideCallUsage,

@@ -630,4 +630,28 @@ describe('agentRunOptions', () => {
 	it('sends nothing for an assistant build', () => {
 		expect(agentRunOptions({})).toBeUndefined();
 	});
+
+	it('sends the pinned date and timezone', () => {
+		const pinned = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+
+		expect(agentRunOptions(seeded(undefined, pinned))).toEqual(pinned);
+	});
+});
+
+describe('agentRun pinned date', () => {
+	it('accepts a pinned date with an offset and a timezone', () => {
+		const agentRun = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+
+		expect(EvalTestCaseSchema.parse(directCase({ agentRun })).agentRun).toEqual(agentRun);
+	});
+
+	it('refuses a pinned date without a time and offset', () => {
+		expect(issueMessages(directCase({ agentRun: { now: '2027-09-13' } }))).not.toEqual([]);
+	});
+
+	it('refuses a timezone without a pinned date', () => {
+		const messages = issueMessages(directCase({ agentRun: { timezone: 'Europe/Berlin' } }));
+
+		expect(messages).toEqual([expect.stringContaining('agentRun.now')]);
+	});
 });

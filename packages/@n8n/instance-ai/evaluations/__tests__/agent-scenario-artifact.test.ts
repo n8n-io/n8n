@@ -101,4 +101,15 @@ describe('buildAgentVerificationArtifact', () => {
 		expect(ctx).toContain('MOCK ISSUE: tool "Send_Slack_Message"');
 		expect(ctx).toContain('(no final text)');
 	});
+
+	it('tells the judge the date the run pinned', () => {
+		const pinnedRun: InstanceAiEvalAgentExecutionResult = {
+			...agentRun,
+			pinnedClock: { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' },
+		};
+
+		const ctx = buildAgentVerificationArtifact(scenario, '(config)', pinnedRun).scenarioContext;
+		expect(ctx).toContain('2027-09-13T09:00:00+02:00');
+		expect(ctx).toContain('Europe/Berlin');
+	});
 });
