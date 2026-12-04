@@ -369,6 +369,50 @@ describe('convertDbMessages — interactive turn synthesis', () => {
 			expect(states(chat)).toEqual(['error', 'done']);
 		});
 
+		it('counts a retry after a steering message of the same run', () => {
+			const chat = convertDbMessages([
+				{ id: 'u1', role: 'user', executionId: 'e1', content: [{ type: 'text', text: 'Go' }] },
+				{ id: 'm1', role: 'assistant', executionId: 'e1', content: [rejectedSearch] },
+				{ id: 'u2', role: 'user', executionId: 'e1', content: [{ type: 'text', text: 'Steer' }] },
+				{ id: 'm2', role: 'assistant', executionId: 'e1', content: [resolvedSearch] },
+			]);
+
+			expect(states(chat)).toEqual(['done', 'done']);
+		});
+
+		it('does not count a retry of another run as a retry', () => {
+			const chat = convertDbMessages([
+				{ id: 'm1', role: 'assistant', executionId: 'e1', content: [rejectedSearch] },
+				{ id: 'm2', role: 'assistant', executionId: 'e2', content: [resolvedSearch] },
+			]);
+
+			expect(states(chat)).toEqual(['error', 'done']);
+		});
+
+		it('keeps a failed attempt while the run waits for an approval', () => {
+			const chat = convertDbMessages([
+				{
+					id: 'm1',
+					role: 'assistant',
+					executionId: 'e1',
+					executionStatus: 'awaiting',
+					content: [
+						rejectedSearch,
+						{
+							type: 'tool-call',
+							toolName: APPROVAL_TOOL_NAME,
+							toolCallId: 'tc-approval',
+							input: { type: 'approval', toolName: 'send_email', args: {} },
+							state: 'pending',
+						},
+					],
+				},
+			]);
+
+			expect(chat[0].status).toBe('awaitingUser');
+			expect(chat[0].toolCalls?.[0]).toMatchObject({ state: 'done', inputRejected: true });
+		});
+
 		it('keeps a failed attempt while the turn still runs', () => {
 			const chat = convertDbMessages([
 				{ id: 'm1', role: 'assistant', executionStatus: 'running', content: [rejectedSearch] },

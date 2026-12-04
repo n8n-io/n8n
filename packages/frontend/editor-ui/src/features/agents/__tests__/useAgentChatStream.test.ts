@@ -3137,6 +3137,71 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		});
 	});
 
+	it('keeps rejected tool input quiet while the run waits for an approval, and settles it after the resume', async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(
+				makeSseResponse([
+					{ type: 'start-step' },
+					...rejectedInputEvents('tc-bad'),
+					{
+						type: 'tool-call',
+						toolCallId: 'tc-approval',
+						toolName: 'calculator',
+						input: { input: '2 + 2' },
+					},
+					{
+						type: 'tool-call-suspended',
+						payload: {
+							toolCallId: 'tc-approval',
+							runId: 'run-approval',
+							toolName: 'calculator',
+							input: { type: 'approval', toolName: 'calculator', args: { input: '2 + 2' } },
+						},
+					},
+					{ type: 'done' },
+				]),
+			)
+			.mockResolvedValueOnce(
+				makeSseResponse([
+					{
+						type: 'tool-call',
+						toolCallId: 'tc-retry',
+						toolName: 'search_text',
+						input: { pattern: 'adoption' },
+					},
+					{ type: 'tool-result', toolCallId: 'tc-retry', toolName: 'search_text', output: {} },
+					{
+						type: 'tool-result',
+						toolCallId: 'tc-approval',
+						toolName: 'calculator',
+						output: { result: 4 },
+					},
+					{ type: 'done' },
+				]),
+			);
+		globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('go');
+		await flushPromises();
+		await nextTick();
+
+		const rejected = () =>
+			hook.messages.value
+				.flatMap((message) => message.toolCalls ?? [])
+				.find((c) => c.inputRejected);
+		expect(rejected()?.state).toBe('done');
+
+		await hook.resume({
+			runId: 'run-approval',
+			toolCallId: 'tc-approval',
+			resumeData: { approved: true },
+		});
+
+		expect(rejected()?.state).toBe('done');
+	});
+
 	it('keeps a tool failure that is not an input rejection as an error', async () => {
 		const events: AgentSseEvent[] = [
 			{ type: 'start-step' },

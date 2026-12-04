@@ -488,23 +488,26 @@ export function convertDbMessages(
 	return result;
 }
 
-/** A turn is the assistant messages between two user messages. A streaming turn still runs. */
+/**
+ * A turn is one agent run: the messages that share an execution id, including
+ * a steering message that the user sent in the middle of the run. Messages
+ * without an execution id fall back to the span between two user messages.
+ * A streaming or waiting turn still runs.
+ */
 function settleTurns(chat: ChatMessage[]): void {
-	let turn: ChatMessage[] = [];
-	const settle = () =>
+	const turns = new Map<string, ChatMessage[]>();
+	let fallback = 0;
+	for (const message of chat) {
+		if (message.role === 'user' && !message.executionId) fallback++;
+		const key = message.executionId ?? `turn-${fallback}`;
+		turns.set(key, [...(turns.get(key) ?? []), message]);
+	}
+	for (const turn of turns.values()) {
 		settleRejectedToolInputs(
 			turn,
 			!turn.some((message) => message.status === CHAT_MESSAGE_STATUS.STREAMING),
 		);
-	for (const message of chat) {
-		if (message.role === 'user') {
-			settle();
-			turn = [];
-		} else {
-			turn.push(message);
-		}
 	}
-	settle();
 }
 
 /**

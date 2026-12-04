@@ -1,6 +1,6 @@
 import { isRecord } from '@n8n/utils/is-record';
 
-import { TOOL_CALL_STATE } from './constants';
+import { CHAT_MESSAGE_STATUS, TOOL_CALL_STATE } from './constants';
 import type { ChatMessage } from './types';
 
 // The agent runtime and the AI SDK both start a schema rejection with this text.
@@ -26,13 +26,19 @@ export function isToolInputValidationError(toolName: string, output: unknown): b
  * call stays a quiet failed attempt when a later call to the same tool in the
  * turn succeeded, or while the turn still runs. When the turn ends without a
  * successful retry, the call is an error, so that a broken tool schema stays
- * visible to the user.
+ * visible to the user. A run that waits for the user, for example for an
+ * approval, has not ended: the model has not had its chance to retry yet.
  */
 export function settleRejectedToolInputs(
 	turnMessages: Iterable<ChatMessage>,
 	turnEnded: boolean,
 ): void {
-	const calls = [...turnMessages].flatMap((message) => message.toolCalls ?? []);
+	const messages = [...turnMessages];
+	const calls = messages.flatMap((message) => message.toolCalls ?? []);
+	const waiting =
+		messages.some((message) => message.status === CHAT_MESSAGE_STATUS.AWAITING_USER) ||
+		calls.some((call) => call.state === TOOL_CALL_STATE.SUSPENDED);
+	turnEnded = turnEnded && !waiting;
 	calls.forEach((call, index) => {
 		if (!call.inputRejected) return;
 		const retried = calls

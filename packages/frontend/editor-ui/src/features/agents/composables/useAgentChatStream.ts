@@ -1141,8 +1141,23 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		}
 	}
 
+	/**
+	 * Settles rejected tool inputs across the whole run. A resumed run starts a
+	 * new session, so the messages of the same execution before the pause count
+	 * too.
+	 */
+	function settleRunToolInputs(session: StreamSession, turnEnded: boolean): void {
+		const executionIds = new Set(
+			[...session.minted].map((msg) => msg.executionId).filter((id) => id !== undefined),
+		);
+		const run = messages.value.filter(
+			(msg) => session.minted.has(msg) || (msg.executionId && executionIds.has(msg.executionId)),
+		);
+		settleRejectedToolInputs(run.length > 0 ? run : session.minted, turnEnded);
+	}
+
 	function markInFlightStateFailed(session: StreamSession): void {
-		settleRejectedToolInputs(session.minted, true);
+		settleRunToolInputs(session, true);
 		for (const msg of session.minted) {
 			if (
 				msg.status === CHAT_MESSAGE_STATUS.STREAMING ||
@@ -1437,7 +1452,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							found.tc.simulation = parsedSimulation.data;
 						}
 					}
-					settleRejectedToolInputs(session.minted, false);
+					settleRunToolInputs(session, false);
 					found.tc.displaySummary = summariseToolCall(found.tc.tool, event.output, found.tc.input);
 					addReplyAttachments(found.msg, found.tc);
 					const currentInteractive = getMessageInteractive(found.msg, event.toolCallId);
@@ -1729,7 +1744,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	function finalizeStream(session: StreamSession): void {
 		settleOpenReasoning(session);
-		settleRejectedToolInputs(session.minted, true);
+		settleRunToolInputs(session, true);
 		for (const msg of session.minted) {
 			if (msg.status === CHAT_MESSAGE_STATUS.STREAMING) msg.status = CHAT_MESSAGE_STATUS.SUCCESS;
 			// Defensive: if the stream completed (`done`) while tool calls are
