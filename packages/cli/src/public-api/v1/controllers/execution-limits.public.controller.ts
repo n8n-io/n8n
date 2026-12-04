@@ -6,9 +6,7 @@ import {
 	toInstanceExecutionLimit,
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
-import { loginIdOf } from '@n8n/backend-services';
 import { LICENSE_FEATURES } from '@n8n/constants';
-import type { AuthenticatedRequest } from '@n8n/db';
 import {
 	ApiDescription,
 	ApiErrorResponse,
@@ -26,6 +24,8 @@ import {
 import { Container } from '@n8n/di';
 import { ServiceUnavailableError } from '@n8n/errors';
 import type { Response } from 'express';
+import { publicApiActor } from './execution-limit-write-actor';
+import type { PublicApiRequest } from '@/public-api/public-api-client';
 
 const tags = ['ExecutionLimits'];
 
@@ -91,7 +91,7 @@ export class ExecutionLimitsPublicController {
 	@ApiResponse(200, InstanceExecutionLimitDto)
 	@ApiErrorResponse(503)
 	async putInstanceExecutionLimit(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Body dto: PutInstanceExecutionLimitDto,
 	): Promise<InstanceExecutionLimitDto> {
@@ -101,8 +101,7 @@ export class ExecutionLimitsPublicController {
 				instanceMaxExecutions: dto.maxExecutions,
 				defaultProjectMaxExecutions: dto.defaultProjectMaxExecutions,
 			},
-			req.user.id,
-			loginIdOf(req.ctx),
+			publicApiActor(req),
 		);
 
 		return toInstanceExecutionLimit(saved);

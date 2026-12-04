@@ -1818,6 +1818,140 @@ describe('TelemetryEventRelay', () => {
 		});
 	});
 
+	describe('policy blocked action project type', () => {
+		const admissionBlock = (
+			projectType?: 'personal' | 'team',
+		): RelayEventMap['policy-decision-blocked'] => ({
+			actorType: 'system',
+			user: null,
+			systemReason: 'execution',
+			point: 'executionAdmission',
+			outcome: 'violation',
+			durationMs: 5,
+			checkIds: ['execution-limit'],
+			violations: [],
+			workflowId: 'workflow-1',
+			projectId: 'project-1',
+			...(projectType && { projectType }),
+		});
+
+		it.each(['personal', 'team'] as const)(
+			'should send project_type %s when the event has it',
+			(projectType) => {
+				eventService.emit('policy-decision-blocked', admissionBlock(projectType));
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.POLICIES.POLICY_BLOCKED_ACTION,
+					expect.objectContaining({ project_type: projectType }),
+				);
+			},
+		);
+
+		it('should leave project_type undefined when the event has no project type', () => {
+			eventService.emit('policy-decision-blocked', admissionBlock());
+
+			const [, properties] = vi.mocked(telemetry.track).mock.calls.at(-1)!;
+			expect(properties).toHaveProperty('project_type', undefined);
+		});
+	});
+
+	describe('execution limit events', () => {
+		it('should track `execution-limit-policy-saved` with the registry entry and snake_case properties', () => {
+			eventService.emit('execution-limit-policy-saved', {
+				userId: 'user-1',
+				publicApi: 'n8n_cli',
+				action: 'duplicated',
+				policyScope: 'shared',
+				policyId: 'policy-1',
+				periodUnit: 'week',
+				maxExecutions: 500,
+				projectCount: 3,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_SAVED_EXECUTION_LIMIT_POLICY,
+				{
+					user_id: 'user-1',
+					action: 'duplicated',
+					policy_scope: 'shared',
+					policy_id: 'policy-1',
+					period_unit: 'week',
+					max_executions: 500,
+					project_count: 3,
+					public_api: true,
+					public_api_client: 'n8n_cli',
+				},
+			);
+		});
+
+		it('should keep null policy id, maximum and project count of the instance limit', () => {
+			eventService.emit('execution-limit-policy-saved', {
+				userId: 'user-1',
+				publicApi: false,
+				action: 'updated',
+				policyScope: 'instance',
+				policyId: null,
+				periodUnit: 'month',
+				maxExecutions: null,
+				projectCount: null,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_SAVED_EXECUTION_LIMIT_POLICY,
+				expect.objectContaining({
+					policy_id: null,
+					max_executions: null,
+					project_count: null,
+					public_api: false,
+				}),
+			);
+		});
+
+		it('should track `execution-limit-policy-assignments-updated` with the registry entry and snake_case properties', () => {
+			eventService.emit('execution-limit-policy-assignments-updated', {
+				userId: 'user-1',
+				publicApi: false,
+				action: 'assigned',
+				target: 'projects',
+				policyId: 'policy-1',
+				projectCount: 2,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS,
+				{
+					user_id: 'user-1',
+					action: 'assigned',
+					target: 'projects',
+					policy_id: 'policy-1',
+					project_count: 2,
+					public_api: false,
+				},
+			);
+		});
+
+		it('should keep null policy id and project count when a scope loses its policy', () => {
+			eventService.emit('execution-limit-policy-assignments-updated', {
+				userId: 'user-1',
+				publicApi: 'n8n_cli',
+				action: 'unassigned',
+				target: 'personalProjects',
+				policyId: null,
+				projectCount: null,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS,
+				expect.objectContaining({
+					action: 'unassigned',
+					target: 'personalProjects',
+					policy_id: null,
+					project_count: null,
+				}),
+			);
+		});
+	});
+
 	describe('external secrets events', () => {
 		it('should track on `external-secrets-provider-settings-saved` event', () => {
 			const event: RelayEventMap['external-secrets-provider-settings-saved'] = {

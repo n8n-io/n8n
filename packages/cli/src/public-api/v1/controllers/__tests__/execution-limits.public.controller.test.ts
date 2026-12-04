@@ -9,6 +9,8 @@ import { ServiceUnavailableError } from '@n8n/errors';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
+import type { PublicApiRequest } from '@/public-api/public-api-client';
+
 import { ExecutionLimitsPublicController } from '../execution-limits.public.controller';
 
 describe('ExecutionLimitsPublicController route metadata', () => {
@@ -73,7 +75,7 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 describe('ExecutionLimitsPublicController with the module disabled', () => {
 	const moduleRegistry = mock<ModuleRegistry>();
 	const controller = new ExecutionLimitsPublicController(moduleRegistry);
-	const req = mock<AuthenticatedRequest>();
+	const req = mock<PublicApiRequest>();
 	const res = mock<Response>();
 
 	beforeEach(() => {
@@ -153,8 +155,9 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 			instanceMaxExecutions: 500,
 			defaultProjectMaxExecutions: 100,
 		});
-		const req = mock<AuthenticatedRequest>({
+		const req = mock<PublicApiRequest>({
 			user: mock<User>({ id: 'user-1' }),
+			publicApiClient: 'n8n_cli',
 			ctx: {
 				security: {
 					subIdentityId: 'login-1',
@@ -175,8 +178,7 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 				instanceMaxExecutions: 500,
 				defaultProjectMaxExecutions: 100,
 			},
-			'user-1',
-			'login-1',
+			{ userId: 'user-1', loginId: 'login-1', publicApi: 'n8n_cli' },
 		);
 		expect(result).toEqual({
 			periodUnit: 'day',

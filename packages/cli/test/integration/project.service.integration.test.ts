@@ -77,6 +77,7 @@ describe('ProjectService', () => {
 		let policyService: ExecutionLimitPolicyService;
 		let assignmentService: ExecutionLimitAssignmentService;
 		let owner: User;
+		const actor = () => ({ userId: owner.id, publicApi: false }) as const;
 
 		const assignmentsOf = async (projectId: string) =>
 			(
@@ -101,7 +102,7 @@ describe('ProjectService', () => {
 			await assignmentService.setProjectSpecificLimits(
 				project.id,
 				{ periodUnit: 'week', maxExecutions: 10 },
-				owner.id,
+				actor(),
 			);
 			const [ownPolicyId] = await assignmentsOf(project.id);
 
@@ -122,9 +123,9 @@ describe('ProjectService', () => {
 				project = await createTeamProject('Limited', owner);
 				({ id: policyId } = await policyService.createPolicy(
 					{ name: 'Limited', periodUnit: 'month', maxExecutions: 10 },
-					owner.id,
+					actor(),
 				));
-				await assignmentService.assignPolicyToProjects(policyId, [project.id], owner.id);
+				await assignmentService.assignPolicyToProjects(policyId, [project.id], actor());
 				changes.length = 0;
 			});
 

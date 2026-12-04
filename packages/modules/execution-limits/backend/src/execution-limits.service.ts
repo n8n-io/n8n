@@ -8,11 +8,11 @@ import {
 	isDefaultProjectLimitAboveInstanceLimit,
 } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
-import { ExecutionLimitWriter } from './execution-limit.writer';
+import { ExecutionLimitWriter, policySavedReport } from './execution-limit.writer';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type { ExecutionUsage } from './execution-usage';
 import { ExecutionUsageService } from './execution-usage.service';
-import type { ApplicableLimits } from './execution-limits.types';
+import type { ApplicableLimits, LimitWriteActor } from './execution-limits.types';
 
 @Service()
 export class ExecutionLimitsService {
@@ -58,10 +58,9 @@ export class ExecutionLimitsService {
 	 */
 	async updateSettings(
 		changes: Partial<ExecutionLimitSettings>,
-		updatedBy: string | null,
-		loginId?: string,
+		actor: LimitWriteActor,
 	): Promise<ExecutionLimitSettings> {
-		return await this.writer.commit(updatedBy, loginId, async (ctx, current) => {
+		return await this.writer.commit(actor, async (ctx, current) => {
 			const merged = executionLimitSettingsSchema.safeParse({ ...current, ...changes });
 			if (!merged.success) {
 				throw BadRequestError.wrap('The execution limit settings are not valid', merged.error);
@@ -74,7 +73,22 @@ export class ExecutionLimitsService {
 
 			await this.settingsStore.write(merged.data, ctx);
 
-			return { result: merged.data, changes: diffLimitSettings(current, merged.data) };
+			const { periodUnit, maxExecutions } = instanceLimitsFrom(merged.data);
+			const savesInstanceLimit =
+				changes.periodUnit !== undefined || changes.instanceMaxExecutions !== undefined;
+
+			return {
+				result: merged.data,
+				changes: diffLimitSettings(current, merged.data),
+				...(savesInstanceLimit && {
+					report: policySavedReport('updated', 'instance', {
+						policyId: null,
+						periodUnit,
+						maxExecutions,
+						projectCount: null,
+					}),
+				}),
+			};
 		});
 	}
 }

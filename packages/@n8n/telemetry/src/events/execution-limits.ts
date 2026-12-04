@@ -1,0 +1,67 @@
+import { EXECUTION_LIMIT_PERIOD_UNITS } from '@n8n/api-types';
+import { z } from 'zod/v4';
+
+import { defineTelemetryEvents } from '../define';
+import { publicApiClientSchema } from '../schemas';
+
+const publicApi = {
+	public_api: z.boolean().describe('Whether the save came through the public API'),
+	public_api_client: publicApiClientSchema.optional(),
+};
+
+const maxExecutions = z.number().nullable().describe('Null when the policy has no maximum');
+
+export const EXECUTION_LIMITS_TELEMETRY = defineTelemetryEvents({
+	USER_SAVED_EXECUTION_LIMIT_POLICY: {
+		name: 'User saved execution limit policy',
+		description:
+			'A user created, changed, duplicated or deleted an execution limit policy: a shared (named) policy, the own limits of one project, or the instance limit. Fires once per save after it commits, also when the values did not change. Removing own limits that a project does not have does not fire. Writes that n8n makes on its own, such as a project delete, do not fire. Never carries policy or project names.',
+		properties: z.object({
+			user_id: z.string(),
+			action: z.enum(['created', 'updated', 'duplicated', 'deleted']),
+			policy_scope: z
+				.enum(['shared', 'project', 'instance'])
+				.describe(
+					"'shared' is a named policy for many projects, 'project' the own limits of one project, 'instance' the limit on all runs of the instance",
+				),
+			policy_id: z
+				.string()
+				.nullable()
+				.describe(
+					'The shared policy id. Null for the own limits of a project and the instance limit',
+				),
+			period_unit: z.enum(EXECUTION_LIMIT_PERIOD_UNITS),
+			max_executions: maxExecutions,
+			project_count: z
+				.number()
+				.nullable()
+				.describe(
+					'The projects that use the policy after the save. Always 0 for a delete, because a used policy cannot be deleted. Null for the instance limit',
+				),
+			...publicApi,
+		}),
+	},
+	USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS: {
+		name: 'User updated execution limit policy assignments',
+		description:
+			'A user gave a shared execution limit policy to projects or to a scope, or removed it. Fires once per request after it commits. The default policy for new projects that n8n gives to a new project does not fire. Never carries policy or project names.',
+		properties: z.object({
+			user_id: z.string(),
+			action: z.enum(['assigned', 'unassigned']),
+			target: z
+				.enum(['projects', 'newProjects', 'personalProjects'])
+				.describe(
+					"'projects' is a list of team projects. 'newProjects' and 'personalProjects' are scopes: the default for new team projects, and the policy of every personal project",
+				),
+			policy_id: z
+				.string()
+				.nullable()
+				.describe('Null when a scope loses its policy, because the request names no policy'),
+			project_count: z
+				.number()
+				.nullable()
+				.describe('The project ids in the request. Null when the target is a scope'),
+			...publicApi,
+		}),
+	},
+});
