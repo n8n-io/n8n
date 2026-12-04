@@ -346,11 +346,12 @@ export type ImportRequest = {
 	ImportTagProperties;
 
 /**
- * Only promotions can leave a credential unresolved. A public import request with this option
- * does not compile.
+ * Only promotions can leave a credential unresolved or leave projects out. A public import
+ * request with one of these options does not compile.
  */
 type WithoutUnresolvedCredentials = {
 	allowUnresolvedCredentialIds?: never;
+	excludedProjectIds?: never;
 };
 
 export type ImportPackageRequest = ImportRequest &
