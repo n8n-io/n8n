@@ -39,7 +39,7 @@ describe('SettingsMcpServersView', () => {
 
 		const toggle = await screen.findByTestId('mcp-servers-enable-toggle');
 		expect(toggle).toHaveAttribute('aria-checked', 'true');
-		expect(setTitle).toHaveBeenCalledWith('Custom MCP servers');
+		expect(setTitle).toHaveBeenCalledWith('MCP servers');
 		expect(screen.getByTestId('mcp-servers-preview-badge')).toBeInTheDocument();
 		expect(screen.queryByTestId('mcp-servers-enterprise-readiness-badge')).not.toBeInTheDocument();
 

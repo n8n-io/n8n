@@ -95,7 +95,7 @@ describe('McpServersModule', () => {
 				order: 15,
 				section: 'ai',
 				icon: 'mcp',
-				label: 'Custom MCP servers',
+				label: 'MCP servers',
 				preview: true,
 				route: { to: { name: MCP_SERVERS_SETTINGS_VIEW } },
 				available: true,
