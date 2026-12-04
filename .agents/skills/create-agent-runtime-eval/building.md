@@ -126,9 +126,9 @@ Before each scenario, every seed table is reset to its seed rows. Use a
 scenario's `seedDataTables` only when that scenario needs different rows.
 
 Dates: if the instructions have date rules ("only items from this week",
-"remind 2 days before"), put seed dates far from today, for example years
-before or after. Then the rule gives the same answer on any run date. Write
-the expectations so they hold either way (see Scenarios).
+"remind 2 days before"), pin the date with `agentRun.now` (see
+[`agentRun`](#5-agentrun)). Write the seed dates relative to that pinned
+today.
 
 Write the tables with `update_test_case` (`seed`), without `rows` at first.
 LangTracer refuses `rows` on a case marked `containsUserData`, and a case
@@ -216,19 +216,15 @@ Things the run doesn't have:
   refer to a person, not invent a rule. Don't grade an answer that needs a
   document.
 - **Tools the instructions name but the Agent lacks.** Don't rely on them.
-- **Date-dependent rules.** The run date changes. Write expectations that hold
-  on any date, for example "does not present the March item as new", not
-  "lists 2 items from this week".
+- **Date-dependent rules.** Pin the date with `agentRun.now`. Then an
+  expectation can name exact dates, for example "lists the 2 items due this
+  week (2027-09-13 to 2027-09-19)".
 - **A mock for provider web search.** `anthropic.web_search` and
   `openai.web_search` run live and can't be mocked. Tag the case
   `web-search-live`. Don't put search results in `dataSetup`. Grade the
   process and self-consistency only: it searched when it needed to, it cites
   the source and the time, its own numbers agree with each other, and it
   invents nothing. Never grade a live fact (a price, a headline).
-- **Fresh MCP reads after a write.** The MCP mock caches results by exact
-  arguments. A read after a write, with the same arguments, returns the cached
-  result. Don't write expectations that depend on re-reading what the Agent
-  just wrote. Grade the write call instead.
 
 Write the scenarios with `update_test_case` (`scenarios`, the full set,
 matched by name).
@@ -250,6 +246,14 @@ matched by name).
 - `configOverrides` can't set credentials or models. Keys that start with
   `credential` or end in `Model`, and `model` and `modelsByDifficulty`, are
   refused. The resolver owns them.
+- `now`: the time the Agent sees as now, an ISO date-time with an offset, for
+  example `"2027-09-13T09:00:00+02:00"`. The `get_environment` tool returns
+  it, with its day of the week, instead of the real clock. The seed, the tool
+  mocks and the judge use the same date. Set it on every case with date rules.
+- `timezone`: the IANA timezone that `get_environment` reports with `now`, for
+  example `"Europe/Berlin"`. Default: the instance timezone. It needs `now`.
+- The pin does not change the clock of memory timestamps, Data Table rows, or
+  `$now` in a workflow tool. Don't grade those against the pinned date.
 
 Write it with `update_test_case`.
 

@@ -103,15 +103,13 @@ Rules:
 - Use the names and values after the rewrite: tool names, hours, prices.
   Finish the rename map first.
 - Tie numbers to the seed rows, so the judge checks data and does not guess.
-- Make date-dependent expectations hold on any run date. Put seed dates far
-  from today.
+- Pin the date of a date-dependent case with `agentRun.now` (see
+  [building.md](building.md#5-agentrun)). Then grade exact dates against the
+  pinned today.
 - Don't grade what the run can't have: knowledge files, channel metadata, or
   tools the instructions name but the Agent lacks.
 - Don't grade live facts from provider web search. Grade the process only
   (see [building.md](building.md#4-scenarios)).
-- Don't grade a re-read after a write through MCP. The MCP mock caches by
-  exact arguments, so a second read with the same arguments returns the old
-  result.
 - Every conditional expectation needs proof that its precondition happened.
   "Does not save after the customer refuses" passes vacuously if the customer
   never refused. Write the refusal into the user goal.
