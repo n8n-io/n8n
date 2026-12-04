@@ -793,6 +793,7 @@ describe('dataTable.store', () => {
 			);
 			expect(createObjectURL).toHaveBeenCalledWith(blob);
 			expect(click).toHaveBeenCalledOnce();
+			expect(anchor.href).toBe('blob:csv');
 			expect(anchor.download).toBe('Täble.csv');
 			expect(revokeObjectURL).toHaveBeenCalledWith('blob:csv');
 		});

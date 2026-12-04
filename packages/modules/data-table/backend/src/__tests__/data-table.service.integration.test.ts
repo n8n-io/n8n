@@ -51,6 +51,15 @@ describe('dataTable', () => {
 	let project1: Project;
 	let project2: Project;
 
+	beforeEach(async () => {
+		project1 = await createTeamProject();
+		project2 = await createTeamProject();
+	});
+
+	afterEach(async () => {
+		await dataTableService.deleteDataTableAll();
+	});
+
 	describe('CSV export', () => {
 		it('streams keyset pages and excludes rows inserted after export starts', async () => {
 			const { id: dataTableId } = await dataTableService.createDataTable(project1.id, {
@@ -145,15 +154,38 @@ describe('dataTable', () => {
 				'\uFEFFid,keep,drop,createdAt,updatedAt',
 			]);
 		});
-	});
 
-	beforeEach(async () => {
-		project1 = await createTeamProject();
-		project2 = await createTeamProject();
-	});
+		it('exports timestamps as UTC when the process timezone is not UTC', async () => {
+			const previousTz = process.env.TZ;
+			process.env.TZ = 'Pacific/Kiritimati';
+			try {
+				const { id: dataTableId } = await dataTableService.createDataTable(project1.id, {
+					name: 'CSV export timezone',
+					columns: [{ name: 'value', type: 'string' }],
+				});
+				const before = Date.now();
+				await dataTableService.insertRows(dataTableId, project1.id, [{ value: 'tz-row' }], 'id');
+				const after = Date.now();
 
-	afterEach(async () => {
-		await dataTableService.deleteDataTableAll();
+				const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, project1.id);
+				const chunks: Buffer[] = [];
+				for await (const chunk of csvStream) chunks.push(Buffer.from(chunk));
+				const lines = Buffer.concat(chunks)
+					.toString('utf8')
+					.replace(/^\uFEFF/, '')
+					.split('\n');
+				const [, , createdAt, updatedAt] = lines[1].split(',');
+
+				for (const cell of [createdAt, updatedAt]) {
+					expect(cell).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+					expect(new Date(cell).getTime()).toBeGreaterThanOrEqual(before - 5_000);
+					expect(new Date(cell).getTime()).toBeLessThanOrEqual(after + 5_000);
+				}
+			} finally {
+				if (previousTz === undefined) delete process.env.TZ;
+				else process.env.TZ = previousTz;
+			}
+		});
 	});
 
 	describe('findProjectIdForScope', () => {
