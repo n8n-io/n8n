@@ -137,7 +137,7 @@ export const AgentExpectationsSchema = z.array(z.string().min(1)).superRefine((l
 	}
 });
 
-/** What the simulated user answers when a tool call asks for approval:
+/** What the eval answers when a tool call asks for approval:
  *  `approve` (the default), `deny`, or `{ deny: [tool names] }`. */
 export const AgentApprovalsSchema = instanceAiEvalAgentApprovalPolicySchema;
 
