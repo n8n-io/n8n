@@ -6,7 +6,13 @@ import type {
 	AgentMessage,
 	ContentToolCall,
 	Message,
+	MessageContent,
 } from '../../types/sdk/message';
+import {
+	formatOffloadedToolResultsReminder,
+	MAX_OFFLOADED_TOOL_RESULT_REFERENCES,
+	RUN_SCOPED_OFFLOADED_TOOL_RESULT,
+} from '../memory/tool-result-memory';
 import {
 	AgentMessageList,
 	buildSystemMessages,
@@ -590,6 +596,348 @@ describe('AgentMessageList — observation masking', () => {
 	function dbMsgWithId(id: string, text: string, createdAt: Date): AgentDbMessage {
 		return { id, createdAt, role: 'user', content: [{ type: 'text', text }] };
 	}
+
+	const path = `tool-results/runs/${'a'.repeat(43)}/${'r'.repeat(43)}.result.json`;
+	const historyPath = `tool-results/runs/${'h'.repeat(43)}/${'r'.repeat(43)}.result.json`;
+	const secondPath = `tool-results/runs/${'b'.repeat(43)}/${'r'.repeat(43)}.result.json`;
+	const visiblePath = `tool-results/runs/${'c'.repeat(43)}/${'r'.repeat(43)}.result.json`;
+	const envelope = {
+		_offloaded: true,
+		path,
+		originalCharCount: 250_000,
+		estimatedTokenCount: 60_000,
+	};
+	const historyEnvelope = { _offloaded: true, path: historyPath };
+	const toolCall = {
+		type: 'tool-call',
+		toolCallId: 'search-call',
+		toolName: 'search',
+		input: {},
+	} as const;
+	const offloadedContent: Array<[string, MessageContent, MessageContent]> = [
+		[
+			'result',
+			{ ...toolCall, state: 'resolved', output: envelope },
+			{ ...toolCall, state: 'resolved', output: historyEnvelope },
+		],
+		[
+			'content result',
+			{
+				...toolCall,
+				state: 'resolved',
+				output: { type: 'content', value: [{ type: 'text', text: JSON.stringify(envelope) }] },
+			},
+			{
+				...toolCall,
+				state: 'resolved',
+				output: {
+					type: 'content',
+					value: [{ type: 'text', text: JSON.stringify(historyEnvelope) }],
+				},
+			},
+		],
+		[
+			'error',
+			{ ...toolCall, state: 'rejected', error: JSON.stringify(envelope) },
+			{ ...toolCall, state: 'rejected', error: JSON.stringify(historyEnvelope) },
+		],
+		[
+			'message',
+			{ type: 'text', text: JSON.stringify(envelope) },
+			{ type: 'text', text: JSON.stringify(historyEnvelope) },
+		],
+	];
+
+	it.each(offloadedContent)(
+		'surfaces a masked current-run offloaded %s path without keeping the observed message',
+		(_, block, historyBlock) => {
+			const list = new AgentMessageList();
+			list.addHistory([
+				{ id: 'history', createdAt: at(1), role: 'assistant', content: [historyBlock] },
+			]);
+			list.addResponse([{ id: 'live', role: 'assistant', content: [block] }]);
+			const [live] = list.responseDelta();
+			const cursor = { lastObservedAt: live.createdAt, lastObservedMessageId: live.id };
+			list.maskObservedMessages(cursor);
+
+			expect(list.llmVisibleMessages()).toEqual([]);
+			const { messages } = list.forLlm('base');
+			const serialized = JSON.stringify(messages);
+			expect(serialized).toContain(path);
+			expect(serialized).toContain('workspace_read_tool_result');
+			expect(serialized).not.toContain(historyPath);
+			expect(messages.map((message) => message.role)).toEqual(['user']);
+
+			const restored = AgentMessageList.deserialize(list.serialize());
+			restored.maskObservedMessages(cursor);
+			const restoredSerialized = JSON.stringify(restored.forLlm('base').messages);
+			expect(restoredSerialized).toContain(path);
+			expect(restoredSerialized).not.toContain(historyPath);
+		},
+	);
+
+	it('masks sibling tool results and prose from the same step while surfacing only masked offloaded paths', () => {
+		const list = new AgentMessageList();
+		list.observationLogMemory = '<observations>Observed search step.</observations>';
+		list.addInput([
+			{ id: 'u1', createdAt: at(1), role: 'user', content: [{ type: 'text', text: 'Audit all' }] },
+		]);
+		list.addResponse([
+			{
+				type: 'custom',
+				id: 'custom-1',
+				createdAt: at(2),
+				data: {
+					type: 'n8n:runtime-context-cue',
+					cueIds: ['cue-1'],
+					content: 'HIDDEN_CUSTOM_DATA',
+				},
+			},
+			{
+				id: 'step-1',
+				createdAt: at(3),
+				role: 'assistant',
+				content: [
+					{ type: 'reasoning', text: 'HIDDEN_REASONING' },
+					{ type: 'text', text: 'HIDDEN_PROSE' },
+					{ ...toolCall, state: 'resolved', output: envelope },
+					{
+						type: 'tool-call',
+						toolCallId: 'sibling-ok',
+						toolName: 'read_notes',
+						input: { secret: 'HIDDEN_SIBLING_INPUT' },
+						state: 'resolved',
+						output: { content: 'HIDDEN_SIBLING_OUTPUT' },
+					},
+					{
+						type: 'tool-call',
+						toolCallId: 'sibling-err',
+						toolName: 'failing_tool',
+						input: {},
+						state: 'rejected',
+						error: 'HIDDEN_SIBLING_ERROR with "_offloaded" marker',
+					},
+					{
+						type: 'tool-call',
+						toolCallId: 'sibling-pending',
+						toolName: 'pending_tool',
+						input: {},
+						state: 'pending',
+					},
+					{
+						type: 'tool-call',
+						toolCallId: 'content-offloaded',
+						toolName: 'fetch_media',
+						input: {},
+						state: 'resolved',
+						output: {
+							type: 'content',
+							value: [
+								{ type: 'media', data: 'HIDDEN_IMAGE_DATA', mediaType: 'image/png' },
+								{
+									type: 'text',
+									text: JSON.stringify({ _offloaded: false, note: 'HIDDEN_JSON_TEXT' }),
+								},
+								{ type: 'text', text: JSON.stringify({ _offloaded: true, path: secondPath }) },
+							],
+						},
+					},
+				],
+			},
+			{
+				id: 'dup-1',
+				createdAt: at(4),
+				role: 'assistant',
+				origin: { kind: 'tool', toolName: 'search' },
+				content: [{ type: 'text', text: JSON.stringify(envelope) }],
+			},
+			{
+				id: 'step-2',
+				createdAt: at(5),
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'visible-call',
+						toolName: 'search',
+						input: {},
+						state: 'resolved',
+						output: { _offloaded: true, path: visiblePath },
+					},
+				],
+			},
+		]);
+
+		const dup = list.messages().find((m) => m.id === 'dup-1')!;
+		list.maskObservedMessages({ lastObservedAt: dup.createdAt, lastObservedMessageId: dup.id });
+
+		expect(list.llmVisibleMessages().map((m) => m.id)).toEqual(['u1', 'step-2']);
+		const { messages } = list.forLlm('base');
+		expect(messages[0].role).toBe('user');
+		const firstParts = messages[0].content as Array<{ type: string; text: string }>;
+		expect(firstParts).toHaveLength(3);
+		expect(firstParts[0].text).toBe('<observations>Observed search step.</observations>');
+		expect(firstParts[1].text).toContain(path);
+		expect(firstParts[1].text).toContain('250000 chars, ~60000 tokens');
+		expect(firstParts[1].text).toContain(secondPath);
+		expect(firstParts[1].text.split(path)).toHaveLength(2);
+		expect(firstParts[1].text).not.toContain(visiblePath);
+		expect(firstParts[2].text).toBe('Audit all');
+
+		const serialized = JSON.stringify(messages);
+		expect(serialized).toContain(visiblePath);
+		for (const hidden of [
+			'HIDDEN_CUSTOM_DATA',
+			'HIDDEN_REASONING',
+			'HIDDEN_PROSE',
+			'HIDDEN_SIBLING_INPUT',
+			'HIDDEN_SIBLING_OUTPUT',
+			'HIDDEN_SIBLING_ERROR',
+			'HIDDEN_IMAGE_DATA',
+			'HIDDEN_JSON_TEXT',
+		]) {
+			expect(serialized).not.toContain(hidden);
+		}
+		expect(JSON.stringify(list.messages())).toContain('HIDDEN_SIBLING_OUTPUT');
+	});
+
+	it.each([RUN_SCOPED_OFFLOADED_TOOL_RESULT, { _offloaded: true, path: 'not-a-result' }])(
+		'masks a result without a readable result reference: %j',
+		(output) => {
+			const list = new AgentMessageList();
+			list.addResponse([
+				{ role: 'assistant', content: [{ ...toolCall, state: 'resolved', output }] },
+			]);
+			const [message] = list.responseDelta();
+			list.maskObservedMessages({
+				lastObservedAt: message.createdAt,
+				lastObservedMessageId: message.id,
+			});
+
+			expect(list.forLlm('base').messages).toEqual([
+				{ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER },
+			]);
+		},
+	);
+
+	it('caps masked offloaded result references to the most recent entries and reports omitted count', () => {
+		const total = MAX_OFFLOADED_TOOL_RESULT_REFERENCES + 3;
+		const paths = Array.from(
+			{ length: total },
+			(_, index) =>
+				`tool-results/runs/${'a'.repeat(43)}/${String(index).padStart(43, '0')}.result.json`,
+		);
+		const list = new AgentMessageList();
+		list.addResponse(
+			paths.map((resultPath, index) => ({
+				id: `step-${index}`,
+				createdAt: at(index + 1),
+				role: 'assistant' as const,
+				content: [
+					{
+						type: 'tool-call' as const,
+						toolCallId: `call-${index}`,
+						toolName: `tool_${index}`,
+						input: {},
+						state: 'resolved' as const,
+						output: { _offloaded: true, path: resultPath },
+					},
+				],
+			})),
+		);
+
+		const last = list.responseDelta().at(-1)!;
+		list.maskObservedMessages({ lastObservedAt: last.createdAt, lastObservedMessageId: last.id });
+
+		const { messages } = list.forLlm('base');
+		const firstParts = messages[0].content as Array<{ type: string; text: string }>;
+		const reminder = firstParts[0].text;
+		for (const omittedPath of paths.slice(0, 3)) {
+			expect(reminder).not.toContain(omittedPath);
+		}
+		const keptPaths = paths.slice(3);
+		for (const keptPath of keptPaths) {
+			expect(reminder).toContain(keptPath);
+		}
+		expect(reminder.indexOf(keptPaths[0])).toBeLessThan(reminder.indexOf(keptPaths.at(-1)!));
+		expect(reminder).toContain(
+			`Omitted 3 older offloaded tool results (showing the ${MAX_OFFLOADED_TOOL_RESULT_REFERENCES} most recent results).`,
+		);
+	});
+
+	it('formats offloaded result reminder bounds for exact cap, singular omission, single entry, and non-positive limits', () => {
+		const refs = Array.from({ length: MAX_OFFLOADED_TOOL_RESULT_REFERENCES + 1 }, (_, index) => ({
+			path: `tool-results/runs/${'a'.repeat(43)}/${String(index).padStart(43, '0')}.result.json`,
+			kind: 'result' as const,
+			toolName: `tool_${index}`,
+		}));
+
+		const exact = formatOffloadedToolResultsReminder(
+			refs.slice(0, MAX_OFFLOADED_TOOL_RESULT_REFERENCES),
+		);
+		expect(exact).toBeDefined();
+		expect(exact).not.toContain('Omitted ');
+
+		const oneOver = formatOffloadedToolResultsReminder(refs);
+		expect(oneOver).toBeDefined();
+		expect(oneOver).not.toContain(refs[0].path);
+		expect(oneOver).toContain(refs[1].path);
+		expect(oneOver).toContain(
+			`Omitted 1 older offloaded tool result (showing the ${MAX_OFFLOADED_TOOL_RESULT_REFERENCES} most recent results).`,
+		);
+
+		const single = formatOffloadedToolResultsReminder(refs.slice(0, 3), 1);
+		expect(single).toBeDefined();
+		expect(single).not.toContain(refs[0].path);
+		expect(single).not.toContain(refs[1].path);
+		expect(single).toContain(refs[2].path);
+		expect(single).toContain(
+			'Omitted 2 older offloaded tool results (showing the most recent result).',
+		);
+
+		expect(formatOffloadedToolResultsReminder(refs, 0)).toBeUndefined();
+		expect(formatOffloadedToolResultsReminder(refs, -1)).toBeUndefined();
+		expect(formatOffloadedToolResultsReminder(refs, Number.NaN)).toBeUndefined();
+	});
+
+	it('does not duplicate a visible resumed tool call offloaded path in the masked reminder', () => {
+		const list = new AgentMessageList();
+		list.addResponse([
+			{
+				id: 'masked-step',
+				createdAt: at(1),
+				role: 'assistant',
+				content: [
+					{ ...toolCall, state: 'resolved', output: { _offloaded: true, path: secondPath } },
+				],
+			},
+			{
+				id: 'resumed-host',
+				createdAt: at(2),
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'resumed-call',
+						toolName: 'ledger',
+						input: {},
+						state: 'resolved',
+						output: envelope,
+					},
+				],
+			},
+		]);
+		list.setToolContinuation('resumed-call', 'Continue with the ledger result.');
+		list.completeToolContinuation('resumed-call');
+		list.maskObservedMessages({ lastObservedAt: at(2), lastObservedMessageId: 'resumed-host' });
+
+		expect(list.llmVisibleMessages().map((m) => m.id)).toEqual(['resumed-host']);
+		const { messages } = list.forLlm('base');
+		const firstParts = messages[0].content as Array<{ type: string; text: string }>;
+		expect(firstParts[0].text).toContain(secondPath);
+		expect(firstParts[0].text).not.toContain(path);
+		expect(JSON.stringify(messages).split(path)).toHaveLength(2);
+	});
 
 	it('hides messages at or before the cursor from forLlm while deltas and serialize keep everything', () => {
 		const list = new AgentMessageList();

@@ -1,3 +1,4 @@
+import { InMemoryFilesystem } from '../../__tests__/workspace/test-utils';
 import type { ObservationalMemoryConfig } from '../../types';
 import type { ExecutionOptions, RunOptions } from '../../types/sdk/agent';
 import type { AgentMessage } from '../../types/sdk/message';
@@ -7,6 +8,7 @@ import { MemoryOrchestrator } from '../memory/memory-orchestrator';
 import { InMemoryMemory } from '../memory/memory-store';
 import type { ScopedMemoryTaskEvent } from '../memory/scoped-memory-task-runner';
 import { AgentMessageList, OBSERVATION_CONTINUATION_REMINDER } from '../model/message-list';
+import { isContentToolResultOutput } from '../model/messages';
 import { BackgroundTaskTracker } from '../state/background-task-tracker';
 import { AgentEventBus } from '../state/event-bus';
 import { RuntimeTelemetry } from '../telemetry/runtime-telemetry';
@@ -694,6 +696,161 @@ describe('MemoryOrchestrator.maybeObserveMidRun', () => {
 		expect(transcript).not.toContain(path);
 		// The live run keeps the readable reference.
 		expect(JSON.stringify(list.messages())).toContain(path);
+	});
+
+	it.each([false, true])(
+		'keeps a readable offloaded result path after observations (untrusted: %s)',
+		async (untrusted) => {
+			const filesystem = new InMemoryFilesystem();
+			const output = { content: 'Search result text. '.repeat(15_000) };
+			const modelOutput = untrusted
+				? protectUntrustedToolResult(output, { name: 'search' })
+				: output;
+			const guarded = await guardToolResultForModel(
+				modelOutput,
+				(text) => Math.ceil(text.length / 4),
+				{
+					filesystem,
+					runId: 'run-1',
+					toolCallId: 'search-call',
+				},
+			);
+			expect(guarded).toMatchObject({ offloaded: true, truncated: false });
+			const envelope = isContentToolResultOutput(guarded.historyOutput)
+				? (JSON.parse(
+						guarded.historyOutput.value.filter((part) => part.type === 'text')[0].text,
+					) as { path: string })
+				: (guarded.historyOutput as { path: string });
+			const { path } = envelope;
+			const store = new InMemoryMemory();
+			const observe = vi.fn(async () => await Promise.resolve('* IMPORTANT Search completed.'));
+			const { orchestrator, tracker } = buildOrchestrator(store, {
+				observerThresholdTokens: 10,
+				observe,
+			});
+			const list = new AgentMessageList();
+			await orchestrator.loadInto(list, runOptions());
+			list.addInput([userMsg('Search the documents and compare the results.')]);
+			list.addResponse([
+				assistantMsg('I will compare the search results next.'),
+				{
+					id: 'search-result',
+					role: 'assistant',
+					content: [
+						{
+							type: 'tool-call',
+							toolCallId: 'search-call',
+							toolName: 'search',
+							input: {},
+							state: 'resolved',
+							output: guarded.historyOutput,
+						},
+					],
+				},
+			]);
+			expect(JSON.stringify(list.forLlm('base'))).toContain(path);
+
+			await orchestrator.maybeObserveMidRun(list, runOptions());
+
+			expect(observe).toHaveBeenCalledTimes(1);
+			expect(await store.getCursor(THREAD_ID)).toMatchObject({
+				lastObservedMessageId: 'search-result',
+			});
+			expect(list.observationLogMemory).toContain('Search completed.');
+			const persisted = await store.getMessagesForObservationScope(THREAD_ID);
+			expect(JSON.stringify(persisted)).not.toContain(path);
+			expect(persisted.at(-1)).toMatchObject({
+				content: [
+					{
+						type: 'tool-call',
+						output: untrusted
+							? {
+									type: 'content',
+									value: [{ type: 'text', text: expect.stringContaining('"runScoped":true') }],
+								}
+							: { _offloaded: true, runScoped: true },
+					},
+				],
+			});
+			await expect(filesystem.readFile(path, { encoding: 'utf8' })).resolves.toBe(
+				JSON.stringify(isContentToolResultOutput(modelOutput) ? modelOutput.value : output),
+			);
+			expect(JSON.stringify(list.messages())).toContain(path);
+			const context = JSON.stringify(list.forLlm('base'));
+			expect(context).not.toContain('I will compare the search results next.');
+			// AGENT-1536: The model still needs the path while the run can read the file.
+			expect(context).toContain(path);
+
+			list.addResponse([assistantMsg('Compare the remaining search results.')]);
+			await orchestrator.maybeObserveMidRun(list, runOptions());
+			expect(observe).toHaveBeenCalledTimes(2);
+			const nextContext = JSON.stringify(list.forLlm('base'));
+			expect(nextContext).toContain(path);
+			expect(nextContext).not.toContain('Compare the remaining search results.');
+
+			await orchestrator.saveToMemory(list, runOptions());
+			await tracker.flush();
+			const nextRun = new AgentMessageList();
+			await orchestrator.loadInto(nextRun, runOptions());
+			expect(JSON.stringify(nextRun.messages())).not.toContain(path);
+			expect(JSON.stringify(nextRun.forLlm('base'))).not.toContain(path);
+		},
+	);
+
+	it('masks sibling non-offloaded tool results from the same step while surfacing the offloaded path', async () => {
+		const filesystem = new InMemoryFilesystem();
+		const output = { content: 'Search result text. '.repeat(15_000) };
+		const guarded = await guardToolResultForModel(output, (text) => Math.ceil(text.length / 4), {
+			filesystem,
+			runId: 'run-1',
+			toolCallId: 'search-call',
+		});
+		expect(guarded).toMatchObject({ offloaded: true, truncated: false });
+		const { path } = guarded.historyOutput as { path: string };
+
+		const store = new InMemoryMemory();
+		const observe = vi.fn(async () => await Promise.resolve('* IMPORTANT Search and notes done.'));
+		const { orchestrator } = buildOrchestrator(store, {
+			observerThresholdTokens: 10,
+			observe,
+		});
+		const list = new AgentMessageList();
+		await orchestrator.loadInto(list, runOptions());
+		list.addInput([userMsg('Audit the inventory and notes.')]);
+		list.addResponse([
+			{
+				id: 'parallel-step',
+				role: 'assistant',
+				content: [
+					{ type: 'text', text: 'SIBLING_STEP_PROSE' },
+					{
+						type: 'tool-call',
+						toolCallId: 'search-call',
+						toolName: 'search',
+						input: {},
+						state: 'resolved',
+						output: guarded.historyOutput,
+					},
+					{
+						type: 'tool-call',
+						toolCallId: 'notes-call',
+						toolName: 'read_notes',
+						input: { file: 'notes.txt' },
+						state: 'resolved',
+						output: { content: 'SIBLING_NOTES_PAYLOAD' },
+					},
+				],
+			},
+		]);
+
+		await orchestrator.maybeObserveMidRun(list, runOptions());
+
+		expect(observe).toHaveBeenCalledTimes(1);
+		expect(list.llmVisibleMessages().map((m) => m.id)).not.toContain('parallel-step');
+		const context = JSON.stringify(list.forLlm('base'));
+		expect(context).toContain(path);
+		expect(context).not.toContain('SIBLING_STEP_PROSE');
+		expect(context).not.toContain('SIBLING_NOTES_PAYLOAD');
 	});
 });
 
