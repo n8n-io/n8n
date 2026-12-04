@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
-import { N8nButton, N8nCheckbox, N8nOption, N8nSelect, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCheckbox,
+	N8nCombobox2,
+	N8nSelect2,
+	N8nText,
+	type ComboboxItem,
+	type SelectItem,
+} from '@n8n/design-system';
 import {
 	N8N_ROUTER_TARGET_PROVIDERS,
 	N8N_ROUTER_TIERS,
@@ -68,6 +76,21 @@ watch(
 
 function modelsFor(provider: TargetProvider) {
 	return props.modelsByProvider[provider]?.models ?? [];
+}
+
+const providerItems = computed<SelectItem[]>(() =>
+	providers.value.map((provider) => ({
+		value: provider,
+		label: AGENT_MODEL_PROVIDER_DEFINITIONS[provider].displayName,
+	})),
+);
+
+function modelItems(provider: TargetProvider): ComboboxItem[] {
+	return modelsFor(provider).map((option) => ({ value: option.model, label: option.name }));
+}
+
+function onModelChange(tier: N8nRouterTier, model: unknown) {
+	tiers[tier].model = typeof model === 'string' ? model : '';
 }
 
 function isTargetProvider(value: unknown): value is TargetProvider {
@@ -152,43 +175,35 @@ function onSave() {
 						<N8nText step="xs" bold>
 							{{ i18n.baseText('agents.n8nRouterPreset.provider') }}
 						</N8nText>
-						<N8nSelect
+						<N8nSelect2
 							:model-value="tiers[tier].provider"
+							:items="providerItems"
 							size="small"
+							:teleported="false"
 							:disabled="disabled"
+							:aria-label="i18n.baseText('agents.n8nRouterPreset.provider')"
 							:data-testid="`agent-n8n-router-provider-${tier}`"
 							@update:model-value="onProviderChange(tier, $event)"
-						>
-							<N8nOption
-								v-for="provider in providers"
-								:key="provider"
-								:value="provider"
-								:label="AGENT_MODEL_PROVIDER_DEFINITIONS[provider].displayName"
-							/>
-						</N8nSelect>
+						/>
 					</div>
 
 					<div :class="$style.field">
 						<N8nText step="xs" bold>
 							{{ i18n.baseText('agents.n8nRouterPreset.model') }}
 						</N8nText>
-						<N8nSelect
-							v-model="tiers[tier].model"
+						<N8nCombobox2
+							:model-value="tiers[tier].model || undefined"
+							:items="modelItems(tiers[tier].provider)"
 							size="small"
-							filterable
+							:teleported="false"
 							:placeholder="i18n.baseText('agents.modelSelector.defaultLabel')"
 							:disabled="disabled"
+							:aria-label="i18n.baseText('agents.n8nRouterPreset.model')"
 							:aria-invalid="tierError(tier)"
 							:aria-describedby="tierError(tier) ? errorId(tier) : undefined"
 							:data-testid="`agent-n8n-router-model-${tier}`"
-						>
-							<N8nOption
-								v-for="option in modelsFor(tiers[tier].provider)"
-								:key="option.model"
-								:value="option.model"
-								:label="option.name"
-							/>
-						</N8nSelect>
+							@update:model-value="onModelChange(tier, $event)"
+						/>
 						<N8nText
 							v-if="tierError(tier)"
 							:id="errorId(tier)"

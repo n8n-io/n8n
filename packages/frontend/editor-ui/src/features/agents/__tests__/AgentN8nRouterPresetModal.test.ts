@@ -25,19 +25,22 @@ vi.mock('../components/modals/AgentModal.vue', () => ({
 	},
 }));
 
-// Native selects instead of the Element Plus ones, so a test can pick an option.
-vi.mock('@n8n/design-system', async (importOriginal) => ({
-	...(await importOriginal<object>()),
-	N8nSelect: {
-		props: { modelValue: { type: String, default: '' } },
+// Native selects instead of the Reka UI ones, so a test can pick an option.
+const { nativeSelect } = vi.hoisted(() => ({
+	nativeSelect: {
+		props: {
+			modelValue: { type: String, default: '' },
+			items: { type: Array, default: () => [] },
+		},
 		emits: ['update:modelValue'],
 		template:
-			'<select v-bind="$attrs" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option value=""></option><slot /></select>',
+			'<select v-bind="$attrs" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option value=""></option><option v-for="item in items" :key="item.value" :value="item.value">{{ item.label }}</option></select>',
 	},
-	N8nOption: {
-		props: { value: String, label: String },
-		template: '<option :value="value">{{ label }}</option>',
-	},
+}));
+vi.mock('@n8n/design-system', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	N8nSelect2: nativeSelect,
+	N8nCombobox2: nativeSelect,
 }));
 
 const model = (provider: string, id: string) => ({
