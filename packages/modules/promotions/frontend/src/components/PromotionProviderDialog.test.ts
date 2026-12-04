@@ -62,10 +62,9 @@ const renderEditDialog = async (provider: PromotionProvider, environmentId?: str
 	return rendered;
 };
 
-// Select options stay inside the dialog.
 const selectInDialog = async (select: HTMLElement, label: string) => {
-	await userEvent.click(within(select).getByRole('combobox'));
-	await userEvent.click(await within(select).findByText(label));
+	await userEvent.click(select);
+	await userEvent.click(await screen.findByRole('option', { name: label }));
 };
 
 const fill = async (fields: Record<string, string | undefined>) => {
