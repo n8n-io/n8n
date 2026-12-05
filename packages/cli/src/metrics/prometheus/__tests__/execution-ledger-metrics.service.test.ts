@@ -1,3 +1,4 @@
+import { ExecutionLedgerParkedStatsService } from '@n8n/backend-module-execution-ledger';
 import type { CacheService, EventService, ExecutionLedger } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { PrometheusMetricsConfig } from '@n8n/config';
@@ -26,6 +27,7 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 		connectionState: { connected: true, migrated: true },
 	});
 	const ledger = mock<ExecutionLedger>();
+	const parkedStats = mockInstance(ExecutionLedgerParkedStatsService);
 
 	let service: PrometheusExecutionLedgerMetricsService;
 	const instancesByName = new Map<string, FakeMetric>();
@@ -41,7 +43,16 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 					: [JSON.stringify(labelsOrValue), 1];
 			this.values.set(key, (this.values.get(key) ?? 0) + delta);
 		});
-		set = vi.fn((value: number) => this.values.set('', value));
+		set = vi.fn((labelsOrValue: object | number, maybeValue?: number) => {
+			const [key, value] =
+				typeof labelsOrValue === 'number'
+					? ['', labelsOrValue]
+					: [JSON.stringify(labelsOrValue), maybeValue!];
+			this.values.set(key, value);
+		});
+		reset = vi.fn(() => {
+			this.values.clear();
+		});
 
 		collect?: () => Promise<void>;
 
@@ -80,6 +91,7 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 		cacheService.get.mockResolvedValue(undefined);
 		dbConnection.connectionState.connected = true;
 		ledger.getBacklogStats.mockResolvedValue({ rows: 0, oldestOccurredAt: null });
+		parkedStats.getParkedRowCounts.mockResolvedValue({ _unreadable: 0 });
 		Object.assign(ledger, { isEnabled: true });
 
 		service = new PrometheusExecutionLedgerMetricsService(
@@ -209,6 +221,61 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 			expect(await collectRows()).toBeNaN();
 			expect(await collectAge()).toBeNaN();
 			expect(ledger.getBacklogStats).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('parked rows gauge', () => {
+		const collectParked = async () => {
+			const gauge = metric('execution_ledger_parked_rows');
+			await gauge.collect!();
+			return gauge;
+		};
+
+		beforeEach(() => {
+			service.init();
+		});
+
+		it('reports parked row counts per step including _unreadable and unregistered steps', async () => {
+			parkedStats.getParkedRowCounts.mockResolvedValue({
+				_unreadable: 2,
+				workflow_statistics: 5,
+				execution_limit_usage: 0,
+				removed_step: 3,
+			});
+
+			const gauge = await collectParked();
+
+			expect(gauge.value({ step: '_unreadable' })).toBe(2);
+			expect(gauge.value({ step: 'workflow_statistics' })).toBe(5);
+			expect(gauge.value({ step: 'execution_limit_usage' })).toBe(0);
+			expect(gauge.value({ step: 'removed_step' })).toBe(3);
+		});
+
+		it('clears stale unregistered step labels after replay or pruning', async () => {
+			parkedStats.getParkedRowCounts
+				.mockResolvedValueOnce({ _unreadable: 0, removed_step: 4 })
+				.mockResolvedValueOnce({ _unreadable: 0 });
+
+			let gauge = await collectParked();
+			expect(gauge.value({ step: 'removed_step' })).toBe(4);
+
+			gauge = await collectParked();
+			expect(gauge.value({ step: 'removed_step' })).toBeUndefined();
+			expect(gauge.value({ step: '_unreadable' })).toBe(0);
+		});
+
+		it('reports NaN for known steps when the database is unavailable', async () => {
+			parkedStats.getParkedRowCounts.mockResolvedValueOnce({
+				_unreadable: 0,
+				workflow_statistics: 3,
+			});
+
+			await collectParked();
+			dbConnection.connectionState.connected = false;
+
+			const gauge = await collectParked();
+			expect(gauge.value({ step: '_unreadable' })).toBeNaN();
+			expect(gauge.value({ step: 'workflow_statistics' })).toBeNaN();
 		});
 	});
 });
