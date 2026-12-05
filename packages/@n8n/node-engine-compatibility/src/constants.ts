@@ -10,3 +10,7 @@ export const SPLIT_IN_BATCHES_TYPE_VERSION = 3;
 /** SplitInBatchesV3's own default, for a workflow that never set the parameter. */
 export const DEFAULT_BATCH_SIZE = 1;
 export const MAIN_CONNECTION_TYPE = 'main';
+export const AI_TOOL_CONNECTION_TYPE = 'ai_tool';
+
+/** The "Call n8n Workflow" tool. Engine v2 cannot run it yet. */
+export const TOOL_WORKFLOW_TYPE = '@n8n/n8n-nodes-langchain.toolWorkflow';

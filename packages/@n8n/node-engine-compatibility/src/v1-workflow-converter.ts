@@ -1,14 +1,22 @@
 import { isBatchStepConfig } from '@n8n/engine';
-import type { BatchStepConfig, GraphEdge, GraphNode, WorkflowGraph } from '@n8n/engine';
+import type {
+	BatchStepConfig,
+	GraphAttachment,
+	GraphEdge,
+	GraphNode,
+	WorkflowGraph,
+} from '@n8n/engine';
 import type { INode, INodeConnections, IWorkflowBase } from 'n8n-workflow';
 import { getChildNodes, isTriggerNodeType } from 'n8n-workflow';
 
 import {
+	AI_TOOL_CONNECTION_TYPE,
 	DEFAULT_BATCH_SIZE,
 	MAIN_CONNECTION_TYPE,
 	MERGE_TYPE,
 	SPLIT_IN_BATCHES_TYPE,
 	SPLIT_IN_BATCHES_TYPE_VERSION,
+	TOOL_WORKFLOW_TYPE,
 } from './constants';
 import {
 	AmbiguousTriggerError,
@@ -64,6 +72,18 @@ const UNSUPPORTED_EXECUTION_SETTINGS: Array<
  * nesting level, is through its batch node. Hence cycles with no batch node,
  * loops entered mid-body, and loops with more than one candidate entry are
  * all rejected.
+ *
+ * Sub-nodes (a chat model, a memory, a tool) connect to the node that uses
+ * them through a connection other than `main`. The trigger does not reach them
+ * over `main`, so we collect them, recursively, from the nodes that the trigger
+ * reaches over the edges after the splice, and add them as `attached` nodes.
+ * Each of their connections becomes an attachment of the same kind and input
+ * index. A disabled sub-node is dropped and cuts the chain: its own sub-nodes
+ * are kept only if a kept node uses them. A node in the main flow cannot also
+ * be a sub-node, so a connection other than `main` out of such a node is
+ * rejected. A connection into a kept node whose key and type disagree, where
+ * one of them is `main`, is rejected too. Without a trigger, every node counts
+ * as in the main flow.
  */
 export interface ConvertOptions {
 	/**
@@ -89,26 +109,44 @@ export class V1WorkflowConverter {
 		const trigger = this.resolveFiredTrigger(workflow, firedTriggerName, options);
 		// Rooted first: a disabled node must not cut the reachable set short.
 		const rooted = trigger === undefined ? workflow : rootAt(workflow, trigger);
-
-		// In canvas order, top to bottom and then left to right, as v1 orders the
-		// branches it runs. Anything that reads the graph in node order sees the same order.
-		const liveNodes = rooted.nodes
-			.filter((node) => node.disabled !== true)
-			.sort((a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0]);
+		const mainNodes = rooted.nodes.filter((node) => node.disabled !== true);
 		const disabledNodeIds = rooted.nodes
 			.filter((node) => node.disabled === true)
 			.map((node) => node.id);
 
-		const nodes = liveNodes.map((node) =>
-			this.toGraphNode(node, trigger?.id, options.isIdempotent),
+		// Before the edges, so a node setting is reported before a connection type.
+		const mainGraphNodes = new Map(
+			mainNodes.map((node) => [node.id, this.toGraphNode(node, trigger?.id, options.isIdempotent)]),
 		);
 
 		let edges = this.toEdges(rooted);
 		edges = this.spliceOutDisabledNodes(edges, disabledNodeIds);
 		edges = this.dedupeEdges(edges);
+
+		// Only a node that the trigger still reaches after the splice can run, so
+		// only its sub-nodes are kept. A node behind input 1 or higher of a
+		// disabled node stays idle, as in v1.
+		const subNodes =
+			trigger === undefined
+				? []
+				: collectSubNodes(workflow, reachedFrom(trigger.id, edges), rooted.nodes);
+
+		// In canvas order, top to bottom and then left to right, as v1 orders the
+		// branches it runs. Anything that reads the graph in node order sees the same order.
+		const nodes = mainNodes
+			.concat(subNodes)
+			.sort((a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0])
+			.map(
+				(node) => mainGraphNodes.get(node.id) ?? this.toAttachedNode(node, options.isIdempotent),
+			);
+
 		this.markBackEdges(nodes, edges);
 
-		return { nodes, edges };
+		const attachments = this.toAttachments(workflow, subNodes, nodes);
+		if (attachments.length === 0) return { nodes, edges };
+
+		this.setActionTargetKinds(nodes, attachments);
+		return { nodes, edges, attachments };
 	}
 
 	/** What counts as a trigger is a type heuristic: there is no `INodeTypes` here. */
@@ -161,6 +199,7 @@ export class V1WorkflowConverter {
 			);
 		}
 
+		this.assertSupportedNodeType(node);
 		this.assertSupportedExecutionSettings(node);
 
 		if (node.type === MERGE_TYPE) this.assertSupportedMergeMode(node);
@@ -175,6 +214,26 @@ export class V1WorkflowConverter {
 			return { id: node.id, name: node.name, type: 'batch', config: toBatchConfig(node) };
 		}
 
+		return this.toV1NodeStep(node, 'v1-node', isIdempotent);
+	}
+
+	/**
+	 * A sub-node has no `main` output and so no error output to route to.
+	 * `onError=continueErrorOutput` is not refused here, and it does not set
+	 * `continueOnFail`.
+	 */
+	private toAttachedNode(node: INode, isIdempotent?: (node: INode) => boolean): GraphNode {
+		this.assertSupportedNodeType(node);
+		this.assertSupportedExecutionSettings(node);
+
+		return this.toV1NodeStep(node, 'attached', isIdempotent);
+	}
+
+	private toV1NodeStep(
+		node: INode,
+		type: 'v1-node' | 'attached',
+		isIdempotent?: (node: INode) => boolean,
+	): GraphNode {
 		const config: V1NodeStepConfig = {
 			nodeType: node.type,
 			typeVersion: node.typeVersion,
@@ -185,10 +244,18 @@ export class V1WorkflowConverter {
 		if (node.alwaysOutputData === true) config.alwaysOutputData = true;
 		if (node.credentials !== undefined) config.credentials = node.credentials;
 
-		const graphNode: GraphNode = { id: node.id, name: node.name, type: 'v1-node', config };
+		const graphNode: GraphNode = { id: node.id, name: node.name, type, config };
 		// Set only when true, so every other node serializes without the key.
 		if (isIdempotent?.(node) === true) graphNode.idempotent = true;
 		return graphNode;
+	}
+
+	private assertSupportedNodeType(node: INode): void {
+		if (node.type === TOOL_WORKFLOW_TYPE) {
+			throw new UnsupportedWorkflowError(
+				`Node "${node.name}" is a "Call n8n Workflow" tool, which engine v2 does not support yet.`,
+			);
+		}
 	}
 
 	/**
@@ -307,6 +374,72 @@ export class V1WorkflowConverter {
 			byKey.set(`${edge.from}|${edge.to}|${edge.outputIndex}|${edge.inputIndex}`, edge);
 		}
 		return [...byKey.values()];
+	}
+
+	/**
+	 * Turns the connections out of each sub-node into attachments. An
+	 * attachment into a node that is not in the graph is dropped. The order is
+	 * the v1 order: source node, then output slot, then connection.
+	 */
+	private toAttachments(
+		workflow: IWorkflowBase,
+		subNodes: INode[],
+		graphNodes: GraphNode[],
+	): GraphAttachment[] {
+		const idsByName = new Map(workflow.nodes.map((node) => [node.name, node.id]));
+		const subNodeIdsByName = new Map(subNodes.map((node) => [node.name, node.id]));
+		const graphNodeIds = new Set(graphNodes.map((node) => node.id));
+		const byKey = new Map<string, GraphAttachment>();
+		const toolPairs = new Set<string>();
+
+		for (const [sourceName, connectionsByType] of Object.entries(workflow.connections)) {
+			const from = subNodeIdsByName.get(sourceName);
+			if (from === undefined) continue;
+
+			for (const [connectionType, outputSlots] of Object.entries(connectionsByType)) {
+				if (connectionType === MAIN_CONNECTION_TYPE) continue;
+
+				for (const outputSlot of outputSlots) {
+					for (const connection of outputSlot ?? []) {
+						if (connection.type === MAIN_CONNECTION_TYPE) continue;
+
+						const to = idsByName.get(connection.node);
+						if (to === undefined || !graphNodeIds.has(to)) continue;
+
+						const attachment = { from, to, kind: connection.type, inputIndex: connection.index };
+						const key = JSON.stringify([from, to, attachment.kind, attachment.inputIndex]);
+						if (byKey.has(key)) continue;
+
+						// The engine allows one action-target attachment between two nodes.
+						if (attachment.kind === AI_TOOL_CONNECTION_TYPE) {
+							const pair = JSON.stringify([from, to]);
+							if (toolPairs.has(pair)) {
+								throw new UnsupportedWorkflowError(
+									`Node "${sourceName}" attaches to "${connection.node}" as a tool more than once. A tool can attach to a node only once.`,
+								);
+							}
+							toolPairs.add(pair);
+						}
+
+						byKey.set(key, attachment);
+					}
+				}
+			}
+		}
+
+		return [...byKey.values()];
+	}
+
+	/** A node that a tool attaches to accepts tools as action targets, and can declare actions. */
+	private setActionTargetKinds(nodes: GraphNode[], attachments: GraphAttachment[]): void {
+		const toolUserIds = new Set(
+			attachments
+				.filter((attachment) => attachment.kind === AI_TOOL_CONNECTION_TYPE)
+				.map((attachment) => attachment.to),
+		);
+		for (const node of nodes) {
+			if (toolUserIds.has(node.id)) node.actionTargetKinds = [AI_TOOL_CONNECTION_TYPE];
+		}
 	}
 
 	/**
@@ -476,6 +609,94 @@ function rootAt(workflow: IWorkflowBase, trigger: INode): IWorkflowBase {
 			Object.entries(workflow.connections).filter(([sourceName]) => reachable.has(sourceName)),
 		),
 	};
+}
+
+/** The ids of the nodes that the edges reach from `rootId`, including `rootId`. */
+function reachedFrom(rootId: string, edges: GraphEdge[]): Set<string> {
+	const reached = new Set([rootId]);
+	const queue = [rootId];
+	for (let i = 0; i < queue.length; i++) {
+		for (const edge of edges) {
+			if (edge.from !== queue[i] || reached.has(edge.to)) continue;
+			reached.add(edge.to);
+			queue.push(edge.to);
+		}
+	}
+	return reached;
+}
+
+/**
+ * The enabled sub-nodes of the nodes in `reachedIds`, recursively, in workflow
+ * order. A sub-node connects to the node that uses it through a connection
+ * that is not `main` by its key nor by its type. Only these connections
+ * become attachments, so each sub-node has at least one attachment. A
+ * disabled node does not pass the search on. A node in `mainNodes` is never a
+ * sub-node: its connection other than `main` is rejected with the edges.
+ *
+ * v1 reads a sub-node connection by its type, but runs a `main` connection by
+ * its key. So a connection into a kept node whose key and type disagree, and
+ * one of them is `main`, has no faithful translation and is rejected.
+ */
+function collectSubNodes(
+	workflow: IWorkflowBase,
+	reachedIds: Set<string>,
+	mainNodes: INode[],
+): INode[] {
+	const nodesByName = new Map(workflow.nodes.map((node) => [node.name, node]));
+	const mainNodeNames = new Set(mainNodes.map((node) => node.name));
+
+	const subNodeSourcesByTarget = new Map<string, string[]>();
+	const mismatchesByTarget = new Map<
+		string,
+		Array<{ source: string; key: string; type: string }>
+	>();
+	for (const [sourceName, connectionsByType] of Object.entries(workflow.connections)) {
+		for (const [connectionType, outputSlots] of Object.entries(connectionsByType)) {
+			for (const outputSlot of outputSlots) {
+				for (const connection of outputSlot ?? []) {
+					const isMainByKey = connectionType === MAIN_CONNECTION_TYPE;
+					const isMainByType = connection.type === MAIN_CONNECTION_TYPE;
+					if (isMainByKey && isMainByType) continue;
+
+					if (isMainByKey || isMainByType) {
+						const mismatch = { source: sourceName, key: connectionType, type: connection.type };
+						const mismatches = mismatchesByTarget.get(connection.node);
+						if (mismatches) mismatches.push(mismatch);
+						else mismatchesByTarget.set(connection.node, [mismatch]);
+						continue;
+					}
+
+					const sources = subNodeSourcesByTarget.get(connection.node);
+					if (sources) sources.push(sourceName);
+					else subNodeSourcesByTarget.set(connection.node, [sourceName]);
+				}
+			}
+		}
+	}
+
+	const subNodeNames = new Set<string>();
+	const queue = mainNodes.filter((node) => reachedIds.has(node.id)).map((node) => node.name);
+	for (let i = 0; i < queue.length; i++) {
+		for (const { source, key, type } of mismatchesByTarget.get(queue[i]) ?? []) {
+			// A main-flow source is checked with the edges.
+			if (mainNodeNames.has(source)) continue;
+			const node = nodesByName.get(source);
+			if (node === undefined || node.disabled === true) continue;
+			throw new UnsupportedWorkflowError(
+				`Node "${source}" has a connection of type "${type}" stored under "${key}". A connection whose type differs from the key it is stored under is not supported.`,
+			);
+		}
+
+		for (const name of subNodeSourcesByTarget.get(queue[i]) ?? []) {
+			if (mainNodeNames.has(name) || subNodeNames.has(name)) continue;
+			const node = nodesByName.get(name);
+			if (node === undefined || node.disabled === true) continue;
+			subNodeNames.add(name);
+			queue.push(name);
+		}
+	}
+
+	return workflow.nodes.filter((node) => subNodeNames.has(node.name));
 }
 
 function toBatchConfig(node: INode): BatchStepConfig {

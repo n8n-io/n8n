@@ -1,4 +1,11 @@
-import type { IConnection, INode, IWorkflowBase } from 'n8n-workflow';
+import { validateExecutableGraph } from '@n8n/engine';
+import type {
+	IConnection,
+	IConnections,
+	INode,
+	IWorkflowBase,
+	NodeConnectionType,
+} from 'n8n-workflow';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -1130,6 +1137,918 @@ describe('V1WorkflowConverter', () => {
 					}),
 				),
 			).toThrow(UnsupportedCycleError);
+		});
+	});
+
+	// Dashed arrows are attachments, labelled with their kind.
+	describe('AI sub-nodes', () => {
+		const at = (x: number, y: number): Pick<INode, 'position'> => ({ position: [x, y] });
+		const agent = (id: string, name: string, x: number, y: number) =>
+			node(id, name, { type: '@n8n/n8n-nodes-langchain.agent', typeVersion: 2, ...at(x, y) });
+		const subNode = (id: string, name: string, type: string, x: number, y: number) =>
+			node(id, name, { type, ...at(x, y) });
+		const sub = (target: string, type: string, index = 0): IConnection => ({
+			node: target,
+			type: type as NodeConnectionType,
+			index,
+		});
+		const attachedTo = (type: string, ...targets: string[]) => ({
+			[type]: [targets.map((target) => sub(target, type))],
+		});
+		const attached = (id: string, name: string, type: string) => ({
+			id,
+			name,
+			type: 'attached',
+			config: { nodeType: type, typeVersion: 1, parameters: {}, continueOnFail: false },
+		});
+
+		const trigger = { ...manualTrigger, ...at(0, 0) };
+		const MODEL = '@n8n/n8n-nodes-langchain.lmChatOpenAi';
+		const MEMORY = '@n8n/n8n-nodes-langchain.memoryBufferWindow';
+		const PARSER = '@n8n/n8n-nodes-langchain.outputParserStructured';
+		const CALCULATOR = '@n8n/n8n-nodes-langchain.toolCalculator';
+		const SEARCH = '@n8n/n8n-nodes-langchain.toolSerpApi';
+		const AGENT_TOOL = '@n8n/n8n-nodes-langchain.agentTool';
+		const APPROVAL = 'n8n-nodes-base.slackHitlTool';
+
+		const agentNode = {
+			id: 'agent-uuid',
+			name: 'AI Agent',
+			type: 'v1-node',
+			config: {
+				nodeType: '@n8n/n8n-nodes-langchain.agent',
+				typeVersion: 2,
+				parameters: {},
+				continueOnFail: false,
+			},
+		};
+
+		//                     ┌────────┐    ┌───────┐
+		// trigger ───────────►│AI Agent├───►│Respond│
+		//                     └▲─▲─▲─▲─┘    └───────┘
+		//  Chat Model ┄┄┄┄┄┄┄┄┄┘ ┆ ┆ ┆ ai_languageModel
+		//  Memory ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘ ┆ ┆ ai_memory
+		//  Calculator ┄┄┄┄┄┄┄┄┄┄┄┄┄┘ ┆ ai_tool
+		//  Parser ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘ ai_outputParser
+		const agentWorkflow = workflow({
+			nodes: [
+				trigger,
+				agent('agent-uuid', 'AI Agent', 200, 0),
+				node('respond-uuid', 'Respond', at(400, 0)),
+				subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+				subNode('memory-uuid', 'Memory', MEMORY, 200, 200),
+				subNode('calculator-uuid', 'Calculator', CALCULATOR, 300, 200),
+				subNode('parser-uuid', 'Parser', PARSER, 400, 200),
+			],
+			connections: {
+				[trigger.name]: { main: [[main('AI Agent')]] },
+				'AI Agent': { main: [[main('Respond')]] },
+				'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
+				Memory: attachedTo('ai_memory', 'AI Agent'),
+				Calculator: attachedTo('ai_tool', 'AI Agent'),
+				Parser: attachedTo('ai_outputParser', 'AI Agent'),
+			},
+		});
+
+		//                     ┌────────┐
+		// trigger ───────────►│AI Agent│
+		//                     └▲─▲─────┘
+		//  Chat Model ┄┄┄┄┄┄┄┄┄┘ ┆ ai_languageModel
+		//  Researcher ┄┄┄┄┄┄┄┄┄┄┄┘ ai_tool (a nested agent)
+		//    ▲ ▲
+		//    ┆ └┄┄ Chat Model    ai_languageModel (the same model)
+		//    └┄┄┄┄ Search        ai_tool
+		const nestedAgentWorkflow = workflow({
+			nodes: [
+				trigger,
+				agent('agent-uuid', 'AI Agent', 200, 0),
+				subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+				subNode('researcher-uuid', 'Researcher', AGENT_TOOL, 300, 200),
+				subNode('search-uuid', 'Search', SEARCH, 300, 400),
+			],
+			connections: {
+				[trigger.name]: { main: [[main('AI Agent')]] },
+				'Chat Model': attachedTo('ai_languageModel', 'AI Agent', 'Researcher'),
+				Researcher: attachedTo('ai_tool', 'AI Agent'),
+				Search: attachedTo('ai_tool', 'Researcher'),
+			},
+		});
+
+		//                     ┌────────┐    ┌───────┐
+		// trigger ───────────►│AI Agent├───►│Respond│
+		//                     └▲─▲─▲───┘    └───────┘
+		//  Chat Model ┄┄┄┄┄┄┄┄┄┘ ┆ ┆ ai_languageModel
+		//  Approval ┄┄┄┄┄┄┄┄┄┄┄┄┄┘ ┆ ai_tool
+		//    ▲ ai_tool             ┆
+		//  Search                  ┆
+		//  Calculator ┄┄┄┄┄┄┄┄┄┄┄┄┄┘ ai_tool
+		const approvalWorkflow = workflow({
+			nodes: [
+				trigger,
+				agent('agent-uuid', 'AI Agent', 200, 0),
+				node('respond-uuid', 'Respond', at(400, 0)),
+				subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+				subNode('approval-uuid', 'Approval', APPROVAL, 200, 200),
+				subNode('calculator-uuid', 'Calculator', CALCULATOR, 300, 200),
+				subNode('search-uuid', 'Search', SEARCH, 200, 400),
+			],
+			connections: {
+				[trigger.name]: { main: [[main('AI Agent')]] },
+				'AI Agent': { main: [[main('Respond')]] },
+				'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
+				Search: attachedTo('ai_tool', 'Approval'),
+				Approval: attachedTo('ai_tool', 'AI Agent'),
+				Calculator: attachedTo('ai_tool', 'AI Agent'),
+			},
+		});
+
+		//                     ┌────────┐
+		// trigger ───────────►│AI Agent│
+		//                     └▲─▲─▲───┘
+		//  Chat Model ┄┄┄┄┄┄┄┄┄┘ ┆ ┆ ai_languageModel
+		//  Calculator XX ┄┄┄┄┄┄┄┄┘ ┆ ai_tool
+		//  Approval XX ┄┄┄┄┄┄┄┄┄┄┄┄┘ ai_tool
+		//    ▲ ai_tool
+		//  Search
+		const disabledToolWorkflow = workflow({
+			nodes: [
+				trigger,
+				agent('agent-uuid', 'AI Agent', 200, 0),
+				subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+				{ ...subNode('calculator-uuid', 'Calculator', CALCULATOR, 200, 200), disabled: true },
+				{ ...subNode('approval-uuid', 'Approval', APPROVAL, 300, 200), disabled: true },
+				subNode('search-uuid', 'Search', SEARCH, 300, 400),
+			],
+			connections: {
+				[trigger.name]: { main: [[main('AI Agent')]] },
+				'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
+				Calculator: attachedTo('ai_tool', 'AI Agent'),
+				Approval: attachedTo('ai_tool', 'AI Agent'),
+				Search: attachedTo('ai_tool', 'Approval'),
+			},
+		});
+
+		it('attaches the model, memory, tool and output parser of an agent', () => {
+			const graph = converter.convert(agentWorkflow);
+
+			expect(graph.nodes).toEqual([
+				expect.objectContaining({ id: 'trigger-uuid', type: 'trigger' }),
+				{ ...agentNode, actionTargetKinds: ['ai_tool'] },
+				expect.objectContaining({ id: 'respond-uuid', type: 'v1-node' }),
+				attached('model-uuid', 'Chat Model', MODEL),
+				attached('memory-uuid', 'Memory', MEMORY),
+				attached('calculator-uuid', 'Calculator', CALCULATOR),
+				attached('parser-uuid', 'Parser', PARSER),
+			]);
+			expect(graph.edges).toEqual([
+				{ from: 'trigger-uuid', to: 'agent-uuid', outputIndex: 0, inputIndex: 0 },
+				{ from: 'agent-uuid', to: 'respond-uuid', outputIndex: 0, inputIndex: 0 },
+			]);
+			expect(graph.attachments).toEqual([
+				{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+				{ from: 'memory-uuid', to: 'agent-uuid', kind: 'ai_memory', inputIndex: 0 },
+				{ from: 'calculator-uuid', to: 'agent-uuid', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'parser-uuid', to: 'agent-uuid', kind: 'ai_outputParser', inputIndex: 0 },
+			]);
+		});
+
+		it('attaches the sub-nodes of a nested agent to it, and a shared model to both agents', () => {
+			const graph = converter.convert(nestedAgentWorkflow);
+
+			expect(graph.nodes).toEqual([
+				expect.objectContaining({ id: 'trigger-uuid', type: 'trigger' }),
+				{ ...agentNode, actionTargetKinds: ['ai_tool'] },
+				attached('model-uuid', 'Chat Model', MODEL),
+				{
+					...attached('researcher-uuid', 'Researcher', AGENT_TOOL),
+					actionTargetKinds: ['ai_tool'],
+				},
+				attached('search-uuid', 'Search', SEARCH),
+			]);
+			expect(graph.attachments).toEqual([
+				{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+				{ from: 'model-uuid', to: 'researcher-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+				{ from: 'researcher-uuid', to: 'agent-uuid', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'search-uuid', to: 'researcher-uuid', kind: 'ai_tool', inputIndex: 0 },
+			]);
+		});
+
+		it('attaches a tool to the approval node in front of it, in v1 connection order', () => {
+			const graph = converter.convert(approvalWorkflow);
+
+			expect(graph.nodes).toEqual([
+				expect.objectContaining({ id: 'trigger-uuid', type: 'trigger' }),
+				{ ...agentNode, actionTargetKinds: ['ai_tool'] },
+				expect.objectContaining({ id: 'respond-uuid', type: 'v1-node' }),
+				attached('model-uuid', 'Chat Model', MODEL),
+				{ ...attached('approval-uuid', 'Approval', APPROVAL), actionTargetKinds: ['ai_tool'] },
+				attached('calculator-uuid', 'Calculator', CALCULATOR),
+				attached('search-uuid', 'Search', SEARCH),
+			]);
+			expect(graph.attachments).toEqual([
+				{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+				{ from: 'search-uuid', to: 'approval-uuid', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'approval-uuid', to: 'agent-uuid', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'calculator-uuid', to: 'agent-uuid', kind: 'ai_tool', inputIndex: 0 },
+			]);
+		});
+
+		it('drops a disabled tool, and the tools behind a disabled approval node', () => {
+			const graph = converter.convert(disabledToolWorkflow);
+
+			expect(graph.nodes).toEqual([
+				expect.objectContaining({ id: 'trigger-uuid', type: 'trigger' }),
+				agentNode,
+				attached('model-uuid', 'Chat Model', MODEL),
+			]);
+			expect(graph.attachments).toEqual([
+				{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+			]);
+		});
+
+		it('keeps the v1 connection index as the input index', () => {
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+						subNode('fallback-uuid', 'Fallback Model', MODEL, 200, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
+						'Fallback Model': {
+							ai_languageModel: [[sub('AI Agent', 'ai_languageModel', 1)]],
+						},
+					},
+				}),
+			);
+
+			expect(graph.attachments).toEqual([
+				{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+				{ from: 'fallback-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 1 },
+			]);
+			expect(graph.nodes.find(({ id }) => id === 'agent-uuid')).not.toHaveProperty(
+				'actionTargetKinds',
+			);
+		});
+
+		it('drops an attachment into a node that is not in the graph', () => {
+			// the Calculator also serves an agent that the trigger does not reach
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						agent('other-uuid', 'Other Agent', 400, 0),
+						subNode('calculator-uuid', 'Calculator', CALCULATOR, 300, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						Calculator: attachedTo('ai_tool', 'AI Agent', 'Other Agent'),
+					},
+				}),
+			);
+
+			expect(graph.nodes.map(({ id }) => id)).toEqual([
+				'trigger-uuid',
+				'agent-uuid',
+				'calculator-uuid',
+			]);
+			expect(graph.attachments).toEqual([
+				{ from: 'calculator-uuid', to: 'agent-uuid', kind: 'ai_tool', inputIndex: 0 },
+			]);
+		});
+
+		it('drops a sub-node connection out of a node that is not in the workflow', () => {
+			// a stale connection keeps the name of a deleted node
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
+						'Deleted Tool': attachedTo('ai_tool', 'AI Agent'),
+					},
+				}),
+			);
+
+			expect(graph.nodes.map(({ id }) => id)).toEqual(['trigger-uuid', 'agent-uuid', 'model-uuid']);
+			expect(graph.attachments).toEqual([
+				{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+			]);
+		});
+
+		it.each(['Other Agent', 'undefined'])(
+			'drops the sub-nodes of an agent named "%s" that the trigger cannot reach',
+			(name) => {
+				const graph = converter.convert(
+					workflow({
+						nodes: [
+							trigger,
+							agent('agent-uuid', 'AI Agent', 200, 0),
+							agent('other-uuid', name, 400, 0),
+							subNode('search-uuid', 'Search', SEARCH, 400, 200),
+						],
+						connections: {
+							[trigger.name]: { main: [[main('AI Agent')]] },
+							Search: attachedTo('ai_tool', name),
+						},
+					}),
+				);
+
+				expect(graph.nodes.map(({ id }) => id)).toEqual(['trigger-uuid', 'agent-uuid']);
+				expect(graph).not.toHaveProperty('attachments');
+			},
+		);
+
+		it('skips an output slot of a sub-node that v1 stores as null', () => {
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('calculator-uuid', 'Calculator', CALCULATOR, 300, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						Calculator: { ai_tool: [null, [sub('AI Agent', 'ai_tool')]] },
+					},
+				}),
+			);
+
+			expect(graph.attachments).toEqual([
+				{ from: 'calculator-uuid', to: 'agent-uuid', kind: 'ai_tool', inputIndex: 0 },
+			]);
+		});
+
+		it('keeps no sub-node of an agent that the trigger reaches only through input 1 of a disabled node', () => {
+			// ┌───────┐ input 1 ┌──────────┐    ┌────────┐
+			// │trigger├────────►│Merge (XX)├───►│AI Agent│
+			// └───────┘         └──────────┘    └▲───────┘
+			//  Chat Model ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘ ai_languageModel
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						node('merge-uuid', 'Merge', {
+							type: 'n8n-nodes-base.merge',
+							typeVersion: 3,
+							disabled: true,
+							...at(100, 0),
+						}),
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('Merge', 1)]] },
+						Merge: { main: [[main('AI Agent')]] },
+						'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
+					},
+				}),
+			);
+
+			expect(graph.nodes).toEqual([
+				expect.objectContaining({ id: 'trigger-uuid', type: 'trigger' }),
+				agentNode,
+			]);
+			expect(graph.edges).toEqual([]);
+			expect(graph).not.toHaveProperty('attachments');
+			expect(() => validateExecutableGraph(graph)).not.toThrow();
+		});
+
+		it('keeps no sub-node of an agent behind a node that the trigger does not reach after the splice', () => {
+			// ┌───────┐ input 1 ┌──────────┐    ┌───────┐    ┌────────┐
+			// │trigger├────────►│Merge (XX)├───►│Prepare├───►│AI Agent│
+			// └───────┘         └──────────┘    └───────┘    └▲───────┘
+			//  Chat Model ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘ ai_languageModel
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						node('merge-uuid', 'Merge', {
+							type: 'n8n-nodes-base.merge',
+							typeVersion: 3,
+							disabled: true,
+							...at(100, 0),
+						}),
+						node('prepare-uuid', 'Prepare', at(150, 0)),
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('Merge', 1)]] },
+						Merge: { main: [[main('Prepare')]] },
+						Prepare: { main: [[main('AI Agent')]] },
+						'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
+					},
+				}),
+			);
+
+			expect(graph.nodes.map(({ id }) => id)).toEqual([
+				'trigger-uuid',
+				'prepare-uuid',
+				'agent-uuid',
+			]);
+			expect(graph.edges).toEqual([
+				{ from: 'prepare-uuid', to: 'agent-uuid', outputIndex: 0, inputIndex: 0 },
+			]);
+			expect(graph).not.toHaveProperty('attachments');
+		});
+
+		it('attaches the sub-nodes of an agent that the trigger reaches through several nodes', () => {
+			// ┌───────┐    ┌─────────┐    ┌───────┐    ┌────────┐
+			// │trigger├───►│Edit (XX)├───►│Prepare├───►│AI Agent│
+			// └───────┘    └─────────┘    └───────┘    └▲───────┘
+			//  Chat Model ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┘ ai_languageModel
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						node('edit-uuid', 'Edit', { disabled: true, ...at(50, 0) }),
+						node('prepare-uuid', 'Prepare', at(100, 0)),
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('Edit')]] },
+						Edit: { main: [[main('Prepare')]] },
+						Prepare: { main: [[main('AI Agent')]] },
+						'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
+					},
+				}),
+			);
+
+			expect(graph.nodes.map(({ id }) => id)).toEqual([
+				'trigger-uuid',
+				'prepare-uuid',
+				'agent-uuid',
+				'model-uuid',
+			]);
+			expect(graph.attachments).toEqual([
+				{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+			]);
+		});
+
+		it('attaches a sub-node of the trigger itself', () => {
+			// ┌────────────┐    ┌────────┐
+			// │Chat Trigger├───►│AI Agent│
+			// └▲───────────┘    └────────┘
+			//  Memory ┄┄┄┄ ai_memory
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						{
+							...trigger,
+							name: 'Chat Trigger',
+							type: '@n8n/n8n-nodes-langchain.chatTrigger',
+						},
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('memory-uuid', 'Memory', MEMORY, 0, 200),
+					],
+					connections: {
+						'Chat Trigger': { main: [[main('AI Agent')]] },
+						Memory: attachedTo('ai_memory', 'Chat Trigger'),
+					},
+				}),
+			);
+
+			expect(graph.nodes.map(({ id }) => id)).toEqual([
+				'trigger-uuid',
+				'agent-uuid',
+				'memory-uuid',
+			]);
+			expect(graph.attachments).toEqual([
+				{ from: 'memory-uuid', to: 'trigger-uuid', kind: 'ai_memory', inputIndex: 0 },
+			]);
+		});
+
+		it('collects each sub-node of a cycle of sub-nodes once, and leaves the rejection to the engine', () => {
+			//                     ┌────────┐
+			// trigger ───────────►│AI Agent│
+			//                     └▲───────┘
+			//  Researcher ┄┄┄┄┄┄┄┄┄┘ ai_tool
+			//    ▲ ┆
+			//    ┆ └┄┄► Helper   ai_tool
+			//    └┄┄┄┄┄ Helper   ai_tool
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('researcher-uuid', 'Researcher', AGENT_TOOL, 200, 200),
+						subNode('helper-uuid', 'Helper', AGENT_TOOL, 200, 400),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						Researcher: attachedTo('ai_tool', 'AI Agent', 'Helper'),
+						Helper: attachedTo('ai_tool', 'Researcher'),
+					},
+				}),
+			);
+
+			expect(graph.nodes.map(({ id }) => id)).toEqual([
+				'trigger-uuid',
+				'agent-uuid',
+				'researcher-uuid',
+				'helper-uuid',
+			]);
+			expect(graph.attachments).toEqual([
+				{ from: 'researcher-uuid', to: 'agent-uuid', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'researcher-uuid', to: 'helper-uuid', kind: 'ai_tool', inputIndex: 0 },
+				{ from: 'helper-uuid', to: 'researcher-uuid', kind: 'ai_tool', inputIndex: 0 },
+			]);
+			expect(() => validateExecutableGraph(graph)).toThrow('form a cycle of attachments');
+		});
+
+		it('keeps no sub-node of a disabled agent in the main flow', () => {
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						trigger,
+						{ ...agent('agent-uuid', 'AI Agent', 200, 0), disabled: true },
+						node('respond-uuid', 'Respond', at(400, 0)),
+						subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						'AI Agent': { main: [[main('Respond')]] },
+						'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
+					},
+				}),
+			);
+
+			expect(graph.nodes.map(({ id }) => id)).toEqual(['trigger-uuid', 'respond-uuid']);
+			expect(graph).not.toHaveProperty('attachments');
+		});
+
+		it('leaves the attachments out of a graph without sub-nodes', () => {
+			const graph = converter.convert(
+				workflow({
+					nodes: [manualTrigger, node('a-uuid', 'A')],
+					connections: { [manualTrigger.name]: { main: [[main('A')]] } },
+				}),
+			);
+
+			expect(graph).not.toHaveProperty('attachments');
+			for (const graphNode of graph.nodes) {
+				expect(graphNode).not.toHaveProperty('actionTargetKinds');
+			}
+		});
+
+		describe('node settings of a sub-node', () => {
+			const withTool = (extra: Partial<INode>) =>
+				workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						{ ...subNode('calculator-uuid', 'Calculator', CALCULATOR, 300, 200), ...extra },
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						Calculator: attachedTo('ai_tool', 'AI Agent'),
+					},
+				});
+			const calculator = (graph: ReturnType<typeof converter.convert>) =>
+				graph.nodes.find(({ id }) => id === 'calculator-uuid');
+
+			it.each<{ setting: string; extra: Partial<INode> }>([
+				{ setting: 'Retry On Fail', extra: { retryOnFail: true } },
+				{ setting: 'Always Output Data', extra: { alwaysOutputData: true } },
+				{ setting: 'Execute Once', extra: { executeOnce: true } },
+			])('rejects a sub-node with $setting on', ({ setting, extra }) => {
+				expect(() => converter.convert(withTool(extra))).toThrow(UnsupportedWorkflowError);
+				expect(() => converter.convert(withTool(extra))).toThrow(
+					`Node "Calculator" uses ${setting}`,
+				);
+			});
+
+			it.each<{ onError: INode['onError']; continueOnFail: boolean }>([
+				{ onError: 'continueRegularOutput', continueOnFail: true },
+				{ onError: 'continueErrorOutput', continueOnFail: false },
+				{ onError: 'stopWorkflow', continueOnFail: false },
+			])(
+				'maps onError=$onError to continueOnFail $continueOnFail',
+				({ onError, continueOnFail }) => {
+					const graph = converter.convert(withTool({ onError }));
+
+					expect(calculator(graph)?.config).toMatchObject({ continueOnFail });
+				},
+			);
+
+			it('keeps the credential references of a sub-node in its config', () => {
+				const credentials = { openAiApi: { id: 'cred-1', name: 'OpenAI account' } };
+				const graph = converter.convert(withTool({ credentials }));
+
+				expect(calculator(graph)?.config).toMatchObject({ credentials });
+			});
+
+			it('writes the idempotent flag on a sub-node that the caller reports as idempotent', () => {
+				const graph = converter.convert(withTool({}), undefined, {
+					isIdempotent: ({ name }) => name === 'Calculator',
+				});
+
+				expect(calculator(graph)).toMatchObject({ type: 'attached', idempotent: true });
+				expect(graph.nodes.find(({ id }) => id === 'agent-uuid')).not.toHaveProperty('idempotent');
+			});
+		});
+
+		describe('rejections', () => {
+			it('rejects a node that is a sub-node and also in the main flow', () => {
+				// ┌───────┐    ┌────────┐
+				// │trigger├───►│AI Agent│
+				// └───┬───┘    └───▲────┘
+				//     │    ┌────┐  ┆ ai_tool
+				//     └───►│Tool├┄┄┘
+				//          └────┘
+				const dualRole = workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('tool-uuid', 'Tool', CALCULATOR, 200, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent'), main('Tool')]] },
+						Tool: attachedTo('ai_tool', 'AI Agent'),
+					},
+				});
+
+				expect(() => converter.convert(dualRole)).toThrow(UnsupportedWorkflowError);
+				expect(() => converter.convert(dualRole)).toThrow(
+					'Node "Tool" is in the main flow and has a "ai_tool" connection. A node in the main flow cannot also be a sub-node.',
+				);
+
+				// Checked as a main-flow node, which refuses an error output that a sub-node may keep.
+				const withErrorOutput = workflow({
+					...dualRole,
+					nodes: dualRole.nodes.map((n) =>
+						n.name === 'Tool' ? { ...n, onError: 'continueErrorOutput' as const } : n,
+					),
+				});
+				expect(() => converter.convert(withErrorOutput)).toThrow(
+					'Node "Tool" uses onError=continueErrorOutput, which is not supported yet.',
+				);
+			});
+
+			it('rejects the Call n8n Workflow tool, also behind an approval node or in the main flow', () => {
+				const toolWorkflow = (connections: IConnections) =>
+					workflow({
+						nodes: [
+							trigger,
+							agent('agent-uuid', 'AI Agent', 200, 0),
+							subNode('approval-uuid', 'Approval', APPROVAL, 200, 200),
+							subNode(
+								'call-uuid',
+								'Call Workflow',
+								'@n8n/n8n-nodes-langchain.toolWorkflow',
+								200,
+								400,
+							),
+						],
+						connections: { [trigger.name]: { main: [[main('AI Agent')]] }, ...connections },
+					});
+
+				for (const wf of [
+					toolWorkflow({ 'Call Workflow': attachedTo('ai_tool', 'AI Agent') }),
+					toolWorkflow({
+						'Call Workflow': attachedTo('ai_tool', 'Approval'),
+						Approval: attachedTo('ai_tool', 'AI Agent'),
+					}),
+					toolWorkflow({ [trigger.name]: { main: [[main('AI Agent'), main('Call Workflow')]] } }),
+				]) {
+					expect(() => converter.convert(wf)).toThrow(UnsupportedWorkflowError);
+					expect(() => converter.convert(wf)).toThrow(
+						'Node "Call Workflow" is a "Call n8n Workflow" tool',
+					);
+				}
+			});
+
+			it('rejects a tool that attaches to the same node more than once', () => {
+				const twice = workflow({
+					nodes: [
+						trigger,
+						agent('agent-uuid', 'AI Agent', 200, 0),
+						subNode('calculator-uuid', 'Calculator', CALCULATOR, 200, 200),
+					],
+					connections: {
+						[trigger.name]: { main: [[main('AI Agent')]] },
+						Calculator: {
+							ai_tool: [[sub('AI Agent', 'ai_tool', 0), sub('AI Agent', 'ai_tool', 1)]],
+						},
+					},
+				});
+
+				expect(() => converter.convert(twice)).toThrow(UnsupportedWorkflowError);
+				expect(() => converter.convert(twice)).toThrow(
+					'Node "Calculator" attaches to "AI Agent" as a tool more than once. A tool can attach to a node only once.',
+				);
+			});
+
+			describe('a sub-node connection whose key and type disagree', () => {
+				// Stored v1 connections can carry a type that differs from their key.
+				// v1 reads a sub-node connection by its type but runs a main connection
+				// by its key, so neither choice is faithful.
+				const mismatched = (connections: IConnections, extraNodes: INode[] = []) =>
+					workflow({
+						nodes: [
+							trigger,
+							agent('agent-uuid', 'AI Agent', 200, 0),
+							subNode('model-uuid', 'Chat Model', MODEL, 100, 200),
+							subNode('calculator-uuid', 'Calculator', CALCULATOR, 300, 200),
+							...extraNodes,
+						],
+						connections: {
+							[trigger.name]: { main: [[main('AI Agent')]] },
+							'Chat Model': attachedTo('ai_languageModel', 'AI Agent'),
+							...connections,
+						},
+					});
+
+				it.each([
+					[
+						'a sub-node type under the main key',
+						{ Calculator: { main: [[sub('AI Agent', 'ai_tool')]] } },
+						'Node "Calculator" has a connection of type "ai_tool" stored under "main".',
+					],
+					[
+						'the main type under a sub-node key',
+						{ Calculator: { ai_tool: [[main('AI Agent')]] } },
+						'Node "Calculator" has a connection of type "main" stored under "ai_tool".',
+					],
+					[
+						'a sub-node type under the main key, next to a valid attachment',
+						{
+							Calculator: {
+								ai_tool: [[sub('AI Agent', 'ai_tool')]],
+								main: [[sub('AI Agent', 'ai_tool', 1)]],
+							},
+						},
+						'Node "Calculator" has a connection of type "ai_tool" stored under "main".',
+					],
+					[
+						'a sub-node type under the main key, into a sub-node',
+						{ Calculator: { main: [[sub('Chat Model', 'ai_tool')]] } },
+						'Node "Calculator" has a connection of type "ai_tool" stored under "main".',
+					],
+					[
+						'a sub-node type under the main key, after a stale one into the same node',
+						{
+							'Deleted Tool': { main: [[sub('AI Agent', 'ai_tool')]] },
+							Calculator: { main: [[sub('AI Agent', 'ai_tool')]] },
+						},
+						'Node "Calculator" has a connection of type "ai_tool" stored under "main".',
+					],
+					[
+						'a sub-node type under the main key, before a stale one into the same node',
+						{
+							Calculator: { main: [[sub('AI Agent', 'ai_tool')]] },
+							'Deleted Tool': { main: [[sub('AI Agent', 'ai_tool')]] },
+						},
+						'Node "Calculator" has a connection of type "ai_tool" stored under "main".',
+					],
+				])('rejects %s, and names the node', (_name, connections, message) => {
+					const wf = mismatched(connections);
+
+					expect(() => converter.convert(wf)).toThrow(UnsupportedWorkflowError);
+					expect(() => converter.convert(wf)).toThrow(message);
+				});
+
+				it('accepts it out of a disabled node, which it drops', () => {
+					const graph = converter.convert(
+						mismatched({ Search: { main: [[sub('AI Agent', 'ai_tool')]] } }, [
+							{ ...subNode('search-uuid', 'Search', SEARCH, 300, 400), disabled: true },
+						]),
+					);
+
+					expect(graph.nodes.map(({ id }) => id)).toEqual([
+						'trigger-uuid',
+						'agent-uuid',
+						'model-uuid',
+					]);
+					expect(graph.attachments).toEqual([
+						{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+					]);
+				});
+
+				it('accepts it out of a node that is not in the workflow', () => {
+					// a stale connection keeps the name of a deleted node
+					const graph = converter.convert(
+						mismatched({ 'Deleted Tool': { main: [[sub('AI Agent', 'ai_tool')]] } }),
+					);
+
+					expect(graph.attachments).toEqual([
+						{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+					]);
+				});
+
+				it.each([
+					[
+						'a sub-node type under the main key',
+						{
+							ai_tool: [[sub('AI Agent', 'ai_tool')]],
+							main: [[sub('Stranded', 'ai_tool')]],
+						},
+					],
+					[
+						'the main type under a sub-node key',
+						{ ai_tool: [[sub('AI Agent', 'ai_tool'), main('Stranded')]] },
+					],
+				])(
+					'accepts %s into a node that the trigger does not reach after the splice, and attaches nothing to it',
+					(_name, calculatorConnections) => {
+						// ┌───────┐ input 1 ┌──────────┐    ┌────────┐
+						// │trigger├────────►│Merge (XX)├───►│Stranded│
+						// └───┬───┘         └──────────┘    └───▲────┘
+						//     │    ┌────────┐                   ┆ key and type disagree
+						//     └───►│AI Agent│◄┄┄┄┄┄ Calculator ┄┘
+						//          └────────┘ ai_tool
+						const graph = converter.convert(
+							mismatched(
+								{
+									[trigger.name]: { main: [[main('Merge', 1), main('AI Agent')]] },
+									Merge: { main: [[main('Stranded')]] },
+									Calculator: calculatorConnections,
+								},
+								[
+									node('merge-uuid', 'Merge', {
+										type: 'n8n-nodes-base.merge',
+										typeVersion: 3,
+										disabled: true,
+										...at(100, 0),
+									}),
+									agent('stranded-uuid', 'Stranded', 400, 0),
+								],
+							),
+						);
+
+						expect(graph.nodes.map(({ id }) => id)).toContain('stranded-uuid');
+						expect(graph.attachments).toEqual([
+							{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+							{ from: 'calculator-uuid', to: 'agent-uuid', kind: 'ai_tool', inputIndex: 0 },
+						]);
+					},
+				);
+
+				it('accepts it into a node that the graph does not keep', () => {
+					const graph = converter.convert(
+						mismatched({ Calculator: { main: [[sub('Other Agent', 'ai_tool')]] } }, [
+							agent('other-uuid', 'Other Agent', 400, 0),
+						]),
+					);
+
+					expect(graph.nodes.map(({ id }) => id)).toEqual([
+						'trigger-uuid',
+						'agent-uuid',
+						'model-uuid',
+					]);
+					expect(graph.attachments).toEqual([
+						{ from: 'model-uuid', to: 'agent-uuid', kind: 'ai_languageModel', inputIndex: 0 },
+					]);
+				});
+			});
+
+			it('accepts a disabled Call n8n Workflow tool, which it drops', () => {
+				const graph = converter.convert(
+					workflow({
+						nodes: [
+							trigger,
+							agent('agent-uuid', 'AI Agent', 200, 0),
+							{
+								...subNode(
+									'call-uuid',
+									'Call Workflow',
+									'@n8n/n8n-nodes-langchain.toolWorkflow',
+									200,
+									200,
+								),
+								disabled: true,
+							},
+						],
+						connections: {
+							[trigger.name]: { main: [[main('AI Agent')]] },
+							'Call Workflow': attachedTo('ai_tool', 'AI Agent'),
+						},
+					}),
+				);
+
+				expect(graph.nodes.map(({ id }) => id)).toEqual(['trigger-uuid', 'agent-uuid']);
+			});
+		});
+
+		// The engine validates the graph before it runs it, so every graph the
+		// converter makes from these workflows must pass.
+		it.each([
+			['an agent with model, memory, tool and output parser', agentWorkflow],
+			['a nested agent', nestedAgentWorkflow],
+			['a tool behind an approval node', approvalWorkflow],
+			['a disabled tool', disabledToolWorkflow],
+		])('makes a graph that the engine accepts from %s', (_name, wf) => {
+			expect(() => validateExecutableGraph(converter.convert(wf))).not.toThrow();
 		});
 	});
 });
