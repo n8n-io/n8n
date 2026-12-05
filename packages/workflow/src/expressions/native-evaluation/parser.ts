@@ -254,7 +254,7 @@ function parseTimeCall(
 	const time = parseTimeRoot(callee.object);
 	if (time === null || !TIME_METHODS.has(method) || node.arguments.length > 0) return null;
 
-	const optional = node.optional === true || callee.optional === true;
+	const optional = callee.optional === true;
 	return { kind: 'call', receiver: time, method, args: [], optional };
 }
 
@@ -279,7 +279,7 @@ function parseCall(
 			return null;
 		}
 
-		const optional = node.optional === true || callee.optional === true;
+		const optional = callee.optional === true;
 		return { kind: 'call', receiver: ref, method: property.name, args: [], optional };
 	}
 
@@ -300,9 +300,11 @@ function parseCall(
 	// every access, so there is no instance to compare against).
 	if (EXTENSION_METHODS.has(method) && mayBeRoot(receiver)) return null;
 
-	// `a?.m()` marks the member optional, `a.m?.()` marks the call optional;
-	// both short-circuit on a missing receiver, so one flag carries both.
-	const optional = node.optional === true || callee.optional === true;
+	// Only `a?.m()` (`callee.optional`) short-circuits on a missing receiver.
+	// `a.m?.()` (`node.optional`) still reads `a.m` first, so a nullish `a`
+	// throws a TypeError; when `a` is present without `m`, method dispatch
+	// falls back to the engine.
+	const optional = callee.optional === true;
 
 	if (isIterator) {
 		const body = parseCallback(node.arguments, parse, param);
