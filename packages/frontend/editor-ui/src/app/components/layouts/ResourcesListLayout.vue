@@ -59,6 +59,8 @@ const props = withDefaults(
 			loadedCount?: number;
 			/** A `list-paginated` list is loading its next batch */
 			resourcesLoadingMore?: boolean;
+			/** The last batch of a `list-paginated` list failed */
+			resourcesLoadMoreFailed?: boolean;
 		}
 	>(),
 	{
@@ -635,6 +637,22 @@ const { observe: observeLoadMore, disconnect: disconnectLoadMore } = useIntersec
 	once: false,
 });
 
+// After a failed batch, the list loads more only when the user scrolls or the list refreshes.
+// A new observer would report at once and send the failed request again without end.
+const waitsAfterFailure = ref(false);
+watch(
+	() => props.resourcesLoadMoreFailed,
+	(failed) => {
+		if (failed) waitsAfterFailure.value = true;
+	},
+);
+watch(
+	() => props.resourcesRefreshing,
+	(refreshing) => {
+		if (refreshing) waitsAfterFailure.value = false;
+	},
+);
+
 // Observe again after each batch: a new observer reports at once if the end is still near,
 // for example on a tall screen. A batch can add no rows, so the end of the batch counts too.
 watch(
@@ -644,14 +662,23 @@ watch(
 		() => props.loadedCount,
 		() => props.resourcesRefreshing,
 		() => props.resourcesLoadingMore,
+		waitsAfterFailure,
 	],
-	([element, , , refreshing, loadingMore]) => {
+	([element, , , refreshing, loadingMore, waits], _, onCleanup) => {
 		if (!element || refreshing || loadingMore) {
 			disconnectLoadMore();
 			return;
 		}
 		const scrollParent = getScrollParent(element);
 		loadMoreRoot.value = scrollParent === document.scrollingElement ? null : scrollParent;
+		if (waits) {
+			disconnectLoadMore();
+			const scrollTarget = loadMoreRoot.value ?? window;
+			const onScroll = () => (waitsAfterFailure.value = false);
+			scrollTarget.addEventListener('scroll', onScroll, { once: true, passive: true });
+			onCleanup(() => scrollTarget.removeEventListener('scroll', onScroll));
+			return;
+		}
 		observeLoadMore(element);
 	},
 	{ flush: 'post' },

@@ -110,7 +110,8 @@ test.describe(
 				const sourceFolderCard = n8n.workflows.cards.getFolder(targetFolder.name);
 				const projectBreadcrumb = n8n.breadcrumbs.getListRootBreadcrumb();
 
-				await n8n.interactions.precisionDragToTarget(sourceFolderCard, projectBreadcrumb);
+				// Drop on the center of the path link, where a user drops, not on its edge.
+				await n8n.interactions.precisionDragToTarget(sourceFolderCard, projectBreadcrumb, 'center');
 
 				await expect(
 					n8n.notifications.getNotificationByTitleOrContent(

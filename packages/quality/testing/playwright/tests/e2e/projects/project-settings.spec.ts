@@ -22,7 +22,7 @@ test.describe(
 
 			// Navigate to project settings
 			await n8n.navigate.toProjectSettings(projectId);
-			await expect(n8n.projectSettings.getTitle()).toHaveText(projectName);
+			await n8n.projectSettings.expectProjectNameValue(projectName);
 
 			// Verify basic project settings form elements are visible (inner controls)
 			await expect(n8n.projectSettings.getNameInput()).toBeVisible();
@@ -56,7 +56,7 @@ test.describe(
 
 			// Navigate to project settings
 			await n8n.navigate.toProjectSettings(projectId);
-			await expect(n8n.projectSettings.getTitle()).toHaveText(projectName);
+			await n8n.projectSettings.expectProjectNameValue(projectName);
 
 			// Update project name
 			const newName = 'Updated Project Name';
@@ -84,7 +84,7 @@ test.describe(
 
 			// Navigate to project settings
 			await n8n.navigate.toProjectSettings(projectId);
-			await expect(n8n.projectSettings.getTitle()).toHaveText(projectName);
+			await n8n.projectSettings.expectProjectNameValue(projectName);
 
 			// Verify table headers are present
 			await expect(n8n.projectSettings.getMembersTableHeader('User')).toBeVisible();
@@ -107,7 +107,7 @@ test.describe(
 
 			// Navigate to project settings
 			await n8n.navigate.toProjectSettings(projectId);
-			await expect(n8n.projectSettings.getTitle()).toHaveText(projectName);
+			await n8n.projectSettings.expectProjectNameValue(projectName);
 
 			// Current user (instance owner) should not have a role dropdown. Their row
 			// shows an access label, because that access cannot be changed here.
@@ -128,7 +128,7 @@ test.describe(
 
 			// Navigate to project settings
 			await n8n.navigate.toProjectSettings(projectId);
-			await expect(n8n.projectSettings.getTitle()).toHaveText(projectName);
+			await n8n.projectSettings.expectProjectNameValue(projectName);
 
 			// Clear the project name (required field)
 			await n8n.projectSettings.fillProjectName('');
@@ -150,7 +150,7 @@ test.describe(
 
 			// Navigate to project settings
 			await n8n.navigate.toProjectSettings(projectId);
-			await expect(n8n.projectSettings.getTitle()).toHaveText(projectName);
+			await n8n.projectSettings.expectProjectNameValue(projectName);
 
 			// Initially, save and cancel buttons should be disabled (no changes)
 			await expect(n8n.projectSettings.getSaveButton()).toBeDisabled();
@@ -178,7 +178,7 @@ test.describe(
 
 			// Navigate to project settings
 			await n8n.navigate.toProjectSettings(projectId);
-			await expect(n8n.projectSettings.getTitle()).toHaveText(projectName);
+			await n8n.projectSettings.expectProjectNameValue(projectName);
 
 			// Scroll to bottom to see delete section
 			await n8n.projectSettings.getDeleteButton().scrollIntoViewIfNeeded();
@@ -320,7 +320,7 @@ test.describe(
 
 			// Navigate to project settings
 			await n8n.navigate.toProjectSettings(projectId);
-			await expect(n8n.projectSettings.getTitle()).toHaveText(projectName);
+			await n8n.projectSettings.expectProjectNameValue(projectName);
 
 			// Update project details
 			const newProjectName = 'Persisted Project Name';
@@ -335,7 +335,7 @@ test.describe(
 
 			// Reload the page
 			await n8n.page.reload();
-			await expect(n8n.projectSettings.getTitle()).toHaveText('Persisted Project Name');
+			await n8n.projectSettings.expectProjectNameValue('Persisted Project Name');
 
 			// Verify data persisted
 			await n8n.projectSettings.expectProjectNameValue(newProjectName);

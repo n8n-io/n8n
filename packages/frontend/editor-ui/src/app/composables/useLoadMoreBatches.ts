@@ -26,6 +26,8 @@ export async function fetchRanges<T>(
 export function useLoadMoreBatches(batchSize: number) {
 	const batchCount = ref(1);
 	const isLoadingMore = ref(false);
+	/** The last batch failed. The list then waits for the user before it loads more */
+	const loadMoreFailed = ref(false);
 	let refreshesInProgress = 0;
 	let generation = 0;
 	// The last batch that added no rows, and the loaded count then. The next batch starts after it
@@ -36,6 +38,7 @@ export function useLoadMoreBatches(batchSize: number) {
 	function reset() {
 		batchCount.value = 1;
 		emptyBatch = null;
+		loadMoreFailed.value = false;
 		// The rows of a load-more in progress belong to the old query.
 		generation++;
 	}
@@ -48,6 +51,7 @@ export function useLoadMoreBatches(batchSize: number) {
 		refreshesInProgress++;
 		generation++;
 		emptyBatch = null;
+		loadMoreFailed.value = false;
 		const total = batchSize * batchCount.value;
 		const ranges: BatchRange[] = [];
 		for (let skip = 0; skip < total; skip += MAX_RANGE_TAKE) {
@@ -83,12 +87,14 @@ export function useLoadMoreBatches(batchSize: number) {
 				? emptyBatch.skip + batchSize
 				: loadedCount;
 		isLoadingMore.value = true;
+		loadMoreFailed.value = false;
 		try {
 			let result: T;
 			try {
 				result = await fetchBatch({ skip, take: batchSize });
 			} catch (error) {
 				if (startedAt !== generation) return;
+				loadMoreFailed.value = true;
 				throw error;
 			}
 			if (startedAt !== generation) return;
@@ -99,5 +105,5 @@ export function useLoadMoreBatches(batchSize: number) {
 		}
 	}
 
-	return { batchCount, isLoadingMore, reset, startRefresh, endRefresh, loadMore };
+	return { batchCount, isLoadingMore, loadMoreFailed, reset, startRefresh, endRefresh, loadMore };
 }

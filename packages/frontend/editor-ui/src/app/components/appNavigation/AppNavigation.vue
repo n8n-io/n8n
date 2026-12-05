@@ -939,12 +939,14 @@ $panel-width: 240px;
 }
 
 .floatingHidden {
+	--floating--offset: calc(var(--spacing--3xs) * -1);
 	opacity: 0;
-	transform: translateX(calc(var(--spacing--3xs) * -1));
+	transform: translateX(var(--floating--offset));
 
 	// The panel sits at the inline start, so in a right-to-left layout it slides in from the right.
+	// Only the offset changes here, so the reduced-motion rule below still drops the movement.
 	[dir='rtl'] & {
-		transform: translateX(var(--spacing--3xs));
+		--floating--offset: var(--spacing--3xs);
 	}
 }
 

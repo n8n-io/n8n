@@ -50,6 +50,8 @@ const filters = ref({ search: '', homeProject: '' });
 // The list loads in batches as the user scrolls. A reload fetches every loaded batch again.
 const batchCount = ref(1);
 const isLoadingMore = ref(false);
+// The last batch failed. The list then waits for the user before it loads more.
+const loadMoreFailed = ref(false);
 // Changes when a reload starts, so a load-more that started before it is dropped.
 let listGeneration = 0;
 const currentSort = ref<AppsSortBy>('updatedAt:desc');
@@ -118,6 +120,7 @@ async function loadMoreApps() {
 
 	const startedAt = listGeneration;
 	isLoadingMore.value = true;
+	loadMoreFailed.value = false;
 	try {
 		// Start after the loaded apps, so a deleted app does not make the batch skip one.
 		const { data, count } = await listApps(rootStore.restApiContext, projectId.value, {
@@ -135,6 +138,7 @@ async function loadMoreApps() {
 		batchCount.value++;
 	} catch (error) {
 		if (startedAt !== listGeneration) return;
+		loadMoreFailed.value = true;
 		toast.showError(error, i18n.baseText('apps.list.error'));
 	} finally {
 		isLoadingMore.value = false;
@@ -180,6 +184,7 @@ async function onAppDeleted(appId: string) {
 		:loading="false"
 		:resources-refreshing="loading"
 		:resources-loading-more="isLoadingMore"
+		:resources-load-more-failed="loadMoreFailed"
 		:disabled="false"
 		:sort-options="Object.keys(APPS_SORT_MAP)"
 		:type-props="{ itemSize: 80 }"

@@ -2414,6 +2414,7 @@ const onNameSubmit = async (name: string) => {
 		:loading="false"
 		:resources-refreshing="loading"
 		:resources-loading-more="batches.isLoadingMore.value"
+		:resources-load-more-failed="batches.loadMoreFailed.value"
 		:custom-page-size="DEFAULT_WORKFLOW_PAGE_SIZE"
 		:total-items="workflowsListStore.totalWorkflowCount"
 		:dont-perform-sorting-and-filtering="true"

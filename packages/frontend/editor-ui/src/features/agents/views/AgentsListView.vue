@@ -596,6 +596,7 @@ onMounted(async () => {
 			:loading="false"
 			:resources-refreshing="loading"
 			:resources-loading-more="batches.isLoadingMore.value"
+			:resources-load-more-failed="batches.loadMoreFailed.value"
 			:disabled="false"
 			:sort-fns="sortFns"
 			:sort-options="RESOURCE_LIST_SORT_OPTIONS"

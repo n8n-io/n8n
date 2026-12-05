@@ -1,6 +1,18 @@
 import { fetchRanges, MAX_RANGE_TAKE, useLoadMoreBatches } from './useLoadMoreBatches';
 
 describe('useLoadMoreBatches', () => {
+	it('marks a failed batch until the next batch or refresh', async () => {
+		const batches = useLoadMoreBatches(50);
+
+		await expect(
+			batches.loadMore(50, vi.fn().mockRejectedValue(new Error('offline')), vi.fn()),
+		).rejects.toThrow('offline');
+		expect(batches.loadMoreFailed.value).toBe(true);
+
+		await batches.loadMore(50, vi.fn().mockResolvedValue([]), () => true);
+		expect(batches.loadMoreFailed.value).toBe(false);
+	});
+
 	it('should fetch the batch that starts after the loaded rows', async () => {
 		const batches = useLoadMoreBatches(50);
 		const fetchBatch = vi.fn().mockResolvedValue(['row']);
