@@ -60,18 +60,20 @@ export function rethrowCredentialHeaderTypeError(error: unknown): void {
 	}
 }
 
-/** GET a provider endpoint and parse JSON, treating rejected credentials as user errors. */
+/** Request provider JSON. Treat rejected credentials as user errors. */
 export async function getJson(
 	url: string,
 	headers: Record<string, string>,
 	options: ListModelsOptions,
 	provider: string,
+	request: Pick<RequestInit, 'method' | 'body' | 'signal'> = {},
 ): Promise<unknown> {
 	const fetchFn = options.fetch ?? globalThis.fetch;
 	const requestHeaders = { ...headers, ...options.headers };
 	assertHeaderByteStrings(requestHeaders);
 	const response = await fetchFn(url, {
 		method: 'GET',
+		...request,
 		headers: requestHeaders,
 	});
 	if (!response.ok) {

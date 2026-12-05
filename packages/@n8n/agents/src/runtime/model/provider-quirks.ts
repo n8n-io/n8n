@@ -231,6 +231,7 @@ export const PROVIDER_QUIRKS: Partial<Record<ProviderId, ProviderQuirks>> = {
 		keepsToolCallIds: true,
 	},
 	moonshotai: reasoningEffortQuirk('moonshotai'),
+	ollama: reasoningEffortQuirk('ollama'),
 };
 
 export function getProviderQuirks(providerId: string): ProviderQuirks {
