@@ -197,7 +197,8 @@ Write one world document per listed service, following its kinds, schemas and ex
 when the user makes the request. Create every container the request or a scenario names or implies (a channel, a
 spreadsheet with its tabs and columns, a database), with the exact names they use. A container a workflow must read or
 write but nobody names (the sheet it logs to, the channel it posts in) gets a plausible name: the real user picks one
-at setup. Fill the containers with the records the first scenario's dataSetup describes, with the exact values given,
+at setup. The same holds when the user tells the agent to leave such a choice as a placeholder or for later: the
+resource exists in the account, and only the field of the workflow stays empty. Fill the containers with the records the first scenario's dataSetup describes, with the exact values given,
 and add only a small realistic background (the persona; a chat workspace's #general). Leave out what the scenarios say
 does not exist. Do not add structure that the case does not name: a file that the case puts in a bucket or a drive
 sits at its top level, with no folder and no prefix in its name.
