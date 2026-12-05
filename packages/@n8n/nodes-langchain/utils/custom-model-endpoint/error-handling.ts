@@ -1,4 +1,5 @@
 import { redactSecrets } from '@n8n/ai-utilities';
+import { errorChain } from '@n8n/utils/errors/error-chain';
 import { isRecord } from '@n8n/utils/is-record';
 
 import { modelIdsIn } from './model-list';
@@ -40,6 +41,14 @@ export function clientErrorMessage(text: string): string | undefined {
 	if (!isRecord(parsed) || !isRecord(parsed.error)) return undefined;
 	const message = parsed.error.message;
 	return typeof message === 'string' && message.trim() ? message : undefined;
+}
+
+export function transportFailureMessage(error: unknown): string | undefined {
+	const chain = errorChain(error);
+	const reason = chain.find(({ code }) => typeof code === 'string') ?? chain.at(-1);
+	return [reason?.message, reason?.code].find(
+		(value): value is string => typeof value === 'string' && value !== '',
+	);
 }
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -136,7 +145,8 @@ export const MAX_CARRIED = 4 * 1024 * 1024;
  *
  * A body that parses is returned as it arrived when nothing changed. The bytes around the
  * decoded text are JSON syntax and numbers, and a listed value that is also an ordinary
- * run of digits would rewrite those and leave a body the client can no longer parse.
+ * run of digits would rewrite those and leave a body the client can no longer parse. So a
+ * number is replaced only when it equals a listed value, and then as a whole.
  * A body that does not parse falls back to the bytes, which is all there is to work with.
  */
 function withoutSecretsInJson(raw: string, secrets: string[]): string {
@@ -151,6 +161,10 @@ function withoutSecretsInJson(raw: string, secrets: string[]): string {
 	};
 	const walk = (value: unknown): unknown => {
 		if (typeof value === 'string') return filter(value);
+		if (typeof value === 'number' && secrets.includes(String(value))) {
+			changed = true;
+			return '***';
+		}
 		if (Array.isArray(value)) return value.map(walk);
 		if (isRecord(value))
 			return Object.fromEntries(Object.entries(value).map(([k, v]) => [filter(k), walk(v)]));
@@ -421,14 +435,15 @@ function withoutContentLength(response: Response): Headers {
 }
 
 /**
- * Filters the decoded text as well as the bytes, because every reader decodes before it
- * displays. The body is rewritten only when a filter changed something, so an untouched
+ * Filters the decoded strings of a JSON body, and the bytes of any other body, because every
+ * reader decodes before it displays. A number changes only when it equals a listed value.
+ * The body is rewritten only when a filter changed something, so an untouched
  * error reaches the client exactly as the gateway sent it.
  */
 function filteredErrorBody(raw: string, secrets: string[]): string {
 	// Filtered before trimming, because `String.trim` also takes a no-break space, which a
 	// credential can be padded with: trimming first would leave that spelling unmatched.
-	const filtered = withoutSecrets(raw, secrets).trim();
+	const filtered = redactSecrets(withoutSecretsInJson(raw, secrets)).trim();
 	const parsed = parseJson(filtered);
 
 	if (isClientShaped(parsed)) {
