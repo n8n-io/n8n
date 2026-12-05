@@ -372,6 +372,21 @@ export class ExecutionPersistence {
 		return await this.save(executionId, execution, conditions, { gate: true });
 	}
 
+	async isEndedWith(
+		executionId: string,
+		{ status, stoppedAt }: Pick<Partial<IExecutionBase>, 'status' | 'stoppedAt'>,
+	): Promise<boolean> {
+		if (!isTerminalExecutionStatus(status) || !stoppedAt) return false;
+
+		const row = await this.executionRepository.findOne({
+			where: { id: executionId },
+			select: ['id', 'status', 'stoppedAt'],
+			withDeleted: true,
+		});
+
+		return row?.status === status && row.stoppedAt?.getTime() === stoppedAt.getTime();
+	}
+
 	private async save(
 		executionId: string,
 		execution: Partial<IExecutionResponse>,

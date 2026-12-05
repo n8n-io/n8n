@@ -7,6 +7,7 @@ import { ExecutionRepository, UserRepository } from '@n8n/db';
 import { LifecycleMetadata } from '@n8n/decorators';
 import type { WorkflowExecuteAfterContext } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { QueryFailedError } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { stringify } from 'flatted';
 import {
@@ -738,6 +739,82 @@ describe('Execution Lifecycle Hooks', () => {
 					executionPersistence.deleteInFlightExecution.mockResolvedValueOnce({ ended: false });
 
 					expect(await runModuleHandler(hooks)).toMatchObject({ endedByThisSave: false });
+				});
+
+				describe('when a save loses its connection after the commit', () => {
+					const connectionLost = () =>
+						new QueryFailedError('COMMIT', [], new Error('Connection terminated unexpectedly'));
+
+					const lostCommitRun = mock<IRun>({
+						status: 'success',
+						finished: true,
+						waitTill: undefined,
+						stoppedAt,
+						storedAt: 'db',
+					});
+
+					beforeEach(() => {
+						lostCommitRun.data = createRunExecutionData({ resultData: { runData: {} } });
+					});
+
+					afterEach(() => vi.setSystemTime(now));
+
+					const runModuleHandlerThroughRetry = async (hooks: ExecutionLifecycleHooks) => {
+						const handled = hooks.runHook('workflowExecuteAfter', [lostCommitRun, {}]);
+						await vi.advanceTimersByTimeAsync(1000);
+						await handled;
+						return recorder.contexts.at(-1);
+					};
+
+					it.each([
+						{ row: 'holds', heldByRow: true },
+						{ row: 'does not hold', heldByRow: false },
+					])(
+						'should set endedByThisSave to $heldByRow when the row $row the outcome of the lost attempt',
+						async ({ heldByRow }) => {
+							workflowData.settings = { saveDataSuccessExecution: 'all' };
+							const hooks = getLifecycleHooksForRegularMain(
+								{ executionMode: 'trigger', workflowData },
+								executionId,
+							);
+							executionPersistence.saveExecutionOutcome
+								.mockRejectedValueOnce(connectionLost())
+								.mockResolvedValueOnce({ updated: true, ended: false });
+							executionPersistence.isEndedWith.mockResolvedValueOnce(heldByRow);
+
+							expect(await runModuleHandlerThroughRetry(hooks)).toMatchObject({
+								endedByThisSave: heldByRow,
+							});
+							expect(executionPersistence.isEndedWith).toHaveBeenCalledWith(
+								executionId,
+								expect.objectContaining({
+									status: 'success',
+									stoppedAt: lostCommitRun.stoppedAt,
+								}),
+							);
+						},
+					);
+
+					it('should set endedByThisSave when the lost attempt deleted a run that is not saved', async () => {
+						workflowData.settings = { saveDataSuccessExecution: 'none' };
+						const hooks = getLifecycleHooksForRegularMain(
+							{ executionMode: 'trigger', workflowData },
+							executionId,
+						);
+						executionPersistence.deleteInFlightExecution
+							.mockRejectedValueOnce(connectionLost())
+							.mockResolvedValueOnce({ ended: false });
+						executionPersistence.isEndedWith.mockResolvedValueOnce(true);
+
+						expect(await runModuleHandlerThroughRetry(hooks)).toMatchObject({
+							endedByThisSave: true,
+						});
+						expect(executionPersistence.isEndedWith).toHaveBeenCalledWith(executionId, {
+							status: 'success',
+							finished: true,
+							stoppedAt: lostCommitRun.stoppedAt,
+						});
+					});
 				});
 
 				it('should be false for a process that only enqueued the run', async () => {
@@ -1723,6 +1800,133 @@ describe('Execution Lifecycle Hooks', () => {
 					expect(executionRepository.softDelete).not.toHaveBeenCalled();
 					expect(unsavedManualExecutionService.keep).not.toHaveBeenCalled();
 				});
+
+				describe('when the database is unreachable', () => {
+					const connectionRefused = () =>
+						Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), {
+							code: 'ECONNREFUSED',
+						});
+
+					afterEach(() => vi.setSystemTime(now));
+
+					it('should save the outcome once the database is reachable again', async () => {
+						executionPersistence.saveExecutionOutcome
+							.mockRejectedValueOnce(connectionRefused())
+							.mockRejectedValueOnce(connectionRefused());
+
+						const hookRun = lifecycleHooks.runHook('workflowExecuteAfter', [successfulRun, {}]);
+						await vi.advanceTimersByTimeAsync(3000);
+						await hookRun;
+
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(3);
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenLastCalledWith(
+							executionId,
+							expect.objectContaining({ status: 'success', finished: true }),
+							{ requireNotCanceled: true },
+						);
+						expect(push.send).toHaveBeenCalledWith(
+							expect.objectContaining({ type: 'executionFinished' }),
+							pushRef,
+							userId,
+						);
+					});
+
+					it('should save a waiting run with its wait time', async () => {
+						executionPersistence.saveExecutionOutcome.mockRejectedValueOnce(connectionRefused());
+
+						const hookRun = lifecycleHooks.runHook('workflowExecuteAfter', [waitingRun, {}]);
+						await vi.advanceTimersByTimeAsync(1000);
+						await hookRun;
+
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(2);
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenLastCalledWith(
+							executionId,
+							expect.objectContaining({ status: 'waiting', waitTill: waitingRun.waitTill }),
+							{ requireNotCanceled: true },
+						);
+					});
+
+					it('should start the error workflow once, after the failed run is saved', async () => {
+						lifecycleHooks = createHooks('trigger');
+						workflowData.settings = { errorWorkflow: 'error-workflow-id' };
+						ownershipService.getWorkflowProjectCached
+							.calledWith(workflowId)
+							.mockResolvedValue(mock<Project>());
+						executionPersistence.saveExecutionOutcome.mockRejectedValueOnce(connectionRefused());
+
+						const hookRun = lifecycleHooks.runHook('workflowExecuteAfter', [failedRun, {}]);
+						await flushErrorWorkflowDispatch();
+						expect(workflowExecutionService.executeErrorWorkflow).not.toHaveBeenCalled();
+
+						await vi.advanceTimersByTimeAsync(1000);
+						await hookRun;
+						await flushErrorWorkflowDispatch();
+
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(2);
+						expect(workflowExecutionService.executeErrorWorkflow).toHaveBeenCalledTimes(1);
+						expect(workflowStatisticsService.emit).toHaveBeenCalledTimes(1);
+					});
+
+					it('should delete an execution that is not saved once the database is reachable again', async () => {
+						workflowData.settings = { saveDataSuccessExecution: 'none' };
+						lifecycleHooks = createHooks('trigger');
+						executionPersistence.deleteInFlightExecution.mockRejectedValueOnce(
+							new QueryFailedError(
+								'UPDATE',
+								[],
+								Object.assign(new Error('terminating connection due to administrator command'), {
+									code: '57P01',
+								}),
+							),
+						);
+
+						const hookRun = lifecycleHooks.runHook('workflowExecuteAfter', [successfulRun, {}]);
+						await vi.advanceTimersByTimeAsync(1000);
+						await hookRun;
+
+						expect(executionPersistence.deleteInFlightExecution).toHaveBeenCalledTimes(2);
+						expect(executionPersistence.saveExecutionOutcome).not.toHaveBeenCalled();
+					});
+
+					it('should soft delete an unsaved manual execution once the database is reachable again', async () => {
+						workflowData.settings = { saveManualExecutions: false };
+						lifecycleHooks = createHooks();
+						unsavedManualExecutionService.keep.mockResolvedValue(false);
+						executionPersistence.softDeleteWithOutcome.mockRejectedValueOnce(
+							new Error('Connection terminated unexpectedly'),
+						);
+
+						const hookRun = lifecycleHooks.runHook('workflowExecuteAfter', [successfulRun, {}]);
+						await vi.advanceTimersByTimeAsync(1000);
+						await hookRun;
+
+						expect(executionPersistence.softDeleteWithOutcome).toHaveBeenCalledTimes(2);
+					});
+
+					it('should soft delete a kept manual execution once the database is reachable again', async () => {
+						workflowData.settings = { saveManualExecutions: false };
+						lifecycleHooks = createHooks();
+						unsavedManualExecutionService.keep.mockResolvedValue(true);
+						executionRepository.softDelete.mockRejectedValueOnce(connectionRefused());
+
+						const hookRun = lifecycleHooks.runHook('workflowExecuteAfter', [successfulRun, {}]);
+						await vi.advanceTimersByTimeAsync(1000);
+						await hookRun;
+
+						expect(executionRepository.softDelete).toHaveBeenCalledTimes(2);
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(1);
+					});
+
+					it('should not retry a save that fails for another reason', async () => {
+						const error = new RangeError('Invalid string length');
+						executionPersistence.saveExecutionOutcome.mockRejectedValueOnce(error);
+
+						await expect(
+							lifecycleHooks.runHook('workflowExecuteAfter', [successfulRun, {}]),
+						).rejects.toThrow(error);
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(1);
+					});
+				});
 			});
 
 			describe('saving metadata', () => {
@@ -2343,6 +2547,26 @@ describe('Execution Lifecycle Hooks', () => {
 			expect(handlers.nodeFetchedData).toHaveLength(1);
 			expect(handlers.sendResponse).toHaveLength(0);
 			expect(handlers.sendChunk).toHaveLength(0);
+		});
+
+		describe('when the database is unreachable', () => {
+			afterEach(() => vi.setSystemTime(now));
+
+			it('should save the outcome once the database is reachable again', async () => {
+				executionPersistence.saveExecutionOutcome.mockRejectedValueOnce(
+					Object.assign(new Error('the database system is starting up'), { code: '57P03' }),
+				);
+
+				const hookRun = lifecycleHooks.runHook('workflowExecuteAfter', [successfulRun, {}]);
+				await vi.advanceTimersByTimeAsync(1000);
+				await hookRun;
+
+				expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(2);
+				expect(workflowStatisticsService.emit).toHaveBeenCalledWith(
+					'workflowExecutionCompleted',
+					expect.objectContaining({ fullRunData: successfulRun }),
+				);
+			});
 		});
 
 		it.each(['webhook', 'manual', 'trigger'] as const)(
