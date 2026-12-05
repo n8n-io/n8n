@@ -33,8 +33,8 @@ export class DropcontactApi implements ICredentialType {
 
 	test: ICredentialTestRequest = {
 		request: {
-			baseURL: 'https://api.dropcontact.io',
-			url: '/batch',
+			baseURL: 'https://api.dropcontact.com',
+			url: '/v1/enrich/all',
 			method: 'POST',
 			body: {
 				data: [{ email: '' }],
