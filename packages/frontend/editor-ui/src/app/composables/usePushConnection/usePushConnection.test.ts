@@ -437,6 +437,53 @@ describe('usePushConnection composable', () => {
 			expect(showMessage).not.toHaveBeenCalled();
 		});
 
+		it('stops the spinner of a node that finished while the push connection was down on engine v2', async () => {
+			const V2_EXECUTION_ID = '019a3b2c-4d5e-7f60-8a1b-2c3d4e5f6a7b';
+			const executionState = useWorkflowExecutionStateStore(createWorkflowDocumentId(WORKFLOW_ID));
+			useWorkflowsStore().setWorkflowId(WORKFLOW_ID);
+			useExecutionDataStore(createExecutionDataId(V2_EXECUTION_ID)).setExecution({
+				id: V2_EXECUTION_ID,
+				status: 'running',
+				data: { resultData: { runData: {} } },
+			} as IExecutionResponse);
+			executionState.setActiveExecutionId(V2_EXECUTION_ID);
+			executionState.executingNode.addExecutingNode('Fast', V2_EXECUTION_ID, 0, 1);
+			executionState.executingNode.addExecutingNode('Slow', V2_EXECUTION_ID, 1, 2);
+			vi.mocked(makeRestApiRequest).mockResolvedValue({
+				...serverExecution('running'),
+				id: V2_EXECUTION_ID,
+				data: stringify({
+					resultData: {
+						runData: {
+							Fast: [
+								{
+									executionIndex: 5,
+									startTime: 1,
+									executionTime: 1,
+									source: [],
+									executionStatus: 'success',
+								},
+							],
+							Slow: [
+								{
+									executionIndex: 6,
+									startTime: 1,
+									executionTime: 0,
+									source: [],
+									executionStatus: 'running',
+								},
+							],
+						},
+					},
+				}),
+			});
+			pushConnection.initialize();
+
+			await reconnect();
+
+			expect(executionState.executingNode.executingNode).toEqual(['Slow']);
+		});
+
 		it('terminate stops the reconnect resync', async () => {
 			trackExecution();
 			vi.mocked(makeRestApiRequest).mockResolvedValue(serverExecution('success'));

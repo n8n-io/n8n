@@ -38,6 +38,8 @@ import { useEditorContext } from '@/app/composables/useEditorContext';
 import { createEventQueue } from '@n8n/utils/create-event-queue';
 import type { useRouter } from 'vue-router';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
+import { isEngineV2ExecutionId } from '@/features/execution/executions/executions.utils';
+import { useExecutionPushRepair } from './executionPushRepair/useExecutionPushRepair';
 
 export function usePushConnection({ router }: { router: ReturnType<typeof useRouter> }) {
 	const pushStore = usePushConnectionStore();
@@ -50,6 +52,10 @@ export function usePushConnection({ router }: { router: ReturnType<typeof useRou
 	const i18n = useI18n();
 
 	const { enqueue } = createEventQueue<PushMessage>(processEvent);
+	const executionPushRepair = useExecutionPushRepair({
+		workflowDocumentStore,
+		settle: settleTrackedExecution,
+	});
 
 	const removeEventListener = ref<(() => void) | null>(null);
 	const stopReconnectResync = ref<(() => void) | null>(null);
@@ -61,9 +67,19 @@ export function usePushConnection({ router }: { router: ReturnType<typeof useRou
 		stopReconnectResync.value = watch(
 			() => pushStore.isConnected,
 			(isConnected) => {
-				if (isConnected) void resyncTrackedExecution();
+				if (!isConnected) return;
+				const { activeExecutionId } = useWorkflowExecutionStateStore(
+					workflowDocumentStore.value.documentId,
+				);
+				// An engine v2 run can also lose the result of a node that still shows as running.
+				if (activeExecutionId && isEngineV2ExecutionId(activeExecutionId)) {
+					void executionPushRepair.repair('reconnect');
+				} else {
+					void resyncTrackedExecution();
+				}
 			},
 		);
+		executionPushRepair.start();
 	}
 
 	function terminate() {
@@ -73,6 +89,7 @@ export function usePushConnection({ router }: { router: ReturnType<typeof useRou
 		if (typeof stopReconnectResync.value === 'function') {
 			stopReconnectResync.value();
 		}
+		executionPushRepair.stop();
 	}
 
 	// The server drops pushes while the socket is down, so ask it how the tracked run ended.
@@ -127,6 +144,8 @@ export function usePushConnection({ router }: { router: ReturnType<typeof useRou
 	 * Process received push message event by calling the correct handler
 	 */
 	async function processEvent(event: PushMessage) {
+		executionPushRepair.onPushMessage(event);
+
 		// Resolve the current workflow document per event so handlers always act on
 		// the workflow the user is currently viewing, even as they navigate.
 		const options: PushHandlerOptions = {
