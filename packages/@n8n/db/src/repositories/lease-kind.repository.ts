@@ -6,7 +6,11 @@ import { DataSource } from '@n8n/typeorm';
 import { LeaseKind } from '../entities';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
-import { dbClockNowLiteral, dbStatementStartPlusMsLiteral } from '../utils/dialect-time';
+import {
+	dbClockNowLiteral,
+	dbStatementStartLiteral,
+	dbStatementStartPlusMsLiteral,
+} from '../utils/dialect-time';
 
 class LeaseKindTable extends BaseRepository<LeaseKind> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -121,6 +125,41 @@ export class LeaseKindRepository {
 			.update(LeaseKind)
 			.set({ syncLockRoundId: null, syncLockExpiresAt: null })
 			.where('kind = :kind AND "syncLockRoundId" = :roundId', { kind, roundId })
+			.execute();
+	}
+
+	/** Moves lastFullSyncAt to now when the interval has passed; returns the time written only to the instance that moved it. */
+	async takeFullSyncTurn(
+		kind: string,
+		intervalSeconds: number,
+		ctx: OperationContext,
+	): Promise<Date | undefined> {
+		if (!Number.isSafeInteger(intervalSeconds) || intervalSeconds < 1) {
+			throw new UnexpectedError('Full sync interval seconds must be a positive safe integer');
+		}
+		return await this.table.runInTransaction(ctx, async (manager) => {
+			const result = await manager
+				.createQueryBuilder()
+				.update(LeaseKind)
+				.set({ lastFullSyncAt: () => dbStatementStartLiteral(this.isPostgres) })
+				.where(
+					`kind = :kind AND ("lastFullSyncAt" IS NULL OR "lastFullSyncAt" <= ${dbStatementStartPlusMsLiteral(this.isPostgres, -intervalSeconds * 1000)})`,
+					{ kind },
+				)
+				.execute();
+			if (result.affected !== 1) return undefined;
+			const row = await manager.findOneByOrFail(LeaseKind, { kind });
+			return row.lastFullSyncAt ?? undefined;
+		});
+	}
+
+	async returnFullSyncTurn(kind: string, takenAt: Date, ctx: OperationContext): Promise<void> {
+		await this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.update(LeaseKind)
+			.set({ lastFullSyncAt: null })
+			.where('kind = :kind AND "lastFullSyncAt" = :takenAt', { kind, takenAt })
 			.execute();
 	}
 

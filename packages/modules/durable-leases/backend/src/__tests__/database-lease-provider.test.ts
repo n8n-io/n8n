@@ -32,6 +32,7 @@ describe('DatabaseLeaseProvider', () => {
 		backoffBaseSeconds: 5,
 		backoffMaxSeconds: 300,
 		syncLockSeconds: 30,
+		fullPassSeconds: 300,
 	});
 	const options: LeaseKindOptions = { startTimeoutSeconds: 60, maxFailedStarts: 5 };
 	const hold = async () => {};
@@ -424,6 +425,248 @@ describe('DatabaseLeaseProvider', () => {
 			await vi.advanceTimersByTimeAsync(1000);
 			await stopping;
 			expect(stopped).toBe(true);
+		});
+	});
+
+	describe('periodic full pass', () => {
+		const TICK_MIN_MS = 54_000;
+		const TICK_MAX_MS = 66_000;
+		const TAKEN_AT = new Date('2026-01-01T00:00:00.000Z');
+
+		const registerSynced = async (kind = 'test-kind') => {
+			const source = pagedSource();
+			provider.registerSource(kind, source);
+			await provider.registerHolder(kind, options, hold);
+			await vi.advanceTimersByTimeAsync(1000);
+			source.pageDesired.mockClear();
+			return source;
+		};
+
+		it('takes no turn before a kind registers', async () => {
+			kinds.takeFullSyncTurn.mockResolvedValue(TAKEN_AT);
+			provider.registerSource('test-kind', pagedSource());
+
+			await vi.advanceTimersByTimeAsync(3 * TICK_MAX_MS);
+
+			expect(kinds.takeFullSyncTurn).not.toHaveBeenCalled();
+			expect(vi.getTimerCount()).toBe(0);
+		});
+
+		it('takes a turn for each registered kind with a source', async () => {
+			kinds.takeFullSyncTurn.mockResolvedValue(TAKEN_AT);
+			const sourceA = await registerSynced('kind-a');
+			const sourceB = await registerSynced('kind-b');
+			await provider.registerHolder('kind-without-source', options, hold);
+
+			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
+
+			expect(kinds.takeFullSyncTurn).toHaveBeenCalledWith('kind-a', 300, {});
+			expect(kinds.takeFullSyncTurn).toHaveBeenCalledWith('kind-b', 300, {});
+			expect(kinds.takeFullSyncTurn).not.toHaveBeenCalledWith(
+				'kind-without-source',
+				expect.anything(),
+				expect.anything(),
+			);
+			expect(sourceA.pageDesired).toHaveBeenCalledWith(undefined, 1000);
+			expect(sourceB.pageDesired).toHaveBeenCalledWith(undefined, 1000);
+		});
+
+		it('runs no sync when another instance has the turn', async () => {
+			kinds.takeFullSyncTurn.mockResolvedValue(undefined);
+			const source = await registerSynced();
+
+			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
+
+			expect(kinds.takeFullSyncTurn).toHaveBeenCalledWith('test-kind', 300, {});
+			expect(source.pageDesired).not.toHaveBeenCalled();
+		});
+
+		it('does not start a second pass of a kind while its pass is in flight', async () => {
+			kinds.takeFullSyncTurn.mockResolvedValue(TAKEN_AT);
+			const source = await registerSynced();
+			let finishPage!: () => void;
+			source.pageDesired.mockImplementationOnce(
+				async () =>
+					await new Promise((resolve) => {
+						finishPage = () => resolve({ specs: [], nextCursor: undefined });
+					}),
+			);
+
+			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
+			expect(kinds.takeFullSyncTurn).toHaveBeenCalledTimes(1);
+			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
+
+			expect(kinds.takeFullSyncTurn).toHaveBeenCalledTimes(1);
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+			finishPage();
+		});
+
+		it('logs a warning with the kind when the pass fails and runs the next tick', async () => {
+			kinds.takeFullSyncTurn.mockResolvedValue(TAKEN_AT);
+			const source = await registerSynced();
+			source.pageDesired.mockRejectedValueOnce(new Error('source unavailable'));
+
+			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.objectContaining({ kind: 'test-kind' }),
+			);
+			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
+
+			expect(kinds.takeFullSyncTurn).toHaveBeenCalledTimes(2);
+			expect(source.pageDesired).toHaveBeenCalledTimes(2);
+		});
+
+		it('logs a warning with the kind when taking the turn fails and runs the next tick', async () => {
+			kinds.takeFullSyncTurn.mockRejectedValueOnce(new Error('database unavailable'));
+			kinds.takeFullSyncTurn.mockResolvedValue(TAKEN_AT);
+			const source = await registerSynced();
+
+			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.objectContaining({ kind: 'test-kind' }),
+			);
+			expect(source.pageDesired).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
+
+			expect(kinds.takeFullSyncTurn).toHaveBeenCalledTimes(2);
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+		});
+
+		it('hands the turn back when the pass fails', async () => {
+			kinds.takeFullSyncTurn.mockResolvedValue(TAKEN_AT);
+			const source = await registerSynced();
+			source.pageDesired.mockRejectedValueOnce(new Error('source unavailable'));
+
+			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
+
+			expect(kinds.returnFullSyncTurn).toHaveBeenCalledWith('test-kind', TAKEN_AT, {});
+		});
+
+		it('logs a warning with the kind when handing the turn back fails', async () => {
+			kinds.takeFullSyncTurn.mockResolvedValue(TAKEN_AT);
+			kinds.returnFullSyncTurn.mockRejectedValue(new Error('database unavailable'));
+			const source = await registerSynced();
+			source.pageDesired.mockRejectedValueOnce(new Error('source unavailable'));
+
+			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.objectContaining({ kind: 'test-kind', error: new Error('database unavailable') }),
+			);
+		});
+
+		it('hands the turn back when a stop interrupts the pass', async () => {
+			kinds.takeFullSyncTurn.mockResolvedValue(TAKEN_AT);
+			const source = await registerSynced();
+			let finishPage!: () => void;
+			source.pageDesired.mockImplementationOnce(
+				async () =>
+					await new Promise((resolve) => {
+						finishPage = () => resolve({ specs: [], nextCursor: undefined });
+					}),
+			);
+			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
+
+			const stopping = provider.stop();
+			finishPage();
+			await vi.advanceTimersByTimeAsync(1000);
+			await stopping;
+
+			expect(kinds.returnFullSyncTurn).toHaveBeenCalledWith('test-kind', TAKEN_AT, {});
+		});
+
+		it('keeps the turn after a successful pass', async () => {
+			kinds.takeFullSyncTurn.mockResolvedValue(TAKEN_AT);
+			const source = await registerSynced();
+
+			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
+
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+			expect(kinds.returnFullSyncTurn).not.toHaveBeenCalled();
+		});
+
+		it('takes no turn after stop', async () => {
+			kinds.takeFullSyncTurn.mockResolvedValue(undefined);
+			await registerSynced();
+			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
+			expect(kinds.takeFullSyncTurn).toHaveBeenCalledTimes(1);
+
+			await provider.stop();
+			await vi.advanceTimersByTimeAsync(3 * TICK_MAX_MS);
+
+			expect(kinds.takeFullSyncTurn).toHaveBeenCalledTimes(1);
+		});
+
+		it('waits on stop for the pass in flight', async () => {
+			kinds.takeFullSyncTurn.mockResolvedValue(TAKEN_AT);
+			const source = await registerSynced();
+			let finishPage!: () => void;
+			source.pageDesired.mockImplementationOnce(
+				async () =>
+					await new Promise((resolve) => {
+						finishPage = () => resolve({ specs: [], nextCursor: undefined });
+					}),
+			);
+			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+
+			let stopped = false;
+			const stopping = provider.stop().then(() => {
+				stopped = true;
+			});
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(stopped).toBe(false);
+
+			finishPage();
+			await vi.advanceTimersByTimeAsync(1000);
+			await stopping;
+			expect(stopped).toBe(true);
+		});
+
+		it('does not take a turn for the startup sync', async () => {
+			const source = pagedSource();
+			provider.registerSource('test-kind', source);
+
+			await provider.registerHolder('test-kind', options, hold);
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+			expect(kinds.takeFullSyncTurn).not.toHaveBeenCalled();
+		});
+
+		it('does not take a turn for a sync of the kind', async () => {
+			const source = await registerSynced();
+
+			const syncing = provider.sync('test-kind');
+			await vi.advanceTimersByTimeAsync(1000);
+			await syncing;
+
+			expect(source.pageDesired).toHaveBeenCalledTimes(1);
+			expect(kinds.takeFullSyncTurn).not.toHaveBeenCalled();
+		});
+
+		it('ticks one fifth of the full pass interval apart, within ten percent', async () => {
+			const start = Date.now();
+			const tickTimes: number[] = [];
+			kinds.takeFullSyncTurn.mockImplementation(async () => {
+				tickTimes.push(Date.now() - start);
+				return undefined;
+			});
+			await registerSynced();
+
+			await vi.advanceTimersByTimeAsync(TICK_MIN_MS - 1000 - 1);
+			expect(tickTimes).toEqual([]);
+			await vi.advanceTimersByTimeAsync(4 * TICK_MAX_MS);
+
+			expect(tickTimes.length).toBeGreaterThanOrEqual(4);
+			for (const [index, time] of tickTimes.entries()) {
+				const gap = time - (index === 0 ? 0 : tickTimes[index - 1]);
+				expect(gap).toBeGreaterThanOrEqual(TICK_MIN_MS);
+				expect(gap).toBeLessThanOrEqual(TICK_MAX_MS);
+			}
 		});
 	});
 });

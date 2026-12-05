@@ -378,4 +378,122 @@ describe('LeaseKindRepository', () => {
 			});
 		});
 	});
+
+	describe('takeFullSyncTurn', () => {
+		const INTERVAL_SECONDS = 300;
+
+		const readLastFullSyncAt = async () => {
+			const row = await Container.get(DataSource)
+				.getRepository(LeaseKind)
+				.findOneByOrFail({ kind: 'test-kind' });
+			return row.lastFullSyncAt;
+		};
+
+		const readDbNow = async () => {
+			const isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
+			const [row]: { dbNow: Date | string }[] = await Container.get(DataSource).query(
+				`SELECT ${dbNowLiteral(isPostgres)} AS "dbNow"`,
+			);
+			return parseDbTime(row.dbNow).getTime();
+		};
+
+		beforeEach(async () => {
+			await repository.insertIfMissing('test-kind', {});
+		});
+
+		it('takes the first turn and sets the last full sync time from the database time', async () => {
+			const dbBefore = await readDbNow();
+
+			const taken = await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+
+			const dbAfter = await readDbNow();
+			const lastFullSyncAt = await readLastFullSyncAt();
+			expect(taken).toEqual(lastFullSyncAt);
+			expect(lastFullSyncAt!.getTime()).toBeGreaterThanOrEqual(dbBefore - 1000);
+			expect(lastFullSyncAt!.getTime()).toBeLessThanOrEqual(dbAfter + 1000);
+		});
+
+		it.each([
+			{ ageSeconds: 0, expected: false },
+			{ ageSeconds: INTERVAL_SECONDS - 10, expected: false },
+			{ ageSeconds: INTERVAL_SECONDS, expected: true },
+		])(
+			'gives the turn: $expected, when the last full sync time is $ageSeconds seconds old',
+			async ({ ageSeconds, expected }) => {
+				await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+				const first = await readLastFullSyncAt();
+				const movedBack = new Date(first!.getTime() - ageSeconds * 1000);
+				await Container.get(DataSource)
+					.getRepository(LeaseKind)
+					.update({ kind: 'test-kind' }, { lastFullSyncAt: movedBack });
+
+				const taken = await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+
+				expect(taken !== undefined).toBe(expected);
+				const after = (await readLastFullSyncAt())!.getTime();
+				if (expected) expect(after).toBeGreaterThan(movedBack.getTime());
+				else expect(after).toBe(movedBack.getTime());
+			},
+		);
+
+		it('refuses the turn for a kind without a row', async () => {
+			const taken = await repository.takeFullSyncTurn('missing-kind', INTERVAL_SECONDS, {});
+
+			expect(taken).toBeUndefined();
+		});
+
+		it('gives the turn to exactly one of two concurrent takes', async () => {
+			const results = await Promise.all([
+				repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {}),
+				repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {}),
+			]);
+
+			expect(results.filter(Boolean)).toHaveLength(1);
+		});
+
+		it.each([0, -1, Number.NaN, Number.MAX_SAFE_INTEGER + 1])(
+			'throws for interval seconds %s',
+			async (intervalSeconds) => {
+				await expect(repository.takeFullSyncTurn('test-kind', intervalSeconds, {})).rejects.toThrow(
+					'Full sync interval seconds must be a positive safe integer',
+				);
+			},
+		);
+	});
+
+	describe('returnFullSyncTurn', () => {
+		const INTERVAL_SECONDS = 300;
+
+		const readLastFullSyncAt = async () => {
+			const row = await Container.get(DataSource)
+				.getRepository(LeaseKind)
+				.findOneByOrFail({ kind: 'test-kind' });
+			return row.lastFullSyncAt;
+		};
+
+		beforeEach(async () => {
+			await repository.insertIfMissing('test-kind', {});
+		});
+
+		it('clears the turn so the next take succeeds', async () => {
+			const takenAt = await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+
+			await repository.returnFullSyncTurn('test-kind', takenAt!, {});
+
+			expect(await readLastFullSyncAt()).toBeNull();
+			expect(await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {})).toBeDefined();
+		});
+
+		it('keeps a turn that another instance took since', async () => {
+			const takenAt = await repository.takeFullSyncTurn('test-kind', INTERVAL_SECONDS, {});
+			const retakenAt = new Date(takenAt!.getTime() + 1000);
+			await Container.get(DataSource)
+				.getRepository(LeaseKind)
+				.update({ kind: 'test-kind' }, { lastFullSyncAt: retakenAt });
+
+			await repository.returnFullSyncTurn('test-kind', takenAt!, {});
+
+			expect(await readLastFullSyncAt()).toEqual(retakenAt);
+		});
+	});
 });

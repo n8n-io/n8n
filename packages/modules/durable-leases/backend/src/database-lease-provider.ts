@@ -36,6 +36,10 @@ export interface DatabaseLeaseProviderDeps {
 
 type Holder = (lease: Lease<LeaseTransaction>) => Promise<void>;
 
+const FULL_PASS_TICKS = 5;
+
+const FULL_PASS_JITTER = 0.1;
+
 export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 	private readonly sources = new Map<string, LeaseSource>();
 
@@ -50,6 +54,14 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 	private readonly syncedKinds = new Set<string>();
 
 	private readonly startupSyncs = new Set<Promise<void>>();
+
+	private readonly registeredKinds = new Set<string>();
+
+	private readonly periodicKinds = new Set<string>();
+
+	private readonly periodicPasses = new Set<Promise<void>>();
+
+	private periodicTimer: NodeJS.Timeout | undefined;
 
 	private stopped = false;
 
@@ -132,6 +144,8 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			track(this.stoppingManagers, manager.stop());
 			throw error;
 		}
+		this.registeredKinds.add(kind);
+		if (this.periodicTimer === undefined && !this.stopped) this.armPeriodicTimer();
 	}
 
 	registerSource(kind: string, source: LeaseSource): void {
@@ -175,6 +189,48 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		}
 	}
 
+	private armPeriodicTimer(): void {
+		// Several ticks per interval keep a pass at most about a fifth of an interval late; jitter keeps instances from ticking together.
+		const jitter = 1 + (Math.random() * 2 - 1) * FULL_PASS_JITTER;
+		const delayMs = ((this.deps.config.fullPassSeconds * 1000) / FULL_PASS_TICKS) * jitter;
+		this.periodicTimer = setTimeout(() => this.tickPeriodicPass(), delayMs);
+	}
+
+	private tickPeriodicPass(): void {
+		if (this.stopped) return;
+		this.armPeriodicTimer();
+		// A kind joins the pass only after its registration resolved.
+		for (const kind of this.registeredKinds) {
+			const sync = this.syncs.get(kind);
+			if (!sync || this.periodicKinds.has(kind)) continue;
+			this.periodicKinds.add(kind);
+			track(this.periodicPasses, this.runPeriodicPass(kind, sync));
+		}
+	}
+
+	/** Runs a full sync when this instance wins the kind's turn; the instance that moves lastFullSyncAt first wins. */
+	private async runPeriodicPass(kind: string, sync: LeaseKindSync): Promise<void> {
+		let takenAt: Date | undefined;
+		try {
+			takenAt = await this.deps.kinds.takeFullSyncTurn(kind, this.deps.config.fullPassSeconds, {});
+			if (takenAt) await sync.syncAll();
+		} catch (error) {
+			if (takenAt) await this.returnFullSyncTurn(kind, takenAt);
+			if (this.stopped) return;
+			this.deps.logger.warn('Periodic lease sync failed', { kind, error });
+		} finally {
+			this.periodicKinds.delete(kind);
+		}
+	}
+
+	private async returnFullSyncTurn(kind: string, takenAt: Date): Promise<void> {
+		try {
+			await this.deps.kinds.returnFullSyncTurn(kind, takenAt, {});
+		} catch (error) {
+			this.deps.logger.warn('Failed to hand back the full lease sync turn', { kind, error });
+		}
+	}
+
 	async stop(): Promise<void> {
 		this.stopping ??= this.shutDown();
 		await this.stopping;
@@ -182,11 +238,14 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 
 	private async shutDown(): Promise<void> {
 		this.stopped = true;
+		clearTimeout(this.periodicTimer);
+		this.periodicTimer = undefined;
 		// Claimers stop first, so holders release their leases while the session row still exists.
 		await Promise.allSettled([
 			...[...this.syncs.values()].map(async (sync) => await sync.stop()),
 			...[...this.claimers.values()].map(async (claimer) => await claimer.stop()),
 			...this.startupSyncs,
+			...this.periodicPasses,
 		]);
 		const stops = [...this.managers.values()].map(async (manager) => await manager.stop());
 		await Promise.allSettled([...stops, ...this.stoppingManagers]);
