@@ -75,6 +75,10 @@ export {
 	type LeaseAssignment,
 	type LeaseHolderFence,
 } from './lease.repository';
+export {
+	TriggerEventKeyRepository,
+	TRIGGER_EVENT_KEY_PRUNE_GRACE_MS,
+} from './trigger-event-key.repository';
 export { LicenseMetricsRepository } from './license-metrics.repository';
 export { ProjectPoolSettingsRepository } from './project-pool-settings.repository.ee';
 export { ProjectWorkflowReviewSettingsRepository } from './project-workflow-review-settings.repository.ee';

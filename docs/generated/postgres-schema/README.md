@@ -182,6 +182,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.test_case_execution](public.test_case_execution.md) | 14 |  | BASE TABLE |
 | [public.test_run](public.test_run.md) | 16 |  | BASE TABLE |
 | [public.token_exchange_jti](public.token_exchange_jti.md) | 3 |  | BASE TABLE |
+| [public.trigger_event_key](public.trigger_event_key.md) | 6 |  | BASE TABLE |
 | [public.trusted_key](public.trusted_key.md) | 4 |  | BASE TABLE |
 | [public.trusted_key_source](public.trusted_key_source.md) | 8 |  | BASE TABLE |
 | [public.trusted_source](public.trusted_source.md) | 16 |  | BASE TABLE |
@@ -2353,6 +2354,14 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   timestamp_3__with_time_zone expiresAt
   varchar_255_ jti
+}
+"public.trigger_event_key" {
+  varchar_36_ executionId
+  timestamp_3__with_time_zone expiresAt
+  varchar_255_ key
+  varchar_16_ status
+  integer windowSeconds
+  varchar_36_ workflowId
 }
 "public.trusted_key" {
   timestamp_3__with_time_zone createdAt

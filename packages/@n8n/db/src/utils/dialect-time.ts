@@ -51,6 +51,18 @@ export function dbNowPlusMsLiteral(isPostgres: boolean, ms: number): string {
 }
 
 /**
+ * DB-clock `now` plus a number of seconds held in a column, per dialect.
+ * `columnExpr` must already be a safe SQL fragment (a quoted column name), never
+ * caller input.
+ */
+export function dbNowPlusColumnSecondsLiteral(isPostgres: boolean, columnExpr: string): string {
+	if (isPostgres) {
+		return `CURRENT_TIMESTAMP(3) + (${columnExpr} * interval '1 second')`;
+	}
+	return `STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW', '+' || ${columnExpr} || ' seconds')`;
+}
+
+/**
  * A column's value plus a millisecond offset, per dialect. Unlike
  * {@link dbNowPlusMsLiteral}, the base is a stored column, not DB-now, so a value
  * derived from another column isn't re-anchored to the current instant.
