@@ -401,7 +401,13 @@ interface Generation {
 	promise: Promise<EvalMockHttpResponse>;
 	controller: AbortController;
 	waiters: number;
+	/** Times this answer was served from the cache. */
+	hits: number;
 }
+
+// A node that gets the same answer this many times is caught in a loop (most often a list that
+// never reports its last page), so the mock stops it with an error instead of a timeout.
+const MAX_CACHED_REPLIES = 200;
 
 async function awaitGeneration(
 	generation: Generation,
@@ -514,6 +520,11 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 			// A generation that every caller gave up is dead until it settles. A new request starts its own.
 			const cached = cachedEntry?.controller.signal.aborted ? undefined : cachedEntry;
 			if (cached) {
+				if (++cached.hits > MAX_CACHED_REPLIES) {
+					throw new OperationalError(
+						`The mock served the same answer to this request ${MAX_CACHED_REPLIES} times. The node is likely in a loop, for example asking for the next page of a list forever`,
+					);
+				}
 				Container.get(Logger).debug(
 					`[EvalMock] Serving cached mock for ${requestOptions.method ?? 'GET'} ${extractEndpoint(requestOptions.url, options?.redactSecrets)} ("${node.name}")`,
 				);
@@ -540,7 +551,7 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				now: options?.now,
 				timeZone: options?.timeZone,
 			});
-			const generation: Generation = { promise: pending, controller, waiters: 0 };
+			const generation: Generation = { promise: pending, controller, waiters: 0, hits: 0 };
 
 			if (cacheKey) {
 				responseCache.set(cacheKey, generation);
@@ -1272,6 +1283,17 @@ function applyEndpointNormalizers(
 ): void {
 	normalizeGmailRawMessage(request, spec);
 	normalizeDriveResumableInit(request, spec);
+	normalizeGoogleLastPage(request, spec);
+}
+
+/**
+ * Google leaves `nextPageToken` out of the last page and never sends it as null. The Google
+ * nodes stop paging only when the field is missing or empty, so a null from the model makes
+ * them ask for the same page forever.
+ */
+function normalizeGoogleLastPage(request: { url: string }, spec: MockResponseSpec): void {
+	if (!extractHostname(request.url)?.endsWith('googleapis.com')) return;
+	if (isRecord(spec.body) && spec.body.nextPageToken === null) delete spec.body.nextPageToken;
 }
 
 /**
