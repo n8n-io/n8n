@@ -6,6 +6,7 @@ import {
 	INSTANCE_AI_CONCISE_STYLE_FLAG,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
+	RECOMMENDED_SKILLS_FLAG,
 	WORKFLOWS_IN_SKILLS_FLAG,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
 } from '@n8n/api-types';
@@ -212,7 +213,7 @@ export const PREFERENCES_EMPTY_STATE_EXPERIMENT = createExperiment('127_preferen
 	assistant: 'assistant',
 });
 
-export const RECOMMENDED_SKILLS_EXPERIMENT = createExperiment('143_recommended_skills');
+export const RECOMMENDED_SKILLS_EXPERIMENT = createExperiment(RECOMMENDED_SKILLS_FLAG);
 
 /** Boolean flag. It gates the node version picker in the node settings. */
 export const NODE_VERSION_PICKER_EXPERIMENT = createExperiment('154_node_version_picker');
