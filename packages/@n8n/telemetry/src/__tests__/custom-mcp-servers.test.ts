@@ -13,6 +13,7 @@ const builderEvents = [
 	events.USER_RESTORED_ACCESS_TO_CUSTOM_MCP_SERVER,
 	events.USER_CHANGED_CUSTOM_MCP_SERVER_URL,
 	events.USER_DELETED_CUSTOM_MCP_SERVER,
+	events.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
 ];
 const clientEvents = [
 	events.USER_CONNECTED_TO_CUSTOM_MCP_SERVER,
@@ -352,6 +353,46 @@ describe('custom MCP server events', () => {
 			getEventValidationError(events.USER_CHANGED_CUSTOM_MCP_SERVER_URL, {
 				...changed,
 				connection_count: -1,
+			}),
+		).not.toBeNull();
+	});
+
+	it('accepts builder action failure events with and without optional server_id, tool_kind, and thread_id', () => {
+		const createFailure = {
+			action: 'create_server',
+			error_reason: 'conflict',
+			error_name: 'McpServerUrlTakenError',
+			user_id: 'user-1',
+			source: 'ui',
+		};
+		expect(
+			getEventValidationError(events.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED, createFailure),
+		).toBeNull();
+
+		expect(
+			getEventValidationError(events.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED, {
+				action: 'add_tool',
+				error_reason: 'permission',
+				error_name: 'ForbiddenError',
+				server_id: 'server-1',
+				tool_kind: 'agent',
+				user_id: 'user-1',
+				source: 'assistant',
+				thread_id: 'thread-1',
+			}),
+		).toBeNull();
+
+		expect(
+			getEventValidationError(events.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED, {
+				...createFailure,
+				action: 'draft_tool',
+			}),
+		).not.toBeNull();
+
+		expect(
+			getEventValidationError(events.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED, {
+				...createFailure,
+				error_reason: 'unknown',
 			}),
 		).not.toBeNull();
 	});

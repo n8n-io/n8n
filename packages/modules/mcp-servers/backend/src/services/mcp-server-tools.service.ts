@@ -50,8 +50,10 @@ import {
 	type WorkflowToolListItem,
 	type WorkflowToolRefusal,
 } from '../ports/workflow-tool.port';
+import { classifyMcpServerBuilderError } from '../utils/mcp-server-builder-error';
 import type {
 	McpServerActor,
+	McpServerBuilderAction,
 	McpServerToolDraftStatus,
 	McpServerToolUpdatedField,
 } from '../utils/mcp-server-events';
@@ -327,55 +329,64 @@ export class McpServerToolsService {
 		skillIds: string[],
 		actor: McpServerActor,
 	): Promise<McpServerToolResponse[]> {
-		const server = await this.findServer(projectId, serverId);
-		const uniqueSkillIds = [...new Set(skillIds)];
-		const existing = await this.tools.listByServerAndKind(server.id, 'skill');
-		const taken = uniqueSkillIds.find((skillId) =>
-			existing.some((row) => row.targetId === skillId),
-		);
-		if (taken) throw new McpServerSkillTakenError(taken);
-		if (existing.length + uniqueSkillIds.length > MCP_SERVER_SKILLS_MAX_COUNT) {
-			throw new BadRequestError(`A server can hold at most ${MCP_SERVER_SKILLS_MAX_COUNT} skills.`);
-		}
-
-		const checks = await this.skills.check(projectId, uniqueSkillIds, user);
-		const items = uniqueSkillIds.map((skillId) => {
-			const check = checks.get(skillId);
-			if (!check?.available) {
-				throw new BadRequestError(
-					check?.reason === 'moved'
-						? `The skill "${skillId}" belongs to another project.`
-						: `The skill "${skillId}" does not exist.`,
+		return await this.withFailureEvent(
+			'add_tool',
+			actor,
+			{ serverId, toolKind: 'skill' },
+			async () => {
+				const server = await this.findServer(projectId, serverId);
+				const uniqueSkillIds = [...new Set(skillIds)];
+				const existing = await this.tools.listByServerAndKind(server.id, 'skill');
+				const taken = uniqueSkillIds.find((skillId) =>
+					existing.some((row) => row.targetId === skillId),
 				);
-			}
-			return {
-				skillId,
-				key: skillItemKey(skillId),
-				description: check.description,
-				toolData: skillItemData(check.name),
-			};
-		});
+				if (taken) throw new McpServerSkillTakenError(taken);
+				if (existing.length + uniqueSkillIds.length > MCP_SERVER_SKILLS_MAX_COUNT) {
+					throw new BadRequestError(
+						`A server can hold at most ${MCP_SERVER_SKILLS_MAX_COUNT} skills.`,
+					);
+				}
 
-		let saved: McpServerTool[];
-		try {
-			saved = await this.tools.addSkills(server.id, items);
-		} catch (error) {
-			// A parallel add of the same skill took its key first.
-			if (error instanceof McpServerToolNameTakenError) {
-				throw new McpServerSkillTakenError(uniqueSkillIds[0]);
-			}
-			throw error;
-		}
-		for (const tool of saved) {
-			this.events.emit('mcp-server-tool-added', {
-				...actor,
-				serverId: server.id,
-				toolId: tool.id,
-				toolKind: tool.kind,
-				draftSource: tool.draftSource,
-			});
-		}
-		return saved.map((tool) => toSkillResponse(tool, checks.get(tool.targetId ?? '')));
+				const checks = await this.skills.check(projectId, uniqueSkillIds, user);
+				const items = uniqueSkillIds.map((skillId) => {
+					const check = checks.get(skillId);
+					if (!check?.available) {
+						throw new BadRequestError(
+							check?.reason === 'moved'
+								? `The skill "${skillId}" belongs to another project.`
+								: `The skill "${skillId}" does not exist.`,
+						);
+					}
+					return {
+						skillId,
+						key: skillItemKey(skillId),
+						description: check.description,
+						toolData: skillItemData(check.name),
+					};
+				});
+
+				let saved: McpServerTool[];
+				try {
+					saved = await this.tools.addSkills(server.id, items);
+				} catch (error) {
+					// A parallel add of the same skill took its key first.
+					if (error instanceof McpServerToolNameTakenError) {
+						throw new McpServerSkillTakenError(uniqueSkillIds[0]);
+					}
+					throw error;
+				}
+				for (const tool of saved) {
+					this.events.emit('mcp-server-tool-added', {
+						...actor,
+						serverId: server.id,
+						toolId: tool.id,
+						toolKind: tool.kind,
+						draftSource: tool.draftSource,
+					});
+				}
+				return saved.map((tool) => toSkillResponse(tool, checks.get(tool.targetId ?? '')));
+			},
+		);
 	}
 
 	/** One tool of a server. It checks only this tool, not every tool of the server. */
@@ -583,77 +594,87 @@ export class McpServerToolsService {
 			allowDraft?: boolean;
 		},
 	): Promise<McpServerToolResponse[]> {
-		const server = await this.findServer(projectId, serverId);
-		const existing = await this.tools.listByServer(server.id);
-		const added = targetIdsOf(existing, 'workflow');
-		const taken = new Set(existing.map((tool) => tool.toolName));
-		const uniqueWorkflowIds = [...new Set(workflowIds)];
-		const hasCustomFields =
-			options?.toolName !== undefined ||
-			options?.description !== undefined ||
-			options?.draftSource !== undefined ||
-			options?.inputDescriptions !== undefined;
-		if (hasCustomFields && uniqueWorkflowIds.length > 1) {
-			throw new BadRequestError('Custom tool fields apply only when adding a single workflow.');
-		}
+		return await this.withFailureEvent(
+			'add_tool',
+			actor,
+			{ serverId, toolKind: 'workflow' },
+			async () => {
+				const server = await this.findServer(projectId, serverId);
+				const existing = await this.tools.listByServer(server.id);
+				const added = targetIdsOf(existing, 'workflow');
+				const taken = new Set(existing.map((tool) => tool.toolName));
+				const uniqueWorkflowIds = [...new Set(workflowIds)];
+				const hasCustomFields =
+					options?.toolName !== undefined ||
+					options?.description !== undefined ||
+					options?.draftSource !== undefined ||
+					options?.inputDescriptions !== undefined;
+				if (hasCustomFields && uniqueWorkflowIds.length > 1) {
+					throw new BadRequestError('Custom tool fields apply only when adding a single workflow.');
+				}
 
-		const newTools: NewWorkflowTool[] = [];
-		const brokenByWorkflowId = new Map<string, McpServerToolBrokenReason | null>();
-		const triggerByWorkflowId = new Map<string, CustomMcpWorkflowTriggerKind>();
-		for (const workflowId of uniqueWorkflowIds) {
-			if (added.has(workflowId)) {
-				throw new McpServerWorkflowToolTakenError(workflowId);
-			}
-			const described = await this.workflows.describe(
-				projectId,
-				workflowId,
-				options?.allowDraft ? { allowDraft: true } : undefined,
-			);
-			if (!described.callable) {
-				const reason = UNAVAILABLE_REASONS[described.reason];
-				throw new BadRequestError(
-					reason
-						? `The workflow "${workflowId}" cannot be a tool: ${reason}.`
-						: `The project has no workflow "${workflowId}".`,
+				const newTools: NewWorkflowTool[] = [];
+				const brokenByWorkflowId = new Map<string, McpServerToolBrokenReason | null>();
+				const triggerByWorkflowId = new Map<string, CustomMcpWorkflowTriggerKind>();
+				for (const workflowId of uniqueWorkflowIds) {
+					if (added.has(workflowId)) {
+						throw new McpServerWorkflowToolTakenError(workflowId);
+					}
+					const described = await this.workflows.describe(
+						projectId,
+						workflowId,
+						options?.allowDraft ? { allowDraft: true } : undefined,
+					);
+					if (!described.callable) {
+						const reason = UNAVAILABLE_REASONS[described.reason];
+						throw new BadRequestError(
+							reason
+								? `The workflow "${workflowId}" cannot be a tool: ${reason}.`
+								: `The project has no workflow "${workflowId}".`,
+						);
+					}
+					let toolName: string;
+					if (options?.toolName !== undefined) {
+						if (taken.has(options.toolName)) throw new McpServerToolNameTakenError();
+						toolName = options.toolName;
+					} else {
+						toolName = uniqueToolName(toToolName(described.name), taken);
+					}
+					taken.add(toolName);
+					brokenByWorkflowId.set(
+						workflowId,
+						described.published === false ? 'not_published' : null,
+					);
+					if (described.trigger) triggerByWorkflowId.set(workflowId, described.trigger);
+					const rawDescription = options?.description ?? described.description ?? '';
+					const toolData = options?.inputDescriptions
+						? addedInputSettings(options.inputDescriptions, inputNamesOf(described.inputSchema))
+						: undefined;
+					newTools.push({
+						workflowId,
+						toolName,
+						description: rawDescription.trim().slice(0, MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH),
+						...(options?.draftSource ? { draftSource: options.draftSource } : {}),
+						...(toolData ? { toolData } : {}),
+					});
+				}
+
+				const saved = await this.tools.addWorkflowTools(server.id, newTools);
+				for (const tool of saved) {
+					const workflowTrigger = triggerByWorkflowId.get(tool.targetId ?? '');
+					this.events.emit('mcp-server-tool-added', {
+						...actor,
+						serverId: server.id,
+						toolId: tool.id,
+						toolKind: tool.kind,
+						draftSource: tool.draftSource,
+						...(workflowTrigger && { workflowTrigger }),
+					});
+				}
+				return saved.map((tool) =>
+					toToolResponse(tool, brokenByWorkflowId.get(tool.targetId ?? '') ?? null),
 				);
-			}
-			let toolName: string;
-			if (options?.toolName !== undefined) {
-				if (taken.has(options.toolName)) throw new McpServerToolNameTakenError();
-				toolName = options.toolName;
-			} else {
-				toolName = uniqueToolName(toToolName(described.name), taken);
-			}
-			taken.add(toolName);
-			brokenByWorkflowId.set(workflowId, described.published === false ? 'not_published' : null);
-			if (described.trigger) triggerByWorkflowId.set(workflowId, described.trigger);
-			const rawDescription = options?.description ?? described.description ?? '';
-			const toolData = options?.inputDescriptions
-				? addedInputSettings(options.inputDescriptions, inputNamesOf(described.inputSchema))
-				: undefined;
-			newTools.push({
-				workflowId,
-				toolName,
-				description: rawDescription.trim().slice(0, MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH),
-				...(options?.draftSource ? { draftSource: options.draftSource } : {}),
-				...(toolData ? { toolData } : {}),
-			});
-		}
-
-		const saved = await this.tools.addWorkflowTools(server.id, newTools);
-		for (const tool of saved) {
-			const workflowTrigger = triggerByWorkflowId.get(tool.targetId ?? '');
-			this.events.emit('mcp-server-tool-added', {
-				...actor,
-				serverId: server.id,
-				toolId: tool.id,
-				toolKind: tool.kind,
-				draftSource: tool.draftSource,
-				...(workflowTrigger && { workflowTrigger }),
-			});
-		}
-		return saved.map((tool) =>
-			toToolResponse(tool, brokenByWorkflowId.get(tool.targetId ?? '') ?? null),
+			},
 		);
 	}
 
@@ -691,37 +712,44 @@ export class McpServerToolsService {
 			allowDraft?: boolean;
 		},
 	): Promise<McpServerToolResponse> {
-		await this.assertCanAddAgents(user, projectId);
-		const server = await this.findServer(projectId, serverId);
-		const existing = await this.tools.listByServer(server.id);
-		if (targetIdsOf(existing, 'agent').has(agentId)) {
-			throw new McpServerAgentToolTakenError(agentId);
-		}
-		const described = await this.agents.describe(projectId, agentId, {
-			allowDraft: options?.allowDraft ?? true,
-		});
-		if (!described.callable) {
-			throw new BadRequestError(agentRefusalMessage(agentId, described.reason));
-		}
-		const taken = new Set(existing.map((tool) => tool.toolName));
-		if (options?.toolName !== undefined && taken.has(options.toolName)) {
-			throw new McpServerToolNameTakenError();
-		}
-		const rawDescription = options?.description ?? described.description ?? '';
-		const saved = await this.tools.addAgentTool(server.id, {
-			agentId,
-			toolName: options?.toolName ?? uniqueToolName(toToolName(described.name), taken),
-			description: rawDescription.trim().slice(0, MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH),
-			...(options?.draftSource ? { draftSource: options.draftSource } : {}),
-		});
-		this.events.emit('mcp-server-tool-added', {
-			...actor,
-			serverId: server.id,
-			toolId: saved.id,
-			toolKind: saved.kind,
-			draftSource: saved.draftSource,
-		});
-		return toToolResponse(saved, described.reason ?? null);
+		return await this.withFailureEvent(
+			'add_tool',
+			actor,
+			{ serverId, toolKind: 'agent' },
+			async () => {
+				await this.assertCanAddAgents(user, projectId);
+				const server = await this.findServer(projectId, serverId);
+				const existing = await this.tools.listByServer(server.id);
+				if (targetIdsOf(existing, 'agent').has(agentId)) {
+					throw new McpServerAgentToolTakenError(agentId);
+				}
+				const described = await this.agents.describe(projectId, agentId, {
+					allowDraft: options?.allowDraft ?? true,
+				});
+				if (!described.callable) {
+					throw new BadRequestError(agentRefusalMessage(agentId, described.reason));
+				}
+				const taken = new Set(existing.map((tool) => tool.toolName));
+				if (options?.toolName !== undefined && taken.has(options.toolName)) {
+					throw new McpServerToolNameTakenError();
+				}
+				const rawDescription = options?.description ?? described.description ?? '';
+				const saved = await this.tools.addAgentTool(server.id, {
+					agentId,
+					toolName: options?.toolName ?? uniqueToolName(toToolName(described.name), taken),
+					description: rawDescription.trim().slice(0, MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH),
+					...(options?.draftSource ? { draftSource: options.draftSource } : {}),
+				});
+				this.events.emit('mcp-server-tool-added', {
+					...actor,
+					serverId: server.id,
+					toolId: saved.id,
+					toolKind: saved.kind,
+					draftSource: saved.draftSource,
+				});
+				return toToolResponse(saved, described.reason ?? null);
+			},
+		);
 	}
 
 	async addNodeTool(
@@ -731,21 +759,28 @@ export class McpServerToolsService {
 		node: McpServerNodeTool,
 		actor: McpServerActor,
 	): Promise<McpServerToolResponse> {
-		const server = await this.findServer(projectId, serverId);
-		const description = await this.checkNode(user, projectId, node);
-		const saved = await this.tools.addNodeTool(server.id, {
-			toolName: await this.nodeToolName(server.id, node.name),
-			description,
-			node,
-		});
-		this.events.emit('mcp-server-tool-added', {
-			...actor,
-			serverId: server.id,
-			toolId: saved.id,
-			toolKind: saved.kind,
-			draftSource: saved.draftSource,
-		});
-		return toToolResponse(saved, null);
+		return await this.withFailureEvent(
+			'add_tool',
+			actor,
+			{ serverId, toolKind: 'node' },
+			async () => {
+				const server = await this.findServer(projectId, serverId);
+				const description = await this.checkNode(user, projectId, node);
+				const saved = await this.tools.addNodeTool(server.id, {
+					toolName: await this.nodeToolName(server.id, node.name),
+					description,
+					node,
+				});
+				this.events.emit('mcp-server-tool-added', {
+					...actor,
+					serverId: server.id,
+					toolId: saved.id,
+					toolKind: saved.kind,
+					draftSource: saved.draftSource,
+				});
+				return toToolResponse(saved, null);
+			},
+		);
 	}
 
 	async updateNodeTool(
@@ -756,40 +791,44 @@ export class McpServerToolsService {
 		node: McpServerNodeTool,
 		actor: McpServerActor,
 	): Promise<McpServerToolResponse> {
-		const tool = await this.findTool(projectId, serverId, toolId);
-		if (tool.kind !== 'node') throw new BadRequestError('Only a node tool has a node.');
-		const description = await this.checkNode(user, projectId, node);
-		const prevNode = readNodeTool(tool.toolData);
-		const toolName =
-			prevNode?.name === node.name
-				? tool.toolName
-				: await this.nodeToolName(tool.serverId, node.name, tool.id);
-		const updated = await this.tools.updateInServer(tool.serverId, tool.id, {
-			toolName,
-			description,
-			toolData: { node },
+		const meta: { serverId: string; toolKind?: McpServerToolKind } = { serverId };
+		return await this.withFailureEvent('update_tool', actor, meta, async () => {
+			const tool = await this.findTool(projectId, serverId, toolId);
+			meta.toolKind = tool.kind;
+			if (tool.kind !== 'node') throw new BadRequestError('Only a node tool has a node.');
+			const description = await this.checkNode(user, projectId, node);
+			const prevNode = readNodeTool(tool.toolData);
+			const toolName =
+				prevNode?.name === node.name
+					? tool.toolName
+					: await this.nodeToolName(tool.serverId, node.name, tool.id);
+			const updated = await this.tools.updateInServer(tool.serverId, tool.id, {
+				toolName,
+				description,
+				toolData: { node },
+			});
+			if (!updated) throw new McpServerToolNotFoundError();
+			const fields: McpServerToolUpdatedField[] = [
+				...(toolName !== tool.toolName ? (['tool_name'] as const) : []),
+				...(description !== tool.description ? (['description'] as const) : []),
+			];
+			if (
+				fields.length === 0 ||
+				JSON.stringify(prevNode?.nodeParameters) !== JSON.stringify(node.nodeParameters) ||
+				JSON.stringify(prevNode?.credentials) !== JSON.stringify(node.credentials)
+			) {
+				fields.push('inputs');
+			}
+			this.events.emit('mcp-server-tool-updated', {
+				...actor,
+				serverId: updated.serverId,
+				toolId: updated.id,
+				toolKind: updated.kind,
+				fields,
+				draftSource: updated.draftSource,
+			});
+			return toToolResponse(updated, null);
 		});
-		if (!updated) throw new McpServerToolNotFoundError();
-		const fields: McpServerToolUpdatedField[] = [
-			...(toolName !== tool.toolName ? (['tool_name'] as const) : []),
-			...(description !== tool.description ? (['description'] as const) : []),
-		];
-		if (
-			fields.length === 0 ||
-			JSON.stringify(prevNode?.nodeParameters) !== JSON.stringify(node.nodeParameters) ||
-			JSON.stringify(prevNode?.credentials) !== JSON.stringify(node.credentials)
-		) {
-			fields.push('inputs');
-		}
-		this.events.emit('mcp-server-tool-updated', {
-			...actor,
-			serverId: updated.serverId,
-			toolId: updated.id,
-			toolKind: updated.kind,
-			fields,
-			draftSource: updated.draftSource,
-		});
-		return toToolResponse(updated, null);
 	}
 
 	private async nodeToolName(
@@ -827,47 +866,54 @@ export class McpServerToolsService {
 		actor: McpServerActor,
 		draftSource: Extract<McpServerToolDraftSource, 'ai' | 'edited'> = 'edited',
 	): Promise<McpServerToolResponse> {
-		const tool = await this.findTool(projectId, serverId, toolId);
-		if (tool.kind === 'skill') {
-			throw new BadRequestError(
-				'A skill keeps its own name and description. Edit the skill instead.',
-			);
-		}
-		if (tool.kind === 'node') {
-			throw new McpServerNodeToolTextFixedError();
-		}
-		const { inputs, ...textChanges } = changes;
-		const textChanged = textChanges.toolName !== undefined || textChanges.description !== undefined;
-		const toolData =
-			inputs && Object.keys(inputs).length > 0
-				? await this.inputSettingsChange(projectId, tool, inputs)
-				: undefined;
-		const fields: McpServerToolUpdatedField[] = [
-			...(textChanges.toolName !== undefined ? (['tool_name'] as const) : []),
-			...(textChanges.description !== undefined ? (['description'] as const) : []),
-			...(toolData ? (['inputs'] as const) : []),
-		];
-		const update: McpServerToolChanges = {
-			...textChanges,
-			...(textChanged && { draftSource }),
-			...(toolData && { toolData }),
-		};
-		const updated =
-			textChanged || toolData
-				? await this.tools.updateInServer(tool.serverId, tool.id, update)
-				: tool;
-		if (!updated) throw new McpServerToolNotFoundError();
-		if (fields.length > 0) {
-			this.events.emit('mcp-server-tool-updated', {
-				...actor,
-				serverId: updated.serverId,
-				toolId: updated.id,
-				toolKind: updated.kind,
-				fields,
-				draftSource: updated.draftSource,
-			});
-		}
-		return toToolResponse(updated, await this.brokenReason(projectId, updated));
+		const meta: { serverId: string; toolKind?: McpServerToolKind } = { serverId };
+		const saved = await this.withFailureEvent('update_tool', actor, meta, async () => {
+			const tool = await this.findTool(projectId, serverId, toolId);
+			meta.toolKind = tool.kind;
+			if (tool.kind === 'skill') {
+				throw new BadRequestError(
+					'A skill keeps its own name and description. Edit the skill instead.',
+				);
+			}
+			if (tool.kind === 'node') {
+				throw new McpServerNodeToolTextFixedError();
+			}
+			const { inputs, ...textChanges } = changes;
+			const textChanged =
+				textChanges.toolName !== undefined || textChanges.description !== undefined;
+			const toolData =
+				inputs && Object.keys(inputs).length > 0
+					? await this.inputSettingsChange(projectId, tool, inputs)
+					: undefined;
+			const fields: McpServerToolUpdatedField[] = [
+				...(textChanges.toolName !== undefined ? (['tool_name'] as const) : []),
+				...(textChanges.description !== undefined ? (['description'] as const) : []),
+				...(toolData ? (['inputs'] as const) : []),
+			];
+			const update: McpServerToolChanges = {
+				...textChanges,
+				...(textChanged && { draftSource }),
+				...(toolData && { toolData }),
+			};
+			const updated =
+				textChanged || toolData
+					? await this.tools.updateInServer(tool.serverId, tool.id, update)
+					: tool;
+			if (!updated) throw new McpServerToolNotFoundError();
+			if (fields.length > 0) {
+				this.events.emit('mcp-server-tool-updated', {
+					...actor,
+					serverId: updated.serverId,
+					toolId: updated.id,
+					toolKind: updated.kind,
+					fields,
+					draftSource: updated.draftSource,
+				});
+			}
+			return updated;
+		});
+		// The change is saved. A failed read of the response is not a failed builder action.
+		return toToolResponse(saved, await this.brokenReason(projectId, saved));
 	}
 
 	/**
@@ -1319,21 +1365,25 @@ export class McpServerToolsService {
 		toolId: string,
 		actor: McpServerActor,
 	): Promise<void> {
-		const tool = await this.findTool(projectId, serverId, toolId);
-		const deleted = await this.tools.deleteInServer(tool.serverId, tool.id);
-		if (deleted) {
-			const toolAgeSeconds =
-				tool.createdAt instanceof Date
-					? Math.max(0, Math.floor((Date.now() - tool.createdAt.getTime()) / 1000))
-					: 0;
-			this.events.emit('mcp-server-tool-removed', {
-				...actor,
-				serverId: tool.serverId,
-				toolId: tool.id,
-				toolKind: tool.kind,
-				toolAgeSeconds,
-			});
-		}
+		const meta: { serverId: string; toolKind?: McpServerToolKind } = { serverId };
+		await this.withFailureEvent('remove_tool', actor, meta, async () => {
+			const tool = await this.findTool(projectId, serverId, toolId);
+			meta.toolKind = tool.kind;
+			const deleted = await this.tools.deleteInServer(tool.serverId, tool.id);
+			if (deleted) {
+				const toolAgeSeconds =
+					tool.createdAt instanceof Date
+						? Math.max(0, Math.floor((Date.now() - tool.createdAt.getTime()) / 1000))
+						: 0;
+				this.events.emit('mcp-server-tool-removed', {
+					...actor,
+					serverId: tool.serverId,
+					toolId: tool.id,
+					toolKind: tool.kind,
+					toolAgeSeconds,
+				});
+			}
+		});
 	}
 
 	/**
@@ -1372,6 +1422,29 @@ export class McpServerToolsService {
 			}
 		}
 		return counts;
+	}
+
+	private async withFailureEvent<T>(
+		action: McpServerBuilderAction,
+		actor: McpServerActor,
+		meta: { serverId: string; toolKind?: McpServerToolKind },
+		fn: () => Promise<T>,
+	): Promise<T> {
+		try {
+			return await fn();
+		} catch (error) {
+			const { errorReason, errorName } = classifyMcpServerBuilderError(error);
+			this.events.emit('mcp-server-builder-action-failed', {
+				...actor,
+				action,
+				errorReason,
+				errorName,
+				// The id comes from the request path. Send only a valid id, never other text.
+				...(isId(meta.serverId) && { serverId: meta.serverId }),
+				...(meta.toolKind !== undefined && { toolKind: meta.toolKind }),
+			});
+			throw error;
+		}
 	}
 
 	private async assertCanAddAgents(user: User, projectId: string): Promise<void> {

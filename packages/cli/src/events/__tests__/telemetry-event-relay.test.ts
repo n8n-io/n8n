@@ -7773,6 +7773,57 @@ describe('TelemetryEventRelay', () => {
 				},
 			);
 		});
+
+		it('tracks a failed builder action with server_id, tool_kind, and thread_id when present', () => {
+			mcpEventService.emit('mcp-server-builder-action-failed', {
+				action: 'add_tool',
+				errorReason: 'conflict',
+				errorName: 'McpServerToolNameTakenError',
+				serverId: 'server-1',
+				toolKind: 'workflow',
+				userId: 'user-1',
+				source: 'assistant',
+				threadId: 'thread-1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
+				{
+					action: 'add_tool',
+					error_reason: 'conflict',
+					error_name: 'McpServerToolNameTakenError',
+					server_id: 'server-1',
+					tool_kind: 'workflow',
+					user_id: 'user-1',
+					source: 'assistant',
+					thread_id: 'thread-1',
+				},
+			);
+		});
+
+		it('tracks a failed create_server action without server_id, tool_kind, or thread_id', () => {
+			mcpEventService.emit('mcp-server-builder-action-failed', {
+				action: 'create_server',
+				errorReason: 'conflict',
+				errorName: 'McpServerUrlTakenError',
+				userId: 'user-1',
+				source: 'mcp',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
+				{
+					action: 'create_server',
+					error_reason: 'conflict',
+					error_name: 'McpServerUrlTakenError',
+					server_id: undefined,
+					tool_kind: undefined,
+					user_id: 'user-1',
+					source: 'mcp',
+					thread_id: undefined,
+				},
+			);
+		});
 	});
 
 	describe('token exchange events', () => {
