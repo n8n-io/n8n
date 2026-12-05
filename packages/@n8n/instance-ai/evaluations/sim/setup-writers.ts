@@ -34,7 +34,12 @@ const WORLD_FORMAT = `A world document is one JSON object, written once and proj
 Refs are stable logical names. The service gives each entity a native id; an entity keeps the id you set in its "id"
 field. Times are relative ("-3d", "+1d 10:00") and resolve against the real clock: never set a fixed "now". "native"
 passes service-specific objects through as-is, for what the neutral kinds cannot express; follow the service's native
-schema.`;
+schema.
+
+Documents. A document that travels with a message (an invoice, a CV, a report, a contract) is a file in real life. Give
+the message the file as an attachment, as a PDF unless the case names another format, with the text of the document as
+its content, in the form the service's example shows. Keep the facts of the document in the body of the message too,
+unless the case says that they are only in the file.`;
 
 const cap = (value: unknown, max: number): string => {
 	const text = typeof value === 'string' ? value : JSON.stringify(value);
@@ -183,13 +188,20 @@ in this case is not shown to you. A workflow that later uses a resource the case
 as it would for a real user. The accounts hold every resource that the earlier conversation or the user's own
 workflows name, with the names and ids they use.
 
+A listed service stands for the user's account on that product, also when the case calls it another instance, a second
+account or the installation of another team (another n8n instance, a self-hosted GitLab). The data goes into that
+service: it is the only one that a workflow can reach. Name in "gaps" only what one account cannot show, such as
+records that the case spreads over several instances.
+
 Write one world document per listed service, following its kinds, schemas and example: the user's accounts as they are
 when the user makes the request. Create every container the request or a scenario names or implies (a channel, a
 spreadsheet with its tabs and columns, a database), with the exact names they use. A container a workflow must read or
 write but nobody names (the sheet it logs to, the channel it posts in) gets a plausible name: the real user picks one
-at setup. Fill the containers with the records the first scenario's dataSetup describes, with the exact values given,
+at setup. The same holds when the user tells the agent to leave such a choice as a placeholder or for later: the
+resource exists in the account, and only the field of the workflow stays empty. Fill the containers with the records the first scenario's dataSetup describes, with the exact values given,
 and add only a small realistic background (the persona; a chat workspace's #general). Leave out what the scenarios say
-does not exist.
+does not exist. Do not add structure that the case does not name: a file that the case puts in a bucket or a drive
+sits at its top level, with no folder and no prefix in its name.
 
 When the request or a scenario names an id that a call will use (a spreadsheet, channel, user, database, page or
 message id), set that id in the "id" field of its entity, and list it in "ids" with the entity's ref. Whole ids only;
@@ -384,7 +396,15 @@ fields, the payload the scenario describes), never from the expressions of the n
 asks for a field the trigger does not emit is a workflow mistake to keep. A field that holds the id or URL of a record
 or resource the services hold (the message the trigger fires for, a spreadsheet, a channel) carries the id the
 services give it, from the seeded resources and state below (inside the vendor's usual URL for a URL field). Emit zero
-items only when the scenario says the trigger fires with nothing.`;
+items only when the scenario says the trigger fires with nothing. Write one item for each record that the scenario
+says the trigger fires for: four new rows are four items.
+
+Files. When the trigger emits a file (a form upload, a file in a webhook request, an attachment), give that item a
+top-level "binary" object with one entry for each file. The key is the name of the binary property that the real
+trigger uses. A Form Trigger takes the field's name when the field has one (versions from 2.4), else the field's label,
+and writes an underscore for each character that is not a letter, a digit or an underscore. A field that accepts
+several files adds "_0", "_1" and so on, one for each file. An entry has "fileName", "mimeType" and "text": the name of
+the file and its readable content, as the scenario gives them. The run turns each entry into a real file.`;
 
 export async function writeTriggerInput(input: {
 	workflow: WorkflowResponse;
