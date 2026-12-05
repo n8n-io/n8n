@@ -92,6 +92,9 @@ describe('FolderHeaderPath', () => {
 	it('takes a dragged item on the page and on the parent', async () => {
 		const { getByTestId, emitted, foldersStore } = setup();
 		foldersStore.draggedElement = { type: 'workflow', id: 'w1', name: 'Workflow' };
+		// Only droppable elements take pointer events while the user drags.
+		expect(getByTestId('folder-header-path-page')).toHaveAttribute('data-droppable');
+		expect(getByTestId('folder-header-path-parent')).toHaveAttribute('data-droppable');
 
 		await fireEvent.mouseEnter(getByTestId('folder-header-path-parent'));
 		expect(foldersStore.activeDropTarget).toEqual({ type: 'folder', id: 'b', name: 'pets' });

@@ -117,12 +117,14 @@ defineExpose({
 </script>
 
 <template>
+	<!-- A drag turns off pointer events everywhere except on elements with data-droppable. -->
 	<div :class="[$style.path, { [$style.dragging]: isDragging }]" data-test-id="folder-header-path">
 		<RouterLink
 			:to="pageTo"
 			:class="[$style.link, $style.dropTarget]"
 			:title="pageLabel"
 			data-test-id="folder-header-path-page"
+			data-droppable
 			@mouseenter="onTargetEnter('project', project)"
 			@mouseup="onPageDrop"
 		>
@@ -144,6 +146,7 @@ defineExpose({
 						size="small"
 						:aria-label="i18n.baseText('folders.breadcrumbs.hiddenFolders')"
 						data-test-id="folder-header-path-more"
+						data-droppable
 					/>
 				</template>
 				<template #item-label="{ item, ui }">
@@ -152,6 +155,7 @@ defineExpose({
 						:title="item.label"
 						size="medium"
 						color="text-dark"
+						data-droppable
 						@mouseup="onHiddenItemDrop(item)"
 					>
 						{{ item.label }}
@@ -166,6 +170,7 @@ defineExpose({
 				:class="[$style.link, $style.dropTarget]"
 				:title="parent.name"
 				data-test-id="folder-header-path-parent"
+				data-droppable
 				@mouseenter="onTargetEnter('folder', { id: parent.id, name: parent.name })"
 				@mouseup="onParentDrop"
 			>
