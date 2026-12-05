@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@actions/github": "9.0.0",
-    "@cyclonedx/cdxgen": "12.8.9",
+    "@cyclonedx/cdxgen": "12.9.2",
     "ajv": "8.20.0",
     "conventional-changelog": "7.2.0",
     "minimatch": "10.2.5",
