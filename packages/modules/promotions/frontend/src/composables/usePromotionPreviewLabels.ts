@@ -9,7 +9,6 @@ import { isBlocking, type Blocker } from '../promotionOperation';
 import type { ApplyCheckResult } from '../promotions.types';
 import { isContainer } from '../promotionPreview.tree';
 
-/** Apply keeps these resources as they are on the instance. It does not create them. */
 const KEPT_BY_APPLY = new Set<PromotionResource['type']>(['credential', 'variable']);
 
 const MOVED_DETAIL = {
@@ -23,17 +22,8 @@ const MOVED_DETAIL = {
 	},
 } as const;
 
-/**
- * True for a dependency that the text "outside your access" is correct for. On Apply, the status
- * of the reason `not-on-branch` is "Not on the branch". Promote gives that reason to every
- * dependency that it leaves out.
- */
-const isOutsideAccess = (
-	{ group, reason }: PromotionMissingDependency,
-	direction: PromotionDirection,
-) => group === 'outside-access' && !(direction === 'apply' && reason === 'not-on-branch');
+const isOutsideAccess = ({ group }: PromotionMissingDependency) => group === 'outside-access';
 
-/** Labels for change details and blockers in the promotion preview. */
 export function usePromotionPreviewLabels() {
 	const i18n = useI18n();
 
@@ -43,7 +33,6 @@ export function usePromotionPreviewLabels() {
 	): string | undefined {
 		switch (resource.change) {
 			case 'added':
-				// The branch has it and this instance does not. Apply asks for it instead.
 				return direction === 'apply' && KEPT_BY_APPLY.has(resource.type)
 					? i18n.baseText('promotions.preview.side.notOnInstance')
 					: i18n.baseText('promotions.preview.change.added');
@@ -67,11 +56,6 @@ export function usePromotionPreviewLabels() {
 		}
 	}
 
-	/**
-	 * Why the resource stops the operation. `undefined` when it does not. For a workflow of an
-	 * Apply, `missing` holds its missing dependencies. The text then also counts those that do not
-	 * stop the workflow and are outside the access of the user.
-	 */
 	function blockerMessage(
 		resource: PromotionResource,
 		blockers: readonly Blocker[] = [],
@@ -97,10 +81,7 @@ export function usePromotionPreviewLabels() {
 				adjustToNumber: blocking.length,
 				interpolate: { count: String(blocking.length) },
 			});
-			// Only Apply shows this text, because a moved workflow is the only blocker of a Promote.
-			const outside = missing.filter(
-				(entry) => !entry.blocking && isOutsideAccess(entry, 'apply'),
-			).length;
+			const outside = missing.filter((entry) => !entry.blocking && isOutsideAccess(entry)).length;
 			return outside > 0
 				? `${needsAction} ${i18n.baseText('promotions.preview.marker.outsideAlso', {
 						adjustToNumber: outside,
@@ -127,10 +108,6 @@ export function usePromotionPreviewLabels() {
 		return i18n.baseText('promotions.preview.marker.conflict', options);
 	}
 
-	/**
-	 * What a workflow says about the dependencies that Promote leaves out, or that it cannot use
-	 * on this instance after an Apply. They do not stop it.
-	 */
 	function missingDependencyMarker(
 		dependencies: readonly PromotionMissingDependency[],
 		direction: PromotionDirection,
@@ -139,11 +116,15 @@ export function usePromotionPreviewLabels() {
 			adjustToNumber: dependencies.length,
 			interpolate: { count: String(dependencies.length) },
 		};
-		if (dependencies.every((entry) => isOutsideAccess(entry, direction))) {
+		if (
+			dependencies.every(
+				(entry) =>
+					isOutsideAccess(entry) ||
+					(direction === 'promote' && entry.group === 'personal' && !entry.accessible),
+			)
+		) {
 			return i18n.baseText(`promotions.preview.marker.outside.${direction}`, options);
 		}
-		// A dependency of another project that the user can access is not outside the access of
-		// the user. Then the text only says that the Promote does not include the dependencies.
 		if (direction === 'promote') {
 			return i18n.baseText('promotions.preview.marker.notIncluded', options);
 		}
@@ -155,7 +136,6 @@ export function usePromotionPreviewLabels() {
 		);
 	}
 
-	/** The checkbox of a project or folder selects it and everything inside it. */
 	function selectLabel(resource: PromotionResource): string {
 		const interpolate = { name: resource.name };
 		return isContainer(resource)
@@ -163,7 +143,6 @@ export function usePromotionPreviewLabels() {
 			: i18n.baseText('promotions.preview.select', { interpolate });
 	}
 
-	/** Names both projects of a move between projects, and how to fix it. */
 	function moveDetail(
 		type: keyof typeof MOVED_DETAIL,
 		move: ApplyCheckResult['movedWorkflows'][number],
