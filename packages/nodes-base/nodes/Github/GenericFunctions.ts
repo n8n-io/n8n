@@ -9,7 +9,9 @@ import type {
 	RequestPath,
 	WithRequestTarget,
 } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError, requestPath, requestUrl } from 'n8n-workflow';
+import { deepCopy, NodeApiError, NodeOperationError, requestPath, requestUrl } from 'n8n-workflow';
+
+import { pullRequestCache } from './pull-request-cache';
 
 /**
  * Make an API request to Github
@@ -51,6 +53,89 @@ export async function githubApiRequest(
 
 		if (Object.keys(option).length !== 0) {
 			Object.assign(options, option);
+		}
+
+		const credentialId =
+			method === 'GET' &&
+			options.json !== false &&
+			/^\/repos\/[^/]+\/[^/]+\/pulls(?:\/\d+)?$/.test(String(endpoint))
+				? this.getNode().credentials?.[credentialType]?.id
+				: undefined;
+		if (credentialId) {
+			const key = JSON.stringify([
+				credentialType,
+				credentialId,
+				options.uri.value,
+				query,
+				options.headers,
+			]);
+			const cached = pullRequestCache.get(key);
+			if (cached) {
+				options.headers = { ...options.headers, 'If-None-Match': cached.etag };
+			}
+
+			// Treat cached revalidation as a data fetch. Refresh credentials only after a 401.
+			const response: {
+				statusCode: number;
+				headers: IDataObject;
+				body: IDataObject | IDataObject[];
+			} = await this.helpers.requestWithAuthentication.call(
+				this,
+				credentialType,
+				{
+					...options,
+					resolveWithFullResponse: true,
+					acceptedStatusCodes: cached ? [304] : undefined,
+				},
+				{ preAuthenticationRetryStatusCode: 401 },
+			);
+
+			if (response.statusCode === 304 && cached) {
+				// Prefer live 304 headers (e.g. updated Link pagination headers) and fall back to cached ones.
+				const liveHeaders = response.headers
+					? Object.fromEntries(
+							Object.entries(response.headers).filter(([, value]) => value !== undefined),
+						)
+					: {};
+				const nextEtag =
+					typeof liveHeaders.etag === 'string' && liveHeaders.etag.length > 0
+						? liveHeaders.etag
+						: cached.etag;
+				const mergedHeaders: IDataObject = {
+					...cached.headers,
+					...liveHeaders,
+					etag: nextEtag,
+				};
+
+				if (Object.keys(liveHeaders).length > 0) {
+					pullRequestCache.updateMetadata(key, cached, nextEtag, mergedHeaders);
+				}
+
+				if (!option.resolveWithFullResponse) {
+					return deepCopy(cached.body);
+				}
+
+				return deepCopy({
+					statusCode: 200,
+					headers: mergedHeaders,
+					body: cached.body,
+				});
+			}
+
+			if (
+				response.statusCode === 200 &&
+				typeof response.headers?.etag === 'string' &&
+				response.headers.etag.length > 0
+			) {
+				pullRequestCache.set(key, {
+					etag: response.headers.etag,
+					headers: response.headers,
+					body: response.body,
+				});
+			} else {
+				pullRequestCache.delete(key);
+			}
+			return option.resolveWithFullResponse ? response : response.body;
 		}
 
 		return await this.helpers.requestWithAuthentication.call(this, credentialType, options);
