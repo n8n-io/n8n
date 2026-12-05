@@ -155,7 +155,7 @@ function parseRows(text: string, tables: ScenarioDataTable[]): GeneratedDataTabl
 						? value
 						: null;
 				// A wrong type would fail the insert, after this call's retry.
-				if (!fitsColumnType(cell, type)) {
+				if (!fitsColumnType(cell, type) || (isTimestamp && cell === null)) {
 					throw new OperationalError(
 						`Data table rows for "${table.name}" put ${JSON.stringify(cell)} in ${type} column "${key}"`,
 					);

@@ -84,6 +84,16 @@ describe('generateDataTableRows', () => {
 		expect(result.warnings).toEqual([]);
 	});
 
+	it('refuses a createdAt that is not a time', async () => {
+		extractTextMock.mockReturnValue(
+			'{ "Sent Posts": [{ "title": "Old post", "createdAt": { "at": "yesterday" } }] }',
+		);
+
+		await expect(
+			generateDataTableRows({ tables, globalContext: '', nodeHints: {} }),
+		).rejects.toThrow('in date column "createdAt"');
+	});
+
 	it('sets a non-scalar value of a known column to null', async () => {
 		extractTextMock.mockReturnValue('{ "Sent Posts": [{ "title": { "text": "Post A" } }] }');
 

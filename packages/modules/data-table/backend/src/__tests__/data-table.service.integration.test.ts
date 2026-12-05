@@ -1728,6 +1728,7 @@ describe('dataTable', () => {
 					updatedAt: '2025-08-15T10:30:00.000Z',
 				},
 				{ name: 'created only', createdAt: '2025-08-14T09:00:00.000Z' },
+				{ name: 'updated only', updatedAt: '2025-08-16T08:00:00.000Z' },
 				{ name: 'none' },
 			]);
 
@@ -1739,7 +1740,7 @@ describe('dataTable', () => {
 				createdAt: new Date(row.createdAt).toISOString(),
 				updatedAt: new Date(row.updatedAt).toISOString(),
 			}));
-			expect(times.slice(0, 2)).toEqual([
+			expect(times.slice(0, 3)).toEqual([
 				{
 					name: 'both',
 					createdAt: '2025-08-14T09:00:00.000Z',
@@ -1750,9 +1751,14 @@ describe('dataTable', () => {
 					createdAt: '2025-08-14T09:00:00.000Z',
 					updatedAt: '2025-08-14T09:00:00.000Z',
 				},
+				{
+					name: 'updated only',
+					createdAt: '2025-08-16T08:00:00.000Z',
+					updatedAt: '2025-08-16T08:00:00.000Z',
+				},
 			]);
 			// The database stores whole seconds on some engines.
-			expect(new Date(times[2].createdAt).getTime()).toBeGreaterThanOrEqual(before - 1000);
+			expect(new Date(times[3].createdAt).getTime()).toBeGreaterThanOrEqual(before - 1000);
 		});
 
 		it('finds the rows with a filter on createdAt', async () => {
