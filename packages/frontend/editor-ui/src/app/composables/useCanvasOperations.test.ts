@@ -8657,6 +8657,180 @@ describe('useCanvasOperations', () => {
 			});
 		});
 	});
+	describe('revertChangeNodeVersion', () => {
+		const otherNode = createTestNode({ id: 'other', name: 'Other', type: SET_NODE_TYPE });
+		const toRestore: [IConnection, IConnection] = [
+			{ node: 'HTTP', type: NodeConnectionTypes.Main, index: 1 },
+			{ node: 'Other', type: NodeConnectionTypes.Main, index: 0 },
+		];
+		const toRemove: [IConnection, IConnection] = [
+			{ node: 'Other', type: NodeConnectionTypes.Main, index: 0 },
+			{ node: 'HTTP', type: NodeConnectionTypes.Main, index: 1 },
+		];
+
+		const setup = (liveNode: INodeUi) => {
+			const nodes = [liveNode, otherNode];
+			mockedStore(useNodeTypesStore).getNodeType = vi.fn().mockReturnValue(
+				mockNodeTypeDescription({
+					name: SET_NODE_TYPE,
+					inputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+					outputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+				}),
+			);
+			workflowDocumentStoreInstance.allNodes = nodes;
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodeByName').mockImplementation(
+				(name) => nodes.find((node) => node.name === name) ?? null,
+			);
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById').mockImplementation((id) =>
+				nodes.find((node) => node.id === id),
+			);
+			return {
+				nodeId: 'http',
+				restoreTo: { name: 'HTTP', typeVersion: 1, parameters: { url: 'https://n8n.io' } },
+				fromVersion: 2,
+				connectionsToRestore: [toRestore],
+				connectionsToRemove: [toRemove],
+				onBeforeRevert: vi.fn(),
+			};
+		};
+		const liveNode = (overrides: Partial<INodeUi> = {}) =>
+			createTestNode({
+				id: 'http',
+				name: 'HTTP',
+				type: SET_NODE_TYPE,
+				typeVersion: 2,
+				parameters: { url: 'https://edited.example' },
+				...overrides,
+			});
+		const expectNoWrite = (onBeforeRevert: ReturnType<typeof vi.fn>) => {
+			expect(onBeforeRevert).not.toHaveBeenCalled();
+			expect(workflowDocumentStoreInstance.setNodeTypeVersion).not.toHaveBeenCalled();
+			expect(workflowDocumentStoreInstance.updateNodeProperties).not.toHaveBeenCalled();
+			expect(workflowDocumentStoreInstance.addConnection).not.toHaveBeenCalled();
+			expect(workflowDocumentStoreInstance.removeConnection).not.toHaveBeenCalled();
+		};
+
+		it('does nothing when the node no longer exists', () => {
+			const payload = setup(liveNode());
+
+			useCanvasOperations().revertChangeNodeVersion({ ...payload, nodeId: 'deleted' });
+
+			expectNoWrite(payload.onBeforeRevert);
+		});
+
+		it('does nothing when the node is not on the version the command expects to leave', () => {
+			const payload = setup(liveNode({ typeVersion: 3 }));
+
+			useCanvasOperations().revertChangeNodeVersion(payload);
+
+			expectNoWrite(payload.onBeforeRevert);
+		});
+
+		it('hands over the live node, then writes the node, then restores the connections', () => {
+			const live = liveNode();
+			const payload = setup(live);
+
+			useCanvasOperations().revertChangeNodeVersion(payload);
+
+			expect(payload.onBeforeRevert).toHaveBeenCalledWith(live);
+			expect(workflowDocumentStoreInstance.setNodeTypeVersion).toHaveBeenCalledWith('HTTP', 1, {
+				url: 'https://n8n.io',
+			});
+			expect(workflowDocumentStoreInstance.addConnection).toHaveBeenCalledWith({
+				connection: toRestore,
+			});
+			expect(workflowDocumentStoreInstance.removeConnection).toHaveBeenCalledWith({
+				connection: toRemove,
+			});
+			const [reverted] = payload.onBeforeRevert.mock.invocationCallOrder;
+			const [written] = vi.mocked(workflowDocumentStoreInstance.setNodeTypeVersion).mock
+				.invocationCallOrder;
+			const [restored] = vi.mocked(workflowDocumentStoreInstance.addConnection).mock
+				.invocationCallOrder;
+			expect(reverted).toBeLessThan(written);
+			expect(written).toBeLessThan(restored);
+		});
+
+		it('updates the issues of the node under its current name', () => {
+			const payload = setup(liveNode({ name: 'HTTP renamed' }));
+			const parameterIssues = vi.fn();
+			const credentialIssues = vi.fn();
+			const inputIssues = vi.fn();
+			const nodeHelpersOriginal = nodeHelpers.useNodeHelpers();
+			vi.spyOn(nodeHelpers, 'useNodeHelpers').mockImplementation(() => ({
+				...nodeHelpersOriginal,
+				updateNodeParameterIssuesByName: parameterIssues,
+				updateNodeCredentialIssuesByName: credentialIssues,
+				updateNodeInputIssuesByName: inputIssues,
+			}));
+
+			useCanvasOperations().revertChangeNodeVersion(payload);
+
+			expect(parameterIssues).toHaveBeenCalledWith('HTTP renamed');
+			expect(credentialIssues).toHaveBeenCalledWith('HTTP renamed');
+			expect(inputIssues).toHaveBeenCalledWith('HTTP renamed');
+		});
+
+		it('uses the current name of a node renamed after the change', () => {
+			const payload = setup(liveNode({ name: 'HTTP renamed' }));
+
+			useCanvasOperations().revertChangeNodeVersion(payload);
+
+			expect(workflowDocumentStoreInstance.setNodeTypeVersion).toHaveBeenCalledWith(
+				'HTTP renamed',
+				1,
+				{ url: 'https://n8n.io' },
+			);
+			expect(workflowDocumentStoreInstance.addConnection).toHaveBeenCalledWith({
+				connection: [{ ...toRestore[0], node: 'HTTP renamed' }, toRestore[1]],
+			});
+			expect(workflowDocumentStoreInstance.removeConnection).toHaveBeenCalledWith({
+				connection: [toRemove[0], { ...toRemove[1], node: 'HTTP renamed' }],
+			});
+		});
+
+		it('leaves the endpoint of a node that no longer exists alone', () => {
+			const payload = setup(liveNode({ name: 'HTTP renamed' }));
+			const toDeleted: [IConnection, IConnection] = [
+				{ node: 'HTTP', type: NodeConnectionTypes.Main, index: 0 },
+				{ node: 'Deleted', type: NodeConnectionTypes.Main, index: 0 },
+			];
+
+			useCanvasOperations().revertChangeNodeVersion({
+				...payload,
+				connectionsToRestore: [toDeleted],
+				connectionsToRemove: [],
+			});
+
+			expect(workflowDocumentStoreInstance.addConnection).not.toHaveBeenCalled();
+		});
+
+		it('does not write credentials when neither the snapshot nor the node has any', () => {
+			const payload = setup(liveNode());
+
+			useCanvasOperations().revertChangeNodeVersion(payload);
+
+			expect(workflowDocumentStoreInstance.updateNodeProperties).not.toHaveBeenCalled();
+		});
+
+		it('restores the credentials of the snapshot', () => {
+			const credentials = { httpBasicAuth: { id: 'c1', name: 'Basic' } };
+			const payload = setup(
+				liveNode({ credentials: { httpBasicAuth: { id: 'c2', name: 'Other' } } }),
+			);
+
+			useCanvasOperations().revertChangeNodeVersion({
+				...payload,
+				restoreTo: { ...payload.restoreTo, credentials },
+			});
+
+			expect(workflowDocumentStoreInstance.updateNodeProperties).toHaveBeenCalledWith({
+				name: 'HTTP',
+				properties: { credentials },
+			});
+		});
+	});
+
 	describe('replaceNodeConnections', () => {
 		const sourceNode = createTestNode({ id: 'source', name: 'Source Node' });
 		const targetNode = createTestNode({ id: 'target', name: 'Target Node' });

@@ -1,5 +1,5 @@
 import type { Command, Undoable } from '@/app/models/history';
-import { BulkCommand } from '@/app/models/history';
+import { BulkCommand, ChangeNodeVersionCommand } from '@/app/models/history';
 import { STORES } from '@n8n/stores';
 import type { HistoryState } from '@/Interface';
 import { defineStore } from 'pinia';
@@ -14,6 +14,23 @@ export const useHistoryStore = defineStore(STORES.HISTORY, {
 		bulkInProgress: false,
 	}),
 	actions: {
+		/**
+		 * Reverts a command already popped off the `from` stack and puts its reverse on the other one.
+		 * A skipped version change goes back where it was. Returns false in that case.
+		 */
+		async revertCommand(command: Command, from: 'undo' | 'redo', timestamp = Date.now()) {
+			await command.revert();
+			const skipped = command instanceof ChangeNodeVersionCommand && !command.reverted;
+			if (skipped) {
+				if (from === 'undo') this.pushCommandToUndo(command, false);
+				else this.pushUndoableToRedo(command);
+				return false;
+			}
+			const reverse = command.getReverseCommand(timestamp);
+			if (from === 'undo') this.pushUndoableToRedo(reverse);
+			else this.pushCommandToUndo(reverse, false);
+			return true;
+		},
 		popUndoableToUndo(): Undoable | undefined {
 			if (this.undoStack.length > 0) {
 				return this.undoStack.pop();

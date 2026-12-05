@@ -59,7 +59,9 @@ import {
 	RenameNodeCommand,
 	ReplaceNodeParametersCommand,
 	UpdateNodeGroupCommand,
+	renameConnectionEndpoints,
 } from '@/app/models/history';
+import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import * as workflowsApi from '@/app/api/workflows';
 import { useCanvasStore } from '@/app/stores/canvas.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
@@ -520,6 +522,50 @@ export function useCanvasOperations() {
 		newParameters: INodeParameters,
 	) {
 		replaceNodeParameters(nodeId, newParameters, currentParameters);
+	}
+
+	// Must stay synchronous: the command reads what `onBeforeRevert` captured right after `emit`. The caller enforces read-only.
+	function revertChangeNodeVersion({
+		nodeId,
+		restoreTo,
+		fromVersion,
+		connectionsToRestore,
+		connectionsToRemove,
+		onBeforeRevert,
+	}: RevertChangeNodeVersionPayload) {
+		const liveNode = workflowDocumentStore.value.getNodeById(nodeId);
+		// Only revert a node that is on the version the command expects to leave.
+		if (!liveNode || liveNode.typeVersion !== fromVersion) return;
+
+		onBeforeRevert(liveNode);
+
+		const { name } = liveNode;
+		const hasCredentials =
+			restoreTo.credentials !== undefined || liveNode.credentials !== undefined;
+		// The node write comes first: a connection is checked against the ports of the node's version.
+		workflowDocumentStore.value.setNodeTypeVersion(
+			name,
+			restoreTo.typeVersion,
+			deepCopy(restoreTo.parameters),
+		);
+		if (hasCredentials) {
+			workflowDocumentStore.value.updateNodeProperties({
+				name,
+				properties: { credentials: deepCopy(restoreTo.credentials) },
+			});
+		}
+
+		// The node may have been renamed since the update. Only its own endpoints move to the current name: another node that is gone stays unconnected.
+		renameConnectionEndpoints(connectionsToRemove, restoreTo.name, name).forEach(
+			revertCreateConnection,
+		);
+		renameConnectionEndpoints(connectionsToRestore, restoreTo.name, name).forEach(
+			revertDeleteConnection,
+		);
+
+		nodeHelpers.updateNodeParameterIssuesByName(name);
+		nodeHelpers.updateNodeCredentialIssuesByName(name);
+		nodeHelpers.updateNodeInputIssuesByName(name);
 	}
 
 	/**
@@ -4275,6 +4321,7 @@ export function useCanvasOperations() {
 		revertRenameNode,
 		replaceNodeParameters,
 		revertReplaceNodeParameters,
+		revertChangeNodeVersion,
 		deleteNode,
 		deleteNodes,
 		copyNodes,

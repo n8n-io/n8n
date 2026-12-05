@@ -93,6 +93,7 @@ import type {
 } from 'n8n-workflow';
 import { useToast } from '@n8n/composables/useToast';
 import { AddNodeGroupCommand, historyBus } from '@/app/models/history';
+import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import { useHistoryStore } from '@/app/stores/history.store';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useCanvasStore } from '@/app/stores/canvas.store';
@@ -277,6 +278,7 @@ const {
 	renameNode,
 	revertRenameNode,
 	revertReplaceNodeParameters,
+	revertChangeNodeVersion,
 	setNodeActive,
 	setNodeSelected,
 	toggleNodesDisabled,
@@ -873,6 +875,13 @@ async function onRevertReplaceNodeParameters({
 	newProperties: INodeParameters;
 }) {
 	await revertReplaceNodeParameters(nodeId, currentProperties, newProperties);
+}
+
+// Must stay synchronous: the command reads what `onBeforeRevert` captured right after `emit`.
+function onRevertChangeNodeVersion(payload: RevertChangeNodeVersionPayload) {
+	if (isReadOnlyRoute.value || isCanvasReadOnly.value) return;
+
+	revertChangeNodeVersion(payload);
 }
 
 function onUpdateNodeParameters(id: string, parameters: Record<string, unknown>) {
@@ -1629,6 +1638,7 @@ function addUndoRedoEventBindings() {
 	historyBus.on('revertRemoveConnection', onRevertDeleteConnection);
 	historyBus.on('revertRenameNode', onRevertRenameNode);
 	historyBus.on('revertReplaceNodeParameters', onRevertReplaceNodeParameters);
+	historyBus.on('revertChangeNodeVersion', onRevertChangeNodeVersion);
 	historyBus.on('enableNodeToggle', onRevertToggleNodeDisabled);
 	historyBus.on('revertAddNodeGroup', onRevertAddNodeGroup);
 	historyBus.on('revertRemoveNodeGroup', onRevertRemoveNodeGroup);
@@ -1643,6 +1653,7 @@ function removeUndoRedoEventBindings() {
 	historyBus.off('revertRemoveConnection', onRevertDeleteConnection);
 	historyBus.off('revertRenameNode', onRevertRenameNode);
 	historyBus.off('revertReplaceNodeParameters', onRevertReplaceNodeParameters);
+	historyBus.off('revertChangeNodeVersion', onRevertChangeNodeVersion);
 	historyBus.off('enableNodeToggle', onRevertToggleNodeDisabled);
 	historyBus.off('revertAddNodeGroup', onRevertAddNodeGroup);
 	historyBus.off('revertRemoveNodeGroup', onRevertRemoveNodeGroup);

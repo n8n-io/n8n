@@ -42,7 +42,9 @@ import {
 	AddNodeCommand,
 	AddNodeGroupCommand,
 	BulkCommand,
+	historyBus,
 } from '@/app/models/history';
+import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import { useCanvasStore } from '@/app/stores/canvas.store';
 import { DEFAULT_NODE_SIZE, snapPositionToGrid } from '@/app/utils/nodeViewUtils';
@@ -1030,6 +1032,78 @@ describe('NodeView', () => {
 			nodeViewEventBus.emit('replaceNode', trigger.id);
 
 			expect(useNodeCreatorStore().openingContext).toBeNull();
+		});
+	});
+
+	describe('Revert of a node version change', () => {
+		const payload = (): RevertChangeNodeVersionPayload => ({
+			nodeId: 'set-1',
+			restoreTo: { name: 'Set', typeVersion: 1, parameters: { mode: 'manual' } },
+			fromVersion: 2,
+			connectionsToRestore: [],
+			connectionsToRemove: [],
+			onBeforeRevert: vi.fn(),
+		});
+
+		beforeEach(() => {
+			workflowDocumentStore.setNodes([
+				createTestNode({
+					id: 'set-1',
+					type: SET_NODE_TYPE,
+					name: 'Set',
+					typeVersion: 2,
+					parameters: { mode: 'raw' },
+				}),
+			]);
+			useNodeTypesStore().setNodeTypes([
+				mockNodeTypeDescription({ name: SET_NODE_TYPE, version: [1, 2] }),
+			]);
+		});
+
+		it('reverts the node inside the emit on an editable canvas', async () => {
+			routeMock.meta = { nodeView: true };
+			useWorkflowsListStore().addWorkflow(
+				createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+			);
+			const { findByTestId } = renderNodeView();
+			await findByTestId('canvas-stub-replace-first');
+			expect(workflowDocumentStore.getNodeById('set-1')?.typeVersion).toBe(2);
+			const revert = payload();
+			// The store mutates the node in place, so keep what the handler receives.
+			const onBeforeRevert = vi.fn((live: RevertChangeNodeVersionPayload['restoreTo']) => ({
+				typeVersion: live.typeVersion,
+				parameters: { ...live.parameters },
+			}));
+
+			historyBus.emit('revertChangeNodeVersion', { ...revert, onBeforeRevert });
+
+			expect(onBeforeRevert).toHaveBeenCalledTimes(1);
+			expect(onBeforeRevert).toHaveReturnedWith({ typeVersion: 2, parameters: { mode: 'raw' } });
+			expect(workflowDocumentStore.getNodeById('set-1')).toMatchObject({
+				typeVersion: 1,
+				parameters: { mode: 'manual' },
+			});
+		});
+
+		it.each([
+			['canvas', () => (routeMock.name = VIEWS.DEMO)],
+			['route', () => (routeMock.meta = { nodeView: true, readOnlyCanvas: true })],
+		])('ignores the revert on a read-only %s', async (_, makeReadOnly) => {
+			useWorkflowsListStore().addWorkflow(
+				createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+			);
+			makeReadOnly();
+			const { findByTestId } = renderNodeView();
+			await findByTestId('canvas-stub-replace-first');
+			const revert = payload();
+
+			historyBus.emit('revertChangeNodeVersion', revert);
+
+			expect(revert.onBeforeRevert).not.toHaveBeenCalled();
+			expect(workflowDocumentStore.getNodeById('set-1')).toMatchObject({
+				typeVersion: 2,
+				parameters: { mode: 'raw' },
+			});
 		});
 	});
 

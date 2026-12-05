@@ -1,4 +1,4 @@
-import { within } from '@testing-library/vue';
+import { fireEvent, within } from '@testing-library/vue';
 import { createTestingPinia } from '@pinia/testing';
 import { NodeConnectionTypes, type INodeProperties, type INodeTypeDescription } from 'n8n-workflow';
 import { createTestNode } from '@/__tests__/mocks';
@@ -189,6 +189,7 @@ const renderBanner = (
 				removedConnections: [],
 				droppedCredentials: [],
 				fromVersion: 1,
+				toVersion: 2,
 				...change,
 			},
 		},
@@ -442,5 +443,28 @@ describe('NodeVersionChangeBanner', () => {
 
 		expect(getByTestId('node-version-change-banner')).toHaveTextContent(RED_HEADLINE);
 		expect(getByTestId('node-version-change-unused-credential')).toHaveTextContent(CREDENTIAL_HINT);
+	});
+
+	describe('undo', () => {
+		it('emits undo from a button', async () => {
+			const { getByTestId, emitted, rerender } = renderBanner();
+			await rerender({ canUndo: true });
+
+			const undo = getByTestId('node-version-change-undo');
+			expect(undo.tagName).toBe('BUTTON');
+			expect(undo).toHaveAttribute('type', 'button');
+			expect(undo).toHaveTextContent('Undo');
+			expect(undo).toHaveAttribute('aria-label', 'Undo version change');
+			await fireEvent.click(undo);
+
+			expect(emitted('undo')).toEqual([[]]);
+		});
+
+		it('has no undo button when the change cannot be undone', () => {
+			const { getByTestId, queryByTestId } = renderBanner();
+
+			expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
+			expect(getByTestId('node-version-change-banner')).toHaveTextContent(GREEN_HEADLINE);
+		});
 	});
 });
