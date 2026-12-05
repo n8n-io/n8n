@@ -57,6 +57,8 @@ vi.mock('@/app/composables/useWorkflowInitialization', () => ({
 			initializeData: stillInFlight,
 			initializeWorkflow: stillInFlight,
 			handleDebugModeRoute: stillInFlight,
+			failedTypeLoads: computed(() => ({ nodeTypes: false, credentialTypes: false })),
+			retryTypeLoads: stillInFlight,
 			cleanup: () => {
 				currentWorkflowDocumentStore.value = null;
 			},

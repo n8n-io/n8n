@@ -117,4 +117,72 @@ describe('useNodeTypesLoad', () => {
 		expect(retry.isLoaded.value).toBe(true);
 		expect(retry.error.value).toBeUndefined();
 	});
+
+	describe('retry', () => {
+		it('clears the error, reports loading, then reports loaded', async () => {
+			const { promise, resolve } = Promise.withResolvers<INodeTypeDescription[]>();
+			vi.mocked(nodeTypesApi.getNodeTypes)
+				.mockRejectedValueOnce(new Error('node types'))
+				.mockReturnValueOnce(promise);
+
+			const load = useNodeTypesLoad();
+			await load.whenSettled();
+			expect(load.error.value).toBeInstanceOf(Error);
+
+			const retried = load.retry();
+
+			expect(load.error.value).toBeUndefined();
+			expect(load.isLoading.value).toBe(true);
+
+			resolve([nodeType]);
+			await retried;
+
+			expect(load.isLoading.value).toBe(false);
+			expect(load.isLoaded.value).toBe(true);
+			expect(load.error.value).toBeUndefined();
+			await expect(load.whenLoaded()).resolves.toBeUndefined();
+		});
+
+		it('sends one request when many failed instances retry at the same time', async () => {
+			vi.mocked(nodeTypesApi.getNodeTypes)
+				.mockRejectedValueOnce(new Error('node types'))
+				.mockResolvedValueOnce([nodeType]);
+
+			const loads = [useNodeTypesLoad(), useNodeTypesLoad(), useNodeTypesLoad()];
+			await Promise.all(loads.map(async (load) => await load.whenSettled()));
+			await Promise.all(loads.map(async (load) => await load.retry()));
+
+			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledTimes(2);
+			for (const load of loads) {
+				expect(load.isLoaded.value).toBe(true);
+			}
+		});
+
+		it('sends no request when the types are already in the store', async () => {
+			vi.mocked(nodeTypesApi.getNodeTypes).mockResolvedValueOnce([nodeType]);
+			const load = useNodeTypesLoad();
+			await load.whenLoaded();
+
+			await load.retry();
+
+			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledTimes(1);
+			expect(load.isLoaded.value).toBe(true);
+		});
+
+		it('reports the error again when the retry fails, and settles', async () => {
+			const retryError = new Error('node types again');
+			vi.mocked(nodeTypesApi.getNodeTypes)
+				.mockRejectedValueOnce(new Error('node types'))
+				.mockRejectedValueOnce(retryError);
+
+			const load = useNodeTypesLoad();
+			await load.whenSettled();
+			await expect(load.retry()).resolves.toBeUndefined();
+
+			await expect(load.whenSettled()).resolves.toBeUndefined();
+			await expect(load.whenLoaded()).rejects.toBe(retryError);
+			expect(load.error.value).toBe(retryError);
+			expect(load.isLoading.value).toBe(false);
+		});
+	});
 });

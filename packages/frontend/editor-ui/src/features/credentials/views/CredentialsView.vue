@@ -3,6 +3,7 @@ import CredentialCard from '../components/CredentialCard.vue';
 import EmptySharedSectionActionBox from '@/features/core/folders/components/EmptySharedSectionActionBox.vue';
 import ResourcesListLayout from '@/app/components/layouts/ResourcesListLayout.vue';
 import ResourcesListEmptyState from '@/app/components/layouts/ResourcesListEmptyState.vue';
+import TypesLoadErrorState from '@/app/components/TypesLoadErrorState.vue';
 import type { BaseFilters, Resource } from '@/Interface';
 import type { ICredentialsResponse, ICredentialTypeMap } from '../credentials.types';
 import ProjectHeader from '@/features/collaboration/projects/components/ProjectHeader.vue';
@@ -14,7 +15,7 @@ import { CREDENTIAL_EDIT_MODAL_KEY, CREDENTIAL_SELECT_MODAL_KEY } from '../crede
 import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
 import { InsightsSummary, useInsightsStore } from '@n8n/frontend-module-insights';
 import { useExternalSecretsStore } from '@/features/integrations/externalSecrets.ee/externalSecrets.ee.store';
-import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
@@ -29,6 +30,7 @@ import { CREDENTIAL_EMPTY_VALUE } from 'n8n-workflow';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { useCredentialsStore } from '../credentials.store';
+import { useCredentialTypesLoad } from '../composables/useCredentialTypesLoad';
 import { useEnvironmentsStore } from '@/features/settings/environments.ee/environments.store';
 import { useDependencies } from '@/app/composables/useDependencies';
 import { useInstanceAiCredentialHelp } from '@/features/ai/instanceAi/composables/useInstanceAiCredentialHelp';
@@ -51,7 +53,7 @@ const props = defineProps<{
 }>();
 
 const credentialsStore = useCredentialsStore();
-const nodeTypesStore = useNodeTypesStore();
+const credentialTypesLoad = useCredentialTypesLoad();
 const uiStore = useUIStore();
 
 usePrefetchModals([CREDENTIAL_SELECT_MODAL_KEY, CREDENTIAL_EDIT_MODAL_KEY]);
@@ -102,6 +104,21 @@ const filters = ref<Filters>({
 		: {}),
 } as Filters);
 const loading = ref(false);
+const isRetryingCredentialTypes = ref(false);
+
+// The list and its type filter need the credential types. Node types only give some icons.
+const showCredentialTypesLoadError = computed(
+	() =>
+		isRetryingCredentialTypes.value ||
+		(credentialTypesLoad.error.value !== undefined && !credentialTypesLoad.isLoaded.value),
+);
+
+async function retryCredentialTypes() {
+	isRetryingCredentialTypes.value = true;
+	await credentialTypesLoad.retry();
+	isRetryingCredentialTypes.value = false;
+	await initialize();
+}
 
 const needsSetup = (credential: ICredentialsResponse): boolean => {
 	// Private (resolvable) credentials store their connection data per-user via a
@@ -304,8 +321,9 @@ const initialize = async () => {
 			includeRestrictions: typeAvailabilityPoliciesStore.isEnabled,
 			externalSecretsStore: filters.value.externalSecretsStore,
 		}),
-		credentialsStore.fetchCredentialTypes(false),
-		nodeTypesStore.loadNodeTypesIfNotLoaded(),
+		// A failed type load shows in place, so it must not reject the whole load.
+		credentialTypesLoad.whenSettled(),
+		useNodeTypesLoad().whenSettled(),
 		isVarsEnabled ? useEnvironmentsStore().fetchAllVariables() : Promise.resolve(), // for expression resolution
 	];
 
@@ -390,6 +408,13 @@ onMounted(() => {
 					time-range="week"
 				/>
 			</ProjectHeader>
+		</template>
+		<template v-if="showCredentialTypesLoadError" #unavailable>
+			<TypesLoadErrorState
+				:failed="{ nodeTypes: false, credentialTypes: true }"
+				:retrying="isRetryingCredentialTypes"
+				@retry="retryCredentialTypes"
+			/>
 		</template>
 		<template #default="{ data }">
 			<CredentialCard

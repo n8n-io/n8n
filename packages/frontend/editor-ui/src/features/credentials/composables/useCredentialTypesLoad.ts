@@ -14,19 +14,31 @@ export function useCredentialTypesLoad() {
 	const isSettled = ref(false);
 	const error = shallowRef<unknown>();
 
-	const load = (async () => {
-		await credentialsStore.fetchCredentialTypes(false);
-	})();
-	// Handles the rejection, so a caller that only reads the state causes no unhandled rejection.
-	const settled = load.then(
-		() => {
-			isSettled.value = true;
-		},
-		(loadError: unknown) => {
-			error.value = loadError;
-			isSettled.value = true;
-		},
-	);
+	let load: Promise<void>;
+	let settled: Promise<void>;
+
+	function start() {
+		isSettled.value = false;
+		error.value = undefined;
+		const current = (async () => {
+			await credentialsStore.fetchCredentialTypes(false);
+		})();
+		load = current;
+		// Handles the rejection, so a caller that only reads the state causes no unhandled rejection.
+		// Only the newest load writes the state.
+		settled = current.then(
+			() => {
+				if (load === current) isSettled.value = true;
+			},
+			(loadError: unknown) => {
+				if (load !== current) return;
+				error.value = loadError;
+				isSettled.value = true;
+			},
+		);
+	}
+
+	start();
 
 	/** The store holds the credential types. */
 	const isLoaded = computed(() => credentialsStore.allCredentialTypes.length > 0);
@@ -42,5 +54,13 @@ export function useCredentialTypesLoad() {
 		whenLoaded: async () => await load,
 		/** Resolves when the load ends, also when it fails. Never rejects. */
 		whenSettled: async () => await settled,
+		/**
+		 * Starts or joins the shared load again, for example after a failed load. Clears `error` first.
+		 * Sends no request when the store holds the credential types. Resolves when the load ends. Never rejects.
+		 */
+		retry: async () => {
+			start();
+			await settled;
+		},
 	};
 }
