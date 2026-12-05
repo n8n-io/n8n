@@ -1,10 +1,17 @@
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { mock } from 'vitest-mock-extended';
 import type { JSONSchema7 } from 'json-schema';
 import { z } from 'zod';
 
 import { convertJsonSchemaToZod } from '@utils/schemaParsing';
 
 import type { McpTool } from '../../shared/types';
-import { buildMcpToolName, isZodObjectSchema, mcpToolToDynamicTool } from '../utils';
+import {
+	buildMcpToolName,
+	createCallTool,
+	isZodObjectSchema,
+	mcpToolToDynamicTool,
+} from '../utils';
 
 vi.mock('@utils/schemaParsing', () => ({
 	convertJsonSchemaToZod: vi.fn(),
@@ -62,6 +69,25 @@ describe('buildMcpToolName', () => {
 	it('should return original tool name when tool name is exactly 64 characters', () => {
 		const toolName = 'a'.repeat(64); // maxPrefixLen = 64 - 64 - 1 = -1, so <= 0
 		expect(buildMcpToolName('Server', toolName)).toBe(toolName);
+	});
+});
+
+describe('createCallTool', () => {
+	it('uses the generic error for callers that do not opt into structured details', async () => {
+		const client = mock<Client>({
+			callTool: vi.fn().mockResolvedValue({
+				isError: true,
+				content: [],
+				structuredContent: { message: 'Use one word' },
+			}),
+		});
+		const onError = vi.fn();
+
+		const result = await createCallTool('search', client, 1000, onError)({});
+
+		const message = 'Failed to execute tool "search"';
+		expect(result).toEqual({ isError: true, content: [{ type: 'text', text: message }] });
+		expect(onError).toHaveBeenCalledWith(message);
 	});
 });
 
