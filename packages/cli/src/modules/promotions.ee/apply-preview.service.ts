@@ -44,7 +44,12 @@ import {
 import { ApplyDependencyCheckService } from './apply-dependency-check.service';
 import { plannedChanges, toPreviewCheck } from './apply-preview';
 import { PACKAGE_SUBFOLDER } from './constants';
-import { crossProjectMoves, foldersInScope, type CrossProjectMoves } from './cross-project-moves';
+import {
+	crossProjectMoves,
+	foldersInScope,
+	type CrossProjectMove,
+	type CrossProjectMoves,
+} from './cross-project-moves';
 import { GitCommitPackageReader } from './git-commit-package-reader';
 import { LocalPackageEntities } from './local-package-entities.service';
 import { exportInstancePackage, type InstancePackage } from './instance-package';
@@ -121,13 +126,25 @@ const INSTANCE_IMPORT_POLICY: Omit<ImportRequest, 'user' | 'publicApi'> = {
 export function instanceApplyRequest(
 	user: User,
 	publicApi: PublicApiCaller,
+	leftOutProjectIds: ReadonlySet<string>,
 	confirmDestructiveChanges = false,
 ): Parameters<N8nPackagesService['planPackage']>[0] {
 	// Both Apply flows share the policies of a selection.
 	return {
 		...INSTANCE_IMPORT_POLICY,
 		...applySelectionRequest(user, publicApi, confirmDestructiveChanges),
+		excludedProjectIds: leftOutProjectIds,
 	};
+}
+
+/** A move between two left-out projects changes only their old copies, so it does not stop Apply. */
+export function withoutLeftOutMoves(
+	moves: CrossProjectMoves,
+	leftOutProjectIds: ReadonlySet<string>,
+): CrossProjectMoves {
+	const kept = ({ project, instanceProject }: CrossProjectMove) =>
+		!leftOutProjectIds.has(project.id) || !leftOutProjectIds.has(instanceProject.id);
+	return { workflows: moves.workflows.filter(kept), folders: moves.folders.filter(kept) };
 }
 
 /**
@@ -204,23 +221,30 @@ export class ApplyPreviewService {
 	async buildInstance({
 		user,
 		files,
+		leftOutProjectIds,
 	}: {
 		user: User;
 		files: ReadonlyMap<string, Buffer>;
+		leftOutProjectIds: ReadonlySet<string>;
 	}): Promise<ApplyPreview> {
 		const { reader, inventory } = await this.readPackage(files);
-		const teamProjectIds = await this.projectRepository.findTeamProjectIds();
-		const [moves, deletedProjects, instance] = await Promise.all([
+		const teamProjectIds = await this.coveredTeamProjectIds(leftOutProjectIds);
+		const [allMoves, deletedProjects, instance] = await Promise.all([
 			this.findCrossProjectMoves(inventory),
 			this.deletionsOf(inventory, teamProjectIds),
 			exportInstancePackage(this.packagesService, user, teamProjectIds),
 		]);
 		const plan = await this.packagesService.planPackage(
-			instanceApplyRequest(user, false),
+			instanceApplyRequest(user, false, leftOutProjectIds),
 			reader,
 			'check',
 		);
-		const planCheck = await this.check(plan, inventory, undefined, moves);
+		const planCheck = await this.check(
+			plan,
+			inventory,
+			undefined,
+			withoutLeftOutMoves(allMoves, leftOutProjectIds),
+		);
 		const check = { ...planCheck, conflicts: [...planCheck.conflicts, ...deletedProjects] };
 
 		const deletedProjectIds = deletedProjects.flatMap((conflict) =>
@@ -237,7 +261,12 @@ export class ApplyPreviewService {
 					...owned.map(({ key }) => key),
 				]),
 			},
-			projectIds: [...new Set([...teamProjectIds, ...inventory.projects.map(({ id }) => id)])],
+			projectIds: [
+				...new Set([
+					...teamProjectIds,
+					...inventory.projects.map(({ id }) => id).filter((id) => !leftOutProjectIds.has(id)),
+				]),
+			],
 			instance,
 			files,
 			manifest: plan.manifest,
@@ -253,8 +282,14 @@ export class ApplyPreviewService {
 	/** A whole-instance Apply deletes the team projects that the package does not hold. */
 	async projectDeletions(
 		inventory: PackageDirectoryInventory,
+		leftOutProjectIds: ReadonlySet<string>,
 	): Promise<PromotionBindingConflict[]> {
-		return await this.deletionsOf(inventory, await this.projectRepository.findTeamProjectIds());
+		return await this.deletionsOf(inventory, await this.coveredTeamProjectIds(leftOutProjectIds));
+	}
+
+	private async coveredTeamProjectIds(leftOutProjectIds: ReadonlySet<string>) {
+		const teamProjectIds = await this.projectRepository.findTeamProjectIds();
+		return teamProjectIds.filter((id) => !leftOutProjectIds.has(id));
 	}
 
 	private async deletionsOf(
@@ -330,8 +365,8 @@ export class ApplyPreviewService {
 
 	/**
 	 * What stops the Apply of a plan, and what its workflows cannot use after the Apply. Without a
-	 * selection, it checks the whole package. It reads references only from the workflows that the
-	 * plan imports.
+	 * selection, it checks the whole package, except the projects that the plan leaves out. It
+	 * reads references only from the workflows that the plan imports.
 	 *
 	 * `selectionOpen` is for the preview of a project: the user applies a part of `selection`, so an
 	 * entry of the missing dependencies can depend on that part.
@@ -344,11 +379,13 @@ export class ApplyPreviewService {
 		selectionOpen = false,
 	): Promise<PromotionPreviewCheck> {
 		const selected = selection && new Set(selection.selectedWorkflowIds);
+		const excluded = plan.request.excludedProjectIds;
 		const scoped = {
 			...inventory,
-			workflows: inventory.workflows.filter(
-				({ id, projectId }) =>
-					!selection || (projectId === selection.selectedProjectId && selected?.has(id)),
+			workflows: inventory.workflows.filter(({ id, projectId }) =>
+				selection
+					? projectId === selection.selectedProjectId && selected?.has(id)
+					: !excluded?.has(projectId),
 			),
 		};
 		const workflows = collectWorkflowReferences(scoped);
