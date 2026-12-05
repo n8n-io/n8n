@@ -3,11 +3,14 @@ import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 import { SandboxServiceError, type CreateCodeSandboxOptions } from '@n8n/sandbox-client';
 import { LruCache } from '@n8n/utils/lru-cache';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { raceAbort } from '@n8n/utils/race-abort';
 import { InstanceSettings } from 'n8n-core';
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { CodeSandboxClient } from './code-sandbox-client';
+import { CodeSandboxScopeClosedError, OpenScopes } from './open-scopes';
 import type { ScopeKey } from './scope-key';
 import type { CodeTaskOutcome } from './task-outcome';
 
@@ -37,6 +40,12 @@ export class ScopeClient {
 
 	private readonly lastShards = new LruCache<string, number>(CACHE_SIZE);
 
+	private readonly openScopes = new OpenScopes(CACHE_SIZE);
+
+	private readonly runningTasks = new Set<Promise<CodeTaskOutcome>>();
+
+	private readonly runningCloses = new Map<string, Promise<void>>();
+
 	constructor(
 		private readonly client: CodeSandboxClient,
 		private readonly instanceSettings: InstanceSettings,
@@ -48,17 +57,89 @@ export class ScopeClient {
 		options: SandboxOptions,
 		task: CodeTask,
 	): Promise<CodeTaskOutcome> {
+		const run = this.runInScope(scopeKey, options, task);
+		this.runningTasks.add(run);
 		try {
-			return await this.runInScope(scopeKey, options, task);
+			return await run;
 		} finally {
+			this.runningTasks.delete(run);
 			if (scopeKey.singleUse) {
 				// Not awaited, so a slow delete does not delay the task outcome
-				void this.releaseScope(scopeKey, options);
+				void this.closeScope(scopeKey);
 			}
 		}
 	}
 
+	/**
+	 * Deletes the sandboxes that this process used for the scope, and stops their tasks.
+	 * Never rejects. A failed delete is only logged, because the sandbox service expires idle sandboxes.
+	 */
+	async closeScope(scopeKey: ScopeKey): Promise<void> {
+		await this.closeScopes([scopeKey.value]);
+	}
+
+	/**
+	 * Closes the open scopes of this process whose key starts with `prefix`, and waits for the
+	 * closes of such scopes that already run. Never rejects.
+	 */
+	async closeScopesWithPrefix(prefix: string): Promise<void> {
+		const scopes = new Set([...this.openScopes.scopes(), ...this.runningCloses.keys()]);
+		await this.closeScopes([...scopes].filter((scope) => scope.startsWith(prefix)));
+	}
+
+	/**
+	 * Closes all scopes that this process used and did not close, and waits for the closes
+	 * that already run. Never rejects.
+	 */
+	async closeOpenScopes(): Promise<void> {
+		await Promise.all([...this.runningCloses.values(), this.closeScopes(this.openScopes.scopes())]);
+	}
+
+	private async closeScopes(scopes: string[]) {
+		await Promise.all(
+			scopes.map(async (scope) => await this.trackClose(scope, this.deleteSandboxesOfScope(scope))),
+		);
+	}
+
+	/**
+	 * Refuses the tasks that come after this call, then closes all open scopes. Never rejects.
+	 * The refusal comes first, so no scope can open after the close.
+	 */
+	async closeForShutdown(): Promise<void> {
+		this.openScopes.refuseNewScopes();
+		await this.closeOpenScopes();
+	}
+
+	/** Resolves when no task of this process runs. Never rejects. */
+	async waitForRunningTasks(): Promise<void> {
+		while (this.runningTasks.size > 0) {
+			await Promise.allSettled(this.runningTasks);
+		}
+	}
+
 	private async runInScope(
+		scopeKey: ScopeKey,
+		options: SandboxOptions,
+		task: CodeTask,
+	): Promise<CodeTaskOutcome> {
+		if (this.runningCloses.has(scopeKey.value)) {
+			await this.waitForClose(scopeKey.value, this.stopsWaitForClose(task));
+		}
+
+		// All shard names get a delete at close, also the unused ones, so a create that got
+		// no response leaves no sandbox behind.
+		const closed = this.openScopes.add(scopeKey.value, this.shardNames(scopeKey, options));
+		const signal = task.signal ? AbortSignal.any([closed, task.signal]) : closed;
+
+		try {
+			return await this.runOnFreeShard(scopeKey, options, { ...task, signal });
+		} catch (error) {
+			// A close stops the tasks of the scope, so a retry cannot create a sandbox after the close
+			throw closed.aborted ? new CodeSandboxScopeClosedError(error) : error;
+		}
+	}
+
+	private async runOnFreeShard(
 		scopeKey: ScopeKey,
 		options: SandboxOptions,
 		task: CodeTask,
@@ -88,25 +169,55 @@ export class ScopeClient {
 		}
 	}
 
-	/** Deletes the sandboxes of the scope. A failed delete is only logged, because the sandbox service expires idle sandboxes. */
-	private async releaseScope(scopeKey: ScopeKey, options: SandboxOptions) {
-		// All shard names get a delete, also the unused ones. To track the used shards needs
-		// more state, and a missed name leaves a sandbox behind.
-		const names = Array.from({ length: MAX_SANDBOXES_PER_SCOPE }, (_, shard) =>
-			this.sandboxName(scopeKey, options, shard),
-		);
+	/** Keeps the close of the scope, with the closes of the scope that still run, until it ends. */
+	private async trackClose(scope: string, close: Promise<void>) {
+		const closes = Promise.all([this.runningCloses.get(scope), close]).then(() => {});
+		this.runningCloses.set(scope, closes);
+		try {
+			await closes;
+		} finally {
+			if (this.runningCloses.get(scope) === closes) {
+				this.runningCloses.delete(scope);
+			}
+		}
+	}
+
+	/**
+	 * Resolves when no close of the scope runs. A scope that opens again uses the same sandbox
+	 * names, so a delete that is not done can delete the new sandbox.
+	 * Rejects with the abort reason when `signal` aborts first.
+	 */
+	private async waitForClose(scope: string, signal: AbortSignal) {
+		while (this.runningCloses.has(scope)) {
+			await raceAbort(Promise.resolve(this.runningCloses.get(scope)), signal, () =>
+				ensureError(signal.reason),
+			);
+		}
+	}
+
+	/**
+	 * Aborts when the task is cancelled or when new scopes are refused. After the refusal the
+	 * scope of the task cannot open, so the task must not wait for a delete that gets no response.
+	 */
+	private stopsWaitForClose(task: CodeTask): AbortSignal {
+		const { newScopesRefused } = this.openScopes;
+		return task.signal ? AbortSignal.any([newScopesRefused, task.signal]) : newScopesRefused;
+	}
+
+	private async deleteSandboxesOfScope(scope: string) {
+		const names = this.openScopes.take(scope);
+		this.lastShards.delete(scope);
 		const deletes = await Promise.allSettled(
 			names.map(async (name) => await this.deleteSandboxes(name)),
 		);
-		this.lastShards.delete(scopeKey.value);
-		this.warnAboutFailedDeletes(scopeKey, deletes);
+		this.warnAboutFailedDeletes(scope, deletes);
 	}
 
-	private warnAboutFailedDeletes(scopeKey: ScopeKey, deletes: Array<PromiseSettledResult<void>>) {
+	private warnAboutFailedDeletes(scope: string, deletes: Array<PromiseSettledResult<void>>) {
 		const failures = deletes.filter((result) => result.status === 'rejected');
 		if (failures.length > 0) {
-			this.logger.warn('Failed to delete code sandboxes of a single-use scope', {
-				scope: scopeKey.value,
+			this.logger.warn('Failed to delete code sandboxes of a scope', {
+				scope,
 				failedDeletes: failures.length,
 				error: failures[0].reason as unknown,
 			});
@@ -132,6 +243,8 @@ export class ScopeClient {
 			this.sandboxIds.delete(name);
 		}
 
+		// A close of the scope deletes the sandbox too, and a new sandbox after it stays behind
+		task.signal?.throwIfAborted();
 		return await this.runOrFull(await this.createSandbox(name, options), task);
 	}
 
@@ -149,6 +262,12 @@ export class ScopeClient {
 			if (hasStatus(error, 429)) return 'full';
 			throw error;
 		}
+	}
+
+	private shardNames(scopeKey: ScopeKey, options: SandboxOptions) {
+		return Array.from({ length: MAX_SANDBOXES_PER_SCOPE }, (_, shard) =>
+			this.sandboxName(scopeKey, options, shard),
+		);
 	}
 
 	private sandboxName(scopeKey: ScopeKey, options: SandboxOptions, shard: number) {

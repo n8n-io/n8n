@@ -8,8 +8,8 @@ import { Service } from '@n8n/di';
 import { createResultError, type Result } from '@n8n/utils/result';
 import { randomUUID } from 'node:crypto';
 
+import { ExecutionRuns } from './execution-runs';
 import { ScopeClient, type SandboxOptions } from './scope-client';
-import { buildExecutionScopeKey } from './scope-key';
 import { buildTaskInput } from './task-builder';
 import { toServiceError } from './task-error';
 import type { CodeTaskOutcome } from './task-outcome';
@@ -30,7 +30,10 @@ function jsSandboxOptions(): SandboxOptions {
 /** Runs code tasks in code sandboxes of the sandbox service. */
 @Service()
 export class CodeSandboxBackend extends CodeExecutionBackend {
-	constructor(private readonly scopeClient: ScopeClient) {
+	constructor(
+		private readonly scopeClient: ScopeClient,
+		private readonly executionRuns: ExecutionRuns,
+	) {
 		super();
 	}
 
@@ -56,7 +59,11 @@ export class CodeSandboxBackend extends CodeExecutionBackend {
 		const taskId = randomUUID();
 
 		return await this.scopeClient.runTask(
-			buildExecutionScopeKey(request.additionalData.executionId, request.mode),
+			this.executionRuns.scopeKeyOfTask(
+				request.additionalData.executionId,
+				request.mode,
+				request.runExecutionData,
+			),
 			jsSandboxOptions(),
 			{ taskId, taskInput: buildTaskInput(taskId, request), signal },
 		);
