@@ -18,6 +18,7 @@ import { FINANCE } from '../__tests__/projects';
 import { policyTableCells, rowCheckbox, type GetByRole } from '../__tests__/table';
 import type { InstancePolicy, NodeTypeSummary } from '../type-availability-policies.api';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const mocks = vi.hoisted(() => ({
 	fetchInstancePolicy: vi.fn(),
@@ -79,6 +80,7 @@ const setup = async (
 ) => {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	setProjectPoliciesFlag(true);
 	useRBACStore().setGlobalScopes(scopes);
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	arrangeAccessReads?.();

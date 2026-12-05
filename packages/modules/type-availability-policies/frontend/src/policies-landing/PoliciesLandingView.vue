@@ -29,7 +29,7 @@ import {
 const i18n = useI18n();
 const router = useRouter();
 const documentTitle = useDocumentTitle();
-const { entryRouteName } = usePolicyAdminAccess();
+const { entryRouteName, canManageProjectPolicies } = usePolicyAdminAccess();
 const { counts, load: loadCounts } = useInstancePolicyCounts();
 const { projects, load: loadProjects } = useProjectPolicies();
 
@@ -64,7 +64,7 @@ onMounted(() => {
 	}
 	documentTitle.set(i18n.baseText('typeAvailabilityPolicies.landing.title'));
 	void loadCounts();
-	void loadProjects();
+	if (canManageProjectPolicies.value) void loadProjects();
 });
 </script>
 
@@ -123,7 +123,11 @@ onMounted(() => {
 				</N8nSettingsRow>
 			</N8nSettingsRowGroup>
 		</N8nSettingsSection>
-		<ProjectPoliciesSection v-if="projects" :projects="projects" @reload="loadProjects" />
+		<ProjectPoliciesSection
+			v-if="canManageProjectPolicies && projects"
+			:projects="projects"
+			@reload="loadProjects"
+		/>
 	</N8nSettingsLayout>
 </template>
 
