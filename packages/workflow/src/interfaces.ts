@@ -4610,6 +4610,10 @@ export interface ExecutionSummary {
 		[key: string]: IExecutionSummaryNodeExecutionResult;
 	};
 	usedPrivateCredentials?: boolean;
+	/** The agent whose workflow tool started this execution. */
+	startedByAgentId?: string | null;
+	/** The user who started this manual execution. */
+	startedByUserId?: string | null;
 	annotation?: {
 		vote?: AnnotationVote | null;
 		tags: Array<{

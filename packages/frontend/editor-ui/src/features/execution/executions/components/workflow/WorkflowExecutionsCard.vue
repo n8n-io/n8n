@@ -7,6 +7,8 @@ import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import ExecutionsTime from '../ExecutionsTime.vue';
 import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
 import type { ExecutionSummary } from 'n8n-workflow';
+import type { ExecutionRunBy as RunBy } from '@n8n/api-types';
+import ExecutionRunBy from '@/features/execution/executions/components/ExecutionRunBy.vue';
 import { useI18n } from '@n8n/i18n';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -23,7 +25,7 @@ import {
 	N8nTooltip,
 } from '@n8n/design-system';
 const props = defineProps<{
-	execution: ExecutionSummary;
+	execution: ExecutionSummary & { runBy?: RunBy };
 	highlight?: boolean;
 	showGap?: boolean;
 	workflowPermissions: PermissionsRecord['workflow'];
@@ -214,6 +216,12 @@ function onRetryMenuItemSelect(action: string): void {
 					</template>
 					<N8nIcon :class="[$style.icon, $style.evaluation]" icon="check-check" />
 				</N8nTooltip>
+				<ExecutionRunBy
+					v-if="execution.runBy"
+					:run-by="execution.runBy"
+					variant="avatar"
+					data-test-id="execution-card-run-by"
+				/>
 			</div>
 		</RouterLink>
 	</div>

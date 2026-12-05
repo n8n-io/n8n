@@ -6,6 +6,7 @@ import ExecutionRunBy from '@/features/execution/executions/components/Execution
 import { useExecutionDebugging } from '../../composables/useExecutionDebugging';
 import type { IExecutionUIData } from '../../composables/useExecutionHelpers';
 import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
+import type { ExecutionRunBy as RunBy } from '@n8n/api-types';
 import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
@@ -204,9 +205,11 @@ const workflowVersionRoute = computed(() => {
 });
 
 // Read from the per-execution data store, like `redactionInfo` above.
-const agentRun = computed(
-	() => useExecutionDataStore(createExecutionDataId(executionId.value)).execution?.agentRun,
-);
+const runBy = computed<RunBy | undefined>(() => {
+	const agentRun = useExecutionDataStore(createExecutionDataId(executionId.value)).execution
+		?.agentRun;
+	return agentRun ? { kind: 'agent', agent: agentRun } : undefined;
+});
 
 const executionMetaText = computed(() => {
 	if (!executionUIDetails.value) return null;
@@ -432,11 +435,11 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 								</N8nText>
 							</span>
 							<span
-								v-if="agentRun"
+								v-if="runBy"
 								:class="[$style.statusSegment, $style.separatedSegment]"
 								data-test-id="execution-preview-agent-run"
 							>
-								<ExecutionRunBy :agent-run="agentRun" />
+								<ExecutionRunBy :run-by="runBy" />
 							</span>
 						</div>
 					</div>

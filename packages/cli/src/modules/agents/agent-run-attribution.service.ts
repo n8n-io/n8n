@@ -29,4 +29,40 @@ export class AgentRunAttributionService {
 			canOpen: await this.projectScopeService.hasScopes(user, agent.projectId, ['agent:read']),
 		};
 	}
+
+	/** Like {@link resolve}, for a page of executions. Checks each project once. */
+	async resolveMany(user: User, agentIds: string[]): Promise<Map<string, ExecutionAgentRun>> {
+		const agents = await this.agentRepository.findNamesAndProjectsByIds([...new Set(agentIds)]);
+
+		const projectIds = [...new Set(agents.map((agent) => agent.projectId))];
+		const canOpenProject = new Map(
+			await Promise.all(
+				projectIds.map(
+					async (projectId) =>
+						[
+							projectId,
+							await this.projectScopeService.hasScopes(user, projectId, ['agent:read']),
+						] as const,
+				),
+			),
+		);
+
+		const found = new Map(agents.map((agent) => [agent.id, agent]));
+		return new Map(
+			agentIds.map((agentId): [string, ExecutionAgentRun] => {
+				const agent = found.get(agentId);
+				if (!agent) return [agentId, { status: 'deleted' }];
+				return [
+					agentId,
+					{
+						status: 'found',
+						agentId: agent.id,
+						projectId: agent.projectId,
+						name: agent.name,
+						canOpen: canOpenProject.get(agent.projectId) ?? false,
+					},
+				];
+			}),
+		);
+	}
 }

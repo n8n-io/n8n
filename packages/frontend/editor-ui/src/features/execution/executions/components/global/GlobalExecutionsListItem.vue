@@ -9,6 +9,8 @@ import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { checkExhaustive } from '@/app/utils/typeGuards';
 import type { DropdownMenuItemProps, IconColor } from '@n8n/design-system';
 import type { ExecutionStatus, ExecutionSummary } from 'n8n-workflow';
+import type { ExecutionRunBy as RunBy } from '@n8n/api-types';
+import ExecutionRunBy from '@/features/execution/executions/components/ExecutionRunBy.vue';
 import { isIndefiniteWait } from 'n8n-workflow';
 import { computed, ref, useCssModule } from 'vue';
 import { type IconName } from '@n8n/design-system';
@@ -38,7 +40,7 @@ const emit = defineEmits<{
 
 const props = withDefaults(
 	defineProps<{
-		execution: ExecutionSummary;
+		execution: ExecutionSummary & { runBy?: RunBy };
 		selected?: boolean;
 		workflowName?: string;
 		workflowPermissions: PermissionsRecord['workflow'];
@@ -287,6 +289,9 @@ async function handleActionItemClick(commandData: Command) {
 		</td>
 		<td>
 			{{ formattedStartedAtDate }}
+		</td>
+		<td data-test-id="execution-run-by">
+			<ExecutionRunBy v-if="execution.runBy" :run-by="execution.runBy" variant="name" />
 		</td>
 		<td data-test-id="execution-time">
 			<template v-if="formattedStoppedAtDate">
