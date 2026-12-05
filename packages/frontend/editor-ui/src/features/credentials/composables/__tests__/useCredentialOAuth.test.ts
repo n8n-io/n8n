@@ -722,6 +722,137 @@ describe('useCredentialOAuth', () => {
 			const result = await promise;
 			expect(result).toBe(false);
 			expect(mockPopup.close).toHaveBeenCalled();
+			expect(mockShowMessage).toHaveBeenCalledWith({
+				title: 'Account connection failed',
+				type: 'error',
+			});
+		});
+
+		it.each([
+			[
+				'invalid_client',
+				"The credential setup isn't valid. Ask the credential owner to check the app settings. (Error: invalid_client)",
+			],
+			[
+				'unauthorized_client',
+				"The credential setup isn't valid. Ask the credential owner to check the app settings. (Error: unauthorized_client)",
+			],
+			[
+				'invalid_scope',
+				"The credential setup isn't valid. Ask the credential owner to check the app settings. (Error: invalid_scope)",
+			],
+			[
+				'invalid_request',
+				"The credential setup isn't valid. Ask the credential owner to check the app settings. (Error: invalid_request)",
+			],
+			[
+				'unsupported_grant_type',
+				"The credential setup isn't valid. Ask the credential owner to check the app settings. (Error: unsupported_grant_type)",
+			],
+			[
+				'unsupported_response_type',
+				"The credential setup isn't valid. Ask the credential owner to check the app settings. (Error: unsupported_response_type)",
+			],
+			[
+				'invalid_grant',
+				"The provider couldn't complete the connection. Try again. (Error: invalid_grant)",
+			],
+			[
+				'server_error',
+				"The provider couldn't complete the connection. Try again. (Error: server_error)",
+			],
+			[
+				'temporarily_unavailable',
+				"The provider couldn't complete the connection. Try again. (Error: temporarily_unavailable)",
+			],
+			[
+				'access_denied',
+				"Access wasn't approved. Approve the requested permissions and try again. (Error: access_denied)",
+			],
+		])(
+			'should show the categorized failure reason and code for %s via BroadcastChannel',
+			async (errorCode, expectedMessage) => {
+				const credentialsStore = mockedStore(useCredentialsStore);
+				credentialsStore.oAuth2Authorize.mockResolvedValue('https://oauth.example.com/auth');
+
+				class CodedErrorBroadcastChannel extends MockBroadcastChannel {
+					override addEventListener = (event: string, handler: (e: MessageEvent) => void) => {
+						if (event === 'message') {
+							setTimeout(
+								() =>
+									handler({
+										data: { status: 'error', errorCode },
+									} as MessageEvent),
+								0,
+							);
+						}
+					};
+				}
+				vi.stubGlobal('BroadcastChannel', CodedErrorBroadcastChannel);
+
+				const { authorize } = useCredentialOAuth();
+				const result = await authorize(mockCredential);
+
+				expect(result).toBe(false);
+				expect(mockPopup.close).toHaveBeenCalled();
+				expect(mockShowMessage).toHaveBeenCalledWith({
+					title: 'Account connection failed',
+					message: expectedMessage,
+					type: 'error',
+				});
+			},
+		);
+
+		it('should include the categorized failure reason and code when the callback posts an OAuth2 error code via window.opener', async () => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.oAuth2Authorize.mockResolvedValue('https://oauth.example.com/auth');
+			useRootStore().setUrlBaseEditor('https://integration-app.brevo.com');
+			MockBroadcastChannel.noopEventListener = true;
+
+			const { authorize } = useCredentialOAuth();
+			const promise = authorize(mockCredential);
+
+			await new Promise((r) => setTimeout(r, 0));
+			window.dispatchEvent(
+				new MessageEvent('message', {
+					data: { status: 'error', errorCode: 'access_denied' },
+					origin: 'https://integration-app.brevo.com',
+				}),
+			);
+
+			const result = await promise;
+			expect(result).toBe(false);
+			expect(mockShowMessage).toHaveBeenCalledWith({
+				title: 'Account connection failed',
+				message:
+					"Access wasn't approved. Approve the requested permissions and try again. (Error: access_denied)",
+				type: 'error',
+			});
+		});
+
+		it('should not reflect unrecognized errorCode values in the error toast', async () => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.oAuth2Authorize.mockResolvedValue('https://oauth.example.com/auth');
+			useRootStore().setUrlBaseEditor('https://integration-app.brevo.com');
+			MockBroadcastChannel.noopEventListener = true;
+
+			const { authorize } = useCredentialOAuth();
+			const promise = authorize(mockCredential);
+
+			await new Promise((r) => setTimeout(r, 0));
+			window.dispatchEvent(
+				new MessageEvent('message', {
+					data: { status: 'error', errorCode: 'The OAuth client was not found.' },
+					origin: 'https://integration-app.brevo.com',
+				}),
+			);
+
+			const result = await promise;
+			expect(result).toBe(false);
+			expect(mockShowMessage).toHaveBeenCalledWith({
+				title: 'Account connection failed',
+				type: 'error',
+			});
 		});
 
 		it('should ignore window messages from untrusted origins', async () => {

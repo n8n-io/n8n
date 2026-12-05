@@ -2,14 +2,19 @@ import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { OAuthJweServiceProxy } from '@n8n/backend-services/auth';
 import type { ClientOAuth2Options, OAuth2CredentialData } from '@n8n/client-oauth2';
-import { ClientOAuth2, resolveClientAuthOptions } from '@n8n/client-oauth2';
+import {
+	AuthError as OAuth2AuthError,
+	ClientOAuth2,
+	resolveClientAuthOptions,
+} from '@n8n/client-oauth2';
 import { Get, RestController } from '@n8n/decorators';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { isRecord } from '@n8n/utils/is-record';
 import { Response } from 'express';
 import omit from 'lodash/omit';
 import set from 'lodash/set';
 import split from 'lodash/split';
 import type { ICredentialDataDecryptedObject, IDataObject } from 'n8n-workflow';
-import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { jsonParse } from 'n8n-workflow';
 
 import { CredentialsOverwrites } from '@/credentials-overwrites';
@@ -92,10 +97,12 @@ export class OAuth2CredentialController {
 					const details =
 						typeof errorDescription === 'string' && errorDescription ? `: ${errorDescription}` : '';
 					const reason = isIssuerValid ? `${error}${details}` : undefined;
+					const errorCode = isIssuerValid ? error : undefined;
 					return this.oauthService.renderCallbackError(
 						res,
 						'The OAuth2 server returned an error.',
 						reason,
+						errorCode,
 					);
 				}
 
@@ -257,13 +264,45 @@ export class OAuth2CredentialController {
 			}
 		} catch (e) {
 			const error = ensureError(e);
-			this.logger.error('OAuth2 callback failed', { error, cause: error.cause });
+			const oauthErrorDetails = this.extractOAuthErrorDetails(error);
+			this.logger.error('OAuth2 callback failed', {
+				error,
+				cause: error.cause,
+				...oauthErrorDetails,
+			});
 			return this.oauthService.renderCallbackError(
 				res,
 				this.oauthService.extractCallbackErrorMessage(error, credentialType),
 				this.oauthService.extractCallbackErrorReason(error),
+				oauthErrorDetails.errorCode,
 			);
 		}
+	}
+
+	/**
+	 * Extract the provider's OAuth2 error code and description from an `AuthError`.
+	 * `Logger.serializeError` drops `AuthError.body`, so log both fields as top-level
+	 * metadata; only `errorCode` is passed to the callback error page.
+	 */
+	private extractOAuthErrorDetails(error: Error): {
+		errorCode?: string;
+		errorDescription?: string;
+	} {
+		if (!(error instanceof OAuth2AuthError) || !isRecord(error.body)) {
+			return {};
+		}
+
+		const details: { errorCode?: string; errorDescription?: string } = {};
+		if (typeof error.body.error === 'string' && error.body.error.length > 0) {
+			details.errorCode = error.body.error;
+		}
+		if (
+			typeof error.body.error_description === 'string' &&
+			error.body.error_description.length > 0
+		) {
+			details.errorDescription = error.body.error_description;
+		}
+		return details;
 	}
 
 	private convertCredentialToOptions(credential: OAuth2CredentialData): ClientOAuth2Options {

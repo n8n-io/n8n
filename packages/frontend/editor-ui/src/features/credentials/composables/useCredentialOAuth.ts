@@ -1,6 +1,6 @@
 import { useToast } from '@n8n/composables/useToast';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useI18n } from '@n8n/i18n';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { ref } from 'vue';
 import { createResultError, createResultOk, type Result } from '@n8n/utils/result';
 import {
@@ -23,8 +23,22 @@ import {
 	hasOAuthTokenData,
 	openOAuthPopup,
 	waitForOAuthCallback,
+	type OAuth2ErrorCode,
 	type OAuthFlowOutcome,
 } from './oauthCallback';
+
+const OAUTH_ERROR_REASON_KEYS = {
+	invalid_client: 'nodeCredentials.oauth.errorReason.appSetup',
+	unauthorized_client: 'nodeCredentials.oauth.errorReason.appSetup',
+	invalid_scope: 'nodeCredentials.oauth.errorReason.appSetup',
+	invalid_request: 'nodeCredentials.oauth.errorReason.appSetup',
+	unsupported_grant_type: 'nodeCredentials.oauth.errorReason.appSetup',
+	unsupported_response_type: 'nodeCredentials.oauth.errorReason.appSetup',
+	invalid_grant: 'nodeCredentials.oauth.errorReason.tryAgain',
+	server_error: 'nodeCredentials.oauth.errorReason.tryAgain',
+	temporarily_unavailable: 'nodeCredentials.oauth.errorReason.tryAgain',
+	access_denied: 'nodeCredentials.oauth.errorReason.permissionsNotApproved',
+} as const satisfies Record<OAuth2ErrorCode, BaseTextKey>;
 
 interface OAuthPopupState {
 	window: Window;
@@ -318,34 +332,41 @@ export function useCredentialOAuth() {
 
 			// The callback can finish while a timeout, retry, or cancellation starts.
 			if (
-				(outcome === 'timeout' || outcome === 'aborted') &&
+				(outcome.status === 'timeout' || outcome.status === 'aborted') &&
 				canVerifyConnected &&
 				(await isConnected(credential.id))
 			) {
-				outcome = 'success';
+				outcome = { status: 'success' };
 			}
 
 			// Reopening needs fresh server state and a fresh callback timeout.
-			if (!retryController.signal.aborted || signal?.aborted || outcome !== 'aborted') break;
+			if (!retryController.signal.aborted || signal?.aborted || outcome.status !== 'aborted') break;
 		}
 
 		// No-op when the opener relationship was severed by the provider's COOP
 		// policy; the callback page closes itself in that case.
 		popup.window.close();
 
-		if (outcome === 'success') {
+		if (outcome.status === 'success') {
 			toast.showMessage({
 				title: i18n.baseText('nodeCredentials.oauth.accountConnected'),
 				type: 'success',
 			});
-		} else if (outcome !== 'aborted') {
+		} else if (outcome.status !== 'aborted') {
+			const message =
+				outcome.status === 'error' && outcome.errorCode
+					? i18n.baseText(OAUTH_ERROR_REASON_KEYS[outcome.errorCode], {
+							interpolate: { errorCode: outcome.errorCode },
+						})
+					: undefined;
 			toast.showMessage({
 				title: i18n.baseText('nodeCredentials.oauth.accountConnectionFailed'),
+				...(message ? { message } : {}),
 				type: 'error',
 			});
 		}
 
-		return outcome === 'success';
+		return outcome.status === 'success';
 	}
 
 	/**

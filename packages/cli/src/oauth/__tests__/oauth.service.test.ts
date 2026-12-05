@@ -1841,6 +1841,45 @@ describe('OauthService', () => {
 				error: { message, reason },
 			});
 		});
+
+		it('should include safe OAuth2 error code when passed explicitly', () => {
+			const res = mock<Response>();
+			const message = 'Client authentication failed';
+			const reason = 'Custom display reason';
+
+			service.renderCallbackError(res, message, reason, 'invalid_client');
+
+			expect(res.render).toHaveBeenCalledWith('oauth-error-callback', {
+				error: { message, reason, code: 'invalid_client' },
+			});
+		});
+
+		it('should not extract code from reason when code is not passed explicitly', () => {
+			const res = mock<Response>();
+			const message = 'Storage failed';
+			const reason = 'invalid_client: internal cause message';
+
+			service.renderCallbackError(res, message, reason);
+
+			expect(res.render).toHaveBeenCalledWith('oauth-error-callback', {
+				error: { message, reason },
+			});
+		});
+
+		it.each(['constructor', 'toString', 'unknown_code', 'invalid_client: suffix'])(
+			'should omit code when explicit code %s is not a known RFC 6749 error code',
+			(code) => {
+				const res = mock<Response>();
+				const message = 'Test error message';
+				const reason = 'Test reason';
+
+				service.renderCallbackError(res, message, reason, code);
+
+				expect(res.render).toHaveBeenCalledWith('oauth-error-callback', {
+					error: { message, reason },
+				});
+			},
+		);
 	});
 
 	describe('getOAuthCredentials', () => {
