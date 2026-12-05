@@ -1055,16 +1055,21 @@ export class PostgresDriver implements Driver {
 		const connection = await this.master.connect();
 		// Apply per-connection session settings (schema creation moved to afterConnect)
 		const { schema, statementTimeout } = this.options;
-		if (schema && schema !== 'public') {
-			await connection.query(`SET search_path TO "${schema}",public`);
-		} else {
-			await connection.query('SET search_path TO public');
-		}
-		if (statementTimeout) {
-			await connection.query(`SET statement_timeout = ${statementTimeout}`);
+		try {
+			if (schema && schema !== 'public') {
+				await connection.query(`SET search_path TO "${schema}",public`);
+			} else {
+				await connection.query('SET search_path TO public');
+			}
+			if (statementTimeout) {
+				await connection.query(`SET statement_timeout = ${statementTimeout}`);
+			}
+		} catch (error) {
+			connection.release(error);
+			throw error;
 		}
 
-		return [connection, () => connection.release()];
+		return [connection, (err?: Error) => connection.release(err)];
 	}
 
 	/**
