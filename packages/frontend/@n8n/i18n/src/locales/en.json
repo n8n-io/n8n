@@ -7028,7 +7028,6 @@
 	"workflowSettings.hours": "hours",
 	"workflowSettings.minutes": "minutes",
 	"workflowSettings.name": "Workflow name",
-	"workflowSettings.noWorkflow": "- No Workflow -",
 	"workflowSettings.save": "@:_reusableBaseText.save",
 	"workflowSettings.saveDataErrorExecution": "Save failed production executions",
 	"workflowSettings.saveDataErrorExecutionOptions.defaultSave": "Default - {defaultValue}",
