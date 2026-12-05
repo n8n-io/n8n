@@ -730,19 +730,20 @@ export class EvalExecutionService {
 						scenarioHints,
 					}),
 			);
-			if (timestampedTables.length > 0) {
-				const names = timestampedTables.map((name) => `"${name}"`).join(', ');
-				throw new OperationalError(
-					`the scenario gives rows of ${names} a createdAt or updatedAt time, and the eval cannot set those columns`,
-				);
-			}
 			for (const warning of warnings) this.logger.warn(`[EvalMock] ${warning}`);
 			hints.warnings.push(...warnings);
 
 			for (const table of tables) {
 				const rows = rowsByTable[table.name] ?? [];
 				await this.dataTableService.clearRows(table.id, projectId);
-				if (rows.length > 0) await this.dataTableService.insertRows(table.id, projectId, rows);
+				if (rows.length > 0) {
+					// A row that the scenario dates keeps its createdAt and updatedAt.
+					if (timestampedTables.includes(table.name)) {
+						await this.dataTableService.insertRowsWithTimestamps(table.id, projectId, rows);
+					} else {
+						await this.dataTableService.insertRows(table.id, projectId, rows);
+					}
+				}
 				this.logger.debug(
 					`[EvalMock] Data Table "${table.name}" starts with ${String(rows.length)} row(s)`,
 				);

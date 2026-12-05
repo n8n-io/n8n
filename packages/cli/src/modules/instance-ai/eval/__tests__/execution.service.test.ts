@@ -2370,7 +2370,7 @@ describe('EvalExecutionService', () => {
 			expect(workflowRunner.run).not.toHaveBeenCalled();
 		});
 
-		it('reports rows that need a createdAt or updatedAt time as a framework failure, before it touches a table', async () => {
+		it('inserts rows that carry a createdAt or updatedAt time with those times', async () => {
 			workflowFinderService.findWorkflowForUser.mockResolvedValue(
 				makeWorkflowEntity({
 					nodes: [
@@ -2380,19 +2380,21 @@ describe('EvalExecutionService', () => {
 				}) as never,
 			);
 			dataTableService.findDataTablesByIds.mockResolvedValue([table('dt-1', 'Posts')] as never);
+			const rows = [{ title: 'Old post', createdAt: '2026-10-01T09:00:00.000Z' }];
 			generateDataTableRowsMock.mockResolvedValue({
-				rowsByTable: { Posts: [{ title: 'Old post' }] },
+				rowsByTable: { Posts: rows },
 				warnings: [],
 				timestampedTables: ['Posts'],
 			});
 
-			const result = await service.executeWithLlmMock('wf-1', makeUser());
+			await service.executeWithLlmMock('wf-1', makeUser());
 
-			expect(result.errors).toEqual([
-				'FRAMEWORK ISSUE: Data Table preparation failed: the scenario gives rows of "Posts" a createdAt or updatedAt time, and the eval cannot set those columns',
-			]);
-			expect(dataTableService.clearRows).not.toHaveBeenCalled();
-			expect(workflowRunner.run).not.toHaveBeenCalled();
+			expect(dataTableService.insertRowsWithTimestamps).toHaveBeenCalledWith(
+				'dt-1',
+				'proj-1',
+				rows,
+			);
+			expect(dataTableService.insertRows).not.toHaveBeenCalled();
 		});
 
 		it('passes dropped-column warnings on to the verification hints', async () => {
