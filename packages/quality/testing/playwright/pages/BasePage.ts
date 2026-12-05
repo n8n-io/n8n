@@ -41,6 +41,20 @@ export abstract class BasePage extends FloatingUiHelper {
 		return this.page.getByTestId('resources-list-filters-dropdown');
 	}
 
+	/**
+	 * Paginated list wrapper on the shared resources-list layout.
+	 */
+	protected getResourcesListPaginatedWrapper(): Locator {
+		return this.page.getByTestId('paginated-list');
+	}
+
+	/**
+	 * Scrollable list-items container inside the paginated resources-list layout.
+	 */
+	protected getResourcesListItemsContainer(): Locator {
+		return this.getResourcesListPaginatedWrapper().locator(':scope > div').first();
+	}
+
 	protected async clickByTestId(testId: string) {
 		await this.page.getByTestId(testId).click();
 	}

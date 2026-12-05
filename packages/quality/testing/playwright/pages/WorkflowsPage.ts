@@ -46,6 +46,10 @@ export class WorkflowsPage extends BasePage {
 		return this.getResourcesListSearch();
 	}
 
+	getPaginatedListItems(): Locator {
+		return this.getResourcesListItemsContainer();
+	}
+
 	async unarchiveWorkflow(workflowItem: Locator) {
 		await this.openWorkflowCardActions(workflowItem);
 		await this.page.getByRole('menuitem', { name: 'Unarchive' }).click();
