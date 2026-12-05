@@ -8,7 +8,7 @@ import { Readable } from 'node:stream';
 import { MAX_AGENT_FILE_SIZE_BYTES, MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
-import type { OperationContext, Transaction } from '@n8n/db';
+import type { OperationContext, Transaction, TransactionRunner } from '@n8n/db';
 import type { InstanceSettings } from 'n8n-core';
 
 import type { AgentFile } from '../../entities';
@@ -16,12 +16,25 @@ import { KnowledgeConfig } from '../../knowledge.config';
 import type { KnowledgeConsumerScope } from '../../knowledge-consumer-scope';
 import type { KnowledgeSandboxProviderProxy } from '../../knowledge-sandbox-provider-proxy';
 import { createKnowledgeTelemetryHmac } from '../../telemetry/helpers';
+import type { KnowledgeAvailabilityService } from '../../knowledge-availability.service';
+import type { KnowledgeCollectionRepository } from '../../repositories/knowledge-collection.repository';
+import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
 import type { KnowledgeFileRepository } from '../../repositories/knowledge-file.repository';
 import type { KnowledgeCollectionSourceService } from '../../retrieval/collection-source.service';
 import type { KnowledgeMirrorService } from '../../retrieval/mirror.service';
 import type { KnowledgeFileStore } from '../knowledge-file-store';
-import { KnowledgeFileService, type KnowledgeWriteRunner } from '../knowledge-file.service';
+import {
+	KnowledgeFileService,
+	type KnowledgeOwnFileWrite,
+	type KnowledgeWriteRunner,
+} from '../knowledge-file.service';
 import { KnowledgeUploadError } from '../knowledge-upload.error';
+import {
+	KnowledgeOwnFileSourceService,
+	type AgentOwnFile,
+	type AgentOwnFileSource,
+	type PrivateCollectionHome,
+} from '../own-file-source.service';
 
 const instanceSecret = 'instance-secret';
 
@@ -162,6 +175,8 @@ class InMemoryKnowledgeFileRepository {
 
 /** The consumer's fence is the facade's job; here the row write runs as it is. */
 const writeFence: KnowledgeWriteRunner = async (write) => await write({});
+const home: PrivateCollectionHome = { personalProjectId: 'personal-project-1', agentName: 'Agent' };
+const ownFileWrite: KnowledgeOwnFileWrite = { writeFence, home };
 
 describe('KnowledgeFileService', () => {
 	let fileRepository: InMemoryKnowledgeFileRepository;
@@ -172,9 +187,26 @@ describe('KnowledgeFileService', () => {
 	let logger: Mocked<Logger>;
 	let service: KnowledgeFileService;
 
+	/** The own files of the agent are in `agent_files`: collections are off, and the agent has no private collection. */
+	function makeOwnFileSource() {
+		const availabilityService = mock<KnowledgeAvailabilityService>();
+		availabilityService.isCollectionsEnabled.mockResolvedValue(false);
+		const collectionRepository = mock<KnowledgeCollectionRepository>();
+		collectionRepository.lockPrivateByAgentId.mockResolvedValue(false);
+		const transactions = mock<TransactionRunner>();
+		transactions.run.mockImplementation(async (ctx, fn) => await fn(ctx));
+		return new KnowledgeOwnFileSourceService(
+			availabilityService,
+			fileRepository as unknown as KnowledgeFileRepository,
+			mock<KnowledgeCollectionFileRepository>(),
+			collectionRepository,
+			transactions,
+		);
+	}
+
 	function makeService(diagnosticsEnabled = true, limits: Partial<KnowledgeConfig> = {}) {
 		return new KnowledgeFileService(
-			fileRepository as unknown as KnowledgeFileRepository,
+			makeOwnFileSource(),
 			fileStore,
 			mirrorService,
 			sandboxProviderProxy,
@@ -235,7 +267,7 @@ describe('KnowledgeFileService', () => {
 						buffer: undefined,
 					}),
 				],
-				writeFence,
+				ownFileWrite,
 			);
 
 			expect(result.map(({ file }) => file)).toEqual([
@@ -301,10 +333,11 @@ describe('KnowledgeFileService', () => {
 				files.map(({ fileName, filePath }) =>
 					makeMulterFile({ originalname: fileName, path: filePath, size: 5, buffer: undefined }),
 				),
-				writeFenceWithContext,
+				{ writeFence: writeFenceWithContext, home },
 			);
 
-			expect(reservations).toHaveBeenCalledTimes(2);
+			// One for the owner of the batch, one for each row.
+			expect(reservations).toHaveBeenCalledTimes(3);
 			expect(saveUploadedFile).toHaveBeenCalledTimes(2);
 			expect(saveUploadedFile).toHaveBeenCalledWith(expect.objectContaining({ agentId }), ctx);
 		} finally {
@@ -328,7 +361,7 @@ describe('KnowledgeFileService', () => {
 							size: content.length,
 						}),
 					],
-					writeFence,
+					ownFileWrite,
 				);
 				hashes.push(result.contentHash);
 				await expect(access(filePath)).rejects.toThrow();
@@ -352,7 +385,7 @@ describe('KnowledgeFileService', () => {
 			const [result] = await service.uploadFiles(
 				scope,
 				[makeMulterFile({ path: filePath, originalname: 'notes.txt', size: 5 })],
-				writeFence,
+				ownFileWrite,
 			);
 
 			expect(result.contentHash).toBeUndefined();
@@ -369,7 +402,7 @@ describe('KnowledgeFileService', () => {
 			const [result] = await service.uploadFiles(
 				scope,
 				[makeMulterFile({ path: path.join(directory, 'missing.pdf'), originalname: 'report.pdf' })],
-				writeFence,
+				ownFileWrite,
 			);
 			expect(result.contentHash).toBeUndefined();
 			expect(fileRepository.all()).toHaveLength(1);
@@ -383,7 +416,7 @@ describe('KnowledgeFileService', () => {
 
 	it('rejects uploads whose file name would escape the knowledge files directory', async () => {
 		await expect(
-			service.uploadFiles(scope, [makeMulterFile({ originalname: '..' })], writeFence),
+			service.uploadFiles(scope, [makeMulterFile({ originalname: '..' })], ownFileWrite),
 		).rejects.toThrow('Invalid knowledge file name');
 
 		expect(fileRepository.all()).toEqual([]);
@@ -393,7 +426,7 @@ describe('KnowledgeFileService', () => {
 	// The mirror tells a file of the agent from a collection directory by the `.` of the extension.
 	it('rejects uploads whose file name has no allowed extension, without the middleware', async () => {
 		await expect(
-			service.uploadFiles(scope, [makeMulterFile({ originalname: 'handbook' })], writeFence),
+			service.uploadFiles(scope, [makeMulterFile({ originalname: 'handbook' })], ownFileWrite),
 		).rejects.toThrow('Only CSV, PDF, Markdown, and TXT files are allowed');
 
 		expect(fileRepository.all()).toEqual([]);
@@ -437,7 +470,7 @@ describe('KnowledgeFileService', () => {
 						buffer: undefined,
 					}),
 				],
-				writeFence,
+				ownFileWrite,
 			),
 		).rejects.toThrow('store failed');
 
@@ -470,7 +503,7 @@ describe('KnowledgeFileService', () => {
 						buffer: undefined,
 					}),
 				],
-				writeFence,
+				ownFileWrite,
 			),
 		).resolves.toEqual([
 			{
@@ -504,7 +537,7 @@ describe('KnowledgeFileService', () => {
 						size: 1,
 					}),
 				],
-				writeFence,
+				ownFileWrite,
 			),
 		).rejects.toThrow('Knowledge base limit reached');
 		expect(fileRepository.all()).toHaveLength(1);
@@ -529,7 +562,7 @@ describe('KnowledgeFileService', () => {
 						size: 1,
 					}),
 				],
-				writeFence,
+				ownFileWrite,
 			),
 		).rejects.toThrow('Knowledge base limit reached');
 		expect(fileRepository.all()).toHaveLength(1);
@@ -542,7 +575,7 @@ describe('KnowledgeFileService', () => {
 		);
 
 		await expect(
-			service.uploadFiles(scope, [makeMulterFile({ size: 1 })], writeFence),
+			service.uploadFiles(scope, [makeMulterFile({ size: 1 })], ownFileWrite),
 		).rejects.toThrow("Knowledge base limit reached. The total size can't be larger than 1.5 GB.");
 	});
 
@@ -552,7 +585,7 @@ describe('KnowledgeFileService', () => {
 			await fileRepository.save(makeAgentFile({ fileSizeBytes: 500 * 1024 * 1024 }));
 
 			await expect(
-				service.uploadFiles(scope, [makeMulterFile({ size: 1 })], writeFence),
+				service.uploadFiles(scope, [makeMulterFile({ size: 1 })], ownFileWrite),
 			).rejects.toThrow(
 				"Knowledge base limit reached. The total size can't be larger than 500 MB.",
 			);
@@ -564,7 +597,7 @@ describe('KnowledgeFileService', () => {
 			await fileRepository.save(makeAgentFile({ fileSizeBytes: 2000 * 1024 * 1024 }));
 
 			await expect(
-				service.uploadFiles(scope, [makeMulterFile({ size: 1 })], writeFence),
+				service.uploadFiles(scope, [makeMulterFile({ size: 1 })], ownFileWrite),
 			).rejects.toThrow(
 				"Knowledge base limit reached. The total size can't be larger than 1.95 GB.",
 			);
@@ -584,7 +617,7 @@ describe('KnowledgeFileService', () => {
 					service.uploadFiles(
 						scope,
 						[makeMulterFile({ originalname: 'notes.txt', path: tempFilePath, size: 1 })],
-						writeFence,
+						ownFileWrite,
 					),
 				).resolves.toHaveLength(1);
 			} finally {
@@ -610,7 +643,7 @@ describe('KnowledgeFileService', () => {
 								path: pdfFilePath,
 							}),
 						],
-						writeFence,
+						ownFileWrite,
 					),
 				).rejects.toThrow('The text in "large.pdf" is larger than 1 MB');
 			} finally {
@@ -636,7 +669,7 @@ describe('KnowledgeFileService', () => {
 								path: pdfFilePath,
 							}),
 						],
-						writeFence,
+						ownFileWrite,
 					),
 				).resolves.toHaveLength(1);
 			} finally {
@@ -650,19 +683,23 @@ describe('KnowledgeFileService', () => {
 
 		it('gives an unsafe file name the invalid_file_name reason', async () => {
 			await expect(
-				service.uploadFiles(scope, [makeMulterFile({ originalname: '..' })], writeFence),
+				service.uploadFiles(scope, [makeMulterFile({ originalname: '..' })], ownFileWrite),
 			).rejects.toMatchObject({ reason: 'invalid_file_name' });
 		});
 
 		it('gives a too long file name the invalid_file_name reason', async () => {
 			await expect(
-				service.uploadFiles(scope, [makeMulterFile({ originalname: 'a'.repeat(256) })], writeFence),
+				service.uploadFiles(
+					scope,
+					[makeMulterFile({ originalname: 'a'.repeat(256) })],
+					ownFileWrite,
+				),
 			).rejects.toMatchObject({ reason: 'invalid_file_name' });
 		});
 
 		it('gives a file name without an allowed extension the file_type reason', async () => {
 			await expect(
-				service.uploadFiles(scope, [makeMulterFile({ originalname: 'tool.exe' })], writeFence),
+				service.uploadFiles(scope, [makeMulterFile({ originalname: 'tool.exe' })], ownFileWrite),
 			).rejects.toMatchObject({ reason: 'file_type' });
 		});
 
@@ -670,7 +707,7 @@ describe('KnowledgeFileService', () => {
 			const upload = service.uploadFiles(
 				scope,
 				[makeMulterFile({ mimetype: 'a'.repeat(256) })],
-				writeFence,
+				ownFileWrite,
 			);
 
 			await expect(upload).rejects.toThrow('MIME type must be');
@@ -683,7 +720,7 @@ describe('KnowledgeFileService', () => {
 			);
 
 			await expect(
-				service.uploadFiles(scope, [makeMulterFile({ size: 1 })], writeFence),
+				service.uploadFiles(scope, [makeMulterFile({ size: 1 })], ownFileWrite),
 			).rejects.toMatchObject({ reason: 'total_limit' });
 		});
 
@@ -691,7 +728,7 @@ describe('KnowledgeFileService', () => {
 			await fileRepository.save(makeAgentFile({ fileName: 'notes.txt' }));
 
 			await expect(
-				service.uploadFiles(scope, [makeMulterFile({ originalname: 'notes.txt' })], writeFence),
+				service.uploadFiles(scope, [makeMulterFile({ originalname: 'notes.txt' })], ownFileWrite),
 			).rejects.toMatchObject({ reason: 'duplicate_name' });
 		});
 
@@ -712,7 +749,7 @@ describe('KnowledgeFileService', () => {
 								path: pdfFilePath,
 							}),
 						],
-						writeFence,
+						ownFileWrite,
 					),
 				).rejects.toMatchObject({ reason: 'pdf_no_text' });
 			} finally {
@@ -737,7 +774,7 @@ describe('KnowledgeFileService', () => {
 								path: pdfFilePath,
 							}),
 						],
-						writeFence,
+						ownFileWrite,
 					),
 				).rejects.toMatchObject({ reason: 'file_size' });
 			} finally {
@@ -769,7 +806,10 @@ describe('KnowledgeFileService', () => {
 			const tempFilePath = path.join(tempDirectory, 'notes.txt');
 			await writeFile(tempFilePath, 'hello');
 
-			await service.uploadFiles(scope, [makeMulterFile({ path: tempFilePath })], fence);
+			await service.uploadFiles(scope, [makeMulterFile({ path: tempFilePath })], {
+				writeFence: fence,
+				home,
+			});
 		} finally {
 			await rm(tempDirectory, { recursive: true, force: true });
 		}
@@ -788,7 +828,7 @@ describe('KnowledgeFileService', () => {
 
 	it('does not sync the mirror when the upload is rejected', async () => {
 		await expect(
-			service.uploadFiles(scope, [makeMulterFile({ originalname: '..' })], writeFence),
+			service.uploadFiles(scope, [makeMulterFile({ originalname: '..' })], ownFileWrite),
 		).rejects.toThrow();
 
 		expect(mirrorService.syncMirrorInBackground).not.toHaveBeenCalled();
@@ -932,7 +972,7 @@ describe('KnowledgeFileService', () => {
 					{ fileName: 'rates.csv', content: 'room,price\nsingle,90' },
 					{ fileName: 'notes.txt', content: 'Café closes at 10.' },
 				],
-				writeFence,
+				ownFileWrite,
 			);
 
 			expect(result.map(({ file }) => file)).toEqual([
@@ -957,7 +997,7 @@ describe('KnowledgeFileService', () => {
 			const [{ contentHash }] = await service.uploadTextFiles(
 				scope,
 				[{ fileName: 'checkin.md', content: 'hello' }],
-				writeFence,
+				ownFileWrite,
 			);
 
 			expect(contentHash).toBe(knowledgeHash('hello'));
@@ -967,7 +1007,7 @@ describe('KnowledgeFileService', () => {
 			const upload = service.uploadTextFiles(
 				scope,
 				[{ fileName: 'manual.pdf', content: 'not a pdf' }],
-				writeFence,
+				ownFileWrite,
 			);
 
 			await expect(upload).rejects.toMatchObject({ reason: 'file_type' });
@@ -980,7 +1020,7 @@ describe('KnowledgeFileService', () => {
 			const upload = service.uploadTextFiles(
 				scope,
 				[{ fileName: 'big.md', content: 'x'.repeat(1024 * 1024 + 1) }],
-				writeFence,
+				ownFileWrite,
 			);
 
 			await expect(upload).rejects.toMatchObject({ reason: 'file_size' });
@@ -993,11 +1033,186 @@ describe('KnowledgeFileService', () => {
 			const upload = service.uploadTextFiles(
 				scope,
 				[{ fileName: 'checkin.md', content: 'hello' }],
-				writeFence,
+				ownFileWrite,
 			);
 
 			await expect(upload).rejects.toMatchObject({ reason: 'duplicate_name' });
 			expect(mirrorService.syncMirrorInBackground).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('with the own files in the private collection of the agent', () => {
+		const collectionId = 'collection-1';
+		let own: Mocked<AgentOwnFileSource>;
+		let ownFileSource: Mocked<KnowledgeOwnFileSourceService>;
+
+		function makeOwnFile(overrides: Partial<AgentOwnFile> = {}): AgentOwnFile {
+			return {
+				id: 'file-1',
+				agentId,
+				fileName: 'first.txt',
+				mimeType: 'text/plain',
+				fileSizeBytes: 4,
+				storedAt: 'fs',
+				storageKey: `knowledge-collections/${collectionId}/files/file-1/content`,
+				createdAt: new Date('2026-06-01T10:00:00.000Z'),
+				...overrides,
+			};
+		}
+
+		beforeEach(() => {
+			own = mock<AgentOwnFileSource>();
+			own.list.mockResolvedValue([]);
+			own.prepareUpload.mockResolvedValue({ collectionId });
+			own.insertFile.mockImplementation(async (file) => makeOwnFile(file));
+			own.deleteById.mockResolvedValue();
+			ownFileSource = mock<KnowledgeOwnFileSourceService>();
+			ownFileSource.forAgent.mockResolvedValue(own);
+			fileStore.write.mockImplementation(async (ref, content) => {
+				await drainIfStream(content);
+				return {
+					storedAt: 'fs',
+					storageKey: `knowledge-collections/${ref.collectionId}/files/${ref.fileId}/content`,
+				};
+			});
+			service = new KnowledgeFileService(
+				ownFileSource,
+				fileStore,
+				mirrorService,
+				sandboxProviderProxy,
+				collectionSourceService,
+				mock<InstanceSettings>({ hmacSignatureSecret: instanceSecret }),
+				mock<GlobalConfig>({ diagnostics: { enabled: false } }),
+				new KnowledgeConfig(),
+				logger,
+			);
+		});
+
+		it('prepares the collection once in the fence, before the bytes, then stores each file under it', async () => {
+			const order: string[] = [];
+			const ctx: OperationContext = { trx: mock<Transaction>() };
+			const fence: KnowledgeWriteRunner = async (write) => {
+				order.push('fence');
+				return await write(ctx);
+			};
+			own.prepareUpload.mockImplementation(async () => {
+				order.push('prepare');
+				return { collectionId };
+			});
+			fileStore.write.mockImplementation(async (ref) => {
+				order.push(`bytes:${ref.collectionId}`);
+				return { storedAt: 'fs', storageKey: `knowledge-collections/${collectionId}/files/x` };
+			});
+			own.insertFile.mockImplementation(async (file) => {
+				order.push('row');
+				return makeOwnFile(file);
+			});
+
+			const results = await service.uploadTextFiles(
+				scope,
+				[
+					{ fileName: 'a.md', content: 'a' },
+					{ fileName: 'b.md', content: 'b' },
+				],
+				{ writeFence: fence, home },
+			);
+
+			expect(order).toEqual([
+				'fence',
+				'prepare',
+				`bytes:${collectionId}`,
+				'fence',
+				'row',
+				`bytes:${collectionId}`,
+				'fence',
+				'row',
+			]);
+			expect(own.prepareUpload).toHaveBeenCalledExactlyOnceWith(home, ctx);
+			expect(own.insertFile).toHaveBeenCalledWith(
+				expect.objectContaining({ fileName: 'a.md', storedAt: 'fs' }),
+				ctx,
+			);
+			expect(results.map(({ file }) => file.fileName)).toEqual(['a.md', 'b.md']);
+			expect(mirrorService.syncMirrorInBackground).toHaveBeenCalledOnce();
+		});
+
+		it('writes no bytes when the collection cannot be prepared', async () => {
+			own.prepareUpload.mockRejectedValue(new Error('This project is being deleted.'));
+
+			await expect(
+				service.uploadTextFiles(scope, [{ fileName: 'a.md', content: 'a' }], ownFileWrite),
+			).rejects.toThrow('This project is being deleted.');
+
+			expect(fileStore.write).not.toHaveBeenCalled();
+			expect(own.insertFile).not.toHaveBeenCalled();
+		});
+
+		it('refuses a name that the private collection already has, before any write', async () => {
+			own.list.mockResolvedValue([makeOwnFile({ fileName: 'a.md' })]);
+
+			await expect(
+				service.uploadTextFiles(scope, [{ fileName: 'a.md', content: 'a' }], ownFileWrite),
+			).rejects.toMatchObject({ reason: 'duplicate_name' });
+
+			expect(own.prepareUpload).not.toHaveBeenCalled();
+			expect(fileStore.write).not.toHaveBeenCalled();
+		});
+
+		it('removes the stored files of a batch that fails half-way through the same source', async () => {
+			own.insertFile
+				.mockImplementationOnce(async (file) => makeOwnFile(file))
+				.mockRejectedValueOnce(new Error('row insert failed'));
+
+			await expect(
+				service.uploadTextFiles(
+					scope,
+					[
+						{ fileName: 'a.md', content: 'a' },
+						{ fileName: 'b.md', content: 'b' },
+					],
+					ownFileWrite,
+				),
+			).rejects.toThrow('row insert failed');
+
+			expect(own.deleteById).toHaveBeenCalledExactlyOnceWith(expect.any(String));
+			expect(fileStore.delete).toHaveBeenCalledTimes(2);
+			expect(mirrorService.syncMirrorInBackground).not.toHaveBeenCalled();
+		});
+
+		it('lists, finds and deletes a file through the same source', async () => {
+			const file = makeOwnFile();
+			own.list.mockResolvedValue([file]);
+			own.findById.mockResolvedValue(file);
+			own.hasFiles.mockResolvedValue(false);
+
+			await expect(service.listFiles(scope)).resolves.toEqual([
+				expect.objectContaining({ id: 'file-1', fileName: 'first.txt' }),
+			]);
+			await expect(service.deleteFile(scope, 'file-1', writeFence)).resolves.toBe(true);
+
+			expect(own.deleteById).toHaveBeenCalledWith('file-1');
+			expect(fileStore.delete).toHaveBeenCalledWith([
+				{ storedAt: 'fs', storageKey: file.storageKey },
+			]);
+			expect(sandboxProviderProxy.destroy).toHaveBeenCalledWith(scope);
+		});
+
+		it('deletes the content that the source hands back after it deleted the rows of both tables', async () => {
+			ownFileSource.deleteAll.mockResolvedValue([{ storedAt: 's3', storageKey: 'left-over' }]);
+
+			await service.deleteAll(scope);
+
+			expect(ownFileSource.deleteAll).toHaveBeenCalledWith(agentId);
+			expect(ownFileSource.forAgent).not.toHaveBeenCalled();
+			expect(fileStore.delete).toHaveBeenCalledWith([{ storedAt: 's3', storageKey: 'left-over' }]);
+		});
+
+		it('deletes no content when the source handed back none', async () => {
+			ownFileSource.deleteAll.mockResolvedValue([]);
+
+			await service.deleteAll(scope);
+
+			expect(fileStore.delete).not.toHaveBeenCalled();
 		});
 	});
 });

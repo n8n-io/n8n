@@ -1,8 +1,15 @@
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
+import { customAlphabet } from 'nanoid';
 
 const SLUG_MAX_LENGTH = 24;
 
 export const SLUG_SUFFIX_LENGTH = 6;
+
+/** A suffix for `slugWithSuffix`, in the alphabet of a slug. */
+export const randomSlugSuffix = customAlphabet(
+	'abcdefghijklmnopqrstuvwxyz0123456789',
+	SLUG_SUFFIX_LENGTH,
+);
 
 /**
  * Makes the slug that agent tool names use, from a collection name: letters

@@ -12,21 +12,29 @@ import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 
-import type { AgentFile } from '../entities';
 import { KnowledgeConfig } from '../knowledge.config';
 import type { KnowledgeConsumerScope } from '../knowledge-consumer-scope';
 import { KnowledgeSandboxProviderProxy } from '../knowledge-sandbox-provider-proxy';
 import { createKnowledgeTelemetryHmac } from '../telemetry/helpers';
-import { KnowledgeFileRepository } from '../repositories/knowledge-file.repository';
 import { KnowledgeCollectionSourceService } from '../retrieval/collection-source.service';
 import { KnowledgeMirrorService } from '../retrieval/mirror.service';
-import { KnowledgeFileStore, type KnowledgeFileStorageReference } from './knowledge-file-store';
+import {
+	KnowledgeFileStore,
+	type KnowledgeFileOwner,
+	type KnowledgeFileStorageReference,
+} from './knowledge-file-store';
 import {
 	KnowledgeUploadError,
 	type KnowledgeUploadFailureReason,
 	knowledgeFileTypeError,
 } from './knowledge-upload.error';
 import { hasAllowedKnowledgeFileExtension } from './knowledge-upload.middleware';
+import {
+	KnowledgeOwnFileSourceService,
+	type AgentOwnFile,
+	type AgentOwnFileSource,
+	type PrivateCollectionHome,
+} from './own-file-source.service';
 import { extractPdfText } from './pdf-text';
 import { toKnowledgeContentFileName, toAgentFileDto } from './storage-naming';
 
@@ -74,15 +82,22 @@ function toTextUpload({ fileName, content }: KnowledgeTextFile): KnowledgeUpload
 
 /**
  * The fence that the consumer puts around its knowledge writes: the agents
- * module holds its project-deletion lock for the duration of the write. The
+ * module holds its project-deletion locks for the duration of the write. The
  * fence rejects when the consumer no longer accepts writes. The context it
  * hands over carries its transaction and reaches the repository.
  *
- * An upload inserts each file row through the fence. An upload and a delete
- * also run an empty write through it before and after the background refresh
- * of the sandbox mirror.
+ * An upload creates the private collection of the agent, if needed, and
+ * inserts each file row through the fence. An upload and a delete also run an
+ * empty write through it before and after the background refresh of the
+ * sandbox mirror.
  */
 export type KnowledgeWriteRunner = <T>(write: (ctx: OperationContext) => Promise<T>) => Promise<T>;
+
+/** What a write to the own files of an agent gets from the consumer. */
+export interface KnowledgeOwnFileWrite {
+	writeFence: KnowledgeWriteRunner;
+	home: PrivateCollectionHome;
+}
 
 /**
  * Upload, listing and deletion of the knowledge files of one consumer scope.
@@ -96,7 +111,7 @@ export class KnowledgeFileService {
 	private readonly logger: Logger;
 
 	constructor(
-		private readonly fileRepository: KnowledgeFileRepository,
+		private readonly ownFileSource: KnowledgeOwnFileSourceService,
 		private readonly fileStore: KnowledgeFileStore,
 		private readonly mirrorService: KnowledgeMirrorService,
 		private readonly sandboxProviderProxy: KnowledgeSandboxProviderProxy,
@@ -113,11 +128,11 @@ export class KnowledgeFileService {
 	async uploadFiles(
 		scope: KnowledgeConsumerScope,
 		files: Express.Multer.File[],
-		writeFence: KnowledgeWriteRunner,
+		write: KnowledgeOwnFileWrite,
 	): Promise<KnowledgeFileUploadResult[]> {
 		try {
 			const uploads = files.map((file) => this.toMulterUpload(file));
-			return await this.storeUploads(scope, uploads, writeFence);
+			return await this.storeUploads(scope, uploads, write);
 		} finally {
 			await this.cleanupUploadTempFiles(files);
 		}
@@ -132,32 +147,38 @@ export class KnowledgeFileService {
 	async uploadTextFiles(
 		scope: KnowledgeConsumerScope,
 		files: KnowledgeTextFile[],
-		writeFence: KnowledgeWriteRunner,
+		write: KnowledgeOwnFileWrite,
 	): Promise<KnowledgeFileUploadResult[]> {
 		const uploads = files.map(toTextUpload);
 		this.validateTextUploads(uploads);
-		return await this.storeUploads(scope, uploads, writeFence);
+		return await this.storeUploads(scope, uploads, write);
 	}
 
 	private async storeUploads(
 		scope: KnowledgeConsumerScope,
 		uploads: KnowledgeUpload[],
-		writeFence: KnowledgeWriteRunner,
+		{ writeFence, home }: KnowledgeOwnFileWrite,
 	): Promise<KnowledgeFileUploadResult[]> {
 		this.validateUploadMetadata(uploads);
-		await this.validateUploadBatch(scope, uploads);
+		const own = await this.ownFileSource.forAgent(scope.agentId);
+		await this.validateUploadBatch(own, uploads);
 
-		const uploadedFiles: AgentFile[] = [];
+		// Before the bytes: their storage key names the owner. The fence does not
+		// stay open for the byte writes, so a failed upload can leave an empty
+		// private collection, which the next upload reuses.
+		const owner = await writeFence(async (ctx) => await own.prepareUpload(home, ctx));
+
+		const uploadedFiles: AgentOwnFile[] = [];
 		const results: KnowledgeFileUploadResult[] = [];
 		try {
 			for (const upload of uploads) {
 				const contentHash = await this.hashUploadForTelemetry(upload);
-				const storedFile = await this.storeFile(scope, upload, writeFence);
+				const storedFile = await this.storeFile(own, owner, upload, writeFence);
 				uploadedFiles.push(storedFile);
 				results.push({ file: toAgentFileDto(storedFile), contentHash });
 			}
 		} catch (error) {
-			await this.cleanupFailedUploadBatch(uploadedFiles);
+			await this.cleanupFailedUploadBatch(own, uploadedFiles);
 			throw error;
 		}
 
@@ -193,7 +214,8 @@ export class KnowledgeFileService {
 	}
 
 	async listFiles(scope: KnowledgeConsumerScope): Promise<AgentFileDto[]> {
-		const files = await this.fileRepository.findByAgentId(scope.agentId, {});
+		const own = await this.ownFileSource.forAgent(scope.agentId);
+		const files = await own.list();
 		return files.map((file) => toAgentFileDto(file));
 	}
 
@@ -206,12 +228,13 @@ export class KnowledgeFileService {
 		fileId: string,
 		writeFence: KnowledgeWriteRunner,
 	): Promise<boolean> {
-		const file = await this.fileRepository.findByIdAndAgentId(fileId, scope.agentId, {});
+		const own = await this.ownFileSource.forAgent(scope.agentId);
+		const file = await own.findById(fileId);
 		if (!file) {
 			return false;
 		}
 
-		await this.fileRepository.deleteByIdAndAgentId(fileId, scope.agentId, {});
+		await own.deleteById(fileId);
 		await this.fileStore
 			.delete([{ storedAt: file.storedAt, storageKey: file.storageKey }])
 			.catch((error) => {
@@ -224,7 +247,7 @@ export class KnowledgeFileService {
 
 		// A collection without files keeps the tools, but no tool call needs a sandbox then.
 		const hasFilesToMirror =
-			(await this.fileRepository.hasFilesForAgent(scope.agentId, {})) ||
+			(await own.hasFiles()) ||
 			(await this.collectionSourceService.hasSearchableCollectionFile(scope));
 		if (hasFilesToMirror) {
 			this.scheduleMirrorSync(scope, writeFence);
@@ -235,24 +258,16 @@ export class KnowledgeFileService {
 		return true;
 	}
 
-	/** Deletes every file of the scope and its stored bytes. */
+	/** Deletes every file of the scope, in both sources, and its stored bytes. */
 	async deleteAll(scope: KnowledgeConsumerScope): Promise<void> {
-		const files = await this.fileRepository.findByAgentId(scope.agentId, {});
-		await this.fileRepository.deleteByAgentId(scope.agentId, {});
+		const files = await this.ownFileSource.deleteAll(scope.agentId);
 		if (files.length > 0) {
-			await this.fileStore
-				.delete(
-					files.map((file) => ({
-						storedAt: file.storedAt,
-						storageKey: file.storageKey,
-					})),
-				)
-				.catch((error) => {
-					this.logger.warn('Failed to delete knowledge file blobs', {
-						agentId: scope.agentId,
-						error: error instanceof Error ? error.message : error,
-					});
+			await this.fileStore.delete(files).catch((error) => {
+				this.logger.warn('Failed to delete knowledge file blobs', {
+					agentId: scope.agentId,
+					error: error instanceof Error ? error.message : error,
 				});
+			});
 		}
 	}
 
@@ -286,26 +301,23 @@ export class KnowledgeFileService {
 
 	/** Stores the file's bytes via KnowledgeFileStore, then reserves its DB row. */
 	private async storeFile(
-		scope: KnowledgeConsumerScope,
+		own: AgentOwnFileSource,
+		owner: KnowledgeFileOwner,
 		file: KnowledgeUpload,
 		writeFence: KnowledgeWriteRunner,
-	): Promise<AgentFile> {
+	): Promise<AgentOwnFile> {
 		const fileId = generateNanoId();
 		const contentFileName = toKnowledgeContentFileName(file.originalname);
 		const content = await file.readContent();
 
-		const storageReference = await this.fileStore.write(
-			{ agentId: scope.agentId, fileId },
-			content,
-			{
-				fileName: contentFileName,
-				mimeType: file.mimetype,
-			},
-		);
+		const storageReference = await this.fileStore.write({ ...owner, fileId }, content, {
+			fileName: contentFileName,
+			mimeType: file.mimetype,
+		});
 
 		try {
 			return await writeFence(
-				async (ctx) => await this.saveFileRow(scope, fileId, file, storageReference, ctx),
+				async (ctx) => await this.saveFileRow(own, fileId, file, storageReference, ctx),
 			);
 		} catch (error) {
 			await this.fileStore.delete([storageReference]).catch(() => {});
@@ -317,16 +329,15 @@ export class KnowledgeFileService {
 	}
 
 	private async saveFileRow(
-		scope: KnowledgeConsumerScope,
+		own: AgentOwnFileSource,
 		fileId: string,
 		file: KnowledgeUpload,
 		storageReference: KnowledgeFileStorageReference,
 		ctx: OperationContext,
-	): Promise<AgentFile> {
-		return await this.fileRepository.saveUploadedFile(
+	): Promise<AgentOwnFile> {
+		return await own.insertFile(
 			{
 				id: fileId,
-				agentId: scope.agentId,
 				storedAt: storageReference.storedAt,
 				storageKey: storageReference.storageKey,
 				fileName: file.originalname,
@@ -359,12 +370,15 @@ export class KnowledgeFileService {
 		return createReadStream(file.path);
 	}
 
-	private async cleanupFailedUploadBatch(files: AgentFile[]): Promise<void> {
+	private async cleanupFailedUploadBatch(
+		own: AgentOwnFileSource,
+		files: AgentOwnFile[],
+	): Promise<void> {
 		for (const file of files) {
 			await this.fileStore
 				.delete([{ storedAt: file.storedAt, storageKey: file.storageKey }])
 				.catch(() => {});
-			await this.fileRepository.deleteByIdAndAgentId(file.id, file.agentId, {}).catch(() => {});
+			await own.deleteById(file.id).catch(() => {});
 		}
 	}
 
@@ -386,10 +400,10 @@ export class KnowledgeFileService {
 	}
 
 	private async validateUploadBatch(
-		scope: KnowledgeConsumerScope,
+		own: AgentOwnFileSource,
 		files: Array<Pick<KnowledgeUpload, 'originalname' | 'size'>>,
 	) {
-		const existingFiles = await this.fileRepository.findByAgentId(scope.agentId, {});
+		const existingFiles = await own.list();
 		const existingTotalSizeBytes = existingFiles.reduce(
 			(total, file) => total + file.fileSizeBytes,
 			0,

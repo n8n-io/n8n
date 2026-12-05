@@ -35,7 +35,10 @@ import type { AgentHistory } from '../entities/agent-history.entity';
 import type { AgentTaskSnapshot } from '../entities/agent-task-snapshot.entity';
 import type { Agent, ProjectAgent } from '../entities/agent.entity';
 import { ChatIntegrationService } from '../integrations/chat-integration.service';
-import type { KnowledgeFileRepository } from '@/modules/knowledge/repositories/knowledge-file.repository';
+import type {
+	AgentOwnFileSource,
+	KnowledgeOwnFileSourceService,
+} from '@/modules/knowledge/files/own-file-source.service';
 import type { AgentHistoryRepository } from '../repositories/agent-history.repository';
 import type { AgentTaskSnapshotRepository } from '../repositories/agent-task-snapshot.repository';
 import type { AgentTaskRepository } from '../repositories/agent-task.repository';
@@ -133,8 +136,10 @@ function makeService({ isKnowledgeActive = true } = {}) {
 	agentTaskRepository.replaceForAgent.mockResolvedValue(false);
 	Container.set(AgentRuntimeCacheService, runtimeCacheService);
 	const agentPolicyService = mock<AgentPolicyService>();
-	const knowledgeFileRepository = mock<KnowledgeFileRepository>();
-	knowledgeFileRepository.getKnowledgeTotals.mockResolvedValue({ fileCount: 0, totalBytes: 0 });
+	const ownFiles = mock<AgentOwnFileSource>();
+	ownFiles.getTotals.mockResolvedValue({ fileCount: 0, totalBytes: 0 });
+	const knowledgeOwnFileSource = mock<KnowledgeOwnFileSourceService>();
+	knowledgeOwnFileSource.forAgent.mockResolvedValue(ownFiles);
 
 	agentRepository.claimSetupCompleted.mockResolvedValue(true);
 	agentRepository.setActiveVersionFenced.mockResolvedValue(true);
@@ -197,7 +202,7 @@ function makeService({ isKnowledgeActive = true } = {}) {
 		),
 		agentPolicyService,
 		skillRefs,
-		knowledgeFileRepository,
+		knowledgeOwnFileSource,
 		publishHistory,
 		makeKnowledgeAvailabilityService({ isKnowledgeActive }),
 		skillVersionTelemetry,
@@ -207,7 +212,8 @@ function makeService({ isKnowledgeActive = true } = {}) {
 		publishHistory,
 		service,
 		logger,
-		knowledgeFileRepository,
+		knowledgeOwnFileSource,
+		ownFiles,
 		skillRefs,
 		skillVersionTelemetry,
 		agentPolicyService,
@@ -979,16 +985,14 @@ describe('AgentPublishService', () => {
 	] as const)(
 		'adds the knowledge file totals to the %s publish event',
 		async (by, publishedEvent) => {
-			const { service, agentRepository, knowledgeFileRepository, telemetry } = makeService();
+			const { service, agentRepository, knowledgeOwnFileSource, ownFiles, telemetry } =
+				makeService();
 			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
-			knowledgeFileRepository.getKnowledgeTotals.mockResolvedValue({
-				fileCount: 3,
-				totalBytes: 4096,
-			});
+			ownFiles.getTotals.mockResolvedValue({ fileCount: 3, totalBytes: 4096 });
 
 			await service.publishAgent(agentId, projectId, person, { by, trigger: 'explicit' });
 
-			expect(knowledgeFileRepository.getKnowledgeTotals).toHaveBeenCalledWith(agentId, {});
+			expect(knowledgeOwnFileSource.forAgent).toHaveBeenCalledWith(agentId);
 			expect(telemetry.track).toHaveBeenCalledWith(
 				publishedEvent,
 				expect.objectContaining({ knowledge_file_count: 3, knowledge_total_bytes: 4096 }),
@@ -997,7 +1001,7 @@ describe('AgentPublishService', () => {
 	);
 
 	it('publishes and sends the event without knowledge totals when the knowledge module is inactive', async () => {
-		const { service, agentRepository, knowledgeFileRepository, telemetry, logger } = makeService({
+		const { service, agentRepository, knowledgeOwnFileSource, telemetry, logger } = makeService({
 			isKnowledgeActive: false,
 		});
 		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
@@ -1005,7 +1009,7 @@ describe('AgentPublishService', () => {
 		await service.publishAgent(agentId, projectId, person, byUser);
 
 		expect(agentRepository.setActiveVersionFenced).toHaveBeenCalled();
-		expect(knowledgeFileRepository.getKnowledgeTotals).not.toHaveBeenCalled();
+		expect(knowledgeOwnFileSource.forAgent).not.toHaveBeenCalled();
 		expect(logger.warn).not.toHaveBeenCalled();
 		expect(telemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.AGENTS.USER_PUBLISHED_AGENT,
@@ -1018,9 +1022,9 @@ describe('AgentPublishService', () => {
 	});
 
 	it('publishes and sends the event without knowledge totals when the totals read fails', async () => {
-		const { service, agentRepository, knowledgeFileRepository, telemetry } = makeService();
+		const { service, agentRepository, ownFiles, telemetry } = makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
-		knowledgeFileRepository.getKnowledgeTotals.mockRejectedValue(new Error('read failed'));
+		ownFiles.getTotals.mockRejectedValue(new Error('read failed'));
 
 		await service.publishAgent(agentId, projectId, person, byUser);
 
