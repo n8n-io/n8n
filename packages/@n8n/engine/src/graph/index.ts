@@ -13,6 +13,7 @@ export {
 	compareByConcatenationOrder,
 	createNodeLabeler,
 	findTriggerNode,
+	getAttachedNodeIds,
 	getDescendantNodeIds,
 	getPredecessorNodeIds,
 	getSuccessorNodeIds,
@@ -21,5 +22,6 @@ export { GraphValidationError } from './graph-validation.error';
 export { MAX_SLOT_INDEX, validateExecutableGraph } from './validate-executable-graph';
 export { deriveLoops, validateLoops } from './loops';
 export type { WorkflowLoop } from './loops';
-export { findActionTargetPath, validateAttachments } from './attachments';
-export type { ActionTargetPath } from './attachments';
+export { validateAttachments } from './validate-attachments';
+export { resolveActionTargetPath } from './action-target';
+export type { ActionTargetPath } from './action-target';
