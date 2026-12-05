@@ -1,6 +1,6 @@
 name: 'CI: Owners Assign Reviewers'
 
-# Request all owning teams or only required teams, depending on the label.
+# Request all owners or only required owners, depending on the label.
 
 on:
   pull_request:
@@ -43,16 +43,9 @@ jobs:
           app-id: ${{ secrets.N8N_ASSISTANT_APP_ID }}
           private-key: ${{ secrets.N8N_ASSISTANT_PRIVATE_KEY }}
 
-      # The script reads only `.github/` and the root OWNERS file, which cone
-      # mode always includes.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The action reads OWNERS from master through the API, so no checkout is needed.
+      - name: Assign reviewers
+        uses: n8n-io/github-actions/ownership-checks/actions/assign-reviewers@668eb5034837e75a4803443bd0eb88d5969b6ce1 # ownership-checks/v1.4.0
         with:
-          sparse-checkout: .github
-
-      - name: Assign reviewer teams
-        uses: ./.github/actions/run-workflow-script
-        env:
-          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
-        with:
-          script: .github/scripts/owners/assign-reviewers.mjs
-          github-token: ${{ steps.app-token.outputs.token }}
+          token: ${{ steps.app-token.outputs.token }}
+          owners: labels

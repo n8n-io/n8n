@@ -16,32 +16,15 @@ Owner resolution, the GitHub-team → Linear-team → label mapping, and the Lin
 
 ## Identifying the owning team
 
-Use the canonical owners script at `.github/scripts/owners/owners.mjs`. It parses `OWNERS` with last-match-wins semantics and returns allocations sorted by file count with a `share` percentage. Using the script keeps this skill consistent with whatever CI uses.
+Use the "PR review overview" comment that n8n-devhub[bot] posts on every PR (it starts with `<!-- pr-recommendations -->`). DevHub builds it with the same `OWNERS` parser as CI (`ownership-checks` in `n8n-io/github-actions`), so team aliases and last-match-wins are already applied.
 
-1. Write the PR's changed file paths (from the `files` list) to a temp file, one per line:
-   ```bash
-   printf '%s\n' <path1> <path2> ... > /tmp/pr-<number>-files.txt
-   ```
-2. Run the script:
-   ```bash
-   node .github/scripts/owners/owners.mjs /tmp/pr-<number>-files.txt
-   ```
-3. The script prints JSON of the form:
-   ```json
-   {
-     "totalFiles": 12,
-     "allocations": [
-       { "team": "@n8n-io/ai", "fileCount": 10, "share": 83, "files": [...] },
-       { "team": "@n8n-io/catalysts", "fileCount": 2, "share": 17, "files": [...] }
-     ]
-   }
-   ```
-   Allocations are already sorted by `fileCount` descending — take the first entry as the winning team.
-4. Clean up: `rm /tmp/pr-<number>-files.txt`.
-5. Strip the `@n8n-io/` prefix from `allocations[0].team` — the GitHub team slug is `nodes`, `iam`, `ai`, etc. If `allocations` is empty (no file matched any rule, which is possible only if `OWNERS` lost its catch-all), fall back to `catalysts`.
-6. Map the GitHub team slug to its Linear team name and PR label using the table below. The `team` field in the JSON output is the **Linear team name**. If the resolved GitHub team slug has no entry in the table, fall back to `Engineering`.
+1. Use the overview comment fetched in Step 2 (`n8n-devhub[bot]`, starts with the marker).
+2. In its **Ownership** table, take the owner row with the highest **Files owned**. Skip the `Other owners` and `Total` rows. If two owners tie, take the row that comes first.
+3. Strip the `@n8n-io/` prefix from the owner to get the GitHub team slug: `nodes`, `iam`, `ai`, etc. A team alias such as `@n8n-io/ai` is stripped the same way (slug `ai`); do not expand it into its teams. Never look up the full `@n8n-io/…` string in the table.
+4. If the owner is a user (`@login`, without `@n8n-io/`), or if the table says `No owners matched`, fall back to `catalysts`.
+5. Map the GitHub team slug to its Linear team name and PR label using the table below. If the slug has no entry in the table, fall back to `Engineering`.
 
-**Sub-agent fallback**: if `node` execution is denied by the sandbox, read `OWNERS` directly and apply last-match-wins by hand. All the active rules fit on one screen.
+**Fallback**: if the PR has no overview comment, or if the `Other owners` row has more files than every named owner, read `OWNERS` directly and apply last-match-wins by hand: for each changed file, the last matching rule wins. All the active rules fit on one screen. A `user:@login` owner is a user, not a team.
 
 ## GitHub team → Linear team → GitHub label
 

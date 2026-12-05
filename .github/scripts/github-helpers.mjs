@@ -421,28 +421,6 @@ export async function getPullRequestById(pullRequestId) {
 }
 
 /**
- * Returns the set of files changed in a PR, including previous filenames for renames.
- *
- * @param { number } pullRequestNumber
- * @returns { Promise<Set<string>> }
- * */
-export async function getChangedFiles(pullRequestNumber) {
-	const { octokit, owner, repo } = initGithub();
-
-	const files = await octokit.paginate(octokit.rest.pulls.listFiles, {
-		owner,
-		repo,
-		pull_number: pullRequestNumber,
-		per_page: 100,
-	});
-
-	return new Set([
-		...files.map((file) => file.filename),
-		...files.map((file) => file.previous_filename).filter((filename) => filename !== undefined),
-	]);
-}
-
-/**
  * The comment a previous run left, found by its bot marker.
  *
  * @param { number } pullRequestNumber
@@ -504,29 +482,6 @@ export async function postOrUpdateComment(pullRequestNumber, body, botMarker) {
 	});
 
 	return created.data.id;
-}
-
-/**
- * Request review from the given GitHub teams on a PR.
- *
- * Team slugs are the part after the org, e.g. `catalysts` for
- * `@n8n-io/catalysts`. Re-requesting an already-requested team is a no-op on
- * GitHub's side, so this is safe to call on every PR update.
- *
- * @param { number } pullRequestNumber
- * @param { string[] } teamSlugs
- */
-export async function requestTeamReviewers(pullRequestNumber, teamSlugs) {
-	if (teamSlugs.length === 0) return;
-
-	const { octokit, owner, repo } = initGithub();
-
-	await octokit.rest.pulls.requestReviewers({
-		owner,
-		repo,
-		pull_number: pullRequestNumber,
-		team_reviewers: teamSlugs,
-	});
 }
 
 /**

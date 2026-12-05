@@ -87,6 +87,10 @@ gh api --paginate "repos/n8n-io/n8n/pulls/<number>/comments" \
 # n8n-assistant issue comments (for the Linear ticket reference)
 gh api --paginate "repos/n8n-io/n8n/issues/<number>/comments" \
   --jq '[.[] | select(.user.login == "n8n-assistant[bot]" or .user.login == "n8n-assistant") | .body] | join("\n")'
+
+# n8n-devhub PR review overview comment (for Step 4, owning team)
+gh api --paginate "repos/n8n-io/n8n/issues/<number>/comments" \
+  --jq '.[] | select(.user.login == "n8n-devhub[bot]" and (.body | startswith("<!-- pr-recommendations -->"))) | .body'
 ```
 
 ## Step 2.5 — Auto-rejection screen
@@ -113,7 +117,7 @@ Run when `AutoReject` is `null`. Full rules for each in `reference/checks.md`:
 
 ## Step 4 — Identify the responsible team
 
-Run `node .github/scripts/owners/owners.mjs` against the changed file list and map the winning GitHub team to a Linear team. Full mapping table, sub-agent fallback procedure, and label rules: see `reference/teams.md`.
+Take the owner with the most files from the n8n-devhub "PR review overview" comment and map it to a Linear team. Full mapping table, fallback procedure, and label rules: see `reference/teams.md`.
 
 ## Step 5 — Extract the Linear ticket
 
