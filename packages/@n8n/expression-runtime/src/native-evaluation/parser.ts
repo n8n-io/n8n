@@ -33,7 +33,11 @@ import { isSafeObjectProperty } from '../runtime/safe-globals';
 // Child parses go through the depth-tracking closure parseSimple builds. The
 // optional argument binds a callback parameter for the child; without it the
 // child inherits the parent's.
-type ParseChild = (node: AstNode, param?: string | null) => SimpleNode | null;
+type ParseChild = (
+	node: AstNode,
+	param?: string | null,
+	paramMayBeRoot?: boolean,
+) => SimpleNode | null;
 
 type AstNode = ExpressionKind | SpreadElementKind;
 
@@ -224,6 +228,7 @@ function parseCallback(
 	args: namedTypes.CallExpression['arguments'],
 	parse: ParseChild,
 	param: string | null,
+	paramMayBeRoot: boolean,
 ): SimpleNode | null {
 	if (param !== null || args.length !== 1) return null;
 
@@ -240,7 +245,7 @@ function parseCallback(
 
 	if (fn.body.type === 'BlockStatement') return null;
 
-	return parse(fn.body, name);
+	return parse(fn.body, name, paramMayBeRoot);
 }
 
 // `$now.toMillis()` and friends: Luxon's own primitive-returning methods, no
@@ -261,6 +266,7 @@ function parseCall(
 	node: namedTypes.CallExpression,
 	parse: ParseChild,
 	param: string | null,
+	paramMayBeRoot: boolean,
 ): SimpleNode | null {
 	const callee = node.callee;
 	if (callee.type !== 'MemberExpression' || callee.computed === true) return null;
@@ -293,11 +299,14 @@ function parseCall(
 	if (receiver === null) return null;
 
 	// A root is a proxy the engines hand to extend() in their own way, so an
-	// extension call on a receiver that can evaluate to one stays on the
-	// engine (the syntax has to be checked: a logical or conditional receiver
-	// can still yield a root at runtime, and the host $json proxy is built on
-	// every access, so there is no instance to compare against).
-	if (EXTENSION_METHODS.has(method) && mayBeRoot(receiver)) return null;
+	// extension call on a receiver that can evaluate to or contain one stays on
+	// the engine (the syntax has to be checked: a logical, conditional,
+	// iterator, or indexed receiver can still yield a root at runtime, and the
+	// host $json proxy is built on every access, so there is no instance to
+	// compare against).
+	if (EXTENSION_METHODS.has(method) && mayBeOrContainRoot(receiver, paramMayBeRoot)) {
+		return null;
+	}
 
 	// Only `a?.m()` (`callee.optional`) short-circuits on a missing receiver.
 	// `a.m?.()` (`node.optional`) still reads `a.m` first, so a nullish `a`
@@ -306,7 +315,12 @@ function parseCall(
 	const optional = callee.optional === true;
 
 	if (isIterator) {
-		const body = parseCallback(node.arguments, parse, param);
+		const body = parseCallback(
+			node.arguments,
+			parse,
+			param,
+			mayContainRoot(receiver, paramMayBeRoot),
+		);
 		if (body === null) return null;
 
 		return { kind: 'iterate', receiver, method, body, optional };
@@ -323,11 +337,77 @@ function parseCall(
 	return { kind: 'call', receiver, method, args, optional };
 }
 
-const mayBeRoot = (node: SimpleNode): boolean =>
-	node.kind === 'root' ||
-	(node.kind === 'chain' && mayBeRoot(node.expression)) ||
-	(node.kind === 'logical' && (mayBeRoot(node.left) || mayBeRoot(node.right))) ||
-	(node.kind === 'conditional' && (mayBeRoot(node.consequent) || mayBeRoot(node.alternate)));
+function mayBeRoot(node: SimpleNode, paramMayBeRoot = false): boolean {
+	switch (node.kind) {
+		case 'root':
+			return true;
+		case 'param':
+			return paramMayBeRoot;
+		case 'chain':
+			return mayBeRoot(node.expression, paramMayBeRoot);
+		case 'logical':
+			return mayBeRoot(node.left, paramMayBeRoot) || mayBeRoot(node.right, paramMayBeRoot);
+		case 'conditional':
+			return (
+				mayBeRoot(node.consequent, paramMayBeRoot) || mayBeRoot(node.alternate, paramMayBeRoot)
+			);
+		case 'member':
+			return mayContainRoot(node.object, paramMayBeRoot);
+		case 'iterate':
+			return node.method === 'find' && mayContainRoot(node.receiver, paramMayBeRoot);
+		case 'call':
+			return (
+				node.receiver.kind !== 'nodeRef' &&
+				node.receiver.kind !== 'timeRoot' &&
+				mayContainRoot(node.receiver, paramMayBeRoot)
+			);
+		default:
+			return false;
+	}
+}
+
+function mayContainRoot(node: SimpleNode, paramMayBeRoot = false): boolean {
+	switch (node.kind) {
+		case 'param':
+			return paramMayBeRoot;
+		case 'chain':
+			return mayContainRoot(node.expression, paramMayBeRoot);
+		case 'logical':
+			return (
+				mayContainRoot(node.left, paramMayBeRoot) || mayContainRoot(node.right, paramMayBeRoot)
+			);
+		case 'conditional':
+			return (
+				mayContainRoot(node.consequent, paramMayBeRoot) ||
+				mayContainRoot(node.alternate, paramMayBeRoot)
+			);
+		case 'member':
+			return mayContainRoot(node.object, paramMayBeRoot);
+		case 'iterate': {
+			if (node.method === 'map') {
+				const bodyParamMayBeRoot = mayContainRoot(node.receiver, paramMayBeRoot);
+				return mayBeOrContainRoot(node.body, bodyParamMayBeRoot);
+			}
+			if (node.method === 'filter' || node.method === 'find') {
+				return mayContainRoot(node.receiver, paramMayBeRoot);
+			}
+			return false;
+		}
+		case 'call':
+			if (node.receiver.kind === 'nodeRef' || node.receiver.kind === 'timeRoot') {
+				return false;
+			}
+			return (
+				mayContainRoot(node.receiver, paramMayBeRoot) ||
+				node.args.some((arg) => mayBeOrContainRoot(arg, paramMayBeRoot))
+			);
+		default:
+			return false;
+	}
+}
+
+const mayBeOrContainRoot = (node: SimpleNode, paramMayBeRoot = false): boolean =>
+	mayBeRoot(node, paramMayBeRoot) || mayContainRoot(node, paramMayBeRoot);
 
 // The wrapper esprima puts around every optional chain. It is the boundary an
 // optional hop short-circuits to: `a?.b.c` yields undefined for a missing
@@ -441,14 +521,15 @@ export function parseSimple(
 	node: AstNode,
 	depth = 0,
 	param: string | null = null,
+	paramMayBeRoot = false,
 ): SimpleNode | null {
 	if (depth > MAX_DEPTH) return null;
 	// extendSyntax finds extension calls by regex over the source text, and a
 	// comment between the name and the parentheses hides one from it. The
 	// parser attaches comments to the nearest node; any comment declines.
 	if (node.comments?.length) return null;
-	const parse: ParseChild = (child, childParam = param) =>
-		parseSimple(child, depth + 1, childParam);
+	const parse: ParseChild = (child, childParam = param, childParamMayBeRoot = paramMayBeRoot) =>
+		parseSimple(child, depth + 1, childParam, childParamMayBeRoot);
 
 	switch (node.type) {
 		case 'Literal':
@@ -470,7 +551,7 @@ export function parseSimple(
 		case 'ConditionalExpression':
 			return parseBranches(node, parse);
 		case 'CallExpression':
-			return parseCall(node, parse, param);
+			return parseCall(node, parse, param, paramMayBeRoot);
 		default:
 			// Everything else (functions, templates, object literals, regex,
 			// dynamic keys, spread, ...) is outside the subset.

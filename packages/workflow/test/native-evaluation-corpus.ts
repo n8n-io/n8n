@@ -346,13 +346,17 @@ export const DECLINED_CORPUS: string[] = [
 	"={{ $json.item.name.quote('\"') }}",
 	'={{ $json.item.names.map(n => n.quote($json.item.name)) }}',
 	// A root is a proxy the engines hand to extend() in their own way, and a
-	// logical or conditional receiver can still yield one.
+	// logical, conditional, iterator, or indexed receiver can still yield one.
 	'={{ $vars.toJsonString() }}',
 	'={{ $vars.isEmpty() }}',
 	"={{ ($json.item.missing || $parameter).hasField('nope') }}",
 	'={{ ($json.item.missing || $parameter).toJsonString() }}',
 	'={{ ($json.item.active ? $json : $vars).toJsonString() }}',
 	'={{ ($json.item.missing ?? $json).isEmpty() }}',
+	'={{ [1].map(x => $json)[0].toJsonString() }}',
+	"={{ [1].map(x => $parameter)[0].hasField('nope') }}",
+	'={{ [1].map(x => $json).find(x => true).toJsonString() }}',
+	'={{ [1].map(x => $json).map(y => y.toJsonString()) }}',
 	// BigInt literals are not part of the subset.
 	'={{ 1n }}',
 	// Node references stand only under .item / first() / last() / all() (or
