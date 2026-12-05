@@ -33,6 +33,7 @@ import { STARTING_NODES } from '@/constants';
 import { CredentialTypes } from '@/credential-types';
 import { DynamicCredentialsProxy } from '@/credentials/dynamic-credentials-proxy';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks/credentials-permission-checker';
+import { applyManagedCredentialToDescription } from '@/managed-credential-types';
 import { withExpressionIsolate } from '@/utils';
 
 export interface WorkflowValidationResult {
@@ -126,7 +127,10 @@ export class WorkflowValidationService {
 					if (!executable.has(node.name)) continue;
 
 					const nodeIssues: string[] = [];
-					const credentialIssues = validateNodeCredentials(node, nodeType);
+					const credentialIssues = validateNodeCredentials(node, {
+						...nodeType,
+						description: applyManagedCredentialToDescription(nodeType.description, node.type),
+					});
 
 					// Convert credential issues to error messages
 					for (const issue of credentialIssues) {
