@@ -65,7 +65,7 @@ describe('WhatsAppCredentialCheckService', () => {
 	let credentialLookup: ReturnType<typeof mock<AgentCredentialLookupService>>;
 	let request: ReturnType<typeof vi.fn>;
 	let service: WhatsAppCredentialCheckService;
-	let replies: Record<Route, () => Promise<GraphReply>>;
+	let replies: Record<Route, (options: RequestOptions) => Promise<GraphReply>>;
 	let logger: ReturnType<typeof mock<Logger>>;
 	let agentsConfig: AgentsConfig;
 
@@ -93,7 +93,9 @@ describe('WhatsAppCredentialCheckService', () => {
 					],
 				}),
 		};
-		request = vi.fn(async (options: RequestOptions) => await replies[routeOf(options.url)]());
+		request = vi.fn(
+			async (options: RequestOptions) => await replies[routeOf(options.url)](options),
+		);
 
 		const outboundHttp = mock<OutboundHttp>();
 		outboundHttp.requests.mockReturnValue(mock({ request }) as never);
@@ -427,6 +429,109 @@ describe('WhatsAppCredentialCheckService', () => {
 		replies.phoneNumbers = async () => ok({ data: [{ id: 'other-number' }] });
 
 		expect(await check()).toEqual({ status: 'failed', reason: 'mismatch' });
+	});
+
+	it('finds the phone number on a later page of the business account’s phone numbers and stops', async () => {
+		replies.phoneNumbers = async (options) => {
+			if (!options.qs.after) {
+				return ok({
+					data: [{ id: 'other-number-1' }],
+					paging: { cursors: { after: 'cursor-1' }, next: 'https://graph.example.com/page-2' },
+				});
+			}
+			if (options.qs.after === 'cursor-1') {
+				return ok({
+					data: [{ id: PHONE_NUMBER_ID }],
+					paging: { cursors: { after: 'cursor-2' }, next: 'https://graph.example.com/page-3' },
+				});
+			}
+			return ok({ data: [{ id: 'other-number-3' }] });
+		};
+
+		expect(await check()).toMatchObject({ status: 'ok' });
+		expect(callsTo('phoneNumbers').map((call) => call.qs.after)).toEqual([undefined, 'cursor-1']);
+	});
+
+	it('follows the after cursor from paging.next when paging.cursors is absent', async () => {
+		replies.phoneNumbers = async (options) => {
+			if (!options.qs.after) {
+				return ok({
+					data: [{ id: 'other-number-1' }],
+					paging: {
+						next: `https://graph.facebook.com/v25.0/${BUSINESS_ACCOUNT_ID}/phone_numbers?fields=id&limit=100&after=cursor-from-url`,
+					},
+				});
+			}
+			return ok({ data: [{ id: PHONE_NUMBER_ID }] });
+		};
+
+		expect(await check()).toMatchObject({ status: 'ok' });
+		expect(callsTo('phoneNumbers').map((call) => call.qs.after)).toEqual([
+			undefined,
+			'cursor-from-url',
+		]);
+	});
+
+	it('reports a mismatch when the phone number is absent across all pages', async () => {
+		replies.phoneNumbers = async (options) =>
+			!options.qs.after
+				? ok({
+						data: [{ id: 'other-number-1' }],
+						paging: { cursors: { after: 'cursor-1' }, next: 'https://graph.example.com/page-2' },
+					})
+				: ok({ data: [{ id: 'other-number-2' }] });
+
+		expect(await check()).toEqual({ status: 'failed', reason: 'mismatch' });
+		expect(callsTo('phoneNumbers')).toHaveLength(2);
+	});
+
+	it('stops walking phone number pages at the page limit', async () => {
+		let page = 0;
+		replies.phoneNumbers = async () => {
+			page++;
+			return ok({
+				data: [{ id: `other-number-${page}` }],
+				paging: {
+					cursors: { after: `cursor-${page}` },
+					next: `https://graph.example.com/page-${page + 1}`,
+				},
+			});
+		};
+
+		expect(await check()).toEqual({ status: 'failed', reason: 'mismatch' });
+		expect(callsTo('phoneNumbers')).toHaveLength(20);
+	});
+
+	it('stops walking phone number pages when cursors cycle', async () => {
+		replies.phoneNumbers = async (options) => {
+			const next = options.qs.after === 'cursor-a' ? 'cursor-b' : 'cursor-a';
+			return ok({
+				data: [{ id: 'other-number' }],
+				paging: {
+					cursors: { after: next },
+					next: `https://graph.example.com/${next}`,
+				},
+			});
+		};
+
+		expect(await check()).toEqual({ status: 'failed', reason: 'mismatch' });
+		expect(callsTo('phoneNumbers').map((call) => call.qs.after)).toEqual([
+			undefined,
+			'cursor-a',
+			'cursor-b',
+		]);
+	});
+
+	it('reports Meta as unreachable when a later phone numbers page returns a server error', async () => {
+		replies.phoneNumbers = async (options) =>
+			!options.qs.after
+				? ok({
+						data: [{ id: 'other-number-1' }],
+						paging: { cursors: { after: 'cursor-1' }, next: 'https://graph.example.com/page-2' },
+					})
+				: { statusCode: 503, body: {} };
+
+		expect(await check()).toEqual({ status: 'failed', reason: 'unreachable' });
 	});
 
 	it('reports a mismatch when the business account response lists no phone numbers', async () => {
