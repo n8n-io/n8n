@@ -11,9 +11,9 @@ const observationReflectionModeSchema = z.enum(['background', 'afterObserve']);
 @Config
 export class InstanceAiConfig {
 	/**
-	 * Whether the n8n Assistant is on when no admin has turned it on or off in Settings > Assistant.
-	 * When unset, it's off on the Enterprise plan and on for all other plans. A choice saved in
-	 * Settings > Assistant overrides this variable.
+	 * Whether the n8n Assistant is on. When set, it overrides the choice in Settings > Assistant,
+	 * and admins can't change it there. When unset, the choice in Settings > Assistant applies,
+	 * and without one, it's off on the Enterprise plan and on for all other plans.
 	 */
 	@Env('N8N_INSTANCE_AI_ENABLED')
 	enabled?: boolean;
@@ -159,17 +159,25 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_HISTORY_RECALL')
 	historyRecall: boolean = true;
 
+	/**
+	 * Whether users can connect the n8n Assistant to their browser to view pages and automate
+	 * tasks. When set, it overrides the choice in Settings > Assistant, and admins can't change it
+	 * there.
+	 */
 	@Env('N8N_INSTANCE_AI_BROWSER_USE_ENABLED')
 	browserUseEnabled: boolean = true;
 
 	/**
-	 * Whether n8n Assistant can run browser tasks in a cloud browser. Admins can disable this in
-	 * the n8n Assistant settings.
+	 * Whether the n8n Assistant can run browser tasks in a cloud browser. When set, it overrides
+	 * the choice in Settings > Assistant, and admins can't change it there.
 	 */
 	@Env('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED')
 	cloudBrowserEnabled: boolean = true;
 
-	/** Enable sandbox for code execution. When true, the agent can run shell commands and code. */
+	/**
+	 * Whether the n8n Assistant can run shell commands and code in a sandbox. When set, it
+	 * overrides the choice in Settings > Assistant, and admins can't change it there.
+	 */
 	@Env('N8N_INSTANCE_AI_SANDBOX_ENABLED')
 	sandboxEnabled: boolean = false;
 
