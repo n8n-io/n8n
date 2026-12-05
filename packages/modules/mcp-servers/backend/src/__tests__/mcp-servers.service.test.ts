@@ -285,6 +285,42 @@ describe('McpServersService telemetry', () => {
 			});
 		});
 
+		it('sends no failure event when create saved the server and the response read throws', async () => {
+			const { service, servers, events } = setup();
+			const readError = new Error('read failed');
+			servers.projectExists.mockResolvedValue(true);
+			servers.create.mockResolvedValue(serverRow());
+			servers.withProjects.mockRejectedValue(readError);
+
+			await expect(
+				service.create(PROJECT_ID, { name: 'Sales', slug: 'sales-tools', description: '' }, ACTOR),
+			).rejects.toBe(readError);
+
+			expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-created', {
+				...ACTOR,
+				serverId: SERVER_ID,
+				projectId: PROJECT_ID,
+			});
+		});
+
+		it('emits delete_server failure and keeps the server when the tool count throws', async () => {
+			const { service, servers, tools, refreshTokens, events } = setup();
+			servers.findInProject.mockResolvedValue(serverRow());
+			tools.countByServers.mockRejectedValue(new Error('read failed'));
+
+			await expect(service.delete(PROJECT_ID, SERVER_ID, ACTOR)).rejects.toThrow('read failed');
+
+			expect(servers.softDelete).not.toHaveBeenCalled();
+			expect(refreshTokens.deleteForResource).not.toHaveBeenCalled();
+			expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+				...ACTOR,
+				action: 'delete_server',
+				errorReason: 'unexpected',
+				errorName: 'Error',
+				serverId: SERVER_ID,
+			});
+		});
+
 		it('emits delete_server failure without serverId when the id is not a valid id', async () => {
 			const { service, events } = setup();
 

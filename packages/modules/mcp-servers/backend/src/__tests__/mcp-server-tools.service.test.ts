@@ -1684,6 +1684,30 @@ describe('McpServerToolsService builder action failure events', () => {
 		});
 	});
 
+	it('sends no failure event when updateTool saved the change and the response read throws', async () => {
+		const { service, tools, agents, events } = setupFailureTest();
+		const tool = mock<McpServerTool>({
+			id: TOOL_ID,
+			serverId: SERVER_ID,
+			kind: 'agent',
+			targetId: 'agent-1',
+			toolName: 'old_name',
+		});
+		tools.findInServer.mockResolvedValue(tool);
+		tools.updateInServer.mockResolvedValue(tool);
+		const readError = new Error('read failed');
+		agents.describe.mockRejectedValue(readError);
+
+		await expect(
+			service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'renamed' }, UI_ACTOR),
+		).rejects.toBe(readError);
+
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith(
+			'mcp-server-tool-updated',
+			expect.objectContaining({ serverId: SERVER_ID, toolId: TOOL_ID }),
+		);
+	});
+
 	it('emits remove_tool failure without serverId when the id is not a valid id', async () => {
 		const { service, events } = setupFailureTest();
 

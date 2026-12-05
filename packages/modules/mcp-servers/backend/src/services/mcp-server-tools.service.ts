@@ -867,7 +867,7 @@ export class McpServerToolsService {
 		draftSource: Extract<McpServerToolDraftSource, 'ai' | 'edited'> = 'edited',
 	): Promise<McpServerToolResponse> {
 		const meta: { serverId: string; toolKind?: McpServerToolKind } = { serverId };
-		return await this.withFailureEvent('update_tool', actor, meta, async () => {
+		const saved = await this.withFailureEvent('update_tool', actor, meta, async () => {
 			const tool = await this.findTool(projectId, serverId, toolId);
 			meta.toolKind = tool.kind;
 			if (tool.kind === 'skill') {
@@ -910,8 +910,10 @@ export class McpServerToolsService {
 					draftSource: updated.draftSource,
 				});
 			}
-			return toToolResponse(updated, await this.brokenReason(projectId, updated));
+			return updated;
 		});
+		// The change is saved. A failed read of the response is not a failed builder action.
+		return toToolResponse(saved, await this.brokenReason(projectId, saved));
 	}
 
 	/**
