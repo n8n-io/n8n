@@ -60,6 +60,8 @@ export type DisplayGroup =
 			 * the card would fold away while Send stays blocked.
 			 */
 			budgetNotices: NonNullable<AgentsChatMessage['budgetNotices']>;
+			/** Review-failed callouts from every folded message, deduped by code and reason. */
+			guardrailNotices: NonNullable<AgentsChatMessage['guardrailNotices']>;
 			/**
 			 * Trailing assistant message in the turn that carries text content.
 			 * Folding it into the same group keeps a single bubble per turn
@@ -227,6 +229,20 @@ function appendBudgetNotices(
 	return merged;
 }
 
+function appendGuardrailNotices(
+	existing: NonNullable<AgentsChatMessage['guardrailNotices']>,
+	next: AgentsChatMessage['guardrailNotices'],
+): NonNullable<AgentsChatMessage['guardrailNotices']> {
+	if (!next?.length) return existing;
+	const merged = [...existing];
+	for (const notice of next) {
+		if (!merged.some((item) => item.code === notice.code && item.reason === notice.reason)) {
+			merged.push(notice);
+		}
+	}
+	return merged;
+}
+
 function appendHostEvents(group: ToolRunGroup, message: AgentsChatMessage): void {
 	if (!message.hostEvents?.length) return;
 	group.hostEvents = appendHostEventSources(group.hostEvents ?? [], message);
@@ -286,6 +302,10 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 					getMessageInteractives(message),
 				);
 				last.budgetNotices = appendBudgetNotices(last.budgetNotices, message.budgetNotices);
+				last.guardrailNotices = appendGuardrailNotices(
+					last.guardrailNotices,
+					message.guardrailNotices,
+				);
 				last.awaitingInput = last.interactives.some((payload) => payload.resolvedAt === undefined);
 				last.executionId ??= message.executionId;
 				appendHostEvents(last, message);
@@ -300,6 +320,7 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 				toolCalls: [...(message.toolCalls ?? [])],
 				interactives: getMessageInteractives(message),
 				budgetNotices: appendBudgetNotices([], message.budgetNotices),
+				guardrailNotices: appendGuardrailNotices([], message.guardrailNotices),
 				...(message.executionId ? { executionId: message.executionId } : {}),
 			};
 			appendHostEvents(group, message);
@@ -322,6 +343,10 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 					getMessageInteractives(message),
 				);
 				last.budgetNotices = appendBudgetNotices(last.budgetNotices, message.budgetNotices);
+				last.guardrailNotices = appendGuardrailNotices(
+					last.guardrailNotices,
+					message.guardrailNotices,
+				);
 				last.awaitingInput = last.interactives.some((payload) => payload.resolvedAt === undefined);
 				appendHostEvents(last, message);
 				continue;

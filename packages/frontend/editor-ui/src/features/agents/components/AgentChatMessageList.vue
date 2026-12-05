@@ -58,6 +58,7 @@ import AgentMarkdownChunk from './AgentMarkdownChunk.vue';
 import AgentChatTaskSummary from './AgentChatTaskSummary.vue';
 import AiTypingIndicator from '@/features/ai/shared/components/AiTypingIndicator.vue';
 import AgentBudgetNoticeCard from './AgentBudgetNoticeCard.vue';
+import AgentChatGuardrailReviewFailedCallout from './AgentChatGuardrailReviewFailedCallout.vue';
 import InteractiveCard from './interactive/InteractiveCard.vue';
 import type { AgentFixWithAssistantFailure, AgentSendToAssistantEvent } from '../types';
 import { looksLikeAgentChangeRequest } from '../utils/agent-change-request';
@@ -263,7 +264,8 @@ function hasBubbleContent(message: ChatMessage): boolean {
 		message.interactive ||
 		message.interactives?.length ||
 		message.attachments?.length ||
-		message.budgetNotices?.length
+		message.budgetNotices?.length ||
+		message.guardrailNotices?.length
 	);
 }
 
@@ -846,6 +848,11 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:pending="budgetIncreasePending"
 						@increase="emit('increase-budget', $event)"
 					/>
+					<AgentChatGuardrailReviewFailedCallout
+						v-for="notice in group.guardrailNotices"
+						:key="notice.id"
+						:reason="notice.reason"
+					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
 					<template #actions v-if="shouldShowAssistantFooter(group.id)">
 						<div :class="$style.messageFooter" :data-open="openMemoryFooterGroupId === group.id">
@@ -1062,6 +1069,11 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:can-increase="canIncreaseForNotice(notice)"
 						:pending="budgetIncreasePending"
 						@increase="emit('increase-budget', $event)"
+					/>
+					<AgentChatGuardrailReviewFailedCallout
+						v-for="notice in group.message.guardrailNotices ?? []"
+						:key="notice.id"
+						:reason="notice.reason"
 					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
 					<template #after-actions>

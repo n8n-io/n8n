@@ -28,6 +28,8 @@ import {
 import {
 	TOOL_GUARDRAIL_RESPONSES,
 	TOOL_GUARDRAIL_STAGE_SCOPE,
+	isGuardrailRouteFailureReason,
+	type AgentGuardrailReviewNotice,
 	type AgentToolGuardrailConfig,
 	type AgentToolGuardrailKind,
 } from '@n8n/api-types';
@@ -195,23 +197,49 @@ async function runCheck(check: CheckFn, value: unknown): Promise<CheckOutcome> {
 	}
 }
 
-/** Fires the flagged content at the approval destination; the call itself continues. */
-function routeApproval(
+/**
+ * Sends the flagged content to the approval destination, then reports whether
+ * it reached a reviewer. The call itself continues either way.
+ */
+async function routeApproval(
 	approval: {
 		service: ToolGuardrailApprovalService;
 		context: ToolGuardrailApprovalContext | undefined;
 	},
+	notice: ((notice: GuardrailNotice) => void) | undefined,
+	code: string,
 	guardrail: AgentToolGuardrailConfig,
 	ctx: GuardrailToolCallContext,
 	stage: 'before' | 'after',
 	value: unknown,
 	result: GuardrailResult,
-): void {
-	void approval.service.route(approval.context, guardrail, ctx, {
+): Promise<void> {
+	const routed = await approval.service.route(approval.context, guardrail, ctx, {
 		stage,
 		value,
 		matchDetails: result.info,
 	});
+	notice?.(
+		routed.routed
+			? { code, outcome: 'approval' }
+			: { code, outcome: 'approval-failed', reason: routed.reason },
+	);
+}
+
+/**
+ * Narrows a tool guardrail notice to a failed review request, for the chat
+ * stream. Other outcomes have no chat surface and are dropped.
+ */
+export function toReviewFailureSink(
+	onFailure: ((notice: AgentGuardrailReviewNotice) => void) | undefined,
+): ((notice: GuardrailNotice) => void) | undefined {
+	if (!onFailure) return undefined;
+	return (notice) => {
+		if (notice.outcome !== 'approval-failed' || !isGuardrailRouteFailureReason(notice.reason)) {
+			return;
+		}
+		onFailure({ code: notice.code, reason: notice.reason });
+	};
 }
 
 /** The kinds whose check runs on an LLM rather than a local pattern. */
@@ -300,14 +328,22 @@ async function decide(
 	if (!outcome.result.tripwireTriggered) return undefined;
 	if (rc.response === 'approval') {
 		if (rc.approval) {
-			rc.notice?.({ code: rc.code, outcome: 'approval' });
 			// A pattern check masks its matches locally, so the routed copy
 			// shows the reviewer where the flags were without persisting the
 			// flagged content in the decision workflow's execution. The model
 			// kinds have no local masker; their copy honours the execution-data
 			// redaction setting instead (guardrail-approval.ts).
 			const routed = MODEL_KINDS.has(rc.guardrail.kind) ? value : await redactValue(check, value);
-			routeApproval(rc.approval, rc.guardrail, rc.ctx, rc.stage, routed, outcome.result);
+			await routeApproval(
+				rc.approval,
+				rc.notice,
+				rc.code,
+				rc.guardrail,
+				rc.ctx,
+				rc.stage,
+				routed,
+				outcome.result,
+			);
 		}
 		// The call continues: an approval informs, it never gates.
 		return undefined;
@@ -365,8 +401,16 @@ function buildHook(
 				if (!result.tripwireTriggered) return undefined;
 				if (response === 'approval') {
 					if (approval) {
-						notice?.({ code, outcome: 'approval' });
-						routeApproval(approval, guardrail, ctx, 'before', ctx.input, result);
+						await routeApproval(
+							approval,
+							notice,
+							code,
+							guardrail,
+							ctx,
+							'before',
+							ctx.input,
+							result,
+						);
 					}
 					return undefined;
 				}
@@ -438,6 +482,11 @@ export function withToolGuardrails<T extends RunOptions & ExecutionOptions>(
 		guardrailWorkflowContext?: WorkflowToolContext;
 		/** Approval identity for `approval`-response guardrails. */
 		guardrailApproval?: ToolGuardrailApprovalContext;
+		/**
+		 * Receives the notices of the tool guardrails. Falls back to the run's
+		 * guardrail notice sink, which forwards only budget notices.
+		 */
+		onNotice?: (notice: GuardrailNotice) => void;
 	},
 ): T {
 	const guardrails = input.toolGuardrails ?? [];
@@ -471,7 +520,7 @@ export function withToolGuardrails<T extends RunOptions & ExecutionOptions>(
 			spend,
 			input.guardrailWorkflowContext,
 			approval,
-			options.guardrails?.onNotice,
+			input.onNotice ?? options.guardrails?.onNotice,
 		);
 		if (hook) hooks.push(hook);
 	}
