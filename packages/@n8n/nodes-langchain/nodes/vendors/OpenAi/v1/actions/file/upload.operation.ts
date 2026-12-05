@@ -1,6 +1,7 @@
 import FormData from 'form-data';
 import type { INodeProperties, IExecuteFunctions, INodeExecutionData } from 'n8n-workflow';
 import { updateDisplayOptions, NodeOperationError, requestPath } from 'n8n-workflow';
+import { Readable } from 'node:stream';
 
 import { getBinaryDataFile } from '../../../helpers/binary-data';
 import { apiRequest } from '../../../transport';
@@ -67,12 +68,13 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 		i,
 		binaryPropertyName,
 	);
-	formData.append('file', fileContent, {
-		filename,
-		contentType,
-	});
 
 	try {
+		formData.append('file', fileContent, {
+			filename,
+			contentType,
+		});
+
 		const response = await apiRequest.call(this, 'POST', requestPath`/files`, {
 			option: { formData },
 			headers: formData.getHeaders(),
@@ -95,5 +97,9 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 			});
 		}
 		throw error;
+	} finally {
+		if (fileContent instanceof Readable) {
+			fileContent.destroy();
+		}
 	}
 }

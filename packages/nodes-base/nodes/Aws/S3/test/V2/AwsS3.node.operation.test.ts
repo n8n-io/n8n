@@ -711,4 +711,69 @@ describe('AWS S3 V2 Node - Multipart Upload', () => {
 			{ method: 'POST', path, query: { uploadId: 'upload-1' } },
 		]);
 	});
+
+	it('should destroy the binary stream when CreateMultipartUpload fails', async () => {
+		const { Readable } = await import('stream');
+		const stream = Readable.from([Buffer.from('chunk-data')]);
+		executeFunctionsMock.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+		awsApiRequestRESTSpy
+			.mockReset()
+			.mockResolvedValueOnce(mockLocationResponse)
+			.mockRejectedValueOnce(new Error('S3 CreateMultipartUpload failed'));
+
+		const node = new AwsS3V2({
+			displayName: 'AWS S3',
+			name: 'awsS3',
+			group: ['output'],
+			description: 'Sends data to AWS S3',
+		});
+
+		await expect(node.execute.call(executeFunctionsMock)).rejects.toThrow(
+			'S3 CreateMultipartUpload failed',
+		);
+
+		expect(stream.destroyed).toBe(true);
+	});
+
+	it('should read the full Readable stream on multipart upload success (control)', async () => {
+		const { Readable } = await import('stream');
+		const stream = Readable.from([Buffer.from('part-1'), Buffer.from('part-2')]);
+		executeFunctionsMock.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+		executeFunctionsMock.helpers.binaryToBuffer.mockImplementation(async (chunk) =>
+			Buffer.isBuffer(chunk) ? chunk : Buffer.alloc(0),
+		);
+		const uploadedParts: Buffer[] = [];
+		awsApiRequestRESTSpy
+			.mockReset()
+			.mockResolvedValueOnce(mockLocationResponse)
+			.mockResolvedValueOnce({ InitiateMultipartUploadResult: { UploadId: 'upload-1' } })
+			.mockImplementationOnce(async (_service, _method, _path, body) => {
+				uploadedParts.push(Buffer.from(body as Buffer));
+				return {};
+			})
+			.mockImplementationOnce(async (_service, _method, _path, body) => {
+				uploadedParts.push(Buffer.from(body as Buffer));
+				return {};
+			})
+			.mockResolvedValueOnce({
+				ListPartsResult: {
+					Part: [
+						{ ETag: 'etag-1', PartNumber: 1 },
+						{ ETag: 'etag-2', PartNumber: 2 },
+					],
+				},
+			})
+			.mockResolvedValueOnce({ CompleteMultipartUploadResult: { Key: 'report.pdf' } });
+
+		const node = new AwsS3V2({
+			displayName: 'AWS S3',
+			name: 'awsS3',
+			group: ['output'],
+			description: 'Sends data to AWS S3',
+		});
+
+		await node.execute.call(executeFunctionsMock);
+
+		expect(Buffer.concat(uploadedParts).toString()).toBe('part-1part-2');
+	});
 });

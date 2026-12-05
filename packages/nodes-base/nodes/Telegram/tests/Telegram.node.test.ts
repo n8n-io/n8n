@@ -1335,4 +1335,61 @@ describe('Telegram node', () => {
 			);
 		});
 	});
+
+	describe('binary upload stream cleanup', () => {
+		const setupSendPhotoBinary = () => {
+			executeFunctionsMock.getNodeParameter.mockImplementation((p, _i, fallback) => {
+				const params: Record<string, unknown> = {
+					resource: 'message',
+					operation: 'sendPhoto',
+					binaryData: true,
+					chatId: '123',
+					binaryPropertyName: 'data',
+					'additionalFields.fileName': 'photo.jpg',
+					additionalFields: {},
+					replyMarkup: 'none',
+				};
+				return p in params ? params[p] : fallback;
+			});
+			executeFunctionsMock.helpers.assertBinaryData.mockReturnValue({
+				id: 'bin-1',
+				data: '',
+				fileName: 'photo.jpg',
+				mimeType: 'image/jpeg',
+			});
+		};
+
+		it('should destroy the binary stream when apiRequest fails', async () => {
+			const { Readable } = await import('stream');
+			setupSendPhotoBinary();
+			const stream = Readable.from([Buffer.from('photo-bytes')]);
+			executeFunctionsMock.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+			apiRequestSpy.mockRejectedValueOnce(new Error('Telegram API failed'));
+
+			await expect(node.execute.call(executeFunctionsMock)).rejects.toThrow('Telegram API failed');
+
+			expect(stream.destroyed).toBe(true);
+		});
+
+		it('should read the full stream on upload success (control)', async () => {
+			const { Readable } = await import('stream');
+			setupSendPhotoBinary();
+			const stream = Readable.from([Buffer.from('photo-'), Buffer.from('data')]);
+			executeFunctionsMock.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+			const received: Buffer[] = [];
+			apiRequestSpy.mockImplementationOnce(async (_m, _ep, _b, _qs, option) => {
+				const fileStream = (option as { formData: { photo: { value: import('stream').Readable } } })
+					.formData.photo.value;
+				for await (const chunk of fileStream) {
+					received.push(Buffer.from(chunk as Buffer));
+				}
+				return [{ ok: true, result: { message_id: 42 } }];
+			});
+
+			const result = await node.execute.call(executeFunctionsMock);
+
+			expect(Buffer.concat(received).toString()).toBe('photo-data');
+			expect(result[0]).toEqual([{ ok: true, result: { message_id: 42 } }]);
+		});
+	});
 });

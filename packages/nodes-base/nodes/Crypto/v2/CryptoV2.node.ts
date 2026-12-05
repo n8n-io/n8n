@@ -696,8 +696,8 @@ export class CryptoV2 implements INodeType {
 						const binaryPropertyName = this.getNodeParameter('binaryPropertyName', i);
 						const binaryData = this.helpers.assertBinaryData(i, binaryPropertyName);
 						if (binaryData.id) {
-							const binaryStream = await this.helpers.getBinaryStream(binaryData.id);
 							hashOrHmac.setEncoding(encoding);
+							const binaryStream = await this.helpers.getBinaryStream(binaryData.id);
 							await pipeline(binaryStream, hashOrHmac);
 							newValue = hashOrHmac.read();
 						} else {
