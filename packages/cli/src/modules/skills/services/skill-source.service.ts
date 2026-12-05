@@ -236,24 +236,37 @@ export class SkillSourceService {
 			report.provider = source.type;
 			const duplicate = await this.duplicateOf(user, source, target.projectId);
 			report.duplicate_result = duplicate.kind;
-			const discovered = await this.discoverAll(source);
-			const skills = await this.readAll(source, discovered);
-			const names = await this.skillRepository.findLatestNamesInTarget(target);
-			const nameTaken = (read: ReadSkill) =>
-				read.skill !== undefined && isNameTaken(read.skill.name, names);
 			const { client, locator } = source;
+			const described = {
+				type: source.type,
+				...client.describe(locator),
+				webUrl: client.webUrl(locator),
+			};
+			// Nothing from this repository can be imported, so the answer does not read its skills.
 			if (duplicate.kind === 'blocked') {
 				await this.skillsTelemetry.connectedSource(
 					{ ...report, status: 'failure', reason: 'duplicate_source' },
 					user.id,
 				);
-			} else {
-				// A row with a taken name shows that, and not the verdict.
-				const shown = skills.filter((read) => !nameTaken(read));
-				await this.trackFlagged(user, source.type, shown);
+				return {
+					source: described,
+					duplicate,
+					revision: null,
+					skills: [] as T[],
+					truncated: false,
+					tooDeep: false,
+				};
 			}
+			const discovered = await this.discoverAll(source);
+			const skills = await this.readAll(source, discovered);
+			const names = await this.skillRepository.findLatestNamesInTarget(target);
+			const nameTaken = (read: ReadSkill) =>
+				read.skill !== undefined && isNameTaken(read.skill.name, names);
+			// A row with a taken name shows that, and not the verdict.
+			const shown = skills.filter((read) => !nameTaken(read));
+			await this.trackFlagged(user, source.type, shown);
 			return {
-				source: { type: source.type, ...client.describe(locator), webUrl: client.webUrl(locator) },
+				source: described,
 				duplicate,
 				revision: discovered.revision ?? null,
 				skills: skills.map((read) =>

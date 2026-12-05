@@ -122,6 +122,7 @@ const discovery = ref<SkillSourceDiscovery | null>(null);
 const selected = ref<string[]>([]);
 /** The link and credential that the shown discovery read, which connect sends again. */
 const discovered = ref<{ url: string; credentialId?: string } | null>(null);
+const EMPTY_DISCOVERY = { skills: [], truncated: false };
 
 /** `''` is "None, the repository is public". */
 const credentialId = ref('');
@@ -537,7 +538,10 @@ function onCredentialSelect(value: string) {
 	createdCredential.value = null;
 }
 
-const sourceLine = computed(() => (discovery.value ? sourceLineOf(discovery.value.source) : ''));
+const sourceLine = computed(() => {
+	if (discovery.value) return sourceLineOf(discovery.value.source);
+	return selectedRepository.value ? repositoryKey(selectedRepository.value) : repository.value;
+});
 
 const duplicate = computed(() => discovery.value?.duplicate ?? { kind: 'none' as const });
 
@@ -607,6 +611,11 @@ async function onNext() {
 		url: link,
 		...(requestedCredential ? { credentialId: requestedCredential } : {}),
 	};
+	// Stay on this step until the answer arrives. A duplicate then shows here, with no review in between.
+	discovery.value = null;
+	discovered.value = null;
+	selected.value = [];
+	reviewed.value = false;
 	discovering.value = true;
 	try {
 		const result = await skillsStore.discoverSource({ ...target, ...parseScope(requestedScope) });
@@ -614,11 +623,14 @@ async function onNext() {
 		discovery.value = result;
 		discovered.value = target;
 		if (result.duplicate.kind === 'blocked') return;
+		step.value = 'review';
 		selected.value = result.skills.filter(isSelectableSkill).map((skill) => skill.key);
 		reviewed.value = false;
-		step.value = 'review';
 	} catch (error) {
-		if (isCurrent()) linkError.value = discoverErrorText(error, link);
+		if (isCurrent()) {
+			linkError.value = discoverErrorText(error, link);
+			step.value = 'repository';
+		}
 	} finally {
 		if (run === discoverRun) discovering.value = false;
 	}
@@ -813,23 +825,17 @@ function onInteractOutside(event: Event) {
 						</template>
 					</N8nCombobox2>
 				</N8nInputLabel>
-				<!-- The error takes the place of the hint, so the field shows one line under it. -->
-				<N8nText
-					v-if="duplicateError"
-					size="small"
-					color="danger"
-					data-test-id="skill-source-duplicate"
-				>
+				<!-- The error takes the place of the hint. The view link continues the sentence. -->
+				<N8nCallout v-if="duplicateError" theme="danger" data-test-id="skill-source-duplicate">
 					{{ duplicateError }}
-					<N8nButton
+					<a
 						v-if="duplicateSourceId"
-						variant="ghost"
-						size="small"
-						:label="i18n.baseText('settings.context.skills.sources.view')"
+						href="#"
 						data-test-id="skill-source-view-existing"
-						@click="emit('openSource', duplicateSourceId)"
-					/>
-				</N8nText>
+						@click.prevent="emit('openSource', duplicateSourceId)"
+						>{{ i18n.baseText('settings.context.skills.sources.view') }}</a
+					>
+				</N8nCallout>
 				<N8nText v-else size="small" color="text-light">
 					{{ i18n.baseText('settings.context.skills.connect.repository.hint') }}
 				</N8nText>
@@ -847,7 +853,7 @@ function onInteractOutside(event: Event) {
 			</N8nCallout>
 		</N8nDialogBody>
 
-		<N8nDialogBody v-else-if="discovery" :class="$style.body">
+		<N8nDialogBody v-else-if="step === 'review'" :class="$style.body">
 			<N8nText
 				v-if="alsoConnected"
 				size="small"
@@ -858,7 +864,8 @@ function onInteractOutside(event: Event) {
 			</N8nText>
 			<SkillSourceReview
 				v-model:selected="selected"
-				:discovery="discovery"
+				:discovery="discovery ?? EMPTY_DISCOVERY"
+				:loading="discovering"
 				:scope-label="selectedScope?.label ?? ''"
 			/>
 		</N8nDialogBody>

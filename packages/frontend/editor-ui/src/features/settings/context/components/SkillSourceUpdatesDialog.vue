@@ -17,6 +17,7 @@ import {
 	N8nDialogBody,
 	N8nDialogFooter,
 	N8nLink,
+	N8nLoading,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -54,6 +55,8 @@ const hiding = ref(false);
 const error = ref('');
 const previewKey = ref<string | null>(null);
 const detail = ref<SkillUpdateReview | null>(null);
+/** Keep the last preview on screen until the next one is ready. */
+const previewedSkill = ref<DiscoveredSkill | null>(null);
 const detailLoading = ref(false);
 const detailError = ref('');
 const commit = ref<SkillUpdateCommit | null>(null);
@@ -61,6 +64,7 @@ let previewRequest = 0;
 let listRequest = 0;
 let loaded = false;
 let closed = false;
+const EMPTY_DISCOVERY = { skills: [], truncated: false };
 
 const acceptable = (update: ReviewItem) =>
 	!isProtectedInstance.value &&
@@ -170,7 +174,7 @@ async function load() {
 	const request = ++listRequest;
 	++previewRequest;
 	loading.value = true;
-	detail.value = null;
+	detailLoading.value = false;
 	reviewed.value = false;
 	try {
 		const result = await store.fetchSourceUpdates(props.source.id);
@@ -216,11 +220,19 @@ async function load() {
 
 async function loadPreview() {
 	const update = focused.value;
+	const skill = discovery.value.skills.find((item) => item.key === update?.skillId);
 	const request = ++previewRequest;
-	detail.value = null;
 	detailError.value = '';
 	detailLoading.value = false;
-	if (!update) return;
+	if (!update || !skill) {
+		detail.value = null;
+		previewedSkill.value = null;
+		return;
+	}
+	if (!previewedSkill.value || update.newSkill) {
+		previewedSkill.value = skill;
+		detail.value = null;
+	}
 	// A new skill shows the files that came with the list, as an import does.
 	if (update.newSkill) return;
 	detailLoading.value = true;
@@ -229,13 +241,20 @@ async function loadPreview() {
 			contentHash: update.contentHash,
 			baseVersionId: update.baseVersionId,
 		});
-		if (!closed && request === previewRequest) detail.value = result;
+		if (!closed && request === previewRequest) {
+			detail.value = result;
+			previewedSkill.value = skill;
+		}
 	} catch (cause) {
 		if (closed || request !== previewRequest) return;
 		if (isStale(cause)) {
 			error.value = reasonText('stale');
 			await load();
-		} else detailError.value = errorText(cause);
+		} else {
+			detail.value = null;
+			previewedSkill.value = skill;
+			detailError.value = errorText(cause);
+		}
 	} finally {
 		if (request === previewRequest) detailLoading.value = false;
 	}
@@ -399,8 +418,14 @@ void load();
 					:label="scopeLabel"
 				/>
 			</template>
-			<template v-if="commit && !isImport" #details>
-				<div :class="$style.commit" data-test-id="skill-update-commit">
+			<template v-if="commit || (loading && !isImport)" #details>
+				<N8nLoading
+					v-if="!commit"
+					:class="$style.commitLoading"
+					variant="text"
+					data-test-id="skill-update-commit-loading"
+				/>
+				<div v-else :class="$style.commit" data-test-id="skill-update-commit">
 					<N8nLink
 						v-if="commit.webUrl"
 						:href="commit.webUrl"
@@ -448,11 +473,11 @@ void load();
 					/>
 				</template>
 			</N8nCallout>
-			<N8nText v-if="loading">{{ i18n.baseText('generic.loading') }}</N8nText>
 			<SkillSourceReview
-				v-else-if="updates.length"
+				v-if="loading || updates.length"
 				v-model:selected="selected"
-				:discovery="discovery"
+				:discovery="loading && !updates.length ? EMPTY_DISCOVERY : discovery"
+				:loading="loading && !updates.length"
 				:scope-label="scopeLabel"
 				:disabled="saving || isProtectedInstance"
 				:disabled-skill-keys="disabledImportKeys"
@@ -474,13 +499,10 @@ void load();
 					/>
 				</template>
 				<template #preview="{ skill }">
-					<N8nText v-if="detailLoading" :class="$style.detailNotice">{{
-						i18n.baseText('generic.loading')
-					}}</N8nText>
 					<!-- The findings of the skill come with the list, so they show when the files fail to load. -->
 					<SkillSourceFilesView
-						v-else
-						:skill="{ ...skill, ...detail?.preview }"
+						:skill="{ ...(previewedSkill ?? skill), ...detail?.preview }"
+						:loading="detailLoading"
 						:diff-files="detail?.preview || focused?.newSkill ? undefined : (detail?.files ?? [])"
 					>
 						<template #footer>
@@ -589,6 +611,10 @@ void load();
 	gap: var(--spacing--2xs);
 }
 
+.commitLoading {
+	width: 40%;
+}
+
 .commit {
 	display: flex;
 	align-items: center;
@@ -628,9 +654,6 @@ void load();
 	align-items: flex-start;
 	padding-top: var(--spacing--xs);
 	border-top: var(--border);
-}
-.detailNotice {
-	margin: var(--spacing--sm);
 }
 .wide {
 	--dialog--max-width: min(1200px, calc(100dvw - var(--spacing--lg)));
