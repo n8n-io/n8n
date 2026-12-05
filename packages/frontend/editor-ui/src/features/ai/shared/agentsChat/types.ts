@@ -32,6 +32,8 @@ export interface ToolCall {
 	input?: unknown;
 	output?: unknown;
 	canceled?: boolean;
+	/** The input did not match the tool schema. The model got the error and can retry. */
+	inputRejected?: boolean;
 	state: ToolCallState;
 	/** Run id for a currently suspended call, used to cancel non-card HITL waits. */
 	runId?: string;

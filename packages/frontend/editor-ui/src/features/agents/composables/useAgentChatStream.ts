@@ -58,6 +58,10 @@ import { getMessageThinkingSegments } from '@/features/ai/shared/agentsChat/thin
 import type { ChatMessage, ThinkingSegment, ToolCall } from '@/features/ai/shared/agentsChat/types';
 import { CHAT_MESSAGE_ROLE, CHAT_MESSAGE_STATUS, TOOL_CALL_STATE } from '../constants';
 import { summariseToolCall } from '@/features/ai/shared/agentsChat/interactiveSummary';
+import {
+	isToolInputValidationError,
+	settleRejectedToolInputs,
+} from '@/features/ai/shared/agentsChat/toolInputValidation';
 import { isPolicyRefusedToolOutput } from '@/features/ai/shared/agentsChat/toolPolicyRefusal';
 import {
 	readStreamedToolCatalogTarget,
@@ -1155,6 +1159,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				getMessageInteractives(msg).filter((interactive) => interactive.resolvedAt !== undefined),
 			);
 		}
+		settleRejectedToolInputs(messages.value);
 	}
 
 	/**
@@ -1412,8 +1417,12 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				if (found) {
 					const toolResultEvent = event as typeof event & { canceled?: boolean };
 					found.tc.output = event.output;
+					// A schema rejection goes back to the model, which can retry: a failed attempt, not a failure.
+					const inputRejected =
+						event.isError === true && isToolInputValidationError(found.tc.tool, event.output);
+					if (inputRejected) found.tc.inputRejected = true;
 					const failed =
-						event.isError ||
+						(event.isError && !inputRejected) ||
 						isFailedDelegateOutput(found.tc.tool, event.output) ||
 						isPolicyRefusedToolOutput(event.output);
 					found.tc.state = failed
@@ -1428,6 +1437,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							found.tc.simulation = parsedSimulation.data;
 						}
 					}
+					settleRejectedToolInputs(messages.value);
 					found.tc.displaySummary = summariseToolCall(found.tc.tool, event.output, found.tc.input);
 					addReplyAttachments(found.msg, found.tc);
 					const currentInteractive = getMessageInteractive(found.msg, event.toolCallId);
@@ -1732,6 +1742,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				}
 			}
 		}
+		settleRejectedToolInputs(messages.value);
 	}
 
 	type StreamOutcome = 'completed' | 'failed' | 'aborted' | 'busy' | 'detached';

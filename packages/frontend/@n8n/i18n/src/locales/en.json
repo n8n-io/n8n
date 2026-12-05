@@ -10985,6 +10985,7 @@
 	"agents.chat.writeTodos.hint.difficulty": "Difficulty",
 	"agents.chat.writeTodos.hint.subAgent": "Sub-agent",
 	"agents.chat.writeTodos.hint.expectedOutput": "Expected output",
+	"agents.chat.toolStep.inputRejected": "Invalid input",
 	"agents.chat.toolStep.waitingForInput": "Waiting for your input",
 	"agents.chat.waitingExternal": "Waiting for a response in {platform}…",
 	"agents.n8nChatPage.openAgentPage": "Open agent page",
