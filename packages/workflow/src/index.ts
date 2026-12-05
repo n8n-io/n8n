@@ -9,6 +9,7 @@ export * from './nodes-api-version';
 export * from './common';
 export * from './cron';
 export * from './data-table.types';
+export * from './execution-caller';
 export * from './execution-context';
 export * from './execution-context-establishment-hooks';
 export * from './execution-cancellation';

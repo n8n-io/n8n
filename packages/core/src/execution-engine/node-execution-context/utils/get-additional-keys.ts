@@ -1,8 +1,9 @@
-import type {
-	IRunExecutionData,
-	IWorkflowDataProxyAdditionalKeys,
-	IWorkflowExecuteAdditionalData,
-	WorkflowExecuteMode,
+import {
+	cloneExecutionCaller,
+	type IRunExecutionData,
+	type IWorkflowDataProxyAdditionalKeys,
+	type IWorkflowExecuteAdditionalData,
+	type WorkflowExecuteMode,
 } from 'n8n-workflow';
 
 import { PLACEHOLDER_EMPTY_EXECUTION_ID, WAITING_TOKEN_QUERY_PARAM } from '@/constants';
@@ -46,6 +47,7 @@ export function getAdditionalKeys(
 		$evaluation: additionalData.evaluationRunId
 			? { runId: additionalData.evaluationRunId }
 			: undefined,
+		$caller: cloneExecutionCaller(runExecutionData?.caller),
 		$vars: additionalData.variables,
 		$secrets: options.isCredential ? getSecretsProxy(additionalData) : undefined,
 

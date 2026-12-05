@@ -10,6 +10,7 @@ import {
 	createRunExecutionData,
 	type IBinaryData,
 	type IExecuteResponsePromiseData,
+	type IExecutionCaller,
 	type INode,
 	type IPinData,
 	type IRun,
@@ -98,6 +99,8 @@ export interface CallableWorkflowDescribeOptions extends CallableWorkflowTrigger
 export interface CallableWorkflowRunOptions extends CallableWorkflowTriggerOptions {
 	/** How long the call waits for the run, in milliseconds. After that the run goes on, and the result has status `running`. */
 	waitMs: number;
+	/** The authenticated person and client that started the run, exposed as `$caller`. */
+	caller?: IExecutionCaller;
 }
 
 export type CallableWorkflowRunStatus = 'running' | 'waiting' | 'canceled' | 'unknown';
@@ -264,15 +267,10 @@ export class CallableWorkflowRunner {
 
 		let executionId: string;
 		try {
+			const runData = toRunData(workflow, projectId, trigger.node, pinData, options.caller);
 			executionId = responsePromise
-				? await this.workflowRunner.run(
-						toRunData(workflow, projectId, trigger.node, pinData),
-						undefined,
-						undefined,
-						undefined,
-						responsePromise,
-					)
-				: await this.workflowRunner.run(toRunData(workflow, projectId, trigger.node, pinData));
+				? await this.workflowRunner.run(runData, undefined, undefined, undefined, responsePromise)
+				: await this.workflowRunner.run(runData);
 		} catch (error) {
 			release();
 			throw error;
@@ -451,6 +449,7 @@ function toRunData(
 	projectId: string,
 	triggerNode: INode,
 	pinData: IPinData,
+	caller?: IExecutionCaller,
 ): IWorkflowExecutionDataProcess {
 	return {
 		executionMode: 'integrated',
@@ -473,6 +472,7 @@ function toRunData(
 				waitingExecution: {},
 				waitingExecutionSource: {},
 			},
+			caller,
 		}),
 	};
 }

@@ -58,6 +58,7 @@ export class DataRequestResponseStripper {
 			// since it's only needed if $input.context or $("node").context is used.
 			executionData: runExecutionData.executionData,
 			resumeToken: runExecutionData.resumeToken,
+			caller: runExecutionData.caller,
 		});
 	}
 

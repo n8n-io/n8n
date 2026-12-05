@@ -142,6 +142,30 @@ describe('buildTaskInput', () => {
 		);
 	});
 
+	it('preserves caller on runExecutionData for MCP-started runs', () => {
+		const request = newRequest({
+			code: 'return [{ json: { id: $caller?.user.id } }]',
+			nodeMode: 'runOnceForAllItems',
+		});
+		const caller = {
+			user: {
+				id: 'user-1',
+				email: 'alice@example.com',
+				firstName: 'Alice',
+				lastName: 'Tester',
+			},
+			client: {
+				id: 'client-1',
+				name: 'Claude Code',
+			},
+		};
+		request.runExecutionData.caller = caller;
+
+		const input = parse(buildTaskInput('task-1', request));
+
+		expect(input.data.runExecutionData.caller).toEqual(caller);
+	});
+
 	it('rejects a Python task', () => {
 		const request = { ...newRequest({ code: 'return []' }), taskType: 'python' };
 

@@ -501,6 +501,30 @@ describe('CallableWorkflowRunner', () => {
 			expect(runData.workflowData.id).toBe(WORKFLOW_ID);
 			expect(runData.startNodes).toEqual([{ name: 'Start', sourceData: null }]);
 			expect(runData.pinData).toEqual({ Start: [{ json: { email: 'a@b.c' } }] });
+			expect(runData.executionData?.caller).toBeUndefined();
+		});
+
+		it('passes the caller onto the execution data when provided', async () => {
+			const ctx = setup();
+			const workflow = makeWorkflow();
+			ctx.loader.loadWorkflow.mockResolvedValue(workflow);
+			const done = startExecution(ctx);
+			const caller = {
+				user: { id: 'user-1', email: 'maya@example.com', firstName: 'Maya', lastName: 'Lind' },
+				client: { id: 'claude-code-client', name: 'Claude Code' },
+			};
+
+			const pending = ctx.runner.run(
+				PROJECT_ID,
+				WORKFLOW_ID,
+				{ email: 'a@b.c' },
+				{ ...WAIT, caller },
+			);
+			done.resolve(completedRun());
+			await pending;
+
+			const [runData] = ctx.workflowRunner.run.mock.calls[0] as [IWorkflowExecutionDataProcess];
+			expect(runData.executionData?.caller).toEqual(caller);
 		});
 
 		it('keeps the save settings of the owner', async () => {
@@ -1030,6 +1054,52 @@ describe('CallableWorkflowRunner', () => {
 				status: 'success',
 				output: [{ deals: 3 }, { deals: 4 }],
 			});
+		});
+
+		it('passes the caller onto the execution data when capturing a Respond to Webhook response', async () => {
+			const ctx = setup();
+			const respondWebhookTrigger: INode = {
+				...webhookTrigger,
+				parameters: { responseMode: 'responseNode' },
+			};
+			const workflow = makeWorkflow({
+				nodes: [respondWebhookTrigger, setNode],
+				connections: { Webhook: { main: [[{ node: 'Set', type: 'main', index: 0 }]] } },
+			});
+			ctx.loader.loadWorkflow.mockResolvedValue(workflow);
+
+			const done = createDeferredPromise<IRun | undefined>();
+			ctx.workflowRunner.run.mockImplementationOnce(
+				async (_data, _loadStaticData, _realtime, _existing, responsePromise) => {
+					(responsePromise as IDeferredPromise<IExecuteResponsePromiseData>).resolve({
+						body: { ok: true },
+						headers: {},
+						statusCode: 200,
+					});
+					return 'exec-1';
+				},
+			);
+			ctx.activeExecutions.has.mockImplementation((id) => id === 'exec-1');
+			ctx.activeExecutions.getPostExecutePromise.mockImplementation(async (id) =>
+				id === 'exec-1' ? await done.promise : undefined,
+			);
+
+			const caller = {
+				user: { id: 'user-1', email: 'maya@example.com', firstName: 'Maya', lastName: 'Lind' },
+				client: { id: 'claude-code-client', name: 'Claude Code' },
+			};
+
+			const pending = ctx.runner.run(
+				PROJECT_ID,
+				WORKFLOW_ID,
+				{ body: 'hello' },
+				{ ...WAIT, ...MCP_TRIGGERS, caller },
+			);
+			done.resolve(completedRun());
+			await pending;
+
+			const [runData] = ctx.workflowRunner.run.mock.calls[0] as [IWorkflowExecutionDataProcess];
+			expect(runData.executionData?.caller).toEqual(caller);
 		});
 
 		describe('Respond to Webhook bodies', () => {

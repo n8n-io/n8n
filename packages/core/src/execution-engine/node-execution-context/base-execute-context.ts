@@ -238,6 +238,8 @@ export class BaseExecuteContext extends NodeExecutionContext {
 				node: this.node,
 				parentCallbackManager,
 				abortSignal: this.abortSignal,
+				...(typeof this.runExecutionData.caller === 'object' &&
+					this.runExecutionData.caller !== null && { caller: this.runExecutionData.caller }),
 			});
 		} catch (error) {
 			// A failed sub-workflow may still have attempted or resolved private credentials

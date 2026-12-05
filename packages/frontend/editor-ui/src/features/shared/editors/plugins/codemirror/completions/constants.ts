@@ -160,6 +160,15 @@ export const ROOT_DOLLAR_COMPLETIONS: Completion[] = [
 		}),
 	},
 	{
+		label: '$caller',
+		section: METADATA_SECTION,
+		info: createInfoBoxRenderer({
+			name: '$caller',
+			returnType: 'Object',
+			description: i18n.baseText('codeNodeEditor.completer.$caller'),
+		}),
+	},
+	{
 		label: '$itemIndex',
 		section: METADATA_SECTION,
 		info: createInfoBoxRenderer({

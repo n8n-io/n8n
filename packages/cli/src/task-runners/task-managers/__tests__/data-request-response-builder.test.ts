@@ -59,8 +59,14 @@ const metadata = {
 	'0': [],
 };
 
+const caller = {
+	user: { id: 'user-1', email: 'maya@example.com', firstName: 'Maya', lastName: 'Lind' },
+	client: { id: 'claude-code-client', name: 'Claude Code' },
+};
+
 const runExecutionData = mock<IRunExecutionData>({
 	resumeToken: 'test-resume-token-preserved',
+	caller,
 	executionData: {
 		contextData,
 		metadata,
@@ -142,6 +148,7 @@ describe('DataRequestResponseBuilder', () => {
 					waitingExecution: {},
 					waitingExecutionSource: null,
 				},
+				caller,
 			}),
 			resumeToken: 'test-resume-token-preserved',
 		});

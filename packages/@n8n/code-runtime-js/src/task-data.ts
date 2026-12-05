@@ -1,5 +1,6 @@
 import type { CodeTaskInput } from '@n8n/code-task-contract';
 import {
+	cloneExecutionCaller,
 	Workflow,
 	WorkflowDataProxy,
 	type INodeExecutionData,
@@ -55,6 +56,7 @@ function getAdditionalKeys({
 		$evaluation: additionalData.evaluationRunId
 			? { runId: additionalData.evaluationRunId }
 			: undefined,
+		$caller: cloneExecutionCaller(runExecutionData.caller),
 		$vars: additionalData.variables,
 		$secrets: undefined,
 		// Keep these aliases for backward compatibility with existing Code nodes.

@@ -182,4 +182,89 @@ describe('getAdditionalKeys', () => {
 		const allData = customData?.getAll() ?? {};
 		expect(Object.keys(allData)).toHaveLength(10);
 	});
+
+	it('should expose a defensive copy of $caller when caller is set', () => {
+		const dataWithCaller = mock<IRunExecutionData>({
+			resultData: { runData: {}, metadata: {} },
+			caller: {
+				user: {
+					id: 'user-1',
+					email: 'maya@example.com',
+					firstName: 'Maya',
+					lastName: 'Lind',
+				},
+				client: {
+					id: 'claude-code-client',
+					name: 'Claude Code',
+				},
+			},
+		});
+
+		const result = getAdditionalKeys(additionalData, 'integrated', dataWithCaller);
+
+		expect(result.$caller).toEqual({
+			user: {
+				id: 'user-1',
+				email: 'maya@example.com',
+				firstName: 'Maya',
+				lastName: 'Lind',
+			},
+			client: {
+				id: 'claude-code-client',
+				name: 'Claude Code',
+			},
+		});
+
+		// Mutating the exposed object must not alter the underlying runExecutionData.
+		result.$caller!.user.email = 'tampered@example.com';
+		result.$caller!.client!.name = 'Other';
+		expect(dataWithCaller.caller?.user.email).toBe('maya@example.com');
+		expect(dataWithCaller.caller?.client?.name).toBe('Claude Code');
+	});
+
+	it('should leave $caller undefined when caller is unset', () => {
+		const dataWithoutCaller = mock<IRunExecutionData>({
+			resultData: { runData: {}, metadata: {} },
+			caller: undefined,
+		});
+
+		const result = getAdditionalKeys(additionalData, 'integrated', dataWithoutCaller);
+
+		expect(result.$caller).toBeUndefined();
+	});
+
+	it('should expose only declared scalar fields from $caller', () => {
+		const dataWithExtraFields = mock<IRunExecutionData>({
+			resultData: { runData: {}, metadata: {} },
+			caller: {
+				user: {
+					id: 'user-1',
+					email: 'maya@example.com',
+					firstName: 'Maya',
+					lastName: null,
+					extra: 'secret',
+				},
+				client: {
+					id: 'claude-code-client',
+					name: 'Claude Code',
+					nested: { leak: true },
+				},
+			} as unknown as IRunExecutionData['caller'],
+		});
+
+		const result = getAdditionalKeys(additionalData, 'integrated', dataWithExtraFields);
+
+		expect(result.$caller).toEqual({
+			user: {
+				id: 'user-1',
+				email: 'maya@example.com',
+				firstName: 'Maya',
+				lastName: null,
+			},
+			client: {
+				id: 'claude-code-client',
+				name: 'Claude Code',
+			},
+		});
+	});
 });

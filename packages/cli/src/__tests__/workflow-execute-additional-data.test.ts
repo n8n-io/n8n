@@ -2262,6 +2262,19 @@ describe('WorkflowExecuteAdditionalData', () => {
 				workflowData: workflow,
 			});
 		});
+
+		it('should propagate caller onto sub-workflow execution data', () => {
+			const data = [{ json: { test: 1 } }];
+			const parentExecution = { executionId: '123', workflowId: '567' };
+			const caller = {
+				user: { id: 'user-1', email: 'maya@example.com', firstName: 'Maya', lastName: 'Lind' },
+				client: { id: 'claude-code-client', name: 'Claude Code' },
+			};
+
+			const result = getRunData(workflow, data, parentExecution, undefined, caller);
+
+			expect(result.executionData?.caller).toEqual(caller);
+		});
 	});
 
 	describe.each([

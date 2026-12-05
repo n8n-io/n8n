@@ -416,6 +416,7 @@ export class FailedExecutionPortabilityService {
 	private removeSourceOperationalMetadata(data: IRunExecutionData): void {
 		delete data.resumeToken;
 		delete data.pushRef;
+		delete data.caller;
 		if (!data.manualData) return;
 
 		delete data.manualData.userId;

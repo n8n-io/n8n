@@ -147,8 +147,14 @@ describe('WorkflowToolAdapter', () => {
 			workflows.findByIds.mockResolvedValue([
 				Object.assign(new WorkflowEntity(), { id: WORKFLOW_ID, isArchived: false }),
 			]);
+			const caller = {
+				user: { id: 'user-1', email: null, firstName: null, lastName: null },
+				client: { id: null, name: null },
+			};
 
-			await expect(adapter.run(PROJECT_ID, WORKFLOW_ID, {}, { waitMs: 5_000 })).resolves.toEqual({
+			await expect(
+				adapter.run(PROJECT_ID, WORKFLOW_ID, {}, { waitMs: 5_000, caller }),
+			).resolves.toEqual({
 				status: 'refused',
 				reason: 'moved',
 			});
@@ -158,8 +164,14 @@ describe('WorkflowToolAdapter', () => {
 			const { runner, sharedWorkflows, workflows, adapter } = setup();
 			runner.run.mockResolvedValue({ status: 'refused', reason: 'not_found' });
 			ownedBy(sharedWorkflows);
+			const caller = {
+				user: { id: 'user-1', email: null, firstName: null, lastName: null },
+				client: { id: null, name: null },
+			};
 
-			await expect(adapter.run(PROJECT_ID, WORKFLOW_ID, {}, { waitMs: 5_000 })).resolves.toEqual({
+			await expect(
+				adapter.run(PROJECT_ID, WORKFLOW_ID, {}, { waitMs: 5_000, caller }),
+			).resolves.toEqual({
 				status: 'refused',
 				reason: 'not_found',
 			});
@@ -231,18 +243,22 @@ describe('WorkflowToolAdapter', () => {
 		});
 	});
 
-	it('runs the workflow through the shared runner, with the wait of the caller', async () => {
+	it('runs the workflow through the shared runner, with the wait and caller options', async () => {
 		const { runner, adapter } = setup();
 		runner.run.mockResolvedValue({ status: 'busy' });
+		const caller = {
+			user: { id: 'user-1', email: 'maya@example.com', firstName: 'Maya', lastName: 'Lind' },
+			client: { id: 'claude-code-client', name: 'Claude Code' },
+		};
 
 		await expect(
-			adapter.run(PROJECT_ID, WORKFLOW_ID, { email: 'a@b.c' }, { waitMs: 5_000 }),
+			adapter.run(PROJECT_ID, WORKFLOW_ID, { email: 'a@b.c' }, { waitMs: 5_000, caller }),
 		).resolves.toEqual({ status: 'busy' });
 		expect(runner.run).toHaveBeenCalledWith(
 			PROJECT_ID,
 			WORKFLOW_ID,
 			{ email: 'a@b.c' },
-			{ waitMs: 5_000, supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS },
+			{ waitMs: 5_000, caller, supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS },
 		);
 	});
 

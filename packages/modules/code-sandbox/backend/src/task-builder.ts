@@ -33,6 +33,7 @@ function toTaskRunExecutionData(runExecutionData: IRunExecutionData): IRunExecut
 				}
 			: undefined,
 		resumeToken: runExecutionData.resumeToken,
+		caller: runExecutionData.caller,
 	});
 }
 

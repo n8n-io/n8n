@@ -66,9 +66,25 @@ export interface WorkflowToolDescribeOptions {
 	allowDraft?: boolean;
 }
 
+/** The authenticated person and client that called a workflow tool. */
+export interface WorkflowToolCaller {
+	user: {
+		id: string;
+		email: string | null;
+		firstName: string | null;
+		lastName: string | null;
+	};
+	client: {
+		id: string | null;
+		name: string | null;
+	};
+}
+
 export interface WorkflowToolRunOptions {
 	/** How long the call waits for the run, in milliseconds. After that the run goes on, and the result has status `running`. */
 	waitMs: number;
+	/** The person and client that called the tool, exposed to the workflow as `$caller`. */
+	caller: WorkflowToolCaller;
 }
 
 /** A run that started. */

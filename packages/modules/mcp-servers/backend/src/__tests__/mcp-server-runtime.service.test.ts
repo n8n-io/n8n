@@ -1,23 +1,34 @@
+import { InMemoryTransport, type JSONRPCResponse } from '@modelcontextprotocol/server';
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
 import type { ResourceAdmission } from '@n8n/inbound-auth';
+import type { SecurityContext } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import type { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
+import type { WorkflowToolDescription } from '../ports/workflow-tool.port';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
 import type { McpServerRunCap } from '../services/mcp-server-run-cap.service';
 import {
 	McpServerRuntimeService,
 	parseInitializeParams,
+	type McpServerCaller,
 } from '../services/mcp-server-runtime.service';
-import type { WorkflowToolDescription } from '../ports/workflow-tool.port';
 import { mockMcpServerPorts } from './test-utils/ports';
 
 const SERVER_ID = '0190a8d6-4a2e-7000-8000-000000000001';
 const TOOL_ID = '0190a8d6-4a2e-7000-8000-0000000000a1';
+
+const CALLER: McpServerCaller = {
+	userId: 'user-1',
+	email: 'maya@example.com',
+	firstName: 'Maya',
+	lastName: 'Lind',
+	clientId: 'claude-code-client',
+};
 
 function makeServer(overrides: Partial<McpServer> = {}): McpServer {
 	return mock<McpServer>({
@@ -75,10 +86,46 @@ function setup() {
 	return { service, tools, toolCalls, runCap, events, ports };
 }
 
+async function sendCallTool(
+	service: McpServerRuntimeService,
+	server: McpServer,
+	caller: McpServerCaller,
+	toolName: string,
+	args: Record<string, unknown> = {},
+): Promise<JSONRPCResponse> {
+	const mcp = await service.createServer(server, caller);
+	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+	await mcp.connect(serverTransport);
+
+	const responsePromise = new Promise<JSONRPCResponse>((resolve, reject) => {
+		clientTransport.onmessage = (message) => {
+			if ('id' in message && message.id === 1) {
+				resolve(message as JSONRPCResponse);
+			}
+		};
+		clientTransport.onerror = reject;
+	});
+
+	await clientTransport.start();
+	await clientTransport.send({
+		jsonrpc: '2.0',
+		id: 1,
+		method: 'tools/call',
+		params: { name: toolName, arguments: args },
+	});
+
+	try {
+		return await responsePromise;
+	} finally {
+		await mcp.close();
+		await clientTransport.close();
+	}
+}
+
 async function callViaServer(
 	service: McpServerRuntimeService,
 	server: McpServer,
-	caller: { userId: string; clientId?: string },
+	caller: McpServerCaller,
 	toolName: string,
 	args: Record<string, unknown> = {},
 ) {
@@ -94,6 +141,157 @@ async function callViaServer(
 		{ mcpReq: { envelope: {}, requestState: () => undefined } },
 	);
 }
+
+describe('McpServerRuntimeService caller', () => {
+	it('extracts user identity and client id from the security context', () => {
+		const { service } = setup();
+		const context = mock<SecurityContext>({
+			subject: {
+				id: 'user-1',
+				email: 'maya@example.com',
+				firstName: 'Maya',
+				lastName: 'Lind',
+			},
+			clientId: 'claude-code-client',
+		});
+
+		expect(service.callerOf(context)).toEqual(CALLER);
+	});
+
+	it('passes the resolved caller to the workflow tool port', async () => {
+		const { service, tools, toolCalls, events, ports } = setup();
+		const server = makeServer();
+		const tool = makeTool({ toolName: 'who_called', targetId: 'workflow-1' });
+		tools.findByName.mockResolvedValue(tool);
+		ports.clients.getName.mockResolvedValue('Claude Code');
+		ports.workflows.run.mockResolvedValue({
+			executionId: 'exec-1',
+			finished: Promise.resolve(),
+			status: 'success',
+			output: [{ ok: true }],
+		});
+
+		await sendCallTool(service, server, CALLER, tool.toolName, { note: 'hello' });
+
+		expect(ports.workflows.run).toHaveBeenCalledWith(
+			server.projectId,
+			tool.targetId,
+			{ note: 'hello' },
+			{
+				waitMs: 50_000,
+				caller: {
+					user: {
+						id: 'user-1',
+						email: 'maya@example.com',
+						firstName: 'Maya',
+						lastName: 'Lind',
+					},
+					client: {
+						id: 'claude-code-client',
+						name: 'Claude Code',
+					},
+				},
+			},
+		);
+		expect(toolCalls.insert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				serverId: server.id,
+				userId: 'user-1',
+				oauthClientId: 'claude-code-client',
+				clientName: 'Claude Code',
+				status: 'success',
+				executionId: 'exec-1',
+			}),
+		);
+		expect(events.emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({
+				serverId: server.id,
+				userId: 'user-1',
+				toolId: tool.id,
+				clientName: 'Claude Code',
+				toolKind: 'workflow',
+				status: 'success',
+			}),
+		);
+	});
+
+	it('continues with a null client name when the OAuth client name lookup fails', async () => {
+		const { service, tools, toolCalls, events, ports } = setup();
+		const server = makeServer();
+		const tool = makeTool({ toolName: 'who_called', targetId: 'workflow-1' });
+		tools.findByName.mockResolvedValue(tool);
+		ports.clients.getName.mockRejectedValue(new Error('lookup failed'));
+		ports.workflows.run.mockResolvedValue({
+			executionId: 'exec-1',
+			finished: Promise.resolve(),
+			status: 'success',
+			output: [{ ok: true }],
+		});
+
+		await sendCallTool(service, server, CALLER, tool.toolName);
+
+		expect(ports.workflows.run).toHaveBeenCalledWith(
+			server.projectId,
+			tool.targetId,
+			{},
+			expect.objectContaining({
+				caller: expect.objectContaining({
+					client: { id: 'claude-code-client', name: null },
+				}),
+			}),
+		);
+		expect(toolCalls.insert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				clientName: 'Unknown client',
+				status: 'success',
+			}),
+		);
+		expect(events.emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({ clientName: 'unknown', status: 'success' }),
+		);
+	});
+
+	it('excludes OAuth client name lookup time from durationMs', async () => {
+		const { service, tools, toolCalls, events, ports } = setup();
+		const server = makeServer();
+		const tool = makeTool({ toolName: 'who_called', targetId: 'workflow-1' });
+		tools.findByName.mockResolvedValue(tool);
+		let now = 1_000;
+		const dateNowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+		ports.clients.getName.mockImplementation(async () => {
+			now += 500;
+			return 'Claude Code';
+		});
+		ports.workflows.run.mockImplementation(async () => {
+			now += 120;
+			return {
+				executionId: 'exec-1',
+				finished: Promise.resolve(),
+				status: 'success',
+				output: [{ ok: true }],
+			};
+		});
+
+		try {
+			await sendCallTool(service, server, CALLER, tool.toolName);
+		} finally {
+			dateNowSpy.mockRestore();
+		}
+
+		expect(toolCalls.insert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				startedAt: new Date(1_500),
+				durationMs: 120,
+			}),
+		);
+		expect(events.emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({ durationMs: 120 }),
+		);
+	});
+});
 
 describe('parseInitializeParams', () => {
 	it('extracts protocolVersion, clientInfo, top-level capability keys, and extension IDs without values', () => {

@@ -141,7 +141,7 @@ const KNOWN_NAMES = new Set(
 		'break case catch const continue default delete do else finally for function if in instanceof',
 		'let new of return switch this throw try typeof var void while',
 		// Roots that the data proxy and the extended functions define. Other `$` names are the user's.
-		'$ $agentInfo $average $binary $data $env $evaluateExpression $execution $fromAI $fromAi',
+		'$ $agentInfo $average $binary $caller $data $env $evaluateExpression $execution $fromAI $fromAi',
 		'$fromai $getPairedItem $if $ifEmpty $input $item $itemIndex $items $jmesPath $jmespath $json',
 		'$max $min $mode $node $nodeId $nodeVersion $not $now $pageCount $parameter $position',
 		'$prevNode $rawParameter $request $response $runIndex $secrets $self $thisItem $thisItemIndex',

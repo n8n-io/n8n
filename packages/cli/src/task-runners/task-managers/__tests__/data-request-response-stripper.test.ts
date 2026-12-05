@@ -207,6 +207,26 @@ describe('DataRequestResponseStripper', () => {
 		});
 	});
 
+	describe('caller', () => {
+		const caller = {
+			user: { id: 'user-1', email: 'maya@example.com', firstName: 'Maya', lastName: 'Lind' },
+			client: { id: 'claude-code-client', name: 'Claude Code' },
+		};
+
+		it('should preserve caller when stripping with partial dataOfNodes', () => {
+			const taskDataWithCaller = {
+				...taskData,
+				runExecutionData: { ...taskData.runExecutionData, caller },
+			};
+			const result = new DataRequestResponseStripper(
+				taskDataWithCaller,
+				newRequestParam({ dataOfNodes: [codeNode.name], prevNode: false }),
+			).strip();
+
+			expect(result.runExecutionData.caller).toEqual(caller);
+		});
+	});
+
 	describe('envProviderState', () => {
 		it("should filter out envProviderState when it's not requested", () => {
 			const dataRequestResponseBuilder = new DataRequestResponseStripper(

@@ -32,6 +32,7 @@ import { OAuthClientNamePort } from '../ports/oauth-client-name.port';
 import { SkillPort } from '../ports/skill.port';
 import {
 	WorkflowToolPort,
+	type WorkflowToolCaller,
 	type WorkflowToolInputSchema,
 	type WorkflowToolRefusal,
 } from '../ports/workflow-tool.port';
@@ -171,7 +172,13 @@ function resultBytes(result: CallToolResult): number {
 const ERROR_MESSAGE_MAX_LENGTH = 2000;
 const UNKNOWN_CLIENT_NAME = 'Unknown client';
 
-export type McpServerCaller = { userId: string; clientId?: string };
+export type McpServerCaller = {
+	userId: string;
+	email?: string;
+	firstName?: string;
+	lastName?: string;
+	clientId?: string;
+};
 
 export type ParsedInitializeParams = {
 	protocolVersion: string;
@@ -318,7 +325,13 @@ export class McpServerRuntimeService {
 	}
 
 	callerOf(context: SecurityContext): McpServerCaller {
-		return { userId: context.subject.id, clientId: context.clientId };
+		return {
+			userId: context.subject.id,
+			email: context.subject.email,
+			firstName: context.subject.firstName,
+			lastName: context.subject.lastName,
+			clientId: context.clientId,
+		};
 	}
 
 	/** Tracks an authorized MCP `initialize` request. A failed lookup never fails the request. */
@@ -506,10 +519,7 @@ export class McpServerRuntimeService {
 
 	/** The client name only labels an event. A failed lookup must not fail the request. */
 	private async clientName(caller: McpServerCaller): Promise<string> {
-		const name = caller.clientId
-			? await this.clients.getName(caller.clientId).catch(() => undefined)
-			: undefined;
-		return name ?? 'unknown';
+		return (await this.resolveClientName(caller.clientId)) ?? 'unknown';
 	}
 
 	/** A broken tool stays in the list with its name, so the client sees it and gets the reason on a call. */
@@ -566,15 +576,23 @@ export class McpServerRuntimeService {
 		request: CallToolRequest,
 		caller: McpServerCaller,
 	): Promise<CallOutcome | { invalidInput: string }> {
-		const startedAt = new Date();
+		const clientName = await this.resolveClientName(caller.clientId);
+		const startedAtMs = Date.now();
+		const startedAt = new Date(startedAtMs);
 		let outcome: CallOutcome | { invalidInput: string };
 		try {
-			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller);
+			outcome = await this.runTool(
+				server,
+				tool,
+				request.params.arguments ?? {},
+				caller,
+				clientName,
+			);
 		} catch (error) {
-			await this.recordAndTrackCall(server, tool, caller, {
+			await this.recordAndTrackCall(server, tool, caller, clientName, {
 				status: 'error',
 				startedAt,
-				durationMs: Math.max(0, Date.now() - startedAt.getTime()),
+				durationMs: Math.max(0, Date.now() - startedAtMs),
 				executionId: null,
 				errorMessage: UNEXPECTED_FAILURE_MESSAGE,
 				errorReason: 'unexpected',
@@ -586,7 +604,7 @@ export class McpServerRuntimeService {
 				? {
 						status: 'error' as const,
 						startedAt,
-						durationMs: Math.max(0, Date.now() - startedAt.getTime()),
+						durationMs: Math.max(0, Date.now() - startedAtMs),
 						executionId: null,
 						errorMessage: outcome.invalidInput,
 						errorReason: 'invalid_input' as const,
@@ -594,7 +612,7 @@ export class McpServerRuntimeService {
 				: {
 						status: outcome.status,
 						startedAt,
-						durationMs: Math.max(0, Date.now() - startedAt.getTime()),
+						durationMs: Math.max(0, Date.now() - startedAtMs),
 						executionId: outcome.executionId ?? null,
 						errorMessage: outcome.errorMessage ?? null,
 						errorReason: outcome.errorReason,
@@ -602,7 +620,7 @@ export class McpServerRuntimeService {
 						workflowTrigger: outcome.workflowTrigger,
 						resultBytes: resultBytes(outcome.result),
 					};
-		await this.recordAndTrackCall(server, tool, caller, details);
+		await this.recordAndTrackCall(server, tool, caller, clientName, details);
 		return outcome;
 	}
 
@@ -611,6 +629,7 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		input: unknown,
 		caller: McpServerCaller,
+		clientName: string | undefined,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		if (tool.kind === 'node') return await this.runNodeTool(server, tool, input);
 		if (!tool.targetId) {
@@ -623,7 +642,7 @@ export class McpServerRuntimeService {
 		}
 		switch (tool.kind) {
 			case 'workflow':
-				return await this.runWorkflowTool(server, tool, tool.targetId, input);
+				return await this.runWorkflowTool(server, tool, tool.targetId, input, caller, clientName);
 			case 'agent':
 				return await this.runAgentTool(server, tool, tool.targetId, input, caller);
 			default:
@@ -796,6 +815,8 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		workflowId: string,
 		input: unknown,
+		caller: McpServerCaller,
+		clientName: string | undefined,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const prepared = await this.prepareInputs(server, tool, workflowId, input);
 		if (!prepared.ok) {
@@ -808,11 +829,25 @@ export class McpServerRuntimeService {
 			};
 		}
 
+		const workflowCaller: WorkflowToolCaller = {
+			user: {
+				id: caller.userId,
+				email: caller.email ?? null,
+				firstName: caller.firstName ?? null,
+				lastName: caller.lastName ?? null,
+			},
+			client: {
+				id: caller.clientId ?? null,
+				name: clientName ?? null,
+			},
+		};
+
 		const run = await this.inRunSlot(
 			server.id,
 			async () =>
 				await this.workflows.run(server.projectId, workflowId, prepared.input, {
 					waitMs: RUN_WAIT_MS,
+					caller: workflowCaller,
 				}),
 		);
 		if (!run) {
@@ -949,10 +984,17 @@ export class McpServerRuntimeService {
 		return { ok: true, input: applyFixedInputs(input, settings, declaredNames) };
 	}
 
+	/** A failed client name lookup must not fail the tool call. */
+	private async resolveClientName(clientId: string | undefined): Promise<string | undefined> {
+		if (!clientId) return undefined;
+		return await this.clients.getName(clientId).catch(() => undefined);
+	}
+
 	private async recordAndTrackCall(
 		server: McpServer,
 		tool: McpServerTool,
 		caller: McpServerCaller,
+		clientName: string | undefined,
 		details: {
 			status: McpServerToolCallStatus;
 			startedAt: Date;
@@ -965,11 +1007,6 @@ export class McpServerRuntimeService {
 			resultBytes?: number;
 		},
 	): Promise<void> {
-		// The client name only labels the log and event. A failed lookup must not fail the call.
-		const registered = caller.clientId
-			? await this.clients.getName(caller.clientId).catch(() => undefined)
-			: undefined;
-
 		// Recording the log entry only informs builders. A failed write must not fail the tool call.
 		try {
 			await this.toolCalls.insert({
@@ -980,7 +1017,7 @@ export class McpServerRuntimeService {
 				targetId: tool.targetId,
 				userId: caller.userId,
 				oauthClientId: caller.clientId ?? null,
-				clientName: truncateCodePoints(registered || UNKNOWN_CLIENT_NAME, CLIENT_NAME_MAX_LENGTH),
+				clientName: truncateCodePoints(clientName || UNKNOWN_CLIENT_NAME, CLIENT_NAME_MAX_LENGTH),
 				status: details.status,
 				durationMs: details.durationMs,
 				executionId: details.executionId,
@@ -999,7 +1036,7 @@ export class McpServerRuntimeService {
 			serverId: server.id,
 			userId: caller.userId,
 			toolId: tool.id,
-			clientName: registered ?? 'unknown',
+			clientName: clientName ?? 'unknown',
 			isCreator: typeof server.createdById === 'string' && server.createdById === caller.userId,
 			toolKind: tool.kind,
 			...(details.workflowTrigger && { workflowTrigger: details.workflowTrigger }),

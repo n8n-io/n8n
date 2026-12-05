@@ -111,6 +111,7 @@ export async function resolveParameter<T = IDataObject>(
 			resumeUrl: PLACEHOLDER_FILLED_AT_EXECUTION_TIME,
 			resumeFormUrl: PLACEHOLDER_FILLED_AT_EXECUTION_TIME,
 		},
+		$caller: executionData?.data?.caller,
 		$vars: envVars,
 		$tool: isHitlToolType(activeNode?.type)
 			? {

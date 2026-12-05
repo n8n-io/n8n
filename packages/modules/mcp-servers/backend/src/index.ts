@@ -11,6 +11,7 @@ export type { McpServerActor, McpServerEventMap } from './utils/mcp-server-event
 export { McpServerAdapters } from './ports/mcp-server-adapters';
 export {
 	WorkflowToolPort,
+	type WorkflowToolCaller,
 	type WorkflowToolCheck,
 	type WorkflowToolDescribeOptions,
 	type WorkflowToolDescription,
