@@ -172,10 +172,14 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 		 * - https://github.com/OptimalBits/bull/issues/1873
 		 * - https://github.com/OptimalBits/bull/pull/2185
 		 */
+		// Set v5 defaults explicitly because ioredis v6 defaults family to 0, keepAlive to 30000, and protocol to 3.
 		const options: RedisOptions = {
 			username,
 			password,
 			db,
+			family: 4,
+			keepAlive: 0,
+			protocol: 2,
 			enableReadyCheck: false,
 			maxRetriesPerRequest: null,
 			retryStrategy,

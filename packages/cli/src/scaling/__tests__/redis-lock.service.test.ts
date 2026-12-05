@@ -4,6 +4,7 @@ import type { GlobalConfig } from '@n8n/config';
 import type { Redis as SingleNodeClient } from 'ioredis';
 import { OperationalError } from '@n8n/errors';
 import { createHash } from 'node:crypto';
+import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { RedisClientService } from '@n8n/backend-services';
@@ -20,6 +21,11 @@ const flush = async () => await Promise.resolve();
 
 describe('RedisLockService', () => {
 	const client = mock<SingleNodeClient>();
+	// ioredis v6's last `set` overload omits `NX` and returns `'OK'`, so bind a typed
+	// handle for the `PX`/`NX` overload that `RedisLockService` invokes.
+	const clientSet = client.set as unknown as Mock<
+		(key: string, value: string, px: 'PX', ttl: number, nx: 'NX') => Promise<'OK' | null>
+	>;
 	const logger = mockLogger();
 	const globalConfig = mock<GlobalConfig>({ redis: { prefix: PREFIX } });
 	const redisClientService = mock<RedisClientService>();
@@ -56,7 +62,7 @@ describe('RedisLockService', () => {
 
 			expect(result).toBe('result');
 
-			const [key, token, px, ttl, nx] = client.set.mock.calls[0];
+			const [key, token, px, ttl, nx] = clientSet.mock.calls[0];
 			expect(key).toBe(expectedKey('my-key'));
 			expect(typeof token).toBe('string');
 			expect([px, ttl, nx]).toEqual(['PX', 30_000, 'NX']);
@@ -86,7 +92,7 @@ describe('RedisLockService', () => {
 		});
 
 		it('should throw OperationalError and never run fn when waiting times out', async () => {
-			client.set.mockResolvedValue(null); // never acquired
+			clientSet.mockResolvedValue(null); // never acquired
 			const fn = vi.fn();
 
 			await expect(service.withLease(NS, 'k', fn, { waitTimeoutMs: 50 })).rejects.toThrow(
@@ -97,7 +103,7 @@ describe('RedisLockService', () => {
 
 		it('should make one attempt and not retry when waitTimeoutMs is 0', async () => {
 			vi.useFakeTimers({ toFake: ['Date'] }); // same ms for every check; sleep() keeps real timers
-			client.set.mockResolvedValueOnce(null).mockResolvedValue('OK'); // busy, then free
+			clientSet.mockResolvedValueOnce(null).mockResolvedValue('OK'); // busy, then free
 			client.eval.mockResolvedValue(1);
 			const fn = vi.fn();
 
@@ -109,7 +115,7 @@ describe('RedisLockService', () => {
 		});
 
 		it('should report contention when an attempt saw the lock held', async () => {
-			client.set.mockResolvedValue(null); // held by another owner
+			clientSet.mockResolvedValue(null); // held by another owner
 
 			const attempt = service.withLease(NS, 'k', vi.fn(), { waitTimeoutMs: 50 });
 
@@ -130,7 +136,7 @@ describe('RedisLockService', () => {
 		});
 
 		it('should report contention when one attempt saw the lock held and another failed in Redis', async () => {
-			client.set.mockResolvedValueOnce(null).mockRejectedValue(new Error('Command timed out'));
+			clientSet.mockResolvedValueOnce(null).mockRejectedValue(new Error('Command timed out'));
 
 			const attempt = service.withLease(NS, 'k', vi.fn(), { waitTimeoutMs: 50 });
 
