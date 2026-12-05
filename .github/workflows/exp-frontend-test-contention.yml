@@ -1,0 +1,100 @@
+name: 'Experiment: Frontend test contention'
+
+# Temporary. Runs only on this branch. Do not merge.
+# Each job repeats the master "Frontend (n/4)" job with one change, and samples
+# the memory of every process during the Test step.
+on:
+  push:
+    branches:
+      - ci-exp-frontend-test-contention
+
+permissions:
+  contents: read
+
+env:
+  NODE_OPTIONS: --max-old-space-size=7168
+  COVERAGE_SCOPE: all
+  # Read the shared turbo cache, but do not write experiment results to it.
+  TURBO_CACHE: local:rw,remote:r
+
+jobs:
+  frontend:
+    name: ${{ matrix.variant }} (${{ matrix.shard }}/4) #${{ matrix.rep }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # baseline:      the master command.
+        # c4, c2:        the master command with a turbo concurrency limit.
+        # no-rebuild:    the Test step runs no build tasks.
+        # no-rebuild-c4: both changes.
+        variant: [baseline, c4, c2, no-rebuild, no-rebuild-c4]
+        shard: [1, 2, 3, 4]
+        rep: [1, 2, 3]
+    env:
+      COVERAGE_ENABLED: 'true'
+      VARIANT: ${{ matrix.variant }}
+      SHARD: ${{ matrix.shard }}
+      REP: ${{ matrix.rep }}
+    steps:
+      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+
+      # A master commit changes source files, so its builds and tests miss the
+      # cache. A unique comment in design-system gives each job the same misses.
+      - name: Simulate a source change
+        run: echo "// experiment ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${VARIANT}-${SHARD}-${REP}" >> packages/frontend/@n8n/design-system/src/constants.ts
+
+      - name: Build
+        uses: ./.github/actions/setup-nodejs
+
+      - name: Test
+        run: |
+          samples="$RUNNER_TEMP/proc-samples.tsv"
+          (
+            set +e
+            while true; do
+              ts=$(date +%s)
+              for p in /proc/[0-9]*; do
+                rss=$(awk '/^VmRSS/{print $2}' "$p/status" 2>/dev/null) || continue
+                [ "${rss:-0}" -gt 51200 ] || continue
+                ppid=$(awk '/^PPid/{print $2}' "$p/status" 2>/dev/null)
+                cwd=$(readlink "$p/cwd" 2>/dev/null)
+                cmd=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null | cut -c1-240)
+                printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$ts" "${p#/proc/}" "$ppid" "$rss" "$cwd" "$cmd"
+              done >> "$samples"
+              sleep 2
+            done
+          ) &
+          sampler=$!
+
+          filters=(--filter='./packages/frontend/**' --filter='./packages/modules/*/frontend')
+          janitor=(node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --continue "${filters[@]}" --only --summarize)
+          turbo=(pnpm exec turbo run test --continue --only --summarize "${filters[@]}")
+          status=0
+          date +%s > "$RUNNER_TEMP/test-start"
+          case "$VARIANT" in
+            baseline)      "${janitor[@]}" -- --shard="$SHARD/4" || status=$? ;;
+            c4)            "${janitor[@]}" --concurrency=4 -- --shard="$SHARD/4" || status=$? ;;
+            c2)            "${janitor[@]}" --concurrency=2 -- --shard="$SHARD/4" || status=$? ;;
+            no-rebuild)    "${turbo[@]}" -- --shard="$SHARD/4" || status=$? ;;
+            no-rebuild-c4) "${turbo[@]}" --concurrency=4 -- --shard="$SHARD/4" || status=$? ;;
+            *) echo "Unknown variant: $VARIANT"; status=2 ;;
+          esac
+          date +%s > "$RUNNER_TEMP/test-end"
+          kill "$sampler" 2>/dev/null || true
+          echo "test_exit=$status" > "$RUNNER_TEMP/test-exit"
+          gzip -f "$samples"
+          exit "$status"
+
+      - name: Upload process samples
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: proc-${{ matrix.variant }}-${{ matrix.shard }}-${{ matrix.rep }}
+          path: |
+            ${{ runner.temp }}/proc-samples.tsv.gz
+            ${{ runner.temp }}/test-start
+            ${{ runner.temp }}/test-end
+            ${{ runner.temp }}/test-exit
+          retention-days: 7
