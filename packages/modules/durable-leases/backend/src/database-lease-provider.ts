@@ -11,6 +11,7 @@ import { InvalidLeaseKindOptionsError } from '@n8n/leases';
 import type { Lease, LeaseKindOptions, LeaseProvider, LeaseSource, LeaseStatus } from '@n8n/leases';
 
 import type { LeaseTransaction } from './durable-lease.service';
+import { chooseFenceBound } from './fence-bound';
 import { LeaseClaimer } from './lease-claimer';
 import { LeaseSessionManager, type SessionClock } from './lease-session-manager';
 import { assertLeaseTimings } from './lease-timings';
@@ -43,15 +44,12 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 
 	private stopping: Promise<void> | undefined;
 
+	private serverVersion: Promise<number | undefined> | undefined;
+
 	constructor(private readonly deps: DatabaseLeaseProviderDeps) {}
 
 	async registerHolder(kind: string, options: LeaseKindOptions, hold: Holder): Promise<void> {
-		if (this.stopped) {
-			this.deps.logger.debug('Skipped lease kind registration: the lease provider has stopped', {
-				kind,
-			});
-			return;
-		}
+		if (this.skipIfStopped(kind)) return;
 		const { config } = this.deps;
 		const leaseSeconds = options.leaseSeconds ?? config.leaseSeconds;
 		try {
@@ -62,6 +60,14 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		} catch (error) {
 			throw new InvalidLeaseKindOptionsError(kind, 'leaseSeconds', leaseSeconds, { cause: error });
 		}
+
+		const serverVersion = await this.readServerVersion();
+		// Stop can run while the version read is pending.
+		if (this.skipIfStopped(kind)) return;
+		const fenceBound = chooseFenceBound(serverVersion, {
+			leaseSeconds,
+			marginSeconds: config.marginSeconds,
+		});
 
 		const manager = new LeaseSessionManager({
 			kind,
@@ -85,6 +91,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			sessions: this.deps.sessions,
 			txRunner: this.deps.txRunner,
 			session: manager,
+			fenceBound,
 			clock: this.deps.clock,
 			hold,
 			logger: this.deps.logger,
@@ -101,6 +108,24 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			this.claimers.delete(kind);
 			track(this.stoppingManagers, claimer.stop());
 			track(this.stoppingManagers, manager.stop());
+			throw error;
+		}
+	}
+
+	private skipIfStopped(kind: string): boolean {
+		if (!this.stopped) return false;
+		this.deps.logger.debug('Skipped lease kind registration: the lease provider has stopped', {
+			kind,
+		});
+		return true;
+	}
+
+	private async readServerVersion(): Promise<number | undefined> {
+		this.serverVersion ??= this.deps.leases.readPostgresServerVersion({});
+		try {
+			return await this.serverVersion;
+		} catch (error) {
+			this.serverVersion = undefined;
 			throw error;
 		}
 	}

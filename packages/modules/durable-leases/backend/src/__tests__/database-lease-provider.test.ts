@@ -205,6 +205,60 @@ describe('DatabaseLeaseProvider', () => {
 		expect(second.id).not.toBe(first.id);
 	});
 
+	it('reads the database server version once for all kinds', async () => {
+		leases.readPostgresServerVersion.mockResolvedValue(170000);
+
+		await provider.registerHolder('kind-a', options, hold);
+		await provider.registerHolder('kind-b', options, hold);
+
+		expect(leases.readPostgresServerVersion).toHaveBeenCalledTimes(1);
+		expect(leases.readPostgresServerVersion).toHaveBeenCalledWith({});
+	});
+
+	it('gives the claimer a transaction bound from the lease length and margin on Postgres 17 and later', async () => {
+		leases.readPostgresServerVersion.mockResolvedValue(170000);
+
+		await provider.registerHolder('test-kind', { ...options, leaseSeconds: 30 }, hold);
+
+		const claimer = Reflect.get(provider, 'claimers').get('test-kind');
+		expect(Reflect.get(claimer, 'deps').fenceBound).toEqual({
+			type: 'transaction',
+			timeoutMs: (30 - 5) * 1000,
+		});
+	});
+
+	it('reads the server version again after a failed read', async () => {
+		leases.readPostgresServerVersion
+			.mockRejectedValueOnce(new Error('database unavailable'))
+			.mockResolvedValue(170000);
+
+		await expect(provider.registerHolder('test-kind', options, hold)).rejects.toThrow(
+			'database unavailable',
+		);
+		await expect(provider.registerHolder('test-kind', options, hold)).resolves.toBeUndefined();
+
+		expect(leases.readPostgresServerVersion).toHaveBeenCalledTimes(2);
+		expect(sessions.insertSession).toHaveBeenCalledTimes(1);
+	});
+
+	it('starts no session when stop runs while the server version read is pending', async () => {
+		let resolveVersion!: (version: number) => void;
+		leases.readPostgresServerVersion.mockReturnValue(
+			new Promise<number>((resolve) => (resolveVersion = resolve)),
+		);
+		const start = vi.spyOn(LeaseSessionManager.prototype, 'start');
+
+		const registering = provider.registerHolder('test-kind', options, hold);
+		await provider.stop();
+		resolveVersion(170000);
+
+		await expect(registering).resolves.toBeUndefined();
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(start).not.toHaveBeenCalled();
+		expect(sessions.insertSession).not.toHaveBeenCalled();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
 	it('lets the claimer poll for the first session of the kind', async () => {
 		vi.spyOn(Math, 'random').mockReturnValue(0.5);
 
