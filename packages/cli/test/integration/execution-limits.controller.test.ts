@@ -1,9 +1,10 @@
 import { ExecutionLimitsService } from '@n8n/backend-module-execution-limits';
-import { testDb } from '@n8n/backend-test-utils';
+import { createTeamProject, getPersonalProject, testDb } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { randomUUID } from 'node:crypto';
 
 import { cleanupRolesAndScopes, createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createAdmin, createMember, createOwner, createUser } from '@test-integration/db/users';
@@ -254,5 +255,190 @@ describe('Internal API /rest/execution-limits/instance/usage', () => {
 		testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
 
 		expect((await testServer.authAgentFor(owner).get(USAGE_PATH)).statusCode).toBe(403);
+	});
+});
+
+describe('Internal API /rest/execution-limits/projects/.../usage', () => {
+	const projectUsagePath = (projectId: string) => `/execution-limits/projects/${projectId}/usage`;
+
+	const dataSource = () => Container.get(DataSource);
+
+	/** Inserts a policy, assigns it to the project, and returns the policy ID. */
+	const givePolicy = async (
+		projectId: string,
+		policy: {
+			name: string | null;
+			periodUnit: 'day' | 'week' | 'month';
+			maxExecutions: number | null;
+		},
+	) => {
+		const id = randomUUID();
+		await dataSource()
+			.getRepository('ExecutionLimitPolicy')
+			.insert({ id, ...policy });
+		await dataSource()
+			.getRepository('ExecutionLimitPolicyAssignment')
+			.insert({ policyId: id, projectId });
+		return id;
+	};
+
+	const countProjectToday = async (projectId: string, startedCount: number) => {
+		await dataSource()
+			.getRepository('ExecutionLimitUsage')
+			.insert({
+				projectId,
+				day: new Date().toISOString().slice(0, 10),
+				entityType: 'workflow',
+				startedCount,
+				blockedCount: 0,
+			});
+	};
+
+	// A frozen clock keeps the inserted day and the queried period in the same period.
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+	});
+
+	afterEach(async () => {
+		vi.useRealTimers();
+		// The delete of a policy also deletes its assignments.
+		await dataSource().getRepository('ExecutionLimitPolicy').delete({});
+		await dataSource().getRepository('ExecutionLimitUsage').clear();
+	});
+
+	describe('GET /projects/:projectId/usage', () => {
+		test('reads the usage of a project against its named policy', async () => {
+			const project = await createTeamProject();
+			const policyId = await givePolicy(project.id, {
+				name: 'Team',
+				periodUnit: 'week',
+				maxExecutions: 50,
+			});
+			await countProjectToday(project.id, 12);
+
+			const response = await testServer.authAgentFor(owner).get(projectUsagePath(project.id));
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data).toEqual({
+				projectId: project.id,
+				periodUnit: 'week',
+				periodStart: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+				resetsAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/),
+				maxExecutions: 50,
+				workflowExecutions: 12,
+				remaining: 38,
+				policyId,
+				policyName: 'Team',
+			});
+		});
+
+		test('returns the policy ID and a null policy name for a project with its own limits', async () => {
+			const project = await createTeamProject();
+			const policyId = await givePolicy(project.id, {
+				name: null,
+				periodUnit: 'day',
+				maxExecutions: 5,
+			});
+
+			const response = await testServer.authAgentFor(owner).get(projectUsagePath(project.id));
+
+			expect(response.body.data).toMatchObject({ policyId, policyName: null, maxExecutions: 5 });
+		});
+
+		test('reads a project with no policy over the given period with null limit and policy fields, and rejects it with 400 without a period', async () => {
+			const project = await createTeamProject();
+
+			const withPeriod = await testServer
+				.authAgentFor(owner)
+				.get(projectUsagePath(project.id))
+				.query({ period: 'day' });
+			const withoutPeriod = await testServer.authAgentFor(owner).get(projectUsagePath(project.id));
+
+			expect(withPeriod.statusCode).toBe(200);
+			expect(withPeriod.body.data).toMatchObject({
+				periodUnit: 'day',
+				periodStart: new Date().toISOString().slice(0, 10),
+				maxExecutions: null,
+				remaining: null,
+				workflowExecutions: 0,
+				policyId: null,
+				policyName: null,
+			});
+			expect(withoutPeriod.statusCode).toBe(400);
+		});
+
+		test('counts over the given period and keeps the period unit and the limit of the policy', async () => {
+			const project = await createTeamProject();
+			await givePolicy(project.id, { name: 'Team', periodUnit: 'month', maxExecutions: 50 });
+			await countProjectToday(project.id, 12);
+
+			const response = await testServer
+				.authAgentFor(owner)
+				.get(projectUsagePath(project.id))
+				.query({ period: 'day' });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data).toMatchObject({
+				periodUnit: 'month',
+				periodStart: new Date().toISOString().slice(0, 10),
+				maxExecutions: 50,
+				workflowExecutions: 12,
+				remaining: 38,
+			});
+		});
+
+		test('returns 404 to an owner for an unknown project and for a personal project', async () => {
+			const unknown = await testServer.authAgentFor(owner).get(projectUsagePath('unknown'));
+			const personal = await testServer
+				.authAgentFor(owner)
+				.get(projectUsagePath((await getPersonalProject(member)).id));
+
+			expect(unknown.statusCode).toBe(404);
+			expect(personal.statusCode).toBe(404);
+		});
+
+		test('allows a project admin to read their project and rejects them for another project with 403', async () => {
+			const projectAdmin = await createMember();
+			const own = await createTeamProject(undefined, projectAdmin);
+			const other = await createTeamProject();
+
+			const ownResponse = await testServer
+				.authAgentFor(projectAdmin)
+				.get(projectUsagePath(own.id))
+				.query({ period: 'day' });
+			const otherResponse = await testServer
+				.authAgentFor(projectAdmin)
+				.get(projectUsagePath(other.id));
+
+			expect(ownResponse.statusCode).toBe(200);
+			expect(otherResponse.statusCode).toBe(403);
+		});
+
+		test('rejects a member and a caller with only the global executionLimit:read scope with 403', async () => {
+			const project = await createTeamProject();
+
+			const memberResponse = await testServer
+				.authAgentFor(member)
+				.get(projectUsagePath(project.id));
+			const readOnlyResponse = await testServer
+				.authAgentFor(readOnlyUser)
+				.get(projectUsagePath(project.id));
+
+			expect(memberResponse.statusCode).toBe(403);
+			expect(readOnlyResponse.statusCode).toBe(403);
+		});
+
+		test('rejects unauthenticated requests with 401, and requests with 403 when the license feature is disabled', async () => {
+			const project = await createTeamProject();
+
+			expect((await testServer.authlessAgent.get(projectUsagePath(project.id))).statusCode).toBe(
+				401,
+			);
+
+			testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
+			expect(
+				(await testServer.authAgentFor(owner).get(projectUsagePath(project.id))).statusCode,
+			).toBe(403);
+		});
 	});
 });

@@ -20,13 +20,20 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 		route,
 	}));
 
-	it('mounts at /execution-limits with the instance limit and usage routes', () => {
+	it('mounts at /execution-limits with the instance limit, instance usage and project usage routes', () => {
 		expect(metadata.basePath).toBe('/execution-limits');
 		expect(routeCases.map(({ handlerName }) => handlerName).sort()).toEqual([
 			'getInstanceExecutionLimit',
 			'getInstanceExecutionUsage',
+			'getProjectExecutionUsage',
 			'putInstanceExecutionLimit',
 		]);
+	});
+
+	it('documents 404 for the usage route of one project', () => {
+		const route = metadata.routes.get('getProjectExecutionUsage');
+
+		expect(route?.errorResponses?.some((response) => response.status === 404)).toBe(true);
 	});
 
 	it.each(routeCases)(
@@ -83,6 +90,9 @@ describe('ExecutionLimitsPublicController with the module disabled', () => {
 	it('answers 503 before touching the service', async () => {
 		await expect(controller.getInstanceExecutionLimit()).rejects.toThrow(ServiceUnavailableError);
 		await expect(controller.getInstanceExecutionUsage()).rejects.toThrow(ServiceUnavailableError);
+		await expect(controller.getProjectExecutionUsage(req, res, 'p1', {})).rejects.toThrow(
+			ServiceUnavailableError,
+		);
 		await expect(
 			controller.putInstanceExecutionLimit(req, res, {} as PutInstanceExecutionLimitDto),
 		).rejects.toThrow(ServiceUnavailableError);
@@ -145,6 +155,47 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 			workflowExecutions: 40,
 			remaining: 60,
 		});
+	});
+
+	const projectUsage = (projectId: string) => ({
+		projectId,
+		usage: {
+			scope: { type: 'project' as const, projectId },
+			period: {
+				unit: 'day' as const,
+				firstDay: '2026-12-04',
+				lastDay: '2026-12-04',
+				resetsAt: new Date('2026-12-05T00:00:00.000Z'),
+			},
+			executions: 3,
+			lastCountedAt: null,
+		},
+		limits: {
+			periodUnit: 'day' as const,
+			maxExecutions: 10,
+			policy: { id: 'policy-1', name: 'Team' },
+		},
+	});
+
+	it('getProjectExecutionUsage forwards the period and maps the usage and the policy to the project usage DTO', async () => {
+		service.getProjectUsage.mockResolvedValue(projectUsage('p1'));
+
+		expect(
+			await controller.getProjectExecutionUsage(mock<AuthenticatedRequest>(), res, 'p1', {
+				period: 'day',
+			}),
+		).toEqual({
+			projectId: 'p1',
+			periodUnit: 'day',
+			periodStart: '2026-12-04',
+			resetsAt: '2026-12-05T00:00:00.000Z',
+			maxExecutions: 10,
+			workflowExecutions: 3,
+			remaining: 7,
+			policyId: 'policy-1',
+			policyName: 'Team',
+		});
+		expect(service.getProjectUsage).toHaveBeenCalledExactlyOnceWith('p1', 'day');
 	});
 
 	it('putInstanceExecutionLimit forwards fields, user id and loginId', async () => {

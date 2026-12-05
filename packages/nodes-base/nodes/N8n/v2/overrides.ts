@@ -118,6 +118,7 @@ export const overrides = {
 	getNodeTypeProjectPolicy: { exclude: 'Not reviewed yet' },
 	getOidcConfiguration: { exclude: 'Not reviewed yet' },
 	getOtelSettings: { exclude: 'Not reviewed yet' },
+	getProjectExecutionUsage: { exclude: 'Not reviewed yet' },
 	getProjectUsers: { exclude: 'Not reviewed yet' },
 	getProjects: { exclude: 'Not reviewed yet' },
 	getPromoteCheck: { exclude: 'Not reviewed yet' },
