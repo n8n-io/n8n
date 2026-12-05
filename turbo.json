@@ -1,7 +1,14 @@
 {
 	"globalEnv": ["CI", "BUILD_WITH_COVERAGE"],
 	// VITEST_RETRY is not hashed, so a merge queue run can still use cached master test results.
-	"globalPassThroughEnv": ["CODECOV_TOKEN", "COVERAGE_ENABLED", "SENTRY_AUTH_TOKEN", "VITEST_RETRY"],
+	// VITEST_MAX_WORKERS is not hashed: the worker count does not change a test result.
+	"globalPassThroughEnv": [
+		"CODECOV_TOKEN",
+		"COVERAGE_ENABLED",
+		"SENTRY_AUTH_TOKEN",
+		"VITEST_MAX_WORKERS",
+		"VITEST_RETRY"
+	],
 	"boundaries": {
 		// `~icons/*` is a vite virtual module injected by unplugin-icons (design-system
 		// icon barrel), not a real package — declare it so boundaries doesn't flag it.
@@ -86,22 +93,26 @@
 		"lint:styles:fix": {
 			"dependsOn": ["@n8n/stylelint-config#build"]
 		},
+		// CI gives vitest its options through env vars, not through arguments after `--`.
+		// Turbo hashes those arguments into every task of the run, the builds included.
+		// VITEST_SHARD is in `env` of the test tasks only, so each shard caches its own
+		// result and the builds keep the hash that `turbo run build` gives them.
 		"test": {
 			"dependsOn": ["^build", "build"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
 			"passThroughEnv": ["CHANGED_FILES"]
 		},
 		"test:changed": {
 			"dependsOn": ["^build", "build"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "CHANGED_FILES", "LOCKFILE_IMPACTED_PACKAGES"],
+			"env": ["COVERAGE_ENABLED", "CHANGED_FILES", "LOCKFILE_IMPACTED_PACKAGES", "VITEST_SHARD"],
 			"cache": false
 		},
 		"test:unit": {
 			"dependsOn": ["^build", "build"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
 			"passThroughEnv": ["CHANGED_FILES"]
 		},
 		"@n8n/n8n-node-codegen#test:unit": {
@@ -118,13 +129,13 @@
 		"test:unit:changed": {
 			"dependsOn": ["^build", "build"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "CHANGED_FILES", "LOCKFILE_IMPACTED_PACKAGES"],
+			"env": ["COVERAGE_ENABLED", "CHANGED_FILES", "LOCKFILE_IMPACTED_PACKAGES", "VITEST_SHARD"],
 			"cache": false
 		},
 		"test:integration": {
 			"dependsOn": ["^build", "build"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
 			"passThroughEnv": ["CHANGED_FILES"]
 		},
 		// DB suites (testcontainers). The image is part of the hash, so each
@@ -132,7 +143,7 @@
 		"test:postgres:integration:tc": {
 			"dependsOn": ["^build", "build"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "TEST_IMAGE_POSTGRES"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "TEST_IMAGE_POSTGRES", "VITEST_SHARD"],
 			"passThroughEnv": ["CHANGED_FILES", "DOCKER_HOST", "TESTCONTAINERS_*"]
 		},
 		"test:postgres": {
@@ -144,7 +155,7 @@
 		"test:integration:changed": {
 			"dependsOn": ["^build", "build"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "CHANGED_FILES", "LOCKFILE_IMPACTED_PACKAGES"],
+			"env": ["COVERAGE_ENABLED", "CHANGED_FILES", "LOCKFILE_IMPACTED_PACKAGES", "VITEST_SHARD"],
 			"cache": false
 		},
 		"watch": { "cache": false, "persistent": true },
