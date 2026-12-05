@@ -56,10 +56,8 @@ export function planExecutionPushRepair(input: ExecutionPushRepairInput): Execut
 		plan.runsToStop.push(...runsToStop);
 
 		// With one run on each side, the fetched run is this run. It gets the push
-		// index and start time, so a late live message replaces it. A late waiting
-		// message is appended, not replaced, so a waiting run is not written.
+		// index and start time, so a late live message replaces it.
 		if (liveTasks.length > 0 || fetchedTasks.length !== 1 || runsToStop.length !== 1) continue;
-		if (fetchedTasks[0].executionStatus === 'waiting') continue;
 		const startedRun = input.startedRuns[nodeName]?.find(
 			(run) => run.executionIndex === runsToStop[0].executionIndex,
 		);

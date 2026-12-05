@@ -216,6 +216,53 @@ describe('executionData.store', () => {
 			expect(store.execution?.data?.resultData.runData.NodeA[0].executionStatus).toBe('success');
 		});
 
+		describe('waiting message for a run that the store already has', () => {
+			const v2ExecutionId = '019a2b3c-4d5e-7f60-8a1b-2c3d4e5f6a7b';
+
+			function receiveWaitingMessage(executionId: string) {
+				const store = useExecutionDataStore(createExecutionDataId(executionId));
+				store.setExecution(
+					createTestExecution({
+						id: executionId,
+						data: {
+							resultData: {
+								runData: {
+									Wait: [{ executionIndex: 2, executionStatus: 'waiting', source: [] } as never],
+								},
+							},
+						} as never,
+					}),
+				);
+
+				store.updateNodeExecutionStatus({
+					executionId,
+					nodeName: 'Wait',
+					data: {
+						executionStatus: 'waiting',
+						executionIndex: 2,
+						executionTime: 5,
+						startTime: 1,
+						source: [],
+						hints: [],
+					},
+					itemCountByConnectionType: {},
+				} as never);
+
+				return store.execution?.data?.resultData.runData.Wait;
+			}
+
+			it('replaces the run on engine v2', () => {
+				const runs = receiveWaitingMessage(v2ExecutionId);
+
+				expect(runs).toHaveLength(1);
+				expect(runs?.[0].startTime).toBe(1);
+			});
+
+			it('appends the run on engine v1', () => {
+				expect(receiveWaitingMessage('42')).toHaveLength(2);
+			});
+		});
+
 		it('synthesizes redactionInfo from item-level markers', () => {
 			const store = useExecutionDataStore(createExecutionDataId('exec-1'));
 			store.setExecution(createTestExecution());
