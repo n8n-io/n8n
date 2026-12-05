@@ -91,6 +91,8 @@ function applyToolFilter<T extends { name: string }>(
 export class McpConnection {
 	private client: McpClient | undefined;
 
+	private reconnectPromise: Promise<void> | undefined;
+
 	private config: McpServerConfig;
 	private httpFetch: typeof fetch | undefined;
 
@@ -254,9 +256,9 @@ export class McpConnection {
 		options?: { abortSignal?: AbortSignal; modelToolName?: string },
 	): Promise<McpCallToolResult> {
 		if (!this.client) throw new Error('MCP client not initialized; connect() must be called first');
-		const { CallToolResultSchema } = await loadMcpSdk();
-		try {
-			const result = (await this.client.callTool({ name, arguments: args }, CallToolResultSchema, {
+		const sdk = await loadMcpSdk();
+		const invoke = async (client: McpClient) =>
+			(await client.callTool({ name, arguments: args }, sdk.CallToolResultSchema, {
 				...(options?.abortSignal ? { signal: options.abortSignal } : {}),
 				...(this.config.callTimeoutMs !== undefined ? { timeout: this.config.callTimeoutMs } : {}),
 				// Reset the SDK's 60s idle timeout on progress notifications so a
@@ -264,6 +266,21 @@ export class McpConnection {
 				// a stalled call (no progress) dies at the idle deadline.
 				resetTimeoutOnProgress: true,
 			})) as McpCallToolResult;
+		try {
+			const client = this.client;
+			let result: McpCallToolResult;
+			try {
+				result = await invoke(client);
+			} catch (error) {
+				// A Streamable HTTP server that restarted no longer knows our session and answers
+				// its id with 404. The call never ran there, so rebuild the connection and send it
+				// once more instead of failing every later call until n8n restarts.
+				if (!this.config.url || !(error instanceof sdk.StreamableHTTPError) || error.code !== 404)
+					throw error;
+				await this.reconnectAfterSessionLoss(client);
+				if (!this.client) throw error;
+				result = await invoke(this.client);
+			}
 			await this.notifyToolCallSettled({
 				toolName: name,
 				...(options?.modelToolName !== undefined && { modelToolName: options.modelToolName }),
@@ -277,6 +294,23 @@ export class McpConnection {
 				success: false,
 			});
 			throw error;
+		}
+	}
+
+	private async reconnectAfterSessionLoss(failedClient: McpClient): Promise<void> {
+		// Calls that failed together share one reconnect; a call that failed on a client
+		// another call has already replaced just retries on the new one.
+		if (this.reconnectPromise) return await this.reconnectPromise;
+		if (this.client !== failedClient) return;
+		const reconnect = (async () => {
+			await this.disconnect();
+			await this.connect();
+		})();
+		this.reconnectPromise = reconnect;
+		try {
+			await reconnect;
+		} finally {
+			if (this.reconnectPromise === reconnect) this.reconnectPromise = undefined;
 		}
 	}
 
