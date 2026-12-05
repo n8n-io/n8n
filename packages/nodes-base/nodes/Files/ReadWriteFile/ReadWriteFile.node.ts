@@ -4,7 +4,7 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { NodeConnectionTypes } from 'n8n-workflow';
+import { NodeConnectionTypes, READ_ONLY_ANNOTATIONS } from 'n8n-workflow';
 
 import * as read from './actions/read.operation';
 import * as write from './actions/write.operation';
@@ -42,12 +42,15 @@ export class ReadWriteFile implements INodeType {
 						value: 'read',
 						description: 'Retrieve one or more files from the computer that runs n8n',
 						action: 'Read File(s) From Disk',
+						annotations: READ_ONLY_ANNOTATIONS,
 					},
 					{
 						name: 'Write File to Disk',
 						value: 'write',
 						description: 'Create a binary file on the computer that runs n8n',
 						action: 'Write File to Disk',
+						// Overwrites existing files by default; the Append option makes retries append again.
+						annotations: { effect: 'write', destructive: true, idempotent: false },
 					},
 				],
 				default: 'read',
