@@ -24,27 +24,57 @@ function isDateLike(v: unknown): v is DateLike {
 	);
 }
 
+const DATA_TABLE_NAME_PAGE_SIZE = 100;
+
+export async function findDataTableByName(
+	ctx: IExecuteFunctions | ILoadOptionsFunctions,
+	name: string,
+): Promise<{ id: string; name: string } | undefined> {
+	const aggregateProxy = await getDataTableAggregateProxy(ctx);
+	const normalizedName = name.toLowerCase();
+	const matches: Array<{ id: string; name: string }> = [];
+
+	for (let skip = 0; ; skip += DATA_TABLE_NAME_PAGE_SIZE) {
+		const response = await aggregateProxy.getManyAndCount({
+			filter: { name: normalizedName },
+			take: DATA_TABLE_NAME_PAGE_SIZE,
+			skip,
+		});
+
+		for (const table of response.data) {
+			if (table.name === name) return table;
+			if (table.name.toLowerCase() === normalizedName) matches.push(table);
+		}
+
+		if (response.data.length < DATA_TABLE_NAME_PAGE_SIZE) break;
+	}
+
+	if (matches.length === 1) return matches[0];
+	if (matches.length > 1) {
+		throw new NodeOperationError(
+			ctx.getNode(),
+			`Data table name "${name}" is ambiguous: ${matches.map((table) => `"${table.name}"`).join(', ')}`,
+		);
+	}
+
+	return undefined;
+}
+
 // Helper function to resolve data table ID from resourceLocator
 export async function resolveDataTableId(
 	ctx: IExecuteFunctions | ILoadOptionsFunctions,
 	resourceLocator: { mode: 'list' | 'id' | 'name'; value: string },
 ): Promise<string> {
 	if (resourceLocator.mode === 'name') {
-		// Look up table by name
-		const aggregateProxy = await getDataTableAggregateProxy(ctx);
-		const response = await aggregateProxy.getManyAndCount({
-			filter: { name: resourceLocator.value.toLowerCase() },
-			take: 1,
-		});
-
-		if (response.data.length === 0) {
+		const table = await findDataTableByName(ctx, resourceLocator.value);
+		if (!table) {
 			throw new NodeOperationError(
 				ctx.getNode(),
 				`Data table with name "${resourceLocator.value}" not found`,
 			);
 		}
 
-		return response.data[0].id;
+		return table.id;
 	} else {
 		// For 'list' and 'id' modes, use the value from the resource locator
 		return resourceLocator.value;
