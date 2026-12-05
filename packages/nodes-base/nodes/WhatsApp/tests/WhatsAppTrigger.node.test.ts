@@ -200,23 +200,79 @@ describe('WhatsAppTrigger', () => {
 		});
 
 		describe('delete', () => {
+			const ownSubscription: WhatsAppAppWebhookSubscription = {
+				object: 'whatsapp_business_account',
+				callback_url: 'https://test.com/webhook',
+				active: true,
+				fields: [{ name: 'messages', version: '1.0' }],
+			};
+
 			beforeEach(() => {
+				mockHookFunctions.getNodeWebhookUrl.mockReturnValue('https://test.com/webhook');
 				mockHookFunctions.getCredentials.mockResolvedValue({
 					clientId: 'test-app-id',
 					clientSecret: 'test-secret',
 				});
+				appWebhookSubscriptionDeleteSpy.mockResolvedValue({ success: true });
 			});
 
-			it('should delete webhook subscription successfully', async () => {
-				appWebhookSubscriptionDeleteSpy.mockResolvedValue({ success: true });
+			it('should delete the subscription when its callback URL is the node webhook URL', async () => {
+				appWebhookSubscriptionListSpy.mockResolvedValue([ownSubscription]);
 
 				const result = await node.webhookMethods.default.delete.call(mockHookFunctions);
 
 				expect(result).toBe(true);
+				expect(appWebhookSubscriptionListSpy).toHaveBeenCalledWith('test-app-id');
 				expect(appWebhookSubscriptionDeleteSpy).toHaveBeenCalledWith(
 					'test-app-id',
 					'whatsapp_business_account',
 				);
+			});
+
+			it('should delete an inactive subscription when its callback URL is the node webhook URL', async () => {
+				appWebhookSubscriptionListSpy.mockResolvedValue([{ ...ownSubscription, active: false }]);
+
+				await node.webhookMethods.default.delete.call(mockHookFunctions);
+
+				expect(appWebhookSubscriptionDeleteSpy).toHaveBeenCalledTimes(1);
+			});
+
+			it.each([
+				['another service', 'https://inbox.example.com/webhooks/whatsapp'],
+				['the same path on another host', 'https://staging.test.com/webhook'],
+			])(
+				'should keep the subscription when its callback URL points to %s',
+				async (_, callbackUrl) => {
+					appWebhookSubscriptionListSpy.mockResolvedValue([
+						{ ...ownSubscription, callback_url: callbackUrl },
+					]);
+
+					const result = await node.webhookMethods.default.delete.call(mockHookFunctions);
+
+					expect(result).toBe(true);
+					expect(appWebhookSubscriptionDeleteSpy).not.toHaveBeenCalled();
+				},
+			);
+
+			it.each([
+				['no subscriptions', []],
+				['only a subscription for another object', [{ ...ownSubscription, object: 'page' }]],
+			])('should not delete anything when the app has %s', async (_, subscriptions) => {
+				appWebhookSubscriptionListSpy.mockResolvedValue(subscriptions);
+
+				const result = await node.webhookMethods.default.delete.call(mockHookFunctions);
+
+				expect(result).toBe(true);
+				expect(appWebhookSubscriptionDeleteSpy).not.toHaveBeenCalled();
+			});
+
+			it('should not delete the subscription when listing subscriptions fails', async () => {
+				appWebhookSubscriptionListSpy.mockRejectedValue(new Error('API Error'));
+
+				await expect(node.webhookMethods.default.delete.call(mockHookFunctions)).rejects.toThrow(
+					'API Error',
+				);
+				expect(appWebhookSubscriptionDeleteSpy).not.toHaveBeenCalled();
 			});
 		});
 	});
