@@ -2,11 +2,12 @@
 import { computed, useCssModule } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nIconButton,
 	N8nText,
 	N8nTooltip,
 	N8nUserInfo,
+	type ActionDropdownItem,
 } from '@n8n/design-system';
 import { N8nDataTableServer } from '@n8n/design-system/legacy';
 import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
@@ -22,15 +23,6 @@ import type { Preference } from '../context.types';
 import { preferenceScope, toPreferencePermissions } from '../context.utils';
 
 type PreferenceAction = 'edit' | 'delete';
-
-/** The fields of the action toggle item that this menu uses. */
-type PreferenceActionItem = {
-	value: PreferenceAction;
-	label: string;
-	disabled?: boolean;
-	tooltip?: string;
-	destructive?: boolean;
-};
 
 const props = defineProps<{
 	preferences: Preference[];
@@ -64,21 +56,21 @@ function isSelectable(preference: Preference) {
 
 const readOnlyHint = computed(() => i18n.baseText('settings.context.preferences.readOnly.tooltip'));
 
-function actionsFor(preference: Preference): PreferenceActionItem[] {
+function actionsFor(preference: Preference): Array<ActionDropdownItem<PreferenceAction>> {
 	const { update, delete: canDelete } = permissions(preference);
 	return [
 		{
-			value: 'edit',
+			id: 'edit',
 			label: i18n.baseText('settings.context.preferences.actions.edit'),
 			disabled: !update,
 			tooltip: update ? undefined : readOnlyHint.value,
 		},
 		{
-			value: 'delete',
+			id: 'delete',
 			label: i18n.baseText('settings.context.preferences.actions.delete'),
 			disabled: !canDelete,
 			tooltip: canDelete ? undefined : readOnlyHint.value,
-			destructive: true,
+			variant: 'destructive',
 		},
 	];
 }
@@ -207,23 +199,25 @@ const headers = computed<Array<TableHeader<Preference>>>(() => [
 			</template>
 
 			<template #[`item.actions`]="{ item }">
-				<div :class="$style.actions" @click.stop>
-					<N8nActionToggle
-						:actions="actionsFor(item)"
-						data-test-id="preference-actions"
-						@action="(action: PreferenceAction) => onAction(item, action)"
+				<div :class="$style.actions" data-test-id="preference-actions" @click.stop>
+					<N8nActionDropdown
+						:items="actionsFor(item)"
+						placement="bottom-end"
+						@select="(action: PreferenceAction) => onAction(item, action)"
 					>
-						<N8nTooltip as-child :disabled="permissions(item).update && permissions(item).delete">
-							<template #content>{{ readOnlyHint }}</template>
-							<N8nIconButton
-								variant="ghost"
-								icon="ellipsis-12"
-								size="small"
-								icon-size="small"
-								:aria-label="i18n.baseText('node.moreActions')"
-							/>
-						</N8nTooltip>
-					</N8nActionToggle>
+						<template #activator>
+							<N8nTooltip as-child :disabled="permissions(item).update && permissions(item).delete">
+								<template #content>{{ readOnlyHint }}</template>
+								<N8nIconButton
+									variant="ghost"
+									icon="ellipsis-12"
+									size="small"
+									icon-size="small"
+									:aria-label="i18n.baseText('node.moreActions')"
+								/>
+							</N8nTooltip>
+						</template>
+					</N8nActionDropdown>
 				</div>
 			</template>
 		</N8nDataTableServer>

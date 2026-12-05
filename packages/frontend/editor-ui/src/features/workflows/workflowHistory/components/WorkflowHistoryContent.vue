@@ -11,12 +11,13 @@ import { useI18n } from '@n8n/i18n';
 import type { IUser } from 'n8n-workflow';
 
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nButton,
 	N8nIcon,
 	N8nLink,
 	N8nText,
 	N8nTooltip,
+	type ActionDropdownItem,
 } from '@n8n/design-system';
 import { formatTimestamp, getVersionLabel } from '@/features/workflows/workflowHistory/utils';
 import type { WorkflowHistoryAction } from '@/features/workflows/workflowHistory/types';
@@ -96,7 +97,7 @@ const toggleDescription = () => {
 	isDescriptionExpanded.value = !isDescriptionExpanded.value;
 };
 
-const actions = computed(() => {
+const actions = computed<Array<ActionDropdownItem<string>>>(() => {
 	let filteredActions = props.actions;
 
 	if (props.isFirstItemShown) {
@@ -109,7 +110,14 @@ const actions = computed(() => {
 		filteredActions = filteredActions.filter((action) => action.value !== 'unpublish');
 	}
 
-	return filteredActions;
+	return filteredActions.map((action) => ({
+		id: action.value,
+		label: action.label,
+		disabled: action.disabled,
+		divided: action.divided,
+		tooltip: action.tooltip,
+		trailingIcon: action.type === 'external-link' ? 'external-link' : undefined,
+	}));
 });
 
 const isLoading = computed(
@@ -176,23 +184,21 @@ watch(
 						</N8nLink>
 					</N8nText>
 				</div>
-				<N8nActionToggle
-					:class="$style.actions"
-					:actions="actions"
-					placement="bottom-end"
-					data-test-id="workflow-history-content-actions"
-					@action="onAction"
-				>
-					<N8nButton
-						variant="outline"
-						size="large"
-						:loading="isLoading"
-						data-test-id="action-toggle-button"
-					>
-						{{ i18n.baseText('workflowHistory.content.actions') }}
-						<N8nIcon class="ml-3xs" icon="chevron-down" size="small" />
-					</N8nButton>
-				</N8nActionToggle>
+				<div :class="$style.actions" data-test-id="workflow-history-content-actions">
+					<N8nActionDropdown :items="actions" placement="bottom-end" @select="onAction">
+						<template #activator>
+							<N8nButton
+								variant="outline"
+								size="large"
+								:loading="isLoading"
+								data-test-id="action-toggle-button"
+							>
+								{{ i18n.baseText('workflowHistory.content.actions') }}
+								<N8nIcon class="ml-3xs" icon="chevron-down" size="small" />
+							</N8nButton>
+						</template>
+					</N8nActionDropdown>
+				</div>
 			</div>
 		</div>
 	</div>

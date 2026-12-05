@@ -9,7 +9,13 @@ import type { EventBus } from '@n8n/utils/event-bus';
 import { useI18n } from '@n8n/i18n';
 import { assert } from '@n8n/utils/assert';
 
-import { N8nActionToggle, N8nCard, N8nSwitch, N8nText } from '@n8n/design-system';
+import {
+	N8nActionDropdown,
+	N8nCard,
+	N8nSwitch,
+	N8nText,
+	type ActionDropdownItem,
+} from '@n8n/design-system';
 import { useMessage } from '@n8n/design-system/legacy';
 import { MODAL_CONFIRM } from '../logStreaming.constants';
 
@@ -55,17 +61,17 @@ onBeforeMount(() => {
 	props.eventBus?.off('destinationWasSaved', onDestinationWasSaved);
 });
 
-const actions = computed((): Array<{ label: string; value: string }> => {
-	const actionList = [
+const actions = computed((): Array<ActionDropdownItem<string>> => {
+	const actionList: Array<ActionDropdownItem<string>> = [
 		{
 			label: i18n.baseText('workflows.item.open'),
-			value: DESTINATION_LIST_ITEM_ACTIONS.OPEN,
+			id: DESTINATION_LIST_ITEM_ACTIONS.OPEN,
 		},
 	];
 	if (!props.readonly) {
 		actionList.push({
 			label: i18n.baseText('workflows.item.delete'),
-			value: DESTINATION_LIST_ITEM_ACTIONS.DELETE,
+			id: DESTINATION_LIST_ITEM_ACTIONS.DELETE,
 		});
 	}
 	return actionList;
@@ -185,7 +191,13 @@ async function onAction(action: string) {
 					@update:model-value="onEnabledSwitched($event)"
 				/>
 
-				<N8nActionToggle :actions="actions" theme="dark" @action="onAction" />
+				<N8nActionDropdown
+					:items="actions"
+					placement="bottom-end"
+					activator-theme="dark"
+					@click.stop
+					@select="onAction"
+				/>
 			</div>
 		</template>
 	</N8nCard>

@@ -72,9 +72,9 @@ withDefaults(defineProps<Props>(), {
 	margin-left: auto;
 	padding-left: var(--spacing--xs);
 
-	// Style all buttons and action toggles to have consistent icon colors
+	// Style all buttons and action dropdowns to have consistent icon colors
 	:global(.n8n-icon-button),
-	:global(.action-toggle) {
+	:global(.action-dropdown-container .button) {
 		color: var(--color--text--shade-1);
 
 		&:hover {

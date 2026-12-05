@@ -2,10 +2,10 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import type { McpAgent } from '../../mcp.types';
-import type { UserAction } from '@n8n/design-system';
+import type { ActionDropdownItem } from '@n8n/design-system';
 import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nButton,
 	N8nLink,
 	N8nSelectedItemsInfo,
@@ -113,10 +113,10 @@ const tableHeaders = ref<Array<TableHeader<McpAgent>>>([
 	},
 ]);
 
-const availableActions: Array<UserAction<McpAgent>> = [
+const availableActions: Array<ActionDropdownItem<string>> = [
 	{
 		label: i18n.baseText('settings.mcp.agents.table.action.removeMCPAccess'),
-		value: 'removeFromMCP',
+		id: 'removeFromMCP',
 	},
 ];
 
@@ -220,14 +220,14 @@ const projectLink = (agent: McpAgent) =>
 					</div>
 				</template>
 				<template #[`item.actions`]="{ item }">
-					<N8nActionToggle
-						:class="$style['action-toggle']"
-						data-test-id="mcp-agent-action-toggle"
-						placement="bottom"
-						:actions="availableActions"
-						theme="dark"
-						@action="onAgentAction($event, item)"
-					/>
+					<span data-test-id="mcp-agent-action-toggle">
+						<N8nActionDropdown
+							placement="bottom"
+							:items="availableActions"
+							activator-theme="dark"
+							@select="onAgentAction($event, item)"
+						/>
+					</span>
 				</template>
 			</N8nDataTableServer>
 			<N8nSelectedItemsInfo

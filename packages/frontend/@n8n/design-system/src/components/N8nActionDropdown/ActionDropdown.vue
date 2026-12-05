@@ -17,9 +17,11 @@ const { t } = useI18n();
 defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(defineProps<ActionDropdownProps<T>>(), {
+	ariaLabel: undefined,
 	placement: 'bottom',
 	activatorIcon: 'ellipsis',
 	activatorSize: 'medium',
+	activatorTheme: 'default',
 	iconSize: 'large',
 	trigger: 'click',
 	teleported: true,
@@ -89,7 +91,10 @@ const onBadgeClick = (action: T) => emit('badge-click', action);
 const dropdownRef = ref<{ open: () => void; close: () => void } | null>(null);
 const dropdownId = `n8n-action-dropdown-${getCurrentInstance()?.uid ?? 0}`;
 
-const open = () => dropdownRef.value?.open();
+const open = () => {
+	if (props.disabled) return;
+	dropdownRef.value?.open();
+};
 const close = () => dropdownRef.value?.close();
 defineExpose({ open, close });
 
@@ -131,12 +136,12 @@ const getItemClasses = (item: ActionDropdownItem<T>): Record<string, boolean> =>
 				<N8nIconButton
 					v-else
 					variant="ghost"
-					:class="$style.activator"
+					:class="[$style.activator, activatorTheme === 'dark' && $style.dark]"
 					:size="activatorSize"
 					:icon-size="activatorIconSize"
 					:icon="activatorIcon"
 					:disabled="disabled"
-					:aria-label="t('actionDropdown.activator')"
+					:aria-label="ariaLabel ?? t('actionDropdown.activator')"
 					:aria-controls="dropdownId"
 				/>
 			</template>
@@ -160,6 +165,7 @@ const getItemClasses = (item: ActionDropdownItem<T>): Record<string, boolean> =>
 					v-if="
 						slotProps.item.data?.badge ||
 						slotProps.item.data?.shortcut ||
+						slotProps.item.data?.trailingIcon ||
 						(slotProps.item.checked && slotProps.item.children?.length)
 					"
 					:class="slotProps.ui.class"
@@ -184,6 +190,12 @@ const getItemClasses = (item: ActionDropdownItem<T>): Record<string, boolean> =>
 						v-bind="slotProps.item.data.shortcut"
 						:class="$style.shortcut"
 					/>
+					<N8nIcon
+						v-if="slotProps.item.data?.trailingIcon"
+						:icon="slotProps.item.data.trailingIcon"
+						size="xsmall"
+						:color="slotProps.item.disabled ? 'text-xlight' : 'text-base'"
+					/>
 				</span>
 			</template>
 			<template v-if="$slots.footer" #footer>
@@ -201,6 +213,14 @@ const getItemClasses = (item: ActionDropdownItem<T>): Record<string, boolean> =>
 .activator {
 	&:hover {
 		background-color: var(--color--background);
+	}
+}
+
+.dark {
+	color: var(--text-color);
+
+	&:focus {
+		background-color: var(--background--surface);
 	}
 }
 
