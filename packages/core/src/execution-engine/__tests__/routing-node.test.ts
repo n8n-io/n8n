@@ -1339,6 +1339,41 @@ describe('RoutingNode', () => {
 				],
 			},
 			{
+				description: 'keeps a colon in the proxy password',
+				input: {
+					node: {
+						parameters: {
+							requestOptions: { proxy: 'http://user:my:pass@127.0.0.1:8080' },
+						},
+					},
+					nodeType: { properties: [] },
+				},
+				output: [
+					[
+						{
+							pairedItem: { item: 0 },
+							json: {
+								headers: {},
+								statusCode: 200,
+								requestOptions: {
+									body: {},
+									headers: {},
+									proxy: {
+										auth: { username: 'user', password: 'my:pass' },
+										host: '127.0.0.1',
+										port: 8080,
+										protocol: 'http',
+									},
+									qs: {},
+									returnFullResponse: true,
+									timeout: 300000,
+								},
+							},
+						},
+					],
+				],
+			},
+			{
 				description: 'rejects a malformed proxy URL',
 				input: {
 					node: { parameters: { requestOptions: { proxy: 'http://[invalid' } } },
