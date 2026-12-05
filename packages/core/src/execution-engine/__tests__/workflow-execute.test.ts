@@ -1806,6 +1806,30 @@ describe('WorkflowExecute', () => {
 			expect(nodeParamIssuesSpy).toHaveBeenCalled();
 		});
 
+		it('should name the node when checking its parameters throws', () => {
+			const workflow = new Workflow({
+				nodes: [startNode],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+			const regexTimeout = new Error('Regular expression execution timed out');
+			nodeParamIssuesSpy.mockImplementation(() => {
+				throw regexTimeout;
+			});
+
+			expect(() =>
+				workflowExecute.checkReadyForExecution(workflow, { startNode: startNode.name }),
+			).toThrow(
+				expect.objectContaining({
+					message:
+						'Could not check the parameters of node "Start Node": Regular expression execution timed out',
+					cause: regexTimeout,
+					level: 'error',
+				}),
+			);
+		});
+
 		it('should check destination node when mode is inclusive', () => {
 			const trigger = mock<INode>({ name: 'trigger' });
 			const node1 = mock<INode>({ name: 'node1' });
