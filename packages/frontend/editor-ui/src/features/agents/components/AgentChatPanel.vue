@@ -1595,6 +1595,7 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 					agentId: props.agentId,
 					status: props.agentStatus,
 					agentConfig: fingerprint,
+					chatMode: props.chatMode,
 				});
 			}
 			queueExpanded.value = false;
@@ -1888,6 +1889,7 @@ async function onNewTestRun() {
 		props.projectId === target.projectId &&
 		props.agentId === target.agentId &&
 		props.continueSessionId === target.sessionId;
+	const hadMessages = messages.value.length > 0;
 	try {
 		// A simulated world belongs to a chat session, so a chat without one has no world.
 		if (target.sessionId) {
@@ -1900,9 +1902,10 @@ async function onNewTestRun() {
 			if (!isCurrentTarget()) return;
 			emit('new-test-run');
 		} else {
-			await clearHistory();
-			if (!isCurrentTarget()) return;
+			// A failed clear shows its own error and starts no new test run.
+			if (!(await clearHistory()) || !isCurrentTarget()) return;
 		}
+		agentTelemetry.trackStartedNewTestRun({ agentId: target.agentId, hadMessages });
 		void refreshTestRunTools();
 	} catch (error) {
 		if (isCurrentTarget()) toast.showError(error, locale.baseText('agents.testRun.reset.error'));
