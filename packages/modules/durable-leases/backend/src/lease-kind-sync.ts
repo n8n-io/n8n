@@ -7,16 +7,22 @@ import type {
 	TransactionRunner,
 } from '@n8n/db';
 import { OperationalError } from '@n8n/errors';
-import type { LeaseSource } from '@n8n/leases';
+import type { LeaseSource, LeaseSpec } from '@n8n/leases';
 
 import { hashLeaseData } from './lease-data-hash';
 import type { SessionClock } from './lease-session-manager';
 import { LeaseSyncLock } from './lease-sync-lock';
-import { settled, track } from './promises';
+import { settled, sleepUnlessAborted, track } from './promises';
 
 const RETRY_MIN_DELAY_MS = 1000;
 
 const RETRY_MAX_DELAY_MS = 60_000;
+
+const FULL_SYNC_PAGE_SIZE = 1000;
+
+const FULL_SYNC_MIN_PAUSE_MS = 100;
+
+const FULL_SYNC_MAX_PAUSE_MS = 300;
 
 export interface LeaseKindSyncDeps {
 	kind: string;
@@ -50,6 +56,8 @@ export class LeaseKindSync {
 
 	private retryDelayMs = RETRY_MIN_DELAY_MS;
 
+	private fullRun: Promise<void> | undefined;
+
 	private newKeysDuringRetry = false;
 
 	constructor(private readonly deps: LeaseKindSyncDeps) {
@@ -67,6 +75,20 @@ export class LeaseKindSync {
 		this.addNewRetryKeys(retry);
 	}
 
+	/** Writes every desired lease of the source, then removes the stored leases the source no longer has. */
+	async syncAll(): Promise<void> {
+		this.assertNotStopped();
+		// A second full sync joins the one in flight.
+		if (this.fullRun === undefined) {
+			const run = this.runFull().finally(() => {
+				this.fullRun = undefined;
+			});
+			this.fullRun = run;
+			track(this.rounds, settled(run));
+		}
+		await this.fullRun;
+	}
+
 	async stop(): Promise<void> {
 		this.stopped = true;
 		clearTimeout(this.retryTimer);
@@ -75,21 +97,82 @@ export class LeaseKindSync {
 		await Promise.allSettled([...this.rounds, this.retryRun]);
 	}
 
-	private async syncRound(keys: readonly string[]): Promise<string[]> {
+	private assertNotStopped(): void {
 		if (this.stopped) {
 			throw new OperationalError(`Lease sync of kind "${this.deps.kind}" has stopped`);
 		}
+	}
+
+	private async syncRound(keys: readonly string[]): Promise<string[]> {
+		this.assertNotStopped();
 		const round = this.runRound([...new Set(keys)]);
 		track(this.rounds, settled(round));
 		return await round;
 	}
 
+	private async runFull(): Promise<void> {
+		let cursor: string | undefined;
+		const seenCursors = new Set<string>();
+		do {
+			if (cursor !== undefined) {
+				// A repeated cursor would page forever.
+				if (seenCursors.has(cursor)) {
+					throw new OperationalError(
+						`Full lease sync of kind "${this.deps.kind}" stopped because the source cursor did not advance`,
+					);
+				}
+				seenCursors.add(cursor);
+				await this.pauseBetweenRounds();
+			}
+			// Each page is its own lock round and removes nothing.
+			cursor = await this.lockedRound(async (roundId) => {
+				const page = await this.deps.source.pageDesired(cursor, FULL_SYNC_PAGE_SIZE);
+				const desired = this.toDesired(page.specs);
+				await this.write(
+					roundId,
+					desired.map((lease) => lease.key),
+					desired,
+				);
+				return page.nextCursor;
+			});
+		} while (cursor !== undefined);
+
+		// Stored keys are paged separately; the scoped round removes the ones the source lacks.
+		let afterKey: string | undefined;
+		while (true) {
+			await this.pauseBetweenRounds();
+			const keys = await this.deps.leases.fetchKeysAfter(
+				this.deps.kind,
+				afterKey,
+				FULL_SYNC_PAGE_SIZE,
+				{},
+			);
+			if (keys.length > 0) this.addNewRetryKeys(await this.runRound(keys));
+			if (keys.length < FULL_SYNC_PAGE_SIZE) return;
+			afterKey = keys[keys.length - 1];
+		}
+	}
+
+	/** Waits a short random time so a scoped sync from another caller can take the lock between rounds. */
+	private async pauseBetweenRounds(): Promise<void> {
+		const ms =
+			FULL_SYNC_MIN_PAUSE_MS + Math.random() * (FULL_SYNC_MAX_PAUSE_MS - FULL_SYNC_MIN_PAUSE_MS);
+		await sleepUnlessAborted(ms, this.abort.signal);
+		this.assertNotStopped();
+	}
+
 	private async runRound(keys: string[]): Promise<string[]> {
-		const roundId = await this.lock.take(this.abort.signal);
-		try {
+		return await this.lockedRound(async (roundId) => {
 			// The source is read after the lock is taken so an older read cannot overwrite a newer one.
 			const desired = await this.listDesired(keys);
 			return await this.write(roundId, keys, desired);
+		});
+	}
+
+	private async lockedRound<T>(work: (roundId: string) => Promise<T>): Promise<T> {
+		const roundId = await this.lock.take(this.abort.signal);
+		try {
+			return await work(roundId);
 		} catch (error) {
 			await this.lock.release(roundId).catch((releaseError: unknown) => {
 				this.deps.logger.warn('Failed to release lease sync lock', {
@@ -104,9 +187,13 @@ export class LeaseKindSync {
 	private async listDesired(keys: string[]): Promise<DesiredLease[]> {
 		const scope = new Set(keys);
 		const specs = await this.deps.source.listDesired(keys);
+		return this.toDesired(specs.filter((spec) => scope.has(spec.key)));
+	}
+
+	private toDesired(specs: readonly LeaseSpec[]): DesiredLease[] {
 		const desired = new Map<string, DesiredLease>();
 		for (const { key, data } of specs) {
-			if (scope.has(key)) desired.set(key, { key, data, dataHash: hashLeaseData(data) });
+			desired.set(key, { key, data, dataHash: hashLeaseData(data) });
 		}
 		return [...desired.values()];
 	}
