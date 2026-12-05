@@ -7,6 +7,7 @@ import {
 	N8nIcon,
 	N8nIconButton,
 	N8nInlineTextEdit,
+	N8nText,
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
 import { useFoldersStore } from '../folders.store';
@@ -135,7 +136,6 @@ defineExpose({
 				:trigger="isDragging ? 'hover' : 'click'"
 				content-test-id="folder-header-path-hidden-items"
 				@select="onHiddenItemSelect"
-				@item-mouseup="onHiddenItemDrop"
 			>
 				<template #trigger>
 					<N8nIconButton
@@ -145,6 +145,17 @@ defineExpose({
 						:aria-label="i18n.baseText('folders.breadcrumbs.hiddenFolders')"
 						data-test-id="folder-header-path-more"
 					/>
+				</template>
+				<template #item-label="{ item, ui }">
+					<N8nText
+						:class="ui.class"
+						:title="item.label"
+						size="medium"
+						color="text-dark"
+						@mouseup="onHiddenItemDrop(item)"
+					>
+						{{ item.label }}
+					</N8nText>
 				</template>
 			</N8nDropdownMenu>
 		</template>

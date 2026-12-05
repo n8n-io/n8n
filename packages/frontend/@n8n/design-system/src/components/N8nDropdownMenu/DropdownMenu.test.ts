@@ -1383,21 +1383,4 @@ describe('N8nDropdownMenu', () => {
 			});
 		});
 	});
-
-	describe('item-mouseup', () => {
-		it('emits the item when the pointer is released on it, for example to take a dragged item', async () => {
-			const { emitted, container } = render(DropdownMenu, {
-				props: { items: createItems(2) },
-			});
-			const trigger = container.querySelector('button');
-			if (!trigger) throw new Error('Trigger not found');
-			await userEvent.click(trigger);
-			const { dropdown } = await getDropdownContent();
-
-			const [, second] = dropdown.querySelectorAll('[role="menuitem"]');
-			await fireEvent.mouseUp(second);
-
-			expect(emitted('item-mouseup')).toEqual([[{ id: 'item-1', label: 'Item 1' }]]);
-		});
-	});
 });

@@ -179,15 +179,20 @@ const pageType = computed(() => {
 	}
 });
 
-// The navigation panel lists the pages of Overview and of each project, so only the shared
-// pages, which the panel does not list, keep the tabs.
-const showTabs = computed(() => pageType.value === 'shared');
-
 // While the navigation panel is collapsed, the title shows the path to the page, such as
 // "Monetization > Credentials", so the user still sees which page is open. The path only
 // tells where the page is: the rail and the floating panel do the navigation.
 const navigation = useAppNavigation();
 const currentPage = computed(() => navigation.currentLocation.value?.page);
+
+// The navigation panel lists the pages of Overview and of the user's projects. The shared
+// pages, and a project that the panel does not list, such as another user's personal
+// project that an admin opens, keep the tabs, so their pages stay reachable.
+const showTabs = computed(
+	() =>
+		pageType.value === 'shared' ||
+		(pageType.value === 'project' && !!projectsStore.currentProject && !currentPage.value),
+);
 const showPagePath = computed(
 	() =>
 		(uiStore.sidebarMenuCollapsed ?? false) && !showTabs.value && currentPage.value !== undefined,
@@ -198,7 +203,10 @@ const slots = useSlots();
 // `slots` is not reactive in production builds, so these are functions that each render
 // calls again, not computed values that would keep the first answer.
 const showPagePathWithoutPage = () =>
-	currentPage.value === undefined && !showTabs.value && !!projectName.value && !!slots.page;
+	currentPage.value === undefined &&
+	pageType.value !== 'shared' &&
+	!!projectName.value &&
+	!!slots.page;
 const isPagePathShown = () =>
 	(showPagePath.value && !!projectName.value && !!currentPage.value) || showPagePathWithoutPage();
 // While the panel is open, its header names the project, so the title names the page.
@@ -735,6 +743,7 @@ const onSelect = (action: string, source: CreateSource) => {
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/breakpoints';
+@use '@n8n/design-system/css/mixins/utils';
 
 .projectHeader {
 	display: flex;
@@ -760,10 +769,8 @@ const onSelect = (action: string, source: CreateSource) => {
 }
 
 .projectName {
+	@include utils.utils-ellipsis;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .promotionBadges {
@@ -777,20 +784,6 @@ const onSelect = (action: string, source: CreateSource) => {
 	margin: var(--spacing--2xs) 0 var(--spacing--xs);
 	// A hairline under the whole tab row; the active tab underline paints over it.
 	box-shadow: inset 0 calc(-1 * var(--border-width, 1px)) 0 var(--border-color);
-
-	:global(.n8n-tabs) {
-		--tabs--tab--padding-bottom: var(--spacing--xs);
-	}
-
-	// Bottom-align the tabs so every underline lands on the hairline.
-	:global(.n8n-tabs [role='tablist']) {
-		align-items: flex-end;
-	}
-
-	// The badge is taller than a label. Trim it to the label height so its tab label stays in line.
-	:global(.n8n-tabs [role='tablist'] .n8n-badge) {
-		margin-block: calc(var(--spacing--3xs) / -2);
-	}
 }
 
 .tabs {
@@ -866,10 +859,8 @@ const onSelect = (action: string, source: CreateSource) => {
 
 // The page name carries the weight.
 .pagePathRoot {
+	@include utils.utils-ellipsis;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 	color: var(--text-color--subtle);
 	font-size: var(--font-size--xl);
 	font-weight: var(--font-weight--medium);

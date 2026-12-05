@@ -342,6 +342,15 @@ describe('ProjectHeader', () => {
 			expect(queryByTestId('project-page-path')).not.toBeInTheDocument();
 		});
 
+		it('shows the tabs for a project that the navigation does not list', () => {
+			navigationPage.current = undefined;
+			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
+			renderComponent();
+
+			expect(projectTabsSpy).toHaveBeenCalled();
+		});
+
 		it.each([
 			['collapsed', true],
 			['open', false],

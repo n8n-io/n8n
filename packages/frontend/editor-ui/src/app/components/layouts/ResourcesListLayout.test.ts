@@ -7,7 +7,6 @@ import type router from 'vue-router';
 import { waitAllPromises } from '@/__tests__/utils';
 import userEvent from '@testing-library/user-event';
 import type { ProjectSharingData } from '@/features/collaboration/projects/projects.types';
-import { LIST_REFRESH_SKELETON_DELAY } from '@/app/constants/durations';
 
 const TEST_HOME_PROJECT: ProjectSharingData = vi.hoisted(() => ({
 	id: '1',
@@ -161,7 +160,7 @@ describe('ResourcesListLayout', () => {
 		expect(getByTestId('resources-list-search')).toBeInTheDocument();
 	});
 
-	it('keeps the rows during a quick refresh, and shows the skeleton only when it takes a while', async () => {
+	it('keeps the rows on screen during a refresh, however long it takes', async () => {
 		vi.useFakeTimers();
 		try {
 			const { getByTestId, queryByTestId, rerender } = renderComponent({
@@ -173,14 +172,7 @@ describe('ResourcesListLayout', () => {
 			});
 
 			await rerender({ resourcesRefreshing: true });
-			expect(getByTestId('paginated-list')).toBeInTheDocument();
-			expect(queryByTestId('resources-list-skeleton')).not.toBeInTheDocument();
-
-			await vi.advanceTimersByTimeAsync(LIST_REFRESH_SKELETON_DELAY);
-			expect(getByTestId('resources-list-skeleton')).toBeInTheDocument();
-			expect(queryByTestId('paginated-list')).not.toBeInTheDocument();
-
-			await rerender({ resourcesRefreshing: false });
+			await vi.advanceTimersByTimeAsync(5000);
 			expect(getByTestId('paginated-list')).toBeInTheDocument();
 			expect(queryByTestId('resources-list-skeleton')).not.toBeInTheDocument();
 		} finally {
@@ -382,6 +374,24 @@ describe('ResourcesListLayout', () => {
 			);
 
 			expect(emitted()['load-more']).toHaveLength(1);
+		});
+
+		it('observes the end again after a batch that adds no rows', async () => {
+			const { rerender } = renderComponent({
+				props: {
+					resources: TEST_WORKFLOWS,
+					type: 'list-paginated',
+					totalItems: TEST_WORKFLOWS.length + 10,
+				},
+			});
+			await waitAllPromises();
+
+			await rerender({ resourcesLoadingMore: true });
+			observe.mockClear();
+			await rerender({ resourcesLoadingMore: false });
+			await waitAllPromises();
+
+			expect(observe).toHaveBeenCalledTimes(1);
 		});
 
 		it('should show the total count in the column header', async () => {

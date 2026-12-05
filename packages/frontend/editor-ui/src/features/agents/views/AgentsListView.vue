@@ -595,6 +595,7 @@ onMounted(async () => {
 			:initialize="fetchAgents"
 			:loading="false"
 			:resources-refreshing="loading"
+			:resources-loading-more="batches.isLoadingMore.value"
 			:disabled="false"
 			:sort-fns="sortFns"
 			:sort-options="RESOURCE_LIST_SORT_OPTIONS"

@@ -21,7 +21,6 @@ import { useDebounce } from '@n8n/composables/useDebounce';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useRoute, useRouter } from 'vue-router';
 import { useIntersectionObserver } from '@/app/composables/useIntersectionObserver';
-import { LIST_REFRESH_SKELETON_DELAY } from '@/app/constants/durations';
 
 import type { BaseFilters, Resource, SortingAndPaginationUpdates } from '@/Interface';
 import { isSharedResource, isResourceSortableByDate } from '@/app/utils/typeGuards';
@@ -58,6 +57,8 @@ const props = withDefaults(
 			 * slot. The default is the number of resources
 			 */
 			loadedCount?: number;
+			/** A `list-paginated` list is loading its next batch */
+			resourcesLoadingMore?: boolean;
 		}
 	>(),
 	{
@@ -175,25 +176,6 @@ const showLoadingState = computed(() => {
 			!filtersModel.value.search)
 	);
 });
-
-// A refresh keeps the current rows, so a quick one changes the list in place. Only a slow
-// refresh replaces them with the skeleton.
-const showRefreshSkeleton = ref(false);
-let refreshSkeletonTimer: ReturnType<typeof setTimeout> | undefined;
-watch(
-	() => props.resourcesRefreshing,
-	(refreshing) => {
-		clearTimeout(refreshSkeletonTimer);
-		if (!refreshing) {
-			showRefreshSkeleton.value = false;
-			return;
-		}
-		refreshSkeletonTimer = setTimeout(() => {
-			showRefreshSkeleton.value = true;
-		}, LIST_REFRESH_SKELETON_DELAY);
-	},
-	{ immediate: true },
-);
 
 const sortMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() =>
 	props.sortOptions.map((sortOption) => ({
@@ -380,7 +362,6 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
 	window.removeEventListener('keydown', captureSearchHotKey);
-	clearTimeout(refreshSkeletonTimer);
 });
 
 //methods
@@ -629,13 +610,13 @@ const prependedRowCount = computed(() =>
 	Math.max(0, (props.loadedCount ?? props.resources.length) - props.resources.length),
 );
 
-// A refresh with no rows on screen has nothing to keep, so it shows the skeleton at once.
-// Otherwise a search with no match flashes "No results" until the refresh ends.
+// A refresh keeps the rows on screen, so the list keeps its length and the scroll position.
+// A refresh with no rows has nothing to keep, so it shows the skeleton. Otherwise a search
+// with no match flashes "No results" until the refresh ends.
 const isRefreshSkeletonShown = computed(
 	() =>
-		showRefreshSkeleton.value ||
-		(props.resourcesRefreshing &&
-			filteredAndSortedResources.value.length + prependedRowCount.value === 0),
+		props.resourcesRefreshing &&
+		filteredAndSortedResources.value.length + prependedRowCount.value === 0,
 );
 
 // Shown in the column header. A paginated list counts all resources, not only the loaded ones.
@@ -655,11 +636,17 @@ const { observe: observeLoadMore, disconnect: disconnectLoadMore } = useIntersec
 });
 
 // Observe again after each batch: a new observer reports at once if the end is still near,
-// for example on a tall screen.
+// for example on a tall screen. A batch can add no rows, so the end of the batch counts too.
 watch(
-	[loadMoreRef, () => props.resources, () => props.loadedCount, () => props.resourcesRefreshing],
-	([element, , , refreshing]) => {
-		if (!element || refreshing) {
+	[
+		loadMoreRef,
+		() => props.resources,
+		() => props.loadedCount,
+		() => props.resourcesRefreshing,
+		() => props.resourcesLoadingMore,
+	],
+	([element, , , refreshing, loadingMore]) => {
+		if (!element || refreshing || loadingMore) {
 			disconnectLoadMore();
 			return;
 		}

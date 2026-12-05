@@ -506,6 +506,9 @@ function scroll(direction: 'left' | 'right') {
 
 .badge {
 	flex-shrink: 0;
+	// The badge is taller than a label. Trim it to the label height, so a tab with a badge
+	// keeps the height of the others and its label and underline stay in line.
+	margin-block: calc(var(--spacing--3xs) / -2);
 }
 
 /** Wraps each trigger so the tooltip and alignment apply to the whole tab. */

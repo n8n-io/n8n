@@ -275,6 +275,7 @@ watch(
 		:total-items="totalCount"
 		:custom-page-size="DEFAULT_DATA_TABLE_PAGE_SIZE"
 		:resources-refreshing="loading"
+		:resources-loading-more="batches.isLoadingMore.value"
 		:sort-options="Object.keys(DATA_TABLE_SORT_MAP)"
 		:dont-perform-sorting-and-filtering="true"
 		:ui-config="{

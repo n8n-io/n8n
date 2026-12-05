@@ -21,7 +21,7 @@ defineProps<{
 const emit = defineEmits<{
 	toggle: [];
 	search: [event: MouseEvent];
-	navigate: [link: AppNavLink];
+	navigate: [link: AppNavLink, event?: Event];
 	unfavorite: [link: AppNavLink];
 }>();
 
@@ -142,8 +142,8 @@ const toMenuItem = (link: AppNavLink): IMenuItem => ({
 						:tabindex="link.to ? undefined : 0"
 						data-test-id="app-nav-link"
 						:data-active="link.active"
-						@click="emit('navigate', link)"
-						@keydown.enter.space.self.prevent="!link.to && emit('navigate', link)"
+						@click="emit('navigate', link, $event)"
+						@keydown.enter.space.self.prevent="!link.to && emit('navigate', link, $event)"
 					>
 						<N8nMenuItem
 							:item="toMenuItem(link)"

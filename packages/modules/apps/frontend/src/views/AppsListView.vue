@@ -179,6 +179,7 @@ async function onAppDeleted(appId: string) {
 		:initialize="initialize"
 		:loading="false"
 		:resources-refreshing="loading"
+		:resources-loading-more="isLoadingMore"
 		:disabled="false"
 		:sort-options="Object.keys(APPS_SORT_MAP)"
 		:type-props="{ itemSize: 80 }"

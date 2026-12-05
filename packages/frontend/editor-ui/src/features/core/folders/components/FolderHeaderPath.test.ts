@@ -1,5 +1,5 @@
 import { createTestingPinia } from '@pinia/testing';
-import { fireEvent } from '@testing-library/vue';
+import { fireEvent, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import { defineComponent } from 'vue';
@@ -108,7 +108,9 @@ describe('FolderHeaderPath', () => {
 
 		await userEvent.hover(getByTestId('folder-header-path-more'));
 		await findByTestId('folder-header-path-hidden-items');
-		await fireEvent.mouseUp(getByTestId('folder-header-path-hidden-item'));
+		await fireEvent.mouseUp(
+			within(getByTestId('folder-header-path-hidden-item')).getByText('animals'),
+		);
 
 		expect(emitted('folderDrop')).toEqual([[{ id: 'a', name: 'animals' }]]);
 	});

@@ -207,6 +207,8 @@ function railIcon(icon: IconOrEmoji, isActive: boolean): IconOrEmoji {
 function toggle() {
 	if (isDocked.value) {
 		pinnedItemId.value = null;
+		// A floating panel that docked keeps its peek, which would float again once collapsed.
+		peek.close();
 		uiStore.toggleSidebarMenuCollapse();
 		return;
 	}
@@ -337,10 +339,15 @@ async function onUnfavorite(link: AppNavLink) {
 	await favoritesStore.toggleFavorite(link.favorite.resourceId, link.favorite.resourceType);
 }
 
-function onLinkNavigate(link: AppNavLink) {
+function onLinkNavigate(link: AppNavLink, event?: Event) {
 	link.action?.();
-	// Only a link to another page navigates, and the next route change clears the flag.
+	// Only a plain click on a link to another page navigates here, and the next route change
+	// clears the flag. A modifier click opens a new tab and leaves this route as it is.
+	const isPlainClick =
+		!(event instanceof MouseEvent) ||
+		(event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey);
 	keepProjectsPanel =
+		isPlainClick &&
 		isDocked.value &&
 		panelItemId.value === PROJECTS_ITEM_ID &&
 		link.to !== undefined &&
@@ -802,7 +809,6 @@ $panel-width: 240px;
 	// The state color tints the item, and the dot's ring repeats it to match the item.
 	--rail-item--state-color: transparent;
 	background-color: var(--rail-item--state-color);
-	transition: background-color var(--duration--snappy) var(--easing--ease-out);
 
 	&:hover,
 	&.railItemPeeked {
@@ -935,6 +941,11 @@ $panel-width: 240px;
 .floatingHidden {
 	opacity: 0;
 	transform: translateX(calc(var(--spacing--3xs) * -1));
+
+	// The panel sits at the inline start, so in a right-to-left layout it slides in from the right.
+	[dir='rtl'] & {
+		transform: translateX(var(--spacing--3xs));
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {

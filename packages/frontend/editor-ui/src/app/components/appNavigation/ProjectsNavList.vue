@@ -24,7 +24,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-	navigate: [link: AppNavLink];
+	navigate: [link: AppNavLink, event?: Event];
 	create: [];
 	togglePin: [project: AppNavProject];
 }>();
@@ -157,7 +157,7 @@ function onDragStart(event: DragEvent, project: AppNavProject) {
 						:key="link.id"
 						data-test-id="app-nav-link"
 						:data-active="link.active"
-						@click="emit('navigate', link)"
+						@click="emit('navigate', link, $event)"
 					>
 						<N8nMenuItem
 							:item="toMenuItem(link)"
