@@ -27,6 +27,8 @@ export interface SimService {
 	credentialInfo: SimCredentialInfo[];
 	/** The service is an AI model provider: the eval instance answers its model calls itself. */
 	modelProvider: boolean;
+	/** The n8n node types that the service names as its own, without their versions. */
+	nodeTypes?: string[];
 	/** Faults the service can inject, with the HTTP status each one answers. */
 	faultFlags: Array<{ name: string; status: number }>;
 	/** Example world document, when one is known. */
@@ -157,6 +159,7 @@ export class SimAdminClient {
 			modelProvider: strings(m.n8n_nodes).some((node) =>
 				/^@n8n\/n8n-nodes-langchain\.(lm|embeddings)/.test(node),
 			),
+			nodeTypes: [...new Set(strings(m.n8n_nodes).map((node) => node.replace(/@[\d.]+$/, '')))],
 			faultFlags: (Array.isArray(m.fault_flags) ? m.fault_flags : [])
 				.filter(isRecord)
 				.flatMap((f) =>

@@ -307,7 +307,7 @@ export async function runScenarioInSim(input: {
 		// Any other trigger finds the arrived records in place when it fires.
 		if (!pollTrigger) await sendArrivals();
 
-		// The credentials the AI Gym issued, one per type; the eval instance stores them for the run.
+		// The credentials the AI Gym issued, one per service and type; the eval instance stores them for the run.
 		const nodes = structuredClone(workflow.nodes);
 		const issuedByType = new Map<string, Record<string, unknown>>();
 		const runCredentials: Array<{ nodeName: string; type: string; data: Record<string, unknown> }> =
@@ -315,12 +315,16 @@ export async function runScenarioInSim(input: {
 		for (const node of nodes) {
 			const c = coverage.get(node.name);
 			if (c?.kind !== 'service' || !c.credentialType || !simulated(node.name)) continue;
-			let issued = issuedByType.get(c.credentialType);
+			// Two services can issue one type (`aws`): each node gets the credential of its own service.
+			const issuedKey = `${c.service.slug}:${c.credentialType}`;
+			let issued = issuedByType.get(issuedKey);
 			if (!issued) {
-				const source = context.catalog.credentialSource(c.credentialType);
+				const source = context.catalog.credentialSource(c.credentialType, {
+					services: [c.service.slug],
+				});
 				if (!source) throw new Error(`no source for ${c.credentialType}`);
 				issued = (await context.admin.issueCredential(seeded.tenant, source.request)).data;
-				issuedByType.set(c.credentialType, issued);
+				issuedByType.set(issuedKey, issued);
 			}
 			runCredentials.push({ nodeName: node.name, type: c.credentialType, data: issued });
 			if (c.authValue) node.parameters = { ...node.parameters, authentication: c.authValue };
