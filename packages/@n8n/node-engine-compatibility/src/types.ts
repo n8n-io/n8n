@@ -40,6 +40,8 @@ export interface V1NodeStepConfig {
 	continueOnFail: boolean;
 	/** Set when the node has Always Output Data on. Absent otherwise. */
 	alwaysOutputData?: true;
+	/** Set when the node has Execute Once on. Absent otherwise. */
+	executeOnce?: true;
 	/** The credential references of the v1 node, kept so a step can resolve them at run time. */
 	credentials?: INodeCredentials;
 }

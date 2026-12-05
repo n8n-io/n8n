@@ -48,7 +48,7 @@ describe('getSystemPrompt — workflow engine', () => {
 		});
 
 		expect(prompt).toContain('New workflows run on engine v2 by default.');
-		expect(prompt).toContain('add a Limit node (1 item) before this node');
+		expect(prompt).toContain('Execute Once (`executeOnce`) on a Loop Over Items node');
 		expect(prompt).toContain("`onError: 'continueRegularOutput'` is v2-safe");
 		expect(prompt).toContain('`n8n-nodes-base.formTrigger`');
 		expect(prompt).toContain('every node whose type starts with `@n8n/n8n-nodes-langchain.`');
