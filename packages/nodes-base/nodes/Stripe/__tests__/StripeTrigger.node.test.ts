@@ -110,6 +110,77 @@ describe('Stripe Trigger Node', () => {
 		expect(requestBody).toHaveProperty('api_version', '2025-05-28.basil');
 	});
 
+	describe('checkExists', () => {
+		const storedEndpoint = () => ({
+			webhookId: 'we_test123',
+			webhookSecret: 'whsec_test123',
+			webhookEvents: ['*'],
+		});
+
+		it('should return true when the stored endpoint points to this webhook URL', async () => {
+			const staticData = storedEndpoint();
+			(mockNodeFunctions.getWorkflowStaticData as Mock).mockReturnValue(staticData);
+			mockedStripeApiRequest.mockResolvedValueOnce({
+				id: 'we_test123',
+				url: 'https://webhook.url/test',
+			});
+
+			const exists = await node.webhookMethods.default.checkExists.call(mockNodeFunctions);
+
+			expect(exists).toBe(true);
+			expect(staticData.webhookId).toBe('we_test123');
+		});
+
+		it('should return false and forget the endpoint when it points to another URL', async () => {
+			const staticData: Record<string, unknown> = storedEndpoint();
+			(mockNodeFunctions.getWorkflowStaticData as Mock).mockReturnValue(staticData);
+			mockedStripeApiRequest.mockResolvedValueOnce({
+				id: 'we_test123',
+				url: 'https://other-instance.example.com/webhook/test',
+			});
+
+			const exists = await node.webhookMethods.default.checkExists.call(mockNodeFunctions);
+
+			expect(exists).toBe(false);
+			expect(staticData).toEqual({});
+			// The other instance may still use its endpoint, so it must not be deleted
+			expect(mockedStripeApiRequest).not.toHaveBeenCalledWith(
+				'DELETE',
+				expect.anything(),
+				expect.anything(),
+			);
+		});
+
+		it('should keep the production endpoint when a test webhook is registered', async () => {
+			const staticData = storedEndpoint();
+			(mockNodeFunctions.getWorkflowStaticData as Mock).mockReturnValue(staticData);
+			(mockNodeFunctions.getMode as Mock).mockReturnValue('manual');
+			(mockNodeFunctions.getNodeWebhookUrl as Mock).mockReturnValue(
+				'https://webhook.url/webhook-test/test',
+			);
+			mockedStripeApiRequest.mockResolvedValueOnce({
+				id: 'we_test123',
+				url: 'https://webhook.url/webhook/test',
+			});
+
+			const exists = await node.webhookMethods.default.checkExists.call(mockNodeFunctions);
+
+			expect(exists).toBe(true);
+			expect(staticData.webhookId).toBe('we_test123');
+		});
+
+		it('should return false when the stored endpoint no longer exists', async () => {
+			const staticData: Record<string, unknown> = storedEndpoint();
+			(mockNodeFunctions.getWorkflowStaticData as Mock).mockReturnValue(staticData);
+			mockedStripeApiRequest.mockRejectedValueOnce({ httpCode: '404', message: 'Not found' });
+
+			const exists = await node.webhookMethods.default.checkExists.call(mockNodeFunctions);
+
+			expect(exists).toBe(false);
+			expect(staticData).toEqual({});
+		});
+	});
+
 	describe('webhook signature verification', () => {
 		let mockWebhookFunctions: IWebhookFunctions;
 		const testBody = { type: 'charge.succeeded', id: 'ch_123' };

@@ -866,8 +866,9 @@ export class StripeTrigger implements INodeType {
 				// Webhook got created before so check if it still exists
 				const endpoint = requestPath`/webhook_endpoints/${webhookData.webhookId}`;
 
+				let existingEndpoint: { url?: string };
 				try {
-					await stripeApiRequest.call(this, 'GET', endpoint, {});
+					existingEndpoint = await stripeApiRequest.call(this, 'GET', endpoint, {});
 				} catch (error) {
 					if (error.httpCode === '404' || error.message.includes('resource_missing')) {
 						// Webhook does not exist
@@ -882,7 +883,21 @@ export class StripeTrigger implements INodeType {
 					throw error;
 				}
 
-				// If it did not error then the webhook exists
+				// The stored id can belong to an endpoint of another instance, for example
+				// after importing the workflow elsewhere. Leave that endpoint alone and let
+				// create() register one for this URL. Test webhooks use a different URL than
+				// the production endpoint, so only compare for production activations.
+				if (
+					this.getMode() !== 'manual' &&
+					existingEndpoint.url !== this.getNodeWebhookUrl('default')
+				) {
+					delete webhookData.webhookId;
+					delete webhookData.webhookEvents;
+					delete webhookData.webhookSecret;
+
+					return false;
+				}
+
 				return true;
 			},
 			async create(this: IHookFunctions): Promise<boolean> {
