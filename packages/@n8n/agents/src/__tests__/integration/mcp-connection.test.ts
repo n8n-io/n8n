@@ -7,7 +7,14 @@
  *
  * Tool names from the test server: echo, add, image (prefixed: tools_echo, tools_add, tools_image).
  */
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import http from 'http';
+import { setTimeout as delay } from 'timers/promises';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import { startSseServer, type TestServer } from './mcp-server-helpers';
 import { McpConnection } from '../../runtime/mcp/mcp-connection';
@@ -241,4 +248,129 @@ describe('McpConnection.disconnect() — idempotency', () => {
 
 		expect(clientClose).toHaveBeenCalledTimes(1);
 	});
+});
+
+describe('McpConnection.callTool() — progress timeout', () => {
+	it.each([
+		{ transport: 'streamableHttp' as const, reportProgress: true, abort: false, stall: false },
+		{ transport: 'streamableHttp' as const, reportProgress: true, abort: false, stall: true },
+		{ transport: 'streamableHttp' as const, reportProgress: true, abort: true, stall: false },
+		{ transport: 'streamableHttp' as const, reportProgress: false, abort: false, stall: false },
+		{ transport: 'sse' as const, reportProgress: true, abort: false, stall: false },
+		{ transport: 'sse' as const, reportProgress: false, abort: false, stall: false },
+	])(
+		'handles a long call over $transport with progress=$reportProgress abort=$abort stall=$stall',
+		async ({ transport: transportType, reportProgress, abort, stall }) => {
+			const cleanup = new AbortController();
+			const caller = new AbortController();
+			const handlers: Array<Promise<void>> = [];
+			let receivedProgress = false;
+			let progressToken: string | number | undefined;
+			// oxlint-disable-next-line typescript/no-deprecated -- Test the supported SSE compatibility path.
+			let sseTransport: SSEServerTransport | undefined;
+			const httpServer = http.createServer(async (req, res) => {
+				if (transportType === 'sse' && req.method === 'POST') {
+					await sseTransport?.handlePostMessage(req, res);
+					return;
+				}
+				const server = new McpServer({ name: 'progress-test', version: '1.0.0' });
+				server.registerTool(
+					'slow',
+					{ inputSchema: { reportProgress: z.boolean() } },
+					async (args, extra) => {
+						let finishHandler!: () => void;
+						handlers.push(
+							new Promise<void>((resolve) => {
+								finishHandler = resolve;
+							}),
+						);
+						try {
+							progressToken = extra._meta?.progressToken;
+							for (let progress = 1; progress <= 5; progress++) {
+								await delay(100, undefined, { signal: cleanup.signal });
+								if (args.reportProgress && extra._meta?.progressToken !== undefined) {
+									await extra.sendNotification({
+										method: 'notifications/progress',
+										params: { progressToken: extra._meta.progressToken, progress, total: 5 },
+									});
+									if (stall) await delay(1000, undefined, { signal: cleanup.signal });
+								}
+							}
+							return { content: [{ type: 'text', text: 'done' }] };
+						} finally {
+							finishHandler();
+						}
+					},
+				);
+				if (transportType === 'sse') {
+					// oxlint-disable-next-line typescript/no-deprecated -- Test the supported SSE compatibility path.
+					sseTransport = new SSEServerTransport('/message', res);
+					await server.connect(sseTransport);
+				} else {
+					const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+					await server.connect(transport);
+					await transport.handleRequest(req, res);
+				}
+			});
+			await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+			const { port } = httpServer.address() as { port: number };
+			const callTimeoutMs = 300;
+			const connection = new McpConnection({
+				name: 'progress',
+				url: `http://127.0.0.1:${port}/${transportType === 'sse' ? 'sse' : 'mcp'}`,
+				transport: transportType,
+				callTimeoutMs,
+			});
+			try {
+				await connection.connect();
+				const client = (connection as unknown as { client: Client }).client;
+				const originalCallTool = client.callTool.bind(client);
+				vi.spyOn(client, 'callTool').mockImplementation(async (params, schema, options) => {
+					const onprogress = options?.onprogress;
+					if (options && onprogress) {
+						options = {
+							...options,
+							onprogress: (progress) => {
+								receivedProgress = true;
+								onprogress(progress);
+								if (abort) caller.abort();
+							},
+						};
+					}
+					return await originalCallTool(params, schema, options);
+				});
+				const startedAt = performance.now();
+				const call = connection.callTool(
+					'slow',
+					{ reportProgress },
+					{ abortSignal: caller.signal },
+				);
+				if (abort) {
+					await expect(call).rejects.toMatchObject({
+						code: -32001,
+						message: expect.stringMatching(/AbortError/),
+					});
+					expect(receivedProgress).toBe(true);
+				} else if (stall) {
+					await expect(call).rejects.toMatchObject({
+						code: -32001,
+						message: expect.stringMatching(/timed out/i),
+					});
+					expect(performance.now() - startedAt).toBeGreaterThanOrEqual(callTimeoutMs);
+					expect(receivedProgress).toBe(true);
+				} else if (reportProgress) {
+					await expect(call).resolves.toMatchObject({ content: [{ type: 'text', text: 'done' }] });
+				} else {
+					await expect(call).rejects.toThrow(/timed out/i);
+				}
+				expect(progressToken).toBeDefined();
+			} finally {
+				cleanup.abort();
+				await connection.disconnect();
+				await Promise.all(handlers);
+				httpServer.closeAllConnections();
+				await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+			}
+		},
+	);
 });
