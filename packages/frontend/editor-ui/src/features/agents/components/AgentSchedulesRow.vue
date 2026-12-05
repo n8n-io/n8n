@@ -3,7 +3,9 @@ import type { AgentConfigValidationIssue, AgentJsonTaskConfig } from '@n8n/api-t
 import { N8nButton, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { computed } from 'vue';
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
+import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
 import { describeSchedule, getNextScheduleOccurrence } from '../utils/scheduleBuilder';
 import AgentChipButton from './AgentChipButton.vue';
 import AgentItemContextMenu from './AgentItemContextMenu.vue';
@@ -37,7 +39,8 @@ const props = withDefaults(
 const emit = defineEmits<{
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'tasks-changed': [];
-	'preview-task': [instructions: string];
+	'preview-task': [request: AgentTaskTestRequest];
+	'update:test-targets': [targets: AgentScheduleTestTargets];
 }>();
 
 const i18n = useI18n();
@@ -58,8 +61,22 @@ const { taskRows, taskErrorMessage, removingTaskId, toggleTask, removeTask, open
 		getEnsureAgentPersisted: () => props.ensureAgentPersisted,
 		onToggle: (payload) => emit('toggle-task', payload),
 		onChanged: () => emit('tasks-changed'),
-		onPreview: (instructions) => emit('preview-task', instructions),
+		onPreview: (request) => emit('preview-task', request),
+		onTestTargetsChange: (targets) => emit('update:test-targets', targets),
 	});
+
+// Same readiness rules as the Test button beside the agent title.
+const testDisabled = computed(() => !props.isRunnable || Boolean(props.previewDisabledReason));
+const testTooltip = computed(() =>
+	testDisabled.value
+		? (props.previewDisabledReason ?? i18n.baseText('agents.builder.preview.disabledTooltip'))
+		: i18n.baseText('agents.builder.tasks.test.tooltip'),
+);
+
+function testTask(task: AgentTaskRow) {
+	if (props.disabled || testDisabled.value || removingTaskId.value !== null) return;
+	emit('preview-task', { objective: task.objective, taskId: task.id, source: 'schedule' });
+}
 
 function taskScheduleTooltip(task: AgentTaskRow): string {
 	const timezone = task.timezone ?? rootStore.timezone;
@@ -93,8 +110,14 @@ defineExpose({ openAddSchedule });
 				<AgentItemContextMenu
 					:disabled="props.disabled || removingTaskId !== null"
 					:enabled="task.enabled"
+					:testable="!testDisabled"
+					:test-disabled-reason="testDisabled ? testTooltip : undefined"
+					:test-disabled-issues="
+						testDisabled && !props.previewDisabledReason ? props.validationIssues : []
+					"
 					@update:enabled="toggleTask(task, $event)"
 					@remove="removeTask(task)"
+					@test="testTask(task)"
 				>
 					<N8nTooltip :content="taskScheduleTooltip(task)" placement="top" as-child>
 						<AgentChipButton

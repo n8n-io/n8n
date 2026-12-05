@@ -36,6 +36,7 @@ import { useAgentTriggerRedesignFlag } from '../composables/useAgentTriggerRedes
 import { resolveAgentValidationIssueMessageKey } from '../utils/agentValidationIssueMessages';
 import type { AgentTaskRow } from '../composables/useAgentTasks';
 import AgentChannelModal, { type ChannelView } from './AgentChannelModal.vue';
+import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
 import AgentChipButton from './AgentChipButton.vue';
 import AgentChatChip from './AgentChatChip.vue';
 import { connectIntegration } from '../composables/useAgentApi';
@@ -97,7 +98,8 @@ const emit = defineEmits<{
 	'trigger-removed': [{ triggerType: string; triggers: string[] }];
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'tasks-changed': [];
-	'preview-task': [instructions: string];
+	'preview-task': [request: AgentTaskTestRequest];
+	'update:test-targets': [targets: AgentScheduleTestTargets];
 	'agent-changed': [];
 	'publish-agent': [];
 }>();
@@ -553,6 +555,7 @@ function handleChannelDisconnected(channelType: string) {
 			@toggle-task="emit('toggle-task', $event)"
 			@tasks-changed="emit('tasks-changed')"
 			@preview-task="emit('preview-task', $event)"
+			@update:test-targets="emit('update:test-targets', $event)"
 		/>
 
 		<AgentChipRow
@@ -639,6 +642,7 @@ function handleChannelDisconnected(channelType: string) {
 			@toggle-task="emit('toggle-task', $event)"
 			@tasks-changed="emit('tasks-changed')"
 			@preview-task="emit('preview-task', $event)"
+			@update:test-targets="emit('update:test-targets', $event)"
 		/>
 
 		<AgentChannelModal

@@ -14,6 +14,7 @@ import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggest
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
 import { describeSchedule, summarizeSchedule } from '../utils/scheduleBuilder';
 import type { AgentTriggerChannelItem } from './AgentTriggersList.types';
+import type { AgentScheduleTestTargets, AgentTaskTestRequest } from '../types';
 
 const props = withDefaults(
 	defineProps<{
@@ -59,7 +60,8 @@ const emit = defineEmits<{
 	'toggle-channel': [payload: { type: string; enabled: boolean }];
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'tasks-changed': [];
-	'preview-task': [instructions: string];
+	'preview-task': [request: AgentTaskTestRequest];
+	'update:test-targets': [targets: AgentScheduleTestTargets];
 	'open-task': [task: AgentTaskRow];
 }>();
 
@@ -81,7 +83,8 @@ const { taskRows, taskErrorMessage, removingTaskId, toggleTask, reloadTasks } = 
 	getEnsureAgentPersisted: () => props.ensureAgentPersisted,
 	onToggle: (payload) => emit('toggle-task', payload),
 	onChanged: () => emit('tasks-changed'),
-	onPreview: (instructions) => emit('preview-task', instructions),
+	onPreview: (request) => emit('preview-task', request),
+	onTestTargetsChange: (targets) => emit('update:test-targets', targets),
 });
 
 /**

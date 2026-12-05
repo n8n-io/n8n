@@ -9,6 +9,7 @@ import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 
 import { useUIStore } from '@/app/stores/ui.store';
+import type { AgentTaskTestRequest } from '../types';
 import AgentTaskForm from './AgentTaskForm.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentModal from './modals/AgentModal.vue';
@@ -25,7 +26,7 @@ export type AgentTaskModalData = {
 	taskState?: {
 		enabled: boolean;
 	};
-	onPreview?: (instructions: string) => void;
+	onPreview?: (request: AgentTaskTestRequest) => void;
 	onSaved: () => void;
 };
 
@@ -46,12 +47,26 @@ function closeModal() {
 	uiStore.closeModal(props.modalName);
 }
 
+/** A schedule that is not saved yet has no task to test, and one that is changing is not a stable target. */
+const previewDisabledReason = computed(() => {
+	if (!props.data.task) return i18n.baseText('agents.builder.tasks.test.saveFirst');
+	if (formRef.value?.saving || formRef.value?.deleting) {
+		return i18n.baseText('agents.builder.tasks.test.busy');
+	}
+	return props.data.getPreviewDisabledReason?.();
+});
+
+/** Tests the saved schedule. Unsaved edits in the form are not part of the test. */
 function onPreview() {
-	const objective = formRef.value?.previewObjective();
-	if (!objective || !props.data.onPreview || props.data.getPreviewDisabledReason?.()) return;
+	const task = props.data.task;
+	if (!task || !props.data.onPreview || previewDisabledReason.value) return;
 
 	closeModal();
-	props.data.onPreview(objective);
+	props.data.onPreview({
+		objective: task.objective.trim(),
+		taskId: task.id,
+		source: 'schedule_modal',
+	});
 }
 
 async function onDelete() {
@@ -104,7 +119,7 @@ async function onSave() {
 		</template>
 		<template #footerBeforeCancel>
 			<AgentTestButton
-				:disabled-reason="data.getPreviewDisabledReason?.()"
+				:disabled-reason="previewDisabledReason"
 				:is-runnable="data.isRunnable === true"
 				:validation-issues="data.validationIssues ?? []"
 				variant="ghost"

@@ -76,6 +76,8 @@ export class AgentWakeService {
 	}
 
 	async requestWake(threadId: string): Promise<void> {
+		if (await this.threadRepository.isScheduleTest(threadId)) return;
+
 		if (this.instanceSettings.isWorker) {
 			await this.publisher.publishCommand({
 				command: 'wake-agent-background-job',
