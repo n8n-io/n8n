@@ -20,6 +20,7 @@ import type { ZodObject } from 'zod';
 import { z } from 'zod';
 
 import { getConnectedTools } from '@utils/helpers';
+import { isImageFile } from '@utils/is-image-file';
 import { type N8nOutputParser } from '@utils/output_parsers/N8nOutputParser';
 
 /* -----------------------------------------------------------
@@ -53,10 +54,6 @@ function isTextFile(mimeType: string): boolean {
 	);
 }
 
-function isImageFile(mimeType: string): boolean {
-	return mimeType.startsWith('image/');
-}
-
 function isPdfFile(mimeType: string): boolean {
 	return mimeType === 'application/pdf';
 }
@@ -83,7 +80,7 @@ type BinaryPassthroughOptions = {
  * processing avoids encoding/streaming binary the agent is configured to ignore.
  */
 function shouldPassthroughBinary(data: IBinaryData, options: BinaryPassthroughOptions): boolean {
-	if (isImageFile(data.mimeType)) return options.passthroughBinaryImages === true;
+	if (isImageFile(data.mimeType, 'input')) return options.passthroughBinaryImages === true;
 	if (isPdfFile(data.mimeType)) return options.passthroughBinaryPdfs === true;
 	// Text-like files are attached whenever a binary message is built.
 	if (isTextFile(data.mimeType)) return true;
@@ -250,7 +247,7 @@ export async function extractBinaryMessages(
 			.filter((data) => shouldPassthroughBinary(data, options))
 			.map(async (data) => {
 				// Handle images and PDFs
-				if (isImageFile(data.mimeType)) {
+				if (isImageFile(data.mimeType, 'input')) {
 					return await processBinaryForAgentPassthrough(ctx, data, 'image_url', contentFormat);
 				} else if (isPdfFile(data.mimeType)) {
 					// Bedrock rejects a message with a document but no text block, so we label each file.

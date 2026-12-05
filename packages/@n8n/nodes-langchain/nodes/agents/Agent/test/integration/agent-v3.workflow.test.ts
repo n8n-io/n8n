@@ -298,6 +298,7 @@ describe('Agent V3 Integration', () => {
 	describe.each([true, false])('tool image passthrough (%s)', (passthroughBinaryImages) => {
 		const png =
 			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1cAAAAASUVORK5CYII=';
+		const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64');
 		const modelRequests: Array<{ messages: Array<{ role: string; tool_call_id?: string }> }> = [];
 		const workflow = testHarness.readWorkflowJSON('workflows/agent-v3-with-tool.json');
 		delete workflow.pinData;
@@ -328,7 +329,10 @@ describe('Agent V3 Integration', () => {
 					[
 						{
 							json: { description: 'Test image' },
-							binary: { data: { mimeType: 'image/png', fileName: 'fixture.png', data: png } },
+							binary: {
+								data: { mimeType: 'image/png', fileName: 'fixture.png', data: png },
+								vector: { mimeType: 'image/svg+xml', fileName: 'fixture.svg', data: svg },
+							},
 						},
 					],
 				],
@@ -362,6 +366,7 @@ describe('Agent V3 Integration', () => {
 				customAssertions: () => {
 					expect(modelRequests).toHaveLength(3);
 					for (const { messages } of modelRequests.slice(1)) {
+						expect(JSON.stringify(messages)).not.toContain(svg);
 						expect(messages).toContainEqual(
 							expect.objectContaining({
 								role: 'tool',

@@ -67,6 +67,10 @@ describe('buildSteps', () => {
 			const json = {
 				_files: {
 					stored,
+					bitmap: { ...stored, id: 'filesystem-v2:bmp', mimeType: 'image/bmp' },
+					svg: { ...stored, id: 'filesystem-v2:svg', mimeType: 'image/svg+xml' },
+					text: { ...stored, id: 'filesystem-v2:text', mimeType: 'text/plain' },
+					invalid: { ...stored, id: 'filesystem-v2:invalid', mimeType: 42 },
 					inline: { mimeType: 'image/png', data: 'YWJj' },
 				},
 			};

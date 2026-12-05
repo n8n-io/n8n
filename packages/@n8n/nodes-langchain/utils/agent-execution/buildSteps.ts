@@ -25,6 +25,7 @@ import type {
 	TextContentBlock,
 	ToolUseContentBlock,
 } from './types';
+import { isImageFile } from '../is-image-file';
 
 type AnthropicContentBlock =
 	| ThinkingContentBlock
@@ -438,7 +439,7 @@ function getToolImages(
 				)
 			: [];
 		return [...Object.values(item.binary ?? {}), ...storedFiles].filter((file) =>
-			/^image\/(jpeg|png|webp|gif)$/.test(file.mimeType),
+			isImageFile(file.mimeType, 'tool-output'),
 		);
 	});
 }
