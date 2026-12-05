@@ -138,6 +138,34 @@ describe('eval-mock-helpers', () => {
 			expect(result.endpoint).toBe('<endpoint>');
 		});
 
+		it('should fill an empty config identifier with a placeholder that is valid in a URL', () => {
+			const result = buildEvalMockCredentials([
+				credProp({ name: 'accountSid' }),
+				credProp({ name: 'businessAccountId' }),
+				credProp({ name: 'tenantId' }),
+			]);
+
+			expect(result.accountSid).toBe('mock-account-sid');
+			expect(result.businessAccountId).toBe('mock-business-account-id');
+			expect(result.tenantId).toBe('mock-tenant-id');
+		});
+
+		it('should keep an empty URL-like config property empty', () => {
+			const result = buildEvalMockCredentials([
+				credProp({ name: 'url' }),
+				credProp({ name: 'baseUrl' }),
+				credProp({ name: 'host' }),
+				credProp({ name: 'domain' }),
+				credProp({ name: 'subdomain' }),
+				credProp({ name: 'endpoint' }),
+				credProp({ name: 'server' }),
+			]);
+
+			for (const name of ['url', 'baseUrl', 'host', 'domain', 'subdomain', 'endpoint', 'server']) {
+				expect(result[name]).toBe('');
+			}
+		});
+
 		it('should handle a realistic credential with mixed secret and config properties', () => {
 			const result = buildEvalMockCredentials([
 				credProp({ name: 'accessKeyId' }),
