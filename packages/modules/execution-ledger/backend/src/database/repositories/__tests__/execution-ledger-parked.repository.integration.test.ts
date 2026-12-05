@@ -165,4 +165,59 @@ describe('ExecutionLedgerParkedRepository', () => {
 			['second', '2'],
 		]);
 	});
+
+	describe('deleteOccurredBefore', () => {
+		it('deletes rows strictly older than cutoff in batches and returns per-step counts', async () => {
+			const cutoff = new Date('2025-09-21T00:00:00.000Z');
+			await park('alpha', [
+				rawRow(1, { occurredAt: new Date('2025-09-19T12:00:00.000Z') }),
+				rawRow(2, { occurredAt: new Date('2025-09-20T23:59:59.999Z') }),
+				rawRow(3, { occurredAt: cutoff }),
+			]);
+			await park('beta', [
+				rawRow(4, { occurredAt: new Date('2025-09-18T00:00:00.000Z') }),
+				rawRow(5, { occurredAt: new Date('2025-09-22T00:00:00.000Z') }),
+			]);
+
+			const firstBatch = await txRunner.run(
+				{},
+				async (ctx) => await parked.deleteOccurredBefore(cutoff, 2, ctx),
+			);
+			expect(firstBatch).toEqual(
+				new Map([
+					['beta', 1],
+					['alpha', 1],
+				]),
+			);
+
+			const secondBatch = await txRunner.run(
+				{},
+				async (ctx) => await parked.deleteOccurredBefore(cutoff, 10, ctx),
+			);
+			expect(secondBatch).toEqual(new Map([['alpha', 1]]));
+
+			const kept = await parkedRows();
+			expect(kept.map((r) => [r.step, r.ledgerId])).toEqual([
+				['alpha', '3'],
+				['beta', '5'],
+			]);
+		});
+
+		it('throws UnexpectedError without a transaction', async () => {
+			await expect(parked.deleteOccurredBefore(new Date(), 10, {})).rejects.toThrow(
+				UnexpectedError,
+			);
+		});
+	});
+
+	describe('countRowsByStep', () => {
+		it('returns an empty object when the table is empty and grouped counts otherwise', async () => {
+			expect(await parked.countRowsByStep()).toEqual({});
+
+			await park('alpha', [rawRow(1), rawRow(2)]);
+			await park('_unreadable', [rawRow(3)]);
+
+			expect(await parked.countRowsByStep()).toEqual({ alpha: 2, _unreadable: 1 });
+		});
+	});
 });

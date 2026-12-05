@@ -1,16 +1,23 @@
-import { BaseRepository, type OperationContext, TransactionRunner } from '@n8n/db';
+import {
+	BaseRepository,
+	type OperationContext,
+	TransactionRunner,
+	UNREADABLE_ROWS_STEP,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, type EntityManager, LessThan } from '@n8n/typeorm';
 
 import { ExecutionLedgerParkedEntity } from '../entities/execution-ledger-parked.entity';
 import { coerceLedgerRow, type RawLedgerRow } from '../ledger-row.parser';
 
-/** Step name of the rows that no step could read. The step name pattern rejects it. */
-export const UNREADABLE_ROWS_STEP = '_unreadable';
+export { UNREADABLE_ROWS_STEP };
 
 /** Keeps one insert far below the Postgres limit of 65,535 parameters. */
 const INSERT_CHUNK_SIZE = 500;
+
+/** Stays well within SQLite's bind parameter limit for `IN (...)` deletes. */
+const DELETE_CHUNK_SIZE = 500;
 
 const ERROR_MAX_LENGTH = 255;
 
@@ -65,5 +72,88 @@ export class ExecutionLedgerParkedRepository {
 				.updateEntity(false)
 				.execute();
 		}
+	}
+
+	/**
+	 * Deletes up to `limit` parked rows with `occurredAt < cutoff` in `(occurredAt, id)` order.
+	 * Uses select-then-delete rather than `DELETE ... RETURNING` because `sqlite-pooled` drops
+	 * returned rows. Returns exact deleted counts per step.
+	 */
+	async deleteOccurredBefore(
+		cutoff: Date,
+		limit: number,
+		ctx: OperationContext,
+	): Promise<Map<string, number>> {
+		if (!ctx.trx) {
+			throw new UnexpectedError('Pruning parked ledger rows needs an active transaction');
+		}
+		if (!Number.isInteger(limit) || limit < 1) {
+			throw new UnexpectedError('The prune batch limit must be a positive integer', {
+				extra: { limit },
+			});
+		}
+
+		const manager = this.table.managerFor(ctx);
+		const expired = await manager.getRepository(ExecutionLedgerParkedEntity).find({
+			select: { id: true, step: true },
+			where: { occurredAt: LessThan(cutoff) },
+			order: { occurredAt: 'ASC', id: 'ASC' },
+			take: limit,
+		});
+
+		const deletedByStep = new Map<string, number>();
+		if (expired.length === 0) return deletedByStep;
+
+		const idsByStep = new Map<string, number[]>();
+		for (const { id, step } of expired) {
+			const list = idsByStep.get(step);
+			if (list) list.push(id);
+			else idsByStep.set(step, [id]);
+		}
+
+		for (const [step, ids] of idsByStep) {
+			const deleted = await this.deleteIdsForStep(manager, step, ids);
+			if (deleted > 0) deletedByStep.set(step, deleted);
+		}
+
+		return deletedByStep;
+	}
+
+	/** Counts parked rows per step using an index-only scan on `(step, ledgerId)`. */
+	async countRowsByStep(ctx: OperationContext = {}): Promise<Record<string, number>> {
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(ExecutionLedgerParkedEntity, 'parked')
+			.select('parked.step', 'step')
+			.addSelect('COUNT(*)', 'count')
+			.groupBy('parked.step')
+			.getRawMany<{ step: string; count: string | number }>();
+
+		const counts: Record<string, number> = {};
+		for (const { step, count } of rows) {
+			counts[step] = Number(count);
+		}
+		return counts;
+	}
+
+	private async deleteIdsForStep(
+		manager: EntityManager,
+		step: string,
+		ids: readonly number[],
+	): Promise<number> {
+		let deleted = 0;
+
+		for (let offset = 0; offset < ids.length; offset += DELETE_CHUNK_SIZE) {
+			const chunk = ids.slice(offset, offset + DELETE_CHUNK_SIZE);
+			const result = await manager
+				.createQueryBuilder()
+				.delete()
+				.from(ExecutionLedgerParkedEntity)
+				.where('step = :step AND id IN (:...ids)', { step, ids: chunk })
+				.execute();
+			deleted += result.affected ?? 0;
+		}
+
+		return deleted;
 	}
 }
