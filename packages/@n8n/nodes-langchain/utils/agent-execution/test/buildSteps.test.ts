@@ -1,7 +1,7 @@
 import { AIMessage } from '@langchain/core/messages';
 import fc from 'fast-check';
 import type { EngineResponse, IDataObject } from 'n8n-workflow';
-import { NodeConnectionTypes } from 'n8n-workflow';
+import { BINARY_MODE_COMBINED, NodeConnectionTypes } from 'n8n-workflow';
 
 import { buildSteps } from '../buildSteps';
 import type { RequestResponseMetadata, ToolCallData } from '../types';
@@ -59,6 +59,47 @@ describe('buildSteps', () => {
 				},
 				observation: JSON.stringify([{ result: '4' }]),
 			});
+		});
+
+		it('reads stored image references only from combined binary results for the current item', () => {
+			const stored = { id: 'filesystem-v2:fixture', mimeType: 'image/png', data: '' };
+			const unrelated = { ...stored, id: 'filesystem-v2:other-item' };
+			const json = {
+				_files: {
+					stored,
+					bitmap: { ...stored, id: 'filesystem-v2:bmp', mimeType: 'image/bmp' },
+					svg: { ...stored, id: 'filesystem-v2:svg', mimeType: 'image/svg+xml' },
+					text: { ...stored, id: 'filesystem-v2:text', mimeType: 'text/plain' },
+					invalid: { ...stored, id: 'filesystem-v2:invalid', mimeType: 42 },
+					inline: { mimeType: 'image/png', data: 'YWJj' },
+				},
+			};
+			const toolResult = (index: number, item: IDataObject) => ({
+				action: {
+					actionType: 'ExecutionNodeAction' as const,
+					nodeName: 'Image',
+					input: {},
+					type: NodeConnectionTypes.AiTool,
+					id: `call_${index}`,
+					metadata: { itemIndex: index },
+				},
+				data: {
+					data: { ai_tool: [[{ json: item }]] },
+					executionTime: 0,
+					startTime: 0,
+					executionIndex: 0,
+					source: [],
+				},
+			});
+			const response: EngineResponse<RequestResponseMetadata> = {
+				actionResponses: [toolResult(0, json), toolResult(1, { _files: { unrelated } })],
+				metadata: {},
+			};
+
+			const [step] = buildSteps(response, 0, { binaryMode: BINARY_MODE_COMBINED });
+			expect(step.toolImages).toEqual([stored]);
+			expect(step.observation).toBe(JSON.stringify([json]));
+			expect(buildSteps(response, 0, {})[0].toolImages).toBeUndefined();
 		});
 
 		it('should handle multiple tool responses', () => {

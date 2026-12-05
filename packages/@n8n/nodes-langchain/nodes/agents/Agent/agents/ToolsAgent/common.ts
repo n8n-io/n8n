@@ -20,6 +20,7 @@ import type { ZodObject } from 'zod';
 import { z } from 'zod';
 
 import { getConnectedTools } from '@utils/helpers';
+import { isImageFile } from '@utils/is-image-file';
 import { type N8nOutputParser } from '@utils/output_parsers/N8nOutputParser';
 
 /* -----------------------------------------------------------
@@ -53,10 +54,6 @@ function isTextFile(mimeType: string): boolean {
 	);
 }
 
-function isImageFile(mimeType: string): boolean {
-	return mimeType.startsWith('image/');
-}
-
 function isPdfFile(mimeType: string): boolean {
 	return mimeType === 'application/pdf';
 }
@@ -64,6 +61,13 @@ function isPdfFile(mimeType: string): boolean {
 // Fallback used only when the AiConfig cannot be resolved from the DI container
 // (e.g. in unit tests). At runtime the configured value is authoritative.
 const DEFAULT_MAX_PASSTHROUGH_BINARY_SIZE_BYTES = 50 * 1024 * 1024;
+
+export function getAgentBinarySizeLimit() {
+	return (
+		Container.get(AiConfig)?.maxAgentPassthroughBinarySizeBytes ??
+		DEFAULT_MAX_PASSTHROUGH_BINARY_SIZE_BYTES
+	);
+}
 
 type BinaryPassthroughOptions = {
 	passthroughBinaryImages?: boolean;
@@ -76,7 +80,7 @@ type BinaryPassthroughOptions = {
  * processing avoids encoding/streaming binary the agent is configured to ignore.
  */
 function shouldPassthroughBinary(data: IBinaryData, options: BinaryPassthroughOptions): boolean {
-	if (isImageFile(data.mimeType)) return options.passthroughBinaryImages === true;
+	if (isImageFile(data.mimeType, 'input')) return options.passthroughBinaryImages === true;
 	if (isPdfFile(data.mimeType)) return options.passthroughBinaryPdfs === true;
 	// Text-like files are attached whenever a binary message is built.
 	if (isTextFile(data.mimeType)) return true;
@@ -165,9 +169,7 @@ async function processBinaryForAgentPassthrough(
 	// documents cap the request payload, so we reject early with a clear message
 	// instead of surfacing an opaque provider-side error. The limit is
 	// configurable via N8N_AI_AGENT_MAX_PASSTHROUGH_BINARY_SIZE_BYTES.
-	const maxSizeInBytes =
-		Container.get(AiConfig)?.maxAgentPassthroughBinarySizeBytes ??
-		DEFAULT_MAX_PASSTHROUGH_BINARY_SIZE_BYTES;
+	const maxSizeInBytes = getAgentBinarySizeLimit();
 	// Decode the base64 length exactly (Buffer.byteLength accounts for padding).
 	const sizeInBytes = Buffer.byteLength(base64Data, 'base64');
 	if (sizeInBytes > maxSizeInBytes) {
@@ -245,7 +247,7 @@ export async function extractBinaryMessages(
 			.filter((data) => shouldPassthroughBinary(data, options))
 			.map(async (data) => {
 				// Handle images and PDFs
-				if (isImageFile(data.mimeType)) {
+				if (isImageFile(data.mimeType, 'input')) {
 					return await processBinaryForAgentPassthrough(ctx, data, 'image_url', contentFormat);
 				} else if (isPdfFile(data.mimeType)) {
 					// Bedrock rejects a message with a document but no text block, so we label each file.

@@ -2,8 +2,20 @@ import type { SerializedConstructor } from '@langchain/core/load/serializable';
 import { AIMessage, coerceMessageLikeToMessage } from '@langchain/core/messages';
 import { isRecord } from '@n8n/utils/is-record';
 import omit from 'lodash/omit';
-import { nodeNameToToolName } from 'n8n-workflow';
-import type { EngineResponse, EngineResult, IDataObject } from 'n8n-workflow';
+import {
+	BINARY_IN_JSON_PROPERTY,
+	BINARY_MODE_COMBINED,
+	isBinaryValue,
+	nodeNameToToolName,
+} from 'n8n-workflow';
+import type {
+	EngineResponse,
+	EngineResult,
+	IBinaryData,
+	IDataObject,
+	ITaskData,
+	WorkflowSettingsBinaryMode,
+} from 'n8n-workflow';
 
 import type {
 	RequestResponseMetadata,
@@ -13,6 +25,7 @@ import type {
 	TextContentBlock,
 	ToolUseContentBlock,
 } from './types';
+import { isImageFile } from '../is-image-file';
 
 type AnthropicContentBlock =
 	| ThinkingContentBlock
@@ -413,6 +426,24 @@ function buildObservation(toolData: {
 	return JSON.stringify('');
 }
 
+function getToolImages(
+	toolData: ITaskData,
+	binaryMode?: WorkflowSettingsBinaryMode,
+): IBinaryData[] {
+	return (toolData.data?.ai_tool?.[0] ?? []).flatMap((item) => {
+		const files =
+			binaryMode === BINARY_MODE_COMBINED ? item.json[BINARY_IN_JSON_PROPERTY] : undefined;
+		const storedFiles = isRecord(files)
+			? Object.values(files).filter(
+					(file): file is IBinaryData => isBinaryValue(file) && typeof file.id === 'string',
+				)
+			: [];
+		return [...Object.values(item.binary ?? {}), ...storedFiles].filter((file) =>
+			isImageFile(file.mimeType, 'tool-output'),
+		);
+	});
+}
+
 const SERIALIZED_AI_MESSAGE_ID = ['langchain_core', 'messages', 'AIMessage'];
 
 /**
@@ -460,6 +491,7 @@ function reviveAIMessage<T>(message: T): T | AIMessage {
 export function buildSteps(
 	response: EngineResponse<RequestResponseMetadata> | undefined,
 	itemIndex: number,
+	toolImagesOptions?: { binaryMode?: WorkflowSettingsBinaryMode },
 ): ToolCallData[] {
 	const steps: ToolCallData[] = [];
 
@@ -545,6 +577,9 @@ export function buildSteps(
 		const { tool, toolInput, toolId, toolName, nodeName, providerMetadata } = batchTools[i];
 
 		const observation = buildObservation(tool.data);
+		const toolImages = toolImagesOptions
+			? getToolImages(tool.data, toolImagesOptions.binaryMode)
+			: [];
 
 		// Exclude metadata fields (id, log, type) from the tool input forwarded to the result
 		const { id, log, type, ...toolInputForResult } = toolInput;
@@ -583,6 +618,7 @@ export function buildSteps(
 				...(tool.data.error && { errored: true }),
 			},
 			observation,
+			...(toolImages.length > 0 && { toolImages }),
 			itemIndex,
 		});
 	}
