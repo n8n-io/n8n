@@ -96,33 +96,30 @@ export class ExpressionEngineConfig {
 	allowWebhookIsolateSkip: boolean = true;
 
 	/**
-	 * Experimental: lazy isolate acquisition. Acquire calls only open a scope,
-	 * and an isolate is created on the first expression that actually needs the
-	 * engine. Scopes that evaluate no expression never consume an isolate. When
-	 * the pool is exhausted, the isolate is built synchronously on the request
-	 * path (see the `expression.pool.cold_start_sync` metrics).
+	 * Whether n8n waits for the first expression that needs the expression
+	 * engine before it creates an isolate. An execution that evaluates no such
+	 * expression never uses an isolate. Set to false to reserve an isolate at
+	 * the start of each execution.
 	 */
 	@Env('N8N_EXPRESSION_ENGINE_LAZY_ACQUIRE')
-	lazyAcquire: boolean = false;
+	lazyAcquire: boolean = true;
 
 	/**
-	 * Experimental: reuse the V8 compile cache for the expression runtime
-	 * bundle. The first bundle compile produces V8 cached data, and every
-	 * later isolate build consumes it, skipping re-parsing the bundle. V8
-	 * validates the cached data and silently recompiles when it is stale.
-	 * Only affects the `vm` engine.
+	 * Whether n8n reuses V8's compile cache when it creates an isolate, which
+	 * makes creation faster. Set to false to compile the expression runtime
+	 * again for each isolate. Only affects the `vm` engine.
 	 */
 	@Env('N8N_EXPRESSION_ENGINE_COMPILE_CACHE')
-	compileCache: boolean = false;
+	compileCache: boolean = true;
 
 	/**
-	 * Experimental: fast native evaluation. Simple expressions are evaluated
-	 * directly by n8n instead of the expression engine, so they never need an
-	 * isolate. Every other expression is evaluated by the engine as before.
+	 * Whether n8n evaluates simple expressions directly instead of in the
+	 * expression engine, which is faster. The engine still evaluates every
+	 * other expression. Set to false to evaluate all expressions in the engine.
 	 * Applies to every engine.
 	 */
 	@Env('N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION')
-	nativeEvaluation: boolean = false;
+	nativeEvaluation: boolean = true;
 
 	/**
 	 * Experimental: share of simple expressions, from 0 to 1,
