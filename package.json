@@ -189,7 +189,8 @@
       "sharp": "0.35.5",
       "jose@<6.2.9": "6.2.9",
       "browserslist@<4.28.7": "4.28.7",
-      "moment": "2.31.0"
+      "moment": "2.31.0",
+      "@icetee/ftp>xregexp": "npm:empty-npm-package@1.0.0"
     },
     "patchedDependencies": {
       "bull@4.16.4": "patches/bull@4.16.4.patch",
@@ -207,7 +208,8 @@
       "v-code-diff": "patches/v-code-diff.patch",
       "lodash@4.18.1": "patches/lodash@4.18.1.patch",
       "weaviate-client@3.6.2": "patches/weaviate-client@3.6.2.patch",
-      "@n8n/typeorm@0.3.20-15": "patches/@n8n__typeorm@0.3.20-15.patch"
+      "@n8n/typeorm@0.3.20-15": "patches/@n8n__typeorm@0.3.20-15.patch",
+      "@icetee/ftp@0.3.15": "patches/@icetee__ftp@0.3.15.patch"
     }
   }
 }
