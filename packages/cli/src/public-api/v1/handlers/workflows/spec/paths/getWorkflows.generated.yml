@@ -62,6 +62,36 @@ parameters:
     required: false
     name: includeParentFolder
     in: query
+  - schema:
+      type: string
+      enum:
+        - id
+        - name
+        - createdAt
+        - updatedAt
+        - active
+        - isArchived
+        - triggerCount
+        - activeVersionId
+        - versionId
+        - versionCounter
+        - description
+        - sourceWorkflowId
+      description: Workflow field to sort by. The default is `id`. Sorting by `name` ignores letter case.
+      example: updatedAt
+    required: false
+    name: sortBy
+    in: query
+  - schema:
+      type: string
+      enum:
+        - asc
+        - desc
+      description: '`asc` sorts ascending and `desc` sorts descending. The default is `asc`.'
+      example: desc
+    required: false
+    name: sortOrder
+    in: query
 responses:
   '200':
     description: Operation successful.

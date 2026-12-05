@@ -333,7 +333,17 @@ export { GetWorkflowQueryDto } from './workflows/get-workflow-query.dto';
 export { UpdateWorkflowPublicDto } from './workflows/update-workflow-public.dto';
 export { PUBLIC_API_IGNORED_NODE_FIELDS } from './workflows/base-workflow-public.dto';
 export { UpdateWorkflowQueryDto } from './workflows/update-workflow-query.dto';
-export { ListWorkflowsQueryDto } from './workflows/list-workflows-query.dto';
+export {
+	DEFAULT_WORKFLOW_LIST_SORT_FIELD,
+	DEFAULT_WORKFLOW_LIST_SORT_ORDER,
+	isWorkflowListSortField,
+	isWorkflowListSortOrder,
+	ListWorkflowsQueryDto,
+	WORKFLOW_LIST_SORT_FIELDS,
+	WORKFLOW_LIST_SORT_ORDERS,
+	type WorkflowListSortField,
+	type WorkflowListSortOrder,
+} from './workflows/list-workflows-query.dto';
 export {
 	ListCallableSubworkflowsQueryDto,
 	type CallableSubworkflow,
