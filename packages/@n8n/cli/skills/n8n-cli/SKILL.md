@@ -355,6 +355,11 @@ Key points:
   need it. Do not run `connect` before each command.
 - A project can have one environment for each direction. A direction without a
   project environment uses the instance environment.
+- `add-project` with a Promote environment commits the removal of the project
+  to the base branch of the instance Promote environment, when that repository
+  holds the project. The provider credentials need push access to that base
+  branch. When the Git host rejects the push, for example on a protected branch,
+  the link fails and nothing is saved. Other Git errors are those of a `promote`.
 - `apply` and `apply-continue` import nothing on exit code `3` (`source-changed`
   or `preview-changed`) or `4` (`blocked`). Check `$?`, or the `status` field in JSON output, before you
   read `counts`. With `--json`, a `blocked` result lists what is missing under

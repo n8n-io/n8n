@@ -2626,6 +2626,37 @@ describe('Promotions in Public API', () => {
 			expect(await linkOf(project.id)).toBeNull();
 		});
 
+		it('refuses every link while the project environments switch is off, and still unlinks', async () => {
+			const agent = testServer.publicApiAgentFor(owner);
+			const applyId = await createProjectEnvironment(agent, 'Apply');
+			const promoteId = await createProjectEnvironment(agent, 'Promote', promoteEnvironment);
+			const linked = await createTeamProject('Linked project', owner);
+			const other = await createTeamProject('Other project', owner);
+			await agent.post(`/promotions/environments/${applyId}/projects/${linked.id}`);
+			// The settings API refuses this while project environments exist, so write the row.
+			await Container.get(SettingsRepository).upsertByKey(
+				'promotions.projectEnvironments',
+				'false',
+				false,
+				{},
+			);
+
+			const links = [
+				await agent.post(`/promotions/environments/${applyId}/projects/${other.id}`),
+				await agent.post(`/promotions/environments/${promoteId}/projects/${other.id}`),
+			];
+			const unlink = await agent.delete(
+				`/promotions/environments/${applyId}/projects/${linked.id}`,
+			);
+
+			for (const link of links) {
+				expect(link.status).toBe(403);
+				expect(link.body.message).toBe('Project environments are not available on this instance');
+			}
+			expect(unlink.status).toBe(204);
+			expect(await Container.get(PromotionEnvironmentProjectRepository).count()).toBe(0);
+		});
+
 		it('refuses to create a project-scoped environment, and to add or remove a project, when project environments are not available', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const id = await createProjectEnvironment(agent, 'First');
@@ -3707,7 +3738,7 @@ describe('Promotions in Public API', () => {
 			expect(continued.body.message).toBe('The promotion environment is for promote, not apply');
 		});
 
-		it('refuses Promote and Apply on a project environment', async () => {
+		it('refuses the instance Promote and Apply routes on a project environment', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const providerId = await createProvider(agent);
 			const applyId = await createEnvironment(agent, { scope: 'projects', providerId });

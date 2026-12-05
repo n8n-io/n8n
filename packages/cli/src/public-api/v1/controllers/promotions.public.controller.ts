@@ -553,7 +553,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Link a project to a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Links a team project to a project-scoped environment. A project can have one environment for each direction. A direction without a project environment uses the instance environment.',
+			'Links a team project to a project-scoped environment. A project can have one environment for each direction. A direction without a project environment uses the instance environment. A link to a Promote environment first removes the project from the repository of the instance Promote environment, when that repository holds the project. n8n commits the removal to the base branch and pushes it. This commit does not use a promotion branch (`createBranchOnPromotion`) and does not wait for an approval. Another operation on the instance Promote environment returns 423. The provider credentials need push access to the base branch of the instance Promote environment. When the Git host rejects the push, for example on a protected branch, the link fails with 400 and nothing is saved. Other Git errors are those of a Promote (400 or 503).',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionEnvironmentProjectPublicDto)
@@ -561,6 +561,7 @@ export class PromotionsPublicController {
 	@ApiErrorResponse(403)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409)
+	@ApiErrorResponse(423)
 	@ApiErrorResponse(503)
 	async addProjectToPromotionEnvironment(
 		req: AuthenticatedRequest,
@@ -569,11 +570,10 @@ export class PromotionsPublicController {
 		promotionEnvironmentId: string,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 	): Promise<PromotionEnvironmentProjectPublicDto> {
-		return await (await this.environmentsService()).addProject({
-			user: req.user,
-			environmentId: promotionEnvironmentId,
-			projectId,
-		});
+		return await (await this.environmentsService()).addProject(
+			{ user: req.user, environmentId: promotionEnvironmentId, projectId },
+			req.ctx,
+		);
 	}
 
 	@Delete('/environments/:promotionEnvironmentId/projects/:projectId')

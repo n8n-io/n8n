@@ -16,6 +16,7 @@ import {
 	CredentialsRepository,
 	FolderRepository,
 	ProjectRepository,
+	SettingsRepository,
 	SharedWorkflowRepository,
 	TagRepository,
 	type User,
@@ -59,6 +60,7 @@ import type { PromotionEnvironment } from '../database/entities/promotion-enviro
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
+import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionsService } from '../promotions.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
@@ -301,6 +303,12 @@ it("previews against the project's environment, not the instance one", async () 
 		direction: 'promote',
 		settings: { schemaVersion: 1, baseBranchName: 'production', createBranchOnPromotion: false },
 	});
+	vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+	onTestFinished(async () => {
+		vi.unstubAllEnvs();
+		await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
+	});
+	await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
 	await Container.get(PromotionEnvironmentProjectRepository).linkProject(
 		linked.id,
 		projectPromote.id,
