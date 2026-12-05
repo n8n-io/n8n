@@ -81,4 +81,80 @@ describe('AgentProjectDeletionRepository', () => {
 		await expect(repository.withWritableProject(projectId, write)).rejects.toThrow('being deleted');
 		expect(write).not.toHaveBeenCalled();
 	});
+
+	describe('withWritableProjects', () => {
+		let otherProjectId: string;
+
+		beforeEach(async () => {
+			otherProjectId = (await createTeamProject()).id;
+		});
+
+		afterEach(async () => {
+			await Container.get(SettingsRepository).delete({
+				key: `agents.projectDeletion.${otherProjectId}`,
+			});
+			await Container.get(ProjectRepository).delete(otherProjectId);
+		});
+
+		it('admits a write when no project of the fence is being deleted', async () => {
+			const write = vi.fn(async () => 'saved');
+
+			await expect(
+				repository.withWritableProjects([projectId, otherProjectId, projectId], write),
+			).resolves.toBe('saved');
+			expect(write).toHaveBeenCalledOnce();
+		});
+
+		it('refuses the write when any project of the fence is being deleted', async () => {
+			await repository.beginDeletion(otherProjectId);
+			const write = vi.fn(async () => undefined);
+
+			await expect(
+				otherMain.withWritableProjects([projectId, otherProjectId], write),
+			).rejects.toThrow('being deleted');
+			expect(write).not.toHaveBeenCalled();
+		});
+
+		it('refuses a write without a project to fence on', async () => {
+			const write = vi.fn(async () => undefined);
+
+			await expect(repository.withWritableProjects([], write)).rejects.toThrow(
+				'at least one project',
+			);
+			expect(write).not.toHaveBeenCalled();
+		});
+
+		it('refuses the write when a project of the fence is gone', async () => {
+			await Container.get(ProjectRepository).delete(otherProjectId);
+			const write = vi.fn(async () => undefined);
+
+			await expect(
+				repository.withWritableProjects([projectId, otherProjectId], write),
+			).rejects.toThrow('being deleted');
+			expect(write).not.toHaveBeenCalled();
+		});
+
+		it('makes deletion of any project of the fence wait for an admitted write', async () => {
+			const entered = createDeferredPromise<undefined>();
+			const release = createDeferredPromise<undefined>();
+			const events: string[] = [];
+			const write = repository.withWritableProjects([projectId, otherProjectId], async () => {
+				entered.resolve(undefined);
+				await release.promise;
+				events.push('write finished');
+			});
+			await entered.promise;
+			const deletion = otherMain.beginDeletion(otherProjectId).then(() => {
+				events.push('deletion marked');
+			});
+			try {
+				await new Promise((resolve) => setTimeout(resolve, 25));
+				expect(events).toEqual([]);
+			} finally {
+				release.resolve(undefined);
+			}
+			await Promise.all([write, deletion]);
+			expect(events).toEqual(['write finished', 'deletion marked']);
+		});
+	});
 });

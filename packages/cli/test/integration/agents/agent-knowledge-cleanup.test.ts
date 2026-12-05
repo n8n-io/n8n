@@ -23,6 +23,8 @@ import { createOwner } from '../shared/db/users';
 describe('Knowledge cleanup with the module disabled', () => {
 	let dataSource: DataSource;
 	let fileTable: string;
+	let collectionTable: string;
+	let collectionFileTable: string;
 	let agents: AgentRepository;
 	let binaryData: BinaryDataRepository;
 	let fsByteStore: FsByteStoreService;
@@ -36,10 +38,14 @@ describe('Knowledge cleanup with the module disabled', () => {
 		await testDb.init();
 		dataSource = Container.get(DataSource);
 		const { driver, options } = dataSource;
-		fileTable = driver.buildTableName(
-			`${options.entityPrefix ?? ''}agent_files`,
-			options.type === 'postgres' ? options.schema : undefined,
-		);
+		const tableName = (name: string) =>
+			driver.buildTableName(
+				`${options.entityPrefix ?? ''}${name}`,
+				options.type === 'postgres' ? options.schema : undefined,
+			);
+		fileTable = tableName('agent_files');
+		collectionTable = tableName('knowledge_collection');
+		collectionFileTable = tableName('knowledge_file');
 		agents = Container.get(AgentRepository);
 		binaryData = Container.get(BinaryDataRepository);
 	});
@@ -98,6 +104,66 @@ describe('Knowledge cleanup with the module disabled', () => {
 		return { agentId: agent.id, storedAt, storageKey, content };
 	}
 
+	/** A file in the private collection of a new agent. The rows go in raw: the module is off. */
+	async function createAgentWithPrivateCollectionFile(projectId: string, storedAt: 'db' | 'fs') {
+		const agent = await createTestAgent({
+			name: 'Knowledge agent',
+			projectId,
+			schema: null,
+			integrations: [],
+		});
+		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
+			agent.identityId,
+		);
+		const collectionId = generateNanoId();
+		const fileId = generateNanoId();
+		const storageKey =
+			storedAt === 'db' ? uuid() : `knowledge-collections/${collectionId}/files/${fileId}/content`;
+		const content = Buffer.from('Private knowledge');
+		if (storedAt === 'db') {
+			await binaryData.insert({
+				fileId: storageKey,
+				sourceType: 'agent_file',
+				sourceId: fileId,
+				data: content,
+				mimeType: 'text/plain',
+				fileName: 'notes.txt',
+				fileSize: content.length,
+			});
+		} else {
+			await fsByteStore.write(storageKey, content);
+		}
+		await dataSource
+			.createQueryBuilder()
+			.insert()
+			.into(collectionTable)
+			.values({
+				id: collectionId,
+				name: `agent-${agent.id}`,
+				slug: `agent_${collectionId}`.slice(0, 24),
+				kind: 'agent',
+				agentId: agent.id,
+				projectId: personalProject.id,
+				isGlobal: false,
+			})
+			.execute();
+		await dataSource
+			.createQueryBuilder()
+			.insert()
+			.into(collectionFileTable)
+			.values({
+				id: fileId,
+				knowledgeCollectionId: collectionId,
+				name: 'notes.txt',
+				storedAt,
+				storageKey,
+				mimeType: 'text/plain',
+				fileSizeBytes: content.length,
+			})
+			.execute();
+		return { agentId: agent.id, collectionId, storedAt, storageKey, content };
+	}
+
 	async function storedContent(file: { storedAt: 'db' | 'fs'; storageKey: string }) {
 		return file.storedAt === 'db'
 			? await binaryData.findContentByFileId(file.storageKey)
@@ -109,6 +175,15 @@ describe('Knowledge cleanup with the module disabled', () => {
 			.createQueryBuilder()
 			.select('id')
 			.from(fileTable, 'file')
+			.where(`${dataSource.driver.escape('agentId')} = :agentId`, { agentId })
+			.getRawMany<{ id: string }>();
+	}
+
+	async function collectionRowsForAgent(agentId: string) {
+		return await dataSource
+			.createQueryBuilder()
+			.select('id')
+			.from(collectionTable, 'collection')
 			.where(`${dataSource.driver.escape('agentId')} = :agentId`, { agentId })
 			.getRawMany<{ id: string }>();
 	}
@@ -129,6 +204,26 @@ describe('Knowledge cleanup with the module disabled', () => {
 			expect(await fileRowsForAgent(deleted.agentId)).toEqual([]);
 			expect(await storedContent(deleted)).toBeNull();
 			expect(await fileRowsForAgent(kept.agentId)).toHaveLength(1);
+			expect(await storedContent(kept)).toEqual(kept.content);
+		},
+	);
+
+	it.each(['db', 'fs'] as const)(
+		'deletes the %s bytes of the private collection of the agent with the agent',
+		async (storedAt) => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Agent deletion', owner);
+			const deleted = await createAgentWithPrivateCollectionFile(project.id, storedAt);
+			const kept = await createAgentWithPrivateCollectionFile(project.id, storedAt);
+
+			expect(await storedContent(deleted)).toEqual(deleted.content);
+
+			await Container.get(AgentsService).delete(deleted.agentId, owner, project.id);
+
+			expect(await agents.findById(deleted.agentId)).toBeNull();
+			expect(await collectionRowsForAgent(deleted.agentId)).toEqual([]);
+			expect(await storedContent(deleted)).toBeNull();
+			expect(await collectionRowsForAgent(kept.agentId)).toHaveLength(1);
 			expect(await storedContent(kept)).toEqual(kept.content);
 		},
 	);
