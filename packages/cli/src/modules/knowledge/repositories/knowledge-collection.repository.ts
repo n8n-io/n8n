@@ -39,6 +39,7 @@ export class KnowledgeCollectionRepository {
 		this.table = new KnowledgeCollectionTable(dataSource, transactionRunner);
 	}
 
+	/** Both kinds, as the unique index on the project and the name. */
 	async existsByProjectIdAndName(
 		projectId: string,
 		name: string,
@@ -47,12 +48,15 @@ export class KnowledgeCollectionRepository {
 		return await this.table.managerFor(ctx).existsBy(KnowledgeCollection, { projectId, name });
 	}
 
+	/** A private collection has a project too, so the kind decides. */
 	async findByIdAndProjectId(
 		id: string,
 		projectId: string,
 		ctx: OperationContext,
 	): Promise<KnowledgeCollection | null> {
-		return await this.table.managerFor(ctx).findOneBy(KnowledgeCollection, { id, projectId });
+		return await this.table
+			.managerFor(ctx)
+			.findOneBy(KnowledgeCollection, { id, projectId, kind: 'shared' });
 	}
 
 	/** The ids of the agents that use the collection. */
@@ -287,7 +291,7 @@ export class KnowledgeCollectionRepository {
 
 	/**
 	 * Adds the home project and the totals to each collection. A collection
-	 * without a home project is left out: only shared collections have one.
+	 * whose home project is gone is left out.
 	 */
 	private async summarize(
 		collections: KnowledgeCollection[],
@@ -295,9 +299,7 @@ export class KnowledgeCollectionRepository {
 	): Promise<KnowledgeCollectionSummary[]> {
 		const manager = this.table.managerFor(ctx);
 		const collectionIds = collections.map((collection) => collection.id);
-		const projectIds = [
-			...new Set(collections.flatMap((collection) => collection.projectId ?? [])),
-		];
+		const projectIds = [...new Set(collections.map((collection) => collection.projectId))];
 
 		if (projectIds.length === 0) {
 			return [];
@@ -311,7 +313,7 @@ export class KnowledgeCollectionRepository {
 		]);
 
 		return collections.flatMap((collection) => {
-			const homeProject = collection.projectId ? homeProjects.get(collection.projectId) : undefined;
+			const homeProject = homeProjects.get(collection.projectId);
 
 			if (!homeProject) {
 				return [];

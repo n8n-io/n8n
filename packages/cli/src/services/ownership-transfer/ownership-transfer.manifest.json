@@ -157,7 +157,7 @@
 		{
 			"name": "KnowledgeCollection",
 			"path": "packages/cli/src/modules/knowledge/entities/knowledge-collection.entity.ts",
-			"reason": "Dropped with its owner project through the foreign-key cascade until project deletion can transfer collections. Its files, vector stores, share rows and agent dependencies go with it. An agent collection has no project and goes with its agent."
+			"reason": "Dropped with its owner project through the foreign-key cascade until project deletion can transfer collections. Its files, vector stores, share rows and agent dependencies go with it. The project of an agent collection is the personal project of the service account of its agent, so it goes with its agent or with that account."
 		},
 		{
 			"name": "SharedKnowledgeCollection",
