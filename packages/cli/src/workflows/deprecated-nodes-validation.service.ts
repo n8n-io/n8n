@@ -74,7 +74,7 @@ export class DeprecatedNodesValidationService {
 	validateOnUpdate(incomingNodes: INode[], existingNodes: INode[], workflowId?: string): void {
 		if (!this.nodesConfig.blockDeprecated) return;
 
-		const existingById = new Map(existingNodes.map((n) => [n.id, n]));
+		const existingById = new Map(existingNodes.filter((n) => n.id).map((n) => [n.id, n]));
 		const violations: DeprecatedNodeViolation[] = [];
 
 		for (const incoming of incomingNodes) {
@@ -86,7 +86,9 @@ export class DeprecatedNodesValidationService {
 				nodeType: incoming.type,
 				replacedByNodeType: description.replacedByNodeType,
 			};
-			const before = existingById.get(incoming.id);
+			// Consume each matched id once so duplicate incoming nodes cannot reuse an existing deprecated node.
+			const before = incoming.id ? existingById.get(incoming.id) : undefined;
+			if (before) existingById.delete(incoming.id);
 			// A stored node that was not deprecated counts as adding one, so a node cannot be moved back onto a deprecated version.
 			if (!before || !this.deprecatedDescription(before)) {
 				violations.push({ kind: 'added', ...violation });
