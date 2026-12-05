@@ -21,13 +21,6 @@ export class ProjectTabsComponent {
 			.click();
 	}
 
-	async clickDataTablesTab() {
-		await this.page
-			.getByTestId('project-tabs')
-			.getByRole('tab', { name: /data tables/i })
-			.click();
-	}
-
 	async clickVariablesTab() {
 		await this.page
 			.getByTestId('project-tabs')
