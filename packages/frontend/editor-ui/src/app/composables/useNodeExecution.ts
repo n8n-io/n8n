@@ -134,11 +134,12 @@ export function useNodeExecution(
 	const isWebhookNode = computed(() => nodeType.value?.name === WEBHOOK_NODE_TYPE);
 
 	const isNodeRunning = computed(() => {
-		if (!workflowExecutionStateStore.value.isWorkflowRunning) return false;
+		const nodeName = nodeRef.value?.name;
+		if (!nodeName || !workflowExecutionStateStore.value.isWorkflowRunning) return false;
 		const triggeredNode = workflowExecutionStateStore.value.activeExecutionExecutedNode;
 		return (
-			workflowExecutionStateStore.value.executingNode.isNodeExecuting(nodeRef.value?.name ?? '') ||
-			triggeredNode === nodeRef.value?.name
+			workflowExecutionStateStore.value.executingNode.isNodeExecuting(nodeName) ||
+			triggeredNode === nodeName
 		);
 	});
 
