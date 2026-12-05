@@ -638,12 +638,13 @@ const { observe: observeLoadMore, disconnect: disconnectLoadMore } = useIntersec
 });
 
 // After a failed batch, the list loads more only when the user scrolls or the list refreshes.
-// A new observer would report at once and send the failed request again without end.
+// A new observer would report at once and send the failed request again without end. A reset
+// that clears the failure lets the list load more again.
 const waitsAfterFailure = ref(false);
 watch(
 	() => props.resourcesLoadMoreFailed,
 	(failed) => {
-		if (failed) waitsAfterFailure.value = true;
+		waitsAfterFailure.value = !!failed;
 	},
 );
 watch(

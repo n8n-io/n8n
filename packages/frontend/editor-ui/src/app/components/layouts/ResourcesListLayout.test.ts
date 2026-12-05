@@ -415,6 +415,24 @@ describe('ResourcesListLayout', () => {
 			expect(observe).toHaveBeenCalledTimes(1);
 		});
 
+		it('loads more again when the failure clears without a scroll', async () => {
+			const { rerender } = renderComponent({
+				props: {
+					resources: TEST_WORKFLOWS,
+					type: 'list-paginated',
+					totalItems: TEST_WORKFLOWS.length + 10,
+				},
+			});
+			await waitAllPromises();
+
+			await rerender({ resourcesLoadMoreFailed: true });
+			observe.mockClear();
+			await rerender({ resourcesLoadMoreFailed: false });
+			await waitAllPromises();
+
+			expect(observe).toHaveBeenCalledTimes(1);
+		});
+
 		it('should show the total count in the column header', async () => {
 			const { getByTestId } = renderComponent({
 				props: {
