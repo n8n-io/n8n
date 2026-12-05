@@ -21,6 +21,7 @@ import {
 	createBuildWorkflowTool,
 } from '../build-workflow.tool';
 import { collectHostSdkValidatorWarnings } from '../host-sdk-validation';
+import { detectCodeNodeSecrets } from '../detect-code-node-secrets.service';
 import { prepareWorkflowSetup } from '../prepare-workflow-setup';
 import {
 	buildCredentialMap,
@@ -137,6 +138,9 @@ vi.mock('@n8n/agents/catalog', async (importOriginal) => {
 // LLM-backed services must never hit the network from unit tests.
 vi.mock('../classify-node-destructiveness.service', () => ({
 	classifyNodesForSimulation: vi.fn(async () => await Promise.resolve([])),
+}));
+vi.mock('../detect-code-node-secrets.service', () => ({
+	detectCodeNodeSecrets: vi.fn(async () => await Promise.resolve([])),
 }));
 vi.mock('../generate-simulation-fixtures.service', async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -282,6 +286,113 @@ describe('createBuildWorkflowTool', () => {
 			informational: warnings,
 		}));
 		vi.mocked(analyzeWorkflow).mockResolvedValue([]);
+	});
+
+	it('blocks saving when the Code secret audit flags a secret', async () => {
+		vi.mocked(detectCodeNodeSecrets).mockResolvedValueOnce([
+			{
+				code: 'HARDCODED_CREDENTIALS',
+				nodeName: 'Verify',
+				parameterPath: 'jsCode',
+				severity: 'warning',
+				message: 'Hardcoded secret',
+			},
+		]);
+		const { context, filePath } = makeContext({
+			overrides: {
+				modelId: 'anthropic/claude-opus-4-6',
+				utilityModelId: 'anthropic/claude-haiku-4-5',
+			},
+		});
+		const blocked = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+			filePath,
+		});
+		expect(blocked.success).toBe(false);
+		expect(blocked.errors).toEqual(['[HARDCODED_CREDENTIALS] (Verify): Hardcoded secret']);
+		expect(context.workflowService.createFromWorkflowJSON).not.toHaveBeenCalled();
+		expect(detectCodeNodeSecrets).toHaveBeenCalledWith(
+			expect.objectContaining({ utilityModel: 'anthropic/claude-haiku-4-5' }),
+		);
+	});
+
+	it('skips the Code secret audit when deterministic validation already blocks', async () => {
+		const { context, filePath } = makeContext({
+			overrides: { utilityModelId: 'anthropic/claude-haiku-4-5' },
+		});
+		vi.mocked(partitionWarnings).mockReturnValueOnce({
+			blocking: [{ code: 'INVALID_PARAMETER', nodeName: 'Webhook', message: 'bad param' }],
+			informational: [],
+		});
+		const blocked = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+			filePath,
+		});
+		expect(blocked.success).toBe(false);
+		expect(detectCodeNodeSecrets).not.toHaveBeenCalled();
+	});
+
+	it('audits the prepared workflow after save preparation restores setup values', async () => {
+		const savedCode = 'const secret = "restored-from-saved";';
+		const baseNode = {
+			id: 'code-1',
+			name: 'Code',
+			type: 'n8n-nodes-base.code',
+			typeVersion: 2,
+			position: [200, 0],
+		};
+		const savedWorkflow = {
+			name: 'Existing',
+			nodes: [{ ...baseNode, disabled: true, parameters: { jsCode: savedCode } }],
+			connections: {},
+		};
+		vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+			success: true,
+			workflow: {
+				name: 'Existing',
+				nodes: [{ ...baseNode, parameters: { jsCode: '<__PLACEHOLDER_VALUE__script__>' } }],
+				connections: {},
+			} as unknown as WorkflowJSON,
+			warnings: [],
+			compiler: 'sandbox-tsx',
+		});
+		const { context, filePath } = makeContext({
+			overrides: { utilityModelId: 'anthropic/claude-haiku-4-5' },
+		});
+		vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(
+			savedWorkflow as unknown as WorkflowJSON,
+		);
+
+		await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+			filePath,
+			workflowId: 'wf-existing',
+		});
+		expect(detectCodeNodeSecrets).toHaveBeenCalledWith(
+			expect.objectContaining({
+				workflow: expect.objectContaining({
+					nodes: [expect.objectContaining({ parameters: { jsCode: savedCode } })],
+				}),
+				savedWorkflow,
+			}),
+		);
+	});
+
+	it('does not save when aborted during the Code secret audit', async () => {
+		const controller = new AbortController();
+		vi.mocked(detectCodeNodeSecrets).mockImplementationOnce(async ({ abortSignal }) => {
+			expect(abortSignal).toBe(controller.signal);
+			controller.abort('stopped');
+			return await Promise.resolve([]);
+		});
+		const { context, filePath } = makeContext({
+			overrides: { utilityModelId: 'anthropic/claude-haiku-4-5' },
+		});
+		await expect(
+			executeTool<BuildToolOutput>(
+				createBuildWorkflowTool(context),
+				{ filePath },
+				{ abortSignal: controller.signal },
+			),
+		).rejects.toThrow('stopped');
+		expect(context.workflowService.createFromWorkflowJSON).not.toHaveBeenCalled();
 	});
 
 	// The field that caused the misreport: `projectId` was advertised here as "Project

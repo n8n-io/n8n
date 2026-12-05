@@ -431,6 +431,15 @@ introduce a new hardcoded value. Changed auth, destination settings, or enabled
 state still block. Expression URLs stay blocking because their destination
 depends on execution data.
 
+Before saving a workflow, the builder audits added or modified enabled Code
+nodes (`n8n-nodes-base.code`, `@n8n/n8n-nodes-langchain.toolCode`, and legacy
+Function nodes) with the utility model. A high-recall pre-filter skips pure
+data-transform Code nodes that contain no auth, HTTP, crypto, or opaque-literal
+signals. High-confidence hardcoded secrets block the save with
+`HARDCODED_CREDENTIALS`. The builder skips unchanged saved Code nodes, and if
+the helper model fails, the audit degrades without blocking the build. Short
+generic literals with no auth or network context can bypass the pre-filter.
+
 For `SWITCH_NO_OUTPUT_CONNECTIONS`, check whether the same enabled Switch already
 had no main outputs. Changes to its inputs or rules leave that finding
 informational, including connecting an existing parked Switch. New or re-enabled
