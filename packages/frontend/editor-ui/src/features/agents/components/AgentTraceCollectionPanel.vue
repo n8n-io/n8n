@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useToast } from '@n8n/composables/useToast';
-import { N8nSwitch2, N8nText } from '@n8n/design-system';
+import { N8nSwitch, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { ref, watch } from 'vue';
@@ -65,7 +65,7 @@ async function onToggle(value: boolean) {
 				{{ i18n.baseText('agents.builder.traceCollection.hint') }}
 			</N8nText>
 		</div>
-		<N8nSwitch2
+		<N8nSwitch
 			:model-value="enabled"
 			:disabled="disabled"
 			:class="shared.settingControl"
