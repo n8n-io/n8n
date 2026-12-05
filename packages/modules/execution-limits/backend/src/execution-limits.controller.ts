@@ -5,11 +5,11 @@ import {
 	type ExecutionUsageDto,
 	type InstanceExecutionLimitDto,
 } from '@n8n/api-types';
-import { loginIdOf } from '@n8n/backend-services';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Body, Get, GlobalScope, Licensed, Put, RestController } from '@n8n/decorators';
 
+import { internalApiActor } from './execution-limit-write-actor';
 import { ExecutionLimitsService } from './execution-limits.service';
 
 @RestController('/execution-limits')
@@ -46,8 +46,7 @@ export class ExecutionLimitsController {
 				instanceMaxExecutions: dto.maxExecutions,
 				defaultProjectMaxExecutions: dto.defaultProjectMaxExecutions,
 			},
-			req.user.id,
-			loginIdOf(req.ctx),
+			internalApiActor(req),
 		);
 
 		return toInstanceExecutionLimit(saved);

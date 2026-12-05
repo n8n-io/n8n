@@ -15,7 +15,6 @@ import type {
 	ExecutionLimitAssignmentService,
 	ExecutionLimitPolicyService,
 } from '@n8n/backend-module-execution-limits';
-import { loginIdOf } from '@n8n/backend-services';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { AuthenticatedRequest } from '@n8n/db';
 import {
@@ -44,6 +43,8 @@ import {
 	encodeNextCursor,
 	resolveOffsetPagination,
 } from '@/public-api/v1/shared/services/pagination.service';
+import { publicApiActor } from './execution-limit-write-actor';
+import type { PublicApiRequest } from '@/public-api/public-api-client';
 
 const tags = ['ExecutionLimits'];
 
@@ -112,11 +113,11 @@ export class ExecutionLimitPoliciesPublicController {
 	@ApiErrorResponse(409)
 	@ApiErrorResponse(503)
 	async createExecutionLimitPolicy(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Body dto: CreateExecutionLimitPolicyDto,
 	): Promise<ExecutionLimitPolicyDto> {
-		return await (await this.policies()).createPolicy(dto, req.user.id, loginIdOf(req.ctx));
+		return await (await this.policies()).createPolicy(dto, publicApiActor(req));
 	}
 
 	@Get('/:policyId')
@@ -151,17 +152,12 @@ export class ExecutionLimitPoliciesPublicController {
 	@ApiErrorResponse(409)
 	@ApiErrorResponse(503)
 	async updateExecutionLimitPolicy(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Param('policyId', executionLimitPolicyIdParamSchema) policyId: string,
 		@Body dto: UpdateExecutionLimitPolicyDto,
 	): Promise<ExecutionLimitPolicyDto> {
-		return await (await this.policies()).updatePolicy(
-			policyId,
-			dto,
-			req.user.id,
-			loginIdOf(req.ctx),
-		);
+		return await (await this.policies()).updatePolicy(policyId, dto, publicApiActor(req));
 	}
 
 	@Delete('/:policyId')
@@ -178,11 +174,11 @@ export class ExecutionLimitPoliciesPublicController {
 	@ApiErrorResponse(409)
 	@ApiErrorResponse(503)
 	async deleteExecutionLimitPolicy(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Param('policyId', executionLimitPolicyIdParamSchema) policyId: string,
 	): Promise<void> {
-		await (await this.policies()).deletePolicy(policyId, req.user.id, loginIdOf(req.ctx));
+		await (await this.policies()).deletePolicy(policyId, publicApiActor(req));
 	}
 
 	@Post('/:policyId/duplicate')
@@ -199,17 +195,12 @@ export class ExecutionLimitPoliciesPublicController {
 	@ApiErrorResponse(409)
 	@ApiErrorResponse(503)
 	async duplicateExecutionLimitPolicy(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Param('policyId', executionLimitPolicyIdParamSchema) policyId: string,
 		@Body dto: DuplicateExecutionLimitPolicyDto,
 	): Promise<ExecutionLimitPolicyDto> {
-		return await (await this.policies()).duplicatePolicy(
-			policyId,
-			dto.name,
-			req.user.id,
-			loginIdOf(req.ctx),
-		);
+		return await (await this.policies()).duplicatePolicy(policyId, dto.name, publicApiActor(req));
 	}
 
 	@Get('/:policyId/projects')
@@ -253,7 +244,7 @@ export class ExecutionLimitPoliciesPublicController {
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(503)
 	async assignExecutionLimitPolicyProjects(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Param('policyId', executionLimitPolicyIdParamSchema) policyId: string,
 		@Body dto: AssignExecutionLimitPolicyProjectsDto,
@@ -261,8 +252,7 @@ export class ExecutionLimitPoliciesPublicController {
 		await (await this.assignments()).assignPolicyToProjects(
 			policyId,
 			dto.projectIds,
-			req.user.id,
-			loginIdOf(req.ctx),
+			publicApiActor(req),
 		);
 	}
 
@@ -279,7 +269,7 @@ export class ExecutionLimitPoliciesPublicController {
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(503)
 	async unassignExecutionLimitPolicyProjects(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Param('policyId', executionLimitPolicyIdParamSchema) policyId: string,
 		@Query query: UnassignExecutionLimitPolicyProjectsQueryDto,
@@ -287,8 +277,7 @@ export class ExecutionLimitPoliciesPublicController {
 		await (await this.assignments()).unassignPolicyFromProjects(
 			policyId,
 			query.projectIds,
-			req.user.id,
-			loginIdOf(req.ctx),
+			publicApiActor(req),
 		);
 	}
 }

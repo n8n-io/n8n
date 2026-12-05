@@ -83,7 +83,7 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 		const project = await createTeamProject();
 		await Container.get(ExecutionLimitsService).updateSettings(
 			{ periodUnit: 'month', instanceMaxExecutions: 5 },
-			null,
+			{ userId: 'test-user', publicApi: false },
 		);
 		const usageRows = Container.get(DataSource).getRepository(ExecutionLimitInstanceUsage);
 		await usageRows.insert(usageRow(5));
@@ -133,7 +133,7 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 		await Container.get(ExecutionLimitAssignmentService).setProjectSpecificLimits(
 			project.id,
 			{ periodUnit: 'month', maxExecutions: 5 },
-			null,
+			{ userId: 'test-user', publicApi: false },
 		);
 		const [own] = await Container.get(ExecutionLimitAssignmentRepository).findAssignmentsOfProjects(
 			[project.id],

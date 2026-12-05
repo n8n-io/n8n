@@ -435,6 +435,9 @@ export class TelemetryEventRelay extends EventRelay {
 			'app-opened': (event) => this.appOpened(event),
 			'app-interacted': (event) => this.appInteracted(event),
 			'app-bindings-changed': (event) => this.appBindingsChanged(event),
+			'execution-limit-policy-saved': (event) => this.executionLimitPolicySaved(event),
+			'execution-limit-policy-assignments-updated': (event) =>
+				this.executionLimitPolicyAssignmentsUpdated(event),
 			'mcp-server-created': (event) => this.mcpServerCreated(event),
 			'mcp-server-updated': (event) => this.mcpServerUpdated(event),
 			'mcp-server-url-changed': (event) => this.mcpServerUrlChanged(event),
@@ -645,6 +648,39 @@ export class TelemetryEventRelay extends EventRelay {
 			variables_pushed: variablesPushed,
 			...toPublicApiProperties(publicApi),
 		});
+	}
+
+	// #endregion
+
+	// #region Execution limits
+
+	private executionLimitPolicySaved(event: RelayEventMap['execution-limit-policy-saved']) {
+		this.telemetry.track(TELEMETRY_EVENT.EXECUTION_LIMITS.USER_SAVED_EXECUTION_LIMIT_POLICY, {
+			user_id: event.userId,
+			action: event.action,
+			policy_scope: event.policyScope,
+			policy_id: event.policyId,
+			period_unit: event.periodUnit,
+			max_executions: event.maxExecutions,
+			project_count: event.projectCount,
+			...toPublicApiProperties(event.publicApi),
+		});
+	}
+
+	private executionLimitPolicyAssignmentsUpdated(
+		event: RelayEventMap['execution-limit-policy-assignments-updated'],
+	) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.EXECUTION_LIMITS.USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS,
+			{
+				user_id: event.userId,
+				action: event.action,
+				target: event.target,
+				policy_id: event.policyId,
+				project_count: event.projectCount,
+				...toPublicApiProperties(event.publicApi),
+			},
+		);
 	}
 
 	// #endregion
@@ -1400,6 +1436,7 @@ export class TelemetryEventRelay extends EventRelay {
 			credential_type: event.credentialType,
 			consumer_node_type: event.consumerNodeType,
 			project_id: event.projectId,
+			project_type: event.projectType,
 		});
 	}
 

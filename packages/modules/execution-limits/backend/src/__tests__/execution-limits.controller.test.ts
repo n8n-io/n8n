@@ -120,8 +120,7 @@ describe('ExecutionLimitsController handlers', () => {
 				instanceMaxExecutions: 500,
 				defaultProjectMaxExecutions: 100,
 			},
-			'user-1',
-			'login-1',
+			{ userId: 'user-1', loginId: 'login-1', publicApi: false },
 		);
 		expect(result).toEqual({
 			periodUnit: 'week',

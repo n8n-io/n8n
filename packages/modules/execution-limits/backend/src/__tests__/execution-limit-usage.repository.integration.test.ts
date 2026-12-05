@@ -290,7 +290,13 @@ describe('ExecutionLimitUsageRepository reads', () => {
 		it('gives the same count from memory and from the database', async () => {
 			const limits = Container.get(ExecutionLimitsService);
 			const projectId = await limitProject();
-			await limits.updateSettings({ periodUnit: 'week', instanceMaxExecutions: 1000 }, null);
+			await limits.updateSettings(
+				{ periodUnit: 'week', instanceMaxExecutions: 1000 },
+				{
+					userId: 'test-user',
+					publicApi: false,
+				},
+			);
 			const cache = Container.get(ExecutionUsageCache);
 			const service = Container.get(ExecutionUsageService);
 

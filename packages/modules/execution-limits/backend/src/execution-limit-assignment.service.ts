@@ -5,10 +5,12 @@ import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
 import { rejectAboveInstanceLimit, toValidLimits } from './execution-limit-policy-input';
 import { ExecutionLimitPolicyRepository } from './execution-limit-policy.repository';
-import { ExecutionLimitWriter, unaudited } from './execution-limit.writer';
+import { ExecutionLimitWriter, policySavedReport, unaudited } from './execution-limit.writer';
 import type {
 	AssignablePolicyScope,
 	ExecutionLimits,
+	LimitPolicySaved,
+	LimitWriteActor,
 	Page,
 	PageRequest,
 	ProjectOfPolicy,
@@ -34,19 +36,24 @@ export class ExecutionLimitAssignmentService {
 	async assignPolicyToProjects(
 		policyId: string,
 		requestedProjectIds: string[],
-		updatedBy: string | null,
-		loginId?: string,
+		actor: LimitWriteActor,
 	): Promise<void> {
 		const projectIds = [...new Set(requestedProjectIds)];
 		await this.rejectUnlessTeamProjects(projectIds);
 
 		await this.notFoundIfProjectWasDeleted(
 			async () =>
-				await this.writer.commit(updatedBy, loginId, async (ctx) => {
+				await this.writer.commit(actor, async (ctx) => {
 					const storedId = await this.getPolicyIdOrFail(policyId, ctx);
 					await this.assignmentRepository.assignSharedPolicyToProjects(storedId, projectIds, ctx);
 
-					return unaudited(undefined);
+					return unaudited(undefined, {
+						kind: 'assignmentsUpdated',
+						action: 'assigned',
+						target: 'projects',
+						policyId: storedId,
+						projectCount: projectIds.length,
+					});
 				}),
 		);
 	}
@@ -64,18 +71,23 @@ export class ExecutionLimitAssignmentService {
 	async unassignPolicyFromProjects(
 		policyId: string,
 		requestedProjectIds: string[],
-		updatedBy: string | null,
-		loginId?: string,
+		actor: LimitWriteActor,
 	): Promise<void> {
 		const projectIds = [...new Set(requestedProjectIds)];
 		if (projectIds.length === 0) return;
 		await this.rejectUnlessTeamProjects(projectIds);
 
-		await this.writer.commit(updatedBy, loginId, async (ctx) => {
+		await this.writer.commit(actor, async (ctx) => {
 			const storedId = await this.getPolicyIdOrFail(policyId, ctx);
 			await this.assignmentRepository.unassignSharedPolicyFromProjects(storedId, projectIds, ctx);
 
-			return unaudited(undefined);
+			return unaudited(undefined, {
+				kind: 'assignmentsUpdated',
+				action: 'unassigned',
+				target: 'projects',
+				policyId: storedId,
+				projectCount: projectIds.length,
+			});
 		});
 	}
 
@@ -86,34 +98,35 @@ export class ExecutionLimitAssignmentService {
 	async setProjectSpecificLimits(
 		projectId: string,
 		limits: ExecutionLimits,
-		updatedBy: string | null,
-		loginId?: string,
+		actor: LimitWriteActor,
 	): Promise<ExecutionLimits> {
 		const validLimits = toValidLimits(limits);
 		await this.rejectUnlessTeamProjects([projectId]);
 
 		return await this.notFoundIfProjectWasDeleted(
 			async () =>
-				await this.writer.commit(updatedBy, loginId, async (ctx, settings) => {
+				await this.writer.commit(actor, async (ctx, settings) => {
 					const current = await this.assignmentRepository.findProjectSpecificLimits(projectId, ctx);
 					rejectAboveInstanceLimit(validLimits, settings, current);
 					await this.assignmentRepository.setProjectSpecificLimits(projectId, validLimits, ctx);
 
-					return unaudited(validLimits);
+					return unaudited(
+						validLimits,
+						ownLimitsReport(current ? 'updated' : 'created', validLimits),
+					);
 				}),
 		);
 	}
 
 	/** Deletes the project-specific limits of a project. A shared policy of the project stays. */
-	async removeProjectSpecificLimits(
-		projectId: string,
-		updatedBy: string | null,
-		loginId?: string,
-	): Promise<void> {
-		await this.writer.commit(updatedBy, loginId, async (ctx) => {
+	async removeProjectSpecificLimits(projectId: string, actor: LimitWriteActor): Promise<void> {
+		await this.writer.commit(actor, async (ctx) => {
+			const current = await this.assignmentRepository.findProjectSpecificLimits(projectId, ctx);
+			if (!current) return unaudited(undefined);
+
 			await this.assignmentRepository.removeProjectSpecificLimits([projectId], ctx);
 
-			return unaudited(undefined);
+			return unaudited(undefined, ownLimitsReport('deleted', current));
 		});
 	}
 
@@ -121,26 +134,36 @@ export class ExecutionLimitAssignmentService {
 	async assignPolicyToScope(
 		policyId: string,
 		scope: AssignablePolicyScope,
-		updatedBy: string | null,
-		loginId?: string,
+		actor: LimitWriteActor,
 	): Promise<void> {
-		await this.writer.commit(updatedBy, loginId, async (ctx) => {
+		await this.writer.commit(actor, async (ctx) => {
 			const storedId = await this.getPolicyIdOrFail(policyId, ctx);
 			await this.assignmentRepository.replaceScopeAssignment(storedId, scope, ctx);
 
-			return unaudited(undefined);
+			return unaudited(undefined, {
+				kind: 'assignmentsUpdated',
+				action: 'assigned',
+				target: scope,
+				policyId: storedId,
+				projectCount: null,
+			});
 		});
 	}
 
 	async unassignPolicyFromScope(
 		scope: AssignablePolicyScope,
-		updatedBy: string | null,
-		loginId?: string,
+		actor: LimitWriteActor,
 	): Promise<void> {
-		await this.writer.commit(updatedBy, loginId, async (ctx) => {
+		await this.writer.commit(actor, async (ctx) => {
 			await this.assignmentRepository.deleteScopeAssignment(scope, ctx);
 
-			return unaudited(undefined);
+			return unaudited(undefined, {
+				kind: 'assignmentsUpdated',
+				action: 'unassigned',
+				target: scope,
+				policyId: null,
+				projectCount: null,
+			});
 		});
 	}
 
@@ -161,11 +184,15 @@ export class ExecutionLimitAssignmentService {
 		const rows = await this.assignmentRepository.findAssignmentsOfProjects([projectId], ctx);
 		if (rows.length === 0) return async () => {};
 
-		const { announce } = await this.writer.writeIn(ctx, updatedBy, loginId, async (ctx) => {
-			await this.assignmentRepository.removeProjectSpecificLimits([projectId], ctx);
+		const { announce } = await this.writer.writeIn(
+			ctx,
+			{ userId: updatedBy, loginId },
+			async (ctx) => {
+				await this.assignmentRepository.removeProjectSpecificLimits([projectId], ctx);
 
-			return unaudited(undefined);
-		});
+				return { result: undefined, changes: [] };
+			},
+		);
 
 		return announce;
 	}
@@ -173,13 +200,13 @@ export class ExecutionLimitAssignmentService {
 	async assignPolicyToNewProject(projectId: string): Promise<void> {
 		if ((await this.assignmentRepository.findScopePolicyId('newProjects', {})) === null) return;
 
-		await this.writer.commit(null, undefined, async (ctx) => {
+		await this.writer.commitAsSystem({ userId: null }, async (ctx) => {
 			const policyId = await this.assignmentRepository.findScopePolicyId('newProjects', ctx);
-			if (policyId === null) return unaudited(undefined);
+			if (policyId !== null) {
+				await this.assignmentRepository.assignSharedPolicyToProjects(policyId, [projectId], ctx);
+			}
 
-			await this.assignmentRepository.assignSharedPolicyToProjects(policyId, [projectId], ctx);
-
-			return unaudited(undefined);
+			return { result: undefined, changes: [] };
 		});
 	}
 
@@ -218,4 +245,16 @@ export class ExecutionLimitAssignmentService {
 			throw error;
 		}
 	}
+}
+
+function ownLimitsReport(
+	action: LimitPolicySaved['action'],
+	{ periodUnit, maxExecutions }: ExecutionLimits,
+): LimitPolicySaved {
+	return policySavedReport(action, 'project', {
+		policyId: null,
+		periodUnit,
+		maxExecutions,
+		projectCount: action === 'deleted' ? 0 : 1,
+	});
 }
