@@ -1,5 +1,5 @@
 import { UnexpectedError } from '../common';
-import type { GraphNode } from '../graph';
+import { findGraphNode, type GraphNode } from '../graph';
 import type { ExecutionRecord } from './execution-store';
 import type { StepRecord } from './step-store';
 
@@ -17,7 +17,7 @@ export function validateStepContext(step: StepRecord, execution: ExecutionRecord
 		);
 	}
 
-	const node = execution.graph.nodes.find((candidate) => candidate.id === step.nodeId);
+	const node = findGraphNode(execution.graph, step.nodeId);
 	if (!node) {
 		throw new UnexpectedError(
 			`step ${step.id} references node ${step.nodeId}, which is absent from the execution graph`,
