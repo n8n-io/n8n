@@ -6,14 +6,15 @@ import {
 	N8nDialogHeader,
 	N8nDialogTitle,
 	N8nIconButton,
+	N8nSelect2,
 	N8nSpinner,
 	N8nMenuItem,
 	N8nText,
 	N8nInlineTextEdit,
 	N8nCallout,
 	type IMenuItem,
+	type SelectValue,
 } from '@n8n/design-system';
-import { N8nSelect, N8nOption } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { CREDENTIAL_RESOLVER_EDIT_MODAL_KEY } from '@/app/constants';
@@ -82,6 +83,37 @@ const {
 } = useCredentialResolvers();
 
 const isEditMode = computed(() => !!props.data?.resolverId);
+
+const clearCredentialsItems = computed(() => [
+	{
+		value: 'yes' as const,
+		label: i18n.baseText('credentialResolverEdit.clearCredentials.yes'),
+	},
+	{
+		value: 'no' as const,
+		label: i18n.baseText('credentialResolverEdit.clearCredentials.no'),
+	},
+]);
+
+const typeItems = computed(() =>
+	availableTypes.value.map((type) => ({
+		value: type.name,
+		label: type.displayName,
+	})),
+);
+
+function onClearCredentialsChange(value: SelectValue | undefined) {
+	clearCredentials.value = value === 'yes' ? true : value === 'no' ? false : null;
+	hasUnsavedChanges.value = true;
+	errorMessage.value = '';
+}
+
+function onResolverTypeChange(value: SelectValue | undefined) {
+	resolverType.value = typeof value === 'string' ? value : '';
+	hasUnsavedChanges.value = true;
+	errorMessage.value = '';
+	clearCredentials.value = null;
+}
 
 // Type guard to validate and convert resolver config to credential data
 const isCredentialInformation = (value: unknown): value is CredentialInformation => {
@@ -488,30 +520,22 @@ onMounted(async () => {
 								<label :class="$style.label">
 									{{ i18n.baseText('credentialResolverEdit.clearCredentials.label') }}
 								</label>
-								<N8nSelect
-									v-model="clearCredentials"
+								<N8nSelect2
+									:model-value="
+										clearCredentials === true
+											? 'yes'
+											: clearCredentials === false
+												? 'no'
+												: undefined
+									"
+									:items="clearCredentialsItems"
 									:placeholder="
 										i18n.baseText('credentialResolverEdit.clearCredentials.placeholder')
 									"
+									size="large"
 									data-test-id="credential-resolver-clear-credentials-select"
-									@update:model-value="
-										() => {
-											hasUnsavedChanges = true;
-											errorMessage = '';
-										}
-									"
-								>
-									<N8nOption
-										:label="i18n.baseText('credentialResolverEdit.clearCredentials.yes')"
-										:value="true"
-									>
-									</N8nOption>
-									<N8nOption
-										:label="i18n.baseText('credentialResolverEdit.clearCredentials.no')"
-										:value="false"
-									>
-									</N8nOption>
-								</N8nSelect>
+									@update:model-value="onClearCredentialsChange"
+								/>
 							</div>
 
 							<N8nCallout
@@ -527,26 +551,14 @@ onMounted(async () => {
 								<label :class="$style.label">
 									{{ i18n.baseText('credentialResolverEdit.type.label') }}
 								</label>
-								<N8nSelect
-									v-model="resolverType"
+								<N8nSelect2
+									:model-value="resolverType || undefined"
+									:items="typeItems"
 									:placeholder="i18n.baseText('credentialResolverEdit.type.placeholder')"
+									size="large"
 									data-test-id="credential-resolver-type-select"
-									@update:model-value="
-										() => {
-											hasUnsavedChanges = true;
-											errorMessage = '';
-											clearCredentials = null;
-										}
-									"
-								>
-									<N8nOption
-										v-for="type in availableTypes"
-										:key="type.name"
-										:label="type.displayName"
-										:value="type.name"
-									>
-									</N8nOption>
-								</N8nSelect>
+									@update:model-value="onResolverTypeChange"
+								/>
 							</div>
 
 							<div v-if="resolverProperties.length > 0" :class="$style.configSection">
