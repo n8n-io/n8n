@@ -10,8 +10,12 @@ import {
 	type ILoadOptionsFunctions,
 	type INode,
 	type ISupplyDataFunctions,
+	type IWebhookFunctions,
 	type NodeEgressFilter,
 } from 'n8n-workflow';
+
+import { createEngineRequests } from '@utils/agent-execution/createEngineRequests';
+import { getConnectedTools } from '@utils/helpers';
 
 import { McpClientsManager } from './McpClientsManager';
 import { buildMcpToolkit, executeMcpTool, loadMcpToolOptions } from './runtime';
@@ -137,6 +141,62 @@ function createExecuteCtx(
 describe('runtime', () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
+	});
+
+	describe('model-facing tools', () => {
+		it('uses the original name for the MCP relay and for workflow tool calls', async () => {
+			const name = 'lookup_'.padEnd(65, 'x');
+			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
+			const listTools = vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({
+				tools: [{ ...sampleTool, name }],
+			});
+			vi.spyOn(Client.prototype, 'close').mockResolvedValue();
+			const callTool = vi
+				.spyOn(Client.prototype, 'callTool')
+				.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] });
+
+			const result = await buildMcpToolkit(createSupplyDataCtx(), 0, baseConfig);
+			const toolkit = result.response as StructuredToolkit;
+			const connections = {
+				getNode: vi.fn(() => mock<INode>({ name: 'Consumer' })),
+				getParentNodes: vi.fn(() => [
+					{ name: 'MCP', type: 'mcp', typeVersion: 1, disabled: false },
+				]),
+				getInputConnectionData: vi.fn().mockResolvedValue([toolkit]),
+			};
+
+			const [relayTool] = await getConnectedTools(
+				mock<IWebhookFunctions>({ ...connections, getRequestObject: vi.fn() }),
+				true,
+				false,
+			);
+			expect(relayTool.name).toBe(name);
+			const agent = mock<IExecuteFunctions>(connections);
+			const [modelTool] = await getConnectedTools(agent, true, false);
+			expect(modelTool.name).toMatch(/^[a-zA-Z0-9_-]{64}$/);
+			const args = { query: 'example' };
+			await modelTool.invoke(args);
+			await result.closeFunction?.();
+
+			// The catalog may have changed between registration and the V3 tool call.
+			listTools.mockResolvedValue({
+				tools: [
+					{ ...sampleTool, name: modelTool.name },
+					{ ...sampleTool, name },
+				],
+			});
+			const [action] = createEngineRequests(
+				[{ tool: modelTool.name, toolInput: args, toolCallId: 'call_1' }],
+				0,
+				[modelTool],
+			);
+			await executeMcpTool(createExecuteCtx([{ json: action.input }]), () => baseConfig);
+
+			expect(callTool.mock.calls.map(([request]) => request)).toEqual([
+				{ name, arguments: args },
+				{ name, arguments: args },
+			]);
+		});
 	});
 
 	describe('buildMcpToolkit', () => {

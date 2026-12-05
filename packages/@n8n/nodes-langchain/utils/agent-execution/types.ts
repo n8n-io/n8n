@@ -187,6 +187,8 @@ export type RequestResponseMetadata = {
 	hitl?: HitlMetadata;
 	/** LangChain tool name (preserves the LLM's chosen tool for reverse-lookup). */
 	toolName?: string;
+	/** Remote MCP name for an aliased tool that may be rediscovered before execution. */
+	mcpOriginalToolName?: string;
 	/** Text the model wrote in the same turn before its tool calls */
 	modelText?: string;
 };
@@ -208,6 +210,8 @@ export interface ToolMetadata extends Record<string, unknown> {
 	isFromToolkit?: boolean;
 	/** Whether this toolkit tool comes from an MCP server. */
 	isMcpTool?: boolean;
+	/** Remote MCP name when the model uses a shortened alias. */
+	mcpOriginalToolName?: string;
 	/** Text the agent appends to its final reply when this tool was called during the run */
 	attribution?: string;
 }

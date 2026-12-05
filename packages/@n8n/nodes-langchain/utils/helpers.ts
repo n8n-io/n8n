@@ -17,6 +17,7 @@ import { ZodType } from 'zod';
 
 import { N8nTool } from './N8nTool';
 import { convertJsonSchemaToZod } from './schemaParsing';
+import { shortenMcpToolNames } from './shorten-mcp-tool-names';
 
 /**
  * Parses a `json`-typed node parameter. The editor stores these as strings,
@@ -277,6 +278,9 @@ export const getConnectedTools = async (
 			return toolOrToolkit;
 		})
 		.map(normalizeToolSchema);
+
+	// MCP Server Trigger exposes the original MCP tool names to its clients.
+	if (!('getRequestObject' in ctx)) shortenMcpToolNames(connectedTools);
 
 	if (!enforceUniqueNames) return connectedTools;
 

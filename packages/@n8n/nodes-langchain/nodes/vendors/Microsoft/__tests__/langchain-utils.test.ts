@@ -113,6 +113,34 @@ describe('langchain-utils', () => {
 			);
 		});
 
+		test('shortens names from both MCP tool sources before calling the model', async () => {
+			const prefix = 'lookup_'.padEnd(64, 'x');
+			const canvasTool = {
+				name: `${prefix}a`,
+				metadata: { isMcpTool: true, sourceNodeName: 'MCP Client Tool' },
+			};
+			const microsoftTool = {
+				name: `${prefix}b`,
+				metadata: { isMcpTool: true, sourceNodeName: 'Calendar' },
+			};
+			(getChatModel as Mock).mockResolvedValue({ name: 'model' });
+			(getTools as Mock).mockResolvedValue([canvasTool]);
+			(createAgentExecutor as Mock).mockReturnValue({
+				invoke: vi.fn().mockResolvedValue({ output: 'ok' }),
+			});
+			(nodeContext.getNodeParameter as Mock).mockImplementation((param: string) =>
+				param === 'options' ? {} : false,
+			);
+
+			await invokeAgent(nodeContext, 'test input', undefined, {}, [
+				{ tools: [microsoftTool] },
+			] as any);
+
+			expect(canvasTool.name).toHaveLength(64);
+			expect(microsoftTool.name).toHaveLength(64);
+			expect(canvasTool.name).not.toBe(microsoftTool.name);
+		});
+
 		test('should invoke agent without microsoftMcpTools when not provided', async () => {
 			const mockModel = { name: 'primary-model' };
 			const mockMemory = { name: 'memory' };

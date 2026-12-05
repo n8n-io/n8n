@@ -13,6 +13,7 @@ import type { RunnableConfig } from '@langchain/core/runnables';
 
 import { createRunCancellation } from '../../../utils/agent-execution/createRunCancellation';
 import { getOptionalOutputParser } from '../../../utils/output_parsers/N8nOutputParser';
+import { shortenMcpToolNames } from '../../../utils/shorten-mcp-tool-names';
 
 import type { ChatPromptTemplate, BaseMessagePromptTemplateLike } from '@langchain/core/prompts';
 
@@ -58,6 +59,7 @@ export async function invokeAgent(
 	if (microsoftMcpToolkits?.length) {
 		tools = tools.concat(microsoftMcpToolkits.flatMap((toolkit) => toolkit.tools));
 	}
+	shortenMcpToolNames(tools);
 
 	const options = nodeContext.getNodeParameter('options', {}) as {
 		systemMessage?: string;

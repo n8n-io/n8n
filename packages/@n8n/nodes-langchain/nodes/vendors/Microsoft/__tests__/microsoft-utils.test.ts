@@ -1395,9 +1395,9 @@ describe('microsoft-utils', () => {
 					{ name: 'create_event', description: 'Create event' },
 				]);
 				(mcpToolToDynamicTool as Mock).mockImplementation(
-					(_tool: unknown, func: (args: Record<string, unknown>) => Promise<unknown>) => {
+					(tool: { name: string }, func: (args: Record<string, unknown>) => Promise<unknown>) => {
 						capturedFuncs.push(func);
-						return { name: 'some-tool' };
+						return { name: tool.name };
 					},
 				);
 				(createCallTool as Mock).mockImplementation(() => vi.fn().mockResolvedValue('ok'));

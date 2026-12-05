@@ -300,6 +300,7 @@ export function createEngineRequests(
 			const toolInput = toolCall.toolInput as IDataObject;
 			const hitlMetadata = extractHitlMetadata(metadata, toolCall.tool, toolInput);
 			const modelText = extractModelText(toolCall, sharedMessageLog);
+			const mcpOriginalToolName = metadata.isMcpTool ? metadata.mcpOriginalToolName : undefined;
 
 			let input: IDataObject = toolInput;
 			if (metadata.isFromToolkit) {
@@ -313,7 +314,7 @@ export function createEngineRequests(
 						input[INTERNAL_TOOL_ARG_STASH_KEY] = stashedArguments;
 					}
 				}
-				input.tool = toolCall.tool;
+				input.tool = mcpOriginalToolName ?? toolCall.tool;
 			}
 			if (hitlMetadata) {
 				// HITL node input. Tool name and parameters come from the tool call itself and are
@@ -336,6 +337,7 @@ export function createEngineRequests(
 					itemIndex,
 					hitl: hitlMetadata,
 					toolName: toolCall.tool,
+					...(mcpOriginalToolName && { mcpOriginalToolName }),
 					...(modelText && { modelText }),
 					...extractThinkingMetadata(toolCall, sharedMessageLog, sharedAdditionalKwargs),
 				},
