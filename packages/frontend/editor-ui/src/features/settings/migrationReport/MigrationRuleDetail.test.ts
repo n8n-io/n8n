@@ -1644,24 +1644,21 @@ describe('MigrationRuleDetail', () => {
 	describe('sort select', () => {
 		const pickSort = async (label: string) => {
 			await userEvent.click(screen.getByTestId('migration-rule-sort'));
-			const items = await screen.findAllByTestId('migration-rule-sort-item');
-			const item = items.find((candidate) => candidate.textContent?.includes(label));
-			if (!item) throw new Error(`No sort option "${label}"`);
-			await userEvent.click(item);
+			await userEvent.click(await screen.findByRole('option', { name: label }));
 		};
 
-		const sortInput = () => within(screen.getByTestId('migration-rule-sort')).getByRole('combobox');
+		const sortTrigger = () => screen.getByTestId('migration-rule-sort');
 
 		it('should show the current sort and sort by the picked option', async () => {
 			renderComponent({ props: { migrationRuleId: 'rule-1' } });
 			await waitFor(() =>
 				expect(screen.getAllByRole('row')[1].textContent).toContain('Test Workflow 1'),
 			);
-			expect(sortInput()).toHaveValue('Sort by most runs');
+			expect(sortTrigger()).toHaveTextContent('Sort by most runs');
 
 			await pickSort('Sort by name (Z-A)');
 			await waitFor(() => {
-				expect(sortInput()).toHaveValue('Sort by name (Z-A)');
+				expect(sortTrigger()).toHaveTextContent('Sort by name (Z-A)');
 				expect(screen.getAllByRole('row')[1].textContent).toContain('Test Workflow 2');
 			});
 
@@ -1673,11 +1670,11 @@ describe('MigrationRuleDetail', () => {
 
 		it('should clear the select when a column header sets a sort that no option has', async () => {
 			renderComponent({ props: { migrationRuleId: 'rule-1' } });
-			await waitFor(() => expect(sortInput()).toHaveValue('Sort by most runs'));
+			await waitFor(() => expect(sortTrigger()).toHaveTextContent('Sort by most runs'));
 
 			await userEvent.click(screen.getByRole('button', { name: 'Owner' }));
 
-			await waitFor(() => expect(sortInput()).toHaveValue(''));
+			await waitFor(() => expect(sortTrigger().textContent?.trim()).toBe('Sort'));
 		});
 	});
 
@@ -1817,7 +1814,7 @@ describe('MigrationRuleDetail', () => {
 
 			const projectOptions = async (content: HTMLElement) => {
 				await userEvent.click(within(content).getByTestId('migration-rule-filter-project'));
-				return await screen.findAllByTestId('migration-rule-filter-project-item');
+				return await screen.findAllByRole('option');
 			};
 
 			it('should show the project of each workflow, and Personal for a personal project', async () => {
