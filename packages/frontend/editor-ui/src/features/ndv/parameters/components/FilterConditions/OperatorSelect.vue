@@ -119,8 +119,8 @@ const onSelect = (operatorId: string): void => {
 	border-bottom-left-radius: var(--input--radius--bottom-left, var(--input--radius, 0));
 	border-top-right-radius: var(--input-triple--radius--top-right, var(--input--radius, 0));
 	border-bottom-right-radius: var(--input-triple--radius--bottom-right, var(--input--radius, 0));
-	background-color: var(--color--background--light-2);
-	color: var(--color--text);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 	font-family: var(--font-family);
 	line-height: var(--line-height--md);
@@ -129,23 +129,23 @@ const onSelect = (operatorId: string): void => {
 	text-align: left;
 
 	&:hover:not(:disabled) {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--subtle);
 	}
 
 	&:focus {
 		outline: none;
-		border-color: var(--color--secondary);
+		border-color: var(--color--secondary--accent);
 	}
 
 	&:disabled {
 		cursor: not-allowed;
-		background-color: var(--color--background--light-3);
-		color: var(--color--text--tint-1);
+		background-color: var(--background--surface);
+		color: var(--text-color--subtler);
 	}
 }
 
 .icon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	flex-shrink: 0;
 }
 
@@ -157,7 +157,7 @@ const onSelect = (operatorId: string): void => {
 }
 
 .chevron {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	flex-shrink: 0;
 	margin-left: auto;
 }

@@ -82,7 +82,7 @@ watch(
 
 .empty {
 	text-align: center;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	display: flex;
 	flex-direction: column;
 	align-items: center;

@@ -180,8 +180,8 @@ const targetLabel = computed(() =>
 	left: var(--review-version-badge--spacing);
 	z-index: 1;
 	border-radius: var(--review-version-badge--radius);
-	border: var(--border-width) solid var(--color--foreground--tint-1);
-	background: var(--color--foreground--tint-2);
+	border: var(--border-width) solid var(--border-color--subtle);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	display: flex;
 	height: var(--review-version-badge--height);
 	padding: 0 var(--review-version-badge--spacing);
@@ -207,7 +207,7 @@ const targetLabel = computed(() =>
 }
 
 .statusDotSuperseded {
-	background-color: var(--color--text--tint-1);
+	background-color: var(--text-color--subtler);
 }
 
 .diff {

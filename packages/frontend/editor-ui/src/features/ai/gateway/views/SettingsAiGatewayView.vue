@@ -322,7 +322,7 @@ onMounted(async () => {
 	cursor: pointer;
 
 	&:hover td {
-		background-color: var(--color--background--light-2);
+		background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	}
 }
 
@@ -332,8 +332,8 @@ onMounted(async () => {
 	border-radius: var(--radius);
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--medium);
-	background-color: var(--color--foreground);
-	color: var(--color--text);
+	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+	color: var(--text-color--subtle);
 }
 
 .loadMore {

@@ -163,7 +163,7 @@ function onUpdate(raw: AcceptableValue) {
 	height: var(--n8n-segment-control--height);
 	line-height: 1;
 	vertical-align: middle;
-	background-color: var(--color--foreground);
+	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	padding: var(--n8n-segment-control--padding);
 	border-radius: var(--radius--2xs);
 }

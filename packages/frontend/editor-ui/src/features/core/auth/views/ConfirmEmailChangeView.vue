@@ -113,7 +113,7 @@ onMounted(async () => {
 	gap: var(--spacing--md);
 	padding: var(--spacing--xl);
 	text-align: center;
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border: var(--border);
 	border-radius: var(--radius--lg);
 	box-shadow: var(--shadow--xs);

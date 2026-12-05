@@ -75,7 +75,7 @@ withDefaults(defineProps<Props>(), {
 	// Style all buttons and action toggles to have consistent icon colors
 	:global(.n8n-icon-button),
 	:global(.action-toggle) {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 
 		&:hover {
 			color: var(--color--primary);

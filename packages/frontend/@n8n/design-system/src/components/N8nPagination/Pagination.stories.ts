@@ -180,7 +180,7 @@ export const HideOnSinglePage: Story = {
 					:items-per-page="10"
 					hide-on-single-page
 				/>
-				<p style="margin: var(--spacing--sm) 0 0; font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+				<p style="margin: var(--spacing--sm) 0 0; font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 					(nothing rendered)
 				</p>
 			</section>
@@ -385,7 +385,7 @@ export const ControlledUncontrolled: Story = {
 				<h3 style="margin: 0 0 var(--spacing--sm); font-size: var(--font-size--sm); font-weight: var(--font-weight--bold);">
 					Controlled
 				</h3>
-				<p style="margin: 0 0 var(--spacing--sm); font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+				<p style="margin: 0 0 var(--spacing--sm); font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 					Parent owns state via <code>v-model:page</code> and <code>v-model:items-per-page</code>.
 				</p>
 				<Pagination
@@ -408,7 +408,7 @@ export const ControlledUncontrolled: Story = {
 				<h3 style="margin: 0 0 var(--spacing--sm); font-size: var(--font-size--sm); font-weight: var(--font-weight--bold);">
 					Uncontrolled
 				</h3>
-				<p style="margin: 0 0 var(--spacing--sm); font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+				<p style="margin: 0 0 var(--spacing--sm); font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 					Initial values via <code>default-page</code> and <code>default-items-per-page</code>. The component owns state after mount.
 				</p>
 				<Pagination

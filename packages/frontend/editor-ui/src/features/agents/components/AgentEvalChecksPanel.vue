@@ -631,7 +631,7 @@ onBeforeUnmount(store.stopPollingRun);
 }
 
 .list > *:hover {
-	background-color: var(--color--background);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 }
 
 .loadMore {

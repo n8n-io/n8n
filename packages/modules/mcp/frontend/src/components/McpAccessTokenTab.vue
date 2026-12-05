@@ -195,7 +195,7 @@ onMounted(async () => {
 	.label {
 		display: inline-flex;
 		font-size: var(--font-size--sm);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		margin-bottom: var(--spacing--4xs);
 	}
 }

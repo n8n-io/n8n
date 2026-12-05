@@ -10,11 +10,11 @@ export const n8nTheme = themeQuartz.withPart(iconSetAlpine).withParams({
 	rowVerticalPaddingScale: 0.8,
 	sidePanelBorder: true,
 	wrapperBorder: true,
-	headerColumnBorder: { color: 'var(--color--foreground)' },
+	headerColumnBorder: { color: 'var(--border-color)' },
 	headerColumnBorderHeight: '100%',
 	// Match the divider so the resize handle on top of it does not show a second shade
-	headerColumnResizeHandleColor: 'var(--color--foreground)',
+	headerColumnResizeHandleColor: 'var(--border-color)',
 	checkboxBorderRadius: 'var(--radius--3xs)',
-	checkboxUncheckedBackgroundColor: 'var(--color--background--light-1)',
+	checkboxUncheckedBackgroundColor: 'var(--background--subtle)',
 	checkboxCheckedBackgroundColor: 'var(--color--primary)',
 });

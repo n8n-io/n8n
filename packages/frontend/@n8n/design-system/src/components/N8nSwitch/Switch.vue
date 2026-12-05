@@ -94,7 +94,7 @@ const getRootAttrs = () => {
 	}
 
 	&:focus-visible {
-		box-shadow: 0 0 0 2px var(--color--secondary);
+		box-shadow: 0 0 0 2px var(--color--secondary--accent);
 		outline: none;
 		z-index: 1;
 	}
@@ -123,14 +123,14 @@ const getRootAttrs = () => {
 	flex: 1;
 	font-size: var(--font-size--sm);
 	line-height: 1.25;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	cursor: inherit;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 
 	&[data-disabled] {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 

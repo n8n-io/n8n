@@ -378,7 +378,7 @@ function messageOf(error: unknown, fallbackKey: FailureKey): string {
 	flex-direction: column;
 	gap: var(--spacing--sm);
 	padding: var(--spacing--sm) 0;
-	border-bottom: var(--border-width) dashed var(--color--foreground);
+	border-bottom: var(--border-width) dashed var(--border-color);
 	margin-bottom: var(--spacing--sm);
 }
 

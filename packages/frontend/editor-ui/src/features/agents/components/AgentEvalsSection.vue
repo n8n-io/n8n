@@ -328,7 +328,7 @@ watch(() => props.agentId, load);
 	align-items: center;
 	justify-content: center;
 	padding: var(--spacing--xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	background-color: var(--background--active);
 	border-radius: var(--radius);
 }

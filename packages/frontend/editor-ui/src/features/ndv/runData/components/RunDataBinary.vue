@@ -187,9 +187,9 @@ function openWorkflowSettings() {
 		line-height: 30px;
 		border-radius: var(--radius);
 		text-align: center;
-		background-color: var(--color--foreground--shade-2);
+		background-color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 		font-weight: var(--font-weight--medium);
-		color: var(--color--text--tint-3);
+		color: light-dark(var(--color--neutral-white), var(--color--neutral-800));
 	}
 }
 
@@ -202,7 +202,7 @@ function openWorkflowSettings() {
 	display: inline-block;
 	width: 300px;
 	overflow: hidden;
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	margin-right: var(--ndv--spacing);
 	margin-bottom: var(--ndv--spacing);
 	border-radius: var(--radius);
@@ -216,7 +216,7 @@ function openWorkflowSettings() {
 	font-size: 1.2em;
 	padding-bottom: var(--spacing--2xs);
 	margin-bottom: var(--spacing--2xs);
-	border-bottom: 1px solid var(--color--text--tint-1);
+	border-bottom: 1px solid var(--text-color--subtler);
 }
 
 .binaryButtonContainer {

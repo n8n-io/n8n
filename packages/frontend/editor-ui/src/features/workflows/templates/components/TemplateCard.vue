@@ -116,12 +116,12 @@ function onCardClick(e: MouseEvent) {
 	border-left: var(--border);
 	border-right: var(--border);
 	border-bottom: var(--border);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 
 	display: flex;
 	align-items: center;
 	padding: 0 var(--spacing--sm) var(--spacing--sm) var(--spacing--sm);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	cursor: pointer;
 
 	&:hover {
@@ -164,13 +164,13 @@ function onCardClick(e: MouseEvent) {
 
 .line {
 	padding: 0 6px;
-	color: var(--color--foreground);
+	color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	font-size: var(--font-size--2xs);
 }
 
 .loading {
 	width: 100%;
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 }
 
 .nodesContainer {

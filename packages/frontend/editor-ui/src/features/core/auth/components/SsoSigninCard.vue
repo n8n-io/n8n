@@ -214,7 +214,7 @@ const onSubmit = (values: unknown) => {
 
 // Same chrome as N8nFormBox, so the card matches the other auth pages.
 .container {
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	padding: var(--spacing--lg);
 	border: var(--border);
 	border-radius: var(--radius--lg);
@@ -252,7 +252,7 @@ const onSubmit = (values: unknown) => {
 		left: 0;
 		width: 100%;
 		height: 1px;
-		background-color: var(--color--foreground);
+		background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	}
 
 	span {
@@ -260,7 +260,7 @@ const onSubmit = (values: unknown) => {
 		display: inline-block;
 		margin: var(--spacing--xs) auto;
 		padding: 0 var(--spacing--sm);
-		background: var(--color--background--light-3);
+		background: var(--background--surface);
 	}
 }
 

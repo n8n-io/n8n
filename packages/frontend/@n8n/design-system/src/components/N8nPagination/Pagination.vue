@@ -487,7 +487,7 @@ function handlePagerKeydown(event: KeyboardEvent) {
 
 	&:disabled {
 		cursor: not-allowed;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 

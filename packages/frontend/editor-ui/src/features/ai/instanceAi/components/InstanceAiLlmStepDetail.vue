@@ -282,9 +282,9 @@ defineExpose({ scrollToOutput });
 .statChip {
 	padding: var(--spacing--5xs) var(--spacing--3xs);
 	border-radius: var(--radius--xl);
-	background: var(--color--background--shade-1);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .stack {
@@ -300,7 +300,7 @@ defineExpose({ scrollToOutput });
 .card {
 	border-radius: var(--radius);
 	background: var(--background--surface);
-	border: 1px solid var(--color--foreground--tint-2);
+	border: 1px solid var(--border-color--subtle);
 	overflow: hidden;
 }
 
@@ -317,7 +317,7 @@ defineExpose({ scrollToOutput });
 	.headerMeta::after {
 		content: '▸';
 		margin-left: var(--spacing--3xs);
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		transition: transform var(--duration--fast) ease;
 	}
 
@@ -327,7 +327,7 @@ defineExpose({ scrollToOutput });
 }
 
 .cardSystem {
-	border-left: 2px solid color-mix(in srgb, var(--color--warning) 45%, transparent);
+	border-left: 2px solid color-mix(in srgb, var(--color--warning--accent) 45%, transparent);
 }
 
 .cardObservations {
@@ -335,7 +335,7 @@ defineExpose({ scrollToOutput });
 }
 
 .cardUser {
-	border-left: 2px solid color-mix(in srgb, var(--color--success) 45%, transparent);
+	border-left: 2px solid color-mix(in srgb, var(--color--success--accent) 45%, transparent);
 }
 
 .cardAssistant {
@@ -343,11 +343,11 @@ defineExpose({ scrollToOutput });
 }
 
 .cardTool {
-	border-left: 2px solid var(--color--foreground--tint-1);
+	border-left: 2px solid var(--border-color--subtle);
 }
 
 .cardMuted {
-	border-left: 2px solid var(--color--foreground--tint-2);
+	border-left: 2px solid var(--border-color--subtle);
 }
 
 .cardHeader {
@@ -356,7 +356,7 @@ defineExpose({ scrollToOutput });
 	justify-content: space-between;
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--3xs) var(--spacing--2xs);
-	background: var(--color--background--shade-1);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 }
 
 .headerMeta {
@@ -374,13 +374,13 @@ defineExpose({ scrollToOutput });
 .roleLabel {
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-transform: lowercase;
 }
 
 .metaLabel {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .text {
@@ -389,13 +389,13 @@ defineExpose({ scrollToOutput });
 	line-height: var(--line-height--xl);
 	white-space: pre-wrap;
 	word-break: break-word;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .emptyState {
 	padding: var(--spacing--md);
 	text-align: center;
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

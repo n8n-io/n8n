@@ -690,7 +690,7 @@ function handleOpenChange(value: boolean) {
 	flex-shrink: 0;
 
 	&:hover:not(:disabled) {
-		background: var(--color--background--light-1);
+		background: var(--background--subtle);
 	}
 
 	&:focus-visible {

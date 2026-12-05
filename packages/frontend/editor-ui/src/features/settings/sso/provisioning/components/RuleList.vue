@@ -99,7 +99,7 @@ function onDragEnd(event: { oldIndex?: number; newIndex?: number }) {
 </template>
 <style lang="scss" module>
 .table {
-	border: var(--border-width) var(--border-style) var(--color--foreground);
+	border: var(--border-width) var(--border-style) var(--border-color);
 	border-radius: var(--radius--lg);
 	overflow: hidden;
 }
@@ -108,8 +108,8 @@ function onDragEnd(event: { oldIndex?: number; newIndex?: number }) {
 	display: flex;
 	align-items: center;
 	height: 36px;
-	background: var(--color--background);
-	border-bottom: var(--border-width) var(--border-style) var(--color--foreground);
+	background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
+	border-bottom: var(--border-width) var(--border-style) var(--border-color);
 }
 
 .headerCellFull {
@@ -117,15 +117,15 @@ function onDragEnd(event: { oldIndex?: number; newIndex?: number }) {
 	padding: 0 var(--spacing--sm);
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .defaultRow {
 	display: flex;
 	align-items: center;
 	height: 48px;
-	background: var(--color--foreground--tint-2);
-	border-top: var(--border-width) var(--border-style) var(--color--foreground);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+	border-top: var(--border-width) var(--border-style) var(--border-color);
 }
 
 .defaultCellIcon {
@@ -141,7 +141,7 @@ function onDragEnd(event: { oldIndex?: number; newIndex?: number }) {
 .defaultCellText {
 	flex: 1;
 	font-size: var(--font-size--sm);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	padding: 0 var(--spacing--2xs);
 	min-width: 0;
 }

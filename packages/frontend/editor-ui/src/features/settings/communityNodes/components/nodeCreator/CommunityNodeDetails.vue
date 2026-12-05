@@ -169,7 +169,7 @@ const onInstall = async () => {
 .title {
 	display: flex;
 	align-items: center;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--xl);
 	font-weight: var(--font-weight--medium);
 }
@@ -180,7 +180,7 @@ const onInstall = async () => {
 
 .installedIcon {
 	margin-right: var(--spacing--3xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 }
 
@@ -188,7 +188,7 @@ const onInstall = async () => {
 	display: inline-flex;
 	flex-shrink: 0;
 	margin-left: var(--spacing--4xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	width: 14px;
 }
 

@@ -46,11 +46,11 @@ const { t } = useI18n();
 	border: none;
 	border-radius: var(--radius);
 	background-color: transparent;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	cursor: pointer;
 
 	&:hover {
-		background-color: var(--color--background);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	}
 
 	&:focus {

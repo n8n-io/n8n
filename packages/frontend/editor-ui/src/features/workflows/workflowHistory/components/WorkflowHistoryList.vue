@@ -334,6 +334,6 @@ const pruneTimeDisplay = computed(() => {
 }
 
 .groupChevron {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

@@ -156,8 +156,8 @@ onUnmounted(() => {
 
 <style lang="scss" module>
 .dropdown {
-	background: var(--color--background--light-3);
-	border: 0.5px solid var(--color--foreground);
+	background: var(--background--surface);
+	border: 0.5px solid var(--border-color);
 	border-radius: var(--radius);
 	box-shadow:
 		0 1px 3px rgba(0, 0, 0, 0.1),
@@ -177,7 +177,7 @@ onUnmounted(() => {
 }
 
 .searchIcon {
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	flex-shrink: 0;
 }
 
@@ -188,11 +188,11 @@ onUnmounted(() => {
 	border: none;
 	font-size: var(--font-size--sm);
 	background: transparent;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	outline: none;
 
 	&::placeholder {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 
@@ -214,16 +214,25 @@ onUnmounted(() => {
 
 	&:hover,
 	&.highlighted {
-		background: light-dark(var(--color--foreground--tint-1), var(--color--foreground--tint-2));
+		background: light-dark(
+			light-dark(var(--color--neutral-150), var(--color--neutral-850)),
+			light-dark(var(--color--neutral-white), var(--color--neutral-950))
+		);
 	}
 
 	&.selected {
-		background-color: light-dark(var(--color--success--tint-3), var(--color--success--tint-4));
+		background-color: light-dark(
+			var(--color--success--accent--subtlest),
+			var(--color--success--accent--faint)
+		);
 	}
 
 	&.selected:hover,
 	&.selected.highlighted {
-		background-color: light-dark(var(--color--success--tint-2), var(--color--success--tint-3));
+		background-color: light-dark(
+			var(--color--success--accent--subtler),
+			var(--color--success--accent--subtlest)
+		);
 	}
 }
 
@@ -234,17 +243,17 @@ onUnmounted(() => {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .checkIcon {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .emptyState {
 	padding: var(--spacing--sm);
 	text-align: center;
 	font-size: var(--font-size--sm);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

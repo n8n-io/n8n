@@ -526,15 +526,15 @@ defineExpose({
 }
 
 .field .invalidDescription {
-	--input--border-color: var(--color--danger);
-	--input--border-color--hover: var(--color--danger);
-	--input--border-color--focus: var(--color--danger);
+	--input--border-color: var(--color--danger--accent);
+	--input--border-color--hover: var(--color--danger--accent);
+	--input--border-color--focus: var(--color--danger--accent);
 }
 
 .label {
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .controlRow {

@@ -681,12 +681,12 @@ function getItemKey(_item: INodeParameters, index: number) {
 	}
 
 	.ghost {
-		background-color: var(--color--background);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 		opacity: 0.5;
 	}
 
 	.dragging {
-		background-color: var(--color--background--light-3);
+		background-color: var(--background--surface);
 		opacity: 0.7;
 
 		.parameterItemWrapper {
@@ -697,21 +697,30 @@ function getItemKey(_item: INodeParameters, index: number) {
 	.controls {
 		:global(.button) {
 			font-weight: var(--font-weight--regular);
-			--button--color--text: var(--color--text--shade-1);
-			--button--border-color: var(--color--foreground);
-			--button--color--background: var(--color--background);
+			--button--color--text: var(--text-color);
+			--button--border-color: var(--border-color);
+			--button--color--background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 
-			--button--color--text--hover: var(--color--text--shade-1);
-			--button--border-color--hover: var(--color--foreground);
-			--button--color--background--hover: var(--color--background);
+			--button--color--text--hover: var(--text-color);
+			--button--border-color--hover: var(--border-color);
+			--button--color--background--hover: light-dark(
+				var(--color--neutral-125),
+				var(--color--neutral-700)
+			);
 
-			--button--color--text--active: var(--color--text--shade-1);
-			--button--border-color--active: var(--color--foreground);
-			--button--color--background--active: var(--color--background);
+			--button--color--text--active: var(--text-color);
+			--button--border-color--active: var(--border-color);
+			--button--color--background--active: light-dark(
+				var(--color--neutral-125),
+				var(--color--neutral-700)
+			);
 
-			--button--color--text--focus: var(--color--text--shade-1);
-			--button--border-color--focus: var(--color--foreground);
-			--button--color--background--focus: var(--color--background);
+			--button--color--text--focus: var(--text-color);
+			--button--border-color--focus: var(--border-color);
+			--button--color--background--focus: light-dark(
+				var(--color--neutral-125),
+				var(--color--neutral-700)
+			);
 
 			&:active,
 			&.active,
@@ -769,7 +778,7 @@ function getItemKey(_item: INodeParameters, index: number) {
 }
 
 .borderTopDashed {
-	border-top: var(--border-width) dashed var(--color--foreground--shade-1);
+	border-top: var(--border-width) dashed var(--border-color);
 }
 
 .noItemsExist {
@@ -785,16 +794,16 @@ function getItemKey(_item: INodeParameters, index: number) {
 		:global(.el-input__icon) {
 			opacity: 1 !important;
 			cursor: not-allowed;
-			color: var(--color--foreground--shade-1);
+			color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 		}
 		:global(.el-input__inner),
 		:global(.el-input__inner::placeholder) {
 			opacity: 1;
-			color: var(--color--foreground--shade-1);
+			color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 		}
 	}
 	:global(.el-select .el-input:not(.is-disabled) .el-input__icon) {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 	:global(.el-input .el-input__inner) {
 		text-align: center;
@@ -805,14 +814,14 @@ function getItemKey(_item: INodeParameters, index: number) {
 		&:focus {
 			padding-left: 35px;
 			border-radius: var(--radius);
-			color: var(--color--text--shade-1);
-			background-color: var(--color--background);
-			border-color: var(--color--foreground);
+			color: var(--text-color);
+			background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
+			border-color: var(--border-color);
 			text-align: center;
 		}
 
 		&::placeholder {
-			color: var(--color--text--shade-1);
+			color: var(--text-color);
 			opacity: 1;
 		}
 	}

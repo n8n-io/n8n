@@ -716,8 +716,8 @@ async function copyAllAnnotations() {
 .dev-panel-drag-rect {
 	position: fixed;
 	pointer-events: none;
-	background: color-mix(in srgb, var(--color--success) 15%, transparent);
-	border: 1px solid var(--color--success);
+	background: color-mix(in srgb, var(--color--success--accent) 15%, transparent);
+	border: 1px solid var(--color--success--accent);
 	border-radius: var(--radius--sm);
 	z-index: 2147483645;
 }
@@ -730,7 +730,7 @@ async function copyAllAnnotations() {
 	padding: 0;
 	border-radius: 50%;
 	background: var(--color--primary);
-	color: var(--color--background);
+	color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -739,7 +739,7 @@ async function copyAllAnnotations() {
 	font-family: inherit;
 	line-height: 1;
 	box-shadow: 0 2px 6px var(--color--black-alpha-400);
-	border: 2px solid var(--color--background);
+	border: 2px solid var(--border-color--subtle);
 	cursor: pointer;
 	user-select: none;
 	transition: transform 80ms ease;
@@ -750,7 +750,7 @@ async function copyAllAnnotations() {
 }
 
 .dev-panel-marker--multi {
-	background: var(--color--success);
+	background: var(--color--success--accent);
 }
 
 .dev-panel-marker-pen {
@@ -778,9 +778,9 @@ async function copyAllAnnotations() {
 }
 
 .dev-panel-toast--error {
-	background: var(--color--danger--tint-4);
-	color: var(--color--danger--shade-1);
-	border: var(--border-width) var(--border-style) var(--color--danger);
+	background: var(--color--danger--accent--faint);
+	color: var(--color--danger--accent--strong);
+	border: var(--border-width) var(--border-style) var(--color--danger--accent);
 }
 
 .dev-panel-dock {
@@ -924,7 +924,7 @@ async function copyAllAnnotations() {
 
 .dev-panel-toolbar-button--success,
 .dev-panel-toolbar-button--success:hover:not(:disabled) {
-	background: var(--color--success);
+	background: var(--color--success--accent);
 	color: var(--color--neutral-50);
 }
 

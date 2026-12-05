@@ -62,12 +62,12 @@ const scopes = computed(() => props.apiKey?.scopes ?? []);
 }
 
 .pill {
-	background-color: var(--color--background--light-3);
-	border: 1px solid var(--color--foreground);
+	background-color: var(--background--surface);
+	border: 1px solid var(--border-color);
 	border-radius: var(--radius);
 	padding: var(--spacing--4xs) var(--spacing--2xs);
 	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 </style>

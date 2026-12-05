@@ -207,7 +207,7 @@ function onSeePlans() {
 						<N8nButton
 							variant="ghost"
 							size="small"
-							style="color: var(--color--text--tint-1)"
+							style="color: var(--text-color--subtler)"
 							@click="toggleStep(3)"
 						>
 							{{ locale.baseText('evaluations.setupWizard.step3.skip') }}
@@ -277,7 +277,7 @@ function onSeePlans() {
 
 <style module lang="scss">
 .container {
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 }
 
 .steps {

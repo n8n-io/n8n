@@ -123,12 +123,12 @@ const messageClass = computed<Record<Theme, string>>(() => ({
 
 .dangerIcon {
 	composes: icon;
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .warningIcon {
 	composes: icon;
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .container {
@@ -168,7 +168,7 @@ const messageClass = computed<Record<Theme, string>>(() => ({
 
 .infoMessage {
 	composes: message;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .banner {
@@ -200,7 +200,7 @@ const messageClass = computed<Record<Theme, string>>(() => ({
 .details {
 	composes: message;
 	margin-top: var(--spacing--3xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 }
 

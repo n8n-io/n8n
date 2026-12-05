@@ -212,8 +212,8 @@ const LeadingTemplate: StoryFn = (args, { argTypes }) => ({
 								overflow: hidden;
 								border: var(--border);
 								border-radius: var(--radius--lg);
-								background: var(--color--foreground--tint-2);
-								color: var(--color--text--tint-1);
+								background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+								color: var(--text-color--subtler);
 							"
 						>
 							<N8nIcon icon="file" size="large" />
@@ -231,7 +231,7 @@ const LeadingTemplate: StoryFn = (args, { argTypes }) => ({
 									height: 20px;
 									padding: 0;
 									color: white;
-									background: color-mix(in srgb, var(--color--foreground--shade-2) 70%, transparent);
+									background: color-mix(in srgb, light-dark(var(--color--neutral-500), var(--color--neutral-400)) 70%, transparent);
 									border: none;
 									border-radius: 50%;
 									cursor: pointer;
@@ -281,9 +281,9 @@ const TrailingTemplate: StoryFn = (args, { argTypes }) => ({
 								padding: var(--spacing--4xs) var(--spacing--2xs);
 								border-radius: 56px;
 								border: var(--border);
-								background: var(--color--background--light-3);
+								background: var(--background--surface);
 								font-size: var(--font-size--2xs);
-								color: var(--color--text--shade-1);
+								color: var(--text-color);
 							"
 						>
 							{{ suggestion.summary }}
@@ -1031,9 +1031,9 @@ const SuggestionsTemplate: StoryFn = (args) => ({
 							padding: var(--spacing--4xs) var(--spacing--2xs);
 							border-radius: 56px;
 							border: var(--border);
-							background: var(--color--background--light-3);
+							background: var(--background--surface);
 							font-size: var(--font-size--2xs);
-							color: var(--color--text--shade-1);
+							color: var(--text-color);
 						"
 					>
 						{{ suggestion.summary }}

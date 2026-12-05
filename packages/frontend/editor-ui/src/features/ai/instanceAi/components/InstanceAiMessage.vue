@@ -338,7 +338,7 @@ function formatJson(value: unknown): string {
 	align-items: center;
 	gap: var(--spacing--3xs);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	padding: var(--spacing--4xs) 0;
 	animation: status-fade-in 0.2s ease;
 }
@@ -348,7 +348,7 @@ function formatJson(value: unknown): string {
 	align-items: center;
 	gap: var(--spacing--3xs);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .statusDot {
@@ -406,7 +406,7 @@ function formatJson(value: unknown): string {
 .debugJson {
 	margin-top: var(--spacing--2xs);
 	padding: var(--spacing--xs);
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border-radius: var(--radius);
 	font-family: monospace;
 	font-size: var(--font-size--3xs);
@@ -415,6 +415,6 @@ function formatJson(value: unknown): string {
 	word-break: break-word;
 	max-height: 300px;
 	overflow-y: auto;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

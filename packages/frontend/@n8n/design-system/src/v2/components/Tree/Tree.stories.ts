@@ -251,7 +251,7 @@ export const Virtualized: Story = {
 		},
 		template: `
 			<div style="width: 320px; height: 480px; display: flex; flex-direction: column; gap: var(--spacing--2xs);">
-				<p style="margin: 0; font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+				<p style="margin: 0; font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 					{{ nestedVirtualTreeNodeCount }} nodes across
 					{{ VIRTUAL_TREE_BRANCHES }} departments,
 					{{ VIRTUAL_TREE_CATEGORIES }} categories each,
@@ -317,18 +317,18 @@ export const Controlled: Story = {
 					<h3 style="margin: 0; font-size: var(--font-size--sm); font-weight: var(--font-weight--medium);">
 						Controlled
 					</h3>
-					<p style="margin: 0; font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+					<p style="margin: 0; font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 						Selection and expansion are owned by the parent via
 						<code>v-model</code> and <code>v-model:expanded</code>.
 					</p>
 
 					<dl style="display: flex; flex-direction: column; gap: var(--spacing--4xs); margin: 0; font-size: var(--font-size--2xs);">
 						<div style="display: grid; grid-template-columns: 5rem 1fr; gap: var(--spacing--3xs);">
-							<dt style="margin: 0; color: var(--color--text--tint-1);">Selected</dt>
+							<dt style="margin: 0; color: var(--text-color--subtler);">Selected</dt>
 							<dd style="margin: 0; word-break: break-word;">{{ controlledSelected.join(', ') || 'none' }}</dd>
 						</div>
 						<div style="display: grid; grid-template-columns: 5rem 1fr; gap: var(--spacing--3xs);">
-							<dt style="margin: 0; color: var(--color--text--tint-1);">Expanded</dt>
+							<dt style="margin: 0; color: var(--text-color--subtler);">Expanded</dt>
 							<dd style="margin: 0; word-break: break-word;">{{ controlledExpanded.join(', ') || 'none' }}</dd>
 						</div>
 					</dl>
@@ -355,7 +355,7 @@ export const Controlled: Story = {
 					<h3 style="margin: 0; font-size: var(--font-size--sm); font-weight: var(--font-weight--medium);">
 						Uncontrolled
 					</h3>
-					<p style="margin: 0; font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+					<p style="margin: 0; font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 						Initial state is set with <code>default-value</code> and
 						<code>default-expanded</code>. The tree manages its own state after mount.
 					</p>
@@ -546,7 +546,7 @@ const customNodeStyles = `
 	border-radius: var(--radius--lg);
 	cursor: pointer;
 	user-select: none;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	background-color: light-dark(var(--color--neutral-100), var(--color--neutral-800));
 	transition:
 		background-color 0.15s ease,
@@ -583,7 +583,7 @@ const customNodeStyles = `
 }
 
 .${customNodeClass.treeItemSelected} .${customNodeClass.treeItemEmoji} {
-	background-color: light-dark(var(--color--background--light-1), var(--color--background--dark-1));
+	background-color: light-dark(var(--background--subtle), var(--color--background--dark-1));
 }
 
 .${customNodeClass.treeItemDisabled} {
@@ -615,7 +615,7 @@ const customNodeStyles = `
 	border-radius: var(--radius--full);
 	font-size: var(--font-size--sm);
 	line-height: 1;
-	background-color: light-dark(var(--color--background--light-1), var(--color--background--dark-1));
+	background-color: light-dark(var(--background--subtle), var(--color--background--dark-1));
 }
 
 .${customNodeClass.treeItemToggle} {
@@ -626,7 +626,7 @@ const customNodeStyles = `
 	margin-left: auto;
 	border: none;
 	background: transparent;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: pointer;
 }
 

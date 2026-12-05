@@ -25,52 +25,52 @@ const LEGACY_STYLE_TO_VARIANT: Record<string, ButtonVariant> = {
 // and can be removed once the backend migrates from style to variant.
 const LEGACY_STYLE_TO_CSS_VARS: Record<string, Record<string, string>> = {
 	success: {
-		'--button--color--background': 'var(--color--success)',
-		'--button--color--background-hover': 'var(--color--success--shade-1)',
-		'--button--color--background-active': 'var(--color--success--shade-1)',
+		'--button--color--background': 'var(--color--success--accent)',
+		'--button--color--background-hover': 'var(--color--success--accent--strong)',
+		'--button--color--background-active': 'var(--color--success--accent--strong)',
 		'--button--color': 'var(--color--neutral-white)',
-		'--button--shadow': '0 0 0 1px var(--color--success)',
-		'--button--shadow--hover': '0 0 0 1px var(--color--success--shade-1)',
-		'--button--shadow--active': '0 0 0 1px var(--color--success--shade-1)',
-		'--button--border-color': 'var(--color--success)',
-		'--button--border-color--hover': 'var(--color--success--shade-1)',
-		'--button--border-color--active': 'var(--color--success--shade-1)',
+		'--button--shadow': '0 0 0 1px var(--color--success--accent)',
+		'--button--shadow--hover': '0 0 0 1px var(--color--success--accent--strong)',
+		'--button--shadow--active': '0 0 0 1px var(--color--success--accent--strong)',
+		'--button--border-color': 'var(--color--success--accent)',
+		'--button--border-color--hover': 'var(--color--success--accent--strong)',
+		'--button--border-color--active': 'var(--color--success--accent--strong)',
 	},
 	warning: {
-		'--button--color--background': 'var(--color--warning)',
-		'--button--color--background-hover': 'var(--color--warning--shade-1)',
-		'--button--color--background-active': 'var(--color--warning--shade-1)',
+		'--button--color--background': 'var(--color--warning--accent)',
+		'--button--color--background-hover': 'var(--color--warning--accent--strong)',
+		'--button--color--background-active': 'var(--color--warning--accent--strong)',
 		'--button--color': 'var(--color--neutral-white)',
-		'--button--shadow': '0 0 0 1px var(--color--warning)',
-		'--button--shadow--hover': '0 0 0 1px var(--color--warning--shade-1)',
-		'--button--shadow--active': '0 0 0 1px var(--color--warning--shade-1)',
-		'--button--border-color': 'var(--color--warning)',
-		'--button--border-color--hover': 'var(--color--warning--shade-1)',
-		'--button--border-color--active': 'var(--color--warning--shade-1)',
+		'--button--shadow': '0 0 0 1px var(--color--warning--accent)',
+		'--button--shadow--hover': '0 0 0 1px var(--color--warning--accent--strong)',
+		'--button--shadow--active': '0 0 0 1px var(--color--warning--accent--strong)',
+		'--button--border-color': 'var(--color--warning--accent)',
+		'--button--border-color--hover': 'var(--color--warning--accent--strong)',
+		'--button--border-color--active': 'var(--color--warning--accent--strong)',
 	},
 	danger: {
-		'--button--color--background': 'var(--color--danger)',
-		'--button--color--background-hover': 'var(--color--danger--shade-1)',
-		'--button--color--background-active': 'var(--color--danger--shade-1)',
+		'--button--color--background': 'var(--color--danger--accent)',
+		'--button--color--background-hover': 'var(--color--danger--accent--strong)',
+		'--button--color--background-active': 'var(--color--danger--accent--strong)',
 		'--button--color': 'var(--color--neutral-white)',
-		'--button--shadow': '0 0 0 1px var(--color--danger)',
-		'--button--shadow--hover': '0 0 0 1px var(--color--danger--shade-1)',
-		'--button--shadow--active': '0 0 0 1px var(--color--danger--shade-1)',
-		'--button--border-color': 'var(--color--danger)',
-		'--button--border-color--hover': 'var(--color--danger--shade-1)',
-		'--button--border-color--active': 'var(--color--danger--shade-1)',
+		'--button--shadow': '0 0 0 1px var(--color--danger--accent)',
+		'--button--shadow--hover': '0 0 0 1px var(--color--danger--accent--strong)',
+		'--button--shadow--active': '0 0 0 1px var(--color--danger--accent--strong)',
+		'--button--border-color': 'var(--color--danger--accent)',
+		'--button--border-color--hover': 'var(--color--danger--accent--strong)',
+		'--button--border-color--active': 'var(--color--danger--accent--strong)',
 	},
 	primary: {
 		'--button--color--background': 'var(--color--primary)',
-		'--button--color--background-hover': 'var(--color--primary--shade-1)',
-		'--button--color--background-active': 'var(--color--primary--shade-1)',
+		'--button--color--background-hover': 'var(--color--primary)',
+		'--button--color--background-active': 'var(--color--primary)',
 		'--button--color': 'var(--color--neutral-white)',
 		'--button--shadow': '0 0 0 1px var(--color--primary)',
-		'--button--shadow--hover': '0 0 0 1px var(--color--primary--shade-1)',
-		'--button--shadow--active': '0 0 0 1px var(--color--primary--shade-1)',
+		'--button--shadow--hover': '0 0 0 1px var(--color--primary)',
+		'--button--shadow--active': '0 0 0 1px var(--color--primary)',
 		'--button--border-color': 'var(--color--primary)',
-		'--button--border-color--hover': 'var(--color--primary--shade-1)',
-		'--button--border-color--active': 'var(--color--primary--shade-1)',
+		'--button--border-color--hover': 'var(--color--primary)',
+		'--button--border-color--active': 'var(--color--primary)',
 	},
 };
 
@@ -267,40 +267,40 @@ function onCtaClick() {
 	border: 0;
 	height: 5px;
 	border-radius: 20px;
-	background-color: var(--color--foreground);
+	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 }
 .progressBar::-webkit-progress-bar {
 	width: 62.4px;
 	border: 0;
 	height: 5px;
 	border-radius: 20px;
-	background-color: var(--color--foreground);
+	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 }
 .progressBar::-moz-progress-bar {
 	width: 62.4px;
 	border: 0;
 	height: 5px;
 	border-radius: 20px;
-	background-color: var(--color--foreground);
+	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 }
 
 .progressBarSuccess::-moz-progress-bar {
-	background: var(--color--foreground--shade-2);
+	background: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	border-radius: 20px;
 }
 
 .progressBarSuccess::-webkit-progress-value {
-	background: var(--color--foreground--shade-2);
+	background: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	border-radius: 20px;
 }
 
 .progressBarDanger::-webkit-progress-value {
-	background: var(--color--danger);
+	background: var(--color--danger--accent);
 	border-radius: 20px;
 }
 
 .progressBarDanger::-moz-progress-bar {
-	background: var(--color--danger);
+	background: var(--color--danger--accent);
 }
 
 .usageText {
@@ -319,7 +319,7 @@ function onCtaClick() {
 }
 
 .danger {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .executionsCountSection {

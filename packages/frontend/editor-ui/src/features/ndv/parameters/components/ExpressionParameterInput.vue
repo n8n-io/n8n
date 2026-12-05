@@ -315,18 +315,18 @@ defineExpose({ focus, select });
 }
 
 .focused > .prepend-section {
-	border-color: var(--color--secondary);
+	border-color: var(--color--secondary--accent);
 	border-bottom-left-radius: 0;
 }
 
 .focused :global(.cm-editor) {
-	border-color: var(--color--secondary);
+	border-color: var(--color--secondary--accent);
 	border-bottom-left-radius: 0;
 	border-bottom-right-radius: 0;
 }
 
 .focused > .expression-editor-modal-opener {
-	border-color: var(--color--secondary);
+	border-color: var(--color--secondary--accent);
 	border-bottom-right-radius: 0;
 	background-color: var(--code--color--background);
 }
@@ -344,14 +344,14 @@ defineExpose({ focus, select });
 }
 
 .activeDrop {
-	--input--border-color: var(--color--success);
-	--input--border-right-color: var(--color--success);
-	--input--color--background: var(--color--foreground--tint-2);
+	--input--border-color: var(--color--success--accent);
+	--input--border-right-color: var(--color--success--accent);
+	--input--color--background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	--input--border-style: solid;
 
 	:global(.cm-editor) {
 		cursor: grabbing !important;
-		border-color: var(--color--success);
+		border-color: var(--color--success--accent);
 		border-width: 1px;
 		outline: none;
 		transition: none;

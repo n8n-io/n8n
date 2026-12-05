@@ -6,13 +6,13 @@
 	span {
 		font-size: var(--font-size--2xs);
 		font-weight: var(--font-weight--medium);
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 
 .group {
 	padding: var(--spacing--sm) 0;
-	border-bottom: var(--border-width) var(--border-style) var(--color--foreground--tint-1);
+	border-bottom: var(--border-width) var(--border-style) var(--border-color--subtle);
 
 	&:last-child {
 		border-bottom: none;
@@ -22,7 +22,7 @@
 		display: inline-block;
 		font-size: var(--font-size--sm);
 		font-weight: var(--font-weight--medium);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		padding: 0 0 var(--spacing--2xs);
 	}
 
@@ -30,7 +30,7 @@
 		display: block;
 		padding: var(--spacing--2xs) 0 0;
 		font-size: var(--font-size--2xs);
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 }
 
@@ -44,8 +44,8 @@
 }
 
 .card {
-	background: var(--color--foreground--tint-2);
-	border: var(--border-width) var(--border-style) var(--color--foreground);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+	border: var(--border-width) var(--border-style) var(--border-color);
 	border-radius: var(--radius--lg);
 	padding: var(--spacing--4xs) var(--spacing--sm);
 	margin-bottom: var(--spacing--lg);
@@ -58,7 +58,7 @@
 	padding-top: 0;
 
 	> :first-child {
-		border-top: var(--border-width) var(--border-style) var(--color--foreground--tint-1);
+		border-top: var(--border-width) var(--border-style) var(--border-color--subtle);
 	}
 }
 
@@ -68,7 +68,7 @@
 	justify-content: space-between;
 	min-height: 64px;
 	padding: var(--spacing--xs) 0;
-	border-bottom: var(--border-width) var(--border-style) var(--color--foreground--tint-1);
+	border-bottom: var(--border-width) var(--border-style) var(--border-color--subtle);
 
 	&:last-child {
 		border-bottom: none;
@@ -89,12 +89,12 @@
 	label {
 		font-size: var(--font-size--sm);
 		font-weight: var(--font-weight--medium);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 
 	small {
 		font-size: var(--font-size--2xs);
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 
@@ -138,7 +138,7 @@
 			font-family: monospace;
 			font-size: var(--font-size--2xs);
 			border: none;
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 		}
 	}
 }
@@ -171,7 +171,7 @@
 		display: block;
 		padding: var(--spacing--2xs) 0 0;
 		font-size: var(--font-size--2xs);
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 
@@ -179,12 +179,12 @@
 	display: block;
 	padding: var(--spacing--2xs) 0 0;
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--danger);
+	color: var(--color--danger--accent);
 }
 
 .optional {
 	font-weight: var(--font-weight--regular);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .greenDot {
@@ -192,11 +192,11 @@
 	width: 8px;
 	height: 8px;
 	border-radius: 50%;
-	background-color: var(--color--success);
+	background-color: var(--color--success--accent);
 	margin-left: 4px;
 }
 
 .footer {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 }

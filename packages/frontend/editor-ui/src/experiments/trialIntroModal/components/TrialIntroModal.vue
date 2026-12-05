@@ -40,16 +40,16 @@ const modalOpen = computed(() => uiStore.modalsById[modalName.value]?.open === t
 // Same overrides as the trial banner's upgrade CTA (TrialBanner.vue), applied
 // inline because the button variant defines these custom properties itself.
 const upgradeButtonStyle: Record<string, string> = {
-	'--button--color--background': 'var(--color--success)',
-	'--button--color--background-hover': 'var(--color--success--shade-1)',
-	'--button--color--background-active': 'var(--color--success--shade-1)',
+	'--button--color--background': 'var(--color--success--accent)',
+	'--button--color--background-hover': 'var(--color--success--accent--strong)',
+	'--button--color--background-active': 'var(--color--success--accent--strong)',
 	'--button--color': 'var(--color--neutral-white)',
-	'--button--shadow': '0 0 0 1px var(--color--success)',
-	'--button--shadow--hover': '0 0 0 1px var(--color--success--shade-1)',
-	'--button--shadow--active': '0 0 0 1px var(--color--success--shade-1)',
-	'--button--border-color': 'var(--color--success)',
-	'--button--border-color--hover': 'var(--color--success--shade-1)',
-	'--button--border-color--active': 'var(--color--success--shade-1)',
+	'--button--shadow': '0 0 0 1px var(--color--success--accent)',
+	'--button--shadow--hover': '0 0 0 1px var(--color--success--accent--strong)',
+	'--button--shadow--active': '0 0 0 1px var(--color--success--accent--strong)',
+	'--button--border-color': 'var(--color--success--accent)',
+	'--button--border-color--hover': 'var(--color--success--accent--strong)',
+	'--button--border-color--active': 'var(--color--success--accent--strong)',
 };
 
 const step = ref<1 | 2>(1);

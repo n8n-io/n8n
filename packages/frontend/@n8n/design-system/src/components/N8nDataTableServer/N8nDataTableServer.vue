@@ -862,7 +862,7 @@ const table = useVueTable({
 	th {
 		position: relative;
 		isolation: isolate;
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		font-weight: var(--font-weight--medium);
 		font-size: 12px;
 		padding: 0 8px;
@@ -879,8 +879,8 @@ const table = useVueTable({
 	}
 
 	thead {
-		background-color: var(--color--background--light-1);
-		border-bottom: 1px solid var(--color--foreground);
+		background-color: var(--background--subtle);
+		border-bottom: 1px solid var(--border-color);
 	}
 
 	th.is-pinned,
@@ -890,7 +890,7 @@ const table = useVueTable({
 	}
 
 	th.is-pinned {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--subtle);
 	}
 
 	td.is-pinned {
@@ -899,7 +899,7 @@ const table = useVueTable({
 
 	tbody > tr {
 		&:hover {
-			background-color: var(--color--background--light-2);
+			background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 		}
 
 		&:last-child > td {
@@ -908,8 +908,8 @@ const table = useVueTable({
 	}
 
 	tbody tr {
-		background-color: var(--color--background--light-3);
-		border-bottom: 1px solid var(--color--foreground);
+		background-color: var(--background--surface);
+		border-bottom: 1px solid var(--border-color);
 		// No border at all: a transparent one still takes 1px and shows the darker
 		// background behind the table in dark mode.
 		&:last-child {
@@ -920,11 +920,11 @@ const table = useVueTable({
 	/* A group row heads the rows below it: a quiet colour and no hover. */
 	tbody > tr.group-row,
 	tbody > tr.group-row:hover {
-		background-color: var(--color--background--light-2);
+		background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	}
 
 	td {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		padding: 0 8px;
 		height: 48px;
 		overflow: hidden;
@@ -958,7 +958,7 @@ const table = useVueTable({
 .n8n-data-table-server-wrapper {
 	position: relative;
 	border-radius: 8px;
-	border: 1px solid var(--color--foreground);
+	border: 1px solid var(--border-color);
 	overflow: hidden;
 
 	// border-right on a sticky cell scrolls away. This line stays with the cell, under the scrollbar.
@@ -969,7 +969,7 @@ const table = useVueTable({
 		right: 0;
 		bottom: 0;
 		width: 1px;
-		background-color: var(--color--foreground);
+		background-color: var(--border-color);
 		pointer-events: none;
 	}
 

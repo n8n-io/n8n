@@ -152,7 +152,7 @@ onBeforeUnmount(() => {
 	height: 20px;
 	border-width: 1px;
 	border-style: solid;
-	border-color: var(--color--foreground--shade-2);
+	border-color: var(--border-color--stronger);
 	border-radius: 50%;
 	background: var(--sticky--color--background);
 
@@ -196,7 +196,7 @@ onBeforeUnmount(() => {
 .option {
 	display: inline-block;
 	padding: var(--spacing--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 
 	svg {
 		width: var(--font-size--sm) !important;

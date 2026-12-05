@@ -75,9 +75,9 @@ import {
 } from '@n8n/design-system'
 
 const tags = ref([
-  { label: 'production', color: 'var(--color--success)' },
-  { label: 'billing', color: 'var(--color--warning)' },
-  { label: 'critical', color: 'var(--color--danger)' },
+  { label: 'production', color: 'var(--color--success--accent)' },
+  { label: 'billing', color: 'var(--color--warning--accent)' },
+  { label: 'critical', color: 'var(--color--danger--accent)' },
 ])
 </script>
 
@@ -85,7 +85,7 @@ const tags = ref([
   <N8nTagsInput2
     v-model="tags"
     :display-value="(t) => t.label"
-    :convert-value="(input) => ({ label: input, color: 'var(--color--text--tint-1)' })"
+    :convert-value="(input) => ({ label: input, color: 'var(--text-color--subtler)' })"
   >
     <template #tag="{ value: tag, displayValue, disabled, ui }">
       <span

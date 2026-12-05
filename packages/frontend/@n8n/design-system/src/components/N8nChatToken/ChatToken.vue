@@ -56,7 +56,7 @@ withDefaults(defineProps<N8nChatTokenProps>(), {
 
 .icon {
 	flex-shrink: 0;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .label {

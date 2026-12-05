@@ -188,16 +188,16 @@ function onSectionClick(section: SectionDescriptor) {
 .pinnedWrap {
 	margin: auto calc(-1 * var(--spacing--2xs)) calc(-1 * var(--spacing--xs));
 	padding: var(--spacing--4xs);
-	border-top: var(--border-width) var(--border-style) var(--color--foreground);
+	border-top: var(--border-width) var(--border-style) var(--border-color);
 }
 
 .pinnedBottom {
 	border-radius: var(--radius);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 
 	&:hover {
 		background: transparent;
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 
 	&:focus,
@@ -210,7 +210,7 @@ function onSectionClick(section: SectionDescriptor) {
 	&.selected {
 		background: transparent;
 		border-color: transparent;
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 }
 
@@ -221,7 +221,7 @@ function onSectionClick(section: SectionDescriptor) {
 
 .sectionDivider {
 	border: none;
-	border-top: var(--border-width) var(--border-style) var(--color--foreground);
+	border-top: var(--border-width) var(--border-style) var(--border-color);
 	margin: var(--spacing--2xs) 0;
 }
 
@@ -235,12 +235,12 @@ function onSectionClick(section: SectionDescriptor) {
 	border-radius: var(--radius--lg);
 	cursor: pointer;
 	text-align: left;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--md);
 
 	&:hover {
-		background: var(--color--background--light-2);
+		background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	}
 }
 
@@ -257,12 +257,12 @@ function onSectionClick(section: SectionDescriptor) {
 }
 
 .selected {
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 }
 
 .disabled {
 	cursor: not-allowed;
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 
 	&:hover {
 		background: transparent;

@@ -132,8 +132,8 @@ const menuHeight = computed(() => {
 	display: flex;
 	justify-content: center;
 	align-items: center;
-	color: var(--color--text);
-	background-color: var(--color--background--light-3);
+	color: var(--text-color--subtle);
+	background-color: var(--background--surface);
 	font-weight: var(--font-weight--medium);
 	font-size: var(--font-size--3xs);
 	z-index: 999;
@@ -154,7 +154,7 @@ const menuHeight = computed(() => {
 
 .groupName {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	text-transform: uppercase;
 	font-weight: var(--font-weight--medium);
 }

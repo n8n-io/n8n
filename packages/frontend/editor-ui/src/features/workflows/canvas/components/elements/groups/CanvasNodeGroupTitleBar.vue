@@ -959,11 +959,11 @@ function onWrapperPointerDown(event: PointerEvent) {
 
 // Validation statuses have no status border, only the icon colour.
 .issues {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .setup {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .toolbar {

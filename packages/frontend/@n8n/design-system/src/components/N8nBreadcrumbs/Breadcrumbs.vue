@@ -330,11 +330,11 @@ const handleTooltipClose = () => {
 
 .item {
 	border: var(--border-width) var(--border-style) transparent;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .item.dragging:hover {
-	border: var(--border-width) var(--border-style) var(--color--secondary);
+	border: var(--border-width) var(--border-style) var(--color--secondary--accent);
 	border-radius: var(--radius);
 	background-color: var(--callout--color--background--secondary);
 
@@ -365,7 +365,7 @@ const handleTooltipClose = () => {
 }
 
 .item.current span {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 // Make disabled ellipsis look like a normal item
@@ -374,7 +374,7 @@ const handleTooltipClose = () => {
 	.tooltip-ellipsis {
 		cursor: pointer;
 		user-select: none;
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 	&.disabled {
 		.dots,
@@ -383,9 +383,9 @@ const handleTooltipClose = () => {
 		}
 		.dots {
 			cursor: default;
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 			&:hover {
-				color: var(--color--text);
+				color: var(--text-color--subtle);
 			}
 		}
 	}
@@ -393,7 +393,7 @@ const handleTooltipClose = () => {
 
 .hidden-items-menu {
 	display: flex;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .hidden-items-menu-popper {
@@ -450,7 +450,7 @@ const handleTooltipClose = () => {
 	padding: var(--spacing--xs) var(--spacing--2xs);
 	text-align: center;
 	& > div {
-		color: var(--color--text--tint-2);
+		color: var(--text-color--subtler);
 		span {
 			font-size: var(--font-size--2xs);
 		}
@@ -468,12 +468,12 @@ const handleTooltipClose = () => {
 	background: none;
 	font: inherit;
 	cursor: pointer;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	border-radius: var(--radius);
 
 	&:hover,
 	&:focus {
-		background-color: var(--color--background);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 		color: var(--color--primary);
 	}
 }
@@ -490,18 +490,18 @@ const handleTooltipClose = () => {
 
 	.item,
 	.item * {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		font-size: var(--font-size--2xs);
 		line-height: var(--line-height--xs);
 	}
 
 	.item a:hover * {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 
 	.separator {
 		font-size: var(--font-size--sm);
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 }
 
@@ -513,7 +513,7 @@ const handleTooltipClose = () => {
 
 	.item,
 	.item * {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		font-size: var(--font-size--sm);
 	}
 
@@ -522,21 +522,21 @@ const handleTooltipClose = () => {
 	}
 
 	.item:not(.dragging) a:hover * {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 
 	.ellipsis {
 		padding-right: 0;
 		padding-left: 0;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		&:hover {
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 		}
 	}
 
 	.separator {
 		font-size: var(--font-size--xl);
-		color: var(--color--foreground);
+		color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	}
 }
 </style>

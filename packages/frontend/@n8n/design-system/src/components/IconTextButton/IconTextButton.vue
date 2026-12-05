@@ -54,7 +54,7 @@ defineExpose({
 	border: none;
 	border-radius: var(--radius--lg);
 	padding: var(--spacing--4xs) var(--spacing--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--2xs);
 	cursor: pointer;
 	white-space: nowrap;
@@ -64,12 +64,12 @@ defineExpose({
 	font-weight: var(--font-weight--medium);
 
 	&:hover {
-		background-color: var(--color--foreground--tint-1);
+		background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	}
 
 	&:active,
 	&.active {
-		background-color: var(--color--foreground);
+		background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	}
 
 	&.disabled {

@@ -374,7 +374,7 @@ defineExpose({
 
 	&[contenteditable='false'] {
 		cursor: not-allowed;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 </style>

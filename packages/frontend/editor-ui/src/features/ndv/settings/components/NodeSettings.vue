@@ -1198,7 +1198,7 @@ function handleSelectAction(params: INodeParameters) {
 
 		font-size: var(--font-size--2xs);
 		font-weight: var(--font-weight--medium);
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 
@@ -1264,8 +1264,8 @@ function handleSelectAction(params: INodeParameters) {
 			}
 			&::-webkit-scrollbar-thumb {
 				border-radius: var(--spacing--2xs);
-				background: var(--color--foreground--shade-1);
-				border: var(--spacing--5xs) solid var(--color--background--light-3);
+				background: light-dark(var(--color--neutral-250), var(--color--neutral-700));
+				border: var(--spacing--5xs) solid var(--background--surface);
 			}
 		}
 	}
@@ -1316,7 +1316,7 @@ function handleSelectAction(params: INodeParameters) {
 	font-size: var(--font-size--xs);
 	font-size: var(--font-size--2xs);
 	padding: var(--spacing--xs) 0 var(--spacing--2xs) 0;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .parameter-value {

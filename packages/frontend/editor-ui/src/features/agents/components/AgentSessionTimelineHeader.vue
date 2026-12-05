@@ -354,7 +354,7 @@ const usagePrice = computed(() => {
 }
 
 .stopButton {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .crumbSeparator {

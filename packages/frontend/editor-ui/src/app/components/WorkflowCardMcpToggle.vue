@@ -109,6 +109,6 @@ async function onSwitchChange(nextValue: boolean) {
 }
 
 .icon {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 </style>

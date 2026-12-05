@@ -21,13 +21,13 @@ defineProps<{
 .title {
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	margin: 0;
 }
 
 .description {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	margin: 0;
 }
 </style>

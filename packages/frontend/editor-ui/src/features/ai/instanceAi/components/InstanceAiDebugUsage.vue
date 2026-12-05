@@ -72,8 +72,8 @@ function formatTokens(tokens: number): string {
 .card {
 	border-radius: var(--radius);
 	background: var(--background--surface);
-	border: 1px solid var(--color--foreground--tint-2);
-	border-left: 2px solid var(--color--foreground--tint-1);
+	border: 1px solid var(--border-color--subtle);
+	border-left: 2px solid var(--border-color--subtle);
 	overflow: hidden;
 }
 
@@ -81,13 +81,13 @@ function formatTokens(tokens: number): string {
 	display: flex;
 	align-items: center;
 	padding: var(--spacing--3xs) var(--spacing--2xs);
-	background: var(--color--background--shade-1);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 }
 
 .roleLabel {
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-transform: lowercase;
 }
 
@@ -101,18 +101,18 @@ function formatTokens(tokens: number): string {
 .cacheBreak {
 	margin: 0;
 	padding: var(--spacing--3xs) var(--spacing--2xs);
-	border-left: 3px solid var(--color--danger);
+	border-left: 3px solid var(--color--danger--accent);
 	border-radius: var(--radius);
-	background: color-mix(in srgb, var(--color--danger) 10%, transparent);
+	background: color-mix(in srgb, var(--color--danger--accent) 10%, transparent);
 	font-size: var(--font-size--3xs);
 	line-height: var(--line-height--xl);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .cacheBreakLabel {
 	margin-right: var(--spacing--4xs);
 	font-weight: var(--font-weight--bold);
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .table {
@@ -129,7 +129,7 @@ function formatTokens(tokens: number): string {
 .rowLabel {
 	font-weight: var(--font-weight--regular);
 	text-align: left;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	white-space: nowrap;
 }
 
@@ -137,13 +137,13 @@ function formatTokens(tokens: number): string {
 	font-family: monospace;
 	font-variant-numeric: tabular-nums;
 	text-align: right;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	white-space: nowrap;
 }
 
 .details {
 	width: 100%;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--3xs);
 }
 
@@ -155,7 +155,7 @@ function formatTokens(tokens: number): string {
 .detailTokens {
 	font-family: monospace;
 	font-variant-numeric: tabular-nums;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .settings {
@@ -169,12 +169,12 @@ function formatTokens(tokens: number): string {
 	gap: var(--spacing--4xs);
 	padding: var(--spacing--5xs) var(--spacing--3xs);
 	border-radius: var(--radius--xl);
-	background: var(--color--background--shade-1);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	font-size: var(--font-size--3xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .settingLabel {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

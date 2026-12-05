@@ -77,7 +77,7 @@ defineSlots<{
 	&:has([aria-expanded='true']),
 	&.active,
 	&:hover {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--subtle);
 	}
 }
 
@@ -87,7 +87,7 @@ defineSlots<{
 	padding: var(--spacing--4xs);
 	gap: var(--spacing--4xs);
 	cursor: pointer;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	min-width: 0;
 	flex: 1;
 	text-decoration: none;
@@ -98,7 +98,7 @@ defineSlots<{
 	}
 
 	&:active {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 }
 

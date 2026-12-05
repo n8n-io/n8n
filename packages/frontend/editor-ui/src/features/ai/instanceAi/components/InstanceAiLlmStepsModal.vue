@@ -324,7 +324,7 @@ function formatStepCount(count: number): string {
 .stepCount {
 	flex-shrink: 0;
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .layout {
@@ -344,7 +344,7 @@ function formatStepCount(count: number): string {
 	padding: var(--spacing--4xs);
 	border: var(--border);
 	border-radius: var(--radius);
-	background: var(--color--background--shade-1);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 }
 
 .sidebarHeader {
@@ -354,7 +354,7 @@ function formatStepCount(count: number): string {
 	padding: var(--spacing--3xs) var(--spacing--2xs);
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	text-transform: uppercase;
 	letter-spacing: 0.04em;
 }
@@ -377,7 +377,7 @@ function formatStepCount(count: number): string {
 .sidebarEmpty {
 	padding: var(--spacing--2xs);
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .runButton,
@@ -399,14 +399,14 @@ function formatStepCount(count: number): string {
 
 	&:hover {
 		background: var(--background--surface);
-		border-color: var(--color--foreground--tint-2);
+		border-color: var(--border-color--subtle);
 	}
 }
 
 .runButtonSelected,
 .stepButtonSelected {
 	background: var(--background--surface);
-	border-color: var(--color--foreground--tint-2);
+	border-color: var(--border-color--subtle);
 	border-left: 2px solid var(--color--primary);
 
 	&:hover {
@@ -439,23 +439,27 @@ function formatStepCount(count: number): string {
 	min-width: var(--spacing--sm);
 	height: var(--spacing--sm);
 	border-radius: var(--radius--xl);
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .runButtonSelected .runNumber,
 .stepButtonSelected .stepNumber {
-	background: color-mix(in srgb, var(--color--primary) 12%, var(--color--foreground--tint-2));
+	background: color-mix(
+		in srgb,
+		var(--color--primary) 12%,
+		light-dark(var(--color--neutral-white), var(--color--neutral-950))
+	);
 }
 
 .stepButtonCacheBreak:not(.stepButtonSelected) {
-	border-left: 2px solid var(--color--danger);
-	background: color-mix(in srgb, var(--color--danger) 6%, transparent);
+	border-left: 2px solid var(--color--danger--accent);
+	background: color-mix(in srgb, var(--color--danger--accent) 6%, transparent);
 
 	&:hover {
-		background: color-mix(in srgb, var(--color--danger) 10%, var(--background--surface));
+		background: color-mix(in srgb, var(--color--danger--accent) 10%, var(--background--surface));
 	}
 }
 
@@ -465,14 +469,14 @@ function formatStepCount(count: number): string {
 	gap: var(--spacing--5xs);
 	flex-shrink: 0;
 	padding: var(--spacing--5xs) var(--spacing--3xs);
-	border: 1px solid color-mix(in srgb, var(--color--danger) 30%, transparent);
+	border: 1px solid color-mix(in srgb, var(--color--danger--accent) 30%, transparent);
 	border-radius: var(--radius--xl);
-	background: color-mix(in srgb, var(--color--danger) 12%, transparent);
+	background: color-mix(in srgb, var(--color--danger--accent) 12%, transparent);
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
 	line-height: 1;
 	white-space: nowrap;
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .cacheBreakTokens {
@@ -481,7 +485,7 @@ function formatStepCount(count: number): string {
 }
 
 .stepNumber.stepNumberCacheBreak {
-	background: var(--color--danger);
+	background: var(--color--danger--accent);
 	color: var(--color--neutral-white);
 }
 
@@ -489,14 +493,14 @@ function formatStepCount(count: number): string {
 	padding: 0 var(--spacing--4xs);
 	border-radius: var(--radius--sm);
 	font-size: var(--font-size--3xs);
-	background: color-mix(in srgb, var(--color--success) 15%, transparent);
-	color: var(--color--success);
+	background: color-mix(in srgb, var(--color--success--accent) 15%, transparent);
+	color: var(--color--success--accent);
 }
 
 .runIdShort {
 	font-family: monospace;
 	font-size: var(--font-size--3xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -506,7 +510,7 @@ function formatStepCount(count: number): string {
 	width: 100%;
 	font-size: var(--font-size--3xs);
 	line-height: var(--line-height--lg);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -520,12 +524,12 @@ function formatStepCount(count: number): string {
 	width: 100%;
 	font-size: var(--font-size--3xs);
 	line-height: var(--line-height--lg);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .stepTools {
 	font-family: monospace;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .detail {
@@ -550,13 +554,13 @@ function formatStepCount(count: number): string {
 	align-items: center;
 	justify-content: center;
 	min-height: var(--spacing--2xl);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .emptyState {
 	padding: var(--spacing--md);
 	text-align: center;
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

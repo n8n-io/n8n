@@ -78,7 +78,7 @@ onMounted(() => {
 
 @keyframes flash {
 	50% {
-		background-color: var(--color--foreground--tint-1);
+		background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	}
 }
 </style>

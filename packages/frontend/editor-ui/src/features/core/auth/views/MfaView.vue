@@ -266,7 +266,7 @@ onMounted(() => {
 
 <style lang="scss" module>
 body {
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 }
 
 .container {
@@ -296,7 +296,7 @@ body {
 }
 
 .formError input {
-	border-color: var(--color--danger);
+	border-color: var(--color--danger--accent);
 }
 
 .recoveryCodeLink {

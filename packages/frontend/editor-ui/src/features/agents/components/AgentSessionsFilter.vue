@@ -231,7 +231,7 @@ function reset() {
 	label {
 		display: inline-block;
 		margin: var(--spacing--sm) 0 var(--spacing--3xs);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		font-size: var(--font-size--2xs);
 	}
 }

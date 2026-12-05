@@ -52,7 +52,7 @@ onMounted(() => {
 	justify-content: center;
 	padding-top: 70.5px;
 	overflow: auto;
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	position: relative;
 }
 

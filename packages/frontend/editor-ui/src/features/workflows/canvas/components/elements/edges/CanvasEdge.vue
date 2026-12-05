@@ -109,9 +109,9 @@ const connection = computed<Connection>(() =>
 
 const edgeColor = computed(() => {
 	if (status.value === 'success') {
-		return 'var(--color--success)';
+		return 'var(--color--success--accent)';
 	} else if (status.value === 'pinned') {
-		return 'var(--color--secondary)';
+		return 'var(--color--secondary--accent)';
 	}
 	return undefined;
 });

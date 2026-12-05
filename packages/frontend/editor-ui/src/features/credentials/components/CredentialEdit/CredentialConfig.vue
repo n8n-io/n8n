@@ -835,8 +835,8 @@ watch(showOAuthSuccessBanner, (newValue, oldValue) => {
 
 .aiGatewayErrorNudge {
 	--callout--border-color--info: light-dark(var(--color--purple-300), var(--color--purple-500));
-	--callout--color--text--info: var(--color--text--shade-1);
-	--callout--icon-color--info: var(--color--secondary);
+	--callout--color--text--info: var(--text-color);
+	--callout--icon-color--info: var(--color--secondary--accent);
 	padding: var(--spacing--sm);
 	background: linear-gradient(
 		110deg,
@@ -861,12 +861,12 @@ watch(showOAuthSuccessBanner, (newValue, oldValue) => {
 // Outline button tinted for the destructive "Disconnect" action so it reads as
 // the primary action without the heaviness of a filled destructive button.
 .disconnectButton {
-	--button--color: var(--color--danger);
-	--button--color--hover: var(--color--danger);
-	--button--color--active: var(--color--danger);
-	--button--border-color: var(--color--danger);
-	--button--border-color--hover: var(--color--danger);
-	--button--border-color--active: var(--color--danger);
+	--button--color: var(--color--danger--accent);
+	--button--color--hover: var(--color--danger--accent);
+	--button--color--active: var(--color--danger--accent);
+	--button--border-color: var(--color--danger--accent);
+	--button--border-color--hover: var(--color--danger--accent);
+	--button--border-color--active: var(--color--danger--accent);
 }
 
 .askAssistantButton {

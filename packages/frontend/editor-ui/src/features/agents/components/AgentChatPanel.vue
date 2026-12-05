@@ -2619,15 +2619,15 @@ onBeforeUnmount(() => {
 	display: inline-flex;
 	flex-shrink: 0;
 	line-height: inherit;
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 
 	&[data-status='completed'] {
-		color: var(--color--success);
+		color: var(--color--success--accent);
 		@include motion.fade-in;
 	}
 
 	&[data-status='failed'] {
-		color: var(--color--danger);
+		color: var(--color--danger--accent);
 	}
 }
 
@@ -2649,7 +2649,7 @@ onBeforeUnmount(() => {
 }
 
 .jobStopButton {
-	--button--color: var(--color--text);
+	--button--color: var(--text-color--subtle);
 	--button--color--background-hover: transparent;
 	--button--color--background-active: transparent;
 
@@ -2663,7 +2663,7 @@ onBeforeUnmount(() => {
 	}
 
 	&:active:not(:disabled) {
-		color: var(--color--primary--shade-1);
+		color: var(--color--primary);
 	}
 }
 

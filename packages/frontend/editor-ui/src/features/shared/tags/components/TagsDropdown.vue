@@ -320,7 +320,7 @@ onClickOutside(
 
 			&:hover {
 				background-color: transparent !important;
-				color: var(--color--primary--shade-1);
+				color: var(--color--primary);
 			}
 		}
 	}
@@ -378,7 +378,7 @@ onClickOutside(
 
 	li {
 		height: $--item-height;
-		background-color: var(--color--foreground--tint-2);
+		background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 		padding: $--item-padding;
 		margin: 0;
 		line-height: $--item-line-height;
@@ -423,7 +423,7 @@ onClickOutside(
 			position: absolute;
 			bottom: 0;
 			min-width: $--dropdown-width;
-			border-top: 1px solid var(--color--foreground);
+			border-top: 1px solid var(--border-color);
 		}
 	}
 
@@ -441,7 +441,7 @@ onClickOutside(
 	.create-blocked-note {
 		display: block;
 		margin-top: var(--spacing--5xs);
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		font-size: var(--font-size--2xs);
 	}
 }

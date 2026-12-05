@@ -753,7 +753,7 @@ watchEffect(async () => {
 	grid-template-areas: 'header corner' 'content list';
 	grid-template-columns: auto 330px;
 	grid-template-rows: 65px auto;
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 }
 
 .header {
@@ -761,7 +761,7 @@ watchEffect(async () => {
 	display: flex;
 	align-items: center;
 	padding: 0 var(--spacing--lg);
-	border-bottom: var(--border-width) var(--border-style) var(--color--foreground);
+	border-bottom: var(--border-width) var(--border-style) var(--border-color);
 }
 
 .corner {
@@ -769,8 +769,8 @@ watchEffect(async () => {
 	display: flex;
 	align-items: center;
 	padding: var(--spacing--xs) 0 0 var(--spacing--sm);
-	border-left: var(--border-width) var(--border-style) var(--color--foreground);
-	border-bottom: var(--border-width) var(--border-style) var(--color--foreground);
+	border-left: var(--border-width) var(--border-style) var(--border-color);
+	border-bottom: var(--border-width) var(--border-style) var(--border-color);
 	position: relative;
 }
 
@@ -786,12 +786,12 @@ watchEffect(async () => {
 	background: none;
 	border: none;
 	cursor: pointer;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	border-radius: var(--radius);
 	z-index: 2;
 
 	&:hover {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 }
 
@@ -803,7 +803,7 @@ watchEffect(async () => {
 .listComponentWrapper {
 	grid-area: list;
 	position: relative;
-	border-left: var(--border-width) var(--border-style) var(--color--foreground);
+	border-left: var(--border-width) var(--border-style) var(--border-color);
 }
 
 .workflowHistoryDiffModal {

@@ -147,7 +147,7 @@ defineExpose({ isDirty, save, discardProjectRules });
 
 .sectionDivider {
 	border: none;
-	border-top: var(--border-width) var(--border-style) var(--color--foreground);
+	border-top: var(--border-width) var(--border-style) var(--border-color);
 	margin: var(--spacing--sm) 0;
 }
 </style>

@@ -70,7 +70,7 @@ function formatCharCount(count: number): string {
 .card {
 	border-radius: var(--radius);
 	background: var(--background--surface);
-	border: 1px solid var(--color--foreground--tint-2);
+	border: 1px solid var(--border-color--subtle);
 	overflow: hidden;
 }
 
@@ -87,7 +87,7 @@ function formatCharCount(count: number): string {
 	.headerMeta::after {
 		content: '▸';
 		margin-left: var(--spacing--3xs);
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		transition: transform var(--duration--fast) ease;
 	}
 
@@ -97,7 +97,7 @@ function formatCharCount(count: number): string {
 }
 
 .cardWorkflow {
-	border-left: 2px solid color-mix(in srgb, var(--color--secondary) 45%, transparent);
+	border-left: 2px solid color-mix(in srgb, var(--color--secondary--accent) 45%, transparent);
 }
 
 .cardHeader {
@@ -106,7 +106,7 @@ function formatCharCount(count: number): string {
 	justify-content: space-between;
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--3xs) var(--spacing--2xs);
-	background: var(--color--background--shade-1);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 }
 
 .headerMeta {
@@ -124,13 +124,13 @@ function formatCharCount(count: number): string {
 .roleLabel {
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-transform: lowercase;
 }
 
 .metaLabel {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-family: monospace;
 }
 </style>

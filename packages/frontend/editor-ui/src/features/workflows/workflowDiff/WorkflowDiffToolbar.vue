@@ -92,7 +92,7 @@ const i18n = useI18n();
 	align-items: center;
 	justify-content: space-between;
 	padding: 11px 16px;
-	border-bottom: 1px solid var(--color--foreground);
+	border-bottom: 1px solid var(--border-color);
 
 	.navigationButton {
 		margin-left: var(--spacing--4xs);

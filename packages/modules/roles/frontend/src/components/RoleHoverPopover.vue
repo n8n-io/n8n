@@ -155,17 +155,17 @@ const onButtonClick = () => {
 /* Global styles to override default tooltip styling for role popover */
 .role-hover-popover {
 	max-width: 280px !important;
-	background: var(--color--background--light-2) !important;
-	color: var(--color--text) !important;
+	background: light-dark(var(--color--neutral-50), var(--color--neutral-950)) !important;
+	color: var(--text-color--subtle) !important;
 	border: var(--border) !important;
 	border-radius: var(--radius--sm) !important;
-	box-shadow: var(--shadow) !important;
+	box-shadow: var(--shadow--sm) !important;
 	/* Must exceed N8nSelect2's SelectContent z-index ($index-popper) so the popover
 	   stays visible if collision-avoidance flips it to the left side. */
 	z-index: 1000000 !important;
 
 	svg {
-		fill: var(--color--background--light-2) !important;
+		fill: light-dark(var(--color--neutral-50), var(--color--neutral-950)) !important;
 	}
 }
 </style>

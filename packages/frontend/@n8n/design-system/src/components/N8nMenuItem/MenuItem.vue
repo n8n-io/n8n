@@ -224,17 +224,17 @@ const tooltipPlacement = computed(() => {
 	position: relative;
 
 	&:hover:not(.disabled) .menuItemIcon {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 
 	&:global(.router-link-active),
 	&.active {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--subtle);
 	}
 
 	&:hover:not(.active):not(:global(.router-link-active)):not(.disabled) {
-		background-color: var(--color--background--light-1);
-		color: var(--color--text--shade-1);
+		background-color: var(--background--subtle);
+		color: var(--text-color);
 	}
 
 	&.compact {
@@ -334,7 +334,7 @@ const tooltipPlacement = computed(() => {
 }
 
 .menuItemText * {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .menuItemIcon {
@@ -353,7 +353,7 @@ const tooltipPlacement = computed(() => {
 		right: 0;
 		width: var(--spacing--4xs);
 		height: var(--spacing--4xs);
-		background-color: var(--color--danger);
+		background-color: var(--color--danger--accent);
 		border-radius: 50%;
 	}
 }
@@ -365,7 +365,7 @@ const tooltipPlacement = computed(() => {
 
 .menuItem.active {
 	.menuItemIcon {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 }
 

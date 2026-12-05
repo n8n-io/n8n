@@ -424,7 +424,7 @@ defineExpose({
 	display: flex;
 	flex-direction: column;
 	height: 100%;
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	border-left: var(--border);
 	position: relative;
 
@@ -434,7 +434,7 @@ defineExpose({
 
 	&.floating {
 		border-left: none;
-		background-color: var(--color--background--light-3);
+		background-color: var(--background--surface);
 	}
 }
 
@@ -444,7 +444,7 @@ defineExpose({
 	align-items: center;
 	justify-content: space-between;
 	padding: 0 var(--spacing--sm);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border-bottom: var(--border);
 	flex-shrink: 0;
 }
@@ -473,10 +473,10 @@ defineExpose({
 .previewBadge {
 	flex-shrink: 0;
 	display: inline-block;
-	color: var(--color--secondary);
+	color: var(--color--secondary--accent);
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
-	background-color: var(--color--secondary--tint-2);
+	background-color: var(--color--secondary--accent--subtler);
 	padding: var(--spacing--5xs) var(--spacing--4xs);
 	border-radius: 16px;
 }
@@ -533,7 +533,10 @@ defineExpose({
 	left: 0;
 	width: 100%;
 	padding-block: var(--spacing--md);
-	background: linear-gradient(transparent 0%, var(--color--background--light-2) 30%);
+	background: linear-gradient(
+		transparent 0%,
+		light-dark(var(--color--neutral-50), var(--color--neutral-950)) 30%
+	);
 }
 
 .prompt {
@@ -550,7 +553,7 @@ defineExpose({
 }
 
 .isDraggingFile {
-	border-color: var(--color--secondary);
+	border-color: var(--color--secondary--accent);
 }
 
 .dropOverlay {
@@ -563,7 +566,11 @@ defineExpose({
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background-color: color-mix(in srgb, var(--color--background--light-2) 95%, transparent);
+	background-color: color-mix(
+		in srgb,
+		light-dark(var(--color--neutral-50), var(--color--neutral-950)) 95%,
+		transparent
+	);
 	pointer-events: none;
 }
 
@@ -574,7 +581,7 @@ defineExpose({
 
 	.promptContainer {
 		padding-block: var(--spacing--sm);
-		background: linear-gradient(transparent 0%, var(--color--background--light-3) 30%);
+		background: linear-gradient(transparent 0%, var(--background--surface) 30%);
 	}
 
 	.prompt {
@@ -582,7 +589,7 @@ defineExpose({
 	}
 
 	.dropOverlay {
-		background-color: color-mix(in srgb, var(--color--background--light-3) 95%, transparent);
+		background-color: color-mix(in srgb, var(--background--surface) 95%, transparent);
 	}
 }
 </style>

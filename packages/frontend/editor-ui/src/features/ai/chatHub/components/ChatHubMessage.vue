@@ -419,7 +419,7 @@ onBeforeMount(() => {
 	// ChatHubMarkdownChunk uses `inherit` for these properties so each consumer
 	// can control sizing. Set the values that were previously hardcoded in the
 	// chunk component to preserve ChatHub's appearance.
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-size: var(--font-size--md);
 	line-height: var(--line-height--xl);
 
@@ -445,8 +445,8 @@ onBeforeMount(() => {
 	width: 28px;
 	height: 28px;
 	border-radius: 50%;
-	background: var(--color--background);
-	color: var(--color--text--tint-1);
+	background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
+	color: var(--text-color--subtler);
 
 	.compact & {
 		margin-left: calc(-1 * var(--spacing--2xs));
@@ -498,7 +498,7 @@ onBeforeMount(() => {
 	.user & {
 		padding: var(--spacing--2xs) var(--spacing--sm);
 		border-radius: var(--radius--xl);
-		background-color: var(--color--background);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 		white-space-collapse: preserve-breaks;
 		width: fit-content;
 		max-width: 100%;
@@ -510,13 +510,13 @@ onBeforeMount(() => {
 .errorMessage {
 	padding: var(--spacing--xs) var(--spacing--sm);
 	border-radius: var(--radius--lg);
-	background-color: var(--color--danger--tint-4);
-	border: var(--border-width) var(--border-style) var(--color--danger--tint-3);
-	color: var(--color--danger);
+	background-color: var(--color--danger--accent--faint);
+	border: var(--border-width) var(--border-style) var(--color--danger--accent--subtlest);
+	color: var(--color--danger--accent);
 
 	p,
 	a {
-		color: var(--color--danger);
+		color: var(--color--danger--accent);
 	}
 }
 
@@ -550,7 +550,7 @@ onBeforeMount(() => {
 	padding: var(--spacing--sm);
 	padding-top: calc(var(--spacing--sm) + var(--attachments--height));
 	padding-bottom: 64px;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .fileInput {

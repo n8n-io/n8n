@@ -251,7 +251,7 @@ async function onAction(): Promise<void> {
 	flex: none;
 	width: 18px;
 	height: 18px;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .logoSvg {

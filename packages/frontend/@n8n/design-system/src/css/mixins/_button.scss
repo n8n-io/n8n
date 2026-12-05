@@ -1,26 +1,25 @@
 @use '../common/var';
 @use './mixins';
-@use 'function';
 
-@mixin button-plain($color, $h, $s, $l) {
+@mixin button-plain($color, $base, $light, $dark) {
 	&,
 	&:focus,
 	&:hover {
-		color: hsl(var(#{$h}), var(#{$s}), var(#{$l}));
-		background-color: var(--color--foreground--tint-2);
-		border-color: hsl(var(#{$h}), var(#{$s}), var(#{$l}));
+		color: $base;
+		background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+		border-color: $base;
 	}
 
 	@include mixins.when(loading) {
-		color: function.lightness($h, $s, $l, var.$button-hover-tint-percent);
-		background-color: var(--color--foreground--tint-2);
-		border-color: function.lightness($h, $s, $l, var.$button-hover-tint-percent);
+		color: $light;
+		background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+		border-color: $light;
 	}
 
 	&:active {
-		border-color: function.lightness($h, $s, $l, -(var.$button-active-shade-percent));
-		background-color: var(--color--foreground--tint-2);
-		color: function.lightness($h, $s, $l, -(var.$button-active-shade-percent));
+		border-color: $dark;
+		background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+		color: $dark;
 		outline: none;
 	}
 
@@ -29,37 +28,45 @@
 		&:hover,
 		&:focus,
 		&:active {
-			color: var(--color--text--tint-1);
-			background-color: var(--color--foreground--tint-2);
-			border-color: var(--color--foreground);
+			color: var(--text-color--subtler);
+			background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+			border-color: var(--border-color);
 		}
 	}
 }
 
-@mixin button-variant($color, $background-color, $border-color, $h, $s, $l, $t, $plain: true) {
+@mixin button-variant(
+	$color,
+	$background-color,
+	$border-color,
+	$base,
+	$light,
+	$dark,
+	$plain: true
+) {
 	& {
 		color: $color;
-		background-color: hsl(var(#{$h}), var(#{$s}), var(#{$l}));
-		border-color: hsl(var(#{$h}), var(#{$s}), var(#{$l}));
+		background-color: $base;
+		border-color: $base;
 	}
 
 	&:active {
-		background: function.lightness($h, $s, $l, -(var.$button-active-shade-percent));
-		border-color: function.lightness($h, $s, $l, -(var.$button-active-shade-percent));
+		background: $dark;
+		border-color: $dark;
 		color: $color;
 		outline: none;
 	}
 
 	&.is-active {
-		background: function.lightness($h, $s, $l, -(var.$button-active-shade-percent));
-		border-color: function.lightness($h, $s, $l, -(var.$button-active-shade-percent));
+		background: $dark;
+		border-color: $dark;
 		color: $color;
 	}
 
 	&.is-light {
-		color: hsl(var(#{$h}), var(#{$s}), var(#{$l}));
-		background-color: hsl(var(#{$h}), var(#{$s}), var(#{$t}));
-		border-color: hsl(var(#{$h}), var(#{$s}), var(#{$t}));
+		color: $base;
+		background-color: transparent;
+		border-color: currentColor;
 	}
 
 	&.is-disabled {
@@ -67,15 +74,15 @@
 		&:hover,
 		&:focus,
 		&:active {
-			color: var(--color--text--tint-1);
-			background-color: var(--color--foreground);
-			border-color: var(--color--foreground);
+			color: var(--text-color--subtler);
+			background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+			border-color: var(--border-color);
 		}
 	}
 
 	@if $plain {
 		&.is-plain {
-			@include button-plain($background-color, $h, $s, $l);
+			@include button-plain($background-color, $base, $light, $dark);
 		}
 	}
 }
@@ -103,10 +110,9 @@
 		var.$button-primary-font-color,
 		var.$button-primary-background-color,
 		var.$button-primary-border-color,
-		--color--primary--h,
-		--color--primary--s,
-		--color--primary--l,
-		--color--primary--tint-2-l,
+		var(--color--red-400),
+		var(--color--red-300),
+		var(--color--orange-600),
 		$plain: false
 	);
 }
@@ -114,9 +120,9 @@
 @mixin button-outline() {
 	@include button-plain(
 		var.$button-primary-background-color,
-		--color--primary--h,
-		--color--primary--s,
-		--color--primary--l
+		var(--color--red-400),
+		var(--color--red-300),
+		var(--color--orange-600)
 	);
 }
 

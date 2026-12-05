@@ -46,7 +46,13 @@ const handleClick = (event: Event) => {
 				</N8nText>
 			</slot>
 		</div>
-		<N8nBadge v-if="isOptional" style="background-color: var(--color--background); border: none">
+		<N8nBadge
+			v-if="isOptional"
+			style="
+				--n8n-badge--background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
+				border: none;
+			"
+		>
 			{{ locale.baseText('evaluations.setupWizard.stepHeader.optional') }}
 		</N8nBadge>
 	</div>

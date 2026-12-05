@@ -84,14 +84,14 @@ const projectIcon = computed(() => {
 
 	p {
 		font-size: var(--font-size--sm);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		font-weight: var(--font-weight--medium);
 		line-height: var(--line-height--lg);
 	}
 
 	small {
 		font-size: var(--font-size--xs);
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		line-height: var(--line-height--lg);
 	}
 }

@@ -151,7 +151,7 @@ defineExpose({
 
 .empty-option {
 	cursor: default !important;
-	color: var(--color--text) !important;
+	color: var(--text-color--subtle) !important;
 }
 
 .option {
@@ -164,7 +164,7 @@ defineExpose({
 
 .separator {
 	user-select: none;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .truncate {

@@ -160,13 +160,13 @@ watchDebounced(
 	align-items: center;
 	gap: var(--spacing--4xs);
 	line-height: var(--line-height--md);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 	padding: var(--spacing--2xs);
 
 	code {
 		font-size: var(--font-size--3xs);
-		background: var(--color--background);
+		background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 		padding: var(--spacing--5xs);
 		border-radius: var(--radius);
 	}
@@ -177,7 +177,7 @@ watchDebounced(
 }
 
 .tipText {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-weight: var(--font-weight--medium);
 	white-space: nowrap;
 	align-self: flex-start;
@@ -194,11 +194,11 @@ watchDebounced(
 .pill {
 	display: inline-flex;
 	align-items: center;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 
 	border: var(--border);
-	border-color: var(--color--foreground--tint-1);
-	background-color: var(--color--background--light-3);
+	border-color: var(--border-color--subtle);
+	background-color: var(--background--surface);
 	padding: var(--spacing--5xs) var(--spacing--3xs);
 	margin: 0 var(--spacing--4xs);
 	border-radius: var(--radius);

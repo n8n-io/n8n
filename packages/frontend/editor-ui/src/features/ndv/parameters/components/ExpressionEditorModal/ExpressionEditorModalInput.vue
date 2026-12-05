@@ -102,12 +102,15 @@ defineExpose({ editor, focus });
 	:global(.cm-content) {
 		border-radius: var(--radius);
 		&[aria-readonly='true'] {
-			--input--color--background--disabled: var(--color--background);
+			--input--color--background--disabled: light-dark(
+				var(--color--neutral-125),
+				var(--color--neutral-700)
+			);
 			background-color: var(
 				--input--color--background--disabled,
-				var(--color--background--light-2)
+				light-dark(var(--color--neutral-50), var(--color--neutral-950))
 			);
-			color: var(--input--color--disabled, var(--color--text));
+			color: var(--input--color--disabled, var(--text-color--subtle));
 			cursor: not-allowed;
 		}
 	}

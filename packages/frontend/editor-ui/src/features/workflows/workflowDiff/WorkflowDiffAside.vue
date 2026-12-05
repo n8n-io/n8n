@@ -58,8 +58,8 @@ const emit = defineEmits<{
 	display: flex;
 	flex-direction: column;
 	height: 100%;
-	border-left: 1px solid var(--color--foreground);
-	border-top: 1px solid var(--color--foreground);
+	border-left: 1px solid var(--border-color);
+	border-top: 1px solid var(--border-color);
 }
 
 .asideHeader {

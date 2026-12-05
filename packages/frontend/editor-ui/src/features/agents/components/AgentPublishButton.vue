@@ -295,7 +295,7 @@ async function onDropdownSelect(action: string) {
 }
 
 .indicatorPublishedText {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .indicatorChanges {

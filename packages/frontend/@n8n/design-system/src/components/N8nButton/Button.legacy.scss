@@ -20,34 +20,34 @@
 
 /** @deprecated Use a semantic variant instead of success color */
 .n8n-button--success {
-	--button--color--background: var(--color--success);
-	--button--color--background-hover: var(--color--success--shade-1);
-	--button--color--background-active: var(--color--success--shade-1);
+	--button--color--background: var(--color--success--accent);
+	--button--color--background-hover: var(--color--success--accent--strong);
+	--button--color--background-active: var(--color--success--accent--strong);
 	--button--color: var(--color--neutral-white);
-	--button--shadow: 0 0 0 1px var(--color--success);
-	--button--shadow--hover: 0 0 0 1px var(--color--success--shade-1);
-	--button--shadow--active: 0 0 0 1px var(--color--success--shade-1);
+	--button--shadow: 0 0 0 1px var(--color--success--accent);
+	--button--shadow--hover: 0 0 0 1px var(--color--success--accent--strong);
+	--button--shadow--active: 0 0 0 1px var(--color--success--accent--strong);
 
 	&:disabled,
 	&[aria-disabled='true'] {
-		--button--color--background: var(--color--success--tint-3);
-		--button--shadow: 0 0 0 1px var(--color--success--tint-3);
+		--button--color--background: var(--color--success--accent--subtlest);
+		--button--shadow: 0 0 0 1px var(--color--success--accent--subtlest);
 	}
 }
 
 /** @deprecated Use a semantic variant instead of warning color */
 .n8n-button--warning {
-	--button--color--background: var(--color--warning);
-	--button--color--background-hover: var(--color--warning--shade-1);
-	--button--color--background-active: var(--color--warning--shade-1);
+	--button--color--background: var(--color--warning--accent);
+	--button--color--background-hover: var(--color--warning--accent--strong);
+	--button--color--background-active: var(--color--warning--accent--strong);
 	--button--color: var(--color--neutral-white);
-	--button--shadow: 0 0 0 1px var(--color--warning);
-	--button--shadow--hover: 0 0 0 1px var(--color--warning--shade-1);
-	--button--shadow--active: 0 0 0 1px var(--color--warning--shade-1);
+	--button--shadow: 0 0 0 1px var(--color--warning--accent);
+	--button--shadow--hover: 0 0 0 1px var(--color--warning--accent--strong);
+	--button--shadow--active: 0 0 0 1px var(--color--warning--accent--strong);
 
 	&:disabled,
 	&[aria-disabled='true'] {
-		--button--color--background: var(--color--warning--tint-1);
-		--button--shadow: 0 0 0 1px var(--color--warning--tint-1);
+		--button--color--background: var(--color--warning--accent--subtle);
+		--button--shadow: 0 0 0 1px var(--color--warning--accent--subtle);
 	}
 }

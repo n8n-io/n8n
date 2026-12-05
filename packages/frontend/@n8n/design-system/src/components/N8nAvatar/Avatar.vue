@@ -19,7 +19,7 @@ const props = withDefaults(defineProps<AvatarProps>(), {
 	size: 'medium',
 	colors: () => [
 		'--color--primary',
-		'--color--secondary',
+		'--color--secondary--accent',
 		'--avatar--color--accent-1',
 		'--avatar--color--accent-2',
 		'--color--primary--tint-1',
@@ -68,7 +68,7 @@ const getSize = (size: AvatarSize): number => AVATAR_SIZES[size];
 .empty {
 	display: block;
 	border-radius: 50%;
-	background-color: var(--color--foreground--shade-1);
+	background-color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 	opacity: 0.3;
 }
 

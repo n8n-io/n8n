@@ -905,7 +905,7 @@ const onAddButtonClick = () => {
 
 	& + & {
 		padding-top: var(--spacing--xs);
-		border-top: var(--border-width) solid var(--color--foreground);
+		border-top: var(--border-width) solid var(--border-color);
 	}
 }
 

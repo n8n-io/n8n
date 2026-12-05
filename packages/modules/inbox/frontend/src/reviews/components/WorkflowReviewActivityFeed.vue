@@ -296,7 +296,7 @@ onMounted(() => {
 	padding-block: var(--review-activity--gap) var(--spacing--sm);
 	/* Room for the input's focus ring, which the scroll container would clip. */
 	padding-inline: var(--focus--border-width);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 }
 
 .errorRow {

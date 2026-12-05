@@ -2716,14 +2716,14 @@ const onNameSubmit = async (name: string) => {
 
 .drop-active {
 	:global(.card) {
-		border-color: var(--color--secondary);
+		border-color: var(--color--secondary--accent);
 		background-color: var(--callout--color--background--secondary);
 	}
 }
 
 .path-separator {
 	font-size: var(--font-size--xl);
-	color: var(--color--foreground);
+	color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
 }
 

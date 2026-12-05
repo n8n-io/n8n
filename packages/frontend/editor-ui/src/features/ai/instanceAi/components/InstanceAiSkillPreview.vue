@@ -129,7 +129,7 @@ async function saveSkill({
 	flex-direction: column;
 	height: 100%;
 	min-height: 0;
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 }
 
 .centerState {

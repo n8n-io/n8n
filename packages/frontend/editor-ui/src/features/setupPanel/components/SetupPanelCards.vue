@@ -279,7 +279,7 @@ watch(
 
 .complete-message {
 	text-align: center;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--sm);
 	padding: var(--spacing--sm);
 }

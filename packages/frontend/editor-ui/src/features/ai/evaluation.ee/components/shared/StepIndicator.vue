@@ -34,8 +34,8 @@ defineProps<{
 	min-width: 28px;
 	height: 28px;
 	border-radius: 50%;
-	border: 1px solid var(--color--text--tint-1);
-	color: var(--color--text--tint-1);
+	border: 1px solid var(--text-color--subtler);
+	color: var(--text-color--subtler);
 	font-weight: var(--font-weight--medium);
 	font-size: var(--font-size--2xs);
 	flex-shrink: 0;
@@ -43,18 +43,18 @@ defineProps<{
 
 	&.active {
 		border-color: var(--color--primary);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 
 	&.completed {
-		background-color: var(--color--success);
-		border-color: var(--color--success);
+		background-color: var(--color--success--accent);
+		border-color: var(--color--success--accent);
 		color: var(--color--neutral-white);
 	}
 
 	&.inactive {
-		color: var(--color--text--tint-1);
-		border-color: var(--color--text);
+		color: var(--text-color--subtler);
+		border-color: var(--text-color--subtle);
 		opacity: 0.7;
 	}
 }

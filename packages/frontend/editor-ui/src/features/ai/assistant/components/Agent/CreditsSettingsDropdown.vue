@@ -181,10 +181,10 @@ function onGetMoreCredits() {
 	right: 0;
 	z-index: 10;
 	width: 201px;
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	border: var(--border);
 	border-radius: var(--radius--lg);
-	box-shadow: var(--shadow--light);
+	box-shadow: var(--shadow--sm);
 }
 
 .creditsSection {
@@ -209,43 +209,43 @@ function onGetMoreCredits() {
 	gap: var(--spacing--4xs);
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .infoIcon {
 	display: flex;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: pointer;
 }
 
 .creditsCount {
 	font-size: var(--font-size--sm);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	margin-left: auto;
 	text-align: right;
 }
 
 .threadCreditsUsed {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .progressBar {
 	width: 100%;
 	height: 8px;
-	background: var(--color--foreground);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	border-radius: var(--radius);
 	overflow: hidden;
 }
 
 .progressFill {
 	height: 100%;
-	background: var(--color--success);
+	background: var(--color--success--accent);
 	border-radius: var(--radius);
 	transition: width 0.3s ease;
 
 	&.low {
-		background: var(--color--danger);
+		background: var(--color--danger--accent);
 	}
 }
 

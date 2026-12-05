@@ -147,7 +147,7 @@ const tooltipContent = computed(() => {
 
 .text {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -159,13 +159,13 @@ const tooltipContent = computed(() => {
 }
 
 .infoIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: pointer;
 	flex-shrink: 0;
 }
 
 .closeIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: pointer;
 	flex-shrink: 0;
 

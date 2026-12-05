@@ -389,7 +389,7 @@ const onNodeChangeSelect = (change: { node: INodeUi; status: NodeDiffStatus }) =
 	position: fixed;
 	inset: 0;
 	z-index: var(--workflow-diff-fullscreen--z);
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 }
 
 .tabs {
@@ -412,7 +412,7 @@ const onNodeChangeSelect = (change: { node: INodeUi; status: NodeDiffStatus }) =
 .separator {
 	width: 1px;
 	height: 10px;
-	background-color: var(--color--foreground--shade-2);
+	background-color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	margin-left: var(--spacing--sm);
 	position: relative;
 	z-index: 1;
@@ -426,7 +426,7 @@ const onNodeChangeSelect = (change: { node: INodeUi; status: NodeDiffStatus }) =
 	height: 16px;
 	border-radius: 50%;
 	background-color: var(--color--primary);
-	color: var(--color--text--tint-3);
+	color: light-dark(var(--color--neutral-white), var(--color--neutral-800));
 	font-size: 10px;
 	font-weight: bold;
 	line-height: 1;

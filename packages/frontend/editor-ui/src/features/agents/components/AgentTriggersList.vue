@@ -446,12 +446,12 @@ defineExpose({ reloadTasks });
 
 .invalid .title {
 	/** Overrides the N8nText color for rows with errors. */
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .warningIcon {
 	flex-shrink: 0;
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .liveDot {
@@ -459,15 +459,15 @@ defineExpose({ reloadTasks });
 	inline-size: var(--spacing--3xs);
 	block-size: var(--spacing--3xs);
 	border-radius: 50%;
-	background-color: var(--color--success);
+	background-color: var(--color--success--accent);
 }
 
 .errorIcon {
 	flex-shrink: 0;
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .error {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 </style>

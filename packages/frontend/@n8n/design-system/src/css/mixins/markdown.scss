@@ -34,7 +34,7 @@
 	h5,
 	h6 {
 		margin: 0;
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		line-height: var(--line-height--md);
 		font-weight: var(--font-weight--medium);
 		scroll-margin-top: calc(var(--markdown--spacing) * 4);
@@ -76,12 +76,12 @@
 
 	strong,
 	b {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		font-weight: var(--font-weight--medium);
 	}
 
 	a:not(:where(h1, h2, h3, h4, h5, h6) *) {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		font-weight: var(--font-weight--medium);
 		text-decoration: underline;
 		text-underline-offset: 3px;
@@ -150,10 +150,10 @@
 
 	blockquote {
 		font-style: italic;
-		border-left: calc(var(--markdown--spacing) * 0.5) solid var(--color--foreground--shade-1);
+		border-left: calc(var(--markdown--spacing) * 0.5) solid var(--border-color);
 		padding-left: calc(var(--markdown--spacing) * 2);
 		margin: calc(var(--markdown--spacing) * 2) 0;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 
 		p:first-of-type::before {
 			content: open-quote;
@@ -166,7 +166,7 @@
 
 	hr {
 		border: none;
-		border-top: var(--border-width) var(--border-style) var(--color--foreground);
+		border-top: var(--border-width) var(--border-style) var(--border-color);
 		margin: calc(var(--markdown--spacing) * 3) 0;
 
 		& + h2 {
@@ -186,7 +186,7 @@
 
 		li::marker {
 			font-family: var(--font-family--monospace);
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 		}
 	}
 
@@ -201,7 +201,7 @@
 		}
 
 		li::marker {
-			color: var(--color--foreground--shade-1);
+			color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 		}
 	}
 
@@ -229,7 +229,7 @@
 	}
 
 	thead th {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		font-weight: var(--font-weight--medium);
 		vertical-align: bottom;
 		padding-inline-start: 0.6em;
@@ -312,6 +312,6 @@
 		text-align: center;
 		font-size: var(--font-size--sm);
 		font-style: italic;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }

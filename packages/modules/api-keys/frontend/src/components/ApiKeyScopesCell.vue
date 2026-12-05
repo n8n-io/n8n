@@ -32,7 +32,7 @@ const emit = defineEmits<{
 	cursor: pointer;
 
 	&:disabled {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		cursor: default;
 	}
 }

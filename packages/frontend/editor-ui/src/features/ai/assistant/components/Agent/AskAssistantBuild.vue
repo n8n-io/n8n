@@ -939,13 +939,13 @@ defineExpose({
 	flex-direction: column;
 	flex-flow: wrap;
 	gap: var(--spacing--2xs);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	padding: var(--spacing--xs);
 	border: 0;
 }
 
 .newWorkflowText {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 }
 </style>

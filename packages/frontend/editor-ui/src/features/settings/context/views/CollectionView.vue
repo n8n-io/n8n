@@ -533,7 +533,7 @@ async function removeFile(fileId: string) {
 }
 
 .crumbSeparator {
-	color: var(--color--foreground);
+	color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
 	font-size: var(--font-size--xl);
 	user-select: none;

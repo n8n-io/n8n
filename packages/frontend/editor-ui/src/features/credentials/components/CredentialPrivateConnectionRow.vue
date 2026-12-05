@@ -236,7 +236,7 @@ function onDisconnectConfirm() {
 }
 
 .connectedDropdown [data-test-id$='-item-disconnect']:hover {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .connectedBadge {

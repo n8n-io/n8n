@@ -253,7 +253,7 @@ const onBodyInteracted = () => {
 }
 
 .sectionCheck {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .sectionContent {

@@ -273,7 +273,7 @@ onBeforeUnmount(() => evaluationStore.cleanupPolling());
 	border: none;
 	background: none;
 	cursor: pointer;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	transition: color 0.1s ease-in-out;
 	width: fit-content;
 
@@ -286,7 +286,7 @@ onBeforeUnmount(() => evaluationStore.cleanupPolling());
 	font-size: var(--font-size--2xl);
 	line-height: 1.1;
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	margin: 0;
 	letter-spacing: var(--letter-spacing--tight);
 }

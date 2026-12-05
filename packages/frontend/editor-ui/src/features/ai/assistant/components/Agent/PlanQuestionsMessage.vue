@@ -669,7 +669,7 @@ function onOptionMouseEnter(idx: number) {
 	}
 
 	&:disabled {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		cursor: not-allowed;
 	}
 }
@@ -681,8 +681,8 @@ function onOptionMouseEnter(idx: number) {
 	width: var(--spacing--lg);
 	height: var(--spacing--lg);
 	border-radius: var(--radius);
-	background-color: var(--color--foreground--tint-1);
-	color: var(--color--text);
+	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--medium);
 	flex-shrink: 0;
@@ -691,13 +691,13 @@ function onOptionMouseEnter(idx: number) {
 .arrowIndicator {
 	margin-left: auto;
 	opacity: 0;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	flex-shrink: 0;
 	transition: opacity 0.15s ease;
 }
 
 .optionLabel {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--regular);
 	line-height: var(--line-height--xl);
@@ -743,7 +743,7 @@ function onOptionMouseEnter(idx: number) {
 			font-size: var(--font-size--sm);
 
 			&::placeholder {
-				color: var(--color--text);
+				color: var(--text-color--subtle);
 			}
 		}
 	}
@@ -773,11 +773,11 @@ function onOptionMouseEnter(idx: number) {
 	width: var(--spacing--lg);
 	height: var(--spacing--lg);
 	border-radius: var(--radius);
-	background-color: var(--color--foreground--tint-1);
+	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 }
 
 .pencilIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	flex-shrink: 0;
 }
 
@@ -796,7 +796,7 @@ function onOptionMouseEnter(idx: number) {
 }
 
 .paginationText {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	user-select: none;
 }
 

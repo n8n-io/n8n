@@ -19,10 +19,10 @@ const props = withDefaults(
 
 const iconSource = computed<ToolIconSource>(() => {
 	if (typeof props.icon === 'string') {
-		return { type: 'icon', name: props.icon, color: 'var(--color--text)' };
+		return { type: 'icon', name: props.icon, color: 'var(--text-color--subtle)' };
 	}
 	return props.icon.type === 'icon' && !props.icon.color
-		? { ...props.icon, color: 'var(--color--text)' }
+		? { ...props.icon, color: 'var(--text-color--subtle)' }
 		: props.icon;
 });
 

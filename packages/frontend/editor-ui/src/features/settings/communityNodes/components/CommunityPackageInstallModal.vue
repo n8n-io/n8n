@@ -217,7 +217,7 @@ const onLearnMoreLinkClick = () => {
 	align-items: center;
 	border: var(--border-width) var(--border-style) var(--color--info--tint-1);
 	border-radius: var(--radius);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 
 	button {
 		& > span {
@@ -232,7 +232,7 @@ const onLearnMoreLinkClick = () => {
 .formContainer {
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--regular);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .checkbox {
@@ -242,10 +242,10 @@ const onLearnMoreLinkClick = () => {
 }
 
 .error {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 
 	span {
-		border-color: var(--color--danger);
+		border-color: var(--color--danger--accent);
 	}
 }
 </style>

@@ -43,13 +43,13 @@ const emit = defineEmits<{
 	justify-content: center;
 	height: var(--from-ai-button-size);
 	width: var(--from-ai-button-size);
-	background-color: var(--color--foreground);
-	color: var(--color--foreground--shade-2);
+	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	cursor: pointer;
 	border: 0;
 
 	&:hover {
-		background-color: var(--color--secondary);
+		background-color: var(--color--secondary--accent);
 
 		svg {
 			// ensure enough contrast in both light and dark mode
@@ -72,7 +72,7 @@ const emit = defineEmits<{
 }
 
 .overrideButton.standalone {
-	background-color: var(--color--foreground);
+	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	border-top: 0;
 	border-radius: var(--radius) var(--radius) 0 0;
 }

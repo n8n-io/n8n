@@ -624,7 +624,7 @@ const { width } = useElementSize(defNameRef);
 	margin-left: 1.5em;
 	margin-bottom: 0.5em;
 	span {
-		color: var(--color--text--shade-1) !important;
+		color: var(--text-color) !important;
 	}
 }
 

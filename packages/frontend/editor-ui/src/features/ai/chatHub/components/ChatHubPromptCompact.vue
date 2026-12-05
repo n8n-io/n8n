@@ -155,6 +155,6 @@ defineExpose({
 }
 
 .recording {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 </style>

@@ -160,7 +160,7 @@ const videoSourceLabel = computed(() => {
 		border-color: color-mix(in srgb, var(--color--primary) 24%, transparent);
 		box-shadow:
 			0 0 0 0.5px color-mix(in srgb, var(--color--primary) 14%, transparent),
-			0 0.875rem 1.75rem -1.25rem color-mix(in srgb, var(--color--text--shade-1) 22%, transparent);
+			0 0.875rem 1.75rem -1.25rem color-mix(in srgb, var(--text-color) 22%, transparent);
 	}
 
 	&:focus-visible {
@@ -186,7 +186,7 @@ const videoSourceLabel = computed(() => {
 
 .title {
 	margin: 0;
-	color: var(--resource-center--color--text, var(--color--text--shade-1));
+	color: var(--resource-center--color--text, var(--text-color));
 	font-size: var(--font-size--sm);
 	font-weight: 500;
 	line-height: var(--line-height--lg);
@@ -210,14 +210,14 @@ const videoSourceLabel = computed(() => {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--4xs);
-	color: var(--resource-center--color--text--muted, var(--color--text--tint-1));
+	color: var(--resource-center--color--text--muted, var(--text-color--subtler));
 	font-size: var(--font-size--2xs);
 	line-height: 1.2;
 	min-width: 0;
 }
 
 .separator {
-	color: var(--resource-center--color--text--subtle, var(--color--text--tint-2));
+	color: var(--resource-center--color--text--subtle, var(--text-color--subtler));
 }
 
 .iconStack {

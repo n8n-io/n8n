@@ -258,16 +258,22 @@ onUnmounted(() => {
 	--chat--input--font-size: var(--font-size--sm);
 	--chat--input--placeholder--font-size: var(--font-size--xs);
 	--chat--message--bot--background: transparent;
-	--chat--message--user--background: var(--color--text--tint-2);
-	--chat--message--bot--color: var(--color--text--shade-1);
-	--chat--message--user--color: var(--color--text--shade-1);
+	--chat--message--user--background: light-dark(
+		var(--color--neutral-200),
+		var(--color--neutral-600)
+	);
+	--chat--message--bot--color: var(--text-color);
+	--chat--message--user--color: var(--text-color);
 	--chat--message--bot--border: none;
 	--chat--message--user--border: none;
 	--chat--message--user--border: none;
 	--chat--input--padding: var(--spacing--xs);
-	--chat--color-typing: var(--color--text--tint-1);
+	--chat--color-typing: var(--text-color--subtler);
 	--chat--textarea--max-height: calc(var(--logs-panel--height) * 0.3);
-	--chat--message--pre--background: var(--color--foreground--tint-1);
+	--chat--message--pre--background: light-dark(
+		var(--color--neutral-150),
+		var(--color--neutral-850)
+	);
 	--chat--textarea--height: calc(
 		var(--chat--input--padding) * 2 + var(--chat--input--font-size) *
 			var(--chat--input--line-height)
@@ -308,7 +314,7 @@ onUnmounted(() => {
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 }
 
 .headerButton {
@@ -318,7 +324,7 @@ onUnmounted(() => {
 
 .newHeaderButton {
 	border: none;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .chatSdkContainer {
@@ -343,15 +349,15 @@ onUnmounted(() => {
 		--chat--transition-duration: 0.15s;
 
 		/* Colors - Primary and Secondary */
-		--chat--color--primary: var(--color--secondary);
-		--chat--color--secondary: var(--color--secondary);
-		--chat--color-light-shade-100: var(--color--foreground);
-		--chat--color-disabled: var(--color--text--tint-2);
+		--chat--color--primary: var(--color--secondary--accent);
+		--chat--color--secondary: var(--color--secondary--accent);
+		--chat--color-light-shade-100: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+		--chat--color-disabled: var(--text-color--disabled);
 
 		/* Body and Footer */
-		--chat--body--background: var(--color--background--light-2);
-		--chat--footer--background: var(--color--background--light-2);
-		--chat--footer--color: var(--color--text);
+		--chat--body--background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
+		--chat--footer--background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
+		--chat--footer--color: var(--text-color--subtle);
 
 		/* Messages List */
 		--chat--messages-list--padding: var(--spacing--md);
@@ -365,16 +371,19 @@ onUnmounted(() => {
 
 		/* Bot Messages */
 		--chat--message--bot--background: none;
-		--chat--message--bot--color: var(--color--text--shade-1);
+		--chat--message--bot--color: var(--text-color);
 		--chat--message--bot--border: none;
 
 		/* User Messages */
-		--chat--message--user--background: var(--color--text--tint-2);
-		--chat--message--user--color: var(--color--text--shade-1);
+		--chat--message--user--background: light-dark(
+			var(--color--neutral-200),
+			var(--color--neutral-600)
+		);
+		--chat--message--user--color: var(--text-color);
 		--chat--message--user--border: none;
 
 		/* Code blocks in messages */
-		--chat--message--pre--background: var(--color--background--light-3);
+		--chat--message--pre--background: var(--background--surface);
 
 		/* Footer Container */
 		--chat--footer--padding: var(--spacing--xs);
@@ -383,8 +392,8 @@ onUnmounted(() => {
 		/* Input Container - unified rounded container */
 		--chat--input--width: 100%;
 		--chat--input--background: transparent;
-		--chat--input--container--background: var(--color--background--light-3);
-		--chat--input--container--border: 1px solid var(--color--foreground--tint-1);
+		--chat--input--container--background: var(--background--surface);
+		--chat--input--container--border: 1px solid var(--border-color--subtle);
 		--chat--input--container--padding: var(--spacing--3xs);
 		--chat--input--container--border-radius: var(--radius);
 
@@ -394,7 +403,7 @@ onUnmounted(() => {
 		--chat--input--border: none;
 		--chat--input--border-active: none;
 		--chat--input--background: transparent;
-		--chat--input--text-color: var(--color--text--shade-1);
+		--chat--input--text-color: var(--text-color);
 		--chat--input--line-height: var(--line-height--md);
 		--chat--input--placeholder--font-size: var(--font-size--sm);
 		--chat--textarea--height: calc(
@@ -404,7 +413,7 @@ onUnmounted(() => {
 		--chat--textarea--max-height: 200px;
 
 		/* Send Button - integrated into container */
-		--chat--input--send--button--color: var(--color--secondary);
+		--chat--input--send--button--color: var(--color--secondary--accent);
 		--chat--input--send--button--color-hover: var(--color--primary);
 		--chat--input--send--button--background: transparent;
 		--chat--input--send--button--background-hover: var(--color--primary--shade-2);
@@ -413,13 +422,13 @@ onUnmounted(() => {
 		--chat--input--send--button--margin: var(--spacing--sm);
 
 		/* File Button */
-		--chat--input--send--button--color: var(--color--secondary);
+		--chat--input--send--button--color: var(--color--secondary--accent);
 		--chat--input--file--button--color-hover: var(--color--primary);
 		--chat--input--file--button--background: transparent;
 		--chat--input--file--button--background-hover: var(--color--primary--shade-2);
 
 		/* Message Action Buttons */
-		--chat--message--actions--color: var(--color--text--tint-1);
+		--chat--message--actions--color: var(--text-color--subtler);
 		--chat--message--actions--gap: var(--spacing--sm);
 		--chat--message--actions--icon-size: 32px;
 	}
@@ -460,31 +469,37 @@ onUnmounted(() => {
 	body[data-theme='dark'] & {
 		:global(.chat-layout) {
 			/* Body and Footer - darker background like the old design */
-			--chat--body--background: var(--color--background--light-2);
-			--chat--footer--background: var(--color--background--light-2);
-			--chat--footer--color: var(--color--text);
+			--chat--body--background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
+			--chat--footer--background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
+			--chat--footer--color: var(--text-color--subtle);
 			--chat--footer--border-top: none;
 
 			/* Bot Messages - darker background with subtle border */
 			--chat--message--bot--background: transparent;
-			--chat--message--bot--color: var(--color--text);
+			--chat--message--bot--color: var(--text-color--subtle);
 			--chat--message--bot--border: 0;
 
 			/* User Messages - darker user message background */
-			--chat--message--user--background: var(--color--foreground);
+			--chat--message--user--background: light-dark(
+				var(--color--neutral-200),
+				var(--color--neutral-800)
+			);
 			--chat--message--user--color: white;
 
 			/* Code blocks */
-			--chat--message--pre--background: var(--color--background);
+			--chat--message--pre--background: light-dark(
+				var(--color--neutral-125),
+				var(--color--neutral-700)
+			);
 
 			/* Input Area - match the old design's input styling */
 			--chat--input--background: transparent;
-			--chat--input--text-color: var(--color--text);
-			--chat--input--border: 1px solid var(--color--foreground);
+			--chat--input--text-color: var(--text-color--subtle);
+			--chat--input--border: 1px solid var(--border-color);
 			--chat--input--border-active: 1px solid var(--color--primary);
 			--chat--color--primary-shade-50: var(--color--primary--shade-50);
 
-			--chat--message--actions--color: var(--color--text--tint-1);
+			--chat--message--actions--color: var(--text-color--subtler);
 		}
 	}
 }

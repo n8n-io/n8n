@@ -374,7 +374,7 @@ const personalNote = computed(() =>
 }
 
 .segmentCount {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--2xs);
 	font-variant-numeric: tabular-nums;
 }
@@ -401,7 +401,7 @@ const personalNote = computed(() =>
 .projectName {
 	overflow: hidden;
 	font-size: var(--font-size--sm);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 

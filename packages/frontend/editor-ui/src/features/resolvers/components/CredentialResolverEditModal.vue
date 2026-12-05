@@ -702,7 +702,7 @@ onMounted(async () => {
 .label {
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .configSection {

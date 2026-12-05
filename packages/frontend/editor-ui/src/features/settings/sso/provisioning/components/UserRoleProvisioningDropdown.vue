@@ -154,20 +154,20 @@ const ssoKey = (key: string) => i18n.baseText(`settings.sso.settings.${key}` as 
 .optionTitle {
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .optionDescription {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .callout {
-	background-color: var(--color--background);
-	border-color: var(--color--foreground);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
+	border-color: var(--border-color);
 
 	:global(.n8n-callout-icon svg) {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 }
 
@@ -178,7 +178,7 @@ const ssoKey = (key: string) => i18n.baseText(`settings.sso.settings.${key}` as 
 .learnMoreLink {
 	display: block;
 	margin-top: var(--spacing--4xs);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-weight: var(--font-weight--medium);
 	font-size: var(--font-size--2xs);
 	text-decoration: underline;

@@ -192,7 +192,7 @@ function toggleExpanded() {
 .dividerLine {
 	flex: 1;
 	height: 1px;
-	background-color: var(--color--foreground);
+	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 }
 
 .toggleButton {
@@ -204,12 +204,12 @@ function toggleExpanded() {
 	cursor: pointer;
 	padding: var(--spacing--4xs) var(--spacing--2xs);
 	border-radius: var(--radius);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--2xs);
 	white-space: nowrap;
 
 	&:hover {
-		background-color: var(--color--foreground--tint-1);
+		background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	}
 }
 
@@ -219,7 +219,7 @@ function toggleExpanded() {
 
 .notVisibleNote {
 	text-align: center;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--2xs);
 	margin: var(--spacing--4xs) 0 0;
 }
@@ -227,7 +227,7 @@ function toggleExpanded() {
 .expandedMessages {
 	margin-top: var(--spacing--xs);
 	padding-left: var(--spacing--xs);
-	border-left: var(--spacing--5xs) var(--border-style) var(--color--foreground);
+	border-left: var(--spacing--5xs) var(--border-style) var(--border-color);
 	opacity: 0.65;
 }
 </style>

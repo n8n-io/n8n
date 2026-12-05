@@ -44,7 +44,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const contentPlaceholder = `
-<div style="display: flex; flex: 1; align-items: center; justify-content: center; min-height: var(--spacing--4xl); padding: var(--spacing--md); border-radius: var(--radius); background-color: var(--color--background); color: var(--color--text--tint-1);">
+<div style="display: flex; flex: 1; align-items: center; justify-content: center; min-height: var(--spacing--4xl); padding: var(--spacing--md); border-radius: var(--radius); background-color: var(--border-color--subtle); color: var(--text-color--subtler);">
 	Content goes here
 </div>
 `;
@@ -656,8 +656,8 @@ export const Sidebar: Story = {
 								:key="section"
 								type="button"
 								:style="index === 0
-									? 'padding: var(--spacing--2xs) var(--spacing--xs); border: 0; border-radius: var(--radius); background-color: var(--color--background); color: var(--color--text); font: inherit; font-size: var(--font-size--sm); line-height: var(--line-height--sm); text-align: start; cursor: pointer;'
-									: 'padding: var(--spacing--2xs) var(--spacing--xs); border: 0; border-radius: var(--radius); background: transparent; color: var(--color--text); font: inherit; font-size: var(--font-size--sm); line-height: var(--line-height--sm); text-align: start; cursor: pointer;'"
+									? 'padding: var(--spacing--2xs) var(--spacing--xs); border: 0; border-radius: var(--radius); background-color: var(--border-color--subtle); color: var(--text-color--subtle); font: inherit; font-size: var(--font-size--sm); line-height: var(--line-height--sm); text-align: start; cursor: pointer;'
+									: 'padding: var(--spacing--2xs) var(--spacing--xs); border: 0; border-radius: var(--radius); background: transparent; color: var(--text-color--subtle); font: inherit; font-size: var(--font-size--sm); line-height: var(--line-height--sm); text-align: start; cursor: pointer;'"
 							>
 								{{ section }}
 							</button>
@@ -749,7 +749,7 @@ export const AccessibilityFallback: Story = {
 		},
 		template: `
 		<div style="display: flex; flex-direction: column; gap: 16px">
-			<p style="max-width: 500px; color: var(--color--text--tint-1);">
+			<p style="max-width: 500px; color: var(--text-color--subtler);">
 				This dialog uses <code>ariaLabel</code> and <code>ariaDescription</code> props instead of
 				<code>N8nDialogTitle</code> and <code>N8nDialogDescription</code> components.
 				The title and description are visually hidden but accessible to screen readers.
@@ -802,7 +802,7 @@ export const AccessibilityFallbackTitleOnly: Story = {
 		},
 		template: `
 		<div style="display: flex; flex-direction: column; gap: 16px">
-			<p style="max-width: 500px; color: var(--color--text--tint-1);">
+			<p style="max-width: 500px; color: var(--text-color--subtler);">
 				This dialog only uses the <code>ariaLabel</code> prop for an accessible title.
 				Useful for simple confirmation dialogs or icon-only interfaces.
 			</p>
@@ -919,7 +919,7 @@ export const CustomFooter: Story = {
 				</N8nDialogBody>
 
 				<N8nDialogFooter>
-					<span style="margin-inline-end: auto; align-self: center; font-size: var(--font-size--sm); line-height: var(--line-height--sm); color: var(--color--text--tint-1);">
+					<span style="margin-inline-end: auto; align-self: center; font-size: var(--font-size--sm); line-height: var(--line-height--sm); color: var(--text-color--subtler);">
 						Last saved 2 minutes ago
 					</span>
 					<N8nDialogClose as-child>
@@ -1002,7 +1002,7 @@ export const SearchHeader: Story = {
 					<div style="padding-inline: var(--n8n-dialog-region--padding, var(--spacing--md)); padding-block-end: var(--n8n-dialog-region--padding, var(--spacing--md));">
 						<p
 							v-if="visibleProjects.length === 0"
-							style="margin: 0; padding: var(--spacing--sm) 0; text-align: center; color: var(--color--text--tint-1); font-size: var(--font-size--sm);"
+							style="margin: 0; padding: var(--spacing--sm) 0; text-align: center; color: var(--text-color--subtler); font-size: var(--font-size--sm);"
 						>
 							No projects match your search.
 						</p>

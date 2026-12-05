@@ -48,13 +48,13 @@ const i18n = useI18n();
 	display: flex;
 	align-items: center;
 	height: 48px;
-	background: var(--color--foreground--tint-2);
-	border-top: var(--border-width) var(--border-style) var(--color--foreground);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+	border-top: var(--border-width) var(--border-style) var(--border-color);
 }
 
 // Self-contained card for standalone use (no surrounding rule table).
 .standalone {
-	border: var(--border-width) var(--border-style) var(--color--foreground);
+	border: var(--border-width) var(--border-style) var(--border-color);
 	border-radius: var(--radius--lg);
 }
 
@@ -71,7 +71,7 @@ const i18n = useI18n();
 .defaultCellText {
 	flex: 1;
 	font-size: var(--font-size--sm);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	padding: 0 var(--spacing--2xs);
 	min-width: 0;
 }
@@ -92,7 +92,7 @@ const i18n = useI18n();
 
 .label {
 	font-size: var(--font-size--sm);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	white-space: nowrap;
 }
 

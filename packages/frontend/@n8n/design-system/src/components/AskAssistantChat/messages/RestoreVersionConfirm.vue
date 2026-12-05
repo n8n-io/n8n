@@ -92,31 +92,31 @@ function handleConfirm() {
 	flex-direction: column;
 	gap: var(--spacing--sm);
 	padding: var(--spacing--md) var(--spacing--sm);
-	border: 1px solid var(--color--foreground);
+	border: 1px solid var(--border-color);
 	border-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	width: 288px;
-	box-shadow: var(--shadow);
+	box-shadow: var(--shadow--sm);
 }
 
 .content {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--3xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .title {
 	margin: 0;
 	font-size: var(--font-size--md);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .description {
 	margin: 0;
 	font-size: var(--font-size--sm);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	line-height: var(--line-height--xl);
 }
 
@@ -135,7 +135,7 @@ function handleConfirm() {
 	background: none;
 	border: none;
 	padding: 0;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
 	cursor: pointer;

@@ -73,7 +73,7 @@ Variable names must include a recognized property group such as `color`, `backgr
 When replacing older tokens, preserve compatibility by chaining fallbacks:
 
 ```css
---color--secondary: var(--color-secondary, var(--color--purple-600));
+--color--secondary--accent: var(--color-secondary, var(--color--purple-600));
 ```
 
 This gives us:
@@ -91,7 +91,8 @@ This gives us:
 ---
 
 <small>
-	Compatibility note: `src/css/_tokens.legacy.scss` contains non-semantic compatibility aliases used
-	during migration to the double-dash naming format. Keep new work on primitives + semantic tokens
-	in `src/css/_primitives.scss` and `src/css/_tokens.scss`.
+	Compatibility note: the `theme-public-compat` mixin in `src/css/_tokens.scss` reads the old
+	single-dash variables, such as `--color-text-dark`. Embed customers use these variables to theme
+	n8n. Keep new work on primitives and semantic tokens in `src/css/_primitives.scss` and
+	`src/css/_tokens.scss`.
 </small>

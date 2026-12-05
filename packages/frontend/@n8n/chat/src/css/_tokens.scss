@@ -169,7 +169,11 @@
 	--color--foreground--tint-1: var(--chat--color-light);
 	--color--neutral-200: var(--chat--color-light-shade-50);
 	--color--neutral-300: var(--chat--color-light-shade-100);
-	--color--text: currentColor;
-	--color--text--shade-1: currentColor;
-	--color--text--tint-1: currentColor;
+	--text-color--subtle: currentColor;
+	--text-color: currentColor;
+	--text-color--subtler: currentColor;
+	--n8n-markdown--blockquote--border-color: var(--chat--color-light-shade-100);
+	--n8n-markdown--hr--border-color: var(--chat--color-light-shade-50);
+	--n8n-markdown--list-marker--color: var(--chat--color-light-shade-100);
+	--n8n-markdown--footnote--background: var(--chat--color-light);
 }

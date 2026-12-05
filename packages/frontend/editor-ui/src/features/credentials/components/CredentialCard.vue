@@ -413,7 +413,7 @@ function moveResource() {
 	align-items: stretch;
 
 	&:hover {
-		box-shadow: var(--shadow--card-hover);
+		box-shadow: var(--shadow--sm);
 	}
 }
 

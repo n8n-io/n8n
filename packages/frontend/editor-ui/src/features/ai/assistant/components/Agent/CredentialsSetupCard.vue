@@ -119,6 +119,6 @@ function handleClick() {
 	width: 16px;
 	height: 16px;
 	flex-shrink: 0;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 </style>

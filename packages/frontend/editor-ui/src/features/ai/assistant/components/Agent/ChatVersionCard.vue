@@ -189,9 +189,9 @@ function onRestoreConfirm() {
 
 <style lang="scss" module>
 .container {
-	border: var(--border-width) var(--border-style) var(--color--foreground);
+	border: var(--border-width) var(--border-style) var(--border-color);
 	border-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	overflow: hidden;
 	padding: var(--spacing--3xs);
 	margin-bottom: var(--spacing--md);
@@ -218,7 +218,7 @@ function onRestoreConfirm() {
 
 .chevron {
 	transition: transform 0.2s ease;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	flex-shrink: 0;
 }
 
@@ -229,13 +229,13 @@ function onRestoreConfirm() {
 .label {
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	white-space: nowrap;
 }
 
 .labelActive {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .changesList {
@@ -254,12 +254,12 @@ function onRestoreConfirm() {
 	cursor: pointer;
 
 	&:hover {
-		background-color: var(--color--foreground--tint-2);
+		background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	}
 }
 
 .penIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	flex-shrink: 0;
 }
 
@@ -269,7 +269,7 @@ function onRestoreConfirm() {
 
 .nodeName {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;

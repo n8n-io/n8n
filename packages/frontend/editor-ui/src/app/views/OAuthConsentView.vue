@@ -623,7 +623,7 @@ watch(
 	height: var(--spacing--lg);
 	border-radius: var(--radius--full);
 	background: var(--background--surface);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	line-height: 0;
 }
 
@@ -679,7 +679,7 @@ watch(
 	list-style-type: disc;
 
 	li {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		font-size: var(--font-size--2xs);
 	}
 }

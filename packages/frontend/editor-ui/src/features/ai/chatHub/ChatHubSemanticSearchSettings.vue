@@ -402,10 +402,10 @@ watch(
 }
 
 .iconReady {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .iconWarning {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 </style>

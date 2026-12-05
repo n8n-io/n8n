@@ -190,10 +190,10 @@ watch(isOpen, (open, _oldValue, onCleanup) => {
 	background: transparent;
 	cursor: pointer;
 	max-width: 200px;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 
 	&:hover {
-		background: var(--color--foreground--tint-1);
+		background: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	}
 }
 
@@ -224,7 +224,7 @@ watch(isOpen, (open, _oldValue, onCleanup) => {
 	max-width: 320px;
 	max-height: 360px;
 	overflow: auto;
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border: var(--border);
 	border-radius: var(--radius--lg);
 	box-shadow:
@@ -263,7 +263,7 @@ watch(isOpen, (open, _oldValue, onCleanup) => {
 	padding: var(--spacing--2xs);
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	line-height: 1;
 }
 
@@ -278,11 +278,11 @@ watch(isOpen, (open, _oldValue, onCleanup) => {
 	user-select: none;
 	font-size: var(--font-size--2xs);
 	line-height: 1;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	outline: none;
 
 	&[data-highlighted] {
-		background-color: var(--color--foreground--tint-1);
+		background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 		cursor: pointer;
 	}
 

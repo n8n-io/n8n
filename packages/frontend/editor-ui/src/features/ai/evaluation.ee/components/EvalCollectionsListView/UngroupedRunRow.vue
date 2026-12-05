@@ -137,7 +137,7 @@ const formattedDate = computed(() => {
 	top: 0;
 	left: 0;
 	bottom: 0;
-	background: var(--color--success);
+	background: var(--color--success--accent);
 	border-radius: var(--radius--full);
 	transition: width var(--animation--duration) var(--animation--easing);
 }

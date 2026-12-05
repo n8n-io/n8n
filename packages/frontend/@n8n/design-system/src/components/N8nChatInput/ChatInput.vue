@@ -530,7 +530,7 @@ defineExpose({
 		textarea,
 		input {
 			cursor: not-allowed;
-			color: var(--color--text--tint-1);
+			color: var(--text-color--subtler);
 		}
 	}
 }
@@ -612,11 +612,11 @@ defineExpose({
 // Common styles
 .characterCount {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	padding: 0 var(--spacing--3xs);
 
 	.overLimit {
-		color: var(--color--danger);
+		color: var(--color--danger--accent);
 		font-weight: var(--font-weight--medium);
 	}
 }

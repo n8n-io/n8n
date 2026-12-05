@@ -326,7 +326,7 @@ function onPublicClick(payload: {
 		height: var(--spacing--2xs);
 		margin-left: calc(-1 * var(--spacing--4xs));
 		border-radius: 50%;
-		background: var(--color--success);
+		background: var(--color--success--accent);
 	}
 }
 

@@ -32,11 +32,11 @@ const locale = useI18n();
 }
 
 .title {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .placeholder {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-style: italic;
 }
 </style>

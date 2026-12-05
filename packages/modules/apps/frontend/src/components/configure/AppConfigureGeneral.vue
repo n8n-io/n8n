@@ -184,13 +184,13 @@ watch(
 }
 
 .field .invalid {
-	--input--border-color: var(--color--danger);
+	--input--border-color: var(--color--danger--accent);
 }
 
 .error {
 	margin-top: var(--spacing--2xs);
 	font-size: var(--font-size--2xs);
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .cardHeader {

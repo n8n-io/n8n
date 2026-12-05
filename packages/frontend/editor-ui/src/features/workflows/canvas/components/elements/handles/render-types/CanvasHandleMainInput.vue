@@ -49,7 +49,7 @@ const handleClasses = 'target';
 	transform: translate(0, -50%) scale(var(--canvas-zoom-compensation-factor, 1)) translate(-100%, 0);
 	transform-origin: center left;
 	font-size: var(--font-size--2xs);
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	background: var(--canvas--label--color--background);
 	z-index: 1;
 	text-align: center;
@@ -58,6 +58,6 @@ const handleClasses = 'target';
 
 .required .label::after {
 	content: '*';
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 </style>

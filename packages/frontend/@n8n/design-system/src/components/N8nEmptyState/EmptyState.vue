@@ -115,7 +115,7 @@ const resolvedButtonVariant = computed(
 
 <style lang="scss" module>
 .container {
-	border: 2px dashed var(--color--foreground);
+	border: 2px dashed var(--border-color);
 	border-radius: var(--radius--lg);
 	display: flex;
 	flex-direction: column;
@@ -151,7 +151,7 @@ const resolvedButtonVariant = computed(
 }
 
 .description {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-align: center;
 }
 

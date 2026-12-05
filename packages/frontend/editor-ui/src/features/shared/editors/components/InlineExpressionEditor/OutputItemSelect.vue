@@ -111,7 +111,7 @@ function prevItem() {
 	line-height: calc(var(--input--height) - var(--spacing--4xs));
 
 	&.hovering {
-		--input--color--text: var(--color--secondary);
+		--input--color--text: var(--color--secondary--accent);
 	}
 
 	:global(input) {

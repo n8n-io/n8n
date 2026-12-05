@@ -102,10 +102,10 @@ provide(ExpressionLocalResolveContextSymbol, expressionResolveCtx);
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		border-color: var(--border-color--light);
+		border-color: var(--border-color--subtle);
 
 		&:disabled {
-			border-color: var(--border-color--light);
+			border-color: var(--border-color--subtle);
 		}
 	}
 

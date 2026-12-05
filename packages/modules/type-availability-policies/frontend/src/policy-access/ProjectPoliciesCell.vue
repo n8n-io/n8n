@@ -77,7 +77,7 @@ const label = computed(() => {
 	border: none;
 	border-radius: var(--radius);
 	background: none;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font: inherit;
 	text-align: start;
 	text-decoration: underline dotted;

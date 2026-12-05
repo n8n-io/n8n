@@ -34,13 +34,13 @@ const navigateTo = () => {
 
 .icon {
 	margin-right: var(--spacing--2xs);
-	color: var(--color--foreground--shade-1);
+	color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 	font-size: var(--font-size--md);
 }
 
 .text {
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--lg);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 </style>

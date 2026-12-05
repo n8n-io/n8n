@@ -119,16 +119,16 @@ function createBracketPlugin() {
 }
 
 const expressionHighlightStyle = HighlightStyle.define([
-	{ tag: tags.string, color: 'var(--color--success--shade-1)' },
+	{ tag: tags.string, color: 'var(--color--success--accent--strong)' },
 	{ tag: tags.number, color: 'var(--color--primary)' },
 	{ tag: tags.bool, color: 'var(--color--primary)' },
-	{ tag: tags.keyword, color: 'var(--color--primary--shade-1)' },
-	{ tag: tags.operator, color: 'var(--color--text--shade-1)' },
-	{ tag: tags.propertyName, color: 'var(--color--success)' },
-	{ tag: tags.variableName, color: 'var(--color--text--shade-1)' },
-	{ tag: tags.function(tags.variableName), color: 'var(--color--success--shade-1)' },
-	{ tag: tags.paren, color: 'var(--color--text--tint-1)' },
-	{ tag: tags.punctuation, color: 'var(--color--text--tint-1)' },
+	{ tag: tags.keyword, color: 'var(--color--primary)' },
+	{ tag: tags.operator, color: 'var(--text-color)' },
+	{ tag: tags.propertyName, color: 'var(--color--success--accent)' },
+	{ tag: tags.variableName, color: 'var(--text-color)' },
+	{ tag: tags.function(tags.variableName), color: 'var(--color--success--accent--strong)' },
+	{ tag: tags.paren, color: 'var(--text-color--subtler)' },
+	{ tag: tags.punctuation, color: 'var(--text-color--subtler)' },
 ]);
 
 const editorUpdateListener = EditorView.updateListener.of((update) => {
@@ -145,14 +145,14 @@ const editorUpdateListener = EditorView.updateListener.of((update) => {
 const sharedThemeRules = {
 	'.cm-content': {
 		fontFamily: 'var(--font-family--monospace)',
-		color: 'var(--input--color--text, var(--color--text--shade-1))',
+		color: 'var(--input--color--text, var(--text-color))',
 		caretColor: 'var(--code--caret--color)',
 	},
 	'.cm-cursor, .cm-dropCursor': {
 		borderLeftColor: 'var(--code--caret--color)',
 	},
 	'.cm-expression-bracket': {
-		color: 'var(--color--text--shade-1)',
+		color: 'var(--text-color)',
 		fontWeight: '700',
 	},
 };
@@ -172,18 +172,18 @@ function createInlineExtensions() {
 				borderStyle: 'var(--border-style)',
 				borderColor: 'var(--input--border-color, var(--border-color))',
 				borderRadius: 'var(--radius)',
-				backgroundColor: 'var(--color--foreground--tint-2)',
+				backgroundColor: 'light-dark(var(--color--neutral-white), var(--color--neutral-950))',
 				height: '30px',
 				width: '100%',
 				padding: '0 0 0 var(--spacing--2xs)',
 			},
 			'&.cm-focused': {
 				outline: '0 !important',
-				borderColor: 'var(--color--foreground--shade-1, var(--input--border-color))',
+				borderColor: 'var(--focus--border-color)',
 			},
 			'.cm-content': {
 				fontFamily: 'var(--font-family--monospace)',
-				color: 'var(--input--color--text, var(--color--text--shade-1))',
+				color: 'var(--input--color--text, var(--text-color))',
 				caretColor: props.disabled ? 'transparent' : 'var(--code--caret--color)',
 				padding: '0 !important',
 				lineHeight: '28px',
@@ -221,18 +221,18 @@ function createExpandedExtensions() {
 				borderStyle: 'var(--border-style)',
 				borderColor: 'var(--input--border-color, var(--border-color))',
 				borderRadius: 'var(--radius--lg)',
-				backgroundColor: 'var(--color--foreground--tint-2)',
+				backgroundColor: 'light-dark(var(--color--neutral-white), var(--color--neutral-950))',
 				minHeight: '120px',
 				width: '100%',
 				padding: 'var(--spacing--2xs) var(--spacing--xs)',
 			},
 			'&.cm-focused': {
 				outline: '0 !important',
-				borderColor: 'var(--color--foreground--shade-1, var(--input--border-color))',
+				borderColor: 'var(--focus--border-color)',
 			},
 			'.cm-content': {
 				fontFamily: 'var(--font-family--monospace)',
-				color: 'var(--input--color--text, var(--color--text--shade-1))',
+				color: 'var(--input--color--text, var(--text-color))',
 				caretColor: 'var(--code--caret--color)',
 				padding: 'var(--spacing--4xs) 0',
 			},
@@ -386,15 +386,15 @@ watch(
 }
 
 .valid :global(.cm-editor) {
-	border-color: var(--color--success);
+	border-color: var(--color--success--accent);
 }
 
 .error :global(.cm-editor) {
-	border-color: var(--color--danger);
+	border-color: var(--color--danger--accent);
 }
 
 .error :global(.cm-content) {
-	color: var(--color--danger) !important;
+	color: var(--color--danger--accent) !important;
 }
 
 .error :global(.cm-content span) {
@@ -403,7 +403,7 @@ watch(
 
 .empty::before {
 	content: attr(data-placeholder);
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	font-style: italic;
 	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--sm);
@@ -429,14 +429,14 @@ watch(
 	align-items: center;
 	justify-content: center;
 	padding: 0;
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	cursor: pointer;
 	border-radius: 0 0 var(--radius) 0;
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 
 	&:hover {
-		color: var(--color--text) !important;
-		background-color: var(--color--foreground--tint-1) !important;
+		color: var(--text-color--subtle) !important;
+		background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850)) !important;
 	}
 
 	svg {

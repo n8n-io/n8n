@@ -338,7 +338,7 @@ function onRunClick() {
 
 .doneIcon {
 	flex-shrink: 0;
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .failedIcon {

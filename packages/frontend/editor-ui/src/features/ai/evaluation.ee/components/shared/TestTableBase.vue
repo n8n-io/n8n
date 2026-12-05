@@ -191,7 +191,7 @@ defineSlots<{
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	border-bottom: 1px solid var(--border-color--light) !important;
+	border-bottom: 1px solid var(--border-color--subtle) !important;
 	vertical-align: top !important;
 
 	> div {
@@ -201,8 +201,8 @@ defineSlots<{
 
 .expandedCell {
 	white-space: normal;
-	background: var(--color--background--light-1);
-	border-bottom: 1px solid var(--border-color--light) !important;
+	background: var(--background--subtle);
+	border-bottom: 1px solid var(--border-color--subtle) !important;
 	vertical-align: top !important;
 
 	> div {
@@ -212,12 +212,18 @@ defineSlots<{
 
 .customRow {
 	cursor: pointer;
-	--table--row--color--background--hover: var(--color--background);
+	--table--row--color--background--hover: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 }
 
 .customDisabledRow {
 	cursor: default;
-	--table--row--color--background--hover: var(--color--background--light-2);
+	--table--row--color--background--hover: light-dark(
+		var(--color--neutral-50),
+		var(--color--neutral-950)
+	);
 }
 
 .customHeaderCell {
@@ -231,7 +237,7 @@ defineSlots<{
 	text-overflow: ellipsis;
 	font-size: 12px;
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .customHeaderCellSort {
@@ -256,7 +262,7 @@ defineSlots<{
 	}
 
 	:global(.el-scrollbar__thumb) {
-		background-color: var(--color--foreground);
+		background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	}
 
 	:global(.el-scrollbar__bar) {

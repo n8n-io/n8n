@@ -94,13 +94,13 @@ $--mode-selector-width: 92px;
 }
 
 .droppable {
-	--input--border-color: var(--color--secondary--tint-1);
+	--input--border-color: var(--color--secondary--accent--subtle);
 	--input--border-style: dashed;
 }
 
 .activeDrop {
-	--input--border-color: var(--color--success);
-	--input--color--background: var(--color--success--tint-4);
+	--input--border-color: var(--color--success--accent);
+	--input--color--background: var(--color--success--accent--faint);
 	--input--border-style: solid;
 
 	textarea,

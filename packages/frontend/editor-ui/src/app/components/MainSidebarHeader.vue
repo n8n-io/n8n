@@ -314,7 +314,7 @@ function handleLinkClick(event: MouseEvent) {
 .readOnlyEnvironmentIcon {
 	display: inline-block;
 	color: white;
-	background-color: var(--color--warning);
+	background-color: var(--color--warning--accent);
 	align-self: center;
 	padding: 2px;
 	border-radius: var(--radius--sm);

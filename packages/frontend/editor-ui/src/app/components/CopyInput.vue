@@ -79,12 +79,12 @@ function copy() {
 .copyText {
 	span {
 		font-family: Monaco, Consolas;
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		overflow-wrap: break-word;
 	}
 
 	padding: var(--spacing--xs);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	border: var(--border);
 	border-radius: var(--radius);
 	cursor: pointer;
@@ -141,7 +141,7 @@ function copy() {
 	top: 0;
 	right: 0;
 	padding: var(--spacing--xs);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	height: 100%;
 	align-items: center;
 	border-radius: var(--radius);

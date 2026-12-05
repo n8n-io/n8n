@@ -139,7 +139,7 @@ export const Default: StoryFn = () => ({
 				show-all
 				@update:options="onOptions"
 			/>
-			<p style="margin: 0; font-size: var(--font-size--2xs); color: var(--color--text--tint-1);">
+			<p style="margin: 0; font-size: var(--font-size--2xs); color: var(--text-color--subtler);">
 				update:options — page {{ latest.page }} (0-indexed), {{ pageSizeLabel }}, sort {{ sortLabel }}
 			</p>
 		</div>

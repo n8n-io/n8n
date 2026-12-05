@@ -1839,17 +1839,17 @@ export const ModelContextProtocol: Story = {
 										<template #trigger>
 											<N8nButton variant="outline" size="medium" aria-label="Manage MCP access">
 												<span style="display: inline-flex; align-items: center; gap: var(--spacing--3xs);">
-													<StatusDot color="var(--color--success)" pulse />
+													<StatusDot color="var(--color--success--accent)" pulse />
 													Enabled
 													<N8nIcon icon="chevron-down" size="small" />
 												</span>
 											</N8nButton>
 										</template>
 										<template #item-leading="{ item }">
-											<N8nIcon :icon="item.icon.value" size="small" :style="{ color: 'var(--color--danger)' }" />
+											<N8nIcon :icon="item.icon.value" size="small" :style="{ color: 'var(--color--danger--accent)' }" />
 										</template>
 										<template #item-label="{ item }">
-											<span :style="{ color: 'var(--color--danger)' }">{{ item.label }}</span>
+											<span :style="{ color: 'var(--color--danger--accent)' }">{{ item.label }}</span>
 										</template>
 									</N8nDropdownMenu>
 								</template>

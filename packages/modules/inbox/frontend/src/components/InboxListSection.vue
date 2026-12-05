@@ -146,7 +146,7 @@ function sectionTitle(key: 'waiting' | 'authored') {
 }
 .chevron {
 	transition: transform var(--duration--snappy) ease;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 .chevronCollapsed {
 	transform: rotate(-90deg);

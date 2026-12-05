@@ -91,7 +91,7 @@ defineExpose({
 	border-radius: 4px;
 
 	&:focus-within {
-		border-color: var(--color--secondary);
+		border-color: var(--color--secondary--accent);
 	}
 }
 
@@ -114,8 +114,8 @@ defineExpose({
 		outline: none;
 		font-size: var(--font-size--sm);
 		appearance: none;
-		background-color: var(--color--background--light-3);
-		color: var(--color--text--shade-1);
+		background-color: var(--background--surface);
+		color: var(--text-color);
 
 		&::placeholder,
 		&::-webkit-input-placeholder {

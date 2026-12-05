@@ -98,7 +98,7 @@ const expanded = defineModel<string | undefined>('expanded');
 	width: 100%;
 	padding: var(--spacing--xs) var(--spacing--sm);
 	border: none;
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	text-align: left;
 	cursor: pointer;
 
@@ -114,7 +114,7 @@ const expanded = defineModel<string | undefined>('expanded');
 
 .chevron {
 	flex-shrink: 0;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	transition: transform 0.15s ease;
 
 	[data-state='closed'] > & {

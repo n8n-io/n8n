@@ -261,7 +261,7 @@ function handleUpgradeClick() {
 	align-items: center;
 	justify-content: center;
 	gap: var(--spacing--xl);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 }
 </style>
 

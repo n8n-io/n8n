@@ -219,8 +219,8 @@ async function onAction(action: string, resolver: CredentialResolver) {
 	display: flex;
 	justify-content: center;
 	align-items: center;
-	background: var(--color--background--light-2);
-	box-shadow: var(--shadow--dark);
+	background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
+	box-shadow: var(--shadow--md);
 	border-radius: var(--radius);
 
 	&:nth-child(1) {

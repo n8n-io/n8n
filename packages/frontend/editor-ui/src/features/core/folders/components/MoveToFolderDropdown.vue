@@ -257,7 +257,7 @@ const isTopLevelFolder = (location: ChangeLocationSearchResult, index: number) =
 	overflow: hidden;
 	text-overflow: ellipsis;
 
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--xs);
 }
@@ -267,11 +267,11 @@ const isTopLevelFolder = (location: ChangeLocationSearchResult, index: number) =
 }
 
 .item.current span {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .separator {
 	font-size: var(--font-size--sm);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

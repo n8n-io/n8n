@@ -223,14 +223,14 @@ const trackTabClick = (insightType: keyof InsightsSummary) => {
 			}
 
 			&.activeTab {
-				background-color: var(--color--background--light-3);
+				background-color: var(--background--surface);
 				border-color: var(--color--primary);
 				transition: background-color 0.3s ease-in-out;
 			}
 
 			strong {
 				justify-self: flex-start;
-				color: var(--color--text--shade-1);
+				color: var(--text-color);
 				font-size: var(--font-size--sm);
 				font-weight: 400;
 				white-space: nowrap;
@@ -240,7 +240,7 @@ const trackTabClick = (insightType: keyof InsightsSummary) => {
 			.days {
 				padding: 0;
 				margin: 0 0 var(--spacing--xs);
-				color: var(--color--text--tint-1);
+				color: var(--text-color--subtler);
 				font-size: var(--font-size--2xs);
 				font-weight: var(--font-weight--regular);
 			}
@@ -253,14 +253,14 @@ const trackTabClick = (insightType: keyof InsightsSummary) => {
 					align-items: center;
 
 					em {
-						color: var(--color--text--tint-2);
+						color: var(--text-color--subtler);
 						body[data-theme='dark'] & {
-							color: var(--color--text--tint-1);
+							color: var(--text-color--subtler);
 						}
 					}
 					small {
 						padding: 0;
-						color: var(--color--text--tint-1);
+						color: var(--text-color--subtler);
 					}
 				}
 			}
@@ -269,7 +269,7 @@ const trackTabClick = (insightType: keyof InsightsSummary) => {
 				display: flex;
 				align-items: baseline;
 				justify-content: flex-start;
-				color: var(--color--text--shade-1);
+				color: var(--text-color);
 				font-size: 24px;
 				line-height: 100%;
 				font-weight: var(--font-weight--medium);
@@ -297,22 +297,22 @@ const trackTabClick = (insightType: keyof InsightsSummary) => {
 
 	.noData {
 		em {
-			color: var(--color--text--tint-1);
+			color: var(--text-color--subtler);
 			font-size: var(--font-size--md);
 		}
 	}
 }
 
 .positive {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .negative {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .neutral {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 
 	.icon {
 		font-size: 17px;

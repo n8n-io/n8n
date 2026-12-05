@@ -233,7 +233,7 @@ watch(
 	border: 0;
 	border-bottom: var(--border);
 	background-color: transparent;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font: inherit;
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--lg);
@@ -257,6 +257,6 @@ watch(
 
 .differentButton {
 	margin-left: calc(-1 * var(--spacing--2xs));
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 </style>

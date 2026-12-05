@@ -459,13 +459,13 @@ onBeforeUnmount(() => {
 
 		&:hover,
 		&:focus-visible {
-			background-color: var(--color--background--light-1);
+			background-color: var(--background--subtle);
 			outline: none;
 		}
 	}
 
 	&.timelineItemSelected {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--subtle);
 	}
 }
 
@@ -491,7 +491,7 @@ onBeforeUnmount(() => {
 }
 
 .dotPastPublished {
-	border: var(--border-width) solid var(--color--text--tint-2);
+	border: var(--border-width) solid var(--text-color--subtler);
 }
 
 .timelineUnpublished {
@@ -501,12 +501,12 @@ onBeforeUnmount(() => {
 	flex-shrink: 0;
 	width: var(--timeline-marker-size);
 	height: var(--timeline-marker-size);
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .timelineLine {
 	width: var(--border-width);
-	background-color: var(--color--foreground);
+	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 
 	// Runs up through the item's top padding, to meet the line of the item above.
 	&.timelineLineAbove {
@@ -562,7 +562,7 @@ onBeforeUnmount(() => {
 
 .deletedVersionHint {
 	flex-shrink: 0;
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 }
 
 .dateText {
@@ -575,7 +575,7 @@ onBeforeUnmount(() => {
 	align-items: center;
 	min-height: var(--timeline-row-height);
 	gap: var(--spacing--4xs);
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 }
 
 .engineBadge {
