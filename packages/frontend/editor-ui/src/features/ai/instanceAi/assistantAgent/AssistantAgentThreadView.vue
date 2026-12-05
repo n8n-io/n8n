@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
 	EXTENDED_PROMPT_MAX_LENGTH,
+	MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE,
 	type AgentJsonConfig,
 	type AgentSseEvent,
 	type AssistantAgentTargetsState,
@@ -117,6 +118,15 @@ import { buildThreadArtifactsContext, createDisplayedExecutionReader } from '../
 import { isArtifactTab, isSavedArtifactTab, useCanvasPreview } from '../useCanvasPreview';
 import { provideOpenResource } from '@/features/ai/instanceAi/openResourceContext';
 import { toAgentPreviewComposerAttachment } from './assistantAgentPreviewHandoff';
+import { chatTokensToPlainText } from '@n8n/utils/chat-tokens';
+import InstanceAiGatewayActionsOffer from '../components/InstanceAiGatewayActionsOffer.vue';
+import { useGatewayActionsOffer } from '../composables/useGatewayActionsOffer';
+import { useMentionGatewayActions } from '../composables/useMentionGatewayActions';
+import type { GatewayActionChip } from '../gatewayActionsOffer';
+import {
+	stagedGatewayActions,
+	toGatewayActionComposerAttachment,
+} from './assistantGatewayActionAttachments';
 import {
 	fetchAssistantAgentThreadTabs,
 	saveAssistantAgentThreadTabs,
@@ -341,6 +351,7 @@ function onMessageAccepted({
 	}
 	pendingReferences = [];
 	pendingHandoffContext = undefined;
+	menuGatewayActionSlugs.value = [];
 }
 
 /** The resources that a sent message shows: the ones its client context attaches. */
@@ -755,6 +766,56 @@ const mentions = useAssistantAgentMentions({
 const mentionInput = computed(() =>
 	mentions.menuOpen.value ? panel.value?.getInputElement() : null,
 );
+
+// --- Gateway credits actions: the @ menu section and the offer under the reply ---
+const stagedActions = computed(() => stagedGatewayActions(panel.value?.composerAttachments ?? []));
+const gatewayActionSlugs = computed(() =>
+	stagedActions.value.map(({ attachment }) => attachment.slug),
+);
+// An action picked in the @ menu stays out of the offer until the draft is sent.
+const menuGatewayActionSlugs = ref<string[]>([]);
+const mentionGatewayActions = useMentionGatewayActions({
+	menuOpen: () => mentions.menuOpen.value,
+	attachedSlugs: gatewayActionSlugs,
+});
+const gatewayActionsOffer = useGatewayActionsOffer({
+	artifactTurns: () => thread.artifactTurns,
+	requestText: () =>
+		chatTokensToPlainText(
+			panel.value?.messages.findLast((message) => message.role === 'user')?.content ?? '',
+		),
+	isStreaming: () => (panel.value?.isStreaming || panel.value?.isSubmitting) ?? false,
+	attachedSlugs: gatewayActionSlugs,
+	hiddenSlugs: menuGatewayActionSlugs,
+});
+
+/** Adds the action as a composer chip. Returns false when the draft has no room for it. */
+function stageGatewayAction(action: GatewayActionChip): boolean {
+	if (gatewayActionSlugs.value.includes(action.slug)) return true;
+	if (reservedResources().length >= MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE) {
+		toast.showError(
+			new Error(i18n.baseText('instanceAi.mentions.attachmentLimitMessage')),
+			i18n.baseText('instanceAi.mentions.attachmentLimitTitle'),
+		);
+		return false;
+	}
+	const { chip, clientContextPatch } = toGatewayActionComposerAttachment(action);
+	panel.value?.addComposerAttachment(chip, clientContextPatch);
+	return true;
+}
+
+function addGatewayAction(action: GatewayActionChip): void {
+	if (stageGatewayAction(action)) panel.value?.focusInput();
+}
+
+/** A refused pick keeps the menu open, so the user sees why nothing was added. */
+function handleGatewayActionMention(action: GatewayActionChip): void {
+	if (!stageGatewayAction(action)) return;
+	if (!menuGatewayActionSlugs.value.includes(action.slug)) {
+		menuGatewayActionSlugs.value = [...menuGatewayActionSlugs.value, action.slug];
+	}
+	mentions.handleMenuOpenChange(false);
+}
 
 watch(
 	[() => preview.activeTabId.value, () => preview.isPreviewVisible.value],
@@ -1248,13 +1309,20 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							/>
 						</template>
 						<!-- Passed only with an offer, so the chat keeps its empty state and spacing. -->
-						<template v-if="activeFixWithAiOffer" #inline-offers>
+						<template v-if="activeFixWithAiOffer || gatewayActionsOffer" #inline-offers>
 							<InstanceAiFixWithAiPanel
+								v-if="activeFixWithAiOffer"
 								:node-name="activeFixWithAiOffer.errors[0].nodeName"
 								:error-message="activeFixWithAiOffer.errors[0].errorMessage"
 								:failed-count="activeFixWithAiOffer.errors.length"
 								@fix-with-ai="handleFixWithAiFromOffer"
 								@dismiss="dismissFixWithAiOffer"
+							/>
+							<InstanceAiGatewayActionsOffer
+								v-if="gatewayActionsOffer"
+								:chips="gatewayActionsOffer.chips"
+								:target-type="gatewayActionsOffer.targetType"
+								@add="addGatewayAction"
 							/>
 						</template>
 						<template #above-input>
@@ -1287,7 +1355,10 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							/>
 						</template>
 						<!-- Nodes chips can drop single nodes, so they are not cards. -->
-						<template v-if="stagedNodes.length > 0" #composer-attachments>
+						<template
+							v-if="stagedNodes.length > 0 || stagedActions.length > 0"
+							#composer-attachments
+						>
 							<NodesAttachmentChips
 								v-for="{ id, nodes } in stagedNodes"
 								:key="id"
@@ -1295,6 +1366,13 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								is-removable
 								@update:attachment="updateStagedNodes"
 								@remove-all="panel?.removeComposerAttachment(id)"
+							/>
+							<AttachmentPreview
+								v-for="{ id, attachment } in stagedActions"
+								:key="id"
+								:attachment="attachment"
+								is-removable
+								@remove-resource="panel?.removeComposerAttachment(id)"
 							/>
 						</template>
 						<template #user-message-references="{ message }">
@@ -1317,7 +1395,9 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:reference="mentions.menuAnchor.value"
 								:disabled="!mentions.canUseMentions.value"
 								@update:model-value="mentions.handleMenuOpenChange"
+								:gateway-actions="mentionGatewayActions"
 								@select="mentions.handleSelect"
+								@select-gateway-action="handleGatewayActionMention"
 								@empty-search="mentions.handleEmptySearch"
 							/>
 						</template>

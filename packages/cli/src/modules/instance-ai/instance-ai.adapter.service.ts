@@ -3885,7 +3885,10 @@ export class InstanceAiAdapterService {
 				// Fail open if the gateway config is unavailable — the credential
 				// type check is a best-effort validation, not a security gate.
 				const config = await getGatewayConfig();
-				return config?.credentialTypes.includes(credType) ?? false;
+				if (!config) return false;
+				// Registry MCP servers (actions included) generate these types only for
+				// servers that the AI Gateway lists, so the config does not name them.
+				return isMcpAiGatewayAuthentication(credType) || config.credentialTypes.includes(credType);
 			},
 
 			async getAiGatewayNodeRejection(node, credType) {

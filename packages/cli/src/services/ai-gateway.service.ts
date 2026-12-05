@@ -99,6 +99,7 @@ function toAiGatewayRegistryServer(server: AiGatewayMcpServer, baseUrl: string):
 		status: 'active',
 		requiredCapabilities: [AI_GATEWAY_MCP_CAPABILITY],
 		...(server.tags ? { tags: server.tags } : {}),
+		...(server.kind === 'action' ? { aiGatewayKind: 'action' as const } : {}),
 	};
 }
 
@@ -709,7 +710,8 @@ export class AiGatewayService {
 	async fetchAiGatewayMcpServers(signal?: AbortSignal): Promise<McpRegistryServer[]> {
 		const baseUrl = this.requireBaseUrl();
 		const data = await this.gatewayRequest<unknown>(
-			{ method: 'GET', url: `${baseUrl}/v1/gateway/mcp-servers`, signal },
+			// The AI Gateway lists actions only for clients that ask, so older versions never see them.
+			{ method: 'GET', url: `${baseUrl}/v1/gateway/mcp-servers?actions=true`, signal },
 			'Failed to fetch Gateway credits MCP servers',
 		);
 		const parsed = AiGatewayMcpServersResponse.safeParse(data);

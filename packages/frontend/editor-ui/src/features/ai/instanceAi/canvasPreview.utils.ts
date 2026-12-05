@@ -75,7 +75,8 @@ function successResultOf(tc: ArtifactToolCall): Record<string, unknown> | undefi
 	return tc.result;
 }
 
-function getBuildResult(tc: ArtifactToolCall): BuildResult | undefined {
+/** The workflow that one `build_workflow` / `submit-workflow` call built, if it succeeded. */
+export function getBuildResult(tc: ArtifactToolCall): BuildResult | undefined {
 	if (
 		tc.toolName !== WORKFLOW_BUILDER_TOOL_NAMES.BUILD_WORKFLOW &&
 		tc.toolName !== REMOVED_BUILDER_TOOL_NAMES.SUBMIT_WORKFLOW

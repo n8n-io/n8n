@@ -14,6 +14,7 @@ import {
 	type InstanceAiApprovalMode,
 	type InstanceAiAttachment,
 	type InstanceAiElementAttachment,
+	type InstanceAiGatewayActionAttachment,
 	type InstanceAiNodesAttachment,
 	type InstanceAiResourceAttachment,
 	type InstanceAiThreadSubject,
@@ -151,11 +152,13 @@ function contextAttachmentsOf(
 			| InstanceAiWorkflowAttachment
 			| InstanceAiAgentAttachment
 			| InstanceAiNodesAttachment
-			| InstanceAiElementAttachment =>
+			| InstanceAiElementAttachment
+			| InstanceAiGatewayActionAttachment =>
 			attachment.type === 'workflow' ||
 			attachment.type === 'agent' ||
 			attachment.type === 'element' ||
-			attachment.type === 'nodes',
+			attachment.type === 'nodes' ||
+			attachment.type === 'gateway-action',
 	);
 }
 

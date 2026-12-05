@@ -856,6 +856,17 @@ function connectedToolItem(entry: WorkingToolEntry): ToolConnectionItem | null {
 	return item;
 }
 
+/**
+ * A Gateway credits action belongs with the other Gateway credits tools, not
+ * with the Connectors. Search on "All" then shows it in that group too. While
+ * Gateway credits are off that tab is gone, so a saved action stays a Connector.
+ */
+function mcpServerCategory(server: McpRegistryServerResponse | undefined): ToolCategoryKey {
+	return server?.aiGatewayKind === 'action' && settingsStore.isAiGatewayEnabled
+		? 'n8n-connect'
+		: 'mcp';
+}
+
 function connectedMcpItem(entry: WorkingMcpServerEntry): ToolConnectionItem | null {
 	const registryNodeTypeName = entry.server.metadata?.nodeTypeName;
 	if (registryNodeTypeName) {
@@ -867,7 +878,7 @@ function connectedMcpItem(entry: WorkingMcpServerEntry): ToolConnectionItem | nu
 		const item: McpServerConnectionItem = {
 			id: `mcp:${entry.localId}`,
 			kind: 'mcp-server',
-			category: 'mcp',
+			category: mcpServerCategory(registryServer),
 			title: entry.server.name,
 			description: registryServer?.tagline ?? entry.server.description,
 			longDescription: registryServer?.description ?? entry.server.description,
@@ -939,7 +950,7 @@ function availableRegistryItem(server: McpRegistryServerResponse): McpServerConn
 	return {
 		id: `registry:${server.slug}`,
 		kind: 'mcp-server',
-		category: 'mcp',
+		category: mcpServerCategory(server),
 		title: server.title,
 		description: server.tagline,
 		longDescription: server.description,
@@ -1163,7 +1174,10 @@ const categories = computed<ToolCategoryKey[]>(() => {
 	if (isWorkflow.value) return ['workflows'];
 
 	const baseCategories = BASE_CATEGORIES.filter((category) => category !== 'workflows');
-	if (n8nConnectItems.value.length === 0) return baseCategories;
+	const hasActions =
+		settingsStore.isAiGatewayEnabled &&
+		mcpCatalog.value.some((server) => server.aiGatewayKind === 'action');
+	if (n8nConnectItems.value.length === 0 && !hasActions) return baseCategories;
 	const [all, ...rest] = baseCategories;
 	return [all, 'n8n-connect', ...rest];
 });
@@ -1194,6 +1208,8 @@ const items = computed<ToolConnectionItem[]>(() => {
 		out.push(availableNodeItem(mcpClientNodeType));
 	}
 	for (const server of mcpCatalog.value) {
+		// Stored action rows stay while Gateway credits are off, but they cannot run.
+		if (server.aiGatewayKind === 'action' && !settingsStore.isAiGatewayEnabled) continue;
 		if (!configuredRegistryNodeTypes.has(server.nodeTypeName)) {
 			out.push(availableRegistryItem(server));
 		}

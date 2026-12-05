@@ -1377,6 +1377,107 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			).toBeUndefined();
 		});
 
+		describe('Gateway credits actions', () => {
+			const readWebPage: McpRegistryServerResponse = {
+				slug: 'n8n-connect-read-web-page',
+				nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+				name: 'com.n8n/gateway-action-read-web-page',
+				title: 'Read web page',
+				description: 'Read one web page as clean markdown, billed to Gateway credits',
+				tagline: 'Read a web page',
+				version: '1.0.1',
+				updatedAt: '2026-12-01T10:00:00.000Z',
+				icons: [],
+				credentials: [
+					{
+						credentialType: 'n8nConnectReadWebPageMcpAiGatewayApi',
+						name: 'Gateway credits',
+						value: 'aiGateway',
+					},
+				],
+				tools: [{ name: 'read_web_page' }],
+				isTemplated: false,
+				isOfficial: true,
+				status: 'active',
+				aiGatewayKind: 'action',
+			};
+
+			// No own tab: the action sits in the Gateway credits tab, after its nodes.
+			it('puts an action in the Gateway credits tab after the nodes, not under Connectors', async () => {
+				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+				render();
+				await flushPromises();
+
+				const items = getItems();
+				const action = items.find((item) => item.id === `registry:${readWebPage.slug}`);
+				expect(action).toMatchObject({ category: 'n8n-connect', freeCredits: true });
+				expect(items.indexOf(action!)).toBeGreaterThan(
+					items.findIndex((item) => item.id === `n8n-connect:${SLACK.name}`),
+				);
+			});
+
+			it('keeps a saved action in the Gateway credits tab', async () => {
+				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+				render([], vi.fn(), [
+					{
+						name: 'Read web page',
+						url: 'https://gateway.example.com/v1/gateway/mcp/read-web-page',
+						transport: 'streamableHttp',
+						authentication: 'none',
+						credential: AI_GATEWAY_MANAGED_TAG,
+						metadata: { nodeTypeName: readWebPage.nodeTypeName },
+					},
+				]);
+				await flushPromises();
+
+				expect(getItems().find((item) => item.id.startsWith('mcp:'))).toMatchObject({
+					category: 'n8n-connect',
+					status: 'connected',
+				});
+			});
+
+			// The Gateway credits tab is gone then, so the action stays findable under Connectors.
+			it('lists a saved action under Connectors while Gateway credits are off', async () => {
+				settingsStore.isAiGatewayEnabled = false;
+				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+				render([], vi.fn(), [
+					{
+						name: 'Read web page',
+						url: 'https://gateway.example.com/v1/gateway/mcp/read-web-page',
+						transport: 'streamableHttp',
+						authentication: 'none',
+						credential: AI_GATEWAY_MANAGED_TAG,
+						metadata: { nodeTypeName: readWebPage.nodeTypeName },
+					},
+				]);
+				await flushPromises();
+
+				expect(modalAttrs.categories as string[]).not.toContain('n8n-connect');
+				expect(getItems().find((item) => item.id.startsWith('mcp:'))).toMatchObject({
+					category: 'mcp',
+				});
+			});
+
+			// The stored action rows stay while Gateway credits are off, so the modal hides them.
+			it('lists no action while Gateway credits are off', async () => {
+				settingsStore.isAiGatewayEnabled = false;
+				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+				render();
+				await flushPromises();
+
+				expect(getItems().some((item) => item.id === `registry:${readWebPage.slug}`)).toBe(false);
+			});
+
+			it('shows the Gateway credits tab for actions when no node is gateway-eligible', async () => {
+				aiGatewayStore.isNodeSupported = vi.fn().mockReturnValue(false);
+				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+				render();
+				await flushPromises();
+
+				expect(modalAttrs.categories as string[]).toContain('n8n-connect');
+			});
+		});
+
 		it('hides the n8n-connect tab when the gateway is disabled', async () => {
 			settingsStore.isAiGatewayEnabled = false;
 			render();

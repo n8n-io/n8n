@@ -20,6 +20,7 @@ import {
 	type InstanceAiThreadSummary,
 	type InstanceAiAttachment,
 	type InstanceAiElementAttachment,
+	type InstanceAiGatewayActionAttachment,
 	type InstanceAiNodesAttachment,
 } from '@n8n/api-types';
 import { selfHealingLaunchTelemetry } from './assistantAgent/assistantAgentThreads';
@@ -349,6 +350,23 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		pendingComposerAttachments.value = [...pendingComposerAttachments.value, element];
 	}
 
+	function stageGatewayAction(action: InstanceAiGatewayActionAttachment): void {
+		pendingComposerAttachments.value = [...pendingComposerAttachments.value, action];
+	}
+
+	// The input reports its chosen actions, so the offer row leaves them out.
+	const composerGatewayActionSlugs = ref<string[]>([]);
+	function setComposerGatewayActionSlugs(slugs: string[]): void {
+		composerGatewayActionSlugs.value = slugs;
+	}
+
+	// Actions picked in the @ menu for the current draft. The offer leaves them out,
+	// also after their pill is removed, since they were not taken from its row.
+	const menuGatewayActionSlugs = ref<string[]>([]);
+	function setMenuGatewayActionSlugs(slugs: string[]): void {
+		menuGatewayActionSlugs.value = slugs;
+	}
+
 	const composerElementAppId = ref<string | null>(null);
 	function setComposerElementAppId(appId: string | null): void {
 		composerElementAppId.value = appId;
@@ -430,6 +448,11 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		pendingComposerAttachments,
 		stageNodeSets,
 		stageElement,
+		stageGatewayAction,
+		composerGatewayActionSlugs,
+		setComposerGatewayActionSlugs,
+		menuGatewayActionSlugs,
+		setMenuGatewayActionSlugs,
 		setComposerElementAppId,
 		hasComposerElementFor,
 		consumePendingAttachments,

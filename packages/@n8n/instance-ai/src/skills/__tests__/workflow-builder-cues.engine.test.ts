@@ -13,6 +13,49 @@ function cueText(cues: ReturnType<typeof getWorkflowBuilderCues>, id: string): s
 	return cues.cues.find((cue) => cue.id === id)?.text;
 }
 
+describe('Gateway credits actions cue', () => {
+	// `gatewayCreditsOnly` lists nodes from the AI Gateway config. Actions are registry
+	// MCP nodes, so the Assistant must find them by the task name instead.
+	it('tells the Assistant to find an action by its task name and add it as an agent tool', () => {
+		const text = cueText(WORKFLOW_BUILDER_CUES, 'gateway-credits-actions');
+
+		expect(text).toContain('search_nodes');
+		expect(text).toContain('AI Agent');
+		// Actions take only the managed Gateway credits credential, never none or a vendor one.
+		expect(text).toContain('only the Gateway credits credential');
+		expect(text).not.toContain('no credential');
+	});
+
+	// A fixed pipeline has no agent, so the cue must also match it, and must say
+	// when the action beats a plain HTTP Request.
+	it('applies to any workflow that reads the web, and prefers the action when a model uses the page', () => {
+		const cue = WORKFLOW_BUILDER_CUES.cues.find(({ id }) => id === 'gateway-credits-actions');
+
+		expect(cue?.appliesWhen).not.toMatch(/agent/i);
+		expect(cue?.text).toContain('HTTP Request');
+		expect(cue?.text).toMatch(/summarize/i);
+	});
+
+	// The agent sees the MCP tool names, not the node name, so a node named after
+	// a tool only makes the canvas harder to read.
+	it('keeps the task name on the node and points the prompt at the MCP tool name', () => {
+		const text = cueText(WORKFLOW_BUILDER_CUES, 'gateway-credits-actions');
+
+		expect(text).toMatch(/default name/i);
+		expect(text).toContain('`read_web_page`');
+	});
+});
+
+describe('tool names cue', () => {
+	// Both cues apply when an action is an AI Agent tool, so they must agree on its name.
+	it('exempts MCP tool nodes, which keep their default name', () => {
+		const text = cueText(WORKFLOW_BUILDER_CUES, 'tool-names');
+
+		expect(text).toMatch(/MCP tool node/);
+		expect(text).toMatch(/default name/);
+	});
+});
+
 describe('getWorkflowBuilderCues', () => {
 	it.each([undefined, { engineV2Available: false, newWorkflowEngine: 'v1' as const }])(
 		'keeps the cues without the engine-v2 module (%p)',

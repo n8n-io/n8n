@@ -1863,12 +1863,28 @@ export const instanceAiElementAttachmentSchema = appPreviewElementSchema.extend(
 });
 export type InstanceAiElementAttachment = z.infer<typeof instanceAiElementAttachmentSchema>;
 
+/**
+ * A Gateway credits action that the user chose from the offer after a build. The
+ * agent adds it as a tool of an AI Agent node in the current workflow.
+ */
+export const instanceAiGatewayActionAttachmentSchema = z.object({
+	type: z.literal('gateway-action'),
+	/** The MCP registry slug, for example `n8n-connect-search-the-web`. */
+	slug: z.string().min(1).max(128),
+	nodeTypeName: z.string().min(1).max(255),
+	title: z.string().min(1).max(255),
+});
+export type InstanceAiGatewayActionAttachment = z.infer<
+	typeof instanceAiGatewayActionAttachmentSchema
+>;
+
 /** A resource reference attachable to a message (as opposed to a binary file). */
 export const instanceAiResourceAttachmentSchema = z.discriminatedUnion('type', [
 	instanceAiWorkflowAttachmentSchema,
 	instanceAiAgentAttachmentSchema,
 	instanceAiNodesAttachmentSchema,
 	instanceAiElementAttachmentSchema,
+	instanceAiGatewayActionAttachmentSchema,
 ]);
 export type InstanceAiResourceAttachment = z.infer<typeof instanceAiResourceAttachmentSchema>;
 

@@ -9,6 +9,8 @@ import { useCanvas } from '../../../../composables/useCanvas';
 import { useZoomAdjustedValues } from '../../../../composables/useZoomAdjustedValues';
 import CanvasNodeSettingsIcons from './parts/CanvasNodeSettingsIcons.vue';
 import { useNodePrivateCredential } from '@/features/resolvers/composables/useNodePrivateCredential';
+import { useNodeUsesGatewayCredits } from '@/features/workflows/canvas/composables/useNodeUsesGatewayCredits';
+import { N8nBadge } from '@n8n/design-system';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import { calculateNodeSize } from '@/app/utils/nodeViewUtils';
 import ExperimentalInPlaceNodeSettings from '../../../../experimental/components/ExperimentalEmbeddedNodeDetails.vue';
@@ -53,6 +55,7 @@ const {
 } = useCanvasNode();
 const { hasPrivateCredential, tooltipText: privateCredentialTooltip } =
 	useNodePrivateCredential(name);
+const usesGatewayCredits = useNodeUsesGatewayCredits(name);
 const renderData = injectCanvasRenderData();
 const inputs = computed(() => renderData.value.nodeInputsByNodeId.get(id.value)?.value ?? []);
 const outputs = computed(() => renderData.value.nodeOutputsByNodeId.get(id.value)?.value ?? []);
@@ -267,6 +270,15 @@ function onActivate(event: MouseEvent) {
 			<div v-else-if="subtitle && !isNotInstalledCommunityNode" :class="$style.subtitle">
 				{{ subtitle }}
 			</div>
+			<N8nBadge
+				v-if="usesGatewayCredits && !isRestricted"
+				size="xxsmall"
+				variant="info"
+				:class="$style.gatewayCredits"
+				data-test-id="canvas-node-gateway-credits"
+			>
+				{{ i18n.baseText('generic.n8nCredits') }}
+			</N8nBadge>
 		</div>
 		<CanvasNodeStatusIcons
 			v-if="!isDisabled || isRestricted || isDeprecated"
@@ -366,6 +378,10 @@ function onActivate(event: MouseEvent) {
 
 		.subtitle {
 			text-align: left;
+		}
+
+		.gatewayCredits {
+			align-self: flex-start;
 		}
 
 		&.configuration {
@@ -500,6 +516,11 @@ function onActivate(event: MouseEvent) {
 	text-overflow: ellipsis;
 	line-height: var(--line-height--sm);
 	font-weight: var(--font-weight--regular);
+}
+
+/* The label sits under the name, centered like it, as a pill that does not stretch. */
+.gatewayCredits {
+	align-self: center;
 }
 
 .statusIcons {

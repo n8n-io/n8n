@@ -14,6 +14,7 @@ import {
 	gmailDirectExtendMockServer,
 	githubUsesCredentialsMockServer,
 	notionMockServer,
+	readWebPageAiGatewayActionMockServer,
 	slackExtendingMockServer,
 } from '../registry/mock-servers';
 
@@ -865,6 +866,61 @@ describe('Gateway credits MCP server', () => {
 			hidden: true,
 			properties: [],
 		});
+	});
+});
+
+describe('Gateway credits action', () => {
+	// A search for the task ("web scraping") must find the action, not only its title.
+	it('adds its tags to the search alias, as words', () => {
+		const node = serverToNodeDescription(
+			readWebPageAiGatewayActionMockServer,
+			deepCopy(baseDescription),
+			isKnownCredentialType,
+		);
+
+		expect(node?.codex?.alias).toEqual([
+			'MCP',
+			'Model Context Protocol',
+			'Read web page',
+			'web scraping',
+			'read page',
+		]);
+	});
+
+	// Node search ranks an exact name match first, so "read web page" finds it.
+	it('is named after its task, without the MCP suffix', () => {
+		const node = serverToNodeDescription(
+			readWebPageAiGatewayActionMockServer,
+			deepCopy(baseDescription),
+			isKnownCredentialType,
+		);
+
+		expect(node?.displayName).toBe('Read web page');
+		expect(node?.defaults).toEqual({ name: 'Read web page' });
+	});
+
+	// An action has no native node, and it needs no account or API key.
+	it('tells the builder what the action is for, not to prefer it over a native node', () => {
+		const node = serverToNodeDescription(
+			readWebPageAiGatewayActionMockServer,
+			deepCopy(baseDescription),
+			isKnownCredentialType,
+		);
+
+		const hint = node?.builderHint?.searchHint;
+		expect(hint).not.toContain('native action node');
+		expect(hint).toContain('Gateway credits action');
+		expect(hint).toContain('AI Agent');
+	});
+
+	it('leaves the alias of a vendor AI Gateway server unchanged', () => {
+		const node = serverToNodeDescription(
+			{ ...firecrawlAiGatewayMockServer, tags: ['web-scraping'] },
+			deepCopy(baseDescription),
+			isKnownCredentialType,
+		);
+
+		expect(node?.codex?.alias).not.toContain('web scraping');
 	});
 });
 

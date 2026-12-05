@@ -16,6 +16,7 @@ import { convertFileToBinaryData } from '@/app/utils/fileUtils';
 import {
 	base64EncodedSize,
 	EXTENDED_PROMPT_MAX_LENGTH,
+	MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE,
 	type InstanceAiAttachment,
 	type InstanceAiResourceAttachment,
 } from '@n8n/api-types';
@@ -23,6 +24,11 @@ import { useToast } from '@n8n/composables/useToast';
 import AssistantAtMentionPicker from '@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue';
 import { useAssistantAtMentions } from '@/features/ai/assistant-at-mentions/composables/useAssistantAtMentions';
 import { useAssistantMentionAttachments } from '@/features/ai/assistant-at-mentions/composables/useAssistantMentionAttachments';
+import { useMentionGatewayActions } from '@/features/ai/instanceAi/composables/useMentionGatewayActions';
+import {
+	toGatewayActionAttachment,
+	type GatewayActionChip,
+} from '@/features/ai/instanceAi/gatewayActionsOffer';
 import { useAssistantMentionAvailability } from '@/features/ai/assistant-at-mentions/composables/useAssistantMentionAvailability';
 import { useAssistantAtMentionsTelemetry } from '@/features/ai/assistant-at-mentions/assistantAtMentions.telemetry';
 import type {
@@ -433,10 +439,7 @@ async function selectStagedMention(selection: AssistantMentionSelection): Promis
 			: props.mentionArtifacts.find((artifact) => artifact.id === item.workflowId);
 	const result = mentionAttachments.select(selection);
 	if (result.status === 'limit') {
-		toast.showError(
-			new Error(i18n.baseText('instanceAi.mentions.attachmentLimitMessage')),
-			i18n.baseText('instanceAi.mentions.attachmentLimitTitle'),
-		);
+		showAttachmentLimitError();
 		return;
 	}
 	// A duplicate pick stages nothing, but it is still the pick that ends this open.
@@ -576,6 +579,62 @@ const inlineMentionMode: ComposerMentionMode = {
 const mentionMode = computed(() => (props.inlineMentions ? inlineMentionMode : stagedMentionMode));
 const mentionPicker = computed(() => mentionMode.value.picker());
 
+const gatewayActionSlugs = computed(() =>
+	attachedResources.value.flatMap((a) => (a.type === 'gateway-action' ? [a.slug] : [])),
+);
+const mentionGatewayActions = useMentionGatewayActions({
+	menuOpen: () => mentionPicker.value.open,
+	attachedSlugs: gatewayActionSlugs,
+});
+
+/** An action from the @ menu becomes the same chip as an offer chip, through the same staging. */
+async function handleGatewayActionMention(action: GatewayActionChip): Promise<void> {
+	// Checked here as well as in the staging watch, so a refused pick keeps the typed
+	// query and leaves the action in the offer.
+	if (gatewayActionSlugs.value.includes(action.slug)) {
+		await clearGatewayActionQuery();
+		return;
+	}
+	if (isAtAttachmentLimit()) {
+		showAttachmentLimitError();
+		return;
+	}
+	instanceAiStore.stageGatewayAction(toGatewayActionAttachment(action));
+	if (!instanceAiStore.menuGatewayActionSlugs.includes(action.slug)) {
+		instanceAiStore.setMenuGatewayActionSlugs([
+			...instanceAiStore.menuGatewayActionSlugs,
+			action.slug,
+		]);
+	}
+	await clearGatewayActionQuery();
+}
+
+/**
+ * An action is a chip, not a token. The staged mode removes the typed `@query`.
+ * The inline mode closes the picker, which removes an `@` with no query.
+ */
+async function clearGatewayActionQuery(): Promise<void> {
+	if (props.inlineMentions) {
+		mentionMode.value.handleMenuOpenChange(false);
+		return;
+	}
+	await stagedMentions.clearActiveRange();
+}
+
+function isAtAttachmentLimit(): boolean {
+	return (
+		attachedFiles.value.length + attachedResources.value.length + props.reservedAttachmentCount >=
+		MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE
+	);
+}
+
+function showAttachmentLimitError(): void {
+	toast.showError(
+		new Error(i18n.baseText('instanceAi.mentions.attachmentLimitMessage')),
+		i18n.baseText('instanceAi.mentions.attachmentLimitTitle'),
+	);
+}
+
 const canSubmit = computed(() =>
 	canSubmitMessage(
 		inputText.value.trim(),
@@ -683,6 +742,7 @@ function resetDraftComposer() {
 	inputText.value = '';
 	attachedFiles.value = [];
 	attachedResources.value = [];
+	instanceAiStore.setMenuGatewayActionSlugs([]);
 }
 
 /** The single submission gate — `canSubmit` is this predicate over the draft. */
@@ -754,12 +814,16 @@ function submitComposerMessage(
 	const mentionedWorkflowIds =
 		draftSnapshot?.mentionedWorkflowIds ?? mentionAttachments.snapshotMentionedWorkflowIds();
 	const restoreMentions = mentionAttachments.detachSubmission(draftSnapshot?.mentionRecordIds);
+	// The reset clears the @-picked actions. A refused send restores their chips, so
+	// it restores this list too, or removing a restored chip would offer it again.
+	const submittedMenuActionSlugs = [...instanceAiStore.menuGatewayActionSlugs];
 	emitSubmittedMessage(
 		message,
 		attachments,
 		() => {
 			const restored = restoreSubmittedDraft(message, submittedFiles, submittedResources, prefill);
 			restoreMentions();
+			if (restored) instanceAiStore.setMenuGatewayActionSlugs(submittedMenuActionSlugs);
 			return restored;
 		},
 		resolveAuthorship(message, prefill),
@@ -846,6 +910,19 @@ watch(
 			if (attachment.type === 'element') {
 				attachedResources.value = attachedResources.value.filter((a) => a.type !== 'element');
 			}
+			if (
+				attachment.type === 'gateway-action' &&
+				attachedResources.value.some(
+					(a) => a.type === 'gateway-action' && a.slug === attachment.slug,
+				)
+			) {
+				continue;
+			}
+			// The @ menu and the offer both stage actions here, so the shared cap applies once.
+			if (attachment.type === 'gateway-action' && isAtAttachmentLimit()) {
+				showAttachmentLimitError();
+				continue;
+			}
 			if (attachment.type === 'nodes') {
 				const existing = attachedResources.value.find(
 					(a): a is Extract<InstanceAiResourceAttachment, { type: 'nodes' }> =>
@@ -873,6 +950,16 @@ watch(
 );
 
 onBeforeUnmount(() => instanceAiStore.setComposerElementAppId(null));
+
+// The offer row leaves out the actions that are already in the composer.
+watch(gatewayActionSlugs, (slugs) => instanceAiStore.setComposerGatewayActionSlugs(slugs), {
+	immediate: true,
+});
+
+onBeforeUnmount(() => {
+	instanceAiStore.setComposerGatewayActionSlugs([]);
+	instanceAiStore.setMenuGatewayActionSlugs([]);
+});
 
 function handleStop() {
 	mentionMode.value.close();
@@ -1143,8 +1230,10 @@ const resizable = computed(() => {
 					:input-element="mentionPicker.inputElement"
 					:reference="mentionPicker.reference"
 					:disabled="mentionPicker.disabled"
+					:gateway-actions="mentionGatewayActions"
 					@update:model-value="mentionMode.handleMenuOpenChange"
 					@select="mentionMode.handleSelect"
+					@select-gateway-action="handleGatewayActionMention"
 					@empty-search="handleMentionEmptySearch"
 				/>
 			</template>
