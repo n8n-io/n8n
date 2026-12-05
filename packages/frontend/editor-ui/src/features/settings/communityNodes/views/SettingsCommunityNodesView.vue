@@ -6,6 +6,7 @@ import {
 import CommunityPackageCard from '../components/CommunityPackageCard.vue';
 import { useToast } from '@n8n/composables/useToast';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
+import { usePrefetchModals } from '@/app/composables/usePrefetchModals';
 import type { PublicInstalledPackage } from 'n8n-workflow';
 
 import { useCommunityNodesStore } from '../communityNodes.store';
@@ -21,7 +22,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useTypeAvailability } from '@n8n/frontend-module-type-availability-policies';
 
-import { N8nEmptyState, N8nButton, N8nHeading, N8nNotice } from '@n8n/design-system';
+import { N8nEmptyState, N8nButton, N8nText, N8nNotice } from '@n8n/design-system';
 const PACKAGE_COUNT_THRESHOLD = 31;
 
 const loading = ref(false);
@@ -47,6 +48,8 @@ const isManagedByEnv = computed((): boolean => {
 const canInstall = computed((): boolean => {
 	return settingsStore.isUnverifiedPackagesEnabled && !isManagedByEnv.value;
 });
+
+usePrefetchModals([COMMUNITY_PACKAGE_INSTALL_MODAL_KEY], { enabled: () => canInstall.value });
 
 const getEmptyStateTitle = computed(() => {
 	if (!settingsStore.isUnverifiedPackagesEnabled) {
@@ -166,7 +169,7 @@ useTypeAvailability(() => projectsStore.personalProject?.id);
 <template>
 	<div :class="$style.container">
 		<div :class="$style.headingContainer">
-			<N8nHeading size="2xlarge">{{ i18n.baseText('settings.communityNodes') }}</N8nHeading>
+			<N8nText step="2xl">{{ i18n.baseText('settings.communityNodes') }}</N8nText>
 			<N8nButton
 				v-if="canInstall && communityNodesStore.getInstalledPackages.length > 0 && !loading"
 				:label="i18n.baseText('settings.communityNodes.installModal.installButton.label')"

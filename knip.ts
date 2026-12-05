@@ -98,6 +98,8 @@ const config: KnipConfig = {
 				'@n8n/ai-node-sdk',
 				// psl is loaded with a dynamic import, which knip does not link to @types.
 				'@types/psl',
+				// Not a dependency yet: the eval deployment installs the AI Gym package.
+				'@n8n/ai-gym',
 			],
 		}),
 		'packages/@n8n/backend-services': pkg({
@@ -222,6 +224,8 @@ const config: KnipConfig = {
 				'n8n-core',
 				// Manual `pnpm exec playwright-cli` runs; .gitignore lists its .playwright-cli dir.
 				'@playwright/cli',
+				// Invoked in CI workflows via `pnpm --filter=n8n-playwright exec currents`.
+				'@currents/cmd',
 			],
 		}),
 	},

@@ -7,9 +7,6 @@ import {
 	N8nEmptyState,
 	N8nEnterpriseReadinessBadge,
 	N8nExternalLink,
-	N8nLoading,
-	N8nOption,
-	N8nSelect,
 	N8nSettingsEnableRow,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
@@ -21,6 +18,7 @@ import {
 	N8nText,
 	type EmptyStateIconCards,
 } from '@n8n/design-system';
+import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import {
 	DEFAULT_INSTANCE_AI_PERMISSIONS,
 	type InstanceAiPermissions,
@@ -29,6 +27,7 @@ import {
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
+import { useAsyncState } from '@vueuse/core';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useMessage } from '@/app/composables/useMessage';
@@ -38,6 +37,7 @@ import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import DefaultEditorSetting from '@/experiments/openWorkflowInAssistant/components/DefaultEditorSetting.vue';
 import { useInstanceAiCloudBrowserExperiment } from '@/experiments/instanceAiCloudBrowser';
 import { isContextSkillsEnabled } from '@/features/settings/context/context.utils';
+import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
 import { useInstanceAiConfiguration } from '../composables/useInstanceAiConfiguration';
 import { useInstanceCredentialTest } from '../composables/useInstanceCredentialTest';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
@@ -45,6 +45,7 @@ import { useSetupPageViewTelemetry } from '../instanceAiSetup.telemetry';
 import type { InstanceAiConnectionKind } from '../constants';
 import ConnectionDialog from '../components/settings/ConnectionDialog.vue';
 import SandboxSettingsRow from '../components/settings/SandboxSettingsRow.vue';
+import SavedLoginsSettingsRows from '@/features/ai/instanceAi/components/settings/SavedLoginsSettingsRows.vue';
 
 const i18n = useI18n();
 const documentTitle = useDocumentTitle();
@@ -81,6 +82,9 @@ const showCloudBrowserRow = computed(
 		settingsStore.isAiGatewayEnabled &&
 		settingsStore.isAiGatewayCloudUbbEnabled &&
 		!settingsStore.isMultiMain,
+);
+const isCloudBrowserOn = computed(
+	() => !isOff.value && (store.settings?.cloudBrowserEnabled ?? true),
 );
 const isMcpAccessEnabled = computed(() => store.settings?.mcpAccessEnabled ?? true);
 const isSelfManaged = computed(() => !store.isProxyEnabled && !store.isCloudManaged);
@@ -230,9 +234,18 @@ const SKILLS_PERMISSION_GROUP: PermissionGroup = {
 	keys: ['createSkill', 'updateSkill', 'deleteSkill'],
 };
 
+const CUSTOM_MCP_SERVERS_PERMISSION_GROUP: PermissionGroup = {
+	id: 'customMcpServers',
+	labelKey: 'settings.n8nAgent.permissions.group.customMcpServers',
+	keys: ['deleteMcpServer'],
+};
+
 const permissionGroups = computed(() => [
 	...PERMISSION_GROUPS,
 	...(isContextSkillsEnabled() ? [SKILLS_PERMISSION_GROUP] : []),
+	...(settingsStore.isModuleActive('mcp-servers') && customMcpServersEnabled()
+		? [CUSTOM_MCP_SERVERS_PERMISSION_GROUP]
+		: []),
 ]);
 
 const expandedGroups = reactive<Record<string, boolean>>({});
@@ -438,7 +451,18 @@ function handlePermissionChange(key: keyof InstanceAiPermissions, value: Instanc
 // Data sharing is an instance-wide AI setting, not part of the assistant's own
 // settings, so it is read and saved through the settings store.
 const isDataSharingEnabled = computed(() => settingsStore.isAiDataSharingEnabled);
-const isSavingDataSharing = ref(false);
+const { isLoading: isSavingDataSharing, executeImmediate: enableDataSharing } = useAsyncState(
+	async () => await settingsStore.updateAiDataSharingSettings(true),
+	undefined,
+	{
+		immediate: false,
+		onSuccess: () => {
+			toast.showMessage({ title: i18n.baseText('settings.ai.updated.success'), type: 'success' });
+			telemetry.track('User changed AI Usage settings', { allow_sending_parameter_values: true });
+		},
+		onError: (error) => toast.showError(error, i18n.baseText('settings.ai.updated.error')),
+	},
+);
 const canToggleDataSharing = computed(
 	() =>
 		!isOff.value &&
@@ -450,18 +474,23 @@ const canToggleDataSharing = computed(
 // The setting is deprecated: it can only be turned on, so the switch locks once it is.
 async function handleDataSharingToggle(value: boolean) {
 	if (!value || !canToggleDataSharing.value) return;
-
-	isSavingDataSharing.value = true;
-	try {
-		await settingsStore.updateAiDataSharingSettings(true);
-		toast.showMessage({ title: i18n.baseText('settings.ai.updated.success'), type: 'success' });
-		telemetry.track('User changed AI Usage settings', { allow_sending_parameter_values: true });
-	} catch (error) {
-		toast.showError(error, i18n.baseText('settings.ai.updated.error'));
-	} finally {
-		isSavingDataSharing.value = false;
-	}
+	await enableDataSharing();
 }
+
+const isModelTrainingAllowed = computed(
+	() => settingsStore.settings.ai?.allowModelTraining === true,
+);
+const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingToggle } =
+	useAsyncState(
+		async (value: boolean) => await settingsStore.updateModelTrainingSettings(value),
+		undefined,
+		{
+			immediate: false,
+			onSuccess: () =>
+				toast.showMessage({ title: i18n.baseText('settings.ai.updated.success'), type: 'success' }),
+			onError: (error) => toast.showError(error, i18n.baseText('settings.ai.updated.error')),
+		},
+	);
 </script>
 
 <template>
@@ -648,6 +677,8 @@ async function handleDataSharingToggle(value: boolean) {
 							/>
 						</template>
 					</N8nSettingsRow>
+
+					<SavedLoginsSettingsRows v-if="showCloudBrowserRow" :disabled="!isCloudBrowserOn" />
 				</N8nSettingsRowGroup>
 			</N8nSettingsSection>
 
@@ -738,7 +769,13 @@ async function handleDataSharingToggle(value: boolean) {
 			>
 				<template #description>
 					<N8nText size="small" color="text-base">
-						{{ i18n.baseText('settings.n8nAgent.dataSharing.description') }}
+						{{
+							i18n.baseText(
+								store.isModelTrainingOptOutAvailable
+									? 'settings.n8nAgent.dataSharing.description.withModelTraining'
+									: 'settings.n8nAgent.dataSharing.description',
+							)
+						}}
 						<!-- Same docs phrase as N8nSettingsPageHeader: lead-in, inline external link, icon. -->
 						<span :class="$style.docsPhrase">
 							{{ i18n.baseText('settings.n8nAgent.dataSharing.docsLeadingText') }}
@@ -794,6 +831,32 @@ async function handleDataSharingToggle(value: boolean) {
 						{{ i18n.baseText('settings.ai.allowSendingParameterValues.deprecated.envVar') }}
 					</template>
 				</N8nCallout>
+			</N8nSettingsSection>
+
+			<!-- A separate section, so the data sent to the model does not read as training data. -->
+			<N8nSettingsSection
+				v-if="isEnabled && store.isModelTrainingOptOutAvailable"
+				:title="i18n.baseText('settings.n8nAgent.modelTraining.title')"
+				data-test-id="n8n-agent-model-training-section"
+			>
+				<N8nSettingsRowGroup>
+					<N8nSettingsRow
+						:title="i18n.baseText('settings.n8nAgent.modelTraining.label')"
+						:description="i18n.baseText('settings.n8nAgent.modelTraining.description')"
+						:max-description-lines="3"
+						data-test-id="n8n-agent-model-training-row"
+					>
+						<template #action>
+							<N8nSwitch
+								:model-value="isModelTrainingAllowed"
+								:disabled="!store.canManageAiUsage || isSavingModelTraining"
+								:aria-label="i18n.baseText('settings.n8nAgent.modelTraining.label')"
+								data-test-id="n8n-agent-model-training-toggle"
+								@update:model-value="handleModelTrainingToggle"
+							/>
+						</template>
+					</N8nSettingsRow>
+				</N8nSettingsRowGroup>
 			</N8nSettingsSection>
 		</template>
 

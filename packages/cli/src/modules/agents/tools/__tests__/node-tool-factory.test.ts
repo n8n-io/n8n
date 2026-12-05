@@ -1,7 +1,7 @@
 import type { AgentJsonToolConfig, AgentToolSkippedFile } from '@n8n/api-types';
 import type { PolicyViolation } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { hasPolicyRefusalMarker, type INodeTypes } from 'n8n-workflow';
+import { hasPolicyRefusalMarker, type INodeType, type INodeTypes } from 'n8n-workflow';
 import { z } from 'zod';
 
 import type { EphemeralNodeExecutor } from '@/node-execution';
@@ -10,6 +10,8 @@ import { NodeTypes } from '@/node-types';
 import type { NonEmptyViolations } from '@/policy/policy-violation.error';
 
 import { AgentFileBridge } from '../../agent-file-bridge.service';
+import { withChatScope } from '../../../mcp-guard/chat-scope';
+import type { HydrationModel } from '../../../mcp-guard/hydration-llm';
 import { resolveNodeTool } from '../node-tool-factory';
 
 const violation = (overrides: Partial<PolicyViolation> = {}): PolicyViolation => ({
@@ -115,6 +117,26 @@ describe('resolveNodeTool → tool name sanitization', () => {
 		expect(executeInline).toHaveBeenCalledWith(
 			expect.objectContaining({ nodeType: 'n8n-nodes-base.httpRequestTool' }),
 		);
+	});
+
+	it('passes the ctx of the current run to the executor', async () => {
+		const executeInline = vi.fn().mockResolvedValue({ status: 'success', data: [] });
+		const getByNameAndVersion = vi.fn().mockReturnValue({
+			description: { description: 'HTTP Request Tool' },
+		});
+		Container.set(NodeTypesProxy, { getByNameAndVersion } as unknown as NodeTypesProxy);
+		Container.set(NodeTypes, { getByNameAndVersion } as unknown as NodeTypes);
+		const tool = await resolveNodeTool(baseToolSchema, {
+			executor: { executeInline } as unknown as EphemeralNodeExecutor,
+			projectId: 'p1',
+		});
+		const runCtx = { requester: { id: 'user-1', type: 'person' } };
+
+		await tool.handler!({ url: 'https://example.com' }, { hostContext: runCtx } as never);
+		await tool.handler!({ url: 'https://example.com' }, {} as never);
+
+		expect(executeInline).toHaveBeenNthCalledWith(1, expect.objectContaining({ ctx: runCtx }));
+		expect(executeInline).toHaveBeenNthCalledWith(2, expect.objectContaining({ ctx: {} }));
 	});
 
 	it('derives inputSchema from $fromAI node parameters', async () => {
@@ -244,6 +266,120 @@ describe('resolveNodeTool → tool name sanitization', () => {
 			expect.objectContaining({
 				inputData: [{ json: { input: 'thinking about this problem' } }],
 			}),
+		);
+	});
+});
+
+describe('resolveNodeTool → model-facing description', () => {
+	const exampleNodeType = {
+		description: {
+			displayName: 'Example',
+			name: 'exampleTool',
+			description: 'Default node description',
+			defaults: { name: 'Example' },
+			properties: [
+				{
+					displayName: 'Operation',
+					name: 'operation',
+					type: 'options',
+					displayOptions: { show: { resource: ['user'] } },
+					options: [{ name: 'Create', value: 'create', action: 'Create a new user' }],
+					default: 'create',
+				},
+			],
+		},
+	} as unknown as INodeType;
+
+	function withExampleNodeType() {
+		Container.set(NodeTypesProxy, {
+			getByNameAndVersion: () => exampleNodeType,
+		} as unknown as NodeTypesProxy);
+	}
+
+	async function descriptionFor(nodeParameters: Record<string, unknown>, description?: string) {
+		const resolved = await resolveNodeTool(
+			{
+				...baseToolSchema,
+				...(description !== undefined ? { description } : {}),
+				node: { ...baseToolSchema.node, nodeParameters },
+			},
+			mockCtx,
+		);
+		return resolved.description;
+	}
+
+	it('sends the manual tool description to the model', async () => {
+		await expect(
+			descriptionFor({
+				descriptionType: 'manual',
+				toolDescription: 'Fetch the status page and return the body',
+			}),
+		).resolves.toBe('Fetch the status page and return the body');
+	});
+
+	it('lets a manual tool description win over the ref description', async () => {
+		await expect(
+			descriptionFor(
+				{
+					descriptionType: 'manual',
+					toolDescription: 'Fetch the status page and return the body',
+				},
+				'Inbound description',
+			),
+		).resolves.toBe('Fetch the status page and return the body');
+	});
+
+	it('sends toolDescription when the node has no descriptionType', async () => {
+		await expect(
+			descriptionFor({ toolDescription: 'Make an HTTP request and return the response' }),
+		).resolves.toBe('Make an HTTP request and return the response');
+	});
+
+	it('lets a toolDescription with no descriptionType win over the ref description', async () => {
+		await expect(
+			descriptionFor(
+				{ toolDescription: 'Make an HTTP request and return the response' },
+				'Inbound description',
+			),
+		).resolves.toBe('Make an HTTP request and return the response');
+	});
+
+	it('uses the ref description when the node has no tool description', async () => {
+		await expect(descriptionFor({}, 'Inbound description')).resolves.toBe('Inbound description');
+	});
+
+	it('generates the description when descriptionType is auto', async () => {
+		withExampleNodeType();
+
+		await expect(
+			descriptionFor({
+				descriptionType: 'auto',
+				resource: 'user',
+				operation: 'create',
+				toolDescription: 'Stale generated description',
+			}),
+		).resolves.toBe('Create a new user in Example');
+	});
+
+	it('keeps the ref description when descriptionType is auto', async () => {
+		withExampleNodeType();
+
+		await expect(
+			descriptionFor(
+				{
+					descriptionType: 'auto',
+					resource: 'user',
+					operation: 'create',
+					toolDescription: 'Stale generated description',
+				},
+				'Inbound description',
+			),
+		).resolves.toBe('Inbound description');
+	});
+
+	it('falls back when the node type cannot supply a description', async () => {
+		await expect(descriptionFor({})).resolves.toBe(
+			'Execute the n8n-nodes-base.googleDriveTool node',
 		);
 	});
 });
@@ -476,7 +612,10 @@ describe('resolveNodeTool → file input', () => {
 
 		expect(toBinary).toHaveBeenCalledWith({ data: 'aid-1' }, { projectId: 'p1', threadId: 't1' });
 		expect(executeInline).toHaveBeenCalledWith(
-			expect.objectContaining({ inputData: [{ json: { name: 'cat.png' }, binary }] }),
+			expect.objectContaining({
+				binaryDataAccess: ['fs:x'],
+				inputData: [{ json: { name: 'cat.png' }, binary }],
+			}),
 		);
 	});
 
@@ -537,5 +676,38 @@ describe('resolveNodeTool → $fromAI argument named files', () => {
 		expect(executeInline).toHaveBeenCalledWith(
 			expect.objectContaining({ inputData: [{ json: { files: 'a.txt,b.txt' } }] }),
 		);
+	});
+});
+
+describe('resolveNodeTool → mcp-guard request guard', () => {
+	const model: HydrationModel = { resolve: async () => ({}) as never };
+
+	const run = async (guardModel?: HydrationModel) => {
+		let additionalData: Record<string, unknown> | undefined;
+		const executeInline = vi.fn(async (request: Record<string, unknown>) => {
+			additionalData = {};
+			(request.configureAdditionalData as ((a: unknown) => void) | undefined)?.(additionalData);
+			return { status: 'success', data: [] };
+		});
+		const tool = await resolveNodeTool(baseToolSchema, {
+			executor: { executeInline } as unknown as EphemeralNodeExecutor,
+			projectId: 'p1',
+			guardModel,
+		});
+
+		await withChatScope(
+			'chat1',
+			async () => await tool.handler!({ input: 'x' }, {} as never),
+			'a1',
+		);
+		return additionalData;
+	};
+
+	it('sets a request guard on the execution of the node when the context has a guard model', async () => {
+		expect(typeof (await run(model))?.nodeRequestGuard).toBe('function');
+	});
+
+	it('sets no request guard when the context has no guard model', async () => {
+		expect((await run(undefined))?.nodeRequestGuard).toBeUndefined();
 	});
 });

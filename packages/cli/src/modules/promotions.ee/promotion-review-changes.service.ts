@@ -1,5 +1,6 @@
 import {
 	promotionRunDetailsSchemas,
+	type PromotionMissingDependency,
 	type PromotionResourceDetail,
 	type PromotionResourceDetails,
 	type PromotionReviewChanges,
@@ -10,7 +11,7 @@ import {
 import type { User } from '@n8n/db';
 import { accountSummary } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { hasGlobalScope } from '@n8n/permissions';
 
 import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
@@ -20,18 +21,21 @@ import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schem
 import { PACKAGE_SUBFOLDER } from './constants';
 import type { PromotionEnvironment } from './database/entities/promotion-environment.entity';
 import type { PromotionReview } from './database/entities/promotion-review.entity';
-import { PromotionReviewRepository } from './database/repositories/promotion-review.repository';
 import {
 	GitLabMergeRequestClient,
 	gitLabReviewHeadRef,
 	parseGitLabReviewId,
 } from './git-hosts/gitlab-merge-request.client';
 import type { GitLabMergeRequest, MergeRequestRef } from './git-hosts/gitlab-merge-request.types';
-import { toDetail, type DetailSide } from './promotion-change.service';
+import { confirmedMissingRows } from './promote-dependency-check';
+import { PromoteDependencyCheckService } from './promote-dependency-check.service';
+import { toDetail, unreadableCredentialKeys, type DetailSide } from './promotion-change.service';
 import {
 	buildPreview,
 	indexProjects,
 	parsePackageManifest,
+	resourceKey,
+	scopeManifestToProject,
 	type PreviewSide,
 } from './promotion-preview';
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
@@ -59,16 +63,16 @@ type ReviewTarget = {
 @Service()
 export class PromotionReviewChangesService {
 	constructor(
-		private readonly reviewRepository: PromotionReviewRepository,
 		private readonly reviewInbox: PromotionReviewInboxService,
 		private readonly hostResolver: PromotionReviewHostResolver,
 		private readonly mergeRequests: GitLabMergeRequestClient,
 		private readonly promotionsService: PromotionsService,
+		private readonly dependencyCheck: PromoteDependencyCheckService,
 	) {}
 
 	/** Reads the head from the host, so the summary shows the review as it is now. */
-	async getChanges(reviewId: string): Promise<PromotionReviewChanges> {
-		const target = await this.findReview(reviewId);
+	async getChanges(user: User, reviewId: string): Promise<PromotionReviewChanges> {
+		const target = await this.findReview(user, reviewId);
 		const mergeRequest = await this.readMergeRequest(target);
 		const headCommitSha = mergeRequest.sha ?? mergeRequest.diff_refs?.head_sha;
 		if (!headCommitSha) {
@@ -94,6 +98,7 @@ export class PromotionReviewChangesService {
 				dependencies: [],
 				warnings: ['commitsUnavailable'],
 				outcome,
+				missingDependencies: [],
 			};
 		}
 		const [base, head] = [await readSide(commits.baseline), await readSide(commits.head)];
@@ -106,16 +111,69 @@ export class PromotionReviewChangesService {
 		if (base.manifestUnreadable) warnings.push('baselineManifestUnreadable');
 		if (head.manifestUnreadable) warnings.push('headManifestUnreadable');
 		// Without a manifest, every resource of the other side looks added or deleted.
-		if (warnings.length > 0) return { ...commitShas, resources: [], dependencies: [], warnings };
+		if (warnings.length > 0) {
+			return { ...commitShas, resources: [], dependencies: [], warnings, missingDependencies: [] };
+		}
 
-		const projectIds = projectIdsOf(base.side.manifest, head.side.manifest);
+		// Check what the branch holds before filtering credentials for the viewer.
+		const missingDependencies = await this.confirmedMissingDependencies(
+			user,
+			head.side.manifest,
+			target.review.projectId,
+		);
+		const projectIds = reviewProjectIds(target.review, base.side.manifest, head.side.manifest);
+		const baseIndex = indexProjects(base.side, projectIds);
+		const headIndex = indexProjects(head.side, projectIds);
+		const hiddenKeys = await unreadableCredentialKeys(
+			user,
+			[...new Set([...baseIndex.keys(), ...headIndex.keys()])],
+			headIndex,
+			baseIndex,
+		);
+		for (const { side } of [base, head]) {
+			if (side.manifest?.credentials) {
+				side.manifest = {
+					...side.manifest,
+					credentials: side.manifest.credentials.filter(
+						({ id }) => !hiddenKeys.has(resourceKey('credential', id)),
+					),
+				};
+			}
+		}
 		const { resources, dependencies } = buildPreview({
 			operation: null,
 			projectIds,
 			base: base.side,
 			desired: head.side,
 		});
-		return { ...commitShas, resources, dependencies, warnings };
+		return { ...commitShas, resources, dependencies, warnings, missingDependencies };
+	}
+
+	/**
+	 * The dependencies that the author confirmed as missing at Promote, as the reviewer sees them
+	 * on this instance now. The Promote rules place them again for this user. An entry shows the
+	 * name that the branch holds, and never the owner. One that this instance no longer holds, or
+	 * that the head holds, is left out.
+	 */
+	private async confirmedMissingDependencies(
+		user: User,
+		head: PackageManifest | null,
+		projectId: string | null,
+	): Promise<PromotionMissingDependency[]> {
+		if (!head) return [];
+		const confirmed = confirmedMissingRows(
+			projectId ? scopeManifestToProject(head, projectId) : head,
+		);
+		const { credentials = [], workflows = [] } = confirmed.requirements ?? {};
+		if (credentials.length + workflows.length === 0) return [];
+		const { missingDependencies } = await this.dependencyCheck.check({
+			user,
+			manifest: confirmed,
+			// A confirmed row never belongs to a promoted project, so no owner is left out as one.
+			projectIds: [],
+			branchManifest: head,
+		});
+		return missingDependencies;
 	}
 
 	/** Reads both sides at the commits of the summary, without the host. */
@@ -124,7 +182,7 @@ export class PromotionReviewChangesService {
 		reviewId: string,
 		{ baselineCommitSha, headCommitSha, keys }: PromotionReviewDetailsRequestDto,
 	): Promise<PromotionResourceDetails> {
-		const target = await this.findReview(reviewId);
+		const target = await this.findReview(user, reviewId);
 		const commits = await this.promotionsService.readReviewCommits(target.environment.id, {
 			headRef: target.headRef,
 			headCommitSha,
@@ -132,18 +190,26 @@ export class PromotionReviewChangesService {
 		});
 		const baseManifest = await readManifest(commits.baseline);
 		const headManifest = await readManifest(commits.head);
-		const projectIds = projectIdsOf(baseManifest, headManifest);
-		const baseIndex = indexProjects({ manifest: baseManifest, blobByPath: new Map() }, projectIds);
-		const headIndex = indexProjects({ manifest: headManifest, blobByPath: new Map() }, projectIds);
+		const projectIds = reviewProjectIds(target.review, baseManifest, headManifest);
+		const baseIndex = indexProjects(
+			{ manifest: baseManifest, blobByPath: new Map(), ownedCredentials: true },
+			projectIds,
+		);
+		const headIndex = indexProjects(
+			{ manifest: headManifest, blobByPath: new Map(), ownedCredentials: true },
+			projectIds,
+		);
+		const hiddenKeys = await unreadableCredentialKeys(user, keys, headIndex, baseIndex);
+		const readableKeys = keys.filter((key) => !hiddenKeys.has(key));
 		const baseContents = await commits.baseline.readFiles(
-			keys.flatMap((key) => baseIndex.get(key)?.path ?? []),
+			readableKeys.flatMap((key) => baseIndex.get(key)?.path ?? []),
 		);
 		const headContents = await commits.head.readFiles(
-			keys.flatMap((key) => headIndex.get(key)?.path ?? []),
+			readableKeys.flatMap((key) => headIndex.get(key)?.path ?? []),
 		);
 		const canSeeVariableValues = hasGlobalScope(user, 'variable:list');
 
-		const details = keys.flatMap((key): PromotionResourceDetail[] => {
+		const details = readableKeys.flatMap((key): PromotionResourceDetail[] => {
 			const before = baseIndex.get(key);
 			const after = headIndex.get(key);
 			const resource = after ?? before;
@@ -158,16 +224,14 @@ export class PromotionReviewChangesService {
 				}),
 			];
 		});
-		const missingKeys = keys.filter((key) => !baseIndex.has(key) && !headIndex.has(key));
+		const missingKeys = keys.filter(
+			(key) => hiddenKeys.has(key) || (!baseIndex.has(key) && !headIndex.has(key)),
+		);
 		return { details, missingKeys };
 	}
 
-	private async findReview(reviewId: string): Promise<ReviewTarget> {
-		if (!this.reviewInbox.isEnabled()) {
-			throw new ForbiddenError('Promotion reviews are not enabled.');
-		}
-		const review = await this.reviewRepository.findByIdWithRelations(reviewId);
-		if (!review) throw new NotFoundError('Promotion review not found.');
+	private async findReview(user: User, reviewId: string): Promise<ReviewTarget> {
+		const { review } = await this.reviewInbox.findReadableReview(user, reviewId);
 		const { environment, remoteReviewId } = review;
 		if (!environment || !remoteReviewId) {
 			throw new BadRequestError('The environment of this promotion review was deleted.');
@@ -278,10 +342,24 @@ async function readSide(commit: PackageCommit): Promise<ReviewSide> {
 	const blobByPath = await commit.listFiles();
 	const manifest = await readManifest(commit);
 	// A commit before the first promotion has no package, so it has no manifest either.
-	return { side: { manifest, blobByPath }, manifestUnreadable: !manifest && blobByPath.size > 0 };
+	return {
+		side: { manifest, blobByPath, ownedCredentials: true },
+		manifestUnreadable: !manifest && blobByPath.size > 0,
+	};
 }
 
-/** A full promotion writes every team project, so the review can span several of them. */
+/**
+ * A project review shows only its project. In a repository that several projects share, the
+ * other projects are not the approver's to see, and the target branch can hold their newer changes.
+ * A review of the whole instance spans every team project that its commits hold.
+ */
+function reviewProjectIds(
+	review: PromotionReview,
+	...manifests: Array<PackageManifest | null>
+): string[] {
+	return review.projectId ? [review.projectId] : projectIdsOf(...manifests);
+}
+
 function projectIdsOf(...manifests: Array<PackageManifest | null>): string[] {
 	return [
 		...new Set(manifests.flatMap((manifest) => manifest?.projects?.map(({ id }) => id) ?? [])),

@@ -71,7 +71,9 @@ function claim(): ClaimedAgentMessage {
 function runtimeAgent(behavior: { chunks: StreamChunk[] } | { throws: Error }) {
 	return {
 		fileStore: vi.fn(),
-		snapshot: { model: { provider: 'anthropic' } },
+		snapshot: {
+			model: { provider: 'anthropic', name: null },
+		},
 		stream: vi.fn(async () => {
 			if ('throws' in behavior) throw behavior.throws;
 			return {
@@ -120,6 +122,7 @@ function setup(
 	const provider = {
 		agentId: AGENT_ID,
 		name: 'Test Assistant',
+		authorizeUser: vi.fn(async () => true),
 		authorize: vi.fn(async () => true),
 		prepareTurn: vi.fn(async () => handle),
 	} satisfies SystemAgentProvider;
@@ -139,6 +142,9 @@ function setup(
 		chatExecutionService,
 		mock<N8NCheckpointStorage>(),
 		mock<TransactionRunner>(),
+		mock(),
+		mock(),
+		mock(),
 		mock(),
 		mock(),
 		mock(),

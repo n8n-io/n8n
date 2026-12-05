@@ -208,7 +208,9 @@ jq -r '.publicKey' provider.json   # add to the repository as a deploy key
 n8n-cli promotion-environment create --file=promote.json
 n8n-cli promotion-environment create --file=apply.json
 
-# 3. Promote from this instance, or apply to it.
+# 3. Promote from this instance, or apply to it. promote-check lists what the
+#    Promote does not include. It changes nothing, and entries do not change its exit code.
+n8n-cli promotion-environment promote-check <promoteId>
 n8n-cli promotion-environment promote <promoteId>
 n8n-cli promotion-environment apply <applyId>
 
@@ -234,22 +236,27 @@ n8n-cli promotion-provider list-branches <providerId> <fullPath> --json         
 Apply a reviewed commit only:
 
 ```bash
-# Review the changes. Take the commit SHA from the same response as the rows:
-# a second request can read a newer commit.
-n8n-cli promotion-environment list-changes <projectId> apply --json > reviewed-changes.json
-jq '{commitSha, source, resources}' reviewed-changes.json
-# The branch comes from the Apply environment.
-n8n-cli promotion-environment get <applyId> --jq '.settings.branchName'
+# Review the changes. The table lists each changed resource with its PROJECT. A team project
+# that the package does not hold is listed as deleted, with everything in it. Take the source,
+# the commit SHA and the revision from the same response as the rows: a second request can
+# read a newer commit.
+n8n-cli promotion-environment list-apply-changes <applyId> --json > reviewed-changes.json
+jq '{commitSha, source, revision}' reviewed-changes.json
 
 n8n-cli promotion-environment apply <applyId> \
-  --expected-environment-id=<applyId> --expected-branch=<branch> --expected-commit-sha=<full sha>
-# Exit 3: the source changed since the review. Review again.
-# Exit 4: the Apply check found missing bindings, access requirements, or conflicts. Resolve them,
+  --expected-environment-id=<source.environmentId> --expected-branch=<source.branchName> \
+  --expected-commit-sha=<commitSha> --expected-preview-revision=<revision>
+# Exit 3: the source or this instance changed since the review. Review again.
+# Exit 4: the Apply check found missing bindings, access requirements, conflicts, or dependencies
+# outside your access. The output lists the missing dependencies by group. Resolve them,
 # then run the apply-continue command that apply printed:
 n8n-cli promotion-environment apply-continue <applyId> \
   --expected-environment-id=<applyId> --expected-branch=<branch> --expected-commit-sha=<full sha>
+# Setting up bindings changes the preview. To continue only with a reviewed preview, run
+# list-apply-changes again and add --expected-preview-revision=<new revision>.
 # To also apply destructive data table changes and delete the team projects that the
-# package does not hold, add --confirm-destructive-changes.
+# package does not hold, add --confirm-destructive-changes. With --expected-preview-revision,
+# it covers only what that preview showed.
 ```
 
 Promote or apply a selection of a project:
@@ -274,6 +281,13 @@ n8n-cli promotion-environment apply-selection <projectId> -w <workflowId> \
   --expected-environment-id=<source.environmentId> --expected-branch=<source.branchName> \
   --expected-commit-sha=<commitSha> --expected-preview-revision=<revision>
 # Exit 3: the source or the preview changed since the review. Review again.
+```
+
+Read the promotion reviews of your Inbox (key scope `promotions:readReviews`):
+
+```bash
+n8n-cli promotion-review list --state=open          # webUrl is the merge request link
+n8n-cli promotion-review get <reviewId> --json      # reviewState, branchName, requester, approver
 ```
 
 Environment JSON for step 2 (`promote.json`; `apply.json` uses `"direction":"apply"`
@@ -341,16 +355,46 @@ Key points:
   need it. Do not run `connect` before each command.
 - A project can have one environment for each direction. A direction without a
   project environment uses the instance environment.
-- `apply` and `apply-continue` import nothing on exit code `3` (`source-changed`)
-  or `4` (`blocked`). Check `$?`, or the `status` field in JSON output, before you
+- `apply` and `apply-continue` import nothing on exit code `3` (`source-changed`
+  or `preview-changed`) or `4` (`blocked`). Check `$?`, or the `status` field in JSON output, before you
   read `counts`. With `--json`, a `blocked` result lists what is missing under
   `check`.
 - The `--expected-environment-id`, `--expected-branch`, and
   `--expected-commit-sha` flags go together: pass all three or none. The commit
-  SHA must be the full SHA. `--expected-preview-revision` is separate and works
-  only with `promote-selection`, `apply-selection` and `apply-selection-continue`.
-- API key scopes for this group are named `promotions:*`. `promote` also needs
-  `variable:list` when the workflows reference variables.
+  SHA must be the full SHA. `--expected-preview-revision` is separate. It works
+  with `promote-selection`, `apply`, `apply-continue`, `apply-selection`, and
+  `apply-selection-continue`. Take it from `list-apply-changes` for a whole-instance
+  Apply and from `list-changes <projectId> <promote|apply>` for a selection.
+- A missing dependency is a credential, variable, sub-workflow, or error workflow
+  that a workflow uses and that is not there after the operation. `list-changes`,
+  `list-apply-changes`, `promote-check`, and a `blocked` Apply list them by
+  group, with the workflows that use them: `In another project`,
+  `Outside your access`, and `Cannot be promoted` for Promote, `Needs your action`
+  and `Outside your access` for Apply. Promote also lists `Warnings`: references
+  to something that does not exist on the source instance. `Other` holds the
+  entries of a group that this CLI version does not know. The output names the
+  project of a dependency only in the group `In another project`, as
+  `in project "<name>"`. `list-changes` and `list-apply-changes` print the
+  lists on stderr, after the table. With `--json`, read `missingDependencies` and
+  `warnings` (Promote) or `check.missingDependencies` (Apply) instead. There, an
+  entry of the group `other-project` holds the project in `project`.
+- An entry outside your access can be the only cause of a `blocked` Apply. Someone
+  with access must add the dependency to the instance. The `Outside your access`
+  count of a `blocked` Apply holds only the entries that stop the Apply.
+- A conditional entry of `list-changes <projectId> apply` ends with
+  `only when the Apply includes <id>` or `only when the Apply does not include <id>`.
+  The ID is the ID of the missing sub-workflow or error workflow, not of a
+  workflow after `used by`.
+- API key scopes for this group are named `promotions:*`:
+  - `promotion-provider create`, `update`, `delete`, `list-repositories` and
+    `list-branches` need `manageProviders`. `promotion-provider list` and `get`
+    need `readProviders`.
+  - `promotion-environment create`, `update`, `delete`, `connect`,
+    `disconnect`, `add-project` and `remove-project` need `manageEnvironments`.
+    `promotion-environment list`, `get`, `list-projects` and
+    `list-missing-projects` need `readEnvironments`.
+  - Preview and promote commands need only `promote`. Preview, apply and
+    continue commands need only `apply`.
 
 ## Other
 

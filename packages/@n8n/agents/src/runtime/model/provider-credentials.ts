@@ -9,7 +9,7 @@ const apiKeyCreds = z.object({
 
 /**
  * Per-provider Zod schemas for credential validation.
- * Keys are the provider prefixes used in model IDs (e.g. 'anthropic' in 'anthropic/claude-sonnet-4-5').
+ * Keys are the provider prefixes used in model IDs (e.g. 'anthropic' in 'anthropic/claude-sonnet-5-5').
  */
 export const PROVIDER_CREDENTIAL_SCHEMAS = {
 	openai: apiKeyCreds.extend({
@@ -75,6 +75,12 @@ export const PROVIDER_CREDENTIAL_SCHEMAS = {
 			 * URL). The factory branches on this instead of sniffing the host.
 			 */
 			endpointType: z.enum(['classic', 'foundry']).optional(),
+			/**
+			 * Set by the agent config flag, not by the credential. Only a Foundry
+			 * non-Claude build reads it. `responses` calls the Responses API.
+			 * Unset stays on Chat Completions. Classic ignores it.
+			 */
+			apiStyle: z.literal('responses').optional(),
 			/**
 			 * Catalog id of the model a Foundry deployment serves, for example
 			 * `azure-openai/claude-opus-4-5`. The SDK reads limits and thinking

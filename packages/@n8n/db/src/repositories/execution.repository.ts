@@ -1,5 +1,5 @@
 import { Logger, parseFlatted } from '@n8n/backend-common';
-import { GlobalConfig } from '@n8n/config';
+import { GlobalConfig, type DatabaseConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import { hasGlobalScope } from '@n8n/permissions';
@@ -166,8 +166,15 @@ export type ExecutionDeletionCriteria = {
 	};
 };
 
+function toDateQueryParameter(date: Date, dbType: DatabaseConfig['type']) {
+	// SQLite compares stored UTC text. PostgreSQL needs the timezone that the
+	// driver includes for Date values, otherwise it applies the session timezone.
+	return dbType === 'sqlite' ? DateUtils.mixedDateToUtcDatetimeString(date) : date;
+}
+
 function parseFiltersToQueryBuilder(
 	qb: SelectQueryBuilder<ExecutionEntity>,
+	dbType: DatabaseConfig['type'],
 	filters?: IGetExecutionsQueryFilter,
 ) {
 	if (filters?.status) {
@@ -188,7 +195,7 @@ function parseFiltersToQueryBuilder(
 			}
 		}
 	}
-	const startedAt = startedAtCondition(filters ?? {});
+	const startedAt = startedAtCondition(filters ?? {}, dbType);
 	if (startedAt) qb.andWhere({ startedAt });
 	if (filters?.workflowId) {
 		qb.andWhere({
@@ -197,25 +204,18 @@ function parseFiltersToQueryBuilder(
 	}
 }
 
-const startedAtCondition = ({
-	startedAfter,
-	startedBefore,
-}: {
-	startedAfter?: string;
-	startedBefore?: string;
-}) => {
+const startedAtCondition = (
+	{ startedAfter, startedBefore }: { startedAfter?: string; startedBefore?: string },
+	dbType: DatabaseConfig['type'],
+) => {
 	const conditions = [];
 
 	if (startedAfter) {
-		conditions.push(
-			MoreThanOrEqual(DateUtils.mixedDateToUtcDatetimeString(new Date(startedAfter))),
-		);
+		conditions.push(MoreThanOrEqual(toDateQueryParameter(new Date(startedAfter), dbType)));
 	}
 
 	if (startedBefore) {
-		conditions.push(
-			LessThanOrEqual(DateUtils.mixedDateToUtcDatetimeString(new Date(startedBefore))),
-		);
+		conditions.push(LessThanOrEqual(toDateQueryParameter(new Date(startedBefore), dbType)));
 	}
 
 	if (conditions.length === 0) return undefined;
@@ -344,6 +344,19 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 			// Manual executions with saving off are soft-deleted but stay downloadable.
 			withDeleted: true,
 		});
+	}
+
+	async findWorkflowIdByExecutionId(executionId: string): Promise<string | null> {
+		// Execution IDs are PostgreSQL `SERIAL` values. Anything else becomes `NaN`
+		// or an out-of-range integer in the query.
+		if (!/^\d+$/.test(executionId) || BigInt(executionId) > 2_147_483_647n) return null;
+
+		const execution = await this.findOne({
+			select: { workflowId: true },
+			where: { id: executionId },
+			withDeleted: true,
+		});
+		return execution?.workflowId ?? null;
 	}
 
 	async findSingleExecution(
@@ -772,7 +785,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 				deleteBefore: deleteConditions.deleteBefore,
 			});
 			// Filters are only used when filtering by date
-			parseFiltersToQueryBuilder(query, filters);
+			parseFiltersToQueryBuilder(query, this.globalConfig.database.type, filters);
 		} else if (deleteConditions.ids) {
 			// delete executions by IDs, if user may access the underlying workflows
 			query.andWhere('execution.id IN (:...executionIds)', { executionIds: deleteConditions.ids });
@@ -800,7 +813,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		return await this.find({
 			select: ['id'],
 			where: {
-				startedAt: MoreThanOrEqual(DateUtils.mixedDateToUtcDatetimeString(date)),
+				startedAt: MoreThanOrEqual(toDateQueryParameter(date, this.globalConfig.database.type)),
 			},
 		}).then((executions) => executions.map(({ id }) => id));
 	}
@@ -1195,7 +1208,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 			workflowId: In(workflowIds),
 		};
 
-		const startedAt = startedAtCondition(options);
+		const startedAt = startedAtCondition(options, this.globalConfig.database.type);
 		if (startedAt) where.startedAt = startedAt;
 
 		return where;
@@ -1461,7 +1474,10 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		if (status) qb.andWhere('execution.status IN (:...status)', { status });
 		if (query.mode) qb.andWhere('execution.mode = :filterMode', { filterMode: query.mode });
 		if (workflowId) qb.andWhere({ workflowId });
-		const startedAt = startedAtCondition({ startedAfter, startedBefore });
+		const startedAt = startedAtCondition(
+			{ startedAfter, startedBefore },
+			this.globalConfig.database.type,
+		);
 		if (startedAt) qb.andWhere({ startedAt });
 
 		if (metadata?.length === 1) {
@@ -1588,7 +1604,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		const result = await this.createQueryBuilder('execution')
 			.select('DISTINCT execution.workflowId', 'workflowId')
 			.where('execution.startedAt >= :date', {
-				date: DateUtils.mixedDateToUtcDatetimeString(date),
+				date: toDateQueryParameter(date, this.globalConfig.database.type),
 			})
 			.getRawMany<{ workflowId: string }>();
 
@@ -1615,6 +1631,20 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		return rows.map(({ id }) => id);
 	}
 
+	/** IDs among `ids` of executions with `running` status. */
+	async findRunningIds(ids: string[]): Promise<string[]> {
+		const running: string[] = [];
+		for (const chunk of chunkIds(ids)) {
+			const rows = await this.find({
+				select: ['id'],
+				where: { id: In(chunk), status: 'running' },
+			});
+			running.push(...rows.map(({ id }) => id));
+		}
+
+		return running;
+	}
+
 	async findStatusesByIds(ids: string[]): Promise<Array<Pick<ExecutionEntity, 'id' | 'status'>>> {
 		const rows: Array<Pick<ExecutionEntity, 'id' | 'status'>> = [];
 		for (const chunk of chunkIds(ids)) {
@@ -1631,13 +1661,18 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	}
 
 	/**
-	 * Retrieve a batch of execution IDs with `new` or `running` status, in most recent order.
+	 * Retrieve a batch of execution IDs with `new` or `running` status, newest first.
+	 * To get the next batch, pass the last ID of the previous batch as `beforeId`.
 	 */
-	async getInProgressExecutionIds(batchSize: number) {
+	async getInProgressExecutionIds(batchSize: number, beforeId?: string) {
 		const executions = await this.find({
 			select: ['id'],
-			where: { status: In(['new', 'running']) },
-			order: { startedAt: 'DESC' },
+			where: {
+				status: In(['new', 'running']),
+				...(beforeId === undefined ? {} : { id: LessThan(beforeId) }),
+			},
+			// Not `startedAt`: it is null on `new` rows, so it cannot order the pages.
+			order: { id: 'DESC' },
 			take: batchSize,
 		});
 
@@ -1686,7 +1721,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 			where.workflowId = query.workflowId;
 		}
 
-		const startedAt = startedAtCondition(query);
+		const startedAt = startedAtCondition(query, this.globalConfig.database.type);
 		if (startedAt) where.startedAt = startedAt;
 
 		return await this.find({ select: ['id'], where });

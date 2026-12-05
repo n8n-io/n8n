@@ -626,13 +626,13 @@ describe('createModel', () => {
 	});
 
 	it('should not pass fetch when no proxy env vars are set', () => {
-		const model = createModel('anthropic/claude-sonnet-4-5') as unknown as Record<string, unknown>;
+		const model = createModel('anthropic/claude-sonnet-5-5') as unknown as Record<string, unknown>;
 		expect(model.fetch).toBeUndefined();
 	});
 
 	it('should pass proxy-aware fetch when HTTPS_PROXY is set', () => {
 		process.env.HTTPS_PROXY = 'http://proxy:8080';
-		const model = createModel('anthropic/claude-sonnet-4-5') as unknown as Record<string, unknown>;
+		const model = createModel('anthropic/claude-sonnet-5-5') as unknown as Record<string, unknown>;
 		expect(model.fetch).toBeInstanceOf(Function);
 		expect(mockProxyAgent).toHaveBeenCalledWith('http://proxy:8080');
 	});
@@ -649,7 +649,7 @@ describe('createModel', () => {
 
 	it('should forward custom headers to the provider factory', () => {
 		const model = createModel({
-			id: 'anthropic/claude-sonnet-4-5',
+			id: 'anthropic/claude-sonnet-5-5',
 			apiKey: 'sk-test',
 			headers: { 'x-proxy-auth': 'Bearer abc', 'anthropic-beta': 'tools-2024' },
 		}) as unknown as Record<string, unknown>;
@@ -662,7 +662,7 @@ describe('createModel', () => {
 	it('should prefer HTTPS_PROXY over HTTP_PROXY', () => {
 		process.env.HTTPS_PROXY = 'http://https-proxy:8080';
 		process.env.HTTP_PROXY = 'http://http-proxy:9090';
-		createModel('anthropic/claude-sonnet-4-5');
+		createModel('anthropic/claude-sonnet-5-5');
 		expect(mockProxyAgent).toHaveBeenCalledWith('http://https-proxy:8080');
 	});
 
@@ -792,7 +792,7 @@ describe('createModel', () => {
 		});
 
 		it('leaves baseURL undefined when none is provided', () => {
-			const model = createModel('anthropic/claude-sonnet-4-5') as unknown as Record<
+			const model = createModel('anthropic/claude-sonnet-5-5') as unknown as Record<
 				string,
 				unknown
 			>;
@@ -1050,6 +1050,53 @@ describe('createModel', () => {
 			).toThrow('Claude deployments need a Microsoft Foundry credential');
 		});
 
+		it('calls the Responses API for a Foundry deployment when apiStyle is responses', async () => {
+			const foundryURL = 'https://my-resource.services.ai.azure.com/openai/v1';
+			const { fetchFn, paths } = fakeEndpoint({ '/openai/v1/responses': 200 });
+			const model = createModel(
+				{
+					id: 'azure-openai/gpt-6-luna',
+					apiKey: 'az-key',
+					endpointType: 'foundry',
+					baseURL: foundryURL,
+					apiStyle: 'responses',
+				},
+				fetchFn,
+			) as unknown as EndpointModel;
+
+			await expect(model.doGenerate({ prompt: [] })).resolves.toMatchObject({
+				url: `${foundryURL}/responses`,
+			});
+			expect(paths).toEqual(['/openai/v1/responses']);
+		});
+
+		it('keeps the Anthropic endpoint when a Claude deployment sets apiStyle to responses', () => {
+			const model = createModel({
+				id: 'azure-openai/anthropic/my-claude',
+				apiKey: 'az-key',
+				endpointType: 'foundry',
+				baseURL: 'https://my-resource.services.ai.azure.com/openai/v1',
+				apiStyle: 'responses',
+			}) as unknown as Record<string, unknown>;
+
+			expect(model.provider).toBe('anthropic');
+			expect(model.baseURL).toBe('https://my-resource.services.ai.azure.com/anthropic/v1');
+		});
+
+		it('keeps classic chat completions when apiStyle is responses', () => {
+			const model = createModel({
+				id: 'azure-openai/gpt-4o',
+				apiKey: 'az-key',
+				resourceName: 'my-resource',
+				apiVersion: '2024-02-01',
+				endpointType: 'classic',
+				apiStyle: 'responses',
+			}) as unknown as Record<string, unknown>;
+
+			expect(model.builder).toBe('chat');
+			expect(model.useDeploymentBasedUrls).toBe(true);
+		});
+
 		it('should throw if a foundry endpoint is missing baseURL', () => {
 			expect(() =>
 				createModel({
@@ -1109,6 +1156,33 @@ describe('createModel', () => {
 			const token = await model.tokenProvider();
 			expect(token).toBe('minted-bearer');
 			expect(mockClientOAuth2.credentials.getToken).toHaveBeenCalledTimes(1);
+		});
+
+		it('calls the Responses API with a minted bearer for Foundry Entra', async () => {
+			const foundryURL = 'https://my-resource.services.ai.azure.com/openai/v1';
+			let capturedHeaders: Headers | undefined;
+			const baseFetch = vi.fn(async (input: unknown, init?: RequestInit) => {
+				capturedHeaders = new Headers(init?.headers);
+				const { pathname } = new URL(String(input));
+				return new Response('{}', { status: pathname.endsWith('/responses') ? 200 : 404 });
+			}) as unknown as typeof globalThis.fetch;
+
+			const model = createModel(
+				{
+					id: 'azure-openai/gpt-6-luna',
+					endpointType: 'foundry',
+					baseURL: foundryURL,
+					apiStyle: 'responses',
+					...entraCreds,
+				},
+				baseFetch,
+			) as unknown as EndpointModel;
+
+			await expect(model.doGenerate({ prompt: [] })).resolves.toMatchObject({
+				url: `${foundryURL}/responses`,
+			});
+			expect(capturedHeaders?.get('Authorization')).toBe('Bearer minted-bearer');
+			expect(capturedHeaders?.get('Authorization')).not.toBe('Bearer entra-id');
 		});
 
 		it('wraps fetch with a Bearer header for Foundry Entra', async () => {
@@ -1437,7 +1511,7 @@ describe('createModel', () => {
 					project: 'my-project',
 					googleCredentials: 'not-json',
 				}),
-			).toThrow(/googleCredentials must be valid JSON/);
+			).toThrow(/googleCredentials must be a valid JSON object/);
 		});
 	});
 
@@ -1462,9 +1536,9 @@ describe('createModel', () => {
 
 describe('supportsSplitSystemMessages', () => {
 	it.each([
-		['anthropic/claude-sonnet-4-5', true],
+		['anthropic/claude-sonnet-5-5', true],
 		['google-vertex-anthropic/claude-opus-4-8', true],
-		['google-vertex/claude-sonnet-4-5', true],
+		['google-vertex/claude-sonnet-5-5', true],
 		['google-vertex/claude-opus-5@default', true],
 		['google-vertex/gemini-3-flash-preview', false],
 		['google-vertex/mistral-large-2411', false],

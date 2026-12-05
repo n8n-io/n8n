@@ -72,7 +72,10 @@ export function adjustColorLightness(hexColor: string, percent: number): string 
 
 	// Adjust each component
 	const adjust = (component: number) => {
-		const adjusted = component + (component * percent) / 100;
+		const adjusted =
+			percent > 0
+				? component + ((255 - component) * percent) / 100
+				: component + (component * percent) / 100;
 		return Math.min(255, Math.max(0, Math.round(adjusted)));
 	};
 

@@ -20,11 +20,16 @@ import { redactTelemetryProperties, TELEMETRY_EVENT } from '@n8n/telemetry';
 import type RudderStack from '@rudderstack/rudder-sdk-node';
 import type { AxiosRequestConfig } from 'axios';
 import { ErrorReporter, InstanceSettings } from 'n8n-core';
-import type { ITelemetryTrackProperties } from 'n8n-workflow';
+import type {
+	ITelemetryTrackProperties,
+	WorkflowExecuteMode,
+	WorkflowExecutionCaller,
+} from 'n8n-workflow';
 
 import { N8N_VERSION } from '@/constants';
 import type { IExecutionTrackProperties } from '@/interfaces';
 import { License } from '@/license';
+import type { InternalApiClient } from '@/internal-api-client';
 import type { PublicApiClient } from '@/public-api/public-api-client';
 import type { PublicApiResult } from '@/public-api/types';
 
@@ -50,15 +55,33 @@ interface IExecutionTrackData {
 	first: Date;
 }
 
+/**
+ * One row for each trigger node, mode, caller and status. RudderStack writes a list to the
+ * warehouse as one JSON string column, but it makes one column for each key of an object, so
+ * node types as object keys would add one warehouse column for each node type.
+ */
+interface IExecutionTriggerCount extends IExecutionTrackData {
+	/** Null when no trigger was recorded. */
+	node_type: string | null;
+	/** null when the run has no run data */
+	mode: WorkflowExecuteMode | null;
+	/** null when no agent, parent workflow, public API call or Instance AI started the run */
+	caller: WorkflowExecutionCaller | null;
+	status: 'success' | 'error' | 'crashed';
+	/** Time of the last run since the last flush. `first` is the time of the first run. */
+	last: Date;
+}
+
 type IExecutionsBufferEntry = Partial<Record<ExecutionTrackDataKey, IExecutionTrackData>> & {
 	user_id: string | undefined;
+	trigger_counts?: Map<string, IExecutionTriggerCount>;
 };
 
 interface IExecutionsBuffer {
 	[workflowId: string]: IExecutionsBufferEntry;
 }
 
-interface IApiInvocationProperties {
+interface IPublicApiInvocationProperties {
 	user_id: string;
 	route: string;
 	result: PublicApiResult;
@@ -68,28 +91,53 @@ interface IApiInvocationProperties {
 }
 
 /** One row for each route, result and caller. A flat list is easier to query in Hex. */
-interface IApiRouteCalls {
+interface IPublicApiRouteCalls {
 	route: string;
 	result: PublicApiResult;
 	caller: PublicApiClient;
 	calls: number;
 }
 
-interface IApiInvocationsBufferEntry {
+interface IPublicApiInvocationsBufferEntry {
 	total_calls: number;
 	first: Date;
 	endpoints: Record<string, number>;
-	endpoints_by_client: {
-		editor_ui: Record<string, number>;
-		n8n_node: Record<string, number>;
-	};
-	routes: IApiRouteCalls[];
+	endpoints_by_client: Record<Exclude<PublicApiClient, 'other'>, Record<string, number>>;
+	routes: IPublicApiRouteCalls[];
 	user_agents: Record<string, number>;
 	clients: Record<PublicApiClient, number>;
 }
 
-interface IApiInvocationsBuffer {
-	[userId: string]: IApiInvocationsBufferEntry;
+interface IPublicApiInvocationsBuffer {
+	[userId: string]: IPublicApiInvocationsBufferEntry;
+}
+
+interface IInternalApiInvocationProperties {
+	route: string;
+	client: InternalApiClient;
+}
+
+/** One row for each route, with the calls from each client. A flat list is easier to query in Hex. */
+interface IInternalApiRouteCalls {
+	route: string;
+	editor_ui: number;
+	other: number;
+}
+
+interface IInternalApiInvocationsBufferEntry {
+	total_calls: number;
+	first: Date;
+	clients: Record<InternalApiClient, number>;
+	routeCalls: Map<string, IInternalApiRouteCalls>;
+}
+
+function newInternalApiInvocationsBuffer(): IInternalApiInvocationsBufferEntry {
+	return {
+		total_calls: 0,
+		first: new Date(),
+		clients: { editor_ui: 0, other: 0 },
+		routeCalls: new Map(),
+	};
 }
 
 @Service()
@@ -101,7 +149,9 @@ export class Telemetry implements TelemetryTracker {
 	// No prototype, so every workflow id is an own key.
 	private executionCountsBuffer: IExecutionsBuffer = Object.create(null);
 
-	private apiInvocationsBuffer: IApiInvocationsBuffer = {};
+	private publicApiInvocationsBuffer: IPublicApiInvocationsBuffer = {};
+
+	private internalApiInvocationsBuffer = newInternalApiInvocationsBuffer();
 
 	private readonly bufferFlushers: (() => void)[] = [];
 
@@ -215,7 +265,8 @@ export class Telemetry implements TelemetryTracker {
 
 		this.flushWorkflowExecutionCounts();
 		for (const flush of this.bufferFlushers) flush();
-		this.flushApiInvocations();
+		this.flushPublicApiInvocations();
+		this.flushInternalApiInvocations();
 	}
 
 	/**
@@ -242,16 +293,16 @@ export class Telemetry implements TelemetryTracker {
 			branchName: sourceControlPreferences.branchName,
 			read_only_instance: sourceControlPreferences.branchReadOnly,
 			team_projects: (await Container.get(ProjectRepository).getProjectCounts()).team,
-			project_role_count: await Container.get(ProjectRelationRepository).countUsersByRole(),
+			project_role_count: await Container.get(ProjectRelationRepository).countPeopleByRole(),
 			...summarizeFootprint(await Container.get(InstanceRegistryProxyService).getAllInstances()),
 		};
 
 		this.track('pulse', pulsePacket);
 	}
 
-	private flushApiInvocations() {
-		for (const userId of Object.keys(this.apiInvocationsBuffer)) {
-			const entry = this.apiInvocationsBuffer[userId];
+	private flushPublicApiInvocations() {
+		for (const userId of Object.keys(this.publicApiInvocationsBuffer)) {
+			const entry = this.publicApiInvocationsBuffer[userId];
 			if (entry.total_calls > 0) {
 				this.track(TELEMETRY_EVENT.PUBLIC_API.PUBLIC_API_USAGE, {
 					user_id: userId,
@@ -265,7 +316,24 @@ export class Telemetry implements TelemetryTracker {
 				});
 			}
 		}
-		this.apiInvocationsBuffer = {};
+		this.publicApiInvocationsBuffer = {};
+	}
+
+	private flushInternalApiInvocations() {
+		const entry = this.internalApiInvocationsBuffer;
+		if (entry.total_calls === 0) {
+			this.internalApiInvocationsBuffer = newInternalApiInvocationsBuffer();
+			return;
+		}
+
+		this.track(TELEMETRY_EVENT.INTERNAL_API.INTERNAL_API_USAGE, {
+			total_calls: entry.total_calls,
+			first: entry.first.toISOString(),
+			routes: JSON.stringify([...entry.routeCalls.values()]),
+			clients: JSON.stringify(entry.clients),
+		});
+
+		this.internalApiInvocationsBuffer = newInternalApiInvocationsBuffer();
 	}
 
 	private flushWorkflowExecutionCounts() {
@@ -283,10 +351,18 @@ export class Telemetry implements TelemetryTracker {
 		});
 
 		for (const workflowId of workflowIdsToReport) {
+			const { trigger_counts: triggerCounts, ...counts } = this.executionCountsBuffer[workflowId];
+			const triggerCountRows = [...(triggerCounts?.values() ?? [])].map((row) => ({
+				...row,
+				first: row.first.toISOString(),
+				last: row.last.toISOString(),
+			}));
+
 			this.track('Workflow execution count', {
-				event_version: '2',
+				event_version: '3',
 				workflow_id: workflowId,
-				...this.executionCountsBuffer[workflowId],
+				...counts,
+				trigger_counts: triggerCountRows,
 			});
 		}
 
@@ -320,6 +396,8 @@ export class Telemetry implements TelemetryTracker {
 					: 'error';
 			const executionMode = properties.is_manual ? 'manual' : 'prod';
 
+			this.addTriggerCount(workflowId, properties, executionStatus, execTime);
+
 			if (properties.execution_source === 'instance_ai') {
 				const instanceAiDataType = properties.mock_data_sources ? 'mock' : 'real';
 				const sourceKey: ExecutionTrackDataKey = `instance_ai_${instanceAiDataType}_${executionMode}_${executionStatus}`;
@@ -345,6 +423,40 @@ export class Telemetry implements TelemetryTracker {
 		}
 	}
 
+	/** Each run adds to one row, so the row counts add up to the sum of the manual_* and prod_* counts. */
+	private addTriggerCount(
+		workflowId: string,
+		properties: IExecutionTrackProperties,
+		status: IExecutionTriggerCount['status'],
+		execTime: Date,
+	) {
+		const nodeType = properties.trigger_node_type ?? null;
+		const mode = properties.execution_mode ?? null;
+		const caller = properties.execution_caller ?? null;
+		const key = JSON.stringify([nodeType, mode, caller, status]);
+
+		const triggerCounts = (this.executionCountsBuffer[workflowId].trigger_counts ??= new Map<
+			string,
+			IExecutionTriggerCount
+		>());
+		const row = triggerCounts.get(key);
+
+		if (row) {
+			row.count++;
+			row.last = execTime;
+		} else {
+			triggerCounts.set(key, {
+				node_type: nodeType,
+				mode,
+				caller,
+				status,
+				count: 1,
+				first: execTime,
+				last: execTime,
+			});
+		}
+	}
+
 	private addExecutionTrackData(workflowId: string, key: ExecutionTrackDataKey, execTime: Date) {
 		const executionTrackData = this.executionCountsBuffer[workflowId][key];
 
@@ -358,19 +470,19 @@ export class Telemetry implements TelemetryTracker {
 		}
 	}
 
-	trackApiInvocation(properties: IApiInvocationProperties) {
+	trackPublicApiInvocation(properties: IPublicApiInvocationProperties) {
 		if (!this.rudderStack) return;
 
 		const { user_id, route, result, user_agent, client } = properties;
 
-		const entry = (this.apiInvocationsBuffer[user_id] ??= {
+		const entry = (this.publicApiInvocationsBuffer[user_id] ??= {
 			total_calls: 0,
 			first: new Date(),
 			endpoints: {},
-			endpoints_by_client: { editor_ui: {}, n8n_node: {} },
+			endpoints_by_client: { editor_ui: {}, n8n_node: {}, n8n_cli: {} },
 			routes: [],
 			user_agents: {},
-			clients: { editor_ui: 0, n8n_node: 0, other: 0 },
+			clients: { editor_ui: 0, n8n_node: 0, n8n_cli: 0, other: 0 },
 		});
 		entry.total_calls++;
 		entry.clients[client]++;
@@ -395,6 +507,20 @@ export class Telemetry implements TelemetryTracker {
 		if (user_agent) {
 			entry.user_agents[user_agent] = (entry.user_agents[user_agent] ?? 0) + 1;
 		}
+	}
+
+	trackInternalApiInvocation(properties: IInternalApiInvocationProperties) {
+		if (!this.rudderStack) return;
+
+		const { route, client } = properties;
+
+		const entry = this.internalApiInvocationsBuffer;
+		entry.total_calls++;
+		entry.clients[client]++;
+
+		const routeRow = entry.routeCalls.get(route) ?? { route, editor_ui: 0, other: 0 };
+		routeRow[client]++;
+		entry.routeCalls.set(route, routeRow);
 	}
 
 	isEnabled(): boolean {
@@ -558,7 +684,7 @@ export class Telemetry implements TelemetryTracker {
 			return;
 		}
 
-		if (typeof event !== 'string' && !user_id) {
+		if (typeof event !== 'string' && !user_id && !event.userIdOptional) {
 			this.warnAboutMissingUserId(eventName);
 		}
 
@@ -590,7 +716,11 @@ export class Telemetry implements TelemetryTracker {
 		return this.executionCountsBuffer;
 	}
 
-	getApiInvocationsBuffer(): IApiInvocationsBuffer {
-		return this.apiInvocationsBuffer;
+	getPublicApiInvocationsBuffer(): IPublicApiInvocationsBuffer {
+		return this.publicApiInvocationsBuffer;
+	}
+
+	getInternalApiInvocationsBuffer(): IInternalApiInvocationsBufferEntry {
+		return this.internalApiInvocationsBuffer;
 	}
 }

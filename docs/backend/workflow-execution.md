@@ -1,12 +1,12 @@
 ---
 title: Workflow execution
-last_reviewed: 2026-11-05
+last_reviewed: 2026-12-03
 contact: ivov
 ---
 
 # Workflow execution
 
-On [Start here](README.md), you called the production URL of the webhook in your workflow, and you got a greeting back. On this page, we follow that call through the main.
+On [Start here](README.md), you called the production URL of the webhook in your workflow, and you got a greeting back. On this page, we follow that call through the main on engine v1, the default engine.
 
 ```mermaid
 sequenceDiagram
@@ -24,7 +24,7 @@ sequenceDiagram
 
 ## Lookup
 
-When your call arrives, the main looks up which workflow has a webhook with the path `hello` and the method `POST`. Then it loads the published version of that workflow. Edits to the draft do not change production until you publish them.
+When your call arrives, the main looks up which workflow has a webhook with the path `hello` and the method `POST`. Then it loads the published version of that workflow. Edits to the draft do not change production until you publish them. On a test instance with engine v2 enabled, production uses the engine of the published version. Manual tests of the draft use the draft's engine.
 
 ## Start
 
@@ -52,7 +52,7 @@ After the execution, the database holds its status, mode, start and end times, a
 
 Your call took the simplest path. Other executions differ from it in these common ways:
 
-- **Manual execution:** When you clicked **Execute**, the main listened for a single call to the test URL. A manual execution can also use **pinned data**, i.e. fixed output saved on a node, to test the next nodes without the real call. Production executions ignore pinned data. When a user runs one node, the editor sends the run data that it already has. The engine then runs only the nodes on the path to that node whose input changed. In queue mode, a worker runs the manual execution, and a main relays the progress. This setup is `OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS=true`, and it is the only supported setup for queue mode. Without the variable, the main runs manual executions and logs a deprecation warning. Version 3 removes the variable and always sends manual executions to workers.
+- **Manual execution:** When you clicked **Execute**, the main listened for a single call to the test URL. A manual execution can also use **pinned data**, i.e. fixed output saved on a node, to test the next nodes without the real call. Production executions ignore pinned data. When a user runs one node, the editor sends the run data that it already has. The engine then runs only the nodes on the path to that node whose input changed. In queue mode, a worker always runs the manual execution, and a main relays the progress.
 - **Queue mode:** The main or webhook process that takes the call keeps the HTTP request open. When the worker sends the result back through the queue, that process answers.
 - **Wait:** A Wait node pauses an execution. A short wait stays in memory, and a longer wait saves the execution to the database until the leader resumes it. A call to a resume URL can also end a wait, which is how forms and human-in-the-loop approvals work.
 - **Sub-workflow:** An Execute Workflow node starts a child execution in the same process as the parent. By default, the parent waits for its result. An agent can also call a workflow as a tool. This starts a separate execution, which runs on a worker in queue mode.

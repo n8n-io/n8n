@@ -5,6 +5,7 @@ import type { RouteLocationNormalizedLoaded } from 'vue-router';
 import { useRoute, useRouter } from 'vue-router';
 import WorkflowExecutionsCard from './WorkflowExecutionsCard.vue';
 import WorkflowExecutionsInfoAccordion from './WorkflowExecutionsInfoAccordion.vue';
+import WorkflowExecutionsLastRunInfo from './WorkflowExecutionsLastRunInfo.vue';
 import ExecutionsFilter from '../ExecutionsFilter.vue';
 import { VIEWS } from '@/app/constants';
 import type { ExecutionSummary } from 'n8n-workflow';
@@ -20,7 +21,8 @@ import ExecutionStopAllText from '../ExecutionStopAllText.vue';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { useIntersectionObserver } from '@/app/composables/useIntersectionObserver';
 
-import { N8nCheckbox, N8nHeading, N8nLoading, N8nText } from '@n8n/design-system';
+import { N8nCheckbox, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 type AutoScrollDeps = { activeExecutionSet: boolean; cardsMounted: boolean; scroll: boolean };
 
 const props = defineProps<{
@@ -172,9 +174,12 @@ const goToUpgrade = () => {
 <template>
 	<div :class="['executions-sidebar', $style.container]" data-test-id="executions-sidebar">
 		<div :class="$style.heading">
-			<N8nHeading tag="h2" size="medium" color="text-dark">
-				{{ i18n.baseText('generic.executions') }}
-			</N8nHeading>
+			<div :class="$style.title">
+				<N8nText tag="h2" step="md" color="text-dark">
+					{{ i18n.baseText('generic.executions') }}
+				</N8nText>
+				<WorkflowExecutionsLastRunInfo />
+			</div>
 
 			<ConcurrentExecutionsHeader
 				v-if="showConcurrencyHeader"
@@ -275,6 +280,12 @@ const goToUpgrade = () => {
 	justify-content: space-between;
 	align-items: center;
 	padding-right: var(--spacing--md);
+}
+
+.title {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
 }
 
 .controls {

@@ -23,6 +23,12 @@ import {
 
 import type { ITimeInterval } from './Interfaces';
 
+export const ignoreHttpStatusErrorsConfig = {
+	ignore: true as const,
+	// A 401 must throw so that requestOAuth2 refreshes an expired token and retries
+	except: [401],
+};
+
 const addOptName = 'additionalOptions';
 const possibleRootProperties = ['localPosts', 'reviews'];
 

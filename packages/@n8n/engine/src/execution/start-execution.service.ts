@@ -1,4 +1,5 @@
 import { AdmittanceRejectedError, type AdmittanceService } from '../admittance';
+import { UnexpectedError } from '../common';
 import {
 	createNodeLabeler,
 	deriveLoops,
@@ -11,12 +12,18 @@ import {
 	type WorkflowLoop,
 } from '../graph';
 import type { LifecycleEventSubscription } from '../lifecycle-events';
-import type { OrchestrationMessage, WorkQueue } from '../queue';
+import type { OrchestrationMessage, WorkQueuePublisher } from '../queue';
 import type { ResponseExpectation } from '../response-channel';
-import { ExecutionNotFoundError, type ExecutionStore } from './execution-store';
+import {
+	ExecutionNotFoundError,
+	ParentExecutionEndedError,
+	type CreateExecutionResult,
+	type ExecutionStore,
+} from './execution-store';
 import {
 	isLiveExecutionStatus,
 	type CallerContext,
+	type ErrorSourceLink,
 	type ExecutionMode,
 	type ParentLink,
 	type SeededSteps,
@@ -52,10 +59,28 @@ export interface StartExecutionRequest {
 	executionId: string;
 	/** The execution and step that asked for this one. Absent for a top-level run. */
 	parent?: ParentLink;
+	/**
+	 * The execution this error execution reports on. Only the engine's error
+	 * start sets it. A request cannot set it together with `parent`.
+	 */
+	errorSource?: ErrorSourceLink;
+	/**
+	 * Whether the engine asks the host to resolve an error workflow when this
+	 * execution fails. A cancellation never resolves one, unlike in v1. The host
+	 * decides from the error workflow settings, the mode and the suppression,
+	 * which the engine does not read. `true` is no promise: the resolver can
+	 * still answer `none`. Defaults to `false`.
+	 */
+	resolveErrorWorkflowOnFailure?: boolean;
 }
 
 export interface StartExecutionResult {
 	executionId: string;
+	/**
+	 * Set when the request named an error source that already has an error
+	 * execution. Nothing was written and nothing starts.
+	 */
+	errorExecutionAlreadyExists?: true;
 }
 
 /** The parent link names a missing row, or a row that cannot start a sub-execution now. */
@@ -82,7 +107,7 @@ export class StartExecutionService {
 		private readonly admittance: AdmittanceService,
 		private readonly executionStore: ExecutionStore,
 		private readonly stepStore: StepStore,
-		private readonly workQueue: WorkQueue<OrchestrationMessage>,
+		private readonly workQueue: WorkQueuePublisher<OrchestrationMessage>,
 		private readonly validateGraph: (graph: WorkflowGraph) => void = validateExecutableGraph,
 	) {}
 
@@ -91,7 +116,21 @@ export class StartExecutionService {
 		// admittance capacity, and nothing is persisted for it.
 		this.validateGraph(request.graph);
 		validateSeededSteps(request.graph, request.seededSteps ?? {});
+		if (request.parent && request.errorSource) {
+			throw new UnexpectedError('An execution cannot have both a parent link and an error source');
+		}
 		if (request.parent) await this.validateParent(request.parent);
+		// Only a failed execution can have an error execution. No lock is
+		// needed: an ended execution does not change status again.
+		if (request.errorSource) {
+			const { executionId: sourceId } = request.errorSource;
+			const status = await this.executionStore.loadExecutionStatus(sourceId);
+			if (status !== 'failed') {
+				throw new UnexpectedError(
+					`Execution ${sourceId} is ${status}, so it cannot be the source of an error execution`,
+				);
+			}
+		}
 
 		const decision = await this.admittance.evaluate({ workflowId: request.workflowId });
 		if (!decision.accept) {
@@ -102,21 +141,31 @@ export class StartExecutionService {
 		// against it, so the store never gets to rename the run.
 		const { executionId } = request;
 
-		await this.executionStore.createExecution({
-			id: executionId,
-			workflowId: request.workflowId,
-			// admitted; a worker flips this to 'running' when it starts
-			status: 'queued',
-			mode: request.mode ?? 'production',
-			graph: toStoredGraph(request.graph, request.seededSteps ?? {}),
-			workflow: request.workflow,
-			triggerOutputs: request.triggerOutputs ?? null,
-			seededSteps: request.seededSteps,
-			callerContext: request.callerContext,
-			responseExpectation: request.responseExpectation ?? { kind: 'none' },
-			parent: request.parent ?? null,
-			lifecycleEventSubscription: request.lifecycleEventSubscription,
-		});
+		let created: CreateExecutionResult;
+		try {
+			created = await this.executionStore.createExecution({
+				id: executionId,
+				workflowId: request.workflowId,
+				// admitted; a worker flips this to 'running' when it starts
+				status: 'queued',
+				mode: request.mode ?? 'production',
+				graph: toStoredGraph(request.graph, request.seededSteps ?? {}),
+				workflow: request.workflow,
+				triggerOutputs: request.triggerOutputs ?? null,
+				seededSteps: request.seededSteps,
+				callerContext: request.callerContext,
+				responseExpectation: request.responseExpectation ?? { kind: 'none' },
+				parent: request.parent ?? null,
+				errorSource: request.errorSource ?? null,
+				resolveErrorWorkflowOnFailure: request.resolveErrorWorkflowOnFailure ?? false,
+				lifecycleEventSubscription: request.lifecycleEventSubscription,
+			});
+		} catch (error) {
+			endedParentAsInvalid(error);
+		}
+		// Only an error execution can lose to an earlier start for the same source.
+		if (created.errorExecutionAlreadyExists)
+			return { executionId, errorExecutionAlreadyExists: true };
 
 		// The persist above and this publish aren't atomic. A crash between them
 		// leaves the execution 'queued' until the reconciliation sweeper
@@ -135,6 +184,9 @@ export class StartExecutionService {
 	 * The parent must be live and the step must be its own, in the state that
 	 * asks for a sub-execution: suspended when it waits for this one, still
 	 * running when it does not. A step starts nothing once it has settled.
+	 *
+	 * A parent can end between this check and the insert. The store repeats the
+	 * check under a lock when it writes the row, so that case refuses too.
 	 */
 	private async validateParent(parent: ParentLink): Promise<void> {
 		const [status, step] = await Promise.all([
@@ -166,6 +218,14 @@ export class StartExecutionService {
 			);
 		}
 	}
+}
+
+/** A parent that ended before the row was written is an invalid link. */
+function endedParentAsInvalid(error: unknown): never {
+	if (error instanceof ParentExecutionEndedError) {
+		throw new InvalidParentLinkError('execution-not-live', error.message);
+	}
+	throw error;
 }
 
 /** A missing parent row is an invalid link, not a lookup failure of its own. */

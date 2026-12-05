@@ -1,6 +1,14 @@
 import { mockInstance } from '@n8n/backend-test-utils';
 import { User } from '@n8n/db';
-import { createEmptyRunExecutionData, type IRunExecutionData } from 'n8n-workflow';
+import {
+	createEmptyRunExecutionData,
+	createRunExecutionData,
+	type ExecutionError,
+	type IDataObject,
+	type INode,
+	type IRunExecutionData,
+	type ITaskData,
+} from 'n8n-workflow';
 import type { Mock } from 'vitest';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
@@ -16,6 +24,7 @@ describe('get-execution MCP tool', () => {
 	let workflowFinderService: WorkflowFinderService;
 	let telemetry: TelemetryProxy;
 	let executionRedactionServiceProxy: ExecutionRedactionServiceProxy;
+	const maxDataSizeBytes = 100 * 1024 * 1024;
 
 	const mockWorkflow = {
 		id: 'workflow-1',
@@ -41,6 +50,7 @@ describe('get-execution MCP tool', () => {
 				workflowFinderService,
 				telemetry,
 				executionRedactionServiceProxy,
+				maxDataSizeBytes,
 			);
 
 			expect(tool.name).toBe('get_workflow_execution');
@@ -64,6 +74,7 @@ describe('get-execution MCP tool', () => {
 						workflowFinderService,
 						telemetry,
 						executionRedactionServiceProxy,
+						maxDataSizeBytes,
 					);
 
 					(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(mockWorkflow);
@@ -98,6 +109,7 @@ describe('get-execution MCP tool', () => {
 						workflowFinderService,
 						telemetry,
 						executionRedactionServiceProxy,
+						maxDataSizeBytes,
 					);
 
 					(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(null);
@@ -128,6 +140,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(mockWorkflow);
@@ -163,6 +176,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const mockExecution = {
@@ -209,6 +223,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const mockExecutionData = createEmptyRunExecutionData();
@@ -252,7 +267,7 @@ describe('get-execution MCP tool', () => {
 						retrySuccessId: null,
 						waitTill: null,
 					},
-					data: mockExecutionData,
+					data: { resultData: mockExecutionData.resultData },
 				});
 
 				expect(telemetry.track).toHaveBeenCalledWith(
@@ -276,6 +291,78 @@ describe('get-execution MCP tool', () => {
 				);
 			});
 
+			test('passes the display size limit to the loader when includeData is true', async () => {
+				const tool = createGetExecutionTool(
+					user,
+					executionService,
+					workflowFinderService,
+					telemetry,
+					executionRedactionServiceProxy,
+					maxDataSizeBytes,
+				);
+
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(mockWorkflow);
+				(executionService.findOneAcrossEngines as Mock).mockResolvedValue(null);
+
+				await tool.handler(
+					{
+						workflowId: 'workflow-1',
+						executionId: 'execution-1',
+						includeData: true,
+						nodeNames: undefined,
+						truncateData: undefined,
+					},
+					{} as never,
+				);
+
+				expect(executionService.findOneAcrossEngines).toHaveBeenCalledWith(
+					'execution-1',
+					['workflow-1'],
+					{ includeData: true, includeAnnotation: false, maxDataSizeBytes },
+				);
+			});
+
+			test('reports dataTooLargeToDisplay and returns no data when the execution is too large', async () => {
+				const tool = createGetExecutionTool(
+					user,
+					executionService,
+					workflowFinderService,
+					telemetry,
+					executionRedactionServiceProxy,
+					maxDataSizeBytes,
+				);
+
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(mockWorkflow);
+				(executionService.findOneAcrossEngines as Mock).mockResolvedValue({
+					id: 'execution-1',
+					workflowId: 'workflow-1',
+					mode: 'manual',
+					status: 'success',
+					startedAt: new Date('2025-01-01T00:00:00.000Z'),
+					stoppedAt: new Date('2025-01-01T00:01:00.000Z'),
+					data: createEmptyRunExecutionData(),
+					dataTooLargeToDisplay: true,
+				});
+
+				const result = await tool.handler(
+					{
+						workflowId: 'workflow-1',
+						executionId: 'execution-1',
+						includeData: true,
+						nodeNames: ['Trigger'],
+						truncateData: 1,
+					},
+					{} as never,
+				);
+
+				expect(executionRedactionServiceProxy.processExecution).not.toHaveBeenCalled();
+				expect(result.structuredContent).toEqual({
+					execution: expect.objectContaining({ id: 'execution-1', status: 'success' }),
+					data: null,
+					dataTooLargeToDisplay: true,
+				});
+			});
+
 			test('filters data by nodeNames', async () => {
 				const tool = createGetExecutionTool(
 					user,
@@ -283,6 +370,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const mockExecutionData = createEmptyRunExecutionData();
@@ -356,6 +444,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const mockExecutionData = createEmptyRunExecutionData();
@@ -412,6 +501,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const mockExecutionData = createEmptyRunExecutionData();
@@ -478,6 +568,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const mockExecutionData = createEmptyRunExecutionData();
@@ -533,6 +624,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const mockExecutionData = createEmptyRunExecutionData();
@@ -592,6 +684,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const mockExecutionData = createEmptyRunExecutionData();
@@ -661,6 +754,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const mockExecution = {
@@ -703,6 +797,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const mockExecution = {
@@ -744,6 +839,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const mockExecution = {
@@ -788,6 +884,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const mockExecutionData = createEmptyRunExecutionData();
@@ -851,6 +948,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const waitTillDate = new Date('2025-01-01T12:00:00.000Z');
@@ -890,6 +988,193 @@ describe('get-execution MCP tool', () => {
 			});
 		});
 
+		// Only result data leaves the tool. The rest of an execution is engine
+		// state, which can hold items of nodes that the caller did not request.
+		describe('returned data', () => {
+			const taskData = (json: IDataObject): ITaskData => ({
+				executionIndex: 0,
+				startTime: 0,
+				executionTime: 1,
+				source: [],
+				data: { main: [[{ json }]] },
+			});
+
+			const codeNode: INode = {
+				id: 'node-3',
+				name: 'Throw error',
+				type: 'n8n-nodes-base.code',
+				typeVersion: 2,
+				position: [0, 0],
+				parameters: {},
+			};
+
+			/** Returns the text that the client receives, and the parsed response. */
+			const getExecutionData = async (
+				data: IRunExecutionData,
+				{ nodeNames, truncateData }: { nodeNames?: string[]; truncateData?: number } = {},
+			) => {
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(mockWorkflow);
+				(executionService.findOneAcrossEngines as Mock).mockResolvedValue({
+					id: 'execution-1',
+					workflowId: 'workflow-1',
+					mode: 'manual',
+					status: 'success',
+					startedAt: new Date('2025-01-01T00:00:00.000Z'),
+					stoppedAt: new Date('2025-01-01T00:01:00.000Z'),
+					data,
+				});
+
+				const tool = createGetExecutionTool(
+					user,
+					executionService,
+					workflowFinderService,
+					telemetry,
+					executionRedactionServiceProxy,
+					maxDataSizeBytes,
+				);
+				const result = await tool.handler(
+					{
+						workflowId: 'workflow-1',
+						executionId: 'execution-1',
+						includeData: true,
+						nodeNames,
+						truncateData,
+					},
+					{} as never,
+				);
+
+				const { text } = result.content[0] as { type: 'text'; text: string };
+				return { text, response: JSON.parse(text) as { data: unknown } };
+			};
+
+			test.each([{ nodeNames: undefined }, { nodeNames: ['Set'] }])(
+				'does not return node context data (nodeNames: $nodeNames)',
+				async ({ nodeNames }) => {
+					// In manual runs, the HTTP Request node keeps its first response in its node context.
+					const data = createRunExecutionData({
+						resultData: {
+							runData: { 'HTTP Request': [taskData({ id: 1 })], Set: [taskData({ id: 2 })] },
+						},
+						executionData: {
+							contextData: {
+								'node:HTTP Request': {
+									response: { statusCode: 200, headers: {}, body: { name: 'cached-body' } },
+								},
+							},
+						},
+					});
+
+					const { text, response } = await getExecutionData(data, { nodeNames });
+
+					expect(text).not.toContain('cached-body');
+					expect(response.data).not.toHaveProperty('executionData');
+				},
+			);
+
+			test('does not return the input of a failed node that the caller did not request', async () => {
+				const data = createRunExecutionData({
+					resultData: {
+						runData: { Start: [taskData({})], 'Set secret': [taskData({ token: 'secret-token' })] },
+						lastNodeExecuted: 'Throw error',
+						error: { message: 'boom [line 1]' } as ExecutionError,
+					},
+					// The engine keeps a failed node on the stack, together with its input items.
+					executionData: {
+						nodeExecutionStack: [
+							{
+								node: codeNode,
+								data: { main: [[{ json: { token: 'secret-token' } }]] },
+								source: { main: [{ previousNode: 'Set secret' }] },
+							},
+						],
+					},
+				});
+
+				const { text, response } = await getExecutionData(data, {
+					nodeNames: ['Start'],
+					truncateData: 1,
+				});
+
+				expect(text).not.toContain('secret-token');
+				expect(response.data).toEqual({
+					resultData: {
+						runData: { Start: [taskData({})] },
+						lastNodeExecuted: 'Throw error',
+						error: { message: 'boom [line 1]' },
+					},
+				});
+			});
+
+			test('leaves engine state, start data and internal fields out of the response', async () => {
+				const waitNode: INode = { ...codeNode, name: 'Wait', type: 'n8n-nodes-base.wait' };
+				const data = createRunExecutionData({
+					startData: { destinationNode: { nodeName: 'Merge', mode: 'inclusive' } },
+					resultData: {
+						runData: { 'Branch A': [taskData({ id: 1 })] },
+						lastNodeExecuted: 'Branch A',
+					},
+					executionData: {
+						nodeExecutionStack: [
+							{ node: waitNode, data: { main: [[{ json: { id: 'stack-item' } }]] }, source: null },
+						],
+						waitingExecution: {
+							Merge: { 0: { main: [[{ json: { id: 'waiting-item' } }], null] } },
+						},
+						waitingExecutionSource: {
+							Merge: { 0: { main: [{ previousNode: 'Branch A' }, null] } },
+						},
+					},
+					resumeToken: 'resume-token',
+					pushRef: 'push-ref',
+					manualData: { userId: 'user-1' },
+				});
+
+				const { response } = await getExecutionData(data);
+
+				expect(response.data).toEqual({
+					resultData: {
+						runData: { 'Branch A': [taskData({ id: 1 })] },
+						lastNodeExecuted: 'Branch A',
+					},
+				});
+			});
+
+			test('applies truncateData to pinned data', async () => {
+				const pinnedItems = [{ json: { id: 1 } }, { json: { id: 2 } }, { json: { id: 3 } }];
+				const data = createRunExecutionData({
+					resultData: {
+						runData: { Trigger: [taskData({ id: 1 })] },
+						pinData: { Trigger: pinnedItems },
+					},
+				});
+
+				const { response } = await getExecutionData(data, { truncateData: 1 });
+
+				expect(response.data).toEqual({
+					resultData: {
+						runData: { Trigger: [taskData({ id: 1 })] },
+						pinData: { Trigger: [{ json: { id: 1 } }] },
+					},
+				});
+			});
+
+			test('returns custom execution data only when nodeNames is not set', async () => {
+				const data = createRunExecutionData({
+					resultData: { runData: { Set: [taskData({ id: 1 })] }, metadata: { orderId: '42' } },
+				});
+
+				const unfiltered = await getExecutionData(data);
+				const filtered = await getExecutionData(data, { nodeNames: ['Set'] });
+
+				expect(unfiltered.response.data).toMatchObject({
+					resultData: { metadata: { orderId: '42' } },
+				});
+				expect(filtered.response.data).toEqual({
+					resultData: { runData: { Set: [taskData({ id: 1 })] } },
+				});
+			});
+		});
+
 		// An id from `search_workflow_executions` may come from either engine, so
 		// following it up here has to resolve on either store.
 		describe('engine v2 executions', () => {
@@ -911,6 +1196,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 			beforeEach(() => {
@@ -981,9 +1267,9 @@ describe('get-execution MCP tool', () => {
 				expect(executionService.findOneAcrossEngines).toHaveBeenCalledWith(
 					V2_EXECUTION_ID,
 					['workflow-1'],
-					{ includeData: true, includeAnnotation: false },
+					{ includeData: true, includeAnnotation: false, maxDataSizeBytes },
 				);
-				expect(result.structuredContent).toMatchObject({ data });
+				expect(result.structuredContent).toMatchObject({ data: { resultData: data.resultData } });
 			});
 
 			test('filters and truncates the run data of a data-plane execution', async () => {
@@ -1089,6 +1375,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const execution = mockExecution();
@@ -1120,6 +1407,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(mockWorkflow);
@@ -1149,6 +1437,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				const execution = mockExecution();
@@ -1234,6 +1523,7 @@ describe('get-execution MCP tool', () => {
 					workflowFinderService,
 					telemetry,
 					executionRedactionServiceProxy,
+					maxDataSizeBytes,
 				);
 
 				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(mockWorkflow);

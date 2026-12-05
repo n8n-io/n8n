@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
 	N8nButton,
-	N8nHeading,
 	N8nIcon,
 	N8nSettingsRow,
 	N8nSettingsRowConfigure,
@@ -36,9 +35,9 @@ const i18n = useI18n();
 	>
 		<div :class="[$style.content, incomplete && $style.wide]">
 			<N8nIcon icon="n8n-assistant" :size="32" :class="$style.heroIcon" />
-			<N8nHeading tag="h1" size="2xlarge" bold :class="$style.title">
+			<N8nText tag="h1" step="2xl" bold :class="$style.title">
 				{{ i18n.baseText('instanceAi.onboarding.title') }}
-			</N8nHeading>
+			</N8nText>
 
 			<N8nText v-if="incomplete" tag="p" color="text-base" size="large" :class="$style.lede">
 				{{ i18n.baseText('instanceAi.onboarding.incomplete.lede') }}

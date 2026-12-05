@@ -1,5 +1,5 @@
 import { SKILL_SYNC_FLAG, type SkillSourceDeleteBlock } from '@n8n/api-types';
-import { PostHogClient, TelemetryProxy } from '@n8n/backend-services';
+import { InstanceWriteAccessService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	linkUserToProject,
@@ -30,6 +30,7 @@ import {
 } from '../../testing';
 import { linkSkill } from '../test-utils/skill-source-fixtures';
 
+import { createAgent } from '@test-integration/db/agents';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember, createOwner } from '@test-integration/db/users';
 import type { SuperAgentTest } from '@test-integration/types';
@@ -89,6 +90,7 @@ describe('Delete a skill source', () => {
 	});
 
 	afterEach(async () => {
+		Container.get(InstanceWriteAccessService).setReadOnly(false);
 		vi.restoreAllMocks();
 		await Container.get(AgentRepository).delete({});
 		await deleteAllSkills();
@@ -131,16 +133,14 @@ describe('Delete a skill source', () => {
 	) {
 		const agents = Container.get(AgentRepository);
 		const versionId = randomUUID();
-		const agent = await agents.save(
-			agents.create({
-				id: randomUUID(),
-				name,
-				projectId,
-				integrations: [],
-				tools: {},
-				versionId,
-			}),
-		);
+		const agent = await createAgent({
+			id: randomUUID(),
+			name,
+			projectId,
+			integrations: [],
+			tools: {},
+			versionId,
+		});
 		const refs = Container.get(AgentSkillRepository);
 		if (published) {
 			await db().save(AgentHistory, { versionId, agentId: agent.id, author: 'Test' });
@@ -166,6 +166,16 @@ describe('Delete a skill source', () => {
 		}
 		return agent;
 	}
+
+	it('keeps source links and Skills on a protected instance', async () => {
+		const { sourceId, first } = await sourceWithSkills();
+		const before = await snapshot();
+		Container.get(InstanceWriteAccessService).setReadOnly(true);
+		await owner.delete(`/skill-sources/${sourceId}`).expect(403);
+		await owner.delete(`/skill-sources/${sourceId}`).query({ keepSkills: true }).expect(403);
+		await owner.post(`/skill-sources/skills/${first.id}/stop-syncing`).expect(403);
+		expect(await snapshot()).toEqual(before);
+	});
 
 	it.each(['project', 'global'] as const)(
 		'deletes the %s source, links, skills, versions, and files',
