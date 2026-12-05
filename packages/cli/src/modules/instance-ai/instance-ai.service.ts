@@ -595,6 +595,7 @@ export class InstanceAiService {
 			eventBus: this.eventBus,
 			backgroundTaskManager: this.backgroundTasks,
 			cloudBrowserService: this.cloudBrowserService,
+			maxOutputTokens: this.instanceAiConfig.maxOutputTokens,
 			creditService: this.cloudBrowserCredits(),
 			tracing: this.tracing,
 			resolveTracingProxyConfig: async (user) =>
