@@ -24,6 +24,7 @@ const configs = {
 			'@n8n/community-nodes/class-name-matches-filename': 'error',
 			'@n8n/community-nodes/no-restricted-globals': 'error',
 			'@n8n/community-nodes/no-restricted-imports': 'error',
+			'@n8n/community-nodes/single-regular-node': 'warn',
 			'@n8n/community-nodes/credential-password-field': 'error',
 			'@n8n/community-nodes/credential-unnecessary-password': 'warn',
 			'@n8n/community-nodes/n8n-object-validation': 'error',
