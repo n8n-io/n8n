@@ -119,6 +119,7 @@ import {
 	extractDateFilterConstraints,
 	findDateFilterViolations,
 	formatWriteLedger,
+	isMockErrorSentinel,
 	isPlaceholderHost,
 } from '../mock-handler';
 import { extractNodeConfig } from '../node-config';
@@ -981,6 +982,49 @@ describe('earlier writes ledger', () => {
 // ---------------------------------------------------------------------------
 // Provider-shape normalization — deterministic backstop wired into the handler
 // ---------------------------------------------------------------------------
+
+describe('endless page loops', () => {
+	const driveRequest = {
+		url: 'https://www.googleapis.com/drive/v3/files',
+		method: 'GET',
+	} as IHttpRequestOptions;
+	const driveNode = { name: 'Drive', type: 'n8n-nodes-base.googleDrive' } as INode;
+
+	it('leaves out a null nextPageToken in a Google answer, as Google does on the last page', async () => {
+		llmSubmits({ type: 'json', body: { files: [{ id: 'f1' }], nextPageToken: null } });
+		const handler = createLlmMockHandler();
+
+		const result = await callHandler(handler, driveRequest, driveNode);
+
+		expect(result.body).toEqual({ files: [{ id: 'f1' }] });
+	});
+
+	it('keeps a null nextPageToken in an answer from a host that is not Google', async () => {
+		llmSubmits({ type: 'json', body: { items: [], nextPageToken: null } });
+		const handler = createLlmMockHandler();
+
+		const result = await callHandler(handler, {
+			url: 'https://api.acme.io/v1/items',
+			method: 'GET',
+		} as IHttpRequestOptions);
+
+		expect(result.body).toEqual({ items: [], nextPageToken: null });
+	});
+
+	it('stops serving one cached answer after 200 repeats, with a mock error', async () => {
+		llmSubmits({ type: 'json', body: { files: [] } });
+		const handler = createLlmMockHandler();
+		await callHandler(handler, driveRequest, driveNode);
+
+		const repeats = await Promise.all(
+			Array.from({ length: 201 }, async () => await callHandler(handler, driveRequest, driveNode)),
+		);
+
+		expect(repeats.slice(0, 200).every((r) => !isMockErrorSentinel(r))).toBe(true);
+		expect(repeats[200].body).toMatchObject({ _evalMockError: true });
+		expect((repeats[200].body as { message: string }).message).toContain('200');
+	});
+});
 
 describe('provider-shape normalization', () => {
 	const geminiRequest = {
