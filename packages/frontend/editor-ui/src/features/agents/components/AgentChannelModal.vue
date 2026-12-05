@@ -28,6 +28,8 @@ import { useAgentChannelSetup } from '../composables/useAgentChannelSetup';
 import { useAgentChannelRemoval } from '../composables/useAgentChannelRemoval';
 import { useAgentIntegrationStatus } from '../composables/useAgentIntegrationStatus';
 import { useAgentIntegrationsCatalog } from '../composables/useAgentIntegrationsCatalog';
+import { useAgentIntegrationAccounts } from '@/features/agents/composables/useAgentIntegrationAccounts';
+import AgentChannelTestGuidance from '@/features/agents/channels/AgentChannelTestGuidance.vue';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import AgentChannelApprovalSetting from './AgentChannelApprovalSetting.vue';
 import AgentChannelCard from './AgentChannelCard.vue';
@@ -45,6 +47,8 @@ interface Props {
 	view: ChannelView;
 	disabled?: boolean;
 	isPublished?: boolean;
+	/** The draft differs from the published version, which channels run. */
+	hasUnpublishedChanges?: boolean;
 	simpleSetup?: boolean;
 	stacked?: boolean;
 	/** Restricts the picker when a caller supports only some platforms. */
@@ -68,6 +72,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
 	disabled: false,
 	isPublished: false,
+	hasUnpublishedChanges: false,
 	simpleSetup: false,
 	ensureAgentPersisted: undefined,
 	showSchedule: false,
@@ -106,6 +111,7 @@ const {
 	isConnected: isIntegrationConnected,
 	isConfigured: isIntegrationConfigured,
 	hasRuntimeError,
+	isStarting,
 	connect,
 	clearError: clearIntegrationError,
 } = integrationStatus;
@@ -148,6 +154,18 @@ const isN8nChatSelected = computed(() => selectedChannelType.value === N8N_CHAT_
 const isScheduleSelected = computed(
 	() => props.showSchedule && selectedChannelType.value === AGENT_SCHEDULE_VIEW_TYPE,
 );
+
+// The triggers section loads accounts; this only reads them for the test guidance.
+const { getAccount } = useAgentIntegrationAccounts();
+const currentBotName = computed(() => {
+	const type = selectedChannelType.value;
+	if (!type) return undefined;
+	return getAccount({
+		agentId: props.agentId,
+		type,
+		credentialId: connectedCredentials.value[type],
+	})?.botName;
+});
 
 const scheduleIntegration = computed<ChatIntegrationDescriptor>(() => ({
 	type: AGENT_SCHEDULE_VIEW_TYPE,
@@ -864,6 +882,20 @@ watch(
 					v-model="channelApproval"
 					:actions="approvableActions"
 					@update:valid="channelApprovalValid = $event"
+				/>
+
+				<AgentChannelTestGuidance
+					v-if="
+						isEditMode &&
+						isConfigured(currentIntegration.type) &&
+						!hasRuntimeError(currentIntegration.type) &&
+						!isStarting(currentIntegration.type)
+					"
+					:integration-type="currentIntegration.type"
+					:integration-label="currentIntegration.label"
+					:is-published="isPublished"
+					:has-unpublished-changes="hasUnpublishedChanges"
+					:bot-name="currentBotName"
 				/>
 			</div>
 		</div>

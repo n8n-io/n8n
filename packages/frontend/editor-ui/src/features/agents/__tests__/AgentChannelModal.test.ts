@@ -242,6 +242,10 @@ vi.mock('../composables/useAgentIntegrationStatus', () => ({
 	}),
 }));
 
+vi.mock('../composables/useAgentIntegrationAccounts', () => ({
+	useAgentIntegrationAccounts: () => ({ getAccount: () => undefined }),
+}));
+
 const n8nChatFlag = vi.hoisted(() => ({ value: true }));
 vi.mock('../composables/useAgentsN8nChatFlag', () => ({
 	useAgentsN8nChatFlag: () => n8nChatFlag,
@@ -310,6 +314,17 @@ function mountModal(
 				N8nIconButton: { template: '<button><slot /></button>' },
 				N8nIcon: { template: '<i />' },
 				N8nText: { template: '<span><slot /></span>' },
+				AgentChannelTestGuidance: {
+					props: ['integrationType', 'isPublished', 'hasUnpublishedChanges'],
+					template: `
+						<div
+							data-testid="test-guidance"
+							:data-type="integrationType"
+							:data-published="isPublished"
+							:data-changes="hasUnpublishedChanges"
+						/>
+					`,
+				},
 				AgentChannelApprovalSetting: {
 					props: ['modelValue', 'actions'],
 					emits: ['update:modelValue', 'update:valid'],
@@ -496,6 +511,47 @@ describe('AgentChannelModal', () => {
 			mocks.connect.mock.invocationCallOrder[0],
 		);
 		expect(wrapper.emitted('agent-changed')).toHaveLength(1);
+	});
+
+	describe('test guidance', () => {
+		it.each([false, true])(
+			'shows in the edit view of a connected channel (showSchedule=%s)',
+			(showSchedule) => {
+				statuses.value.example = 'connected';
+				const wrapper = mountModal('example_edit', true, {
+					hasUnpublishedChanges: true,
+					showSchedule,
+				});
+
+				const guidance = wrapper.get('[data-testid="test-guidance"]');
+				expect(guidance.attributes()).toMatchObject({
+					'data-type': 'example',
+					'data-published': 'true',
+					'data-changes': 'true',
+				});
+			},
+		);
+
+		it('does not show during setup', () => {
+			expect(mountModal('example_setup').find('[data-testid="test-guidance"]').exists()).toBe(
+				false,
+			);
+		});
+
+		it.each(['error', 'starting'] as const)(
+			'does not show for a channel in the %s state',
+			(status) => {
+				statuses.value.example = status;
+
+				expect(mountModal('example_edit').find('[data-testid="test-guidance"]').exists()).toBe(
+					false,
+				);
+			},
+		);
+
+		it('does not show for a channel that is not connected', () => {
+			expect(mountModal('example_edit').find('[data-testid="test-guidance"]').exists()).toBe(false);
+		});
 	});
 
 	it('stays open after connecting a view that asks to, until the view is done', async () => {
