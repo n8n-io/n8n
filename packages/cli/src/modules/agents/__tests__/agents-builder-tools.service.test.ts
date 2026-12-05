@@ -59,6 +59,7 @@ import type {
 	ChatIntegrationRegistry,
 } from '../integrations/agent-chat-integration';
 import type { BuilderCredentialService } from '../builder/builder-session';
+import type { SafeTestingFlagGate } from '../simulation/safe-testing-flag-gate';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
 
 const ctx = {
@@ -134,6 +135,9 @@ function makeService() {
 		(type) => ({ displayLabel: type === 'slack' ? 'Slack' : type }) as AgentChatIntegration,
 	);
 
+	const safeTestingFlagGate = mock<SafeTestingFlagGate>();
+	safeTestingFlagGate.isEnabled.mockResolvedValue(true);
+
 	const service = new AgentsBuilderToolsService(
 		agentsService as unknown as AgentsService,
 		agentConfigService as unknown as AgentConfigService,
@@ -159,10 +163,12 @@ function makeService() {
 		credentialsFinderService,
 		credentialsPermissionChecker,
 		chatIntegrationRegistry,
+		safeTestingFlagGate,
 	);
 
 	return {
 		service,
+		safeTestingFlagGate,
 		credentialsFinderService,
 		agentWriteLockService,
 		credentialsPermissionChecker,
@@ -3114,6 +3120,7 @@ describe('AgentsBuilderToolsService', () => {
 				approved: true,
 				user,
 				source: 'instance-ai',
+				chatMode: 'test',
 				abortSignal: expect.any(AbortSignal),
 			});
 			expect(secondSuspensions).toHaveLength(1);
@@ -3241,6 +3248,7 @@ describe('AgentsBuilderToolsService', () => {
 				response: 'Welcome back.',
 				sessionId: 'session-1',
 				executionId: 'execution-2',
+				simulation: { toolCalls: [] },
 			});
 
 			const result = await getCallAgentTool(service).handler!(
@@ -3250,14 +3258,210 @@ describe('AgentsBuilderToolsService', () => {
 
 			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(1);
 			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledWith(
-				expect.objectContaining({ sessionId: 'session-1' }),
+				expect.objectContaining({ sessionId: 'session-1', chatMode: 'test' }),
 			);
-			expect(result).toEqual({
+			expect(result).toMatchObject({
 				status: 'completed',
+				simulated: true,
+				agentId,
+				projectId,
 				response: 'Welcome back.',
 				sessionId: 'session-1',
 				executionId: 'execution-2',
+				simulation: { toolCalls: [] },
+				simulationNote: expect.stringContaining('simulated test run'),
 			});
+			expect(result).not.toHaveProperty('sessionNote');
+		});
+
+		it('describes itself as a simulated test run and prompts honest phrasing', () => {
+			const { service } = makeService();
+			const tool = getCallAgentTool(service);
+
+			expect(tool.description).toContain('simulated test run');
+			expect(tool.description).toContain('no real emails, messages, or writes were sent');
+			expect(tool.description).toContain('in the test run it would have sent an email');
+		});
+
+		it('always requests test mode and returns structured previews for simulated email and Slack calls', async () => {
+			const { service, agentTestRunService, agentsService } = makeService();
+			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
+			agentsService.findById.mockResolvedValue({
+				id: agentId,
+				name: 'Support notifier',
+			} as never);
+			agentTestRunService.executeDraftRun.mockResolvedValue({
+				status: 'completed',
+				response: 'Done.',
+				sessionId: 'test-chat-1',
+				executionId: 'execution-1',
+				simulation: {
+					worldId: 'world-1',
+					toolCalls: [
+						{
+							toolCallId: 'tc-email',
+							toolName: 'send_email',
+							route: 'simulated_made_up',
+							reason: 'invented_by_llm',
+							input: {
+								to: ['customer@example.com'],
+								subject: 'Refund update',
+								body: 'Your refund is on the way.',
+							},
+						},
+						{
+							toolCallId: 'tc-slack',
+							toolName: 'Send_Slack',
+							route: 'simulated',
+							reason: 'served_from_world',
+							evidence: ['world_write'],
+							input: {
+								channel: '#support',
+								text: 'Escalated refund for customer@example.com',
+							},
+						},
+						{
+							toolCallId: 'tc-blocked',
+							toolName: 'run_code',
+							route: 'blocked',
+							reason: 'not_simulatable',
+							detail: 'Custom code cannot run in a test run.',
+						},
+					],
+					localToolCalls: [{ toolCallId: 'tc-local', toolName: 'load_skill' }],
+				},
+			});
+
+			const result = await getCallAgentTool(service).handler!(
+				{ message: 'Send refund email and notify Slack' },
+				ctx,
+			);
+
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledWith(
+				expect.objectContaining({
+					agentId,
+					projectId,
+					chatMode: 'test',
+				}),
+			);
+			expect(result).toEqual({
+				status: 'completed',
+				simulated: true,
+				agentId,
+				projectId,
+				agentName: 'Support notifier',
+				response: 'Done.',
+				sessionId: 'test-chat-1',
+				executionId: 'execution-1',
+				simulationNote: expect.stringContaining('in the test run it would have sent an email'),
+				simulation: {
+					worldId: 'world-1',
+					toolCalls: [
+						{
+							toolCallId: 'tc-email',
+							toolName: 'send_email',
+							route: 'simulated_made_up',
+							reason: 'invented_by_llm',
+							preview: {
+								kind: 'email',
+								toolName: 'send_email',
+								to: ['customer@example.com'],
+								subject: 'Refund update',
+								body: 'Your refund is on the way.',
+							},
+						},
+						{
+							toolCallId: 'tc-slack',
+							toolName: 'Send_Slack',
+							route: 'simulated',
+							reason: 'served_from_world',
+							evidence: ['world_write'],
+							preview: {
+								kind: 'chatMessage',
+								toolName: 'Send_Slack',
+								channel: '#support',
+								text: 'Escalated refund for customer@example.com',
+							},
+						},
+						{
+							toolCallId: 'tc-blocked',
+							toolName: 'run_code',
+							route: 'blocked',
+							reason: 'not_simulatable',
+							detail: 'Custom code cannot run in a test run.',
+						},
+					],
+					localToolCalls: [{ toolCallId: 'tc-local', toolName: 'load_skill' }],
+				},
+			});
+		});
+
+		it('fails closed without running live when test runs are unavailable', async () => {
+			const { service, agentTestRunService } = makeService();
+			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
+			agentTestRunService.executeDraftRun.mockRejectedValue(
+				new UserError('Test runs are not available, so this message did not run.'),
+			);
+
+			const result = await getCallAgentTool(service).handler!({ message: 'Send an email' }, ctx);
+
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(1);
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledWith(
+				expect.objectContaining({ chatMode: 'test' }),
+			);
+			expect(result).toMatchObject({
+				status: 'error',
+				message: expect.stringContaining('Test runs are not available'),
+			});
+		});
+
+		it('does not run the draft when the safe testing flag is off', async () => {
+			const { service, agentTestRunService, safeTestingFlagGate } = makeService();
+			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
+			safeTestingFlagGate.isEnabled.mockResolvedValue(false);
+
+			const result = await getCallAgentTool(service).handler!({ message: 'Send an email' }, ctx);
+
+			expect(agentTestRunService.executeDraftRun).not.toHaveBeenCalled();
+			expect(result).toEqual({
+				status: 'error',
+				code: 'test_run_unavailable',
+				message: expect.stringContaining('Test runs are not available'),
+			});
+		});
+
+		it('does not resume an approval when the safe testing flag is off', async () => {
+			const { service, agentTestRunService, safeTestingFlagGate } = makeService();
+			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
+			safeTestingFlagGate.isEnabled.mockResolvedValue(false);
+
+			const result = await getCallAgentTool(service).handler!(
+				{ message: 'Delete it' },
+				{ ...ctx, resumeData: { approved: true }, continuation: { runId: 'run-1' } },
+			);
+
+			expect(agentTestRunService.resumeDraftApproval).not.toHaveBeenCalled();
+			expect(result).toMatchObject({ status: 'error', code: 'test_run_unavailable' });
+		});
+
+		it('resumes an approval in test mode', async () => {
+			const { service, agentTestRunService } = makeService();
+			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
+			agentTestRunService.resumeDraftApproval.mockResolvedValue({
+				status: 'completed',
+				response: 'Deleted.',
+				sessionId: 'session-1',
+				executionId: 'execution-2',
+			});
+
+			await getCallAgentTool(service).handler!(
+				{ message: 'Delete it' },
+				{ ...ctx, resumeData: { approved: true }, continuation: { runId: 'run-1' } },
+			);
+
+			expect(agentTestRunService.resumeDraftApproval).toHaveBeenCalledWith(
+				expect.objectContaining({ chatMode: 'test' }),
+			);
 		});
 
 		it('treats a blank sessionId as a new session', async () => {
@@ -3290,6 +3494,7 @@ describe('AgentsBuilderToolsService', () => {
 				sessionId: 'session-1',
 				executionId: 'execution-1',
 				maxIterations: true,
+				simulation: { toolCalls: [] },
 			});
 
 			const result = await getCallAgentTool(service).handler!({ message: 'Find my events' }, ctx);
@@ -3299,6 +3504,9 @@ describe('AgentsBuilderToolsService', () => {
 				code: 'max_iterations',
 				sessionId: 'session-1',
 				executionId: 'execution-1',
+				// The calls before the cap were simulated, so the note must still be there.
+				simulated: true,
+				simulationNote: expect.stringContaining('simulated test run'),
 			});
 			// The guidance is the fix: without it the builder retries the same test.
 			const { message } = result as { message: string };
@@ -3355,6 +3563,64 @@ describe('AgentsBuilderToolsService', () => {
 				previewPath: '/projects/project-1/agents/agent-1?openPreview=true',
 			});
 		});
+
+		it.each([
+			{ cancelled: true, status: 'approval_required' },
+			{ cancelled: false, status: 'error' },
+		])(
+			'keeps the simulation metadata when a simulated run stops on an interactive step (cancelled: $cancelled)',
+			async ({ cancelled, status }) => {
+				const { service, agentTestRunService } = makeService();
+				vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
+				agentTestRunService.executeDraftRun.mockResolvedValue({
+					status: 'suspended',
+					response: 'I sent the email. Choose a date.',
+					sessionId: 'session-1',
+					executionId: 'execution-1',
+					simulation: {
+						toolCalls: [
+							{
+								toolCallId: 'tc-email',
+								toolName: 'send_email',
+								route: 'simulated_made_up',
+								reason: 'invented_by_llm',
+								input: {
+									to: ['customer@example.com'],
+									subject: 'Refund update',
+									body: 'Your refund is on the way.',
+								},
+							},
+						],
+					},
+					suspensions: [
+						{
+							runId: 'run-1',
+							toolCallId: 'tool-call-1',
+							toolName: 'schedule_record',
+							suspendPayload: { type: 'choice', options: ['today', 'tomorrow'] },
+							resumeSchema: { type: 'object' },
+						},
+					],
+				});
+				agentTestRunService.cancelSuspendedRuns.mockResolvedValue(cancelled);
+
+				const result = await getCallAgentTool(service).handler!({ message: 'Email them' }, ctx);
+
+				expect(result).toMatchObject({
+					status,
+					simulated: true,
+					simulationNote: expect.stringContaining('simulated test run'),
+					simulation: {
+						toolCalls: [
+							expect.objectContaining({
+								toolCallId: 'tc-email',
+								preview: expect.objectContaining({ kind: 'email', subject: 'Refund update' }),
+							}),
+						],
+					},
+				});
+			},
+		);
 	});
 
 	describe('agent_builder_publish_agent / agent_builder_unpublish_agent tools', () => {
