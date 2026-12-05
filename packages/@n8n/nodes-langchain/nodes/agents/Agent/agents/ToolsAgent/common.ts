@@ -65,6 +65,13 @@ function isPdfFile(mimeType: string): boolean {
 // (e.g. in unit tests). At runtime the configured value is authoritative.
 const DEFAULT_MAX_PASSTHROUGH_BINARY_SIZE_BYTES = 50 * 1024 * 1024;
 
+export function getAgentBinarySizeLimit() {
+	return (
+		Container.get(AiConfig)?.maxAgentPassthroughBinarySizeBytes ??
+		DEFAULT_MAX_PASSTHROUGH_BINARY_SIZE_BYTES
+	);
+}
+
 type BinaryPassthroughOptions = {
 	passthroughBinaryImages?: boolean;
 	passthroughBinaryPdfs?: boolean;
@@ -165,9 +172,7 @@ async function processBinaryForAgentPassthrough(
 	// documents cap the request payload, so we reject early with a clear message
 	// instead of surfacing an opaque provider-side error. The limit is
 	// configurable via N8N_AI_AGENT_MAX_PASSTHROUGH_BINARY_SIZE_BYTES.
-	const maxSizeInBytes =
-		Container.get(AiConfig)?.maxAgentPassthroughBinarySizeBytes ??
-		DEFAULT_MAX_PASSTHROUGH_BINARY_SIZE_BYTES;
+	const maxSizeInBytes = getAgentBinarySizeLimit();
 	// Decode the base64 length exactly (Buffer.byteLength accounts for padding).
 	const sizeInBytes = Buffer.byteLength(base64Data, 'base64');
 	if (sizeInBytes > maxSizeInBytes) {
