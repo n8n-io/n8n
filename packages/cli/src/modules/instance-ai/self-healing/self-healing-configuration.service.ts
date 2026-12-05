@@ -20,7 +20,7 @@ import {
 } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
-import { PROJECT_OWNER_ROLE_SLUG, type Scope } from '@n8n/permissions';
+import { hasGlobalScope, PROJECT_OWNER_ROLE_SLUG, type Scope } from '@n8n/permissions';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 
 import { License } from '@/license';
@@ -135,13 +135,35 @@ export class SelfHealingConfigurationService {
 	}
 
 	async canConfigure(user: User, projectId: string) {
-		const [project] = await this.projects.findTypesByIds([projectId]);
-		if (project?.type !== 'personal') {
-			return await userHasScopes(user, ['project:update'], false, { projectId });
-		}
+		return (await this.canConfigureProjects(user, [projectId])).has(projectId);
+	}
 
-		const [relation] = await this.projectRelations.findByUserAndProjects(user.id, [projectId]);
-		return relation?.role.slug === PROJECT_OWNER_ROLE_SLUG;
+	/** Personal projects: only the owner. Other projects: `project:update` globally or by role. */
+	async canConfigureProjects(user: User, projectIds: string[]): Promise<Set<string>> {
+		const uniqueIds = [...new Set(projectIds)];
+		if (uniqueIds.length === 0) return new Set();
+
+		const hasGlobalUpdate = hasGlobalScope(user, ['project:update'], { mode: 'allOf' });
+		const [projects, relations, updateRoles] = await Promise.all([
+			this.projects.findTypesByIds(uniqueIds),
+			this.projectRelations.findByUserAndProjects(user.id, uniqueIds),
+			hasGlobalUpdate
+				? Promise.resolve<string[]>([])
+				: this.roles.rolesWithScope('project', ['project:update']),
+		]);
+
+		const typesById = new Map(projects.map(({ id, type }) => [id, type]));
+		const roleSlugByProjectId = new Map(
+			relations.map(({ projectId, role }) => [projectId, role.slug]),
+		);
+		const updateRoleSet = new Set(updateRoles);
+		const canConfigureProject = (projectId: string) => {
+			const roleSlug = roleSlugByProjectId.get(projectId);
+			if (typesById.get(projectId) === 'personal') return roleSlug === PROJECT_OWNER_ROLE_SLUG;
+			return hasGlobalUpdate || (roleSlug !== undefined && updateRoleSet.has(roleSlug));
+		};
+
+		return new Set(uniqueIds.filter(canConfigureProject));
 	}
 
 	async getStatus(user: User): Promise<SelfHealingStatusDto> {
