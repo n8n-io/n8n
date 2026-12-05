@@ -64,8 +64,8 @@ export interface GeneratedDataTableRows {
 	/** Rows by table name. A table the model left out starts empty. */
 	rowsByTable: Record<string, DataTableRows>;
 	warnings: string[];
-	/** Tables whose rows the scenario gives a createdAt or updatedAt time. The table
-	 *  sets those columns itself, so the eval cannot start from that state. */
+	/** Tables with a row that carries its own createdAt or updatedAt time. An ordinary
+	 *  insert refuses those columns, so these rows take the insert that keeps them. */
 	timestampedTables: string[];
 }
 
@@ -143,11 +143,9 @@ function parseRows(text: string, tables: ScenarioDataTable[]): GeneratedDataTabl
 		rowsByTable[table.name] = rows.filter(isRecord).map((row) => {
 			const kept: DataTableRows[number] = {};
 			for (const [key, value] of Object.entries(row)) {
-				const type = typeByColumn.get(key);
-				if (type === undefined && SYSTEM_TIMESTAMP_COLUMNS.has(key)) {
-					timestamped ||= value !== null && value !== undefined;
-					continue;
-				}
+				const isTimestamp = !typeByColumn.has(key) && SYSTEM_TIMESTAMP_COLUMNS.has(key);
+				if (isTimestamp && (value === null || value === undefined)) continue;
+				const type = isTimestamp ? 'date' : typeByColumn.get(key);
 				if (type === undefined) {
 					dropped.add(key);
 					continue;
@@ -157,12 +155,13 @@ function parseRows(text: string, tables: ScenarioDataTable[]): GeneratedDataTabl
 						? value
 						: null;
 				// A wrong type would fail the insert, after this call's retry.
-				if (!fitsColumnType(cell, type)) {
+				if (!fitsColumnType(cell, type) || (isTimestamp && cell === null)) {
 					throw new OperationalError(
 						`Data table rows for "${table.name}" put ${JSON.stringify(cell)} in ${type} column "${key}"`,
 					);
 				}
 				kept[key] = cell;
+				timestamped ||= isTimestamp;
 			}
 			return kept;
 		});

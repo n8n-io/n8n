@@ -13,6 +13,7 @@ import {
 } from '@n8n/typeorm';
 import {
 	DataTableColumnJsType,
+	DataTableRow,
 	DataTableRows,
 	DataTableRowReturn,
 	DataTableRowsReturn,
@@ -41,6 +42,9 @@ import {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type QueryBuilder = SelectQueryBuilder<any>;
+
+/** The system columns that hold a time. The database sets them unless a row gives its own. */
+export const DATA_TABLE_TIMESTAMP_COLUMNS = ['createdAt', 'updatedAt'] as const;
 
 /**
  * Converts filter conditions to SQL WHERE clauses with parameters.
@@ -325,6 +329,37 @@ export class DataTableRowsRepository {
 			returnType,
 			this.table.managerFor(ctx),
 		);
+	}
+
+	/**
+	 * Inserts rows with the `createdAt` and `updatedAt` that each row gives.
+	 * A time that a row does not give keeps its database default.
+	 */
+	async insertRowsWithTimestamps(
+		dataTableId: string,
+		rows: DataTableRows,
+		columns: DataTableColumn[],
+		ctx: OperationContext,
+	) {
+		const em = this.table.managerFor(ctx);
+		const dbType = this.dataSource.options.type;
+		const table = toTableName(dataTableId);
+
+		for (const row of rows) {
+			const completeRow: DataTableRow = {};
+			for (const column of columns) {
+				completeRow[column.name] = normalizeValueForDatabase(
+					row[column.name] ?? null,
+					column.type,
+					dbType,
+				);
+			}
+			for (const name of DATA_TABLE_TIMESTAMP_COLUMNS) {
+				const value = row[name] ?? null;
+				if (value !== null) completeRow[name] = normalizeValueForDatabase(value, 'date', dbType);
+			}
+			await em.createQueryBuilder().insert().into(table).values(completeRow).execute();
+		}
 	}
 
 	async updateRows<T extends boolean | undefined>(
