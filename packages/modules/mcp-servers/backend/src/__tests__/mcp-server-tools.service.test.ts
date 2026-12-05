@@ -10,6 +10,7 @@ import { McpServerToolsService } from '../services/mcp-server-tools.service';
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import type { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { McpServerNodeToolTextFixedError } from '../errors/mcp-server-node-tool-text-fixed.error';
+import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { McpServerSkillTakenError } from '../errors/mcp-server-skill-taken.error';
 import { McpServerToolNameTakenError } from '../errors/mcp-server-tool-name-taken.error';
 import { McpServerToolNotFoundError } from '../errors/mcp-server-tool-not-found.error';
@@ -1659,7 +1660,7 @@ describe('McpServerToolsService builder action failure events', () => {
 		});
 	});
 
-	it('emits update_tool failure with toolKind "node" on updateNodeTool', async () => {
+	it('emits update_tool failure without toolKind on updateNodeTool when tool cannot be found', async () => {
 		const { service, tools, events } = setupFailureTest();
 		tools.findInServer.mockResolvedValue(null);
 		const node = {
@@ -1680,7 +1681,21 @@ describe('McpServerToolsService builder action failure events', () => {
 			errorReason: 'not_found',
 			errorName: 'McpServerToolNotFoundError',
 			serverId: SERVER_ID,
-			toolKind: 'node',
+		});
+	});
+
+	it('emits remove_tool failure without serverId when the id is not a valid id', async () => {
+		const { service, events } = setupFailureTest();
+
+		await expect(
+			service.removeTool(PROJECT_ID, 'not a valid id', TOOL_ID, UI_ACTOR),
+		).rejects.toBeInstanceOf(McpServerNotFoundError);
+
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+			...UI_ACTOR,
+			action: 'remove_tool',
+			errorReason: 'not_found',
+			errorName: 'McpServerNotFoundError',
 		});
 	});
 

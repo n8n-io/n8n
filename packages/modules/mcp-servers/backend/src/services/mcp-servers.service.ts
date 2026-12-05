@@ -262,7 +262,9 @@ export class McpServersService {
 				action,
 				errorReason,
 				errorName,
-				...(meta.serverId !== undefined && { serverId: meta.serverId }),
+				// The id comes from the request path. Send only a valid id, never other text.
+				...(meta.serverId !== undefined &&
+					this.isServerId(meta.serverId) && { serverId: meta.serverId }),
 			});
 			throw error;
 		}

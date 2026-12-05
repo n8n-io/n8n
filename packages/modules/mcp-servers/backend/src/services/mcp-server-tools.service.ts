@@ -791,47 +791,44 @@ export class McpServerToolsService {
 		node: McpServerNodeTool,
 		actor: McpServerActor,
 	): Promise<McpServerToolResponse> {
-		return await this.withFailureEvent(
-			'update_tool',
-			actor,
-			{ serverId, toolKind: 'node' },
-			async () => {
-				const tool = await this.findTool(projectId, serverId, toolId);
-				if (tool.kind !== 'node') throw new BadRequestError('Only a node tool has a node.');
-				const description = await this.checkNode(user, projectId, node);
-				const prevNode = readNodeTool(tool.toolData);
-				const toolName =
-					prevNode?.name === node.name
-						? tool.toolName
-						: await this.nodeToolName(tool.serverId, node.name, tool.id);
-				const updated = await this.tools.updateInServer(tool.serverId, tool.id, {
-					toolName,
-					description,
-					toolData: { node },
-				});
-				if (!updated) throw new McpServerToolNotFoundError();
-				const fields: McpServerToolUpdatedField[] = [
-					...(toolName !== tool.toolName ? (['tool_name'] as const) : []),
-					...(description !== tool.description ? (['description'] as const) : []),
-				];
-				if (
-					fields.length === 0 ||
-					JSON.stringify(prevNode?.nodeParameters) !== JSON.stringify(node.nodeParameters) ||
-					JSON.stringify(prevNode?.credentials) !== JSON.stringify(node.credentials)
-				) {
-					fields.push('inputs');
-				}
-				this.events.emit('mcp-server-tool-updated', {
-					...actor,
-					serverId: updated.serverId,
-					toolId: updated.id,
-					toolKind: updated.kind,
-					fields,
-					draftSource: updated.draftSource,
-				});
-				return toToolResponse(updated, null);
-			},
-		);
+		const meta: { serverId: string; toolKind?: McpServerToolKind } = { serverId };
+		return await this.withFailureEvent('update_tool', actor, meta, async () => {
+			const tool = await this.findTool(projectId, serverId, toolId);
+			meta.toolKind = tool.kind;
+			if (tool.kind !== 'node') throw new BadRequestError('Only a node tool has a node.');
+			const description = await this.checkNode(user, projectId, node);
+			const prevNode = readNodeTool(tool.toolData);
+			const toolName =
+				prevNode?.name === node.name
+					? tool.toolName
+					: await this.nodeToolName(tool.serverId, node.name, tool.id);
+			const updated = await this.tools.updateInServer(tool.serverId, tool.id, {
+				toolName,
+				description,
+				toolData: { node },
+			});
+			if (!updated) throw new McpServerToolNotFoundError();
+			const fields: McpServerToolUpdatedField[] = [
+				...(toolName !== tool.toolName ? (['tool_name'] as const) : []),
+				...(description !== tool.description ? (['description'] as const) : []),
+			];
+			if (
+				fields.length === 0 ||
+				JSON.stringify(prevNode?.nodeParameters) !== JSON.stringify(node.nodeParameters) ||
+				JSON.stringify(prevNode?.credentials) !== JSON.stringify(node.credentials)
+			) {
+				fields.push('inputs');
+			}
+			this.events.emit('mcp-server-tool-updated', {
+				...actor,
+				serverId: updated.serverId,
+				toolId: updated.id,
+				toolKind: updated.kind,
+				fields,
+				draftSource: updated.draftSource,
+			});
+			return toToolResponse(updated, null);
+		});
 	}
 
 	private async nodeToolName(
@@ -1440,7 +1437,8 @@ export class McpServerToolsService {
 				action,
 				errorReason,
 				errorName,
-				serverId: meta.serverId,
+				// The id comes from the request path. Send only a valid id, never other text.
+				...(isId(meta.serverId) && { serverId: meta.serverId }),
 				...(meta.toolKind !== undefined && { toolKind: meta.toolKind }),
 			});
 			throw error;

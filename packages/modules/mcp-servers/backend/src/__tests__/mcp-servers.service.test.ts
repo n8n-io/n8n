@@ -284,5 +284,20 @@ describe('McpServersService telemetry', () => {
 				serverId: SERVER_ID,
 			});
 		});
+
+		it('emits delete_server failure without serverId when the id is not a valid id', async () => {
+			const { service, events } = setup();
+
+			await expect(service.delete(PROJECT_ID, 'not a valid id', ACTOR)).rejects.toBeInstanceOf(
+				McpServerNotFoundError,
+			);
+
+			expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-builder-action-failed', {
+				...ACTOR,
+				action: 'delete_server',
+				errorReason: 'not_found',
+				errorName: 'McpServerNotFoundError',
+			});
+		});
 	});
 });
