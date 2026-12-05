@@ -542,6 +542,28 @@ describe('getUrlFromProxyConfig', () => {
 		expect(result).toBe('http://user:pass@proxy.example.com:8080/');
 	});
 
+	it.each(['100%', 'ab%41cd', 'my:pass', 'p@ss/w#rd'])(
+		'should keep the password %s the same after decoding',
+		(password) => {
+			const result = getUrlFromProxyConfig({
+				host: 'proxy.example.com',
+				port: 8080,
+				auth: { username: 'user', password },
+			});
+			// Proxy agents decode the username and password from the URL
+			expect(decodeURIComponent(new URL(result!).password)).toBe(password);
+		},
+	);
+
+	it('should keep a % in the username the same after decoding', () => {
+		const result = getUrlFromProxyConfig({
+			host: 'proxy.example.com',
+			port: 8080,
+			auth: { username: 'team%1', password: 'pass' },
+		});
+		expect(decodeURIComponent(new URL(result!).username)).toBe('team%1');
+	});
+
 	it('should return null when host is missing', () => {
 		expect(getUrlFromProxyConfig({ host: '', port: 8080 })).toBeNull();
 	});
