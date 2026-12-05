@@ -270,8 +270,12 @@ function openMigrateModal(workflows: AffectedWorkflow[]) {
 }
 
 // Won't fix counts as resolved, so the badge counts only the unresolved findings. A
-// migration fixes the finding on save, so a migrated row is not unresolved either.
-const openCount = computed(() => quickFilterCounts.value.open);
+// migration fixes the finding on save, so a migrated row is not unresolved either. An
+// archived workflow does not run, so the badge leaves it out whatever the table shows.
+const openCount = computed(
+	() =>
+		countQuickFilters(state.value.affectedWorkflows, migrationContext.value, undefined, false).open,
+);
 
 const { savingWorkflowIds, onFindingStatusChange, changeFindingStatuses } = useFindingTriage({
 	ruleId: () => props.migrationRuleId,
@@ -445,7 +449,12 @@ const onSearchInput = (value: string) => {
 const currentUserId = computed(() => usersStore.currentUserId ?? undefined);
 
 const quickFilterCounts = computed(() =>
-	countQuickFilters(state.value.affectedWorkflows, migrationContext.value, currentUserId.value),
+	countQuickFilters(
+		state.value.affectedWorkflows,
+		migrationContext.value,
+		currentUserId.value,
+		workflowFilters.value.showArchived,
+	),
 );
 
 const ownerFilterOptions = computed(() =>
