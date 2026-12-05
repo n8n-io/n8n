@@ -3,13 +3,22 @@ import type { IWebhookFunctions } from 'n8n-workflow';
 
 import { verifySignature as verifySignatureGeneric } from '../../utils/webhook-signature-verification';
 
-export async function verifySignature(this: IWebhookFunctions): Promise<boolean> {
+/**
+ * Verifies Linear's `linear-signature` header (HMAC-SHA256 of the raw body).
+ *
+ * The trigger passes the secret that `webhookCreate` returned. Webhooks created before
+ * the trigger stored that secret use the signing secret from the credential.
+ */
+export async function verifySignature(
+	this: IWebhookFunctions,
+	secretOverride?: string,
+): Promise<boolean> {
 	const authenticationMethod = this.getNodeParameter('authentication', 'apiToken') as string;
 	const credentialType = authenticationMethod === 'apiToken' ? 'linearApi' : 'linearOAuth2Api';
 	const credential = await this.getCredentials(credentialType);
 	const req = this.getRequestObject();
 
-	const signingSecret = credential.signingSecret;
+	const signingSecret = secretOverride ?? credential.signingSecret;
 	try {
 		return verifySignatureGeneric({
 			getExpectedSignature: () => {

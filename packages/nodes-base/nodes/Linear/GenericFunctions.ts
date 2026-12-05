@@ -11,14 +11,22 @@ import type {
 } from 'n8n-workflow';
 import { NodeApiError } from 'n8n-workflow';
 
-import { query } from './Queries';
+import { query } from './v1/Queries';
+
+type LinearError = { message?: string; extensions?: { userPresentableMessage?: string } };
+
+export function getCredentialType(authenticationMethod: string): string {
+	if (authenticationMethod === 'apiToken') return 'linearApi';
+	if (authenticationMethod === 'clientCredentials') return 'linearClientCredentialsOAuth2Api';
+	return 'linearOAuth2Api';
+}
 
 export async function linearApiRequest(
 	this: IExecuteFunctions | IWebhookFunctions | IHookFunctions | ILoadOptionsFunctions,
 
-	body: any = {},
+	body: IDataObject = {},
 	option: IDataObject = {},
-): Promise<any> {
+): Promise<IDataObject> {
 	const endpoint = 'https://api.linear.app/graphql';
 	const authenticationMethod = this.getNodeParameter('authentication', 0, 'apiToken') as string;
 
@@ -35,7 +43,7 @@ export async function linearApiRequest(
 	try {
 		const response = await this.helpers.httpRequestWithAuthentication.call(
 			this,
-			authenticationMethod === 'apiToken' ? 'linearApi' : 'linearOAuth2Api',
+			getCredentialType(authenticationMethod),
 			options,
 		);
 
@@ -45,20 +53,23 @@ export async function linearApiRequest(
 			});
 		}
 
-		return response;
+		return response as IDataObject;
 	} catch (error) {
+		const errorResponse = get(error, 'errorResponse') as LinearError[] | undefined;
+		const contextErrors = get(error, 'context.data.errors') as LinearError[] | undefined;
+
 		throw new NodeApiError(
 			this.getNode(),
 			{},
 			{
 				message:
-					error.errorResponse?.[0]?.message ||
-					error.context?.data?.errors?.[0]?.message ||
-					error.message ||
+					errorResponse?.[0]?.message ||
+					contextErrors?.[0]?.message ||
+					(get(error, 'message') as string | undefined) ||
 					'Unknown API error',
 				description:
-					error.errorResponse?.[0]?.extensions?.userPresentableMessage ||
-					error.context?.data?.errors?.[0]?.extensions?.userPresentableMessage,
+					errorResponse?.[0]?.extensions?.userPresentableMessage ||
+					contextErrors?.[0]?.extensions?.userPresentableMessage,
 			},
 		);
 	}
@@ -71,14 +82,22 @@ export function capitalizeFirstLetter(data: string) {
 export async function linearApiRequestAllItems(
 	this: IHookFunctions | IExecuteFunctions | ILoadOptionsFunctions,
 	propertyName: string,
-	body: any = {},
+	body: IDataObject & { variables: IDataObject } = { variables: {} },
 	limit?: number,
-): Promise<any> {
+): Promise<IDataObject[]> {
 	const returnData: IDataObject[] = [];
 
+	// Linear allows up to 250 items per page. Use the largest page that still
+	// respects the limit to make fewer requests.
+	const MAX_PAGE_SIZE = 250;
+	const variables: IDataObject = {
+		...body.variables,
+		first: limit && limit < MAX_PAGE_SIZE ? limit : MAX_PAGE_SIZE,
+		after: null,
+	};
+	const requestBody = { ...body, variables };
+
 	let responseData;
-	body.variables.first = limit && limit < 50 ? limit : 50;
-	body.variables.after = null;
 
 	const propertyPath = propertyName.split('.');
 	const nodesPath = [...propertyPath, 'nodes'];
@@ -86,12 +105,12 @@ export async function linearApiRequestAllItems(
 	const hasNextPagePath = [...propertyPath, 'pageInfo', 'hasNextPage'];
 
 	do {
-		responseData = await linearApiRequest.call(this, body);
+		responseData = await linearApiRequest.call(this, requestBody);
 		const nodes = get(responseData, nodesPath) as IDataObject[];
 		returnData.push(...nodes);
-		body.variables.after = get(responseData, endCursorPath);
+		requestBody.variables.after = get(responseData, endCursorPath);
 		if (limit && returnData.length >= limit) {
-			return returnData;
+			return returnData.slice(0, limit);
 		}
 	} while (get(responseData, hasNextPagePath));
 
@@ -101,13 +120,13 @@ export async function linearApiRequestAllItems(
 export async function validateCredentials(
 	this: ICredentialTestFunctions,
 	decryptedCredentials: ICredentialDataDecryptedObject,
-): Promise<any> {
+): Promise<IDataObject> {
 	const credentials = decryptedCredentials;
 
 	const options: IHttpRequestOptions = {
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: credentials.apiKey,
+			Authorization: credentials.apiKey as string,
 		},
 		method: 'POST',
 		body: {
@@ -120,11 +139,10 @@ export async function validateCredentials(
 		json: true,
 	};
 
-	return await this.helpers.request(options);
+	return (await this.helpers.request(options)) as IDataObject;
 }
 
-//@ts-ignore
-export const sort = (a, b) => {
+export const sort = (a: { name: string }, b: { name: string }) => {
 	if (a.name.toLocaleLowerCase() < b.name.toLocaleLowerCase()) {
 		return -1;
 	}
@@ -133,3 +151,18 @@ export const sort = (a, b) => {
 	}
 	return 0;
 };
+
+/**
+ * Linear's `TimelessDate` scalar expects `YYYY-MM-DD`. The dateTime control and
+ * expressions can give a full ISO timestamp, which the API rejects.
+ */
+export function normalizeTimelessDates(fields: IDataObject): void {
+	for (const key of ['dueDate', 'targetDate']) {
+		const value: unknown = fields[key];
+		if (typeof value === 'string' && value !== '') {
+			fields[key] = value.slice(0, 10);
+		} else if (value instanceof Date) {
+			fields[key] = value.toISOString().slice(0, 10);
+		}
+	}
+}
