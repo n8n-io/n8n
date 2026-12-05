@@ -11,6 +11,9 @@ import type {
 	ExecutionLimits,
 	LimitPolicySaved,
 	LimitWriteActor,
+	Page,
+	PageRequest,
+	ProjectOfPolicy,
 } from './execution-limits.types';
 
 /**
@@ -55,7 +58,16 @@ export class ExecutionLimitAssignmentService {
 		);
 	}
 
-	/** Removes this shared policy only. Projects with a different policy keep it. */
+	async listProjectsOfPolicy(policyId: string, page: PageRequest): Promise<Page<ProjectOfPolicy>> {
+		const storedId = await this.getPolicyIdOrFail(policyId, {});
+
+		return await this.assignmentRepository.findProjectsOfPolicy(storedId, page, {});
+	}
+
+	/**
+	 * Removes this shared policy only. Projects with a different policy keep it.
+	 * Each id must be a team project, as for an assignment.
+	 */
 	async unassignPolicyFromProjects(
 		policyId: string,
 		requestedProjectIds: string[],
@@ -63,6 +75,7 @@ export class ExecutionLimitAssignmentService {
 	): Promise<void> {
 		const projectIds = [...new Set(requestedProjectIds)];
 		if (projectIds.length === 0) return;
+		await this.rejectUnlessTeamProjects(projectIds);
 
 		await this.writer.commit(actor, async (ctx) => {
 			const storedId = await this.getPolicyIdOrFail(policyId, ctx);
@@ -182,6 +195,19 @@ export class ExecutionLimitAssignmentService {
 		);
 
 		return announce;
+	}
+
+	async assignPolicyToNewProject(projectId: string): Promise<void> {
+		if ((await this.assignmentRepository.findScopePolicyId('newProjects', {})) === null) return;
+
+		await this.writer.commitAsSystem({ userId: null }, async (ctx) => {
+			const policyId = await this.assignmentRepository.findScopePolicyId('newProjects', ctx);
+			if (policyId !== null) {
+				await this.assignmentRepository.assignSharedPolicyToProjects(policyId, [projectId], ctx);
+			}
+
+			return { result: undefined, changes: [] };
+		});
 	}
 
 	// Use the returned id: Postgres accepts a uuid in any case and returns it in lower case.

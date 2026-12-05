@@ -71,6 +71,16 @@ export class ExecutionLimitWriter {
 		return result;
 	}
 
+	async commitAsSystem<T>(origin: SystemWriteOrigin, write: SystemLimitWrite<T>): Promise<T> {
+		const { result, announce } = await this.transactionRunner.run(
+			{},
+			async (ctx) => await this.writeIn(ctx, origin, write),
+		);
+		await announce();
+
+		return result;
+	}
+
 	/** Writes in the caller's transaction. Call `announce` after that transaction commits. */
 	async writeIn<T>(
 		ctx: OperationContext,
