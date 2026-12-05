@@ -737,9 +737,9 @@ describe('GlobalConfig', () => {
 			slowEvaluationThresholdMs: 50,
 			tracesSampleRate: 0.0,
 			allowWebhookIsolateSkip: true,
-			lazyAcquire: false,
-			compileCache: false,
-			nativeEvaluation: false,
+			lazyAcquire: true,
+			compileCache: true,
+			nativeEvaluation: true,
 			nativeEvaluationVerifySample: 0,
 		},
 		instanceSettingsLoader: {
