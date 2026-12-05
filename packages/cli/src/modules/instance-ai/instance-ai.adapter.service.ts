@@ -3050,11 +3050,12 @@ export class InstanceAiAdapterService {
 					reusedFromExecutionId = options.reuseExecutionId;
 				}
 
+				const mockItems = options?.mockInput ? toExecutionItems(options.mockInput) : undefined;
 				const plan = planStepRun({
 					nodes,
 					connections,
 					targetName: nodeName,
-					mockItems: options?.mockInput ? toExecutionItems(options.mockInput) : undefined,
+					mockItems,
 					priorRunData,
 					pinData: workflow.pinData,
 				});
@@ -3188,6 +3189,12 @@ export class InstanceAiAdapterService {
 					source: 'instance_ai',
 				};
 
+				// A node reads a stored binary only when its workflow owns it or the run grants
+				// it. The tool resolves the mock input `binary` only from conversation files, so
+				// grant exactly those. A binary in replayed run data or pin data gets no grant.
+				const binaryDataAccess = mockItems ? collectBinaryDataIds(mockItems) : [];
+				if (binaryDataAccess.length > 0) runData.binaryDataAccess = binaryDataAccess;
+
 				// A trigger has no upstream to run, so the chain and the partial paths
 				// are the same thing. Naming it keeps the engine from auto-detecting a
 				// different trigger in a multi-trigger workflow.
@@ -3214,6 +3221,8 @@ export class InstanceAiAdapterService {
 							source: 'instance_ai',
 						},
 						executionData: null,
+						// A worker reads the grant from the execution data.
+						...(binaryDataAccess.length > 0 ? { binaryDataAccess } : {}),
 					});
 				}
 
