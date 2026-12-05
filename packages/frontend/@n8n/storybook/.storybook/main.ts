@@ -15,6 +15,7 @@ const config: StorybookConfig = {
 		 */
 		'../../design-system/src/**/*.stories.@(js|jsx|mjs|ts|tsx)',
 		'../../design-system/src/**/*.mdx',
+		'../../../editor-ui/src/features/agents/components/interactive/**/*.stories.@(js|jsx|mjs|ts|tsx)',
 	],
 	addons: [
 		getAbsolutePath('@storybook/addon-vitest'),

@@ -941,6 +941,7 @@ describe('AssistantAgentThreadView', () => {
 			expect.objectContaining({ key: 'assistant_tool_result_code' }),
 			expect.objectContaining({ key: 'assistant_shared_files' }),
 			expect.objectContaining({ key: 'assistant_artifact_card' }),
+			expect.objectContaining({ key: 'assistant_rich_card' }),
 		]);
 		expect(sendMessageFromOutside).not.toHaveBeenCalled();
 	});

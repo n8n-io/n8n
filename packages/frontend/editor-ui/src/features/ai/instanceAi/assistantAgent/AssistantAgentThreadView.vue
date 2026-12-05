@@ -141,6 +141,7 @@ import {
 	assistantPreferenceCardExtension,
 	useAssistantPreferenceCards,
 } from './assistantPreferenceCards';
+import { assistantRichCardExtension } from './assistantRichCard';
 import { assistantSharedFilesExtension } from './assistantSharedFiles';
 import { provideAssistantArtifactCards } from './assistantArtifactCards';
 import { assistantToolResultTableExtension } from './assistantToolResultTables';
@@ -613,6 +614,7 @@ const interactionExtensions = [
 	assistantCodeToolResultExtension,
 	assistantSharedFilesExtension,
 	provideAssistantArtifactCards(thread),
+	assistantRichCardExtension,
 ];
 
 // Experiment cleanup (137_instance_ai_draft_workflow_preview)

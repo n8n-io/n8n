@@ -78,6 +78,10 @@ export default defineConfig({
 				replacement: path.resolve(__dirname, '../composables/src/$1'),
 			},
 			{
+				find: /^@n8n\/frontend-utils\/(.*)$/,
+				replacement: path.resolve(__dirname, '../frontend-utils/src/$1'),
+			},
+			{
 				find: /^@n8n\/utils$/,
 				replacement: path.resolve(__dirname, '../../../@n8n/utils/src/index.ts'),
 			},

@@ -145,6 +145,8 @@ const RENDERED_CARD_COMPONENT_TYPES = [
 	'button',
 	'select',
 	'radio_select',
+	'table',
+	'callout',
 ] as const;
 
 type MutuallyAssignable<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;

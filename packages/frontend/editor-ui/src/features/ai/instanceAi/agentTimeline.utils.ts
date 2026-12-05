@@ -12,6 +12,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { firstNonBlank, isActiveBuilderAgent, isBuilderAgent } from './builderAgents';
 import { isCloudBrowserAgent } from './cloudBrowserAgents';
 import { isPreferenceWriteOutcome, SAVE_USER_PREFERENCE_TOOL_NAME } from './preferenceCard.utils';
+import { parseRenderCard, RENDER_CARD_TOOL_NAME } from './richCard.utils';
 
 /** Tool calls that are internal bookkeeping and should not be shown to the user.
  *  `leave-onboarding` ends the turn right after the model's reply: hiding it keeps
@@ -66,6 +67,7 @@ export type TimelineBlock =
 	| { type: 'app-blueprint'; key: string; toolCall: InstanceAiToolCallState }
 	| { type: 'questions'; key: string; toolCall: InstanceAiToolCallState }
 	| { type: 'preference'; key: string; toolCall: InstanceAiToolCallState }
+	| { type: 'rich-card'; key: string; toolCall: InstanceAiToolCallState }
 	| { type: 'child'; key: string; child: InstanceAiAgentNode }
 	| { type: 'activity'; key: string };
 
@@ -77,6 +79,7 @@ type ToolCallKind =
 	| 'questions'
 	| 'questions-pending'
 	| 'preference'
+	| 'rich-card'
 	| 'trace';
 
 /**
@@ -97,6 +100,11 @@ function classifyToolCall(tc: InstanceAiToolCallState, preferencesEnabled: boole
 	// A call still in flight drops instead of joining the thinking block.
 	if (tc.toolName === SAVE_USER_PREFERENCE_TOOL_NAME) {
 		return preferencesEnabled && isPreferenceWriteOutcome(tc) ? 'preference' : 'hidden';
+	}
+	if (tc.toolName === RENDER_CARD_TOOL_NAME) {
+		return !tc.isLoading && parseRenderCard(tc.result, tc.args) !== undefined
+			? 'rich-card'
+			: 'hidden';
 	}
 	if (tc.confirmation?.mcpConnectRequest) return 'mcp-connect';
 	if (tc.confirmation?.appBlueprint) return 'app-blueprint';
@@ -262,6 +270,9 @@ export function buildTimelineBlocks(
 				return;
 			case 'preference':
 				pushStandalone({ type: 'preference', key: `preference-${idx}`, toolCall: tc });
+				return;
+			case 'rich-card':
+				pushStandalone({ type: 'rich-card', key: `rich-card-${idx}`, toolCall: tc });
 				return;
 			case 'trace':
 				pushTrace(entry, idx);

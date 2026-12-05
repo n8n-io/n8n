@@ -497,6 +497,15 @@ function describeCardComponent(component: IntegrationCardComponent): string[] {
 					option.description ? `- ${option.label}: ${option.description}` : `- ${option.label}`,
 				),
 			];
+		case 'table':
+			return [
+				component.columns.join(' | '),
+				...component.rows.map((row) =>
+					row.map((cell) => (typeof cell === 'string' ? cell : `[${cell.badge}]`)).join(' | '),
+				),
+			];
+		case 'callout':
+			return [component.title ? `${component.title}: ${component.text}` : component.text];
 		default:
 			return [];
 	}

@@ -234,4 +234,67 @@ describe('N8nChatActionCard', () => {
 		await wrapper.find('[data-testid="n8n-chat-card-radio"]').trigger('click');
 		expect(wrapper.emitted('submit')).toBeUndefined();
 	});
+
+	it('renders table blocks with plain and badge cells', () => {
+		const tableCard: N8nChatInteractionInput = {
+			card: {
+				title: 'Morning News Brief',
+				components: [
+					{
+						type: 'table',
+						columns: ['Area', 'State', 'Details'],
+						rows: [
+							['Instructions', { badge: 'Updated', tone: 'primary' }, 'Good news filter'],
+							['Setup', { badge: 'Kept', tone: 'neutral' }, 'OpenAI + Web search'],
+						],
+					},
+				],
+			},
+		};
+		const wrapper = mountCard({ input: tableCard });
+		const table = wrapper.find('[data-testid="n8n-chat-card-table"]');
+		expect(table.exists()).toBe(true);
+		expect(table.text()).toContain('Area');
+		expect(table.text()).toContain('Instructions');
+		expect(table.text()).toContain('Updated');
+		expect(table.text()).toContain('Good news filter');
+	});
+
+	it('renders callout blocks with title and text', () => {
+		const calloutCard: N8nChatInteractionInput = {
+			card: {
+				components: [
+					{
+						type: 'callout',
+						theme: 'warning',
+						title: 'Not published yet',
+						text: 'Publish the agent to activate the schedule.',
+					},
+				],
+			},
+		};
+		const wrapper = mountCard({ input: calloutCard });
+		const callout = wrapper.find('[data-testid="n8n-chat-card-callout"]');
+		expect(callout.exists()).toBe(true);
+		expect(callout.text()).toContain('Not published yet');
+		expect(callout.text()).toContain('Publish the agent to activate the schedule.');
+	});
+
+	it('renders markdown links inside section blocks', () => {
+		const linkCard: N8nChatInteractionInput = {
+			card: {
+				components: [
+					{
+						type: 'section',
+						text: '[Open Preview](/projects/p1/agents/a1?openPreview=true) to try it with a sample lead.',
+					},
+				],
+			},
+		};
+		const wrapper = mountCard({ input: linkCard });
+		const link = wrapper.find('a');
+		expect(link.exists()).toBe(true);
+		expect(link.text()).toBe('Open Preview');
+		expect(link.attributes('href')).toContain('/projects/p1/agents/a1');
+	});
 });

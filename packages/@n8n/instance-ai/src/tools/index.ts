@@ -81,6 +81,9 @@ const loadSaveUserPreferenceTool = lazyMod(
 const loadSendFeedbackTool = lazyMod(
 	() => require('./send-feedback.tool') as typeof import('./send-feedback.tool'),
 );
+const loadRenderCardTool = lazyMod(
+	() => require('./render-card.tool') as typeof import('./render-card.tool'),
+);
 const loadSkillsTool = lazyMod(() => require('./skills.tool') as typeof import('./skills.tool'));
 const loadN8nDocsTool = lazyMod(
 	() => require('./n8n-docs.tool') as typeof import('./n8n-docs.tool'),
@@ -205,6 +208,7 @@ function getOrchestratorDomainToolFactories(
 				),
 		],
 		[DOMAIN_TOOL_IDS.ASK_USER, () => loadAskUserTool().createAskUserTool()],
+		[DOMAIN_TOOL_IDS.RENDER_CARD, () => loadRenderCardTool().createRenderCardTool()],
 		[
 			DOMAIN_TOOL_IDS.BUILD_WORKFLOW,
 			() => loadBuildWorkflowTool().createBuildWorkflowTool(context),
