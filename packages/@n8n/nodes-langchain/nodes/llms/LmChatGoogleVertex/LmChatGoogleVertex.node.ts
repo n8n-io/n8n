@@ -32,6 +32,12 @@ import {
 	searchGoogleProjects,
 } from '@utils/google-vertex';
 
+// The Vertex API decides which levels a model accepts, so n8n only checks the format.
+// LangChain types the level as LOW | MEDIUM | HIGH, but it forwards other values as is.
+function isThinkingLevel(value: string): value is NonNullable<ChatVertexAIInput['thinkingLevel']> {
+	return /^[A-Z_]+$/.test(value);
+}
+
 function errorDescriptionMapper(error: NodeError) {
 	if (error.description?.includes('properties: should be non-empty for OBJECT type')) {
 		return 'Google Vertex requires at least one <a href="https://docs.n8n.io/advanced-ai/examples/using-the-fromai-function/" target="_blank">dynamic parameter</a> when using tools';
@@ -113,7 +119,7 @@ export class LmChatGoogleVertex implements INodeType {
 				},
 			},
 			vertexLocationField,
-			getAdditionalOptions({ supportsThinkingBudget: true }),
+			getAdditionalOptions({ supportsThinkingBudget: true, supportsThinkingLevel: true }),
 		],
 	};
 
@@ -159,6 +165,7 @@ export class LmChatGoogleVertex implements INodeType {
 				topK: { type: 'number', required: false },
 				topP: { type: 'number', required: false },
 				thinkingBudget: { type: 'number', required: false },
+				thinkingLevel: { type: 'string', required: false },
 			},
 			this.getNode(),
 		);
@@ -212,8 +219,17 @@ export class LmChatGoogleVertex implements INodeType {
 				}),
 			};
 
-			// Add thinkingBudget if specified
-			if (options.thinkingBudget !== undefined) {
+			if (options.thinkingLevel) {
+				// Some models reject a thinking budget. The API also rejects a level and a budget together.
+				const level = options.thinkingLevel.toUpperCase();
+				if (!isThinkingLevel(level)) {
+					throw new NodeOperationError(
+						this.getNode(),
+						`Invalid thinking level "${options.thinkingLevel}". Use a level name such as low, medium or high.`,
+					);
+				}
+				modelConfig.thinkingLevel = level;
+			} else if (options.thinkingBudget !== undefined) {
 				modelConfig.thinkingBudget = options.thinkingBudget;
 			}
 

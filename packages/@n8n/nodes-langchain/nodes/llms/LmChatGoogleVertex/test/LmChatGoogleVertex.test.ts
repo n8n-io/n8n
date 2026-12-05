@@ -15,7 +15,7 @@ vi.mock('@n8n/utils/format-pem-block', () => ({
 const MockedChatVertexAI = vi.mocked(ChatVertexAI);
 const mockedMakeN8nLlmFailedAttemptHandler = vi.mocked(makeN8nLlmFailedAttemptHandler);
 
-describe('LmChatGoogleVertex - Thinking Budget', () => {
+describe('LmChatGoogleVertex - Thinking options', () => {
 	let lmChatGoogleVertex: LmChatGoogleVertex;
 	let mockContext: Mocked<ISupplyDataFunctions>;
 
@@ -233,6 +233,98 @@ describe('LmChatGoogleVertex - Thinking Budget', () => {
 					onFailedAttempt: expect.any(Function),
 				}),
 			);
+		});
+	});
+
+	describe('supplyData - thinking level parameter passing', () => {
+		const supplyWithOptions = async (
+			options: Record<string, unknown>,
+			modelName = 'gemini-4-neon',
+		) => {
+			const mockContext = setupMockContext();
+
+			mockContext.getNodeParameter = vi.fn().mockImplementation((paramName: string) => {
+				if (paramName === 'modelName') return modelName;
+				if (paramName === 'projectId') return 'test-project';
+				if (paramName === 'options') return options;
+				if (paramName === 'options.safetySettings.values') return null;
+				return undefined;
+			});
+
+			await lmChatGoogleVertex.supplyData.call(mockContext, 0);
+			return MockedChatVertexAI.mock.calls[0][0];
+		};
+
+		it.each([
+			['minimal', 'MINIMAL'],
+			['low', 'LOW'],
+			['medium', 'MEDIUM'],
+			['high', 'HIGH'],
+			['xhigh', 'XHIGH'],
+			['max', 'MAX'],
+		])('should send thinkingLevel "%s" as "%s" without thinkingBudget', async (level, expected) => {
+			const callArgs = await supplyWithOptions({ thinkingLevel: level });
+
+			expect(callArgs).toHaveProperty('thinkingLevel', expected);
+			expect(callArgs).not.toHaveProperty('thinkingBudget');
+		});
+
+		it('should accept a level from an expression in any letter case', async () => {
+			const callArgs = await supplyWithOptions({ thinkingLevel: 'High' });
+
+			expect(callArgs).toHaveProperty('thinkingLevel', 'HIGH');
+		});
+
+		it.each([undefined, ''])(
+			'should send neither level nor budget when thinkingLevel is %j',
+			async (level) => {
+				const callArgs = await supplyWithOptions({ thinkingLevel: level });
+
+				expect(callArgs).not.toHaveProperty('thinkingLevel');
+				expect(callArgs).not.toHaveProperty('thinkingBudget');
+			},
+		);
+
+		it('should keep sending thinkingBudget when the level is empty', async () => {
+			const callArgs = await supplyWithOptions(
+				{ thinkingLevel: '', thinkingBudget: 1024 },
+				'gemini-3.8-flash',
+			);
+
+			expect(callArgs).toHaveProperty('thinkingBudget', 1024);
+			expect(callArgs).not.toHaveProperty('thinkingLevel');
+		});
+
+		it('should drop thinkingBudget when both are set', async () => {
+			const callArgs = await supplyWithOptions({ thinkingLevel: 'low', thinkingBudget: 8000 });
+
+			expect(callArgs).toHaveProperty('thinkingLevel', 'LOW');
+			expect(callArgs).not.toHaveProperty('thinkingBudget');
+		});
+
+		it('should pass a level that is not in the list to the API', async () => {
+			const callArgs = await supplyWithOptions({ thinkingLevel: 'ultra' });
+
+			expect(callArgs).toHaveProperty('thinkingLevel', 'ULTRA');
+		});
+
+		it('should reject a level with characters that are not letters', async () => {
+			await expect(supplyWithOptions({ thinkingLevel: 'hi gh' })).rejects.toThrow(
+				'Invalid thinking level "hi gh"',
+			);
+			expect(MockedChatVertexAI).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('thinking options in node description', () => {
+		it('should offer thinkingLevel next to thinkingBudget', () => {
+			const options = lmChatGoogleVertex.description.properties.find((p) => p?.name === 'options');
+			const names = options?.options?.map((o) => o.name);
+
+			expect(names).toEqual(expect.arrayContaining(['thinkingBudget', 'thinkingLevel']));
+
+			const level = options?.options?.find((o) => o.name === 'thinkingLevel');
+			expect(level).toMatchObject({ type: 'options', default: '' });
 		});
 	});
 

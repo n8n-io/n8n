@@ -5,7 +5,8 @@ import { harmCategories, harmThresholds } from './safety-options';
 
 export function getAdditionalOptions({
 	supportsThinkingBudget,
-}: { supportsThinkingBudget: boolean }) {
+	supportsThinkingLevel = false,
+}: { supportsThinkingBudget: boolean; supportsThinkingLevel?: boolean }) {
 	const baseOptions: INodeProperties = {
 		displayName: 'Options',
 		name: 'options',
@@ -101,6 +102,27 @@ export function getAdditionalOptions({
 				minValue: -1,
 				numberPrecision: 0,
 			},
+		});
+	}
+	if (supportsThinkingLevel) {
+		baseOptions.options?.push({
+			displayName: 'Thinking Level / Effort',
+			name: 'thinkingLevel',
+			type: 'options',
+			default: '',
+			description:
+				'How much the model reasons before it answers. The supported levels depend on the model. Newer Gemini models reject Thinking Budget and need a level. If you set a level, n8n does not send Thinking Budget.',
+			// Levels are ordered by strength, not by name
+			// eslint-disable-next-line n8n-nodes-base/node-param-options-type-unsorted-items
+			options: [
+				{ name: 'Model Default', value: '' },
+				{ name: 'Minimal', value: 'minimal' },
+				{ name: 'Low', value: 'low' },
+				{ name: 'Medium', value: 'medium' },
+				{ name: 'High', value: 'high' },
+				{ name: 'X-High', value: 'xhigh' },
+				{ name: 'Max', value: 'max' },
+			],
 		});
 	}
 	return baseOptions;
