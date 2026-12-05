@@ -123,7 +123,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.knowledge_collection](public.knowledge_collection.md) | 11 |  | BASE TABLE |
 | [public.knowledge_file](public.knowledge_file.md) | 11 |  | BASE TABLE |
 | [public.knowledge_vector_store](public.knowledge_vector_store.md) | 12 |  | BASE TABLE |
-| [public.lease](public.lease.md) | 15 |  | BASE TABLE |
+| [public.lease](public.lease.md) | 16 |  | BASE TABLE |
 | [public.lease_kind](public.lease_kind.md) | 7 |  | BASE TABLE |
 | [public.lease_session](public.lease_session.md) | 7 |  | BASE TABLE |
 | [public.mcp_registry_server](public.mcp_registry_server.md) | 7 |  | BASE TABLE |
@@ -1776,6 +1776,7 @@ erDiagram
   uuid leaseSessionId
   timestamp_3__with_time_zone nextStartAttemptAt
   timestamp_3__with_time_zone readyAt
+  timestamp_3__with_time_zone removedAt
   timestamp_3__with_time_zone revokedAt
   timestamp_3__with_time_zone updatedAt
 }
