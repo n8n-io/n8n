@@ -222,6 +222,13 @@ export class InstanceAiConfig {
 	sandboxEphemeral: boolean = false;
 
 	/**
+	 * Whether n8n attaches a versioned shared volume to `n8n-sandbox` sandboxes to reuse preinstalled dependencies.
+	 * Turn this on only when your sandbox service supports shared volumes.
+	 */
+	@Env('N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_ENABLED')
+	sandboxSharedVolumeEnabled: boolean = false;
+
+	/**
 	 * Set to true only on a throwaway instance that runs n8n Assistant evaluations. It turns on
 	 * the evaluation API routes and lets an evaluation reset Remove Duplicates history between
 	 * scenarios. Feature flags then come only from their defaults and environment overrides.
