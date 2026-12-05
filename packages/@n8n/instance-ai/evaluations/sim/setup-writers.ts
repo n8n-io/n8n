@@ -400,9 +400,10 @@ says the trigger fires for: four new rows are four items.
 
 Files. When the trigger emits a file (a form upload, a file in a webhook request, an attachment), give that item a
 top-level "binary" object with one entry for each file. The key is the name of the binary property that the real
-trigger uses: a Form Trigger names it after the form field, with each space as an underscore. An entry has "fileName",
-"mimeType" and "text": the name of the file and its readable content, as the scenario gives them. The run turns each
-entry into a real file.`;
+trigger uses. A Form Trigger takes the field's name when the field has one (versions from 2.4), else the field's label,
+and writes an underscore for each character that is not a letter, a digit or an underscore. A field that accepts
+several files adds "_0", "_1" and so on, one for each file. An entry has "fileName", "mimeType" and "text": the name of
+the file and its readable content, as the scenario gives them. The run turns each entry into a real file.`;
 
 export async function writeTriggerInput(input: {
 	workflow: WorkflowResponse;
