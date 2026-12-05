@@ -15,6 +15,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { MODAL_CONFIRM } from '@/app/constants';
 import PublicationIndicator from '@/app/components/PublicationIndicator.vue';
 import TimeAgo from '@/app/components/TimeAgo.vue';
+import ResourceListRow from '@/app/components/layouts/ResourceListRow.vue';
 import { useToast } from '@n8n/composables/useToast';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useMcp, useMCPStore } from '@n8n/frontend-module-mcp';
@@ -248,23 +249,49 @@ async function toggleMCPAccess(enabled: boolean) {
 </script>
 
 <template>
-	<N8nCard
-		:class="[$style.cardLink, { [$style.cardArchived]: agent.isArchived }]"
-		data-test-id="agent-card"
-		@click="emit('select', agent.id)"
-	>
-		<template #header>
-			<N8nText
-				tag="h2"
-				:bold="!isUntitled"
-				:color="isUntitled ? 'text-light' : undefined"
-				:class="[
-					$style.cardHeading,
-					{ [$style.untitledName]: isUntitled, [$style.cardHeadingArchived]: agent.isArchived },
-				]"
-				data-test-id="agent-card-name"
-			>
-				{{ agent.name }}
+	<N8nCard data-test-id="agent-card" @click="emit('select', agent.id)">
+		<ResourceListRow>
+			<template #name>
+				<N8nText
+					tag="h2"
+					:bold="!isUntitled"
+					:color="isUntitled ? 'text-light' : undefined"
+					:class="[
+						$style.cardHeading,
+						{ [$style.untitledName]: isUntitled, [$style.cardHeadingArchived]: agent.isArchived },
+					]"
+					data-test-id="agent-card-name"
+				>
+					{{ agent.name }}
+				</N8nText>
+				<N8nText
+					v-if="showFolderPath && agent.folderPath?.length"
+					:class="$style.folderPath"
+					size="small"
+					color="text-light"
+					>{{ agent.folderPath.join(' / ') }}</N8nText
+				>
+				<N8nText
+					v-if="agent.isArchived"
+					color="text-light"
+					size="small"
+					bold
+					data-test-id="agent-card-archived"
+				>
+					{{ locale.baseText('workflows.item.archived') }}
+				</N8nText>
+				<span v-else-if="isPublished" :class="$style.mcpIndicator" @click.stop>
+					<PublicationIndicator
+						:label="
+							locale.baseText(
+								hasUnpublishedChanges ? 'agents.list.changesToPublish' : 'agents.list.published',
+							)
+						"
+						:variant="hasUnpublishedChanges ? 'warning' : 'success'"
+						:data-state="hasUnpublishedChanges ? 'changes-to-publish' : 'published'"
+						data-test-id="agent-card-publish-indicator"
+					/>
+				</span>
 				<N8nBadge
 					v-if="!canUpdate"
 					:class="$style.readonlyBadge"
@@ -273,104 +300,76 @@ async function toggleMCPAccess(enabled: boolean) {
 				>
 					{{ locale.baseText('agents.list.readonly') }}
 				</N8nBadge>
-			</N8nText>
-		</template>
-		<N8nText
-			v-if="showFolderPath && agent.folderPath?.length"
-			:class="$style.folderPath"
-			size="small"
-			color="text-light"
-			>{{ agent.folderPath.join(' / ') }}</N8nText
-		>
-		<div :class="$style.cardDescription">
-			<span>
-				{{ locale.baseText('agents.list.updated') }}
-				<TimeAgo :date="String(agent.updatedAt)" />
-			</span>
-			<span :class="$style.divider">|</span>
-			<span>{{ locale.baseText('agents.list.created') }} {{ formattedCreatedAtDate }}</span>
-			<span v-if="showMcpIndicator" :class="$style.divider">|</span>
-			<span v-if="showMcpIndicator" :class="$style.mcpIndicator" data-test-id="agent-card-mcp">
-				<N8nTooltip placement="right" :content="locale.baseText('agents.list.availableInMCP')">
-					<N8nIcon icon="mcp" size="medium" />
-				</N8nTooltip>
-			</span>
-		</div>
-		<template #append>
-			<div :class="$style.cardActions" @click.stop>
-				<N8nText
-					v-if="agent.isArchived"
-					color="text-light"
-					size="small"
-					bold
-					class="mr-2xs"
-					data-test-id="agent-card-archived"
-				>
-					{{ locale.baseText('workflows.item.archived') }}
+				<span v-if="showMcpIndicator" :class="$style.mcpIndicator" data-test-id="agent-card-mcp">
+					<N8nTooltip placement="right" :content="locale.baseText('agents.list.availableInMCP')">
+						<N8nIcon icon="mcp" size="medium" />
+					</N8nTooltip>
+				</span>
+			</template>
+			<template #updated>
+				<N8nText size="medium" color="text-light" :class="$style.meta">
+					<TimeAgo :date="String(agent.updatedAt)" />
 				</N8nText>
-				<PublicationIndicator
-					v-else-if="isPublished"
-					:label="
-						locale.baseText(
-							hasUnpublishedChanges ? 'agents.list.changesToPublish' : 'agents.list.published',
-						)
-					"
-					:variant="hasUnpublishedChanges ? 'warning' : 'success'"
-					:data-state="hasUnpublishedChanges ? 'changes-to-publish' : 'published'"
-					data-test-id="agent-card-publish-indicator"
-				/>
-				<!-- The chat page lists the agents the user may execute. -->
-				<template v-if="isTalkToAgentEnabled && canExecute && isPublished && !agent.isArchived">
-					<N8nTooltip as-child :content="talkToAgentLabel">
-						<!--
-						A link to the chat page while it is available; otherwise a focusable disabled
-						button, so keyboard and screen reader users get the reason too.
-					-->
+			</template>
+			<template #created>
+				<N8nText size="medium" color="text-light" :class="$style.meta">
+					{{ formattedCreatedAtDate }}
+				</N8nText>
+			</template>
+			<template #actions>
+				<span :class="$style.cellContent" @click.stop>
+					<!-- The chat page lists the agents the user may execute. -->
+					<template v-if="isTalkToAgentEnabled && canExecute && isPublished && !agent.isArchived">
+						<N8nTooltip as-child :content="talkToAgentLabel">
+							<!--
+							A link to the chat page while it is available; otherwise a focusable disabled
+							button, so keyboard and screen reader users get the reason too.
+						-->
+							<N8nIconButton
+								icon="message-circle"
+								variant="ghost"
+								size="medium"
+								:href="isTalkToAgentDisabled ? undefined : agentChatHref(agent.id)"
+								:target="isTalkToAgentDisabled ? undefined : '_blank'"
+								:disabled="isTalkToAgentDisabled"
+								focusable-when-disabled
+								:aria-label="locale.baseText('agents.list.actions.talkToAgent')"
+								:aria-describedby="isTalkToAgentDisabled ? talkToAgentHintId : undefined"
+								data-test-id="agent-card-talk-to-agent"
+							/>
+						</N8nTooltip>
+						<span v-if="isTalkToAgentDisabled" :id="talkToAgentHintId" :class="$style.srOnly">
+							{{ talkToAgentLabel }}
+						</span>
+					</template>
+					<N8nTooltip
+						v-if="!agent.isArchived"
+						:content="locale.baseText('agents.list.actions.newTest')"
+					>
 						<N8nIconButton
-							icon="message-circle"
+							icon="flask-conical"
 							variant="ghost"
 							size="medium"
-							:href="isTalkToAgentDisabled ? undefined : agentChatHref(agent.id)"
-							:target="isTalkToAgentDisabled ? undefined : '_blank'"
-							:disabled="isTalkToAgentDisabled"
-							focusable-when-disabled
-							:aria-label="locale.baseText('agents.list.actions.talkToAgent')"
-							:aria-describedby="isTalkToAgentDisabled ? talkToAgentHintId : undefined"
-							data-test-id="agent-card-talk-to-agent"
+							:aria-label="locale.baseText('agents.list.actions.newTest')"
+							data-test-id="agent-card-new-chat"
+							@click="emit('new-chat', agent.id, projectId)"
 						/>
 					</N8nTooltip>
-					<span v-if="isTalkToAgentDisabled" :id="talkToAgentHintId" :class="$style.srOnly">
-						{{ talkToAgentLabel }}
+					<span v-if="showActions" data-row-menu>
+						<N8nActionToggle
+							:actions="actions"
+							theme="dark"
+							data-test-id="agent-card-actions"
+							@action="onAction"
+						/>
 					</span>
-				</template>
-				<N8nTooltip
-					v-if="!agent.isArchived"
-					:content="locale.baseText('agents.list.actions.newTest')"
-				>
-					<N8nIconButton
-						icon="flask-conical"
-						variant="ghost"
-						size="medium"
-						:aria-label="locale.baseText('agents.list.actions.newTest')"
-						data-test-id="agent-card-new-chat"
-						@click="emit('new-chat', agent.id, projectId)"
-					/>
-				</N8nTooltip>
-				<N8nActionToggle
-					v-if="showActions"
-					:actions="actions"
-					theme="dark"
-					data-test-id="agent-card-actions"
-					@action="onAction"
-				/>
-			</div>
-		</template>
+				</span>
+			</template>
+		</ResourceListRow>
 	</N8nCard>
 </template>
 
 <style lang="scss" module>
-@use '@n8n/design-system/css/mixins/breakpoints';
-
 .srOnly {
 	position: absolute;
 	inline-size: 1px;
@@ -380,18 +379,12 @@ async function toggleMCPAccess(enabled: boolean) {
 	white-space: nowrap;
 }
 
-.cardLink {
-	cursor: pointer;
-	padding: 0;
-	align-items: stretch;
-}
-
 .cardHeading {
-	display: flex;
-	align-items: center;
+	min-width: 0;
 	font-size: var(--font-size--sm);
-	word-break: break-word;
-	padding: var(--spacing--sm) 0 0 var(--spacing--sm);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .untitledName {
@@ -402,64 +395,31 @@ async function toggleMCPAccess(enabled: boolean) {
 	color: var(--color--text--tint-1);
 }
 
-.cardArchived {
-	background-color: var(--color--background--light-2);
-	border-color: var(--color--foreground--tint-1);
-	color: var(--color--text);
-}
-
 .readonlyBadge {
-	margin-left: var(--spacing--3xs);
-}
-
-.cardDescription {
-	min-height: var(--spacing--xl);
-	display: flex;
-	align-items: center;
-	padding: 0 0 var(--spacing--sm) var(--spacing--sm);
-	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
-	gap: var(--spacing--2xs);
-	flex-wrap: wrap;
+	flex-shrink: 0;
 }
 
 .folderPath {
-	padding: 0 var(--spacing--sm);
-	overflow-wrap: anywhere;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 
 .mcpIndicator {
 	display: inline-flex;
+	flex-shrink: 0;
 	align-items: center;
 }
 
-.divider {
-	user-select: none;
+.meta {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
-.cardActions {
-	display: flex;
-	gap: var(--spacing--4xs);
-	flex-direction: row;
-	justify-content: center;
-	align-items: center;
-	align-self: stretch;
-	padding: 0 var(--spacing--sm) 0 0;
-	cursor: default;
-}
-
-@include breakpoints.breakpoint('sm-and-down') {
-	.cardLink {
-		--card--padding: 0 var(--spacing--sm) var(--spacing--sm);
-		--card--append--width: 100%;
-
-		flex-direction: column;
-	}
-
-	.cardActions {
-		width: 100%;
-		padding: 0 var(--spacing--sm) var(--spacing--sm);
-		justify-content: end;
-	}
+// Controls in a cell must not open the agent.
+.cellContent {
+	display: contents;
 }
 </style>

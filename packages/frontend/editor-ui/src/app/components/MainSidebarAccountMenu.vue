@@ -9,7 +9,9 @@ import {
 	N8nText,
 	N8nTooltip,
 	type DropdownMenuItemProps,
+	type IconName,
 } from '@n8n/design-system';
+import type { RouteLocationRaw } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { useElementOverflow } from '@n8n/composables/useElementOverflow';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -28,11 +30,21 @@ import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHe
 import { useUIStore } from '@/app/stores/ui.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
+import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
+import { useResourceCenterStore } from '@/experiments/resourceCenter/stores/resourceCenter.store';
+import { trackTemplatesClick, TemplateClickSource } from '@/experiments/utils';
 
 /** A help row either opens a link or carries a caption, like the version on About. */
 type HelpEntry = DropdownMenuItemProps<string, { href?: string; caption?: string }>;
 
-const props = defineProps<{ isCollapsed: boolean }>();
+const props = withDefaults(
+	defineProps<{
+		isCollapsed: boolean;
+		/** Draw the hairline above the account row. A host with its own divider turns it off. */
+		showDivider?: boolean;
+	}>(),
+	{ showDivider: true },
+);
 
 const i18n = useI18n();
 const router = useRouter();
@@ -45,6 +57,8 @@ const uiStore = useUIStore();
 const usersStore = useUsersStore();
 const versionsStore = useVersionsStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
+const templatesStore = useTemplatesStore();
+const resourceCenterStore = useResourceCenterStore();
 
 const isOpen = ref(false);
 
@@ -174,6 +188,70 @@ const helpEntries = computed<HelpEntry[]>(() => [
 	},
 ]);
 
+const isResourceCenterEnabled = computed(() => resourceCenterStore.isFeatureEnabled());
+
+type WorkspaceItem = {
+	id: 'resource-center' | 'templates';
+	label: string;
+	icon: IconName;
+	available: boolean;
+	route?: RouteLocationRaw;
+	href?: string;
+};
+
+// The rows that the old sidebar showed above the account row.
+const workspaceItems = computed<WorkspaceItem[]>(() =>
+	(
+		[
+			{
+				// Resource Center replaces Templates when the experiment is on.
+				id: 'resource-center',
+				icon: 'lightbulb',
+				label: i18n.baseText('experiments.resourceCenter.sidebar'),
+				available: isResourceCenterEnabled.value,
+				route: { name: VIEWS.RESOURCE_CENTER },
+			},
+			{
+				// In-app templates, when a custom templates host is set.
+				id: 'templates',
+				icon: 'grid-2x2',
+				label: i18n.baseText('generic.templates'),
+				available:
+					settingsStore.isTemplatesEnabled &&
+					templatesStore.hasCustomTemplatesHost &&
+					!isResourceCenterEnabled.value,
+				route: { name: VIEWS.TEMPLATES },
+			},
+			{
+				// The website templates otherwise.
+				id: 'templates',
+				icon: 'grid-2x2',
+				label: i18n.baseText('generic.templates'),
+				available:
+					settingsStore.isTemplatesEnabled &&
+					!templatesStore.hasCustomTemplatesHost &&
+					!isResourceCenterEnabled.value,
+				href: templatesStore.websiteTemplateRepositoryURL,
+			},
+		] satisfies WorkspaceItem[]
+	).filter((item) => item.available),
+);
+
+function onWorkspaceItem(item: WorkspaceItem) {
+	switch (item.id) {
+		case 'templates':
+			trackTemplatesClick(TemplateClickSource.sidebarButton);
+			break;
+		default:
+			break;
+	}
+	if (item.href) {
+		window.open(item.href, '_blank', 'noopener');
+	} else if (item.route) {
+		void router.push(item.route);
+	}
+}
+
 type AccountMenuItem = InferTelemetryProps<
 	typeof TELEMETRY_EVENT.PLATFORM.USER_CLICKED_ACCOUNT_MENU_ITEM
 >['item'];
@@ -190,7 +268,8 @@ function onCloudConsole() {
 	void pageRedirectionHelper.goToDashboard();
 }
 
-function onPersonalSettings() {
+// One row opens all settings. The settings sidebar lists the personal and the instance pages.
+function onSettings() {
 	track('personal_settings');
 	void router.push({ name: VIEWS.PERSONAL_SETTINGS });
 }
@@ -237,7 +316,10 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 <template>
 	<div
 		ref="accountEl"
-		:class="[$style.account, { [$style.collapsed]: isCollapsed }]"
+		:class="[
+			$style.account,
+			{ [$style.collapsed]: isCollapsed, [$style.withoutDivider]: !showDivider },
+		]"
 		data-test-id="main-sidebar-account"
 	>
 		<MainSidebarCloudConsoleCoachmark
@@ -344,13 +426,27 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 							</template>
 						</N8nDropdownMenuItem>
 						<N8nDropdownMenuItem
-							id="personal-settings"
-							test-id="main-sidebar-account-personal-settings"
+							id="settings"
+							test-id="main-sidebar-account-settings"
 							:divided="showCloudConsole"
-							:label="i18n.baseText('mainSidebar.personalSettings')"
-							:icon="{ type: 'icon', value: 'circle-user-round' }"
-							@select="onPersonalSettings"
+							:label="i18n.baseText('mainSidebar.settings')"
+							:icon="{ type: 'icon', value: 'settings' }"
+							@select="onSettings"
 						/>
+						<N8nDropdownMenuItem
+							v-for="(item, index) in workspaceItems"
+							:id="`workspace-${item.id}`"
+							:key="`${item.id}-${index}`"
+							:test-id="`main-sidebar-account-${item.id}`"
+							:divided="index === 0"
+							:label="item.label"
+							:icon="{ type: 'icon', value: item.icon }"
+							@select="onWorkspaceItem(item)"
+						>
+							<template v-if="item.href" #item-trailing="{ ui }">
+								<N8nIcon icon="external-link" size="small" :class="[ui.class, $style.external]" />
+							</template>
+						</N8nDropdownMenuItem>
 						<N8nDropdownMenuItem
 							v-if="hasWhatsNew"
 							id="whats-new"
@@ -429,6 +525,11 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 		justify-content: center;
 		padding: var(--spacing--3xs) 0 var(--spacing--2xs);
 		border-top: var(--border);
+	}
+
+	&.withoutDivider {
+		padding-top: 0;
+		border-top: none;
 	}
 }
 

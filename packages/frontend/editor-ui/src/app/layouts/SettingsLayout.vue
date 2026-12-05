@@ -1,43 +1,27 @@
 <script lang="ts" setup>
 import BaseLayout from './BaseLayout.vue';
-import { VIEWS } from '@/app/constants';
-import { isRouteLocationRaw } from '@/app/utils/typeGuards';
-import { onMounted, ref } from 'vue';
-import type { HistoryState } from 'vue-router';
-import { useRouter } from 'vue-router';
-import SettingsSidebar from '@/app/components/SettingsSidebar.vue';
+import LayoutRouterView from '@/app/components/app/LayoutRouterView.vue';
+import AppNavigation from '@/app/components/appNavigation/AppNavigation.vue';
+import { useAiGateway } from '@/app/composables/useAiGateway';
+import { onMounted } from 'vue';
 
-const router = useRouter();
-
-const previousRoute = ref<HistoryState[string] | undefined>();
-
-function onReturn() {
-	const resolvedSettingsRoute = router.resolve({ name: VIEWS.SETTINGS });
-	const resolvedPreviousRoute = isRouteLocationRaw(previousRoute.value)
-		? router.resolve(previousRoute.value)
-		: null;
-	const backRoute =
-		!resolvedPreviousRoute || resolvedPreviousRoute.path.startsWith(resolvedSettingsRoute.path)
-			? { name: VIEWS.HOMEPAGE }
-			: resolvedPreviousRoute;
-
-	void router.push(backRoute);
-}
-
+// The settings panel shows the Gateway credits balance, so load the wallet on entry.
+const { fetchWallet, isEnabled } = useAiGateway();
 onMounted(() => {
-	previousRoute.value = router.options.history.state.back;
+	if (isEnabled.value) void fetchWallet();
 });
 </script>
 
 <template>
-	<BaseLayout>
+	<!-- The navigation panel lists the settings pages, as it lists the pages of other rail items. -->
+	<BaseLayout inset>
 		<template #sidebar>
-			<SettingsSidebar @return="onReturn" />
+			<AppNavigation />
 		</template>
 
 		<div :class="$style.contentContainer">
 			<div :class="$style.content">
-				<RouterView />
+				<LayoutRouterView />
 			</div>
 		</div>
 	</BaseLayout>
@@ -52,7 +36,6 @@ onMounted(() => {
 	justify-content: center;
 	padding-top: 70.5px;
 	overflow: auto;
-	background-color: var(--color--background--light-2);
 	position: relative;
 }
 

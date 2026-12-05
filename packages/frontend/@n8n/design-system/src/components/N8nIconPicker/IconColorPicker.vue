@@ -12,9 +12,12 @@ const { t } = useI18n();
 const model = defineModel<string | undefined>({ default: undefined });
 const isOpen = ref(false);
 
-const DEFAULT_COLOR_VARIABLE = '--node--icon--color--neutral';
+// An icon without a color draws in the default icon color. This swatch shows it.
+const DEFAULT_SWATCH_VARIABLE = '--node--icon--color--black';
 
-const colors = [
+/** The colors to pick. The default color has no variable: it clears the icon color. */
+const colors: Array<{ name: string; variable: string | undefined; labelKey: string }> = [
+	{ name: 'default', variable: undefined, labelKey: 'iconPicker.colorPicker.default' },
 	{ name: 'blue', variable: '--node--icon--color--blue', labelKey: 'iconPicker.colorPicker.blue' },
 	{
 		name: 'light-blue',
@@ -52,23 +55,17 @@ const colors = [
 		variable: '--node--icon--color--dark-green',
 		labelKey: 'iconPicker.colorPicker.darkGreen',
 	},
-	{
-		name: 'neutral',
-		variable: '--node--icon--color--neutral',
-		labelKey: 'iconPicker.colorPicker.gray',
-	},
-] as const;
+];
 
-/** The effective color variable, treating undefined (no selection) as neutral/gray. */
-const effectiveColor = computed(() => model.value ?? DEFAULT_COLOR_VARIABLE);
+const swatchColor = (variable: string | undefined) => `var(${variable ?? DEFAULT_SWATCH_VARIABLE})`;
 
-const displayColor = computed(() => `var(${effectiveColor.value})`);
+const displayColor = computed(() => swatchColor(model.value));
 
-function isActive(variable: string): boolean {
-	return effectiveColor.value === variable;
+function isActive(variable: string | undefined): boolean {
+	return model.value === variable;
 }
 
-function selectColor(variable: string) {
+function selectColor(variable: string | undefined) {
 	model.value = variable;
 	isOpen.value = false;
 }
@@ -122,7 +119,7 @@ defineExpose({ isOpen });
 				>
 					<span
 						:class="$style.swatchInner"
-						:style="{ backgroundColor: `var(${color.variable})` }"
+						:style="{ backgroundColor: swatchColor(color.variable) }"
 					/>
 				</button>
 			</div>

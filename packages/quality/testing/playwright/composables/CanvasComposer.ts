@@ -66,7 +66,7 @@ export class CanvasComposer {
 	 */
 	async switchBetweenEditorAndWorkflowList(workflowName: string): Promise<void> {
 		await this.n8n.sideBar.clickHomeButton();
-		await this.n8n.workflows.cards.getWorkflow(workflowName).click();
+		await this.n8n.workflows.cards.clickWorkflowCard(workflowName);
 		// Wait for the editor's loading overlay to clear before subsequent header
 		// interactions; nodes can report visible while the overlay still blocks clicks.
 		await this.n8n.canvas.waitForCanvasReady();

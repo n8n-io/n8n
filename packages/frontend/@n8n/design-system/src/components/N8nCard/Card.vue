@@ -54,11 +54,13 @@ function getClasses() {
 
 <style lang="scss" module>
 .card {
-	border-radius: var(--radius);
-	border: var(--border);
+	// Lists override these to render cards as flat rows.
+	border-radius: var(--card--radius, var(--radius));
+	// The theme's full border by default. Lists set a full border of their own.
+	border: var(--card--border, var(--border));
 	background-clip: padding-box;
-	box-shadow: var(--shadow--xs);
-	background-color: var(--background--surface);
+	box-shadow: var(--card--shadow, var(--shadow--xs));
+	background-color: var(--card--color--background, var(--background--surface));
 	padding: var(--card--padding, var(--spacing--sm));
 	display: flex;
 	flex-direction: row;
@@ -105,7 +107,12 @@ function getClasses() {
 
 	&:hover,
 	&:focus {
-		border-color: var(--border-color--strong);
+		border-color: var(--card--border-color--hover, var(--border-color--strong));
+		box-shadow: var(--card--shadow--hover, var(--card--shadow, var(--shadow--xs)));
+		background-color: var(
+			--card--color--background--hover,
+			var(--card--color--background, var(--background--surface))
+		);
 	}
 }
 

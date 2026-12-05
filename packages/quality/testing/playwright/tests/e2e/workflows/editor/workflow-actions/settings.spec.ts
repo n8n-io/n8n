@@ -20,7 +20,7 @@ test.describe(
 					response.url().includes('/rest/workflows') && response.request().method() === 'GET',
 			);
 
-			await n8n.sideBar.addWorkflowFromUniversalAdd('Personal');
+			await n8n.workflows.clickNewWorkflowButtonFromProject();
 
 			const workflowsResponse = await workflowsResponsePromise;
 			const responseBody = await workflowsResponse.json();

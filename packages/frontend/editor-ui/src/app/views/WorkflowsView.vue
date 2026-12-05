@@ -2,7 +2,7 @@
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import Draggable from '@/app/components/Draggable.vue';
 import EmptySharedSectionActionBox from '@/features/core/folders/components/EmptySharedSectionActionBox.vue';
-import FolderBreadcrumbs from '@/features/core/folders/components/FolderBreadcrumbs.vue';
+import FolderHeaderPath from '@/features/core/folders/components/FolderHeaderPath.vue';
 import FolderCard from '@/features/core/folders/components/FolderCard.vue';
 import {
 	FOLDER_LIST_ITEM_ACTIONS,
@@ -11,6 +11,13 @@ import {
 import ResourcesListEmptyState from '@/app/components/layouts/ResourcesListEmptyState.vue';
 import ResourcesListLoadingState from '@/app/components/layouts/ResourcesListLoadingState.vue';
 import ResourcesListLayout from '@/app/components/layouts/ResourcesListLayout.vue';
+import {
+	RESOURCE_LIST_COLUMN_WIDTH,
+	RESOURCE_LIST_SORT_OPTIONS,
+	type ResourceListColumn,
+	useResourceListColumns,
+} from '@/app/components/layouts/resourceListColumns';
+import { useOpenWorkflowInAssistantStore } from '@/experiments/openWorkflowInAssistant/stores/openWorkflowInAssistant.store';
 import ProjectHeader from '@/features/collaboration/projects/components/ProjectHeader.vue';
 import WorkflowCard from '@/app/components/WorkflowCard.vue';
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
@@ -21,6 +28,7 @@ import { useAutoScrollOnDrag } from '@/app/composables/useAutoScrollOnDrag';
 import { getDebounceTime, useDebounce } from '@n8n/composables/useDebounce';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
+import { type BatchRange, useLoadMoreBatches } from '@/app/composables/useLoadMoreBatches';
 import type {
 	DragTarget,
 	DropTarget,
@@ -103,7 +111,7 @@ import {
 	type ProjectSharingData,
 	ProjectTypes,
 } from '@/features/collaboration/projects/projects.types';
-import type { PathItem } from '@n8n/design-system';
+import type { DropdownMenuItemProps, PathItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
 import { createEventBus } from '@n8n/utils/event-bus';
@@ -111,7 +119,7 @@ import debounce from 'lodash/debounce';
 import isEqual from 'lodash/isEqual';
 import { type IUser, PROJECT_ROOT } from 'n8n-workflow';
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
-import { type LocationQueryRaw, useRoute, useRouter } from 'vue-router';
+import { type LocationQueryRaw, type RouteLocationRaw, useRoute, useRouter } from 'vue-router';
 
 import {
 	N8nEmptyState,
@@ -119,14 +127,16 @@ import {
 	N8nCallout,
 	N8nCard,
 	N8nCheckbox,
+	N8nDropdownMenu,
 	N8nIcon,
+	N8nIconButton,
 	N8nInfoTip,
-	N8nInlineTextEdit,
 	N8nInputLabel,
 	N8nLink,
 	N8nText,
+	N8nTooltip,
 } from '@n8n/design-system';
-import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 const SEARCH_DEBOUNCE_TIME = getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH);
 const FILTERS_DEBOUNCE_TIME = 100;
@@ -147,7 +157,9 @@ const StatusFilter = {
 /** Maps sort values from the ResourcesListLayout component to values expected by workflows endpoint */
 const WORKFLOWS_SORT_MAP = {
 	lastUpdated: 'updatedAt:desc',
+	updatedAsc: 'updatedAt:asc',
 	lastCreated: 'createdAt:desc',
+	createdAsc: 'createdAt:asc',
 	nameAsc: 'name:asc',
 	nameDesc: 'name:desc',
 } as const;
@@ -238,8 +250,7 @@ const resourcesListLayoutRef = useTemplateRef('resourcesListLayout');
 
 const workflowsAndFolders = ref<WorkflowListResource[]>([]);
 
-const currentPage = ref(1);
-const pageSize = ref(DEFAULT_WORKFLOW_PAGE_SIZE);
+const batches = useLoadMoreBatches(DEFAULT_WORKFLOW_PAGE_SIZE);
 const currentSort = ref('updatedAt:desc');
 
 const currentFolderId = ref<string | null>(null);
@@ -337,6 +348,29 @@ const isWorkflowCardMcpToggleEnabled = computed(() =>
 	),
 );
 
+const resourceListColumns = useResourceListColumns();
+const openWorkflowInAssistantStore = useOpenWorkflowInAssistantStore();
+
+const listColumns = computed<ResourceListColumn[]>(() => [
+	resourceListColumns.name(),
+	...(showCardsBadge.value ? [resourceListColumns.location()] : []),
+	resourceListColumns.updated(),
+	resourceListColumns.created(),
+	...(isWorkflowCardMcpToggleEnabled.value && mcpModuleActive.value
+		? [
+				{
+					key: 'mcp',
+					label: i18n.baseText('resourcesList.column.mcp'),
+					width: RESOURCE_LIST_COLUMN_WIDTH.narrow,
+					priority: 2 as const,
+				},
+			]
+		: []),
+	resourceListColumns.dependencies(),
+	// Experiment cleanup: the second button belongs to openWorkflowInAssistant.
+	resourceListColumns.actions(openWorkflowInAssistantStore.showsOptedOutCardButton ? 2 : 1),
+]);
+
 const showFolders = computed(() => {
 	return foldersEnabled.value && !projectPages.isOverviewSubPage && !projectPages.isSharedSubPage;
 });
@@ -345,15 +379,20 @@ const currentFolder = computed(() => {
 	return currentFolderId.value ? foldersStore.breadcrumbsCache[currentFolderId.value] : null;
 });
 
-const currentFolderParent = computed(() => {
-	return currentFolder.value?.parentFolder
-		? foldersStore.breadcrumbsCache[currentFolder.value.parentFolder]
-		: null;
+// Inside a folder, the page header shows the path to the folder and holds its actions
+const showMainBreadcrumbs = computed(() => {
+	return showFolders.value && !!currentFolderId.value && currentFolder.value !== null;
 });
 
-const showMainBreadcrumbs = computed(() => {
-	return showFolders.value && (!currentFolderId.value || currentFolder.value !== null);
+const folderRoute = (folderId: string): RouteLocationRaw => ({
+	name: VIEWS.PROJECTS_FOLDERS,
+	params: { projectId: currentBreadcrumbsProject.value?.id, folderId },
 });
+
+const projectRootRoute = computed<RouteLocationRaw>(() => ({
+	name: VIEWS.PROJECTS_WORKFLOWS,
+	params: { projectId: currentBreadcrumbsProject.value?.id },
+}));
 
 const isDragging = computed(() => {
 	return foldersStore.draggedElement !== null;
@@ -507,6 +546,29 @@ const mcpAccessBreadcrumbsAction = computed<BreadcrumbAction | null>(() => {
 	};
 });
 
+type HeaderMenuItem = DropdownMenuItemProps<string, { tooltip?: string }>;
+
+function toHeaderMenuItem(action: BreadcrumbAction): HeaderMenuItem {
+	return {
+		id: action.value,
+		testId: `action-${action.value}`,
+		label: action.label,
+		disabled: action.disabled,
+		children: action.children?.map(toHeaderMenuItem),
+		data: action.tooltip ? { tooltip: action.tooltip } : undefined,
+		suppressCloseAutoFocus: action.suppressCloseAutoFocus,
+	};
+}
+
+// The page header holds the actions of the open folder. The project root has its own
+// header, so there it holds only the MCP access action.
+const projectHeaderMenuItems = computed<HeaderMenuItem[]>(() => {
+	if (showMainBreadcrumbs.value) return breadcrumbsActions.value.map(toHeaderMenuItem);
+	const mcpAction = mcpAccessBreadcrumbsAction.value;
+	if (currentFolderId.value || !mcpAction) return [];
+	return [toHeaderMenuItem(mcpAction)];
+});
+
 const breadcrumbsActions = computed<BreadcrumbAction[]>(() => {
 	const actions = currentFolder.value
 		? mainBreadcrumbsActions.value
@@ -614,6 +676,9 @@ const hasFilters = computed(() => {
 // inform the user how to reveal them
 const showArchivedOnlyHint = computed(() => {
 	return (
+		// Only a finished load can tell that everything here is archived. While the list
+		// loads, no rows are known yet but the stored count already is.
+		!loading.value &&
 		workflowsAndFolders.value.length === 0 &&
 		!hasFilters.value &&
 		!filters.value.showArchived &&
@@ -759,9 +824,11 @@ const onFolderDeleted = async (payload: {
 	});
 };
 
+// The weekly summary shows only on the Overview workflows list.
 const showInsights = computed(() => {
 	return (
 		projectPages.isOverviewSubPage &&
+		!projectPages.isSharedSubPage &&
 		insightsStore.isSummaryEnabled &&
 		(workflowListResources.value.length > 0 ||
 			(!personalizedTemplatesV2Store.isFeatureEnabled() &&
@@ -891,21 +958,8 @@ const initialize = async () => {
 	}
 };
 
-/**
- * Fetches:
- * - Current workflows and folders page
- * - Total count of workflows and folders in the current project
- * - Path to the current folder (if not cached)
- */
-const fetchWorkflows = async () => {
-	const isCurrent = nextFetch();
-
-	// We debounce here so that fast enough fetches don't trigger
-	// the placeholder graphics for a few milliseconds, which would cause a flicker
-	const delayedLoading = debounce(() => {
-		loading.value = true;
-	}, 300);
-
+/** The project, filters and sort of the current list */
+const getWorkflowsListQuery = () => {
 	const routeProjectId = route.params?.projectId as string | undefined;
 	const homeProjectFilter = filters.value.homeProject || undefined;
 	const parentFolder = (route.params?.folderId as string) || undefined;
@@ -925,36 +979,95 @@ const fetchWorkflows = async () => {
 		? filters.value.executionBlockedBy
 		: undefined;
 
-	// Only fetch folders if showFolders is enabled and there are not tags or active filter applied.
-	// The folder query ignores these filters, so folders would stay in the list and in the count.
-	const fetchFolders =
-		showFolders.value && !tags.length && activeFilter === undefined && !executionBlockedBy;
+	return {
+		projectId: routeProjectId ?? homeProjectFilter,
+		sortBy: currentSort.value,
+		filters: {
+			query: filters.value.search || undefined,
+			active: activeFilter,
+			isArchived: archivedFilter,
+			tags: tags.length ? tags : undefined,
+			executionBlockedBy,
+			parentFolderId: getParentFolderId(parentFolder),
+		},
+		// Only fetch folders if showFolders is enabled and there are not tags or active filter applied.
+		// The folder query ignores these filters, so folders would stay in the list and in the count.
+		includeFolders:
+			showFolders.value && !tags.length && activeFilter === undefined && !executionBlockedBy,
+		onlySharedWithMe: projectPages.isSharedSubPage,
+	};
+};
+
+/** Fetches the batch after the loaded rows */
+const fetchWorkflowsBatch = async (range: BatchRange) => {
+	const query = getWorkflowsListQuery();
+	const { data } = await workflowsListStore.fetchWorkflowsRange(
+		query.projectId,
+		range,
+		query.sortBy,
+		query.filters,
+		query.includeFolders,
+		query.onlySharedWithMe,
+	);
+	return data;
+};
+
+const onResourcesFetched = (resources: WorkflowListResource[]) => {
+	foldersStore.cacheFolders(
+		resources
+			.filter((resource) => resource.resource === 'folder')
+			.map((r) => ({ id: r.id, name: r.name, parentFolder: r.parentFolder?.id })),
+	);
+
+	// Async-fetch dependency counts for visible workflows (fire-and-forget)
+	// in the overview page we don't have a resource type
+	const workflowIds = resources
+		.filter((r) => r.resource === 'workflow' || r.resource === undefined)
+		.map((r) => r.id);
+	if (workflowIds.length > 0) {
+		void fetchDependencyCounts(workflowIds, 'workflow');
+	}
+};
+
+/**
+ * Fetches:
+ * - All loaded batches of workflows and folders
+ * - Total count of workflows and folders in the current project
+ * - Path to the current folder (if not cached)
+ */
+const fetchWorkflows = async () => {
+	const isCurrent = nextFetch();
+	const [firstRange, ...moreRanges] = batches.startRefresh();
+
+	// We debounce here so that fast enough fetches don't trigger
+	// the placeholder graphics for a few milliseconds, which would cause a flicker
+	const delayedLoading = debounce(() => {
+		loading.value = true;
+	}, 300);
+
+	const routeProjectId = route.params?.projectId as string | undefined;
+	const parentFolder = (route.params?.folderId as string) || undefined;
 
 	try {
-		const fetchedResources = await workflowsListStore.fetchWorkflowsPage(
-			routeProjectId ?? homeProjectFilter,
-			currentPage.value,
-			pageSize.value,
-			currentSort.value,
-			{
-				query: filters.value.search || undefined,
-				active: activeFilter,
-				isArchived: archivedFilter,
-				tags: tags.length ? tags : undefined,
-				executionBlockedBy,
-				parentFolderId: getParentFolderId(parentFolder),
-			},
-			fetchFolders,
-			projectPages.isSharedSubPage,
-		);
+		const query = getWorkflowsListQuery();
+		// The first range is the first page; the server caps the rows of one request.
+		const [firstPage, ...morePages] = await Promise.all([
+			workflowsListStore.fetchWorkflowsPage(
+				query.projectId,
+				1,
+				firstRange.take,
+				query.sortBy,
+				query.filters,
+				query.includeFolders,
+				query.onlySharedWithMe,
+			),
+			...moreRanges.map(fetchWorkflowsBatch),
+		]);
+		const fetchedResources = [...firstPage, ...morePages.flat()];
 
 		if (!isCurrent()) return [];
 
-		foldersStore.cacheFolders(
-			fetchedResources
-				.filter((resource) => resource.resource === 'folder')
-				.map((r) => ({ id: r.id, name: r.name, parentFolder: r.parentFolder?.id })),
-		);
+		onResourcesFetched(fetchedResources);
 
 		// This is for the case when user lands straight on a folder page
 		const isCurrentFolderCached = foldersStore.breadcrumbsCache[parentFolder ?? ''] !== undefined;
@@ -967,15 +1080,6 @@ const fetchWorkflows = async () => {
 		}
 
 		workflowsAndFolders.value = fetchedResources;
-
-		// Async-fetch dependency counts for visible workflows (fire-and-forget)
-		// in the overview page we don't have a resource type
-		const workflowIds = fetchedResources
-			.filter((r) => r.resource === 'workflow' || r.resource === undefined)
-			.map((r) => r.id);
-		if (workflowIds.length > 0) {
-			void fetchDependencyCounts(workflowIds, 'workflow');
-		}
 
 		// Toggle ownership cards visibility only after we have fetched the workflows
 		showCardsBadge.value =
@@ -993,6 +1097,7 @@ const fetchWorkflows = async () => {
 		void router.push({ name: VIEWS.PROJECTS_FOLDERS, params: { projectId: routeProjectId } });
 		return [];
 	} finally {
+		batches.endRefresh();
 		delayedLoading.cancel();
 		if (isCurrent()) {
 			loading.value = false;
@@ -1000,6 +1105,28 @@ const fetchWorkflows = async () => {
 				breadcrumbsLoading.value = false;
 			}
 		}
+	}
+};
+
+const loadMoreWorkflows = async () => {
+	try {
+		await batches.loadMore(
+			workflowsAndFolders.value.length,
+			fetchWorkflowsBatch,
+			(fetchedResources) => {
+				// A row can move between batches if it changed since the last request
+				const loadedKeys = new Set(workflowsAndFolders.value.map((r) => `${r.resource}:${r.id}`));
+				const newResources = fetchedResources.filter(
+					(r) => !loadedKeys.has(`${r.resource}:${r.id}`),
+				);
+				if (newResources.length === 0) return false;
+				workflowsAndFolders.value = [...workflowsAndFolders.value, ...newResources];
+				onResourcesFetched(newResources);
+				return true;
+			},
+		);
+	} catch (error) {
+		toast.showError(error, i18n.baseText('resourcesList.loadMore.error'));
 	}
 };
 
@@ -1028,7 +1155,7 @@ const getParentFolderId = (routeId?: string) => {
 
 // Filter and sort methods
 const onFiltersUpdated = async () => {
-	currentPage.value = 1;
+	batches.reset();
 	void saveFiltersOnQueryString();
 	if (!loading.value) {
 		await callDebounced(fetchWorkflows, { debounceTime: FILTERS_DEBOUNCE_TIME, trailing: true });
@@ -1036,7 +1163,7 @@ const onFiltersUpdated = async () => {
 };
 
 const onSearchUpdated = async (search: string) => {
-	currentPage.value = 1;
+	batches.reset();
 	void saveFiltersOnQueryString();
 	if (search) {
 		await callDebounced(fetchWorkflows, { debounceTime: SEARCH_DEBOUNCE_TIME, trailing: true });
@@ -1047,13 +1174,8 @@ const onSearchUpdated = async (search: string) => {
 };
 
 const setPaginationAndSort = async (payload: SortingAndPaginationUpdates) => {
-	if (payload.page) {
-		currentPage.value = payload.page;
-	}
-	if (payload.pageSize) {
-		pageSize.value = payload.pageSize;
-	}
 	if (payload.sort) {
+		batches.reset();
 		currentSort.value =
 			WORKFLOWS_SORT_MAP[payload.sort as keyof typeof WORKFLOWS_SORT_MAP] ?? 'updatedAt:desc';
 	}
@@ -1068,7 +1190,7 @@ const setPaginationAndSort = async (payload: SortingAndPaginationUpdates) => {
 const onClickTag = async (tagId: string) => {
 	if (!filters.value.tags.includes(tagId)) {
 		filters.value.tags.push(tagId);
-		currentPage.value = 1;
+		batches.reset();
 		void saveFiltersOnQueryString();
 		await fetchWorkflows();
 	}
@@ -1504,21 +1626,6 @@ const moveResourceOnDrop = async (draggedResource: DragTarget, dropTarget: DropT
 };
 
 // Breadcrumbs methods
-
-const onBreadcrumbItemClick = (item: PathItem) => {
-	if (item.href) {
-		loading.value = true;
-		void router
-			.push(item.href)
-			.then(() => {
-				currentFolderId.value = item.id;
-				loading.value = false;
-			})
-			.catch((error) => {
-				toast.showError(error, i18n.baseText('folders.open.error.title'));
-			});
-	}
-};
 
 // Folder actions
 
@@ -2227,7 +2334,7 @@ const onCreateWorkflowClick = () => {
 
 const renameInput = useTemplateRef('renameInput');
 function onNameToggle() {
-	renameInput.value?.forceFocus();
+	renameInput.value?.focusRename();
 }
 
 const onNameSubmit = async (name: string) => {
@@ -2245,7 +2352,7 @@ const onNameSubmit = async (name: string) => {
 	}
 
 	if (newName === currentFolder.value.name) {
-		renameInput.value?.forceCancel();
+		renameInput.value?.cancelRename();
 		return;
 	}
 
@@ -2256,7 +2363,7 @@ const onNameSubmit = async (name: string) => {
 			message: validationResult,
 			type: 'error',
 		});
-		renameInput.value?.forceCancel();
+		renameInput.value?.cancelRename();
 		return;
 	} else {
 		try {
@@ -2274,7 +2381,7 @@ const onNameSubmit = async (name: string) => {
 			});
 		} catch (error) {
 			toast.showError(error, i18n.baseText('folders.rename.error.title'));
-			renameInput.value?.forceCancel();
+			renameInput.value?.cancelRename();
 		}
 	}
 };
@@ -2294,16 +2401,20 @@ const onNameSubmit = async (name: string) => {
 	<ResourcesListLayout
 		v-else
 		ref="resourcesListLayout"
+		:sort-options="RESOURCE_LIST_SORT_OPTIONS"
 		v-model:filters="filters"
 		resource-key="workflows"
 		type="list-paginated"
 		:resources="workflowListResources"
 		:type-props="{ itemSize: 80 }"
+		:list-columns="listColumns"
 		:shareable="isShareable"
 		:initialize="initialize"
 		:disabled="readOnlyEnv || !projectPermissions.workflow.create"
 		:loading="false"
 		:resources-refreshing="loading"
+		:resources-loading-more="batches.isLoadingMore.value"
+		:resources-load-more-failed="batches.loadMoreFailed.value"
 		:custom-page-size="DEFAULT_WORKFLOW_PAGE_SIZE"
 		:total-items="workflowsListStore.totalWorkflowCount"
 		:dont-perform-sorting-and-filtering="true"
@@ -2312,6 +2423,7 @@ const onNameSubmit = async (name: string) => {
 		@update:search="onSearchUpdated"
 		@update:filters="onFiltersUpdated"
 		@update:pagination-and-sort="setPaginationAndSort"
+		@load-more="loadMoreWorkflows"
 		@mouseleave="folderHelpers.resetDropTarget"
 	>
 		<template #header>
@@ -2319,12 +2431,67 @@ const onNameSubmit = async (name: string) => {
 				:has-active-callouts="hasActiveCallouts"
 				@create-folder="createFolderInCurrent"
 			>
+				<template
+					v-if="showMainBreadcrumbs && currentFolder && currentBreadcrumbsProject"
+					#page="{ page }"
+				>
+					<FolderHeaderPath
+						ref="renameInput"
+						:page-label="page?.label ?? i18n.baseText('mainSidebar.workflows')"
+						:page-to="page?.to ?? projectRootRoute"
+						:project="{
+							id: currentBreadcrumbsProject.id,
+							name: currentBreadcrumbsProjectName ?? '',
+						}"
+						:current-folder="currentFolder"
+						:folder-to="folderRoute"
+						:read-only="readOnlyEnv || !hasPermissionToUpdateFolders"
+						@rename="onNameSubmit"
+						@folder-drop="onBreadCrumbsItemDrop({ id: $event.id, label: $event.name })"
+						@project-drop="moveFolderToProjectRoot($event.id, $event.name)"
+					/>
+				</template>
 				<InsightsSummary
 					v-if="showInsights"
 					:loading="insightsStore.weeklySummary.isLoading"
 					:summary="insightsStore.weeklySummary.state"
 					time-range="week"
 				/>
+				<template v-if="projectHeaderMenuItems.length" #actions>
+					<N8nDropdownMenu
+						:items="projectHeaderMenuItems"
+						placement="bottom-end"
+						content-test-id="project-header-actions-dropdown"
+						@select="onBreadCrumbsAction"
+					>
+						<template #trigger>
+							<N8nIconButton
+								variant="outline"
+								icon="ellipsis-12"
+								size="medium"
+								:aria-label="i18n.baseText('projects.header.moreActions')"
+								data-test-id="project-header-actions"
+							/>
+						</template>
+						<template #item-label="{ item, ui }">
+							<N8nTooltip
+								:disabled="!item.data?.tooltip"
+								:content="item.data?.tooltip"
+								placement="left"
+								:show-after="300"
+								teleported
+							>
+								<N8nText
+									:class="ui.class"
+									size="medium"
+									:color="item.disabled ? 'text-light' : 'text-dark'"
+								>
+									{{ item.label }}
+								</N8nText>
+							</N8nTooltip>
+						</template>
+					</N8nDropdownMenu>
+				</template>
 			</ProjectHeader>
 		</template>
 		<template #callout>
@@ -2401,42 +2568,6 @@ const onNameSubmit = async (name: string) => {
 				</template>
 			</N8nCallout>
 		</template>
-		<template #breadcrumbs>
-			<div v-if="breadcrumbsLoading" :class="$style['breadcrumbs-loading']">
-				<N8nLoading :loading="breadcrumbsLoading" :rows="1" variant="p" />
-			</div>
-			<div
-				v-else-if="showMainBreadcrumbs"
-				:class="$style['breadcrumbs-container']"
-				data-test-id="main-breadcrumbs"
-			>
-				<FolderBreadcrumbs
-					:current-folder="currentFolderParent"
-					:actions="breadcrumbsActions"
-					:hidden-items-trigger="isDragging ? 'hover' : 'click'"
-					:current-folder-as-link="true"
-					@item-selected="onBreadcrumbItemClick"
-					@action="onBreadCrumbsAction"
-					@item-drop="onBreadCrumbsItemDrop"
-					@project-drop="moveFolderToProjectRoot"
-				>
-					<template v-if="currentFolder" #append>
-						<span :class="$style['path-separator']">/</span>
-						<N8nInlineTextEdit
-							ref="renameInput"
-							:key="currentFolder?.id"
-							data-test-id="breadcrumbs-item-current"
-							:placeholder="i18n.baseText('folders.rename.placeholder')"
-							:model-value="currentFolder.name"
-							:max-length="30"
-							:read-only="readOnlyEnv || !hasPermissionToUpdateFolders"
-							:class="{ [$style.name]: true, [$style['pointer-disabled']]: isDragging }"
-							@update:model-value="onNameSubmit"
-						/>
-					</template>
-				</FolderBreadcrumbs>
-			</div>
-		</template>
 		<template #item="{ item: data, index }">
 			<Draggable
 				v-if="(data as FolderResource | WorkflowResource).resourceType === 'folder'"
@@ -2464,7 +2595,6 @@ const onNameSubmit = async (name: string) => {
 					:data-resourceid="(data as FolderResource).id"
 					:data-resourcename="(data as FolderResource).name"
 					:class="{
-						['mb-2xs']: true,
 						[$style['drag-active']]: isDragging,
 						[$style.dragging]:
 							foldersStore.draggedElement?.type === 'folder' &&
@@ -2476,7 +2606,6 @@ const onNameSubmit = async (name: string) => {
 					:show-mcp-access-actions="showMcpAccessActions"
 					data-target="folder"
 					data-droppable
-					class="mb-2xs"
 					@action="onFolderCardAction"
 					@mouseenter="folderHelpers.onDragEnter"
 					@mouseup="onFolderCardDrop"
@@ -2507,7 +2636,6 @@ const onNameSubmit = async (name: string) => {
 						data-test-id="resources-list-item-workflow"
 						data-target="workflow"
 						:class="{
-							['mb-2xs']: true,
 							[$style['drag-active']]: isDragging,
 							[$style.dragging]:
 								foldersStore.draggedElement?.type === 'workflow' &&
@@ -2543,7 +2671,6 @@ const onNameSubmit = async (name: string) => {
 		<template #empty>
 			<EmptySharedSectionActionBox
 				v-if="projectPages.isSharedSubPage && personalProject"
-				:personal-project="personalProject"
 				resource-type="workflows"
 			/>
 			<div v-else>
@@ -2628,7 +2755,6 @@ const onNameSubmit = async (name: string) => {
 				</N8nInfoTip>
 				<EmptySharedSectionActionBox
 					v-if="projectPages.isSharedSubPage && personalProject"
-					:personal-project="personalProject"
 					resource-type="workflows"
 				/>
 				<N8nEmptyState
@@ -2682,20 +2808,6 @@ const onNameSubmit = async (name: string) => {
 	}
 }
 
-.breadcrumbs-container {
-	display: flex;
-	align-items: center;
-	align-self: flex-end;
-}
-
-.breadcrumbs-loading {
-	:global(.el-skeleton__item) {
-		margin: 0;
-		height: 40px;
-		width: 400px;
-	}
-}
-
 .empty-folder-container {
 	button {
 		margin-top: var(--spacing--2xs);
@@ -2719,21 +2831,5 @@ const onNameSubmit = async (name: string) => {
 		border-color: var(--color--secondary);
 		background-color: var(--callout--color--background--secondary);
 	}
-}
-
-.path-separator {
-	font-size: var(--font-size--xl);
-	color: var(--color--foreground);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-}
-
-.name {
-	color: $custom-font-dark;
-	font-size: var(--font-size--sm);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-}
-
-.pointer-disabled {
-	pointer-events: none;
 }
 </style>

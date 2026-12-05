@@ -31,21 +31,6 @@ export const DataTableModule = defineFrontendModule({
 			meta: {
 				middleware: ['authenticated', 'custom'],
 			},
-			beforeEnter: (_to, _from, next) => {
-				// Refresh the weekly summary when entering the datatables route. The import is
-				// lazy and unawaited: this descriptor is in the boot graph through the shell
-				// manifest, and a chunk that fails to load must not hold up navigation.
-				void import('@n8n/frontend-module-insights')
-					.then(({ useInsightsStore }) => {
-						const insightsStore = useInsightsStore();
-						if (insightsStore.isSummaryEnabled) {
-							void insightsStore.weeklySummary.execute();
-						}
-					})
-					.catch(() => {});
-
-				next();
-			},
 		},
 		{
 			name: PROJECT_DATA_TABLES,

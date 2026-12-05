@@ -16,7 +16,6 @@ import { CommandBar } from './components/CommandBar';
 import { DeleteSecretsProviderModal } from './components/DeleteSecretsProviderModal';
 import { InteractionsPage } from './components/InteractionsPage';
 import { NotificationsPage } from './components/NotificationsPage';
-import { ProjectTabsComponent } from './components/ProjectTabsComponent';
 import { ResourceMoveModal } from './components/ResourceMoveModal';
 import { SecretsProviderConnectionModal } from './components/SecretsProviderConnectionModal';
 import { WorkflowMenu } from './components/WorkflowMenu';
@@ -131,7 +130,6 @@ export class n8nPage {
 	readonly settingsSso: SettingsSsoPage;
 
 	// Components
-	readonly projectTabs: ProjectTabsComponent;
 	readonly commandBar: CommandBar;
 	readonly workflowMenu: WorkflowMenu;
 	readonly workflowReviewControls: WorkflowReviewControls;
@@ -230,7 +228,6 @@ export class n8nPage {
 		this.settingsSso = new SettingsSsoPage(page);
 
 		// Components
-		this.projectTabs = new ProjectTabsComponent(page);
 		this.commandBar = new CommandBar(page);
 		this.workflowMenu = new WorkflowMenu(page);
 		this.workflowReviewControls = new WorkflowReviewControls(page);

@@ -16,8 +16,16 @@ import Entra from './custom/entra.svg';
 import FilledSquare from './custom/filled-square.svg';
 import Form from './custom/form.svg';
 import GripLinesVertical from './custom/grip-lines-vertical.svg';
+import FolderFilled from './custom/brand/folder--solid-16.svg';
+import BoxFilled from './custom/brand/cube--solid-16.svg';
 import GroupFilled from './custom/brand/group--solid-16.svg';
 import HourglassFilled from './custom/brand/hourglass--solid-16.svg';
+import HouseFilled from './custom/brand/home--solid-16.svg';
+import InboxFilled from './custom/brand/inbox--solid-16.svg';
+import LayersFilled from './custom/brand/layers--solid-16.svg';
+import N8nAssistantFilled from './custom/brand/n8n-assistant--solid-16.svg';
+import PinFilled from './custom/brand/thumbtack--solid-16.svg';
+import UserFilled from './custom/brand/person--solid-16.svg';
 import Linear from './custom/linear.svg';
 import Lovable from './custom/lovable.svg';
 import Mcp from './custom/mcp.svg';
@@ -351,6 +359,7 @@ import {
 import IconLucideAlignRight from '~icons/lucide/align-right';
 import IconLucideArchiveRestore from '~icons/lucide/archive-restore';
 import IconLucideArrowLeftRight from '~icons/lucide/arrow-left-right';
+import IconLucideArrowUpDown from '~icons/lucide/arrow-up-down';
 import IconLucideBookmark from '~icons/lucide/bookmark';
 import IconLucideCalculator from '~icons/lucide/calculator';
 import IconLucideCaseUpper from '~icons/lucide/case-upper';
@@ -674,6 +683,15 @@ export const updatedIconSet = {
 	'workflow-filled': NodeExtract,
 	'workflow-filled-12': WorkflowFilled12,
 	'star-filled': StarFilled,
+	// Solid twins of navigation icons, for the active or pinned item
+	'box-filled': BoxFilled,
+	'folder-filled': FolderFilled,
+	'house-filled': HouseFilled,
+	'inbox-filled': InboxFilled,
+	'layers-filled': LayersFilled,
+	'n8n-assistant-filled': N8nAssistantFilled,
+	'pin-filled': PinFilled,
+	'user-filled': UserFilled,
 	'vector-square': VectorSquare,
 	'continue-on-error': Continue,
 	'always-output-data': EmptyOutput,
@@ -824,6 +842,7 @@ export const updatedIconSet = {
 	'arrow-right-from-line': BrandArrowRightFromLine,
 	'arrow-right-to-line': BrandArrowRightToLine,
 	'arrow-up': BrandArrowUp,
+	'arrow-up-down': IconLucideArrowUpDown,
 	'arrow-up-right': BrandArrowUpRight,
 	'at-sign': BrandAtSign,
 	ban: BrandBan,

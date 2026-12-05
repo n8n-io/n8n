@@ -2,6 +2,12 @@
 import CredentialCard from '../components/CredentialCard.vue';
 import EmptySharedSectionActionBox from '@/features/core/folders/components/EmptySharedSectionActionBox.vue';
 import ResourcesListLayout from '@/app/components/layouts/ResourcesListLayout.vue';
+import {
+	RESOURCE_LIST_COLUMN_WIDTH,
+	RESOURCE_LIST_SORT_OPTIONS,
+	type ResourceListColumn,
+	useResourceListColumns,
+} from '@/app/components/layouts/resourceListColumns';
 import ResourcesListEmptyState from '@/app/components/layouts/ResourcesListEmptyState.vue';
 import type { BaseFilters, Resource } from '@/Interface';
 import type { ICredentialsResponse, ICredentialTypeMap } from '../credentials.types';
@@ -12,7 +18,6 @@ import { useProjectPages } from '@/features/collaboration/projects/composables/u
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { CREDENTIAL_EDIT_MODAL_KEY, CREDENTIAL_SELECT_MODAL_KEY } from '../credentials.constants';
 import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
-import { InsightsSummary, useInsightsStore } from '@n8n/frontend-module-insights';
 import { useExternalSecretsStore } from '@/features/integrations/externalSecrets.ee/externalSecrets.ee.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -62,7 +67,6 @@ const projectsStore = useProjectsStore();
 // Credentials-list credential help (shared with the new-credential dialog): opens
 // Instance AI in a new tab asking about the credential alone.
 const instanceAiCredentialHelp = useInstanceAiCredentialHelp();
-const insightsStore = useInsightsStore();
 const { fetchDependencyCounts } = useDependencies();
 
 const documentTitle = useDocumentTitle();
@@ -70,6 +74,23 @@ const route = useRoute();
 const router = useRouter();
 const telemetry = useTelemetry();
 const i18n = useI18n();
+const resourceListColumns = useResourceListColumns();
+
+const listColumns = computed<ResourceListColumn[]>(() => [
+	resourceListColumns.name(),
+	{
+		key: 'type',
+		label: i18n.baseText('resourcesList.column.type'),
+		width: RESOURCE_LIST_COLUMN_WIDTH.medium,
+		priority: 2,
+	},
+	// Credentials show a project badge without a folder path, so a medium column fits.
+	{ ...resourceListColumns.location(), width: RESOURCE_LIST_COLUMN_WIDTH.medium, priority: 3 },
+	resourceListColumns.updated(),
+	resourceListColumns.created(),
+	resourceListColumns.dependencies(),
+	resourceListColumns.actions(),
+]);
 const overview = useProjectPages();
 
 const USABILITY_REASON_LABEL_KEY: Record<CredentialTypeUsabilityReason, BaseTextKey> = {
@@ -101,7 +122,8 @@ const filters = ref<Filters>({
 		? { externalSecretsStore: route.query.externalSecretsStore.toString() }
 		: {}),
 } as Filters);
-const loading = ref(false);
+// The list loads on mount. Until then the store can still hold the credentials of another page.
+const loading = ref(true);
 
 const needsSetup = (credential: ICredentialsResponse): boolean => {
 	// Private (resolvable) credentials store their connection data per-user via a
@@ -370,31 +392,25 @@ onMounted(() => {
 <template>
 	<ResourcesListLayout
 		ref="layout"
+		:sort-options="RESOURCE_LIST_SORT_OPTIONS"
 		v-model:filters="filters"
 		resource-key="credentials"
 		:resources="allCredentials"
 		:initialize="initialize"
 		:additional-filters-handler="onFilter"
-		:type-props="{ itemSize: 77 }"
+		:type-props="{ itemSize: 54 }"
+		:list-columns="listColumns"
 		:loading="loading"
 		:disabled="readOnlyEnv || !projectPermissions.credential.create"
 		@update:filters="updateFilter"
 		@update:search="onSearchUpdated"
 	>
 		<template #header>
-			<ProjectHeader main-button="credential">
-				<InsightsSummary
-					v-if="overview.isOverviewSubPage && insightsStore.isSummaryEnabled"
-					:loading="insightsStore.weeklySummary.isLoading"
-					:summary="insightsStore.weeklySummary.state"
-					time-range="week"
-				/>
-			</ProjectHeader>
+			<ProjectHeader main-button="credential" />
 		</template>
 		<template #default="{ data }">
 			<CredentialCard
 				data-test-id="resources-list-item"
-				class="mb-2xs"
 				:data="data"
 				:read-only="data.readOnly"
 				:needs-setup="data.needsSetup"
@@ -481,7 +497,6 @@ onMounted(() => {
 		<template #empty>
 			<EmptySharedSectionActionBox
 				v-if="overview.isSharedSubPage && personalProject"
-				:personal-project="personalProject"
 				resource-type="credentials"
 			/>
 			<ResourcesListEmptyState

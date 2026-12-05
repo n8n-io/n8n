@@ -16,6 +16,11 @@ import NewBadge from '../NewBadge/NewBadge.vue';
 const props = defineProps<{
 	item: IMenuItem;
 	active?: boolean;
+	/**
+	 * What marks the item as current. `route`: the `active` prop or a route that matches the
+	 * item's route. `manual`: only the `active` prop, for a caller that decides it itself.
+	 */
+	activeState?: 'route' | 'manual';
 	empty?: boolean;
 	compact?: boolean;
 	level?: number;
@@ -125,6 +130,7 @@ const tooltipPlacement = computed(() => {
 					$style.menuItem,
 					{
 						[$style.active]: active,
+						[$style.routeMatch]: (activeState ?? 'route') === 'route',
 						[$style.compact]: compact,
 						[$style.disabled]: item.disabled,
 						[$style.clipOverflowLabel]: props.scrollLabelOnOverflow,
@@ -227,13 +233,14 @@ const tooltipPlacement = computed(() => {
 		color: var(--color--text--shade-1);
 	}
 
-	&:global(.router-link-active),
+	// Alpha fills stay visible on any surface, including the gray app sidebar.
+	&.routeMatch:global(.router-link-active),
 	&.active {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--active);
 	}
 
-	&:hover:not(.active):not(:global(.router-link-active)):not(.disabled) {
-		background-color: var(--color--background--light-1);
+	&:hover:not(.active):not(.routeMatch:global(.router-link-active)):not(.disabled) {
+		background-color: var(--background--hover);
 		color: var(--color--text--shade-1);
 	}
 

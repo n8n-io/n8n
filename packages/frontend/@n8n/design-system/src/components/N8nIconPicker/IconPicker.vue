@@ -1,12 +1,13 @@
 <script lang="ts" setup>
 import { isEmojiSupported } from 'is-emoji-supported';
-import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, nextTick, onBeforeUnmount, type Component } from 'vue';
 
 import { useI18n } from '../../composables/useI18n';
 import { useScrollEdges } from '../../composables/useScrollEdges';
 import N8nButton from '../N8nButton';
 import N8nIcon from '../N8nIcon';
-import type { IconName } from '../N8nIcon/icons';
+import { BRAND_ICON_PREFIX, isBrandIcon, withBrandIconStyle } from '../N8nIcon/brandIcons';
+import { deprecatedIconSet, updatedIconSet, type IconName } from '../N8nIcon/icons';
 import N8nIconButton from '../N8nIconButton';
 import N8nInput from '../N8nInput';
 import N8nPopover from '../N8nPopover';
@@ -26,7 +27,7 @@ import {
 import { ICON_PICKER_BLOCKLIST } from './iconPickerBlocklist';
 import type { LucideIconMeta } from './lucideIconData';
 import SkinTonePicker from './SkinTonePicker.vue';
-import type { IconOrEmoji } from './types';
+import { getIconColor, type IconOrEmoji } from './types';
 import { useIconPickerSearch } from './useIconPickerSearch';
 import { useProgressiveRender } from './useProgressiveRender';
 import {
@@ -92,6 +93,10 @@ const props = withDefaults(defineProps<Props>(), {
 const model = defineModel<IconOrEmoji>();
 
 const lucideData = ref<Record<string, LucideIconMeta> | null>(null);
+/** The n8n brand icons, in their outline form */
+const brandIconNames = ref<string[]>([]);
+/** The n8n icon that each n8n artwork belongs to, to tell which other icons draw the same artwork */
+const brandIconByComponent = ref<Map<Component, string>>(new Map());
 const rawEmojiSections = ref<EmojiSection[]>([]);
 const iconsLoaded = ref(false);
 const iconsLoading = ref(false);
@@ -114,9 +119,30 @@ const supportedEmojiSections = computed<EmojiSection[]>(() => {
 const availableLucideData = computed<Record<string, LucideIconMeta> | null>(() => {
 	if (!lucideData.value) return null;
 	return Object.fromEntries(
-		Object.entries(lucideData.value).filter(([name]) => !ICON_PICKER_BLOCKLIST.has(name)),
+		Object.entries(lucideData.value).filter(
+			([name]) => !ICON_PICKER_BLOCKLIST.has(name) && !drawsBrandIcon(name),
+		),
 	);
 });
+
+/**
+ * Some icon names draw an n8n icon instead of their Lucide icon. The n8n section lists that
+ * artwork, so the other sections leave these names out.
+ */
+function drawsBrandIcon(name: string): boolean {
+	return brandIconFor(name) !== undefined;
+}
+
+/** The n8n icon that an icon name draws, if any */
+function brandIconFor(name: string): string | undefined {
+	const component =
+		updatedIconSet[name as keyof typeof updatedIconSet] ??
+		deprecatedIconSet[name as keyof typeof deprecatedIconSet];
+	// Some names map to another icon name, not a component; those draw no n8n artwork.
+	return typeof component === 'object' || typeof component === 'function'
+		? brandIconByComponent.value.get(component)
+		: undefined;
+}
 
 /** Use the selected value type before the configured default tab. */
 function getDefaultTab(): TabType {
@@ -130,8 +156,20 @@ async function loadIconData() {
 	if (iconsLoaded.value || iconsLoading.value) return;
 	iconsLoading.value = true;
 	try {
-		const module = await import('./lucideIconData');
+		const [module, brandModule] = await Promise.all([
+			import('./lucideIconData'),
+			import('../N8nIcon/brand-picker-icons'),
+		]);
 		lucideData.value = module.lucideIcons;
+		brandIconNames.value = brandModule.brandIconNames;
+		const byComponent = new Map<Component, string>();
+		for (const name of brandModule.brandIconNames) {
+			const outline = brandModule.brandIconSet[name];
+			const filled = brandModule.brandIconSet[withBrandIconStyle(name, 'filled')];
+			if (outline) byComponent.set(outline, name);
+			if (filled && !byComponent.has(filled)) byComponent.set(filled, name);
+		}
+		brandIconByComponent.value = byComponent;
 		iconsLoaded.value = true;
 	} finally {
 		iconsLoading.value = false;
@@ -157,9 +195,11 @@ const tabs = computed<Array<{ value: string; label: string }>>(() => [
 ]);
 
 const selectedCategory = ref<string | null>(null);
-const selectedColor = ref<string | undefined>(
-	props.showColorPicker && model.value?.type === 'icon' ? model.value.color : undefined,
+/** The saved icon color. The old default gray reads as the default color. */
+const savedColor = computed(() =>
+	model.value?.type === 'icon' ? getIconColor(model.value.color) : undefined,
 );
+const selectedColor = ref<string | undefined>(props.showColorPicker ? savedColor.value : undefined);
 const buttonIconName = computed<IconName>(() =>
 	model.value?.type === 'icon' ? (model.value.value as IconName) : 'smile',
 );
@@ -184,11 +224,53 @@ const { filteredIcons, filteredIconSections, filteredEmojiSections } = useIconPi
 );
 
 const isSearching = computed(() => searchQuery.value.trim().length > 0);
-const iconRows = computed<IconPickerVirtualRow[]>(() =>
-	isSearching.value
-		? buildIconSearchRows(filteredIcons.value)
-		: buildIconBrowseRows(filteredIconSections.value),
+/**
+ * The search words of the icons that draw an n8n icon, by n8n icon. These icons are left out
+ * of the other sections, so a search for "mail" still finds the n8n envelope.
+ */
+const brandIconExtraKeywords = computed(() => {
+	const keywords = new Map<string, string[]>();
+	for (const [name, meta] of Object.entries(lucideData.value ?? {})) {
+		if (ICON_PICKER_BLOCKLIST.has(name)) continue;
+		const brandName = brandIconFor(name);
+		if (!brandName) continue;
+		keywords.set(brandName, [...(keywords.get(brandName) ?? []), name, ...meta.keywords]);
+	}
+	return keywords;
+});
+
+/** The n8n icons as search and section entries */
+const brandIconEntries = computed<Array<[string, LucideIconMeta]>>(() =>
+	brandIconNames.value.map((name) => [
+		name,
+		{
+			keywords: [
+				...name.slice(BRAND_ICON_PREFIX.length).split('-'),
+				...(brandIconExtraKeywords.value.get(name) ?? []),
+			],
+			categories: [],
+		},
+	]),
 );
+
+const matchingBrandIcons = computed(() => {
+	const tokens = searchQuery.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+	return brandIconEntries.value.filter(([, meta]) =>
+		tokens.every((token) => meta.keywords.some((keyword) => keyword.includes(token))),
+	);
+});
+
+// The n8n icons come first: they match the rest of the product.
+const iconRows = computed<IconPickerVirtualRow[]>(() => {
+	if (isSearching.value) {
+		return buildIconSearchRows([...matchingBrandIcons.value, ...filteredIcons.value]);
+	}
+	const brandSection =
+		!selectedCategory.value && brandIconEntries.value.length > 0
+			? [{ key: 'n8n', labelKey: 'iconPicker.iconSection.n8n', icons: brandIconEntries.value }]
+			: [];
+	return buildIconBrowseRows([...brandSection, ...filteredIconSections.value]);
+});
 const emojiRows = computed<IconPickerVirtualRow[]>(() =>
 	buildEmojiRows(filteredEmojiSections.value),
 );
@@ -243,8 +325,7 @@ async function handlePopupOpen() {
 	selectedTab.value = getDefaultTab();
 	searchQuery.value = '';
 	selectedCategory.value = null;
-	selectedColor.value =
-		props.showColorPicker && model.value?.type === 'icon' ? model.value.color : undefined;
+	selectedColor.value = props.showColorPicker ? savedColor.value : undefined;
 	loadActiveTabData();
 	startProgressiveRender();
 	await nextTick();
@@ -477,9 +558,7 @@ function handlePickerKeyup(event: KeyboardEvent) {
 						:aria-expanded="popupVisible"
 						aria-haspopup="true"
 						data-test-id="icon-picker-button"
-						:style="
-							model?.type === 'icon' && model.color ? { color: `var(${model.color})` } : undefined
-						"
+						:style="savedColor ? { color: `var(${savedColor})` } : undefined"
 						@click.stop="popupVisible = !popupVisible"
 					/>
 					<N8nButton
@@ -636,7 +715,8 @@ function handlePickerKeyup(event: KeyboardEvent) {
 									@blur="hideItemTooltip"
 									@click="selectIcon({ type: 'icon', value: name, color: selectedColor })"
 								>
-									<N8nIcon :icon="name" :size="20" />
+									<!-- The n8n icons are drawn for 16px, so they stay crisp at that size. -->
+									<N8nIcon :icon="name" :size="isBrandIcon(name) ? 16 : 20" />
 								</N8nButton>
 							</div>
 						</template>

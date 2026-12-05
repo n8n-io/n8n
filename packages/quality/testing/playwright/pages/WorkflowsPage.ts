@@ -42,6 +42,10 @@ export class WorkflowsPage extends BasePage {
 		return this.projectHeader.getProjectName();
 	}
 
+	getHeaderTitle() {
+		return this.projectHeader.getTitle();
+	}
+
 	getSearchBar() {
 		return this.getResourcesListSearch();
 	}
@@ -119,16 +123,17 @@ export class WorkflowsPage extends BasePage {
 	async filterByTag(tag: string) {
 		await this.filterByTags([tag]);
 	}
+	/** The page header holds the actions of the open folder. */
 	getFolderBreadcrumbsActions() {
-		return this.page.getByTestId('folder-breadcrumbs-actions');
+		return this.page.getByTestId('project-header-actions');
 	}
 
 	getFolderBreadcrumbsActionToggle() {
-		return this.actionToggle.root;
+		return this.page.getByTestId('project-header-actions-dropdown');
 	}
 
 	getFolderBreadcrumbsAction(actionName: string) {
-		return this.actionToggle.getAction(actionName);
+		return this.getFolderBreadcrumbsActionToggle().getByTestId(`action-${actionName}`);
 	}
 
 	// Add region for actions

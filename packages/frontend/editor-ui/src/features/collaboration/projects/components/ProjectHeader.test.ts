@@ -1,5 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
 import { createComponentRenderer } from '@/__tests__/render';
+import { ResourceListToolbarTargetKey } from '@/app/components/layouts/resourceListToolbar';
 import { mockedStore } from '@/__tests__/utils';
 import { createTestProject } from '../__tests__/utils';
 import * as router from 'vue-router';
@@ -9,10 +10,7 @@ import { useProjectsStore } from '../projects.store';
 import type { Project, ProjectListItem } from '../projects.types';
 import { ProjectTypes } from '../projects.types';
 import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
-import {
-	PERSONAL_SELF_HEALING_VIEW,
-	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
-} from '@n8n/frontend-constants/self-healing';
+import { PERSONAL_SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
 import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -48,6 +46,23 @@ vi.mock('@/experiments/customMcpServers/customMcpServersEnabled', () => ({
 }));
 vi.mock('@n8n/frontend-module-mcp-servers', () => ({
 	openCreateMcpServerDialog: mcpServers.openCreateMcpServerDialog,
+}));
+// The navigation decides the page name for the title path.
+const navigationPage = vi.hoisted(() => ({
+	current: { id: 'credentials', label: 'Credentials', active: true } as
+		| { id: string; label: string; active: boolean; pagePreview?: boolean }
+		| undefined,
+}));
+vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
+	useAppNavigation: () => ({
+		currentLocation: {
+			get value() {
+				return navigationPage.current
+					? { rootTo: '/projects/p1', page: navigationPage.current }
+					: undefined;
+			},
+		},
+	}),
 }));
 
 const trackClickedNewAgent = vi.fn();
@@ -94,6 +109,7 @@ const renderComponent = createComponentRenderer(ProjectHeader, {
 		stubs: {
 			ProjectTabs: projectTabsSpy,
 			ProjectCreateResource: ProjectCreateResourceStub,
+			RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
 		},
 	},
 });
@@ -114,6 +130,7 @@ describe('ProjectHeader', () => {
 		usersStore = mockedStore(useUsersStore);
 		uiStore = mockedStore(useUIStore);
 		projectPages = useProjectPages();
+		navigationPage.current = undefined;
 
 		projectsStore.teamProjectsLimit = -1;
 		settingsStore.settings.folders = { enabled: false };
@@ -135,6 +152,45 @@ describe('ProjectHeader', () => {
 
 	afterEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it('should give a list layout a place for its toolbar before the main button', async () => {
+		const setToolbarTarget = vi.fn();
+		const { getByTestId } = renderComponent({
+			global: { provide: { [ResourceListToolbarTargetKey]: setToolbarTarget } },
+		});
+
+		const toolbar = getByTestId('project-header-list-toolbar');
+		expect(setToolbarTarget).toHaveBeenCalledWith(toolbar);
+		expect(toolbar.parentElement).toContainElement(getByTestId('add-resource-buttons'));
+		// The read-only tooltip wraps the create actions only.
+		expect(getByTestId('add-resource-buttons').parentElement).not.toContainElement(toolbar);
+	});
+
+	it('should put the list toolbar before the main button on the shared pages too', async () => {
+		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
+		const setToolbarTarget = vi.fn();
+		const { getByTestId, getAllByTestId } = renderComponent({
+			global: { provide: { [ResourceListToolbarTargetKey]: setToolbarTarget } },
+		});
+
+		const toolbar = getByTestId('project-header-list-toolbar');
+		expect(getAllByTestId('project-header-list-toolbar')).toHaveLength(1);
+		expect(setToolbarTarget).toHaveBeenCalledWith(toolbar);
+		expect(toolbar.parentElement).toContainElement(getByTestId('add-resource-buttons'));
+	});
+
+	it('should hide the create button on a page that creates nothing', async () => {
+		const { queryByTestId } = renderComponent({ props: { hideCreateButton: true } });
+
+		expect(queryByTestId('add-resource-buttons')).not.toBeInTheDocument();
+	});
+
+	it('should not render a toolbar place outside a list layout', async () => {
+		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
+		const { queryByTestId } = renderComponent();
+
+		expect(queryByTestId('project-header-list-toolbar')).not.toBeInTheDocument();
 	});
 
 	it('should not render title icon on overview page', async () => {
@@ -159,51 +215,47 @@ describe('ProjectHeader', () => {
 		expect(container.querySelector('svg[data-icon=layers]')).toBeVisible();
 	});
 
-	it('Overview: should render the correct title and subtitle', async () => {
+	it('Overview: should render the correct title and no subtitle', async () => {
 		settingsStore.isDataTableFeatureEnabled = false;
 		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(true);
-		const { getByTestId, rerender } = renderComponent();
-		const overviewSubtitle = 'All the workflows, credentials and executions you have access to';
+		const { getByTestId, queryByTestId, rerender } = renderComponent();
 
 		await rerender({});
 
 		expect(getByTestId('project-name')).toHaveTextContent('Overview');
-		expect(getByTestId('project-subtitle')).toHaveTextContent(overviewSubtitle);
+		expect(queryByTestId('project-subtitle')).not.toBeInTheDocument();
 	});
 
-	it('Shared with you: should render the correct title and subtitle', async () => {
+	it('Shared with you: should render the correct title and no subtitle', async () => {
 		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
 		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
-		const { getByTestId, rerender } = renderComponent();
-		const sharedSubtitle = 'Workflows and credentials other users have shared with you';
+		const { getByTestId, queryByTestId, rerender } = renderComponent();
 
 		await rerender({});
 
 		expect(getByTestId('project-name')).toHaveTextContent('Shared with you');
-		expect(getByTestId('project-subtitle')).toHaveTextContent(sharedSubtitle);
+		expect(queryByTestId('project-subtitle')).not.toBeInTheDocument();
 	});
 
-	it('Personal: should render the correct title and subtitle', async () => {
+	it('Personal: should render the correct title and no subtitle', async () => {
 		settingsStore.isDataTableFeatureEnabled = false;
 		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
 		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
-		const { getByTestId, rerender } = renderComponent();
-		const personalSubtitle = 'Workflows and credentials owned by you';
+		const { getByTestId, queryByTestId, rerender } = renderComponent();
 
 		projectsStore.currentProject = { type: ProjectTypes.Personal } as Project;
 
 		await rerender({});
 
 		expect(getByTestId('project-name')).toHaveTextContent('Personal');
-		expect(getByTestId('project-subtitle')).toHaveTextContent(personalSubtitle);
+		expect(queryByTestId('project-subtitle')).not.toBeInTheDocument();
 	});
 
 	it('Personal: should render the correct title when currentProject is null but personalProject exists', async () => {
 		settingsStore.isDataTableFeatureEnabled = false;
 		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
 		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
-		const { getByTestId, rerender } = renderComponent();
-		const personalSubtitle = 'Workflows and credentials owned by you';
+		const { getByTestId, queryByTestId, rerender } = renderComponent();
 
 		projectsStore.currentProject = null;
 		projectsStore.personalProject = { type: ProjectTypes.Personal } as Project;
@@ -211,7 +263,112 @@ describe('ProjectHeader', () => {
 		await rerender({});
 
 		expect(getByTestId('project-name')).toHaveTextContent('Personal');
-		expect(getByTestId('project-subtitle')).toHaveTextContent(personalSubtitle);
+		expect(queryByTestId('project-subtitle')).not.toBeInTheDocument();
+	});
+
+	describe('page path', () => {
+		beforeEach(() => {
+			navigationPage.current = { id: 'credentials', label: 'Credentials', active: true };
+			projectsStore.currentProject = { name: 'My Project' } as Project;
+		});
+
+		it('shows the project and the page while the navigation panel is collapsed', () => {
+			uiStore.sidebarMenuCollapsed = true;
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('project-page-path')).toBeInTheDocument();
+			expect(getByTestId('project-name')).toHaveTextContent('My Project');
+			// The path only tells where the page is, so it links nowhere.
+			expect(getByTestId('project-page-path').querySelector('a')).toBeNull();
+			expect(getByTestId('project-page-name')).toHaveTextContent('Credentials');
+		});
+
+		it('shows the page name, without the project star, while the navigation panel is open', () => {
+			uiStore.sidebarMenuCollapsed = false;
+			projectsStore.currentProject = { name: 'My Project', type: 'team' } as Project;
+			const { getByTestId, queryByTestId } = renderComponent();
+
+			expect(queryByTestId('project-page-path')).not.toBeInTheDocument();
+			expect(queryByTestId('project-name')).not.toBeInTheDocument();
+			expect(getByTestId('project-page-name')).toHaveTextContent('Credentials');
+			expect(queryByTestId('project-favorite-btn')).not.toBeInTheDocument();
+		});
+
+		it('shows a Preview tag after the title of a preview page', () => {
+			uiStore.sidebarMenuCollapsed = false;
+			navigationPage.current = { id: 'agents', label: 'Agents', active: true, pagePreview: true };
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('project-page-name')).toHaveTextContent('Agents');
+			expect(getByTestId('project-page-preview')).toBeInTheDocument();
+		});
+
+		it('shows no Preview tag after the title of other pages', () => {
+			uiStore.sidebarMenuCollapsed = false;
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('project-page-preview')).not.toBeInTheDocument();
+		});
+
+		it('leaves the project star out of the page path', () => {
+			uiStore.sidebarMenuCollapsed = true;
+			projectsStore.currentProject = { name: 'My Project', type: 'team' } as Project;
+			const { getByTestId, queryByTestId } = renderComponent();
+
+			expect(getByTestId('project-page-path')).toBeInTheDocument();
+			expect(queryByTestId('project-favorite-btn')).not.toBeInTheDocument();
+		});
+
+		it.each([
+			['collapsed', true],
+			['open', false],
+		])('lets the page continue the path while the navigation panel is %s', (_, collapsed) => {
+			uiStore.sidebarMenuCollapsed = collapsed;
+			const { getByTestId, queryByTestId } = renderComponent({
+				slots: {
+					page: '<template #page="{ page }"><span data-test-id="page-slot">{{ page.label }} › Folder</span></template>',
+				},
+			});
+
+			expect(getByTestId('page-slot')).toHaveTextContent('Credentials › Folder');
+			expect(queryByTestId('project-page-name')).not.toBeInTheDocument();
+		});
+
+		it('shows only the project when the navigation has no page for the route', () => {
+			uiStore.sidebarMenuCollapsed = true;
+			navigationPage.current = undefined;
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('project-page-path')).not.toBeInTheDocument();
+		});
+
+		it('shows the tabs for a project that the navigation does not list', () => {
+			navigationPage.current = undefined;
+			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
+			renderComponent();
+
+			expect(projectTabsSpy).toHaveBeenCalled();
+		});
+
+		it.each([
+			['collapsed', true],
+			['open', false],
+		])(
+			'lets the page continue the path without a navigation page while the panel is %s',
+			(_, collapsed) => {
+				uiStore.sidebarMenuCollapsed = collapsed;
+				navigationPage.current = undefined;
+				projectsStore.currentProject = { name: 'Their Project', type: 'personal' } as Project;
+				const { getByTestId } = renderComponent({
+					slots: {
+						page: '<template #page="{ page }"><span data-test-id="page-slot">{{ page?.label ?? \'Workflows\' }} › Folder</span></template>',
+					},
+				});
+
+				expect(getByTestId('project-page-path')).toHaveTextContent('Workflows › Folder');
+			},
+		);
 	});
 
 	it('Team project: should render the correct title and no subtitle if there is no description', async () => {
@@ -246,82 +403,6 @@ describe('ProjectHeader', () => {
 
 		expect(getByTestId('project-name')).toHaveTextContent(projectName);
 		expect(getByTestId('project-subtitle')).toHaveTextContent(projectDescription);
-	});
-
-	it('should render ProjectTabs Settings if project is team project and user has update scope', () => {
-		route.params.projectId = '123';
-		projectsStore.currentProject = createTestProject({
-			scopes: ['project:update'],
-		});
-		renderComponent();
-
-		expect(projectTabsSpy).toHaveBeenCalledWith(
-			expect.objectContaining({
-				'show-settings': true,
-			}),
-			null,
-		);
-	});
-
-	it('should render ProjectTabs without Settings if no project update, manageMembers or externalSecretsProvider:read permission', () => {
-		route.params.projectId = '123';
-		projectsStore.currentProject = createTestProject({
-			scopes: ['project:read'],
-		});
-		renderComponent();
-
-		expect(projectTabsSpy).toHaveBeenCalledWith(
-			expect.objectContaining({
-				'show-settings': false,
-			}),
-			null,
-		);
-	});
-
-	it('should render ProjectTabs Settings if project member has project:manageMembers scope', () => {
-		route.params.projectId = '123';
-		projectsStore.currentProject = createTestProject({
-			scopes: ['project:read', 'project:manageMembers'],
-		});
-		renderComponent();
-
-		expect(projectTabsSpy).toHaveBeenCalledWith(
-			expect.objectContaining({
-				'show-settings': true,
-			}),
-			null,
-		);
-	});
-
-	it('should render ProjectTabs Settings if project editor has externalSecretsProvider:read scope', () => {
-		route.params.projectId = '123';
-		projectsStore.currentProject = createTestProject({
-			scopes: ['project:read', 'externalSecretsProvider:read', 'externalSecretsProvider:list'],
-		});
-		renderComponent();
-
-		expect(projectTabsSpy).toHaveBeenCalledWith(
-			expect.objectContaining({
-				'show-settings': true,
-			}),
-			null,
-		);
-	});
-
-	it('should render ProjectTabs without Settings if project is not team project', () => {
-		route.params.projectId = '123';
-		projectsStore.currentProject = createTestProject({
-			type: ProjectTypes.Personal,
-			scopes: ['project:update'],
-		});
-		renderComponent();
-
-		expect(projectTabsSpy).toHaveBeenCalledWith(
-			expect.objectContaining({
-				'show-settings': false,
-			}),
-			null,
-		);
 	});
 
 	it('should create a workflow', async () => {
@@ -424,12 +505,6 @@ describe('ProjectHeader', () => {
 
 		const { getByTestId, queryByTestId } = renderComponent({ props: { mainButton: 'agent' } });
 
-		expect(projectTabsSpy).toHaveBeenCalledWith(
-			expect.objectContaining({
-				'additional-tabs': [],
-			}),
-			null,
-		);
 		expect(queryByTestId('menu-agent')).not.toBeInTheDocument();
 		expect(queryByTestId('add-resource-agent')).not.toBeInTheDocument();
 		expect(getByTestId('add-resource-workflow')).toBeEnabled();
@@ -465,61 +540,27 @@ describe('ProjectHeader', () => {
 			);
 		});
 
-		it('should pass tabs for overview page type when on overview sub page', () => {
+		it.each([
+			{ page: 'overview', overview: true },
+			{ page: 'project', overview: false },
+		])('does not render the tabs on the $page page', ({ overview }) => {
 			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
-			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(true);
-
-			const mockTabs = [{ value: 'overview-tab-1', label: 'Overview Tab 1' }];
-
-			uiStore.moduleTabs.overview = {
-				overviewModule: mockTabs,
-			};
-
-			settingsStore.isModuleActive = vi.fn().mockReturnValue(true);
+			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(overview);
 
 			renderComponent();
 
-			expect(projectTabsSpy).toHaveBeenCalledWith(
-				expect.objectContaining({
-					'additional-tabs': mockTabs,
-				}),
-				null,
-			);
-		});
-
-		it('should pass tabs for project page type when not on shared or overview sub pages', () => {
-			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
-			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
-
-			const mockTabs = [
-				{ value: 'project-tab-1', label: 'Project Tab 1' },
-				{ value: 'project-tab-2', label: 'Project Tab 2' },
-			];
-
-			uiStore.moduleTabs.project = {
-				projectModule: mockTabs,
-			};
-
-			settingsStore.isModuleActive = vi.fn().mockReturnValue(true);
-
-			renderComponent();
-
-			expect(projectTabsSpy).toHaveBeenCalledWith(
-				expect.objectContaining({
-					'additional-tabs': mockTabs,
-				}),
-				null,
-			);
+			// The navigation panel lists these pages instead.
+			expect(projectTabsSpy).not.toHaveBeenCalled();
 		});
 
 		it('should filter out tabs from inactive modules', () => {
-			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
 			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
 
 			const activeTabs = [{ value: 'active-tab', label: 'Active Tab' }];
 			const inactiveTabs = [{ value: 'inactive-tab', label: 'Inactive Tab' }];
 
-			uiStore.moduleTabs.project = {
+			uiStore.moduleTabs.shared = {
 				activeModule: activeTabs,
 				inactiveModule: inactiveTabs,
 			};
@@ -539,7 +580,7 @@ describe('ProjectHeader', () => {
 		});
 
 		it('should flatten tabs from multiple active modules', () => {
-			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
 			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
 
 			const module1Tabs = [
@@ -548,7 +589,7 @@ describe('ProjectHeader', () => {
 			];
 			const module2Tabs = [{ value: 'module2-tab1', label: 'Module 2 Tab 1' }];
 
-			uiStore.moduleTabs.project = {
+			uiStore.moduleTabs.shared = {
 				module1: module1Tabs,
 				module2: module2Tabs,
 				module3: [], // Empty tabs array
@@ -567,10 +608,10 @@ describe('ProjectHeader', () => {
 		});
 
 		it('should pass empty array when no modules are active', () => {
-			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
 			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
 
-			uiStore.moduleTabs.project = {
+			uiStore.moduleTabs.shared = {
 				module1: [{ value: 'tab1', label: 'Tab 1' }],
 				module2: [{ value: 'tab2', label: 'Tab 2' }],
 			};
@@ -588,10 +629,10 @@ describe('ProjectHeader', () => {
 		});
 
 		it('should pass empty array when no modules exist for the tab type', () => {
-			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
 			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
 
-			uiStore.moduleTabs.project = {}; // No modules
+			uiStore.moduleTabs.shared = {}; // No modules
 
 			renderComponent();
 
@@ -604,14 +645,7 @@ describe('ProjectHeader', () => {
 		});
 	});
 
-	describe('personal self-healing tab', () => {
-		const selfHealingTab = {
-			label: 'Self-healing',
-			value: PERSONAL_SELF_HEALING_VIEW,
-			preview: true,
-			to: { name: PERSONAL_SELF_HEALING_VIEW, params: { projectId: 'project' } },
-		};
-
+	describe('personal self-healing actions', () => {
 		beforeEach(() => {
 			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
 			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
@@ -645,17 +679,6 @@ describe('ProjectHeader', () => {
 			} as Project;
 		}
 
-		it('adds the tab to the personal project when self-healing is enabled', () => {
-			setProject(ProjectTypes.Personal, true);
-
-			renderComponent();
-
-			expect(projectTabsSpy).toHaveBeenCalledWith(
-				expect.objectContaining({ 'additional-tabs': [selfHealingTab] }),
-				null,
-			);
-		});
-
 		it('opens a personal configuration from the header and keeps workflow creation in the menu', async () => {
 			setProject(ProjectTypes.Personal, true);
 			const { getByRole, getByTestId } = renderComponent({ props: { mainButton: 'selfHealing' } });
@@ -675,37 +698,6 @@ describe('ProjectHeader', () => {
 			const { getByRole } = renderComponent({ props: { mainButton: 'selfHealing' } });
 
 			expect(getByRole('button', { name: 'Add configuration' })).toBeDisabled();
-		});
-
-		it.each([
-			{ enabled: false, setupCompleted: true },
-			{ enabled: true, setupCompleted: false },
-		])(
-			'keeps the tab on the personal project when Assistant enabled=$enabled and setupCompleted=$setupCompleted',
-			(assistant) => {
-				setProject(ProjectTypes.Personal, true, assistant);
-
-				renderComponent();
-
-				expect(projectTabsSpy).toHaveBeenCalledWith(
-					expect.objectContaining({ 'additional-tabs': [selfHealingTab] }),
-					null,
-				);
-			},
-		);
-
-		it.each([
-			{ type: ProjectTypes.Personal, enabled: false },
-			{ type: ProjectTypes.Team, enabled: true },
-		])('does not add the tab to a $type project when enabled=$enabled', ({ type, enabled }) => {
-			setProject(type, enabled);
-
-			renderComponent();
-
-			expect(projectTabsSpy).toHaveBeenCalledWith(
-				expect.objectContaining({ 'additional-tabs': [] }),
-				null,
-			);
 		});
 	});
 

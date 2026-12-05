@@ -10,35 +10,17 @@ export class SidebarPage extends BasePage {
 		return this.page.locator('#side-menu');
 	}
 
+	/** The panel beside the rail, when it is part of the layout */
+	getDockedPanel(): Locator {
+		return this.container.getByTestId('app-nav-docked');
+	}
+
 	async clickHomeButton() {
-		await this.container.getByTestId('project-home-menu-item').click();
-	}
-
-	async universalAdd() {
-		await this.container.getByTestId('universal-add').click();
-	}
-
-	/** Dismiss an open navigation dropdown/menu by clicking away from it. */
-	async dismissMenu() {
-		await this.page.locator('body').click();
-	}
-
-	get visibleNavigationMenu() {
-		return this.getVisiblePopper();
-	}
-
-	getVisibleNavigationSubmenu(label: string): Locator {
-		return this.visibleNavigationMenu
-			.getByRole('menuitem', { name: label, exact: true })
-			.and(this.page.locator('[aria-haspopup="menu"]'));
-	}
-
-	getVisibleNavigationLink(label: string, hrefPart: string): Locator {
-		return this.visibleNavigationMenu.locator(`a[href*="${hrefPart}"]`).filter({ hasText: label });
+		await this.container.getByTestId('app-nav-overview').click();
 	}
 
 	async clickHomeMenuItem() {
-		await this.container.getByTestId('project-home-menu-item').click();
+		await this.clickHomeButton();
 	}
 
 	/**
@@ -48,63 +30,76 @@ export class SidebarPage extends BasePage {
 	 * the caller's assertions run against the wrong list.
 	 */
 	async clickPersonalMenuItem() {
-		await this.container.getByTestId('project-personal-menu-item').click();
+		await this.container.getByTestId('app-nav-personal').click();
 		await this.page.waitForURL(PROJECT_ROUTE);
+	}
+
+	/**
+	 * The page links of the open project or Overview, in the docked panel. In the Projects
+	 * panel, other expanded projects list the same links, so only the open project counts.
+	 */
+	getPageLink(label: string): Locator {
+		return this.getDockedPanel()
+			.locator(
+				'[data-test-id^="app-nav-section-"] [data-test-id="app-nav-link"], ' +
+					'[data-test-id="app-nav-projects-project"][data-current="true"] [data-test-id="app-nav-link"]',
+			)
+			.filter({ hasText: new RegExp(`^\\s*${label}\\s*$`) });
 	}
 
 	async clickWorkflowsLink(): Promise<void> {
-		// Project navigation renders as tabs outside the sidebar.
-		await this.page.getByTestId('project-tabs').getByRole('tab', { name: 'Workflows' }).click();
+		await this.expand();
+		await this.getPageLink('Workflows').click();
 	}
 
 	async clickCredentialsLink(): Promise<void> {
-		await this.page.getByTestId('project-tabs').getByRole('tab', { name: 'Credentials' }).click();
-	}
-
-	getProjectButtonInUniversalAdd(): Locator {
-		return this.visibleNavigationMenu.getByRole('menuitem').filter({ hasText: 'New project' });
-	}
-
-	async addWorkflowFromUniversalAdd(projectName: string) {
-		await this.universalAdd();
-		await expect(this.visibleNavigationMenu).toBeVisible();
-		// "New workflow" only has a submenu when team projects exist; otherwise it's
-		// a direct route to the personal project.
-		const submenu = this.getVisibleNavigationSubmenu('New workflow');
-		if ((await submenu.count()) > 0) {
-			await submenu.hover();
-			await this.getVisibleNavigationLink(projectName, '/workflow/new').click();
-		} else {
-			await this.visibleNavigationMenu.getByText('New workflow').click();
-		}
-	}
-
-	async openNewCredentialDialogForProject(projectName: string) {
-		await this.universalAdd();
-		await expect(this.visibleNavigationMenu).toBeVisible();
-		// "New credential" only has a submenu when team projects exist; otherwise it's
-		// a direct route to create the credential in the personal project.
-		const submenu = this.getVisibleNavigationSubmenu('New credential');
-		if ((await submenu.count()) > 0) {
-			await submenu.hover();
-			await this.getVisibleNavigationLink(projectName, '/credentials/create').click();
-		} else {
-			await this.visibleNavigationMenu.getByText('New credential', { exact: true }).click();
-		}
-	}
-
-	getProjectMenuItems(): Locator {
-		return this.container.getByTestId('project-menu-item');
-	}
-
-	async clickProjectMenuItem(projectName: string) {
 		await this.expand();
-		await this.getProjectMenuItems().filter({ hasText: projectName }).click();
+		await this.getPageLink('Credentials').click();
+	}
+
+	getProjectsList(): Locator {
+		return this.container.getByTestId('app-nav-projects-list');
+	}
+
+	/** The Projects rail item docks a panel that lists every project. */
+	async openProjectsPanel(): Promise<void> {
+		await this.container.getByTestId('app-nav-projects').click();
+		await expect(this.getProjectsList()).toBeVisible();
+	}
+
+	/** The menu item inside the create row, which carries its disabled state */
+	getCreateProjectButton(): Locator {
+		return this.getProjectsList().getByTestId('app-nav-projects-create').getByRole('menuitem');
+	}
+
+	/** The team projects of the Projects panel. Only they have a pin button; Personal does not. */
+	getProjectMenuItems(): Locator {
+		return this.getProjectsList().locator(
+			'[data-test-id="app-nav-projects-project"]:has([data-test-id="app-nav-projects-pin"])',
+		);
+	}
+
+	/** Open the Workflows page of a project from the Projects panel. */
+	async clickProjectMenuItem(projectName: string) {
+		await this.openProjectsPanel();
+		const project = this.getProjectsList()
+			.getByTestId('app-nav-projects-project')
+			.filter({ hasText: projectName });
+		// The project of the open page is already expanded, and a click would fold it.
+		const toggle = project.getByTestId('app-nav-projects-toggle');
+		if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+		await project.getByTestId('app-nav-link').filter({ hasText: 'Workflows' }).click();
 		await this.page.waitForURL(PROJECT_ROUTE);
 	}
 
+	/** Open a project's Workflows page in the navigation. */
+	async openProject(projectName: string) {
+		if (projectName === 'Personal') await this.clickPersonalMenuItem();
+		else await this.clickProjectMenuItem(projectName);
+	}
+
 	getSettings(): Locator {
-		return this.container.getByTestId('main-sidebar-settings');
+		return this.container.getByTestId('app-nav-settings');
 	}
 
 	// The account row at the bottom opens a menu with the user's own links, help, and sign out.
@@ -168,8 +163,9 @@ export class SidebarPage extends BasePage {
 		return this.page.getByTestId('banners-TRIAL');
 	}
 
-	getTemplatesLink(): Locator {
-		return this.container.getByTestId('main-sidebar-templates').locator('a');
+	/** Templates is in the account menu. */
+	getTemplatesMenuItem(): Locator {
+		return this.getAccountMenu().getByTestId('main-sidebar-account-templates');
 	}
 
 	// The sidebar no longer lists updates; the nudge is the one in the What's new modal.
@@ -203,14 +199,19 @@ export class SidebarPage extends BasePage {
 	async expand() {
 		// The account row is on every sidebar, so it marks the sidebar as rendered.
 		await expect(this.getAccountMenuTrigger()).toBeVisible();
+		if (await this.getDockedPanel().isVisible()) return;
 
-		const logo = this.container.getByTestId('n8n-logo');
-		const isExpanded = await logo.isVisible();
-
-		if (!isExpanded) {
-			const collapseButton = this.container.locator('#toggle-sidebar-button');
-			await expect(collapseButton).toBeVisible();
-			await collapseButton.click();
-		}
+		// A collapsed rail floats a panel on hover. Its toggle docks the panel. The item of the
+		// open page keeps the panel of that page. Insights has no panel and no item id.
+		const current = this.container
+			.getByTestId('app-nav-rail')
+			.locator('[data-item-id][aria-current="page"]');
+		const item =
+			(await current.count()) > 0
+				? current.first()
+				: this.container.getByTestId('app-nav-overview');
+		await item.hover();
+		await this.container.getByTestId('app-nav-floating').getByTestId('app-nav-toggle').click();
+		await expect(this.getDockedPanel()).toBeVisible();
 	}
 }

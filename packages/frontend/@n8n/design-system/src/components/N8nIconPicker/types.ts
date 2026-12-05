@@ -24,3 +24,14 @@ export function isIconOrEmoji(icon: unknown): icon is IconOrEmoji {
 		typeof icon.value === 'string'
 	);
 }
+
+/** Older icon pickers saved this gray when the user picked the default color. */
+const LEGACY_DEFAULT_ICON_COLOR = '--node--icon--color--neutral';
+
+/**
+ * Returns the color to draw a saved icon in, or `undefined` for the default color.
+ * An icon saved with the old default gray draws in the default color.
+ */
+export function getIconColor(color: string | undefined): string | undefined {
+	return color === LEGACY_DEFAULT_ICON_COLOR ? undefined : color;
+}

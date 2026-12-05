@@ -213,7 +213,7 @@ test.describe(
 				await expect(notification).toBeHidden();
 
 				// Verify the app still functions normally
-				await expect(n8n.workflows.getProjectName()).toBeVisible();
+				await expect(n8n.workflows.getHeaderTitle()).toBeVisible();
 			});
 		});
 	},

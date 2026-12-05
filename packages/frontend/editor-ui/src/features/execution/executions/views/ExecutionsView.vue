@@ -5,10 +5,8 @@ import GlobalExecutionsList from '../components/global/GlobalExecutionsList.vue'
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useI18n } from '@n8n/i18n';
-import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
-import { InsightsSummary, useInsightsStore } from '@n8n/frontend-module-insights';
 import { useExecutionsStore } from '../executions.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { storeToRefs } from 'pinia';
@@ -17,7 +15,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import PageViewLayout from '@/app/components/layouts/PageViewLayout.vue';
 import ResourcesListEmptyState from '@/app/components/layouts/ResourcesListEmptyState.vue';
-import ResourcesListLoadingState from '@/app/components/layouts/ResourcesListLoadingState.vue';
+import ResourceListSkeleton from '@/app/components/layouts/ResourceListSkeleton.vue';
 import { useWorkflowsEmptyState } from '@/features/workflows/composables/useWorkflowsEmptyState';
 import { VIEWS } from '@/app/constants';
 
@@ -28,12 +26,10 @@ const telemetry = useTelemetry();
 const externalHooks = useExternalHooks();
 const workflowsListStore = useWorkflowsListStore();
 const executionsStore = useExecutionsStore();
-const insightsStore = useInsightsStore();
 const documentTitle = useDocumentTitle();
 const toast = useToast();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 
-const overview = useProjectPages();
 const { readOnlyEnv, projectPermissions } = useWorkflowsEmptyState();
 
 const { executionsCount, concurrentExecutionsCount, filters, allExecutions } =
@@ -142,22 +138,19 @@ async function onExecutionStop() {
 }
 </script>
 <template>
-	<ResourcesListLoadingState
-		v-if="resolvingWorkflowsEmptiness"
-		data-test-id="executions-loading-state"
-	/>
-	<PageViewLayout v-else-if="hasNoWorkflows">
+	<!-- Keep the header in place while the page checks for workflows, so it does not jump. -->
+	<PageViewLayout v-if="resolvingWorkflowsEmptiness || hasNoWorkflows">
 		<template #header>
-			<ProjectHeader>
-				<InsightsSummary
-					v-if="overview.isOverviewSubPage && insightsStore.isSummaryEnabled"
-					:loading="insightsStore.weeklySummary.isLoading"
-					:summary="insightsStore.weeklySummary.state"
-					time-range="week"
-				/>
-			</ProjectHeader>
+			<ProjectHeader hide-create-button />
 		</template>
-		<div>
+		<div
+			v-if="resolvingWorkflowsEmptiness"
+			:class="$style.loading"
+			data-test-id="executions-loading-state"
+		>
+			<ResourceListSkeleton :header="false" />
+		</div>
+		<div v-else>
 			<ResourcesListEmptyState
 				resource-key="executions"
 				:button-disabled="readOnlyEnv || !projectPermissions.workflow.create"
@@ -178,13 +171,23 @@ async function onExecutionStop() {
 		@execution:stop="onExecutionStop"
 		@update:filters="onUpdateFilters"
 	>
-		<ProjectHeader>
-			<InsightsSummary
-				v-if="overview.isOverviewSubPage && insightsStore.isSummaryEnabled"
-				:loading="insightsStore.weeklySummary.isLoading"
-				:summary="insightsStore.weeklySummary.state"
-				time-range="week"
-			/>
-		</ProjectHeader>
+		<ProjectHeader hide-create-button />
 	</GlobalExecutionsList>
 </template>
+
+<style lang="scss" module>
+.loading {
+	// Reach out like the resource lists, so the skeleton rows line up with the page title.
+	--executions--inset: calc(var(--spacing--4xs) + var(--border-width, 1px) + var(--spacing--sm));
+	margin-inline: calc(-1 * var(--executions--inset));
+	// Show the skeleton only when the check takes longer than 300ms, like the resource lists.
+	visibility: hidden;
+	animation: 0.01s linear 0.3s forwards show-loading;
+}
+
+@keyframes show-loading {
+	to {
+		visibility: visible;
+	}
+}
+</style>

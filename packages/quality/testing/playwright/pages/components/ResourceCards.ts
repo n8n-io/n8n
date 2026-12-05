@@ -41,9 +41,10 @@ export class ResourceCards {
 		return this.getCredential(name).getByTestId('credential-global-badge');
 	}
 
+	/** The row menu shows on hover; a click hovers the row first. */
 	getCardActionToggle(card: Locator): Locator {
 		return card
-			.getByTestId('card-append')
+			.locator('[data-row-menu]')
 			.locator('[class*="action-toggle"]')
 			.filter({ visible: true });
 	}
@@ -71,8 +72,9 @@ export class ResourceCards {
 		await this.clickCardAction(folderCard, 'delete');
 	}
 
+	/** Clicks the name: the middle of the row can be on the project link. */
 	async clickWorkflowCard(workflowName: string): Promise<void> {
-		await this.getWorkflow(workflowName).getByTestId('card-content').click();
+		await this.getWorkflow(workflowName).getByTestId('workflow-card-name').click();
 	}
 
 	async clickCredentialCard(credentialName: string): Promise<void> {

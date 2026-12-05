@@ -1,12 +1,19 @@
 <script lang="ts" setup>
-const { fullWidth = false } = defineProps<{
+const { fullWidth = false, pageScroll = false } = defineProps<{
 	fullWidth?: boolean;
+	/** Scroll the whole page in the parent scroll area and pin the header to its top */
+	pageScroll?: boolean;
 }>();
 </script>
 
 <template>
-	<div :class="[$style.wrapper, fullWidth ? $style.fullWidth : '']">
-		<slot name="header" />
+	<div
+		:class="[$style.wrapper, { [$style.fullWidth]: fullWidth, [$style.pageScroll]: pageScroll }]"
+	>
+		<div v-if="pageScroll && $slots.header" :class="$style.stickyHeader">
+			<slot name="header" />
+		</div>
+		<slot v-else name="header" />
 		<main :class="$style.content">
 			<slot />
 		</main>
@@ -15,6 +22,7 @@ const { fullWidth = false } = defineProps<{
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/breakpoints';
+@use '@n8n/design-system/css/common/var';
 
 .wrapper {
 	display: flex;
@@ -39,5 +47,37 @@ const { fullWidth = false } = defineProps<{
 .content {
 	display: grid;
 	height: 100%;
+}
+
+.pageScroll {
+	// Grow with the content, so the sticky header can stay pinned through the whole page.
+	align-self: flex-start;
+	height: auto;
+	min-height: 100%;
+	// The sticky header owns the top spacing, so it keeps it while pinned.
+	padding-top: 0;
+
+	@include breakpoints.breakpoint('sm-and-down') {
+		padding-top: 0;
+	}
+
+	.content {
+		flex: 1;
+		align-content: start;
+		height: auto;
+	}
+}
+
+.stickyHeader {
+	position: sticky;
+	top: 0;
+	// Keep the header above list rows that create their own stacking context.
+	z-index: var.$index-normal;
+	padding-top: var(--spacing--lg);
+	background-color: var(--background--surface);
+
+	@include breakpoints.breakpoint('sm-and-down') {
+		padding-top: var(--spacing--sm);
+	}
 }
 </style>

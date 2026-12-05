@@ -73,7 +73,8 @@ test.describe(
 
 			// Hidden breadcrumb should be visible because not all breadcrumbs can fit in the UI
 			await n8n.breadcrumbs.getHiddenBreadcrumbs().click();
-			await expect(n8n.breadcrumbs.getActionToggleDropdown(parentFolder.id)).toBeVisible();
+			await expect(n8n.breadcrumbs.getHiddenBreadcrumb(parentFolder.name)).toBeVisible();
+			await n8n.page.keyboard.press('Escape');
 
 			await n8n.breadcrumbs.getBreadcrumb(childFolder.name).click();
 			await expect(n8n.workflows.cards.getFolder(grandChildFolder.name)).toBeVisible();
@@ -81,7 +82,7 @@ test.describe(
 			await n8n.breadcrumbs.getBreadcrumb(parentFolder.name).click();
 			await expect(n8n.workflows.cards.getFolder(childFolder.name)).toBeVisible();
 
-			await n8n.breadcrumbs.getHomeProjectBreadcrumb().click();
+			await n8n.breadcrumbs.getListRootBreadcrumb().click();
 			await expect(n8n.workflows.cards.getFolder(parentFolder.name)).toBeVisible();
 		});
 

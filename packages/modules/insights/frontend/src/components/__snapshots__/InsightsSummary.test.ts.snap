@@ -3,14 +3,6 @@
 exports[`InsightsSummary > should render the summary correctly 1`] = `
 "<div class="insightsWrapper">
   <div class="insights">
-    <ul data-test-id="insights-summary-tabs"></ul>
-  </div><!-- TODO: This should be removed after some time when the number issue is behind us -->
-</div>"
-`;
-
-exports[`InsightsSummary > should render the summary correctly 2`] = `
-"<div class="insightsWrapper">
-  <div class="insights">
     <ul data-test-id="insights-summary-tabs">
       <li data-test-id="insights-summary-tab-total"><span class="disabledTrigger" data-state="closed" data-grace-area-trigger=""><a to="[object Object]" exact-active-class="activeTab"><strong><span class="disabledTrigger" data-state="closed" data-grace-area-trigger=""> Prod. executions</span>
         <!--v-if--></strong><small class="days">Last 7 days</small><span><em>525 <i></i></em><small class="positive"><n8n-icon-stub icon="chevron-up" size="12" spin="false" class="icon positive"></n8n-icon-stub><span class="disabledTrigger" data-state="closed" data-grace-area-trigger=""> 85%</span>
@@ -42,7 +34,7 @@ exports[`InsightsSummary > should render the summary correctly 2`] = `
 </div>"
 `;
 
-exports[`InsightsSummary > should render the summary correctly 3`] = `
+exports[`InsightsSummary > should render the summary correctly 2`] = `
 "<div class="insightsWrapper">
   <div class="insights">
     <ul data-test-id="insights-summary-tabs">
@@ -76,7 +68,7 @@ exports[`InsightsSummary > should render the summary correctly 3`] = `
 </div>"
 `;
 
-exports[`InsightsSummary > should render the summary correctly 4`] = `
+exports[`InsightsSummary > should render the summary correctly 3`] = `
 "<div class="insightsWrapper">
   <div class="insights">
     <ul data-test-id="insights-summary-tabs">
@@ -110,7 +102,7 @@ exports[`InsightsSummary > should render the summary correctly 4`] = `
 </div>"
 `;
 
-exports[`InsightsSummary > should render the summary correctly 5`] = `
+exports[`InsightsSummary > should render the summary correctly 4`] = `
 "<div class="insightsWrapper">
   <div class="insights">
     <ul data-test-id="insights-summary-tabs">
@@ -139,7 +131,7 @@ exports[`InsightsSummary > should render the summary correctly 5`] = `
 </div>"
 `;
 
-exports[`InsightsSummary > should render the summary correctly 6`] = `
+exports[`InsightsSummary > should render the summary correctly 5`] = `
 "<div class="insightsWrapper">
   <div class="insights">
     <ul data-test-id="insights-summary-tabs">

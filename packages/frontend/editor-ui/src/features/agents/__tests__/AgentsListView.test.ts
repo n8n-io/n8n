@@ -38,8 +38,6 @@ const mocks = vi.hoisted(() => ({
 	routerPush: vi.fn(),
 	routerReplace: vi.fn(),
 	setTitle: vi.fn(),
-	executeWeeklySummary: vi.fn(),
-	isSummaryEnabled: false,
 	trackClickedNewAgent: vi.fn(),
 	trackDuplicatedAgent: vi.fn(),
 	duplicateAgent: vi.fn(),
@@ -50,6 +48,16 @@ const mocks = vi.hoisted(() => ({
 	toastShowMessage: vi.fn(),
 	toastShowError: vi.fn(),
 	openModalWithData: vi.fn(),
+}));
+
+// The project header asks the navigation for the page name in its title path.
+vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
+	useAppNavigation: () => ({
+		activeItemId: { value: undefined },
+		sectionsFor: () => [],
+		railItemById: () => undefined,
+		currentLocation: { value: undefined },
+	}),
 }));
 
 vi.mock('../composables/useAgentApi', () => ({
@@ -158,14 +166,6 @@ vi.mock('@/features/integrations/sourceControl.ee/sourceControl.store', () => ({
 	}),
 }));
 
-vi.mock('@n8n/frontend-module-insights', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@n8n/frontend-module-insights')>()),
-	useInsightsStore: () => ({
-		isSummaryEnabled: mocks.isSummaryEnabled,
-		weeklySummary: { isLoading: false, state: null, execute: mocks.executeWeeklySummary },
-	}),
-}));
-
 vi.mock('@/features/collaboration/projects/composables/useProjectPages', () => ({
 	useProjectPages: () => ({ isOverviewSubPage: mocks.routeProjectId === undefined }),
 }));
@@ -207,11 +207,12 @@ vi.mock('@/app/components/layouts/ResourcesListLayout.vue', async () => {
 				'initialize',
 				'resourcesRefreshing',
 				'totalItems',
+				'loadedCount',
 				'hasEmptyState',
 				'type',
 				'dontPerformSortingAndFiltering',
 			],
-			emits: ['update:search', 'update:pagination-and-sort'],
+			emits: ['update:search', 'update:pagination-and-sort', 'load-more'],
 			mounted() {
 				void this.initialize();
 			},
@@ -267,6 +268,9 @@ const folder = (id: string): ChangeLocationSearchResponseItem => ({
 	path: [],
 });
 
+// Whether the folder browser stub has loaded the path of the open folder
+let folderPathLoaded = true;
+
 // Mounted views are unmounted after each test. Without this, watchers from
 // earlier tests stay alive and react to shared refs mutated by later tests.
 const activeWrappers: Array<ReturnType<typeof mount>> = [];
@@ -280,7 +284,12 @@ const mountView = async () => {
 				AgentFolderBrowser: {
 					name: 'AgentFolderBrowser',
 					props: ['folders', 'folderPermissions'],
-					data: () => ({ breadcrumbs: [] }),
+					data: () => ({
+						breadcrumbs:
+							folderPathLoaded && mocks.routeFolderId
+								? [{ id: mocks.routeFolderId, label: 'Support' }]
+								: [],
+					}),
 					template:
 						'<div><div v-for="folder in folders" :key="folder.id" data-test-id="agent-folder-card">{{ folder.name }}</div></div>',
 				},
@@ -291,7 +300,6 @@ const mountView = async () => {
 					props: ['mainButton', 'disableAgentCreation'],
 					template: '<div><slot /></div>',
 				},
-				InsightsSummary: true,
 				N8nEmptyState: {
 					props: ['heading', 'description'],
 					template: '<div>{{ heading }} {{ description }}</div>',
@@ -342,6 +350,7 @@ beforeEach(() => {
 	branchReadOnly.value = false;
 	mocks.routeFolderId = undefined;
 	mocks.getProjectFolders.mockResolvedValue({ data: [], count: 0 });
+	folderPathLoaded = true;
 });
 
 describe('AgentsListView — folder pagination', () => {
@@ -456,7 +465,7 @@ describe('AgentsListView — folder pagination', () => {
 		expect(wrapper.find('[data-test-id="agent-card"]').text()).toBe('Archived Agent');
 	});
 
-	it('shares one page limit and total across folder-only, mixed, and Agent-only pages', async () => {
+	it('shares one batch size and total across folder-only, mixed, and Agent-only batches', async () => {
 		const firstFolders = Array.from({ length: 50 }, (_, index) => folder(`f${index}`));
 		const lastFolders = Array.from({ length: 5 }, (_, index) => folder(`f${index + 50}`));
 		mocks.getProjectFolders
@@ -479,6 +488,7 @@ describe('AgentsListView — folder pagination', () => {
 		expect(wrapper.findAll('[data-test-id="agent-folder-card"]')).toHaveLength(50);
 		expect(wrapper.findAll('[data-test-id="agent-card"]')).toHaveLength(0);
 		expect(layout.props('totalItems')).toBe(130);
+		expect(layout.props('loadedCount')).toBe(50);
 		expect(mocks.getProjectFolders).toHaveBeenLastCalledWith(
 			expect.any(Object),
 			'project-1',
@@ -492,48 +502,47 @@ describe('AgentsListView — folder pagination', () => {
 			filter: { parentFolderId: null },
 		});
 
-		layout.vm.$emit('update:pagination-and-sort', { page: 2 });
-		await vi.advanceTimersByTimeAsync(500);
+		layout.vm.$emit('load-more');
 		await flushPromises();
 
 		expect(mocks.getProjectFolders.mock.lastCall?.[2]).toMatchObject({ skip: 50, take: 50 });
 		expect(mocks.listAgentsPage.mock.lastCall?.[2]).toMatchObject({ offset: 0, limit: 45 });
-		expect(wrapper.findAll('[data-test-id="agent-folder-card"]')).toHaveLength(5);
+		expect(wrapper.findAll('[data-test-id="agent-folder-card"]')).toHaveLength(55);
 		expect(wrapper.findAll('[data-test-id="agent-card"]')).toHaveLength(45);
 		expect(
-			wrapper.findAll('[data-test-id="agent-folder-card"], [data-test-id="agent-card"]')[5].text(),
+			wrapper.findAll('[data-test-id="agent-folder-card"], [data-test-id="agent-card"]')[55].text(),
 		).toBe('Agent 0');
 
-		layout.vm.$emit('update:pagination-and-sort', { page: 3 });
-		await vi.advanceTimersByTimeAsync(500);
+		layout.vm.$emit('load-more');
 		await flushPromises();
 
 		expect(mocks.getProjectFolders.mock.lastCall?.[2]).toMatchObject({ skip: 100, take: 50 });
 		expect(mocks.listAgentsPage.mock.lastCall?.[2]).toMatchObject({ offset: 45, limit: 50 });
-		expect(wrapper.findAll('[data-test-id="agent-folder-card"]')).toHaveLength(0);
-		expect(wrapper.findAll('[data-test-id="agent-card"]')).toHaveLength(30);
+		expect(wrapper.findAll('[data-test-id="agent-folder-card"]')).toHaveLength(55);
+		expect(wrapper.findAll('[data-test-id="agent-card"]')).toHaveLength(75);
 		expect(layout.props('totalItems')).toBe(130);
+		expect(layout.props('loadedCount')).toBe(130);
 	});
 
-	it('uses the selected page size and sort for both resources, then resets search to page one', async () => {
+	it('uses the selected sort for both resources, then resets search to the first batch', async () => {
 		mocks.routeFolderId = 'support';
 		mocks.getProjectFolders.mockResolvedValue({ data: [folder('f1')], count: 12 });
 		const wrapper = await mountView();
 		const layout = wrapper.findComponent({ name: 'ResourcesListLayout' });
 
-		layout.vm.$emit('update:pagination-and-sort', { page: 2, pageSize: 10, sort: 'nameDesc' });
+		layout.vm.$emit('update:pagination-and-sort', { sort: 'nameDesc' });
 		await vi.advanceTimersByTimeAsync(500);
 		await flushPromises();
 
 		expect(mocks.getProjectFolders.mock.lastCall?.[2]).toEqual({
 			resourceType: 'agent',
-			skip: 10,
-			take: 10,
+			skip: 0,
+			take: 50,
 			sortBy: 'name:desc',
 		});
 		expect(mocks.listAgentsPage.mock.lastCall?.[2]).toMatchObject({
 			offset: 0,
-			limit: 9,
+			limit: 49,
 			sortBy: 'name:desc',
 			filter: { parentFolderId: 'support' },
 		});
@@ -542,14 +551,14 @@ describe('AgentsListView — folder pagination', () => {
 		await vi.advanceTimersByTimeAsync(500);
 		await flushPromises();
 
-		expect(mocks.getProjectFolders.mock.lastCall?.[2]).toMatchObject({ skip: 0, take: 10 });
+		expect(mocks.getProjectFolders.mock.lastCall?.[2]).toMatchObject({ skip: 0, take: 50 });
 		expect(mocks.getProjectFolders.mock.lastCall?.[3]).toEqual({
 			parentFolderId: 'support',
 			name: 'Triage',
 		});
 		expect(mocks.listAgentsPage.mock.lastCall?.[2]).toMatchObject({
 			offset: 0,
-			limit: 9,
+			limit: 49,
 			filter: { query: 'Triage', parentFolderId: 'support', includeDescendants: true },
 		});
 	});
@@ -599,6 +608,27 @@ describe('AgentsListView — folder pagination', () => {
 		);
 	});
 
+	it('shows the empty folder box only once the folder name is known', async () => {
+		mocks.routeFolderId = 'f1';
+		folderPathLoaded = false;
+		mocks.listAgentsPage.mockResolvedValue({ count: 0, data: [] });
+		const wrapper = await mountView();
+
+		expect(wrapper.find('[data-test-id="empty-agent-folder-action-box"]').exists()).toBe(false);
+	});
+
+	it.each([
+		{ name: 'the project root', folderId: undefined, expected: false },
+		{ name: 'a folder', folderId: 'f1', expected: true },
+	])('shows the folder breadcrumbs like the workflow list: $name', async (testCase) => {
+		mocks.routeFolderId = testCase.folderId;
+		mocks.getProjectFolders.mockResolvedValue({ data: [folder('f2')], count: 1 });
+		const wrapper = await mountView();
+
+		const layout = wrapper.findComponent({ name: 'ResourcesListLayout' });
+		expect(Boolean(layout.vm.$slots.breadcrumbs)).toBe(testCase.expected);
+	});
+
 	it('clears folder rows and refetches a flat list when folder access is removed', async () => {
 		mocks.getProjectFolders.mockResolvedValue({ data: [folder('f1')], count: 1 });
 		const wrapper = await mountView();
@@ -643,21 +673,11 @@ describe('AgentsListView — project page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mocks.routeProjectId = 'project-1';
-		mocks.isSummaryEnabled = false;
 		templatesEnabled.value = false;
 	});
 
 	afterEach(() => {
 		vi.useRealTimers();
-	});
-
-	it('does not load the insights summary on a project page', async () => {
-		mocks.listAgentsPage.mockResolvedValueOnce({ count: 0, data: [] });
-		mocks.isSummaryEnabled = true;
-
-		await mountView();
-
-		expect(mocks.executeWeeklySummary).not.toHaveBeenCalled();
 	});
 
 	it('calls listAgentsPage with the route project ID', async () => {
@@ -774,7 +794,7 @@ describe('AgentsListView — project page', () => {
 		});
 	});
 
-	it('refetches with backend search, pagination, and sorting parameters', async () => {
+	it('refetches with backend search and sorting parameters', async () => {
 		vi.useFakeTimers();
 		mocks.listAgentsPage
 			.mockResolvedValueOnce({ count: 2, data: [agent('agent-1', 'Support Agent')] })
@@ -800,7 +820,7 @@ describe('AgentsListView — project page', () => {
 			}),
 		);
 
-		layout.vm.$emit('update:pagination-and-sort', { page: 2, pageSize: 10, sort: 'nameAsc' });
+		layout.vm.$emit('update:pagination-and-sort', { sort: 'nameAsc' });
 		await flushPromises();
 		vi.advanceTimersByTime(500);
 		await flushPromises();
@@ -809,12 +829,42 @@ describe('AgentsListView — project page', () => {
 			expect.any(Object),
 			'project-1',
 			expect.objectContaining({
-				offset: 10,
-				limit: 10,
+				offset: 0,
+				limit: 50,
 				sortBy: 'name:asc',
 				filter: { query: 'Support' },
 			}),
 		);
+	});
+
+	it('appends the next batch after the loaded agents on load-more', async () => {
+		mocks.listAgentsPage
+			.mockResolvedValueOnce({
+				count: 3,
+				data: [agent('agent-1', 'First'), agent('agent-2', 'Second')],
+			})
+			.mockResolvedValueOnce({
+				count: 3,
+				data: [agent('agent-2', 'Second'), agent('agent-3', 'Third')],
+			});
+
+		const wrapper = await mountView();
+		const layout = wrapper.findComponent({ name: 'ResourcesListLayout' });
+
+		layout.vm.$emit('load-more');
+		await flushPromises();
+
+		expect(mocks.listAgentsPage).toHaveBeenLastCalledWith(
+			expect.any(Object),
+			'project-1',
+			expect.objectContaining({ offset: 2, limit: 50 }),
+		);
+		// A repeated agent is not added twice
+		expect((layout.props('resources') as AgentResource[]).map(({ id }) => id)).toEqual([
+			'agent-1',
+			'agent-2',
+			'agent-3',
+		]);
 	});
 
 	it('requests archived agents and syncs the URL when the show-archived filter is on', async () => {
@@ -916,21 +966,11 @@ describe('AgentsListView — overview page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mocks.routeProjectId = undefined;
-		mocks.isSummaryEnabled = false;
 		templatesEnabled.value = false;
 	});
 
 	afterEach(() => {
 		vi.useRealTimers();
-	});
-
-	it('loads the insights summary on mount when it is enabled', async () => {
-		mocks.listAgentsPageGlobal.mockResolvedValueOnce({ count: 0, data: [] });
-		mocks.isSummaryEnabled = true;
-
-		await mountView();
-
-		expect(mocks.executeWeeklySummary).toHaveBeenCalledTimes(1);
 	});
 
 	it('calls listAgentsPageGlobal when no project ID is in the route', async () => {

@@ -10,15 +10,19 @@ import { getResourcePermissions } from '@n8n/permissions';
 import { PROJECT_ROOT } from 'n8n-workflow';
 import { useToast } from '@n8n/composables/useToast';
 import { DEBOUNCE_TIME, DEFAULT_WORKFLOW_PAGE_SIZE } from '@/app/constants';
+import { type BatchRange, useLoadMoreBatches } from '@/app/composables/useLoadMoreBatches';
 import { getDebounceTime, useDebounce } from '@n8n/composables/useDebounce';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import ProjectHeader from '@/features/collaboration/projects/components/ProjectHeader.vue';
 import ResourcesListLayout from '@/app/components/layouts/ResourcesListLayout.vue';
+import {
+	RESOURCE_LIST_SORT_OPTIONS,
+	type ResourceListColumn,
+	useResourceListColumns,
+} from '@/app/components/layouts/resourceListColumns';
 import ResourcesListEmptyState from '@/app/components/layouts/ResourcesListEmptyState.vue';
-import { InsightsSummary, useInsightsStore } from '@n8n/frontend-module-insights';
-import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useAgentsListEmptyStateTemplatesExperiment } from '@/experiments/agentsListEmptyStateTemplates/useAgentsListEmptyStateTemplatesExperiment';
 import {
@@ -52,12 +56,23 @@ function isAgentListItem(value: unknown): value is AgentListItem {
 
 const AGENTS_SORT_MAP = {
 	lastUpdated: 'updatedAt:desc',
+	updatedAsc: 'updatedAt:asc',
 	lastCreated: 'createdAt:desc',
+	createdAsc: 'createdAt:asc',
 	nameAsc: 'name:asc',
 	nameDesc: 'name:desc',
 } as const;
 
 const locale = useI18n();
+const resourceListColumns = useResourceListColumns();
+
+const listColumns = computed<ResourceListColumn[]>(() => [
+	resourceListColumns.name(),
+	resourceListColumns.updated(),
+	resourceListColumns.created(),
+	// Talk to the agent, a new test and the row menu
+	resourceListColumns.actions(3),
+]);
 const documentTitle = useDocumentTitle();
 
 const route = useRoute();
@@ -72,10 +87,13 @@ const folderActionProjectId = ref('');
 const folderId = computed(() =>
 	typeof route.query.folderId === 'string' ? route.query.folderId : null,
 );
+// The open folder's name, once its path has loaded. Empty while the path loads.
+const currentFolderName = computed(() => {
+	const current = folderBrowser.value?.breadcrumbs.at(-1);
+	return current && current.id === folderId.value ? current.label : '';
+});
 const projectsStore = useProjectsStore();
 const sourceControlStore = useSourceControlStore();
-const insightsStore = useInsightsStore();
-const projectPages = useProjectPages();
 const uiStore = useUIStore();
 const toast = useToast();
 const agentTelemetry = useAgentTelemetry();
@@ -108,8 +126,7 @@ const filters = ref<BaseFilters>({
 	homeProject: '',
 	showArchived: route.query.showArchived === 'true',
 });
-const currentPage = ref(1);
-const pageSize = ref(DEFAULT_WORKFLOW_PAGE_SIZE);
+const batches = useLoadMoreBatches(DEFAULT_WORKFLOW_PAGE_SIZE);
 const currentSort = ref<ListAgentsSortBy>('updatedAt:desc');
 const totalItems = ref(0);
 const hasArchivedAgents = ref(false);
@@ -170,8 +187,12 @@ watch(
 const sortFns = {
 	lastUpdated: (a: AgentListItem, b: AgentListItem) =>
 		new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+	updatedAsc: (a: AgentListItem, b: AgentListItem) =>
+		new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime(),
 	lastCreated: (a: AgentListItem, b: AgentListItem) =>
 		new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+	createdAsc: (a: AgentListItem, b: AgentListItem) =>
+		new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
 	nameAsc: (a: AgentListItem, b: AgentListItem) => a.name.localeCompare(b.name),
 	nameDesc: (a: AgentListItem, b: AgentListItem) => b.name.localeCompare(a.name),
 };
@@ -196,17 +217,85 @@ function buildListFilter() {
 
 let fetchGeneration = 0;
 
+interface AgentsListRequest {
+	projectId: string | undefined;
+	folderId: string | null;
+	search: string | undefined;
+	sortBy: ListAgentsSortBy;
+	includeFolders: boolean;
+	filter: ReturnType<typeof buildListFilter>;
+}
+
+function getListRequest(): AgentsListRequest {
+	return {
+		projectId: projectId.value,
+		folderId: folderId.value,
+		search: filters.value.search,
+		sortBy: currentSort.value,
+		includeFolders: showFolders.value,
+		filter: buildListFilter(),
+	};
+}
+
+/**
+ * Fetches the folders and Agents in a range of list rows. Like the workflows list, the list
+ * shows folders first, and Agents fill the remaining rows. Returns `null` when `isCurrent`
+ * reports that a newer request started.
+ */
+async function fetchListRange(
+	request: AgentsListRequest,
+	{ skip, take }: BatchRange,
+	isCurrent: () => boolean = () => true,
+) {
+	const folderPage =
+		request.projectId && request.includeFolders
+			? await getProjectFolders(
+					rootStore.restApiContext,
+					request.projectId,
+					{ resourceType: 'agent', skip, take, sortBy: request.sortBy },
+					{
+						parentFolderId: request.folderId ?? PROJECT_ROOT,
+						...(request.search ? { name: request.search } : {}),
+					},
+					[
+						'id',
+						'name',
+						'parentFolder',
+						'agentCount',
+						'subFolderCount',
+						'path',
+						'updatedAt',
+						'createdAt',
+					],
+				)
+			: { data: [], count: 0 };
+
+	if (!isCurrent()) return null;
+
+	const agentSlots = take - folderPage.data.length;
+	const fetchOptions = {
+		offset: Math.max(0, skip - folderPage.count),
+		// The API requires a positive limit. Folder-only ranges still need the Agent count.
+		limit: Math.max(1, agentSlots),
+		sortBy: request.sortBy,
+		filter: request.filter,
+	};
+	const { count, data } = request.projectId
+		? await listAgentsPage(rootStore.restApiContext, request.projectId, fetchOptions)
+		: await listAgentsPageGlobal(rootStore.restApiContext, fetchOptions);
+
+	return {
+		folders: folderPage.data,
+		folderCount: folderPage.count,
+		agents: agentSlots > 0 ? data : [],
+		agentCount: count,
+	};
+}
+
 async function fetchAgents() {
 	const requestGeneration = ++fetchGeneration;
 	if (!canListAgents.value) return;
-	const requestProjectId = projectId.value;
-	const requestFolderId = folderId.value;
-	const search = filters.value.search;
-	const skip = (currentPage.value - 1) * pageSize.value;
-	const take = pageSize.value;
-	const sortBy = currentSort.value;
-	const includeFolders = showFolders.value;
-	const filter = buildListFilter();
+	const request = getListRequest();
 	const shouldDelayLoading = allAgents.value.length > 0 || folders.value.length > 0;
 	const delayedLoading = debounce(() => {
 		if (requestGeneration === fetchGeneration) loading.value = true;
@@ -218,67 +307,44 @@ async function fetchAgents() {
 		loading.value = true;
 	}
 
+	const ranges = batches.startRefresh();
 	try {
-		const folderPage =
-			requestProjectId && includeFolders
-				? await getProjectFolders(
-						rootStore.restApiContext,
-						requestProjectId,
-						{ resourceType: 'agent', skip, take, sortBy },
-						{
-							parentFolderId: requestFolderId ?? PROJECT_ROOT,
-							...(search ? { name: search } : {}),
-						},
-						[
-							'id',
-							'name',
-							'parentFolder',
-							'agentCount',
-							'subFolderCount',
-							'path',
-							'updatedAt',
-							'createdAt',
-						],
-					)
-				: { data: [], count: 0 };
+		// The server caps the rows of one request, so a long list loads in several ranges.
+		const pages = await Promise.all(
+			ranges.map(
+				async (range) =>
+					await fetchListRange(request, range, () => requestGeneration === fetchGeneration),
+			),
+		);
+		const page = pages.every((entry): entry is NonNullable<typeof entry> => entry !== null)
+			? {
+					folders: pages.flatMap((entry) => entry.folders),
+					agents: pages.flatMap((entry) => entry.agents),
+					folderCount: pages.at(-1)?.folderCount ?? 0,
+					agentCount: pages.at(-1)?.agentCount ?? 0,
+				}
+			: null;
 
-		if (requestGeneration !== fetchGeneration) {
-			return;
-		}
-
-		// Workflows list folders first. Share the remaining page slots with Agents.
-		const agentSlots = take - folderPage.data.length;
-		const fetchOptions = {
-			offset: Math.max(0, skip - folderPage.count),
-			// The API requires a positive limit. Folder-only pages still need the Agent count.
-			limit: Math.max(1, agentSlots),
-			sortBy,
-			filter,
-		};
-		const { count, data } = requestProjectId
-			? await listAgentsPage(rootStore.restApiContext, requestProjectId, fetchOptions)
-			: await listAgentsPageGlobal(rootStore.restApiContext, fetchOptions);
-
-		if (requestGeneration !== fetchGeneration) {
+		if (!page || requestGeneration !== fetchGeneration) {
 			return;
 		}
 
 		let archivedAgentsExist = false;
 
 		if (
-			!search &&
-			!filter?.includeArchived &&
-			count === 0 &&
-			folderPage.count === 0 &&
-			!filter?.parentFolderId
+			!request.search &&
+			!request.filter?.includeArchived &&
+			page.agentCount === 0 &&
+			page.folderCount === 0 &&
+			!request.filter?.parentFolderId
 		) {
 			const archivedOptions = {
 				offset: 0,
 				limit: 1,
-				filter: { ...filter, includeArchived: true },
+				filter: { ...request.filter, includeArchived: true },
 			};
-			const archivedPage = requestProjectId
-				? await listAgentsPage(rootStore.restApiContext, requestProjectId, archivedOptions)
+			const archivedPage = request.projectId
+				? await listAgentsPage(rootStore.restApiContext, request.projectId, archivedOptions)
 				: await listAgentsPageGlobal(rootStore.restApiContext, archivedOptions);
 			archivedAgentsExist = archivedPage.count > 0;
 		}
@@ -287,17 +353,46 @@ async function fetchAgents() {
 			return;
 		}
 
-		folders.value = folderPage.data;
-		allAgents.value = agentSlots > 0 ? data : [];
-		totalItems.value = folderPage.count + count;
+		folders.value = page.folders;
+		allAgents.value = page.agents;
+		totalItems.value = page.folderCount + page.agentCount;
 		hasArchivedAgents.value = archivedAgentsExist;
 	} catch (error) {
 		if (requestGeneration === fetchGeneration) {
 			toast.showError(error, locale.baseText('agents.list.loadError'));
 		}
 	} finally {
+		batches.endRefresh();
 		delayedLoading.cancel();
 		if (requestGeneration === fetchGeneration) loading.value = false;
+	}
+}
+
+async function loadMoreAgents() {
+	const request = getListRequest();
+	try {
+		await batches.loadMore(
+			folders.value.length + allAgents.value.length,
+			async (range) => await fetchListRange(request, range),
+			(page) => {
+				if (!page) return true;
+				totalItems.value = page.folderCount + page.agentCount;
+				// A row can move between batches if it changed since the last request
+				const loadedFolderIds = new Set(folders.value.map(({ id }) => id));
+				const newFolders = page.folders.filter(({ id }) => !loadedFolderIds.has(id));
+				if (newFolders.length > 0) {
+					folders.value = [...folders.value, ...newFolders];
+				}
+				const loadedAgentIds = new Set(allAgents.value.map(({ id }) => id));
+				const newAgents = page.agents.filter(({ id }) => !loadedAgentIds.has(id));
+				if (newAgents.length > 0) {
+					allAgents.value = [...allAgents.value, ...newAgents];
+				}
+				return newFolders.length + newAgents.length > 0;
+			},
+		);
+	} catch (error) {
+		toast.showError(error, locale.baseText('resourcesList.loadMore.error'));
 	}
 }
 
@@ -390,7 +485,7 @@ function openMove(agent: AgentListItem) {
 
 watch([canListAgents, projectId, folderId, showFolders, canFilterByFolder], () => {
 	if (!canListAgents.value) folderAction.value = null;
-	currentPage.value = 1;
+	batches.reset();
 	folders.value = [];
 	allAgents.value = [];
 	totalItems.value = 0;
@@ -409,10 +504,6 @@ function onAgentUnpublished(updated: Agent) {
 function onAgentDeleted(agentId: string) {
 	allAgents.value = allAgents.value.filter((a) => a.id !== agentId);
 	totalItems.value = Math.max(0, totalItems.value - 1);
-
-	if (allAgents.value.length === 0 && folders.value.length === 0 && currentPage.value > 1) {
-		currentPage.value -= 1;
-	}
 	void fetchAgents();
 }
 
@@ -434,14 +525,14 @@ watch(
 			delete query.showArchived;
 		}
 		await router.replace({ query });
-		currentPage.value = 1;
+		batches.reset();
 		await fetchAgents();
 	},
 );
 
 async function onSearchUpdated(search: string) {
 	filters.value = { ...filters.value, search };
-	currentPage.value = 1;
+	batches.reset();
 	if (search) {
 		await callDebounced(fetchAgents, {
 			debounceTime: DEBOUNCE_TIME.INPUT.SEARCH,
@@ -453,13 +544,8 @@ async function onSearchUpdated(search: string) {
 }
 
 async function setPaginationAndSort(payload: SortingAndPaginationUpdates) {
-	if (payload.page) {
-		currentPage.value = payload.page;
-	}
-	if (payload.pageSize) {
-		pageSize.value = payload.pageSize;
-	}
 	if (payload.sort) {
+		batches.reset();
 		currentSort.value =
 			AGENTS_SORT_MAP[payload.sort as keyof typeof AGENTS_SORT_MAP] ?? 'updatedAt:desc';
 	}
@@ -496,9 +582,6 @@ function onCreateFromTemplate(template: AgentTemplate) {
 
 onMounted(async () => {
 	documentTitle.set(locale.baseText('agents.heading'));
-	if (projectPages.isOverviewSubPage && insightsStore.isSummaryEnabled) {
-		void insightsStore.weeklySummary.execute();
-	}
 });
 </script>
 
@@ -512,12 +595,16 @@ onMounted(async () => {
 			:initialize="fetchAgents"
 			:loading="false"
 			:resources-refreshing="loading"
+			:resources-loading-more="batches.isLoadingMore.value"
+			:resources-load-more-failed="batches.loadMoreFailed.value"
 			:disabled="false"
 			:sort-fns="sortFns"
-			:sort-options="['lastUpdated', 'lastCreated', 'nameAsc', 'nameDesc']"
+			:sort-options="RESOURCE_LIST_SORT_OPTIONS"
 			:type-props="{ itemSize: 80 }"
+			:list-columns="listColumns"
 			:custom-page-size="DEFAULT_WORKFLOW_PAGE_SIZE"
 			:total-items="totalItems"
+			:loaded-count="folders.length + allAgents.length"
 			:has-empty-state="!showFolders || (totalItems === 0 && !folderId)"
 			:dont-perform-sorting-and-filtering="true"
 			:shareable="false"
@@ -526,6 +613,7 @@ onMounted(async () => {
 			tab-key="agents"
 			@update:search="onSearchUpdated"
 			@update:pagination-and-sort="setPaginationAndSort"
+			@load-more="loadMoreAgents"
 		>
 			<template #header>
 				<ProjectHeader
@@ -533,14 +621,7 @@ onMounted(async () => {
 					:disable-agent-creation="!canListAgents || !canCreateAgent"
 					:hide-folder-creation="!canListAgents || !showFolders"
 					@create-folder="createFolder"
-				>
-					<InsightsSummary
-						v-if="projectPages.isOverviewSubPage && insightsStore.isSummaryEnabled"
-						:loading="insightsStore.weeklySummary.isLoading"
-						:summary="insightsStore.weeklySummary.state"
-						time-range="week"
-					/>
-				</ProjectHeader>
+				/>
 			</template>
 
 			<template v-if="!canListAgents" #unavailable>
@@ -551,7 +632,8 @@ onMounted(async () => {
 				/>
 			</template>
 
-			<template v-if="showFolders" #breadcrumbs>
+			<!-- Like the workflow list, the breadcrumbs show only in a folder. -->
+			<template v-if="showFolders && folderId" #breadcrumbs>
 				<AgentFolderToolbar
 					:project="homeProject ?? undefined"
 					:items="folderBrowser?.breadcrumbs ?? []"
@@ -578,12 +660,13 @@ onMounted(async () => {
 					<N8nText v-if="filters.search" color="text-base" size="medium">
 						{{ locale.baseText('agents.noResults') }}
 					</N8nText>
+					<!-- The heading names the folder, so it waits for the folder path. -->
 					<N8nEmptyState
-						v-else-if="folderId"
+						v-else-if="folderId && currentFolderName"
 						data-test-id="empty-agent-folder-action-box"
 						:heading="
 							locale.baseText('folders.empty.actionbox.title', {
-								interpolate: { folderName: folderBrowser?.breadcrumbs.at(-1)?.label ?? '' },
+								interpolate: { folderName: currentFolderName },
 							})
 						"
 						:button-text="
@@ -641,7 +724,6 @@ onMounted(async () => {
 					@dragend="folderBrowser?.endDrag()"
 				>
 					<AgentCard
-						class="mb-2xs"
 						:agent="data"
 						:show-folder-path="Boolean(filters.search)"
 						:project-id="data.projectId"

@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { onMounted, useTemplateRef } from 'vue';
 
+const { inset = false } = defineProps<{
+	/** Render the content as a raised panel next to the sidebar */
+	inset?: boolean;
+}>();
+
 const layoutRef = useTemplateRef('layout');
 
 const emit = defineEmits<{
@@ -13,7 +18,7 @@ onMounted(() => {
 </script>
 
 <template>
-	<div ref="layout" class="app-grid" :class="$style.appGrid">
+	<div ref="layout" class="app-grid" :class="[$style.appGrid, { [$style.inset]: inset }]">
 		<div v-if="!!$slots.banners" id="banners" :class="$style.banners">
 			<slot name="banners" />
 		</div>
@@ -39,6 +44,9 @@ onMounted(() => {
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/mixins';
+@use '@n8n/design-system/css/common/var';
+
 // App grid is the main app layout including modals and other absolute positioned elements
 .appGrid {
 	position: relative;
@@ -90,6 +98,7 @@ onMounted(() => {
 	// fullscreen so its `z-index` can paint above the sidebar.
 	&:has([data-test-id='workflow-preview-iframe'][data-ndv-open]) {
 		isolation: auto;
+		z-index: auto;
 	}
 }
 
@@ -105,6 +114,48 @@ onMounted(() => {
 	main {
 		width: 100%;
 		height: 100%;
+	}
+}
+
+.inset {
+	// The sidebar and the gutter share one background, so the panel reads as the foreground.
+	--sidebar--border-color: transparent;
+	// The sidebars paint the menu background, so they follow the frame.
+	--menu--color--background: var(--app-shell--color--background);
+
+	background-color: var(--app-shell--color--background);
+
+	.content {
+		// Surfaces inside the content, such as sticky headers and cards, match the content.
+		--background--surface: var(--app-shell--content--color--background);
+
+		// The content fills the space to the right, top and bottom edges of the window.
+		width: auto;
+		height: auto;
+		min-width: 0;
+		min-height: 0;
+		background-color: var(--app-shell--content--color--background);
+		overflow: hidden;
+		// The content sits above the rail, with rounded left corners and a soft shadow on it.
+		position: relative;
+		z-index: var.$index-normal;
+		border-radius: var(--app-shell--surface--radius) 0 0 var(--app-shell--surface--radius);
+		box-shadow: var(--app-shell--surface--shadow);
+	}
+
+	// A docked navigation panel starts the surface, so the content needs no corners of its own.
+	&:has(:global(#side-menu[data-docked='true'])) .content {
+		border-radius: 0;
+		box-shadow: none;
+	}
+
+	// A thin thumb on a clear track, so the scrollbar blends into the panel.
+	// Always reserve the scrollbar space, so the page width stays the same on short
+	// pages and while a page loads.
+	.contentWrapper {
+		@include mixins.scroll-bar;
+
+		scrollbar-gutter: stable;
 	}
 }
 
