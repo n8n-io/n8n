@@ -1,6 +1,7 @@
 <script lang="ts" setup>
+import { reactiveOmit, reactivePick } from '@vueuse/core';
 import { ElColorPicker } from 'element-plus';
-import { computed, ref } from 'vue';
+import { computed, onMounted, onUpdated, ref, useAttrs, useCssModule, useTemplateRef } from 'vue';
 
 import { uid } from '../../utils';
 import N8nInput from '../N8nInput';
@@ -17,7 +18,7 @@ export type ColorPickerProps = {
 	name?: string;
 };
 
-defineOptions({ name: 'N8nColorPicker' });
+defineOptions({ name: 'N8nColorPicker', inheritAttrs: false });
 const props = withDefaults(defineProps<ColorPickerProps>(), {
 	disabled: false,
 	size: 'large',
@@ -29,6 +30,40 @@ const props = withDefaults(defineProps<ColorPickerProps>(), {
 	showInput: true,
 	name: uid('color-picker'),
 });
+
+const fieldAttrKeys = [
+	'id',
+	'aria-labelledby',
+	'aria-invalid',
+	'aria-describedby',
+	'aria-required',
+] as const;
+const attrs = useAttrs();
+const fieldAttrs = reactivePick(attrs, ...fieldAttrKeys);
+function getFieldAttrs() {
+	return { ...fieldAttrs, id: typeof attrs.id === 'string' ? attrs.id : undefined };
+}
+const rootAttrs = reactiveOmit(attrs, ...fieldAttrKeys);
+const root = useTemplateRef<HTMLElement>('root');
+const styles = useCssModule();
+
+// Element Plus does not forward ARIA attributes through the picker's tooltip.
+function syncPickerAttrs() {
+	const picker = root.value?.querySelector('[role="button"]');
+	if (!picker) return;
+	picker.classList.add(styles.picker);
+	for (const key of fieldAttrKeys) {
+		if (key === 'id' || key === 'aria-required') continue;
+		const value = props.showInput ? undefined : attrs[key];
+		if (typeof value === 'string' || typeof value === 'boolean') {
+			picker.setAttribute(key, String(value));
+		} else {
+			picker.removeAttribute(key);
+		}
+	}
+}
+onMounted(syncPickerAttrs);
+onUpdated(syncPickerAttrs);
 
 const color = ref(props.modelValue);
 const colorPickerProps = computed(() => {
@@ -60,9 +95,10 @@ const onColorSelect = (value: string | null) => {
 </script>
 
 <template>
-	<span :class="['n8n-color-picker', $style.component]">
+	<span ref="root" v-bind="rootAttrs" :class="['n8n-color-picker', $style.component]">
 		<ElColorPicker
 			v-bind="colorPickerProps"
+			:id="showInput ? undefined : getFieldAttrs().id"
 			:model-value="modelValue"
 			:size="props.size"
 			@change="onChange"
@@ -71,6 +107,7 @@ const onColorSelect = (value: string | null) => {
 		/>
 		<N8nInput
 			v-if="showInput"
+			v-bind="getFieldAttrs()"
 			:class="$style.input"
 			:disabled="props.disabled"
 			:size="props.size"
@@ -86,6 +123,12 @@ const onColorSelect = (value: string | null) => {
 .component {
 	display: inline-flex;
 	align-items: center;
+}
+
+.picker[aria-invalid='true'] {
+	:global(.el-color-picker__trigger) {
+		border-color: var(--focus--border-color--danger);
+	}
 }
 
 .input {

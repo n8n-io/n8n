@@ -57,10 +57,17 @@ function onKeyUp() {
 	</RadioGroupRoot>
 </template>
 
-<style module>
+<style lang="scss" module>
+@use '../../css/mixins/focus';
+
 .root {
 	display: flex;
 	gap: var(--spacing--xs);
+
+	/** Each item inherits the ring color from the group root. */
+	&[aria-invalid='true'] {
+		@include focus.invalid-focus-variables;
+	}
 }
 
 .vertical {

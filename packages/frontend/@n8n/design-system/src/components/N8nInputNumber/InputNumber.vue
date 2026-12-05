@@ -23,7 +23,20 @@ defineOptions({ name: 'N8nInputNumber', inheritAttrs: false });
 
 const attrs = useAttrs();
 const rootClass = computed(() => attrs.class);
-const rootAttrs = computed(() => reactiveOmit(attrs, ['class']));
+const inputAttrs = reactivePick(
+	attrs,
+	'aria-invalid',
+	'aria-labelledby',
+	'aria-describedby',
+	'aria-required',
+);
+const rootAttrs = reactiveOmit(attrs, [
+	'class',
+	'aria-invalid',
+	'aria-labelledby',
+	'aria-describedby',
+	'aria-required',
+]);
 
 const $style = useCssModule();
 const { t } = useI18n();
@@ -197,6 +210,7 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 
 		<NumberFieldInput
 			ref="inputRef"
+			v-bind="inputAttrs"
 			:class="$style.input"
 			:placeholder="placeholder"
 			@focus="onFocus"
@@ -265,6 +279,13 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 	color: var(--input--color--text);
 
 	@include focus.focus-within-ring;
+
+	&:has(> [aria-invalid='true']) {
+		@include focus.invalid-focus-variables;
+		--input--border--shadow: 0 0 0 1px var(--focus--border-color--danger);
+		--input--border--shadow--hover: 0 0 0 1px var(--focus--border-color--danger);
+		--input--border--shadow--focus: 0 0 0 1px var(--focus--border-color--danger);
+	}
 
 	&:hover:not(.isDisabled):not(:focus-within) {
 		box-shadow:

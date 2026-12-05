@@ -535,6 +535,10 @@ function resolveDisplayValue(value: unknown): string | undefined {
 	outline: none;
 	box-shadow: var(--input--shadow);
 
+	&[aria-invalid='true'] {
+		@include input-mixin.invalid-variables;
+	}
+
 	&:hover:not([data-disabled]):not(:focus-visible):not(:has(.clearButton:hover)) {
 		border-color: var(--input--border-color--hover);
 		box-shadow: var(--input--shadow--hover);

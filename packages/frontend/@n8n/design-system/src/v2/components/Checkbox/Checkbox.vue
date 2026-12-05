@@ -61,7 +61,9 @@ function onUpdate(value: boolean | 'indeterminate') {
 	</Primitive>
 </template>
 
-<style lang="css" module>
+<style lang="scss" module>
+@use '../../../css/mixins/focus';
+
 .checkbox {
 	display: inline-flex;
 	flex-direction: row;
@@ -104,6 +106,12 @@ function onUpdate(value: boolean | 'indeterminate') {
 			background: var(--color--foreground);
 			color: var(--color--text--tint-1);
 		}
+	}
+
+	&[aria-invalid='true'] {
+		@include focus.invalid-focus-variables;
+		border: var(--border);
+		border-color: var(--focus--border-color--danger);
 	}
 
 	&:focus-visible {
