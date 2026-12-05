@@ -73,16 +73,6 @@ The selective promote endpoint `POST /api/v1/promotions/projects/{projectId}/pro
 Read `status` before you read `counts` and `git`.
 The change preview now always returns `revision`, also for `promote`.
 
-# 3.0.0
-
-### What changed?
-
-n8n is no longer published to npm. The `n8n` package on npm stays at the last 2.x release and is marked as deprecated. Docker is the only supported way to run n8n. Use our one-line Docker install: https://docs.n8n.io/deploy/host-n8n
-
-### When is action necessary?
-
-If you run n8n from the npm package, move to Docker before you update. Use our one-line Docker install: https://docs.n8n.io/deploy/host-n8n. Copy your existing `~/.n8n` data directory into the data volume of the install, which n8n mounts at `/home/node/.n8n`. Connect to the same external database if you use one, and set `N8N_ENCRYPTION_KEY` to your current encryption key.
-
 # 2.0.0
 
 ### What changed?
