@@ -8,7 +8,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
-import type { McpServerConnectionItem } from '@/features/shared/toolsConnection/types';
+import type { McpServerConnectionItem } from '@n8n/design-system';
 import {
 	discoverMcpConnection,
 	fetchMcpRegistryCatalog,

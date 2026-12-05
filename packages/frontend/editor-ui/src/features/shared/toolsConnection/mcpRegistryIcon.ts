@@ -1,6 +1,6 @@
 import type { McpRegistryServerIconResponse } from '@n8n/api-types';
 
-import type { NodeIconSource } from './types';
+import type { NodeIconSource } from '@n8n/design-system';
 
 export function iconForMcpRegistryServer(
 	icons: McpRegistryServerIconResponse[],

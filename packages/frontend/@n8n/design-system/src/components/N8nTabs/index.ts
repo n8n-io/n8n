@@ -1,5 +1,7 @@
 export { default as N8nTabs } from './Tabs.vue';
 
+export type { TabOptions } from '../../types';
+
 export {
 	TabsContent as N8nTabsContent,
 	TabsIndicator as N8nTabsIndicator,

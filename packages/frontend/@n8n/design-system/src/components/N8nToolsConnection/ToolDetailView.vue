@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { N8nIcon, N8nIconButton, N8nNodeIcon, N8nText } from '@n8n/design-system';
+import N8nIcon from '../N8nIcon';
+import N8nIconButton from '../N8nIconButton';
+import N8nNodeIcon from '../N8nNodeIcon';
+import N8nText from '../N8nText';
 import { useI18n } from '@n8n/i18n';
 import DefaultDetailBody from './DefaultDetailBody.vue';
 import ToolCredentialPicker from './ToolCredentialPicker.vue';
-import { resolveToolItemNodeIcon } from './toolItemIcon';
+import { useToolItemNodeIcon } from './toolItemIcon';
 import type { ToolConnectionItem } from './types';
 
 const props = defineProps<{
@@ -40,7 +43,7 @@ const placeholderIcon = computed(() => {
 	}
 });
 
-const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
+const resolvedIcon = useToolItemNodeIcon(() => props.item);
 </script>
 
 <template>
@@ -51,7 +54,8 @@ const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
 					v-if="!hideBackButton"
 					icon="arrow-left"
 					variant="ghost"
-					size="medium"
+					size="large"
+					:class="$style.backButton"
 					:aria-label="i18n.baseText('tools.connection.detail.back')"
 					data-test-id="tools-connection-detail-back"
 					@click="emit('back')"
@@ -85,7 +89,7 @@ const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
 				<N8nIconButton
 					icon="x"
 					variant="ghost"
-					size="medium"
+					size="large"
 					:aria-label="i18n.baseText('tools.connection.action.close')"
 					data-test-id="tools-connection-detail-close"
 					@click="emit('close')"
@@ -93,9 +97,11 @@ const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
 			</div>
 		</header>
 
-		<slot name="body" :item="item">
-			<DefaultDetailBody :item="item" />
-		</slot>
+		<div :class="$style.bodyWrapper">
+			<slot name="body" :item="item">
+				<DefaultDetailBody :item="item" />
+			</slot>
+		</div>
 	</div>
 </template>
 
@@ -103,7 +109,13 @@ const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
 .container {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--lg);
+	flex: 1 1 auto;
+	height: 100%;
+	min-height: 0;
+}
+
+.backButton {
+	margin-inline-start: calc(var(--spacing--2xs) * -1);
 }
 
 .header {
@@ -111,6 +123,14 @@ const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--spacing--sm);
+	padding: var(--spacing--md);
+	padding-block-start: calc(var(--spacing--md) - var(--spacing--4xs));
+	padding-block-end: var(--spacing--lg);
+
+	button:last-child {
+		flex-shrink: 0;
+		margin-inline-end: calc(var(--spacing--2xs) * -1);
+	}
 }
 
 .headerLeft {
@@ -149,5 +169,15 @@ const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+.bodyWrapper {
+	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow-y: auto;
+	padding-inline: var(--spacing--md);
+	padding-block-end: var(--spacing--md);
 }
 </style>

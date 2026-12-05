@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { inject } from 'vue';
-import { N8nIcon, N8nNodeIcon } from '@n8n/design-system';
-import type { IconName } from '@n8n/design-system';
+import N8nIcon from '../N8nIcon';
+import N8nNodeIcon from '../N8nNodeIcon';
+import type { IconName } from '../N8nIcon';
 import { TOOL_ICON_AVATAR_RENDERER_KEY, type ToolIconSource } from './types';
 
 withDefaults(

@@ -1,5 +1,5 @@
 import { fireEvent, screen } from '@testing-library/vue';
-import { createComponentRenderer } from '@/__tests__/render';
+import { createComponentRenderer } from '../../../__tests__/render';
 import PermissionDropdown from '../PermissionDropdown.vue';
 
 const renderComponent = createComponentRenderer(PermissionDropdown);

@@ -12,7 +12,7 @@ import type {
 	ServiceConnectionItem,
 	ToolConnectionCredentialAdapter,
 	ToolConnectionSettings,
-} from '@/features/shared/toolsConnection/types';
+} from '@n8n/design-system';
 
 const confirmRemoveMock = vi.hoisted(() => vi.fn());
 const discoverMcpConnectionMock = vi.hoisted(() => vi.fn());
@@ -446,6 +446,7 @@ describe('InstanceAiToolsConnectionModalWrapper', () => {
 
 		expect(modalProps.categories).toEqual(['all']);
 		expect(modalProps.showSuggestionFooter).toBe(true);
+		expect(modalListeners.debounceSearchValue ?? modalListeners['debounce-search-value']).toBe(300);
 		expect(getByText('instanceAi.connections.modal.suggestion.prompt')).toBeInTheDocument();
 		expect(getByText('instanceAi.connections.modal.suggestion.action')).toBeInTheDocument();
 	});

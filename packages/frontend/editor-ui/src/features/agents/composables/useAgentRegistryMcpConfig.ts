@@ -16,11 +16,7 @@ import {
 	useCredentialsStore,
 } from '@/features/credentials/credentials.store';
 import { iconForMcpRegistryServer } from '@/features/shared/toolsConnection/mcpRegistryIcon';
-import type {
-	McpServerConnectionItem,
-	McpServerTool,
-	McpToolSettings,
-} from '@/features/shared/toolsConnection/types';
+import type { McpServerConnectionItem, McpServerTool, McpToolSettings } from '@n8n/design-system';
 
 import { useAgentMcpDiscovery } from './useAgentMcpDiscovery';
 import {

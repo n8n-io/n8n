@@ -23,6 +23,11 @@ export type ToolIconSource =
 /** The subset of `ToolIconSource` that `N8nNodeIcon` can render; avatar sources need their own tile. */
 export type NodeIconSource = Extract<ToolIconSource, { type: 'file' } | { type: 'icon' }>;
 
+/** The host can supply a node icon when the item has no explicit icon. */
+export const TOOL_NODE_ICON_RESOLVER_KEY: InjectionKey<
+	(name: string) => NodeIconSource | undefined
+> = Symbol('tool-node-icon-resolver');
+
 /**
  * Renderer for `{ type: 'avatar' }` icon sources. The consumer that passes
  * avatar items injects the component at its mount site.
@@ -30,6 +35,11 @@ export type NodeIconSource = Extract<ToolIconSource, { type: 'file' } | { type: 
 export const TOOL_ICON_AVATAR_RENDERER_KEY = Symbol(
 	'tool-icon-avatar-renderer',
 ) as InjectionKey<Component | null>;
+
+/** The host supplies the policy explanation for restricted tools. */
+export const TOOL_RESTRICTION_RENDERER_KEY: InjectionKey<Component> = Symbol(
+	'tool-restriction-renderer',
+);
 
 export interface ToolCredentialRef {
 	authType: string;

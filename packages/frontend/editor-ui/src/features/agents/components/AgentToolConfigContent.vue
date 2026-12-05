@@ -1,10 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
-import type {
-	McpServerConnectionItem,
-	ToolConnectionCredentialAdapter,
-} from '@/features/shared/toolsConnection/types';
+import type { McpServerConnectionItem, ToolConnectionCredentialAdapter } from '@n8n/design-system';
 
 import type { AgentRegistryMcpModalData } from '../composables/useAgentRegistryMcpConfig';
 import AgentRegistryMcpConfigForm from './AgentRegistryMcpConfigForm.vue';

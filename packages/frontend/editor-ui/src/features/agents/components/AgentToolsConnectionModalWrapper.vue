@@ -11,6 +11,7 @@ import {
 } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
 import { useI18n } from '@n8n/i18n';
+import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { N8nButton, N8nIcon } from '@n8n/design-system';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -55,17 +56,18 @@ import {
 } from '@/features/shared/nodeCreator/nodeCreator.utils';
 import { useRestrictedNodeWarning } from '@/features/shared/nodeCreator/composables/useRestrictedNodeWarning';
 import {
+	RestrictedNodePopover,
 	useTypeAvailability,
 	useTypeAvailabilityPoliciesStore,
 } from '@n8n/frontend-module-type-availability-policies';
 import type { IWorkflowDb } from '@/Interface';
-import ToolsConnectionModal from '@/features/shared/toolsConnection/ToolsConnectionModal.vue';
-import McpRegistrySuggestionFooter from '@/app/components/McpRegistrySuggestionFooter.vue';
 import { iconForMcpRegistryServer } from '@/features/shared/toolsConnection/mcpRegistryIcon';
 import {
+	N8nToolsConnectionModal as ToolsConnectionModal,
 	hasToolConnection,
 	TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY,
 	TOOL_CONNECTION_CREDITS_LABEL_KEY,
+	TOOL_RESTRICTION_RENDERER_KEY,
 	type McpServerConnectionItem,
 	type McpServerTool,
 	type NodeConnectionItem,
@@ -73,7 +75,8 @@ import {
 	type ToolConnectionItem,
 	type ToolCredentialRef,
 	type WorkflowConnectionItem,
-} from '@/features/shared/toolsConnection/types';
+} from '@n8n/design-system/tools-connection';
+import McpRegistrySuggestionFooter from '@/app/components/McpRegistrySuggestionFooter.vue';
 
 import {
 	getExistingToolNames,
@@ -162,6 +165,7 @@ const uiStore = useUIStore();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 const aiGatewayStore = useAiGatewayStore();
+provide(TOOL_RESTRICTION_RENDERER_KEY, RestrictedNodePopover);
 // The shared modal/rows read the credits pill copy through injection so they
 // stay free of editor-ui stores (see toolsConnection/types.ts).
 provide(
@@ -1332,6 +1336,7 @@ function handleRowActivate(item: ToolConnectionItem) {
 			:open="isOpen"
 			:items="items"
 			:categories="categories"
+			:debounce-search-value="DEBOUNCE_TIME.INPUT.SEARCH"
 			:title="pickerTitle"
 			:search-placeholder="
 				isWorkflow ? i18n.baseText('agents.tools.workflow.search.placeholder') : undefined

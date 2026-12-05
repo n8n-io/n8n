@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent } from '@testing-library/vue';
-import { createComponentRenderer } from '@/__tests__/render';
+import { fireEvent, waitFor } from '@testing-library/vue';
+import { createComponentRenderer } from '../../../__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 
@@ -48,8 +48,8 @@ function render(
 ) {
 	return renderPicker({
 		props: { item, credentials },
-		pinia: createTestingPinia(),
 		global: {
+			plugins: [createTestingPinia()],
 			provide: {
 				[TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY as symbol]: makeAdapter(storeCredentials),
 			},
@@ -86,7 +86,7 @@ describe('ToolCredentialPicker', () => {
 				adapter: makeAdapter([{ id: 'cred-1', name: 'My Notion account', type: 'mcpOAuth2Api' }]),
 				showConnectedIcon: false,
 			},
-			pinia: createTestingPinia(),
+			global: { plugins: [createTestingPinia()] },
 		});
 
 		const trigger = getByTestId('tool-credential-picker-trigger-connected');
@@ -169,7 +169,7 @@ describe('ToolCredentialPicker', () => {
 			);
 
 			await fireEvent.click(getByTestId('tool-credential-picker-trigger-connect'));
-			const [firstRow] = await findAllByRole('listitem');
+			const [firstRow] = await findAllByRole('menuitem');
 			await fireEvent.click(firstRow);
 
 			expect(firstRow).toHaveAttribute('data-test-id', 'tool-credential-picker-ai-gateway-row');
@@ -193,6 +193,18 @@ describe('ToolCredentialPicker', () => {
 		expect(emitted()['credential-dropdown-open']?.[0]).toEqual([baseNodeItem]);
 	});
 
+	it('returns focus to the trigger when used outside a list row', async () => {
+		const { getByTestId, findByPlaceholderText } = render({ ...baseMcpItem, status: 'connected' }, [
+			{ authType: 'mcpOAuth2Api' },
+		]);
+		const trigger = getByTestId('tool-credential-picker-trigger-connected');
+		await fireEvent.click(trigger);
+		const search = await findByPlaceholderText('Search credentials...');
+		await fireEvent.keyDown(search, { key: 'Escape' });
+
+		await waitFor(() => expect(document.activeElement).toBe(trigger));
+	});
+
 	it('emits new-credential-connect when creating from the dropdown', async () => {
 		const { getByTestId, findByTestId, emitted } = render(
 			baseNodeItem,
@@ -204,6 +216,48 @@ describe('ToolCredentialPicker', () => {
 		await fireEvent.click(await findByTestId('tool-credential-picker-create'));
 
 		expect(emitted()['new-credential-connect']?.[0]).toEqual([baseNodeItem]);
+	});
+
+	it('opens the edit action with arrow keys and Enter', async () => {
+		const openExistingCredential = vi.fn();
+		const { getByTestId, findByPlaceholderText } = renderPicker({
+			props: {
+				item: { ...baseMcpItem, status: 'connected' },
+				credentials: [{ authType: 'mcpOAuth2Api', credentialId: 'cred-1' }],
+				adapter: {
+					...makeAdapter([{ id: 'cred-1', name: 'My Notion account', type: 'mcpOAuth2Api' }]),
+					openExistingCredential,
+				},
+			},
+			global: { plugins: [createTestingPinia()] },
+		});
+
+		await fireEvent.click(getByTestId('tool-credential-picker-trigger-connected'));
+		const search = await findByPlaceholderText('Search credentials...');
+		await fireEvent.keyDown(search, { key: 'ArrowDown' });
+		await fireEvent.keyDown(search, { key: 'ArrowDown' });
+		await fireEvent.keyDown(search, { key: 'Enter' });
+
+		expect(openExistingCredential).toHaveBeenCalledWith('cred-1');
+	});
+
+	it('opens the create action with arrow keys and Enter', async () => {
+		const openNewCredential = vi.fn();
+		const { getByTestId, findByPlaceholderText } = renderPicker({
+			props: {
+				item: { ...baseMcpItem, status: 'connected' },
+				credentials: [{ authType: 'mcpOAuth2Api' }],
+				adapter: { ...makeAdapter([]), openNewCredential },
+			},
+			global: { plugins: [createTestingPinia()] },
+		});
+
+		await fireEvent.click(getByTestId('tool-credential-picker-trigger-connected'));
+		const search = await findByPlaceholderText('Search credentials...');
+		await fireEvent.keyDown(search, { key: 'ArrowDown' });
+		await fireEvent.keyDown(search, { key: 'Enter' });
+
+		expect(openNewCredential).toHaveBeenCalledWith('mcpOAuth2Api', expect.anything(), undefined);
 	});
 
 	it('emits first-credential-connect when connecting without existing credentials', async () => {
@@ -230,8 +284,8 @@ describe('ToolCredentialPicker', () => {
 		];
 		const { getByTestId, findAllByTestId } = renderPicker({
 			props: { item: baseMcpItem, credentials },
-			pinia: createTestingPinia(),
 			global: {
+				plugins: [createTestingPinia()],
 				provide: {
 					[TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY as symbol]: {
 						...makeAdapter([]),
@@ -268,8 +322,8 @@ describe('ToolCredentialPicker', () => {
 				credentials: [{ authType: 'mcpOAuth2Api', credentialId: 'prop-credential' }],
 				adapter: propAdapter,
 			},
-			pinia: createTestingPinia(),
 			global: {
+				plugins: [createTestingPinia()],
 				provide: {
 					[TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY as symbol]: injectedAdapter,
 				},

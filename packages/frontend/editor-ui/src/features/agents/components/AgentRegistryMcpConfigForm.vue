@@ -9,10 +9,12 @@ import AgentApprovalRouteSelect from './AgentApprovalRouteSelect.vue';
 import { hitlMcpServerKey } from '../utils/hitlConfiguration';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
-import McpConnectionStatusCallout from '@/features/shared/toolsConnection/McpConnectionStatusCallout.vue';
-import McpDetailBody from '@/features/shared/toolsConnection/McpDetailBody.vue';
-import McpToolPermissionsEditor from '@/features/shared/toolsConnection/McpToolPermissionsEditor.vue';
-import type { McpToolSettings } from '@/features/shared/toolsConnection/types';
+import {
+	N8nMcpConnectionStatusCallout as McpConnectionStatusCallout,
+	N8nToolConnectionMcpDetailBody as McpDetailBody,
+	N8nMcpToolPermissionsEditor as McpToolPermissionsEditor,
+	type McpToolSettings,
+} from '@n8n/design-system/tools-connection';
 
 import {
 	DEFAULT_AGENT_MCP_CONNECTION_TIMEOUT_MS,

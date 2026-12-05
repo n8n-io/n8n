@@ -18,6 +18,10 @@
       "types": "./dist/charts/index.d.ts",
       "import": "./dist/charts/index.js"
     },
+    "./tools-connection": {
+      "types": "./dist/tools-connection/index.d.ts",
+      "import": "./dist/tools-connection/index.js"
+    },
     "./legacy": {
       "types": "./dist/legacy.d.ts",
       "import": "./dist/legacy.js"
@@ -64,6 +68,7 @@
     "@n8n/stylelint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
+    "@pinia/testing": "^0.1.6",
     "@storybook/addon-docs": "catalog:storybook",
     "@storybook/vue3-vite": "catalog:storybook",
     "@testing-library/jest-dom": "catalog:frontend",
@@ -102,8 +107,10 @@
   },
   "dependencies": {
     "@internationalized/date": "catalog:frontend",
+    "@n8n/api-types": "workspace:*",
     "@n8n/composables": "workspace:*",
     "@n8n/frontend-utils": "workspace:*",
+    "@n8n/i18n": "workspace:*",
     "@n8n/utils": "workspace:*",
     "@tanstack/vue-table": "^8.21.2",
     "@tiptap/core": "catalog:",

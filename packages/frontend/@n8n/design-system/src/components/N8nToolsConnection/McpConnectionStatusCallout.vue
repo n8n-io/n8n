@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { N8nButton, N8nCallout } from '@n8n/design-system';
+import N8nButton from '../N8nButton';
+import N8nCallout from '../N8nCallout';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 
 import type { ToolConnectionFailureReason } from './types';

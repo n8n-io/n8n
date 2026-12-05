@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, useTemplateRef } from 'vue';
-import { N8nIcon, N8nIconButton, N8nNodeIcon, N8nText } from '@n8n/design-system';
+import { useTemplateRef } from 'vue';
+import N8nIcon from '../N8nIcon';
+import N8nIconButton from '../N8nIconButton';
+import N8nNodeIcon from '../N8nNodeIcon';
+import N8nText from '../N8nText';
 import { useI18n } from '@n8n/i18n';
 import ToolCredentialPicker from './ToolCredentialPicker.vue';
-import { resolveToolItemNodeIcon } from './toolItemIcon';
+import { useToolItemNodeIcon } from './toolItemIcon';
 import type { ToolConnectionItem, ToolConnectionSettings } from './types';
 
 const props = defineProps<{
@@ -25,7 +28,7 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const credentialPickerRef = useTemplateRef('credentialPickerRef');
 
-const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
+const resolvedIcon = useToolItemNodeIcon(() => props.item);
 
 function onSave(settings?: ToolConnectionSettings) {
 	emit('save', props.item, settings);
@@ -49,7 +52,7 @@ function onReconnect() {
 					v-if="!hideBackButton"
 					icon="arrow-left"
 					variant="ghost"
-					size="medium"
+					size="large"
 					:class="$style.backButton"
 					:aria-label="i18n.baseText('tools.connection.detail.back')"
 					data-test-id="tools-connection-settings-back"
@@ -85,7 +88,7 @@ function onReconnect() {
 				<N8nIconButton
 					icon="x"
 					variant="ghost"
-					size="medium"
+					size="large"
 					:aria-label="i18n.baseText('tools.connection.action.close')"
 					data-test-id="tools-connection-settings-close"
 					@click="onClose"
@@ -131,6 +134,10 @@ function onReconnect() {
 	gap: var(--spacing--2xs);
 	min-width: 0;
 	flex: 1 1 auto;
+}
+
+.backButton {
+	margin-inline-start: calc(var(--spacing--2xs) * -1);
 }
 
 .headerActions {

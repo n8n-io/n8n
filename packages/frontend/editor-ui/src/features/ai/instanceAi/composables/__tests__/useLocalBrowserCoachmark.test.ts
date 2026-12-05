@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { computed, defineComponent, ref } from 'vue';
 
-import type { ToolConnectionStatus } from '@/features/shared/toolsConnection/types';
+import type { ToolConnectionStatus } from '@n8n/design-system';
 import { CloudBrowserTasksKey, type CloudBrowserTask } from '../useCloudBrowserTasks';
 import { LOCAL_BROWSER_COACHMARK_KEY, useLocalBrowserCoachmark } from '../useLocalBrowserCoachmark';
 

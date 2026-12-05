@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { TOOL_ICON_AVATAR_RENDERER_KEY } from '@n8n/design-system/tools-connection';
 import type { SlotAgentModalMultiStepProps } from '@n8n/frontend-module-sdk';
 import { computed, nextTick, provide, ref, watch } from 'vue';
 
 import AgentPersonalisationIcon from '@/features/agents/components/AgentPersonalisationIcon.vue';
-import { TOOL_ICON_AVATAR_RENDERER_KEY } from '@/features/shared/toolsConnection/types';
 
 import AgentModal from './AgentModal.vue';
 

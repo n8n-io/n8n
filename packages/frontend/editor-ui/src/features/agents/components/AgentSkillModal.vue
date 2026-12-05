@@ -52,7 +52,7 @@ import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import ToolsConnectionModal from '@/features/shared/toolsConnection/ToolsConnectionModal.vue';
+import { N8nToolsConnectionModal as ToolsConnectionModal } from '@n8n/design-system/tools-connection';
 import {
 	RECOMMENDED_SKILLS,
 	type RecommendedSkillId,
@@ -60,11 +60,7 @@ import {
 import { useRecommendedSkillsExperiment } from '@/experiments/recommendedSkills/useRecommendedSkillsExperiment';
 import { useRecommendedSkillLoader } from '@/experiments/recommendedSkills/useRecommendedSkillLoader';
 import RecommendedSkillSource from '@/experiments/recommendedSkills/components/RecommendedSkillSource.vue';
-import type {
-	SkillConnectionItem,
-	ToolCategoryKey,
-	ToolConnectionItem,
-} from '@/features/shared/toolsConnection/types';
+import type { SkillConnectionItem, ToolCategoryKey, ToolConnectionItem } from '@n8n/design-system';
 import {
 	getAgentSkillWorkflowAccess,
 	getSkillDetail,

@@ -57,7 +57,8 @@ $E: null;
 	@include scroll-bar;
 	scrollbar-color: transparent transparent;
 
-	&:hover {
+	&:hover,
+	&:focus-visible {
 		scrollbar-color: var.$scrollbar-background-color transparent;
 	}
 }

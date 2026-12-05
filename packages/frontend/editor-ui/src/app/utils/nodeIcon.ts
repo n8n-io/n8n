@@ -201,6 +201,11 @@ export function getNodeIconSource(
 	return undefined;
 }
 
+/** Use the installed type when available. A community preview may only have an icon URL. */
+export function getNodeIconSourceByName(name: string) {
+	return getNodeIconSource(useNodeTypesStore().getNodeType(name) ?? name, null, null);
+}
+
 export type NodeIconContext = 'canvas' | 'configuration' | 'nodeList' | 'ndvHeader';
 
 export const NODE_ICON_SIZES = {

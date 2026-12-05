@@ -185,6 +185,8 @@ export default mergeConfig(
 					// and the editor imports the barrel at startup. A separate entry keeps
 					// Chart.js in the lazy chunks of the views that draw charts.
 					'charts/index': resolve(srcDir, 'charts', 'index.ts'),
+					// Keep the tools modal and its i18n dependency out of the main entry.
+					'tools-connection/index': resolve(srcDir, 'tools-connection', 'index.ts'),
 				},
 				// ES only. UMD supports neither multiple entries nor code splitting, and
 				// both are requirements here — the icon buckets have to stay lazy chunks.

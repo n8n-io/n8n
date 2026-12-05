@@ -12,7 +12,7 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 
-import ToolIcon from '@/features/shared/toolsConnection/ToolIcon.vue';
+import { N8nToolConnectionIcon as ToolIcon } from '@n8n/design-system/tools-connection';
 
 type AppBlueprintBinding = NonNullable<AppBlueprint['bindings']>[number];
 

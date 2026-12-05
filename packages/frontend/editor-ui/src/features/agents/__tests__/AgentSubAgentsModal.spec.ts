@@ -47,8 +47,47 @@ vi.mock('../components/modals/AgentModalMultiStep.vue', async () => ({
 	default: (await import('./utils/AgentModalTestStub')).AgentModalMultiStepTestStub,
 }));
 
-vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
-	default: {
+vi.mock('@n8n/design-system', () => ({
+	N8nEmptyState: {
+		props: ['heading', 'description'],
+		template: '<div v-bind="$attrs">{{ heading }} {{ description }}</div>',
+	},
+	N8nCallout: {
+		props: ['theme'],
+		template: '<div v-bind="$attrs"><slot /></div>',
+	},
+	N8nButton: {
+		props: ['variant', 'size', 'disabled'],
+		emits: ['click'],
+		template:
+			'<button v-bind="$attrs" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>',
+	},
+	N8nIcon: { template: '<span />', props: ['icon', 'size'] },
+	N8nInput: {
+		props: ['modelValue', 'placeholder', 'clearable', 'size'],
+		emits: ['update:modelValue'],
+		template:
+			'<input v-bind="$attrs" :value="modelValue" :placeholder="placeholder" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+	},
+	N8nMarkdownEditor: {
+		name: 'N8nMarkdownEditor',
+		props: ['modelValue', 'showToolbar'],
+		emits: ['update:modelValue'],
+		template:
+			'<textarea v-bind="$attrs" :value="modelValue" :data-show-toolbar="showToolbar" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+	},
+	N8nScrollArea: { template: '<div><slot /></div>', props: ['maxHeight', 'type'] },
+	N8nText: { template: '<span><slot /></span>', props: ['size', 'color', 'bold'] },
+	N8nTooltip: {
+		name: 'N8nTooltip',
+		props: ['content', 'placement'],
+		template: '<span><slot /></span>',
+	},
+}));
+
+vi.mock('@n8n/design-system/tools-connection', () => ({
+	TOOL_ICON_AVATAR_RENDERER_KEY: Symbol('avatar-renderer'),
+	N8nToolsConnectionModal: {
 		name: 'ToolsConnectionModal',
 		props: [
 			'items',
@@ -97,44 +136,6 @@ vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
 				</div>
 			</div>
 		`,
-	},
-}));
-
-vi.mock('@n8n/design-system', () => ({
-	N8nEmptyState: {
-		props: ['heading', 'description'],
-		template: '<div v-bind="$attrs">{{ heading }} {{ description }}</div>',
-	},
-	N8nCallout: {
-		props: ['theme'],
-		template: '<div v-bind="$attrs"><slot /></div>',
-	},
-	N8nButton: {
-		props: ['variant', 'size', 'disabled'],
-		emits: ['click'],
-		template:
-			'<button v-bind="$attrs" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>',
-	},
-	N8nIcon: { template: '<span />', props: ['icon', 'size'] },
-	N8nInput: {
-		props: ['modelValue', 'placeholder', 'clearable', 'size'],
-		emits: ['update:modelValue'],
-		template:
-			'<input v-bind="$attrs" :value="modelValue" :placeholder="placeholder" @input="$emit(\'update:modelValue\', $event.target.value)" />',
-	},
-	N8nMarkdownEditor: {
-		name: 'N8nMarkdownEditor',
-		props: ['modelValue', 'showToolbar'],
-		emits: ['update:modelValue'],
-		template:
-			'<textarea v-bind="$attrs" :value="modelValue" :data-show-toolbar="showToolbar" @input="$emit(\'update:modelValue\', $event.target.value)" />',
-	},
-	N8nScrollArea: { template: '<div><slot /></div>', props: ['maxHeight', 'type'] },
-	N8nText: { template: '<span><slot /></span>', props: ['size', 'color', 'bold'] },
-	N8nTooltip: {
-		name: 'N8nTooltip',
-		props: ['content', 'placement'],
-		template: '<span><slot /></span>',
 	},
 }));
 

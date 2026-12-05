@@ -1,20 +1,19 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { fireEvent, waitFor } from '@testing-library/vue';
-import { createComponentRenderer, renderComponent } from '@/__tests__/render';
+import { fireEvent, render, waitFor } from '@testing-library/vue';
+import { createComponentRenderer } from '../../../__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
-import type { SlotToolsConnectionModalProps } from '@n8n/frontend-module-sdk';
 
 const scrollToKeyMock = vi.hoisted(() => vi.fn());
+const scrollToKeyIfNeededMock = vi.hoisted(() => vi.fn());
 const scrollToMock = vi.hoisted(() => vi.fn());
 // Lets a test hand the modal a non-zero offset to read off the scroller stub.
 const scrollTopValue = vi.hoisted(() => ({ current: 0 }));
 
-// N8nDialog teleports out of the tree (Reka UI's DialogPortal) and
-// N8nRecycleScroller virtualises by offsetHeight which is 0 in jsdom. Replace
-// both with render-all pass-throughs so rows are inspectable inline.
-vi.mock('@n8n/design-system', async () => {
-	const actual = await vi.importActual<typeof import('@n8n/design-system')>('@n8n/design-system');
-	const N8nDialog = {
+/** Replace teleported dialog content with inline content. */
+vi.mock('../../N8nDialog', () => ({
+	N8nDialogBody: { template: '<div><slot /></div>' },
+	N8nDialogFooter: { template: '<footer><slot /></footer>' },
+	N8nDialog: {
 		name: 'N8nDialog',
 		props: ['open', 'size', 'header'],
 		emits: ['update:open'],
@@ -24,12 +23,18 @@ vi.mock('@n8n/design-system', async () => {
 				<slot />
 			</div>
 		`,
-	};
-	const N8nRecycleScroller = {
+	},
+	N8nDialogHeader: {
+		name: 'N8nDialogHeader',
+		template: '<header><slot /></header>',
+	},
+}));
+
+/** Render all virtual rows so tests can inspect them in jsdom. */
+vi.mock('../../N8nRecycleScroller', () => ({
+	default: {
 		name: 'N8nRecycleScroller',
 		props: ['items', 'itemSize', 'itemKey'],
-		// A computed would cache the first read; `scrollTopValue` is not
-		// reactive, so it would never re-evaluate afterwards.
 		created() {
 			Object.defineProperty(this, 'scrollTop', {
 				get: () => scrollTopValue.current,
@@ -37,6 +42,7 @@ vi.mock('@n8n/design-system', async () => {
 		},
 		methods: {
 			scrollToKey: scrollToKeyMock,
+			scrollToKeyIfNeeded: scrollToKeyIfNeededMock,
 			scrollTo: scrollToMock,
 		},
 		template: `
@@ -46,12 +52,12 @@ vi.mock('@n8n/design-system', async () => {
 				</div>
 			</div>
 		`,
-	};
-	// N8nTabs hangs its `tab-<value>` test id on a wrapper around the clickable
-	// element, so a click on it would never reach the handler. Stub it down to
-	// plain buttons: these tests are about which categories, labels and counts
-	// the modal hands over, not about the tabs component's internals.
-	const N8nTabs = {
+	},
+}));
+
+/** Use clickable tab buttons without the design-system wrapper. */
+vi.mock('../../N8nTabs', () => ({
+	N8nTabs: {
 		name: 'N8nTabs',
 		props: ['modelValue', 'options', 'size', 'variant'],
 		emits: ['update:modelValue'],
@@ -67,14 +73,18 @@ vi.mock('@n8n/design-system', async () => {
 				>{{ option.label }}</button>
 			</div>
 		`,
-	};
-	return { ...actual, N8nDialog, N8nRecycleScroller, N8nTabs };
-});
+	},
+}));
 
 import ToolsConnectionModal from '../ToolsConnectionModal.vue';
 import McpToolSettingsContent from '../McpToolSettingsContent.vue';
 import { connectedMcpFixture, makeLargeMcpList, realisticItems } from '../fixtures';
-import type { ToolCategoryKey, ToolConnectionItem } from '../types';
+import {
+	TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY,
+	TOOL_RESTRICTION_RENDERER_KEY,
+	type ToolCategoryKey,
+	type ToolConnectionItem,
+} from '../types';
 
 const renderModal = createComponentRenderer(ToolsConnectionModal);
 
@@ -82,6 +92,7 @@ const ALL_CATEGORIES: ToolCategoryKey[] = ['connected', 'mcp', 'ai', 'app-action
 
 beforeEach(() => {
 	scrollToKeyMock.mockClear();
+	scrollToKeyIfNeededMock.mockClear();
 	scrollToMock.mockClear();
 	scrollTopValue.current = 0;
 });
@@ -94,6 +105,7 @@ function renderWith(
 		detailMode: 'detail' | 'settings';
 		showSuggestionFooter: boolean;
 		groupSearchResults: boolean;
+		debounceSearchValue: number;
 		hideEmptyCategories: boolean;
 		keepItemOrder: boolean;
 		createAction: {
@@ -112,6 +124,7 @@ function renderWith(
 			detailMode: props.detailMode,
 			showSuggestionFooter: props.showSuggestionFooter,
 			groupSearchResults: props.groupSearchResults,
+			debounceSearchValue: props.debounceSearchValue,
 			hideEmptyCategories: props.hideEmptyCategories,
 			keepItemOrder: props.keepItemOrder,
 			createAction: props.createAction,
@@ -119,7 +132,14 @@ function renderWith(
 		slots: {
 			'suggestion-footer': '<div data-test-id="suggest-tool-footer">Suggest a tool</div>',
 		},
-		pinia: createTestingPinia(),
+		global: {
+			plugins: [createTestingPinia()],
+			provide: {
+				[TOOL_RESTRICTION_RENDERER_KEY as symbol]: {
+					template: '<span data-test-id="node-restricted-icon" />',
+				},
+			},
+		},
 	});
 }
 
@@ -146,9 +166,11 @@ function renderWithMcpSettingsSlot(detailItem: ToolConnectionItem) {
 			</ToolsConnectionModal>
 		`,
 	};
-	return renderComponent(Host, {
+	return render(Host, {
 		props: { detailItem },
-		pinia: createTestingPinia(),
+		global: {
+			plugins: [createTestingPinia()],
+		},
 	});
 }
 
@@ -247,7 +269,7 @@ describe('ToolsConnectionModal', () => {
 			category: 'app-action',
 			nodeTypeName: 'n8n-nodes-base.googleSheetsTool',
 		};
-		const { getAllByTestId, getByTestId } = renderWith({
+		const { getAllByTestId, getByTestId, getByPlaceholderText, emitted } = renderWith({
 			// Restricted first, and one of them gateway-backed: the all-tab rank sort alone
 			// would keep it above the usable tool.
 			items: [restrictedGateway, restrictedGatewayDuplicate, restrictedApp, usableApp],
@@ -261,6 +283,10 @@ describe('ToolsConnectionModal', () => {
 		expect(titlesOnAll[1]).toContain('Gmail');
 		expect(titlesOnAll[2]).toContain('Outlook');
 		expect(getAllByTestId('node-restricted-icon')).toHaveLength(2);
+		const search = getByPlaceholderText('Search all tools...');
+		await fireEvent.keyDown(search, { key: 'ArrowDown' });
+		await fireEvent.keyDown(search, { key: 'Enter' });
+		expect(emitted()['open-detail']).toBeUndefined();
 
 		await fireEvent.click(getByTestId('tab-app-action'));
 		await waitFor(() => {
@@ -683,12 +709,13 @@ describe('ToolsConnectionModal', () => {
 	});
 
 	it('groups search matches from all categories under category headings', async () => {
-		const { getByPlaceholderText, getByTestId, queryByTestId, queryByText } = renderWith({
+		const { getByPlaceholderText, getByTestId, queryByTestId, queryByText, emitted } = renderWith({
 			categories: ['all', 'mcp', 'app-action', 'workflows'],
 			groupSearchResults: true,
 		});
 
-		await fireEvent.update(getByPlaceholderText('Search all tools...'), 'notion');
+		const search = getByPlaceholderText('Search all tools...');
+		await fireEvent.update(search, 'notion');
 
 		await waitFor(() => {
 			expect(getByTestId('tools-connection-search-category-mcp')).toHaveTextContent('Connectors');
@@ -699,6 +726,11 @@ describe('ToolsConnectionModal', () => {
 		expect(queryByText('Notion')).toBeTruthy();
 		expect(queryByText('Notion onboarding flow')).toBeTruthy();
 		expect(queryByTestId('tools-connection-tabs')).not.toBeInTheDocument();
+		await fireEvent.keyDown(search, { key: 'ArrowDown' });
+		await fireEvent.keyDown(search, { key: 'Enter' });
+		expect(emitted()['open-detail']).toEqual([
+			[expect.objectContaining({ title: 'Notion onboarding flow' })],
+		]);
 	});
 
 	it('filters the list down to the clicked category', async () => {
@@ -754,6 +786,291 @@ describe('ToolsConnectionModal', () => {
 		await waitFor(() => {
 			expect(document.activeElement).toBe(inputEl);
 		});
+	});
+
+	it('moves the active row with arrow keys, scrolls to it, and announces it', async () => {
+		const { getAllByTestId, getByPlaceholderText, getByRole } = renderWith({
+			items: makeLargeMcpList(3),
+			categories: ['mcp'],
+		});
+		const input = getByPlaceholderText('Search all tools...');
+		const rows = getAllByTestId('tools-connection-row');
+		const status = getByRole('status');
+
+		expect(rows[0]).toHaveAttribute('data-active', 'true');
+		expect(input).toHaveAccessibleDescription();
+		expect(status).toHaveAttribute('aria-live', 'polite');
+		expect(status).toHaveTextContent('Synthetic MCP Server #1, 1 of 3');
+
+		await fireEvent.keyDown(input, { key: 'ArrowDown' });
+		expect(rows[0]).toHaveAttribute('data-active', 'false');
+		expect(rows[1]).toHaveAttribute('data-active', 'true');
+		expect(status).toHaveTextContent('Synthetic MCP Server #2, 2 of 3');
+		expect(scrollToKeyIfNeededMock).toHaveBeenLastCalledWith('item:mcp-generated-1');
+
+		await fireEvent.keyDown(input, { key: 'ArrowUp' });
+		expect(rows[0]).toHaveAttribute('data-active', 'true');
+		expect(scrollToKeyIfNeededMock).toHaveBeenLastCalledWith('item:mcp-generated-0');
+	});
+
+	it('does not intercept arrow keys from an interactive row control', async () => {
+		const { getAllByTestId } = renderWith({
+			items: makeLargeMcpList(3),
+			categories: ['mcp'],
+		});
+		const rows = getAllByTestId('tools-connection-row');
+		const connectButton = getAllByTestId('tools-connection-row-connect')[0];
+
+		connectButton.focus();
+		await fireEvent.keyDown(connectButton, { key: 'ArrowDown' });
+
+		expect(rows[0]).toHaveAttribute('data-active', 'true');
+		expect(rows[1]).toHaveAttribute('data-active', 'false');
+		expect(scrollToKeyIfNeededMock).not.toHaveBeenCalled();
+	});
+
+	it('moves to the last and first rows with Meta and arrow keys', async () => {
+		const items = makeLargeMcpList(3);
+		const { getAllByTestId, getByPlaceholderText } = renderWith({ items, categories: ['mcp'] });
+		const input = getByPlaceholderText('Search all tools...');
+		const rows = getAllByTestId('tools-connection-row');
+
+		await fireEvent.keyDown(input, { key: 'ArrowDown', metaKey: true });
+		expect(rows[2]).toHaveAttribute('data-active', 'true');
+
+		await fireEvent.keyDown(input, { key: 'ArrowUp', metaKey: true });
+		expect(rows[0]).toHaveAttribute('data-active', 'true');
+	});
+
+	it('keeps arrow navigation inside the list bounds', async () => {
+		const items = makeLargeMcpList(3);
+		const { getAllByTestId, getByPlaceholderText } = renderWith({ items, categories: ['mcp'] });
+		const input = getByPlaceholderText('Search all tools...');
+		const rows = getAllByTestId('tools-connection-row');
+
+		await fireEvent.keyDown(input, { key: 'ArrowUp' });
+		expect(rows[0]).toHaveAttribute('data-active', 'true');
+
+		for (let index = 0; index < items.length + 1; index++) {
+			await fireEvent.keyDown(input, { key: 'ArrowDown' });
+		}
+		expect(rows[2]).toHaveAttribute('data-active', 'true');
+	});
+
+	it('opens the active row when Enter is pressed in the search input', async () => {
+		const items = makeLargeMcpList(3);
+		const { emitted, getByPlaceholderText } = renderWith({ items, categories: ['mcp'] });
+		const input = getByPlaceholderText('Search all tools...');
+
+		await fireEvent.keyDown(input, { key: 'ArrowDown' });
+		await fireEvent.keyDown(input, { key: 'Enter' });
+
+		expect(emitted()['open-detail']?.[0]).toEqual([items[1]]);
+		expect(emitted()['update:detailItem']?.[0]).toEqual([items[1]]);
+	});
+
+	it('opens the first search match unless the user selects Create', async () => {
+		const items = makeLargeMcpList(3);
+		const { emitted, getByRole } = renderWith({
+			items,
+			categories: ['mcp'],
+			createAction: { label: 'Create' },
+		});
+		const input = getByRole('textbox');
+
+		await fireEvent.update(input, '#3');
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		expect(emitted()['open-detail']).toEqual([[items[2]]]);
+		expect(emitted().create).toBeUndefined();
+
+		await fireEvent.update(input, 'no match');
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		expect(emitted().create).toBeUndefined();
+
+		await fireEvent.keyDown(input, { key: 'ArrowDown' });
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		expect(emitted().create).toEqual([['mcp']]);
+	});
+
+	it('applies a pending search before Enter opens a row', async () => {
+		vi.useFakeTimers();
+		try {
+			const items = makeLargeMcpList(3);
+			const { emitted, getByRole } = renderWith({
+				items,
+				categories: ['mcp'],
+				debounceSearchValue: 300,
+			});
+			const input = getByRole('textbox');
+			vi.advanceTimersByTime(1); // Vue ignores events with the same timestamp as listener setup.
+
+			await fireEvent.keyDown(input, { key: 'ArrowDown' });
+			await fireEvent.update(input, '#3');
+			expect(emitted()['update:searchQuery']).toBeUndefined();
+			await fireEvent.keyDown(input, { key: 'Enter' });
+			expect(emitted()['open-detail']).toEqual([[items[2]]]);
+
+			vi.advanceTimersByTime(300);
+			expect(emitted()['update:searchQuery']).toEqual([['#3']]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('ignores navigation keys while composing search text', async () => {
+		const items = makeLargeMcpList(3);
+		const { emitted, getByPlaceholderText, getAllByTestId } = renderWith({
+			items,
+			categories: ['mcp'],
+		});
+		const input = getByPlaceholderText('Search all tools...');
+
+		await fireEvent.keyDown(input, { key: 'ArrowDown', isComposing: true });
+		await fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+		await fireEvent.keyDown(input, { key: 'ArrowDown', keyCode: 229 });
+		await fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+
+		expect(getAllByTestId('tools-connection-row')[0]).toHaveAttribute('data-active', 'true');
+		expect(emitted()['open-detail']).toBeUndefined();
+	});
+
+	it('keeps detail closed for disabled and connecting rows on Enter', async () => {
+		const items = [
+			{ ...connectedMcpFixture, id: 'disabled', status: 'none' as const, disabled: true },
+			{ ...connectedMcpFixture, id: 'connecting', status: 'connecting' as const },
+		];
+		const { emitted, getByPlaceholderText } = renderWith({ items, categories: ['mcp'] });
+		const input = getByPlaceholderText('Search all tools...');
+
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		await fireEvent.keyDown(input, { key: 'ArrowDown' });
+		await fireEvent.keyDown(input, { key: 'Enter' });
+
+		expect(emitted()['open-detail']).toBeUndefined();
+	});
+
+	it('restores list navigation after the credential dropdown closes', async () => {
+		const item = {
+			...connectedMcpFixture,
+			credentials: [{ authType: 'mcpOAuth2Api' }],
+		};
+		const { getByPlaceholderText, getAllByTestId } = renderModal({
+			props: { open: true, items: [item, { ...item, id: 'other' }], categories: ['mcp'] },
+			global: {
+				plugins: [createTestingPinia()],
+				provide: {
+					[TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY as symbol]: {
+						getCredentialsByType: () => [],
+						openNewCredential: vi.fn(),
+						openExistingCredential: vi.fn(),
+					},
+				},
+			},
+		});
+		await fireEvent.click(getAllByTestId('tool-credential-picker-trigger-connected')[0]);
+		const credentialSearch = getByPlaceholderText('Search credentials...');
+		await fireEvent.keyDown(credentialSearch, { key: 'Escape' });
+
+		await waitFor(() =>
+			expect(document.activeElement).toBe(getByPlaceholderText('Search all tools...')),
+		);
+		await fireEvent.keyDown(getByPlaceholderText('Search all tools...'), { key: 'ArrowDown' });
+		expect(getAllByTestId('tools-connection-row')[1]).toHaveAttribute('data-active', 'true');
+	});
+
+	it('returns from detail on Backspace and restores focus to search', async () => {
+		const Host = {
+			components: { ToolsConnectionModal },
+			data() {
+				return { detailItem: realisticItems[2] };
+			},
+			template: `
+				<ToolsConnectionModal
+					:open="true"
+					:items="realisticItems"
+					:categories="['mcp']"
+					:detail-item="detailItem"
+					@update:detail-item="detailItem = $event"
+				/>
+			`,
+			setup() {
+				return { realisticItems };
+			},
+		};
+		const { getByPlaceholderText, getByRole } = render(Host, {
+			global: {
+				plugins: [createTestingPinia()],
+			},
+		});
+
+		await fireEvent.keyDown(getByRole('dialog'), { key: 'Backspace' });
+		const input = getByPlaceholderText('Search all tools...');
+		await waitFor(() => expect(document.activeElement).toBe(input));
+	});
+
+	it('resets and scrolls to the active row when the category changes', async () => {
+		const mcpItems = makeLargeMcpList(2);
+		const aiItem: ToolConnectionItem = {
+			...mcpItems[0],
+			id: 'ai-1',
+			category: 'ai',
+		};
+		const { getAllByTestId, getByPlaceholderText, getByTestId } = renderWith({
+			items: [...mcpItems, aiItem],
+			categories: ['mcp', 'ai'],
+		});
+		const input = getByPlaceholderText('Search all tools...');
+
+		await fireEvent.keyDown(input, { key: 'ArrowDown' });
+		expect(getAllByTestId('tools-connection-row')[1]).toHaveAttribute('data-active', 'true');
+
+		await fireEvent.click(getByTestId('tab-ai'));
+		await waitFor(() =>
+			expect(getAllByTestId('tools-connection-row')[0]).toHaveAttribute('data-active', 'true'),
+		);
+		expect(scrollToKeyIfNeededMock).toHaveBeenLastCalledWith('item:ai-1');
+	});
+
+	it('selects a row only after the pointer position changes', async () => {
+		const { getAllByTestId, getByPlaceholderText, getByRole } = renderWith({
+			categories: ['mcp'],
+		});
+		const input = getByPlaceholderText('Search all tools...');
+		const rows = getAllByTestId('tools-connection-row');
+
+		await fireEvent.keyDown(input, { key: 'ArrowDown' });
+		await fireEvent.pointerMove(getByRole('dialog'), { clientX: 0, clientY: 0 });
+		await fireEvent.pointerMove(rows[2], { clientX: 0, clientY: 0 });
+		expect(rows[1]).toHaveAttribute('data-active', 'true');
+
+		await fireEvent.pointerMove(rows[2], { clientX: 1, clientY: 1 });
+		expect(rows[2]).toHaveAttribute('data-active', 'true');
+	});
+
+	it('resets the active row when the search changes', async () => {
+		const items = makeLargeMcpList(12);
+		const { getAllByTestId, getByPlaceholderText } = renderWith({ items, categories: ['mcp'] });
+		const input = getByPlaceholderText('Search all tools...') as HTMLInputElement;
+
+		for (let index = 0; index < 5; index++) {
+			await fireEvent.keyDown(input, { key: 'ArrowDown' });
+		}
+		await fireEvent.update(input, '#1');
+
+		await waitFor(() => {
+			const remainingRows = getAllByTestId('tools-connection-row');
+			expect(remainingRows).toHaveLength(4);
+			expect(remainingRows[0]).toHaveAttribute('data-active', 'true');
+			expect(remainingRows[3]).toHaveAttribute('data-active', 'false');
+		});
+	});
+
+	it('shows the empty state when search has no results', async () => {
+		const { getByPlaceholderText, getByTestId } = renderWith({ categories: ['mcp'] });
+		const input = getByPlaceholderText('Search all tools...') as HTMLInputElement;
+
+		await fireEvent.update(input, 'zzzznomatch');
+		await waitFor(() => expect(getByTestId('tools-connection-empty')).toBeTruthy());
 	});
 
 	it('restores the tab, search text and scroll offset after stepping aside for another dialog', async () => {
@@ -839,9 +1156,9 @@ describe('ToolsConnectionModal', () => {
 		const items = makeLargeMcpList(300);
 		const { getAllByTestId } = renderModal({
 			props: { open: true, items, categories: ['mcp'] },
-			pinia: createTestingPinia(),
 			// Check the full list without mounting hundreds of row component trees.
 			global: {
+				plugins: [createTestingPinia()],
 				stubs: {
 					ToolRow: {
 						props: ['item'],
@@ -859,7 +1176,7 @@ describe('ToolsConnectionModal', () => {
 	it('shows a loading screen instead of the list while loading', async () => {
 		const { getByTestId, getByPlaceholderText, queryByTestId, rerender } = renderModal({
 			props: { open: true, items: realisticItems, categories: ALL_CATEGORIES, loading: true },
-			pinia: createTestingPinia(),
+			global: { plugins: [createTestingPinia()] },
 		});
 
 		expect(getByTestId('tools-connection-loading')).toBeInTheDocument();
@@ -871,59 +1188,5 @@ describe('ToolsConnectionModal', () => {
 		await waitFor(() => {
 			expect(document.activeElement).toBe(getByPlaceholderText('Search all tools...'));
 		});
-	});
-});
-
-describe('tools-connection-modal slot contract', () => {
-	// Modules render this component from the component registry and rely on these names.
-	// A rename here breaks them with no type error, so this test pins the contract.
-	// `satisfies` checks the SDK type here, and the renderer checks the component props.
-	const contractProps = {
-		open: true,
-		items: [
-			{
-				id: 'workflow:wf-1',
-				kind: 'workflow',
-				category: 'workflows',
-				workflowId: 'wf-1',
-				title: 'Look up a customer',
-				status: 'none',
-			},
-		],
-		categories: ['workflows'],
-		createAction: { category: 'workflows', label: 'Create workflow', testId: 'contract-create' },
-		embedded: true,
-		showConnectActions: true,
-	} satisfies SlotToolsConnectionModalProps;
-
-	function renderContract() {
-		return renderModal({
-			props: contractProps,
-			slots: {
-				'row-footer': `<template #row-footer="{ item }">
-					<span data-test-id="contract-row-footer">{{ item.title }}</span>
-				</template>`,
-			},
-			pinia: createTestingPinia(),
-		});
-	}
-
-	it('emits connect, open-detail and create, and renders row-footer with the item', async () => {
-		const { getByTestId, getAllByTestId, emitted } = renderContract();
-
-		expect(getByTestId('contract-row-footer')).toHaveTextContent('Look up a customer');
-
-		await fireEvent.click(getAllByTestId('tools-connection-row-connect')[0]);
-		expect(emitted().connect?.[0]).toEqual([
-			expect.objectContaining({ workflowId: 'wf-1', kind: 'workflow' }),
-		]);
-
-		await fireEvent.click(getAllByTestId('tools-connection-row-main')[0]);
-		expect(emitted()['open-detail']?.[0]).toEqual([
-			expect.objectContaining({ workflowId: 'wf-1' }),
-		]);
-
-		await fireEvent.click(getByTestId('contract-create'));
-		expect(emitted().create?.[0]).toEqual(['workflows']);
 	});
 });

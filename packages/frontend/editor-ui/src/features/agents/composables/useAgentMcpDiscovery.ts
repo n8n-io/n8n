@@ -18,10 +18,7 @@ import {
 	discoverMcpConnection,
 	fetchMcpRegistryCatalog,
 } from '@/features/shared/toolsConnection/mcpRegistry.api';
-import type {
-	McpServerConnectionItem,
-	ToolConnectionCredentialAdapter,
-} from '@/features/shared/toolsConnection/types';
+import type { McpServerConnectionItem, ToolConnectionCredentialAdapter } from '@n8n/design-system';
 
 interface CredentialCreatedContext {
 	authType: string;

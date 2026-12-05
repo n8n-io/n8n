@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 
-import ToolCredentialPicker from '@/features/shared/toolsConnection/ToolCredentialPicker.vue';
-import type {
-	McpServerConnectionItem,
-	ToolConnectionCredentialAdapter,
-} from '@/features/shared/toolsConnection/types';
+import {
+	N8nToolConnectionCredentialPicker as ToolCredentialPicker,
+	type McpServerConnectionItem,
+	type ToolConnectionCredentialAdapter,
+} from '@n8n/design-system/tools-connection';
 
 defineProps<{
 	item: McpServerConnectionItem;

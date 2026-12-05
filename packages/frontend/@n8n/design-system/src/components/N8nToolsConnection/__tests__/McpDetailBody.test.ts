@@ -1,5 +1,5 @@
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
-import { createComponentRenderer } from '@/__tests__/render';
+import { createComponentRenderer } from '../../../__tests__/render';
 import McpDetailBody from '../McpDetailBody.vue';
 import type { McpServerConnectionItem } from '../types';
 

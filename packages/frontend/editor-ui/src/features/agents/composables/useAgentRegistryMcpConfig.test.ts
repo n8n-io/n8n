@@ -7,7 +7,7 @@ import {
 	type McpRegistryDiscoveryResponse,
 	type McpRegistryServerResponse,
 } from '@n8n/api-types';
-import type { McpToolSettings } from '@/features/shared/toolsConnection/types';
+import type { McpToolSettings } from '@n8n/design-system';
 import { useUIStore } from '@/app/stores/ui.store';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 

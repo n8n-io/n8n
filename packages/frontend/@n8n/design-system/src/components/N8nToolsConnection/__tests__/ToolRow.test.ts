@@ -2,13 +2,14 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { defineComponent } from 'vue';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { createComponentRenderer } from '@/__tests__/render';
+import { createComponentRenderer } from '../../../__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 
 import ToolRow from '../ToolRow.vue';
 import {
 	TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY,
 	TOOL_ICON_AVATAR_RENDERER_KEY,
+	TOOL_RESTRICTION_RENDERER_KEY,
 	type AgentConnectionItem,
 	type CollectionConnectionItem,
 	type McpServerConnectionItem,
@@ -26,7 +27,7 @@ const AvatarRendererStub = defineComponent({
 		personalisation: { type: Object, required: true },
 		size: { type: Number, required: true },
 	},
-	template: `<div data-test-id="avatar-stub">{{ personalisation.icon }}</div>`,
+	template: '<div data-test-id="avatar-stub">{{ personalisation.icon }}</div>',
 });
 
 function render(
@@ -38,7 +39,17 @@ function render(
 		| SkillConnectionItem
 		| WorkflowConnectionItem,
 ) {
-	return renderRow({ props: { item }, pinia: createTestingPinia() });
+	return renderRow({
+		props: { item },
+		global: {
+			plugins: [createTestingPinia()],
+			provide: {
+				[TOOL_RESTRICTION_RENDERER_KEY as symbol]: defineComponent({
+					template: '<span data-test-id="node-restricted-icon" />',
+				}),
+			},
+		},
+	});
 }
 
 /** Mirrors a consumer that manages credentials inline, such as Instance AI. */
@@ -47,8 +58,8 @@ function renderWithAdapter(
 ) {
 	return renderRow({
 		props: { item },
-		pinia: createTestingPinia(),
 		global: {
+			plugins: [createTestingPinia()],
 			provide: {
 				[TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY as symbol]: {
 					getCredentialsByType: () => [{ id: 'cred-1', name: 'Prod', type: 'mcpOAuth2Api' }],
@@ -117,7 +128,7 @@ describe('ToolRow', () => {
 		function renderCollection(item: CollectionConnectionItem) {
 			return renderRow({
 				props: { item, connectLabel: 'Add collection', connectAriaLabel: 'Add Customer support' },
-				pinia: createTestingPinia(),
+				global: { plugins: [createTestingPinia()] },
 			});
 		}
 
@@ -182,7 +193,7 @@ describe('ToolRow', () => {
 					connectAriaLabel: 'Add Support tone',
 					connectedLabel: 'Added',
 				},
-				pinia: createTestingPinia(),
+				global: { plugins: [createTestingPinia()] },
 			});
 		}
 
@@ -238,7 +249,7 @@ describe('ToolRow', () => {
 			const { getByTestId, emitted } = renderRow({
 				props: { item: skill },
 				slots: { footer: '<a href="#" data-test-id="row-footer-link">Footer link</a>' },
-				pinia: createTestingPinia(),
+				global: { plugins: [createTestingPinia()] },
 			});
 
 			const link = getByTestId('row-footer-link');
@@ -266,8 +277,7 @@ describe('ToolRow', () => {
 				);
 				return renderRow({
 					props: { item: { ...skill, description } },
-					pinia: createTestingPinia(),
-					global: { stubs: { N8nTooltip: tooltipStub } },
+					global: { plugins: [createTestingPinia()], stubs: { N8nTooltip: tooltipStub } },
 				});
 			}
 
@@ -339,11 +349,11 @@ describe('ToolRow', () => {
 	it('shows the credential picker for a connected item when an adapter is provided', () => {
 		const { getByTestId } = renderWithAdapter(connectedMcp);
 
-		expect(getByTestId('tool-credential-picker')).toBeTruthy();
+		expect(getByTestId('tool-credential-picker-trigger-connected')).toBeTruthy();
 	});
 
-	it('shows the credential picker for a Gateway credits server when the user has no credential', () => {
-		const { getByTestId, queryByTestId } = renderRow({
+	it('shows the credential picker for a Gateway credits server when the user has no credential', async () => {
+		const { getByTestId, findByTestId, queryByTestId } = renderRow({
 			props: {
 				item: {
 					...baseMcp,
@@ -353,8 +363,8 @@ describe('ToolRow', () => {
 					],
 				},
 			},
-			pinia: createTestingPinia(),
 			global: {
+				plugins: [createTestingPinia()],
 				provide: {
 					[TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY as symbol]: {
 						getCredentialsByType: () => [],
@@ -365,7 +375,8 @@ describe('ToolRow', () => {
 			},
 		});
 
-		expect(getByTestId('tool-credential-picker')).toBeTruthy();
+		await userEvent.click(getByTestId('tool-credential-picker-trigger-connect'));
+		expect(await findByTestId('tool-credential-picker-ai-gateway-row')).toBeVisible();
 		expect(queryByTestId('tools-connection-row-connect')).toBeNull();
 	});
 
@@ -501,8 +512,8 @@ describe('ToolRow', () => {
 		};
 		const { getByTestId } = renderRow({
 			props: { item },
-			pinia: createTestingPinia(),
 			global: {
+				plugins: [createTestingPinia()],
 				// Mirrors the agents feature providing its personalisation tile.
 				provide: { [TOOL_ICON_AVATAR_RENDERER_KEY as symbol]: AvatarRendererStub },
 			},
@@ -615,8 +626,8 @@ describe('ToolRow', () => {
 				props: {
 					item: { ...disabledWorkflow, disabledReason: 'Rename <img src=x>_tag first' },
 				},
-				pinia: createTestingPinia(),
 				global: {
+					plugins: [createTestingPinia()],
 					stubs: {
 						N8nTooltip: {
 							props: ['content'],

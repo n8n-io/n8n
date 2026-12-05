@@ -3,7 +3,12 @@ import { useRouter } from 'vue-router';
 import type { SkillListItem } from '@n8n/api-types';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
-import type { DropdownMenuItemProps, IconName } from '@n8n/design-system';
+import type {
+	DropdownMenuItemProps,
+	IconName,
+	NodeIconSource,
+	ToolConnectionStatus,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useDebounceFn } from '@vueuse/core';
@@ -18,7 +23,6 @@ import {
 } from '@/features/settings/context/context.utils';
 import { getSkills } from '@/features/settings/context/skills.api';
 import { iconForMcpRegistryServer } from '@/features/shared/toolsConnection/mcpRegistryIcon';
-import type { NodeIconSource, ToolConnectionStatus } from '@/features/shared/toolsConnection/types';
 import { INSTANCE_AI_TOOLS_CONNECTION_MODAL_KEY } from '@/features/ai/instanceAi/constants';
 import { injectOpenResource } from '@/features/ai/instanceAi/openResourceContext';
 import { useInstanceAiMcpStore } from '../instanceAiMcp.store';

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { N8nButton, N8nDialogBody, N8nDialogFooter, N8nIcon } from '@n8n/design-system';
+import N8nButton from '../N8nButton';
+import N8nIcon from '../N8nIcon';
+import { N8nDialogBody, N8nDialogFooter } from '../N8nDialog';
 import { useI18n } from '@n8n/i18n';
 import { DEFAULT_INSTANCE_AI_PERMISSIONS, type McpToolPermissions } from '@n8n/api-types';
 

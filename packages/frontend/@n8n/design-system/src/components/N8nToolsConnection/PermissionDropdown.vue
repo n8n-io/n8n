@@ -1,12 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { McpToolPermission } from '@n8n/api-types';
-import {
-	N8nDropdownMenu,
-	N8nSettingsRowButton,
-	N8nText,
-	type DropdownMenuItemProps,
-} from '@n8n/design-system';
+import { N8nDropdownMenu, type DropdownMenuItemProps } from '../N8nDropdownMenu';
+import N8nSettingsRowButton from '../N8nSettingsRowButton';
+import N8nText from '../N8nText';
 import { useI18n } from '@n8n/i18n';
 
 const props = withDefaults(

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import N8nButton from '../N8nButton';
+import N8nIcon from '../N8nIcon';
+import N8nOption from '../N8nOption';
+import N8nSelect from '../N8nSelect';
+import N8nText from '../N8nText';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { McpToolCategory, McpToolPermission, McpToolPermissions } from '@n8n/api-types';
 
-import { MODAL_CANCEL } from '@/app/constants';
-import { useMessage } from '@/app/composables/useMessage';
+import { useMessage } from '../../composables/useMessage';
 
 import PermissionDropdown from './PermissionDropdown.vue';
 import type { McpServerTool, ToolConnectionStatus } from './types';
@@ -121,7 +123,7 @@ async function updateCategory(category: McpToolCategory, permission: McpToolPerm
 				cancelButtonText: i18n.baseText('tools.connection.permissions.write.confirm.allow'),
 			},
 		);
-		if (confirmed !== MODAL_CANCEL) return;
+		if (confirmed !== 'cancel') return;
 	}
 
 	categories.value[category] = permission;

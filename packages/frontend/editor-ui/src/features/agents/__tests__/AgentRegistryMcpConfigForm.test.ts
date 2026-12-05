@@ -4,15 +4,12 @@ import { createPinia, setActivePinia } from 'pinia';
 import { useUIStore } from '@/app/stores/ui.store';
 import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-	McpServerConnectionItem,
-	McpToolSettings,
-} from '@/features/shared/toolsConnection/types';
+import type { McpServerConnectionItem, McpToolSettings } from '@n8n/design-system';
 import { MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
 
 import AgentRegistryMcpConfigForm from '../components/AgentRegistryMcpConfigForm.vue';
 import AgentApprovalRouteSelect from '../components/AgentApprovalRouteSelect.vue';
-import McpToolPermissionsEditor from '@/features/shared/toolsConnection/McpToolPermissionsEditor.vue';
+import { N8nMcpToolPermissionsEditor as McpToolPermissionsEditor } from '@n8n/design-system/tools-connection';
 import type { AgentRegistryMcpModalData } from '../composables/useAgentRegistryMcpConfig';
 
 vi.mock('@n8n/stores/settings.store', () => ({
@@ -36,7 +33,8 @@ vi.mock('@n8n/i18n', () => {
 	return { useI18n: () => i18n };
 });
 
-vi.mock('@n8n/design-system', () => ({
+vi.mock('@n8n/design-system', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/design-system')>()),
 	N8nInput: defineComponent({
 		inheritAttrs: false,
 		props: {

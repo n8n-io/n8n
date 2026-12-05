@@ -57,8 +57,8 @@ vi.mock('@/features/agents/components/AgentItemContextMenu.vue', () => ({
 		template: `<div><slot /><button data-testid="chip-menu-remove" :disabled="disabled" @click="$emit('remove')">{{ removeLabel }}</button></div>`,
 	},
 }));
-vi.mock('@/features/shared/toolsConnection/ToolsConnectionModal.vue', () => ({
-	default: {
+vi.mock('@n8n/design-system/tools-connection', () => ({
+	N8nToolsConnectionModal: {
 		props: ['items', 'categories', 'categoryLabels', 'emptyMessage', 'noResultsMessage'],
 		emits: ['connect', 'disconnect', 'update:searchQuery'],
 		template: `

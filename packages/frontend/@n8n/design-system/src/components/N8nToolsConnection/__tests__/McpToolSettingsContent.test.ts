@@ -1,13 +1,12 @@
 import { fireEvent, screen } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
-import { MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
-import { createComponentRenderer } from '@/__tests__/render';
+import { createComponentRenderer } from '../../../__tests__/render';
 import type { McpServerConnectionItem } from '../types';
 import McpToolSettingsContent from '../McpToolSettingsContent.vue';
 
 const confirm = vi.hoisted(() => vi.fn());
 
-vi.mock('@/app/composables/useMessage', () => ({
+vi.mock('../../../composables/useMessage', () => ({
 	useMessage: () => ({ confirm }),
 }));
 
@@ -106,7 +105,7 @@ describe('McpToolSettingsContent', () => {
 	});
 
 	it('uses actor-specific permission and confirmation copy', async () => {
-		confirm.mockResolvedValue(MODAL_CONFIRM);
+		confirm.mockResolvedValue('confirm');
 		const { getByTestId } = renderComponent({
 			props: {
 				item: item({
@@ -164,7 +163,7 @@ describe('McpToolSettingsContent', () => {
 	});
 
 	it('keeps write tools on ask when the primary action is selected', async () => {
-		confirm.mockResolvedValue(MODAL_CONFIRM);
+		confirm.mockResolvedValue('confirm');
 		const { emitted, getByTestId } = renderComponent({
 			props: {
 				item: item({
@@ -190,7 +189,7 @@ describe('McpToolSettingsContent', () => {
 	});
 
 	it('allows write tools after choosing Allow anyway', async () => {
-		confirm.mockResolvedValue(MODAL_CANCEL);
+		confirm.mockResolvedValue('cancel');
 		const { emitted, getByTestId } = renderComponent({
 			props: {
 				item: item({

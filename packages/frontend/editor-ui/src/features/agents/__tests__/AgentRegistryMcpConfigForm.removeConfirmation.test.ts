@@ -10,7 +10,7 @@ import AgentConfirmationModal from '@/features/agents/components/AgentConfirmati
 import AgentRegistryMcpConfigForm from '@/features/agents/components/AgentRegistryMcpConfigForm.vue';
 import type { AgentRegistryMcpModalData } from '@/features/agents/composables/useAgentRegistryMcpConfig';
 import { AGENT_CONFIRMATION_MODAL_KEY } from '@/features/agents/constants';
-import type { McpServerConnectionItem } from '@/features/shared/toolsConnection/types';
+import type { McpServerConnectionItem } from '@n8n/design-system';
 
 import { AgentModalTestStub } from './utils/AgentModalTestStub';
 

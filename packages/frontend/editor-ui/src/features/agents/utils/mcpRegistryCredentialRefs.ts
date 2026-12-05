@@ -5,7 +5,7 @@ import {
 } from '@n8n/api-types';
 import { isMcpAiGatewayAuthentication } from 'n8n-workflow';
 
-import type { ToolCredentialRef } from '@/features/shared/toolsConnection/types';
+import type { ToolCredentialRef } from '@n8n/design-system';
 
 type McpEntryAuth = Pick<AgentJsonMcpServerConfig, 'authentication' | 'credential'>;
 

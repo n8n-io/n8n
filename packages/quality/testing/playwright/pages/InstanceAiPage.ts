@@ -180,9 +180,7 @@ export class InstanceAiPage extends BasePage {
 	}
 
 	getConnectorCredentialMenu(): Locator {
-		return this.getVisiblePoppers().filter({
-			has: this.page.getByTestId('tool-credential-picker-search'),
-		});
+		return this.page.getByTestId('tool-credential-picker');
 	}
 
 	getConnectorCreateCredentialButton(): Locator {

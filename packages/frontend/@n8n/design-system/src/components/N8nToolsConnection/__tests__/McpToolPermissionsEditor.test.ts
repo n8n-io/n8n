@@ -1,8 +1,6 @@
 import { fireEvent } from '@testing-library/vue';
-import { createComponentRenderer } from '@/__tests__/render';
-import McpToolPermissionsEditor from '@/features/shared/toolsConnection/McpToolPermissionsEditor.vue';
-
-vi.mock('@/app/composables/useMessage', () => ({ useMessage: () => ({ confirm: vi.fn() }) }));
+import { createComponentRenderer } from '../../../__tests__/render';
+import McpToolPermissionsEditor from '../McpToolPermissionsEditor.vue';
 
 const renderComponent = createComponentRenderer(McpToolPermissionsEditor);
 
