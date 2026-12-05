@@ -129,6 +129,7 @@ export class DbConnection {
 		const { connectionState } = this;
 		if (connectionState.connected) return;
 
+		this.connectionOptions.resume();
 		await this.connectWithRetry();
 
 		connectionState.connected = true;
@@ -255,6 +256,7 @@ export class DbConnection {
 	async close() {
 		await this.monitor?.stop();
 		this.monitor = undefined;
+		this.connectionOptions.close();
 
 		if (this.dataSource.isInitialized) {
 			await this.dataSource.destroy();

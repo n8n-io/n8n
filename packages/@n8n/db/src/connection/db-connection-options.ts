@@ -5,8 +5,9 @@ import type { DataSourceOptions, LoggerOptions } from '@n8n/typeorm';
 import type { PostgresConnectionOptions } from '@n8n/typeorm/driver/postgres/PostgresConnectionOptions';
 import type { SqlitePooledConnectionOptions } from '@n8n/typeorm/driver/sqlite-pooled/SqlitePooledConnectionOptions';
 import { UserError } from '@n8n/errors';
-import type { TlsOptions } from 'node:tls';
 import path from 'path';
+
+import { PostgresTls } from './postgres-tls';
 
 import { entities } from '../entities';
 import { postgresMigrations } from '../migrations/postgresdb';
@@ -19,7 +20,18 @@ export class DbConnectionOptions {
 		private readonly config: DatabaseConfig,
 		private readonly instanceSettingsConfig: InstanceSettingsConfig,
 		private readonly moduleRegistry: ModuleRegistry,
+		private readonly postgresTls: PostgresTls,
 	) {}
+
+	/** Stops watching the Postgres TLS files. */
+	close() {
+		this.postgresTls.close();
+	}
+
+	/** Watches the Postgres TLS files again after `close()`. */
+	resume() {
+		this.postgresTls.resume();
+	}
 
 	getPostgresOverrides() {
 		return {
@@ -86,19 +98,6 @@ export class DbConnectionOptions {
 
 	private getPostgresConnectionOptions(): PostgresConnectionOptions {
 		const { postgresdb: postgresConfig } = this.config;
-		const {
-			ssl: { ca: sslCa, cert: sslCert, key: sslKey, rejectUnauthorized: sslRejectUnauthorized },
-		} = postgresConfig;
-
-		let ssl: TlsOptions | boolean = postgresConfig.ssl.enabled;
-		if (sslCa !== '' || sslCert !== '' || sslKey !== '' || !sslRejectUnauthorized) {
-			ssl = {
-				ca: sslCa || undefined,
-				cert: sslCert || undefined,
-				key: sslKey || undefined,
-				rejectUnauthorized: sslRejectUnauthorized,
-			};
-		}
 
 		return {
 			type: 'postgres',
@@ -110,7 +109,7 @@ export class DbConnectionOptions {
 			connectTimeoutMS: postgresConfig.connectionTimeoutMs,
 			statementTimeout: postgresConfig.statementTimeoutMs,
 			sessionSettingsMode: postgresConfig.sessionSettingsMode,
-			ssl,
+			ssl: this.postgresTls.ssl,
 			extra: {
 				idleTimeoutMillis: postgresConfig.idleTimeoutMs,
 				keepAlive: postgresConfig.keepAlive,
