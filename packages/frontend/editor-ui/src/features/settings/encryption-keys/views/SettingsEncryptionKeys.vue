@@ -9,11 +9,12 @@ import {
 	N8nIcon,
 	N8nIconButton,
 	N8nLink,
+	N8nSelect2,
 	N8nText,
 	type DateRange,
 	type DateValue,
 } from '@n8n/design-system';
-import { N8nDataTableServer, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
 import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
@@ -274,19 +275,13 @@ onMounted(async () => {
 				<N8nText tag="label" color="text-light" :class="$style.sortLabel">
 					{{ i18n.baseText('settings.encryptionKeys.sortBy.label') }}
 				</N8nText>
-				<N8nSelect
+				<N8nSelect2
 					v-model="sortByModel"
+					:items="sortOptions"
 					data-testid="encryption-keys-sort-select"
 					size="medium"
 					:class="$style.sortSelect"
-				>
-					<N8nOption
-						v-for="option in sortOptions"
-						:key="option.value"
-						:value="option.value"
-						:label="option.label"
-					/>
-				</N8nSelect>
+				/>
 			</div>
 
 			<N8nDateRangePicker v-model="draftRange" v-model:open="isFilterOpen" :locale="browserLocale">
