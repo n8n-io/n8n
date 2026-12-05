@@ -163,6 +163,28 @@ export class GmailV2 implements INodeType {
 		this.description = {
 			...baseDescription,
 			...versionDescription,
+			builderHint: {
+				...baseDescription.builderHint,
+				extraTypeDefContent: [
+					...(baseDescription.builderHint?.extraTypeDefContent ?? []),
+					{
+						displayOptions: { show: { resource: ['message'], operation: ['delete'] } },
+						content: `<patterns>
+<pattern title="Permanent delete vs. Trash">
+\`delete\` permanently removes the message and bypasses Trash. When the user asks to move mail to Trash or keep it recoverable, use \`resource: 'message', operation: 'trash'\` instead.
+</pattern>
+</patterns>`,
+					},
+					{
+						displayOptions: { show: { resource: ['thread'], operation: ['delete'] } },
+						content: `<patterns>
+<pattern title="Permanent delete vs. Trash">
+\`delete\` permanently removes the thread and bypasses Trash. When the user asks to move mail to Trash or keep it recoverable, use \`resource: 'thread', operation: 'trash'\` instead.
+</pattern>
+</patterns>`,
+					},
+				],
+			},
 		};
 	}
 
@@ -465,6 +487,20 @@ export class GmailV2 implements INodeType {
 						responseData = await googleApiRequest.call(this, 'DELETE', endpoint);
 
 						responseData = { success: true };
+					}
+					if (operation === 'trash') {
+						// https://developers.google.com/gmail/api/reference/rest/v1/users.messages/trash
+						const id = this.getNodeParameter('messageId', i);
+						const endpoint = requestPath`/gmail/v1/users/me/messages/${id}/trash`;
+
+						responseData = await googleApiRequest.call(this, 'POST', endpoint);
+					}
+					if (operation === 'untrash') {
+						// https://developers.google.com/gmail/api/reference/rest/v1/users.messages/untrash
+						const id = this.getNodeParameter('messageId', i);
+						const endpoint = requestPath`/gmail/v1/users/me/messages/${id}/untrash`;
+
+						responseData = await googleApiRequest.call(this, 'POST', endpoint);
 					}
 					if (operation === 'markAsRead') {
 						// https://developers.google.com/gmail/api/reference/rest/v1/users.messages/modify

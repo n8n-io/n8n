@@ -23,6 +23,11 @@ export const threadOperations: INodeProperties[] = [
 				name: 'Delete',
 				value: 'delete',
 				action: 'Delete a thread',
+				description: 'Permanently delete a thread without moving it to Trash',
+				builderHint: {
+					propertyHint:
+						'Permanently deletes the thread and cannot be undone. Use `trash` when the user wants to move a thread to Trash.',
+				},
 			},
 			{
 				name: 'Get',
@@ -48,11 +53,13 @@ export const threadOperations: INodeProperties[] = [
 				name: 'Trash',
 				value: 'trash',
 				action: 'Trash a thread',
+				description: 'Move a thread to Trash so it can be recovered',
 			},
 			{
 				name: 'Untrash',
 				value: 'untrash',
 				action: 'Untrash a thread',
+				description: 'Remove a thread from Trash',
 			},
 		],
 		default: 'getAll',

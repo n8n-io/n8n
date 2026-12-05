@@ -16,7 +16,7 @@ export class Gmail extends VersionedNodeType {
 			defaultVersion: 2.2,
 			builderHint: {
 				searchHint:
-					"To archive a message or thread, use `removeLabels` with `labelIds: ['INBOX']`. Gmail has no archive operation and no ARCHIVE label.",
+					"To archive a message or thread, use `removeLabels` with `labelIds: ['INBOX']`. Gmail has no archive operation and no ARCHIVE label. To move a message or thread to recoverable Trash, use the `trash` operation; `delete` permanently deletes it.",
 				relatedNodes: [
 					{
 						nodeType: 'n8n-nodes-base.gmailTrigger',
