@@ -1881,7 +1881,15 @@ const workflowProjectId = computed(
 		projectsStore.personalProject?.id,
 );
 
-useTypeAvailability(workflowProjectId);
+// An unsaved or imported workflow can carry an id the server does not know. The store keys the
+// answer by project, so the workflow is passed only with its own home project.
+const policyWorkflowId = computed(() =>
+	!workflowsStore.isNewWorkflow && workflowDocumentStore?.value?.homeProject?.id
+		? workflowId.value
+		: undefined,
+);
+
+useTypeAvailability(workflowProjectId, policyWorkflowId);
 
 watch(
 	() => {

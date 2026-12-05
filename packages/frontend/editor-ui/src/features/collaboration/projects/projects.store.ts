@@ -20,6 +20,7 @@ import { hasPermission } from '@/app/utils/rbac/permissions';
 import type { IWorkflowDb } from '@/Interface';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { STORES } from '@n8n/stores';
+import { ResponseError } from '@n8n/rest-api-client/utils';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { getResourcePermissions } from '@n8n/permissions';
 import type {
@@ -323,7 +324,16 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 		// Compare against the loaded project, not currentProjectId: a `?projectId=` query param
 		// makes currentProjectId truthy without currentProject ever being fetched
 		if (workflowHomeProject?.id && currentProject.value?.id !== workflowHomeProject.id) {
-			await getProject(workflowHomeProject.id);
+			try {
+				await getProject(workflowHomeProject.id);
+			} catch (error) {
+				// A user with a share on the workflow and no role in its home project cannot read it.
+				if (!(error instanceof ResponseError) || error.httpStatusCode !== 403) throw error;
+				// A later call for another workflow owns the nav now.
+				if (projectNavActiveId.value !== workflowHomeProject.id) return;
+				projectNavActiveId.value = 'shared';
+				setCurrentProject(null);
+			}
 		}
 	};
 

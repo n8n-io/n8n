@@ -11,6 +11,7 @@ import { ProjectTypes } from './projects.types';
 import type { ProjectRole, Scope } from '@n8n/permissions';
 import type { FrontendSettings } from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { ResponseError } from '@n8n/rest-api-client/utils';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import * as workflowReviewsApi from '@/features/workflow-reviews/workflowReviews.api';
 
@@ -317,6 +318,46 @@ describe('useProjectsStore.setProjectNavActiveIdByWorkflowHomeProject', () => {
 
 		expect(mockedProjectsApi.getProject).toHaveBeenCalledWith(expect.anything(), 'team-1');
 		expect(store.currentProject?.id).toBe('team-1');
+	});
+
+	it('marks a team workflow as shared when the user cannot read its home project', async () => {
+		const store = makeStore();
+		mockedProjectsApi.getProject.mockRejectedValueOnce(
+			new ResponseError('Forbidden', { httpStatusCode: 403 }),
+		);
+
+		await store.setProjectNavActiveIdByWorkflowHomeProject(makeProject('team-1'));
+
+		expect(store.currentProject).toBeNull();
+		expect(store.projectNavActiveId).toBe('shared');
+	});
+
+	it('ignores a late 403 when a later call already set the nav for another workflow', async () => {
+		const store = makeStore();
+		let rejectFirst: (error: Error) => void = () => {};
+		mockedProjectsApi.getProject.mockImplementationOnce(
+			async () => await new Promise<Project>((_, reject) => (rejectFirst = reject)),
+		);
+		mockedProjectsApi.getProject.mockResolvedValueOnce(makeProject('team-2'));
+
+		const first = store.setProjectNavActiveIdByWorkflowHomeProject(makeProject('team-1'));
+		await store.setProjectNavActiveIdByWorkflowHomeProject(makeProject('team-2'));
+		rejectFirst(new ResponseError('Forbidden', { httpStatusCode: 403 }));
+		await first;
+
+		expect(store.currentProject?.id).toBe('team-2');
+		expect(store.projectNavActiveId).toBe('team-2');
+	});
+
+	it('rethrows other errors when it loads the workflow home project', async () => {
+		const store = makeStore();
+		mockedProjectsApi.getProject.mockRejectedValueOnce(
+			new ResponseError('Error', { httpStatusCode: 500 }),
+		);
+
+		await expect(
+			store.setProjectNavActiveIdByWorkflowHomeProject(makeProject('team-1')),
+		).rejects.toThrow('Error');
 	});
 
 	it('does not refetch when the workflow home project is already loaded', async () => {

@@ -35,7 +35,7 @@ import { WorkflowIdKey, WorkflowDocumentStoreKey } from '../constants/injectionK
 import { computed, defineComponent, nextTick, shallowRef } from 'vue';
 import { nodeViewEventBus } from '@/app/event-bus';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import type { Project } from '@/features/collaboration/projects/projects.types';
+import type { Project, ProjectSharingData } from '@/features/collaboration/projects/projects.types';
 import { useHistoryStore } from '@/app/stores/history.store';
 import {
 	AddConnectionCommand,
@@ -1239,6 +1239,26 @@ describe('NodeView', () => {
 			renderNodeView();
 
 			await waitFor(() => expect(fetchForProject).not.toHaveBeenCalled());
+		});
+
+		it('reads the policies of a saved workflow through the workflow', async () => {
+			useWorkflowsListStore().addWorkflow(createTestWorkflow({ id: 'w0' }));
+			workflowDocumentStore.setHomeProject({ id: 'team', name: 'Team' } as ProjectSharingData);
+
+			renderNodeView();
+
+			await waitFor(() =>
+				expect(fetchForProject).toHaveBeenCalledWith('team', { workflowId: 'w0' }),
+			);
+		});
+
+		it('reads the policies of a new workflow through its project', async () => {
+			workflowDocumentStore.setHomeProject({ id: 'team', name: 'Team' } as ProjectSharingData);
+
+			renderNodeView();
+
+			await waitFor(() => expect(fetchForProject).toHaveBeenCalledWith('team'));
+			expect(fetchForProject).not.toHaveBeenCalledWith('team', expect.anything());
 		});
 	});
 
