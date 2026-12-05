@@ -1,10 +1,9 @@
 <script setup lang="ts">
 /** Configure a workflow tool without changing its trigger. */
-import { computed, onMounted, ref, toRaw, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue';
 import dateformat from 'dateformat';
 import {
 	N8nButton,
-	N8nCallout,
 	N8nIcon,
 	N8nIconButton,
 	N8nInput,
@@ -13,9 +12,16 @@ import {
 } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 
 import { VIEWS } from '@/app/constants';
+import {
+	agentsEventBus,
+	WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY,
+	type AgentWorkflowPublishHelpRequest,
+} from '@/features/agents/agents.eventBus';
+import { AGENT_BUILDER_VIEW, AGENT_PREVIEW_VIEW } from '@/features/agents/constants';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import { useAgentToolCatalog } from '../composables/useAgentToolCatalog';
 import type { WorkflowToolRef } from '../types';
 import { listWorkflowToolInputFields } from '../utils/workflowToolInputFields';
@@ -37,8 +43,15 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const triggerLabel = workflowToolTriggerLabel();
 
+const route = useRoute();
 const router = useRouter();
+const instanceAiReady = useInstanceAiReady();
 const { availableWorkflows, projectWorkflows, loadWorkflows } = useAgentToolCatalog();
+const isAskingAssistant = ref(false);
+const onPublishHelpAccepted = inject(WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY, undefined);
+const isAgentUi = computed(
+	() => route?.name === AGENT_BUILDER_VIEW || route?.name === AGENT_PREVIEW_VIEW,
+);
 
 const name = ref(props.initialRef.name ?? props.initialRef.workflow ?? '');
 const description = ref(props.initialRef.description ?? '');
@@ -66,6 +79,9 @@ async function reloadWorkflows() {
 }
 
 onMounted(reloadWorkflows);
+onBeforeUnmount(() => {
+	isAskingAssistant.value = false;
+});
 
 watch(
 	() => props.initialRef,
@@ -133,6 +149,37 @@ const isUnpublished = computed(
 		!isUnusable.value &&
 		targetWorkflow.value?.activeVersionId === null,
 );
+
+const canAskAssistant = computed(
+	() =>
+		instanceAiReady.value &&
+		isAgentUi.value &&
+		typeof route.params?.projectId === 'string' &&
+		typeof route.params?.agentId === 'string' &&
+		Boolean(targetWorkflow.value?.id),
+);
+
+async function askAssistantToPublish() {
+	if (isAskingAssistant.value) return;
+	const target = targetWorkflow.value;
+	const { projectId, agentId } = route.params;
+	if (!target?.id || typeof projectId !== 'string' || typeof agentId !== 'string') return;
+	isAskingAssistant.value = true;
+	try {
+		const request: AgentWorkflowPublishHelpRequest = {
+			projectId,
+			agentId,
+			workflow: { id: target.id, name: target.name },
+			onAccepted: () => {
+				if (isAskingAssistant.value) onPublishHelpAccepted?.();
+			},
+		};
+		agentsEventBus.emit('workflowPublishHelpRequested', request);
+		await request.handle?.();
+	} finally {
+		isAskingAssistant.value = false;
+	}
+}
 
 /**
  * Options are keyed by id so same-named workflows remain individually
@@ -289,35 +336,6 @@ defineExpose({
 <template>
 	<div :class="$style.container">
 		<div :class="$style.field">
-			<label :class="$style.label" for="workflow-tool-description">
-				{{ i18n.baseText('agents.toolConfig.workflow.description') }}
-				<N8nText color="primary" size="small" bold>*</N8nText>
-			</label>
-			<N8nInput
-				id="workflow-tool-description"
-				v-model="description"
-				:class="{ [$style.invalidDescription]: showDescriptionError }"
-				type="textarea"
-				:rows="4"
-				aria-required="true"
-				:aria-invalid="showDescriptionError"
-				:placeholder="i18n.baseText('agents.toolConfig.workflow.description.placeholder')"
-				data-test-id="agent-workflow-tool-description"
-			/>
-			<N8nText size="xsmall" color="text-light">
-				{{ i18n.baseText('agents.toolConfig.workflow.description.hint') }}
-			</N8nText>
-		</div>
-
-		<N8nCallout theme="warning" data-test-id="agent-workflow-tool-target-notice">
-			{{
-				i18n.baseText('agents.toolConfig.workflow.target.notice', {
-					interpolate: { trigger: triggerLabel },
-				})
-			}}
-		</N8nCallout>
-
-		<div :class="$style.field">
 			<label :class="$style.label" for="workflow-tool-target">
 				{{ i18n.baseText('agents.toolConfig.workflow.target') }}
 				<N8nText color="primary" size="small" bold>*</N8nText>
@@ -438,11 +456,44 @@ defineExpose({
 			</N8nText>
 			<N8nText
 				v-else-if="isUnpublished"
-				size="xsmall"
+				size="small"
 				color="warning"
 				data-test-id="agent-workflow-tool-target-unpublished"
 			>
 				{{ i18n.baseText('agents.toolConfig.workflow.target.notPublished') }}
+				<!-- Inline text action inside the warning line; N8nButton adds block padding and height. -->
+				<button
+					v-if="canAskAssistant"
+					type="button"
+					:class="$style.askAssistantLink"
+					:disabled="isAskingAssistant"
+					data-test-id="agent-workflow-tool-target-unpublished-fix-with-assistant"
+					data-attr="agent-workflow-tool-target-unpublished-fix-with-assistant"
+					@click="askAssistantToPublish"
+				>
+					{{ i18n.baseText('agents.builder.preview.fixWithAssistant') }}
+				</button>
+			</N8nText>
+		</div>
+
+		<div :class="$style.field">
+			<label :class="$style.label" for="workflow-tool-description">
+				{{ i18n.baseText('agents.toolConfig.workflow.description') }}
+				<N8nText color="primary" size="small" bold>*</N8nText>
+			</label>
+			<N8nInput
+				id="workflow-tool-description"
+				v-model="description"
+				:class="{ [$style.invalidDescription]: showDescriptionError }"
+				type="textarea"
+				:rows="4"
+				aria-required="true"
+				:aria-invalid="showDescriptionError"
+				:placeholder="i18n.baseText('agents.toolConfig.workflow.description.placeholder')"
+				data-test-id="agent-workflow-tool-description"
+			/>
+			<N8nText size="xsmall" color="text-light">
+				{{ i18n.baseText('agents.toolConfig.workflow.description.hint') }}
 			</N8nText>
 		</div>
 
@@ -555,6 +606,32 @@ defineExpose({
 
 .openTarget {
 	flex: 0 0 auto;
+}
+
+.askAssistantLink {
+	display: inline;
+	margin-inline-start: var(--spacing--4xs);
+	padding: 0;
+	border: none;
+	border-radius: var(--radius--sm);
+	background: transparent;
+	font: inherit;
+	font-weight: var(--font-weight--medium);
+	color: inherit;
+	text-decoration: underline;
+	cursor: pointer;
+
+	&:hover:not(:disabled) {
+		color: var(--text-color);
+	}
+
+	&:disabled {
+		cursor: not-allowed;
+	}
+
+	&:focus-visible {
+		@include focus.focus-ring;
+	}
 }
 
 .popper {

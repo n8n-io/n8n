@@ -159,7 +159,16 @@ function dismissHandoff(): void {
 function onMessageAccepted({ clientContext }: { clientContext?: Record<string, unknown> }): void {
 	starterReferences = [];
 	// A newer hand-off that arrived during the send stays for the next message.
-	if (handoffContext.value && clientContext?.context === handoffContext.value) clearHandoff();
+	if (handoffContext.value && clientContext?.context === handoffContext.value) {
+		clearHandoff();
+	} else if (!handoffContext.value) {
+		clearPendingComposerDraft(props.threadId);
+	}
+}
+
+function onDraftCleared(): void {
+	messageTelemetry.setPrefill(null);
+	clearPendingComposerDraft(props.threadId);
 }
 
 /** Like the current runtime, the composer shows a pending agent preview hand-off as a chip. */
@@ -336,7 +345,7 @@ defineExpose({
 		@session-created="onSessionCreated"
 		@message-sending="onMessageSending"
 		@stream-event="turnTelemetry.handleStreamEvent"
-		@draft-cleared="messageTelemetry.setPrefill(null)"
+		@draft-cleared="onDraftCleared"
 		@message-accepted="onMessageAccepted"
 		@update:streaming="onStreamingChange"
 	>

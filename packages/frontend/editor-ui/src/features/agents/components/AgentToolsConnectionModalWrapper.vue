@@ -10,6 +10,7 @@ import {
 	watch,
 } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
+import isEqual from 'lodash/isEqual';
 import { useI18n } from '@n8n/i18n';
 import { N8nButton, N8nIcon } from '@n8n/design-system';
 import { getResourcePermissions } from '@n8n/permissions';
@@ -59,6 +60,7 @@ import {
 	useTypeAvailabilityPoliciesStore,
 } from '@n8n/frontend-module-type-availability-policies';
 import type { IWorkflowDb } from '@/Interface';
+import { WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY } from '@/features/agents/agents.eventBus';
 import ToolsConnectionModal from '@/features/shared/toolsConnection/ToolsConnectionModal.vue';
 import McpRegistrySuggestionFooter from '@/app/components/McpRegistrySuggestionFooter.vue';
 import { iconForMcpRegistryServer } from '@/features/shared/toolsConnection/mcpRegistryIcon';
@@ -94,7 +96,7 @@ import {
 	mcpServerToNode,
 	nodeTypeToNewMcpServer,
 } from '../composables/useMcpServerAdapter';
-import type { AgentJsonMcpServerConfig, AgentJsonToolRef } from '../types';
+import type { AgentJsonMcpServerConfig, AgentJsonToolRef, WorkflowToolRef } from '../types';
 import { AGENT_GUARDRAIL_MODAL_KEY } from '../constants';
 import type { OpenGuardrailRequest, ToolGuardrailsWiring } from './AgentToolGuardrailsSection.vue';
 import {
@@ -148,6 +150,10 @@ const props = defineProps<{
 		 */
 		resumeToolRef?: AgentJsonToolRef;
 		resumeToolDraft?: AgentJsonToolRef;
+		takeWorkflowToolDraft?: () =>
+			| { original?: WorkflowToolRef; draft: WorkflowToolRef }
+			| undefined;
+		onWorkflowPublishHelpAccepted?: (draft: WorkflowToolRef, original?: WorkflowToolRef) => void;
 		onConfirm: (payload: {
 			tools?: AgentJsonToolRef[];
 			mcpServers?: AgentJsonMcpServerConfig[];
@@ -276,6 +282,17 @@ const isOpen = computed({
 	},
 });
 
+provide(WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY, () => {
+	if (!isOpen.value) return;
+	const draft = configContent.value?.getToolDraft();
+	if (draft?.type !== 'workflow') return;
+	const original = activeConfigEntry?.ref;
+	props.data.onWorkflowPublishHelpAccepted?.(
+		draft,
+		original?.type === 'workflow' ? original : undefined,
+	);
+});
+
 const currentStep = computed(() => (configData.value ? 'configure' : 'select'));
 const pickerTitle = computed(() =>
 	isWorkflow.value ? i18n.baseText('workflows.add') : i18n.baseText('agents.builder.tools.add'),
@@ -364,8 +381,19 @@ function handleOpenGuardrail(request: OpenGuardrailRequest) {
 	});
 }
 
-/** Consume the stashed ref from a guardrail edit: reopen on that tool's config step. */
+/** Reopen the configuration step after a handoff. */
 function resumeToolConfigStep() {
+	const workflowDraft = props.data.takeWorkflowToolDraft?.();
+	if (workflowDraft) {
+		const { original, draft } = workflowDraft;
+		if (!original) {
+			openConfigForNewRef(draft);
+		} else {
+			const entry = workingToolEntries.value.find(({ ref }) => isEqual(ref, original));
+			if (entry) openConfigForToolEntry(entry, 'params', draft);
+		}
+		return;
+	}
 	const { resumeToolRef, resumeToolDraft } = props.data;
 	if (!resumeToolRef) return;
 	// Consume once, so a later manual open starts at the picker.

@@ -29,6 +29,7 @@ import type {
 	AgentJsonToolRef,
 	AgentResource,
 	AgentSkill,
+	WorkflowToolRef,
 } from '../types';
 
 vi.mock('@n8n/i18n', () => ({
@@ -124,6 +125,8 @@ type ToolsModalData = {
 	tools: NonNullable<AgentJsonConfig['tools']>;
 	supportsToolApproval?: boolean;
 	approvalContext?: AgentHitlContext;
+	takeWorkflowToolDraft: () => { original?: WorkflowToolRef; draft: WorkflowToolRef } | undefined;
+	onWorkflowPublishHelpAccepted: (draft: WorkflowToolRef, original?: WorkflowToolRef) => void;
 	onConfirm: (payload: {
 		tools?: AgentJsonConfig['tools'];
 		mcpServers?: AgentJsonMcpServerConfig[];
@@ -134,6 +137,75 @@ type ToolsModalData = {
 describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	const workflowTool: WorkflowToolRef = {
+		type: 'workflow',
+		workflow: 'Send report',
+		workflowId: 'wf-1',
+	};
+	const workflowToolDraft: WorkflowToolRef = {
+		...workflowTool,
+		name: 'Send weekly report',
+		description: 'Use for weekly reports.',
+		allOutputs: true,
+		requireApproval: true,
+	};
+
+	it('restores a new workflow tool draft once when the picker reopens', () => {
+		const { uiStore, actions, scheduleConfigUpdate } = setup();
+		const modalData = () =>
+			uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
+
+		actions.onOpenAddToolModal('workflows');
+		modalData().onWorkflowPublishHelpAccepted(workflowToolDraft);
+		uiStore.closeModal(AGENT_TOOLS_MODAL_KEY);
+
+		actions.onOpenAddToolModal();
+		expect(modalData().takeWorkflowToolDraft()).toEqual({ draft: workflowToolDraft });
+		expect(modalData().takeWorkflowToolDraft()).toBeUndefined();
+		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
+	});
+
+	it('restores the edits when the same configured workflow tool is reopened', () => {
+		const { uiStore, actions, localConfig, scheduleConfigUpdate } = setup();
+		const otherTool = { ...workflowTool, workflowId: 'wf-2', name: 'Other tool' };
+		localConfig.value = makeConfig({ tools: [workflowTool, otherTool] });
+		const modalData = () =>
+			uiStore.modalsById[AGENT_TOOL_CONFIG_MODAL_KEY].data as unknown as {
+				draftToolRef?: WorkflowToolRef;
+				onWorkflowPublishHelpAccepted: (draft: WorkflowToolRef) => void;
+				onConfirm: (tool: WorkflowToolRef) => void;
+			};
+
+		actions.onOpenToolFromList(0);
+		modalData().onWorkflowPublishHelpAccepted(workflowToolDraft);
+		uiStore.closeModal(AGENT_TOOL_CONFIG_MODAL_KEY);
+
+		actions.onOpenToolFromList(1);
+		expect(modalData().draftToolRef).toBeUndefined();
+		uiStore.closeModal(AGENT_TOOL_CONFIG_MODAL_KEY);
+
+		actions.onOpenToolFromList(0);
+		expect(modalData().draftToolRef).toEqual(workflowToolDraft);
+		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
+		modalData().onConfirm(workflowToolDraft);
+		expect(scheduleConfigUpdate).toHaveBeenCalledWith({ tools: [workflowToolDraft, otherTool] });
+	});
+
+	it('discards workflow tool drafts when switching Agents', () => {
+		const agentId = ref('first-agent');
+		const { uiStore, actions } = setup({ agentId });
+		const modalData = () =>
+			uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
+
+		actions.onOpenAddToolModal();
+		modalData().onWorkflowPublishHelpAccepted(workflowToolDraft);
+		uiStore.closeModal(AGENT_TOOLS_MODAL_KEY);
+		agentId.value = 'second-agent';
+
+		actions.onOpenAddToolModal();
+		expect(modalData().takeWorkflowToolDraft()).toBeUndefined();
 	});
 
 	it('routes an MCP-server confirm from the tools modal into the config update', () => {
