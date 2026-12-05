@@ -18,6 +18,7 @@
 	 *   point: string, kind?: string, arm?: string, once?: boolean, scope?: MethodRef,
 	 *   where?: Array<{ path: string, equals?: unknown, truthy?: boolean }>,
 	 *   detail?: Record<string, string>, phase?: string,
+	 *   roles?: string[], lazy?: boolean, optional?: boolean,
 	 *   values?: Record<string, unknown>, installed?: boolean
 	 * }} Hook
 	 * @typedef {{ args: unknown[], this: unknown, scope?: any, result?: unknown }} Context
