@@ -1,0 +1,21 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Combobox
+description: A searchable list of selectable options.
+related: [forms]
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/v2/components/Combobox
+hide: true
+---
+
+import ComboboxDemo from "../../components/demos/Combobox/ComboboxDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+
+<CodeExample code="ComboboxDemo">
+  <ComboboxDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nCombobox2 } from '@n8n/design-system';
+```

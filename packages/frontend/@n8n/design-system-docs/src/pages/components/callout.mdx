@@ -1,0 +1,135 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Callout
+description: An inline message about the content near it.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nCallout
+---
+
+import CalloutDemo from "../../components/demos/Callout/CalloutDemo.vue";
+import CalloutDemoAction from "../../components/demos/Callout/CalloutDemoAction.vue";
+import CalloutDemoAlert from "../../components/demos/Callout/CalloutDemoAlert.vue";
+import CalloutDemoDefault from "../../components/demos/Callout/CalloutDemoDefault.vue";
+import CalloutExampleMigrateResult from "../../components/demos/Callout/CalloutExampleMigrateResult.vue";
+import CalloutExamplePublishIssues from "../../components/demos/Callout/CalloutExamplePublishIssues.vue";
+import CalloutExampleStaleFields from "../../components/demos/Callout/CalloutExampleStaleFields.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+
+<CodeExample code="CalloutDemo">
+  <CalloutDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nCallout } from "@n8n/design-system";
+```
+
+## Usage
+
+A callout shows a short message in the page, next to the content that it is
+about. Use the `theme` prop to set the type of message. Each theme has a
+default icon. Keep the message to one or two sentences.
+
+### Default
+
+Use `info` to draw attention to a message that the user does not have to act
+on. Add a dismiss `N8nIconButton` with the `x` icon in the
+`trailingContent` slot, so the user can close the message after they read it.
+Use `size="xsmall"` and `icon-size="medium"` to keep the button small with a
+clear icon. Set `--button--color` to the `--callout--icon-color--*` token of the
+callout theme, so the icon color matches the callout. Give the button an
+`aria-label`.
+
+<CodeExample code="CalloutDemoDefault">
+  <CalloutDemoDefault client:only="vue" />
+</CodeExample>
+
+### Alert
+
+Use `success`, `warning`, or `danger` to tell the user about the result or
+state of the content.
+
+- `success` confirms that an action is complete. The user can dismiss it.
+- `warning` tells the user that the result can be different from what they
+  expect. Do not make it dismissable.
+- `danger` tells the user about a problem that blocks them or can cause data
+  loss. Do not make it dismissable. Tell the user how to fix the problem.
+
+A `warning` or `danger` callout stays visible until the cause goes away.
+
+<CodeExample code="CalloutDemoAlert">
+  <CalloutDemoAlert client:only="vue" />
+</CodeExample>
+
+### Custom action
+
+Put an `N8nButton` in the `trailingContent` slot as a call to action. Use
+it when one action fixes or completes the message, such as an update or a
+refresh. Use `variant="outline"` and `size="xsmall"`, and use one button only.
+
+<CodeExample code="CalloutDemoAction">
+  <CalloutDemoAction client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Stale fields
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/ndv/parameters/components/ResourceMapper/ResourceMapper.vue">ResourceMapper</CodeLink> shows an `info` callout when the
+mapped fields are out of date. It uses `iconless` and puts a refresh button
+in the `trailingContent` slot, so the user can fix the cause in one click.
+
+<CodeExample showCode={false}>
+  <CalloutExampleStaleFields client:only="vue" />
+</CodeExample>
+
+### Publish issues
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/workflows/components/WorkflowPublishModal.vue">WorkflowPublishModal</CodeLink> shows a `danger` callout when nodes
+have issues. The issues block the publish. The callout lists a link to each
+node, so the user can go to the problem directly.
+
+<CodeExample showCode={false}>
+  <CalloutExamplePublishIssues client:only="vue" />
+</CodeExample>
+
+### Migration result
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/settings/migrationReport/MigrateWorkflowModal.vue">MigrateWorkflowModal</CodeLink> shows a `success` callout after
+a migration. When some changes need a review, it also shows a `warning`
+callout below it. Each callout has one message.
+
+<CodeExample showCode={false}>
+  <CalloutExampleMigrateResult client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** put the callout near the content that it is about.
+- **Use** one theme for each callout. Use more callouts for different
+  messages.
+- **Must not** make `warning` or `danger` callouts dismissable.
+- **Use** `danger` only for problems that block the user or can cause
+  data loss.
+- **Use** the `trailingContent` slot for a dismiss button or one call to
+  action.
+
+## API reference
+
+<RefTable component="N8nCallout" />
+
+<MarkdownOnly>
+
+## Guidance for agents
+
+- `n8n-io/n8n`: `packages/frontend/editor-ui/src/features/ndv/parameters/components/ResourceMapper/ResourceMapper.vue`
+  shows an `iconless` `info` callout with a button in `trailingContent`.
+- `n8n-io/n8n`: `packages/frontend/editor-ui/src/features/workflows/components/WorkflowPublishModal.vue`
+  shows `danger`, `warning`, and `info` callouts for publish states.
+- `n8n-io/n8n`: `packages/frontend/editor-ui/src/features/settings/migrationReport/MigrateWorkflowModal.vue`
+  shows `success` and `warning` callouts for an action result.
+
+</MarkdownOnly>

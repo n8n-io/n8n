@@ -1,0 +1,117 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Collapsible
+description: A panel that expands or hides related content.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nCollapsiblePanel
+hide: true
+---
+
+import CollapsibleDemo from "../../components/demos/Collapsible/CollapsibleDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import CollapsibleDemoActions from "../../components/demos/Collapsible/CollapsibleDemoActions.vue";
+import CollapsibleDemoNested from "../../components/demos/Collapsible/CollapsibleDemoNested.vue";
+import CollapsibleDemoTitle from "../../components/demos/Collapsible/CollapsibleDemoTitle.vue";
+import CollapsibleExampleFixedCollection from "../../components/demos/Collapsible/CollapsibleExampleFixedCollection.vue";
+import CollapsibleExampleWebhookInstructions from "../../components/demos/Collapsible/CollapsibleExampleWebhookInstructions.vue";
+import CollapsibleExampleTestCase from "../../components/demos/Collapsible/CollapsibleExampleTestCase.vue";
+
+<CodeExample code="CollapsibleDemo">
+  <CollapsibleDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nCollapsiblePanel } from "@n8n/design-system";
+```
+
+## Usage
+
+Use a collapsible panel to put related content under a title. The user can hide
+the content to make the view shorter. Typical content is a parameter group, an
+item in a list, optional setup steps, or a section of a detail view. Bind the
+open state with `v-model`. The panel is open by default.
+
+### Header actions
+
+Put buttons for the panel, such as delete or add, in the `actions` slot. The
+actions show when the user moves the pointer over the header or moves focus into
+the panel. Set `show-actions-on-hover` to `false` when the user must always see
+the actions. When an action opens a menu, set `show-actions-on-hover` to `false`
+while the menu is open.
+
+<CodeExample code="CollapsibleDemoActions">
+  <CollapsibleDemoActions client:only="vue" />
+</CodeExample>
+
+### Stacked, nested, and disabled panels
+
+Panels next to each other get a gap automatically. A panel inside another panel
+extends to the right edge of the parent. Use `disabled` when the user must not
+toggle the panel.
+
+<CodeExample code="CollapsibleDemoNested">
+  <CollapsibleDemoNested client:only="vue" />
+</CodeExample>
+
+### Custom title
+
+Use the `title` slot to add content, such as a badge, next to the title text.
+The title is inside the toggle button, so do not put interactive controls in it.
+
+<CodeExample code="CollapsibleDemoTitle">
+  <CollapsibleDemoTitle client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Repeatable parameter items
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/ndv/parameters/components/FixedCollection/FixedCollectionParameterNew.vue">FixedCollectionParameterNew</CodeLink> in the node details view shows each item in a panel. The
+delete action is in the `actions` slot. Each panel keeps its own open state.
+
+<CodeExample showCode={false}>
+  <CollapsibleExampleFixedCollection client:only="vue" />
+</CodeExample>
+
+### Optional instructions
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/agents/channels/webhook/AgentChannelWebhookInstructions.vue">AgentChannelWebhookInstructions</CodeLink> puts the webhook instructions in a closed panel.
+The user opens the panel only when they need the instructions.
+
+<CodeExample showCode={false}>
+  <CollapsibleExampleWebhookInstructions client:only="vue" />
+</CodeExample>
+
+### Detail view sections
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/Tests/TestCaseDetail.vue">TestCaseDetail</CodeLink> view divides a test case into stacked panels. The
+configuration is open, and the last run is closed until the user opens it.
+
+<CodeExample showCode={false}>
+  <CollapsibleExampleTestCase client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** give each panel a `title` prop or a `title` slot. The title is the
+  accessible name of the toggle button.
+- **Must** put interactive controls in the `actions` slot. Do not put them in the
+  `title` slot, because the title is inside the toggle button.
+- **Must** give icon-only actions a label, such as the `label` prop of
+  `N8nHeaderAction`.
+- **Use** `:model-value="false"` when the panel must start closed. The default is
+  open.
+- **Use** `show-actions-on-hover="false"` when the user must always see the
+  actions.
+- **Use** `disable-animation` during drag and drop.
+- **Consider** wrapping the body in one element. The panel adds padding only to
+  the first child.
+- **Consider** `N8nAnimatedCollapsibleContent` when you need a custom trigger or
+  no border.
+
+## API reference
+
+<RefTable component="N8nCollapsiblePanel" />

@@ -1,0 +1,78 @@
+---
+layout: ../layouts/DocsLayout.astro
+title: Get started
+---
+
+import CodeLink from "../components/docs/CodeLink.astro";
+import PackageManagerCodeBlock from "../components/docs/PackageManagerCodeBlock.astro";
+
+# Get started
+
+A guide to get started with @n8n/design-system.
+
+## Install
+
+Install the package:
+
+<PackageManagerCodeBlock
+  commands={{
+    pnpm: "pnpm add @n8n/design-system",
+    npm: "npm install @n8n/design-system",
+    yarn: "yarn add @n8n/design-system",
+    bun: "bun add @n8n/design-system",
+  }}
+/>
+
+The package needs these peer dependencies: `vue`, `vue-router`, and `@vue/language-core`. To use the SCSS mixins, also install `sass`.
+
+## Styles
+
+Import both stylesheets once in your application entry point, before your own styles:
+
+```js
+import "@n8n/design-system/style.css";
+import "@n8n/design-system/theme.css";
+```
+
+### Using mixins
+
+We use Sass for utilities and mixins from our styles:
+
+```scss
+@use "@n8n/design-system/css/mixins/_focus" as focus;
+
+.control:focus-visible {
+  @include focus.focus-ring;
+}
+```
+
+## Skill
+
+Run this command from the same project directory:
+
+<PackageManagerCodeBlock
+  commands={{
+    pnpm: "pnpm dlx skills add n8n-io/n8n --skill design-system",
+    npm: "npx skills add n8n-io/n8n --skill design-system",
+    yarn: "yarn dlx skills add n8n-io/n8n --skill design-system",
+    bun: "bunx skills add n8n-io/n8n --skill design-system",
+  }}
+/>
+
+This installs the skill into your project. Your AI assistant then loads it when it works with Vue components.
+
+Outside the n8n monorepo, the skill fetches the docs from the site at the `N8N_DS_DOCS_URL` environment variable. Set it to the address of this site.
+
+Learn more about skills at [skills.sh](https://skills.sh).
+
+## DESIGN.md
+
+<CodeLink href="/design.md">DESIGN.md</CodeLink> contains all our design tokens for colour, type, radius, shadow, and motion, and the names of all icons.
+
+Give it to your agent or design tool, such as Claude, the Paper MCP, or the Figma MCP. Describe what you need, for example "a card surface with a strong border", and the agent selects the correct tokens.
+
+## Next steps
+
+Read the [index](/index.md) to see what is available.
+
+Explore the components, such as <CodeLink href="/components/button">Button</CodeLink>.

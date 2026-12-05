@@ -1,0 +1,20 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Alert
+description: A message with important context or feedback.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nAlert
+hide: true
+---
+
+import AlertDemo from "../../components/demos/Alert/AlertDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+
+<CodeExample code="AlertDemo">
+  <AlertDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nAlert } from "@n8n/design-system";
+```

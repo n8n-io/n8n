@@ -1,0 +1,114 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Scroll Area
+description: A scrollable container for overflowing content.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nScrollArea
+---
+
+import ScrollAreaDemo from "../../components/demos/ScrollArea/ScrollAreaDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import ScrollAreaDemoEdgeFade from "../../components/demos/ScrollArea/ScrollAreaDemoEdgeFade.vue";
+import ScrollAreaDemoType from "../../components/demos/ScrollArea/ScrollAreaDemoType.vue";
+import ScrollAreaDemoScrollToBottom from "../../components/demos/ScrollArea/ScrollAreaDemoScrollToBottom.vue";
+import ScrollAreaExampleSettingsSidebar from "../../components/demos/ScrollArea/ScrollAreaExampleSettingsSidebar.vue";
+import ScrollAreaExamplePullModal from "../../components/demos/ScrollArea/ScrollAreaExamplePullModal.vue";
+import ScrollAreaExampleMetricStrip from "../../components/demos/ScrollArea/ScrollAreaExampleMetricStrip.vue";
+
+<CodeExample code="ScrollAreaDemo">
+  <ScrollAreaDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nScrollArea } from "@n8n/design-system";
+```
+
+## Usage
+
+Use Scroll Area when content can be longer than the space it has, for example a
+sidebar list, a list in a modal, or a chat stream. The component fills its
+parent. Set a height on the parent, or set `max-height`, to make it scroll.
+
+### Scrollbar type
+
+Use `type` to control when the scrollbar shows. The default is `hover`: the
+scrollbar shows only when the pointer is on the area. Use `auto` or `always`
+when users must know that the content scrolls.
+
+<CodeExample code="ScrollAreaDemoType">
+  <ScrollAreaDemoType client:only="vue" />
+</CodeExample>
+
+### Edge fade
+
+Use `edge-fade` to show that more content is out of view. Set
+`--scroll-area--fade-size` to change the depth of the fade.
+
+<CodeExample code="ScrollAreaDemoEdgeFade">
+  <ScrollAreaDemoEdgeFade client:only="vue" />
+</CodeExample>
+
+### Scroll from code
+
+Use a template ref to call `scrollToBottom`, `scrollToTop`, or
+`getScrollPosition`. Chat views use `scrollToBottom` to show the newest message.
+
+<CodeExample code="ScrollAreaDemoScrollToBottom">
+  <ScrollAreaDemoScrollToBottom client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Settings sidebar
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/app/components/SettingsSidebar.vue">SettingsSidebar</CodeLink> keeps the back link in a fixed position. Only the
+links scroll. The area fills the rest of the sidebar height, and `edge-fade="y"`
+shows that more links are out of view.
+
+<CodeExample showCode={false}>
+  <ScrollAreaExampleSettingsSidebar client:only="vue" />
+</CodeExample>
+
+### Conflict list in a modal
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/components/SourceControlPullModal.vue">SourceControlPullModal</CodeLink> shows data tables with local changes. The
+list uses `max-height` and `type="auto"`, so a long list does not push the modal
+buttons out of view.
+
+<CodeExample showCode={false}>
+  <ScrollAreaExamplePullModal client:only="vue" />
+</CodeExample>
+
+### Metric strip
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/ai/evaluation.ee/components/RunDetail/MetricSummaryStrip.vue">MetricSummaryStrip</CodeLink> shows evaluation metrics in one row. It sets
+`enable-horizontal-scroll`, turns off vertical scroll, and uses `type="always"`
+so users can see that more cards are to the right.
+
+<CodeExample showCode={false}>
+  <ScrollAreaExampleMetricStrip client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** give the component a bounded height: a parent with a fixed height, or
+  `max-height`. Without it, the content does not scroll.
+- **Must** set `enable-horizontal-scroll` for horizontal overflow. It is off by
+  default.
+- **Must** make the scroll region reachable by keyboard. Put focusable items in
+  it, or add `tabindex="0"` and an accessible name to the content.
+- **Use** `type="auto"` or `type="always"` when users must know that the content
+  scrolls. The default `hover` hides the scrollbar from touch and keyboard users.
+- **Use** the exposed `scrollToBottom`, `scrollToTop`, and `getScrollPosition`
+  methods. Do not query the internal viewport element.
+- **Use** `edge-fade` for lists in sidebars and menus where the end of the
+  content is not visible.
+- **Consider** `as-child` when the slot element must be the viewport, for
+  example to keep a flex or grid layout.
+
+## API reference
+
+<RefTable component="N8nScrollArea" />
