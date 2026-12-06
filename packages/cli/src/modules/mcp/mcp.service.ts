@@ -17,10 +17,17 @@ import {
 	loginIdOf,
 } from '@n8n/backend-services';
 import { ExecutionsConfig, GlobalConfig, WorkflowsConfig } from '@n8n/config';
-import { type OperationContext, ProjectRepository, SharedWorkflowRepository, User } from '@n8n/db';
+import {
+	type OperationContext,
+	ProjectRepository,
+	SharedWorkflowRepository,
+	User,
+	WorkflowRepository,
+} from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
 	mcpAppToolMeta,
+	registerWorkflowFormApp,
 	registerWorkflowPreviewApp,
 	WORKFLOW_PREVIEW_APP_URI,
 	type McpAppTelemetryConfig,
@@ -99,7 +106,16 @@ import {
 	createRenameDataTableTool,
 	createSearchDataTablesTool,
 } from './tools/data-table';
-import { createExecuteWorkflowTool } from './tools/execute-workflow.tool';
+import { createExecuteWorkflowTool, executeWorkflow } from './tools/execute-workflow.tool';
+import { getRunErrorForViewer, waitForExecutionResult } from './tools/execution-utils';
+import {
+	createOpenWorkflowFormTool,
+	createSubmitWorkflowFormTool,
+	findWorkflowForms,
+	workflowFormFor,
+	type WorkflowForm,
+} from './tools/workflow-form.tool';
+import { getMcpWorkflow } from './tools/workflow-validation.utils';
 import { createGetExecutionTool } from './tools/get-execution.tool';
 import {
 	createGetInstanceContextTool,
@@ -590,6 +606,15 @@ export class McpService {
 			this.workflowPublishedDataService,
 		);
 		registerIfAllowed(executeWorkflowTool);
+
+		// Forms run workflows, so they follow the same grant as execute_workflow.
+		if (
+			this.mcpConfig.workflowFormsEnabled &&
+			this.globalConfig.endpoints.mcpAppsEnabled &&
+			(!allowedToolNames || allowedToolNames.has(executeWorkflowTool.name))
+		) {
+			await this.registerWorkflowForms(server, user, registerTool);
+		}
 
 		const getExecutionTool = createGetExecutionTool(
 			user,
@@ -1257,6 +1282,73 @@ export class McpService {
 		// so all clients can access the SDK reference regardless of resource support.
 		const sdkRefTool = createGetWorkflowSdkReferenceTool(user, this.telemetry);
 		registerIfAllowed(sdkRefTool);
+	}
+
+	/**
+	 * Registers one `Open_<title>_form` tool per published Form Trigger workflow
+	 * the user can run, the shared form app they open, and the app-only tool the
+	 * form submits through.
+	 */
+	private async registerWorkflowForms(
+		server: McpServer,
+		user: User,
+		registerTool: (tool: ToolDefinition<z.ZodRawShape, ToolHandlerResult>) => unknown,
+	) {
+		let forms: WorkflowForm[];
+		try {
+			forms = await findWorkflowForms(user, {
+				workflowRepository: Container.get(WorkflowRepository),
+				workflowFinderService: this.workflowFinderService,
+			});
+		} catch (error) {
+			this.logger.warn('Could not load workflow forms for MCP', { error });
+			return;
+		}
+		if (forms.length === 0) return;
+
+		registerWorkflowFormApp(server);
+		for (const form of forms) registerTool(createOpenWorkflowFormTool(form));
+		registerTool(
+			createSubmitWorkflowFormTool(
+				async (workflowId) => {
+					const workflow = await getMcpWorkflow(
+						workflowId,
+						user,
+						['workflow:execute'],
+						this.workflowFinderService,
+						{ includeActiveVersion: true, publishHistory: 'none' },
+					);
+					return workflowFormFor(workflow);
+				},
+				async (form, formData) => await this.runWorkflowForm(user, form, formData),
+			),
+		);
+	}
+
+	/** Runs a form's published workflow with what the user sent and waits for it to finish. */
+	private async runWorkflowForm(user: User, form: WorkflowForm, formData: Record<string, unknown>) {
+		const { executionId } = await executeWorkflow(
+			user,
+			this.workflowFinderService,
+			this.workflowRunner,
+			this,
+			this.workflowsConfig,
+			this.workflowPublishedDataService,
+			form.workflowId,
+			{ formData },
+			'production',
+			form.triggerName,
+		);
+		if (!executionId) return { status: 'error', error: 'The workflow did not start.' };
+
+		const run = await waitForExecutionResult(executionId, this.activeExecutions, this);
+		if (run.status === 'error' || run.data.resultData?.error) {
+			return {
+				status: 'error',
+				error: await getRunErrorForViewer(executionId, user, this.logger),
+			};
+		}
+		return { status: run.status };
 	}
 
 	// #region Queue Mode Support

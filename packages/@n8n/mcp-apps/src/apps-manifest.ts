@@ -17,6 +17,10 @@ export const MCP_APPS = {
 		/** Output filename under `dist/apps/` produced by the Vite build. */
 		htmlFile: 'workflow-preview.html',
 	},
+	'workflow-form': {
+		entry: 'workflow-form',
+		htmlFile: 'workflow-form.html',
+	},
 } as const;
 /* eslint-enable @typescript-eslint/naming-convention */
 
