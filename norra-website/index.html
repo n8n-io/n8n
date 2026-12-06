@@ -2294,6 +2294,13 @@
      ===================================================================== */
   .page-veil { position: fixed; inset: 0; z-index: 30; pointer-events: none; background: hsl(var(--background)); opacity: 0; }
 
+  /* =====================================================================
+     STILL HERO: the browser blocked the hero video (NORRA.stillHero) - slow zoom on the still image
+     ===================================================================== */
+  @keyframes vheroKen { from { transform: scale(1.02); } to { transform: scale(1.12) translate3d(-1.5%, -1%, 0); } }
+  .vhero-still .vhero-video { animation: vheroKen 22s ease-in-out infinite alternate; will-change: transform; }
+  @media (prefers-reduced-motion: reduce) { .vhero-still .vhero-video { animation: none; } }
+
 /* ===== src/content/07-alle-funktionen.css ===== */
   /* ---------- Alle Funktionen im Überblick (end of every product page) ---------- */
   .af-grid { margin-top: 44px; columns: 1; column-gap: 16px; }
@@ -6053,11 +6060,26 @@ NORRA.playVideo = function (v) {
   var q = v.play();
   if (q && q.then) q.then(function () { NORRA._vidBlocked = false; }, function () {
     NORRA._vidBlocked = true;
+    NORRA.stillHero(v, true);
     if (!v.__retry) {
       v.__retry = true;
       v.addEventListener('canplay', function () { v.__retry = false; if (v.__inView && v.paused) NORRA.playVideo(v); }, { once: true });
     }
   });
+};
+/* A hero whose video the browser blocks (e.g. Safari in Low Power Mode) gets a slow zoom on its still image
+   (.vhero-still, styles.css); once the video plays, the zoom glides back instead of jumping. */
+NORRA.stillHero = function (v, on) {
+  var sec = v && v.closest && v.closest('.vhero');
+  if (!sec || on === sec.classList.contains('vhero-still')) return;
+  if (on) { sec.classList.add('vhero-still'); return; }
+  var t = getComputedStyle(v).transform;
+  v.style.transform = t === 'none' ? '' : t;
+  sec.classList.remove('vhero-still');
+  void v.offsetWidth;
+  v.style.transition = 'transform .9s cubic-bezier(.22, 1, .36, 1), opacity .7s';
+  v.style.transform = '';
+  setTimeout(function () { v.style.transition = ''; }, 1000);
 };
 NORRA.kickVideos = function () {
   [].forEach.call(document.querySelectorAll('video'), function (v) {
@@ -6091,6 +6113,7 @@ NORRA.wireHeroVideo = function (video, toggle) {
     toggle.setAttribute('aria-label', paused ? 'Hintergrundvideo abspielen' : 'Hintergrundvideo pausieren');
   }
   function play() { NORRA.playVideo(video); }
+  video.addEventListener('playing', function () { NORRA.stillHero(video, false); });
   video.addEventListener('play', sync);
   video.addEventListener('pause', sync);
   if (toggle) toggle.addEventListener('click', function () {
