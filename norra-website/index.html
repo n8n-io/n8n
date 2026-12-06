@@ -6067,7 +6067,8 @@ NORRA.kickVideos = function () {
 NORRA.wireVideoKicks = function () {
   if (NORRA._vidKicks) return;
   NORRA._vidKicks = true;
-  ['pointerdown', 'touchstart', 'keydown'].forEach(function (ev) { window.addEventListener(ev, NORRA.kickVideos, { passive: true }); });
+  /* Only some events count as a user gesture that lifts a power-saving block: touchend/pointerup/click on phones, pointerdown/keydown on desktops. */
+  ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'click', 'keydown'].forEach(function (ev) { window.addEventListener(ev, NORRA.kickVideos, { passive: true }); });
   window.addEventListener('scroll', function () { if (NORRA._vidBlocked) NORRA.kickVideos(); }, { passive: true });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) NORRA.kickVideos(); });
   window.addEventListener('pageshow', NORRA.kickVideos);
