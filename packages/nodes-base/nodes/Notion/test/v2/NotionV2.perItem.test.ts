@@ -2,12 +2,12 @@ import { constructExecutionMetaData, returnJsonArray } from 'n8n-core';
 import type { IExecuteFunctions, INode, INodeExecutionData } from 'n8n-workflow';
 import { mock, mockDeep } from 'vitest-mock-extended';
 
-import { notionApiRequestAllItems } from '../../shared/GenericFunctions';
+import { downloadFiles, notionApiRequestAllItems } from '../../shared/GenericFunctions';
 import { NotionV2 } from '../../v2/NotionV2.node';
 
 vi.mock('../../shared/GenericFunctions', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../../shared/GenericFunctions')>();
-	return { ...actual, notionApiRequestAllItems: vi.fn() };
+	return { ...actual, downloadFiles: vi.fn(), notionApiRequestAllItems: vi.fn() };
 });
 
 type Params = Record<string, unknown>;
@@ -48,6 +48,7 @@ const requestBodies = () => vi.mocked(notionApiRequestAllItems).mock.calls.map((
 describe('NotionV2 database page getAll: per-item parameters', () => {
 	beforeEach(() => {
 		vi.mocked(notionApiRequestAllItems).mockReset().mockResolvedValue([]);
+		vi.mocked(downloadFiles).mockReset().mockResolvedValue([]);
 	});
 
 	it('uses each item’s filter type', async () => {
@@ -89,5 +90,12 @@ describe('NotionV2 database page getAll: per-item parameters', () => {
 		expect(result[0][0].json).toMatchObject({ id: 'p1', name: 'Page' });
 		expect(result[0][0].json).not.toHaveProperty('properties');
 		expect(result[0][1].json).toEqual(page);
+	});
+
+	it('uses each item’s download files setting', async () => {
+		await getAllPages([{ 'options.downloadFiles': true }, { 'options.downloadFiles': false }]);
+
+		expect(downloadFiles).toHaveBeenCalledTimes(1);
+		expect(vi.mocked(downloadFiles).mock.calls[0][1]).toEqual([{ item: 0 }]);
 	});
 });
