@@ -25,7 +25,7 @@ import type {
 	TextContentBlock,
 	ToolUseContentBlock,
 } from './types';
-import { isImageFile } from '../is-image-file';
+import { getImageMimeType } from '../image-mime-type';
 
 type AnthropicContentBlock =
 	| ThinkingContentBlock
@@ -438,9 +438,10 @@ function getToolImages(
 					(file): file is IBinaryData => isBinaryValue(file) && typeof file.id === 'string',
 				)
 			: [];
-		return [...Object.values(item.binary ?? {}), ...storedFiles].filter((file) =>
-			isImageFile(file.mimeType, 'tool-output'),
-		);
+		return [...Object.values(item.binary ?? {}), ...storedFiles].flatMap((file) => {
+			const mimeType = getImageMimeType(file.mimeType, 'tool-output');
+			return mimeType ? [{ ...file, mimeType }] : [];
+		});
 	});
 }
 

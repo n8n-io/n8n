@@ -330,7 +330,7 @@ describe('Agent V3 Integration', () => {
 						{
 							json: { description: 'Test image' },
 							binary: {
-								data: { mimeType: 'image/png', fileName: 'fixture.png', data: png },
+								data: { mimeType: 'Image/PNG; charset=utf-8', fileName: 'fixture.png', data: png },
 								vector: { mimeType: 'image/svg+xml', fileName: 'fixture.svg', data: svg },
 							},
 						},

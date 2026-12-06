@@ -62,7 +62,11 @@ describe('buildSteps', () => {
 		});
 
 		it('reads stored image references only from combined binary results for the current item', () => {
-			const stored = { id: 'filesystem-v2:fixture', mimeType: 'image/png', data: '' };
+			const stored = {
+				id: 'filesystem-v2:fixture',
+				mimeType: ' Image/JPG; charset=utf-8 ',
+				data: '',
+			};
 			const unrelated = { ...stored, id: 'filesystem-v2:other-item' };
 			const json = {
 				_files: {
@@ -97,7 +101,7 @@ describe('buildSteps', () => {
 			};
 
 			const [step] = buildSteps(response, 0, { binaryMode: BINARY_MODE_COMBINED });
-			expect(step.toolImages).toEqual([stored]);
+			expect(step.toolImages).toEqual([{ ...stored, mimeType: 'image/jpeg' }]);
 			expect(step.observation).toBe(JSON.stringify([json]));
 			expect(buildSteps(response, 0, {})[0].toolImages).toBeUndefined();
 		});
