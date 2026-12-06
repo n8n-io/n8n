@@ -55,6 +55,17 @@ describe('Elasticsearch Node: per-item parameters', () => {
 		]);
 	});
 
+	it('document getAll uses each item’s Return All setting', async () => {
+		vi.mocked(elasticsearchApiRequest).mockResolvedValue({ hits: { hits: [] } });
+
+		await run('getAll', [
+			{ indexId: 'idx', options: {}, returnAll: true, simple: false },
+			{ indexId: 'idx', options: {}, returnAll: false, limit: 5, simple: false },
+		]);
+
+		expect(requests().map((call) => (call[3] as { size: number }).size)).toEqual([10000, 5]);
+	});
+
 	it('document create uses each item’s data source setting', async () => {
 		vi.mocked(elasticsearchApiRequest).mockResolvedValue({ result: 'created' });
 
