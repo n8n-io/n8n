@@ -337,6 +337,7 @@ describe('McpConnection - tool call settled callback', () => {
 	beforeEach(() => {
 		clientConnect.mockReset().mockResolvedValue(undefined);
 		clientCallTool.mockReset();
+		clientClose.mockReset().mockResolvedValue(undefined);
 	});
 
 	it('reports completed MCP tool calls', async () => {
@@ -409,6 +410,63 @@ describe('McpConnection - tool call settled callback', () => {
 		await expect(conn.callTool('echo', { message: 'hi' })).rejects.toThrow('Internal Server Error');
 
 		expect(clientConnect).not.toHaveBeenCalled();
+		expect(clientCallTool).toHaveBeenCalledTimes(1);
+	});
+
+	it('shares one reconnect between parallel calls that lost the session', async () => {
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+		});
+		await conn.connect();
+		clientConnect.mockClear();
+		const rejects: Array<(error: Error) => void> = [];
+		const pending = async () => await new Promise((_, reject) => rejects.push(reject));
+		clientCallTool
+			.mockImplementationOnce(pending)
+			.mockImplementationOnce(pending)
+			.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] });
+
+		const calls = Promise.all([
+			conn.callTool('echo', { message: 'a' }),
+			conn.callTool('echo', { message: 'b' }),
+		]);
+		await vi.waitFor(() => expect(rejects).toHaveLength(2));
+		for (const reject of rejects) reject(new StreamableHTTPError(404, 'Session not found'));
+
+		const results = await calls;
+		expect(results.map((r) => r.content)).toEqual([
+			[{ type: 'text', text: 'ok' }],
+			[{ type: 'text', text: 'ok' }],
+		]);
+		expect(clientConnect).toHaveBeenCalledTimes(1);
+		expect(clientCallTool).toHaveBeenCalledTimes(4);
+	});
+
+	it('does not leave a reconnected transport open when the connection is closed mid-reconnect', async () => {
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+		});
+		await conn.connect();
+		clientConnect.mockClear();
+		let finishConnect: () => void = () => {};
+		clientConnect.mockImplementationOnce(
+			async () => await new Promise<void>((resolve) => (finishConnect = resolve)),
+		);
+		const sessionLost = new StreamableHTTPError(404, 'Session not found');
+		clientCallTool.mockRejectedValueOnce(sessionLost);
+
+		const call = conn.callTool('echo', { message: 'hi' });
+		await vi.waitFor(() => expect(clientConnect).toHaveBeenCalledTimes(1));
+		await conn.disconnect();
+		const closesBeforeConnect = clientClose.mock.calls.length;
+		finishConnect();
+
+		await expect(call).rejects.toBe(sessionLost);
+		expect(clientClose.mock.calls.length).toBe(closesBeforeConnect + 1);
 		expect(clientCallTool).toHaveBeenCalledTimes(1);
 	});
 

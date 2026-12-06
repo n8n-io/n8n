@@ -99,12 +99,19 @@ export class McpConnection {
 	private connectionPromise: Promise<void> | undefined = undefined;
 	private disconnectPromise: Promise<void> | undefined = undefined;
 	private closed = false;
+	/** Set by the owner's disconnect(); stops a session-loss reconnect from reopening the connection. */
+	private disposed = false;
 
 	constructor(config: McpServerConfig) {
 		this.config = config;
 	}
 
 	async connect(): Promise<void> {
+		this.disposed = false;
+		await this.openConnection();
+	}
+
+	private async openConnection(): Promise<void> {
 		if (this.connectionPromise !== undefined) {
 			return await this.connectionPromise;
 		}
@@ -277,7 +284,7 @@ export class McpConnection {
 				// once more instead of failing every later call until n8n restarts.
 				if (!this.config.url || !(error instanceof sdk.StreamableHTTPError) || error.code !== 404)
 					throw error;
-				await this.reconnectAfterSessionLoss(client);
+				await this.reconnectAfterSessionLoss(client, error);
 				if (!this.client) throw error;
 				result = await invoke(this.client);
 			}
@@ -297,14 +304,22 @@ export class McpConnection {
 		}
 	}
 
-	private async reconnectAfterSessionLoss(failedClient: McpClient): Promise<void> {
+	private async reconnectAfterSessionLoss(failedClient: McpClient, error: unknown): Promise<void> {
 		// Calls that failed together share one reconnect; a call that failed on a client
 		// another call has already replaced just retries on the new one.
 		if (this.reconnectPromise) return await this.reconnectPromise;
 		if (this.client !== failedClient) return;
 		const reconnect = (async () => {
-			await this.disconnect();
-			await this.connect();
+			await this.closeConnection();
+			if (this.disposed) throw error;
+			await this.openConnection();
+			// The owner closed us while the new transport was opening: close it instead of leaking it.
+			if (this.disposed) {
+				await this.client?.close().catch(() => {});
+				this.connectionPromise = undefined;
+				this.closed = true;
+				throw error;
+			}
 		})();
 		this.reconnectPromise = reconnect;
 		try {
@@ -323,6 +338,11 @@ export class McpConnection {
 	}
 
 	async disconnect(): Promise<void> {
+		this.disposed = true;
+		await this.closeConnection();
+	}
+
+	private async closeConnection(): Promise<void> {
 		if (this.disconnectPromise) return await this.disconnectPromise;
 		const promise = this.doDisconnect();
 		this.disconnectPromise = promise;
