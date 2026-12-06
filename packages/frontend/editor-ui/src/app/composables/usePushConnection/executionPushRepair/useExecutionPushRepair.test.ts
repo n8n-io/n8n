@@ -216,6 +216,37 @@ describe('useExecutionPushRepair', () => {
 		expect(executionState().executingNode.getRunsInFlight()).toEqual([]);
 	});
 
+	it('keeps polling a waiting run while a node waits for a sub-workflow, and ends it when the server finishes it', async () => {
+		trackRun();
+		repair.start();
+		startNode('Execute Workflow', 1);
+		getExecution.mockResolvedValue(
+			serverExecution('waiting', {
+				'Execute Workflow': [
+					{
+						...task('waiting', 5),
+						metadata: { subExecution: { executionId: 'sub-1', workflowId: 'wf-sub' } },
+					},
+				],
+			}),
+		);
+
+		await vi.advanceTimersByTimeAsync(
+			EXECUTION_PUSH_SILENCE_REPAIR_DELAY + EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY,
+		);
+		expect(getExecution).toHaveBeenCalledTimes(1);
+		expect(executionState().executingNode.getRunsInFlight()).toEqual([
+			{ nodeName: 'Execute Workflow', executionIndex: 1 },
+		]);
+
+		// The sub-workflow ends, and its push messages are lost.
+		getExecution.mockResolvedValue(serverExecution('success'));
+		await vi.advanceTimersByTimeAsync(EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY);
+
+		expect(getExecution).toHaveBeenCalledTimes(2);
+		expect(executionState().activeExecutionId).toBeUndefined();
+	});
+
 	it('doubles the wait after a failed fetch, unless a message arrived during the fetch', async () => {
 		trackRun();
 		repair.start();

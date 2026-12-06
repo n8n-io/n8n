@@ -89,8 +89,10 @@ export function useExecutionPushRepair({
 				itemCountByConnectionType: {},
 			});
 		}
+		// As in the `nodeExecuteAfter` handler, without its side effects (form popup, tracking).
 		for (const run of plan.runsToStop) {
 			executionState.executingNode.removeExecutingNode(run.nodeName, run.executionIndex);
+			executionState.clearAgentNodeProgress(run.nodeName);
 		}
 		return plan.tasksToWrite.length > 0 || plan.runsToStop.length > 0;
 	}
@@ -132,7 +134,10 @@ export function useExecutionPushRepair({
 		const changed = applyRepairPlan({ executionId, executionState, rememberedRuns, execution });
 
 		// A run parked in a Wait node sends no messages for a long time. Do not poll it.
-		if (execution.status === 'waiting') return;
+		// Keep polling while a spinner stays, as for a step that waits for a sub-workflow:
+		// the status stays `waiting` until that step settles.
+		const hasRunsInFlight = executionState.executingNode.getRunsInFlight().length > 0;
+		if (execution.status === 'waiting' && !hasRunsInFlight) return;
 		// Each read carries all run data, so a long node must not cause a fixed-rate poll.
 		if (changed) silenceTimer.arm();
 		// A message during the fetch already armed the shortest wait. Keep it.
