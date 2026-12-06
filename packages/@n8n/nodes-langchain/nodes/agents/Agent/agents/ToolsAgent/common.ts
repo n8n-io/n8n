@@ -555,7 +555,7 @@ export async function getOptionalMemory(
  *
  * @param ctx - The execution context
  * @param outputParser - The optional output parser
- * @param options - Skip the duplicate check if the caller validates names after adding tools
+ * @param options - Set enforceUniqueNames to false only if the caller checks connected tool names after renaming them.
  * @returns The array of connected tools
  */
 export async function getTools(
