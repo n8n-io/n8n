@@ -51,6 +51,16 @@ export function useExecutionPushSilenceTimer({
 		schedule();
 	}
 
+	/** Waits the longest delay. Call it when silence is normal for a while. */
+	function waitLongest() {
+		delay = EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY;
+		schedule();
+	}
+
+	function isAtLongestDelay() {
+		return delay === EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY;
+	}
+
 	function onVisibilityChange() {
 		if (document.hidden || !isSilentWhileHidden) return;
 		isSilentWhileHidden = false;
@@ -71,5 +81,5 @@ export function useExecutionPushSilenceTimer({
 		clear();
 	}
 
-	return { arm, backOff, clear, start, stop };
+	return { arm, backOff, waitLongest, isAtLongestDelay, clear, start, stop };
 }

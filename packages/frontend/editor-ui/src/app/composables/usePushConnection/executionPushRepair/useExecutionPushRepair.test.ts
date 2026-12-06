@@ -178,19 +178,42 @@ describe('useExecutionPushRepair', () => {
 		expect(executionState().activeExecutionId).toBeUndefined();
 	});
 
-	it('does not fetch a silent run while a node runs, and fetches it when no node runs', async () => {
+	it('fetches a silent run only at the longest wait while a node runs, and at the shortest wait when no node runs', async () => {
 		trackRun();
 		repair.start();
 		startNode('Slow', 1);
 
-		await vi.advanceTimersByTimeAsync(5 * EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY);
-		expect(getExecution).not.toHaveBeenCalled();
+		const fetchesAfter = async (ms: number) => {
+			await vi.advanceTimersByTimeAsync(ms);
+			return getExecution.mock.calls.length;
+		};
+
+		expect(
+			await fetchesAfter(
+				EXECUTION_PUSH_SILENCE_REPAIR_DELAY + EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY - 1,
+			),
+		).toBe(0);
+		expect(await fetchesAfter(1)).toBe(1);
+		expect(await fetchesAfter(EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY)).toBe(2);
 
 		// The handler of this message stops the spinner after the repair saw it.
 		repair.onPushMessage(nodeMessage('nodeExecuteAfter', 'Slow', 1));
 		executionState().executingNode.removeExecutingNode('Slow', 1);
-		await vi.advanceTimersByTimeAsync(EXECUTION_PUSH_SILENCE_REPAIR_DELAY);
+		expect(await fetchesAfter(EXECUTION_PUSH_SILENCE_REPAIR_DELAY)).toBe(3);
+	});
+
+	it('stops the spinner of a parked Wait node whose waiting message was lost', async () => {
+		trackRun();
+		repair.start();
+		startNode('Wait', 1);
+		getExecution.mockResolvedValue(serverExecution('waiting', { Wait: [task('waiting', 5)] }));
+
+		await vi.advanceTimersByTimeAsync(
+			EXECUTION_PUSH_SILENCE_REPAIR_DELAY + EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY,
+		);
+
 		expect(getExecution).toHaveBeenCalledTimes(1);
+		expect(executionState().executingNode.getRunsInFlight()).toEqual([]);
 	});
 
 	it('doubles the wait after a failed fetch, unless a message arrived during the fetch', async () => {

@@ -42,10 +42,15 @@ export function useExecutionPushRepair({
 
 	const silenceTimer = useExecutionPushSilenceTimer({
 		getExecutionId: getActiveV2ExecutionId,
-		// While a node runs, silence is normal, and a gap or a child start shows a
-		// lost message. With no node running, the run should end soon.
+		// While a node runs, silence is normal, so the editor fetches at the longest
+		// delay only. It still fetches, because a lost waiting message of a Wait node
+		// is followed by no other message until the node resumes.
 		onSilence: () => {
-			if (getExecutionState().executingNode.getRunsInFlight().length > 0) return;
+			const isNodeRunning = getExecutionState().executingNode.getRunsInFlight().length > 0;
+			if (isNodeRunning && !silenceTimer.isAtLongestDelay()) {
+				silenceTimer.waitLongest();
+				return;
+			}
 			void repair('silence');
 		},
 	});

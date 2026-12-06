@@ -27,20 +27,23 @@ function countFetchedSettled(fetchedTasks: ITaskData[], liveTasks: ITaskData[]):
 }
 
 // The last fetched run is the stopped run when it is the only new run, or when
-// it settles the live waiting run of a resumed Wait node.
+// it settles the live waiting run of a resumed Wait node. A loop padding entry
+// has no status, so it is never the stopped run.
 function isLastFetchedTheStoppedRun(
 	fetchedTasks: ITaskData[],
 	liveTasks: ITaskData[],
 	stoppedRun: RunInFlight,
 ): boolean {
-	if (fetchedTasks.length === liveTasks.length + 1) return true;
-	const lastLive = liveTasks.at(-1);
 	const lastFetched = fetchedTasks.at(-1);
+	if (lastFetched === undefined) return false;
+	if (fetchedTasks.length === liveTasks.length + 1) {
+		return isSettled(lastFetched) || isParked(lastFetched);
+	}
+	const lastLive = liveTasks.at(-1);
 	return (
 		fetchedTasks.length === liveTasks.length &&
 		lastLive?.executionStatus === 'waiting' &&
 		lastLive.executionIndex === stoppedRun.executionIndex &&
-		lastFetched !== undefined &&
 		isSettled(lastFetched)
 	);
 }

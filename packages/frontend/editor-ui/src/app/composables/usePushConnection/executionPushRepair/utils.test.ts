@@ -72,6 +72,22 @@ describe('planExecutionPushRepair', () => {
 		expect(plan).toEqual({ runsToStop: [], tasksToWrite: [] });
 	});
 
+	it('does not write a loop padding entry over the stopped run', () => {
+		// The resumed Wait node finished on the server, which then padded the loop gap.
+		const plan = planExecutionPushRepair({
+			rememberedRuns: [{ nodeName: 'Wait', executionIndex: 2 }],
+			runsInFlight: [{ nodeName: 'Wait', executionIndex: 2 }],
+			liveRunData: { Wait: [task('waiting', 2)] },
+			fetchedRunData: { Wait: [task('success', 5), task(undefined, 6)] },
+			startedRuns: { Wait: [{ executionIndex: 2, startTime: 500 }] },
+		});
+
+		expect(plan).toEqual({
+			runsToStop: [{ nodeName: 'Wait', executionIndex: 2 }],
+			tasksToWrite: [],
+		});
+	});
+
 	it('keeps the spinner of a node that waits for a sub-workflow', () => {
 		// The engine suspends the step without a waiting message, and sends no new
 		// start message when it resumes.
