@@ -92,7 +92,7 @@ describe('classifyNode', () => {
 		expect(coverage).toMatchObject({
 			kind: 'service',
 			credentialType: 'slackApi',
-			authValue: 'accessToken',
+			signIn: { authentication: 'accessToken' },
 		});
 	});
 
@@ -181,20 +181,43 @@ describe('classifyNode', () => {
 		});
 	});
 
-	it('names the service of a call it cannot sign in to, so the run leaves that service to the mock', () => {
-		const coverage = classifyNode(
-			{
-				name: 'HTTP',
-				type: 'n8n-nodes-base.httpRequest',
-				parameters: {
-					url: 'https://hooks.slack.com/services/x',
-					authentication: 'genericCredentialType',
-				},
-			},
-			nodeTypes,
-			catalog,
-		);
-		expect(coverage).toMatchObject({ kind: 'mocked', service: { slug: 'slack' } });
+	describe('an HTTP Request with a generic credential on a simulated host', () => {
+		const http = (url: string, genericAuthType = 'httpHeaderAuth') => ({
+			name: 'HTTP',
+			type: 'n8n-nodes-base.httpRequest',
+			parameters: { url, authentication: 'genericCredentialType', genericAuthType },
+		});
+
+		it('signs in with the credential type of the service when n8n knows that type', () => {
+			expect(
+				classifyNode(http('https://slack.com/api/chat.postMessage'), nodeTypes, catalog),
+			).toMatchObject({
+				kind: 'service',
+				service: { slug: 'slack' },
+				credentialType: 'slackApi',
+				signIn: { authentication: 'predefinedCredentialType', nodeCredentialType: 'slackApi' },
+				withDataOnly: true,
+			});
+		});
+
+		it('takes a generic credential that the service issues before its own type', () => {
+			const mail = buildCatalog([
+				service('mail', ['api.mail.test'], ['mailApi', 'httpBearerAuth']),
+			]);
+			expect(classifyNode(http('https://api.mail.test/emails'), nodeTypes, mail)).toMatchObject({
+				kind: 'service',
+				credentialType: 'httpBearerAuth',
+				signIn: { genericAuthType: 'httpBearerAuth' },
+			});
+		});
+
+		it('names the service and stays with the LLM mock when n8n knows none of its types', () => {
+			const scraper = buildCatalog([service('scraper', ['api.scraper.test'], ['scraperApi'])]);
+			expect(classifyNode(http('https://api.scraper.test/run'), nodeTypes, scraper)).toMatchObject({
+				kind: 'mocked',
+				service: { slug: 'scraper' },
+			});
+		});
 	});
 
 	it('routes a GraphQL node by its static endpoint host', () => {

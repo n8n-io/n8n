@@ -202,7 +202,15 @@ export function buildCatalog(services: SimService[]): SimCatalog {
  */
 export type NodeCoverage =
 	| { kind: 'internal' }
-	| { kind: 'service'; service: SimService; credentialType?: string; authValue?: string }
+	| {
+			kind: 'service';
+			service: SimService;
+			credentialType?: string;
+			/** Parameters that make the node sign in with `credentialType`. */
+			signIn?: Record<string, string>;
+			/** The node signs in with a generic credential: simulate it only when the case has data for the service. */
+			withDataOnly?: true;
+	  }
 	| { kind: 'mocked'; reason: string; service?: SimService };
 
 /** Nodes that call the URL in their parameters. On any other node, a `url` parameter is data. */
@@ -222,6 +230,46 @@ export function staticHost(node: WorkflowNodeResponse): string | undefined | nul
 	if (!match) return null;
 	if (match[1].includes('{{') || match[1].includes('$')) return null;
 	return match[1].replace(/:\d+$/, '').toLowerCase();
+}
+
+const GENERIC_AUTH_TYPES = new Set([
+	'httpBasicAuth',
+	'httpBearerAuth',
+	'httpCustomAuth',
+	'httpDigestAuth',
+	'httpHeaderAuth',
+	'httpQueryAuth',
+]);
+
+/**
+ * How an HTTP Request node with a generic credential signs in to a simulated service: with a
+ * generic credential that the service issues, else with a credential type of the service that
+ * n8n knows. `undefined` when the service issues neither.
+ */
+function httpSignIn(
+	service: SimService,
+	genericAuthType: unknown,
+	nodeTypes: NodeTypeIndex,
+): { credentialType: string; signIn: Record<string, string> } | undefined {
+	const issued = service.credentialInfo.flatMap((c) =>
+		c.n8nType ? [{ type: c.n8nType, isDefault: c.isDefault }] : [],
+	);
+	const generic =
+		issued.find((c) => c.type === genericAuthType) ??
+		issued.find((c) => GENERIC_AUTH_TYPES.has(c.type));
+	if (generic) return { credentialType: generic.type, signIn: { genericAuthType: generic.type } };
+	const known = new Set(
+		[...nodeTypes.values()].flatMap((info) =>
+			[...info.versions.values()].flatMap((v) => v.credentials.map((c) => c.type)),
+		),
+	);
+	const usable = issued.filter((c) => known.has(c.type));
+	const predefined = usable.find((c) => c.isDefault) ?? usable[0];
+	if (!predefined) return undefined;
+	return {
+		credentialType: predefined.type,
+		signIn: { authentication: 'predefinedCredentialType', nodeCredentialType: predefined.type },
+	};
 }
 
 /** Which simulated service a node needs and the credential to give it, or why the LLM mock answers it. */
@@ -250,7 +298,13 @@ export function classifyNode(
 			return { kind: 'service', service, credentialType: type };
 		}
 		if (params.authentication === 'genericCredentialType') {
-			return { kind: 'mocked', reason: `generic credential on a call to ${host}`, service };
+			// The user's own key does not open the simulated account. The node signs in with a
+			// credential that the service issues: how it signs in changes, what it sends does not.
+			const signIn = httpSignIn(service, params.genericAuthType, nodeTypes);
+			if (!signIn) {
+				return { kind: 'mocked', reason: `generic credential on a call to ${host}`, service };
+			}
+			return { kind: 'service', service, ...signIn, withDataOnly: true };
 		}
 		return { kind: 'service', service };
 	}
@@ -288,6 +342,6 @@ export function classifyNode(
 		kind: 'service',
 		service: source.service,
 		credentialType: pick.type,
-		...(typeof authValue === 'string' ? { authValue } : {}),
+		...(typeof authValue === 'string' ? { signIn: { authentication: authValue } } : {}),
 	};
 }
