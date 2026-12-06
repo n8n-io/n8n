@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { ToolMetadata } from './agent-execution/types';
 
-const MAX_MODEL_TOOL_NAME_LENGTH = 64;
+export const MAX_MODEL_TOOL_NAME_LENGTH = 64;
 
 export function shortenMcpToolNames(tools: Array<{ name: string; metadata?: ToolMetadata }>) {
 	const toShorten = tools.filter(
@@ -15,7 +15,11 @@ export function shortenMcpToolNames(tools: Array<{ name: string; metadata?: Tool
 	const sorted = toShorten
 		.map((tool) => ({
 			tool,
-			key: JSON.stringify([tool.metadata?.sourceNodeName, tool.name]),
+			key: JSON.stringify(
+				tool.metadata?.gatedToolNodeName
+					? [tool.metadata.sourceNodeName, tool.metadata.gatedToolNodeName, tool.name]
+					: [tool.metadata?.sourceNodeName, tool.name],
+			),
 		}))
 		.sort((a, b) => a.key.localeCompare(b.key, 'en'));
 

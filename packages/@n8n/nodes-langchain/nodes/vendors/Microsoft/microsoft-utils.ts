@@ -458,7 +458,7 @@ export async function getMicrosoftMcpTools(
 				const result = await callTool(args);
 				mcpToolCallLogs.push({
 					serverName,
-					toolName: modelTool.name,
+					toolName: prefixedName,
 					input: args,
 					output: result,
 					isError,

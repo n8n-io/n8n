@@ -1,7 +1,10 @@
+import { DynamicStructuredTool } from '@langchain/core/tools';
+import { StructuredToolkit } from 'n8n-core';
 import type { IWebhookFunctions } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import { MCP_CLIENT_TOOL_NODE_TYPE, NodeOperationError } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
+import { z } from 'zod';
 
 import { getOptionalOutputParser } from '../../../../utils/output_parsers/N8nOutputParser';
 import {
@@ -113,32 +116,61 @@ describe('langchain-utils', () => {
 			);
 		});
 
-		test('shortens names from both MCP tool sources before calling the model', async () => {
-			const prefix = 'lookup_'.padEnd(64, 'x');
-			const canvasTool = {
-				name: `${prefix}a`,
-				metadata: { isMcpTool: true, sourceNodeName: 'MCP Client Tool' },
-			};
-			const microsoftTool = {
-				name: `${prefix}b`,
-				metadata: { isMcpTool: true, sourceNodeName: 'Calendar' },
-			};
-			(getChatModel as Mock).mockResolvedValue({ name: 'model' });
-			(getTools as Mock).mockResolvedValue([canvasTool]);
+		test.each([
+			['lookup_'.padEnd(65, 'x'), true],
+			['lookup', false],
+		])('checks for duplicate canvas tool names after aliasing (%s)', async (name, needsAlias) => {
+			const { getTools: collectTools } = await vi.importActual<
+				typeof import('../../../agents/Agent/agents/ToolsAgent/common')
+			>('../../../agents/Agent/agents/ToolsAgent/common');
+			const createTool = (sourceNodeName?: string) =>
+				new DynamicStructuredTool({
+					name,
+					description: 'Look up a record',
+					schema: z.object({}),
+					func: async () => 'ok',
+					metadata: { isMcpTool: true, sourceNodeName },
+				});
+			const canvasTools = [createTool(), createTool()];
+			const microsoftTool = createTool('Calendar');
+			const webhook = mock<IWebhookFunctions>({
+				getNodeParameter: vi.fn((parameter: string) => (parameter === 'options' ? {} : false)),
+				getNode: nodeContext.getNode,
+				getRequestObject: vi.fn(),
+				getParentNodes: vi.fn(() =>
+					['First MCP server', 'Second MCP server'].map((nodeName) => ({
+						id: nodeName,
+						name: nodeName,
+						type: MCP_CLIENT_TOOL_NODE_TYPE,
+						typeVersion: 1,
+						disabled: false,
+					})),
+				),
+				getInputConnectionData: vi
+					.fn()
+					.mockResolvedValue(canvasTools.map((tool) => new StructuredToolkit([tool]))),
+			});
+			vi.mocked(getChatModel).mockResolvedValue({ name: 'model' } as Awaited<
+				ReturnType<typeof getChatModel>
+			>);
+			vi.mocked(getTools).mockImplementation(collectTools);
 			(createAgentExecutor as Mock).mockReturnValue({
 				invoke: vi.fn().mockResolvedValue({ output: 'ok' }),
 			});
-			(nodeContext.getNodeParameter as Mock).mockImplementation((param: string) =>
-				param === 'options' ? {} : false,
-			);
 
-			await invokeAgent(nodeContext, 'test input', undefined, {}, [
-				{ tools: [microsoftTool] },
-			] as any);
+			const result = invokeAgent(webhook, 'test input', undefined, {}, [
+				new StructuredToolkit([microsoftTool]),
+			]);
+			if (!needsAlias) {
+				await expect(result).rejects.toThrow('You have multiple tools with the same name');
+				expect(createAgentExecutor).not.toHaveBeenCalled();
+				return;
+			}
 
-			expect(canvasTool.name).toHaveLength(64);
-			expect(microsoftTool.name).toHaveLength(64);
-			expect(canvasTool.name).not.toBe(microsoftTool.name);
+			await expect(result).resolves.toBe('ok');
+			const names = [...canvasTools, microsoftTool].map((tool) => tool.name);
+			expect(new Set(names).size).toBe(3);
+			expect(names.every((alias) => alias.length === 64)).toBe(true);
 		});
 
 		test('should invoke agent without microsoftMcpTools when not provided', async () => {

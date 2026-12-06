@@ -1,9 +1,11 @@
+import { DynamicStructuredTool } from '@langchain/core/tools';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { Container } from '@n8n/di';
 import { createResultOk } from '@n8n/utils/result';
 import { mock } from 'vitest-mock-extended';
 import { StructuredToolkit } from 'n8n-core';
 import {
+	MCP_CLIENT_TOOL_NODE_TYPE,
 	NodeConnectionTypes,
 	NodeOperationError,
 	type IExecuteFunctions,
@@ -13,8 +15,11 @@ import {
 	type IWebhookFunctions,
 	type NodeEgressFilter,
 } from 'n8n-workflow';
+import { z, ZodType } from 'zod';
 
+import { buildSteps } from '@utils/agent-execution/buildSteps';
 import { createEngineRequests } from '@utils/agent-execution/createEngineRequests';
+import { processHitlResponses } from '@utils/agent-execution/processHitlResponses';
 import { getConnectedTools } from '@utils/helpers';
 
 import { McpClientsManager } from './McpClientsManager';
@@ -197,6 +202,123 @@ describe('runtime', () => {
 				{ name, arguments: args },
 			]);
 		});
+		it.each([MCP_CLIENT_TOOL_NODE_TYPE, '@n8n/mcp-registry.example'])(
+			'routes an approved alias to its original MCP tool (%s)',
+			async (type) => {
+				const name = 'lookup_'.padEnd(65, 'x');
+				const callTool = vi.fn().mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] });
+				vi.spyOn(utils, 'connectMcpClientForCredential').mockResolvedValue({
+					ok: true,
+					result: mock<Client>({ callTool }),
+				});
+				vi.spyOn(utils, 'getAllTools').mockResolvedValue([
+					{
+						...sampleTool,
+						name,
+						inputSchema: { type: 'object', additionalProperties: true },
+					},
+				]);
+
+				const [upstreamTool] = (
+					(await buildMcpToolkit(createSupplyDataCtx(), 0, baseConfig))
+						.response as StructuredToolkit
+				).getTools();
+				if (!(upstreamTool.schema instanceof ZodType)) {
+					throw new Error('Expected a Zod tool schema');
+				}
+				// Match the approval wrapper, which does not copy the upstream MCP marker.
+				const gatedTool = new DynamicStructuredTool({
+					name: upstreamTool.name,
+					description: upstreamTool.description,
+					schema: z.object({
+						toolParameters: upstreamTool.schema,
+						hitlParameters: z.object({}),
+					}),
+					func: async () => '',
+					metadata: {
+						sourceNodeName: 'Review',
+						gatedToolNodeName: 'MCP',
+						originalSchema: upstreamTool.schema,
+					},
+				});
+				const [modelTool] = await getConnectedTools(
+					mock<IExecuteFunctions>({
+						getNode: vi.fn(() => mock<INode>({ name: 'Agent' })),
+						getParentNodes: vi.fn((nodeName: string) =>
+							nodeName === 'Agent'
+								? [
+										{
+											id: 'review',
+											name: 'Review',
+											type: 'review',
+											typeVersion: 1,
+											disabled: false,
+										},
+									]
+								: [{ id: 'mcp', name: 'MCP', type, typeVersion: 1, disabled: false }],
+						),
+						getInputConnectionData: vi.fn().mockResolvedValue([new StructuredToolkit([gatedTool])]),
+					}),
+					true,
+					false,
+				);
+				expect(modelTool.name).toMatch(/^[a-zA-Z0-9_-]{64}$/);
+
+				const args = { query: 'example', tool: 'value from model', toolCallId: 'argument id' };
+				const [approval] = createEngineRequests(
+					[
+						{
+							tool: modelTool.name,
+							toolInput: { toolParameters: args, hitlParameters: {} },
+							toolCallId: 'call_1',
+						},
+					],
+					0,
+					[modelTool],
+				);
+				expect(approval).toMatchObject({
+					nodeName: 'Review',
+					input: { tool: name, toolParameters: args },
+				});
+
+				const taskData = { executionTime: 0, startTime: 0, executionIndex: 0, source: [] };
+				const { pendingGatedToolRequest } = processHitlResponses(
+					{
+						actionResponses: [
+							{
+								action: approval,
+								data: { ...taskData, data: { ai_tool: [[{ json: { approved: true } }]] } },
+							},
+						],
+						metadata: {},
+					},
+					0,
+				);
+				const action = pendingGatedToolRequest!.actions[0];
+				expect(action).toMatchObject({ nodeName: 'MCP', input: { tool: name } });
+
+				const result = await executeMcpTool(
+					createExecuteCtx([{ json: action.input }]),
+					() => baseConfig,
+				);
+				expect(callTool).toHaveBeenCalledExactlyOnceWith(
+					{ name, arguments: args },
+					expect.anything(),
+					expect.anything(),
+				);
+				const [step] = buildSteps(
+					{
+						actionResponses: [{ action, data: { ...taskData, data: { ai_tool: result } } }],
+						metadata: {},
+					},
+					0,
+				);
+				expect(step.action.tool).toBe(modelTool.name);
+				expect(step.action.messageLog?.[0]).toMatchObject({
+					tool_calls: [{ name: modelTool.name }],
+				});
+			},
+		);
 	});
 
 	describe('buildMcpToolkit', () => {

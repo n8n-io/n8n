@@ -555,13 +555,19 @@ export async function getOptionalMemory(
  *
  * @param ctx - The execution context
  * @param outputParser - The optional output parser
+ * @param options - Skip the duplicate check if the caller validates names after adding tools
  * @returns The array of connected tools
  */
 export async function getTools(
 	ctx: IExecuteFunctions | ISupplyDataFunctions | IWebhookFunctions,
 	outputParser?: N8nOutputParser,
+	options: { enforceUniqueNames?: boolean } = {},
 ): Promise<Array<DynamicStructuredTool | Tool>> {
-	const tools = (await getConnectedTools(ctx, true, false)) as Array<DynamicStructuredTool | Tool>;
+	const tools: Array<DynamicStructuredTool | Tool> = await getConnectedTools(
+		ctx,
+		options.enforceUniqueNames ?? true,
+		false,
+	);
 
 	// If an output parser is available, create a dynamic tool to validate the final output.
 	if (outputParser) {
