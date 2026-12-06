@@ -12,19 +12,26 @@ export const SUBMIT_WORKFLOW_FORM_TOOL_NAME = 'submit_workflow_form';
 /** At most this many form tools per server, so a big instance doesn't flood the tool list. */
 export const MAX_WORKFLOW_FORMS = 20;
 
-/** Form Trigger field types the form shows, and how. Radio and dropdown both pick one option. */
-const FIELD_TYPES = {
-	text: 'text',
-	textarea: 'textarea',
-	number: 'number',
-	email: 'email',
-	date: 'date',
-	radio: 'select',
-	dropdown: 'select',
-	checkbox: 'multiselect',
-} as const;
+export type WorkflowFormFieldType =
+	| 'text'
+	| 'textarea'
+	| 'number'
+	| 'email'
+	| 'date'
+	| 'select'
+	| 'multiselect';
 
-export type WorkflowFormFieldType = (typeof FIELD_TYPES)[keyof typeof FIELD_TYPES];
+/** Form Trigger field types the form shows, and how. Radio and dropdown both pick one option. */
+const FIELD_TYPES = new Map<string, WorkflowFormFieldType>([
+	['text', 'text'],
+	['textarea', 'textarea'],
+	['number', 'number'],
+	['email', 'email'],
+	['date', 'date'],
+	['radio', 'select'],
+	['dropdown', 'select'],
+	['checkbox', 'multiselect'],
+]);
 
 export type WorkflowFormField = {
 	/** Tool argument name. Hosts only accept `[a-zA-Z0-9_.-]{1,64}`, so labels are turned into slugs. */
@@ -94,7 +101,7 @@ function outputName(field: RawField, nodeVersion: number): string {
 function fieldType(raw: RawField): WorkflowFormFieldType | undefined {
 	// A field without a type is a text field; a legacy multiple-choice dropdown picks several.
 	if (raw.fieldType === 'dropdown' && raw.multiselect) return 'multiselect';
-	return FIELD_TYPES[(raw.fieldType ?? 'text') as keyof typeof FIELD_TYPES];
+	return FIELD_TYPES.get(raw.fieldType ?? 'text');
 }
 
 function selectionLimits(raw: RawField) {
