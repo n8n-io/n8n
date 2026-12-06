@@ -201,6 +201,30 @@ export async function runScenarioInSim(input: {
 	if (triggers.length === 0) reasons.push('the workflow has no trigger node to start from');
 	if (reasons.length > 0) return { kind: 'not-covered', reasons };
 
+	// Written from the case text alone and stored: the data never follows the workflow.
+	const data = await scenarioDataFor(
+		{
+			admin: context.admin,
+			services: context.services,
+			dataDir: context.options.dataDir,
+			request: context.request,
+		},
+		caseInfo,
+		scenario,
+		logger,
+	);
+	// A node that signs in with the user's own key reaches a service that the case may not
+	// name. With no data for that service, the LLM mock holds what the scenario describes.
+	for (const [name, c] of coverage) {
+		if (c.kind === 'service' && c.withDataOnly && !data.services.includes(c.service.slug)) {
+			coverage.set(name, {
+				kind: 'mocked',
+				reason: `generic credential on a call to ${c.service.slug}, and the case has no data for it`,
+				service: c.service,
+			});
+		}
+	}
+
 	// A service that one node cannot sign in to is left to the LLM mock for every node:
 	// requests are routed by host, so the two answers would mix.
 	const mocked = [...coverage.entries()].flatMap(([name, c]) =>
@@ -228,18 +252,6 @@ export async function runScenarioInSim(input: {
 		!!nodeTypes.get(enabled.find((n) => n.name === name)?.type ?? '')?.isPolling;
 	const pollTrigger = triggers.length === 1 && polls(triggers[0]) ? triggers[0] : undefined;
 
-	// Written from the case text alone and stored: the data never follows the workflow.
-	const data = await scenarioDataFor(
-		{
-			admin: context.admin,
-			services: context.services,
-			dataDir: context.options.dataDir,
-			request: context.request,
-		},
-		caseInfo,
-		scenario,
-		logger,
-	);
 	// The AI Gym answers every simulated service that the workflow calls. The case has data
 	// for some of them. On each other one the user gets an empty account, so the service
 	// checks the workflow's requests: the LLM mock accepts any request. The other services
@@ -261,6 +273,14 @@ export async function runScenarioInSim(input: {
 	const simulated = (name: string) => {
 		const c = coverage.get(name);
 		return c?.kind === 'service' && services.includes(c.service);
+	};
+	/** Why the LLM mock answers a node that calls a service. */
+	const mockReason = (name: string) => {
+		const c = coverage.get(name);
+		if (c?.kind !== 'service') return c?.kind === 'mocked' ? c.reason : 'no reason known';
+		return leftToMock.has(c.service.slug)
+			? `another node of ${c.service.slug} cannot sign in`
+			: `${c.service.slug} took no empty account`;
 	};
 	try {
 		if (seeded.errors.length > 0) {
@@ -327,7 +347,7 @@ export async function runScenarioInSim(input: {
 				issuedByType.set(issuedKey, issued);
 			}
 			runCredentials.push({ nodeName: node.name, type: c.credentialType, data: issued });
-			if (c.authValue) node.parameters = { ...node.parameters, authentication: c.authValue };
+			if (c.signIn) node.parameters = { ...node.parameters, ...c.signIn };
 		}
 
 		// The scenario's failures hit the run, not a polling trigger's first poll.
@@ -508,6 +528,9 @@ export async function runScenarioInSim(input: {
 						...emptyTrigger,
 						...flags.gaps.map((g) => `SIMULATION GAP: ${g}`),
 						...(emptySlugs.length > 0 ? [`EMPTY ACCOUNT: ${emptyAccountNote(emptySlugs)}`] : []),
+						...llmMocked.map(
+							(name) => `${SIM_NOT_COVERED} the LLM mock answered "${name}" (${mockReason(name)})`,
+						),
 						...leftEmpty.map(
 							(f) => `SETUP FIELD LEFT EMPTY: ${f} (the build left it for the user to fill)`,
 						),
