@@ -75,7 +75,7 @@ import * as securitySettingsApi from '@n8n/rest-api-client/api/security-settings
 import type { RedactionFloor } from '@n8n/api-types';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import WorkflowCustomTelemetryTags from '@/features/workflows/components/WorkflowSettings/WorkflowCustomTelemetryTags.vue';
-import { useWorkflowComboboxSearch } from './useWorkflowComboboxSearch';
+import { useRemoteSearch } from '@n8n/composables/useRemoteSearch';
 import {
 	confirmEngineV2Switch,
 	findEngineV2Issues,
@@ -827,12 +827,11 @@ const {
 	results: errorWorkflows,
 	loading: errorWorkflowsLoading,
 	load: loadErrorWorkflows,
-	onSearchTerm: onErrorWorkflowSearch,
-	cancel: cancelErrorWorkflowSearch,
-} = useWorkflowComboboxSearch<ErrorWorkflowChoice>({
-	async search(query, current) {
+	search: searchErrorWorkflows,
+} = useRemoteSearch<ErrorWorkflowChoice>({
+	async fetch(query) {
 		const matches = await workflowsListStore.searchWorkflows({
-			query,
+			query: query || undefined,
 			isArchived: false,
 			triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
 		});
@@ -842,24 +841,7 @@ const {
 			active: workflow.active,
 		}));
 		choices.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
-		// The field shows the selected name from this list. Keep that workflow when a search omits it.
-		const selectedId = workflowSettings.value.errorWorkflow;
-		if (
-			selectedId &&
-			selectedId !== 'DEFAULT' &&
-			!choices.some((workflow) => workflow.id === selectedId)
-		) {
-			const selectedWorkflow = current.find((workflow) => workflow.id === selectedId);
-			if (selectedWorkflow) choices.push(selectedWorkflow);
-		}
 		return choices;
-	},
-	toQuery(term, current) {
-		const selectedName = current.find(
-			(workflow) => workflow.id === workflowSettings.value.errorWorkflow,
-		)?.name;
-		// The closed field shows the selected name. That is not a search.
-		return !term || (selectedName !== undefined && term === selectedName) ? undefined : term;
 	},
 	onError(error) {
 		toast.showError(error, i18n.baseText('workflowSettings.showError.loadSettings.title'), {
@@ -868,13 +850,38 @@ const {
 	},
 });
 
-const errorWorkflowItems = computed(() =>
-	errorWorkflows.value.map((workflow) => ({
+// The combobox also emits the text that it writes itself (the selected label, or the raw id),
+// and it shows the raw id when the selected item leaves `items`.
+const selectedErrorWorkflow = ref<ErrorWorkflowChoice>();
+let requestedErrorWorkflowQuery = '';
+
+watch([errorWorkflows, () => workflowSettings.value.errorWorkflow], ([workflows, id]) => {
+	selectedErrorWorkflow.value =
+		workflows.find((workflow) => workflow.id === id) ??
+		(selectedErrorWorkflow.value?.id === id ? selectedErrorWorkflow.value : undefined);
+});
+
+const errorWorkflowItems = computed(() => {
+	const selected = selectedErrorWorkflow.value;
+	const workflows =
+		selected && !errorWorkflows.value.some((workflow) => workflow.id === selected.id)
+			? [...errorWorkflows.value, selected]
+			: errorWorkflows.value;
+	return workflows.map((workflow) => ({
 		value: workflow.id,
 		label: workflow.name ?? '',
 		disabled: workflow.active === false,
-	})),
-);
+	}));
+});
+
+function onErrorWorkflowSearchTerm(term: string) {
+	const selectedId = workflowSettings.value.errorWorkflow;
+	const selectedName = errorWorkflowItems.value.find((item) => item.value === selectedId)?.label;
+	const query = term === selectedId || term === selectedName ? '' : term;
+	if (query === requestedErrorWorkflowQuery) return;
+	requestedErrorWorkflowQuery = query;
+	searchErrorWorkflows(query);
+}
 
 const handleCreateNewResolver = async () => {
 	// Close the dropdown first
@@ -1288,7 +1295,6 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
-	cancelErrorWorkflowSearch();
 	unregisterCustomAction('openSavedTimeNodeCreator');
 });
 </script>
@@ -1402,7 +1408,7 @@ onBeforeUnmount(() => {
 								ignore-filter
 								:disabled="readOnlyEnv || !workflowPermissions.update"
 								data-test-id="workflow-settings-error-workflow"
-								@update:search-term="onErrorWorkflowSearch"
+								@update:search-term="onErrorWorkflowSearchTerm"
 							>
 								<template #item-trailing="{ item, ui }">
 									<N8nTooltip
