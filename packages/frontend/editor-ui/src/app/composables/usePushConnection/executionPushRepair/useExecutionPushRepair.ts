@@ -138,7 +138,8 @@ export function useExecutionPushRepair({
 		// the status stays `waiting` until that step settles.
 		const hasRunsInFlight = executionState.executingNode.getRunsInFlight().length > 0;
 		if (execution.status === 'waiting' && !hasRunsInFlight) return;
-		// Each read carries all run data, so a long node must not cause a fixed-rate poll.
+		// Each read carries all run data. Back off when nothing changed. While a node
+		// runs, the timer still fetches once a minute to catch a lost final message.
 		if (changed) silenceTimer.arm();
 		// A message during the fetch already armed the shortest wait. Keep it.
 		else if (!sawPushDuringFetch) silenceTimer.backOff();
