@@ -178,27 +178,46 @@ describe('useExecutionPushRepair', () => {
 		expect(executionState().activeExecutionId).toBeUndefined();
 	});
 
-	it('keeps polling a waiting run whose node waits for a sub-workflow', async () => {
+	it('does not fetch a silent run while a node runs, and fetches it when no node runs', async () => {
 		trackRun();
 		repair.start();
-		getExecution.mockResolvedValue(
-			serverExecution('waiting', {
-				'Execute Workflow': [
-					{
-						...task('waiting', 5),
-						metadata: { subExecution: { executionId: 'sub-1', workflowId: 'wf-sub' } },
-					},
-				],
-			}),
-		);
+		startNode('Slow', 1);
+
+		await vi.advanceTimersByTimeAsync(5 * EXECUTION_PUSH_SILENCE_REPAIR_MAX_DELAY);
+		expect(getExecution).not.toHaveBeenCalled();
+
+		// The handler of this message stops the spinner after the repair saw it.
+		repair.onPushMessage(nodeMessage('nodeExecuteAfter', 'Slow', 1));
+		executionState().executingNode.removeExecutingNode('Slow', 1);
+		await vi.advanceTimersByTimeAsync(EXECUTION_PUSH_SILENCE_REPAIR_DELAY);
+		expect(getExecution).toHaveBeenCalledTimes(1);
+	});
+
+	it('doubles the wait after a failed fetch, unless a message arrived during the fetch', async () => {
+		trackRun();
+		repair.start();
+		getExecution.mockRejectedValue(new Error('network'));
 
 		await vi.advanceTimersByTimeAsync(EXECUTION_PUSH_SILENCE_REPAIR_DELAY);
 		expect(getExecution).toHaveBeenCalledTimes(1);
-
-		getExecution.mockResolvedValue(serverExecution('success'));
-		await vi.advanceTimersByTimeAsync(2 * EXECUTION_PUSH_SILENCE_REPAIR_DELAY);
+		await vi.advanceTimersByTimeAsync(2 * EXECUTION_PUSH_SILENCE_REPAIR_DELAY - 1);
+		expect(getExecution).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1);
 		expect(getExecution).toHaveBeenCalledTimes(2);
-		expect(executionState().activeExecutionId).toBeUndefined();
+
+		let fail: (error: Error) => void = () => {};
+		getExecution.mockReturnValue(
+			new Promise((_, reject) => {
+				fail = reject;
+			}),
+		);
+		repair.onPushMessage(nodeMessage('nodeExecuteBefore', 'Fast', 0));
+		await vi.advanceTimersByTimeAsync(EXECUTION_PUSH_SILENCE_REPAIR_DELAY);
+		expect(getExecution).toHaveBeenCalledTimes(3);
+		repair.onPushMessage(nodeMessage('nodeExecuteAfter', 'Fast', 1));
+		fail(new Error('network'));
+		await vi.advanceTimersByTimeAsync(EXECUTION_PUSH_SILENCE_REPAIR_DELAY);
+		expect(getExecution).toHaveBeenCalledTimes(4);
 	});
 
 	it('doubles the wait after each fetch that changes nothing, up to a minute, and resets it on a message', async () => {
@@ -295,6 +314,33 @@ describe('useExecutionPushRepair', () => {
 			useExecutionDataStore(createExecutionDataId(V2_ID)).execution?.data?.resultData.runData,
 		).toEqual({});
 	});
+
+	it.each([
+		{
+			case: 'the user opened another workflow',
+			change: () => {
+				workflowDocumentStore.value = useWorkflowDocumentStore(OTHER_DOCUMENT_ID);
+			},
+			expectedActiveId: V2_ID,
+		},
+		{
+			case: 'a new run started',
+			change: () => executionState().setActiveExecutionId(NEXT_V2_ID),
+			expectedActiveId: NEXT_V2_ID,
+		},
+	])(
+		'does not end the run when a finished answer arrives after $case',
+		async ({ change, expectedActiveId }) => {
+			trackRun();
+			const answer = holdServerAnswer();
+
+			void repair.repair('silence');
+			change();
+			await answer(serverExecution('success'));
+
+			expect(executionState().activeExecutionId).toBe(expectedActiveId);
+		},
+	);
 
 	it('does not fetch for a queued repair when a v1 run took over', async () => {
 		trackRun();

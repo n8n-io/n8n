@@ -1,5 +1,5 @@
 import type { PushMessage } from '@n8n/api-types';
-import { getParentNodes, NodeConnectionTypes, type IRunData, type ITaskData } from 'n8n-workflow';
+import { getParentNodes, NodeConnectionTypes, type ITaskData } from 'n8n-workflow';
 import type { RunInFlight } from '@/app/composables/useExecutingNode';
 import type {
 	ExecutionPushRepairInput,
@@ -16,15 +16,6 @@ function isSettled(task: ITaskData): boolean {
 // A step that waits for a sub-workflow still runs. Only a Wait node parks.
 function isParked(task: ITaskData): boolean {
 	return task.executionStatus === 'waiting' && task.metadata?.subExecution === undefined;
-}
-
-function isWaitingForSubExecution(task: ITaskData): boolean {
-	return task.executionStatus === 'waiting' && task.metadata?.subExecution !== undefined;
-}
-
-/** True when a fetched run waits for a sub-workflow, so the run can end soon. */
-export function hasSubExecutionWait(runData: IRunData): boolean {
-	return Object.values(runData).some((tasks) => tasks.some(isWaitingForSubExecution));
 }
 
 // A fetched parked run counts only when the live data does not hold it yet, so

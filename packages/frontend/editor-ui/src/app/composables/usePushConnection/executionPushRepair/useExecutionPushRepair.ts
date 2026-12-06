@@ -7,6 +7,7 @@ import {
 } from '@/app/stores/executionData.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import type { WorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
 import { isEngineV2ExecutionId } from '@/features/execution/executions/executions.utils';
 import type {
@@ -19,7 +20,6 @@ import type {
 import { useExecutionPushSilenceTimer } from './useExecutionPushSilenceTimer';
 import {
 	getPushExecutionId,
-	hasSubExecutionWait,
 	isSequenceGap,
 	planExecutionPushRepair,
 	startsUnderRunningParent,
@@ -42,7 +42,10 @@ export function useExecutionPushRepair({
 
 	const silenceTimer = useExecutionPushSilenceTimer({
 		getExecutionId: getActiveV2ExecutionId,
+		// While a node runs, silence is normal, and a gap or a child start shows a
+		// lost message. With no node running, the run should end soon.
 		onSilence: () => {
+			if (getExecutionState().executingNode.getRunsInFlight().length > 0) return;
 			void repair('silence');
 		},
 	});
@@ -87,6 +90,14 @@ export function useExecutionPushRepair({
 		return plan.tasksToWrite.length > 0 || plan.runsToStop.length > 0;
 	}
 
+	// The answer is old when the user left the workflow or another run started.
+	function isStale(documentId: WorkflowDocumentStore['documentId'], executionId: string): boolean {
+		return (
+			workflowDocumentStore.value.documentId !== documentId ||
+			useWorkflowExecutionStateStore(documentId).activeExecutionId !== executionId
+		);
+	}
+
 	async function fetchAndApply(): Promise<void> {
 		const documentId = workflowDocumentStore.value.documentId;
 		const executionState = useWorkflowExecutionStateStore(documentId);
@@ -101,17 +112,11 @@ export function useExecutionPushRepair({
 			execution = await useWorkflowsStore().getExecution(executionId);
 		} catch {
 			// Try again later. The run-end refetch also fills the canvas.
-			silenceTimer.backOff();
+			if (!isStale(documentId, executionId) && !sawPushDuringFetch) silenceTimer.backOff();
 			return;
 		}
 
-		// The answer is old when the user left the workflow or another run started.
-		if (
-			workflowDocumentStore.value.documentId !== documentId ||
-			executionState.activeExecutionId !== executionId
-		) {
-			return;
-		}
+		if (isStale(documentId, executionId)) return;
 
 		if (!execution || isTerminalExecutionStatus(execution.status)) {
 			settle(executionState, execution);
@@ -122,9 +127,7 @@ export function useExecutionPushRepair({
 		const changed = applyRepairPlan({ executionId, executionState, rememberedRuns, execution });
 
 		// A run parked in a Wait node sends no messages for a long time. Do not poll it.
-		// A run that waits for a sub-workflow can end soon, so keep the backed-off poll.
-		const fetchedRunData = execution.data?.resultData.runData ?? {};
-		if (execution.status === 'waiting' && !hasSubExecutionWait(fetchedRunData)) return;
+		if (execution.status === 'waiting') return;
 		// Each read carries all run data, so a long node must not cause a fixed-rate poll.
 		if (changed) silenceTimer.arm();
 		// A message during the fetch already armed the shortest wait. Keep it.
