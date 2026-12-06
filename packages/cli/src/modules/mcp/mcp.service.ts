@@ -17,13 +17,7 @@ import {
 	loginIdOf,
 } from '@n8n/backend-services';
 import { ExecutionsConfig, GlobalConfig, WorkflowsConfig } from '@n8n/config';
-import {
-	type OperationContext,
-	ProjectRepository,
-	SharedWorkflowRepository,
-	User,
-	WorkflowRepository,
-} from '@n8n/db';
+import { type OperationContext, ProjectRepository, SharedWorkflowRepository, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
 	mcpAppToolMeta,
@@ -36,7 +30,13 @@ import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { InstanceSettings } from 'n8n-core';
-import { ManualExecutionCancelledError, type FeatureFlags, type IRun } from 'n8n-workflow';
+import {
+	FORM_TRIGGER_NODE_TYPE,
+	ManualExecutionCancelledError,
+	type FeatureFlags,
+	type INode,
+	type IRun,
+} from 'n8n-workflow';
 import type z from 'zod';
 
 import { ActiveExecutions } from '@/active-executions';
@@ -111,7 +111,8 @@ import { getRunErrorForViewer, waitForExecutionResult } from './tools/execution-
 import {
 	createOpenWorkflowFormTool,
 	createSubmitWorkflowFormTool,
-	findWorkflowForms,
+	MAX_WORKFLOW_FORMS,
+	SUBMIT_WORKFLOW_FORM_TOOL_NAME,
 	workflowFormFor,
 	type WorkflowForm,
 } from './tools/workflow-form.tool';
@@ -400,10 +401,12 @@ export class McpService {
 				const workflowId = getWorkflowId(handlerArgs[0]);
 
 				try {
+					// A form submit runs the published workflow, the same as a production execute_workflow.
 					const isProductionExecution =
-						tool.name === 'execute_workflow' &&
-						isRecord(handlerArgs[0]) &&
-						handlerArgs[0].executionMode === 'production';
+						tool.name === SUBMIT_WORKFLOW_FORM_TOOL_NAME ||
+						(tool.name === 'execute_workflow' &&
+							isRecord(handlerArgs[0]) &&
+							handlerArgs[0].executionMode === 'production');
 					const isBlocked =
 						this.instanceWriteAccess.isReadOnly() &&
 						tool.config.annotations?.readOnlyHint !== true &&
@@ -1296,10 +1299,7 @@ export class McpService {
 	) {
 		let forms: WorkflowForm[];
 		try {
-			forms = await findWorkflowForms(user, {
-				workflowRepository: Container.get(WorkflowRepository),
-				workflowFinderService: this.workflowFinderService,
-			});
+			forms = await this.findWorkflowForms(user);
 		} catch (error) {
 			this.logger.warn('Could not load workflow forms for MCP', { error });
 			return;
@@ -1318,11 +1318,67 @@ export class McpService {
 						this.workflowFinderService,
 						{ includeActiveVersion: true, publishHistory: 'none' },
 					);
-					return workflowFormFor(workflow);
+					return workflowFormFor(workflow, await this.publishedNodes(workflow));
 				},
 				async (form, formData) => await this.runWorkflowForm(user, form, formData),
+				this.logger,
 			),
 		);
+	}
+
+	/** Newest published Form Trigger workflows that are available in MCP and the user can run. */
+	private async findWorkflowForms(user: User): Promise<WorkflowForm[]> {
+		const usePublicationService = this.workflowsConfig.useWorkflowPublicationService;
+		const { workflows: candidates } = await this.workflowService.getMany(
+			user,
+			{
+				// More than the cap, since duplicate titles and unusable forms are skipped.
+				take: MAX_WORKFLOW_FORMS * 2,
+				sortBy: 'updatedAt:desc',
+				filter: {
+					isArchived: false,
+					availableInMCP: true,
+					triggerNodeTypes: [FORM_TRIGGER_NODE_TYPE],
+					// With the publication service, the published version is checked per workflow below.
+					...(!usePublicationService && { active: true }),
+				},
+				select: { id: true, updatedAt: true },
+			},
+			{ requiredScopes: ['workflow:execute'] },
+		);
+		const ids = candidates.map(({ id }) => id);
+		const workflows = await this.workflowFinderService.findWorkflowsByIdsForUser(
+			ids,
+			user,
+			['workflow:execute'],
+			{ includeActiveVersion: true },
+		);
+		const byId = new Map(workflows.map((workflow) => [workflow.id, workflow]));
+
+		const forms: WorkflowForm[] = [];
+		for (const id of ids) {
+			const workflow = byId.get(id);
+			if (!workflow) continue;
+			const form = workflowFormFor(workflow, await this.publishedNodes(workflow));
+			if (!form || forms.some(({ toolName }) => toolName === form.toolName)) continue;
+			forms.push(form);
+			if (forms.length === MAX_WORKFLOW_FORMS) break;
+		}
+		return forms;
+	}
+
+	/** Nodes of the version that production runs execute, as `executeWorkflow` picks it. */
+	private async publishedNodes(workflow: {
+		id: string;
+		activeVersion?: { nodes: INode[] } | null;
+	}): Promise<INode[] | undefined> {
+		if (this.workflowsConfig.useWorkflowPublicationService) {
+			const published = await this.workflowPublishedDataService.getPublishedWorkflowData(
+				workflow.id,
+			);
+			return published?.publishedVersion.nodes;
+		}
+		return workflow.activeVersion?.nodes;
 	}
 
 	/** Runs a form's published workflow with what the user sent and waits for it to finish. */

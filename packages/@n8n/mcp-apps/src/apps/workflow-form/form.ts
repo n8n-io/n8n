@@ -6,8 +6,6 @@ export type WorkflowFormField = {
 	required: boolean;
 	options?: string[];
 	placeholder?: string;
-	minSelections?: number;
-	maxSelections?: number;
 };
 
 /** Structured content of an `Open_..._form` tool result. */
@@ -21,9 +19,6 @@ export type WorkflowFormSpec = {
 };
 
 export type FormValues = Record<string, string | string[]>;
-
-/** A problem to show the user, as an i18n key and its parameters. */
-export type FormProblem = { key: string; params: Record<string, string | number> };
 
 export function isWorkflowFormSpec(value: unknown): value is WorkflowFormSpec {
 	if (typeof value !== 'object' || value === null) return false;
@@ -54,32 +49,6 @@ export function initialValues(spec: WorkflowFormSpec): FormValues {
 	return values;
 }
 
-/** The first thing stopping the form from being sent, if any. */
-export function findProblem(
-	fields: WorkflowFormField[],
-	values: FormValues,
-): FormProblem | undefined {
-	for (const field of fields) {
-		const value = values[field.key];
-		const count = Array.isArray(value) ? value.length : value?.trim() ? 1 : 0;
-		if (field.required && count === 0) {
-			return { key: 'workflowForm.required', params: { field: field.label } };
-		}
-		if (field.type !== 'multiselect' || (count === 0 && !field.required)) continue;
-
-		const { minSelections = 0, maxSelections = Infinity } = field;
-		if (count < minSelections || count > maxSelections) {
-			return minSelections === maxSelections
-				? { key: 'workflowForm.pickExactly', params: { field: field.label, count: minSelections } }
-				: {
-						key: 'workflowForm.pickBetween',
-						params: { field: field.label, min: minSelections, max: maxSelections },
-					};
-		}
-	}
-	return undefined;
-}
-
 /** Drops empty fields and turns number fields into numbers. */
 export function toSubmitValues(
 	fields: WorkflowFormField[],
@@ -92,10 +61,12 @@ export function toSubmitValues(
 			if (value.length > 0) out[field.key] = value;
 			continue;
 		}
-		const raw = value?.trim();
-		if (!raw) continue;
-		const asNumber = Number(raw);
-		out[field.key] = field.type === 'number' && Number.isFinite(asNumber) ? asNumber : raw;
+		if (!value?.trim()) continue;
+		// Text and email are trimmed like a real form; textarea and choices stay as they are.
+		const trimmed = value.trim();
+		const asNumber = Number(trimmed);
+		if (field.type === 'number') out[field.key] = Number.isFinite(asNumber) ? asNumber : trimmed;
+		else out[field.key] = field.type === 'text' || field.type === 'email' ? trimmed : value;
 	}
 	return out;
 }

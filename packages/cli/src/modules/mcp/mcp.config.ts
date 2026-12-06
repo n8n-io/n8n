@@ -63,8 +63,10 @@ export class McpConfig {
 	 * Trigger show up as forms (MCP Apps) in MCP clients such as Claude and ChatGPT.
 	 * Each form gets an `Open_<title>_form` tool that shows a standard form,
 	 * pre-filled by the model. The workflow runs only when the user presses Send.
+	 * On by default: the user already opted in by turning on MCP access and making
+	 * the workflow available in MCP. Set to `false` to turn the forms off.
 	 * Also needs MCP Apps (`N8N_MCP_APPS_ENABLED`).
 	 */
 	@Env('N8N_MCP_WORKFLOW_FORMS_ENABLED')
-	workflowFormsEnabled: boolean = false;
+	workflowFormsEnabled: boolean = true;
 }

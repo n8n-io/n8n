@@ -1,8 +1,7 @@
-import type { User, WorkflowRepository } from '@n8n/db';
+import type { Logger } from '@n8n/backend-common';
+import { UserError } from '@n8n/errors';
 import { mcpAppToolMeta, WORKFLOW_FORM_APP_URI } from '@n8n/mcp-apps/server';
-import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { In, IsNull, Not } from '@n8n/typeorm';
-import { FORM_TRIGGER_NODE_TYPE, type INode, type IWorkflowBase } from 'n8n-workflow';
+import { FORM_TRIGGER_NODE_TYPE, type INode } from 'n8n-workflow';
 import z from 'zod';
 
 import type { ToolDefinition } from '../mcp.types';
@@ -12,17 +11,20 @@ export const SUBMIT_WORKFLOW_FORM_TOOL_NAME = 'submit_workflow_form';
 
 /** At most this many form tools per server, so a big instance doesn't flood the tool list. */
 export const MAX_WORKFLOW_FORMS = 20;
-const MAX_CANDIDATES = 200;
-const ID_CHUNK = 500;
 
-export type WorkflowFormFieldType =
-	| 'text'
-	| 'textarea'
-	| 'number'
-	| 'email'
-	| 'date'
-	| 'select'
-	| 'multiselect';
+/** Form Trigger field types the form shows, and how. Radio and dropdown both pick one option. */
+const FIELD_TYPES = {
+	text: 'text',
+	textarea: 'textarea',
+	number: 'number',
+	email: 'email',
+	date: 'date',
+	radio: 'select',
+	dropdown: 'select',
+	checkbox: 'multiselect',
+} as const;
+
+export type WorkflowFormFieldType = (typeof FIELD_TYPES)[keyof typeof FIELD_TYPES];
 
 export type WorkflowFormField = {
 	/** Tool argument name. Hosts only accept `[a-zA-Z0-9_.-]{1,64}`, so labels are turned into slugs. */
@@ -51,10 +53,6 @@ export type WorkflowForm = {
 	hiddenValues: Record<string, string>;
 	/** Optional fields the form can't show (file, password). A real form sends them as `null`. */
 	unshownNames: string[];
-};
-
-type WorkflowWithVersion = Pick<IWorkflowBase, 'id' | 'name' | 'nodes'> & {
-	activeVersion?: { nodes: INode[] } | null;
 };
 
 type RawField = {
@@ -94,24 +92,9 @@ function outputName(field: RawField, nodeVersion: number): string {
 }
 
 function fieldType(raw: RawField): WorkflowFormFieldType | undefined {
-	// A field without a type is a text field, as in the Form Trigger.
-	const type = raw.fieldType ?? 'text';
-	switch (type) {
-		case 'text':
-		case 'textarea':
-		case 'number':
-		case 'email':
-		case 'date':
-			return type;
-		case 'radio':
-			return 'select';
-		case 'dropdown':
-			return raw.multiselect ? 'multiselect' : 'select';
-		case 'checkbox':
-			return 'multiselect';
-		default:
-			return undefined;
-	}
+	// A field without a type is a text field; a legacy multiple-choice dropdown picks several.
+	if (raw.fieldType === 'dropdown' && raw.multiselect) return 'multiselect';
+	return FIELD_TYPES[(raw.fieldType ?? 'text') as keyof typeof FIELD_TYPES];
 }
 
 function selectionLimits(raw: RawField) {
@@ -173,8 +156,10 @@ function readFields(trigger: INode) {
 		const hasOptions = type === 'select' || type === 'multiselect';
 		if (hasOptions && options.length === 0) continue;
 
-		let key = toSlug(label, 'field', 48).toLowerCase();
-		while (usedKeys.has(key)) key += '_2';
+		// Keys stay unique and within the 64-character limit: `name`, `name_2`, `name_3`...
+		const base = toSlug(label, 'field', 48).toLowerCase();
+		let key = base;
+		for (let n = 2; usedKeys.has(key); n++) key = `${base}_${n}`;
 		usedKeys.add(key);
 
 		const initial = defaultValue(raw, type, options);
@@ -194,10 +179,14 @@ function readFields(trigger: INode) {
 	return { fields, hiddenValues, unshownNames };
 }
 
-/** The standard form for a published workflow that starts with a Form Trigger, if it has one. */
-export function workflowFormFor(workflow: WorkflowWithVersion): WorkflowForm | undefined {
-	// Only the published version runs in production, so the form follows it.
-	const nodes = workflow.activeVersion?.nodes;
+/**
+ * The standard form for a workflow whose published version starts with a Form Trigger.
+ * Pass the nodes of the version that production runs execute, so form and run agree.
+ */
+export function workflowFormFor(
+	workflow: { id: string; name: string },
+	nodes: INode[] | undefined,
+): WorkflowForm | undefined {
 	const trigger = nodes?.find((node) => node.type === FORM_TRIGGER_NODE_TYPE && !node.disabled);
 	if (!trigger) return undefined;
 
@@ -222,61 +211,6 @@ export function workflowFormFor(workflow: WorkflowWithVersion): WorkflowForm | u
 		description,
 		...read,
 	};
-}
-
-/** Published, MCP-available workflows this user can run that start with a Form Trigger. */
-export async function findWorkflowForms(
-	user: User,
-	deps: {
-		workflowRepository: Pick<WorkflowRepository, 'find'>;
-		workflowFinderService: {
-			findAllWorkflowIdsForUser(user: User, scopes: ['workflow:execute']): Promise<string[]>;
-			findWorkflowsByIdsForUser(
-				ids: string[],
-				user: User,
-				scopes: ['workflow:execute'],
-				options: { includeActiveVersion: true },
-			): Promise<WorkflowWithVersion[]>;
-		};
-	},
-): Promise<WorkflowForm[]> {
-	const accessibleIds = await deps.workflowFinderService.findAllWorkflowIdsForUser(user, [
-		'workflow:execute',
-	]);
-
-	const candidates: Array<{ id: string; updatedAt: Date }> = [];
-	for (let i = 0; i < accessibleIds.length; i += ID_CHUNK) {
-		const rows = await deps.workflowRepository.find({
-			select: ['id', 'settings', 'updatedAt'],
-			where: {
-				id: In(accessibleIds.slice(i, i + ID_CHUNK)),
-				activeVersionId: Not(IsNull()),
-				isArchived: false,
-			},
-		});
-		for (const row of rows) {
-			if (row.settings?.availableInMCP === true) candidates.push(row);
-		}
-	}
-	candidates.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
-
-	const workflows = await deps.workflowFinderService.findWorkflowsByIdsForUser(
-		candidates.slice(0, MAX_CANDIDATES).map(({ id }) => id),
-		user,
-		['workflow:execute'],
-		{ includeActiveVersion: true },
-	);
-
-	const forms: WorkflowForm[] = [];
-	const usedNames = new Set<string>();
-	for (const workflow of workflows) {
-		const form = workflowFormFor(workflow);
-		if (!form || usedNames.has(form.toolName)) continue;
-		usedNames.add(form.toolName);
-		forms.push(form);
-		if (forms.length === MAX_WORKFLOW_FORMS) break;
-	}
-	return forms;
 }
 
 function fieldSchema(field: WorkflowFormField): z.ZodTypeAny {
@@ -347,6 +281,15 @@ function defaultValues(form: WorkflowForm): Record<string, unknown> {
 	);
 }
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** `YYYY-MM-DD` that is a real day, so `2026-02-31` is refused. */
+function isCalendarDate(value: string): boolean {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+	const date = new Date(`${value}T00:00:00Z`);
+	return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
+
 const isEmpty = (value: unknown) =>
 	value === undefined ||
 	value === null ||
@@ -382,9 +325,12 @@ function toOutputValue(
 			return { value: value.map(String) };
 		}
 		case 'date':
-			return /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? { value: String(value) } : invalid;
+			return isCalendarDate(String(value)) ? { value: String(value) } : invalid;
+		case 'email': {
+			const email = String(value).trim();
+			return EMAIL_PATTERN.test(email) ? { value: email } : invalid;
+		}
 		case 'text':
-		case 'email':
 			return { value: String(value).trim() };
 		default:
 			return { value: String(value) };
@@ -431,6 +377,7 @@ export type RunWorkflowForm = (
 export function createSubmitWorkflowFormTool(
 	findForm: (workflowId: string) => Promise<WorkflowForm | undefined>,
 	run: RunWorkflowForm,
+	logger: Pick<Logger, 'warn'>,
 ): ToolDefinition<{ workflowId: z.ZodString; values: z.ZodRecord<z.ZodString, z.ZodUnknown> }> {
 	return {
 		name: SUBMIT_WORKFLOW_FORM_TOOL_NAME,
@@ -469,7 +416,15 @@ export function createSubmitWorkflowFormTool(
 				}
 				return { content: [{ type: 'text', text: `The workflow ran (${result.status}).` }] };
 			} catch (error) {
-				return { isError: true, content: [{ type: 'text', text: ensureError(error).message }] };
+				// Access errors are written for users; anything else stays in the logs.
+				if (error instanceof UserError) {
+					return { isError: true, content: [{ type: 'text', text: error.message }] };
+				}
+				logger.warn('Could not submit a workflow form over MCP', { workflowId, error });
+				return {
+					isError: true,
+					content: [{ type: 'text', text: 'Something went wrong. The form was not sent.' }],
+				};
 			}
 		},
 	};

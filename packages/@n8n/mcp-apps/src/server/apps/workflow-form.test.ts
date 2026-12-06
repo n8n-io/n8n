@@ -22,6 +22,9 @@ describe('registerWorkflowFormApp', () => {
 		expect(name).toBe('workflow-form');
 		expect(uri).toBe(WORKFLOW_FORM_APP_URI);
 		expect(metadata.mimeType).toBe(RESOURCE_MIME_TYPE);
+		expect(metadata._meta).toEqual({
+			ui: { csp: { resourceDomains: [], connectDomains: [] }, prefersBorder: false },
+		});
 
 		const { contents } = await read();
 		expect(contents).toHaveLength(1);

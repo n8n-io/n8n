@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-	findProblem,
 	initialValues,
 	isWorkflowFormSpec,
 	toSubmitValues,
@@ -22,8 +21,6 @@ const fields: WorkflowFormField[] = [
 		type: 'multiselect',
 		required: false,
 		options: ['Bag', 'Mouse', 'Stand'],
-		minSelections: 1,
-		maxSelections: 2,
 	},
 ];
 
@@ -68,38 +65,6 @@ describe('initialValues', () => {
 	});
 });
 
-describe('findProblem', () => {
-	const filled = { item: 'Monitor', price: '300', extras: [] };
-
-	it('asks for an empty required field', () => {
-		expect(findProblem(fields, { ...filled, price: ' ' })).toEqual({
-			key: 'workflowForm.required',
-			params: { field: 'Price' },
-		});
-	});
-
-	it('lets an optional multi-select stay empty', () => {
-		expect(findProblem(fields, filled)).toBeUndefined();
-	});
-
-	it('enforces a selection range once something is picked', () => {
-		expect(findProblem(fields, { ...filled, extras: ['Bag', 'Mouse', 'Stand'] })).toEqual({
-			key: 'workflowForm.pickBetween',
-			params: { field: 'Extras', min: 1, max: 2 },
-		});
-	});
-
-	it('enforces an exact number of selections', () => {
-		const exact: WorkflowFormField[] = [
-			{ ...fields[6], required: true, minSelections: 2, maxSelections: 2 },
-		];
-		expect(findProblem(exact, { extras: ['Bag'] })).toEqual({
-			key: 'workflowForm.pickExactly',
-			params: { field: 'Extras', count: 2 },
-		});
-	});
-});
-
 describe('toSubmitValues', () => {
 	it('sends every field type in the shape the server expects', () => {
 		expect(
@@ -120,6 +85,13 @@ describe('toSubmitValues', () => {
 			needed_by: '2026-12-04',
 			kind: 'Monitor',
 			extras: ['Bag'],
+		});
+	});
+
+	it('keeps textarea text and choices exactly as entered', () => {
+		expect(toSubmitValues(fields, { notes: '  indented\n', kind: 'Monitor' })).toEqual({
+			notes: '  indented\n',
+			kind: 'Monitor',
 		});
 	});
 

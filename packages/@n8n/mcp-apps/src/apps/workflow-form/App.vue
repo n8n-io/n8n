@@ -5,13 +5,7 @@ import { useMcpHostApp } from '@mcp-apps/composables/use-mcp-host-app';
 import { useMcpHostContextStyles } from '@mcp-apps/composables/use-mcp-host-context-styles';
 import { useI18n } from '@mcp-apps/i18n';
 
-import {
-	findProblem,
-	initialValues,
-	isWorkflowFormSpec,
-	toSubmitValues,
-	type FormValues,
-} from './form';
+import { initialValues, isWorkflowFormSpec, toSubmitValues, type FormValues } from './form';
 
 const { t } = useI18n();
 const { app, connectionStatus, hostContext, toolResult } = useMcpHostApp({
@@ -25,8 +19,12 @@ const values = ref<FormValues>({});
 const status = ref<'editing' | 'sending' | 'sent'>('editing');
 const errorText = ref('');
 
+// A new form (the host can reuse the app) starts clean.
 watch(spec, (next) => {
-	if (next) values.value = initialValues(next);
+	if (!next) return;
+	values.value = initialValues(next);
+	status.value = 'editing';
+	errorText.value = '';
 });
 
 function resultText(result: { content?: Array<{ type: string; text?: string }> }): string {
@@ -40,12 +38,7 @@ async function submit() {
 	const form = spec.value;
 	if (!app.value || !form || status.value !== 'editing') return;
 
-	const problem = findProblem(form.fields, values.value);
-	if (problem) {
-		errorText.value = t(problem.key, problem.params);
-		return;
-	}
-
+	// The server checks the values and returns what to fix, so the rules live in one place.
 	status.value = 'sending';
 	errorText.value = '';
 	try {

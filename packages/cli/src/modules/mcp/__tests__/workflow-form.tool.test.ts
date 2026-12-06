@@ -1,4 +1,3 @@
-import { User } from '@n8n/db';
 import { WORKFLOW_FORM_APP_URI } from '@n8n/mcp-apps/server';
 import {
 	FORM_TRIGGER_NODE_TYPE,
@@ -10,13 +9,12 @@ import {
 import {
 	createOpenWorkflowFormTool,
 	createSubmitWorkflowFormTool,
-	findWorkflowForms,
-	MAX_WORKFLOW_FORMS,
 	SUBMIT_WORKFLOW_FORM_TOOL_NAME,
 	toFormData,
 	workflowFormFor,
 	type WorkflowForm,
 } from '../tools/workflow-form.tool';
+import { WorkflowAccessError } from '../mcp.errors';
 
 const formTrigger = (parameters: INodeParameters, typeVersion = 2.5): INode => ({
 	id: 'trigger',
@@ -70,14 +68,11 @@ const equipmentTrigger = formTrigger({
 	formFields: { values: allFieldTypes },
 });
 
-const published = (id: string, nodes: INode[], name = `Workflow ${id}`) => ({
-	id,
-	name,
-	nodes,
-	activeVersion: { nodes },
-});
+const formOf = (nodes: INode[] | undefined, name = 'Workflow wf-1') =>
+	workflowFormFor({ id: 'wf-1', name }, nodes);
 
-const equipmentForm = workflowFormFor(published('wf-1', [equipmentTrigger])) as WorkflowForm;
+const equipmentForm = formOf([equipmentTrigger]) as WorkflowForm;
+const logger = { warn: vi.fn() };
 
 describe('workflowFormFor', () => {
 	it('maps every Form Trigger field type', () => {
@@ -151,7 +146,7 @@ describe('workflowFormFor', () => {
 			},
 			2.3,
 		);
-		expect(workflowFormFor(published('wf-1', [old]))?.fields[0].name).toBe('Price');
+		expect(formOf([old])?.fields[0].name).toBe('Price');
 	});
 
 	it('treats a legacy multiple-choice dropdown as a multi-select', () => {
@@ -170,7 +165,7 @@ describe('workflowFormFor', () => {
 			},
 			2.2,
 		);
-		expect(workflowFormFor(published('wf-1', [legacy]))?.fields[0].type).toBe('multiselect');
+		expect(formOf([legacy])?.fields[0].type).toBe('multiselect');
 	});
 
 	it('turns an exact checkbox limit into the same min and max', () => {
@@ -187,7 +182,7 @@ describe('workflowFormFor', () => {
 				],
 			},
 		});
-		expect(workflowFormFor(published('wf-1', [exact]))?.fields[0]).toMatchObject({
+		expect(formOf([exact])?.fields[0]).toMatchObject({
 			minSelections: 2,
 			maxSelections: 2,
 		});
@@ -202,19 +197,18 @@ describe('workflowFormFor', () => {
 				],
 			},
 		});
-		expect(workflowFormFor(published('wf-1', [trigger]))).toBeUndefined();
+		expect(formOf([trigger])).toBeUndefined();
 	});
 
-	it('uses the published version, not the draft', () => {
-		const workflow = { id: 'wf-1', name: 'Draft', nodes: [equipmentTrigger], activeVersion: null };
-		expect(workflowFormFor(workflow)).toBeUndefined();
+	it('returns nothing without a published version', () => {
+		expect(formOf(undefined)).toBeUndefined();
 	});
 
 	it('skips workflows without an enabled Form Trigger', () => {
 		const manual = { ...equipmentTrigger, type: MANUAL_TRIGGER_NODE_TYPE };
 		const disabled = { ...equipmentTrigger, disabled: true };
-		expect(workflowFormFor(published('a', [manual]))).toBeUndefined();
-		expect(workflowFormFor(published('b', [disabled]))).toBeUndefined();
+		expect(formOf([manual])).toBeUndefined();
+		expect(formOf([disabled])).toBeUndefined();
 	});
 
 	it('skips forms with no field to show, and choice fields with no options', () => {
@@ -226,7 +220,7 @@ describe('workflowFormFor', () => {
 				],
 			},
 		});
-		expect(workflowFormFor(published('wf-1', [nothingToShow]))).toBeUndefined();
+		expect(formOf([nothingToShow])).toBeUndefined();
 	});
 
 	it('falls back to the workflow name and keeps field keys unique', () => {
@@ -238,11 +232,22 @@ describe('workflowFormFor', () => {
 				],
 			},
 		});
-		const form = workflowFormFor(published('wf-1', [trigger], 'Sign up'));
+		const form = formOf([trigger], 'Sign up');
 
 		expect(form?.title).toBe('Sign up');
 		expect(form?.toolName).toBe('Open_Sign_up_form');
 		expect(form?.fields.map((field) => field.key)).toEqual(['name', 'name_2']);
+	});
+
+	it('keeps keys of long duplicate labels unique and within 64 characters', () => {
+		const label = 'A very long question that people answer in the form '.repeat(3);
+		const trigger = formTrigger({
+			formFields: { values: Array.from({ length: 12 }, () => ({ fieldLabel: label })) },
+		});
+		const keys = formOf([trigger])?.fields.map((field) => field.key) ?? [];
+
+		expect(new Set(keys).size).toBe(12);
+		expect(keys.every((key) => /^[a-zA-Z0-9_.-]{1,64}$/.test(key))).toBe(true);
 	});
 });
 
@@ -290,62 +295,10 @@ describe('toFormData', () => {
 		[{ extras: ['Cable'] }, '"Extras" has an invalid value.'],
 		[{ extras: ['Bag', 'Mouse', 'Stand'] }, 'Pick between 1 and 2 for "Extras".'],
 		[{ needed_by: '4 December' }, '"Needed by" has an invalid value.'],
+		[{ needed_by: '2026-02-31' }, '"Needed by" has an invalid value.'],
+		[{ email: 'not-an-email' }, '"Email" has an invalid value.'],
 	])('rejects %p', (change, error) => {
 		expect(toFormData(equipmentForm, { ...allValues, ...change })).toEqual({ error });
-	});
-});
-
-describe('findWorkflowForms', () => {
-	const user = Object.assign(new User(), { id: 'user-1' });
-
-	const setup = (
-		rows: Array<{ id: string; settings: Record<string, unknown>; updatedAt: Date }>,
-		workflows: Array<ReturnType<typeof published>>,
-	) => ({
-		workflowRepository: { find: vi.fn().mockResolvedValue(rows) },
-		workflowFinderService: {
-			findAllWorkflowIdsForUser: vi.fn().mockResolvedValue(rows.map((row) => row.id)),
-			findWorkflowsByIdsForUser: vi.fn().mockResolvedValue(workflows),
-		},
-	});
-
-	it('only loads published, MCP-available workflows the user can execute, newest first', async () => {
-		const deps = setup(
-			[
-				{ id: 'old', settings: { availableInMCP: true }, updatedAt: new Date('2026-01-01') },
-				{ id: 'hidden', settings: { availableInMCP: false }, updatedAt: new Date('2026-03-01') },
-				{ id: 'new', settings: { availableInMCP: true }, updatedAt: new Date('2026-02-01') },
-			],
-			[published('new', [equipmentTrigger]), published('old', [equipmentTrigger])],
-		);
-
-		const forms = await findWorkflowForms(user, deps);
-
-		expect(deps.workflowFinderService.findAllWorkflowIdsForUser).toHaveBeenCalledWith(user, [
-			'workflow:execute',
-		]);
-		expect(deps.workflowFinderService.findWorkflowsByIdsForUser).toHaveBeenCalledWith(
-			['new', 'old'],
-			user,
-			['workflow:execute'],
-			{ includeActiveVersion: true },
-		);
-		// Two workflows with the same form title get one tool: the first one wins.
-		expect(forms.map((form) => form.workflowId)).toEqual(['new']);
-	});
-
-	it(`returns at most ${MAX_WORKFLOW_FORMS} forms`, async () => {
-		const many = Array.from({ length: MAX_WORKFLOW_FORMS + 5 }, (_, i) =>
-			published(`wf-${i}`, [
-				formTrigger({ ...equipmentTrigger.parameters, formTitle: `Form ${i}` }),
-			]),
-		);
-		const deps = setup(
-			many.map(({ id }) => ({ id, settings: { availableInMCP: true }, updatedAt: new Date() })),
-			many,
-		);
-
-		expect(await findWorkflowForms(user, deps)).toHaveLength(MAX_WORKFLOW_FORMS);
 	});
 });
 
@@ -388,7 +341,7 @@ describe('form tools', () => {
 	it('submit is hidden from the model and re-checks the form before running', async () => {
 		const findForm = vi.fn().mockResolvedValue(equipmentForm);
 		const run = vi.fn().mockResolvedValue({ status: 'success' });
-		const tool = createSubmitWorkflowFormTool(findForm, run);
+		const tool = createSubmitWorkflowFormTool(findForm, run, logger);
 
 		expect(tool.config._meta).toEqual({ ui: { visibility: ['app'] } });
 
@@ -407,8 +360,12 @@ describe('form tools', () => {
 
 	it('does not run when the values are invalid or the form is gone', async () => {
 		const run = vi.fn();
-		const invalid = createSubmitWorkflowFormTool(vi.fn().mockResolvedValue(equipmentForm), run);
-		const gone = createSubmitWorkflowFormTool(vi.fn().mockResolvedValue(undefined), run);
+		const invalid = createSubmitWorkflowFormTool(
+			vi.fn().mockResolvedValue(equipmentForm),
+			run,
+			logger,
+		);
+		const gone = createSubmitWorkflowFormTool(vi.fn().mockResolvedValue(undefined), run, logger);
 
 		expect(await invalid.handler({ workflowId: 'wf-1', values: {} }, {} as never)).toEqual({
 			isError: true,
@@ -420,16 +377,33 @@ describe('form tools', () => {
 		expect(run).not.toHaveBeenCalled();
 	});
 
-	it('returns errors from access checks and failed runs', async () => {
+	it('shows access errors and run errors, and hides unexpected ones', async () => {
 		const values = { item: 'Monitor', price_eur: 300 };
 		const denied = createSubmitWorkflowFormTool(
-			vi.fn().mockRejectedValue(new Error('Workflow is not available in MCP.')),
+			vi
+				.fn()
+				.mockRejectedValue(
+					new WorkflowAccessError('Workflow is not available in MCP.', 'not_available_in_mcp'),
+				),
 			vi.fn(),
+			logger,
 		);
 		const failed = createSubmitWorkflowFormTool(
 			vi.fn().mockResolvedValue(equipmentForm),
 			vi.fn().mockResolvedValue({ status: 'error', error: 'Node failed' }),
+			logger,
 		);
+		const crashed = createSubmitWorkflowFormTool(
+			vi.fn().mockResolvedValue(equipmentForm),
+			vi.fn().mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.5:5432')),
+			logger,
+		);
+
+		expect(await crashed.handler({ workflowId: 'wf-1', values }, {} as never)).toEqual({
+			isError: true,
+			content: [{ type: 'text', text: 'Something went wrong. The form was not sent.' }],
+		});
+		expect(logger.warn).toHaveBeenCalled();
 
 		expect(await denied.handler({ workflowId: 'wf-1', values }, {} as never)).toEqual({
 			isError: true,

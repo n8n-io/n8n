@@ -45,7 +45,11 @@ import { Container } from '@n8n/di';
 import type { SecurityContext } from '@n8n/permissions';
 import { InstanceSettings } from 'n8n-core';
 import type { IRun } from 'n8n-workflow';
-import { createEmptyRunExecutionData, ManualExecutionCancelledError } from 'n8n-workflow';
+import {
+	createEmptyRunExecutionData,
+	FORM_TRIGGER_NODE_TYPE,
+	ManualExecutionCancelledError,
+} from 'n8n-workflow';
 import type { Mock, Mocked } from 'vitest';
 import type z from 'zod';
 
@@ -90,6 +94,7 @@ import {
 	MCP_SKILLS_EXTENSION_FLAG,
 } from '../mcp.constants';
 import { McpService, type McpFeatureFlags } from '../mcp.service';
+import { executeWorkflow } from '../tools/execute-workflow.tool';
 import type {
 	McpAuthContext,
 	McpClientInfo,
@@ -104,6 +109,16 @@ import { createWorkflow } from './mock.utils';
 vi.mock('@n8n/mcp-apps/server', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/mcp-apps/server')>()),
 	registerWorkflowPreviewApp: vi.fn(),
+}));
+
+// Workflow forms: the run itself is covered by execute_workflow's tests.
+vi.mock('../tools/execute-workflow.tool', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../tools/execute-workflow.tool')>()),
+	executeWorkflow: vi.fn(),
+}));
+vi.mock('../tools/execution-utils', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../tools/execution-utils')>()),
+	getRunErrorForViewer: vi.fn().mockResolvedValue('Node "Save" failed'),
 }));
 
 const mockAiGatewayService = () =>
@@ -1950,6 +1965,143 @@ describe('McpService', () => {
 
 				expect(registerWorkflowPreviewApp).not.toHaveBeenCalled();
 			});
+		});
+	});
+
+	describe('workflow forms', () => {
+		const user = () => Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+		const formNodes = (title: string) => [
+			{
+				id: 'form',
+				name: 'Form',
+				type: FORM_TRIGGER_NODE_TYPE,
+				typeVersion: 2.5,
+				position: [0, 0] as [number, number],
+				parameters: {
+					formTitle: title,
+					formFields: { values: [{ fieldLabel: 'Item', requiredField: true }] },
+				},
+			},
+		];
+		const formWorkflow = createWorkflow({
+			id: 'wf-1',
+			activeVersionId: 'v-1',
+			settings: { availableInMCP: true },
+			activeVersion: { versionId: 'v-1', nodes: formNodes('Order equipment') } as never,
+		});
+		const tools = (server: McpServer) =>
+			(server as unknown as { _registeredTools: Record<string, { handler: unknown }> })
+				._registeredTools;
+		const submit = async (server: McpServer) =>
+			await (
+				tools(server).submit_workflow_form.handler as (a: unknown, e: unknown) => Promise<unknown>
+			)({ workflowId: 'wf-1', values: { item: 'Monitor' } }, {});
+
+		beforeEach(() => {
+			Container.get(McpConfig).workflowFormsEnabled = true;
+			Container.get(GlobalConfig).endpoints.mcpAppsEnabled = true;
+			Container.get(WorkflowsConfig).useWorkflowPublicationService = false;
+			vi.mocked(Container.get(WorkflowService).getMany).mockResolvedValue({
+				workflows: [{ id: 'wf-1' }],
+				count: 1,
+			} as never);
+			vi.mocked(Container.get(WorkflowFinderService).findWorkflowsByIdsForUser).mockResolvedValue([
+				formWorkflow,
+			]);
+			vi.mocked(Container.get(WorkflowFinderService).findWorkflowForUser).mockResolvedValue(
+				formWorkflow,
+			);
+			vi.mocked(executeWorkflow).mockResolvedValue({ executionId: 'exec-1', status: 'started' });
+		});
+
+		it('lists published, MCP-available Form Trigger workflows the user can run', async () => {
+			const server = await mcpService.getServer(user(), mcpFeatureFlags());
+
+			expect(Object.keys(tools(server))).toEqual(
+				expect.arrayContaining(['Open_Order_equipment_form', 'submit_workflow_form']),
+			);
+			expect(Container.get(WorkflowService).getMany).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					sortBy: 'updatedAt:desc',
+					filter: {
+						isArchived: false,
+						availableInMCP: true,
+						triggerNodeTypes: [FORM_TRIGGER_NODE_TYPE],
+						active: true,
+					},
+				}),
+				{ requiredScopes: ['workflow:execute'] },
+			);
+		});
+
+		it('registers nothing while the forms are turned off', async () => {
+			Container.get(McpConfig).workflowFormsEnabled = false;
+			const server = await mcpService.getServer(user(), mcpFeatureFlags());
+
+			expect(tools(server).submit_workflow_form).toBeUndefined();
+		});
+
+		it('builds the form from the published version under the publication service', async () => {
+			Container.get(WorkflowsConfig).useWorkflowPublicationService = true;
+			vi.mocked(
+				Container.get(WorkflowPublishedDataService).getPublishedWorkflowData,
+			).mockResolvedValue({ publishedVersion: { nodes: formNodes('Published title') } } as never);
+
+			const server = await mcpService.getServer(user(), mcpFeatureFlags());
+
+			expect(tools(server).Open_Published_title_form).toBeDefined();
+			expect(
+				vi.mocked(Container.get(WorkflowService).getMany).mock.calls[0][1]?.filter,
+			).not.toHaveProperty('active');
+		});
+
+		it('submits by running the published workflow and waiting for it', async () => {
+			vi.mocked(activeExecutions.getPostExecutePromise).mockResolvedValue({
+				status: 'success',
+				data: createEmptyRunExecutionData(),
+			} as IRun);
+			const server = await mcpService.getServer(user(), mcpFeatureFlags());
+
+			expect(await submit(server)).toEqual({
+				content: [{ type: 'text', text: 'The workflow ran (success).' }],
+			});
+			expect(executeWorkflow).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.anything(),
+				expect.anything(),
+				mcpService,
+				expect.anything(),
+				expect.anything(),
+				'wf-1',
+				{ formData: { Item: 'Monitor' } },
+				'production',
+				'Form',
+			);
+		});
+
+		it('returns the viewer-safe error of a failed run', async () => {
+			vi.mocked(activeExecutions.getPostExecutePromise).mockResolvedValue({
+				status: 'error',
+				data: createEmptyRunExecutionData(),
+			} as IRun);
+			const server = await mcpService.getServer(user(), mcpFeatureFlags());
+
+			expect(await submit(server)).toEqual({
+				isError: true,
+				content: [{ type: 'text', text: 'Node "Save" failed' }],
+			});
+		});
+
+		it('lets a form submit run on a read-only instance, like a production execution', async () => {
+			instanceWriteAccess.isReadOnly.mockReturnValue(true);
+			vi.mocked(activeExecutions.getPostExecutePromise).mockResolvedValue({
+				status: 'success',
+				data: createEmptyRunExecutionData(),
+			} as IRun);
+			const server = await mcpService.getServer(user(), mcpFeatureFlags());
+
+			expect(await submit(server)).not.toHaveProperty('isError');
 		});
 	});
 });
