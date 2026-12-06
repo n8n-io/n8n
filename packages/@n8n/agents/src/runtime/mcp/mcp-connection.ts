@@ -107,11 +107,10 @@ export class McpConnection {
 	}
 
 	async connect(): Promise<void> {
-		this.disposed = false;
-		await this.openConnection();
+		await this.openConnection(/* isOwnerConnect */ true);
 	}
 
-	private async openConnection(): Promise<void> {
+	private async openConnection(isOwnerConnect = false): Promise<void> {
 		if (this.connectionPromise !== undefined) {
 			return await this.connectionPromise;
 		}
@@ -120,6 +119,9 @@ export class McpConnection {
 		// flag so a subsequent disconnect() can tear down the new client —
 		// otherwise a reconnect after disconnect would leave the new transport
 		// open (doDisconnect() no-ops while `closed` is true).
+		// Clear `disposed` only on an owner connect() — a session-loss reconnect
+		// must NOT clear it, or a concurrent disconnect() loses the race.
+		if (isOwnerConnect) this.disposed = false;
 		this.closed = false;
 		this.disconnectPromise = undefined;
 		const connectionPromise = this.doConnect();
