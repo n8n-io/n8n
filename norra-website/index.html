@@ -5481,7 +5481,7 @@ NORRA.ctaBlock = function (o) {
 
 /* <video> for clips. v: {src, poster, alt, preload} (mp4, relative "media/x.mp4") */
 NORRA.videoTag = function (v, cls) {
-  return '<video' + (cls ? ' class="' + cls + '"' : '') + ' muted loop playsinline preload="' + (v.preload || 'metadata') + '"' +
+  return '<video' + (cls ? ' class="' + cls + '"' : '') + ' muted loop playsinline' + (v.autoplay ? ' autoplay' : '') + ' preload="' + (v.preload || 'metadata') + '"' +
     (v.poster ? ' poster="' + NORRA.esc(v.poster) + '"' : '') +
     (v.alt ? ' aria-label="' + NORRA.esc(v.alt) + '"' : ' aria-hidden="true"') + '>' +
     '<source src="' + NORRA.esc(v.src || v.mp4) + '" type="video/mp4"></video>';
@@ -5498,7 +5498,7 @@ NORRA.SWISS_FLAG = '<svg class="ch-flag" viewBox="0 0 32 32" aria-hidden="true" 
 NORRA.swissBadge = function (cls) { return '<p class="ch-badge' + (cls ? ' ' + cls : '') + '">' + NORRA.SWISS_FLAG + '<span>Schweizer Unternehmen</span></p>'; };
 NORRA.vhero = function (o) {
   return '<section class="vhero"' + (o.id ? ' id="' + o.id + '"' : '') + '><div class="vhero-bg">' +
-    NORRA.videoTag({ src: o.video, poster: o.poster, alt: o.alt, preload: 'auto' }, 'vhero-video') +
+    NORRA.videoTag({ src: o.video, poster: o.poster, alt: o.alt, preload: 'auto', autoplay: true }, 'vhero-video') +
     '<span class="vhero-scrim"></span><span class="vhero-fade"></span></div>' +
     '<div class="wrap vhero-inner"><div class="vhero-copy">' + (o.badge || '') +
     (o.eyebrow ? '<p class="eyebrow">' + o.eyebrow + '</p>' : '') +
@@ -5513,7 +5513,7 @@ NORRA.vhero = function (o) {
    o: {video, poster, alt, eyebrow, title, lede, credit, chips, ctas, low:true for portrait close-ups, id} */
 NORRA.vheroSec = function (o) {
   return '<section class="vhero vhero-sec' + (o.low ? ' vhero-low' : '') + '"' + (o.id ? ' id="' + o.id + '"' : '') + '><div class="vhero-bg">' +
-    NORRA.videoTag({ src: o.video, poster: o.poster, alt: o.alt, preload: 'auto' }, 'vhero-video') +
+    NORRA.videoTag({ src: o.video, poster: o.poster, alt: o.alt, preload: 'auto', autoplay: true }, 'vhero-video') +
     '<span class="vhero-scrim"></span><span class="vhero-fade"></span></div>' +
     '<div class="wrap vhero-inner"><div class="vhero-copy">' +
     (o.eyebrow ? '<p class="eyebrow">' + o.eyebrow + '</p>' : '') +
@@ -6043,12 +6043,43 @@ NORRA.wireReveal = function (root) {
   });
 };
 
-/* Hero videos: fade in, play only in view, pause toggle wins over autoplay. */
+/* Autoplay that survives browser refusals: a refused start (power saving, data saver, a not yet loaded clip)
+   is retried when the clip can play and on the visitor's first touch, click, key or scroll; a tab that comes
+   back to the foreground resumes its visible videos. Only the visitor's own pause button stops a video. */
+NORRA._vidBlocked = false;
+NORRA.playVideo = function (v) {
+  if (!v || v.__userPaused) return;
+  v.muted = true;
+  var q = v.play();
+  if (q && q.then) q.then(function () { NORRA._vidBlocked = false; }, function () {
+    NORRA._vidBlocked = true;
+    if (!v.__retry) {
+      v.__retry = true;
+      v.addEventListener('canplay', function () { v.__retry = false; if (v.__inView && v.paused) NORRA.playVideo(v); }, { once: true });
+    }
+  });
+};
+NORRA.kickVideos = function () {
+  [].forEach.call(document.querySelectorAll('video'), function (v) {
+    if ((v.__hv || v.__wired) && v.__inView && !v.__userPaused && v.paused) NORRA.playVideo(v);
+  });
+};
+NORRA.wireVideoKicks = function () {
+  if (NORRA._vidKicks) return;
+  NORRA._vidKicks = true;
+  ['pointerdown', 'touchstart', 'keydown'].forEach(function (ev) { window.addEventListener(ev, NORRA.kickVideos, { passive: true }); });
+  window.addEventListener('scroll', function () { if (NORRA._vidBlocked) NORRA.kickVideos(); }, { passive: true });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) NORRA.kickVideos(); });
+  window.addEventListener('pageshow', NORRA.kickVideos);
+};
+
+/* Hero videos: fade in, play in view (also under reduced motion, as the owner asked), pause toggle wins. */
 NORRA.wireHeroVideo = function (video, toggle) {
   if (!video || video.__hv) return;
   video.__hv = true;
   video.muted = true;
-  var userPaused = NORRA.reduced;
+  NORRA.wireVideoKicks();
+  var userPaused = false;
   function markReady() { video.classList.add('ready'); }
   if (video.readyState >= 2 || video.getAttribute('poster')) setTimeout(markReady, 60);
   video.addEventListener('loadeddata', markReady);
@@ -6058,13 +6089,14 @@ NORRA.wireHeroVideo = function (video, toggle) {
     toggle.innerHTML = NORRA.ico(paused ? 'play' : 'pause');
     toggle.setAttribute('aria-label', paused ? 'Hintergrundvideo abspielen' : 'Hintergrundvideo pausieren');
   }
-  function play() { var q = video.play(); if (q && q.catch) q.catch(function () {}); }
+  function play() { NORRA.playVideo(video); }
   video.addEventListener('play', sync);
   video.addEventListener('pause', sync);
   if (toggle) toggle.addEventListener('click', function () {
-    if (video.paused) { userPaused = false; play(); } else { userPaused = true; video.pause(); }
+    if (video.paused) { userPaused = video.__userPaused = false; play(); } else { userPaused = video.__userPaused = true; video.pause(); }
   });
   NORRA._io(video, function (visible) {
+    video.__inView = visible;
     if (visible && !userPaused) play();
     else if (!visible && !video.paused) video.pause();
   }, { threshold: 0.15 });
@@ -6083,9 +6115,10 @@ NORRA.wireVideos = function (root) {
     var tg = null;
     if (el.parentNode) [].forEach.call(el.parentNode.children, function (c) { if (c.classList && c.classList.contains('vhero-toggle')) tg = c; });
     if (tg) { NORRA.wireHeroVideo(el, tg); return; }
-    if (NORRA.reduced) return;
+    NORRA.wireVideoKicks();
     NORRA._io(el, function (visible) {
-      if (visible) { var q = el.play(); if (q && q.catch) q.catch(function () {}); }
+      el.__inView = visible;
+      if (visible) NORRA.playVideo(el);
       else el.pause();
     }, { threshold: 0.25 });
   });
