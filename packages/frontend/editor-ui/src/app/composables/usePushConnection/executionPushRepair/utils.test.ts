@@ -108,7 +108,7 @@ describe('planExecutionPushRepair', () => {
 		});
 	});
 
-	it('stops a resumed Wait node whose finished message was lost', () => {
+	it('stops a resumed Wait node whose finished message was lost, and writes its finished run', () => {
 		// The live data holds the waiting run, and the resumed run is in flight.
 		const plan = planExecutionPushRepair({
 			rememberedRuns: [{ nodeName: 'Wait', executionIndex: 2 }],
@@ -120,7 +120,41 @@ describe('planExecutionPushRepair', () => {
 
 		expect(plan).toEqual({
 			runsToStop: [{ nodeName: 'Wait', executionIndex: 2 }],
-			tasksToWrite: [],
+			tasksToWrite: [{ nodeName: 'Wait', task: { ...task('success', 2), startTime: 500 } }],
+		});
+	});
+
+	it('keeps the spinner of a resumed Wait node when the answer was read while it was parked', () => {
+		// The waiting and resume messages both arrived during the fetch.
+		const plan = planExecutionPushRepair({
+			rememberedRuns: [{ nodeName: 'Wait', executionIndex: 2 }],
+			runsInFlight: [{ nodeName: 'Wait', executionIndex: 2 }],
+			liveRunData: { Wait: [task('waiting', 2)] },
+			fetchedRunData: { Wait: [task('waiting', 5)] },
+			startedRuns: { Wait: [{ executionIndex: 2, startTime: 500 }] },
+		});
+
+		expect(plan).toEqual({ runsToStop: [], tasksToWrite: [] });
+	});
+
+	it('writes the waiting run of a loop iteration whose waiting message was lost', () => {
+		// The first iteration finished live. The second parked on the server.
+		const plan = planExecutionPushRepair({
+			rememberedRuns: [{ nodeName: 'Wait', executionIndex: 6 }],
+			runsInFlight: [{ nodeName: 'Wait', executionIndex: 6 }],
+			liveRunData: { Wait: [task('success', 4)] },
+			fetchedRunData: { Wait: [task('success', 10), task('waiting', 11)] },
+			startedRuns: {
+				Wait: [
+					{ executionIndex: 4, startTime: 400 },
+					{ executionIndex: 6, startTime: 600 },
+				],
+			},
+		});
+
+		expect(plan).toEqual({
+			runsToStop: [{ nodeName: 'Wait', executionIndex: 6 }],
+			tasksToWrite: [{ nodeName: 'Wait', task: { ...task('waiting', 6), startTime: 600 } }],
 		});
 	});
 });

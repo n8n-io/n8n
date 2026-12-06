@@ -1,5 +1,5 @@
 import type { PushMessage } from '@n8n/api-types';
-import { getParentNodes, NodeConnectionTypes, type ITaskData } from 'n8n-workflow';
+import { getParentNodes, NodeConnectionTypes, type IRunData, type ITaskData } from 'n8n-workflow';
 import type { RunInFlight } from '@/app/composables/useExecutingNode';
 import type {
 	ExecutionPushRepairInput,
@@ -13,12 +13,44 @@ function isSettled(task: ITaskData): boolean {
 	return task.executionStatus === 'success' || task.executionStatus === 'error';
 }
 
-// A fetched run parked in a Wait node also counts, so a lost waiting message
-// stops the spinner. A step that waits for a sub-workflow still runs.
-function isFetchedSettled(task: ITaskData): boolean {
+// A step that waits for a sub-workflow still runs. Only a Wait node parks.
+function isParked(task: ITaskData): boolean {
+	return task.executionStatus === 'waiting' && task.metadata?.subExecution === undefined;
+}
+
+function isWaitingForSubExecution(task: ITaskData): boolean {
+	return task.executionStatus === 'waiting' && task.metadata?.subExecution !== undefined;
+}
+
+/** True when a fetched run waits for a sub-workflow, so the run can end soon. */
+export function hasSubExecutionWait(runData: IRunData): boolean {
+	return Object.values(runData).some((tasks) => tasks.some(isWaitingForSubExecution));
+}
+
+// A fetched parked run counts only when the live data does not hold it yet, so
+// a lost waiting message stops the spinner. An answer read before a resume does
+// not stop the spinner of the resumed run.
+function countFetchedSettled(fetchedTasks: ITaskData[], liveTasks: ITaskData[]): number {
+	const newParked = fetchedTasks.filter(isParked).length - liveTasks.filter(isParked).length;
+	return fetchedTasks.filter(isSettled).length + Math.max(0, newParked);
+}
+
+// The last fetched run is the stopped run when it is the only new run, or when
+// it settles the live waiting run of a resumed Wait node.
+function isLastFetchedTheStoppedRun(
+	fetchedTasks: ITaskData[],
+	liveTasks: ITaskData[],
+	stoppedRun: RunInFlight,
+): boolean {
+	if (fetchedTasks.length === liveTasks.length + 1) return true;
+	const lastLive = liveTasks.at(-1);
+	const lastFetched = fetchedTasks.at(-1);
 	return (
-		isSettled(task) ||
-		(task.executionStatus === 'waiting' && task.metadata?.subExecution === undefined)
+		fetchedTasks.length === liveTasks.length &&
+		lastLive?.executionStatus === 'waiting' &&
+		lastLive.executionIndex === stoppedRun.executionIndex &&
+		lastFetched !== undefined &&
+		isSettled(lastFetched)
 	);
 }
 
@@ -47,7 +79,7 @@ export function planExecutionPushRepair(input: ExecutionPushRepairInput): Execut
 		if (fetchedTasks.some((task) => task.executionStatus === 'running')) continue;
 
 		const liveTasks = input.liveRunData[nodeName] ?? [];
-		const fetchedSettled = fetchedTasks.filter(isFetchedSettled).length;
+		const fetchedSettled = countFetchedSettled(fetchedTasks, liveTasks);
 		const liveSettled = liveTasks.filter(isSettled).length;
 		const inFlight = input.runsInFlight.filter((run) => run.nodeName === nodeName).length;
 		if (fetchedSettled < liveSettled + inFlight) continue;
@@ -55,9 +87,16 @@ export function planExecutionPushRepair(input: ExecutionPushRepairInput): Execut
 		const runsToStop = rememberedRunsInFlight.filter((run) => run.nodeName === nodeName);
 		plan.runsToStop.push(...runsToStop);
 
-		// With one run on each side, the fetched run is this run. It gets the push
-		// index and start time, so a late live message replaces it.
-		if (liveTasks.length > 0 || fetchedTasks.length !== 1 || runsToStop.length !== 1) continue;
+		// The fetched run gets the push index and start time, so a late live
+		// message replaces it. Without a write, the canvas keeps the last live run.
+		const lastFetched = fetchedTasks.at(-1);
+		if (
+			runsToStop.length !== 1 ||
+			lastFetched === undefined ||
+			!isLastFetchedTheStoppedRun(fetchedTasks, liveTasks, runsToStop[0])
+		) {
+			continue;
+		}
 		const startedRun = input.startedRuns[nodeName]?.find(
 			(run) => run.executionIndex === runsToStop[0].executionIndex,
 		);
@@ -65,7 +104,7 @@ export function planExecutionPushRepair(input: ExecutionPushRepairInput): Execut
 		plan.tasksToWrite.push({
 			nodeName,
 			task: {
-				...fetchedTasks[0],
+				...lastFetched,
 				executionIndex: startedRun.executionIndex,
 				startTime: startedRun.startTime,
 			},

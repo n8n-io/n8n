@@ -178,6 +178,29 @@ describe('useExecutionPushRepair', () => {
 		expect(executionState().activeExecutionId).toBeUndefined();
 	});
 
+	it('keeps polling a waiting run whose node waits for a sub-workflow', async () => {
+		trackRun();
+		repair.start();
+		getExecution.mockResolvedValue(
+			serverExecution('waiting', {
+				'Execute Workflow': [
+					{
+						...task('waiting', 5),
+						metadata: { subExecution: { executionId: 'sub-1', workflowId: 'wf-sub' } },
+					},
+				],
+			}),
+		);
+
+		await vi.advanceTimersByTimeAsync(EXECUTION_PUSH_SILENCE_REPAIR_DELAY);
+		expect(getExecution).toHaveBeenCalledTimes(1);
+
+		getExecution.mockResolvedValue(serverExecution('success'));
+		await vi.advanceTimersByTimeAsync(2 * EXECUTION_PUSH_SILENCE_REPAIR_DELAY);
+		expect(getExecution).toHaveBeenCalledTimes(2);
+		expect(executionState().activeExecutionId).toBeUndefined();
+	});
+
 	it('doubles the wait after each fetch that changes nothing, up to a minute, and resets it on a message', async () => {
 		trackRun();
 		repair.start();

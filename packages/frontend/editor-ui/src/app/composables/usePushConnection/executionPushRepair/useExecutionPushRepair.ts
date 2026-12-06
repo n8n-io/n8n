@@ -19,6 +19,7 @@ import type {
 import { useExecutionPushSilenceTimer } from './useExecutionPushSilenceTimer';
 import {
 	getPushExecutionId,
+	hasSubExecutionWait,
 	isSequenceGap,
 	planExecutionPushRepair,
 	startsUnderRunningParent,
@@ -121,7 +122,9 @@ export function useExecutionPushRepair({
 		const changed = applyRepairPlan({ executionId, executionState, rememberedRuns, execution });
 
 		// A run parked in a Wait node sends no messages for a long time. Do not poll it.
-		if (execution.status === 'waiting') return;
+		// A run that waits for a sub-workflow can end soon, so keep the backed-off poll.
+		const fetchedRunData = execution.data?.resultData.runData ?? {};
+		if (execution.status === 'waiting' && !hasSubExecutionWait(fetchedRunData)) return;
 		// Each read carries all run data, so a long node must not cause a fixed-rate poll.
 		if (changed) silenceTimer.arm();
 		// A message during the fetch already armed the shortest wait. Keep it.
