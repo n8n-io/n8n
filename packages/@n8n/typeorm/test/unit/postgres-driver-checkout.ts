@@ -59,6 +59,16 @@ describe('PostgresDriver checkout', () => {
 		expect(client.releaseCalls).to.deep.equal([]);
 	});
 
+	it('returns a release function that passes no error when called without one', async () => {
+		const client = new FakeClient();
+		const driver = createDriver({}, client);
+
+		const [, release] = await driver.obtainMasterConnection();
+		release();
+
+		expect(client.releaseCalls).to.deep.equal([undefined]);
+	});
+
 	it('returns a release function that forwards errors to the client', async () => {
 		const client = new FakeClient();
 		const driver = createDriver({}, client);
