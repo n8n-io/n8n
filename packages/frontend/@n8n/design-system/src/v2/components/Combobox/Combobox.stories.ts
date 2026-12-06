@@ -175,23 +175,14 @@ function searchWorkflows(query: string): RemoteWorkflow[] {
 		.slice(0, REMOTE_SEARCH_LIMIT);
 }
 
-function useRemoteWorkflowSearch(getSelectedIds: () => string[]) {
+function useRemoteWorkflowSearch() {
 	const results = ref<RemoteWorkflow[]>([]);
-	const known = ref<RemoteWorkflow[]>([]);
 	const idleResults = ref<RemoteWorkflow[]>([]);
 	const loading = ref(false);
 	const query = ref('');
 	let requestId = 0;
 	let disposed = false;
 	let debounceTimer: ReturnType<typeof setTimeout> | undefined;
-
-	function remember(workflows: RemoteWorkflow[]) {
-		const byId = new Map(known.value.map((workflow) => [workflow.id, workflow]));
-		for (const workflow of workflows) {
-			byId.set(workflow.id, workflow);
-		}
-		known.value = [...byId.values()];
-	}
 
 	function showIdleResults() {
 		clearTimeout(debounceTimer);
@@ -217,15 +208,10 @@ function useRemoteWorkflowSearch(getSelectedIds: () => string[]) {
 		if (nextQuery === '') {
 			idleResults.value = results.value;
 		}
-		remember(results.value);
 		loading.value = false;
 	}
 
 	function onSearchTerm(value: string) {
-		if (value === query.value) {
-			return;
-		}
-
 		query.value = value;
 		requestId += 1;
 		if (value === '' && idleResults.value.length > 0) {
@@ -240,22 +226,12 @@ function useRemoteWorkflowSearch(getSelectedIds: () => string[]) {
 		}, REMOTE_SEARCH_DEBOUNCE_MS);
 	}
 
-	const items = computed<ComboboxItemType[]>(() => {
-		const resultIds = new Set(results.value.map((workflow) => workflow.id));
-		const retained = getSelectedIds().flatMap((id) => {
-			if (resultIds.has(id)) {
-				return [];
-			}
-
-			const workflow = known.value.find((entry) => entry.id === id);
-			return workflow ? [workflow] : [];
-		});
-
-		return [...retained, ...results.value].map((workflow) => ({
+	const items = computed<ComboboxItemType[]>(() =>
+		results.value.map((workflow) => ({
 			value: workflow.id,
 			label: workflow.name,
-		}));
-	});
+		})),
+	);
 
 	const emptyText = computed(() => (loading.value ? 'Searching…' : 'No results found.'));
 
@@ -608,10 +584,8 @@ export const RemoteSearch = {
 		setup() {
 			const singleValue = ref<string | undefined>('sync-contacts');
 			const multipleValue = ref<string[]>(['sync-contacts']);
-			const singleSearch = reactive(
-				useRemoteWorkflowSearch(() => (singleValue.value ? [singleValue.value] : [])),
-			);
-			const multipleSearch = reactive(useRemoteWorkflowSearch(() => multipleValue.value));
+			const singleSearch = reactive(useRemoteWorkflowSearch());
+			const multipleSearch = reactive(useRemoteWorkflowSearch());
 
 			return { singleValue, multipleValue, singleSearch, multipleSearch };
 		},

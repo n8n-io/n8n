@@ -65,7 +65,9 @@ export type ComboboxProps = Omit<ComboboxRootProps<ComboboxValue>, 'dir' | 'open
 
 export type ComboboxEmits = ComboboxRootEmits<ComboboxValue | ComboboxValue[] | undefined> & {
 	/**
-	 * Text in the combobox input. Fires as the user types and when a selection resets that text.
+	 * The query that the user types. Fires when the user types or clears the text.
+	 * Does not fire when the component writes the selected label into the input.
+	 * When the menu closes and discards typed text, fires one time with `''`.
 	 */
 	'update:searchTerm': [value: string];
 };

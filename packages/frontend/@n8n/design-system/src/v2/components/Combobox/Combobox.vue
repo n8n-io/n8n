@@ -5,6 +5,7 @@ import {
 	getCurrentInstance,
 	nextTick,
 	ref,
+	shallowRef,
 	useAttrs,
 	useCssModule,
 	useId,
@@ -134,9 +135,32 @@ function onModelValueUpdate(value: ComboboxValue | ComboboxValue[] | undefined) 
 	}
 }
 
-function onSearchTermUpdate(value: string) {
+// Reka writes its own text resets (on mount, on select, after close) through the
+// same model as typing. Those resets dispatch no `input` event, so listen to
+// `input` to emit only the query the user has.
+let lastEmittedTerm = '';
+
+function emitSearchTerm(value: string) {
+	if (value === lastEmittedTerm) {
+		return;
+	}
+
+	lastEmittedTerm = value;
 	emit('update:searchTerm', value);
 }
+
+function onSearchInput(event: Event) {
+	if (event.target instanceof HTMLInputElement) {
+		emitSearchTerm(event.target.value);
+	}
+}
+
+// A closed menu discards the typed text, so the search ends.
+watch(rootOpen, (open) => {
+	if (!open && props.resetSearchTermOnBlur) {
+		emitSearchTerm('');
+	}
+});
 
 function onOpenUpdate(open: boolean) {
 	if (!isOpenControlled) {
@@ -251,6 +275,37 @@ const sections = computed<ComboboxSection[]>(() => {
 
 const optionItems = computed(() => sections.value.flatMap((section) => section.items));
 
+// Remote search can replace `items` without the selected item. Remember the last
+// item seen for each selected value to keep its label and icon.
+const selectedItemCache = shallowRef(new Map<ComboboxValue, ComboboxOptionBase>());
+
+watch(
+	[optionItems, rootModelValue],
+	([items, value]) => {
+		const selectedValues = Array.isArray(value) ? value : [value];
+		const cache = new Map<ComboboxValue, ComboboxOptionBase>();
+		for (const selected of selectedValues) {
+			if (!selected) {
+				continue;
+			}
+
+			const item = items.find((option) => option.value === selected);
+			const known = item ?? selectedItemCache.value.get(selected);
+			if (known) {
+				cache.set(selected, known);
+			}
+		}
+		selectedItemCache.value = cache;
+	},
+	{ immediate: true },
+);
+
+function findItem(value: ComboboxValue): ComboboxOptionBase | undefined {
+	return (
+		optionItems.value.find((item) => item.value === value) ?? selectedItemCache.value.get(value)
+	);
+}
+
 const anchorRef = useTemplateRef<InstanceType<typeof ComboboxAnchor>>('anchor');
 
 function focusOnInput() {
@@ -281,7 +336,7 @@ function getDisplayValue(value: unknown): string {
 		return '';
 	}
 
-	const matchedItem = optionItems.value.find((item) => item.value === value);
+	const matchedItem = typeof value === 'string' ? findItem(value) : undefined;
 	if (matchedItem) {
 		return matchedItem.label;
 	}
@@ -314,7 +369,7 @@ function getSelectedItem(
 		return undefined;
 	}
 
-	return optionItems.value.find((item) => item.value === value);
+	return findItem(value);
 }
 
 /**
@@ -466,7 +521,7 @@ function onInputBlur() {
 						as-child
 						:display-value="getDisplayValue"
 						v-bind="inputAttrs"
-						@update:model-value="onSearchTermUpdate"
+						@input="onSearchInput"
 					>
 						<TagsInputInput
 							:id="inputProps.id"
@@ -504,7 +559,7 @@ function onInputBlur() {
 				@focus="onInputFocus"
 				@mouseup="onInputMouseUp"
 				@blur="onInputBlur"
-				@update:model-value="onSearchTermUpdate"
+				@input="onSearchInput"
 			/>
 
 			<span

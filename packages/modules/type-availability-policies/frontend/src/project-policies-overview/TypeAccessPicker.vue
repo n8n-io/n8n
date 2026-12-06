@@ -60,7 +60,7 @@ const modelValue = computed(() =>
 	picked.value ? valueOf(picked.value.kind, picked.value.name) : '',
 );
 
-// The picked type always stays among the items, so the combobox can show its label.
+// The picked type always stays among the items, so the open list shows it as selected.
 const items = computed<ComboboxItem[]>(() => {
 	const query = searchTerm.value;
 	const selected = optionsByValue.value.get(modelValue.value);
@@ -90,13 +90,6 @@ const items = computed<ComboboxItem[]>(() => {
 		),
 	];
 });
-
-// On close the combobox puts the picked label back as the search term. An open from that label
-// lists every type, and a key typed into the closed field still filters.
-function onOpenChange(open: boolean) {
-	const pickedLabel = optionsByValue.value.get(modelValue.value)?.displayName;
-	if (open && searchTerm.value === pickedLabel) searchTerm.value = '';
-}
 
 function onUpdate(value: unknown) {
 	const option = typeof value === 'string' ? optionsByValue.value.get(value) : undefined;
@@ -149,7 +142,6 @@ onMounted(async () => {
 		data-test-id="project-policies-type-access"
 		@update:model-value="onUpdate"
 		@update:search-term="(value: string) => (searchTerm = value)"
-		@update:open="onOpenChange"
 	>
 		<template #item-leading="{ item, ui }">
 			<N8nNodeIcon v-bind="iconOf(item.value)" :size="16" :class="ui.class" />

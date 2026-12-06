@@ -1042,6 +1042,200 @@ describe('v2/components/Combobox', () => {
 		});
 	});
 
+	describe('update:searchTerm', () => {
+		// Reka resets the input text about 1 ms after the menu closes.
+		const waitForReset = async () => await new Promise((resolve) => setTimeout(resolve, 20));
+
+		const waitForClose = async () =>
+			await waitFor(() => {
+				expect(document.querySelector('[role="listbox"][data-state="open"]')).toBeNull();
+			});
+
+		it.each([
+			['single', false, 'Apple'],
+			['multiple', true, ['Apple']],
+		])(
+			'should not emit on mount with a preset value in %s mode',
+			async (_mode, multiple, value) => {
+				const wrapper = render(Combobox, {
+					props: { items: options('Apple', 'Banana'), modelValue: value, multiple },
+				});
+
+				await waitForReset();
+
+				expect(wrapper.emitted('update:searchTerm')).toBeUndefined();
+			},
+		);
+
+		it.each([
+			['single', false],
+			['multiple', true],
+		])(
+			'should not emit when the user selects an item without typing in %s mode',
+			async (_mode, multiple) => {
+				const wrapper = render(Combobox, {
+					props: { items: options('Apple', 'Banana'), defaultOpen: true, multiple },
+				});
+
+				const { popover } = await getPopoverContainer();
+				await userEvent.click(within(popover).getByRole('option', { name: 'Banana' }));
+				await waitForReset();
+
+				expect(wrapper.emitted('update:modelValue')).toBeTruthy();
+				expect(wrapper.emitted('update:searchTerm')).toBeUndefined();
+			},
+		);
+
+		it('should emit the typed text, then an empty term once, when the user types and selects', async () => {
+			const wrapper = render(Combobox, {
+				props: { items: options('Apple', 'Banana'), defaultOpen: true },
+			});
+
+			const { popover } = await getPopoverContainer();
+			await userEvent.type(getComboboxInput(wrapper), 'Ban');
+			await userEvent.click(within(popover).getByRole('option', { name: 'Banana' }));
+			await waitForClose();
+			await waitForReset();
+
+			expect(getComboboxInput(wrapper)).toHaveValue('Banana');
+			expect(wrapper.emitted('update:searchTerm')).toEqual([['B'], ['Ba'], ['Ban'], ['']]);
+		});
+
+		it('should emit the typed text, then an empty term once, when the user types and presses Escape', async () => {
+			const wrapper = render(Combobox, {
+				props: { items: options('Apple', 'Banana'), modelValue: 'Apple' },
+			});
+
+			const input = getComboboxInput(wrapper);
+			input.focus();
+			await userEvent.clear(input);
+			await userEvent.type(input, 'Ban');
+			await userEvent.keyboard('{Escape}');
+			await waitForClose();
+			await waitForReset();
+
+			expect(input).toHaveValue('Apple');
+			expect(wrapper.emitted('update:searchTerm')).toEqual([['B'], ['Ba'], ['Ban'], ['']]);
+		});
+
+		it('should emit an empty term once when the clear button is clicked after typing', async () => {
+			const wrapper = render(Combobox, {
+				props: { items: options('Apple', 'Banana'), modelValue: 'Apple', clearable: true },
+			});
+
+			const input = getComboboxInput(wrapper);
+			input.focus();
+			await userEvent.clear(input);
+			await userEvent.type(input, 'B');
+			await userEvent.click(wrapper.getByRole('button', { name: 'Clear selection' }));
+			await waitForClose();
+			await waitForReset();
+
+			expect(wrapper.emitted('update:searchTerm')).toEqual([['B'], ['']]);
+		});
+
+		it('should emit the typed text, then an empty term once, when the user types and selects in multiple mode', async () => {
+			const wrapper = render(Combobox, {
+				props: { items: options('Apple', 'Banana'), multiple: true, defaultOpen: true },
+			});
+
+			const { popover } = await getPopoverContainer();
+			await userEvent.type(getComboboxInput(wrapper), 'App');
+			await userEvent.click(within(popover).getByRole('option', { name: 'Apple' }));
+			await waitFor(() => {
+				expect(wrapper.getAllByTestId('tags-input-tag')).toHaveLength(1);
+			});
+			await waitForReset();
+
+			expect(wrapper.emitted('update:searchTerm')).toEqual([['A'], ['Ap'], ['App'], ['']]);
+		});
+	});
+
+	describe('selected item outside items', () => {
+		it('should keep the leading icon when items no longer contain the selected item', async () => {
+			const items = ref<ComboboxItem[]>([{ value: '1', label: 'Option 1', icon: 'check' }]);
+			const wrapper = render({
+				components: { Combobox },
+				setup() {
+					return { items };
+				},
+				template: '<Combobox model-value="1" :items="items" />',
+			});
+
+			const anchor = wrapper.getByTestId('combobox');
+			expect(anchor.querySelector('[data-icon="check"]')).toBeVisible();
+
+			items.value = [{ value: '2', label: 'Option 2', icon: 'users' }];
+			await nextTick();
+
+			expect(anchor.querySelector('[data-icon="check"]')).toBeVisible();
+		});
+
+		it('should restore the selected label after an abandoned search replaced items', async () => {
+			const items = ref<ComboboxItem[]>([{ value: '1', label: 'Option 1' }]);
+			const wrapper = render({
+				components: { Combobox },
+				setup() {
+					return { items };
+				},
+				template: '<Combobox model-value="1" :items="items" />',
+			});
+
+			const input = getComboboxInput(wrapper);
+			input.focus();
+			await userEvent.clear(input);
+			await userEvent.type(input, 'Opt');
+			items.value = [{ value: '2', label: 'Option 2' }];
+			await userEvent.keyboard('{Escape}');
+
+			await waitFor(() => {
+				expect(input).toHaveValue('Option 1');
+			});
+		});
+
+		it('should keep the tag labels when items no longer contain the selected items', async () => {
+			const items = ref<ComboboxItem[]>([
+				{ value: '1', label: 'Option 1' },
+				{ value: '2', label: 'Option 2' },
+			]);
+			const wrapper = render({
+				components: { Combobox },
+				setup() {
+					return { items };
+				},
+				template: '<Combobox :model-value="[\'1\', \'2\']" :items="items" multiple />',
+			});
+
+			items.value = [{ value: '3', label: 'Option 3' }];
+			await nextTick();
+
+			expect(
+				wrapper.getAllByTestId('tags-input-tag').map((tag) => tag.textContent?.trim()),
+			).toEqual(['Option 1', 'Option 2']);
+		});
+
+		it('should forget an item after its value is cleared', async () => {
+			const items = ref<ComboboxItem[]>([{ value: '1', label: 'Option 1' }]);
+			const value = ref<string | undefined>('1');
+			const wrapper = render({
+				components: { Combobox },
+				setup() {
+					return { items, value };
+				},
+				template: '<Combobox :model-value="value" :items="items" />',
+			});
+
+			value.value = undefined;
+			await nextTick();
+			items.value = [];
+			value.value = '1';
+
+			await waitFor(() => {
+				expect(getComboboxInput(wrapper)).toHaveValue('1');
+			});
+		});
+	});
+
 	describe('events', () => {
 		it.each([
 			['single', false],
