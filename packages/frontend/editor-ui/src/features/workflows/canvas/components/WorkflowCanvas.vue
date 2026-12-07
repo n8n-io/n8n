@@ -3,9 +3,10 @@ import type { ContextMenuAction } from '@/features/shared/contextMenu/composable
 import type { IWorkflowDb } from '@/Interface';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createEventBus } from '@n8n/utils/event-bus';
-import type { ViewportTransform } from '@vue-flow/core';
-import { getRectOfNodes, useVueFlow } from '@vue-flow/core';
+import type { Viewport } from '@xyflow/vue';
+import { getNodesBounds, setupVueFlow } from '@xyflow/vue';
 import { throttledRef } from '@vueuse/core';
+import { isPresent } from '@/app/utils/typesUtils';
 import {
 	computed,
 	effectScope,
@@ -18,7 +19,12 @@ import {
 	watch,
 	type EffectScope,
 } from 'vue';
-import type { CanvasEventBusEvents, GroupExpansionMode } from '../canvas.types';
+import type {
+	CanvasConnection,
+	CanvasEventBusEvents,
+	CanvasNodeOrGroup,
+	GroupExpansionMode,
+} from '../canvas.types';
 import {
 	createEmptyCanvasRenderData,
 	nodeNeedsCredentialSetup,
@@ -59,7 +65,7 @@ const props = withDefaults(
 		executing?: boolean;
 		suppressInteraction?: boolean;
 		stripedBackground?: boolean;
-		initialViewport?: ViewportTransform | null;
+		initialViewport?: Viewport | null;
 	}>(),
 	{
 		id: 'canvas',
@@ -73,6 +79,7 @@ const props = withDefaults(
 );
 
 const canvasRef = useTemplateRef('canvas');
+const canvasContainerRef = useTemplateRef('canvasContainer');
 const $style = useCssModule();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 
@@ -98,7 +105,14 @@ watch(
 );
 onScopeDispose(() => renderDataScope?.stop());
 
-const { onNodesInitialized, viewport, viewportRef, getNodes, fitBounds } = useVueFlow(props.id);
+// Vue Flow 2 reads a number as pixels. This percentage gives the same space as the padding ratio 0.15 of Vue Flow 1.
+const ENSURE_VISIBLE_PADDING = '6.5%';
+
+// This component owns the Vue Flow store of its canvas: Canvas.vue and everything below it use it
+const { onNodesInitialized, viewport, getNodes, getInternalNode, fitBounds } = setupVueFlow<
+	CanvasNodeOrGroup,
+	CanvasConnection
+>({ id: props.id });
 
 const nodes = computed(() => {
 	return props.showFallbackNodes
@@ -241,7 +255,7 @@ defineExpose({
 	executeContextMenuAction: (action: ContextMenuAction, nodeIds: string[]) =>
 		canvasRef.value?.executeContextMenuAction(action, nodeIds),
 	ensureNodesAreVisible: (ids: string[]) => {
-		const canvasElement = viewportRef.value;
+		const canvasElement = canvasContainerRef.value;
 
 		if (!canvasElement || ids.length === 0) {
 			return;
@@ -263,7 +277,9 @@ defineExpose({
 			const canvasHeight = canvasElement.clientHeight;
 
 			// Get the rect of the newly added nodes
-			const nodesRect = getRectOfNodes(targetNodes);
+			const nodesRect = getNodesBounds(
+				targetNodes.map(({ id }) => getInternalNode(id)).filter(isPresent),
+			);
 
 			// Check if nodes are visible in current viewport
 			const screenX = nodesRect.x * vp.zoom + vp.x;
@@ -299,7 +315,7 @@ defineExpose({
 					height: maxY - minY,
 				};
 
-				void fitBounds(combinedRect, { padding: 0.15, duration: 100 });
+				void fitBounds(combinedRect, { padding: ENSURE_VISIBLE_PADDING, duration: 100 });
 			}
 
 			props.eventBus.emit('nodes:select', { ids });
@@ -311,7 +327,7 @@ defineExpose({
 
 <template>
 	<div :class="$style.wrapper" data-test-id="canvas-wrapper">
-		<div id="canvas" :class="$style.canvas">
+		<div id="canvas" ref="canvasContainer" :class="$style.canvas">
 			<Canvas
 				:id="id"
 				ref="canvas"

@@ -1,20 +1,16 @@
 <script setup lang="ts">
 import { GRID_SIZE } from '@/app/utils/nodeViewUtils';
 import CanvasBackgroundStripedPattern from './CanvasBackgroundStripedPattern.vue';
-import { Background } from '@vue-flow/background';
-import type { ViewportTransform } from '@vue-flow/core';
+import { Background } from '@xyflow/vue';
+import type { Viewport } from '@xyflow/vue';
 
 defineProps<{
 	striped: boolean;
-	viewport: ViewportTransform;
+	viewport: Viewport;
 }>();
 </script>
 <template>
-	<Background
-		data-test-id="canvas-background"
-		pattern-color="var(--canvas--dot--color)"
-		:gap="GRID_SIZE"
-	>
+	<Background data-test-id="canvas-background" color="var(--canvas--dot--color)" :gap="GRID_SIZE">
 		<template v-if="striped" #pattern-container="patternProps">
 			<CanvasBackgroundStripedPattern
 				:id="patternProps.id"

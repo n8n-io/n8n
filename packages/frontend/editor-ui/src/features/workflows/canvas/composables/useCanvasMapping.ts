@@ -36,8 +36,8 @@ import {
 	type IWorkflowGroup,
 } from 'n8n-workflow';
 import type { INodeUi } from '@/Interface';
-import { MarkerType } from '@vue-flow/core';
-import type { Connection } from '@vue-flow/core';
+import { MarkerType } from '@xyflow/vue';
+import type { Connection } from '@xyflow/vue';
 import * as workflowUtils from 'n8n-workflow/common';
 
 // Highest priority first — single source of precedence for connection status.
@@ -172,6 +172,7 @@ export function useCanvasMapping({
 			const data: CanvasNodeData = {
 				id: node.id,
 				name: node.name,
+				label: getCanvasNodeLabel(node),
 				subtitle: rd.subtitleByNodeId.get(node.id)?.value ?? '',
 				type: node.type,
 				typeVersion: node.typeVersion,
@@ -205,7 +206,6 @@ export function useCanvasMapping({
 
 			return {
 				id: node.id,
-				label: getCanvasNodeLabel(node),
 				type: 'canvas-node',
 				position: applyOffset(node.position, offset),
 				data,

@@ -3,15 +3,18 @@ import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vu
 import { computed } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { N8nIconButton } from '@n8n/design-system';
-import { getRectOfNodes } from '@vue-flow/core';
-import type { GraphNode } from '@vue-flow/core';
+import { getNodesBounds } from '@xyflow/vue';
 
 import { useVueFlowTransformPaneTeleport } from '../../../composables/useVueFlowTransformPaneTeleport';
 import { useCanvasNodeGroupActions } from '../../../composables/useCanvasNodeGroupActions';
 import { isStickyCanvasNode } from '../../../composables/useCanvasLayout.guards';
 import { useSelectionValidation } from '@/app/composables/useSelectionValidation';
 import { useIsNodeContextEnabled } from '@/features/ai/instanceAi/composables/useIsNodeContextEnabled';
-import type { BoundingBox } from '../../../canvas.types';
+import type {
+	BoundingBox,
+	CanvasLayoutNode,
+	CanvasNodeOrGroup,
+} from '@/features/workflows/canvas/canvas.types';
 
 const TOOLBAR_OFFSET_PX = 12;
 const GROUP_NODES_SHORTCUT = { metaKey: true, keys: ['G'] };
@@ -19,7 +22,7 @@ const EXTRACT_WORKFLOW_SHORTCUT = { altKey: true, keys: ['X'] };
 
 const props = withDefaults(
 	defineProps<{
-		selectedNodes: GraphNode[];
+		selectedNodes: CanvasLayoutNode[];
 		/**
 		 * Full visual bounds of the selection (group frames included). Keeps the
 		 * toolbar above the selection rectangle, which would otherwise cover it
@@ -94,7 +97,7 @@ const extractWorkflowLabel = computed(() =>
 );
 
 const position = computed(() => {
-	const rect = props.selectionBounds ?? getRectOfNodes(props.selectedNodes);
+	const rect = props.selectionBounds ?? getNodesBounds<CanvasNodeOrGroup>(props.selectedNodes);
 	return {
 		left: rect.x + rect.width / 2,
 		top: rect.y - TOOLBAR_OFFSET_PX,

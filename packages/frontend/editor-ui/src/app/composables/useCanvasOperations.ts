@@ -118,7 +118,7 @@ import {
 	getAgentNodeHandleOffset,
 	isAgentNodeV2,
 } from '@/features/agents/utils/agentNode';
-import type { Connection, Rect } from '@vue-flow/core';
+import type { Connection, Rect } from '@xyflow/vue';
 import type {
 	IConnection,
 	IConnections,

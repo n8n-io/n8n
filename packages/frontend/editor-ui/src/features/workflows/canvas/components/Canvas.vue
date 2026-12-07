@@ -42,6 +42,7 @@ import {
 	CanvasConnectionMode,
 	createCanvasGroupNodeId,
 	isCanvasGroupNode,
+	isInternalCanvasNode,
 	parseCanvasGroupNodeId,
 } from '../canvas.types';
 import { isOutsideSelected } from '@/app/utils/htmlUtils';
@@ -59,16 +60,28 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createEventBus } from '@n8n/utils/event-bus';
 import type {
+	ConnectEndEvent,
 	Connection,
 	Dimensions,
-	GraphNode,
-	NodeDragEvent,
-	NodeMouseEvent,
-	ViewportTransform,
+	EdgeMouseEvent,
+	InternalNode,
+	NodeDragEvent as VueFlowNodeDragEvent,
+	NodeMouseEvent as VueFlowNodeMouseEvent,
+	PanelPosition,
+	Viewport,
 	XYPosition,
-} from '@vue-flow/core';
-import { getRectOfNodes, MarkerType, PanelPosition, useVueFlow, VueFlow } from '@vue-flow/core';
-import { MiniMap } from '@vue-flow/minimap';
+} from '@xyflow/vue';
+import {
+	ConnectionMode,
+	getNodesBounds,
+	MarkerType,
+	MiniMap,
+	Position,
+	storeToRefs,
+	useVueFlow,
+	useVueFlowStore,
+	VueFlow,
+} from '@xyflow/vue';
 import { onKeyDown, onKeyUp, useThrottleFn, watchDebounced } from '@vueuse/core';
 import {
 	getEmptyGroupAnchor,
@@ -82,6 +95,7 @@ import {
 	type CanvasRenderData,
 } from '../canvas.utils';
 import { CanvasRenderDataKey } from '@/app/constants/injectionKeys';
+import { reconcileEdges, reconcileNodes } from '../canvasElements.reconcile';
 import {
 	computed,
 	inject,
@@ -128,6 +142,13 @@ import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEd
 
 const $style = useCssModule();
 
+type NodeDragEvent = VueFlowNodeDragEvent<CanvasNodeOrGroup>;
+type NodeMouseEvent = VueFlowNodeMouseEvent<CanvasNodeOrGroup>;
+
+// Vue Flow 2 reads a number as pixels. These percentages give the same space as the padding ratios of Vue Flow 1.
+const FIT_VIEW_PADDING = '8.3%';
+const FIT_BOUNDS_PADDING = '33.3%';
+
 const emit = defineEmits<{
 	'update:modelValue': [elements: CanvasNode[]];
 	'update:node:position': [id: string, position: XYPosition];
@@ -166,11 +187,11 @@ const emit = defineEmits<{
 	'delete:connection': [connection: Connection];
 	'create:connection:start': [handle: ConnectStartEvent];
 	'create:connection': [connection: Connection];
-	'create:connection:end': [connection: Connection, event?: MouseEvent];
+	'create:connection:end': [connection: Connection, event?: MouseEvent | TouchEvent];
 	'create:connection:cancelled': [
 		handle: ConnectStartEvent,
 		position: XYPosition,
-		event?: MouseEvent,
+		event?: MouseEvent | TouchEvent,
 	];
 	'click:connection:add': [connection: Connection];
 	'click:pane': [position: XYPosition];
@@ -186,7 +207,7 @@ const emit = defineEmits<{
 		},
 	];
 	'toggle:focus-panel': [];
-	'viewport:change': [viewport: ViewportTransform, dimensions: Dimensions];
+	'viewport:change': [viewport: Viewport, dimensions: Dimensions];
 	'selection:end': [position: XYPosition];
 	'open:sub-workflow': [nodeId: string];
 	'start-chat': [];
@@ -212,13 +233,13 @@ const props = withDefaults(
 		hideControls?: boolean;
 		stripedBackground?: boolean;
 		showNodeGroups?: boolean;
-		initialViewport?: ViewportTransform | null;
+		initialViewport?: Viewport | null;
 	}>(),
 	{
 		id: 'canvas',
 		nodes: () => [],
 		connections: () => [],
-		controlsPosition: PanelPosition.BottomLeft,
+		controlsPosition: 'bottom-left',
 		eventBus: () => createEventBus(),
 		nodeDisplaySizeById: () => ({}),
 		readOnly: false,
@@ -256,33 +277,47 @@ const rootStore = useRootStore();
 
 const isExperimentalNdvActive = computed(() => experimentalNdvStore.isActive(viewport.value.zoom));
 
-const vueFlowNodes = computed(() =>
-	props.showNodeGroups ? props.nodes : props.nodes.filter((node) => !isCanvasGroupNode(node)),
+// Vue Flow 2 keeps the node and edge objects as it gets them, and the mapping makes new
+// objects on each change. Keep the selection and the measured sizes that Vue Flow holds.
+const vueFlowNodes = ref<CanvasNodeOrGroup[]>([]);
+const vueFlowEdges = ref<CanvasConnection[]>([]);
+
+watch(
+	() =>
+		props.showNodeGroups ? props.nodes : props.nodes.filter((node) => !isCanvasGroupNode(node)),
+	(nodes) => {
+		vueFlowNodes.value = reconcileNodes(nodes, vueFlowNodes.value);
+	},
+	{ immediate: true },
 );
 
-const vueFlow = useVueFlow(props.id);
+watch(
+	() => props.connections,
+	(edges) => {
+		vueFlowEdges.value = reconcileEdges(edges, vueFlowEdges.value);
+	},
+	{ immediate: true },
+);
+
+// The host component creates the Vue Flow store, see `setupVueFlow` in WorkflowCanvas.vue
+const vueFlow = useVueFlow<CanvasNodeOrGroup, CanvasConnection>();
 const {
 	getSelectedNodes: selectedNodesAndGroups,
 	addSelectedNodes,
 	removeSelectedNodes,
-	viewportRef,
 	fitView,
 	fitBounds,
 	zoomIn,
 	zoomOut,
 	zoomTo,
 	setInteractive,
-	elementsSelectable,
-	project,
-	nodes: graphNodes,
-	onPaneReady,
+	screenToFlowPosition,
+	onInit,
 	onNodesInitialized,
 	onNodesChange,
-	findNode,
+	getNode,
+	getInternalNode,
 	viewport,
-	dimensions,
-	nodesSelectionActive,
-	userSelectionRect,
 	setViewport,
 	setCenter,
 	onEdgeMouseLeave,
@@ -291,6 +326,15 @@ const {
 	onNodeMouseEnter,
 	onNodeMouseLeave,
 } = vueFlow;
+const vueFlowStore = useVueFlowStore<CanvasNodeOrGroup, CanvasConnection>();
+const {
+	viewportRef,
+	elementsSelectable,
+	nodes: graphNodes,
+	dimensions,
+	nodesSelectionActive,
+	userSelectionRect,
+} = storeToRefs(vueFlowStore);
 
 useCanvasAgentNodeGeometry({
 	canvasId: props.id,
@@ -306,10 +350,17 @@ const {
 	getDownstreamNodes,
 	getUpstreamNodes,
 } = useCanvasTraversal(vueFlow);
-const { layout } = useCanvasLayout(props.id, isExperimentalNdvActive, toRef(props, 'renderData'));
+const { layout } = useCanvasLayout(isExperimentalNdvActive, toRef(props, 'renderData'));
 
 const selectedNodes = computed(() =>
 	selectedNodesAndGroups.value.filter((node) => !isCanvasGroupNode(node)),
+);
+// The measured Vue Flow nodes of `selectedNodes`, for their sizes
+const selectedInternalNodes = computed(() =>
+	selectedNodes.value
+		.map(({ id }) => getInternalNode(id))
+		.filter(isPresent)
+		.filter(isInternalCanvasNode),
 );
 const selectableNodesAndGroups = computed(() =>
 	graphNodes.value.filter((node) => !isCanvasGroupNode(node) || node.selectable),
@@ -450,7 +501,7 @@ function onToggleZoomMode() {
 	experimentalNdvStore.toggleZoomMode({
 		canvasViewport: viewport.value,
 		canvasDimensions: dimensions.value,
-		selectedNodes: selectedNodes.value,
+		selectedNodes: selectedInternalNodes.value,
 		setViewport,
 		fitView,
 		zoomTo,
@@ -718,7 +769,7 @@ async function onAddNodesToChat(
 	});
 }
 
-const lastSelectedNode = ref<GraphNode>();
+const lastSelectedNode = ref<CanvasNodeOrGroup>();
 const lastInteractedNode = ref<{ id: string; documentId: string }>();
 const triggerNodes = computed<CanvasNode[]>(() =>
 	props.nodes.filter((node): node is CanvasNode => {
@@ -730,7 +781,7 @@ const triggerNodes = computed<CanvasNode[]>(() =>
 	}),
 );
 
-const hoveredTriggerNode = useCanvasNodeHover(triggerNodes, vueFlow, (nodeRect) => ({
+const hoveredTriggerNode = useCanvasNodeHover(triggerNodes, vueFlow, vueFlowStore, (nodeRect) => ({
 	x: nodeRect.x - nodeRect.width * 2, // should cover the width of trigger button
 	y: nodeRect.y - nodeRect.height,
 	width: nodeRect.width * 4,
@@ -805,7 +856,7 @@ function commitManualNodePositions(events: CanvasNodeMoveEvent[]) {
 }
 
 function getCanvasNodesByIds(nodeIds: string[]) {
-	return nodeIds.map(findNode).filter(isPresent);
+	return nodeIds.map((id) => getNode(id)).filter(isPresent);
 }
 
 function settleLayoutResult(result: CanvasLayoutResult): CanvasLayoutResult {
@@ -844,7 +895,6 @@ function commitPushedPositionsForSourceGroups(sourceGroupIds: string[]) {
 }
 
 const groupDrag = useCanvasNodeGroupDrag({
-	canvasId: props.id,
 	getNodeById: (id) => workflowDocumentStore.value.getNodeById(id),
 	getGroupById: (id) => workflowDocumentStore.value.getGroupById(id),
 	getGroupForNode: (id) => workflowDocumentStore.value.getGroupForNode(id),
@@ -862,7 +912,6 @@ const {
 	selectionBoxBounds,
 	explicitlySelectedGroupIds,
 } = useCanvasNodeGroupSelection({
-	canvasId: props.id,
 	isEnabled: () => props.showNodeGroups,
 	getGroupById: (id) => workflowDocumentStore.value.getGroupById(id),
 	getGroupForNode: (id) => workflowDocumentStore.value.getGroupForNode(id),
@@ -929,7 +978,7 @@ function onCanvasGroupToggle(
 		// the lingering box. A selected title bar stays selected and keeps
 		// representing the group.
 		const selectedMembers = memberNodeIds
-			.map((nodeId) => findNode(nodeId))
+			.map((nodeId) => getNode(nodeId))
 			.filter((node): node is NonNullable<typeof node> => node?.selected ?? false);
 		if (selectedMembers.length > 0) {
 			removeSelectedNodes(selectedMembers);
@@ -937,9 +986,9 @@ function onCanvasGroupToggle(
 	} else {
 		// Expanding keeps the whole group selected: extend a selected title bar's
 		// selection to its now-visible members.
-		const groupNode = findNode(createCanvasGroupNodeId(groupId));
+		const groupNode = getNode(createCanvasGroupNodeId(groupId));
 		if (groupNode?.selected) {
-			const memberNodes = memberNodeIds.map(findNode).filter(isPresent);
+			const memberNodes = memberNodeIds.map((nodeId) => getNode(nodeId)).filter(isPresent);
 			addSelectedNodes([...selectedNodesAndGroups.value, ...memberNodes]);
 		}
 	}
@@ -1315,10 +1364,10 @@ function onSelectNodes({ ids, panIntoView }: CanvasEventBusEvents['nodes:select'
 	];
 
 	clearSelectedNodes();
-	addSelectedNodes(resolvedIds.map(findNode).filter(isPresent));
+	addSelectedNodes(resolvedIds.map((id) => getNode(id)).filter(isPresent));
 
 	if (panIntoView) {
-		const nodes = resolvedIds.map(findNode).filter(isPresent);
+		const nodes = resolvedIds.map((id) => getInternalNode(id)).filter(isPresent);
 
 		if (nodes.length === 0) {
 			// Select and pan when the nodes mount, if they are in the workflow and so on their way
@@ -1338,7 +1387,7 @@ function onSelectNodes({ ids, panIntoView }: CanvasEventBusEvents['nodes:select'
 
 watch(graphNodes, () => {
 	const request = pendingPanIntoView.value;
-	if (request?.ids.some((id) => findNode(id))) {
+	if (request?.ids.some((id) => getNode(id))) {
 		onSelectNodes(request);
 	}
 });
@@ -1380,11 +1429,12 @@ function onUpdateNodeOutputs(id: string) {
 }
 
 function onFocusNode(id: string) {
-	const node = vueFlow.nodeLookup.value.get(id);
+	const node = getNode(id);
+	const internalNode = getInternalNode(id);
 
-	if (node) {
+	if (node && internalNode && isInternalCanvasNode(internalNode)) {
 		addSelectedNodes([node]);
-		experimentalNdvStore.focusNode(node, {
+		experimentalNdvStore.focusNode(internalNode, {
 			canvasViewport: viewport.value,
 			canvasDimensions: dimensions.value,
 			setCenter,
@@ -1421,7 +1471,7 @@ function getEmptyGroupAnchorFromCanvasNode(
 	nodeId: string | undefined,
 ): { nodeId: string; isCollapsed: boolean } | undefined {
 	if (!nodeId) return undefined;
-	const node = findNode(nodeId);
+	const node = getNode(nodeId);
 	if (!node || !isCanvasGroupNode(node) || !node.data?.isEmptyGroup) return undefined;
 
 	const anchorId = node.data.group.nodeIds[0];
@@ -1480,7 +1530,7 @@ function onConnect(connection: Connection) {
 	connectionCreated.value = true;
 }
 
-function onConnectEnd(event?: MouseEvent) {
+function onConnectEnd({ event }: ConnectEndEvent<CanvasNodeOrGroup>) {
 	if (connectedHandle.value) {
 		emit('create:connection:end', connectedHandle.value, event);
 	} else if (connectingHandle.value) {
@@ -1513,16 +1563,39 @@ onEdgeMouseEnter(({ edge }) => {
 	edgesHoveredById.value = { [edge.id]: true };
 });
 
+/** Returns the y coordinate where an edge ends, at its target handle. */
+function getEdgeTargetY(edge: CanvasConnection): number | undefined {
+	const targetNode = getInternalNode(edge.target);
+	const handleBounds = targetNode?.internals.handleBounds;
+	const handle = [...(handleBounds?.target ?? []), ...(handleBounds?.source ?? [])].find(
+		({ id }) => id === edge.targetHandle,
+	);
+	if (!targetNode || !handle) return undefined;
+
+	const offsetInHandle =
+		handle.position === Position.Top
+			? 0
+			: handle.position === Position.Bottom
+				? handle.height
+				: handle.height / 2;
+	return targetNode.internals.positionAbsolute.y + handle.y + offsetInHandle;
+}
+
 onEdgeMouseMove(
-	useThrottleFn(({ edge, event }) => {
-		const type = edge.data.source.type;
+	useThrottleFn(({ edge, event }: EdgeMouseEvent<CanvasConnection>) => {
+		const type = edge.data?.source.type;
 		if (type !== NodeConnectionTypes.AiTool) {
 			return;
 		}
 
-		if (!edge.data.maxConnections || edge.data.maxConnections > 1) {
+		const targetY = getEdgeTargetY(edge);
+		if (targetY === undefined) {
+			return;
+		}
+
+		if (!edge.data?.maxConnections || edge.data.maxConnections > 1) {
 			const projectedPosition = getProjectedPosition(event);
-			const yDiff = projectedPosition.y - edge.targetY;
+			const yDiff = projectedPosition.y - targetY;
 			if (yDiff < 4 * GRID_SIZE) {
 				edgesBringToFrontById.value = { [edge.id]: false };
 			} else {
@@ -1610,21 +1683,18 @@ const isPaneMoving = ref(false);
 useViewportAutoAdjust(viewportRef, viewport, setViewport);
 
 function getProjectedPosition(event?: MouseEvent | TouchEvent) {
-	const bounds = viewportRef.value?.getBoundingClientRect() ?? { left: 0, top: 0 };
-	const [offsetX, offsetY] = event ? getMousePosition(event) : [0, 0];
+	const [x, y] = event ? getMousePosition(event) : [0, 0];
 
-	return project({
-		x: offsetX - bounds.left,
-		y: offsetY - bounds.top,
-	});
+	return screenToFlowPosition({ x, y });
 }
 
 function onClickPane(event: MouseEvent) {
 	emit('click:pane', getProjectedPosition(event));
 }
 
-async function onFitBounds(nodes: GraphNode[]) {
-	await fitBounds(getRectOfNodes(nodes), { padding: 2 });
+async function onFitBounds(nodes: CanvasNodeOrGroup[]) {
+	const internalNodes = nodes.map(({ id }) => getInternalNode(id)).filter(isPresent);
+	await fitBounds(getNodesBounds(internalNodes), { padding: FIT_BOUNDS_PADDING });
 }
 
 async function onFitView() {
@@ -1632,7 +1702,7 @@ async function onFitView() {
 		fitViewWhileHidden = true;
 		return;
 	}
-	await fitView({ maxZoom: defaultZoom, padding: 0.2 });
+	await fitView({ maxZoom: defaultZoom, padding: FIT_VIEW_PADDING });
 }
 
 async function onZoomTo(zoomLevel: number) {
@@ -1761,7 +1831,7 @@ function onOpenGroupContextMenu(groupId: string, event: MouseEvent) {
 
 	// Mirror node behavior: a right-click inside a wider selection targets the
 	// whole selection; otherwise the group becomes the selection.
-	const groupNode = findNode(createCanvasGroupNodeId(groupId));
+	const groupNode = getNode(createCanvasGroupNodeId(groupId));
 	if (groupNode?.selected && selectedElementCount.value > 1) {
 		onOpenContextMenu(event);
 		return;
@@ -1937,9 +2007,10 @@ const minimapVisibilityDelay = 1000;
 const minimapHideTimeout = ref<NodeJS.Timeout | null>(null);
 const isMinimapVisible = ref(false);
 
-function minimapNodeClassnameFn(node: CanvasNodeOrGroup) {
-	if (isCanvasGroupNode(node)) return 'minimap-node-group';
-	return `minimap-node-${node.data?.render.type.replace(/\./g, '-') ?? 'default'}`;
+function minimapNodeClassnameFn({ id }: InternalNode) {
+	const node = getNode(id);
+	if (node && isCanvasGroupNode(node)) return 'minimap-node-group';
+	return `minimap-node-${node?.data?.render.type.replace(/\./g, '-') ?? 'default'}`;
 }
 
 watch(isPaneMoving, (value) => {
@@ -2041,7 +2112,7 @@ onUnmounted(() => {
 	document.removeEventListener('visibilitychange', onVisibilityChange);
 });
 
-onPaneReady(async () => {
+onInit(async () => {
 	if (props.initialViewport) {
 		await setViewport(props.initialViewport);
 	} else {
@@ -2080,12 +2151,12 @@ watch([nodesSelectionActive, userSelectionRect], ([isActive, rect]) =>
 	emit('update:has-range-selection', isActive || (rect?.width ?? 0) > 0 || (rect?.height ?? 0) > 0),
 );
 
-watch([vueFlow.nodes, () => experimentalNdvStore.nodeNameToBeFocused], ([nodes, toFocusName]) => {
-	const toFocusNode =
-		toFocusName &&
-		(nodes as Array<GraphNode<CanvasNodeData>>).find((n) => n.data.name === toFocusName);
+watch([graphNodes, () => experimentalNdvStore.nodeNameToBeFocused], ([nodes, toFocusName]) => {
+	const toFocusNodeId =
+		toFocusName && nodes.find((n) => !isCanvasGroupNode(n) && n.data?.name === toFocusName)?.id;
+	const toFocusNode = toFocusNodeId ? getInternalNode(toFocusNodeId) : undefined;
 
-	if (!toFocusNode) {
+	if (!toFocusNode || !isInternalCanvasNode(toFocusNode)) {
 		return;
 	}
 
@@ -2122,20 +2193,28 @@ defineExpose({
 <template>
 	<VueFlow
 		:id="id"
-		:nodes="vueFlowNodes"
-		:edges="connections"
+		v-model:nodes="vueFlowNodes"
+		v-model:edges="vueFlowEdges"
 		:class="classes"
 		:style="selectionBoxStyle"
-		:apply-changes="false"
-		:connection-line-options="{ markerEnd: MarkerType.ArrowClosed }"
+		:connection-line-marker-end="MarkerType.ArrowClosed"
 		:connection-radius="60"
+		:connection-mode="ConnectionMode.Loose"
+		:connection-drag-threshold="0"
+		:pane-drag-threshold="0"
+		:edges-reconnectable="false"
+		:elevate-edges-on-select="false"
+		:auto-pan-on-selection="false"
+		:auto-pan-on-node-focus="false"
+		:pro-options="{ hideAttribution: true }"
 		:pan-on-drag="panningMouseButton"
 		pan-on-scroll
 		snap-to-grid
 		:snap-grid="[GRID_SIZE, GRID_SIZE]"
 		:min-zoom="0"
 		:max-zoom="experimentalNdvStore.isZoomedViewEnabled ? experimentalNdvStore.maxCanvasZoom : 4"
-		:selection-key-code="selectionKeyCode"
+		:selection-key-code="selectionKeyCode === true ? null : selectionKeyCode"
+		:selection-on-drag="selectionKeyCode === true"
 		:zoom-activation-key-code="zoomActivationKeyCode"
 		:pan-activation-key-code="panningKeyCode"
 		:disable-keyboard-a11y="true"
@@ -2245,7 +2324,7 @@ defineExpose({
 		toolbar; the selection toolbar would only duplicate it and cover it. -->
 		<CanvasSelectionToolbar
 			v-if="showNodeGroups && soleSelectedGroupId === null"
-			:selected-nodes="selectedNodes"
+			:selected-nodes="selectedInternalNodes"
 			:selection-bounds="selectionBoxBounds"
 			:read-only="readOnly || suppressInteraction"
 			@group-created="onNodeGroupCreated"
@@ -2260,7 +2339,7 @@ defineExpose({
 				aria-label="n8n Minimap"
 				:height="120"
 				:width="200"
-				:position="PanelPosition.BottomLeft"
+				position="bottom-left"
 				pannable
 				zoomable
 				:node-class-name="minimapNodeClassnameFn"

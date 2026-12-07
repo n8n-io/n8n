@@ -1,5 +1,5 @@
 import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
-import { useVueFlow } from '@vue-flow/core';
+import { storeToRefs, useVueFlow, useVueFlowStore } from '@xyflow/vue';
 import type { IWorkflowGroup } from 'n8n-workflow';
 import { isPresent } from '@/app/utils/typesUtils';
 import {
@@ -7,12 +7,13 @@ import {
 	isCanvasGroupNode,
 	parseCanvasGroupNodeId,
 	type BoundingBox,
+	type CanvasConnection,
 	type CanvasGroupNodeData,
+	type CanvasNodeOrGroup,
 } from '../canvas.types';
 import { computeGroupFrameRects } from './useCanvasMapping.groups';
 
 export interface UseCanvasNodeGroupSelectionDeps {
-	canvasId?: string;
 	isEnabled: MaybeRefOrGetter<boolean>;
 	getGroupById: (groupId: string) => IWorkflowGroup | undefined;
 	getGroupForNode: (nodeId: string) => IWorkflowGroup | undefined;
@@ -35,15 +36,11 @@ export interface UseCanvasNodeGroupSelectionDeps {
  * (see `selectedNodeIdsWithGroupMembers` in Canvas.vue).
  */
 export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDeps) {
-	const {
-		getSelectedNodes,
-		addSelectedNodes,
-		removeSelectedNodes,
-		findNode,
-		userSelectionActive,
-		nodesSelectionActive,
-		nodes,
-	} = useVueFlow(deps.canvasId);
+	const { getSelectedNodes, addSelectedNodes, removeSelectedNodes, getNode, getInternalNode } =
+		useVueFlow<CanvasNodeOrGroup, CanvasConnection>();
+	const { userSelectionActive, nodesSelectionActive, nodes } = storeToRefs(
+		useVueFlowStore<CanvasNodeOrGroup, CanvasConnection>(),
+	);
 
 	// Selection snapshot from the last reconciliation — diffing against it
 	// tells user-driven changes apart from our own.
@@ -128,7 +125,7 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 	}
 
 	function applySelection(target: Set<string>, currentIds: Set<string>) {
-		const targetNodes = [...target].map((id) => findNode(id)).filter(isPresent);
+		const targetNodes = [...target].map((id) => getNode(id)).filter(isPresent);
 		if (targetNodes.length === 0) {
 			removeSelectedNodes(getSelectedNodes.value);
 			return;
@@ -138,7 +135,7 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		addSelectedNodes(targetNodes);
 		const nodesToRemove = [...currentIds]
 			.filter((id) => !target.has(id))
-			.map((id) => findNode(id))
+			.map((id) => getNode(id))
 			.filter(isPresent)
 			.filter((node) => node.selected);
 		if (nodesToRemove.length > 0) removeSelectedNodes(nodesToRemove);
@@ -229,8 +226,11 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		let maxY = -Infinity;
 
 		for (const node of selectedNodes) {
-			const { x, y } = node.computedPosition;
-			let { width, height } = node.dimensions;
+			const internalNode = getInternalNode(node.id);
+			if (!internalNode) continue;
+			const { x, y } = internalNode.internals.positionAbsolute;
+			let width = internalNode.measured.width ?? 0;
+			let height = internalNode.measured.height ?? 0;
 			if (isCanvasGroupNode(node)) {
 				const data = node.data as CanvasGroupNodeData;
 				if (!data.isCollapsed) {

@@ -5,9 +5,12 @@ import type { NodeConnectionType } from 'n8n-workflow';
 import { isHitlToolType, NodeConnectionTypes } from 'n8n-workflow';
 
 import { N8nIconButton } from '@n8n/design-system';
-import type { GraphNode } from '@vue-flow/core';
 import { AGENT_NODE_TYPE, AGENT_TOOL_NODE_TYPE } from '@/app/constants';
 import CanvasEdgeTooltip from './CanvasEdgeTooltip.vue';
+import {
+	isCanvasGroupNode,
+	type CanvasNodeOrGroup,
+} from '@/features/workflows/canvas/canvas.types';
 
 const emit = defineEmits<{
 	add: [];
@@ -16,8 +19,8 @@ const emit = defineEmits<{
 
 const props = defineProps<{
 	type: NodeConnectionType;
-	targetNode: GraphNode;
-	sourceNode: GraphNode;
+	targetNode: CanvasNodeOrGroup;
+	sourceNode: CanvasNodeOrGroup;
 }>();
 
 const $style = useCssModule();
@@ -28,13 +31,18 @@ const classes = computed(() => ({
 	[$style.canvasEdgeToolbar]: true,
 }));
 
+// A group node has no node type
+function getNodeType(node: CanvasNodeOrGroup) {
+	return isCanvasGroupNode(node) ? undefined : node.data.type;
+}
+
 const isAddButtonVisible = computed(() => {
 	const isMainConnection = props.type === NodeConnectionTypes.Main;
+	const targetNodeType = getNodeType(props.targetNode);
 	const isToolConnectionToAgent =
 		props.type === NodeConnectionTypes.AiTool &&
-		(props.targetNode.data.type === AGENT_NODE_TYPE ||
-			props.targetNode.data.type === AGENT_TOOL_NODE_TYPE) &&
-		!isHitlToolType(props.sourceNode.data.type);
+		(targetNodeType === AGENT_NODE_TYPE || targetNodeType === AGENT_TOOL_NODE_TYPE) &&
+		!isHitlToolType(getNodeType(props.sourceNode));
 	return isMainConnection || isToolConnectionToAgent;
 });
 

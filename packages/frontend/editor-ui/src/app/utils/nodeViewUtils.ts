@@ -23,12 +23,12 @@ import { jsonParse, NodeConnectionTypes, NodeHelpers, SEND_AND_WAIT_OPERATION } 
 import type { RouteLocation } from 'vue-router';
 import type { ViewportBoundaries } from '@/features/workflows/canvas/canvas.types';
 import {
-	getRectOfNodes,
+	getNodesBounds,
 	type Dimensions,
-	type GraphNode,
+	type InternalNode,
 	type Rect,
-	type ViewportTransform,
-} from '@vue-flow/core';
+	type Viewport,
+} from '@xyflow/vue';
 import * as workflowUtils from 'n8n-workflow/common';
 import { isRecord } from '@n8n/utils/is-record';
 
@@ -587,7 +587,7 @@ export const getNodeViewTab = (route: RouteLocation): string | null => {
 };
 
 export function getBounds(
-	{ x, y, zoom }: ViewportTransform,
+	{ x, y, zoom }: Viewport,
 	{ width, height }: Dimensions,
 ): ViewportBoundaries {
 	const xMin = -x / zoom;
@@ -608,11 +608,11 @@ export function addPadding({ x, y, width, height }: Rect, amount: number): Rect 
 }
 
 export function updateViewportToContainNodes(
-	viewport: ViewportTransform,
+	viewport: Viewport,
 	dimensions: Dimensions,
-	nodes: GraphNode[],
+	nodes: InternalNode[],
 	padding: number,
-): ViewportTransform {
+): Viewport {
 	function computeDelta(start: number, end: number, min: number, max: number) {
 		if (start >= min && end <= max) {
 			// Both ends are already in the range, no need for adjustment
@@ -637,7 +637,7 @@ export function updateViewportToContainNodes(
 	}
 
 	const zoom = viewport.zoom;
-	const rect = addPadding(getRectOfNodes(nodes), padding / zoom);
+	const rect = addPadding(getNodesBounds(nodes), padding / zoom);
 	const { xMax, xMin, yMax, yMin } = getBounds(viewport, dimensions);
 	const dx = computeDelta(rect.x, rect.x + rect.width, xMin, xMax);
 	const dy = computeDelta(rect.y, rect.y + rect.height, yMin, yMax);

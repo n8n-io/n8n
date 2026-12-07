@@ -3,13 +3,13 @@ import { defineStore } from 'pinia';
 import {
 	type Dimensions,
 	type FitView,
-	type GraphNode,
+	type InternalNode,
 	type SetCenter,
 	type SetViewport,
-	type ViewportTransform,
+	type Viewport,
 	type ZoomTo,
-} from '@vue-flow/core';
-import { CanvasNodeRenderType, type CanvasNodeData } from '../canvas.types';
+} from '@xyflow/vue';
+import { CanvasNodeRenderType, type CanvasNode } from '@/features/workflows/canvas/canvas.types';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { CANVAS_ZOOMED_VIEW_EXPERIMENT, NDV_IN_FOCUS_PANEL_EXPERIMENT } from '@/app/constants';
 import type { INodeUi } from '@/Interface';
@@ -28,7 +28,7 @@ export const useExperimentalNdvStore = defineStore('experimentalNdv', () => {
 	);
 	const maxCanvasZoom = computed(() => (isZoomedViewEnabled.value ? 2 : 4));
 
-	const previousViewport = ref<ViewportTransform>();
+	const previousViewport = ref<Viewport>();
 	const collapsedNodes = shallowRef<Partial<Record<string, boolean>>>({});
 	const nodeNameToBeFocused = ref<string | undefined>();
 	const isMapperOpen = ref(false);
@@ -64,19 +64,19 @@ export const useExperimentalNdvStore = defineStore('experimentalNdv', () => {
 	}
 
 	interface FocusNodeOptions {
-		canvasViewport: ViewportTransform;
+		canvasViewport: Viewport;
 		canvasDimensions: Dimensions;
 		setCenter: SetCenter;
 	}
 
 	function focusNode(
-		node: GraphNode<CanvasNodeData>,
+		node: InternalNode<CanvasNode>,
 		{ canvasDimensions, canvasViewport, setCenter }: FocusNodeOptions,
 	) {
 		collapsedNodes.value = { ...collapsedNodes.value, [node.id]: false };
 
 		const topMargin = 80; // pixels
-		const nodeWidth = node.dimensions.width * (isActive(canvasViewport.zoom) ? 1 : 1.5);
+		const nodeWidth = (node.measured.width ?? 0) * (isActive(canvasViewport.zoom) ? 1 : 1.5);
 
 		if (nodeNameToBeFocused.value === node.data.name) {
 			nodeNameToBeFocused.value = undefined;
@@ -95,9 +95,9 @@ export const useExperimentalNdvStore = defineStore('experimentalNdv', () => {
 	}
 
 	interface ToggleZoomModeOptions {
-		canvasViewport: ViewportTransform;
+		canvasViewport: Viewport;
 		canvasDimensions: Dimensions;
-		selectedNodes: Array<GraphNode<CanvasNodeData>>;
+		selectedNodes: Array<InternalNode<CanvasNode>>;
 		setViewport: SetViewport;
 		fitView: FitView;
 		zoomTo: ZoomTo;
@@ -107,7 +107,8 @@ export const useExperimentalNdvStore = defineStore('experimentalNdv', () => {
 	function toggleZoomMode(options: ToggleZoomModeOptions) {
 		if (isActive(options.canvasViewport.zoom)) {
 			if (previousViewport.value === undefined) {
-				void options.fitView({ duration: 200, interpolate: 'linear' });
+				// Keep the Vue Flow 1 default padding (ratio 0.1)
+				void options.fitView({ duration: 200, interpolate: 'linear', padding: '4.5%' });
 				return;
 			}
 

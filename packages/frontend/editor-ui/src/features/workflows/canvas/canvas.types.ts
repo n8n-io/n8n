@@ -10,13 +10,13 @@ import {
 import type {
 	Connection,
 	DefaultEdge,
-	GraphNode,
+	InternalNode,
 	Node,
 	NodeProps,
 	Position,
 	OnConnectStartParams,
-	ViewportTransform,
-} from '@vue-flow/core';
+	Viewport,
+} from '@xyflow/vue';
 import type { AgentCapabilitySummary } from '@n8n/api-types';
 import type { INodeUi } from '@/Interface';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
@@ -129,9 +129,12 @@ export type CanvasNodeAgentRender = {
 	}>;
 };
 
-export interface CanvasNodeData {
+// A type alias, not an interface: Vue Flow node data must be assignable to `Record<string, unknown>`
+export type CanvasNodeData = {
 	id: INodeUi['id'];
 	name: INodeUi['name'];
+	/** The text under the node. Vue Flow 2 has no node `label`, so it is part of the data. */
+	label: string;
 	subtitle: string;
 	type: INodeUi['type'];
 	typeVersion: INodeUi['typeVersion'];
@@ -163,7 +166,7 @@ export interface CanvasNodeData {
 		| CanvasNodeAddNodesRender
 		| CanvasNodeChoicePromptRender
 		| CanvasNodeAgentRender;
-}
+};
 
 export type CanvasNode = Node<CanvasNodeData>;
 
@@ -213,21 +216,21 @@ export interface NodeExecutionSnapshot {
 	iterations: number;
 }
 
-export interface CanvasGroupNodeData {
+export type CanvasGroupNodeData = {
 	group: IWorkflowGroup;
 	nodesRect: { x: number; y: number; width: number; height: number };
 	isCollapsed: boolean;
 	isEmptyGroup?: boolean;
 	executionStatus?: GroupExecutionStatus;
 	allNodesDisabled?: boolean;
-}
+};
 
 export type CanvasGroupNode = Node<CanvasGroupNodeData>;
 
 export type CanvasNodeOrGroup = CanvasNode | CanvasGroupNode;
 
 /** A rendered VueFlow node as auto-layout sees it: a regular node or a group node. */
-export type CanvasLayoutNode = GraphNode<CanvasNodeData> | GraphNode<CanvasGroupNodeData>;
+export type CanvasLayoutNode = InternalNode<CanvasNode> | InternalNode<CanvasGroupNode>;
 export type CanvasLayoutNodeData = CanvasNodeData | CanvasGroupNodeData;
 
 export function isCanvasGroupNode(node: CanvasNodeOrGroup): node is CanvasGroupNode;
@@ -236,14 +239,28 @@ export function isCanvasGroupNode(node: { type?: string }): boolean {
 	return node.type === CANVAS_NODE_GROUP_TYPE;
 }
 
-export interface CanvasConnectionData {
+/** Narrows a measured Vue Flow node of the canvas to a group node. */
+export function isInternalCanvasGroupNode(
+	node: InternalNode<CanvasNodeOrGroup> | CanvasLayoutNode,
+): node is InternalNode<CanvasGroupNode> {
+	return isCanvasGroupNode(node);
+}
+
+/** Narrows a measured Vue Flow node of the canvas to a node that is not a group. */
+export function isInternalCanvasNode(
+	node: InternalNode<CanvasNodeOrGroup> | CanvasLayoutNode,
+): node is InternalNode<CanvasNode> {
+	return !isCanvasGroupNode(node);
+}
+
+export type CanvasConnectionData = {
 	source: CanvasConnectionPort;
 	target: CanvasConnectionPort;
 	status?: 'success' | 'error' | 'pinned' | 'running';
 	maxConnections?: number;
 	// Real workflow endpoints behind this collapsed-group edge, one per merged connection.
 	canonicals?: Connection[];
-}
+};
 
 export type CanvasConnection = DefaultEdge<CanvasConnectionData>;
 
@@ -262,7 +279,7 @@ export interface CanvasInjectionData {
 	initialized: Ref<boolean>;
 	isExecuting: Ref<boolean | undefined>;
 	connectingHandle: Ref<ConnectStartEvent | undefined>;
-	viewport: Ref<ViewportTransform>;
+	viewport: Ref<Viewport>;
 	isExperimentalNdvActive: ComputedRef<boolean>;
 	isPaneMoving: Ref<boolean>;
 }
@@ -303,7 +320,7 @@ export type CanvasEventBusEvents = {
 export interface CanvasNodeInjectionData {
 	id: Ref<string>;
 	data: Ref<CanvasNodeData>;
-	label: Ref<NodeProps['label']>;
+	label: Ref<string>;
 	selected: Ref<NodeProps['selected']>;
 	readOnly: Ref<boolean>;
 	eventBus: Ref<EventBus<CanvasNodeEventBusEvents>>;

@@ -1,7 +1,11 @@
-import type { GraphNode, NodeDragEvent } from '@vue-flow/core';
-import { useVueFlow } from '@vue-flow/core';
+import { useVueFlow, type NodeDragEvent as VueFlowNodeDragEvent } from '@xyflow/vue';
 import type { INodeUi } from '@/Interface';
-import type { CanvasGroupNodeData, CanvasNodeMoveEvent } from '../canvas.types';
+import type {
+	CanvasConnection,
+	CanvasGroupNodeData,
+	CanvasNodeMoveEvent,
+	CanvasNodeOrGroup,
+} from '../canvas.types';
 import {
 	createCanvasGroupNodeId,
 	isCanvasGroupNode,
@@ -15,7 +19,6 @@ import {
 import { applyOffset } from '../canvas.utils';
 
 export interface UseCanvasNodeGroupDragDeps {
-	canvasId?: string;
 	getNodeById: (id: string) => INodeUi | undefined;
 	getGroupById: (groupId: string) => { nodeIds: string[] } | undefined;
 	getGroupForNode: (nodeId: string) => { id: string; nodeIds: string[] } | undefined;
@@ -31,12 +34,14 @@ interface GroupDragSnapshot {
 	initialNodeVisualOffsets: Map<string, { x: number; y: number }>;
 }
 
+type NodeDragEvent = VueFlowNodeDragEvent<CanvasNodeOrGroup>;
+
 /**
  * Translates VueFlow drag events on group title bars into moves of the group's nodes,
  * and keeps the title-bar rect tracking those nodes during a per-node drag.
  */
 export function useCanvasNodeGroupDrag(deps: UseCanvasNodeGroupDragDeps) {
-	const { updateNode, findNode } = useVueFlow(deps.canvasId);
+	const { updateNode, getNode } = useVueFlow<CanvasNodeOrGroup, CanvasConnection>();
 
 	let snapshots = new Map<string, GroupDragSnapshot>();
 	const finalGroupPositions = new Map<string, { x: number; y: number }>();
@@ -49,7 +54,7 @@ export function useCanvasNodeGroupDrag(deps: UseCanvasNodeGroupDragDeps) {
 		return deps.getGroupById(groupId)?.nodeIds ?? [];
 	}
 
-	function snapshotGroup(groupVueFlowNode: GraphNode) {
+	function snapshotGroup(groupVueFlowNode: CanvasNodeOrGroup) {
 		const nodeIds = getGroupNodeIds(groupVueFlowNode.id);
 		if (nodeIds.length === 0) return;
 		const initialNodePositions = new Map<string, { x: number; y: number }>();
@@ -68,7 +73,7 @@ export function useCanvasNodeGroupDrag(deps: UseCanvasNodeGroupDragDeps) {
 		});
 	}
 
-	function applyGroupTitleBarDeltaToNodes(groupVueFlowNode: GraphNode) {
+	function applyGroupTitleBarDeltaToNodes(groupVueFlowNode: CanvasNodeOrGroup) {
 		const snap = snapshots.get(groupVueFlowNode.id);
 		if (!snap) return;
 		const dx = groupVueFlowNode.position.x - snap.initialGroupPos.x;
@@ -105,7 +110,7 @@ export function useCanvasNodeGroupDrag(deps: UseCanvasNodeGroupDragDeps) {
 		return { moves, movedNodeIds, movedGroupIds };
 	}
 
-	function recordFinalPosition(node: GraphNode) {
+	function recordFinalPosition(node: CanvasNodeOrGroup) {
 		if (!isCanvasGroupNode(node)) return;
 		finalGroupPositions.set(node.id, { x: node.position.x, y: node.position.y });
 	}
@@ -115,7 +120,10 @@ export function useCanvasNodeGroupDrag(deps: UseCanvasNodeGroupDragDeps) {
 		finalGroupPositions.clear();
 	}
 
-	function nonGroupMoves(eventNodes: GraphNode[], skip: Set<string>): CanvasNodeMoveEvent[] {
+	function nonGroupMoves(
+		eventNodes: CanvasNodeOrGroup[],
+		skip: Set<string>,
+	): CanvasNodeMoveEvent[] {
 		const out: CanvasNodeMoveEvent[] = [];
 		for (const node of eventNodes) {
 			if (isCanvasGroupNode(node) || skip.has(node.id)) continue;
@@ -165,7 +173,7 @@ export function useCanvasNodeGroupDrag(deps: UseCanvasNodeGroupDragDeps) {
 
 		for (const group of groupsToSync.values()) {
 			const groupVueFlowId = createCanvasGroupNodeId(group.id);
-			if (!findNode(groupVueFlowId)) continue; // title bar not yet rendered
+			if (!getNode(groupVueFlowId)) continue; // title bar not yet rendered
 
 			// Dragged-node overrides are visual positions; lift the unmoved members
 			// from store space to visual space too, so a pushed group's title bar
@@ -220,7 +228,7 @@ export function useCanvasNodeGroupDrag(deps: UseCanvasNodeGroupDragDeps) {
 
 	// Per-tick handler shared by single-node and selection drag:
 	// Group titles → propagate the delta. Group nodes → batch-sync their groups.
-	function handleDragTick(nodes: readonly GraphNode[]) {
+	function handleDragTick(nodes: readonly CanvasNodeOrGroup[]) {
 		const nodesToSync: Array<{ id: string; position: { x: number; y: number } }> = [];
 		for (const node of nodes) {
 			if (isCanvasGroupNode(node)) {
@@ -243,7 +251,7 @@ export function useCanvasNodeGroupDrag(deps: UseCanvasNodeGroupDragDeps) {
 
 	// Shared drag-stop tail: report which expanded groups actually moved and
 	// translate group deltas into member node moves.
-	function finalizeDragStop(eventNodes: GraphNode[]): CanvasNodeMoveEvent[] {
+	function finalizeDragStop(eventNodes: CanvasNodeOrGroup[]): CanvasNodeMoveEvent[] {
 		const { moves: memberMoves, movedNodeIds, movedGroupIds } = collectMemberMoves();
 		if (movedGroupIds.size > 0) {
 			deps.onMovedExpandedGroups?.([...movedGroupIds]);

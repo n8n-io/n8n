@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { N8nIcon, N8nIconButton, N8nInlineTextEdit, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { Handle, Position, useVueFlow } from '@vue-flow/core';
+import { Handle, Position, useVueFlow } from '@xyflow/vue';
 import {
 	computed,
 	inject,
@@ -419,7 +419,7 @@ function onWrapperPointerDown(event: PointerEvent) {
 	const isPartOfSelection = selected.some((n) => n.id === myVueFlowId);
 	if (isPartOfSelection) return;
 
-	removeSelectedNodes(selected);
+	removeSelectedNodes([...selected]);
 }
 </script>
 
@@ -450,9 +450,9 @@ function onWrapperPointerDown(event: PointerEvent) {
 				type="target"
 				:position="Position.Left"
 				:class="[$style.handle, { [$style.connectableHandle]: isConnectable }]"
-				:connectable="isConnectable"
-				:connectable-start="isConnectable"
-				:connectable-end="isConnectable"
+				:is-connectable="isConnectable"
+				:is-connectable-start="isConnectable"
+				:is-connectable-end="isConnectable"
 				:is-valid-connection="isValidConnection"
 			>
 				<CanvasHandleDot v-if="isConnectable" handle-classes="target" />
@@ -462,9 +462,9 @@ function onWrapperPointerDown(event: PointerEvent) {
 				type="source"
 				:position="Position.Right"
 				:class="[$style.handle, { [$style.connectableHandle]: isConnectable }]"
-				:connectable="isConnectable"
-				:connectable-start="isConnectable"
-				:connectable-end="isConnectable"
+				:is-connectable="isConnectable"
+				:is-connectable-start="isConnectable"
+				:is-connectable-end="isConnectable"
 				:is-valid-connection="isValidConnection"
 			>
 				<CanvasHandleDot v-if="isConnectable" handle-classes="source" />

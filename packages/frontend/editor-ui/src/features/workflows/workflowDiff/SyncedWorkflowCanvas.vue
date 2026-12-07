@@ -5,10 +5,11 @@ import type {
 	CanvasConnection,
 	CanvasEventBusEvents,
 	CanvasNode,
+	CanvasNodeOrGroup,
 } from '@/features/workflows/canvas/canvas.types';
 import type { CanvasRenderData } from '@/features/workflows/canvas/canvas.utils';
 import type { CanvasLayoutEvent } from '@/features/workflows/canvas/composables/useCanvasLayout';
-import { useVueFlow } from '@vue-flow/core';
+import { setupVueFlow, type PaddingWithUnit } from '@xyflow/vue';
 import { watch } from 'vue';
 import Canvas from '@/features/workflows/canvas/components/Canvas.vue';
 import { createEventBus } from '@n8n/utils/event-bus';
@@ -21,6 +22,9 @@ const props = defineProps<{
 	applyLayout?: boolean;
 }>();
 
+// Vue Flow 2 reads a number as pixels. This percentage gives the same space as the padding ratio 1 of Vue Flow 1.
+const TIDY_UP_FIT_VIEW_PADDING = '25%';
+
 // Create eventBus for this canvas to communicate with Canvas component
 const eventBus = createEventBus<CanvasEventBusEvents>();
 const {
@@ -28,12 +32,13 @@ const {
 	onViewportChange: onLocalViewportChange,
 	onNodeClick,
 	fitView,
-	findNode,
+	getNode,
+	getInternalNode,
 	addSelectedNodes,
 	onPaneClick,
 	onNodesInitialized,
 	updateNode,
-} = useVueFlow({ id: props.id });
+} = setupVueFlow<CanvasNodeOrGroup, CanvasConnection>({ id: props.id });
 
 // Trigger tidy-up after nodes are initialized if applyLayout is true
 onNodesInitialized(() => {
@@ -74,7 +79,7 @@ async function onTidyUp({ result }: CanvasLayoutEvent) {
 
 	// Zoom to fit after positions are updated
 	setTimeout(() => {
-		void fitView({ padding: 1 });
+		void fitView({ padding: TIDY_UP_FIT_VIEW_PADDING });
 	}, 100);
 }
 
@@ -107,7 +112,7 @@ onNodeClick(({ node }) => triggerNodeClick(node.id));
 onPaneClick(() => {
 	setTimeout(() => {
 		// prevent pane clicks from deselecting nodes
-		const node = findNode(selectedDetailId.value);
+		const node = getNode(selectedDetailId.value);
 		if (!node) {
 			addSelectedNodes([]);
 			return;
@@ -117,16 +122,20 @@ onPaneClick(() => {
 });
 
 watch(selectedDetailId, (id) => {
-	const node = findNode(id);
-	if (!node) {
+	const node = getNode(id);
+	const internalNode = getInternalNode(id);
+	if (!node || !internalNode) {
 		addSelectedNodes([]); // Clear selection if node not found
 		return;
 	}
 	addSelectedNodes([node]); // Add node to selection
-	const desiredPixelPadding = node.dimensions.height * 5;
-	const nodeBoundingSize = Math.max(node.dimensions.width, node.dimensions.height);
+	const { width = 0, height = 0 } = internalNode.measured;
+	const desiredPixelPadding = height * 5;
+	const nodeBoundingSize = Math.max(width, height);
 	const paddingRatio = desiredPixelPadding / nodeBoundingSize;
-	void fitView({ nodes: [node.id], padding: paddingRatio, duration: 500 });
+	// Vue Flow 2 reads a number as pixels. Convert the ratio to the percentage that gives the same space.
+	const padding: PaddingWithUnit = `${(paddingRatio / (2 * (1 + paddingRatio))) * 100}%`;
+	void fitView({ nodes: [{ id: node.id }], padding, duration: 500 });
 });
 </script>
 

@@ -37,9 +37,9 @@ import type { WorkflowDataUpdate } from '@n8n/rest-api-client/api/workflows';
 import type {
 	Connection,
 	Dimensions,
-	ViewportTransform,
+	Viewport,
 	XYPosition as VueFlowXYPosition,
-} from '@vue-flow/core';
+} from '@xyflow/vue';
 import type {
 	CanvasNode,
 	CanvasNodeMoveEvent,
@@ -1738,14 +1738,14 @@ async function onSaveFromWithinExecutionDebug() {
  * Canvas
  */
 
-const viewportTransform = ref<ViewportTransform>({ x: 0, y: 0, zoom: 1 });
+const viewportTransform = ref<Viewport>({ x: 0, y: 0, zoom: 1 });
 const viewportDimensions = ref<Dimensions>({ width: 0, height: 0 });
 
 const viewportBoundaries = computed<ViewportBoundaries>(() =>
 	getBounds(viewportTransform.value, viewportDimensions.value),
 );
 
-function onViewportChange(viewport: ViewportTransform, dimensions: Dimensions) {
+function onViewportChange(viewport: Viewport, dimensions: Dimensions) {
 	viewportTransform.value = viewport;
 	viewportDimensions.value = dimensions;
 	uiStore.nodeViewOffsetPosition = [viewport.x, viewport.y];

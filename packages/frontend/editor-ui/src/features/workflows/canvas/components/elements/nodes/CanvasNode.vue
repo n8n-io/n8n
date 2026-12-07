@@ -12,6 +12,7 @@ import {
 import type {
 	CanvasConnectionPort,
 	CanvasElementPortWithRenderData,
+	CanvasNode,
 	CanvasNodeData,
 	CanvasNodeEventBusEvents,
 	CanvasEventBusEvents,
@@ -24,8 +25,8 @@ import { useNodeConnections } from '@/app/composables/useNodeConnections';
 import { CanvasNodeKey } from '@/app/constants';
 import { injectCanvasRenderData } from '@/features/workflows/canvas/canvas.utils';
 import { useContextMenu } from '@/features/shared/contextMenu/composables/useContextMenu';
-import type { NodeProps, XYPosition } from '@vue-flow/core';
-import { Position } from '@vue-flow/core';
+import type { NodeProps, XYPosition } from '@xyflow/vue';
+import { Position } from '@xyflow/vue';
 import { useCanvas } from '../../../composables/useCanvas';
 import {
 	createCanvasConnectionHandleString,
@@ -38,7 +39,7 @@ import CanvasNodeTrigger from './render-types/parts/CanvasNodeTrigger.vue';
 import { CONFIGURATION_NODE_RADIUS, GRID_SIZE } from '@/app/utils/nodeViewUtils';
 import { getAgentNodeHandleOffsetCss } from '@/features/agents/utils/agentNode';
 
-type Props = NodeProps<CanvasNodeData> & {
+type Props = NodeProps<CanvasNode> & {
 	readOnly?: boolean;
 	canExecute?: boolean;
 	eventBus?: EventBus<CanvasEventBusEvents>;
@@ -318,7 +319,7 @@ function onUpdateClass({ className, add = true }: CanvasNodeEventBusEvents['upda
 
 const id = toRef(props, 'id');
 const data = toRef(props, 'data');
-const label = toRef(props, 'label');
+const label = computed(() => props.data.label);
 const selected = toRef(props, 'selected');
 const readOnly = toRef(props, 'readOnly');
 

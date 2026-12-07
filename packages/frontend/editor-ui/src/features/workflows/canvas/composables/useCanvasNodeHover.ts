@@ -1,5 +1,9 @@
-import { type CanvasNode } from '../canvas.types';
-import { getRectOfNodes, type Rect, type VueFlowStore } from '@vue-flow/core';
+import {
+	type CanvasConnection,
+	type CanvasNode,
+	type CanvasNodeOrGroup,
+} from '@/features/workflows/canvas/canvas.types';
+import { getNodesBounds, type Rect, type VueFlowInstance, type VueFlowState } from '@xyflow/vue';
 import { useThrottleFn } from '@vueuse/core';
 import { type ComputedRef, onMounted, onUnmounted, ref } from 'vue';
 
@@ -9,22 +13,17 @@ import { type ComputedRef, onMounted, onUnmounted, ref } from 'vue';
  */
 export function useCanvasNodeHover(
 	nodesRef: ComputedRef<CanvasNode[]>,
-	store: VueFlowStore,
+	vueFlow: VueFlowInstance<CanvasNodeOrGroup, CanvasConnection>,
+	vueFlowState: VueFlowState<CanvasNodeOrGroup, CanvasConnection>,
 	getHitBox: (rect: Rect) => Rect,
 ) {
 	const id = ref<string | undefined>();
 
 	const recalculate = useThrottleFn(
 		(event: MouseEvent) => {
-			const bounds = store.viewportRef.value?.getBoundingClientRect();
-
-			if (!bounds) {
-				return;
-			}
-
-			const eventCoord = store.project({
-				x: event.clientX - bounds.x,
-				y: event.clientY - bounds.y,
+			const eventCoord = vueFlow.screenToFlowPosition({
+				x: event.clientX,
+				y: event.clientY,
 			});
 
 			const nearbyNodes = nodesRef.value
@@ -33,13 +32,13 @@ export function useCanvasNodeHover(
 						return [];
 					}
 
-					const vueFlowNode = store.nodeLookup.value.get(node.id);
+					const vueFlowNode = vueFlow.getInternalNode(node.id);
 
 					if (!vueFlowNode) {
 						return [];
 					}
 
-					const nodeRect = getRectOfNodes([vueFlowNode]);
+					const nodeRect = getNodesBounds([vueFlowNode]);
 					const hitBox = getHitBox(nodeRect);
 
 					if (
@@ -71,11 +70,11 @@ export function useCanvasNodeHover(
 	);
 
 	onMounted(() => {
-		store.vueFlowRef.value?.addEventListener('mousemove', recalculate);
+		vueFlowState.vueFlowRef?.addEventListener('mousemove', recalculate);
 	});
 
 	onUnmounted(() => {
-		store.vueFlowRef.value?.removeEventListener('mousemove', recalculate);
+		vueFlowState.vueFlowRef?.removeEventListener('mousemove', recalculate);
 	});
 
 	return { id };
