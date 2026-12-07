@@ -214,14 +214,20 @@ describe('runCloudBrowserAgent', () => {
 		/** Runs the agent, then calls the tool as the model would. */
 		async function requestUserAction(
 			result: Awaited<ReturnType<CloudBrowserUserActionHost['requestUserAction']>>,
+			isLoginRequest = true,
 		) {
 			vi.mocked(executeResumableStream).mockResolvedValue(streamResult());
 			const options = makeOptions();
 			vi.mocked(options.userActionHost.requestUserAction).mockResolvedValue(result);
 			await runCloudBrowserAgent(options);
 			const tool = agents[0].tools.find((t) => t.name === 'browser_request_user_action');
-			const output = await tool?.handler?.({ reason: 'Sign in to Acme.' }, {} as never);
-			expect(options.userActionHost.requestUserAction).toHaveBeenCalledTimes(1);
+			const output = await tool?.handler?.(
+				{ reason: 'Sign in to Acme.', isLoginRequest },
+				{} as never,
+			);
+			expect(options.userActionHost.requestUserAction).toHaveBeenCalledExactlyOnceWith({
+				isLoginRequest,
+			});
 			return output;
 		}
 
@@ -236,6 +242,12 @@ describe('runCloudBrowserAgent', () => {
 			expect(
 				await requestUserAction({ returned: false, error: 'The browser task has ended.' }),
 			).toEqual({ controlReturned: false, error: 'The browser task has ended.' });
+		});
+
+		it('tells the host when the action is not a sign-in', async () => {
+			expect(await requestUserAction({ returned: true }, false)).toMatchObject({
+				controlReturned: true,
+			});
 		});
 	});
 
@@ -294,6 +306,74 @@ describe('runCloudBrowserAgent', () => {
 			buildResumeData({ approved: true }),
 		);
 		expect(options.waitForConfirmation).toHaveBeenCalledWith('request-1');
+	});
+
+	it('ends the run when the agent calls report_result', async () => {
+		vi.mocked(executeResumableStream).mockResolvedValue(streamResult());
+
+		await runCloudBrowserAgent(makeOptions());
+
+		const reportTool = agents[0].tools.find((tool) => tool.name === 'report_result');
+		expect(reportTool?.endsTurn?.({ recorded: true })).toBe(true);
+	});
+
+	describe('report reminder', () => {
+		/** Runs the agent and returns the input boundary hook it streams with. */
+		async function inputBoundary({ reports = false } = {}) {
+			if (reports) reportWhileStreaming({ outcome: 'succeeded', summary: '$20 a month' });
+			else vi.mocked(executeResumableStream).mockResolvedValue(streamResult());
+			const options = makeOptions();
+			vi.mocked(options.userActionHost.drainUserControlNotes).mockReturnValue([]);
+			await runCloudBrowserAgent(options);
+			return agents[0].stream.mock.calls[0][1].onInputBoundary;
+		}
+
+		const ending = (canContinue = true) => ({
+			messages: [],
+			lastCreatedAt: 0,
+			completing: true,
+			canContinue,
+		});
+
+		it('asks the agent once to call report_result when it ends without a report', async () => {
+			const onInputBoundary = await inputBoundary();
+
+			const first = await onInputBoundary(ending());
+			const second = await onInputBoundary(ending());
+
+			expect(first).toEqual([
+				{
+					id: expect.any(String),
+					createdAt: expect.any(Date),
+					role: 'user',
+					content: [
+						{
+							type: 'text',
+							text: 'You ended without calling report_result. Call it now with how the task ended and your summary. Do not use the browser again.',
+						},
+					],
+				},
+			]);
+			expect(second).toEqual([]);
+		});
+
+		it('does not remind an agent that already reported', async () => {
+			const onInputBoundary = await inputBoundary({ reports: true });
+
+			expect(await onInputBoundary(ending())).toEqual([]);
+		});
+
+		it('does not remind the agent when the run cannot continue', async () => {
+			const onInputBoundary = await inputBoundary();
+
+			expect(await onInputBoundary(ending(false))).toEqual([]);
+		});
+
+		it('does not remind the agent before it ends', async () => {
+			const onInputBoundary = await inputBoundary();
+
+			expect(await onInputBoundary({ ...ending(), completing: false })).toEqual([]);
+		});
 	});
 
 	describe('user control notes', () => {
@@ -384,6 +464,24 @@ describe('runCloudBrowserAgent', () => {
 });
 
 describe('buildTaskMessage', () => {
+	it("gives the user's request and the context from the conversation after the goal", () => {
+		const message = buildTaskMessage({
+			goal: 'Find the price of the Pro plan on example.com',
+			userRequest: 'How much is the Pro plan?',
+			context: 'The user means the example.com plan from the earlier answer.',
+			startUrl: 'https://example.com/pricing',
+		});
+
+		expect(message).toBe(
+			[
+				'Goal: Find the price of the Pro plan on example.com',
+				"The user's request, in their own words: How much is the Pro plan?",
+				'Context from the conversation: The user means the example.com plan from the earlier answer.',
+				'Start URL: https://example.com/pricing',
+			].join('\n'),
+		);
+	});
+
 	it('lists each credential to create with its fields', () => {
 		const message = buildTaskMessage({
 			goal: 'Save the test login',

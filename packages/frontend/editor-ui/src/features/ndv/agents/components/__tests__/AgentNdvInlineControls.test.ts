@@ -30,6 +30,7 @@ const CapabilitiesStub = {
 		'taskRefs',
 		'reloadKey',
 		'sections',
+		'rowVariant',
 	],
 	emits: [
 		'add-tool',
@@ -147,6 +148,7 @@ describe('AgentNdvInlineControls', () => {
 		const capabilities = wrapper.findComponent(CapabilitiesStub);
 		expect(capabilities.props('sections')).toEqual(['tools', 'skills']);
 		expect(capabilities.props('skills')).toEqual(appliedSkills);
+		expect(capabilities.props('rowVariant')).toBe('chipRow');
 	});
 
 	it('routes panel edits and tool actions to the inline adapter', async () => {

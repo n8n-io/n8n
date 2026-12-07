@@ -28,6 +28,15 @@ export interface SessionTimelineMetadata {
 	durationLabel: string;
 }
 
+/** A send started by the panel, from the composer or a queued handoff. */
+export interface AgentChatSend {
+	text: string;
+	isFirstMessage: boolean;
+	fromQueuedMessage?: true;
+	/** Register a callback for the first server acknowledgement of this request. */
+	onAccepted: (callback: () => void) => void;
+}
+
 export interface AgentContinueLoadedEvent {
 	sessionId: string;
 	count: number;
@@ -175,7 +184,7 @@ export interface TelemetrySchema {
 	source: string;
 }
 
-export type WorkflowToolRef = AgentJsonToolConfig & { type: 'workflow' };
+export type WorkflowToolRef = Extract<AgentJsonToolConfig, { type: 'workflow' }>;
 
 export type {
 	NodeToolConfig,

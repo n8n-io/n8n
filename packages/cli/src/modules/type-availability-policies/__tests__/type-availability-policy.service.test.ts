@@ -15,7 +15,12 @@ import type { TypeAvailabilityPolicyScopeRepository } from '../database/reposito
 import type { TypeAvailabilityPolicyRepository } from '../database/repositories/type-availability-policy.repository';
 import { TypeAvailabilityPolicy } from '../database/entities/type-availability-policy.entity';
 import { TypeAvailabilityPolicyScope } from '../database/entities/type-availability-policy-scope.entity';
-import { unconfiguredScope, type EffectivePolicy } from '../effective-policy';
+import {
+	unconfiguredScope,
+	type EffectivePolicy,
+	type ProjectEffectivePolicy,
+} from '../effective-policy';
+import type { ListTypes } from '../listed-node-types';
 import type { PolicyAttachment, PolicyRule } from '../policy-rule.types';
 import type { TypeAvailabilityPolicySnapshot } from '../type-availability-policy-snapshot';
 import {
@@ -853,6 +858,169 @@ describe('TypeAvailabilityPolicyService', () => {
 		});
 	});
 
+	describe('deleteProjectPolicy', () => {
+		const PROJECT_ID = 'project-1';
+		const nodeScope = makeScope({
+			id: 'scope-node',
+			kind: NODE_TYPES_KIND,
+			projectId: PROJECT_ID,
+			version: 3,
+		});
+		const credentialScope = makeScope({
+			id: 'scope-credential',
+			kind: CREDENTIAL_TYPES_KIND,
+			projectId: PROJECT_ID,
+			version: 2,
+		});
+		const nodeDocument = makePolicy({ id: 'policy-node', kind: NODE_TYPES_KIND });
+		const credentialDocument = makePolicy({
+			id: 'policy-credential',
+			kind: CREDENTIAL_TYPES_KIND,
+			rules: [],
+		});
+		const attachment = (policy: TypeAvailabilityPolicy): PolicyAttachment => ({
+			policyId: policy.id,
+			rules: policy.rules,
+			priority: 0,
+			isFloor: false,
+		});
+
+		const arrangeScopes = (
+			node: TypeAvailabilityPolicyScope | null,
+			credential: TypeAvailabilityPolicyScope | null,
+		) => {
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (kind) =>
+				kind === NODE_TYPES_KIND ? node : credential,
+			);
+		};
+
+		const arrangeBothKinds = () => {
+			arrangeScopes(nodeScope, credentialScope);
+			attachmentRepository.listAttachmentsForScopes.mockResolvedValue(
+				new Map([
+					[nodeScope.id, [attachment(nodeDocument)]],
+					[credentialScope.id, [attachment(credentialDocument)]],
+				]),
+			);
+		};
+
+		it('throws NotFoundError when the project has no scope of either kind', async () => {
+			arrangeScopes(null, null);
+
+			await expect(
+				service.deleteProjectPolicy(
+					PROJECT_ID,
+					{ [NODE_TYPES_KIND]: 4, [CREDENTIAL_TYPES_KIND]: 4 },
+					'user-1',
+				),
+			).rejects.toThrow(NotFoundError);
+			expect(scopeRepository.deleteScope).not.toHaveBeenCalled();
+			expect(snapshot.refreshAfterWrite).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{ stale: 'node types', versions: { [NODE_TYPES_KIND]: 2, [CREDENTIAL_TYPES_KIND]: 2 } },
+			{ stale: 'credential types', versions: { [NODE_TYPES_KIND]: 3, [CREDENTIAL_TYPES_KIND]: 1 } },
+		])(
+			'throws ConflictError on a stale $stale version and deletes nothing',
+			async ({ versions }) => {
+				arrangeBothKinds();
+
+				await expect(service.deleteProjectPolicy(PROJECT_ID, versions, 'user-1')).rejects.toThrow(
+					ConflictError,
+				);
+				expect(scopeRepository.deleteScope).not.toHaveBeenCalled();
+				expect(snapshot.refreshAfterWrite).not.toHaveBeenCalled();
+				expect(eventService.emit).not.toHaveBeenCalled();
+			},
+		);
+
+		it('names the stale kind in the conflict message', async () => {
+			arrangeBothKinds();
+
+			await expect(
+				service.deleteProjectPolicy(
+					PROJECT_ID,
+					{ [NODE_TYPES_KIND]: 3, [CREDENTIAL_TYPES_KIND]: 1 },
+					'user-1',
+				),
+			).rejects.toThrow(
+				'The credential-types policy scope has changed since it was last read (expected version 1, found 2)',
+			);
+		});
+
+		it('expects version 0 for a kind with no scope', async () => {
+			arrangeScopes(nodeScope, null);
+			attachmentRepository.listAttachmentsForScopes.mockResolvedValue(new Map());
+
+			await expect(
+				service.deleteProjectPolicy(
+					PROJECT_ID,
+					{ [NODE_TYPES_KIND]: 3, [CREDENTIAL_TYPES_KIND]: 1 },
+					'user-1',
+				),
+			).rejects.toThrow(ConflictError);
+
+			await service.deleteProjectPolicy(
+				PROJECT_ID,
+				{ [NODE_TYPES_KIND]: 3, [CREDENTIAL_TYPES_KIND]: 0 },
+				'user-1',
+			);
+			expect(scopeRepository.deleteScope).toHaveBeenCalledTimes(1);
+			expect(scopeRepository.deleteScope).toHaveBeenCalledWith(nodeScope.id, ROOT);
+		});
+
+		it('locks both scopes, then deletes them and keeps their documents', async () => {
+			arrangeBothKinds();
+
+			await service.deleteProjectPolicy(
+				PROJECT_ID,
+				{ [NODE_TYPES_KIND]: 3, [CREDENTIAL_TYPES_KIND]: 2 },
+				'user-1',
+			);
+
+			expect(scopeRepository.findScopeByKindAndProject.mock.calls).toEqual([
+				[NODE_TYPES_KIND, PROJECT_ID, ROOT, true],
+				[CREDENTIAL_TYPES_KIND, PROJECT_ID, ROOT, true],
+			]);
+			expect(scopeRepository.deleteScope).toHaveBeenCalledWith(nodeScope.id, ROOT);
+			expect(scopeRepository.deleteScope).toHaveBeenCalledWith(credentialScope.id, ROOT);
+			expect(policyRepository.deletePolicy).not.toHaveBeenCalled();
+			expect(snapshot.refreshAfterWrite).toHaveBeenCalledTimes(1);
+		});
+
+		it('emits a scope event per deleted scope, with its attachments', async () => {
+			arrangeBothKinds();
+
+			await service.deleteProjectPolicy(
+				PROJECT_ID,
+				{ [NODE_TYPES_KIND]: 3, [CREDENTIAL_TYPES_KIND]: 2 },
+				'user-1',
+			);
+
+			expect(eventService.emit).toHaveBeenCalledTimes(2);
+			expect(eventService.emit).toHaveBeenCalledWith('node-type-policy-scope-deleted', {
+				updatedBy: 'user-1',
+				kind: NODE_TYPES_KIND,
+				projectId: PROJECT_ID,
+				scopeId: nodeScope.id,
+				before: { defaultAction: 'allow', version: 3, attachments: [attachment(nodeDocument)] },
+			});
+			expect(eventService.emit).toHaveBeenCalledWith('node-type-policy-scope-deleted', {
+				updatedBy: 'user-1',
+				kind: CREDENTIAL_TYPES_KIND,
+				projectId: PROJECT_ID,
+				scopeId: credentialScope.id,
+				before: {
+					defaultAction: 'allow',
+					version: 2,
+					attachments: [attachment(credentialDocument)],
+				},
+			});
+		});
+	});
+
 	describe('getPolicyDocument', () => {
 		it('scopes the lookup by kind, so an id alone cannot reach another kind', async () => {
 			const policy = makePolicy();
@@ -1501,7 +1669,10 @@ describe('TypeAvailabilityPolicyService', () => {
 			]);
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'node-type-policy-saved',
-				expect.objectContaining({ shadowWarningCount: 1, notLoadedWarningCount: 1 }),
+				expect.objectContaining({
+					shadowWarningCount: 1,
+					notLoadedWarningCount: 1,
+				}),
 			);
 		});
 
@@ -1596,6 +1767,339 @@ describe('TypeAvailabilityPolicyService', () => {
 
 			expect(scopeRepository.updateDefaultAction).not.toHaveBeenCalled();
 			expect(scopeRepository.bumpVersion).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('blockedByInstance warnings', () => {
+		const instanceScope = makeScope({ id: 'scope-instance', defaultAction: 'deny', version: 4 });
+		const projectScope = makeScope({
+			id: 'scope-project',
+			projectId: PROJECT_ID,
+			defaultAction: 'allow',
+			version: 1,
+		});
+		const allowSlack: PolicyRule = {
+			id: 'r-allow',
+			action: 'allow',
+			selector: { kind: 'name', value: 'n8n-nodes-base.slack' },
+		};
+		const allowSlackAgain: PolicyRule = { ...allowSlack, id: 'r-again' };
+		const allowMissingPackage: PolicyRule = {
+			id: 'r-missing',
+			action: 'allow',
+			selector: { kind: 'package', value: 'n8n-nodes-mcp' },
+		};
+		const fixtureRules = [allowSlack, allowSlackAgain, allowMissingPackage];
+		const fixtureWarnings = [
+			{ kind: 'blockedByInstance', ruleId: 'r-allow' },
+			{ kind: 'shadowed', ruleId: 'r-again', shadowedByRuleId: 'r-allow' },
+			{ kind: 'notLoaded', ruleId: 'r-missing' },
+		];
+
+		/** The instance denies by default; the project has `projectRules` stored, or no scope at all. */
+		function arrange(projectRules: readonly PolicyRule[] | null, instanceDefault = 'deny') {
+			const instance = makeScope({ ...instanceScope, defaultAction: instanceDefault as 'deny' });
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) =>
+				projectId === null ? instance : projectRules ? projectScope : null,
+			);
+			attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) =>
+				scopeId === projectScope.id && projectRules
+					? [{ policyId: 'policy-project', rules: projectRules, priority: 0, isFloor: false }]
+					: [],
+			);
+		}
+
+		it('warns about a project allow of a tool variant when the instance denies its base node', async () => {
+			nodeTypes.resolveBaseName.mockImplementation((name) => ({
+				baseName: name.replace(/Tool$/, ''),
+				isSyntheticTool: name.endsWith('Tool'),
+			}));
+			const allowGmailTool: PolicyRule = {
+				id: 'r-tool',
+				action: 'allow',
+				selector: { kind: 'name', value: 'n8n-nodes-base.gmailTool' },
+			};
+			const denyGmail: PolicyRule = {
+				id: 'r-deny-gmail',
+				action: 'deny',
+				selector: { kind: 'name', value: 'n8n-nodes-base.gmail' },
+			};
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) =>
+				projectId === null ? makeScope({ defaultAction: 'allow' }) : projectScope,
+			);
+			attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) => [
+				{
+					policyId: 'p',
+					rules: scopeId === projectScope.id ? [allowGmailTool] : [denyGmail],
+					priority: 0,
+					isFloor: false,
+				},
+			]);
+
+			const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+			expect(read.warnings).toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-tool' });
+		});
+
+		it('does not warn about a project allow of a base node when the instance delegates its tool variant', async () => {
+			nodeTypes.resolveBaseName.mockImplementation((name) => ({
+				baseName: name.replace(/Tool$/, ''),
+				isSyntheticTool: name.endsWith('Tool'),
+			}));
+			const delegateSlackTool: PolicyRule = {
+				id: 'r-delegate-tool',
+				action: 'delegate',
+				selector: { kind: 'name', value: 'n8n-nodes-base.slackTool' },
+			};
+			const denySlack: PolicyRule = {
+				id: 'r-deny-slack',
+				action: 'deny',
+				selector: { kind: 'name', value: 'n8n-nodes-base.slack' },
+			};
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) =>
+				projectId === null ? makeScope({ defaultAction: 'allow' }) : projectScope,
+			);
+			attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) => [
+				{
+					policyId: 'p',
+					rules: scopeId === projectScope.id ? [allowSlack] : [delegateSlackTool, denySlack],
+					priority: 0,
+					isFloor: false,
+				},
+			]);
+
+			const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+			expect(read.warnings).toEqual([]);
+		});
+
+		describe('getEffectivePolicyWithWarnings', () => {
+			it('returns the same warnings as the project save', async () => {
+				arrange(null);
+				scopeRepository.createScopeIfAbsent.mockResolvedValue({
+					scope: projectScope,
+					created: true,
+				});
+				policyRepository.createPolicy.mockResolvedValue(
+					makePolicy({ rules: fixtureRules, version: 1 }),
+				);
+				scopeRepository.findScopeById.mockResolvedValue(projectScope);
+				const saved = await service.setEffectivePolicy(
+					KIND,
+					PROJECT_ID,
+					{ rules: fixtureRules, defaultAction: 'allow' },
+					0,
+					'user-1',
+				);
+
+				arrange(fixtureRules);
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(saved.warnings).toEqual(fixtureWarnings);
+				expect(read.warnings).toEqual(fixtureWarnings);
+				expect(read.rules).toEqual(fixtureRules);
+			});
+
+			it('returns no warnings for a project with no stored policy', async () => {
+				arrange(null);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(read.warnings).toEqual([]);
+				expect(read.version).toBe(0);
+			});
+
+			it('reads the instance policy only for a project scope', async () => {
+				arrange(null);
+				scopeRepository.findScopeByKindAndProject.mockResolvedValue(
+					makeScope({ defaultAction: 'deny' }),
+				);
+				attachmentRepository.listAttachmentsForScope.mockResolvedValue([
+					{ policyId: 'p', rules: [allowSlack], priority: 0, isFloor: false },
+				]);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, null);
+
+				expect(read.warnings).toEqual([]);
+				// Only the read of the instance scope itself, no second read for the lint.
+				expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledTimes(1);
+			});
+
+			it('skips the instance read when the project has only deny rules', async () => {
+				arrange([RULE]);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(read.warnings).toEqual([]);
+				expect(scopeRepository.findScopeByKindAndProject).not.toHaveBeenCalledWith(
+					KIND,
+					null,
+					expect.anything(),
+				);
+			});
+
+			it('returns stored rules that fail validation, with warnings, and writes nothing', async () => {
+				const credentialOnly: PolicyRule = {
+					id: 'r-bad',
+					action: 'allow',
+					selector: { kind: 'package', value: 'n8n-creds-base' },
+				};
+				arrange([credentialOnly]);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(read.rules).toEqual([credentialOnly]);
+				expect(read.warnings).toEqual([{ kind: 'notLoaded', ruleId: 'r-bad' }]);
+				expect(transactionRunner.run).not.toHaveBeenCalled();
+				expect(policyRepository.updateRules).not.toHaveBeenCalled();
+			});
+
+			it('shows a change to the instance policy on the next read', async () => {
+				arrange(fixtureRules);
+				const before = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				arrange(fixtureRules, 'allow');
+				const after = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(before.warnings).toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-allow' });
+				expect(after.warnings).not.toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-allow' });
+			});
+
+			it('lints the rules of every attached document in evaluation order', async () => {
+				arrange(null);
+				scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) =>
+					projectId === null ? makeScope({ defaultAction: 'deny' }) : projectScope,
+				);
+				const denySlack: PolicyRule = { ...RULE, id: 'r-deny' };
+				attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) =>
+					scopeId === projectScope.id
+						? [
+								{ policyId: 'late', rules: [allowSlack], priority: 1, isFloor: false },
+								{ policyId: 'early', rules: [denySlack], priority: 0, isFloor: false },
+							]
+						: [],
+				);
+
+				const read = await service.getEffectivePolicyWithWarnings(KIND, PROJECT_ID);
+
+				expect(read.warnings).toEqual([
+					{ kind: 'shadowed', ruleId: 'r-allow', shadowedByRuleId: 'r-deny' },
+				]);
+			});
+		});
+
+		describe('setEffectivePolicy', () => {
+			beforeEach(() => {
+				attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([projectScope.id]);
+			});
+
+			it('warns about a project allow that the instance denies', async () => {
+				arrange(null);
+				scopeRepository.createScopeIfAbsent.mockResolvedValue({
+					scope: projectScope,
+					created: true,
+				});
+				policyRepository.createPolicy.mockResolvedValue(
+					makePolicy({ rules: [allowSlack], version: 1 }),
+				);
+				scopeRepository.findScopeById.mockResolvedValue(projectScope);
+
+				const result = await service.setEffectivePolicy(
+					KIND,
+					PROJECT_ID,
+					{ rules: [allowSlack], defaultAction: 'allow' },
+					0,
+					'user-1',
+				);
+
+				expect(result.warnings).toEqual([{ kind: 'blockedByInstance', ruleId: 'r-allow' }]);
+			});
+
+			it('never warns at instance scope', async () => {
+				arrange(null);
+				scopeRepository.findScopeByKindAndProject.mockResolvedValue(null);
+				scopeRepository.createScopeIfAbsent.mockResolvedValue({
+					scope: makeScope({ defaultAction: 'deny', version: 1 }),
+					created: true,
+				});
+				policyRepository.createPolicy.mockResolvedValue(
+					makePolicy({ rules: [allowSlack], version: 1 }),
+				);
+				scopeRepository.findScopeById.mockResolvedValue(makeScope({ defaultAction: 'deny' }));
+
+				const result = await service.setEffectivePolicy(
+					KIND,
+					null,
+					{ rules: [allowSlack], defaultAction: 'deny' },
+					0,
+					'user-1',
+				);
+
+				expect(result.warnings).toEqual([]);
+			});
+
+			it('rejects malformed rules before it checks the project type', async () => {
+				projectRepository.findTypesByIds.mockResolvedValue([{ id: PROJECT_ID, type: 'personal' }]);
+				const credentialOnly: PolicyRule = {
+					id: 'r-bad',
+					action: 'allow',
+					selector: { kind: 'package', value: 'n8n-creds-base' },
+				};
+
+				await expect(
+					service.setEffectivePolicy(
+						KIND,
+						PROJECT_ID,
+						{ rules: [credentialOnly], defaultAction: 'allow' },
+						0,
+						'user-1',
+					),
+				).rejects.toThrow('Package rule names "n8n-creds-base"');
+			});
+		});
+
+		describe('setTypeAccess', () => {
+			it('returns the warning when the change leaves the rules as they are', async () => {
+				arrange([allowSlack]);
+
+				const result = await service.setTypeAccess(KIND, PROJECT_ID, [], 1, 'user-1');
+
+				expect(result.warnings).toEqual([{ kind: 'blockedByInstance', ruleId: 'r-allow' }]);
+				expect(transactionRunner.run).not.toHaveBeenCalled();
+			});
+
+			it('keeps the warning on an untouched blocked rule when the change edits the rules', async () => {
+				arrange([allowSlack]);
+				scopeRepository.createScopeIfAbsent.mockResolvedValue({
+					scope: projectScope,
+					created: false,
+				});
+				scopeRepository.findScopeById.mockResolvedValue(projectScope);
+				policyRepository.createPolicy.mockResolvedValue(makePolicy({ rules: [allowSlack] }));
+				attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([projectScope.id]);
+
+				const result = await service.setTypeAccess(
+					KIND,
+					PROJECT_ID,
+					[{ type: 'n8n-nodes-base.github', access: 'allow' }],
+					1,
+					'user-1',
+				);
+
+				expect(result.warnings).toContainEqual({ kind: 'blockedByInstance', ruleId: 'r-allow' });
+			});
+		});
+
+		describe('policy document writes', () => {
+			it('never carry the warning, since a document has no project', async () => {
+				arrange(null);
+				policyRepository.createPolicy.mockResolvedValue(makePolicy({ rules: [allowSlack] }));
+
+				const result = await service.createPolicyDocument(KIND, [allowSlack], 'user-1');
+
+				expect(result.warnings).toEqual([]);
+				expect(scopeRepository.findScopeByKindAndProject).not.toHaveBeenCalled();
+			});
 		});
 	});
 
@@ -1771,6 +2275,26 @@ describe('TypeAvailabilityPolicyService', () => {
 				},
 			},
 			{
+				write: 'deleteProjectPolicy',
+				events: ['node-type-policy-scope-deleted'],
+				act: async (ctx) => {
+					scopeRepository.findScopeByKindAndProject.mockImplementation(async (kind) =>
+						kind === NODE_TYPES_KIND ? makeScope({ projectId: 'project-1', version: 1 }) : null,
+					);
+					attachmentRepository.listAttachmentsForScopes.mockResolvedValue(
+						new Map([
+							['scope-1', [{ policyId: 'policy-1', rules: [], priority: 0, isFloor: false }]],
+						]),
+					);
+					return await service.deleteProjectPolicy(
+						'project-1',
+						{ [NODE_TYPES_KIND]: 1, [CREDENTIAL_TYPES_KIND]: 0 },
+						'user-1',
+						ctx,
+					);
+				},
+			},
+			{
 				write: 'replaceAttachments',
 				events: ['node-type-policy-attachments-updated'],
 				act: async (ctx) => {
@@ -1886,6 +2410,26 @@ describe('TypeAvailabilityPolicyService', () => {
 					{ name: GMAIL, access: 'allow', matchedRuleId: null },
 				],
 			});
+		});
+
+		it('evaluates a node type that is not installed by its name and its package', async () => {
+			const BROWSERLESS = 'n8n-nodes-browserless.browserless';
+			const TAVILY = 'n8n-nodes-tavily.tavily';
+			givenInstanceRules([
+				{ id: 'deny-browserless', action: 'deny', selector: { kind: 'name', value: BROWSERLESS } },
+				{
+					id: 'delegate-tavily',
+					action: 'delegate',
+					selector: { kind: 'package', value: 'n8n-nodes-tavily' },
+				},
+			]);
+
+			const result = await service.getInstanceAccess(KIND, [BROWSERLESS, TAVILY]);
+
+			expect(result.types).toEqual([
+				{ name: BROWSERLESS, access: 'deny', matchedRuleId: 'deny-browserless' },
+				{ name: TAVILY, access: 'delegate', matchedRuleId: 'delegate-tavily' },
+			]);
 		});
 
 		it('reports the default action with no rule when the scope is unconfigured', async () => {
@@ -2039,6 +2583,510 @@ describe('TypeAvailabilityPolicyService', () => {
 					{ name: 'googleSheetsOAuth2Api', access: 'allow', matchedRuleId: 'allow-sheets' },
 					{ name: 'googleOAuth2Api', access: 'deny', matchedRuleId: 'deny-oauth2' },
 				]);
+			});
+		});
+	});
+
+	describe('getProjectAccess', () => {
+		const PROJECT_ID = 'project-1';
+		const SLACK = 'n8n-nodes-base.slack';
+		const NOTION = 'n8n-nodes-base.notion';
+		const GMAIL = 'n8n-nodes-base.gmail';
+		const GMAIL_TOOL = 'n8n-nodes-base.gmailTool';
+
+		type ScopeSetup = {
+			rules: PolicyRule[];
+			defaultAction?: TypeAvailabilityPolicyScope['defaultAction'];
+			version?: number;
+		};
+
+		/** `project: null` leaves the project without a scope row. */
+		function givenScopes(instance: ScopeSetup, project: ScopeSetup | null) {
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) => {
+				const setup = projectId === null ? instance : project;
+				if (!setup) return null;
+				return makeScope({
+					id: projectId === null ? 'instance-scope' : 'project-scope',
+					projectId,
+					defaultAction: setup.defaultAction ?? 'allow',
+					version: setup.version ?? 1,
+				});
+			});
+			attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) => [
+				{
+					policyId: `${scopeId}-policy`,
+					rules: scopeId === 'instance-scope' ? instance.rules : (project?.rules ?? []),
+					priority: 0,
+					isFloor: false,
+				},
+			]);
+		}
+
+		const delegateNotion: PolicyRule = {
+			id: 'delegate-notion',
+			action: 'delegate',
+			selector: { kind: 'name', value: NOTION },
+		};
+
+		it('reports a delegated type that the project opts in to as allowed by the project', async () => {
+			givenScopes(
+				{ rules: [delegateNotion] },
+				{
+					rules: [
+						{ id: 'allow-notion', action: 'allow', selector: { kind: 'name', value: NOTION } },
+					],
+				},
+			);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [NOTION]);
+
+			expect(result.types).toEqual([
+				{
+					name: NOTION,
+					access: 'allow',
+					scope: 'project',
+					matchedRuleId: 'allow-notion',
+					optInAvailable: false,
+					blockedAllow: false,
+				},
+			]);
+		});
+
+		it('reports a type that the instance restricts as restricted by the instance, with the project allow blocked', async () => {
+			givenScopes(
+				{ rules: [{ id: 'deny-slack', action: 'deny', selector: { kind: 'name', value: SLACK } }] },
+				{
+					rules: [{ id: 'allow-slack', action: 'allow', selector: { kind: 'name', value: SLACK } }],
+				},
+			);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [SLACK]);
+
+			expect(result.types).toEqual([
+				{
+					name: SLACK,
+					access: 'deny',
+					scope: 'instance',
+					matchedRuleId: 'deny-slack',
+					optInAvailable: false,
+					blockedAllow: true,
+				},
+			]);
+		});
+
+		it('flags a blocked project allow for each type that a package rule matches and the instance restricts', async () => {
+			givenScopes(
+				{ rules: [{ id: 'deny-slack', action: 'deny', selector: { kind: 'name', value: SLACK } }] },
+				{
+					rules: [
+						{
+							id: 'allow-base',
+							action: 'allow',
+							selector: { kind: 'package', value: 'n8n-nodes-base' },
+						},
+					],
+				},
+			);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [GMAIL, SLACK]);
+
+			expect(result.types).toEqual([
+				expect.objectContaining({ name: GMAIL, access: 'allow', blockedAllow: false }),
+				expect.objectContaining({ name: SLACK, access: 'deny', blockedAllow: true }),
+			]);
+		});
+
+		it('reports a delegated type without an opt-in as restricted by the instance, with opt-in available', async () => {
+			givenScopes({ rules: [delegateNotion] }, null);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [NOTION]);
+
+			expect(result.types).toEqual([
+				{
+					name: NOTION,
+					access: 'deny',
+					scope: 'instance',
+					matchedRuleId: 'delegate-notion',
+					optInAvailable: true,
+					blockedAllow: false,
+				},
+			]);
+		});
+
+		it('reports a delegated type under a project deny default as restricted by the project, with opt-in available', async () => {
+			givenScopes({ rules: [delegateNotion] }, { rules: [], defaultAction: 'deny' });
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [NOTION]);
+
+			expect(result.types).toEqual([
+				{
+					name: NOTION,
+					access: 'deny',
+					scope: 'project',
+					matchedRuleId: null,
+					optInAvailable: true,
+					blockedAllow: false,
+				},
+			]);
+		});
+
+		it('reports a type that only the project restricts as restricted by the project', async () => {
+			givenScopes(
+				{ rules: [] },
+				{ rules: [{ id: 'deny-gmail', action: 'deny', selector: { kind: 'name', value: GMAIL } }] },
+			);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [GMAIL, SLACK]);
+
+			expect(result.types).toEqual([
+				{
+					name: GMAIL,
+					access: 'deny',
+					scope: 'project',
+					matchedRuleId: 'deny-gmail',
+					optInAvailable: false,
+					blockedAllow: false,
+				},
+				{
+					name: SLACK,
+					access: 'allow',
+					scope: 'instance',
+					matchedRuleId: null,
+					optInAvailable: false,
+					blockedAllow: false,
+				},
+			]);
+		});
+
+		it('reports the version of each scope it read', async () => {
+			givenScopes({ rules: [], version: 7 }, { rules: [], version: 3 });
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [SLACK]);
+
+			expect(result).toMatchObject({ instanceVersion: 7, projectVersion: 3 });
+		});
+
+		it('reports version 0 for a project without a policy', async () => {
+			givenScopes({ rules: [], version: 7 }, null);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [SLACK]);
+
+			expect(result).toMatchObject({ instanceVersion: 7, projectVersion: 0 });
+		});
+
+		it('throws ProjectNotFoundError for an unknown project, before reading a scope', async () => {
+			projectRepository.findTypesByIds.mockResolvedValue([]);
+
+			await expect(service.getProjectAccess(KIND, PROJECT_ID, [SLACK])).rejects.toThrow(
+				ProjectNotFoundError,
+			);
+			expect(scopeRepository.findScopeByKindAndProject).not.toHaveBeenCalled();
+		});
+
+		it('reports the instance rows for a personal project', async () => {
+			projectRepository.findTypesByIds.mockResolvedValue([{ id: PROJECT_ID, type: 'personal' }]);
+			givenScopes(
+				{
+					rules: [{ id: 'deny-slack', action: 'deny', selector: { kind: 'name', value: SLACK } }],
+					version: 7,
+				},
+				null,
+			);
+
+			const result = await service.getProjectAccess(KIND, PROJECT_ID, [SLACK]);
+
+			expect(result).toMatchObject({ instanceVersion: 7, projectVersion: 0 });
+			expect(result.types).toEqual([
+				expect.objectContaining({ name: SLACK, access: 'deny', scope: 'instance' }),
+			]);
+		});
+
+		it('reads the database, not the snapshot', async () => {
+			givenScopes({ rules: [] }, { rules: [] });
+
+			await service.getProjectAccess(KIND, PROJECT_ID, [SLACK]);
+
+			expect(snapshot.read).not.toHaveBeenCalled();
+			expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledWith(KIND, null, ROOT);
+			expect(scopeRepository.findScopeByKindAndProject).toHaveBeenCalledWith(
+				KIND,
+				PROJECT_ID,
+				ROOT,
+			);
+		});
+
+		it('lists each scope against its own rules, and keeps a row that either scope lists', async () => {
+			const denyGmailTool: PolicyRule = {
+				id: 'deny-gmail-tool',
+				action: 'deny',
+				selector: { kind: 'name', value: GMAIL_TOOL },
+			};
+			givenScopes({ rules: [delegateNotion] }, { rules: [denyGmailTool] });
+			const listTypesCalls: Array<[unknown[], readonly PolicyRule[]]> = [];
+			// Lists a tool variant only when a rule decides it, as `listedNodeTypes` does.
+			const listTypes: ListTypes = (types, rules) => {
+				listTypesCalls.push([[...types], rules]);
+				return types.filter((type) => type.name !== GMAIL_TOOL || type.matchedRuleId !== null);
+			};
+
+			const result = await service.getProjectAccess(
+				KIND,
+				PROJECT_ID,
+				[NOTION, GMAIL, GMAIL_TOOL],
+				listTypes,
+			);
+
+			expect(listTypesCalls).toEqual([
+				[
+					[
+						expect.objectContaining({ name: NOTION, matchedRuleId: 'delegate-notion' }),
+						expect.objectContaining({ name: GMAIL, matchedRuleId: null }),
+						expect.objectContaining({ name: GMAIL_TOOL, matchedRuleId: null }),
+					],
+					[delegateNotion],
+				],
+				[
+					[
+						expect.objectContaining({ name: NOTION, matchedRuleId: null }),
+						expect.objectContaining({ name: GMAIL, matchedRuleId: null }),
+						expect.objectContaining({ name: GMAIL_TOOL, matchedRuleId: 'deny-gmail-tool' }),
+					],
+					[denyGmailTool],
+				],
+			]);
+			expect(result.types).toEqual([
+				expect.objectContaining({ name: NOTION, scope: 'instance' }),
+				expect.objectContaining({ name: GMAIL, scope: 'instance' }),
+				{
+					name: GMAIL_TOOL,
+					access: 'deny',
+					scope: 'project',
+					matchedRuleId: 'deny-gmail-tool',
+					optInAvailable: false,
+					blockedAllow: false,
+				},
+			]);
+		});
+
+		it('adds no row when neither scope lists the type', async () => {
+			givenScopes({ rules: [] }, { rules: [] });
+			const listTypes: ListTypes = (types) => types.filter((type) => type.name !== GMAIL_TOOL);
+
+			const result = await service.getProjectAccess(
+				KIND,
+				PROJECT_ID,
+				[GMAIL, GMAIL_TOOL],
+				listTypes,
+			);
+
+			expect(result.types.map((type) => type.name)).toEqual([GMAIL]);
+		});
+	});
+
+	describe('access writes', () => {
+		const SLACK = 'n8n-nodes-base.slack';
+		const NOTION = 'n8n-nodes-base.notion';
+		const GMAIL = 'n8n-nodes-base.gmail';
+
+		type ScopeSetup = {
+			id: string;
+			rules: PolicyRule[];
+			defaultAction?: TypeAvailabilityPolicyScope['defaultAction'];
+			version: number;
+		};
+
+		/**
+		 * One document on each scope. The write of `written` ends at `version + 1`, and a read after
+		 * the write returns `laterVersion`, as when another admin saves right after.
+		 */
+		function givenScopes(
+			instance: ScopeSetup,
+			project: ScopeSetup | null,
+			written: 'instance' | 'project',
+			laterVersion = 99,
+		) {
+			const setupOf = (projectId: string | null) => (projectId === null ? instance : project);
+			let writtenReads = 0;
+			scopeRepository.findScopeByKindAndProject.mockImplementation(async (_kind, projectId) => {
+				const setup = setupOf(projectId);
+				if (!setup) return null;
+				const isWritten = (projectId === null) === (written === 'instance');
+				// The read before the write and the locked read in the write see the stored version.
+				const version = isWritten && ++writtenReads > 2 ? laterVersion : setup.version;
+				return makeScope({
+					id: setup.id,
+					projectId,
+					defaultAction: setup.defaultAction ?? 'allow',
+					version,
+				});
+			});
+			attachmentRepository.listAttachmentsForScope.mockImplementation(async (scopeId) => {
+				const setup = scopeId === instance.id ? instance : project;
+				return setup
+					? [{ policyId: `${setup.id}-policy`, rules: setup.rules, priority: 0, isFloor: false }]
+					: [];
+			});
+			const writtenSetup = written === 'instance' ? instance : project!;
+			attachmentRepository.listScopeIdsAttachedToPolicy.mockResolvedValue([writtenSetup.id]);
+			policyRepository.findByIdAndKind.mockResolvedValue(
+				makePolicy({ id: `${writtenSetup.id}-policy`, rules: writtenSetup.rules }),
+			);
+			policyRepository.updateRules.mockImplementation(async (id, rules) =>
+				makePolicy({ id, rules: [...rules], version: 2 }),
+			);
+			scopeRepository.findScopeById.mockResolvedValue(
+				makeScope({
+					id: writtenSetup.id,
+					projectId: written === 'instance' ? null : PROJECT_ID,
+					defaultAction: writtenSetup.defaultAction ?? 'allow',
+					version: writtenSetup.version + 1,
+				}),
+			);
+		}
+
+		describe('setInstanceTypeAccess', () => {
+			it('returns the access of the version that the write left, not of a later read', async () => {
+				givenScopes({ id: 'instance-scope', rules: [], version: 4 }, null, 'instance');
+
+				const result = await service.setInstanceTypeAccess(
+					KIND,
+					[{ type: SLACK, access: 'deny' }],
+					4,
+					'user-1',
+					[SLACK, GMAIL],
+				);
+
+				const [rule] = result.rules;
+				expect(result.version).toBe(5);
+				expect(result.access).toEqual({
+					scopeId: 'instance-scope',
+					version: 5,
+					defaultAction: 'allow',
+					types: [
+						{ name: SLACK, access: 'deny', matchedRuleId: rule.id },
+						{ name: GMAIL, access: 'allow', matchedRuleId: null },
+					],
+				});
+			});
+
+			it('returns the access of the read version when the change leaves the rules as they are', async () => {
+				givenScopes({ id: 'instance-scope', rules: [RULE], version: 4 }, null, 'instance');
+
+				const result = await service.setInstanceTypeAccess(KIND, [], 4, 'user-1', [SLACK]);
+
+				expect(transactionRunner.run).not.toHaveBeenCalled();
+				expect(result.access).toEqual({
+					scopeId: 'instance-scope',
+					version: 4,
+					defaultAction: 'allow',
+					types: [{ name: SLACK, access: 'deny', matchedRuleId: RULE.id }],
+				});
+			});
+
+			it('lists the types with the rules that the write left', async () => {
+				givenScopes({ id: 'instance-scope', rules: [], version: 4 }, null, 'instance');
+				const listTypes: ListTypes = (types, rules) =>
+					types.filter((type) => rules.some((rule) => rule.id === type.matchedRuleId));
+
+				const result = await service.setInstanceTypeAccess(
+					KIND,
+					[{ type: SLACK, access: 'deny' }],
+					4,
+					'user-1',
+					[SLACK, GMAIL],
+					listTypes,
+				);
+
+				expect(result.access.types.map(({ name }) => name)).toEqual([SLACK]);
+			});
+
+			it('fails with a conflict and returns no access when the version is old', async () => {
+				givenScopes({ id: 'instance-scope', rules: [], version: 4 }, null, 'instance');
+
+				await expect(
+					service.setInstanceTypeAccess(KIND, [{ type: SLACK, access: 'deny' }], 3, 'user-1', [
+						SLACK,
+					]),
+				).rejects.toThrow(ConflictError);
+			});
+		});
+
+		describe('setProjectTypeAccess', () => {
+			const delegateNotion: PolicyRule = {
+				id: 'delegate-notion',
+				action: 'delegate',
+				selector: { kind: 'name', value: NOTION },
+			};
+
+			it('composes the written project policy with the instance policy', async () => {
+				givenScopes(
+					{ id: 'instance-scope', rules: [delegateNotion], version: 3 },
+					{ id: 'project-scope', rules: [], version: 1 },
+					'project',
+				);
+
+				const result = await service.setProjectTypeAccess(
+					KIND,
+					PROJECT_ID,
+					[{ type: NOTION, access: 'allow' }],
+					1,
+					'user-1',
+					[NOTION, GMAIL],
+				);
+
+				const [rule] = result.rules;
+				expect(result.version).toBe(2);
+				expect(result.access).toEqual({
+					instanceVersion: 3,
+					projectVersion: 2,
+					types: [
+						{
+							name: NOTION,
+							access: 'allow',
+							scope: 'project',
+							matchedRuleId: rule.id,
+							optInAvailable: false,
+							blockedAllow: false,
+						},
+						{
+							name: GMAIL,
+							access: 'allow',
+							scope: 'instance',
+							matchedRuleId: null,
+							optInAvailable: false,
+							blockedAllow: false,
+						},
+					],
+				});
+			});
+
+			it('reads nothing of the instance policy after the write', async () => {
+				givenScopes(
+					{ id: 'instance-scope', rules: [], version: 3 },
+					{ id: 'project-scope', rules: [], version: 1 },
+					'project',
+				);
+				const readScope = scopeRepository.findScopeByKindAndProject.getMockImplementation()!;
+				scopeRepository.findScopeByKindAndProject.mockImplementation(
+					async (kind, projectId, ...rest) => {
+						if (projectId === null && transactionRunner.run.mock.calls.length > 0) {
+							throw new Error('read after the write');
+						}
+						return await readScope(kind, projectId, ...rest);
+					},
+				);
+
+				const result = await service.setProjectTypeAccess(
+					KIND,
+					PROJECT_ID,
+					[{ type: SLACK, access: 'deny' }],
+					1,
+					'user-1',
+					[SLACK],
+				);
+
+				expect(transactionRunner.run).toHaveBeenCalled();
+				expect(result.access).toMatchObject({ instanceVersion: 3, projectVersion: 2 });
 			});
 		});
 	});
@@ -2527,6 +3575,123 @@ describe('TypeAvailabilityPolicyService', () => {
 				expect(result.byProject).toHaveLength(1);
 				expect(result.byProject[0].projectId).toBe('project-a');
 				expect(result.byProject[0].verdicts[0]).toMatchObject({ action: 'deny', scope: 'project' });
+			});
+		});
+
+		describe('getTypeProjectAccess', () => {
+			const ALLOW_RULE: PolicyRule = { ...RULE, id: 'r-allow', action: 'allow' };
+			const RULE_FOR_OTHER_TYPE: PolicyRule = {
+				...RULE,
+				id: 'r-other',
+				selector: { kind: 'name', value: 'n8n-nodes-base.gmail' },
+			};
+
+			const projectPolicy = (
+				projectId: string,
+				rules: PolicyRule[] = [],
+			): ProjectEffectivePolicy => ({
+				...loadedPolicy({ scopeId: `scope-${projectId}`, rules }),
+				projectId,
+			});
+
+			function givenScopes(instance: EffectivePolicy, projects: ProjectEffectivePolicy[]) {
+				snapshot.read.mockReturnValue(instance);
+				snapshot.projectScopes.mockReturnValue(projects);
+			}
+
+			beforeEach(() => {
+				projectRepository.findTeamProjectIds.mockResolvedValue(['project-a', 'project-b']);
+			});
+
+			it('throws NotFoundError for an unknown name and reads nothing', async () => {
+				await expect(
+					service.getTypeProjectAccess(KIND, 'n8n-nodes-base.doesNotExist'),
+				).rejects.toThrow(NotFoundError);
+
+				expect(snapshot.read).not.toHaveBeenCalled();
+				expect(projectRepository.findTeamProjectIds).not.toHaveBeenCalled();
+			});
+
+			it('gives a team project without a scope row the unconfigured result', async () => {
+				givenScopes(loadedPolicy({ scopeId: 'scope-1' }), []);
+
+				const result = await service.getTypeProjectAccess(KIND, TYPE);
+
+				expect(result.projects).toEqual([
+					{ projectId: 'project-a', access: 'allow', source: 'instance' },
+					{ projectId: 'project-b', access: 'allow', source: 'instance' },
+				]);
+			});
+
+			it('leaves out a scope row whose project is not a team project', async () => {
+				givenScopes(loadedPolicy({ scopeId: 'scope-1' }), [projectPolicy('personal-1', [RULE])]);
+
+				const result = await service.getTypeProjectAccess(KIND, TYPE);
+
+				expect(result.projects.map(({ projectId }) => projectId)).toEqual([
+					'project-a',
+					'project-b',
+				]);
+			});
+
+			it.each([
+				{
+					case: 'instance deny',
+					instanceRules: [RULE],
+					projectRules: [ALLOW_RULE],
+					expected: { access: 'deny', source: 'instance-lock' },
+				},
+				{
+					case: 'instance delegate, bare project',
+					instanceRules: [DELEGATE_RULE],
+					projectRules: [],
+					expected: { access: 'deny', source: 'instance' },
+				},
+				{
+					case: 'instance delegate, project deny',
+					instanceRules: [DELEGATE_RULE],
+					projectRules: [RULE],
+					expected: { access: 'deny', source: 'project' },
+				},
+				{
+					case: 'instance delegate, project allow rule',
+					instanceRules: [DELEGATE_RULE],
+					projectRules: [ALLOW_RULE],
+					expected: { access: 'allow', source: 'project' },
+				},
+				{
+					case: 'instance allow, project deny',
+					instanceRules: [],
+					projectRules: [RULE],
+					expected: { access: 'deny', source: 'project' },
+				},
+				{
+					case: 'a project scope with no rule for the type',
+					instanceRules: [],
+					projectRules: [RULE_FOR_OTHER_TYPE],
+					expected: { access: 'allow', source: 'instance' },
+				},
+			])('maps $case to $expected.source', async ({ instanceRules, projectRules, expected }) => {
+				givenScopes(loadedPolicy({ scopeId: 'scope-1', rules: instanceRules }), [
+					projectPolicy('project-a', projectRules),
+				]);
+
+				const result = await service.getTypeProjectAccess(KIND, TYPE);
+
+				expect(result.projects[0]).toEqual({ projectId: 'project-a', ...expected });
+			});
+
+			it('reports the instance access before composition', async () => {
+				givenScopes(loadedPolicy({ scopeId: 'scope-1', rules: [DELEGATE_RULE] }), []);
+
+				const result = await service.getTypeProjectAccess(KIND, TYPE);
+
+				expect(result.instance).toEqual({
+					name: TYPE,
+					access: 'delegate',
+					matchedRuleId: DELEGATE_RULE.id,
+				});
+				expect(result.projects[0]).toMatchObject({ access: 'deny' });
 			});
 		});
 

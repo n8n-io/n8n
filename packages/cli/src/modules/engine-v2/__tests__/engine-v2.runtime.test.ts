@@ -1,18 +1,21 @@
 import type { Logger } from '@n8n/backend-common';
 import type { HttpRequestClient } from '@n8n/backend-network';
 import { mockLogger } from '@n8n/backend-test-utils';
-import type { EngineConfig, ExecutionsConfig } from '@n8n/config';
+import type { EngineConfig, ExecutionsConfig, PrometheusMetricsConfig } from '@n8n/config';
+import { readPoolStats } from '@n8n/db';
+import { UserError } from '@n8n/errors';
 import {
 	mintApprovalCallback,
 	mintResumeToken,
 	mintStepBoundResumeToken,
 	SharedSecretIdentityVerifier,
-	type EngineWorkQueues,
 	type ExecutionResponseSender,
+	type WorkQueueFactory,
 } from '@n8n/engine';
 import type { V1StepExecutorDeps } from '@n8n/node-engine-compatibility';
 import type { BinaryDataService } from 'n8n-core';
 import type { DataTableProxyProvider } from 'n8n-workflow';
+import { Registry } from 'prom-client';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialTypes } from '@/credential-types';
@@ -125,6 +128,10 @@ vi.mock('@n8n/node-engine-compatibility', () => ({
 	createEngineStepDataLoader: mocks.createEngineStepDataLoader,
 	V1StepExecutor: mocks.V1StepExecutor,
 }));
+vi.mock('@n8n/db', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/db')>()),
+	readPoolStats: vi.fn(() => ({ active: 1, idle: 2, waiting: 3 })),
+}));
 
 describe('EngineV2Runtime', () => {
 	const engineConfig = (databaseUrl: string, overrides: Partial<EngineConfig> = {}) =>
@@ -153,7 +160,7 @@ describe('EngineV2Runtime', () => {
 	const initOptions = () => ({
 		responseSender: mock<ExecutionResponseSender>(),
 		lifecycleEventSender: { send: vi.fn().mockResolvedValue(undefined) },
-		queues: mock<EngineWorkQueues>(),
+		workQueueFactory: mock<WorkQueueFactory>(),
 	});
 
 	const newRuntime = (
@@ -161,6 +168,7 @@ describe('EngineV2Runtime', () => {
 		config: Partial<EngineConfig> = {},
 		executions: Partial<ExecutionsConfig> = {},
 		logger: Logger = mockLogger(),
+		metrics: Partial<PrometheusMetricsConfig> = {},
 	) =>
 		new EngineV2Runtime(
 			engineConfig(databaseUrl, config),
@@ -180,6 +188,7 @@ describe('EngineV2Runtime', () => {
 			credentialTypes,
 			additionalDataBuilder,
 			binaryDataService,
+			mock<PrometheusMetricsConfig>({ prefix: 'n8n_', includeDbPoolMetrics: true, ...metrics }),
 		);
 
 	const stepContext = {
@@ -266,13 +275,19 @@ describe('EngineV2Runtime', () => {
 			});
 		});
 
-		it('passes the work queues it is given to the engine', async () => {
+		it('passes the work queue factory it is given and the concurrency of the engine config to the engine', async () => {
 			const options = initOptions();
 
-			await newRuntime().init(options);
+			await newRuntime('postgres://engine', {
+				orchestrationConcurrency: 2,
+				stepConcurrency: 3,
+			}).init(options);
 
 			expect(mocks.createEngineRuntime).toHaveBeenCalledWith(
-				expect.objectContaining({ queues: options.queues }),
+				expect.objectContaining({
+					workQueueFactory: options.workQueueFactory,
+					concurrency: { orchestration: 2, step: 3 },
+				}),
 			);
 		});
 
@@ -359,7 +374,7 @@ describe('EngineV2Runtime', () => {
 		it('injects no lifecycle event callback without a lifecycle event sender', async () => {
 			await newRuntime().init({
 				responseSender: mock<ExecutionResponseSender>(),
-				queues: mock<EngineWorkQueues>(),
+				workQueueFactory: mock<WorkQueueFactory>(),
 			});
 
 			expect(
@@ -460,6 +475,20 @@ describe('EngineV2Runtime', () => {
 			expect(resolved).toEqual({ workflowId: 'sub-execution' });
 			expect(workflowResolveClient.resolve).toHaveBeenCalledExactlyOnceWith(
 				{ kind: 'sub-workflow', ...request },
+				expect.any(AbortSignal),
+			);
+		});
+
+		it('gives the engine an error workflow resolver that asks the control plane', async () => {
+			await newRuntime().init(initOptions());
+			const resolveErrorWorkflow = externalDependencies({ executionStore: {}, stepStore: {} })
+				.resolveErrorWorkflow as (source: unknown) => Promise<unknown>;
+			const source = { executionId: 'exec-1' };
+			vi.mocked(workflowResolveClient.resolve).mockRejectedValue(new UserError('none'));
+
+			await expect(resolveErrorWorkflow(source)).resolves.toEqual({ kind: 'none', reason: 'none' });
+			expect(workflowResolveClient.resolve).toHaveBeenCalledExactlyOnceWith(
+				{ kind: 'error-workflow', executionId: expect.any(String), source },
 				expect.any(AbortSignal),
 			);
 		});
@@ -585,6 +614,101 @@ describe('EngineV2Runtime', () => {
 			mocks.engine.stop.mockRejectedValueOnce(new Error('stop failed'));
 
 			await expect(newRuntime().init(initOptions())).rejects.toThrow('listen failed');
+		});
+	});
+
+	describe('metrics', () => {
+		const valueOf = async (registry: Registry, name: string) =>
+			(await registry.getSingleMetric(name)?.get())?.values[0]?.value;
+
+		it('reports the data plane pool on the registry it is given', async () => {
+			const registry = new Registry();
+
+			await newRuntime('postgres://engine', { databasePoolSize: 25 }).init({
+				...initOptions(),
+				metricsRegistry: registry,
+			});
+
+			expect(await valueOf(registry, 'n8n_engine_db_pool_requests_pending')).toBe(3);
+			expect(await valueOf(registry, 'n8n_engine_db_pool_connections_max')).toBe(25);
+			expect(readPoolStats).toHaveBeenCalledWith(mocks.dataSource);
+		});
+
+		it('reports no pool when N8N_METRICS_INCLUDE_DB_POOL_METRICS is off', async () => {
+			const registry = new Registry();
+
+			await newRuntime('postgres://engine', {}, {}, mockLogger(), {
+				includeDbPoolMetrics: false,
+			}).init({ ...initOptions(), metricsRegistry: registry });
+
+			expect(registry.getSingleMetric('n8n_engine_db_pool_connections_max')).toBeUndefined();
+			expect(registry.getSingleMetric('n8n_engine_queue_depth')).toBeDefined();
+		});
+
+		const engineOptions = () =>
+			mocks.createEngineRuntime.mock.calls[0][0] as {
+				workQueueFactory: unknown;
+				instrumentation?: { wrapStores: (stores: unknown) => unknown };
+			};
+
+		it('runs the engine on queues, stores and a v1 step executor that record metrics when it has a registry', async () => {
+			const registry = new Registry();
+			const options = { ...initOptions(), metricsRegistry: registry };
+
+			await newRuntime().init(options);
+
+			expect(engineOptions().workQueueFactory).not.toBe(options.workQueueFactory);
+			expect(registry.getSingleMetric('n8n_engine_queue_depth')).toBeDefined();
+			const finishExecution = vi.fn().mockResolvedValue({ finishedAt: new Date() });
+			const stores = engineOptions().instrumentation?.wrapStores({
+				executionStore: { finishExecution },
+				stepStore: {},
+				executionViewStore: {},
+			}) as {
+				executionStore: { finishExecution: (id: string, status: string) => Promise<unknown> };
+			};
+			await stores.executionStore.finishExecution('e1', 'completed');
+			expect(finishExecution).toHaveBeenCalledWith('e1', 'completed');
+			expect(await registry.metrics()).toContain(
+				'n8n_engine_executions_finished_total{status="completed"} 1',
+			);
+			const executor = externalDependencies({ executionStore: {}, stepStore: {} })
+				.v1StepExecutor as { execute: (request: unknown) => Promise<unknown> };
+			expect(executor).not.toBe(mocks.v1StepExecutor);
+			await executor.execute('request');
+			expect(mocks.v1StepExecutor.execute).toHaveBeenCalledWith('request');
+			const { loadStepData } = mocks.V1StepExecutor.mock.calls[0][0] as unknown as {
+				loadStepData: (context: unknown) => Promise<unknown>;
+			};
+			expect(loadStepData).not.toBe(mocks.stepDataLoader);
+			await loadStepData('context');
+			expect(mocks.stepDataLoader).toHaveBeenCalledWith('context');
+		});
+
+		it('runs the engine on what it builds, unwrapped, without a registry', async () => {
+			const options = initOptions();
+
+			await newRuntime().init(options);
+
+			expect(engineOptions().workQueueFactory).toBe(options.workQueueFactory);
+			expect(engineOptions().instrumentation).toBeUndefined();
+			expect(externalDependencies({ executionStore: {}, stepStore: {} }).v1StepExecutor).toBe(
+				mocks.v1StepExecutor,
+			);
+		});
+
+		it('registers the pool again when init runs after a rollback', async () => {
+			const registry = new Registry();
+			const runtime = newRuntime();
+			mocks.listen.error = new Error('listen failed');
+			await expect(runtime.init({ ...initOptions(), metricsRegistry: registry })).rejects.toThrow(
+				'listen failed',
+			);
+			mocks.listen.error = undefined;
+
+			await runtime.init({ ...initOptions(), metricsRegistry: registry });
+
+			expect(await valueOf(registry, 'n8n_engine_db_pool_connections_max')).toBe(10);
 		});
 	});
 

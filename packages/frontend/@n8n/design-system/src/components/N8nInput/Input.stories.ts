@@ -236,6 +236,34 @@ export const WithPrefixAndSuffixSlots = {
 	},
 } satisfies Story;
 
+export const WithPrependAndAppendSlots = {
+	render: (args: InputProps) => ({
+		components: { Input },
+		setup() {
+			const hours = ref(args.modelValue);
+			const url = ref('n8n.io');
+			const seconds = ref(args.modelValue);
+			return { args, hours, url, seconds };
+		},
+		template: `
+			<div style="display: flex; flex-direction: column; gap: var(--spacing--sm); max-width: 400px;">
+				<Input v-bind="args" v-model="hours">
+					<template #append>hours</template>
+				</Input>
+				<Input v-bind="args" v-model="url">
+					<template #prepend>https://</template>
+				</Input>
+				<Input v-bind="args" v-model="seconds" disabled>
+					<template #append>seconds</template>
+				</Input>
+			</div>
+		`,
+	}),
+	args: {
+		modelValue: '0',
+	},
+} satisfies Story;
+
 export const Clearable = {
 	render: (args: InputProps) => ({
 		components: { Input },

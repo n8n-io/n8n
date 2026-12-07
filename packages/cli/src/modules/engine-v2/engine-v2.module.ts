@@ -1,5 +1,5 @@
 import { Logger } from '@n8n/backend-common';
-import { EngineConfig, ExecutionsConfig } from '@n8n/config';
+import { EngineConfig, ExecutionsConfig, PrometheusMetricsConfig } from '@n8n/config';
 import type { ModuleInterface } from '@n8n/decorators';
 import { BackendModule, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -49,11 +49,17 @@ export class EngineV2Module implements ModuleInterface {
 			engineConfig.authSecret = randomBytes(32).toString('hex');
 		}
 
+		// Main serves the global registry on its own `/metrics` and already
+		// registers the Node.js default metrics there.
+		const metricsRegistry = Container.get(PrometheusMetricsConfig).enable
+			? (await import('prom-client')).register
+			: undefined;
+
 		// Before the engine, so its first step can resolve credentials.
 		const { EngineControlPlaneServer } = await import(
 			'./control-plane/engine-control-plane-server.js'
 		);
-		await Container.get(EngineControlPlaneServer).start();
+		await Container.get(EngineControlPlaneServer).start({ metricsRegistry });
 
 		const { EngineV2WebhookResponseRegistry } = await import(
 			'./webhook-response/webhook-response-registry.service.js'
@@ -77,16 +83,14 @@ export class EngineV2Module implements ModuleInterface {
 			Container.get(EngineV2WebhookResponseRegistry).useReceiver(responseReceiver);
 			Container.get(EngineV2LifecycleSubscriptions).useReceiver(lifecycleEventReceiver);
 
-			const { createInMemoryWorkQueues } = await import('@n8n/engine');
-			const queues = createInMemoryWorkQueues({
-				concurrency: {
-					orchestration: engineConfig.orchestrationConcurrency,
-					step: engineConfig.stepConcurrency,
-				},
-				logger,
-			});
+			const { createInMemoryWorkQueueFactory } = await import('@n8n/engine');
 			const { EngineV2Runtime } = await import('./engine-v2.runtime.js');
-			await Container.get(EngineV2Runtime).init({ responseSender, lifecycleEventSender, queues });
+			await Container.get(EngineV2Runtime).init({
+				responseSender,
+				lifecycleEventSender,
+				workQueueFactory: createInMemoryWorkQueueFactory(),
+				metricsRegistry,
+			});
 		} else {
 			// The remote data plane publishes over Redis, so only the subscribing end
 			// runs here.

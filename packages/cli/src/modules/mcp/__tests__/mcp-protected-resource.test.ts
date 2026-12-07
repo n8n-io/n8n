@@ -1,9 +1,17 @@
-import { CREDENTIAL_DESCRIPTIONS_FLAG } from '@n8n/api-types';
 import type { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
 import { User } from '@n8n/db';
 import * as permissions from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
+
+const report = vi.hoisted(() => ({ target: null as 'v3' | null }));
+
+vi.mock('@n8n/api-types', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/api-types')>()),
+	get MIGRATION_REPORT_TARGET_VERSION() {
+		return report.target;
+	},
+}));
 
 vi.mock('@n8n/permissions', async (importOriginal) => ({
 	...(await importOriginal<typeof permissions>()),
@@ -20,8 +28,9 @@ const denyGlobalScopes = (...denied: string[]) =>
 
 import type { McpConfig } from '../mcp.config';
 import type { McpSettingsService } from '../mcp.settings.service';
-import type { UrlService, PostHogClient } from '@n8n/backend-services';
+import type { UrlService } from '@n8n/backend-services';
 
+import { CustomMcpServersGate } from '@n8n/backend-module-mcp-servers';
 import { Container } from '@n8n/di';
 
 import { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
@@ -33,14 +42,12 @@ import { McpProtectedResource } from '../mcp-protected-resource';
 
 const makeGlobalConfig = ({
 	builderEnabled = true,
-	tagsDisabled = false,
 	managedByEnv = false,
 	activityLogEnabled = true,
 } = {}) =>
 	({
 		activityLog: { enabled: activityLogEnabled },
 		endpoints: { mcpBuilderEnabled: builderEnabled },
-		tags: { disabled: tagsDisabled },
 		instanceSettingsLoader: { communityPackagesManagedByEnv: managedByEnv },
 	}) as unknown as GlobalConfig;
 
@@ -50,7 +57,6 @@ describe('McpProtectedResource', () => {
 	const mcpConfig = mock<McpConfig>();
 	const moduleRegistry = mock<ModuleRegistry>({ settings: mock<ModuleRegistry['settings']>() });
 	const licenseState = mock<LicenseState>();
-	const postHogClient = mock<PostHogClient>();
 	const resource = new McpProtectedResource(
 		urlService,
 		mcpSettingsService,
@@ -58,7 +64,6 @@ describe('McpProtectedResource', () => {
 		makeGlobalConfig(),
 		moduleRegistry,
 		licenseState,
-		postHogClient,
 	);
 
 	function mockModuleSettings(overrides: Record<string, Record<string, unknown>>) {
@@ -71,8 +76,7 @@ describe('McpProtectedResource', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
-		postHogClient.getFeatureFlags.mockResolvedValue({});
+		report.target = null;
 		mcpConfig.baseUrl = '';
 		moduleRegistry.isActive.mockReturnValue(true);
 		mockModuleSettings({});
@@ -87,16 +91,17 @@ describe('McpProtectedResource', () => {
 			AiPreferenceSettingsService,
 			mock<AiPreferenceSettingsService>({ isEnabled: true }),
 		);
+		Container.set(
+			CustomMcpServersGate,
+			mock<CustomMcpServersGate>({ isEnabled: vi.fn().mockResolvedValue(true) }),
+		);
 	});
 
 	describe('getScopeTools', () => {
-		it.each([true, false])('lists description updates only when enabled: %s', async (enabled) => {
-			postHogClient.getFeatureFlagForInstance.mockImplementation(async (flag) =>
-				flag === CREDENTIAL_DESCRIPTIONS_FLAG ? enabled : true,
-			);
-			expect((await resource.getScopeTools())['credential:update']).toEqual(
-				enabled ? ['update_credential_description'] : [],
-			);
+		it('lists description updates', async () => {
+			expect((await resource.getScopeTools())['credential:update']).toEqual([
+				'update_credential_description',
+			]);
 		});
 
 		it('withholds Agent scopes and tools when Agents is disabled', async () => {
@@ -217,7 +222,6 @@ describe('McpProtectedResource', () => {
 				makeGlobalConfig({ activityLogEnabled: false }),
 				moduleRegistry,
 				licenseState,
-				postHogClient,
 			).getScopeTools();
 
 			for (const tool of ACTIVITY_LOG_TOOLS) {
@@ -227,23 +231,14 @@ describe('McpProtectedResource', () => {
 			expect(scopeTools['workflow:read']).toContain('get_dependencies');
 		});
 
-		it('checks the credential descriptions flag once without a user argument', async () => {
-			await resource.getScopeTools();
-
-			expect(postHogClient.getFeatureFlagForInstance.mock.calls).toEqual([
-				[CREDENTIAL_DESCRIPTIONS_FLAG],
-			]);
-		});
-
 		it('should drop tools this instance does not expose', async () => {
 			const limitedResource = new McpProtectedResource(
 				urlService,
 				mcpSettingsService,
 				mcpConfig,
-				makeGlobalConfig({ builderEnabled: false, tagsDisabled: true }),
+				makeGlobalConfig({ builderEnabled: false }),
 				moduleRegistry,
 				licenseState,
-				postHogClient,
 			);
 
 			const scopeTools = await limitedResource.getScopeTools();
@@ -257,8 +252,6 @@ describe('McpProtectedResource', () => {
 			expect(scopeTools['project:read']).toEqual([]);
 			expect(scopeTools['agent:read']).toBeUndefined();
 			expect(scopeTools['agent:write']).toBeUndefined();
-			// list_workflow_tags is hidden when tags are disabled
-			expect(scopeTools['tag:read']).toEqual([]);
 		});
 
 		it('should drop folder tools when folders are not licensed', async () => {
@@ -301,7 +294,6 @@ describe('McpProtectedResource', () => {
 				makeGlobalConfig({ builderEnabled: false }),
 				moduleRegistry,
 				licenseState,
-				postHogClient,
 			);
 
 			expect((await withoutBuilder.getScopeTools())['aiPreference:read']).toEqual([
@@ -316,6 +308,58 @@ describe('McpProtectedResource', () => {
 			expect(resource.scopes).not.toContain('agent:write');
 			expect(await resource.getScopeTools()).not.toHaveProperty('agent:read');
 			expect(await resource.getScopeTools()).not.toHaveProperty('agent:write');
+		});
+
+		it('exposes custom MCP server scopes and tools when the module is active and flag is on', async () => {
+			const scopeTools = await resource.getScopeTools();
+
+			expect(resource.scopes).toContain('mcpServer:read');
+			expect(resource.scopes).toContain('mcpServer:write');
+			expect(scopeTools['mcpServer:read']).toEqual([
+				'list_custom_mcp_servers',
+				'get_custom_mcp_server',
+			]);
+			expect(scopeTools['mcpServer:write']).toEqual(
+				expect.arrayContaining([
+					'list_custom_mcp_servers',
+					'get_custom_mcp_server',
+					'create_custom_mcp_server',
+					'add_custom_mcp_server_workflow_tools',
+				]),
+			);
+		});
+
+		it('withholds custom MCP server scopes and tools when the flag is off', async () => {
+			Container.set(
+				CustomMcpServersGate,
+				mock<CustomMcpServersGate>({ isEnabled: vi.fn().mockResolvedValue(false) }),
+			);
+
+			const advertisedScopes = await resource.getAdvertisedScopes();
+			const scopeTools = await resource.getScopeTools();
+
+			expect(advertisedScopes).not.toContain('mcpServer:read');
+			expect(advertisedScopes).not.toContain('mcpServer:write');
+			expect(scopeTools).not.toHaveProperty('mcpServer:read');
+			expect(scopeTools).not.toHaveProperty('mcpServer:write');
+		});
+
+		it('advertises custom MCP server scopes when the module is active and flag is on', async () => {
+			const advertisedScopes = await resource.getAdvertisedScopes();
+
+			expect(advertisedScopes).toContain('mcpServer:read');
+			expect(advertisedScopes).toContain('mcpServer:write');
+		});
+
+		it('drops custom MCP server scopes when the mcp-servers module is inactive', async () => {
+			moduleRegistry.isActive.mockImplementation((name) => name !== 'mcp-servers');
+
+			expect(resource.scopes).not.toContain('mcpServer:read');
+			expect(resource.scopes).not.toContain('mcpServer:write');
+			expect(await resource.getAdvertisedScopes()).not.toContain('mcpServer:read');
+			expect(await resource.getAdvertisedScopes()).not.toContain('mcpServer:write');
+			expect(await resource.getScopeTools()).not.toHaveProperty('mcpServer:read');
+			expect(await resource.getScopeTools()).not.toHaveProperty('mcpServer:write');
 		});
 	});
 
@@ -485,7 +529,6 @@ describe('McpProtectedResource', () => {
 				makeGlobalConfig({ managedByEnv: true }),
 				moduleRegistry,
 				licenseState,
-				postHogClient,
 			);
 
 			expect(await envManaged.getGrantableScopes(user)).not.toContain('communityPackage:install');
@@ -504,12 +547,11 @@ describe('McpProtectedResource', () => {
 				hasGlobalScope.mockReturnValue(true);
 			});
 
-			it('offers both preference scopes without a flag read', async () => {
+			it('offers both preference scopes', async () => {
 				const scopes = await resource.getGrantableScopes(user);
 
 				expect(scopes).toContain('aiPreference:read');
 				expect(scopes).toContain('aiPreference:write');
-				expect(postHogClient.getFeatureFlags).not.toHaveBeenCalled();
 			});
 
 			it('keeps the preference scopes when the install scope is narrowed', async () => {
@@ -529,6 +571,10 @@ describe('McpProtectedResource', () => {
 		describe('migration report scopes', () => {
 			const READ_TOOLS = ['get_migration_report', 'get_migration_findings'];
 			const ALL_TOOLS = [...READ_TOOLS, 'migrate_workflow', 'set_migration_finding_status'];
+
+			beforeEach(() => {
+				report.target = 'v3';
+			});
 
 			it('offers both to a user whose role holds both permissions', async () => {
 				hasGlobalScope.mockReturnValue(true);
@@ -558,14 +604,21 @@ describe('McpProtectedResource', () => {
 				expect(hasGlobalScope).toHaveBeenCalledWith(user, 'breakingChanges:list');
 			});
 
-			it('drops both everywhere when the breaking-changes module is inactive', async () => {
+			it.each([
+				{ reason: 'the module is inactive', moduleActive: false, target: 'v3' },
+				{ reason: 'there is no migration target', moduleActive: true, target: null },
+			] as const)('drops both scopes everywhere when $reason', async ({ moduleActive, target }) => {
+				report.target = target;
 				hasGlobalScope.mockReturnValue(true);
-				moduleRegistry.isActive.mockImplementation((name) => name !== 'breaking-changes');
+				moduleRegistry.isActive.mockImplementation(
+					(name) => name !== 'breaking-changes' || moduleActive,
+				);
 
 				const scopeTools = await resource.getScopeTools();
+				const grantableScopes = await resource.getGrantableScopes(user);
 				for (const scope of ['breakingChanges:list', 'breakingChanges:migrate']) {
 					expect(resource.scopes).not.toContain(scope);
-					expect(await resource.getGrantableScopes(user)).not.toContain(scope);
+					expect(grantableScopes).not.toContain(scope);
 					expect(scopeTools).not.toHaveProperty([scope]);
 				}
 			});
@@ -575,6 +628,31 @@ describe('McpProtectedResource', () => {
 					'breakingChanges:list': READ_TOOLS,
 					'breakingChanges:migrate': ALL_TOOLS,
 				});
+			});
+		});
+
+		describe('custom MCP server scopes', () => {
+			beforeEach(() => {
+				hasGlobalScope.mockReturnValue(true);
+			});
+
+			it('offers both scopes when the module is active and the flag is on', async () => {
+				const scopes = await resource.getGrantableScopes(user);
+
+				expect(scopes).toContain('mcpServer:read');
+				expect(scopes).toContain('mcpServer:write');
+			});
+
+			it('withholds both scopes at consent when the feature flag is off', async () => {
+				Container.set(
+					CustomMcpServersGate,
+					mock<CustomMcpServersGate>({ isEnabled: vi.fn().mockResolvedValue(false) }),
+				);
+
+				const scopes = await resource.getGrantableScopes(user);
+
+				expect(scopes).not.toContain('mcpServer:read');
+				expect(scopes).not.toContain('mcpServer:write');
 			});
 		});
 	});

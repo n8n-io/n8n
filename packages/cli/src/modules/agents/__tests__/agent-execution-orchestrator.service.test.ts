@@ -53,6 +53,7 @@ import {
 } from '../agent-chat-execution.service';
 import type { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
+import type { AgentExecutionLiveness } from '../agent-execution-liveness';
 import type { AgentExecutionService } from '../agent-execution.service';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { AgentRunTracingService } from '../agent-run-tracing.service';
@@ -251,6 +252,7 @@ function makeService(sandboxEnabled = false) {
 		mock<AgentMessageSteeringService>(),
 		backgroundJobs,
 		new SystemAgentRegistry(),
+		mock<AgentExecutionLiveness>(),
 	);
 	const telemetry = mock<AgentUsageTelemetryService>();
 	const knowledgeUsageTracker = mock<AgentKnowledgeUsageTracker>();
@@ -2785,6 +2787,29 @@ describe('AgentExecutionOrchestratorService', () => {
 		);
 	});
 
+	it('passes the ctx of an n8n Chat run to the runtime and to the agent run options', async () => {
+		const { service, agentRepository, runtimeCacheService, executionService } = makeService();
+		agentRepository.isN8nChatPublished.mockResolvedValue(true);
+		executionService.canUseProductionChatThread.mockResolvedValue(true);
+		const runtime = makeRuntime();
+		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		const ctx = { requester: { id: user.id, type: 'person' as const, role: {} as never } };
+
+		await collect(
+			service.executeForN8nChatPublished({
+				agentId,
+				projectId,
+				user,
+				ctx,
+				message: 'Hello',
+				memory: { threadId: 'thread-1', resourceId: 'n8n-chat-production:user-1' },
+			}),
+		);
+
+		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(expect.objectContaining({ ctx }));
+		expect(runtime.agent.stream.mock.calls[0][1]?.hostContext).toBe(ctx);
+	});
+
 	it('runs production n8n Chat with a published user-owned session', async () => {
 		const {
 			agentExecutionStatisticsRepository,
@@ -3086,6 +3111,85 @@ describe('AgentExecutionOrchestratorService', () => {
 				}),
 			),
 		).rejects.toThrow('This agent is not available in n8n Chat');
+		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+	});
+
+	it('runs a Public API turn on the published version with a user-owned session', async () => {
+		const { service, executionService, runtimeCacheService, agentExecutionStatisticsRepository } =
+			makeService();
+		executionService.canUsePublicApiThread.mockResolvedValue(true);
+		const runtime = makeRuntime();
+		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+
+		await collect(
+			service.executeForPublicApiPublished({
+				agentId,
+				projectId,
+				user,
+				message: 'Hello',
+				memory: { threadId: 'thread-1', resourceId: 'public-api:user-1' },
+			}),
+		);
+
+		expect(agentExecutionStatisticsRepository.recordAgentExecution).toHaveBeenCalledTimes(1);
+		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+			expect.objectContaining({
+				integrationType: 'public_api',
+				usePublishedVersion: true,
+				attributionUserId: user.id,
+				sandboxPrincipalHash: userPrincipalHash,
+				// A synchronous channel: no background task wakes, so no background tasks.
+				allowBackgroundTasks: false,
+			}),
+		);
+		expect(readReviewRequester(runtime.agent.stream.mock.calls[0][1]?.persistence)).toEqual({
+			id: user.id,
+			source: 'public_api',
+		});
+		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
+			expect.objectContaining({
+				access: { accessScope: 'user', ownerId: user.id },
+				source: 'public_api',
+				telemetry: expect.objectContaining({ runType: 'production', userId: user.id }),
+				previewChat: undefined,
+				// No chat surface shows the run, so mid-turn steering is off;
+				// the stop endpoint aborts the run instead.
+				acceptsSteering: false,
+			}),
+			expect.any(Date),
+		);
+	});
+
+	it('rejects a Public API turn with a foreign thread or memory scope', async () => {
+		const { service, executionService, runtimeCacheService } = makeService();
+		executionService.canUsePublicApiThread.mockResolvedValue(true);
+		for (const resourceId of ['draft-chat:user-1', 'public-api:other-user']) {
+			await expect(
+				collect(
+					service.executeForPublicApiPublished({
+						agentId,
+						projectId,
+						user,
+						message: 'Hello',
+						memory: { threadId: 'thread-1', resourceId },
+					}),
+				),
+			).rejects.toThrow('Session not found');
+		}
+		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+
+		executionService.canUsePublicApiThread.mockResolvedValue(false);
+		await expect(
+			collect(
+				service.executeForPublicApiPublished({
+					agentId,
+					projectId,
+					user,
+					message: 'Hello',
+					memory: { threadId: 'thread-1', resourceId: 'public-api:user-1' },
+				}),
+			),
+		).rejects.toThrow('Session not found');
 		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
 	});
 
@@ -5265,6 +5369,94 @@ describe('AgentExecutionOrchestratorService', () => {
 		expect(checkpointStorage.delete).toHaveBeenNthCalledWith(3, 'run-1', agentId);
 	});
 
+	it('continues the agent conversation after an external approval', async () => {
+		const { service, checkpointStorage, runtimeCacheService } = makeService();
+		const toolCallId = 'tc-1';
+		const toolName = 'send';
+		const runId = 'run-1';
+		const call = { toolCallId, toolName, input: {} };
+		checkpointStorage.getStatus.mockResolvedValue({
+			status: 'active',
+			checkpoint: {
+				status: 'suspended',
+				persistence: { threadId: 'thread-1', resourceId: 'platform-user-1' },
+				pendingToolCalls: {
+					[toolCallId]: {
+						...call,
+						runId,
+						suspended: true,
+						suspendPayload: { type: 'workflow_wait' },
+						resumeSchema: {},
+						continuation: {
+							__agentDecisionWorkflow: true,
+							executionId: 'execution-1',
+							definitionHash: 'hash',
+							backgroundApproval: true,
+						},
+					},
+				},
+				messageList: {
+					messages: [
+						{
+							id: 'm-1',
+							createdAt: new Date(0),
+							role: 'assistant',
+							content: [{ ...call, type: 'tool-call', state: 'pending' }],
+						},
+					],
+					historyIds: [],
+					inputIds: [],
+					responseIds: ['m-1'],
+				},
+			},
+		});
+		const result: StreamChunk = {
+			type: 'tool-result',
+			toolCallId,
+			toolName,
+			output: {},
+		};
+		const reply: StreamChunk = {
+			type: 'text-delta',
+			id: 'reply',
+			delta: 'I sent the report.',
+		};
+		const runtime = makeRuntime([
+			{
+				type: 'tool-approval',
+				phase: 'resolved',
+				toolCallId,
+				toolName,
+				response: { approved: true },
+			},
+			result,
+			reply,
+			{ type: 'finish', finishReason: 'stop' },
+		]);
+		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+
+		const resumeData = { type: 'workflow_finished', value: 'success' };
+		const chunks = await collect(
+			service.resumeForChat({
+				agentId,
+				projectId,
+				runId,
+				toolCallId,
+				resumeData,
+				integrationType: 'slack',
+			}),
+		);
+		expect(runtime.agent.resume).toHaveBeenCalledWith(
+			'stream',
+			resumeData,
+			expect.objectContaining({
+				continuationInstruction: expect.stringContaining('continue the original request'),
+			}),
+		);
+		expect(chunks).toContainEqual(result);
+		expect(chunks.filter((chunk) => chunk.type === 'text-delta')).toEqual([reply]);
+	});
+
 	it('passes tracing telemetry returned by AgentRunTracingService into stream() and resume()', async () => {
 		const { service, checkpointStorage, runtimeCacheService, agentRunTracingService } =
 			makeService();
@@ -5464,7 +5656,7 @@ describe('AgentExecutionOrchestratorService', () => {
 		);
 	});
 
-	it('records resumed chat executions as suspended when they suspend again', async () => {
+	it('records a repeat suspension and requests a wake for settled background approvals', async () => {
 		const { service, checkpointStorage, runtimeCacheService, executionService, wakeService } =
 			makeService();
 		const runtime = makeRuntime([
@@ -5497,7 +5689,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			'execution-1',
 			expect.objectContaining({ threadId: 'thread-1', userMessage: null, hitlStatus: 'suspended' }),
 		);
-		expect(wakeService.onParentTurnFinished).not.toHaveBeenCalled();
+		expect(wakeService.onParentTurnFinished).toHaveBeenCalledExactlyOnceWith('thread-1');
 		expect(runtimeCacheService.releaseRuntimeLease).toHaveBeenCalledExactlyOnceWith(runtime.agent);
 	});
 });

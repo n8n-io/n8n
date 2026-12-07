@@ -79,7 +79,10 @@ describe('RecommendedSkillCards', () => {
 	});
 
 	it('labels the added skills in the dialog and keeps their button working', async () => {
-		localStorage.setItem(LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS, JSON.stringify(['research']));
+		localStorage.setItem(
+			LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS,
+			JSON.stringify({ research: ['skill-1'] }),
+		);
 		const { getByTestId, getAllByTestId, emitted } = renderComponent({
 			pinia,
 			props: { entryPoint: 'create_menu' },
@@ -97,7 +100,10 @@ describe('RecommendedSkillCards', () => {
 	});
 
 	it('shows no added label on the empty state', () => {
-		localStorage.setItem(LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS, JSON.stringify(['research']));
+		localStorage.setItem(
+			LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS,
+			JSON.stringify({ research: ['skill-1'] }),
+		);
 		const { queryByTestId } = renderComponent({ pinia });
 
 		expect(queryByTestId('recommended-skill-added')).not.toBeInTheDocument();

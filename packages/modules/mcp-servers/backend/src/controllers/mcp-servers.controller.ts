@@ -1,4 +1,9 @@
-import { CreateMcpServerDto, McpServerSlugQueryDto, UpdateMcpServerDto } from '@n8n/api-types';
+import {
+	CreateMcpServerDto,
+	MCP_SERVER_ACTION_SCOPES,
+	McpServerSlugQueryDto,
+	UpdateMcpServerDto,
+} from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
 import {
 	Body,
@@ -11,7 +16,8 @@ import {
 	RestController,
 } from '@n8n/decorators';
 
-import { CustomMcpServersFlagGate } from '../services/custom-mcp-servers-flag-gate';
+import { McpServerToolsService } from '../services/mcp-server-tools.service';
+import { CustomMcpServersGate } from '../services/custom-mcp-servers-gate';
 import { McpServersService } from '../services/mcp-servers.service';
 
 type ServerRequest = AuthenticatedRequest<{ projectId: string; serverId: string }>;
@@ -24,20 +30,21 @@ type ServerRequest = AuthenticatedRequest<{ projectId: string; serverId: string 
 export class McpServersController {
 	constructor(
 		private readonly service: McpServersService,
-		private readonly flagGate: CustomMcpServersFlagGate,
+		private readonly toolsService: McpServerToolsService,
+		private readonly gate: CustomMcpServersGate,
 	) {}
 
 	@Get('/')
-	@ProjectScope('mcpServer:list')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.list)
 	async list(req: ServerRequest) {
-		await this.flagGate.assertEnabled();
-		return await this.service.list(req.params.projectId);
+		await this.gate.assertEnabled();
+		return await this.service.list(req.params.projectId, req.user);
 	}
 
 	@Post('/')
-	@ProjectScope('mcpServer:create')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.create)
 	async create(req: ServerRequest, _res: unknown, @Body dto: CreateMcpServerDto) {
-		await this.flagGate.assertEnabled();
+		await this.gate.assertEnabled();
 		return await this.service.create(req.params.projectId, dto, {
 			userId: req.user.id,
 			source: 'ui',
@@ -46,30 +53,53 @@ export class McpServersController {
 
 	// Before `/:serverId`, which would match this path too.
 	@Get('/slug-available')
-	@ProjectScope('mcpServer:create')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.create)
 	async slugAvailable(_req: ServerRequest, _res: unknown, @Query query: McpServerSlugQueryDto) {
-		await this.flagGate.assertEnabled();
+		await this.gate.assertEnabled();
 		return await this.service.slugAvailability(query.slug);
 	}
 
+	/** Slug check for renaming an existing server, gated by `update` instead of `create`. */
+	@Get('/:serverId/slug-available')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.update)
+	async serverSlugAvailable(
+		req: ServerRequest,
+		_res: unknown,
+		@Query query: McpServerSlugQueryDto,
+	) {
+		await this.gate.assertEnabled();
+		const { projectId, serverId } = req.params;
+		return await this.service.slugAvailability(query.slug, { projectId, serverId });
+	}
+
+	/** One server with its tools. Each tool says if it is broken, and why. */
 	@Get('/:serverId')
-	@ProjectScope('mcpServer:read')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.read)
 	async get(req: ServerRequest) {
-		await this.flagGate.assertEnabled();
-		return await this.service.get(req.params.projectId, req.params.serverId);
+		await this.gate.assertEnabled();
+		const { projectId, serverId } = req.params;
+		const server = await this.service.get(projectId, serverId);
+		const [tools, toolDraftsAvailable] = await Promise.all([
+			this.toolsService.listTools(projectId, server.id),
+			this.toolsService.draftsAvailable(req.user),
+		]);
+		return { ...server, tools, toolDraftsAvailable };
 	}
 
 	@Patch('/:serverId')
-	@ProjectScope('mcpServer:update')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.update)
 	async update(req: ServerRequest, _res: unknown, @Body dto: UpdateMcpServerDto) {
-		await this.flagGate.assertEnabled();
-		return await this.service.update(req.params.projectId, req.params.serverId, dto);
+		await this.gate.assertEnabled();
+		return await this.service.update(req.params.projectId, req.params.serverId, dto, {
+			userId: req.user.id,
+			source: 'ui',
+		});
 	}
 
 	@Delete('/:serverId')
-	@ProjectScope('mcpServer:delete')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.delete)
 	async delete(req: ServerRequest) {
-		await this.flagGate.assertEnabled();
+		await this.gate.assertEnabled();
 		await this.service.delete(req.params.projectId, req.params.serverId, {
 			userId: req.user.id,
 			source: 'ui',

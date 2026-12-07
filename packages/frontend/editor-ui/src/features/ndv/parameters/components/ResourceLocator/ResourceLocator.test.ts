@@ -185,6 +185,290 @@ describe('ResourceLocator', () => {
 		expect(await view.findByText('Choice')).toBeVisible();
 	});
 
+	it('toggles the list from the chevron and leaves outside dismissal available', async () => {
+		nodeTypesStore.getResourceLocatorResults.mockResolvedValue({
+			results: [{ name: 'Chevron choice', value: 'choice' }],
+		});
+
+		const view = renderComponent();
+		const trigger = view.getByRole('button', { name: 'Show options' });
+		const icon = trigger.querySelector('svg');
+		if (!icon) throw new Error('Chevron icon was not rendered');
+
+		const closedIconClasses = icon.getAttribute('class');
+
+		// Click the nested SVG to exercise the click-outside exclusion.
+		await userEvent.click(icon);
+
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		expect(trigger.querySelector('svg')).toBe(icon);
+		expect(icon.getAttribute('class')).not.toBe(closedIconClasses);
+		expect(await view.findByText('Chevron choice')).toBeVisible();
+
+		// A second chevron click closes the list.
+		const expandedIcon = trigger.querySelector('svg');
+		if (!expandedIcon) throw new Error('Chevron icon was not rendered');
+		await userEvent.click(expandedIcon);
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+		expect(trigger.querySelector('svg')).toBe(icon);
+		expect(icon.getAttribute('class')).toBe(closedIconClasses);
+
+		// Reopen before checking dismissal from outside the control.
+		const closedIcon = trigger.querySelector('svg');
+		if (!closedIcon) throw new Error('Chevron icon was not rendered');
+		await userEvent.click(closedIcon);
+
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		expect(await view.findByText('Chevron choice')).toBeVisible();
+
+		await userEvent.click(document.body);
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+	});
+
+	it.each(['{Enter}', ' '])('opens the chevron with keyboard input %s', async (key) => {
+		nodeTypesStore.getResourceLocatorResults.mockResolvedValue({ results: [] });
+		const view = renderComponent();
+		const trigger = view.getByRole('button', { name: 'Show options' });
+
+		trigger.focus();
+		await userEvent.keyboard(key);
+
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+		// Searchable lists move focus to the search field when they open.
+		trigger.focus();
+		await userEvent.keyboard(' ');
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+	});
+
+	it('keeps a non-searchable list open from its keyboard trigger and closes when focus leaves', async () => {
+		nodeTypesStore.getResourceLocatorResults.mockResolvedValue({
+			results: [{ name: 'Keyboard choice', value: 'choice' }],
+		});
+
+		const view = renderComponent({
+			props: {
+				parameter: {
+					...TEST_PARAMETER_MULTI_MODE,
+					modes: TEST_PARAMETER_MULTI_MODE.modes?.map((mode) => ({
+						...mode,
+						typeOptions: { ...mode.typeOptions, searchable: false },
+					})),
+				},
+			},
+		});
+
+		const trigger = view.getByRole('button', { name: 'Show options' });
+		trigger.focus();
+		await userEvent.keyboard('{Enter}');
+
+		expect(trigger).toHaveFocus();
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		expect(await view.findByText('Keyboard choice')).toBeVisible();
+
+		await userEvent.keyboard('{Escape}');
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+
+		trigger.focus();
+		await userEvent.keyboard('{Enter}');
+
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+		await userEvent.keyboard('{Escape}');
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+
+		trigger.focus();
+		await userEvent.keyboard('{Enter}');
+
+		expect(await view.findByText('Keyboard choice')).toBeVisible();
+
+		// Tab to a real control outside the locator to test focus-based dismissal.
+		const outsideButton = document.createElement('button');
+		outsideButton.textContent = 'Outside control';
+		document.body.append(outsideButton);
+		try {
+			await userEvent.tab();
+
+			expect(outsideButton).toHaveFocus();
+			await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+		} finally {
+			outsideButton.remove();
+		}
+	});
+
+	it('selects a non-searchable option from the focused chevron', async () => {
+		nodeTypesStore.getResourceLocatorResults.mockResolvedValue({
+			results: [{ name: 'Selected choice', value: 'selected-choice' }],
+		});
+
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				parameter: {
+					...TEST_PARAMETER_MULTI_MODE,
+					modes: TEST_PARAMETER_MULTI_MODE.modes?.map((mode) => ({
+						...mode,
+						typeOptions: { ...mode.typeOptions, searchable: false },
+					})),
+				},
+			},
+		});
+
+		const trigger = view.getByRole('button', { name: 'Show options' });
+		trigger.focus();
+		await userEvent.keyboard('{Enter}');
+
+		expect(await view.findByText('Selected choice')).toBeVisible();
+		expect(trigger).toHaveFocus();
+
+		const enterEvents: KeyboardEvent[] = [];
+		const trackEnter = (event: Event) => {
+			if (event instanceof KeyboardEvent && event.target === trigger && event.key === 'Enter') {
+				enterEvents.push(event);
+			}
+		};
+
+		// Capture the event before the component stops propagation, then inspect it after handling.
+		document.addEventListener('keydown', trackEnter, true);
+		try {
+			await userEvent.keyboard('{ArrowDown}{Enter}');
+		} finally {
+			document.removeEventListener('keydown', trackEnter, true);
+		}
+
+		// Selection must cancel the native button click so the list cannot reopen.
+		expect(enterEvents.at(-1)?.defaultPrevented).toBe(true);
+		expect(view.emitted('update:modelValue')?.at(-1)).toEqual([
+			{
+				__rl: true,
+				value: 'selected-choice',
+				mode: 'list',
+				cachedResultName: 'Selected choice',
+			},
+		]);
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+	});
+
+	it('toggles closed on Enter when no option is highlighted', async () => {
+		nodeTypesStore.getResourceLocatorResults.mockResolvedValue({
+			results: [{ name: 'Available choice', value: 'available-choice' }],
+		});
+
+		const view = renderComponent({
+			props: {
+				modelValue: { __rl: true, mode: 'list', value: '' },
+				parameter: {
+					...TEST_PARAMETER_MULTI_MODE,
+					modes: TEST_PARAMETER_MULTI_MODE.modes?.map((mode) => ({
+						...mode,
+						typeOptions: { ...mode.typeOptions, searchable: false },
+					})),
+				},
+			},
+		});
+
+		const trigger = view.getByRole('button', { name: 'Show options' });
+		trigger.focus();
+		await userEvent.keyboard('{Enter}');
+
+		expect(await view.findByText('Available choice')).toBeVisible();
+
+		const enterEvents: KeyboardEvent[] = [];
+		const trackEnter = (event: Event) => {
+			if (event instanceof KeyboardEvent && event.target === trigger && event.key === 'Enter') {
+				enterEvents.push(event);
+			}
+		};
+
+		// Capture the event before the component stops propagation, then inspect it after handling.
+		document.addEventListener('keydown', trackEnter, true);
+		try {
+			await userEvent.keyboard('{Enter}');
+		} finally {
+			document.removeEventListener('keydown', trackEnter, true);
+		}
+
+		// Without a selection, the native button click must still toggle the list.
+		expect(enterEvents.at(-1)?.defaultPrevented).toBe(false);
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+		expect(view.emitted('update:modelValue')).toBeUndefined();
+	});
+
+	it('does not move focus when the chevron is pressed with the mouse', async () => {
+		const view = renderComponent();
+		const trigger = view.getByRole('button', { name: 'Show options' });
+
+		const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+		trigger.dispatchEvent(event);
+
+		expect(event.defaultPrevented).toBe(true);
+	});
+
+	it('closes a non-searchable list opened by focus when the chevron is clicked, without the chevron taking focus', async () => {
+		nodeTypesStore.getResourceLocatorResults.mockResolvedValue({
+			results: [{ name: 'Choice', value: 'choice' }],
+		});
+		const view = renderComponent({
+			props: {
+				parameter: {
+					...TEST_PARAMETER_MULTI_MODE,
+					modes: TEST_PARAMETER_MULTI_MODE.modes?.map((mode) => ({
+						...mode,
+						typeOptions: { ...mode.typeOptions, searchable: false },
+					})),
+				},
+			},
+		});
+		const input = view.getByTestId('rlc-input');
+		const trigger = view.getByRole('button', { name: 'Show options' });
+
+		input.focus();
+		expect(await view.findByText('Choice')).toBeVisible();
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+		await userEvent.click(trigger);
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+		await flushPromises();
+		expect(view.queryByText('Choice')).toBeNull();
+		expect(trigger).toHaveAttribute('aria-expanded', 'false');
+		// Closing the list blurs the input, so only check that the trigger did not take focus.
+		expect(trigger).not.toHaveFocus();
+	});
+
+	it('focuses the input when a non-searchable list is opened by clicking the chevron', async () => {
+		nodeTypesStore.getResourceLocatorResults.mockResolvedValue({
+			results: [{ name: 'Choice', value: 'choice' }],
+		});
+		const view = renderComponent({
+			props: {
+				parameter: {
+					...TEST_PARAMETER_MULTI_MODE,
+					modes: TEST_PARAMETER_MULTI_MODE.modes?.map((mode) => ({
+						...mode,
+						typeOptions: { ...mode.typeOptions, searchable: false },
+					})),
+				},
+			},
+		});
+		const trigger = view.getByRole('button', { name: 'Show options' });
+
+		await userEvent.click(trigger);
+
+		expect(await view.findByText('Choice')).toBeVisible();
+		expect(view.getByTestId('rlc-input')).toHaveFocus();
+	});
+
+	it('disables the chevron on read-only locators', async () => {
+		const view = renderComponent({ props: { isReadOnly: true } });
+		expect(view.getByRole('button', { name: 'Show options' })).toBeDisabled();
+	});
+
 	it('renders add resource button', async () => {
 		nodeTypesStore.getResourceLocatorResults.mockResolvedValue({
 			results: [],

@@ -58,17 +58,19 @@ The generator makes these parts of the node:
 | `summary` | Operation name in title case, and the action as it is. A deprecated operation gets ` (deprecated)` |
 | Parameter name | Field name. The display name is the parameter name in title case, for example `workflowVersionId` gives `Workflow Version ID` |
 | Parameter description | Field description, as it is in the spec |
+| Enum value | Dropdown option. The value stays as it is in the spec. The name is the value in title case. A lowercase letter or digit before an uppercase letter, `:`, `/`, `_`, and `-` are word breaks, for example `createdAt:desc` gives `Created At Desc` |
 | Required parameter | Required field |
 | Optional parameter | Field in the `Options` collection. The node sends it only when the user adds it |
 | Path parameter | Part of the URL, through `toPathSegment`. A number path parameter, for example `executionId`, becomes a string field with an empty default |
 | `cursor` query parameter | `Return All` field. When it is off, `limit` sets the number of items, from 1. The node does not show `offset` |
+| String parameter with `format: date-time` | Date and time field. The picker stores a time without a time zone. The node reads this time in the time zone of the workflow and sends it in ISO 8601 with the offset, for example `2024-03-10T09:30:00.000+01:00`. A value with a time zone keeps its point in time. The node does not send an empty value |
 | Successful response without a body | The node returns `{ "success": true }` |
 
 The schema of a parameter gives the type and the default of its field. If the
 schema has no default, a number gets its `minimum`, or `0` without a
-`minimum`. Other fields get an empty value. A string enum becomes a dropdown,
-except the enum `"true"`/`"false"`, which becomes a boolean. An object or an
-array becomes a JSON field.
+`minimum`. Other fields get an empty value. A string enum becomes a dropdown
+with the options sorted by name, except the enum `"true"`/`"false"`, which
+becomes a boolean. An object or an array becomes a JSON field.
 The tests in `src/__tests__/build-properties.test.ts` show each rule.
 
 ### Add an operation to the node
@@ -125,6 +127,9 @@ export const overrides = {
   `'*'` change.
 - Do not set `name`, `displayOptions`, `required`, or `routing`. The generator
   sets them.
+- `options` replaces all the options of a dropdown. Use it to correct a name,
+  for example `gRPC` for `grpc`. The generator does not rename or sort these
+  options, so keep them in alphabetical order. Keep each value of the enum.
 - A resource locator on a path parameter gets the request URL, so that the URL
   mode sends the ID. An operation can have one resource locator in its path.
   The list mode needs its search method in `methods.listSearch` of the node.
@@ -171,6 +176,7 @@ you add it to the node.
 | Change the type of a parameter, or remove an enum value | The saved value does not fit the field. |
 | Change the `default` of a field outside `Options`, or its `minimum` when it has no `default` | A workflow that kept the default gets the new value. A field in `Options` keeps its value. |
 | Add or remove the `cursor` parameter | `Return All` appears or disappears, and `limit` moves. |
+| Add or remove `format: date-time` on a parameter | The field changes between a text field and a date and time field. |
 | Add a body to an empty response, or the opposite | The node returns different data. |
 | Add an operation to `flatten`, or remove it | The fields of the operation change. |
 | Change `defaultResource`, or move `default: true` to another operation | A workflow that kept the default gets another resource or operation. |
@@ -183,6 +189,8 @@ These changes are safe:
 - Mark an operation or a parameter as deprecated.
 - Add an optional parameter (but not `limit` next to `cursor`), or an enum value.
 - Add an operation to the node.
+- Change the name or the order of a dropdown option. A saved workflow stores
+  only the value.
 
 A change in the generator can also break the saved workflows, for example a new
 rule for defaults or an update of `pluralize`.
@@ -208,6 +216,11 @@ mkdir -p packages/@n8n/n8n-node-codegen/dist
 git show "$(git merge-base HEAD origin/master)":packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts > packages/@n8n/n8n-node-codegen/dist/base.ts
 pnpm --filter @n8n/n8n-node-codegen generate --check --base dist/base.ts
 ```
+
+In a pull request, the n8n node check compares the node with the base branch.
+If you break saved workflows on purpose, add the `n8n-node-break-override`
+label to the pull request. The check runs again and skips this comparison.
+The label applies to all later commits of the pull request.
 
 ### Other limits
 

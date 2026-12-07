@@ -17,6 +17,7 @@ import { budgetSessionKey } from '../budget-guardrail';
 import { resolveSandboxFileRefs } from '../agent-sandbox-files.service';
 import { decodeAgentSandboxHostMetadata } from '../agent-sandbox-principal';
 import { hostMetadataExecutionId } from '../types/agent-queued-message';
+import { getRunOperationContext } from '../utils/run-operation-context';
 import { formatSubAgentToolOutput } from './format-sub-agent-tool-output';
 import type { SubAgentRunContext, SubAgentRunner } from './sub-agent-runner';
 
@@ -110,6 +111,7 @@ export function createN8nDelegateSubAgentTool(options: CreateN8nDelegateSubAgent
 				},
 				{
 					...runContext,
+					ctx: getRunOperationContext(request.parentHostContext),
 					...(parentEpisodicScope !== undefined ? { parentEpisodicScope } : {}),
 					planTask: readPlanTaskContext(request.parentHostMetadata),
 					...rootBudgetSession(runContext, parentBudget, {
@@ -147,6 +149,7 @@ export function createN8nDelegateSubAgentTool(options: CreateN8nDelegateSubAgent
 
 			const context = {
 				...runContext,
+				ctx: getRunOperationContext(request.parentHostContext),
 				planTask: readPlanTaskContext(request.parentHostMetadata),
 				...rootBudgetSession(runContext, parentBudget, {
 					threadId: request.parentThreadId,

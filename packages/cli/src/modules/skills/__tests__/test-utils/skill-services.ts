@@ -1,7 +1,12 @@
 import type { Logger } from '@n8n/backend-common';
-import type { ProjectScopeService, WorkflowSharingService } from '@n8n/backend-services';
+import {
+	InstanceWriteAccessService,
+	type ProjectScopeService,
+	type WorkflowSharingService,
+} from '@n8n/backend-services';
 import type {
 	OperationContext,
+	SharedWorkflowRepository,
 	WorkflowRepository,
 	TransactionRunner,
 	UserRepository,
@@ -100,9 +105,11 @@ export function createSkillServices() {
 	const links = mock<SkillSourceRepository>();
 	const skillSyncGate = mock<SkillSyncFlagGate>();
 	const sourceClients = mock<SkillSourceClientRegistry>();
+	const instanceWriteAccess = new InstanceWriteAccessService();
 	const workflowSharing = mock<WorkflowSharingService>();
 	const workflows = mock<WorkflowRepository>();
 	const workflowsInSkillsGate = mock<WorkflowsInSkillsFlagGate>();
+	const sharedWorkflows = mock<SharedWorkflowRepository>();
 	const access = new SkillAccessService(
 		skills,
 		projectScope,
@@ -110,7 +117,7 @@ export function createSkillServices() {
 		workflows,
 		workflowsInSkillsGate,
 	);
-	const runtime = new SkillRuntimeService(skills, projectScope, access);
+	const runtime = new SkillRuntimeService(skills, projectScope, access, workflowsInSkillsGate);
 	const service = new SkillService(
 		logger,
 		skills,
@@ -125,8 +132,12 @@ export function createSkillServices() {
 		links,
 		skillSyncGate,
 		sourceClients,
+		workflowsInSkillsGate,
+		instanceWriteAccess,
+		sharedWorkflows,
 	);
 	return {
+		instanceWriteAccess,
 		logger,
 		skills,
 		usage,
@@ -140,6 +151,7 @@ export function createSkillServices() {
 		skillSyncGate,
 		workflowSharing,
 		workflows,
+		sharedWorkflows,
 		workflowsInSkillsGate,
 		access,
 		runtime,

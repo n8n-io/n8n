@@ -59,8 +59,8 @@ answers in the global config.
 | `editor` | `rig` opens a file | `env` (`$VISUAL`/`$EDITOR`), a listed id, a command line | `pnpm rig config set editor "code-insiders --wait"` |
 
 - Set the runtime for one command: `RIG_CONTAINER_RUNTIME=docker pnpm rig up`.
-- Stop the services (`pnpm rig stop`) before you change the runtime. `rig`
-  manages only the containers of the set runtime.
+- Stop the services of every environment (`pnpm rig stop --all`) before you
+  change the runtime. `rig` manages only the containers of the set runtime.
 - Podman on macOS needs a running machine (`podman machine start`) and a
   compose provider (`docker-compose` or `podman-compose`).
 - GUI editors from the list open with `--wait`. When you close the file,
@@ -101,6 +101,8 @@ pnpm rig create                        # wizard: pick a preset or "custom"
 pnpm rig create mm --preset multi-main
 pnpm rig up                            # services and all components, merged logs
 pnpm rig clone <env> <new>             # copy an environment with fresh data
+pnpm rig stop                          # stop the components and services, keep the data
+pnpm rig stop --all                    # the same for every environment (also -a)
 ```
 
 | Preset | Topology |
@@ -337,6 +339,10 @@ Environments with different slots run at the same time.
 | Engine | `+10 × k` |
 | Postgres, Redis, tunnel, Mailpit | `+k` |
 
+The wizard always asks for the ports. It offers the default ports (slot `0`)
+and own ports, which use the lowest free slot above `0`. It selects own ports,
+so the default ports stay free for other tools, for example `pnpm dev`. When
+no slot above `0` is free, it offers only the default ports.
 `rig create --slot auto` and `rig clone` pick a free slot. When another
 environment uses a port, `rig` names it and suggests a free slot.
 

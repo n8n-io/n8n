@@ -14,6 +14,7 @@ import {
 } from '../instanceAi.threadRuntime';
 
 const useThreadMock = vi.fn();
+const canReadAgent = ref(true);
 const threadState = reactive({
 	id: 'thread-1',
 	messages: [] as InstanceAiMessage[],
@@ -47,6 +48,10 @@ vi.mock('../instanceAi.store', () => ({
 
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: '/rest', pushRef: '' } }),
+}));
+
+vi.mock('@/features/agents/composables/useAgentPermissions', () => ({
+	useAgentPermissions: () => ({ canRead: canReadAgent }),
 }));
 
 const persistPendingAgentMock = vi.fn();
@@ -116,6 +121,33 @@ describe('InstanceAiAgentPreview', () => {
 		updateThreadMetadataMock.mockClear();
 		persistPendingAgentMock.mockReset();
 		useThreadMock.mockClear();
+		canReadAgent.value = true;
+	});
+
+	it('shows the permission state instead of the builder without agent read access', () => {
+		canReadAgent.value = false;
+
+		const wrapper = mount(InstanceAiAgentPreview, {
+			props: { projectId: 'project-1', agentId: 'agent-1', previewOpen: false },
+			global: {
+				stubs: { AgentBuilderView: AgentBuilderViewStub },
+			},
+		});
+
+		expect(wrapper.find('[data-test-id="agent-preview-no-permission"]').exists()).toBe(true);
+		expect(wrapper.findComponent({ name: 'AgentBuilderView' }).exists()).toBe(false);
+	});
+
+	it('mounts the builder when the user has read access', () => {
+		const wrapper = mount(InstanceAiAgentPreview, {
+			props: { projectId: 'project-1', agentId: 'agent-1', previewOpen: false },
+			global: {
+				stubs: { AgentBuilderView: AgentBuilderViewStub },
+			},
+		});
+
+		expect(wrapper.find('[data-test-id="agent-preview-no-permission"]').exists()).toBe(false);
+		expect(wrapper.findComponent({ name: 'AgentBuilderView' }).exists()).toBe(true);
 	});
 
 	it('forwards preview dock state and Assistant handoffs from Agent Builder', async () => {

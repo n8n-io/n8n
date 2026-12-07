@@ -30,7 +30,7 @@ import { useAgentPermissions } from '@/features/agents/composables/useAgentPermi
 import ReadyToRunButton from '@/features/workflows/readyToRun/components/ReadyToRunButton.vue';
 import { loadPromotionPreviewBadges } from '@n8n/frontend-module-promotions';
 
-import { N8nButton, N8nHeading, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
 import { VARIABLE_MODAL_KEY } from '@/features/settings/environments.ee/environments.constants';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useCreateAgent } from '@/features/agents/composables/useCreateAgent';
@@ -72,7 +72,9 @@ async function onToggleProjectFavorite() {
 
 const projectPages = useProjectPages();
 
-const props = defineProps<SlotProjectHeaderProps>();
+const props = defineProps<
+	SlotProjectHeaderProps & { disableAgentCreation?: boolean; hideFolderCreation?: boolean }
+>();
 
 const emit = defineEmits<{
 	createFolder: [];
@@ -246,7 +248,7 @@ const createAgentButton = computed(() => ({
 	value: ACTION_TYPES.AGENT,
 	label: i18n.baseText('projects.header.create.agent'),
 	size: 'mini' as const,
-	disabled: !canCreateAgent.value,
+	disabled: props.disableAgentCreation || !canCreateAgent.value,
 }));
 
 const canCreateApp = computed(
@@ -355,7 +357,7 @@ const menu = computed(() => {
 		});
 	}
 
-	if (showFolders.value) {
+	if (showFolders.value && !props.hideFolderCreation) {
 		items.push({
 			value: ACTION_TYPES.FOLDER,
 			label: i18n.baseText('projects.header.create.folder'),
@@ -383,7 +385,7 @@ const menu = computed(() => {
 		items.push({
 			value: ACTION_TYPES.AGENT,
 			label: i18n.baseText('projects.header.create.agent'),
-			disabled: !canCreateAgent.value,
+			disabled: createAgentButton.value.disabled,
 		});
 	}
 
@@ -567,15 +569,15 @@ const onSelect = (action: string, source: CreateSource) => {
 				<ProjectIcon v-if="showProjectIcon" :icon="headerIcon" :border-less="true" size="medium" />
 				<div ref="projectInfoRef" :class="$style.projectInfo">
 					<div :class="$style.titleRow">
-						<N8nHeading
+						<N8nText
 							v-if="projectName"
 							:class="$style.projectName"
 							:title="projectName"
 							bold
 							tag="h2"
-							size="xlarge"
+							step="xl"
 							data-test-id="project-name"
-							>{{ projectName }}</N8nHeading
+							>{{ projectName }}</N8nText
 						>
 						<N8nIconButton
 							v-if="isTeamProject"

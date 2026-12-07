@@ -62,8 +62,9 @@ export const APP_RUNTIME_MAX_BODY_BYTES = 1024 * 1024;
 const SSE_HEARTBEAT_INTERVAL_MS = 30_000;
 const VISITOR_ERROR_MESSAGE = 'The agent could not answer.';
 
+/** Without `read`, the response must not show which rows matched the filter. */
 function readableRows(binding: AppDataTableBinding, rows: AppRow[]): AppRow[] {
-	return binding.permissions.includes('read') ? rows : rows.map(({ id }) => ({ id }));
+	return binding.permissions.includes('read') ? rows : [];
 }
 
 const parseCookies = cookieParser();
@@ -176,7 +177,7 @@ export class AppRuntimeController {
 	@Get('/me', routeOptions)
 	async me(req: AppRuntimeRequest, res: Response) {
 		await this.answer(res, () => {
-			const { app, user } = this.context(req);
+			const { user } = this.context(req);
 			const body: AppRuntimeMeResponse = {
 				user: {
 					id: user.id,
@@ -184,7 +185,6 @@ export class AppRuntimeController {
 					firstName: user.firstName ?? null,
 					lastName: user.lastName ?? null,
 				},
-				visibility: app.visibility,
 			};
 			return body;
 		});

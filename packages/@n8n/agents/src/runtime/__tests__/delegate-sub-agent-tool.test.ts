@@ -749,6 +749,18 @@ describe('createDelegateSubAgentTool', () => {
 		);
 	});
 
+	it('forwards the host context of the parent run to the runner', async () => {
+		const runSubAgent = vi
+			.fn<DelegateSubAgentRunner>()
+			.mockResolvedValue({ status: 'completed', taskPath: '/root/research_api', answer: 'done' });
+		const tool = createDelegateSubAgentTool({ runSubAgent });
+		const hostContext = { requester: 'user-1' };
+
+		await tool.handler?.(input, { runId: 'parent-run-1', hostContext });
+
+		expect(runSubAgent.mock.calls[0]?.[0].parentHostContext).toBe(hostContext);
+	});
+
 	it('omits parent persistence fields when the parent run has no persistence scope', async () => {
 		const runSubAgent = vi
 			.fn<DelegateSubAgentRunner>()
@@ -761,6 +773,7 @@ describe('createDelegateSubAgentTool', () => {
 		expect(runSubAgent.mock.calls[0]?.[0]).not.toHaveProperty('parentResourceId');
 		expect(runSubAgent.mock.calls[0]?.[0]).not.toHaveProperty('parentAbortSignal');
 		expect(runSubAgent.mock.calls[0]?.[0]).not.toHaveProperty('parentExecutionCounter');
+		expect(runSubAgent.mock.calls[0]?.[0]).not.toHaveProperty('parentHostContext');
 		expect(runSubAgent.mock.calls[0]?.[0]).not.toHaveProperty('parentTelemetry');
 		expect(runSubAgent.mock.calls[0]?.[0]).not.toHaveProperty('parentOnGuardrailNotice');
 	});

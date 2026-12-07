@@ -337,6 +337,38 @@ describe('createN8nDelegateSubAgentTool', () => {
 		);
 	});
 
+	it('passes the ctx of the parent run to the runner context', async () => {
+		const tool = createN8nDelegateSubAgentTool({
+			parentAgentId,
+			runner,
+			sourcesById: { 'agent-2': source },
+			projectId,
+			credentialProvider,
+			runType: 'production',
+		});
+		const hostContext = { requester: { id: 'user-1', type: 'person' } };
+
+		await tool.handler?.(
+			{ subAgentId: 'agent-2', taskName: 'Research API', goal: 'Find behavior.' },
+			{ runId: 'parent-run-1', hostContext },
+		);
+		await tool.handler?.(
+			{ subAgentId: 'agent-2', taskName: 'Research API', goal: 'Find behavior.' },
+			{ runId: 'parent-run-2' },
+		);
+
+		expect(runner.run).toHaveBeenNthCalledWith(
+			1,
+			expect.any(Object),
+			expect.objectContaining({ ctx: hostContext }),
+		);
+		expect(runner.run).toHaveBeenNthCalledWith(
+			2,
+			expect.any(Object),
+			expect.objectContaining({ ctx: {} }),
+		);
+	});
+
 	it('omits telemetry from the runner context when the parent run has none', async () => {
 		const tool = createN8nDelegateSubAgentTool({
 			parentAgentId,

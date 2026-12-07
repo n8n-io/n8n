@@ -6,6 +6,8 @@ import type { Response } from 'express';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
 
+import { setRetryAfterHeader } from '@/response-helper';
+
 const MAX_LOGGED_MESSAGE_LENGTH = 1000;
 const MAX_LOGGED_STACK_LENGTH = 4000;
 
@@ -58,6 +60,8 @@ export function sendPublicApiErrorResponse(res: Response, error: Error): void {
 			}
 		}
 	}
+
+	setRetryAfterHeader(res, error);
 
 	const { status, body } = serializePublicApiError(descriptor);
 	res.status(status).json(body);
