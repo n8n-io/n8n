@@ -61,10 +61,18 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	// so the dialog keeps its modal lock. The menu keeps its own pointer-events so the
 	// returned items stay clickable. Remove both assignments when these controls use Reka.
 	const combobox = within(dropdownTriggerParent).getByRole('combobox');
+	// A click on a combobox input can choose the first option and close the menu.
+	// The chevron only opens it. A select trigger is the combobox itself.
+	const opener =
+		combobox instanceof HTMLInputElement
+			? (dropdownTriggerParent.querySelector('button') ?? combobox)
+			: combobox;
 	const previousPointerEvents = document.body.style.pointerEvents;
 	document.body.style.pointerEvents = 'auto';
 	try {
-		await userEvent.click(combobox);
+		await userEvent.click(opener, {
+			pointerEventsCheck: PointerEventsCheckLevel.Never,
+		});
 	} finally {
 		document.body.style.pointerEvents = previousPointerEvents;
 	}
@@ -72,7 +80,7 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	const contentId = combobox.getAttribute('aria-controls');
 	if (contentId?.includes('reka-')) {
 		const content = await waitFor(() => {
-			const node = document.getElementById(contentId);
+			const node = document.querySelector('[role="listbox"][data-state="open"]');
 			expect(node).toBeInTheDocument();
 			return node as HTMLElement;
 		});

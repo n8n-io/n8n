@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { onClickOutside } from '@vueuse/core';
 import type { ITag } from '@n8n/rest-api-client/api/tags';
 import { MAX_TAG_NAME_LENGTH } from '../tags.constants';
@@ -8,8 +8,7 @@ import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { v4 as uuid } from 'uuid';
 import { useToast } from '@n8n/composables/useToast';
 
-import { N8nIcon } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nCombobox2 } from '@n8n/design-system';
 
 interface TagsDropdownProps {
 	placeholder: string;
@@ -57,10 +56,9 @@ const emit = defineEmits<{
 
 const MANAGE_KEY = '__manage';
 const CREATE_KEY = '__create';
+const MESSAGE_KEY = '__message';
 
-const selectRef = ref<InstanceType<typeof N8nSelect>>();
-const tagRefs = ref<Array<InstanceType<typeof N8nOption>>>();
-const createRef = ref<InstanceType<typeof N8nOption>>();
+const selectRef = useTemplateRef<{ focusOnInput: () => void }>('selectRef');
 
 const filter = ref('');
 const focused = ref(false);
@@ -90,8 +88,69 @@ const dropdownClasses = computed(() =>
 		`tags-dropdown-${dropdownId}`,
 		props.createEnabled ? 'tags-dropdown-create-enabled' : '',
 		props.manageEnabled ? 'tags-dropdown-manage-enabled' : '',
-	].join(' '),
+	]
+		.filter(Boolean)
+		.join(' '),
 );
+
+const emptyMessage = computed(() => {
+	if (props.createEnabled) return i18n.baseText('tagsDropdown.typeToCreateATag');
+	if (props.allTags.length > 0) return i18n.baseText('tagsDropdown.noMatchingTagsExist');
+	return i18n.baseText('tagsDropdown.noTagsExist');
+});
+
+const tagItems = computed(() => {
+	const items: Array<
+		| { type: 'separator' }
+		| {
+				value: string;
+				label: string;
+				disabled?: boolean;
+				icon?: 'circle-plus' | 'cog';
+				onSelect?: (event: Event) => void;
+		  }
+	> = [];
+	const filtered = options.value;
+
+	if (props.createEnabled && filtered.length === 0 && filter.value) {
+		items.push({
+			value: CREATE_KEY,
+			label: i18n.baseText(props.createTagI18nKey, { interpolate: { filter: filter.value } }),
+			icon: 'circle-plus',
+			onSelect: (event: Event) => {
+				event.preventDefault();
+				void onCreate();
+			},
+		});
+	} else if (filtered.length === 0) {
+		items.push({
+			value: MESSAGE_KEY,
+			label: emptyMessage.value,
+			disabled: true,
+		});
+	}
+
+	for (const tag of filtered) {
+		items.push({ value: tag.id, label: tag.name });
+	}
+
+	if (props.manageEnabled) {
+		if (items.length > 0) items.push({ type: 'separator' });
+		items.push({
+			value: MANAGE_KEY,
+			label: i18n.baseText('tagsDropdown.manageTags'),
+			icon: 'cog',
+			onSelect: (event: Event) => {
+				event.preventDefault();
+				filter.value = '';
+				emit('manage-tags');
+				emit('blur');
+			},
+		});
+	}
+
+	return items;
+});
 
 watch(
 	() => props.allTags,
@@ -102,44 +161,56 @@ watch(
 	},
 );
 
-onMounted(() => {
-	const select = selectRef.value?.innerSelect;
+let inputKeydownTarget: HTMLInputElement | undefined;
 
-	if (select) {
-		const input = select.$refs.input as Element | undefined;
+function onInputKeydown(event: KeyboardEvent) {
+	if (event.key === 'Escape') {
+		emit('esc');
+		return;
+	}
+	if (event.key !== 'Enter') return;
 
-		if (input) {
-			input.setAttribute('maxlength', `${MAX_TAG_NAME_LENGTH}`);
-			input.addEventListener('keydown', (e: Event) => {
-				const keyboardEvent = e as KeyboardEvent;
-				if (keyboardEvent.key === 'Escape') {
-					emit('esc');
-				} else if (keyboardEvent.key === 'Enter' && filter.value.length === 0) {
-					preventUpdate.value = true;
-					emit('blur');
-					if (typeof selectRef.value?.blur === 'function') {
-						selectRef.value.blur();
-					}
-				}
-			});
-		}
+	if (filter.value.length === 0) {
+		event.stopPropagation();
+		preventUpdate.value = true;
+		emit('blur');
+		if (event.target instanceof HTMLInputElement) event.target.blur();
+		return;
 	}
 
+	if (props.createEnabled && options.value.length === 0) {
+		event.preventDefault();
+		event.stopPropagation();
+		void onCreate();
+	}
+}
+
+function bindInput() {
+	const input = container.value?.querySelector('input');
+	if (!(input instanceof HTMLInputElement) || input === inputKeydownTarget) return;
+	inputKeydownTarget?.removeEventListener('keydown', onInputKeydown, true);
+	input.setAttribute('maxlength', `${MAX_TAG_NAME_LENGTH}`);
+	input.addEventListener('keydown', onInputKeydown, true);
+	inputKeydownTarget = input;
+}
+
+onMounted(async () => {
+	await nextTick();
+	bindInput();
 	props.eventBus?.on('focus', onBusFocus);
 });
 
 onBeforeUnmount(() => {
+	inputKeydownTarget?.removeEventListener('keydown', onInputKeydown, true);
 	props.eventBus?.off('focus', onBusFocus);
 });
 
 function onBusFocus() {
 	focusOnInput();
-	focusFirstOption();
 }
 
-function filterOptions(value = '') {
+function onSearchTerm(value: string) {
 	filter.value = value;
-	void nextTick(() => focusFirstOption());
 }
 
 async function onCreate() {
@@ -158,57 +229,53 @@ async function onCreate() {
 	}
 }
 
-function onTagsUpdated(selected: string[]) {
-	const manage = selected.find((value) => value === MANAGE_KEY);
-	const create = selected.find((value) => value === CREATE_KEY);
+function isStringArray(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+}
 
-	if (manage) {
+function onTagsUpdated(value: unknown) {
+	if (!isStringArray(value)) return;
+
+	if (value.includes(MANAGE_KEY)) {
 		filter.value = '';
 		emit('manage-tags');
 		emit('blur');
-	} else if (create) {
+		return;
+	}
+	if (value.includes(CREATE_KEY)) {
 		void onCreate();
-	} else {
-		setTimeout(() => {
-			if (!preventUpdate.value) {
-				emit('update:modelValue', selected);
-			}
-			preventUpdate.value = false;
-		}, 0);
+		return;
 	}
-}
 
-function focusFirstOption() {
-	// focus on create option
-	if (createRef.value?.$el) {
-		createRef.value.$el.dispatchEvent(new Event('mouseenter'));
-	}
-	// focus on top option after filter
-	else if (tagRefs.value?.[0]?.$el) {
-		tagRefs.value[0].$el.dispatchEvent(new Event('mouseenter'));
+	const selected = value.filter((id) => id !== MESSAGE_KEY);
+	if (props.multipleLimit > 0 && selected.length > props.multipleLimit) return;
+
+	const removedTag = selected.length < appliedTags.value.length;
+	setTimeout(() => {
+		if (!preventUpdate.value) {
+			emit('update:modelValue', selected);
+		}
+		preventUpdate.value = false;
+	}, 0);
+
+	if (removedTag) {
+		void nextTick(() => focusOnInput());
 	}
 }
 
 function focusOnInput() {
-	if (selectRef.value) {
-		selectRef.value.focusOnInput();
-		focused.value = true;
-	}
+	selectRef.value?.focusOnInput();
+	focused.value = true;
 }
 
-function onVisibleChange(visible: boolean) {
-	if (!visible) {
+function onOpenChange(open: boolean) {
+	if (!open) {
 		filter.value = '';
 		focused.value = false;
-	} else {
-		focused.value = true;
+		return;
 	}
-}
-
-function onRemoveTag() {
-	void nextTick(() => {
-		focusOnInput();
-	});
+	focused.value = true;
+	void nextTick(() => bindInput());
 }
 
 onClickOutside(
@@ -222,227 +289,49 @@ onClickOutside(
 
 <template>
 	<div ref="container" :class="containerClasses" @keydown.stop>
-		<N8nSelect
+		<N8nCombobox2
 			ref="selectRef"
-			:teleported="true"
 			:model-value="appliedTags"
+			:items="tagItems"
+			multiple
+			ignore-filter
 			:loading="isLoading"
 			:placeholder="placeholder"
-			:filter-method="filterOptions"
-			filterable
-			multiple
-			:multiple-limit="props.multipleLimit"
-			:reserve-keyword="false"
-			loading-text="..."
-			:popper-class="dropdownClasses"
+			:empty-text="isLoading ? '...' : emptyMessage"
+			:content-class="dropdownClasses"
 			data-test-id="tags-dropdown"
 			@update:model-value="onTagsUpdated"
-			@visible-change="onVisibleChange"
-			@remove-tag="onRemoveTag"
+			@update:search-term="onSearchTerm"
+			@update:open="onOpenChange"
 		>
-			<N8nOption
-				v-if="createEnabled && options.length === 0 && filter"
-				:key="CREATE_KEY"
-				ref="createRef"
-				:value="CREATE_KEY"
-				class="ops"
-			>
-				<N8nIcon icon="circle-plus" />
-				<span>
-					{{ i18n.baseText(props.createTagI18nKey, { interpolate: { filter } }) }}
-				</span>
-			</N8nOption>
-			<N8nOption v-else-if="options.length === 0" value="message" disabled class="message">
-				<span v-if="createEnabled">{{ i18n.baseText('tagsDropdown.typeToCreateATag') }}</span>
-				<template v-else>
-					<span data-test-id="tags-dropdown-message">{{
-						allTags.length > 0
-							? i18n.baseText('tagsDropdown.noMatchingTagsExist')
-							: i18n.baseText('tagsDropdown.noTagsExist')
-					}}</span>
-					<span v-if="createBlockedI18nKey" class="create-blocked-note">
+			<template #item-label="{ item }">
+				<span v-if="item.value === MESSAGE_KEY">
+					<span data-test-id="tags-dropdown-message">{{ item.label }}</span>
+					<span v-if="createBlockedI18nKey && !createEnabled" class="create-blocked-note">
 						{{ i18n.baseText(createBlockedI18nKey) }}
 					</span>
-				</template>
-			</N8nOption>
-
-			<N8nOption
-				v-for="(tag, i) in options"
-				:key="tag.id + '_' + i"
-				ref="tagRefs"
-				:value="tag.id"
-				:label="tag.name"
-				class="tag"
-				data-test-id="tag"
-			/>
-
-			<N8nOption v-if="manageEnabled" :key="MANAGE_KEY" :value="MANAGE_KEY" class="ops manage-tags">
-				<N8nIcon icon="cog" />
-				<span>{{ i18n.baseText('tagsDropdown.manageTags') }}</span>
-			</N8nOption>
-		</N8nSelect>
+				</span>
+				<template v-else>{{ item.label }}</template>
+			</template>
+		</N8nCombobox2>
 	</div>
 </template>
 
 <style lang="scss">
-@use '@/app/css/variables' as *;
-
-.tags-container {
-	$--max-input-height: 60px;
-
-	.el-select-tags-wrapper {
-		.el-tag {
-			max-height: $--max-input-height;
-			overflow-y: scroll;
-			overflow-x: hidden;
-		}
-
-		input {
-			max-height: $--max-input-height;
-		}
-	}
-
-	.el-tag,
-	.el-tag.el-tag--info {
-		height: var(--tag--height);
-		padding: var(--tag--padding);
-		line-height: var(--tag--line-height);
-		color: var(--tag--color--text);
-		background-color: var(--tag--color--background);
-		border: 1px solid var(--tag--border-color);
-		border-radius: var(--tag--radius);
-		font-size: var(--tag--font-size);
-
-		.el-tag__close {
-			max-height: 14px;
-			max-width: 14px;
-			line-height: 14px;
-
-			&:hover {
-				background-color: transparent !important;
-				color: var(--color--primary--shade-1);
-			}
-		}
-	}
+.tags-dropdown {
+	min-width: 224px;
+	max-width: 224px;
 }
 
-.tags-dropdown {
-	$--item-font-size: 14px;
-	$--item-line-height: 18px;
-	$--item-vertical-padding: 10px;
-	$--item-horizontal-padding: 20px;
-	$--item-height: $--item-line-height + $--item-vertical-padding * 2;
-	$--items-to-show: 7;
-	$--item-padding: $--item-vertical-padding $--item-horizontal-padding;
-	$--dropdown-height: $--item-height * $--items-to-show;
-	$--dropdown-width: 224px;
+.tags-dropdown [role='option'] {
+	height: auto;
+	white-space: normal;
+}
 
-	min-width: $--dropdown-width !important;
-	max-width: $--dropdown-width;
-
-	.el-tag {
-		white-space: normal;
-	}
-
-	.el-scrollbar {
-		position: relative;
-		max-height: $--dropdown-height;
-
-		> div {
-			overflow: auto;
-			margin-bottom: 0 !important;
-		}
-
-		ul {
-			padding: 0;
-			max-height: $--dropdown-height - $--item-height;
-
-			::-webkit-scrollbar {
-				display: none;
-			}
-		}
-
-		.tags-dropdown-manage-enabled &:after {
-			content: ' ';
-			display: block;
-			min-height: $--item-height;
-			width: $--dropdown-width;
-			padding: $--item-padding;
-		}
-
-		// override theme scrollbars in safari when overscrolling
-		::-webkit-scrollbar-thumb {
-			display: none;
-		}
-	}
-
-	li {
-		height: $--item-height;
-		background-color: var(--color--foreground--tint-2);
-		padding: $--item-padding;
-		margin: 0;
-		line-height: $--item-line-height;
-		font-weight: var(--font-weight--regular);
-		font-size: $--item-font-size;
-
-		&.is-disabled {
-			color: $custom-font-light;
-			cursor: default;
-		}
-
-		&.selected {
-			font-weight: var(--font-weight--medium);
-
-			> span {
-				display: inline-block;
-				width: calc(100% - #{$--item-font-size});
-				overflow: hidden;
-				text-overflow: ellipsis;
-			}
-
-			&:after {
-				// selected check
-				font-size: $--item-font-size !important;
-			}
-		}
-
-		&.ops {
-			color: $color-primary;
-			cursor: pointer;
-
-			:first-child {
-				margin-right: 5px;
-			}
-		}
-
-		&.tag {
-			border-top: none;
-		}
-
-		&.manage-tags {
-			position: absolute;
-			bottom: 0;
-			min-width: $--dropdown-width;
-			border-top: 1px solid var(--color--foreground);
-		}
-	}
-
-	// The permission note needs a second line, unlike every other row.
-	// element-plus lays each item out as a centred flex *row*, so the note has to be
-	// stacked explicitly — `display: block` on it alone is inert inside a row, and the
-	// inherited `align-items: center` would centre the two lines.
-	li.message {
-		height: auto;
-		white-space: normal;
-		flex-direction: column;
-		align-items: stretch;
-	}
-
-	.create-blocked-note {
-		display: block;
-		margin-top: var(--spacing--5xs);
-		color: var(--color--text--tint-1);
-		font-size: var(--font-size--2xs);
-	}
+.create-blocked-note {
+	display: block;
+	margin-top: var(--spacing--5xs);
+	color: var(--color--text--tint-1);
+	font-size: var(--font-size--2xs);
 }
 </style>

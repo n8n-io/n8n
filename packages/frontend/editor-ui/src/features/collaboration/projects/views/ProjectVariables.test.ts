@@ -7,7 +7,7 @@ import { EnterpriseEditionFeature } from '@/app/constants';
 import { VARIABLE_MODAL_KEY } from '@/features/settings/environments.ee/environments.constants';
 import { STORES } from '@n8n/stores';
 import { createTestingPinia } from '@pinia/testing';
-import { mockedStore, SETTINGS_STORE_DEFAULT_STATE } from '@/__tests__/utils';
+import { clickDropdownItem, mockedStore, SETTINGS_STORE_DEFAULT_STATE } from '@/__tests__/utils';
 import { createRouter, createWebHistory } from 'vue-router';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@testing-library/vue';
@@ -385,7 +385,7 @@ describe('ProjectVariables', () => {
 
 			// Change to descending
 			await userEvent.click(getByTestId('resources-list-sort'));
-			await userEvent.click(queryAllByTestId('resources-list-sort-item')[1]);
+			await clickDropdownItem(queryAllByTestId('resources-list-sort-item')[1]);
 
 			expect(queryAllByTestId('variables-row')[0].querySelector('td')?.textContent).toBe('BETA');
 		});

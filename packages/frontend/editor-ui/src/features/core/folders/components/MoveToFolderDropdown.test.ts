@@ -7,31 +7,30 @@ const { fetchFolders } = vi.hoisted(() => ({ fetchFolders: vi.fn() }));
 vi.mock('../folders.store', () => ({
 	useFoldersStore: () => ({ fetchFoldersAvailableForMove: fetchFolders }),
 }));
-vi.mock('@n8n/design-system', () => ({
-	N8nText: { template: '<span><slot /></span>' },
-	N8nIcon: { props: ['icon'], template: '<i :data-icon="icon" />' },
-}));
-vi.mock('@n8n/design-system/legacy', async () => {
+vi.mock('@n8n/design-system', async () => {
 	const { defineComponent, ref } = await import('vue');
 
 	return {
-		N8nSelect: defineComponent({
-			name: 'N8nSelect',
-			props: ['modelValue', 'filterable', 'remote', 'remoteMethod', 'teleported', 'popperOptions'],
-			emits: ['update:modelValue'],
+		N8nText: { template: '<span><slot /></span>' },
+		N8nIcon: { props: ['icon'], template: '<i :data-icon="icon" />' },
+		N8nCombobox2: defineComponent({
+			name: 'N8nCombobox2',
+			props: ['modelValue', 'items', 'ignoreFilter', 'teleported', 'loading', 'autoFocus', 'icon'],
+			emits: ['update:modelValue', 'update:searchTerm'],
 			setup(_, { expose }) {
 				const input = ref<HTMLInputElement>();
-				expose({ focus: () => input.value?.focus() });
+				expose({ focusOnInput: () => input.value?.focus() });
 
 				return { input };
 			},
 			template:
-				'<div><input ref="input" data-testid="folder-input" /><slot name="prefix" /><slot /></div>',
+				'<div><input ref="input" data-testid="folder-input" /><template v-for="item in items" :key="item.value"><slot name="item-label" :item="item">{{ item.label }}</slot></template></div>',
 		}),
-		N8nOption: { props: ['label', 'value'], template: '<div><slot /></div>' },
-		N8nLoading: { template: '<div data-testid="loading" />' },
 	};
 });
+vi.mock('@n8n/design-system/legacy', () => ({
+	N8nLoading: { template: '<div data-testid="loading" />' },
+}));
 
 const folder = (id: string, name = id): ChangeLocationSearchResult => ({
 	id,
@@ -88,9 +87,8 @@ describe('MoveToFolderDropdown', () => {
 		expect(wrapper.emitted('location:selected')?.[0]).toEqual([
 			expect.objectContaining({ id: 'project', resource: 'project' }),
 		]);
-		expect(wrapper.findComponent({ name: 'N8nSelect' }).props()).toMatchObject({
-			filterable: true,
-			remote: true,
+		expect(wrapper.findComponent({ name: 'N8nCombobox2' }).props()).toMatchObject({
+			ignoreFilter: true,
 			teleported: true,
 		});
 	});
@@ -108,7 +106,7 @@ describe('MoveToFolderDropdown', () => {
 			},
 		});
 		await flushPromises();
-		const select = wrapper.findComponent({ name: 'N8nSelect' });
+		const select = wrapper.findComponent({ name: 'N8nCombobox2' });
 
 		expect(fetchFolders).toHaveBeenCalledWith('project', 'source', { name: undefined }, 'agent');
 		expect(wrapper.text()).not.toContain('Existing');
@@ -116,7 +114,7 @@ describe('MoveToFolderDropdown', () => {
 		expect(wrapper.text()).toContain('Triage');
 		expect(select.props()).toMatchObject({
 			teleported: false,
-			popperOptions: { strategy: 'fixed' },
+			ignoreFilter: true,
 		});
 
 		select.vm.$emit('update:modelValue', 'target');
@@ -129,9 +127,9 @@ describe('MoveToFolderDropdown', () => {
 			props: { selectedProjectId: 'project', selectedLocation: null, resourceType: 'agent' },
 		});
 		await flushPromises();
-		const select = wrapper.findComponent({ name: 'N8nSelect' });
+		const select = wrapper.findComponent({ name: 'N8nCombobox2' });
 
-		await select.props('remoteMethod')('Triage');
+		await select.vm.$emit('update:searchTerm', 'Triage');
 		await flushPromises();
 
 		expect(fetchFolders).toHaveBeenLastCalledWith(
@@ -142,7 +140,7 @@ describe('MoveToFolderDropdown', () => {
 		);
 		expect(wrapper.text()).not.toContain('No folder (project root)');
 
-		await select.props('remoteMethod')('project root');
+		await select.vm.$emit('update:searchTerm', 'project root');
 		await flushPromises();
 
 		expect(wrapper.text()).toContain('No folder (project root)');

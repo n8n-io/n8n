@@ -5,8 +5,8 @@ import { useFoldersStore } from '../folders.store';
 import { computed, ref, useTemplateRef, watch } from 'vue';
 import type { FolderResourceType } from '@n8n/api-types';
 
-import { N8nIcon, N8nText } from '@n8n/design-system';
-import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nCombobox2, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 /**
  * This component is used to select a folder within a project.
  * If parentFolderId is provided it will filter out the parent folder from the results.
@@ -45,33 +45,42 @@ const emit = defineEmits<{
 const i18n = useI18n();
 
 const foldersStore = useFoldersStore();
-const moveFolderDropdown = useTemplateRef<InstanceType<typeof N8nSelect>>('moveFolderDropdown');
+const moveFolderDropdown = useTemplateRef<{ focusOnInput: () => void }>('moveFolderDropdown');
 
 watch(
 	moveFolderDropdown,
 	(select) => {
-		if (props.autofocus) select?.focus();
+		if (props.autofocus) select?.focusOnInput();
 	},
 	{ flush: 'post' },
 );
 
 const availableLocations = ref<ChangeLocationSearchResult[]>([]);
-const selectedLocationId = computed<string | null>({
-	get: () => props.selectedLocation?.id ?? null,
-	set: (id) => {
-		const location = availableLocations.value.find((f) => f.id === id);
-		if (!location) {
-			return;
-		}
-
-		emit('location:selected', location);
-	},
-});
-
 const loading = ref(false);
 const initialLoading = ref(true);
-const inPlacePopperOptions: { strategy: 'fixed' } = { strategy: 'fixed' };
 let generation = 0;
+// The field clears its search after a choice. That refetch must not replace the choice
+// with the project root before the parent stores it.
+let chosenLocationId: string | undefined;
+
+const locationItems = computed(() =>
+	availableLocations.value.map((location) => ({
+		value: location.id,
+		label: location.name,
+	})),
+);
+
+function locationById(id: string) {
+	return availableLocations.value.find((location) => location.id === id);
+}
+
+function onLocationSelect(id: unknown) {
+	if (typeof id !== 'string') return;
+	const location = locationById(id);
+	if (!location) return;
+	chosenLocationId = location.id;
+	emit('location:selected', location);
+}
 
 const fetchAvailableLocations = async (query?: string) => {
 	const requestGeneration = ++generation;
@@ -113,8 +122,9 @@ const fetchAvailableLocations = async (query?: string) => {
 		}
 
 		// Auto-select project root if no location is selected (initial load, not search)
-		if (!query && !props.selectedLocation) {
+		if (!query && !props.selectedLocation && !chosenLocationId) {
 			emit('location:selected', projectRoot);
+			chosenLocationId = projectRoot.id;
 		}
 	} catch (cause) {
 		if (requestGeneration === generation) emit('load:error', cause);
@@ -131,6 +141,7 @@ watch(
 	() => {
 		availableLocations.value = [];
 		initialLoading.value = true;
+		chosenLocationId = props.selectedLocation?.id;
 		void fetchAvailableLocations();
 	},
 	{ immediate: true },
@@ -147,71 +158,69 @@ const isTopLevelFolder = (location: ChangeLocationSearchResult, index: number) =
 <template>
 	<div :class="$style['move-folder-dropdown']" data-test-id="move-to-folder-dropdown">
 		<N8nLoading v-if="initialLoading" :rows="1" :class="$style['loading-skeleton']" />
-		<N8nSelect
+		<N8nCombobox2
 			v-else
 			ref="moveFolderDropdown"
 			:id="inputId"
-			v-model="selectedLocationId"
-			:filterable="true"
-			:remote="true"
-			:remote-method="fetchAvailableLocations"
+			:model-value="selectedLocation?.id"
+			:items="locationItems"
+			:ignore-filter="true"
+			icon="search"
 			:loading="loading"
+			:auto-focus="autofocus"
 			:teleported="teleported"
-			:popper-options="teleported ? undefined : inPlacePopperOptions"
 			:placeholder="i18n.baseText('folders.move.modal.folder.placeholder')"
-			:no-data-text="i18n.baseText('folders.move.modal.folder.noData.label')"
-			option-label="name"
-			option-value="id"
+			:empty-text="i18n.baseText('folders.move.modal.folder.noData.label')"
+			@update:model-value="onLocationSelect"
+			@update:search-term="fetchAvailableLocations"
 		>
-			<template #prefix>
-				<N8nIcon icon="search" />
-			</template>
-			<N8nOption
-				v-for="location in availableLocations"
-				:key="location.id"
-				:value="location.id"
-				:label="location.name"
-				data-test-id="move-to-folder-option"
-			>
-				<div :class="$style['folder-select-item']">
-					<ul :class="$style.list">
-						<li v-if="location.resource === 'project'" :class="$style.current">
-							<N8nText>{{ location.name }}</N8nText>
-						</li>
-						<template v-else>
-							<li v-if="location.path.length > maxPathLength" :class="$style.item">
-								<N8nText>...</N8nText>
+			<template #item-label="{ item }">
+				<template v-for="location in [locationById(item.value)]" :key="location?.id ?? 'missing'">
+					<div
+						v-if="location"
+						:class="$style['folder-select-item']"
+						data-test-id="move-to-folder-option"
+					>
+						<ul :class="$style.list">
+							<li v-if="location.resource === 'project'" :class="$style.current">
+								<N8nText>{{ location.name }}</N8nText>
 							</li>
-							<li v-if="location.path.length > 0" :class="$style.separator">
-								<N8nText>{{ separator }}</N8nText>
-							</li>
-							<template
-								v-for="(fragment, index) in location.path.slice(-maxPathLength)"
-								:key="`${location.id}-${index}`"
-							>
-								<li
-									:class="{
-										[$style.item]: true,
-										[$style.current]: isTopLevelFolder(location, index),
-									}"
-									:title="fragment"
-									:data-resourceid="fragment"
-									data-test-id="breadcrumbs-item"
-									data-target="folder-breadcrumb-item"
-								>
-									<N8nText>
-										{{ fragment }}
-									</N8nText>
+							<template v-else>
+								<li v-if="location.path.length > maxPathLength" :class="$style.item">
+									<N8nText>...</N8nText>
 								</li>
-								<li v-if="!isTopLevelFolder(location, index)" :class="$style.separator">
+								<li v-if="location.path.length > 0" :class="$style.separator">
 									<N8nText>{{ separator }}</N8nText>
 								</li>
+								<template
+									v-for="(fragment, index) in location.path.slice(-maxPathLength)"
+									:key="`${location.id}-${index}`"
+								>
+									<li
+										:class="{
+											[$style.item]: true,
+											[$style.current]: isTopLevelFolder(location, index),
+										}"
+										:title="fragment"
+										:data-resourceid="fragment"
+										data-test-id="breadcrumbs-item"
+										data-target="folder-breadcrumb-item"
+									>
+										<N8nText>
+											{{ fragment }}
+										</N8nText>
+									</li>
+									<li v-if="!isTopLevelFolder(location, index)" :class="$style.separator">
+										<N8nText>{{ separator }}</N8nText>
+									</li>
+								</template>
 							</template>
-						</template>
-					</ul>
-				</div>
-			</N8nOption>
-		</N8nSelect>
+						</ul>
+					</div>
+					<N8nText v-else>{{ item.label }}</N8nText>
+				</template>
+			</template>
+		</N8nCombobox2>
 	</div>
 </template>
 

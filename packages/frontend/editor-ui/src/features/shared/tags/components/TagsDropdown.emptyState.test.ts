@@ -47,6 +47,12 @@ const renderDropdown = (overrides: Overrides = {}) =>
 /** The dropdown panel is teleported out of the component's own container. */
 const dropdownText = () => document.querySelector('.tags-dropdown')?.textContent ?? '';
 
+const openDropdown = async (container: Element) => {
+	const input = container.querySelector('input');
+	if (!input) throw new Error('Found no filter input');
+	await userEvent.click(input);
+};
+
 const typeFilter = async (container: Element, text: string) => {
 	const input = container.querySelector('input');
 	if (!input) throw new Error('Found no filter input');
@@ -55,7 +61,10 @@ const typeFilter = async (container: Element, text: string) => {
 
 describe('TagsDropdown - empty state', () => {
 	it('shows "No tags exist" and the note when the instance has no listable tags', async () => {
-		renderDropdown({ createBlockedI18nKey: 'tagsDropdown.noPermissionToCreate' });
+		const { container } = renderDropdown({
+			createBlockedI18nKey: 'tagsDropdown.noPermissionToCreate',
+		});
+		await openDropdown(container);
 
 		await waitFor(() => expect(dropdownText()).toContain('No tags exist'));
 		expect(dropdownText()).toContain(NO_PERMISSION_NOTE);
@@ -85,7 +94,8 @@ describe('TagsDropdown - empty state', () => {
 	});
 
 	it('shows no note when creation is off and no key is passed (workflow-list filter)', async () => {
-		renderDropdown();
+		const { container } = renderDropdown();
+		await openDropdown(container);
 
 		await waitFor(() => expect(dropdownText()).toContain('No tags exist'));
 		expect(dropdownText()).not.toContain(NO_PERMISSION_NOTE);
@@ -97,6 +107,7 @@ describe('TagsDropdown - empty state', () => {
 			createBlockedI18nKey: 'tagsDropdown.noPermissionToCreate',
 		});
 
+		await openDropdown(container);
 		await waitFor(() => expect(dropdownText()).toContain('Type to create a tag'));
 		expect(dropdownText()).not.toContain(NO_PERMISSION_NOTE);
 

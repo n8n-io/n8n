@@ -22,12 +22,13 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
+	N8nCombobox2,
 	N8nIcon,
 	N8nInput,
 	N8nPopover,
+	N8nSelect2,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 export type ExecutionFilterProps = {
 	initialFilters?: ExecutionFilterType;
@@ -163,6 +164,56 @@ const voteFilterOptions = computed(() => [
 	{ id: 'down', name: locale.baseText('executionsFilter.annotation.rating.bad') },
 ]);
 
+const workflowItems = computed(() =>
+	props.workflows.map((item) => ({
+		value: item.id,
+		label: item.name || item.id,
+	})),
+);
+
+const statusItems = computed(() =>
+	statuses.value.map((item) => ({ value: item.id, label: item.name })),
+);
+
+const engineItems = computed(() =>
+	engineFilterOptions.value.map((item) => ({ value: item.id, label: item.name })),
+);
+
+const versionItems = computed(() =>
+	versionFilterOptions.value.map((item) => ({ value: item.id, label: item.name })),
+);
+
+const voteItems = computed(() =>
+	voteFilterOptions.value.map((item) => ({ value: item.id, label: item.name })),
+);
+
+function onWorkflowFilter(value: unknown) {
+	if (typeof value !== 'string') return;
+	filter.workflowId = value;
+}
+
+function onStatusFilter(value: unknown) {
+	if (typeof value !== 'string') return;
+	filter.status = value;
+}
+
+function onEngineFilter(value: unknown) {
+	if (value === 'all' || value === 'v1' || value === 'v2') {
+		filter.engine = value;
+	}
+}
+
+function onVersionFilter(value: unknown) {
+	if (typeof value !== 'string') return;
+	filter.workflowVersionId = value;
+}
+
+function onVoteFilter(value: unknown) {
+	if (value === 'all' || value === 'up' || value === 'down') {
+		filter.vote = value;
+	}
+}
+
 const countSelectedFilterProps = computed(() => {
 	const nonDefaultFilters = [
 		filter.status !== 'all',
@@ -263,61 +314,42 @@ onBeforeMount(() => {
 			<div :class="$style.form" data-test-id="execution-filter-form">
 				<div v-if="workflows && workflows.length > 0" :class="$style.group">
 					<label for="execution-filter-workflows">{{ locale.baseText('workflows.heading') }}</label>
-					<N8nSelect
+					<N8nCombobox2
 						id="execution-filter-workflows"
-						v-model="filter.workflowId"
+						:model-value="filter.workflowId === 'all' ? undefined : filter.workflowId"
+						:items="workflowItems"
 						:placeholder="locale.baseText('executionsFilter.selectWorkflow')"
-						filterable
 						data-test-id="executions-filter-workflows-select"
 						:teleported="teleported"
-					>
-						<div>
-							<N8nOption
-								v-for="(item, idx) in props.workflows"
-								:key="idx"
-								:label="item.name"
-								:value="item.id"
-							/>
-						</div>
-					</N8nSelect>
+						@update:model-value="onWorkflowFilter"
+					/>
 				</div>
 				<div :class="$style.group">
 					<label for="execution-filter-status">{{
 						locale.baseText('executionsList.status')
 					}}</label>
-					<N8nSelect
+					<N8nSelect2
 						id="execution-filter-status"
-						v-model="filter.status"
+						:model-value="filter.status"
+						:items="statusItems"
 						:placeholder="locale.baseText('executionsFilter.selectStatus')"
-						filterable
+						size="large"
 						data-test-id="executions-filter-status-select"
-						:teleported="teleported"
-					>
-						<N8nOption
-							v-for="(item, idx) in statuses"
-							:key="idx"
-							:label="item.name"
-							:value="item.id"
-						/>
-					</N8nSelect>
+						@update:model-value="onStatusFilter"
+					/>
 				</div>
 				<div v-if="settingsStore.isEngineV2Enabled" :class="$style.group">
 					<label for="execution-filter-engine">{{
 						locale.baseText('executionsFilter.engine')
 					}}</label>
-					<N8nSelect
+					<N8nSelect2
 						id="execution-filter-engine"
-						v-model="filter.engine"
+						:model-value="filter.engine"
+						:items="engineItems"
+						size="large"
 						data-test-id="executions-filter-engine-select"
-						:teleported="teleported"
-					>
-						<N8nOption
-							v-for="item in engineFilterOptions"
-							:key="item.id"
-							:label="item.name"
-							:value="item.id"
-						/>
-					</N8nSelect>
+						@update:model-value="onEngineFilter"
+					/>
 				</div>
 				<div :class="$style.group">
 					<label for="execution-filter-start-date">{{
@@ -375,46 +407,32 @@ onBeforeMount(() => {
 						<template #content>
 							{{ locale.baseText('executionsFilter.version.noVersions') }}
 						</template>
-						<N8nSelect
+						<N8nCombobox2
 							id="execution-filter-version"
-							v-model="filter.workflowVersionId"
+							:model-value="filter.workflowVersionId"
+							:items="versionItems"
 							:placeholder="locale.baseText('executionsFilter.version.select')"
-							filterable
+							:loading="isLoadingVersions"
 							:disabled="isLoadingVersions || versionFilterOptions.length <= 1"
 							data-test-id="executions-filter-version-select"
 							:teleported="teleported"
-						>
-							<template v-if="isLoadingVersions" #prefix>
-								<N8nIcon icon="spinner" spin />
-							</template>
-							<N8nOption
-								v-for="(item, idx) in versionFilterOptions"
-								:key="idx"
-								:label="item.name"
-								:value="item.id"
-							/>
-						</N8nSelect>
+							@update:model-value="onVersionFilter"
+						/>
 					</N8nTooltip>
 				</div>
 				<div v-if="isAnnotationFiltersEnabled" :class="$style.group">
 					<label for="execution-filter-annotation-vote">{{
 						locale.baseText('executionsFilter.annotation.rating')
 					}}</label>
-					<N8nSelect
+					<N8nSelect2
 						id="execution-filter-annotation-vote"
-						v-model="filter.vote"
+						:model-value="filter.vote"
+						:items="voteItems"
 						:placeholder="locale.baseText('executionsFilter.annotation.selectVoteFilter')"
-						filterable
+						size="large"
 						data-test-id="executions-filter-annotation-vote-select"
-						:teleported="teleported"
-					>
-						<N8nOption
-							v-for="(item, idx) in voteFilterOptions"
-							:key="idx"
-							:label="item.name"
-							:value="item.id"
-						/>
-					</N8nSelect>
+						@update:model-value="onVoteFilter"
+					/>
 				</div>
 				<div :class="$style.group">
 					<N8nTooltip placement="right">
@@ -615,31 +633,6 @@ onBeforeMount(() => {
 
 		.el-input__prefix {
 			display: none;
-		}
-	}
-}
-
-:deep(.el-select-dropdown.el-popper[data-popper-placement^='bottom']) {
-	> .popper__arrow {
-		top: -6px;
-		left: 50%;
-		right: unset;
-		margin-bottom: 0;
-		margin-right: 3px;
-		border-left-width: 6px;
-		border-top-width: 0;
-		border-bottom-color: var(--border-color--light);
-		border-right-color: transparent;
-
-		&::after {
-			top: 1px;
-			left: unset;
-			bottom: unset;
-			margin-left: -6px;
-			border-left-width: 6px;
-			border-top-width: 0;
-			border-bottom-color: var(--color--foreground--tint-2);
-			border-right-color: transparent;
 		}
 	}
 }

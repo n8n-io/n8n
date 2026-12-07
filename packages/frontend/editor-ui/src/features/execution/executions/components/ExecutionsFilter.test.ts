@@ -1,7 +1,7 @@
 import { reactive } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
-import { waitFor } from '@testing-library/vue';
-import { mockedStore, getTooltip, hoverTooltipTrigger } from '@/__tests__/utils';
+import { waitFor, within } from '@testing-library/vue';
+import { clickDropdownItem, mockedStore, getTooltip, hoverTooltipTrigger } from '@/__tests__/utils';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { FrontendSettings } from '@n8n/api-types';
 import userEvent from '@testing-library/user-event';
@@ -61,6 +61,20 @@ const workflowDataFactory = (): IWorkflowShortResponse => ({
 });
 
 const workflowsData = Array.from({ length: 10 }, workflowDataFactory);
+
+/** Menu rows for a Select2 trigger or a Combobox2 field. The menu may be portaled. */
+async function openFilterOptions(root: HTMLElement) {
+	const trigger =
+		root.getAttribute('role') === 'combobox' ? root : within(root).getByRole('combobox');
+	await userEvent.click(trigger);
+	const contentId = trigger.getAttribute('aria-controls');
+	const content = await waitFor(() => {
+		const node = contentId ? document.getElementById(contentId) : null;
+		if (!node) throw new Error('filter menu missing');
+		return node;
+	});
+	return Array.from(content.querySelectorAll('[role="option"]'));
+}
 
 let renderComponent: ReturnType<typeof createComponentRenderer>;
 let settingsStore: ReturnType<typeof mockedStore<typeof useSettingsStore>>;
@@ -158,9 +172,8 @@ describe('ExecutionsFilter', () => {
 		await userEvent.click(getByTestId('executions-filter-button'));
 		expect(getByTestId('execution-filter-form')).toBeInTheDocument();
 
-		await userEvent.click(getByTestId('executions-filter-status-select'));
-
-		await userEvent.click(getByTestId('executions-filter-status-select').querySelectorAll('li')[1]);
+		const statusOptions = await openFilterOptions(getByTestId('executions-filter-status-select'));
+		await clickDropdownItem(statusOptions[1]);
 		filterChangedEvent = emitted().filterChanged;
 
 		expect(filterChangedEvent).toHaveLength(1);
@@ -186,10 +199,10 @@ describe('ExecutionsFilter', () => {
 		expect(emitted().filterChanged).toBeUndefined();
 
 		await userEvent.click(getByTestId('executions-filter-button'));
-		await userEvent.click(getByTestId('executions-filter-annotation-vote-select'));
-		await userEvent.click(
-			getByTestId('executions-filter-annotation-vote-select').querySelectorAll('li')[1],
+		const voteOptions = await openFilterOptions(
+			getByTestId('executions-filter-annotation-vote-select'),
 		);
+		await clickDropdownItem(voteOptions[1]);
 
 		expect(emitted().filterChanged).toEqual([
 			[{ ...defaultFilterState, status: 'error', vote: 'up' }],
@@ -203,8 +216,7 @@ describe('ExecutionsFilter', () => {
 
 			await userEvent.click(getByTestId('executions-filter-button'));
 			const select = getByTestId('executions-filter-engine-select');
-			await userEvent.click(select);
-			const options = Array.from(select.querySelectorAll('li'));
+			const options = await openFilterOptions(select);
 
 			expect(options.map((option) => option.textContent?.trim())).toEqual([
 				'Any engine',
@@ -212,7 +224,7 @@ describe('ExecutionsFilter', () => {
 				'Engine v2',
 			]);
 
-			await userEvent.click(options[2]);
+			await clickDropdownItem(options[2]);
 
 			expect(emitted().filterChanged).toEqual([[{ ...defaultFilterState, engine: 'v2' }]]);
 			expect(getByTestId('execution-filter-badge')).toHaveTextContent('1');
@@ -376,7 +388,7 @@ describe('ExecutionsFilter', () => {
 			await waitFor(() => {
 				const select = getByTestId('executions-filter-version-select');
 				expect(select).toBeInTheDocument();
-				expect(select.querySelector('.is-disabled')).toBeTruthy();
+				expect(select).toHaveAttribute('data-disabled');
 			});
 		});
 
@@ -393,10 +405,9 @@ describe('ExecutionsFilter', () => {
 				expect(getByTestId('executions-filter-version-select')).toBeInTheDocument();
 			});
 
-			await userEvent.click(getByTestId('executions-filter-version-select'));
-			const options = getByTestId('executions-filter-version-select').querySelectorAll('li');
+			const options = await openFilterOptions(getByTestId('executions-filter-version-select'));
 			// First option is "Any version"
-			await userEvent.click(options[1]);
+			await clickDropdownItem(options[1]);
 
 			const filterChangedEvents = emitted().filterChanged;
 			expect(filterChangedEvents).toBeDefined();
@@ -420,8 +431,8 @@ describe('ExecutionsFilter', () => {
 			await waitFor(() => {
 				const select = getByTestId('executions-filter-version-select');
 				expect(select).toBeInTheDocument();
-				expect(select.querySelector('.is-disabled')).toBeTruthy();
-				expect(select.querySelector('.n8n-icon')).toBeInTheDocument();
+				expect(select).toHaveAttribute('data-disabled');
+				expect(select.querySelector('.n8n-spinner')).toBeInTheDocument();
 			});
 
 			// Resolve the request
@@ -430,7 +441,7 @@ describe('ExecutionsFilter', () => {
 			// After loading: select should be enabled without spinner
 			await waitFor(() => {
 				const select = getByTestId('executions-filter-version-select');
-				expect(select.querySelector('.is-disabled')).toBeFalsy();
+				expect(select).not.toHaveAttribute('data-disabled');
 			});
 		});
 
@@ -475,7 +486,7 @@ describe('ExecutionsFilter', () => {
 			await waitFor(() => {
 				const select = getByTestId('executions-filter-version-select');
 				expect(select).toBeInTheDocument();
-				expect(select.querySelector('.is-disabled')).toBeFalsy();
+				expect(select).not.toHaveAttribute('data-disabled');
 			});
 		});
 
@@ -493,7 +504,7 @@ describe('ExecutionsFilter', () => {
 			await waitFor(() => {
 				const select = getByTestId('executions-filter-version-select');
 				expect(select).toBeInTheDocument();
-				expect(select.querySelector('.is-disabled')).toBeTruthy();
+				expect(select).toHaveAttribute('data-disabled');
 			});
 		});
 
@@ -520,7 +531,7 @@ describe('ExecutionsFilter', () => {
 			});
 			await waitFor(() => {
 				const select = getByTestId('executions-filter-version-select');
-				expect(select.querySelector('.is-disabled')).toBeFalsy();
+				expect(select).not.toHaveAttribute('data-disabled');
 			});
 		});
 	});
