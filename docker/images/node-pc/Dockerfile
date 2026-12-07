@@ -37,8 +37,10 @@ ARG BUILD_OS
 RUN set -eu; \
     case "$BUILD_OS" in \
       alpine) apk add --no-cache binutils-gold curl g++ gcc gnupg libgcc linux-headers make patch python3 py-setuptools rust cargo ;; \
-      debian) apt-get update \
-        && apt-get install -y --no-install-recommends build-essential ca-certificates cargo curl dirmngr gnupg patch python3 python3-setuptools rustc xz-utils \
+      debian) echo 'deb http://deb.debian.org/debian trixie-backports main' > /etc/apt/sources.list.d/backports.list \
+        && apt-get update \
+        && apt-get install -y --no-install-recommends -t trixie-backports \
+          build-essential ca-certificates cargo curl dirmngr gnupg patch python3 python3-setuptools rustc xz-utils \
         && rm -rf /var/lib/apt/lists/* ;; \
       *) echo "Unsupported build OS: $BUILD_OS" >&2; exit 1 ;; \
     esac

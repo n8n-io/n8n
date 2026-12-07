@@ -146,15 +146,36 @@ describe('Node source image manifests', () => {
 	});
 
 	it('publishes separate Debian tags in both registries', () => {
-		const tagVersion = '26.13.0-debian';
+		const matrixStep = workflow.jobs.prepare.steps.find((step) => step.id === 'images');
+		const matrix = spawnSync('bash', ['-c', matrixStep.run], {
+			encoding: 'utf8',
+			env: {
+				...process.env,
+				GITHUB_OUTPUT: '/dev/stdout',
+				NODE_PC: 'false',
+				NODE_PATCHED_24: 'false',
+				NODE_PATCHED_26: 'true',
+				NODE_PATCHED_26_DEBIAN: 'true',
+			},
+		});
+		assert.equal(matrix.status, 0, matrix.stderr);
+		const output = matrix.stdout.match(/^images=(.+)$/m);
+		assert.ok(output, matrix.stdout);
+		const images = JSON.parse(output[1]);
+		const debian = images.find((image) => image.target === 'node-patched-26-debian');
+		const alpine = images.find((image) => image.target === 'node-patched-26');
+		assert.ok(debian);
+		assert.ok(alpine);
+		assert.notEqual(debian.tagSuffix, alpine.tagSuffix);
+		const tagVersion = `26.13.0${debian.tagSuffix ?? ''}`;
 		const result = publish({ tagVersion });
 		assert.equal(result.status, 0, result.stderr);
 		const createdTags = result.stdout.match(/^create .*$/gm);
 		assert.deepEqual(
 			createdTags,
 			repositories.flatMap((repository) => [
-				`create ${repository}:${tagVersion}-dev`,
-				`create ${repository}:${tagVersion}-commit-dev`,
+				`create ${repository}:26.13.0-debian-dev`,
+				`create ${repository}:26.13.0-debian-commit-dev`,
 			]),
 		);
 	});
