@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { isRecord } from '@n8n/utils/is-record';
 import type { IExecuteFunctions } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import { jsonParse, NodeOperationError } from 'n8n-workflow';
 
 export type ChatMessageBody = {
 	body: {
@@ -23,15 +23,19 @@ function isUnsupportedActionType(type: string): boolean {
 	return type.startsWith('Action.') && type !== 'Action.OpenUrl';
 }
 
+type UnsupportedAction = { type: string; path: string };
+
 /**
  * Graph messages can run only `Action.OpenUrl`. Other actions need a bot, so a card that carries
- * one either fails or renders a control that does nothing. Check `actions` arrays and
- * `selectAction`, and skip an action's `data` payload so it is not mistaken for an action.
+ * one either fails or renders a control that does nothing. Walk the whole card and flag any object
+ * whose `type` is an `Action.*` other than `Action.OpenUrl`, so nested carriers such as
+ * `Input.Text.inlineAction`, `refresh.action` and `selectAction` are covered too. The `data`
+ * property is a user payload blob, so its subtree is skipped. `path` points at the offending node.
  */
-function findUnsupportedAction(value: unknown): string | undefined {
+function findUnsupportedAction(value: unknown, path = ''): UnsupportedAction | undefined {
 	if (Array.isArray(value)) {
-		for (const item of value) {
-			const found = findUnsupportedAction(item);
+		for (let index = 0; index < value.length; index++) {
+			const found = findUnsupportedAction(value[index], `${path}[${index}]`);
 			if (found !== undefined) return found;
 		}
 		return undefined;
@@ -39,29 +43,14 @@ function findUnsupportedAction(value: unknown): string | undefined {
 
 	if (!isRecord(value)) return undefined;
 
-	if (Array.isArray(value.actions)) {
-		for (const action of value.actions) {
-			if (
-				isRecord(action) &&
-				typeof action.type === 'string' &&
-				isUnsupportedActionType(action.type)
-			) {
-				return action.type;
-			}
-		}
-	}
-
-	if (
-		isRecord(value.selectAction) &&
-		typeof value.selectAction.type === 'string' &&
-		isUnsupportedActionType(value.selectAction.type)
-	) {
-		return value.selectAction.type;
+	if (typeof value.type === 'string' && isUnsupportedActionType(value.type)) {
+		return { type: value.type, path };
 	}
 
 	for (const [key, child] of Object.entries(value)) {
-		if (key === 'data' || key === 'selectAction') continue;
-		const found = findUnsupportedAction(child);
+		if (key === 'data') continue;
+		const childPath = path === '' ? key : `${path}.${key}`;
+		const found = findUnsupportedAction(child, childPath);
 		if (found !== undefined) return found;
 	}
 
@@ -71,8 +60,8 @@ function findUnsupportedAction(value: unknown): string | undefined {
 /**
  * Builds the Graph message envelope for an Adaptive Card. The card may arrive as an object or
  * as a JSON string. The card must be an object with `type: "AdaptiveCard"`, it must not carry an
- * interactive action that needs a bot, and the serialized envelope must stay within Microsoft's
- * 100 KB limit.
+ * interactive action that needs a bot, and the serialized envelope must stay under a conservative
+ * ceiling; Graph's actual limit is lower and will reject first.
  */
 export function buildAdaptiveCardMessage(
 	this: IExecuteFunctions,
@@ -83,7 +72,7 @@ export function buildAdaptiveCardMessage(
 
 	if (typeof cardInput === 'string') {
 		try {
-			parsed = JSON.parse(cardInput);
+			parsed = jsonParse<unknown>(cardInput);
 		} catch {
 			throw new NodeOperationError(this.getNode(), 'The adaptive card must be valid JSON', {
 				itemIndex,
@@ -111,11 +100,10 @@ export function buildAdaptiveCardMessage(
 	if (unsupportedAction !== undefined) {
 		throw new NodeOperationError(
 			this.getNode(),
-			`The adaptive card contains an unsupported action: ${unsupportedAction}`,
+			`The adaptive card contains an unsupported action: ${unsupportedAction.type}`,
 			{
 				itemIndex,
-				description:
-					'Microsoft Graph messages support only Action.OpenUrl. Use a bot to handle other actions.',
+				description: `Microsoft Graph messages support only Action.OpenUrl. Unsupported action at ${unsupportedAction.path}. Use a bot to handle other actions.`,
 			},
 		);
 	}
@@ -139,7 +127,7 @@ export function buildAdaptiveCardMessage(
 	if (Buffer.byteLength(JSON.stringify(envelope), 'utf8') > MAX_ENVELOPE_BYTES) {
 		throw new NodeOperationError(
 			this.getNode(),
-			'The adaptive card is larger than the 100 KB limit',
+			'The adaptive card exceeds the size limit for Teams messages',
 			{ itemIndex },
 		);
 	}

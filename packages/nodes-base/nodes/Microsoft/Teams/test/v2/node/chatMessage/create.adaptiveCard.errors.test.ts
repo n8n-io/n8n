@@ -59,7 +59,7 @@ describe('Test MicrosoftTeamsV2, chatMessage => create adaptive card errors', ()
 		[
 			'an oversize card',
 			{ type: 'AdaptiveCard', padding: 'x'.repeat(102400) },
-			'The adaptive card is larger than the 100 KB limit',
+			'The adaptive card exceeds the size limit for Teams messages',
 		],
 		[
 			'an unsupported action',

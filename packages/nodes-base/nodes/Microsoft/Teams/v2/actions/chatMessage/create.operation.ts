@@ -74,24 +74,7 @@ const properties: INodeProperties[] = [
 				contentType: ['adaptiveCard'],
 			},
 		},
-		options: [
-			{
-				...includeLinkToWorkflowOption,
-				displayOptions: {
-					hide: {
-						'/contentType': ['adaptiveCard'],
-					},
-				},
-			},
-			{
-				...mentionPlacementOption,
-				displayOptions: {
-					hide: {
-						'/contentType': ['adaptiveCard'],
-					},
-				},
-			},
-		],
+		options: [includeLinkToWorkflowOption, mentionPlacementOption],
 	},
 ];
 

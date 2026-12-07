@@ -137,11 +137,102 @@ describe('Test MicrosoftTeamsV2, buildAdaptiveCardMessage', () => {
 		expect(() => buildAdaptiveCardMessage.call(ctx, card, 0)).not.toThrow();
 	});
 
-	it('rejects an envelope larger than 100 KB', () => {
+	it('rejects an unsupported inlineAction on an Input.Text', () => {
+		const card = {
+			type: 'AdaptiveCard',
+			body: [{ type: 'Input.Text', id: 'name', inlineAction: { type: 'Action.Submit' } }],
+		};
+
+		expect(() => buildAdaptiveCardMessage.call(ctx, card, 0)).toThrow(
+			'The adaptive card contains an unsupported action: Action.Submit',
+		);
+	});
+
+	it('rejects an unsupported refresh action', () => {
+		const card = {
+			type: 'AdaptiveCard',
+			refresh: { action: { type: 'Action.Execute', verb: 'refresh' } },
+		};
+
+		expect(() => buildAdaptiveCardMessage.call(ctx, card, 0)).toThrow(
+			'The adaptive card contains an unsupported action: Action.Execute',
+		);
+	});
+
+	it('reports the path of the offending action in the description', () => {
+		const card = {
+			type: 'AdaptiveCard',
+			body: [{ type: 'Input.Text', id: 'name', inlineAction: { type: 'Action.Submit' } }],
+		};
+
+		let error: unknown;
+		try {
+			buildAdaptiveCardMessage.call(ctx, card, 0);
+		} catch (caught) {
+			error = caught;
+		}
+
+		expect(error).toBeInstanceOf(NodeOperationError);
+		expect((error as NodeOperationError).description).toContain('body[0].inlineAction');
+	});
+
+	it('allows a top-level Action.OpenUrl', () => {
+		const card = {
+			type: 'AdaptiveCard',
+			actions: [{ type: 'Action.OpenUrl', url: 'https://example.com' }],
+		};
+
+		expect(() => buildAdaptiveCardMessage.call(ctx, card, 0)).not.toThrow();
+	});
+
+	it('allows an Action.OpenUrl inlineAction', () => {
+		const card = {
+			type: 'AdaptiveCard',
+			body: [
+				{
+					type: 'Input.Text',
+					id: 'name',
+					inlineAction: { type: 'Action.OpenUrl', url: 'https://example.com' },
+				},
+			],
+		};
+
+		expect(() => buildAdaptiveCardMessage.call(ctx, card, 0)).not.toThrow();
+	});
+
+	it('rejects an ActionSet that mixes OpenUrl and Submit', () => {
+		const card = {
+			type: 'AdaptiveCard',
+			body: [
+				{
+					type: 'ActionSet',
+					actions: [
+						{ type: 'Action.OpenUrl', url: 'https://example.com' },
+						{ type: 'Action.Submit' },
+					],
+				},
+			],
+		};
+
+		expect(() => buildAdaptiveCardMessage.call(ctx, card, 0)).toThrow(
+			'The adaptive card contains an unsupported action: Action.Submit',
+		);
+	});
+
+	it('ignores an action-shaped object in a card data property', () => {
+		const card = {
+			type: 'AdaptiveCard',
+			body: [{ type: 'TextBlock', text: 'Hi', data: { type: 'Action.Submit' } }],
+		};
+
+		expect(() => buildAdaptiveCardMessage.call(ctx, card, 0)).not.toThrow();
+	});
+
+	it('rejects an envelope over the size limit', () => {
 		const big = { type: 'AdaptiveCard', padding: 'x'.repeat(102400) };
 
 		expect(() => buildAdaptiveCardMessage.call(ctx, big, 0)).toThrow(
-			'The adaptive card is larger than the 100 KB limit',
+			'The adaptive card exceeds the size limit for Teams messages',
 		);
 	});
 
