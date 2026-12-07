@@ -15,17 +15,25 @@ export type RemoteSearchOptions<T> = {
 	debounceTime?: number;
 };
 
+/** The state and controls that `useRemoteSearch` returns. */
+export type RemoteSearch<T> = {
+	/** The items of the latest successful request. */
+	results: ShallowRef<T[]>;
+	/** True while a request or a debounced search waits. */
+	loading: Ref<boolean>;
+	/** Loads at once and cancels a pending search. Default query: empty string. */
+	load: (query?: string) => Promise<void>;
+	/** Loads after the debounce time. Use it for each change of the input. */
+	search: (term: string) => void;
+	/** Drops all pending and running requests and stops `loading`. */
+	cancel: () => void;
+};
+
 /**
  * Loads the options of a select or combobox from the server as the user types.
  * Only the latest request changes `results`, `loading` and calls `onError`.
  */
-export function useRemoteSearch<T>(options: RemoteSearchOptions<T>): {
-	results: ShallowRef<T[]>;
-	loading: Ref<boolean>;
-	load: (query?: string) => Promise<void>;
-	search: (term: string) => void;
-	cancel: () => void;
-} {
+export function useRemoteSearch<T>(options: RemoteSearchOptions<T>): RemoteSearch<T> {
 	// shallowRef keeps a generic T as it is, without deep unwrapping.
 	const results = shallowRef<T[]>([]);
 	const loading = ref(false);
