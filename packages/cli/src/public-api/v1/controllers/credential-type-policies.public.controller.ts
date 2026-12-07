@@ -65,7 +65,6 @@ function toPublicDocument(policy: TypeAvailabilityPolicy): CredentialTypePolicyD
 	};
 }
 
-/** A `GET` and a `PUT` of a scope's composed policy return the same shape. */
 function toPublicEffective(
 	effective: Pick<
 		EffectivePolicyWithWarnings,

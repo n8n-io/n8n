@@ -39,7 +39,6 @@ function publicSchemasFor<Rule extends z.ZodTypeAny>(rule: Rule) {
 		rules,
 		defaultAction: policyActionSchema,
 		version: z.number().int().nonnegative(),
-		// The same list that a save of these rules returns.
 		warnings: z.array(ruleWarningSchema),
 	});
 

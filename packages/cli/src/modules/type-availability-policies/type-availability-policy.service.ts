@@ -61,7 +61,6 @@ import { TypeAvailabilityPolicySnapshot } from './type-availability-policy-snaps
 
 export type { EffectivePolicy } from './effective-policy';
 
-/** A scope's effective policy with the warnings that a save of the same rules returns. */
 export type EffectivePolicyWithWarnings = EffectivePolicy & {
 	readonly warnings: readonly PolicyRuleWarning[];
 };
@@ -448,7 +447,8 @@ export class TypeAvailabilityPolicyService {
 	}
 
 	/**
-	 * The scope's effective policy with the warnings that a save of the same rules returns.
+	 * The scope's effective policy with the warnings that a save of the same rules returns now.
+	 * Each read computes the warnings from the current instance policy. Nothing stores them.
 	 * It does not validate the rules: a read must not reject what is stored.
 	 */
 	async getEffectivePolicyWithWarnings(

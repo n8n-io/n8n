@@ -32,6 +32,8 @@ const projectRoute = (projectId: string) => `/node-type-policies/projects/${proj
 
 const ALLOW_ALL = { rules: [], defaultAction: 'allow', version: 0 };
 const DENY_RULE = { id: 'r1', action: 'deny', selector: { kind: 'name', value: 'a.b' } };
+const ALLOW_RULE = { ...DENY_RULE, id: 'r-allow', action: 'allow' };
+const BLOCKED_ALLOW = [{ kind: 'blockedByInstance', ruleId: 'r-allow' }];
 const DELEGATE_RULE = { id: 'r2', action: 'delegate', selector: { kind: 'name', value: 'a.b' } };
 const OTHER_KIND_RULE = {
 	id: 'other-r1',
@@ -340,17 +342,31 @@ describe('node type policies public API project scope', () => {
 			.publicApiAgentFor(owner)
 			.put('/node-type-policies/instance')
 			.send({ rules: [DENY_RULE], defaultAction: 'allow', version: 0 });
-		const allow = { id: 'r-allow', action: 'allow', selector: { kind: 'name', value: 'a.b' } };
 
 		const saved = await testServer
 			.publicApiAgentFor(projectAdmin)
 			.put(projectRoute(project.id))
-			.send({ rules: [allow], defaultAction: 'allow', version: 0 });
+			.send({ rules: [ALLOW_RULE], defaultAction: 'allow', version: 0 });
 		const read = await testServer.publicApiAgentFor(projectAdmin).get(projectRoute(project.id));
 
-		const expected = [{ kind: 'blockedByInstance', ruleId: 'r-allow' }];
-		expect(saved.body.warnings).toEqual(expected);
-		expect(read.body.warnings).toEqual(expected);
+		expect(saved.body.warnings).toEqual(BLOCKED_ALLOW);
+		expect(read.body.warnings).toEqual(BLOCKED_ALLOW);
+	});
+
+	test('GET reports blockedByInstance after a later instance deny', async () => {
+		const saved = await testServer
+			.publicApiAgentFor(projectAdmin)
+			.put(projectRoute(project.id))
+			.send({ rules: [ALLOW_RULE], defaultAction: 'allow', version: 0 });
+		expect(saved.body.warnings).toEqual([]);
+
+		await testServer
+			.publicApiAgentFor(owner)
+			.put('/node-type-policies/instance')
+			.send({ rules: [DENY_RULE], defaultAction: 'allow', version: 0 });
+
+		const read = await testServer.publicApiAgentFor(projectAdmin).get(projectRoute(project.id));
+		expect(read.body.warnings).toEqual(BLOCKED_ALLOW);
 	});
 
 	test('GET on an unconfigured project reports allow-all at version 0', async () => {
