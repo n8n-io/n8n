@@ -2,7 +2,7 @@ import { reactive } from 'vue';
 import { flushPromises } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import type { MockInstance } from 'vitest';
-import { waitFor, within } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { SYSTEM_RESOLVER_ID, type FrontendSettings } from '@n8n/api-types';
 import { i18n, i18nInstance } from '@n8n/i18n';
@@ -1388,9 +1388,11 @@ describe('WorkflowSettingsVue', () => {
 				getByTestId('workflow-settings-credential-resolver'),
 			);
 
+			expect(dropdownItems).toHaveLength(4);
 			expect(dropdownItems[0]).toHaveTextContent('Test Resolver 1');
 			expect(dropdownItems[1]).toHaveTextContent('Test Resolver 2');
 			expect(dropdownItems[2]).toHaveTextContent('N8n Resolver');
+			expect(dropdownItems[3]).toHaveTextContent('Create new resolver');
 		});
 
 		it('should show "New" button for creating a new resolver', async () => {
@@ -1398,6 +1400,22 @@ describe('WorkflowSettingsVue', () => {
 			await flushPromises();
 
 			await getDropdownItems(getByTestId('workflow-settings-credential-resolver'));
+			expect(getByTestId('workflow-settings-credential-resolver-create-new')).toBeInTheDocument();
+		});
+
+		it('should keep the create option when the search matches no resolver', async () => {
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			const field = getByTestId('workflow-settings-credential-resolver');
+			await getDropdownItems(field);
+			const input = within(field).getByRole('combobox');
+			await userEvent.clear(input);
+			await userEvent.type(input, 'Missing resolver');
+
+			await waitFor(() => {
+				expect(screen.getAllByRole('option')).toHaveLength(1);
+			});
 			expect(getByTestId('workflow-settings-credential-resolver-create-new')).toBeInTheDocument();
 		});
 
@@ -1499,9 +1517,11 @@ describe('WorkflowSettingsVue', () => {
 				getByTestId('workflow-settings-credential-resolver'),
 			);
 
+			expect(dropdownItems).toHaveLength(4);
 			expect(dropdownItems[0]).toHaveTextContent('Test Resolver 1');
 			expect(dropdownItems[1]).toHaveTextContent('Test Resolver 2');
 			expect(dropdownItems[2]).toHaveTextContent('N8n Resolver');
+			expect(dropdownItems[3]).toHaveTextContent('Create new resolver');
 
 			await userEvent.click(dropdownItems[0]);
 			await flushPromises();
@@ -1558,6 +1578,13 @@ describe('WorkflowSettingsVue', () => {
 
 			await userEvent.click(within(dropdown).getByRole('button', { name: 'Clear selection' }));
 			await flushPromises();
+
+			// The system resolver is the fallback, so the field shows it after a clear.
+			await waitFor(() => {
+				expect(
+					within(getByTestId('workflow-settings-credential-resolver')).getByRole('combobox'),
+				).toHaveValue('N8n Resolver');
+			});
 
 			await userEvent.click(getByRole('button', { name: 'Save' }));
 

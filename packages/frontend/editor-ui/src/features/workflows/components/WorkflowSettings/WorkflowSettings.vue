@@ -20,6 +20,7 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nCombobox2,
+	N8nCombobox2Item,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -155,6 +156,7 @@ const timezones = ref<ComboboxOptionBase[]>([]);
 const workflowSettings = ref<IWorkflowSettings>({} as IWorkflowSettings);
 const credentialResolverOpen = ref(false);
 const credentialResolverFieldKey = ref(0);
+const credentialResolverSearchTerm = ref('');
 const CREATE_CREDENTIAL_RESOLVER = '__create_credential_resolver__';
 const originalBinaryMode = ref<undefined | WorkflowSettingsBinaryMode>(undefined);
 
@@ -194,6 +196,9 @@ const selectedResolverId = computed({
 	},
 	set(value: string | undefined) {
 		if (value === CREATE_CREDENTIAL_RESOLVER) return;
+		// A clear empties the input, but the getter falls back to the system resolver.
+		// Remount the field so it shows the label of that fallback.
+		if (value === undefined) remountCredentialResolverField();
 		// Don't persist when the user (re)selects the system resolver — it's the
 		// implicit fallback already, and storing the id would tie the workflow to
 		// a specific seeded row.
@@ -889,11 +894,16 @@ function onErrorWorkflowSearchTerm(term: string) {
 	searchErrorWorkflows(query);
 }
 
+function remountCredentialResolverField() {
+	credentialResolverFieldKey.value += 1;
+	credentialResolverSearchTerm.value = '';
+}
+
 const handleCreateNewResolver = async () => {
 	credentialResolverOpen.value = false;
 	// Closing through `open` skips the close step of the field. Remount it, so it drops
 	// the search text and shows the label of the resolver that onSave selects.
-	credentialResolverFieldKey.value += 1;
+	remountCredentialResolverField();
 	await nextTick();
 
 	openCreateModal({
@@ -945,12 +955,6 @@ const credentialResolverItems = computed(() => {
 
 	return items;
 });
-
-function selectComboboxText(event: FocusEvent) {
-	// The field shows the selected label. Select that text so the next key starts a new search.
-	const target = event.target;
-	if (target instanceof HTMLInputElement) target.select();
-}
 
 const convertToHMS = (num: number): ITimeoutHMS => {
 	if (num > 0) {
@@ -1308,7 +1312,7 @@ onMounted(async () => {
 	) {
 		workflowSettings.value.credentialResolverId = undefined;
 		// The field already rendered the missing id. Remount it so it shows the fallback label.
-		credentialResolverFieldKey.value += 1;
+		remountCredentialResolverField();
 	}
 
 	timeoutHMS.value = convertToHMS(workflowSettingsData.executionTimeout);
@@ -1495,16 +1499,24 @@ onBeforeUnmount(() => {
 										readOnlyEnv || !workflowPermissions.update || !canListCredentialResolvers
 									"
 									data-test-id="workflow-settings-credential-resolver"
-									@focusin="selectComboboxText"
+									@update:search-term="credentialResolverSearchTerm = $event"
 								>
-									<template #item-label="{ item }">
-										<span
+									<template #item="{ item }">
+										<!-- Reka reads the filter text of an item only on mount. Remount the create
+										item for each search, so its keyword matches the search and it stays visible. -->
+										<N8nCombobox2Item
 											v-if="item.value === CREATE_CREDENTIAL_RESOLVER"
-											data-test-id="workflow-settings-credential-resolver-create-new"
+											:key="credentialResolverSearchTerm"
+											v-bind="item"
+											:keywords="[credentialResolverSearchTerm]"
 										>
-											{{ item.label }}
-										</span>
-										<template v-else>{{ item.label }}</template>
+											<template #item-label>
+												<span data-test-id="workflow-settings-credential-resolver-create-new">
+													{{ item.label }}
+												</span>
+											</template>
+										</N8nCombobox2Item>
+										<N8nCombobox2Item v-else v-bind="item" />
 									</template>
 								</N8nCombobox2>
 								<N8nIconButton
