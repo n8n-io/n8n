@@ -411,6 +411,37 @@ describe('AssistantAgentFactory — model transport', () => {
 		);
 	});
 
+	it('passes the output token limit from the config', async () => {
+		createInstanceAgent.mockClear();
+		createInstanceAgent.mockResolvedValue({ agent: {}, mcpConnectionFailures: [] });
+		const factory = Object.assign(Object.create(AssistantAgentFactory.prototype) as object, {
+			bindAgentContextReader: vi.fn(),
+			bindAgentPreviewSession: vi.fn(),
+			buildMcpServers: vi.fn(async () => []),
+			createAgentMemoryOptions: vi.fn(() => ({})),
+			subscribeToAgentErrors: vi.fn(),
+			instanceAiConfig: { thinkingEnabled: true, maxOutputTokens: 20_000 },
+			_mcpClientManager: {},
+			modelService: { getLabeledModelFetch: vi.fn() },
+		}) as unknown as AssistantAgentFactory;
+
+		await factory.createAgent(
+			{
+				modelId: 'anthropic/my-gateway-alias',
+				context: {},
+				orchestrationContext: {},
+			} as unknown as Parameters<AssistantAgentFactory['createAgent']>[0],
+			{
+				turnState: { getObserverThresholdTokens: vi.fn() },
+			} as unknown as Parameters<AssistantAgentFactory['createAgent']>[1],
+			{ user: { id: 'user-1' } as User, threadId: 'thread-1', runId: 'run-1' },
+		);
+
+		expect(createInstanceAgent).toHaveBeenCalledWith(
+			expect.objectContaining({ maxOutputTokens: 20_000 }),
+		);
+	});
+
 	it('passes the labeled model transport to the orchestrator agent', async () => {
 		const modelFetch = vi.fn();
 		createInstanceAgent.mockResolvedValue({ agent: {}, mcpConnectionFailures: [] });
