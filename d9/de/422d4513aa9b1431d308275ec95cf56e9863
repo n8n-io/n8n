@@ -1,0 +1,19 @@
+packages/cli/src/modules/promotions.ee/promotion-credential-selection.service.ts
+  s_dc4c56466ad3c1::t_1f53b16ef18979 64-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "d9de422d4513aa9b1431d308275ec95cf56e9863",
+  "prompts": {},
+  "sessions": {
+    "s_dc4c56466ad3c1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c959c701-17f1-4f6f-b974-aee462f02492",
+        "model": "unknown"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
