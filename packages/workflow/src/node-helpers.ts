@@ -14,7 +14,7 @@ import {
 	RETRIEVER_WORKFLOW_LANGCHAIN_NODE_TYPE,
 	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
 } from './constants';
-import { OperationalError, UnexpectedError, UserError } from './errors';
+import { BaseError, OperationalError, UnexpectedError, UserError } from './errors';
 import { isExpression } from './expressions/expression-helpers';
 import { isFromAIOnlyExpression } from './from-ai-parse-utils';
 import { NodeConnectionTypes } from './interfaces';
@@ -2130,10 +2130,11 @@ function isINodeParameterResourceLocator(value: unknown): value is INodeParamete
 
 function parameterCheckError(check: string, parameterPath: string, error: unknown) {
 	const reason = error instanceof Error ? error.message : String(error);
+	// Keep the level of the cause, so the reporter skips e.g. a regex timeout but reports a bug in a check
+	const level = error instanceof BaseError && error.level !== 'fatal' ? error.level : 'error';
 	return new OperationalError(
 		`Could not evaluate the ${check} of parameter "${parameterPath}" in the node description: ${reason}`,
-		// The error reporter skips warning-level errors, but must report e.g. a bug in a check
-		{ cause: error, level: 'error' },
+		{ cause: error, level },
 	);
 }
 

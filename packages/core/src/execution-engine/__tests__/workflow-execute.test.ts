@@ -46,7 +46,7 @@ import {
 	WorkflowDataProxy,
 	BINARY_MODE_COMBINED,
 } from 'n8n-workflow';
-import { UnexpectedError, UserError } from '@n8n/errors';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import assert from 'node:assert';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -1828,6 +1828,22 @@ describe('WorkflowExecute', () => {
 					level: 'error',
 				}),
 			);
+		});
+
+		it('should keep the level of a warning-level error when checking parameters throws', () => {
+			const workflow = new Workflow({
+				nodes: [startNode],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+			nodeParamIssuesSpy.mockImplementation(() => {
+				throw new OperationalError('Regular expression execution timed out');
+			});
+
+			expect(() =>
+				workflowExecute.checkReadyForExecution(workflow, { startNode: startNode.name }),
+			).toThrow(expect.objectContaining({ level: 'warning' }));
 		});
 
 		it('should check destination node when mode is inclusive', () => {

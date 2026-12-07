@@ -29,9 +29,13 @@ describe('safeRegex', () => {
 		expect(safeRegex.split('source', 'input')).toEqual(['a', 'b']);
 	});
 
-	it('throws when a regex test times out', () => {
+	it('throws a warning-level operational error when a regex test times out', () => {
 		expect(() => safeRegex.test('(a+)+$', `${'a'.repeat(30)}b`)).toThrow(
-			'Regular expression execution timed out',
+			expect.objectContaining({
+				name: 'OperationalError',
+				message: 'Regular expression execution timed out',
+				level: 'warning',
+			}),
 		);
 	});
 

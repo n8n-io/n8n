@@ -1,3 +1,4 @@
+import { OperationalError } from './errors';
 import * as LoggerProxy from './logger-proxy';
 
 const REGEX_TIMEOUT_MS = 250;
@@ -176,7 +177,7 @@ function nodeVmEngine(vm: VmModule): RegexEngine {
 			}
 		}
 
-		throw new Error(REGEX_TIMEOUT_ERROR_MESSAGE);
+		throw new OperationalError(REGEX_TIMEOUT_ERROR_MESSAGE);
 	}
 
 	return {
