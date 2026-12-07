@@ -236,6 +236,32 @@ export const WithPrefixAndSuffixSlots = {
 	},
 } satisfies Story;
 
+export const WithPrependAndAppendSlots = {
+	render: (args: InputProps) => ({
+		components: { Input },
+		setup() {
+			const value = ref(args.modelValue);
+			return { args, value };
+		},
+		template: `
+			<div style="display: flex; flex-direction: column; gap: var(--spacing--sm); max-width: 400px;">
+				<Input v-bind="args" v-model="value">
+					<template #append>hours</template>
+				</Input>
+				<Input v-bind="args" v-model="value">
+					<template #prepend>https://</template>
+				</Input>
+				<Input v-bind="args" v-model="value" disabled>
+					<template #append>seconds</template>
+				</Input>
+			</div>
+		`,
+	}),
+	args: {
+		modelValue: '0',
+	},
+} satisfies Story;
+
 export const Clearable = {
 	render: (args: InputProps) => ({
 		components: { Input },

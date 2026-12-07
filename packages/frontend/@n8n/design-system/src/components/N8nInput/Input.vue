@@ -362,6 +362,12 @@ defineExpose({ focus, blur, select });
 	cursor: default;
 }
 
+// Addons sit flush against the field, so the container has no gap.
+.hasPrepend,
+.hasAppend {
+	gap: 0;
+}
+
 .hasPrepend .inputWrapper {
 	border-top-left-radius: 0;
 	border-bottom-left-radius: 0;
@@ -481,17 +487,24 @@ defineExpose({ focus, blur, select });
 	display: flex;
 	align-items: center;
 	flex-shrink: 0;
+	align-self: stretch;
+	min-height: var(--input--height);
+	padding: 0 var(--input--padding);
+	border: 1px solid var(--input--border-color);
 	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-800));
-	padding: 0 var(--spacing--xs);
+	color: var(--color--text);
+	font-size: var(--input--font-size, var(--font-size--sm));
+	white-space: nowrap;
 }
 
+// The field draws the shared border, so each addon skips its inner side.
 .prepend {
-	border-right: var(--border);
-	margin-left: calc(-1 * var(--spacing--xs));
+	border-right: none;
+	border-radius: var(--input--radius) 0 0 var(--input--radius);
 }
 
 .append {
-	border-left: var(--border);
-	margin-right: calc(-1 * var(--spacing--xs));
+	border-left: none;
+	border-radius: 0 var(--input--radius) var(--input--radius) 0;
 }
 </style>
