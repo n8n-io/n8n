@@ -32,11 +32,11 @@ import {
 	N8nFormInput,
 	N8nIcon,
 	N8nIconButton,
+	N8nSelect2,
 	N8nSwitch,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { DropdownMenuItemProps, IconName, IconOrEmoji } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -1300,6 +1300,14 @@ async function onCompare(a: number, b: number) {
 	await compareVersions(a, b);
 }
 
+function onCompareFrom(value: string | number | undefined) {
+	if (typeof value === 'number' && comparison.value) void onCompare(value, comparison.value.to);
+}
+
+function onCompareTo(value: string | number | undefined) {
+	if (typeof value === 'number' && comparison.value) void onCompare(comparison.value.from, value);
+}
+
 /** Done leaves compare mode for the latest version, which the user can edit. */
 function leaveCompare() {
 	comparison.value = null;
@@ -1797,39 +1805,25 @@ function onRemove() {
 				<N8nText size="small">
 					{{ i18n.baseText('agents.builder.skills.versions.compare.from') }}
 				</N8nText>
-				<N8nSelect
+				<N8nSelect2
 					:model-value="comparison.from"
+					:items="versionOptions"
 					size="small"
-					:teleported="false"
 					:class="$style.compareSelect"
 					data-testid="agent-skill-compare-from"
-					@update:model-value="onCompare(Number($event), comparison.to)"
-				>
-					<N8nOption
-						v-for="option in versionOptions"
-						:key="option.value"
-						:value="option.value"
-						:label="option.label"
-					/>
-				</N8nSelect>
+					@update:model-value="onCompareFrom"
+				/>
 				<N8nText size="small">
 					{{ i18n.baseText('agents.builder.skills.versions.compare.to') }}
 				</N8nText>
-				<N8nSelect
+				<N8nSelect2
 					:model-value="comparison.to"
+					:items="versionOptions"
 					size="small"
-					:teleported="false"
 					:class="$style.compareSelect"
 					data-testid="agent-skill-compare-to"
-					@update:model-value="onCompare(comparison.from, Number($event))"
-				>
-					<N8nOption
-						v-for="option in versionOptions"
-						:key="option.value"
-						:value="option.value"
-						:label="option.label"
-					/>
-				</N8nSelect>
+					@update:model-value="onCompareTo"
+				/>
 				<N8nButton
 					variant="outline"
 					size="small"

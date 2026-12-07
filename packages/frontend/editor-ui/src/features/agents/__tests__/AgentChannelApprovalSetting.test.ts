@@ -13,6 +13,41 @@ vi.mock('@n8n/i18n', () => {
 vi.mock('@n8n/design-system', async () => {
 	const { defineComponent } = await import('vue');
 
+	function itemSelect(name: string, optionTestId?: string) {
+		return defineComponent({
+			name,
+			props: {
+				modelValue: { type: [String, Number, Array], default: undefined },
+				items: { type: Array, default: () => [] },
+				multiple: { type: Boolean, default: false },
+			},
+			emits: ['update:modelValue'],
+			setup(props, { emit, attrs }) {
+				function pick(value: string) {
+					if (!props.multiple) {
+						emit('update:modelValue', value);
+						return;
+					}
+					const current = Array.isArray(props.modelValue) ? props.modelValue : [];
+					emit('update:modelValue', [...current, value]);
+				}
+				return { pick, attrs, optionTestId };
+			},
+			template: `
+				<div :data-testid="attrs['data-test-id']">
+					<button
+						v-for="item in items"
+						:key="item.value"
+						type="button"
+						:data-testid="optionTestId"
+						:data-value="item.value"
+						@click="pick(item.value)"
+					/>
+				</div>
+			`,
+		});
+	}
+
 	return {
 		N8nText: { template: '<span><slot /></span>' },
 		N8nSwitch2: defineComponent({
@@ -27,51 +62,8 @@ vi.mock('@n8n/design-system', async () => {
 				/>
 			`,
 		}),
-	};
-});
-
-vi.mock('@n8n/design-system/legacy', async () => {
-	const { defineComponent, inject, provide } = await import('vue');
-
-	const N8nSelect = defineComponent({
-		name: 'N8nSelect',
-		props: {
-			modelValue: { type: [String, Array], default: '' },
-			multiple: { type: Boolean, default: false },
-		},
-		emits: ['update:modelValue'],
-		setup(props, { emit }) {
-			provide('selectOption', (value: string) => {
-				if (!props.multiple) {
-					emit('update:modelValue', value);
-					return;
-				}
-				const current = Array.isArray(props.modelValue) ? props.modelValue : [];
-				emit('update:modelValue', [...current, value]);
-			});
-		},
-		template: '<div :data-testid="$attrs[\'data-test-id\']"><slot /></div>',
-	});
-
-	return {
-		N8nSelect,
-		N8nOption: defineComponent({
-			props: {
-				value: { type: String, required: true },
-				label: { type: String, required: true },
-			},
-			setup() {
-				return { selectOption: inject<(value: string) => void>('selectOption') };
-			},
-			template: `
-				<button
-					type="button"
-					data-testid="channel-approval-option"
-					:data-value="value"
-					@click="selectOption?.(value)"
-				/>
-			`,
-		}),
+		N8nSelect2: itemSelect('N8nSelect2'),
+		N8nCombobox2: itemSelect('N8nCombobox2', 'channel-approval-option'),
 	};
 });
 

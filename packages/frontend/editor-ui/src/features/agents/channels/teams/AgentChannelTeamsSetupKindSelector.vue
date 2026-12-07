@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nSelect2 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
@@ -19,14 +19,18 @@ const visible = computed(
 		isTeamsChannelRuntime(props.runtime) && props.runtime.managedSetup.value.managedSetupAvailable,
 );
 
-const setupKind = computed<TeamsSetupKind>({
-	get: () => (isTeamsChannelRuntime(props.runtime) ? props.runtime.setupKind.value : 'managed'),
-	set: (value) => {
-		if (isTeamsChannelRuntime(props.runtime)) {
-			props.runtime.setupKind.value = value;
-		}
-	},
-});
+const setupKind = computed<TeamsSetupKind>(() =>
+	isTeamsChannelRuntime(props.runtime) ? props.runtime.setupKind.value : 'managed',
+);
+
+function optionDescription(value: string | number) {
+	return options.value.find((option) => option.value === value)?.description;
+}
+
+function onSetupKindChange(value: string | number | undefined) {
+	if (!isTeamsChannelRuntime(props.runtime)) return;
+	if (value === 'managed' || value === 'manual') props.runtime.setupKind.value = value;
+}
 
 const options = computed(() => [
 	{
@@ -43,19 +47,23 @@ const options = computed(() => [
 </script>
 
 <template>
-	<N8nSelect
+	<N8nSelect2
 		v-if="visible"
-		v-model="setupKind"
+		:model-value="setupKind"
+		:items="options"
 		:class="$style.teamsSetupKindSelector"
 		:disabled="disabled"
 		size="medium"
-		:teleported="false"
 		data-testid="teams-setup-kind-selector"
+		@update:model-value="onSetupKindChange"
 	>
-		<N8nOption v-for="opt in options" :key="opt.value" :value="opt.value" :label="opt.label">
-			<AgentChannelTeamsOptionLabel :label="opt.label" :description="opt.description" />
-		</N8nOption>
-	</N8nSelect>
+		<template #item-label="{ item }">
+			<AgentChannelTeamsOptionLabel
+				:label="item.label"
+				:description="optionDescription(item.value)"
+			/>
+		</template>
+	</N8nSelect2>
 </template>
 
 <style module lang="scss">

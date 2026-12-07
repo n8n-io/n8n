@@ -16,10 +16,10 @@ import {
 	N8nInput,
 	N8nInputNumber,
 	N8nSegmentControl,
+	N8nSelect2,
 	N8nSwitch2,
 	N8nText,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { computed, nextTick, ref, watch } from 'vue';
@@ -202,6 +202,35 @@ const toolOptions = computed<ToolOption[]>(() =>
 		return [];
 	}),
 );
+
+const toolSelectItems = computed(() =>
+	toolOptions.value.map((option) => ({
+		value: option.key,
+		label: option.label || option.key,
+	})),
+);
+
+function isPiiEntity(value: string | number): value is ToolGuardrailPiiEntity {
+	return TOOL_GUARDRAIL_PII_ENTITIES.some((entity) => entity === value);
+}
+
+function onPiiEntitiesChange(value: Array<string | number> | undefined) {
+	piiEntities.value = (value ?? []).filter(isPiiEntity);
+}
+
+function onResponseChange(value: string | number | undefined) {
+	if (typeof value !== 'string') return;
+	const match = guardrailAllowedResponses(selectedKind.value).find((option) => option === value);
+	if (match) response.value = match;
+}
+
+function onApprovalConfigurationChange(value: string | number | undefined) {
+	if (typeof value === 'string') approvalConfigurationId.value = value;
+}
+
+function onSelectedToolsChange(value: Array<string | number> | undefined) {
+	selectedToolKeys.value = (value ?? []).filter((item): item is string => typeof item === 'string');
+}
 
 const selectedTools = computed<AgentToolGuardrailToolRef[]>(() =>
 	selectedToolKeys.value.flatMap((key) => {
@@ -542,24 +571,17 @@ function onRemove() {
 								{{ i18n.baseText('agents.builder.guardrails.pii.entities') }}
 								<N8nText color="primary" bold size="small">*</N8nText>
 							</N8nText>
-							<N8nSelect
+							<N8nSelect2
 								:model-value="piiEntities"
+								:items="piiEntityOptions"
 								multiple
 								size="small"
 								:disabled="disabled"
-								:class="$style.tagSelect"
 								:aria-invalid="entitiesError"
 								:aria-describedby="entitiesError ? 'agent-guardrail-entities-error' : undefined"
 								data-testid="agent-guardrail-pii-entities"
-								@update:model-value="piiEntities = $event"
-							>
-								<N8nOption
-									v-for="option in piiEntityOptions"
-									:key="option.value"
-									:value="option.value"
-									:label="option.label"
-								/>
-							</N8nSelect>
+								@update:model-value="onPiiEntitiesChange"
+							/>
 							<N8nText
 								v-if="entitiesError"
 								id="agent-guardrail-entities-error"
@@ -737,20 +759,14 @@ function onRemove() {
 						{{ i18n.baseText('agents.builder.guardrails.response.label') }}
 						<N8nText color="primary" bold size="small">*</N8nText>
 					</N8nText>
-					<N8nSelect
+					<N8nSelect2
 						:model-value="response"
+						:items="responseOptions"
 						size="small"
 						:disabled="disabled"
 						data-testid="agent-guardrail-response"
-						@update:model-value="response = $event"
-					>
-						<N8nOption
-							v-for="option in responseOptions"
-							:key="option.value"
-							:value="option.value"
-							:label="option.label"
-						/>
-					</N8nSelect>
+						@update:model-value="onResponseChange"
+					/>
 				</div>
 
 				<div v-if="response === 'approval'" :class="$style.field">
@@ -758,23 +774,17 @@ function onRemove() {
 						{{ i18n.baseText('agents.builder.guardrails.approval.configuration.label') }}
 						<N8nText color="primary" bold size="small">*</N8nText>
 					</N8nText>
-					<N8nSelect
+					<N8nSelect2
 						v-if="approvalConfigurationOptions.length > 0"
 						:model-value="approvalConfigurationId"
+						:items="approvalConfigurationOptions"
 						size="small"
 						:disabled="disabled"
 						:aria-invalid="approvalTargetError"
 						:aria-describedby="approvalTargetError ? 'agent-guardrail-approval-error' : undefined"
 						data-testid="agent-guardrail-approval-configuration"
-						@update:model-value="approvalConfigurationId = $event"
-					>
-						<N8nOption
-							v-for="option in approvalConfigurationOptions"
-							:key="option.value"
-							:value="option.value"
-							:label="option.label"
-						/>
-					</N8nSelect>
+						@update:model-value="onApprovalConfigurationChange"
+					/>
 					<N8nText v-else size="small" :class="$style.hint">
 						{{ i18n.baseText('agents.builder.guardrails.approval.configuration.none') }}
 					</N8nText>
@@ -822,9 +832,10 @@ function onRemove() {
 						/>
 					</div>
 					<template v-if="toolScope === 'selected'">
-						<N8nSelect
+						<N8nSelect2
 							v-if="toolOptions.length > 0"
 							:model-value="selectedToolKeys"
+							:items="toolSelectItems"
 							multiple
 							size="small"
 							:disabled="disabled"
@@ -832,15 +843,8 @@ function onRemove() {
 							:aria-invalid="toolsError"
 							:aria-describedby="toolsError ? 'agent-guardrail-tools-error' : undefined"
 							data-testid="agent-guardrail-tools-picker"
-							@update:model-value="selectedToolKeys = $event"
-						>
-							<N8nOption
-								v-for="option in toolOptions"
-								:key="option.key"
-								:value="option.key"
-								:label="option.label"
-							/>
-						</N8nSelect>
+							@update:model-value="onSelectedToolsChange"
+						/>
 						<N8nText v-else size="small" :class="$style.hint">
 							{{ i18n.baseText('agents.builder.guardrails.tools.none') }}
 						</N8nText>
@@ -982,15 +986,6 @@ function onRemove() {
 
 .toolSelect {
 	width: 100%;
-}
-
-/* Element Plus sizes the pills of a large multiple select as tall boxes with
-   equal padding on every side. Slim them so the horizontal padding outweighs
-   the vertical, matching the N8nTag pill shape. */
-.tagSelect :global(.el-select__tags .el-tag) {
-	height: var(--height--xs);
-	padding: 0 var(--spacing--2xs);
-	line-height: var(--line-height--xs);
 }
 
 .hint {
