@@ -349,13 +349,10 @@ const onSelect = (value: unknown) => {
 };
 
 const expirationItems = computed(() =>
-	Object.keys(EXPIRATION_OPTIONS).map((key) => {
-		const value = EXPIRATION_OPTIONS[key];
-		return {
-			value,
-			label: getExpirationOptionLabel(value),
-		};
-	}),
+	Object.values(EXPIRATION_OPTIONS).map((value) => ({
+		value,
+		label: getExpirationOptionLabel(value),
+	})),
 );
 
 async function handleEnterKey(event: KeyboardEvent) {

@@ -1200,6 +1200,7 @@ const ApiKeyModalDemo = defineComponent({
 		Select,
 		ElDialog,
 		N8nDialog,
+		N8nDialogBody,
 		N8nDialogFooter,
 		N8nDialogClose,
 		N8nButton,
@@ -1251,14 +1252,16 @@ const ApiKeyModalDemo = defineComponent({
 			</ElDialog>
 			<N8nButton label="N8n dialog" @click="n8nOpen = true" />
 			<N8nDialog v-model:open="n8nOpen" header="Create API key" size="medium">
-				<div style="display: flex; flex-direction: column; gap: var(--spacing--md);">
-					<N8nInputLabel label="Label" color="text-dark">
-						<N8nInput v-model="n8nLabel" size="large" placeholder="e.g. production" />
-					</N8nInputLabel>
-					<N8nInputLabel label="Expiration" color="text-dark">
-						<Select v-model="n8nExpiration" :items="expirationItems" size="large" />
-					</N8nInputLabel>
-				</div>
+				<N8nDialogBody>
+					<div style="display: flex; flex-direction: column; gap: var(--spacing--md);">
+						<N8nInputLabel label="Label" color="text-dark">
+							<N8nInput v-model="n8nLabel" size="large" placeholder="e.g. production" />
+						</N8nInputLabel>
+						<N8nInputLabel label="Expiration" color="text-dark">
+							<Select v-model="n8nExpiration" :items="expirationItems" size="large" />
+						</N8nInputLabel>
+					</div>
+				</N8nDialogBody>
 				<N8nDialogFooter>
 					<N8nDialogClose as-child>
 						<N8nButton label="Save" />
