@@ -92,6 +92,7 @@ import { ExecutionListService } from '@/executions/execution-list.service';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
+import { OwnershipService } from '@/services/ownership.service';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import type { NodeCatalogService } from '@/node-catalog';
 import {
@@ -2007,6 +2008,7 @@ import type {
 	CredentialsEntity,
 	ExecutionRepository,
 	IExecutionResponse,
+	Project,
 	ProjectRepository,
 	SharedWorkflowRepository,
 	WorkflowRepository,
@@ -6186,11 +6188,21 @@ function createRunAdapterForTests(
 	mockExecutionPersistence.findSingleExecution.mockResolvedValue(options?.execution as never);
 	const engineV2Dispatcher = mock<EngineV2Dispatcher>();
 	engineV2Dispatcher.routesToEngineV2.mockReturnValue(false);
-	const getFromContainer = (token: unknown) =>
-		token === EngineV2Dispatcher ? engineV2Dispatcher : mockExecutionPersistence;
+	const ownershipService = mock<OwnershipService>();
+	ownershipService.getWorkflowProjectCached.mockResolvedValue({
+		id: 'project-1',
+		name: 'Project One',
+		type: 'team',
+	} as Project);
+	const getFromContainer = (token: unknown) => {
+		if (token === EngineV2Dispatcher) return engineV2Dispatcher;
+		if (token === OwnershipService) return ownershipService;
+		return mockExecutionPersistence;
+	};
 	vi.spyOn(Container, 'get').mockImplementation(getFromContainer as typeof Container.get);
 	const mockWorkflowHistoryService = { getVersion: vi.fn() };
 	const mockTelemetry = { track: vi.fn() };
+	const mockEventService = mock<EventService>();
 
 	const mockUser = { id: 'user-1', role: { slug: 'global:member' } } as unknown as User;
 
@@ -6243,7 +6255,7 @@ function createRunAdapterForTests(
 		mockExecutionPersistence as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[26],
-		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[27],
+		mockEventService as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[27],
 		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[28],
 		mockTelemetry as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[29],
 		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[30],
@@ -6268,12 +6280,14 @@ function createRunAdapterForTests(
 	return {
 		adapter,
 		mockActiveExecutions,
+		mockEventService,
 		mockExecutionPersistence,
 		mockTelemetry,
 		mockWorkflowRunner,
 		mockWorkflowHistoryService,
 		getFromContainer,
 		engineV2Dispatcher,
+		ownershipService,
 	};
 }
 
@@ -6309,6 +6323,26 @@ describe('createExecutionAdapter run()', () => {
 		expect(injected.injectedTriggerNodeName).toBe('Webhook');
 		expect(pinned.injectedTriggerNodeName).toBe('Webhook');
 		expect(live).not.toHaveProperty('injectedTriggerNodeName');
+	});
+
+	it('records the run in the audit log under the user', async () => {
+		const { adapter, mockEventService, ownershipService } = createRunAdapterForTests(
+			{ id: 'wf-1', name: 'My workflow', nodes: [] },
+			{ execution: makeExecution({ status: 'success' }) },
+		);
+
+		await adapter.run('wf-1');
+
+		expect(ownershipService.getWorkflowProjectCached).toHaveBeenCalledWith('wf-1');
+		expect(mockEventService.emit).toHaveBeenCalledWith('workflow-executed', {
+			user: expect.objectContaining({ id: 'user-1' }),
+			workflowId: 'wf-1',
+			workflowName: 'My workflow',
+			executionId: 'exec-1',
+			projectId: 'project-1',
+			projectName: 'Project One',
+			source: 'assistant',
+		});
 	});
 
 	it('reports workflow-pinned nodes on the run result', async () => {
@@ -7503,6 +7537,21 @@ describe('createExecutionAdapter runStep()', () => {
 		expect(result.mockedNodeNames).toEqual([]);
 	});
 
+	it('records the step run in the audit log under the user', async () => {
+		const { mockEventService } = await runStepOn(chainWorkflow, 'Send');
+
+		expect(mockEventService.emit).toHaveBeenCalledWith(
+			'workflow-executed',
+			expect.objectContaining({
+				user: expect.objectContaining({ id: 'user-1' }),
+				workflowId: 'wf-1',
+				executionId: 'exec-1',
+				projectId: 'project-1',
+				source: 'assistant',
+			}),
+		);
+	});
+
 	it('always runs in manual mode, because pin data is dropped in any other mode', async () => {
 		const { runData } = await runStepOn(chainWorkflow, 'Send');
 
@@ -8559,8 +8608,9 @@ describe('createExecutionAdapter on engine v2', () => {
 		const executionList = mock<ExecutionListService>();
 		harness.engineV2Dispatcher.routesToEngineV2.mockReturnValue(true);
 		const engineV2Runs = mock<EngineV2RunAwaiter>();
-		engineV2Runs.runAndWait.mockImplementation(async (runData) => {
+		engineV2Runs.runAndWait.mockImplementation(async (runData, { onStarted }) => {
 			await harness.mockWorkflowRunner.run(runData);
+			onStarted?.(V2_ID as ExecutionIdV2);
 			return {
 				executionId: V2_ID as ExecutionIdV2,
 				outcome: options?.outcome ?? { kind: 'finished', status: 'success' },
@@ -8593,6 +8643,35 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(runData.pinData.Trigger).toBeDefined();
 		});
 
+		it('records the run in the audit log with the engine v2 execution id before the run ends', async () => {
+			const { adapter, engineV2Runs, mockEventService } = createV2Harness();
+			const auditEvent = [
+				'workflow-executed',
+				expect.objectContaining({
+					user: expect.objectContaining({ id: 'user-1' }),
+					workflowId: 'wf-1',
+					executionId: V2_ID,
+					source: 'assistant',
+				}),
+			] as const;
+			engineV2Runs.runAndWait.mockImplementation(async (_runData, { onStarted }) => {
+				onStarted?.(V2_ID as ExecutionIdV2);
+				// The start callback must record the run before it returns, so a fast run cannot end first.
+				expect(mockEventService.emit).toHaveBeenCalledWith(...auditEvent);
+				return {
+					executionId: V2_ID as ExecutionIdV2,
+					outcome: { kind: 'finished', status: 'success' },
+				};
+			});
+
+			await adapter.run('wf-1');
+
+			const auditCalls = mockEventService.emit.mock.calls.filter(
+				([name]) => name === 'workflow-executed',
+			);
+			expect(auditCalls).toHaveLength(1);
+		});
+
 		it('waits for the end of the run without polling, and reads the result from the data plane', async () => {
 			const { adapter, reader, engineV2Runs, mockActiveExecutions, mockExecutionPersistence } =
 				createV2Harness({
@@ -8611,6 +8690,7 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(engineV2Runs.runAndWait).toHaveBeenCalledWith(expect.anything(), {
 				timeoutMs: 300,
 				abortSignal: undefined,
+				onStarted: expect.any(Function),
 			});
 			expect(reader.findOne).toHaveBeenCalledTimes(1);
 			expect(reader.findOne).toHaveBeenCalledWith(V2_ID, expect.any(Function));
@@ -8794,18 +8874,24 @@ describe('createExecutionAdapter on engine v2', () => {
 
 			expect(engineV2Runs.runAndWait).toHaveBeenCalledWith(
 				expect.objectContaining({ pushRef: 'push-1' }),
-				{ timeoutMs: 300_000, abortSignal: undefined },
+				{ timeoutMs: 300_000, abortSignal: undefined, onStarted: expect.any(Function) },
 			);
 		});
 
 		it('tracks the failed run and passes on the error when the engine v2 wait cannot start', async () => {
-			const { adapter, dataPlane, engineV2Runs, mockTelemetry } = createV2Harness({
-				threadId: 'thread-1',
-			});
+			const { adapter, dataPlane, engineV2Runs, mockEventService, mockTelemetry } = createV2Harness(
+				{
+					threadId: 'thread-1',
+				},
+			);
 			const failure = new OperationalError('Engine v2 could not subscribe to the lifecycle events');
 			engineV2Runs.runAndWait.mockRejectedValue(failure);
 
 			await expect(adapter.run('wf-1', undefined)).rejects.toBe(failure);
+			expect(mockEventService.emit).not.toHaveBeenCalledWith(
+				'workflow-executed',
+				expect.anything(),
+			);
 			expect(mockTelemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 				expect.objectContaining({ workflow_id: 'wf-1', status: 'error', error: failure.message }),
