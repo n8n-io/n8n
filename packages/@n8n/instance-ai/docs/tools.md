@@ -38,7 +38,10 @@ Every action passes two checks in order:
      an MCP call too long for the judge to read in full shows the card;
    - every other plain approval, including web fetches, web searches and MCP
      tool calls, goes to the judge model, which approves or asks. An error or
-     a timeout shows the card.
+     a timeout shows the card. For a `custom/` model the prompt also states the
+     verdict format. When the endpoint rejects the request (status 400 or 422),
+     the judge asks once more without a response format and reads the verdict
+     from the text.
 
 Tools need no code for Auto mode. The wrapper in `approval-review.ts` calls a
 tool with a probe `suspend()` and, when the review approves, again with
@@ -69,7 +72,10 @@ when the flag is off. In Auto, each reviewed approval adds an `approval: review`
 run to the trace, with the tag `approval-review`. Its metadata has `tool_name`,
 `approval_route` (`always-ask`, `low-risk` or `judge`), `approval_decision`
 (`approve` or `ask`), `approval_decided_by` (`rule` or `judge`),
-`approval_judge_failed`, and `tool_call_id` when the call has one. Its output
+`approval_judge_failed`, and `tool_call_id` when the call has one. A failed
+judge adds `approval_judge_failure_reason` (`timeout`, `stopped`,
+`invalid_output`, `http_error`, `network_error` or `unknown`) and, for
+`http_error`, `approval_judge_http_status`. Its output
 adds `approval_reason`. A decision that the judge model made also has its
 `llm: approval-judge` run. A review that failed before the model call has none.
 

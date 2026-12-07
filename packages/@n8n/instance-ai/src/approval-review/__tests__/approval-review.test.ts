@@ -3,6 +3,7 @@ import type { BuiltTool, InterruptibleToolContext } from '@n8n/agents';
 import { z } from 'zod';
 
 import { createDomainAccessTracker } from '../../domain-access';
+import { ApprovalJudgeError } from '../../errors/approval-judge.error';
 import { createToolRegistry } from '../../tool-registry';
 import { createResearchTool } from '../../tools/research.tool';
 import type { InstanceAiContext } from '../../types';
@@ -55,7 +56,9 @@ function interruptibleContext(
 function reviewer(decision: 'approve' | 'ask' | 'throw') {
 	const reviewed: Array<{ approval: PendingApproval; outcome: ApprovalReviewOutcome }> = [];
 	const judge = vi.fn(async () => {
-		if (decision === 'throw') throw new Error('model down');
+		if (decision === 'throw') {
+			throw new ApprovalJudgeError('model down', { reason: 'http_error', httpStatus: 503 });
+		}
 		return { decision, reason: `judge said ${decision}` };
 	});
 	const value: InstanceAiApprovalReviewer = {
@@ -160,7 +163,11 @@ describe('applyApprovalReview', () => {
 		expect(act).not.toHaveBeenCalled();
 		expect(ctx.suspend).toHaveBeenCalledTimes(1);
 		expect(ctx.suspend.mock.calls[0][0]).toMatchObject({ askReason: { kind: 'judge-failed' } });
-		expect(review.reviewed[0].outcome).toMatchObject({ decision: 'ask', judgeFailed: true });
+		expect(review.reviewed[0].outcome).toMatchObject({
+			decision: 'ask',
+			judgeFailed: true,
+			judgeFailure: { reason: 'http_error', httpStatus: 503 },
+		});
 	});
 
 	it('does not report an approval when the run stops during the review', async () => {
