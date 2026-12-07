@@ -106,7 +106,15 @@ const PLAN = {
 	install: { cmd: 'pnpm', args: ['install', '--frozen-lockfile'] },
 	build: {
 		cmd: 'pnpm',
-		args: ['exec', 'turbo', 'run', 'build', `--concurrency=${concurrency}`],
+		args: [
+			'exec',
+			'turbo',
+			'run',
+			'build',
+			'build:lint-config',
+			'build:test-tooling',
+			`--concurrency=${concurrency}`,
+		],
 	},
 	test: {
 		cmd: 'pnpm',
@@ -119,9 +127,7 @@ const stepsToRun = step === 'all' ? ['install', 'build', 'test'] : [step];
 const NODE_OPTS = `--max-old-space-size=${mem}`;
 const childEnv = {
 	...process.env,
-	NODE_OPTIONS: process.env.NODE_OPTIONS
-		? `${process.env.NODE_OPTIONS} ${NODE_OPTS}`
-		: NODE_OPTS,
+	NODE_OPTIONS: process.env.NODE_OPTIONS ? `${process.env.NODE_OPTIONS} ${NODE_OPTS}` : NODE_OPTS,
 	FORCE_COLOR: '0',
 };
 

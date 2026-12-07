@@ -1218,12 +1218,6 @@ importers:
       '@dotenvx/dotenvx':
         specifier: ^1.40.0
         version: 1.55.1
-      '@n8n/eslint-config':
-        specifier: workspace:*
-        version: link:packages/@n8n/eslint-config
-      '@n8n/module-cli':
-        specifier: workspace:*
-        version: link:packages/@n8n/module-cli
       '@stryker-mutator/core':
         specifier: 'catalog:'
         version: 10.1.1(@types/node@20.19.41)
