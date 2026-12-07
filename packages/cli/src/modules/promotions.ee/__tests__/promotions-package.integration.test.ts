@@ -4401,10 +4401,19 @@ describe('Apply a project selection over the public API', () => {
 		expect(blockedResponse.status, blockedResponse.text).toBe(200);
 		const blocked = blockedResponse.body;
 		expect(blocked.status).toBe('blocked');
-		expect(blocked.check.missingBindings).toEqual(
+		expect(blocked.check.missingBindings).toEqual([
+			expect.objectContaining({ kind: 'variable', name: variable.key }),
+		]);
+		// Another project owns the credential and does not share it.
+		expect(blocked.check.missingDependencies).toEqual(
 			expect.arrayContaining([
-				expect.objectContaining({ kind: 'credential', sourceId: credential.id }),
-				expect.objectContaining({ kind: 'variable', name: variable.key }),
+				expect.objectContaining({
+					kind: 'credential',
+					id: credential.id,
+					group: 'outside-access',
+					reason: 'not-shared',
+					blocking: true,
+				}),
 			]),
 		);
 		expect(blocked).not.toHaveProperty('counts');
@@ -4650,6 +4659,7 @@ describe('Apply credential changes', () => {
 				'project:read',
 				'project:list',
 				'project:update',
+				'promotions:apply',
 				'folder:create',
 				'folder:read',
 				'folder:update',

@@ -67,6 +67,7 @@ import type { PromotionEnvironment } from '../database/entities/promotion-enviro
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
+import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionsService } from '../promotions.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
@@ -1522,9 +1523,10 @@ describe('resources in the preview', () => {
 		}
 
 		// Apply now blocks on the missing credential. Its expressions fill the editor of the user who
-		// can create it in Payments. Billing's admin can't, so their blocker leaves them out.
+		// can create it in Payments. Billing's admin can't reach Payments, so for them it is a
+		// missing dependency outside their access, which carries no expressions.
 		await Container.get(WorkflowRepository).update(charge.id, { name: 'Charge customers (local)' });
-		const missingCredential = async (user: User, operation: 'preview' | 'apply') => {
+		const loadCheck = async (user: User, operation: 'preview' | 'apply') => {
 			const userAgent = server.publicApiAgentWithCookie(user);
 			const { body } =
 				operation === 'preview'
@@ -1533,17 +1535,26 @@ describe('resources in the preview', () => {
 							.post(`/promotions/projects/${project.id}/apply`)
 							.send({ workflowIds: [charge.id] })
 							.expect(200);
-			return body.check.missingBindings.find(
-				(binding: { sourceId?: string }) => binding.sourceId === credential.id,
-			);
+			return body.check;
 		};
-		expect(await missingCredential(owner, 'preview')).toMatchObject({
+		const missingCredential = (check: { missingBindings: Array<{ sourceId?: string }> }) =>
+			check.missingBindings.find((binding) => binding.sourceId === credential.id);
+		expect(missingCredential(await loadCheck(owner, 'preview'))).toMatchObject({
 			expressionData: { value: '={{ $json.token }}' },
 		});
 		for (const operation of ['preview', 'apply'] as const) {
-			const binding = await missingCredential(projectAdmin, operation);
-			expect(binding).toMatchObject({ kind: 'credential' });
-			expect(binding).not.toHaveProperty('expressionData');
+			const check = await loadCheck(projectAdmin, operation);
+			expect(missingCredential(check)).toBeUndefined();
+			expect(check.missingDependencies).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						kind: 'credential',
+						id: credential.id,
+						group: 'outside-access',
+					}),
+				]),
+			);
+			expect(JSON.stringify(check)).not.toContain('$json.token');
 		}
 	}, 60_000);
 

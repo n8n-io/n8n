@@ -238,7 +238,7 @@ const blockerRows = computed<BlockerRow[]>(() => {
 	return [
 		...bindings.rows.value.map(({ key, binding, status: bindingStatus }) => {
 			const missing = bindingStatus === 'missing';
-			const canCreate = missing && creation.canCreate(binding);
+			const canCreate = missing && creation?.canCreate(binding) === true;
 			return {
 				key,
 				icon: resourceIcon(binding.kind),
