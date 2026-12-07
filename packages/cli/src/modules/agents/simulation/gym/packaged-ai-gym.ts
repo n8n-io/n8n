@@ -92,7 +92,15 @@ export class PackagedAiGym implements AgentSimulationGym {
 			const { Gym } = await import('@n8n/ai-gym');
 			// Nodes filter by the real time, for example the messages of the last day.
 			const gym = await Gym.create({ clock: 'wall' });
-			return { gym, vendors: indexVendors(await gym.manifest()) };
+			try {
+				return { gym, vendors: indexVendors(await gym.manifest()) };
+			} catch (error) {
+				// Nothing can use this Gym, so it must not keep its native memory.
+				try {
+					gym.close();
+				} catch {}
+				throw error;
+			}
 		} catch (error) {
 			this.logger.error('The AI Gym did not load. Agent test chats cannot simulate tools.', {
 				error: error instanceof Error ? error.message : String(error),
@@ -115,8 +123,17 @@ class PackagedAiGymTenant implements AgentSimulationGymTenant {
 		return this.tenant.id;
 	}
 
-	async handle(vendor: string, request: GymRequest): Promise<GymResponse | undefined> {
+	async handle(
+		vendor: string,
+		request: GymRequest,
+		options?: { signal?: AbortSignal },
+	): Promise<GymResponse | undefined> {
 		const credential = await this.credential(vendor);
+		// The Gym applies a request in one step that cannot stop. So a request that was stopped, or
+		// that timed out, must not start that step: it could change the tenant after n8n gave up.
+		if (options?.signal?.aborted) {
+			throw new OperationalError('The request to the AI Gym was stopped.');
+		}
 		let handler = this.handlers.get(vendor);
 		if (!handler) {
 			handler = this.tenant.requestHandler({ services: [vendor] });

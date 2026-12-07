@@ -1,0 +1,109 @@
+import type { Logger } from '@n8n/backend-common';
+import { mock } from 'vitest-mock-extended';
+
+import { PackagedAiGym } from '../gym/packaged-ai-gym';
+
+const sdk = vi.hoisted(() => ({ create: vi.fn() }));
+vi.mock('@n8n/ai-gym', () => ({ Gym: { create: sdk.create } }));
+
+const manifest = { vendors: [{ slug: 'slack', hosts: ['slack.com'] }] };
+
+/** A fake of the package, with a mint that the test settles. */
+function fakeSdk() {
+	const dispatch = vi.fn(async () => ({ statusCode: 200, headers: {}, body: { ok: true } }));
+	let mint: (credential: { token: string }) => void = () => {};
+	const minted = new Promise<{ token: string }>((resolve) => {
+		mint = resolve;
+	});
+	const tenant = {
+		id: 'tenant-1',
+		mintCredential: vi.fn(async () => await minted),
+		requestHandler: vi.fn(() => dispatch),
+		destroy: vi.fn(async () => ({ deleted: true })),
+	};
+	const gym = {
+		manifest: vi.fn(async () => manifest),
+		createTenant: vi.fn(async () => tenant),
+		close: vi.fn(),
+	};
+	sdk.create.mockResolvedValue(gym);
+	return { gym, tenant, dispatch, mint: () => mint({ token: 'minted-token' }) };
+}
+
+function packagedGym() {
+	const logger = mock<Logger>();
+	logger.scoped.mockReturnValue(logger);
+	return new PackagedAiGym(logger);
+}
+
+const request = { method: 'POST', url: 'https://slack.com/api/chat.postMessage', body: {} };
+
+describe('PackagedAiGym', () => {
+	describe('when the Gym starts but cannot give its manifest', () => {
+		it('closes the Gym and reports that it did not load', async () => {
+			const { gym } = fakeSdk();
+			gym.manifest.mockRejectedValue(new Error('manifest failed'));
+
+			await expect(packagedGym().ready()).rejects.toThrow(
+				'The AI Gym did not load on this instance.',
+			);
+
+			expect(gym.close).toHaveBeenCalledTimes(1);
+		});
+
+		it('reports that it did not load when the close fails too', async () => {
+			const { gym } = fakeSdk();
+			gym.manifest.mockRejectedValue(new Error('manifest failed'));
+			gym.close.mockImplementation(() => {
+				throw new Error('close failed');
+			});
+
+			await expect(packagedGym().ready()).rejects.toThrow(
+				'The AI Gym did not load on this instance.',
+			);
+		});
+	});
+
+	describe('a request that is stopped', () => {
+		it('sends the request to the Gym when nothing stops it', async () => {
+			const { dispatch, mint } = fakeSdk();
+			const tenant = await packagedGym().openTenant('tenant-1');
+			mint();
+
+			const response = await tenant.handle('slack', request, {
+				signal: new AbortController().signal,
+			});
+
+			expect(response).toMatchObject({ statusCode: 200 });
+			expect(dispatch).toHaveBeenCalledWith(
+				expect.objectContaining({ headers: { authorization: 'Bearer minted-token' } }),
+			);
+		});
+
+		it('does not reach the Gym when it was stopped before it started', async () => {
+			const { dispatch, mint } = fakeSdk();
+			const tenant = await packagedGym().openTenant('tenant-1');
+			mint();
+
+			await expect(
+				tenant.handle('slack', request, { signal: AbortSignal.abort() }),
+			).rejects.toThrow('The request to the AI Gym was stopped.');
+
+			expect(dispatch).not.toHaveBeenCalled();
+		});
+
+		it('does not reach the Gym when it stops while the tenant mints the credential', async () => {
+			const { dispatch, mint, tenant: sdkTenant } = fakeSdk();
+			const tenant = await packagedGym().openTenant('tenant-1');
+			const controller = new AbortController();
+
+			const response = tenant.handle('slack', request, { signal: controller.signal });
+			await vi.waitFor(() => expect(sdkTenant.mintCredential).toHaveBeenCalled());
+			controller.abort();
+			mint();
+
+			await expect(response).rejects.toThrow('The request to the AI Gym was stopped.');
+			expect(dispatch).not.toHaveBeenCalled();
+		});
+	});
+});
