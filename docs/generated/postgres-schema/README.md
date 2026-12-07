@@ -177,7 +177,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.skill_file](public.skill_file.md) | 6 |  | BASE TABLE |
 | [public.skill_source](public.skill_source.md) | 15 |  | BASE TABLE |
 | [public.skill_source_link](public.skill_source_link.md) | 14 |  | BASE TABLE |
-| [public.skill_version](public.skill_version.md) | 12 |  | BASE TABLE |
+| [public.skill_version](public.skill_version.md) | 14 |  | BASE TABLE |
 | [public.tag_entity](public.tag_entity.md) | 4 |  | BASE TABLE |
 | [public.test_case_execution](public.test_case_execution.md) | 14 |  | BASE TABLE |
 | [public.test_run](public.test_run.md) | 16 |  | BASE TABLE |
@@ -2304,10 +2304,12 @@ erDiagram
   uuid id
   text instructions
   varchar_128_ name
+  uuid originVersionId
   varchar_36_ skillId FK
   varchar_255_ sourceRevision
   timestamp_3__with_time_zone updatedAt
   integer version
+  json versionNote
 }
 "public.tag_entity" {
   timestamp_3__with_time_zone createdAt

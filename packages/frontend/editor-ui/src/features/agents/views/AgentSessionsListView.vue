@@ -29,7 +29,7 @@ import { useRoute, useRouter } from 'vue-router';
 import {
 	N8nActionDropdown,
 	N8nButton,
-	N8nCheckbox,
+	N8nSwitch,
 	N8nBadge,
 	N8nTableBase,
 	N8nText,
@@ -426,9 +426,9 @@ async function onFiltersChange(value: AgentSessionFilters) {
 <template>
 	<div :class="[$style.wrapper, { [$style.embedded]: props.embedded }]">
 		<div :class="$style.filters">
-			<N8nCheckbox
+			<N8nSwitch
 				v-model="sessionsStore.autoRefresh"
-				data-test-id="agent-sessions-auto-refresh-checkbox"
+				data-test-id="agent-sessions-auto-refresh-switch"
 				:label="i18n.baseText('executionsList.autoRefresh')"
 				@update:model-value="onAutoRefreshChange"
 			/>

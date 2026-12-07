@@ -2476,6 +2476,10 @@ export type EndpointModelConfig = {
 	apiKey?: string;
 	headers?: Record<string, string>;
 	supportsStructuredOutputs?: boolean;
+	/** Pins the API of an `openai/` model on a custom URL. Unset lets the endpoint decide. */
+	apiStyle?: 'responses' | 'chat';
+	/** A pinned /responses route gets full items, because a custom endpoint may store none. */
+	statelessResponses?: boolean;
 };
 
 /** Direct Google Vertex Claude (Anthropic Messages via `:rawPredict`). */
