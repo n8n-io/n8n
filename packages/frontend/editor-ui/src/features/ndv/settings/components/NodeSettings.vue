@@ -58,9 +58,12 @@ import {
 	getNewParameterPaths,
 	isNewParameterPath,
 	getNodeVersionChoices,
+	getUnusedDroppedCredentials,
+	getVisibleSetAside,
 } from '@/features/ndv/settings/nodeVersionPicker.utils';
 import { mapLegacyConnectionToCanvasConnection } from '@/features/workflows/canvas/canvas.utils';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { importCurlEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import NodeStorageLimitCallout from '@/features/core/dataTable/components/NodeStorageLimitCallout.vue';
@@ -848,6 +851,20 @@ const setNodeVersion = (targetVersion: number): boolean => {
 	nodeHelpers.updateNodeCredentialIssuesByName(currentNode.name);
 	nodeHelpers.updateNodeInputIssuesByName(currentNode.name);
 	openPanel.value = 'params';
+
+	telemetry.track(TELEMETRY_EVENT.WORKFLOW.USER_CHANGED_NODE_VERSION, {
+		workflow_id: workflowDocumentStore.value.workflowId,
+		push_ref: props.pushRef,
+		node_id: currentNode.id,
+		node_type: currentNode.type,
+		from_version: fromVersion,
+		to_version: targetVersion,
+		set_aside_count: getVisibleSetAside(setAside).length,
+		changed_default_count: changedDefaults.length,
+		removed_connection_count: removedConnections.length,
+		credential_dropped:
+			getUnusedDroppedCredentials(updatedNode, targetType, droppedCredentials).length > 0,
+	});
 	return true;
 };
 
@@ -870,14 +887,26 @@ const applyNodeVersion = async (targetVersion: number) => {
 
 const undoNodeVersion = async () => {
 	const command = undoableVersionChange.value;
+	const currentNode = node.value;
 	// `readOnly` covers a click that races the prop.
-	if (!command || props.readOnly) return;
+	if (!command || !currentNode || props.readOnly) return;
+	// The revert takes a new snapshot of the node, so read the version first.
+	const toVersion = command.toVersion;
 
 	historyStore.popUndoableToUndo();
 	// The banner hides itself once the node is off the version it describes, and comes back on Redo.
 	// Redo brings the update back, as it does after Ctrl+Z.
 	if (!(await historyStore.revertCommand(command, 'undo'))) return;
 	telemetry.track('User hit undo', { commands_length: 1, commands: [command.name] });
+	// The store writes into the node object, so `typeVersion` is the restored version here.
+	telemetry.track(TELEMETRY_EVENT.WORKFLOW.USER_UNDID_NODE_VERSION_CHANGE, {
+		workflow_id: workflowDocumentStore.value.workflowId,
+		push_ref: props.pushRef,
+		node_id: currentNode.id,
+		node_type: currentNode.type,
+		from_version: currentNode.typeVersion,
+		to_version: toVersion,
+	});
 
 	// The node object keeps its identity, so the node watcher does not run.
 	setNodeValues();

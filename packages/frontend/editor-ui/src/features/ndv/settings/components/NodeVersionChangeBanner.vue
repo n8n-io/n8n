@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { I18nT } from 'vue-i18n';
-import isEmpty from 'lodash/isEmpty';
 import {
 	NodeHelpers,
 	type INodeProperties,
@@ -13,11 +12,12 @@ import { useI18n } from '@n8n/i18n';
 import type { INodeUi } from '@/Interface';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { MASK } from '@/app/utils/maskSecret';
-import { getInactiveCredentials } from '@/app/utils/nodeTypesUtils';
 import type { NodeVersionChange } from '@/features/ndv/shared/ndv.types';
 import {
 	collectPasswordNames,
 	formatVersionChangeValue,
+	getUnusedDroppedCredentials,
+	getVisibleSetAside,
 } from '@/features/ndv/settings/nodeVersionPicker.utils';
 
 const props = defineProps<{
@@ -60,13 +60,11 @@ const needsAttentionLabels = computed(() => [
 ]);
 
 // The entry stays on the node, so the line clears when the node uses the type again.
-const unusedCredentials = computed(() => {
-	const inactive = getInactiveCredentials(props.node, props.nodeType);
-
-	return props.change.droppedCredentials
-		.filter((type) => inactive.includes(type))
-		.map((type) => ({ type, name: props.node.credentials?.[type]?.name ?? type }));
-});
+const unusedCredentials = computed(() =>
+	getUnusedDroppedCredentials(props.node, props.nodeType, props.change.droppedCredentials).map(
+		(type) => ({ type, name: props.node.credentials?.[type]?.name ?? type }),
+	),
+);
 
 const isDanger = computed(() => hasIssues.value || unusedCredentials.value.length > 0);
 
@@ -90,25 +88,16 @@ function format(
 	return formatVersionChangeValue(value, path, properties, passwordNames);
 }
 
-// An empty value gives the user nothing to set again, so the banner leaves it out.
-const isBlank = (value: NodeParameterValueType) =>
-	value === '' ||
-	value === null ||
-	value === undefined ||
-	(typeof value === 'object' && isEmpty(value));
-
 const setAsideRows = computed(() => {
 	const passwordNames = collectPasswordNames(oldProperties.value);
 
-	return props.change.setAside
-		.filter(({ value }) => !isBlank(value))
-		.map(({ name, path, displayName, value }) => ({
-			name,
-			// Two nested values can share a label, so a nested row shows its full name.
-			label: path.length === 1 ? displayName : name,
-			// Without the old description, the password parameters are unknown.
-			value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
-		}));
+	return getVisibleSetAside(props.change.setAside).map(({ name, path, displayName, value }) => ({
+		name,
+		// Two nested values can share a label, so a nested row shows its full name.
+		label: path.length === 1 ? displayName : name,
+		// Without the old description, the password parameters are unknown.
+		value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
+	}));
 });
 
 const changedDefaultRows = computed(() => {

@@ -203,4 +203,50 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 				.describe('Whether the corrected version lost the publish race and was discarded'),
 		}),
 	},
+	USER_CHANGED_NODE_VERSION: {
+		name: 'User changed node version',
+		description:
+			'The user confirmed a version change in the node version picker and the editor applied it to the node. Fires once per applied change, before the follow-up save. Does not fire for undo or redo.',
+		properties: z.object({
+			workflow_id: z.string(),
+			push_ref: z.string().describe('Editor session ref, to join with other canvas events'),
+			node_id: z.string().describe('Id of the node whose version changed'),
+			node_type: z
+				.string()
+				.describe('Full node type name as stored, including community node names'),
+			from_version: z.number().describe('Node type version before the change'),
+			to_version: z.number().describe('Node type version after the change'),
+			set_aside_count: z
+				.number()
+				.describe('Non-blank parameter values that did not carry over to the new version'),
+			changed_default_count: z
+				.number()
+				.describe('Parameters whose default differs in the new version'),
+			removed_connection_count: z
+				.number()
+				.describe('Connections removed because the new version has no matching port'),
+			credential_dropped: z
+				.boolean()
+				.describe(
+					"Whether a credential on the node is unused by the new version with the node's current authentication, at apply time",
+				),
+		}),
+	},
+	USER_UNDID_NODE_VERSION_CHANGE: {
+		name: 'User undid node version change',
+		description:
+			'The user clicked Undo in the version change banner and the node went back to its previous version. Does not fire for Ctrl+Z (which reports `User hit undo`) or when the revert is skipped. The banner Undo also reports `User hit undo`. Fires once per banner Undo, including after a redo, so it is not bounded by `User changed node version`.',
+		properties: z.object({
+			workflow_id: z.string(),
+			push_ref: z.string().describe('Editor session ref, to join with other canvas events'),
+			node_id: z.string().describe('Id of the node whose version changed'),
+			node_type: z
+				.string()
+				.describe('Full node type name as stored, including community node names'),
+			from_version: z
+				.number()
+				.describe('Version the node went back to; same orientation as the change being undone'),
+			to_version: z.number().describe('Version the node was on before the undo'),
+		}),
+	},
 });

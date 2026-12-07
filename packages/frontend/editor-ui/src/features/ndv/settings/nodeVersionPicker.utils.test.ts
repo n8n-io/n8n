@@ -6,6 +6,7 @@ import {
 	getNewParameterPaths,
 	isNewParameterPath,
 	getNodeVersionChoices,
+	getVisibleSetAside,
 } from './nodeVersionPicker.utils';
 
 const hides =
@@ -259,5 +260,20 @@ describe('isNewParameterPath', () => {
 		expect(isNewParameterPath(values, 'parameters.values[0]=foo')).toBe(true);
 		expect(isNewParameterPath(values, 'parameters.mode=a[0].b')).toBe(true);
 		expect(isNewParameterPath(values, 'parameters.mode=a.b')).toBe(false);
+	});
+});
+
+describe('getVisibleSetAside', () => {
+	it('drops the blank values and keeps the rest', () => {
+		const kept = [{ value: 0 }, { value: false }, { value: 'text' }];
+		const dropped = [
+			{ value: '' },
+			{ value: null },
+			{ value: undefined },
+			{ value: {} },
+			{ value: [] },
+		];
+
+		expect(getVisibleSetAside([...dropped, ...kept])).toEqual(kept);
 	});
 });
