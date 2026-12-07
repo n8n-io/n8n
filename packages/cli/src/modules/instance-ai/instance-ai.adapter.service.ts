@@ -181,7 +181,6 @@ import {
 	type INodeTypes,
 } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
-import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -252,7 +251,6 @@ import {
 import { ExecuteNodeService } from '@/node-execution';
 import type { ExecuteNodeResult } from '@/node-execution';
 import { userHasScopes } from '@/permissions.ee/check-access';
-import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
@@ -264,6 +262,7 @@ import {
 	getParameterOptionsCredentialReferences,
 	NodeResourceExplorerService,
 } from '@/services/node-resource-explorer.service';
+import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 
 import { TagService } from '@/services/tag.service';
@@ -274,7 +273,8 @@ import {
 	assertExecutionTimeoutWithinMax,
 	exceedsMaxExecutionTimeout,
 } from '@/workflows/execution-timeout-validation';
-import { getRequiredRedactionScopes } from '@/workflows/utils';
+import { getRequiredRedactionScopes, getWorkflowProjectDetailsSafe } from '@/workflows/utils';
+import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import { WorkflowEngineDefaults } from '@/workflows/workflow-engine-defaults';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
@@ -568,7 +568,7 @@ export class InstanceAiAdapterService {
 		private readonly aiGatewayService: AiGatewayService,
 		private readonly workflowTemplatesService: WorkflowTemplatesService,
 		private readonly collaborationService: CollaborationService,
-		private readonly policyEnforcementService: PolicyEnforcementService,
+		private readonly workflowCreationService: WorkflowCreationService,
 		private readonly nodeCatalogService?: NodeCatalogService,
 		// Optional: absent only in package/test contexts constructed without DI.
 		// DI (by type, not position) always provides it in a running instance.
@@ -1385,7 +1385,7 @@ export class InstanceAiAdapterService {
 				}
 			: {};
 		// The Assistant agent keeps its markers in its own thread state. The current
-		// runtime uses the temporary workflow table, written with the workflow.
+		// runtime uses the temporary workflow table.
 		const markers = options.temporaryWorkflowMarkers;
 		const isTemporary = async (workflowId: string) =>
 			markers
@@ -1416,7 +1416,7 @@ export class InstanceAiAdapterService {
 			eventService,
 			// EOF Experiment cleanup
 			collaborationService,
-			policyEnforcementService,
+			workflowCreationService,
 			workflowDependencyQueryService,
 		} = this;
 		const logger = this.logger;
@@ -2089,63 +2089,28 @@ export class InstanceAiAdapterService {
 				});
 				assertExecutionTimeoutWithinMax(settings.executionTimeout, maxExecutionTimeout);
 
-				// Strip redactionPolicy if the user lacks the required scope —
-				// mirrors the check in WorkflowCreationService.createWorkflow().
-				if (settings.redactionPolicy !== undefined && settings.redactionPolicy !== 'none') {
-					const canUpdateRedaction = await userHasScopes(
-						user,
-						['workflow:enableRedaction'],
-						false,
-						{ projectId },
+				// Checked before the create, so a workflow that cannot be marked is not written.
+				if (options?.markAsAiTemporary && !markers && !threadId) {
+					throw new UnexpectedError(
+						'Cannot mark AI-builder temporary workflow without a thread ID',
 					);
-					if (!canUpdateRedaction) {
-						delete settings.redactionPolicy;
-					}
 				}
 
-				// Create the workflow shell WITHOUT nodes — so that the subsequent
-				// update() detects a real change and creates a WorkflowHistory entry.
-				// Without a history entry, activateWorkflow() fails with "Version not found"
-				// because it looks up workflow.versionId in WorkflowHistory.
-				const newWorkflow = workflowRepository.create({
-					name: json.name,
-					nodes: [] as INode[],
-					connections: {},
-					settings,
-					// oxlint-disable-next-line typescript/no-deprecated -- Initialize the legacy active column for the unpublished workflow.
-					active: false,
-					versionId: randomUUID(),
-				} as Partial<WorkflowEntity>);
-
-				// The shell has no nodes, so the real content check is the `update()` below.
-				// This call is still needed: `createContent` refuses to write without a clearance.
-				const cleared = await policyEnforcementService.enforceWorkflowSave(
+				// The shell has no nodes: the `update()` below adds the content, so the
+				// content checks of the save path stay in one place.
+				const saved = await workflowCreationService.createWorkflow(
+					user,
+					workflowRepository.create({
+						name: json.name,
+						nodes: [] as INode[],
+						connections: {},
+						settings,
+					} as Partial<WorkflowEntity>),
 					{
-						workflow: { id: null, name: newWorkflow.name, nodes: newWorkflow.nodes },
-						storedWorkflow: null,
 						projectId,
-					},
-					{ kind: 'user', user },
-				);
-
-				const saved = await workflowRepository.runInTransaction(
-					{ policyCleared: cleared },
-					async (transactionManager, ctx) => {
-						const workflow = await workflowRepository.createContent(newWorkflow, ctx);
-						await sharedWorkflowRepository.makeOwner([workflow.id], projectId, transactionManager);
-						if (options?.markAsAiTemporary && !markers) {
-							if (!threadId) {
-								throw new UnexpectedError(
-									'Cannot mark AI-builder temporary workflow without a thread ID',
-								);
-							}
-							await aiBuilderTemporaryWorkflowRepository.mark(
-								workflow.id,
-								threadId,
-								transactionManager,
-							);
-						}
-						return workflow;
+						source: 'n8n-ai',
+						skipHistoryVersion: true,
+						...(placement ? { parentFolderId: placement.id } : {}),
 					},
 				);
 
@@ -2156,16 +2121,20 @@ export class InstanceAiAdapterService {
 					name: json.name,
 					nodes: nodes as unknown as INode[],
 					connections: json.connections as unknown as IConnections,
-					settings,
+					// The create can raise settings to instance defaults. Send the stored ones.
+					settings: saved.settings ?? settings,
 					pinData: sdkPinDataToRuntime(json.pinData),
 					nodeGroups: sdkNodeGroupsToRuntime(json.nodeGroups),
 				} as Partial<WorkflowEntity>);
 
 				let updated: WorkflowEntity;
 				try {
-					// Thread state is not part of the transaction above. Marking here puts a
+					// The marker is not part of the create transaction. Marking here puts a
 					// failed write on the cleanup path, so the shell does not stay behind.
-					if (options?.markAsAiTemporary && markers) await markers.mark(saved.id);
+					if (options?.markAsAiTemporary) {
+						if (markers) await markers.mark(saved.id);
+						else if (threadId) await aiBuilderTemporaryWorkflowRepository.mark(saved.id, threadId);
+					}
 
 					// Enforce credential tamper protection — same guard as the
 					// REST controller (workflows.controller PATCH /:workflowId).
@@ -2180,7 +2149,6 @@ export class InstanceAiAdapterService {
 
 					updated = await workflowService.update(user, updateData, saved.id, {
 						source: 'n8n-ai',
-						...(placement ? { parentFolderId: placement.id } : {}),
 					});
 				} catch (error) {
 					logger.warn('AI-builder workflow save failed', {
@@ -2457,6 +2425,7 @@ export class InstanceAiAdapterService {
 			settingsService,
 			logger,
 			globalConfig,
+			eventService,
 		} = this;
 		const assertNotReadOnly = () => this.assertInstanceNotReadOnly('executions');
 		const { assertWorkflowInBoundProject } = this.createProjectScopeHelpers(user, boundProjectId);
@@ -2596,13 +2565,40 @@ export class InstanceAiAdapterService {
 			}
 		};
 
+		/**
+		 * Returns a function that records the run in the audit log under the user, as
+		 * a manual run from the editor does. It reads the project before the run
+		 * starts, so the record does not wait for a lookup after the start.
+		 */
+		const prepareWorkflowExecutedEvent = async (
+			runData: IWorkflowExecutionDataProcess,
+			workflowId: string,
+		) => {
+			const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+				Container.get(OwnershipService),
+				workflowId,
+			);
+			return (executionId: string) =>
+				eventService.emit('workflow-executed', {
+					user: toUserLike(user),
+					workflowId,
+					workflowName: runData.workflowData.name,
+					executionId,
+					projectId,
+					projectName,
+					source: 'assistant',
+				});
+		};
+
 		const startAndWait = async (
 			runData: IWorkflowExecutionDataProcess,
 			args: { workflowId: string; timeoutMs: number; abortSignal?: AbortSignal },
 		): Promise<{ executionId: string; waitOutcome: ExecutionWaitOutcome }> => {
 			const { workflowId, timeoutMs, abortSignal } = args;
+			const emitWorkflowExecuted = await prepareWorkflowExecutedEvent(runData, workflowId);
 			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
 				const executionId = await runNodeRequests(async () => await workflowRunner.run(runData));
+				emitWorkflowExecuted(executionId);
 				const waitOutcome = await waitForInstanceAiExecution({
 					activeExecutions,
 					executionId,
@@ -2618,7 +2614,11 @@ export class InstanceAiAdapterService {
 			);
 			const { executionId, outcome } = await runNodeRequests(
 				async () =>
-					await Container.get(EngineV2RunAwaiter).runAndWait(runData, { timeoutMs, abortSignal }),
+					await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
+						timeoutMs,
+						abortSignal,
+						onStarted: emitWorkflowExecuted,
+					}),
 			);
 			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);
 			return { executionId, waitOutcome };
@@ -3050,11 +3050,14 @@ export class InstanceAiAdapterService {
 					reusedFromExecutionId = options.reuseExecutionId;
 				}
 
+				const mockItems = options?.mockInput
+					? toExecutionItems(options.mockInput, settings?.binaryMode)
+					: undefined;
 				const plan = planStepRun({
 					nodes,
 					connections,
 					targetName: nodeName,
-					mockItems: options?.mockInput ? toExecutionItems(options.mockInput) : undefined,
+					mockItems,
 					priorRunData,
 					pinData: workflow.pinData,
 				});
@@ -3188,6 +3191,13 @@ export class InstanceAiAdapterService {
 					source: 'instance_ai',
 				};
 
+				// A node reads a stored binary only when its workflow owns it or the run grants
+				// it. The tool resolves the mock input `binary` only from conversation files, so
+				// grant exactly those. A binary in replayed run data or pin data gets no grant.
+				// Read the ids from `binary` and not from the JSON, which the model writes.
+				const binaryDataAccess = options?.mockInput ? binaryIdsOf(options.mockInput) : [];
+				if (binaryDataAccess.length > 0) runData.binaryDataAccess = binaryDataAccess;
+
 				// A trigger has no upstream to run, so the chain and the partial paths
 				// are the same thing. Naming it keeps the engine from auto-detecting a
 				// different trigger in a multi-trigger workflow.
@@ -3214,6 +3224,8 @@ export class InstanceAiAdapterService {
 							source: 'instance_ai',
 						},
 						executionData: null,
+						// A worker reads the grant from the execution data.
+						...(binaryDataAccess.length > 0 ? { binaryDataAccess } : {}),
 					});
 				}
 
