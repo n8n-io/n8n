@@ -16,6 +16,7 @@ import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import { useCanvasStore } from '@/app/stores/canvas.store';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import { useWorkflowSaveStore } from '@/app/stores/workflowSave.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
@@ -44,6 +45,7 @@ provide(EmbeddedCanvasElementKey, useTemplateRef<HTMLElement>('canvas'));
 const canvasStore = useCanvasStore();
 const nodeCreatorStore = useNodeCreatorStore();
 const workflowSaveStore = useWorkflowSaveStore();
+const workflowsListStore = useWorkflowsListStore();
 
 // The host sits inside another page, so a failed load shows here and that page stays open.
 const loadError = ref<'unauthorized' | 'notFound'>();
@@ -93,6 +95,7 @@ async function loadWorkflow(force: boolean) {
 	// of fetching. Later refresh-key bumps (e.g. an agent edit) go through the
 	// fetch path so the canvas reflects the saved workflow, not the stale snapshot.
 	if (!force && props.initialWorkflow) {
+		workflowsListStore.addWorkflow(props.initialWorkflow);
 		await openWorkflow(props.initialWorkflow);
 		// `openWorkflow` loads the document but doesn't own the loading flag —
 		// `initializeWorkflow` normally clears it — so clear it here or the host

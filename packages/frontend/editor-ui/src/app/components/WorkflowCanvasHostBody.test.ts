@@ -3,6 +3,8 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { flushPromises } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { createComponentRenderer } from '@/__tests__/render';
+import type { IWorkflowDb } from '@/Interface';
+import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import WorkflowCanvasHostBody from './WorkflowCanvasHostBody.vue';
 
 type LoadFailure = { error: unknown; workflowId: string };
@@ -63,6 +65,24 @@ describe('WorkflowCanvasHostBody', () => {
 
 		expect(getByText('Workflow not found')).toBeInTheDocument();
 		expect(queryByText('Go to overview')).not.toBeInTheDocument();
+	});
+
+	it('marks a hand-off workflow as saved, so the header shows its saved-workflow actions', async () => {
+		loadFailure.value = undefined;
+		renderComponent({
+			pinia: createTestingPinia({ stubActions: false }),
+			props: {
+				initialWorkflow: {
+					id: 'wf-1',
+					name: 'Hand-off',
+					nodes: [],
+					connections: {},
+				} as unknown as IWorkflowDb,
+			},
+		});
+		await flushPromises();
+
+		expect(useWorkflowsStore().isWorkflowSaved['wf-1']).toBe(true);
 	});
 
 	it('ignores a failed load of a workflow that is no longer open', async () => {

@@ -385,6 +385,7 @@ describe('WorkflowExecutionsMenu', () => {
 			['2024-01-05', day(2024, 1, 5)],
 			['Jan 5', day(2026, 1, 5)],
 			['Dec 2', day(2025, 12, 2)],
+			['Feb 29', day(2024, 2, 29)],
 			['Dec', month(2025, 12)],
 			['dece', month(2025, 12)],
 			['Jan', month(2026, 1)],
@@ -581,6 +582,32 @@ describe('WorkflowExecutionsMenu', () => {
 			expect(calls()).toContainEqual({ method: 'POST', url: '/executions/delete' });
 			expect(listRequestCount()).toBeGreaterThan(listRequestsBefore);
 			expect(previewDisposeMock).toHaveBeenCalled();
+		});
+
+		it('hides the button after the last execution is deleted', async () => {
+			confirmMock.mockResolvedValue(MODAL_CONFIRM);
+			serve([execution('1', 'success')]);
+			renderComponent();
+			const dialog = await selectExecution();
+			serve([]);
+
+			await userEvent.click(within(dialog).getByTestId('execution-preview-delete-button'));
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('workflow-executions-menu-button')).not.toBeInTheDocument(),
+			);
+		});
+
+		it('keeps the button when a search matches no execution', async () => {
+			serve([execution('1', 'success')]);
+			renderComponent();
+			const menu = await openMenu();
+			serve([]);
+
+			await userEvent.type(within(menu).getByRole('textbox'), 'error');
+
+			expect(await within(menu).findByText('No executions found')).toBeInTheDocument();
+			expect(screen.getByTestId('workflow-executions-menu-button')).toBeInTheDocument();
 		});
 	});
 });

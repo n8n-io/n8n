@@ -79,13 +79,29 @@ describe('ExecutionPreviewHeader', () => {
 		expect(details).toHaveTextContent('144KB');
 	});
 
-	it('emits retry with the selected mode', async () => {
-		const { emitted } = renderComponent({ props: { execution: execution() } });
+	it('emits retry with the selected mode for a user who can run but not edit the workflow', async () => {
+		const { emitted } = renderComponent({
+			props: {
+				execution: execution(),
+				workflowPermissions: { update: false, execute: true },
+			},
+		});
 
 		await userEvent.click(screen.getByTestId('execution-preview-retry-button'));
 		await userEvent.click(await screen.findByText(/Retry with original workflow/));
 
 		expect(emitted('retry')).toEqual([['original-workflow']]);
+	});
+
+	it('disables retry for a user who cannot run the workflow', () => {
+		renderComponent({
+			props: {
+				execution: execution(),
+				workflowPermissions: { update: true, execute: false },
+			},
+		});
+
+		expect(screen.getByTestId('execution-preview-retry-button')).toBeDisabled();
 	});
 
 	it('emits delete after the user confirms', async () => {

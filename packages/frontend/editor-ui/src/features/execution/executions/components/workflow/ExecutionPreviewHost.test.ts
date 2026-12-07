@@ -10,6 +10,7 @@ import {
 } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { waitFor } from '@testing-library/vue';
+import { flushPromises } from '@vue/test-utils';
 import { createComponentRenderer } from '@/__tests__/render';
 import {
 	EditorEnabledFeaturesKey,
@@ -125,6 +126,7 @@ describe('ExecutionPreviewHost', () => {
 		mockPreview.isLoading.value = false;
 		mockPreview.loadError.value = null;
 		injected.documentStoreOnBeforeUnmount = undefined;
+		injected.canvasEventBus = undefined;
 		mockDispose.mockImplementation(() => {});
 		mockLoad.mockImplementation(async () => {
 			mockPreview.documentStore.value = mockDocumentStore;
@@ -276,7 +278,7 @@ describe('ExecutionPreviewHost', () => {
 
 		const { rerender, emitSpy } = await renderAndSpyOnPreviewBus('execution-1');
 		// Let the first-load fit land, then clear so we assert only on the switch.
-		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView'));
+		await flushPromises();
 		emitSpy.mockClear();
 		const mountsBeforeSwitch = nodeViewMounts.count;
 
@@ -297,7 +299,7 @@ describe('ExecutionPreviewHost', () => {
 		});
 
 		const { rerender, emitSpy } = await renderAndSpyOnPreviewBus('execution-1');
-		await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
+		await flushPromises();
 
 		emitSpy.mockClear();
 		const mountsBeforeSwitch = nodeViewMounts.count;

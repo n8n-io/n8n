@@ -5,6 +5,7 @@ import type { WorkflowExecutionsListFilter } from '@/features/execution/executio
 
 const MONTH_NAMES = Info.months('long', { locale: 'en' }).map((name) => name.toLowerCase());
 const MIN_MONTH_PREFIX_LENGTH = 3;
+const LEAP_YEAR_CYCLE = 4;
 
 type SearchDateRange = { start: DateTime; end: DateTime };
 
@@ -47,10 +48,11 @@ function latestRangeUpTo(
 	unit: 'day' | 'month',
 	day = 1,
 ): SearchDateRange | undefined {
-	const thisYear = DateTime.local(now.year, month, day);
-	const date =
-		thisYear.isValid && thisYear.startOf(unit) > now ? thisYear.minus({ years: 1 }) : thisYear;
-	return rangeOf(date, unit);
+	for (let yearsBack = 0; yearsBack <= LEAP_YEAR_CYCLE; yearsBack++) {
+		const date = DateTime.local(now.year - yearsBack, month, day);
+		if (date.isValid && date.startOf(unit) <= now) return rangeOf(date, unit);
+	}
+	return undefined;
 }
 
 function parseMonthAndDay(

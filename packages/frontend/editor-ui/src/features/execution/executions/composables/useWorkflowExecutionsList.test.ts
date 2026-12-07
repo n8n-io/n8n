@@ -249,8 +249,10 @@ describe('useWorkflowExecutionsList', () => {
 		await list.refresh();
 		expect(list.completedExecutions.value.map((e) => e.id)).toEqual(['2']);
 
-		filtered.resolve(page([execution('2', 'error')]));
+		filtered.resolve(page([execution('3', 'error')], cursor('stale')));
 		await filterChange;
+		expect(list.completedExecutions.value.map((e) => e.id)).toEqual(['2']);
+		expect(list.hasMore.value).toBe(false);
 	});
 
 	it('clears the rows when the first page for a new filter fails', async () => {
