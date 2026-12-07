@@ -558,6 +558,28 @@ describe('CanvasNodeDefault', () => {
 			expect(getByTestId('canvas-configuration-node')).toMatchSnapshot();
 		});
 
+		it('should show the full name as the label title', () => {
+			const label = 'Send a message in Slack to the support channel';
+			const { getByText } = renderComponent({
+				global: {
+					stubs,
+					provide: {
+						...createCanvasNodeProvide({
+							label,
+							data: {
+								render: {
+									type: CanvasNodeRenderType.Default,
+									options: { configuration: true },
+								},
+							},
+						}),
+					},
+				},
+			});
+
+			expect(getByText(label)).toHaveAttribute('title', label);
+		});
+
 		it('should render configurable configuration node correctly', () => {
 			const { getByTestId } = renderComponent({
 				global: {

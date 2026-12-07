@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { N8nIcon } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { computed } from 'vue';
 
 import type { BaseTextKey } from '@n8n/i18n';
+
+import { useLogsStore } from '@/app/stores/logs.store';
 
 import type { CanvasRunState, CanvasWaitingState } from '../composables/useDraftWorkflowPreview';
 import AgentBuildingIndicator from './AgentBuildingIndicator.vue';
@@ -18,6 +21,10 @@ const WAITING_LABEL_KEYS: Readonly<Record<CanvasWaitingState, BaseTextKey>> = {
 const emit = defineEmits<{ focusChat: [] }>();
 
 const i18n = useI18n();
+const logsStore = useLogsStore();
+
+// The logs panel sits under the canvas. Start the overlay above it, on the canvas itself.
+const canvasBottom = computed(() => `${logsStore.height}px`);
 </script>
 
 <template>
@@ -25,9 +32,16 @@ const i18n = useI18n();
 	<AgentBuildingIndicator
 		v-if="state === 'building'"
 		:show-label="false"
+		:style="{ bottom: canvasBottom }"
 		data-test-id="instance-ai-draft-building-wave"
 	/>
-	<div v-else :class="$style.anchor" role="status" aria-live="polite">
+	<div
+		v-else
+		:class="$style.anchor"
+		:style="{ '--canvas-run-overlay--bottom': canvasBottom }"
+		role="status"
+		aria-live="polite"
+	>
 		<button
 			type="button"
 			:class="$style.pill"
@@ -46,7 +60,7 @@ const i18n = useI18n();
 
 .anchor {
 	position: absolute;
-	bottom: var(--spacing--lg);
+	bottom: calc(var(--canvas-run-overlay--bottom, 0px) + var(--spacing--lg));
 	inset-inline: 0;
 	z-index: 10;
 	display: flex;

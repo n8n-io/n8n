@@ -13,6 +13,7 @@ import type { AgentModificationTelemetryService } from '../agent-modification-te
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
 import { AgentSkillsService } from '../agent-skills.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { ProjectAgent } from '../entities/agent.entity';
 import { composeJsonConfig } from '../json-config/agent-config-composition';
@@ -79,6 +80,7 @@ describe('AgentSkillsService', () => {
 	let modificationTelemetry: Mocked<AgentModificationTelemetryService>;
 	let agentUpdateBroadcaster: Mocked<AgentUpdateBroadcaster>;
 	let projectScopeService: Mocked<ProjectScopeService>;
+	let skillVersionTelemetry: Mocked<AgentSkillVersionTelemetryService>;
 
 	function givenAgent(overrides: AgentFixtureOverrides = {}) {
 		const agent = makeAgent(overrides);
@@ -112,6 +114,7 @@ describe('AgentSkillsService', () => {
 		skillAccess.assertCanCreate.mockImplementation(
 			async (...args) => await realAccess.assertCanCreate(...args),
 		);
+		skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 		service = new AgentSkillsService(
 			mockLogger(),
 			agentRepository,
@@ -119,6 +122,7 @@ describe('AgentSkillsService', () => {
 				mock<EventService>(),
 				agentUpdateBroadcaster,
 				modificationTelemetry,
+				skillVersionTelemetry,
 			),
 			skillRefs,
 			skillService,
@@ -126,6 +130,7 @@ describe('AgentSkillsService', () => {
 			transactionRunner,
 			projectScopeService,
 			mock<AgentDefinitionService>(),
+			skillVersionTelemetry,
 		);
 	});
 
@@ -666,6 +671,12 @@ describe('AgentSkillsService', () => {
 			const agent = givenAgent({
 				schema: { ...baseConfig, skills: [{ type: 'skill', id: 'skill_a', versionId: pinId }] },
 			});
+			const draftPinState = {
+				draft_skill_count: 1,
+				draft_pinned_skill_count: 0,
+				draft_outdated_pinned_skill_count: 0,
+			};
+			skillVersionTelemetry.recordVersionChanges.mockResolvedValueOnce(draftPinState);
 
 			await service.updateSkill(
 				agentId,
@@ -688,6 +699,19 @@ describe('AgentSkillsService', () => {
 				expect.objectContaining({ baseSkillHash: getAgentSkillHash(skill) }),
 				'user-1',
 				{},
+			);
+			expect(skillVersionTelemetry.recordVersionChanges).toHaveBeenCalledWith({
+				agentId,
+				projectId,
+				userId: 'user-1',
+				surface: 'user',
+				origin: 'skill_edit_unpin',
+				previousSkillRefs: [{ type: 'skill', id: 'skill_a', versionId: pinId }],
+				nextSkillRefs: [{ type: 'skill', id: 'skill_a' }],
+			});
+			expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+			expect(modificationTelemetry.record).toHaveBeenCalledWith(
+				expect.objectContaining({ draftSkillPinState: draftPinState }),
 			);
 		});
 
@@ -712,6 +736,7 @@ describe('AgentSkillsService', () => {
 			);
 			expect(skillRefs.unpinDraftRef).not.toHaveBeenCalled();
 			expect(skillService.saveTrusted).not.toHaveBeenCalled();
+			expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
 		});
 
 		it('rejects a stale base hash without saving', async () => {

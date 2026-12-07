@@ -887,6 +887,7 @@ export const properties: INodeProperties[] = [
 							qs: {
 								limit: "={{ $request.qs?.[\"limit\"] }}",
 								active: "={{ $request.qs?.[\"active\"] }}",
+								isArchived: "={{ $request.qs?.[\"isArchived\"] }}",
 								tags: "={{ $request.qs?.[\"tags\"] }}",
 								name: "={{ $request.qs?.[\"name\"] }}",
 								projectId: "={{ $request.qs?.[\"projectId\"] }}",
@@ -993,6 +994,20 @@ export const properties: INodeProperties[] = [
 					send: {
 						type: "query",
 						property: "includeParentFolder",
+						value: "={{ String($value) }}"
+					}
+				}
+			},
+			{
+				displayName: "Is Archived",
+				name: "isArchived",
+				type: "boolean",
+				default: false,
+				description: "Whether the workflows are archived. Leave this parameter unset to return archived and non-archived workflows.",
+				routing: {
+					send: {
+						type: "query",
+						property: "isArchived",
 						value: "={{ String($value) }}"
 					}
 				}

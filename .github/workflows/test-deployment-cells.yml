@@ -94,7 +94,7 @@ jobs:
   cells:
     name: master · ${{ matrix.arch }} · ${{ matrix.group }}
     needs: resolve
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && (matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest') || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -109,7 +109,7 @@ jobs:
             runner: blacksmith-2vcpu-ubuntu-2204
             n8n_image_key: n8n
             runners_image_key: runners
-            specs: '--grep-invert @cell:IMG-07|@cell:CRT-01|@cell:CRT-02|@cell:CRT-04|@cell:DEP-05|@cell:DEP-06|@cell:PLT-04'
+            specs: '--grep-invert @cell:IMG-07|@cell:CRT-01|@cell:CRT-02|@cell:CRT-03|@cell:CRT-04|@cell:DEP-05|@cell:DEP-06|@cell:PLT-04'
           - group: distroless
             arch: amd64
             runner: blacksmith-2vcpu-ubuntu-2204
@@ -121,7 +121,7 @@ jobs:
             runner: blacksmith-2vcpu-ubuntu-2204
             n8n_image_key: n8n_pc
             runners_image_key: runners_distroless
-            specs: tests/deployment/cloud-image-pair.spec.ts tests/deployment/cloud-launch-settings.spec.ts tests/deployment/cloud-memory-limits.spec.ts
+            specs: tests/deployment/cloud-image-pair.spec.ts tests/deployment/cloud-launch-settings.spec.ts tests/deployment/cloud-hooks.spec.ts tests/deployment/cloud-memory-limits.spec.ts
           - group: redis-7
             arch: amd64
             runner: blacksmith-2vcpu-ubuntu-2204
@@ -136,6 +136,14 @@ jobs:
             runners_image_key: runners
             redis_image: valkey/valkey:9.2.1-alpine
             specs: tests/deployment/valkey.spec.ts
+          - group: upgrade
+            arch: amd64
+            runner: blacksmith-2vcpu-ubuntu-2204
+            n8n_image_key: n8n
+            runners_image_key: runners
+            # Pinned 2.49.7 baseline before the 3.x cutover
+            upgrade_from_image: ghcr.io/n8n-io/n8n@sha256:17a3e5a8c5e2a7440cc757f5392d57b50eefdfd46eac4532a7dea9bf2735d9ae
+            specs: tests/deployment/upgrade-2x-to-3x.spec.ts
           - group: standard
             arch: arm64
             runner: blacksmith-8vcpu-ubuntu-2204-arm
@@ -147,7 +155,7 @@ jobs:
             runner: blacksmith-8vcpu-ubuntu-2204-arm
             n8n_image_key: n8n_pc
             runners_image_key: runners_distroless
-            specs: tests/deployment/cloud-image-pair.spec.ts tests/deployment/cloud-launch-settings.spec.ts tests/deployment/cloud-memory-limits.spec.ts
+            specs: tests/deployment/cloud-image-pair.spec.ts tests/deployment/cloud-launch-settings.spec.ts tests/deployment/cloud-hooks.spec.ts tests/deployment/cloud-memory-limits.spec.ts
     env:
       NODE_OPTIONS: '--max-old-space-size=6144'
       DEPLOYMENT_CHANNEL: master
@@ -186,6 +194,7 @@ jobs:
       - name: Pull pinned images
         env:
           REDIS_IMAGE: ${{ matrix.redis_image }}
+          UPGRADE_FROM_IMAGE: ${{ matrix.upgrade_from_image }}
         run: |
           set -euo pipefail
           docker pull --quiet "$TEST_IMAGE_N8N"
@@ -193,17 +202,24 @@ jobs:
           if [ -n "$REDIS_IMAGE" ]; then
             docker pull --quiet "$REDIS_IMAGE"
           fi
+          if [ -n "$UPGRADE_FROM_IMAGE" ]; then
+            docker pull --quiet "$UPGRADE_FROM_IMAGE"
+          fi
 
       - name: Run deployment cells
         env:
           SPECS: ${{ matrix.specs }}
           REDIS_IMAGE: ${{ matrix.redis_image }}
+          UPGRADE_FROM_IMAGE: ${{ matrix.upgrade_from_image }}
           N8N_LICENSE_ACTIVATION_KEY: ${{ secrets.N8N_LICENSE_ACTIVATION_KEY }}
           N8N_LICENSE_CERT: ${{ secrets.N8N_LICENSE_CERT }}
         run: |
           set -euo pipefail
           if [ -n "$REDIS_IMAGE" ]; then
             export TEST_IMAGE_REDIS="$REDIS_IMAGE"
+          fi
+          if [ -n "$UPGRADE_FROM_IMAGE" ]; then
+            export TEST_IMAGE_N8N_UPGRADE_FROM="$UPGRADE_FROM_IMAGE"
           fi
           read -r -a SPEC_ARGS <<< "$SPECS"
           pnpm --filter=n8n-playwright test:deployment "${SPEC_ARGS[@]}"

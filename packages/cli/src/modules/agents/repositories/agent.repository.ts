@@ -974,6 +974,31 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return result.affected ?? 0;
 	}
 
+	/** False when the project agent does not exist. */
+	async findCollectTraces(agentId: string): Promise<boolean> {
+		const agent = await this.findOne({
+			select: ['id', 'collectTraces'],
+			where: { id: agentId, scope: projectScope },
+		});
+		return agent?.collectTraces ?? false;
+	}
+
+	/**
+	 * Skips archived agents. Returns false when no agent matched. The revision stays
+	 * the same, because the choice is not part of the agent config that editors save.
+	 */
+	async setCollectTraces(
+		projectId: string,
+		agentId: string,
+		collectTraces: boolean,
+	): Promise<boolean> {
+		const result = await this.update(
+			{ id: agentId, projectId, scope: projectScope, isArchived: false },
+			{ collectTraces },
+		);
+		return (result.affected ?? 0) > 0;
+	}
+
 	/**
 	 * Claims the once-per-agent setup-completion marker. Returns true only for
 	 * the caller that actually set it, so concurrent writers that all saw the

@@ -33,6 +33,8 @@ const workflowSourceFileBindingSchema = z.object({
 			preferNewCredentialTypes: z.array(z.string()),
 		})
 		.optional(),
+	/** Auth parameters the source set on each node the last build switched to managed OAuth or Gateway credits. */
+	managedAuthSwitches: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
 });
 
 const workflowSourceFileBindingsSchema = z.record(z.string(), workflowSourceFileBindingSchema);

@@ -180,6 +180,12 @@ export interface AgentsChatMessage {
 	thinking?: string;
 	toolCalls?: ToolCall[];
 	status?: ChatMessageStatus;
+	/**
+	 * Set on the message that shows the error of a failed run. The chat shows
+	 * only this message in the error style. A reply that the failure cut off
+	 * also has the `error` status, but it keeps the normal style.
+	 */
+	errorNotice?: boolean;
 	interactives?: InteractivePayload[];
 	interactive?: InteractivePayload;
 	attachments?: ChatMessageAttachment[];

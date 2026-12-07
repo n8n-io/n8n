@@ -146,6 +146,7 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'instanceAi:manage',
 			'instanceAi:message',
 			'instanceAi:gateway', // Browser Use pairing
+			'mcpServer:manage', // Custom MCP servers
 			'mcp:manage', // Instance-level MCP
 			'mcp:oauth', // MCP OAuth clients
 			'mcpApiKey:create', // MCP personal API key

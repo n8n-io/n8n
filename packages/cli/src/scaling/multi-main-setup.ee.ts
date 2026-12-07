@@ -70,10 +70,7 @@ export class MultiMainSetup extends TypedEmitter<MultiMainEvents> {
 		clearInterval(this.leaderCheckInterval);
 
 		if (this.instanceSettings.isLeader) {
-			// Our lease may have expired without us noticing (e.g. Redis was unreachable
-			// for longer than the TTL), and another instance may have taken over since.
-			// `clearLeader` only deletes the key if it still holds our host ID, so we
-			// never remove the new leader's key.
+			// Our lease may have expired and another main may hold the key now.
 			const result = await this.client.clearLeader();
 			if (!result.ok) {
 				this.logger.warn('Failed to clear leader key from Redis', { error: result.error });

@@ -4,17 +4,23 @@
  * A refused run must leave no execution row and no ledger row, and must not reach the
  * `workflow.preExecute` hook. A run that already has a row must not be evaluated again.
  */
+import { CacheService } from '@n8n/backend-services';
 import {
 	createActiveWorkflow,
 	createTeamProject,
 	createWorkflow,
+	createWorkflowWithHistory,
 	getWorkflowSharing,
+	setActiveVersion,
 	testDb,
 } from '@n8n/backend-test-utils';
 import {
 	ExecutionRepository,
 	PollerStateRepository,
 	ProjectRepository,
+	WebhookRepository,
+	WorkflowPublishedVersionRepository,
+	WorkflowRepository,
 	type IWorkflowDb,
 	type User,
 } from '@n8n/db';
@@ -25,29 +31,38 @@ import type {
 } from '@n8n/decorators';
 import { PolicyCheck, PolicyCheckMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { createDispatchReporter } from '@n8n/scheduler';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import {
 	createRunExecutionData,
+	type IExecuteResponsePromiseData,
 	type INode,
 	type IWorkflowBase,
 	type WorkflowExecuteMode,
 } from 'n8n-workflow';
+import { agent as testAgent } from 'supertest';
 import { v4 as uuid } from 'uuid';
 import type { MockInstance } from 'vitest';
 
 import { claimAllLedgerRows } from '@n8n/backend-module-execution-ledger/testing';
 import { ActiveExecutions } from '@/active-executions';
 import { ExternalHooks } from '@/external-hooks';
-import { PolicyCheckFailedError } from '@/modules/policy-infrastructure/policy-check-failed.error';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
+import { POLICY_REFUSAL_CODE } from '@/policy/policy-refusal-response.error';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { JobProcessor } from '@/scaling/job-processor';
 import type { Job } from '@/scaling/scaling.types';
-import { PollCursorService } from '@/workflows/triggers/poll-cursor.service';
+import { SCHEDULE_TRIGGER_TASK_TYPE } from '@/scheduling/schedule-trigger-node/schedule-trigger-task';
+import { ScheduleTriggerTaskHandler } from '@/scheduling/schedule-trigger-node/schedule-trigger-task-handler';
 import { getBase } from '@/workflow-execute-additional-data';
+import { WebhookServer } from '@/webhooks/webhook-server';
 import { WorkflowRunner } from '@/workflow-runner';
+import { TriggerExecutionContextFactory } from '@/workflows/triggers/trigger-execution-context.factory';
 import { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
 
 import { createdExecutionWithStatus, createWaitingExecution } from '../shared/db/executions';
 import { createOwnerWithApiKey } from '../shared/db/users';
+import { admissionFor } from '@test/admission';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { loadNodesFromDist } from '../shared/utils/node-types-data';
@@ -64,6 +79,8 @@ const deniedMessage = (workflowId: string) => `Admitting workflow ${workflowId} 
 
 // The decorator registers the check once per process, so each test names what it denies.
 const deniedWorkflowIds = new Set<string>();
+const resettingWorkflowIds = new Set<string>();
+const RESETS_AT = '2099-01-01T00:00:00.000Z';
 const seenContexts: ExecutionAdmissionContext[] = [];
 let checkThrows = false;
 
@@ -89,6 +106,8 @@ class ExecutionAdmissionDenyCheck implements RegisteredPolicyCheck {
 					subject: id,
 					subjectType: 'workflow',
 					scope: 'project',
+					projectId: context.projectId ?? undefined,
+					...(resettingWorkflowIds.has(id) ? { resetsAt: RESETS_AT } : {}),
 				},
 			],
 		};
@@ -127,6 +146,7 @@ beforeAll(async () => {
 			'n8n-nodes-base.executeWorkflowTrigger',
 			'n8n-nodes-base.errorTrigger',
 			'n8n-nodes-base.stopAndError',
+			'n8n-nodes-base.webhook',
 		]),
 	);
 	await utils.initBinaryDataService();
@@ -138,6 +158,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
 	deniedWorkflowIds.clear();
+	resettingWorkflowIds.clear();
 	seenContexts.length = 0;
 	checkThrows = false;
 
@@ -284,6 +305,7 @@ describe('trigger', () => {
 			{
 				artifact: { kind: 'workflow', id: workflow.id, name: 'Trigger allowed' },
 				projectId: sharing.projectId,
+				projectType: 'personal',
 				mode: 'trigger',
 				source: null,
 				engine: 'v1',
@@ -310,25 +332,121 @@ describe('schedule', () => {
 
 		await expectNoRun(workflow.id);
 	});
+
+	test('skips the occurrence of a durable schedule without an error', async () => {
+		const workflow = await createDeniedWorkflow('Durable schedule');
+		vi.spyOn(Container.get(WorkflowRepository), 'isActive').mockResolvedValue(true);
+		vi.spyOn(
+			Container.get(TriggerExecutionContextFactory),
+			'findPublishedWorkflowData',
+		).mockResolvedValue(workflow);
+		const onDispatch = vi.fn();
+		const scheduledFor = new Date();
+
+		await Container.get(ScheduleTriggerTaskHandler).execute(
+			{
+				id: 'task-1',
+				jobId: 1,
+				taskType: SCHEDULE_TRIGGER_TASK_TYPE,
+				payload: { workflowId: workflow.id, nodeId: triggerNode(workflow).id },
+				scheduledFor,
+				runAt: scheduledFor,
+				status: 'running',
+				attempts: 0,
+				maxAttempts: 5,
+				timeoutSeconds: 300,
+				leaseEpoch: 1,
+			},
+			createDispatchReporter(onDispatch),
+		);
+
+		expect(onDispatch).not.toHaveBeenCalled();
+		await expectNoRun(workflow.id);
+	});
 });
 
 describe('poll', () => {
-	test('refuses the run before the cursor and the row are committed', async () => {
+	const STORED_CURSOR = { lastSeen: 1 };
+	const POLLED_CURSOR = { lastSeen: 2 };
+
+	const runPoll = async (workflow: IWorkflowBase, pollIsBounded: boolean) => {
+		const node = triggerNode(workflow);
+		await Container.get(PollerStateRepository).getOrCreateCursor(
+			workflow.id,
+			node.id,
+			STORED_CURSOR,
+			{},
+		);
+		const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+		const response = responsePromise.promise.catch((error: unknown) => error);
+
+		const executionId = await workflowExecutionService.runPolledWorkflow(
+			workflow,
+			node,
+			[[{ json: {} }]],
+			await getBase({ workflowId: workflow.id }),
+			'trigger',
+			POLLED_CURSOR,
+			responsePromise,
+			undefined,
+			'response',
+			pollIsBounded,
+		);
+
+		return {
+			executionId,
+			response,
+			cursor: await Container.get(PollerStateRepository).findCursor(workflow.id, node.id),
+		};
+	};
+
+	test('drops the refused items and advances the cursor', async () => {
 		const workflow = await createDeniedWorkflow('Poll');
-		const commit = vi.spyOn(Container.get(PollCursorService), 'commitWithExecution');
+
+		const { executionId, response, cursor } = await runPoll(workflow, false);
+
+		expect(executionId).toBeUndefined();
+		expect(cursor).toEqual(POLLED_CURSOR);
+		expect(await response).toEqual(refusal(workflow.id));
+		await expectNoRun(workflow.id);
+	});
+
+	test('keeps the cursor of a refused poll that fetches in bounded batches', async () => {
+		const workflow = await createDeniedWorkflow('Bounded poll');
+
+		const { executionId, response, cursor } = await runPoll(workflow, true);
+
+		expect(executionId).toBeUndefined();
+		expect(cursor).toEqual(STORED_CURSOR);
+		expect(await response).toEqual(refusal(workflow.id));
+		await expectNoRun(workflow.id);
+	});
+
+	test('keeps the cursor when the check fails', async () => {
+		checkThrows = true;
+		const workflow = await createOwnedWorkflow('Poll with broken check');
+		const node = triggerNode(workflow);
+		await Container.get(PollerStateRepository).getOrCreateCursor(
+			workflow.id,
+			node.id,
+			STORED_CURSOR,
+			{},
+		);
 
 		await expect(
 			workflowExecutionService.runPolledWorkflow(
 				workflow,
-				triggerNode(workflow),
+				node,
 				[[{ json: {} }]],
 				await getBase({ workflowId: workflow.id }),
 				'trigger',
-				{ lastSeen: 1 },
+				POLLED_CURSOR,
 			),
-		).rejects.toBeInstanceOf(PolicyViolationError);
+		).rejects.toBeInstanceOf(PolicyCheckFailedError);
 
-		expect(commit).not.toHaveBeenCalled();
+		expect(await Container.get(PollerStateRepository).findCursor(workflow.id, node.id)).toEqual(
+			STORED_CURSOR,
+		);
 		await expectNoRun(workflow.id);
 	});
 
@@ -422,6 +540,108 @@ describe('retry', () => {
 
 		await expectNoRetry(workflow.id);
 	});
+
+	test.each([
+		['the executions list', () => authOwnerAgent],
+		['the public API', () => publicApiAgent],
+	])('answers 429 with Retry-After from %s when the refusal resets', async (_label, agent) => {
+		const { workflow, executionId } = await createFailedRun();
+		resettingWorkflowIds.add(workflow.id);
+
+		const response = await agent().post(`/executions/${executionId}/retry`).expect(429);
+
+		expect(response.headers['retry-after']).toMatch(/^\d+$/);
+		expect(Number(response.headers['retry-after'])).toBeGreaterThan(0);
+		expect(response.body.message).toBe(deniedMessage(workflow.id));
+		await expectNoRetry(workflow.id);
+	});
+});
+
+describe('live webhook', () => {
+	let webhookAgent: SuperAgentTest;
+
+	beforeAll(async () => {
+		await Container.get(CacheService).init();
+		const server = new WebhookServer();
+		await server.start();
+		webhookAgent = testAgent(server.app) as unknown as SuperAgentTest;
+	});
+
+	const createWebhookWorkflow = async () => {
+		const webhookPath = uuid();
+		const node: INode = {
+			id: uuid(),
+			name: 'Webhook',
+			type: 'n8n-nodes-base.webhook',
+			typeVersion: 2,
+			position: [0, 0],
+			webhookId: webhookPath,
+			parameters: {
+				httpMethod: 'POST',
+				path: webhookPath,
+				responseMode: 'onReceived',
+				options: {},
+			},
+		};
+		const workflow = await createWorkflowWithHistory(
+			{ name: 'Live webhook', active: true, nodes: [node], connections: {} },
+			owner,
+		);
+		await setActiveVersion(workflow.id, workflow.versionId);
+		await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
+			workflow.id,
+			workflow.versionId,
+		);
+		await Container.get(WebhookRepository).insert({
+			workflowId: workflow.id,
+			webhookPath,
+			method: 'POST',
+			node: node.name,
+		});
+
+		return { workflow, call: async () => await webhookAgent.post(`/webhook/${webhookPath}`) };
+	};
+
+	test('answers 403 with the message, and no internal identifier', async () => {
+		const { workflow, call } = await createWebhookWorkflow();
+		deniedWorkflowIds.add(workflow.id);
+
+		const response = await call();
+
+		expect(response.status).toBe(403);
+		expect(response.body.message).toBe(deniedMessage(workflow.id));
+		expect(response.headers['retry-after']).toBeUndefined();
+		expect(response.body.meta).toEqual({ code: POLICY_REFUSAL_CODE });
+		expect(JSON.stringify(response.body)).not.toContain('projectId');
+		await expectNoRun(workflow.id);
+	});
+
+	test('answers 429 with Retry-After when the refusal resets', async () => {
+		const { workflow, call } = await createWebhookWorkflow();
+		deniedWorkflowIds.add(workflow.id);
+		resettingWorkflowIds.add(workflow.id);
+
+		const response = await call();
+
+		expect(response.status).toBe(429);
+		expect(response.body.message).toBe(deniedMessage(workflow.id));
+		expect(response.headers['retry-after']).toMatch(/^\d+$/);
+		expect(response.body.meta).toEqual({ code: POLICY_REFUSAL_CODE });
+		await expectNoRun(workflow.id);
+	});
+
+	test('answers 503 when the check fails, without naming the enforcement point', async () => {
+		const { workflow, call } = await createWebhookWorkflow();
+		checkThrows = true;
+
+		const response = await call();
+
+		expect(response.status).toBe(503);
+		expect(response.body.message).toEqual(expect.any(String));
+		expect(JSON.stringify(response.body)).not.toContain('executionAdmission');
+		expect(response.body.meta).toEqual({ code: POLICY_REFUSAL_CODE });
+		expect(await executionRepository.countBy({ workflowId: workflow.id })).toBe(0);
+	});
 });
 
 describe('sub-workflow', () => {
@@ -448,7 +668,11 @@ describe('sub-workflow', () => {
 		const parentExecution = await waitForStatus({ id: parentExecutionId }, ['error', 'success']);
 
 		expect(parentExecution.status).toBe('error');
-		expect(contextFor(child.id)).toMatchObject({ projectId: childProject.id, mode: 'integrated' });
+		expect(contextFor(child.id)).toMatchObject({
+			projectId: childProject.id,
+			projectType: 'team',
+			mode: 'integrated',
+		});
 		expect(await executionRepository.countBy({ workflowId: child.id })).toBe(0);
 		expect((await claimAllLedgerRows()).filter((row) => row.entityId === child.id)).toEqual([]);
 		// The hook ran for the parent only.
@@ -505,7 +729,10 @@ describe('error workflow', () => {
 			failedProject,
 		);
 
-		expect(contextFor(errorWorkflow.id)?.projectId).toBe(errorSharing.projectId);
+		expect(contextFor(errorWorkflow.id)).toMatchObject({
+			projectId: errorSharing.projectId,
+			projectType: 'personal',
+		});
 		expect(errorSharing.projectId).not.toBe(failedProject.id);
 	});
 });
@@ -553,11 +780,14 @@ describe('a run that already has an execution row', () => {
 
 	test('does not evaluate a job on a worker', async () => {
 		const workflow = await createOwnedWorkflow('Worker');
-		const executionId = await Container.get(ActiveExecutions).add({
-			workflowData: workflow,
-			executionMode: 'trigger',
-			executionData: createRunExecutionData({}),
-		});
+		const executionId = await Container.get(ActiveExecutions).addNewRun(
+			{
+				workflowData: workflow,
+				executionMode: 'trigger',
+				executionData: createRunExecutionData({}),
+			},
+			await admissionFor(workflow.id),
+		);
 		deniedWorkflowIds.add(workflow.id);
 
 		// A literal, because an auto-mock returns a function for every unset job property.

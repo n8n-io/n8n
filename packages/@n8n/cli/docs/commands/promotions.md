@@ -23,7 +23,8 @@ Requires the Promotions feature to be licensed. The API key scopes are:
   the repositories and branches of a provider
 - `promotions:readProviders`: list and get providers
 - `promotions:manageEnvironments`: create, update and delete environments,
-  connect and disconnect them, and link projects
+  connect and disconnect them, link projects, and get and update the
+  promotion settings
 - `promotions:readEnvironments`: list and get environments, their projects and
   their missing projects
 - `promotions:promote`: preview and promote. Every member can add it to a key.
@@ -33,8 +34,12 @@ Requires the Promotions feature to be licensed. The API key scopes are:
   owners and admins can promote all team projects
 - `promotions:apply`: preview, apply and continue
 - `promotions:readReviews`: list and get promotion reviews. Every member can
-  add it to a key. The key reads the reviews that the Inbox of its owner shows
-- `securitySettings:manage`: get and update the promotion settings
+  add it to a key. The key reads the reviews that the Inbox of its owner shows:
+  instance owners and admins see every review, other users see the reviews of
+  the projects where their project role can read reviews. Only instance owners
+  and admins see a review of a whole-instance promotion. Reviews without a
+  recorded project, including legacy reviews and reviews of deleted projects,
+  are visible only to instance owners and admins
 
 A scope lets the key start the operation. The role of the key owner still
 decides what the operation can read and write. For example, the change details
@@ -304,6 +309,8 @@ the deployment can hold a different checkout.
 ## `promotion-environment promote`
 
 Export all team projects, commit them, and push to the configured branch.
+While project environments are on, each project that promotes to its own
+environment is left out.
 
 ```bash
 n8n-cli promotion-environment promote env-1

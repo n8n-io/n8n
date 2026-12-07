@@ -620,8 +620,32 @@ Default timeout: 5 minutes; max: 10 minutes. On timeout, execution is cancelled.
 | `inputData` | object | no | — | Data passed to the trigger node |
 | `timeout` | number | no | 300000 | Max wait time in ms (max 600000) |
 | `triggerNodeName` | string | no | — | Trigger node to use when a workflow has more than one trigger |
+| `files` | Record<string, string> | no | — | Conversation files for the trigger item, by binary property name. Only when the host sets `readBinary` and `storeWorkflowFile` on `storedFiles` |
 
-**Returns**: `{ executionId, status, data?, error?, startedAt?, finishedAt?, verificationClaim? }`
+**Returns**: `{ executionId, status, data?, error?, startedAt?, finishedAt?, verificationClaim?, files?, skippedFiles?: { total, files } }`
+
+**Files**: the Assistant on the Agents runtime sets `readBinary` and
+`storeWorkflowFile`, the same as the workflow tools of project Agents. Each
+file in `files` becomes a binary data entry of the trigger item, or an entry
+of `json._files` when the workflow uses the combined binary mode. The entry
+points to the stored bytes of the conversation file, so nothing is copied.
+With `files` and no `inputData`, the trigger output is still injected. A
+workflow without a trigger node cannot take files, so the run fails before it
+starts. After a successful run, the files of the declared main outputs of the
+node that ran last, and of its error output, are stored as conversation files with the `tool` source,
+one time for each binary and at most 10 for each run. In the combined binary
+mode, the stored binaries in the item JSON count too. A run that waits or
+fails stores no files. Only a binary of the workflow that ran, or one granted
+to the run, is stored. A file of the conversation that the run passes on unchanged keeps its
+fileId and is not copied. A renamed or retyped file becomes a new file. The
+result lists the files in `files`, so the chat shows them. `files` does not
+list a conversation file that the run passes on unchanged, and such a file does
+not count against the cap, as with project Agents. The host marks such a file
+`passedOn` when it finds the file by its binary id. The approval prompt names the
+input files, because the run can send them to an outside service. A fileId that
+the conversation does not have fails the call before the prompt. `skippedFiles.files` lists at most 10 files that were not stored, and
+`skippedFiles.total` counts all of them. A redacted execution stores no
+files. Without the host functions, the input schema has no `files` field.
 
 **Live test evidence**: `workflow_builder_verify_built_workflow` always simulates destructive
 nodes, so a live test runs through this action. When a successful run reaches
@@ -652,7 +676,7 @@ evaluation mode, so any other mode would drop the workflow's pins.
 | `workflowId` | string | yes | — | Workflow that owns the node |
 | `nodeName` | string | yes | — | Node to run |
 | `reuseExecutionId` | string | no | — | Replay this past execution's data for the nodes above the target |
-| `mockInput` | object[] | no | — | Items to feed the target, skipping every node above it |
+| `mockInput` | object[] | no | — | Items `{ json, files? }` to feed the target, skipping every node above it. `files` maps a binary property name to a fileId, and the files become binary data of that item. The run gets read access to exactly these files. `files` is there only when the host sets `readBinary` and `storeWorkflowFile` on `storedFiles` |
 | `toolArguments` | object \| string | no | — | Arguments for a tool target — what an agent would fill from `$fromAI` |
 | `versionId` | string | no | current draft | Run a past version's graph |
 | `timeout` | number | no | 300000 | Max wait time in ms (max 600000) |
@@ -821,8 +845,9 @@ Get the output data of a specific node from an execution.
 | `nodeName` | string | yes | Node name to get output for |
 | `startIndex` | number | no | First item index to return. Defaults to `0` |
 | `maxItems` | number | no | Maximum items to return. Defaults to `10`; maximum `50` |
+| `storeFiles` | boolean | no | Store the files of the returned items as conversation files. Only when the host can store files |
 
-**Returns**: `{ nodeName, outputs: [{ index, name?, totalItems, items }], totalItems, returned: { from, to }, totalRuns? }`.
+**Returns**: `{ nodeName, outputs: [{ index, name?, totalItems, items }], totalItems, returned: { from, to }, totalRuns?, binaryFileCount?, files?, skippedFiles?: { total, files } }`.
 One `outputs` entry per node output, in output order; a Filter reports `Kept` and
 `Discarded` separately. `name` follows the node's output pane labels, including
 renamed Switch outputs and `Success` / `Error` for nodes that route errors to an
@@ -842,6 +867,30 @@ when there was more than one. Which runs are read depends on the node:
 A run that failed records no items, so `totalRuns` can count more runs than the
 items account for. Read the error of that run from `action="get"`, which
 reports it under `nodeErrors`.
+
+The items show only their JSON. `binaryFileCount` counts the files (binary
+data) of the returned items, one time for each binary. With `storeFiles`, the
+action stores those files as conversation files, at most 10 for each call, one
+time for each binary. It lists them in `files` with their fileId.
+`skippedFiles.files` lists at most 10 files that were not stored, and
+`skippedFiles.total` counts all of them. The model can then view them with
+`view-file`, copy them to the sandbox with `import-files`, or pass them to a
+run. The cap counts the unique files of the whole page, so the later items of
+a page can store fewer files or none. To store their files, page with
+`startIndex` and `maxItems`. An item with more than 10 files never stores more
+than its first 10. Two checks find a file that the conversation already has.
+To prevent duplicates, the host matches a new file by the hash of its bytes,
+not by its binary id. A file of the conversation with the same bytes, name and
+type is given again, not stored again, so a second call on the same output
+gives the same fileIds. A file without a usable name matches on its bytes and
+type only. To find a file that the run passed on unchanged, such as a file of
+a mock input, the host matches the binary id. That file is listed with
+`passedOn: true` and does not count against the cap. The action stores only a
+file of this conversation or a binary of the run's workflow. It ignores the
+read access that is saved on the execution, because the user who reads the
+execution can be a different user. A redacted execution stores no files. The host offers
+`storeFiles` only when it sets `readBinary` and `storeWorkflowFile` on
+`storedFiles`.
 
 ### `workflow_builder_executions(action="get-resolved-node-parameters")`
 
@@ -1104,10 +1153,11 @@ so the agent can pass a node it is building verbatim:
 | `version` | number | yes | Node type version |
 | `config.parameters` | object | yes | Same shape as workflow-sdk `NodeConfig.parameters` |
 | `config.credentials` | object | no | Resolved credential references `{ id, name }` by credential type; n8n Connect managed credentials use `{ id: null, name, __aiGatewayManaged: true }` |
-| `input` | array | no | Input items `{ json }` (defaults to one empty item) |
+| `input` | array | no | Input items `{ json, files? }` (defaults to one empty item). `files` maps a binary property name to a fileId, and the files become binary data of that item. `files` is there only when the host sets `readBinary` and `storeWorkflowFile` on `storedFiles` |
 | `timeoutMs` | number | no | Max execution time (default 30s, max 10 min). `EXECUTIONS_TIMEOUT_MAX` can lower the max |
+| `storeFiles` | boolean | no | Store the files of the output items as conversation files. Only when the host sets `readBinary` and `storeWorkflowFile` on `storedFiles` |
 
-**Returns**: `{ status: 'success', output }` or
+**Returns**: `{ status: 'success', output, files?, skippedFiles?: { total, files } }` or
 `{ status: 'error', error: { message, description?, nodeErrorType? } }`. The
 output is the serialized items inside an `<untrusted_data
 source="execution-output">` boundary, the same envelope the workflow-execution
@@ -1117,6 +1167,23 @@ called. Binary output is reduced to metadata (`fileName`, `mimeType`,
 items).
 When `N8N_AI_ALLOW_SENDING_PARAMETER_VALUES` is disabled, output items and
 upstream error details are suppressed, mirroring `workflow_builder_executions(action="run")`.
+
+The temporary execution and its binary data are deleted after the run. With
+`storeFiles`, n8n copies the output files to conversation files before that, at
+most 10, one time for each binary. The result lists them in `files` with their
+fileId, and each output item gives the fileId of its file in its `binary`
+metadata, so the model can tell which item a file belongs to. `files` does not
+list an input file that the node passes on unchanged, and such a file does not
+count against the cap. `skippedFiles.files` lists at most 10 files that were
+not stored, and `skippedFiles.total` counts all of them. A failed or redacted
+run, or a run with output items suppressed by the privacy setting, stores no
+files. When storing a file fails, `skippedFiles` lists it, and the run still
+succeeds, because the node already ran. The approval prompt names the input files.
+The input `files` entries point to the stored bytes of the conversation files,
+so the deletion does not touch them. The temporary workflow does not own these
+files, so the run gets read access to exactly them. The host offers `files` and `storeFiles`
+only when it sets `readBinary` and `storeWorkflowFile` on `storedFiles`.
+
 Wait states are not supported — a node that starts waiting (e.g. Wait,
 send-and-wait operations) returns an error.
 
@@ -1394,7 +1461,7 @@ tool is present, the `## Sandbox workspace` prompt section names it.
 
 The tool takes no input. The result lists up to 50 files under
 `conversationFiles`, with `fileId`, `fileName`, `mimeType`, `sizeBytes`,
-`origin` (`upload` or `sandbox`) and `createdAt`. `omitted` counts the older
+`origin` (`upload`, `sandbox` or `workflow`) and `createdAt`. `omitted` counts the older
 files that the list leaves out. The list is not named `files`, because the chat
 shows the `files` of a tool result as new files.
 
@@ -1717,8 +1784,8 @@ permission checks and name rules apply. It reports telemetry with the
 
 The actions are `list`, `get`, `create`, `update` and `delete`. `create`,
 `update` and `delete` ask for approval. The `createSkill`, `updateSkill` and
-`deleteSkill` permissions control them. These permissions stay available on a
-read-only instance, because source control does not sync skills. The `update`
+`deleteSkill` permissions control them. On a protected instance, the tool omits
+write actions. The `update`
 approval says how many Agents use the skill, and where the skill moves when the
 scope changes. `list` pages with `limit` and `skip`. `delete` is destructive, so
 the user cannot allow it for the whole session. The tool refuses an `update` or
@@ -1733,7 +1800,8 @@ with the same `referencePath`.
 
 When Skill Sync is on, `list-sources` lists visible sources and their update
 counts. `discover-source` previews a public GitHub link and reports the check
-verdict for each skill. `import-from-source` connects the source and imports the
+verdict for each skill. These reads remain available on a protected instance.
+`import-from-source` is available only on a writable instance. It connects the source and imports the
 selected skills that pass. The result lists the other selected skills in
 `failed`. The backend checks the selection first, so the approval card names the
 skills that come in. A selection with no skill that can come in is refused

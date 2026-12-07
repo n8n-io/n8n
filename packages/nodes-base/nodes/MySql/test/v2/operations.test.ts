@@ -1,4 +1,5 @@
 import mysql2 from 'mysql2/promise';
+import type { Readable } from 'node:stream';
 import type { Mock } from 'vitest';
 import type {
 	IDataObject,
@@ -1230,6 +1231,7 @@ describe('Test MySql V2, operations', () => {
 			emptyInputItems,
 			runQueries,
 			nodeOptions,
+			pool,
 		);
 
 		expect(result).toBeDefined();
@@ -1258,12 +1260,14 @@ describe('Test MySql V2, operations', () => {
 		const nodeOptions = nodeParameters.options as IDataObject;
 		const mockRunQueries = vi.fn(async () => []);
 		const fakeExecuteFunction = createMockExecuteFunction(nodeParameters, mySqlMockNode, true);
+		const pool = createFakePool(fakeConnection);
 
 		const result = await insert.execute.call(
 			fakeExecuteFunction,
 			emptyInputItems,
 			mockRunQueries as unknown as QueryRunner,
 			nodeOptions,
+			pool,
 		);
 
 		expect(result).toHaveLength(1);
@@ -1639,6 +1643,16 @@ describe('Test MySql V2, operations', () => {
 				options: { queryBatching },
 			});
 			const items = [item(0), item(1), item(2)];
+			let pool: Mysql2Pool;
+
+			beforeEach(() => {
+				pool = { getConnection: vi.fn() } as unknown as Mysql2Pool;
+			});
+
+			// Without Load Rows With LOAD DATA, Insert sends its queries through runQueries only
+			afterEach(() => {
+				expect(pool.getConnection).not.toHaveBeenCalled();
+			});
 
 			it('should insert each item into its own database in independent mode', async () => {
 				const nodeParameters = insertParameters('independently');
@@ -1649,6 +1663,7 @@ describe('Test MySql V2, operations', () => {
 					items,
 					runQueries,
 					nodeParameters.options as IDataObject,
+					pool,
 				);
 
 				expect(runQueries).toHaveBeenCalledWith([
@@ -1677,6 +1692,7 @@ describe('Test MySql V2, operations', () => {
 					items,
 					runQueries,
 					nodeParameters.options as IDataObject,
+					pool,
 				);
 
 				expect(runQueries).toHaveBeenCalledWith([
@@ -1697,6 +1713,7 @@ describe('Test MySql V2, operations', () => {
 						items,
 						runQueries,
 						nodeParameters.options as IDataObject,
+						pool,
 					)
 					.catch((e: unknown) => e);
 
@@ -1708,6 +1725,57 @@ describe('Test MySql V2, operations', () => {
 				expect(runQueries).not.toHaveBeenCalled();
 			});
 
+			it('should tell to turn off LOAD DATA when the database differs between items', async () => {
+				const nodeParameters = {
+					...insertParameters('independently'),
+					options: { queryBatching: 'independently', useLoadData: true },
+				};
+				const runQueries = vi.fn(async () => []);
+
+				const error = await insert.execute
+					.call(
+						createDatabaseExpressionContext(nodeParameters, ['a', 'b', 'c']),
+						items,
+						runQueries,
+						nodeParameters.options,
+						pool,
+					)
+					.catch((e: unknown) => e);
+
+				expect(error).toBeInstanceOf(NodeOperationError);
+				expect((error as NodeOperationError).message).toBe(
+					'The Database or Table value is not the same for all items',
+				);
+				expect((error as NodeOperationError).description).toBe(
+					'Turn off Options > Load Rows With LOAD DATA to insert each item into its own table',
+				);
+				expect(runQueries).not.toHaveBeenCalled();
+			});
+
+			it('should send one INSERT for each item when LOAD DATA is off in independent mode', async () => {
+				const nodeParameters = {
+					...insertParameters('independently'),
+					options: { queryBatching: 'independently', useLoadData: false },
+				};
+				const runQueries = vi.fn(async () => []);
+
+				await insert.execute.call(
+					createMockExecuteFunction(nodeParameters, mySqlMockNode),
+					items,
+					runQueries,
+					nodeParameters.options,
+					pool,
+				);
+
+				expect(runQueries).toHaveBeenCalledWith(
+					items.map((_, itemIndex) => ({
+						query: 'INSERT   INTO `test_table` (`id`) VALUES (?);',
+						values: ['2'],
+						itemIndex,
+					})),
+				);
+			});
+
 			it('should return an error item in single mode when continueOnFail is true', async () => {
 				const nodeParameters = insertParameters('single');
 				const runQueries = vi.fn(async () => []);
@@ -1717,6 +1785,7 @@ describe('Test MySql V2, operations', () => {
 					items,
 					runQueries,
 					nodeParameters.options as IDataObject,
+					pool,
 				);
 
 				expect(result).toHaveLength(1);
@@ -1736,6 +1805,7 @@ describe('Test MySql V2, operations', () => {
 					items,
 					runQueries,
 					nodeParameters.options as IDataObject,
+					pool,
 				);
 
 				expect(queriesOf(runQueries)).toEqual([
@@ -1752,6 +1822,7 @@ describe('Test MySql V2, operations', () => {
 					items,
 					runQueries,
 					nodeParameters.options as IDataObject,
+					pool,
 				);
 
 				expect(result).toHaveLength(1);
@@ -1775,6 +1846,7 @@ describe('Test MySql V2, operations', () => {
 						items,
 						runQueries,
 						nodeParameters.options as IDataObject,
+						pool,
 					);
 
 					expect(result.map(({ pairedItem }) => pairedItem)).toEqual(
@@ -1795,6 +1867,7 @@ describe('Test MySql V2, operations', () => {
 					items,
 					runQueries,
 					nodeParameters.options as IDataObject,
+					pool,
 				);
 
 				expect(queriesOf(runQueries)).toEqual([
@@ -1813,6 +1886,7 @@ describe('Test MySql V2, operations', () => {
 					items,
 					runQueries,
 					nodeParameters.options as IDataObject,
+					pool,
 				);
 
 				expect(queriesOf(runQueries)).toEqual([
@@ -1821,6 +1895,186 @@ describe('Test MySql V2, operations', () => {
 					'INSERT   INTO `table_0` (`id`) VALUES (?);',
 				]);
 			});
+		});
+	});
+
+	describe('insert, Load Rows With LOAD DATA', () => {
+		const table = { __rl: true, value: 'test_table', mode: 'list' };
+		const twoItems: INodeExecutionData[] = [
+			{ json: { id: 1, name: 'a' }, pairedItem: { item: 0 } },
+			{ json: { id: 2 }, pairedItem: { item: 1 } },
+		];
+
+		// Reads the data that the LOAD DATA statement streams to the server
+		const createLoadDataPool = () => {
+			const loads: Array<{ sql: string; data: string }> = [];
+			const connection = {
+				beginTransaction: vi.fn(),
+				commit: vi.fn(),
+				rollback: vi.fn(),
+				release: vi.fn(),
+				destroy: vi.fn(),
+				// No BIT column
+				execute: vi.fn(async () => [[]]),
+				query: vi.fn(
+					async (
+						options: string | { sql: string; infileStreamFactory: (path: string) => Readable },
+					) => {
+						// SET has no result
+						if (typeof options === 'string') return [[]];
+						const data = Buffer.concat(await options.infileStreamFactory('').toArray()).toString();
+						loads.push({ sql: options.sql, data });
+						return [{ affectedRows: data.split('\n').length - 1, warningStatus: 0 }];
+					},
+				),
+			};
+			return { pool: { getConnection: async () => connection } as unknown as Mysql2Pool, loads };
+		};
+
+		const runInsert = async (
+			nodeParameters: IDataObject,
+			items = twoItems,
+			continueOnFail = false,
+		) => {
+			const { pool, loads } = createLoadDataPool();
+			const context = createMockExecuteFunction(nodeParameters, mySqlMockNode, continueOnFail);
+			context.helpers.copyInputItems = (inputItems: INodeExecutionData[], properties: string[]) =>
+				inputItems.map(({ json }) =>
+					Object.fromEntries(properties.map((property) => [property, json[property] ?? null])),
+				);
+			const runQueries = vi.fn(async () => []);
+
+			const result = await insert.execute.call(
+				context,
+				items,
+				runQueries,
+				nodeParameters.options as IDataObject,
+				pool,
+			);
+
+			expect(runQueries).not.toHaveBeenCalled();
+			return { result, loads };
+		};
+
+		it('should load all items in one statement and ignore the hidden options', async () => {
+			const { result, loads } = await runInsert({
+				table,
+				dataMode: 'autoMapInputData',
+				options: {
+					useLoadData: true,
+					queryBatching: 'transaction',
+					priority: 'HIGH_PRIORITY',
+					detailedOutput: true,
+				},
+			});
+
+			expect(loads).toEqual([
+				{
+					sql: "LOAD DATA LOCAL INFILE 'n8n-items' INTO TABLE `test_table` CHARACTER SET utf8mb4 FIELDS TERMINATED BY X'09' ENCLOSED BY '' ESCAPED BY X'5C' LINES TERMINATED BY X'0A' (`id`, `name`)",
+					data: '1\ta\n2\t\\N\n',
+				},
+			]);
+			expect(result).toEqual([
+				{ json: { affectedRows: 2, warnings: [] }, pairedItem: [{ item: 0 }, { item: 1 }] },
+			]);
+		});
+
+		it('should keep an empty Manual value as empty text with Replace Empty Strings with NULL', async () => {
+			const { loads } = await runInsert(
+				{
+					table,
+					dataMode: 'defineBelow',
+					valuesToSend: {
+						values: [
+							{ column: 'id', value: '1' },
+							{ column: 'name', value: '' },
+						],
+					},
+					options: { useLoadData: true, replaceEmptyStrings: true },
+				},
+				emptyInputItems,
+			);
+
+			expect(loads.map(({ data }) => data)).toEqual(['1\t\n']);
+		});
+
+		it('should add IGNORE with Skip on Conflict', async () => {
+			const { loads } = await runInsert({
+				table,
+				dataMode: 'autoMapInputData',
+				options: { useLoadData: true, skipOnConflict: true },
+			});
+
+			expect(loads[0].sql).toContain("INFILE 'n8n-items' IGNORE INTO");
+		});
+
+		it('should send an empty Auto-Map value as NULL with Replace Empty Strings with NULL', async () => {
+			const { loads } = await runInsert(
+				{
+					table,
+					dataMode: 'autoMapInputData',
+					options: { useLoadData: true, replaceEmptyStrings: true },
+				},
+				[{ json: { id: 1, name: '' }, pairedItem: { item: 0 } }],
+			);
+
+			expect(loads.map(({ data }) => data)).toEqual(['1\t\\N\n']);
+		});
+
+		it('should throw when there is no column to load', async () => {
+			await expect(
+				runInsert(
+					{
+						table,
+						dataMode: 'defineBelow',
+						valuesToSend: { values: [] },
+						options: { useLoadData: true },
+					},
+					emptyInputItems,
+				),
+			).rejects.toThrow('Load Rows With LOAD DATA needs at least one column value');
+		});
+
+		it('should return an error item when there is no column to load, with continueOnFail', async () => {
+			const { result, loads } = await runInsert(
+				{
+					table,
+					dataMode: 'defineBelow',
+					valuesToSend: { values: [] },
+					options: { useLoadData: true },
+				},
+				emptyInputItems,
+				true,
+			);
+
+			expect(loads).toEqual([]);
+			expect(result).toEqual([
+				{
+					json: expect.objectContaining({
+						message: 'Load Rows With LOAD DATA needs at least one column value',
+					}),
+					pairedItem: [{ item: 0 }],
+				},
+			]);
+		});
+
+		it('should send a Manual Date value as local time, as INSERT does', async () => {
+			const { loads } = await runInsert(
+				{
+					table,
+					dataMode: 'defineBelow',
+					valuesToSend: {
+						values: [
+							{ column: 'id', value: 1 },
+							{ column: 'created', value: new Date(2024, 4, 6, 9, 8, 9, 7) },
+						],
+					},
+					options: { useLoadData: true },
+				},
+				emptyInputItems,
+			);
+
+			expect(loads.map(({ data }) => data)).toEqual(['1\t2024-05-06 09:08:09.007\n']);
 		});
 	});
 });

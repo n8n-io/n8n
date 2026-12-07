@@ -16,7 +16,7 @@ import { useToast } from '@n8n/composables/useToast';
 import { useAgentProjectId } from '../composables/useAgentProjectId';
 import { useUsersStore } from '@n8n/stores/users.store';
 import shared from '../styles/agent-panel.module.scss';
-import { AI_GATEWAY_MANAGED_TAG, getModelPromptCachingCapability } from '@n8n/api-types';
+import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import { useAgentModelCredentials } from '../composables/useAgentModelCredentials';
 import { useModelCatalog } from '../composables/useModelCatalog';
 import {
@@ -27,7 +27,7 @@ import {
 	isAgentModelProvider,
 	type AgentModelsByProvider,
 } from '../model-providers';
-import { PROVIDER_CAPABILITIES } from '../provider-capabilities';
+import { resolveModelCapabilities } from '../provider-capabilities';
 import type { AgentJsonConfig } from '../types';
 import { parseModelString, modelToString, sanitizeModelId } from '../utils/model-string';
 import { normalizeWebSearchForModelChange } from '../utils/nativeWebSearch';
@@ -144,16 +144,13 @@ function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' =
 	}
 	const modelName = sanitizeModelId(selection.provider, selection.model);
 	const model = `${selection.provider}/${modelName}`;
-	const capabilities = PROVIDER_CAPABILITIES[selection.provider];
-	const webSearchChanges = normalizeWebSearchForModelChange(
-		props.config,
-		capabilities?.webSearch ?? false,
-	);
+	const capabilities = resolveModelCapabilities(model);
+	const webSearchChanges = normalizeWebSearchForModelChange(props.config, capabilities.webSearch);
 	const webSearchConfig =
 		'config' in webSearchChanges ? webSearchChanges.config : props.config?.config;
 	const promptCachingChanges = normalizePromptCachingForModelChange(
 		webSearchConfig,
-		getModelPromptCachingCapability(model),
+		capabilities.promptCaching,
 	);
 	const normalizedConfig =
 		'config' in promptCachingChanges ? promptCachingChanges.config : webSearchConfig;
@@ -355,7 +352,8 @@ defineExpose({ focusInstructions, focusModel });
 					:disabled="props.disabled"
 					:placeholder="i18n.baseText('agents.builder.agent.instructions.placeholder')"
 					show-toolbar="floating"
-					expandedViewToolbarMode="always"
+					expanded-view-toolbar-mode="always"
+					expanded-view-min-height="min(60dvh, calc(var(--height--5xl) * 5))"
 					variant="contained"
 					allowExpandedView
 					data-testid="agent-instructions-document"

@@ -8,8 +8,19 @@
 
 import {
 	LIST_N8N_GATEWAY_SERVICES_TOOL_NAME,
+	MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME,
+	MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME,
+	MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME,
+	MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_GET_MIGRATION_REPORT_TOOL_NAME,
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
+	MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME,
+	MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
+	MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
+	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_USER_PREFERENCES_TRIGGER_CLAUSE,
 } from '../../mcp.constants';
 import { GET_INSTANCE_CONTEXT_TOOL_NAME } from '../get-instance-context.tool';
@@ -64,6 +75,10 @@ export type McpInstructionsOptions = {
 	 * that upgrade.
 	 */
 	migrationReportTargetVersion?: string;
+	/**
+	 * Whether custom MCP server builder tools are enabled and in scope for this session.
+	 */
+	isCustomMcpServersEnabled?: boolean;
 	credentialDescriptionsEnabled?: boolean;
 };
 export function getMcpInstructions(options: McpInstructionsOptions): string {
@@ -74,6 +89,7 @@ export function getMcpInstructions(options: McpInstructionsOptions): string {
 		isInstanceContextEnabled = false,
 		isUserPreferencesEnabled = false,
 		migrationReportTargetVersion,
+		isCustomMcpServersEnabled = false,
 	} = options;
 	const INTRO = 'This is the official MCP server for n8n, a workflow automation platform.';
 
@@ -161,11 +177,17 @@ To build an Agent, first call get_agent_builder_reference (or read n8n://agents/
 
 Agent conversations and runs are not workflow executions: get_workflow_execution and search_workflow_executions cover workflow executions only, including workflows an Agent invokes as tools.`;
 
+	// Kept short and placed before the long artifact and agent walkthroughs so clients that
+	// truncate InitializeResult.instructions at 2048 characters still receive custom-server
+	// tool routing.
+	const CUSTOM_MCP_SERVERS_INSTRUCTIONS = `Custom MCP servers: a server belongs to a project and exposes selected workflows, published agents, or nodes at <instance>/mcp-servers/<slug> with n8n sign-in. When the user asks to list, inspect, create, change, or delete an MCP server, or to expose workflows, agents, or nodes as MCP tools, use ${MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME}, ${MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME}, ${MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME}, ${MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME}, ${MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME}, ${MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME}, ${MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME}, ${MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME}, ${MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME}, ${MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME}, and ${MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME} instead of building an MCP Server Trigger workflow, unless the user explicitly asks for that node. To expose a workflow as a tool, publish it by default; pass allowDraft=true when the user explicitly wants an unpublished draft. It must start with a supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger) and allow calls from other workflows.`;
+
 	return [
 		INTRO,
 		USER_PREFERENCES_HINT,
 		INSTANCE_CONTEXT_HINT,
 		MIGRATION_REPORT_HINT,
+		isCustomMcpServersEnabled ? CUSTOM_MCP_SERVERS_INSTRUCTIONS : '',
 		isBuilderEnabled && isAgentsEnabled ? ARTIFACT_ROUTING_INSTRUCTIONS : '',
 		isAgentsEnabled ? AGENT_INSTRUCTIONS : '',
 		isBuilderEnabled ? BUILDER_INSTRUCTIONS : '',

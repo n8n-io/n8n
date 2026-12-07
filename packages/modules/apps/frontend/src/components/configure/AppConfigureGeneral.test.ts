@@ -13,7 +13,7 @@ vi.mock('../../apps.api');
 
 const { confirm, showError } = vi.hoisted(() => ({ confirm: vi.fn(), showError: vi.fn() }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal()),
 	useMessage: () => ({ confirm }),
 }));

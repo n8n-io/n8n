@@ -1,6 +1,7 @@
 import type { AgentPersonalisation, WorkflowReviewVersionSnapshot } from '@n8n/api-types';
 import type { DatatableColumn, DialogSize } from '@n8n/design-system';
 import type {
+	INode,
 	INodeParameters,
 	INodeProperties,
 	INodeTypeDescription,
@@ -27,6 +28,8 @@ import type {
  * `promotion-changes` lists what a promotion review changes. It loads the changes itself, so
  * the module needs no knowledge of the promotion types. The promotions module provides it, and
  * the shell registers it for the inbox module.
+ * `promotion-issues` lists the dependencies that a promotion review leaves out. It loads them
+ * itself, like `promotion-changes`.
  * `project-header` is the overview/project page header with the project tabs, which a
  * resource list page renders above its list.
  * `insights-summary` is the weekly insights summary of the overview pages. It loads the summary
@@ -57,6 +60,7 @@ export type ModuleComponentSlot =
 	| 'workflow-diff-placeholder'
 	| 'code-diff'
 	| 'promotion-changes'
+	| 'promotion-issues'
 	| 'project-header'
 	| 'insights-summary'
 	| 'resources-list-layout'
@@ -64,6 +68,7 @@ export type ModuleComponentSlot =
 	| 'credential-type-icon'
 	| 'agent-modal-multi-step'
 	| 'tools-connection-modal'
+	| 'node-tool-settings'
 	| 'parameter-input-list'
 	| 'save-button';
 
@@ -116,9 +121,18 @@ export type SlotPromotionChangesProps = {
 	reviewId: string;
 };
 
+/**
+ * The same review as `promotion-changes`. This is no alias of its props, because the Vue compiler
+ * cannot resolve an alias of an imported type.
+ */
+export type SlotPromotionIssuesProps = {
+	reviewId: string;
+};
+
 export type SlotNodeTypeIconProps = {
 	nodeType: INodeTypeDescription | null;
 	size?: number;
+	circle?: boolean;
 };
 
 export type SlotParameterInputListProps = {
@@ -152,13 +166,32 @@ export type SlotCredentialTypeIconProps = {
 	size?: number;
 };
 
+export type SlotNodeToolSettingsProps = {
+	initialNode: INode;
+	existingToolNames?: string[];
+	projectId?: string;
+	parameterIssues?: Record<string, string[]>;
+	fromAiDisabledParameters?: string[];
+	readOnly?: boolean;
+};
+
+export type SlotNodeToolSettingsInstance = {
+	getNode: () => INode | null;
+	handleChangeName: (name: string) => void;
+};
+
 /**
  * What the `promotion-changes` slot shows, emitted as `state`. Approve sends the head commit of
  * the changes that the reviewer saw, so it waits for `ready`.
  */
 export type PromotionChangesState =
 	| { status: 'loading' }
-	| { status: 'ready'; headCommitSha: string }
+	| {
+			status: 'ready';
+			headCommitSha: string;
+			/** How many issues the review has. A host shows the `promotion-issues` slot above 0. */
+			issueCount?: number;
+	  }
 	| { status: 'unavailable' };
 
 /** The create action shown as the main button of the `project-header` slot. */
@@ -320,6 +353,7 @@ export type SlotToolsConnectionModalProps = {
 	categories: SlotToolCategoryKey[];
 	hideEmptyCategories?: boolean;
 	iconlessRows?: boolean;
+	keepItemOrder?: boolean;
 	title?: string;
 	searchPlaceholder?: string;
 	size?: DialogSize;

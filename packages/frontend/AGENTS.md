@@ -59,6 +59,20 @@ If an existing component is almost correct, extend it. Do not make a copy.
 The lint rule `@n8n/design-system/no-direct-component-imports` stops most direct `element-plus` and `reka-ui` imports.
 Its message names the design-system component to use, or tells you to add one to `@n8n/design-system`.
 
+## Legacy components
+
+`@n8n/design-system/legacy` exports the components and composables that use Element Plus.
+Do not use them in new code. Use the alternative instead.
+When you change code that uses a legacy export, migrate it if the alternative supports the use case.
+
+- `N8nSelect`: use `N8nSelect2`. Use `N8nCombobox2` when the user must search the options.
+- `N8nOption`: use `N8nSelect2Item` or `N8nCombobox2Item`.
+- `N8nLoading`: use `N8nLoading2`.
+- `N8nDataTableServer`: no other component yet. It uses Element Plus only for its loading rows. It will move back to the root entry.
+- `N8nNodeCreatorNode`: no other component yet. It uses Element Plus only for its tags. It will move back to the root entry.
+- `useMessage`: use `N8nAlertDialog` for a confirmation.
+- `N8nColorPicker`: no alternative yet.
+
 ## Vue and Pinia
 
 - Write components with `<script setup lang="ts">`.

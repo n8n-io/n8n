@@ -77,7 +77,15 @@ vi.mock('@n8n/design-system', () => ({
 	N8nVisuallyHidden: { template: '<slot />', props: ['asChild'] },
 	N8nMarkdownEditor: {
 		name: 'N8nMarkdownEditor',
-		props: ['modelValue', 'variant', 'showToolbar', 'placeholder', 'readonly', 'maxHeight'],
+		props: [
+			'modelValue',
+			'variant',
+			'showToolbar',
+			'placeholder',
+			'readonly',
+			'maxHeight',
+			'expandedViewMinHeight',
+		],
 		emits: ['update:modelValue'],
 		template:
 			'<div v-bind="$attrs" data-testid="markdown-editor">{{ modelValue }} {{ placeholder }}</div>',
@@ -262,6 +270,7 @@ describe('AgentInfoPanel', () => {
 			variant: 'contained',
 			showToolbar: 'floating',
 			maxHeight: undefined,
+			expandedViewMinHeight: 'min(60dvh, calc(var(--height--5xl) * 5))',
 			placeholder: 'agents.builder.agent.instructions.placeholder',
 		});
 		expect(wrapper.find('[data-testid="agent-instructions-document"]').exists()).toBe(true);
