@@ -139,7 +139,10 @@ export async function createBrowserCredential(
 	}
 
 	const credential = await credentialsService.createUnmanagedCredential(payload, user);
-	const project = await credentialsService.findCredentialOwningProject(credential.id);
+	// The credential is saved, so a failed lookup must not fail the tool: a retry would save it again.
+	const project = await credentialsService
+		.findCredentialOwningProject(credential.id)
+		.catch(() => undefined);
 	eventService.emit('credentials-created', {
 		user,
 		credentialType: credential.type,

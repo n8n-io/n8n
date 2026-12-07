@@ -932,16 +932,26 @@ export class InstanceAiSettingsService {
 	/** Records provider connections that an admin created, as the credentials controller does. */
 	private emitConnectionsCreated(user: User, connections: CreatedConnection[]): void {
 		for (const { credential, data } of connections) {
-			this.eventService.emit('credentials-created', {
-				user,
-				credentialType: credential.type,
-				credentialId: credential.id,
-				credentialName: credential.name,
-				credentialDescriptionLength: credential.description?.length ?? 0,
-				publicApi: false,
-				isDynamic: credential.isResolvable ?? false,
-				...getCredentialEventFlags(this.credentialsOverwrites, credential.type, data),
-			});
+			// The update is committed, so a failure here must not fail the request.
+			try {
+				this.eventService.emit('credentials-created', {
+					user,
+					credentialType: credential.type,
+					credentialId: credential.id,
+					credentialName: credential.name,
+					credentialDescriptionLength: credential.description?.length ?? 0,
+					publicApi: false,
+					isDynamic: credential.isResolvable ?? false,
+					...getCredentialEventFlags(this.credentialsOverwrites, credential.type, data),
+				});
+			} catch (error) {
+				Container.get(Logger)
+					.scoped('instance-ai')
+					.warn('Failed to emit credentials-created for a provider connection', {
+						credentialId: credential.id,
+						error: ensureError(error).message,
+					});
+			}
 		}
 	}
 

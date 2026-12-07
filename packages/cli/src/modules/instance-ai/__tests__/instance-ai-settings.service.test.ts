@@ -444,6 +444,30 @@ describe('InstanceAiSettingsService', () => {
 				expect(order.indexOf('commit')).toBeLessThan(order.indexOf('credentials-created'));
 			});
 
+			it('should still save a new connection when its audit event fails', async () => {
+				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				credentialsService.createInstanceCredential.mockResolvedValue({
+					id: 'new-cred',
+					name: 'n8n Assistant model',
+					type: 'openAiApi',
+				} as never);
+				credentialsOverwrites.supportsManagedAuth.mockImplementation(() => {
+					throw new Error('overwrites unavailable');
+				});
+
+				await expect(
+					service.updateAdminSettings(
+						{ modelConnection: { type: 'openAiApi', data: { apiKey: 'k' } }, modelName: 'gpt-5' },
+						adminUser,
+					),
+				).resolves.toBeDefined();
+
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'instance-ai-settings-updated',
+					expect.anything(),
+				);
+			});
+
 			it('should not record a new connection when the update rolls back', async () => {
 				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
 				credentialsService.createInstanceCredential.mockResolvedValue({

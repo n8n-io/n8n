@@ -56,7 +56,10 @@ describe('createBrowserCredential', () => {
 	const credentialsOverwrites = mock<CredentialsOverwrites>();
 	const deps = { userRepository, credentialsService, credentialsOverwrites, eventService };
 
-	beforeEach(() => vi.clearAllMocks());
+	beforeEach(() => {
+		vi.clearAllMocks();
+		credentialsService.findCredentialOwningProject.mockResolvedValue(undefined);
+	});
 
 	it('creates the credential as the user', async () => {
 		const user = mock<User>({ id: 'user-1' });
@@ -111,6 +114,25 @@ describe('createBrowserCredential', () => {
 		expect(credentialsOverwrites.usesManagedAuth).toHaveBeenCalledWith(
 			'httpHeaderAuth',
 			payload.data,
+		);
+	});
+
+	it('reports the saved credential when its project cannot be read', async () => {
+		const user = mock<User>({ id: 'user-1' });
+		userRepository.findOne.mockResolvedValue(user);
+		credentialsService.createUnmanagedCredential.mockResolvedValue({
+			id: 'cred-1',
+			name: 'Acme API',
+			type: 'httpHeaderAuth',
+		} as never);
+		credentialsService.findCredentialOwningProject.mockRejectedValue(new Error('db down'));
+
+		const result = await createBrowserCredential(deps, 'user-1', payload);
+
+		expect(result).toEqual({ credentialId: 'cred-1' });
+		expect(eventService.emit).toHaveBeenCalledWith(
+			'credentials-created',
+			expect.objectContaining({ credentialId: 'cred-1', projectId: undefined }),
 		);
 	});
 

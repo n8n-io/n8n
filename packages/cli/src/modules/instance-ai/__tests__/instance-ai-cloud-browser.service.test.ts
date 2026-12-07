@@ -201,6 +201,7 @@ describe('InstanceAiCloudBrowserService', () => {
 		const user = mock<User>({ id: 'user-1' });
 		userRepository.findOne.mockResolvedValue(user);
 		credentialsService.createUnmanagedCredential.mockResolvedValue({ id: 'cred-1' } as never);
+		credentialsService.findCredentialOwningProject.mockResolvedValue(undefined);
 		const server = await service.createServer(
 			'user-1',
 			'thread-1',
