@@ -79,7 +79,7 @@ export class ServiceAccountManagementService {
 	}
 
 	async list({ skip, take }: { skip: number; take: number }): Promise<ServiceAccountListResponse> {
-		const [accounts, count] = await this.serviceAccountRepository.findNonAgentAccountsAndCount({
+		const [accounts, count] = await this.serviceAccountRepository.findStandaloneAccountsAndCount({
 			skip,
 			take,
 		});
@@ -97,7 +97,7 @@ export class ServiceAccountManagementService {
 	async get(id: string): Promise<ServiceAccountResponse> {
 		// Account IDs are UUIDs. Postgres rejects another value in the query, so answer it here.
 		const account = isUuid(id)
-			? await this.serviceAccountRepository.findNonAgentAccountById(id)
+			? await this.serviceAccountRepository.findStandaloneAccountById(id)
 			: null;
 		if (!account) throw new NotFoundError('Service account not found');
 

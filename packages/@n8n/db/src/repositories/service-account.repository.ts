@@ -31,8 +31,12 @@ export type NewServiceAccount = {
 	createdById?: string | null;
 };
 
-/** The accounts of agents have the agent role. Every other service account has another role. */
-const notAnAgentAccount = { role: { slug: Not(GLOBAL_AGENT_ROLE_SLUG) } };
+/**
+ * A standalone account is a service account that does not belong to an agent,
+ * for example one that an admin created. The accounts of agents have the agent
+ * role, and a standalone account never has it.
+ */
+const standaloneAccount = { role: { slug: Not(GLOBAL_AGENT_ROLE_SLUG) } };
 
 /**
  * Loads service accounts only. Each query filters on `kind = 'service'`. The
@@ -80,15 +84,15 @@ export class ServiceAccountRepository {
 	}
 
 	/**
-	 * A page of the service accounts that do not belong to agents, newest first,
-	 * with their role and creator, and the total count.
+	 * A page of the standalone accounts, newest first, with their role and
+	 * creator, and the total count.
 	 */
-	async findNonAgentAccountsAndCount(
+	async findStandaloneAccountsAndCount(
 		{ skip, take }: { skip: number; take: number },
 		ctx: OperationContext = {},
 	): Promise<[ServiceAccount[], number]> {
 		return await this.table.managerFor(ctx).findAndCount(ServiceAccount, {
-			where: notAnAgentAccount,
+			where: standaloneAccount,
 			relations: { details: { createdBy: true }, role: true },
 			order: { createdAt: 'DESC', id: 'ASC' },
 			skip,
@@ -96,20 +100,20 @@ export class ServiceAccountRepository {
 		});
 	}
 
-	/** The service account with this ID, with its role and creator. Null for the account of an agent. */
-	async findNonAgentAccountById(
+	/** The standalone account with this ID, with its role and creator. Null for the account of an agent. */
+	async findStandaloneAccountById(
 		id: string,
 		ctx: OperationContext = {},
 	): Promise<ServiceAccount | null> {
 		return await this.table.managerFor(ctx).findOne(ServiceAccount, {
-			where: { id, ...notAnAgentAccount },
+			where: { id, ...standaloneAccount },
 			relations: { details: { createdBy: true }, role: true },
 		});
 	}
 
-	/** The IDs of every service account that does not belong to an agent. */
-	async findNonAgentAccountIds(ctx: OperationContext = {}): Promise<string[]> {
-		return await this.findIds(notAnAgentAccount, ctx);
+	/** The IDs of every standalone account. */
+	async findStandaloneAccountIds(ctx: OperationContext = {}): Promise<string[]> {
+		return await this.findIds(standaloneAccount, ctx);
 	}
 
 	/** The IDs of every service account of an agent. */

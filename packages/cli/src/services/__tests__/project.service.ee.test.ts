@@ -171,7 +171,7 @@ describe('ProjectService', () => {
 			projectRelationRepository.findAllByUser.mockResolvedValue([
 				mock<ProjectRelationEntity>({ projectId: 'team-1' }),
 			]);
-			serviceAccountRepository.findNonAgentAccountIds.mockResolvedValue(['admin-made']);
+			serviceAccountRepository.findStandaloneAccountIds.mockResolvedValue(['admin-made']);
 			serviceAccountRepository.findAgentAccountIds.mockResolvedValue(['agent-any']);
 			serviceAccountProjects.findAccountIdsInProjects.mockResolvedValue(['agent-in-team']);
 		});
@@ -228,7 +228,7 @@ describe('ProjectService', () => {
 			});
 
 			expect(listed()).toEqual({ ...options, serviceAccountIds: undefined });
-			expect(serviceAccountRepository.findNonAgentAccountIds).not.toHaveBeenCalled();
+			expect(serviceAccountRepository.findStandaloneAccountIds).not.toHaveBeenCalled();
 			expect(serviceAccountRepository.findAgentAccountIds).not.toHaveBeenCalled();
 		});
 
@@ -241,7 +241,7 @@ describe('ProjectService', () => {
 			});
 
 			expect(listed()).toEqual({ ...options, serviceAccountIds: ['agent-any'] });
-			expect(serviceAccountRepository.findNonAgentAccountIds).not.toHaveBeenCalled();
+			expect(serviceAccountRepository.findStandaloneAccountIds).not.toHaveBeenCalled();
 		});
 	});
 

@@ -133,7 +133,7 @@ describe('POST /service-accounts', () => {
 			const response = await create(owner, { name: 'Bot', role });
 
 			expect(response.statusCode).toBe(400);
-			expect(await Container.get(ServiceAccountRepository).findNonAgentAccountIds()).toEqual([]);
+			expect(await Container.get(ServiceAccountRepository).findStandaloneAccountIds()).toEqual([]);
 		},
 	);
 
@@ -185,7 +185,7 @@ describe('POST /service-accounts', () => {
 		const response = await create(owner, { name: 'Bot', role: 'global:member' });
 
 		expect(response.statusCode).toBe(500);
-		expect(await Container.get(ServiceAccountRepository).findNonAgentAccountIds()).toEqual([]);
+		expect(await Container.get(ServiceAccountRepository).findStandaloneAccountIds()).toEqual([]);
 		expect(emit).not.toHaveBeenCalledWith('service-account-created', expect.anything());
 	});
 
@@ -357,7 +357,7 @@ describe('sharing with a service account', () => {
 	test('a service account with the member role holds the member role', async () => {
 		const account = await createOk();
 
-		const stored = await Container.get(ServiceAccountRepository).findNonAgentAccountById(
+		const stored = await Container.get(ServiceAccountRepository).findStandaloneAccountById(
 			account.id,
 		);
 		expect(stored?.role.slug).toBe(GLOBAL_MEMBER_ROLE.slug);

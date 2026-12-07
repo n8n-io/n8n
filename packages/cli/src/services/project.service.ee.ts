@@ -491,17 +491,17 @@ export class ProjectService {
 
 	/**
 	 * Which personal projects of service accounts project lists, pickers and the
-	 * Assistant include. The accounts of agents show with their switch on. The
-	 * accounts that admins create show with the service accounts flag on.
+	 * Assistant include. The accounts of agents show with their switch on.
+	 * Standalone accounts show with the service accounts flag on.
 	 */
 	private async serviceAccountListOptions(): Promise<{ serviceAccountIds?: string[] }> {
 		const agents = this.agentsConfig.serviceAccountsEnabled;
-		const nonAgents = isServiceAccountsFeatureEnabled();
-		if (agents && nonAgents) return {};
+		const standalone = isServiceAccountsFeatureEnabled();
+		if (agents && standalone) return {};
 		return {
 			serviceAccountIds: [
 				...(agents ? await this.serviceAccountRepository.findAgentAccountIds() : []),
-				...(nonAgents ? await this.serviceAccountRepository.findNonAgentAccountIds() : []),
+				...(standalone ? await this.serviceAccountRepository.findStandaloneAccountIds() : []),
 			],
 		};
 	}
@@ -565,22 +565,22 @@ export class ProjectService {
 		isAdmin: boolean,
 		includeAgentAccounts: boolean,
 	): Promise<string[] | undefined> {
-		const nonAgentsEnabled = isServiceAccountsFeatureEnabled();
+		const standaloneEnabled = isServiceAccountsFeatureEnabled();
 		const agentsShareable = includeAgentAccounts && this.agentsConfig.serviceAccountsEnabled;
 		// An admin who can pick both kinds can pick every account: no ID list needed.
-		if (isAdmin && agentsShareable && nonAgentsEnabled) return undefined;
+		if (isAdmin && agentsShareable && standaloneEnabled) return undefined;
 
-		const nonAgentIds = nonAgentsEnabled
-			? await this.serviceAccountRepository.findNonAgentAccountIds()
+		const standaloneIds = standaloneEnabled
+			? await this.serviceAccountRepository.findStandaloneAccountIds()
 			: [];
-		if (!agentsShareable) return nonAgentIds;
+		if (!agentsShareable) return standaloneIds;
 		if (isAdmin) return await this.serviceAccountRepository.findAgentAccountIds();
 
 		const relations = await this.projectRelationRepository.findAllByUser(user.id);
 		const agentIds = await this.serviceAccountProjects.findAccountIdsInProjects(
 			relations.map((relation) => relation.projectId),
 		);
-		return [...agentIds, ...nonAgentIds];
+		return [...agentIds, ...standaloneIds];
 	}
 
 	async getProjectsAndCount({
