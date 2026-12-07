@@ -391,6 +391,7 @@ export class McpServerRuntimeService {
 			const tool = await this.tools.findByName(server.id, request.params.name);
 			const isSkillTool = SKILL_TOOLS.some(({ name }) => name === request.params.name);
 			if ((!tool || tool.kind === 'skill') && isSkillTool && skillToolsFor(ctx.mcpReq.envelope)) {
+				// Skill reads return before recordAndTrackCall, so the tool call log does not show them yet.
 				return await this.callSkillTool(server, caller, skillIds, request);
 			}
 			// A skill row holds a key in the tool name column. It is not a tool.
