@@ -21,7 +21,6 @@ import {
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
-	N8nHeading,
 	N8nIcon,
 	N8nInputLabel,
 	N8nSelect2,
@@ -812,7 +811,7 @@ function onInteractOutside(event: Event) {
 		<N8nDialogBody v-if="step === 'repository'" :class="$style.body">
 			<template v-if="preset">
 				<div :class="$style.catalogSelection" data-test-id="skill-source-catalog-selection">
-					<N8nHeading tag="h3" size="large" bold>{{ preset.name }}</N8nHeading>
+					<N8nText tag="h3" step="lg" bold>{{ preset.name }}</N8nText>
 					<N8nText size="medium" color="text-light">{{ preset.description }}</N8nText>
 				</div>
 				<N8nText color="text-base">

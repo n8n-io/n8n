@@ -12,7 +12,6 @@ import {
 	N8nCodeBlock,
 	N8nDropdownMenu,
 	N8nExternalLink,
-	N8nHeading,
 	N8nIcon,
 	N8nLoading2,
 	N8nMarkdown,
@@ -162,7 +161,7 @@ const setupGuidance = computed<BaseTextKey[]>(() => {
 <template>
 	<section :class="$style.detail" data-test-id="skill-catalog-detail">
 		<header :class="$style.header">
-			<N8nHeading tag="h1" size="xlarge" bold :class="$style.title">{{ entry.name }}</N8nHeading>
+			<N8nText tag="h1" step="xl" bold :class="$style.title">{{ entry.name }}</N8nText>
 			<N8nDropdownMenu
 				v-if="actionItems.length > 1"
 				:items="actionItems"
@@ -211,9 +210,9 @@ const setupGuidance = computed<BaseTextKey[]>(() => {
 			</div>
 		</header>
 		<section :class="$style.requirements">
-			<N8nHeading tag="h2" size="small" bold>{{
+			<N8nText tag="h2" step="sm" bold>{{
 				i18n.baseText('settings.context.skills.catalog.requirements')
-			}}</N8nHeading>
+			}}</N8nText>
 			<N8nText size="small">{{ i18n.baseText(entry.requirementsKey) }}</N8nText>
 			<N8nText v-if="setupGuidance.length" tag="h3" size="small" bold>
 				{{ i18n.baseText('settings.context.skills.catalog.whereToUse') }}
@@ -224,9 +223,9 @@ const setupGuidance = computed<BaseTextKey[]>(() => {
 		</section>
 		<section :class="$style.contents">
 			<div :class="$style.filesHeader">
-				<N8nHeading tag="h2" size="medium" bold>{{
+				<N8nText tag="h2" step="md" bold>{{
 					i18n.baseText('agents.builder.skills.filesNav.label')
-				}}</N8nHeading>
+				}}</N8nText>
 				<N8nText size="small" color="text-light">
 					<N8nExternalLink :href="fileUrl" inline size="small">{{
 						i18n.baseText('settings.context.skills.sources.openInGitHub')

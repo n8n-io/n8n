@@ -19,7 +19,6 @@ import {
 	N8nButton,
 	N8nCard,
 	N8nExternalLink,
-	N8nHeading,
 	N8nIcon,
 	N8nInput,
 	N8nSelect2,
@@ -226,12 +225,12 @@ function installs(entry: SkillCatalogEntry) {
 			:aria-label="group.label"
 			:class="$style.group"
 		>
-			<N8nHeading tag="h2" size="large" bold>{{ group.label }}</N8nHeading>
+			<N8nText tag="h2" step="lg" bold>{{ group.label }}</N8nText>
 			<ul :class="$style.grid">
 				<li v-for="entry in group.skills" :key="entry.id">
 					<N8nCard hoverable :class="$style.card" :data-test-id="`skill-catalog-${entry.id}`">
 						<div :class="$style.identity">
-							<N8nHeading tag="h3" size="medium" bold>
+							<N8nText tag="h3" step="md" bold>
 								<a
 									:id="`catalog-details-${entry.id}`"
 									class="overlay-link"
@@ -247,7 +246,7 @@ function installs(entry: SkillCatalogEntry) {
 									@click.left.exact.prevent="openDetails(entry)"
 									>{{ entry.name }}</a
 								>
-							</N8nHeading>
+							</N8nText>
 							<N8nText size="small" color="text-light">
 								<N8nExternalLink
 									:class="$style.repository"
