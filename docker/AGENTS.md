@@ -33,13 +33,14 @@ and release branches. On a branch without a bake file, the pin PR edits the
 | `RUNTIME_IMAGE` | `n8nio/base:<version>-<commit>` |
 | `DEBIAN_RUNTIME_IMAGE` | `n8nio/base:<version>-debian-<commit>` |
 | `N8N_BUILDER_IMAGE` | `n8nio/node-patched:<version>-<commit>-dev` |
+| `N8N_DEBIAN_BUILDER_IMAGE` | `n8nio/node-patched:<version>-debian-<commit>-dev` |
 | `PC_BUILDER_IMAGE` | `n8nio/node-pc:<version>-<commit>-dev` |
 | `RUNTIME_IMAGE` (`1.x` Dockerfile) | `n8nio/base:<Node 24 version>-<commit>` |
 | `BUILDER_IMAGE` (`1.x` Dockerfile) | `n8nio/node-patched:<Node 24 version>-<commit>-dev` |
 
-The `n8n` and `n8n-pc` Dockerfiles build on `RUNTIME_IMAGE` (`n8nio/base`) and
-copy the compiled Node binaries from their `*-dev` builder image. OS base
-refreshes therefore pin `RUNTIME_IMAGE` only and do not recompile Node.
+The `n8n`, `n8n-pc`, and `n8n-debian` images build on `n8nio/base` and copy
+the compiled Node binaries from their `*-dev` builder image. OS base refreshes
+update the runtime pins without recompiling Node.
 
 | Image | Inputs (PR 1) | Pins (PR 2) |
 |---|---|---|
@@ -48,7 +49,7 @@ refreshes therefore pin `RUNTIME_IMAGE` only and do not recompile Node.
 | `n8nio/node-pc` | `NODE_VERSION`, `ALPINE_IMAGE`, `node-pc/Dockerfile`, `node-pc/patches/*`, `node-pc/check-v8-patches.js` | `PC_BUILDER_IMAGE` |
 | `n8nio/node-patched` (Node 24) | `NODE_24_VERSION`, `ALPINE_IMAGE`, and the `node-pc` files | `BUILDER_IMAGE` in `docker/images/n8n/Dockerfile` on the `1.x` branch |
 | `n8nio/node-patched` (Node 26) | `NODE_VERSION`, `ALPINE_IMAGE`, and the `node-pc` files | `N8N_BUILDER_IMAGE` |
-| `n8nio/node-patched` (Node 26, Debian) | `NODE_VERSION`, `DEBIAN_IMAGE`, and the `node-pc` files | Follow-up pin for `n8n-debian` |
+| `n8nio/node-patched` (Node 26, Debian) | `NODE_VERSION`, `DEBIAN_IMAGE`, and the `node-pc` files | `N8N_DEBIAN_BUILDER_IMAGE` |
 
 - A push to master publishes an image only when its inputs changed. A pin PR
   changes no input of the image that it pins, so the tag stays on the pin.
@@ -80,10 +81,11 @@ tags.
    `NODE_VERSION`, so no workflow changes. For a newer patch of the same
    minor, `sec-base-image-refresh.yml` opens this PR
    (`build: Update Node to <version>`) when every pin publishes the patch.
-2. Pin `RUNTIME_IMAGE`, `DEBIAN_RUNTIME_IMAGE`, `N8N_BUILDER_IMAGE`, and
-   `PC_BUILDER_IMAGE` in one PR, so the Alpine and the Debian images move to
-   the new Node together. After the merge of the Node PR, the chain job of
-   `sec-base-image-refresh.yml` opens this PR when both workflows published.
+2. Pin `RUNTIME_IMAGE`, `DEBIAN_RUNTIME_IMAGE`, `N8N_BUILDER_IMAGE`,
+   `N8N_DEBIAN_BUILDER_IMAGE`, and `PC_BUILDER_IMAGE` in one PR. This moves the
+   Alpine and Debian images to the new Node together. After the merge of the
+   Node PR, `sec-base-image-refresh.yml` opens the pin PR when both workflows
+   publish their images.
 
 For a Node 24 update, change `NODE_24_DHI_REF` and `NODE_24_VERSION`. After
 master publishes `n8nio/base` and `n8nio/node-patched:*-dev`, pin
