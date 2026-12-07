@@ -12,7 +12,6 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 import { useI18n } from '@n8n/i18n';
 import { N8nButton, N8nIcon } from '@n8n/design-system';
-import { getResourcePermissions } from '@n8n/permissions';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import {
 	INCOMPATIBLE_WORKFLOW_TOOL_BODY_NODE_TYPES,
@@ -24,21 +23,15 @@ import {
 	resolveSupportedCredentialActivation,
 } from 'n8n-workflow';
 import type { INode, INodeTypeDescription } from 'n8n-workflow';
-import { useRouter } from 'vue-router';
 
 import { getWorkflow } from '@/app/api/workflows';
-import { VIEWS } from '@/app/constants';
-import { SAMPLE_SUBWORKFLOW_TRIGGER_ID } from '@/app/constants/samples';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { useToast } from '@n8n/composables/useToast';
-import { createSampleSubworkflowInProject } from '@/app/utils/sampleSubworkflow';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { useUIStore } from '@/app/stores/ui.store';
 import { stripToolSuffix, useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useInstallNode } from '@/features/settings/communityNodes/composables/useInstallNode';
 import { useUsersStore } from '@n8n/stores/users.store';
 import {
@@ -103,6 +96,8 @@ import {
 	toMcpRegistryCredentialRefs,
 } from '../utils/mcpRegistryCredentialRefs';
 import { useAgentMcpDiscovery } from '../composables/useAgentMcpDiscovery';
+import { useCanCreateAgentWorkflow } from '../composables/useCanCreateAgentWorkflow';
+import { useCreateAgentSampleWorkflow } from '../composables/useCreateAgentSampleWorkflow';
 import {
 	DEFAULT_AGENT_MCP_CONNECTION_TIMEOUT_MS,
 	type AgentRegistryMcpDraft,
@@ -168,11 +163,8 @@ provide(
 	TOOL_CONNECTION_CREDITS_LABEL_KEY,
 	computed(() => aiGatewayStore.creditsLabelKey),
 );
-const router = useRouter();
 const toast = useToast();
 const credentialsStore = useCredentialsStore();
-const projectsStore = useProjectsStore();
-const sourceControlStore = useSourceControlStore();
 const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
 useTypeAvailability(() => props.data.projectId);
 const toolTelemetry = useAgentToolTelemetry(props.data.agentId);
@@ -188,19 +180,8 @@ const usersStore = useUsersStore();
 const searchQuery = ref('');
 const installingToolName = ref<string | null>(null);
 const isWorkflow = computed(() => props.data.mode === 'workflows');
-const isCreatingWorkflow = ref(false);
-const canCreateWorkflow = computed(() => {
-	if (!props.data.projectId || sourceControlStore.preferences.branchReadOnly) return false;
-
-	const projectScopes = projectsStore.myProjects.find(
-		(project) => project.id === props.data.projectId,
-	)?.scopes;
-	const projectPermission = getResourcePermissions(projectScopes).workflow.create;
-	const globalPermission = getResourcePermissions(usersStore.currentUser?.globalScopes).workflow
-		.create;
-
-	return Boolean(globalPermission ?? projectPermission);
-});
+const { isCreating: isCreatingWorkflow, createAndOpenWorkflow } = useCreateAgentSampleWorkflow();
+const canCreateWorkflow = useCanCreateAgentWorkflow(() => props.data.projectId);
 
 interface WorkingToolEntry {
 	localId: string;
@@ -357,6 +338,7 @@ function handleOpenGuardrail(request: OpenGuardrailRequest) {
 			getApprovalConfigurations: wiring.getApprovalConfigurations,
 			getApprovalContext: wiring.getApprovalContext,
 			getProjectId: wiring.getProjectId,
+			getAgentId: wiring.getAgentId,
 			disabled: wiring.disabled,
 			onUpdateGuardrails: wiring.onUpdateGuardrails,
 			onExit: () => uiStore.openModal(props.modalName),
@@ -692,13 +674,10 @@ async function handleCreateWorkflow() {
 	const projectId = props.data.projectId;
 	if (!projectId || !canCreateWorkflow.value || isCreatingWorkflow.value) return;
 
-	isCreatingWorkflow.value = true;
 	toolTelemetry.trackAddStarted('workflow');
 
-	try {
-		const newWorkflow = await createSampleSubworkflowInProject(projectId);
+	await createAndOpenWorkflow(projectId, (newWorkflow) => {
 		const newRef = workflowToNewToolRef(newWorkflow);
-
 		openConfigForNewRef({
 			...newRef,
 			name: makeUniqueName(
@@ -706,22 +685,7 @@ async function handleCreateWorkflow() {
 				getExistingToolNames(workingTools.value),
 			),
 		});
-
-		const { href } = router.resolve({
-			name: VIEWS.WORKFLOW,
-			params: {
-				workflowId: newWorkflow.id,
-				nodeId: SAMPLE_SUBWORKFLOW_TRIGGER_ID,
-			},
-		});
-		window.open(href, '_blank');
-	} catch (error) {
-		toast.showError(error, i18n.baseText('agents.tools.workflow.createFailed.title'), {
-			message: i18n.baseText('agents.tools.workflow.createFailed.message'),
-		});
-	} finally {
-		isCreatingWorkflow.value = false;
-	}
+	});
 }
 
 function openConfigForToolEntry(

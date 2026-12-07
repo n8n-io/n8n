@@ -40,6 +40,7 @@ import AgentModal from './modals/AgentModal.vue';
 import AgentApprovalDestinationMenu from './AgentApprovalDestinationMenu.vue';
 import AgentTagInput from './AgentTagInput.vue';
 import AgentWorkflowPicker from './AgentWorkflowPicker.vue';
+import { useAgentToolTelemetry } from '../composables/useAgentToolTelemetry';
 
 const props = withDefaults(
 	defineProps<{
@@ -56,6 +57,8 @@ const props = withDefaults(
 		approvalContext?: AgentHitlContext;
 		/** The agent's project: the check workflow picker lists its workflows. */
 		projectId?: string;
+		/** The agent that owns the guardrail, for telemetry. */
+		agentId?: string;
 		/** Ids of guardrails that already exist, so a create cannot duplicate one. */
 		existingIds?: string[];
 		disabled?: boolean;
@@ -67,6 +70,7 @@ const props = withDefaults(
 		approvalConfigurations: () => [],
 		approvalContext: undefined,
 		projectId: undefined,
+		agentId: undefined,
 		disabled: false,
 	},
 );
@@ -78,6 +82,7 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+const toolTelemetry = useAgentToolTelemetry(() => props.agentId);
 
 const isEditing = computed(() => props.guardrail !== null);
 
@@ -659,6 +664,7 @@ function onRemove() {
 								"
 								data-testid="agent-guardrail-check-workflow"
 								@update:model-value="checkWorkflowId = $event"
+								@created="toolTelemetry.trackGuardrailCheckWorkflowCreated"
 							/>
 							<N8nText size="small" :class="$style.hint">
 								{{ i18n.baseText('agents.builder.guardrails.workflow.checkWorkflow.hint') }}

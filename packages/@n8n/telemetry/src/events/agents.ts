@@ -1136,6 +1136,15 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agent_id: optionalAgentId,
 		}),
 	},
+	USER_CREATED_GUARDRAIL_CHECK_WORKFLOW: {
+		name: 'User created guardrail check workflow',
+		description:
+			'The user created a new workflow from the Check workflow dropdown of a workflow guardrail. Fires after the workflow is created and selected. Failed creations send nothing.',
+		properties: z.object({
+			agent_id: optionalAgentId,
+			workflow_id: z.string().describe('The new workflow'),
+		}),
+	},
 	USER_CLICKED_AGENTS_TAB: {
 		name: 'User clicked agents tab',
 		description:

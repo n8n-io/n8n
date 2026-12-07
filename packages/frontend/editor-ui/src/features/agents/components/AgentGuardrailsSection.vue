@@ -267,6 +267,7 @@ function onModalRemove() {
 			:approval-configurations="config?.hitlConfigurations ?? []"
 			:approval-context="approvalContext"
 			:project-id="projectId"
+			:agent-id="agentId"
 			:existing-ids="guardrails.map((guardrail) => guardrail.id)"
 			:disabled="disabled"
 			@update:open="modalOpen = $event"
@@ -352,5 +353,13 @@ function onModalRemove() {
 	padding-inline: var(--agent-panel-padding-inline, var(--spacing--sm));
 	border-block-start: var(--border-width) var(--border-style) var(--border-color--subtle);
 	padding-block-start: var(--spacing--sm);
+
+	/* No divider when no section is above, e.g. while the approvals module is off. */
+	&:first-child {
+		margin-inline: 0;
+		padding-inline: 0;
+		border-block-start: 0;
+		padding-block-start: 0;
+	}
 }
 </style>

@@ -113,6 +113,7 @@ function handleOpenGuardrail(request: OpenGuardrailRequest) {
 			getApprovalConfigurations: wiring.getApprovalConfigurations,
 			getApprovalContext: wiring.getApprovalContext,
 			getProjectId: wiring.getProjectId,
+			getAgentId: wiring.getAgentId,
 			disabled: wiring.disabled,
 			onUpdateGuardrails: wiring.onUpdateGuardrails,
 			onExit: () => {

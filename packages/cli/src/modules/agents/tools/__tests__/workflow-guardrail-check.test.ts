@@ -173,6 +173,40 @@ describe('createWorkflowGuardrailCheck', () => {
 		);
 	});
 
+	it.each(['blockToolCall', 'blocktoolcall'])(
+		'stops the call when any output item sets %s to true',
+		async (field) => {
+			const loader = loaderWith(workflow);
+			executeResult({ data: { 'Decision Node': [{ ok: true }, { [field]: true }] } });
+
+			const check = createWorkflowGuardrailCheck(guardrail, contextWith(loader));
+			const result = await check(toolCall.toolName, toolCall.input);
+
+			expect(result.tripwireTriggered).toBe(true);
+			expect(result.executionFailed).toBeUndefined();
+		},
+	);
+
+	it('lets the call through when blockToolCall is not true', async () => {
+		const loader = loaderWith(workflow);
+		executeResult({
+			data: {
+				'Decision Node': [
+					{ blockToolCall: false },
+					{ blockToolCall: 'true' },
+					{ blocked: true },
+					{ reason: 'ok' },
+				],
+			},
+		});
+
+		const check = createWorkflowGuardrailCheck(guardrail, contextWith(loader));
+		const result = await check(toolCall.toolName, toolCall.input);
+
+		expect(result.tripwireTriggered).toBe(false);
+		expect(result.executionFailed).toBeUndefined();
+	});
+
 	it('reports a tripwire when any output item sets tripwireTriggered', async () => {
 		const loader = loaderWith(workflow);
 		executeResult({ data: { 'Decision Node': [{ ok: true }, { tripwireTriggered: true }] } });

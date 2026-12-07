@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, ref } from 'vue';
 
 const workflows = ref([
@@ -42,12 +42,38 @@ const allProjectWorkflows = ref([
 	},
 ]);
 
+const canCreate = ref(true);
+
+const mocks = vi.hoisted(() => ({
+	loadWorkflows: vi.fn(async () => true),
+	createSampleSubworkflowInProject: vi.fn(),
+	showError: vi.fn(),
+	resolve: vi.fn(),
+}));
+
 vi.mock('../composables/useAgentToolCatalog', () => ({
 	useAgentToolCatalog: () => ({
 		availableWorkflows: workflows,
 		projectWorkflows: allProjectWorkflows,
-		loadWorkflows: vi.fn(async () => true),
+		loadWorkflows: mocks.loadWorkflows,
 	}),
+}));
+
+vi.mock('../composables/useCanCreateAgentWorkflow', () => ({
+	useCanCreateAgentWorkflow: () => canCreate,
+}));
+
+vi.mock('@/app/utils/sampleSubworkflow', () => ({
+	createSampleSubworkflowInProject: mocks.createSampleSubworkflowInProject,
+}));
+
+vi.mock('@n8n/composables/useToast', () => ({
+	useToast: () => ({ showError: mocks.showError }),
+}));
+
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	useRouter: () => ({ resolve: mocks.resolve }),
 }));
 
 vi.mock('@n8n/i18n', () => ({
@@ -66,8 +92,10 @@ vi.mock('@n8n/design-system/legacy', async (importOriginal) => {
 				loading: { type: Boolean, default: false },
 				filterable: { type: Boolean, default: false },
 			},
+			inheritAttrs: false,
 			emits: ['update:modelValue'],
-			template: '<select v-bind="$attrs" :disabled="disabled" @change="onChange"><slot /></select>',
+			template:
+				'<div><select ref="select" v-bind="$attrs" :disabled="disabled" @change="onChange"><slot /></select><slot name="footer" /></div>',
 			watch: {
 				modelValue: {
 					handler(value: unknown) {
@@ -80,8 +108,9 @@ vi.mock('@n8n/design-system/legacy', async (importOriginal) => {
 				this.applySelection(this.modelValue);
 			},
 			methods: {
+				blur() {},
 				applySelection(value: unknown) {
-					const select = this.$el as HTMLSelectElement;
+					const select = this.$refs.select as HTMLSelectElement;
 					for (const option of Array.from(select.options)) {
 						option.selected = option.value === String(value);
 					}
@@ -123,6 +152,8 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 	};
 });
 
+import { VIEWS } from '@/app/constants';
+import { SAMPLE_SUBWORKFLOW_TRIGGER_ID } from '@/app/constants/samples';
 import AgentWorkflowPicker from '../components/AgentWorkflowPicker.vue';
 
 function mountPicker(modelValue = '', forGuardrailCheck = false) {
@@ -139,6 +170,85 @@ function optionValues(wrapper: ReturnType<typeof mountPicker>, testId: string) {
 }
 
 describe('AgentWorkflowPicker', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		canCreate.value = true;
+		mocks.resolve.mockReturnValue({ href: '/workflow/wf-new' });
+	});
+
+	describe('create workflow action', () => {
+		it('hides the action when the user cannot create workflows', () => {
+			canCreate.value = false;
+			const wrapper = mountPicker();
+
+			expect(wrapper.find('[data-testid="agent-workflow-picker-create"]').exists()).toBe(false);
+		});
+
+		it('creates a sample workflow, selects it and opens it in a new tab', async () => {
+			mocks.createSampleSubworkflowInProject.mockResolvedValue({ id: 'wf-new' });
+			const open = vi.spyOn(window, 'open').mockReturnValue(null);
+			const wrapper = mountPicker();
+
+			await wrapper.get('[data-testid="agent-workflow-picker-create"]').trigger('click');
+			await flushPromises();
+
+			expect(mocks.createSampleSubworkflowInProject).toHaveBeenCalledWith('project-1');
+			expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['wf-new']);
+			expect(wrapper.emitted('created')?.[0]).toEqual(['wf-new']);
+			expect(mocks.resolve).toHaveBeenCalledWith({
+				name: VIEWS.WORKFLOW,
+				params: { workflowId: 'wf-new', nodeId: SAMPLE_SUBWORKFLOW_TRIGGER_ID },
+			});
+			expect(open).toHaveBeenCalledWith('/workflow/wf-new', '_blank');
+			// Initial load plus the reload that lists the new workflow.
+			expect(mocks.loadWorkflows).toHaveBeenCalledTimes(2);
+			open.mockRestore();
+		});
+
+		it('shows an error and keeps the selection when creation fails', async () => {
+			mocks.createSampleSubworkflowInProject.mockRejectedValue(new Error('boom'));
+			const open = vi.spyOn(window, 'open').mockReturnValue(null);
+			const wrapper = mountPicker();
+
+			await wrapper.get('[data-testid="agent-workflow-picker-create"]').trigger('click');
+			await flushPromises();
+
+			expect(mocks.showError).toHaveBeenCalledWith(
+				expect.any(Error),
+				'agents.tools.workflow.createFailed.title',
+				{ message: 'agents.tools.workflow.createFailed.message' },
+			);
+			expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+			expect(wrapper.emitted('created')).toBeUndefined();
+			expect(open).not.toHaveBeenCalled();
+			open.mockRestore();
+		});
+
+		it('disables the action while the workflow is created', async () => {
+			let resolveCreate: (value: { id: string }) => void = () => {};
+			mocks.createSampleSubworkflowInProject.mockReturnValue(
+				new Promise((resolve) => {
+					resolveCreate = resolve;
+				}),
+			);
+			const open = vi.spyOn(window, 'open').mockReturnValue(null);
+			const wrapper = mountPicker();
+			const create = wrapper.get('[data-testid="agent-workflow-picker-create"]');
+
+			await create.trigger('click');
+			await flushPromises();
+			expect(create.attributes('disabled')).toBeDefined();
+
+			await create.trigger('click');
+			expect(mocks.createSampleSubworkflowInProject).toHaveBeenCalledTimes(1);
+
+			resolveCreate({ id: 'wf-new' });
+			await flushPromises();
+			expect(create.attributes('disabled')).toBeUndefined();
+			open.mockRestore();
+		});
+	});
+
 	it('lists the project workflows, newest first, and emits the selected id', async () => {
 		const wrapper = mountPicker();
 

@@ -195,6 +195,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 			getApprovalContext: () =>
 				isCurrent() && approvalDestinationsEnabled.value ? hitlContext() : undefined,
 			getProjectId: () => (isCurrent() ? projectId.value : undefined),
+			getAgentId: () => (isCurrent() ? agentId.value : undefined),
 			onUpdateGuardrails: (tools: AgentToolGuardrailConfig[]) => {
 				if (!isCurrent()) return;
 				if (canEditAgent && !canEditAgent.value) return;
