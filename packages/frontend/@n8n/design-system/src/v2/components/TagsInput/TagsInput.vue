@@ -278,7 +278,14 @@ function getInputClass(isEmpty: boolean): string {
 
 .embedded {
 	display: flex;
+	flex: 1;
 	width: 100%;
+	min-width: 0;
+	min-height: 0;
+	align-self: stretch;
+	// A parent can cap the field height. Scroll the chips instead of clipping them.
+	overflow-x: hidden;
+	overflow-y: auto;
 }
 
 .mini {

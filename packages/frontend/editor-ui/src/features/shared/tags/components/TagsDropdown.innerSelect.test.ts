@@ -1,34 +1,15 @@
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, waitFor } from '@testing-library/vue';
+import { waitFor } from '@testing-library/vue';
 
 import { renderComponent } from '@/__tests__/render';
 import TagsDropdown from './TagsDropdown.vue';
 import { MAX_TAG_NAME_LENGTH } from '../tags.constants';
 
 /**
- * Covers TagsDropdown reaching through N8nSelect's exposed template ref into the
- * wrapped element-plus instance.
- *
- * `onMounted` does:
- *
- *     const select = selectRef.value?.innerSelect;
- *     if (select) {
- *       const input = select.$refs.input as Element | undefined;
- *       if (input) { input.setAttribute('maxlength', `${MAX_TAG_NAME_LENGTH}`); ... }
- *     }
- *
- * Both reads sit behind guards, so if `innerSelect` ever stops resolving this
- * fails *silently* - nothing throws and every existing test still passes. The
- * tag-name cap and the Escape/Enter handling just quietly disappear.
- *
- * These assertions therefore target the observable side effects of that block
- * rather than the ref itself, and they are the only coverage of this integration:
+ * Covers the tag-name cap and the Escape/Enter handling on the combobox input.
  * WorkflowTagsDropdown.test.ts and ExecutionsFilter.test.ts both mock TagsDropdown
  * away, so neither exercises it.
- *
- * `$refs.input` only exists on ElSelect when both `filterable` and `multiple` are
- * set, which TagsDropdown's template does.
  */
 const ALL_TAGS = [
 	{ id: '1', name: 'alpha', createdAt: '', updatedAt: '' },
@@ -50,16 +31,14 @@ const renderDropdown = () =>
 
 const flush = async () => await new Promise((resolve) => setTimeout(resolve, 0));
 
-describe('TagsDropdown - N8nSelect innerSelect integration', () => {
-	it('caps the tag name length on the inner element-plus input', async () => {
+describe('TagsDropdown - combobox input', () => {
+	it('caps the tag name length on the combobox input', async () => {
 		const { container } = renderDropdown();
 		await flush();
 
 		const input = container.querySelector('input');
 
 		expect(input).not.toBeNull();
-		// Only passes if `innerSelect` resolved to the element-plus instance and
-		// `innerSelect.$refs.input` was present.
 		expect(input?.getAttribute('maxlength')).toBe(String(MAX_TAG_NAME_LENGTH));
 	});
 
@@ -99,11 +78,9 @@ describe('TagsDropdown - N8nSelect innerSelect integration', () => {
 
 		const input = container.querySelector<HTMLInputElement>('input')!;
 		await userEvent.click(input);
-		await fireEvent.update(input, 'new-tag');
+		await userEvent.type(input, 'new-tag');
 		await waitFor(() => {
-			expect(document.querySelector('.el-select-dropdown__item.hover')?.textContent).toContain(
-				'new-tag',
-			);
+			expect(document.querySelector('[role="listbox"]')?.textContent).toContain('new-tag');
 		});
 
 		await userEvent.keyboard('{Enter}');
@@ -112,5 +89,106 @@ describe('TagsDropdown - N8nSelect innerSelect integration', () => {
 			expect(createTag).toHaveBeenCalledWith('new-tag');
 		});
 		expect(emitted()['manage-tags']).toBeUndefined();
+	});
+
+	it('emits the selected tag id', async () => {
+		const { container, emitted } = renderDropdown();
+		await flush();
+
+		const input = container.querySelector('input');
+		expect(input).toBeInstanceOf(HTMLInputElement);
+		if (!(input instanceof HTMLInputElement)) return;
+
+		await userEvent.click(input);
+		const option = await waitFor(() => {
+			const node = [...document.querySelectorAll('[role="option"]')].find((item) =>
+				item.textContent?.includes('alpha'),
+			);
+			expect(node).toBeInstanceOf(HTMLElement);
+			return node;
+		});
+		if (!(option instanceof HTMLElement)) return;
+		await userEvent.click(option);
+
+		await waitFor(() => {
+			expect(emitted()['update:modelValue']).toEqual([[['1']]]);
+		});
+	});
+
+	it('emits the remaining ids when a tag is removed', async () => {
+		const { container, emitted } = renderComponent(TagsDropdown, {
+			pinia: createTestingPinia(),
+			props: {
+				placeholder: 'pick tags',
+				modelValue: ['1', '2'],
+				eventBus: null,
+				allTags: ALL_TAGS,
+				isLoading: false,
+				tagsById: { '1': ALL_TAGS[0], '2': ALL_TAGS[1] },
+			},
+		});
+		await flush();
+
+		const removeButton = container.querySelector('[data-test-id="tags-input-tag"] button');
+		expect(removeButton).toBeInstanceOf(HTMLButtonElement);
+		if (!(removeButton instanceof HTMLButtonElement)) return;
+		await userEvent.click(removeButton);
+
+		await waitFor(() => {
+			expect(emitted()['update:modelValue']?.[0]).toEqual([['2']]);
+		});
+	});
+
+	it('keeps the applied tag name on the chip while searching', async () => {
+		const { container, getByTestId } = renderComponent(TagsDropdown, {
+			pinia: createTestingPinia(),
+			props: {
+				placeholder: 'pick tags',
+				modelValue: ['1'],
+				eventBus: null,
+				allTags: ALL_TAGS,
+				isLoading: false,
+				tagsById: { '1': ALL_TAGS[0], '2': ALL_TAGS[1] },
+			},
+		});
+		await flush();
+
+		const input = container.querySelector('input');
+		expect(input).toBeInstanceOf(HTMLInputElement);
+		if (!(input instanceof HTMLInputElement)) return;
+		await userEvent.type(input, 'be');
+
+		expect(getByTestId('tags-input-tag')).toHaveTextContent('alpha');
+	});
+
+	it('shows chosen tags only and no create action while tags are loading', async () => {
+		const { container, getByTestId } = renderComponent(TagsDropdown, {
+			pinia: createTestingPinia(),
+			props: {
+				placeholder: 'pick tags',
+				modelValue: ['1'],
+				eventBus: null,
+				allTags: [],
+				isLoading: true,
+				tagsById: { '1': ALL_TAGS[0] },
+				createEnabled: true,
+				manageEnabled: true,
+			},
+		});
+		await flush();
+
+		expect(getByTestId('tags-input-tag')).toHaveTextContent('alpha');
+
+		const input = container.querySelector('input');
+		expect(input).toBeInstanceOf(HTMLInputElement);
+		if (!(input instanceof HTMLInputElement)) return;
+		await userEvent.click(input);
+
+		await waitFor(() => {
+			expect(document.querySelector('[role="listbox"]')).toBeInTheDocument();
+		});
+		expect(document.querySelector('[data-icon="circle-plus"]')).toBeNull();
+		expect(document.querySelector('[data-icon="cog"]')).toBeNull();
+		expect(document.querySelector('[data-test-id="tags-dropdown-message"]')).toBeNull();
 	});
 });

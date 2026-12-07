@@ -1,4 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
+import { DEBOUNCE_TIME } from '@/app/constants';
+import { getDebounceTime } from '@n8n/composables/useDebounce';
 import type { ChangeLocationSearchResult } from '../folders.types';
 import MoveToFolderDropdown from './MoveToFolderDropdown.vue';
 
@@ -7,31 +9,30 @@ const { fetchFolders } = vi.hoisted(() => ({ fetchFolders: vi.fn() }));
 vi.mock('../folders.store', () => ({
 	useFoldersStore: () => ({ fetchFoldersAvailableForMove: fetchFolders }),
 }));
-vi.mock('@n8n/design-system', () => ({
-	N8nText: { template: '<span><slot /></span>' },
-	N8nIcon: { props: ['icon'], template: '<i :data-icon="icon" />' },
-}));
-vi.mock('@n8n/design-system/legacy', async () => {
+vi.mock('@n8n/design-system', async () => {
 	const { defineComponent, ref } = await import('vue');
 
 	return {
-		N8nSelect: defineComponent({
-			name: 'N8nSelect',
-			props: ['modelValue', 'filterable', 'remote', 'remoteMethod', 'teleported', 'popperOptions'],
-			emits: ['update:modelValue'],
+		N8nText: { template: '<span><slot /></span>' },
+		N8nIcon: { props: ['icon'], template: '<i :data-icon="icon" />' },
+		N8nCombobox2: defineComponent({
+			name: 'N8nCombobox2',
+			props: ['modelValue', 'items', 'ignoreFilter', 'teleported', 'loading', 'autoFocus', 'icon'],
+			emits: ['update:modelValue', 'update:searchTerm'],
 			setup(_, { expose }) {
 				const input = ref<HTMLInputElement>();
-				expose({ focus: () => input.value?.focus() });
+				expose({ focusOnInput: () => input.value?.focus() });
 
 				return { input };
 			},
 			template:
-				'<div><input ref="input" data-testid="folder-input" /><slot name="prefix" /><slot /></div>',
+				'<div><input ref="input" data-testid="folder-input" /><template v-for="item in items" :key="item.value"><slot name="item-label" :item="item">{{ item.label }}</slot></template></div>',
 		}),
-		N8nOption: { props: ['label', 'value'], template: '<div><slot /></div>' },
-		N8nLoading: { template: '<div data-testid="loading" />' },
 	};
 });
+vi.mock('@n8n/design-system/legacy', () => ({
+	N8nLoading: { template: '<div data-testid="loading" />' },
+}));
 
 const folder = (id: string, name = id): ChangeLocationSearchResult => ({
 	id,
@@ -88,9 +89,8 @@ describe('MoveToFolderDropdown', () => {
 		expect(wrapper.emitted('location:selected')?.[0]).toEqual([
 			expect.objectContaining({ id: 'project', resource: 'project' }),
 		]);
-		expect(wrapper.findComponent({ name: 'N8nSelect' }).props()).toMatchObject({
-			filterable: true,
-			remote: true,
+		expect(wrapper.findComponent({ name: 'N8nCombobox2' }).props()).toMatchObject({
+			ignoreFilter: true,
 			teleported: true,
 		});
 	});
@@ -108,7 +108,7 @@ describe('MoveToFolderDropdown', () => {
 			},
 		});
 		await flushPromises();
-		const select = wrapper.findComponent({ name: 'N8nSelect' });
+		const select = wrapper.findComponent({ name: 'N8nCombobox2' });
 
 		expect(fetchFolders).toHaveBeenCalledWith('project', 'source', { name: undefined }, 'agent');
 		expect(wrapper.text()).not.toContain('Existing');
@@ -116,7 +116,7 @@ describe('MoveToFolderDropdown', () => {
 		expect(wrapper.text()).toContain('Triage');
 		expect(select.props()).toMatchObject({
 			teleported: false,
-			popperOptions: { strategy: 'fixed' },
+			ignoreFilter: true,
 		});
 
 		select.vm.$emit('update:modelValue', 'target');
@@ -125,27 +125,95 @@ describe('MoveToFolderDropdown', () => {
 	});
 
 	it('searches the same Agent tree and filters the root choice by its workflow label', async () => {
-		const wrapper = mount(MoveToFolderDropdown, {
-			props: { selectedProjectId: 'project', selectedLocation: null, resourceType: 'agent' },
-		});
-		await flushPromises();
-		const select = wrapper.findComponent({ name: 'N8nSelect' });
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const wrapper = mount(MoveToFolderDropdown, {
+				props: { selectedProjectId: 'project', selectedLocation: null, resourceType: 'agent' },
+			});
+			await flushPromises();
+			const select = wrapper.findComponent({ name: 'N8nCombobox2' });
 
-		await select.props('remoteMethod')('Triage');
-		await flushPromises();
+			await select.vm.$emit('update:searchTerm', 'Triage');
+			await vi.advanceTimersByTimeAsync(getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+			await flushPromises();
 
-		expect(fetchFolders).toHaveBeenLastCalledWith(
-			'project',
-			undefined,
-			{ name: 'Triage' },
-			'agent',
-		);
-		expect(wrapper.text()).not.toContain('No folder (project root)');
+			expect(fetchFolders).toHaveBeenLastCalledWith(
+				'project',
+				undefined,
+				{ name: 'Triage' },
+				'agent',
+			);
+			expect(wrapper.text()).not.toContain('No folder (project root)');
 
-		await select.props('remoteMethod')('project root');
-		await flushPromises();
+			await select.vm.$emit('update:searchTerm', 'project root');
+			await vi.advanceTimersByTimeAsync(getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+			await flushPromises();
 
-		expect(wrapper.text()).toContain('No folder (project root)');
+			expect(wrapper.text()).toContain('No folder (project root)');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('keeps the selected folder when the search does not return it', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const selected = folder('archive', 'Archive');
+			const wrapper = mount(MoveToFolderDropdown, {
+				props: { selectedProjectId: 'project', selectedLocation: selected },
+			});
+			await flushPromises();
+			const select = wrapper.findComponent({ name: 'N8nCombobox2' });
+
+			expect(select.props('items')).toEqual(
+				expect.arrayContaining([expect.objectContaining({ value: 'archive', label: 'Archive' })]),
+			);
+
+			const callsBefore = fetchFolders.mock.calls.length;
+			await select.vm.$emit('update:searchTerm', 'Archive');
+			await vi.advanceTimersByTimeAsync(getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+			await flushPromises();
+
+			expect(fetchFolders.mock.calls.length).toBe(callsBefore);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('does not select the project root again after a folder choice and an empty search', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			fetchFolders.mockResolvedValue([folder('archive', 'Archive')]);
+			const wrapper = mount(MoveToFolderDropdown, {
+				props: { selectedProjectId: 'project', selectedLocation: null },
+			});
+			await flushPromises();
+			const select = wrapper.findComponent({ name: 'N8nCombobox2' });
+
+			await select.vm.$emit('update:modelValue', 'archive');
+			expect(wrapper.emitted('location:selected')?.at(-1)).toEqual([
+				expect.objectContaining({ id: 'archive', resource: 'folder' }),
+			]);
+
+			await select.vm.$emit('update:searchTerm', '');
+			await vi.advanceTimersByTimeAsync(getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+			await flushPromises();
+
+			const selected = wrapper.emitted('location:selected') ?? [];
+			expect(selected.at(-1)).toEqual([expect.objectContaining({ id: 'archive' })]);
+			const roots = selected.filter((event) => {
+				const location = event[0];
+				return (
+					typeof location === 'object' &&
+					location !== null &&
+					'resource' in location &&
+					location.resource === 'project'
+				);
+			});
+			expect(roots).toHaveLength(1);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('discards responses from a previous project', async () => {

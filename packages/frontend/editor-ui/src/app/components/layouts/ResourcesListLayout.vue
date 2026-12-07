@@ -27,9 +27,9 @@ import {
 	N8nLink,
 	N8nPagination,
 	N8nRecycleScroller,
+	N8nSelect2,
 	N8nText,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 const route = useRoute();
 const router = useRouter();
 const { callDebounced } = useDebounce();
@@ -341,6 +341,18 @@ const setRowsPerPage = async (numberOfRowsPerPage: number) => {
 	});
 };
 
+const sortItems = computed(() =>
+	props.sortOptions.map((sortOption) => ({
+		value: sortOption,
+		label: getResourceText(`sort.${sortOption}`, `sort.${sortOption}`),
+	})),
+);
+
+const onSortChange = (value: unknown) => {
+	if (typeof value !== 'string') return;
+	void setSorting(value);
+};
+
 const setSorting = async (sort: string, persistUpdate = true) => {
 	sortBy.value = sort;
 	if (persistUpdate) {
@@ -606,21 +618,18 @@ defineExpose({
 								</template>
 							</N8nInput>
 							<div v-if="props.uiConfig.sortEnabled" :class="$style['sort-and-filter']">
-								<N8nSelect
-									v-model="sortBy"
+								<N8nSelect2
+									:model-value="sortBy"
+									:items="sortItems"
 									size="small"
 									:class="$style.resourceList"
 									data-test-id="resources-list-sort"
-									@change="setSorting(sortBy)"
+									@update:model-value="onSortChange"
 								>
-									<N8nOption
-										v-for="sortOption in sortOptions"
-										:key="sortOption"
-										data-test-id="resources-list-sort-item"
-										:value="sortOption"
-										:label="getResourceText(`sort.${sortOption}`, `sort.${sortOption}`)"
-									/>
-								</N8nSelect>
+									<template #item-label="{ item }">
+										<span data-test-id="resources-list-sort-item">{{ item.label }}</span>
+									</template>
+								</N8nSelect2>
 							</div>
 							<div v-if="props.uiConfig.showFiltersDropdown" :class="$style['sort-and-filter']">
 								<ResourceFiltersDropdown

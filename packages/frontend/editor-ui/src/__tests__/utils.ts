@@ -55,16 +55,34 @@ export const SETTINGS_STORE_DEFAULT_STATE: ISettingsState = {
 	saveManualExecutions: false,
 };
 
+function chevronTrigger(root: ParentNode): HTMLElement | null {
+	const buttons = root.querySelectorAll('button[tabindex="-1"]');
+	const button = buttons.item(buttons.length - 1);
+	return button instanceof HTMLElement ? button : null;
+}
+
 export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	// The Element Plus menu is portaled onto the body. A dialog sets pointer-events: none
 	// there, and user-event will not open the menu. Restore the body style after the click
 	// so the dialog keeps its modal lock. The menu keeps its own pointer-events so the
 	// returned items stay clickable. Remove both assignments when these controls use Reka.
-	const combobox = within(dropdownTriggerParent).getByRole('combobox');
+	const combobox =
+		dropdownTriggerParent.getAttribute('role') === 'combobox'
+			? dropdownTriggerParent
+			: within(dropdownTriggerParent).getByRole('combobox');
+	// A click on a combobox input can choose the first option and close the menu.
+	// The clear button is the first button when a value is set. The chevron has tabindex -1.
+	// A select trigger is the combobox itself.
+	const opener =
+		combobox instanceof HTMLInputElement
+			? (chevronTrigger(dropdownTriggerParent) ?? combobox)
+			: combobox;
 	const previousPointerEvents = document.body.style.pointerEvents;
 	document.body.style.pointerEvents = 'auto';
 	try {
-		await userEvent.click(combobox);
+		await userEvent.click(opener, {
+			pointerEventsCheck: PointerEventsCheckLevel.Never,
+		});
 	} finally {
 		document.body.style.pointerEvents = previousPointerEvents;
 	}
@@ -72,7 +90,7 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	const contentId = combobox.getAttribute('aria-controls');
 	if (contentId?.includes('reka-')) {
 		const content = await waitFor(() => {
-			const node = document.getElementById(contentId);
+			const node = document.querySelector('[role="listbox"][data-state="open"]');
 			expect(node).toBeInTheDocument();
 			return node as HTMLElement;
 		});

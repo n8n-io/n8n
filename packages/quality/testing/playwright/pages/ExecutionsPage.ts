@@ -136,7 +136,9 @@ export class ExecutionsPage extends BasePage {
 	}
 
 	getStatusSelectCombobox(): Locator {
-		return this.getStatusSelect().getByRole('combobox');
+		const select = this.getStatusSelect();
+		// Select2 puts role="combobox" on the trigger that also carries the test id.
+		return select.and(this.page.getByRole('combobox')).or(select.getByRole('combobox'));
 	}
 
 	getFilterStartDateInput(): Locator {

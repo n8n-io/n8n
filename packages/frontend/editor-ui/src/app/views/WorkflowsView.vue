@@ -124,9 +124,10 @@ import {
 	N8nInlineTextEdit,
 	N8nInputLabel,
 	N8nLink,
+	N8nSelect2,
 	N8nText,
 } from '@n8n/design-system';
-import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nLoading } from '@n8n/design-system/legacy';
 
 const SEARCH_DEBOUNCE_TIME = getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH);
 const FILTERS_DEBOUNCE_TIME = 100;
@@ -574,6 +575,27 @@ const statusFilterOptions = computed(() => [
 		value: StatusFilter.DEACTIVATED,
 	},
 ]);
+
+// N8nSelect2 skips an empty value. "All" stays an empty filter and uses this stand-in.
+const STATUS_FILTER_ALL = 'all';
+
+const statusItems = computed(() =>
+	statusFilterOptions.value.map((option) => ({
+		label: option.label,
+		value: option.value === StatusFilter.ALL ? STATUS_FILTER_ALL : option.value,
+	})),
+);
+
+const statusFilterValue = computed(() =>
+	filters.value.status === StatusFilter.ACTIVE || filters.value.status === StatusFilter.DEACTIVATED
+		? filters.value.status
+		: STATUS_FILTER_ALL,
+);
+
+function onStatusFilter(setKeyValue: (key: string, value: unknown) => void, value: unknown) {
+	if (typeof value !== 'string') return;
+	setKeyValue('status', value === STATUS_FILTER_ALL ? StatusFilter.ALL : value);
+}
 
 const showReadyToRunWorkflowsCallout = computed(() => {
 	const isEnabled = readyToRunWorkflowsStore.isFeatureEnabled;
@@ -2583,20 +2605,13 @@ const onNameSubmit = async (name: string) => {
 					color="text-base"
 					class="mb-3xs"
 				/>
-				<N8nSelect
+				<N8nSelect2
 					data-test-id="status-dropdown"
-					:model-value="filters.status"
-					@update:model-value="setKeyValue('status', $event)"
-				>
-					<N8nOption
-						v-for="option in statusFilterOptions"
-						:key="option.label"
-						:label="option.label"
-						:value="option.value"
-						data-test-id="status"
-					>
-					</N8nOption>
-				</N8nSelect>
+					:model-value="statusFilterValue"
+					:items="statusItems"
+					size="large"
+					@update:model-value="onStatusFilter(setKeyValue, $event)"
+				/>
 			</div>
 			<div class="mb-s">
 				<N8nCheckbox
