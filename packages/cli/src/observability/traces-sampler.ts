@@ -49,7 +49,8 @@ const SAMPLERS_BY_NAME = new Map<string, SamplerEntry>([
 ]);
 
 function tracesSamplerFor(value: string | undefined): TracesSampler {
-	const name = value?.trim().toLowerCase() || DEFAULT_NAME;
+	// The OTel SDK reads the same variable for the @n8n/agents providers and matches the name exactly.
+	const name = value ?? DEFAULT_NAME;
 	const entry = SAMPLERS_BY_NAME.get(name);
 	if (entry) return { name, usesSampleRate: entry.usesSampleRate, samplerFor: entry.build };
 

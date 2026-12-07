@@ -55,15 +55,6 @@ describe('tracesSamplerFromEnv', () => {
 		expect(tracesSampler.unknownName).toBeUndefined();
 	});
 
-	it('reads a name in any case with spaces around it', () => {
-		process.env.OTEL_TRACES_SAMPLER = ' Always_On ';
-
-		const tracesSampler = tracesSamplerFromEnv();
-
-		expect(tracesSampler.name).toBe('always_on');
-		expect(tracesSampler.samplerFor(0.25).toString()).toBe(new AlwaysOnSampler().toString());
-	});
-
 	it('uses the default sampler for a value of only spaces', () => {
 		process.env.OTEL_TRACES_SAMPLER = '   ';
 
@@ -73,21 +64,26 @@ describe('tracesSamplerFromEnv', () => {
 		expect(tracesSampler.unknownName).toBeUndefined();
 	});
 
-	it.each(['jaeger_remote', 'parentbased_jaeger_remote', 'xray', 'always-on'])(
-		'uses the default sampler for the value %s that n8n does not support',
-		(value) => {
-			process.env.OTEL_TRACES_SAMPLER = value;
+	it.each([
+		'jaeger_remote',
+		'parentbased_jaeger_remote',
+		'xray',
+		'always-on',
+		'ALWAYS_OFF',
+		'Always_On',
+		' always_on ',
+	])('uses the default sampler for the value %s that n8n does not support', (value) => {
+		process.env.OTEL_TRACES_SAMPLER = value;
 
-			const tracesSampler = tracesSamplerFromEnv();
+		const tracesSampler = tracesSamplerFromEnv();
 
-			expect(tracesSampler.name).toBe('parentbased_traceidratio');
-			expect(tracesSampler.usesSampleRate).toBe(true);
-			expect(tracesSampler.samplerFor(0.25).toString()).toBe(
-				new ParentBasedSampler({ root: new TraceIdRatioBasedSampler(0.25) }).toString(),
-			);
-			expect(tracesSampler.unknownName).toBe(value);
-		},
-	);
+		expect(tracesSampler.name).toBe('parentbased_traceidratio');
+		expect(tracesSampler.usesSampleRate).toBe(true);
+		expect(tracesSampler.samplerFor(0.25).toString()).toBe(
+			new ParentBasedSampler({ root: new TraceIdRatioBasedSampler(0.25) }).toString(),
+		);
+		expect(tracesSampler.unknownName).toBe(value);
+	});
 
 	it('reports OTEL_TRACES_SAMPLER_ARG and takes the ratio from the sample rate', () => {
 		process.env.OTEL_TRACES_SAMPLER = 'traceidratio';

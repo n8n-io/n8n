@@ -115,7 +115,7 @@ export class OtelService {
 		const { name, usesSampleRate, unknownName, ignoredSamplerArg } = this.tracesSampler;
 		if (unknownName !== undefined) {
 			this.logger.warn(
-				'Ignored the value of OTEL_TRACES_SAMPLER, because n8n does not support it. n8n uses the default sampler parentbased_traceidratio.',
+				'Ignored the value of OTEL_TRACES_SAMPLER, because n8n does not support it. Write the sampler name in lower case. n8n uses the default sampler parentbased_traceidratio.',
 				{ unknown: unknownName },
 			);
 		}

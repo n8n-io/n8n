@@ -122,12 +122,13 @@ rate: `N8N_OTEL_TRACES_SAMPLE_RATE` or the saved setting.
 | `parentbased_always_off`   | `ParentBased(root: AlwaysOff)`                           |
 | `parentbased_traceidratio` | `ParentBased(root: TraceIdRatioBased(rate))`             |
 
-- n8n reads the variable one time at startup, so a change needs a restart. n8n reads the name
-  in any case. Set the same value on the main, worker and webhook processes.
+- n8n reads the variable one time at startup, so a change needs a restart. Write the name in
+  lower case and without spaces, as the OTel SDK requires. Set the same value on the main,
+  worker and webhook processes.
 - A change of the sample rate in the settings applies without a restart and keeps the sampler.
 - n8n logs one line at startup in each of these cases:
-  - A value that n8n does not support, such as `jaeger_remote`, `parentbased_jaeger_remote` or
-    `xray`: a warning. n8n then uses the default sampler.
+  - A value that n8n does not support, such as `jaeger_remote`, `parentbased_jaeger_remote`,
+    `xray` or `ALWAYS_ON`: a warning. n8n then uses the default sampler.
   - A sampler that does not use a rate, such as `always_on`: an info line that says the sample
     rate has no effect.
   - `OTEL_TRACES_SAMPLER_ARG` is set: a warning that the n8n OTel export ignores it.
@@ -139,9 +140,9 @@ rate: `N8N_OTEL_TRACES_SAMPLE_RATE` or the saved setting.
 
 The variable does not apply to all of n8n. The two tracer providers of `@n8n/agents`
 (`createLangSmithTracer` and `createOtlpTracer`) get no sampler from n8n, so the OTel SDK applies
-`OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` to them with its own rules: the names must be
-in lower case, and the ratio comes from `OTEL_TRACES_SAMPLER_ARG`. With `always_off`, the n8n
-Assistant sends no LangSmith traces.
+`OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` to them with its own rules: the ratio comes
+from `OTEL_TRACES_SAMPLER_ARG`, and a value that the SDK does not support gives
+`parentbased_always_on`. With `always_off`, the n8n Assistant sends no LangSmith traces.
 
 Up to 2.46, the sampler was `TraceIdRatioBased(rate)`. From 2.47.0, it is
 `ParentBased(root: TraceIdRatioBased(rate))`, so the sampled flag of an inbound `traceparent`

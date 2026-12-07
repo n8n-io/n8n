@@ -680,7 +680,7 @@ describe('OtelService', () => {
 			afterEach(clearSamplerEnv);
 
 			const UNKNOWN_SAMPLER =
-				'Ignored the value of OTEL_TRACES_SAMPLER, because n8n does not support it. n8n uses the default sampler parentbased_traceidratio.';
+				'Ignored the value of OTEL_TRACES_SAMPLER, because n8n does not support it. Write the sampler name in lower case. n8n uses the default sampler parentbased_traceidratio.';
 			const NO_SAMPLE_RATE =
 				'The sampler from OTEL_TRACES_SAMPLER does not use a sample rate, so the trace sample rate has no effect.';
 
