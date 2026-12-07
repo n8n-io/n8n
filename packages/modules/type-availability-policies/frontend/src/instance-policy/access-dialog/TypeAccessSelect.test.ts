@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import TypeAccessSelect from './TypeAccessSelect.vue';
 
 // The menu does not open in jsdom, so a native select stands in for it.
+// The stub draws #item-leading for the selected value, as N8nSelect2 does on the trigger.
 vi.mock('@n8n/design-system', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	N8nSelect2: {
@@ -12,8 +13,21 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 		inheritAttrs: false,
 		props: ['modelValue', 'disabled', 'items', 'size'],
 		emits: ['update:modelValue'],
+		computed: {
+			selectedItem(this: { items?: unknown[]; modelValue?: string | number }) {
+				const items = this.items;
+				if (!items) return undefined;
+				return items.find((item) => {
+					if (typeof item !== 'object' || item === null || !('value' in item)) return false;
+					const { value } = item;
+					return (
+						(typeof value === 'string' || typeof value === 'number') && value === this.modelValue
+					);
+				});
+			},
+		},
 		template:
-			'<div><slot /><select v-bind="$attrs" :value="modelValue ?? \'\'" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in items" :key="item.value" :value="item.value">{{ item.label }}</option></select></div>',
+			'<div><slot v-if="selectedItem" name="item-leading" :item="selectedItem" :ui="{}" /><slot /><select v-bind="$attrs" :value="modelValue ?? \'\'" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in items" :key="item.value" :value="item.value">{{ item.label }}</option></select></div>',
 	},
 }));
 

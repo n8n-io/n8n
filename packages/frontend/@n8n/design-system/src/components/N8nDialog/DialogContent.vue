@@ -114,14 +114,15 @@ const needsFallbackDescription = computed(() => !!props.ariaDescription);
  * Portaled UI that belongs to a control inside the dialog.
  * It is mounted outside the dialog, so a click on it looks like an outside click.
  *
- * Element Plus dropdowns teleport to the body. CodeMirror suggestion tooltips
+ * Element Plus dropdowns teleport to the body. Reka UI menus teleport to the body
+ * inside `[data-reka-popper-content-wrapper]`. CodeMirror suggestion tooltips
  * mount in `#cm-tooltip-container`. Toasts mount on the body too. Closing a
  * toast must not close the dialog.
  *
  * TODO: Drop the Element Plus selectors once those components use Reka UI.
  */
 const PORTALED_INTERACTIVE_SELECTOR =
-	'.el-popper, .el-select-dropdown, .el-overlay, .el-notification, .cm-tooltip';
+	'.el-popper, .el-select-dropdown, .el-overlay, .el-notification, .cm-tooltip, [data-reka-popper-content-wrapper]';
 
 function handleInteractOutside(e: Event) {
 	const target = e.target instanceof Element ? e.target : null;
@@ -362,11 +363,12 @@ function handleEscapeKeyDown(event: KeyboardEvent) {
 <style lang="scss">
 /* A modal dialog sets pointer-events: none on the body.
    Portaled content outside the dialog must opt back in, or a click passes through it.
-   That closes a CodeMirror suggestion list without applying the selected value,
+   That closes a menu or a CodeMirror suggestion list without applying the selected value,
    and the list cannot scroll. */
 .el-popper,
 .el-notification,
-.cm-tooltip {
+.cm-tooltip,
+[data-reka-popper-content-wrapper] {
 	pointer-events: auto;
 }
 </style>
