@@ -219,6 +219,18 @@ describe('toExecutionItems', () => {
 			{ json: { n: 2 }, binary },
 		]);
 	});
+
+	it('puts the files into `json._files` in combined binary mode', () => {
+		const png = { id: 'filesystem-v2:a', data: 'filesystem-v2', mimeType: 'image/png' };
+		const pdf = { id: 'filesystem-v2:b', data: 'filesystem-v2', mimeType: 'application/pdf' };
+
+		expect(
+			toExecutionItems(
+				[{ json: { n: 1 } }, { json: { n: 2, _files: { doc: pdf } }, binary: { data: png } }],
+				'combined',
+			),
+		).toEqual([{ json: { n: 1 } }, { json: { n: 2, _files: { doc: pdf, data: png } } }]);
+	});
 });
 
 describe('collectAncestorNames', () => {

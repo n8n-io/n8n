@@ -1,3 +1,4 @@
+import { isRecord } from '@n8n/utils/is-record';
 import type {
 	AiAgentRequest,
 	FromAIArgument,
@@ -9,8 +10,11 @@ import type {
 	IPinData,
 	IRunData,
 	ITaskData,
+	WorkflowSettingsBinaryMode,
 } from 'n8n-workflow';
 import {
+	BINARY_IN_JSON_PROPERTY,
+	BINARY_MODE_COMBINED,
 	mapConnectionsByDestination,
 	MCP_CLIENT_TOOL_NODE_TYPE,
 	NodeConnectionTypes,
@@ -760,12 +764,25 @@ export function buildToolAgentRequest(args: {
  * `sdkPinDataToRuntime`: the model hands us arbitrary JSON, and the engine
  * validates the deeper shape when the node reads it. A `binary` entry points
  * to stored bytes, such as a conversation file.
+ *
+ * In combined binary mode, nodes read files from `json._files` only. The engine
+ * moves files there only for the output of a node that runs, and mocked items
+ * go in as run data of the parents, so the files go into the JSON here.
  */
 export function toExecutionItems(
 	items: Array<{ json: Record<string, unknown>; binary?: IBinaryKeyData }>,
+	binaryMode?: WorkflowSettingsBinaryMode,
 ): INodeExecutionData[] {
-	return items.map(({ json, binary }) => ({
-		json: (json ?? {}) as IDataObject,
-		...(binary ? { binary } : {}),
-	}));
+	return items.map(({ json, binary }) => {
+		const itemJson = (json ?? {}) as IDataObject;
+		if (!binary) return { json: itemJson };
+		if (binaryMode !== BINARY_MODE_COMBINED) return { json: itemJson, binary };
+		const existing = itemJson[BINARY_IN_JSON_PROPERTY];
+		return {
+			json: {
+				...itemJson,
+				[BINARY_IN_JSON_PROPERTY]: { ...(isRecord(existing) ? existing : {}), ...binary },
+			},
+		};
+	});
 }

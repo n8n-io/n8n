@@ -7728,6 +7728,22 @@ describe('createExecutionAdapter runStep()', () => {
 		expect(withoutFiles.binaryDataAccess).toBeUndefined();
 	});
 
+	it('puts the mock input files where nodes look for them in combined binary mode', async () => {
+		const png = { id: 'filesystem-v2:a', data: 'filesystem-v2', mimeType: 'image/png' };
+		const other = { id: 'filesystem-v2:other', data: 'filesystem-v2', mimeType: 'image/png' };
+		const combinedWorkflow = { ...chainWorkflow, settings: { binaryMode: 'combined' } };
+
+		const { runData } = await runStepOn(combinedWorkflow, 'Send', {
+			mockInput: [{ json: { _files: { forged: other } }, binary: { data: png } }],
+		});
+
+		expect(runData.runData.Fetch[0].data.main[0]).toEqual([
+			{ json: { _files: { forged: other, data: png } } },
+		]);
+		// Only a file that the tool resolved gets a grant, not a binary that the model wrote into the JSON.
+		expect(runData.binaryDataAccess).toEqual([png.id]);
+	});
+
 	it('leaves run data unset in queue mode for a chain run, so the worker runs the chain', async () => {
 		const { runData } = await runStepOn(chainWorkflow, 'Send', undefined, { queueMode: true });
 
