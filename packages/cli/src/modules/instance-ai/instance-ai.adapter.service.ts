@@ -2013,20 +2013,6 @@ export class InstanceAiAdapterService {
 				});
 				assertExecutionTimeoutWithinMax(settings.executionTimeout, maxExecutionTimeout);
 
-				// Strip redactionPolicy if the user lacks the required scope —
-				// mirrors the check in WorkflowCreationService.createWorkflow().
-				if (settings.redactionPolicy !== undefined && settings.redactionPolicy !== 'none') {
-					const canUpdateRedaction = await userHasScopes(
-						user,
-						['workflow:enableRedaction'],
-						false,
-						{ projectId },
-					);
-					if (!canUpdateRedaction) {
-						delete settings.redactionPolicy;
-					}
-				}
-
 				// Checked before the create, so a workflow that cannot be marked is not written.
 				if (options?.markAsAiTemporary && !markers && !threadId) {
 					throw new UnexpectedError(
@@ -2044,7 +2030,12 @@ export class InstanceAiAdapterService {
 						connections: {},
 						settings,
 					} as Partial<WorkflowEntity>),
-					{ projectId, source: 'n8n-ai', skipHistoryVersion: true },
+					{
+						projectId,
+						source: 'n8n-ai',
+						skipHistoryVersion: true,
+						...(placement ? { parentFolderId: placement.id } : {}),
+					},
 				);
 
 				// Now update with actual nodes — this creates the WorkflowHistory entry
@@ -2082,7 +2073,6 @@ export class InstanceAiAdapterService {
 
 					updated = await workflowService.update(user, updateData, saved.id, {
 						source: 'n8n-ai',
-						...(placement ? { parentFolderId: placement.id } : {}),
 					});
 				} catch (error) {
 					logger.warn('AI-builder workflow save failed', {

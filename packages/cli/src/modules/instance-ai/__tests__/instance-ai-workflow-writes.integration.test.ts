@@ -1,6 +1,8 @@
 import { LicenseState } from '@n8n/backend-common';
 import {
+	createTeamProject,
 	createWorkflow,
+	linkUserToProject,
 	mockInstance,
 	shareWorkflowWithUsers,
 	testDb,
@@ -24,6 +26,7 @@ import { License } from '@/license';
 import { InstanceRedactionEnforcementService } from '@/modules/redaction/instance-redaction-enforcement.service';
 import { Push } from '@/push';
 import { CacheService, EventService, TelemetryProxy } from '@n8n/backend-services';
+import { createFolder } from '@test-integration/db/folders';
 import { createMember, createOwner } from '@test-integration/db/users';
 
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
@@ -310,6 +313,56 @@ describe('Instance AI workflow writes (integration)', () => {
 			} finally {
 				await floor.set('off');
 				licensed.mockRestore();
+			}
+		});
+
+		it('drops a redaction policy from the source when the user may not set one', async () => {
+			const licensed = vi
+				.spyOn(Container.get(LicenseState), 'isDataRedactionLicensed')
+				.mockReturnValue(true);
+			const project = await createTeamProject();
+			await linkUserToProject(editingUser, project, 'project:editor');
+
+			try {
+				const created = await adapterService
+					.createContext(editingUser, { threadId: 'thread-1', projectId: project.id })
+					.workflowService.createFromWorkflowJSON({
+						...workflowJson('Built by AI'),
+						settings: { redactionPolicy: 'all' },
+					} as WorkflowJSON);
+
+				const stored = await workflowRepository.findOneByOrFail({ id: created.id });
+				expect(stored.settings?.redactionPolicy).toBeUndefined();
+			} finally {
+				licensed.mockRestore();
+			}
+		});
+
+		it('creates the workflow in the requested folder', async () => {
+			const foldersLicensed = vi.spyOn(Container.get(License), 'isLicensed').mockReturnValue(true);
+			const project = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
+				agentUser.id,
+			);
+			const folder = await createFolder(project, { name: 'Reports' });
+
+			try {
+				const created = await adapterService
+					.createContext(agentUser, {
+						threadId: 'thread-1',
+						projectId: project.id,
+						folderExplorationEnabled: true,
+					})
+					.workflowService.createFromWorkflowJSON(workflowJson('Built by AI'), {
+						folderId: folder.id,
+					});
+
+				const stored = await workflowRepository.findOneOrFail({
+					where: { id: created.id },
+					relations: { parentFolder: true },
+				});
+				expect(stored.parentFolder?.id).toBe(folder.id);
+			} finally {
+				foldersLicensed.mockRestore();
 			}
 		});
 

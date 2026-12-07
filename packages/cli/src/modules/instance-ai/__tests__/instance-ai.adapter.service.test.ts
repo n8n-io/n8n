@@ -4017,15 +4017,14 @@ describe('createWorkflowAdapter', () => {
 			const minimalJson = { name: 'Placed workflow', nodes: [], connections: {} } as never;
 
 			it('creates the workflow inside the resolved folder', async () => {
-				const { adapter, mockWorkflowService, mockUser } = withFolders();
+				const { adapter, mockWorkflowCreationService, mockUser } = withFolders();
 
 				await adapter.createFromWorkflowJSON(minimalJson, { folderPath: 'Clients/Acme' });
 
-				expect(mockWorkflowService.update).toHaveBeenCalledWith(
+				expect(mockWorkflowCreationService.createWorkflow).toHaveBeenCalledWith(
 					mockUser,
 					expect.anything(),
-					'wf-new',
-					{ source: 'n8n-ai', parentFolderId: 'acme' },
+					expect.objectContaining({ parentFolderId: 'acme' }),
 				);
 			});
 
