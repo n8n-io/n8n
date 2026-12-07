@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useDropdownMenuItemControls } from '@/app/composables/useDropdownMenuItemControls';
 import { getRelativeDate } from '@/features/ai/chatHub/chat.utils';
 import { N8nActionDropdown, N8nDropdownMenu, N8nIconButton, N8nText } from '@n8n/design-system';
 import type { ActionDropdownItem, DropdownMenuItemProps } from '@n8n/design-system';
@@ -167,8 +166,6 @@ const handleItemDoubleClick = (item: ChatHistoryItem) => {
 };
 
 onBeforeUnmount(cancelPendingItemClick);
-
-useDropdownMenuItemControls(contentId);
 
 // Hovering a row, the edited one too, moves focus to that row or to the search input.
 // That blurs the rename input and ends the rename, so rows get no hover while editing.

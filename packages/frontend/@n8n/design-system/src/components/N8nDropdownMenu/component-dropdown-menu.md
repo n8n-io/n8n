@@ -60,6 +60,12 @@ It's built on Reka UI's `DropdownMenu` for accessibility and interaction pattern
 - `loading` Custom loading state
 - `empty` Custom empty state when no items
 
+**Keyboard**
+
+- Tab and Shift+Tab move focus between the search input and the controls in item slots, for example a button in `item-trailing`. Tab closes the menu when no control is left in that direction.
+- Enter on a button in an item slot clicks that button. The menu does not select the highlighted item.
+- A click on a button in an item slot also reaches the item and selects it. Stop the click in the slot (`@click.stop`) when the button must not select the item.
+
 **Types**
 
 ```typescript

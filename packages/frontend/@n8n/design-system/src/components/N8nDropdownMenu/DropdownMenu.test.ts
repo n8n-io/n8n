@@ -923,6 +923,83 @@ describe('N8nDropdownMenu', () => {
 			// The header id is never emitted as a selection.
 			expect(wrapper.emitted('select')?.flat()).not.toContain('section');
 		});
+
+		describe('controls in item slots', () => {
+			function renderWithTrailingButtons() {
+				const onAction = vi.fn();
+				const onSelect = vi.fn();
+				render(
+					defineComponent({
+						components: { DropdownMenu },
+						setup: () => ({ items: createItems(2), onAction, onSelect }),
+						template: `
+							<DropdownMenu :items="items" :model-value="true" searchable @select="onSelect">
+								<template #item-trailing="{ item }">
+									<button type="button" @click.stop="onAction(item.id)">Action {{ item.id }}</button>
+								</template>
+							</DropdownMenu>
+						`,
+					}),
+				);
+				return { onAction, onSelect };
+			}
+
+			async function focusSearch() {
+				const search = await waitFor(() => {
+					const input = document.querySelector<HTMLElement>('input[type="text"]');
+					if (!input) throw new Error('Search input not found');
+					return input;
+				});
+				search.focus();
+				return search;
+			}
+
+			function getButton(name: string) {
+				const button = [...document.querySelectorAll('button')].find(
+					(element) => element.textContent === name,
+				);
+				if (!button) throw new Error(`${name} not found`);
+				return button;
+			}
+
+			it('moves focus between the search input and the controls with Tab and Shift+Tab', async () => {
+				renderWithTrailingButtons();
+				const search = await focusSearch();
+
+				await userEvent.tab();
+				expect(getButton('Action item-0')).toHaveFocus();
+				await userEvent.tab();
+				expect(getButton('Action item-1')).toHaveFocus();
+				await userEvent.tab({ shift: true });
+				await userEvent.tab({ shift: true });
+				expect(search).toHaveFocus();
+				expect(document.querySelector('[role="menu"]')).toBeInTheDocument();
+			});
+
+			it('activates the focused control with Enter and does not select the item', async () => {
+				const { onAction, onSelect } = renderWithTrailingButtons();
+				await focusSearch();
+
+				await userEvent.tab();
+				await userEvent.keyboard('{Enter}');
+
+				expect(onAction).toHaveBeenCalledWith('item-0');
+				expect(onSelect).not.toHaveBeenCalled();
+			});
+
+			it('closes the menu on Tab from the last control', async () => {
+				renderWithTrailingButtons();
+				await focusSearch();
+
+				await userEvent.tab();
+				await userEvent.tab();
+				await userEvent.tab();
+
+				await waitFor(() => {
+					expect(document.querySelector('[role="menu"]')).not.toBeInTheDocument();
+				});
+			});
+		});
 	});
 
 	describe('external search mode', () => {
