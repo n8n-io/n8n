@@ -1317,9 +1317,9 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		it('removeProjectLimits throws NotFoundError for an unknown project', async () => {
-			await expect(
-				assignmentService.removeProjectLimits('unknown-project', ACTOR),
-			).rejects.toThrow(NotFoundError);
+			await expect(assignmentService.removeProjectLimits('unknown-project', ACTOR)).rejects.toThrow(
+				NotFoundError,
+			);
 		});
 
 		it('removeProjectLimits throws BadRequestError for a personal project', async () => {
@@ -1331,9 +1331,9 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		it('removeProjectLimits emits no event and writes no audit row for an invalid project', async () => {
-			await expect(
-				assignmentService.removeProjectLimits('unknown-project', ACTOR),
-			).rejects.toThrow(NotFoundError);
+			await expect(assignmentService.removeProjectLimits('unknown-project', ACTOR)).rejects.toThrow(
+				NotFoundError,
+			);
 
 			expect(events).toEqual([]);
 			expect(await readAuditRows()).toEqual([]);
