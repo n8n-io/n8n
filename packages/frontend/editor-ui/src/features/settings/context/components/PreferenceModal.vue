@@ -15,8 +15,10 @@ import {
 	N8nIcon,
 	N8nInputLabel,
 	N8nText,
+	updatedIconSet,
+	type IconName,
+	type IconOrEmoji,
 } from '@n8n/design-system';
-import type { IconOrEmoji } from '@n8n/design-system';
 import { useUsersStore } from '@n8n/stores/users.store';
 import type { Rule, RuleGroup } from '@/Interface';
 
@@ -201,8 +203,23 @@ const scopeOptions = computed<ScopeOption[]>(() => {
 	);
 });
 
+function isIconName(value: string): value is IconName {
+	return value in updatedIconSet;
+}
+
+/** The closed field draws the leading slot only when the item has an icon. */
+function closedFieldIcon(icon: IconOrEmoji): IconName {
+	if (icon.type === 'icon' && isIconName(icon.value)) return icon.value;
+	// An emoji has no icon name. Any real name keeps the leading slot.
+	return 'layers';
+}
+
 const scopeItems = computed(() =>
-	scopeOptions.value.map((option) => ({ value: option.value, label: option.label })),
+	scopeOptions.value.map((option) => ({
+		value: option.value,
+		label: option.label,
+		icon: closedFieldIcon(option.icon),
+	})),
 );
 
 function scopeIcon(value: string | undefined) {
