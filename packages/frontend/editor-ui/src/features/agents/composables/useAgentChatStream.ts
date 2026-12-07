@@ -877,12 +877,29 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		forTarget.set(key, entry);
 	}
 
+	/**
+	 * The last assistant message of the running turn: the cursor, or else the
+	 * last assistant message after the most recent user message. Undefined when
+	 * the turn has no assistant message yet.
+	 */
+	function findLastAssistantOfTurn(session: StreamSession): ChatMessage | undefined {
+		if (session.current) return session.current;
+		for (let index = messages.value.length - 1; index >= 0; index--) {
+			const message = messages.value[index];
+			if (message.role === CHAT_MESSAGE_ROLE.USER) return undefined;
+			if (message.role === CHAT_MESSAGE_ROLE.ASSISTANT) return message;
+		}
+		return undefined;
+	}
+
 	function attachGuardrailNotice(
 		session: StreamSession,
 		code: string,
 		reason: GuardrailRouteFailureReason,
 	): void {
-		const msg = ensureCurrent(session);
+		// The notice arrives while a tool runs, after `finish-step` cleared the cursor.
+		// Minting a bubble here would split the tool run and the final answer.
+		const msg = findLastAssistantOfTurn(session) ?? ensureCurrent(session);
 		const notices = msg.guardrailNotices ?? [];
 		if (notices.some((notice) => notice.code === code && notice.reason === reason)) return;
 		msg.guardrailNotices = [...notices, { id: crypto.randomUUID(), code, reason }];

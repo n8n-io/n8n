@@ -2046,6 +2046,39 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		]);
 	});
 
+	it('attaches a review-failed callout to the tool-call message instead of minting a bubble', async () => {
+		// `finish-step` clears the stream cursor before the tool runs, so the
+		// notice arrives with no current message.
+		const events: AgentSseEvent[] = [
+			{ type: 'start-step' },
+			{ type: 'tool-call', toolCallId: 'tc-1', toolName: 'lookup', input: { query: 'a secret' } },
+			{ type: 'finish-step' },
+			{
+				type: 'guardrail-notice',
+				code: 'guardrail.keywords.g1',
+				outcome: 'approval-failed',
+				reason: 'no_trigger',
+			},
+			{ type: 'tool-result', toolCallId: 'tc-1', toolName: 'lookup', output: { hit: true } },
+			{ type: 'start-step' },
+			{ type: 'text-delta', id: 't-1', delta: 'final answer' },
+			{ type: 'finish-step' },
+			{ type: 'done' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook(undefined, { budgetCards: true });
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		const assistants = hook.messages.value.filter((message) => message.role === 'assistant');
+		expect(assistants).toHaveLength(2);
+		expect(assistants[0].toolCalls?.map((call) => call.toolCallId)).toEqual(['tc-1']);
+		expect(assistants[0].guardrailNotices?.map((notice) => notice.reason)).toEqual(['no_trigger']);
+		expect(assistants[1].content).toBe('final answer');
+		expect(assistants[1].guardrailNotices).toBeUndefined();
+	});
+
 	it('ignores a review-failed notice off the preview surface', async () => {
 		const events: AgentSseEvent[] = [
 			{ type: 'text-delta', id: 't-1', delta: 'partial' },
