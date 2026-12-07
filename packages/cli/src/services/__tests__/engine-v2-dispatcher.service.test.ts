@@ -487,6 +487,28 @@ describe('EngineV2Dispatcher', () => {
 			expect(graph.nodes.find(({ id }) => id === SET_NODE.id)).not.toHaveProperty('idempotent');
 		});
 
+		it('refuses a sub-node connection type that the target node type has no input for', async () => {
+			const memory = node('memory-id', 'Memory', 'memory');
+			nodeTypes.getByNameAndVersion.mockImplementation(() =>
+				mock<INodeType>({
+					description: { properties: [], inputs: ['main'], outputs: ['main', 'ai_memory'] },
+				}),
+			);
+			const data = runData({
+				workflowData: workflow({
+					nodes: [MANUAL_TRIGGER, SET_NODE, memory],
+					connections: {
+						...workflow().connections,
+						[memory.name]: { ai_memory: [[{ node: SET_NODE.name, type: 'ai_memory', index: 0 }]] },
+					},
+				}),
+			});
+
+			await expect(dispatcher.start(data)).rejects.toThrow(
+				'Node "Memory" cannot connect to "Edit Fields" with a "ai_memory" connection.',
+			);
+		});
+
 		it('converts only the branch of the selected manual trigger', async () => {
 			const otherTrigger = node(
 				'other-trigger-id',

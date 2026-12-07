@@ -37,21 +37,28 @@ export async function toEngineWorkflowPayload({
 	triggerName?: string;
 	triggerOutputs: INodeExecutionData[][];
 	allowNonTriggerRoot?: boolean;
-	/** For the idempotency annotation of each node, which the graph records. */
+	/** For the idempotency annotation of each node and the check of sub-node connections. */
 	nodeTypes: INodeTypes;
 }): Promise<EngineWorkflowPayload> {
 	// Lazily imported: a top-level import would pull the v1 step executor and
 	// its dependencies into every n8n process, including ones with the module off.
-	const { V1WorkflowConverter, createIdempotencyResolver, toStepOutputs } = await import(
-		'@n8n/node-engine-compatibility'
-	);
+	const {
+		V1WorkflowConverter,
+		createIdempotencyResolver,
+		toStepOutputs,
+		withSubNodeConnectionCheck,
+	} = await import('@n8n/node-engine-compatibility');
 	const slots = toStepOutputs(triggerOutputs);
-
-	return {
-		graph: new V1WorkflowConverter().convert(graphSource, triggerName, {
+	const graph = await withSubNodeConnectionCheck(graphSource, nodeTypes, (isConnectionAllowed) =>
+		new V1WorkflowConverter().convert(graphSource, triggerName, {
 			allowNonTriggerRoot,
 			isIdempotent: createIdempotencyResolver(nodeTypes),
+			isConnectionAllowed,
 		}),
+	);
+
+	return {
+		graph,
 		workflow: toWorkflowDocument(workflowData, pinData),
 		// The wire schema rejects an empty array; `null` is how "no slots" is sent.
 		triggerOutputs: slots.length === 0 ? null : slots,

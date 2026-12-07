@@ -291,7 +291,7 @@ export function toV1Node(graphNode: GraphNode, config: V1NodeStepConfig): INode 
  * tolerates by design (node kept, name and data visible to expressions, only
  * parameter defaults skipped), so only the missing node type step fails.
  */
-function tolerantNodeTypes(nodeTypes: INodeTypes): INodeTypes {
+export function tolerantNodeTypes(nodeTypes: INodeTypes): INodeTypes {
 	return {
 		getByName: (type) => nodeTypes.getByName(type),
 		getKnownTypes: () => nodeTypes.getKnownTypes(),
