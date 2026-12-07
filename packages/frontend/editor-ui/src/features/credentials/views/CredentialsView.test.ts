@@ -1204,6 +1204,173 @@ describe('CredentialsView', () => {
 				);
 				expect(getAllByTestId('resources-list-item')).toHaveLength(1);
 			});
+
+			it('should reset showGlobal when switching from one project tab to another', async () => {
+				const teamA = createTestProject({
+					id: 'team-a',
+					name: 'Team A',
+					type: ProjectTypes.Team,
+				});
+				const teamB = createTestProject({
+					id: 'team-b',
+					name: 'Team B',
+					type: ProjectTypes.Team,
+				});
+				const projectsStore = mockedStore(useProjectsStore);
+				projectsStore.currentProject = teamA;
+				projectsStore.isProjectHome = false;
+
+				const credentialsStore = mockCredentialFetch([
+					buildCredential({
+						id: 'cred-team-a',
+						name: 'Team A GitHub',
+						homeProject: teamA,
+						isGlobal: false,
+					}),
+					buildCredential({
+						id: 'cred-team-b',
+						name: 'Team B Jira',
+						homeProject: teamB,
+						isGlobal: false,
+					}),
+					buildCredential({
+						id: 'cred-global',
+						name: 'Global OpenAI',
+						homeProject: teamA,
+						isGlobal: true,
+					}),
+				]);
+
+				await router.push({
+					name: VIEWS.PROJECTS_CREDENTIALS,
+					params: { projectId: teamA.id },
+					query: { showGlobal: 'true' },
+				});
+				const { getAllByTestId } = renderComponent();
+				await flushPromises();
+
+				expect(getAllByTestId('resources-list-item')).toHaveLength(2);
+
+				projectsStore.currentProject = teamB;
+				credentialsStore.fetchAllCredentials.mockClear();
+				await router.push({
+					name: VIEWS.PROJECTS_CREDENTIALS,
+					params: { projectId: teamB.id },
+				});
+				await flushPromises();
+
+				expect(credentialsStore.fetchAllCredentials).toHaveBeenLastCalledWith(
+					expect.objectContaining({
+						projectId: teamB.id,
+						includeGlobal: false,
+					}),
+				);
+				await waitFor(() => {
+					const items = getAllByTestId('resources-list-item');
+					expect(items).toHaveLength(1);
+					expect(items[0].textContent).toContain('Team B Jira');
+				});
+			});
+
+			it('should ignore a superseded initialize completion when switching projects while a fetch is in flight', async () => {
+				const teamA = createTestProject({
+					id: 'team-a',
+					name: 'Team A',
+					type: ProjectTypes.Team,
+				});
+				const teamB = createTestProject({
+					id: 'team-b',
+					name: 'Team B',
+					type: ProjectTypes.Team,
+				});
+				const projectsStore = mockedStore(useProjectsStore);
+				projectsStore.currentProject = teamA;
+				projectsStore.isProjectHome = false;
+
+				const teamACred = buildCredential({
+					id: 'cred-team-a',
+					name: 'Team A GitHub',
+					homeProject: teamA,
+					isGlobal: false,
+				});
+				const teamBCred = buildCredential({
+					id: 'cred-team-b',
+					name: 'Team B Jira',
+					homeProject: teamB,
+					isGlobal: false,
+				});
+				const globalCred = buildCredential({
+					id: 'cred-global',
+					name: 'Global OpenAI',
+					homeProject: teamA,
+					isGlobal: true,
+				});
+
+				const credentialsStore = mockedStore(useCredentialsStore);
+				let resolveGlobalFetch: ((value: ICredentialsResponse[]) => void) | undefined;
+				let resolveTeamBFetch: ((value: ICredentialsResponse[]) => void) | undefined;
+				let latestRequestId = 0;
+				credentialsStore.fetchAllCredentials.mockImplementation(async (options = {}) => {
+					const requestId = ++latestRequestId;
+					if (options.projectId === teamA.id && options.includeGlobal) {
+						const result = await new Promise<ICredentialsResponse[]>((resolve) => {
+							resolveGlobalFetch = resolve;
+						});
+						if (requestId === latestRequestId) {
+							credentialsStore.allCredentials = result;
+						}
+						return result;
+					}
+					if (options.projectId === teamB.id) {
+						const result = await new Promise<ICredentialsResponse[]>((resolve) => {
+							resolveTeamBFetch = resolve;
+						});
+						if (requestId === latestRequestId) {
+							credentialsStore.allCredentials = result;
+						}
+						return result;
+					}
+					const result = [teamACred];
+					if (requestId === latestRequestId) {
+						credentialsStore.allCredentials = result;
+					}
+					return result;
+				});
+
+				await router.push({
+					name: VIEWS.PROJECTS_CREDENTIALS,
+					params: { projectId: teamA.id },
+				});
+				const { getByTestId, queryAllByTestId, getAllByTestId } = renderComponent();
+				await flushPromises();
+
+				// Enable Show global credentials on Team A, leaving its request in flight.
+				await fireEvent.click(getByTestId('resources-list-filters-trigger'));
+				await fireEvent.click(getByTestId('credential-filter-show-global'));
+				await waitFor(() => expect(resolveGlobalFetch).toBeDefined());
+
+				// Switch to Team B before Team A's includeGlobal=true request completes.
+				projectsStore.currentProject = teamB;
+				await router.push({
+					name: VIEWS.PROJECTS_CREDENTIALS,
+					params: { projectId: teamB.id },
+				});
+				await waitFor(() => expect(resolveTeamBFetch).toBeDefined());
+
+				// Superseded Team A request resolves first: view must remain loading.
+				resolveGlobalFetch?.([teamACred, globalCred]);
+				await flushPromises();
+				expect(queryAllByTestId('resources-list-item')).toHaveLength(0);
+
+				// Latest Team B request resolves: only Team B credentials render.
+				resolveTeamBFetch?.([teamBCred]);
+				await flushPromises();
+				await waitFor(() => {
+					const items = getAllByTestId('resources-list-item');
+					expect(items).toHaveLength(1);
+					expect(items[0].textContent).toContain('Team B Jira');
+				});
+			});
 		});
 	});
 
