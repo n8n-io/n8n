@@ -162,12 +162,19 @@ describe('N8nFormInput', () => {
 		await userEvent.click(getByRole('combobox', { name: 'Role' }));
 		const option = await findByRole('option', { name: 'Admin' });
 		option.focus();
+		const parentHeard: string[] = [];
+		const hearEnter = (event: KeyboardEvent) => {
+			if (event.key === 'Enter') parentHeard.push(event.key);
+		};
+		document.body.addEventListener('keydown', hearEnter);
 		await fireEvent.keyDown(option, { key: 'Enter' });
+		document.body.removeEventListener('keydown', hearEnter);
 
 		await waitFor(() => {
 			expect(emitted('update:modelValue')).toContainEqual(['admin']);
 		});
 		expect(emitted('enter')).toBeUndefined();
+		expect(parentHeard).toEqual([]);
 	});
 
 	it('closes a non-teleported select on Escape', async () => {

@@ -202,8 +202,12 @@ function onFocus() {
 }
 
 function onFieldKeydown(event: KeyboardEvent) {
-	// The open menu handles Escape and option keys. Stopping them keeps the menu open.
-	if (isSelectMenuTarget(event.target)) return;
+	// Escape must reach the dismissable layer, which closes the menu and leaves the dialog open.
+	// Enter has already chosen the option. Stop it so the form does not submit.
+	if (isSelectMenuTarget(event.target)) {
+		if (event.key === 'Enter') event.stopPropagation();
+		return;
+	}
 	event.stopPropagation();
 }
 

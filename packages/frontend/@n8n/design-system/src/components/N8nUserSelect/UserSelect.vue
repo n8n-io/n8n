@@ -112,7 +112,9 @@ const visibleUsers = computed(() => {
 	const available = props.users.filter((user) => !props.ignoreIds.includes(user.id));
 	if (props.remote) return available;
 	const matching = available.filter((user) => matchesQuery(user, query.value));
-	// The closed field reads the label from items. Keep the selected user in that list.
+	// The open menu shows matches only. The closed field reads its label from items,
+	// so the selected user stays in that list after the menu closes.
+	if (open.value) return matching;
 	const selected = available.find((user) => user.id === props.modelValue);
 	if (!selected || matching.some((user) => user.id === selected.id)) return matching;
 	return [...matching, selected];

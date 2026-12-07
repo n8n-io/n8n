@@ -599,6 +599,7 @@ describe('UserSelect', () => {
 
 		await userEvent.click(input);
 		await fireEvent.update(input, 'zzz');
+		expect(screen.queryByRole('option', { name: /Alice Smith/ })).not.toBeInTheDocument();
 		await userEvent.click(document.body);
 
 		await waitFor(() => expect(input).toHaveValue('Alice Smith (alice@example.com)'));
