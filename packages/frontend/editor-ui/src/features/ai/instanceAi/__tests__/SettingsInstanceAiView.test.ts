@@ -1903,8 +1903,17 @@ describe('SettingsInstanceAiView', () => {
 	});
 
 	describe('usage insights', () => {
+		const insightsSettings = {
+			summary: true,
+			dashboard: true,
+			dateRanges: [],
+			earliestDataDate: null,
+		};
 		const useInsights = () => {
-			setModuleSettings(settingsStore, defaultModuleSettings);
+			settingsStore.moduleSettings = {
+				'instance-ai': defaultModuleSettings,
+				insights: insightsSettings,
+			};
 			settingsStore.settings.activeModules = ['insights'];
 		};
 
@@ -1938,6 +1947,18 @@ describe('SettingsInstanceAiView', () => {
 		it('hides the section when Insights is off', () => {
 			useInsights();
 			settingsStore.settings.activeModules = [];
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
+		});
+
+		it('hides the section when the license has no Insights dashboard', () => {
+			useInsights();
+			settingsStore.moduleSettings = {
+				'instance-ai': defaultModuleSettings,
+				insights: { ...insightsSettings, dashboard: false },
+			};
 
 			const { queryByTestId } = renderComponent();
 

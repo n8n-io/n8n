@@ -7936,6 +7936,7 @@
 	"settings.n8nAgent.usageInsights.link": "View insights",
 	"instanceAi.usage.loadError": "Could not load Assistant usage",
 	"instanceAi.usage.allProjects": "All projects",
+	"instanceAi.usage.period.label": "Period",
 	"instanceAi.usage.period.last7Days": "Last 7 days",
 	"instanceAi.usage.period.last30Days": "Last 30 days",
 	"instanceAi.usage.period.last90Days": "Last 90 days",
