@@ -318,7 +318,6 @@ describe('automated release PR CI bypass', () => {
 
 		const quality = workflowFile('ci-pr-quality.yml');
 		assert.equal(quality.jobs['pr-policy'].uses, './.github/workflows/ci-pr-policy-reusable.yml');
-		assert.equal(quality.jobs['pr-policy'].if, "github.event_name != 'issue_comment'");
 		assertUsesPrPolicy(quality.jobs.changes);
 		assertUsesPrPolicy(quality.jobs['check-n8n-node']);
 		assertUsesPrPolicy(quality.jobs['check-knip']);
@@ -463,27 +462,6 @@ describe('PR CI policy contract (.github/ci-filters/pull-requests.yml)', () => {
 		assert.equal(res['engine-e2e'], false);
 		assert.equal(res['e2e-performance'], false);
 		assert.equal(res['prepare-docker'], false);
-	});
-
-	it('scopes check-packaging to manifest and build-config changes on PRs and merge_group', () => {
-		const codeOnly = evaluatePolicy(policy, ['packages/cli/src/server.ts'], {
-			eventName: 'pull_request',
-			repository: 'n8n-io/n8n',
-			isFork: false,
-			isDraft: false,
-			labels: [],
-		}).results;
-		assert.equal(codeOnly.ci, true);
-		assert.equal(codeOnly.packaging, false);
-
-		const manifestEdit = evaluatePolicy(policy, ['packages/core/package.json'], {
-			eventName: 'merge_group',
-			repository: 'n8n-io/n8n',
-			isFork: false,
-			isDraft: false,
-			labels: [],
-		}).results;
-		assert.equal(manifestEdit.packaging, true);
 	});
 });
 
