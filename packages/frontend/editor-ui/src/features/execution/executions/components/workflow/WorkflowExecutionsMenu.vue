@@ -17,8 +17,9 @@ import { useI18n } from '@n8n/i18n';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useEventListener, useIntersectionObserver } from '@vueuse/core';
-import type { ExecutionStatus, ExecutionSummary } from 'n8n-workflow';
-import { computed, onMounted, ref, useCssModule, useTemplateRef, watch } from 'vue';
+import type { AnnotationVote, ExecutionStatus, ExecutionSummary } from 'n8n-workflow';
+import { computed, onMounted, ref, shallowRef, useCssModule, useTemplateRef, watch } from 'vue';
+import { useToast } from '@n8n/composables/useToast';
 
 import ExecutionsTime from '@/features/execution/executions/components/ExecutionsTime.vue';
 import {
@@ -26,6 +27,9 @@ import {
 	type IExecutionUIData,
 } from '@/features/execution/executions/composables/useExecutionHelpers';
 import { useWorkflowExecutionsList } from '@/features/execution/executions/composables/useWorkflowExecutionsList';
+import { useExecutionsStore } from '@/features/execution/executions/executions.store';
+import type { ExecutionRetryMode } from '@/features/execution/executions/executions.types';
+import ExecutionPreviewDialog from './ExecutionPreviewDialog.vue';
 import { parseExecutionsSearch, type StatusSearchOption } from './workflowExecutionsSearch';
 
 const POLLING_INTERVAL_MS = 4000;
@@ -54,6 +58,7 @@ type ExecutionItemData = {
 const props = defineProps<{
 	workflowId: string;
 	workflowPermissions: PermissionsRecord['workflow'];
+	executionPermissions: PermissionsRecord['execution'];
 }>();
 
 const $style = useCssModule();
@@ -61,6 +66,8 @@ const i18n = useI18n();
 const telemetry = useTelemetry();
 const executionHelpers = useExecutionHelpers();
 const list = useWorkflowExecutionsList(() => props.workflowId);
+const executionsStore = useExecutionsStore();
+const toast = useToast();
 
 const isOpen = ref(false);
 const hasExecutions = ref(false);
@@ -93,6 +100,8 @@ const items = computed<Array<DropdownMenuItemProps<string, ExecutionItemData>>>(
 				},
 				testId: 'workflow-executions-menu-item',
 				class: $style.item,
+				// Selecting a row opens the preview dialog, which takes the focus.
+				suppressCloseAutoFocus: true,
 			};
 		}),
 		...(list.hasMore.value
@@ -116,7 +125,7 @@ const emptyText = computed(() =>
 		: i18n.baseText('workflowExecutionsMenu.empty'),
 );
 
-const retryItems = computed<DropdownMenuItemProps[]>(() => [
+const retryItems = computed<Array<DropdownMenuItemProps<ExecutionRetryMode>>>(() => [
 	{
 		id: 'current-workflow',
 		label: i18n.baseText('executionsList.retryWithCurrentVersion'),
@@ -162,7 +171,8 @@ function onOpenChange(open: boolean) {
 	isOpen.value = open;
 
 	if (!open) {
-		list.stopPolling();
+		// The preview dialog keeps polling, so its running execution updates.
+		if (!isPreviewOpen.value) list.stopPolling();
 		return;
 	}
 
@@ -187,116 +197,196 @@ function onSearch(term: string) {
 	if (filter) void list.setFilter(filter);
 }
 
+/** The execution in the preview dialog. Kept when a refresh drops it from the list. */
+const previewExecution = shallowRef<ExecutionSummary>();
+const isPreviewOpen = computed({
+	get: () => previewExecution.value !== undefined,
+	set: (open) => {
+		if (!open) closePreview();
+	},
+});
+
+// Follow status changes of the previewed execution, for example a run that finishes.
+watch(executions, (rows) => {
+	const id = previewExecution.value?.id;
+	if (id === undefined) return;
+	const row = rows.find((execution) => execution.id === id);
+	if (row) previewExecution.value = row;
+});
+
+function openPreview(execution: ExecutionSummary) {
+	previewExecution.value = execution;
+	list.startPolling(POLLING_INTERVAL_MS);
+}
+
+function closePreview() {
+	previewExecution.value = undefined;
+	if (!isOpen.value) list.stopPolling();
+}
+
 function onSelect(itemId: string) {
-	if (itemId === SHOW_MORE_ITEM_ID) void list.loadMore();
+	if (itemId === SHOW_MORE_ITEM_ID) {
+		void list.loadMore();
+		return;
+	}
+	const execution = executions.value.find((row) => row.id === itemId);
+	if (execution) openPreview(execution);
+}
+
+async function onRetry(executionId: string, mode: ExecutionRetryMode) {
+	await list.retry(executionId, mode);
+}
+
+async function onPreviewRetry(mode: ExecutionRetryMode) {
+	if (!previewExecution.value) return;
+	await list.retry(previewExecution.value.id, mode);
+}
+
+async function onPreviewDelete() {
+	if (!previewExecution.value) return;
+	if (await list.remove(previewExecution.value.id)) closePreview();
+}
+
+async function onPreviewStop() {
+	if (!previewExecution.value) return;
+	await list.stop(previewExecution.value.id);
+}
+
+async function onPreviewVote(vote: AnnotationVote | null) {
+	if (!previewExecution.value) return;
+	try {
+		await executionsStore.annotateExecution(previewExecution.value.id, { vote });
+	} catch (e) {
+		toast.showError(e, i18n.baseText('executionAnnotationView.vote.error'));
+		return;
+	}
+	await list.refresh();
 }
 </script>
 
 <template>
-	<N8nDropdownMenu
-		v-if="hasExecutions"
-		:model-value="isOpen"
-		:items="items"
-		:loading="list.isLoading.value && items.length === 0"
-		:empty-text="emptyText"
-		:search-placeholder="i18n.baseText('workflowExecutionsMenu.searchPlaceholder')"
-		:search-debounce="getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH)"
-		placement="bottom-end"
-		max-height="320px"
-		width="320px"
-		:extra-popper-class="$style.menu"
-		searchable
-		content-test-id="workflow-executions-menu"
-		@update:model-value="onOpenChange"
-		@search="onSearch"
-		@select="onSelect"
-	>
-		<template #trigger>
-			<N8nButton
-				variant="ghost"
-				data-test-id="workflow-executions-menu-button"
-				data-attr="workflow-executions-menu-button"
-			>
-				<template #icon>
-					<N8nIcon icon="flag-hole" size="medium" />
-				</template>
-				{{ i18n.baseText('workflowExecutionsMenu.button') }}
-			</N8nButton>
-		</template>
-		<template #item-leading="{ item, ui }">
-			<N8nSpinner
-				v-if="item.data?.execution.status === 'running'"
-				:class="ui.class"
-				size="small"
-				:aria-label="item.data.ui.label"
-				role="img"
-				data-test-execution-status="running"
-				data-test-id="workflow-executions-menu-item-status"
-			/>
-			<span
-				v-else-if="item.data?.statusIcon"
-				:class="[ui.class, $style.status]"
-				:aria-label="item.data.ui.label"
-				role="img"
-				:data-test-execution-status="item.data.execution.status"
-				data-test-id="workflow-executions-menu-item-status"
-			>
-				<N8nIcon :icon="item.data.statusIcon.icon" :color="item.data.statusIcon.color" />
-			</span>
-		</template>
-		<template #item-label="{ item, ui }">
-			<span v-if="item.data" :class="[ui.class, $style.label]">
-				<N8nText color="text-dark" data-test-id="workflow-executions-menu-item-time">
-					{{ item.data.ui.startTime }}
-				</N8nText>
-				<N8nText
-					:class="$style.runTime"
-					color="text-light"
-					data-test-id="workflow-executions-menu-item-run-time"
+	<div :class="$style.root">
+		<N8nDropdownMenu
+			v-if="hasExecutions"
+			:model-value="isOpen"
+			:items="items"
+			:loading="list.isLoading.value && items.length === 0"
+			:empty-text="emptyText"
+			:search-placeholder="i18n.baseText('workflowExecutionsMenu.searchPlaceholder')"
+			:search-debounce="getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH)"
+			placement="bottom-end"
+			max-height="320px"
+			width="320px"
+			:extra-popper-class="$style.menu"
+			searchable
+			content-test-id="workflow-executions-menu"
+			@update:model-value="onOpenChange"
+			@search="onSearch"
+			@select="onSelect"
+		>
+			<template #trigger>
+				<N8nButton
+					variant="ghost"
+					data-test-id="workflow-executions-menu-button"
+					data-attr="workflow-executions-menu-button"
 				>
-					<ExecutionsTime
-						v-if="item.data.execution.status === 'running'"
-						:start-time="item.data.execution.startedAt ?? item.data.execution.createdAt"
-					/>
-					<template v-else>{{ item.data.ui.runningTime }}</template>
-				</N8nText>
-			</span>
-			<span v-else ref="showMoreSentinel" :class="ui.class">{{ item.label }}</span>
-		</template>
-		<template #item-trailing="{ item, ui }">
-			<span
-				v-if="item.data?.retriable"
-				:class="ui.class"
-				@click.stop
-				@pointerdown.stop
-				@pointerup.stop
-				@keydown.stop
-			>
-				<N8nDropdownMenu
-					:items="retryItems"
-					:disabled="!workflowPermissions.execute"
-					placement="bottom-end"
-					width="auto"
-				>
-					<template #trigger>
-						<N8nIconButton
-							icon="redo-2"
-							variant="ghost"
-							size="xsmall"
-							icon-size="small"
-							:disabled="!workflowPermissions.execute"
-							:aria-label="i18n.baseText('workflowExecutionsMenu.retry')"
-							data-test-id="workflow-executions-menu-retry"
-							data-attr="workflow-executions-menu-retry"
-						/>
+					<template #icon>
+						<N8nIcon icon="flag-hole" size="medium" />
 					</template>
-				</N8nDropdownMenu>
-			</span>
-		</template>
-	</N8nDropdownMenu>
+					{{ i18n.baseText('workflowExecutionsMenu.button') }}
+				</N8nButton>
+			</template>
+			<template #item-leading="{ item, ui }">
+				<N8nSpinner
+					v-if="item.data?.execution.status === 'running'"
+					:class="ui.class"
+					size="small"
+					:aria-label="item.data.ui.label"
+					role="img"
+					data-test-execution-status="running"
+					data-test-id="workflow-executions-menu-item-status"
+				/>
+				<span
+					v-else-if="item.data?.statusIcon"
+					:class="[ui.class, $style.status]"
+					:aria-label="item.data.ui.label"
+					role="img"
+					:data-test-execution-status="item.data.execution.status"
+					data-test-id="workflow-executions-menu-item-status"
+				>
+					<N8nIcon :icon="item.data.statusIcon.icon" :color="item.data.statusIcon.color" />
+				</span>
+			</template>
+			<template #item-label="{ item, ui }">
+				<span v-if="item.data" :class="[ui.class, $style.label]">
+					<N8nText color="text-dark" data-test-id="workflow-executions-menu-item-time">
+						{{ item.data.ui.startTime }}
+					</N8nText>
+					<N8nText
+						:class="$style.runTime"
+						color="text-light"
+						data-test-id="workflow-executions-menu-item-run-time"
+					>
+						<ExecutionsTime
+							v-if="item.data.execution.status === 'running'"
+							:start-time="item.data.execution.startedAt ?? item.data.execution.createdAt"
+						/>
+						<template v-else>{{ item.data.ui.runningTime }}</template>
+					</N8nText>
+				</span>
+				<span v-else ref="showMoreSentinel" :class="ui.class">{{ item.label }}</span>
+			</template>
+			<template #item-trailing="{ item, ui }">
+				<span
+					v-if="item.data?.retriable"
+					:class="ui.class"
+					@click.stop
+					@pointerdown.stop
+					@pointerup.stop
+					@keydown.stop
+				>
+					<N8nDropdownMenu
+						:items="retryItems"
+						:disabled="!workflowPermissions.execute"
+						placement="bottom-end"
+						width="auto"
+						@select="onRetry(item.data.execution.id, $event)"
+					>
+						<template #trigger>
+							<N8nIconButton
+								icon="redo-2"
+								variant="ghost"
+								size="xsmall"
+								icon-size="small"
+								:disabled="!workflowPermissions.execute"
+								:aria-label="i18n.baseText('workflowExecutionsMenu.retry')"
+								data-test-id="workflow-executions-menu-retry"
+								data-attr="workflow-executions-menu-retry"
+							/>
+						</template>
+					</N8nDropdownMenu>
+				</span>
+			</template>
+		</N8nDropdownMenu>
+		<ExecutionPreviewDialog
+			v-model:open="isPreviewOpen"
+			:execution="previewExecution"
+			:workflow-permissions="workflowPermissions"
+			:execution-permissions="executionPermissions"
+			@retry="onPreviewRetry"
+			@delete="onPreviewDelete"
+			@stop="onPreviewStop"
+			@vote="onPreviewVote"
+		/>
+	</div>
 </template>
 
 <style lang="scss" module>
+/* Holds the menu and its dialog without adding a box to the header layout. */
+.root {
+	display: contents;
+}
+
 .menu {
 	width: var(--n8n--dropdown-menu-width);
 }

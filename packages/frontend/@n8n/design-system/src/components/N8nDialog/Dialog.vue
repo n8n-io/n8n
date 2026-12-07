@@ -5,17 +5,7 @@ import N8nDialogContent from './DialogContent.vue';
 import N8nDialogHeader from './DialogHeader.vue';
 import N8nDialogOverlay from './DialogOverlay.vue';
 import N8nDialogTitle from './DialogTitle.vue';
-
-export type DialogSize =
-	| 'small'
-	| 'medium'
-	| 'large'
-	| 'xlarge'
-	| '2xlarge'
-	| '3xlarge'
-	| 'fit'
-	| 'full'
-	| 'cover';
+import type { DialogSize } from './Dialog.types';
 
 export interface DialogProps {
 	/**

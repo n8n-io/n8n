@@ -19,6 +19,7 @@ export const APP_Z_INDEXES = {
 	ASK_ASSISTANT_CHAT: 1750,
 	NDV: 1800,
 	DIALOGS: 1950, // N8nDialog
+	DIALOG_NDV: 1960, // NDV opened from a canvas inside an N8nDialog, below modals and toasts
 	MODALS: 2000,
 	TOASTS: 2100,
 	ASK_ASSISTANT_FLOATING_BUTTON: 3000,

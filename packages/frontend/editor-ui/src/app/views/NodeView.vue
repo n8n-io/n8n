@@ -149,7 +149,7 @@ import { useWorkflowExtraction } from '@/app/composables/useWorkflowExtraction';
 import { useAgentRequestStore } from '@n8n/stores/useAgentRequestStore';
 import { needsAgentInput } from '@/app/utils/nodes/nodeTransforms';
 import { useLogsStore } from '@/app/stores/logs.store';
-import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { injectCanvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import CanvasChatButton from '@/features/workflows/canvas/components/elements/buttons/CanvasChatButton.vue';
 import { useFocusPanelStore } from '@/app/stores/focusPanel.store';
 import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/wizardSidepanel.store';
@@ -203,6 +203,7 @@ const LazySetupWorkflowCredentialsButton = defineAsyncComponent(
 );
 
 const $style = useCssModule();
+const canvasEventBus = injectCanvasEventBus();
 const router = useRouter();
 const route = useRoute();
 const { canOpenNDV } = usePostMessageControls();
@@ -2157,7 +2158,7 @@ onBeforeUnmount(() => {
 	<div :class="$style.wrapper">
 		<WorkflowCanvas
 			v-if="!isLoading"
-			:id="workflowDocumentStore?.workflowId"
+			:id="workflowDocumentStore?.documentId"
 			ref="canvas"
 			:fallback-nodes="fallbackNodes"
 			:show-fallback-nodes="showFallbackNodes"

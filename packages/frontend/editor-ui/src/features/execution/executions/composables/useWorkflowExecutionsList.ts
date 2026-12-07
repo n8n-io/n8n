@@ -1,14 +1,19 @@
 import type { SerializedCursor } from '@n8n/api-types';
 import { compareExecutionListItems } from '@n8n/api-types';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { useToast } from '@n8n/composables/useToast';
+import { useI18n } from '@n8n/i18n';
 import { tryOnScopeDispose, useEventListener } from '@vueuse/core';
 import type { ExecutionStatus } from 'n8n-workflow';
 import { computed, readonly, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue';
 
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import type {
+	ExecutionRetryMode,
 	ExecutionSummaryWithScopes,
 	ExecutionsQueryFilter,
 } from '@/features/execution/executions/executions.types';
+import { executionRetryMessage } from '@/features/execution/executions/executions.utils';
 
 const CURRENT_EXECUTION_STATUSES: readonly ExecutionStatus[] = ['new', 'running'];
 
@@ -40,6 +45,9 @@ function withoutKey(record: ExecutionsById, key: string): ExecutionsById {
 
 export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) {
 	const executionsStore = useExecutionsStore();
+	const toast = useToast();
+	const i18n = useI18n();
+	const telemetry = useTelemetry();
 
 	const currentExecutionsById = shallowRef<ExecutionsById>({});
 	const completedExecutionsById = shallowRef<ExecutionsById>({});
@@ -196,6 +204,73 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 
 	tryOnScopeDispose(stopPolling);
 
+	/** Retries an execution, then refreshes the list. Returns `true` when the retry request succeeds. */
+	async function retry(executionId: string, mode: ExecutionRetryMode): Promise<boolean> {
+		const loadWorkflow = mode === 'current-workflow';
+		toast.showMessage({
+			title: i18n.baseText('executionDetails.runningMessage'),
+			type: 'info',
+			duration: 2000,
+		});
+
+		let succeeded = false;
+		try {
+			const retriedExecution = await executionsStore.retryExecution(executionId, loadWorkflow);
+			const retryMessage = executionRetryMessage(retriedExecution.status);
+			if (retryMessage) toast.showMessage(retryMessage);
+			succeeded = true;
+		} catch (e) {
+			toast.showError(e, i18n.baseText('executionsList.showError.retryExecution.title'));
+		}
+
+		telemetry.track('User clicked retry execution button', {
+			workflow_id: toValue(workflowId),
+			execution_id: executionId,
+			retry_type: loadWorkflow ? 'current' : 'original',
+		});
+
+		await refresh();
+		return succeeded;
+	}
+
+	/** Stops a running execution, then refreshes the list. Returns `true` on success. */
+	async function stop(executionId: string): Promise<boolean> {
+		try {
+			await executionsStore.stopCurrentExecution(executionId);
+			toast.showMessage({
+				title: i18n.baseText('executionsList.showMessage.stopExecution.title'),
+				message: i18n.baseText('executionsList.showMessage.stopExecution.message', {
+					interpolate: { activeExecutionId: executionId },
+				}),
+				type: 'success',
+			});
+		} catch (e) {
+			toast.showError(e, i18n.baseText('executionsList.showError.stopExecution.title'));
+			return false;
+		}
+		await refresh();
+		return true;
+	}
+
+	/** Deletes an execution and drops it from the list, then refreshes. Returns `true` on success. */
+	async function remove(executionId: string): Promise<boolean> {
+		try {
+			await executionsStore.deleteExecutions({ ids: [executionId] });
+		} catch (e) {
+			toast.showError(e, i18n.baseText('executionsList.showError.handleDeleteSelected.title'));
+			return false;
+		}
+		// A refresh merges pages and never drops rows, so remove the row here.
+		currentExecutionsById.value = withoutKey(currentExecutionsById.value, executionId);
+		completedExecutionsById.value = withoutKey(completedExecutionsById.value, executionId);
+		toast.showMessage({
+			title: i18n.baseText('executionsList.showMessage.handleDeleteSelected.title'),
+			type: 'success',
+		});
+		await refresh();
+		return true;
+	}
+
 	return {
 		currentExecutions,
 		completedExecutions,
@@ -211,5 +286,8 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 		setFilter,
 		startPolling,
 		stopPolling,
+		retry,
+		stop,
+		remove,
 	};
 }
