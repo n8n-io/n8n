@@ -26,6 +26,7 @@ export interface N8nSandboxServiceSandboxOptions {
 	serviceUrl?: string;
 	timeout?: number;
 	env?: Record<string, string>;
+	volumes?: N8nSandboxConfig['volumes'];
 }
 
 /** Native agents sandbox adapter backed by the n8n sandbox service HTTP API. */
@@ -198,7 +199,12 @@ export class N8nSandboxServiceSandbox extends BaseSandbox {
 		const creation = this.client.createSandbox({
 			id: existingId,
 			ephemeral: this.options.ephemeral,
+<<<<<<< HEAD
 			egress: 'public',
+=======
+			egress: this.options.egress ?? 'public',
+			...(this.options.volumes?.length ? { volumes: this.options.volumes } : {}),
+>>>>>>> 9130fa45 (feat(ai-builder): Initialize the Assistant sandbox from a shared volume (no-changelog) (#46232))
 		});
 		try {
 			return await this.withLifecycleTimeout(creation);

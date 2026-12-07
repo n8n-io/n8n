@@ -32,6 +32,8 @@ const SANDBOX_NAME_MAX_LEN = 63;
 const SANDBOX_LABEL_MAX_LEN = 63;
 const NAME_PREFIX_SLUG_MAX_LEN = 24;
 const DEFAULT_SANDBOX_TTL_MS = 15 * 60 * 1000;
+const ASSISTANT_SHARED_VOLUME_MOUNT_PATH = '/mnt/assistant';
+const ASSISTANT_SHARED_VOLUME_NAME_PATTERN = /^[a-z0-9](?:[a-z0-9._-]{0,126}[a-z0-9])?$/;
 
 /** Cached runtime sandbox + workspace pair for a single thread. */
 export type RuntimeSandboxEntry = {
@@ -287,6 +289,7 @@ export class InstanceAiSandboxService {
 			sandboxTimeout,
 			sandboxNamePrefix,
 			sandboxEphemeral,
+			sandboxSharedVolumeEnabled,
 			sandboxAutoStopMinutes,
 			sandboxAutoArchiveMinutes,
 			sandboxAutoDeleteMinutes,
@@ -322,6 +325,19 @@ export class InstanceAiSandboxService {
 			};
 		}
 
+		const n8nVersion = sandboxSharedVolumeEnabled ? getN8nVersion().trim() : '';
+		const sharedVolumeName = n8nVersion ? `n8n-assistant-${n8nVersion}` : '';
+		const sharedVolumes =
+			sharedVolumeName && ASSISTANT_SHARED_VOLUME_NAME_PATTERN.test(sharedVolumeName)
+				? [
+						{
+							name: sharedVolumeName,
+							mountPath: ASSISTANT_SHARED_VOLUME_MOUNT_PATH,
+							optional: true,
+						},
+					]
+				: undefined;
+
 		return {
 			enabled: true,
 			provider: 'n8n-sandbox',
@@ -329,6 +345,7 @@ export class InstanceAiSandboxService {
 			apiKey: n8nSandboxServiceApiKey || undefined,
 			timeout: sandboxTimeout,
 			ephemeral: sandboxEphemeral,
+			...(sharedVolumes ? { volumes: sharedVolumes } : {}),
 		};
 	}
 
