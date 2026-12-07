@@ -444,15 +444,9 @@ function filteredErrorBody(raw: string, secrets: string[]): string {
 	// Filtered before trimming, because `String.trim` also takes a no-break space, which a
 	// credential can be padded with: trimming first would leave that spelling unmatched.
 	const filtered = redactSecrets(withoutSecretsInJson(raw, secrets)).trim();
-	const parsed = parseJson(filtered);
 
-	if (isClientShaped(parsed)) {
-		// Reshaping a body the client already understands would drop the fields beside its message
-		const safe = withoutSecrets(parsed.error.message, secrets);
-		return safe === parsed.error.message
-			? filtered
-			: JSON.stringify({ ...parsed, error: { ...parsed.error, message: safe } });
-	}
+	// Reshaping a body the client already understands would drop the fields beside its message
+	if (isClientShaped(parseJson(filtered))) return filtered;
 
 	const message = messageFromBody(filtered);
 	return message === undefined
