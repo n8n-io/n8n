@@ -3,7 +3,7 @@ import { getDropdownItems, type MockedStore, mockedStore } from '@/__tests__/uti
 import { createTestingPinia } from '@pinia/testing';
 import { STORES } from '@n8n/stores';
 import userEvent from '@testing-library/user-event';
-import { waitFor } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import {
 	KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH,
 	KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH,
@@ -156,28 +156,30 @@ describe('CollectionModal', () => {
 	it('filters the projects by the name that the user types', async () => {
 		const { getByTestId } = renderModal({ props: { open: true }, pinia });
 
-		const items = await getDropdownItems(getByTestId('collection-project-select'));
-		await userEvent.keyboard('supp');
+		const select = getByTestId('collection-project-select');
+		await getDropdownItems(select);
+		const input = within(select).getByRole('combobox');
+		await userEvent.clear(input);
+		await userEvent.type(input, 'supp');
 
 		await waitFor(() =>
-			expect(
-				Array.from(items)
-					.filter((item) => (item as HTMLElement).style.display !== 'none')
-					.map((item) => item.textContent?.trim()),
-			).toEqual(['Support team']),
+			expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual([
+				'Support team',
+			]),
 		);
 	});
 
 	it('says so when no project matches the search', async () => {
 		const { getByTestId } = renderModal({ props: { open: true }, pinia });
 
-		await getDropdownItems(getByTestId('collection-project-select'));
-		await userEvent.keyboard('zzz');
+		const select = getByTestId('collection-project-select');
+		await getDropdownItems(select);
+		const input = within(select).getByRole('combobox');
+		await userEvent.clear(input);
+		await userEvent.type(input, 'zzz');
 
 		await waitFor(() =>
-			expect(document.querySelector('.el-select-dropdown__empty')).toHaveTextContent(
-				'No projects match your search',
-			),
+			expect(screen.getByRole('status')).toHaveTextContent('No projects match your search'),
 		);
 	});
 

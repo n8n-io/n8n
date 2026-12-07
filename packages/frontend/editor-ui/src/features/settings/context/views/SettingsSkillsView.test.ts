@@ -186,8 +186,14 @@ describe('SettingsSkillsView', () => {
 			await userEvent.click(view.getByTestId('resources-list-filters-trigger'));
 		}
 		const select = await view.findByTestId(testId);
-		await userEvent.click(within(select).getAllByRole('combobox')[0]);
+		const combobox =
+			select.getAttribute('role') === 'combobox'
+				? select
+				: within(select).getAllByRole('combobox')[0];
+		await userEvent.click(combobox);
 		await userEvent.click(await screen.findByRole('option', { name: optionText }));
+		// A multiple select stays open. Close it so the next control can be clicked.
+		await userEvent.keyboard('{Escape}');
 	}
 
 	it.each([true, false])(
@@ -2135,7 +2141,10 @@ describe('SettingsSkillsView', () => {
 				);
 				await userEvent.click(view.getByTestId('resources-list-filters-trigger'));
 				const select = await view.findByTestId('skills-filter-source');
-				const input = within(select).getAllByRole('combobox')[0];
+				const input =
+					select.getAttribute('role') === 'combobox'
+						? select
+						: within(select).getAllByRole('combobox')[0];
 				await userEvent.click(input);
 				const items = screen.getAllByRole('option');
 				expect(items.map((item) => item.textContent?.trim())).toEqual([
@@ -2150,7 +2159,7 @@ describe('SettingsSkillsView', () => {
 					),
 				);
 				expect(view.getByTestId('resources-list-filters-count')).toHaveTextContent('1');
-				await userEvent.click(input);
+				await userEvent.keyboard('{Escape}');
 				await pickFilter(view, 'skills-filter-scope', 'Projects');
 				await pickFilter(view, 'skills-filter-agent', 'Support bot');
 				await pickFilter(view, 'skills-filter-created-by', 'Ada Lovelace');

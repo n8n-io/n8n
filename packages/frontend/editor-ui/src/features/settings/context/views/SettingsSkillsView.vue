@@ -47,6 +47,7 @@ import {
 	N8nInputLabel,
 	N8nPopover,
 	N8nSettingsLayout,
+	N8nSelect2,
 	N8nSettingsPageHeader,
 	N8nSwitch,
 	N8nText,
@@ -265,6 +266,13 @@ const scopeFilterOptions = computed(() =>
 function creatorLabel(creator: SkillUserDto): string {
 	return preferenceUserName(creator) || creator.id;
 }
+
+const creatorItems = computed(() =>
+	creators.value.map((creator) => ({
+		value: creator.id,
+		label: creatorLabel(creator),
+	})),
+);
 
 const sourceFilterOptions = computed(() =>
 	skillsStore.sources
@@ -1236,22 +1244,15 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect
-						:model-value="filters.scope"
+					<N8nSelect2
+						:model-value="filters.scope || undefined"
 						size="medium"
-						filterable
 						clearable
 						:placeholder="i18n.baseText('settings.context.skills.filter.all')"
+						:items="scopeFilterOptions"
 						data-test-id="skills-filter-scope"
 						@update:model-value="setFilter('scope', $event)"
-					>
-						<N8nOption
-							v-for="option in scopeFilterOptions"
-							:key="option.value"
-							:value="option.value"
-							:label="option.label"
-						/>
-					</N8nSelect>
+					/>
 				</div>
 				<div :class="$style.filter">
 					<N8nInputLabel
@@ -1287,22 +1288,15 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect
-						:model-value="filters.createdById"
+					<N8nSelect2
+						:model-value="filters.createdById || undefined"
 						size="medium"
-						filterable
 						clearable
 						:placeholder="i18n.baseText('settings.context.skills.filter.anyone')"
+						:items="creatorItems"
 						data-test-id="skills-filter-created-by"
 						@update:model-value="setFilter('createdById', $event)"
-					>
-						<N8nOption
-							v-for="creator in creators"
-							:key="creator.id"
-							:value="creator.id"
-							:label="creatorLabel(creator)"
-						/>
-					</N8nSelect>
+					/>
 				</div>
 				<div v-if="skillSyncEnabled" :class="$style.filter">
 					<N8nInputLabel
@@ -1311,24 +1305,16 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect
+					<N8nSelect2
 						v-model="filters.sourceIds"
 						size="medium"
 						multiple
-						filterable
 						clearable
-						collapse-tags
 						:placeholder="i18n.baseText('settings.context.skills.filter.allSources')"
+						:items="sourceFilterOptions"
 						data-test-id="skills-filter-source"
 						@update:model-value="resetPage"
-					>
-						<N8nOption
-							v-for="source in sourceFilterOptions"
-							:key="source.value"
-							:value="source.value"
-							:label="source.label"
-						/>
-					</N8nSelect>
+					/>
 				</div>
 			</ResourceFiltersDropdown>
 			<span :class="$style.spacer" />
