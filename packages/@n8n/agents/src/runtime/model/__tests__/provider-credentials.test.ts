@@ -54,6 +54,35 @@ describe('azure-openai auth predicates', () => {
 			).toBe(false);
 		});
 
+		it('is Entra from raw client-credentials fields without a stored token', () => {
+			expect(
+				isAzureEntraCredential({
+					clientId: 'client',
+					accessTokenUrl: 'https://login.microsoftonline.com/t/oauth2/token',
+				}),
+			).toBe(true);
+		});
+
+		it('is Entra from mapped oauth fields without a stored token', () => {
+			expect(
+				isAzureEntraCredential({
+					oauthClientId: 'client',
+					oauthAccessTokenUrl: 'https://login.microsoftonline.com/t/oauth2/token',
+				}),
+			).toBe(true);
+		});
+
+		it('schema accepts an Entra credential with no stored token', () => {
+			const result = PROVIDER_CREDENTIAL_SCHEMAS['azure-openai'].safeParse({
+				endpointType: 'foundry',
+				baseURL: 'https://x.services.ai.azure.com/openai/v1',
+				oauthClientId: 'client',
+				oauthClientSecret: 'secret',
+				oauthAccessTokenUrl: 'https://login.microsoftonline.com/t/oauth2/token',
+			});
+			expect(result.success).toBe(true);
+		});
+
 		it('is not Entra when apiKey is whitespace-only and no token is stored', () => {
 			expect(isAzureEntraCredential({ apiKey: '   ' })).toBe(false);
 		});
