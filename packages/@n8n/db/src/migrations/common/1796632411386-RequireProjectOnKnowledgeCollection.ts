@@ -30,7 +30,7 @@ const projectIdComment =
  * On SQLite the three schema steps rebuild the table three times. It holds one
  * row for each collection.
  */
-export class RequireProjectOnKnowledgeCollection1796376031678 implements ReversibleMigration {
+export class RequireProjectOnKnowledgeCollection1796632411386 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		const {
 			schemaBuilder: { addNotNull },

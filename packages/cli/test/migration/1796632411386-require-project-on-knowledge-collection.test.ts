@@ -11,7 +11,7 @@ import { DataSource } from '@n8n/typeorm';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { randomUUID } from 'node:crypto';
 
-const migration = 'RequireProjectOnKnowledgeCollection1796376031678';
+const migration = 'RequireProjectOnKnowledgeCollection1796632411386';
 
 type Row = Record<string, string | number | boolean | null>;
 
