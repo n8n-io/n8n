@@ -185,7 +185,7 @@ const projectLocation = computed(() => {
 		</N8nTooltip>
 
 		<N8nTooltip v-if="global" placement="top">
-			<N8nBadge :class="$style.badge" variant="outline" data-test-id="credential-global-badge">
+			<N8nBadge variant="outline" data-test-id="credential-global-badge">
 				<template #leading>
 					<ProjectIcon :icon="{ type: 'icon', value: 'globe' }" :border-less="true" size="mini" />
 				</template>
@@ -206,7 +206,7 @@ const projectLocation = computed(() => {
 			:disabled="!badgeTooltip || numberOfMembersInHomeTeamProject === 0"
 			placement="top"
 		>
-			<N8nBadge :class="$style.badge" variant="outline" data-test-id="card-count-badge">
+			<N8nBadge variant="outline" data-test-id="card-count-badge">
 				+{{ numberOfMembersInHomeTeamProject }}
 			</N8nBadge>
 			<template #content>
