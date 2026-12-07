@@ -109,6 +109,13 @@ export type SelectProps<M extends boolean = false> = Omit<
 	 * @defaultValue 'truncate'
 	 */
 	itemOverflow?: SelectItemOverflow;
+
+	/**
+	 * Render the menu in the component instead of portaling it to the document body.
+	 * Use this inside a dialog so the menu stays in that dialog's stacking context.
+	 * @defaultValue true
+	 */
+	teleported?: boolean;
 };
 
 export type SelectEmits<M extends boolean = false> = Omit<SelectRootEmits, 'update:modelValue'> & {

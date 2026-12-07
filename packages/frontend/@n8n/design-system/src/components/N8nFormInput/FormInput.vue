@@ -15,11 +15,11 @@ import type {
 	InputAutocompletePropType,
 } from '../../types';
 import N8nCheckbox from '../../v2/components/Checkbox/Checkbox.vue';
+import type { SelectValue } from '../../v2/components/Select/Select.types';
+import N8nSelect2 from '../../v2/components/Select/Select.vue';
 import N8nInput from '../N8nInput';
 import N8nInputLabel from '../N8nInputLabel';
 import N8nLink from '../N8nLink';
-import N8nOption from '../N8nOption';
-import N8nSelect from '../N8nSelect';
 import N8nSwitch from '../N8nSwitch';
 
 export interface Props {
@@ -128,6 +128,41 @@ function onUpdateModelValue(value: Validatable) {
 	emit('update:modelValue', value);
 }
 
+function isSelectValue(value: unknown): value is SelectValue {
+	return typeof value === 'string' || typeof value === 'number';
+}
+
+const selectItems = computed(() =>
+	(props.options ?? []).flatMap((option) => {
+		if (option.value === '' || !option.label) return [];
+		return [
+			{
+				value: option.value,
+				label: option.label,
+				disabled: option.disabled,
+			},
+		];
+	}),
+);
+
+const selectModel = computed(() => {
+	const value: unknown = props.modelValue;
+	if (props.type === 'multi-select') {
+		return Array.isArray(value) ? value.filter(isSelectValue) : [];
+	}
+	return isSelectValue(value) ? value : undefined;
+});
+
+function onSelectValue(value: SelectValue | SelectValue[] | undefined) {
+	if (Array.isArray(value)) {
+		// Multi-select stores a list. The form value type does not include arrays.
+		state.isTyping = true;
+		emit('update:modelValue', value as unknown as Validatable);
+		return;
+	}
+	onUpdateModelValue(value ?? '');
+}
+
 function onFocus() {
 	emit('focus');
 }
@@ -214,31 +249,23 @@ defineExpose({ inputRef });
 	>
 		<div :class="showErrors ? $style.errorInput : ''" @keydown.stop @keydown.enter.exact="onEnter">
 			<slot v-if="$slots.default" />
-			<N8nSelect
+			<N8nSelect2
 				v-else-if="type === 'select' || type === 'multi-select'"
 				:id="name"
 				ref="inputRef"
-				:class="{ [$style.multiSelectSmallTags]: tagSize === 'small' }"
-				:model-value="modelValue"
+				:model-value="selectModel"
+				:items="selectItems"
 				:placeholder="placeholder"
+				:aria-label="label"
 				:multiple="type === 'multi-select'"
 				:disabled="disabled"
 				:name="name"
 				:teleported="teleported"
 				:size="tagSize"
-				@update:model-value="onUpdateModelValue"
+				@update:model-value="onSelectValue"
 				@focus="onFocus"
 				@blur="onBlur"
-			>
-				<N8nOption
-					v-for="option in options || []"
-					:key="option.value"
-					:value="option.value"
-					:label="option.label"
-					:disabled="!!option.disabled"
-					size="small"
-				/>
-			</N8nSelect>
+			/>
 			<N8nInput
 				v-else
 				:id="name"
@@ -290,13 +317,5 @@ defineExpose({ inputRef });
 
 .errorInput {
 	--input--border-color: var(--color--danger);
-}
-
-.multiSelectSmallTags {
-	:global(.el-tag) {
-		height: 24px;
-		padding: 0 8px;
-		line-height: 22px;
-	}
 }
 </style>

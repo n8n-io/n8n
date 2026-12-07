@@ -60,6 +60,7 @@ const props = withDefaults(defineProps<SelectProps<M>>(), {
 	clearable: false,
 	itemOverflow: 'truncate',
 	menuWidth: 'trigger',
+	teleported: true,
 });
 const emit = defineEmits<SelectEmits<M>>();
 defineSlots<SelectSlots<M>>();
@@ -415,7 +416,7 @@ function resolveDisplayValue(value: unknown): string | undefined {
 			/>
 		</SelectTrigger>
 
-		<SelectPortal>
+		<SelectPortal :disabled="!teleported">
 			<SelectContent
 				data-test-id="select-content"
 				:class="[

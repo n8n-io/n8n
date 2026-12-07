@@ -24,6 +24,7 @@ const filterText = computed(() =>
 		v-if="props.value !== ''"
 		:class="$style.root"
 		:disabled="props.disabled"
+		:id="props.id"
 		:value="props.value"
 		:text-value="filterText"
 		:data-disabled="props.disabled || undefined"

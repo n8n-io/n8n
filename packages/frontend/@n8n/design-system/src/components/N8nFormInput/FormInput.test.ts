@@ -95,6 +95,26 @@ describe('N8nFormInput', () => {
 		expect(getByRole('switch', { name: 'Enable LDAP' })).toBeInTheDocument();
 	});
 
+	it('should emit the chosen option from a select field', async () => {
+		const { getByRole, findByRole, emitted } = renderComponent({
+			props: {
+				modelValue: '',
+				label: 'Connection',
+				type: 'select',
+				name: 'connection',
+				options: [
+					{ label: 'SSH', value: 'ssh' },
+					{ label: 'HTTPS', value: 'https' },
+				],
+			},
+		});
+
+		await userEvent.click(getByRole('combobox', { name: 'Connection' }));
+		await userEvent.click(await findByRole('option', { name: 'HTTPS' }));
+
+		expect(emitted('update:modelValue')).toContainEqual(['https']);
+	});
+
 	it('emits enter on Enter but not while the user confirms an IME composition', async () => {
 		const { getByRole, emitted } = renderComponent({ props: { modelValue: '', label: 'Name' } });
 		const input = getByRole('textbox');

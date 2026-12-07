@@ -67,6 +67,21 @@ describe('v2/components/Select', () => {
 			expect(wrapper.container.querySelector('svg')).toBeInTheDocument();
 		});
 
+		it('should keep the menu in the component when teleported is false', async () => {
+			const wrapper = render(Select, {
+				props: {
+					items: [{ value: 'https', label: 'HTTPS' }],
+					teleported: false,
+				},
+			});
+
+			const trigger = wrapper.getByRole('combobox');
+			await userEvent.click(trigger);
+			const { popover } = await getPopoverContainer(trigger);
+
+			expect(wrapper.container.contains(popover)).toBe(true);
+		});
+
 		it('should render disabled state', () => {
 			const wrapper = render(Select, {
 				props: {

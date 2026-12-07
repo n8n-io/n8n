@@ -27,6 +27,8 @@ export type ComboboxOptionBase<TValue extends ComboboxValue = ComboboxValue> = {
 	 * selection from updating (e.g. footer actions that open a modal).
 	 */
 	onSelect?: (event: Event) => void;
+	/** DOM id for the option. */
+	id?: string;
 };
 
 export type ComboboxGroupItem<TValue extends ComboboxValue = ComboboxValue> = {
@@ -75,6 +77,8 @@ export type ComboboxEmits = ComboboxRootEmits<ComboboxValue | ComboboxValue[] | 
 	 * Text in the combobox input. Fires as the user types and when a selection resets that text.
 	 */
 	'update:searchTerm': [value: string];
+	focus: [];
+	blur: [];
 };
 
 export type ComboboxSizes = InputSize;
@@ -91,6 +95,7 @@ export type ComboboxItemSlots = {
 
 export type ComboboxSlots = {
 	item?: (props: { item: ComboboxOptionBase }) => unknown;
+	prefix?: () => unknown;
 	label?: (props: { item: ComboboxGroupItem }) => unknown;
 	['item-leading']?: SlotProps;
 	['item-label']?: (props: { item: ComboboxOptionBase }) => unknown;

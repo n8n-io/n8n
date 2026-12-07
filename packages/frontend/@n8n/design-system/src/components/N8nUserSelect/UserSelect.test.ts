@@ -11,7 +11,7 @@ const renderComponent = createComponentRenderer(N8nUserSelect);
 const getRenderedOptions = async () => {
 	const dropdown = await waitFor(() => screen.getByRole('listbox'));
 	expect(dropdown).toBeInTheDocument();
-	return dropdown.querySelectorAll('.el-select-dropdown__item');
+	return dropdown.querySelectorAll('[role="option"]');
 };
 
 const filterInput = async (filterText: string) => {
@@ -158,7 +158,7 @@ describe('UserSelect', () => {
 			if (expectedIds.length === 0) {
 				await waitFor(() => {
 					expect(screen.getByText('No matching users')).toBeVisible();
-					expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+					expect(screen.queryAllByRole('option')).toHaveLength(0);
 				});
 				return;
 			}
@@ -241,7 +241,8 @@ describe('UserSelect', () => {
 
 		await filterInput('No Email User'); // Try to filter by name
 		await waitFor(() => {
-			expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+			expect(screen.getByText('No matching users')).toBeVisible();
+			expect(screen.queryAllByRole('option')).toHaveLength(0);
 		});
 	});
 
@@ -352,7 +353,7 @@ describe('UserSelect', () => {
 
 		const dropdown = await waitFor(() => getByRole('listbox'));
 		expect(dropdown).toBeInTheDocument();
-		const options = dropdown.querySelectorAll('.el-select-dropdown__item');
+		const options = dropdown.querySelectorAll('[role="option"]');
 		const sortedIds = Array.from(options).map((option) => option.getAttribute('id'));
 
 		expect(sortedIds).toEqual([

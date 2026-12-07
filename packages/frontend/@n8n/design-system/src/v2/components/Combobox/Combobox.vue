@@ -428,6 +428,8 @@ function onInputMouseDown(event: MouseEvent) {
 }
 
 function onInputFocus(event: FocusEvent) {
+	emit('focus');
+
 	const target = event.target;
 	if (!(target instanceof HTMLInputElement) || !showsCommittedLabel(target.value)) {
 		return;
@@ -447,6 +449,7 @@ function onInputMouseUp(event: MouseEvent) {
 
 function onInputBlur() {
 	keepLabelSelection = false;
+	emit('blur');
 }
 </script>
 
@@ -483,6 +486,9 @@ function onInputBlur() {
 						<Icon :icon="selectedItem.icon" :class="$style.leadingIconGlyph" size="large" />
 					</slot>
 				</span>
+				<span v-else-if="!props.multiple && $slots.prefix" :class="$style.leadingIcon">
+					<slot name="prefix" />
+				</span>
 				<span v-else-if="!props.multiple && props.icon" :class="$style.leadingIcon">
 					<Icon :icon="props.icon" :class="$style.leadingIconGlyph" size="large" />
 				</span>
@@ -515,6 +521,8 @@ function onInputBlur() {
 							:placeholder="inputProps.placeholder"
 							:auto-focus="inputProps.autoFocus"
 							:disabled="inputProps.disabled"
+							@focus="emit('focus')"
+							@blur="emit('blur')"
 							@input="onRemoteInput"
 							@keydown.enter.prevent
 						/>
