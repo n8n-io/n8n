@@ -2878,6 +2878,7 @@ export const INSTANCE_AI_MODEL_CREDENTIAL_TYPES = [
 	'xAiApi',
 	'openRouterApi',
 	'cohereApi',
+	'customModelEndpointApi',
 ] as const;
 
 export const INSTANCE_AI_SEARCH_CREDENTIAL_TYPES = ['braveSearchApi', 'searXngApi'] as const;
@@ -3090,6 +3091,8 @@ export type InstanceAiVerificationFailure = z.infer<typeof instanceAiVerificatio
 
 export class InstanceAiVerifyModelRequest extends Z.class({
 	connection: instanceAiConnectionSchema.optional(),
+	/** An instance credential to check before it is assigned. `connection` wins over it. */
+	credentialId: z.string().min(1).optional(),
 	modelName: z.string().trim().min(1).optional(),
 	/** Applies to `connection`. A check without a connection uses the saved configuration. */
 	modelApiFormat: instanceAiModelApiFormatSchema.optional(),
