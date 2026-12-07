@@ -3,7 +3,7 @@ import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
 import { useGlobalEntityCreation } from '@/app/composables/useGlobalEntityCreation';
 import { VIEWS } from '@/app/constants';
 import { sourceControlEventBus } from '@/features/integrations/sourceControl.ee/sourceControl.eventBus';
-import { promotionEventBus } from '@/features/integrations/promotions.ee/promotions.eventBus';
+import { promotionEventBus } from '@n8n/frontend-module-promotions';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { N8nIcon, N8nMenuItem, N8nText } from '@n8n/design-system';
@@ -24,13 +24,18 @@ import {
 } from '@/features/ai/instanceAi/constants';
 import { useInstanceAiAvailable } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
-import { WORKFLOW_REVIEW_REQUESTS_VIEW } from '@/features/workflow-reviews/constants';
-import { useWorkflowReviewsFeature } from '@/features/workflow-reviews/composables/useWorkflowReviewsFeature';
+import { INBOX_VIEW } from '@n8n/frontend-module-inbox';
 import {
 	AGENT_N8N_CHAT_VIEW,
 	AGENT_N8N_CHAT_RECENT_THREADS_LIMIT,
 } from '@/features/agents/constants';
-import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
+import N8nChatHintPopover from '@/features/agents/components/N8nChatHintPopover.vue';
+import {
+	useAgentsN8nChatAvailable,
+	useAgentsN8nChatEntry,
+} from '@/features/agents/composables/useAgentsN8nChatAvailable';
+import { useAssistantAgentThreadsStore } from '@/features/ai/instanceAi/assistantAgent/assistantAgentThreads.store';
+import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import { useAgentN8nChatThreadsStore } from '@/features/agents/n8nChatPage/n8nChatThreads.store';
 import { useRecentChats } from '@/features/agents/n8nChatPage/useRecentChats';
@@ -45,6 +50,9 @@ import { hasPermission } from '@/app/utils/rbac/permissions';
 
 const PROJECTS_COLLAPSED_KEY = 'n8n:sidebar:projects-collapsed';
 const INSTANCE_AI_CHATS_COLLAPSED_KEY = 'n8n:sidebar:instance-ai-chats-collapsed';
+// Clear the expanded .home padding (8px) + 1px sidebar border + 4px gap
+// so the popover and its caret sit outside the sidebar border.
+const SIDEBAR_HINT_SIDE_OFFSET = 13;
 
 type Props = {
 	collapsed: boolean;
@@ -63,7 +71,11 @@ const usersStore = useUsersStore();
 const favoritesStore = useFavoritesStore();
 const instanceAiStore = useInstanceAiStore();
 const agentThreadsStore = useAgentN8nChatThreadsStore();
-const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
+// Variant C keeps the "New chat" entry. Agent threads and the hint stay out of Chat.
+const isAgentsN8nChatEntry = useAgentsN8nChatEntry();
+const isAgentsN8nChatAvailable = useAgentsN8nChatAvailable();
+const assistantAgentThreadsStore = useAssistantAgentThreadsStore();
+const instanceAiSettingsStore = useInstanceAiSettingsStore();
 const agentTelemetry = useAgentTelemetry();
 
 const {
@@ -105,9 +117,17 @@ watch(
 	{ immediate: true },
 );
 watch(
-	[isInstanceAiNavVisible, isAgentsN8nChatFlag],
-	([visible, flagOn]) => {
-		if (visible && flagOn) void agentThreadsStore.fetchRecent(AGENT_N8N_CHAT_RECENT_THREADS_LIMIT);
+	[isInstanceAiNavVisible, isAgentsN8nChatAvailable],
+	([visible, available]) => {
+		if (visible && available)
+			void agentThreadsStore.fetchRecent(AGENT_N8N_CHAT_RECENT_THREADS_LIMIT);
+	},
+	{ immediate: true },
+);
+watch(
+	[isInstanceAiNavVisible, () => instanceAiSettingsStore.isAssistantAgentEnabled],
+	([visible, enabled]) => {
+		if (visible && enabled) void assistantAgentThreadsStore.fetchRecent();
 	},
 	{ immediate: true },
 );
@@ -117,8 +137,10 @@ const { onDocumentVisible } = useDocumentVisibility();
 onDocumentVisible(() => {
 	if (!isInstanceAiNavVisible.value) return;
 	void instanceAiStore.loadThreads();
-	if (isAgentsN8nChatFlag.value)
+	if (isAgentsN8nChatAvailable.value)
 		void agentThreadsStore.fetchRecent(AGENT_N8N_CHAT_RECENT_THREADS_LIMIT);
+	if (instanceAiSettingsStore.isAssistantAgentEnabled)
+		void assistantAgentThreadsStore.fetchRecent();
 });
 
 watch(favoritesCollapsed, (val) =>
@@ -175,12 +197,11 @@ const hasFavorites = computed(() => favoritesStore.favorites.length > 0);
 
 const instanceAi = computed<IMenuItem>(() => ({
 	id: 'instance-ai',
-	icon: isAgentsN8nChatFlag.value ? 'message-square-plus' : 'n8n-assistant',
-	label: isAgentsN8nChatFlag.value
+	icon: isAgentsN8nChatEntry.value ? 'message-square-plus' : 'n8n-assistant',
+	label: isAgentsN8nChatEntry.value
 		? locale.baseText('instanceAi.thread.new')
 		: locale.baseText('projects.menu.instanceAi'),
 	route: { to: { name: INSTANCE_AI_VIEW } },
-	preview: true,
 }));
 
 function onNewChatClick(): void {
@@ -198,27 +219,33 @@ const sidebarActiveTabId = computed(() =>
 	isInstanceAiThreadView.value ? undefined : activeTabId.value,
 );
 
+const CHAT_MENU_ITEM_ID_PREFIX: Record<RecentChatItem['kind'], string> = {
+	assistant: 'instance-ai-thread-',
+	'assistant-agent': 'assistant-agent-thread-',
+	agent: 'agent-n8n-chat-thread-',
+};
+
 const getChatMenuItem = (item: RecentChatItem): IMenuItem => ({
-	id:
-		item.kind === 'assistant'
-			? `instance-ai-thread-${item.thread.id}`
-			: `agent-n8n-chat-thread-${item.thread.id}`,
+	id: `${CHAT_MENU_ITEM_ID_PREFIX[item.kind]}${item.thread.id}`,
 	icon: 'message-circle',
 	label: chatItemTitle(item, locale),
 	route: { to: chatItemRoute(item) },
 });
 
 function onChatItemClick(item: RecentChatItem): void {
-	agentTelemetry.trackClickedSidebarItem({ item: 'chat', chatType: item.kind });
+	agentTelemetry.trackClickedSidebarItem({
+		item: 'chat',
+		chatType: item.kind === 'agent' ? 'agent' : 'assistant',
+	});
 }
 
-const { isWorkflowReviewsEnabled: isWorkflowReviewsNavVisible } = useWorkflowReviewsFeature();
+const isInboxVisible = computed(() => settingsStore.settings.inbox?.enabled === true);
 
-const workflowReviews = computed<IMenuItem>(() => ({
-	id: 'workflow-reviews',
-	icon: 'message-square-text',
-	label: locale.baseText('workflowReviews.menu.title'),
-	route: { to: { name: WORKFLOW_REVIEW_REQUESTS_VIEW } },
+const inbox = computed<IMenuItem>(() => ({
+	id: 'inbox',
+	icon: 'inbox',
+	label: locale.baseText('inbox.title'),
+	route: { to: { name: INBOX_VIEW } },
 }));
 const chat = computed<IMenuItem>(() => ({
 	id: 'chat',
@@ -250,19 +277,28 @@ onBeforeUnmount(() => {
 <template>
 	<div :class="$style.projects">
 		<div :class="[$style.home, props.collapsed ? $style.collapsed : '']">
-			<N8nMenuItem
+			<N8nChatHintPopover
 				v-if="isInstanceAiNavVisible"
-				:item="instanceAi"
-				:compact="props.collapsed"
-				:active="
-					activeTabId === 'instance-ai' && !isInstanceAiThreadView && !isAgentN8nChatThreadView
-				"
-				:class="{
-					[$style.instanceAiParentInactive]: isInstanceAiThreadView || isAgentN8nChatThreadView,
-				}"
-				data-test-id="project-instance-ai-menu-item"
-				@click="onNewChatClick"
-			/>
+				hint="new_chat_sidebar"
+				:active="isAgentsN8nChatAvailable && !props.collapsed"
+				:title="locale.baseText('agents.n8nChatHint.newChatSidebar.title')"
+				:body="locale.baseText('agents.n8nChatHint.newChatSidebar.body')"
+				side="right"
+				:side-offset="SIDEBAR_HINT_SIDE_OFFSET"
+			>
+				<N8nMenuItem
+					:item="instanceAi"
+					:compact="props.collapsed"
+					:active="
+						activeTabId === 'instance-ai' && !isInstanceAiThreadView && !isAgentN8nChatThreadView
+					"
+					:class="{
+						[$style.instanceAiParentInactive]: isInstanceAiThreadView || isAgentN8nChatThreadView,
+					}"
+					data-test-id="project-instance-ai-menu-item"
+					@click="onNewChatClick"
+				/>
+			</N8nChatHintPopover>
 			<N8nMenuItem
 				:item="home"
 				:compact="props.collapsed"
@@ -290,11 +326,11 @@ onBeforeUnmount(() => {
 				data-test-id="project-shared-menu-item"
 			/>
 			<N8nMenuItem
-				v-if="isWorkflowReviewsNavVisible"
-				:item="workflowReviews"
+				v-if="isInboxVisible"
+				:item="inbox"
 				:compact="props.collapsed"
-				:active="sidebarActiveTabId === 'workflow-reviews'"
-				data-test-id="project-workflow-reviews-menu-item"
+				:active="sidebarActiveTabId === 'inbox'"
+				data-test-id="project-inbox-menu-item"
 			/>
 			<N8nMenuItem
 				v-if="isChatLinkAvailable"
@@ -386,7 +422,7 @@ onBeforeUnmount(() => {
 						scroll-label-on-overflow
 						@click="onChatItemClick(item)"
 					>
-						<template v-if="isAgentsN8nChatFlag" #icon>
+						<template v-if="isAgentsN8nChatEntry" #icon>
 							<RecentChatIcon :item="item" />
 						</template>
 					</N8nMenuItem>

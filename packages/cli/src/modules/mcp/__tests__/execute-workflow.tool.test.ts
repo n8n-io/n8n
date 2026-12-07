@@ -1,4 +1,5 @@
 import type { Mock } from 'vitest';
+import { ModuleRegistry } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { WorkflowsConfig } from '@n8n/config';
 import { User } from '@n8n/db';
@@ -6,6 +7,7 @@ import { Container } from '@n8n/di';
 import type { MockProxy } from 'vitest-mock-extended';
 import {
 	CHAT_TRIGGER_NODE_TYPE,
+	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
 	MANUAL_TRIGGER_NODE_TYPE,
 	SCHEDULE_TRIGGER_NODE_TYPE,
@@ -20,16 +22,15 @@ import { WorkflowAccessError } from '../mcp.errors';
 import { createExecuteWorkflowTool, executeWorkflow } from '../tools/execute-workflow.tool';
 
 import { McpService } from '@/modules/mcp/mcp.service';
-import { Telemetry } from '@/telemetry';
 import { WorkflowRunner } from '@/workflow-runner';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
-import { WorkflowPublishedDataService } from '@/workflows/workflow-published-data.service';
+import { WorkflowPublishedDataService, TelemetryProxy } from '@n8n/backend-services';
 
 describe('execute-workflow MCP tool', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
 	let workflowFinderService: WorkflowFinderService;
 	let workflowRunner: WorkflowRunner;
-	let telemetry: Telemetry;
+	let telemetry: TelemetryProxy;
 	let mcpService: McpService;
 	let workflowsConfig: WorkflowsConfig;
 	let workflowPublishedDataService: MockProxy<WorkflowPublishedDataService>;
@@ -37,7 +38,7 @@ describe('execute-workflow MCP tool', () => {
 	beforeEach(() => {
 		workflowFinderService = mockInstance(WorkflowFinderService);
 		workflowRunner = mockInstance(WorkflowRunner);
-		telemetry = mockInstance(Telemetry, {
+		telemetry = mockInstance(TelemetryProxy, {
 			track: vi.fn(),
 		});
 		mcpService = mockInstance(McpService, {
@@ -568,6 +569,71 @@ describe('execute-workflow MCP tool', () => {
 			});
 		});
 
+		describe('engine of the run', () => {
+			const webhookNode = {
+				id: 'node-1',
+				name: 'WebhookNode',
+				type: WEBHOOK_NODE_TYPE,
+				typeVersion: 1,
+				position: [0, 0],
+				disabled: false,
+				parameters: {},
+			} as INode;
+
+			const runEngine = async (executionMode: 'production' | 'manual') => {
+				const workflow = createWorkflow({
+					activeVersionId: uuid(),
+					nodes: [webhookNode],
+					settings: { availableInMCP: true, engineType: 'v2' },
+					activeVersion: createWorkflowHistoryVersion({
+						workflowId: 'wf-1',
+						versionId: 'published',
+						nodes: [webhookNode],
+						settings: { engineType: 'v1' },
+					}),
+				});
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-123');
+
+				await executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'wf-1',
+					{ webhookData: { method: 'GET' } },
+					executionMode,
+					'WebhookNode',
+				);
+
+				const runCall = (workflowRunner.run as Mock).mock
+					.calls[0][0] as IWorkflowExecutionDataProcess;
+				return runCall.workflowData.settings?.engineType;
+			};
+
+			test('runs production on the engine of the published version with the engine-v2 module', async () => {
+				vi.spyOn(Container.get(ModuleRegistry), 'eligibleModules', 'get').mockReturnValue([
+					'engine-v2',
+				]);
+
+				expect(await runEngine('production')).toBe('v1');
+			});
+
+			test('runs a manual execution on the draft engine', async () => {
+				vi.spyOn(Container.get(ModuleRegistry), 'eligibleModules', 'get').mockReturnValue([
+					'engine-v2',
+				]);
+
+				expect(await runEngine('manual')).toBe('v2');
+			});
+
+			test('runs production on the draft engine without the engine-v2 module, as before', async () => {
+				expect(await runEngine('production')).toBe('v2');
+			});
+		});
+
 		describe('chat trigger execution', () => {
 			test('executes workflow with chat trigger and chat input', async () => {
 				const workflow = createWorkflow({
@@ -614,7 +680,7 @@ describe('execute-workflow MCP tool', () => {
 					ChatNode: [
 						{
 							json: {
-								sessionId: expect.stringMatching(/^mcp-session-\d+$/),
+								sessionId: expect.stringMatching(/^mcp-session-[0-9a-f-]{36}$/),
 								action: 'sendMessage',
 								chatInput: 'Hello, how can I help?',
 							},
@@ -683,6 +749,161 @@ describe('execute-workflow MCP tool', () => {
 						},
 					],
 				});
+			});
+		});
+
+		describe('"When Executed by Another Workflow" trigger execution', () => {
+			const subWorkflowTrigger = {
+				id: 'node-1',
+				name: 'SubWorkflowTrigger',
+				type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+				typeVersion: 1.1,
+				position: [0, 0],
+				disabled: false,
+				parameters: {
+					inputSource: 'workflowInputs',
+					workflowInputs: { values: [{ name: 'customerId', type: 'number' }] },
+				},
+			} as INode;
+
+			const runSubWorkflow = async ({
+				nodes = [subWorkflowTrigger],
+				inputs,
+				executionMode = 'production',
+				triggerNodeName = subWorkflowTrigger.name,
+				pinData,
+			}: {
+				nodes?: INode[];
+				inputs?: Parameters<typeof executeWorkflow>[7];
+				executionMode?: 'manual' | 'production';
+				triggerNodeName?: string | null;
+				pinData?: IWorkflowExecutionDataProcess['pinData'];
+			}) => {
+				const workflow = createWorkflow({
+					activeVersionId: executionMode === 'production' ? uuid() : null,
+					settings: { availableInMCP: true },
+					nodes,
+					pinData,
+				});
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-sub');
+				await executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'sub-workflow',
+					inputs,
+					executionMode,
+					triggerNodeName ?? undefined,
+				);
+				return (workflowRunner.run as Mock).mock.calls[0][0] as IWorkflowExecutionDataProcess;
+			};
+
+			const triggerWith = (parameters: INode['parameters']) => ({
+				...subWorkflowTrigger,
+				parameters,
+			});
+
+			test('runs in production with the trigger execution mode and pins the inputs', async () => {
+				const runCall = await runSubWorkflow({ inputs: { workflowInputs: { customerId: 42 } } });
+
+				expect(runCall.executionMode).toBe('trigger');
+				expect(runCall.pinData).toEqual({ SubWorkflowTrigger: [{ json: { customerId: 42 } }] });
+			});
+
+			test('pins the declared fields, sets omitted ones to null and drops the rest', async () => {
+				const trigger = triggerWith({
+					inputSource: 'workflowInputs',
+					workflowInputs: { values: [{ name: 'customerId', type: 'number' }, { name: 'email' }] },
+				});
+
+				const runCall = await runSubWorkflow({
+					nodes: [trigger],
+					inputs: { workflowInputs: { customerId: 42, extra: 'x' } },
+				});
+
+				expect(runCall.pinData?.SubWorkflowTrigger).toEqual([
+					{ json: { customerId: 42, email: null } },
+				]);
+			});
+
+			test('pins an empty item when the trigger declares no fields', async () => {
+				const runCall = await runSubWorkflow({
+					nodes: [triggerWith({ inputSource: 'workflowInputs' })],
+					inputs: { workflowInputs: { extra: 'x' } },
+				});
+
+				expect(runCall.pinData?.SubWorkflowTrigger).toEqual([{ json: {} }]);
+			});
+
+			test('pins every input when the trigger accepts all data', async () => {
+				const runCall = await runSubWorkflow({
+					nodes: [triggerWith({ inputSource: 'passthrough' })],
+					inputs: { workflowInputs: { anything: 'goes', count: 2 } },
+				});
+
+				expect(runCall.pinData?.SubWorkflowTrigger).toEqual([
+					{ json: { anything: 'goes', count: 2 } },
+				]);
+			});
+
+			test('converts inputs to the declared field types', async () => {
+				const runCall = await runSubWorkflow({ inputs: { workflowInputs: { customerId: '99' } } });
+
+				expect(runCall.pinData?.SubWorkflowTrigger).toEqual([{ json: { customerId: 99 } }]);
+			});
+
+			test('replaces an editor pin on the trigger with the inputs in manual mode', async () => {
+				const runCall = await runSubWorkflow({
+					executionMode: 'manual',
+					inputs: { workflowInputs: { customerId: 42 } },
+					pinData: {
+						SubWorkflowTrigger: [{ json: { customerId: 1 } }],
+						OtherNode: [{ json: { pinned: 'data' } }],
+					},
+				});
+
+				expect(runCall.executionMode).toBe('manual');
+				expect(runCall.pinData).toEqual({
+					OtherNode: [{ json: { pinned: 'data' } }],
+					SubWorkflowTrigger: [{ json: { customerId: 42 } }],
+				});
+			});
+
+			test('rejects inputs that do not match the declared field types', async () => {
+				await expect(
+					runSubWorkflow({ inputs: { workflowInputs: { customerId: 'not a number' } } }),
+				).rejects.toThrow('inputs do not match its declared fields. customerId:');
+				expect(workflowRunner.run).not.toHaveBeenCalled();
+			});
+
+			test('rejects the trigger when inputs are omitted', async () => {
+				await expect(runSubWorkflow({})).rejects.toThrow(
+					'requires inputs matching { workflowInputs: { FIELD_NAME: VALUE } }',
+				);
+				expect(workflowRunner.run).not.toHaveBeenCalled();
+			});
+
+			test('still runs the manual trigger next to it when triggerNodeName is omitted', async () => {
+				const manualTrigger = {
+					...subWorkflowTrigger,
+					id: 'node-2',
+					name: 'ManualTrigger',
+					type: MANUAL_TRIGGER_NODE_TYPE,
+					typeVersion: 1,
+					parameters: {},
+				};
+
+				const runCall = await runSubWorkflow({
+					nodes: [subWorkflowTrigger, manualTrigger],
+					executionMode: 'manual',
+					triggerNodeName: null,
+				});
+
+				expect(runCall.startNodes).toEqual([{ name: 'ManualTrigger', sourceData: null }]);
 			});
 		});
 
@@ -799,6 +1020,43 @@ describe('execute-workflow MCP tool', () => {
 				expect(runCall.startNodes).toEqual([{ name: 'Schedule Trigger', sourceData: null }]);
 				expect(runCall.pinData).toHaveProperty('Schedule Trigger');
 			});
+
+			test('builds schedule pin data in the workflow timezone', async () => {
+				const workflow = createWorkflow({
+					nodes: [
+						{
+							id: 'node-1',
+							name: 'Schedule Trigger',
+							type: SCHEDULE_TRIGGER_NODE_TYPE,
+							typeVersion: 1,
+							position: [0, 0],
+							disabled: false,
+							parameters: {},
+						} as INode,
+					],
+					settings: { availableInMCP: true, timezone: 'Asia/Tokyo' },
+				});
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-schedule-tz');
+
+				await executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'schedule-workflow',
+					undefined,
+					'manual',
+				);
+
+				const runCall = (workflowRunner.run as Mock).mock
+					.calls[0][0] as IWorkflowExecutionDataProcess;
+				expect(runCall.pinData?.['Schedule Trigger']?.[0]?.json.Timezone).toMatch(
+					/^Asia\/Tokyo \(UTC\+09:00\)$/,
+				);
+			});
 		});
 
 		describe('telemetry tracking', () => {
@@ -860,6 +1118,60 @@ describe('execute-workflow MCP tool', () => {
 							data: {
 								executionId: 'exec-telemetry',
 								status: 'started',
+							},
+						},
+					}),
+				);
+			});
+
+			test('tracks the field count of sub-workflow inputs', async () => {
+				const workflow = createWorkflow({
+					activeVersionId: uuid(),
+					nodes: [
+						{
+							id: 'node-1',
+							name: 'SubWorkflowTrigger',
+							type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+							typeVersion: 1.1,
+							position: [0, 0],
+							disabled: false,
+							parameters: { inputSource: 'passthrough' },
+						} as INode,
+					],
+				});
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-telemetry-sub');
+
+				const tool = createExecuteWorkflowTool(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					telemetry,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+				);
+
+				await tool.handler(
+					{
+						workflowId: 'telemetry-sub-workflow',
+						executionMode: 'production',
+						triggerNodeName: 'SubWorkflowTrigger',
+						inputs: { workflowInputs: { customerId: 1, email: 'a@b.co' } },
+					},
+					{} as any,
+				);
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					'User called mcp tool',
+					expect.objectContaining({
+						parameters: {
+							workflowId: 'telemetry-sub-workflow',
+							executionMode: 'production',
+							inputs: {
+								type: 'workflowInputs',
+								parameter_count: 2,
+								triggerNodeName: 'SubWorkflowTrigger',
 							},
 						},
 					}),

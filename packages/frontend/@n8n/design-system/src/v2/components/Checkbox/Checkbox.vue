@@ -1,21 +1,26 @@
 <script setup lang="ts">
 import { reactivePick } from '@vueuse/core';
 import { CheckboxIndicator, CheckboxRoot, Label, Primitive, useForwardProps } from 'reka-ui';
-import { computed, useAttrs, useId } from 'vue';
+import { computed, useAttrs, useId, useModel } from 'vue';
 
 import type { CheckboxEmits, CheckboxProps, CheckboxSlots } from './Checkbox.types';
 import Icon from '../../../components/N8nIcon/Icon.vue';
 
 defineOptions({ inheritAttrs: false });
 
-const props = defineProps<CheckboxProps>();
+// The model is declared without `defineModel`, because its types reject a default of `undefined`.
+// With the default `undefined`, Vue does not cast a missing value to `false`,
+// so the checkbox stays uncontrolled and uses `defaultValue`.
+const props = withDefaults(defineProps<CheckboxProps>(), {
+	modelValue: undefined,
+});
 const slots = defineSlots<CheckboxSlots>();
 const emit = defineEmits<CheckboxEmits>();
 const uuid = computed(() => props.id ?? useId());
 
 const rootProps = useForwardProps(reactivePick(props, 'required', 'value', 'defaultValue'));
 
-const modelValue = defineModel<boolean>({ default: undefined });
+const modelValue = useModel(props, 'modelValue');
 const computedValue = computed(() => (props.indeterminate ? 'indeterminate' : modelValue.value));
 
 const attrs = useAttrs();
@@ -82,19 +87,26 @@ function onUpdate(value: boolean | 'indeterminate') {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	border: var(--border);
+	border: none;
 	color: var(--text-color--inverse);
 	cursor: inherit;
 	flex-shrink: 0;
 
+	&[data-state='unchecked'] {
+		border: var(--border);
+		border-color: var(--border-color--strong);
+
+		&[data-disabled] {
+			border: var(--border);
+		}
+	}
+
 	&[data-state='checked'],
 	&[data-state='indeterminate'] {
 		background-color: var(--color--primary);
-		border-color: var(--color--primary--shade-1);
 
 		&[data-disabled] {
 			background: var(--color--foreground);
-			border-color: var(--color--foreground);
 			color: var(--color--text--tint-1);
 		}
 	}
@@ -122,7 +134,7 @@ function onUpdate(value: boolean | 'indeterminate') {
 	cursor: inherit;
 
 	&[data-disabled] {
-		color: var(--color--text--tint-1);
+		color: var(--checkbox--label--color--disabled);
 	}
 }
 </style>

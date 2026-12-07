@@ -78,6 +78,7 @@ erDiagram
   varchar_255_ email
   varchar_32_ firstName
   varchar id PK
+  VARCHAR_16_ kind
   date lastActiveAt
   varchar_32_ lastName
   boolean mfaEnabled
@@ -86,6 +87,7 @@ erDiagram
   varchar password
   TEXT personalizationAnswers
   varchar_128_ roleSlug FK
+  INTEGER sessionGeneration
   TEXT settings
   datetime_3_ updatedAt
 }

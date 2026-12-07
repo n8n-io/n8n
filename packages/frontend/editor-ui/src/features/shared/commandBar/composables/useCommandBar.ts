@@ -32,6 +32,7 @@ import { useExecutionNavigationCommands } from './useExecutionNavigationCommands
 import { useProjectNavigationCommands } from './useProjectNavigationCommands';
 import { useExecutionCommands } from './useExecutionCommands';
 import { useGenericCommands } from './useGenericCommands';
+import { useContextCommands } from './useContextCommands';
 import { useRecentResources } from './useRecentResources';
 import { useChatHubCommands } from './useChatHubCommands';
 import { useInstanceAiCommands } from './useInstanceAiCommands';
@@ -133,6 +134,7 @@ export function useCommandBar() {
 	const projectNavigationGroup = useProjectNavigationCommands();
 	const agentNavigationGroup = useAgentNavigationCommands({ currentProjectName });
 	const genericCommandGroup = useGenericCommands();
+	const contextCommandGroup = useContextCommands();
 	const recentResourcesGroup = useRecentResources();
 	const chatHubCommandGroup = useChatHubCommands();
 	const instanceAiCommandGroup = useInstanceAiCommands();
@@ -168,6 +170,7 @@ export function useCommandBar() {
 	const navigationGroups = computed<CommandGroup[]>(() => {
 		const groups = [
 			workflowNavigationGroup,
+			instanceAiCommandGroup,
 			agentNavigationGroup,
 			projectNavigationGroup,
 			credentialNavigationGroup,
@@ -180,8 +183,11 @@ export function useCommandBar() {
 	const actionGroups = computed<CommandGroup[]>(() => [
 		...contextualGroups.value,
 		instanceAiCommandGroup,
-		...navigationGroups.value.filter((group) => group !== nodeCommandGroup),
+		...navigationGroups.value.filter(
+			(group) => group !== nodeCommandGroup && group !== instanceAiCommandGroup,
+		),
 		executionNavigationGroup,
+		contextCommandGroup,
 		genericCommandGroup,
 	]);
 
@@ -419,6 +425,7 @@ export function useCommandBar() {
 			command_id: item.id,
 			command_section: item.section,
 			view: routeName.value,
+			tab: activeTab.value,
 			parent_command_id: scope.value?.id,
 		});
 	}

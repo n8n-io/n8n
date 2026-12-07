@@ -1,6 +1,7 @@
 import { computed, defineComponent, h, nextTick, reactive, ref, shallowRef } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import {
+	NodeVersionNewParameterKey,
 	ToolConfigCredentialSelectedKey,
 	ParameterInputModalContextKey,
 	WorkflowDocumentStoreKey,
@@ -61,6 +62,7 @@ function getNdvStateMock(): Partial<ReturnType<typeof useNDVStore>> {
 		isTableHoverOnboarded: false,
 		setHighlightDraggables: vi.fn(),
 		setNDVPanelDataIsEmpty: vi.fn(),
+		setNDVPanelShownDisplayMode: vi.fn(),
 		setNDVBranchIndex: vi.fn(),
 	};
 }
@@ -196,6 +198,7 @@ describe('ParameterInput.vue', () => {
 			isTableHoverOnboarded: false,
 			setHighlightDraggables: vi.fn(),
 			setNDVPanelDataIsEmpty: vi.fn(),
+			setNDVPanelShownDisplayMode: vi.fn(),
 			setNDVBranchIndex: vi.fn(),
 		};
 		mockNodeTypesState = {
@@ -359,6 +362,72 @@ describe('ParameterInput.vue', () => {
 		expect(optionsInDropdown).toHaveLength(2);
 		expect(optionsInDropdown[0]).toHaveAttribute('aria-disabled', 'true');
 		expect(optionsInDropdown[1]).not.toHaveAttribute('aria-disabled', 'true');
+	});
+
+	it('shows the new tag only on a dropdown value that the node version added', async () => {
+		const { container, baseElement } = renderComponent({
+			props: {
+				path: 'parameters.resource',
+				parameter: createTestNodeProperties({
+					displayName: 'Resource',
+					name: 'resource',
+					type: 'options',
+					options: [
+						{ name: 'Message', value: 'message' },
+						{ name: 'Thread', value: 'thread' },
+					],
+					default: 'message',
+				}),
+				modelValue: 'message',
+			},
+			global: {
+				provide: {
+					[WorkflowIdKey as unknown as string]: computed(() => 'test-workflow-id'),
+					[NodeVersionNewParameterKey as symbol]: (path: string) =>
+						path === 'parameters.resource=thread',
+				},
+			},
+		});
+
+		await userEvent.click(container.querySelector('.select-trigger') as HTMLElement);
+
+		const [message, thread] = Array.from(
+			baseElement.querySelectorAll<HTMLElement>('[data-test-id="parameter-input-item"]'),
+		);
+		expect(within(thread).getByTestId('parameter-new-tag')).toBeInTheDocument();
+		expect(within(message).queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
+	});
+
+	it('shows the new tag only on a multi-select value that the node version added', async () => {
+		const { container, baseElement } = renderComponent({
+			props: {
+				path: 'parameters.events',
+				parameter: createTestNodeProperties({
+					displayName: 'Events',
+					name: 'events',
+					type: 'multiOptions',
+					options: [
+						{ name: 'Created', value: 'created' },
+						{ name: 'Deleted', value: 'deleted' },
+					],
+					default: [],
+				}),
+				modelValue: [],
+			},
+			global: {
+				provide: {
+					[WorkflowIdKey as unknown as string]: computed(() => 'test-workflow-id'),
+					[NodeVersionNewParameterKey as symbol]: (path: string) =>
+						path === 'parameters.events=deleted',
+				},
+			},
+		});
+
+		await userEvent.click(container.querySelector('.select-trigger') as HTMLElement);
+
+		const tags = baseElement.querySelectorAll('[data-test-id="parameter-new-tag"]');
+		expect(tags).toHaveLength(1);
+		expect(tags[0].closest('.list-option')).toHaveTextContent('Deleted');
 	});
 
 	describe('AI gateway action filtering', () => {
@@ -837,6 +906,53 @@ describe('ParameterInput.vue', () => {
 		expect(emitted('update')).toBeUndefined();
 	});
 
+	test('should show the message of a node error payload when options fail to load', async () => {
+		mockNodeTypesState.getNodeParameterOptions = vi.fn(async () => {
+			throw { name: 'NodeApiError', message: 'Authentication required' };
+		});
+
+		const { getByTestId, findByText } = renderComponent({
+			props: {
+				path: 'columns',
+				parameter: createTestNodeProperties({
+					displayName: 'Columns',
+					name: 'columns',
+					type: 'options',
+					typeOptions: { loadOptionsMethod: 'getColumnsMultiOptions' },
+				}),
+				modelValue: 'id',
+			},
+		});
+
+		await waitFor(() => expect(getByTestId('parameter-issues')).toBeInTheDocument());
+		await userEvent.hover(getByTestId('parameter-issues').firstElementChild as HTMLElement);
+
+		expect(await findByText(/"Authentication required"/)).toBeInTheDocument();
+	});
+
+	test('should not load remote options in read-only mode', async () => {
+		mockNodeTypesState.getNodeParameterOptions = vi.fn(async () => [{ name: 'ID', value: 'id' }]);
+
+		const { container } = renderComponent({
+			props: {
+				path: 'columns',
+				isReadOnly: true,
+				parameter: createTestNodeProperties({
+					displayName: 'Columns',
+					name: 'columns',
+					type: 'options',
+					typeOptions: { loadOptionsMethod: 'getColumns' },
+				}),
+				modelValue: 'id',
+			},
+		});
+		await flushPromises();
+
+		expect(mockNodeTypesState.getNodeParameterOptions).not.toHaveBeenCalled();
+		const input = container.querySelector('input') as HTMLInputElement;
+		expect(input).toHaveValue('id');
+	});
+
 	test('should render workflow selector without issues when selected workflow is not archived', async () => {
 		const workflowId = faker.string.uuid();
 		const modelValue = {
@@ -1077,7 +1193,7 @@ describe('ParameterInput.vue', () => {
 		expect(view.container.contains(expandedInput)).toBe(false);
 		expect(expandedInput.closest('#app-modals')).toBeNull();
 		expect(openDialogs.value.size).toBe(1);
-		await fireEvent.click(view.getByRole('button', { name: 'Close this dialog' }));
+		await fireEvent.click(view.getByRole('button', { name: 'Close dialog' }));
 		await waitFor(() => expect(openDialogs.value.size).toBe(0));
 
 		await fireEvent.click(view.getByTestId('expander'));
@@ -1340,6 +1456,7 @@ describe('ParameterInput.vue', () => {
 		function renderModelParam(
 			getModels: () => Promise<Array<{ name: string; value: string }>>,
 			modelValue: string = 'gpt-3.5-turbo',
+			isReadOnly = false,
 		) {
 			mockNodeTypesState.getNodeParameterOptions = vi.fn(getModels);
 			const activeNode = reactive({
@@ -1366,6 +1483,7 @@ describe('ParameterInput.vue', () => {
 						typeOptions: { loadOptionsMethod: 'getModels' },
 					}),
 					modelValue,
+					isReadOnly,
 				},
 			});
 			return { emitted, activeNode };
@@ -1435,6 +1553,16 @@ describe('ParameterInput.vue', () => {
 			const { emitted, activeNode } = renderModelParam(async () => []);
 			await switchCredentialsAndReload(activeNode);
 			await expectModelResetToDefault(emitted);
+		});
+
+		test('should keep the value and load nothing when credentials change in read-only mode', async () => {
+			const { emitted, activeNode } = renderModelParam(async () => [], 'gpt-3.5-turbo', true);
+			activeNode.credentials = { openAiApi: { id: '2', name: 'OpenAI Account 2' } };
+			await nextTick();
+			await flushPromises();
+
+			expect(mockNodeTypesState.getNodeParameterOptions).not.toHaveBeenCalled();
+			expect(emitted('update')).toBeUndefined();
 		});
 
 		test('should not apply a stale reload when credentials change again mid-load', async () => {

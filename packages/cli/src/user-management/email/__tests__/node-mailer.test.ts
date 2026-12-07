@@ -1,7 +1,9 @@
 import { mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
+import { OperationalError } from '@n8n/errors';
 import { readFile } from 'fs/promises';
 import Handlebars from 'handlebars';
+import type { ErrorReporter } from 'n8n-core';
 import type { Transporter } from 'nodemailer';
 import { join as pathJoin } from 'path';
 import type { Mocked } from 'vitest';
@@ -47,8 +49,10 @@ const basePayload = {
 describe('NodeMailer', () => {
 	let nodeMailer: NodeMailer;
 	let mockTransport: Mocked<Transporter>;
+	let errorReporter: Mocked<ErrorReporter>;
 
 	beforeEach(() => {
+		errorReporter = mock<ErrorReporter>();
 		nodeMailer = new NodeMailer(
 			mockInstance(GlobalConfig, {
 				userManagement: {
@@ -65,11 +69,11 @@ describe('NodeMailer', () => {
 				},
 			}),
 			mock(),
-			mock(),
+			errorReporter,
 		);
 
 		mockTransport = mock<Transporter>();
-		mockTransport.sendMail.mockResolvedValue({});
+		mockTransport.sendMail.mockResolvedValue(undefined);
 		// Replace the private transport with our mock
 		Object.defineProperty(nodeMailer, 'transport', { value: mockTransport });
 	});
@@ -296,6 +300,28 @@ describe('NodeMailer', () => {
 
 			const sentText = mockTransport.sendMail.mock.calls[0][0].text as string;
 			expect(sentText).toContain('Happy automating,\nThe n8n team');
+		});
+	});
+
+	describe('when the transport fails', () => {
+		it('should report the failure once and throw an operational error with the same message', async () => {
+			const transportError = new Error('554 Message rejected');
+			mockTransport.sendMail.mockRejectedValueOnce(transportError);
+
+			const promise = nodeMailer.sendMail({
+				emailRecipients: 'user@test.com',
+				subject: 'Test',
+				body: '<p>Body</p>',
+			});
+
+			await expect(promise).rejects.toThrow(OperationalError);
+			await expect(promise).rejects.toMatchObject({
+				message: '554 Message rejected',
+				cause: transportError,
+				shouldReport: false,
+			});
+			expect(errorReporter.error).toHaveBeenCalledTimes(1);
+			expect(errorReporter.error).toHaveBeenCalledWith(transportError);
 		});
 	});
 });

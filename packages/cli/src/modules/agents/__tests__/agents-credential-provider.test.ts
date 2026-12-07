@@ -54,7 +54,7 @@ describe('AgentsCredentialProvider', () => {
 				scopes: [],
 				isManaged: false,
 				isGlobal: false,
-				isResolvable: true,
+				isResolvable: false,
 				currentUserHasAccess: true,
 				homeProject: null,
 				sharedWithProjects: [],
@@ -70,6 +70,7 @@ describe('AgentsCredentialProvider', () => {
 		expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 			projectId: 'project-1',
 			excludePersonalRoute: true,
+			excludeResolvable: true,
 		});
 		expect(credentialsService.findAllCredentialIdsForProject).not.toHaveBeenCalled();
 	});
@@ -126,6 +127,29 @@ describe('AgentsCredentialProvider', () => {
 			{ id: 'global-cred', name: 'Global OpenAI', type: 'openAiApi' },
 		]);
 	});
+
+	it.each([false, true])(
+		'excludes end-user credentials with a request user: %s',
+		async (withUser) => {
+			const credentialsService = mock<CredentialsService>();
+			const fixed = credential({ id: 'fixed', isResolvable: false });
+			const endUser = credential({ id: 'end-user', isResolvable: true });
+			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([fixed, endUser]);
+			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
+				mock({ id: fixed.id, name: fixed.name, type: fixed.type, isResolvable: false }),
+			]);
+			const provider = new AgentsCredentialProvider(
+				credentialsService,
+				'project-1',
+				withUser ? mock<User>() : undefined,
+			);
+
+			await expect(provider.list()).resolves.toEqual([listItem({ id: 'fixed' })]);
+			await expect(provider.resolve(endUser.id)).rejects.toThrow('not found or not accessible');
+			expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
+		},
+	);
 
 	it('resolves a project credential when no request user is provided', async () => {
 		const credentialsService = mock<CredentialsService>();
@@ -216,7 +240,7 @@ describe('AgentsCredentialProvider', () => {
 				scopes: [],
 				isManaged: false,
 				isGlobal: false,
-				isResolvable: true,
+				isResolvable: false,
 				currentUserHasAccess: true,
 				homeProject: null,
 				sharedWithProjects: [],
@@ -256,5 +280,50 @@ describe('AgentsCredentialProvider', () => {
 			'Credential "forbidden-cred" not found or not accessible',
 		);
 		expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
+	});
+
+	it('serves a run with its own ctx and keeps the scope of the original provider', async () => {
+		const credentialsService = mock<CredentialsService>();
+		const user = { id: 'user-1' } as User;
+		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
+			{
+				...listItem({ id: 'allowed' }),
+				description: null,
+				createdAt: '2024-01-01T00:00:00.000Z',
+				updatedAt: '2024-01-01T00:00:00.000Z',
+				scopes: [],
+				isManaged: false,
+				isGlobal: false,
+				isResolvable: false,
+				currentUserHasAccess: true,
+				homeProject: null,
+				sharedWithProjects: [],
+				sharedRoute: 'project',
+			},
+		]);
+		const buildCtx = {};
+		const runCtx = { requester: { id: 'user-2', type: 'person' as const, role: {} as never } };
+
+		const provider = new AgentsCredentialProvider(
+			credentialsService,
+			'project-1',
+			user,
+			'agent-1',
+			buildCtx,
+		);
+		const bound = provider.withContext(runCtx);
+
+		expect(provider.ctx).toBe(buildCtx);
+		expect(bound.ctx).toBe(runCtx);
+		// The bound provider keeps the user and the project of the original one.
+		await expect(bound.list()).resolves.toEqual([
+			{ id: 'allowed', name: 'Slack', type: 'slackApi' },
+		]);
+		expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
+			projectId: 'project-1',
+			excludePersonalRoute: true,
+			excludeResolvable: true,
+		});
+		expect(credentialsService.findAllCredentialIdsForProject).not.toHaveBeenCalled();
 	});
 });

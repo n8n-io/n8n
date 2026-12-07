@@ -1,4 +1,10 @@
-import { OwnershipTransferHandlerRegistry } from '@n8n/backend-services';
+import { Logger } from '@n8n/backend-common';
+import type { OperationContext } from '@n8n/db';
+import {
+	OwnershipTransferHandlerRegistry,
+	type AfterUserDeleted,
+	type UserDeletionContext,
+} from '@n8n/backend-services';
 import {
 	SharedCredentialsRepository,
 	SharedWorkflowRepository,
@@ -6,6 +12,7 @@ import {
 	WorkflowRepository,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
@@ -37,6 +44,7 @@ export class OwnershipTransferService {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly sharedCredentialsRepository: SharedCredentialsRepository,
 		private readonly policyEnforcementService: PolicyEnforcementService,
+		private readonly logger: Logger,
 	) {}
 
 	async enforceTransferPolicy(
@@ -114,5 +122,52 @@ export class OwnershipTransferService {
 				await handler.deleteAll(projectId);
 			}
 		}
+	}
+
+	/**
+	 * Clean up user-owned module data before account deletion, with or without
+	 * a transferee. Each module decides which data it must keep for audit history.
+	 */
+	async deleteUserOwnedModuleResources(
+		userIds: string[],
+		deletion: UserDeletionContext,
+	): Promise<void> {
+		for (const userId of userIds) {
+			for (const handler of this.transferHandlers.getAll()) {
+				await handler.deleteAllForUser?.(userId, deletion);
+			}
+		}
+	}
+
+	/**
+	 * Runs the module changes in the transaction that deletes the account. Returns a
+	 * callback for the module work that must wait for the commit.
+	 */
+	async finalizeUserDeletion(
+		userId: string,
+		personalProjectId: string,
+		ctx: OperationContext,
+	): Promise<AfterUserDeleted> {
+		const afterCommits: AfterUserDeleted[] = [];
+		for (const handler of this.transferHandlers.getAll()) {
+			const afterCommit = await handler.finalizeUserDeletion?.(userId, personalProjectId, ctx);
+			if (afterCommit) {
+				afterCommits.push(afterCommit);
+			}
+		}
+
+		// The account is already deleted here, so a failure must not fail the delete.
+		return async () => {
+			for (const afterCommit of afterCommits) {
+				try {
+					await afterCommit();
+				} catch (error) {
+					this.logger.error('Module work after a user delete failed', {
+						userId,
+						error: ensureError(error),
+					});
+				}
+			}
+		};
 	}
 }

@@ -28,18 +28,15 @@ import { useRouter } from 'vue-router';
 
 import { getWorkflow } from '@/app/api/workflows';
 import { VIEWS } from '@/app/constants';
-import {
-	SAMPLE_SUBWORKFLOW_TRIGGER_ID,
-	SAMPLE_SUBWORKFLOW_WORKFLOW,
-} from '@/app/constants/samples';
-import { DEFAULT_NEW_WORKFLOW_NAME } from '@/app/constants/workflows';
+import { SAMPLE_SUBWORKFLOW_TRIGGER_ID } from '@/app/constants/samples';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { useToast } from '@n8n/composables/useToast';
+import { createSampleSubworkflowInProject } from '@/app/utils/sampleSubworkflow';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { useUIStore } from '@/app/stores/ui.store';
 import { stripToolSuffix, useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useInstallNode } from '@/features/settings/communityNodes/composables/useInstallNode';
@@ -57,7 +54,10 @@ import {
 	removePreviewToken,
 } from '@/features/shared/nodeCreator/nodeCreator.utils';
 import { useRestrictedNodeWarning } from '@/features/shared/nodeCreator/composables/useRestrictedNodeWarning';
-import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
+import {
+	useTypeAvailability,
+	useTypeAvailabilityPoliciesStore,
+} from '@n8n/frontend-module-type-availability-policies';
 import type { IWorkflowDb } from '@/Interface';
 import ToolsConnectionModal from '@/features/shared/toolsConnection/ToolsConnectionModal.vue';
 import McpRegistrySuggestionFooter from '@/app/components/McpRegistrySuggestionFooter.vue';
@@ -95,6 +95,13 @@ import {
 	nodeTypeToNewMcpServer,
 } from '../composables/useMcpServerAdapter';
 import type { AgentJsonMcpServerConfig, AgentJsonToolRef } from '../types';
+import { AGENT_GUARDRAIL_MODAL_KEY } from '../constants';
+import type { OpenGuardrailRequest, ToolGuardrailsWiring } from './AgentToolGuardrailsSection.vue';
+import {
+	isAiGatewayMcpEntry,
+	toMcpEntryAuth,
+	toMcpRegistryCredentialRefs,
+} from '../utils/mcpRegistryCredentialRefs';
 import { useAgentMcpDiscovery } from '../composables/useAgentMcpDiscovery';
 import {
 	DEFAULT_AGENT_MCP_CONNECTION_TIMEOUT_MS,
@@ -103,6 +110,7 @@ import {
 import type { ToolPickerMode } from './AgentCapabilitiesSection.types';
 import { toToolIconSource } from '../utils/toolIconSource';
 import AgentToolConfigContent, { type AgentToolConfigData } from './AgentToolConfigContent.vue';
+import type { ToolConfigTab } from './AgentToolConfigForm.vue';
 import AgentToolConfigCredentialPicker from './AgentToolConfigCredentialPicker.vue';
 import AgentToolConfigTitleIcon from './AgentToolConfigTitleIcon.vue';
 import AgentModalMultiStep from './modals/AgentModalMultiStep.vue';
@@ -120,6 +128,8 @@ const incompatibleWorkflowToolBodyNodeTypes = new Set<string>(
 // binding via mergeProps — pinning the dialog open.
 defineOptions({ inheritAttrs: false });
 
+import type { AgentHitlContext } from './agent-hitl.types';
+
 const props = defineProps<{
 	modalName: string;
 	data: {
@@ -129,9 +139,19 @@ const props = defineProps<{
 		projectId: string;
 		agentId?: string;
 		supportsToolApproval?: boolean;
+		approvalContext?: AgentHitlContext;
+		/** Agent-level guardrails wiring, threaded into the config step for existing tools. */
+		guardrails?: ToolGuardrailsWiring;
+		/**
+		 * Set while a guardrail edit replaces this modal: on reopen, the picker
+		 * jumps back to the config step of this tool instead of the list.
+		 */
+		resumeToolRef?: AgentJsonToolRef;
+		resumeToolDraft?: AgentJsonToolRef;
 		onConfirm: (payload: {
 			tools?: AgentJsonToolRef[];
 			mcpServers?: AgentJsonMcpServerConfig[];
+			renamedTool?: { from: string; to: string };
 		}) => void;
 	};
 }>();
@@ -151,10 +171,10 @@ provide(
 const router = useRouter();
 const toast = useToast();
 const credentialsStore = useCredentialsStore();
-const workflowsStore = useWorkflowsStore();
 const projectsStore = useProjectsStore();
 const sourceControlStore = useSourceControlStore();
 const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
+useTypeAvailability(() => props.data.projectId);
 const toolTelemetry = useAgentToolTelemetry(props.data.agentId);
 const { createCredentialAdapter, fetchCatalog, preloadCredentials } = useAgentMcpDiscovery(
 	() => props.data.projectId,
@@ -242,6 +262,8 @@ const configSession = ref(0);
 const mcpCatalog = ref<McpRegistryServerResponse[]>([]);
 const credentialPicker = ref<InstanceType<typeof AgentToolConfigCredentialPicker> | null>(null);
 const configIsRestricted = ref(false);
+/** The tool whose config step is open, for the guardrail handover's resume. */
+let activeConfigEntry: WorkingToolEntry | null = null;
 
 const isCredentialModalOpen = computed(
 	() => uiStore.modalsById[CREDENTIAL_EDIT_MODAL_KEY]?.open === true,
@@ -291,13 +313,68 @@ function openConfigModal(data: AgentToolConfigData) {
 function closeModal() {
 	uiStore.closeModal(props.modalName);
 	configData.value = null;
+	activeConfigEntry = null;
 	configIsRestricted.value = false;
 }
 
 function backToPicker() {
 	configData.value = null;
+	activeConfigEntry = null;
 	configIsRestricted.value = false;
 	configTitle.value = '';
+}
+
+/**
+ * A guardrail edit replaces this modal: stash which tool was being configured,
+ * close (the data stays in the store), and hand over to the guardrail modal.
+ * Its exit callback reopens this modal; the stashed ref lands it back on the
+ * config step instead of the picker.
+ */
+function handleOpenGuardrail(request: OpenGuardrailRequest) {
+	const data = configData.value;
+	const wiring =
+		data && data.kind !== 'mcpServer' && data.kind !== 'registryMcpServer'
+			? data.guardrails
+			: undefined;
+	const entry = activeConfigEntry;
+	if (!wiring || !entry) return;
+	uiStore.setModalData({
+		name: props.modalName,
+		data: {
+			...props.data,
+			resumeToolRef: entry.ref,
+			resumeToolDraft: configContent.value?.getToolDraft(),
+		},
+	});
+	closeModal();
+	uiStore.openModalWithData({
+		name: AGENT_GUARDRAIL_MODAL_KEY,
+		data: {
+			guardrail: request.guardrail,
+			...(request.kind ? { kind: request.kind } : {}),
+			getGuardrails: wiring.getGuardrails,
+			getTools: wiring.getTools,
+			getApprovalConfigurations: wiring.getApprovalConfigurations,
+			getApprovalContext: wiring.getApprovalContext,
+			getProjectId: wiring.getProjectId,
+			disabled: wiring.disabled,
+			onUpdateGuardrails: wiring.onUpdateGuardrails,
+			onExit: () => uiStore.openModal(props.modalName),
+		},
+	});
+}
+
+/** Consume the stashed ref from a guardrail edit: reopen on that tool's config step. */
+function resumeToolConfigStep() {
+	const { resumeToolRef, resumeToolDraft } = props.data;
+	if (!resumeToolRef) return;
+	// Consume once, so a later manual open starts at the picker.
+	uiStore.setModalData({
+		name: props.modalName,
+		data: { ...props.data, resumeToolRef: undefined, resumeToolDraft: undefined },
+	});
+	const entry = workingToolEntries.value.find((candidate) => candidate.ref === resumeToolRef);
+	if (entry) openConfigForToolEntry(entry, 'guardrails', resumeToolDraft);
 }
 
 function updateConfigTitle(value: string) {
@@ -317,12 +394,37 @@ function handleInteractOutside(event: Event) {
 	if (isCredentialModalOpen.value) event.preventDefault();
 }
 
+const isLoadingCredentials = ref(false);
+// The tool list shows the built-in tools from the node types.
+const { isLoading: nodeTypesLoading } = useNodeTypesLoad();
+
+/**
+ * Block until the project's credentials are in the store, so rows do not show as
+ * unconnected. A slice already fetched for this project refreshes in the background.
+ */
+async function loadCredentials() {
+	isLoadingCredentials.value = !credentialsStore.hasUsableCredentialsForScope({
+		projectId: props.data.projectId,
+	});
+	try {
+		await preloadCredentials();
+	} catch (error) {
+		console.error('Failed to fetch credentials', error);
+	} finally {
+		isLoadingCredentials.value = false;
+	}
+}
+
 onMounted(() => {
 	if (isWorkflow.value) void loadWorkflows(props.data.projectId);
 	if (!isWorkflow.value) {
 		void loadRegistryCatalog();
-		void preloadCredentials();
+		void loadCredentials();
 	}
+	// The builder loads the policy once and keeps it, so a policy that changed since then would
+	// still offer a blocked type here and the save would be refused. Refetch on open: this is the
+	// one place where the verdicts decide what the user may pick.
+	void typeAvailabilityPoliciesStore.reload();
 	// Same catalog load the canvas uses for verified community previews.
 	void nodeTypesStore.fetchCommunityNodePreviews();
 	// Config gates which tools are eligible for the n8n Connect section; the
@@ -333,6 +435,9 @@ onMounted(() => {
 		void aiGatewayStore.fetchConfig();
 		void aiGatewayStore.fetchWallet();
 	}
+	// A guardrail edit reopens this modal through the stashed ref: land back on
+	// the tool's config step instead of the picker.
+	resumeToolConfigStep();
 });
 
 const credentialListeners = effectScope(true);
@@ -343,14 +448,6 @@ credentialListeners.run(() => {
 	});
 });
 onBeforeUnmount(() => credentialListeners.stop());
-
-watch(
-	() => props.data.projectId,
-	(projectId) => {
-		if (projectId) void typeAvailabilityPoliciesStore.fetchForProject(projectId);
-	},
-	{ immediate: true },
-);
 
 function makeUniqueName(
 	baseName: string,
@@ -382,10 +479,11 @@ function getExistingMcpServerNames(
 	return servers.filter((server) => server !== exclude).map((server) => server.name);
 }
 
-function commit() {
+function commit(renamedTool?: { from: string; to: string }) {
 	props.data.onConfirm({
 		tools: workingTools.value,
 		mcpServers: workingMcpServers.value,
+		...(renamedTool ? { renamedTool } : {}),
 	});
 }
 
@@ -411,6 +509,7 @@ function openConfigForNewRef(newRef: AgentJsonToolRef) {
 		projectId: props.data.projectId,
 		agentId: props.data.agentId,
 		supportsToolApproval: props.data.supportsToolApproval,
+		approvalContext: props.data.approvalContext,
 		existingToolNames: getExistingToolNames(workingTools.value),
 		onConfirm: (savedRef: AgentJsonToolRef) => {
 			addToolRef(savedRef);
@@ -429,6 +528,7 @@ function openConfigForNewMcpServer(
 		projectId: props.data.projectId,
 		agentId: props.data.agentId,
 		supportsToolApproval: props.data.supportsToolApproval,
+		approvalContext: props.data.approvalContext,
 		existingToolNames: getExistingMcpServerNames(workingMcpServers.value),
 		onConfirm: (savedServer: AgentJsonMcpServerConfig) => {
 			addMcpServer(savedServer);
@@ -474,6 +574,7 @@ async function installAndAddCommunityPreview(nodeType: INodeTypeDescription) {
 			type: 'verified',
 			packageName: communityPackageNameFor(nodeType),
 			nodeType: stripToolSuffix(nodeType.name),
+			selectedNodeType: nodeType.name,
 			telemetry: { source: 'agent builder tools', hasQuickConnect: false },
 		});
 		if (!result.success) return;
@@ -487,7 +588,7 @@ async function installAndAddCommunityPreview(nodeType: INodeTypeDescription) {
 			);
 			return;
 		}
-		if (warnIfRestricted(installed.name)) return;
+		if (result.restricted) return;
 		addNodeTool(installed);
 	} finally {
 		installingToolName.value = null;
@@ -595,15 +696,7 @@ async function handleCreateWorkflow() {
 	toolTelemetry.trackAddStarted('workflow');
 
 	try {
-		const sampleName = DEFAULT_NEW_WORKFLOW_NAME;
-		const matchingWorkflows = availableWorkflows.value.filter((workflow) =>
-			workflow.name?.startsWith(sampleName),
-		);
-		const newWorkflow = await workflowsStore.createNewWorkflow({
-			...SAMPLE_SUBWORKFLOW_WORKFLOW,
-			name: `${sampleName} ${matchingWorkflows.length + 1}`,
-			projectId,
-		});
+		const newWorkflow = await createSampleSubworkflowInProject(projectId);
 		const newRef = workflowToNewToolRef(newWorkflow);
 
 		openConfigForNewRef({
@@ -631,20 +724,34 @@ async function handleCreateWorkflow() {
 	}
 }
 
-function openConfigForToolEntry(entry: WorkingToolEntry) {
+function openConfigForToolEntry(
+	entry: WorkingToolEntry,
+	initialTab?: ToolConfigTab,
+	draftToolRef?: AgentJsonToolRef,
+) {
 	const toolRef = entry.ref;
+	activeConfigEntry = entry;
 	openConfigModal({
 		toolRef,
+		initialTab,
+		draftToolRef,
 		projectId: props.data.projectId,
 		agentId: props.data.agentId,
 		supportsToolApproval: props.data.supportsToolApproval,
+		approvalContext: props.data.approvalContext,
 		existingToolNames: getExistingToolNames(workingTools.value, toolRef),
+		...(toolRef.type !== 'custom' &&
+			props.data.guardrails && { guardrails: props.data.guardrails }),
 		onConfirm: (updatedRef: AgentJsonToolRef) => {
 			workingToolEntries.value = workingToolEntries.value.map((e) =>
 				e.localId === entry.localId ? { ...e, ref: updatedRef } : e,
 			);
 			toolTelemetry.trackEdited(updatedRef);
-			commit();
+			commit(
+				toolRef.type === 'node' && updatedRef.type === 'node' && toolRef.name !== updatedRef.name
+					? { from: toolRef.name, to: updatedRef.name }
+					: undefined,
+			);
 		},
 		onRemove: () => {
 			workingToolEntries.value = workingToolEntries.value.filter(
@@ -671,6 +778,7 @@ function openConfigForMcpEntry(entry: WorkingMcpServerEntry) {
 		projectId: props.data.projectId,
 		agentId: props.data.agentId,
 		supportsToolApproval: props.data.supportsToolApproval,
+		approvalContext: props.data.approvalContext,
 		existingToolNames: getExistingMcpServerNames(workingMcpServers.value, entry.server),
 		onConfirm: (updatedServer: AgentJsonMcpServerConfig) => {
 			workingMcpServerEntries.value = workingMcpServerEntries.value.map((e) =>
@@ -693,6 +801,7 @@ function openConfigForRegistryEntry(entry: WorkingMcpServerEntry) {
 		mcpServer: entry.server,
 		projectId: props.data.projectId,
 		supportsToolApproval: props.data.supportsToolApproval,
+		approvalContext: props.data.approvalContext,
 		existingToolNames: getExistingMcpServerNames(workingMcpServers.value, entry.server),
 		onConfirm: (updatedServer: AgentJsonMcpServerConfig) => {
 			workingMcpServerEntries.value = workingMcpServerEntries.value.map((candidate) =>
@@ -772,13 +881,7 @@ function connectedMcpItem(entry: WorkingMcpServerEntry): ToolConnectionItem | nu
 				? iconForMcpRegistryServer(registryServer.icons, uiStore.appliedTheme)
 				: { type: 'icon', name: 'mcp' },
 			credentials: registryServer
-				? registryServer.credentials.map(({ credentialType, name }) => ({
-						authType: credentialType,
-						displayName: name,
-						credentialId:
-							entry.server.authentication === credentialType ? entry.server.credential : undefined,
-						required: true,
-					}))
+				? toMcpRegistryCredentialRefs(registryServer, entry.server)
 				: [
 						{
 							authType: entry.server.authentication,
@@ -788,6 +891,7 @@ function connectedMcpItem(entry: WorkingMcpServerEntry): ToolConnectionItem | nu
 					],
 			availableTools: registryServer?.tools.map(toMcpServerTool) ?? [],
 			isOfficial: registryServer?.isOfficial,
+			freeCredits: isAiGatewayMcpEntry(entry.server),
 			settings: entry.server.toolPermissions,
 			publisher:
 				registryServer && (registryServer.isOfficial || registryServer.websiteUrl)
@@ -831,6 +935,7 @@ function toMcpServerTool(tool: {
 }
 
 function availableRegistryItem(server: McpRegistryServerResponse): McpServerConnectionItem {
+	const credentials = toMcpRegistryCredentialRefs(server);
 	return {
 		id: `registry:${server.slug}`,
 		kind: 'mcp-server',
@@ -840,13 +945,10 @@ function availableRegistryItem(server: McpRegistryServerResponse): McpServerConn
 		longDescription: server.description,
 		status: 'none',
 		iconSource: iconForMcpRegistryServer(server.icons, uiStore.appliedTheme),
-		credentials: server.credentials.map(({ credentialType, name }) => ({
-			authType: credentialType,
-			displayName: name,
-			required: true,
-		})),
+		credentials,
 		availableTools: server.tools.map(toMcpServerTool),
 		isOfficial: server.isOfficial,
+		freeCredits: credentials.some(({ aiGateway }) => aiGateway),
 		publisher:
 			server.isOfficial || server.websiteUrl
 				? { name: server.title, url: server.websiteUrl }
@@ -885,16 +987,13 @@ function connectRegistryItem(
 ) {
 	const registryServer = registryServerForItem(item);
 	if (!registryServer) return;
+	const auth = toMcpEntryAuth(authType, credentialId);
 
 	const existingEntry = mcpEntryForItem(item);
 	if (existingEntry) {
 		openConfigForRegistryEntry({
 			...existingEntry,
-			server: {
-				...existingEntry.server,
-				authentication: authType,
-				credential: credentialId,
-			},
+			server: { ...existingEntry.server, ...auth },
 		});
 		return;
 	}
@@ -906,8 +1005,7 @@ function connectRegistryItem(
 			(name, counter) => `${name}-${counter}`,
 		),
 		description: registryServer.description,
-		authentication: authType,
-		credential: credentialId,
+		...auth,
 		metadata: { nodeTypeName: registryServer.nodeTypeName },
 		toolPermissions: defaultAgentMcpToolPermissions(props.data.supportsToolApproval !== false),
 		connectionTimeoutMs: DEFAULT_AGENT_MCP_CONNECTION_TIMEOUT_MS,
@@ -918,6 +1016,7 @@ function connectRegistryItem(
 		projectId: props.data.projectId,
 		isNew: true,
 		supportsToolApproval: props.data.supportsToolApproval,
+		approvalContext: props.data.approvalContext,
 		existingToolNames: getExistingMcpServerNames(workingMcpServers.value),
 		onConfirm: addMcpServer,
 	});
@@ -1202,7 +1301,6 @@ function handleRowActivate(item: ToolConnectionItem) {
 		:title="modalTitle"
 		:title-error="configContent?.titleError"
 		:editable-title="Boolean(configData) && !configIsCustom && !configIsRestricted"
-		stable-height
 		:show-back="Boolean(configData)"
 		:show-footer="Boolean(configData)"
 		:busy="isCredentialModalOpen || isCreatingWorkflow"
@@ -1248,6 +1346,7 @@ function handleRowActivate(item: ToolConnectionItem) {
 					: undefined
 			"
 			:create-action-loading="isCreatingWorkflow"
+			:loading="isLoadingCredentials || (!isWorkflow && nodeTypesLoading)"
 			:empty-message="isWorkflow ? i18n.baseText('agents.tools.workflow.empty.title') : undefined"
 			:no-results-message="
 				isWorkflow ? i18n.baseText('agents.tools.workflow.empty.noResults') : undefined
@@ -1281,6 +1380,7 @@ function handleRowActivate(item: ToolConnectionItem) {
 			@update:title="configTitle = $event"
 			@update:restricted="configIsRestricted = $event"
 			@request-credential-picker="openRegistryCredentialPicker"
+			@open-guardrail="handleOpenGuardrail"
 		/>
 
 		<template v-if="configData?.onRemove" #footerLeft>

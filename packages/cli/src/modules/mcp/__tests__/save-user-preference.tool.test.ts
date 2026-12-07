@@ -6,11 +6,13 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { CLIENT_CAPABILITIES_META_KEY } from '@modelcontextprotocol/server';
 import type { InputRequiredResult } from '@modelcontextprotocol/server';
 
-import { AiPreferenceScopeFullError } from '@/errors/response-errors/ai-preference-scope-full.error';
+import {
+	AiPreferenceScopeFullError,
+	AiPreferenceService,
+	UrlService,
+	TelemetryProxy,
+} from '@n8n/backend-services';
 import { BadRequestError, ConflictError, ForbiddenError } from '@n8n/errors';
-import { AiPreferenceService } from '@/services/ai-preference.service';
-import { UrlService } from '@n8n/backend-services';
-import { Telemetry } from '@/telemetry';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import type { ToolHandlerResult } from '../mcp.types';
@@ -61,7 +63,7 @@ const createMocks = ({ as = user }: { as?: User } = {}) => {
 		update: vi.fn(),
 		undoWrite: vi.fn(),
 	});
-	const telemetry = mockInstance(Telemetry, { track: vi.fn() });
+	const telemetry = mockInstance(TelemetryProxy, { track: vi.fn() });
 	const urlService = mockInstance(UrlService, {
 		getInstanceBaseUrl: vi.fn().mockReturnValue('https://n8n.example.com'),
 	});
@@ -577,6 +579,64 @@ describe('save_user_preference MCP tool', () => {
 					text_length: tooLong.length,
 				},
 			);
+		});
+
+		test.each(['user', 'instance'] as const)(
+			'reports an unknown saved state when a concurrent change refuses the %s review edit',
+			async (scope) => {
+				const { aiPreferenceService, telemetry, tool } = createMocks({ as: admin });
+				const message = 'The Preference changed. Reload it and try again.';
+				const write =
+					scope === 'user' ? aiPreferenceService.updateContent : aiPreferenceService.update;
+				write.mockRejectedValue(new ConflictError(message, undefined, { reason: 'stale' }));
+
+				const result = await tool.handler(
+					{ content: TEXT },
+					ctx({
+						elicitation: true,
+						review: { action: 'accept', content: { text: 'Other.', scope } },
+					}),
+				);
+
+				expect(isInputRequired(result)).toBe(false);
+				if (isInputRequired(result)) return;
+				expect(result.isError).toBe(true);
+				expect(structured(result)).toEqual({ saved: null, error: message, reason: 'failed' });
+				expect(tool.config.outputSchema!.saved.safeParse(null).success).toBe(true);
+				expect(text(result)).toContain('Read get_user_preferences');
+				expect(text(result)).not.toContain(TEXT);
+				expect(text(result)).not.toContain('for the user only');
+				expect(aiPreferenceService.create).not.toHaveBeenCalled();
+				expect(telemetry.track).toHaveBeenCalledTimes(1);
+				expect(telemetry.track).toHaveBeenCalledWith(
+					USER_CALLED_MCP_TOOL_EVENT,
+					expect.objectContaining({
+						results: { success: false, error: message, data: { reason: 'failed' } },
+					}),
+				);
+			},
+		);
+
+		test('reports an unknown saved state when a concurrent change refuses removal', async () => {
+			const { aiPreferenceService, telemetry, tool } = createMocks();
+			const message = 'The Preference changed. Reload it and try again.';
+			aiPreferenceService.undoWrite.mockRejectedValue(
+				new ConflictError(message, undefined, { reason: 'stale' }),
+			);
+
+			const result = await tool.handler(
+				{ content: TEXT },
+				ctx({ elicitation: true, review: { action: 'decline' } }),
+			);
+
+			expect(isInputRequired(result)).toBe(false);
+			if (isInputRequired(result)) return;
+			expect(result.isError).toBe(true);
+			expect(structured(result)).toEqual({ saved: null, error: message, reason: 'failed' });
+			expect(text(result)).toContain('Read get_user_preferences');
+			expect(text(result)).not.toContain('The preference is still saved');
+			expect(aiPreferenceService.create).not.toHaveBeenCalled();
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
 		});
 
 		test('reports a refused edit and states that the original text stands', async () => {

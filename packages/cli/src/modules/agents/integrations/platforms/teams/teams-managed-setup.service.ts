@@ -3,6 +3,7 @@ import type {
 	TeamsManagedSetupState,
 	TeamsManagerCredentialSummary,
 } from '@n8n/api-types';
+import type { ClientOAuth2Options } from '@n8n/client-oauth2';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
@@ -11,7 +12,9 @@ import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
 import { CredentialsFinderService } from '@n8n/backend-services';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
+import { ExternalHooks } from '@/external-hooks';
 import { OauthService, OauthVersion } from '@/oauth/oauth.service';
+import { NamingService } from '@/services/naming.service';
 import { BadRequestError } from '@n8n/errors';
 
 import { stringProperty } from '../../integration-helpers';
@@ -23,6 +26,7 @@ export const TEAMS_MANAGER_CREDENTIAL_TYPE = 'microsoftTeamsManagerOAuth2Api';
  * organisation consent and `common` would offer it one.
  */
 const ADMIN_CONSENT_URL = 'https://login.microsoftonline.com/organizations/v2.0/adminconsent';
+const ADMIN_CONSENT_SCOPE = 'https://graph.microsoft.com/.default';
 const DEFAULT_MANAGER_CREDENTIAL_NAME = 'Microsoft organization';
 
 /**
@@ -30,10 +34,10 @@ const DEFAULT_MANAGER_CREDENTIAL_NAME = 'Microsoft organization';
  * changed still holds a valid token, so it is reported as needing a reconnect
  * rather than being hidden -- the user keeps the credential and re-consents.
  *
- * Every entry must be one the credential actually asks for. A scope listed
- * here and not requested at sign-in can never be granted, so the reconnect it
- * demands would never clear and the setup would stay locked for everyone.
- * `teams-manager-token.service.test.ts` holds the three lists to each other.
+ * Every entry must be on the app registration, which the sign-in asks for
+ * through `.default`, and among the scopes the refresh asks for. A scope that
+ * is never granted keeps the reconnect from clearing, and the setup stays
+ * locked for everyone.
  */
 export const REQUIRED_MANAGER_SCOPES = [
 	'https://graph.microsoft.com/Application.ReadWrite.All',
@@ -88,6 +92,8 @@ export class TeamsManagedSetupService {
 		private readonly credentialsFinderService: CredentialsFinderService,
 		private readonly credentialsOverwrites: CredentialsOverwrites,
 		private readonly oauthService: OauthService,
+		private readonly namingService: NamingService,
+		private readonly externalHooks: ExternalHooks,
 	) {}
 
 	/**
@@ -115,24 +121,43 @@ export class TeamsManagedSetupService {
 	 * One prompt that approves everything n8n needs, across both Microsoft Graph
 	 * and Azure management.
 	 *
-	 * `/.default` asks for every permission on the app registration rather than a
-	 * list, which is what makes it span both APIs — a sign-in cannot, because a
-	 * code is redeemed for one resource at a time. An administrator does this once
-	 * per organisation and nobody sees a consent screen afterwards.
+	 * The sign-in asks for `/.default` too, but Entra prompts for it only on the
+	 * first consent. This prompt always asks, so it also approves what an earlier
+	 * Graph-only consent left out. An administrator does this once per
+	 * organization.
+	 *
+	 * It names the default app, not the one a connected sign-in may be bound to.
 	 */
-	adminConsentUrl(): string | null {
+	async adminConsentUrl(): Promise<string | null> {
 		const overwrite = this.credentialsOverwrites.getOverwrites(TEAMS_MANAGER_CREDENTIAL_TYPE);
 		const clientId = typeof overwrite?.clientId === 'string' ? overwrite.clientId.trim() : '';
 		if (!clientId) return null;
 
-		// No `state`. The grant lands on the tenant, not on anything n8n holds:
-		// the callback reads nothing from the query and only renders a page, so
-		// there is no n8n-side effect for a forged return to reach. Every step
-		// after this still runs on the user's own signed-in credential.
+		// Cloud's `oauth2.authenticate` hook points the redirect at its OAuth proxy
+		// and adds the host to the base64 JSON state, so the state uses the sign-in
+		// format. The token in the state is never checked: the grant lands on the
+		// tenant, not on n8n.
+		const [, state] = await this.oauthService.createCsrfState();
+		const options: ClientOAuth2Options = {
+			clientId,
+			accessTokenUri: '',
+			authorizationUri: ADMIN_CONSENT_URL,
+			redirectUri: `${this.oauthService.getBaseUrl(OauthVersion.V2)}/callback`,
+			scopes: [ADMIN_CONSENT_SCOPE],
+			state,
+		};
+		try {
+			await this.externalHooks.run('oauth2.authenticate', [options]);
+		} catch {
+			// `ExternalHooks.run` already logs and reports the failure.
+			return null;
+		}
+
 		const query = new URLSearchParams({
 			client_id: clientId,
-			scope: 'https://graph.microsoft.com/.default',
-			redirect_uri: `${this.oauthService.getBaseUrl(OauthVersion.V2)}/callback`,
+			scope: ADMIN_CONSENT_SCOPE,
+			redirect_uri: options.redirectUri ?? '',
+			state: options.state ?? '',
 		});
 		return `${ADMIN_CONSENT_URL}?${query.toString()}`;
 	}
@@ -144,9 +169,7 @@ export class TeamsManagedSetupService {
 
 		const usable = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
 			options.user,
-			{
-				projectId: options.projectId,
-			},
+			{ projectId: options.projectId, excludePersonalRoute: true, excludeResolvable: true },
 		);
 
 		const managerCredentials: TeamsManagerCredentialSummary[] = [];
@@ -170,7 +193,7 @@ export class TeamsManagedSetupService {
 		return {
 			managedSetupAvailable: true,
 			managerCredentials,
-			adminConsentUrl: this.adminConsentUrl(),
+			adminConsentUrl: await this.adminConsentUrl(),
 		};
 	}
 
@@ -184,7 +207,7 @@ export class TeamsManagedSetupService {
 		this.assertSetupAvailable();
 		const credential = await this.credentialsService.createUnmanagedCredential(
 			{
-				name: DEFAULT_MANAGER_CREDENTIAL_NAME,
+				name: await this.namingService.getUniqueCredentialName(DEFAULT_MANAGER_CREDENTIAL_NAME),
 				type: TEAMS_MANAGER_CREDENTIAL_TYPE,
 				data: {},
 				projectId: options.projectId,
@@ -218,7 +241,11 @@ export class TeamsManagedSetupService {
 			connected,
 			reconnectRequired:
 				connected &&
-				(!canRefresh || REQUIRED_MANAGER_SCOPES.some((scope) => isMissingScope(granted, scope))),
+				(!canRefresh ||
+					REQUIRED_MANAGER_SCOPES.some((scope) => isMissingScope(granted, scope)) ||
+					// The app that issued the sign-in is not in the overwrites any more.
+					this.credentialsOverwrites.getManagedAuthState(TEAMS_MANAGER_CREDENTIAL_TYPE, data) ===
+						'missing-app'),
 			// Written by the provisioning step once it has read the tenant; absent
 			// until then, which is why both are nullable rather than empty strings.
 			organizationName: stringProperty(data, 'organizationName') ?? null,

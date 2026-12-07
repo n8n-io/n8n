@@ -1,22 +1,24 @@
 <script lang="ts" setup>
 import {
 	N8nButton,
+	N8nExternalLink,
 	N8nIcon,
 	N8nLink,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nSettingsRow,
 	N8nSettingsRowGroup,
+	N8nSettingsSection,
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
-	N8nLoading,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { VIEWS } from '@/app/constants';
 import * as breakingChangesApi from '@n8n/rest-api-client/api/breaking-changes';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { useAsyncState } from '@vueuse/core';
-import { computed, ref, useCssModule } from 'vue';
+import { useAsyncState, useTimeoutFn } from '@vueuse/core';
+import { computed, ref, useCssModule, watch } from 'vue';
 import { I18nT } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
 import orderBy from 'lodash/orderBy';
@@ -27,11 +29,15 @@ import { useI18n } from '@n8n/i18n';
 import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
 import type { BreakingChangeLightReportResult, BreakingChangeRuleImpact } from '@n8n/api-types';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
+import { BREAKING_CHANGES_DOCUMENTATION_URL, TARGET_VERSION_DISPLAY } from './constants';
 import { hasPermission } from '@/app/utils/rbac/permissions';
+import { useToast } from '@n8n/composables/useToast';
+import { saveAs } from 'file-saver';
 
 const $style = useCssModule();
 const rootStore = useRootStore();
 const i18n = useI18n();
+const toast = useToast();
 
 useDocumentTitle().set(i18n.baseText('settings.migrationReport'));
 
@@ -44,10 +50,6 @@ const canManageReport = hasPermission(['rbac'], { rbac: { scope: 'workflow:updat
 const versionQuery = MIGRATION_REPORT_TARGET_VERSION
 	? { version: MIGRATION_REPORT_TARGET_VERSION }
 	: undefined;
-
-const targetVersionMajor = MIGRATION_REPORT_TARGET_VERSION?.slice(1) ?? '2';
-const targetVersionDisplay = `${targetVersionMajor}.0.0`;
-const documentationUrl = `https://docs.n8n.io/${targetVersionMajor}-0-breaking-changes/`;
 
 type WorkflowRuleResult = BreakingChangeLightReportResult['report']['workflowResults'][number];
 
@@ -72,12 +74,45 @@ const { state, isLoading, execute } = useAsyncState(async (refresh: boolean = fa
 	return await breakingChangesApi.getReport(rootStore.restApiContext, versionQuery);
 }, undefined);
 
+// A scan on a large instance can take several seconds, so tell the user it is still running.
+const isSlowLoading = ref(false);
+const slowLoadingTimer = useTimeoutFn(() => (isSlowLoading.value = true), 5000, {
+	immediate: false,
+});
+watch(
+	isLoading,
+	(loading) => {
+		isSlowLoading.value = false;
+		if (loading) slowLoadingTimer.start();
+		else slowLoadingTimer.stop();
+	},
+	{ immediate: true },
+);
+
 const openWorkflowRulesCount = computed(
 	() => state.value?.report.workflowResults.filter(isOpenRule).length ?? 0,
 );
 
 async function refreshReport() {
 	await execute(0, true);
+}
+
+const isExporting = ref(false);
+
+// The server builds and names the file, so an instance without telemetry can still share its counts.
+async function exportReport() {
+	isExporting.value = true;
+	try {
+		const { blob, filename } = await breakingChangesApi.exportReport(
+			rootStore.restApiContext,
+			versionQuery,
+		);
+		saveAs(blob, filename);
+	} catch (error) {
+		toast.showError(error, i18n.baseText('settings.migrationReport.export.error.title'));
+	} finally {
+		isExporting.value = false;
+	}
 }
 
 const tabs = computed(() => {
@@ -102,6 +137,9 @@ const tabs = computed(() => {
 const workflowTooltips = computed<Record<BreakingChangeRuleImpact, string>>(() => ({
 	upgradeBlocked: i18n.baseText('settings.migrationReport.workflowTooltip.upgradeBlocked'),
 	executionsFail: i18n.baseText('settings.migrationReport.workflowTooltip.executionsFail'),
+	executionsMightFail: i18n.baseText(
+		'settings.migrationReport.workflowTooltip.executionsMightFail',
+	),
 	behaviorChanges: i18n.baseText('settings.migrationReport.workflowTooltip.behaviorChanges'),
 	capabilityRemoved: i18n.baseText('settings.migrationReport.workflowTooltip.capabilityRemoved'),
 }));
@@ -109,6 +147,9 @@ const workflowTooltips = computed<Record<BreakingChangeRuleImpact, string>>(() =
 const instanceTooltips = computed<Record<BreakingChangeRuleImpact, string>>(() => ({
 	upgradeBlocked: i18n.baseText('settings.migrationReport.instanceTooltip.upgradeBlocked'),
 	executionsFail: i18n.baseText('settings.migrationReport.instanceTooltip.executionsFail'),
+	executionsMightFail: i18n.baseText(
+		'settings.migrationReport.instanceTooltip.executionsMightFail',
+	),
 	behaviorChanges: i18n.baseText('settings.migrationReport.instanceTooltip.behaviorChanges'),
 	capabilityRemoved: i18n.baseText('settings.migrationReport.instanceTooltip.capabilityRemoved'),
 }));
@@ -143,18 +184,29 @@ function ruleDetailRoute(ruleId: string) {
 const impactOrder: Record<BreakingChangeRuleImpact, number> = {
 	upgradeBlocked: 0,
 	executionsFail: 1,
-	behaviorChanges: 2,
-	capabilityRemoved: 3,
+	executionsMightFail: 2,
+	behaviorChanges: 3,
+	capabilityRemoved: 4,
 };
 
-// Resolved rules come last. They stay listed so a user can open them and undo a won't fix.
-const sortedWorkflowResults = computed(() => {
-	if (!state.value?.report.workflowResults) return [];
-	return orderBy(
-		state.value.report.workflowResults,
-		[(issue) => (isOpenRule(issue) ? 0 : 1), (issue) => impactOrder[issue.ruleImpact]],
-		['asc', 'asc'],
+// Resolved rules get their own section below the open ones. They stay listed so a
+// user can open them and undo a won't fix.
+const workflowRuleGroups = computed(() => {
+	const sorted = orderBy(
+		state.value?.report.workflowResults ?? [],
+		[(issue) => impactOrder[issue.ruleImpact]],
+		['asc'],
 	);
+	return [
+		{ key: 'open', rules: sorted.filter(isOpenRule) },
+		{
+			key: 'resolved',
+			title: i18n.baseText('settings.migrationReport.resolvedRules.title'),
+			description: i18n.baseText('settings.migrationReport.resolvedRules.description'),
+			testId: 'migration-resolved-rules',
+			rules: sorted.filter((issue) => !isOpenRule(issue)),
+		},
+	].filter((group) => group.rules.length > 0);
 });
 
 const sortedInstanceResults = computed(() => {
@@ -176,11 +228,11 @@ const sortedInstanceResults = computed(() => {
 					interpolate: {
 						compatibleCount: compatibleWorkflowsCount.toLocaleString(),
 						totalCount: (state?.totalWorkflows ?? 0).toLocaleString(),
-						version: targetVersionDisplay,
+						version: TARGET_VERSION_DISPLAY,
 					},
 				})
 			"
-			:docs-url="documentationUrl"
+			:docs-url="BREAKING_CHANGES_DOCUMENTATION_URL"
 			:docs-label="i18n.baseText('settings.migrationReport.documentationLink')"
 			docs-leading-text=""
 		/>
@@ -212,7 +264,7 @@ const sortedInstanceResults = computed(() => {
 				</N8nText>
 			</div>
 			<div :class="$style.ActionBar">
-				<N8nTabs v-model="currentTab" :options="tabs" variant="modern" />
+				<N8nTabs v-model="currentTab" :options="tabs" :class="$style.Tabs" />
 				<div :class="$style.RefreshGroup">
 					<N8nText
 						v-if="state?.report.generatedAt"
@@ -237,6 +289,15 @@ const sortedInstanceResults = computed(() => {
 						{{ i18n.baseText('settings.migrationReport.neverUpdated') }}
 					</N8nText>
 					<N8nButton
+						variant="outline"
+						:label="i18n.baseText('settings.migrationReport.exportButton')"
+						icon="download"
+						:loading="isExporting"
+						:disabled="isLoading || isExporting || !state"
+						data-test-id="migration-report-export"
+						@click="exportReport"
+					/>
+					<N8nButton
 						v-if="canManageReport"
 						variant="outline"
 						:label="i18n.baseText('settings.migrationReport.refreshButton')"
@@ -248,16 +309,31 @@ const sortedInstanceResults = computed(() => {
 				</div>
 			</div>
 
-			<N8nSettingsRowGroup v-if="isLoading">
-				<N8nSettingsRow v-for="i in 4" :key="i">
-					<template #info>
-						<N8nLoading variant="p" :rows="3" :class="$style.PLoading"></N8nLoading>
-					</template>
-					<template #action>
-						<N8nLoading variant="button"></N8nLoading>
-					</template>
-				</N8nSettingsRow>
-			</N8nSettingsRowGroup>
+			<div v-if="isLoading" :class="$style.LoadingContainer">
+				<N8nSettingsRowGroup>
+					<N8nSettingsRow v-for="i in 4" :key="i">
+						<template #info>
+							<N8nLoading variant="p" :rows="3" :class="$style.PLoading"></N8nLoading>
+						</template>
+						<template #action>
+							<N8nLoading variant="button"></N8nLoading>
+						</template>
+					</N8nSettingsRow>
+				</N8nSettingsRowGroup>
+				<div
+					v-if="isSlowLoading"
+					:class="$style.SlowLoadingOverlay"
+					role="status"
+					data-test-id="migration-report-slow-loading"
+				>
+					<N8nText tag="p" size="medium" color="text-dark" bold>
+						{{ i18n.baseText('settings.migrationReport.slowLoading.title') }}
+					</N8nText>
+					<N8nText tag="p" size="small" color="text-base">
+						{{ i18n.baseText('settings.migrationReport.slowLoading.description') }}
+					</N8nText>
+				</div>
+			</div>
 			<template v-else-if="currentTab === 'workflow-issues'">
 				<template v-if="state && openWorkflowRulesCount === 0">
 					<EmptyTab>
@@ -266,93 +342,99 @@ const sortedInstanceResults = computed(() => {
 						}}</template>
 						<template #description>{{
 							i18n.baseText('settings.migrationReport.emptyWorkflowIssues.description', {
-								interpolate: { version: targetVersionDisplay },
+								interpolate: { version: TARGET_VERSION_DISPLAY },
 							})
 						}}</template>
 					</EmptyTab>
 				</template>
-				<N8nSettingsRowGroup v-if="sortedWorkflowResults.length > 0">
-					<N8nSettingsRow v-for="issue in sortedWorkflowResults" :key="issue.ruleId">
-						<template #info>
-							<div :class="$style.CardTitleContainer">
-								<N8nText tag="h3" size="medium" color="text-dark" bold>
-									<RouterLink
-										:to="ruleDetailRoute(issue.ruleId)"
-										:class="$style.TitleLink"
-										data-test-id="migration-rule-title-link"
+				<N8nSettingsSection
+					v-for="group in workflowRuleGroups"
+					:key="group.key"
+					:title="group.title"
+					:description="group.description"
+					:data-test-id="group.testId"
+				>
+					<N8nSettingsRowGroup>
+						<N8nSettingsRow v-for="issue in group.rules" :key="issue.ruleId">
+							<template #info>
+								<div :class="$style.CardTitleContainer">
+									<N8nText tag="h3" size="medium" color="text-dark" bold>
+										<RouterLink
+											:to="ruleDetailRoute(issue.ruleId)"
+											:class="$style.TitleLink"
+											data-test-id="migration-rule-title-link"
+										>
+											{{ issue.ruleTitle }}
+										</RouterLink>
+									</N8nText>
+									<N8nTooltip
+										:content="workflowTooltips[issue.ruleImpact]"
+										placement="top"
+										:enterable="false"
 									>
-										{{ issue.ruleTitle }}
-									</RouterLink>
+										<ImpactTag :impact="issue.ruleImpact" />
+									</N8nTooltip>
+								</div>
+								<N8nText tag="p" color="text-base">
+									{{ issue.ruleDescription }}{{ issue.ruleDescription.endsWith('.') ? '' : '.' }}
+									<N8nExternalLink
+										v-if="issue.ruleDocumentationUrl"
+										inline
+										size="small"
+										:href="issue.ruleDocumentationUrl"
+										>{{ i18n.baseText('settings.migrationReport.documentation') }}</N8nExternalLink
+									>
 								</N8nText>
-								<N8nTooltip
-									:content="workflowTooltips[issue.ruleImpact]"
-									placement="top"
-									:enterable="false"
-								>
-									<ImpactTag :impact="issue.ruleImpact" />
-								</N8nTooltip>
-							</div>
-							<N8nText tag="p" color="text-base">
-								{{ issue.ruleDescription }}{{ issue.ruleDescription.endsWith('.') ? '' : '.' }}
+								<div :class="$style.FindingCounts" data-test-id="migration-rule-finding-counts">
+									<N8nText
+										v-if="issue.nbAffectedWorkflows > 0"
+										size="small"
+										color="text-light"
+										:class="$style.FindingCount"
+									>
+										<span :class="[$style.FindingCountDot, $style.open]" />
+										{{
+											i18n.baseText('settings.migrationReport.findingCount.open', {
+												interpolate: { count: issue.nbAffectedWorkflows },
+											})
+										}}
+									</N8nText>
+									<N8nText
+										v-if="issue.nbWontFixWorkflows > 0"
+										size="small"
+										color="text-light"
+										:class="$style.FindingCount"
+									>
+										<span :class="[$style.FindingCountDot, $style.wontFix]" />
+										{{
+											i18n.baseText('settings.migrationReport.findingCount.wontFix', {
+												interpolate: { count: issue.nbWontFixWorkflows },
+											})
+										}}
+									</N8nText>
+								</div>
+							</template>
+							<template #action>
 								<N8nLink
-									v-if="issue.ruleDocumentationUrl"
-									theme="text"
-									:href="issue.ruleDocumentationUrl"
-									target="_blank"
-									rel="noopener noreferrer"
 									:class="$style.NoLineBreak"
+									theme="text"
+									:to="ruleDetailRoute(issue.ruleId)"
 								>
-									<span :class="$style.UnderlinedText">{{
-										i18n.baseText('settings.migrationReport.documentation')
-									}}</span>
-									↗
+									<span :class="$style.NoLineBreak">
+										{{
+											isOpenRule(issue)
+												? i18n.baseText('settings.migrationReport.workflowsCount', {
+														interpolate: { count: issue.nbAffectedWorkflows },
+													})
+												: i18n.baseText('settings.migrationReport.resolved')
+										}}
+										<N8nIcon icon="chevron-right" :size="24" />
+									</span>
 								</N8nLink>
-							</N8nText>
-							<div :class="$style.FindingCounts" data-test-id="migration-rule-finding-counts">
-								<N8nText
-									v-if="issue.nbAffectedWorkflows > 0"
-									size="small"
-									color="text-light"
-									:class="$style.FindingCount"
-								>
-									<span :class="[$style.FindingCountDot, $style.open]" />
-									{{
-										i18n.baseText('settings.migrationReport.findingCount.open', {
-											interpolate: { count: issue.nbAffectedWorkflows },
-										})
-									}}
-								</N8nText>
-								<N8nText
-									v-if="issue.nbWontFixWorkflows > 0"
-									size="small"
-									color="text-light"
-									:class="$style.FindingCount"
-								>
-									<span :class="[$style.FindingCountDot, $style.wontFix]" />
-									{{
-										i18n.baseText('settings.migrationReport.findingCount.wontFix', {
-											interpolate: { count: issue.nbWontFixWorkflows },
-										})
-									}}
-								</N8nText>
-							</div>
-						</template>
-						<template #action>
-							<N8nLink :class="$style.NoLineBreak" theme="text" :to="ruleDetailRoute(issue.ruleId)">
-								<span :class="$style.NoLineBreak">
-									{{
-										isOpenRule(issue)
-											? i18n.baseText('settings.migrationReport.workflowsCount', {
-													interpolate: { count: issue.nbAffectedWorkflows },
-												})
-											: i18n.baseText('settings.migrationReport.resolved')
-									}}
-									<N8nIcon icon="chevron-right" :size="24" />
-								</span>
-							</N8nLink>
-						</template>
-					</N8nSettingsRow>
-				</N8nSettingsRowGroup>
+							</template>
+						</N8nSettingsRow>
+					</N8nSettingsRowGroup>
+				</N8nSettingsSection>
 			</template>
 			<template v-else-if="currentTab === 'instance-issues'">
 				<template v-if="state?.report.instanceResults.length === 0">
@@ -362,7 +444,7 @@ const sortedInstanceResults = computed(() => {
 						}}</template>
 						<template #description>{{
 							i18n.baseText('settings.migrationReport.emptyInstanceIssues.description', {
-								interpolate: { version: targetVersionDisplay },
+								interpolate: { version: TARGET_VERSION_DISPLAY },
 							})
 						}}</template>
 					</EmptyTab>
@@ -382,19 +464,13 @@ const sortedInstanceResults = computed(() => {
 							</div>
 							<N8nText tag="p" color="text-base">
 								{{ issue.ruleDescription }}{{ issue.ruleDescription.endsWith('.') ? '' : '.' }}
-								<N8nLink
+								<N8nExternalLink
 									v-if="issue.ruleDocumentationUrl"
-									theme="text"
+									inline
+									size="small"
 									:href="issue.ruleDocumentationUrl"
-									target="_blank"
-									rel="noopener noreferrer"
-									:class="$style.NoLineBreak"
+									>{{ i18n.baseText('settings.migrationReport.documentation') }}</N8nExternalLink
 								>
-									<span :class="$style.UnderlinedText">{{
-										i18n.baseText('settings.migrationReport.documentation')
-									}}</span>
-									↗
-								</N8nLink>
 							</N8nText>
 						</template>
 					</N8nSettingsRow>
@@ -442,25 +518,46 @@ const sortedInstanceResults = computed(() => {
 
 .ActionBar {
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: space-between;
 	align-items: center;
+	row-gap: var(--spacing--xs);
 	margin-bottom: var(--spacing--sm);
+}
+
+/* N8nTabs fills the row by default. That would push the refresh group to its own line at every width. */
+.ActionBar .Tabs {
+	width: auto;
+	max-width: 100%;
 }
 
 .RefreshGroup {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--xs);
+}
+
+.LoadingContainer {
+	position: relative;
+}
+
+.SlowLoadingOverlay {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	transform: translate(-50%, -50%);
+	padding: var(--spacing--sm) var(--spacing--lg);
+	border: var(--border);
+	border-radius: var(--radius--lg);
+	background-color: var(--color--background--light-3);
+	text-align: center;
 }
 
 .PLoading {
 	:global(.el-skeleton__p) {
 		margin-top: 0;
 	}
-}
-
-.UnderlinedText {
-	text-decoration: underline;
 }
 
 .TitleLink {

@@ -10,10 +10,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-master
+  cancel-in-progress: false
+
 jobs:
   build-and-format:
     name: Build & format
-    runs-on: blacksmith-4vcpu-ubuntu-2204
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 15
     env:
       NODE_OPTIONS: '--max-old-space-size=7168'
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -37,14 +42,10 @@ jobs:
   unit-test:
     name: Unit tests
     uses: ./.github/workflows/test-unit-reusable.yml
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: [24.18.1, 26.5.1]
     with:
       ref: ${{ github.sha }}
-      nodeVersion: ${{ matrix.node-version }}
-      collectCoverage: ${{ matrix.node-version == '24.18.1' }}
+      collectCoverage: true
+      warmPrCache: true
     secrets: inherit
 
   lint:
@@ -53,24 +54,19 @@ jobs:
     with:
       ref: ${{ github.sha }}
 
-  # The CodSpeed `performance` job (test-bench-reusable.yml) is removed for now:
-  # @codspeed/vitest-plugin does not support Vitest 5 yet. Add the job back, and
-  # add it to `notify-on-failure.needs`, when the plugin supports Vitest 5.
-
-  # Scoped to the packages this push touched, so it stays cheap enough to run on every commit.
-  verify-single-instance-npm:
-    name: Verify single-instance deps (npm-install)
-    uses: ./.github/workflows/test-single-instance-npm.yml
-    permissions:
-      contents: read
+  # CodSpeed benchmarks run post-merge only. On PRs they failed for reasons
+  # unrelated to the change, so the red check gave authors no usable signal.
+  performance:
+    name: Performance
+    uses: ./.github/workflows/test-bench-reusable.yml
     with:
-      scope: changed
-      base-ref: ${{ github.event.before }}
+      ref: ${{ github.sha }}
 
   notify-on-failure:
     name: Notify Slack on failure
     runs-on: ubuntu-latest
-    needs: [unit-test, lint, build-and-format]
+    timeout-minutes: 5
+    needs: [unit-test, lint, performance, build-and-format]
     if: ${{ always() && contains(needs.*.result, 'failure') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

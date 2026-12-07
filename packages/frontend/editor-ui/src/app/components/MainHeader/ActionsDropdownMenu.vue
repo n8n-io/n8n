@@ -18,7 +18,6 @@ import {
 	WORKFLOW_MENU_ACTIONS,
 	VIEWS,
 	DUPLICATE_MODAL_KEY,
-	IMPORT_WORKFLOW_URL_MODAL_KEY,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	WORKFLOW_SHARE_MODAL_KEY,
 	EnterpriseEditionFeature,
@@ -28,6 +27,7 @@ import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useRoute } from 'vue-router';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { IWorkflowToShare, IWorkflowDb } from '@/Interface';
@@ -76,6 +76,7 @@ const locale = useI18n();
 const route = useRoute();
 const projectsStore = useProjectsStore();
 const sourceControlStore = useSourceControlStore();
+const { isEnabled: isPromotionsEnabled } = usePromotionsEnabled();
 const collaborationStore = useCollaborationStore();
 const workflowsListStore = useWorkflowsListStore();
 const uiStore = useUIStore();
@@ -176,7 +177,10 @@ function handleFileImport() {
 			// Gate here, at the emitter: NodeView's 'importWorkflowData' handler is shared with
 			// the AI builder's version restore, which must not nudge.
 			void mcpJsonNudgeTrigger.gate('import_file', () =>
-				nodeViewEventBus.emit('importWorkflowData', { data: workflowData }),
+				nodeViewEventBus.emit('importWorkflowData', {
+					data: workflowData,
+					warnRestrictedNodes: true,
+				}),
 			);
 		};
 		reader.readAsText(inputRef.files[0]);
@@ -203,6 +207,8 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 			label: locale.baseText('generic.rename'),
 			icon: { type: 'icon', value: 'pencil' },
 			disabled: props.workflowPermissions.update !== true,
+			// Focus moves to the name input; returning it to the trigger blurs and ends the edit.
+			suppressCloseAutoFocus: true,
 		});
 	}
 
@@ -228,7 +234,7 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 		nameAndMetadata.push({
 			id: WORKFLOW_MENU_ACTIONS.DEPENDENCIES,
 			label: locale.baseText('menuActions.dependencies'),
-			icon: { type: 'icon', value: 'link' },
+			icon: { type: 'icon', value: 'graph' },
 			children: dependencyMenuChildren.value,
 		});
 	}
@@ -239,7 +245,7 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 		organization.push({
 			id: WORKFLOW_MENU_ACTIONS.CHANGE_OWNER,
 			label: locale.baseText('workflows.item.changeOwner'),
-			icon: { type: 'icon', value: 'corner-up-right' },
+			icon: { type: 'icon', value: 'corner-down-right' },
 			disabled: props.isNewWorkflow,
 		});
 	}
@@ -265,34 +271,23 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 		{
 			id: WORKFLOW_MENU_ACTIONS.DOWNLOAD,
 			label: locale.baseText('menuActions.exportJson'),
-			icon: { type: 'icon', value: 'download' },
+			icon: { type: 'icon', value: 'arrow-block-up' },
 		},
 	];
 
 	if (canEdit) {
 		importExport.push({
-			id: WORKFLOW_MENU_ACTIONS.IMPORT,
-			label: locale.baseText('menuActions.import'),
-			icon: { type: 'icon', value: 'upload' },
+			id: WORKFLOW_MENU_ACTIONS.IMPORT_FROM_FILE,
+			label: locale.baseText('menuActions.importJson'),
+			icon: { type: 'icon', value: 'arrow-block-down' },
 			disabled: onExecutionsTab.value,
-			children: [
-				{
-					id: WORKFLOW_MENU_ACTIONS.IMPORT_FROM_URL,
-					label: locale.baseText('menuActions.importFromUrl'),
-					icon: { type: 'icon', value: 'link' },
-					disabled: onExecutionsTab.value,
-				},
-				{
-					id: WORKFLOW_MENU_ACTIONS.IMPORT_FROM_FILE,
-					label: locale.baseText('menuActions.importFromFile'),
-					icon: { type: 'icon', value: 'file-input' },
-					disabled: onExecutionsTab.value,
-				},
-			],
 		});
 	}
 
-	if (hasPermission(['rbac'], { rbac: { scope: 'sourceControl:push' } })) {
+	if (
+		!isPromotionsEnabled.value &&
+		hasPermission(['rbac'], { rbac: { scope: 'sourceControl:push' } })
+	) {
 		importExport.push({
 			id: WORKFLOW_MENU_ACTIONS.PUSH,
 			label: locale.baseText('menuActions.push'),
@@ -482,10 +477,6 @@ async function onWorkflowMenuSelect(action: WORKFLOW_MENU_ACTIONS | string): Pro
 			});
 			break;
 		}
-		case WORKFLOW_MENU_ACTIONS.IMPORT_FROM_URL: {
-			uiStore.openModal(IMPORT_WORKFLOW_URL_MODAL_KEY);
-			break;
-		}
 		case WORKFLOW_MENU_ACTIONS.IMPORT_FROM_FILE: {
 			nodeViewEventBus.emit('importWorkflowFromFile');
 			break;
@@ -613,13 +604,19 @@ defineExpose({
 		<!-- The zero-size anchor pins the checklist popover (start-aligned, no offset)
 		 to the canvas top-left corner, 16px in from the header's bottom-left edge. -->
 		<span :class="$style.checklistAnchor">
-			<WorkflowProductionChecklist v-if="!isNewWorkflow" ref="productionChecklist" hide-trigger />
+			<WorkflowProductionChecklist
+				v-if="!isNewWorkflow"
+				ref="productionChecklist"
+				hide-trigger
+				:disable-auto-open="onExecutionsTab"
+			/>
 		</span>
 		<!-- sub-menu-max-height: ~12 rows of 32px; a longer submenu (e.g. dependencies) scrolls -->
 		<N8nDropdownMenu
 			:items="workflowMenuItems"
 			data-test-id="workflow-menu"
 			content-test-id="workflow-menu"
+			extra-popper-class="ignore-key-press-canvas"
 			placement="bottom-start"
 			max-height="var(--reka-dropdown-menu-content-available-height)"
 			:sub-menu-max-height="384"

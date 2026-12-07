@@ -6,11 +6,11 @@ import type {
 import {
 	AiChatRequestDto,
 	AiApplySuggestionRequestDto,
-	AiAskRequestDto,
 	AiFreeCreditsRequestDto,
 	AiBuilderChatRequestDto,
 	AiSessionRetrievalRequestDto,
 	AiUsageSettingsRequestDto,
+	AiModelTrainingSettingsRequestDto,
 	AiTruncateMessagesRequestDto,
 	AiClearSessionRequestDto,
 	AiGatewayUsageQueryDto,
@@ -29,6 +29,7 @@ import {
 	ContentTooLargeError,
 	InternalServerError,
 	NotFoundError,
+	ResponseError,
 	ServiceUnavailableError,
 	TooManyRequestsError,
 } from '@n8n/errors';
@@ -68,6 +69,9 @@ export class AiController {
 
 	/** Maps a failure from a service call to the HTTP error the client should see. */
 	private toResponseError(error: unknown) {
+		if (error instanceof ResponseError) {
+			return error;
+		}
 		// The AI assistant service could not be reached (DNS, refused connection, timeout).
 		if (error instanceof NetworkError) {
 			return new ServiceUnavailableError(error.message);
@@ -116,7 +120,7 @@ export class AiController {
 					mode: payload.payload.mode,
 					resumeData: payload.payload.resumeData,
 				},
-				req.user,
+				req.user.toIUser(),
 				signal,
 			);
 
@@ -175,7 +179,7 @@ export class AiController {
 			const handleClose = () => abortController.abort();
 			res.on('close', handleClose);
 
-			const aiResponse = await this.aiService.chat(payload, req.user);
+			const aiResponse = await this.aiService.chat(payload, req.user.toIUser());
 			if (aiResponse.body) {
 				res.header('Content-type', 'application/json-lines').flush();
 				try {
@@ -208,27 +212,7 @@ export class AiController {
 		@Body payload: AiApplySuggestionRequestDto,
 	): Promise<AiAssistantSDK.ApplySuggestionResponse> {
 		try {
-			return await this.aiService.applySuggestion(payload, req.user);
-		} catch (e) {
-			throw this.toResponseError(e);
-		}
-	}
-
-	/**
-	 * @deprecated Both callers are deprecated: the Code node's "Ask AI" tab is
-	 * hidden, and the AI Transform node is hidden and has an automated migration
-	 * to the Code node. Removed in v3.
-	 */
-	@Licensed('feat:askAi')
-	@Post('/ask-ai', { ipRateLimit: { limit: 100 } })
-	async askAi(
-		req: AuthenticatedRequest,
-		_: Response,
-		@Body payload: AiAskRequestDto,
-	): Promise<AiAssistantSDK.AskAiResponsePayload> {
-		try {
-			// oxlint-disable-next-line typescript/no-deprecated
-			return await this.aiService.askAi(payload, req.user);
+			return await this.aiService.applySuggestion(payload, req.user.toIUser());
 		} catch (e) {
 			throw this.toResponseError(e);
 		}
@@ -253,7 +237,7 @@ export class AiController {
 		try {
 			const sessions = await this.workflowBuilderService.getSessions(
 				payload.workflowId,
-				req.user,
+				req.user.toIUser(),
 				payload.codeBuilder,
 			);
 			return sessions;
@@ -306,7 +290,7 @@ export class AiController {
 		_: Response,
 	): Promise<AiAssistantSDK.BuilderInstanceCreditsResponse> {
 		try {
-			return await this.workflowBuilderService.getBuilderInstanceCredits(req.user);
+			return await this.workflowBuilderService.getBuilderInstanceCredits(req.user.toIUser());
 		} catch (e) {
 			throw this.toResponseError(e);
 		}
@@ -322,7 +306,7 @@ export class AiController {
 		try {
 			const success = await this.workflowBuilderService.truncateMessagesAfter(
 				payload.workflowId,
-				req.user,
+				req.user.toIUser(),
 				payload.messageId,
 				payload.versionCardId,
 			);
@@ -340,7 +324,7 @@ export class AiController {
 		@Body payload: AiClearSessionRequestDto,
 	): Promise<{ success: boolean }> {
 		try {
-			await this.workflowBuilderService.clearSession(payload.workflowId, req.user);
+			await this.workflowBuilderService.clearSession(payload.workflowId, req.user.toIUser());
 			return { success: true };
 		} catch (e) {
 			throw this.toResponseError(e);
@@ -368,5 +352,15 @@ export class AiController {
 		} catch (e) {
 			throw this.toResponseError(e);
 		}
+	}
+
+	@Post('/model-training-settings')
+	@GlobalScope('aiAssistant:manage')
+	async updateModelTrainingSettings(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Body payload: AiModelTrainingSettingsRequestDto,
+	): Promise<void> {
+		await this.aiUsageService.updateModelTrainingSetting(payload.allowModelTraining);
 	}
 }

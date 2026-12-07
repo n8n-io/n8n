@@ -1,9 +1,7 @@
-import { GlobalConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import { hasGlobalScope } from '@n8n/permissions';
-import { UserError } from 'n8n-workflow';
 
-import { ForbiddenError } from '@n8n/errors';
+import { ForbiddenError, UserError } from '@n8n/errors';
 import { TagService } from '@/services/tag.service';
 
 import { decideTagImportAction } from './tag-import-decision';
@@ -13,10 +11,7 @@ import type { ImportContext } from '../../n8n-packages.types';
 
 @Service()
 export class TagImporter {
-	constructor(
-		private readonly tagService: TagService,
-		private readonly globalConfig: GlobalConfig,
-	) {}
+	constructor(private readonly tagService: TagService) {}
 
 	/**
 	 * Resolves the tags referenced by the applied (non-skipped) workflows'
@@ -37,9 +32,6 @@ export class TagImporter {
 			dropped: [],
 			failures: [],
 		};
-		// Disabled tags are a silent no-op: nothing gates, nothing is written.
-		if (this.globalConfig.tags.disabled) return plan;
-
 		const referencedTagIds = [...new Set(appliedWorkflows.flatMap(({ tagIds }) => tagIds ?? []))];
 		if (referencedTagIds.length === 0) return plan;
 
@@ -56,20 +48,14 @@ export class TagImporter {
 			return requirement;
 		});
 
-		const targetsById = new Map(
-			(await this.tagService.getByIds(referencedTagIds)).map((tag) => [tag.id, toTagRef(tag)]),
-		);
-		const wantedNames = [...new Set(referencedRequirements.map(({ name }) => name.trim()))];
-		const holdersByName = new Map(
-			(await this.tagService.getByNames(wantedNames)).map((tag) => [tag.name, toTagRef(tag)]),
-		);
+		const local = await this.findLocalTags(referencedRequirements);
 
 		const decisionFailures: TagDecisionFailure[] = [];
 		for (const requirement of referencedRequirements) {
-			const holder = holdersByName.get(requirement.name.trim());
+			const holder = local.byName.get(requirement.name.trim());
 			const effect = decideTagImportAction(
 				requirement,
-				targetsById.get(requirement.id),
+				local.byId.get(requirement.id),
 				holder && holder.id !== requirement.id ? holder : undefined,
 				request.missingMode,
 				request.conflictPolicy,
@@ -99,6 +85,23 @@ export class TagImporter {
 		}
 
 		return plan;
+	}
+
+	/**
+	 * Finds the local tags that can match package tags: by ID, and by name. Names match
+	 * trimmed and case-sensitive. The promotions preview uses this too, so it matches as Apply does.
+	 */
+	async findLocalTags(
+		tags: ReadonlyArray<{ id: string; name: string }>,
+	): Promise<{ byId: Map<string, TagRef>; byName: Map<string, TagRef> }> {
+		const [byId, byName] = await Promise.all([
+			this.tagService.getByIds([...new Set(tags.map(({ id }) => id))]),
+			this.tagService.getByNames([...new Set(tags.map(({ name }) => name.trim()))]),
+		]);
+		return {
+			byId: new Map(byId.map((tag) => [tag.id, toTagRef(tag)])),
+			byName: new Map(byName.map((tag) => [tag.name, toTagRef(tag)])),
+		};
 	}
 
 	/**

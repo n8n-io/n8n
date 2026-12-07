@@ -1,11 +1,14 @@
 import { Service } from '@n8n/di';
 
-/** Where the thread's connection tests for one credential type go instead of
- *  the provider. See `InstanceAiEvalCredentialTestTargetRequest`. */
-export interface EvalCredentialTestTarget {
-	credentialType: string;
-	baseUrl: string;
-	urlField: string;
+import type { AssistantCredentialTestTarget } from '../turn-setup/assistant-turn-overrides';
+import { refuseNodeRequestsOutsideScope } from './sim-request-scope';
+
+/** The simulated services that answer the node requests of a thread. */
+export interface EvalThreadSim {
+	/** The AI Gym tenant that holds the accounts of the thread's user. */
+	tenant: string;
+	/** The simulated services the user has an account on. A request to any other host goes out as usual. */
+	services: string[];
 }
 
 /**
@@ -23,7 +26,22 @@ export class EvalThreadCredentialAllowlistService {
 	 *  `InstanceAiEvalCredentialAllowlistRequest`. */
 	private readonly testBypassByThread = new Map<string, string[]>();
 	/** Thread id → credential type → target. */
-	private readonly testTargetsByThread = new Map<string, Map<string, EvalCredentialTestTarget>>();
+	private readonly testTargetsByThread = new Map<
+		string,
+		Map<string, AssistantCredentialTestTarget>
+	>();
+
+	private readonly simByThread = new Map<string, EvalThreadSim>();
+
+	/** Send the node requests of the thread to simulated services. */
+	setSim(threadId: string, sim: EvalThreadSim): void {
+		this.simByThread.set(threadId, { tenant: sim.tenant, services: [...sim.services] });
+		refuseNodeRequestsOutsideScope(true);
+	}
+
+	getSim(threadId: string): EvalThreadSim | undefined {
+		return this.simByThread.get(threadId);
+	}
 
 	set(threadId: string, credentialIds: string[], bypassCredentialTest?: string[]): void {
 		this.byThread.set(threadId, [...credentialIds]);
@@ -53,13 +71,16 @@ export class EvalThreadCredentialAllowlistService {
 	}
 
 	/** Replaces an earlier target for the same credential type only. */
-	setTestTarget(threadId: string, target: EvalCredentialTestTarget): void {
+	setTestTarget(threadId: string, target: AssistantCredentialTestTarget): void {
 		const targets = this.testTargetsByThread.get(threadId) ?? new Map();
 		targets.set(target.credentialType, { ...target });
 		this.testTargetsByThread.set(threadId, targets);
 	}
 
-	getTestTarget(threadId: string, credentialType: string): EvalCredentialTestTarget | undefined {
+	getTestTarget(
+		threadId: string,
+		credentialType: string,
+	): AssistantCredentialTestTarget | undefined {
 		return this.testTargetsByThread.get(threadId)?.get(credentialType);
 	}
 
@@ -67,5 +88,7 @@ export class EvalThreadCredentialAllowlistService {
 		this.byThread.delete(threadId);
 		this.testBypassByThread.delete(threadId);
 		this.testTargetsByThread.delete(threadId);
+		this.simByThread.delete(threadId);
+		refuseNodeRequestsOutsideScope(this.simByThread.size > 0);
 	}
 }

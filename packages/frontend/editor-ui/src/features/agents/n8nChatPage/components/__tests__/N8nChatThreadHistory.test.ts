@@ -59,6 +59,75 @@ async function renderAndOpen(props: { agentId?: string } = {}) {
 	return result;
 }
 
+describe('N8nChatThreadHistory tooltip on the trigger', () => {
+	const triggerStub = {
+		name: 'ChatHistoryDropdownTrigger',
+		props: ['title', 'hideTooltip'],
+		template:
+			'<button :data-hide-tooltip="String(hideTooltip)" data-test-id="agent-n8n-chat-history-toggle" />',
+	};
+
+	async function renderWithTriggerStub() {
+		listN8nChatThreadsMock.mockResolvedValue({ data: [thread('t1')], nextCursor: null });
+		return renderHistory({
+			props: { agentId: 'agent-1', title: 'Thread t0' },
+			global: {
+				plugins: [createTestingPinia()],
+				stubs: {
+					ActionDropdown: actionDropdownStub,
+					N8nActionDropdown: actionDropdownStub,
+					ChatHistoryDropdownTrigger: triggerStub,
+				},
+			},
+		});
+	}
+
+	it('hides the tooltip once a conversation is picked, until the pointer re-enters', async () => {
+		const { getByTestId, getAllByTestId } = await renderWithTriggerStub();
+		const toggle = () => getByTestId('agent-n8n-chat-history-toggle');
+		expect(toggle().getAttribute('data-hide-tooltip')).toBe('false');
+
+		await fireEvent.click(toggle());
+		await waitFor(() => expect(getAllByTestId('agent-n8n-chat-history-item')).toHaveLength(1));
+		await fireEvent.click(getAllByTestId('agent-n8n-chat-history-item')[0]);
+
+		await waitFor(() => expect(toggle().getAttribute('data-hide-tooltip')).toBe('true'));
+		await fireEvent.pointerEnter(toggle());
+		expect(toggle().getAttribute('data-hide-tooltip')).toBe('false');
+	});
+
+	it('hides the tooltip when the panel opens, and shows it again when focus leaves the button', async () => {
+		const { getByTestId } = await renderWithTriggerStub();
+		const toggle = () => getByTestId('agent-n8n-chat-history-toggle');
+
+		await fireEvent.click(toggle());
+		await waitFor(() => expect(toggle().getAttribute('data-hide-tooltip')).toBe('true'));
+		await fireEvent.blur(toggle());
+		expect(toggle().getAttribute('data-hide-tooltip')).toBe('false');
+	});
+});
+
+describe('N8nChatThreadHistory with the real trigger tooltip', () => {
+	it('leaves no tooltip open after picking a conversation, even though focus returns to the trigger', async () => {
+		listN8nChatThreadsMock.mockResolvedValue({ data: [thread('t1')], nextCursor: null });
+		const result = renderHistory({
+			props: { agentId: 'agent-1', title: 'Thread t0' },
+			global: { plugins: [createTestingPinia()] },
+		});
+		const toggle = result.getByTestId('agent-n8n-chat-history-toggle');
+
+		await fireEvent.click(toggle);
+		await waitFor(() =>
+			expect(result.getAllByTestId('agent-n8n-chat-history-item')).toHaveLength(1),
+		);
+		await fireEvent.click(result.getAllByTestId('agent-n8n-chat-history-item')[0]);
+
+		await waitFor(() => expect(document.activeElement).toBe(toggle));
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(document.querySelector('[role="tooltip"]')).toBeNull();
+	});
+});
+
 describe('N8nChatThreadHistory', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -83,6 +152,26 @@ describe('N8nChatThreadHistory', () => {
 		await waitFor(() => {
 			expect(getAllByTestId('agent-n8n-chat-history-item')).toHaveLength(2);
 		});
+	});
+
+	it('labels an untitled thread by its first message, and a bare one "New conversation"', async () => {
+		listN8nChatThreadsMock.mockResolvedValue({
+			data: [
+				thread('t1', { title: 'Generated title', firstMessage: 'hello there' }),
+				thread('t2', { title: null, firstMessage: 'are you new' }),
+				thread('t3', { title: null, firstMessage: null }),
+			],
+			nextCursor: null,
+		});
+
+		const { getAllByTestId } = await renderAndOpen();
+
+		await waitFor(() => expect(getAllByTestId('agent-n8n-chat-history-item')).toHaveLength(3));
+		expect(getAllByTestId('agent-n8n-chat-history-item').map((item) => item.textContent)).toEqual([
+			expect.stringContaining('Generated title'),
+			expect.stringContaining('are you new'),
+			expect.stringContaining('New conversation'),
+		]);
 	});
 
 	it('shows a "New chat" entry that routes with only agentId', async () => {
@@ -147,8 +236,10 @@ describe('N8nChatThreadHistory', () => {
 	});
 
 	it('drops a stale response from a previous open', async () => {
-		let resolveFirst: (value: { data: AgentN8nChatThreadSummary[]; nextCursor: null }) => void =
-			() => {};
+		let resolveFirst: (value: {
+			data: AgentN8nChatThreadSummary[];
+			nextCursor: null;
+		}) => void = () => {};
 		listN8nChatThreadsMock.mockImplementationOnce(
 			async () =>
 				await new Promise((resolve) => {

@@ -1,44 +1,35 @@
 <script setup lang="ts">
-import type { DialogSize } from '@n8n/design-system';
-import { computed, nextTick, ref, watch } from 'vue';
+import type { SlotAgentModalMultiStepProps } from '@n8n/frontend-module-sdk';
+import { computed, nextTick, provide, ref, watch } from 'vue';
+
+import AgentPersonalisationIcon from '@/features/agents/components/AgentPersonalisationIcon.vue';
+import { TOOL_ICON_AVATAR_RENDERER_KEY } from '@/features/shared/toolsConnection/types';
 
 import AgentModal from './AgentModal.vue';
 
-const props = withDefaults(
-	defineProps<{
-		open: boolean;
-		step: string;
-		title: string;
-		editableTitle?: boolean;
-		titlePlaceholder?: string;
-		titleMaxLength?: number;
-		titleError?: string;
-		showBack?: boolean;
-		showFooter?: boolean;
-		showCancel?: boolean;
-		stableHeight?: boolean;
-		busy?: boolean;
-		size?: DialogSize;
-		stacked?: boolean;
-		trapFocus?: boolean;
-		disableOutsidePointerEvents?: boolean;
-	}>(),
-	{
-		editableTitle: false,
-		titlePlaceholder: '',
-		titleMaxLength: 128,
-		titleError: '',
-		showBack: false,
-		showFooter: undefined,
-		showCancel: true,
-		stableHeight: false,
-		busy: false,
-		size: '2xlarge',
-		stacked: false,
-		trapFocus: true,
-		disableOutsidePointerEvents: true,
-	},
-);
+// The module SDK type keeps the `agent-modal-multi-step` slot contract in sync with this component.
+const props = withDefaults(defineProps<SlotAgentModalMultiStepProps>(), {
+	editableTitle: false,
+	titlePlaceholder: '',
+	titleMaxLength: 128,
+	titleError: '',
+	showBack: false,
+	showFooter: undefined,
+	showCancel: true,
+	cancelLabel: undefined,
+	headerDivider: false,
+	headerDividerTone: 'default',
+	bodyFlush: false,
+	fixedSize: false,
+	stableHeight: false,
+	busy: false,
+	size: '2xlarge',
+	stacked: false,
+	trapFocus: true,
+	disableOutsidePointerEvents: true,
+});
+
+provide(TOOL_ICON_AVATAR_RENDERER_KEY, AgentPersonalisationIcon);
 
 const emit = defineEmits<{
 	'update:open': [value: boolean];
@@ -70,7 +61,12 @@ watch(
 		:show-back="showBack"
 		:show-footer="showFooter"
 		:show-cancel="showCancel"
+		:cancel-label="cancelLabel"
+		:header-divider="headerDivider"
+		:header-divider-tone="headerDividerTone"
 		:body-scrollable="!isPickerStep"
+		:body-flush="bodyFlush"
+		:fixed-size="fixedSize"
 		:stable-height="stableHeight"
 		:busy="busy"
 		:size="size"
@@ -84,6 +80,12 @@ watch(
 	>
 		<template v-if="$slots.titlePrefix" #titlePrefix>
 			<slot name="titlePrefix" />
+		</template>
+		<template v-if="$slots.sidePanel" #sidePanel>
+			<slot name="sidePanel" />
+		</template>
+		<template v-if="$slots.titleSuffix" #titleSuffix>
+			<slot name="titleSuffix" />
 		</template>
 		<template #headerActions>
 			<slot name="headerActions" />

@@ -1,16 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import {
-	N8nEmptyState,
-	N8nButton,
-	N8nDataTableServer,
-	N8nHeading,
-	N8nLoading,
-	N8nText,
-	N8nTooltip,
-	N8nBadge,
-} from '@n8n/design-system';
-import type { TableHeader } from '@n8n/design-system';
+import { N8nEmptyState, N8nButton, N8nText, N8nTooltip, N8nBadge } from '@n8n/design-system';
+import { N8nDataTableServer, N8nLoading } from '@n8n/design-system/legacy';
+import type { TableHeader } from '@n8n/design-system/legacy';
 import type { AiGatewayUsageEntry } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
@@ -169,7 +161,7 @@ onMounted(async () => {
 		<header :class="$style.mainHeader" data-test-id="ai-gateway-settings-header">
 			<div :class="$style.headings">
 				<div :class="$style.headingRow">
-					<N8nHeading size="2xlarge">{{ i18n.baseText('settings.n8nConnect.title') }}</N8nHeading>
+					<N8nText step="2xl">{{ i18n.baseText('settings.n8nConnect.title') }}</N8nText>
 					<N8nBadge
 						v-if="walletBadgeText"
 						size="xsmall"
@@ -192,16 +184,16 @@ onMounted(async () => {
 			/>
 		</header>
 
-		<div :class="$style.usageTableContainer">
+		<div>
 			<div v-if="showUsageSectionSkeleton">
 				<N8nLoading :loading="true" variant="h1" :class="$style.usageTableHeader" />
 				<N8nLoading :loading="true" variant="p" :rows="5" :shrink-last="false" />
 			</div>
 			<div v-else>
 				<div :class="$style.usageTableHeader">
-					<N8nHeading size="medium" :bold="true">
+					<N8nText step="md" :bold="true">
 						{{ i18n.baseText('settings.n8nConnect.usage.title') }}
-					</N8nHeading>
+					</N8nText>
 					<div :class="$style.usageTableActions">
 						<N8nTooltip :content="i18n.baseText('settings.n8nConnect.usage.refresh.tooltip')">
 							<N8nButton
@@ -226,6 +218,7 @@ onMounted(async () => {
 					:headers="tableHeaders"
 					:items="entries"
 					:items-length="entries.length"
+					:pagination="false"
 					:loading="isLoading && isAppending"
 					:item-value="rowId"
 					:row-props="(row) => (isRowClickable(row) ? { class: $style.clickableRow } : {})"
@@ -304,12 +297,6 @@ onMounted(async () => {
 	flex-wrap: wrap;
 	gap: var(--spacing--2xs);
 	margin-bottom: var(--spacing--5xs);
-}
-
-.usageTableContainer {
-	:global(.table-pagination) {
-		display: none;
-	}
 }
 
 .usageTableHeader {

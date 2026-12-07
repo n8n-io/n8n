@@ -7,9 +7,21 @@ import type { Scope } from '../../types.ee';
  */
 
 export const REGULAR_PROJECT_ADMIN_SCOPES: Scope[] = [
+	'app:create',
+	'app:read',
+	'app:update',
+	'app:delete',
+	'app:list',
+	'mcpServer:create',
+	'mcpServer:read',
+	'mcpServer:update',
+	'mcpServer:delete',
+	'mcpServer:list',
+	'mcpServer:connect',
 	'agent:create',
 	'agent:read',
 	'agent:export',
+	'agent:import',
 	'agent:update',
 	'agent:delete',
 	'agent:list',
@@ -59,6 +71,7 @@ export const REGULAR_PROJECT_ADMIN_SCOPES: Scope[] = [
 	'sourceControl:push',
 	'nodeTypePolicy:manage',
 	'credentialTypePolicy:manage',
+	'projectExecutionLimit:read',
 	'dataTable:create',
 	'dataTable:delete',
 	'dataTable:read',
@@ -73,6 +86,13 @@ export const REGULAR_PROJECT_ADMIN_SCOPES: Scope[] = [
 	'projectVariable:create',
 	'projectVariable:update',
 	'projectVariable:delete',
+	'externalSecretsProvider:create',
+	'externalSecretsProvider:read',
+	'externalSecretsProvider:update',
+	'externalSecretsProvider:delete',
+	'externalSecretsProvider:list',
+	'externalSecretsProvider:sync',
+	'externalSecret:list',
 	'projectAiPreference:list',
 	'projectAiPreference:read',
 	'projectAiPreference:create',
@@ -86,9 +106,21 @@ export const REGULAR_PROJECT_ADMIN_SCOPES: Scope[] = [
 ];
 
 export const PERSONAL_PROJECT_OWNER_SCOPES: Scope[] = [
+	'app:create',
+	'app:read',
+	'app:update',
+	'app:delete',
+	'app:list',
+	'mcpServer:create',
+	'mcpServer:read',
+	'mcpServer:update',
+	'mcpServer:delete',
+	'mcpServer:list',
+	'mcpServer:connect',
 	'agent:create',
 	'agent:read',
 	'agent:export',
+	'agent:import',
 	'agent:update',
 	'agent:delete',
 	'agent:list',
@@ -152,9 +184,21 @@ export const PERSONAL_PROJECT_OWNER_SCOPES: Scope[] = [
 ];
 
 export const PROJECT_EDITOR_SCOPES: Scope[] = [
+	'app:create',
+	'app:read',
+	'app:update',
+	'app:delete',
+	'app:list',
+	'mcpServer:create',
+	'mcpServer:read',
+	'mcpServer:update',
+	'mcpServer:delete',
+	'mcpServer:list',
+	'mcpServer:connect',
 	'agent:create',
 	'agent:read',
 	'agent:export',
+	'agent:import',
 	'agent:update',
 	'agent:delete',
 	'agent:list',
@@ -203,6 +247,9 @@ export const PROJECT_EDITOR_SCOPES: Scope[] = [
 	'projectVariable:create',
 	'projectVariable:update',
 	'projectVariable:delete',
+	'externalSecretsProvider:read',
+	'externalSecretsProvider:list',
+	'externalSecret:list',
 	'projectAiPreference:list',
 	'projectAiPreference:read',
 	'projectAiPreference:create',
@@ -216,6 +263,11 @@ export const PROJECT_EDITOR_SCOPES: Scope[] = [
 ];
 
 export const PROJECT_VIEWER_SCOPES: Scope[] = [
+	'app:read',
+	'app:list',
+	'mcpServer:read',
+	'mcpServer:list',
+	'mcpServer:connect',
 	'agent:read',
 	'agent:export',
 	'agent:list',
@@ -245,4 +297,8 @@ export const PROJECT_VIEWER_SCOPES: Scope[] = [
 	'projectSkill:read',
 ];
 
-export const PROJECT_CHAT_USER_SCOPES: Scope[] = ['agent:execute', 'workflow:execute-chat'];
+export const PROJECT_CHAT_USER_SCOPES: Scope[] = [
+	'agent:execute',
+	'workflow:execute-chat',
+	'mcpServer:connect',
+];

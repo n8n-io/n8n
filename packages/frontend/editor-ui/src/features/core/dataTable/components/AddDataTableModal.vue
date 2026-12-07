@@ -5,7 +5,11 @@ import { useDataTableStore } from '@/features/core/dataTable/dataTable.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useRoute, useRouter } from 'vue-router';
-import { DATA_TABLE_DETAILS, PROJECT_DATA_TABLES } from '@/features/core/dataTable/constants';
+import {
+	ADD_DATA_TABLE_MODAL_KEY,
+	DATA_TABLE_DETAILS,
+	PROJECT_DATA_TABLES,
+} from '@/features/core/dataTable/constants';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { dataTableColumnNameSchema } from '@n8n/api-types';
 import { DATA_TABLE_SYSTEM_COLUMNS } from 'n8n-workflow';
@@ -13,17 +17,23 @@ import { DATA_TABLE_SYSTEM_COLUMNS } from 'n8n-workflow';
 import {
 	N8nButton,
 	N8nCheckbox,
+	N8nDialog,
+	N8nDialogBody,
+	N8nDialogFooter,
+	N8nDialogHeader,
+	N8nDialogTitle,
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
-	N8nSelect,
-	N8nOption,
+	N8nRadioGroup,
+	N8nRadioGroupItem,
 	N8nText,
 } from '@n8n/design-system';
-import Modal from '@/app/components/Modal.vue';
-import { ElUpload, ElRadio, ElRadioGroup } from 'element-plus';
+import { N8nSelect, N8nOption } from '@n8n/design-system/legacy';
+import { ElUpload } from 'element-plus';
 import type { UploadFile } from 'element-plus';
 
+defineOptions({ inheritAttrs: false });
 type Props = {
 	modalName: string;
 };
@@ -199,6 +209,12 @@ const reset = (clearTableName = false) => {
 	creationMode.value = 'select';
 };
 
+function onSelectedOption(value: string | undefined) {
+	if (value === 'scratch' || value === 'import') {
+		selectedOption.value = value;
+	}
+}
+
 const deriveNameFromFileName = (fileName: string): string => {
 	return fileName
 		.replace(/\.csv$/i, '')
@@ -321,22 +337,33 @@ const goBack = () => {
 const redirectToDataTables = () => {
 	void router.replace({ name: PROJECT_DATA_TABLES });
 };
+
+const modalOpen = computed(() => uiStore.modalsById[props.modalName]?.open === true);
+
+async function closeDialog() {
+	const shouldClose: unknown = await Promise.resolve(redirectToDataTables());
+	if (shouldClose === false) {
+		return;
+	}
+	uiStore.closeModal(props.modalName);
+}
+
+function onDialogOpenUpdate(open: boolean) {
+	if (!open) void closeDialog();
+}
 </script>
 
 <template>
-	<Modal
-		:name="props.modalName"
-		:center="true"
-		:width="creationMode === 'import' ? '700px' : '540px'"
-		:min-height="creationMode === 'import' ? '600px' : undefined"
-		:before-close="redirectToDataTables"
+	<N8nDialog
+		:open="modalOpen"
+		:size="creationMode === 'import' ? '2xlarge' : 'large'"
+		:data-test-id="`${ADD_DATA_TABLE_MODAL_KEY}-modal`"
+		@update:open="onDialogOpenUpdate"
 	>
-		<template #header>
-			<div :class="$style.header">
-				<h2>{{ modalTitle }}</h2>
-			</div>
-		</template>
-		<template #content>
+		<N8nDialogHeader>
+			<N8nDialogTitle>{{ modalTitle }}</N8nDialogTitle>
+		</N8nDialogHeader>
+		<N8nDialogBody>
 			<div v-if="creationMode === 'select'" :class="$style.selectionContent">
 				<N8nInputLabel
 					:label="i18n.baseText('dataTable.add.input.name.label')"
@@ -353,14 +380,22 @@ const redirectToDataTables = () => {
 						@keydown.enter="proceedFromSelect"
 					/>
 				</N8nInputLabel>
-				<ElRadioGroup v-model="selectedOption" :class="$style.radioGroup">
-					<ElRadio label="scratch" data-test-id="create-from-scratch-option">
-						{{ i18n.baseText('dataTable.add.fromScratch') }}
-					</ElRadio>
-					<ElRadio label="import" data-test-id="import-csv-option">
-						{{ i18n.baseText('dataTable.add.importCsv') }}
-					</ElRadio>
-				</ElRadioGroup>
+				<N8nRadioGroup
+					:model-value="selectedOption"
+					:class="$style.radioGroup"
+					@update:model-value="onSelectedOption"
+				>
+					<N8nRadioGroupItem
+						value="scratch"
+						:label="i18n.baseText('dataTable.add.fromScratch')"
+						data-test-id="create-from-scratch-option"
+					/>
+					<N8nRadioGroupItem
+						value="import"
+						:label="i18n.baseText('dataTable.add.importCsv')"
+						data-test-id="import-csv-option"
+					/>
+				</N8nRadioGroup>
 
 				<div v-if="selectedOption === 'import'" :class="$style.uploadSection">
 					<ElUpload
@@ -374,7 +409,7 @@ const redirectToDataTables = () => {
 						@mouseleave="isUploadHovered = false"
 					>
 						<N8nIcon
-							icon="file"
+							icon="cloud-arrow-up"
 							:size="24"
 							:color="isUploadHovered ? 'text-dark' : 'text-light'"
 							:class="$style.uploadIcon"
@@ -469,8 +504,8 @@ const redirectToDataTables = () => {
 					</div>
 				</div>
 			</div>
-		</template>
-		<template #footer>
+		</N8nDialogBody>
+		<N8nDialogFooter>
 			<div :class="$style.footer">
 				<N8nButton
 					variant="outline"
@@ -510,15 +545,11 @@ const redirectToDataTables = () => {
 					@click="onSubmit"
 				/>
 			</div>
-		</template>
-	</Modal>
+		</N8nDialogFooter>
+	</N8nDialog>
 </template>
 
 <style module lang="scss">
-.header {
-	margin-bottom: var(--spacing--xs);
-}
-
 .content {
 	display: flex;
 	flex-direction: column;
@@ -534,39 +565,6 @@ const redirectToDataTables = () => {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);
-
-	:global(.el-radio) {
-		height: auto;
-		margin-right: 0;
-	}
-
-	:global(.el-radio__input.is-checked .el-radio__inner) {
-		background-color: var(--color--primary);
-		border-color: var(--color--primary);
-	}
-
-	:global(.el-radio__inner) {
-		width: 16px;
-		height: 16px;
-	}
-
-	:global(.el-radio__input:hover .el-radio__inner) {
-		border-color: var(--color--foreground);
-	}
-
-	:global(.el-radio__input.is-checked:hover .el-radio__inner) {
-		border-color: var(--color--primary);
-	}
-
-	:global(.el-radio__label) {
-		font-size: var(--font-size--sm);
-		color: var(--color--text) !important;
-		padding-left: var(--spacing--xs);
-	}
-
-	:global(.el-radio.is-checked .el-radio__label) {
-		color: var(--color--text) !important;
-	}
 }
 
 .uploadSection {
@@ -671,7 +669,6 @@ const redirectToDataTables = () => {
 	display: flex;
 	gap: var(--spacing--2xs);
 	justify-content: flex-end;
-	margin-top: var(--spacing--lg);
 }
 
 .fileSelectedContainer {

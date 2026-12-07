@@ -4,6 +4,8 @@ import type { AgentExecutionStatus } from '@n8n/api-types';
 import { createTeamProject, linkUserToProject, testModules } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
 
+import { createAgent } from '@test-integration/db/agents';
+
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
 import { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
@@ -36,32 +38,33 @@ describe('n8n Chat page HTTP routes', () => {
 		} = {},
 	) {
 		const agentRepository = Container.get(AgentRepository);
-		const agent = await agentRepository.save(
-			agentRepository.create({
-				id: randomUUID(),
-				name,
-				projectId,
-				schema: { name, model, instructions: 'Help' },
-				integrations: [chatIntegration],
-				tools: {},
-				versionId: randomUUID(),
-			}),
-		);
-		const versionId = randomUUID();
-		await Container.get(AgentHistoryRepository).saveVersion({
-			versionId,
-			agentId: agent.id,
-			schema: {
-				name,
-				description: 'Answers support questions',
-				model,
-				instructions: 'Help',
-				integrations: withChat ? [chatIntegration] : [],
-				...(subAgents ? { subAgents: { agents: subAgents } } : {}),
-			},
+		const agent = await createAgent({
+			id: randomUUID(),
+			name,
+			projectId,
+			schema: { name, model, instructions: 'Help' },
+			integrations: [chatIntegration],
 			tools: {},
-			publishedBy: 'test',
+			versionId: randomUUID(),
 		});
+		const versionId = randomUUID();
+		await Container.get(AgentHistoryRepository).saveVersion(
+			{
+				versionId,
+				agentId: agent.id,
+				schema: {
+					name,
+					description: 'Answers support questions',
+					model,
+					instructions: 'Help',
+					integrations: withChat ? [chatIntegration] : [],
+					...(subAgents ? { subAgents: { agents: subAgents } } : {}),
+				},
+				tools: {},
+				publishedBy: 'test',
+			},
+			{},
+		);
 		await agentRepository.update({ id: agent.id }, { activeVersionId: versionId });
 		return agent;
 	}
@@ -125,6 +128,7 @@ describe('n8n Chat page HTTP routes', () => {
 			description: 'Answers support questions',
 			project: { id: project.id, name: 'Support' },
 			attachments: { image: true, pdf: true, audio: false },
+			availableInChat: true,
 			subAgents: [],
 		});
 	});
@@ -182,6 +186,44 @@ describe('n8n Chat page HTTP routes', () => {
 		expect(response.body.data[0]).not.toHaveProperty('subAgents');
 	});
 
+	it('lists agents not in n8n Chat yet to a project member who can publish them', async () => {
+		const { owner, chatUser, project, agent } = await setup();
+		const draft = await createPublishedAgent(project.id, { withChat: false, name: 'Draft' });
+		const listFor = async (user: typeof owner) =>
+			await server
+				.authAgentFor(user)
+				.get('/agents/v2')
+				.query({ filter: JSON.stringify({ availableInChat: true }) })
+				.expect(200);
+
+		// Other tests' agents stay in the database, and the instance owner reaches them all.
+		const ownerList = await listFor(owner);
+		expect(ownerList.body.data).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ id: agent.id, availableInChat: true }),
+				expect.objectContaining({ id: draft.id, availableInChat: false }),
+			]),
+		);
+
+		const chatUserList = await listFor(chatUser);
+		expect(chatUserList.body.data.map(({ id }: { id: string }) => id)).toEqual([agent.id]);
+	});
+
+	it("does not list another project's agents not in n8n Chat to an instance owner", async () => {
+		const owner = await createOwner();
+		const member = await createMember();
+		const project = await createTeamProject('Elsewhere', member);
+		const draft = await createPublishedAgent(project.id, { withChat: false });
+
+		const response = await server
+			.authAgentFor(owner)
+			.get('/agents/v2')
+			.query({ filter: JSON.stringify({ availableInChat: true }) })
+			.expect(200);
+
+		expect(response.body.data.map(({ id }: { id: string }) => id)).not.toContain(draft.id);
+	});
+
 	it("lists the user's own n8n Chat threads", async () => {
 		const { owner, chatUser, project, agent } = await setup();
 		const thread = await createN8nChatThread(agent.id, project.id, chatUser.id);
@@ -196,6 +238,38 @@ describe('n8n Chat page HTTP routes', () => {
 			data: [{ id: thread.id, title: 'My chat', agent: { id: agent.id, projectId: project.id } }],
 			nextCursor: null,
 		});
+	});
+
+	it('pages through threads with the same update time', async () => {
+		const { chatUser, project, agent } = await setup();
+		const first = await createN8nChatThread(agent.id, project.id, chatUser.id);
+		const second = await createN8nChatThread(agent.id, project.id, chatUser.id);
+		const [lowerId, higherId] = [first.id, second.id].sort();
+		const threads = Container.get(AgentExecutionThreadRepository);
+		for (const [id, timestamp] of [
+			[lowerId, '2026-01-01 00:00:00.000'],
+			[higherId, '2026-01-01 00:00:00'],
+		]) {
+			await threads
+				.createQueryBuilder()
+				.update()
+				.set({ updatedAt: () => ':timestamp' })
+				.where('id = :id', { id, timestamp })
+				.execute();
+		}
+		const client = server.authAgentFor(chatUser);
+		const url = '/agents/v2/n8n-chat/threads';
+
+		const page = await client.get(url).query({ limit: '1' }).expect(200);
+		expect(page.body).toMatchObject({ data: [{ id: higherId }], nextCursor: expect.any(String) });
+		const next = await client
+			.get(url)
+			.query({ limit: '1', cursor: page.body.nextCursor })
+			.expect(200);
+		expect(next.body).toMatchObject({ data: [{ id: lowerId }], nextCursor: null });
+
+		const legacy = await client.get(url).query({ cursor: '2026-01-01T00:00:00.000Z' }).expect(200);
+		expect(legacy.body).toMatchObject({ data: [], nextCursor: null });
 	});
 
 	it('narrows the thread list to one agent via the agentId filter', async () => {

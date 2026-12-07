@@ -44,7 +44,7 @@ const defaultSettings: OtelSettings = {
 };
 
 function extractSettings(response: OtelSettingsResponse): OtelSettings {
-	const { envManagedFields: _, ...settings } = response;
+	const { envManagedFields: _, samplerUsesSampleRate: __, ...settings } = response;
 	return settings;
 }
 
@@ -54,6 +54,7 @@ export const useOtelStore = defineStore(OTEL_STORE, () => {
 	const settings = ref<OtelSettings>({ ...defaultSettings });
 	const savedSettings = ref<OtelSettings>({ ...defaultSettings });
 	const envManagedFields = ref<Array<keyof OtelSettings>>([]);
+	const samplerUsesSampleRate = ref(true);
 	const loading = ref(true);
 	const saving = ref(false);
 
@@ -65,13 +66,18 @@ export const useOtelStore = defineStore(OTEL_STORE, () => {
 		() => JSON.stringify(settings.value) !== JSON.stringify(savedSettings.value),
 	);
 
+	function setFieldLocks(response: OtelSettingsResponse): void {
+		envManagedFields.value = response.envManagedFields;
+		samplerUsesSampleRate.value = response.samplerUsesSampleRate;
+	}
+
 	async function fetchSettings(): Promise<void> {
 		loading.value = true;
 		try {
 			const fetched = await getOtelSettings(rootStore.restApiContext);
 			settings.value = extractSettings(fetched);
 			savedSettings.value = extractSettings(fetched);
-			envManagedFields.value = fetched.envManagedFields;
+			setFieldLocks(fetched);
 		} finally {
 			loading.value = false;
 		}
@@ -83,10 +89,21 @@ export const useOtelStore = defineStore(OTEL_STORE, () => {
 			const updated = await updateOtelSettings(rootStore.restApiContext, settings.value);
 			settings.value = extractSettings(updated);
 			savedSettings.value = extractSettings(updated);
-			envManagedFields.value = updated.envManagedFields;
+			setFieldLocks(updated);
 		} finally {
 			saving.value = false;
 		}
+	}
+
+	// Applies only the status. Other fields keep their unsaved draft values.
+	async function saveEnabled(enabled: boolean): Promise<void> {
+		const updated = await updateOtelSettings(rootStore.restApiContext, {
+			...savedSettings.value,
+			enabled,
+		});
+		savedSettings.value = extractSettings(updated);
+		settings.value = { ...settings.value, enabled: updated.enabled };
+		setFieldLocks(updated);
 	}
 
 	function discardChanges(): void {
@@ -134,6 +151,7 @@ export const useOtelStore = defineStore(OTEL_STORE, () => {
 		settings,
 		savedSettings,
 		envManagedFields,
+		samplerUsesSampleRate,
 		loading,
 		saving,
 		isDirty,
@@ -142,6 +160,7 @@ export const useOtelStore = defineStore(OTEL_STORE, () => {
 		testTimestamp,
 		fetchSettings,
 		saveSettings,
+		saveEnabled,
 		discardChanges,
 		sendTestTrace,
 		resetTestState,

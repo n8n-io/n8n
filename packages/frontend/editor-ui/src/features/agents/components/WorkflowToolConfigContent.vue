@@ -8,11 +8,10 @@ import {
 	N8nIcon,
 	N8nIconButton,
 	N8nInput,
-	N8nOption,
-	N8nSelect,
-	N8nSwitch2,
+	N8nSwitch,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
 
@@ -21,6 +20,7 @@ import { useAgentToolCatalog } from '../composables/useAgentToolCatalog';
 import type { WorkflowToolRef } from '../types';
 import { listWorkflowToolInputFields } from '../utils/workflowToolInputFields';
 import WorkflowToolInputs from './WorkflowToolInputs.vue';
+import AgentFormSettingRow from './AgentFormSettingRow.vue';
 import { workflowToolTriggerLabel } from '../utils/workflowToolTriggers';
 
 const props = defineProps<{
@@ -42,6 +42,9 @@ const { availableWorkflows, projectWorkflows, loadWorkflows } = useAgentToolCata
 
 const name = ref(props.initialRef.name ?? props.initialRef.workflow ?? '');
 const description = ref(props.initialRef.description ?? '');
+const showDescriptionError = computed(
+	() => (props.submitCount ?? 0) > 0 && description.value.trim().length === 0,
+);
 const allOutputs = ref(props.initialRef.allOutputs ?? false);
 const workflow = ref(props.initialRef.workflow ?? '');
 const workflowId = ref<string | undefined>(props.initialRef.workflowId);
@@ -181,6 +184,15 @@ watch(
 	{ immediate: true },
 );
 
+watch(
+	() =>
+		props.initialRef.allOutputs === true || Object.keys(props.initialRef.inputs ?? {}).length > 0,
+	(configured) => {
+		if (configured) advancedExpanded.value = true;
+	},
+	{ immediate: true },
+);
+
 watch([() => props.submitCount, hasInputErrors], ([submitCount, hasErrors]) => {
 	if (submitCount && hasErrors) advancedExpanded.value = true;
 });
@@ -284,8 +296,11 @@ defineExpose({
 			<N8nInput
 				id="workflow-tool-description"
 				v-model="description"
+				:class="{ [$style.invalidDescription]: showDescriptionError }"
 				type="textarea"
 				:rows="4"
+				aria-required="true"
+				:aria-invalid="showDescriptionError"
 				:placeholder="i18n.baseText('agents.toolConfig.workflow.description.placeholder')"
 				data-test-id="agent-workflow-tool-description"
 			/>
@@ -431,9 +446,7 @@ defineExpose({
 			</N8nText>
 		</div>
 
-		<slot name="commonSettings" />
-
-		<div :class="$style.field">
+		<div :class="$style.advanced">
 			<button
 				type="button"
 				:class="$style.advancedTrigger"
@@ -442,29 +455,27 @@ defineExpose({
 				data-test-id="agent-workflow-tool-advanced"
 				@click="advancedExpanded = !advancedExpanded"
 			>
-				<N8nText size="small" bold>{{
+				<N8nText size="medium" bold>{{
 					i18n.baseText('agents.toolConfig.workflow.advanced')
 				}}</N8nText>
-				<N8nIcon :icon="advancedExpanded ? 'chevron-up' : 'chevron-down'" size="small" />
+				<N8nIcon :icon="advancedExpanded ? 'chevron-up' : 'chevron-down'" size="medium" />
 			</button>
 			<div id="workflow-tool-advanced" v-show="advancedExpanded" :class="$style.advancedContent">
-				<div :class="$style.toggleRow">
-					<div :class="$style.toggleText">
-						<N8nText size="small" :bold="true">
-							{{ i18n.baseText('agents.toolConfig.workflow.allOutputs') }}
-						</N8nText>
-						<N8nText size="small" color="text-light">
-							{{ i18n.baseText('agents.toolConfig.workflow.allOutputs.hint') }}
-						</N8nText>
-					</div>
-					<N8nSwitch2
+				<AgentFormSettingRow
+					control-id="agent-workflow-tool-all-outputs"
+					:title="i18n.baseText('agents.toolConfig.workflow.allOutputs')"
+					:description="i18n.baseText('agents.toolConfig.workflow.allOutputs.hint')"
+				>
+					<N8nSwitch
+						id="agent-workflow-tool-all-outputs"
 						:model-value="allOutputs"
+						:aria-label="i18n.baseText('agents.toolConfig.workflow.allOutputs')"
 						data-test-id="agent-workflow-tool-all-outputs"
 						@update:model-value="allOutputs = $event"
 					/>
-				</div>
+				</AgentFormSettingRow>
 
-				<N8nText size="small" bold>{{
+				<N8nText size="medium" bold>{{
 					i18n.baseText('agents.toolConfig.workflow.inputs')
 				}}</N8nText>
 				<N8nText v-if="isLoadingWorkflows" size="small" color="text-light" role="status">
@@ -514,25 +525,16 @@ defineExpose({
 	gap: var(--spacing--4xs);
 }
 
+.field .invalidDescription {
+	--input--border-color: var(--color--danger);
+	--input--border-color--hover: var(--color--danger);
+	--input--border-color--focus: var(--color--danger);
+}
+
 .label {
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
 	color: var(--color--text);
-}
-
-.toggleRow {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--sm);
-	padding-top: var(--spacing--2xs);
-}
-
-.toggleText {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--5xs);
-	min-width: 0;
 }
 
 .controlRow {
@@ -578,15 +580,32 @@ defineExpose({
 	text-overflow: ellipsis;
 }
 
+.advanced {
+	display: flex;
+	flex-direction: column;
+	border: var(--border);
+	border-radius: var(--radius--lg);
+}
+
 .advancedTrigger {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: var(--spacing--3xs) 0;
-	border: 0;
+	padding: var(--spacing--sm) var(--spacing--md);
+	border: none;
+	border-radius: inherit;
 	background: transparent;
 	color: inherit;
 	cursor: pointer;
+
+	&:hover {
+		background: var(--background--hover);
+	}
+
+	&[aria-expanded='true'] {
+		border-end-start-radius: 0;
+		border-end-end-radius: 0;
+	}
 
 	&:focus-visible {
 		@include focus.focus-ring;
@@ -594,6 +613,8 @@ defineExpose({
 }
 
 .advancedContent {
+	padding: var(--spacing--sm) var(--spacing--md);
+	border-top: var(--border);
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);

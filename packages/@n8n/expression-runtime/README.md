@@ -11,7 +11,7 @@ Secure, isolated expression evaluation runtime for n8n workflows.
 - ✅ `IsolatedVmBridge`: V8 isolate management via `isolated-vm`
 - ✅ `ExpressionEvaluator`: tournament integration, expression code caching, isolate pooling
 - ✅ Workflow integration — default engine; `N8N_EXPRESSION_ENGINE=legacy` opts out
-- ✅ Editor support — the `QuickJsBridge` runs in the browser; `N8N_EXPRESSION_ENGINE_FRONTEND=quickjs` opts in
+- ✅ Editor support — the `QuickJsBridge` runs in the browser and is the default editor engine; `N8N_EXPRESSION_ENGINE_FRONTEND=legacy` opts out
 - ✅ Observability (metrics, traces, logs) wired up in `packages/cli`
 
 Coming later:
@@ -23,7 +23,7 @@ This package provides a secure runtime for evaluating expressions in isolated co
 
 Currently supports:
 - **Node.js Backend**: Uses `isolated-vm` for V8 isolate-based isolation with lazy data loading
-- **Browser Frontend**: Uses `QuickJsBridge` (QuickJS compiled to WASM); `N8N_EXPRESSION_ENGINE_FRONTEND=quickjs` opts in
+- **Browser Frontend**: Uses `QuickJsBridge` (QuickJS compiled to WASM) by default; `N8N_EXPRESSION_ENGINE_FRONTEND=legacy` opts out
 
 Future support (Phase 2+):
 - **Task Runners**: Will use IPC for separate process isolation
@@ -195,18 +195,21 @@ In n8n, the evaluator is configured via `ExpressionEngineConfig` (`@n8n/config`)
 # Engine selection ('vm' is the default; 'legacy' opts out of isolation)
 N8N_EXPRESSION_ENGINE=vm
 
-# Editor engine selection ('legacy' is the default; 'quickjs' runs the WASM engine in the browser)
-N8N_EXPRESSION_ENGINE_FRONTEND=legacy
+# Editor engine selection ('quickjs' is the default and runs the WASM engine in the browser; 'legacy' opts out)
+N8N_EXPRESSION_ENGINE_FRONTEND=quickjs
 
 # Isolate pool and code cache
 N8N_EXPRESSION_ENGINE_POOL_SIZE=1
 N8N_EXPRESSION_ENGINE_MAX_CODE_CACHE_SIZE=1024
 N8N_EXPRESSION_ENGINE_IDLE_TIMEOUT=       # seconds; unset = pool never scales to 0
 
+# Fast paths (on by default; 'false' opts out)
+N8N_EXPRESSION_ENGINE_LAZY_ACQUIRE=true   # create the isolate on the first evaluation that needs it
+N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION=true # evaluate simple expressions in-process
+N8N_EXPRESSION_ENGINE_COMPILE_CACHE=true  # reuse the V8 compile cache for the runtime bundle ('vm' only)
+
 # Experimental
-N8N_EXPRESSION_ENGINE_LAZY_ACQUIRE=false  # create the isolate on the first evaluation that needs it
-N8N_EXPRESSION_ENGINE_COMPILE_CACHE=false # reuse the V8 compile cache for the runtime bundle ('vm' only)
-N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION=false # interpret expressions that fit the native subset in-process, no isolate
+N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION_VERIFY_SAMPLE=0 # 0 to 1; share compared with the engine
 
 # Bridge limits
 N8N_EXPRESSION_ENGINE_TIMEOUT=5000        # ms; positive integer

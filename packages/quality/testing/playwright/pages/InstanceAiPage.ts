@@ -1,7 +1,8 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Response } from '@playwright/test';
 
 import { BasePage } from './BasePage';
 import { hoverToReveal } from '../utils/retry-utils';
+import { AgentChatEmptyState } from './components/agent-chat-empty-state';
 import { CredentialModal } from './components/CredentialModal';
 import { InstanceAiSidebar } from './components/InstanceAiSidebar';
 import { InstanceAiWorkflowSetup } from './components/InstanceAiWorkflowSetup';
@@ -10,6 +11,7 @@ export class InstanceAiPage extends BasePage {
 	readonly sidebar: InstanceAiSidebar;
 	readonly workflowSetup: InstanceAiWorkflowSetup;
 	readonly credentialModal: CredentialModal;
+	readonly agentChatEmptyState: AgentChatEmptyState;
 
 	constructor(page: Page) {
 		super(page);
@@ -18,6 +20,9 @@ export class InstanceAiPage extends BasePage {
 			page.getByTestId('instance-ai-workflow-setup'),
 		);
 		this.credentialModal = CredentialModal.fromPage(page);
+		this.agentChatEmptyState = new AgentChatEmptyState(
+			page.locator('[data-testid="agent-n8n-chat-empty-state"]'),
+		);
 	}
 
 	private get container(): Locator {
@@ -81,7 +86,7 @@ export class InstanceAiPage extends BasePage {
 	async mockSearchVerification(
 		response: { ok: true; resultCount: number } | { ok: false; failure: string },
 	): Promise<void> {
-		await this.page.route('**/rest/instance-ai/settings/verify/search', async (route) => {
+		await this.page.route('**/rest/assistant/settings/verify/search', async (route) => {
 			await route.fulfill({ json: { data: response } });
 		});
 	}
@@ -101,6 +106,10 @@ export class InstanceAiPage extends BasePage {
 
 	async gotoThread(threadId: string): Promise<void> {
 		await this.page.goto(`/assistant/${threadId}`);
+	}
+
+	async gotoAgentChat(agentId: string): Promise<void> {
+		await this.page.goto(`/assistant/agents/${agentId}`);
 	}
 
 	/** Thread id of the conversation currently open, read from the URL. */
@@ -145,6 +154,41 @@ export class InstanceAiPage extends BasePage {
 		return this.container.getByTestId('instance-ai-composer');
 	}
 
+	async openConnectors(): Promise<void> {
+		await this.container
+			.getByRole('button', { name: 'Add context with connectors, files and more', exact: true })
+			.click();
+		await this.page.getByRole('menuitem', { name: 'Connect services', exact: true }).click();
+		await this.getConnectorsDialog().waitFor({ state: 'visible' });
+	}
+
+	getConnectorsDialog(): Locator {
+		return this.page.getByRole('dialog', { name: 'Connectors', exact: true });
+	}
+
+	getConnectorConnectButton(serverTitle: string): Locator {
+		return this.getConnectorsDialog()
+			.getByTestId('tools-connection-row')
+			.filter({ hasText: serverTitle })
+			.getByTestId('tool-credential-picker-trigger-connect');
+	}
+
+	async scrollConnectorsToBottom(): Promise<void> {
+		await this.getConnectorsDialog()
+			.locator('.recycle-scroller-wrapper')
+			.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+	}
+
+	getConnectorCredentialMenu(): Locator {
+		return this.getVisiblePoppers().filter({
+			has: this.page.getByTestId('tool-credential-picker-search'),
+		});
+	}
+
+	getConnectorCreateCredentialButton(): Locator {
+		return this.page.getByTestId('tool-credential-picker-create');
+	}
+
 	getSendButton(): Locator {
 		return this.container.getByTestId('instance-ai-send-button');
 	}
@@ -185,7 +229,7 @@ export class InstanceAiPage extends BasePage {
 	}
 
 	getStatusBar(): Locator {
-		return this.container.getByTestId('instance-ai-status-bar');
+		return this.container.getByTestId('instance-ai-run-activity');
 	}
 
 	/** "Working in the background..." indicator — visible when orchestrator is done but child agents still building. */
@@ -204,19 +248,15 @@ export class InstanceAiPage extends BasePage {
 	}
 
 	getAttachmentsAt(messageIndex: number): Locator {
-		return this.getUserMessages().nth(messageIndex).getByTestId('chat-file');
+		return this.getUserMessages().nth(messageIndex).locator('.n8n-attachment');
 	}
 
 	/**
-	 * Files staged in the composer but not yet sent, counted via each preview's remove
-	 * control. Two markers are needed: `AttachmentPreview` renders
-	 * `attachment-preview-remove` for image thumbnails, while non-image files fall
-	 * through to `ChatFile`, whose control is `chat-file-remove`. Matching only the
-	 * first would silently count 0 for a staged PDF or CSV.
+	 * Staged files and resource chips expose different remove controls.
 	 */
 	getComposerAttachments(): Locator {
 		return this.getContainer().locator(
-			'[data-test-id="attachment-preview-remove"], [data-test-id="chat-file-remove"]',
+			'[data-test-id="attachment-remove"], [data-test-id^="attachment-preview-remove-"]',
 		);
 	}
 
@@ -255,22 +295,21 @@ export class InstanceAiPage extends BasePage {
 		await this.getChatInput().press('ArrowRight');
 	}
 
+	// Scoped to the composer: a sent message renders the same cards for its attachments.
 	getComposerWorkflowChip(name: string | RegExp): Locator {
-		return this.container.getByTestId('attachment-preview-resource').filter({ hasText: name });
+		return this.getComposer().getByTestId('attachment-preview-resource').filter({ hasText: name });
 	}
 
 	getComposerWorkflowRemoveButton(name: string | RegExp): Locator {
-		return this.getComposerWorkflowChip(name).getByRole('button', {
-			name: 'Remove workflow context',
-		});
+		return this.getComposerWorkflowChip(name).getByTestId('attachment-remove');
 	}
 
 	getComposerNodeChip(name: string | RegExp): Locator {
-		return this.container.getByTestId('nodes-chip-node').filter({ hasText: name });
+		return this.getComposer().getByTestId('nodes-chip-node').filter({ hasText: name });
 	}
 
 	getComposerGroupChip(name: string | RegExp): Locator {
-		return this.container.getByTestId('nodes-chip-group').filter({ hasText: name });
+		return this.getComposer().getByTestId('nodes-chip-group').filter({ hasText: name });
 	}
 
 	getUserMessageByText(text: string | RegExp): Locator {
@@ -325,13 +364,7 @@ export class InstanceAiPage extends BasePage {
 	}
 
 	getConfirmationText(text: string): Locator {
-		return this.page.getByText(text, { exact: false });
-	}
-
-	// ── Plan Review ───────────────────────────────────────────────────
-
-	getPlanApproveButton(): Locator {
-		return this.container.getByTestId('instance-ai-plan-approve');
+		return this.container.getByText(text, { exact: false });
 	}
 
 	/**
@@ -341,7 +374,6 @@ export class InstanceAiPage extends BasePage {
 	getAnyApproveButton(): Locator {
 		return this.getConfirmApproveButton()
 			.or(this.getDomainAccessApprove())
-			.or(this.getPlanApproveButton())
 			.or(this.getCredentialContinue());
 	}
 
@@ -384,6 +416,34 @@ export class InstanceAiPage extends BasePage {
 		return this.container.getByTestId('instance-ai-preview-panel');
 	}
 
+	getBuilderChat(): Locator {
+		return this.container.getByTestId('instance-ai-builder-chat');
+	}
+
+	getAgentTestButton(): Locator {
+		return this.getPreviewPanel().locator('[data-testid="agent-header-preview-btn"]');
+	}
+
+	getAgentTestChatInner(): Locator {
+		return this.getBuilderChat().locator('[data-testid="agent-preview-dock"] > div');
+	}
+
+	async getAgentTestChatBoundsDifference(): Promise<number> {
+		const host = await this.getBuilderChat().boundingBox();
+		const dock = this.getBuilderChat().locator('[data-testid="agent-preview-dock"]');
+		const bounds = await dock.boundingBox();
+		const inner = await this.getAgentTestChatInner().boundingBox();
+		if (!host || !bounds || !inner) throw new Error('The test chat is not visible');
+		return Math.max(
+			...[bounds, inner].flatMap((box) => [
+				Math.abs(box.x - host.x),
+				Math.abs(box.y - host.y),
+				Math.abs(box.width - host.width),
+				Math.abs(box.height - host.height),
+			]),
+		);
+	}
+
 	getPreviewTabByName(name: string | RegExp): Locator {
 		return this.getPreviewPanel().getByRole('tab', { name });
 	}
@@ -399,6 +459,10 @@ export class InstanceAiPage extends BasePage {
 
 	getPreviewRunWorkflowButton(): Locator {
 		return this.getPreviewCanvas().getByTestId('execute-workflow-button');
+	}
+
+	getPreviewRunWorkflowButtonSpinner(): Locator {
+		return this.getPreviewRunWorkflowButton().locator('.n8n-spinner');
 	}
 
 	async runPreviewWorkflow(): Promise<void> {
@@ -429,6 +493,55 @@ export class InstanceAiPage extends BasePage {
 		}
 	}
 
+	async runPreviewWorkflowAndWaitForCompletion(timeout = 30_000): Promise<void> {
+		const completedExecutionIds = new Set<string>();
+		const onResponse = (response: Response) => {
+			if (response.request().method() !== 'GET' || !response.ok()) return;
+			const match = response.url().match(/\/rest\/executions\/([^/?#]+)/);
+			if (match) completedExecutionIds.add(match[1]);
+		};
+		this.page.on('response', onResponse);
+
+		try {
+			const runResponsePromise = this.page.waitForResponse(
+				(response) =>
+					response.url().includes('/rest/workflows/') &&
+					response.url().includes('/run') &&
+					response.request().method() === 'POST',
+				{ timeout: 120_000 },
+			);
+
+			await this.runPreviewWorkflow();
+
+			const runResponse = await runResponsePromise;
+			const payload: unknown = await runResponse.json().catch(() => undefined);
+			const executionId =
+				typeof payload === 'object' &&
+				payload !== null &&
+				'data' in payload &&
+				typeof payload.data === 'object' &&
+				payload.data !== null &&
+				'executionId' in payload.data &&
+				typeof payload.data.executionId === 'string'
+					? payload.data.executionId
+					: undefined;
+
+			if (executionId && !completedExecutionIds.has(executionId)) {
+				await this.page.waitForResponse(
+					(response) =>
+						response.url().includes(`/rest/executions/${executionId}`) &&
+						response.request().method() === 'GET' &&
+						response.ok(),
+					{ timeout },
+				);
+			}
+
+			await expect(this.getPreviewRunWorkflowButtonSpinner()).toBeHidden({ timeout });
+		} finally {
+			this.page.off('response', onResponse);
+		}
+	}
+
 	async waitForPreviewCanvasNode(nodeName?: string, timeout = 150_000): Promise<void> {
 		const node = nodeName
 			? this.getPreviewNodeByName(nodeName)
@@ -440,7 +553,6 @@ export class InstanceAiPage extends BasePage {
 						this.getConfirmAlwaysAllowButton(),
 						this.getDomainAccessAlwaysAllow(),
 						this.getConfirmApproveButton(),
-						this.getPlanApproveButton(),
 						this.getDomainAccessApprove(),
 						this.getGatewayDecisionApprove(),
 						this.getCredentialContinue(),
@@ -554,17 +666,5 @@ export class InstanceAiPage extends BasePage {
 
 	async waitForRunComplete(timeoutMs = 180_000): Promise<void> {
 		await this.getStopButton().waitFor({ state: 'hidden', timeout: timeoutMs });
-	}
-
-	/**
-	 * Wait for the plan-review panel to appear and approve it. Since the
-	 * planning guardrails (#31984), the planner only engages for coordinated
-	 * multi-artifact work or when the prompt explicitly asks to review a plan
-	 * first — single-workflow builds skip plan review entirely, so only call
-	 * this from tests whose prompt requests a plan.
-	 */
-	async approveBuildPlan(timeout = 120_000): Promise<void> {
-		await this.getPlanApproveButton().waitFor({ state: 'visible', timeout });
-		await this.getPlanApproveButton().click();
 	}
 }

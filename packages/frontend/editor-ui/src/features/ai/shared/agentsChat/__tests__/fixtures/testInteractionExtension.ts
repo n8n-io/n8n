@@ -2,7 +2,7 @@ import { defineComponent, h, type PropType } from 'vue';
 import { isRecord } from '@n8n/utils/is-record';
 
 import type { AgentsChatInteractionExtension } from '../../interactionRegistry';
-import type { ToolCall } from '../../types';
+import type { AgentsChatHostEvent, ChatMessage, ToolCall } from '../../types';
 
 /** Test-only card input. A tool call is this card when its suspend payload has `testCard`. */
 export interface TestCardInput {
@@ -82,3 +82,101 @@ export const testToolResultExtension: AgentsChatInteractionExtension = {
 	matchToolResult: (toolCall) => toolCall.tool === TEST_RESULT_TOOL_NAME,
 	resultComponent: TestToolResult,
 };
+
+/** A host extension that renders a footer for the test tool, and keeps its default step. */
+export const testToolFooterExtension: AgentsChatInteractionExtension = {
+	key: 'test_footer',
+	matchToolFooter: (toolCall) => toolCall.tool === TEST_RESULT_TOOL_NAME,
+	toolFooterComponent: TestToolResult,
+};
+
+/** Test-only tool whose output the host renders inside the default step. */
+export const TEST_OUTPUT_TOOL_NAME = 'list_rows';
+
+export const TestToolOutput = defineComponent({
+	name: 'TestToolOutput',
+	props: {
+		toolCall: { type: Object as PropType<ToolCall>, required: true },
+		label: { type: String, required: true },
+	},
+	setup(props) {
+		return () =>
+			h('div', { 'data-testid': 'test-tool-output' }, [
+				h('span', { 'data-testid': 'test-tool-output-label' }, props.label),
+				h('span', JSON.stringify(props.toolCall.output)),
+			]);
+	},
+});
+
+/** A host extension that only renders the output of a default tool step. */
+export const testToolOutputExtension: AgentsChatInteractionExtension = {
+	key: 'test_output',
+	matchToolOutput: (toolCall) => toolCall.tool === TEST_OUTPUT_TOOL_NAME,
+	toolOutputComponent: TestToolOutput,
+};
+
+/** Test-only host event names, one for each placement. */
+export const TEST_HOST_EVENT = {
+	START: 'test.start',
+	END: 'test.end',
+	TRANSIENT: 'test.transient',
+	THINKING: 'test.thinking',
+	TOOL_CALL: 'test.tool-call',
+} as const;
+
+export const TestHostEvent = defineComponent({
+	name: 'TestHostEvent',
+	props: {
+		event: { type: Object as PropType<AgentsChatHostEvent>, required: true },
+		message: { type: Object as PropType<ChatMessage>, required: true },
+	},
+	setup(props) {
+		return () =>
+			h('div', { 'data-testid': 'test-host-event' }, [
+				h('span', props.event.name),
+				h('pre', JSON.stringify(props.event.payload)),
+				h('em', props.message.id),
+			]);
+	},
+});
+
+function matchName(name: string) {
+	return (event: AgentsChatHostEvent) => event.name === name;
+}
+
+/** Host extensions that render the test host events, one for each placement. */
+export const testHostEventExtensions: readonly AgentsChatInteractionExtension[] = [
+	{
+		key: 'test_host_start',
+		matchHostEvent: matchName(TEST_HOST_EVENT.START),
+		hostEventComponent: TestHostEvent,
+	},
+	{
+		key: 'test_host_end',
+		matchHostEvent: matchName(TEST_HOST_EVENT.END),
+		hostEventComponent: TestHostEvent,
+		hostEventPlacement: 'end',
+	},
+	{
+		key: 'test_host_transient',
+		matchHostEvent: matchName(TEST_HOST_EVENT.TRANSIENT),
+		hostEventComponent: TestHostEvent,
+		hostEventPlacement: 'transient',
+	},
+	{
+		key: 'test_host_thinking',
+		matchHostEvent: matchName(TEST_HOST_EVENT.THINKING),
+		hostEventComponent: TestHostEvent,
+		hostEventPlacement: 'thinking',
+	},
+	{
+		key: 'test_host_tool_call',
+		matchHostEvent: matchName(TEST_HOST_EVENT.TOOL_CALL),
+		hostEventComponent: TestHostEvent,
+		hostEventPlacement: 'tool-call',
+		hostEventToolCallId: (event) =>
+			isRecord(event.payload) && typeof event.payload.toolCallId === 'string'
+				? event.payload.toolCallId
+				: undefined,
+	},
+];

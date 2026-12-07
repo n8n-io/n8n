@@ -1,20 +1,34 @@
+import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
+import { TransactionRunner } from '@n8n/db';
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore a type-only EventService import; keep the import.
+import {
+	EventService,
+	type PostHogClient,
+	type TelemetryProxy,
+	type UrlService,
+} from '@n8n/backend-services';
 /* eslint-disable @typescript-eslint/unbound-method -- mock-based tests intentionally reference unbound methods */
 import type { AgentIntegrationConfig, AgentJsonConfig } from '@n8n/api-types';
-import type { EventService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
+import { BadRequestError, OperationalError, UserError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { OperationalError, UserError } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
+import type { InstanceSettings } from 'n8n-core';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
-import type { Telemetry } from '@/telemetry';
+
+import { N8nChatFlagService } from '../integrations/platforms/n8n-chat/n8n-chat-flag.service';
 
 import { AgentIntegrationPersistenceService } from '../agent-integration-persistence.service';
 import { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import type { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import type { AgentSetupCompletionService } from '../agent-setup-completion.service';
-import type { Agent } from '../entities/agent.entity';
-import type { ChatIntegrationRegistry } from '../integrations/agent-chat-integration';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
+import type { ProjectAgent } from '../entities/agent.entity';
+import type {
+	AgentChatIntegration,
+	ChatIntegrationRegistry,
+} from '../integrations/agent-chat-integration';
 import type { AgentRepository } from '../repositories/agent.repository';
 import { createAgentSkillRefsService, storedAgentConfig } from './test-utils/stored-agent-config';
 
@@ -31,7 +45,7 @@ const blankConfig: AgentJsonConfig = {
 
 const configuredConfig: AgentJsonConfig = {
 	name: 'Support Agent',
-	model: 'anthropic/claude-sonnet-4-5',
+	model: 'anthropic/claude-sonnet-5-5',
 	instructions: 'Help users',
 };
 
@@ -55,9 +69,12 @@ function setup(options: SetupOptions = {}) {
 	const runtimeCacheService = mock<AgentRuntimeCacheService>();
 	const chatIntegrationRegistry = mock<ChatIntegrationRegistry>();
 	const eventService = mock<EventService>();
-	const telemetry = mock<Telemetry>();
+	const telemetry = mock<TelemetryProxy>();
 	const credentialsService = mock<CredentialsService>();
 	const setupCompletionService = mock<AgentSetupCompletionService>();
+	const postHogClient = mock<PostHogClient>();
+	const urlService = mock<UrlService>();
+	urlService.getWebhookBaseUrl.mockReturnValue('https://n8n.example.com/');
 
 	const row = {
 		id: agentId,
@@ -69,7 +86,7 @@ function setup(options: SetupOptions = {}) {
 		activeVersionId: options.activeVersionId === undefined ? 'version-1' : options.activeVersionId,
 		setupCompletedAt: null,
 		updatedAt: new Date('2025-01-01T00:00:00Z'),
-	} as Agent;
+	} as ProjectAgent;
 
 	agentRepository.findById.mockImplementation(async () => ({
 		...row,
@@ -99,10 +116,20 @@ function setup(options: SetupOptions = {}) {
 			runtimeCacheService,
 			chatIntegrationRegistry,
 			eventService,
-			new AgentModificationTelemetryService(telemetry),
+			// Experiment cleanup (123_surface_mcp_to_claude_trial_users): remove only the mock<EventService>() argument.
+			new AgentModificationTelemetryService(
+				telemetry,
+				mock<InstanceSettings>(),
+				mock<EventService>(),
+			),
 			credentialsService,
 			setupCompletionService,
 			createAgentSkillRefsService(),
+			new N8nChatFlagService(postHogClient),
+			mock<AgentDefinitionService>(),
+			historyTransactionRunner(),
+			urlService,
+			mock<AgentSkillVersionTelemetryService>(),
 		),
 		agent,
 		row,
@@ -113,6 +140,8 @@ function setup(options: SetupOptions = {}) {
 		telemetry,
 		credentialsService,
 		setupCompletionService,
+		postHogClient,
+		urlService,
 	};
 }
 
@@ -167,6 +196,153 @@ describe('AgentIntegrationPersistenceService', () => {
 		expect(chatIntegrationRegistry.list).not.toHaveBeenCalled();
 	});
 
+	describe('listBuilderChatIntegrations', () => {
+		const user = mock<User>({ id: 'user-1' });
+		const slack = {
+			type: 'slack',
+			displayLabel: 'Slack',
+			displayIcon: 'slack',
+			credentialTypes: ['slackApi'],
+			actionToolDefinitions: [],
+		};
+		const n8nChat = {
+			type: 'n8n_chat',
+			displayLabel: 'n8n Chat',
+			displayIcon: 'message-square',
+			credentialTypes: [],
+			internal: true,
+			builderGuidance: {
+				capabilities: ['Chat in n8n'],
+				useIntegrationWhen: ['Make it available in n8n Chat'],
+				useNodeToolWhen: ['Never'],
+			},
+			actionToolDefinitions: [{ name: 'respond' }],
+		};
+
+		function setupGate() {
+			const context = setup();
+			context.chatIntegrationRegistry.listPublic.mockReturnValue([slack] as never);
+			context.chatIntegrationRegistry.get.mockImplementation(
+				(type) => (type === 'n8n_chat' ? n8nChat : undefined) as never,
+			);
+			return context;
+		}
+
+		it.each(['variant-a', 'variant-b'])('adds n8n Chat for the %s arm', async (variant) => {
+			const { service, postHogClient } = setupGate();
+			postHogClient.getFeatureFlags.mockResolvedValue({ '125_agents_n8n_chat': variant });
+
+			const integrations = await service.listBuilderChatIntegrations(user);
+
+			expect(postHogClient.getFeatureFlags).toHaveBeenCalledWith(user);
+			expect(integrations.map((i) => i.type)).toEqual(['slack', 'n8n_chat']);
+			expect(integrations[1]).toEqual({
+				type: 'n8n_chat',
+				label: 'n8n Chat',
+				icon: 'message-square',
+				credentialTypes: [],
+				approvableActions: [{ name: 'respond', sensitive: false }],
+				capabilities: ['Chat in n8n'],
+				useIntegrationWhen: ['Make it available in n8n Chat'],
+				useNodeToolWhen: ['Never'],
+			});
+		});
+
+		it.each([{ '125_agents_n8n_chat': 'control' }, { '125_agents_n8n_chat': false }, {}])(
+			'omits n8n Chat when the flag is off (%j)',
+			async (flags) => {
+				const { service, postHogClient } = setupGate();
+				postHogClient.getFeatureFlags.mockResolvedValue(flags);
+
+				const integrations = await service.listBuilderChatIntegrations(user);
+
+				expect(integrations.map((i) => i.type)).toEqual(['slack']);
+			},
+		);
+
+		it('omits n8n Chat when PostHog fails', async () => {
+			const { service, postHogClient } = setupGate();
+			postHogClient.getFeatureFlags.mockRejectedValue(new Error('PostHog down'));
+
+			const integrations = await service.listBuilderChatIntegrations(user);
+
+			expect(integrations.map((i) => i.type)).toEqual(['slack']);
+		});
+
+		it('adds setup steps for the builder but not to the public catalog', async () => {
+			const { service, postHogClient, chatIntegrationRegistry } = setupGate();
+			postHogClient.getFeatureFlags.mockResolvedValue({});
+			chatIntegrationRegistry.listPublic.mockReturnValue([
+				{
+					...slack,
+					builderGuidance: {
+						capabilities: ['respond'],
+						useIntegrationWhen: [],
+						useNodeToolWhen: [],
+						setupSteps: ['Create a new Slack app.'],
+					},
+				},
+			] as never);
+
+			const [builderSlack] = await service.listBuilderChatIntegrations(user);
+			const [publicSlack] = service.listChatIntegrations();
+
+			expect(builderSlack.setupSteps).toEqual(['Create a new Slack app.']);
+			expect(publicSlack).not.toHaveProperty('setupSteps');
+		});
+
+		it('warns the builder when a channel cannot reach a local webhook URL', async () => {
+			const { service, postHogClient, chatIntegrationRegistry, urlService } = setupGate();
+			postHogClient.getFeatureFlags.mockResolvedValue({});
+			urlService.getWebhookBaseUrl.mockReturnValue('http://localhost:5678/');
+			chatIntegrationRegistry.listPublic.mockReturnValue([
+				{ ...slack, displayLabel: 'Slack', needsPublicWebhookUrl: true },
+				{ ...slack, type: 'telegram', displayLabel: 'Telegram', needsPublicWebhookUrl: false },
+			] as never);
+
+			const [builderSlack, builderTelegram] = await service.listBuilderChatIntegrations(user);
+			const [publicSlack] = service.listChatIntegrations();
+
+			expect(builderSlack.webhookUrlWarning).toContain('http://localhost:5678/');
+			expect(builderSlack.webhookUrlWarning).toContain('N8N_WEBHOOK_URL');
+			expect(builderTelegram).not.toHaveProperty('webhookUrlWarning');
+			expect(publicSlack).not.toHaveProperty('webhookUrlWarning');
+		});
+
+		it('does not warn when the webhook URL is public', async () => {
+			const { service, postHogClient, chatIntegrationRegistry } = setupGate();
+			postHogClient.getFeatureFlags.mockResolvedValue({});
+			chatIntegrationRegistry.listPublic.mockReturnValue([
+				{ ...slack, displayLabel: 'Slack', needsPublicWebhookUrl: true },
+			] as never);
+
+			const [builderSlack] = await service.listBuilderChatIntegrations(user);
+
+			expect(builderSlack).not.toHaveProperty('webhookUrlWarning');
+		});
+
+		it('lists one warning for each published channel that needs a public URL', () => {
+			const { service, chatIntegrationRegistry, urlService } = setupGate();
+			urlService.getWebhookBaseUrl.mockReturnValue('http://localhost:5678/');
+			const integrations: Record<string, unknown> = {
+				slack: { displayLabel: 'Slack', needsPublicWebhookUrl: true },
+				telegram: { displayLabel: 'Telegram', needsPublicWebhookUrl: false },
+			};
+			chatIntegrationRegistry.get.mockImplementation((type) => integrations[type] as never);
+
+			const warnings = service.webhookUrlWarnings(['slack', 'slack', 'telegram', 'unknown']);
+
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0]).toMatch(/^Slack sends its events/);
+		});
+
+		it('leaves the public catalog without n8n Chat', () => {
+			const { service } = setupGate();
+
+			expect(service.listChatIntegrations().map((i) => i.type)).toEqual(['slack']);
+		});
+	});
+
 	describe('adding a channel', () => {
 		it('appends to an empty list, starts a draft, and invalidates the runtime cache', async () => {
 			const { service, agent, row, runtimeCacheService, eventService } = setup();
@@ -202,6 +378,7 @@ describe('AgentIntegrationPersistenceService', () => {
 				[{ type: 'slack', credentialId: 'slack-1' }],
 				{ revision: 0, versionId: 'version-1', activeVersionId: 'version-1' },
 				expect.not.stringMatching('^version-1$'),
+				{},
 			);
 		});
 
@@ -269,6 +446,75 @@ describe('AgentIntegrationPersistenceService', () => {
 					settings: { accessMode: 'private', allowedUsers: ['@alice'] },
 				},
 				{ type: 'linear', credentialId: 'linear-1' },
+			]);
+		});
+
+		describe('platform with one connection per agent', () => {
+			const teams = (credentialId: string): AgentIntegrationConfig => ({
+				type: 'teams',
+				credentialId,
+			});
+
+			function setupTeams(integrations: AgentIntegrationConfig[]) {
+				const context = setup({ integrations });
+				context.chatIntegrationRegistry.get.mockReturnValue(
+					mock<AgentChatIntegration>({ singleConnectionPerAgent: true }),
+				);
+				return context;
+			}
+
+			it('rejects a second credential that does not replace the first', async () => {
+				const { service, agent, row } = setupTeams([teams('teams-1')]);
+
+				await expect(
+					service.applyIntegrationDelta(agent, { add: teams('teams-2') }, byUser),
+				).rejects.toThrow(BadRequestError);
+				expect(row.integrations).toEqual([teams('teams-1')]);
+			});
+
+			it('accepts a second credential that replaces the first', async () => {
+				const { service, agent, row } = setupTeams([teams('teams-1')]);
+
+				await service.applyIntegrationDelta(
+					agent,
+					{ add: teams('teams-2'), remove: teams('teams-1') },
+					byUser,
+				);
+
+				expect(row.integrations).toEqual([teams('teams-2')]);
+			});
+
+			it('accepts the same credential again', async () => {
+				const { service, agent, row } = setupTeams([teams('teams-1')]);
+
+				await service.applyIntegrationDelta(agent, { add: teams('teams-1') }, byUser);
+
+				expect(row.integrations).toEqual([teams('teams-1')]);
+			});
+
+			it('lets an agent that holds two remove one', async () => {
+				const { service, agent, row } = setupTeams([teams('teams-1'), teams('teams-2')]);
+
+				await service.applyIntegrationDelta(agent, { remove: teams('teams-2') }, byUser);
+
+				expect(row.integrations).toEqual([teams('teams-1')]);
+			});
+		});
+
+		it('keeps a second credential beside the first on a platform that allows it', async () => {
+			const { service, agent, row } = setup({
+				integrations: [{ type: 'discord', credentialId: 'discord-1' }],
+			});
+
+			await service.applyIntegrationDelta(
+				agent,
+				{ add: { type: 'discord', credentialId: 'discord-2' } },
+				byUser,
+			);
+
+			expect(row.integrations).toEqual([
+				{ type: 'discord', credentialId: 'discord-1' },
+				{ type: 'discord', credentialId: 'discord-2' },
 			]);
 		});
 
@@ -674,6 +920,7 @@ describe('AgentIntegrationPersistenceService', () => {
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 				projectId,
 				excludePersonalRoute: true,
+				excludeResolvable: true,
 			});
 			expect(emitSetupCompleted).toHaveBeenCalledOnce();
 			expect(agentRepository.updateIntegrations.mock.invocationCallOrder[0]).toBeLessThan(
@@ -700,7 +947,7 @@ describe('AgentIntegrationPersistenceService', () => {
 	});
 
 	describe('modification telemetry', () => {
-		it('reports the first channel on a blank agent as a creation', async () => {
+		it('reports the first channel on a saved draft as a modification', async () => {
 			const { service, agent, telemetry } = setup({ schema: blankConfig });
 
 			await service.applyIntegrationDelta(
@@ -710,18 +957,19 @@ describe('AgentIntegrationPersistenceService', () => {
 			);
 
 			expect(telemetry.track).toHaveBeenCalledWith(
-				TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT,
+				TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
 				expect.objectContaining({
 					agent_id: agentId,
 					project_id: projectId,
 					user_id: user.id,
 					changed_parts: ['triggers'],
+					changed_settings: [],
 					trigger_count: 1,
 					event_version: '2',
 				}),
 			);
 			expect(telemetry.track).not.toHaveBeenCalledWith(
-				TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
+				TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT,
 				expect.anything(),
 			);
 		});
@@ -743,7 +991,7 @@ describe('AgentIntegrationPersistenceService', () => {
 					agent_id: agentId,
 					changed_parts: ['triggers'],
 					trigger_count: 2,
-					event_version: '1',
+					event_version: '2',
 				}),
 			);
 			expect(telemetry.track).not.toHaveBeenCalledWith(
@@ -771,3 +1019,9 @@ describe('AgentIntegrationPersistenceService', () => {
 		});
 	});
 });
+
+function historyTransactionRunner() {
+	const runner = mock<TransactionRunner>();
+	runner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
+	return runner;
+}

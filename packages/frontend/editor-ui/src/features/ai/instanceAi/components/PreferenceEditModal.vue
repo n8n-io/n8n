@@ -6,18 +6,18 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nDialog,
+	N8nDialogBody,
+	N8nDialogDescription,
 	N8nDialogFooter,
 	N8nFormInput,
 	N8nIcon,
 	N8nInputLabel,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { IconOrEmoji } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { useRootStore } from '@n8n/stores/useRootStore';
 import type { Rule, RuleGroup } from '@/Interface';
 
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
@@ -28,9 +28,7 @@ import {
 	canWriteProjectScope,
 } from '@/features/settings/context/context.utils';
 
-import { editPreferenceCard, undoPreferenceCard } from '../instanceAi.api';
-import { useThread } from '../instanceAi.store';
-import { isPreferenceCardEvent } from '../preferenceCard.utils';
+import { usePreferenceCardHost } from '../preferenceCardHost';
 import { preferenceScopeLabel } from '../preferenceScope.utils';
 
 type FailureKey =
@@ -53,8 +51,7 @@ const props = defineProps<{
 }>();
 
 const i18n = useI18n();
-const { restApiContext } = useRootStore();
-const thread = useThread();
+const host = usePreferenceCardHost();
 
 const projectsStore = useProjectsStore();
 const usersStore = useUsersStore();
@@ -108,7 +105,7 @@ function optionFor(value: string): ScopeOption {
 	const project = projects.find((candidate) => candidate.id === projectId);
 	return {
 		value,
-		label: preferenceScopeLabel(i18n, 'project', projectId, projects, thread.projectId),
+		label: preferenceScopeLabel(i18n, 'project', projectId, projects, host.projectId()),
 		icon: project?.type === 'personal' ? USER_ICON : (project?.icon ?? DEFAULT_PROJECT_ICON),
 	};
 }
@@ -122,7 +119,7 @@ function optionFor(value: string): ScopeOption {
  */
 const scopeOptions = computed<ScopeOption[]>(() => {
 	const values = [USER_SCOPE_VALUE];
-	const boundProjectId = thread.projectId;
+	const boundProjectId = host.projectId();
 	if (boundProjectId && canWriteProjectScope(boundProjectId)) {
 		values.push(projectScopeValue(boundProjectId));
 	}
@@ -155,18 +152,37 @@ function parseScope(): {
 	return { scope: 'user', projectId: null, userId: owner ?? null };
 }
 
+const initialContent = ref(props.content);
 const draft = ref(props.content);
+const expectedUpdatedAt = ref<string>();
 const busy = ref(false);
 const errorMessage = ref('');
 
 // Each opening starts from what is stored, so a cancelled edit leaves nothing behind.
-watch(open, (isOpen) => {
+watch(open, async (isOpen, _wasOpen, onCleanup) => {
 	if (!isOpen) return;
 	draft.value = props.content;
 	scopeDraft.value = currentScopeValue.value;
 	scopeTouched.value = false;
 	errorMessage.value = '';
+	expectedUpdatedAt.value = undefined;
 	void projectsStore.getMyProjects();
+	let current = true;
+	onCleanup(() => {
+		current = false;
+	});
+	if (!contextStore.rowById.has(props.preferenceId)) {
+		await contextStore.resolveRows([props.preferenceId]);
+	}
+	if (!current) return;
+	const row = contextStore.rowById.get(props.preferenceId);
+	if (!row) {
+		errorMessage.value = i18n.baseText('instanceAi.preferenceCard.modal.saveFailed');
+		return;
+	}
+	initialContent.value = row.content;
+	draft.value = row.content;
+	expectedUpdatedAt.value = row.updatedAt;
 });
 
 // The same rules, counter, and cap as the preference modal on the settings page.
@@ -180,26 +196,35 @@ const validation = computed(() => aiPreferenceContentSchema.safeParse(draft.valu
 const scopeChanged = computed(() => scopeDraft.value !== currentScopeValue.value);
 
 // Nothing to accept when neither the text nor the scope changed: the preference is already saved.
-const isDirty = computed(() => draft.value.trim() !== props.content || scopeChanged.value);
-const canSave = computed(() => isDirty.value && validation.value.success && !busy.value);
+const isDirty = computed(() => draft.value.trim() !== initialContent.value || scopeChanged.value);
+const canSave = computed(
+	() =>
+		isDirty.value &&
+		validation.value.success &&
+		expectedUpdatedAt.value !== undefined &&
+		!busy.value,
+);
 
 async function save() {
 	if (!canSave.value || !validation.value.success) return;
 	busy.value = true;
 	errorMessage.value = '';
 	try {
-		const response = await editPreferenceCard(restApiContext, thread.id, props.preferenceId, {
-			runId: props.runId,
-			toolCallId: props.toolCallId,
+		const preference = await host.edit(cardTarget(), {
 			content: validation.value.data,
+			expectedUpdatedAt: expectedUpdatedAt.value,
 			// The scope travels only when the user moved it. The card's idea of where the row
 			// lives is its own last write, which a move on the settings page or over MCP makes
 			// stale, so restating it on a text-only edit would undo that move.
 			...(scopeChanged.value ? parseScope() : {}),
 		});
-		if (!applyReturnedFact(response, 'instanceAi.preferenceCard.modal.saveFailed')) return;
+		// An answer without the card state leaves the row state unknown, so the modal stays open.
+		if (!preference) {
+			errorMessage.value = i18n.baseText('instanceAi.preferenceCard.modal.saveFailed');
+			return;
+		}
 		// The row the write returned, so the card reads the new scope without another read.
-		contextStore.setRow(response.preference);
+		contextStore.setRow(preference);
 		open.value = false;
 	} catch (error) {
 		// The refusal belongs next to the text that caused it, so the modal stays open.
@@ -215,11 +240,10 @@ async function remove() {
 	errorMessage.value = '';
 	try {
 		// Opening this modal is the deliberate step, so nothing asks again here.
-		const response = await undoPreferenceCard(restApiContext, thread.id, props.preferenceId, {
-			runId: props.runId,
-			toolCallId: props.toolCallId,
-		});
-		if (!applyReturnedFact(response, 'instanceAi.preferenceCard.modal.removeFailed')) return;
+		if (!(await host.undo(cardTarget()))) {
+			errorMessage.value = i18n.baseText('instanceAi.preferenceCard.modal.removeFailed');
+			return;
+		}
 		// The row is gone, so nothing may resolve it again.
 		contextStore.forgetRow(props.preferenceId);
 		open.value = false;
@@ -230,22 +254,12 @@ async function remove() {
 	}
 }
 
-/**
- * Moves the card with the fact the endpoint returned. The stream delivers the same
- * fact and sets the same fields. A body without that fact leaves the row state
- * unknown, so nothing is applied and the modal stays open with the failure line.
- */
-function applyReturnedFact(response: unknown, failureKey: FailureKey): boolean {
-	const event =
-		typeof response === 'object' && response !== null && 'event' in response
-			? response.event
-			: undefined;
-	if (!isPreferenceCardEvent(event)) {
-		errorMessage.value = i18n.baseText(failureKey);
-		return false;
-	}
-	thread.applyEvent(event);
-	return true;
+function cardTarget() {
+	return {
+		preferenceId: props.preferenceId,
+		toolCallId: props.toolCallId,
+		runId: props.runId,
+	};
 }
 
 /** A close while a request is in flight would hide the refusal it may still return. */
@@ -264,76 +278,79 @@ function messageOf(error: unknown, fallbackKey: FailureKey): string {
 <template>
 	<N8nDialog
 		:open="open"
-		size="medium"
+		size="xlarge"
 		:header="i18n.baseText('instanceAi.preferenceCard.modal.title')"
-		:description="i18n.baseText('instanceAi.preferenceCard.modal.subtitle')"
 		data-test-id="instance-ai-preference-modal"
 		@update:open="onOpenChange"
 	>
-		<div :class="$style.form">
-			<N8nFormInput
-				v-model="draft"
-				name="content"
-				type="textarea"
-				focus-initially
-				required
-				:label="i18n.baseText('instanceAi.preferenceCard.modal.textLabel')"
-				:autosize="{ minRows: 3, maxRows: 8 }"
-				:maxlength="AI_PREFERENCE_CONTENT_MAX_LENGTH"
-				:validate-on-blur="false"
-				:validation-rules="contentValidationRules"
-				:disabled="busy"
-				data-test-id="instance-ai-preference-modal-text"
-			/>
-			<N8nText
-				:class="$style.counter"
-				size="small"
-				color="text-light"
-				data-test-id="instance-ai-preference-modal-counter"
-			>
-				{{ draft.length }} / {{ AI_PREFERENCE_CONTENT_MAX_LENGTH }}
-			</N8nText>
-
-			<N8nInputLabel
-				:label="i18n.baseText('instanceAi.preferenceCard.modal.scopeLabel')"
-				color="text-dark"
-			>
-				<N8nSelect
-					v-model="scopeDraft"
-					size="large"
-					:disabled="busy"
-					:teleported="false"
-					data-test-id="instance-ai-preference-modal-scope"
-					@update:model-value="scopeTouched = true"
+		<N8nDialogBody>
+			<N8nDialogDescription>
+				{{ i18n.baseText('instanceAi.preferenceCard.modal.subtitle') }}
+			</N8nDialogDescription>
+			<div :class="$style.form">
+				<N8nFormInput
+					v-model="draft"
+					name="content"
+					type="textarea"
+					required
+					:label="i18n.baseText('instanceAi.preferenceCard.modal.textLabel')"
+					:autosize="{ minRows: 6, maxRows: 16 }"
+					:maxlength="AI_PREFERENCE_CONTENT_MAX_LENGTH"
+					:validate-on-blur="false"
+					:validation-rules="contentValidationRules"
+					:disabled="busy || expectedUpdatedAt === undefined"
+					data-test-id="instance-ai-preference-modal-text"
+				/>
+				<N8nText
+					:class="$style.counter"
+					size="small"
+					color="text-light"
+					data-test-id="instance-ai-preference-modal-counter"
 				>
-					<template #prefix>
-						<N8nText v-if="selectedIcon.type === 'emoji'" :class="$style.emoji">{{
-							selectedIcon.value
-						}}</N8nText>
-						<N8nIcon v-else :icon="selectedIcon.value" />
-					</template>
-					<N8nOption
-						v-for="option in scopeOptions"
-						:key="option.value"
-						:value="option.value"
-						:label="option.label"
-					/>
-				</N8nSelect>
-			</N8nInputLabel>
+					{{ draft.length }} / {{ AI_PREFERENCE_CONTENT_MAX_LENGTH }}
+				</N8nText>
 
-			<N8nCallout
-				v-if="errorMessage"
-				theme="danger"
-				data-test-id="instance-ai-preference-modal-error"
-			>
-				{{ errorMessage }}
-			</N8nCallout>
-		</div>
+				<N8nInputLabel
+					:label="i18n.baseText('instanceAi.preferenceCard.modal.scopeLabel')"
+					color="text-dark"
+				>
+					<N8nSelect
+						v-model="scopeDraft"
+						size="large"
+						:disabled="busy"
+						:teleported="false"
+						data-test-id="instance-ai-preference-modal-scope"
+						@update:model-value="scopeTouched = true"
+					>
+						<template #prefix>
+							<N8nText v-if="selectedIcon.type === 'emoji'" :class="$style.emoji">{{
+								selectedIcon.value
+							}}</N8nText>
+							<N8nIcon v-else :icon="selectedIcon.value" />
+						</template>
+						<N8nOption
+							v-for="option in scopeOptions"
+							:key="option.value"
+							:value="option.value"
+							:label="option.label"
+						/>
+					</N8nSelect>
+				</N8nInputLabel>
+
+				<N8nCallout
+					v-if="errorMessage"
+					theme="danger"
+					data-test-id="instance-ai-preference-modal-error"
+				>
+					{{ errorMessage }}
+				</N8nCallout>
+			</div>
+		</N8nDialogBody>
 
 		<N8nDialogFooter>
 			<N8nButton
 				:class="$style.remove"
-				variant="ghost"
+				variant="destructive"
 				:disabled="busy"
 				data-test-id="instance-ai-preference-modal-remove"
 				@click="remove"
@@ -374,12 +391,8 @@ function messageOf(error: unknown, fallbackKey: FailureKey): string {
 	line-height: 1;
 }
 
-/* Removal is the one destructive action here, so it sits apart from Cancel and Save. */
+/* Removal sits apart from Cancel and Save. */
 .remove {
-	--button--color: var(--color--text--danger);
-	--button--color--hover: var(--color--text--danger);
-	--button--color--active: var(--color--text--danger);
-
 	margin-right: auto;
 }
 </style>

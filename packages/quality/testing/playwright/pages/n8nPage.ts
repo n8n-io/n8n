@@ -33,14 +33,19 @@ import { MfaLoginPage } from './MfaLoginPage';
 import { MfaSetupModal } from './MfaSetupModal';
 import { NodeDetailsViewPage } from './NodeDetailsViewPage';
 import { NpsSurveyPage } from './NpsSurveyPage';
+import { InstancePolicyPage } from './instance-policy-page';
 import { OAuthConsentPage } from './OAuthConsentPage';
 import { ProjectSettingsPage } from './ProjectSettingsPage';
+import { PromotionPreviewPage } from './promotion-preview-page';
+import { UnpublishedWorkflowsReminderModal } from './unpublished-workflows-reminder-modal';
 import { SecretsProviderSettingsPage } from './SecretsProviderSettingsPage';
 import { SecuritySettingsPage } from './SecuritySettingsPage';
 import { SettingsEnvironmentPage } from './SettingsEnvironmentPage';
 import { SettingsLogStreamingPage } from './SettingsLogStreamingPage';
+import { SettingsSkillsPage } from './settings-skills-page';
 import { SettingsMcpPage } from './SettingsMcpPage';
 import { SettingsPersonalPage } from './SettingsPersonalPage';
+import { SettingsPromotionsPage } from './settings-promotions-page';
 import { SettingsSsoPage } from './SettingsSsoPage';
 import { SettingsUsersPage } from './SettingsUsersPage';
 import { SidebarPage } from './SidebarPage';
@@ -73,7 +78,7 @@ import { TestEntryComposer } from '../composables/TestEntryComposer';
 import { WorkflowComposer } from '../composables/WorkflowComposer';
 import { ClipboardHelper } from '../helpers/ClipboardHelper';
 import { NavigationHelper } from '../helpers/NavigationHelper';
-import { ApiHelpers } from '../services/api-helper';
+import type { ApiHelpers } from '../services/api-helper';
 
 // eslint-disable-next-line @typescript-eslint/naming-convention
 export class n8nPage {
@@ -100,8 +105,11 @@ export class n8nPage {
 	readonly npsSurvey: NpsSurveyPage;
 	readonly oauthConsent: OAuthConsentPage;
 	readonly projectSettings: ProjectSettingsPage;
+	readonly promotionPreview: PromotionPreviewPage;
 	readonly settingsPersonal: SettingsPersonalPage;
 	readonly settingsMcp: SettingsMcpPage;
+	readonly settingsSkills: SettingsSkillsPage;
+	readonly settingsPromotions: SettingsPromotionsPage;
 	readonly settingsLogStreaming: SettingsLogStreamingPage;
 	readonly templateCredentialSetup: TemplateCredentialSetupPage;
 	readonly templates: TemplatesPage;
@@ -131,9 +139,11 @@ export class n8nPage {
 	readonly settingsEnvironment: SettingsEnvironmentPage;
 	readonly secretsProviderSettings: SecretsProviderSettingsPage;
 	readonly securitySettings: SecuritySettingsPage;
+	readonly instancePolicy: InstancePolicyPage;
 
 	// Modals
 	readonly workflowActivationModal: WorkflowActivationModal;
+	readonly unpublishedWorkflowsReminderModal: UnpublishedWorkflowsReminderModal;
 	readonly workflowCredentialSetupModal: WorkflowCredentialSetupModal;
 	readonly workflowSettingsModal: WorkflowSettingsModal;
 	readonly workflowSharingModal: WorkflowSharingModal;
@@ -165,12 +175,9 @@ export class n8nPage {
 	readonly breadcrumbs: Breadcrumbs;
 	readonly clipboard: ClipboardHelper;
 
-	constructor(page: Page, api?: ApiHelpers) {
+	constructor(page: Page, api: ApiHelpers) {
 		this.page = page;
-		// The fallback helper carries no options, so it applies no stack workflow
-		// settings and its engine v2 routing check stays quiet. Pass a helper, or
-		// use `start.newTab()`, for a page that creates or runs workflows.
-		this.api = api ?? new ApiHelpers(page.context().request);
+		this.api = api;
 
 		// Pages
 		this.aiAssistant = new AIAssistantPage(page);
@@ -192,8 +199,11 @@ export class n8nPage {
 		this.npsSurvey = new NpsSurveyPage(page);
 		this.oauthConsent = new OAuthConsentPage(page);
 		this.projectSettings = new ProjectSettingsPage(page);
+		this.promotionPreview = new PromotionPreviewPage(page);
 		this.settingsPersonal = new SettingsPersonalPage(page);
 		this.settingsMcp = new SettingsMcpPage(page);
+		this.settingsSkills = new SettingsSkillsPage(page);
+		this.settingsPromotions = new SettingsPromotionsPage(page);
 		this.settingsLogStreaming = new SettingsLogStreamingPage(page);
 		this.templateCredentialSetup = new TemplateCredentialSetupPage(page);
 		this.templates = new TemplatesPage(page);
@@ -214,6 +224,7 @@ export class n8nPage {
 		this.settingsEnvironment = new SettingsEnvironmentPage(page);
 		this.secretsProviderSettings = new SecretsProviderSettingsPage(page);
 		this.securitySettings = new SecuritySettingsPage(page);
+		this.instancePolicy = new InstancePolicyPage(page);
 
 		this.settingsUsers = new SettingsUsersPage(page);
 		this.settingsSso = new SettingsSsoPage(page);
@@ -226,6 +237,7 @@ export class n8nPage {
 
 		// Modals
 		this.workflowActivationModal = new WorkflowActivationModal(page);
+		this.unpublishedWorkflowsReminderModal = new UnpublishedWorkflowsReminderModal(page);
 		this.workflowCredentialSetupModal = new WorkflowCredentialSetupModal(page);
 		this.workflowSettingsModal = new WorkflowSettingsModal(page);
 		this.sourceControlPushModal = new SourceControlPushModal(page);

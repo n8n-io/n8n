@@ -23,7 +23,6 @@ import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/useNodeSettingsParameters';
 import { useResolvedExpression } from '@/app/composables/useResolvedExpression';
 import {
-	AI_TRANSFORM_NODE_TYPE,
 	type CodeExecutionMode,
 	type CodeNodeEditorLanguage,
 	type EditorType,
@@ -139,8 +138,10 @@ const node = computed<INodeUi | undefined>(() => {
 });
 const multipleNodesSelected = computed(() => vueFlow.getSelectedNodes.value.length > 1);
 
+const isDeprecated = computed(() => !!node.value && nodeTypesStore.isNodeDeprecated(node.value));
+
 const isExecutable = computed(() => {
-	if (!node.value) return false;
+	if (!node.value || isDeprecated.value) return false;
 
 	if (!isDisplayed.value) return false;
 
@@ -206,11 +207,7 @@ const expression = computed(() => {
 		: resolvedParameter.value;
 });
 
-const shouldCaptureForPosthog = computed(
-	() => resolvedParameter.value?.node.type === AI_TRANSFORM_NODE_TYPE,
-);
-
-const isReadOnly = computed(() => props.isCanvasReadOnly || isDisabled.value);
+const isReadOnly = computed(() => props.isCanvasReadOnly || isDisabled.value || isDeprecated.value);
 
 const resolvedAdditionalExpressionData = computed(() => {
 	return {
@@ -401,6 +398,7 @@ function onRenameNode(value: string) {
 		data-test-id="focus-panel"
 		:class="[
 			$style.content,
+			'ph-no-capture',
 			{ [$style.isNdvInFocusPanelEnabled]: experimentalNdvStore.isNdvInFocusPanelEnabled },
 		]"
 	>
@@ -409,7 +407,7 @@ function onRenameNode(value: string) {
 			:node="node"
 			:parameter="resolvedParameter?.parameter"
 			:is-executable="isExecutable"
-			:read-only="isCanvasReadOnly"
+			:read-only="isCanvasReadOnly || isDeprecated"
 			@execute="onExecute"
 			@open-ndv="onOpenNdv"
 			@clear-parameter="closeFocusPanel"
@@ -537,7 +535,6 @@ function onRenameNode(value: string) {
 							v-model="inputValue"
 							:is-read-only="isReadOnly"
 							:rows="editorRows"
-							:posthog-capture="shouldCaptureForPosthog"
 							fill-parent
 							@update:model-value="onInputChange"
 						/>
@@ -584,7 +581,7 @@ function onRenameNode(value: string) {
 						size="large"
 					/>
 				</div>
-				<N8nIcon icon="ellipsis-vertical" size="small" color="text-base" />
+				<N8nIcon icon="ellipsis" size="small" color="text-base" />
 				<N8nSegmentControl
 					size="small"
 					:model-value="'expression'"

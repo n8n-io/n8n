@@ -1,6 +1,7 @@
 export { isBatchStepConfig } from './workflow-graph';
 export type {
 	BatchStepConfig,
+	GraphAttachment,
 	GraphEdge,
 	GraphNode,
 	StepConfig,
@@ -9,6 +10,8 @@ export type {
 	WorkflowGraph,
 } from './workflow-graph';
 export {
+	compareByConcatenationOrder,
+	createNodeLabeler,
 	findTriggerNode,
 	getDescendantNodeIds,
 	getPredecessorNodeIds,
@@ -18,3 +21,5 @@ export { GraphValidationError } from './graph-validation.error';
 export { MAX_SLOT_INDEX, validateExecutableGraph } from './validate-executable-graph';
 export { deriveLoops, validateLoops } from './loops';
 export type { WorkflowLoop } from './loops';
+export { findActionTargetPath, validateAttachments } from './attachments';
+export type { ActionTargetPath } from './attachments';

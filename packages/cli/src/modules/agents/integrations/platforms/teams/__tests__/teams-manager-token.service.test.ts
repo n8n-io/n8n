@@ -1,3 +1,4 @@
+import { TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
 import type { CredentialsEntity, CredentialsRepository } from '@n8n/db';
@@ -5,9 +6,8 @@ import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { CredentialsOverwrites } from '@/credentials-overwrites';
+import { ManagedAppUnavailableError } from '@/errors/managed-app-unavailable.error';
 import { BadRequestError } from '@n8n/errors';
-
-import { MicrosoftTeamsManagerOAuth2Api } from 'n8n-nodes-base/credentials/MicrosoftTeamsManagerOAuth2Api.credentials';
 
 import {
 	AZURE_RESOURCE,
@@ -268,6 +268,61 @@ describe('TeamsManagerTokenService', () => {
 		expect(request).not.toHaveBeenCalled();
 	});
 
+	it('redeems with the client of the app version stored on the sign-in', async () => {
+		credentialsService.decrypt.mockResolvedValue({
+			oauthTokenData: { refresh_token: 'refresh-1', n8n_managed_version: 2 },
+		} as never);
+		credentialsOverwrites.resolveBoundVersion.mockReturnValue(2);
+		respondWith(200, { access_token: 'graph-token', refresh_token: 'refresh-2' });
+
+		await service.acquire(credential, GRAPH_RESOURCE);
+
+		expect(credentialsOverwrites.resolveBoundVersion).toHaveBeenCalledWith(
+			'microsoftTeamsManagerOAuth2Api',
+			expect.objectContaining({
+				oauthTokenData: expect.objectContaining({ n8n_managed_version: 2 }),
+			}),
+		);
+		expect(credentialsOverwrites.getOverwrites).toHaveBeenCalledWith(
+			'microsoftTeamsManagerOAuth2Api',
+			2,
+		);
+		expect(credentialsService.update).toHaveBeenCalledWith(
+			'cred-1',
+			expect.anything(),
+			{ kind: 'system', reason: 'integration' },
+			expect.objectContaining({
+				oauthTokenData: expect.objectContaining({
+					refresh_token: 'refresh-2',
+					n8n_managed_version: 2,
+				}),
+			}),
+		);
+	});
+
+	it('refuses when the stored app version is no longer in the overwrites', async () => {
+		credentialsService.decrypt.mockResolvedValue({
+			oauthTokenData: { refresh_token: 'refresh-1', n8n_managed_version: 2 },
+		} as never);
+		credentialsOverwrites.resolveBoundVersion.mockReturnValue(2);
+		credentialsOverwrites.getOverwrites.mockImplementation(() => {
+			throw new ManagedAppUnavailableError('no app with version 2');
+		});
+
+		const error = await service.acquire(credential, GRAPH_RESOURCE).catch((e: unknown) => e);
+
+		expect(error).toBeInstanceOf(BadRequestError);
+		expect(error).toHaveProperty(
+			'message',
+			'Reconnect the Microsoft Teams credential to use the recommended setup.',
+		);
+		expect(credentialsOverwrites.getOverwrites).toHaveBeenCalledWith(
+			'microsoftTeamsManagerOAuth2Api',
+			2,
+		);
+		expect(request).not.toHaveBeenCalled();
+	});
+
 	it('refuses a credential of the wrong type', async () => {
 		const wrongType = mock<CredentialsEntity>({ id: 'cred-2', type: 'slackManagerOAuth2Api' });
 
@@ -277,7 +332,13 @@ describe('TeamsManagerTokenService', () => {
 	it('refuses when the instance has no manager client credentials', async () => {
 		credentialsOverwrites.getOverwrites.mockReturnValue(undefined as never);
 
-		await expect(service.acquire(credential, GRAPH_RESOURCE)).rejects.toThrow(BadRequestError);
+		const error = await service.acquire(credential, GRAPH_RESOURCE).catch((e: unknown) => e);
+
+		expect(error).toBeInstanceOf(BadRequestError);
+		expect(error).toHaveProperty(
+			'message',
+			'The recommended Microsoft Teams setup is not available here.',
+		);
 		expect(request).not.toHaveBeenCalled();
 	});
 
@@ -303,6 +364,26 @@ describe('TeamsManagerTokenService', () => {
 		await expect(service.acquire(credential, AZURE_RESOURCE)).rejects.toThrow(/Azure/);
 	});
 
+	describe.each([
+		['Azure', AZURE_RESOURCE],
+		['Microsoft Graph', GRAPH_RESOURCE],
+	] as const)('when the organization never approved n8n for %s', (name, resource) => {
+		beforeEach(() => {
+			respondWith(400, {
+				error: 'invalid_grant',
+				error_codes: [65001],
+				error_description: 'The user or administrator has not consented to use the application.',
+			});
+		});
+
+		it('asks for an admin’s approval, with a code the setup offers the link on', async () => {
+			await expect(service.acquire(credential, resource)).rejects.toMatchObject({
+				errorCode: TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE,
+				message: expect.stringContaining(`hasn't approved n8n for ${name}`),
+			});
+		});
+	});
+
 	it('reports any other refusal without leaking the response', async () => {
 		respondWith(400, { error: 'temporarily_unavailable', error_description: 'tenant contoso' });
 
@@ -313,42 +394,11 @@ describe('TeamsManagerTokenService', () => {
 	});
 });
 
-/**
- * Three lists name the Graph permissions, in two packages: the credential asks
- * for them at sign-in, the refresh asks again, and the setup checks the grant
- * carries the ones it cannot work without. Asking for less shrinks the
- * recorded grant and the setup sends the user round the sign-in again; asking
- * for more is refused outright. A required scope the credential never asks
- * for is worse still -- the reconnect it demands can never clear.
- */
-describe('the Graph scopes on the refresh and on the credential', () => {
-	const graphOnly = (scopes: string) =>
-		scopes
-			.split(' ')
-			.filter((scope) => scope.startsWith(GRAPH_RESOURCE))
-			.sort();
-
-	it('name the same permissions', () => {
-		const signInScopes = graphOnly(
-			String(
-				new MicrosoftTeamsManagerOAuth2Api().properties.find(({ name }) => name === 'scope')
-					?.default ?? '',
-			),
-		);
-
-		expect(signInScopes.length).toBeGreaterThan(0);
-		expect(graphOnly(RESOURCE_SCOPES[GRAPH_RESOURCE])).toEqual(signInScopes);
-	});
-
-	it('require nothing the sign-in does not ask for', () => {
-		const signInScopes = graphOnly(
-			String(
-				new MicrosoftTeamsManagerOAuth2Api().properties.find(({ name }) => name === 'scope')
-					?.default ?? '',
-			),
-		);
-
+describe('the Graph scopes on the refresh', () => {
+	it('require nothing the refresh does not ask for', () => {
 		expect(REQUIRED_MANAGER_SCOPES.length).toBeGreaterThan(0);
-		expect(signInScopes).toEqual(expect.arrayContaining([...REQUIRED_MANAGER_SCOPES]));
+		expect(RESOURCE_SCOPES[GRAPH_RESOURCE].split(' ')).toEqual(
+			expect.arrayContaining([...REQUIRED_MANAGER_SCOPES]),
+		);
 	});
 });

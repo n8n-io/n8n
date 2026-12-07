@@ -7,9 +7,9 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In, IsNull, Not, type EntityManager } from '@n8n/typeorm';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
-import type { PolicyAction, PolicyScopeKey } from '../../policy-rule.types';
+import type { PolicyAction } from '../../policy-rule.types';
 import { TypeAvailabilityPolicyScope } from '../entities/type-availability-policy-scope.entity';
 
 type NewPolicyScope = {
@@ -20,6 +20,8 @@ type NewPolicyScope = {
 };
 
 export type ProjectPolicyScope = TypeAvailabilityPolicyScope & { projectId: string };
+
+export type ScopeFingerprint = { count: number; versionSum: number; newestCreatedAt: number };
 
 const isProjectScope = (scope: TypeAvailabilityPolicyScope): scope is ProjectPolicyScope =>
 	scope.projectId !== null;
@@ -130,30 +132,44 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 		return found;
 	}
 
-	/**
-	 * The reader-facing identity of each named scope. A policy edit fans out over scope ids,
-	 * but a reader addresses a scope by `(kind, projectId)`, so this translates between the
-	 * two. Chunked like `lockScopesByIds`, for the same reason.
-	 */
-	async findScopeKeysByIds(ids: string[], ctx: OperationContext): Promise<PolicyScopeKey[]> {
-		const manager = this.managerFor(ctx);
-		const keys: PolicyScopeKey[] = [];
-
-		for (const batch of chunkIds(ids)) {
-			const rows = await manager.find(TypeAvailabilityPolicyScope, {
-				select: { kind: true, projectId: true },
-				where: { id: In(batch) },
-			});
-			keys.push(...rows.map(({ kind, projectId }) => ({ kind, projectId })));
-		}
-
-		return keys;
+	/** Every scope of every kind, for loading the in-process snapshot in one read. */
+	async findAllScopes(ctx: OperationContext): Promise<TypeAvailabilityPolicyScope[]> {
+		return await this.managerFor(ctx).find(TypeAvailabilityPolicyScope);
 	}
 
-	async findProjectScopes(kind: string, ctx: OperationContext): Promise<ProjectPolicyScope[]> {
+	/**
+	 * Changes whenever a scope is written. A delete lowers the count, an update bumps a version,
+	 * and an insert sets the newest `createdAt`, even when it replaces a deleted row.
+	 */
+	async readFingerprint(ctx: OperationContext): Promise<ScopeFingerprint> {
+		const row = await this.managerFor(ctx)
+			.createQueryBuilder(TypeAvailabilityPolicyScope, 'scope')
+			.select('COUNT(*)', 'count')
+			.addSelect('COALESCE(SUM(scope.version), 0)', 'versionSum')
+			.addSelect('MAX(scope.createdAt)', 'newestCreatedAt')
+			.getRawOne<{
+				count: string | number;
+				versionSum: string | number;
+				newestCreatedAt: string | Date | null;
+			}>();
+
+		// Postgres returns the aggregates as strings, and SQLite returns the timestamp as text.
+		return {
+			count: Number(row?.count ?? 0),
+			versionSum: Number(row?.versionSum ?? 0),
+			newestCreatedAt: row?.newestCreatedAt ? new Date(row.newestCreatedAt).getTime() : 0,
+		};
+	}
+
+	/** Every project scope of `kind`, or only the scope of `projectId` when it is given. */
+	async findProjectScopes(
+		kind: string,
+		ctx: OperationContext,
+		projectId?: string,
+	): Promise<ProjectPolicyScope[]> {
 		const scopes = await this.managerFor(ctx).findBy(TypeAvailabilityPolicyScope, {
 			kind,
-			projectId: Not(IsNull()),
+			projectId: projectId ?? Not(IsNull()),
 		});
 
 		return scopes.filter(isProjectScope);
@@ -250,6 +266,11 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 	 */
 	async bumpVersion(id: string, ctx: OperationContext): Promise<void> {
 		await this.managerFor(ctx).increment(TypeAvailabilityPolicyScope, { id }, 'version', 1);
+	}
+
+	/** The scope's attachments go with it (FK cascade). The documents they point at stay. */
+	async deleteScope(id: string, ctx: OperationContext): Promise<void> {
+		await this.managerFor(ctx).delete(TypeAvailabilityPolicyScope, { id });
 	}
 
 	/**

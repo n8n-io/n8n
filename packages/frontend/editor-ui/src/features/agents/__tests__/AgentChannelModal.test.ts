@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentApproval, ChatIntegrationDescriptor } from '@n8n/api-types';
 
+import { getAgentChannelPlatform } from '../channels/registry';
 import AgentChannelModal, { type ChannelView } from '../components/AgentChannelModal.vue';
 
 const mocks = vi.hoisted(() => ({
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 	trackStartedChannelSetup: vi.fn(),
 	trackClosedChannelSetup: vi.fn(),
 	trackFailedToConnectChannel: vi.fn(),
+	resetRuntime: vi.fn(),
 }));
 
 const exampleIntegration = {
@@ -43,6 +45,7 @@ const slackIntegration = {
 const statuses = ref<
 	Record<string, 'configured' | 'starting' | 'connected' | 'error' | 'disconnected'>
 >({});
+const n8nChatPublishedEnabled = ref(false);
 const connectedCredentials = ref<Record<string, string>>({});
 const integrationApproval = ref<Record<string, AgentApproval | undefined>>({});
 const selectedCredentials = ref<Record<string, string>>({});
@@ -51,7 +54,15 @@ const runtimeErrors = ref<Record<string, string>>({});
 const errorIsConflict = ref<Record<string, boolean>>({});
 const platformSaveLabel = ref<string | undefined>();
 const platformCanFinish = ref(false);
+const platformCredentialRequired = ref<boolean | undefined>();
 const credentialModalOpen = ref(false);
+
+const variantC = vi.hoisted(() => ({ value: false }));
+vi.mock('../composables/useAgentsN8nChatVariantC', () => ({
+	useAgentsN8nChatVariantC: () => ({ isVariantC: variantC }),
+	n8nChatRemoveLabelKey: () => (variantC.value ? 'agents.chatChip.remove' : 'generic.disconnect'),
+	n8nChatChannelLabelKey: () => 'agents.channels.n8nChat.label',
+}));
 
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({ baseText: (key: string) => key }),
@@ -73,7 +84,7 @@ vi.mock('../channels/registry', async () => {
 	const { ref, defineComponent } = await import('vue');
 	const platformView = {
 		props: ['modelValue', 'mode', 'isPublished', 'runtime', 'ensureAgentPersisted'],
-		emits: ['update:modelValue', 'connect', 'persist', 'connected', 'done'],
+		emits: ['update:modelValue', 'connect', 'persist', 'connected', 'done', 'restart'],
 		setup: () => {
 			// Platforms that drive their own flow (Slack) report `connected` while
 			// still reporting `loading`, so the two are controlled together here.
@@ -85,6 +96,7 @@ vi.mock('../channels/registry', async () => {
 				afterSave: mocks.afterSave,
 				keepOpenAfterConnect: mocks.keepOpenAfterConnect,
 				canFinish: platformCanFinish,
+				credentialRequired: platformCredentialRequired,
 				saveLabel: platformSaveLabel,
 				loading,
 				startOwnFlow: () => {
@@ -100,11 +112,15 @@ vi.mock('../channels/registry', async () => {
 				:data-setup-kind="runtime.setupKind?.value"
 			>
 				<button data-testid="select-credential" @click="$emit('update:modelValue', 'credential-new')" />
+				<button data-testid="clear-credential" @click="$emit('update:modelValue', '')" />
 				<button data-testid="connect-channel" @click="$emit('connect')" />
 				<button data-testid="platform-done" @click="$emit('done')" />
 				<button data-testid="persist-channel" @click="$emit('persist')" />
 				<button data-testid="persist-agent" @click="ensureAgentPersisted?.()" />
 				<button data-testid="platform-own-flow" @click="startOwnFlow(); $emit('connected')" />
+				<button data-testid="platform-restart" @click="$emit('restart', { credentialId: 'credential-new' })" />
+				<span data-testid="platform-credential">{{ modelValue }}</span>
+				<slot name="additionalSettings" />
 			</div>
 		`,
 	};
@@ -156,13 +172,13 @@ vi.mock('../channels/registry', async () => {
 	// n8n Chat has no credential and drives its footer from the modal itself, so
 	// its view only needs to hold a description, not the connect/beforeSave flow.
 	const n8nChatView = defineComponent({
-		props: ['savedDescription'],
+		props: ['savedDescription', 'availableInChat'],
 		setup(props: { savedDescription?: string }) {
 			const description = ref(props.savedDescription ?? '');
 			return { description };
 		},
 		template: `
-			<div data-testid="n8n-chat-view">
+			<div data-testid="n8n-chat-view" :data-available-in-chat="availableInChat">
 				<button data-testid="set-description" @click="description = 'New description'" />
 			</div>
 		`,
@@ -171,13 +187,14 @@ vi.mock('../channels/registry', async () => {
 		type: 'n8n_chat',
 		setupComponent: n8nChatView,
 		editComponent: n8nChatView,
-		getConnectAction: () => ({ label: 'agents.channels.n8nChat.makeAvailable' }),
+		getConnectAction: () => ({ label: 'generic.connect' }),
 	};
 	const runtime = {
 		loading: ref(false),
 		load: vi.fn().mockResolvedValue(undefined),
 		setup: ref({ managedSetupAvailable: true, managerCredentials: [] }),
 		setupKind: ref<'managed' | 'manual'>('managed'),
+		reset: mocks.resetRuntime,
 	};
 	return {
 		agentChannelPlatforms: {
@@ -204,6 +221,7 @@ vi.mock('../composables/useAgentIntegrationsCatalog', () => ({
 vi.mock('../composables/useAgentIntegrationStatus', () => ({
 	useAgentIntegrationStatus: () => ({
 		fetchStatus: mocks.fetchStatus,
+		n8nChatPublishedEnabled,
 		connectedCredentials,
 		integrationSettings: ref({ example: { accessMode: 'all' } }),
 		integrationApproval,
@@ -308,32 +326,32 @@ function mountModal(
 						</div>
 					`,
 				},
-				AgentChannelListItem: {
+				AgentChannelCard: {
 					props: [
 						'integration',
+						'description',
+						'requirement',
 						'configured',
 						'connected',
 						'notRunning',
 						'runtimeError',
 						'connectAction',
-						'configuredLabel',
-						'menuItems',
 					],
-					emits: ['setup', 'edit', 'remove'],
+					emits: ['setup', 'edit'],
 					template: `
 						<li
-							data-testid="channel-list-item"
+							data-testid="channel-card"
 							:data-type="integration.type"
+							:data-description="description"
+							:data-requirement="requirement"
 							:data-action="connectAction.label"
 							:data-configured="configured"
 							:data-connected="connected"
 							:data-not-running="notRunning"
 							:data-runtime-error="runtimeError"
-							:data-configured-label="configuredLabel"
 						>
 							<button data-testid="setup-channel" @click="$emit('setup', integration.type)" />
 							<button data-testid="edit-channel" @click="$emit('edit', integration.type)" />
-							<button data-testid="remove-channel" @click="$emit('remove', integration.type)" />
 						</li>
 					`,
 				},
@@ -351,8 +369,10 @@ describe('AgentChannelModal', () => {
 		vi.clearAllMocks();
 		mocks.keepOpenAfterConnect = false;
 		platformCanFinish.value = false;
+		platformCredentialRequired.value = undefined;
 		catalog.value = [exampleIntegration];
 		statuses.value = {};
+		n8nChatPublishedEnabled.value = false;
 		connectedCredentials.value = {};
 		integrationApproval.value = {};
 		selectedCredentials.value = {};
@@ -380,11 +400,27 @@ describe('AgentChannelModal', () => {
 		mocks.saveDescription.mockResolvedValue(undefined);
 	});
 
+	it('limits a review channel picker to the supported platforms', async () => {
+		catalog.value = [exampleIntegration, slackIntegration];
+		const wrapper = mountModal('list', false, { channelTypes: ['slack', 'telegram', 'discord'] });
+		await flushPromises();
+		expect(
+			wrapper.findAll('[data-testid="channel-card"]').map((item) => item.attributes('data-type')),
+		).toEqual(['slack']);
+	});
+
+	it('uses the Add trigger title in the trigger picker', async () => {
+		const wrapper = mountModal('list');
+		await flushPromises();
+
+		expect(wrapper.get('h3').text()).toBe('agents.builder.addTrigger.modal.title');
+	});
+
 	it('uses registry metadata and setup rendering without platform checks', async () => {
 		const list = mountModal('list');
 		await flushPromises();
 		expect(
-			list.get('[data-testid="channel-list-item"][data-type="example"]').attributes('data-action'),
+			list.get('[data-testid="channel-card"][data-type="example"]').attributes('data-action'),
 		).toBe('Connect example');
 
 		const setup = mountModal();
@@ -411,8 +447,7 @@ describe('AgentChannelModal', () => {
 		statuses.value.example = 'configured';
 		const configured = mountModal('list');
 		await flushPromises();
-		const exampleItem = () =>
-			configured.get('[data-testid="channel-list-item"][data-type="example"]');
+		const exampleItem = () => configured.get('[data-testid="channel-card"][data-type="example"]');
 		expect(exampleItem().attributes()).toMatchObject({
 			'data-configured': 'true',
 			'data-connected': 'false',
@@ -430,7 +465,7 @@ describe('AgentChannelModal', () => {
 		await flushPromises();
 
 		expect(
-			wrapper.get('[data-testid="channel-list-item"][data-type="example"]').attributes(),
+			wrapper.get('[data-testid="channel-card"][data-type="example"]').attributes(),
 		).toMatchObject({
 			// Still set up, so the row keeps its Edit action instead of offering to
 			// connect a channel that already exists.
@@ -497,13 +532,13 @@ describe('AgentChannelModal', () => {
 	 * Done is the only moment the channel can be written. Closing without
 	 * writing left it absent from the agent with nothing to show for the run.
 	 */
-	it('writes the channel when the setup is finished from the footer', async () => {
+	it('writes the channel when the view finishes the setup', async () => {
 		platformCanFinish.value = true;
 		selectedCredentials.value.example = 'credential-new';
 		const wrapper = mountModal('example_setup', true);
 		await flushPromises();
 
-		await wrapper.get('[data-testid="agent-channel-setup-done"]').trigger('click');
+		await wrapper.get('[data-testid="platform-done"]').trigger('click');
 		await flushPromises();
 
 		expect(mocks.connect).toHaveBeenCalled();
@@ -578,7 +613,7 @@ describe('AgentChannelModal', () => {
 			const wrapper = mountModal('list');
 			await flushPromises();
 			await wrapper
-				.get('[data-testid="channel-list-item"][data-type="example"] [data-testid="edit-channel"]')
+				.get('[data-testid="channel-card"][data-type="example"] [data-testid="edit-channel"]')
 				.trigger('click');
 			await wrapper.get('[data-testid="select-credential"]').trigger('click');
 
@@ -772,12 +807,68 @@ describe('AgentChannelModal', () => {
 		expect(mocks.disconnect).not.toHaveBeenCalled();
 	});
 
-	describe('action approval', () => {
-		it('saves the approval that is on the channel, and an edit to it', async () => {
+	describe('a channel that needs no credential', () => {
+		beforeEach(() => {
+			platformCredentialRequired.value = false;
+		});
+
+		it('saves without a credential', async () => {
+			const wrapper = mountModal('example_edit');
+			await flushPromises();
+
+			await wrapper.get('[data-testid="agent-channel-save-channel-config"]').trigger('click');
+			await flushPromises();
+
+			expect(wrapper.find('[data-testid="agent-channel-credential-required"]').exists()).toBe(
+				false,
+			);
+			expect(mocks.connect).toHaveBeenCalledWith('example', '', { accessMode: 'all' }, {});
+		});
+
+		it('drops the saved credential when the selection is cleared', async () => {
 			statuses.value.example = 'connected';
 			connectedCredentials.value.example = 'credential-old';
-			integrationApproval.value.example = { mode: 'selected', tools: ['send_dm'] };
 			const wrapper = mountModal('example_edit');
+			await flushPromises();
+
+			await wrapper.get('[data-testid="clear-credential"]').trigger('click');
+			await wrapper.get('[data-testid="agent-channel-save-channel-config"]').trigger('click');
+			await flushPromises();
+
+			expect(mocks.connect).toHaveBeenCalledWith(
+				'example',
+				'',
+				{ accessMode: 'all' },
+				{ replaces: { credentialId: 'credential-old' } },
+			);
+		});
+
+		it('replaces a saved entry without a credential when a credential is chosen', async () => {
+			statuses.value.example = 'connected';
+			connectedCredentials.value.example = '';
+			const wrapper = mountModal('example_edit');
+			await flushPromises();
+
+			await wrapper.get('[data-testid="select-credential"]').trigger('click');
+			await wrapper.get('[data-testid="agent-channel-save-channel-config"]').trigger('click');
+			await flushPromises();
+
+			expect(mocks.connect).toHaveBeenCalledWith(
+				'example',
+				'credential-new',
+				{ accessMode: 'all' },
+				{ replaces: { credentialId: '' } },
+			);
+		});
+	});
+
+	describe('action approval', () => {
+		it.each(['example', 'slack'] as const)('saves the approval and edits for %s', async (type) => {
+			catalog.value = [{ ...exampleIntegration, type }];
+			statuses.value[type] = 'connected';
+			connectedCredentials.value[type] = 'credential-old';
+			integrationApproval.value[type] = { mode: 'selected', tools: ['send_dm'] };
+			const wrapper = mountModal(`${type}_edit`);
 			await flushPromises();
 
 			expect(wrapper.get('[data-testid="approval-setting"]').attributes('data-model')).toBe(
@@ -787,7 +878,7 @@ describe('AgentChannelModal', () => {
 			await wrapper.get('[data-testid="agent-channel-save-channel-config"]').trigger('click');
 			await flushPromises();
 			expect(mocks.connect).toHaveBeenLastCalledWith(
-				'example',
+				type,
 				'credential-old',
 				{
 					accessMode: 'all',
@@ -799,7 +890,7 @@ describe('AgentChannelModal', () => {
 			await wrapper.get('[data-testid="agent-channel-save-channel-config"]').trigger('click');
 			await flushPromises();
 			expect(mocks.connect).toHaveBeenLastCalledWith(
-				'example',
+				type,
 				'credential-old',
 				{
 					accessMode: 'all',
@@ -819,7 +910,7 @@ describe('AgentChannelModal', () => {
 			await wrapper.get('[data-testid="edit-channel"]').trigger('click');
 			await wrapper.get('[data-testid="agent-modal-back"]').trigger('click');
 			await wrapper
-				.get('[data-testid="channel-list-item"]:last-child [data-testid="setup-channel"]')
+				.get('[data-testid="channel-card"]:last-child [data-testid="setup-channel"]')
 				.trigger('click');
 			await wrapper.get('[data-testid="select-credential"]').trigger('click');
 			await wrapper.get('[data-testid="connect-channel"]').trigger('click');
@@ -848,6 +939,26 @@ describe('AgentChannelModal', () => {
 		});
 	});
 
+	it('removes the channel and starts its setup again with the picked credential', async () => {
+		statuses.value.example = 'connected';
+		connectedCredentials.value.example = 'credential-old';
+		const wrapper = mountModal('example_edit');
+		await flushPromises();
+		expect(wrapper.get('[data-testid="platform-credential"]').text()).toBe('credential-old');
+
+		await wrapper.get('[data-testid="platform-restart"]').trigger('click');
+		await flushPromises();
+
+		expect(mocks.disconnect).toHaveBeenCalledWith('example', 'credential-old', {
+			deleteExternalResource: undefined,
+		});
+		expect(mocks.resetRuntime).toHaveBeenCalledWith({ credentialId: 'credential-new' });
+		expect(wrapper.get('[data-testid="platform-view"]').attributes('data-mode')).toBe('setup');
+		expect(wrapper.get('[data-testid="platform-credential"]').text()).toBe('credential-new');
+		expect(wrapper.emitted('update:open')).toBeUndefined();
+		expect(wrapper.emitted('channel-disconnected')).toEqual([['example']]);
+	});
+
 	it('delegates disconnect warning presentation to the platform', async () => {
 		statuses.value.example = 'connected';
 		connectedCredentials.value.example = 'credential-old';
@@ -872,6 +983,31 @@ describe('AgentChannelModal', () => {
 			duration: 0,
 		});
 		expect(wrapper.emitted('agent-changed')).toHaveLength(1);
+	});
+
+	it('tells the platform when a removal is a restart', async () => {
+		statuses.value.example = 'connected';
+		connectedCredentials.value.example = 'credential-old';
+		const warning = {
+			integrationType: 'example',
+			code: 'cleanup_incomplete',
+			action: { type: 'open_url', url: 'https://example.test/settings' },
+		};
+		mocks.disconnect.mockResolvedValueOnce({ status: 'disconnected', warning });
+		const presentDisconnectWarning = vi.spyOn(
+			getAgentChannelPlatform('example'),
+			'presentDisconnectWarning',
+		);
+		const wrapper = mountModal('example_edit');
+		await flushPromises();
+
+		await wrapper.get('[data-testid="platform-restart"]').trigger('click');
+		await flushPromises();
+
+		expect(presentDisconnectWarning).toHaveBeenCalledWith(
+			warning,
+			expect.objectContaining({ restart: true }),
+		);
 	});
 
 	it('confirms managed removal from the edit view and keeps the Slack app when unchecked', async () => {
@@ -915,6 +1051,21 @@ describe('AgentChannelModal', () => {
 		expect(wrapper.find('[data-testid="disconnect-channel"]').exists()).toBe(false);
 		expect(mocks.disconnect).not.toHaveBeenCalled();
 		expect(wrapper.find('[data-testid="disconnect-confirmation"]').exists()).toBe(false);
+	});
+
+	it('asks no second time when the view already confirmed a restart', async () => {
+		statuses.value.example = 'configured';
+		connectedCredentials.value.example = 'credential-managed';
+		const wrapper = mountModal('example_edit', true);
+		await flushPromises();
+
+		await wrapper.get('[data-testid="platform-restart"]').trigger('click');
+		await flushPromises();
+
+		expect(wrapper.find('[data-testid="disconnect-confirmation"]').exists()).toBe(false);
+		expect(mocks.disconnect).toHaveBeenCalledWith('example', 'credential-managed', {
+			deleteExternalResource: undefined,
+		});
 	});
 
 	it('dismisses a pending removal confirmation when editing becomes locked', async () => {
@@ -975,7 +1126,7 @@ describe('AgentChannelModal', () => {
 			expect(mocks.trackStartedChannelSetup).not.toHaveBeenCalled();
 
 			await wrapper
-				.get('[data-testid="channel-list-item"][data-type="example"] [data-testid="setup-channel"]')
+				.get('[data-testid="channel-card"][data-type="example"] [data-testid="setup-channel"]')
 				.trigger('click');
 
 			expect(mocks.trackStartedChannelSetup).toHaveBeenCalledWith(setupEvent);
@@ -1026,7 +1177,7 @@ describe('AgentChannelModal', () => {
 			const wrapper = mountModal('list');
 			await flushPromises();
 			await wrapper
-				.get('[data-testid="channel-list-item"][data-type="example"] [data-testid="setup-channel"]')
+				.get('[data-testid="channel-card"][data-type="example"] [data-testid="setup-channel"]')
 				.trigger('click');
 
 			await wrapper.get('[data-testid="agent-modal-back"]').trigger('click');
@@ -1145,6 +1296,48 @@ describe('AgentChannelModal', () => {
 	});
 
 	describe('n8n Chat', () => {
+		it('passes published chat availability to the setup view after removal from the draft', () => {
+			statuses.value.n8n_chat = 'disconnected';
+			n8nChatPublishedEnabled.value = true;
+
+			const wrapper = mountModal('n8n_chat_setup', true);
+
+			expect(
+				wrapper.get('[data-testid="n8n-chat-view"]').attributes('data-available-in-chat'),
+			).toBe('true');
+		});
+
+		describe.each([
+			[false, 'generic.disconnect'],
+			[true, 'agents.chatChip.remove'],
+		])('with n8n Chat variant C = %s', (isVariantC, removeLabel) => {
+			beforeEach(() => {
+				variantC.value = isVariantC;
+			});
+			afterEach(() => {
+				variantC.value = false;
+			});
+
+			it('labels the setup save button Connect', async () => {
+				const wrapper = mountModal('n8n_chat_setup', false, { savedDescription: '' });
+				await flushPromises();
+
+				expect(wrapper.get('[data-testid="agent-channel-save-channel-config"]').text()).toBe(
+					'generic.connect',
+				);
+			});
+
+			it('labels the footer remove button', async () => {
+				statuses.value.n8n_chat = 'configured';
+				const wrapper = mountModal('n8n_chat_edit', true);
+				await flushPromises();
+
+				expect(wrapper.get('[data-testid="agent-channel-remove-channel"]').text()).toBe(
+					removeLabel,
+				);
+			});
+		});
+
 		it('hides n8n Chat when its feature flag is off', async () => {
 			n8nChatFlag.value = false;
 			const wrapper = mountModal('list');
@@ -1167,38 +1360,19 @@ describe('AgentChannelModal', () => {
 			const wrapper = mountModal('list');
 			await flushPromises();
 
-			const items = wrapper.findAll('[data-testid="channel-list-item"]');
+			const items = wrapper.findAll('[data-testid="channel-card"]');
 			expect(items[0].attributes('data-type')).toBe('n8n_chat');
 		});
 
-		it('shows "Available" instead of the generic connected label once set up', async () => {
-			statuses.value.n8n_chat = 'configured';
+		it('uses the standard Connect action like the other channels', async () => {
 			const wrapper = mountModal('list');
 			await flushPromises();
 
-			const item = wrapper.get('[data-testid="channel-list-item"][data-type="n8n_chat"]');
-			expect(item.attributes('data-configured-label')).toBe('agents.channels.n8nChat.available');
+			const item = wrapper.get('[data-testid="channel-card"][data-type="n8n_chat"]');
+			expect(item.attributes('data-action')).toBe('generic.connect');
 		});
 
-		it('disconnects with an empty credential when removed from the list', async () => {
-			statuses.value.n8n_chat = 'configured';
-			const wrapper = mountModal('list');
-			await flushPromises();
-
-			await wrapper
-				.get(
-					'[data-testid="channel-list-item"][data-type="n8n_chat"] [data-testid="remove-channel"]',
-				)
-				.trigger('click');
-			await flushPromises();
-
-			expect(mocks.disconnect).toHaveBeenCalledWith('n8n_chat', '', {
-				deleteExternalResource: undefined,
-			});
-			expect(wrapper.emitted('channel-disconnected')).toEqual([['n8n_chat']]);
-		});
-
-		it('saves the description, then connects, on "Make available"', async () => {
+		it('saves the description, then connects, on Connect', async () => {
 			const wrapper = mountModal('n8n_chat_setup', false, { savedDescription: '' });
 			await flushPromises();
 
@@ -1269,7 +1443,7 @@ describe('AgentChannelModal', () => {
 			expect(wrapper.emitted('update:open')).toEqual([[false]]);
 		});
 
-		it('disconnects with an empty credential from "Make unavailable" in the edit view', async () => {
+		it('disconnects with an empty credential from the edit view', async () => {
 			statuses.value.n8n_chat = 'connected';
 			const wrapper = mountModal('n8n_chat_edit', false, { savedDescription: '' });
 			await flushPromises();

@@ -1,10 +1,11 @@
+import type { NodeTypesProxy, PostHogClient } from '@n8n/backend-services';
 import type { Mock } from 'vitest';
-import type { AgentJsonConfig } from '@n8n/api-types';
+import type { AgentJsonConfig, InstanceAiEvalExecutionRequest } from '@n8n/api-types';
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { ExecutionsConfig, InstanceAiConfig } from '@n8n/config';
 import type { ProcessedDataRepository, User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
-import type { BinaryDataService } from 'n8n-core';
+import type { BinaryDataService, EvalLlmMockHandler, NodeRequestGuard } from 'n8n-core';
 import type {
 	IConnections,
 	INode,
@@ -12,15 +13,17 @@ import type {
 	IRun,
 	IWorkflowBase,
 	INodeTypeDescription,
+	IPollFunctions,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, TimeoutExecutionCancelledError, UserError } from 'n8n-workflow';
+import { NodeConnectionTypes, TimeoutExecutionCancelledError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
+import type { DynamicNodeParametersService } from '@/services/dynamic-node-parameters.service';
 import type { ActiveExecutions } from '@/active-executions';
+import type { CredentialsService } from '@/credentials/credentials.service';
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
-import type { PrepareWorkflowAgentForEval } from '@/modules/agents/agent-runtime-instrumentation';
-import type { NodeTypes } from '@/node-types';
-import type { PostHogClient } from '@/posthog';
-import type { DataTableService } from '@/modules/data-table/data-table.service';
+import type { PrepareWorkflowAgentForEval } from '@/modules/agents/evaluation/agent-evaluation.contracts';
+import type { DataTableService } from '@n8n/backend-module-data-table';
 import type { WorkflowRunner } from '@/workflow-runner';
 import type { OwnershipService } from '@/services/ownership.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -34,11 +37,18 @@ vi.mock('@n8n/instance-ai', () => ({
 	createEvalAgent: vi.fn(),
 	extractText: vi.fn(),
 }));
+vi.mock('../data-table-rows', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../data-table-rows')>()),
+	generateDataTableRows: vi.fn(),
+}));
 vi.mock('../pin-data-generator', () => ({
 	generatePinData: vi.fn(),
 }));
 vi.mock('../mock-handler', () => ({
 	createLlmMockHandler: vi.fn(),
+}));
+vi.mock('../node-run-mock', () => ({
+	createNodeRunMockHandler: vi.fn(),
 }));
 vi.mock('../workflow-analysis', () => ({
 	partitionAiRoots: vi.fn(),
@@ -49,8 +59,7 @@ vi.mock('../workflow-analysis', () => ({
 	generateMockHints: vi.fn(),
 	identifyNodesForHints: vi.fn(),
 	identifyNodesForPinData: vi.fn(),
-	isDataTableRead: vi.fn().mockReturnValue(false),
-	emitsDataTableRows: vi.fn().mockReturnValue(false),
+	identifyNodesForRunMock: vi.fn(),
 	detectBinaryDependencies: vi.fn(),
 }));
 
@@ -81,17 +90,29 @@ vi.mock('@n8n/workflow-sdk', async (importOriginal) => ({
 
 // Same constructor-protocol gotcha — use a class so `new Workflow()` returns an instance with `getStartNode`.
 const mockGetStartNode = vi.fn();
+// No-op by default (reset in beforeEach). A test that needs the real constructor's parameter rewrite installs it here.
+const mockWorkflowConstructed = vi.fn();
 vi.mock('n8n-workflow', async () => {
 	const actual = await vi.importActual<typeof import('n8n-workflow')>('n8n-workflow');
 	class MockWorkflow {
 		nodes: Record<string, unknown>;
 		connections: IConnections;
+		staticData: Record<string, Record<string, unknown>>;
 		getStartNode = mockGetStartNode;
-		constructor(options: { nodes?: Array<{ name: string }>; connections?: IConnections }) {
+		constructor(options: {
+			nodes?: Array<{ name: string }>;
+			connections?: IConnections;
+			staticData?: Record<string, Record<string, unknown>>;
+		}) {
+			mockWorkflowConstructed(options);
 			// Key the entity's node objects by name (same references, so the SUT's
 			// in-place parameter patching propagates to the executed workflow).
 			this.nodes = Object.fromEntries((options?.nodes ?? []).map((node) => [node.name, node]));
 			this.connections = options?.connections ?? {};
+			this.staticData = options?.staticData ?? {};
+		}
+		getStaticData(type: string, node?: { name: string }) {
+			return (this.staticData[type === 'node' ? `node:${node?.name}` : 'global'] ??= {});
 		}
 		getChildNodes(nodeName: string) {
 			return actual.getChildNodes(this.connections, nodeName);
@@ -104,9 +125,11 @@ vi.mock('n8n-workflow', async () => {
 });
 
 const mockExecuteAgent = vi.fn();
+const mockGetBase = vi.fn();
 vi.mock('@/workflow-execute-additional-data', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@/workflow-execute-additional-data')>()),
 	executeAgent: async (...args: unknown[]) => await mockExecuteAgent(...args),
+	getBase: async (...args: unknown[]) => await mockGetBase(...args),
 }));
 vi.mock('../mcp-mock-fetch', () => ({ createMcpMockFetch: vi.fn() }));
 vi.mock('../web-search-mock', () => ({ createWebSearchMock: vi.fn() }));
@@ -115,18 +138,22 @@ vi.mock('../web-search-mock', () => ({ createWebSearchMock: vi.fn() }));
 // Import SUT and mocked modules (after vi.mock calls)
 // ---------------------------------------------------------------------------
 
+import { generateDataTableRows } from '../data-table-rows';
 import { EvalExecutionService } from '../execution.service';
+import type { EvalSimGym } from '../sim-gym';
+import { EvalMockedCredentialsHelper } from '../eval-mocked-credentials-helper';
 import { createMcpMockFetch } from '../mcp-mock-fetch';
 import { createLlmMockHandler } from '../mock-handler';
+import { createNodeRunMockHandler } from '../node-run-mock';
 import { createWebSearchMock } from '../web-search-mock';
 import { generatePinData } from '../pin-data-generator';
 import {
+	buildVendorLlmRouting,
 	detectBinaryDependencies,
-	emitsDataTableRows,
 	generateMockHints,
 	identifyNodesForHints,
 	identifyNodesForPinData,
-	isDataTableRead,
+	identifyNodesForRunMock,
 	partitionAiRoots,
 } from '../workflow-analysis';
 import type { MockHints } from '../workflow-analysis';
@@ -139,10 +166,12 @@ const generateMockHintsMock = vi.mocked(generateMockHints);
 const detectBinaryDependenciesMock = vi.mocked(detectBinaryDependencies);
 const identifyNodesForHintsMock = vi.mocked(identifyNodesForHints);
 const identifyNodesForPinDataMock = vi.mocked(identifyNodesForPinData);
-const emitsDataTableRowsMock = vi.mocked(emitsDataTableRows);
+const identifyNodesForRunMockMock = vi.mocked(identifyNodesForRunMock);
+const createNodeRunMockHandlerMock = vi.mocked(createNodeRunMockHandler);
 const partitionAiRootsMock = vi.mocked(partitionAiRoots);
 const createLlmMockHandlerMock = vi.mocked(createLlmMockHandler);
 const generatePinDataMock = vi.mocked(generatePinData);
+const generateDataTableRowsMock = vi.mocked(generateDataTableRows);
 
 function makeWorkflowEntity(overrides: Partial<IWorkflowBase> = {}) {
 	return {
@@ -226,7 +255,7 @@ describe('EvalExecutionService', () => {
 
 	let service: EvalExecutionService;
 	const workflowFinderService = mock<WorkflowFinderService>();
-	const nodeTypes = mock<NodeTypes>();
+	const nodeTypes = mock<NodeTypesProxy>();
 	const logger = mock<Logger>();
 	const postHogClient = mock<PostHogClient>();
 	const workflowRunner = mock<WorkflowRunner>();
@@ -240,6 +269,9 @@ describe('EvalExecutionService', () => {
 	const processedDataRepository = mock<ProcessedDataRepository>();
 	const instanceAiConfig = { evalInstance: true } as InstanceAiConfig;
 	const moduleRegistry = mock<ModuleRegistry>();
+	const credentialsService = mock<CredentialsService>();
+	const simGym = mock<EvalSimGym>();
+	const dynamicNodeParametersService = mock<DynamicNodeParametersService>();
 
 	// Captured configureAdditionalData closure so tests can re-invoke it on a
 	// stub additionalData without booting the real runner.
@@ -279,6 +311,9 @@ describe('EvalExecutionService', () => {
 			processedDataRepository,
 			instanceAiConfig,
 			moduleRegistry,
+			credentialsService,
+			simGym,
+			dynamicNodeParametersService,
 		);
 		// Reset to safe default — tests that flip queue mode reassign in-test.
 		Object.assign(executionsConfig, { mode: 'regular' });
@@ -287,11 +322,14 @@ describe('EvalExecutionService', () => {
 		// between tests — re-set every impl we depend on here.
 		identifyNodesForHintsMock.mockReturnValue([]);
 		identifyNodesForPinDataMock.mockReturnValue([]);
+		identifyNodesForRunMockMock.mockReturnValue([]);
+		createNodeRunMockHandlerMock.mockReturnValue(vi.fn());
 		partitionAiRootsMock.mockReturnValue({ unpinNodes: [], pinNodes: [], autoPinned: [] });
 		generateMockHintsMock.mockResolvedValue(makeEmptyHints());
 		generatePinDataMock.mockResolvedValue({});
 		createLlmMockHandlerMock.mockReturnValue(vi.fn());
 		mockGetStartNode.mockReturnValue(makeStartNode());
+		mockWorkflowConstructed.mockReset();
 		mockWireServerStart.mockResolvedValue('http://127.0.0.1:54321');
 		mockWireServerStop.mockResolvedValue(undefined);
 		// Default: kill-switch enabled. Tests that need it off flip this.
@@ -313,9 +351,9 @@ describe('EvalExecutionService', () => {
 		});
 		activeExecutions.getPostExecutePromise.mockResolvedValue(makeIRun());
 
-		// NodeTypes.getByNameAndVersion returns a minimal node type with no webhook
+		// NodeTypesProxy.getByNameAndVersion returns a minimal node type with no webhook
 		nodeTypes.getByNameAndVersion.mockReturnValue({
-			description: { properties: [] } as unknown as INodeTypeDescription,
+			description: { properties: [], group: [] } as unknown as INodeTypeDescription,
 		} as never);
 	});
 
@@ -370,6 +408,37 @@ describe('EvalExecutionService', () => {
 					workflow: expect.objectContaining({ id: 'wf-1' }),
 					nodeNames: ['Webhook'],
 				}),
+			);
+		});
+
+		it('lists only trigger nodes as start points, not action nodes with a webhook method', async () => {
+			const schedule = {
+				id: 'n1',
+				name: 'Schedule Trigger',
+				type: 'n8n-nodes-base.scheduleTrigger',
+				typeVersion: 1,
+				position: [0, 0],
+				parameters: {},
+			} as INode;
+			const slack = { ...schedule, id: 'n2', name: 'Slack', type: 'n8n-nodes-base.slack' } as INode;
+			nodeTypes.getByNameAndVersion.mockImplementation(
+				(type) =>
+					(type === 'n8n-nodes-base.slack'
+						? { description: { properties: [], group: ['output'] }, webhook: vi.fn() }
+						: {
+								description: { properties: [], group: ['trigger', 'schedule'] },
+								trigger: vi.fn(),
+							}) as never,
+			);
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(
+				makeWorkflowEntity({ nodes: [schedule, slack] }) as never,
+			);
+			identifyNodesForHintsMock.mockReturnValue([slack]);
+
+			await service.executeWithLlmMock('wf-1', makeUser());
+
+			expect(generateMockHintsMock).toHaveBeenCalledWith(
+				expect.objectContaining({ triggerNodeNames: ['Schedule Trigger'] }),
 			);
 		});
 
@@ -452,7 +521,7 @@ describe('EvalExecutionService', () => {
 		describe('trigger content', () => {
 			function triggerCapableStart() {
 				nodeTypes.getByNameAndVersion.mockReturnValue({
-					description: { properties: [] } as unknown as INodeTypeDescription,
+					description: { properties: [], group: ['trigger'] } as unknown as INodeTypeDescription,
 					webhook: vi.fn(),
 				} as never);
 			}
@@ -498,7 +567,7 @@ describe('EvalExecutionService', () => {
 
 			it('pins one empty item for a Manual Trigger without trigger content', async () => {
 				nodeTypes.getByNameAndVersion.mockReturnValue({
-					description: { properties: [] } as unknown as INodeTypeDescription,
+					description: { properties: [], group: ['trigger'] } as unknown as INodeTypeDescription,
 					trigger: vi.fn(),
 				} as never);
 				const manualTrigger = {
@@ -547,10 +616,13 @@ describe('EvalExecutionService', () => {
 			function mockIdLocatorNodeType() {
 				nodeTypes.getByNameAndVersion.mockImplementation((nodeType) => {
 					if (nodeType !== 'n8n-nodes-base.httpRequest') {
-						return { description: { properties: [] } as unknown as INodeTypeDescription } as never;
+						return {
+							description: { properties: [], group: [] } as unknown as INodeTypeDescription,
+						} as never;
 					}
 					return {
 						description: {
+							group: [],
 							properties: [
 								{
 									displayName: 'Project',
@@ -614,44 +686,6 @@ describe('EvalExecutionService', () => {
 
 				expect(workflowRunner.run).toHaveBeenCalledTimes(1);
 			});
-		});
-
-		it("applies a pinned Data Table read's literal conditions and limit to the generated rows", async () => {
-			const readNode = {
-				id: 'node-3',
-				name: 'Read Pending Tasks',
-				type: 'n8n-nodes-base.dataTable',
-				typeVersion: 1.1,
-				position: [400, 0],
-				parameters: {
-					operation: 'get',
-					matchType: 'allConditions',
-					filters: { conditions: [{ keyName: 'status', condition: 'eq', keyValue: 'pending' }] },
-					returnAll: false,
-					limit: 1,
-				},
-			} as INode;
-			workflowFinderService.findWorkflowForUser.mockResolvedValue(
-				makeWorkflowEntity({ nodes: [makeStartNode(), readNode] }) as never,
-			);
-			identifyNodesForPinDataMock.mockReturnValue([readNode]);
-			emitsDataTableRowsMock.mockReturnValue(true);
-			generatePinDataMock.mockResolvedValue({
-				'Read Pending Tasks': [
-					{ json: { task: 'T-1', status: 'done' } },
-					{ json: { task: 'T-2', status: 'pending' } },
-					{ json: { task: 'T-3', status: 'pending' } },
-				],
-			});
-
-			await service.executeWithLlmMock('wf-1', makeUser());
-
-			const runArg = workflowRunner.run.mock.calls[0][0] as unknown as {
-				pinData?: Record<string, unknown[]>;
-			};
-			expect(runArg.pinData?.['Read Pending Tasks']).toEqual([
-				{ json: { task: 'T-2', status: 'pending' } },
-			]);
 		});
 
 		it('routes through WorkflowRunner with evaluation mode + pin data + user', async () => {
@@ -756,7 +790,7 @@ describe('EvalExecutionService', () => {
 			const bypassNode = {
 				id: 'node-3',
 				name: 'Only New Jobs',
-				type: 'n8n-nodes-base.dataTable',
+				type: 'n8n-nodes-base.postgres',
 				typeVersion: 1,
 				position: [400, 0],
 				parameters: {},
@@ -778,8 +812,8 @@ describe('EvalExecutionService', () => {
 		it('returns a framework failure when bypass pin data generation fails', async () => {
 			const bypassNode = {
 				id: 'node-3',
-				name: 'Read Data Table',
-				type: 'n8n-nodes-base.dataTable',
+				name: 'Read Orders',
+				type: 'n8n-nodes-base.postgres',
 				typeVersion: 1,
 				position: [400, 0],
 				parameters: {},
@@ -890,6 +924,52 @@ describe('EvalExecutionService', () => {
 			expect(ad.evalLlmMockHandler).toEqual(expect.any(Function));
 		});
 
+		it('answers for nodes the HTTP mock cannot reach at run time and records each run', async () => {
+			const sendEmail = {
+				id: 'node-2',
+				name: 'Send Email',
+				type: 'n8n-nodes-base.emailSend',
+				typeVersion: 2.1,
+				position: [0, 0],
+				parameters: {},
+			} as INode;
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(
+				makeWorkflowEntity({ nodes: [makeStartNode(), sendEmail] }) as never,
+			);
+			identifyNodesForRunMockMock.mockReturnValue([sendEmail]);
+			const nodeOutput = [[{ json: { accepted: ['ana@example.com'] }, pairedItem: { item: 0 } }]];
+			createNodeRunMockHandlerMock.mockImplementation((options) => async (context) => {
+				options.onRun?.(context.getNode(), { items: [] }, nodeOutput[0]);
+				return nodeOutput;
+			});
+			let nodeMockOutputs: unknown[] = [];
+			workflowRunner.run.mockImplementation(async (data) => {
+				const ad: { evalNodeMockHandler?: (context: unknown) => Promise<unknown> } = {};
+				await data.configureAdditionalData?.(ad as never);
+				nodeMockOutputs = [
+					await ad.evalNodeMockHandler?.({ getNode: () => sendEmail }),
+					await ad.evalNodeMockHandler?.({ getNode: () => makeStartNode() }),
+				];
+				return DB_EXECUTION_ID;
+			});
+
+			const result = await service.executeWithLlmMock('wf-1', makeUser());
+
+			expect(nodeMockOutputs).toEqual([nodeOutput, undefined]);
+			expect(createNodeRunMockHandlerMock).toHaveBeenCalledWith(
+				expect.objectContaining({ nodeNames: new Set(['Send Email']) }),
+			);
+			expect(result.nodeResults['Send Email']).toMatchObject({
+				executionMode: 'mocked',
+				interceptedRequests: [
+					expect.objectContaining({
+						nodeType: 'n8n-nodes-base.emailSend',
+						mockResponse: nodeOutput[0],
+					}),
+				],
+			});
+		});
+
 		it('returns a partial-failure result when the run resolves with undefined', async () => {
 			activeExecutions.getPostExecutePromise.mockResolvedValue(undefined);
 
@@ -940,7 +1020,6 @@ describe('EvalExecutionService', () => {
 			expect(identifyNodesForPinDataMock).toHaveBeenCalledWith(
 				expect.objectContaining({ id: 'wf-1' }),
 				undefined,
-				new Set(),
 			);
 		});
 
@@ -1024,7 +1103,6 @@ describe('EvalExecutionService', () => {
 				expect(identifyNodesForPinDataMock).toHaveBeenCalledWith(
 					expect.objectContaining({ id: 'wf-1' }),
 					new Set(['Agent']),
-					new Set(),
 				);
 			});
 
@@ -1302,7 +1380,7 @@ describe('EvalExecutionService', () => {
 						{
 							id: 'broken-node',
 							name: 'Transcribe Audio',
-							type: 'n8n-nodes-base.openAi',
+							type: '@n8n/n8n-nodes-langchain.openAi',
 							typeVersion: 1.1,
 							position: [0, 0],
 							parameters: {},
@@ -1321,6 +1399,7 @@ describe('EvalExecutionService', () => {
 			it('upgrades a pre-marked "real" entry to "mocked" when a wire-server turn fires', async () => {
 				nodeTypes.getByNameAndVersion.mockReturnValue({
 					description: {
+						group: [],
 						properties: [
 							{
 								name: 'requiredField',
@@ -1360,17 +1439,132 @@ describe('EvalExecutionService', () => {
 	// ── Parameter issue patching ─────────────────────────────────────
 
 	describe('parameter issue patching', () => {
+		it.each([
+			{
+				mappingMode: 'defineBelow',
+				value: {
+					row_number: '={{ $json.row_number }}',
+					PRD: '={{ $json.output.prd }}',
+					'Test Cases': '={{ $json.output.test_cases }}',
+				},
+			},
+			{ mappingMode: 'autoMapInputData', value: null },
+		])(
+			'keeps a Sheets update mapping ($mappingMode) when Phase 1 builds the workflow before the sheet picker is filled',
+			async (mapper) => {
+				const actual = await vi.importActual<typeof import('n8n-workflow')>('n8n-workflow');
+				// What the real `Workflow` constructor does: rewrite each node's
+				// parameters in place, without the ones hidden by displayOptions.
+				mockWorkflowConstructed.mockImplementation(
+					(options: { nodes: INode[]; nodeTypes: NodeTypesProxy }) => {
+						for (const node of options.nodes) {
+							const nodeType = options.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
+							if (!nodeType) continue;
+							node.parameters =
+								actual.NodeHelpers.getNodeParameters(
+									nodeType.description.properties,
+									node.parameters,
+									true,
+									false,
+									node,
+									nodeType.description,
+								) ?? {};
+						}
+					},
+				);
+				const sheetsType = {
+					description: {
+						group: [],
+						properties: [
+							{ displayName: 'Resource', name: 'resource', type: 'string', default: 'sheet' },
+							{ displayName: 'Operation', name: 'operation', type: 'string', default: 'update' },
+							{ displayName: 'Document', name: 'documentId', type: 'string', default: '' },
+							{ displayName: 'Sheet', name: 'sheetName', type: 'string', default: '' },
+							{
+								displayName: 'Columns',
+								name: 'columns',
+								type: 'resourceMapper',
+								default: { mappingMode: 'defineBelow', value: null },
+								// Same rule as the node's `untilSheetSelected`.
+								displayOptions: {
+									show: { resource: ['sheet'], operation: ['update'] },
+									hide: { sheetName: [''] },
+								},
+							},
+						],
+					} as unknown as INodeTypeDescription,
+				};
+				nodeTypes.getByNameAndVersion.mockImplementation(
+					(type) =>
+						(type === 'n8n-nodes-base.googleSheets'
+							? sheetsType
+							: {
+									description: { properties: [], group: [] } as unknown as INodeTypeDescription,
+								}) as never,
+				);
+				workflowFinderService.findWorkflowForUser.mockResolvedValue(
+					makeWorkflowEntity({
+						nodes: [
+							makeStartNode(),
+							{
+								id: 'node-2',
+								name: 'Write PRD to Row',
+								type: 'n8n-nodes-base.googleSheets',
+								typeVersion: 4.7,
+								position: [200, 0],
+								parameters: {
+									resource: 'sheet',
+									operation: 'update',
+									documentId: { __rl: true, mode: 'list', value: '' },
+									sheetName: { __rl: true, mode: 'list', value: '' },
+									columns: { ...mapper, matchingColumns: ['row_number'], schema: [] },
+								},
+							} as INode,
+						],
+						connections: {
+							Webhook: {
+								main: [[{ node: 'Write PRD to Row', type: NodeConnectionTypes.Main, index: 0 }]],
+							},
+						},
+					}) as never,
+				);
+				// The mock gets the entity by reference and Phase 2 changes it later: copy at call time.
+				let hintedNodes: INode[] = [];
+				generateMockHintsMock.mockImplementation(async (options) => {
+					hintedNodes = structuredClone(options.workflow.nodes);
+					return makeEmptyHints();
+				});
+
+				await service.executeWithLlmMock('wf-1', makeUser());
+
+				const runArg = workflowRunner.run.mock.calls[0][0];
+				const sheetsNode = runArg.workflowData.nodes.find(
+					(node) => node.name === 'Write PRD to Row',
+				);
+				expect(sheetsNode?.parameters.columns).toMatchObject({
+					mappingMode: mapper.mappingMode,
+					matchingColumns: ['row_number'],
+					...(mapper.value ? { value: mapper.value } : {}),
+				});
+				const hintedSheetsNode = hintedNodes.find((node) => node.name === 'Write PRD to Row');
+				expect(hintedSheetsNode?.parameters.columns).toMatchObject({
+					matchingColumns: ['row_number'],
+				});
+			},
+		);
+
 		it('keeps missing required parameters visible as failed config issues after synthesis', async () => {
 			workflowFinderService.findWorkflowForUser.mockResolvedValue(makeWorkflowEntity() as never);
 			nodeTypes.getByNameAndVersion.mockImplementation((nodeType) => {
 				if (nodeType !== 'n8n-nodes-base.httpRequest') {
 					return {
-						description: { properties: [] } as unknown as INodeTypeDescription,
+						description: { properties: [], group: [] } as unknown as INodeTypeDescription,
 					} as never;
 				}
 
 				return {
 					description: {
+						group: [],
 						properties: [
 							{
 								name: 'requiredField',
@@ -1447,6 +1641,47 @@ describe('EvalExecutionService', () => {
 				account: '100000000',
 				note: '__evalMockValue',
 			});
+		});
+
+		it('fills empty required fields of run-mocked nodes but records no config issue, like pinned nodes', async () => {
+			const sendEmail = {
+				id: 'node-2',
+				name: 'Send Email',
+				type: 'n8n-nodes-base.emailSend',
+				typeVersion: 2.1,
+				position: [200, 0],
+				parameters: { fromEmail: placeholderValue('Sender address'), toEmail: '' },
+			} as INode;
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(
+				makeWorkflowEntity({ nodes: [makeStartNode(), sendEmail] }) as never,
+			);
+			nodeTypes.getByNameAndVersion.mockImplementation(
+				(nodeType) =>
+					({
+						description: {
+							group: [],
+							properties:
+								nodeType === 'n8n-nodes-base.emailSend'
+									? ['fromEmail', 'toEmail'].map((name) => ({
+											name,
+											type: 'string',
+											required: true,
+											default: '',
+											displayName: name,
+										}))
+									: [],
+						} as unknown as INodeTypeDescription,
+					}) as never,
+			);
+			identifyNodesForRunMockMock.mockReturnValue([sendEmail]);
+
+			const result = await service.executeWithLlmMock('wf-1', makeUser());
+			const runArg = workflowRunner.run.mock.calls[0][0];
+			const sendNode = runArg.workflowData.nodes.find((node) => node.name === 'Send Email');
+
+			// The engine refuses to run a node with an empty required field, mocked or not.
+			expect(sendNode?.parameters.toEmail).not.toBe('');
+			expect(result.nodeResults['Send Email']?.configIssues).toBeUndefined();
 		});
 
 		it('synthesizes validator-shaped values for selected resource placeholders', async () => {
@@ -1925,6 +2160,46 @@ describe('EvalExecutionService', () => {
 			expect(Object.keys(item?.binary ?? {})).toEqual(['CV_0']);
 		});
 
+		it('pins Form Trigger content in the Form Trigger shape when it comes back webhook-shaped', async () => {
+			const formTrigger = {
+				id: 'node-1',
+				name: 'Feedback Form',
+				type: 'n8n-nodes-base.formTrigger',
+				typeVersion: 2.6,
+				position: [0, 0],
+				parameters: {
+					formFields: { values: [{ fieldLabel: 'Email', fieldName: 'email', fieldType: 'email' }] },
+				},
+			} as INode;
+			mockGetStartNode.mockReturnValue(formTrigger);
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(
+				makeWorkflowEntity({ nodes: [formTrigger] }) as never,
+			);
+			const hints = makeEmptyHints();
+			hints.triggerContent = { headers: {}, query: {}, body: { email: 'test@example.com' } };
+			generateMockHintsMock.mockResolvedValue(hints);
+
+			await service.executeWithLlmMock('wf-1', makeUser());
+
+			const runData = workflowRunner.run.mock.calls[0][0];
+			expect(runData.pinData?.['Feedback Form']?.[0]?.json).toEqual({
+				email: 'test@example.com',
+				submittedAt: expect.any(String),
+				formMode: 'production',
+			});
+		});
+
+		it('keeps the body envelope of a Webhook trigger', async () => {
+			const hints = makeEmptyHints();
+			hints.triggerContent = { headers: {}, query: {}, body: { email: 'test@example.com' } };
+			generateMockHintsMock.mockResolvedValue(hints);
+
+			await service.executeWithLlmMock('wf-1', makeUser());
+
+			const runData = workflowRunner.run.mock.calls[0][0];
+			expect(runData.pinData?.['Webhook']?.[0]?.json).toEqual(hints.triggerContent);
+		});
+
 		it('does not create pin data when triggerContent is empty', async () => {
 			const hints = makeEmptyHints();
 			hints.triggerContent = {};
@@ -1949,7 +2224,7 @@ describe('EvalExecutionService', () => {
 			mockGetStartNode.mockReturnValue(undefined);
 			// Also ensure findWebhookNode returns nothing — nodeTypes must not match webhook
 			nodeTypes.getByNameAndVersion.mockReturnValue({
-				description: { properties: [] } as unknown as INodeTypeDescription,
+				description: { properties: [], group: [] } as unknown as INodeTypeDescription,
 			} as never);
 
 			const result = await service.executeWithLlmMock('wf-1', makeUser());
@@ -1961,13 +2236,13 @@ describe('EvalExecutionService', () => {
 		});
 	});
 
-	// ── Data Table column contracts ──────────────────────────────────
+	// ── Data Table preparation ───────────────────────────────────────
 
-	describe('resolveDataTableColumns (via execution)', () => {
-		function makeDataTableNode(dataTableId: unknown, operation = 'get'): INode {
+	describe('Data Table preparation (via execution)', () => {
+		function dataTableNode(name: string, dataTableId: unknown, operation = 'get'): INode {
 			return {
-				id: 'node-dt',
-				name: 'Get Rows',
+				id: name,
+				name,
 				type: 'n8n-nodes-base.dataTable',
 				typeVersion: 1,
 				position: [200, 0],
@@ -1975,144 +2250,234 @@ describe('EvalExecutionService', () => {
 			} as INode;
 		}
 
-		function makeDataTableWorkflow(dataTableId: unknown, operation = 'get') {
-			const node = makeDataTableNode(dataTableId, operation);
-			// The SUT maps these to names, so the mock must yield node objects.
-			identifyNodesForPinDataMock.mockReturnValue([node]);
-			return makeWorkflowEntity({ nodes: [makeStartNode(), node] });
+		function table(id: string, name: string, projectId = 'proj-1') {
+			return { id, name, projectId, columns: [{ name: 'title', type: 'string' }] };
 		}
 
 		beforeEach(() => {
-			// Mirrors the real predicate: only `get` emits stored rows.
-			emitsDataTableRowsMock.mockImplementation(
-				(node: INode) =>
-					node.type === 'n8n-nodes-base.dataTable' &&
-					(node.parameters as { operation?: string } | undefined)?.operation === 'get',
-			);
 			ownershipService.getWorkflowProjectCached.mockResolvedValue({ id: 'proj-1' } as never);
-			dataTableService.getColumns.mockResolvedValue([
-				{ name: 'contact_email', type: 'string' },
-			] as never);
-		});
-
-		it('passes an id-mode locator straight through to the column lookup', async () => {
-			workflowFinderService.findWorkflowForUser.mockResolvedValue(
-				makeDataTableWorkflow({ __rl: true, mode: 'id', value: 'dt-42' }) as never,
-			);
-
-			await service.executeWithLlmMock('wf-1', makeUser());
-
-			expect(dataTableService.getColumns).toHaveBeenCalledWith('dt-42', 'proj-1');
-			expect(generatePinDataMock.mock.calls[0][0].dataTableColumns).toEqual({
-				'Get Rows': [{ name: 'contact_email', type: 'string' }],
+			generateDataTableRowsMock.mockResolvedValue({
+				rowsByTable: {},
+				warnings: [],
+				timestampedTables: [],
 			});
 		});
 
-		it('resolves a name-mode locator to its id before fetching columns', async () => {
+		it('empties every table the workflow uses and inserts the generated rows', async () => {
+			const read = dataTableNode('Get Sent Posts', { __rl: true, mode: 'id', value: 'dt-1' });
+			const write = dataTableNode(
+				'Mark Sent',
+				{ __rl: true, mode: 'name', value: 'sent posts' },
+				'insert',
+			);
 			workflowFinderService.findWorkflowForUser.mockResolvedValue(
-				makeDataTableWorkflow({ __rl: true, mode: 'name', value: 'Customers' }) as never,
+				makeWorkflowEntity({ nodes: [makeStartNode(), read, write] }) as never,
 			);
-			dataTableService.findDataTablesByNamesInProject.mockResolvedValue([
-				{ id: 'dt-9', name: 'Customers' },
+			dataTableService.getManyAndCount.mockResolvedValue({
+				data: [{ id: 'dt-2', name: 'Sent Posts' }],
+				count: 1,
+			} as never);
+			dataTableService.findDataTablesByIds.mockResolvedValue([
+				table('dt-1', 'Posts'),
+				table('dt-2', 'Sent Posts'),
+			] as never);
+			generateDataTableRowsMock.mockResolvedValue({
+				rowsByTable: { Posts: [{ title: 'Post A' }] },
+				warnings: [],
+				timestampedTables: [],
+			});
+
+			await service.executeWithLlmMock('wf-1', makeUser(), { scenarioHints: 'Post A was sent' });
+
+			expect(dataTableService.getManyAndCount).toHaveBeenCalledWith({
+				filter: { projectId: 'proj-1', name: 'sent posts' },
+				take: 1,
+			});
+			expect(dataTableService.findDataTablesByIds).toHaveBeenCalledWith(['dt-1', 'dt-2']);
+			expect(generateDataTableRowsMock).toHaveBeenCalledWith(
+				expect.objectContaining({
+					scenarioHints: 'Post A was sent',
+					tables: [
+						{ name: 'Posts', columns: [{ name: 'title', type: 'string' }], nodes: [read] },
+						{ name: 'Sent Posts', columns: [{ name: 'title', type: 'string' }], nodes: [write] },
+					],
+				}),
+			);
+			expect(dataTableService.clearRows).toHaveBeenCalledWith('dt-1', 'proj-1');
+			expect(dataTableService.clearRows).toHaveBeenCalledWith('dt-2', 'proj-1');
+			expect(dataTableService.insertRows).toHaveBeenCalledTimes(1);
+			expect(dataTableService.insertRows).toHaveBeenCalledWith('dt-1', 'proj-1', [
+				{ title: 'Post A' },
 			]);
-
-			await service.executeWithLlmMock('wf-1', makeUser());
-
-			// A name passed to the id lookup used to miss, silently dropping the node
-			// to prompt-only generation with invented column names.
-			expect(dataTableService.findDataTablesByNamesInProject).toHaveBeenCalledWith('proj-1', [
-				'Customers',
-			]);
-			expect(dataTableService.getColumns).toHaveBeenCalledWith('dt-9', 'proj-1');
+			expect(workflowRunner.run).toHaveBeenCalledTimes(1);
 		});
 
-		it.each(['rowExists', 'rowNotExists'])(
-			'skips the column contract for %s, which emits the input item not table rows',
-			async (operation) => {
-				workflowFinderService.findWorkflowForUser.mockResolvedValue(
-					makeDataTableWorkflow({ __rl: true, mode: 'id', value: 'dt-42' }, operation) as never,
-				);
-
-				await service.executeWithLlmMock('wf-1', makeUser());
-
-				// Enforcing table columns here would demand a fixture the real node
-				// never emits, then blame the resulting mismatch on the builder.
-				expect(dataTableService.getColumns).not.toHaveBeenCalled();
-				expect(generatePinDataMock.mock.calls[0][0].dataTableColumns).toBeUndefined();
-			},
-		);
-
-		it('degrades to prompt-only generation when no table matches the name', async () => {
-			workflowFinderService.findWorkflowForUser.mockResolvedValue(
-				makeDataTableWorkflow({ __rl: true, mode: 'name', value: 'Missing' }) as never,
-			);
-			dataTableService.findDataTablesByNamesInProject.mockResolvedValue([]);
-
-			await service.executeWithLlmMock('wf-1', makeUser());
-
-			expect(dataTableService.getColumns).not.toHaveBeenCalled();
-			expect(generatePinDataMock.mock.calls[0][0].dataTableColumns).toBeUndefined();
-		});
-	});
-
-	describe('seeded Data Table reads (via execution)', () => {
-		function readNode(name: string, dataTableId: unknown): INode {
-			return {
-				id: name,
-				name,
-				type: 'n8n-nodes-base.dataTable',
-				typeVersion: 1,
-				position: [200, 0],
-				parameters: { resource: 'row', operation: 'get', dataTableId },
-			} as INode;
-		}
-
-		beforeEach(() => {
-			vi.mocked(isDataTableRead).mockImplementation(
-				(node: INode) => node.type === 'n8n-nodes-base.dataTable',
-			);
-			ownershipService.getWorkflowProjectCached.mockResolvedValue({ id: 'proj-1' } as never);
-		});
-
-		it('leaves the reads of a seeded table out of the pinned nodes', async () => {
+		it('leaves the rows of a table the caller seeded alone', async () => {
 			workflowFinderService.findWorkflowForUser.mockResolvedValue(
 				makeWorkflowEntity({
 					nodes: [
 						makeStartNode(),
-						readNode('Read Seeded', { __rl: true, mode: 'list', value: 'dt-seeded' }),
-						// Spelt in another case: the node resolves names case-insensitively.
-						readNode('Read Named', { __rl: true, mode: 'name', value: 'stock [SEED 1a2b3c4d]' }),
-						readNode('Read Other', { __rl: true, mode: 'id', value: 'dt-other' }),
-						// A name the seed did not create stays pinned.
-						readNode('Read Unseeded', { __rl: true, mode: 'name', value: 'Orders' }),
+						dataTableNode('Read Seeded', { __rl: true, mode: 'id', value: 'dt-seeded' }),
+					],
+				}) as never,
+			);
+
+			await service.executeWithLlmMock('wf-1', makeUser(), { seededDataTableIds: ['dt-seeded'] });
+
+			expect(dataTableService.findDataTablesByIds).not.toHaveBeenCalled();
+			expect(generateDataTableRowsMock).not.toHaveBeenCalled();
+			expect(dataTableService.clearRows).not.toHaveBeenCalled();
+		});
+
+		it("does not touch a table outside the workflow's project", async () => {
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(
+				makeWorkflowEntity({
+					nodes: [
+						makeStartNode(),
+						dataTableNode('Read', { __rl: true, mode: 'id', value: 'dt-9' }),
 					],
 				}) as never,
 			);
 			dataTableService.findDataTablesByIds.mockResolvedValue([
-				{ id: 'dt-seeded', name: 'Customers' },
-				{ id: 'dt-named', name: 'Stock [seed 1a2b3c4d]' },
+				table('dt-9', 'Elsewhere', 'proj-other'),
 			] as never);
-
-			await service.executeWithLlmMock('wf-1', makeUser(), {
-				seededDataTableIds: ['dt-seeded', 'dt-named'],
-			});
-
-			expect(dataTableService.findDataTablesByIds).toHaveBeenCalledWith(['dt-seeded', 'dt-named']);
-			const liveReads = identifyNodesForPinDataMock.mock.calls[0][2];
-			expect([...(liveReads ?? [])]).toEqual(['Read Seeded', 'Read Named']);
-		});
-
-		it('pins every read when the caller seeded no table', async () => {
-			workflowFinderService.findWorkflowForUser.mockResolvedValue(
-				makeWorkflowEntity({
-					nodes: [makeStartNode(), readNode('Read', { __rl: true, mode: 'id', value: 'dt-1' })],
-				}) as never,
-			);
 
 			await service.executeWithLlmMock('wf-1', makeUser());
 
-			expect([...(identifyNodesForPinDataMock.mock.calls[0][2] ?? [])]).toEqual([]);
+			expect(generateDataTableRowsMock).not.toHaveBeenCalled();
+			expect(dataTableService.clearRows).not.toHaveBeenCalled();
+		});
+
+		it('returns a framework failure when row generation fails', async () => {
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(
+				makeWorkflowEntity({
+					nodes: [
+						makeStartNode(),
+						dataTableNode('Read', { __rl: true, mode: 'id', value: 'dt-1' }),
+					],
+				}) as never,
+			);
+			dataTableService.findDataTablesByIds.mockResolvedValue([table('dt-1', 'Posts')] as never);
+			generateDataTableRowsMock.mockRejectedValue(new Error('model down'));
+
+			const result = await service.executeWithLlmMock('wf-1', makeUser());
+
+			expect(result.success).toBe(false);
+			expect(result.errors).toEqual(['FRAMEWORK ISSUE: Data Table preparation failed: model down']);
+			expect(logger.error).toHaveBeenCalledWith(
+				'[EvalMock] Data Table preparation failed: model down',
+			);
+			expect(workflowRunner.run).not.toHaveBeenCalled();
+		});
+
+		it('reports rows that need a createdAt or updatedAt time as a framework failure, before it touches a table', async () => {
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(
+				makeWorkflowEntity({
+					nodes: [
+						makeStartNode(),
+						dataTableNode('Read', { __rl: true, mode: 'id', value: 'dt-1' }),
+					],
+				}) as never,
+			);
+			dataTableService.findDataTablesByIds.mockResolvedValue([table('dt-1', 'Posts')] as never);
+			generateDataTableRowsMock.mockResolvedValue({
+				rowsByTable: { Posts: [{ title: 'Old post' }] },
+				warnings: [],
+				timestampedTables: ['Posts'],
+			});
+
+			const result = await service.executeWithLlmMock('wf-1', makeUser());
+
+			expect(result.errors).toEqual([
+				'FRAMEWORK ISSUE: Data Table preparation failed: the scenario gives rows of "Posts" a createdAt or updatedAt time, and the eval cannot set those columns',
+			]);
+			expect(dataTableService.clearRows).not.toHaveBeenCalled();
+			expect(workflowRunner.run).not.toHaveBeenCalled();
+		});
+
+		it('passes dropped-column warnings on to the verification hints', async () => {
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(
+				makeWorkflowEntity({
+					nodes: [
+						makeStartNode(),
+						dataTableNode('Read', { __rl: true, mode: 'id', value: 'dt-1' }),
+					],
+				}) as never,
+			);
+			dataTableService.findDataTablesByIds.mockResolvedValue([table('dt-1', 'Posts')] as never);
+			generateDataTableRowsMock.mockResolvedValue({
+				rowsByTable: {},
+				warnings: ['Data table rows for "Posts" named unknown columns, dropped: url'],
+				timestampedTables: [],
+			});
+
+			const result = await service.executeWithLlmMock('wf-1', makeUser());
+
+			expect(result.hints?.warnings).toContain(
+				'Data table rows for "Posts" named unknown columns, dropped: url',
+			);
+		});
+
+		it('warns, and touches no table, when a node picks its table with an expression', async () => {
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(
+				makeWorkflowEntity({
+					nodes: [
+						makeStartNode(),
+						dataTableNode('Read', { __rl: true, mode: 'id', value: '={{ $json.tableId }}' }),
+					],
+				}) as never,
+			);
+
+			const result = await service.executeWithLlmMock('wf-1', makeUser());
+
+			expect(result.hints?.warnings).toContain(
+				'Data Table node "Read" picks its table with an expression, so the eval cannot prepare its rows; it reads whatever the table holds',
+			);
+			expect(dataTableService.findDataTablesByIds).not.toHaveBeenCalled();
+			expect(dataTableService.clearRows).not.toHaveBeenCalled();
+		});
+
+		it('finishes filling the tables before it reports a pin data failure', async () => {
+			const bypass = {
+				id: 'pg',
+				name: 'Read Orders',
+				type: 'n8n-nodes-base.postgres',
+				typeVersion: 1,
+				position: [0, 0],
+				parameters: {},
+			} as INode;
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(
+				makeWorkflowEntity({
+					nodes: [
+						makeStartNode(),
+						bypass,
+						dataTableNode('Read', { __rl: true, mode: 'id', value: 'dt-1' }),
+					],
+				}) as never,
+			);
+			identifyNodesForPinDataMock.mockReturnValue([bypass]);
+			generatePinDataMock.mockRejectedValue(new Error('pin generator down'));
+			dataTableService.findDataTablesByIds.mockResolvedValue([table('dt-1', 'Posts')] as never);
+			generateDataTableRowsMock.mockImplementation(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 20));
+				return { rowsByTable: {}, warnings: [], timestampedTables: [] };
+			});
+
+			const result = await service.executeWithLlmMock('wf-1', makeUser());
+
+			expect(result.errors).toEqual([
+				'FRAMEWORK ISSUE: Phase 1.5 pin data generation failed: pin generator down',
+			]);
+			expect(dataTableService.clearRows).toHaveBeenCalledWith('dt-1', 'proj-1');
+		});
+
+		it('skips the preparation for a workflow without Data Table nodes', async () => {
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(makeWorkflowEntity() as never);
+
+			await service.executeWithLlmMock('wf-1', makeUser());
+
 			expect(ownershipService.getWorkflowProjectCached).not.toHaveBeenCalled();
+			expect(generateDataTableRowsMock).not.toHaveBeenCalled();
 		});
 	});
 
@@ -2356,6 +2721,334 @@ describe('EvalExecutionService', () => {
 	});
 
 	// ── reserved node names ──────────────────────────────────────────
+
+	describe('simulated-services runs', () => {
+		type Sim = NonNullable<InstanceAiEvalExecutionRequest['sim']>;
+		// A mock run with the `sim` option: the caller gives the trigger and what the gym issued.
+		const simRequest = (
+			sim: Partial<Sim> = {},
+			overrides: Partial<InstanceAiEvalExecutionRequest> = {},
+		) =>
+			({
+				startNodeName: 'Webhook',
+				triggerItems: [{ body: { email: 'ada@example.com' } }],
+				sim: {
+					nodeParameters: { 'HTTP Request': { url: 'https://slack.com/api/chat.postMessage' } },
+					credentials: [
+						{ nodeName: 'HTTP Request', type: 'slackApi', data: { accessToken: 'xoxb-1' } },
+					],
+					simHosts: ['slack.com'],
+					simTenant: 'ev-1',
+					...sim,
+				},
+				...overrides,
+			}) as InstanceAiEvalExecutionRequest;
+
+		beforeEach(() => {
+			simGym.tenant.mockResolvedValue({ run: vi.fn() });
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(makeWorkflowEntity() as never);
+			ownershipService.getWorkflowProjectCached.mockResolvedValue({ id: 'proj-1' } as never);
+			credentialsService.createUnmanagedCredential.mockResolvedValue({ id: 'cred-1' } as never);
+			credentialsService.delete.mockResolvedValue(true);
+		});
+
+		it('refuses to run when the AI Gym has no such tenant', async () => {
+			simGym.tenant.mockRejectedValue(new Error('tenant ev-1 not found (404)'));
+
+			const result = await service.executeWithLlmMock('wf-1', makeUser(), simRequest());
+
+			expect(result.success).toBe(false);
+			expect(result.errors[0]).toBe('FRAMEWORK ISSUE: tenant ev-1 not found (404)');
+			expect(simGym.tenant).toHaveBeenCalledWith('ev-1');
+			expect(workflowRunner.run).not.toHaveBeenCalled();
+			expect(credentialsService.createUnmanagedCredential).not.toHaveBeenCalled();
+		});
+
+		it('refuses a request that names nodes the workflow does not have', async () => {
+			const result = await service.executeWithLlmMock(
+				'wf-1',
+				makeUser(),
+				simRequest({ nodeParameters: { Ghost: {} } }),
+			);
+
+			expect(result.errors[0]).toContain('Ghost');
+			expect(workflowRunner.run).not.toHaveBeenCalled();
+			expect(credentialsService.createUnmanagedCredential).not.toHaveBeenCalled();
+		});
+
+		it("records a polling trigger's first poll, as when its workflow is published", async () => {
+			mockGetBase.mockResolvedValue({ credentialsHelper: { resolve: vi.fn() } });
+			const poll = vi.fn(async function (this: IPollFunctions) {
+				expect(this.getMode()).toBe('trigger');
+				this.getWorkflowStaticData('node').lastTimeChecked = 1_700_000_000;
+				return null;
+			});
+			nodeTypes.getByNameAndVersion.mockReturnValue({
+				description: { properties: [] } as unknown as INodeTypeDescription,
+				poll,
+			} as never);
+
+			const result = await service.pollWithSim('wf-1', makeUser(), {
+				startNodeName: 'Webhook',
+				credentials: [{ nodeName: 'Webhook', type: 'gmailOAuth2', data: { oauthTokenData: {} } }],
+				simHosts: ['gmail.googleapis.com'],
+				simTenant: 'ev-1',
+			});
+
+			expect(result).toEqual({ pollState: { 'node:Webhook': { lastTimeChecked: 1_700_000_000 } } });
+			expect(credentialsService.createUnmanagedCredential).toHaveBeenCalledTimes(1);
+			expect(credentialsService.delete).toHaveBeenCalledWith(expect.anything(), 'cred-1');
+			expect(workflowRunner.run).not.toHaveBeenCalled();
+		});
+
+		it('starts the run from what the polling trigger returns when it polls again with that state', async () => {
+			const pollData = { credentialsHelper: { resolve: vi.fn() } } as Record<string, unknown>;
+			mockGetBase.mockResolvedValue(pollData);
+			let seenState: unknown;
+			const poll = vi.fn(async function (this: IPollFunctions) {
+				seenState = { ...this.getWorkflowStaticData('node') };
+				return [[{ json: { id: 'msg-1', threadId: 'thr-1' } }]];
+			});
+			nodeTypes.getByNameAndVersion.mockReturnValue({
+				description: { properties: [], group: ['trigger'] } as unknown as INodeTypeDescription,
+				poll,
+			} as never);
+
+			const result = await service.executeWithLlmMock(
+				'wf-1',
+				makeUser(),
+				simRequest(
+					{ pollState: { 'node:Webhook': { lastTimeChecked: 1_700_000_000 } } },
+					{ triggerItems: undefined },
+				),
+			);
+
+			expect(result.errors).toEqual([]);
+			expect(seenState).toEqual({ lastTimeChecked: 1_700_000_000 });
+			expect(pollData.nodeRequestGuard).toEqual(expect.any(Function));
+			const runArg = workflowRunner.run.mock.calls[0][0] as unknown as {
+				pinData: Record<string, unknown[]>;
+				workflowData: { staticData?: unknown };
+			};
+			expect(runArg.pinData.Webhook).toEqual([{ json: { id: 'msg-1', threadId: 'thr-1' } }]);
+			expect(runArg.workflowData.staticData).toBeUndefined();
+			expect(result.hints.triggerContent).toEqual({ id: 'msg-1', threadId: 'thr-1' });
+			expect(result.nodeResults.Webhook?.runTimes?.[0]?.startTime).toEqual(expect.any(Number));
+		});
+
+		it('refuses a start node that is not a start node of the workflow', async () => {
+			const result = await service.executeWithLlmMock(
+				'wf-1',
+				makeUser(),
+				simRequest({}, { startNodeName: 'HTTP Request' }),
+			);
+
+			expect(result.errors[0]).toContain('"HTTP Request" is not a start node');
+			expect(workflowRunner.run).not.toHaveBeenCalled();
+		});
+
+		it("returns the trigger's own poll error without the framework prefix", async () => {
+			mockGetBase.mockResolvedValue({ credentialsHelper: { resolve: vi.fn() } });
+			nodeTypes.getByNameAndVersion.mockReturnValue({
+				description: { properties: [], group: ['trigger'] } as unknown as INodeTypeDescription,
+				poll: vi.fn(async () => {
+					await Promise.resolve();
+					throw new Error('400: invalid filter');
+				}),
+			} as never);
+
+			const result = await service.pollWithSim('wf-1', makeUser(), {
+				startNodeName: 'Webhook',
+				simHosts: ['gmail.googleapis.com'],
+				simTenant: 'ev-1',
+			});
+
+			expect(result).toEqual({ pollState: {}, error: '400: invalid filter' });
+		});
+
+		it('treats a node that sends no request as a mock run does', async () => {
+			// A node the mock answers whole: no simulated service can serve it.
+			identifyNodesForRunMockMock.mockReturnValue([
+				{ name: 'Query Orders', type: 'n8n-nodes-base.postgres' } as INode,
+			]);
+			let configured: Record<string, unknown> = {};
+			workflowRunner.run.mockImplementation(async (data) => {
+				const ad = makeMockedAdditionalData() as Record<string, unknown>;
+				await data.configureAdditionalData?.(ad as never);
+				configured = ad;
+				return DB_EXECUTION_ID;
+			});
+
+			const result = await service.executeWithLlmMock('wf-1', makeUser(), simRequest());
+
+			expect(result.errors).toEqual([]);
+			expect(result.hints.warnings).toEqual([]);
+			expect(configured.evalNodeMockHandler).toEqual(expect.any(Function));
+			expect(configured.nodeRequestGuard).toEqual(expect.any(Function));
+		});
+
+		it('deletes the issued credentials when the run throws', async () => {
+			workflowRunner.run.mockRejectedValue(new Error('runner down'));
+
+			const result = await service.executeWithLlmMock('wf-1', makeUser(), simRequest());
+
+			expect(result.success).toBe(false);
+			expect(credentialsService.delete).toHaveBeenCalledWith(expect.anything(), 'cred-1');
+		});
+
+		it('gives a request to the LLM mock unless a simulated service answers its host', async () => {
+			const mocked = { statusCode: 200, headers: {}, body: { id: 'inv_1' } };
+			const llmMock = vi.fn().mockResolvedValue(mocked);
+			createLlmMockHandlerMock.mockReturnValue(llmMock);
+			let handler: EvalLlmMockHandler | undefined;
+			workflowRunner.run.mockImplementation(async (data) => {
+				const ad = makeMockedAdditionalData() as { evalLlmMockHandler?: EvalLlmMockHandler };
+				await data.configureAdditionalData?.(ad as never);
+				handler = ad.evalLlmMockHandler;
+				return DB_EXECUTION_ID;
+			});
+
+			await service.executeWithLlmMock('wf-1', makeUser(), simRequest());
+			const node = { name: 'HTTP Request', type: 'n8n-nodes-base.httpRequest' } as INode;
+
+			// No answer: core goes on to credential auth, and then to the request guard.
+			expect(
+				await handler?.({ url: 'https://slack.com/api/chat.postMessage' }, node),
+			).toBeUndefined();
+			expect(llmMock).not.toHaveBeenCalled();
+			expect(await handler?.({ url: 'https://billing.acme.example/v1/invoices' }, node)).toBe(
+				mocked,
+			);
+		});
+
+		it('gives the LLM mock a node of a service with no data, also on a simulated host', async () => {
+			const mocked = { statusCode: 200, headers: {}, body: { ok: true } };
+			const llmMock = vi.fn().mockResolvedValue(mocked);
+			createLlmMockHandlerMock.mockReturnValue(llmMock);
+			let handler: EvalLlmMockHandler | undefined;
+			workflowRunner.run.mockImplementation(async (data) => {
+				const ad = makeMockedAdditionalData() as { evalLlmMockHandler?: EvalLlmMockHandler };
+				await data.configureAdditionalData?.(ad as never);
+				handler = ad.evalLlmMockHandler;
+				return DB_EXECUTION_ID;
+			});
+
+			await service.executeWithLlmMock('wf-1', makeUser(), simRequest({ mockNodes: ['Webhook'] }));
+			const request = { url: 'https://slack.com/api/chat.postMessage' };
+
+			expect(await handler?.(request, { name: 'Webhook' } as INode)).toBe(mocked);
+			expect(await handler?.(request, { name: 'HTTP Request' } as INode)).toBeUndefined();
+		});
+
+		it('reports a host no simulated service serves when the run then fails', async () => {
+			workflowRunner.run.mockImplementation(async (data) => {
+				const ad = makeMockedAdditionalData() as { nodeRequestGuard?: NodeRequestGuard };
+				await data.configureAdditionalData?.(ad as never);
+				const options = { url: 'https://reports.example.com/x' };
+				await ad
+					.nodeRequestGuard?.(options, { name: 'HTTP Request' } as INode, {
+						library: 'axios',
+						options,
+					})
+					.catch(() => {});
+				throw new Error('runner down');
+			});
+
+			const result = await service.executeWithLlmMock('wf-1', makeUser(), simRequest());
+
+			expect(result.success).toBe(false);
+			expect(result.hints.warnings).toEqual([
+				'SIM NOT COVERED: reports.example.com is not served by the simulated services',
+			]);
+		});
+
+		it('runs the stored workflow with the issued credential, the bound parameters and the trigger items', async () => {
+			const stored = makeWorkflowEntity();
+			stored.nodes[1].credentials = { httpHeaderAuth: { id: 'real-1', name: 'Real header auth' } };
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(stored as never);
+			let configured: Record<string, unknown> = {};
+			workflowRunner.run.mockImplementation(async (data) => {
+				const ad = makeMockedAdditionalData() as Record<string, unknown>;
+				await data.configureAdditionalData?.(ad as never);
+				configured = ad;
+				return DB_EXECUTION_ID;
+			});
+
+			const result = await service.executeWithLlmMock('wf-1', makeUser(), simRequest());
+
+			expect(result.errors).toEqual([]);
+			expect(result.executionId).toBe(DB_EXECUTION_ID);
+			expect(credentialsService.createUnmanagedCredential).toHaveBeenCalledWith(
+				expect.objectContaining({
+					type: 'slackApi',
+					data: { accessToken: 'xoxb-1' },
+					projectId: 'proj-1',
+				}),
+				expect.anything(),
+			);
+			const runArg = workflowRunner.run.mock.calls[0][0] as unknown as {
+				workflowData: IWorkflowBase;
+				pinData: Record<string, unknown[]>;
+			};
+			const httpNode = runArg.workflowData.nodes.find((n) => n.name === 'HTTP Request');
+			expect(httpNode?.credentials).toEqual({
+				slackApi: { id: 'cred-1', name: '[eval-sim] slackApi' },
+			});
+			expect(httpNode?.parameters).toEqual({ url: 'https://slack.com/api/chat.postMessage' });
+			expect(runArg.pinData.Webhook).toEqual([{ json: { body: { email: 'ada@example.com' } } }]);
+			expect(configured.nodeRequestGuard).toEqual(expect.any(Function));
+			expect(configured.credentialsHelper).toBeInstanceOf(EvalMockedCredentialsHelper);
+			expect(credentialsService.delete).toHaveBeenCalledWith(expect.anything(), 'cred-1');
+		});
+
+		it('answers the model turns of an AI chain through the wire server', async () => {
+			const stored = makeWorkflowEntity();
+			stored.nodes.push(
+				{
+					id: 'node-3',
+					name: 'Chain',
+					type: '@n8n/n8n-nodes-langchain.chainLlm',
+					typeVersion: 1,
+					position: [400, 0],
+					parameters: {},
+				} as INode,
+				{
+					id: 'node-4',
+					name: 'Model',
+					type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+					typeVersion: 1,
+					position: [400, 200],
+					parameters: {},
+				} as INode,
+			);
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(stored as never);
+			partitionAiRootsMock.mockReturnValue({ unpinNodes: ['Chain'], pinNodes: [], autoPinned: [] });
+			vi.mocked(buildVendorLlmRouting).mockReturnValue({
+				subNodeToRoot: new Map([['Model', 'Chain']]),
+				rootToSubNode: new Map(),
+			} as never);
+			nodeTypes.getByNameAndVersion.mockReturnValue({
+				description: {
+					properties: [],
+					group: ['trigger'],
+					credentials: [{ name: 'openAiApi' }],
+				} as unknown as INodeTypeDescription,
+			} as never);
+
+			const result = await service.executeWithLlmMock('wf-1', makeUser(), simRequest());
+
+			expect(result.errors).toEqual([]);
+			expect(mockWireServerStart).toHaveBeenCalledTimes(1);
+			// The model sub-node gets a mock credential at run time, as in mock mode: none is stored for it.
+			const runArg = workflowRunner.run.mock.calls[0][0] as unknown as {
+				workflowData: IWorkflowBase;
+			};
+			expect(
+				runArg.workflowData.nodes.find((n) => n.name === 'Model')?.credentials,
+			).toBeUndefined();
+			expect(mockWireServerStop).toHaveBeenCalledTimes(1);
+		});
+	});
 
 	describe('reserved node names', () => {
 		// Object literals cannot express an own "__proto__" key; this mirrors the

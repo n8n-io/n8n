@@ -1,11 +1,14 @@
 import { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import type { IWorkflowSettings } from 'n8n-workflow';
 import { Workflow } from 'n8n-workflow';
+import type { IWorkflowSettings } from 'n8n-workflow';
 
 import { WorkflowFinderService } from './workflow-finder.service';
-import { WorkflowPublishedDataService } from './workflow-published-data.service';
+import {
+	WorkflowPublishedDataService,
+	WorkflowVersionedSettingsService,
+} from '@n8n/backend-services';
 
 import { SubworkflowPolicyDenialError } from '@/errors/subworkflow-policy-denial.error';
 import { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks/subworkflow-policy-checker';
@@ -21,44 +24,8 @@ export type ErrorWorkflowProblem =
 	| { reason: 'not-found' }
 	| { reason: 'not-published'; name: string }
 	| { reason: 'no-error-trigger'; name: string; errorTriggerType: string }
-	| { reason: 'caller-policy'; name: string };
-
-/**
- * True when the setting holds an n8n expression.
- *
- * Nothing ever evaluates it. `executeErrorWorkflow` reads `settings.errorWorkflow`
- * and passes it to the error-workflow lookup verbatim, so a stored `=…` string is
- * used as a literal workflow id and can never match one — the handler silently
- * never runs. The editor's setting is a workflow picker and cannot produce this;
- * only a caller that writes settings directly (API, MCP) can. Such callers should
- * reject it rather than save a reference that is dead on arrival.
- */
-export function isExpressionErrorWorkflowId(
-	errorWorkflow: IWorkflowSettings['errorWorkflow'],
-): boolean {
-	return typeof errorWorkflow === 'string' && errorWorkflow.startsWith('=');
-}
-
-/**
- * The workflow id `settings.errorWorkflow` actually points at, or undefined when
- * the setting names no concrete workflow: cleared (`DEFAULT`), or an expression.
- *
- * An expression yields undefined because there is no id to validate, NOT because
- * it is a usable value — see {@link isExpressionErrorWorkflowId}.
- */
-export function staticErrorWorkflowId(
-	errorWorkflow: IWorkflowSettings['errorWorkflow'],
-): string | undefined {
-	if (
-		typeof errorWorkflow !== 'string' ||
-		errorWorkflow === '' ||
-		errorWorkflow === 'DEFAULT' ||
-		isExpressionErrorWorkflowId(errorWorkflow)
-	) {
-		return undefined;
-	}
-	return errorWorkflow;
-}
+	| { reason: 'caller-policy'; name: string }
+	| { reason: 'engine-mismatch'; name: string };
 
 /**
  * Validates a `settings.errorWorkflow` reference at write time.
@@ -66,8 +33,9 @@ export function staticErrorWorkflowId(
  * Runtime runs the named workflow with the failed run's context and checks only
  * the target's own caller policy, so nothing downstream establishes that the
  * person who wrote the setting may point at that workflow at all. Checking on
- * write also catches the three ways a link silently never fires: the target is
- * gone, unpublished, or has no Error Trigger.
+ * write also catches the four ways a link silently never fires: the target is
+ * gone, unpublished, has no Error Trigger, or runs on engine v1 while the
+ * workflow runs on engine v2.
  *
  * Callers must only run this when the reference actually changes, so a workflow
  * that already carries a stale link stays saveable.
@@ -80,16 +48,23 @@ export class ErrorWorkflowValidationService {
 		private readonly workflowFinderService: WorkflowFinderService,
 		private readonly workflowPublishedDataService: WorkflowPublishedDataService,
 		private readonly subworkflowPolicyChecker: SubworkflowPolicyChecker,
+		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
 	) {}
 
-	/** The problem with the reference, or undefined when it is usable. */
+	/**
+	 * The problem with the reference, or undefined when it is usable.
+	 *
+	 * @param parentEngineType The engine of the workflow that names the error workflow, after the write.
+	 */
 	async findProblem({
 		errorWorkflowId,
 		parentWorkflowId,
+		parentEngineType,
 		user,
 	}: {
 		errorWorkflowId: string;
 		parentWorkflowId: string;
+		parentEngineType?: IWorkflowSettings['engineType'];
 		user: User;
 	}): Promise<ErrorWorkflowProblem | undefined> {
 		const { useWorkflowPublicationService } = this.globalConfig.workflows;
@@ -117,21 +92,30 @@ export class ErrorWorkflowValidationService {
 		// resolves it differently depending on the publication service flag — mirror
 		// WorkflowExecutionService.loadErrorWorkflowData exactly so we neither reject a
 		// workflow runtime would run nor accept a version runtime will not use.
-		const publishedNodes = useWorkflowPublicationService
+		const publishedVersion = useWorkflowPublicationService
 			? (await this.workflowPublishedDataService.getPublishedWorkflowData(errorWorkflowId))
-					?.publishedVersion.nodes
-			: errorWorkflow.activeVersionId && errorWorkflow.activeVersion
-				? (errorWorkflow.activeVersion.nodes ?? [])
+					?.publishedVersion
+			: errorWorkflow.activeVersionId
+				? (errorWorkflow.activeVersion ?? undefined)
 				: undefined;
 
-		if (!publishedNodes) return { reason: 'not-published', name: errorWorkflow.name };
+		if (!publishedVersion) return { reason: 'not-published', name: errorWorkflow.name };
 
-		const hasErrorTrigger = publishedNodes.some(
+		const hasErrorTrigger = (publishedVersion.nodes ?? []).some(
 			(node) => node.type === errorTriggerType && node.disabled !== true,
 		);
 
 		if (!hasErrorTrigger) {
 			return { reason: 'no-error-trigger', name: errorWorkflow.name, errorTriggerType };
+		}
+
+		// Engine v2 starts only an error workflow on engine v2. A v1 workflow may name either.
+		const publishedSettings = this.workflowVersionedSettings.forPublishedRun(
+			errorWorkflow.settings,
+			publishedVersion,
+		);
+		if (parentEngineType === 'v2' && publishedSettings?.engineType !== 'v2') {
+			return { reason: 'engine-mismatch', name: errorWorkflow.name };
 		}
 
 		// Runtime blocks the error workflow if this workflow may not call it as a

@@ -20,6 +20,9 @@ const effectiveIconSize = computed(function getEffectiveIconSize(): IconSize {
 		case 'large':
 		case 'xlarge':
 			return 'xlarge';
+		case 'xsmall':
+		case 'xxsmall':
+			return 'small';
 		default:
 			return 'medium';
 	}
@@ -58,7 +61,12 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 			:size="effectiveIconSize"
 		/>
 		<slot name="leading" />
-		<N8nText :class="$style.label" :step="effectiveTextSize" bold>
+		<N8nText
+			v-if="$slots.default"
+			:class="[$style.label, { [$style.hasIcon]: props.leadingIcon || props.trailingIcon }]"
+			:step="effectiveTextSize"
+			bold
+		>
 			<slot></slot>
 		</N8nText>
 		<slot name="trailing" />
@@ -91,11 +99,10 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 	--n8n-badge--padding-inline-end: var(--spacing--2xs);
 	--n8n-badge--gap: var(--spacing--4xs);
 	--n8n-badge--radius: var(--radius--xs);
-	--n8n-badge--label-shift: 0;
 
 	border-radius: var(--n8n-badge--radius);
 	gap: var(--n8n-badge--gap);
-	background-color: var(--n8n-badge--background);
+	background: var(--n8n-badge--background);
 	border: 1px solid var(--n8n-badge--border-color);
 	height: var(--n8n-badge--height);
 	padding-inline: var(--n8n-badge--padding-inline-start) var(--n8n-badge--padding-inline-end);
@@ -104,7 +111,6 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 
 .label {
 	@include utils.utils-ellipsis;
-	transform: translateY(var(--n8n-badge--label-shift));
 }
 
 .clickable {
@@ -134,7 +140,6 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 	--n8n-badge--padding-inline-start: var(--spacing--2xs);
 	--n8n-badge--padding-inline-end: var(--spacing--2xs);
 	--n8n-badge--radius: var(--radius--2xs);
-	--n8n-badge--label-shift: 1px;
 }
 
 .xsmall {
@@ -142,28 +147,24 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 	--n8n-badge--padding-inline-start: var(--spacing--2xs);
 	--n8n-badge--padding-inline-end: var(--spacing--2xs);
 	--n8n-badge--radius: var(--radius--2xs);
-	--n8n-badge--label-shift: 1px;
 }
 
 .small {
 	--n8n-badge--height: var(--height--sm);
 	--n8n-badge--padding-inline-start: var(--spacing--2xs);
 	--n8n-badge--padding-inline-end: var(--spacing--2xs);
-	--n8n-badge--label-shift: 0;
 }
 
 .medium {
 	--n8n-badge--height: var(--height--md);
 	--n8n-badge--padding-inline-start: var(--spacing--xs);
 	--n8n-badge--padding-inline-end: var(--spacing--xs);
-	--n8n-badge--label-shift: 0;
 }
 
 .large {
 	--n8n-badge--height: var(--height--lg);
 	--n8n-badge--padding-inline-start: var(--spacing--sm);
 	--n8n-badge--padding-inline-end: var(--spacing--sm);
-	--n8n-badge--label-shift: 0;
 }
 
 .xlarge {
@@ -171,7 +172,6 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 	--n8n-badge--padding-inline-start: var(--spacing--sm);
 	--n8n-badge--padding-inline-end: var(--spacing--sm);
 	--n8n-badge--radius: var(--radius--sm);
-	--n8n-badge--label-shift: 0;
 }
 
 .filled {
@@ -182,7 +182,8 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 
 .primary {
 	--n8n-badge--background: var(--background--brand);
-	--n8n-badge--text-color: var(--color--neutral-white);
+	--n8n-badge--text-color: var(--color--neutral-black);
+	box-shadow: var(--shadow--xs);
 }
 
 .secondary {
@@ -234,11 +235,18 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 	flex-shrink: 0;
 	opacity: 0.9;
 }
+
 .leadingIcon + .label {
 	margin-inline-end: calc(var(--n8n-badge--padding-inline-end) * 0.2);
 }
 
 .label + .trailingIcon {
 	margin-inline-start: calc(var(--n8n-badge--padding-inline-start) * 0.2);
+}
+
+/* At small sizes the capitals sit above the middle of the icon. A label without an icon stays put. */
+.xxsmall .hasIcon,
+.xsmall .hasIcon {
+	transform: translateY(1px);
 }
 </style>

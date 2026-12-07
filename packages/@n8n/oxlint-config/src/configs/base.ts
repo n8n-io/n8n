@@ -218,6 +218,7 @@ export const baseConfig = defineConfig({
 		'unused-imports/no-unused-imports': 'error',
 
 		'n8n-local-rules/no-application-error': 'error',
+		'n8n-local-rules/no-base-error-import-from-workflow': 'error',
 		'n8n-local-rules/no-aws-credential-discovery-imports': 'error',
 		'n8n-local-rules/no-internal-package-import': 'error',
 		'n8n-local-rules/no-interpolation-in-regular-string': 'error',
@@ -227,6 +228,7 @@ export const baseConfig = defineConfig({
 		'n8n-local-rules/no-raw-enum': 'error',
 		'n8n-local-rules/no-type-only-import-in-di': 'error',
 		'n8n-local-rules/no-unsealed-credentials-entity-write': 'error',
+		'n8n-local-rules/no-unsealed-execution-entity-write': 'error',
 		'n8n-local-rules/no-unsealed-workflow-entity-write': 'error',
 		'n8n-local-rules/no-unneeded-backticks': 'error',
 		'n8n-local-rules/no-unused-param-in-catch-clause': 'error',

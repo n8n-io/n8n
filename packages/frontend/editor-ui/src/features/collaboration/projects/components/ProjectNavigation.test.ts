@@ -4,7 +4,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { waitFor } from '@testing-library/vue';
 import { AGENTS_N8N_CHAT_FLAG } from '@n8n/api-types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { promotionEventBus } from '@/features/integrations/promotions.ee/promotions.eventBus';
+import { promotionEventBus } from '@n8n/frontend-module-promotions';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
 import { usePostHog } from '@/app/stores/posthog.store';
@@ -131,7 +131,6 @@ describe('ProjectsNavigation', () => {
 			'instance-ai': {
 				enabled: true,
 				mcpConnectionsAvailable: true,
-				localGatewayDisabled: false,
 				browserUseEnabled: true,
 				proxyEnabled: false,
 				cloudManaged: false,
@@ -140,6 +139,8 @@ describe('ProjectsNavigation', () => {
 				workflowBuilderAvailable: true,
 				sandboxUnavailableReason: null,
 				runDebugEnabled: false,
+				workflowSuggestionsEnabled: false,
+				assistantAgentEnabled: false,
 			},
 		};
 	}
@@ -162,6 +163,7 @@ describe('ProjectsNavigation', () => {
 
 	function enableFlag() {
 		n8nChatFlagRef.value = true;
+		usersStore.currentUser = { globalScopes: ['agent:execute'] } as never;
 		// createTestingPinia stubs every store function (including `getVariant`) as a
 		// no-op, so the telemetry payload's variant string must be forced this way too.
 		mockedStore(usePostHog).getVariant.mockImplementation((flag) =>
@@ -357,7 +359,64 @@ describe('ProjectsNavigation', () => {
 			expect(queryByText('Assistant')).toBeNull();
 		});
 
-		it('uses the new-chat icon on "New chat" and the AI sparkle on Assistant threads', async () => {
+		it('keeps Assistant and skips agent threads when the user cannot execute an agent', () => {
+			setupInstanceAiMember();
+			n8nChatFlagRef.value = true;
+			usersStore.currentUser = { globalScopes: [] } as never;
+			projectsStore.myProjects = [{ ...createProjectListItem('team'), scopes: ['agent:update'] }];
+			const agentThreadsStore = mockedStore(useAgentN8nChatThreadsStore);
+
+			const { getByTestId, queryByText } = renderComponent({
+				props: { collapsed: false },
+				global: {
+					stubs: {
+						N8nChatHintPopover: {
+							props: ['active'],
+							template:
+								'<div data-test-id="sidebar-hint-popover" :data-active="String(active)"><slot /></div>',
+						},
+					},
+				},
+			});
+
+			expect(getByTestId('project-instance-ai-menu-item').textContent).toContain('Assistant');
+			expect(queryByText('New chat')).toBeNull();
+			expect(agentThreadsStore.fetchRecent).not.toHaveBeenCalled();
+			expect(getByTestId('sidebar-hint-popover')).toHaveAttribute('data-active', 'false');
+
+			const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+			document.dispatchEvent(new Event('visibilitychange'));
+			hidden.mockRestore();
+
+			expect(agentThreadsStore.fetchRecent).not.toHaveBeenCalled();
+		});
+
+		it('shows New chat when the user can execute an agent in one project', () => {
+			setupInstanceAiMember();
+			n8nChatFlagRef.value = true;
+			usersStore.currentUser = { globalScopes: [] } as never;
+			projectsStore.myProjects = [{ ...createProjectListItem('team'), scopes: ['agent:execute'] }];
+			const agentThreadsStore = mockedStore(useAgentN8nChatThreadsStore);
+
+			const { getByTestId } = renderComponent({
+				props: { collapsed: false },
+				global: {
+					stubs: {
+						N8nChatHintPopover: {
+							props: ['active'],
+							template:
+								'<div data-test-id="sidebar-hint-popover" :data-active="String(active)"><slot /></div>',
+						},
+					},
+				},
+			});
+
+			expect(getByTestId('project-instance-ai-menu-item').textContent).toContain('New chat');
+			expect(agentThreadsStore.fetchRecent).toHaveBeenCalledTimes(1);
+			expect(getByTestId('sidebar-hint-popover')).toHaveAttribute('data-active', 'true');
+		});
+
+		it('uses the new-chat icon on "New chat" and the Assistant icon on Assistant threads', async () => {
 			setupInstanceAiMember();
 			enableFlag();
 			mockedStore(useInstanceAiStore).threads = [
@@ -378,7 +437,7 @@ describe('ProjectsNavigation', () => {
 				),
 			).not.toBeNull();
 			expect(
-				getByTestId('instance-ai-sidebar-chats').querySelector('[data-icon="sparkles"]'),
+				getByTestId('instance-ai-sidebar-chats').querySelector('[data-icon="n8n-assistant"]'),
 			).not.toBeNull();
 		});
 
@@ -447,9 +506,33 @@ describe('ProjectsNavigation', () => {
 				{
 					item: 'new_chat',
 					variant: 'variant-a',
-					session_id: expect.any(String),
+					push_ref: expect.any(String),
 				},
 			);
+		});
+
+		it('closes the sidebar hint popover while the sidebar is collapsed', async () => {
+			setupInstanceAiMember();
+			enableFlag();
+
+			const { getByTestId, rerender } = renderComponent({
+				props: { collapsed: false },
+				global: {
+					stubs: {
+						N8nChatHintPopover: {
+							props: ['sideOffset', 'active'],
+							template:
+								'<div data-test-id="sidebar-hint-popover" :data-side-offset="sideOffset" :data-active="String(active)"><slot /></div>',
+						},
+					},
+				},
+			});
+
+			expect(getByTestId('sidebar-hint-popover')).toHaveAttribute('data-side-offset', '13');
+			expect(getByTestId('sidebar-hint-popover')).toHaveAttribute('data-active', 'true');
+
+			await rerender({ collapsed: true });
+			expect(getByTestId('sidebar-hint-popover')).toHaveAttribute('data-active', 'false');
 		});
 
 		it('tracks a telemetry event when a chat item is clicked', async () => {
@@ -475,7 +558,7 @@ describe('ProjectsNavigation', () => {
 					item: 'chat',
 					chat_type: 'agent',
 					variant: 'variant-a',
-					session_id: expect.any(String),
+					push_ref: expect.any(String),
 				},
 			);
 		});

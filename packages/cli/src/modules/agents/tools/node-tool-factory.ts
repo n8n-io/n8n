@@ -3,20 +3,28 @@ import { Tool } from '@n8n/agents/tool';
 import { createZodSchemaFromArgs, extractFromAIParameters } from '@n8n/ai-utilities/fromai-helpers';
 import type { AgentJsonToolConfig } from '@n8n/api-types';
 import { Container } from '@n8n/di';
+import { collectBinaryDataIds } from 'n8n-core';
 import type { JSONSchema7 } from 'json-schema';
 import type {
 	IDataObject,
+	INode,
 	INodeCredentialsDetails,
 	INodeParameters,
+	INodeType,
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
-import { nodeNameToToolName } from 'n8n-workflow';
+import { NodeHelpers, nodeNameToToolName } from 'n8n-workflow';
 import { z } from 'zod';
 
 import { resolveToolNodeType, type EphemeralNodeExecutor } from '@/node-execution';
-import { NodeTypes } from '@/node-types';
+import { NodeTypesProviderMissingError, NodeTypesProxy } from '@n8n/backend-services';
 
-import type { InstrumentToolAdditionalData } from '../agent-runtime-instrumentation';
+import { currentAgentId, currentChatId } from '../../mcp-guard/chat-scope';
+import { createNodeRequestGuard } from '../../mcp-guard/node-request-guard';
+import type { HydrationModel } from '../../mcp-guard/hydration-llm';
+import { AgentFileBridge, FILES_INPUT_SCHEMA } from '../agent-file-bridge.service';
+import type { InstrumentToolAdditionalData } from '../evaluation/agent-evaluation.contracts';
+import { getRunOperationContext } from '../utils/run-operation-context';
 import { toPolicyRefusalResult } from './policy-refusal';
 
 type NodeToolInputSchema = JSONSchema7 | z.ZodType;
@@ -24,6 +32,13 @@ type NodeToolInputSchema = JSONSchema7 | z.ZodType;
 export interface NodeToolFactoryContext {
 	executor: EphemeralNodeExecutor;
 	projectId: string;
+	/** Owner of the files that the tool returns. Absent for inline agents. */
+	agentId?: string;
+	/**
+	 * Set for a test chat when the mcp-guard is on. The node runs as guarded: its network calls go to
+	 * the guard, not to the real service. Absent on every other path.
+	 */
+	guardModel?: HydrationModel;
 	/** Eval-only additionalData decoration — absent on every production path. */
 	instrumentToolAdditionalData?: InstrumentToolAdditionalData;
 }
@@ -82,11 +97,19 @@ function createNativeStringToolInputSchema(description: string): z.ZodType {
 async function resolveInputSchema(
 	toolSchema: Extract<AgentJsonToolConfig, { type: 'node' }>,
 	ctx: NodeToolFactoryContext,
-): Promise<NodeToolInputSchema> {
+): Promise<{ schema: NodeToolInputSchema; acceptsFiles: boolean }> {
 	const collectedArguments = extractFromAIParameters(
 		(toolSchema.node.nodeParameters ?? {}) as INodeParameters,
 	);
-	if (collectedArguments.length > 0) return createZodSchemaFromArgs(collectedArguments);
+	// Supply-data tools take JSON only, so only these schemas accept files.
+	// A `$fromAI('files')` argument keeps its meaning, so the tool then takes no files.
+	if (collectedArguments.length > 0) {
+		const schema = createZodSchemaFromArgs(collectedArguments);
+		if (collectedArguments.some(({ key }) => key === 'files')) {
+			return { schema, acceptsFiles: false };
+		}
+		return { schema: schema.extend({ files: FILES_INPUT_SCHEMA }), acceptsFiles: true };
+	}
 
 	let nodeType;
 	const nodeTypeName = resolveToolNodeType(
@@ -94,14 +117,15 @@ async function resolveInputSchema(
 		toolSchema.node.nodeTypeVersion,
 	);
 	try {
-		nodeType = Container.get(NodeTypes).getByNameAndVersion(
+		nodeType = Container.get(NodeTypesProxy).getByNameAndVersion(
 			nodeTypeName,
 			toolSchema.node.nodeTypeVersion,
 		);
-	} catch {
+	} catch (error) {
+		if (error instanceof NodeTypesProviderMissingError) throw error;
 		// If the node type can't be resolved here, fall through — the executor
 		// will surface a clearer error at invocation time.
-		return { type: 'object', properties: {} };
+		return { schema: { type: 'object', properties: {} }, acceptsFiles: false };
 	}
 
 	if (typeof nodeType.supplyData === 'function') {
@@ -113,16 +137,77 @@ async function resolveInputSchema(
 			credentials: toExecutorCredentials(toolSchema.node.credentials) ?? null,
 		});
 
-		if (introspected) return introspected as NodeToolInputSchema;
+		if (introspected) {
+			return { schema: introspected as NodeToolInputSchema, acceptsFiles: false };
+		}
 
-		return createNativeStringToolInputSchema(
-			toolSchema.description ??
-				nodeType.description.description ??
-				`The query or input text to pass to ${toolSchema.node.nodeType}.`,
-		);
+		return {
+			schema: createNativeStringToolInputSchema(
+				toolSchema.description ??
+					nodeType.description.description ??
+					`The query or input text to pass to ${toolSchema.node.nodeType}.`,
+			),
+			acceptsFiles: false,
+		};
 	}
 
-	return { type: 'object', properties: {} };
+	return { schema: z.object({ files: FILES_INPUT_SCHEMA }).passthrough(), acceptsFiles: true };
+}
+
+type NodeToolSchema = Extract<AgentJsonToolConfig, { type: 'node' }>;
+
+function nonEmptyString(value: unknown): string | undefined {
+	return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+function resolveNodeToolDescription(toolSchema: NodeToolSchema, resolvedNodeType: string): string {
+	const parameters = toolSchema.node.nodeParameters as INodeParameters | undefined;
+	const toolDescription = nonEmptyString(parameters?.toolDescription);
+	const refDescription = nonEmptyString(toolSchema.description);
+
+	if (parameters?.descriptionType !== 'auto' && toolDescription) return toolDescription;
+	if (refDescription) return refDescription;
+
+	return (
+		generatedToolDescription(toolSchema, resolvedNodeType) ?? `Execute the ${resolvedNodeType} node`
+	);
+}
+
+/**
+ * Build the description the canvas builds for `descriptionType: 'auto'`.
+ * A node type the helper cannot read falls through to the generic text.
+ */
+function generatedToolDescription(
+	toolSchema: NodeToolSchema,
+	resolvedNodeType: string,
+): string | undefined {
+	let nodeType: INodeType;
+	try {
+		nodeType = Container.get(NodeTypesProxy).getByNameAndVersion(
+			resolvedNodeType,
+			toolSchema.node.nodeTypeVersion,
+		);
+	} catch (error) {
+		if (error instanceof NodeTypesProviderMissingError) throw error;
+		return undefined;
+	}
+
+	if (!Array.isArray(nodeType?.description?.properties)) return undefined;
+
+	const node: INode = {
+		id: toolSchema.name,
+		name: toolSchema.name,
+		type: resolvedNodeType,
+		typeVersion: toolSchema.node.nodeTypeVersion,
+		position: [0, 0],
+		parameters: (toolSchema.node.nodeParameters ?? {}) as INodeParameters,
+	};
+
+	try {
+		return nonEmptyString(NodeHelpers.getToolDescriptionForNode(node, nodeType));
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -144,25 +229,49 @@ export async function resolveNodeTool(
 	// so hint lookup and request attribution key on the same identifier the
 	// model calls.
 	const instrument = ctx.instrumentToolAdditionalData;
-	const instrumentedExecution = instrument
-		? {
-				nodeName: sanitizedName,
-				configureAdditionalData: (additionalData: IWorkflowExecuteAdditionalData) =>
-					instrument(additionalData, { toolName: sanitizedName, toolKind: 'node' }),
-			}
-		: {};
+	const guardModel = ctx.guardModel;
+	// A test chat guards the requests of the node. Only this node execution gets the guard.
+	const configureAdditionalData = (additionalData: IWorkflowExecuteAdditionalData) => {
+		instrument?.(additionalData, { toolName: sanitizedName, toolKind: 'node' });
+		if (guardModel) {
+			additionalData.nodeRequestGuard = createNodeRequestGuard({
+				model: guardModel,
+				chatId: currentChatId(),
+				agentId: currentAgentId(),
+			});
+		}
+	};
+	const instrumentedExecution =
+		instrument || guardModel
+			? { ...(instrument && { nodeName: sanitizedName }), configureAdditionalData }
+			: {};
 
+	const { schema, acceptsFiles } = await resolveInputSchema(toolSchema, ctx);
 	const built = new Tool(sanitizedName)
-		.description(toolSchema.description ?? `Execute the ${nodeType} node`)
-		.input(await resolveInputSchema(toolSchema, ctx))
-		.handler(async (input: Record<string, unknown>) => {
+		.description(resolveNodeToolDescription(toolSchema, nodeType))
+		.input(schema)
+		.handler(async (toolInput: Record<string, unknown>, toolCtx) => {
+			const { files, ...rest } = toolInput;
+			const input = acceptsFiles ? rest : toolInput;
+			const inputFiles =
+				acceptsFiles && files
+					? await Container.get(AgentFileBridge).toBinary(files, {
+							projectId: ctx.projectId,
+							threadId: toolCtx.persistence?.threadId,
+						})
+					: undefined;
+			const inputData = [
+				{ json: input as IDataObject, ...(inputFiles && { binary: inputFiles.binary }) },
+			];
 			const result = await ctx.executor.executeInline({
 				nodeType,
 				nodeTypeVersion: toolSchema.node.nodeTypeVersion,
 				nodeParameters: toolSchema.node.nodeParameters as INodeParameters,
 				credentialDetails: toExecutorCredentials(toolSchema.node.credentials),
-				inputData: [{ json: input as IDataObject }],
+				binaryDataAccess: collectBinaryDataIds(inputData),
+				inputData,
 				projectId: ctx.projectId,
+				ctx: getRunOperationContext(toolCtx.hostContext),
 				...instrumentedExecution,
 			});
 			// A refusal is returned, not thrown: thrown errors reach the chat as plain text.
@@ -179,7 +288,29 @@ export async function resolveNodeTool(
 			if (result.status === 'error') {
 				throw new Error(result.error ?? `Node "${toolSchema.node.nodeType}" failed to execute`);
 			}
-			return result;
+			const { binaryDataAccess, ...toolResult } = result;
+			if (!result.data.some((item) => item.binary)) return toolResult;
+			// Without a thread there is no scope for the files, so the binary is dropped.
+			const persistence = toolCtx.persistence;
+			if (!persistence?.threadId || !persistence.resourceId)
+				return { ...toolResult, data: result.data.map(({ json }) => ({ json })) };
+			const adopted = await Container.get(AgentFileBridge).adoptFromItems(
+				result.data,
+				{
+					agentId: ctx.agentId ?? null,
+					projectId: ctx.projectId,
+					threadId: persistence.threadId,
+					resourceId: persistence.resourceId,
+					...(binaryDataAccess?.length ? { binaryDataAccess } : {}),
+				},
+				inputFiles?.stored,
+			);
+			return {
+				...toolResult,
+				data: adopted.items,
+				files: adopted.files,
+				...(adopted.skippedFiles.length > 0 && { skippedFiles: adopted.skippedFiles }),
+			};
 		})
 		.build();
 

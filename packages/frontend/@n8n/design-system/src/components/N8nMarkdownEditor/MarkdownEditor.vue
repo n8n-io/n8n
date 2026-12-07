@@ -11,7 +11,7 @@ import MarkdownEditorToolbar from './MarkdownEditorToolbar.vue';
 import { setEditorContent } from './markdownEditorUtils';
 import { useI18n } from '../../composables/useI18n';
 import N8nButton from '../N8nButton';
-import { N8nDialog } from '../N8nDialog';
+import { N8nDialog, N8nDialogBody } from '../N8nDialog';
 import N8nTooltip from '../N8nTooltip';
 
 const COLLAPSED_MAX_HEIGHT_OVERRIDE = 256;
@@ -246,7 +246,18 @@ async function toggleRawMode(value: boolean) {
 	const getRenderedContentHeight = () => {
 		const renderedContent = container.value?.querySelector<HTMLElement>('.n8n-markdown');
 
-		return renderedContent ? `${renderedContent.clientHeight}px` : undefined;
+		if (!renderedContent) return;
+
+		// Do not carry the expanded minimum height into the inline raw editor.
+		if (isExpandedViewActive.value && props.expandedViewMinHeight) {
+			const { minHeight } = renderedContent.style;
+			renderedContent.style.minHeight = 'var(--spacing--3xl)';
+			const height = renderedContent.clientHeight;
+			renderedContent.style.minHeight = minHeight;
+			return `${height}px`;
+		}
+
+		return `${renderedContent.clientHeight}px`;
 	};
 
 	if (value) {
@@ -339,7 +350,12 @@ defineExpose({
 					props.disabled ? $style.disabled : '',
 					shouldBeCollapsable && collapsed && !isExpandedViewActive ? $style.collapsed : '',
 				]"
-				:style="[setMaxHeight, isExpandedViewActive ? undefined : containerHeightStyle]"
+				:style="[
+					setMaxHeight,
+					isExpandedViewActive
+						? { '--markdown-editor-expanded-min-height': props.expandedViewMinHeight }
+						: containerHeightStyle,
+				]"
 				data-test-id="n8n-markdown-editor"
 				@transitionend="onHeightTransitionEnd"
 			>
@@ -443,11 +459,13 @@ defineExpose({
 			:container-class="$style.dialog"
 			@open-auto-focus="handleExpandedOpenAutoFocus"
 		>
-			<div
-				ref="dialogContainer"
-				data-test-id="n8n-markdown-editor-expanded"
-				@keydown.esc.capture="isExpandedViewOpen = false"
-			/>
+			<N8nDialogBody>
+				<div
+					ref="dialogContainer"
+					data-test-id="n8n-markdown-editor-expanded"
+					@keydown.esc.capture="isExpandedViewOpen = false"
+				/>
+			</N8nDialogBody>
 		</N8nDialog>
 	</div>
 </template>
@@ -560,7 +578,7 @@ defineExpose({
 		display: block;
 		box-sizing: border-box;
 		max-height: var(--markdown-editor-max-height);
-		min-height: var(--spacing--3xl);
+		min-height: var(--markdown-editor-min-height, var(--spacing--3xl));
 		outline: none;
 		padding: var(--spacing--xs);
 		font-family: inherit;
@@ -609,6 +627,11 @@ defineExpose({
 }
 
 .expandedContainer {
+	--markdown-editor-min-height: min(
+		var(--markdown-editor-expanded-min-height, var(--spacing--3xl)),
+		var(--markdown-editor-max-height)
+	);
+
 	max-height: var(--markdown-editor-max-height);
 }
 
@@ -663,7 +686,7 @@ defineExpose({
 	box-sizing: border-box;
 	width: 100%;
 	height: var(--markdown-editor-raw-height, auto);
-	min-height: var(--spacing--3xl);
+	min-height: var(--markdown-editor-min-height, var(--spacing--3xl));
 	max-height: var(--markdown-editor-max-height);
 	padding: var(--spacing--xs);
 	border: 0;

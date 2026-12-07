@@ -3,6 +3,7 @@
 /* eslint-disable @typescript-eslint/prefer-nullish-coalescing */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
+import { buildTargetUrl } from '@n8n/backend-network';
 import { sleep } from '@n8n/utils/sleep';
 import get from 'lodash/get';
 import merge from 'lodash/merge';
@@ -14,6 +15,7 @@ import {
 	NodeConnectionTypes,
 	getCredentialAllowedDomains,
 	toHostname,
+	toParameterAdditionalKeys,
 } from 'n8n-workflow';
 import type {
 	ICredentialDataDecryptedObject,
@@ -42,6 +44,15 @@ import type {
 
 import { type ExecuteContext, ExecuteSingleContext } from './node-execution-context';
 import { getAdditionalKeys } from './node-execution-context/utils/get-additional-keys';
+
+/**
+ * Marks every output item of one input item with its origin, so that `.item`
+ * expressions downstream can trace it. A node may pair an item itself in a
+ * post-receive function; that value wins.
+ */
+function pairWithInputItem(items: INodeExecutionData[], itemIndex: number): INodeExecutionData[] {
+	return items.map((item) => ({ ...item, pairedItem: item.pairedItem ?? { item: itemIndex } }));
+}
 
 export class RoutingNode {
 	constructor(
@@ -136,6 +147,14 @@ export class RoutingNode {
 				}
 
 				const additionalKeys = getAdditionalKeys(additionalData, mode, runExecutionData);
+				// `$credentials` is for the strings the node description owns (`requestDefaults`,
+				// `routing`). Node parameters are author-owned and resolve without it.
+				const descriptionKeys: IWorkflowDataProxyAdditionalKeys = {
+					...additionalKeys,
+					$credentials: credentials,
+					$version: node.typeVersion,
+				};
+				const parameterKeys = toParameterAdditionalKeys(descriptionKeys);
 
 				if (nodeType.description.requestDefaults) {
 					for (const key of Object.keys(nodeType.description.requestDefaults)) {
@@ -147,7 +166,7 @@ export class RoutingNode {
 							itemIndex,
 							runIndex,
 							executeData,
-							{ ...additionalKeys, $credentials: credentials, $version: node.typeVersion },
+							descriptionKeys,
 							false,
 						) as string;
 						// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -163,7 +182,7 @@ export class RoutingNode {
 						itemIndex,
 						runIndex,
 						executeData,
-						{ ...additionalKeys, $credentials: credentials, $version: node.typeVersion },
+						parameterKeys,
 						false,
 					) as string | NodeParameterValue;
 
@@ -173,12 +192,7 @@ export class RoutingNode {
 						itemIndex,
 						runIndex,
 						'',
-						{
-							...additionalKeys,
-							$credentials: credentials,
-							$value: value,
-							$version: node.typeVersion,
-						},
+						{ ...descriptionKeys, $value: value },
 					);
 
 					this.mergeOptions(itemContext[itemIndex].requestData, tempOptions);
@@ -234,31 +248,28 @@ export class RoutingNode {
 					itemContext[itemIndex].requestData.options.timeout = 300_000;
 				}
 
-				// A node parameter can drive the effective `baseURL`, making the host the caller's
-				// choice rather than the node's. Detect that by comparing the already-resolved
-				// `baseURL`'s host against the host `baseURL` would resolve to with
-				// `$parameter`/`$rawParameter` cleared (see `resolveBaseUrl`) - only the host matters,
-				// since that's all the domain allowlist checks.
-				const baseUrlOwnershipKeys: IWorkflowDataProxyAdditionalKeys = {
-					...additionalKeys,
-					$credentials: credentials,
-					$version: node.typeVersion,
-				};
-				const baseUrlIsNodeOwned =
-					toHostname(itemContext[itemIndex].requestData.options.baseURL) ===
-					toHostname(
-						this.resolveBaseUrl(itemIndex, runIndex, executeData, itemContext[itemIndex].thisArgs, {
-							...baseUrlOwnershipKeys,
-							$parameter: {},
-							$rawParameter: {},
-						}),
-					);
+				// A node parameter can drive the effective `baseURL`, or an absolute `url` can replace
+				// its host, making the host the caller's choice rather than the node's. Detect that by
+				// comparing the host the request targets against the host `baseURL` would resolve to
+				// with `$parameter`/`$rawParameter` cleared (see `resolveBaseUrl`) - only the host
+				// matters, since that's all the domain allowlist checks. Without a node-owned
+				// `baseURL` there is nothing to compare `url` against.
+				const { baseURL, url } = itemContext[itemIndex].requestData.options;
+				const ownHost = toHostname(
+					this.resolveBaseUrl(itemIndex, runIndex, executeData, itemContext[itemIndex].thisArgs, {
+						...descriptionKeys,
+						$parameter: {},
+						$rawParameter: {},
+					}),
+				);
+				const targetUrl = ownHost ? buildTargetUrl(url, baseURL) : baseURL;
+				const baseUrlIsNodeOwned = toHostname(targetUrl) === ownHost;
 				const allowedDomains = credentials
 					? getCredentialAllowedDomains({
 							node,
 							credentialData: credentials,
 							credentialOwnedSurface: baseUrlIsNodeOwned,
-							nodeEndpointUrl: itemContext[itemIndex].requestData.options.baseURL,
+							nodeEndpointUrl: targetUrl,
 						})
 					: undefined;
 				if (allowedDomains) {
@@ -327,7 +338,7 @@ export class RoutingNode {
 				set(nodeError, 'context.runIndex', runIndex);
 
 				if (itemContext[itemIndex].thisArgs?.continueOnFail()) {
-					returnData.push({ json: {}, error: nodeError });
+					returnData.push({ json: {}, error: nodeError, pairedItem: { item: itemIndex } });
 					continue;
 				}
 
@@ -339,7 +350,7 @@ export class RoutingNode {
 				responseData.value.splice(itemContext[itemIndex].requestData.maxResults);
 			}
 
-			returnData.push(...responseData.value);
+			returnData.push(...pairWithInputItem(responseData.value as INodeExecutionData[], itemIndex));
 		}
 
 		return [returnData];
@@ -842,7 +853,7 @@ export class RoutingNode {
 	}
 
 	/**
-	 * Resolves the `baseURL` a request would use under the given parameter keys, replaying the
+	 * Resolves the `baseURL` a request would use under the given keys, replaying the
 	 * same requestDefaults + per-property routing computation `runNode` does, without touching
 	 * `itemContext`. Comparing this under real vs. `$parameter`/`$rawParameter`-cleared keys tells
 	 * a node-owned `baseURL` from one a caller-supplied parameter determines - whether that
@@ -854,10 +865,12 @@ export class RoutingNode {
 		runIndex: number,
 		executeData: IExecuteData,
 		thisArgs: IExecuteSingleFunctions,
-		parameterKeys: IWorkflowDataProxyAdditionalKeys,
+		descriptionKeys: IWorkflowDataProxyAdditionalKeys,
 	): string | undefined {
 		const { nodeType, context } = this;
 		const { node } = context;
+		// Same split as `runNode`: node parameters resolve without the description-only keys.
+		const parameterKeys = toParameterAdditionalKeys(descriptionKeys);
 		const scratch: DeclarativeRestApiSettings.ResultOptions = {
 			options: { qs: {}, body: {}, headers: {} },
 			preSend: [],
@@ -871,7 +884,7 @@ export class RoutingNode {
 				itemIndex,
 				runIndex,
 				executeData,
-				parameterKeys,
+				descriptionKeys,
 				false,
 			) as string;
 		}
@@ -893,7 +906,7 @@ export class RoutingNode {
 				itemIndex,
 				runIndex,
 				'',
-				{ ...parameterKeys, $value: value },
+				{ ...descriptionKeys, $value: value },
 				true,
 			);
 
@@ -1180,13 +1193,14 @@ export class RoutingNode {
 					value = [value];
 				}
 
-				// Resolve expressions
+				// Resolve expressions. The values are node parameters, so they resolve without
+				// the description-only keys.
 				value = this.getParameterValue(
 					value as INodeParameters[],
 					itemIndex,
 					runIndex,
 					executeSingleFunctions.getExecuteData(),
-					{ ...additionalKeys },
+					toParameterAdditionalKeys(additionalKeys ?? {}),
 					false,
 				) as INodeParameters[];
 

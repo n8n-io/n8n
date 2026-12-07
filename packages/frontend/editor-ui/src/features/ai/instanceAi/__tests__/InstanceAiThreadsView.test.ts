@@ -1,6 +1,11 @@
 import { N8nIcon, N8nInput } from '@n8n/design-system';
+import { useUsersStore } from '@n8n/stores/users.store';
 import userEvent from '@testing-library/user-event';
+import { createTestingPinia } from '@pinia/testing';
+import { setActivePinia } from 'pinia';
 import { shallowMount } from '@vue/test-utils';
+import { mockedStore } from '@/__tests__/utils';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import RecentChatIcon from '@/features/agents/n8nChatPage/components/RecentChatIcon.vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, reactive, ref } from 'vue';
@@ -23,12 +28,29 @@ const store = reactive({
 });
 
 const agentThreadsStore = reactive({ deletedThreadIds: new Set<string>(), deleteThread: vi.fn() });
+const assistantAgentThreadsStore = reactive({
+	deletedThreadIds: new Set<string>(),
+	deleteThread: vi.fn(),
+	renameThread: vi.fn(),
+	remember: vi.fn(),
+	renamedTitles: new Map<string, string>(),
+	knownThreads: [],
+});
+const settingsStore = reactive({ isAssistantAgentEnabled: false });
 
 vi.mock('../instanceAi.store', () => ({ useInstanceAiStore: () => store }));
 vi.mock('@/features/agents/n8nChatPage/n8nChatThreads.store', () => ({
 	useAgentN8nChatThreadsStore: () => agentThreadsStore,
 }));
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('../assistantAgent/assistantAgentThreads.store', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	useAssistantAgentThreadsStore: () => assistantAgentThreadsStore,
+}));
+vi.mock('../instanceAiSettings.store', () => ({ useInstanceAiSettingsStore: () => settingsStore }));
+vi.mock('vue-router', () => ({
+	useRouter: () => ({ push: vi.fn() }),
+	useRoute: () => ({ name: undefined, params: {}, query: {}, path: '/' }),
+}));
 
 // Flag off by default, matching production until the 125_agents_n8n_chat experiment
 // is on — the agent side of `useMergedChatHistory` is covered separately.
@@ -37,9 +59,15 @@ vi.mock('@/features/agents/composables/useAgentsN8nChatFlag', () => ({
 	useAgentsN8nChatFlag: () => n8nChatFlag,
 }));
 
+vi.mock('@/features/agents/composables/useAgentsN8nChatVariantC', () => ({
+	useAgentsInChat: () => n8nChatFlag,
+}));
+
 const listN8nChatThreadsMock = vi.fn().mockResolvedValue({ data: [], nextCursor: null });
+const listSystemAgentThreadsMock = vi.fn().mockResolvedValue({ data: [], nextCursor: null });
 vi.mock('@/features/agents/composables/useAgentApi', () => ({
 	listN8nChatThreads: (...args: unknown[]) => listN8nChatThreadsMock(...args),
+	listSystemAgentThreads: (...args: unknown[]) => listSystemAgentThreadsMock(...args),
 }));
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: '/rest', pushRef: 'push-1' } }),
@@ -70,6 +98,7 @@ function mountView() {
 describe('InstanceAiThreadsView', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
+		setActivePinia(createTestingPinia());
 		store.resetThreadHistory();
 		n8nChatFlag.value = false;
 		vi.clearAllMocks();
@@ -195,9 +224,106 @@ describe('InstanceAiThreadsView', () => {
 		wrapper.unmount();
 	});
 
+	describe('with the Assistant agent on', () => {
+		const agentThread = {
+			id: 'aa1',
+			title: 'Agent runtime chat',
+			updatedAt: '2026-01-03T00:00:00.000Z',
+			projectId: 'project-1',
+		};
+
+		beforeEach(() => {
+			assistantAgentThreadsStore.deletedThreadIds.clear();
+			settingsStore.isAssistantAgentEnabled = true;
+			store.threadHistory.threads = [
+				{ id: 'a', title: 'Assistant chat', createdAt: '2026-01-01', updatedAt: '2026-01-02' },
+			];
+			store.threadHistory.hasMore = false;
+			listSystemAgentThreadsMock.mockResolvedValue({ data: [agentThread], nextCursor: null });
+		});
+
+		afterEach(() => {
+			settingsStore.isAssistantAgentEnabled = false;
+			listSystemAgentThreadsMock.mockResolvedValue({ data: [], nextCursor: null });
+		});
+
+		it('merges Assistant agent threads into the list by updatedAt', async () => {
+			const wrapper = mountView();
+			await vi.advanceTimersByTimeAsync(0);
+
+			const rows = wrapper.findAll('[data-test-id="instance-ai-history-thread"]');
+			expect(rows.map((row) => row.text())).toEqual([
+				expect.stringContaining('Agent runtime chat'),
+				expect.stringContaining('Assistant chat'),
+			]);
+			expect(listSystemAgentThreadsMock).toHaveBeenCalledWith(
+				expect.anything(),
+				'assistant',
+				expect.objectContaining({ limit: 30 }),
+			);
+		});
+
+		it('deletes an Assistant agent thread through its own store', async () => {
+			assistantAgentThreadsStore.deleteThread.mockImplementation(async (thread: { id: string }) => {
+				assistantAgentThreadsStore.deletedThreadIds.add(thread.id);
+				return true;
+			});
+			const wrapper = mountView();
+			await vi.advanceTimersByTimeAsync(0);
+
+			const [agentDropdown] = wrapper.findAllComponents({ name: 'ActionDropdown' });
+			agentDropdown.vm.$emit('select', 'delete');
+			await nextTick();
+			await nextTick();
+
+			expect(assistantAgentThreadsStore.deleteThread).toHaveBeenCalledWith(agentThread);
+			expect(store.deleteThread).not.toHaveBeenCalled();
+			expect(agentThreadsStore.deleteThread).not.toHaveBeenCalled();
+			expect(wrapper.findAll('[data-test-id="instance-ai-history-thread"]')).toHaveLength(1);
+		});
+
+		it('renames an Assistant agent thread through its own store', async () => {
+			const wrapper = mountView();
+			await vi.advanceTimersByTimeAsync(0);
+
+			const [agentDropdown] = wrapper.findAllComponents({ name: 'ActionDropdown' });
+			agentDropdown.vm.$emit('select', 'rename');
+			await nextTick();
+			const input = wrapper.find<HTMLInputElement>('input[type="text"]');
+			expect(input.element.value).toBe('Agent runtime chat');
+
+			await input.setValue('Invoices');
+			await input.trigger('keydown', { key: 'Enter' });
+
+			expect(assistantAgentThreadsStore.renameThread).toHaveBeenCalledWith('aa1', 'Invoices');
+			expect(store.renameThread).not.toHaveBeenCalled();
+			await vi.waitFor(() => {
+				expect(showMessage).toHaveBeenCalledWith({ type: 'success', title: 'Chat renamed' });
+			});
+		});
+	});
+
 	describe('with the n8n Chat flag on', () => {
 		beforeEach(() => {
 			n8nChatFlag.value = true;
+			mockedStore(useUsersStore).currentUser = { globalScopes: ['agent:execute'] } as never;
+			mockedStore(useProjectsStore).myProjects = [];
+		});
+
+		it('keeps agent threads out when the user cannot execute an agent', async () => {
+			mockedStore(useUsersStore).currentUser = { globalScopes: [] } as never;
+			store.threadHistory.threads = [
+				{ id: 'a', title: 'Assistant chat', createdAt: '2026-01-01', updatedAt: '2026-01-02' },
+			];
+			store.threadHistory.hasMore = false;
+
+			const wrapper = mountView();
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(listN8nChatThreadsMock).not.toHaveBeenCalled();
+			expect(wrapper.text()).not.toContain('Agent chat');
+			expect(wrapper.findComponent(RecentChatIcon).exists()).toBe(false);
+			expect(wrapper.findComponent(N8nIcon).props('icon')).toBe('message-circle');
 		});
 
 		it('merges agent threads into the list by updatedAt, each with its own actions menu', async () => {

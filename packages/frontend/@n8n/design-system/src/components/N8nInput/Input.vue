@@ -90,6 +90,8 @@ const containerClasses = computed(() => [
 		[$style.readonly]: props.readonly,
 		[$style.hasPrepend]: !!slots.prepend,
 		[$style.hasAppend]: !!slots.append,
+		// A custom append class (e.g. N8nCopyInput) styles its own group.
+		[$style.hasAddon]: !!slots.prepend || (!!slots.append && !props.appendClass),
 		[$style.isTextarea]: isTextarea.value,
 		'ph-no-capture': props.type === 'password' || props.masked,
 	},
@@ -264,7 +266,7 @@ defineExpose({ focus, blur, select });
 		</div>
 
 		<!-- Append slot (outside input container, after) -->
-		<span v-if="$slots.append" :class="$style.append">
+		<span v-if="$slots.append" :class="props.appendClass || $style.append">
 			<slot name="append" />
 		</span>
 	</div>
@@ -360,6 +362,54 @@ defineExpose({ focus, blur, select });
 
 .readonly {
 	cursor: default;
+}
+
+// With an addon, the container draws the one border, background and focus
+// ring around the field and the addon, so the borders do not stack.
+.hasAddon {
+	gap: 0;
+	border-radius: var(--input--radius);
+	background-color: var(--input--color--background);
+	box-shadow:
+		var(--input--shadow),
+		inset var(--input--border--shadow);
+
+	&:hover:not(.disabled):not(:focus-within) {
+		box-shadow:
+			var(--input--shadow--hover),
+			inset var(--input--border--shadow--hover);
+	}
+
+	@include focus.focus-within-ring;
+
+	&:focus-within {
+		box-shadow:
+			var(--input--shadow--focus),
+			inset var(--input--border--shadow--focus);
+	}
+
+	&.disabled {
+		opacity: 0.6;
+	}
+
+	> .inputWrapper {
+		--input--color--background: transparent;
+		--input--shadow: 0 0 0 0 transparent;
+		--input--shadow--hover: 0 0 0 0 transparent;
+		--input--shadow--focus: 0 0 0 0 transparent;
+		--input--border--shadow: 0 0 0 0 transparent;
+		--input--border--shadow--hover: 0 0 0 0 transparent;
+		--input--border--shadow--focus: 0 0 0 0 transparent;
+
+		&:focus-within {
+			outline: none;
+		}
+
+		// The container fades the whole group once.
+		&.disabled {
+			opacity: 1;
+		}
+	}
 }
 
 .hasPrepend .inputWrapper {
@@ -481,17 +531,27 @@ defineExpose({ focus, blur, select });
 	display: flex;
 	align-items: center;
 	flex-shrink: 0;
+	align-self: stretch;
+	padding: 0 var(--input--padding);
 	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-800));
-	padding: 0 var(--spacing--xs);
+	color: var(--color--text);
+	font-size: var(--input--font-size, var(--font-size--sm));
+	white-space: nowrap;
 }
 
+// The outer margin keeps the container border visible around the addon, so
+// the addon draws only the divider next to the field.
 .prepend {
-	border-right: var(--border);
-	margin-left: calc(-1 * var(--spacing--xs));
+	margin: var(--border-width) 0 var(--border-width) var(--border-width);
+	border-right: var(--border-width) var(--border-style) var(--input--border-color);
+	border-radius: calc(var(--input--radius) - var(--border-width)) 0 0
+		calc(var(--input--radius) - var(--border-width));
 }
 
 .append {
-	border-left: var(--border);
-	margin-right: calc(-1 * var(--spacing--xs));
+	margin: var(--border-width) var(--border-width) var(--border-width) 0;
+	border-left: var(--border-width) var(--border-style) var(--input--border-color);
+	border-radius: 0 calc(var(--input--radius) - var(--border-width))
+		calc(var(--input--radius) - var(--border-width)) 0;
 }
 </style>

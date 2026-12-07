@@ -7,6 +7,8 @@ import type { Scope } from '../types.ee';
  * every operation exists in that resource's definition in @n8n/permissions.
  */
 export const PROJECT_CUSTOM_ROLE_OPERATIONS = {
+	app: ['read', 'list', 'create', 'update', 'delete'],
+	mcpServer: ['read', 'list', 'connect', 'create', 'update', 'delete'],
 	project: ['read', 'update', 'delete', 'export', 'manageMembers'],
 	folder: ['read', 'update', 'create', 'move', 'delete'],
 	workflow: [
@@ -33,6 +35,7 @@ export const PROJECT_CUSTOM_ROLE_OPERATIONS = {
 		'publish',
 		'unpublish',
 		'export',
+		'import',
 	],
 	credential: [
 		'read',
@@ -84,6 +87,22 @@ type InstanceScopeGroups = {
 };
 
 export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
+	app: {
+		View: ['app:list', 'app:read'],
+		Manage: ['app:list', 'app:read', 'app:create', 'app:update', 'app:delete'],
+	},
+	mcpServer: {
+		// No `mcpServer:connect`: a global scope skips the project membership check, and only
+		// members of the project that owns a server may connect. Connect comes from a project role.
+		View: ['mcpServer:list', 'mcpServer:read'],
+		Manage: [
+			'mcpServer:list',
+			'mcpServer:read',
+			'mcpServer:create',
+			'mcpServer:update',
+			'mcpServer:delete',
+		],
+	},
 	settings: {
 		// Grants access to every instance Settings page, including MCP and n8n
 		// Assistant management. MCP and n8n Assistant also have their own narrower
@@ -105,6 +124,7 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'logStreaming:manage', // Log Streaming
 			'ldap:manage', // LDAP
 			'otel:manage', // OpenTelemetry
+			'workflowSettings:manage', // Workflow settings
 			'eventBusDestination:create', // Log Streaming
 			'eventBusDestination:read',
 			'eventBusDestination:update',
@@ -114,16 +134,19 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'aiPreference:update',
 			'aiPreference:delete',
 			'aiPreference:list',
+			'aiPreference:manage',
 			'skill:create', // Context (instance skills)
 			'skill:read',
 			'skill:update',
 			'skill:delete',
 			'skill:list',
+			'skill:manage',
 			'chatHub:manage', // Chat
 			'aiAssistant:manage', // n8n Assistant
 			'instanceAi:manage',
 			'instanceAi:message',
-			'instanceAi:gateway', // computer-use gateway pairing
+			'instanceAi:gateway', // Browser Use pairing
+			'mcpServer:manage', // Custom MCP servers
 			'mcp:manage', // Instance-level MCP
 			'mcp:oauth', // MCP OAuth clients
 			'mcpApiKey:create', // MCP personal API key
@@ -242,13 +265,15 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 
 /**
  * Scopes every instance role carries without a checkbox of their own. The default
- * Member role holds them and they only unlock read-only surfaces: the Chat page,
- * the data table list, and the log streaming and credential resolver lists that
- * other settings pages read. `resolveScopes` and the role editor union them into
- * every global role, so a custom role never trails Member on these pages and the
- * editor never has to render them as a half-checked "Manage all settings".
+ * Member role holds them and they only unlock what Member can already do: the
+ * Chat page, the data table list, the Migration Report (triage is limited to
+ * workflows the user can edit), and the log streaming and credential resolver
+ * lists that other settings pages read. `resolveScopes` and the role editor union
+ * them into every global role, so a custom role never trails Member on these pages
+ * and the editor never has to render them as a half-checked "Manage all settings".
  */
 export const BASELINE_INSTANCE_SCOPES = [
+	'breakingChanges:list',
 	'chatHub:message',
 	'credentialResolver:list',
 	'dataTable:list',

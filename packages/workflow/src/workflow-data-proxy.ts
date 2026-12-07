@@ -9,7 +9,9 @@ import { augmentArray, augmentObject } from './augment-object';
 import { AGENT_LANGCHAIN_NODE_TYPE, SCRIPTING_NODE_TYPES, BINARY_MODE_COMBINED } from './constants';
 import { UnexpectedError, UserError } from './errors';
 import { ExpressionError, type ExpressionErrorOptions } from './errors/expression.error';
-import { isExpression } from './expressions/expression-helpers';
+import { isExpression, toParameterAdditionalKeys } from './expressions/expression-helpers';
+import { REMOVED_EXPRESSION_GLOBALS, removedGlobalMessage } from './expressions/removed-globals';
+import { isBlankFromAINumberDefault } from './from-ai-parse-utils';
 import { getGlobalState } from './global-state';
 import { NodeConnectionTypes } from './interfaces';
 import type {
@@ -29,6 +31,7 @@ import type {
 	INodeType,
 } from './interfaces';
 import * as NodeHelpers from './node-helpers';
+import { isRecord } from '@n8n/utils/is-record';
 import { createResultError, createResultOk } from '@n8n/utils/result';
 import type { IRunExecutionData } from './run-execution-data/run-execution-data';
 import { IS_FRONTEND } from './runtime-environment';
@@ -44,7 +47,11 @@ import type { Workflow } from './workflow';
 import type { EnvProviderState } from './workflow-data-proxy-env-provider';
 import { createEnvProvider, createEnvProviderState } from './workflow-data-proxy-env-provider';
 import { getPinDataIfManualExecution } from './workflow-data-proxy-helpers';
-import { PairedItemMemo } from './workflow-data-proxy-paired-item-memo';
+import {
+	PairedItemMemo,
+	pairedItemStateKey,
+	type PairedItemMemoResult,
+} from './workflow-data-proxy-paired-item-memo';
 
 const isScriptingNode = (nodeName: string, workflow: Workflow) => {
 	const node = workflow.getNode(nodeName);
@@ -56,18 +63,27 @@ const PAIRED_ITEM_METHOD = {
 	PAIRED_ITEM: 'pairedItem',
 	ITEM_MATCHING: 'itemMatching',
 	ITEM: 'item',
-	$GET_PAIRED_ITEM: '$getPairedItem',
 } as const;
 
 type PairedItemMethod = (typeof PAIRED_ITEM_METHOD)[keyof typeof PAIRED_ITEM_METHOD];
 
-/**
- * Whether the runtime can compile expressions. The expression engine compiles
- * expressions via `new Function`, which throws when the process is started with
- * `--disallow-code-generation-from-strings` — as the secure-mode task runner is.
- * This is a process-wide invariant, so we probe once and cache the result.
- */
-let codeGenerationAllowed: boolean | undefined;
+type PairedItemLink = {
+	sourceData: ISourceData | null;
+	pairedItem: IPairedItemData;
+	nodeBeforeLast: string | undefined;
+};
+
+type PairedItemState = {
+	key: string;
+	sourceData: ISourceData;
+	pairedItem: IPairedItemData;
+};
+
+type PairedItemFrame = { parentResults: PairedItemMemoResult[] } & (
+	| { link: PairedItemLink }
+	| (PairedItemState & { results: PairedItemMemoResult[] })
+);
+
 // Reads a key from a placeholder source only when it is the source's own
 // property, so a lookup can never resolve to a value reached through the
 // prototype chain (e.g. `constructor` / `__proto__`).
@@ -76,18 +92,35 @@ const readOwnKey = (source: unknown, key: string): unknown => {
 	return Object.hasOwn(source, key) ? (source as Record<string, unknown>)[key] : undefined;
 };
 
-const isCodeGenerationAllowed = (): boolean => {
-	if (codeGenerationAllowed === undefined) {
-		try {
-			// eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func
-			new Function('return 1');
-			codeGenerationAllowed = true;
-		} catch {
-			codeGenerationAllowed = false;
-		}
-	}
-	return codeGenerationAllowed;
+const isNumberFromAIType = (type: unknown): boolean =>
+	typeof type === 'string' && type.toLowerCase() === 'number';
+
+const resolveFromAIPlaceholder = (
+	inputData: unknown,
+	name: string,
+	type: unknown,
+	defaultValue: unknown,
+): unknown => {
+	// Resolve only own placeholder keys, including the `query` container itself.
+	// Ignore the `{ query: toolArgs }` wrapper when a numeric `query` placeholder is omitted.
+	const queryContainer = readOwnKey(inputData, 'query');
+	const fromQuery = readOwnKey(queryContainer, name);
+	const topLevel =
+		name === 'query' && isNumberFromAIType(type) && isRecord(queryContainer)
+			? undefined
+			: readOwnKey(inputData, name);
+
+	return (
+		fromQuery ??
+		topLevel ??
+		(isBlankFromAINumberDefault(type, defaultValue) ? undefined : defaultValue)
+	);
 };
+
+// `$parameter` resolves a nested expression through a new proxy, so the
+// parameters being resolved are tracked here and not on the proxy. Resolution
+// is synchronous, so the set holds only the chain of the current read.
+const parametersBeingResolved = new Set<string>();
 
 export class WorkflowDataProxy {
 	private runExecutionData: IRunExecutionData | null;
@@ -339,6 +372,17 @@ export class WorkflowDataProxy {
 		};
 	}
 
+	private parameterAdditionalKeysCache?: IWorkflowDataProxyAdditionalKeys;
+
+	/**
+	 * Node parameters are author-owned. Their expressions resolve without the keys
+	 * only a node description may read, whatever keys the outer expression runs with.
+	 */
+	private get parameterAdditionalKeys() {
+		this.parameterAdditionalKeysCache ??= toParameterAdditionalKeys(this.additionalKeys);
+		return this.parameterAdditionalKeysCache;
+	}
+
 	/**
 	 * Returns a proxy which allows to query parameter data of a given node
 	 *
@@ -387,9 +431,6 @@ export class WorkflowDataProxy {
 					returnValue = node.parameters[name];
 				}
 
-				// Avoid recursion
-				if (returnValue === `={{ $parameter.${name} }}`) return undefined;
-
 				if (isResourceLocatorValue(returnValue)) {
 					if (returnValue.__regex && typeof returnValue.value === 'string') {
 						const extracted = safeRegex.exec(returnValue.__regex, returnValue.value);
@@ -404,21 +445,29 @@ export class WorkflowDataProxy {
 				}
 
 				if (resolveValue && typeof returnValue === 'string' && returnValue.charAt(0) === '=') {
-					// The found value is an expression so resolve it
-					return that.workflow.expression.getParameterValue(
-						returnValue,
-						that.runExecutionData,
-						that.runIndex,
-						that.itemIndex,
-						that.activeNodeName,
-						that.connectionInputData,
-						that.mode,
-						that.additionalKeys,
-						that.executeData,
-						false,
-						{},
-						that.contextNodeName,
-					);
+					// A parameter that references itself, also through other parameters, resolves to undefined
+					const resolutionKey = JSON.stringify([nodeName, name]);
+					if (parametersBeingResolved.has(resolutionKey)) return undefined;
+
+					parametersBeingResolved.add(resolutionKey);
+					try {
+						return that.workflow.expression.getParameterValue(
+							returnValue,
+							that.runExecutionData,
+							that.runIndex,
+							that.itemIndex,
+							that.activeNodeName,
+							that.connectionInputData,
+							that.mode,
+							that.parameterAdditionalKeys,
+							that.executeData,
+							false,
+							{},
+							that.contextNodeName,
+						);
+					} finally {
+						parametersBeingResolved.delete(resolutionKey);
+					}
 				}
 
 				return returnValue;
@@ -814,53 +863,26 @@ export class WorkflowDataProxy {
 	}
 
 	/**
-	 * Returns the data proxy object which allows to query data from current run
-	 *
+	 * Paired-item resolution and the expression errors it raises. Kept out of
+	 * `getDataProxy` so the execution engine can resolve paired items without
+	 * building the expression data object.
 	 */
-	getDataProxy(opts?: { throwOnMissingExecutionData: boolean }): IWorkflowDataProxyData {
+	private pairedItemHelpers() {
 		const that = this;
-
-		// replacing proxies with the actual data.
-		const jmespathWrapper = (data: IDataObject | IDataObject[], query: string) => {
-			if (typeof data !== 'object' || typeof query !== 'string') {
-				throw new ExpressionError('expected two arguments (Object, string) for this function', {
-					runIndex: that.runIndex,
-					itemIndex: that.itemIndex,
-				});
-			}
-
-			// jmespath decodes escape sequences inside quoted identifiers, so
-			// the token check below must run against an unescaped query. Reject
-			// any backslash up front to keep the property-name match meaningful.
-			if (query.includes('\\') || containsUnsafeObjectPropertyToken(query)) {
-				throw new ExpressionError(
-					'Cannot access this property in a jmespath query due to security concerns',
-					{
-						runIndex: that.runIndex,
-						itemIndex: that.itemIndex,
-					},
-				);
-			}
-
-			if (!Array.isArray(data) && typeof data === 'object') {
-				return jmespath.search({ ...data }, query);
-			}
-			return jmespath.search(data, query);
-		};
 
 		const createExpressionError = (
 			message: string,
 			context?: ExpressionErrorOptions & {
 				moreInfoLink?: boolean;
 				functionOverrides?: {
-					// Custom data to display for Function-Nodes
+					// Custom data to display for scripting nodes
 					message?: string;
 					description?: string;
 				};
 			},
 		) => {
 			if (isScriptingNode(that.activeNodeName, that.workflow) && context?.functionOverrides) {
-				// If the node in which the error is thrown is a function node,
+				// If the node in which the error is thrown is a scripting node,
 				// display a different error message in case there is one defined
 				message = context.functionOverrides.message || message;
 				context.description = context.functionOverrides.description || context.description;
@@ -1048,55 +1070,94 @@ export class WorkflowDataProxy {
 			destinationNodeName: string,
 			incomingSourceData: ISourceData | null,
 			initialPairedItem: IPairedItemData,
-			usedMethodName: PairedItemMethod = PAIRED_ITEM_METHOD.$GET_PAIRED_ITEM,
-		): INodeExecutionData =>
-			resolvePairedItem(
-				destinationNodeName,
-				incomingSourceData,
-				initialPairedItem,
-				usedMethodName,
-				undefined,
-				// Ancestry is a DAG: branches recombine on shared ancestors (e.g. an
-				// Aggregate output pairing to all its inputs), so without memoization
-				// the walk revisits the same item exponentially often.
-				new PairedItemMemo(),
-			);
-
-		const resolvePairedItem = (
-			destinationNodeName: string,
-			incomingSourceData: ISourceData | null,
-			initialPairedItem: IPairedItemData,
-			usedMethodName: PairedItemMethod,
-			nodeBeforeLast: string | undefined,
-			memo: PairedItemMemo,
+			usedMethodName: PairedItemMethod = PAIRED_ITEM_METHOD.PAIRED_ITEM,
 		): INodeExecutionData => {
-			// Normalize inputs
-			const [pairedItem, sourceData] = normalizeInputs(initialPairedItem, incomingSourceData);
+			// Shared ancestors must resolve once, even when branches recombine at every run.
+			const memo = new PairedItemMemo();
+			const active = new Set<string>();
+			const results: PairedItemMemoResult[] = [];
+			const stack: PairedItemFrame[] = [
+				{
+					link: {
+						sourceData: incomingSourceData,
+						pairedItem: initialPairedItem,
+						nodeBeforeLast: undefined,
+					},
+					parentResults: results,
+				},
+			];
 
-			if (!sourceData) {
-				throw createPairedItemNotFound(destinationNodeName, nodeBeforeLast);
+			// Resolve children before their parent without using the call stack.
+			for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
+				let state: PairedItemState | undefined;
+				let result: PairedItemMemoResult;
+				try {
+					if ('link' in frame) {
+						const { link } = frame;
+						const [pairedItem, sourceData] = normalizeInputs(link.pairedItem, link.sourceData);
+						if (!sourceData) {
+							throw createPairedItemNotFound(destinationNodeName, link.nodeBeforeLast);
+						}
+
+						const key = pairedItemStateKey(sourceData, pairedItem);
+						const cached = memo.get(key);
+						if (cached) {
+							frame.parentResults.push(cached);
+							continue;
+						}
+						if (active.has(key)) {
+							throw new UnexpectedError('Paired item ancestry contains a cycle');
+						}
+
+						state = { key, sourceData, pairedItem };
+						const step = resolvePairedItemStep(
+							destinationNodeName,
+							sourceData,
+							pairedItem,
+							usedMethodName,
+							link.nodeBeforeLast,
+						);
+						if ('next' in step) {
+							const childResults: PairedItemMemoResult[] = [];
+							active.add(key);
+							stack.push({ ...state, results: childResults, parentResults: frame.parentResults });
+							// Reverse the push order to preserve the original branch and error order.
+							for (let i = step.next.length - 1; i >= 0; i--) {
+								stack.push({ link: step.next[i], parentResults: childResults });
+							}
+							continue;
+						}
+						result = createResultOk(step.item);
+					} else {
+						state = frame;
+						result = createResultOk(
+							resolvePairedItemResults(destinationNodeName, frame.pairedItem.item, frame.results),
+						);
+					}
+				} catch (error) {
+					result = createResultError(error);
+				}
+
+				if (state) {
+					memo.set(state.key, result);
+					active.delete(state.key);
+				}
+				frame.parentResults.push(result);
 			}
 
-			return memo.resolve(sourceData, pairedItem, () =>
-				resolvePairedItemUncached(
-					destinationNodeName,
-					sourceData,
-					pairedItem,
-					usedMethodName,
-					nodeBeforeLast,
-					memo,
-				),
-			);
+			const [result] = results;
+			if (result.ok) return result.result;
+			throw result.error;
 		};
 
-		const resolvePairedItemUncached = (
+		/** Resolves one state or returns its parent links. */
+		const resolvePairedItemStep = (
 			destinationNodeName: string,
 			sourceData: ISourceData,
 			pairedItem: IPairedItemData,
 			usedMethodName: PairedItemMethod,
 			nodeBeforeLast: string | undefined,
-			memo: PairedItemMemo,
-		): INodeExecutionData => {
+		): { item: INodeExecutionData } | { next: PairedItemLink[] } => {
 			const taskData = getTaskData(sourceData);
 			const outputData = getNodeOutput(taskData, sourceData, nodeBeforeLast);
 			const item = outputData[pairedItem.item];
@@ -1108,49 +1169,30 @@ export class WorkflowDataProxy {
 					throw createMissingPairedItemError(sourceData.previousNode, usedMethodName);
 				}
 
-				return item;
+				return { item };
 			}
 
-			// Normalize paired item to always be IPairedItemData[]
 			const nextPairedItems = normalizePairedItem(item.pairedItem);
-
 			if (nextPairedItems.length === 0) {
 				throw createMissingPairedItemError(sourceData.previousNode, usedMethodName);
 			}
 
-			// Recursively traverse ancestry to find the destination node + paired item
-			const results = nextPairedItems.flatMap((nextPairedItem) => {
+			const next = nextPairedItems.flatMap((nextPairedItem): PairedItemLink[] => {
 				const inputIndex = nextPairedItem.input ?? 0;
-
 				if (inputIndex >= sourceArray.length) return [];
 
-				const nextSource = nextPairedItem.sourceOverwrite ?? sourceArray[inputIndex];
-
-				try {
-					return createResultOk(
-						resolvePairedItem(
-							destinationNodeName,
-							nextSource,
-							{ ...nextPairedItem, input: inputIndex },
-							usedMethodName,
-							sourceData.previousNode,
-							memo,
-						),
-					);
-				} catch (error) {
-					return createResultError(error);
-				}
+				return [
+					{
+						sourceData: nextPairedItem.sourceOverwrite ?? sourceArray[inputIndex],
+						pairedItem: { ...nextPairedItem, input: inputIndex },
+						nodeBeforeLast: sourceData.previousNode,
+					},
+				];
 			});
-
-			if (results.length > 0 && results.every((result) => !result.ok)) {
-				throw results[0].error;
-			}
-
-			const matchedItems = results.filter((result) => result.ok).map((result) => result.result);
 
 			// No paired item leads to an input of this node. The graph check before the
 			// walk already found the node upstream, so it is on a different branch.
-			if (matchedItems.length === 0) {
+			if (next.length === 0) {
 				const error =
 					sourceArray.length === 0
 						? createNotOnBranchError(destinationNodeName)
@@ -1163,18 +1205,121 @@ export class WorkflowDataProxy {
 				throw new UserError(error.message);
 			}
 
+			return { next };
+		};
+
+		const resolvePairedItemResults = (
+			destinationNodeName: string,
+			itemIndex: number,
+			results: PairedItemMemoResult[],
+		): INodeExecutionData => {
+			if (results.every((result) => !result.ok)) {
+				throw results[0].error;
+			}
+
+			const matchedItems = results.filter((result) => result.ok).map((result) => result.result);
 			const [first, ...rest] = matchedItems;
 			if (rest.some((r) => r !== first)) {
-				throw createPairedItemMultipleItemsFound(destinationNodeName, pairedItem.item);
+				throw createPairedItemMultipleItemsFound(destinationNodeName, itemIndex);
 			}
 
 			return first;
 		};
 
+		return {
+			createExpressionError,
+			createMissingPairedItemError,
+			createNoConnectionError,
+			getPairedItem,
+		};
+	}
+
+	/**
+	 * Resolves the item in `destinationNodeName` that the given paired item
+	 * traces back to. The execution engine calls this directly for error-output
+	 * items, so it is deliberately not part of the expression API.
+	 */
+	resolvePairedItem(
+		destinationNodeName: string,
+		incomingSourceData: ISourceData | null,
+		initialPairedItem: IPairedItemData,
+	): INodeExecutionData {
+		return this.pairedItemHelpers().getPairedItem(
+			destinationNodeName,
+			incomingSourceData,
+			initialPairedItem,
+		);
+	}
+
+	/**
+	 * Returns the data proxy object which allows to query data from current run
+	 *
+	 */
+	/**
+	 * @param opts.throwOnMissingExecutionData Throw when no execution data is available. Default true.
+	 * @param opts.throwOnEvaluateExpression Throw when `$evaluateExpression` is called.
+	 * Default false. Proxies returned by `$item()` inherit both options.
+	 */
+	getDataProxy(opts?: {
+		throwOnMissingExecutionData?: boolean;
+		throwOnEvaluateExpression?: boolean;
+	}): IWorkflowDataProxyData {
+		const that = this;
+
+		// replacing proxies with the actual data.
+		const jmespathWrapper = (data: IDataObject | IDataObject[], query: string) => {
+			if (typeof data !== 'object' || typeof query !== 'string') {
+				throw new ExpressionError('expected two arguments (Object, string) for this function', {
+					runIndex: that.runIndex,
+					itemIndex: that.itemIndex,
+				});
+			}
+
+			// jmespath decodes escape sequences inside quoted identifiers, so
+			// the token check below must run against an unescaped query. Reject
+			// any backslash up front to keep the property-name match meaningful.
+			if (query.includes('\\') || containsUnsafeObjectPropertyToken(query)) {
+				throw new ExpressionError(
+					'Cannot access this property in a jmespath query due to security concerns',
+					{
+						runIndex: that.runIndex,
+						itemIndex: that.itemIndex,
+					},
+				);
+			}
+
+			if (!Array.isArray(data) && typeof data === 'object') {
+				return jmespath.search({ ...data }, query);
+			}
+			return jmespath.search(data, query);
+		};
+
+		const {
+			createExpressionError,
+			createMissingPairedItemError,
+			createNoConnectionError,
+			getPairedItem,
+		} = this.pairedItemHelpers();
+
+		// Globals removed in a major version. Bound to a thrower so a call fails
+		// with a message naming the replacement, instead of resolving to undefined
+		// and feeding that into the workflow's data. The VM engine binds the same
+		// names in-isolate from the same list.
+		const removedGlobals = Object.fromEntries(
+			(
+				Object.keys(REMOVED_EXPRESSION_GLOBALS) as Array<keyof typeof REMOVED_EXPRESSION_GLOBALS>
+			).map((name) => [
+				name,
+				() => {
+					throw createExpressionError(removedGlobalMessage(name));
+				},
+			]),
+		);
+
 		const handleFromAi = (
 			name: string,
 			_description?: string,
-			_type: string = 'string',
+			type: string = 'string',
 			defaultValue?: unknown,
 		) => {
 			const { itemIndex, runIndex } = that;
@@ -1225,14 +1370,7 @@ export class WorkflowDataProxy {
 					type: 'no_execution_data',
 				});
 			}
-			// Resolve only own placeholder keys, never values reached through the
-			// prototype chain of the input data — including the `query` container
-			// itself, which is read as an own key for the same reason.
-			return (
-				readOwnKey(readOwnKey(placeholdersDataInputData, 'query'), name) ??
-				readOwnKey(placeholdersDataInputData, name) ??
-				defaultValue
-			);
+			return resolveFromAIPlaceholder(placeholdersDataInputData, name, type, defaultValue);
 		};
 		const handleTool = (throwOnError = true) => {
 			const fallbackValue = that.additionalKeys?.['$tool'];
@@ -1631,16 +1769,16 @@ export class WorkflowDataProxy {
 				that.envProviderState ?? createEnvProviderState(),
 			),
 			$evaluateExpression: (expression: string, itemIndex?: number) => {
-				if (!isCodeGenerationAllowed()) {
+				if (opts?.throwOnEvaluateExpression) {
 					throw new ExpressionError(
-						"$evaluateExpression can't be used in the Code node while task runners run in secure mode",
+						'The function "$evaluateExpression" is not available in this context',
 						{
 							description:
-								'Secure-mode task runners disable evaluating strings as code, which expressions rely on. Evaluate the expression in a node field instead, for example an Edit Fields (Set) node before the Code node.',
+								'Evaluate the expression in a node field instead, for example in an Edit Fields (Set) node before this node, and read the result from the input item.',
 						},
 					);
 				}
-				itemIndex = itemIndex || that.itemIndex;
+				itemIndex = itemIndex ?? that.itemIndex;
 				return that.workflow.expression.getParameterValue(
 					`=${expression}`,
 					that.runExecutionData,
@@ -1674,7 +1812,7 @@ export class WorkflowDataProxy {
 					{},
 					that.contextNodeName,
 				);
-				return dataProxy.getDataProxy();
+				return dataProxy.getDataProxy(opts);
 			},
 			$fromAI: handleFromAi,
 			// Make sure mis-capitalized $fromAI is handled correctly even though we don't auto-complete it
@@ -1721,7 +1859,7 @@ export class WorkflowDataProxy {
 
 			Duration,
 			...that.additionalKeys,
-			$getPairedItem: getPairedItem,
+			...removedGlobals,
 
 			// deprecated
 			$jmespath: jmespathWrapper,

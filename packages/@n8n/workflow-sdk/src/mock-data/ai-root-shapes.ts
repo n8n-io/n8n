@@ -26,13 +26,14 @@ const VENDOR_AI_ROOT_NODE_TYPES = new Set<string>([
 
 const AI_ROOT_NODE_TYPES = new Set<string>([
 	AGENT_NODE_TYPE,
-	'@n8n/n8n-nodes-langchain.openAiAssistant',
 	'@n8n/n8n-nodes-langchain.chainLlm',
 	'@n8n/n8n-nodes-langchain.chainRetrievalQa',
 	'@n8n/n8n-nodes-langchain.chainSummarization',
 	'@n8n/n8n-nodes-langchain.informationExtractor',
 	TEXT_CLASSIFIER_NODE_TYPE,
 	'@n8n/n8n-nodes-langchain.sentimentAnalysis',
+	// AI Agent 2.2 plus MLflow trace export: same `{ output }` envelope as the Agent.
+	'@n8n/n8n-nodes-langchain.databricksAiAgent',
 	...VENDOR_AI_ROOT_NODE_TYPES,
 ]);
 
@@ -104,6 +105,7 @@ export function buildAiRootPlaceholder(
 ): Record<string, unknown> | undefined {
 	switch (nodeType) {
 		case AGENT_NODE_TYPE:
+		case '@n8n/n8n-nodes-langchain.databricksAiAgent':
 		case '@n8n/n8n-nodes-langchain.openAiAssistant':
 		case '@n8n/n8n-nodes-langchain.informationExtractor':
 			return { output: filler };

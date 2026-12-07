@@ -5,7 +5,7 @@ import {
 	N8nDropdownMenu,
 	N8nInputNumber,
 	N8nSegmentControl,
-	N8nSwitch2,
+	N8nSwitch,
 	N8nText,
 	N8nIcon,
 	type DropdownMenuItemProps,
@@ -21,8 +21,8 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import type { AgentJsonConfig } from '../types';
 import { AGENT_MODEL_PROVIDER_DEFINITIONS, isAgentModelProvider } from '../model-providers';
-import { PROVIDER_CAPABILITIES } from '../provider-capabilities';
-import { parseProvider } from '../utils/model-string';
+import { resolveModelCapabilities } from '../provider-capabilities';
+import { modelToString, parseProvider } from '../utils/model-string';
 import {
 	getNativeWebSearchArgs,
 	getWebSearchMethod,
@@ -60,7 +60,6 @@ onMounted(() => {
 	void aiGateway.fetchConfig();
 	if (aiGateway.isEnabled.value) void aiGateway.fetchWallet();
 });
-const DEFAULT_CAPABILITIES = { webSearch: false } as const;
 const ANTHROPIC_WEB_SEARCH_DEFAULT_MAX_USES = 5;
 const SEARCH_CONTEXT_SIZE_OPTIONS = ['low', 'medium', 'high'] as const;
 type SearchContextSize = (typeof SEARCH_CONTEXT_SIZE_OPTIONS)[number];
@@ -85,7 +84,9 @@ const searchContextSizeSegments = computed<Array<{ label: string; value: SearchC
 	},
 );
 const provider = computed(() => parseProvider(props.config?.model));
-const capabilities = computed(() => PROVIDER_CAPABILITIES[provider.value] ?? DEFAULT_CAPABILITIES);
+const capabilities = computed(() =>
+	resolveModelCapabilities(modelToString(props.config?.model) || provider.value),
+);
 const hasNativeWebSearch = computed(() => Boolean(capabilities.value.webSearch));
 const nativeWebSearchLabel = computed(() =>
 	isAgentModelProvider(provider.value)
@@ -358,7 +359,7 @@ function onCreateFallbackCredential() {
 					}}</N8nText>
 				</div>
 
-				<div :class="shared.settingControlShort">
+				<div :class="$style.methodControl">
 					<N8nDropdownMenu
 						:class="$style.methodMenu"
 						:items="webSearchMenuItems"
@@ -423,7 +424,7 @@ function onCreateFallbackCredential() {
 							{{ i18n.baseText('agents.builder.advanced.webSearch.externalAccess.hint') }}
 						</N8nText>
 					</div>
-					<N8nSwitch2
+					<N8nSwitch
 						:model-value="webSearchExternalAccess"
 						:disabled="props.disabled"
 						:class="[$style.switchControl, shared.settingControl]"
@@ -513,13 +514,20 @@ function onCreateFallbackCredential() {
 	border-radius: var(--radius);
 }
 
+.methodControl {
+	flex: 0 0 auto;
+	width: fit-content;
+	max-width: 100%;
+	min-width: 0;
+}
+
 .methodMenu {
-	width: 100%;
+	width: fit-content;
 	max-width: 100%;
 }
 
 .methodTrigger {
-	width: 100%;
+	width: fit-content;
 	max-width: 100%;
 }
 

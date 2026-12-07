@@ -1,19 +1,23 @@
 import { describe, it, expect } from 'vitest';
 import {
-	computeIdleRanges,
 	builtinToolLabelKey,
+	timelineItemKey,
 	itemFilterKey,
 	sessionBounds,
-	kindColorToken,
 	formatDuration,
-	IDLE_THRESHOLD_MS,
 	flattenExecutionsToTimelineItems,
 	itemStatusFilterKey,
 	hitlRequestLabelKey,
 	matchesSearch,
 	isErroredToolCallTimelineItem,
+	isErroredTimelineItem,
+	timelineItemGuardrailStop,
+	timelineItemStatus,
 	matchesTimelineFilters,
 	timelineItemErrorMessage,
+	executionErrorLabel,
+	executionErrorMessage,
+	threadTokenBreakdownOf,
 } from '../session-timeline.utils';
 import type { TimelineItem } from '../session-timeline.types';
 
@@ -25,47 +29,6 @@ function item(partial: Partial<TimelineItem>): TimelineItem {
 		...partial,
 	};
 }
-
-describe('computeIdleRanges', () => {
-	it('returns [] when no gaps exceed threshold', () => {
-		const items = [item({ timestamp: 0 }), item({ timestamp: 1000 })];
-		expect(computeIdleRanges(items)).toEqual([]);
-	});
-
-	it('detects a gap greater than 10 minutes between events', () => {
-		const items = [item({ timestamp: 0 }), item({ timestamp: IDLE_THRESHOLD_MS + 1 })];
-		expect(computeIdleRanges(items)).toEqual([{ start: 0, end: IDLE_THRESHOLD_MS + 1 }]);
-	});
-
-	it('excludes gaps adjacent to a suspension (before the gap)', () => {
-		const items = [
-			item({ kind: 'suspension', timestamp: 0 }),
-			item({ timestamp: IDLE_THRESHOLD_MS + 1 }),
-		];
-		expect(computeIdleRanges(items)).toEqual([]);
-	});
-
-	it('excludes gaps adjacent to a suspension (after the gap)', () => {
-		const items = [
-			item({ timestamp: 0 }),
-			item({ kind: 'suspension', timestamp: IDLE_THRESHOLD_MS + 1 }),
-		];
-		expect(computeIdleRanges(items)).toEqual([]);
-	});
-
-	it('never produces a trailing idle gap after the last event', () => {
-		const items = [item({ timestamp: 0 })];
-		expect(computeIdleRanges(items)).toEqual([]);
-	});
-
-	it('uses endTimestamp when set for the previous item', () => {
-		const items = [
-			item({ timestamp: 0, endTimestamp: 100 }),
-			item({ timestamp: 100 + IDLE_THRESHOLD_MS + 1 }),
-		];
-		expect(computeIdleRanges(items)).toEqual([{ start: 100, end: 100 + IDLE_THRESHOLD_MS + 1 }]);
-	});
-});
 
 describe('itemFilterKey', () => {
 	it('returns the literal kind for every event', () => {
@@ -119,6 +82,58 @@ describe('timeline status filters', () => {
 	});
 });
 
+describe('tool guardrail stops', () => {
+	const stopText = 'Tool call stopped by guardrail: guardrail.keywords.block-secrets';
+	const stringStop = item({
+		kind: 'tool',
+		toolOutcome: 'error',
+		toolOutput: `GuardrailStopError: ${stopText}`,
+	});
+	const objectStop = item({
+		kind: 'workflow',
+		toolOutcome: 'error',
+		toolOutput: { error: stopText },
+	});
+
+	it.each([
+		['string output', stringStop],
+		['object output', objectStop],
+	])('treats a guardrail stop as expected behavior for %s', (_name, stop) => {
+		expect(timelineItemGuardrailStop(stop)).toEqual({ kind: 'keywords', stage: 'before' });
+		expect(isErroredToolCallTimelineItem(stop)).toBe(false);
+		expect(isErroredTimelineItem(stop)).toBe(false);
+		expect(itemStatusFilterKey(stop)).toBe('guardrail');
+		expect(timelineItemStatus(stop)).toMatchObject({ kind: 'tool-guardrail', theme: 'info' });
+		expect(matchesTimelineFilters(stop, new Set(['guardrail']))).toBe(true);
+		expect(matchesTimelineFilters(stop, new Set(['error']))).toBe(false);
+		expect(matchesSearch(stop, 'guardrail', (key) => key)).toBe(true);
+	});
+
+	it('marks the result stage', () => {
+		expect(
+			timelineItemGuardrailStop(
+				item({
+					kind: 'tool',
+					toolOutcome: 'error',
+					toolOutput: 'Tool result blocked by guardrail: guardrail.pii.mask',
+				}),
+			),
+		).toEqual({ kind: 'pii', stage: 'after' });
+	});
+
+	it('keeps other tool errors as errors', () => {
+		const other = item({ kind: 'tool', toolOutcome: 'error', toolOutput: 'boom' });
+		expect(timelineItemGuardrailStop(other)).toBeUndefined();
+		expect(isErroredToolCallTimelineItem(other)).toBe(true);
+		expect(itemStatusFilterKey(other)).toBe('error');
+	});
+
+	it('ignores a stop text on a successful call', () => {
+		const success = item({ kind: 'tool', toolOutcome: 'success', toolOutput: stopText });
+		expect(timelineItemGuardrailStop(success)).toBeUndefined();
+	});
+});
+
 describe('sessionBounds', () => {
 	it('returns min timestamp and max endTimestamp (or timestamp) across items', () => {
 		const items = [
@@ -135,17 +150,6 @@ describe('sessionBounds', () => {
 
 	it('enforces a minimum span of 1ms for single-item sessions', () => {
 		expect(sessionBounds([item({ timestamp: 500 })])).toEqual({ start: 500, end: 501 });
-	});
-});
-
-describe('kindColorToken', () => {
-	it('maps each kind to a CSS token', () => {
-		expect(kindColorToken('user')).toBe('var(--color--blue-400)');
-		expect(kindColorToken('agent')).toBe('var(--color--secondary)');
-		expect(kindColorToken('skill')).toBe('var(--color--orange-400)');
-		expect(kindColorToken('tool')).toBe('var(--color--success)');
-		expect(kindColorToken('workflow')).toBe('var(--color--primary)');
-		expect(kindColorToken('suspension')).toBe('var(--color--warning)');
 	});
 });
 
@@ -242,6 +246,8 @@ function exec(overrides: Partial<AgentExecution> = {}): AgentExecution {
 		failureSummary: null,
 		hitlStatus: null,
 		source: null,
+		finishReason: null,
+		guardrailCode: null,
 		...overrides,
 	};
 }
@@ -265,6 +271,132 @@ function toolCallEvent(overrides: Record<string, unknown> = {}): AgentExecutionT
 		...overrides,
 	};
 }
+
+describe('turn usage', () => {
+	const usage = {
+		model: 'claude-sonnet-4-5',
+		promptTokens: 1000,
+		cacheReadTokens: 750,
+		cacheWriteTokens: 200,
+		completionTokens: 50,
+		totalTokens: 1050,
+		cost: 0.01,
+		stoppedAt: '2026-04-24T10:00:09Z',
+	};
+
+	it('puts the usage of a turn on its last agent message only', () => {
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline(
+				[
+					{ type: 'text', timestamp: 100, content: 'Working on it' },
+					toolCallEvent({ endTime: 200, success: true }),
+					{ type: 'text', timestamp: 300, content: 'Done' },
+				],
+				{ userMessage: 'Build it', ...usage },
+			),
+		]);
+
+		const withUsage = items.filter((item) => item.turnUsage);
+		expect(withUsage).toHaveLength(1);
+		expect(withUsage[0].content).toBe('Done');
+		expect(withUsage[0].turnUsage).toEqual({
+			inputTokens: 1000,
+			cacheReadTokens: 750,
+			cacheWriteTokens: 200,
+			outputTokens: 50,
+			totalTokens: 1050,
+			cost: 0.01,
+			startedAt: new Date('2026-04-24T10:00:00Z').getTime(),
+			stoppedAt: new Date('2026-04-24T10:00:09Z').getTime(),
+		});
+	});
+
+	it('keeps each turn on its own message', () => {
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline([{ type: 'text', timestamp: 100, content: 'First' }], {
+				id: 'e-1',
+				...usage,
+			}),
+			withTimeline([{ type: 'text', timestamp: 500, content: 'Second' }], {
+				id: 'e-2',
+				...usage,
+				totalTokens: 20,
+			}),
+		]);
+
+		expect(items.map((item) => item.turnUsage?.totalTokens)).toEqual([1050, 20]);
+	});
+
+	it('adds no usage to a turn without tokens or without an agent message', () => {
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline([{ type: 'text', timestamp: 100, content: 'No usage' }], { id: 'e-1' }),
+			withTimeline([toolCallEvent({ endTime: 200, success: true })], { id: 'e-2', ...usage }),
+		]);
+
+		expect(items.some((item) => item.turnUsage)).toBe(false);
+	});
+
+	it('sums the turns of a thread, also turns without an agent message', () => {
+		const breakdown = threadTokenBreakdownOf([
+			withTimeline([{ type: 'text', timestamp: 100, content: 'First' }], { id: 'e-1', ...usage }),
+			withTimeline([toolCallEvent({ endTime: 200, success: true })], { id: 'e-2', ...usage }),
+			withTimeline([{ type: 'text', timestamp: 300, content: 'No usage' }], { id: 'e-3' }),
+		]);
+
+		expect(breakdown).toEqual({
+			inputTokens: 2000,
+			cacheReadTokens: 1500,
+			cacheWriteTokens: 400,
+			outputTokens: 100,
+			totalTokens: 2100,
+			turns: 2,
+		});
+	});
+
+	it('has no cache counts when no turn reported cache data', () => {
+		const breakdown = threadTokenBreakdownOf([
+			withTimeline([], {
+				...usage,
+				cacheReadTokens: null,
+				cacheWriteTokens: null,
+			}),
+		]);
+
+		expect(breakdown.cacheReadTokens).toBeNull();
+		expect(breakdown.cacheWriteTokens).toBeNull();
+	});
+
+	it('has no cache counts when one turn reported no cache data', () => {
+		const breakdown = threadTokenBreakdownOf([
+			withTimeline([], { id: 'e-1', ...usage }),
+			withTimeline([], {
+				id: 'e-2',
+				...usage,
+				cacheReadTokens: null,
+				cacheWriteTokens: null,
+			}),
+		]);
+
+		expect(breakdown).toMatchObject({
+			inputTokens: 2000,
+			cacheReadTokens: null,
+			cacheWriteTokens: null,
+			turns: 2,
+		});
+	});
+});
+
+describe('timeline identity', () => {
+	it('distinguishes events with the same kind and timestamp across refreshes', () => {
+		const execution = withTimeline([
+			{ type: 'text', timestamp: 100, content: 'First' },
+			{ type: 'text', timestamp: 100, content: 'Second' },
+		]);
+		const keys = flattenExecutionsToTimelineItems([execution]).map(timelineItemKey);
+		expect(new Set(keys).size).toBe(2);
+		expect(flattenExecutionsToTimelineItems([execution]).map(timelineItemKey)).toEqual(keys);
+	});
+});
 
 describe('session timeline reasoning', () => {
 	it('keeps reasoning with the next response across tool calls', () => {
@@ -364,6 +496,74 @@ function hitlResponseEvent(overrides: Record<string, unknown> = {}): AgentExecut
 	return { type: 'hitl-response', toolCallId: 'tc-1', timestamp: 190, ...overrides };
 }
 
+describe('timeline activity status', () => {
+	it.each(['tool', 'skill', 'node', 'workflow'] as const)(
+		'updates a running %s call when its result arrives',
+		(kind) => {
+			const call = toolCallEvent({ kind });
+			const running = flattenExecutionsToTimelineItems([
+				withTimeline([call], { status: 'running' }),
+			]);
+			const completed = flattenExecutionsToTimelineItems([
+				withTimeline([{ ...call, endTime: 200, success: true }], { status: 'running' }),
+			]);
+			expect(running[0]).toMatchObject({ activityStatus: 'running', endTimestamp: undefined });
+			expect(completed[0]).toMatchObject({
+				activityStatus: 'completed',
+				endTimestamp: 200,
+				toolOutput: undefined,
+			});
+		},
+	);
+
+	it('marks a finished call with an error as failed', () => {
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline([toolCallEvent({ endTime: 200, success: false })]),
+		]);
+		expect(items[0].activityStatus).toBe('failed');
+	});
+
+	it.each(['success', 'error', 'cancelled', 'interrupted'] as const)(
+		'marks an unfinished call as interrupted when the execution is %s',
+		(status) => {
+			const items = flattenExecutionsToTimelineItems([withTimeline([toolCallEvent()], { status })]);
+			expect(items[0].activityStatus).toBe('interrupted');
+		},
+	);
+
+	it('marks a suspended call as waiting', () => {
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline([toolCallEvent(), suspensionEvent()], { hitlStatus: 'suspended' }),
+		]);
+		expect(items[0].activityStatus).toBe('waiting');
+	});
+
+	it('updates a waiting call after resume', () => {
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline([toolCallEvent(), suspensionEvent()], { hitlStatus: 'suspended' }),
+			withTimeline([toolCallEvent({ endTime: 300, success: true })], {
+				id: 'e-2',
+				hitlStatus: 'resumed',
+			}),
+		]);
+		expect(items[0]).toMatchObject({ activityStatus: 'completed', endTimestamp: 300 });
+	});
+
+	it('keeps completed calls complete when a later call is interrupted', () => {
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline(
+				[
+					toolCallEvent({ endTime: 200, success: true }),
+					toolCallEvent({ toolCallId: 'tc-2', startTime: 210 }),
+				],
+				{ status: 'interrupted' },
+			),
+		]);
+		expect(items[0].activityStatus).toBe('completed');
+		expect(items[1].activityStatus).toBe('interrupted');
+	});
+});
+
 describe('flattenExecutionsToTimelineItems', () => {
 	const attachment = { id: 'att-1', fileName: 'photo.png', mimeType: 'image/png', sizeBytes: 33 };
 
@@ -409,6 +609,62 @@ describe('flattenExecutionsToTimelineItems', () => {
 		expect(items[0]).toMatchObject({ kind: 'skill', skillName: 'Triage' });
 	});
 
+	it('maps a tool catalog call_tool call as the tool it runs', () => {
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline([
+				toolCallEvent({
+					name: 'call_tool',
+					input: { tool: 'list_workflows', arguments: { limit: 5 } },
+					endTime: 200,
+					success: true,
+				}),
+			]),
+		]);
+
+		expect(items[0]).toMatchObject({
+			kind: 'tool',
+			toolName: 'list_workflows',
+			toolInput: { limit: 5 },
+		});
+	});
+
+	it('maps a suspended tool catalog call_tool call as the tool it runs', () => {
+		const catalogCall = {
+			name: 'call_tool',
+			input: { tool: 'delete_workflow', arguments: { id: 'wf-1' } },
+		};
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline([
+				toolCallEvent(catalogCall),
+				suspensionEvent({ toolName: 'call_tool', input: catalogCall.input }),
+				hitlResponseEvent({ response: { approved: true } }),
+			]),
+		]);
+
+		expect(items.map(({ kind, toolName }) => ({ kind, toolName }))).toEqual([
+			{ kind: 'tool', toolName: 'delete_workflow' },
+			{ kind: 'suspension', toolName: 'delete_workflow' },
+			{ kind: 'hitl-response', toolName: 'delete_workflow' },
+		]);
+		expect(items[1].hitlRequest).toEqual({ id: 'wf-1' });
+	});
+
+	it.each([
+		['recall_memory', true, 200, { kind: 'memory', memoryAction: 'recall' }],
+		['flag_memory', true, 200, { kind: 'memory', memoryAction: 'flag' }],
+		['flag_memory', false, 200, { kind: 'tool', memoryAction: undefined }],
+		['recall_memory', true, 0, { kind: 'tool', memoryAction: undefined }],
+	] as const)(
+		'maps a %s call with success %s and endTime %s',
+		(name, success, endTime, expected) => {
+			const items = flattenExecutionsToTimelineItems([
+				withTimeline([toolCallEvent({ name, success, endTime })]),
+			]);
+
+			expect(items[0]).toMatchObject(expected);
+		},
+	);
+
 	it('carries attachments on the user item', () => {
 		const items = flattenExecutionsToTimelineItems([
 			exec({ userMessage: 'look at this', attachments: [attachment] }),
@@ -449,10 +705,30 @@ describe('flattenExecutionsToTimelineItems', () => {
 		expect(items).toEqual([
 			{
 				kind: 'execution-error',
+				id: 'e-1:execution-error:1777024805000:0',
 				executionId: 'e-1',
 				executionStatus: status,
 				content: error,
 				timestamp: Date.parse('2026-04-24T10:00:05Z'),
+			},
+		]);
+	});
+
+	it('adds a stop item at the guardrail event', () => {
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline([{ type: 'guardrail', code: 'budget.session', timestamp: 500 }], {
+				finishReason: 'guardrail',
+				guardrailCode: 'budget.session',
+			}),
+		]);
+
+		expect(items).toEqual([
+			{
+				kind: 'execution-error',
+				id: 'e-1:execution-error:500:0',
+				executionId: 'e-1',
+				guardrailCode: 'budget.session',
+				timestamp: 500,
 			},
 		]);
 	});
@@ -632,6 +908,51 @@ describe('flattenExecutionsToTimelineItems', () => {
 		expect(suspension).toMatchObject({ hitlRequestType: 'approval' });
 	});
 
+	it('keeps each review request and response for one tool call in sequence', () => {
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline([
+				toolCallEvent(),
+				suspensionEvent({
+					timestamp: 110,
+					suspendPayload: {
+						type: 'approval',
+						workflowId: 'first',
+						workflowExecutionId: 'first-run',
+					},
+				}),
+				hitlResponseEvent({ timestamp: 120, response: { approved: true } }),
+				suspensionEvent({
+					timestamp: 130,
+					suspendPayload: {
+						type: 'approval',
+						workflowId: 'second',
+						workflowExecutionId: 'second-run',
+					},
+				}),
+				hitlResponseEvent({ timestamp: 140, response: { approved: false } }),
+			]),
+		]);
+		expect(items.map(({ kind }) => kind)).toEqual([
+			'tool',
+			'suspension',
+			'hitl-response',
+			'suspension',
+			'hitl-response',
+		]);
+		expect(
+			items
+				.filter(({ kind }) => kind === 'hitl-response')
+				.map(({ approvalWorkflowExecutionId, hitlResponseStatus }) => ({
+					approvalWorkflowExecutionId,
+					hitlResponseStatus,
+				})),
+		).toEqual([
+			{ approvalWorkflowExecutionId: 'first-run', hitlResponseStatus: 'approved' },
+			{ approvalWorkflowExecutionId: 'second-run', hitlResponseStatus: 'declined' },
+		]);
+		expect(new Set(items.map(({ id }) => id)).size).toBe(items.length);
+	});
+
 	it('uses the persisted approval request and maps its result to an approved response', () => {
 		const items = flattenExecutionsToTimelineItems([
 			withTimeline(
@@ -688,6 +1009,68 @@ describe('flattenExecutionsToTimelineItems', () => {
 			hitlResponseStatus: 'approved',
 			hitlResponse: { approved: true },
 			hitlToolDisplayName: 'Protected action',
+		});
+	});
+
+	it.each([true, false])(
+		'maps an immediate external decision of %s to approval rows with its execution link',
+		(approved) => {
+			const items = flattenExecutionsToTimelineItems([
+				withTimeline([
+					toolCallEvent({
+						toolCallId: 'external',
+						kind: 'workflow',
+						endTime: 200,
+						success: true,
+						workflowId: 'tool',
+						workflowExecutionId: '99',
+					}),
+					suspensionEvent({
+						toolCallId: 'external',
+						suspendPayload: {
+							type: 'approval',
+							displayName: 'Protected action',
+							workflowId: 'decision',
+							workflowExecutionId: '42',
+						},
+					}),
+					hitlResponseEvent({ toolCallId: 'external', response: { approved } }),
+				]),
+			]);
+			expect(items.map((item) => item.kind)).toEqual(['workflow', 'suspension', 'hitl-response']);
+			expect(items[0]).toMatchObject({
+				workflowId: 'tool',
+				workflowExecutionId: '99',
+				activityStatus: 'completed',
+			});
+			for (const item of items.slice(1))
+				expect(item).toMatchObject({
+					hitlRequestType: 'approval',
+					approvalWorkflowId: 'decision',
+					approvalWorkflowExecutionId: '42',
+				});
+			expect(items[2].hitlResponseStatus).toBe(approved ? 'approved' : 'declined');
+		},
+	);
+
+	it('keeps a restored external workflow wait classified as an approval', () => {
+		const items = flattenExecutionsToTimelineItems([
+			withTimeline([
+				toolCallEvent(),
+				suspensionEvent({
+					suspendPayload: {
+						type: 'workflow_wait',
+						approval: true,
+						workflowId: 'decision',
+						workflowExecutionId: '42',
+					},
+				}),
+			]),
+		]);
+		expect(items[1]).toMatchObject({
+			hitlRequestType: 'approval',
+			approvalWorkflowId: 'decision',
+			approvalWorkflowExecutionId: '42',
 		});
 	});
 
@@ -833,25 +1216,29 @@ describe('flattenExecutionsToTimelineItems', () => {
 
 	it('maps a running tool-call without marking it failed', () => {
 		const items = flattenExecutionsToTimelineItems([
-			withTimeline([
-				{
-					type: 'tool-call',
-					kind: 'tool',
-					name: 'http',
-					toolCallId: 'tc-1',
-					input: { method: 'GET' },
-					output: undefined,
-					startTime: 1000,
-					endTime: 0,
-					success: false,
-				},
-			]),
+			withTimeline(
+				[
+					{
+						type: 'tool-call',
+						kind: 'tool',
+						name: 'http',
+						toolCallId: 'tc-1',
+						input: { method: 'GET' },
+						output: undefined,
+						startTime: 1000,
+						endTime: 0,
+						success: false,
+					},
+				],
+				{ status: 'running' },
+			),
 		]);
 		const tool = items.find((i) => i.kind === 'tool');
 		expect(tool).toMatchObject({
 			toolName: 'http',
+			activityStatus: 'running',
 			timestamp: 1000,
-			endTimestamp: 1000,
+			endTimestamp: undefined,
 			toolInput: { method: 'GET' },
 			toolOutput: undefined,
 			toolOutcome: undefined,
@@ -1180,6 +1567,7 @@ describe('background task signals', () => {
 		expect(items).toEqual([
 			{
 				kind: 'background-task-signal',
+				id: 'e-1:background-task-signal:1000:0',
 				executionId: 'e-1',
 				timestamp: 1000,
 				backgroundJobSignal: signal,
@@ -1204,6 +1592,22 @@ describe('background task signals', () => {
 		for (const query of ['results received', 'invoices', 'canceled', 'completed']) {
 			expect(matchesSearch(event, query, labelForKey)).toBe(true);
 		}
-		expect(kindColorToken(event.kind)).toBeDefined();
+	});
+});
+
+describe('guardrail stop copy', () => {
+	const i18n = { baseText: (key: string) => key } as Parameters<typeof executionErrorLabel>[1];
+
+	it.each([
+		['budget.session', 'agentSessions.timeline.guardrailStop.session'],
+		['budget.monthly', 'agentSessions.timeline.guardrailStop.monthly'],
+		['budget.credits', 'agentSessions.timeline.guardrailStop.credits'],
+		['budget.freeCredits', 'agentSessions.timeline.guardrailStop.freeCredits'],
+		['budget.misconfigured', 'agentSessions.timeline.guardrailStop.fallback'],
+	])('labels a %s stop', (guardrailCode, messageKey) => {
+		const stop = item({ kind: 'execution-error', guardrailCode });
+
+		expect(executionErrorLabel(stop, i18n)).toBe('agentSessions.timeline.guardrailStop.label');
+		expect(executionErrorMessage(stop, i18n)).toBe(messageKey);
 	});
 });

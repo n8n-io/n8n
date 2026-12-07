@@ -1,12 +1,16 @@
 import type { CredentialsEntity, User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ForbiddenError } from '@n8n/errors';
 import { Credentials } from 'n8n-core';
 import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
-import isEqual from 'lodash/isEqual';
 
 import { CredentialsFinderService } from '@n8n/backend-services';
 
+import { CredentialTypes } from '@/credential-types';
+
+import { shapeCredentialFile } from './credential-file-shape';
 import { selectCredentialDataForExport } from './credential-export-policy';
+import { resolveCredentialProperties } from './credential-shareable-values';
 import { CredentialSerializer } from './credential.serializer';
 import type { CredentialRequirement } from './credential.types';
 import { projectScopedDirectory, writeManifestEntry } from '../../io/manifest-entry';
@@ -28,6 +32,16 @@ export interface CredentialExportRequest {
 	credentialExportPolicy: CredentialExportPolicy;
 	/** Target directory of each exported project (`projects/<slug>-<id>`), keyed by project id. */
 	projectTargetsById?: Map<string, string>;
+	/**
+	 * Credentials to write although no workflow of the package requires them. They get a file and a
+	 * manifest entry but no requirement row. An id that a requirement already covers is skipped.
+	 */
+	additionalCredentialIds?: string[];
+	/**
+	 * Writes a required credential only when a project of `projectTargetsById` owns it. Another
+	 * required credential keeps its requirement row and gets no file.
+	 */
+	omitCredentialsOutsideExportedProjects?: boolean;
 }
 
 export interface CredentialExportResult {
@@ -40,6 +54,7 @@ export class CredentialExporter {
 	constructor(
 		private readonly credentialsFinder: CredentialsFinderService,
 		private readonly credentialSerializer: CredentialSerializer,
+		private readonly credentialTypes: CredentialTypes,
 	) {}
 
 	async export(request: CredentialExportRequest): Promise<CredentialExportResult> {
@@ -62,35 +77,8 @@ export class CredentialExporter {
 				type: fallback.credentialType,
 			};
 
-			if (credential) {
-				let decryptedData: ICredentialDataDecryptedObject | undefined;
-				const data = await selectCredentialDataForExport(
-					request.credentialExportPolicy,
-					async () => {
-						decryptedData = await new Credentials(
-							{ id: credential.id, name: credential.name },
-							credential.type,
-							credential.data,
-						).getData();
-						return decryptedData;
-					},
-				);
-				entries.push(
-					await writeManifestEntry(
-						request.writer,
-						'credentials',
-						projectScopedDirectory(
-							'credentials',
-							this.ownerProjectId(credential),
-							request.projectTargetsById,
-						),
-						{ id: credential.id, name: credential.name },
-						this.credentialSerializer.serialize(credential, {
-							data,
-							...(data !== undefined ? { dataIsComplete: isEqual(data, decryptedData) } : {}),
-						}),
-					),
-				);
+			if (credential && this.isWritten(credential, request)) {
+				entries.push(await this.writeCredential(credential, request));
 			}
 
 			requirements.push({
@@ -101,13 +89,68 @@ export class CredentialExporter {
 			});
 		}
 
+		const required = new Set(requirements.map(({ id }) => id));
+		for (const credentialId of new Set(request.additionalCredentialIds)) {
+			if (required.has(credentialId)) continue;
+			const credential = await this.credentialsFinder.findCredentialForUser(
+				credentialId,
+				request.user,
+				['credential:read'],
+			);
+			// A selected credential must not drop out of the package without a trace. A missing credential
+			// looks the same as an unreadable one, so the response does not reveal that it exists.
+			if (!credential) {
+				throw new ForbiddenError(`You cannot read the credential "${credentialId}"`);
+			}
+			entries.push(await this.writeCredential(credential, request));
+		}
+
 		return { entries, requirements };
 	}
 
-	/**
-	 * A credential has no owner column: its owner is the project on the
-	 * `credential:owner` sharing. Undefined for a global credential.
-	 */
+	private async writeCredential(
+		credential: CredentialsEntity,
+		request: CredentialExportRequest,
+	): Promise<ManifestEntry> {
+		let decryptedData: ICredentialDataDecryptedObject | undefined;
+		const expressionData = await selectCredentialDataForExport(
+			request.credentialExportPolicy,
+			async () => {
+				decryptedData = await new Credentials(
+					{ id: credential.id, name: credential.name },
+					credential.type,
+					credential.data,
+				).getData();
+				return decryptedData;
+			},
+		);
+		const shape = shapeCredentialFile(request.credentialExportPolicy, {
+			credentialId: credential.id,
+			expressionData,
+			decryptedData,
+			properties: resolveCredentialProperties(this.credentialTypes, credential.type),
+		});
+		return await writeManifestEntry(
+			request.writer,
+			'credentials',
+			projectScopedDirectory(
+				'credentials',
+				this.ownerProjectId(credential),
+				request.projectTargetsById,
+			),
+			{ id: credential.id, name: credential.name },
+			this.credentialSerializer.serialize(credential, shape),
+		);
+	}
+
+	/** A promotion carries a credential only inside the project that owns it. */
+	private isWritten(credential: CredentialsEntity, request: CredentialExportRequest): boolean {
+		if (!request.omitCredentialsOutsideExportedProjects) return true;
+		const ownerProjectId = this.ownerProjectId(credential);
+		return ownerProjectId !== undefined && !!request.projectTargetsById?.has(ownerProjectId);
+	}
+
+	/** A credential has no owner column: its owner is the project on the `credential:owner` sharing. */
 	private ownerProjectId(credential: CredentialsEntity): string | undefined {
 		return credential.shared?.find((sharing) => sharing.role === 'credential:owner')?.projectId;
 	}
