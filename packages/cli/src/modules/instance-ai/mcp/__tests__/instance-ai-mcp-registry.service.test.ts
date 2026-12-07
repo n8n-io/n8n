@@ -976,15 +976,12 @@ describe('InstanceAiMcpRegistryService', () => {
 			expect(result.connection.id).toBeDefined();
 			expect(result.credential).toBe(credential);
 			expect(result.server).toBe(linearServer);
-			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-mcp-registry-connection-created',
-				{
-					user: expect.objectContaining({ id: user.id }),
-					connectionId: result.connection.id,
-					serverSlug: 'linear',
-					credentialId: 'cred-1',
-				},
-			);
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-mcp-connection-created', {
+				user: expect.objectContaining({ id: user.id }),
+				connectionId: result.connection.id,
+				serverSlug: 'linear',
+				credentialId: 'cred-1',
+			});
 		});
 
 		it('refuses a server whose URL is a template', async () => {
@@ -1364,15 +1361,12 @@ describe('InstanceAiMcpRegistryService', () => {
 
 			expect(connectionRepository.findByIdAndUserId).toHaveBeenCalledWith('conn-1', user.id, {});
 			expect(connectionRepository.deleteById).toHaveBeenCalledWith('conn-1', {});
-			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-mcp-registry-connection-deleted',
-				{
-					user: expect.objectContaining({ id: user.id }),
-					connectionId: 'conn-1',
-					serverSlug: 'linear',
-					credentialId: 'cred-1',
-				},
-			);
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-mcp-connection-deleted', {
+				user: expect.objectContaining({ id: user.id }),
+				connectionId: 'conn-1',
+				serverSlug: 'linear',
+				credentialId: 'cred-1',
+			});
 		});
 
 		it('throws NotFoundError when the row does not belong to the user', async () => {

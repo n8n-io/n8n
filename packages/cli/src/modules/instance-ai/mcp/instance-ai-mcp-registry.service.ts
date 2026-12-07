@@ -164,7 +164,7 @@ export class InstanceAiMcpRegistryService {
 
 		try {
 			const connection = await this.connectionRepository.createConnection(values, {});
-			this.eventService.emit('instance-ai-mcp-registry-connection-created', {
+			this.eventService.emit('assistant-mcp-connection-created', {
 				user: toUserLike(user),
 				connectionId: connection.id,
 				serverSlug: input.serverSlug,
@@ -188,7 +188,7 @@ export class InstanceAiMcpRegistryService {
 		}
 
 		await this.connectionRepository.deleteById(id, {});
-		this.eventService.emit('instance-ai-mcp-registry-connection-deleted', {
+		this.eventService.emit('assistant-mcp-connection-deleted', {
 			user: toUserLike(user),
 			connectionId: connection.id,
 			serverSlug: connection.serverSlug,

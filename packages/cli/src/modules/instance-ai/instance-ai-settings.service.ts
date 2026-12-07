@@ -2167,7 +2167,7 @@ export class InstanceAiSettingsService {
 		);
 		if (Object.keys(settingsChanged).length === 0 && connectionsUpdated.length === 0) return;
 		try {
-			this.eventService.emit('instance-ai-admin-settings-saved', {
+			this.eventService.emit('assistant-admin-settings-saved', {
 				user: toUserLike(user),
 				settingsChanged,
 				connectionsUpdated,
@@ -2192,7 +2192,7 @@ export class InstanceAiSettingsService {
 		},
 	): void {
 		try {
-			this.eventService.emit('instance-ai-settings-updated', {
+			this.eventService.emit('assistant-settings-updated', {
 				mcpSettingsChanged:
 					current.mcpAccessEnabled !== previous.mcpAccessEnabled ||
 					current.permissions?.mcpRead !== previous.permissions?.mcpRead ||

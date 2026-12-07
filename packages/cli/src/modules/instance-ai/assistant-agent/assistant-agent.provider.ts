@@ -258,7 +258,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	}
 
 	onThreadCreated({ user, thread }: SystemAgentThreadScope): void {
-		this.eventService.emit('instance-ai-thread-created', {
+		this.eventService.emit('assistant-thread-created', {
 			user: toUserLike(user),
 			threadId: thread.id,
 			projectId: thread.projectId,
@@ -266,7 +266,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	}
 
 	onThreadDeleted({ user, thread }: SystemAgentThreadScope): void {
-		this.eventService.emit('instance-ai-thread-deleted', {
+		this.eventService.emit('assistant-thread-deleted', {
 			user: toUserLike(user),
 			threadId: thread.id,
 			projectId: thread.projectId,
@@ -376,13 +376,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	private emitUserActionAudit(turn: SystemAgentTurn<AssistantSandboxLease>, runId: string): void {
 		const scope = auditScopeOf(turn, runId);
 		if (turn.type === 'start' || isCancellation(turn.resumeData)) {
-			this.eventService.emit('instance-ai-message-sent', scope);
+			this.eventService.emit('assistant-message-sent', scope);
 			return;
 		}
 		const approval = approvalDecisionOf(turn.resumeData);
 		if (!approval) return;
 		const card = turn.openSuspensions.find(({ toolCallId }) => toolCallId === turn.toolCallId);
-		this.eventService.emit('instance-ai-approval-decided', {
+		this.eventService.emit('assistant-approval-decided', {
 			...scope,
 			...(card ? { toolName: card.toolName } : {}),
 			...approval,
@@ -593,7 +593,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				// A message that the user sends while the turn runs joins the turn.
 				if (chunk.type === 'message-steered') {
 					void this.usageService.recordAction(usageScope, { type: 'message-sent' });
-					this.eventService.emit('instance-ai-message-sent', auditScopeOf(turn, runId));
+					this.eventService.emit('assistant-message-sent', auditScopeOf(turn, runId));
 				}
 				if (chunk.type === 'tool-call-suspended') {
 					setupRoute.observeSuspension(chunk.toolName, chunk.suspendPayload);
@@ -902,7 +902,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			},
 			recordAutoApproval: (approval) => {
 				void this.usageService.recordAutoApproval(usageScope, approval);
-				this.eventService.emit('instance-ai-approval-decided', {
+				this.eventService.emit('assistant-approval-decided', {
 					...auditScopeOf(turn, options.runId),
 					toolName: approval.toolName,
 					approved: true,

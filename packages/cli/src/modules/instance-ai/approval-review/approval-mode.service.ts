@@ -47,7 +47,7 @@ export class InstanceAiApprovalModeService {
 			instanceAi: { ...user.settings?.instanceAi, approvalMode },
 		});
 		if (previousMode !== approvalMode) {
-			this.eventService.emit('instance-ai-approval-mode-updated', {
+			this.eventService.emit('assistant-approval-mode-updated', {
 				user: toUserLike(user),
 				from: previousMode,
 				to: approvalMode,

@@ -4592,7 +4592,7 @@ describe('LogStreamingEventRelay', () => {
 		};
 
 		it('should log a settings save with the changed values', () => {
-			eventService.emit('instance-ai-admin-settings-saved', {
+			eventService.emit('assistant-admin-settings-saved', {
 				user,
 				settingsChanged: {
 					sandboxEnabled: { from: false, to: true },
@@ -4615,7 +4615,7 @@ describe('LogStreamingEventRelay', () => {
 		});
 
 		it('should log an approval mode change as a preferences update', () => {
-			eventService.emit('instance-ai-approval-mode-updated', { user, from: 'manual', to: 'auto' });
+			eventService.emit('assistant-approval-mode-updated', { user, from: 'manual', to: 'auto' });
 
 			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
 				eventName: 'n8n.audit.assistant.preferences.updated',
@@ -4630,7 +4630,7 @@ describe('LogStreamingEventRelay', () => {
 			[true, 'n8n.audit.assistant.approval.granted'],
 			[false, 'n8n.audit.assistant.approval.denied'],
 		] as const)('should log an approval with approved %s as %s', (approved, eventName) => {
-			eventService.emit('instance-ai-approval-decided', {
+			eventService.emit('assistant-approval-decided', {
 				user,
 				threadId: 'thread-1',
 				runId: 'run-1',
@@ -4656,8 +4656,8 @@ describe('LogStreamingEventRelay', () => {
 		});
 
 		it.each([
-			['instance-ai-thread-created', 'n8n.audit.assistant.thread.created'],
-			['instance-ai-thread-deleted', 'n8n.audit.assistant.thread.deleted'],
+			['assistant-thread-created', 'n8n.audit.assistant.thread.created'],
+			['assistant-thread-deleted', 'n8n.audit.assistant.thread.deleted'],
 		] as const)('should log `%s` as %s', (relayEvent, eventName) => {
 			eventService.emit(relayEvent, { user, threadId: 'thread-1', projectId: 'project-1' });
 
@@ -4668,7 +4668,7 @@ describe('LogStreamingEventRelay', () => {
 		});
 
 		it('should log a message without its text', () => {
-			eventService.emit('instance-ai-message-sent', {
+			eventService.emit('assistant-message-sent', {
 				user,
 				threadId: 'thread-1',
 				runId: 'run-1',
@@ -4682,8 +4682,8 @@ describe('LogStreamingEventRelay', () => {
 		});
 
 		it.each([
-			['instance-ai-mcp-registry-connection-created', 'n8n.audit.assistant.mcp-connection.created'],
-			['instance-ai-mcp-registry-connection-deleted', 'n8n.audit.assistant.mcp-connection.deleted'],
+			['assistant-mcp-connection-created', 'n8n.audit.assistant.mcp-connection.created'],
+			['assistant-mcp-connection-deleted', 'n8n.audit.assistant.mcp-connection.deleted'],
 		] as const)('should log `%s` as %s', (relayEvent, eventName) => {
 			eventService.emit(relayEvent, {
 				user,

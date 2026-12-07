@@ -259,16 +259,14 @@ export class LogStreamingEventRelay extends EventRelay {
 			'mcp-oauth-completed': (event) => this.mcpOauthCompleted(event),
 			'mcp-tool-called': (event) => this.mcpToolCalled(event),
 			'mcp-access-updated': (event) => this.mcpAccessUpdated(event),
-			'instance-ai-admin-settings-saved': (event) => this.assistantSettingsUpdated(event),
-			'instance-ai-approval-mode-updated': (event) => this.assistantPreferencesUpdated(event),
-			'instance-ai-approval-decided': (event) => this.assistantApprovalDecided(event),
-			'instance-ai-thread-created': (event) => this.assistantThreadCreated(event),
-			'instance-ai-thread-deleted': (event) => this.assistantThreadDeleted(event),
-			'instance-ai-message-sent': (event) => this.assistantMessageSent(event),
-			'instance-ai-mcp-registry-connection-created': (event) =>
-				this.assistantMcpConnectionCreated(event),
-			'instance-ai-mcp-registry-connection-deleted': (event) =>
-				this.assistantMcpConnectionDeleted(event),
+			'assistant-admin-settings-saved': (event) => this.assistantSettingsUpdated(event),
+			'assistant-approval-mode-updated': (event) => this.assistantPreferencesUpdated(event),
+			'assistant-approval-decided': (event) => this.assistantApprovalDecided(event),
+			'assistant-thread-created': (event) => this.assistantThreadCreated(event),
+			'assistant-thread-deleted': (event) => this.assistantThreadDeleted(event),
+			'assistant-message-sent': (event) => this.assistantMessageSent(event),
+			'assistant-mcp-connection-created': (event) => this.assistantMcpConnectionCreated(event),
+			'assistant-mcp-connection-deleted': (event) => this.assistantMcpConnectionDeleted(event),
 			'instance-report-delivered': () => this.instanceReportDelivered(),
 			'instance-report-failed': () => this.instanceReportFailed(),
 		});
@@ -2375,7 +2373,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		user,
 		settingsChanged,
 		connectionsUpdated,
-	}: RelayEventMap['instance-ai-admin-settings-saved']) {
+	}: RelayEventMap['assistant-admin-settings-saved']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.assistant.settings.updated',
 			payload: { ...user, settingsChanged, connectionsUpdated },
@@ -2387,7 +2385,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		user,
 		from,
 		to,
-	}: RelayEventMap['instance-ai-approval-mode-updated']) {
+	}: RelayEventMap['assistant-approval-mode-updated']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.assistant.preferences.updated',
 			payload: { ...user, settingsChanged: { approvalMode: { from, to } } },
@@ -2399,7 +2397,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		user,
 		approved,
 		...rest
-	}: RelayEventMap['instance-ai-approval-decided']) {
+	}: RelayEventMap['assistant-approval-decided']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: approved
 				? 'n8n.audit.assistant.approval.granted'
@@ -2409,7 +2407,7 @@ export class LogStreamingEventRelay extends EventRelay {
 	}
 
 	@Redactable()
-	private assistantThreadCreated({ user, ...rest }: RelayEventMap['instance-ai-thread-created']) {
+	private assistantThreadCreated({ user, ...rest }: RelayEventMap['assistant-thread-created']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.assistant.thread.created',
 			payload: { ...user, ...rest },
@@ -2417,7 +2415,7 @@ export class LogStreamingEventRelay extends EventRelay {
 	}
 
 	@Redactable()
-	private assistantThreadDeleted({ user, ...rest }: RelayEventMap['instance-ai-thread-deleted']) {
+	private assistantThreadDeleted({ user, ...rest }: RelayEventMap['assistant-thread-deleted']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.assistant.thread.deleted',
 			payload: { ...user, ...rest },
@@ -2425,7 +2423,7 @@ export class LogStreamingEventRelay extends EventRelay {
 	}
 
 	@Redactable()
-	private assistantMessageSent({ user, ...rest }: RelayEventMap['instance-ai-message-sent']) {
+	private assistantMessageSent({ user, ...rest }: RelayEventMap['assistant-message-sent']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.assistant.message.sent',
 			payload: { ...user, ...rest },
@@ -2436,7 +2434,7 @@ export class LogStreamingEventRelay extends EventRelay {
 	private assistantMcpConnectionCreated({
 		user,
 		...rest
-	}: RelayEventMap['instance-ai-mcp-registry-connection-created']) {
+	}: RelayEventMap['assistant-mcp-connection-created']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.assistant.mcp-connection.created',
 			payload: { ...user, ...rest },
@@ -2447,7 +2445,7 @@ export class LogStreamingEventRelay extends EventRelay {
 	private assistantMcpConnectionDeleted({
 		user,
 		...rest
-	}: RelayEventMap['instance-ai-mcp-registry-connection-deleted']) {
+	}: RelayEventMap['assistant-mcp-connection-deleted']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.assistant.mcp-connection.deleted',
 			payload: { ...user, ...rest },

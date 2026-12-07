@@ -861,7 +861,7 @@ export class InstanceAiController {
 							launchMetadata,
 						);
 			if (result.created) {
-				this.eventService.emit('instance-ai-thread-created', {
+				this.eventService.emit('assistant-thread-created', {
 					user: toUserLike(req.user),
 					threadId: result.thread.id,
 					projectId: payload.projectId,
@@ -891,7 +891,7 @@ export class InstanceAiController {
 		await this.instanceAiService.routeClearThreadState(threadId, req.user.id);
 		const projectId = await this.memoryService.getThreadProjectId(threadId);
 		await this.memoryService.deleteThread(threadId);
-		this.eventService.emit('instance-ai-thread-deleted', {
+		this.eventService.emit('assistant-thread-deleted', {
 			user: toUserLike(req.user),
 			threadId,
 			projectId: projectId ?? null,

@@ -348,7 +348,7 @@ describe('AssistantAgentProvider', () => {
 
 			provider.onThreadCreated(threadScope());
 
-			expect(eventService.emit).toHaveBeenCalledWith('instance-ai-thread-created', {
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-thread-created', {
 				user: expect.objectContaining({ id: 'user-1' }),
 				threadId: 'thread-1',
 				projectId: 'project-1',
@@ -360,7 +360,7 @@ describe('AssistantAgentProvider', () => {
 
 			provider.onThreadDeleted(threadScope());
 
-			expect(eventService.emit).toHaveBeenCalledWith('instance-ai-thread-deleted', {
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-thread-deleted', {
 				user: expect.objectContaining({ id: 'user-1' }),
 				threadId: 'thread-1',
 				projectId: 'project-1',
@@ -535,7 +535,7 @@ describe('AssistantAgentProvider', () => {
 				{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
 				{ type: 'message-sent' },
 			);
-			expect(eventService.emit).toHaveBeenCalledWith('instance-ai-message-sent', {
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-message-sent', {
 				user: expect.objectContaining({ id: 'user-1' }),
 				threadId: 'thread-1',
 				runId: expect.any(String),
@@ -556,7 +556,7 @@ describe('AssistantAgentProvider', () => {
 				{ type: 'message-sent' },
 			);
 			expect(eventService.emit).toHaveBeenCalledWith(
-				'instance-ai-message-sent',
+				'assistant-message-sent',
 				expect.objectContaining({ threadId: 'thread-1' }),
 			);
 		});
@@ -595,7 +595,7 @@ describe('AssistantAgentProvider', () => {
 				{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
 				{ toolName: 'workflows', decidedBy: 'rule' },
 			);
-			expect(eventService.emit).toHaveBeenCalledWith('instance-ai-approval-decided', {
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-approval-decided', {
 				user: expect.objectContaining({ id: 'user-1' }),
 				threadId: 'thread-1',
 				runId: expect.any(String),
@@ -1456,7 +1456,7 @@ describe('AssistantAgentProvider', () => {
 					{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
 					{ type: 'card-answered', data: { toolName: 'workflows', approved: true } },
 				);
-				expect(eventService.emit).toHaveBeenCalledWith('instance-ai-approval-decided', {
+				expect(eventService.emit).toHaveBeenCalledWith('assistant-approval-decided', {
 					user: expect.objectContaining({ id: 'user-1' }),
 					threadId: 'thread-1',
 					runId: 'run-1',
@@ -1467,7 +1467,7 @@ describe('AssistantAgentProvider', () => {
 					decidedBy: 'user',
 				});
 				expect(eventService.emit).not.toHaveBeenCalledWith(
-					'instance-ai-message-sent',
+					'assistant-message-sent',
 					expect.anything(),
 				);
 			});
@@ -1481,7 +1481,7 @@ describe('AssistantAgentProvider', () => {
 				});
 
 				expect(eventService.emit).toHaveBeenCalledWith(
-					'instance-ai-approval-decided',
+					'assistant-approval-decided',
 					expect.objectContaining({ approved: true, scope: 'session', decidedBy: 'user' }),
 				);
 			});

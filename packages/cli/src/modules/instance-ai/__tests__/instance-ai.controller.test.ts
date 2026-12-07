@@ -1815,7 +1815,7 @@ describe('InstanceAiController', () => {
 			} as InstanceAiEnsureThreadResponse);
 			await controller.ensureThread(req, res, payload);
 
-			expect(eventService.emit).toHaveBeenCalledWith('instance-ai-thread-created', {
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-thread-created', {
 				user: expect.objectContaining({ id: USER_ID }),
 				threadId: 'custom-id',
 				projectId: 'project-1',
@@ -1874,7 +1874,7 @@ describe('InstanceAiController', () => {
 
 			await controller.deleteThread(req, res, THREAD_ID);
 
-			expect(eventService.emit).toHaveBeenCalledWith('instance-ai-thread-deleted', {
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-thread-deleted', {
 				user: expect.objectContaining({ id: USER_ID }),
 				threadId: THREAD_ID,
 				projectId: 'project-1',

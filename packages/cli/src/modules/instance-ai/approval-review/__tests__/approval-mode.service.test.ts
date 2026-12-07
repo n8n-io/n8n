@@ -80,7 +80,7 @@ describe('InstanceAiApprovalModeService', () => {
 			expect(userService.updateSettings).toHaveBeenCalledWith('user-1', {
 				instanceAi: { credentialId: 'cred-1', approvalMode: 'manual' },
 			});
-			expect(eventService.emit).toHaveBeenCalledWith('instance-ai-approval-mode-updated', {
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-approval-mode-updated', {
 				user: expect.objectContaining({ id: 'user-1' }),
 				from: 'auto',
 				to: 'manual',

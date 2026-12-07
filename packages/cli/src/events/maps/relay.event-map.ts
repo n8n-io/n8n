@@ -1963,7 +1963,7 @@ export type RelayEventMap = ModuleEventMap & {
 
 	// #region Instance AI
 
-	'instance-ai-settings-updated': {
+	'assistant-settings-updated': {
 		mcpSettingsChanged: boolean;
 		/** Instance credential assignments before and after the save; absent when the update carried none (e.g. multi-main reload). Ids and model names only, never credential data. */
 		credentialSelections?: {
@@ -1979,7 +1979,7 @@ export type RelayEventMap = ModuleEventMap & {
 	};
 
 	/** An admin saved Assistant admin settings and a value changed. Emitted after the save commits. */
-	'instance-ai-admin-settings-saved': {
+	'assistant-admin-settings-saved': {
 		user: UserLike;
 		/** The settings that changed. Credential ids only, never credential data. */
 		settingsChanged: Record<string, { from: JsonValue; to: JsonValue }>;
@@ -1988,14 +1988,14 @@ export type RelayEventMap = ModuleEventMap & {
 	};
 
 	/** A user changed their own approval mode for the Assistant. */
-	'instance-ai-approval-mode-updated': {
+	'assistant-approval-mode-updated': {
 		user: UserLike;
 		from: InstanceAiApprovalMode;
 		to: InstanceAiApprovalMode;
 	};
 
 	/** A user answered an approval card, or Auto mode approved an action without a card. */
-	'instance-ai-approval-decided': {
+	'assistant-approval-decided': {
 		/** The user who answered the card, or whose run Auto mode approved the action for. */
 		user: UserLike;
 		threadId: string;
@@ -2010,35 +2010,35 @@ export type RelayEventMap = ModuleEventMap & {
 		decidedBy: AssistantApprovalDecider;
 	};
 
-	'instance-ai-thread-created': {
+	'assistant-thread-created': {
 		user: UserLike;
 		threadId: string;
 		projectId: string;
 	};
 
 	/** A user deleted a thread. Account cleanup does not emit it. */
-	'instance-ai-thread-deleted': {
+	'assistant-thread-deleted': {
 		user: UserLike;
 		threadId: string;
 		projectId?: string | null;
 	};
 
 	/** A user sent a message to the Assistant. The event never carries the message text. */
-	'instance-ai-message-sent': {
+	'assistant-message-sent': {
 		user: UserLike;
 		threadId: string;
 		runId?: string;
 		projectId: string | null;
 	};
 
-	'instance-ai-mcp-registry-connection-created': {
+	'assistant-mcp-connection-created': {
 		user: UserLike;
 		connectionId: string;
 		serverSlug: string;
 		credentialId: string;
 	};
 
-	'instance-ai-mcp-registry-connection-deleted': {
+	'assistant-mcp-connection-deleted': {
 		user: UserLike;
 		connectionId: string;
 		serverSlug: string;
