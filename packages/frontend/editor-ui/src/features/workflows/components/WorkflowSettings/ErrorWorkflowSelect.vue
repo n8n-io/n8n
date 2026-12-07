@@ -4,6 +4,7 @@ import { N8nCombobox2, N8nIcon, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRemoteSearch } from '@n8n/composables/useRemoteSearch';
 import { useToast } from '@n8n/composables/useToast';
+import { ERROR_TRIGGER_NODE_TYPE } from '@/app/constants';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 
 type ErrorWorkflowChoice = {
@@ -17,46 +18,22 @@ const { disabled = false } = defineProps<{ disabled?: boolean }>();
 /** The id of the selected error workflow. Undefined means no error workflow. */
 const modelValue = defineModel<string | undefined>();
 
+// The combobox also emits the text that it writes itself (the selected label, or the raw id),
+// and it shows the raw id when the selected item leaves `items`.
+const selectedErrorWorkflow = ref<ErrorWorkflowChoice>();
+let requestedQuery = '';
+
 const i18n = useI18n();
 const toast = useToast();
 const workflowsListStore = useWorkflowsListStore();
-
 const {
 	results: errorWorkflows,
 	loading,
 	load,
 	search,
 } = useRemoteSearch<ErrorWorkflowChoice>({
-	async fetch(query) {
-		const matches = await workflowsListStore.searchWorkflows({
-			query: query || undefined,
-			isArchived: false,
-			triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
-		});
-		const choices: ErrorWorkflowChoice[] = matches.map((workflow) => ({
-			id: workflow.id,
-			name: workflow.name,
-			active: workflow.active,
-		}));
-		choices.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
-		return choices;
-	},
-	onError(error) {
-		toast.showError(error, i18n.baseText('workflowSettings.showError.loadSettings.title'), {
-			message: i18n.baseText('workflowSettings.showError.loadSettings.message'),
-		});
-	},
-});
-
-// The combobox also emits the text that it writes itself (the selected label, or the raw id),
-// and it shows the raw id when the selected item leaves `items`.
-const selectedErrorWorkflow = ref<ErrorWorkflowChoice>();
-let requestedQuery = '';
-
-watch([errorWorkflows, modelValue], ([workflows, id]) => {
-	selectedErrorWorkflow.value =
-		workflows.find((workflow) => workflow.id === id) ??
-		(selectedErrorWorkflow.value?.id === id ? selectedErrorWorkflow.value : undefined);
+	fetch: fetchErrorWorkflows,
+	onError: showLoadError,
 });
 
 const items = computed(() => {
@@ -72,6 +49,27 @@ const items = computed(() => {
 	}));
 });
 
+async function fetchErrorWorkflows(query: string): Promise<ErrorWorkflowChoice[]> {
+	const matches = await workflowsListStore.searchWorkflows({
+		query: query || undefined,
+		isArchived: false,
+		triggerNodeTypes: [ERROR_TRIGGER_NODE_TYPE],
+	});
+	const choices: ErrorWorkflowChoice[] = matches.map((workflow) => ({
+		id: workflow.id,
+		name: workflow.name,
+		active: workflow.active,
+	}));
+	choices.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+	return choices;
+}
+
+function showLoadError(error: unknown) {
+	toast.showError(error, i18n.baseText('workflowSettings.showError.loadSettings.title'), {
+		message: i18n.baseText('workflowSettings.showError.loadSettings.message'),
+	});
+}
+
 function onSearchTerm(term: string) {
 	const selectedId = modelValue.value;
 	const selectedName = items.value.find((item) => item.value === selectedId)?.label;
@@ -80,6 +78,12 @@ function onSearchTerm(term: string) {
 	requestedQuery = query;
 	search(query);
 }
+
+watch([errorWorkflows, modelValue], ([workflows, id]) => {
+	selectedErrorWorkflow.value =
+		workflows.find((workflow) => workflow.id === id) ??
+		(selectedErrorWorkflow.value?.id === id ? selectedErrorWorkflow.value : undefined);
+});
 
 onMounted(() => {
 	void load();
