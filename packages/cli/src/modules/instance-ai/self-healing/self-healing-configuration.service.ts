@@ -20,11 +20,12 @@ import {
 } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
-import { hasGlobalScope, PROJECT_OWNER_ROLE_SLUG, type Scope } from '@n8n/permissions';
+import { PROJECT_OWNER_ROLE_SLUG, type Scope } from '@n8n/permissions';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 
 import { License } from '@/license';
 import { userHasScopes } from '@/permissions.ee/check-access';
+import { ProjectService } from '@/services/project.service.ee';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { afterCommit, runInTransaction } from '../after-commit';
@@ -53,6 +54,7 @@ export class SelfHealingConfigurationService {
 		private readonly ownership: SharedWorkflowRepository,
 		private readonly projectRelations: ProjectRelationRepository,
 		private readonly projects: ProjectRepository,
+		private readonly projectService: ProjectService,
 		private readonly users: UserRepository,
 		private readonly roles: RoleService,
 		private readonly roleRepository: RoleRepository,
@@ -143,27 +145,25 @@ export class SelfHealingConfigurationService {
 		const uniqueIds = [...new Set(projectIds)];
 		if (uniqueIds.length === 0) return new Set();
 
-		const hasGlobalUpdate = hasGlobalScope(user, ['project:update'], { mode: 'allOf' });
-		const [projects, relations, updateRoles] = await Promise.all([
-			this.projects.findTypesByIds(uniqueIds),
-			this.projectRelations.findByUserAndProjects(user.id, uniqueIds),
-			hasGlobalUpdate
-				? Promise.resolve<string[]>([])
-				: this.roles.rolesWithScope('project', ['project:update']),
+		const projects = await this.projects.findTypesByIds(uniqueIds);
+		const personalIds = projects.filter((p) => p.type === 'personal').map((p) => p.id);
+		const otherIds = projects.filter((p) => p.type !== 'personal').map((p) => p.id);
+
+		const [ownRelations, updatable] = await Promise.all([
+			personalIds.length > 0
+				? this.projectRelations.findByUserAndProjects(user.id, personalIds)
+				: [],
+			otherIds.length > 0
+				? this.projectService.getProjectIdsWithScope(user, ['project:update'], otherIds)
+				: [],
 		]);
 
-		const typesById = new Map(projects.map(({ id, type }) => [id, type]));
-		const roleSlugByProjectId = new Map(
-			relations.map(({ projectId, role }) => [projectId, role.slug]),
-		);
-		const updateRoleSet = new Set(updateRoles);
-		const canConfigureProject = (projectId: string) => {
-			const roleSlug = roleSlugByProjectId.get(projectId);
-			if (typesById.get(projectId) === 'personal') return roleSlug === PROJECT_OWNER_ROLE_SLUG;
-			return hasGlobalUpdate || (roleSlug !== undefined && updateRoleSet.has(roleSlug));
-		};
-
-		return new Set(uniqueIds.filter(canConfigureProject));
+		return new Set([
+			...ownRelations
+				.filter((r) => r.role.slug === PROJECT_OWNER_ROLE_SLUG)
+				.map((r) => r.projectId),
+			...updatable,
+		]);
 	}
 
 	async getStatus(user: User): Promise<SelfHealingStatusDto> {
