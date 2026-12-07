@@ -283,7 +283,9 @@ function getInputClass(isEmpty: boolean): string {
 	min-width: 0;
 	min-height: 0;
 	align-self: stretch;
-	overflow: hidden;
+	// A parent can cap the field height. Scroll the chips instead of clipping them.
+	overflow-x: hidden;
+	overflow-y: auto;
 }
 
 .mini {
