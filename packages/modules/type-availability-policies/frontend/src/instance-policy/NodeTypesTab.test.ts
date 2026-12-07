@@ -71,10 +71,11 @@ const renderTab = createComponentRenderer(NodeTypesTab);
 const setup = async (
 	arrangeAccessReads?: () => void,
 	scopes: Scope[] = ['nodeTypePolicy:manage'],
+	{ projectPoliciesEnabled = true } = {},
 ) => {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
-	setProjectPoliciesFlag(true);
+	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(scopes);
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	arrangeAccessReads?.();
@@ -123,6 +124,19 @@ describe('NodeTypesTab', () => {
 		const { findByText, queryByRole, queryByTestId } = await setup(undefined, [
 			'nodeTypePolicy:manage',
 		]);
+
+		await findByText('Slack Trigger');
+		expect(queryByRole('columnheader', { name: 'Projects' })).not.toBeInTheDocument();
+		expect(queryByTestId(`instance-policy-projects-${SLACK}`)).not.toBeInTheDocument();
+		expect(mocks.fetchTypeProjectPolicies).not.toHaveBeenCalled();
+	});
+
+	it('has no Projects column and reads no project lists when project policies are off', async () => {
+		const { findByText, queryByRole, queryByTestId } = await setup(
+			undefined,
+			['nodeTypePolicy:manage', 'credentialTypePolicy:manage'],
+			{ projectPoliciesEnabled: false },
+		);
 
 		await findByText('Slack Trigger');
 		expect(queryByRole('columnheader', { name: 'Projects' })).not.toBeInTheDocument();
