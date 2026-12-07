@@ -38,6 +38,9 @@ import {
 	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
 	TimeoutExecutionCancelledError,
 	isIndefiniteWait,
+	FORM_NODE_TYPE,
+	SEND_AND_WAIT_OPERATION,
+	WAIT_NODE_TYPE,
 } from 'n8n-workflow';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { v4 as uuid } from 'uuid';
@@ -97,6 +100,9 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 
 /** Same bound as the engine v2 run awaiter puts on a cancel. */
 const ENGINE_V2_CANCEL_TIMEOUT_MS = 5_000;
+
+const ENGINE_V2_WAIT_NOT_STARTED_MESSAGE =
+	"Waiting workflows on engine v2 aren't supported as agent tools yet. The workflow was not started.";
 
 const ENGINE_V2_WAIT_UNSUPPORTED_MESSAGE =
 	"This workflow paused at a Wait node. Workflows that wait aren't supported as agent tools on engine v2 yet. The run was stopped.";
@@ -451,6 +457,11 @@ export async function executeWorkflow(
 			},
 		};
 		if (Container.get(EngineV2Dispatcher).routesToEngineV2(v2RunData)) {
+			// Refuse before the run starts: a run that sends its request (a review, an
+			// approval) and then pauses would leave the recipient with a dead request.
+			if (findEngineV2UnsupportedWait(workflow.nodes)) {
+				throw new UserError(ENGINE_V2_WAIT_NOT_STARTED_MESSAGE);
+			}
 			return await executeEngineV2Workflow(v2RunData, workflow.id, context, allOutputs);
 		}
 	}
@@ -545,6 +556,23 @@ export async function executeWorkflow(
 			};
 		}
 		return result;
+	});
+}
+
+/**
+ * The enabled node that pauses the run until something outside resumes it: a
+ * send-and-wait or dispatch-and-wait operation (any node), a Form node, or a Wait node
+ * that resumes on a webhook or form. A Wait node on a time interval or date is not
+ * listed, as a short one finishes inside the run. A paused run is still stopped
+ * after the start (see `executeEngineV2Workflow`) for what this check cannot see.
+ */
+function findEngineV2UnsupportedWait(nodes: INode[] | undefined): INode | undefined {
+	return nodes?.find((node) => {
+		if (node.disabled) return false;
+		const { operation, resume } = node.parameters ?? {};
+		if (operation === SEND_AND_WAIT_OPERATION || operation === 'dispatchAndWait') return true;
+		if (node.type === FORM_NODE_TYPE) return true;
+		return node.type === WAIT_NODE_TYPE && (resume === 'webhook' || resume === 'form');
 	});
 }
 

@@ -2003,6 +2003,80 @@ describe('executeWorkflow → engine v2 workflows', () => {
 		}
 	});
 
+	describe('refuses a workflow with a waiting node before it starts', () => {
+		const waitingNode = (overrides: Partial<INode>): INode => ({
+			id: 'wait-1',
+			name: 'Waiter',
+			type: 'n8n-nodes-base.slack',
+			typeVersion: 1,
+			position: [200, 0],
+			parameters: {},
+			...overrides,
+		});
+		const withNode = (node: INode) =>
+			({ ...v2Workflow, nodes: [triggerNode, node] }) as unknown as WorkflowEntity;
+		const refusal = "Waiting workflows on engine v2 aren't supported as agent tools yet";
+
+		// The channel review of the human-review path sends a message and waits for a reply.
+		// The decision workflow of that path and the guardrail approval wait on a form or webhook.
+		it.each([
+			['a send-and-wait operation (channel review)', { parameters: { operation: 'sendAndWait' } }],
+			['a dispatch-and-wait operation', { parameters: { operation: 'dispatchAndWait' } }],
+			['a Form node (decision workflow)', { type: 'n8n-nodes-base.form' }],
+			[
+				'a Wait node that resumes on a webhook',
+				{ type: 'n8n-nodes-base.wait', parameters: { resume: 'webhook' } },
+			],
+		])('human review: %s', async (_label, node) => {
+			const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
+
+			await expect(
+				executeWorkflow(
+					withNode(waitingNode(node)),
+					triggerNode,
+					{},
+					{
+						...buildContext(vi.fn()),
+						abortSignal: new AbortController().signal,
+						agentRun: { agentId: 'a1', threadId: 't1', runId: 'r1', toolCallId: 'c1' } as never,
+					},
+				),
+			).rejects.toThrow(refusal);
+			expect(runAndWait).not.toHaveBeenCalled();
+		});
+
+		it('guardrail approval: nothing starts, so nothing is sent', async () => {
+			const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
+
+			await expect(
+				executeWorkflow(
+					withNode(waitingNode({ type: 'n8n-nodes-base.form' })),
+					triggerNode,
+					{},
+					buildContext(vi.fn()),
+				),
+			).rejects.toThrow(refusal);
+			expect(runAndWait).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['a disabled waiting node', { type: 'n8n-nodes-base.form', disabled: true }],
+			[
+				'a Wait node on a time interval',
+				{ type: 'n8n-nodes-base.wait', parameters: { resume: 'timeInterval' } },
+			],
+		])('still runs a workflow with %s', async (_label, node) => {
+			const { runAndWait } = setup(
+				{ kind: 'finished', status: 'success' },
+				{ status: 'success', data: { resultData: { runData: {} } } },
+			);
+
+			await executeWorkflow(withNode(waitingNode(node)), triggerNode, {}, buildContext(vi.fn()));
+
+			expect(runAndWait).toHaveBeenCalledOnce();
+		});
+	});
+
 	it('propagates a start failure from the v2 run', async () => {
 		const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
 		runAndWait.mockRejectedValue(new Error('Engine v2 is not available'));
