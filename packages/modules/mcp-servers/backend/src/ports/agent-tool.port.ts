@@ -37,6 +37,8 @@ export interface AgentToolRunInput {
 export interface AgentToolRunOptions {
 	waitMs: number;
 	maxRunMs: number;
+	/** Called when `maxRunMs` aborts a run that is still going. */
+	onHardStop?: (durationMs: number) => void;
 }
 
 type AgentToolStartedRun = { finished: Promise<void>; sessionId: string } & (

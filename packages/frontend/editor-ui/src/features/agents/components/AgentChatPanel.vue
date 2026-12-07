@@ -94,6 +94,7 @@ import {
 	type AgentChatComposerChip,
 } from '../utils/composer-attachments';
 import type {
+	AgentChatSend,
 	AgentContinueLoadedEvent,
 	AgentUsageUpdate,
 	AgentSendToAssistantEvent,
@@ -146,7 +147,7 @@ const props = withDefaults(
 		connectedTriggers: string[];
 		canSendToAssistant?: boolean;
 		dismissedFixToolCallIds?: string[];
-		beforeSend?: () => Promise<void> | void;
+		beforeSend?: (message: AgentChatSend) => Promise<void> | void;
 		inputDraft?: string;
 		backgroundJobsActive?: boolean;
 		/** `'chat'` (default) talks to the builder's draft/test chat; `'n8n-chat'` talks to the published n8n Chat channel; `'system'` talks to a system agent, such as the n8n Assistant. */
@@ -546,7 +547,7 @@ function onChatInputKeydown(event: KeyboardEvent) {
 	) {
 		return;
 	}
-	const item = queuedMessages.value.at(-1);
+	const item = queueRows.value.at(-1);
 	if (!item || isQueueItemBusy(item)) return;
 	event.preventDefault();
 	event.stopPropagation();
@@ -1474,7 +1475,7 @@ function shouldClearSubmittedDraft(text: string, staleControlledDraft?: string):
 async function submitDraft(
 	text: string,
 	files: File[],
-	options: { staleControlledDraft?: string } = {},
+	options: { staleControlledDraft?: string; fromQueuedMessage?: true } = {},
 ): Promise<SubmitResult> {
 	if (!text && files.length === 0) return 'rejected';
 	if (isSubmissionBlocked.value) return 'busy';
@@ -1482,9 +1483,9 @@ async function submitDraft(
 	// suggestion, stays as the user's draft.
 	if (isWaitingOnOpenCard.value) return 'busy';
 	// Taken before any await, so a user send made while this hand-off runs cannot claim it.
-	const ownedHandoffPreview = submittingQueuedExternalMessage ? handoffPreview : undefined;
+	const ownedHandoffPreview = options.fromQueuedMessage ? handoffPreview : undefined;
 	if (ownedHandoffPreview) handoffPreview = undefined;
-	const ownedClientContext = submittingQueuedExternalMessage ? externalClientContext : undefined;
+	const ownedClientContext = options.fromQueuedMessage ? externalClientContext : undefined;
 	const hadNoMessagesBeforeSend = messages.value.length === 0;
 	const isCurrentTarget = captureTarget();
 
@@ -1505,7 +1506,7 @@ async function submitDraft(
 		text,
 		files,
 		fromComposer: true,
-		staleControlledDraft: options.staleControlledDraft,
+		...options,
 		handoffPreview: ownedHandoffPreview,
 		clientContext: ownedClientContext,
 	});
@@ -1519,6 +1520,8 @@ interface SendRequest {
 	 * send clears the composer. A host send leaves the composer to the user.
 	 */
 	fromComposer: boolean;
+	/** The panel submits a queued handoff. A retry from the composer has its own request. */
+	fromQueuedMessage?: true;
 	/** Controlled draft value before handoff, so an un-flushed `v-model` echo still clears. */
 	staleControlledDraft?: string;
 	/** The bubble a hand-off installed before it was sent. */
@@ -1541,8 +1544,16 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 
 	isPreparingToSend.value = true;
 	try {
+		let notifyHostOnAcceptance: (() => void) | undefined;
 		try {
-			await props.beforeSend?.();
+			await props.beforeSend?.({
+				text,
+				isFirstMessage: !messages.value.some((entry) => entry.role === 'user'),
+				...(request.fromQueuedMessage && { fromQueuedMessage: request.fromQueuedMessage }),
+				onAccepted: (callback) => {
+					notifyHostOnAcceptance = callback;
+				},
+			});
 		} catch {
 			return 'rejected';
 		}
@@ -1568,6 +1579,8 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 		);
 		const sentFiles = files.length > 0 ? files : undefined;
 		const onAccepted = (queueId?: string) => {
+			// Admission belongs to the originating request, even if its panel has since changed.
+			if (!accepted) notifyHostOnAcceptance?.();
 			accepted = true;
 			if (!isCurrentTarget()) return;
 			// The retry is the wallet re-check: drop the stale credits stop. A
@@ -1693,6 +1706,7 @@ async function submitQueuedExternalMessage() {
 	try {
 		if (wroteDraft) inputText.value = message;
 		result = await submitDraft(message.trim(), [...attachedFiles.value], {
+			fromQueuedMessage: true,
 			staleControlledDraft,
 		});
 	} finally {

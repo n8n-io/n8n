@@ -5,7 +5,6 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nEmptyState,
-	N8nHeading,
 	N8nIcon,
 	N8nLink,
 	N8nResizeWrapper,
@@ -495,7 +494,7 @@ const treeResizer = useResizablePanel({
 				<span :class="$style.back"><N8nIcon icon="arrow-left" size="small" />{{ backLabel }}</span>
 			</N8nLink>
 			<div :class="$style.titleRow" data-test-id="promotion-preview-title-row">
-				<N8nHeading tag="h1" size="xlarge" :class="$style.title">{{ title }}</N8nHeading>
+				<N8nText tag="h1" step="xl" :class="$style.title">{{ title }}</N8nText>
 				<div :class="$style.actions">
 					<N8nButton
 						variant="outline"
@@ -566,7 +565,11 @@ const treeResizer = useResizablePanel({
 			data-test-id="promotion-preview-error"
 			@click:button="refresh"
 		/>
-		<PromotionReviewBlocker v-else-if="state === 'blocked'" :class="$style.state" />
+		<PromotionReviewBlocker
+			v-else-if="state === 'blocked'"
+			:class="$style.state"
+			:can-read-review="preview?.blocker?.viewerCanRead === true"
+		/>
 		<N8nEmptyState
 			v-else-if="state === 'empty'"
 			:class="$style.state"

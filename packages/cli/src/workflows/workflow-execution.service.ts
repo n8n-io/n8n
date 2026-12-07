@@ -133,7 +133,7 @@ export class WorkflowExecutionService {
 			},
 		});
 
-		const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+		const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 			this.ownershipService,
 			workflowData.id,
 		);
@@ -148,6 +148,7 @@ export class WorkflowExecutionService {
 			deduplicationKey,
 			projectId,
 			projectName,
+			projectType,
 			callerAwaitsOutcome,
 		};
 
@@ -195,7 +196,7 @@ export class WorkflowExecutionService {
 			},
 		});
 
-		const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+		const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 			this.ownershipService,
 			workflowData.id,
 		);
@@ -208,6 +209,7 @@ export class WorkflowExecutionService {
 			workflowData,
 			projectId,
 			projectName,
+			projectType,
 			callerAwaitsOutcome,
 		};
 
@@ -585,12 +587,13 @@ export class WorkflowExecutionService {
 				if (binaryDataAccess.length > 0) data.binaryDataAccess = binaryDataAccess;
 			}
 
-			const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+			const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 				this.ownershipService,
 				workflowData.id,
 			);
 			data.projectId = projectId;
 			data.projectName = projectName;
+			data.projectType = projectType;
 
 			if (telemetryMetadata) {
 				data.telemetryMetadata = telemetryMetadata;
@@ -653,7 +656,7 @@ export class WorkflowExecutionService {
 		executionMode: WorkflowExecuteMode = 'chat',
 		pushRef?: string,
 	) {
-		const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+		const { projectId, projectName, projectType } = await getWorkflowProjectDetailsSafe(
 			this.ownershipService,
 			workflowData.id,
 		);
@@ -668,6 +671,7 @@ export class WorkflowExecutionService {
 			pushRef,
 			projectId,
 			projectName,
+			projectType,
 		};
 
 		const executionId = await this.workflowRunner.run(data, undefined, true);

@@ -53,7 +53,7 @@ describe('engine v2 support validation', () => {
 	describe('isEngineV2NodeSettingCode', () => {
 		it('accepts the node setting codes', () => {
 			expect(isEngineV2NodeSettingCode('EXECUTE_ONCE')).toBe(true);
-			expect(isEngineV2NodeSettingCode('ALWAYS_OUTPUT_DATA')).toBe(true);
+			expect(isEngineV2NodeSettingCode('RETRY_ON_FAIL')).toBe(true);
 		});
 
 		it('rejects other codes and inherited object keys', () => {
@@ -147,13 +147,6 @@ describe('engine v2 support validation', () => {
 					'To use all items in one run, add an Aggregate node before this node. The Aggregate node combines the items into one item, so update the expressions of this node. ' +
 					`If the workflow must use Execute Once, ${V1_FALLBACK}`,
 			],
-			[
-				'ALWAYS_OUTPUT_DATA',
-				{ alwaysOutputData: true },
-				'`Fetch Orders`: engine v2 does not support Always Output Data yet. Remove `alwaysOutputData`. ' +
-					'Make sure that the workflow can stop at this node when the node returns no items. ' +
-					`If the next nodes must run when this node returns no items, ${V1_FALLBACK}`,
-			],
 		] as const)('reports %s with its v2 alternative', (code, options, message) => {
 			const result = validateWorkflow(workflowJson(node(options)), { engine: 'v2' });
 
@@ -164,13 +157,12 @@ describe('engine v2 support validation', () => {
 
 		it('reports every blocking reason of a node', () => {
 			const result = validateWorkflow(
-				workflowJson(node({ retryOnFail: true, executeOnce: true, alwaysOutputData: true })),
+				workflowJson(node({ retryOnFail: true, executeOnce: true })),
 				{ engine: 'v2' },
 			);
 
 			expect(engineErrors(result.errors).map((error) => error.code)).toEqual([
 				'ENGINE_V2_RETRY_ON_FAIL',
-				'ENGINE_V2_ALWAYS_OUTPUT_DATA',
 				'ENGINE_V2_EXECUTE_ONCE',
 			]);
 		});

@@ -42,7 +42,7 @@ let mcpScopes: string[];
 beforeAll(async () => {
 	owner = await createOwner();
 	mcpSettingsService = Container.get(McpSettingsService);
-	supportedScopes = Container.get(ProtectedResourceRegistry).getAllScopes();
+	supportedScopes = await Container.get(ProtectedResourceRegistry).getAllAdvertisedScopes();
 	mcpScopes = Container.get(McpProtectedResource).scopes;
 });
 

@@ -33,6 +33,7 @@ import {
 	findMcpServerConnections,
 	findMcpServerToolCalls,
 	findMcpServerTools,
+	mcpServerRequestMetrics,
 	mcpServerToolCallRepository,
 	softDeleteMcpServer,
 	updateMcpServerConnectionLastUsedAt,
@@ -1350,7 +1351,10 @@ describe('Custom MCP server connections', () => {
 		]);
 		const connected = emit.mock.calls.filter(([name]) => name === 'mcp-server-connected');
 		expect(connected).toEqual([
-			['mcp-server-connected', { serverId, userId: member.id, clientName: 'Claude Code' }],
+			[
+				'mcp-server-connected',
+				{ serverId, userId: member.id, clientName: 'Claude Code', isCreator: false },
+			],
 		]);
 	});
 
@@ -1923,4 +1927,136 @@ describe('Custom MCP server URL change', () => {
 			);
 		},
 	);
+});
+
+describe('Custom MCP server request metrics', () => {
+	const recorded = () => vi.spyOn(mcpServerRequestMetrics(), 'recordRequest');
+
+	it('counts initialize and tools/list as ok, and tracks the client once', async () => {
+		const recordRequest = recorded();
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const token = await tokenFor(member, resourceUrl(serverSlug));
+
+		const client = await connect(token);
+		await client.listTools();
+		await client.close();
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ method: 'initialize', outcome: 'ok', serverId }),
+		);
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ method: 'tools/list', outcome: 'ok', serverId }),
+		);
+		const initialized = emit.mock.calls.filter(
+			([name]) => name === 'mcp-server-client-initialized',
+		);
+		expect(initialized).toHaveLength(1);
+		expect(initialized[0][1]).toMatchObject({
+			serverId,
+			userId: member.id,
+			clientName: 'runtime-test',
+			capabilities: expect.any(Array),
+		});
+	});
+
+	it('keeps a request without a token apart from other refused tokens', async () => {
+		const recordRequest = recorded();
+
+		await post(serverSlug);
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ method: 'tools/list', outcome: 'no_credential', serverId }),
+		);
+	});
+
+	it('counts a token for another server as audience_mismatch', async () => {
+		const recordRequest = recorded();
+		const other = `other-tools-${uuidv7().slice(-8)}`;
+		await createServer(other, '');
+		const token = await tokenFor(member, resourceUrl(other));
+
+		await post(serverSlug, token);
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ outcome: 'audience_mismatch', serverId }),
+		);
+	});
+
+	it('counts a person outside the project as forbidden', async () => {
+		const recordRequest = recorded();
+		const token = await tokenFor(outsider, resourceUrl(serverSlug));
+
+		await post(serverSlug, token);
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ outcome: 'forbidden', serverId }),
+		);
+	});
+
+	it('counts an unknown server as not_found and the flag off as disabled', async () => {
+		const recordRequest = recorded();
+		const token = await tokenFor(member, resourceUrl(serverSlug));
+
+		await post('no-such-server', token);
+		setFlag(false);
+		await post(serverSlug, token);
+		setFlag(true);
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ outcome: 'not_found', serverId: undefined }),
+		);
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ outcome: 'disabled', serverId: undefined }),
+		);
+	});
+
+	it('counts a call to a tool that the server does not have as unknown_tool', async () => {
+		const recordRequest = recorded();
+		const token = await tokenFor(member, resourceUrl(serverSlug));
+		const client = await connect(token);
+
+		await expect(client.callTool({ name: 'no_such_tool', arguments: {} })).rejects.toThrow();
+		await client.close();
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({
+				method: 'tools/call',
+				outcome: 'unknown_tool',
+				serverId,
+				rpcCode: -32602,
+			}),
+		);
+	});
+
+	it('counts a method that the server does not serve as rpc_error with its JSON-RPC code', async () => {
+		const recordRequest = recorded();
+		const token = await tokenFor(member, resourceUrl(serverSlug));
+
+		const response = await testServer.restlessAgent
+			.post(`/mcp-servers/${serverSlug}`)
+			.set('Accept', 'application/json, text/event-stream')
+			.set('Authorization', `Bearer ${token}`)
+			.send({ jsonrpc: '2.0', id: 1, method: 'prompts/list', params: {} });
+
+		expect(response.status).toBe(200);
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({
+				method: 'prompts/list',
+				outcome: 'rpc_error',
+				serverId,
+				rpcCode: -32601,
+			}),
+		);
+	});
+
+	it('records no JSON-RPC code for a request that succeeds', async () => {
+		const recordRequest = recorded();
+		const token = await tokenFor(member, resourceUrl(serverSlug));
+
+		await post(serverSlug, token);
+
+		expect(recordRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ method: 'tools/list', outcome: 'ok', rpcCode: undefined }),
+		);
+	});
 });

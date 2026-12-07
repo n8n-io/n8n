@@ -103,14 +103,18 @@ interface SystemAgentTurnBase<TLease> {
 	/**
 	 * Store a binary that a workflow run returned as a file of this thread, in
 	 * the system chat of the user, the same as the workflow tools of project
-	 * agents. Gives a skipped file for a file over a cap, or for a binary that
-	 * the run's workflow does not own and was not granted, and `undefined` when
-	 * storage fails.
+	 * agents. `passedOn` marks a file of this thread that the run passed on
+	 * unchanged. Gives a skipped file with the reason for a file over a cap, a
+	 * file that storage could not take, or a binary that the run's workflow does
+	 * not own and was not granted. With `passedOnOnly`, it only looks up a file
+	 * of this thread that the run passed on unchanged and never stores a new
+	 * file: it gives `undefined` for any other binary.
 	 */
 	storeWorkflowFile(
 		binary: IBinaryData,
 		source: SystemAgentWorkflowFileSource,
-	): Promise<SystemAgentStoredFile | SystemAgentSkippedFile | undefined>;
+		options?: { passedOnOnly?: boolean },
+	): Promise<SystemAgentStoredWorkflowFile | SystemAgentSkippedFile | undefined>;
 	/**
 	 * The sandbox files of project agents, for this turn. It is set only when
 	 * the sandbox files flag is on.
@@ -156,6 +160,9 @@ export interface SystemAgentSandboxFiles {
 
 /** A file that a system-agent turn stored in its thread. */
 export type SystemAgentStoredFile = AgentToolOutputFile;
+
+/** A file that a workflow run returned. `passedOn` marks a file of the thread that the run passed on unchanged. */
+export type SystemAgentStoredWorkflowFile = SystemAgentStoredFile & { passedOn?: true };
 
 /** A file that a system-agent turn did not store, with the reason. */
 export type SystemAgentSkippedFile = AgentToolSkippedFile;
