@@ -180,7 +180,7 @@ describe('LmChatOpenAi', () => {
 					.map((option) => option.name);
 			};
 
-			it.each(['o1', 'o3-mini', 'gpt-5-mini'])(
+			it.each(['o1', 'o3-mini', 'gpt-5-mini', 'gpt-6.1-terra'])(
 				'shows it for the OpenAI reasoning model %s',
 				(model) => {
 					const visible = visibleOptions(model);

@@ -42,9 +42,9 @@ const INCLUDE_JSON_WARNING: INodeProperties = {
 	default: '',
 };
 
-// The official API accepts reasoning_effort only on o1 (and its dated versions), o3-mini and later, and gpt-5 models.
+// The official API accepts reasoning_effort only on o1 (and its dated versions), o3-mini and later, and gpt-5 and gpt-6 models.
 const OPENAI_REASONING_MODEL: DisplayCondition = {
-	_cnd: { regex: '(^o1([-\\d]+)?$)|(^o[3-9].*)|(^gpt-5.*)' },
+	_cnd: { regex: '(^o1([-\\d]+)?$)|(^o[3-9].*)|(^gpt-[56].*)' },
 };
 
 const reasoningEffort: INodeProperties = {
