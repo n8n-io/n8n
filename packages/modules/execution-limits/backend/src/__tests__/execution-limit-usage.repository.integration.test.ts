@@ -15,6 +15,9 @@ import { ExecutionUsageService } from '../execution-usage.service';
 import { ledgerRow } from './ledger-rows';
 import { assignPolicyToProject, insertPolicy } from './policy-rows';
 
+// The audit table stores the user id in a uuid column on Postgres.
+const ADMIN_USER_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e21';
+
 const FIRST_DAY = '2026-11-16';
 const LAST_DAY = '2026-11-22';
 const UPDATED_AT = new Date('2026-11-20T10:00:00.000Z');
@@ -293,7 +296,7 @@ describe('ExecutionLimitUsageRepository reads', () => {
 			await limits.updateSettings(
 				{ periodUnit: 'week', instanceMaxExecutions: 1000 },
 				{
-					userId: 'test-user',
+					userId: ADMIN_USER_ID,
 					publicApi: false,
 				},
 			);
