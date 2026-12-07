@@ -299,6 +299,22 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			skill_id: z.string().describe('ID of the skill that was read'),
 		}),
 	},
+	USER_READ_CUSTOM_MCP_SERVER_FILE: {
+		name: 'User read custom MCP server file',
+		description:
+			'An AI client read a file of a knowledge collection of a custom MCP server, as a resource or through the read_resource tool. Fires once per read.',
+		properties: z.object({
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			client_brand: clientBrand,
+			client_type: clientType,
+			collection_id: z.string().describe('ID of the knowledge collection of the file'),
+			via: z
+				.enum(['resource', 'tool'])
+				.describe('How the client read the file: resources/read or the read_resource tool'),
+		}),
+	},
 	CUSTOM_MCP_SERVER_AGENT_RUN_STOPPED: {
 		name: 'Custom MCP server agent run stopped',
 		description:

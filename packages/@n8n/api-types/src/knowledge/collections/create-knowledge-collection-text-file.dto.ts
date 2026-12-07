@@ -17,7 +17,10 @@ export class CreateKnowledgeCollectionTextFileDto extends Z.class(
 			.min(1)
 			.max(255)
 			.refine(
-				(name) => KNOWLEDGE_TEXT_FILE_EXTENSIONS.some((ext) => name.toLowerCase().endsWith(ext)),
+				(name) =>
+					KNOWLEDGE_TEXT_FILE_EXTENSIONS.some(
+						(ext) => name.toLowerCase().endsWith(ext) && name.length > ext.length,
+					),
 				'Use a name that ends with .md, .txt, or .csv.',
 			),
 		content: z.string().min(1),

@@ -132,9 +132,10 @@ export class KnowledgeCollectionFileService {
 			size: bytes.byteLength,
 		};
 		this.knowledgeFileService.validateUploadMetadata([file]);
-		if (file.size > this.config.maxFileSizeBytes) {
+		const maxBytes = Math.min(this.config.maxFileSizeBytes, MAX_FILE_SIZE_BYTES);
+		if (file.size > maxBytes) {
 			throw new KnowledgeUploadError(
-				`"${fileName}" is larger than ${formatMbOrGb(this.config.maxFileSizeBytes)}.`,
+				`"${fileName}" is larger than ${formatMbOrGb(maxBytes)}.`,
 				'file_size',
 			);
 		}

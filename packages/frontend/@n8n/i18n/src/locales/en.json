@@ -4838,6 +4838,7 @@
 	"settings.context.collections.textFile.title": "Write a text file",
 	"settings.context.collections.textFile.name.label": "File name",
 	"settings.context.collections.textFile.name.hint": "Use .md, .txt, or .csv. A name without one of these ends in .md.",
+	"settings.context.collections.textFile.name.tooLong": "The file name can have at most {max} characters, including the extension.",
 	"settings.context.collections.textFile.content.label": "Text",
 	"settings.context.collections.textFile.submit": "Save file",
 	"settings.context.collections.textFile.error": "Could not save the text file",

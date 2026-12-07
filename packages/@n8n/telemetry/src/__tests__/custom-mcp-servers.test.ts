@@ -19,6 +19,7 @@ const clientEvents = [
 	events.USER_CONNECTED_TO_CUSTOM_MCP_SERVER,
 	events.USER_CALLED_CUSTOM_MCP_SERVER_TOOL,
 	events.USER_READ_CUSTOM_MCP_SERVER_SKILL,
+	events.USER_READ_CUSTOM_MCP_SERVER_FILE,
 	events.CUSTOM_MCP_SERVER_AGENT_RUN_STOPPED,
 	events.CUSTOM_MCP_CLIENT_INITIALIZED,
 ];
@@ -255,6 +256,18 @@ describe('custom MCP server events', () => {
 				client_brand: 'claude',
 				client_type: 'cli',
 				skill_id: 'skill-1',
+			}),
+		).toBeNull();
+
+		expect(
+			getEventValidationError(events.USER_READ_CUSTOM_MCP_SERVER_FILE, {
+				server_id: 'server-1',
+				user_id: 'user-1',
+				client_name: 'Claude Code',
+				client_brand: 'claude',
+				client_type: 'cli',
+				collection_id: 'collection-1',
+				via: 'resource',
 			}),
 		).toBeNull();
 

@@ -6,6 +6,11 @@ const NEW_KINDS = [...OLD_KINDS, 'collection'];
 /**
  * A custom MCP server can hold a knowledge collection, which it serves as MCP resources. The kind
  * checks of the item table and of the tool call log get the new kind.
+ *
+ * On SQLite each check change rebuilds the table, and `mcp_server_tool_call.toolId` points at
+ * `mcp_server_tool` with ON DELETE SET NULL. The SQLite subclass in `sqlite/` sets
+ * `withFKsDisabled`, so the rebuild keeps those links. The DSL has no single "replace check" step,
+ * so each table is rebuilt twice, as in the other kind migrations.
  */
 export class AddCollectionMcpServerToolKind1796680014437 implements ReversibleMigration {
 	async up({ schemaBuilder: { dropEnumCheck, addEnumCheck } }: MigrationContext) {

@@ -14,7 +14,7 @@ import {
 	UrlService,
 	type OAuthDiscoveryClient,
 } from '@n8n/backend-services';
-import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
+import { createTeamProject, linkUserToProject, testDb, testModules } from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
@@ -37,8 +37,14 @@ import { setupTestServer } from '@test-integration/utils';
  * A builder adds a knowledge collection to a custom MCP server, and a real MCP client (the
  * official SDK, streamable HTTP, a real token of the n8n sign-in) reads its files as resources.
  */
+// `setupTestServer` accepts only modules with routes of their own. Knowledge must load before it,
+// so that its entities exist when the database starts.
+beforeAll(async () => {
+	await testModules.loadModules(['knowledge']);
+});
+
 const testServer = setupTestServer({
-	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp', 'knowledge', 'mcp-servers'],
+	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp', 'mcp-servers'],
 	endpointGroups: ['mcp', 'jwks', 'mcp-servers', 'ai'],
 });
 
@@ -177,7 +183,8 @@ beforeAll(async () => {
 
 beforeEach(async () => {
 	await clearMcpServerTables();
-	await testDb.truncate(['RefreshToken', 'KnowledgeCollection']);
+	await testDb.truncate(['RefreshToken']);
+	await Container.get(DataSource).createQueryBuilder().delete().from(KnowledgeCollection).execute();
 	setCollectionsEnabled(true);
 	project = await createTeamProject('Sales', await createOwner());
 	otherProject = await createTeamProject('Finance', await createOwner());
@@ -376,8 +383,9 @@ describe('Collection files with a real MCP client', () => {
 		const [resource] = (await client.listResources()).resources;
 		expect(resource).toMatchObject({ name: 'guide.pdf', mimeType: 'text/plain' });
 		const read = await client.readResource({ uri: resource.uri });
-		expect(read.contents[0]).toMatchObject({ mimeType: 'text/plain' });
-		expect(read.contents[0].text).toContain('Refunds within 30 days');
+		const [content] = read.contents;
+		expect(content).toMatchObject({ mimeType: 'text/plain' });
+		expect('text' in content ? content.text : '').toContain('Refunds within 30 days');
 		await client.close();
 	});
 

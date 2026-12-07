@@ -7,6 +7,7 @@ import {
 import { ModuleRegistry } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
+import { ForbiddenError, NotFoundError } from '@n8n/errors';
 
 import type { KnowledgeCollectionReadableFile } from '@/modules/knowledge/collections/knowledge-collection-reader.service';
 
@@ -50,9 +51,13 @@ export class CollectionAdapter extends CollectionPort {
 		);
 		// `listForAgent` lists the shared collections of the project behind `agent:read`. No agent
 		// uses a collection with an empty id, so `usedByAgent` is always false here.
+		// A user without `agent:read` on the project sees no collection. Other errors reach the caller.
 		const collections = await Container.get(KnowledgeCollectionCatalogService)
 			.listForAgent(user, projectId, '')
-			.catch(() => []);
+			.catch((error: unknown) => {
+				if (error instanceof ForbiddenError || error instanceof NotFoundError) return [];
+				throw error;
+			});
 		return collections.map(({ id, name, description, fileCount }) => ({
 			collectionId: id,
 			name,

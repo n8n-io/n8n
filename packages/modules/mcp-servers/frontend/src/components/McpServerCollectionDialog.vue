@@ -97,10 +97,12 @@ function onOpenChange(open: boolean) {
 						<li v-for="file in content.files" :key="file.fileId" :class="$style.row">
 							<N8nIcon icon="file-text" size="small" />
 							<N8nText size="small">{{ file.name }}</N8nText>
-							<N8nText size="xsmall" color="text-light">{{ file.uri }}</N8nText>
 						</li>
 					</ul>
 				</template>
+				<N8nText v-else-if="detail" size="small" color="text-light">
+					{{ i18n.baseText('mcpServers.files.dialog.loadError') }}
+				</N8nText>
 			</N8nDialogBody>
 
 			<N8nDialogFooter>

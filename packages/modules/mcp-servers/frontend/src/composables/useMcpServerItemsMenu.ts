@@ -33,7 +33,8 @@ const KIND_CONFIG: Record<McpServerToolKind, { icon: IconName; labelKey: BaseTex
 const DISPLAY_ORDER: McpServerToolKind[] = ['node', 'workflow', 'agent', 'skill', 'collection'];
 
 /** The fields of a server item that the pill dropdown needs. */
-export type McpServerItem = Pick<McpServerToolResponse, 'id' | 'kind' | 'targetId' | 'toolName'>;
+export type McpServerItem = Pick<McpServerToolResponse, 'id' | 'kind' | 'targetId' | 'toolName'> &
+	Partial<Pick<McpServerToolResponse, 'brokenReason'>>;
 
 /** Building blocks for the MCP server card items dropdown, mirroring `useDependencyMenu`. */
 export function useMcpServerItemsMenu() {
@@ -137,7 +138,8 @@ export function useMcpServerItemsMenu() {
 				});
 				break;
 			case 'collection':
-				if (item.targetId) {
+				// A deleted or moved collection has no page to open.
+				if (item.targetId && !item.brokenReason) {
 					const { href } = router.resolve({
 						name: VIEWS.KNOWLEDGE_COLLECTION,
 						params: { projectId: server.projectId, collectionId: item.targetId },

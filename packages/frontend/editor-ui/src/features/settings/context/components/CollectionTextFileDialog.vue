@@ -51,7 +51,17 @@ const finalName = computed(() => {
 		? name
 		: `${name}.md`;
 });
-const canSubmit = computed(() => finalName.value !== '' && content.value.trim() !== '');
+const MAX_FILE_NAME_LENGTH = 255;
+const nameTooLong = computed(() => finalName.value.length > MAX_FILE_NAME_LENGTH);
+const canSubmit = computed(
+	() => finalName.value !== '' && !nameTooLong.value && content.value.trim() !== '',
+);
+
+function onOpenChange(open: boolean) {
+	// A save that is still running owns the dialog: it closes it when it succeeds.
+	if (!open && saving.value) return;
+	emit('update:open', open);
+}
 
 async function handleSubmit() {
 	if (!canSubmit.value || saving.value) return;
@@ -78,7 +88,7 @@ async function handleSubmit() {
 		:header="i18n.baseText('settings.context.collections.textFile.title')"
 		:disable-outside-pointer-events="true"
 		data-test-id="collection-text-file-dialog"
-		@update:open="emit('update:open', $event)"
+		@update:open="onOpenChange"
 	>
 		<N8nDialogBody :class="$style.form">
 			<div>
@@ -89,10 +99,17 @@ async function handleSubmit() {
 					required
 					:label="i18n.baseText('settings.context.collections.textFile.name.label')"
 					placeholder="refund-policy.md"
-					:maxlength="255"
+					:maxlength="MAX_FILE_NAME_LENGTH"
 					data-test-id="collection-text-file-name"
 				/>
-				<N8nText size="small" color="text-light">
+				<N8nText v-if="nameTooLong" size="small" color="danger">
+					{{
+						i18n.baseText('settings.context.collections.textFile.name.tooLong', {
+							interpolate: { max: MAX_FILE_NAME_LENGTH },
+						})
+					}}
+				</N8nText>
+				<N8nText v-else size="small" color="text-light">
 					{{ i18n.baseText('settings.context.collections.textFile.name.hint') }}
 				</N8nText>
 			</div>
@@ -110,6 +127,7 @@ async function handleSubmit() {
 			<N8nButton
 				variant="outline"
 				:label="i18n.baseText('generic.cancel')"
+				:disabled="saving"
 				@click="emit('update:open', false)"
 			/>
 			<N8nButton

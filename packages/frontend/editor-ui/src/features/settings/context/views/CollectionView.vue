@@ -157,11 +157,18 @@ onBeforeUnmount(() => {
 const isCurrent = (projectId: string, collectionId: string) =>
 	!disposed && projectId === props.projectId && collectionId === props.collectionId;
 
+/** A file saved for a collection that is no longer on screen stays out of this list. */
+function onTextFileCreated(file: KnowledgeCollectionFileDto) {
+	if (file.collectionId !== props.collectionId) return;
+	files.value = [...files.value, file];
+}
+
 watch(
 	() => [props.projectId, props.collectionId],
 	async ([projectId, collectionId]) => {
 		collection.value = null;
 		modalOpen.value = false;
+		textFileOpen.value = false;
 		editingCollection.value = null;
 		deletingCollection.value = null;
 		try {
@@ -473,7 +480,7 @@ async function removeFile(fileId: string) {
 						v-model:open="textFileOpen"
 						:project-id="projectId"
 						:collection-id="collectionId"
-						@created="files = [...files, $event]"
+						@created="onTextFileCreated"
 					/>
 					<input
 						ref="fileInput"

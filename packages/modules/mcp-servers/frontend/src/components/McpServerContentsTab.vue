@@ -81,6 +81,8 @@ const settingsStore = useSettingsStore();
 const latestFetch = useLatestFetch();
 /** Tool modal detail fetches: only the newest response populates the open modal. */
 const latestDetailFetch = useLatestFetch();
+/** Collection dialog detail fetches: only the newest response populates the open dialog. */
+const latestCollectionFetch = useLatestFetch();
 /** Skill dialog detail fetches: only the newest response populates the open dialog. */
 const latestSkillFetch = useLatestFetch();
 /** Monotonic sequence for description PATCHes. */
@@ -376,25 +378,39 @@ function skillWarningReasons(skill: McpServerToolResponse): string[] {
 }
 
 watch(selectedCollectionId, (toolId) => {
-	selectedCollectionDetail.value = null;
-	selectedCollectionDetailError.value = false;
-	if (toolId) void loadCollectionDetail(toolId);
+	if (!toolId) {
+		latestCollectionFetch.next();
+		selectedCollectionDetail.value = null;
+		selectedCollectionDetailLoading.value = false;
+		selectedCollectionDetailError.value = false;
+		return;
+	}
+	void loadCollectionDetail(toolId);
 });
 
 async function loadCollectionDetail(toolId: string) {
+	const isLatest = latestCollectionFetch.next();
+	selectedCollectionDetail.value = null;
 	selectedCollectionDetailLoading.value = true;
 	selectedCollectionDetailError.value = false;
 	try {
-		selectedCollectionDetail.value = await getToolDetail(
+		const detail = await getToolDetail(
 			rootStore.restApiContext,
 			props.projectId,
 			props.serverId,
 			toolId,
 		);
+		if (!isLatest()) return;
+		selectedCollectionDetail.value = detail;
+		// The collection can be deleted after the list loaded, so the row takes the new state.
+		const current = server.value?.tools.find(({ id }) => id === detail.id);
+		if (current && current.brokenReason !== detail.brokenReason) {
+			replaceTool({ ...current, brokenReason: detail.brokenReason });
+		}
 	} catch {
-		selectedCollectionDetailError.value = true;
+		if (isLatest()) selectedCollectionDetailError.value = true;
 	} finally {
-		selectedCollectionDetailLoading.value = false;
+		if (isLatest()) selectedCollectionDetailLoading.value = false;
 	}
 }
 

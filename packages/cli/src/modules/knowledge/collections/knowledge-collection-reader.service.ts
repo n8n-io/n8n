@@ -1,19 +1,21 @@
 import { Service } from '@n8n/di';
 
-import type { KnowledgeCollection, KnowledgeFile } from '../entities';
+import path from 'node:path';
+
+import type { KnowledgeFile } from '../entities';
 import { KnowledgeFileStore } from '../files/knowledge-file-store';
-import { tryKnowledgeContentFileName } from '../files/storage-naming';
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
 import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
 
 /**
- * Whether a consumer of a project can read a collection. `moved`: the collection exists, but it
- * is not a shared collection of this project. `deleted`: it does not exist, or collections are off.
+ * Whether a consumer of a project can read a collection. `deleted`: it is not a shared collection
+ * of this project, or collections are off. The check does not tell a collection of another project
+ * from a missing one, so a consumer cannot learn which ids exist elsewhere.
  */
 export type KnowledgeCollectionReadCheck =
 	| { available: true; name: string; description: string | null }
-	| { available: false; reason: 'deleted' | 'moved' };
+	| { available: false; reason: 'deleted' };
 
 /** One file of a collection, as a consumer outside the sandbox lists it. */
 export interface KnowledgeCollectionReadableFile {
@@ -62,14 +64,17 @@ export class KnowledgeCollectionReaderService {
 		);
 		if (collectionIds.length === 0 || !(await this.isAvailable())) return result;
 
-		const found = await this.collectionRepository.findByIds(collectionIds, {});
+		const found = await this.collectionRepository.findSharedByIdsAndProjectId(
+			collectionIds,
+			projectId,
+			{},
+		);
 		for (const collection of found) {
-			result.set(
-				collection.id,
-				isReadableBy(collection, projectId)
-					? { available: true, name: collection.name, description: collection.description }
-					: { available: false, reason: 'moved' },
-			);
+			result.set(collection.id, {
+				available: true,
+				name: collection.name,
+				description: collection.description,
+			});
 		}
 		return result;
 	}
@@ -114,19 +119,15 @@ export class KnowledgeCollectionReaderService {
 	}
 }
 
-/** The rule of agents: a shared collection that the project owns. Share rows come later. */
-function isReadableBy(collection: KnowledgeCollection, projectId: string): boolean {
-	return collection.kind === 'shared' && collection.projectId === projectId;
-}
-
 function toReadableFile(file: KnowledgeFile): KnowledgeCollectionReadableFile {
-	const storedName = tryKnowledgeContentFileName(file.name) ?? file.name;
+	// Only a PDF is converted on upload: the store keeps its extracted text.
+	const isConverted = path.extname(file.name).toLowerCase() === '.pdf';
 	return {
 		fileId: file.id,
 		collectionId: file.knowledgeCollectionId,
 		name: file.name,
 		mimeType: file.mimeType,
-		contentMimeType: storedName === file.name ? file.mimeType : 'text/plain',
+		contentMimeType: isConverted ? 'text/plain' : file.mimeType,
 		fileSizeBytes: file.fileSizeBytes,
 	};
 }
