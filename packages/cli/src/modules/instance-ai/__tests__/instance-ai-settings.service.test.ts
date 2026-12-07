@@ -2935,6 +2935,13 @@ describe('InstanceAiSettingsService', () => {
 				headers: { 'x-team': 'platform', 'x-env': 'prod' },
 			});
 
+			// An entry that is not a valid HTTP header is left out
+			globalConfig.instanceAi.modelHeaders = '{"x team":"platform","x-env":"prod","x-count":1}';
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toMatchObject({
+				headers: { 'x-env': 'prod' },
+			});
+			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('x team, x-count'));
+
 			globalConfig.instanceAi.modelHeaders = '["not","an","object"]';
 			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
 				kind: 'endpoint',

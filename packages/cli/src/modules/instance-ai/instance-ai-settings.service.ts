@@ -31,6 +31,7 @@ import type { CredentialsEntity, ICredentialsDb, OperationContext, User } from '
 import { Container, Service } from '@n8n/di';
 import {
 	hasCustomModelDefaults,
+	parseModelHeadersJson,
 	resolveCustomModelExperimentDefaultsFromEnv,
 	type GoogleVertexModelConfig,
 	type ModelConfig,
@@ -38,7 +39,6 @@ import {
 } from '@n8n/instance-ai';
 import { hasGlobalScope } from '@n8n/permissions';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { isRecord } from '@n8n/utils/is-record';
 import type { ICredentialDataDecryptedObject, IUserSettings } from 'n8n-workflow';
 import { jsonParse } from 'n8n-workflow';
 
@@ -224,10 +224,6 @@ function modelCredentialHeaders(
 		if (headerName) headers[headerName] = data.headerValue;
 	}
 	return Object.keys(headers).length ? headers : undefined;
-}
-
-function isHeaderRecord(value: unknown): value is Record<string, string> {
-	return isRecord(value) && Object.values(value).every((header) => typeof header === 'string');
 }
 
 function isVertexAnthropicModelId(
@@ -1867,17 +1863,20 @@ export class InstanceAiSettingsService {
 	}
 
 	private environmentModelHeaders(): Record<string, string> | undefined {
-		const raw = this.config.modelHeaders.trim();
-		if (!raw) return undefined;
-		const parsed = jsonParse<unknown>(raw, { fallbackValue: null });
-		const headers = isHeaderRecord(parsed) ? parsed : undefined;
-		if (!headers && !this.warnedInvalidModelHeaders) {
+		const raw = this.config.modelHeaders;
+		const invalidNames: string[] = [];
+		const headers = parseModelHeadersJson(raw, (name) => invalidNames.push(name));
+		const unusable = raw.trim() && (!headers || invalidNames.length > 0);
+		if (unusable && !this.warnedInvalidModelHeaders) {
 			this.warnedInvalidModelHeaders = true;
+			const ignored = invalidNames.length > 0 ? `the entries ${invalidNames.join(', ')}` : 'it';
 			Container.get(Logger)
 				.scoped('instance-ai')
-				.warn('N8N_INSTANCE_AI_MODEL_HEADERS is not a JSON object of strings; ignoring it');
+				.warn(
+					`N8N_INSTANCE_AI_MODEL_HEADERS is not a JSON object of valid HTTP headers; ignoring ${ignored}`,
+				);
 		}
-		return headers && Object.keys(headers).length > 0 ? headers : undefined;
+		return headers;
 	}
 
 	private hasVertexEnvironmentConnection(provider: string): boolean {

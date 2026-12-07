@@ -56,7 +56,7 @@ export class InstanceAiConfig {
 	modelApiKey: string = '';
 
 	/**
-	 * Extra HTTP headers that n8n sends with every request to the Assistant's model when you set the model with environment variables, as a JSON object of header names and values, for example `{"x-team":"platform","x-env":"prod"}`. Use it when a gateway in front of the model needs headers to accept or route a request. n8n doesn't send them for Google Vertex or OpenRouter models, or for a model connection saved in Settings, and it ignores a value that isn't a JSON object of strings.
+	 * Extra HTTP headers that n8n sends with every request to the Assistant's model when you set the model with environment variables, as a JSON object of header names and values, for example `{"x-team":"platform","x-env":"prod"}`. Use it when a gateway in front of the model needs headers to accept or route a request. n8n doesn't send them for Google Vertex or OpenRouter models, or for a model connection saved in Settings, and it ignores a value that isn't a JSON object and an entry that isn't a valid HTTP header.
 	 */
 	@Env('N8N_INSTANCE_AI_MODEL_HEADERS')
 	modelHeaders: string = '';
