@@ -5,6 +5,7 @@ import {
 	N8nSettingsRow,
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
+	type SelectOptionBase,
 	type SelectValue,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -22,7 +23,7 @@ const toast = useToast();
 const rootEl = ref<HTMLElement | null>(null);
 const highlighted = ref(false);
 
-const editorItems = computed(() => [
+const editorItems = computed((): SelectOptionBase<DefaultEditor>[] => [
 	{
 		value: 'assistant',
 		label: i18n.baseText('experiments.openWorkflowInAssistant.setting.assistant'),
@@ -38,7 +39,9 @@ const selected = computed({
 		return store.resolvedDefaultEditor;
 	},
 	set(value: SelectValue | undefined) {
-		store.saveDefaultEditor(value).catch((error: unknown) => {
+		const item = editorItems.value.find((option) => option.value === value);
+		if (!item) return;
+		store.saveDefaultEditor(item.value).catch((error: unknown) => {
 			toast.showError(
 				error,
 				i18n.baseText('experiments.openWorkflowInAssistant.setting.saveError'),
@@ -75,6 +78,7 @@ onMounted(() => {
 							v-model="selected"
 							:items="editorItems"
 							size="small"
+							:aria-label="i18n.baseText('experiments.openWorkflowInAssistant.setting.label')"
 							data-test-id="default-editor-select"
 						/>
 					</template>

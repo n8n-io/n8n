@@ -18,6 +18,7 @@ import {
 	N8nSwitch,
 	N8nText,
 	type EmptyStateIconCards,
+	type SelectValue,
 } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import {
@@ -451,8 +452,10 @@ function handleMcpAccessToggle(value: boolean) {
 	void store.save();
 }
 
-function handlePermissionChange(key: keyof InstanceAiPermissions, value: InstanceAiPermissionMode) {
-	store.setPermission(key, value);
+function handlePermissionChange(key: keyof InstanceAiPermissions, value: SelectValue | undefined) {
+	const mode = permissionOptionsFor(key).find((option) => option === value);
+	if (mode === undefined) return;
+	store.setPermission(key, mode);
 	void store.save();
 }
 

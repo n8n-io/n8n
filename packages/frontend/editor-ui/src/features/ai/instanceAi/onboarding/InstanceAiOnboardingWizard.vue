@@ -743,9 +743,12 @@ const existingCredentialItems = computed(() => {
 	return items;
 });
 
-const existingCredentialValue = computed(
-	() => selectedExistingCredentialId.value || EDITABLE_CONNECTION,
-);
+const existingCredentialValue = computed(() => {
+	if (selectedExistingCredentialId.value) return selectedExistingCredentialId.value;
+	// A read-only list omits the editable sentinel, so the trigger stays empty.
+	if (readOnly.value) return undefined;
+	return EDITABLE_CONNECTION;
+});
 
 function onExistingCredentialSelect(value: SelectValue | undefined) {
 	if (typeof value !== 'string') return;

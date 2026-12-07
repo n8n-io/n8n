@@ -113,10 +113,11 @@ describe('InstanceAiOnboardingWizard', () => {
 		});
 		const { findByRole, findByTestId } = renderWizard({ pinia });
 
-		const modelField = inputFor(await findByTestId('assistant-model-name'));
+		const modelField = await findByTestId('assistant-model-name');
+		const modelTrigger = modelField.querySelector('[role="combobox"]') ?? modelField;
 
-		expect(modelField).not.toHaveFocus();
-		expect(modelField).toHaveAttribute('aria-expanded', 'false');
+		expect(modelTrigger).not.toHaveFocus();
+		expect(modelTrigger).toHaveAttribute('aria-expanded', 'false');
 		// Focus still has to land inside the dialog so Tab and Escape work.
 		expect(document.activeElement).toBe(await findByRole('dialog'));
 	});
@@ -128,9 +129,7 @@ describe('InstanceAiOnboardingWizard', () => {
 		const { pinia } = setupStore();
 		const { findByTestId } = renderWizard({ pinia });
 
-		const modelField = inputFor(await findByTestId('assistant-model-name'));
-
-		expect(modelField).toBeDisabled();
+		expect(await findByTestId('assistant-model-name')).toHaveAttribute('data-disabled');
 	});
 
 	it('loads and merges the model catalog without changing the selected model', async () => {
@@ -434,6 +433,29 @@ describe('InstanceAiOnboardingWizard', () => {
 		expect(store.setField).toHaveBeenCalledWith('sandboxEnabled', true);
 		expect(store.refreshCredentials).toHaveBeenCalled();
 		await waitFor(() => expect(emitted().advance).toEqual([[]]), { timeout: 2500 });
+	});
+
+	it('leaves the existing-credential select empty for a read-only user with no assignment', async () => {
+		vi.mocked(hasPermission).mockImplementation(
+			(_types, options) => options?.rbac?.scope !== 'credential:manageInstance',
+		);
+		const { pinia, store } = setupStore();
+		store.$patch({
+			serviceCredentials: [
+				{ id: 'existing-daytona', name: 'Existing Daytona', type: 'daytonaApi' },
+				{ id: 'existing-sandbox', name: 'Existing Sandbox', type: 'httpHeaderAuth' },
+			],
+		});
+		const { findByTestId } = renderWizard({
+			pinia,
+			props: { step: 'sandbox', editMode: true, surface: 'settings' },
+		});
+
+		const existingCredential = await findByTestId('n8n-agent-sandbox-existing-credential-select');
+		expect(existingCredential).not.toHaveTextContent('editable');
+		expect(existingCredential).not.toHaveTextContent(
+			'instanceAi.onboarding.existingConnection.new',
+		);
 	});
 
 	it('confirms an environment-managed sandbox and enables it', async () => {

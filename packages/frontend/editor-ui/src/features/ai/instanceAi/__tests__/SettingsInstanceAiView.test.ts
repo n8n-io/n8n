@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ref } from 'vue';
-import { fireEvent, waitFor } from '@testing-library/vue';
+import { fireEvent, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
@@ -261,14 +261,16 @@ describe('SettingsInstanceAiView', () => {
 				],
 			});
 
-			const { findByTestId, findByText, queryByText } = renderModelDialog({
+			const { findByTestId } = renderModelDialog({
 				props: { open: true },
 			});
 			const existing = await findByTestId('n8n-agent-model-existing-credential-select');
-			await fireEvent.click(existing.querySelector('input')!);
+			await userEvent.click(existing);
 
-			expect(await findByText('Backup model · Anthropic')).toBeInTheDocument();
-			expect(queryByText('Current model · OpenAI')).toBeNull();
+			expect(
+				await screen.findByRole('option', { name: 'Backup model · Anthropic' }),
+			).toBeInTheDocument();
+			expect(screen.queryByRole('option', { name: 'Current model · OpenAI' })).toBeNull();
 		});
 
 		it('does not show an empty credential selector during fresh setup', async () => {
@@ -770,23 +772,22 @@ describe('SettingsInstanceAiView', () => {
 			vi.spyOn(store, 'save').mockResolvedValue(true);
 			vi.spyOn(store, 'verifyModel').mockResolvedValue({ ok: true });
 
-			const { findByTestId, findByText, getByTestId } = renderComponent();
+			const { findByTestId, getByTestId } = renderComponent();
 			await fireEvent.click(getByTestId('n8n-agent-model-row'));
 
 			const providerInput = await findByTestId('n8n-agent-model-provider-input');
 			const apiKeyInput = getByTestId('n8n-agent-model-api-key-input');
 			const modelField = getByTestId('n8n-agent-model-name-input');
-			const modelInput =
-				modelField.tagName === 'INPUT'
-					? (modelField as HTMLInputElement)
-					: modelField.querySelector('input')!;
 			expect(providerInput.querySelector('input') ?? providerInput).toBeDisabled();
 			expect(apiKeyInput.querySelector('input') ?? apiKeyInput).toBeDisabled();
-			expect(modelInput).not.toBeDisabled();
+			expect(modelField).not.toHaveAttribute('data-disabled');
 
-			await fireEvent.click(modelInput);
-			await fireEvent.click(
-				await findByText('claude-opus-5-5 · instanceAi.onboarding.recommended'),
+			const modelTrigger = modelField.querySelector('button') ?? modelField;
+			await userEvent.click(modelTrigger);
+			await userEvent.click(
+				await screen.findByRole('option', {
+					name: 'claude-opus-5-5 · instanceAi.onboarding.recommended',
+				}),
 			);
 			await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
 			await waitFor(() => expect(store.draft).toMatchObject({ modelName: 'claude-opus-5-5' }));
@@ -1280,7 +1281,7 @@ describe('SettingsInstanceAiView', () => {
 
 				const { getByTestId } = renderComponent();
 
-				expect(getByTestId('n8n-agent-saved-logins-mode').querySelector('input')).toBeDisabled();
+				expect(getByTestId('n8n-agent-saved-logins-mode')).toHaveAttribute('data-disabled');
 			});
 
 			it.each(['off', 'all'] as const)('hides the site list in the %s mode', (mode) => {

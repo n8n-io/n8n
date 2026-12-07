@@ -1,5 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
-import { fireEvent, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { fireEvent, screen, waitFor } from '@testing-library/vue';
 import { setActivePinia } from 'pinia';
 import { createComponentRenderer } from '@/__tests__/render';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
@@ -21,11 +22,14 @@ vi.mock('@/app/utils/rbac/permissions', () => ({
 
 const renderDialog = createComponentRenderer(ConnectionDialog);
 
-function inputFor(element: HTMLElement): HTMLInputElement {
-	if (element instanceof HTMLInputElement) return element;
-	const input = element.querySelector('input');
-	if (!input) throw new Error('Expected an input');
-	return input;
+/** Opens a select from its trigger. The menu items are role=option. */
+function openMenu(element: HTMLElement) {
+	const trigger = element.querySelector('button') ?? element.querySelector('[role="combobox"]');
+	return userEvent.click(trigger ?? element);
+}
+
+async function chooseOption(name: string) {
+	await userEvent.click(await screen.findByRole('option', { name }));
 }
 
 describe('ConnectionDialog', () => {
@@ -91,7 +95,7 @@ describe('ConnectionDialog', () => {
 	});
 
 	it('uses the same provider and model dropdowns as onboarding', async () => {
-		const { findByTestId, findByText, getByTestId, queryByTestId } = renderDialog({
+		const { findByTestId, getByTestId, queryByTestId } = renderDialog({
 			props: { kind: 'model', open: true },
 		});
 
@@ -99,8 +103,8 @@ describe('ConnectionDialog', () => {
 		expect(getByTestId('n8n-agent-model-name-input')).toBeVisible();
 		expect(queryByTestId('assistant-model-base-url')).toBeNull();
 
-		await fireEvent.click(inputFor(provider));
-		await fireEvent.click(await findByText('instanceAi.onboarding.model.customProvider'));
+		await openMenu(provider);
+		await chooseOption('instanceAi.onboarding.model.customProvider');
 		expect(getByTestId('assistant-model-base-url')).toBeVisible();
 	});
 
@@ -120,13 +124,13 @@ describe('ConnectionDialog', () => {
 				{ id: 'openai-id', name: 'Existing OpenAI', type: 'openAiApi' },
 			],
 		});
-		const { emitted, findByTestId, findByText, getByTestId } = renderDialog({
+		const { emitted, findByTestId, getByTestId } = renderDialog({
 			props: { kind: 'model', open: true },
 		});
 
 		const existing = await findByTestId('n8n-agent-model-existing-credential-select');
-		await fireEvent.click(inputFor(existing));
-		await fireEvent.click(await findByText('Existing Anthropic · Anthropic'));
+		await openMenu(existing);
+		await chooseOption('Existing Anthropic · Anthropic');
 		await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
 
 		await waitFor(() => expect(emitted().saved).toEqual([[]]));
