@@ -490,7 +490,7 @@ defineExpose({ focus, blur, select });
 	align-self: stretch;
 	min-height: var(--input--height);
 	padding: 0 var(--input--padding);
-	border: 1px solid var(--input--border-color);
+	border: var(--border-width) var(--border-style) var(--input--border-color);
 	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-800));
 	color: var(--color--text);
 	font-size: var(--input--font-size, var(--font-size--sm));
