@@ -7,7 +7,6 @@ import type {
 	Telemetry,
 	TokenUsage,
 } from '@n8n/agents';
-import { extractJsonCandidate } from '@n8n/ai-utilities/llm-output';
 import { getLegacyBuilderToolNames } from '@n8n/api-types';
 import { errorChain } from '@n8n/utils/errors/error-chain';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
@@ -120,6 +119,8 @@ const VERDICT_FORMAT_NOTE =
 const REJECTED_REQUEST_STATUSES = new Set([400, 422]);
 const APPROVE_IN_TEXT = /"decision"\s*:\s*"approve"/;
 const ASK_IN_TEXT = /"decision"\s*:\s*"ask"/;
+/** The end of a code block at the end of a reply. */
+const CLOSING_FENCE = /\s*```\s*$/;
 
 export const APPROVAL_JUDGE_INSTRUCTIONS = `You review one action that the n8n Assistant wants to take for a user. The user turned on Auto mode. You decide if the action can run now, or if the Assistant must ask the user first.
 
@@ -419,11 +420,19 @@ async function classifyJudgeFailure(
 		: { reason: 'network_error' };
 }
 
-/** The text of a reply that the SDK could not read as the verdict, for example JSON with text around it. */
-async function unreadReply(error: unknown): Promise<string | undefined> {
+/** A reply that the SDK could not read as the verdict, for example JSON with text before it. */
+async function unreadReply(error: unknown) {
 	const { NoObjectGeneratedError } = await import('ai');
-	const unread = errorChain(error).find((cause) => NoObjectGeneratedError.isInstance(cause));
-	return typeof unread?.text === 'string' ? unread.text : undefined;
+	return errorChain(error).find((cause) => NoObjectGeneratedError.isInstance(cause));
+}
+
+function unreadUsage(
+	usage: { inputTokens?: number; outputTokens?: number } | undefined,
+): TokenUsage | undefined {
+	if (!usage) return undefined;
+	const promptTokens = usage.inputTokens ?? 0;
+	const completionTokens = usage.outputTokens ?? 0;
+	return { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens };
 }
 
 function assistantText(messages: AgentMessage[]): string {
@@ -435,16 +444,24 @@ function assistantText(messages: AgentMessage[]): string {
 		.join('');
 }
 
-/** The verdict that a reply holds as text. The text around the JSON object is left out. */
+/**
+ * The verdict that a reply holds as text: the JSON object that ends the reply.
+ * Text after the object can change the decision, so that reply gives no verdict.
+ */
 function verdictInText(text: string | undefined): unknown {
 	if (!text) return undefined;
 	// A reply can correct itself with a second object, so opposite decisions give no verdict.
 	if (APPROVE_IN_TEXT.test(text) && ASK_IN_TEXT.test(text)) return undefined;
-	try {
-		return JSON.parse(extractJsonCandidate(text));
-	} catch {
-		return undefined;
+	const reply = text.replace(CLOSING_FENCE, '').trimEnd();
+	// A brace in the reason is not the start of the object, so each earlier brace gets a try.
+	for (let start = reply.lastIndexOf('{'); start >= 0; start = reply.lastIndexOf('{', start - 1)) {
+		try {
+			return JSON.parse(reply.slice(start));
+		} catch {
+			if (start === 0) break;
+		}
 	}
+	return undefined;
 }
 
 /** One call of the judge model, with the verdict schema as the response format or as plain text. */
@@ -466,15 +483,20 @@ async function askApprovalJudge(
 		if (options.telemetry) agent.telemetry(options.telemetry);
 
 		const result = await agent.generate(prompt, { abortSignal });
+		const unread = responseFormat === 'schema' ? await unreadReply(result.error) : undefined;
 		const reply =
-			responseFormat === 'text' ? assistantText(result.messages) : await unreadReply(result.error);
+			responseFormat === 'text'
+				? { text: assistantText(result.messages), finishReason: result.finishReason }
+				: unread;
+		// A reply that did not end by itself can lack its last part, so it gives no verdict.
+		const verdictText = reply?.finishReason === 'stop' ? reply.text : undefined;
 		const parsed = approvalJudgeVerdictSchema.safeParse(
-			result.structuredOutput ?? verdictInText(reply),
+			result.structuredOutput ?? verdictInText(verdictText),
 		);
-		const answer = {
-			...(result.usage ? { usage: result.usage } : {}),
-			...(result.model ? { model: result.model } : {}),
-		};
+		// A result with an error has no usage. The unread reply has the usage of its call.
+		const usage = result.usage ?? unreadUsage(unread?.usage);
+		const model = result.model ?? unread?.response?.modelId;
+		const answer = { ...(usage ? { usage } : {}), ...(model ? { model } : {}) };
 		if (parsed.success) return { ok: true, verdict: parsed.data, ...answer };
 		// generate() reports model and API failures on the result instead of throwing.
 		const error =
@@ -516,7 +538,9 @@ export async function judgeApproval(
 		answer.failure.httpStatus !== undefined &&
 		REJECTED_REQUEST_STATUSES.has(answer.failure.httpStatus)
 	) {
-		answer = await askApprovalJudge(promptWithFormat, options, abortSignal, 'text');
+		const second = await askApprovalJudge(promptWithFormat, options, abortSignal, 'text');
+		// The rejected request stays the cause when the second call also fails.
+		answer = second.ok ? second : { ...second, error: answer.error, failure: answer.failure };
 	}
 	return { ...answer, durationMs: Date.now() - startedAt };
 }

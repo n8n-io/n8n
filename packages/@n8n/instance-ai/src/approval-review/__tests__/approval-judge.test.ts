@@ -501,6 +501,7 @@ describe('judgeApproval', () => {
 		const reply = 'My verdict:\n```json\n{"reason": "Asked for.", "decision": "approve"}\n```';
 		generate.mockResolvedValueOnce({ error: apiError(400) }).mockResolvedValueOnce({
 			messages: [{ role: 'assistant', content: [{ type: 'text', text: reply }] }],
+			finishReason: 'stop',
 			usage: { inputTokens: 900, outputTokens: 30 },
 		});
 
@@ -515,26 +516,51 @@ describe('judgeApproval', () => {
 		expect(generate.mock.calls[1][0]).toContain('Answer with one JSON object');
 	});
 
-	const unreadReply = (text: string) =>
-		new NoObjectGeneratedError({ text } as ConstructorParameters<typeof NoObjectGeneratedError>[0]);
+	const unreadReply = (text: string, finishReason = 'stop') =>
+		new NoObjectGeneratedError({
+			text,
+			finishReason,
+			usage: { inputTokens: 900, outputTokens: 30 },
+			response: { modelId: 'local-model' },
+		} as ConstructorParameters<typeof NoObjectGeneratedError>[0]);
+	const approve = '{"reason": "Asked for.", "decision": "approve"}';
 
-	it('reads the verdict from a reply with text around the JSON object', async () => {
-		const text = '{"reason": "Asked for.", "decision": "approve"}\n\nI checked the request.';
-		generate.mockResolvedValue({ error: unreadReply(text) });
+	it('reads the verdict that ends a reply, with the usage of the call', async () => {
+		generate.mockResolvedValue({ error: unreadReply(`The user asked for this.\n${approve}`) });
 
 		const result = await judgeApproval(input, { model: 'custom/local-model' });
 
-		expect(result).toMatchObject({ ok: true, verdict: { decision: 'approve' } });
+		expect(result).toMatchObject({
+			ok: true,
+			verdict: { decision: 'approve' },
+			usage: { promptTokens: 900, completionTokens: 30, totalTokens: 930 },
+			model: 'local-model',
+		});
 	});
 
-	it('gives no verdict when a reply names both decisions', async () => {
-		const text =
-			'{"reason": "Asked for.", "decision": "approve"}\nWait.\n{"reason": "Not asked for.", "decision": "ask"}';
-		generate.mockResolvedValue({ error: unreadReply(text) });
+	it.each([
+		[
+			'names both decisions',
+			unreadReply(`${approve}\n{"reason": "Not asked.", "decision": "ask"}`),
+		],
+		['has text after the verdict', unreadReply(`${approve}\nWait, this deletes data.`)],
+		['did not end by itself', unreadReply(`Checked.\n${approve}`, 'length')],
+	])('gives no verdict when a reply %s', async (_name, error) => {
+		generate.mockResolvedValue({ error });
 
 		const result = await judgeApproval(input, { model: 'custom/local-model' });
 
 		expect(result).toMatchObject({ ok: false, failure: { reason: 'invalid_output' } });
+	});
+
+	it('keeps the rejected request as the cause when the second call also fails', async () => {
+		generate
+			.mockResolvedValueOnce({ error: apiError(400) })
+			.mockResolvedValueOnce({ error: new Error('no output') });
+
+		const result = await judgeApproval(input, { model: 'anthropic/claude-haiku' });
+
+		expect(result).toMatchObject({ ok: false, failure: { reason: 'http_error', httpStatus: 400 } });
 	});
 
 	it('asks once when the failure is not a rejected request', async () => {
