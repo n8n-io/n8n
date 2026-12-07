@@ -574,6 +574,7 @@ export {
 	type InstanceAiCloudBrowserReturnControlResponse,
 	type InstanceAiSavedLogin,
 	type InstanceAiSavedLoginsMode,
+	type InstanceAiModelApiFormat,
 	type InstanceAiSavedLoginsResponse,
 	type InstanceAiCloudBrowserLoginToSaveResponse,
 	InstanceAiEnsureThreadRequest,

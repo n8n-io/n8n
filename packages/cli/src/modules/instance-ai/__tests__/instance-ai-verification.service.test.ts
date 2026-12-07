@@ -109,6 +109,7 @@ describe('InstanceAiVerificationService', () => {
 			expect(settingsService.buildModelConfigForConnection).toHaveBeenCalledWith(
 				restored,
 				'gpt-5.4',
+				undefined,
 			);
 			expect(createModelMock).toHaveBeenCalledWith(modelConfig, expect.any(Function));
 			expect(generateTextMock).toHaveBeenCalledWith(

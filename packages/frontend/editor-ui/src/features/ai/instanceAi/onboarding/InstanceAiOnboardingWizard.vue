@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import type {
 	InstanceAiConnectionUpdate,
+	InstanceAiModelApiFormat,
 	InstanceAiProviderConnection,
 	InstanceAiVerificationFailure,
 	InstanceAiVerificationResponse,
@@ -21,6 +22,7 @@ import {
 	N8nLink,
 	N8nRadioGroup,
 	N8nRadioGroupItem,
+	N8nSelect2,
 	N8nText,
 } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
@@ -103,6 +105,7 @@ const modelProvider = ref<InstanceAiModelProvider>('anthropic');
 const modelApiKey = ref('');
 const modelBaseUrl = ref('');
 const modelName = ref<string>(DEFAULT_MODEL_NAME);
+const modelApiFormat = ref<InstanceAiModelApiFormat>('auto');
 const sandboxProvider = ref<'n8n-sandbox' | 'daytona' | null>(null);
 const sandboxServiceUrl = ref('');
 const sandboxApiKey = ref('');
@@ -121,6 +124,28 @@ const modelConfig = computed(
 );
 const modelConnectionLocked = computed(() => store.settings?.envManaged?.model?.provider === true);
 const modelNameLocked = computed(() => store.settings?.envManaged?.model?.model === true);
+const modelApiFormatLocked = computed(() => store.settings?.envManaged?.model?.apiFormat === true);
+// Only an OpenAI-compatible endpoint with its own URL has a choice of API format.
+const showModelApiFormat = computed(
+	() =>
+		modelProvider.value === 'custom' &&
+		!modelConnectionLocked.value &&
+		!selectedExistingCredentialId.value,
+);
+// A hidden or environment-managed control leaves the choice out of the requests.
+const chosenModelApiFormat = computed<InstanceAiModelApiFormat>(() =>
+	showModelApiFormat.value && !modelApiFormatLocked.value ? modelApiFormat.value : 'auto',
+);
+const modelApiFormatItems = computed<Array<{ value: InstanceAiModelApiFormat; label: string }>>(
+	() => [
+		{ value: 'auto', label: i18n.baseText('instanceAi.onboarding.model.apiFormat.auto') },
+		{
+			value: 'responses',
+			label: i18n.baseText('instanceAi.onboarding.model.apiFormat.responses'),
+		},
+		{ value: 'chat', label: i18n.baseText('instanceAi.onboarding.model.apiFormat.chat') },
+	],
+);
 const modelOptions = computed(() =>
 	modelConnectionLocked.value
 		? getAllInstanceAiModelOptions(store.modelCatalog, modelName.value)
@@ -203,6 +228,7 @@ function formSnapshot(): string {
 		modelApiKey: modelApiKey.value,
 		modelBaseUrl: modelBaseUrl.value,
 		modelName: modelName.value,
+		modelApiFormat: modelApiFormat.value,
 		sandboxProvider: sandboxProvider.value,
 		sandboxServiceUrl: sandboxServiceUrl.value,
 		sandboxApiKey: sandboxApiKey.value,
@@ -346,6 +372,7 @@ async function hydrateModel(generation: number, rememberProvider = true): Promis
 	modelApiKey.value = '';
 	modelBaseUrl.value = '';
 	modelName.value = store.settings?.modelName || DEFAULT_MODEL_NAME;
+	modelApiFormat.value = store.settings?.modelApiFormat ?? 'auto';
 	if (modelConnectionLocked.value) {
 		if (modelNameLocked.value) modelName.value = '';
 		return;
@@ -444,6 +471,7 @@ watch(
 		modelApiKey,
 		modelBaseUrl,
 		modelName,
+		modelApiFormat,
 		sandboxProvider,
 		sandboxServiceUrl,
 		sandboxApiKey,
@@ -475,7 +503,25 @@ async function selectModelProvider(provider: unknown): Promise<void> {
 	modelApiKey.value = '';
 	modelBaseUrl.value = '';
 	modelName.value = INSTANCE_AI_CURATED_MODELS[next.id][0] ?? '';
+	modelApiFormat.value = 'auto';
 	if (next.id !== 'custom') void store.loadModelCatalog();
+}
+
+function selectModelApiFormat(format: unknown): void {
+	const next = modelApiFormatItems.value.find(({ value }) => value === format);
+	if (next) modelApiFormat.value = next.value;
+}
+
+/**
+ * Stages the API format when it changed. A picked credential or another provider
+ * starts on automatic. The control shows again when the dialog opens for the
+ * assigned credential.
+ */
+function stageModelApiFormat(): void {
+	if (modelApiFormatLocked.value) return;
+	if (chosenModelApiFormat.value !== (store.settings?.modelApiFormat ?? 'auto')) {
+		store.setField('modelApiFormat', chosenModelApiFormat.value);
+	}
 }
 
 function selectSandboxProvider(provider: unknown): void {
@@ -536,6 +582,7 @@ async function saveVerifiedModel(): Promise<boolean> {
 	} else {
 		store.setField('modelConnection', modelConnection());
 		store.setField('modelName', modelName.value.trim());
+		stageModelApiFormat();
 	}
 	if (sandboxEnvManaged.value && store.settings?.sandboxEnabled !== true) {
 		store.setField('sandboxEnabled', true);
@@ -575,6 +622,7 @@ async function saveExistingCredential(): Promise<boolean> {
 	if (props.step === 'model') {
 		store.setField('modelCredentialId', credential.id);
 		store.setField('modelName', modelName.value.trim());
+		stageModelApiFormat();
 	} else if (props.step === 'sandbox') {
 		const provider = credential.type === 'daytonaApi' ? 'daytona' : 'n8n-sandbox';
 		store.setField('daytonaCredentialId', provider === 'daytona' ? credential.id : null);
@@ -615,6 +663,9 @@ async function runVerification(): Promise<InstanceAiVerificationResponse | null>
 		return await store.verifyModel({
 			...(modelConnectionLocked.value ? {} : { connection: modelConnection() }),
 			modelName: modelName.value.trim(),
+			...(chosenModelApiFormat.value !== 'auto'
+				? { modelApiFormat: chosenModelApiFormat.value }
+				: {}),
 		});
 	}
 	if (props.step === 'sandbox') {
@@ -933,6 +984,39 @@ const stepLede = computed(() => {
 							:class="$style.fieldHint"
 						>
 							{{ i18n.baseText('instanceAi.onboarding.model.anthropicHint') }}
+						</N8nText>
+
+						<N8nInputLabel
+							v-if="showModelApiFormat"
+							:class="$style.compactLabel"
+							:label="i18n.baseText('instanceAi.onboarding.model.apiFormat.label')"
+							input-name="assistant-model-api-format"
+						>
+							<N8nInput
+								v-if="modelApiFormatLocked"
+								id="assistant-model-api-format"
+								:model-value="STATIC_SECRET_MASK"
+								disabled
+								data-test-id="assistant-model-api-format"
+							/>
+							<N8nSelect2
+								v-else
+								id="assistant-model-api-format"
+								:model-value="modelApiFormat"
+								:items="modelApiFormatItems"
+								size="large"
+								:aria-label="i18n.baseText('instanceAi.onboarding.model.apiFormat.label')"
+								data-test-id="assistant-model-api-format"
+								@update:model-value="selectModelApiFormat"
+							/>
+						</N8nInputLabel>
+						<N8nText
+							v-if="showModelApiFormat && !modelApiFormatLocked"
+							step="xs"
+							color="text-light"
+							:class="$style.fieldHint"
+						>
+							{{ i18n.baseText('instanceAi.onboarding.model.apiFormat.hint') }}
 						</N8nText>
 					</div>
 

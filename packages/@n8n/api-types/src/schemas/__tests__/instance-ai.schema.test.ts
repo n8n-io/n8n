@@ -25,6 +25,7 @@ import {
 	errorPayloadSchema,
 	FETCH_URL_ALLOW_ALL_GRANT_KEY,
 	InstanceAiAdminSettingsUpdateRequest,
+	InstanceAiVerifyModelRequest,
 	InstanceAiSendMessageRequest,
 	instanceAiEventSchema,
 	INSTANCE_AI_EPHEMERAL_EVENT_TYPES,
@@ -179,6 +180,16 @@ describe('sandbox provider', () => {
 		expect(
 			InstanceAiAdminSettingsUpdateRequest.safeParse({ sandboxProvider: 'n8n-sandbox' }).success,
 		).toBe(true);
+	});
+});
+
+describe('model API format', () => {
+	it.each([
+		['chat', true],
+		['chat-completions', false],
+	])('reads %s on the settings update and model verify requests', (modelApiFormat, valid) => {
+		expect(InstanceAiAdminSettingsUpdateRequest.safeParse({ modelApiFormat }).success).toBe(valid);
+		expect(InstanceAiVerifyModelRequest.safeParse({ modelApiFormat }).success).toBe(valid);
 	});
 });
 
