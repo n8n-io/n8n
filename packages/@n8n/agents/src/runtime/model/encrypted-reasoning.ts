@@ -5,13 +5,34 @@ import type { ModelMessage } from 'ai';
 import { isLlmMessage } from '../../sdk/message';
 import type { AgentDbMessage } from '../../types/sdk/message';
 
-/** The OpenAI keys that replay a reasoning item (see `PROVIDER_QUIRKS.openai.reasoningReplayKeys`). */
-const OPENAI_REPLAY_KEYS = ['itemId', 'reasoningEncryptedContent'];
+/** Provider keys that replay signed/encrypted reasoning (see `PROVIDER_QUIRKS.*.reasoningReplayKeys`). */
+const REPLAY_KEYS: Record<string, readonly string[]> = {
+	openai: ['itemId', 'reasoningEncryptedContent'],
+	anthropic: ['signature', 'redactedData'],
+};
+
+const ANTHROPIC_THINKING_SIGNATURE_ERROR =
+	/invalid\s+(?:`?signature`?\s+in\s+`?thinking`?|data\s+in\s+`?redacted_thinking`?)\s+block|bound to a different conversation/i;
+
+function isRejectedReasoningDetail(detail: unknown): boolean {
+	if (!isRecord(detail)) return false;
+	if (detail.code === 'invalid_encrypted_content') return true;
+	const isBadRequest =
+		detail.type === 'invalid_request_error' ||
+		detail.statusCode === 400 ||
+		detail.status === 'INVALID_ARGUMENT';
+	return (
+		isBadRequest &&
+		typeof detail.message === 'string' &&
+		ANTHROPIC_THINKING_SIGNATURE_ERROR.test(detail.message)
+	);
+}
 
 /**
- * OpenAI encrypts replayed reasoning with a key of the org that produced it.
- * Another org rejects it with this code, for example after a session changes
- * from Gateway credits to an own API key.
+ * Providers reject replayed reasoning when it cannot be verified:
+ * - OpenAI encrypts reasoning with the org's key (`invalid_encrypted_content`).
+ * - Anthropic / Vertex Claude bind thinking signatures to the conversation prefix
+ *   and reject stale blocks when `block_binding` is not enabled (e.g. behind a proxy).
  */
 export function isEncryptedReasoningRejected(error: unknown): boolean {
 	return errorChain(error)
@@ -19,27 +40,39 @@ export function isEncryptedReasoningRejected(error: unknown): boolean {
 		.flatMap((detail) =>
 			isRecord(detail) && isRecord(detail.error) ? [detail, detail.error] : [detail],
 		)
-		.some((detail) => isRecord(detail) && detail.code === 'invalid_encrypted_content');
+		.some(isRejectedReasoningDetail);
 }
 
 function hasEncryptedReasoning(options: Record<string, unknown> | undefined): boolean {
-	const openai = options?.openai;
-	return isRecord(openai) && typeof openai.reasoningEncryptedContent === 'string';
+	if (!options) return false;
+	const openai = options.openai;
+	if (isRecord(openai) && typeof openai.reasoningEncryptedContent === 'string') return true;
+	const anthropic = options.anthropic;
+	return (
+		isRecord(anthropic) &&
+		(typeof anthropic.signature === 'string' || typeof anthropic.redactedData === 'string')
+	);
 }
 
 function withoutReplayKeys<T extends Record<string, unknown>>(
 	options: T | undefined,
 ): T | undefined {
-	const openai = options?.openai;
-	if (!options || !isRecord(openai)) return options;
-	const kept = Object.fromEntries(
-		Object.entries(openai).filter(([key]) => !OPENAI_REPLAY_KEYS.includes(key)),
-	);
-	return { ...options, openai: kept };
+	if (!options) return options;
+	const updates: Record<string, Record<string, unknown>> = {};
+	let changed = false;
+	for (const [provider, replayKeys] of Object.entries(REPLAY_KEYS)) {
+		const providerData = options[provider];
+		if (!isRecord(providerData)) continue;
+		updates[provider] = Object.fromEntries(
+			Object.entries(providerData).filter(([key]) => !replayKeys.includes(key)),
+		);
+		changed = true;
+	}
+	return changed ? { ...options, ...updates } : options;
 }
 
 /**
- * Remove the OpenAI replay data from every reasoning block, in place. The
+ * Remove provider replay data from every reasoning block, in place. The
  * blocks stay, so the reasoning text and block positions do not change, but
  * the next request no longer replays them. Returns the changed messages.
  */

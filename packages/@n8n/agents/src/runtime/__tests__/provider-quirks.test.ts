@@ -165,7 +165,7 @@ describe('thinkingToProviderOptions', () => {
 		});
 	});
 
-	it('google-vertex-anthropic: emits Anthropic adaptive thinking under the anthropic namespace', () => {
+	it('google-vertex-anthropic: emits Anthropic adaptive thinking with drop_block', () => {
 		expect(
 			getProviderQuirks('google-vertex-anthropic').thinkingToProviderOptions?.(
 				{ mode: 'adaptive', effort: 'medium' },
@@ -174,7 +174,11 @@ describe('thinkingToProviderOptions', () => {
 			),
 		).toEqual({
 			anthropic: {
-				thinking: { type: 'adaptive', display: 'summarized' },
+				thinking: {
+					type: 'adaptive',
+					display: 'summarized',
+					blockBinding: { prefixMismatchBehavior: 'drop_block' },
+				},
 				effort: 'medium',
 			},
 		});

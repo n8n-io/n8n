@@ -157,11 +157,14 @@ export const PROVIDER_QUIRKS: Partial<Record<ProviderId, ProviderQuirks>> = {
 	},
 	// Vertex Claude uses AnthropicLanguageModel under the hood — providerOptions
 	// stay under the `anthropic` namespace even though the model id prefix differs.
+	// Vertex accepts `thinking-binding-controls-2026-08-01` via the `anthropic-beta` header.
 	'google-vertex-anthropic': {
 		providerOptionsNamespace: 'anthropic',
 		toolProviderOptionDefaults: { eagerInputStreaming: false },
 		thinkingToProviderOptions: (thinking, modelId) =>
-			anthropicThinkingToProviderOptions(thinking, modelId),
+			anthropicThinkingToProviderOptions(thinking, modelId, {
+				prefixMismatchBehavior: 'drop_block',
+			}),
 	},
 	openai: {
 		// QUIRK(openai): OpenAI-compatible gateways can store data in the
