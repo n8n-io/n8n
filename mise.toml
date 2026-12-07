@@ -1,0 +1,110 @@
+# Shared toolchain, agent inner loop, verification, and PR preview tasks.
+# Preview contract: https://github.com/n8n-io/cat-bot/blob/main/docs/preview-reference.md
+# Local usage: `mise install`, `mise run setup`, `mise run check`, or `mise run preview:setup && mise run preview:serve`.
+
+[tools]
+# Exact patch version stays synced with NODE_VERSION in docker/docker-bake.hcl
+# (updated by base-image-pin-pr.mjs and verified by resolve-node-version.test.mjs).
+node = "26.13.1"
+pnpm = "12.4.2"
+actionlint = "1.7.12"
+
+[_.preview]
+# Monorepo builds need more headroom than the default 2-core / 8 GB preview box.
+machine = "standardLinux32gb"
+
+[tasks.setup]
+description = "Install workspace dependencies"
+run = "pnpm install --frozen-lockfile"
+
+# --- Fast affected inner loop (agent & local dev) ---
+
+[tasks.lint]
+description = "Lint affected packages"
+run = "pnpm turbo run lint --affected --concurrency=2"
+
+[tasks.typecheck]
+description = "Typecheck affected packages"
+run = "pnpm turbo run typecheck --affected --concurrency=2"
+
+[tasks.test]
+description = "Run unit tests for affected packages"
+run = "pnpm turbo run test:unit --affected --concurrency=2"
+
+[tasks.check]
+description = "Fast affected inner loop (lint, typecheck, and unit tests in parallel)"
+depends = ["lint", "typecheck", "test"]
+
+# --- Repo-wide atomic checks (run directly or as separate CI jobs) ---
+
+[tasks.boundaries]
+description = "Check Turbo boundaries and private workspace dependencies"
+run = [
+  "pnpm boundaries:check",
+  "pnpm check:workspace-private-deps",
+]
+
+[tasks."code-health"]
+description = "Run @n8n/code-health architecture rules"
+run = "pnpm --filter=@n8n/code-health check"
+
+[tasks.knip]
+description = "Check unused files, exports, and dependencies"
+run = "pnpm knip"
+
+[tasks.workflows]
+description = "Lint GitHub Actions workflows and run workflow-validation tests"
+run = [
+  'actionlint -ignore "invalid activity type \"destroyed\" for \"merge_group\""',
+  "node --test .github/scripts/workflow-validation.test.mjs",
+]
+
+[tasks.hygiene]
+description = "Run fast repository and agent-config hygiene checks"
+run = [
+  "pnpm check:skill-links",
+  "pnpm check:dependencies",
+  "node .github/scripts/quality/check-cubic-config.mjs",
+]
+
+[tasks.smoke]
+description = "Run editor dev-server boot smoke check"
+run = "pnpm --filter=n8n-playwright test:dev-server-smoke"
+
+# --- PR preview contract (Flaky / cat-bot /preview) ---
+
+[tasks."preview:setup"]
+description = "Install dependencies and build n8n for a PR preview"
+depends = ["setup"]
+run = "pnpm build --concurrency=2"
+env = { NODE_OPTIONS = "--max-old-space-size=6144" }
+
+[tasks."preview:serve"]
+description = "Serve n8n in the foreground on $PORT with one-click preview sign-in"
+run = """
+export N8N_PORT="${PORT:-3000}"
+export N8N_HOST="0.0.0.0"
+export WEBHOOK_URL="${PREVIEW_URL:-http://localhost:${PORT:-3000}}"
+if [ -z "${PREVIEW_URL:-}" ]; then
+  export N8N_SECURE_COOKIE="${N8N_SECURE_COOKIE:-false}"
+fi
+export EXTERNAL_HOOK_FILES="$PWD/.devcontainer/preview/preview-signin-hook.cjs"
+export N8N_ADDITIONAL_NON_UI_ROUTES="preview-signin"
+export N8N_PREVIEW_SIGNIN="1"
+export PREVIEW_OWNER_EMAIL="${PREVIEW_OWNER_EMAIL:-preview@n8n.io}"
+export PREVIEW_OWNER_PASSWORD="${PREVIEW_OWNER_PASSWORD:-PreviewInstance1}"
+exec node packages/cli/bin/n8n start
+"""
+
+[tasks."preview:ready"]
+description = "Succeed once n8n readiness passes and the preview owner is seeded"
+run = """
+PORT="${PORT:-3000}"
+curl -fsS "http://127.0.0.1:${PORT}/healthz/readiness" > /dev/null
+SHOW_SETUP=$(curl -fsS "http://127.0.0.1:${PORT}/rest/settings" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); process.stdout.write(String(d?.data?.userManagement?.showSetupOnFirstLoad ?? ''));")
+if [ "$SHOW_SETUP" = "true" ]; then
+  curl -fsS -X POST "http://127.0.0.1:${PORT}/rest/owner/setup" \
+    -H 'content-type: application/json' \
+    -d "{\"email\":\"${PREVIEW_OWNER_EMAIL:-preview@n8n.io}\",\"firstName\":\"Preview\",\"lastName\":\"User\",\"password\":\"${PREVIEW_OWNER_PASSWORD:-PreviewInstance1}\"}" > /dev/null
+fi
+"""

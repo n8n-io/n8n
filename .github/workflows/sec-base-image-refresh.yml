@@ -193,7 +193,9 @@ jobs:
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: ${{ steps.app-token.outputs.token }}
-          add-paths: docker/docker-bake.hcl
+          add-paths: |
+            docker/docker-bake.hcl
+            mise.toml
           commit-message: ${{ steps.node.outputs.title }}
           title: ${{ steps.node.outputs.title }}
           body-path: node-pr.md

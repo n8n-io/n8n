@@ -5,6 +5,7 @@ import {
 	renderBody,
 	selectGroup,
 	titleOf,
+	updateMiseNodeVersion,
 	updateNodeVersion,
 	updatePins,
 } from './base-image-pin-pr.mjs';
@@ -93,6 +94,24 @@ describe('updateNodeVersion', () => {
 		assert.throws(
 			() => updateNodeVersion(hcl, { from: '26.12.0', to: '26.13.1' }),
 			/NODE_VERSION 26\.12\.0 is in docker\/docker-bake\.hcl 0 times/,
+		);
+	});
+});
+
+describe('updateMiseNodeVersion', () => {
+	const toml = '[tools]\nnode = "26.13.0"\npnpm = "12.4.2"\n';
+
+	it('sets the new node version', () => {
+		assert.equal(
+			updateMiseNodeVersion(toml, { from: '26.13.0', to: '26.13.1' }),
+			'[tools]\nnode = "26.13.1"\npnpm = "12.4.2"\n',
+		);
+	});
+
+	it('stops when mise.toml is not on the old version', () => {
+		assert.throws(
+			() => updateMiseNodeVersion(toml, { from: '26.12.0', to: '26.13.1' }),
+			/node 26\.12\.0 is in mise\.toml 0 times/,
 		);
 	});
 });

@@ -22,6 +22,7 @@ import { pathToFileURL } from 'node:url';
 import { SEVERITIES, notPinnedReason } from './base-image-candidates.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
+const MISE_FILE = 'mise.toml';
 
 /** The PR title of each group. The chain continues after the merge of these PRs. */
 export const GROUPS = {
@@ -49,6 +50,14 @@ export function updateNodeVersion(hcl, { from, to }) {
 	const count = hcl.split(line(from)).length - 1;
 	if (count !== 1) throw new Error(`NODE_VERSION ${from} is in ${BAKE_FILE} ${count} times`);
 	return hcl.replace(line(from), line(to));
+}
+
+/** Sets `node = "<version>"` in `mise.toml` from `from` to `to`. */
+export function updateMiseNodeVersion(toml, { from, to }) {
+	const line = (version) => `node = "${version}"`;
+	const count = toml.split(line(from)).length - 1;
+	if (count !== 1) throw new Error(`node ${from} is in ${MISE_FILE} ${count} times`);
+	return toml.replace(line(from), line(to));
 }
 
 /** Replaces the pinned ref of each result with its newest ref. */
@@ -179,7 +188,13 @@ function main() {
 	const results = selectGroup(JSON.parse(readFileSync(values.candidates, 'utf8')), values.group);
 	if (results.length > 0) {
 		let hcl = updatePins(readFileSync(BAKE_FILE, 'utf8'), results);
-		if (values.group === 'node') hcl = updateNodeVersion(hcl, results[0].nodePatch);
+		if (values.group === 'node') {
+			hcl = updateNodeVersion(hcl, results[0].nodePatch);
+			writeFileSync(
+				MISE_FILE,
+				updateMiseNodeVersion(readFileSync(MISE_FILE, 'utf8'), results[0].nodePatch),
+			);
+		}
 		writeFileSync(BAKE_FILE, hcl);
 		const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
 		const runUrl = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;

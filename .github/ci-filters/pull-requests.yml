@@ -195,6 +195,7 @@ filters:
       - .devcontainer/codespaces/*.mjs
       - OWNERS
       - .gitignore
+      - mise.toml
       - scripts/*.test.mjs
       - scripts/agent-harness.mjs
       - scripts/cloud-session*.mjs
