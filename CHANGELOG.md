@@ -1,3 +1,19 @@
+## [3.5.4](https://github.com/n8n-io/n8n/compare/n8n@3.5.3...n8n@3.5.4) (2026-12-07)
+
+
+### Bug Fixes
+
+* **core:** Count only declared outputs for Always Output Data ([#46363](https://github.com/n8n-io/n8n/issues/46363)) ([c47f051](https://github.com/n8n-io/n8n/commit/c47f0515d4ac1053a7206c8189026acdd831a714))
+* **core:** Point the Docker deployment notices to the one-line Docker install ([#46474](https://github.com/n8n-io/n8n/issues/46474)) ([2ec6ea5](https://github.com/n8n-io/n8n/commit/2ec6ea52951993edea6189d703d531a62b6e8f0c))
+* **core:** Prevent trigger connections from leaking after a runtime failure ([#46386](https://github.com/n8n-io/n8n/issues/46386)) ([ffa47d1](https://github.com/n8n-io/n8n/commit/ffa47d16f62d2dc734375091dad1ddd311ae2087))
+
+
+### Features
+
+* **core:** Export a migration rule's affected workflows and owners as CSV ([#46440](https://github.com/n8n-io/n8n/issues/46440)) ([351ccae](https://github.com/n8n-io/n8n/commit/351ccae08a7266216ff54d833434773d913e62e8))
+* **core:** Turn on lazy isolate acquisition, native expression evaluation, and the compile cache by default ([#46483](https://github.com/n8n-io/n8n/issues/46483)) ([b687e38](https://github.com/n8n-io/n8n/commit/b687e389d5e003fdde4d0bd113909280b9293e68))
+
+
 ## [3.5.3](https://github.com/n8n-io/n8n/compare/n8n@3.5.2...n8n@3.5.3) (2026-12-04)
 
 
