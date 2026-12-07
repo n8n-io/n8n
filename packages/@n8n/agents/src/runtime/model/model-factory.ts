@@ -118,8 +118,7 @@ const AZURE_OPENAI_ENTRA_RESOURCE = 'https://cognitiveservices.azure.com/';
  * Builds a `() => Promise<string>` bearer-token provider for an Azure Entra
  * OAuth2 credential. Ports `N8nOAuth2TokenCredential.getToken` from the
  * LangChain Azure node: mints a fresh token on every call via
- * `@n8n/client-oauth2`'s client-credentials flow, gated on a stored
- * `oauthTokenData.access_token` (proof the credential was connected).
+ * `@n8n/client-oauth2`'s client-credentials flow. No stored token is needed.
  *
  * `@ai-sdk/azure`'s `createAzure` accepts this shape directly as `tokenProvider`;
  * it must not be paired with `apiKey`.
@@ -135,18 +134,9 @@ function createEntraTokenProvider(
 	},
 	options: { resource?: string; ssrfBridge?: ClientOAuth2Options['ssrfBridge'] } = {},
 ): () => Promise<string> {
-	const {
-		oauthClientId,
-		oauthClientSecret,
-		oauthAccessTokenUrl,
-		oauthScope,
-		oauthAuthentication,
-		oauthTokenData,
-	} = creds;
+	const { oauthClientId, oauthClientSecret, oauthAccessTokenUrl, oauthScope, oauthAuthentication } =
+		creds;
 	return async () => {
-		if (!oauthTokenData?.access_token) {
-			throw new Error('Azure Entra OAuth2 credential is not connected');
-		}
 		if (!oauthClientId || !oauthAccessTokenUrl) {
 			throw new Error('Azure Entra OAuth2 credential is missing clientId or accessTokenUrl');
 		}
