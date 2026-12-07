@@ -35,7 +35,8 @@
     "test:dev": "vitest --silent=false"
   },
   "dependencies": {
-    "@n8n/decorators": "workspace:*"
+    "@n8n/decorators": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@n8n/di": "workspace:*",

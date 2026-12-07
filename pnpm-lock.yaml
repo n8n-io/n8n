@@ -9423,6 +9423,9 @@ importers:
       '@n8n/decorators':
         specifier: workspace:*
         version: link:../../../@n8n/decorators
+      zod:
+        specifier: 3.25.76
+        version: 3.25.76
     devDependencies:
       '@n8n/di':
         specifier: workspace:*
