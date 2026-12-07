@@ -299,6 +299,7 @@ import {
 } from '../instance-ai-terminal-outcome.service';
 import { INSTANCE_AI_RUN_TIMEOUT_REASON } from '../liveness/instance-ai-liveness.service';
 import { InstanceAiRunLimitError } from '../instance-ai-run-limit.error';
+import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { InstanceAiSkillsService } from '../instance-ai-skills.service';
 import { InstanceAiService } from '../instance-ai.service';
 import { buildRunStoppedMessage } from '../internal-messages';
@@ -452,6 +453,12 @@ function queuedMemoryTaskEvent(): ScopedMemoryTaskEvent {
 }
 
 const fakeUser = { id: 'user-1' } as User;
+
+/** The settings of a Cloud instance below the Enterprise plan, which sends reply and error text. */
+const telemetryContentSettings = (canSendContent = true) => ({
+	canSendContentInTelemetry: () => canSendContent,
+	telemetryContent: InstanceAiSettingsService.prototype.telemetryContent,
+});
 
 const TURN_ENVIRONMENT_FIELDS = [
 	'logger',
@@ -728,7 +735,10 @@ function createTerminalGuardOrderService(): TerminalGuardOrderServiceInternals {
 	const service = Object.create(
 		InstanceAiService.prototype,
 	) as unknown as TerminalGuardOrderServiceInternals;
-	Object.assign(service, { agentFactory: { disconnectMcpClients: vi.fn(async () => {}) } });
+	Object.assign(service, {
+		agentFactory: { disconnectMcpClients: vi.fn(async () => {}) },
+		settingsService: telemetryContentSettings(),
+	});
 	service.runState = {
 		setPromptVersion: vi.fn(),
 		setSetupPanelEnabled: vi.fn(),
@@ -848,7 +858,7 @@ function stubInitialRunSurface(
 		buildOrchestratorAgentStreamOptions: vi.fn(() => ({})),
 		cloudBrowserTaskService: stubCloudBrowserTaskService(),
 		// Off by default, so the end of a run never reaches the cloud browser.
-		settingsService: { isCloudBrowserEnabled: () => false },
+		settingsService: { ...telemetryContentSettings(), isCloudBrowserEnabled: () => false },
 		cloudBrowserService: { isAvailable: async () => false },
 		domainAccessTrackersByThread: new Map(),
 	});
@@ -3655,9 +3665,73 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 		expect(service.telemetry.track).toHaveBeenCalledWith(
 			'Builder generation errored',
 			expect.objectContaining({
-				error_message: 'provider rejected key [REDACTED]',
+				error_message: 'provider rejected key [REDACTED:secret]',
 			}),
 		);
+	});
+
+	it('sends "Builder generation errored" without the error text when the instance must not send content', async () => {
+		const service = createTerminalGuardOrderService();
+		Object.assign(service, { settingsService: telemetryContentSettings(false) });
+		const abortController = new AbortController();
+		mockClaimedResumeResult({
+			status: 'errored',
+			agentRunId: 'agent-run-1',
+			text: Promise.resolve(''),
+			error: new Error('provider failed'),
+			workSummary: emptyWorkSummary(),
+		});
+
+		await service.processResumedStream(
+			{},
+			{},
+			{
+				runId: 'run-1',
+				agentRunId: 'agent-run-1',
+				threadId: 'thread-a',
+				user: fakeUser,
+				toolCallId: 'tool-call-1',
+				signal: abortController.signal,
+				abortController,
+			},
+		);
+
+		const errored = service.telemetry.track.mock.calls.find(
+			([event]) => event === 'Builder generation errored',
+		);
+		expect(errored?.[1]).toMatchObject({ thread_id: 'thread-a', run_id: 'run-1' });
+		expect(errored?.[1]).not.toHaveProperty('error_message');
+	});
+
+	it('sends "Builder sent message" without the reply text when the instance must not send content', async () => {
+		const service = createTerminalGuardOrderService();
+		Object.assign(service, { settingsService: telemetryContentSettings(false) });
+		const abortController = new AbortController();
+		mockClaimedResumeResult({
+			status: 'completed',
+			agentRunId: 'agent-run-1',
+			text: Promise.resolve('done'),
+			workSummary: emptyWorkSummary(),
+		});
+
+		await service.processResumedStream(
+			{},
+			{},
+			{
+				runId: 'run-1',
+				agentRunId: 'agent-run-1',
+				threadId: 'thread-a',
+				user: fakeUser,
+				toolCallId: 'tool-call-1',
+				signal: abortController.signal,
+				abortController,
+			},
+		);
+
+		const sent = service.telemetry.track.mock.calls.find(
+			([event]) => event === 'Builder sent message',
+		);
+		expect(sent?.[1]).toStrictEqual({ thread_id: 'thread-a' });
 	});
 
 	it('records the tokens of a resumed run as Assistant usage', async () => {
@@ -5176,7 +5250,7 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 			callOrder.push('maybeStartWorkflowSetupFollowUp');
 		});
 		Object.assign(service, {
-			settingsService: { isCloudBrowserEnabled: () => true },
+			settingsService: { ...telemetryContentSettings(), isCloudBrowserEnabled: () => true },
 			cloudBrowserService: { isAvailable: async () => true },
 		});
 		service.cloudBrowserTaskService = {
@@ -5226,7 +5300,10 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 			service.taskProjector = { syncFromWorkflowLoop: vi.fn(async () => {}) };
 			service.maybeStartWorkflowSetupFollowUp = vi.fn(async () => {});
 			Object.assign(service, {
-				settingsService: { isCloudBrowserEnabled: () => cloudBrowserEnabled },
+				settingsService: {
+					...telemetryContentSettings(),
+					isCloudBrowserEnabled: () => cloudBrowserEnabled,
+				},
 				cloudBrowserService: { isAvailable: async () => isAvailable },
 			});
 			service.cloudBrowserTaskService = stubCloudBrowserTaskService();
@@ -5257,7 +5334,7 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 			service.maybeStartWorkflowSetupFollowUp = vi.fn(async () => {});
 			service.finalizeRun = vi.fn(async () => {});
 			Object.assign(service, {
-				settingsService: { isCloudBrowserEnabled: () => true },
+				settingsService: { ...telemetryContentSettings(), isCloudBrowserEnabled: () => true },
 				cloudBrowserService: { isAvailable: async () => true },
 			});
 			const abortController = new AbortController();
@@ -5286,7 +5363,7 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 		service.maybeStartWorkflowSetupFollowUp = vi.fn(async () => {});
 		service.finalizeRun = vi.fn(async () => {});
 		Object.assign(service, {
-			settingsService: { isCloudBrowserEnabled: () => true },
+			settingsService: { ...telemetryContentSettings(), isCloudBrowserEnabled: () => true },
 			cloudBrowserService: { isAvailable: async () => true },
 		});
 		service.cloudBrowserTaskService = {
@@ -5405,7 +5482,7 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 			service.agentMemory = { saveMessages: vi.fn(async () => {}) };
 			service.cloudBrowserTaskService = stubCloudBrowserTaskService();
 			Object.assign(service, {
-				settingsService: { isCloudBrowserEnabled: () => true },
+				settingsService: { ...telemetryContentSettings(), isCloudBrowserEnabled: () => true },
 				cloudBrowserService: { isAvailable: async () => true },
 			});
 			mockClaimedResumeResult({

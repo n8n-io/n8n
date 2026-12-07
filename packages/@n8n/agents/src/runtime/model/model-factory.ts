@@ -424,6 +424,11 @@ function buildAzureFoundryModel(
 			servedModel: catalogModelId ? splitModelId(catalogModelId).model : undefined,
 		});
 	}
+	// Azure does not say which API a deployment serves. The agent flag selects
+	// Responses. An unset style stays on Chat Completions.
+	if (creds.apiStyle === 'responses') {
+		return buildAzureFoundryResponsesModel(creds, model, transport, isEntra);
+	}
 	return buildOpenAiCompatible(
 		'azure-openai',
 		undefined,
@@ -431,6 +436,27 @@ function buildAzureFoundryModel(
 		model,
 		transport,
 	);
+}
+
+/**
+ * Calls a Foundry deployment on `{baseURL}/responses`. The deployment name is not
+ * an OpenAI model id, so reasoning must be forced when the agent requested it.
+ * `store: false` sends full items on later turns. A placeholder key keeps Entra
+ * off `OPENAI_API_KEY`; the bearer transport replaces that header.
+ */
+function buildAzureFoundryResponsesModel(
+	creds: ProviderCredentials<'azure-openai'>,
+	model: string,
+	transport: FetchFn | undefined,
+	isEntra: boolean,
+): LanguageModel {
+	const { createOpenAI } = require('@ai-sdk/openai') as typeof import('@ai-sdk/openai');
+	const provider = createOpenAI({
+		apiKey: isEntra ? 'entra-id' : creds.apiKey,
+		baseURL: creds.baseURL,
+		fetch: transport,
+	});
+	return statelessResponses(sendRequestedReasoning(provider(model)));
 }
 
 /**

@@ -218,6 +218,7 @@ export interface TypeDescriptions {
 	load(): Promise<void>;
 	/** Every loaded version of every node type, with the generated tool variants. Reads reactive state. */
 	nodeTypes(): INodeTypeDescription[];
+	toolNodeTypes(): Promise<INodeTypeDescription[]>;
 	/** `undefined` when the type is unknown or not loaded. Reads reactive state. */
 	credentialTypeDisplayName(name: string): string | undefined;
 }

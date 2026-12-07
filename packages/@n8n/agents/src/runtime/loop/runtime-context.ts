@@ -47,6 +47,7 @@ import {
 	buildCallPromptCacheOptions,
 	buildInstructionPromptCacheOptions,
 	mergeProviderOptions,
+	moveCallCacheControlToLastMessage,
 } from '../model/prompt-cache';
 import {
 	fitThinkingBudgetIntoOutputLimit,
@@ -308,14 +309,21 @@ export class RuntimeContextBuilder {
 			modelId: this.modelId,
 			staticToolCacheName: tools.staticToolCacheName,
 		});
-		const openRouterCache = applyOpenRouterPromptCache({
+		const moved = moveCallCacheControlToLastMessage({
 			system,
 			messages: cached.messages,
+			aiTools: cached.aiTools,
 			providerOptions,
+			modelId: this.modelId,
+		});
+		const openRouterCache = applyOpenRouterPromptCache({
+			system,
+			messages: moved.messages,
+			providerOptions: moved.providerOptions,
 			promptCaching: this.config.promptCaching,
 			modelId: this.modelId,
 		});
-		return { ...cached, ...openRouterCache };
+		return { ...cached, messages: moved.messages, ...openRouterCache };
 	}
 
 	/** Native search and the tool catalog both keep the tool prefix fixed, so it can carry a cache point. */

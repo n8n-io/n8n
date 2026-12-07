@@ -100,7 +100,7 @@ const PASSTHROUGH = 'passthrough';
  * String fields coerce so numeric IDs (e.g. Telegram chatId) do not hard-fail.
  * Fields are nullable/optional to match the trigger's null fallback for missing keys.
  */
-function fieldTypeToZod(type: string | undefined, label: string): z.ZodTypeAny {
+export function fieldTypeToZod(type: string | undefined, label: string): z.ZodTypeAny {
 	const described = (schema: z.ZodTypeAny) => schema.describe(label).nullable().optional();
 
 	switch (type) {

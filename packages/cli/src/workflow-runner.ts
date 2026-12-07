@@ -112,11 +112,14 @@ function flushResponse(res: { flush?: () => void }) {
 
 /**
  * Whether `WorkflowRunner.run` hands a v1 run to a queue worker instead of running it in this
- * process. Test runs and evals ask this too (`instrumentedRunGap`): their hooks only apply in
- * this process, so keep this the one place the queue decision is made.
+ * process. A run with `configureAdditionalData` (a test run or an eval) stays in this process:
+ * the hook is a closure over state in this process, and a queue job cannot carry it.
  */
-export function runsOnQueueWorker(executionsConfig: Pick<ExecutionsConfig, 'mode'>): boolean {
-	return executionsConfig.mode === 'queue';
+export function runsOnQueueWorker(
+	executionsConfig: Pick<ExecutionsConfig, 'mode'>,
+	data: Pick<IWorkflowExecutionDataProcess, 'configureAdditionalData'>,
+): boolean {
+	return executionsConfig.mode === 'queue' && data.configureAdditionalData === undefined;
 }
 
 @Service()
@@ -564,36 +567,70 @@ export class WorkflowRunner {
 			);
 		}
 
+		const { id: workflowId } = data.workflowData;
+		const onQueueWorker = runsOnQueueWorker(this.executionsConfig, data);
+		const inProcessLease = onQueueWorker ? undefined : await this.inProcessLeaseInQueueMode();
+
 		let executionWorkflow: Workflow | undefined;
 		let executionId: string;
-		if (existingExecution) {
-			executionId = await this.activeExecutions.addExistingRun(data, existingExecution);
-		} else {
-			let prepared: PreExecuteResult;
-			try {
-				prepared = await this.prepareNewExecution(data, loadStaticData);
-			} catch (error) {
-				throw PreExecuteBlockedError.unwrap(error);
-			}
-			executionWorkflow = prepared.workflow;
-			executionId = await this.activeExecutions.addNewRun(data, prepared.admission);
-		}
-
-		const { id: workflowId } = data.workflowData;
-
-		if (responsePromise) {
-			this.activeExecutions.attachResponsePromise(executionId, responsePromise);
-		}
-		// The v1 main process owns the HTTP response. Start this before the
-		// queue/local decision because a worker cannot write to it.
-		const heartbeat = this.setupV1StreamingHeartbeat(data);
-
-		// Registering the run can wait for a concurrency slot, and the execution before this one
-		// can save static data during that wait. Read it again, also for new executions.
-		const shouldReloadStaticData = loadStaticData === true;
-
+		let heartbeat: StreamingWebhookResponseHeartbeat | undefined;
 		try {
-			if (runsOnQueueWorker(this.executionsConfig)) {
+			if (existingExecution) {
+				executionId = await this.activeExecutions.addExistingRun(data, existingExecution);
+				// Only after the claim: before it, the lease can belong to the main that has the run.
+				try {
+					await inProcessLease?.acquire(executionId);
+				} catch (error) {
+					// Without a lease, queue recovery marks the run as crashed while it runs.
+					// Fail the claimed run instead, so it does not stay half-started.
+					try {
+						await this.failExecution(
+							data,
+							executionId,
+							error,
+							'startFailed',
+							responsePromise,
+							existingExecution,
+						);
+					} catch (failError) {
+						// A failed hook skips the end of failExecution. Do it here and keep the lease error.
+						this.logger.error('Could not save the failed start of a claimed run', {
+							executionId,
+							error: ensureError(failError),
+						});
+						responsePromise?.reject(error);
+						this.activeExecutions.finalizeExecution(executionId);
+					}
+					throw error;
+				}
+			} else {
+				let prepared: PreExecuteResult;
+				try {
+					prepared = await this.prepareNewExecution(data, loadStaticData);
+				} catch (error) {
+					throw PreExecuteBlockedError.unwrap(error);
+				}
+				executionWorkflow = prepared.workflow;
+				// Queue recovery must not see the row of a run on this main before its lease exists.
+				executionId = await this.activeExecutions.addNewRun(
+					data,
+					prepared.admission,
+					inProcessLease?.acquire,
+				);
+			}
+
+			if (responsePromise) {
+				this.activeExecutions.attachResponsePromise(executionId, responsePromise);
+			}
+			// The v1 main process owns the HTTP response. Start this before the
+			// queue/local decision because a worker cannot write to it.
+			heartbeat = this.setupV1StreamingHeartbeat(data);
+
+			// Registering the run can wait for a concurrency slot, and the execution before this one
+			// can save static data during that wait. Read it again, also for new executions.
+			const shouldReloadStaticData = loadStaticData === true;
+
+			if (onQueueWorker) {
 				await this.enqueueExecution(
 					executionId,
 					workflowId,
@@ -615,13 +652,14 @@ export class WorkflowRunner {
 			// A failed start means the post-execute promise that normally clears the
 			// heartbeat never settles, so clear it here.
 			heartbeat?.stop();
+			await inProcessLease?.release();
 			throw error;
 		}
 
-		// only run these when not in queue mode or when the execution is manual,
+		// only run these when the run stays in this process or when the execution is manual,
 		// since these calls are now done by the worker directly
 		if (
-			this.executionsConfig.mode !== 'queue' ||
+			!onQueueWorker ||
 			this.instanceSettings.instanceType === 'worker' ||
 			data.executionMode === 'manual' ||
 			data.executionMode === 'chat'
@@ -647,11 +685,41 @@ export class WorkflowRunner {
 		if (heartbeat) {
 			const postExecutePromise = this.activeExecutions.getPostExecutePromise(executionId);
 			void postExecutePromise.finally(() => {
-				heartbeat.stop();
+				heartbeat?.stop();
 			});
 		}
 
+		if (inProcessLease) {
+			// The run saves its final status before this promise settles.
+			void this.activeExecutions
+				.getPostExecutePromise(executionId)
+				.then(inProcessLease.release, inProcessLease.release);
+		}
+
 		return executionId;
+	}
+
+	/**
+	 * In queue mode, a run that stays in this process needs a lease. Without it, queue
+	 * recovery on the leader finds no Bull job for the run and marks it as crashed.
+	 * `release` does nothing when `acquire` did not run.
+	 */
+	private async inProcessLeaseInQueueMode() {
+		if (this.executionsConfig.mode !== 'queue') return undefined;
+
+		const { InProcessRunLeases } = await import('@/scaling/in-process-run-leases.js');
+		const leases = Container.get(InProcessRunLeases);
+		let leasedId: string | undefined;
+
+		return {
+			acquire: async (executionId: string) => {
+				leasedId = executionId;
+				await leases.acquire(executionId);
+			},
+			release: async () => {
+				if (leasedId !== undefined) await leases.release(leasedId);
+			},
+		};
 	}
 
 	private setupV1StreamingHeartbeat(
@@ -678,13 +746,16 @@ export class WorkflowRunner {
 			);
 		}
 
+		// On an error workflow run, the project is the one of the workflow that failed, not the owner.
+		const ownerProject = data.executionMode === 'error' ? undefined : data;
+
 		return await this.workflowPreExecute.run(
 			data.workflowData,
 			data.executionMode,
 			data.source,
 			this.resolvePinData(data),
-			// On an error workflow run, this is the project of the workflow that failed, not the owner.
-			data.executionMode === 'error' ? undefined : data.projectId,
+			ownerProject?.projectId,
+			ownerProject?.projectType,
 		);
 	}
 

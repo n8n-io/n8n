@@ -282,6 +282,7 @@ const ANSWER_INPUT_TYPES = new Set<InstanceAiConfirmationInputType>([
 	'continue',
 ]);
 const draftPreview = useDraftWorkflowPreview({
+	thread,
 	threadId: () => props.threadId,
 	turns: () => thread.artifactTurns,
 	workflowDrafts: () => thread.workflowDrafts,

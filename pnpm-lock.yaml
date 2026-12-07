@@ -494,8 +494,8 @@ catalogs:
       specifier: 3.2.0
       version: 3.2.0
     '@types/markdown-it':
-      specifier: ^13.0.2
-      version: 13.0.9
+      specifier: ^14.2.0
+      version: 14.2.0
     '@types/markdown-it-link-attributes':
       specifier: ^3.0.5
       version: 3.0.5
@@ -713,8 +713,8 @@ catalogs:
       specifier: 3.7.2
       version: 3.7.2
     markdown-it:
-      specifier: ^13.0.2
-      version: 13.0.2
+      specifier: ^14.3.3
+      version: 14.3.3
     markdown-it-link-attributes:
       specifier: ^4.0.1
       version: 4.0.1
@@ -967,8 +967,8 @@ catalogs:
       specifier: 11.4.14
       version: 11.4.14
     vue-markdown-render:
-      specifier: ^2.2.1
-      version: 2.2.1
+      specifier: ^2.3.1
+      version: 2.3.1
     vue-router:
       specifier: ^4.5.0
       version: 4.5.0
@@ -6056,7 +6056,7 @@ importers:
         version: 11.12.0
       markdown-it:
         specifier: 'catalog:'
-        version: 13.0.2
+        version: 14.3.3
       markdown-it-link-attributes:
         specifier: 'catalog:'
         version: 4.0.1
@@ -6068,7 +6068,7 @@ importers:
         version: 3.5.26(typescript@6.0.2)
       vue-markdown-render:
         specifier: catalog:frontend
-        version: 2.2.1(vue@3.5.26(typescript@6.0.2))
+        version: 2.3.1(vue@3.5.26(typescript@6.0.2))
     devDependencies:
       '@iconify-json/lucide':
         specifier: 'catalog:'
@@ -6102,7 +6102,7 @@ importers:
         version: 8.1.0(@vue/compiler-sfc@3.5.26)(vue@3.5.26(typescript@6.0.2))
       '@types/markdown-it':
         specifier: 'catalog:'
-        version: 13.0.9
+        version: 14.2.0
       '@types/markdown-it-link-attributes':
         specifier: 'catalog:'
         version: 3.0.5
@@ -6322,7 +6322,7 @@ importers:
         version: 4.18.1(patch_hash=0384abb0bf57b0811e09219dbce0b926741d818285ee77526ad4cb75a60b87a1)
       markdown-it:
         specifier: 'catalog:'
-        version: 13.0.2
+        version: 14.3.3
       markdown-it-emoji:
         specifier: ^2.0.2
         version: 2.0.2
@@ -6395,7 +6395,7 @@ importers:
         version: 4.17.17
       '@types/markdown-it':
         specifier: 'catalog:'
-        version: 13.0.9
+        version: 14.2.0
       '@types/markdown-it-emoji':
         specifier: ^2.0.2
         version: 2.0.5
@@ -7316,7 +7316,7 @@ importers:
         version: 3.2.0
       '@types/markdown-it':
         specifier: 'catalog:'
-        version: 13.0.9
+        version: 14.2.0
       '@types/semver':
         specifier: 'catalog:'
         version: 7.7.0
@@ -7454,7 +7454,7 @@ importers:
         version: 3.7.2
       markdown-it:
         specifier: 'catalog:'
-        version: 13.0.2
+        version: 14.3.3
       markdown-it-footnote:
         specifier: ^4.0.0
         version: 4.0.0
@@ -7562,7 +7562,7 @@ importers:
         version: 2.6.0(vue@3.5.26(typescript@6.0.2))
       vue-markdown-render:
         specifier: catalog:frontend
-        version: 2.2.1(vue@3.5.26(typescript@6.0.2))
+        version: 2.3.1(vue@3.5.26(typescript@6.0.2))
       vue-router:
         specifier: catalog:frontend
         version: 4.5.0(vue@3.5.26(typescript@6.0.2))
@@ -8399,6 +8399,9 @@ importers:
       n8n-core:
         specifier: workspace:*
         version: link:../../../core
+      uuid:
+        specifier: 'catalog:'
+        version: 11.1.1
     devDependencies:
       '@n8n/backend-test-utils':
         specifier: workspace:*
@@ -9151,6 +9154,9 @@ importers:
       vitest-mock-extended:
         specifier: 'catalog:'
         version: 3.1.0(typescript@7.0.2)(vitest@5.0.1)
+      zod:
+        specifier: 3.25.76
+        version: 3.25.76
 
   packages/modules/mcp-servers/frontend:
     dependencies:
@@ -9187,6 +9193,9 @@ importers:
       '@n8n/telemetry':
         specifier: workspace:*
         version: link:../../../@n8n/telemetry
+      '@n8n/utils':
+        specifier: workspace:*
+        version: link:../../../@n8n/utils
       vue:
         specifier: catalog:frontend
         version: 3.5.26(typescript@6.0.2)
@@ -10707,7 +10716,7 @@ importers:
         version: 3.3.3
       markdown-it:
         specifier: 'catalog:'
-        version: 13.0.2
+        version: 14.3.3
       ts-morph:
         specifier: 'catalog:'
         version: 27.0.2
@@ -10729,7 +10738,7 @@ importers:
         version: link:../../../@n8n/oxlint-config
       '@types/markdown-it':
         specifier: 'catalog:'
-        version: 13.0.9
+        version: 14.2.0
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.0.1(@vitest/browser@5.0.1)(vitest@5.0.1)
@@ -18022,8 +18031,8 @@ packages:
   '@types/libmime@5.3.0':
     resolution: {integrity: sha512-B61MJ9j2P1iCtUFD2x8NwjKLGjFyLEc7G00rQ3nBxt9q3XrEQy5/YI7k8m6oM7X1uB1HwQdsZes3qfW1LSVhjg==}
 
-  '@types/linkify-it@3.0.5':
-    resolution: {integrity: sha512-yg6E+u0/+Zjva+buc3EIb+29XEg4wltq7cSmd4Uc2EE/1nUVmxyzpX6gUXD0V8jIrG0r7YeOGVIbYRkxeooCtw==}
+  '@types/linkify-it@5.0.0':
+    resolution: {integrity: sha512-sVDA58zAw4eWAffKOaQH5/5j3XeayukzDk+ewSsnv3p4yJEZHCCzMDiZM8e0OUrRvmpGZ85jf4yDHkHsgBNr9Q==}
 
   '@types/lodash-es@4.17.12':
     resolution: {integrity: sha512-0NgftHUcV4v34VhXm8QBSftKVXtbkBG3ViCjs6+eJ5a6y6Mi/jiFGPc1sC7QK+9BFhWrURE3EOggmWaSxL9OzQ==}
@@ -18049,8 +18058,8 @@ packages:
   '@types/markdown-it-link-attributes@3.0.5':
     resolution: {integrity: sha512-VZ2BGN3ywUg7mBD8W6PwR8ChpOxaQSBDbLqPgvNI+uIra3zY2af1eG/3XzWTKjEraTWskMKnZqZd6m1fDF67Bg==}
 
-  '@types/markdown-it@13.0.9':
-    resolution: {integrity: sha512-1XPwR0+MgXLWfTn9gCsZ55AHOKW1WN+P9vr0PaQh5aerR9LLQXUbjfEAFhjmEmyoYFWAyuN2Mqkn40MZ4ukjBw==}
+  '@types/markdown-it@14.2.0':
+    resolution: {integrity: sha512-NoQ2yGlLWj4wpxMs+TYmRKk3thDrQ97agr7sFqfLsAlvoS8SNQuTrlObhFqG9iugdTtgOE9jpJ6FNM4ZGsa5xQ==}
 
   '@types/md5@2.3.5':
     resolution: {integrity: sha512-/i42wjYNgE6wf0j2bcTX6kuowmdL/6PE4IVitMpm2eYKBUuYCprdcWVK+xEF0gcV6ufMCRhtxmReGfc6hIK7Jw==}
@@ -18058,8 +18067,8 @@ packages:
   '@types/mdast@4.0.4':
     resolution: {integrity: sha512-kGaNbPh1k7AFzgpud/gMdvIm5xuECykRR+JnWKQno9TAXVa6WIVCGTPvYGekIDL4uwCZQSYbUxNBSb1aUo79oA==}
 
-  '@types/mdurl@1.0.5':
-    resolution: {integrity: sha512-6L6VymKTzYSrEf4Nev4Xa1LCHKrlTlYCBMTlQKFuddo1CvQcE52I0mwfOJayueUC7MJuXOeHTcIU683lzd0cUA==}
+  '@types/mdurl@2.0.0':
+    resolution: {integrity: sha512-RGdgjQUZba5p6QEFAVx2OGb8rQDL/cPRG7GiedRzMcJ1tYnUANBncjbSB1NRGwbvjcPeikRABz2nshyPk1bhWg==}
 
   '@types/mdx@2.0.3':
     resolution: {integrity: sha512-IgHxcT3RC8LzFLhKwP3gbMPeaK7BM9eBH46OdapPA7yvuIUJ8H6zHZV53J8hGZcTSnt95jANt+rTBNUUc22ACQ==}
@@ -21260,10 +21269,6 @@ packages:
   entities@2.2.0:
     resolution: {integrity: sha512-p92if5Nz619I0w+akJrLZH0MX0Pb5DX39XOwQTtXSdQQOaYH03S1uIQp4mhOZtAXrxq4ViO67YTiLBo2638o9A==}
 
-  entities@3.0.1:
-    resolution: {integrity: sha512-WiyBqoomrwMdFG1e0kqvASYfnlb0lp8M5o5Fw2OFq1hNZxxcNk8Ik0Xm7LxzBhuidnZB/UtBqVCgUz3kBOP51Q==}
-    engines: {node: '>=0.12'}
-
   entities@4.5.0:
     resolution: {integrity: sha512-V0hjH4dGPh9Ao5p0MoRY6BVqtwCjhz6vI5LT8AJ55H+4g9/4vbHx1I54fS0XuclLhDHArPQCiMjDxjaL8fPxhw==}
     engines: {node: '>=0.12'}
@@ -23792,8 +23797,8 @@ packages:
   markdown-it-task-lists@2.1.1:
     resolution: {integrity: sha512-TxFAc76Jnhb2OUu+n3yz9RMu4CwGfaT788br6HhEDlvWfdeJcLUsxk1Hgw2yJio0OXsxv7pyIPmvECY7bMbluA==}
 
-  markdown-it@13.0.2:
-    resolution: {integrity: sha512-FtwnEuuK+2yVU7goGn/MJ0WBZMM9ZPgU9spqlFs7/A/pDIUNSOQZhUgOqYCficIuR2QaFnrt8LHqBWsbTAoI5w==}
+  markdown-it@14.3.3:
+    resolution: {integrity: sha512-L//tDAkjTjJCU6pBUSBTgs3Kg4InVaZuUZog/b6V12UKhcDQ7S78877ibbCanRExwPuYP1CZD7Gd2dxSy1GXRg==}
     hasBin: true
 
   markdown-table@3.0.4:
@@ -23891,8 +23896,8 @@ packages:
   mdn-data@2.23.0:
     resolution: {integrity: sha512-786vq1+4079JSeu2XdcDjrhi/Ry7BWtjDl9WtGPWLiIHb2T66GvIVflZTBoSNZ5JqTtJGYEVMuFA/lbQlMOyDQ==}
 
-  mdurl@1.0.1:
-    resolution: {integrity: sha512-/sKlQJCBYVY9Ers9hqzKou4H6V5UWc/M59TH2dvkt+84itfnq7uFOMLpOiOS4ujvHP4etln18fmIxA5R5fll0g==}
+  mdurl@2.1.0:
+    resolution: {integrity: sha512-1+HBaOx0zi/dQWht8rNv9MYf9qqpqL/kxI0hXImU6Y547zM6Sni8BQibt7ifgMcYtQg41ao3Ivd6cnSM86inpg==}
 
   media-typer@0.3.0:
     resolution: {integrity: sha512-dq+qelQ9akHpcOl/gUVRTxVIOkAJ1wR3QAvb4RsVjS8oVoFjDGTc679wJYmUmknUF5HwMLOgb5O+a3KxfWapPQ==}
@@ -27419,9 +27424,6 @@ packages:
     engines: {node: '>=16.20.0'}
     hasBin: true
 
-  uc.micro@1.0.6:
-    resolution: {integrity: sha512-8Y75pvTYkLJW2hWQHXxoqRgV7qb9B+9vFEtidML+7koHUFapnVJAZ6cKs+Qjz5Aw3aZWHMC6u0wJE3At+nSGwA==}
-
   uc.micro@2.1.0:
     resolution: {integrity: sha512-ARDJmphmdvUk6Glw7y9DQ2bFkKBHwQHLi2lsaH6PPmz/Ka9sFOBsBluozhDltWmnv9u/cF6Rt87znRTPV+yp/A==}
 
@@ -28019,8 +28021,8 @@ packages:
     peerDependencies:
       vue: '>=3.0.0'
 
-  vue-markdown-render@2.2.1:
-    resolution: {integrity: sha512-XkYnC0PMdbs6Vy6j/gZXSvCuOS0787Se5COwXlepRqiqPiunyCIeTPQAO2XnB4Yl04EOHXwLx5y6IuszMWSgyQ==}
+  vue-markdown-render@2.3.1:
+    resolution: {integrity: sha512-NzQfxEYLlSx+IYlb/p7ATucPrZb8BTfQWG8fEqa2V3DjLdu/0BjYoiEL5ar9nM6FjGv30c3geYoF8pitbENMnw==}
     peerDependencies:
       vue: ^3.3.4
 
@@ -36686,7 +36688,7 @@ snapshots:
     dependencies:
       '@types/node': 20.19.41
 
-  '@types/linkify-it@3.0.5': {}
+  '@types/linkify-it@5.0.0': {}
 
   '@types/lodash-es@4.17.12':
     dependencies:
@@ -36707,16 +36709,16 @@ snapshots:
 
   '@types/markdown-it-emoji@2.0.5':
     dependencies:
-      '@types/markdown-it': 13.0.9
+      '@types/markdown-it': 14.2.0
 
   '@types/markdown-it-link-attributes@3.0.5':
     dependencies:
-      '@types/markdown-it': 13.0.9
+      '@types/markdown-it': 14.2.0
 
-  '@types/markdown-it@13.0.9':
+  '@types/markdown-it@14.2.0':
     dependencies:
-      '@types/linkify-it': 3.0.5
-      '@types/mdurl': 1.0.5
+      '@types/linkify-it': 5.0.0
+      '@types/mdurl': 2.0.0
 
   '@types/md5@2.3.5': {}
 
@@ -36724,7 +36726,7 @@ snapshots:
     dependencies:
       '@types/unist': 3.0.3
 
-  '@types/mdurl@1.0.5': {}
+  '@types/mdurl@2.0.0': {}
 
   '@types/mdx@2.0.3': {}
 
@@ -40305,8 +40307,6 @@ snapshots:
 
   entities@2.2.0: {}
 
-  entities@3.0.1: {}
-
   entities@4.5.0: {}
 
   entities@6.0.1: {}
@@ -43440,13 +43440,14 @@ snapshots:
 
   markdown-it-task-lists@2.1.1: {}
 
-  markdown-it@13.0.2:
+  markdown-it@14.3.3:
     dependencies:
       argparse: 2.0.1
-      entities: 3.0.1
+      entities: 4.5.0
       linkify-it: 5.0.2
-      mdurl: 1.0.1
-      uc.micro: 1.0.6
+      mdurl: 2.1.0
+      punycode.js: 2.3.1
+      uc.micro: 2.1.0
 
   markdown-table@3.0.4: {}
 
@@ -43671,7 +43672,7 @@ snapshots:
 
   mdn-data@2.23.0: {}
 
-  mdurl@1.0.1: {}
+  mdurl@2.1.0: {}
 
   media-typer@0.3.0: {}
 
@@ -48441,8 +48442,6 @@ snapshots:
       '@typescript/typescript-win32-arm64': 7.0.2
       '@typescript/typescript-win32-x64': 7.0.2
 
-  uc.micro@1.0.6: {}
-
   uc.micro@2.1.0: {}
 
   ufo@1.6.1: {}
@@ -49007,9 +49006,9 @@ snapshots:
     dependencies:
       vue: 3.5.26(typescript@6.0.2)
 
-  vue-markdown-render@2.2.1(vue@3.5.26(typescript@6.0.2)):
+  vue-markdown-render@2.3.1(vue@3.5.26(typescript@6.0.2)):
     dependencies:
-      markdown-it: 13.0.2
+      markdown-it: 14.3.3
       vue: 3.5.26(typescript@6.0.2)
 
   vue-observe-visibility@2.0.0-alpha.1(vue@3.5.26(typescript@6.0.2)):

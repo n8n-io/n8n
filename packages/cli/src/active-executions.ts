@@ -79,17 +79,21 @@ export class ActiveExecutions {
 		return this.activeExecutions[executionId] !== undefined;
 	}
 
-	/** Creates the row of a run that starts and registers it. The run must hold its admission token. */
+	/**
+	 * Creates the row of a run that starts and registers it. The run must hold its admission token.
+	 * `onInserted` runs before other processes can see the row (see `CreateExecutionOptions`).
+	 */
 	async addNewRun(
 		executionData: IWorkflowExecutionDataProcess,
 		admission: PolicyCleared<'executionAdmission'>,
+		onInserted?: CreateExecutionOptions['onInserted'],
 	): Promise<string> {
 		return await this.add(executionData, {
 			insert: async (payload, options) =>
 				await this.executionPersistence.createForAdmittedRun(
 					payload,
 					{ policyCleared: admission },
-					options,
+					onInserted ? { ...options, onInserted } : options,
 				),
 		});
 	}

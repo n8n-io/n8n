@@ -679,7 +679,7 @@ describe('execute-workflow MCP tool', () => {
 					ChatNode: [
 						{
 							json: {
-								sessionId: expect.stringMatching(/^mcp-session-\d+$/),
+								sessionId: expect.stringMatching(/^mcp-session-[0-9a-f-]{36}$/),
 								action: 'sendMessage',
 								chatInput: 'Hello, how can I help?',
 							},
@@ -863,6 +863,43 @@ describe('execute-workflow MCP tool', () => {
 					.calls[0][0] as IWorkflowExecutionDataProcess;
 				expect(runCall.startNodes).toEqual([{ name: 'Schedule Trigger', sourceData: null }]);
 				expect(runCall.pinData).toHaveProperty('Schedule Trigger');
+			});
+
+			test('builds schedule pin data in the workflow timezone', async () => {
+				const workflow = createWorkflow({
+					nodes: [
+						{
+							id: 'node-1',
+							name: 'Schedule Trigger',
+							type: SCHEDULE_TRIGGER_NODE_TYPE,
+							typeVersion: 1,
+							position: [0, 0],
+							disabled: false,
+							parameters: {},
+						} as INode,
+					],
+					settings: { availableInMCP: true, timezone: 'Asia/Tokyo' },
+				});
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-schedule-tz');
+
+				await executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'schedule-workflow',
+					undefined,
+					'manual',
+				);
+
+				const runCall = (workflowRunner.run as Mock).mock
+					.calls[0][0] as IWorkflowExecutionDataProcess;
+				expect(runCall.pinData?.['Schedule Trigger']?.[0]?.json.Timezone).toMatch(
+					/^Asia\/Tokyo \(UTC\+09:00\)$/,
+				);
 			});
 		});
 

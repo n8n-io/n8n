@@ -17,6 +17,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import ProjectPoliciesTable from './ProjectPoliciesTable.vue';
+import { useTypeProjectAccess } from '../policy-access/useTypeProjectAccess';
 import PolicySelectionBar from '../components/PolicySelectionBar.vue';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
 import { useProjectPolicies } from '../composables/useProjectPolicies';
@@ -35,6 +36,8 @@ const rootStore = useRootStore();
 const documentTitle = useDocumentTitle();
 const { entryRouteName } = usePolicyAdminAccess();
 const { projects, instance, load } = useProjectPolicies();
+const typeAccess = useTypeProjectAccess();
+const { picked: pickedType, column: typeAccessColumn } = typeAccess;
 
 const loading = ref(true);
 const selection = ref<string[]>([]);
@@ -46,7 +49,8 @@ const withoutPolicy = computed(() => (projects.value ?? []).filter((p) => !p.has
 const canAdd = computed(() => withoutPolicy.value.length > 0);
 
 async function reload() {
-	const loaded = await load();
+	// A policy change moves the access of the picked type too.
+	const [loaded] = await Promise.all([load(), typeAccess.refresh()]);
 	loading.value = false;
 	return loaded;
 }
@@ -260,8 +264,10 @@ onMounted(() => {
 		<template v-if="projects && instance">
 			<ProjectPoliciesTable
 				v-model:selection="selection"
+				v-model:selected-type="pickedType"
 				:projects="projects"
 				:instance="instance"
+				:type-access="typeAccessColumn"
 				@edit="onEdit"
 				@delete="(project) => askToDelete([project], false)"
 			/>

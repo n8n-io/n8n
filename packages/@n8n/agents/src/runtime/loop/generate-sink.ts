@@ -73,6 +73,16 @@ export class GenerateSink implements RunOutputSink<GenerateResult> {
 		for (const r of batch.results) {
 			this.toolCallSummary.push(r.toolEntry);
 		}
+
+		for (const e of batch.errors) {
+			const error = e.error instanceof Error ? e.error.message : String(e.error);
+			this.toolCallSummary.push({
+				tool: e.toolName,
+				input: e.input,
+				output: undefined,
+				error,
+			});
+		}
 	}
 
 	// eslint-disable-next-line @typescript-eslint/require-await -- sync work behind an async interface

@@ -16,6 +16,7 @@ import { AgentConfigPreparationService } from '../agent-config-preparation.servi
 import { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
 import type { AgentSetupCompletionService } from '../agent-setup-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { NodeToolAiGatewayService } from '../json-config/node-tool-ai-gateway.service';
 import type {
@@ -122,6 +123,7 @@ function makeService() {
 	workflowRepository.findManyByAgentToolReferences.mockResolvedValue([]);
 	agentTaskRepository.findByAgentId.mockResolvedValue([]);
 	const telemetry = mock<TelemetryProxy>();
+	const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 	const broadcaster = mock<AgentUpdateBroadcaster>();
 	const saveCompletion = new AgentSaveCompletionService(
 		eventService,
@@ -133,10 +135,11 @@ function makeService() {
 			eventService,
 			// EOF Experiment cleanup
 		),
+		skillVersionTelemetry,
 	);
 	const setupCompletion = mock<AgentSetupCompletionService>();
 	const n8nChatFlag = mock<N8nChatFlagService>();
-	n8nChatFlag.isEnabledFor.mockResolvedValue(false);
+	n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(false);
 	setupCompletion.recordIfSetupComplete.mockResolvedValue(null);
 	const credentialsFinderService = mock<CredentialsFinderService>();
 	credentialsFinderService.findCredentialForUser.mockImplementation(
@@ -224,6 +227,7 @@ function makeService() {
 		licenseState,
 		agentServiceAccount,
 		agentsConfig,
+		skillVersionTelemetry,
 	);
 
 	return {
@@ -237,6 +241,7 @@ function makeService() {
 		setupCompletion,
 		transactionRunner,
 		skillRefs,
+		skillVersionTelemetry,
 		agentPolicyService,
 		agentRepository,
 		projectRelationRepository,
@@ -444,7 +449,7 @@ describe('AgentsService', () => {
 	describe('default n8n Chat channel', () => {
 		it('adds n8n Chat to a new agent when the creator has the flag', async () => {
 			const { service, agentRepository, n8nChatFlag } = makeService();
-			n8nChatFlag.isEnabledFor.mockResolvedValue(true);
+			n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(true);
 			mockCreateReturning(agentRepository, makeAgent());
 
 			const { agent } = await service.createOrAdopt(projectId, 'Support Agent', {
@@ -453,13 +458,13 @@ describe('AgentsService', () => {
 				createdBy: 'user',
 			});
 
-			expect(n8nChatFlag.isEnabledFor).toHaveBeenCalledWith(user);
+			expect(n8nChatFlag.isAddedToNewAgentsFor).toHaveBeenCalledWith(user);
 			expect(agent.integrations).toEqual([{ type: N8N_CHAT_INTEGRATION_TYPE, credentialId: '' }]);
 		});
 
 		it('keeps n8n Chat when the create also carries an initial config', async () => {
 			const { service, agentRepository, n8nChatFlag } = makeService();
-			n8nChatFlag.isEnabledFor.mockResolvedValue(true);
+			n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(true);
 			mockCreateReturning(agentRepository, makeAgent());
 
 			const { agent } = await service.createOrAdopt(projectId, 'Support Agent', {
@@ -487,12 +492,12 @@ describe('AgentsService', () => {
 
 		it('adds no channel to a create without a user', async () => {
 			const { service, agentRepository, n8nChatFlag } = makeService();
-			n8nChatFlag.isEnabledFor.mockResolvedValue(true);
+			n8nChatFlag.isAddedToNewAgentsFor.mockResolvedValue(true);
 			mockCreateReturning(agentRepository, makeAgent());
 
 			const { agent } = await service.createOrAdopt(projectId, 'Support Agent', { actor });
 
-			expect(n8nChatFlag.isEnabledFor).not.toHaveBeenCalled();
+			expect(n8nChatFlag.isAddedToNewAgentsFor).not.toHaveBeenCalled();
 			expect(agent.integrations).toEqual([]);
 		});
 	});
@@ -644,6 +649,73 @@ describe('AgentsService', () => {
 			user,
 		);
 		expect(emitSetupCompleted).toHaveBeenCalledOnce();
+	});
+
+	it('records explicit skill version changes and forwards draft pin state when creating with config', async () => {
+		const pinV1 = '11111111-1111-4111-8111-111111111111';
+		const draftPinState = {
+			draft_skill_count: 2,
+			draft_pinned_skill_count: 1,
+			draft_outdated_pinned_skill_count: 1,
+		};
+		const { service, agentRepository, skillVersionTelemetry, telemetry } = makeService();
+		mockCreateReturning(agentRepository, makeAgent());
+		skillVersionTelemetry.recordVersionChanges.mockResolvedValueOnce(draftPinState);
+
+		await service.createOrAdopt(projectId, 'Support Agent', {
+			actor,
+			user,
+			createdBy: 'mcp',
+			config: {
+				model: 'openai/gpt-5-mini',
+				instructions: 'Help users',
+				skills: [
+					{ type: 'skill', id: 'skill-pinned', versionId: pinV1 },
+					{ type: 'skill', id: 'skill-latest' },
+				],
+			},
+		});
+
+		expect(skillVersionTelemetry.recordVersionChanges).toHaveBeenCalledWith({
+			agentId,
+			projectId,
+			userId: user.id,
+			surface: 'mcp',
+			origin: 'explicit',
+			previousSkillRefs: [],
+			nextSkillRefs: [
+				{ type: 'skill', id: 'skill-pinned', versionId: pinV1 },
+				{ type: 'skill', id: 'skill-latest' },
+			],
+		});
+		expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+		expect(telemetry.track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT,
+			expect.objectContaining(draftPinState),
+		);
+	});
+
+	it('does not record explicit skill version changes when creating without an initial config', async () => {
+		const pinV1 = '11111111-1111-4111-8111-111111111111';
+		const { service, agentRepository, skillVersionTelemetry } = makeService();
+		mockCreateReturning(agentRepository, makeAgent());
+
+		await service.createOrAdopt(projectId, 'Copied Agent', {
+			actor,
+			user,
+			createdBy: 'user',
+			schema: {
+				name: 'Copied Agent',
+				model: 'openai/gpt-5-mini',
+				instructions: 'Help users',
+				skills: [{ type: 'skill', id: 'skill-pinned', versionId: pinV1 }],
+			},
+		});
+
+		expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
+		expect(skillVersionTelemetry.collectDraftSkillPinState).toHaveBeenCalledWith([
+			{ type: 'skill', id: 'skill-pinned', versionId: pinV1 },
+		]);
 	});
 
 	it('rejects invalid initial configuration before inserting an Agent', async () => {

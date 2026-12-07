@@ -4,7 +4,8 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useProjectPolicyStore } from './project-policy.store';
-import type { InstancePolicy } from '../type-availability-policies.api';
+import { blockedByInstance } from '../__tests__/mocks';
+import type { InstancePolicy, ProjectPolicy } from '../type-availability-policies.api';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
 const mocks = vi.hoisted(() => ({
@@ -31,7 +32,14 @@ const DENY_SLACK: InstancePolicy<'node'>['rules'][number] = {
 const policy = (
 	version: number,
 	rules: Array<InstancePolicy<'node'>['rules'][number]> = [],
-): InstancePolicy<'node'> => ({ scopeId: 'scope-1', rules, defaultAction: 'allow', version });
+	warnings: ProjectPolicy<'node'>['warnings'] = [],
+): ProjectPolicy<'node'> => ({
+	scopeId: 'scope-1',
+	rules,
+	defaultAction: 'allow',
+	version,
+	warnings,
+});
 
 const slack = (
 	access: ProjectTypeAccess['access'],
@@ -42,6 +50,7 @@ const slack = (
 	scope,
 	matchedRuleId: null,
 	optInAvailable: false,
+	blockedAllow: false,
 });
 
 const accessResponse = (
@@ -51,6 +60,12 @@ const accessResponse = (
 	instanceVersion: 1,
 	projectVersion,
 	types,
+});
+
+/** What a save returns: the saved policy, and the access of its types under the saved version. */
+const written = (version: number, rules: Array<InstancePolicy<'node'>['rules'][number]> = []) => ({
+	...policy(version, rules),
+	access: accessResponse(version, [slack(rules.length > 0 ? 'deny' : 'allow', 'project')]),
 });
 
 const conflict = () => new ResponseError('Policy scope has changed', { httpStatusCode: 409 });
@@ -107,7 +122,7 @@ describe('useProjectPolicyStore', () => {
 			const store = openStore();
 
 			expect(store.usageOf('node', SLACK)).toBeNull();
-			await store.loadUsage(['node']);
+			await store.loadUsage('node');
 
 			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledTimes(1);
 			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledWith(
@@ -123,7 +138,7 @@ describe('useProjectPolicyStore', () => {
 			const lateRead = createDeferredPromise<Record<string, typeof SLACK_USAGE>>();
 			mocks.fetchProjectTypeUsage.mockReturnValueOnce(lateRead.promise);
 			const store = openStore();
-			const load = store.loadUsage(['node']);
+			const load = store.loadUsage('node');
 
 			store.open('project-2');
 			lateRead.resolve({ [SLACK]: SLACK_USAGE });
@@ -135,7 +150,35 @@ describe('useProjectPolicyStore', () => {
 		it('reads nothing before a project is open', async () => {
 			const store = useProjectPolicyStore();
 
-			await store.loadUsage(['node']);
+			await store.loadUsage('node');
+
+			expect(mocks.fetchProjectTypeUsage).not.toHaveBeenCalled();
+		});
+
+		it('reads again only the kinds whose usage did not load', async () => {
+			mocks.fetchProjectTypeUsage
+				.mockRejectedValueOnce(new Error('offline'))
+				.mockResolvedValue({ [SLACK]: SLACK_USAGE });
+			const store = openStore();
+			await store.loadUsage('node');
+			await store.loadUsage('credential');
+			mocks.fetchProjectTypeUsage.mockClear();
+
+			await store.loadMissingUsage(['node', 'credential']);
+
+			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledTimes(1);
+			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				'project-1',
+			);
+			expect(store.usageOf('node', SLACK)).toEqual(SLACK_USAGE);
+		});
+
+		it('reads no missing usage before a project is open', async () => {
+			const store = useProjectPolicyStore();
+
+			await store.loadMissingUsage(['node', 'credential']);
 
 			expect(mocks.fetchProjectTypeUsage).not.toHaveBeenCalled();
 		});
@@ -166,7 +209,7 @@ describe('useProjectPolicyStore', () => {
 		});
 
 		it('goes with the first rule that a save returns', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, [DENY_SLACK]));
 			const store = openStore();
 			await store.load(['node', 'credential']);
 			expect(store.followsInstance).toBe(true);
@@ -177,9 +220,77 @@ describe('useProjectPolicyStore', () => {
 		});
 	});
 
+	describe('blockedAllowRuleIds', () => {
+		const ALLOW_SLACK: InstancePolicy<'node'>['rules'][number] = {
+			id: 'allow-slack',
+			selector: { kind: 'name', value: SLACK },
+			action: 'allow',
+		};
+
+		it('lists the blocked allow rules of each kind, and no other warning', async () => {
+			mocks.fetchProjectPolicy.mockImplementation(
+				async (_context: unknown, _projectId: string, kind: string) =>
+					kind === 'node'
+						? policy(
+								2,
+								[ALLOW_SLACK],
+								[blockedByInstance('allow-slack'), { kind: 'notLoaded', ruleId: 'x' }],
+							)
+						: policy(1, [], [{ kind: 'shadowed', ruleId: 'y', shadowedByRuleId: 'z' }]),
+			);
+			const store = openStore();
+
+			await store.load(['node', 'credential']);
+
+			expect(store.blockedAllowRuleIds).toEqual({ node: ['allow-slack'], credential: [] });
+		});
+
+		it('keeps one entry for each rule when two rules share an id', async () => {
+			mocks.fetchProjectPolicy.mockResolvedValue(
+				policy(
+					2,
+					[ALLOW_SLACK, ALLOW_SLACK],
+					[blockedByInstance('allow-slack'), blockedByInstance('allow-slack')],
+				),
+			);
+			const store = openStore();
+
+			await store.load(['node']);
+
+			expect(store.blockedAllowRuleIds.node).toEqual(['allow-slack', 'allow-slack']);
+		});
+
+		it('follows the warnings that a save returns', async () => {
+			mocks.fetchProjectPolicy.mockResolvedValue(
+				policy(1, [ALLOW_SLACK], [blockedByInstance('allow-slack')]),
+			);
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, [DENY_SLACK]));
+			const store = openStore();
+			await store.load(['node']);
+			expect(store.blockedAllowRuleIds.node).toEqual(['allow-slack']);
+
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(store.blockedAllowRuleIds.node).toEqual([]);
+		});
+
+		it('follows the warnings of the policy that a conflict loads again', async () => {
+			mocks.setProjectTypeAccess.mockRejectedValue(conflict());
+			mocks.fetchProjectPolicy
+				.mockResolvedValueOnce(policy(1))
+				.mockResolvedValue(policy(5, [ALLOW_SLACK], [blockedByInstance('allow-slack')]));
+			const store = openStore();
+			await store.load(['node']);
+
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(store.blockedAllowRuleIds.node).toEqual(['allow-slack']);
+		});
+	});
+
 	describe('setAccess', () => {
 		it('sends the changes with the version of the project policy', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, [DENY_SLACK]));
 			const store = openStore();
 			await store.load(['node']);
 
@@ -194,11 +305,40 @@ describe('useProjectPolicyStore', () => {
 			);
 		});
 
+		it('keeps the access that a save returns, under the project version, and does not read it again', async () => {
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, [DENY_SLACK]));
+			const store = openStore();
+			await store.load(['node']);
+
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(mocks.fetchProjectAccess).toHaveBeenCalledTimes(1);
+			expect(store.typeAccess.node?.version).toBe(2);
+			expect(store.typeAccess.node?.types.get(SLACK)).toMatchObject({
+				access: 'deny',
+				scope: 'project',
+			});
+			expect(store.isCurrent('node')).toBe(true);
+		});
+
+		it('reads the access of the new policy when the project policy changed', async () => {
+			mocks.setProjectTypeAccess.mockRejectedValue(conflict());
+			mocks.fetchProjectPolicy.mockResolvedValueOnce(policy(1)).mockResolvedValue(policy(5));
+			const store = openStore();
+			await store.load(['node']);
+			mocks.fetchProjectAccess.mockResolvedValue(accessResponse(5));
+
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(mocks.fetchProjectAccess).toHaveBeenCalledTimes(2);
+			expect(store.typeAccess.node?.version).toBe(5);
+		});
+
 		it.each([
 			['reloads the availability of the project that it saved', 'project-1', 1],
 			['leaves the availability of another project alone', 'project-2', 0],
 		])('%s', async (_name, availabilityProject, reloads) => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, [DENY_SLACK]));
 			const availability = useTypeAvailabilityPoliciesStore();
 			availability.requestedProjectId = availabilityProject;
 			const store = openStore();
@@ -286,7 +426,7 @@ describe('useProjectPolicyStore', () => {
 		});
 
 		it('does not apply a save of the last project to the new one', async () => {
-			const lateSave = createDeferredPromise<InstancePolicy<'node'> & { warnings: never[] }>();
+			const lateSave = createDeferredPromise<ReturnType<typeof written>>();
 			mocks.setProjectTypeAccess.mockReturnValueOnce(lateSave.promise);
 			const store = openStore();
 			await store.load(['node']);
@@ -294,15 +434,16 @@ describe('useProjectPolicyStore', () => {
 			await vi.waitFor(() => expect(mocks.setProjectTypeAccess).toHaveBeenCalled());
 
 			store.open('project-2');
-			lateSave.resolve({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			lateSave.resolve(written(2, [DENY_SLACK]));
 			const result = await save;
 
 			expect(result.status).toBe('dropped');
 			expect(store.policies.node).toBeNull();
+			expect(store.typeAccess.node).toBeNull();
 		});
 
 		it('does not report a failed save of the last project to the new one', async () => {
-			const lateSave = createDeferredPromise<InstancePolicy<'node'> & { warnings: never[] }>();
+			const lateSave = createDeferredPromise<ReturnType<typeof written>>();
 			mocks.setProjectTypeAccess.mockReturnValueOnce(lateSave.promise);
 			const store = openStore();
 			await store.load(['node']);
