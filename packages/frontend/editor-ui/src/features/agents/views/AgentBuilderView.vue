@@ -1192,6 +1192,9 @@ watch(
  * Preview or stays in the builder.
  */
 const isBuilt = computed(() => agent.value?.isRunnable === true);
+const canOpenPreview = computed(
+	() => isBuilt.value && (isArtifactMode.value || canExecuteAgent.value) && !chatModeBusy.value,
+);
 const previewDisabledReason = computed(() => {
 	if (isArtifactMode.value) return undefined;
 	if (isAgentArchived.value) return locale.baseText('agents.builder.chatMode.archived');
@@ -1374,8 +1377,7 @@ async function onOpenPreview(
 	expectedTarget?: { projectId: string; agentId: string },
 	preferredSessionId?: string,
 ): Promise<boolean> {
-	if (!isBuilt.value || (!isArtifactMode.value && !canExecuteAgent.value) || chatModeBusy.value)
-		return false;
+	if (!canOpenPreview.value) return false;
 	const request = ++previewRequest;
 	const target = expectedTarget ?? { projectId: projectId.value, agentId: agentId.value };
 	try {
@@ -1386,9 +1388,7 @@ async function onOpenPreview(
 	if (
 		request !== previewRequest ||
 		isStaleAgentTarget(target.projectId, target.agentId) ||
-		!isBuilt.value ||
-		(!isArtifactMode.value && !canExecuteAgent.value) ||
-		chatModeBusy.value
+		!canOpenPreview.value
 	) {
 		return false;
 	}
@@ -2044,7 +2044,8 @@ provide(AGENT_SESSION_ASSISTANT_KEY, {
 provide(AGENT_CONFIG_WRITE_KEY, runConfigWrite);
 provide(OPEN_AGENT_PREVIEW_KEY, {
 	open: (sessionId?: string) => onOpenPreview(undefined, undefined, sessionId),
-	isRunnable: computed(() => agent.value?.isRunnable === true),
+	canOpen: canOpenPreview,
+	isRunnable: isBuilt,
 	validationIssues: computed(() => configValidation.value?.issues ?? []),
 });
 

@@ -8734,7 +8734,7 @@ describe('AgentBuilderView — session list Open session action', () => {
 	}
 
 	function rowActionIds(wrapper: Awaited<ReturnType<typeof renderView>>): string[] {
-		const items = rowMenu(wrapper).props('items') as Array<DropdownMenuItemProps<string>>;
+		const { items } = rowMenu(wrapper).props() as { items: Array<DropdownMenuItemProps<string>> };
 		return items.map((item) => item.id);
 	}
 
@@ -8784,8 +8784,6 @@ describe('AgentBuilderView — session list Open session action', () => {
 			await nextTick();
 		}
 
-		// Reproduces AGENT-1812: clicking Open session does nothing while preview cannot open,
-		// yet the row menu still offers the action.
 		rowMenu(wrapper).vm.$emit('select', 'openSession');
 		await flushPromises();
 		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(false);
@@ -8811,5 +8809,20 @@ describe('AgentBuilderView — session list Open session action', () => {
 		await flushPromises();
 		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(false);
 		expect(rowActionIds(wrapper)).not.toContain('openSession');
+	});
+
+	it('keeps Open session available in artifact mode when the agent is runnable without execute scope', async () => {
+		agentPermissionsMock.canExecute.value = false;
+		const wrapper = await renderSessionsTab({ artifactMode: true });
+
+		expect(rowActionIds(wrapper)).toContain('openSession');
+
+		rowMenu(wrapper).vm.$emit('select', 'openSession');
+		await flushPromises();
+
+		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props()).toMatchObject({
+			isOpen: true,
+			effectiveSessionId: 'thread-1',
+		});
 	});
 });
