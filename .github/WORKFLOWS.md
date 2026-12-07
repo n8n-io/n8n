@@ -310,9 +310,10 @@ survive. The run is skipped when `latest` already matches the lockfile; a
 ### Release volumes
 
 `release-publish.yml` stages the Assistant volume inputs from the npm release
-build. `release-build-volume-reusable.yml` builds and smoke tests the archive
-without waiting for GitHub release creation. `release-upload-volume-reusable.yml`
-waits for the versioned release, attests the tested archive, and attaches it.
+build. `release-build-volume-reusable.yml` builds and smoke tests AMD64 and
+ARM64 archives in parallel on native runners without waiting for GitHub release
+creation. `release-upload-volume-reusable.yml` waits for the versioned release,
+attests each tested archive, and attaches it.
 Retry a failed upload job to reuse the same archive. It never replaces an asset.
 
 Run `release-preview-assistant-volume.yml` manually to download a tested archive

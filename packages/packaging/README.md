@@ -8,10 +8,10 @@ GNU tar, and gzip.
 Add a directory under `recipes/` for the recipe and its files. Its `index.mjs`
 must have a default export that provides:
 
-- `name(version)`: Return the volume name without `.tar.gz`.
-- `stage({ directory, inputDirectory, version, run })`: Populate the empty
+- `name(version, architecture)`: Return the volume name without `.tar.gz`.
+- `stage({ directory, inputDirectory, version, architecture, run })`: Populate the empty
   directory. The optional input directory holds files from another build job.
-- `smokeTest({ directory, version, run })`: Check the extracted archive. Throw
+- `smokeTest({ directory, version, architecture, run })`: Check the extracted archive. Throw
   an error if it cannot run as a volume.
 
 Use `run(command, args, options)` to call external tools. The recipe chooses the
@@ -28,10 +28,11 @@ Run `pnpm --filter @n8n/packaging test` to test the packer. On macOS, first run
 ## Build the Assistant volume locally
 
 Start with a built checkout. The recipe needs Docker Buildx. Its Dockerfile
-uses a Linux AMD64 Node 24 base image for installation and smoke testing.
+uses a Linux Node 24 base image for installation and smoke testing.
 
 ```sh
 pnpm --filter @n8n/packaging preview:assistant
+pnpm --filter @n8n/packaging preview:assistant --architecture arm64
 ```
 
 The command runs the same staging script and packer as the preview workflow.
@@ -43,6 +44,14 @@ to use the build outputs from a separate checkout. Nothing is uploaded.
 
 The smoke test links `node_modules` from a read-only mount and builds a sample
 workflow with networking disabled. It does not create a sandbox on stage.
+AMD64 uses `n8n-assistant-<version>.tar.gz`. ARM64 uses
+`n8n-assistant-<version>-linux-arm64.tar.gz`.
+
+The Assistant manifest contains the n8n version and the workspace content hash
+of `package.json`, `tsconfig.json`, `build.mjs`, and `workflow-diagnostics.mts`,
+keyed by filename. The smoke test requires the manifest version to match the
+requested version. Consumers can verify the archive attestation and compare
+the manifest version with the GitHub release tag.
 
 The packer produces the same digest for the same staged files. The Assistant
 recipe installs without a lockfile, so fresh installs can resolve different
@@ -58,9 +67,9 @@ does not need to contain the packager. Older tags must still provide the
 Instance AI build inputs used by the recipe.
 
 ```sh
-gh workflow run release-preview-assistant-volume.yml -f release-tag=n8n@3.5.1
+gh workflow run release-preview-assistant-volume.yml -f release-tag=n8n@3.5.1 -f architecture=arm64
 ```
 
-Download `volume-assistant-<version>-<attempt>` from the run's **Artifacts**
-section. It contains the smoke-tested `.tar.gz`. This workflow does not modify
-the GitHub Release.
+Download `volume-assistant-<version>-<architecture>-<attempt>` from the run's
+**Artifacts** section. It contains the smoke-tested `.tar.gz`. The default
+architecture is `amd64`. This workflow does not modify the GitHub Release.

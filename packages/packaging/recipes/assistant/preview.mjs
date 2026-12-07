@@ -9,13 +9,14 @@ const { values } = parseArgs({
 	options: {
 		source: { type: 'string' },
 		output: { type: 'string' },
+		architecture: { type: 'string', default: 'amd64' },
 		help: { type: 'boolean', short: 'h' },
 	},
 });
 
 if (values.help) {
 	console.log(
-		'Usage: pnpm --filter @n8n/packaging preview:assistant [--source <built-checkout>] [--output <directory>]',
+		'Usage: pnpm --filter @n8n/packaging preview:assistant [--source <built-checkout>] [--output <directory>] [--architecture amd64|arm64]',
 	);
 } else {
 	await preview();
@@ -47,6 +48,8 @@ async function preview() {
 				'assistant',
 				'--version',
 				version,
+				'--architecture',
+				values.architecture,
 				'--input',
 				input,
 				'--output',

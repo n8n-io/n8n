@@ -80,8 +80,11 @@ async function archive(tarCommand, directory, destination) {
 	if (failure) throw failure.reason;
 }
 
-export async function packVolume(recipe, { version, inputDirectory, outputDirectory }) {
-	const name = recipe.name(version);
+export async function packVolume(
+	recipe,
+	{ version, architecture = 'amd64', inputDirectory, outputDirectory },
+) {
+	const name = recipe.name(version, architecture);
 	if (!/^[a-z0-9][a-z0-9._-]*$/.test(name)) throw new Error(`Invalid volume name: ${name}`);
 	const tarCommand = await findGnuTar();
 	const output = resolve(outputDirectory);
@@ -96,14 +99,14 @@ export async function packVolume(recipe, { version, inputDirectory, outputDirect
 		const temporaryArchive = join(pending, filename);
 		const path = join(output, filename);
 		await mkdir(staged);
-		await recipe.stage({ directory: staged, inputDirectory, version, run });
+		await recipe.stage({ directory: staged, inputDirectory, version, architecture, run });
 		await validateVolume(staged);
 		await archive(tarCommand, staged, temporaryArchive);
 		await mkdir(extracted);
 		await run(tarCommand, ['-xf', temporaryArchive, '-C', extracted], {
 			env: { ...process.env, TAR_OPTIONS: '', GZIP: '' },
 		});
-		await recipe.smokeTest({ directory: extracted, version, run });
+		await recipe.smokeTest({ directory: extracted, version, architecture, run });
 		const digest = await sha256(temporaryArchive);
 		await chmod(temporaryArchive, 0o644);
 		await link(temporaryArchive, path);

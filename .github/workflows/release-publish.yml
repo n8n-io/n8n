@@ -126,7 +126,7 @@ jobs:
     secrets: inherit
 
   build-assistant-volume:
-    name: Build Assistant volume
+    name: Build Assistant volume (AMD64)
     needs: [determine-version-info, publish-to-npm]
     permissions:
       contents: read
@@ -134,6 +134,18 @@ jobs:
     with:
       recipe: assistant
       version: ${{ needs.determine-version-info.outputs.version }}
+      input-artifact: ${{ needs.publish-to-npm.outputs.assistant-volume-input }}
+
+  build-assistant-arm64-volume:
+    name: Build Assistant volume (ARM64)
+    needs: [determine-version-info, publish-to-npm]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-build-volume-reusable.yml
+    with:
+      recipe: assistant
+      version: ${{ needs.determine-version-info.outputs.version }}
+      architecture: arm64
       input-artifact: ${{ needs.publish-to-npm.outputs.assistant-volume-input }}
 
   create-github-release:
@@ -150,7 +162,7 @@ jobs:
     secrets: inherit
 
   upload-assistant-volume:
-    name: Attach Assistant volume to release
+    name: Attach Assistant volume to release (AMD64)
     needs: [determine-version-info, create-github-release, build-assistant-volume]
     permissions:
       attestations: write
@@ -160,6 +172,18 @@ jobs:
     with:
       tag: n8n@${{ needs.determine-version-info.outputs.version }}
       artifact: ${{ needs.build-assistant-volume.outputs.artifact }}
+
+  upload-assistant-arm64-volume:
+    name: Attach Assistant volume to release (ARM64)
+    needs: [determine-version-info, create-github-release, build-assistant-arm64-volume]
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/release-upload-volume-reusable.yml
+    with:
+      tag: n8n@${{ needs.determine-version-info.outputs.version }}
+      artifact: ${{ needs.build-assistant-arm64-volume.outputs.artifact }}
 
   move-track-tag:
     name: Move track tag

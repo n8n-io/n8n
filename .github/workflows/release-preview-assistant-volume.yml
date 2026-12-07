@@ -1,5 +1,5 @@
 name: 'Release: Preview Assistant volume'
-run-name: 'Preview Assistant volume (${{ inputs.release-tag || github.ref_name }})'
+run-name: 'Preview Assistant volume (${{ inputs.release-tag || github.ref_name }}, ${{ inputs.architecture }})'
 
 on:
   workflow_dispatch:
@@ -8,6 +8,11 @@ on:
         description: 'Existing version tag (e.g. n8n@3.5.1). Leave blank to build the selected ref.'
         required: false
         type: string
+      architecture:
+        description: Linux architecture for the preview archive
+        type: choice
+        default: amd64
+        options: [amd64, arm64]
 
 permissions:
   contents: read
@@ -86,4 +91,5 @@ jobs:
     with:
       recipe: assistant
       version: ${{ needs.stage.outputs.version }}
+      architecture: ${{ inputs.architecture }}
       input-artifact: ${{ needs.stage.outputs.artifact }}

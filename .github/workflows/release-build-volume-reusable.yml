@@ -9,6 +9,9 @@ on:
       version:
         required: true
         type: string
+      architecture:
+        type: string
+        default: amd64
       input-artifact:
         required: false
         type: string
@@ -21,7 +24,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 10
     outputs:
       artifact: ${{ steps.artifact.outputs.artifact-id }}
@@ -41,17 +44,18 @@ jobs:
         env:
           RECIPE: ${{ inputs.recipe }}
           VERSION: ${{ inputs.version }}
+          ARCHITECTURE: ${{ inputs.architecture }}
           INPUT_ARTIFACT: ${{ inputs.input-artifact }}
         run: |
           args=()
           if [[ -n "$INPUT_ARTIFACT" ]]; then args+=(--input "$RUNNER_TEMP/volume-input"); fi
-          node packages/packaging/cli.mjs --recipe "$RECIPE" --version "$VERSION" "${args[@]}" --output "$RUNNER_TEMP/volumes"
+          node packages/packaging/cli.mjs --recipe "$RECIPE" --version "$VERSION" --architecture "$ARCHITECTURE" "${args[@]}" --output "$RUNNER_TEMP/volumes"
 
       - name: Retain tested archive for upload retries
         id: artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: volume-${{ inputs.recipe }}-${{ inputs.version }}-${{ github.run_attempt }}
+          name: volume-${{ inputs.recipe }}-${{ inputs.version }}-${{ inputs.architecture }}-${{ github.run_attempt }}
           path: ${{ steps.pack.outputs.path }}
           compression-level: 0
           if-no-files-found: error

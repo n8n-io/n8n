@@ -26,6 +26,22 @@ async function fixture(t) {
 	return { version: '1.2.3', outputDirectory: root };
 }
 
+test('passes the selected architecture through the recipe', async (t) => {
+	const result = await packVolume(
+		{
+			name: (version, architecture) => `fixture-${version}-${architecture}`,
+			async stage({ architecture }) {
+				assert.equal(architecture, 'arm64');
+			},
+			async smokeTest({ architecture }) {
+				assert.equal(architecture, 'arm64');
+			},
+		},
+		{ ...(await fixture(t)), architecture: 'arm64' },
+	);
+	assert.equal(result.name, 'fixture-1.2.3-arm64');
+});
+
 test('archives a recipe reproducibly and smoke tests the extracted layout', async (t) => {
 	const options = await fixture(t);
 	const recipe = {
