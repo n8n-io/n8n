@@ -466,6 +466,134 @@ describe('ErrorReporter', () => {
 				expect(originalException.message).toBe(originalMessage);
 			});
 
+			it('redacts denied query-string parameters across string, record, tuple, and breadcrumb url.query forms', async () => {
+				const reporter = new ErrorReporter(mock(), mock());
+				const stringEvent = {
+					logentry: {
+						message: 'Logged failure for grace@example.com with Bearer log_bearer_secret_1234',
+					},
+					request: {
+						url: 'https://app.example.com/rest/oauth2/callback?code=[Filtered]&sig=url_tail_secret',
+						headers: {
+							'X-Forwarded-For': '203.0.113.10',
+							referer: 'https://app.example.com/login?token=ref_tok_secret',
+							'x-request-id': 'req-456',
+						},
+						query_string:
+							'?key=qs_key_secret&code=qs_code_secret&sig=qs_sig_secret&auth=qs_auth_secret&session=qs_session_secret&email=qs_email_val&password=qs_pass_secret&token=qs_tok_secret&secret=qs_secret_val&note=heidi%40example.com&flag&bad=%E0%A4%A&page=2',
+					},
+					breadcrumbs: [
+						{
+							category: 'http',
+							data: {
+								url: 'https://app.example.com/rest/oauth2/callback?code=[Filtered]&sig=crumb_tail_secret',
+								'url.query':
+									'?token=[Filtered]&code=crumb_qs_code&sig=crumb_qs_sig&auth=crumb_qs_auth&page=3',
+							},
+						},
+					],
+				} as unknown as ErrorEvent;
+
+				const stringResult = await reporter.beforeSend(stringEvent, {
+					originalException: new UnexpectedError('query string test'),
+				});
+
+				expect(stringResult).not.toBeNull();
+				expect(stringResult?.logentry?.message).toBe(
+					'Logged failure for [REDACTED] with [REDACTED]',
+				);
+				expect(stringResult?.request?.url).toBe(
+					'https://app.example.com/rest/oauth2/callback?code=REDACTED&sig=REDACTED',
+				);
+				expect(stringResult?.request?.headers).toEqual({
+					'X-Forwarded-For': '[REDACTED]',
+					referer: 'https://app.example.com/login?token=REDACTED',
+					'x-request-id': 'req-456',
+				});
+				expect(stringResult?.request?.query_string).toBe(
+					'?key=REDACTED&code=REDACTED&sig=REDACTED&auth=REDACTED&session=REDACTED&email=REDACTED&password=REDACTED&token=REDACTED&secret=REDACTED&note=[REDACTED]&flag&bad=%E0%A4%A&page=2',
+				);
+				expect(stringResult?.breadcrumbs?.[0]?.data).toEqual({
+					url: 'https://app.example.com/rest/oauth2/callback?code=REDACTED&sig=REDACTED',
+					'url.query': '?token=REDACTED&code=REDACTED&sig=REDACTED&auth=REDACTED&page=3',
+				});
+
+				const recordEvent = {
+					request: {
+						query_string: {
+							key: 'rec_key_secret',
+							code: 'rec_code_secret',
+							sig: 'rec_sig_secret',
+							auth: 'rec_auth_secret',
+							session: 'rec_session_secret',
+							email: 'rec_email_val',
+							note: 'ivan@example.com',
+							page: '2',
+						},
+					},
+				} as unknown as ErrorEvent;
+
+				const recordResult = await reporter.beforeSend(recordEvent, {
+					originalException: new UnexpectedError('query record test'),
+				});
+
+				expect(recordResult?.request?.query_string).toEqual({
+					key: '[REDACTED]',
+					code: '[REDACTED]',
+					sig: '[REDACTED]',
+					auth: '[REDACTED]',
+					session: '[REDACTED]',
+					email: '[REDACTED]',
+					note: '[REDACTED]',
+					page: '2',
+				});
+
+				const tupleEvent = {
+					request: {
+						query_string: [
+							['code', 'tup_code_secret'],
+							['sig', 'tup_sig_secret'],
+							['note', 'judy@example.com'],
+							['page', '2'],
+						],
+					},
+				} as unknown as ErrorEvent;
+
+				const tupleResult = await reporter.beforeSend(tupleEvent, {
+					originalException: new UnexpectedError('query tuple test'),
+				});
+
+				expect(tupleResult?.request?.query_string).toEqual([
+					['code', '[REDACTED]'],
+					['sig', '[REDACTED]'],
+					['note', '[REDACTED]'],
+					['page', '2'],
+				]);
+
+				const filteredQueryEvent = {
+					request: {
+						query_string: '?token=[Filtered]&page=2',
+					},
+					breadcrumbs: [
+						{
+							category: 'http',
+							data: {
+								'url.query': '?token=[Filtered]&page=2',
+							},
+						},
+					],
+				} as unknown as ErrorEvent;
+
+				const filteredQueryResult = await reporter.beforeSend(filteredQueryEvent, {
+					originalException: new UnexpectedError('filtered query string test'),
+				});
+
+				expect(filteredQueryResult?.request?.query_string).toBe('?token=REDACTED&page=2');
+				expect(filteredQueryResult?.breadcrumbs?.[0]?.data).toEqual({
+					'url.query': '?token=REDACTED&page=2',
+				});
+			});
+
 			it('preserves message, stack frames, and safe tags/extra for a clean 5xx UnexpectedError', async () => {
 				const reporter = new ErrorReporter(mock(), mock());
 				const originalException = new UnexpectedError('Failed to persist execution state', {

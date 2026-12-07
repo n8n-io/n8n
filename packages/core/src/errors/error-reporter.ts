@@ -8,8 +8,14 @@ import type Sentry from '@sentry/node';
 import { ApplicationError, ExecutionCancelledError } from 'n8n-workflow';
 import { BaseError, UnexpectedError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
-import { redactDeep, redactText, type RedactionOptions } from '@n8n/utils/redaction/redact-text';
+import {
+	DEFAULT_PLACEHOLDER,
+	redactDeep,
+	redactText,
+	type RedactionOptions,
+} from '@n8n/utils/redaction/redact-text';
 import { ALWAYS_SENSITIVE_HEADERS } from '@n8n/utils/redaction/sensitive-headers';
+import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 import { createHash } from 'node:crypto';
 
 import {
@@ -516,14 +522,58 @@ export class ErrorReporter {
 		if (tags) event.tags = { ...event.tags, ...tags };
 	}
 
+	private isDeniedKey(key: string): boolean {
+		if (isSensitiveKey(key)) return true;
+		const lowerKey = key.toLowerCase();
+		return PII_KEY_SNIPPETS.some((snippet) => lowerKey.includes(snippet));
+	}
+
+	private safeDecodeQueryComponent(component: string): string {
+		try {
+			return decodeURIComponent(component.replaceAll('+', ' '));
+		} catch {
+			return component;
+		}
+	}
+
+	private scrubQueryString(queryString: string): string {
+		if (!queryString) return queryString;
+		const hasLeadingQuestionMark = queryString.startsWith('?');
+		const raw = hasLeadingQuestionMark ? queryString.slice(1) : queryString;
+		if (!raw) return queryString;
+
+		const scrubbed = raw
+			.split('&')
+			.map((pair) => {
+				if (!pair) return pair;
+				const separatorIndex = pair.indexOf('=');
+				if (separatorIndex === -1) {
+					const decoded = this.safeDecodeQueryComponent(pair);
+					const redacted = redactText(decoded, EVENT_REDACTION_OPTIONS).text;
+					return redacted !== decoded ? redacted : pair;
+				}
+				const rawKey = pair.slice(0, separatorIndex);
+				const rawValue = pair.slice(separatorIndex + 1);
+				const decodedKey = this.safeDecodeQueryComponent(rawKey);
+				if (this.isDeniedKey(decodedKey)) {
+					return `${rawKey}=REDACTED`;
+				}
+				const decodedValue = this.safeDecodeQueryComponent(rawValue);
+				const redactedValue = redactText(decodedValue, EVENT_REDACTION_OPTIONS).text;
+				return redactedValue !== decodedValue ? `${rawKey}=${redactedValue}` : pair;
+			})
+			.join('&');
+
+		return hasLeadingQuestionMark ? `?${scrubbed}` : scrubbed;
+	}
+
 	private scrubStringRecord(record: Record<string, string>): Record<string, string> {
-		const { value } = redactDeep(record, EVENT_REDACTION_OPTIONS);
-		if (!isRecord(value)) return {};
 		const scrubbed: Record<string, string> = {};
-		for (const [key, item] of Object.entries(value)) {
-			if (typeof item === 'string') {
-				scrubbed[key] = item;
-			}
+		for (const [key, item] of Object.entries(record)) {
+			if (typeof item !== 'string') continue;
+			scrubbed[key] = this.isDeniedKey(key)
+				? DEFAULT_PLACEHOLDER
+				: redactText(item, EVENT_REDACTION_OPTIONS).text;
 		}
 		return scrubbed;
 	}
@@ -567,10 +617,14 @@ export class ErrorReporter {
 			}
 
 			if (typeof event.request.query_string === 'string') {
-				event.request.query_string = redactText(
-					event.request.query_string,
-					EVENT_REDACTION_OPTIONS,
-				).text;
+				event.request.query_string = this.scrubQueryString(event.request.query_string);
+			} else if (Array.isArray(event.request.query_string)) {
+				event.request.query_string = event.request.query_string.map(([key, value]) => [
+					key,
+					this.isDeniedKey(key)
+						? DEFAULT_PLACEHOLDER
+						: redactText(value, EVENT_REDACTION_OPTIONS).text,
+				]);
 			} else if (isRecord(event.request.query_string)) {
 				event.request.query_string = this.scrubStringRecord(event.request.query_string);
 			}
@@ -583,15 +637,18 @@ export class ErrorReporter {
 				}
 
 				if (isRecord(breadcrumb.data)) {
+					const { 'url.query': urlQuery, ...rest } = breadcrumb.data;
 					const data =
-						typeof breadcrumb.data.url === 'string' && breadcrumb.data.url.includes('[Filtered]')
-							? {
-									...breadcrumb.data,
-									url: breadcrumb.data.url.replaceAll('[Filtered]', 'REDACTED'),
-								}
-							: breadcrumb.data;
+						typeof rest.url === 'string' && rest.url.includes('[Filtered]')
+							? { ...rest, url: rest.url.replaceAll('[Filtered]', 'REDACTED') }
+							: rest;
 					const { value } = redactDeep(data, EVENT_REDACTION_OPTIONS);
 					if (isRecord(value)) {
+						if (typeof urlQuery === 'string') {
+							value['url.query'] = this.scrubQueryString(urlQuery);
+						} else if (urlQuery !== undefined) {
+							value['url.query'] = redactDeep(urlQuery, EVENT_REDACTION_OPTIONS).value;
+						}
 						breadcrumb.data = value;
 					}
 				}
