@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-master
+  cancel-in-progress: false
+
 jobs:
   build-and-format:
     name: Build & format

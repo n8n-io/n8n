@@ -322,7 +322,10 @@ describe('automated release PR CI bypass', () => {
 		assertUsesPrPolicy(quality.jobs['check-n8n-node']);
 		assertUsesPrPolicy(quality.jobs['check-knip']);
 		assertUsesPrPolicy(quality.jobs['check-do-not-merge']);
-		assert.equal(quality.jobs['required-pr-quality-checks'].if, 'always()');
+		assert.equal(
+			quality.jobs['required-pr-quality-checks'].if,
+			"always() && needs.pr-policy.result != 'skipped'",
+		);
 		assertNeedsPrPolicy(quality.jobs['required-pr-quality-checks']);
 		assert.equal(
 			stepNamed(quality, 'required-pr-quality-checks', 'Validate required checks').if,
