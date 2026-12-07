@@ -1,12 +1,19 @@
+import { LicenseState } from '@n8n/backend-common';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
-import { TransactionRunner } from '@n8n/db';
+import { type ExecutionLedgerRow, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
 
 import { ExecutionLimitInstanceUsage } from '../execution-limit-instance-usage.entity';
+import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
 import { ExecutionLimitUsage } from '../execution-limit-usage.entity';
+import { ExecutionLimitUsageFoldStep } from '../execution-limit-usage.fold-step';
 import { ExecutionLimitUsageRepository } from '../execution-limit-usage.repository';
 import { ExecutionLimitsService } from '../execution-limits.service';
+import { ExecutionUsageCache } from '../execution-usage-cache';
+import { ExecutionUsageService } from '../execution-usage.service';
+import { ledgerRow } from './ledger-rows';
+import { assignPolicyToProject, insertPolicy } from './policy-rows';
 
 const FIRST_DAY = '2026-11-16';
 const LAST_DAY = '2026-11-22';
@@ -16,6 +23,7 @@ describe('ExecutionLimitUsageRepository reads', () => {
 	let usage: Repository<ExecutionLimitUsage>;
 	let instanceUsage: Repository<ExecutionLimitInstanceUsage>;
 	let repository: ExecutionLimitUsageRepository;
+	let isLicensedSpy: ReturnType<typeof vi.spyOn>;
 
 	const projectRow = (overrides: Partial<ExecutionLimitUsage> = {}) => ({
 		projectId: 'project-1',
@@ -36,12 +44,12 @@ describe('ExecutionLimitUsageRepository reads', () => {
 		...overrides,
 	});
 
+	const addPolicy = async (projectId: string, maxExecutions = 100) =>
+		await assignPolicyToProject(await insertPolicy({ maxExecutions }), projectId);
+
 	const limitProject = async (maxExecutions = 100) => {
 		const project = await createTeamProject();
-		await Container.get(ExecutionLimitsService).setProjectLimits(
-			[{ projectId: project.id, maxExecutions }],
-			null,
-		);
+		await addPolicy(project.id, maxExecutions);
 		return project.id;
 	};
 
@@ -56,10 +64,18 @@ describe('ExecutionLimitUsageRepository reads', () => {
 	});
 
 	beforeEach(async () => {
+		isLicensedSpy = vi
+			.spyOn(Container.get(LicenseState), 'isExecutionLimitsLicensed')
+			.mockReturnValue(true);
 		await usage.clear();
 		await instanceUsage.clear();
-		// The delete of a project also deletes its limit.
+		// The delete of a project or a policy also deletes its assignments.
+		await Container.get(DataSource).getRepository(ExecutionLimitPolicy).delete({});
 		await testDb.truncate(['Project', 'Settings']);
+	});
+
+	afterEach(() => {
+		isLicensedSpy.mockRestore();
 	});
 
 	afterAll(async () => {
@@ -189,12 +205,67 @@ describe('ExecutionLimitUsageRepository reads', () => {
 			expect(totals.get(limitedB)).toMatchObject({ startedCount: 2, blockedCount: 0 });
 		});
 
+		it('sums a project with two policies one time', async () => {
+			const projectId = await limitProject();
+			await addPolicy(projectId, 200);
+			await usage.insert(projectRow({ projectId, startedCount: 5 }));
+
+			const totals = await repository.sumUsageOfLimitedProjects(FIRST_DAY, LAST_DAY, {});
+
+			expect([...totals.keys()]).toEqual([projectId]);
+			expect(totals.get(projectId)).toMatchObject({ startedCount: 5 });
+		});
+
+		it('leaves out a project whose policy has no maximum', async () => {
+			const project = await createTeamProject();
+			await assignPolicyToProject(await insertPolicy({ maxExecutions: null }), project.id);
+			await usage.insert(projectRow({ projectId: project.id, startedCount: 5 }));
+
+			expect(await repository.sumUsageOfLimitedProjects(FIRST_DAY, LAST_DAY, {})).toEqual(
+				new Map(),
+			);
+		});
+
 		it('leaves out a limited project that has no usage row in the range', async () => {
 			await limitProject();
 
 			expect(await repository.sumUsageOfLimitedProjects(FIRST_DAY, LAST_DAY, {})).toEqual(
 				new Map(),
 			);
+		});
+
+		it('filters to projects with a policy on the given period unit', async () => {
+			const [weekly, monthly] = [await createTeamProject(), await createTeamProject()];
+			await assignPolicyToProject(
+				await insertPolicy({ periodUnit: 'week', maxExecutions: 100 }),
+				weekly.id,
+			);
+			await assignPolicyToProject(
+				await insertPolicy({ periodUnit: 'month', maxExecutions: 100 }),
+				monthly.id,
+			);
+			await usage.insert([
+				projectRow({ projectId: weekly.id, startedCount: 4 }),
+				projectRow({ projectId: monthly.id, startedCount: 9 }),
+			]);
+
+			const weeklyTotals = await repository.sumUsageOfLimitedProjects(
+				FIRST_DAY,
+				LAST_DAY,
+				{},
+				'week',
+			);
+			const monthlyTotals = await repository.sumUsageOfLimitedProjects(
+				FIRST_DAY,
+				LAST_DAY,
+				{},
+				'month',
+			);
+
+			expect([...weeklyTotals.keys()]).toEqual([weekly.id]);
+			expect(weeklyTotals.get(weekly.id)).toMatchObject({ startedCount: 4 });
+			expect([...monthlyTotals.keys()]).toEqual([monthly.id]);
+			expect(monthlyTotals.get(monthly.id)).toMatchObject({ startedCount: 9 });
 		});
 	});
 
@@ -207,5 +278,51 @@ describe('ExecutionLimitUsageRepository reads', () => {
 		);
 
 		expect(totals.startedCount).toBe(4);
+	});
+
+	describe('after a fold', () => {
+		const fold = async (...rows: ExecutionLedgerRow[]) =>
+			await Container.get(TransactionRunner).run(
+				{},
+				async (ctx) => await Container.get(ExecutionLimitUsageFoldStep).fold(rows, ctx),
+			);
+
+		it('gives the same count from memory and from the database', async () => {
+			const limits = Container.get(ExecutionLimitsService);
+			const projectId = await limitProject();
+			await limits.updateSettings({ periodUnit: 'week', instanceMaxExecutions: 1000 }, null);
+			const cache = Container.get(ExecutionUsageCache);
+			const service = Container.get(ExecutionUsageService);
+
+			const occurredAt = new Date();
+			const blocked = ledgerRow({ projectId, occurredAt });
+			await fold(
+				ledgerRow({ projectId, occurredAt }),
+				ledgerRow({ projectId, occurredAt }),
+				blocked,
+				ledgerRow({
+					projectId,
+					occurredAt,
+					executionId: blocked.executionId,
+					event: 'ended',
+					outcome: 'blocked',
+				}),
+				ledgerRow({ projectId: 'not-limited', occurredAt }),
+			);
+			await cache.refresh();
+
+			// The policy of the project counts per month, and the instance per week.
+			for (const [scope, executions, period] of [
+				[{ type: 'project', projectId }, 2, 'month'],
+				[{ type: 'instance' }, 3, 'week'],
+			] as const) {
+				const cached = service.getCachedUsage(scope);
+				const stored = await service.getUsage({ scope, period });
+
+				expect(cached).toEqual(stored);
+				expect(cached?.executions).toBe(executions);
+				expect(cached?.lastCountedAt).toBeInstanceOf(Date);
+			}
+		});
 	});
 });

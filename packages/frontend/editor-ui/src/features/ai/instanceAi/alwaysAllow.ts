@@ -8,6 +8,7 @@ import {
 	buildWorkflowActionSessionGrantKey,
 	buildCleanupTestExecutionsSessionGrantKey,
 	buildWorkspaceSessionGrantKey,
+	callCarriesInputFiles,
 	CHANGE_DATA_TABLES_TOOL_NAME,
 	DATA_TABLE_WRITE_TOOL_ACTIONS,
 	getDataTableCallAction,
@@ -90,6 +91,8 @@ export function buildAlwaysAllowKeys(
 	if (rawToolName === CHANGE_DATA_TABLES_TOOL_NAME) {
 		return grantableBatchActions(args).map(buildDataTablesSessionGrantKey);
 	}
+	// The backend asks again for every run with conversation files, so a grant would do nothing.
+	if (callCarriesInputFiles(rawToolName, args)) return [];
 	const key = buildSingleAlwaysAllowKey(rawToolName, args, confirmationWorkflowId);
 	return key === null ? [] : [key];
 }
@@ -109,6 +112,13 @@ function buildSingleAlwaysAllowKey(
 	}
 	const action = typeof args.action === 'string' ? args.action : '';
 	if (toolName === 'skills' && action === 'import-from-source') return null;
+	// The backend asks before each removal of a server tool and before each node tool, so the UI
+	// stores no grant for them.
+	if (
+		toolName === 'custom-mcp-servers' &&
+		['remove-tool', 'add-node-tool', 'update-node-tool'].includes(action)
+	)
+		return null;
 	const workflowId = resolveAlwaysAllowWorkflowId(args, confirmationWorkflowId);
 	// Running a workflow grants "always allow" per workflow, so the grant applies only to the
 	// workflow the user approved. Without a workflow ID, refuse to store a key (fail closed).

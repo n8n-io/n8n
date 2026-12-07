@@ -45,6 +45,7 @@ function getAdditionalKeys({
 	}
 
 	return {
+		// TODO(CET-759): add `customData`.
 		$execution: {
 			id: executionId,
 			mode: mode === 'manual' ? 'test' : 'production',

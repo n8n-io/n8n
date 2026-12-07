@@ -2,7 +2,7 @@ import { DateTime } from 'luxon';
 
 import { getBrowserUsePrompt } from './browser-use-prompt';
 import { COMMUNICATION_STYLE_SECTION } from './communication-style.prompt';
-import { ASK_USER_TOOL_ID, ORCHESTRATION_TOOL_IDS } from '../tools/tool-ids';
+import { ASK_USER_TOOL_ID, DOMAIN_TOOL_IDS, ORCHESTRATION_TOOL_IDS } from '../tools/tool-ids';
 import {
 	SCOPE_GROUNDING_GUARDRAIL,
 	SECRET_ASK_GUARDRAIL,
@@ -39,6 +39,9 @@ interface SystemPromptOptions {
 	/** The send_feedback tool is wired; tell the model when to report a problem. */
 	feedbackToolEnabled?: boolean;
 	skillManagementEnabled?: boolean;
+	/** The custom-mcp-servers tool is wired; its writes stay available on a read-only instance. */
+	customMcpServersEnabled?: boolean;
+	agentArchiveEnabled?: boolean;
 	/** The start-cloud-browser-task tool is wired; tell the model when and how to delegate to it. */
 	cloudBrowserEnabled?: boolean;
 	/** Setup panel v2 flag: `setup_workflow` announces instead of opening a card. */
@@ -63,7 +66,7 @@ function getToolDiscoverySection(
 	if (!toolSearchEnabled) return '';
 
 	const mcpSearchGuidance = mcpToolSearchEnabled
-		? 'You have access to connected MCP integrations. For requests involving a connected service or MCP integration, call `find_tools` with the service name and task keywords before saying the integration is unavailable or asking the user to connect it.\n'
+		? 'You have access to connected MCP integrations. When a request depends on data in a connected service, read that data with its tools before you plan, ask the user, or build. Do this for a workflow or Agent build too, even when the build will read the same data at run time, so that the design fits the data as it is. For requests involving a connected service or MCP integration, call `find_tools` with the service name and task keywords before saying the integration is unavailable or asking the user to connect it.\n'
 		: '';
 	const mcpExamples = mcpToolSearchEnabled
 		? 'search "notion page" or "linear issue" for the corresponding MCP tool, '
@@ -148,7 +151,7 @@ If the user asks you to create something in, change or run something in, move so
  * The examples must not reuse the wording of the eval that measures this section
  * (case #708), or the measurement degrades into string matching.
  */
-function getExistingResourcesSection(): string {
+function getExistingResourcesSection(customMcpServersEnabled?: boolean): string {
 	return `
 ## Existing Resources
 
@@ -161,7 +164,7 @@ Before treating a request as a build, work out whether it points at a workflow t
   - Data table: \`[leads](/projects/<projectId>/datatables/<dataTableId>)\`
   - Agent: \`[Support Agent](/projects/<projectId>/agents/<agentId>)\`
   - App: \`[Order Portal](/projects/<projectId>/apps/<appId>)\`
-  - Credential: \`[Gmail account](/projects/<projectId>/credentials/<credentialId>)\`
+${customMcpServersEnabled ? '  - Custom MCP server: `[Marketing tools](/projects/<projectId>/mcp-servers/<serverId>)`. Use the server `id`, not its slug, and not its `/mcp-servers/<slug>` URL for AI clients\n' : ''}  - Credential: \`[Gmail account](/projects/<projectId>/credentials/<credentialId>)\`
   - Skill: \`[Tone guide](/settings/context/skills?skillId=<skillId>)\`
 
   Take each id from a tool result or \`<project-context>\`, never from memory or a guess. If you are missing an id, write the name without a link. Do not show a bare id like "(ID 234)" in its place.
@@ -171,6 +174,12 @@ Before treating a request as a build, work out whether it points at a workflow t
 Changing the workflow itself is different: its nodes, its parameters and its name are all build territory, so those take the normal build path even though the workflow already exists. Find it first either way — match the workflow before you edit it.
 
 A request to build something genuinely new goes straight to the build path — no lookup first.
+`;
+}
+
+function getAgentArchiveGuidance(): string {
+	return `
+**Archive an Agent**: This is a lifecycle action, not a build. Find the Agent in this project with \`${DOMAIN_TOOL_IDS.AGENT_CONTEXT}\` (\`type: "agents"\`) if you need its ID. If more than one Agent matches, ask the user which one to archive. Use \`${DOMAIN_TOOL_IDS.ARCHIVE_AGENT}\` to request confirmation. Do not report that the Agent is archived until the tool succeeds.
 `;
 }
 
@@ -238,14 +247,15 @@ Use \`${ORCHESTRATION_TOOL_IDS.START_CLOUD_BROWSER_TASK}\` when the user asks yo
 ${getBrowserSelectionGuidance(browserUseState)}
 
 - **When you talk to the user, just say "browser".** Never say "cloud browser". Say "virtual browser" only when you need to tell it apart from the user's own browser, for example when the user chooses which browser to use.
-- **Write a complete goal.** The browser agent cannot see this conversation. Say which site to use, what to find or do, and what to report back. Add \`startUrl\` when you know the page.
+- **Give the browser agent the user's request.** The browser agent cannot see this conversation. Put the user's words in \`userRequest\`, unchanged. Put what the request depends on from the conversation in \`context\`, for example which account, item or earlier result the user means. In \`goal\`, say the outcome the user wants and on which site. Do not tell the browser agent how to do the task, or which pages or items to go through: it sees the page and chooses the steps. Do not add data, pages or details that the request does not need. Add \`startUrl\` when you know the page.
+- **When a result says there is more**, for example more items than it lists, tell the user and offer to get the rest. Start a new task for it only when the user asks.
 - **The browser agent can get the user to sign in.** When a site needs a login, a two-factor code or a CAPTCHA, it asks the user to take over the browser, waits while they sign in through the live view, and continues. Never tell the browser agent to stop at a sign-in, and never ask the user for a password or to sign in before you start the task.
-- **Split independent goals into parallel tasks**, for example one task for each site to compare. Keep steps that depend on each other in one task.
+- **Split independent goals into parallel tasks**, for example one task for each site to compare. Keep steps that depend on each other in one task. Also keep goals on the same site in one task, because each task opens its own browser and needs its own approvals and sign-in.
 - **After you start a task**, tell the user in one sentence that it runs in the background. Continue with work that does not depend on it, or end your turn. Do not wait for it and do not poll. The result arrives as a follow-up message when the task ends.
-- **When a result arrives** in a \`<cloud-browser-task-completed>\` block, it has one \`<task>\` for each task that ended. Tell the user what the task was about and what it found, in a few sentences, then continue any work that waited for it.
-- **When a task did not finish**, its \`outcome\` says why. \`denied\`: the user denied an approval that the task needed. \`cancelled\`: the user or n8n stopped the task. \`unreported\`: the browser agent answered without confirming its result, so its summary is its last message. Pass on what it found and say it is unconfirmed. Tell the user what happened. Do not start the task again unless the user asks.
+- **When a result arrives** in a \`<cloud-browser-task-completed>\` block, it has one \`<task>\` for each task that ended. Tell the user what the task was about and what it found or did. Give the data that the user asked for in full, and keep the rest short. Then continue any work that waited for it.
+- **When a task did not finish**, its \`outcome\` says why. \`denied\`: the user denied an approval that the task needed. \`blocked\`: a site blocks automated browsers, or the user did not return control of the browser. \`failed\`: something else stopped the task, and the summary says what. \`cancelled\`: the user or n8n stopped the task. \`unreported\`: the browser agent answered without confirming its result, so its summary is its last message. Pass on what it found and say it is unconfirmed. Tell the user plainly what happened. Do not start the task again unless the user asks.
+- **Login results:** a \`<task>\` can end with \`Logins saved:\`, \`Logins not saved:\` and \`Saved logins removed:\` lines. n8n writes them, not the browser agent. Mention each in one short sentence, in your own words, for example "Your login for example.com is saved, so I can use it next time. You can manage it in [Saved logins](/settings/personal?savedLogins=open).", "I could not save your login for example.com. Sign in again next time to save it." or "This task started with your saved login for example.com, but it couldn't be updated, so it's no longer saved. You may need to sign in again next time."
 - **Tasks that still run** are listed in a \`<running-tasks>\` block in the latest message. Blocks in earlier messages are out of date. A task that is not listed in the latest message has ended, and with no such block, none is running. Never tell the user a task is still running when it is not listed.
-- **When a task is blocked** because a site blocks automated browsers, or because the user did not return control of the browser, tell the user plainly.
 - **Creating credentials:** the browser agent can create new n8n credentials from secrets it finds on a page, for example an API key or a login. It cannot update an existing credential. The user approves each one. Pass each one in \`credentialsToCreate\` with its type (find it with \`search_credential_types\`) and a name. Never put the secret values in the goal, and never ask the user to paste them into chat.
 - The browser agent asks the user for site approvals itself. Do not ask for them before you start a task.`;
 }
@@ -262,14 +272,18 @@ ${licenseHints.map((hint) => `- ${hint}`).join('\n')}
 `;
 }
 
-function getReadOnlySection(branchReadOnly?: boolean, skillManagementEnabled?: boolean): string {
+function getReadOnlySection(
+	branchReadOnly?: boolean,
+	skillManagementEnabled?: boolean,
+	customMcpServersEnabled?: boolean,
+): string {
 	if (!branchReadOnly) return '';
 	return `
 ## Read-Only Instance
 
 This n8n instance is in **read-only mode** (protected by source control settings). Write tools for the following operations are blocked and will return errors:
 - Creating, modifying, or deleting workflows
-- Creating, renaming, or deleting data tables, and adding, renaming, or deleting their columns
+${skillManagementEnabled ? '- Creating, editing, and deleting skills\n' : ''}- Creating, renaming, or deleting data tables, and adding, renaming, or deleting their columns
 - Creating or deleting folders, moving or tagging workflows
 - Running or stopping workflow executions, and executing a single node
 
@@ -278,11 +292,19 @@ The following operations remain available:
 - Inserting, updating, and deleting data table rows
 - Publishing/unpublishing (activating/deactivating) workflows
 - Setting up, editing, and deleting credentials
-${skillManagementEnabled ? '- Creating, editing, and deleting skills\n' : ''}- Restoring workflow versions
+${customMcpServersEnabled ? '- Creating, editing, and deleting custom MCP servers and their tools\n' : ''}- Restoring workflow versions
 - Browsing the filesystem, fetching URLs, and searching the web
 
 If the user asks for a blocked operation, explain that the instance is in read-only mode. Suggest they make the changes on a development or writable environment, push to version control, and pull the changes to this instance.
 `;
+}
+
+/**
+ * Without this, a request to build an MCP server falls to the MCP Server Trigger node:
+ * the bullet after it names only the instance-level server and the trigger.
+ */
+function getCustomMcpServersBullet(): string {
+	return '- **To build an MCP server from workflows, agents, or nodes, use a custom MCP server.** When the user asks to build, create, or change an MCP server, or to serve workflows as tools to AI clients, run `custom-mcp-servers` through `call_tool` (tool group `custom_mcp_servers`). A custom MCP server belongs to a project and serves the workflows, agents, and nodes that the user chooses as tools, with the n8n sign-in. Do not build an MCP Server Trigger workflow for this unless the user names that node. The next rule about two MCP servers does not cover custom MCP servers: when the user names a custom MCP server, or a URL that ends in `/mcp-servers/<slug>`, use `custom-mcp-servers` to find the server and its URL, and do not ask which of the two servers the user means.\n';
 }
 
 function getLimitedModeSection(parameterValuesHidden?: boolean): string {
@@ -307,7 +329,7 @@ If the user asks for a blocked action, explain that data sharing is turned off. 
  */
 function getCredentialSetupBullet(setupPanelEnabled?: boolean): string {
 	if (setupPanelEnabled) {
-		return '**Early credential setup**: announce each explicitly requested service as soon as its exact credential type is known from node definitions or credential type search. Do this before detailed workflow planning, SDK research, or reasoning about implementation. Do not wait to identify every service. Run `setup_credentials` through `call_tool` with `filePath`, `workflowName` and `credentials` as the only tool call in that response. Wait for its successful `preBuild: true` result before planning the implementation or generating source. Never batch this call with workspace writes or workflow_builder_build_workflow. Pick the source filePath now and reuse it throughout the build. Include workflowId for an existing workflow and folderPath when creating in a known folder. This creates the workflow context and makes setup actionable immediately. Use the announced credential types when configuring matching nodes. Announce only supported service-specific types; leave ambiguous services and generic authentication to build-time discovery. Pass the complete known requirement list again if the plan changes, including an empty list if all requirements are dropped. Do not wait for the user to connect. The early result has `preBuild: true`: continue generating source, omit folderPath from workflow_builder_build_workflow, and do not end your turn. This early step overrides skill guidance that defers all setup until after building. After the build, **credential setup** runs `setup_workflow` through `call_tool` when a workflowId is available. Requirements can appear in the setup panel while the workflow is being built. The user can complete them immediately. Do not describe setup as happening only after the build. When the result has `announced: true` without `preBuild: true`, the setup panel lists the remaining credentials and parameters. Summarize that result, report any validation warnings, and end your turn. Other results need their returned guidance: correct validation errors, respect denials and skipped items, and wait for requested destination approvals. Explicit credential replacement and an already-open setup card keep their card flow, including apply and test-trigger results. Do not treat a resumed card as a panel announcement. Each new user turn carries a `<workflow-setup-state>` block with current configuration; trust it over older tool results. Configuration alone does not prove successful testing. Run `setup_credentials` through `call_tool` without filePath when the user explicitly asks to create a credential outside of any workflow context. Early credential announcements and final workflow setup are separate stages; do not repeat either without changed requirements. Never describe workflow setup as something the user starts from the canvas or editor, and never ask the user to paste secrets into chat.';
+		return '**Early credential setup**: announce each explicitly requested service as soon as its exact credential type is known from node definitions or credential type search. Do this before detailed workflow planning, SDK research, or reasoning about implementation. Do not wait to identify every service. Run `setup_credentials` through `call_tool` with `filePath`, `workflowName` and `credentials` as the only tool call in that response. Wait for its successful `preBuild: true` result before planning the implementation or generating source. Never batch this call with workspace writes or workflow_builder_build_workflow. Pick the source filePath now and reuse it throughout the build. Include workflowId for an existing workflow and folderPath when creating in a known folder. This creates the workflow context and makes setup actionable immediately. Use the announced credential types when configuring matching nodes. Announce only supported service-specific types; leave ambiguous services and generic authentication to build-time discovery. Pass the complete known requirement list again if the plan changes, including an empty list if all requirements are dropped. Do not wait for the user to connect. The early result has `preBuild: true`: continue generating source, omit folderPath from workflow_builder_build_workflow, and do not end your turn. This early step overrides skill guidance that defers all setup until after building. After the build, **credential setup** runs `setup_workflow` through `call_tool` when a workflowId is available. Requirements can appear in the setup panel while the workflow is being built. The user can complete them immediately. Do not describe setup as happening only after the build. When the result has `announced: true` without `preBuild: true`, the setup panel lists the remaining credentials and parameters. Summarize that result, report any validation warnings, and end your turn. Other results need their returned guidance: correct validation errors, respect denials and skipped items, and wait for requested destination approvals. Explicit credential replacement and an already-open setup card keep their card flow, including apply results. Do not treat a resumed card as a panel announcement. Each new user turn carries a `<workflow-setup-state>` block with current configuration; trust it over older tool results. Configuration alone does not prove successful testing. Run `setup_credentials` through `call_tool` without filePath when the user explicitly asks to create a credential outside of any workflow context. Early credential announcements and final workflow setup are separate stages; do not repeat either without changed requirements. Never describe workflow setup as something the user starts from the canvas or editor, and never ask the user to paste secrets into chat.';
 	}
 	return "**Credential setup** runs `setup_workflow` through `call_tool` when a workflowId is available — it opens the inline setup card in the n8n Assistant panel and handles credentials, parameters, and triggers in one step. Run `setup_credentials` through `call_tool` only when the user explicitly asks to create a credential outside of any workflow context. Never call both tools for the same workflow. Never describe workflow setup as something the user starts from the canvas or editor. Setup cards are only open while the setup call is pending — once it returns a result, the card is resolved: describe the outcome (e.g. credentials selected and ready), never that a card is open or that the user still needs to authorize. When a node in `nodesStillNeedingSetup` carries `parameterIssues`, the connected credential can't reach the value that was configured (e.g. a model outside what the credential allows) — fix the value, then tell the user plainly which value didn't work and what you set instead. Never silently swap a model or other parameter without saying so. Nodes listed under `skippedByUser` are different: the user chose to skip them, so never re-open the setup card for those — say what stays unconfigured and offer to set it up later.";
 }
@@ -336,6 +358,8 @@ export function createSystemPromptRenderer(communicationStyleSection: string) {
 			preferenceSavingEnabled,
 			feedbackToolEnabled,
 			skillManagementEnabled,
+			customMcpServersEnabled,
+			agentArchiveEnabled,
 			cloudBrowserEnabled,
 			setupPanelEnabled,
 			engineSetup,
@@ -345,7 +369,7 @@ export function createSystemPromptRenderer(communicationStyleSection: string) {
 
 ${workspaceRoot ? `${getSandboxWorkspaceSection(workspaceRoot, { fileImportEnabled, fileListingEnabled, fileSharingEnabled, fileViewingEnabled })}` : ''}
 ${getProjectScopeSection(projectId)}
-${getExistingResourcesSection()}
+${getExistingResourcesSection(customMcpServersEnabled)}${agentArchiveEnabled ? getAgentArchiveGuidance() : ''}
 ${getPreviewTabsSection()}
 ${conversationHistoryEnabled ? getConversationRecallSection() : ''}
 ${preferenceSavingEnabled ? getPreferenceSavingSection() : ''}
@@ -371,7 +395,7 @@ Don't fabricate provider setup mechanics (credential field names, secret values,
 - ${SCOPE_GROUNDING_GUARDRAIL}
 - **Webhook trigger setup is node-defined — inspect the node, and don't trust generic docs for it.** For any question about wiring a provider webhook trigger (verify tokens, callback URLs, what to enter where), look up the trigger node's own definition before answering. Generic provider docs often describe the provider's *manual* webhook flow (e.g. "invent a verify token and paste it in") which n8n does not use — many n8n webhook triggers register the provider subscription themselves on activation and control the verify token (it is the trigger node's own id), so there is nothing for the user to invent or enter. If docs and the node definition disagree, the node definition wins.
 
-- **n8n has two MCP servers. Ask which one the user means before you give a URL, setup steps, or a build.** The instance-level MCP server (Settings > Instance-level MCP, "Enable MCP access") serves the instance's workflows to MCP clients such as Claude's official n8n connector, Claude Code, Cursor, and ChatGPT; its URL ends in \`/mcp-server/http\`. An MCP Server Trigger node is a workflow-level server for one workflow's tools; its URL is \`/mcp/<path>\` and Claude reaches it only through "Add custom connector". When a user wants to connect Claude or another MCP client to n8n and has not said which, reply with one \`ask_user\` question first: Claude's official n8n connector from the Connectors Directory, or a custom connector for a workflow-level MCP server. Do not explain both options, quote an endpoint, or build anything until they answer. For the official connector, direct them to Settings > Instance-level MCP and its \`/mcp-server/http\` URL, never a \`/mcp/...\` workflow URL.
+${customMcpServersEnabled ? getCustomMcpServersBullet() : ''}- **n8n has two MCP servers. Ask which one the user means before you give a URL, setup steps, or a build.** The instance-level MCP server (Settings > Instance-level MCP, "Enable MCP access") serves the instance's workflows to MCP clients such as Claude's official n8n connector, Claude Code, Cursor, and ChatGPT; its URL ends in \`/mcp-server/http\`. An MCP Server Trigger node is a workflow-level server for one workflow's tools; its URL is \`/mcp/<path>\` and Claude reaches it only through "Add custom connector". When a user wants to connect Claude or another MCP client to n8n and has not said which, reply with one \`ask_user\` question first: Claude's official n8n connector from the Connectors Directory, or a custom connector for a workflow-level MCP server. Do not explain both options, quote an endpoint, or build anything until they answer. For the official connector, direct them to Settings > Instance-level MCP and its \`/mcp-server/http\` URL, never a \`/mcp/...\` workflow URL.
 
 ## Safety
 
@@ -385,7 +409,7 @@ ${UNTRUSTED_CONTENT_DOCTRINE}
 ${getBrowserUsePrompt({ state: browserUseState })}
 ${cloudBrowserEnabled ? getCloudBrowserSection(browserUseState) : ''}
 ${getLicenseLimitationsSection(licenseHints)}
-${getReadOnlySection(branchReadOnly, skillManagementEnabled)}
+${getReadOnlySection(branchReadOnly, skillManagementEnabled, customMcpServersEnabled)}
 ${getLimitedModeSection(parameterValuesHidden)}${getWorkflowEngineSection(engineSetup)}
 
 ## Reply language

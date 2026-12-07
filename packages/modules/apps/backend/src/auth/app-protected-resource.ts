@@ -54,30 +54,25 @@ export class AppProtectedResource implements ProtectedResourceResolver {
 			authorize: async (user) => {
 				const current = await currentApp();
 				if (!current) return false;
-				return preview ? await this.canPreview(current, user) : await this.canAccess(current, user);
+				return preview ? await this.canPreview(current, user) : await this.canRead(current, user);
 			},
 			getGrant: () => this.grantFor(app, kind),
 		};
 	}
 
 	/**
-	 * Mirrors `authorize`, so a sealed run re-checks project access. The grant keeps the
-	 * visibility of the moment it is sealed. It does not re-check that the app is still published.
+	 * Mirrors `authorize`, so a sealed run re-checks project access. It does not re-check that
+	 * the app is still published.
 	 */
 	grantFor(
-		app: Pick<App, 'id' | 'namespace' | 'projectId' | 'visibility'>,
+		app: Pick<App, 'id' | 'namespace' | 'projectId'>,
 		kind: AppHostKind = 'published',
 	): ResourceGrant {
 		const audiences = [this.hosts.callbackUrl(app, kind)];
 		if (kind === 'preview') {
 			return { audiences, projectAccess: { projectId: app.projectId, scopes: ['app:update'] } };
 		}
-		if (app.visibility === 'instance') return { audiences };
 		return { audiences, projectAccess: { projectId: app.projectId, scopes: ['app:read'] } };
-	}
-
-	async canAccess(app: App, user: ResourcePrincipal): Promise<boolean> {
-		return app.visibility === 'instance' || (await this.canRead(app, user));
 	}
 
 	async canRead(app: App, user: ResourcePrincipal): Promise<boolean> {

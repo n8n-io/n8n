@@ -1759,3 +1759,51 @@ describe('isAppInLiveTurn', () => {
 		expect(utils.isAppInLiveTurn([turn(true, [waiting])], 'app-1')).toBe(false);
 	});
 });
+
+describe('isMcpServerInLiveTurn', () => {
+	const call = (
+		args: Record<string, unknown>,
+		result?: unknown,
+		isLoading = false,
+		toolName = utils.CUSTOM_MCP_SERVERS_TOOL_NAME,
+	): ArtifactToolCall => ({ toolCallId: `${toolName}-1`, toolName, args, result, isLoading });
+	const turn = (isLive: boolean, toolCalls: ArtifactToolCall[]): ArtifactTurn => ({
+		id: 'turn-1',
+		role: 'assistant',
+		isLive,
+		toolCalls,
+	});
+
+	test('is true while the live turn works on the server', () => {
+		const adding = call({ action: 'add-tools', serverId: 'srv-1' }, undefined, true);
+
+		expect(utils.isMcpServerInLiveTurn([turn(true, [adding])], 'srv-1')).toBe(true);
+	});
+
+	test('is true when the live turn created the server', () => {
+		const created = call(
+			{ action: 'create', name: 'Support' },
+			{ success: true, server: { id: 'srv-1', name: 'Support', projectId: 'project-1' } },
+		);
+
+		expect(utils.isMcpServerInLiveTurn([turn(true, [created])], 'srv-1')).toBe(true);
+	});
+
+	test('is false for another server', () => {
+		const adding = call({ action: 'add-tools', serverId: 'srv-1' });
+
+		expect(utils.isMcpServerInLiveTurn([turn(true, [adding])], 'srv-2')).toBe(false);
+	});
+
+	test('is false when only a finished turn worked on the server', () => {
+		const adding = call({ action: 'add-tools', serverId: 'srv-1' });
+
+		expect(utils.isMcpServerInLiveTurn([turn(false, [adding])], 'srv-1')).toBe(false);
+	});
+
+	test('is false for another tool with the same server id', () => {
+		const other = call({ serverId: 'srv-1' }, undefined, false, 'list_workflows');
+
+		expect(utils.isMcpServerInLiveTurn([turn(true, [other])], 'srv-1')).toBe(false);
+	});
+});

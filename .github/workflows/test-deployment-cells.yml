@@ -1,5 +1,5 @@
-# Runs deployment compatibility cells against published nightly images for
-# master and 3.x and reports results to Currents project n8n-nightly-compatibility (tlfUav).
+# Tests the published master nightly images and reports to Currents project
+# n8n-nightly-compatibility (tlfUav).
 #
 # Images are pinned by digest from GHCR before cells start. Nothing is built
 # here, and cells run API-only without a browser or the e2e controller.
@@ -10,30 +10,15 @@ on:
   workflow_run: # zizmor: ignore[dangerous-triggers] nothing from the triggering run is checked out or reaches a shell
     workflows:
       - 'Docker: Build and Push'
-      - 'Build: v3 Nightly Docker Images'
     types: [completed]
   workflow_dispatch:
-    inputs:
-      channel:
-        description: 'Release channel to test'
-        required: false
-        type: choice
-        options:
-          - master
-          - 3.x
-        default: master
 
 permissions:
   contents: read
   packages: read
 
 concurrency:
-  group: >-
-    deployment-cells-${{
-      github.event_name == 'workflow_dispatch'
-      && (inputs.channel || 'master')
-      || (github.event.workflow_run.name == 'Build: v3 Nightly Docker Images' && '3.x' || 'master')
-    }}
+  group: deployment-cells-master
   cancel-in-progress: false
 
 jobs:
@@ -45,16 +30,13 @@ jobs:
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_branch == 'master' &&
-        (github.event.workflow_run.event == 'schedule' ||
-         (github.event.workflow_run.name == 'Build: v3 Nightly Docker Images' &&
-          github.event.workflow_run.event == 'workflow_dispatch'))))
+        github.event.workflow_run.event == 'schedule'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       packages: read
     outputs:
-      channel: ${{ steps.context.outputs.channel }}
       n8n: ${{ steps.pin.outputs.n8n }}
       n8n_pc: ${{ steps.pin.outputs.n8n_pc }}
       runners: ${{ steps.pin.outputs.runners }}
@@ -66,39 +48,6 @@ jobs:
           sparse-checkout: .github
           persist-credentials: false
 
-      - name: Determine channel and image tags
-        id: context
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_CHANNEL: ${{ inputs.channel }}
-          TRIGGER_WORKFLOW: ${{ github.event.workflow_run.name }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            CHANNEL="${INPUT_CHANNEL:-master}"
-          elif [ "$TRIGGER_WORKFLOW" = "Build: v3 Nightly Docker Images" ]; then
-            CHANNEL="3.x"
-          else
-            CHANNEL="master"
-          fi
-
-          case "$CHANNEL" in
-            master) TAG="nightly" ;;
-            3.x)    TAG="v3-nightly" ;;
-            *)
-              echo "::error::Unsupported channel: $CHANNEL"
-              exit 1
-              ;;
-          esac
-
-          {
-            echo "channel=${CHANNEL}"
-            echo "n8n_tag=ghcr.io/n8n-io/n8n:${TAG}"
-            echo "n8n_pc_tag=ghcr.io/n8n-io/n8n:${TAG}-pc"
-            echo "runners_tag=ghcr.io/n8n-io/runners:${TAG}"
-            echo "runners_distroless_tag=ghcr.io/n8n-io/runners:${TAG}-distroless"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Login to GHCR
         uses: ./.github/actions/docker-registry-login
         with:
@@ -107,16 +56,15 @@ jobs:
       - name: Resolve image digests
         id: digests
         env:
-          N8N_TAG: ${{ steps.context.outputs.n8n_tag }}
-          N8N_PC_TAG: ${{ steps.context.outputs.n8n_pc_tag }}
-          RUNNERS_TAG: ${{ steps.context.outputs.runners_tag }}
-          DISTROLESS_TAG: ${{ steps.context.outputs.runners_distroless_tag }}
+          N8N_TAG: ghcr.io/n8n-io/n8n:nightly
+          N8N_PC_TAG: ghcr.io/n8n-io/n8n:nightly-pc
+          RUNNERS_TAG: ghcr.io/n8n-io/runners:nightly
+          DISTROLESS_TAG: ghcr.io/n8n-io/runners:nightly-distroless
         run: node .github/scripts/docker/get-manifest-digests.mjs
 
       - name: Pin image references by digest
         id: pin
         env:
-          CHANNEL: ${{ steps.context.outputs.channel }}
           N8N_IMAGE: ${{ steps.digests.outputs.n8n_image }}
           N8N_DIGEST: ${{ steps.digests.outputs.n8n_digest }}
           N8N_PC_IMAGE: ${{ steps.digests.outputs.n8n_pc_image }}
@@ -137,20 +85,21 @@ jobs:
             echo "- \`${key}\`: \`${image}@${digest}\`" >> "$GITHUB_STEP_SUMMARY"
           }
 
-          echo "### Resolved images (${CHANNEL})" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Resolved images (master nightly)" >> "$GITHUB_STEP_SUMMARY"
           pin "n8n" "$N8N_IMAGE" "$N8N_DIGEST"
           pin "n8n_pc" "$N8N_PC_IMAGE" "$N8N_PC_DIGEST"
           pin "runners" "$RUNNERS_IMAGE" "$RUNNERS_DIGEST"
           pin "runners_distroless" "$RUNNERS_DISTROLESS_IMAGE" "$RUNNERS_DISTROLESS_DIGEST"
 
   cells:
-    name: ${{ needs.resolve.outputs.channel }} · ${{ matrix.arch }} · ${{ matrix.group }}
+    name: master · ${{ matrix.arch }} · ${{ matrix.group }}
     needs: resolve
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     permissions:
       contents: read
       packages: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -160,7 +109,7 @@ jobs:
             runner: blacksmith-2vcpu-ubuntu-2204
             n8n_image_key: n8n
             runners_image_key: runners
-            specs: '--grep-invert @cell:IMG-07|@cell:CRT-01'
+            specs: '--grep-invert @cell:IMG-07|@cell:CRT-01|@cell:CRT-02|@cell:CRT-03|@cell:CRT-04|@cell:DEP-05|@cell:DEP-06|@cell:PLT-04'
           - group: distroless
             arch: amd64
             runner: blacksmith-2vcpu-ubuntu-2204
@@ -172,10 +121,44 @@ jobs:
             runner: blacksmith-2vcpu-ubuntu-2204
             n8n_image_key: n8n_pc
             runners_image_key: runners_distroless
-            specs: tests/deployment/cloud-image-pair.spec.ts
+            specs: tests/deployment/cloud-image-pair.spec.ts tests/deployment/cloud-launch-settings.spec.ts tests/deployment/cloud-hooks.spec.ts tests/deployment/cloud-memory-limits.spec.ts
+          - group: redis-7
+            arch: amd64
+            runner: blacksmith-2vcpu-ubuntu-2204
+            n8n_image_key: n8n
+            runners_image_key: runners
+            redis_image: redis:7.4.12-alpine
+            specs: tests/deployment/redis-7.spec.ts
+          - group: valkey
+            arch: amd64
+            runner: blacksmith-2vcpu-ubuntu-2204
+            n8n_image_key: n8n
+            runners_image_key: runners
+            redis_image: valkey/valkey:9.2.1-alpine
+            specs: tests/deployment/valkey.spec.ts
+          - group: upgrade
+            arch: amd64
+            runner: blacksmith-2vcpu-ubuntu-2204
+            n8n_image_key: n8n
+            runners_image_key: runners
+            # Pinned 2.49.7 baseline before the 3.x cutover
+            upgrade_from_image: ghcr.io/n8n-io/n8n@sha256:17a3e5a8c5e2a7440cc757f5392d57b50eefdfd46eac4532a7dea9bf2735d9ae
+            specs: tests/deployment/upgrade-2x-to-3x.spec.ts
+          - group: standard
+            arch: arm64
+            runner: blacksmith-8vcpu-ubuntu-2204-arm
+            n8n_image_key: n8n
+            runners_image_key: runners
+            specs: tests/deployment/standard-image-pair.spec.ts
+          - group: pc-distroless
+            arch: arm64
+            runner: blacksmith-8vcpu-ubuntu-2204-arm
+            n8n_image_key: n8n_pc
+            runners_image_key: runners_distroless
+            specs: tests/deployment/cloud-image-pair.spec.ts tests/deployment/cloud-launch-settings.spec.ts tests/deployment/cloud-hooks.spec.ts tests/deployment/cloud-memory-limits.spec.ts
     env:
       NODE_OPTIONS: '--max-old-space-size=6144'
-      DEPLOYMENT_CHANNEL: ${{ needs.resolve.outputs.channel }}
+      DEPLOYMENT_CHANNEL: master
       DEPLOYMENT_ARCH: ${{ matrix.arch }}
       # Always pass both image env vars explicitly: parseImage() cannot derive
       # a runners tag when TEST_IMAGE_N8N is pinned by @sha256:... digest.
@@ -195,23 +178,49 @@ jobs:
         with:
           build-command: pnpm turbo run build --filter=n8n-workflow...
 
+      - name: Authenticate with Currents
+        if: vars.CURRENTS_OIDC_POLICY_ID != ''
+        env:
+          CURRENTS_OIDC_POLICY_ID: ${{ vars.CURRENTS_OIDC_POLICY_ID }}
+        run: |
+          KEY=$(pnpm --silent --filter=n8n-playwright exec currents ci auth get-record-key --oidc-provider github-actions)
+          echo "CURRENTS_RECORD_KEY=$KEY" >> "$GITHUB_ENV"
+
       - name: Login to GHCR
         uses: ./.github/actions/docker-registry-login
         with:
           login-ghcr: true
 
       - name: Pull pinned images
+        env:
+          REDIS_IMAGE: ${{ matrix.redis_image }}
+          UPGRADE_FROM_IMAGE: ${{ matrix.upgrade_from_image }}
         run: |
           set -euo pipefail
           docker pull --quiet "$TEST_IMAGE_N8N"
           docker pull --quiet "$TEST_IMAGE_TASK_RUNNER"
+          if [ -n "$REDIS_IMAGE" ]; then
+            docker pull --quiet "$REDIS_IMAGE"
+          fi
+          if [ -n "$UPGRADE_FROM_IMAGE" ]; then
+            docker pull --quiet "$UPGRADE_FROM_IMAGE"
+          fi
 
       - name: Run deployment cells
         env:
           SPECS: ${{ matrix.specs }}
-          CURRENTS_RECORD_KEY: ${{ secrets.CURRENTS_RECORD_KEY }}
+          REDIS_IMAGE: ${{ matrix.redis_image }}
+          UPGRADE_FROM_IMAGE: ${{ matrix.upgrade_from_image }}
+          N8N_LICENSE_ACTIVATION_KEY: ${{ secrets.N8N_LICENSE_ACTIVATION_KEY }}
+          N8N_LICENSE_CERT: ${{ secrets.N8N_LICENSE_CERT }}
         run: |
           set -euo pipefail
+          if [ -n "$REDIS_IMAGE" ]; then
+            export TEST_IMAGE_REDIS="$REDIS_IMAGE"
+          fi
+          if [ -n "$UPGRADE_FROM_IMAGE" ]; then
+            export TEST_IMAGE_N8N_UPGRADE_FROM="$UPGRADE_FROM_IMAGE"
+          fi
           read -r -a SPEC_ARGS <<< "$SPECS"
           pnpm --filter=n8n-playwright test:deployment "${SPEC_ARGS[@]}"
 
@@ -219,7 +228,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
-          name: deployment-cells-${{ needs.resolve.outputs.channel }}-${{ matrix.arch }}-${{ matrix.group }}-${{ github.run_attempt }}
+          name: deployment-cells-master-${{ matrix.arch }}-${{ matrix.group }}-${{ github.run_attempt }}
           path: |
             packages/quality/testing/playwright/test-results/
             packages/quality/testing/playwright/playwright-report/
@@ -227,16 +236,9 @@ jobs:
           if-no-files-found: ignore
 
       - name: Cancel Currents run if workflow is cancelled
-        if: cancelled()
-        env:
-          CURRENTS_API_KEY: ${{ secrets.CURRENTS_API_KEY }}
-          GITHUB_RUN_ID: ${{ github.run_id }}
-          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: |
-          if [ -n "$CURRENTS_API_KEY" ]; then
-            curl --location --request PUT \
-              "https://api.currents.dev/v1/runs/cancel-ci/github" \
-              --header "Authorization: Bearer $CURRENTS_API_KEY" \
-              --header "Content-Type: application/json" \
-              --data "{\"githubRunId\": \"${GITHUB_RUN_ID}\", \"githubRunAttempt\": \"${GITHUB_RUN_ATTEMPT}\"}"
-          fi
+        if: ${{ cancelled() && env.CURRENTS_RECORD_KEY != '' }}
+        run: pnpm --filter=n8n-playwright exec currents run cancel || true
+
+      - name: Revoke Currents OIDC credential
+        if: ${{ always() && env.CURRENTS_RECORD_KEY != '' }}
+        run: pnpm --filter=n8n-playwright exec currents ci auth revoke || true

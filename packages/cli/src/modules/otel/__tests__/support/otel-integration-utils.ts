@@ -28,6 +28,8 @@ import { WorkflowRunner } from '@/workflow-runner';
 import * as utils from '@test-integration/utils';
 
 import { OtelTestProvider } from './otel-test-provider';
+import { admissionFor } from '@test/admission';
+
 import { TestNodeWithTracing } from './test-node-with-tracing';
 import { OtelSettingsService } from '../../otel-settings.service';
 import { OtelConfig } from '../../otel.config';
@@ -151,13 +153,16 @@ export async function executeWorkflowOnWorker(
 	projectId: string,
 	options: { tracingContext?: TracingContext } = {},
 ): Promise<string> {
-	const executionId = await Container.get(ActiveExecutions).add({
-		workflowData: workflow,
-		projectId,
-		executionMode: 'trigger',
-		executionData: createTriggerExecutionData(workflow),
-		tracingContext: options.tracingContext,
-	});
+	const executionId = await Container.get(ActiveExecutions).addNewRun(
+		{
+			workflowData: workflow,
+			projectId,
+			executionMode: 'trigger',
+			executionData: createTriggerExecutionData(workflow),
+			tracingContext: options.tracingContext,
+		},
+		await admissionFor(workflow.id),
+	);
 
 	const job = {
 		id: `job-${executionId}`,

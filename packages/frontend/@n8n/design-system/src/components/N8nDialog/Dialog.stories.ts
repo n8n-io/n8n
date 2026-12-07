@@ -10,6 +10,7 @@ import {
 	N8nDialogDescription,
 	N8nDialogFooter,
 	type DialogProps,
+	type DialogSize,
 } from './index';
 import { N8nAlertDialog } from '../N8nAlertDialog';
 import N8nButton from '../N8nButton/Button.vue';
@@ -18,7 +19,7 @@ import N8nIcon from '../N8nIcon/Icon.vue';
 import N8nCheckbox from '../../v2/components/Checkbox/Checkbox.vue';
 import N8nInput from '../N8nInput/Input.vue';
 import N8nInputLabel from '../N8nInputLabel/InputLabel.vue';
-import N8nSwitch2 from '../N8nSwitch/Switch.vue';
+import N8nSwitch from '../N8nSwitch/Switch.vue';
 import N8nSelect2 from '../../v2/components/Select/Select.vue';
 import N8nText from '../N8nText/Text.vue';
 
@@ -34,7 +35,7 @@ const meta = {
 	argTypes: {
 		size: {
 			control: { type: 'select' },
-			options: ['small', 'medium', 'large', 'xlarge', '2xlarge', 'fit', 'full', 'cover'],
+			options: ['small', 'medium', 'large', 'xlarge', '2xlarge', '3xlarge', 'fit', 'full', 'cover'],
 		},
 	},
 } satisfies Meta<typeof N8nDialog>;
@@ -147,7 +148,17 @@ export const Sizes: Story = {
 			N8nButton,
 		},
 		setup() {
-			const sizes = ['small', 'medium', 'large', 'xlarge', 'full', 'cover'] as const;
+			const sizes = [
+				'small',
+				'medium',
+				'large',
+				'xlarge',
+				'2xlarge',
+				'3xlarge',
+				'fit',
+				'full',
+				'cover',
+			] as const satisfies readonly DialogSize[];
 			const openDialogs = ref<Record<string, boolean>>({});
 			const openDialog = (size: string) => {
 				openDialogs.value[size] = true;
@@ -155,7 +166,7 @@ export const Sizes: Story = {
 			return { sizes, openDialogs, openDialog };
 		},
 		template: `
-		<div style="display: flex; gap: 16px;">
+		<div style="display: flex; flex-wrap: wrap; gap: var(--spacing--sm);">
 			<template v-for="size in sizes" :key="size">
 				<N8nButton variant="solid" :label="size" @click="openDialog(size)" />
 
@@ -1040,7 +1051,7 @@ export const Form: Story = {
 			N8nInput,
 			N8nInputLabel,
 			N8nSelect2,
-			N8nSwitch2,
+			N8nSwitch,
 		},
 		setup() {
 			const isOpen = ref(false);
@@ -1117,7 +1128,7 @@ export const Form: Story = {
 						</N8nInputLabel>
 
 						<N8nCheckbox v-model="notify" label="Send a confirmation email" />
-						<N8nSwitch2 v-model="active" label="Active" />
+						<N8nSwitch v-model="active" label="Active" />
 					</form>
 				</N8nDialogBody>
 

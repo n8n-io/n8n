@@ -87,6 +87,9 @@ export class OAuthServerModule implements ModuleInterface {
 
 	async entities() {
 		const { OAuthClient } = await import('./database/entities/oauth-client.entity.js');
+		const { OAuthClientCredential } = await import(
+			'./database/entities/oauth-client-credential.entity.js'
+		);
 		const { AuthorizationCode } = await import(
 			'./database/entities/oauth-authorization-code.entity.js'
 		);
@@ -94,6 +97,13 @@ export class OAuthServerModule implements ModuleInterface {
 		const { RefreshToken } = await import('./database/entities/oauth-refresh-token.entity.js');
 		const { UserConsent } = await import('./database/entities/oauth-user-consent.entity.js');
 
-		return [OAuthClient, AuthorizationCode, AccessToken, RefreshToken, UserConsent] as never;
+		return [
+			OAuthClient,
+			OAuthClientCredential,
+			AuthorizationCode,
+			AccessToken,
+			RefreshToken,
+			UserConsent,
+		] as never;
 	}
 }

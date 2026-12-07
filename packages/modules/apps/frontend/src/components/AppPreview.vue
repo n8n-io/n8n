@@ -14,13 +14,12 @@ import {
 	N8nButton,
 	N8nEmptyState,
 	N8nIconButton,
-	N8nHeading,
-	N8nLoading,
 	N8nSpinner,
 	N8nText,
 	N8nTooltip,
 	type IconName,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
@@ -395,9 +394,9 @@ onBeforeUnmount(() => {
 			>
 				<N8nSpinner type="grid" size="xlarge" />
 				<div :class="$style.firstBuildText">
-					<N8nHeading tag="h2" size="xlarge" align="center">
+					<N8nText tag="h2" step="xl" align="center">
 						{{ i18n.baseText('apps.preview.firstBuild.heading') }}
-					</N8nHeading>
+					</N8nText>
 					<N8nText color="text-base" align="center">
 						{{ i18n.baseText('apps.preview.firstBuild.description') }}
 					</N8nText>

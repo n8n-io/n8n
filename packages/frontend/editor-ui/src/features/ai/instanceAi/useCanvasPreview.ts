@@ -1,5 +1,5 @@
-import { computed, ref, watch } from 'vue';
-import type { InstanceAiAttachment } from '@n8n/api-types';
+import { computed, reactive, ref, watch } from 'vue';
+import type { AssistantArtifactType, InstanceAiAttachment } from '@n8n/api-types';
 import type { IconName } from '@n8n/design-system';
 import { useSeenAppPreviewVersions } from '@n8n/frontend-module-apps';
 import { useI18n } from '@n8n/i18n';
@@ -15,6 +15,7 @@ import {
 	getLatestSkillArtifactResult,
 	getLatestAppArtifactResult,
 	getAppWriteVersionIds,
+	getMcpServerMutationEvents,
 	getExecutionResultsByWorkflow,
 	isAppInLiveTurn,
 } from './canvasPreview.utils';
@@ -39,7 +40,7 @@ import {
 
 export interface ArtifactTab {
 	id: string;
-	type: 'workflow' | 'data-table' | 'agent' | 'skill' | 'app';
+	type: AssistantArtifactType;
 	name: string;
 	icon: IconName;
 	projectId?: string;
@@ -61,7 +62,7 @@ export interface BrowserTab {
 	icon: IconName;
 	taskId: string;
 	/** Set while the task waits for the user to do a step in the browser. */
-	userAction?: { reason: string };
+	userAction?: CloudBrowserTask['userAction'];
 }
 
 /** A tab in the preview tab bar. */
@@ -87,6 +88,7 @@ interface UseCanvasPreviewOptions {
 	threadId: () => string;
 	initialAgentId?: () => string | undefined;
 	initialAppId?: () => string | undefined;
+	initialMcpServerId?: () => string | undefined;
 	/** Saves the open tabs. Without it, the tabs reset when the thread loads again. */
 	tabsStorage?: ThreadTabsStorage;
 	/** The cloud browser tasks of the thread. A runtime without the cloud browser leaves it out. */
@@ -139,6 +141,7 @@ export function useCanvasPreview({
 	thread,
 	initialAgentId,
 	initialAppId,
+	initialMcpServerId,
 	tabsStorage,
 	cloudBrowserTasks: getCloudBrowserTasks,
 	workflowDrafts = () => ({}),
@@ -190,6 +193,9 @@ export function useCanvasPreview({
 		if (!working) userTabId.value = undefined;
 	});
 
+	/** The server names that open custom MCP server tabs loaded, so a rename shows at once. */
+	const mcpServerNameOverrides = reactive(new Map<string, string>());
+
 	// All previewable artifacts in the current thread, derived from resource registry.
 	const artifactTabs = computed((): ArtifactTab[] => {
 		const result: ArtifactTab[] = [];
@@ -200,12 +206,15 @@ export function useCanvasPreview({
 				entry.type === 'data-table' ||
 				entry.type === 'agent' ||
 				entry.type === 'skill' ||
-				entry.type === 'app'
+				entry.type === 'app' ||
+				entry.type === 'mcp-server'
 			) {
+				const mcpNameOverride =
+					entry.type === 'mcp-server' ? mcpServerNameOverrides.get(entry.id) : undefined;
 				result.push({
 					id: entry.id,
 					type: entry.type,
-					name: entry.name,
+					name: mcpNameOverride ?? entry.name,
 					icon: ARTIFACT_TAB_ICONS[entry.type],
 					projectId:
 						entry.projectId ??
@@ -370,6 +379,13 @@ export function useCanvasPreview({
 		return tab?.type === 'app' && tab.projectId ? { id: tab.id, projectId: tab.projectId } : null;
 	});
 
+	const activeMcpServer = computed(() => {
+		const tab = openTabs.value.find((t) => t.id === activeTabId.value);
+		return tab?.type === 'mcp-server' && tab.projectId
+			? { id: tab.id, projectId: tab.projectId }
+			: null;
+	});
+
 	// The preview of an app that has no build yet shows the build state while this is true.
 	const isActiveAppInLiveTurn = computed(() =>
 		activeApp.value ? isAppInLiveTurn(thread.artifactTurns, activeApp.value.id) : false,
@@ -390,6 +406,7 @@ export function useCanvasPreview({
 		() => skillRefreshKeys.value.get(activeSkillId.value ?? '') ?? 0,
 	);
 	const appRefreshKey = ref(0);
+	const mcpServerRefreshKey = ref(0);
 
 	const isPreviewVisible = computed(
 		() =>
@@ -423,12 +440,19 @@ export function useCanvasPreview({
 		return artifactTabs.value.find((tab) => tab.type === 'agent' && tab.id === agentId)?.id;
 	});
 
+	const initialMcpServerTabId = computed(() => {
+		const serverId = initialMcpServerId?.();
+		if (!serverId) return undefined;
+		return openTabs.value.find((tab) => tab.type === 'mcp-server' && tab.id === serverId)?.id;
+	});
+
 	const initialArtifactId = computed(
 		() =>
 			firstAttachedArtifactId.value ??
 			pendingAgentTabId.value ??
 			initialAgentTabId.value ??
 			initialAppId?.() ??
+			initialMcpServerTabId.value ??
 			thread.pendingWorkflowAttachment?.id,
 	);
 
@@ -642,6 +666,35 @@ export function useCanvasPreview({
 		return true;
 	}
 
+	/**
+	 * Open or switch the preview to a custom MCP server. Opens a new tab if the
+	 * server is known in the thread (e.g. from a list call or link path).
+	 */
+	function openMcpServerPreview(serverId: string, projectId?: string): boolean {
+		if (tabs.hasTab(serverId)) {
+			if (activeTabId.value === serverId && isPreviewOpen.value) return false;
+			selectTab(serverId);
+			return true;
+		}
+		const indexed = [...thread.resourceNameIndex.values()].find(
+			(entry) => entry.type === 'mcp-server' && entry.id === serverId,
+		);
+		const serverProjectId = projectId ?? indexed?.projectId;
+		if (!serverProjectId) return false;
+		openTab({
+			type: 'mcp-server',
+			id: serverId,
+			name: indexed?.name ?? serverId,
+			icon: ARTIFACT_TAB_ICONS['mcp-server'],
+			projectId: serverProjectId,
+		});
+		return true;
+	}
+
+	function renameMcpServerTab(serverId: string, name: string) {
+		mcpServerNameOverrides.set(serverId, name);
+	}
+
 	// --- Guard: fall back if active tab is removed from registry ---
 	// Only acts when there ARE tabs but the selected one is missing (i.e. it was removed).
 	// Skips when tabs are empty to avoid a race where the registry hasn't been populated yet.
@@ -825,6 +878,56 @@ export function useCanvasPreview({
 		{ immediate: true, flush: 'sync' },
 	);
 
+	// --- Auto-open and refresh custom MCP server tabs on live changes ---
+	// Approvals can finish in any order, so track every seen toolCallId instead of only the last.
+	const mcpServerEvents = computed(() => getMcpServerMutationEvents(thread.artifactTurns));
+	const seenMcpServerToolCallIds = new Set<string>();
+	let seededMcpServerEvents = false;
+
+	watch(
+		mcpServerEvents,
+		(events) => {
+			const unseen = events.filter((event) => !seenMcpServerToolCallIds.has(event.toolCallId));
+			for (const event of unseen) seenMcpServerToolCallIds.add(event.toolCallId);
+			if (unseen.length === 0 || !seededMcpServerEvents || thread.isHydratingThread) {
+				seededMcpServerEvents = true;
+				return;
+			}
+			for (const event of unseen) {
+				if (event.kind === 'deleted') {
+					mcpServerNameOverrides.delete(event.serverId);
+					if (tabs.hasTab(event.serverId)) closeTab(event.serverId);
+					continue;
+				}
+				mcpServerNameOverrides.delete(event.serverId);
+				showAgentArtifact(event.serverId);
+				if (activeTabId.value === event.serverId) {
+					mcpServerRefreshKey.value++;
+				}
+			}
+		},
+		{ immediate: true, flush: 'sync' },
+	);
+
+	// A server deleted while no browser showed the thread still has its stored tab.
+	// The live watcher above skips past events, so close such a tab once the stored tabs load.
+	const deletedMcpServerIds = computed(() =>
+		mcpServerEvents.value.filter((event) => event.kind === 'deleted').map((e) => e.serverId),
+	);
+	watch(
+		[deletedMcpServerIds, tabs.isLoaded],
+		([serverIds, isLoaded]) => {
+			if (!isLoaded) return;
+			for (const serverId of serverIds) {
+				const isOpen = openTabs.value.some(
+					(tab) => tab.type === 'mcp-server' && tab.id === serverId,
+				);
+				if (isOpen) closeTab(serverId);
+			}
+		},
+		{ immediate: true },
+	);
+
 	// --- Close data table preview if the active table is deleted ---
 
 	// A batch can delete several tables at once. The joined key changes only when the deletion does.
@@ -982,11 +1085,13 @@ export function useCanvasPreview({
 		cloudBrowserTasks,
 		activeSkillId,
 		activeApp,
+		activeMcpServer,
 		isActiveAppInLiveTurn,
 		activeWorkflowExecutionResult,
 		dataTableRefreshKey,
 		skillRefreshKey,
 		appRefreshKey,
+		mcpServerRefreshKey,
 		isPreviewVisible,
 		workflowRefreshKey,
 		selectTab,
@@ -1001,5 +1106,7 @@ export function useCanvasPreview({
 		openCloudBrowserTab,
 		openSkillPreview: openArtifactPreview,
 		openAppPreview: openArtifactPreview,
+		openMcpServerPreview,
+		renameMcpServerTab,
 	};
 }
