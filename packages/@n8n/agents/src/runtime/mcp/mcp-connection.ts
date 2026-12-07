@@ -276,6 +276,10 @@ export class McpConnection {
 				resetTimeoutOnProgress: true,
 			})) as McpCallToolResult;
 		try {
+			// A session-loss reconnect that failed (say, the server was still starting) left no
+			// open connection; open one now instead of failing every later call with "Not connected".
+			if (this.config.url && !this.disposed && this.connectionPromise === undefined)
+				await this.openConnection();
 			const client = this.client;
 			let result: McpCallToolResult;
 			try {

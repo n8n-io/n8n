@@ -397,6 +397,28 @@ describe('McpConnection - tool call settled callback', () => {
 		expect(clientCallTool).toHaveBeenCalledTimes(2);
 	});
 
+	it('connects again on the next call when the session-loss reconnect failed', async () => {
+		const conn = new McpConnection({
+			name: 's1',
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp',
+		});
+		await conn.connect();
+		clientConnect.mockClear();
+		const sessionLost = new StreamableHTTPError(404, 'Session not found');
+		clientCallTool
+			.mockRejectedValueOnce(sessionLost)
+			.mockResolvedValueOnce({ content: [{ type: 'text', text: 'ok' }] });
+		clientConnect.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+
+		await expect(conn.callTool('echo', { message: 'a' })).rejects.toThrow('ECONNREFUSED');
+		const result = await conn.callTool('echo', { message: 'b' });
+
+		expect(result.content).toEqual([{ type: 'text', text: 'ok' }]);
+		expect(clientConnect).toHaveBeenCalledTimes(2);
+		expect(clientCallTool).toHaveBeenCalledTimes(2);
+	});
+
 	it('does not retry other HTTP errors', async () => {
 		const conn = new McpConnection({
 			name: 's1',
