@@ -60,7 +60,7 @@ async function openEditorInNewTab(n8n: n8nPage): Promise<n8nPage> {
 }
 
 async function addCodeNodeAndOpenNdv(n8n: n8nPage) {
-	await n8n.canvas.addNode('Code');
+	await n8n.canvas.addNode('Code', { action: 'Code in JavaScript' });
 	await expect(n8n.ndv.container).toBeVisible();
 	await expect(n8n.ndv.getParameterInput('mode')).toBeVisible();
 }

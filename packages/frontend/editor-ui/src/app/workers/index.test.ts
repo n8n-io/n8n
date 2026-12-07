@@ -159,6 +159,18 @@ describe('Data worker main thread API', () => {
 		await expect(call).rejects.toThrow('A worker failed: Failed to fetch');
 	});
 
+	it('should register with a new coordinator at once when the coordinator dies', async () => {
+		const workers = await loadModule();
+		await workers.initialize(context);
+
+		liveCoordinator.release();
+		// The next coordinator takes the lock before it answers a tab.
+		void holdLock(locks, DATA_COORDINATOR_LOCK);
+
+		await vi.waitFor(() => expect(mocks.coordinators[1]?.initialize).toHaveBeenCalledWith(context));
+		expect(mocks.coordinators[1].registerTab).toHaveBeenCalledTimes(1);
+	});
+
 	it('should connect to a new coordinator and retry the call once when the coordinator dies', async () => {
 		const workers = await loadModule();
 		await workers.initialize(context);

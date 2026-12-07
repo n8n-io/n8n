@@ -92,10 +92,12 @@ function connect(): Connection {
 		await coordinator.registerTab(tabId, Comlink.transfer(channel.port2, [channel.port2]));
 
 		// The coordinator holds this lock while it lives, so the tab gets it when the coordinator dies.
+		// The tab registers again at once: its data worker can own the database, and a new coordinator
+		// only routes calls to the tabs it knows.
 		void navigator.locks.request(DATA_COORDINATOR_LOCK, () => {
-			if (connection === current) connection = null;
 			current.close();
 			failed.reject(new CoordinatorGoneError());
+			if (connection === current) connection = connect();
 		});
 
 		if (context) await coordinator.initialize(context);
