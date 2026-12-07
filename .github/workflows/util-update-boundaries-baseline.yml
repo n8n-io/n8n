@@ -18,7 +18,6 @@ jobs:
       (github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'schedule' && github.repository == 'n8n-io/n8n'))
     runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-4vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-4vcpu-ubuntu-2204' }}
-    timeout-minutes: 30
     # Least-privilege GITHUB_TOKEN: checkout only needs read. The branch push and
     # the PR use the scoped app token below.
     permissions:

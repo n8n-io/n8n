@@ -16,7 +16,6 @@ jobs:
   build:
     name: Install & Build
     runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-4vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-4vcpu-ubuntu-2204' }}
-    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,7 +39,6 @@ jobs:
     name: Generate shard matrix
     needs: build
     runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-2vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-2vcpu-ubuntu-2204' }}
-    timeout-minutes: 15
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
     steps:
@@ -87,7 +85,6 @@ jobs:
     name: ${{ matrix.name }}
     needs: build
     runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-4vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-4vcpu-ubuntu-2204' }}
-    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -201,7 +198,6 @@ jobs:
     needs: [e2e, unit-coverage, python-coverage]
     if: always() && needs.e2e.result != 'skipped' && needs.e2e.result != 'cancelled'
     runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-4vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-4vcpu-ubuntu-2204' }}
-    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

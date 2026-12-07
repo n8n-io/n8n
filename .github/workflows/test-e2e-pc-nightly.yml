@@ -62,7 +62,6 @@ jobs:
   generate-matrix:
     name: Generate shard matrix
     runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-2vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-2vcpu-ubuntu-2204' }}
-    timeout-minutes: 15
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
     steps:

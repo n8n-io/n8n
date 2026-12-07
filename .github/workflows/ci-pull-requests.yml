@@ -31,7 +31,6 @@ jobs:
     needs: pr-policy
     if: needs.pr-policy.result == 'success' && needs.pr-policy.outputs.skip-ci != 'true'
     runs-on: blacksmith-8vcpu-bmi-n8n
-    timeout-minutes: 30
     # find-last-green-commit.mjs reads the workflow runs, PR commits, and ready_for_review events.
     permissions:
       contents: read
@@ -175,7 +174,6 @@ jobs:
     needs: pr-policy
     if: needs.pr-policy.result == 'success' && needs.pr-policy.outputs.skip-ci != 'true'
     runs-on: blacksmith-2vcpu-bmi-n8n
-    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -219,7 +217,6 @@ jobs:
     name: Typecheck
     if: needs.install-and-build.outputs.ci == 'true'
     runs-on: blacksmith-4vcpu-bmi-n8n
-    timeout-minutes: 30
     needs: [install-and-build, format-check]
     env:
       # Inherited by every worker turbo spawns. Two workers at this cap fit in
@@ -269,7 +266,6 @@ jobs:
     name: Check packaging
     if: needs.install-and-build.outputs.packaging == 'true'
     runs-on: blacksmith-4vcpu-bmi-n8n
-    timeout-minutes: 25
     needs: [install-and-build, format-check]
     steps:
       - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
@@ -303,7 +299,6 @@ jobs:
     needs: install-and-build
     if: needs.install-and-build.outputs.e2e == 'true'
     runs-on: blacksmith-2vcpu-bmi-n8n
-    timeout-minutes: 15
     outputs:
       matrix: ${{ steps.generate-matrix.outputs.matrix }}
       skip_tests: ${{ steps.generate-matrix.outputs.skip-tests }}
@@ -517,7 +512,6 @@ jobs:
       ]
     if: always() && needs.pr-policy.result != 'skipped'
     runs-on: ubuntu-slim
-    timeout-minutes: 10
     steps:
       - name: Checkout CI filter
         if: needs.pr-policy.outputs.skip-ci != 'true'
@@ -546,7 +540,6 @@ jobs:
       needs.required-checks.result == 'failure' &&
       (github.head_ref == 'bundle/3.x' || github.head_ref == 'bundle/2.x' || github.head_ref == 'bundle/1.x')
     runs-on: ubuntu-slim
-    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -576,7 +569,6 @@ jobs:
       needs.required-checks.result == 'success' &&
       (needs.e2e-performance.result == 'success' || needs.e2e-performance.result == 'skipped')
     runs-on: blacksmith-2vcpu-bmi-n8n
-    timeout-minutes: 10
     steps:
       # Not `gh api --method DELETE`: written on Blacksmith runners, where
       # actions/cache is transparently intercepted, so GitHub's cache has no

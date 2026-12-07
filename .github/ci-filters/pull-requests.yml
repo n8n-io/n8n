@@ -165,6 +165,8 @@ filters:
       - '**/tsup.config.*'
       - '**/vite.config.*'
       - '**/rolldown.config.*'
+      - '**/esbuild.config.*'
+      - '**/.npmignore'
       - scripts/build-n8n.mjs
       - .github/workflows/ci-pull-requests.yml
       - .github/actions/setup-nodejs/**
