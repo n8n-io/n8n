@@ -181,7 +181,7 @@ export class WorkflowTriggerActivator {
 	}
 
 	/** Sets the registrar for the trigger types it handles. With none set, every trigger registers on the leader. */
-	setAsyncTriggerRegistrar(registrar: AsyncTriggerRegistrar | undefined): void {
+	setAsyncTriggerRegistrar(registrar: AsyncTriggerRegistrar): void {
 		this.asyncTriggerRegistrar = registrar;
 	}
 
@@ -283,6 +283,7 @@ export class WorkflowTriggerActivator {
 	async getNodesWithUnregisteredWebhooks(
 		dbWorkflow: WorkflowEntity,
 		version: WorkflowTriggerVersion,
+		abort: TriggerOperationAbort,
 	): Promise<Set<INode['id']>> {
 		const enabledNodes = this.getEnabledTriggerNodes(version);
 		const desiredNodes = new Set(enabledNodes.map((node) => node.id));
@@ -308,15 +309,10 @@ export class WorkflowTriggerActivator {
 		);
 
 		if (this.asyncTriggerRegistrar && asyncNodes.length > 0) {
-			let registered = new Set<INode['id']>();
-			try {
-				registered = await this.asyncTriggerRegistrar.registeredNodeIds(workflow.id);
-			} catch (e) {
-				this.logger.warn(
-					'Could not read registered async triggers, so every handled trigger registers again',
-					{ workflowId: workflow.id, error: ensureError(e).message },
-				);
-			}
+			const registered = await raceAbort(
+				this.asyncTriggerRegistrar.registeredNodeIds(workflow.id),
+				abort,
+			);
 			for (const node of asyncNodes) {
 				if (!registered.has(node.id)) unregistered.add(node.id);
 			}
