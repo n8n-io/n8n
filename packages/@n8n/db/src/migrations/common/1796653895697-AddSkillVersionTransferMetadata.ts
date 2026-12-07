@@ -1,6 +1,6 @@
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
-export class AddSkillVersionTransferMetadata1796321228940 implements ReversibleMigration {
+export class AddSkillVersionTransferMetadata1796653895697 implements ReversibleMigration {
 	async up({ escape, runQuery, isPostgres }: MigrationContext) {
 		const table = escape.tableName('skill_version');
 		const origin = escape.columnName('originVersionId');

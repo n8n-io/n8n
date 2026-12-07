@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
-const migration = 'AddSkillVersionTransferMetadata1796321228940';
+const migration = 'AddSkillVersionTransferMetadata1796653895697';
 
 describe('Skill version transfer metadata migration', () => {
 	let dataSource: DataSource;
