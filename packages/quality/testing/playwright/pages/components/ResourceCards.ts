@@ -77,7 +77,17 @@ export class ResourceCards {
 		await this.getWorkflow(workflowName).getByTestId('workflow-card-name').click();
 	}
 
+	/** Click the name: in the Overview, the middle of a row is its project badge. */
+	async clickFirstWorkflowCard(): Promise<void> {
+		await this.getWorkflows().first().getByTestId('workflow-card-name').click();
+	}
+
+	/** Click the name: other cells of the row, such as the project badge, keep their clicks. */
 	async clickCredentialCard(credentialName: string): Promise<void> {
-		await this.getCredential(credentialName).getByTestId('card-content').click();
+		await this.getCredential(credentialName)
+			.getByTestId('card-content')
+			.locator('h2')
+			.filter({ hasText: credentialName })
+			.click();
 	}
 }

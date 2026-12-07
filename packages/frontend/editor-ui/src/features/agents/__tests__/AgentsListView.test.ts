@@ -125,7 +125,9 @@ vi.mock('@/app/stores/ui.store', () => ({
 	useUIStore: () => ({ openModalWithData: mocks.openModalWithData }),
 }));
 
-vi.mock('@n8n/i18n', () => ({
+// Other modules in the import graph read the real `i18n` export at load time.
+vi.mock('@n8n/i18n', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/i18n')>()),
 	useI18n: () => ({ baseText: (key: string) => key }),
 }));
 

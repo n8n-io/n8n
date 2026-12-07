@@ -64,9 +64,10 @@ export class SidebarPage extends BasePage {
 	/** Open a team project from the rail. Its item goes to the project's Workflows page. */
 	async clickProjectMenuItem(projectName: string) {
 		// Each project item is named after its project, also when the rail shows icons only.
-		await this.getProjectMenuItems()
-			.and(this.container.getByLabel(projectName, { exact: true }))
-			.click();
+		// The API helper adds a unique suffix to a project name: "Project 1 (a1B2c3D4)".
+		const escaped = projectName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		const label = new RegExp(`^${escaped}( \\([\\w-]{8}\\))?$`);
+		await this.getProjectMenuItems().and(this.container.getByLabel(label)).click();
 		await this.page.waitForURL(PROJECT_ROUTE);
 	}
 
@@ -74,6 +75,13 @@ export class SidebarPage extends BasePage {
 	async openProject(projectName: string) {
 		if (projectName === 'Personal') await this.clickPersonalMenuItem();
 		else await this.clickProjectMenuItem(projectName);
+	}
+
+	/** Show the rail as icons only, so narrow viewports keep their width for the page. */
+	async collapseRail(): Promise<void> {
+		const toggle = this.container.getByTestId('app-nav-rail-toggle');
+		if ((await toggle.getAttribute('aria-expanded')) === 'true') await toggle.click();
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 	}
 
 	getSettings(): Locator {
