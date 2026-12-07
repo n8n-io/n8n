@@ -197,10 +197,14 @@ export class ErrorReporter {
 	private expirationTimer?: NodeJS.Timeout;
 
 	/** Bounded cache of error stack-frame hashes, to deduplicate error reports. */
-	private seenErrors = new LruCache<string, true>(MAX_SEEN_ERRORS);
+	private seenErrors = new LruCache<string, symbol>(MAX_SEEN_ERRORS);
 
-	/** Errors already deduplicated before `captureException`, so `beforeSend` does not drop them again. */
-	private capturedByReporter = new WeakSet<Error>();
+	/**
+	 * Errors reserved in `seenErrors` before `captureException`, mapped to their hash and token.
+	 * Lets `beforeSend` skip re-checking deduplication for them and roll back the reservation if
+	 * the event is dropped before being sent.
+	 */
+	private capturedByReporter = new WeakMap<Error, { hash: string; token: symbol }>();
 
 	private report: (error: Error | string, options?: ErrorReportingOptions) => void;
 
@@ -416,25 +420,27 @@ export class ErrorReporter {
 
 		this.report = (error, options) => {
 			if (!shouldReportError(error)) return;
-			if (error instanceof Error) {
-				if (this.isDuplicateError(error)) return;
-				this.capturedByReporter.add(error);
-			}
+			if (error instanceof Error && !this.reserveError(error)) return;
 
-			if (options?.shouldIsolate) {
-				// The fork is a clone of the ambient isolation scope, so instance-level
-				// tags and user identity survive while request metadata is dropped.
-				withIsolationScope((isolationScope) => {
-					isolationScope.clearBreadcrumbs();
-					isolationScope.setSDKProcessingMetadata({
-						normalizedRequest: undefined,
-						ipAddress: undefined,
+			try {
+				if (options?.shouldIsolate) {
+					// The fork is a clone of the ambient isolation scope, so instance-level
+					// tags and user identity survive while request metadata is dropped.
+					withIsolationScope((isolationScope) => {
+						isolationScope.clearBreadcrumbs();
+						isolationScope.setSDKProcessingMetadata({
+							normalizedRequest: undefined,
+							ipAddress: undefined,
+						});
+						captureException(error, options);
 					});
-					captureException(error, options);
-				});
-				return;
+					return;
+				}
+				captureException(error, options);
+			} catch (captureError) {
+				this.releaseReservedError(error);
+				throw captureError;
 			}
-			captureException(error, options);
 		};
 		this.sentryActive = true;
 		this.beforeSendFilter = beforeSendFilter;
@@ -453,16 +459,25 @@ export class ErrorReporter {
 			originalException = await originalException.catch((error) => error as Error);
 		}
 
-		if (
-			this.beforeSendFilter?.(event, {
-				...hint,
-				originalException,
-			})
-		) {
-			return null;
+		try {
+			if (
+				this.beforeSendFilter?.(event, {
+					...hint,
+					originalException,
+				})
+			) {
+				this.releaseReservedError(originalException);
+				return null;
+			}
+		} catch (error) {
+			this.releaseReservedError(originalException);
+			throw error;
 		}
 
-		if (!shouldReportError(originalException)) return null;
+		if (!shouldReportError(originalException)) {
+			this.releaseReservedError(originalException);
+			return null;
+		}
 
 		if (originalException instanceof ApplicationError || originalException instanceof BaseError) {
 			this.extractEventDetailsFromN8nError(event, originalException);
@@ -502,11 +517,31 @@ export class ErrorReporter {
 		return createHash('sha1').update(`${error.name}\n${frames}`).digest('base64');
 	}
 
+	private reserveError(error: Error): boolean {
+		const eventHash = this.getStackHash(error);
+		if (!eventHash) return true;
+		if (this.seenErrors.get(eventHash) !== undefined) return false;
+		const token = Symbol();
+		this.seenErrors.set(eventHash, token);
+		this.capturedByReporter.set(error, { hash: eventHash, token });
+		return true;
+	}
+
+	private releaseReservedError(error: unknown): void {
+		if (!(error instanceof Error)) return;
+		const reservation = this.capturedByReporter.get(error);
+		if (!reservation) return;
+		this.capturedByReporter.delete(error);
+		if (this.seenErrors.get(reservation.hash) === reservation.token) {
+			this.seenErrors.delete(reservation.hash);
+		}
+	}
+
 	private isDuplicateError(error: Error): boolean {
 		const eventHash = this.getStackHash(error);
 		if (!eventHash) return false;
-		if (this.seenErrors.get(eventHash)) return true;
-		this.seenErrors.set(eventHash, true);
+		if (this.seenErrors.get(eventHash) !== undefined) return true;
+		this.seenErrors.set(eventHash, Symbol());
 		return false;
 	}
 

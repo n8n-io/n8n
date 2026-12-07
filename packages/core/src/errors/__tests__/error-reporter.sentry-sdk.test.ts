@@ -163,4 +163,33 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		expect(beforeSendDrops).toHaveLength(0);
 		expect(capturedEvents).toHaveLength(2);
 	});
+
+	it('allows a subsequent error with the same stack when beforeSendFilter drops the first one', async () => {
+		const reporter = await initSentry(0, {
+			beforeSendFilter: (_event, { originalException }) =>
+				originalException instanceof Error && originalException.message.includes('ignore-me'),
+		});
+		const client = getClient();
+		expect(client).toBeDefined();
+
+		const capturedEvents: ErrorEvent[] = [];
+		client!.on('beforeEnvelope', ([, items]) => {
+			for (const [header, item] of items) {
+				if (header.type === 'event') capturedEvents.push(item as ErrorEvent);
+			}
+		});
+
+		const makeError = (msg: string) => new UnexpectedError(msg);
+		const [droppedError, keptError] = ['ignore-me: task 1', 'real-bug: task 2'].map((msg) =>
+			makeError(msg),
+		);
+
+		reporter.error(droppedError);
+		await flush(1000);
+		expect(capturedEvents).toHaveLength(0);
+
+		reporter.error(keptError);
+		await flush(1000);
+		expect(capturedEvents).toHaveLength(1);
+	});
 });

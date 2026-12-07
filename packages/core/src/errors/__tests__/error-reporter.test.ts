@@ -711,9 +711,13 @@ describe('ErrorReporter', () => {
 		describe('pre-capture filtering', () => {
 			const node = mock<INode>();
 			let reporter: ErrorReporter;
-			const addedUncaughtListeners: NodeJS.UncaughtExceptionListener[] = [];
+			const suiteUncaughtListeners: NodeJS.UncaughtExceptionListener[] = [];
+			const testUncaughtListeners: NodeJS.UncaughtExceptionListener[] = [];
 
-			const createInitializedReporter = async () => {
+			const createInitializedReporter = async (
+				options: Partial<Parameters<ErrorReporter['init']>[0]> = {},
+				bucket = testUncaughtListeners,
+			) => {
 				const beforeListeners = new Set(process.listeners('uncaughtException'));
 				const instance = new ErrorReporter(mock(), mock());
 				await instance.init({
@@ -725,24 +729,32 @@ describe('ErrorReporter', () => {
 					withEventLoopBlockDetection: false,
 					tracesSampleRate: 0,
 					profilingEnabled: false,
+					...options,
 				});
 				for (const listener of process.listeners('uncaughtException')) {
 					if (!beforeListeners.has(listener)) {
-						addedUncaughtListeners.push(listener);
+						bucket.push(listener);
 					}
 				}
 				return instance;
 			};
 
 			beforeAll(async () => {
-				reporter = await createInitializedReporter();
+				reporter = await createInitializedReporter({}, suiteUncaughtListeners);
+			});
+
+			afterEach(() => {
+				for (const listener of testUncaughtListeners) {
+					process.off('uncaughtException', listener);
+				}
+				testUncaughtListeners.length = 0;
 			});
 
 			afterAll(() => {
-				for (const listener of addedUncaughtListeners) {
+				for (const listener of suiteUncaughtListeners) {
 					process.off('uncaughtException', listener);
 				}
-				addedUncaughtListeners.length = 0;
+				suiteUncaughtListeners.length = 0;
 			});
 
 			beforeEach(() => {
@@ -838,6 +850,144 @@ describe('ErrorReporter', () => {
 				// Entry 0 was evicted, so reporting it again calls captureException once more
 				boundedReporter.error(makeErrorWithFrame(0));
 				expect(captureException).toHaveBeenCalledTimes(2 + MAX_SEEN_ERRORS);
+			});
+
+			it('rolls back deduplication reservation when beforeSendFilter drops the event', async () => {
+				const beforeSendFilter = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false);
+				const filteredReporter = await createInitializedReporter({ beforeSendFilter });
+				const buildError = (id: string) => new Error(`Execution ${id} failed`);
+				const [firstError, secondError, thirdError] = ['1', '2', '3'].map((id) => buildError(id));
+
+				filteredReporter.error(firstError);
+				expect(captureException).toHaveBeenCalledTimes(1);
+
+				const firstResult = await filteredReporter.beforeSend({} as ErrorEvent, {
+					originalException: firstError,
+				});
+				expect(firstResult).toBeNull();
+
+				// Because the first error was dropped, the second error with the same stack must still be captured
+				filteredReporter.error(secondError);
+				expect(captureException).toHaveBeenCalledTimes(2);
+
+				const secondResult = await filteredReporter.beforeSend({} as ErrorEvent, {
+					originalException: secondError,
+				});
+				expect(secondResult).not.toBeNull();
+
+				// Once sent, a third error with the same stack is deduplicated before captureException
+				filteredReporter.error(thirdError);
+				expect(captureException).toHaveBeenCalledTimes(2);
+			});
+
+			it('rolls back deduplication reservation when beforeSendFilter throws', async () => {
+				const beforeSendFilter = vi
+					.fn()
+					.mockImplementationOnce(() => {
+						throw new Error('filter failed');
+					})
+					.mockReturnValueOnce(false);
+				const filteredReporter = await createInitializedReporter({ beforeSendFilter });
+				const buildError = (id: string) => new Error(`Run ${id} failed`);
+				const [firstError, secondError] = ['1', '2'].map((id) => buildError(id));
+
+				filteredReporter.error(firstError);
+				expect(captureException).toHaveBeenCalledTimes(1);
+
+				await expect(
+					filteredReporter.beforeSend({} as ErrorEvent, { originalException: firstError }),
+				).rejects.toThrow('filter failed');
+
+				filteredReporter.error(secondError);
+				expect(captureException).toHaveBeenCalledTimes(2);
+			});
+
+			it('rolls back deduplication reservation when beforeSend drops an error via shouldReportError', async () => {
+				const filteredReporter = await createInitializedReporter();
+				const buildError = (id: string) => new ApplicationError(`Run ${id} failed`);
+				const [firstError, secondError] = ['1', '2'].map((id) => buildError(id));
+
+				filteredReporter.error(firstError);
+				expect(captureException).toHaveBeenCalledTimes(1);
+
+				firstError.level = 'warning';
+				const firstResult = await filteredReporter.beforeSend({} as ErrorEvent, {
+					originalException: firstError,
+				});
+				expect(firstResult).toBeNull();
+
+				filteredReporter.error(secondError);
+				expect(captureException).toHaveBeenCalledTimes(2);
+			});
+
+			it('rolls back deduplication reservation when captureException throws', async () => {
+				const throwingReporter = await createInitializedReporter();
+				const buildError = (id: string) => new Error(`Capture ${id} failed`);
+				const [firstError, secondError] = ['1', '2'].map((id) => buildError(id));
+
+				vi.mocked(captureException).mockImplementationOnce(() => {
+					throw new Error('sentry failed');
+				});
+
+				expect(() => throwingReporter.error(firstError)).toThrow('sentry failed');
+
+				throwingReporter.error(secondError);
+				expect(captureException).toHaveBeenCalledTimes(2);
+			});
+
+			it('does not clear an existing sent deduplication entry when beforeSendFilter drops an SDK-captured error', async () => {
+				const beforeSendFilter = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+				const filteredReporter = await createInitializedReporter({ beforeSendFilter });
+				const buildError = (id: string) => new Error(`Sent ${id} failed`);
+				const [sentError, sdkFilteredError, laterError] = ['1', '2', '3'].map((id) =>
+					buildError(id),
+				);
+
+				filteredReporter.error(sentError);
+				expect(captureException).toHaveBeenCalledTimes(1);
+				expect(
+					await filteredReporter.beforeSend({} as ErrorEvent, { originalException: sentError }),
+				).not.toBeNull();
+
+				// SDK-captured error (bypassing reporter.error) dropped by beforeSendFilter
+				expect(
+					await filteredReporter.beforeSend({} as ErrorEvent, {
+						originalException: sdkFilteredError,
+					}),
+				).toBeNull();
+
+				// Existing sent deduplication entry must remain intact
+				filteredReporter.error(laterError);
+				expect(captureException).toHaveBeenCalledTimes(1);
+			});
+
+			it('handles errors without standard V8 stack frames or without a stack trace', async () => {
+				const customReporter = await createInitializedReporter();
+
+				const customStackA = new Error('msg A');
+				customStackA.stack = 'Error: msg A\nframe1@app.js:10:5';
+				const customStackB = new Error('msg B');
+				customStackB.stack = 'Error: msg B\nframe1@app.js:10:5';
+
+				customReporter.error(customStackA);
+				customReporter.error(customStackB);
+				expect(captureException).toHaveBeenCalledTimes(1);
+
+				const singleLineStack = new Error('single');
+				singleLineStack.stack = 'Error: single';
+				customReporter.error(singleLineStack);
+				expect(captureException).toHaveBeenCalledTimes(2);
+
+				const noStack = new Error('no stack');
+				noStack.stack = undefined;
+				customReporter.error(noStack);
+				customReporter.error(noStack);
+				expect(captureException).toHaveBeenCalledTimes(4);
+
+				const stringResult = await customReporter.beforeSend({} as ErrorEvent, {
+					originalException: 'raw message',
+				});
+				expect(stringResult).not.toBeNull();
 			});
 
 			it.each([
