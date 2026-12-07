@@ -11,7 +11,7 @@ import { Person, ServiceAccount, ServiceAccountDetails } from '@n8n/db';
 import type { Repository } from '@n8n/typeorm';
 import type { ErrorReporter } from 'n8n-core';
 import type { IWorkflowBase, Workflow } from 'n8n-workflow';
-import { UnexpectedError } from '@n8n/errors';
+import { BadRequestError, InternalServerError, UnexpectedError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { ExternalHooks, toWorkflowLifecycleHookActor } from '@/external-hooks';
@@ -239,6 +239,81 @@ describe('ExternalHooks', () => {
 			expect(options).toEqual({ level: 'fatal' });
 			expect(logger.error).toHaveBeenCalledWith(
 				'There was a problem running hook "workflow.postExecute"',
+			);
+		});
+
+		describe('user.profile.beforeUpdate (IAM-1455)', () => {
+			const profileUpdateArgs: [string, string, { firstName: string; lastName: string }] = [
+				'user-1',
+				'user@example.com',
+				{ firstName: 'Jane', lastName: 'Doe' },
+			];
+
+			it('should resolve without reporting when the hook succeeds', async () => {
+				const hook = vi.fn().mockResolvedValueOnce(undefined);
+				externalHooks.registerHook('user.profile.beforeUpdate', hook);
+
+				await externalHooks.run('user.profile.beforeUpdate', profileUpdateArgs);
+
+				expect(hook).toHaveBeenCalledWith(...profileUpdateArgs);
+				expect(errorReporter.error).not.toHaveBeenCalled();
+			});
+
+			// IAM-1455: External hooks throw duck-typed 4xx response errors to reject
+			// profile updates. Do not report these expected client errors as fatal.
+			it('should not report to errorReporter when rejecting with a duck-typed 4xx response error', async () => {
+				const hookError = Object.assign(new Error('Profile update rejected'), {
+					httpStatusCode: 400,
+					errorCode: 400,
+				});
+				externalHooks.registerHook(
+					'user.profile.beforeUpdate',
+					vi.fn().mockRejectedValueOnce(hookError),
+				);
+
+				await expect(
+					externalHooks.run('user.profile.beforeUpdate', profileUpdateArgs),
+				).rejects.toBe(hookError);
+
+				expect(errorReporter.error).not.toHaveBeenCalled();
+			});
+
+			// IAM-1455: Do not report expected 4xx ResponseError rejections as fatal.
+			it('should not report to errorReporter when rejecting with a BadRequestError', async () => {
+				const clientError = new BadRequestError('Invalid profile update');
+				externalHooks.registerHook(
+					'user.profile.beforeUpdate',
+					vi.fn().mockRejectedValueOnce(clientError),
+				);
+
+				await expect(
+					externalHooks.run('user.profile.beforeUpdate', profileUpdateArgs),
+				).rejects.toBe(clientError);
+
+				expect(errorReporter.error).not.toHaveBeenCalled();
+			});
+
+			it.each([
+				['TypeError', new TypeError('Cannot read properties of undefined')],
+				['InternalServerError', new InternalServerError('Upstream service error')],
+			])(
+				'should still report %s from user.profile.beforeUpdate as fatal',
+				async (_errorName, unexpectedError) => {
+					externalHooks.registerHook(
+						'user.profile.beforeUpdate',
+						vi.fn().mockRejectedValueOnce(unexpectedError),
+					);
+
+					await expect(
+						externalHooks.run('user.profile.beforeUpdate', profileUpdateArgs),
+					).rejects.toBe(unexpectedError);
+
+					expect(errorReporter.error).toHaveBeenCalledTimes(1);
+					const [reportedError, options] = errorReporter.error.mock.calls[0];
+					expect(reportedError).toBeInstanceOf(UnexpectedError);
+					expect((reportedError as UnexpectedError).cause).toBe(unexpectedError);
+					expect(options).toEqual({ level: 'fatal' });
+				},
 			);
 		});
 	});
