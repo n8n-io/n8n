@@ -3436,6 +3436,38 @@ describe('Canvas', () => {
 			expect(vueFlow.getNode('node-1')?.selected).toBe(true);
 		});
 
+		it('emits the id of a node that is selected', async () => {
+			const node = createCanvasNodeElement({ id: 'node-1' });
+			const { container, emitted } = renderComponent({ props: { nodes: [node] } });
+			await waitFor(() =>
+				expect(container.querySelector('[data-id="node-1"]')).toBeInTheDocument(),
+			);
+			const vueFlow = getTestVueFlow();
+
+			vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!]);
+
+			await waitFor(() =>
+				expect(emitted<[string | undefined]>()['update:node:selected']?.at(-1)).toEqual(['node-1']),
+			);
+		});
+
+		it('updates a node component instead of mounting it again when the node changes', async () => {
+			const node = createCanvasNodeElement({ id: 'node-1' });
+			const { container } = renderComponent({ props: { nodes: [node] } });
+			await waitFor(() =>
+				expect(container.querySelector('[data-test-id="canvas-node"]')).toBeInTheDocument(),
+			);
+			const nodeElement = container.querySelector('[data-test-id="canvas-node"]');
+			const vueFlow = getTestVueFlow();
+
+			vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!]);
+			await waitFor(() => expect(vueFlow.getNode('node-1')?.selected).toBe(true));
+			vueFlow.removeSelectedNodes();
+			await waitFor(() => expect(vueFlow.getNode('node-1')?.selected).toBe(false));
+
+			expect(container.querySelector('[data-test-id="canvas-node"]')).toBe(nodeElement);
+		});
+
 		it('emits its selection and does not write it to the canvas store', async () => {
 			const node = createCanvasNodeElement({ id: 'node-1' });
 			const { container, emitted } = renderComponent({ props: { nodes: [node] } });

@@ -118,6 +118,8 @@ import Edge from './elements/edges/CanvasEdge.vue';
 import Node from './elements/nodes/CanvasNode.vue';
 import CanvasNodeGroupTitleBar from './elements/groups/CanvasNodeGroupTitleBar.vue';
 import CanvasSelectionToolbar from './elements/selection/CanvasSelectionToolbar.vue';
+import CanvasElementSlots from './elements/CanvasElementSlots.vue';
+import { CANVAS_EDGE_TYPES, CANVAS_NODE_TYPES } from './elements/canvasElementTypes';
 import { useCanvasNodeGroupActions } from '../composables/useCanvasNodeGroupActions';
 import { useCanvasNodeGroupDrag } from '../composables/useCanvasNodeGroupDrag';
 import { useCanvasNodeGroupSelection } from '../composables/useCanvasNodeGroupSelection';
@@ -2205,56 +2207,9 @@ defineExpose({
 </script>
 
 <template>
-	<VueFlow
-		:id="id"
-		v-model:nodes="vueFlowNodes"
-		v-model:edges="vueFlowEdges"
-		:class="classes"
-		:style="selectionBoxStyle"
-		:connection-line-marker-end="MarkerType.ArrowClosed"
-		:connection-radius="60"
-		:connection-mode="ConnectionMode.Loose"
-		:connection-drag-threshold="0"
-		:pane-drag-threshold="0"
-		:edges-reconnectable="false"
-		:elevate-edges-on-select="false"
-		:auto-pan-on-selection="false"
-		:auto-pan-on-node-focus="false"
-		:pro-options="{ hideAttribution: true }"
-		:pan-on-drag="panningMouseButton"
-		pan-on-scroll
-		snap-to-grid
-		:snap-grid="[GRID_SIZE, GRID_SIZE]"
-		:min-zoom="0"
-		:max-zoom="experimentalNdvStore.isZoomedViewEnabled ? experimentalNdvStore.maxCanvasZoom : 4"
-		:selection-key-code="selectionKeyCode === true ? null : selectionKeyCode"
-		:selection-on-drag="selectionKeyCode === true"
-		:zoom-activation-key-code="zoomActivationKeyCode"
-		:pan-activation-key-code="panningKeyCode"
-		:disable-keyboard-a11y="true"
-		:delete-key-code="null"
-		data-test-id="canvas"
-		@connect-start="onConnectStart"
-		@connect="onConnect"
-		@connect-end="onConnectEnd"
-		@pane-click="onClickPane"
-		@pane-context-menu="onPaneContextMenu"
-		@move="onPaneMove"
-		@move-end="onPaneMoveEnd"
-		@node-drag-start="onNodeDragStart"
-		@node-drag="onNodeDrag"
-		@node-drag-stop="onNodeDragStop"
-		@node-click="onNodeClick"
-		@selection-drag-start="onSelectionDragStart"
-		@selection-drag="onSelectionDrag"
-		@selection-drag-stop="onSelectionDragStop"
-		@selection-end="onSelectionEnd"
-		@selection-context-menu="onOpenSelectionContextMenu"
-		@dragover="onDragOver"
-		@drop="onDrop"
-		@viewport-change="onViewportChange"
-	>
-		<template #node-canvas-node-group="nodeProps">
+	<!-- Stable node and edge types render these templates, see CanvasElementSlots.vue -->
+	<CanvasElementSlots>
+		<template #group="nodeProps">
 			<CanvasNodeGroupTitleBar
 				v-bind="nodeProps"
 				:data="groupNodeDataById[nodeProps.id]"
@@ -2273,7 +2228,7 @@ defineExpose({
 			/>
 		</template>
 
-		<template #node-canvas-node="nodeProps">
+		<template #node="nodeProps">
 			<slot name="node" v-bind="{ nodeProps: { ...nodeProps, data: nodeDataById[nodeProps.id] } }">
 				<Node
 					v-bind="nodeProps"
@@ -2309,7 +2264,7 @@ defineExpose({
 			</slot>
 		</template>
 
-		<template #edge-canvas-edge="edgeProps">
+		<template #edge="edgeProps">
 			<!-- Vue Flow 2 types edge data as optional. The mapping gives every canvas edge data. -->
 			<slot
 				v-if="edgeProps.data"
@@ -2330,65 +2285,121 @@ defineExpose({
 			</slot>
 		</template>
 
-		<template #connection-line="connectionLineProps">
-			<CanvasConnectionLine v-bind="connectionLineProps" />
-		</template>
+		<template #default>
+			<VueFlow
+				:node-types="CANVAS_NODE_TYPES"
+				:edge-types="CANVAS_EDGE_TYPES"
+				:id="id"
+				v-model:nodes="vueFlowNodes"
+				v-model:edges="vueFlowEdges"
+				:class="classes"
+				:style="selectionBoxStyle"
+				:connection-line-marker-end="MarkerType.ArrowClosed"
+				:connection-radius="60"
+				:connection-mode="ConnectionMode.Loose"
+				:connection-drag-threshold="0"
+				:pane-drag-threshold="0"
+				:edges-reconnectable="false"
+				:elevate-edges-on-select="false"
+				:auto-pan-on-selection="false"
+				:auto-pan-on-node-focus="false"
+				:pro-options="{ hideAttribution: true }"
+				:pan-on-drag="panningMouseButton"
+				pan-on-scroll
+				snap-to-grid
+				:snap-grid="[GRID_SIZE, GRID_SIZE]"
+				:min-zoom="0"
+				:max-zoom="
+					experimentalNdvStore.isZoomedViewEnabled ? experimentalNdvStore.maxCanvasZoom : 4
+				"
+				:selection-key-code="selectionKeyCode === true ? null : selectionKeyCode"
+				:selection-on-drag="selectionKeyCode === true"
+				:zoom-activation-key-code="zoomActivationKeyCode"
+				:pan-activation-key-code="panningKeyCode"
+				:disable-keyboard-a11y="true"
+				:delete-key-code="null"
+				data-test-id="canvas"
+				@connect-start="onConnectStart"
+				@connect="onConnect"
+				@connect-end="onConnectEnd"
+				@pane-click="onClickPane"
+				@pane-context-menu="onPaneContextMenu"
+				@move="onPaneMove"
+				@move-end="onPaneMoveEnd"
+				@node-drag-start="onNodeDragStart"
+				@node-drag="onNodeDrag"
+				@node-drag-stop="onNodeDragStop"
+				@node-click="onNodeClick"
+				@selection-drag-start="onSelectionDragStart"
+				@selection-drag="onSelectionDrag"
+				@selection-drag-stop="onSelectionDragStop"
+				@selection-end="onSelectionEnd"
+				@selection-context-menu="onOpenSelectionContextMenu"
+				@dragover="onDragOver"
+				@drop="onDrop"
+				@viewport-change="onViewportChange"
+			>
+				<template #connection-line="connectionLineProps">
+					<CanvasConnectionLine v-bind="connectionLineProps" />
+				</template>
 
-		<CanvasArrowHeadMarker :id="arrowHeadMarkerId" />
+				<CanvasArrowHeadMarker :id="arrowHeadMarkerId" />
 
-		<slot name="canvas-background" v-bind="{ viewport }">
-			<CanvasBackground :viewport="viewport" :striped="readOnly && stripedBackground" />
-		</slot>
+				<slot name="canvas-background" v-bind="{ viewport }">
+					<CanvasBackground :viewport="viewport" :striped="readOnly && stripedBackground" />
+				</slot>
 
-		<!-- A selection that is exactly one group acts through the group's own
+				<!-- A selection that is exactly one group acts through the group's own
 		toolbar; the selection toolbar would only duplicate it and cover it. -->
-		<CanvasSelectionToolbar
-			v-if="showNodeGroups && soleSelectedGroupId === null"
-			:selected-nodes="selectedInternalNodes"
-			:selection-bounds="selectionBoxBounds"
-			:read-only="readOnly || suppressInteraction"
-			@group-created="onNodeGroupCreated"
-			@extract-workflow="emit('extract-workflow', $event)"
-			@add-nodes-to-chat="onAddNodesToChat($event, 'selection_toolbar')"
-		/>
+				<CanvasSelectionToolbar
+					v-if="showNodeGroups && soleSelectedGroupId === null"
+					:selected-nodes="selectedInternalNodes"
+					:selection-bounds="selectionBoxBounds"
+					:read-only="readOnly || suppressInteraction"
+					@group-created="onNodeGroupCreated"
+					@extract-workflow="emit('extract-workflow', $event)"
+					@add-nodes-to-chat="onAddNodesToChat($event, 'selection_toolbar')"
+				/>
 
-		<Transition name="minimap">
-			<MiniMap
-				v-show="isMinimapVisible"
-				data-test-id="canvas-minimap"
-				aria-label="n8n Minimap"
-				:height="120"
-				:width="200"
-				position="bottom-left"
-				pannable
-				zoomable
-				:node-class-name="minimapNodeClassnameFn"
-				:node-border-radius="16"
-				@mouseenter="onMinimapMouseEnter"
-				@mouseleave="onMinimapMouseLeave"
-			/>
-		</Transition>
+				<Transition name="minimap">
+					<MiniMap
+						v-show="isMinimapVisible"
+						data-test-id="canvas-minimap"
+						aria-label="n8n Minimap"
+						:height="120"
+						:width="200"
+						position="bottom-left"
+						pannable
+						zoomable
+						:node-class-name="minimapNodeClassnameFn"
+						:node-border-radius="16"
+						@mouseenter="onMinimapMouseEnter"
+						@mouseleave="onMinimapMouseLeave"
+					/>
+				</Transition>
 
-		<CanvasControlButtons
-			v-if="!hideControls"
-			data-test-id="canvas-controls"
-			:class="$style.canvasControls"
-			:position="controlsPosition"
-			:show-interactive="false"
-			:zoom="viewport.zoom"
-			:read-only="readOnly"
-			:is-experimental-ndv-active="isExperimentalNdvActive"
-			@zoom-to-fit="onFitView"
-			@zoom-in="onZoomIn"
-			@zoom-out="onZoomOut"
-			@tidy-up="onTidyUp({ source: 'canvas-button' })"
-			@toggle-zoom-mode="onToggleZoomMode"
-		/>
+				<CanvasControlButtons
+					v-if="!hideControls"
+					data-test-id="canvas-controls"
+					:class="$style.canvasControls"
+					:position="controlsPosition"
+					:show-interactive="false"
+					:zoom="viewport.zoom"
+					:read-only="readOnly"
+					:is-experimental-ndv-active="isExperimentalNdvActive"
+					@zoom-to-fit="onFitView"
+					@zoom-in="onZoomIn"
+					@zoom-out="onZoomOut"
+					@tidy-up="onTidyUp({ source: 'canvas-button' })"
+					@toggle-zoom-mode="onToggleZoomMode"
+				/>
 
-		<Suspense>
-			<ContextMenu @action="onContextMenuAction" />
-		</Suspense>
-	</VueFlow>
+				<Suspense>
+					<ContextMenu @action="onContextMenuAction" />
+				</Suspense>
+			</VueFlow>
+		</template>
+	</CanvasElementSlots>
 </template>
 
 <style lang="scss" module>
