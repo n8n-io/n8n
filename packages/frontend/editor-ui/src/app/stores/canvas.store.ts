@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import type { XYPosition } from '@/Interface';
+import type { CanvasNodeOrGroup } from '@/features/workflows/canvas/canvas.types';
 import { useLoadingService } from '@/app/composables/useLoadingService';
 
 export const useCanvasStore = defineStore('canvas', () => {
@@ -21,15 +22,24 @@ export const useCanvasStore = defineStore('canvas', () => {
 		selectedGroupId.value = value;
 	}
 
+	// Selected nodes and groups of the main canvas, so surfaces beside it (e.g. the focus panel) can read them
+	const selectedNodes = ref<CanvasNodeOrGroup[]>([]);
+
+	function setSelectedNodes(value: CanvasNodeOrGroup[]) {
+		selectedNodes.value = value;
+	}
+
 	return {
 		newNodeInsertPosition,
 		isLoading: loadingService.isLoading,
 		hasRangeSelection: computed(() => hasRangeSelection.value),
 		selectedGroupId: computed(() => selectedGroupId.value),
+		selectedNodes: computed(() => selectedNodes.value),
 		startLoading: loadingService.startLoading,
 		setLoadingText: loadingService.setLoadingText,
 		stopLoading: loadingService.stopLoading,
 		setHasRangeSelection,
 		setSelectedGroupId,
+		setSelectedNodes,
 	};
 });

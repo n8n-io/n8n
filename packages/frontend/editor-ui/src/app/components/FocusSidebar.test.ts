@@ -16,7 +16,7 @@ import {
 	createWorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
 import { createTestingPinia } from '@pinia/testing';
-import { useVueFlow } from '@vue-flow/core';
+import { useCanvasStore } from '@/app/stores/canvas.store';
 import type { INodeProperties } from 'n8n-workflow';
 import { setActivePinia } from 'pinia';
 import { reactive, computed, ref, shallowRef } from 'vue';
@@ -198,11 +198,9 @@ describe('FocusSidebar', () => {
 
 		it('should show node name as focus tab label when node is selected but no parameter is focused', async () => {
 			const graphNode = createCanvasGraphNode({ id: 'n0' });
-			const vueFlow = useVueFlow('w0');
 			const rendered = renderComponent({});
 
-			vueFlow.addNodes([graphNode]);
-			vueFlow.addSelectedNodes([graphNode]);
+			useCanvasStore().setSelectedNodes([graphNode]);
 
 			await rendered.findByTestId('setup-panel-tabs');
 

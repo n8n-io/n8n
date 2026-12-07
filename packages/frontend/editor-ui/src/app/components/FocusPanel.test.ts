@@ -12,7 +12,7 @@ import {
 	createWorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
 import { createTestingPinia } from '@pinia/testing';
-import { useVueFlow } from '@vue-flow/core';
+import { useCanvasStore } from '@/app/stores/canvas.store';
 import type { INodeProperties } from 'n8n-workflow';
 import { setActivePinia } from 'pinia';
 import { reactive, computed, shallowRef } from 'vue';
@@ -150,11 +150,9 @@ describe('FocusPanel', () => {
 
 		it('should render node parameters when a node is selected on canvas', async () => {
 			const graphNode = createCanvasGraphNode({ id: 'n0' });
-			const vueFlow = useVueFlow('w0');
 			const rendered = renderComponent({});
 
-			vueFlow.addNodes([graphNode]);
-			vueFlow.addSelectedNodes([graphNode]);
+			useCanvasStore().setSelectedNodes([graphNode]);
 
 			expect(await rendered.findByTestId('node-parameters')).toBeInTheDocument();
 			expect(rendered.getAllByText('N0')).not.toHaveLength(0); // title in header
@@ -164,11 +162,9 @@ describe('FocusPanel', () => {
 
 		it('should render the parameters when a node is selected on canvas and a parameter is selected', async () => {
 			const graphNode = createCanvasGraphNode({ id: 'n0' });
-			const vueFlow = useVueFlow('w0');
 			const rendered = renderComponent({});
 
-			vueFlow.addNodes([graphNode]);
-			vueFlow.addSelectedNodes([graphNode]);
+			useCanvasStore().setSelectedNodes([graphNode]);
 
 			focusPanelStore.openWithFocusedNodeParameter({
 				nodeId: 'n0',

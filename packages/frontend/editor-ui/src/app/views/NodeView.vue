@@ -2171,6 +2171,7 @@ onBeforeUnmount(() => {
 			@update:logs:output-open="logsStore.toggleOutputOpen"
 			@update:has-range-selection="canvasStore.setHasRangeSelection"
 			@update:selected-group="canvasStore.setSelectedGroupId"
+			@update:selected-nodes="canvasStore.setSelectedNodes"
 			@open:sub-workflow="onOpenSubWorkflow"
 			@click:node="onClickNode"
 			@click:node:add="onClickNodeAdd"
