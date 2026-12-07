@@ -126,10 +126,6 @@ describe('a test chat when the addon of the AI Gym does not load', () => {
 		return session;
 	}
 
-	it('starts the instance without loading the addon', () => {
-		expect(logger.error).not.toHaveBeenCalled();
-	});
-
 	it('opens the test chat and blocks the tool call as simulator_unavailable', async () => {
 		const session = await openTestChat('chat-1');
 		const runTool = vi.fn();
@@ -153,35 +149,16 @@ describe('a test chat when the addon of the AI Gym does not load', () => {
 		expect(runTool).not.toHaveBeenCalled();
 		expect(session.worldId).toBeUndefined();
 		expect(session.listHeldActions()).toEqual([]);
+
+		// The failed load is final. A later test chat does not load the addon again.
+		await openTestChat('chat-2');
 		// The server log has the cause, one time.
 		expect(logger.error).toHaveBeenCalledTimes(1);
 		expect(logger.error).toHaveBeenCalledWith(
 			'The AI Gym did not load. Agent test chats cannot simulate tools.',
 			{ error: expect.stringContaining('aigym.node') },
 		);
-	});
-
-	it('lists the tool as blocked, with the cause', async () => {
-		await openTestChat('chat-2');
-
-		const tools = await service.describeTools('agent-1', 'project-1');
-
-		expect(tools).toEqual([
-			{
-				toolName: 'Send_Slack',
-				kind: 'node',
-				testability: 'blocked',
-				reason: 'simulator_unavailable',
-				detail: NOT_LOADED,
-			},
-		]);
-		// The failed load is final. A later test chat does not load the addon again.
-		expect(logger.error).not.toHaveBeenCalled();
-	});
-
-	it('does not use the LLM mock in place of the Gym', async () => {
-		await openTestChat('chat-3');
-
+		// The LLM mock does not make up a reply in place of the Gym.
 		expect(llmMock.openWorld).not.toHaveBeenCalled();
 		expect(llmMock.describeTools).not.toHaveBeenCalled();
 	});

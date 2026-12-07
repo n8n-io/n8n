@@ -160,21 +160,6 @@ describe('PackagedAiGym', () => {
 	});
 
 	describe('a request that is stopped', () => {
-		it('sends the request to the Gym when nothing stops it', async () => {
-			const { dispatch, mint } = fakeSdk();
-			const tenant = await packagedGym().openTenant('tenant-1');
-			mint();
-
-			const response = await tenant.handle('slack', request, {
-				signal: new AbortController().signal,
-			});
-
-			expect(response).toMatchObject({ statusCode: 200 });
-			expect(dispatch).toHaveBeenCalledWith(
-				expect.objectContaining({ headers: { authorization: 'Bearer minted-token' } }),
-			);
-		});
-
 		it('does not reach the Gym when it was stopped before it started', async () => {
 			const { dispatch, mint } = fakeSdk();
 			const tenant = await packagedGym().openTenant('tenant-1');

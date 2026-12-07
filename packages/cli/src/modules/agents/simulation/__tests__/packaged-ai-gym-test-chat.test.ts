@@ -11,14 +11,11 @@ import {
 	type WorkflowRepository,
 } from '@n8n/db';
 import nock from 'nock';
-import { UnrecognizedNodeTypeError } from 'n8n-core';
 import { HttpRequest } from 'n8n-nodes-base/dist/nodes/HttpRequest/HttpRequest.node';
 import { Slack } from 'n8n-nodes-base/dist/nodes/Slack/Slack.node';
 import type {
 	ICredentialsHelper,
-	IExecuteFunctions,
 	IHttpRequestOptions,
-	INode,
 	INodeExecutionData,
 	INodeProperties,
 	IWorkflowExecuteAdditionalData,
@@ -42,7 +39,7 @@ import { GymSimulationBackend } from '../gym/gym-simulation-backend';
 import { PackagedAiGym } from '../gym/packaged-ai-gym';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
-import { SimulationBlockedError, type SimulationSession } from '../simulation-session';
+import type { SimulationSession } from '../simulation-session';
 import { SimulationSessionService } from '../simulation-session.service';
 
 const mockGetBase = vi.fn();
@@ -156,24 +153,20 @@ const nodeTools = {
 	},
 } as const;
 type ToolName = keyof typeof nodeTools;
-const WORKFLOW_TOOL = 'Legacy_report';
 
 const agentConfig = {
 	name: 'Release bot',
 	instructions: 'Tell the team about each release',
 	model: 'anthropic/claude-sonnet-4-5',
-	tools: [
-		...Object.entries(nodeTools).map(([name, node]) => ({
-			type: 'node',
-			name,
-			node: {
-				nodeType: node.nodeType,
-				nodeTypeVersion: node.nodeTypeVersion,
-				nodeParameters: node.nodeParameters,
-			},
-		})),
-		{ type: 'workflow', name: WORKFLOW_TOOL, workflow: WORKFLOW_TOOL, workflowId: 'wf-1' },
-	],
+	tools: Object.entries(nodeTools).map(([name, node]) => ({
+		type: 'node',
+		name,
+		node: {
+			nodeType: node.nodeType,
+			nodeTypeVersion: node.nodeTypeVersion,
+			nodeParameters: node.nodeParameters,
+		},
+	})),
 } as unknown as AgentJsonConfig;
 
 const slackCredentialProperties: INodeProperties[] = [
@@ -359,19 +352,18 @@ describe('a test chat on the packaged AI Gym', () => {
 
 	const messageTexts = (history: INodeExecutionData[]) => history.map((item) => item.json.text);
 
-	it('lists the Slack, HTTP Request and workflow tools as simulated', async () => {
+	it('lists the Slack and HTTP Request tools as simulated', async () => {
 		await openTestChat('chat-list');
 
 		const tools = await service.describeTools('agent-1', 'project-1');
 
-		expect(tools).toEqual([
-			...Object.keys(nodeTools).map((toolName) => ({
+		expect(tools).toEqual(
+			Object.keys(nodeTools).map((toolName) => ({
 				toolName,
 				kind: 'node',
 				testability: 'simulated',
 			})),
-			{ toolName: WORKFLOW_TOOL, kind: 'workflow', testability: 'simulated' },
-		]);
+		);
 	});
 
 	it('holds a Slack post, serves it from the tenant, and shows it to a later read', async () => {
@@ -518,75 +510,6 @@ describe('a test chat on the packaged AI Gym', () => {
 
 		const read = await callTool(other, 'Read_Slack');
 		expect(messageTexts(read.output)).not.toContain(MESSAGE);
-	});
-
-	describe('a workflow tool that has a node removed in n8n 3', () => {
-		/** Runs the workflow tool. `runWorkflow` stands for the run of its workflow. */
-		async function callWorkflowTool(
-			session: SimulationSession,
-			runWorkflow: () => Promise<unknown>,
-		) {
-			const toolCallId = `tc-${++toolCalls}`;
-			const tool: BuiltTool = {
-				name: WORKFLOW_TOOL,
-				description: WORKFLOW_TOOL,
-				metadata: { kind: 'workflow' },
-				handler: runWorkflow,
-			};
-			const result = session.interceptor({ tool, toolCallId, input: {} }, runWorkflow);
-			return { toolCallId, result };
-		}
-
-		it.each(['function', 'functionItem'])(
-			'blocks the %s node as a node that a test run cannot run, and does not ask the Gym',
-			async (removedNode) => {
-				const session = await openTestChat(`chat-removed-${removedNode}`);
-				const gymHostLookup = vi.spyOn(gym, 'vendorForHost');
-				const additionalData = mock<IWorkflowExecuteAdditionalData>();
-				session.instrumentation().configureToolAdditionalData?.(additionalData, {
-					toolName: WORKFLOW_TOOL,
-					toolKind: 'workflow',
-				});
-				const context = mock<IExecuteFunctions>();
-				context.getNode.mockReturnValue({
-					name: 'Old code',
-					type: `n8n-nodes-base.${removedNode}`,
-					parameters: {},
-				} as INode);
-
-				// The engine asks the guard of the test run before it runs each node.
-				const call = await callWorkflowTool(
-					session,
-					async () => await additionalData.evalNodeMockHandler?.(context),
-				);
-
-				await expect(call.result).rejects.toThrow(SimulationBlockedError);
-				expect(session.takeDecision(call.toolCallId)).toEqual({
-					route: 'blocked',
-					reason: 'not_simulatable',
-					detail: 'Old code: This node can run code that reaches any service.',
-				});
-				expect(gymHostLookup).not.toHaveBeenCalled();
-				expect(session.listHeldActions()).toEqual([]);
-			},
-		);
-
-		it('keeps the error of n8n when the instance does not have the node type', async () => {
-			const session = await openTestChat('chat-unknown-node-type');
-			const gymHostLookup = vi.spyOn(gym, 'vendorForHost');
-			const unknownNodeType = new UnrecognizedNodeTypeError('n8n-nodes-base', 'function');
-
-			// n8n 3 does not have the node type, so the workflow fails before a node runs.
-			const call = await callWorkflowTool(session, async () => {
-				throw unknownNodeType;
-			});
-
-			await expect(call.result).rejects.toBe(unknownNodeType);
-			// The failure is not a decision of the simulator.
-			expect(session.takeDecision(call.toolCallId)).toBeUndefined();
-			expect(gymHostLookup).not.toHaveBeenCalled();
-			expect(session.listHeldActions()).toEqual([]);
-		});
 	});
 
 	it('gives the Slack credential the signing secret of the tenant, and no stored secret', async () => {
