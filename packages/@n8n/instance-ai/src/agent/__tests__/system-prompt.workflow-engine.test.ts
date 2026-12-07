@@ -95,6 +95,21 @@ describe('getSystemPrompt — workflow engine', () => {
 		expect(onV2Default).not.toContain(optIn);
 	});
 
+	it.each(['v1', 'v2'] as const)(
+		'keeps the engine out of user-facing text with %s as the default',
+		(newWorkflowEngine) => {
+			const prompt = getSystemPrompt({
+				engineSetup: { engineV2Available: true, newWorkflowEngine },
+			});
+
+			expect(prompt).toContain('### Talking to the user about engines');
+			expect(prompt).toContain(
+				'Do not mention engine v1, engine v2, `engineType` or `targetEngine` in your replies',
+			);
+			expect(prompt).not.toContain('tell the user why');
+		},
+	);
+
 	it('changes nothing else in the prompt', () => {
 		const engineSetup = { engineV2Available: true, newWorkflowEngine: 'v2' } as const;
 		const withEngine = getSystemPrompt({ engineSetup });
