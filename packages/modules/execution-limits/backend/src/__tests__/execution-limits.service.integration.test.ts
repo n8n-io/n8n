@@ -592,9 +592,6 @@ describe('ExecutionLimitsService', () => {
 					NotFoundError,
 				);
 				await expect(policyService.deletePolicy(own, USER_ID)).rejects.toThrow(NotFoundError);
-				await expect(
-					assignmentService.assignPolicyToScope(own, 'newProjects', USER_ID),
-				).rejects.toThrow(NotFoundError);
 			});
 		});
 
@@ -1475,6 +1472,27 @@ describe('ExecutionLimitsService', () => {
 			await expect(
 				assignmentService.assignPolicyToScope(UNKNOWN_POLICY_ID, 'newProjects', USER_ID),
 			).rejects.toThrow(NotFoundError);
+		});
+
+		it('rejects the project-specific limits of a project and keeps the scope policy', async () => {
+			const project = await createTeamProject();
+			const own = await setProjectSpecific(project.id, { periodUnit: 'month', maxExecutions: 10 });
+
+			await expect(
+				assignmentService.assignPolicyToScope(own, 'newProjects', USER_ID),
+			).rejects.toThrow(BadRequestError);
+			expect(await scopePolicy()).toEqual([]);
+		});
+
+		it('reads the id and name of the scope policy, and null when the scope has none', async () => {
+			const policyId = await insertPolicy({ name: 'Standard' });
+
+			expect(await assignmentService.getScopePolicy('newProjects')).toBeNull();
+			await assignmentService.assignPolicyToScope(policyId, 'newProjects', USER_ID);
+			expect(await assignmentService.getScopePolicy('newProjects')).toEqual({
+				id: policyId,
+				name: 'Standard',
+			});
 		});
 
 		it('leaves the projects that already have the policy as they are', async () => {

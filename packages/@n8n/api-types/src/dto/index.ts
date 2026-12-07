@@ -1000,6 +1000,8 @@ export {
 	ExecutionLimitPolicyListDto,
 	ExecutionLimitPolicyPageQueryDto,
 	ExecutionLimitPolicyProjectListDto,
+	ExecutionLimitScopePolicyDto,
+	PutExecutionLimitScopePolicyDto,
 	UnassignExecutionLimitPolicyProjectsQueryDto,
 	UpdateExecutionLimitPolicyDto,
 } from './execution-limits/execution-limit-policy.dto';

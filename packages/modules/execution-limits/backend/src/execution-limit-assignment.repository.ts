@@ -15,7 +15,13 @@ import {
 	type ExecutionLimitPolicyScope,
 } from './execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitPolicy } from './execution-limit-policy.entity';
-import type { ExecutionLimits, Page, PageRequest, ProjectOfPolicy } from './execution-limits.types';
+import type {
+	ExecutionLimits,
+	LimitPolicyRef,
+	Page,
+	PageRequest,
+	ProjectOfPolicy,
+} from './execution-limits.types';
 
 /** One assignment of a policy to a project, with the values of the policy. */
 export type PolicyAssignmentRow = ExecutionLimits & {
@@ -182,6 +188,16 @@ export class ExecutionLimitAssignmentRepository {
 		});
 
 		return row?.policyId ?? null;
+	}
+
+	/** Reads a shared policy or the project-specific limits of a project: a `null` name. */
+	async findPolicyRef(policyId: string, ctx: OperationContext): Promise<LimitPolicyRef | null> {
+		const row = await this.table.managerFor(ctx).findOne(ExecutionLimitPolicy, {
+			where: { id: policyId },
+			select: { id: true, name: true },
+		});
+
+		return row && { id: row.id, name: row.name };
 	}
 
 	async deleteScopeAssignment(

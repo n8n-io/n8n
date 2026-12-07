@@ -96,6 +96,7 @@ export const overrides = {
 	getDiscover: { exclude: 'Not reviewed yet' },
 	getExecution: { fields: { redactExecutionData: { default: true } } },
 	getExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
+	getExecutionLimitScopePolicy: { exclude: 'Not reviewed yet' },
 	getExecutionTags: { exclude: 'Not reviewed yet' },
 	getExecutions: {
 		default: true,
@@ -180,6 +181,7 @@ export const overrides = {
 	pushSourceControl: { exclude: 'Not reviewed yet' },
 	putCredentialTypeInstancePolicy: { exclude: 'Not reviewed yet' },
 	putCredentialTypeProjectPolicy: { exclude: 'Not reviewed yet' },
+	putExecutionLimitScopePolicy: { exclude: 'Not reviewed yet' },
 	putInstanceExecutionLimit: { exclude: 'Not reviewed yet' },
 	putNodeTypeInstancePolicy: { exclude: 'Not reviewed yet' },
 	putNodeTypeProjectPolicy: { exclude: 'Not reviewed yet' },

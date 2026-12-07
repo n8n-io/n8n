@@ -172,11 +172,27 @@ export class ExecutionLimitAssignmentService {
 		loginId?: string,
 	): Promise<void> {
 		await this.writer.commit(updatedBy, loginId, async (ctx) => {
-			const { id: storedId } = await this.getPolicyOrFail(policyId, ctx);
-			await this.assignmentRepository.replaceScopeAssignment(storedId, scope, ctx);
+			const policy = await this.assignmentRepository.findPolicyRef(policyId, ctx);
+			if (!policy) throw new NotFoundError(`The execution limit policy ${policyId} does not exist`);
+			if (policy.name === null) {
+				throw new BadRequestError(
+					`The execution limit policy ${policyId} holds the limits of one project. Give a scope a named policy.`,
+				);
+			}
+			await this.assignmentRepository.replaceScopeAssignment(policy.id, scope, ctx);
 
 			return unaudited(undefined);
 		});
+	}
+
+	async getScopePolicy(
+		scope: AssignablePolicyScope,
+	): Promise<Pick<SharedPolicy, 'id' | 'name'> | null> {
+		const policyId = await this.assignmentRepository.findScopePolicyId(scope, {});
+		if (policyId === null) return null;
+
+		const policy = await this.policyRepository.findSharedPolicy(policyId, {});
+		return policy && { id: policy.id, name: policy.name };
 	}
 
 	async unassignPolicyFromScope(
