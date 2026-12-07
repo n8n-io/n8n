@@ -1,4 +1,4 @@
-import { settleAbandonedToolCallsInMemory } from '@n8n/agents';
+import { OutputLimitReachedError, settleAbandonedToolCallsInMemory } from '@n8n/agents';
 import type { Message, ScopedMemoryTaskEvent } from '@n8n/agents';
 import {
 	type InstanceAiApprovalMode,
@@ -803,7 +803,11 @@ export class InstanceAiService {
 		 */
 		turnHadAttachments: boolean;
 		producedNoOutput: boolean;
+		error: unknown;
 	}): boolean {
+		// The runtime names a reached output limit, so this failure is known not to
+		// come from the files.
+		if (args.error instanceof OutputLimitReachedError) return false;
 		return args.turnHadAttachments && args.producedNoOutput;
 	}
 
@@ -3171,6 +3175,7 @@ export class InstanceAiService {
 			const attachmentRemoved = this.shouldDropTurnAttachments({
 				turnHadAttachments: turnHadFileAttachments,
 				producedNoOutput: result.status === 'errored' && outputText.length === 0,
+				error: terminalError,
 			})
 				? await this.dropTurnAttachments({ threadId, resourceId: user.id })
 				: undefined;
@@ -3343,6 +3348,7 @@ export class InstanceAiService {
 			const attachmentRemoved = this.shouldDropTurnAttachments({
 				turnHadAttachments: turnHadFileAttachments,
 				producedNoOutput: true,
+				error: terminalError,
 			})
 				? await this.dropTurnAttachments({ threadId, resourceId: user.id })
 				: undefined;
@@ -4269,6 +4275,7 @@ export class InstanceAiService {
 			const attachmentRemoved = this.shouldDropTurnAttachments({
 				turnHadAttachments: true,
 				producedNoOutput: result.status === 'errored' && outputText.length === 0,
+				error: terminalError,
 			})
 				? await this.dropTurnAttachments({
 						threadId: opts.threadId,
@@ -4474,6 +4481,7 @@ export class InstanceAiService {
 			const attachmentRemoved = this.shouldDropTurnAttachments({
 				turnHadAttachments: true,
 				producedNoOutput: !resumedRunProducedOutput,
+				error: terminalError,
 			})
 				? await this.dropTurnAttachments({
 						threadId: opts.threadId,
