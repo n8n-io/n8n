@@ -20,9 +20,10 @@ const SETTINGS: ExecutionLimitSettings = {
 	defaultProjectMaxExecutions: null,
 };
 
+const POLICY = { id: 'policy-1', name: 'Free tier' };
 const LIMITED = {
 	instance: { periodUnit: 'week', maxExecutions: 1000 },
-	project: { periodUnit: 'day', maxExecutions: 50 },
+	project: { periodUnit: 'day', maxExecutions: 50, policy: POLICY },
 };
 const UNLIMITED = { ...LIMITED, project: null };
 const row = (projectId: string, policyId: string, maxExecutions: number | null) => ({
@@ -129,7 +130,10 @@ describe('ExecutionLimitsSnapshot', () => {
 
 		await snapshot.reload();
 
-		expect(snapshot.read('limited')?.project?.maxExecutions).toBe(5);
+		expect(snapshot.read('limited')?.project).toMatchObject({
+			maxExecutions: 5,
+			policy: { id: 'low', name: 'name-low' },
+		});
 	});
 
 	describe('warning for projects with several policies', () => {
@@ -223,7 +227,7 @@ describe('ExecutionLimitsSnapshot', () => {
 				{ scope: { type: 'instance' }, limit: { periodUnit: 'week', maxExecutions: 1000 } },
 				{
 					scope: { type: 'project', projectId: 'limited' },
-					limit: { periodUnit: 'day', maxExecutions: 50 },
+					limit: { periodUnit: 'day', maxExecutions: 50, policy: POLICY },
 				},
 			]);
 

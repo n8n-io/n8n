@@ -6,41 +6,41 @@ import {
 	type ReviewUsageSource,
 } from './restrict-review/restrict-review.store';
 import type { TypeAccessRow } from './typeAccessTable.types';
-import { useBulkSelection, type SelectedType } from './useBulkSelection';
-import { usePendingTypeAccess, type PendingChange } from './usePendingTypeAccess';
+import type { SelectedType } from './useBulkSelection';
+import type { PendingChange, PendingTypeAccess } from './usePendingTypeAccess';
 import type { RestrictedTypeKind } from '../type-availability-policies.constants';
 
 type TypeAccessChangeOptions = {
+	pending: PendingTypeAccess;
 	/** The counts that the review shows before a type in use is restricted. */
 	usage: ReviewUsageSource;
-	/** The version of the access that the page shows, or `undefined` before the first read. */
-	accessVersion: () => number | undefined;
-	/** The rows that the page shows, with the pending picks applied. */
-	rows: () => readonly TypeAccessRow[];
+	/** The row that the page shows for a type, with its pending pick applied. */
+	rowOf: (name: string) => TypeAccessRow | undefined;
 	/** The access values that this page can set. All of them when not set. */
 	actions?: readonly PolicyAction[];
 	save: (names: string[], access: PolicyAction) => Promise<PolicySaveResult>;
+	/** Runs after a bulk change saves. `count` is how many types the save changed. */
+	onBulkSaved?: (access: PolicyAction, count: number) => void;
 };
 
 /** Changes the access of the types of one kind, for one row or for the selected rows. */
 export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAccessChangeOptions) {
 	const restrictReview = useRestrictReviewStore();
-	const { pending, start, settle, isUnsaved } = usePendingTypeAccess(options.accessVersion);
+	const { start, settle, isUnsaved } = options.pending;
 
 	/**
 	 * Gives the types the same access in one save. Types that cannot change here, or that already
 	 * have the access, are left out. A restriction saves only when `review` approves it. Returns
-	 * `true` when the save went through.
+	 * how many types the save changed, or `null` when nothing saved.
 	 */
 	async function applyChange(
 		selected: readonly SelectedType[],
 		access: PolicyAction,
 		review: (toChange: SelectedType[]) => Promise<boolean>,
-	): Promise<boolean> {
-		if (options.actions && !options.actions.includes(access)) return false;
+	): Promise<number | null> {
+		if (options.actions && !options.actions.includes(access)) return null;
 
-		const byName = new Map(options.rows().map((row) => [row.name, row]));
-		const editable = selected.filter(({ name }) => byName.get(name)?.editable);
+		const editable = selected.filter(({ name }) => options.rowOf(name)?.editable);
 		// A restriction that still waits for its review does not show yet, so the filter below
 		// would drop the choice that replaces it.
 		if (access !== 'deny') {
@@ -52,17 +52,17 @@ export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAcce
 
 		// A save of the current access is not a no-op: the server can add a rule that names the type.
 		const toChange = editable.filter(
-			({ name }) => byName.get(name)?.access !== access || isUnsaved(name),
+			({ name }) => options.rowOf(name)?.access !== access || isUnsaved(name),
 		);
-		if (toChange.length === 0) return false;
+		if (toChange.length === 0) return null;
 		// A refused review leaves no pending entry, so the rows keep their access.
-		if (access === 'deny' && !(await review(toChange))) return false;
+		if (access === 'deny' && !(await review(toChange))) return null;
 
 		const names = toChange.map(({ name }) => name);
 		const changes = names.map((name): [string, PendingChange] => [name, start(name, access)]);
 		const result = await options.save(names, access);
-		settle(changes, result.status === 'saved' ? result.version : undefined);
-		return result.status === 'saved';
+		settle(changes);
+		return result.status === 'saved' ? names.length : null;
 	}
 
 	/** `label` names the type in the review that asks before a type in use is restricted. */
@@ -80,20 +80,21 @@ export function useTypeAccessChanges(kind: RestrictedTypeKind, options: TypeAcce
 		selected: readonly SelectedType[],
 		access: PolicyAction,
 	): Promise<boolean> {
-		return await applyChange(
+		const count = await applyChange(
 			selected,
 			access,
 			async (toChange) => await restrictReview.reviewBulkRestrict(options.usage, kind, toChange),
 		);
+		if (count === null) return false;
+		options.onBulkSaved?.(access, count);
+		return true;
 	}
 
 	const isChecking = (typeName: string) => restrictReview.isChecking(kind, typeName);
 
 	return {
-		pending,
 		isChecking,
 		changeAccess,
 		changeAccessMany,
-		...useBulkSelection(changeAccessMany),
 	};
 }

@@ -1608,16 +1608,25 @@ describe('invokeWebhook', () => {
 
 	it.each([
 		{
-			name: 'masks an internal error',
+			name: 'masks and reports an internal error',
 			error: new Error('private details'),
 			expectedMessage: 'Workflow Webhook Error: Workflow could not be started!',
+			shouldReport: true,
 		},
 		{
-			name: 'exposes a workflow configuration error',
-			error: new WorkflowConfigurationError(workflowStartNode, new Error('bad setup')),
-			expectedMessage: 'bad setup',
+			name: 'exposes a workflow configuration error without reporting it',
+			error: new WorkflowConfigurationError(
+				workflowStartNode,
+				new Error('Unused Respond to Webhook node found in the workflow'),
+				{
+					description:
+						'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
+				},
+			),
+			expectedMessage: 'Unused Respond to Webhook node found in the workflow',
+			shouldReport: false,
 		},
-	])('$name', async ({ error, expectedMessage }) => {
+	])('$name', async ({ error, expectedMessage, shouldReport }) => {
 		webhookService.runWebhook.mockRejectedValue(error);
 		const responseCallback = vi.fn();
 		const responder = new WebhookResponder(responseCallback);
@@ -1634,7 +1643,7 @@ describe('invokeWebhook', () => {
 		});
 
 		expect(responseCallback).toHaveBeenCalledWith(
-			expect.objectContaining({ message: expect.stringContaining(expectedMessage) }),
+			expect.objectContaining({ message: expectedMessage }),
 			{},
 		);
 		expect(responder.hasResponded).toBe(true);
@@ -1646,6 +1655,26 @@ describe('invokeWebhook', () => {
 		expect(result.runExecutionDataChanges.resultData).toEqual(
 			expect.objectContaining({ lastNodeExecuted: 'Webhook', error: expect.any(Object) }),
 		);
+		if (shouldReport) {
+			expect(Container.get(ErrorReporter).error).toHaveBeenCalledWith(error, {
+				extra: {
+					nodeName: workflowStartNode.name,
+					nodeType: workflowStartNode.type,
+					nodeVersion: workflowStartNode.typeVersion,
+					workflowId: WORKFLOW_ID,
+				},
+			});
+		} else {
+			expect(Container.get(ErrorReporter).error).not.toHaveBeenCalled();
+			expect(result.runExecutionDataChanges.resultData?.error).toEqual(
+				expect.objectContaining({
+					name: 'WorkflowConfigurationError',
+					message: 'Unused Respond to Webhook node found in the workflow',
+					description:
+						'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
+				}),
+			);
+		}
 		expect(workflowStatisticsService.emit).not.toHaveBeenCalledWith(
 			'nodeFetchedData',
 			expect.any(Object),

@@ -24,7 +24,10 @@ const loadedLimits = ({ instance, projects }: Units) =>
 	new LoadedLimits(
 		{ periodUnit: instance ?? 'month', maxExecutions: instance === null ? null : 1000 },
 		new Map(
-			projects.map(([projectId, periodUnit]) => [projectId, { periodUnit, maxExecutions: 10 }]),
+			projects.map(([projectId, periodUnit]) => [
+				projectId,
+				{ periodUnit, maxExecutions: 10, policy: { id: `policy-${projectId}`, name: null } },
+			]),
 		),
 	);
 

@@ -2,23 +2,32 @@ import type { ExecutionLimitPeriodUnit, ExecutionLimitSettings } from '@n8n/api-
 
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
 
-/** The execution limit of one project, as stored. */
-export type ProjectLimit = {
-	projectId: string;
-	maxExecutions: number;
-};
-
 /** The limits of a shared policy or of one project. A `null` maximum means no limit. */
 export type ExecutionLimits = {
 	periodUnit: ExecutionLimitPeriodUnit;
 	maxExecutions: number | null;
 };
 
+/** The policy that sets a project limit. A `null` name means the own limits of the project. */
+export type LimitPolicyRef = { id: string; name: string | null };
+
+/** The limits of one project, with the policy that sets them. */
+export type ProjectLimits = ExecutionLimits & { policy: LimitPolicyRef };
+
 /** What an admin sets on a shared policy. */
 export type SharedPolicyInput = ExecutionLimits & { name: string };
 
 /** A named policy that an admin can give to many projects. */
 export type SharedPolicy = SharedPolicyInput & { id: string };
+
+export type SharedPolicyWithProjectCount = SharedPolicy & { projectCount: number };
+
+export type ProjectOfPolicy = { id: string; name: string };
+
+export type PageRequest = { offset: number; limit: number };
+
+/** One page of items, and the number of items on all pages. */
+export type Page<T> = { items: T[]; count: number };
 
 /** The scope that a write can assign a policy to. */
 export type AssignablePolicyScope = Extract<ExecutionLimitPolicyScope, 'newProjects'>;
@@ -30,7 +39,7 @@ export type AssignablePolicyScope = Extract<ExecutionLimitPolicyScope, 'newProje
  */
 export type ApplicableLimits = {
 	instance: ExecutionLimits | null;
-	project: ExecutionLimits | null;
+	project: ProjectLimits | null;
 };
 
 export type ExecutionLimitField =

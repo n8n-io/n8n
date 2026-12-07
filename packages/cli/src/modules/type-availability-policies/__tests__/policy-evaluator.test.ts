@@ -1,6 +1,7 @@
 import {
 	evaluateComposedType,
 	evaluateType,
+	isProjectAllowBlocked,
 	partitionTypesByAction,
 	type PolicedType,
 	type ScopePolicy,
@@ -475,6 +476,67 @@ describe('evaluateComposedType', () => {
 			matchedRuleId: 'project-allow',
 			optInAvailable: false,
 		});
+	});
+});
+
+describe('isProjectAllowBlocked', () => {
+	const TYPE = 'n8n-nodes-base.slack';
+	const rules = (...list: PolicyRule[]) => attachment({ rules: list });
+	const denySlack: PolicyRule = {
+		id: 'instance-deny',
+		action: 'deny',
+		selector: { kind: 'name', value: TYPE },
+	};
+	const allowSlack: PolicyRule = {
+		id: 'project-allow',
+		action: 'allow',
+		selector: { kind: 'name', value: TYPE },
+	};
+	const allowPackage: PolicyRule = {
+		id: 'project-allow-base',
+		action: 'allow',
+		selector: { kind: 'package', value: 'n8n-nodes-base' },
+	};
+
+	it('is true for a project allow rule on a type that the instance denies', () => {
+		const instance = scopePolicy({ attachments: [rules(denySlack)] });
+		const project = scopePolicy({ attachments: [rules(allowSlack)] });
+
+		expect(isProjectAllowBlocked(instance, project, type(TYPE))).toBe(true);
+	});
+
+	it('is true for a project package rule that matches a type the instance denies', () => {
+		const instance = scopePolicy({ attachments: [rules(denySlack)] });
+		const project = scopePolicy({ attachments: [rules(allowPackage)] });
+
+		expect(isProjectAllowBlocked(instance, project, type(TYPE))).toBe(true);
+	});
+
+	it('is false when a project deny rule matches the type first', () => {
+		const instance = scopePolicy({ attachments: [rules(denySlack)] });
+		const denyFirst: PolicyRule = { ...allowSlack, id: 'project-deny', action: 'deny' };
+		const project = scopePolicy({ attachments: [rules(denyFirst, allowPackage)] });
+
+		expect(isProjectAllowBlocked(instance, project, type(TYPE))).toBe(false);
+	});
+
+	it('is false for a bare project allow default', () => {
+		const instance = scopePolicy({ attachments: [rules(denySlack)] });
+
+		expect(isProjectAllowBlocked(instance, scopePolicy(), type(TYPE))).toBe(false);
+	});
+
+	it('is false when the instance allows the type', () => {
+		const project = scopePolicy({ attachments: [rules(allowSlack)] });
+
+		expect(isProjectAllowBlocked(scopePolicy(), project, type(TYPE))).toBe(false);
+	});
+
+	it('is false when the instance delegates the type, because the project allow applies', () => {
+		const instance = scopePolicy({ defaultAction: 'delegate' });
+		const project = scopePolicy({ attachments: [rules(allowSlack)] });
+
+		expect(isProjectAllowBlocked(instance, project, type(TYPE))).toBe(false);
 	});
 });
 

@@ -6,6 +6,8 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
 
+import { ExecutionLimitAssignmentRepository } from '../execution-limit-assignment.repository';
+import { ExecutionLimitAssignmentService } from '../execution-limit-assignment.service';
 import { ExecutionLimitInstanceUsage } from '../execution-limit-instance-usage.entity';
 import { ExecutionLimitUsage } from '../execution-limit-usage.entity';
 import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
@@ -24,6 +26,7 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 	const admissionOf = (projectId: string) => ({
 		artifact: { kind: 'workflow' as const, id: 'wf-1', name: 'Nightly sync' },
 		projectId,
+		projectType: 'team' as const,
 		mode: 'trigger' as const,
 		source: null,
 		engine: 'v1' as const,
@@ -99,7 +102,8 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 
 	it('refuses a run of a project with a policy at its limit and allows a project with none', async () => {
 		const [limited, free] = [await createTeamProject(), await createTeamProject()];
-		await assignPolicyToProject(await insertPolicy({ maxExecutions: 5 }), limited.id);
+		const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 5 });
+		await assignPolicyToProject(policyId, limited.id);
 		const usageRows = Container.get(DataSource).getRepository(ExecutionLimitUsage);
 		await usageRows.insert([
 			{ ...usageRow(5), projectId: limited.id },
@@ -112,9 +116,38 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 		await usageRows.clear();
 
 		expect((await admit(limited.id)).violations).toEqual([
-			expect.objectContaining({ scope: 'project', projectId: limited.id, limit: 5, usage: 5 }),
+			expect.objectContaining({
+				scope: 'project',
+				projectId: limited.id,
+				limit: 5,
+				usage: 5,
+				policyId,
+				policyName: 'Free tier',
+			}),
 		]);
 		expect((await admit(free.id)).violations).toEqual([]);
+	});
+
+	it('names no policy when the project has its own limits', async () => {
+		const project = await createTeamProject();
+		await Container.get(ExecutionLimitAssignmentService).setProjectSpecificLimits(
+			project.id,
+			{ periodUnit: 'month', maxExecutions: 5 },
+			null,
+		);
+		const [own] = await Container.get(ExecutionLimitAssignmentRepository).findAssignmentsOfProjects(
+			[project.id],
+			{},
+		);
+		await Container.get(DataSource)
+			.getRepository(ExecutionLimitUsage)
+			.insert({ ...usageRow(5), projectId: project.id });
+		await Container.get(ExecutionLimitsSnapshot).reload();
+		await Container.get(ExecutionUsageCache).refresh();
+
+		expect((await admit(project.id)).violations).toEqual([
+			expect.objectContaining({ scope: 'project', policyId: own.policyId, policyName: null }),
+		]);
 	});
 
 	it('refuses a run above the limit when the licence turns on after an unlicensed boot', async () => {

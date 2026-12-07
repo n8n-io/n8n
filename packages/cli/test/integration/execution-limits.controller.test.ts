@@ -10,10 +10,9 @@ import { createAdmin, createMember, createOwner, createUser } from '@test-integr
 import * as utils from '@test-integration/utils';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['execution-limits', 'project'],
+	endpointGroups: ['execution-limits'],
 	modules: ['execution-limits'],
-	enabledFeatures: [LICENSE_FEATURES.EXECUTION_LIMITS, LICENSE_FEATURES.PROJECT_ROLE_ADMIN],
-	quotas: { 'quota:maxTeamProjects': -1 },
+	enabledFeatures: [LICENSE_FEATURES.EXECUTION_LIMITS],
 });
 
 const INSTANCE_PATH = '/execution-limits/instance';
@@ -53,7 +52,7 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
-	await testDb.truncate(['Settings', 'ExecutionLimitAudit', 'ProjectExecutionLimit']);
+	await testDb.truncate(['Settings', 'ExecutionLimitAudit']);
 	await instanceUsageTable().clear();
 });
 
@@ -185,27 +184,6 @@ describe('Internal API /rest/execution-limits/instance', () => {
 				})
 			).statusCode,
 		).toBe(403);
-	});
-
-	test('applies defaultProjectMaxExecutions set via PUT to a newly created team project', async () => {
-		const updateResponse = await testServer.authAgentFor(owner).put(INSTANCE_PATH).send({
-			periodUnit: 'month',
-			maxExecutions: 10_000,
-			defaultProjectMaxExecutions: 250,
-		});
-		expect(updateResponse.statusCode).toBe(200);
-
-		const createProjectResponse = await testServer
-			.authAgentFor(owner)
-			.post('/projects')
-			.send({ name: 'Team With Default Limit' });
-		expect(createProjectResponse.statusCode).toBe(200);
-
-		const projectId = createProjectResponse.body.data.id as string;
-		const limits = await Container.get(DataSource)
-			.getRepository('ProjectExecutionLimit')
-			.find({ select: ['projectId', 'maxExecutions'], where: { projectId } });
-		expect(limits).toEqual([{ projectId, maxExecutions: 250 }]);
 	});
 });
 

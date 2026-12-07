@@ -4,7 +4,6 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nDropdownMenu,
-	N8nHeading,
 	N8nIcon,
 	N8nMarkdown,
 	N8nTabs,
@@ -140,9 +139,9 @@ function onTabChange(tab: string) {
 	<section :class="$style.detail" data-test-id="self-healing-result-content">
 		<div :class="$style.columnTitle">
 			<span :class="[$style.statusDot, $style[statusClass]]" role="img" :aria-label="statusLabel" />
-			<N8nHeading bold tag="h2" size="xlarge" data-test-id="self-healing-result-title">
+			<N8nText bold tag="h2" step="xl" data-test-id="self-healing-result-title">
 				{{ detail.summary }}
-			</N8nHeading>
+			</N8nText>
 		</div>
 		<slot name="notice" />
 		<div :class="$style.container">

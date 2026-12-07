@@ -1,3 +1,4 @@
+import type { ProjectType } from '@n8n/api-types';
 import type { PolicyCleared } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -43,6 +44,7 @@ export class WorkflowPreExecute {
 		source?: WorkflowExecutionSource,
 		pinData?: IPinData,
 		projectId?: string,
+		projectType?: ProjectType,
 	): Promise<PreExecuteResult> {
 		// A refused run must not reach the hook, where n8n Cloud counts its quota.
 		let admission: PreExecuteResult['admission'];
@@ -52,6 +54,7 @@ export class WorkflowPreExecute {
 				mode,
 				source,
 				projectId,
+				projectType,
 			});
 		} catch (error) {
 			// A failed check is not a refusal, so it stays unwrapped.

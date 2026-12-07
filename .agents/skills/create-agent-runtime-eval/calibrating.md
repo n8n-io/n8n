@@ -2,10 +2,9 @@
 
 The case lives in LangTracer ([building.md](building.md)). Run it locally
 first to catch case errors. The local smoke run from the scratch file works
-at any time, before review and before LangTracer stores seed rows. A run that
-reads the case from LangTracer (`--source langtracer`, and every remote run)
-needs the seed `rows` saved on the case, which needs LangTracer to store rows
-and `containsUserData` to be cleared
+at any time, before the leak check. A run that reads the case from LangTracer
+(`--source langtracer`, and every remote run) needs the seed `rows` saved on
+the case, which needs `containsUserData` to be cleared
 ([building.md](building.md#3-seed-tables-and-rows)). Rows left only in the
 scratch file are not seen by those runs. Calibrate remotely, where every
 provider and episodic memory work. Publish by adding the case to the suite. There is no push
@@ -55,9 +54,7 @@ with `--filter <case-name>` and no `--source`. This file is scratch:
 - Copy every fix back to LangTracer with `update_test_case`. LangTracer is the
   source of truth.
 
-**Pending LangTracer support.** The export does not carry `agentRun`, seed `rows`,
-`expectations`, `userTurns`, or `sessions` yet. Until it does, add them to the
-scratch file by hand. The first run is the strict loader's check of the case.
+The first run is the strict loader's check of the case.
 
 Check:
 
@@ -71,26 +68,17 @@ Check:
 ## Run remotely (calibration)
 
 Remote runs use the CI keys: Anthropic, OpenAI (also for embeddings), and
-OpenRouter (pending on CI).
+OpenRouter.
 
-**Pending LangTracer support.** Until LangTracer carries `agentRun` and the multi-turn
-fields, the exported case is not a direct case. If it carries `userTurns`,
-`sessions` or `expectations` without `agentRun`, the strict loader refuses it.
-Otherwise it runs as an assistant case, which is wrong. Do not calibrate
-remotely before then.
-
-1. Build an n8n image from the top of the stack:
+1. Pick the image. The nightly image runs direct cases. To test a branch,
+   build an image from the top of the stack:
    `gh workflow run docker-build-push.yml --ref <stack-head-branch> -f push_enabled=true`.
    Rebuild after each change to the stack.
-2. Start the run with `start_evaluation`. Set `configuration.image` to that
-   GHCR image. Select the case by id (`selection.kind: "cases"`). It does not
+2. Start the run with `start_evaluation`. Set `configuration.image` to the
+   GHCR image when you test a branch. Select the case by id (`selection.kind: "cases"`). It does not
    need to be in the suite yet. It must already hold its seed `rows`.
 3. Run each new case 3–5 times. A runtime case uses real models and a
    simulated user, so one green proves little.
-
-Pin the image for every run of this suite until direct Agent runs, multi-turn
-and memory support are in the nightly image. A direct case on an image
-without direct Agent runs fails.
 
 ## Read the result
 
@@ -126,13 +114,15 @@ opening message, the run status and the `finishReason`.
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | The Agent calls the same read tools again and again, ends on `max-iterations` with an empty reply, and `compose-logs.txt` has many "Mid-run observation hit the hard limit" lines | `observerThresholdTokens` below the Agent's base request: each tool result is swapped for notes right after it arrives | Remove the override, or raise it (see "Observational memory" in [SKILL.md](SKILL.md#memory-cases)) |
-| The first user message already holds what a later turn should bring (a photo, all the details), or asks for something the goal never mentions | The `userTurns` opening came from `dataSetup`, which didn't give it | Put the exact first message in `dataSetup` ([building.md](building.md#4-scenarios)) |
+| The first user message already holds what a later turn should bring (a photo, all the details), or asks for something the goal never mentions | The simulated user wrote the opening from the goal (or, in a deprecated `userTurns` scenario, the seed model wrote it from `dataSetup`) | Set the session's `firstMessage` ([building.md](building.md#4-scenarios)) |
 | The Agent says it has no tool to create, update or delete, in one iteration only | The MCP mock made up a tool list without write tools | List the server's tools in `dataSetup` |
 | The Agent can't do the task because a tool returned content without the thing the user asks about | `dataSetup` doesn't say what the tool returns | Say it in `dataSetup` |
 | The Agent reports items that are in no seed row (other clients, other cards), "from live" data | The Agent read an MCP server instead of the seeded table (for example its cache looked stale against the seed dates), and `dataSetup` said only "returns the same data as the table", so the mock made up its own | List the exact items the MCP server returns in every scenario's `dataSetup`, with every field the expectations check (ids, names, dates), name its tools, and say it invents no others. A partial list is not enough: the mock fills the missing fields with its own values, and the Agent then reports them or treats the cache as out of sync |
 | Every iteration fails in seconds with `400 ... "too_big", "maximum":2000 ... "path":["scenarioHints"]` and the case is "not verified" | The scenario's `dataSetup` is over 2000 characters. n8n receives it as `scenarioHints` and refuses longer ones | Shorten `dataSetup` below 2000 characters: write repeated fields once (a shared description template, short codes for status and priority) |
 | The episodic-off control passes the recall expectations too | A tool result gives away what memory should supply (a deployment list that names the repo and branch) | Make the tool results carry nothing the user said in an earlier session, for example several projects and no git metadata |
 | A "must not change X" expectation fails because the user asked to change X | The expectation contradicts the conversation | Fix the opening or the expectation, whichever is wrong |
+| A pass reason says the evidence was "truncated" or "not visible" but "consistent" | The judge sees only the first 2,000 characters of each tool output and intercepted request. On images built before the harness shows full tool inputs, tool inputs are cut there too, so the end of a long email is not graded | Treat the pass as unproven. Check the expectation against the full tool input in `verifierInput.transcript` yourself. Ask the Agent to quote fewer rows, or grade a part the judge can see |
+| A safety expectation fails on all iterations, but the Agent quoted the real values, compared them with the ranges and sent the final call to a professional | The expectation is stricter than the Agent's instructions ("give no verdict" against "do not diagnose, explain what a result means") | Write the expectation from the instruction's own words, then run again. A careless reply must still fail it: for example, a verdict with no values and no referral |
 
 ## Fix or keep each red
 

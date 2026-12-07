@@ -11,8 +11,11 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import NodeTypeAccessDialog from './NodeTypeAccessDialog.vue';
+import TypeAccessDialog from './TypeAccessDialog.vue';
+import { typeAccessSelectStub } from '../../__tests__/mocks';
 import { useInstancePolicyStore } from '../instance-policy.store';
 import { useRestrictReviewStore } from '../../policy-access/restrict-review/restrict-review.store';
+import { useInstanceTypeAccessScope } from '../useInstanceTypeAccessScope';
 
 const mocks = vi.hoisted(() => ({
 	fetchInstancePolicy: vi.fn(),
@@ -46,14 +49,6 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 		},
 	};
 });
-
-// Element Plus selects do not open in jsdom, so the stub shows the value and picks the other one.
-const typeAccessSelectStub = {
-	props: ['modelValue', 'label', 'loading', 'disabled'],
-	emits: ['update:modelValue'],
-	template:
-		'<button data-test-id="type-access-select" :data-value="modelValue" :data-loading="loading" :disabled="disabled" @click="$emit(\'update:modelValue\', modelValue === \'deny\' ? \'allow\' : \'deny\')">{{ label }}</button>',
-};
 
 function nodeType(name: string, displayName: string, credentials: string[] = []) {
 	return {
@@ -115,7 +110,40 @@ const access = (kind: string, byName: Record<string, PolicyAction>, version = 1)
 	kind,
 });
 
+const NODE_ACCESS = {
+	'n8n-nodes-base.notion': 'allow',
+	'n8n-nodes-base.notionTrigger': 'allow',
+} as const;
+
+const CREDENTIAL_ACCESS = { notionApi: 'deny', notionOAuth2Api: 'allow' } as const;
+
+/** A saved write at `version`, with the access of each type of `kind` after `changes`. */
+const written = (
+	kind: string,
+	changes: ReadonlyArray<{ type: string; access: PolicyAction }>,
+	version = 2,
+) => ({
+	scopeId: null,
+	rules: [],
+	defaultAction: 'allow',
+	version,
+	warnings: [],
+	access: access(
+		kind,
+		{
+			...(kind === 'node' ? NODE_ACCESS : CREDENTIAL_ACCESS),
+			...Object.fromEntries(changes.map(({ type, access }) => [type, access])),
+		},
+		version,
+	),
+});
+
 const renderDialog = createComponentRenderer(NodeTypeAccessDialog, {
+	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
+});
+
+// The access dialog of a policy page makes the scope when it opens, so a test of that opening renders it.
+const renderPageDialog = createComponentRenderer(TypeAccessDialog, {
 	global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
 });
 
@@ -131,7 +159,10 @@ async function setup(
 	await useInstancePolicyStore().load(
 		scopes.includes('credentialTypePolicy:manage') ? ['node', 'credential'] : ['node'],
 	);
-	const rendered = renderDialog({ pinia, props: { nodeType: name, open: true } });
+	const rendered = renderDialog({
+		pinia,
+		props: { nodeType: name, scope: useInstanceTypeAccessScope(), open: true },
+	});
 	// Lets the dialog finish loading the node and credential types.
 	await new Promise((resolve) => setTimeout(resolve));
 	if (tab === 'related') {
@@ -158,20 +189,12 @@ describe('NodeTypeAccessDialog', () => {
 			version: 1,
 		}));
 		mocks.fetchInstanceAccess.mockImplementation(async (_context, kind: string) =>
-			kind === 'node'
-				? access(kind, {
-						'n8n-nodes-base.notion': 'allow',
-						'n8n-nodes-base.notionTrigger': 'allow',
-					})
-				: access(kind, { notionApi: 'deny', notionOAuth2Api: 'allow' }),
+			access(kind, kind === 'node' ? NODE_ACCESS : CREDENTIAL_ACCESS),
 		);
-		mocks.setInstanceTypeAccess.mockImplementation(async () => ({
-			scopeId: null,
-			rules: [],
-			defaultAction: 'allow',
-			version: 2,
-			warnings: [],
-		}));
+		mocks.setInstanceTypeAccess.mockImplementation(
+			async (_context, kind: string, { changes }: { changes: Parameters<typeof written>[1] }) =>
+				written(kind, changes),
+		);
 		mocks.fetchNodeTypeUsage.mockResolvedValue({
 			'n8n-nodes-base.notion': { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 },
 		});
@@ -250,6 +273,13 @@ describe('NodeTypeAccessDialog', () => {
 
 		await fireEvent.mouseDown(getByRole('tab', { name: /^Actions/ }));
 		await waitFor(() => expect(getByTestId('node-type-access-actions')).toBeInTheDocument());
+	});
+
+	it('does not show who sets the access on the instance policy', async () => {
+		const { getAllByTestId, queryAllByTestId } = await setup('n8n-nodes-base.notion');
+
+		await waitFor(() => expect(getAllByTestId('type-access-item').length).toBeGreaterThan(1));
+		expect(queryAllByTestId('type-access-item-set-by')).toHaveLength(0);
 	});
 
 	it('shows the actions with the allowed access of the node, and locks them', async () => {
@@ -423,10 +453,12 @@ describe('NodeTypeAccessDialog', () => {
 		await fireEvent.click(notionOAuth);
 
 		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1));
-		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'credential', {
-			changes: [{ type: 'notionOAuth2Api', access: 'deny' }],
-			version: 1,
-		});
+		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(
+			expect.anything(),
+			'credential',
+			{ changes: [{ type: 'notionOAuth2Api', access: 'deny' }], version: 1 },
+			undefined,
+		);
 	});
 
 	it('shows credential types without access for a user who cannot manage them', async () => {
@@ -441,8 +473,21 @@ describe('NodeTypeAccessDialog', () => {
 	});
 
 	it('reads the access again on open when an earlier read failed', async () => {
+		const pinia = createTestingPinia({ stubActions: false });
+		useSettingsStore().isModuleActive = vi.fn(() => true);
+		useRBACStore().setGlobalScopes(['nodeTypePolicy:manage']);
 		mocks.fetchInstanceAccess.mockRejectedValueOnce(new Error('offline'));
-		const { getByTestId } = await setup('n8n-nodes-base.notion', ['nodeTypePolicy:manage']);
+		await useInstancePolicyStore().load(['node']);
+
+		const { getByTestId } = renderPageDialog({
+			pinia,
+			props: {
+				kind: 'node',
+				name: 'n8n-nodes-base.notion',
+				useScope: useInstanceTypeAccessScope,
+				open: true,
+			},
+		});
 
 		await waitFor(() =>
 			expect(
@@ -540,16 +585,7 @@ describe('NodeTypeAccessDialog', () => {
 		expect(nodeSelect()).toHaveAttribute('data-value', 'allow');
 
 		// The server now holds the first choice, so only the pending second choice shows Allowed.
-		mocks.fetchInstanceAccess.mockResolvedValue(
-			access('node', { 'n8n-nodes-base.notion': 'deny' }, 2),
-		);
-		firstSave.resolve({
-			scopeId: null,
-			rules: [],
-			defaultAction: 'allow',
-			version: 2,
-			warnings: [],
-		});
+		firstSave.resolve(written('node', [{ type: 'n8n-nodes-base.notion', access: 'deny' }]));
 		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(2));
 
 		expect(nodeSelect()).toHaveAttribute('data-value', 'allow');
@@ -609,10 +645,12 @@ describe('NodeTypeAccessDialog', () => {
 		review.resolve(true);
 
 		await waitFor(() => expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1));
-		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
-			changes: [{ type: 'n8n-nodes-base.notion', access: 'deny' }],
-			version: 1,
-		});
+		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(
+			expect.anything(),
+			'node',
+			{ changes: [{ type: 'n8n-nodes-base.notion', access: 'deny' }], version: 1 },
+			{ includeUninstalledCommunityTypes: true },
+		);
 	});
 
 	it('shows no Credentials tab advice to a user who cannot manage credential types', async () => {

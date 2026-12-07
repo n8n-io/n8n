@@ -17,6 +17,7 @@ import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
 import type { InstanceCredentialBroker } from '@/credentials/instance-credential-broker';
 import type { License } from '@/license';
 import type { AiService } from '@/services/ai.service';
@@ -180,6 +181,7 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 			mock<License>(),
 			mock<InstanceAiThreadRepository>(),
 			mock<InstanceAiCloudBrowserService>(),
+			mock<CredentialsOverwrites>(),
 		);
 	});
 
