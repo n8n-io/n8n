@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { parse } from 'yaml';
 
@@ -145,13 +147,16 @@ describe('Node source image manifests', () => {
 		assert.deepEqual(createdTags.sort(), expectedTags.sort());
 	});
 
-	it('publishes separate Debian tags in both registries', () => {
+	it('publishes separate Debian tags in both registries', (t) => {
+		const directory = mkdtempSync(join(tmpdir(), 'node-source-matrix-'));
+		t.after(() => rmSync(directory, { recursive: true, force: true }));
+		const outputFile = join(directory, 'output');
 		const matrixStep = workflow.jobs.prepare.steps.find((step) => step.id === 'images');
 		const matrix = spawnSync('bash', ['-c', matrixStep.run], {
 			encoding: 'utf8',
 			env: {
 				...process.env,
-				GITHUB_OUTPUT: '/dev/stdout',
+				GITHUB_OUTPUT: outputFile,
 				NODE_PC: 'false',
 				NODE_PATCHED_24: 'false',
 				NODE_PATCHED_26: 'true',
@@ -159,8 +164,9 @@ describe('Node source image manifests', () => {
 			},
 		});
 		assert.equal(matrix.status, 0, matrix.stderr);
-		const output = matrix.stdout.match(/^images=(.+)$/m);
-		assert.ok(output, matrix.stdout);
+		const outputText = readFileSync(outputFile, 'utf8');
+		const output = outputText.match(/^images=(.+)$/m);
+		assert.ok(output, outputText);
 		const images = JSON.parse(output[1]);
 		const debian = images.find((image) => image.target === 'node-patched-26-debian');
 		const alpine = images.find((image) => image.target === 'node-patched-26');
