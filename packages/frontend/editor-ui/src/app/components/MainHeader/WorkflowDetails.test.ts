@@ -272,6 +272,37 @@ describe('WorkflowDetails', () => {
 		expect(workflowNameInput).toHaveValue('Test Workflow');
 	});
 
+	describe('executions menu', () => {
+		const executionsMenuStub = {
+			WorkflowExecutionsMenu: {
+				props: ['workflowId', 'workflowPermissions'],
+				template:
+					'<div data-test-id="workflow-executions-menu-stub" :data-workflow-id="workflowId" />',
+			},
+		};
+
+		it('does not show the executions menu by default', () => {
+			const { queryByTestId } = renderComponent({
+				props: { ...defaultProps },
+				global: { stubs: executionsMenuStub },
+			});
+
+			expect(queryByTestId('workflow-executions-menu-stub')).not.toBeInTheDocument();
+		});
+
+		it('shows the executions menu for the workflow with show-executions-menu', () => {
+			const { getByTestId } = renderComponent({
+				props: { ...defaultProps, showExecutionsMenu: true },
+				global: { stubs: executionsMenuStub },
+			});
+
+			expect(getByTestId('workflow-executions-menu-stub')).toHaveAttribute(
+				'data-workflow-id',
+				workflow.id,
+			);
+		});
+	});
+
 	it('opens share modal on share button click', async () => {
 		const openModalSpy = vi.spyOn(uiStore, 'openModalWithData');
 

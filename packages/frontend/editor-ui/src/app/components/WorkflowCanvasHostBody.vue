@@ -162,7 +162,7 @@ const isReady = computed(() => !isLoading.value && !!currentWorkflowDocumentStor
 			data-test-id="workflow-canvas-host-error"
 		/>
 		<template v-else-if="isReady">
-			<MainHeader :class="$style.header" />
+			<MainHeader :class="$style.header" show-executions-menu />
 			<div ref="canvas" :class="$style.canvas">
 				<NodeView />
 			</div>

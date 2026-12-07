@@ -18,6 +18,11 @@ import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import type { FolderShortInfo } from '@/features/core/folders/folders.types';
 
 import { useToast } from '@n8n/composables/useToast';
+
+defineProps<{
+	showExecutionsMenu?: boolean;
+}>();
+
 const router = useRouter();
 const route = useRoute();
 const locale = useI18n();
@@ -269,6 +274,7 @@ async function onWorkflowDeactivated() {
 						:current-folder="parentFolderForBreadcrumbs"
 						:is-archived="workflowIsArchived"
 						:description="workflowDescription"
+						:show-executions-menu="showExecutionsMenu"
 						@workflow:deactivated="onWorkflowDeactivated"
 					/>
 				</div>
