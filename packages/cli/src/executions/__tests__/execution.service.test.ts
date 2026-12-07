@@ -789,6 +789,32 @@ describe('ExecutionService', () => {
 				expect(data.executionData?.binaryDataAccess).toBeUndefined();
 			});
 
+			it('keeps the grant for the user who started the run', async () => {
+				const { service, workflowRunner, binaryDataAccessService } = buildRetryService();
+				const execution = withGrant(['filesystem-v2:chat-file']);
+				execution.data.manualData = { userId: 'user-1' };
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+
+				await service.retry(retryArgs());
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.binaryDataAccess).toEqual(['filesystem-v2:chat-file']);
+				expect(binaryDataAccessService.hasReadAccess).not.toHaveBeenCalled();
+			});
+
+			it('filters the grant when another user started the run', async () => {
+				const { service, workflowRunner, binaryDataAccessService } = buildRetryService();
+				const execution = withGrant(['filesystem-v2:chat-file']);
+				execution.data.manualData = { userId: 'user-2' };
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+				binaryDataAccessService.hasReadAccess.mockResolvedValue(false);
+
+				await service.retry(retryArgs());
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.binaryDataAccess).toBeUndefined();
+			});
+
 			it('checks nothing when the run has no grant', async () => {
 				const { service, binaryDataAccessService } = buildRetryService();
 				executionPersistence.findWithUnflattenedData.mockResolvedValue(

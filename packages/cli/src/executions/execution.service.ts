@@ -357,11 +357,13 @@ export class ExecutionService {
 		}
 
 		// The saved run can grant read access to stored files that its own workflow
-		// does not own, such as chat files. The grant was for the user who started
-		// the run, and the run does not record that user. Keep only the files that
-		// the user who retries can read, as a manual run does.
+		// does not own, such as chat files. The grant is for the user who started
+		// the run. Chat hub and the Assistant record that user in `manualData`, and
+		// that user keeps the grant. For other users, or when the run records no
+		// user, keep only the files that the user who retries can read, as a manual
+		// run does. Chat files never pass this check.
 		const grantedIds = execution.data.binaryDataAccess;
-		if (grantedIds?.length) {
+		if (grantedIds?.length && execution.data.manualData?.userId !== user.id) {
 			const readable = await this.filterReadableBinaryDataIds(user, grantedIds);
 			execution.data.binaryDataAccess = readable.length > 0 ? readable : undefined;
 		}
