@@ -40,8 +40,8 @@ export async function createPool(
 			connectionOptions.ssl.key = formatPrivateKey(credentials.clientPrivateKey);
 		}
 	} else {
-		// Credentials saved before this option existed do not have it, so treat a missing value as enabled
-		connectionOptions.allowPublicKeyRetrieval = credentials.allowPublicKeyRetrieval !== false;
+		// MySQL 8 needs the server's RSA key to sign in with caching_sha2_password when SSL is off
+		connectionOptions.allowPublicKeyRetrieval = true;
 	}
 
 	if (options?.nodeVersion && (options.nodeVersion as number) >= 2.1) {

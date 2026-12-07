@@ -24,8 +24,8 @@ export async function createConnection(
 			baseCredentials.ssl.key = clientPrivateKey;
 		}
 	} else {
-		// Credentials saved before this option existed do not have it, so treat a missing value as enabled
-		baseCredentials.allowPublicKeyRetrieval = baseCredentials.allowPublicKeyRetrieval !== false;
+		// MySQL 8 needs the server's RSA key to sign in with caching_sha2_password when SSL is off
+		baseCredentials.allowPublicKeyRetrieval = true;
 	}
 
 	return await mysql2.createConnection(baseCredentials);
