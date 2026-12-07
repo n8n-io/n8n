@@ -2601,23 +2601,6 @@ describe('WorkflowTriggerActivator', () => {
 			expect(triggerExecutionContextFactory.findPublishedWorkflowData).toHaveBeenCalled();
 		});
 
-		test('clears the recorded error when a version with a changed node is published during the record', async () => {
-			const { activator, triggerExecutionContextFactory, activationErrorsService } = setup(
-				publishedWorkflow(),
-			);
-			triggerExecutionContextFactory.findPublishedWorkflowData.mockResolvedValueOnce(
-				publishedWorkflow(),
-			);
-			triggerExecutionContextFactory.findPublishedWorkflowData.mockResolvedValueOnce(
-				publishedWorkflow([{ ...leasedNode, parameters: { interval: 5 } }]),
-			);
-
-			await activator.reportAsyncTriggerFailure('wf-1', leasedNode, new Error('lease lost'));
-
-			expect(activationErrorsService.deregister).toHaveBeenCalledExactlyOnceWith('wf-1');
-			expect(triggerExecutionContextFactory.executeErrorWorkflow).not.toHaveBeenCalled();
-		});
-
 		test('logs the trigger error and settles when the published workflow cannot be read', async () => {
 			const { activator, triggerExecutionContextFactory } = setup(publishedWorkflow());
 			triggerExecutionContextFactory.findPublishedWorkflowData.mockRejectedValue(
@@ -2702,6 +2685,16 @@ describe('WorkflowTriggerActivator', () => {
 			await activator.reportAsyncTriggerRecovered('wf-1');
 
 			expect(activationErrorsService.deregister).not.toHaveBeenCalled();
+		});
+
+		test('clears the activation error on recovery when the other trigger is a manual trigger', async () => {
+			const { activator, activationErrorsService } = setup(
+				publishedWorkflow([leasedNode, node('m', 'n8n-nodes-base.manualTrigger')]),
+			);
+
+			await activator.reportAsyncTriggerRecovered('wf-1');
+
+			expect(activationErrorsService.deregister).toHaveBeenCalledExactlyOnceWith('wf-1');
 		});
 
 		test('ignores a recovery for an unpublished workflow', async () => {

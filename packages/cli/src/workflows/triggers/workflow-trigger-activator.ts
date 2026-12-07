@@ -650,6 +650,7 @@ export class WorkflowTriggerActivator {
 		failedNode: INode,
 		error: Error,
 	): Promise<void> {
+		// The lock orders this report against publications on this main only.
 		const failure = await this.lifecycleLock.runExclusive({
 			workflowId,
 			fn: async () => await this.recordCurrentAsyncTriggerFailure(workflowId, failedNode, error),
@@ -689,24 +690,13 @@ export class WorkflowTriggerActivator {
 				return null;
 			},
 		);
-		let isCurrent = failure !== null;
 
 		if (failure) {
 			const recording = this.activationErrorsService.register(workflowId, error.message);
 			await this.awaitActivationErrorWrite(recording, workflowId);
-			// A publication on another main can apply a new version between the read and the record.
-			const recheck = await this.findPublishedAsyncTrigger(workflowId, failedNode).catch(
-				() => failure,
-			);
-			isCurrent = recheck !== null;
-
-			if (!isCurrent) {
-				const clearing = this.activationErrorsService.deregister(workflowId);
-				await this.awaitActivationErrorWrite(clearing, workflowId);
-			}
 		}
 
-		return isCurrent ? failure : null;
+		return failure;
 	}
 
 	/** The published node and workflow when the published version has `failedNode` enabled and registers it the same way. */
@@ -758,7 +748,9 @@ export class WorkflowTriggerActivator {
 			fn: async () => {
 				const workflowData = await this.readPublishedWorkflowUnderLock(workflowId);
 				const leaderTriggerNodeIds = this.getNonWebhookTriggerNodeIds(
-					this.getEnabledTriggerNodes(workflowData),
+					this.getEnabledTriggerNodes(workflowData).filter(
+						(node) => !PSEUDO_TRIGGER_NODE_TYPES.has(node.type),
+					),
 				);
 
 				if (workflowData && leaderTriggerNodeIds.length === 0) {
