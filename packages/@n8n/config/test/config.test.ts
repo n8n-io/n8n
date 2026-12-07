@@ -374,6 +374,7 @@ describe('GlobalConfig', () => {
 			modelUrl: '',
 			modelRequestLabels: false,
 			modelApiKey: '',
+			modelApiFormat: 'auto',
 			vertexProjectId: '',
 			vertexLocation: '',
 			vertexServiceAccountJson: '',
@@ -891,6 +892,16 @@ describe('GlobalConfig', () => {
 		process.env = { N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED: value };
 
 		expect(Container.get(GlobalConfig).instanceAi.workflowSuggestionsEnabled).toBe(expected);
+	});
+
+	it.each([
+		['chat', 'chat', 0],
+		['chat-completions', 'auto', 1],
+	])('should read the Assistant model API format %s as %s', (value, expected, warnings) => {
+		process.env = { N8N_INSTANCE_AI_MODEL_API_FORMAT: value };
+
+		expect(Container.get(GlobalConfig).instanceAi.modelApiFormat).toBe(expected);
+		expect(consoleWarnMock).toHaveBeenCalledTimes(warnings);
 	});
 
 	it('should parse N8N_MANAGED_OAUTH_SHOW_SCOPES from env variables', () => {

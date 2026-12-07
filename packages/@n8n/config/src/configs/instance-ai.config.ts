@@ -7,6 +7,7 @@ import { concurrencyLimitSchema, nonnegativeIntSchema } from '../schemas';
 const observationLogPlacementSchema = z.enum(['system', 'message']);
 const observationFailurePolicySchema = z.enum(['disableForRun', 'retry']);
 const observationReflectionModeSchema = z.enum(['background', 'afterObserve']);
+const modelApiFormatSchema = z.enum(['auto', 'responses', 'chat']);
 
 @Config
 export class InstanceAiConfig {
@@ -54,6 +55,14 @@ export class InstanceAiConfig {
 	/** API key for the custom model endpoint (optional — some local servers don't require one). */
 	@Env('N8N_INSTANCE_AI_MODEL_API_KEY')
 	modelApiKey: string = '';
+
+	/**
+	 * API format that the n8n Assistant uses for an OpenAI-format model on a custom base URL, such as a model gateway.
+	 * One of `auto`, which uses the format from Settings > Assistant and by default tries the Responses API before Chat Completions, `responses`, which uses the Responses API with no fallback, or `chat`, which uses Chat Completions.
+	 * Models that n8n always sends to Chat Completions, such as a model name with no provider prefix, stay there with every value.
+	 */
+	@Env('N8N_INSTANCE_AI_MODEL_API_FORMAT', modelApiFormatSchema)
+	modelApiFormat: z.infer<typeof modelApiFormatSchema> = 'auto';
 
 	/**
 	 * Google Cloud project ID for `google-vertex/*` and `google-vertex-anthropic/*` models.
