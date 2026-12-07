@@ -67,17 +67,21 @@ async function replaceFailedIndex(queryRunner: QueryRunner, where: string): Prom
  * of steps stay on one table. The cost is that a query that must see graph
  * steps only has to filter on `kind`. Each such query is a named store method.
  *
- * A new table, `workflow_step_round`, holds what a step declared in each
- * round. A round also holds data that belongs to no action, such as the text
- * of the assistant, and the existing columns of the step row cannot hold it:
- * `outputs` means that the step settled, and the engine overwrites the wait
- * columns in each round.
+ * A new table, `workflow_step_round`, holds each round that ends with
+ * actions. The engine never updates a round row. A round also holds data that
+ * belongs to no action, such as the text of the assistant, and the existing
+ * columns of the step row cannot hold it: `outputs` means that the step
+ * settled, and the engine overwrites the wait columns in each round.
+ *
+ * Runs of sub-nodes that a step calls itself, such as a chat model, are not
+ * steps. A separate journal will store them.
  *
  * Every row that exists before the migration is a graph step, and no code
  * writes spawned steps or rounds yet, so no behaviour changes.
  *
- * The decision record is under review in n8n-io/n8n#43254:
- * ADR-20261123-store-rounds-in-their-own-table-and-spawned-steps-with-the-graph-steps.
+ * The decision records are under review in n8n-io/n8n#43254:
+ * ADR-20261207-store-rounds-in-their-own-table-and-spawned-steps-with-the-graph-steps
+ * and ADR-20261207-store-extra-step-data-in-an-append-only-journal.
  */
 export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationInterface {
 	async up(queryRunner: QueryRunner): Promise<void> {
@@ -106,7 +110,8 @@ export class AddStepKindsAndWorkflowStepRound1796083200000 implements MigrationI
 					{
 						name: 'actions',
 						type: 'jsonb',
-						comment: 'The actions that the step declared in this round, in declared order.',
+						comment:
+							'The actions that the step declared in this round, in declared order. The index of an action is its position.',
 					},
 					{
 						name: 'payload',
