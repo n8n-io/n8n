@@ -462,6 +462,12 @@ describe('InstanceAiSettingsService', () => {
 					),
 				).resolves.toBeDefined();
 
+				expect(credentialsService.createInstanceCredential).toHaveBeenCalled();
+				expect(settingsRepository.upsertByKey).toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to emit credentials-created for a provider connection',
+					{ credentialId: 'new-cred', error: 'overwrites unavailable' },
+				);
 				expect(eventService.emit).toHaveBeenCalledWith(
 					'instance-ai-settings-updated',
 					expect.anything(),

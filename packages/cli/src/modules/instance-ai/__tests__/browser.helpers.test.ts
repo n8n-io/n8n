@@ -1,3 +1,4 @@
+import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
 import type { User, UserRepository } from '@n8n/db';
 import { mkdir } from 'node:fs/promises';
@@ -54,7 +55,8 @@ describe('createBrowserCredential', () => {
 	const credentialsService = mock<CredentialsService>();
 	const eventService = mock<EventService>();
 	const credentialsOverwrites = mock<CredentialsOverwrites>();
-	const deps = { userRepository, credentialsService, credentialsOverwrites, eventService };
+	const logger = mock<Logger>();
+	const deps = { userRepository, credentialsService, credentialsOverwrites, eventService, logger };
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -134,6 +136,10 @@ describe('createBrowserCredential', () => {
 			'credentials-created',
 			expect.objectContaining({ credentialId: 'cred-1', projectId: undefined }),
 		);
+		expect(logger.warn).toHaveBeenCalledWith('Failed to read the project of a browser credential', {
+			credentialId: 'cred-1',
+			error: 'db down',
+		});
 	});
 
 	it('creates nothing when the user does not exist', async () => {

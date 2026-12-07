@@ -194,6 +194,7 @@ export class InstanceAiBrowserSessionService {
 						credentialsService: this.credentialsService,
 						credentialsOverwrites: this.credentialsOverwrites,
 						eventService: this.eventService,
+						logger: this.logger,
 					},
 					userId,
 					payload,

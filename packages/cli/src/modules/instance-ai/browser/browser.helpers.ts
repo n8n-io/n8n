@@ -1,5 +1,5 @@
 import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
-import { safeJoinPath } from '@n8n/backend-common';
+import { safeJoinPath, type Logger } from '@n8n/backend-common';
 import type {
 	GatewayConfirmationRequiredWirePayload,
 	InstanceAiPermissionMode,
@@ -23,6 +23,7 @@ import type {
 	ToolDefinition,
 } from '@n8n/mcp-browser';
 import { UnexpectedError } from '@n8n/errors';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 
@@ -118,6 +119,7 @@ export interface BrowserCredentialDeps {
 	credentialsService: CredentialsService;
 	credentialsOverwrites: CredentialsOverwrites;
 	eventService: EventService;
+	logger: Logger;
 }
 
 /**
@@ -129,7 +131,7 @@ export async function createBrowserCredential(
 	userId: string,
 	payload: CreateCredentialPayload,
 ): Promise<{ credentialId: string }> {
-	const { userRepository, credentialsService, credentialsOverwrites, eventService } = deps;
+	const { userRepository, credentialsService, credentialsOverwrites, eventService, logger } = deps;
 	const user = await userRepository.findOne({
 		where: { id: userId },
 		relations: ['role'],
@@ -142,7 +144,13 @@ export async function createBrowserCredential(
 	// The credential is saved, so a failed lookup must not fail the tool: a retry would save it again.
 	const project = await credentialsService
 		.findCredentialOwningProject(credential.id)
-		.catch(() => undefined);
+		.catch((error: unknown) => {
+			logger.warn('Failed to read the project of a browser credential', {
+				credentialId: credential.id,
+				error: ensureError(error).message,
+			});
+			return undefined;
+		});
 	eventService.emit('credentials-created', {
 		user,
 		credentialType: credential.type,
