@@ -64,6 +64,7 @@ export const LOG_SCOPES = [
 	'idempotency-key',
 	'inbound-auth',
 	'knowledge',
+	'model-catalog',
 ] as const;
 
 export type LogScope = (typeof LOG_SCOPES)[number];

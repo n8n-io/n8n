@@ -54,6 +54,7 @@ export const MODULE_NAMES = [
 	'execution-ledger',
 	'mcp-servers',
 	'durable-leases',
+	'model-catalog',
 ] as const;
 
 export type ModuleName = (typeof MODULE_NAMES)[number];
