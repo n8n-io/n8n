@@ -1313,11 +1313,7 @@ export class SkillService {
 		ctx: OperationContext,
 	): Promise<boolean> {
 		if (projectId === null) return false;
-		for (const workflowId of new Set(workflowIds)) {
-			const owner = await this.sharedWorkflowRepository.getWorkflowOwningProjectId(workflowId, ctx);
-			if (owner !== projectId) return false;
-		}
-		return true;
+		return await this.sharedWorkflowRepository.isOwnerOfAllWorkflows(projectId, workflowIds, ctx);
 	}
 
 	/** Refuses a move that takes the skill away from one of `agentIds`. The rule is `findLosingAgents`. */

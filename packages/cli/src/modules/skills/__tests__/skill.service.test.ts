@@ -1228,19 +1228,17 @@ describe('SkillService', () => {
 
 		it('moveTrusted moves a skill when the target project owns every mentioned workflow', async () => {
 			givenStored('p1', withMention);
-			sharedWorkflows.getWorkflowOwningProjectId.mockResolvedValue('p2');
+			sharedWorkflows.isOwnerOfAllWorkflows.mockResolvedValue(true);
 
 			await service.moveTrusted('skill_a', { projectId: 'p2' }, undefined);
 
-			expect(sharedWorkflows.getWorkflowOwningProjectId).toHaveBeenCalledWith('wf1', TX_CTX);
+			expect(sharedWorkflows.isOwnerOfAllWorkflows).toHaveBeenCalledWith('p2', ['wf1'], TX_CTX);
 			expect(skills.updateTarget).toHaveBeenCalledWith('skill_a', { projectId: 'p2' }, TX_CTX);
 		});
 
 		it('moveTrusted refuses a move when the target project does not own every mentioned workflow', async () => {
 			givenStored('p1', 'Use short sentences.');
-			sharedWorkflows.getWorkflowOwningProjectId.mockImplementation(async (workflowId) =>
-				workflowId === 'wf1' ? 'p2' : 'p1',
-			);
+			sharedWorkflows.isOwnerOfAllWorkflows.mockResolvedValue(false);
 
 			await expectError(
 				service.moveTrusted(
@@ -1254,6 +1252,11 @@ describe('SkillService', () => {
 				),
 				ConflictError,
 				'Remove the workflows from this skill to move it to another project.',
+			);
+			expect(sharedWorkflows.isOwnerOfAllWorkflows).toHaveBeenCalledWith(
+				'p2',
+				['wf1', 'wf2'],
+				TX_CTX,
 			);
 			expect(skills.updateTarget).not.toHaveBeenCalled();
 		});
