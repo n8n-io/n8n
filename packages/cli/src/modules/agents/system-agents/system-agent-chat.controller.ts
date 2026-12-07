@@ -51,8 +51,9 @@ import { SystemAgentExecutionService } from './system-agent-execution.service';
  * `SystemAgentExecutionService` checks access on every route: thread
  * ownership, and for routes that read or continue a conversation also the
  * runtime floor (`project:read` on the working project) and the provider's
- * own checks. Listing threads, stopping a turn and deleting a thread need
- * thread ownership only.
+ * own checks. Listing threads also runs the provider's user checks, but not
+ * the project checks. Stopping a turn and deleting a thread need thread
+ * ownership only.
  */
 @RestController('/agents/system')
 export class SystemAgentChatController {
@@ -110,8 +111,11 @@ export class SystemAgentChatController {
 	/**
 	 * One page of the user's own threads with the agent, newest first. `search`
 	 * matches the title, and `cursor` is the `nextCursor` of the previous page.
-	 * It checks thread ownership only, like a stop: the list shows a thread in a
-	 * project that the user can no longer read, but opening it runs the floor.
+	 * It runs the provider's user checks but not the project checks: the list
+	 * shows a thread in a project that the user can no longer read, but opening
+	 * it runs the floor.
+	 * The list shows the title and the first message of the thread. The user
+	 * wrote that message, and the title is generated from it.
 	 */
 	@Get('/:agentId/threads')
 	async listThreads(
@@ -126,9 +130,14 @@ export class SystemAgentChatController {
 			...(cursor ? { before: decodeThreadCursor(cursor) } : {}),
 		});
 		const last = page.threads.at(-1);
-		const metadata = await this.memory.getThreadsMetadata(page.threads.map(({ id }) => id));
+		const [metadata, previews] = await Promise.all([
+			this.memory.getThreadsMetadata(page.threads.map(({ id }) => id)),
+			this.executionService.findFirstMessagePreviews(page.threads),
+		]);
 		return {
-			data: page.threads.map((thread) => toThreadSummary(thread, metadata.get(thread.id))),
+			data: page.threads.map((thread) =>
+				toThreadSummary(thread, metadata.get(thread.id), previews.get(thread.id)),
+			),
 			nextCursor: page.hasMore && last ? encodeThreadCursor(last) : null,
 		};
 	}
@@ -140,8 +149,11 @@ export class SystemAgentChatController {
 	): Promise<SystemAgentThreadSummary> {
 		const { agentId, threadId } = req.params;
 		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
-		const metadata = await this.memory.getThreadsMetadata([thread.id]);
-		return toThreadSummary(thread, metadata.get(thread.id));
+		const [metadata, previews] = await Promise.all([
+			this.memory.getThreadsMetadata([thread.id]),
+			this.executionService.findFirstMessagePreviews([thread]),
+		]);
+		return toThreadSummary(thread, metadata.get(thread.id), previews.get(thread.id));
 	}
 
 	/**
@@ -216,6 +228,10 @@ export class SystemAgentChatController {
 		@Query payload: AgentChatCancelDto = {},
 	) {
 		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
+		const suspendedHostMetadata = await this.systemAgents.findSuspendedHostMetadata(
+			agentId,
+			thread.id,
+		);
 		const cancelRequested = await this.chatExecutionService.requestCancel({
 			projectId: thread.projectId,
 			agentId,
@@ -230,6 +246,7 @@ export class SystemAgentChatController {
 				agentId,
 				threadId: thread.id,
 				userId: req.user.id,
+				...(suspendedHostMetadata ? { suspendedHostMetadata } : {}),
 			});
 		}
 		return { cancelRequested };
@@ -246,6 +263,9 @@ export class SystemAgentChatController {
 	) {
 		this.systemAgents.assertRegistered(agentId);
 		const threadId = await this.systemAgents.findThreadIdOfRun(agentId, req.user, runId);
+		const suspendedHostMetadata = threadId
+			? await this.systemAgents.findSuspendedHostMetadata(agentId, threadId)
+			: undefined;
 		const cancelled = await this.orchestrator.cancelChatRun({
 			agentId,
 			runId,
@@ -253,7 +273,12 @@ export class SystemAgentChatController {
 			...(payload.scope === 'foreground' ? { cancelBackgroundJobs: false } : {}),
 		});
 		if (cancelled && threadId) {
-			await this.systemAgents.reportUserStoppedTurn({ agentId, threadId, userId: req.user.id });
+			await this.systemAgents.reportUserStoppedTurn({
+				agentId,
+				threadId,
+				userId: req.user.id,
+				...(suspendedHostMetadata ? { suspendedHostMetadata } : {}),
+			});
 		}
 		return { cancelled };
 	}
@@ -462,10 +487,12 @@ export class SystemAgentChatController {
 function toThreadSummary(
 	thread: AgentExecutionThread,
 	metadata: Record<string, unknown> | undefined,
+	firstMessage: string | undefined,
 ): SystemAgentThreadSummary {
 	return {
 		id: thread.id,
 		title: thread.title,
+		firstMessage: firstMessage ?? null,
 		updatedAt: thread.updatedAt.toISOString(),
 		projectId: thread.projectId,
 		...(metadata ? { metadata } : {}),

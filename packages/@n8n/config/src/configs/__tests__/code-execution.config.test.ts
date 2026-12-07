@@ -21,7 +21,12 @@ describe('CodeExecutionConfig', () => {
 		const config = Container.get(CodeExecutionConfig);
 
 		expect(config.backend).toBe('task-runners');
-		expect(config.sandbox).toEqual({ url: '', apiKey: '', scope: 'execution' });
+		expect(config.sandbox).toEqual({
+			url: '',
+			apiKey: '',
+			scope: 'execution',
+			taskTimeoutSeconds: 60,
+		});
 	});
 
 	test('reads the sandbox settings from env', () => {
@@ -29,6 +34,7 @@ describe('CodeExecutionConfig', () => {
 		vi.stubEnv('N8N_CODE_SANDBOX_URL', 'https://code-sandbox.example.com');
 		vi.stubEnv('N8N_CODE_SANDBOX_API_KEY', 'secret');
 		vi.stubEnv('N8N_CODE_SANDBOX_SCOPE', 'execution');
+		vi.stubEnv('N8N_CODE_SANDBOX_TASK_TIMEOUT_SECONDS', '300');
 
 		const config = Container.get(CodeExecutionConfig);
 
@@ -37,6 +43,7 @@ describe('CodeExecutionConfig', () => {
 			url: 'https://code-sandbox.example.com',
 			apiKey: 'secret',
 			scope: 'execution',
+			taskTimeoutSeconds: 300,
 		});
 	});
 
@@ -57,6 +64,8 @@ describe('CodeExecutionConfig', () => {
 	test.each([
 		['N8N_CODE_TASKS_BACKEND', 'sandbx'],
 		['N8N_CODE_SANDBOX_SCOPE', 'workflow'],
+		['N8N_CODE_SANDBOX_TASK_TIMEOUT_SECONDS', '0'],
+		['N8N_CODE_SANDBOX_TASK_TIMEOUT_SECONDS', '1.5'],
 	])('falls back to the default on invalid %s', (envName, value) => {
 		const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		vi.stubEnv(envName, value);
@@ -65,6 +74,7 @@ describe('CodeExecutionConfig', () => {
 
 		expect(config.backend).toBe('task-runners');
 		expect(config.sandbox.scope).toBe('execution');
+		expect(config.sandbox.taskTimeoutSeconds).toBe(60);
 		expect(consoleWarnSpy).toHaveBeenCalledWith(expect.stringContaining(envName));
 	});
 });

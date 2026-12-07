@@ -5,7 +5,6 @@ import {
 	APP_TOOL_NAMES,
 	INSTANCE_AI_APP_TARGETS_METADATA_KEY,
 	INSTANCE_AI_PENDING_APP_TARGET_METADATA_KEY,
-	type AppResponse,
 	type AppBlueprint,
 	type AppToolAction,
 } from '@n8n/api-types';
@@ -14,7 +13,7 @@ import { mock } from 'vitest-mock-extended';
 import { executeTool, parseToolInput } from '../../../__tests__/tool-test-utils';
 import { AppNamespaceTakenError } from '../../../errors/app-namespace-taken.error';
 import type { ThreadRecord } from '../../../storage/thread-patch';
-import type { InstanceAiAppService, InstanceAiContext } from '../../../types';
+import type { InstanceAiApp, InstanceAiAppService, InstanceAiContext } from '../../../types';
 import { createAppTool } from '../apps.tool';
 import {
 	checkOutDraft,
@@ -62,7 +61,7 @@ function createThread(metadata: Record<string, unknown> = {}) {
 }
 
 function app(id: string, projectId = 'project-1') {
-	return mock<AppResponse>({
+	return mock<InstanceAiApp>({
 		id,
 		name: 'Todos',
 		projectId,
@@ -74,7 +73,6 @@ const ARCHIVE = Buffer.from('archive');
 const BLUEPRINT: AppBlueprint = {
 	name: 'Todos',
 	namespace: 'todos',
-	visibility: 'project',
 	description: 'Track tasks and mark them complete.',
 	theme: 'both',
 	bindings: [
@@ -213,7 +211,6 @@ describe('app tools', () => {
 		expect(appService.createApp).toHaveBeenCalledWith({
 			name: 'Todos',
 			namespace: 'todos',
-			visibility: 'project',
 			id: PENDING_ID,
 		});
 		expect(readBaseVersion).not.toHaveBeenCalled();
@@ -280,13 +277,11 @@ describe('app tools', () => {
 			...BLUEPRINT,
 			name: 'Admin',
 			namespace: 'admin',
-			visibility: 'instance',
 		});
 
 		expect(appService.createApp).toHaveBeenCalledWith({
 			name: 'Admin',
 			namespace: 'admin',
-			visibility: 'instance',
 			id: undefined,
 		});
 		expect(thread.metadata?.[INSTANCE_AI_APP_TARGETS_METADATA_KEY]).toEqual([
@@ -333,29 +328,23 @@ describe('app tools', () => {
 		expect(appService.createApp).not.toHaveBeenCalled();
 	});
 
-	it('shows the edited blueprint again with a namespace error when the namespace is taken', async () => {
+	it('returns a taken namespace to the model instead of showing the blueprint again', async () => {
 		const { tool, appService, thread, onArtifactChanged } = setup();
 		appService.createApp.mockRejectedValue(new AppNamespaceTakenError('taken-name'));
-		const blueprint = {
-			...BLUEPRINT,
-			namespace: 'taken-name',
-			additionalInstructions: 'Use compact cards.',
-		};
-		const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+		const blueprint = { ...BLUEPRINT, namespace: 'taken-name' };
+		const suspend = vi.fn();
 
-		await executeTool(tool('create'), createInput(), {
+		const result = await executeTool(tool('create'), createInput(), {
 			resumeData: { approved: true, blueprint },
 			suspend,
 		});
 
-		expect(suspend).toHaveBeenCalledWith({
-			requestId: expect.any(String),
-			message: 'Review the blueprint for Todos',
-			severity: 'info',
-			inputType: 'app-blueprint',
-			appBlueprint: blueprint,
-			appBlueprintErrors: { namespace: 'taken' },
+		expect(result).toEqual({
+			approved: true,
+			blueprint,
+			error: 'An app already uses the namespace "taken-name".',
 		});
+		expect(suspend).not.toHaveBeenCalled();
 		expect(thread.metadata).toEqual({});
 		expect(onArtifactChanged).not.toHaveBeenCalled();
 	});
@@ -665,7 +654,7 @@ describe('app tools', () => {
 				{
 					...app(SERVER_ID),
 					namespace: 'todos',
-					visibility: 'project',
+					url: 'https://todos.example.com',
 					publishedUrl: 'https://todos.example.com',
 				},
 			],
@@ -681,7 +670,7 @@ describe('app tools', () => {
 					id: SERVER_ID,
 					name: 'Todos',
 					namespace: 'todos',
-					visibility: 'project',
+					url: 'https://todos.example.com',
 					publishedUrl: 'https://todos.example.com',
 				},
 			],

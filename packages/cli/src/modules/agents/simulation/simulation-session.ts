@@ -7,12 +7,17 @@ import {
 	type FetchFn,
 	type ToolCallInterceptor,
 } from '@n8n/agents';
-import type {
-	ToolCallReason,
-	ToolCallSimulation,
-	ToolTestCapability,
-	ToolTestKind,
+import {
+	AGENT_TEST_RUN_MAX_HELD_ACTIONS,
+	toolCallEvidenceSchema,
+	type ToolCallEvidence,
+	type ToolCallReason,
+	type ToolCallSimulation,
+	type ToolTestCapability,
+	type ToolTestKind,
 } from '@n8n/api-types';
+import { Logger } from '@n8n/backend-common';
+import { Container } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 import type { EvalLlmMockHandler, EvalMockHttpResponse, EvalNodeMockHandler } from 'n8n-core';
@@ -23,6 +28,8 @@ import { InstrumentedRunUnsupportedError } from '../tools/instrumented-run-guard
 import { nodeSimulationGap } from './non-http-node-types';
 import { redactOutboundRequest } from './outbound-redaction';
 import { TestRunCredentialsHelper } from './test-run-credentials-helper';
+import { classifyBuiltToolAction, classifyHttpMethod } from './tool-action-classifier';
+import type { ToolActionMode } from './tool-action-classifier';
 import type {
 	OutboundRequest,
 	SimulatedReply,
@@ -72,6 +79,9 @@ const WEB_SEARCH_TOOL_NAME = 'web_search';
 /** Decisions nobody takes (an aborted call, for example) are dropped oldest first past this. */
 const MAX_PENDING_DECISIONS = 500;
 
+/** Held write actions kept per test chat for later replay, dropped oldest first past this. */
+const MAX_HELD_ACTIONS = AGENT_TEST_RUN_MAX_HELD_ACTIONS;
+
 /** Statuses that `new Response()` rejects with a body. */
 const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([204, 205, 304]);
 
@@ -95,13 +105,35 @@ export class SimulationBlockedError extends Error {
 	}
 }
 
+export interface HeldActionDescriptor {
+	actionId: string;
+	toolName: string;
+	input: unknown;
+	createdAt: string;
+	committedAt?: string;
+	/** A replay started and failed. The service may have accepted the write. */
+	failedAt?: string;
+	/** The safe error message of the failed replay. */
+	error?: string;
+}
+
+export type BeginCommitActionResult =
+	| { status: 'ready'; action: HeldActionDescriptor }
+	| { status: 'already_committed'; action: HeldActionDescriptor }
+	| { status: 'already_failed'; action: HeldActionDescriptor }
+	| { status: 'not_found' };
+
 type ReplySource = 'world_state' | 'made_up';
 
 interface ActiveToolCall {
 	toolCallId: string;
 	toolName: string;
 	sources: ReplySource[];
+	/** Only known values, so nothing large a backend sends is kept until the call ends. */
+	evidence: Set<ToolCallEvidence>;
+	actionMode: ToolActionMode;
 	blocked?: ToolCallSimulation;
+	readThrough?: boolean;
 }
 
 type ToolClassification =
@@ -124,6 +156,8 @@ export interface SimulationSessionInit {
 	capabilities: ToolTestCapability[];
 	/** Stores the test chat marker. Runs before each turn starts. */
 	markTestChat?: () => Promise<void>;
+	/** When true, safe read-only HTTP calls may pass through while writes stay held. Default: false. */
+	allowReadThrough?: boolean;
 }
 
 /** Guards every tool call of one test chat and records each call's route. Fails closed. */
@@ -138,6 +172,8 @@ export class SimulationSession {
 
 	private readonly unavailableDetail: string;
 
+	private readonly allowReadThrough: boolean;
+
 	private capabilities: Map<string, ToolTestCapability>;
 
 	private readonly markTestChatFn: SimulationSessionInit['markTestChat'];
@@ -149,12 +185,17 @@ export class SimulationSession {
 
 	private readonly decisions = new Map<string, ToolCallSimulation>();
 
+	private readonly heldActions = new Map<string, HeldActionDescriptor>();
+
+	private readonly committingActions = new Set<string>();
+
 	constructor(init: SimulationSessionInit) {
 		this.testChatId = init.testChatId;
 		this.world = init.world;
 		this.worldId = init.world?.worldId;
 		this.backend = init.world?.backend;
 		this.unavailableDetail = init.unavailableDetail ?? 'The simulator is not available.';
+		this.allowReadThrough = init.allowReadThrough === true;
 		this.capabilities = new Map(init.capabilities.map((tool) => [tool.toolName, tool]));
 		this.markTestChatFn = init.markTestChat;
 	}
@@ -182,13 +223,83 @@ export class SimulationSession {
 		}
 	}
 
+	peekDecision(toolCallId: string): ToolCallSimulation | undefined {
+		return this.decisions.get(toolCallId);
+	}
+
 	takeDecision(toolCallId: string): ToolCallSimulation | undefined {
 		const decision = this.decisions.get(toolCallId);
 		this.decisions.delete(toolCallId);
 		return decision;
 	}
 
-	readonly interceptor: ToolCallInterceptor = async ({ tool, toolCallId }, run) => {
+	private recordHeldAction(action: HeldActionDescriptor): void {
+		this.heldActions.delete(action.actionId);
+		this.heldActions.set(action.actionId, action);
+		if (this.heldActions.size > MAX_HELD_ACTIONS) {
+			const oldest = this.heldActions.keys().next().value;
+			if (oldest !== undefined) this.heldActions.delete(oldest);
+		}
+	}
+
+	getHeldAction(actionId: string): HeldActionDescriptor | undefined {
+		const action = this.heldActions.get(actionId);
+		return action ? { ...action } : undefined;
+	}
+
+	listHeldActions(): HeldActionDescriptor[] {
+		return [...this.heldActions.values()].map((action) => ({ ...action }));
+	}
+
+	/** True while an action waits for its replay: not committed, and no replay failed. */
+	hasPendingHeldActions(): boolean {
+		for (const action of this.heldActions.values()) {
+			if (action.committedAt === undefined && action.failedAt === undefined) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Claims a held action for one-shot replay. Returns `already_committed` when the action
+	 * already finished or is currently replaying, so duplicate requests never execute twice.
+	 * Returns `already_failed` when a replay started and failed: the service may have accepted
+	 * the write before the failure, so a second replay could send it twice.
+	 */
+	beginCommitAction(actionId: string): BeginCommitActionResult {
+		const action = this.heldActions.get(actionId);
+		if (!action) return { status: 'not_found' };
+		if (action.failedAt !== undefined) {
+			return { status: 'already_failed', action: { ...action } };
+		}
+		if (action.committedAt !== undefined || this.committingActions.has(actionId)) {
+			return { status: 'already_committed', action: { ...action } };
+		}
+		this.committingActions.add(actionId);
+		return { status: 'ready', action: { ...action } };
+	}
+
+	completeCommitAction(actionId: string, committedAt: string): void {
+		this.committingActions.delete(actionId);
+		const action = this.heldActions.get(actionId);
+		if (action) action.committedAt = committedAt;
+	}
+
+	/** Records a replay that started and failed. The action never replays again. */
+	failCommitAction(actionId: string, failedAt: string, error: string): void {
+		this.committingActions.delete(actionId);
+		const action = this.heldActions.get(actionId);
+		if (action) {
+			action.failedAt = failedAt;
+			action.error = error;
+		}
+	}
+
+	/** Releases the claim. Use it only when the replay did not start, so nothing was sent. */
+	abortCommitAction(actionId: string): void {
+		this.committingActions.delete(actionId);
+	}
+
+	readonly interceptor: ToolCallInterceptor = async ({ tool, toolCallId, input }, run) => {
 		const classification = classifyTool(tool);
 		if (classification.type === 'local') return await run();
 
@@ -198,10 +309,14 @@ export class SimulationSession {
 			throw new SimulationBlockedError(preflight);
 		}
 
+		const actionMode = classifyBuiltToolAction(tool);
 		const active: ActiveToolCall = {
 			toolCallId,
 			toolName: tool.name,
 			sources: [],
+			evidence: new Set(),
+			actionMode,
+			readThrough: this.allowReadThrough && actionMode === 'read_through',
 		};
 		let output: unknown;
 		try {
@@ -215,7 +330,9 @@ export class SimulationSession {
 				this.recordDecision(toolCallId, active.blocked);
 				throw new SimulationBlockedError(active.blocked);
 			}
-			const decision = foldSources(active.sources);
+			// A failed call has no held action to run later, so it must not show as held.
+			active.evidence.delete('world_write');
+			const decision = foldSources(active.sources, active.evidence);
 			if (decision) this.recordDecision(toolCallId, decision);
 			throw error;
 		}
@@ -224,8 +341,16 @@ export class SimulationSession {
 			this.recordDecision(toolCallId, active.blocked);
 			throw new SimulationBlockedError(active.blocked);
 		}
-		const decision = foldSources(active.sources);
+		const decision = foldSources(active.sources, active.evidence);
 		if (decision) this.recordDecision(toolCallId, decision);
+		if (actionMode === 'write_hold') {
+			this.recordHeldAction({
+				actionId: toolCallId,
+				toolName: tool.name,
+				input,
+				createdAt: new Date().toISOString(),
+			});
+		}
 		return output;
 	};
 
@@ -284,6 +409,7 @@ export class SimulationSession {
 					await this.world.handleRequest(request, {
 						toolCallId: active?.toolCallId,
 						toolName: active?.toolName ?? 'unknown',
+						...(active ? { actionMode: active.actionMode } : {}),
 						...(nodeType ? { nodeType } : {}),
 						...(signal ? { signal } : {}),
 					}),
@@ -297,6 +423,17 @@ export class SimulationSession {
 		}
 		if (reply.outcome === 'served') {
 			active?.sources.push(reply.source);
+			if (Array.isArray(reply.evidence)) {
+				// A valid list holds each value at most once, so a longer one is cut before parsing.
+				const items = reply.evidence.slice(0, toolCallEvidenceSchema.options.length);
+				for (const item of items) {
+					if (isToolCallEvidence(item)) active?.evidence.add(item);
+				}
+			} else if (reply.evidence !== undefined) {
+				Container.get(Logger).warn('[SafeTesting] The simulator sent evidence that is not a list', {
+					toolName: active?.toolName,
+				});
+			}
 			return reply;
 		}
 		const decision =
@@ -310,12 +447,23 @@ export class SimulationSession {
 		throw new SimulationBlockedError(decision);
 	}
 
-	// Never return `undefined`: core would then send the request to the real service.
+	// Never return `undefined` unless read-through is enabled and the HTTP method is GET/HEAD.
 	private createHttpHandler(toolName: string): EvalLlmMockHandler {
-		return async (options: IHttpRequestOptions, node): Promise<EvalMockHttpResponse> => {
+		return async (
+			options: IHttpRequestOptions,
+			node,
+		): Promise<EvalMockHttpResponse | undefined> => {
+			const method = options.method ?? 'GET';
+			if (
+				this.allowReadThrough &&
+				this.activeCalls.getStore()?.readThrough === true &&
+				classifyHttpMethod(method) === 'read_through'
+			) {
+				return undefined;
+			}
 			const request = redactOutboundRequest({
 				protocol: 'http',
-				method: options.method ?? 'GET',
+				method,
 				url: requestUrl(options),
 				headers: stringHeaders(options.headers),
 				body: options.body,
@@ -367,7 +515,7 @@ export class SimulationSession {
 			const payload = typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body);
 			return new Response(NULL_BODY_STATUSES.has(reply.status) ? null : payload, {
 				status: reply.status,
-				headers: { 'content-type': 'application/json', ...(reply.headers ?? {}) },
+				headers: responseHeaders(reply.headers),
 			});
 		};
 	}
@@ -402,10 +550,23 @@ function classifyTool(tool: BuiltTool): ToolClassification {
 	return { type: 'simulated', key: `unknown:${tool.name}`, kind: 'other' };
 }
 
-export function foldSources(sources: ReplySource[]): ToolCallSimulation | undefined {
+function isToolCallEvidence(value: unknown): value is ToolCallEvidence {
+	return toolCallEvidenceSchema.safeParse(value).success;
+}
+
+export function foldSources(
+	sources: ReplySource[],
+	reported: ReadonlySet<unknown> = new Set(),
+): ToolCallSimulation | undefined {
 	if (sources.length === 0) return undefined;
-	if (sources.includes('made_up')) return { route: 'simulated_made_up', reason: 'invented_by_llm' };
-	return { route: 'simulated', reason: 'served_from_world' };
+	// Only known values pass, in the order of the enum, so the list is stable for one tool call.
+	const evidence = toolCallEvidenceSchema.options.filter((item) => reported.has(item));
+	return {
+		...(sources.includes('made_up')
+			? { route: 'simulated_made_up', reason: 'invented_by_llm' }
+			: { route: 'simulated', reason: 'served_from_world' }),
+		...(evidence.length > 0 ? { evidence } : {}),
+	};
 }
 
 /**
@@ -459,6 +620,16 @@ function stringHeaders(headers: IHttpRequestOptions['headers']): Record<string, 
 		else if (typeof value === 'number' || typeof value === 'boolean') result[name] = `${value}`;
 		else if (Array.isArray(value))
 			result[name] = value.filter((part) => typeof part === 'string').join(', ');
+	}
+	return result;
+}
+
+/** Appends each value of a list, so `set-cookie` stays one header for each cookie. */
+function responseHeaders(headers: Record<string, string | string[]> = {}): Headers {
+	const result = new Headers({ 'content-type': 'application/json' });
+	for (const [name, value] of Object.entries(headers)) {
+		result.delete(name);
+		for (const item of Array.isArray(value) ? value : [value]) result.append(name, item);
 	}
 	return result;
 }

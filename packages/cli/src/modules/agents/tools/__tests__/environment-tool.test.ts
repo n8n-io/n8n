@@ -68,4 +68,37 @@ describe('createGetEnvironmentTool', () => {
 		const result = (await tool.handler!({}, makeCtx())) as { timezone: string };
 		expect(result.timezone).toBe('Europe/London');
 	});
+
+	describe('with a pinned clock', () => {
+		it('reports the pinned time in the instance timezone, not the real clock', async () => {
+			const tool = createGetEnvironmentTool({ now: '2027-09-13T07:00:00Z' }).build();
+
+			const result = (await tool.handler!({}, makeCtx())) as {
+				now: string;
+				timezone: string;
+				dayOfWeek: string;
+			};
+
+			expect(result.now).toBe('2027-09-13T03:00:00.000-04:00');
+			expect(result.timezone).toBe('America/New_York');
+			expect(result.dayOfWeek).toBe('Monday');
+		});
+
+		it('reports the pinned timezone instead of the instance one', async () => {
+			const tool = createGetEnvironmentTool({
+				now: '2027-09-13T23:30:00Z',
+				timezone: 'Asia/Tokyo',
+			}).build();
+
+			const result = (await tool.handler!({}, makeCtx())) as {
+				now: string;
+				timezone: string;
+				dayOfWeek: string;
+			};
+
+			expect(result.now).toBe('2027-09-14T08:30:00.000+09:00');
+			expect(result.timezone).toBe('Asia/Tokyo');
+			expect(result.dayOfWeek).toBe('Tuesday');
+		});
+	});
 });

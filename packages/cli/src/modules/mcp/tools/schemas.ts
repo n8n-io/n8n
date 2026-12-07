@@ -243,6 +243,16 @@ export const workflowDetailsOutputSchema = z.object({
 			description: z.string().optional().describe('The description of the workflow'),
 			scopes: z.array(z.string()).describe('User permissions for this workflow'),
 			canExecute: z.boolean().describe('Whether the user has permission to execute this workflow'),
+			pinnedItemCounts: z
+				.record(z.number())
+				.optional()
+				.describe(
+					'Number of pinned output items by node name. Present only when the workflow has pinned data. Manual runs use these items instead of running the node.',
+				),
+			pinData: z
+				.record(z.array(z.record(z.unknown())))
+				.optional()
+				.describe('Pinned output items by node name. Present only when includePinData is true.'),
 		})
 		.passthrough()
 		.describe('Sanitized workflow data safe for MCP consumption'),

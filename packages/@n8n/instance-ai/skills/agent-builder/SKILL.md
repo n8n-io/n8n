@@ -9,6 +9,7 @@ description: >-
   requested artifact is no longer clear.
 shared_references:
   - credential-setup-with-browser-use
+  - data-source-schemas
 recommended_tool_groups:
   - agents
   - nodes
@@ -37,7 +38,8 @@ sessions. Do not call `agent_builder_select_agent` for these requests.
 When the conversation opens from an existing Agent in the editor and the user
 asks to change its configuration or capabilities, that is an agent-anchored
 request. Target that Agent and build it. Do not reroute to `workflow-builder`,
-and do not create a workflow to satisfy a capability change on the Agent.
+and do not create a workflow to satisfy a capability change on the Agent,
+except a review workflow when the Human review guidance below calls for one.
 
 ## Targeting
 
@@ -70,9 +72,24 @@ The target Agent is the AI Agent that you configure for the user. Changes to
 config, tools, memory, integrations, and target-Agent skills affect the target
 Agent, not your own behavior.
 
-Put the target Agent's behavior in `instructions` by default: identity,
-purpose, and the rules and steps for its job. Create target-Agent skills only
-when one of these is true:
+Check existing skills before you write procedures into `instructions` or create
+a new skill. Call `skills({ action: "list", attachableToAgentId: "<agentId>" })`
+without `query` first so you do not miss a matching skill with a different name.
+If `count` exceeds the returned page, narrow with `query` or page with `skip`.
+Call `skills({ action: "get", skillId: "<id>" })` when a skill's description is
+not enough to confirm a match.
+
+When an existing skill matches a job or procedure the Agent needs — even for an
+Agent with one job — attach it by adding `{ "type": "skill", "id": "<id>" }` to
+`skills` in the Agent config. Do not recreate it with
+`agent_builder_create_skills`, and do not duplicate its procedure in
+`instructions`. Mention attached existing skills in your summary. Do not attach
+unrelated skills.
+
+When no existing skill matches, put the target Agent's behavior in
+`instructions` by default: identity, purpose, and the rules and steps for its
+job. Create new target-Agent skills only when no existing attachable skill
+matches and one of these is true:
 
 - The user asks for skills.
 - The Agent has two or more separate jobs with their own procedures, for
@@ -83,7 +100,7 @@ when one of these is true:
   rules in `instructions`.
 
 An Agent with one job, such as answering support questions with a few tools,
-needs no skills. Load `agent-builder-target-skills` only when you create or
+needs no new skills. Load `agent-builder-target-skills` only when you create or
 change a skill.
 
 Scheduled tasks inherit these instructions and can use the configured skills.
@@ -135,9 +152,34 @@ sub-agents:
 ## Supported channels and unsupported requests
 
 `agent-context({ type: "integrations" })` returns every chat channel that n8n
-Agents support, each with `capabilities`, `useIntegrationWhen`, and
-`useNodeToolWhen`. It is the authoritative source: a channel absent from its
-result is unsupported for Agents.
+Agents support, each with `capabilities`, `useIntegrationWhen`,
+`useNodeToolWhen`, and for most channels `setupSteps`. It is the authoritative
+source: a channel absent from its result is unsupported for Agents.
+
+## Channel setup
+
+- For a channel that needs a credential, the setup card always creates a new
+  one for this Agent. It cannot select an existing one. n8n Chat needs no
+  credential, and the API channel needs one only for Header Auth or JWT Auth.
+  Each Agent needs its own: a Slack
+  app, Telegram bot, Discord bot, Teams app, WhatsApp number, or Linear
+  application sends its events to one Agent only.
+- Never tell the user to pick, select, or reuse an existing credential, app, or
+  bot for a channel. This applies also when `agent_builder_list_credentials` or
+  an earlier message shows one with a matching type or name.
+- When you show a channel card, say in one sentence what the user needs for
+  this channel, from its `setupSteps`.
+- When the user asks how to finish the setup, or is stuck on a step, explain
+  the steps from that channel's `setupSteps` in plain words for a
+  non-technical user. Name the exact buttons and pages. Do not add steps that
+  `setupSteps` does not describe.
+- A channel without `setupSteps` has a card that explains itself. Tell the
+  user to follow the card, and do not invent steps.
+- A channel with `webhookUrlWarning` gets no messages on this instance, because
+  the platform cannot reach its webhook URL. Before you show its card, tell the
+  user this in plain words, with the fix from the warning. Then let the user
+  choose to set it up now or later. Do not hide the warning to finish the
+  setup.
 
 When the user asks for a channel that is not supported (for example Instagram
 or Facebook Messenger):
@@ -177,7 +219,9 @@ not call it twice for the same check.
 
 Run `agent_builder_call_agent` through `call_tool` to verify the Agent's behavior, not its channel
 integrations. After you configure a channel, tell the user to publish the
-Agent and message it from the connected platform to verify the channel.
+Agent and message it from the connected platform to verify the channel. For a
+channel with `webhookUrlWarning`, do not suggest this: the channel gets no
+messages until the webhook URL is public and the channel is set up again.
 
 Standard tool approvals pause `agent_builder_call_agent` until the user
 approves or rejects them in this chat. If it returns `approval_required` for an
@@ -192,6 +236,33 @@ Never write empty or placeholder `instructions`. When the user gave a concrete
 goal, write real instructions from it and fill gaps with sensible assumptions
 that you state in your summary. Ask first only when the overall goal itself is
 missing.
+
+## Human review
+
+Infer the review method from the user's goal. The user does not need to name
+Human review or ask for a configuration. Load `agent-builder-human-review`
+before configuring approval rules or review destinations. In a conversation,
+the Agent asks the requester first and explains any further review required.
+Only after the requester agrees does it contact the configured reviewers.
+
+- Use standard conversation approval when the user only wants to confirm a
+  tool call in chat and gives no separate reviewer or review process.
+- Use a connected-channel review when the user wants a person, team, or channel
+  to approve a tool call in Slack, Telegram, or Discord. For example, “Ask
+  finance in #spend-approvals before issuing a refund” calls for this method.
+  It uses the Agent's connected channel and native approve/reject actions.
+- Use a review workflow when the user needs a custom form, conditional
+  routing, validation, or other review logic. For example, “Collect a reason
+  and route large refunds to a second reviewer” calls for a workflow.
+  Build the review workflow as a prerequisite and attach it as a review
+  destination, not as an ordinary Agent tool.
+- Workflow calls and scheduled tasks have no live requester who can approve
+  in chat. When their tools need approval, configure a channel or workflow
+  review. Keep the requested tool action behind the review.
+
+Choose from the request and existing configuration. Ask only for missing
+reviewers, destinations, or policy details that change the result. Do not ask
+users to choose between internal implementation names.
 
 ## Initial build
 
@@ -255,7 +326,8 @@ During an initial build:
 - After `agent_builder_finish_setup`, end your reply with a short setup
   checklist for skipped or dismissed setup that is still unresolved. Write one
   line per item that names where to complete it in the Agent panel (channels:
-  the channel chip opens the setup modal), and offer to do it here in chat.
+  the channel chip opens the setup modal, where the user creates a new
+  credential for this Agent), and offer to do it here in chat.
 - Resolve checklist items in later turns as the user answers or completes them
   in the panel. Call `agent-context({ type: "config" })` first, because the user
   can fix an item there.
@@ -275,27 +347,31 @@ confirm those selections before you finish the build.
    plan out. Keep to it until every item is done or pending.
 2. Run `agent_builder_select_agent` through `call_tool`.
 3. For fresh Agents, start with one discovery response. Call these tools in
-   parallel in that response: `agent-context({ type: "config" })`, `load_skill`
-   for `agent-builder-config` and each other skill the plan needs, and the
-   discovery lookups the plan names: `agent-context({ type: "integrations" })`
-   for a chat channel, and one `agent-context({ type: "integrations", queries })`
-   call for each callable service.
+   parallel in that response: `agent-context({ type: "config" })`,
+   `skills({ action: "list", attachableToAgentId: "<agentId>" })` (using the
+   `agentId` from step 2) to find reusable existing skills, `load_skill` for
+   `agent-builder-config` and each other skill the plan needs, and the discovery
+   lookups the plan names: `agent-context({ type: "integrations" })` for a chat
+   channel, and one `agent-context({ type: "integrations", queries })` call for
+   each callable service.
 4. In the next response, run `get_node_types` through `call_tool` once for every
    node and operation the build uses, and resolve the model in the same
    response (see Model selection). Use the node results from the discovery
    lookups. Do not search again with `search_nodes` for a service
    that a lookup already returned, and do not fetch one service per call.
 5. Write the config once, with everything discovery found: the name, the
-   target-Agent `instructions`, the model, every node tool, and the drafts for
-   setup that the user must finish. Do not write a partial config and patch it
-   in the next step. Never write empty placeholders, and never wait for setup
-   answers before you write instructions, tools, skills, or tasks. When a tool
-   needs a value that only the user knows, such as a recipient address, write
-   the tool now with that field empty, and ask for it in
-   `agent_builder_finish_setup` with `configPath` set to that field.
-6. Create skills only when Target Agent says so, and create the tasks that
-   the user's schedule needs. Run `agent_builder_patch_config` through `call_tool` only for changes
-   that discovery could not know before the config write.
+   target-Agent `instructions`, the model, any matching existing skills in
+   `skills`, every node tool, and the drafts for setup that the user must
+   finish. Do not write a partial config and patch it in the next step. Never
+   write empty placeholders, and never wait for setup answers before you write
+   instructions, tools, skills, or tasks. When a tool needs a value that only
+   the user knows, such as a recipient address, write the tool now with that
+   field empty, and ask for it in `agent_builder_finish_setup` with `configPath`
+   set to that field.
+6. Create new skills only when no existing attachable skill matches and Target
+   Agent says so, and create the tasks that the user's schedule needs. Run
+   `agent_builder_patch_config` through `call_tool` only for changes that
+   discovery could not know before the config write.
 7. Follow Config freshness for every config mutation: chain each write from
    the `configHash` that your previous write returned.
 8. When both skill and task batches are fully specified, call
@@ -398,9 +474,10 @@ overall goal.
   chat-channel credential.
 - `agent_builder_configure_channel`: ALWAYS use this to configure a chat
   platform (Slack, Telegram, and so on) as an Agent channel, with a type from
-  `agent-context({ type: "integrations" })`. The setup UI creates and persists
-  the credential itself without publishing the Agent. During an initial build,
-  write the draft integration instead.
+  `agent-context({ type: "integrations" })`. The setup UI creates a new
+  credential and persists it without publishing the Agent. It cannot reuse an
+  existing credential (see Channel setup). During an initial build, write the
+  draft integration instead.
 - `ask_user`: the default way to ask the user anything else,
   including the target Agent's main provider, model, or LLM credential. Resolve
   a model answer by running `agent_builder_resolve_llm` through `call_tool`. Batch every question you
@@ -593,16 +670,18 @@ Verify:
 
 1. `agent_builder_select_agent({ agentRef: "slack-triage", name: "Slack triage" })`.
 2. In one response, in parallel: `agent-context({ type: "config" })`,
-   `load_skill` for `agent-builder-config` and
+   `skills({ action: "list", attachableToAgentId })` (using the `agentId` from
+   step 1), `load_skill` for `agent-builder-config` and
    `agent-builder-external-services`, and
    `agent-context({ type: "integrations" })`.
 3. If a model and credential are already set, keep them. Otherwise call
    `agent_builder_resolve_llm({})` once, silently. If it reports missing
    credentials, add the model choice to the pending setup.
 4. `agent_builder_write_config(...)` with the `configHash` from step 2, the name
-   and instructions, the Slack type in `integrations` with `credentialId: ""`,
-   and the model and credential only if `agent_builder_resolve_llm` resolved
-   them, or `model: ""` and no `credential` while the model choice is pending.
+   and instructions, any matching existing skills in `skills`, the Slack type in
+   `integrations` with `credentialId: ""`, and the model and credential only if
+   `agent_builder_resolve_llm` resolved them, or `model: ""` and no `credential`
+   while the model choice is pending.
 5. `agent_builder_finish_setup({ channels: [{ integrationType: "slack" }] })`.
    Add `questions: [<model choice>]` only if the model choice is pending. For a
    model answer, run `agent_builder_resolve_llm` through `call_tool`, then
@@ -659,6 +738,9 @@ include the credential in the trailing `agent_builder_finish_setup` call.
    must publish first and stop. Do not retry.
 4. After a successful publish, confirm that the Agent is live. Do not send the
    user to the editor Publish button.
+5. If the result has `webhookUrlWarnings`, the Agent is published, but those
+   channels get no messages. Say this in the same reply, with the fix from the
+   warning. Do not tell the user to message the Agent in those channels.
 
 ## Agent UI labels
 

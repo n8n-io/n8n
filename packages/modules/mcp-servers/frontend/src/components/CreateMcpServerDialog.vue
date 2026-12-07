@@ -1,0 +1,271 @@
+<script setup lang="ts">
+import {
+	mcpServerSlugFromName,
+	MCP_SERVER_DESCRIPTION_MAX_LENGTH,
+	MCP_SERVER_NAME_MAX_LENGTH,
+} from '@n8n/api-types';
+import { useToast } from '@n8n/composables/useToast';
+import {
+	N8nButton,
+	N8nDialog,
+	N8nDialogBody,
+	N8nDialogFooter,
+	N8nInput,
+	N8nInputLabel,
+	N8nText,
+} from '@n8n/design-system';
+import {
+	capabilities,
+	capabilityRegistry,
+	componentRegistry,
+	type SlotProjectSelection,
+} from '@n8n/frontend-module-sdk';
+import { useI18n } from '@n8n/i18n';
+import { ResponseError } from '@n8n/rest-api-client';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { computed, ref, useTemplateRef, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+
+import { useCreateMcpServerDialog } from '../composables/useCreateMcpServerDialog';
+import { useMcpServerSlugField } from '../composables/useMcpServerSlugField';
+import { createMcpServer } from '../mcp-servers.api';
+import { MCP_SERVER_VIEW } from '../mcp-servers.constants';
+import { getMcpServerPermissions } from '../mcp-servers.permissions';
+import McpServerSlugField from './McpServerSlugField.vue';
+
+const i18n = useI18n();
+const route = useRoute();
+const router = useRouter();
+const rootStore = useRootStore();
+const toast = useToast();
+const dialog = useCreateMcpServerDialog();
+const projectPermissions = capabilityRegistry.use(capabilities.projectPermissions);
+
+const ProjectFilter = computed(() => componentRegistry.get('project-filter'));
+const nameInput = useTemplateRef<{ focus: () => void }>('nameInput');
+
+const pickedProject = ref<SlotProjectSelection>(null);
+const name = ref('');
+const description = ref('');
+const saving = ref(false);
+
+/** On a project page the project is fixed. On Overview the builder picks it. */
+const projectId = computed(() => dialog.state.projectId ?? pickedProject.value?.id);
+const canCreateInProject = computed(
+	() => projectId.value !== undefined && getMcpServerPermissions(projectId.value).canCreate,
+);
+const {
+	slug,
+	slugEdited,
+	finalSlug,
+	availability,
+	slugCheckFailed,
+	slugError,
+	onSlugInput,
+	setConflict,
+	reset: resetSlug,
+} = useMcpServerSlugField({
+	projectId,
+	enabled: canCreateInProject,
+	// A name with no Latin letter or digit, such as "日本語", makes no slug.
+	showEmptyError: () => name.value.trim() !== '',
+});
+const canSubmit = computed(
+	() =>
+		name.value.trim() !== '' &&
+		canCreateInProject.value &&
+		(availability.value?.available === true || slugCheckFailed.value) &&
+		!saving.value,
+);
+
+watch(
+	() => dialog.state.open,
+	(open) => {
+		if (!open) return;
+		pickedProject.value = dialog.state.projectId
+			? null
+			: { id: projectPermissions.defaultProjectId?.() ?? '' };
+		name.value = '';
+		description.value = '';
+		resetSlug();
+	},
+	{ immediate: true },
+);
+
+// The dialog state outlives the page. A navigation closes it, so it never creates the server in
+// the project of a page that is gone.
+watch(
+	() => route.fullPath,
+	() => {
+		if (dialog.state.open) dialog.close();
+	},
+);
+
+watch(name, (value) => {
+	if (!slugEdited.value) slug.value = mcpServerSlugFromName(value);
+});
+
+// The dialog focuses its first element when it opens, which can be the project picker.
+function onOpenAutoFocus(event: Event) {
+	event.preventDefault();
+	nameInput.value?.focus();
+}
+
+async function onCreate() {
+	const id = projectId.value;
+	if (!canSubmit.value || !id) return;
+	saving.value = true;
+	try {
+		const server = await createMcpServer(rootStore.restApiContext, id, {
+			name: name.value.trim(),
+			slug: finalSlug.value,
+			description: description.value.trim(),
+		});
+		dialog.close();
+		toast.showMessage({
+			type: 'success',
+			title: i18n.baseText('mcpServers.create.success', { interpolate: { name: server.name } }),
+		});
+		await router.push({
+			name: MCP_SERVER_VIEW,
+			params: { projectId: server.projectId, serverId: server.id },
+		});
+	} catch (error) {
+		if (error instanceof ResponseError && error.httpStatusCode === 409) {
+			setConflict('taken');
+		} else {
+			toast.showError(error, i18n.baseText('mcpServers.create.error'));
+		}
+	} finally {
+		saving.value = false;
+	}
+}
+</script>
+
+<template>
+	<N8nDialog
+		:open="dialog.state.open"
+		:header="i18n.baseText('mcpServers.create.title')"
+		:aria-description="i18n.baseText('mcpServers.create.ariaDescription')"
+		size="medium"
+		data-test-id="create-mcp-server-dialog"
+		@update:open="(open: boolean) => !open && dialog.close()"
+		@open-auto-focus="onOpenAutoFocus"
+	>
+		<N8nDialogBody :class="$style.form">
+			<template v-if="!dialog.state.projectId">
+				<N8nInputLabel
+					:label="i18n.baseText('mcpServers.create.project')"
+					:bold="false"
+					size="small"
+				>
+					<component
+						:is="ProjectFilter"
+						v-if="ProjectFilter"
+						v-model="pickedProject"
+						size="medium"
+						data-test-id="create-mcp-server-project"
+					/>
+				</N8nInputLabel>
+			</template>
+			<N8nText
+				v-if="projectId && !canCreateInProject"
+				size="small"
+				color="danger"
+				:class="$style.helper"
+				data-test-id="create-mcp-server-project-error"
+			>
+				{{ i18n.baseText('mcpServers.create.project.noPermission') }}
+			</N8nText>
+			<N8nText
+				v-else-if="!dialog.state.projectId"
+				size="small"
+				color="text-light"
+				:class="$style.helper"
+			>
+				{{ i18n.baseText('mcpServers.create.project.hint') }}
+			</N8nText>
+
+			<N8nInputLabel
+				:label="i18n.baseText('mcpServers.create.name')"
+				:bold="false"
+				size="small"
+				input-name="create-mcp-server-name"
+				:class="$style.field"
+			>
+				<N8nInput
+					id="create-mcp-server-name"
+					ref="nameInput"
+					v-model="name"
+					:placeholder="i18n.baseText('mcpServers.create.name.placeholder')"
+					:maxlength="MCP_SERVER_NAME_MAX_LENGTH"
+					data-test-id="create-mcp-server-name"
+					@keydown.enter="onCreate"
+				/>
+			</N8nInputLabel>
+
+			<McpServerSlugField
+				:class="$style.field"
+				:slug="slug"
+				:final-slug="finalSlug"
+				:slug-error="slugError"
+				:slug-check-failed="slugCheckFailed"
+				:hint-text="i18n.baseText('mcpServers.create.url.hint')"
+				:check-failed-text="i18n.baseText('mcpServers.create.url.checkFailed')"
+				input-id="create-mcp-server-slug"
+				test-id-prefix="create-mcp-server"
+				@update:slug="onSlugInput"
+				@submit="onCreate"
+			/>
+
+			<N8nInputLabel
+				:label="i18n.baseText('mcpServers.create.descriptionField')"
+				:bold="false"
+				size="small"
+				input-name="create-mcp-server-description"
+				:class="$style.field"
+			>
+				<N8nInput
+					id="create-mcp-server-description"
+					v-model="description"
+					type="textarea"
+					:rows="3"
+					:maxlength="MCP_SERVER_DESCRIPTION_MAX_LENGTH"
+					:placeholder="i18n.baseText('mcpServers.create.descriptionField.placeholder')"
+					data-test-id="create-mcp-server-description"
+				/>
+			</N8nInputLabel>
+			<N8nText size="small" color="text-light" :class="$style.helper">
+				{{ i18n.baseText('mcpServers.create.descriptionField.hint') }}
+			</N8nText>
+		</N8nDialogBody>
+		<N8nDialogFooter>
+			<N8nButton variant="ghost" :label="i18n.baseText('generic.cancel')" @click="dialog.close()" />
+			<N8nButton
+				variant="solid"
+				:label="i18n.baseText('mcpServers.create.submit')"
+				:disabled="!canSubmit"
+				:loading="saving"
+				data-test-id="create-mcp-server-submit"
+				@click="onCreate"
+			/>
+		</N8nDialogFooter>
+	</N8nDialog>
+</template>
+
+<style lang="scss" module>
+.form {
+	// With a footer, the dialog sets the body's bottom padding to the focus width. This token adds space.
+	--n8n-dialog-body--padding-block-end: var(--spacing--md);
+	display: flex;
+	flex-direction: column;
+}
+
+.field {
+	margin-top: var(--spacing--sm);
+}
+
+.helper {
+	margin-top: var(--spacing--4xs);
+}
+</style>

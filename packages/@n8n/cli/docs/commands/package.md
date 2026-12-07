@@ -1,18 +1,20 @@
 # package
 
-Export and import Agents and workflows as portable n8n packages (`.n8np` archives).
+Export and import Agents, workflows, and Skills as portable n8n packages (`.n8np` archives).
 
 > **Beta feature:** n8n packages are still under development and there may be breaking changes on APIs.
 
 ## `package export`
 
-Export Agents, workflows, folders, or projects into a gzipped `.n8np` archive.
+Export Agents, workflows, Skills, folders, or projects into a gzipped `.n8np` archive.
 Each exported folder includes its nested folders. Combine Agent, workflow, and
 folder IDs in one selection. Use project IDs separately for whole-project exports.
 
 ```bash
 n8n-cli package export --agent-id=reviewer --agent-id=helper --dependency-policy=include-in-package -o agents.n8np
 n8n-cli package export --agent-id=reviewer --workflow-id=tool -o mixed.n8np
+n8n-cli package export --skill-id=guide -o skills.n8np
+n8n-cli package export --project-id=abc --include-skills -o project-with-skills.n8np
 n8n-cli package export --workflow-id=abc --output=export.n8np
 n8n-cli package export -w abc -w def -o team.n8np
 n8n-cli package export --folder-id=xyz -o folders.n8np
@@ -24,6 +26,8 @@ n8n-cli package export -w abc --include-tags=false -o export.n8np
 
 | Flag | Description |
 |------|-------------|
+| `--skill-id` | Project or instance Skill ID to include. Repeat to select several. No Agent is required. |
+| `--include-skills` | Include all Skills owned by the selected projects. Requires `--project-id`. |
 | `--agent-id` | Agent ID to include. Repeat the flag to export several. |
 | `-w, --workflow-id` | Workflow ID to include. Repeat the flag to export several. |
 | `--folder-id` | Folder ID to include with its nested folders. Repeat the flag to export several. |
@@ -34,12 +38,15 @@ n8n-cli package export -w abc --include-tags=false -o export.n8np
 | `--include-archived` | `false` (default) or `true`. Whether folder exports include archived workflows and project exports include archived workflows and agents. When `true`, they travel with `isArchived: true` and are archived on import. Workflows given by `--workflow-id` and agents given by `--agent-id` always export, also when archived. |
 | `--dependency-policy` | Policy for workflow and agent dependencies outside the selected package contents. `fail` (default) aborts when a required definition is absent from the package. `include-in-package` adds accessible dependencies recursively. `reference-only` records external requirements without including their definitions. |
 | `--version-policy` | Which version of each workflow and agent to export. `latest` (default) exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Skills always export their latest saved version. |
-| `--credential-export-policy` | Whether expression values from credential data are bundled into the package: `expression-values-only` (default on the instance) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`); `no-values` keeps credential data out of the package, so each credential file carries only its id, name and type. A literal value travels only when it decides whether another credential field shows (a toggle or an auth type, for example) and an exported expression sits in that field. No other literal value travels. |
+| `--credential-export-policy` | Which credential data is bundled into the package: `expression-values-only` (default on the instance) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`), plus a literal value only when it decides whether another credential field shows; older n8n versions can read the package. `expressions-and-settings` also includes settings: the values of toggle, dropdown, multi-select and number fields that are not password fields. The allowed domains list travels together with its mode. Secrets and other text stay out of the package, and the file names those fields in `omittedFields`. `no-values` keeps credential data out of the package, so each credential file carries only its id, name, type and description. |
 
-Provide at least one `--agent-id`, `--workflow-id`, `--folder-id`, or `--project-id`.
+Provide at least one `--skill-id`, `--agent-id`, `--workflow-id`, `--folder-id`, or `--project-id`.
 Explicit Agent selections require `agent:export`. Workflow and folder selections
 require `workflow:export`. Mixed selections require both grants. Whole-project
 exports require `project:export`, including projects with Agents.
+Explicit Skill selection and `--include-skills` also require the `skill:export` API-key grant.
+The caller must separately have `projectSkill:read` permission on each selected
+project, or read access to the selected instance Skill.
 
 Export summaries include Agent counts from the server, including added dependencies.
 JSON output includes these counts and the selected Agent IDs.
@@ -59,7 +66,7 @@ the export to fail only when `--dependency-policy` is `fail` or
 requirements.
 
 Skills have no published versions. The package always contains the latest saved
-version of each skill that an exported Agent uses. This also applies under
+version of each selected Skill and each Skill that an exported Agent uses. This also applies under
 `published-strict`. The package does not pin a skill version.
 
 `--dependency-policy` also applies to workflows and agents. Dependencies include
@@ -71,7 +78,7 @@ already exist on the target instance.
 
 ## `package import`
 
-Import Agent-only, mixed Agent/workflow, or whole-project `.n8np` archives.
+Import Skill-only, Agent-only, mixed, or whole-project `.n8np` archives.
 The Agents module must be enabled when the archive contains Agents.
 Use this command for selected-Agent exports. Agent content is not supported by
 `package import-selection`, directory imports, or Promotions.
@@ -88,6 +95,8 @@ n8n-cli package import --file=export.n8np --conflict-policy=fail --bindings='{"c
 | Flag | Description |
 |------|-------------|
 | `--file` | Path to the `.n8np` package file. (required) |
+| `--skill-id` | Import only these Skill IDs. Repeat to select several. Omit to use the package selection. |
+| `--delete-skill-id` | Explicitly remove an unused destination Skill. Repeat to remove several. Unselected Skills remain. |
 | `--conflict-policy` | What to do when an Agent or workflow matches an existing destination. `new-version` (CLI default) replaces its definition. It also archives or restores a matched workflow to match the package. These transitions require `workflow:delete`. `fail` blocks the import. `skip` leaves it unchanged. All modes create entities without a match. The policy also applies to the skills of imported Agents: `new-version` saves a changed skill as a new version, `skip` keeps the existing skill, and `fail` blocks the import when a matched skill has other content. The import creates a skill that does not exist. See [Skills](#skills). |
 | `-p, --project-id` | Target project ID. Defaults to your personal project. (alias: `--project`) |
 | `--folder-id` | Target folder ID within the project. Defaults to the project root. (alias: `--folder`) |
@@ -120,6 +129,11 @@ Requires the API key to hold:
 - `agent:create`, `agent:update`, `agent:publish`, or `agent:unpublish` — when the import plans that action. Skipped Agents require no write grants.
 - `skill:create` — when the import creates a project or instance skill. The skills of one Agent need only the Agent grants.
 - `skill:update` — when the import saves a new version of a matched project or instance skill.
+- `skill:delete` — when the import explicitly removes an unused Skill.
+
+A Skill-only import needs no Agent or workflow grants. Instance Skills need no
+destination project. Project Skills from a loose package use `--project-id` or
+the caller’s personal project. A project package keeps its project IDs.
 - `workflow:activate` — when the import publishes a workflow, including a republish under the default `--publishing-policy=preserve-published-state`. Skipped workflows and workflows marked as archived in the package need no activation grant.
 - `workflow:deactivate` — when `--publishing-policy=match-source` or `unpublish-all` unpublishes a workflow. Archiving a workflow needs only `workflow:delete`.
 - `workflow:delete` — when `--conflict-policy=new-version` archives or restores a matched workflow, or when the effective folder conflict policy is `overwrite` (set directly, or inherited from `--project-conflict-policy=overwrite`) and the import removes a workflow
@@ -198,27 +212,71 @@ are stubbed instead of blocking the import.
 
 ### Skills
 
-The import plans the skills of each imported Agent together with that Agent.
-It does not change the skills of skipped Agents.
+Select Skills independently with `--skill-id`. Whole-project exports include
+all project Skills when `--include-skills` is set. Skills that an exported Agent
+uses remain dependencies. The import preserves Skill IDs, scope, frontmatter,
+instructions, and supported reference files.
 
-- `--conflict-policy` applies to skills too. `new-version` saves a changed skill
-  as a new skill version. `skip` keeps the existing skill. `fail` blocks the
-  import when a matched skill has other content. A matched skill with the same
-  content stays unchanged. The import creates a skill that does not exist.
-- Under every policy, the import is blocked when a package skill ID belongs to
-  another project, another Agent or the instance, or when its scope already has
-  a skill with that name. `skip` does not prevent this.
-- A new version of a project or instance skill applies to all Agents on the
-  instance that follow the skill. This includes Agents that are not in the
-  package, and their drafts.
-- A skill conflict returns HTTP 422, not 409. This also applies under
-  `--conflict-policy=fail`. The import plans a skill as part of each Agent that
-  uses it. It reports every skill problem as an `agent-invalid` issue on that
-  Agent, with the issue path `skills.<skillId>`.
+Direct Skill imports require the `skill:import` API-key grant. Each change also
+requires its action grant: `skill:create`, `skill:update`, or `skill:delete`.
+Export requires `skill:export`. The caller must have access to each Skill.
+
+Protected instances reject Skill changes during package planning and apply.
+
+- `new-version` saves changed content as a new local version. It also applies
+  renames. `skip` keeps existing content. `fail` blocks different content.
+  Identical content creates no version. The import does not merge text.
+- Explicit selection rejects an ID in another scope or a duplicate name.
+  Source-managed destinations cannot be changed. Unchanged and skipped Skills
+  remain available. These checks run before content writes.
+- New versions update consumers that follow latest. Published and pinned
+  versions stay unchanged. Plans and results include `followingAgentCount`.
+- Removal is explicit. A missing or empty Skills collection removes nothing.
+  A requested removal fails if an Agent still references the Skill, including
+  a published version.
+- Synced Skills travel as content snapshots. Source connections, credentials,
+  and authentication do not travel. New destination Skills have source `import`.
+- Results include `skills` and `counts.skills` with created, updated, unchanged,
+  skipped, and deleted totals. Skill conflicts return HTTP 409 with a
+  `skill-conflict` issue and `skillId`. Agent dependency conflicts retain the
+  `agent-invalid` issue and `skills.<skillId>` path. If a later import step fails
+  after Skill writes, the CLI shows the saved Skill outcomes and counts. With
+  `--json`, it also writes them to standard output. The command exits with an
+  error in both modes.
+
+Explicit Skill selections use package format 2. This destination also reads format
+1. Older destinations reject format 2. Skills must be available on the
+destination. Unsupported formats and files fail validation before writes.
+The main Skill definition uses Markdown. Supporting files can use any extension,
+such as `.md`, `.py`, or `.png`, with safe paths relative to the Skill folder.
+Packages preserve text as text and binary content as Base64. Agents can read
+text files through `load_skill`; that tool does not list or return binary files.
+
+The import plans Agent dependencies with their Agent. It leaves dependencies
+of skipped Agents unchanged unless they are also selected independently.
+
+A package skill holds the Markdown instructions of the skill and its supporting
+files. A supporting file can have any extension, for example `.md`, `.py` or
+`.png`. The package keeps a text file as text and a binary file as Base64, so
+the import writes the same bytes. The export and the import validate the files
+against the shared skill schema:
+
+- Each path is relative to the skill folder and has 512 characters or fewer. It
+  cannot go up a folder or replace `SKILL.md`.
+- A skill has 500 supporting files or fewer.
+- A text file has 1,048,576 characters or fewer. A binary file has 1,398,104
+  Base64 characters or fewer, which is about 1 MiB.
+- The supporting files of a skill total 2,097,152 characters or fewer. A binary
+  file counts with its Base64 length.
+- The Markdown instructions have 65,536 characters or fewer. They do not count
+  toward the supporting-file limits.
+
+An Agent reads text files through `load_skill`. An Agent run does not load
+binary files, so `load_skill` does not list them or return their contents.
 
 ## `package import-selection`
 
-Import a chosen subset of workflows from a `.n8np` project package. Workflow and
+Import a chosen subset of workflows and Skills from a `.n8np` project package. Workflow and
 folder packages are not supported. The command imports workflows listed in
 `--selected-workflow-ids` and removes workflows listed in `--deleted-workflow-ids`
 (archived by default; see `--overwrite-deletion-policy`). It leaves workflows
@@ -228,6 +286,10 @@ referenced resources under the fixed policies below.
 The selection belongs to one source project (`--selected-project-id`). The command
 writes selected workflows into the target instance project with the same ID.
 It creates that project if it does not exist. There is no separate target option.
+
+Use `--selected-skill-ids` for Skill imports and `--deleted-skill-ids` for
+explicit removals. Both accept comma-separated IDs or repeated flags. Omitted
+Skill lists leave existing Skills unchanged.
 
 These policies are fixed:
 
@@ -270,7 +332,7 @@ n8n-cli package import-selection --file=project.n8np --selected-project-id=<id> 
 
 Requires the API key to hold:
 
-- `workflow:import` — always
+- `workflow:import` — when the package contains workflows
 - `workflow:activate` — when the fixed `match-source` publication publishes a selected workflow
 - `workflow:deactivate` — when the fixed `match-source` publication unpublishes a selected workflow
 - `workflow:delete` — when `--deleted-workflow-ids` contains IDs or an imported workflow changes between archived and unarchived
@@ -283,3 +345,87 @@ have permission to create data tables when the import creates missing tables.
 
 When the import is blocked, the command exits non-zero and lists the blocking
 issues.
+
+## Preferences
+
+Packages can transfer project, instance, and your own personal AI Preferences.
+Personal Preferences apply to you in all projects. Project Preferences can belong
+to team or personal projects. Feature settings and project roles stay local.
+
+Export selected rows with `--preference-id=<uuid>`. Repeat the flag for more
+rows. For a project package, add `--include-preferences=true` to include its
+Preferences. Instance and user-scoped Preferences require explicit IDs.
+Project packages keep project IDs. A loose project Preference uses the destination named by
+`--project-id`, which can be a team or personal project. Project permissions apply.
+
+Personal Preferences belong to the importing user. Packages do not carry user IDs.
+An existing UUID must belong to that user and the same scope. Otherwise, the import
+is blocked. Personal Preferences are excluded from Promotions.
+
+The first two commands use a personal or instance Preference.
+
+```sh
+n8n-cli package export --preference-id=<uuid> --output=preferences.n8np
+n8n-cli package import --file=preferences.n8np
+n8n-cli package export --project-id=<id> --include-preferences=true --output=project.n8np
+n8n-cli package import --file=preferences.n8np --project-id=<destination-id>
+n8n-cli package import --file=preferences.n8np --project-id=<destination-id> --preference-conflict-policy=replace
+n8n-cli package import-selection --file=project.n8np --selected-project-id=<id> --selected-preference-ids=<uuid>
+```
+
+| CLI option | API field | Behavior |
+| --- | --- | --- |
+| `--preference-id` | `preferenceIds` | Shared or personal UUIDs to export. Personal rows must belong to you. |
+| `--include-preferences` | `includePreferences` | Include Preferences from `projectIds`. Defaults to false. |
+| `--preference-conflict-policy` | `preferenceConflictPolicy` | `fail` (default), `skip`, or `replace`. Applies to changed content with the same ID. |
+| `--selected-preference-ids` | `selectedPreferenceIds` | Select rows for `import-selection`. Omit to import no Preferences. |
+| `--deleted-preference-ids` | `deletedPreferenceIds` | Explicit destination UUIDs to remove. Requires a Preferences collection. |
+
+API export fields use JSON arrays. Import and selection fields carry UUID arrays
+as JSON text in the multipart request. Selection imports can select personal and
+instance Preferences and project Preferences from the selected project. Full
+imports include every Preference in the package.
+
+Identical content is a no-op. Changed content needs `replace`; the workflow
+`conflictPolicy` does not grant replacement. Import never combines instruction
+text. New rows keep the package UUID and use the destination actor with source
+`import`. Updates keep the original source and creator.
+
+Removal affects only the named IDs. It cannot remove another user's personal
+Preferences or rows in other destination projects. A missing collection never
+requests removal.
+A disabled Preferences feature blocks a transfer that selects Preferences and
+leaves saved rows unchanged. Protected environments reject ordinary shared
+Preference writes, including package imports. User-scoped and personal-project
+Preference imports remain available.
+This package path grants no Promotions bypass.
+
+Import checks permissions, ID ownership, duplicate text, content length, and the
+50-row limit for each scope. Selected removals count toward the final batch.
+Updates and removals check the saved row in the write query. Destination changes
+after a preview require a new plan. New UUIDs use inserts and cannot overwrite an
+existing row. Writes to different rows can still pass the count or duplicate checks
+at the same time. A rejected Preference plan reports
+`preference-conflict` issues before package writes. Each issue has a `kind`:
+`conflict`, `forbidden`, `invalid`, or `unavailable`. Only `conflict` issues use
+HTTP 409. Other Preference issue kinds use HTTP 422. Successful results include
+`preferences` with `created`, `updated`, `deleted`, and `skipped` statuses.
+`counts.preferences` contains created, updated, removed, and skipped counts.
+Preferences are validated before package writes. They are saved individually
+after other content writes and before publication. A later failure keeps earlier
+changes, including new projects. Errors after Preference writes include completed
+Preference outcomes and counts. The CLI prints these results. Reload before retrying.
+
+Export needs the `aiPreference:export` API key scope. Import needs
+`aiPreference:import`, plus the scope for each planned write:
+`aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`. A no-op
+needs only `aiPreference:import`. The user must still have access to each
+Preference. Project permissions and permissions for other package entities still
+apply.
+
+Packages with a Preferences collection use package format `2`. They require an
+n8n destination that supports this format and has Preferences enabled. Older
+readers reject the package. Packages without the collection keep format `1`. The source n8n
+version does not override the format check. A format `2` manifest with an
+unknown field fails before any writes. Other format numbers also fail. Do not
+change the format number to bypass a rejection.
