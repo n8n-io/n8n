@@ -343,7 +343,12 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 		}
 
 		await credentialsEEApi.moveCredentialToProject(rootStore.restApiContext, resourceId, projectId);
-		await credentialsStore.fetchAllCredentials({ projectId: currentProjectId.value });
+		const includeGlobal =
+			!currentProjectId.value || route?.query?.showGlobal?.toString() === 'true';
+		await credentialsStore.fetchAllCredentials({
+			projectId: currentProjectId.value,
+			includeGlobal,
+		});
 		return undefined;
 	};
 

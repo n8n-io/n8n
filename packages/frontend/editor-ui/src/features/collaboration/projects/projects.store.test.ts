@@ -408,6 +408,8 @@ describe('useProjectsStore.moveResourceToProject', () => {
 
 	it('should move a credential and return undefined', async () => {
 		vi.mocked(credentialsEEApi.moveCredentialToProject).mockResolvedValue(undefined);
+		mockRoute.params = {};
+		mockRoute.query = {};
 		const store = useProjectsStore();
 		const credentialsStore = useCredentialsStore();
 		vi.spyOn(credentialsStore, 'fetchAllCredentials').mockResolvedValue([]);
@@ -421,7 +423,42 @@ describe('useProjectsStore.moveResourceToProject', () => {
 			'p2',
 		);
 		expect(workflowsEEApi.moveWorkflowToProject).not.toHaveBeenCalled();
-		expect(credentialsStore.fetchAllCredentials).toHaveBeenCalled();
+		expect(credentialsStore.fetchAllCredentials).toHaveBeenCalledWith({
+			projectId: undefined,
+			includeGlobal: true,
+		});
+	});
+
+	it('should preserve includeGlobal=false when moving a credential from a project route', async () => {
+		vi.mocked(credentialsEEApi.moveCredentialToProject).mockResolvedValue(undefined);
+		mockRoute.params = { projectId: 'p1' };
+		mockRoute.query = {};
+		const store = useProjectsStore();
+		const credentialsStore = useCredentialsStore();
+		vi.spyOn(credentialsStore, 'fetchAllCredentials').mockResolvedValue([]);
+
+		await store.moveResourceToProject('credential', 'c1', 'p2');
+
+		expect(credentialsStore.fetchAllCredentials).toHaveBeenCalledWith({
+			projectId: 'p1',
+			includeGlobal: false,
+		});
+	});
+
+	it('should preserve includeGlobal=true when moving a credential from a project route with showGlobal=true', async () => {
+		vi.mocked(credentialsEEApi.moveCredentialToProject).mockResolvedValue(undefined);
+		mockRoute.params = { projectId: 'p1' };
+		mockRoute.query = { showGlobal: 'true' };
+		const store = useProjectsStore();
+		const credentialsStore = useCredentialsStore();
+		vi.spyOn(credentialsStore, 'fetchAllCredentials').mockResolvedValue([]);
+
+		await store.moveResourceToProject('credential', 'c1', 'p2');
+
+		expect(credentialsStore.fetchAllCredentials).toHaveBeenCalledWith({
+			projectId: 'p1',
+			includeGlobal: true,
+		});
 	});
 });
 

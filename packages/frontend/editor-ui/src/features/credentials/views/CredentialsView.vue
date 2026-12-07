@@ -80,6 +80,7 @@ const USABILITY_REASON_LABEL_KEY: Record<CredentialTypeUsabilityReason, BaseText
 type Filters = BaseFilters & {
 	type?: string[];
 	setupNeeded?: boolean;
+	showGlobal?: boolean;
 	cannotBeUsed?: CredentialTypeUsabilityReason[];
 	externalSecretsStore?: string;
 };
@@ -93,15 +94,26 @@ const onSearchUpdated = (search: string) => {
 	updateFilter({ ...filters.value, search });
 };
 
+const currentProjectId = computed(() => {
+	const { projectId } = route?.params ?? {};
+	return typeof projectId === 'string' && projectId.length > 0 ? projectId : undefined;
+});
+
 const filters = ref<Filters>({
 	...route.query,
 	setupNeeded: route.query.setupNeeded?.toString() === 'true',
+	showGlobal: Boolean(currentProjectId.value) && route.query.showGlobal?.toString() === 'true',
 	cannotBeUsed: parseCredentialTypeUsabilityReasons(route.query.cannotBeUsed),
 	...(route.query.externalSecretsStore
 		? { externalSecretsStore: route.query.externalSecretsStore.toString() }
 		: {}),
 } as Filters);
 const loading = ref(false);
+let initializeRequestId = 0;
+
+const shouldIncludeGlobal = computed(
+	() => !currentProjectId.value || filters.value.showGlobal === true,
+);
 
 const needsSetup = (credential: ICredentialsResponse): boolean => {
 	// Private (resolvable) credentials store their connection data per-user via a
@@ -121,8 +133,8 @@ const { fromCredentialRestriction } = useCredentialTypeUsability();
 
 // The server judges a project list by that project, and other lists by each home project.
 const listedProject = computed(() => {
-	const { projectId } = route?.params ?? {};
-	if (typeof projectId !== 'string') return undefined;
+	const projectId = currentProjectId.value;
+	if (!projectId) return undefined;
 	const { currentProject } = projectsStore;
 	return {
 		id: projectId,
@@ -191,8 +203,10 @@ const setRouteCredentialId = (credentialId?: string) => {
 
 const refreshCredentials = () => {
 	void credentialsStore.fetchAllCredentials({
-		projectId: route?.params?.projectId as string | undefined,
+		projectId: currentProjectId.value,
 		includeScopes: true,
+		onlySharedWithMe: overview.isSharedSubPage,
+		includeGlobal: shouldIncludeGlobal.value,
 		includeRestrictions: typeAvailabilityPoliciesStore.isEnabled,
 		externalSecretsStore: filters.value.externalSecretsStore,
 	});
@@ -289,18 +303,17 @@ const maybeEditCredential = async () => {
 };
 
 const initialize = async () => {
+	const requestId = ++initializeRequestId;
 	loading.value = true;
 	const isVarsEnabled =
 		useSettingsStore().isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Variables];
 
 	const loadPromises = [
 		credentialsStore.fetchAllCredentials({
-			projectId: route?.params?.projectId as string | undefined,
+			projectId: currentProjectId.value,
 			includeScopes: true,
 			onlySharedWithMe: overview.isSharedSubPage,
-			// a credential shared with all users and projects belongs in every
-			// project list, the personal one included
-			includeGlobal: true,
+			includeGlobal: shouldIncludeGlobal.value,
 			includeRestrictions: typeAvailabilityPoliciesStore.isEnabled,
 			externalSecretsStore: filters.value.externalSecretsStore,
 		}),
@@ -310,8 +323,10 @@ const initialize = async () => {
 	];
 
 	await Promise.all(loadPromises);
+	if (requestId !== initializeRequestId) return;
 	maybeCreateCredential();
 	await maybeEditCredential();
+	if (requestId !== initializeRequestId) return;
 	loading.value = false;
 
 	// Fire-and-forget: fetch which workflows use these credentials
@@ -334,13 +349,17 @@ sourceControlStore.$onAction(({ name, after }) => {
 	});
 });
 
-watch(() => route?.params?.projectId, initialize);
+watch(
+	() => route?.params?.projectId,
+	() => {
+		filters.value.showGlobal =
+			Boolean(currentProjectId.value) && route.query.showGlobal?.toString() === 'true';
+		void initialize();
+	},
+);
 
 // A new credential goes to this project, so the new credential picker reads its policy.
-useTypeAvailability(() => {
-	const { projectId } = route?.params ?? {};
-	return typeof projectId === 'string' ? projectId : projectsStore.personalProject?.id;
-});
+useTypeAvailability(() => currentProjectId.value ?? projectsStore.personalProject?.id);
 
 watch(
 	() => props.credentialId,
@@ -350,13 +369,21 @@ watch(
 	},
 );
 
-// Watch for changes to externalSecretsStore filter and refetch data
-// since this is a backend filter that affects what credentials are returned
+// Watch for changes to backend filters that affect which credentials are returned
 watch(
 	() => filters.value.externalSecretsStore,
 	async (newValue, oldValue) => {
 		// Only refetch if the filter actually changed (not on initial mount)
 		if (newValue !== oldValue && (newValue !== undefined || oldValue !== undefined)) {
+			void initialize();
+		}
+	},
+);
+
+watch(
+	() => filters.value.showGlobal === true,
+	(newValue, oldValue) => {
+		if (newValue !== oldValue && currentProjectId.value) {
 			void initialize();
 		}
 	},
@@ -454,6 +481,14 @@ onMounted(() => {
 					:cause-label="(reason) => i18n.baseText(USABILITY_REASON_LABEL_KEY[reason])"
 					test-id-prefix="credential-filter-cannot-be-used"
 					@update:model-value="setKeyValue('cannotBeUsed', $event)"
+				/>
+			</div>
+			<div v-if="currentProjectId" class="mb-s">
+				<N8nCheckbox
+					:label="i18n.baseText('credentials.filters.showGlobal')"
+					data-test-id="credential-filter-show-global"
+					:model-value="filters.showGlobal === true"
+					@update:model-value="setKeyValue('showGlobal', $event)"
 				/>
 			</div>
 

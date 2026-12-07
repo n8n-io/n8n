@@ -66,6 +66,11 @@ const router = createRouter({
 			component: { template: '<div></div>' },
 		},
 		{
+			path: '/shared/credentials/:credentialId?',
+			name: VIEWS.SHARED_CREDENTIALS,
+			component: { template: '<div></div>' },
+		},
+		{
 			path: '/entity-un-authorized',
 			name: VIEWS.ENTITY_UNAUTHORIZED,
 			component: { template: '<div></div>' },
@@ -732,7 +737,7 @@ describe('CredentialsView', () => {
 	});
 
 	describe('credentials shared with all users and projects', () => {
-		it('requests global credentials for the personal project page', async () => {
+		it('excludes global credentials by default for the personal project page', async () => {
 			const personalProject = createTestProject({
 				id: 'personal-project-id',
 				type: ProjectTypes.Personal,
@@ -754,6 +759,25 @@ describe('CredentialsView', () => {
 			expect(credentialsStore.fetchAllCredentials).toHaveBeenCalledWith(
 				expect.objectContaining({
 					projectId: personalProject.id,
+					includeGlobal: false,
+				}),
+			);
+		});
+
+		it('requests global credentials for the Shared with you page', async () => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.fetchAllCredentials.mockClear();
+
+			await router.push({
+				name: VIEWS.SHARED_CREDENTIALS,
+			});
+			renderComponent();
+			await flushPromises();
+
+			expect(credentialsStore.fetchAllCredentials).toHaveBeenCalledWith(
+				expect.objectContaining({
+					projectId: undefined,
+					onlySharedWithMe: true,
 					includeGlobal: true,
 				}),
 			);
@@ -927,6 +951,258 @@ describe('CredentialsView', () => {
 				expect(itemTexts).toContainEqual(expect.stringContaining('Personal Notion'));
 				expect(itemTexts).not.toContainEqual(expect.stringContaining('Global OpenAI'));
 				expect(items).toHaveLength(1);
+			});
+
+			it('should still show credentials directly shared with a team project by default', async () => {
+				const teamA = createTestProject({
+					id: 'team-a',
+					name: 'Team A',
+					type: ProjectTypes.Team,
+				});
+				const teamB = createTestProject({
+					id: 'team-b',
+					name: 'Team B',
+					type: ProjectTypes.Team,
+				});
+				const projectsStore = mockedStore(useProjectsStore);
+				projectsStore.currentProject = teamA;
+				projectsStore.isProjectHome = false;
+
+				mockCredentialFetch([
+					buildCredential({
+						id: 'cred-team-a',
+						name: 'Team A GitHub',
+						homeProject: teamA,
+						isGlobal: false,
+					}),
+					buildCredential({
+						id: 'cred-shared-direct',
+						name: 'Team B Shared Postgres',
+						homeProject: teamB,
+						sharedWithProjects: [teamA],
+						isGlobal: false,
+					}),
+					buildCredential({
+						id: 'cred-other-global',
+						name: 'Global OpenAI',
+						homeProject: teamB,
+						isGlobal: true,
+					}),
+				]);
+
+				await router.push({
+					name: VIEWS.PROJECTS_CREDENTIALS,
+					params: { projectId: teamA.id },
+				});
+				const { getAllByTestId } = renderComponent();
+				await flushPromises();
+
+				const items = getAllByTestId('resources-list-item');
+				const itemTexts = items.map((item) => item.textContent ?? '');
+				expect(itemTexts).toContainEqual(expect.stringContaining('Team A GitHub'));
+				expect(itemTexts).toContainEqual(expect.stringContaining('Team B Shared Postgres'));
+				expect(itemTexts).not.toContainEqual(expect.stringContaining('Global OpenAI'));
+				expect(items).toHaveLength(2);
+			});
+
+			it('should allow filtering in global credentials on a project tab and resetting back to default', async () => {
+				const teamA = createTestProject({
+					id: 'team-a',
+					name: 'Team A',
+					type: ProjectTypes.Team,
+				});
+				const teamB = createTestProject({
+					id: 'team-b',
+					name: 'Team B',
+					type: ProjectTypes.Team,
+				});
+				const projectsStore = mockedStore(useProjectsStore);
+				projectsStore.currentProject = teamA;
+				projectsStore.isProjectHome = false;
+
+				const credentialsStore = mockCredentialFetch([
+					buildCredential({
+						id: 'cred-team-a',
+						name: 'Team A GitHub',
+						homeProject: teamA,
+						isGlobal: false,
+					}),
+					buildCredential({
+						id: 'cred-other-global',
+						name: 'Global OpenAI',
+						homeProject: teamB,
+						isGlobal: true,
+					}),
+				]);
+
+				await router.push({
+					name: VIEWS.PROJECTS_CREDENTIALS,
+					params: { projectId: teamA.id },
+				});
+				const { getAllByTestId, getByTestId } = renderComponent();
+				await flushPromises();
+
+				expect(getAllByTestId('resources-list-item')).toHaveLength(1);
+
+				await fireEvent.click(getByTestId('resources-list-filters-trigger'));
+				await fireEvent.click(getByTestId('credential-filter-show-global'));
+				await flushPromises();
+
+				await waitFor(() => expect(getAllByTestId('resources-list-item')).toHaveLength(2));
+				expect(
+					getAllByTestId('resources-list-item').map((item) => item.textContent ?? ''),
+				).toContainEqual(expect.stringContaining('Global OpenAI'));
+				expect(router.currentRoute.value.query.showGlobal).toBe('true');
+				expect(getByTestId('resources-list-filters-applied-info').textContent).toContain(
+					'Filters are applied.',
+				);
+				expect(credentialsStore.fetchAllCredentials).toHaveBeenLastCalledWith(
+					expect.objectContaining({
+						projectId: teamA.id,
+						includeGlobal: true,
+					}),
+				);
+
+				await fireEvent.click(getByTestId('workflows-filter-reset'));
+				await flushPromises();
+
+				await waitFor(() => expect(getAllByTestId('resources-list-item')).toHaveLength(1));
+				expect(router.currentRoute.value.query.showGlobal).toBeUndefined();
+				expect(credentialsStore.fetchAllCredentials).toHaveBeenLastCalledWith(
+					expect.objectContaining({
+						projectId: teamA.id,
+						includeGlobal: false,
+					}),
+				);
+			});
+
+			it('should restore the showGlobal filter from the URL on a personal project tab', async () => {
+				const personalProject = createTestProject({
+					id: 'personal-1',
+					name: 'Personal',
+					type: ProjectTypes.Personal,
+				});
+				const teamB = createTestProject({
+					id: 'team-b',
+					name: 'Team B',
+					type: ProjectTypes.Team,
+				});
+				const projectsStore = mockedStore(useProjectsStore);
+				projectsStore.personalProject = personalProject;
+				projectsStore.currentProject = personalProject;
+				projectsStore.isProjectHome = false;
+
+				mockCredentialFetch([
+					buildCredential({
+						id: 'cred-personal',
+						name: 'Personal Notion',
+						homeProject: personalProject,
+						isGlobal: false,
+					}),
+					buildCredential({
+						id: 'cred-other-global',
+						name: 'Global OpenAI',
+						homeProject: teamB,
+						isGlobal: true,
+					}),
+				]);
+
+				await router.push({
+					name: VIEWS.PROJECTS_CREDENTIALS,
+					params: { projectId: personalProject.id },
+					query: { showGlobal: 'true' },
+				});
+				const { getAllByTestId } = renderComponent();
+				await flushPromises();
+
+				const items = getAllByTestId('resources-list-item');
+				expect(items).toHaveLength(2);
+				expect(items.map((item) => item.textContent ?? '')).toContainEqual(
+					expect.stringContaining('Global OpenAI'),
+				);
+			});
+
+			it('should not render the showGlobal filter on the Overview Credentials tab', async () => {
+				const teamA = createTestProject({
+					id: 'team-a',
+					name: 'Team A',
+					type: ProjectTypes.Team,
+				});
+				const projectsStore = mockedStore(useProjectsStore);
+				projectsStore.isProjectHome = true;
+
+				mockCredentialFetch([
+					buildCredential({
+						id: 'cred-team-a',
+						name: 'Team A GitHub',
+						homeProject: teamA,
+						isGlobal: false,
+					}),
+				]);
+
+				const { getByTestId, findByTestId, queryByTestId } = renderComponent();
+				await flushPromises();
+
+				await fireEvent.click(getByTestId('resources-list-filters-trigger'));
+				expect(await findByTestId('credential-filter-setup-needed')).toBeInTheDocument();
+				expect(queryByTestId('credential-filter-show-global')).not.toBeInTheDocument();
+			});
+
+			it('should preserve includeGlobal=false when refreshing credentials on a project tab', async () => {
+				enableDynamicCredentials();
+				const teamA = createTestProject({
+					id: 'team-a',
+					name: 'Team A',
+					type: ProjectTypes.Team,
+				});
+				const teamB = createTestProject({
+					id: 'team-b',
+					name: 'Team B',
+					type: ProjectTypes.Team,
+				});
+				const projectsStore = mockedStore(useProjectsStore);
+				projectsStore.currentProject = teamA;
+				projectsStore.isProjectHome = false;
+
+				const privateCred = buildCredential({
+					id: 'cred-private',
+					name: 'Team A Private OAuth',
+					type: 'oAuth2Api',
+					homeProject: teamA,
+					scopes: ['credential:connect'],
+					isResolvable: true,
+					connectedByMe: false,
+				});
+				const credentialsStore = mockCredentialFetch([
+					privateCred,
+					buildCredential({
+						id: 'cred-other-global',
+						name: 'Global OpenAI',
+						homeProject: teamB,
+						isGlobal: true,
+					}),
+				]);
+				credentialsStore.getCredentialById = vi.fn().mockReturnValue(privateCred);
+				mockAuthorize.mockResolvedValue(true);
+
+				await router.push({
+					name: VIEWS.PROJECTS_CREDENTIALS,
+					params: { projectId: teamA.id },
+				});
+				const { getByTestId, getAllByTestId } = renderComponent();
+				await flushPromises();
+				credentialsStore.fetchAllCredentials.mockClear();
+
+				await userEvent.click(getByTestId('credential-card-connect'));
+				await flushPromises();
+
+				expect(credentialsStore.fetchAllCredentials).toHaveBeenCalledWith(
+					expect.objectContaining({
+						projectId: teamA.id,
+						includeGlobal: false,
+					}),
+				);
+				expect(getAllByTestId('resources-list-item')).toHaveLength(1);
 			});
 		});
 	});
