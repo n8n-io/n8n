@@ -4125,7 +4125,7 @@ export class InstanceAiAdapterService {
 				return { ...result, types: renderBindingTypes(result.bindings) };
 			},
 			describeBinding: async (binding) => {
-				const { bindings } = await services('app:read');
+				const { bindings } = await services('app:update');
 				const described = await bindings().describeBinding(user, projectId, binding);
 				return described ? { name: described.name } : null;
 			},
