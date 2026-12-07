@@ -763,3 +763,41 @@ describe('analyzeVerificationResult — skipped wait delays', () => {
 		expect(analysis.simulationNote).toBeUndefined();
 	});
 });
+
+describe('analyzeVerificationResult — cancelled runs', () => {
+	const analyze = (result: Partial<ExecutionRunResult>) =>
+		analyzeVerificationResult({
+			result: { executionId: 'exec-1', status: 'error', ...result },
+			buildOutcome: makeBuildOutcome(),
+			simulatedNodes: [],
+			stateBefore: undefined,
+			runId: 'run-1',
+		});
+
+	it.each([
+		'Execution was cancelled',
+		'The execution was stopped because the instance was running out of memory',
+	])('stops code edits for a cancelled run that ended with "%s"', (error) => {
+		expect(analyze({ cancelled: true, error }).remediation).toMatchObject({
+			category: 'blocked',
+			shouldEdit: false,
+			reason: 'execution_cancelled',
+			guidance: expect.stringContaining('cancelled'),
+		});
+	});
+
+	it('keeps the timeout routing for a run that was cancelled because it timed out', () => {
+		const error = 'The execution was cancelled because it timed out';
+		expect(analyze({ cancelled: true, error }).remediation).toMatchObject({
+			shouldEdit: false,
+			reason: 'external_service_or_timeout',
+		});
+	});
+
+	it('repairs a node failure whose message only mentions a cancel', () => {
+		expect(analyze({ error: 'Order was cancelled by the shop' }).remediation).toMatchObject({
+			shouldEdit: true,
+			reason: 'runtime_failure',
+		});
+	});
+});

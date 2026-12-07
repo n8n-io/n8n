@@ -273,6 +273,7 @@ export class AgentChatController {
 			projectId,
 			req.user,
 			agentId,
+			req.ctx,
 		);
 
 		await this.chatRelay.relayQueuedMessage(res, async (send, abortSignal) => {

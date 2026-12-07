@@ -119,6 +119,55 @@ describe('writeEvalResults — notVerified serialization', () => {
 	});
 });
 
+describe('writeEvalResults — not-tested expectations', () => {
+	it('reports not-tested verdicts per expectation and in the summary', () => {
+		const testCase: WorkflowTestCase = {
+			...scenarioCase(),
+			executionScenarios: undefined,
+			processExpectations: ['on suspend, explains the credential'],
+		};
+		const run = (notTested: boolean): WorkflowTestCaseResult => ({
+			testCase,
+			workflowBuildSuccess: true,
+			executionScenarioResults: [],
+			buildExpectationResults: [
+				{
+					expectation: 'on suspend, explains the credential',
+					pass: !notTested,
+					reason: notTested ? 'not tested: never suspended' : 'explained',
+					...(notTested ? { incomplete: true, notTested: true } : {}),
+				},
+			],
+		});
+		const evaluation = aggregateResults([[run(true)], [run(false)], [run(true)]], 3);
+
+		const dir = mkdtempSync(join(tmpdir(), 'eval-results-test-'));
+		const { jsonPath } = writeEvalResults(
+			evaluation,
+			1,
+			dir,
+			'exp-test',
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+		);
+		const report = jsonParse<{
+			summary: { notTested: number };
+			testCases: Array<{
+				buildExpectations: Array<{ evaluatedCount: number; notTestedCount: number }>;
+			}>;
+		}>(readFileSync(jsonPath, 'utf8'));
+
+		expect(report.summary.notTested).toBe(2);
+		expect(report.testCases[0].buildExpectations[0]).toMatchObject({
+			evaluatedCount: 1,
+			notTestedCount: 2,
+		});
+	});
+});
+
 describe('writeEvalResults — agent scenario runs', () => {
 	it('records the turn count and duration of an agent scenario run', () => {
 		const testCase = scenarioCase();
@@ -203,6 +252,16 @@ describe('writeEvalResults — agent scenario runs', () => {
 
 		expect(run).not.toHaveProperty('memoryConfig');
 		expect(run).not.toHaveProperty('memoryState');
+	});
+
+	it('records the clock a run pinned on the run row', () => {
+		const pinnedClock = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+
+		expect(writeAgentRun({ ...agentResult, pinnedClock })).toMatchObject({ pinnedClock });
+	});
+
+	it('leaves pinnedClock off a run on the real clock', () => {
+		expect(writeAgentRun(agentResult)).not.toHaveProperty('pinnedClock');
 	});
 
 	it('records the side-call usage of a run and its priced total', () => {

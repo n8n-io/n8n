@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import TypeAccessSelect from './TypeAccessSelect.vue';
 
 // Element Plus selects do not open in jsdom, so a native select stands in for it.
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	N8nSelect: {
 		name: 'N8nSelect',
@@ -48,14 +48,16 @@ describe('TypeAccessSelect', () => {
 		const { getByTestId } = renderSelect({ props: { modelValue: undefined, label: 'Notion' } });
 
 		expect(getByTestId('type-access-select')).toBeDisabled();
+		expect(getByTestId('type-access-select')).not.toHaveClass('disabled');
 	});
 
-	it('is disabled when the caller disables it', () => {
+	it('is disabled and greyed out when the caller disables it', () => {
 		const { getByTestId } = renderSelect({
 			props: { modelValue: 'delegate', label: 'Notion', disabled: true },
 		});
 
 		expect(getByTestId('type-access-select')).toBeDisabled();
+		expect(getByTestId('type-access-select')).toHaveClass('disabled');
 	});
 
 	it('shows a spinner and stays enabled while it loads', () => {

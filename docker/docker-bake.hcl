@@ -31,19 +31,19 @@ variable "DEBIAN_BUILDER_IMAGE" {
 
 # Published by build-base-image.yml on master.
 variable "RUNTIME_IMAGE" {
-  default = "n8nio/base:26.13.0-1fbca5e2794f48bbb13af6a8968558128c13ab9c@sha256:3060802cefe12327cd019dffce3b41146b6240bb1210032a87dd8c60511645ac"
+  default = "n8nio/base:26.13.1-5a2083cbed85fb0715f7adbf1b8f855848057f29@sha256:9b98fef7dc786a6dc49af6ae08759e750afa381e9d0ec9d5d28820983c96e206"
 }
 variable "DEBIAN_RUNTIME_IMAGE" {
-  default = "n8nio/base:26.13.0-debian-b81d2d875b7643cee7242f234b8d853cbea3ad58@sha256:4ba00ab3af5b3925b03e76f7211dfbb150addf21b60702ce9d463f52d6105a75"
+  default = "n8nio/base:26.13.1-debian-5a2083cbed85fb0715f7adbf1b8f855848057f29@sha256:56b695a47c5df1d7b8e8670142b344bea582a8841a9cdda0281d2bb51b95ec03"
 }
 
 # Published by build-node-pc-image.yml on master. The n8n image compiles native
 # addons in these images and copies their compiled Node onto RUNTIME_IMAGE.
 variable "N8N_BUILDER_IMAGE" {
-  default = "n8nio/node-patched:26.13.0-6484e2d8092f46c7ce7a4fbd97847ba3cb539e72-dev@sha256:2bb25015cc92814809410aaab21ad5696a901a2f58c9bce6ed5faeafe4fd5f15"
+  default = "n8nio/node-patched:26.13.1-5a2083cbed85fb0715f7adbf1b8f855848057f29-dev@sha256:2230e51db7466ee424020c2877aeaeb0699cba7e463910ecaf3b08e66669f8f8"
 }
 variable "PC_BUILDER_IMAGE" {
-  default = "n8nio/node-pc:26.13.0-c191db3de7f8187af3f35a59c2a1ca6833c66afc-dev@sha256:c1ff9dd826920453d5ab67cb3daaa4b3efb5270cf45d65b7f393bee7c4ff1857"
+  default = "n8nio/node-pc:26.13.1-5a2083cbed85fb0715f7adbf1b8f855848057f29-dev@sha256:86bb45b9601c977cc56eadb08698d1f8639a01524b835151f396ff55cc746fde"
 }
 
 # Input of n8nio/node-patched for the 1.x image.
@@ -53,6 +53,9 @@ variable "NODE_24_VERSION" { default = "24.22.3" }
 # Other base images. The runners take their Python version from the image tag.
 variable "ALPINE_IMAGE" {
   default = "alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a"
+}
+variable "DEBIAN_IMAGE" {
+  default = "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
 }
 variable "PYTHON_IMAGE" {
   default = "python:3.13.18-alpine3.24@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8"
@@ -225,7 +228,7 @@ target "node-pc" {
   target     = "dev"
   args = {
     NODE_VERSION               = NODE_VERSION
-    ALPINE_IMAGE               = ALPINE_IMAGE
+    BASE_IMAGE                 = ALPINE_IMAGE
     ENABLE_POINTER_COMPRESSION = "true"
   }
   tags = ["n8nio/node-pc:${NODE_VERSION}-dev"]
@@ -248,6 +251,15 @@ target "node-patched-26" {
     ENABLE_POINTER_COMPRESSION = "false"
   }
   tags = ["n8nio/node-patched:${NODE_VERSION}-dev"]
+}
+
+target "node-patched-26-debian" {
+  inherits = ["node-patched-26"]
+  args = {
+    BASE_IMAGE = DEBIAN_IMAGE
+    BUILD_OS   = "debian"
+  }
+  tags = ["n8nio/node-patched:${NODE_VERSION}-debian-dev"]
 }
 
 group "default" { targets = ["n8n", "runners"] }

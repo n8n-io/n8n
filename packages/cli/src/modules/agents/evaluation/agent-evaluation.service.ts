@@ -1,5 +1,9 @@
 import { raceWithAbort, throwIfAborted } from '@n8n/agents';
-import { applyAgentConfigOverrides, type InstanceAiEvalAgentRunOptions } from '@n8n/api-types';
+import {
+	applyAgentConfigOverrides,
+	type InstanceAiEvalAgentPinnedClock,
+	type InstanceAiEvalAgentRunOptions,
+} from '@n8n/api-types';
 import { Service } from '@n8n/di';
 import { ExecutionsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
@@ -17,6 +21,7 @@ import { sanitizeToolName } from '../json-config/agent-config-composition';
 import { fromAgentDocument, toAgentDocument } from '../json-config/agent-document';
 import type { AgentSkillRefs } from '../json-config/agent-document';
 import { AgentRepository } from '../repositories/agent.repository';
+import { environmentTimeZone } from '../tools/environment-tool';
 import { createAgentCredentialProvider } from '../utils/agent-credential-provider';
 import type {
 	AgentRuntimeInstrumentation,
@@ -37,6 +42,11 @@ export class AgentEvaluationService {
 		private readonly credentials: CredentialsService,
 		private readonly memoryReader: EvalAgentMemoryReader,
 	) {}
+
+	/** The zone that `get_environment` reports to an Agent run with this clock. */
+	environmentTimeZone(pinnedClock?: InstanceAiEvalAgentPinnedClock): string {
+		return environmentTimeZone(pinnedClock);
+	}
 
 	/**
 	 * What an eval Agent's memory stored for one simulated user (resource), so
@@ -120,6 +130,7 @@ export class AgentEvaluationService {
 						skippedFeatures,
 						instrumentation,
 						abortSignal,
+						runOptions.previewChat,
 					),
 			},
 		};
@@ -132,6 +143,7 @@ export class AgentEvaluationService {
 		skippedFeatures: AgentEvaluationSkippedFeature[],
 		instrumentation: Omit<AgentRuntimeInstrumentation, 'transformDelegatedAgentConfig'>,
 		abortSignal?: AbortSignal,
+		previewChat?: boolean,
 	) {
 		const error = await this.accessError(user, projectId, snapshot.agent.id, abortSignal);
 		if (error) throw new UserError(error);
@@ -149,7 +161,7 @@ export class AgentEvaluationService {
 				this.runtimeInstrumentation(instrumentation, skippedFeatures),
 				'manual',
 				hashAgentSandboxPrincipal({ type: 'n8n-user', userId: user.id }),
-				{ abortSignal },
+				{ abortSignal, previewChat },
 			);
 			if (abortSignal?.aborted) await agent.close();
 			throwIfAborted(abortSignal);

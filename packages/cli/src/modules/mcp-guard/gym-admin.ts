@@ -12,7 +12,8 @@ export class GymAdmin {
 	private async call(method: string, path: string, body?: unknown): Promise<unknown> {
 		const res = await fetch(this.baseUrl + path, {
 			method,
-			headers: { 'content-type': 'application/json' },
+			// The gym serves one connection at a time. A kept-open connection of ours would block the others.
+			headers: { 'content-type': 'application/json', connection: 'close' },
 			body: body === undefined ? undefined : JSON.stringify(body),
 		}).catch((error: unknown) => {
 			// Name the target and the cause. A bare "fetch failed" does not say which gym is down.
@@ -85,6 +86,15 @@ export class GymAdmin {
 	// An admin event of the gym, such as `append_blocks`.
 	async event(tenant: string, event: unknown): Promise<void> {
 		await this.call('POST', `/_sim/v1/tenants/${tenant}/events`, event);
+	}
+
+	// Maps the refs of the seed to the native ids that the gym made, such as `person:42` to `user:100000002`.
+	async refs(tenant: string): Promise<Record<string, string>> {
+		const res = await this.call('GET', `/_sim/v1/tenants/${tenant}/refs`);
+		const refs = isRecord(res) && isRecord(res.refs) ? res.refs : {};
+		return Object.fromEntries(
+			Object.entries(refs).flatMap(([ref, id]) => (typeof id === 'string' ? [[ref, id]] : [])),
+		);
 	}
 
 	async tenantExists(tenant: string): Promise<boolean> {

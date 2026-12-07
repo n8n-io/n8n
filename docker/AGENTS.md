@@ -48,6 +48,7 @@ refreshes therefore pin `RUNTIME_IMAGE` only and do not recompile Node.
 | `n8nio/node-pc` | `NODE_VERSION`, `ALPINE_IMAGE`, `node-pc/Dockerfile`, `node-pc/patches/*`, `node-pc/check-v8-patches.js` | `PC_BUILDER_IMAGE` |
 | `n8nio/node-patched` (Node 24) | `NODE_24_VERSION`, `ALPINE_IMAGE`, and the `node-pc` files | `BUILDER_IMAGE` in `docker/images/n8n/Dockerfile` on the `1.x` branch |
 | `n8nio/node-patched` (Node 26) | `NODE_VERSION`, `ALPINE_IMAGE`, and the `node-pc` files | `N8N_BUILDER_IMAGE` |
+| `n8nio/node-patched` (Node 26, Debian) | `NODE_VERSION`, `DEBIAN_IMAGE`, and the `node-pc` files | Follow-up pin for `n8n-debian` |
 
 - A push to master publishes an image only when its inputs changed. A pin PR
   changes no input of the image that it pins, so the tag stays on the pin.
@@ -65,10 +66,11 @@ refreshes therefore pin `RUNTIME_IMAGE` only and do not recompile Node.
   fewer findings, it pins the base 24 hours later (a manual run does not
   wait). Otherwise, it sends an alert.
 
-The `node-patched-26` target uses the same Node version as `node-pc`, with
-pointer compression off. The workflow publishes `-dev` tags for Node 24 and
-Node 26. It builds each variant on native amd64 and arm64 runners and creates
-a multi-arch manifest for each tag.
+The `node-patched-26` and `node-patched-26-debian` targets use the same Node
+version as `node-pc`, with pointer compression off. The workflow builds each
+variant on native amd64 and arm64 runners. It publishes the Debian builder as
+`n8nio/node-patched:<version>-debian-<commit>-dev`, separate from the Alpine
+tags.
 
 ### Example: a new Node version
 

@@ -7,12 +7,16 @@ describe('getSystemPrompt — read-only instance', () => {
 	});
 
 	it.each([undefined, false, true])(
-		'only mentions skill changes when skill management is enabled: %s',
+		'blocks skill changes when skill management is enabled: %s',
 		(skillManagementEnabled) => {
 			const prompt = getSystemPrompt({ branchReadOnly: true, skillManagementEnabled });
+			const [blocked, available] = prompt
+				.slice(prompt.indexOf('## Read-Only Instance'))
+				.split('The following operations remain available:');
 			if (skillManagementEnabled)
-				expect(prompt).toContain('Creating, editing, and deleting skills');
+				expect(blocked).toContain('Creating, editing, and deleting skills');
 			else expect(prompt).not.toContain('deleting skills');
+			expect(available).not.toContain('deleting skills');
 		},
 	);
 

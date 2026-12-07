@@ -16,6 +16,13 @@ export class ExportPackageRequestDto extends Z.class(
 			.boolean()
 			.optional()
 			.openapi(exportPackageRequestFieldDocs.includePreferences),
+		skillIds: z
+			.array(z.string().trim().min(1))
+			.min(1)
+			.max(300)
+			.optional()
+			.openapi(exportPackageRequestFieldDocs.skillIds),
+		includeSkills: z.boolean().optional().openapi(exportPackageRequestFieldDocs.includeSkills),
 		agentIds: z
 			.array(z.string().trim().min(1))
 			.min(1)
@@ -56,7 +63,7 @@ export class ExportPackageRequestDto extends Z.class(
 			.default('latest')
 			.openapi(exportPackageRequestFieldDocs.versionPolicy),
 		credentialExportPolicy: z
-			.enum(['expression-values-only', 'no-values'])
+			.enum(['expression-values-only', 'expressions-and-settings', 'no-values'])
 			.optional()
 			.default('expression-values-only')
 			.openapi(exportPackageRequestFieldDocs.credentialExportPolicy),

@@ -31,6 +31,7 @@ import {
 	DIRECT_AGENT_BUILD_PATH,
 	isDirectAgentRun,
 	isExpectationGraded,
+	isScoredScenarioRun,
 } from '../harness/agent-run-schema';
 import type { EvalLogger } from '../harness/logger';
 import { extractErrorMessage } from '../harness/transient-error';
@@ -39,6 +40,7 @@ import type {
 	AgentArtifact,
 	BuildExpectationResult,
 	MultiRunEvaluation,
+	TestCaseAggregation,
 	WorkflowTestCase,
 	WorkflowTestCaseResult,
 } from '../types';
@@ -105,6 +107,14 @@ function computeAggregateMetrics(evaluation: MultiRunEvaluation): AggregateMetri
 	};
 }
 
+/** Expectation trials across the run whose condition did not occur. */
+function countNotTested(testCases: TestCaseAggregation[]): number {
+	return testCases.reduce(
+		(sum, tc) => sum + tc.buildExpectations.reduce((n, ea) => n + ea.notTestedCount, 0),
+		0,
+	);
+}
+
 /** Pass rate of each iteration (over units = scenarios + evaluated expectations). */
 export function computePassRatePerIter(evaluation: MultiRunEvaluation): string {
 	const { totalRuns, testCases } = evaluation;
@@ -120,7 +130,7 @@ export function computePassRatePerIter(evaluation: MultiRunEvaluation): string {
 		for (const tc of testCases) {
 			for (const sa of tc.executionScenarios) {
 				const runResult = sa.runs[i];
-				if (runResult?.incomplete || isExpectationGraded(sa.scenario)) continue;
+				if (runResult && !isScoredScenarioRun(runResult)) continue;
 				total++;
 				if (runResult?.success) passed++;
 			}
@@ -484,6 +494,9 @@ export function writeEvalResults(
 			// Cases where nothing could be scored (all units incomplete / skipped) —
 			// reported apart from the pass rate, never as a silent pass.
 			notVerified: verification.notVerified,
+			// Expectation trials whose condition did not occur. Kept out of the pass
+			// rate, and reported here so an expectation that never triggers stays visible.
+			notTested: countNotTested(testCases),
 			...(checksSummary ? { workflowChecks: checksSummary } : {}),
 			...(buildSpendSummary ? { mcpBuild: buildSpendSummary } : {}),
 		},
@@ -529,6 +542,7 @@ export function writeEvalResults(
 				expectation: ea.expectation,
 				passCount: ea.passCount,
 				evaluatedCount: ea.evaluatedCount,
+				notTestedCount: ea.notTestedCount,
 				passAtK: terminalRate(ea.passAtK),
 				passHatK: terminalRate(ea.passHatK),
 			})),
@@ -571,7 +585,8 @@ export function writeEvalResults(
 					...(sr.agentTurnCount !== undefined ? { agentTurnCount: sr.agentTurnCount } : {}),
 					...(sr.durationMs !== undefined ? { durationMs: sr.durationMs } : {}),
 					...(sr.agentTranscript ? { transcript: sr.agentTranscript } : {}),
-					// Graded by its expectations, so not a scored scenario unit.
+					// The scenario is graded by its expectations. A run with no verdicts
+					// still counts as a failed trial of the scenario (`isScoredScenarioRun`).
 					...(isExpectationGraded(sa.scenario) ? { expectationGraded: true } : {}),
 					// Agent memory runs: the config the run used, the memory it stored.
 					...(sr.agentEvalResult?.memoryConfig
@@ -579,6 +594,10 @@ export function writeEvalResults(
 						: {}),
 					...(sr.agentEvalResult?.memory ? { memoryState: sr.agentEvalResult.memory } : {}),
 					...sideCallRowFields(sr.agentEvalResult?.sideCallUsage),
+					// The date the Agent saw, when the case pinned it.
+					...(sr.agentEvalResult?.pinnedClock
+						? { pinnedClock: sr.agentEvalResult.pinnedClock }
+						: {}),
 					passed: sr.success,
 					...(sr.incomplete ? { incomplete: true } : {}),
 					score: sr.score,

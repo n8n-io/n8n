@@ -289,9 +289,9 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 		await this.managerFor(ctx).update(
 			AgentExecution,
 			{ id: executionId, threadId, acceptsSteering: true },
-			{
-				acceptsSteering: false,
-			},
+			// The sweep reads `updatedAt` as the liveness time of the run. A Stop
+			// on a dead run must not make the run look alive.
+			{ acceptsSteering: false, updatedAt: () => '"updatedAt"' },
 		);
 	}
 

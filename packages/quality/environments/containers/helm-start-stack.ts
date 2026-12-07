@@ -36,7 +36,7 @@ ${colors.yellow}Options:${colors.reset}
   --example <name>          Chart example to install (default: standalone). The name is a file in
                             charts/n8n/examples, without .yaml. "minimal" is queue mode
                             (PostgreSQL + Redis + one worker).
-  --values <path>           Extra Helm values file layered after the example and CI overlay (repeatable)
+  --values <path>           Extra Helm values file layered after the example, CI overlay, and profile defaults (repeatable)
   --localstack-s3           Deploy LocalStack S3 inside K3s and configure chart s3.* values against it
   --s3-bucket <name>        S3 bucket name to create in LocalStack S3 (requires --localstack-s3)
   --no-pre-hook             Skip charts/n8n/ci/install/<example>.pre.sh even when it exists

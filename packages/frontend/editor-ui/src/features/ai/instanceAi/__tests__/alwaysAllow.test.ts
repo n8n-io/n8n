@@ -68,6 +68,21 @@ describe('buildAlwaysAllowKeys', () => {
 			).toEqual(['executions:run-step:wf-1:HTTP Request']);
 			expect(buildAlwaysAllowKeys('run_workflow_step', { workflowId: 'wf-1' })).toEqual([]);
 		});
+
+		it('never offers Always allow for a run with conversation files, which asks every time', () => {
+			expect(
+				buildAlwaysAllowKeys('run_workflow', { workflowId: 'wf-1', files: { data: 'file-1' } }),
+			).toEqual([]);
+			expect(buildAlwaysAllowKeys('run_workflow', { workflowId: 'wf-1', files: {} })).toEqual([
+				'executions:run:wf-1',
+			]);
+			expect(
+				buildAlwaysAllowKeys('execute_node', {
+					type: 'n8n-nodes-base.set',
+					input: [{ json: {}, files: { data: 'file-1' } }],
+				}),
+			).toEqual([]);
+		});
 	});
 
 	describe('workflow edits', () => {
@@ -138,6 +153,8 @@ describe('buildAlwaysAllowKeys', () => {
 			'custom-mcp-servers:add-tools',
 		]);
 		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'remove-tool' })).toEqual([]);
+		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'add-node-tool' })).toEqual([]);
+		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'update-node-tool' })).toEqual([]);
 	});
 
 	it.each(['unarchive', 'publish', 'restore-version', 'update-version'])(

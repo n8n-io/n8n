@@ -8,12 +8,13 @@ import {
 	type ContinueApplySelectionDto,
 	type PromotePackageDto,
 	type PromotePackageResultDto,
+	type PromotedResult,
 	type PromoteRequest,
-	type PromoteSelectionResultDto,
 	type PromotionApplyCheck,
 	type PromotionBindingConflict,
 	type PromotionCheckoutPublicDto,
 	type PromotionDirection,
+	type PromotionMissingDependency,
 	type PromotionMissingProjectListPublicDto,
 	type PromotionPreviewCheck,
 	type PromotionPreview,
@@ -31,17 +32,19 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
-import { cp, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { jsonParse } from 'n8n-workflow';
 import { z } from 'zod';
 
-import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 
 import {
 	PackageDirectoryInventoryReader,
 	type PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
+import { formatEntityFile } from '@/modules/n8n-packages/io/entity-file-format';
+import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
@@ -49,7 +52,6 @@ import { manifestEntrySchema } from '@/modules/n8n-packages/spec/manifest.schema
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import {
 	ExportDependencyPolicy,
-	ExportVersionPolicy,
 	type ImportResult,
 	type ImportSelection,
 } from '@/modules/n8n-packages/n8n-packages.types';
@@ -61,11 +63,15 @@ import { BASE_BRANCH_DIRECTORIES, parseBaseBranchFiles } from './base-branch-fil
 import { projectHolding } from './branch-placement';
 import { crossProjectMoves, describePromotedMoves } from './cross-project-moves';
 import { GIT_DEFAULT_COMMIT_EMAIL, GIT_DEFAULT_COMMIT_NAME, PACKAGE_SUBFOLDER } from './constants';
+import { readLeftoverManifest } from './import-manifest-bridge';
+import { markRequirementRows } from './promote-dependency-check';
 import {
+	appendMissingDependencies,
 	buildInstancePromotionCommitMessage,
 	buildSelectionPromotionCommitMessage,
 } from './promotion-commit-message';
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
+import { credentialsLeftUnresolved, stopsApply, type ApplyConfirmations } from './apply-preview';
 import {
 	applySelectionRequest,
 	ApplyPreviewService,
@@ -75,7 +81,11 @@ import { PromotionCredentialSelectionService } from './promotion-credential-sele
 import { PromotePreviewService } from './promote-preview.service';
 import { previewEnvironment, previewSource } from './promotion-preview';
 import { GitCommitPackageReader } from './git-commit-package-reader';
-import { exportInstancePackage, instancePromotionExportRequest } from './instance-package';
+import {
+	exportInstancePackage,
+	instancePromotionExportRequest,
+	PROMOTION_EXPORT_DEFAULTS,
+} from './instance-package';
 import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.service';
 import {
 	PromotionEnvironmentLockService,
@@ -113,8 +123,10 @@ type ProjectReconciliationResult = { deletedProjectIds: string[] };
 
 type PushedPromotion = {
 	commitSha: string;
-	counts: PromotePackageResultDto['counts'];
+	counts: PromotedResult['counts'];
 	commitMessage: string;
+	/** The missing dependencies that the caller confirmed. */
+	missingDependencies: PromotionMissingDependency[];
 };
 
 type ApplyHead = {
@@ -134,11 +146,6 @@ type PreviewChangedResult = Extract<ApplyPackageResultDto, { status: 'preview-ch
 
 const NO_APPLY_PACKAGE_MESSAGE =
 	'The remote branch has no exported package to import. Promote to it first.';
-
-/** Conflicts that `confirmDestructiveChanges` lets the apply continue past. */
-function isConfirmableConflict(code: PromotionBindingConflict['code']): boolean {
-	return code === 'destructive-change' || code === 'project-deletion';
-}
 
 /**
  * Runs the package operations against a resolved configuration. Every entry point
@@ -232,7 +239,10 @@ export class PromotionsService {
 		};
 	}
 
-	/** Exports every team project and pushes the package to the configured branch. */
+	/**
+	 * Exports every team project that the instance environment covers and pushes the package to
+	 * the configured branch.
+	 */
 	async promote(
 		environmentId: string,
 		actor: User,
@@ -274,9 +284,7 @@ export class PromotionsService {
 			target?.baseCommitSha,
 		);
 
-		// The instance environment covers every team project, including projects with
-		// their own environment. Personal projects stay out of scope.
-		const projectIds = await this.projectRepository.findTeamProjectIds();
+		const projectIds = await this.resolver.findInstanceEnvironmentProjectIds('promote');
 
 		this.logger.info('Exporting projects for a promotion', {
 			environmentId: input.environmentId,
@@ -300,6 +308,26 @@ export class PromotionsService {
 				{ targetDir: stagingFolder },
 			);
 
+			// An instance Promote replaces the whole package, so the branch adds nothing to the export.
+			const check = await this.promotePreviewService.checkExport({
+				user: actor,
+				manifest: exportResult.manifest,
+				projectIds,
+				branchManifest: null,
+			});
+			if (
+				request.expectedPreviewRevision !== undefined &&
+				check.revision !== request.expectedPreviewRevision
+			) {
+				return this.promotePreviewChanged(input);
+			}
+			const refusal = this.refuseUnconfirmed(input, check, request.confirmMissingDependencies);
+			if (refusal) return refusal;
+			const manifest = markRequirementRows(exportResult.manifest, check);
+			if (manifest !== exportResult.manifest) {
+				await writeFile(path.join(stagingFolder, MANIFEST_FILE), formatEntityFile(manifest));
+			}
+
 			// The lease can expire during the long export. Check before the package changes,
 			// because another operation can own the folder after that.
 			throwIfLockLost(signal);
@@ -315,12 +343,14 @@ export class PromotionsService {
 				await this.workingDirectory.invalidateDescriptor(input.environmentId);
 			}
 
-			const commitMessage =
+			const commitMessage = appendMissingDependencies(
 				request.commitMessage ??
-				buildInstancePromotionCommitMessage({
-					projectCount: projectIds.length,
-					workflowCount: exportResult.counts.workflows,
-				});
+					buildInstancePromotionCommitMessage({
+						projectCount: projectIds.length,
+						workflowCount: exportResult.counts.workflows,
+					}),
+				check.missingDependencies,
+			);
 			const { commitSha } = await this.gitService.commitAndPush({
 				remoteUrl: repositoryUrl(input),
 				credentials,
@@ -338,21 +368,62 @@ export class PromotionsService {
 				// Staging and the commit take time, so check again just before the push.
 				beforePush: () => throwIfLockLost(signal),
 			});
-			pushed = { commitSha, counts: exportResult.counts, commitMessage };
+			pushed = {
+				commitSha,
+				counts: exportResult.counts,
+				commitMessage,
+				missingDependencies: check.missingDependencies,
+			};
 		} finally {
 			await rm(stagingFolder, { recursive: true, force: true });
 		}
 
 		return {
+			status: 'promoted',
 			environmentId: input.environmentId,
 			counts: pushed.counts,
 			git: { commitSha: pushed.commitSha, branchName: targetBranchName ?? branchName },
+			missingDependencies: pushed.missingDependencies,
 			...(await this.openReview(input, actor, {
 				promotionBranchName: targetBranchName,
 				commitSha: pushed.commitSha,
 				commitMessage: pushed.commitMessage,
 				promotionRunContents: { projectIds },
+				reviewProjectId: null,
 			})),
+		};
+	}
+
+	private promotePreviewChanged(
+		input: PromotionOperationInput,
+	): Extract<PromotePackageResultDto, { status: 'preview-changed' }> {
+		this.logger.info('Promote stopped because the preview changed', {
+			status: 'preview-changed',
+			environmentId: input.environmentId,
+		});
+		return { status: 'preview-changed', environmentId: input.environmentId };
+	}
+
+	/**
+	 * Stops a Promote whose export has missing dependencies that the caller did not confirm. The
+	 * caller runs it before the package changes, so a refusal writes nothing.
+	 */
+	private refuseUnconfirmed(
+		input: PromotionOperationInput,
+		{ missingDependencies, warnings }: PromotionPromoteCheck,
+		confirmed: boolean | undefined,
+	): Extract<PromotePackageResultDto, { status: 'missing-dependencies' }> | null {
+		if (missingDependencies.length === 0 || confirmed === true) return null;
+		this.logger.info('Promote stopped because of missing dependencies', {
+			status: 'missing-dependencies',
+			environmentId: input.environmentId,
+			missingDependencyCount: missingDependencies.length,
+		});
+		return {
+			status: 'missing-dependencies',
+			environmentId: input.environmentId,
+			missingDependencies,
+			dependencyWarnings: warnings,
 		};
 	}
 
@@ -363,7 +434,7 @@ export class PromotionsService {
 	async checkPromote(environmentId: string, actor: User): Promise<PromotionPromoteCheck> {
 		const input = await this.resolver.resolveForEnvironment(environmentId, 'promote');
 		this.assertInstanceScope(input, 'The Promote check');
-		const projectIds = await this.projectRepository.findTeamProjectIds();
+		const projectIds = await this.resolver.findInstanceEnvironmentProjectIds('promote');
 		return await this.promotePreviewService.buildInstanceCheck(actor, projectIds);
 	}
 
@@ -376,8 +447,10 @@ export class PromotionsService {
 			commitSha: string;
 			commitMessage: string;
 			promotionRunContents: PromotionRunContents;
+			/** The project whose approvers can approve the review. NULL for the whole instance. */
+			reviewProjectId: string | null;
 		},
-	): Promise<Pick<PromotePackageResultDto, 'review' | 'warnings'>> {
+	): Promise<Pick<PromotedResult, 'review' | 'warnings'>> {
 		const recorded = await this.recordPromoteRun(input, actor, {
 			branchName: push.promotionBranchName ?? checkoutBranchName(input.config),
 			commitSha: push.commitSha,
@@ -414,6 +487,7 @@ export class PromotionsService {
 			input,
 			actor,
 			{
+				projectId: push.reviewProjectId,
 				branchName: push.promotionBranchName,
 				baseBranchName: checkoutBranchName(input.config),
 				commitSha: push.commitSha,
@@ -465,11 +539,11 @@ export class PromotionsService {
 	private async promoteSelectionResolved(
 		input: PromotionOperationInput,
 		actor: User,
-		request: { commitMessage?: string },
+		request: { commitMessage?: string; confirmMissingDependencies?: boolean },
 		selection: SelectivePushOptions,
 		movedTo: ReadonlyMap<string, string>,
 		signal: AbortSignal,
-	): Promise<Extract<PromoteSelectionResultDto, { status: 'promoted' }>> {
+	): Promise<PromotePackageResultDto> {
 		// NOTE: This assertion needs adjusting once we add full support for project-scoped promotions.
 		this.assertInstanceScope(input, 'Promote');
 
@@ -529,24 +603,34 @@ export class PromotionsService {
 
 			// The exporter does the selecting: it writes the selected workflows and
 			// what they need, so nothing has to be filtered out afterwards.
-			const { manifest: staging, counts } = await this.n8nPackagesService.exportPackageToDirectory(
+			const { manifest: exported, counts } = await this.n8nPackagesService.exportPackageToDirectory(
 				{
 					user: actor,
 					projectIds: [selection.projectId],
 					projectWorkflowIds: selection.workflowIds,
 					projectFolderIds: selection.folderIds,
 					projectCredentialIds: selection.credentialIds,
-					includeAgents: false,
-					includeVariableValues: true,
-					includeTags: true,
-					includeArchived: true,
+					...PROMOTION_EXPORT_DEFAULTS,
 					// A sub-workflow nobody selected stays a reference. Failing here would
 					// block a promote whose sub-workflow the branch already holds.
 					dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
-					versionPolicy: ExportVersionPolicy.Latest,
+					// A Promote does not add a credential of another project to the branch.
+					omitCredentialsOutsideExportedProjects: true,
 				},
 				{ targetDir: stagingFolder },
 			);
+
+			// The export holds only the selection, so the lists are the lists of the selection. The
+			// checkout is on the latest base, so its manifest is the manifest of the branch.
+			const check = await this.promotePreviewService.checkExport({
+				user: actor,
+				manifest: exported,
+				projectIds: [selection.projectId],
+				branchManifest: (await readLeftoverManifest(packageFolder)) ?? null,
+			});
+			const refusal = this.refuseUnconfirmed(input, check, request.confirmMissingDependencies);
+			if (refusal) return refusal;
+			const staging = markRequirementRows(exported, check);
 
 			// The lease can expire during the long export. Check before the package changes,
 			// because another operation can own the folder after that.
@@ -568,9 +652,11 @@ export class PromotionsService {
 				await this.workingDirectory.invalidateDescriptor(input.environmentId);
 			}
 
-			const commitMessage =
+			const commitMessage = appendMissingDependencies(
 				request.commitMessage ??
-				this.defaultSelectionCommitMessage(project.name, selection, staging, branch);
+					this.defaultSelectionCommitMessage(project.name, selection, staging, branch),
+				check.missingDependencies,
+			);
 			const { commitSha } = await this.gitService.commitAndPush({
 				remoteUrl: repositoryUrl(input),
 				credentials,
@@ -589,7 +675,7 @@ export class PromotionsService {
 				// Staging and the commit take time, so check again just before the push.
 				beforePush: () => throwIfLockLost(signal),
 			});
-			pushed = { commitSha, counts, commitMessage };
+			pushed = { commitSha, counts, commitMessage, missingDependencies: check.missingDependencies };
 		} catch (error) {
 			// After a lost lock, another operation can own the package and the backup. Leave them.
 			// The next Promote resets the package to the remote branch before it writes.
@@ -644,11 +730,13 @@ export class PromotionsService {
 			environmentId: input.environmentId,
 			counts: pushed.counts,
 			git: { commitSha: pushed.commitSha, branchName: targetBranchName ?? branchName },
+			missingDependencies: pushed.missingDependencies,
 			...(await this.openReview(input, actor, {
 				promotionBranchName: targetBranchName,
 				commitSha: pushed.commitSha,
 				commitMessage: pushed.commitMessage,
 				promotionRunContents: { projectIds: [selection.projectId] },
+				reviewProjectId: selection.projectId,
 			})),
 		};
 	}
@@ -664,7 +752,7 @@ export class PromotionsService {
 		projectId: string,
 		actor: User,
 		request: PromoteRequest,
-	): Promise<PromoteSelectionResultDto> {
+	): Promise<PromotePackageResultDto> {
 		const workflowIds = request.workflowIds ?? [];
 		const folderIds = request.folderIds ?? [];
 		const credentialIds = request.credentialIds ?? [];
@@ -685,7 +773,7 @@ export class PromotionsService {
 				await this.withEnvironmentLock(
 					input,
 					async () => await this.resolver.resolveForProject(projectId, 'promote'),
-					async (current, signal): Promise<PromoteSelectionResultDto> => {
+					async (current, signal): Promise<PromotePackageResultDto> => {
 						// Promote what the page shows. When the project or its branch changed after the
 						// preview, stop and write nothing. This is a check, not a lock. It runs before the
 						// selection is read, so a selected folder that moved away gives this result too.
@@ -698,11 +786,7 @@ export class PromotionsService {
 								readBranch: async () => await this.readBranchPackageResolved(current, projectId),
 							});
 							if (preview.revision !== request.expectedPreviewRevision) {
-								this.logger.info('Promote stopped because the preview changed', {
-									status: 'preview-changed',
-									environmentId: current.environmentId,
-								});
-								return { status: 'preview-changed', environmentId: current.environmentId };
+								return this.promotePreviewChanged(current);
 							}
 						}
 						const { selection, movedTo } = await this.classifySelection(
@@ -714,7 +798,10 @@ export class PromotionsService {
 						return await this.promoteSelectionResolved(
 							current,
 							actor,
-							{ commitMessage: request.commitMessage },
+							{
+								commitMessage: request.commitMessage,
+								confirmMissingDependencies: request.confirmMissingDependencies,
+							},
 							{ ...selection, credentialIds },
 							movedTo,
 							signal,
@@ -745,7 +832,7 @@ export class PromotionsService {
 		});
 	}
 
-	private async trackPromote<T extends PromotePackageResultDto | PromoteSelectionResultDto>(
+	private async trackPromote<T extends PromotePackageResultDto>(
 		input: PromotionOperationInput,
 		actor: User,
 		{
@@ -860,7 +947,11 @@ export class PromotionsService {
 			environmentId,
 			actor,
 			publicApi,
-			{ ...request, confirmDestructiveChanges: request.confirmDestructiveChanges === true },
+			{
+				...request,
+				confirmDestructiveChanges: request.confirmDestructiveChanges === true,
+				confirmMissingDependencies: request.confirmMissingDependencies === true,
+			},
 			ctx,
 		);
 	}
@@ -940,6 +1031,7 @@ export class PromotionsService {
 				expectedSource: request.expectedSource,
 				expectedPreviewRevision: request.expectedPreviewRevision,
 				confirmDestructiveChanges: request.confirmDestructiveChanges === true,
+				confirmMissingDependencies: request.confirmMissingDependencies === true,
 			},
 			ctx,
 		);
@@ -947,9 +1039,10 @@ export class PromotionsService {
 
 	/** `movedWorkflowIds` comes from findCrossProjectMoves, so a moved workflow is never planned as a deletion. */
 	private async classifyApplySelection(
+		actor: User,
 		inventory: PackageDirectoryInventory,
 		projectId: string,
-		{ workflowIds, folderIds }: ApplySelection,
+		{ workflowIds, folderIds, credentialIds }: ApplySelection,
 		movedWorkflowIds: ReadonlySet<string>,
 	): Promise<ImportSelection> {
 		const branchFolderIds = new Set(
@@ -962,6 +1055,33 @@ export class PromotionsService {
 			throw new BadRequestError(
 				`The following folders are not in this project's branch: ${invalidFolderIds.join(', ')}`,
 			);
+		}
+
+		const branchCredentialIds = new Set(
+			inventory.credentials
+				.filter((credential) => credential.projectId === projectId)
+				.map(({ credential }) => credential.id),
+		);
+		const invalidCredentialIds = credentialIds.filter((id) => !branchCredentialIds.has(id));
+		if (invalidCredentialIds.length > 0) {
+			const displayedIds = invalidCredentialIds.slice(0, 20);
+			const omittedCount = invalidCredentialIds.length - displayedIds.length;
+			throw new BadRequestError(
+				`The following credentials are not selectable in this project: ${displayedIds.join(', ')}${
+					omittedCount > 0 ? `, and ${omittedCount} more` : ''
+				}`,
+			);
+		}
+
+		if (credentialIds.length > 0) {
+			const unreadable = await this.credentialSelection.findUnreadableOwnedIds(
+				actor,
+				projectId,
+				credentialIds,
+			);
+			if (credentialIds.some((id) => unreadable.has(id))) {
+				throw new ForbiddenError('You cannot read one of the selected credentials');
+			}
 		}
 
 		const branchWorkflowIds = new Set(
@@ -998,6 +1118,7 @@ export class PromotionsService {
 			selectedWorkflowIds,
 			deletedWorkflowIds,
 			selectedFolderIds: folderIds,
+			selectedCredentialIds: credentialIds,
 		};
 	}
 
@@ -1032,11 +1153,13 @@ export class PromotionsService {
 			expectedSource,
 			expectedPreviewRevision,
 			confirmDestructiveChanges = false,
+			confirmMissingDependencies = false,
 		}: {
 			publicApi: PublicApiCaller;
 			expectedSource?: ApplySelectionDto['expectedSource'];
 			expectedPreviewRevision?: string;
 			confirmDestructiveChanges?: boolean;
+			confirmMissingDependencies?: boolean;
 		},
 		ctx: OperationContext = {},
 	): Promise<ApplyPackageResultDto> {
@@ -1057,7 +1180,10 @@ export class PromotionsService {
 							publicApi,
 							selection,
 							expectedSource,
-							confirmDestructiveChanges,
+							{
+								destructiveChanges: confirmDestructiveChanges,
+								missingDependencies: confirmMissingDependencies,
+							},
 							signal,
 							expectedPreviewRevision,
 							ctx,
@@ -1073,7 +1199,7 @@ export class PromotionsService {
 		publicApi: PublicApiCaller,
 		requested: ApplySelection,
 		expectedSource: ApplySelectionDto['expectedSource'],
-		confirmDestructiveChanges: boolean,
+		confirmations: ApplyConfirmations,
 		signal: AbortSignal,
 		expectedPreviewRevision?: string,
 		ctx: OperationContext = {},
@@ -1101,13 +1227,18 @@ export class PromotionsService {
 		const inventory = await this.inventoryReader.read(reader);
 		const moves = await this.applyPreviewService.findCrossProjectMoves(inventory, projectId);
 		const selection = await this.classifyApplySelection(
+			actor,
 			inventory,
 			projectId,
 			requested,
 			new Set(moves.workflows.map(({ id }) => id)),
 		);
-		const plan = await this.n8nPackagesService.planPackageSelection(
-			{ ...applySelectionRequest(actor, publicApi, confirmDestructiveChanges), ctx },
+		const request = {
+			...applySelectionRequest(actor, publicApi, confirmations.destructiveChanges),
+			ctx,
+		};
+		const checkedPlan = await this.n8nPackagesService.planPackageSelection(
+			request,
 			reader,
 			selection,
 			'enforce',
@@ -1116,21 +1247,35 @@ export class PromotionsService {
 		// every selection, so the user moves it back first.
 		const requestedWorkflowIds = new Set(requested.workflowIds);
 		const check = blockingCheck(
-			await this.applyPreviewService.check(plan, inventory, selection, {
+			await this.applyPreviewService.check(checkedPlan, inventory, selection, {
 				...moves,
 				workflows: moves.workflows.filter(({ id }) => requestedWorkflowIds.has(id)),
 			}),
 		);
-		if (this.isBlocked(check, confirmDestructiveChanges, identity)) {
+		if (this.isBlocked(check, confirmations, identity)) {
 			return { status: 'blocked', ...identity, check };
 		}
+		const plan = await this.writablePlan(
+			checkedPlan,
+			check,
+			async (allowUnresolvedCredentialIds) =>
+				await this.n8nPackagesService.planPackageSelection(
+					{ ...request, allowUnresolvedCredentialIds },
+					reader,
+					selection,
+					'enforce',
+				),
+		);
+		if (!plan) return this.changedAfterCheck(identity);
 
 		this.logger.info('Importing a package selection', {
 			...identity,
 			projectId,
 			selectedCount: selection.selectedWorkflowIds.length,
+			selectedCredentialCount: selection.selectedCredentialIds?.length ?? 0,
 			deletedCount: selection.deletedWorkflowIds?.length ?? 0,
-			confirmDestructiveChanges,
+			confirmDestructiveChanges: confirmations.destructiveChanges,
+			confirmMissingDependencies: confirmations.missingDependencies,
 		});
 		throwIfLockLost(signal);
 		const result = await this.n8nPackagesService.applyPackagePlan(plan);
@@ -1143,6 +1288,8 @@ export class PromotionsService {
 				projectReconciliation: { deletedProjectIds: [] },
 			}),
 			warnings: check.warnings,
+			// Nothing in the list stops the Apply here, so the caller confirmed all of it.
+			missingDependencies: check.missingDependencies,
 		};
 	}
 
@@ -1150,7 +1297,7 @@ export class PromotionsService {
 		environmentId: string,
 		actor: User,
 		publicApi: PublicApiCaller,
-		request: ApplyPackageDto & { confirmDestructiveChanges?: boolean },
+		request: ApplyPackageDto & InstanceApplyConfirmations,
 		ctx: OperationContext = {},
 	): Promise<ApplyPackageResultDto> {
 		const input = await this.resolver.resolveForEnvironment(environmentId, 'apply');
@@ -1176,7 +1323,8 @@ export class PromotionsService {
 			expectedSource,
 			expectedPreviewRevision,
 			confirmDestructiveChanges = false,
-		}: ApplyPackageDto & { confirmDestructiveChanges?: boolean },
+			confirmMissingDependencies = false,
+		}: ApplyPackageDto & InstanceApplyConfirmations,
 		signal: AbortSignal,
 		ctx: OperationContext = {},
 	): Promise<ApplyPackageResultDto> {
@@ -1198,22 +1346,35 @@ export class PromotionsService {
 		const reader = new GitCommitPackageReader(files);
 		const inventory = await this.inventoryReader.read(reader);
 		const moves = await this.applyPreviewService.findCrossProjectMoves(inventory);
-		const plan = await this.n8nPackagesService.planPackage(
-			{ ...instanceApplyRequest(actor, publicApi, confirmDestructiveChanges), ctx },
-			reader,
-			'enforce',
-		);
+		const request = { ...instanceApplyRequest(actor, publicApi, confirmDestructiveChanges), ctx };
+		const checkedPlan = await this.n8nPackagesService.planPackage(request, reader, 'enforce');
 		const check = blockingCheck(
-			await this.applyPreviewService.check(plan, inventory, undefined, moves),
+			await this.applyPreviewService.check(checkedPlan, inventory, undefined, moves),
 			await this.applyPreviewService.projectDeletions(inventory),
 		);
-		if (this.isBlocked(check, confirmDestructiveChanges, identity)) {
+		const confirmations = {
+			destructiveChanges: confirmDestructiveChanges,
+			missingDependencies: confirmMissingDependencies,
+		};
+		if (this.isBlocked(check, confirmations, identity)) {
 			return { status: 'blocked', ...identity, check };
 		}
+		const plan = await this.writablePlan(
+			checkedPlan,
+			check,
+			async (allowUnresolvedCredentialIds) =>
+				await this.n8nPackagesService.planPackage(
+					{ ...request, allowUnresolvedCredentialIds },
+					reader,
+					'enforce',
+				),
+		);
+		if (!plan) return this.changedAfterCheck(identity);
 
 		this.logger.info('Importing a package', {
 			environmentId: input.environmentId,
 			confirmDestructiveChanges,
+			confirmMissingDependencies,
 		});
 		throwIfLockLost(signal);
 		const result = await this.n8nPackagesService.applyPackagePlan(plan);
@@ -1234,6 +1395,8 @@ export class PromotionsService {
 			...identity,
 			counts: this.toApplyCounts({ importResult: result, projectReconciliation }),
 			warnings: check.warnings,
+			// Nothing in the list stops the Apply here, so the caller confirmed all of it.
+			missingDependencies: check.missingDependencies,
 		};
 	}
 
@@ -1347,20 +1510,36 @@ export class PromotionsService {
 		});
 	}
 
+	/**
+	 * The plan that the Apply writes. The checked plan stops on every unresolved credential, so an
+	 * Apply that continues without some of them plans again and names them. `null` when the second
+	 * plan has an issue, because this instance changed after the check.
+	 */
+	private async writablePlan(
+		checked: PackageImportPlan,
+		check: PromotionApplyCheck,
+		planAgain: (allowUnresolvedCredentialIds: string[]) => Promise<PackageImportPlan>,
+	): Promise<PackageImportPlan | null> {
+		const credentialIds = credentialsLeftUnresolved(check);
+		if (credentialIds.length === 0) return checked;
+		const plan = await planAgain(credentialIds);
+		return plan.issues.length === 0 ? plan : null;
+	}
+
+	private changedAfterCheck(identity: ApplyHead['identity']): PreviewChangedResult {
+		this.logger.info('Apply stopped because the instance changed after the check', {
+			status: 'preview-changed',
+			...identity,
+		});
+		return { status: 'preview-changed', ...identity };
+	}
+
 	private isBlocked(
 		check: PromotionApplyCheck,
-		confirmDestructiveChanges: boolean,
+		confirmations: ApplyConfirmations,
 		identity: { environmentId: string; git: { commitSha: string; branchName: string } },
 	): boolean {
-		const blockingConflicts = confirmDestructiveChanges
-			? check.conflicts.filter(({ code }) => !isConfirmableConflict(code))
-			: check.conflicts;
-		// A dependency outside the access of the user is only in `missingDependencies`.
-		const blocked =
-			check.missingBindings.length > 0 ||
-			check.accessRequirements.length > 0 ||
-			blockingConflicts.length > 0 ||
-			check.missingDependencies.some(({ blocking }) => blocking);
+		const blocked = stopsApply(check, confirmations);
 		if (blocked) {
 			this.logger.info('Apply blocked', {
 				status: 'blocked',
@@ -1889,27 +2068,37 @@ async function pathExists(target: string): Promise<boolean> {
 }
 
 /** What a project Apply selects. The project details always come along. */
-type ApplySelection = { workflowIds: string[]; folderIds: string[] };
+type ApplySelection = { workflowIds: string[]; folderIds: string[]; credentialIds: string[] };
+
+/** The confirmations of a Continue. An Apply sends none. */
+type InstanceApplyConfirmations = Pick<
+	ContinueApplyPackageDto,
+	'confirmDestructiveChanges' | 'confirmMissingDependencies'
+>;
 
 function toApplySelection(request: ApplySelectionDto | ContinueApplySelectionDto): ApplySelection {
-	return { workflowIds: request.workflowIds ?? [], folderIds: request.folderIds ?? [] };
+	return {
+		workflowIds: request.workflowIds ?? [],
+		folderIds: request.folderIds ?? [],
+		credentialIds: request.credentialIds ?? [],
+	};
 }
 
 function promotedOutcome(
-	observed: ObservedOperation<PromotePackageResultDto | PromoteSelectionResultDto>,
+	observed: ObservedOperation<PromotePackageResultDto>,
 ): Pick<
 	RelayEventMap['promotion-promoted'],
-	'outcome' | 'failureKind' | 'counts' | 'openedReview'
+	'outcome' | 'failureKind' | 'counts' | 'openedReview' | 'confirmedMissingDependencyCount'
 > {
 	if (!observed.ok) return { outcome: 'failed', failureKind: observed.failureKind };
 	const { result } = observed;
-	if ('status' in result && result.status === 'preview-changed') {
-		return { outcome: 'preview_changed' };
-	}
+	if (result.status === 'preview-changed') return { outcome: 'preview_changed' };
+	if (result.status === 'missing-dependencies') return { outcome: 'missing_dependencies' };
 	return {
 		outcome: result.warnings?.length ? 'success_with_warnings' : 'success',
 		counts: result.counts,
 		openedReview: !!result.review,
+		confirmedMissingDependencyCount: result.missingDependencies.length,
 	};
 }
 
@@ -1923,6 +2112,7 @@ function appliedOutcome(
 	| 'workflowsFailedToPublish'
 	| 'foldersChanged'
 	| 'projectsChanged'
+	| 'confirmedMissingDependencyCount'
 > {
 	if (!observed.ok) return { outcome: 'failed', failureKind: observed.failureKind };
 	const { result } = observed;
@@ -1937,6 +2127,7 @@ function appliedOutcome(
 		workflowsFailedToPublish: workflows.publishing.failed,
 		foldersChanged: folders.created + folders.updated + folders.removed,
 		projectsChanged: projects.created + projects.updated + projects.deleted,
+		confirmedMissingDependencyCount: result.missingDependencies.length,
 	};
 }
 

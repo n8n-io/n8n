@@ -310,6 +310,18 @@ describe('RunData', () => {
 		expect(getByTestId('ndv-pin-data')).toHaveAttribute('disabled');
 	});
 
+	it('renders edit and pin buttons as matching icon-only buttons', () => {
+		const { getByTestId } = render({ displayMode: 'table', stubPinButton: false });
+		const editButton = getByTestId('ndv-edit-pinned-data');
+		const pinButton = getByTestId('ndv-pin-data');
+
+		for (const button of [editButton, pinButton]) {
+			expect(button).toHaveAttribute('data-icon-only', 'true');
+			expect(button.querySelector('svg')).toHaveAttribute('height', '12px');
+			expect(button.querySelector('svg')).toHaveAttribute('width', '12px');
+		}
+	});
+
 	it("should not render pin button in input panel when there's binary data", () => {
 		const { queryByTestId } = render({
 			defaultRunItems: [

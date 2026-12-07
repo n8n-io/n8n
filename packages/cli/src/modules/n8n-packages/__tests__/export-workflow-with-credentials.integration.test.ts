@@ -70,7 +70,11 @@ describe('workflow package export — with credentials', () => {
 			credential,
 		});
 
-		const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
+		const { stream } = await service.exportPackage({
+			user: owner,
+			workflowIds: [workflow.id],
+			credentialExportPolicy: 'expressions-and-settings',
+		});
 		const { manifest, entries } = await readExport(stream);
 
 		expect(manifest.credentials).toEqual([
@@ -102,9 +106,10 @@ describe('workflow package export — with credentials', () => {
 			name: credential.name,
 			type: 'httpHeaderAuth',
 			description: 'Header for the reporting API',
+			omittedFields: ['name', 'value'],
 		});
-		// Secret-adjacent fields must not appear on disk under any name.
-		expect(Object.keys(parsed).sort()).toEqual(['description', 'id', 'name', 'type']);
+		// The file names the fields that stay behind, never their values.
+		expect(credentialFile!.content.toString()).not.toContain('secret');
 	});
 
 	it('omits the credential name from the workflow JSON so a rename cannot go stale', async () => {
@@ -186,7 +191,7 @@ describe('workflow package export — with credentials', () => {
 		expect(inlineWf.nodes[0].credentials.httpHeaderAuth).toEqual({ id: credential.id });
 	});
 
-	it('bundles expression values from credential data under the default policy', async () => {
+	it('bundles expression values from credential data under expressions-and-settings', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Project A', owner);
 		const credential = await saveCredential(
@@ -203,7 +208,11 @@ describe('workflow package export — with credentials', () => {
 			credential,
 		});
 
-		const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
+		const { stream } = await service.exportPackage({
+			user: owner,
+			workflowIds: [workflow.id],
+			credentialExportPolicy: 'expressions-and-settings',
+		});
 		const { manifest, entries } = await readExport(stream);
 
 		const credentialFile = entries.find(
@@ -216,10 +225,12 @@ describe('workflow package export — with credentials', () => {
 			'description',
 			'id',
 			'name',
+			'omittedFields',
 			'type',
 		]);
 		expect(parsed.dataIsComplete).toBe(false);
 		expect(parsed.data).toEqual({ value: '={{ $secrets.api.key }}' });
+		expect(parsed.omittedFields).toEqual(['name']);
 
 		// The literal field value must not appear anywhere in the archive.
 		for (const entry of entries) {

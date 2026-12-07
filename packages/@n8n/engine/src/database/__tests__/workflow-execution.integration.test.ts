@@ -1049,6 +1049,47 @@ describe('workflow_execution table (integration)', () => {
 			[queued, running, waiting].sort(),
 		);
 	});
+
+	it('TypeOrmExecutionViewStore.countLiveExecutions counts the running and the waiting executions', async () => {
+		const executions = dataSource.getRepository(WorkflowExecution);
+		const store = new TypeOrmExecutionStore(executions);
+		const viewStore = new TypeOrmExecutionViewStore(
+			executions,
+			dataSource.getRepository(WorkflowStepExecution),
+		);
+		// The table keeps the rows of the earlier tests.
+		const before = await viewStore.countLiveExecutions();
+		for (const status of ['queued', 'running', 'running', 'waiting', 'completed'] as const) {
+			await store.createExecution({ ...newRecord(generateId()), status });
+		}
+
+		expect(await viewStore.countLiveExecutions()).toEqual({
+			running: before.running + 2,
+			waiting: before.waiting + 1,
+		});
+	});
+
+	it('TypeOrmExecutionViewStore.countLiveExecutions reports 0 for a live status without executions', async () => {
+		const rollback = new Error('roll back');
+
+		await expect(
+			// The transaction rolls back, so the rows of the other tests stay as they are.
+			dataSource.transaction(async (manager) => {
+				const executions = manager.getRepository(WorkflowExecution);
+				await executions.update(
+					{ status: 'waiting' },
+					{ status: 'completed', finishedAt: new Date() },
+				);
+				const viewStore = new TypeOrmExecutionViewStore(
+					executions,
+					manager.getRepository(WorkflowStepExecution),
+				);
+
+				expect((await viewStore.countLiveExecutions()).waiting).toBe(0);
+				throw rollback;
+			}),
+		).rejects.toBe(rollback);
+	});
 });
 
 function newRecord(id: string): NewExecutionRecord {
