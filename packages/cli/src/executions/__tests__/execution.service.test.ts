@@ -456,8 +456,9 @@ describe('ExecutionService', () => {
 		 * entry and the tests can assert on runData mutation directly.
 		 */
 		const buildCrashedExecution = (resultData: {
-			lastNodeExecuted: string;
+			lastNodeExecuted?: string;
 			runData: IRunData | undefined;
+			error?: Error;
 		}) => {
 			const execution = mock<IExecutionResponse>({
 				workflowId: 'workflow-1',
@@ -628,6 +629,27 @@ describe('ExecutionService', () => {
 			expect(runData['Missing Node']).toBeUndefined();
 			expect(runData['Other Node']).toBe(otherNodeRun);
 		});
+
+		it.each([
+			{ case: 'a node failed', lastNodeExecuted: 'Some Node' },
+			{ case: 'the run failed before a node started', lastNodeExecuted: undefined },
+		])(
+			'should not carry the error of the original run into the retry when $case',
+			async ({ lastNodeExecuted }) => {
+				const { service, workflowRunner } = buildRetryService();
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(
+					buildCrashedExecution({
+						lastNodeExecuted,
+						runData: {},
+						error: new Error("The 'Date & Time' node has issues"),
+					}),
+				);
+
+				await service.retry(retryArgs());
+
+				expect(workflowRunner.run.mock.calls[0][0].executionData?.resultData.error).toBeUndefined();
+			},
+		);
 
 		describe('with dynamic credentials', () => {
 			const withRuntimeData = (
