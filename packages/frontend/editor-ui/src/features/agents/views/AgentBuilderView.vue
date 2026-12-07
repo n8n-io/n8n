@@ -131,9 +131,11 @@ import {
 	OPEN_PREVIEW_PARAM,
 	PENDING_AGENT_ID_STATE,
 	PENDING_AGENT_STARTER_STATE,
+	PENDING_ASSISTANT_HANDOFF_STATE,
 } from '../constants';
 import { unsavedAgentIds } from '../composables/useCreateAgent';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
+import { isRecord } from '@n8n/utils/is-record';
 import {
 	agentsEventBus,
 	type AgentUpdatedEvent,
@@ -333,6 +335,26 @@ function readPendingStarterFromHistory(): AgentStarter | null {
 	const starter = (history.state as Record<string, unknown>)[PENDING_AGENT_STARTER_STATE];
 	return isAgentStarter(starter) ? starter : null;
 }
+function readPendingAssistantHandoffFromHistory() {
+	const state: unknown = history.state;
+	if (!isRecord(state)) return null;
+	const handoff = state[PENDING_ASSISTANT_HANDOFF_STATE];
+	if (!isRecord(handoff)) return null;
+	const { threadId, text } = handoff;
+	if (typeof threadId !== 'string' || !threadId) return null;
+	if (typeof text !== 'string' || !text.trim()) return null;
+	return { threadId, text };
+}
+const pendingAssistantHandoff = ref(readPendingAssistantHandoffFromHistory());
+function clearPendingAssistantHandoff() {
+	pendingAssistantHandoff.value = null;
+	void router.replace({
+		query: route.query,
+		hash: route.hash,
+		state: { [PENDING_ASSISTANT_HANDOFF_STATE]: null },
+		force: true,
+	});
+}
 const routePendingAgentId = ref(readPendingAgentIdFromHistory());
 const routePendingStarter = ref<AgentStarter | null>(readPendingStarterFromHistory());
 const pendingStarterMessage = ref<PendingFirstMessage | null>(null);
@@ -509,6 +531,7 @@ watch(agentId, () => {
 	// `initialize()` watcher) reflects the new agent instead of the mounted one.
 	routePendingAgentId.value = readPendingAgentIdFromHistory();
 	routePendingStarter.value = readPendingStarterFromHistory();
+	pendingAssistantHandoff.value = readPendingAssistantHandoffFromHistory();
 	openedForPendingAgent.value = isRouteAgentPending.value;
 	templateApplied.value = false;
 	armStarterGate();
@@ -992,6 +1015,23 @@ const instanceAiEmbedLaunch = computed<InstanceAiThreadLaunch>(() => ({
 watch(agentName, (name) => {
 	documentTitle.set(name || locale.baseText('agents.heading'));
 });
+watch(
+	[initialized, pendingAssistantHandoff],
+	async ([isInitialized, pending]) => {
+		if (!isInitialized || !pending) return;
+		clearPendingAssistantHandoff();
+		if (!canEditAgent.value) return;
+		await handoffToAssistantPanel(
+			buildInstanceAiAgentPreviewHandoffContext({
+				agentId: agentId.value,
+				threadId: pending.threadId,
+				agentName: agentName.value || undefined,
+			}),
+			{ text: pending.text, prefillType: 'handoff_agent_change_request' },
+		);
+	},
+	{ immediate: true },
+);
 const {
 	activeChatSessionId,
 	continueSessionId,

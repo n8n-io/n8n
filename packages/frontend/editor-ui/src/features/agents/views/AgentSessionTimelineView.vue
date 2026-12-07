@@ -13,7 +13,10 @@ import {
 	PROJECT_AGENTS,
 	AGENT_SESSION_DETAIL_VIEW,
 	AGENT_SESSIONS_LIST_VIEW,
+	PENDING_ASSISTANT_HANDOFF_STATE,
 } from '@/features/agents/constants';
+import { SESSION_TIMELINE_FIX_ERRORS_KEY } from '@/features/agents/components/agentChatInjectionKeys';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import { useAgentSessionLangSmithExport } from '@/features/agents/composables/useAgentSessionLangSmithExport';
 import { useAgentSessionUsage } from '@/features/agents/composables/useAgentSessionUsage';
 import { useAgentExecutionUpdates } from '@/features/agents/composables/useAgentExecutionUpdates';
@@ -42,7 +45,7 @@ import { useToast } from '@n8n/composables/useToast';
 import type { SessionTimelineMetadata } from '@/features/agents/types';
 import { useI18n } from '@n8n/i18n';
 import type { DropdownMenuItemProps, IconName, PathItem } from '@n8n/design-system';
-import { computed, onScopeDispose, ref, watch } from 'vue';
+import { computed, onScopeDispose, provide, ref, watch } from 'vue';
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 
 const i18n = useI18n();
@@ -289,6 +292,28 @@ const canStopSession = computed(
 function onStopSession() {
 	if (canStopSession.value) void stopSession(threadId.value);
 }
+
+const instanceAiReady = useInstanceAiReady();
+
+function fixSessionErrorsWithAssistant() {
+	void router.push({
+		name: AGENT_BUILDER_VIEW,
+		params: { projectId: projectId.value, agentId: agentId.value },
+		state: {
+			[PENDING_ASSISTANT_HANDOFF_STATE]: {
+				threadId: threadId.value,
+				text: i18n.baseText('agentSessions.timeline.fixErrorsPrompt', {
+					interpolate: { sessionId: threadId.value },
+				}),
+			},
+		},
+	});
+}
+
+provide(SESSION_TIMELINE_FIX_ERRORS_KEY, {
+	isAvailable: computed(() => hasLoadedThread.value && canUpdate.value && instanceAiReady.value),
+	fixErrors: fixSessionErrorsWithAssistant,
+});
 
 const totalCost = computed(() => sessionUsage.value.cost);
 const durationLabel = computed(() => formatDuration(duration.value));

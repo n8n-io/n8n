@@ -51,6 +51,7 @@ import {
 	OPEN_PREVIEW_PARAM,
 	AGENT_TOOL_CONFIG_MODAL_KEY,
 	AGENT_UNPUBLISHED_WORKFLOWS_MODAL_KEY,
+	PENDING_ASSISTANT_HANDOFF_STATE,
 } from '../constants';
 
 const setupHeaderVariant = ref<string | boolean>();
@@ -2070,6 +2071,35 @@ describe('AgentBuilderView — preview routing', () => {
 		await flushPromises();
 
 		expect(localStorage.getItem('N8N_AGENT_PREVIEW_OPEN:p1:a1')).toBe(expectedStored);
+	});
+
+	it('hands the pending session fix from history state to the Assistant once and clears it', async () => {
+		handoffMock.mockReturnValueOnce(true);
+		getAgentMock.mockResolvedValue(makeAgentResponse({ activeVersionId: 'v1' }));
+		localStorage.setItem('N8N_AGENT_AI_PANEL_OPEN:p1:a1', 'false');
+		const text = 'Find and fix the errors in session thread-1';
+		history.replaceState({ [PENDING_ASSISTANT_HANDOFF_STATE]: { threadId: 'thread-1', text } }, '');
+
+		const wrapper = await renderView();
+		await flushPromises();
+
+		expect(wrapper.find('[data-testid="agent-ai-dock"]').exists()).toBe(true);
+		expect(handoffMock).toHaveBeenCalledExactlyOnceWith(
+			{
+				source: 'agent-preview',
+				agentId: 'a1',
+				threadId: 'thread-1',
+				agentName: 'Agent One',
+			},
+			{ text, prefillType: 'handoff_agent_change_request' },
+		);
+		expect(setPrefillMock).not.toHaveBeenCalled();
+		expect(routerReplace).toHaveBeenCalledWith(
+			expect.objectContaining({
+				state: { [PENDING_ASSISTANT_HANDOFF_STATE]: null },
+				force: true,
+			}),
+		);
 	});
 
 	it('keeps the user in the Agent UI when Assistant setup is incomplete', async () => {
