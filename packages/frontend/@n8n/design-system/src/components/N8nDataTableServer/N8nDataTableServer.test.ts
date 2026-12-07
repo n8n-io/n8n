@@ -458,13 +458,17 @@ describe('N8nDataTableServer', () => {
 			expect(thead).not.toHaveClass('is-resizing');
 
 			await fireEvent.mouseDown(resizer, { clientX: 100 });
-			await fireEvent.mouseMove(document, { clientX: 160 });
-			await fireEvent.mouseEnter(getByRole('columnheader', { name: 'First name' }));
+			// Release the drag on every path, so the document listeners of the resize do not
+			// stay active for the next tests.
+			try {
+				await fireEvent.mouseMove(document, { clientX: 160 });
+				await fireEvent.mouseEnter(getByRole('columnheader', { name: 'First name' }));
 
-			expect([...container.querySelectorAll('.resizer.is-resizing')]).toEqual([resizer]);
-			expect(thead).toHaveClass('is-resizing');
-
-			await fireEvent.mouseUp(document, { clientX: 160 });
+				expect([...container.querySelectorAll('.resizer.is-resizing')]).toEqual([resizer]);
+				expect(thead).toHaveClass('is-resizing');
+			} finally {
+				await fireEvent.mouseUp(document, { clientX: 160 });
+			}
 
 			expect(container.querySelector('.resizer.is-resizing')).toBeNull();
 			expect(thead).not.toHaveClass('is-resizing');
