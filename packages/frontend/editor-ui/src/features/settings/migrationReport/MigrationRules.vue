@@ -8,6 +8,7 @@ import {
 	N8nSettingsPageHeader,
 	N8nSettingsRow,
 	N8nSettingsRowGroup,
+	N8nSettingsSection,
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
@@ -198,7 +199,13 @@ const workflowRuleGroups = computed(() => {
 	);
 	return [
 		{ key: 'open', rules: sorted.filter(isOpenRule) },
-		{ key: 'resolved', rules: sorted.filter((issue) => !isOpenRule(issue)) },
+		{
+			key: 'resolved',
+			title: i18n.baseText('settings.migrationReport.resolvedRules.title'),
+			description: i18n.baseText('settings.migrationReport.resolvedRules.description'),
+			testId: 'migration-resolved-rules',
+			rules: sorted.filter((issue) => !isOpenRule(issue)),
+		},
 	].filter((group) => group.rules.length > 0);
 });
 
@@ -340,19 +347,13 @@ const sortedInstanceResults = computed(() => {
 						}}</template>
 					</EmptyTab>
 				</template>
-				<template v-for="group in workflowRuleGroups" :key="group.key">
-					<div
-						v-if="group.key === 'resolved'"
-						:class="$style.ResolvedHeader"
-						data-test-id="migration-resolved-rules-header"
-					>
-						<N8nText tag="h2" size="medium" color="text-dark" bold>
-							{{ i18n.baseText('settings.migrationReport.resolvedRules.title') }}
-						</N8nText>
-						<N8nText tag="p" size="small" color="text-light">
-							{{ i18n.baseText('settings.migrationReport.resolvedRules.description') }}
-						</N8nText>
-					</div>
+				<N8nSettingsSection
+					v-for="group in workflowRuleGroups"
+					:key="group.key"
+					:title="group.title"
+					:description="group.description"
+					:data-test-id="group.testId"
+				>
 					<N8nSettingsRowGroup>
 						<N8nSettingsRow v-for="issue in group.rules" :key="issue.ruleId">
 							<template #info>
@@ -433,7 +434,7 @@ const sortedInstanceResults = computed(() => {
 							</template>
 						</N8nSettingsRow>
 					</N8nSettingsRowGroup>
-				</template>
+				</N8nSettingsSection>
 			</template>
 			<template v-else-if="currentTab === 'instance-issues'">
 				<template v-if="state?.report.instanceResults.length === 0">
@@ -535,13 +536,6 @@ const sortedInstanceResults = computed(() => {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--xs);
-}
-
-.ResolvedHeader {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--4xs);
-	margin: var(--spacing--lg) 0 var(--spacing--xs);
 }
 
 .LoadingContainer {
