@@ -8,8 +8,7 @@
  * server, a channel takes them from the integration catalog.
  */
 import { computed, ref, watch } from 'vue';
-import { N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nCombobox2, N8nSelect2, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { AgentApproval } from '@n8n/api-types';
 
@@ -125,13 +124,13 @@ function emitApproval() {
 	emit('update:modelValue', undefined);
 }
 
-function handleModeUpdate(value: unknown) {
+function handleModeUpdate(value: string | number | undefined) {
 	approvalMode.value = toApprovalMode(value);
 	emitApproval();
 	emit('update:mode', approvalMode.value);
 }
 
-function handleSelectedUpdate(value: unknown) {
+function handleSelectedUpdate(value: string | string[] | undefined) {
 	selectedEntries.value = toStringArray(value);
 	if (props.selectionOnly) approvalMode.value = 'selected';
 	emitApproval();
@@ -148,30 +147,24 @@ function handleSelectedUpdate(value: unknown) {
 		</div>
 
 		<div v-if="!props.selectionOnly" :class="$style.controls">
-			<N8nSelect
+			<N8nSelect2
 				:model-value="approvalMode"
+				:items="modeOptions"
 				:disabled="props.disabled"
 				size="small"
 				:data-test-id="`${props.testIdPrefix}-mode`"
 				:class="$style.modeSelect"
 				@update:model-value="handleModeUpdate"
-			>
-				<N8nOption
-					v-for="option in modeOptions"
-					:key="option.value"
-					:value="option.value"
-					:label="option.label"
-				/>
-			</N8nSelect>
+			/>
 			<slot name="controls" :mode="approvalMode" />
 		</div>
 
-		<N8nSelect
+		<N8nCombobox2
 			v-if="props.selectionOnly || approvalMode === 'selected'"
 			:id="`${props.testIdPrefix}-tools`"
 			:model-value="displayedEntries"
+			:items="props.options"
 			multiple
-			filterable
 			:disabled="props.disabled"
 			:size="props.selectionOnly ? 'medium' : 'small'"
 			:teleported="!props.selectionOnly"
@@ -180,14 +173,7 @@ function handleSelectedUpdate(value: unknown) {
 			:placeholder="props.placeholder"
 			:data-test-id="`${props.testIdPrefix}-tools`"
 			@update:model-value="handleSelectedUpdate"
-		>
-			<N8nOption
-				v-for="option in props.options"
-				:key="option.value"
-				:value="option.value"
-				:label="option.label"
-			/>
-		</N8nSelect>
+		/>
 
 		<N8nText v-if="props.error && approvalMode === 'selected'" size="xsmall" color="danger">
 			{{ props.error }}

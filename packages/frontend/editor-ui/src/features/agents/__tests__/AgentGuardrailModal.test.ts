@@ -178,6 +178,56 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 			template:
 				'<button type="button" :disabled="disabled" :data-checked="modelValue" @click="$emit(\'update:modelValue\', !modelValue)" />',
 		},
+		N8nSelect2: defineComponent({
+			name: 'N8nSelect2',
+			props: {
+				modelValue: { type: [String, Number, Array], default: undefined },
+				items: { type: Array, default: () => [] },
+				disabled: { type: Boolean, default: false },
+				multiple: { type: Boolean, default: false },
+			},
+			emits: ['update:modelValue'],
+			template:
+				'<select v-bind="$attrs" :multiple="multiple" :disabled="disabled" @change="onChange"><option v-for="item in items" :key="String(item.value)" :value="item.value">{{ item.label }}</option></select>',
+			watch: {
+				modelValue: {
+					handler(value: unknown) {
+						this.applySelection(value);
+					},
+					flush: 'post',
+				},
+				items: {
+					handler() {
+						this.applySelection(this.modelValue);
+					},
+					flush: 'post',
+				},
+			},
+			mounted() {
+				this.applySelection(this.modelValue);
+			},
+			methods: {
+				applySelection(value: unknown) {
+					const select = this.$el as HTMLSelectElement;
+					for (const option of Array.from(select.options)) {
+						option.selected = this.multiple
+							? Array.isArray(value) && value.map(String).includes(option.value)
+							: option.value === String(value);
+					}
+				},
+				onChange(event: Event) {
+					const select = event.target as HTMLSelectElement;
+					if (this.multiple) {
+						this.$emit(
+							'update:modelValue',
+							Array.from(select.selectedOptions).map((option) => option.value),
+						);
+					} else {
+						this.$emit('update:modelValue', select.value);
+					}
+				},
+			},
+		}),
 	};
 });
 

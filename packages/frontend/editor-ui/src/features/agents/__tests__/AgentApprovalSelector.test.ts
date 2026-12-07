@@ -12,49 +12,49 @@ vi.mock('@n8n/i18n', () => {
 	return { useI18n: () => i18n, i18n, i18nInstance: { install: vi.fn() } };
 });
 
-vi.mock('@n8n/design-system', () => ({
-	N8nText: { template: '<span><slot /></span>' },
-}));
+vi.mock('@n8n/design-system', async () => {
+	const { defineComponent } = await import('vue');
 
-vi.mock('@n8n/design-system/legacy', async () => {
-	const { defineComponent, inject, provide } = await import('vue');
-
-	const N8nSelect = defineComponent({
-		name: 'N8nSelect',
-		props: {
-			modelValue: { type: [String, Array], default: '' },
-			multiple: { type: Boolean, default: false },
-		},
-		emits: ['update:modelValue'],
-		setup(props, { emit }) {
-			provide('selectOption', (value: string) => {
-				if (!props.multiple) {
-					emit('update:modelValue', value);
-					return;
-				}
-				const current = Array.isArray(props.modelValue) ? props.modelValue : [];
-				emit('update:modelValue', [...current, value]);
-			});
-		},
-		template: '<div :data-testid="$attrs[\'data-test-id\']"><slot /></div>',
-	});
-
-	return {
-		N8nSelect,
-		N8nOption: defineComponent({
+	function itemSelect(name: string) {
+		return defineComponent({
+			name,
 			props: {
-				value: { type: String, required: true },
-				label: { type: String, required: true },
+				modelValue: { type: [String, Number, Array], default: undefined },
+				items: { type: Array, default: () => [] },
+				multiple: { type: Boolean, default: false },
 			},
-			setup() {
-				return { selectOption: inject<(value: string) => void>('selectOption') };
+			emits: ['update:modelValue'],
+			setup(props, { emit, attrs }) {
+				function pick(value: string) {
+					if (!props.multiple) {
+						emit('update:modelValue', value);
+						return;
+					}
+					const current = Array.isArray(props.modelValue) ? props.modelValue : [];
+					emit('update:modelValue', [...current, value]);
+				}
+				return { pick, attrs };
 			},
 			template: `
-				<button type="button" :data-value="value" @click="selectOption?.(value)">
-					{{ label }}
-				</button>
+				<div :data-testid="attrs['data-test-id']">
+					<button
+						v-for="item in items"
+						:key="item.value"
+						type="button"
+						:data-value="item.value"
+						@click="pick(item.value)"
+					>
+						{{ item.label }}
+					</button>
+				</div>
 			`,
-		}),
+		});
+	}
+
+	return {
+		N8nText: { template: '<span><slot /></span>' },
+		N8nSelect2: itemSelect('N8nSelect2'),
+		N8nCombobox2: itemSelect('N8nCombobox2'),
 	};
 });
 
@@ -189,7 +189,7 @@ describe('AgentApprovalSelector', () => {
 		await wrapper.setProps({ options: OPTIONS });
 
 		expect(wrapper.find('[data-testid="approval-mode"]').exists()).toBe(false);
-		expect(wrapper.findComponent({ name: 'N8nSelect' }).props('modelValue')).toEqual([
+		expect(wrapper.findComponent({ name: 'N8nCombobox2' }).props('modelValue')).toEqual([
 			'send_dm',
 			'send_channel_message',
 		]);
@@ -202,7 +202,7 @@ describe('AgentApprovalSelector', () => {
 			selectionOnly: true,
 		});
 
-		wrapper.findComponent({ name: 'N8nSelect' }).vm.$emit('update:modelValue', ['send_dm']);
+		wrapper.findComponent({ name: 'N8nCombobox2' }).vm.$emit('update:modelValue', ['send_dm']);
 		await nextTick();
 
 		expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([
@@ -216,7 +216,7 @@ describe('AgentApprovalSelector', () => {
 			selectionOnly: true,
 		});
 
-		wrapper.findComponent({ name: 'N8nSelect' }).vm.$emit('update:modelValue', []);
+		wrapper.findComponent({ name: 'N8nCombobox2' }).vm.$emit('update:modelValue', []);
 		await nextTick();
 
 		expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([{ mode: 'selected', tools: [] }]);

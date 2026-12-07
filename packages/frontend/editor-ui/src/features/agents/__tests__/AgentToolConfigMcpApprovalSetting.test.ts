@@ -22,74 +22,61 @@ vi.mock('@n8n/i18n', () => {
 	return { useI18n: () => i18n, i18n, i18nInstance: { install: vi.fn() } };
 });
 
-vi.mock('@n8n/design-system', () => ({
-	N8nButton: {
-		emits: ['click'],
-		template:
-			'<button type="button" @click="$emit(\'click\')"><slot /><slot name="icon" /></button>',
-	},
-	N8nIcon: { template: '<i />' },
-	N8nText: { template: '<span><slot /></span>' },
-	N8nTooltip: { template: '<span><slot /></span>' },
-}));
+vi.mock('@n8n/design-system', async () => {
+	const { defineComponent } = await import('vue');
 
-vi.mock('@n8n/design-system/legacy', async () => {
-	const { defineComponent, inject, provide } = await import('vue');
-
-	const N8nSelect = defineComponent({
-		name: 'N8nSelect',
+	const itemSelect = defineComponent({
 		props: {
-			modelValue: { type: [String, Array], default: '' },
+			modelValue: { type: [String, Number, Array], default: undefined },
+			items: { type: Array, default: () => [] },
 			multiple: { type: Boolean, default: false },
 			loading: { type: Boolean, default: false },
 			placeholder: { type: String, default: '' },
 		},
 		emits: ['update:modelValue'],
-		setup(props, { emit }) {
-			provide('selectOption', (value: string) => {
+		setup(props, { emit, attrs }) {
+			function pick(value: string) {
 				if (!props.multiple) {
 					emit('update:modelValue', value);
 					return;
 				}
-
 				const currentValues = Array.isArray(props.modelValue) ? props.modelValue : [];
 				emit('update:modelValue', [...currentValues, value]);
-			});
+			}
+			return { pick, attrs };
 		},
 		template: `
 			<div
-				:data-testid="$attrs['data-test-id']"
+				:data-testid="attrs['data-test-id']"
 				:data-loading="String(loading)"
 				:data-placeholder="placeholder"
 			>
-				<slot />
+				<button
+					v-for="item in items"
+					:key="item.value"
+					type="button"
+					data-testid="mcp-approval-option"
+					:data-value="item.value"
+					:data-label="item.label"
+					@click="pick(item.value)"
+				>
+					{{ item.label }}
+				</button>
 			</div>
 		`,
 	});
 
 	return {
-		N8nSelect,
-		N8nOption: defineComponent({
-			props: {
-				value: { type: String, required: true },
-				label: { type: String, required: true },
-			},
-			setup() {
-				const selectOption = inject<(value: string) => void>('selectOption');
-				return { selectOption };
-			},
-			template: `
-				<button
-					type="button"
-					data-testid="mcp-approval-option"
-					:data-value="value"
-					:data-label="label"
-					@click="selectOption?.(value)"
-				>
-					{{ label }}
-				</button>
-			`,
-		}),
+		N8nButton: {
+			emits: ['click'],
+			template:
+				'<button type="button" @click="$emit(\'click\')"><slot /><slot name="icon" /></button>',
+		},
+		N8nIcon: { template: '<i />' },
+		N8nText: { template: '<span><slot /></span>' },
+		N8nTooltip: { template: '<span><slot /></span>' },
+		N8nSelect2: itemSelect,
+		N8nCombobox2: itemSelect,
 	};
 });
 

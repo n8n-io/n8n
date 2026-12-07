@@ -6,8 +6,7 @@
  * holds it, so an edit keeps its target.
  */
 import dateformat from 'dateformat';
-import { N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nCombobox2, N8nIconButton, N8nInput, N8nSelect2, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -85,15 +84,43 @@ const isKnown = computed(() =>
 	workflowOptions.value.some((option) => option.id === props.modelValue),
 );
 
+const modeItems = computed(() => [
+	{ value: 'list', label: i18n.baseText('resourceLocator.mode.list') },
+	{ value: 'id', label: i18n.baseText('resourceLocator.mode.id') },
+]);
+
+function workflowMeta(id: string | number) {
+	return workflowOptions.value.find((option) => option.id === id)?.meta;
+}
+
 function handleModeSwitch(next: 'list' | 'id') {
 	mode.value = next;
 	isIdUnresolvable.value = false;
 	enteredId.value = props.modelValue;
 }
 
+function onModeChange(value: string | number | undefined) {
+	if (value === 'list' || value === 'id') handleModeSwitch(value);
+}
+
+const workflowItems = computed(() => {
+	const items = workflowOptions.value.map((option) => ({
+		value: option.id,
+		label: option.name || option.id,
+	}));
+	if (props.modelValue && !isKnown.value) {
+		items.unshift({ value: props.modelValue, label: props.modelValue });
+	}
+	return items;
+});
+
 function handleSelectWorkflow(optionId: string) {
 	const selected = workflowOptions.value.find((option) => option.id === optionId);
 	if (selected) emit('update:modelValue', selected.id);
+}
+
+function onWorkflowChange(value: string | string[] | undefined) {
+	if (typeof value === 'string') handleSelectWorkflow(value);
 }
 
 /** Only workflows this picker offers are valid targets, the same rule as the tool form. */
@@ -118,49 +145,37 @@ function openWorkflow() {
 <template>
 	<div :class="$style.container">
 		<div :class="$style.controlRow">
-			<N8nSelect
+			<N8nSelect2
 				:model-value="mode"
+				:items="modeItems"
 				:class="$style.modeSelector"
 				:disabled="disabled"
+				size="large"
 				data-testid="agent-workflow-picker-mode"
-				@update:model-value="handleModeSwitch"
-			>
-				<N8nOption value="list" :label="i18n.baseText('resourceLocator.mode.list')" />
-				<N8nOption value="id" :label="i18n.baseText('resourceLocator.mode.id')" />
-			</N8nSelect>
+				@update:model-value="onModeChange"
+			/>
 
-			<N8nSelect
+			<N8nCombobox2
 				v-if="mode === 'list'"
 				:model-value="modelValue"
+				:items="workflowItems"
 				:class="$style.controlInput"
-				filterable
 				:loading="isLoading"
 				:disabled="disabled"
 				:placeholder="i18n.baseText('agents.toolConfig.workflow.target.placeholder')"
-				:popper-class="$style.popper"
 				data-testid="agent-workflow-picker-target"
-				@update:model-value="handleSelectWorkflow"
+				@update:model-value="onWorkflowChange"
 			>
-				<N8nOption
-					v-if="modelValue && !isKnown"
-					:key="modelValue"
-					:value="modelValue"
-					:label="modelValue"
-				/>
-				<N8nOption
-					v-for="option in workflowOptions"
-					:key="option.id"
-					:value="option.id"
-					:label="option.name"
-				>
-					<div :class="$style.option">
-						<N8nText size="small" bold>{{ option.name }}</N8nText>
+				<template #item-label="{ item }">
+					<div v-if="workflowMeta(item.value)" :class="$style.option">
+						<N8nText size="small" bold>{{ item.label }}</N8nText>
 						<N8nText size="xsmall" color="text-light" :class="$style.optionMeta">
-							{{ option.meta }}
+							{{ workflowMeta(item.value) }}
 						</N8nText>
 					</div>
-				</N8nOption>
-			</N8nSelect>
+					<template v-else>{{ item.label }}</template>
+				</template>
+			</N8nCombobox2>
 			<N8nInput
 				v-else
 				:model-value="enteredId"
@@ -219,21 +234,12 @@ function openWorkflow() {
 	min-width: 0;
 }
 
-.popper {
-	// Give the two-line options room to breathe.
-	:global(.el-select-dropdown__item) {
-		height: auto;
-		line-height: var(--line-height--md);
-		padding-top: var(--spacing--2xs);
-		padding-bottom: var(--spacing--2xs);
-	}
-}
-
 .option {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
 	min-width: 0;
+	white-space: normal;
 }
 
 .optionMeta {

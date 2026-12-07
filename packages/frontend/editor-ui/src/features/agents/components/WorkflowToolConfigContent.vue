@@ -5,13 +5,14 @@ import dateformat from 'dateformat';
 import {
 	N8nButton,
 	N8nCallout,
+	N8nCombobox2,
 	N8nIcon,
 	N8nIconButton,
 	N8nInput,
+	N8nSelect2,
 	N8nSwitch2,
 	N8nText,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
 
@@ -221,9 +222,34 @@ function applyTarget(next: { id: string; name: string }) {
 	inputs.value = {};
 }
 
+const modeItems = computed(() => [
+	{ value: 'list', label: i18n.baseText('resourceLocator.mode.list') },
+	{ value: 'id', label: i18n.baseText('resourceLocator.mode.id') },
+]);
+
+const workflowItems = computed(() => {
+	const items = workflowOptions.value.map((option) => ({
+		value: option.id,
+		label: option.name || option.id,
+	}));
+	if (isMissing.value || isUnusable.value || isAmbiguous.value) {
+		const value = workflowId.value ?? workflow.value;
+		if (value) items.unshift({ value, label: workflow.value || value });
+	}
+	return items;
+});
+
+function workflowMeta(id: string | number) {
+	return workflowOptions.value.find((option) => option.id === id)?.meta;
+}
+
 function handleSelectWorkflow(optionId: string) {
 	const selected = workflowOptions.value.find((option) => option.id === optionId);
 	if (selected) applyTarget(selected);
+}
+
+function onWorkflowChange(value: string | string[] | undefined) {
+	if (typeof value === 'string') handleSelectWorkflow(value);
 }
 
 function openTargetWorkflow() {
@@ -239,6 +265,10 @@ function handleModeSwitch(next: 'list' | 'id') {
 	mode.value = next;
 	isIdUnresolvable.value = false;
 	enteredId.value = targetWorkflowId.value ?? '';
+}
+
+function onModeChange(value: string | number | undefined) {
+	if (value === 'list' || value === 'id') handleModeSwitch(value);
 }
 
 /** Only IDs offered in list mode can be used as workflow tools here. */
@@ -323,48 +353,36 @@ defineExpose({
 				<N8nText color="primary" size="small" bold>*</N8nText>
 			</label>
 			<div :class="$style.controlRow">
-				<N8nSelect
+				<N8nSelect2
 					:model-value="mode"
+					:items="modeItems"
 					:class="$style.modeSelector"
+					size="large"
 					data-test-id="agent-workflow-tool-target-mode"
-					@update:model-value="handleModeSwitch"
-				>
-					<N8nOption value="list" :label="i18n.baseText('resourceLocator.mode.list')" />
-					<N8nOption value="id" :label="i18n.baseText('resourceLocator.mode.id')" />
-				</N8nSelect>
+					@update:model-value="onModeChange"
+				/>
 
-				<N8nSelect
+				<N8nCombobox2
 					v-if="mode === 'list'"
 					id="workflow-tool-target"
 					:model-value="selectedOptionId"
+					:items="workflowItems"
 					:class="$style.controlInput"
-					filterable
 					:loading="isLoadingWorkflows"
 					:placeholder="i18n.baseText('agents.toolConfig.workflow.target.placeholder')"
-					:popper-class="$style.popper"
 					data-test-id="agent-workflow-tool-target"
-					@update:model-value="handleSelectWorkflow"
+					@update:model-value="onWorkflowChange"
 				>
-					<N8nOption
-						v-if="isMissing || isUnusable || isAmbiguous"
-						:key="workflowId ?? workflow"
-						:value="workflowId ?? workflow"
-						:label="workflow"
-					/>
-					<N8nOption
-						v-for="option in workflowOptions"
-						:key="option.id"
-						:value="option.id"
-						:label="option.name"
-					>
-						<div :class="$style.option">
-							<N8nText size="small" bold>{{ option.name }}</N8nText>
+					<template #item-label="{ item }">
+						<div v-if="workflowMeta(item.value)" :class="$style.option">
+							<N8nText size="small" bold>{{ item.label }}</N8nText>
 							<N8nText size="xsmall" color="text-light" :class="$style.optionMeta">
-								{{ option.meta }}
+								{{ workflowMeta(item.value) }}
 							</N8nText>
 						</div>
-					</N8nOption>
-				</N8nSelect>
+						<template v-else>{{ item.label }}</template>
+					</template>
+				</N8nCombobox2>
 				<N8nInput
 					v-else
 					id="workflow-tool-target"
@@ -557,21 +575,12 @@ defineExpose({
 	flex: 0 0 auto;
 }
 
-.popper {
-	// Give the two-line options room to breathe.
-	:global(.el-select-dropdown__item) {
-		height: auto;
-		line-height: var(--line-height--md);
-		padding-top: var(--spacing--2xs);
-		padding-bottom: var(--spacing--2xs);
-	}
-}
-
 .option {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
 	min-width: 0;
+	white-space: normal;
 }
 
 .optionMeta {

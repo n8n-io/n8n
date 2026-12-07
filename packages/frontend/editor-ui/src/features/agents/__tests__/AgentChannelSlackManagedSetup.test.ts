@@ -43,12 +43,11 @@ function mountSetup(workspaceCount: number, managerCredentialCount = 1, installE
 					template:
 						'<div><slot :step="{ id: \'connect\' }" /><slot :step="{ id: \'install\' }" /></div>',
 				},
-				N8nSelect: {
-					props: ['modelValue'],
+				N8nSelect2: {
+					props: ['modelValue', 'items'],
 					emits: ['update:modelValue'],
-					template: '<select><slot /></select>',
+					template: '<select v-bind="$attrs" />',
 				},
-				N8nOption: { template: '<option />' },
 				CredentialsDropdown: {
 					emits: ['credentialSelected', 'newCredential'],
 					template:

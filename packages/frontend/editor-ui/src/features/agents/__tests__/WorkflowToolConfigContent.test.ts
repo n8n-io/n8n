@@ -35,32 +35,65 @@ vi.mock('@n8n/i18n', async (importOriginal) => {
 	return { ...actual, useI18n: () => i18n, i18n };
 });
 
-// Element Plus' select is unusable in jsdom, so only the select/option pair is
-// swapped for click-driven stubs; every other design-system export stays real.
-vi.mock('@n8n/design-system/legacy', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('@n8n/design-system/legacy')>();
-	const { defineComponent, inject, provide } = await import('vue');
+// The select menu is unusable in jsdom, so the mode select and the workflow
+// combobox are swapped for click-driven stubs. Every other design-system export stays real.
+vi.mock('@n8n/design-system', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/design-system')>();
+	const { defineComponent } = await import('vue');
 
 	return {
 		...actual,
-		N8nSelect: defineComponent({
-			props: { modelValue: { type: String, default: '' } },
+		N8nSelect2: defineComponent({
+			props: {
+				modelValue: { type: String, default: '' },
+				items: { type: Array, default: () => [] },
+			},
 			emits: ['update:modelValue'],
 			setup(_props, { emit }) {
-				provide('selectOption', (value: string) => emit('update:modelValue', value));
+				function select(value: string) {
+					emit('update:modelValue', value);
+				}
+				return { select };
 			},
-			template: '<div><slot /></div>',
+			template: `
+				<div v-bind="$attrs">
+					<button
+						v-for="item in items"
+						:key="item.value"
+						type="button"
+						:data-test-id="'workflow-option-' + item.value"
+						@click="select(item.value)"
+					>
+						{{ item.label }}
+					</button>
+				</div>
+			`,
 		}),
-		N8nOption: defineComponent({
+		N8nCombobox2: defineComponent({
 			props: {
-				value: { type: String, required: true },
-				label: { type: String, required: true },
+				modelValue: { type: String, default: '' },
+				items: { type: Array, default: () => [] },
 			},
-			setup() {
-				return { selectOption: inject<(value: string) => void>('selectOption') };
+			emits: ['update:modelValue'],
+			setup(_props, { emit }) {
+				function select(value: string) {
+					emit('update:modelValue', value);
+				}
+				return { select };
 			},
-			template:
-				'<button type="button" :data-test-id="`workflow-option-${value}`" @click="selectOption?.(value)"><slot>{{ label }}</slot></button>',
+			template: `
+				<div v-bind="$attrs">
+					<button
+						v-for="item in items"
+						:key="item.value"
+						type="button"
+						:data-test-id="'workflow-option-' + item.value"
+						@click="select(item.value)"
+					>
+						<slot name="item-label" :item="item">{{ item.label }}</slot>
+					</button>
+				</div>
+			`,
 		}),
 	};
 });
