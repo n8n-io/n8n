@@ -314,13 +314,20 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 	it('preserves message, stack frames, and safe tags/extra for a clean 5xx UnexpectedError', async () => {
 		const reporter = await initSentry(0);
 		const events = collectErrorEvents();
+		const workflowId = '2tUt1wbLX592XDdX';
+		const executionUrl = `https://app.example.com/workflow/${workflowId}/executions/99`;
 
 		getIsolationScope().clearBreadcrumbs();
-		getIsolationScope().setSDKProcessingMetadata({ normalizedRequest: undefined });
+		getIsolationScope().setSDKProcessingMetadata({
+			normalizedRequest: {
+				url: `https://app.example.com/rest/workflows/${workflowId}/run`,
+				method: 'POST',
+			},
+		});
 
 		reporter.error(
 			new UnexpectedError('Failed to persist workflow execution', {
-				extra: { workflowId: 'wf-42', statusCode: 500 },
+				extra: { workflowId, executionUrl, statusCode: 500 },
 				tags: { component: 'runner' },
 			}),
 		);
@@ -330,11 +337,12 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		const [event] = events;
 		expect(event.exception?.values?.[0]?.value).toBe('Failed to persist workflow execution');
 		expect(event.exception?.values?.[0]?.stacktrace?.frames?.length).toBeGreaterThan(0);
+		expect(event.request?.url).toBe(`https://app.example.com/rest/workflows/${workflowId}/run`);
 		expect(event.tags).toMatchObject({
 			component: 'runner',
 			packageName: 'core',
 			server_type: 'main',
 		});
-		expect(event.extra).toEqual({ workflowId: 'wf-42', statusCode: 500 });
+		expect(event.extra).toEqual({ workflowId, executionUrl, statusCode: 500 });
 	});
 });

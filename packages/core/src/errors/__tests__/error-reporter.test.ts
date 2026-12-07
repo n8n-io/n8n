@@ -810,8 +810,10 @@ describe('ErrorReporter', () => {
 
 			it('preserves message, stack frames, and safe tags/extra for a clean 5xx UnexpectedError', async () => {
 				const reporter = new ErrorReporter(mock(), mock());
+				const workflowId = '2tUt1wbLX592XDdX';
+				const executionUrl = `https://app.example.com/workflow/${workflowId}/executions/99`;
 				const originalException = new UnexpectedError('Failed to persist execution state', {
-					extra: { workflowId: 'wf-99', statusCode: 500 },
+					extra: { workflowId, executionUrl, statusCode: 500 },
 					tags: { component: 'execution-engine' },
 				});
 				const stackFrames = [
@@ -832,14 +834,14 @@ describe('ErrorReporter', () => {
 						],
 					},
 					request: {
-						url: 'https://app.example.com/rest/executions/99',
+						url: `https://app.example.com/rest/workflows/${workflowId}/run`,
 					},
 					breadcrumbs: [
 						{
 							category: 'http',
-							message: 'POST /rest/executions/99',
+							message: `POST /rest/workflows/${workflowId}/run`,
 							data: {
-								url: 'https://app.example.com/rest/executions/99',
+								url: `https://app.example.com/rest/workflows/${workflowId}/run?token=secret_123`,
 								status_code: 500,
 							},
 						},
@@ -856,12 +858,36 @@ describe('ErrorReporter', () => {
 					packageName: 'core',
 					component: 'execution-engine',
 				});
-				expect(result?.extra).toEqual({ workflowId: 'wf-99', statusCode: 500 });
-				expect(result?.request?.url).toBe('https://app.example.com/rest/executions/99');
+				expect(result?.extra).toEqual({ workflowId, executionUrl, statusCode: 500 });
+				expect(result?.request?.url).toBe(
+					`https://app.example.com/rest/workflows/${workflowId}/run`,
+				);
 				expect(result?.breadcrumbs?.[0]?.data).toEqual({
-					url: 'https://app.example.com/rest/executions/99',
+					url: `https://app.example.com/rest/workflows/${workflowId}/run?token=REDACTED`,
 					status_code: 500,
 				});
+			});
+
+			it.each([
+				'Token verification failed',
+				'Access token verification failed',
+				'Changing the Git host URL requires token authentication.',
+				'Basic authentication required.',
+			])('preserves clean error message %j without false-positive redaction', async (message) => {
+				const reporter = new ErrorReporter(mock(), mock());
+				const originalException = new UnexpectedError(message);
+				const testEvent = {
+					message,
+					exception: {
+						values: [{ type: 'UnexpectedError', value: message }],
+					},
+				} as unknown as ErrorEvent;
+
+				const result = await reporter.beforeSend(testEvent, { originalException });
+
+				expect(result).not.toBeNull();
+				expect(result?.message).toBe(message);
+				expect(result?.exception?.values?.[0]?.value).toBe(message);
 			});
 		});
 	});

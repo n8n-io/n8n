@@ -36,12 +36,15 @@ export const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
 	// Authorization-header substrings. After an `Authorization:` label, match
 	// the `Bearer`, `Basic`, and `Token` schemes with values of any length. The
 	// value can be quoted. Elsewhere, a 12+ character minimum keeps prose such
-	// as "a Bearer token" or "basic usage" readable. Scheme values are opaque
-	// in practice (`id|secret`, `user:key`), so they run to the next delimiter
-	// rather than a token68 character class.
+	// as "a Bearer token" or "basic usage" readable; for unlabeled `Basic` and
+	// `Token`, also skip plain alphabetic words (with an optional trailing
+	// sentence period) such as "Token verification" or "token authentication.".
+	// Scheme values are opaque in practice (`id|secret`, `user:key`), so they
+	// run to the next delimiter rather than a token68 character class.
 	// An escaped character inside the value is part of the value.
 	/(?<=\bauthorization\s*[:=]\s*["']?)(?:Bearer|Basic|Token)\s+(?:\\.|[^\s"',;\\])+/gi,
-	/\b(?:Bearer\s+[^\s"',;]{12,}|(?:Basic|Token)\s+[A-Za-z0-9._~+/=-]{12,})/gi,
+	/\bBearer\s+[^\s"',;]{12,}/gi,
+	/\b(?:[Bb][Aa][Ss][Ii][Cc]|[Tt][Oo][Kk][Ee][Nn])\s+(?!(?:[A-Z]?[a-z]+|[A-Z]+)\.?(?![A-Za-z0-9._~+/=-]))[A-Za-z0-9._~+/=-]{12,}/g,
 	// OpenAI / Anthropic API keys
 	/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}/g,
 	// Stripe secret/restricted/publishable keys (`sk_live_…`, `rk_test_…`, …)

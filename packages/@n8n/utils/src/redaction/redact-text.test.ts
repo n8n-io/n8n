@@ -13,6 +13,17 @@ describe('redactText', () => {
 		expect(text).toContain('https://api.example.com/v1/orders');
 	});
 
+	it('keeps 16-character entity nanoids in URL paths while redacting longer tokens and query values', () => {
+		const { text } = redactText(
+			'https://app.example.com/rest/workflows/2tUt1wbLX592XDdX/run?token=secret_123 and https://hooks.example.com/webhook/T0A1B2C3D4E5F6G7H8',
+			{ secrets: true, detect: ['email', 'url'], preserveUrlStructure: true },
+		);
+
+		expect(text).toBe(
+			'https://app.example.com/rest/workflows/2tUt1wbLX592XDdX/run?token=REDACTED and https://hooks.example.com/webhook/REDACTED',
+		);
+	});
+
 	it('leaves text with nothing sensitive untouched', () => {
 		const input = 'I added an HTTP Request node and connected it to the Schedule Trigger.';
 
