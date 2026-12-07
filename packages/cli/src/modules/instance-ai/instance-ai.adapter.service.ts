@@ -2565,25 +2565,29 @@ export class InstanceAiAdapterService {
 			}
 		};
 
-		/** Records the run in the audit log under the user, as a manual run from the editor does. */
-		const emitWorkflowExecuted = async (
+		/**
+		 * Returns a function that records the run in the audit log under the user, as
+		 * a manual run from the editor does. It reads the project before the run
+		 * starts, so the record does not wait for a lookup after the start.
+		 */
+		const prepareWorkflowExecutedEvent = async (
 			runData: IWorkflowExecutionDataProcess,
 			workflowId: string,
-			executionId: string,
 		) => {
 			const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
 				Container.get(OwnershipService),
 				workflowId,
 			);
-			eventService.emit('workflow-executed', {
-				user: toUserLike(user),
-				workflowId,
-				workflowName: runData.workflowData.name,
-				executionId,
-				projectId,
-				projectName,
-				source: 'assistant',
-			});
+			return (executionId: string) =>
+				eventService.emit('workflow-executed', {
+					user: toUserLike(user),
+					workflowId,
+					workflowName: runData.workflowData.name,
+					executionId,
+					projectId,
+					projectName,
+					source: 'assistant',
+				});
 		};
 
 		const startAndWait = async (
@@ -2591,9 +2595,10 @@ export class InstanceAiAdapterService {
 			args: { workflowId: string; timeoutMs: number; abortSignal?: AbortSignal },
 		): Promise<{ executionId: string; waitOutcome: ExecutionWaitOutcome }> => {
 			const { workflowId, timeoutMs, abortSignal } = args;
+			const emitWorkflowExecuted = await prepareWorkflowExecutedEvent(runData, workflowId);
 			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
 				const executionId = await runNodeRequests(async () => await workflowRunner.run(runData));
-				await emitWorkflowExecuted(runData, workflowId, executionId);
+				emitWorkflowExecuted(executionId);
 				const waitOutcome = await waitForInstanceAiExecution({
 					activeExecutions,
 					executionId,
@@ -2607,21 +2612,12 @@ export class InstanceAiAdapterService {
 			const { EngineV2RunAwaiter } = await import(
 				'@/modules/engine-v2/engine-v2-run-awaiter.service.js'
 			);
-			const onStarted = (startedId: string) => {
-				emitWorkflowExecuted(runData, workflowId, startedId).catch((error: unknown) => {
-					logger.warn('Failed to record the Assistant run in the audit log', {
-						workflowId,
-						executionId: startedId,
-						error,
-					});
-				});
-			};
 			const { executionId, outcome } = await runNodeRequests(
 				async () =>
 					await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
 						timeoutMs,
 						abortSignal,
-						onStarted,
+						onStarted: emitWorkflowExecuted,
 					}),
 			);
 			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);

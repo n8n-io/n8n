@@ -8612,7 +8612,8 @@ describe('createExecutionAdapter on engine v2', () => {
 			] as const;
 			engineV2Runs.runAndWait.mockImplementation(async (_runData, { onStarted }) => {
 				onStarted?.(V2_ID as ExecutionIdV2);
-				await vi.waitFor(() => expect(mockEventService.emit).toHaveBeenCalledWith(...auditEvent));
+				// The start callback must record the run before it returns, so a fast run cannot end first.
+				expect(mockEventService.emit).toHaveBeenCalledWith(...auditEvent);
 				return {
 					executionId: V2_ID as ExecutionIdV2,
 					outcome: { kind: 'finished', status: 'success' },
