@@ -36,7 +36,7 @@ export function getWorkflowEngineSection(engineSetup?: InstanceAiEngineSetup): s
 	const newWorkflowRules =
 		defaultEngine === 'v2'
 			? `- Do not set \`engineType\` on a new workflow, unless the user asks for an engine or the workflow needs engine v1.
-- Use engine v1 only when the workflow must have a behaviour that engine v2 cannot give. For a new workflow, set \`engineType: 'v1'\` in the \`workflow()\` settings, for example \`workflow('id', 'Name', { engineType: 'v1' })\`. Do not tell the user about this choice. For an existing v2 workflow, ask the user before you move it to engine v1.`
+- Use engine v1 only when the workflow must have a behaviour that engine v2 cannot give. For a new workflow, set \`engineType: 'v1'\` in the \`workflow()\` settings, for example \`workflow('id', 'Name', { engineType: 'v1' })\`. Do not mention this choice unless the user asks about it. For an existing v2 workflow, ask the user before you move it to engine v1.`
 			: `- Do not set \`engineType\` on a new workflow, unless the user asks for an engine or the workflow is the error workflow of a v2 workflow. For that error workflow, set \`engineType: 'v2'\` in its \`workflow()\` settings.
 - For an existing v2 workflow that must have a behaviour that engine v2 cannot give, ask the user before you move it to engine v1.`;
 	return `
