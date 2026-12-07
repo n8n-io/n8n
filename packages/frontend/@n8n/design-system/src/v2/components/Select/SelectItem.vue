@@ -55,6 +55,7 @@ const typeaheadText = computed(() => props.textValue ?? props.label);
 				v-if="props.icon"
 				:icon="props.icon"
 				color="text-base"
+				:disabled="props.disabled"
 				v-bind="leadingProps"
 			/>
 		</slot>

@@ -266,6 +266,24 @@ describe('v2/components/Combobox', () => {
 			expect(wrapper.getByTestId('combobox')).toHaveTextContent('🚀');
 		});
 
+		it('should lower the opacity of a disabled emoji', async () => {
+			const items = [
+				{
+					value: '1',
+					label: 'Team',
+					icon: { type: 'emoji' as const, value: '🚀' },
+					disabled: true,
+				},
+			];
+
+			render(Combobox, {
+				props: { items, defaultOpen: true },
+			});
+
+			const { popover } = await getPopoverContainer();
+			expect(within(popover).getByText('🚀')).toHaveClass('disabled');
+		});
+
 		it('should render the selected item icon in the trigger', async () => {
 			const items = [
 				{ value: '1', label: 'Option 1', icon: { type: 'icon', value: 'check' } },

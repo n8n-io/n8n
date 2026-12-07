@@ -7,14 +7,24 @@ import Icon from './Icon.vue';
 
 defineOptions({ name: 'IconOrEmojiGlyph' });
 
-const props = defineProps<{
-	/** An icon or an emoji. */
-	icon: IconOrEmoji;
-	/** Color used when the icon object does not set one. */
-	color?: IconColor | (string & {});
-	strokeWidth?: number;
-	size?: IconSize | number;
-}>();
+const props = withDefaults(
+	defineProps<{
+		/** An icon or an emoji. */
+		icon: IconOrEmoji;
+		/** Color used when the icon object does not set one. */
+		color?: IconColor | (string & {});
+		strokeWidth?: number;
+		size?: IconSize | number;
+		/**
+		 * Lowers the emoji opacity. An emoji ignores the disabled text color.
+		 * @default false
+		 */
+		disabled?: boolean;
+	}>(),
+	{
+		disabled: false,
+	},
+);
 
 const emoji = computed(() =>
 	isIconOrEmoji(props.icon) && props.icon.type === 'emoji' ? props.icon.value : undefined,
@@ -33,7 +43,7 @@ const iconColor = computed(() => {
 </script>
 
 <template>
-	<span v-if="emoji" :class="$style.emoji">{{ emoji }}</span>
+	<span v-if="emoji" :class="[$style.emoji, props.disabled && $style.disabled]">{{ emoji }}</span>
 	<Icon
 		v-else-if="iconName"
 		:icon="iconName"
@@ -47,5 +57,9 @@ const iconColor = computed(() => {
 .emoji {
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--xs);
+}
+
+.disabled {
+	opacity: 0.6;
 }
 </style>

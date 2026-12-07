@@ -64,7 +64,21 @@ describe('v2/components/Select', () => {
 					icon: { type: 'icon', value: 'search' },
 				},
 			});
-			expect(wrapper.container.querySelector('svg')).toBeInTheDocument();
+			expect(wrapper.container.querySelector('[data-icon="search"]')).toBeInTheDocument();
+		});
+
+		it('should render a fallback emoji on the trigger when nothing is selected', () => {
+			const wrapper = render(Select, {
+				props: {
+					items: [
+						{ value: 'Option 1', label: 'Option 1' },
+						{ value: 'Option 2', label: 'Option 2' },
+						{ value: 'Option 3', label: 'Option 3' },
+					],
+					icon: { type: 'emoji', value: '🚀' },
+				},
+			});
+			expect(wrapper.getByTestId('select-trigger')).toHaveTextContent('🚀');
 		});
 
 		it('should render disabled state', () => {
@@ -377,6 +391,24 @@ describe('v2/components/Select', () => {
 			expect(popover.querySelector('[data-icon="user"]')).toBeVisible();
 			expect(within(popover).getByRole('option', { name: /Team/ })).toHaveTextContent('🚀');
 			expect(trigger).toHaveTextContent('🚀');
+		});
+
+		it('should lower the opacity of a disabled emoji', async () => {
+			const items = [
+				{
+					value: '1',
+					label: 'Team',
+					icon: { type: 'emoji' as const, value: '🚀' },
+					disabled: true,
+				},
+			];
+
+			const wrapper = render(Select, {
+				props: { items, defaultOpen: true },
+			});
+
+			const { popover } = await getPopoverContainer(wrapper.getByTestId('select-trigger'));
+			expect(within(popover).getByText('🚀')).toHaveClass('disabled');
 		});
 
 		it('should render items with disabled state', async () => {

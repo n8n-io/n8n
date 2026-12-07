@@ -36,6 +36,7 @@ const filterText = computed(() =>
 				v-if="props.icon"
 				:icon="props.icon"
 				:class="$style.itemLeading"
+				:disabled="props.disabled"
 				size="large"
 			/>
 		</slot>
