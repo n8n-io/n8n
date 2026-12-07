@@ -1,0 +1,187 @@
+# Contract probe reference
+
+Templates for the workflows the [contract probe skill](SKILL.md) creates.
+Replace the angle-bracket placeholders; keep the Code nodes as they are.
+
+## Read probe
+
+Schedule Trigger, Config, node under test, Assert shape.
+
+```json
+{
+  "name": "Probe: <Provider> <Node> <resource> <operation>",
+  "nodes": [
+    {
+      "name": "Every 30 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "parameters": { "rule": { "interval": [{ "field": "cronExpression", "expression": "<minute>,<minute+30> * * * *" }] } }
+    },
+    {
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [220, 0],
+      "parameters": {
+        "assignments": { "assignments": [{ "id": "required", "name": "required", "type": "object",
+          "value": "{\"id\": \"string\", \"displayName\": \"string\", \"createdDateTime\": \"string\", \"body\": \"object\", \"body.content\": \"string\", \"from\": \"object|null\"}" }] },
+        "options": {}
+      }
+    },
+    {
+      "name": "<Node>",
+      "type": "<node type>",
+      "typeVersion": 2,
+      "position": [440, 0],
+      "parameters": { "resource": "<resource>", "operation": "<operation>", "returnAll": false, "limit": 5 },
+      "credentials": { "<credential type>": { "id": "<credential id>", "name": "<credential name>" } },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true
+    },
+    {
+      "name": "Assert shape",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 0],
+      "parameters": { "jsCode": "<the Assert shape code below>" }
+    }
+  ],
+  "connections": {
+    "Every 30 min": { "main": [[{ "node": "Config", "type": "main", "index": 0 }]] },
+    "Config": { "main": [[{ "node": "<Node>", "type": "main", "index": 0 }]] },
+    "<Node>": { "main": [[{ "node": "Assert shape", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "<id of Alerts: <provider>>",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all"
+  }
+}
+```
+
+Types in `required`: `string`, `number`, `boolean`, `object`, `array`, or a
+union like `object|null`. Nested fields with dots.
+
+## Assert shape (Code node)
+
+```js
+// Contract probe: assert the response SHAPE, not the values.
+// New fields pass. Missing or retyped fields fail the execution, which fires the error workflow.
+const required = $('Config').first().json.required;
+const items = $input.all().filter((item) => item.json && Object.keys(item.json).length > 0);
+if (items.length === 0) throw new Error('PROBE FAIL: provider returned no items (seed data missing or the operation returned empty)');
+const problems = [];
+for (const [i, item] of items.entries()) {
+  for (const [field, type] of Object.entries(required)) {
+    const v = field.split('.').reduce((o, k) => (o == null ? undefined : o[k]), item.json);
+    const actual = v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
+    if (v === undefined) problems.push(`item ${i}: missing "${field}"`);
+    else if (!type.split('|').includes(actual)) problems.push(`item ${i}: "${field}" is ${actual}, expected ${type}`);
+  }
+}
+if (problems.length) throw new Error('PROBE FAIL: ' + problems.join('; '));
+return [{ json: { probe: $workflow.name, items: items.length, checked: Object.keys(required), ok: true, at: new Date().toISOString() } }];
+```
+
+Start every thrown message with `PROBE FAIL:` so the ticket title says what
+broke. A probe that pins one exact value (a registry row, a count) writes its
+own checks in the same style instead of the generic map.
+
+## Write probe
+
+Schedule Trigger, Config, Setup (create a `probe-{{ $workflow.id }}-{{ $execution.id }}`
+entity), node under test, Assert shape, Teardown (delete it). Connect the
+Teardown node to both the success and the error output of the node under
+test, so the probe fails after teardown, not instead of it. One `Sweep:`
+workflow per project deletes anything with the probe prefix older than 2 h.
+
+## Trigger probe and its check
+
+- `Probe: <Provider> <Trigger> <event>`: the trigger node, then a node that
+  records the delivery (a Data Table row with id and time is enough). Pass
+  means published with a vendor-side subscription plus a delivery from a poke.
+- `Probe: <Provider> <Trigger> subscriptions`: every 6 h, lists the
+  subscriptions on the vendor side with an HTTP Request on the same
+  credential, asserts the one for this instance exists and expires in more
+  than 60 minutes.
+- A poke workflow creates an event the trigger listens for, waits, reads the
+  trigger's last execution, deletes the event.
+
+## Alerts adapter (one per provider project)
+
+```json
+{
+  "name": "Alerts: <Provider>",
+  "nodes": [
+    { "name": "Error Trigger", "type": "n8n-nodes-base.errorTrigger", "typeVersion": 1, "position": [0, 0], "parameters": {} },
+    {
+      "name": "Probe failure handler",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [300, 0],
+      "parameters": {
+        "source": "database",
+        "workflowId": { "__rl": true, "mode": "id", "value": "<id of the shared Probe failure handler>" },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": { "slackChannel": "<channel id>", "linearTeamId": "<team uuid or empty for Slack only>", "linearStateId": "<state uuid>", "payload": "={{ $json }}" },
+          "matchingColumns": [],
+          "schema": [
+            { "id": "slackChannel", "displayName": "slackChannel", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": true, "type": "string" },
+            { "id": "linearTeamId", "displayName": "linearTeamId", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": true, "type": "string" },
+            { "id": "linearStateId", "displayName": "linearStateId", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": true, "type": "string" },
+            { "id": "payload", "displayName": "payload", "required": false, "defaultMatch": false, "display": true, "canBeUsedToMatch": true, "type": "object" }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": { "waitForSubWorkflow": true }
+      }
+    }
+  ],
+  "connections": { "Error Trigger": { "main": [[{ "node": "Probe failure handler", "type": "main", "index": 0 }]] } },
+  "settings": { "executionOrder": "v1" }
+}
+```
+
+The handler lives in the shared project and is published; its ids are on the
+guidance page. The Error Trigger payload carries `workflow { id, name }` and
+either `execution { id, url, error, lastNodeExecuted, mode }` or
+`trigger { error, mode }` for a trigger that failed at activation.
+
+## Smoke test of the alert chain
+
+Publish a throwaway probe whose only node after a Webhook (GET) throws
+`PROBE FAIL: alert chain self-test`, with the project's adapter as error
+workflow. Call the webhook once, confirm the Slack post and the ticket, then
+cancel the ticket and delete the workflow. Manual runs never alert, so this is
+the only way to test the chain.
+
+## Public API recipe
+
+```bash
+H="X-N8N-API-KEY: $N8N_API_KEY"; B="https://<instance>/api/v1"
+curl -s -H "$H" -H 'Content-Type: application/json' -X POST "$B/workflows" -d @probe.json          # create (lands in the key owner's personal project)
+curl -s -H "$H" -H 'Content-Type: application/json' -X PUT "$B/workflows/$ID/transfer" -d '{"destinationProjectId":"<project id>"}'
+curl -s -H "$H" -X POST "$B/workflows/$ID/activate"                                                   # publish once green by hand
+curl -s -H "$H" "$B/executions?workflowId=$ID&limit=20"                                              # recent runs
+```
+
+Keys come from the environment, never from the command line of a logged
+shell. Move a workflow into a folder with the MCP tool
+`move_workflows_to_folder`; the public API has no folder parameter on
+transfer.
+
+## HTTP Request probes
+
+For an API without a node (a registry row, a raw MCP handshake), use HTTP
+Request nodes with `authentication: predefinedCredentialType` and the
+credential type the node family uses. Set `options.response.response` to
+`{ "fullResponse": true, "responseFormat": "text" }` when the answer may be
+JSON or an SSE stream, and parse in the Assert node: a body that starts with
+`{` is JSON, otherwise take the last `data:` line that parses.
