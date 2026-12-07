@@ -218,8 +218,8 @@ describe('WorkflowSettings rows', () => {
 			const draft = options.find((option) => option.textContent?.includes('Draft handler'));
 			const live = options.find((option) => option.textContent?.includes('Live handler'));
 
-			expect(draft).toHaveClass('is-disabled');
-			expect(live).not.toHaveClass('is-disabled');
+			expect(draft).toHaveAttribute('data-disabled');
+			expect(live).not.toHaveAttribute('data-disabled');
 		});
 	});
 

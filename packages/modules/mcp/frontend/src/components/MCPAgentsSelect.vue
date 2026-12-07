@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { useMCPStore } from '../mcp.store';
 import { LOADING_INDICATOR_TIMEOUT } from '../mcp.constants';
-import { N8nText } from '@n8n/design-system';
-import { N8nSelect, N8nOption } from '@n8n/design-system/legacy';
+import { N8nCombobox2, N8nText } from '@n8n/design-system';
 import { computed, onMounted, ref, useCssModule } from 'vue';
 import type { McpAgent } from '../mcp.types';
 import { useI18n } from '@n8n/i18n';
@@ -29,19 +28,31 @@ const mcpStore = useMCPStore();
 const isLoading = ref(false);
 const hasFetched = ref(false);
 const isDropdownVisible = ref(false);
-const selectRef = ref<InstanceType<typeof N8nSelect>>();
+const selectRef = ref<{ focusOnInput: () => void } | null>(null);
 const agentOptions = ref<McpAgent[]>([]);
+const knownAgents = ref(new Map<string, McpAgent>());
 let loadingTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
 const showEmptyState = computed(() => {
 	return !isLoading.value && hasFetched.value && agentOptions.value.length === 0;
 });
 
+const items = computed(() => {
+	const listed = new Set(agentOptions.value.map((agent) => agent.id));
+	const retained = modelValue.value.flatMap((id) => {
+		if (listed.has(id)) return [];
+		const agent = knownAgents.value.get(id);
+		return agent ? [agent] : [];
+	});
+	return [...retained, ...agentOptions.value].flatMap((agent) => {
+		if (!agent.id || !agent.name) return [];
+		return [{ value: agent.id, label: agent.name }];
+	});
+});
+
 const $style = useCssModule();
 
-// `popper-class` is a string prop, so the classes are joined here rather than
-// passed as an object binding.
-const popperClass = computed(() =>
+const contentClass = computed(() =>
 	[
 		isLoading.value ? $style['mcp-agents-select-loading'] : '',
 		showEmptyState.value ? $style['mcp-agents-select-empty'] : '',
@@ -50,10 +61,20 @@ const popperClass = computed(() =>
 		.join(' '),
 );
 
-const projectName = (agent: McpAgent) =>
-	agent.project?.type === 'personal'
+const projectName = (agent: McpAgent | undefined) => {
+	if (!agent) return '';
+	return agent.project?.type === 'personal'
 		? i18n.baseText('projects.menu.personal')
 		: (agent.project?.name ?? '');
+};
+
+function rememberAgents(agents: McpAgent[]) {
+	const next = new Map(knownAgents.value);
+	for (const agent of agents) {
+		if (agent.id) next.set(agent.id, agent);
+	}
+	knownAgents.value = next;
+}
 
 async function searchAgents(query?: string) {
 	if (loadingTimeoutId) {
@@ -68,6 +89,7 @@ async function searchAgents(query?: string) {
 			query: query ?? undefined,
 		});
 		agentOptions.value = response?.data ?? [];
+		rememberAgents(agentOptions.value);
 	} catch (e) {
 		toast.showError(e, i18n.baseText('settings.mcp.connectAgents.error'));
 	} finally {
@@ -81,8 +103,8 @@ function focusOnInput() {
 	selectRef.value?.focusOnInput();
 }
 
-function onVisibleChange(visible: boolean) {
-	isDropdownVisible.value = visible;
+function onSearchTerm(value: string) {
+	void searchAgents(value.trim() ? value : undefined);
 }
 
 function onKeydownCapture(event: KeyboardEvent) {
@@ -105,38 +127,37 @@ defineExpose({
 
 <template>
 	<div @keydown.enter.capture="onKeydownCapture">
-		<N8nSelect
+		<N8nCombobox2
 			ref="selectRef"
 			v-model="modelValue"
+			v-model:open="isDropdownVisible"
 			data-test-id="mcp-agents-select"
 			:placeholder="placeholder"
 			:disabled="disabled"
 			:loading="isLoading"
-			:multiple="true"
-			:filterable="true"
-			:remote="true"
-			:remote-method="searchAgents"
+			multiple
+			remote
+			:items="items"
+			:empty-text="
+				showEmptyState ? i18n.baseText('settings.mcp.connectAgents.emptyState') : undefined
+			"
 			size="medium"
-			:popper-class="popperClass"
+			:content-class="contentClass"
 			:teleported="false"
-			@visible-change="onVisibleChange"
+			@update:search-term="onSearchTerm"
 		>
-			<N8nOption v-if="showEmptyState" value="" disabled :class="$style['empty-option']">
-				{{ i18n.baseText('settings.mcp.connectAgents.emptyState') }}
-			</N8nOption>
-			<N8nOption
-				v-for="agent in agentOptions"
-				:key="agent.id"
-				:value="agent.id"
-				:label="agent.name"
-			>
-				<div :class="$style.option">
-					<N8nText :class="$style.truncate">{{ projectName(agent) }}</N8nText>
+			<template #item-label="{ item }">
+				<div v-if="knownAgents.get(item.value)" :class="$style.option">
+					<N8nText :class="$style.truncate">
+						{{ projectName(knownAgents.get(item.value)) }}
+					</N8nText>
 					<span :class="$style.separator">/</span>
-					<N8nText :class="$style.truncate" color="text-dark">{{ agent.name }}</N8nText>
+					<N8nText :class="$style.truncate" color="text-dark">
+						{{ knownAgents.get(item.value)?.name }}
+					</N8nText>
 				</div>
-			</N8nOption>
-		</N8nSelect>
+			</template>
+		</N8nCombobox2>
 	</div>
 </template>
 
@@ -147,11 +168,6 @@ defineExpose({
 	min-height: var(--spacing--5xl);
 	align-items: center;
 	justify-content: space-around;
-}
-
-.empty-option {
-	cursor: default !important;
-	color: var(--color--text) !important;
 }
 
 .option {

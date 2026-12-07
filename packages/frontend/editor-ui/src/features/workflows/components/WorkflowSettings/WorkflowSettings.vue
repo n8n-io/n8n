@@ -742,8 +742,31 @@ const loadWorkflows = async (searchTerm?: string) => {
 		name: i18n.baseText('workflowSettings.noWorkflow'),
 	} as IWorkflowShortResponse);
 
+	const selectedId = workflowSettings.value.errorWorkflow;
+	if (
+		selectedId &&
+		selectedId !== 'DEFAULT' &&
+		!workflowsData.some((workflow) => workflow.id === selectedId)
+	) {
+		const selected = workflows.value.find((workflow) => workflow.id === selectedId);
+		if (selected) workflowsData.splice(1, 0, selected);
+	}
+
 	workflows.value = workflowsData;
 };
+
+const errorWorkflowItems = computed<ComboboxOptionBase[]>(() =>
+	workflows.value.flatMap((workflow) => {
+		if (!workflow.id || !workflow.name) return [];
+		return [
+			{
+				value: workflow.id,
+				label: workflow.name,
+				disabled: workflow.active === false,
+			},
+		];
+	}),
+);
 
 const handleCreateNewResolver = async () => {
 	// Close the dropdown first
@@ -776,6 +799,19 @@ const handleEditResolver = async () => {
 
 const { debounce } = useDebounce();
 const debouncedLoadWorkflows = debounce(loadWorkflows, { debounceTime: 300, trailing: true });
+
+function isInactiveErrorWorkflow(value: string) {
+	return workflows.value.some((workflow) => workflow.id === value && workflow.active === false);
+}
+
+function onErrorWorkflowChange(value: string | string[] | undefined) {
+	if (typeof value !== 'string') return;
+	workflowSettings.value.errorWorkflow = value;
+}
+
+function onErrorWorkflowSearch(value: string) {
+	void debouncedLoadWorkflows(value || undefined);
+}
 
 const convertToHMS = (num: number): ITimeoutHMS => {
 	if (num > 0) {
@@ -1259,36 +1295,29 @@ onBeforeUnmount(() => {
 							</N8nTooltip>
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<N8nSelect
-								v-model="workflowSettings.errorWorkflow"
+							<N8nCombobox2
+								:model-value="workflowSettings.errorWorkflow"
+								:items="errorWorkflowItems"
 								:placeholder="i18n.baseText('workflowSettings.errorWorkflow.placeholder')"
-								filterable
 								remote
-								:remote-method="debouncedLoadWorkflows"
-								remote-show-suffix
 								:disabled="readOnlyEnv || !workflowPermissions.update"
-								:limit-popper-width="true"
 								data-test-id="workflow-settings-error-workflow"
+								@update:model-value="onErrorWorkflowChange"
+								@update:search-term="onErrorWorkflowSearch"
 							>
-								<N8nOption
-									v-for="item in workflows"
-									:key="item.id"
-									:label="item.name"
-									:value="item.id"
-									:disabled="item.active === false"
-								>
+								<template #item-label="{ item }">
 									<div :class="$style.optionContent">
-										<span>{{ item.name }}</span>
+										<span>{{ item.label }}</span>
 										<N8nTooltip
-											v-if="item.active === false"
+											v-if="isInactiveErrorWorkflow(item.value)"
 											:content="i18n.baseText('resourceLocator.workflow.inactive.tooltip')"
 											placement="top"
 										>
 											<N8nIcon icon="triangle-alert" size="small" :class="$style.inactiveIcon" />
 										</N8nTooltip>
 									</div>
-								</N8nOption>
-							</N8nSelect>
+								</template>
+							</N8nCombobox2>
 						</ElCol>
 					</ElRow>
 					<ElRow v-if="isCredentialResolverEnabled" data-test-id="credential-resolver">
