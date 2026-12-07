@@ -16,7 +16,12 @@ import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks'
 import { License } from '@/license';
 import { ProvisioningRoleDeletionChecker } from '@/modules/provisioning.ee/role-deletion-checker.ee';
 import { ProjectService } from '@/services/project.service.ee';
-import { CacheService, RoleDeletionCheckProxy, RoleService } from '@n8n/backend-services';
+import {
+	CacheService,
+	PROJECT_OWNER_CACHE_KEY,
+	RoleDeletionCheckProxy,
+	RoleService,
+} from '@n8n/backend-services';
 
 import { createCredentials } from '../shared/db/credentials';
 import {
@@ -1436,8 +1441,15 @@ describe('RoleService', () => {
 				},
 			});
 
-			const flushAsyncCacheWrites = async () => {
-				await new Promise((resolve) => setImmediate(resolve));
+			const waitForProjectOwnerCacheEntry = async (userId: string) => {
+				const personalProject = await projectRepository.getPersonalProjectForUserOrFail(userId);
+				await vi.waitFor(async () => {
+					const cachedOwner = await cacheService.getHashValue<{ id: string }>(
+						PROJECT_OWNER_CACHE_KEY,
+						personalProject.id,
+					);
+					expect(cachedOwner?.id).toBe(userId);
+				});
 			};
 
 			beforeEach(async () => {
@@ -1487,7 +1499,7 @@ describe('RoleService', () => {
 				await expect(
 					permissionChecker.check(workflow.id, workflow.nodes, assignee.id),
 				).resolves.not.toThrow();
-				await flushAsyncCacheWrites();
+				await waitForProjectOwnerCacheEntry(assignee.id);
 
 				//
 				// ACT
@@ -1548,12 +1560,12 @@ describe('RoleService', () => {
 				await expect(
 					permissionChecker.check(workflowOne.id, workflowOne.nodes, assigneeOne.id),
 				).resolves.not.toThrow();
-				await flushAsyncCacheWrites();
+				await waitForProjectOwnerCacheEntry(assigneeOne.id);
 
 				await expect(
 					permissionChecker.check(workflowTwo.id, workflowTwo.nodes, assigneeTwo.id),
 				).resolves.not.toThrow();
-				await flushAsyncCacheWrites();
+				await waitForProjectOwnerCacheEntry(assigneeTwo.id);
 
 				//
 				// ACT
@@ -1605,16 +1617,26 @@ describe('RoleService', () => {
 					credentialOwnerProject,
 				);
 
-				const assignee = await createUser({ role: persistedRole! });
-				const workflow = await createWorkflow(
+				const assigneeOne = await createUser({ role: persistedRole! });
+				const assigneeTwo = await createUser({ role: persistedRole! });
+				const workflowOne = await createWorkflow(
 					{ nodes: [buildCredentialNode(otherProjectCredential)] },
-					assignee,
+					assigneeOne,
+				);
+				const workflowTwo = await createWorkflow(
+					{ nodes: [buildCredentialNode(otherProjectCredential)] },
+					assigneeTwo,
 				);
 
 				await expect(
-					permissionChecker.check(workflow.id, workflow.nodes, assignee.id),
+					permissionChecker.check(workflowOne.id, workflowOne.nodes, assigneeOne.id),
 				).resolves.not.toThrow();
-				await flushAsyncCacheWrites();
+				await waitForProjectOwnerCacheEntry(assigneeOne.id);
+
+				await expect(
+					permissionChecker.check(workflowTwo.id, workflowTwo.nodes, assigneeTwo.id),
+				).resolves.not.toThrow();
+				await waitForProjectOwnerCacheEntry(assigneeTwo.id);
 
 				//
 				// ACT
@@ -1629,9 +1651,16 @@ describe('RoleService', () => {
 				// ASSERT
 				//
 				await expect(
-					permissionChecker.check(workflow.id, workflow.nodes, assignee.id),
+					permissionChecker.check(workflowOne.id, workflowOne.nodes, assigneeOne.id),
 				).rejects.toThrow(UserError);
-				await expect(permissionChecker.check(workflow.id, workflow.nodes)).rejects.toThrow(
+				await expect(permissionChecker.check(workflowOne.id, workflowOne.nodes)).rejects.toThrow(
+					UserError,
+				);
+
+				await expect(
+					permissionChecker.check(workflowTwo.id, workflowTwo.nodes, assigneeTwo.id),
+				).rejects.toThrow(UserError);
+				await expect(permissionChecker.check(workflowTwo.id, workflowTwo.nodes)).rejects.toThrow(
 					UserError,
 				);
 			});

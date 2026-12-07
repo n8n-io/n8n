@@ -4,6 +4,7 @@ import { ProjectRelationRepository, RoleRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { staticRolesWithScope, type Scope } from '@n8n/permissions';
 
+import { PROJECT_OWNER_CACHE_KEY } from './cache/cache.constants';
 import { CacheService } from './cache/cache.service';
 
 type RoleInfo = {
@@ -33,7 +34,6 @@ export type RoleLoader = () => ReturnType<RoleRepository['findAll']>;
 @Service()
 export class RoleCacheService {
 	private static readonly CACHE_KEY = 'roles:scope-map';
-	private static readonly PROJECT_OWNER_CACHE_KEY = 'project-owner';
 	private static readonly CACHE_TTL = 5 * Time.minutes.toMilliseconds; // 5 minutes TTL
 
 	constructor(
@@ -127,10 +127,7 @@ export class RoleCacheService {
 		await Promise.all(
 			personalProjectIds.map(
 				async (projectId) =>
-					await this.cacheService.deleteFromHash(
-						RoleCacheService.PROJECT_OWNER_CACHE_KEY,
-						projectId,
-					),
+					await this.cacheService.deleteFromHash(PROJECT_OWNER_CACHE_KEY, projectId),
 			),
 		);
 	}

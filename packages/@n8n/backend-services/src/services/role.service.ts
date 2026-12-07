@@ -336,7 +336,9 @@ export class RoleService {
 				await this.roleCacheService.invalidateCache();
 			}
 
-			await this.invalidateProjectOwnerCacheForRole(updatedRole);
+			if (resolvedScopes !== undefined) {
+				await this.invalidateProjectOwnerCacheForRole(updatedRole);
+			}
 
 			const result = this.dbRoleToRoleDTO(updatedRole);
 

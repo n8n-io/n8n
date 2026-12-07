@@ -400,6 +400,23 @@ describe('RoleService custom role scope whitelist', () => {
 			);
 		});
 
+		it('does not invalidate the project-owner cache when updating only metadata on a global role', async () => {
+			roleRepository.updateRole.mockResolvedValueOnce({
+				slug: 'global:custom-abc123',
+				roleType: 'global',
+				scopes: [{ slug: 'credential:read' }],
+			} as unknown as Role);
+
+			await roleService.updateCustomRole({
+				slug: 'global:custom-abc123',
+				newRole: { displayName: 'Renamed Global Role', description: 'Updated description' },
+				userId: 'admin-id',
+			});
+
+			expect(roleRepository.findUserIdsWithRole).not.toHaveBeenCalled();
+			expect(roleCacheService.invalidateProjectOwnerCacheForUsers).not.toHaveBeenCalled();
+		});
+
 		it('does not invalidate the project-owner cache after updating a project role', async () => {
 			await roleService.updateCustomRole({
 				slug: 'project:custom-abc123',
