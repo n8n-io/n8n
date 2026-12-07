@@ -336,6 +336,7 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 		//
 		// Keep the probes in the UPDATE's FROM clause. Postgres locks the target
 		// table first, in the same order as migrations and execution deletes.
+		// This prevents deadlocks between this query and a migration.
 		const [row] = await this.repo.manager.query<
 			Array<ExecutionWaitSummary & { status: ExecutionStatus }>
 		>(

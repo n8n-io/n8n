@@ -231,7 +231,7 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 				)`,
 					'steps',
 				)
-				// Graph steps only, until `StepView` can tell the kinds of step apart.
+				// Graph steps only, until `StepView` (CET-1296) can tell the kinds of step apart.
 				.leftJoin(
 					this.steps.metadata.tableName,
 					'step',
