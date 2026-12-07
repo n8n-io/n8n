@@ -215,7 +215,6 @@ describe('WorkflowTriggerActivator', () => {
 					nodes: [node('w', 'webhook'), node('regular', 'n8n-nodes-base.set')],
 					connections: {},
 				},
-				abort,
 			);
 
 			expect(result).toEqual(new Set(['w']));
@@ -233,7 +232,6 @@ describe('WorkflowTriggerActivator', () => {
 			const result = await activator.getNodesWithUnregisteredWebhooks(
 				mock<WorkflowEntity>({ id: 'wf-1', name: 'Test workflow', staticData: {}, settings: {} }),
 				{ nodes: [node('regular', 'n8n-nodes-base.set')], connections: {} },
-				abort,
 			);
 
 			expect(result).toEqual(new Set());
@@ -2070,46 +2068,38 @@ describe('WorkflowTriggerActivator', () => {
 		});
 
 		test('reports enabled handled nodes the registrar has not registered', async () => {
-			const webhookTriggerRegistrar = createWebhookRegistrar();
-			webhookTriggerRegistrar.getNodesWithUnregisteredWebhooks.mockResolvedValue(new Set(['w']));
 			const registrar = createAsyncTriggerRegistrar(['leased'], ['registered']);
-			const activator = buildActivator({
-				nodeTypes: createLeasedNodeTypes(),
-				webhookTriggerRegistrar,
-			});
+			const activator = buildActivator({ nodeTypes: createLeasedNodeTypes() });
 			activator.setAsyncTriggerRegistrar(registrar);
 
-			const result = await activator.getNodesWithUnregisteredWebhooks(
-				dbWorkflow(),
+			const result = await activator.getUnregisteredAsyncTriggerNodeIds(
+				'wf-1',
 				{
 					nodes: [
 						node('registered', 'leased'),
 						node('missing', 'leased'),
 						node('disabled', 'leased', { disabled: true }),
-						node('w', 'webhook'),
+						node('t', 'trigger'),
 					],
 					connections: {},
 				},
 				abort,
 			);
 
-			expect(result).toEqual(new Set(['w', 'missing']));
+			expect(result).toEqual(new Set(['missing']));
 			expect(registrar.registeredNodeIds).toHaveBeenCalledWith('wf-1');
 		});
 
-		test('a check whose registrar read hangs rejects with the abort reason once the signal fires', async () => {
+		test('a registrar read that hangs rejects with the abort reason and leaves no work behind', async () => {
 			const registrar = createAsyncTriggerRegistrar();
 			registrar.registeredNodeIds.mockImplementation(async () => await new Promise(() => {}));
-			const activator = buildActivator({
-				nodeTypes: createLeasedNodeTypes(),
-				webhookTriggerRegistrar: createWebhookRegistrar(),
-			});
+			const activator = buildActivator({ nodeTypes: createLeasedNodeTypes() });
 			activator.setAsyncTriggerRegistrar(registrar);
 			const controller = new AbortController();
 			const onDetached = vi.fn();
 
-			const check = activator.getNodesWithUnregisteredWebhooks(
-				dbWorkflow(),
+			const check = activator.getUnregisteredAsyncTriggerNodeIds(
+				'wf-1',
 				{ nodes: [node('a', 'leased')], connections: {} },
 				{ signal: controller.signal, onDetached },
 			);
@@ -2117,8 +2107,33 @@ describe('WorkflowTriggerActivator', () => {
 			controller.abort(new Error('deadline'));
 
 			await expect(check).rejects.toThrow('deadline');
-			expect(onDetached).toHaveBeenCalledWith(expect.any(Promise));
+			expect(onDetached).not.toHaveBeenCalled();
 		}, 1000);
+
+		test('does not register handled nodes once the signal has fired', async () => {
+			const registrar = createAsyncTriggerRegistrar();
+			const activator = buildActivator({
+				nodeTypes: createLeasedNodeTypes(),
+				nonWebhookTriggerRegistrar: createInMemoryRegistrar(),
+				webhookTriggerRegistrar: createWebhookRegistrar(),
+			});
+			activator.setAsyncTriggerRegistrar(registrar);
+			const controller = new AbortController();
+			controller.abort(new Error('deadline'));
+
+			const outcome = await activator.activate(
+				dbWorkflow(),
+				{ nodes: [node('a', 'leased')], connections: {} },
+				new Set(['a']),
+				'update',
+				{ signal: controller.signal, onDetached: vi.fn() },
+			);
+
+			expect(registrar.register).not.toHaveBeenCalled();
+			expect(outcome.failures).toEqual([
+				{ nodeId: 'a', nodeName: 'a', error: expect.objectContaining({ message: 'deadline' }) },
+			]);
+		});
 
 		test('keeps versions of a handled type that the registrar declines on the leader', async () => {
 			const nonWebhookTriggerRegistrar = createInMemoryRegistrar();
@@ -2160,7 +2175,7 @@ describe('WorkflowTriggerActivator', () => {
 			expect([...outcome.activated].sort()).toEqual(['v1', 'v2']);
 		});
 
-		test('judges a handled node whose type has webhook methods only by the registrar', async () => {
+		test('keeps a handled node whose type has webhook methods out of the webhook check', async () => {
 			const nodeTypes = createNodeTypes();
 			const base = createNodeTypes();
 			nodeTypes.getByNameAndVersion.mockImplementation((type: string, version?: number) =>
@@ -2174,14 +2189,10 @@ describe('WorkflowTriggerActivator', () => {
 			const activator = buildActivator({ nodeTypes, webhookTriggerRegistrar });
 			activator.setAsyncTriggerRegistrar(registrar);
 
-			const result = await activator.getNodesWithUnregisteredWebhooks(
-				dbWorkflow(),
-				{
-					nodes: [node('lw', 'leased-webhook'), node('w', 'webhook')],
-					connections: {},
-				},
-				abort,
-			);
+			const result = await activator.getNodesWithUnregisteredWebhooks(dbWorkflow(), {
+				nodes: [node('lw', 'leased-webhook'), node('w', 'webhook')],
+				connections: {},
+			});
 
 			expect(result).toEqual(new Set(['w']));
 		});

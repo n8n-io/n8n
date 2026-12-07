@@ -75,30 +75,33 @@ function maxActivationAttempts(
 	return retriedNodeIds.has(nodeId) ? 1 : TRIGGER_ACTIVATION_MAX_ATTEMPTS;
 }
 
+/** Resolves with `promise`, or rejects with the abort reason once the signal fires. */
+async function raceSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+	let onAbort!: () => void;
+	const aborted = new Promise<never>((_resolve, reject) => {
+		onAbort = () => reject(ensureError(signal.reason));
+		if (signal.aborted) onAbort();
+		else signal.addEventListener('abort', onAbort, { once: true });
+	});
+	try {
+		// `aborted` goes first, so a signal that already fired wins over a settled promise.
+		return await Promise.race([aborted, promise]);
+	} finally {
+		signal.removeEventListener('abort', onAbort);
+	}
+}
+
 /**
  * Resolves with `promise`, or rejects with the abort reason once the signal
  * fires — reporting the abandoned promise through `onDetached`.
  */
 async function raceAbort<T>(promise: Promise<T>, abort: TriggerOperationAbort): Promise<T> {
-	const { signal } = abort;
-	if (signal.aborted) {
-		abort.onDetached(promise);
-		throw ensureError(signal.reason);
-	}
-
-	let onAbort!: () => void;
-	const aborted = new Promise<never>((_resolve, reject) => {
-		onAbort = () => reject(ensureError(signal.reason));
-		signal.addEventListener('abort', onAbort, { once: true });
-	});
 	try {
-		return await Promise.race([promise, aborted]);
+		return await raceSignal(promise, abort.signal);
 	} catch (error) {
 		// Reporting a promise that lost to its own rejection is harmless.
-		if (signal.aborted) abort.onDetached(promise);
+		if (abort.signal.aborted) abort.onDetached(promise);
 		throw error;
-	} finally {
-		signal.removeEventListener('abort', onAbort);
 	}
 }
 
@@ -277,16 +280,17 @@ export class WorkflowTriggerActivator {
 	 * counterpart to {@link getUnregisteredNonWebhookTriggerNodeIds}: it lets
 	 * publication reconcile a re-enqueued version whose webhooks were never (or only
 	 * partly) registered, e.g. after a crash that advanced the published version.
-	 * It also returns the nodes that the `AsyncTriggerRegistrar` handles but does
-	 * not list in `registeredNodeIds`.
+	 * It leaves out nodes that the `AsyncTriggerRegistrar` handles.
 	 */
 	async getNodesWithUnregisteredWebhooks(
 		dbWorkflow: WorkflowEntity,
 		version: WorkflowTriggerVersion,
-		abort: TriggerOperationAbort,
 	): Promise<Set<INode['id']>> {
-		const enabledNodes = this.getEnabledTriggerNodes(version);
-		const desiredNodes = new Set(enabledNodes.map((node) => node.id));
+		const desiredNodes = new Set(
+			this.getEnabledTriggerNodes(version)
+				.filter((node) => !this.isHandledByAsyncRegistrar(node))
+				.map((node) => node.id),
+		);
 		if (desiredNodes.size === 0) return new Set();
 
 		this.applyVersionToDbWorkflow(dbWorkflow, version);
@@ -297,28 +301,51 @@ export class WorkflowTriggerActivator {
 			workflowSettings: dbWorkflow.settings,
 		});
 
-		const asyncNodes = enabledNodes.filter((node) => this.isHandledByAsyncRegistrar(node));
-		for (const node of asyncNodes) desiredNodes.delete(node.id);
-
-		const unregistered = new Set(
-			await this.webhookTriggerRegistrar.getNodesWithUnregisteredWebhooks(
-				workflow,
-				additionalData,
-				desiredNodes,
-			),
+		return await this.webhookTriggerRegistrar.getNodesWithUnregisteredWebhooks(
+			workflow,
+			additionalData,
+			desiredNodes,
 		);
+	}
 
-		if (this.asyncTriggerRegistrar && asyncNodes.length > 0) {
-			const registered = await raceAbort(
-				this.asyncTriggerRegistrar.registeredNodeIds(workflow.id),
-				abort,
+	/** Returns the enabled handled nodes of the version that the registrar does not list in `registeredNodeIds`. */
+	async getUnregisteredAsyncTriggerNodeIds(
+		workflowId: WorkflowId,
+		version: WorkflowTriggerVersion,
+		abort: TriggerOperationAbort,
+	): Promise<Set<INode['id']>> {
+		const asyncNodeIds = this.getEnabledAsyncTriggerNodeIds(version);
+		if (!this.asyncTriggerRegistrar || asyncNodeIds.length === 0) return new Set();
+
+		const registered = await raceSignal(
+			this.asyncTriggerRegistrar.registeredNodeIds(workflowId),
+			abort.signal,
+		);
+		return new Set(asyncNodeIds.filter((nodeId) => !registered.has(nodeId)));
+	}
+
+	/** Returns the handled nodes to register again: every enabled one when the registrar cannot list its registrations. */
+	async getAsyncTriggerNodeIdsToRegister(
+		workflowId: WorkflowId,
+		version: WorkflowTriggerVersion,
+		abort: TriggerOperationAbort,
+	): Promise<Set<INode['id']>> {
+		try {
+			return await this.getUnregisteredAsyncTriggerNodeIds(workflowId, version, abort);
+		} catch (error) {
+			if (abort.signal.aborted) throw error;
+			this.logger.warn(
+				'Could not read registered async triggers, so every handled trigger registers again',
+				{ workflowId, error: ensureError(error).message },
 			);
-			for (const node of asyncNodes) {
-				if (!registered.has(node.id)) unregistered.add(node.id);
-			}
+			return new Set(this.getEnabledAsyncTriggerNodeIds(version));
 		}
+	}
 
-		return unregistered;
+	private getEnabledAsyncTriggerNodeIds(version: WorkflowTriggerVersion): Array<INode['id']> {
+		return this.getEnabledTriggerNodes(version)
+			.filter((node) => this.isHandledByAsyncRegistrar(node))
+			.map((node) => node.id);
 	}
 
 	/**
@@ -580,18 +607,20 @@ export class WorkflowTriggerActivator {
 
 				const { asyncNodes, leaderNodeIds } = this.splitAsyncTriggerNodes(version.nodes, nodeIds);
 
+				// A failed registrar deregistration throws before the leader's triggers stop.
+				await this.deregisterAsyncTriggers(
+					dbWorkflow.id,
+					asyncNodes.map((node) => node.id),
+					abort,
+				);
+
 				// The non-webhook phase doesn't touch the expression isolate that the
 				// webhook deregister acquires, so the two phases can overlap.
-				const [webhookPhase, nonWebhookPhase, asyncPhase] = await Promise.allSettled([
+				const [webhookPhase, nonWebhookPhase] = await Promise.allSettled([
 					this.deregisterWebhookTriggers(workflow, additionalData, leaderNodeIds, abort),
 					this.deregisterNonWebhookTriggers(dbWorkflow.id, workflow, leaderNodeIds, abort),
-					this.deregisterAsyncTriggers(
-						dbWorkflow.id,
-						asyncNodes.map((node) => node.id),
-						abort,
-					),
 				]);
-				this.throwRejectedPhaseError([webhookPhase, nonWebhookPhase, asyncPhase]);
+				this.throwRejectedPhaseError([webhookPhase, nonWebhookPhase]);
 
 				span.setStatus({ code: SpanStatus.ok });
 
@@ -1027,6 +1056,7 @@ export class WorkflowTriggerActivator {
 		if (!this.asyncTriggerRegistrar || nodes.length === 0) return;
 
 		try {
+			abort.signal.throwIfAborted();
 			await raceAbort(this.asyncTriggerRegistrar.register(workflowId, nodes), abort);
 			outcome.activated.push(...nodes.map((node) => node.id));
 		} catch (e) {

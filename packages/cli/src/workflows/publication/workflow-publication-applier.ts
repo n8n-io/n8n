@@ -236,12 +236,15 @@ export class WorkflowPublicationApplier {
 		// against that stored state the same way: re-add any desired webhook node
 		// whose webhooks aren't all registered locally.
 		const nodesWithUnregisteredWebhooks =
-			await this.workflowTriggerActivator.getNodesWithUnregisteredWebhooks(
-				workflow,
+			await this.workflowTriggerActivator.getNodesWithUnregisteredWebhooks(workflow, newVersion);
+		nodesWithUnregisteredWebhooks.forEach((nodeId) => toAdd.add(nodeId));
+		const asyncTriggersToRegister =
+			await this.workflowTriggerActivator.getAsyncTriggerNodeIdsToRegister(
+				workflow.id,
 				newVersion,
 				abort,
 			);
-		nodesWithUnregisteredWebhooks.forEach((nodeId) => toAdd.add(nodeId));
+		asyncTriggersToRegister.forEach((nodeId) => toAdd.add(nodeId));
 
 		// No trigger changed: advance the published version and finish. Unchanged
 		// triggers keep running and re-read the new version on their next fire.
@@ -632,11 +635,19 @@ export class WorkflowPublicationApplier {
 			const missingWebhooks = await this.workflowTriggerActivator.getNodesWithUnregisteredWebhooks(
 				workflow,
 				runnable,
-				abort,
 			);
+			const missingAsyncTriggers =
+				await this.workflowTriggerActivator.getUnregisteredAsyncTriggerNodeIds(
+					workflow.id,
+					runnable,
+					abort,
+				);
 			// Stored activation rows alone do not prove that triggers survived a restart.
 			return triggers.filter(
-				(node) => missingNonWebhooks.has(node.id) || missingWebhooks.has(node.id),
+				(node) =>
+					missingNonWebhooks.has(node.id) ||
+					missingWebhooks.has(node.id) ||
+					missingAsyncTriggers.has(node.id),
 			);
 		} catch (error) {
 			this.logger.warn('Could not check the triggers of the previous version after a refusal', {
