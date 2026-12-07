@@ -20,16 +20,23 @@ const scores = computed(() =>
 		: [],
 );
 
-// The opt-out stops one sender, so the confirmation names it.
-const OPTED_OUT_TEXT: Partial<Record<string, BaseTextKey>> = {
-	research: 'microSurvey.optedOut.research',
-	cs: 'microSurvey.optedOut.cs',
+// The opt-out stops one sender, so its text says what stops. Other senders, CS
+// included, use the general text.
+const OPT_OUT_TEXT: Partial<Record<string, { button: BaseTextKey; done: BaseTextKey }>> = {
+	research: { button: 'microSurvey.optOut.research', done: 'microSurvey.optedOut.research' },
 };
+
+const optOutText = computed(
+	() =>
+		OPT_OUT_TEXT[survey.value?.sender ?? ''] ?? {
+			button: 'microSurvey.optOut',
+			done: 'microSurvey.optedOut',
+		},
+);
 
 const heading = computed(() => {
 	if (store.stage === 'opted_out') {
-		const sender = survey.value?.sender ?? '';
-		return i18n.baseText(OPTED_OUT_TEXT[sender] ?? 'microSurvey.optedOut');
+		return i18n.baseText(optOutText.value.done);
 	}
 	if (store.stage === 'thanks' || !step.value) {
 		return survey.value?.thanks ?? i18n.baseText('microSurvey.thanks');
@@ -262,7 +269,7 @@ const surfaceStyle = computed(() =>
 						data-test-id="micro-survey-opt-out"
 						@click="store.optOut"
 					>
-						{{ i18n.baseText('generic.dontShowAgain') }}
+						{{ i18n.baseText(optOutText.button) }}
 					</button>
 					<a
 						:href="PRIVACY_POLICY_URL"

@@ -44,6 +44,7 @@ const callStep: Step = { type: 'call', url: 'https://calendly.com/acme/20min' };
 const survey = {
 	id: 'publish-ease-1',
 	trigger: 'workflow_published',
+	sender: 'research',
 	delayMs: 0,
 	steps: [scaleStep, textStep, callStep],
 };
@@ -110,7 +111,7 @@ describe('MicroSurveyCard', () => {
 		showStep(scaleStep);
 		const { getByTestId } = renderComponent();
 
-		expect(getByTestId('micro-survey-opt-out')).toHaveTextContent("Don't show again");
+		expect(getByTestId('micro-survey-opt-out')).toHaveTextContent('Stop research messages');
 		const privacy = getByTestId('micro-survey-privacy-policy');
 		expect(privacy).toHaveTextContent('Privacy policy');
 		expect(privacy).toHaveAttribute('href', 'https://n8n.io/legal/privacy');
@@ -191,14 +192,28 @@ describe('MicroSurveyCard', () => {
 		expect(store.state!.openBooking).toHaveBeenCalled();
 	});
 
-	it('names the team in the opt-out confirmation', () => {
+	it('shows the general opt-out text for a CS message', () => {
+		store.state!.activeSurvey = { ...survey, sender: 'cs' };
+		showStep(scaleStep);
+		const { getByTestId } = renderComponent();
+
+		expect(getByTestId('micro-survey-opt-out')).toHaveTextContent('Stop messages like this');
+	});
+
+	it('says which messages stop in the opt-out confirmation', () => {
 		store.state!.activeSurvey = { ...survey, sender: 'cs' };
 		store.state!.stage = 'opted_out';
 		store.state!.currentStep = null;
-		const { getByTestId } = renderComponent();
+		const { getByTestId, unmount } = renderComponent();
 
 		expect(getByTestId('micro-survey-opted-out')).toHaveTextContent(
-			"Got it. We won't ask you again for customer success purposes.",
+			"Done. We won't send you messages like this again.",
+		);
+		unmount();
+
+		store.state!.activeSurvey = { ...survey, sender: 'research' };
+		expect(renderComponent().getByTestId('micro-survey-opted-out')).toHaveTextContent(
+			"Done. We won't send you research messages again.",
 		);
 	});
 

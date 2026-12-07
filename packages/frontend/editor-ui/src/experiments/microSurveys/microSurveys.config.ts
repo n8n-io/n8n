@@ -20,7 +20,7 @@ export const BUILT_IN_MICRO_SURVEY_TRIGGERS = [
 /** Fires once per page load, when a signed-in user opens n8n. For announcements. */
 export const N8N_OPENED_TRIGGER = 'n8n_opened';
 
-/** The team that sends a survey. "Don't show again" stops only that sender. */
+/** The team that sends a survey. The opt-out stops only that sender. */
 export const DEFAULT_MICRO_SURVEY_SENDER = 'research';
 export type MicroSurveyTrigger = string;
 
