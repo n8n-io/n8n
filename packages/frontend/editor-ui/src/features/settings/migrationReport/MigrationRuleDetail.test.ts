@@ -369,6 +369,21 @@ describe('MigrationRuleDetail', () => {
 			expect(await screen.findByText('1 affected')).toBeInTheDocument();
 		});
 
+		it('should leave archived workflows out of the affected badge', async () => {
+			vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
+				createMockRuleResult({
+					affectedWorkflows: [
+						mockWorkflowWithIssue,
+						{ ...mockWorkflowWithMultipleNodes, isArchived: true },
+					],
+				}),
+			);
+
+			renderComponent({ props: { migrationRuleId: 'rule-1' } });
+
+			expect(await screen.findByText('1 affected')).toBeInTheDocument();
+		});
+
 		it('should save the new state and update the row and the badge', async () => {
 			vi.mocked(breakingChangesApi.updateFindingStatus).mockResolvedValue();
 			renderComponent({ props: { migrationRuleId: 'rule-1' } });

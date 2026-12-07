@@ -63,6 +63,7 @@ import {
 	isBusy,
 	isSelectable,
 	isStale,
+	isUnresolved,
 	type MigrationContext,
 	type RowContext,
 } from './findingState';
@@ -272,7 +273,9 @@ function openMigrateModal(workflows: AffectedWorkflow[]) {
 // archived workflow does not run, so the badge leaves it out whatever the table shows.
 const openCount = computed(
 	() =>
-		countQuickFilters(state.value.affectedWorkflows, migrationContext.value, undefined, false).open,
+		state.value.affectedWorkflows.filter(
+			(row) => !row.isArchived && isUnresolved(row, migrationContext.value),
+		).length,
 );
 
 const { savingWorkflowIds, onFindingStatusChange, changeFindingStatuses } = useFindingTriage({
