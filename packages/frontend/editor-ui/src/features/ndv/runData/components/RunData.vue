@@ -1774,17 +1774,17 @@ defineExpose({ enterEditMode });
 					<slot v-if="inputSelectLocation === 'runs'" name="input-select"></slot>
 
 					<div :class="$style.runSelectorField">
-						<span :class="$style.runSelectorPrefix">{{ i18n.baseText('ndv.output.run') }}</span>
 						<N8nSelect2
 							:model-value="runIndex"
 							:items="runItems"
-							:class="$style.runSelectorSelect"
 							size="small"
 							menu-width="content"
 							data-test-id="run-selector"
 							@update:model-value="onRunIndexChange"
 							@click.stop
-						/>
+						>
+							<template #prefix>{{ i18n.baseText('ndv.output.run') }}</template>
+						</N8nSelect2>
 					</div>
 
 					<N8nTooltip v-if="canLinkRuns" placement="right">
@@ -2534,28 +2534,6 @@ defineExpose({ enterEditMode });
 	align-items: stretch;
 	max-width: 205px;
 	min-width: 0;
-}
-
-.runSelectorPrefix {
-	flex-shrink: 0;
-	font-size: var(--font-size--2xs);
-	border: var(--border);
-	border-right: none;
-	display: flex;
-	align-items: center;
-	padding: 0 var(--spacing--3xs);
-	background-color: var(--input--color--background);
-	border-bottom-left-radius: var(--input--radius, var(--radius));
-	border-top-left-radius: var(--input--radius, var(--radius));
-	color: var(--color--text);
-	white-space: nowrap;
-}
-
-.runSelectorField .runSelectorSelect {
-	min-width: 0;
-	flex: 1 1 auto;
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
 }
 
 .search {

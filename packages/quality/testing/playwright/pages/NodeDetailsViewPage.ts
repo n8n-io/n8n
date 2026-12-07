@@ -623,7 +623,9 @@ export class NodeDetailsViewPage extends BasePage {
 	// Open the menu, then choose that option.
 	private async chooseRunSelectorOption(selector: Locator, value: string) {
 		await expect(async () => {
-			await selector.click();
+			// A failed attempt can leave the menu open. Focus stays on the trigger, so Escape closes the menu only.
+			await selector.press('Escape', { timeout: 2_000 });
+			await selector.click({ timeout: 2_000 });
 			const option = this.page.getByRole('listbox').getByRole('option', { name: value });
 			await option.click({ timeout: 2_000 });
 			await expect(selector).toContainText(value, { timeout: 1_000 });

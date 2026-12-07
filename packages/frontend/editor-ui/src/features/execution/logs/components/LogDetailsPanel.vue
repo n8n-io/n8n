@@ -314,15 +314,15 @@ function handleResizeEnd() {
 					@resizeend="handleResizeEnd"
 				>
 					<div :class="$style.groupPane">
-						<N8nSelect2
-							v-if="groupEntry.boundaries.inputs.length > 1"
-							:model-value="selectedInputIndex"
-							:items="inputBoundaryItems"
-							:class="$style.boundarySelect"
-							size="small"
-							data-test-id="log-details-group-input-select"
-							@update:model-value="onInputBoundaryChange"
-						/>
+						<div v-if="groupEntry.boundaries.inputs.length > 1" :class="$style.boundarySelect">
+							<N8nSelect2
+								:model-value="selectedInputIndex"
+								:items="inputBoundaryItems"
+								size="small"
+								data-test-id="log-details-group-input-select"
+								@update:model-value="onInputBoundaryChange"
+							/>
+						</div>
 						<LogsViewRunData
 							data-test-id="log-details-input"
 							pane-type="input"
@@ -340,15 +340,15 @@ function handleResizeEnd() {
 					v-if="groupOutput && panels !== LOG_DETAILS_PANEL_STATE.INPUT"
 					:class="[$style.outputPanel, $style.groupPane]"
 				>
-					<N8nSelect2
-						v-if="groupEntry.boundaries.outputs.length > 1"
-						:model-value="selectedOutputIndex"
-						:items="outputBoundaryItems"
-						:class="$style.boundarySelect"
-						size="small"
-						data-test-id="log-details-group-output-select"
-						@update:model-value="onOutputBoundaryChange"
-					/>
+					<div v-if="groupEntry.boundaries.outputs.length > 1" :class="$style.boundarySelect">
+						<N8nSelect2
+							:model-value="selectedOutputIndex"
+							:items="outputBoundaryItems"
+							size="small"
+							data-test-id="log-details-group-output-select"
+							@update:model-value="onOutputBoundaryChange"
+						/>
+					</div>
 					<LogsViewRunData
 						data-test-id="log-details-output"
 						pane-type="output"

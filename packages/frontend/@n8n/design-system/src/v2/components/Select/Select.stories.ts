@@ -241,6 +241,35 @@ export const WithSlots = {
 	},
 } satisfies Story;
 
+export const WithPrefix = {
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'The prefix slot places a label before the trigger. The trigger start corners stay square so they read as one field.',
+			},
+		},
+	},
+	render: (args) => ({
+		components: { Select },
+		setup() {
+			const value = ref(args.modelValue);
+			return { args, value };
+		},
+		template: `
+			<div style="width: 220px;">
+				<Select v-bind="args" v-model="value">
+					<template #prefix>Run</template>
+				</Select>
+			</div>
+		`,
+	}),
+	args: {
+		items: plainItems,
+		modelValue: 'Option 1',
+	},
+} satisfies Story;
+
 interface DescribedOption extends SelectOptionBase {
 	description: string;
 }

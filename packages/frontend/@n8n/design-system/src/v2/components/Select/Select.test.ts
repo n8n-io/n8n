@@ -800,6 +800,26 @@ describe('v2/components/Select', () => {
 			});
 		});
 
+		it('should render the prefix slot outside the trigger', () => {
+			const wrapper = render(Select, {
+				props: {
+					items: [{ value: '1', label: 'Option 1' }],
+					modelValue: '1',
+				},
+				slots: {
+					prefix: 'Run',
+				},
+			});
+
+			const prefix = wrapper.getByTestId('select-prefix');
+			const trigger = wrapper.getByTestId('select-trigger');
+			expect(prefix).toBeVisible();
+			expect(prefix).toHaveTextContent('Run');
+			expect(trigger.contains(prefix)).toBe(false);
+			expect(prefix.className).toContain('prefix');
+			expect(trigger.className).toContain('triggerWithPrefix');
+		});
+
 		it('should render footer slot', async () => {
 			const wrapper = render(Select, {
 				props: {

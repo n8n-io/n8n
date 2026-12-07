@@ -40,15 +40,15 @@ function onPageSizeChange(value: SelectValue | undefined) {
 		/>
 
 		<div :class="$style.pageSizeSelector">
-			<span :class="$style.pageSizePrefix">{{ i18n.baseText('ndv.output.pageSize') }}</span>
 			<N8nSelect2
 				size="mini"
 				:model-value="pageSize"
 				:items="pageSizeItems"
 				menu-width="content"
-				:class="$style.pageSizeSelect"
 				@update:model-value="onPageSizeChange"
-			/>
+			>
+				<template #prefix>{{ i18n.baseText('ndv.output.pageSize') }}</template>
+			</N8nSelect2>
 		</div>
 	</div>
 </template>
@@ -70,28 +70,7 @@ function onPageSizeChange(value: SelectValue | undefined) {
 	align-items: stretch;
 	text-transform: capitalize;
 	max-width: 150px;
-	flex: 0 1 auto;
-}
-
-.pageSizePrefix {
-	flex-shrink: 0;
-	font-size: var(--font-size--2xs);
-	border: var(--border);
-	border-right: none;
-	display: flex;
-	align-items: center;
-	padding: 0 var(--spacing--3xs);
-	background-color: var(--input--color--background);
-	border-bottom-left-radius: var(--input--radius, var(--radius));
-	border-top-left-radius: var(--input--radius, var(--radius));
-	color: var(--color--text);
-	white-space: nowrap;
-}
-
-.pageSizeSelector .pageSizeSelect {
 	min-width: 0;
-	flex: 1 1 auto;
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
+	flex: 0 1 auto;
 }
 </style>

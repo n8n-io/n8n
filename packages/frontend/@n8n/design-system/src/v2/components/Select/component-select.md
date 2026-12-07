@@ -119,6 +119,7 @@ Set a token on the dropdown content, or on an ancestor of the portaled menu, to 
 - `item-leading?`: `{ item: SelectOptionBase; ui: SelectItemUi }` — bind `ui` onto custom leading content (`{ class, strokeWidth? }`). In single select, the same slot is reused on the trigger for the selected value, even when the item has no `icon`. Not used on the trigger in `multiple` mode.
 - `item-label?`: `{ item: SelectOptionBase }` — replace the menu row label (does not change the trigger unless you also use `#default`)
 - `item-trailing?`: `{ item: SelectOptionBase; ui: SelectItemUi }` — bind `ui` onto custom trailing content
+- `prefix?: ()` — content before the trigger, such as a field label. The trigger start corners stay square so the prefix and the trigger read as one field.
 - `header?: ()` — rendered above the list
 - `footer?: ()`
 - `empty?: ()` — shown when there are no selectable items. Defaults to `t('nds.select.noResults')` (`No results found`)
