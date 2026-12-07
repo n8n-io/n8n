@@ -112,7 +112,6 @@ import type { InstanceContextService } from '../instance-context.service';
 import { ENGINE_V2_CALL_TIMEOUT_MS } from '../instance-ai-execution-wait';
 
 import {
-	extractExecutionOutcome,
 	extractExecutionResult,
 	extractExecutionDebugInfo,
 	extractNodeOutput,
@@ -374,14 +373,13 @@ describe('extractExecutionResult', () => {
 	it('maps "canceled" status to "error", with a message when the run recorded no error', async () => {
 		const execution = asExecution(makeExecution({ status: 'canceled' }));
 
-		const { result, telemetryError } = await extractExecutionOutcome(execution);
+		const result = await extractExecutionResult(execution);
 
 		expect(result).toMatchObject({
 			status: 'error',
 			error: 'Execution was cancelled',
 			cancelled: true,
 		});
-		expect(telemetryError).toBe('Execution was cancelled');
 	});
 
 	it('keeps the error that a canceled run recorded', async () => {
@@ -2058,7 +2056,6 @@ import type {
 } from '@n8n/instance-ai';
 
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
-import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { InstanceAiBuilderDelegateAdapterService } from '../instance-ai-builder-delegate.adapter';
 import { InstanceAiSkillsAdapterService } from '../instance-ai-skills.adapter';
 import { SkillsGate, SkillSyncFlagGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
@@ -6161,8 +6158,6 @@ function createRunAdapterForTests(
 		queueMode?: boolean;
 		allowSendingParameterValues?: boolean;
 		nodeTypes?: NodeTypesProxy;
-		/** Off for an instance that must not send content. Defaults to a Cloud instance below Enterprise. */
-		canSendTelemetryContent?: boolean;
 	},
 ) {
 	const mockWorkflowFinderService = {
@@ -6241,10 +6236,7 @@ function createRunAdapterForTests(
 		{
 			isReadOnly: vi.fn().mockReturnValue(false),
 		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[21],
-		{
-			canSendContentInTelemetry: () => options?.canSendTelemetryContent ?? true,
-			telemetryContent: InstanceAiSettingsService.prototype.telemetryContent,
-		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[22],
+		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[22],
 		mockWorkflowHistoryService as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[23],
@@ -6766,37 +6758,12 @@ describe('createExecutionAdapter run()', () => {
 		});
 	});
 
-	it('tracks error status when a builder execution fails', async () => {
-		const { adapter, mockTelemetry } = createRunAdapterForTests(
-			{
-				id: 'wf-1',
-				nodes: [],
-			},
-			{
-				execution: makeExecution({ status: 'error', error: { message: 'boom' } }),
-				threadId: 'thread-1',
-			},
-		);
-
-		await adapter.run('wf-1');
-
-		expect(mockTelemetry.track).toHaveBeenCalledWith(
-			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
-			expect.objectContaining({
-				workflow_id: 'wf-1',
-				status: 'error',
-				error: 'boom',
-			}),
-		);
-	});
-
-	it('tracks a failed builder execution without the error text when the instance must not send content', async () => {
+	it('tracks error status without the error text when a builder execution fails', async () => {
 		const { adapter, mockTelemetry } = createRunAdapterForTests(
 			{ id: 'wf-1', nodes: [] },
 			{
 				execution: makeExecution({ status: 'error', error: { message: 'boom' } }),
 				threadId: 'thread-1',
-				canSendTelemetryContent: false,
 			},
 		);
 
@@ -6817,60 +6784,6 @@ describe('createExecutionAdapter run()', () => {
 				},
 			],
 		]);
-	});
-
-	it('scrubs secrets and PII from the tracked execution error', async () => {
-		const { adapter, mockTelemetry } = createRunAdapterForTests(
-			{ id: 'wf-1', nodes: [], connections: {}, settings: {} },
-			{
-				execution: makeExecution({
-					status: 'error',
-					error: {
-						message:
-							'Auth failed for jane.doe@example.com using sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-					},
-				}),
-				threadId: 'thread-1',
-			},
-		);
-
-		await adapter.run('wf-1');
-
-		const tracked = mockTelemetry.track.mock.calls.find(
-			([event]) => event === TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
-		);
-		expect(tracked?.[1].error).not.toContain('jane.doe@example.com');
-		expect(tracked?.[1].error).not.toContain('sk-ant-api03');
-		expect(tracked?.[1].error).toContain('[REDACTED:email]');
-		expect(tracked?.[1].error).toContain('[REDACTED:secret]');
-	});
-
-	it('keeps upstream error details out of telemetry even when the privacy setting allows them', async () => {
-		const { adapter, mockTelemetry } = createRunAdapterForTests(
-			{ id: 'wf-1', nodes: [], connections: {}, settings: {} },
-			{
-				execution: makeExecution({
-					status: 'error',
-					error: {
-						message: 'Request failed with status code 403',
-						description: 'Account 12 Ridge Road is suspended',
-					},
-				}),
-				threadId: 'thread-1',
-				allowSendingParameterValues: true,
-			},
-		);
-
-		const result = await adapter.run('wf-1');
-
-		// The agent still sees the upstream detail the operator opted into...
-		expect(result.error).toContain('Account 12 Ridge Road is suspended');
-		// ...but analytics only gets the sanitized message.
-		const tracked = mockTelemetry.track.mock.calls.find(
-			([event]) => event === TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
-		);
-		expect(tracked?.[1].error).toContain('Request failed with status code 403');
-		expect(tracked?.[1].error).not.toContain('Ridge Road');
 	});
 
 	it('tracks timeout cancellation as an error status', async () => {
@@ -6901,7 +6814,6 @@ describe('createExecutionAdapter run()', () => {
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				status: 'error',
-				error: expect.stringContaining('timed out'),
 			}),
 		);
 	});
@@ -6941,7 +6853,6 @@ describe('createExecutionAdapter run()', () => {
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				status: 'error',
-				error: 'Execution was cancelled',
 			}),
 		);
 	});
@@ -6967,7 +6878,6 @@ describe('createExecutionAdapter run()', () => {
 			expect.objectContaining({
 				workflow_id: 'wf-1',
 				status: 'error',
-				error: 'Failed to run workflow due to missing execution data',
 			}),
 		);
 	});
@@ -7325,7 +7235,6 @@ describe('createExecutionAdapter run()', () => {
 			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 			expect.objectContaining({
 				status: 'error',
-				error: 'Node "Schedule Trigger" uses the credential "Bot", which you cannot use',
 			}),
 		);
 	});
@@ -7352,10 +7261,9 @@ describe('createExecutionAdapter run()', () => {
 			ignoreGlobalUseScope: true,
 		});
 		expect(mockWorkflowRunner.run).not.toHaveBeenCalled();
-		// The description names the project, so telemetry gets the message only.
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
-			expect.objectContaining({ status: 'error', error: message }),
+			expect.objectContaining({ status: 'error' }),
 		);
 	});
 
@@ -7961,12 +7869,17 @@ describe('createExecutionAdapter runStep()', () => {
 
 		expect(mockTelemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
-			expect.objectContaining({
+			{
+				user_id: 'user-1',
+				thread_id: 'thread-1',
 				workflow_id: 'wf-1',
+				executed_by: 'ai',
+				pinned_node_count: 0,
 				exec_type: 'step',
 				run_kind: 'step',
 				input_mode: 'mocked',
-			}),
+				status: 'success',
+			},
 		);
 	});
 
@@ -8894,7 +8807,7 @@ describe('createExecutionAdapter on engine v2', () => {
 			);
 			expect(mockTelemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
-				expect.objectContaining({ workflow_id: 'wf-1', status: 'error', error: failure.message }),
+				expect.objectContaining({ workflow_id: 'wf-1', status: 'error' }),
 			);
 			expect(dataPlane.cancelExecution).not.toHaveBeenCalled();
 		});
@@ -8997,7 +8910,17 @@ describe('createExecutionAdapter on engine v2', () => {
 			).rejects.toBe(failure);
 			expect(mockTelemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
-				expect.objectContaining({ run_kind: 'step', status: 'error', error: failure.message }),
+				{
+					user_id: 'user-1',
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					executed_by: 'ai',
+					pinned_node_count: 0,
+					exec_type: 'step',
+					run_kind: 'step',
+					input_mode: 'mocked',
+					status: 'error',
+				},
 			);
 		});
 

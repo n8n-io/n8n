@@ -262,11 +262,13 @@ n8n-cli promotion-environment apply-continue <applyId> \
 Promote or apply a selection of a project:
 
 ```bash
-# The table lists each changed resource with its TYPE and ID. Select workflows with -w and
-# folders with --folder; the project is always included. A changed credential, data table,
-# variable, or tag can't be selected: select a workflow from its USEDBY column instead.
+# The table lists each changed resource with its TYPE and ID. Select workflows with -w, folders
+# with --folder and credentials with --credential; the project is always included. A credential
+# never carries its secret values. A changed data table, variable, or tag can't be selected:
+# select a workflow from its USEDBY column instead.
 n8n-cli promotion-environment list-changes <projectId> promote
 n8n-cli promotion-environment promote-selection <projectId> -w <workflowId> --folder <folderId>
+n8n-cli promotion-environment promote-selection <projectId> --credential <credentialId>
 
 # Promote only the reviewed selection. Take the revision from the preview.
 n8n-cli promotion-environment list-changes <projectId> promote --json > preview.json
