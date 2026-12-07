@@ -5720,6 +5720,9 @@ importers:
       '@n8n/backend-test-utils':
         specifier: workspace:*
         version: link:../@n8n/backend-test-utils
+      '@n8n/eslint-config':
+        specifier: workspace:*
+        version: link:../@n8n/eslint-config
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../@n8n/oxlint-config
@@ -11106,6 +11109,9 @@ importers:
         specifier: ^2.12.0
         version: 2.12.12
     devDependencies:
+      '@n8n/eslint-config':
+        specifier: workspace:*
+        version: link:../../../@n8n/eslint-config
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../@n8n/oxlint-config
