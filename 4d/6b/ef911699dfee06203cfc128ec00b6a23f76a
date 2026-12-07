@@ -1,0 +1,35 @@
+biome.jsonc
+  s_bc27ac3adda411::t_6b2c5857878590 9-10
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalogDetail.vue
+  s_bc27ac3adda411::t_197f713a408a4b 103-107
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_bc27ac3adda411::t_197f713a408a4b 12661
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalog.test.ts
+  s_bc27ac3adda411::t_0288d38dd43812 95,98-100
+packages/frontend/editor-ui/src/features/settings/context/context.utils.ts
+  s_bc27ac3adda411::t_3af08c5d32827d 109-115,118,129,133
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSkillModal.test.ts
+  s_bc27ac3adda411::t_10cfcdc3d5b189 1374-1378,1385-1387,1391
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.test.ts
+  s_bc27ac3adda411::t_3af08c5d32827d 1789,1845
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalog.vue
+  s_bc27ac3adda411::t_5e9dbf7e5d924b 2,48-53
+packages/frontend/editor-ui/src/features/agents/components/AgentSkillModal.vue
+  s_bc27ac3adda411::t_19aec9146b8cce 1028-1031,1033-1038
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "4d6bef911699dfee06203cfc128ec00b6a23f76a",
+  "prompts": {},
+  "sessions": {
+    "s_bc27ac3adda411": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e944-3dbf-7aa3-9124-352b45e22dd3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

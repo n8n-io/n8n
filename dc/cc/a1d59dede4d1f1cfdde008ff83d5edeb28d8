@@ -1,0 +1,23 @@
+packages/cli/src/active-workflow-manager.ts
+  s_2832b2a6f3e91c::t_487536db9f20c2 269-270,272-287,289-296,306-307,309-313,315,328
+packages/cli/src/workflows/workflow.service.ts
+  s_2832b2a6f3e91c::t_fce9492ea0db2e 146-147,151-172,1767,1771-1772,1775-1776,1801,1805-1806,1810-1812,1839,1845,1851-1852,1862,1892-1895,1898-1903,1939-1940
+packages/cli/test/integration/workflows/workflow-transfer-publication.test.ts
+  s_2832b2a6f3e91c::t_228e5917eea396 6,21,31,43,45,72-73,100-103,459,478-486,492-499,514-537
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dccca1d59dede4d1f1cfdde008ff83d5edeb28d8",
+  "prompts": {},
+  "sessions": {
+    "s_2832b2a6f3e91c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9003072b-9168-4b2e-8656-0ed25fa526a5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

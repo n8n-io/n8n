@@ -1,0 +1,18 @@
+packages/@n8n/telemetry/src/events/agents.ts
+  h_8a472ace01776f 1511,1513
+packages/cli/src/modules/agents/__tests__/agent-test-run.service.test.ts
+  h_8a472ace01776f 936-953
+packages/cli/src/modules/agents/agent-test-run.service.ts
+  h_8a472ace01776f 67-71,78,551,695-697
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "490e39ed6155b5a64de858ef535c3b17f5eb0be4",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

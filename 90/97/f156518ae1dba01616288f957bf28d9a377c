@@ -1,0 +1,22 @@
+packages/cli/src/scaling/__tests__/in-process-run-leases.test.ts
+  h_8a472ace01776f 1-78
+packages/cli/src/scaling/__tests__/scaling.service.test.ts
+  h_8a472ace01776f 20,113,158,177,1025,1066,1102,1298,1351,1421,1484-1517
+packages/cli/src/scaling/in-process-run-leases.ts
+  h_8a472ace01776f 1-105
+packages/cli/src/scaling/scaling.service.ts
+  h_8a472ace01776f 27,82,911-912,927-933
+packages/cli/test/integration/scaling/queue-recovery.test.ts
+  h_8a472ace01776f 11,47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9097f156518ae1dba01616288f957bf28d9a377c",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

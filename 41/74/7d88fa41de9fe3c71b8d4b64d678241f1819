@@ -1,0 +1,39 @@
+packages/@n8n/cli/docs/commands/promotions.md
+  s_76f9972e6c8960::t_00f3c5139a9641 912-914
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  s_76f9972e6c8960::t_05af0cd9c72f53 42
+  s_76f9972e6c8960::t_43cfb3704af9c5 1063-1066
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/addProjectToPromotionEnvironment.generated.yml
+  ai_agent 8
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  s_76f9972e6c8960::t_8cd990bc65b0d9 476,493-494
+packages/cli/src/modules/promotions.ee/promotions-git.error.ts
+  s_76f9972e6c8960::t_43cfb3704af9c5 6-8
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.service.test.ts
+  s_76f9972e6c8960::t_fdf9b006730482 13-17,1112,1120,1127,1135,1142,1149,1156
+  s_76f9972e6c8960::t_ee116706785f9c 1158-1163,1165,1167-1174
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_76f9972e6c8960::t_28d943043515ab 40-46,110-113,138-143,430-451,453-458,489-510
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_76f9972e6c8960::t_00f3c5139a9641 360-362
+packages/@n8n/cli/src/commands/promotion-environment/add-project.ts
+  s_76f9972e6c8960::t_00f3c5139a9641 7
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_76f9972e6c8960::t_00f3c5139a9641 556
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "41747d88fa41de9fe3c71b8d4b64d678241f1819",
+  "prompts": {},
+  "sessions": {
+    "s_76f9972e6c8960": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc671afd-ec5b-4ea2-96ad-3a2c517bd492",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

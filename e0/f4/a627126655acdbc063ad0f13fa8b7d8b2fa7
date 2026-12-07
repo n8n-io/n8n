@@ -1,0 +1,23 @@
+packages/nodes-base/nodes/Microsoft/Teams/v2/helpers/message-filters.ts
+  s_19d0075c8a53f6::t_87ed05e0b69234 158-173,180-186
+packages/nodes-base/nodes/Microsoft/Teams/test/trigger/message-filters.test.ts
+  s_19d0075c8a53f6::t_87ed05e0b69234 179-192,225-227,744-746,749-766,769-781
+  s_19d0075c8a53f6::t_a9a5d72bf30c74 747-748,767-768,867-869,871-873,875-878
+  s_19d0075c8a53f6::t_d5b45fd2d3087f 782
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e0f4a627126655acdbc063ad0f13fa8b7d8b2fa7",
+  "prompts": {},
+  "sessions": {
+    "s_19d0075c8a53f6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26141c98-b309-4f29-9b08-56b2cc676f66",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
