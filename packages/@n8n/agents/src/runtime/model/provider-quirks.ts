@@ -1,3 +1,5 @@
+import { isRecord } from '@n8n/utils/is-record';
+
 import type { ProviderId } from './provider-credentials';
 import type {
 	AnthropicThinkingConfig,
@@ -257,6 +259,43 @@ export function resolveDefaultMaxOutputTokens(modelId: string): number | undefin
 		return HIGH_REASONING_DEFAULT_MAX_OUTPUT_TOKENS;
 	}
 	return undefined;
+}
+
+/** Anthropic rejects a fixed thinking budget below this value. */
+const ANTHROPIC_MIN_THINKING_BUDGET = 1024;
+
+/**
+ * The Anthropic SDK adds a fixed thinking budget on top of `maxOutputTokens`.
+ * Split the limit between the two, so that the request carries the limit itself.
+ * The budget gets at most half of the limit, so the answer keeps the other half.
+ * A limit too small for the minimum budget turns thinking off.
+ */
+export function fitThinkingBudgetIntoOutputLimit(
+	limit: number,
+	providerOptions: Record<string, Record<string, unknown>> | undefined,
+): {
+	maxOutputTokens: number;
+	providerOptions: Record<string, Record<string, unknown>> | undefined;
+} {
+	const { thinking, ...anthropic } = providerOptions?.anthropic ?? {};
+	if (
+		!isRecord(thinking) ||
+		thinking.type !== 'enabled' ||
+		typeof thinking.budgetTokens !== 'number'
+	) {
+		return { maxOutputTokens: limit, providerOptions };
+	}
+	const budgetTokens = Math.min(thinking.budgetTokens, Math.floor(limit / 2));
+	if (budgetTokens < ANTHROPIC_MIN_THINKING_BUDGET) {
+		return { maxOutputTokens: limit, providerOptions: { ...providerOptions, anthropic } };
+	}
+	return {
+		maxOutputTokens: limit - budgetTokens,
+		providerOptions: {
+			...providerOptions,
+			anthropic: { ...anthropic, thinking: { ...thinking, budgetTokens } },
+		},
+	};
 }
 
 /** Merge every registered tool providerOptions default under its provider namespace; explicit tool values win. */
