@@ -1584,7 +1584,8 @@ describe('RunData', () => {
 			const runSelector = getByTestId('run-selector');
 			expect(runSelector).toBeInTheDocument();
 
-			const runSelectorOptionsCount = await findAllByTestId('run-selection-option');
+			await userEvent.click(runSelector);
+			const runSelectorOptionsCount = await findAllByTestId('select-item');
 			expect(runSelectorOptionsCount.length).toBe(3);
 		});
 
@@ -1639,7 +1640,8 @@ describe('RunData', () => {
 			const runSelector = getByTestId('run-selector');
 			expect(runSelector).toBeInTheDocument();
 
-			const runSelectorOptionsCount = await findAllByTestId('run-selection-option');
+			await userEvent.click(runSelector);
+			const runSelectorOptionsCount = await findAllByTestId('select-item');
 			expect(runSelectorOptionsCount.length).toBe(2);
 		});
 	});

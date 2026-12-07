@@ -179,7 +179,7 @@ test.describe(
 			await expect(n8n.ndv.inputPanel.getTableRows()).toHaveCount(11);
 			await expect(n8n.ndv.inputPanel.getTbodyCell(0, 0)).toContainText('0');
 			await expect(n8n.ndv.inputPanel.getTbodyCell(9, 0)).toContainText('9');
-			await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveValue('1 of 3 (10 items)');
+			await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveText('1 of 3 (10 items)');
 
 			await n8n.ndv.clickBackToCanvasButton();
 
@@ -192,7 +192,7 @@ test.describe(
 			await expect(n8n.ndv.inputPanel.getTableRows()).toHaveCount(6);
 			await expect(n8n.ndv.inputPanel.getTbodyCell(0, 0)).toContainText('5');
 			await expect(n8n.ndv.inputPanel.getTbodyCell(4, 0)).toContainText('9');
-			await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveValue('2 of 3 (5 items)');
+			await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveText('2 of 3 (5 items)');
 
 			await n8n.ndv.clickBackToCanvasButton();
 
@@ -205,7 +205,7 @@ test.describe(
 			await expect(n8n.ndv.inputPanel.getTableRows()).toHaveCount(6);
 			await expect(n8n.ndv.inputPanel.getTbodyCell(0, 0)).toContainText('0');
 			await expect(n8n.ndv.inputPanel.getTbodyCell(4, 0)).toContainText('4');
-			await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveValue('3 of 3 (5 items)');
+			await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveText('3 of 3 (5 items)');
 		});
 
 		test('should keep populated logs unchanged when workflow get edits after the execution', async ({

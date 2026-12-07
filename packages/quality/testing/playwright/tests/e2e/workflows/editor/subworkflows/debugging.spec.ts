@@ -103,7 +103,7 @@ test.describe(
 				);
 				await expect(n8n.ndv.outputPanel.getRelatedExecutionLink()).toHaveAttribute('href', /.+/);
 
-				await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveValue(
+				await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveText(
 					'2 of 2 (3 items, 1 sub-execution)',
 				);
 				await expect(n8n.ndv.outputPanel.getTableHeaders()).toHaveCount(6);
@@ -112,7 +112,7 @@ test.describe(
 				await expect(n8n.ndv.outputPanel.getTbodyCell(0, 1)).toContainText('Jon_Ebert@yahoo.com');
 
 				await n8n.ndv.changeOutputRunSelector('1 of 2 (2 items, 1 sub-execution)');
-				await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveValue(
+				await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveText(
 					'1 of 2 (2 items, 1 sub-execution)',
 				);
 				await expect(n8n.ndv.outputPanel.getTableHeaders()).toHaveCount(6);
@@ -126,7 +126,7 @@ test.describe(
 			test('(Run once for each item/ Wait for Sub-workflow completion) param3', async ({ n8n }) => {
 				await n8n.canvas.openNode('Execute Workflow with param3');
 
-				await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveValue(
+				await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveText(
 					'2 of 2 (3 items, 3 sub-executions)',
 				);
 				await expect(n8n.ndv.outputPanel.getTableHeaders()).toHaveCount(7);
@@ -136,7 +136,7 @@ test.describe(
 				await expect(n8n.ndv.outputPanel.getTbodyCell(0, 2)).toContainText('Jon_Ebert@yahoo.com');
 
 				await n8n.ndv.changeOutputRunSelector('1 of 2 (2 items, 2 sub-executions)');
-				await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveValue(
+				await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveText(
 					'1 of 2 (2 items, 2 sub-executions)',
 				);
 				await expect(n8n.ndv.outputPanel.getTableHeaders()).toHaveCount(7);
