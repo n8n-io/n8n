@@ -2471,12 +2471,20 @@ describe('WorkflowTriggerActivator', () => {
 			triggerExecutionContextFactory.findPublishedWorkflowData.mockResolvedValue(published);
 			const activationErrorsService = mock<ActivationErrorsService>();
 			const errorReporter = mock<ErrorReporter>();
+			const lifecycleLock = new WorkflowPublicationLifecycleLock();
 			const activator = buildActivator({
 				triggerExecutionContextFactory,
 				activationErrorsService,
 				errorReporter,
+				lifecycleLock,
 			});
-			return { activator, triggerExecutionContextFactory, activationErrorsService, errorReporter };
+			return {
+				activator,
+				triggerExecutionContextFactory,
+				activationErrorsService,
+				errorReporter,
+				lifecycleLock,
+			};
 		}
 
 		test('reports a failure of a published node as an activation error and runs the error workflow', async () => {
@@ -2485,7 +2493,7 @@ describe('WorkflowTriggerActivator', () => {
 				setup(published);
 			const error = new Error('lease lost');
 
-			await activator.reportAsyncTriggerFailure('wf-1', 'n-1', error);
+			await activator.reportAsyncTriggerFailure('wf-1', leasedNode, error);
 
 			expect(triggerExecutionContextFactory.findPublishedWorkflowData.mock.calls[0][0]).toBe(
 				'wf-1',
@@ -2501,9 +2509,7 @@ describe('WorkflowTriggerActivator', () => {
 			expect((passedError as WorkflowActivationError).node).toEqual(leasedNode);
 			expect(passedError.cause).toBe(error);
 			expect((passedError as WorkflowActivationError).level).toBe('warning');
-			expect(passedError.message).toBe(
-				'The trigger node "Leased trigger" failed at runtime and was deactivated',
-			);
+			expect(passedError.message).toBe('The trigger node "Leased trigger" failed at runtime');
 			expect(passedWorkflowData).toBe(published);
 			expect(passedMode).toBe('trigger');
 			expect(errorReporter.warn).toHaveBeenCalledExactlyOnceWith(passedError, {
@@ -2521,7 +2527,7 @@ describe('WorkflowTriggerActivator', () => {
 			const { activator, triggerExecutionContextFactory, activationErrorsService, errorReporter } =
 				setup(null);
 
-			await activator.reportAsyncTriggerFailure('wf-1', 'n-1', new Error('lease lost'));
+			await activator.reportAsyncTriggerFailure('wf-1', leasedNode, new Error('lease lost'));
 
 			expect(activationErrorsService.register).not.toHaveBeenCalled();
 			expect(triggerExecutionContextFactory.executeErrorWorkflow).not.toHaveBeenCalled();
@@ -2532,11 +2538,58 @@ describe('WorkflowTriggerActivator', () => {
 			const { activator, triggerExecutionContextFactory, activationErrorsService, errorReporter } =
 				setup(publishedWorkflow([node('other', 'leased')]));
 
-			await activator.reportAsyncTriggerFailure('wf-1', 'n-1', new Error('lease lost'));
+			await activator.reportAsyncTriggerFailure('wf-1', leasedNode, new Error('lease lost'));
 
 			expect(activationErrorsService.register).not.toHaveBeenCalled();
 			expect(triggerExecutionContextFactory.executeErrorWorkflow).not.toHaveBeenCalled();
 			expect(errorReporter.warn).not.toHaveBeenCalled();
+		});
+
+		test('ignores a failure for a node whose registration changed in the published version', async () => {
+			const republishedNode = { ...leasedNode, parameters: { interval: 5 } };
+			const { activator, triggerExecutionContextFactory, activationErrorsService, errorReporter } =
+				setup(publishedWorkflow([republishedNode]));
+
+			await activator.reportAsyncTriggerFailure('wf-1', leasedNode, new Error('lease lost'));
+
+			expect(activationErrorsService.register).not.toHaveBeenCalled();
+			expect(triggerExecutionContextFactory.executeErrorWorkflow).not.toHaveBeenCalled();
+			expect(errorReporter.warn).not.toHaveBeenCalled();
+		});
+
+		test('reads the published version only after a publication holding the workflow lock ends', async () => {
+			const { activator, triggerExecutionContextFactory, lifecycleLock } = setup(
+				publishedWorkflow(),
+			);
+			const publication = createDeferredPromise();
+			const held = lifecycleLock.runExclusive({
+				workflowId: 'wf-1',
+				fn: async () => await publication.promise,
+				signal: new AbortController().signal,
+			});
+
+			const report = activator.reportAsyncTriggerFailure(
+				'wf-1',
+				leasedNode,
+				new Error('lease lost'),
+			);
+			await flushPromises();
+			expect(triggerExecutionContextFactory.findPublishedWorkflowData).not.toHaveBeenCalled();
+
+			publication.resolve();
+			await Promise.all([held, report]);
+			expect(triggerExecutionContextFactory.findPublishedWorkflowData).toHaveBeenCalledTimes(1);
+		});
+
+		test('runs the error workflow when recording the activation error fails', async () => {
+			const { activator, triggerExecutionContextFactory, activationErrorsService } = setup(
+				publishedWorkflow(),
+			);
+			activationErrorsService.register.mockRejectedValue(new Error('cache down'));
+
+			await activator.reportAsyncTriggerFailure('wf-1', leasedNode, new Error('lease lost'));
+
+			expect(triggerExecutionContextFactory.executeErrorWorkflow).toHaveBeenCalledTimes(1);
 		});
 
 		test('clears the activation error when a published workflow recovers', async () => {

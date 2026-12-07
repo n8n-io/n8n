@@ -8,7 +8,7 @@ import { compareWorkflowsNodes, NodeDiffStatus } from 'n8n-workflow';
 // triggers on edits that don't change how they run.
 const registrationProps = ['name', 'type', 'typeVersion', 'webhookId', 'credentials', 'parameters'];
 
-function registrationEqual(base: INode | undefined, target: INode | undefined): boolean {
+export function registrationEqual(base: INode | undefined, target: INode | undefined): boolean {
 	return isEqual(pick(base, registrationProps), pick(target, registrationProps));
 }
 

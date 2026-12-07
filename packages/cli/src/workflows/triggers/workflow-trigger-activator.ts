@@ -42,6 +42,7 @@ import type {
 } from '@/events/maps/workflow-publication-metrics.event-map';
 import { NodeTypes } from '@/node-types';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
+import { registrationEqual } from '@/workflows/publication/trigger-diff';
 import { WorkflowPublicationLifecycleLock } from '@/workflows/publication/workflow-publication-lifecycle-lock';
 import type { AsyncTriggerRegistrar } from '@/workflows/triggers/async-trigger-registrar';
 import type { WorkflowTriggerVersion } from '@/workflows/triggers/enabled-trigger-nodes';
@@ -640,27 +641,70 @@ export class WorkflowTriggerActivator {
 
 	/**
 	 * Registers an activation error for a failed async trigger node and runs the error workflow.
-	 * Does nothing unless the workflow is published and the node is in its published version.
+	 * Does nothing unless the published version registers `failedNode` the same way.
 	 */
-	async reportAsyncTriggerFailure(workflowId: string, nodeId: string, error: Error): Promise<void> {
-		const workflowData =
-			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
-		if (!workflowData) return;
-
-		const node = workflowData.nodes.find((candidate) => candidate.id === nodeId);
-		if (!node) return;
-
-		const mode = 'trigger';
-		const activationError = this.createRuntimeFailureError(node, error);
-		this.errorReporter.warn(activationError, {
-			extra: { workflowId, nodeId: node.id, nodeName: node.name, mode },
-			shouldBeLogged: true,
+	async reportAsyncTriggerFailure(
+		workflowId: string,
+		failedNode: INode,
+		error: Error,
+	): Promise<void> {
+		const failure = await this.lifecycleLock.runExclusive({
+			workflowId,
+			fn: async () => await this.recordCurrentAsyncTriggerFailure(workflowId, failedNode, error),
+			// No abort context; it waits for the lock however long it takes.
+			signal: new AbortController().signal,
 		});
 
-		await this.reportActivationError(workflowId, error, activationError, workflowData, mode);
+		if (failure) {
+			const mode = 'trigger';
+			const activationError = this.createRuntimeFailureError(failure.node, error);
+			this.errorReporter.warn(activationError, {
+				extra: { workflowId, nodeId: failure.node.id, nodeName: failure.node.name, mode },
+				shouldBeLogged: true,
+			});
+			this.triggerExecutionContextFactory.executeErrorWorkflow(
+				activationError,
+				failure.workflowData,
+				mode,
+			);
+		}
 	}
 
-	/** Clears the workflow's activation error. Does nothing unless the workflow is published. */
+	/** The published node and workflow when the failure is current, after its activation error is recorded. */
+	private async recordCurrentAsyncTriggerFailure(
+		workflowId: string,
+		failedNode: INode,
+		error: Error,
+	): Promise<{ node: INode; workflowData: IWorkflowBase } | null> {
+		const workflowData =
+			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
+		const publishedNode = workflowData?.nodes.find((candidate) => candidate.id === failedNode.id);
+		const node =
+			publishedNode && registrationEqual(publishedNode, failedNode) ? publishedNode : undefined;
+
+		if (node) {
+			const recording = this.activationErrorsService.register(workflowId, error.message);
+			// A stalled cache must not hold the lock; the write then ends after the lock is released.
+			await withTimeout(
+				recording,
+				ACTIVATION_ERROR_LOCK_HOLD_MS,
+				() => new OperationalError('Recording the activation error timed out'),
+			).catch((e: unknown) =>
+				this.logger.error('Failed to record the activation error of an async trigger node', {
+					workflowId,
+					nodeId: failedNode.id,
+					error: ensureError(e),
+				}),
+			);
+		}
+
+		return node && workflowData ? { node, workflowData } : null;
+	}
+
+	/**
+	 * Clears the workflow's activation error. Does nothing unless the workflow is published.
+	 * The registrar calls it only when none of its nodes of the workflow fail.
+	 */
 	async reportAsyncTriggerRecovered(workflowId: string): Promise<void> {
 		const workflowData =
 			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
@@ -1236,10 +1280,7 @@ export class WorkflowTriggerActivator {
 		}
 
 		if (isFailureCurrent) {
-			const activationError = new WorkflowActivationError(
-				`The trigger node "${node.name}" failed at runtime`,
-				{ cause: error, node, level: 'warning' },
-			);
+			const activationError = this.createRuntimeFailureError(node, error);
 			this.errorReporter.warn(activationError, {
 				extra: { workflowId, nodeId: node.id, nodeName: node.name, mode, activation },
 				shouldBeLogged: true,
@@ -1310,21 +1351,10 @@ export class WorkflowTriggerActivator {
 	}
 
 	private createRuntimeFailureError(node: INode, error: Error): WorkflowActivationError {
-		return new WorkflowActivationError(
-			`The trigger node "${node.name}" failed at runtime and was deactivated`,
-			{ cause: error, node, level: 'warning' },
-		);
-	}
-
-	private async reportActivationError(
-		workflowId: string,
-		error: Error,
-		activationError: WorkflowActivationError,
-		workflowData: IWorkflowBase,
-		mode: WorkflowExecuteMode,
-	): Promise<void> {
-		await this.activationErrorsService.register(workflowId, error.message);
-
-		this.triggerExecutionContextFactory.executeErrorWorkflow(activationError, workflowData, mode);
+		return new WorkflowActivationError(`The trigger node "${node.name}" failed at runtime`, {
+			cause: error,
+			node,
+			level: 'warning',
+		});
 	}
 }
