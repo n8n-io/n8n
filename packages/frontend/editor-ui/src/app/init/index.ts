@@ -25,7 +25,6 @@ import { usePostHog } from '@/app/stores/posthog.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { useUIStore } from '@/app/stores/ui.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useSSOStore } from '@/features/settings/sso/sso.store';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -174,17 +173,7 @@ export async function initializeAuthenticatedFeatures(
 	const versionsStore = useVersionsStore();
 	const dataTableStore = useDataTableStore();
 	const favoritesStore = useFavoritesStore();
-	const uiStore = useUIStore();
 	const credentialsStore = useCredentialsStore();
-
-	// Provide the modal-open actions to the stores that were decoupled from `ui.store`,
-	// so they can open modals without importing it.
-	const modalOpeners = {
-		openModal: uiStore.openModal,
-		openModalWithData: uiStore.openModalWithData,
-	};
-	usersStore.registerModalOpeners(modalOpeners);
-	versionsStore.registerModalOpeners(modalOpeners);
 
 	// Provide the app-side capability `users.store` no longer imports directly
 	// after moving into `@n8n/stores` (RBAC check).
