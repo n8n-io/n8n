@@ -1419,6 +1419,8 @@ describe('ProjectSettings', () => {
 			await nextTick();
 
 			expect(queryByTestId('project-settings-require-approval-select')).not.toBeInTheDocument();
+			// Without its setting, the Reviews page is not listed, so the URL falls back to General.
+			expect(getByTestId('project-settings-page-header')).toHaveTextContent('General');
 
 			openPage('general');
 			await nextTick();

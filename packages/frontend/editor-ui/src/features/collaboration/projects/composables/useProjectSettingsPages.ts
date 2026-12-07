@@ -6,6 +6,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { VIEWS } from '@/app/constants';
 import { useWorkflowReviewsFeature } from '@/features/workflow-reviews/composables/useWorkflowReviewsFeature';
 import { isSelfHealingEnabled } from '../projects.utils';
+import { useProjectsStore } from '../projects.store';
 
 export type ProjectSettingsPageId =
 	| 'general'
@@ -61,7 +62,16 @@ type PageDefinition = {
 export function useProjectSettingsPages() {
 	const i18n = useI18n();
 	const settingsStore = useSettingsStore();
+	const projectsStore = useProjectsStore();
 	const { isWorkflowReviewsEnabled } = useWorkflowReviewsFeature();
+
+	/** The open project's Reviews page waits for its stored setting, so it never opens empty. */
+	function areReviewSettingsLoaded(projectId: string) {
+		return (
+			projectId !== projectsStore.currentProject?.id ||
+			projectsStore.currentProjectWorkflowReviewSettings !== null
+		);
+	}
 
 	function pagesFor(project: SettingsProject): ProjectSettingsPage[] {
 		const permissions = getResourcePermissions(project.scopes);
@@ -92,7 +102,7 @@ export function useProjectSettingsPages() {
 				group: 'security',
 				usesForm: true,
 				allowed: canUpdate,
-				available: isWorkflowReviewsEnabled.value,
+				available: isWorkflowReviewsEnabled.value && areReviewSettingsLoaded(project.id),
 			},
 			{
 				id: 'external-secrets',

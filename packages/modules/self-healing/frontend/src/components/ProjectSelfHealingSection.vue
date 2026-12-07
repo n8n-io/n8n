@@ -5,9 +5,7 @@ import {
 	N8nAvatar,
 	N8nButton,
 	N8nEmptyState,
-	N8nEnterpriseReadinessBadge,
 	N8nIconButton,
-	N8nPreviewBadge,
 	N8nSwitch,
 	N8nText,
 	N8nTimeAgo,
@@ -224,15 +222,6 @@ async function onAction(configuration: SelfHealingConfigurationDto, action: stri
 		:class="{ [$style.personalTab]: isPersonalTab }"
 		data-test-id="project-self-healing"
 	>
-		<!-- The personal tab shows the Preview badge on the tab itself. -->
-		<h3 v-if="!isPersonalTab" :class="$style.heading">
-			<label>{{ i18n.baseText('selfHealing.config.heading') }}</label>
-			<N8nPreviewBadge size="xsmall" data-test-id="self-healing-preview-badge" />
-			<N8nEnterpriseReadinessBadge
-				size="xsmall"
-				data-test-id="self-healing-enterprise-readiness-badge"
-			/>
-		</h3>
 		<slot v-if="isPersonalTab && loading" name="loading" />
 		<N8nButton v-else-if="failed" type="button" variant="outline" @click="load">{{
 			i18n.baseText('selfHealing.config.retry')
@@ -243,20 +232,13 @@ async function onAction(configuration: SelfHealingConfigurationDto, action: stri
 			data-test-id="self-healing-config-loading"
 		/>
 		<N8nEmptyState
-			v-else-if="!configurations.length && isPersonalTab"
+			v-else-if="!configurations.length"
 			:icon="{ type: 'icon', value: 'life-buoy' }"
 			:heading="i18n.baseText('selfHealing.config.emptyHeading')"
 			:description="i18n.baseText('selfHealing.config.emptyDescription')"
 			:button-text="i18n.baseText('selfHealing.config.create')"
 			@click:button="edit('new')"
 		/>
-		<N8nText
-			v-else-if="!configurations.length"
-			size="small"
-			color="text-light"
-			:class="$style.empty"
-			>{{ i18n.baseText('selfHealing.config.empty') }}</N8nText
-		>
 		<div v-else :class="$style.table">
 			<N8nDataTableServer
 				:loading="loading"
@@ -348,7 +330,7 @@ async function onAction(configuration: SelfHealingConfigurationDto, action: stri
 			</N8nDataTableServer>
 		</div>
 		<N8nButton
-			v-if="!isPersonalTab"
+			v-if="!isPersonalTab && configurations.length"
 			variant="outline"
 			size="large"
 			icon="plus"
@@ -363,13 +345,6 @@ async function onAction(configuration: SelfHealingConfigurationDto, action: stri
 <style module lang="scss">
 .personalTab {
 	min-width: 0;
-}
-
-.heading {
-	display: flex;
-	/* The label has a bottom margin, so the badges align with its text. */
-	align-items: baseline;
-	gap: var(--spacing--2xs);
 }
 
 .table {
@@ -400,11 +375,6 @@ async function onAction(configuration: SelfHealingConfigurationDto, action: stri
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-
-.empty {
-	display: block;
-	margin-bottom: var(--spacing--sm);
 }
 
 .loadingLine {

@@ -4,6 +4,8 @@ import { setActivePinia } from 'pinia';
 import type { Scope } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mockedStore } from '@/__tests__/utils';
+import type { Project } from '../projects.types';
+import { useProjectsStore } from '../projects.store';
 import { useProjectSettingsPages } from './useProjectSettingsPages';
 
 const reviewsEnabled = ref(false);
@@ -89,6 +91,22 @@ describe('useProjectSettingsPages', () => {
 		enableAllFeatures();
 
 		expect(pageIds([])).toEqual([]);
+	});
+
+	it('leaves out the open project\'s reviews page until its setting has loaded', () => {
+		enableAllFeatures();
+		const projectsStore = mockedStore(useProjectsStore);
+		projectsStore.currentProject = { id: 'project-1' } as Project;
+		projectsStore.currentProjectWorkflowReviewSettings = null;
+
+		expect(pageIds(['project:update'])).not.toContain('reviews');
+
+		projectsStore.currentProjectWorkflowReviewSettings = {
+			requiredByProject: false,
+			requiredByInstance: false,
+		};
+
+		expect(pageIds(['project:update'])).toContain('reviews');
 	});
 
 	it('groups the pages and leaves out empty groups', () => {

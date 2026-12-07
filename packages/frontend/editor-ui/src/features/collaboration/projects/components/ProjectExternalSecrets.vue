@@ -291,12 +291,6 @@ defineExpose({
 
 <template>
 	<fieldset v-if="showExternalSecretsSection" data-test-id="external-secrets-section">
-		<h3 class="mb-s">
-			<label for="projectExternalSecrets">{{
-				i18n.baseText('projects.settings.externalSecrets')
-			}}</label>
-		</h3>
-
 		<!-- Empty State: Consolidated view based on user role and current state -->
 		<N8nEmptyState
 			v-if="emptyStateConfig"

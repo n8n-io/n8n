@@ -41,6 +41,7 @@ import {
 import {
 	N8nAlert,
 	N8nButton,
+	N8nEnterpriseReadinessBadge,
 	N8nFormInput,
 	N8nIcon,
 	N8nIconPicker,
@@ -862,7 +863,15 @@ onMounted(async () => {
 			:show-docs-link="isPage('span-attributes')"
 			:docs-url="OTEL_DOCS_URL"
 			data-test-id="project-settings-page-header"
-		/>
+		>
+			<template v-if="isPage('self-healing')" #titleTrailing>
+				<N8nPreviewBadge size="xsmall" data-test-id="self-healing-preview-badge" />
+				<N8nEnterpriseReadinessBadge
+					size="xsmall"
+					data-test-id="self-healing-enterprise-readiness-badge"
+				/>
+			</template>
+		</N8nSettingsPageHeader>
 
 		<form :class="$style.form" @submit.prevent="onSubmit">
 			<template v-if="canUpdateProject && isPage('general')">
