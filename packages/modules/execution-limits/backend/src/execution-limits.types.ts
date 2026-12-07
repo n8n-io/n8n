@@ -1,4 +1,8 @@
-import type { ExecutionLimitPeriodUnit, ExecutionLimitSettings } from '@n8n/api-types';
+import type {
+	ExecutionLimitPeriodUnit,
+	ExecutionLimitSettings,
+	ResolvedProjectLimit,
+} from '@n8n/api-types';
 
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
 
@@ -8,11 +12,11 @@ export type ExecutionLimits = {
 	maxExecutions: number | null;
 };
 
-/** The policy that sets a project limit. A `null` name means the own limits of the project. */
-export type LimitPolicyRef = { id: string; name: string | null };
-
 /** The limits of one project, with the policy that sets them. */
-export type ProjectLimits = ExecutionLimits & { policy: LimitPolicyRef };
+export type ProjectLimits = ResolvedProjectLimit;
+
+/** The policy that sets a project limit. A `null` name means the own limits of the project. */
+export type LimitPolicyRef = ResolvedProjectLimit['policy'];
 
 /** What an admin sets on a shared policy. */
 export type SharedPolicyInput = ExecutionLimits & { name: string };
