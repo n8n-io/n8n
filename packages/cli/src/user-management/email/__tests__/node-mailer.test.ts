@@ -1,9 +1,10 @@
+import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import { OperationalError } from '@n8n/errors';
 import { readFile } from 'fs/promises';
 import Handlebars from 'handlebars';
-import type { ErrorReporter } from 'n8n-core';
+import { ErrorReporter } from 'n8n-core';
 import type { Transporter } from 'nodemailer';
 import { join as pathJoin } from 'path';
 import type { Mocked } from 'vitest';
@@ -49,10 +50,12 @@ const basePayload = {
 describe('NodeMailer', () => {
 	let nodeMailer: NodeMailer;
 	let mockTransport: Mocked<Transporter>;
+	let logger: Mocked<Logger>;
 	let errorReporter: Mocked<ErrorReporter>;
 
 	beforeEach(() => {
-		errorReporter = mock<ErrorReporter>();
+		errorReporter = mockInstance(ErrorReporter);
+		logger = mock<Logger>();
 		nodeMailer = new NodeMailer(
 			mockInstance(GlobalConfig, {
 				userManagement: {
@@ -68,8 +71,7 @@ describe('NodeMailer', () => {
 					},
 				},
 			}),
-			mock(),
-			errorReporter,
+			logger,
 		);
 
 		mockTransport = mock<Transporter>();
@@ -304,24 +306,34 @@ describe('NodeMailer', () => {
 	});
 
 	describe('when the transport fails', () => {
-		it('should report the failure once and throw an operational error with the same message', async () => {
-			const transportError = new Error('554 Message rejected');
+		it('should not report raw SMTP errors containing recipient emails to errorReporter and should throw an operational error with the same message', async () => {
+			const transportError = Object.assign(
+				new Error('550 5.1.1 <recipient@example.com>: Recipient address rejected'),
+				{
+					responseCode: 550,
+					rejected: ['recipient@example.com'],
+					envelope: { from: 'noreply@test.com', to: ['recipient@example.com'] },
+				},
+			);
 			mockTransport.sendMail.mockRejectedValueOnce(transportError);
 
 			const promise = nodeMailer.sendMail({
-				emailRecipients: 'user@test.com',
+				emailRecipients: 'recipient@example.com',
 				subject: 'Test',
 				body: '<p>Body</p>',
 			});
 
 			await expect(promise).rejects.toThrow(OperationalError);
 			await expect(promise).rejects.toMatchObject({
-				message: '554 Message rejected',
+				message: '550 5.1.1 <recipient@example.com>: Recipient address rejected',
 				cause: transportError,
 				shouldReport: false,
 			});
-			expect(errorReporter.error).toHaveBeenCalledTimes(1);
-			expect(errorReporter.error).toHaveBeenCalledWith(transportError);
+			expect(errorReporter.error).not.toHaveBeenCalled();
+			expect(logger.error).toHaveBeenCalledWith('Failed to send email', {
+				recipients: 'recipient@example.com',
+				error: transportError,
+			});
 		});
 	});
 });

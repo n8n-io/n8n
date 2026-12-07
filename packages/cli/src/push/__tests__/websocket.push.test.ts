@@ -3,7 +3,9 @@ import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { UnexpectedError } from '@n8n/errors';
 import { EventEmitter } from 'events';
+import type { ErrorReporter } from 'n8n-core';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type WebSocket from 'ws';
@@ -246,6 +248,78 @@ describe('WebSocketPush', () => {
 			await new Promise(process.nextTick);
 
 			expect(onMessageReceived).toHaveBeenCalledWith({ msg: data, pushRef: pushRef1, userId });
+		});
+	});
+
+	describe('error reporting on message handling', () => {
+		it('omits raw payload and userId from errorReporter extra on malformed messages', async () => {
+			vi.useRealTimers();
+			const logger = mock<Logger>();
+			const errorReporter = mock<ErrorReporter>();
+			const push = new WebSocketPush(logger, errorReporter);
+			const socket = createMockWebSocket();
+			push.add(pushRef1, userId, socket);
+
+			const rawPayload = Buffer.from('{"email":"alice@example.com","token":"secret-token"');
+			socket.emit('message', rawPayload);
+			await new Promise(process.nextTick);
+
+			expect(errorReporter.error).toHaveBeenCalledTimes(1);
+			const reportedError = errorReporter.error.mock.calls[0][0];
+			expect(reportedError).toBeInstanceOf(UnexpectedError);
+			expect((reportedError as UnexpectedError).message).toBe('Error parsing push message');
+			expect((reportedError as UnexpectedError).extra).toEqual({
+				byteLength: rawPayload.byteLength,
+			});
+			expect((reportedError as UnexpectedError).extra).not.toHaveProperty('data');
+			expect((reportedError as UnexpectedError).extra).not.toHaveProperty('userId');
+
+			const serializedExtra = JSON.stringify((reportedError as UnexpectedError).extra);
+			expect(serializedExtra).not.toContain('alice@example.com');
+			expect(serializedExtra).not.toContain('secret-token');
+			expect(serializedExtra).not.toContain(userId);
+		});
+
+		it('reports byteLength for chunked Buffer arrays without leaking raw payload', async () => {
+			vi.useRealTimers();
+			const errorReporter = mock<ErrorReporter>();
+			const push = new WebSocketPush(mock<Logger>(), errorReporter);
+			const socket = createMockWebSocket();
+			push.add(pushRef1, userId, socket);
+
+			const chunks = [Buffer.from('{"secret":"part1"'), Buffer.from(' invalid')];
+			socket.emit('message', chunks);
+			await new Promise(process.nextTick);
+
+			expect(errorReporter.error).toHaveBeenCalledTimes(1);
+			const reportedError = errorReporter.error.mock.calls[0][0] as UnexpectedError;
+			expect(reportedError.extra).toEqual({
+				byteLength: chunks[0].byteLength + chunks[1].byteLength,
+			});
+		});
+
+		it('still reports genuine unexpected internal errors thrown while handling valid messages', async () => {
+			vi.useRealTimers();
+			const errorReporter = mock<ErrorReporter>();
+			const push = new WebSocketPush(mock<Logger>(), errorReporter);
+			const socket = createMockWebSocket();
+			const internalError = new Error('Unexpected internal listener failure');
+			push.on('message', () => {
+				throw internalError;
+			});
+			push.add(pushRef1, userId, socket);
+
+			const payload = Buffer.from(JSON.stringify({ type: 'workflowOpened', secret: 'pii' }));
+			socket.emit('message', payload);
+			await new Promise(process.nextTick);
+
+			expect(errorReporter.error).toHaveBeenCalledTimes(1);
+			const reportedError = errorReporter.error.mock.calls[0][0] as UnexpectedError;
+			expect(reportedError).toBeInstanceOf(UnexpectedError);
+			expect(reportedError.cause).toBe(internalError);
+			expect(reportedError.extra).toEqual({ byteLength: payload.byteLength });
+			expect(reportedError.extra).not.toHaveProperty('data');
+			expect(reportedError.extra).not.toHaveProperty('userId');
 		});
 	});
 });
