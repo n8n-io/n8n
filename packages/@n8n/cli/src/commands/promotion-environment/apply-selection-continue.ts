@@ -15,7 +15,7 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentApplySelectionContinue extends PromotionApplyCommand {
 	static override description =
-		'Continue a selection Apply that was blocked on bindings, after they are set up. Resend the same --workflow and --folder flags, and pass the environment ID, branch, and commit SHA that the blocked Apply reported. Exits 3 when the reviewed source or preview no longer matches and 4 when bindings are still missing, a destructive data table change is not confirmed with --confirm-destructive-changes, or missing dependencies that do not stop the Apply are not confirmed with --confirm-missing-dependencies; nothing is imported in either case. On exit 4, the output lists the missing dependencies of the workflows by group, but only when the Apply has missing dependencies and you do not pass --quiet.';
+		'Continue a selection Apply that was blocked on bindings, after they are set up. Resend the same --workflow, --folder and --credential flags, and pass the environment ID, branch, and commit SHA that the blocked Apply reported. Exits 3 when the reviewed source or preview no longer matches and 4 when bindings are still missing, a destructive data table change is not confirmed with --confirm-destructive-changes, or missing dependencies that do not stop the Apply are not confirmed with --confirm-missing-dependencies; nothing is imported in either case. On exit 4, the output lists the missing dependencies of the workflows by group, but only when the Apply has missing dependencies and you do not pass --quiet.';
 
 	static override examples = [
 		'<%= config.bin %> promotion-environment apply-selection-continue proj-abc -w wf-1 --expected-environment-id=env-1 --expected-branch=main --expected-commit-sha=<full sha>',
@@ -35,6 +35,10 @@ export default class PromotionEnvironmentApplySelectionContinue extends Promotio
 			description: 'Folder ID to apply (repeat for more than one)',
 			multiple: true,
 		}),
+		credential: Flags.string({
+			description: 'Credential ID to apply (repeat for more than one)',
+			multiple: true,
+		}),
 		...expectedSourceFlags({ required: true }),
 		...expectedPreviewRevisionFlag('applySelection'),
 		confirmDestructiveChanges: Flags.boolean({
@@ -50,7 +54,11 @@ export default class PromotionEnvironmentApplySelectionContinue extends Promotio
 		const expectedSource = toExpectedSource(flags);
 		// oclif enforces the required flags, so this only narrows the type.
 		if (!expectedSource) this.error('Pass all three --expected-* flags');
-		const selection = { workflowIds: flags.workflow, folderIds: flags.folder };
+		const selection = {
+			workflowIds: flags.workflow,
+			folderIds: flags.folder,
+			credentialIds: flags.credential,
+		};
 		await this.execute(async () => {
 			const result = await this.getClient(flags).continueApplyProjectSelection(
 				args.projectId,

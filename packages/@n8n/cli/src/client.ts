@@ -156,6 +156,8 @@ export interface PromotionExpectedSource {
 export interface PromotionSelection {
 	workflowIds?: string[];
 	folderIds?: string[];
+	/** Credentials that the project owns. Promote and Apply never send their secret values. */
+	credentialIds?: string[];
 }
 
 /** References in a package that must be set up on this instance before Apply can import it. */

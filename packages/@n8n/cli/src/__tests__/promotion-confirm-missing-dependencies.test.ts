@@ -323,7 +323,12 @@ describe.each([
 		commandClass: PromotionEnvironmentPromoteSelection,
 		method: 'promoteProjectSelection',
 		args: { projectId: 'proj-1' },
-		flags: { workflow: ['wf-1', 'wf-2'], folder: ['f-1'], message: 'Promote checkout flow' },
+		flags: {
+			workflow: ['wf-1', 'wf-2'],
+			folder: ['f-1'],
+			credential: ['cred-1'],
+			message: 'Promote checkout flow',
+		},
 		promoted: 'Promoted selection to main as commit abc1234.',
 		previewChanged: [
 			'The Promote preview changed since you reviewed it. Nothing was pushed.',
@@ -331,7 +336,7 @@ describe.each([
 		],
 		command: 'n8n-cli promotion-environment promote-selection proj-1',
 		commandWithFlags:
-			"n8n-cli promotion-environment promote-selection proj-1 -w wf-1 -w wf-2 --folder f-1 -m 'Promote checkout flow'",
+			"n8n-cli promotion-environment promote-selection proj-1 -w wf-1 -w wf-2 --folder f-1 --credential cred-1 -m 'Promote checkout flow'",
 	},
 ])(
 	'promotion-environment $name result reporting',
