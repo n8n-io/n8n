@@ -232,12 +232,21 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 		);
 	};
 
+	// The project that the loaded workflow review settings belong to.
+	let workflowReviewSettingsProjectId: string | undefined;
+
 	const fetchProjectWorkflowReviewSettings = async (projectId: string): Promise<void> => {
-		currentProjectWorkflowReviewSettings.value = null;
+		// Each route change reloads the project. A reload of the same project keeps the loaded
+		// settings, so the settings pages that depend on them do not disappear for a moment.
+		if (workflowReviewSettingsProjectId !== projectId) {
+			currentProjectWorkflowReviewSettings.value = null;
+			workflowReviewSettingsProjectId = undefined;
+		}
 		const settings = await getProjectWorkflowReviewSettings(rootStore.restApiContext, projectId);
 		// Drop a response that arrives after the user switched to another project.
 		if (currentProjectId.value === projectId) {
 			currentProjectWorkflowReviewSettings.value = settings;
+			workflowReviewSettingsProjectId = projectId;
 		}
 	};
 
@@ -252,6 +261,7 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 		);
 		if (currentProjectId.value === projectId) {
 			currentProjectWorkflowReviewSettings.value = settings;
+			workflowReviewSettingsProjectId = projectId;
 		}
 	};
 

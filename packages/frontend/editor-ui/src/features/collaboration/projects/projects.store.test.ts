@@ -466,6 +466,38 @@ describe('useProjectsStore workflow review settings', () => {
 		});
 	});
 
+	it('keeps the loaded value while the same project loads it again', async () => {
+		vi.mocked(workflowReviewsApi.getProjectWorkflowReviewSettings).mockResolvedValue({
+			requiredByProject: true,
+			requiredByInstance: false,
+		});
+		const store = useProjectsStore();
+		await store.fetchProjectWorkflowReviewSettings('p1');
+
+		const reload = store.fetchProjectWorkflowReviewSettings('p1');
+
+		expect(store.currentProjectWorkflowReviewSettings).toEqual({
+			requiredByProject: true,
+			requiredByInstance: false,
+		});
+		await reload;
+	});
+
+	it('clears the previous project value while a new project loads', async () => {
+		vi.mocked(workflowReviewsApi.getProjectWorkflowReviewSettings).mockResolvedValue({
+			requiredByProject: true,
+			requiredByInstance: false,
+		});
+		const store = useProjectsStore();
+		await store.fetchProjectWorkflowReviewSettings('p1');
+
+		mockRoute.params = { projectId: 'p2' };
+		const load = store.fetchProjectWorkflowReviewSettings('p2');
+
+		expect(store.currentProjectWorkflowReviewSettings).toBeNull();
+		await load;
+	});
+
 	it('clears the previous project value when the fetch for a new project fails', async () => {
 		vi.mocked(workflowReviewsApi.getProjectWorkflowReviewSettings)
 			.mockResolvedValueOnce({ requiredByProject: true, requiredByInstance: false })
