@@ -4,14 +4,15 @@ import type { SkillPickerOptions } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { computed } from 'vue';
 
 import { useUIStore } from '@/app/stores/ui.store';
-import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type {
 	AgentSkillConfirmResult,
 	AgentSkillModalData,
 } from '@/features/agents/components/AgentSkillModal.vue';
 import { getNewSkillName } from '@/features/agents/composables/useAgentApi';
+import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
 import { AGENT_SKILL_MODAL_KEY } from '@/features/agents/constants';
 import {
 	isSkillNameTakenError,
@@ -36,7 +37,9 @@ export function openSkillPicker(options: SkillPickerOptions) {
 
 	const data: AgentSkillModalData = {
 		projectId: options.projectId,
-		projectLabel: projectLabel(options.projectId),
+		// The project name as the agent builder shows it. The modal names its tab and option with it.
+		projectLabel:
+			useAgentProjectBreadcrumb(computed(() => options.projectId)).projectName.value ?? undefined,
 		pickerTarget: options.target,
 		skillRefsEnabled: true,
 		canCreateInstanceSkills: useRBACStore().hasScope('skill:create'),
@@ -82,18 +85,4 @@ export function openSkillPicker(options: SkillPickerOptions) {
 	}
 
 	useUIStore().openModalWithData({ name: AGENT_SKILL_MODAL_KEY, data });
-}
-
-/** The project name as the agent builder shows it. The modal names its tab and option with it. */
-function projectLabel(projectId: string): string | undefined {
-	const projectsStore = useProjectsStore();
-	const project = [
-		projectsStore.personalProject,
-		projectsStore.currentProject,
-		...projectsStore.myProjects,
-	].find((candidate) => candidate?.id === projectId);
-	if (!project) return undefined;
-	return project.type === 'personal'
-		? useI18n().baseText('projects.menu.personal')
-		: (project.name ?? undefined);
 }
