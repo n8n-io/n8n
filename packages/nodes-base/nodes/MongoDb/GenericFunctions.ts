@@ -49,6 +49,22 @@ export function buildParameterizedConnString(credentials: IMongoParametricCreden
 	}
 }
 
+// Driver 7 rejects these options. Drivers 4 to 6 ignored them, so removing them keeps old connection strings working.
+const OBSOLETE_URI_OPTIONS = ['usenewurlparser', 'useunifiedtopology'];
+
+export function removeObsoleteUriOptions(connectionString: string): string {
+	const queryStart = connectionString.indexOf('?');
+	if (queryStart === -1) return connectionString;
+
+	const base = connectionString.slice(0, queryStart);
+	const options = connectionString
+		.slice(queryStart + 1)
+		.split('&')
+		.filter((option) => !OBSOLETE_URI_OPTIONS.includes(option.split('=')[0].toLowerCase()));
+
+	return options.length ? `${base}?${options.join('&')}` : base;
+}
+
 /**
  * Build mongoDb connection string and resolve database name.
  * If a connection string override value is provided, that will be used in place of individual args
@@ -66,7 +82,7 @@ export function buildMongoConnectionParams(
 	if (credentials.configurationType === 'connectionString') {
 		if (credentials.connectionString && credentials.connectionString.trim().length > 0) {
 			return {
-				connectionString: credentials.connectionString.trim(),
+				connectionString: removeObsoleteUriOptions(credentials.connectionString.trim()),
 				database: sanitizedDbName,
 			};
 		} else {
