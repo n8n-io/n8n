@@ -32,7 +32,7 @@ Schedule Trigger, Config, node under test, Assert shape.
     {
       "name": "<Node>",
       "type": "<node type>",
-      "typeVersion": 2,
+      "typeVersion": "<the version the node reports on the target instance, a number>",
       "position": [440, 0],
       "parameters": { "resource": "<resource>", "operation": "<operation>", "returnAll": false, "limit": 5 },
       "credentials": { "<credential type>": { "id": "<credential id>", "name": "<credential name>" } },
@@ -95,19 +95,22 @@ own checks in the same style instead of the generic map.
 ## Write probe
 
 Schedule Trigger, Config, Setup (create a `probe-{{ $workflow.id }}-{{ $execution.id }}`
-entity), node under test, Assert shape, Teardown (delete it). Connect the
-Teardown node to both the success and the error output of the node under
-test, so the probe fails after teardown, not instead of it. One `Sweep:`
-workflow per project deletes anything with the probe prefix older than 2 h.
+entity), node under test, Assert shape, Teardown (delete it). The node under
+test has `"onError": "continueErrorOutput"`, which is what gives it an error
+output; connect Teardown to both outputs, so the probe fails after teardown,
+not instead of it, and fail the run after Teardown when the error output
+fired. One `Sweep:` workflow per project deletes anything with the probe
+prefix older than 2 h.
 
 ## Chain probe (write surface)
 
 Schedule Trigger, Create (`probe-{{ $workflow.id }}-{{ $execution.id }}`),
 Wait (15 s or more where the vendor lists lag), Get, Get Many (assert the new
-entity is listed), Update, Delete, Assert. Connect the Delete node to the
-error output of every step after Create as well, so a failed step still
-tears down. Record the entity id in the Config node output so the sweeper
-has a second chance.
+entity is listed), Update, Delete, Assert. Every step after Create has
+`"onError": "continueErrorOutput"` and its error output connected to the
+Delete node, so a failed step still tears down. The sweeper relies on the
+name prefix, not on a recorded id; a Set node right after Create may keep the
+id for the Assert message, nothing else needs it.
 
 ## Unhappy probe
 
@@ -219,7 +222,7 @@ the only way to test the chain.
 
 ```bash
 H="X-N8N-API-KEY: $N8N_API_KEY"; B="https://<instance>/api/v1"
-curl -s -H "$H" -H 'Content-Type: application/json' -X POST "$B/workflows" -d @probe.json          # create (lands in the key owner's personal project)
+ID=$(curl -s -H "$H" -H 'Content-Type: application/json' -X POST "$B/workflows" -d @probe.json | jq -r .id)   # create (lands in the key owner's personal project)
 curl -s -H "$H" -H 'Content-Type: application/json' -X PUT "$B/workflows/$ID/transfer" -d '{"destinationProjectId":"<project id>"}'
 curl -s -H "$H" -X POST "$B/workflows/$ID/activate"                                                   # publish once green by hand
 curl -s -H "$H" "$B/executions?workflowId=$ID&limit=20"                                              # recent runs

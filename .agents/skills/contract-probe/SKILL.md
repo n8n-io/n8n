@@ -37,11 +37,14 @@ in two places, in this order:
 
 1. **On the local stack, while the change is open.** The same workflow JSON on
    the developer's own n8n (`http://localhost:5678`, public API or UI), with
-   the same provider credential, no error workflow, run by hand. It checks
+   a copy of the provider credential (values from the project owner, or a
+   dev app of your own; a local stack is personal by nature, so the
+   no-personal-project rule does not apply there), no error workflow, run
+   by hand. It checks
    the change against the real vendor before review. Keep the JSON with the
    branch notes. A trigger probe needs the vendor to reach the local stack:
    start a tunnel (`cloudflared tunnel --url http://localhost:5678` or
-   ngrok), set `WEBHOOK_URL` to the tunnel URL before starting n8n so the
+   ngrok), set `N8N_WEBHOOK_URL` to the tunnel URL before starting n8n so the
    subscription registers with a public address, and unpublish the trigger
    when done so n8n deletes the vendor-side subscription. An own-app OAuth2
    credential on the local stack uses the local or tunnel callback, not the
@@ -68,7 +71,7 @@ Check the instance version before publishing: the About dialog, or the
    create `probe-<workflow id>-<execution id>` entities and delete them in the
    same run, teardown on both outputs; one `Sweep:` per project as backstop.
 7. The error workflow is the project's `Alerts: <provider>`. No error
-   workflow, no probe.
+   workflow, no published probe. A `Repro:` stays unpublished and has none.
 8. Build in the draft, publish when green. Manual runs never reach the error
    workflow. A published red probe opens a ticket on its first scheduled run.
 9. No secrets in workflows. Credentials only through credential objects.
@@ -83,7 +86,9 @@ Check the instance version before publishing: the About dialog, or the
 
 - **Read probe**: seed data, one list or get, shape assert. The default.
 - **Chain probe**: create, get, get many, update, delete in one run for a
-  write surface, teardown on both outputs. Vendor lists lag after a write
+  write surface, teardown on both outputs. The one exception to rule 1: the
+  unit is one write surface, since a created entity is needed to test the
+  rest. Vendor lists lag after a write
   (Graph needs 15 s or more), so wait before the list step and treat a
   one-off miss as flaky, not drift: raise the wait, rerun, republish.
 - **Unhappy probe**: the wrong secret, an unknown id, a missing app, pinned
@@ -123,10 +128,12 @@ Check the instance version before publishing: the About dialog, or the
 6. Add the node to the coverage matrix (section 6 of the "Enterprise nodes
    list" page): project, credential, probe count, triage owner.
 
-A trigger probe needs two workflows: the trigger with a node that records each
-delivery, and a check probe every 6 h that asserts the vendor-side
-subscription exists and has more than an hour left. An instance restart can
-drop a subscription without any error.
+A trigger probe needs three workflows: the trigger with a node that records
+each delivery, a check probe every 6 h that asserts the vendor-side
+subscription exists and has more than an hour left, and a poke that creates
+the event, waits, asserts the delivery was recorded and deletes the event.
+The check alone passes a subscription that never delivers. An instance
+restart can drop a subscription without any error.
 
 ## What a failure does
 
