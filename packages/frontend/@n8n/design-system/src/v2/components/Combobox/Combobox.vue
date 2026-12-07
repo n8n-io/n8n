@@ -132,6 +132,9 @@ function onModelValueUpdate(value: ComboboxValue | ComboboxValue[] | undefined) 
 
 	if (props.multiple) {
 		clearSearchInput();
+	} else if (rootProps.value.resetSearchTermOnSelect !== false) {
+		// Reka replaces the typed text with the label and dispatches no `input` event.
+		emitSearchTerm('');
 	}
 }
 

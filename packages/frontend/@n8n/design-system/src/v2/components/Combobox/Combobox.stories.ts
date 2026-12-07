@@ -644,7 +644,7 @@ export const RemoteSearch = {
 		docs: {
 			description: {
 				story:
-					'Replace `items` when `update:searchTerm` fires. Keep selected options in `items` so tags keep their labels. Set `loading` while the request runs.',
+					'Replace `items` when `update:searchTerm` fires. The field keeps the labels of selected options, so you do not need to keep them in `items`. Set `loading` while the request runs.',
 			},
 		},
 	},

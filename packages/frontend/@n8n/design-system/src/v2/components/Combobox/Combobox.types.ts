@@ -67,7 +67,7 @@ export type ComboboxEmits = ComboboxRootEmits<ComboboxValue | ComboboxValue[] | 
 	/**
 	 * The query that the user types. Fires when the user types or clears the text.
 	 * Does not fire when the component writes the selected label into the input.
-	 * When the menu closes and discards typed text, fires one time with `''`.
+	 * When a selection or a closed menu discards typed text, fires one time with `''`.
 	 */
 	'update:searchTerm': [value: string];
 };

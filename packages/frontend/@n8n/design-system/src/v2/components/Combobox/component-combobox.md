@@ -41,7 +41,7 @@ Use `type: 'group'` for sections. The `label` is optional. Each group maps to it
 - `placeholder?: string` — Shown in the input when no value is selected | `default: t('combobox.placeholder')`
 - `emptyText?: string` — Shown when filtering returns no matches | `default: t('combobox.emptyText')`
 - `autoFocus?: boolean` — Focus the input on mount
-- `items?: ComboboxItem[]` — Array of options to render (see [Item shapes](#item-shapes) below). If `modelValue` is set before items resolve, the input shows the raw value until a matching item is available, then updates to that item's `label`. The component remembers the item of each selected value. When a new `items` list does not contain a selected item, the field keeps its `label` and `icon`. The raw value shows only for a value that was never in `items`. There is no skeleton list. Set `loading` to show a spinner in the field while a parent replaces `items`.
+- `items?: ComboboxItem[]` — Array of options to render (see [Item shapes](#item-shapes) below). If `modelValue` is set before items resolve, the input shows the raw value until a matching item is available, then updates to that item's `label`. The component remembers the item of each selected value. When a new `items` list does not contain a selected item, the field keeps its `label`. In single selection mode, it also keeps its `icon`. The raw value shows when no current or remembered item exists for the selected value. There is no skeleton list. Set `loading` to show a spinner in the field while a parent replaces `items`.
 - `defaultValue?: ComboboxValue | ComboboxValue[]` — Initial value when uncontrolled. Seeds the selection used for tags, the clear button, leading icon, and `data-empty` (same as a controlled `modelValue`).
 - `modelValue?: ComboboxValue | ComboboxValue[]` — Controlled value. Bind with `v-model`
 - `multiple?: boolean` — Allow selecting multiple options. Selected values render as removable tags via embedded `N8nTagsInput2` (search input stays empty; filtering still works while typing)
@@ -79,7 +79,7 @@ The dropdown content defaults to a max height of **500px** with vertical scrolli
 
 - `update:modelValue(value: ComboboxValue | ComboboxValue[])` — For single selection, clearing emits `undefined`. For multiple selection, clearing emits `[]`.
 - `update:open(value: boolean)`
-- `update:searchTerm(value: string)` — The query that the user types. Fires when the user types or clears the text. Does not fire when the component writes the selected label into the input. When the menu closes and discards typed text, fires one time with `''`. Replace `items` from this event for a remote search.
+- `update:searchTerm(value: string)` — The query that the user types. Fires when the user types or clears the text. Does not fire when the component writes the selected label into the input. When a selection or a closed menu discards typed text, fires one time with `''`. Replace `items` from this event for a remote search.
 - `highlight(payload: { ref: HTMLElement; value: ComboboxValue } | undefined)` — reka-ui root
 
 **Exposed**
@@ -391,7 +391,7 @@ const value = ref<string[]>(['apple']);
 
 **Remote search**
 
-Replace `items` when `update:searchTerm` fires. You do not need to keep the selected options in `items`. The field keeps the label and the icon of each selected option. When a search ends, the event fires with `''`, so you can show the default list again.
+Replace `items` when `update:searchTerm` fires. You do not need to keep the selected options in `items`. The field keeps the label of each selected option. In single selection mode, it also keeps the icon. When a search ends, the event fires with `''`, so you can show the default list again.
 
 Set `loading` while the request runs. The spinner replaces the clear button and the popup button. Set `emptyText` to the message for an empty menu.
 

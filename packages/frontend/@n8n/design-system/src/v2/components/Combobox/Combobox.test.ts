@@ -1101,6 +1101,25 @@ describe('v2/components/Combobox', () => {
 			expect(wrapper.emitted('update:searchTerm')).toEqual([['B'], ['Ba'], ['Ban'], ['']]);
 		});
 
+		it('should emit an empty term once after a select when resetSearchTermOnBlur is false', async () => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Apple', 'Banana'),
+					defaultOpen: true,
+					resetSearchTermOnBlur: false,
+				},
+			});
+
+			const { popover } = await getPopoverContainer();
+			await userEvent.type(getComboboxInput(wrapper), 'Ban');
+			await userEvent.click(within(popover).getByRole('option', { name: 'Banana' }));
+			await waitForClose();
+			await waitForReset();
+
+			expect(getComboboxInput(wrapper)).toHaveValue('Banana');
+			expect(wrapper.emitted('update:searchTerm')).toEqual([['B'], ['Ba'], ['Ban'], ['']]);
+		});
+
 		it('should emit the typed text, then an empty term once, when the user types and presses Escape', async () => {
 			const wrapper = render(Combobox, {
 				props: { items: options('Apple', 'Banana'), modelValue: 'Apple' },
