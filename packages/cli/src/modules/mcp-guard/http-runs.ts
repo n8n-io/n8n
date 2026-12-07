@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { UnexpectedError } from '@n8n/errors';
 
 import type { GymAdmin } from './gym-admin';
@@ -16,6 +15,7 @@ import type { ReplayStore } from './replay-store';
 import { SeededEntities } from './seeded-entities';
 import { isReadShaped } from './request-classifier';
 import { currentRequestContext, withRequestSignal } from './request-context';
+import { tenantName } from './tenant-name';
 import { matchesVendor, type VendorKnowledge } from './vendor-knowledge';
 
 export interface HttpRun {
@@ -96,9 +96,7 @@ export class HttpRunRegistry {
 		const { admin, profile, vendor, gymUrl, stateFor, replay } = this.cfg;
 		await this.deleteIdle();
 		// All vendors of a chat share one tenant, so an object of one vendor is there for the others.
-		// The hash keeps two run ids that clean to the same name apart.
-		const hash = createHash('sha256').update(runId).digest('hex').slice(0, 8);
-		const tenant = `guard-${runId}`.toLowerCase().replace(/[^a-z0-9-]/g, '-') + `-${hash}`;
+		const tenant = tenantName(runId);
 		const state = stateFor?.(tenant);
 		await admin.createTenant(tenant);
 		const epoch = admin.tenantEpoch(tenant);

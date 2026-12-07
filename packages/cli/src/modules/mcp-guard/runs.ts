@@ -1,5 +1,4 @@
 import { OperationalError } from '@n8n/errors';
-import { createHash } from 'node:crypto';
 
 import type { GymAdmin } from './gym-admin';
 import { createPlanLlm, type HydrationModel } from './hydration-llm';
@@ -11,6 +10,7 @@ import { SeededEntities } from './seeded-entities';
 import { createMcpCaller, type McpCaller } from './mcp-upstream';
 import { GuardRouter, type Hydrator } from './router';
 import type { GuardServiceProfile } from './services';
+import { tenantName } from './tenant-name';
 
 export interface Run {
 	tenant: string;
@@ -88,9 +88,7 @@ export class RunRegistry {
 		if (!model)
 			throw new OperationalError('mcp-guard needs the model of the agent to fill the gym');
 		await this.deleteIdle();
-		// The hash keeps two run ids that clean to the same name apart.
-		const hash = createHash('sha256').update(runId).digest('hex').slice(0, 8);
-		const tenant = `guard-${runId}`.toLowerCase().replace(/[^a-z0-9-]/g, '-') + `-${hash}`;
+		const tenant = tenantName(runId);
 		await this.cfg.admin.createTenant(tenant);
 		// The gym issues a credential only for a tenant with an account. Seed one placeholder account.
 		const { profile } = this.cfg;
