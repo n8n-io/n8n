@@ -28,7 +28,7 @@ export const BATCH_MODE = { SINGLE, TRANSACTION, INDEPENDENTLY };
 export type QueryMode = typeof SINGLE | typeof TRANSACTION | typeof INDEPENDENTLY;
 
 type WithSSL =
-	| { ssl: false }
+	| { ssl: false; allowPublicKeyRetrieval?: boolean }
 	| { ssl: true; caCertificate: string; clientCertificate: string; clientPrivateKey: string };
 
 type WithSSHTunnel =

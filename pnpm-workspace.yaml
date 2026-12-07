@@ -40,7 +40,7 @@ catalog:
   lodash: 4.18.1
   luxon: 3.4.4
   mime-types: 3.0.2
-  mysql2: 3.23.1
+  mysql2: 3.26.1
   nanoid: 3.3.18
   nodemailer: 10.1.4
   picocolors: 1.0.1
@@ -79,7 +79,7 @@ catalogs:
     unplugin-icons: ^0.19.0
     vue: ^3.5.13
     vue-i18n: 11.4.14
-    vue-markdown-render: ^2.2.1
+    vue-markdown-render: ^2.3.1
     vue-router: ^4.5.0
     vue-tsc: ^2.2.8
 
