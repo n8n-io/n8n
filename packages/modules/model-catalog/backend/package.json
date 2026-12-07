@@ -35,9 +35,12 @@
     "test:dev": "vitest --silent=false"
   },
   "dependencies": {
+    "@n8n/backend-common": "workspace:*",
     "@n8n/backend-network": "workspace:*",
+    "@n8n/config": "workspace:*",
     "@n8n/decorators": "workspace:*",
     "@n8n/di": "workspace:*",
+    "@n8n/utils": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

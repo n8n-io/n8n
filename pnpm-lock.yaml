@@ -9420,15 +9420,24 @@ importers:
 
   packages/modules/model-catalog/backend:
     dependencies:
+      '@n8n/backend-common':
+        specifier: workspace:*
+        version: link:../../../@n8n/backend-common
       '@n8n/backend-network':
         specifier: workspace:*
         version: link:../../../@n8n/backend-network
+      '@n8n/config':
+        specifier: workspace:*
+        version: link:../../../@n8n/config
       '@n8n/decorators':
         specifier: workspace:*
         version: link:../../../@n8n/decorators
       '@n8n/di':
         specifier: workspace:*
         version: link:../../../@n8n/di
+      '@n8n/utils':
+        specifier: workspace:*
+        version: link:../../../@n8n/utils
       zod:
         specifier: 3.25.76
         version: 3.25.76
