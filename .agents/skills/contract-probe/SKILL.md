@@ -39,7 +39,13 @@ in two places, in this order:
    the developer's own n8n (`http://localhost:5678`, public API or UI), with
    the same provider credential, no error workflow, run by hand. It checks
    the change against the real vendor before review. Keep the JSON with the
-   branch notes.
+   branch notes. A trigger probe needs the vendor to reach the local stack:
+   start a tunnel (`cloudflared tunnel --url http://localhost:5678` or
+   ngrok), set `WEBHOOK_URL` to the tunnel URL before starting n8n so the
+   subscription registers with a public address, and unpublish the trigger
+   when done so n8n deletes the vendor-side subscription. An own-app OAuth2
+   credential on the local stack uses the local or tunnel callback, not the
+   Cloud one.
 2. **On the instance, after the change shipped.** The instance runs the
    latest stable release, so a probe for unreleased behaviour goes red there.
    Create and publish it once the release that carries the change is on the
