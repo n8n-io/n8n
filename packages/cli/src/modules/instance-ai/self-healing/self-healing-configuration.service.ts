@@ -152,10 +152,10 @@ export class SelfHealingConfigurationService {
 		const [ownRelations, updatable] = await Promise.all([
 			personalIds.length > 0
 				? this.projectRelations.findByUserAndProjects(user.id, personalIds)
-				: [],
+				: Promise.resolve([]),
 			otherIds.length > 0
 				? this.projectService.getProjectIdsWithScope(user, ['project:update'], otherIds)
-				: [],
+				: Promise.resolve([]),
 		]);
 
 		return new Set([

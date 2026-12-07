@@ -9,9 +9,9 @@ import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-const migration = 'IndexOpenSelfHealingResults1796388360745';
+const migration = 'IndexOpenSelfHealingResults1796637959688';
 
-describe('IndexOpenSelfHealingResults1796388360745', () => {
+describe('IndexOpenSelfHealingResults1796637959688', () => {
 	let dataSource: DataSource;
 
 	beforeAll(async () => {
