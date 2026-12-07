@@ -763,7 +763,11 @@ describe('useGlobalEntityCreation', () => {
 			const projectsStore = mockedStore(useProjectsStore);
 			projectsStore.teamProjectsLimit = -1;
 			projectsStore.isTeamProjectFeatureEnabled = true;
-			projectsStore.personalProject = { id: 'personal-project', scopes: [] } as Project;
+			// Personal has no mcpServer:create, so its submenu item is disabled.
+			projectsStore.personalProject = {
+				id: 'personal-project',
+				scopes: ['workflow:create'],
+			} as Project;
 			projectsStore.myProjects = [
 				{ id: 'team-1', name: 'Team', type: 'team', scopes: ['mcpServer:create'] },
 			] as ProjectListItem[];
