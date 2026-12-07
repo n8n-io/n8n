@@ -4,6 +4,8 @@ import AppBanners from '@/app/components/app/AppBanners.vue';
 import AppModals from '@/app/components/app/AppModals.vue';
 import AppCommandBar from '@/app/components/app/AppCommandBar.vue';
 import AppLayout from '@/app/components/app/AppLayout.vue';
+import AppNavigation from '@/app/components/appNavigation/AppNavigation.vue';
+import { appSidebarTarget } from '@/app/components/app/appSidebarTarget';
 import { useStandaloneAgentChat } from '@/features/agents/composables/useStandaloneAgentChat';
 import { useBannersStore } from '@/features/shared/banners/banners.store';
 import AppChatPanel from '@/app/components/app/AppChatPanel.vue';
@@ -164,6 +166,10 @@ useExposeCssVar('--ask-assistant--floating-button--margin-bottom', askAiFloating
 		<AppLayout @mounted="setLayoutRef">
 			<RouterView />
 		</AppLayout>
+		<!-- One navigation for every layout, so a change of layout does not draw the rail again. -->
+		<Teleport v-if="appSidebarTarget" :to="appSidebarTarget">
+			<AppNavigation />
+		</Teleport>
 		<AppModals />
 		<AppCommandBar v-if="!isStandaloneAgentChat" />
 		<template #overlays>

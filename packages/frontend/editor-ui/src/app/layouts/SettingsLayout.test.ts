@@ -14,19 +14,17 @@ const renderComponent = createComponentRenderer(SettingsLayout, {
 	pinia: createTestingPinia(),
 	global: {
 		stubs: {
-			AppNavigation: { template: '<nav data-test-id="app-navigation" />' },
+			AppSidebar: { template: '<div data-test-id="app-sidebar" />' },
 			LayoutRouterView: { template: '<div>Settings Content</div>' },
 		},
 	},
 });
 
 describe('SettingsLayout', () => {
-	it('shows the app navigation in the sidebar, which lists the settings pages', () => {
+	it('holds the place of the app navigation in the sidebar, which lists the settings pages', () => {
 		const { getByTestId, container } = renderComponent();
 
-		expect(container.querySelector('aside#sidebar')).toContainElement(
-			getByTestId('app-navigation'),
-		);
+		expect(container.querySelector('aside#sidebar')).toContainElement(getByTestId('app-sidebar'));
 	});
 
 	it('loads the Gateway credits balance for the settings panel', () => {

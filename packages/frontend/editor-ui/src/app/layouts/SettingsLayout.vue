@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import BaseLayout from './BaseLayout.vue';
 import LayoutRouterView from '@/app/components/app/LayoutRouterView.vue';
-import AppNavigation from '@/app/components/appNavigation/AppNavigation.vue';
+import AppSidebar from '@/app/components/app/AppSidebar.vue';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { onMounted } from 'vue';
 
@@ -16,7 +16,7 @@ onMounted(() => {
 	<!-- The navigation panel lists the settings pages, as it lists the pages of other rail items. -->
 	<BaseLayout inset>
 		<template #sidebar>
-			<AppNavigation />
+			<AppSidebar />
 		</template>
 
 		<div :class="$style.contentContainer">
