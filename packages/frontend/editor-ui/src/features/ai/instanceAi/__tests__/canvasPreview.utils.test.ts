@@ -40,8 +40,8 @@ const getActiveSelectedAgentIds = (node: InstanceAiAgentNode) =>
 	utils.getActiveSelectedAgentIds(turns(node));
 const getLatestSkillArtifactResult = (node: InstanceAiAgentNode) =>
 	utils.getLatestSkillArtifactResult(turns(node));
-const getLatestAppCommitResult = (node: InstanceAiAgentNode) =>
-	utils.getLatestAppCommitResult(turns(node));
+const getLatestAppArtifactResult = (node: InstanceAiAgentNode) =>
+	utils.getLatestAppArtifactResult(turns(node));
 const getAppWriteVersionIds = (node: InstanceAiAgentNode) =>
 	utils.getAppWriteVersionIds(turns(node));
 
@@ -1668,8 +1668,8 @@ describe('getAppWriteVersionIds', () => {
 	});
 });
 
-describe('getLatestAppCommitResult', () => {
-	test('returns the latest app commit, also from a child agent', () => {
+describe('getLatestAppArtifactResult', () => {
+	test('returns the latest app write, also from a child agent', () => {
 		const root = makeAgentNode({
 			toolCalls: [
 				makeToolCall({
@@ -1694,33 +1694,12 @@ describe('getLatestAppCommitResult', () => {
 			],
 		});
 
-		expect(getLatestAppCommitResult(root)).toEqual({
+		expect(getLatestAppArtifactResult(root)).toEqual({
 			appId: 'app-2',
 			name: 'Two',
 			projectId: 'project-1',
 			toolCallId: 'tc-commit',
 		});
-	});
-
-	test('ignores a created app', () => {
-		const root = makeAgentNode({
-			toolCalls: [
-				makeToolCall({
-					toolCallId: 'tc-commit',
-					toolName: 'commit_app',
-					args: { appId: 'app-1' },
-					result: { app: { id: 'app-1', name: 'One', projectId: 'project-1' } },
-				}),
-				makeToolCall({
-					toolCallId: 'tc-create',
-					toolName: 'create_app',
-					args: {},
-					result: { app: { id: 'app-2', name: 'Two', projectId: 'project-1' } },
-				}),
-			],
-		});
-
-		expect(getLatestAppCommitResult(root)?.toolCallId).toBe('tc-commit');
 	});
 });
 

@@ -536,15 +536,11 @@ export function isAppInLiveTurn(turns: readonly ArtifactTurn[], appId: string): 
 	);
 }
 
-/** The latest app that the assistant committed with the app tools. */
-export function getLatestAppCommitResult(
+/** The latest app that the assistant created or committed with the app tools. */
+export function getLatestAppArtifactResult(
 	turns: readonly ArtifactTurn[],
 ): ToolArtifactResult<AppArtifact> | undefined {
-	return getLatestToolArtifactResult(turns, (tc) =>
-		tc.toolName === SHARED_BUILDER_TOOL_NAMES.COMMIT_APP
-			? getAppArtifactFromToolCall(tc)
-			: undefined,
-	);
+	return getLatestToolArtifactResult(turns, getAppArtifactFromToolCall);
 }
 
 /** `DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS` in `@n8n/instance-ai`, which the editor does not import. */
