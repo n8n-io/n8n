@@ -107,6 +107,29 @@ jobs:
       n8n_version: ${{ needs.determine-version-info.outputs.version }}
     secrets: inherit
 
+  build-assistant-amd64-volume:
+    name: Build Assistant volume (AMD64)
+    needs: [determine-version-info, publish-to-npm, publish-to-docker-hub]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-build-volume-reusable.yml
+    with:
+      recipe: assistant
+      version: ${{ needs.determine-version-info.outputs.version }}
+      source-image: ${{ format('{0}@{1}', needs.publish-to-docker-hub.outputs.n8n_image, needs.publish-to-docker-hub.outputs.n8n_digest) }}
+
+  build-assistant-arm64-volume:
+    name: Build Assistant volume (ARM64)
+    needs: [determine-version-info, publish-to-npm, publish-to-docker-hub]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-build-volume-reusable.yml
+    with:
+      recipe: assistant
+      version: ${{ needs.determine-version-info.outputs.version }}
+      architecture: arm64
+      source-image: ${{ format('{0}@{1}', needs.publish-to-docker-hub.outputs.n8n_image, needs.publish-to-docker-hub.outputs.n8n_digest) }}
+
   create-github-release:
     name: Create GitHub Release
     needs: [determine-version-info, publish-to-npm, publish-to-docker-hub]
@@ -119,6 +142,30 @@ jobs:
       commit: ${{ github.event.pull_request.base.ref }}
       is_experimental: ${{ needs.determine-version-info.outputs.release_type == 'rc' }}
     secrets: inherit
+
+  upload-assistant-amd64-volume:
+    name: Attach Assistant volume to release (AMD64)
+    needs: [determine-version-info, create-github-release, build-assistant-amd64-volume]
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/release-upload-volume-reusable.yml
+    with:
+      tag: n8n@${{ needs.determine-version-info.outputs.version }}
+      artifact: ${{ needs.build-assistant-amd64-volume.outputs.artifact }}
+
+  upload-assistant-arm64-volume:
+    name: Attach Assistant volume to release (ARM64)
+    needs: [determine-version-info, create-github-release, build-assistant-arm64-volume]
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/release-upload-volume-reusable.yml
+    with:
+      tag: n8n@${{ needs.determine-version-info.outputs.version }}
+      artifact: ${{ needs.build-assistant-arm64-volume.outputs.artifact }}
 
   move-track-tag:
     name: Move track tag
@@ -219,6 +266,10 @@ jobs:
         move-track-tag,
         promote-stable-tag,
         generate-and-attach-sbom,
+        build-assistant-amd64-volume,
+        build-assistant-arm64-volume,
+        upload-assistant-amd64-volume,
+        upload-assistant-arm64-volume,
         merge-release-tag-to-master,
         merge-release-tag-to-rc-branch,
         post-release,
@@ -237,7 +288,17 @@ jobs:
       - name: Notify Slack
         env:
           SLACK_TOKEN: ${{ secrets.RELEASE_HELPER_SLACK_TOKEN }}
+          JOB_RESULTS: ${{ toJSON(needs) }}
+          VERSION: ${{ needs.determine-version-info.outputs.version }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          failures=$(jq -c '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled")]' <<< "$JOB_RESULTS")
+          jobs=$(jq -r 'map(.key + " (" + .value.result + ")") | join(", ")' <<< "$failures")
+          if jq -e 'all(.[]; .key | test("^(build|upload)-assistant-(amd64|arm64)-volume$"))' <<< "$failures" >/dev/null; then
+            summary="Assistant volume jobs did not complete for n8n@$VERSION"
+          else
+            summary="Release publish failed for n8n@$VERSION"
+          fi
           node .github/scripts/slack/notify.mjs \
             --channel C036AELNMV0 \
-            --text '<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Release publish failed for n8n@${{ needs.determine-version-info.outputs.version }}>. Please go to the actions page and retry failed runs to recover a flake in the release pipeline. <!subteam^S08FYH9C9ME|@release-captain>'
+            --text "<$RUN_URL|$summary>. Jobs: $jobs. Re-run failed jobs to retry. <!subteam^S08FYH9C9ME|@release-captain>"

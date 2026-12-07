@@ -5,7 +5,7 @@ import {
 	type AgentToolGuardrailConfig,
 } from '@n8n/api-types';
 import type { GuardrailToolCallContext } from '@n8n/agents';
-import { AgentsConfig } from '@n8n/config';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import { Logger } from '@n8n/backend-common';
 import { Container, Service } from '@n8n/di';
 import type { INode } from 'n8n-workflow';
@@ -93,7 +93,7 @@ export class ToolGuardrailApprovalService {
 			);
 			return;
 		}
-		if (!this.config.humanReviewEnabled) {
+		if (!(await isHumanReviewEnabled(this.config))) {
 			this.logger.warn(
 				'A guardrail approval request did not route: human approval is not enabled',
 				{

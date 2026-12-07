@@ -270,6 +270,7 @@ export class WorkflowsPublicController {
 				filters: {
 					name: query.name,
 					active: query.active,
+					isArchived: query.isArchived,
 					tagNames: query.tags ? parseTagNames(query.tags) : undefined,
 					projectId: query.projectId,
 				},

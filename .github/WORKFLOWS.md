@@ -181,7 +181,7 @@ These only run if specific files changed:
 | `packages/frontend/@n8n/storybook/**`, design-system, chat             | `release-storybook.yml` | master     |
 | `docs/backend/**`, `packages/@n8n/backend-docs-site/**`                | `release-docs-backend.yml` (PR preview, master deploys to n8n-backend-docs.pages.dev) | master     |
 | `docker/docker-bake.hcl`, `docker/images/n8n-base/Dockerfile`, `docker/images/n8n-base/Dockerfile.debian`, `.github/scripts/docker/base-debian-smoke-check.mjs`, `.github/scripts/docker/bake-inputs-changed.mjs` | `build-base-image.yml` (a push builds only the bases whose inputs changed; a `workflow_dispatch` builds all bases, or only the bake `targets` that it names; publishes from master only) | any        |
-| `docker/docker-bake.hcl`, `docker/images/node-pc/**`, `.github/scripts/docker/bake-inputs-changed.mjs` | `build-node-pc-image.yml` (builds compiled `-dev` images for pointer-compressed Node 26 as `n8nio/node-pc` and stock-configured Node 24 and 26 as `n8nio/node-patched` only when their own inputs changed; independent of `RUNTIME_IMAGE`; publishes from master only; a `workflow_dispatch` on master with `push: true` always builds and publishes all three variants) | any        |
+| `docker/docker-bake.hcl`, `docker/images/node-pc/**`, `.github/scripts/docker/bake-inputs-changed.mjs` | `build-node-pc-image.yml` (builds `n8nio/node-pc` for pointer-compressed Node 26 and `n8nio/node-patched` for Node 24 and 26 on Alpine and Node 26 on Debian; builds each variant when its inputs change, independent of `RUNTIME_IMAGE`; publishes from master only; a `workflow_dispatch` on master with `push: true` builds and publishes all variants) | any        |
 | `**/package.json`, `**/turbo.json`                                     | `build-windows.yml`         | master     |
 | `packages/@n8n/ai-workflow-builder.ee/evaluations/programmatic/python/**` | `test-evals-python.yml`  | any        |
 | `packages/quality/efficiency/scale/benchmark/**`                       | `build-benchmark-image.yml` | master     |
@@ -311,6 +311,27 @@ file a template drops is deleted on the next run while starter-only files
 survive. The run is skipped when `latest` already matches the lockfile; a
 `workflow_dispatch` with `force: true` regenerates anyway.
 
+### Release volumes
+
+After npm and Docker publication, `release-build-volume-reusable.yml` stages
+the Assistant inputs from the published image digest for each architecture. It
+builds and smoke tests AMD64 and ARM64 archives on native runners.
+`release-upload-volume-reusable.yml` waits for the versioned release, attests
+each tested archive, and attaches it. Retry failed volume jobs without
+republishing npm packages or images. A retried upload reuses the same archive
+and never replaces an asset.
+
+Volume failures turn the release workflow red and notify the release Slack
+channel, but they do not block release creation or promotion. The automatic
+starter scaffold refresh waits for a successful workflow run.
+
+Run `release-preview-assistant-volume.yml` manually to download a tested archive
+without changing a GitHub Release. A release-tag preview uses the published
+image. A checkout-only preview does not verify parity with a published image.
+
+See [release volume recipes](../packages/packaging/README.md) for local builds and
+tests.
+
 ### On Merge Queue Removal
 
 | Event                              | Workflow                               | Effect |
@@ -327,24 +348,11 @@ the comment does not send a new notification.
 
 ### Label Triggers
 
-Expensive PR quality checks skip unrelated label events, including `cla-signed`.
-The `Do Not Merge` guard and required validation still run on these events, and
-validation fails if a skipped check already failed on the head commit.
-A `Do Not Merge` label change runs the full quality gate. Relevant PR events share a
-concurrency group for the PR. A newer event cancels the active run. Unrelated
-labels and issue comments use separate groups, so they cannot cancel that run.
-Reviewer assignment also skips unrelated label events before it starts a runner.
-The Codespace preview job applies its concurrency group after its event condition.
-Unrelated labels cannot replace a pending preview operation.
-
-| Label                            | Workflow                         | Effect                                                                       |
-|----------------------------------|----------------------------------|------------------------------------------------------------------------------|
-| `Do Not Merge`                   | `ci-pr-quality.yml`              | Re-runs the quality gate when the label is added or removed                  |
-| `Auto-assign reviewers`          | `ci-owners-assign-reviewers.yml` | Requests review from the teams that own the changed files                    |
-| `Auto-assign required reviewers` | `ci-owners-assign-reviewers.yml` | Requests review from the teams whose required or involved OWNERS rules match |
-| `codespace-preview`              | `util-codespace-preview.yml`     | Runs the PR in a Codespace, comments the URL                                 |
-| `preview:enterprise`             | `util-codespace-preview.yml`     | Re-serves the instance with an enterprise licence                            |
-| `preview:debug`                  | `util-codespace-preview.yml`     | Re-serves the instance with `N8N_LOG_LEVEL=debug`                            |
+| Label                 | Workflow                     | Effect                                             |
+|-----------------------|------------------------------|----------------------------------------------------|
+| `codespace-preview`   | `util-codespace-preview.yml` | Runs the PR in a Codespace, comments the URL        |
+| `preview:enterprise`  | `util-codespace-preview.yml` | Re-serves the instance with an enterprise licence   |
+| `preview:debug`       | `util-codespace-preview.yml` | Re-serves the instance with `N8N_LOG_LEVEL=debug`   |
 
 **Why:** A reviewer gets a running instance of the PR without a Docker build or a
 cloud deploy. The workflow calls `scripts/codespace-preview/preview.mjs`, which keeps one codespace
@@ -968,7 +976,6 @@ Scripts in `.github/scripts/`:
 | `db-test-matrix.mjs`    | DB test matrix from `postgres-versions.json` | `ci-pull-requests.yml` |
 | `find-last-green-commit.mjs` | Newest PR commit that passed the current workflow, for incremental PR runs | `ci-pull-requests.yml` |
 | `quality/check-cubic-config.mjs` | Validate `cubic.yaml` against the vendored cubic schema; enforce its silent agent/character limits. `--refresh` re-pulls the schema | `test-workflow-scripts-reusable.yml`, `util-refresh-cubic-schema.yml` |
-| `quality/preserve-skipped-checks.mjs` | Fail required PR quality validation on unrelated label events if a skipped quality check already failed on the head commit | `ci-pr-quality.yml` |
 | `glob.mjs`              | Builtin-only glob matcher for changed-file paths (`**`, `*`, dot segments) | `quality/check-pr-size.mjs` |
 | `probe-registry.mjs`    | Registry path throughput probe (temporary) | `util-probe-registry.yml` |
 | `cancel-destroyed-merge-group.mjs` | Cancel active `merge_group` runs when GitHub invalidates or dequeues a merge group | `util-cancel-destroyed-merge-group.yml` |
@@ -1167,18 +1174,7 @@ PR number.
 
 **`blacksmith-4vcpu-ubuntu-2204`** - Unit tests (parallelized), linting (parallel file processing), typechecking (CPU-intensive), E2E test shards
 
-**`blacksmith-8vcpu-ubuntu-2204`** - Heavy parallel workloads. The PR `install-and-build` job uses it with the default runner provider. Most PR jobs wait for that job, and a cold build keeps all 4 vCPUs of a smaller runner busy.
-
-### Runner Provider Toggle
-
-The `RUNNER_PROVIDER` repository variable controls runner selection across workflows:
-
-| Value | Behavior |
-|-------|----------|
-| (unset) | Use Blacksmith runners (default) |
-| `github` | Use GitHub-hosted `ubuntu-latest` |
-
-**Note:** When set to `github`, all jobs use `ubuntu-latest` regardless of any runner inputs or defaults specified in reusable workflows. GitHub runners have fewer vCPUs (2 vs 4), so jobs may run slower.
+**`blacksmith-8vcpu-ubuntu-2204`** - Heavy parallel workloads. The PR `install-and-build` job uses an 8 vCPU BMI runner. Most PR jobs wait for that job, and a cold build keeps all 4 vCPUs of a smaller runner busy.
 
 ---
 

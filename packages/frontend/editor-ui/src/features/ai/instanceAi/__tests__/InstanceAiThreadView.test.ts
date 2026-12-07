@@ -271,7 +271,7 @@ const InstanceAiAgentPreviewStub = defineComponent({
 	emits: ['preview-open-change', 'assistant-handoff'],
 	setup(props, { emit }) {
 		const openAgentChatPreview = inject<
-			((agentId: string, projectId: string) => boolean) | undefined
+			((agentId: string, projectId: string, sessionId?: string) => boolean) | undefined
 		>('openAgentChatPreview', undefined);
 
 		return () =>
@@ -326,6 +326,14 @@ const InstanceAiAgentPreviewStub = defineComponent({
 							onClick: () => openAgentChatPreview?.(props.agentId, props.projectId),
 						},
 						'Preview',
+					),
+					h(
+						'button',
+						{
+							'data-test-id': 'instance-ai-agent-preview-card-link',
+							onClick: () => openAgentChatPreview?.(props.agentId, props.projectId, 'card-session'),
+						},
+						'Test run card',
 					),
 					h(
 						'button',
@@ -1306,6 +1314,29 @@ describe('InstanceAiThreadView', () => {
 				'preview-session-1',
 			);
 		});
+	});
+
+	it('drops a clicked test run card session on a later hand-off', async () => {
+		const { getByTestId, user } = await renderAgentArtifact();
+		store.updateThreadMetadata.mockResolvedValueOnce(undefined);
+		const stub = () => getByTestId('instance-ai-agent-preview-stub');
+
+		await user.click(getByTestId('instance-ai-agent-preview-card-link'));
+		expect(stub()).toHaveAttribute('data-preview-session-id', 'card-session');
+
+		await user.click(getByTestId('instance-ai-agent-preview-fix-with-assistant'));
+		expect(stub()).toHaveAttribute('data-preview-session-id', 'preview-session-1');
+	});
+
+	it('drops a clicked test run card session when the test chat dock closes', async () => {
+		const { getByTestId, user } = await renderAgentArtifact();
+
+		await user.click(getByTestId('instance-ai-agent-preview-card-link'));
+		await user.click(getByTestId('instance-ai-agent-preview-close-dock'));
+
+		expect(getByTestId('instance-ai-agent-preview-stub')).not.toHaveAttribute(
+			'data-preview-session-id',
+		);
 	});
 
 	// The edit/accept distinction is the point of prompt_modified, so assert the
@@ -3159,7 +3190,21 @@ describe('InstanceAiThreadView', () => {
 			);
 		});
 
-		it('shows no wave and no pill in the control arm', async () => {
+		it('shows the building wave over a saved workflow in the control arm', async () => {
+			mockedStore(usePostHog).getVariant.mockImplementation((name) =>
+				name === INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.name ? 'control' : undefined,
+			);
+			seedWorkflowArtifact();
+			const { findByTestId, queryByTestId } = renderView({ props: { threadId: 'thread-1' } });
+			await findByTestId('instance-ai-workflow-preview-stub');
+
+			thread.isStreaming = true;
+
+			await findByTestId('instance-ai-draft-building-wave');
+			expect(queryByTestId('instance-ai-canvas-waiting-pill')).toBeNull();
+		});
+
+		it('keeps the wave and shows no pill in the control arm while the run waits on the user', async () => {
 			mockedStore(usePostHog).getVariant.mockImplementation((name) =>
 				name === INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.name ? 'control' : undefined,
 			);
@@ -3169,10 +3214,55 @@ describe('InstanceAiThreadView', () => {
 
 			thread.isStreaming = true;
 			thread.isAwaitingUserInput = true;
+
+			await findByTestId('instance-ai-draft-building-wave');
+			expect(queryByTestId('instance-ai-canvas-waiting-pill')).toBeNull();
+		});
+
+		it('shows no wave in the control arm over a workflow that a background builder does not lock', async () => {
+			mockedStore(usePostHog).getVariant.mockImplementation((name) =>
+				name === INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.name ? 'control' : undefined,
+			);
+			seedWorkflowArtifact();
+			thread.messages = [
+				...thread.messages,
+				{
+					id: 'msg-background',
+					runId: 'run-1',
+					role: 'assistant',
+					content: '',
+					reasoning: '',
+					isStreaming: false,
+					createdAt: '2026-04-01T00:00:01.000Z',
+					agentTree: {
+						runId: 'run-1',
+						agentId: 'agent-root',
+						role: 'orchestrator',
+						status: 'completed',
+						textContent: '',
+						reasoning: '',
+						timeline: [],
+						toolCalls: [],
+						children: [
+							{
+								agentId: 'builder-1',
+								role: 'workflow-builder',
+								status: 'active',
+								textContent: '',
+								reasoning: '',
+								timeline: [],
+								toolCalls: [],
+								children: [],
+							},
+						],
+					},
+				},
+			] as typeof thread.messages;
+			const { findByTestId, queryByTestId } = renderView({ props: { threadId: 'thread-1' } });
+			await findByTestId('instance-ai-workflow-preview-stub');
 			await flushPromises();
 
 			expect(queryByTestId('instance-ai-draft-building-wave')).toBeNull();
-			expect(queryByTestId('instance-ai-canvas-waiting-pill')).toBeNull();
 		});
 
 		it('hides the building wave over the saved workflow while the run waits on the user', async () => {

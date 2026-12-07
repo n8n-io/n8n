@@ -684,7 +684,7 @@ export class Telemetry implements TelemetryTracker {
 			return;
 		}
 
-		if (typeof event !== 'string' && !user_id) {
+		if (typeof event !== 'string' && !user_id && !event.userIdOptional) {
 			this.warnAboutMissingUserId(eventName);
 		}
 

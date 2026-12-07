@@ -93,7 +93,9 @@ function setup() {
 	turnInput.onInputAccepted.mockResolvedValue(undefined);
 	const agent = {
 		name: 'assistant',
-		snapshot: { model: { provider: 'anthropic', name: 'claude-sonnet' } },
+		snapshot: {
+			model: { provider: 'anthropic', name: 'claude-sonnet' },
+		},
 	};
 	const agentFactory = mock<AssistantAgentFactory>();
 	agentFactory.createAgent.mockResolvedValue(
@@ -194,6 +196,8 @@ function startTurn(
 		sessionGrants: mock<SystemAgentStartTurn['sessionGrants']>(),
 		readAttachment: vi.fn(async () => undefined),
 		readFile: vi.fn(async () => undefined),
+		readFileBinary: vi.fn(async () => undefined),
+		storeWorkflowFile: vi.fn(async () => undefined),
 		executionId: 'exec-1',
 		message: 'Build a digest',
 		attachments: [],
@@ -761,19 +765,52 @@ describe('AssistantAgentProvider', () => {
 		});
 
 		it.each([
-			['anthropic', 'image/png', true],
-			['anthropic', 'application/pdf', true],
-			['anthropic', 'image/svg+xml', false],
-			['xai', 'image/png', false],
-			['xai', 'application/pdf', false],
-		])('with a %s model, lets the model view %s: %s', async (modelProvider, mimeType, viewable) => {
-			const { provider, environment, agent } = setup();
-			// The provider of the built agent decides, as for the file store of the runtime.
-			agent.snapshot.model.provider = modelProvider;
+			['anthropic', 'claude-sonnet', 'image/png', true],
+			['anthropic', 'claude-sonnet', 'application/pdf', true],
+			['anthropic', 'claude-sonnet', 'image/svg+xml', false],
+			['google-vertex', 'gemini-4-neon', 'image/png', true],
+			['google-vertex', 'gemini-4-neon', 'application/pdf', true],
+			['google-vertex', 'claude-opus-5-5', 'image/png', true],
+			['google-vertex', 'claude-opus-5-5', 'application/pdf', true],
+			['google-vertex', 'unknown-model', 'image/png', false],
+			['xai', 'grok-4', 'image/png', false],
+			['xai', 'grok-4', 'application/pdf', false],
+		])(
+			'with a %s/%s model, lets the model view %s: %s',
+			async (modelProvider, modelName, mimeType, viewable) => {
+				const { provider, environment, agent } = setup();
+				// The model capabilities of the built agent decide, as for the file store of the runtime.
+				agent.snapshot.model.provider = modelProvider;
+				agent.snapshot.model.name = modelName;
 
-			await provider.prepareTurn(startTurn());
+				await provider.prepareTurn(startTurn());
 
-			expect(environment.context.storedFiles?.canView?.(mimeType)).toBe(viewable);
+				expect(environment.context.storedFiles?.canView?.(mimeType)).toBe(viewable);
+			},
+		);
+
+		it('lets workflow runs take and return the files of the thread through the turn', async () => {
+			const { provider, environment } = setup();
+			const binary = { id: 'filesystem-v2:a', data: 'filesystem-v2', mimeType: 'image/png' };
+			const stored = { fileId: 'out-1', fileName: 'a.png', mimeType: 'image/png', sizeBytes: 3 };
+			const turn = startTurn({
+				readFileBinary: vi.fn(async () => binary),
+				storeWorkflowFile: vi.fn(async () => stored),
+			});
+
+			await provider.prepareTurn(turn);
+
+			const { storedFiles } = environment.context;
+			await expect(storedFiles?.readBinary?.('att-1')).resolves.toBe(binary);
+			const source = { workflowId: 'wf-1' };
+			await expect(storedFiles?.storeWorkflowFile?.(binary, source)).resolves.toBe(stored);
+			expect(turn.readFileBinary).toHaveBeenCalledWith('att-1');
+			expect(turn.storeWorkflowFile).toHaveBeenCalledWith(binary, source, undefined);
+			// At the file cap, the store only looks up a file that the run passed on.
+			await storedFiles?.storeWorkflowFile?.(binary, source, { passedOnOnly: true });
+			expect(turn.storeWorkflowFile).toHaveBeenLastCalledWith(binary, source, {
+				passedOnOnly: true,
+			});
 		});
 
 		describe('storing a file of outputs/', () => {
@@ -851,6 +888,8 @@ describe('AssistantAgentProvider', () => {
 				checkpointStore: start.checkpointStore,
 				sessionGrants: start.sessionGrants,
 				readFile: vi.fn(async () => stored),
+				readFileBinary: vi.fn(async () => undefined),
+				storeWorkflowFile: vi.fn(async () => undefined),
 				runId: 'agent-run-1',
 				toolCallId: 'tool-call-1',
 				checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -1152,7 +1191,7 @@ describe('AssistantAgentProvider', () => {
 			const scope = { thread_id: 'thread-1', runtime: 'agents' };
 			const text = (delta: string) => ({ type: 'text-delta', delta }) as never;
 
-			it('sends the reply and the run events of a completed turn', async () => {
+			it('sends the run events of a completed turn, without the reply text', async () => {
 				const { provider, telemetry } = setup();
 
 				const handle = await provider.prepareTurn(startTurn());
@@ -1160,8 +1199,8 @@ describe('AssistantAgentProvider', () => {
 				handle.onChunk?.(text('is ready.'));
 				await handle.onSettled?.({ executionId: 'exec-1', status: 'completed' });
 
-				expect(telemetry.track.mock.calls).toEqual([
-					['Builder sent message', { ...scope, message: 'Your digest is ready.' }],
+				expect(telemetry.track.mock.calls).toStrictEqual([
+					['Builder sent message', scope],
 					['Builder satisfied user intent', scope],
 					[
 						'instance_ai_run_finished',
@@ -1176,7 +1215,7 @@ describe('AssistantAgentProvider', () => {
 				]);
 			});
 
-			it('sends only the text before the card of a suspended turn', async () => {
+			it('sends an intermediate message event for a suspended turn that wrote text', async () => {
 				const { provider, telemetry } = setup();
 
 				const handle = await provider.prepareTurn(startTurn());
@@ -1184,10 +1223,7 @@ describe('AssistantAgentProvider', () => {
 				await handle.onSettled?.({ executionId: 'exec-1', status: 'suspended' });
 
 				expect(telemetry.track.mock.calls).toEqual([
-					[
-						'Builder sent message',
-						{ ...scope, message: 'One question first.', is_intermediate: true },
-					],
+					['Builder sent message', { ...scope, is_intermediate: true }],
 				]);
 			});
 
@@ -1217,17 +1253,14 @@ describe('AssistantAgentProvider', () => {
 
 				expect(telemetry.track.mock.calls).toEqual([
 					['instance_ai_run_finished', { ...run, status: 'error' }],
-					[
-						'Builder generation errored',
-						{ ...run, error_message: 'No sandbox', error_source: 'exception' },
-					],
+					['Builder generation errored', { ...run, error_source: 'exception' }],
 				]);
 			});
 
 			it.each([
 				['stream', true],
 				['exception', false],
-			] as const)('sends the error of a turn that errored (%s)', async (source, inStream) => {
+			] as const)('sends no error text for a turn that errored (%s)', async (source, inStream) => {
 				const { provider, telemetry } = setup();
 				const error = new Error('Model overloaded');
 				const run = {
@@ -1241,12 +1274,9 @@ describe('AssistantAgentProvider', () => {
 				if (inStream) handle.onChunk?.({ type: 'error', error } as never);
 				await handle.onSettled?.({ executionId: 'exec-1', status: 'errored', error });
 
-				expect(telemetry.track.mock.calls).toEqual([
+				expect(telemetry.track.mock.calls).toStrictEqual([
 					['instance_ai_run_finished', { ...run, status: 'error' }],
-					[
-						'Builder generation errored',
-						{ ...run, error_message: 'Model overloaded', error_source: source },
-					],
+					['Builder generation errored', { ...run, error_source: source }],
 				]);
 			});
 
@@ -1342,6 +1372,8 @@ describe('AssistantAgentProvider', () => {
 					checkpointStore,
 					sessionGrants: start.sessionGrants,
 					readFile: vi.fn(async () => undefined),
+					readFileBinary: vi.fn(async () => undefined),
+					storeWorkflowFile: vi.fn(async () => undefined),
 					runId: 'agent-run-1',
 					toolCallId: 'tc-1',
 					checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -1521,6 +1553,8 @@ describe('AssistantAgentProvider', () => {
 					checkpointStore: start.checkpointStore,
 					sessionGrants: start.sessionGrants,
 					readFile: vi.fn(async () => undefined),
+					readFileBinary: vi.fn(async () => undefined),
+					storeWorkflowFile: vi.fn(async () => undefined),
 					runId: 'agent-run-1',
 					toolCallId: 'tc-1',
 					checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -1892,6 +1926,8 @@ describe('AssistantAgentProvider', () => {
 				checkpointStore: start.checkpointStore,
 				sessionGrants: start.sessionGrants,
 				readFile: start.readFile,
+				readFileBinary: start.readFileBinary,
+				storeWorkflowFile: start.storeWorkflowFile,
 				runId: 'agent-run-1',
 				toolCallId: 'tool-call-1',
 				checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -2041,6 +2077,8 @@ describe('AssistantAgentProvider', () => {
 					checkpointStore: start.checkpointStore,
 					sessionGrants: start.sessionGrants,
 					readFile: start.readFile,
+					readFileBinary: start.readFileBinary,
+					storeWorkflowFile: start.storeWorkflowFile,
 					runId: 'agent-run-1',
 					toolCallId: 'tool-call-1',
 					checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -2155,6 +2193,8 @@ describe('AssistantAgentProvider', () => {
 						checkpointStore: start.checkpointStore,
 						sessionGrants: start.sessionGrants,
 						readFile: start.readFile,
+						readFileBinary: start.readFileBinary,
+						storeWorkflowFile: start.storeWorkflowFile,
 						runId: 'agent-run-1',
 						toolCallId: 'tool-call-1',
 						checkpointHostMetadata: {

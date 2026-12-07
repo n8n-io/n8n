@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { SerializableAgentState, Workspace } from '@n8n/agents';
-import type { AgentSseEvent } from '@n8n/api-types';
+import { resolveModelCapabilities, type AgentSseEvent } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { TransactionRunner, User } from '@n8n/db';
 import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
@@ -9,6 +9,7 @@ import { mock } from 'vitest-mock-extended';
 import { FileNotFoundError } from 'n8n-core';
 import { Readable } from 'node:stream';
 
+import type { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { AgentChatAttachmentService } from '../../agent-chat-attachment.service';
@@ -16,6 +17,7 @@ import type { AgentChatExecutionService } from '../../agent-chat-execution.servi
 import { AgentConversationStateService } from '../../agent-conversation-state.service';
 import { AgentFormattedTurnError } from '../../agent-formatted-turn.error';
 import type { AgentExecutionService } from '../../agent-execution.service';
+import type { AgentFileBridge } from '../../agent-file-bridge.service';
 import type { AgentSandboxFilesService } from '../../agent-sandbox-files.service';
 import { toChatErrorEvent } from '../../agent-sse-stream';
 import { AgentTurnAlreadyRunningError } from '../../agent-turn-already-running.error';
@@ -120,6 +122,10 @@ function setup(
 	const threadGrants = mock<AgentThreadGrantRepository>();
 	const sandboxFiles = mock<AgentSandboxFilesService>({ maxImportBytes: 200 * 1024 * 1024 });
 	sandboxFiles.isEnabled.mockResolvedValue(false);
+	const fileBridge = mock<AgentFileBridge>();
+	const binaryDataAccess = mock<BinaryDataAccessService>();
+	binaryDataAccess.assertIsAllowed.mockRejectedValue(new Error('not allowed'));
+	attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(null);
 
 	const onChunk = vi.fn();
 	const onSettled = vi.fn(async () => {});
@@ -127,7 +133,9 @@ function setup(
 		agent: {
 			name: 'runtime-agent',
 			fileStore: vi.fn(),
-			snapshot: { model: { provider: 'anthropic' } },
+			snapshot: {
+				model: { provider: 'anthropic', name: null },
+			},
 		} as unknown as SystemAgentTurnHandle['agent'],
 		input: 'model input',
 		hostMetadata: { turnOptions: { runId: 'host-run-1' } },
@@ -177,6 +185,8 @@ function setup(
 		n8nMemory,
 		threadGrants,
 		sandboxFiles,
+		fileBridge,
+		binaryDataAccess,
 	);
 
 	return {
@@ -202,6 +212,8 @@ function setup(
 		agentCheckpointStore,
 		threadGrants,
 		sandboxFiles,
+		fileBridge,
+		binaryDataAccess,
 	};
 }
 
@@ -825,7 +837,7 @@ describe('SystemAgentExecutionService', () => {
 				expect(attachmentService.getForSystemAgent).toHaveBeenCalledWith('f1', {
 					agentId: AGENT_ID,
 					resourceId: 'system-chat:user-1',
-					sources: ['system_chat', 'sandbox'],
+					sources: ['system_chat', 'sandbox', 'tool'],
 				});
 				attachmentService.getForSystemAgent.mockResolvedValueOnce({
 					id: 'f2',
@@ -959,7 +971,7 @@ describe('SystemAgentExecutionService', () => {
 				expect(attachmentService.getForSystemAgent).toHaveBeenCalledWith('att-1', {
 					agentId: AGENT_ID,
 					resourceId: 'system-chat:user-1',
-					sources: ['system_chat', 'sandbox'],
+					sources: ['system_chat', 'sandbox', 'tool'],
 				});
 			});
 
@@ -1025,7 +1037,7 @@ describe('SystemAgentExecutionService', () => {
 				expect(attachmentService.getForSystemAgent).toHaveBeenCalledWith('att-earlier', {
 					agentId: AGENT_ID,
 					resourceId: 'system-chat:user-1',
-					sources: ['system_chat', 'sandbox'],
+					sources: ['system_chat', 'sandbox', 'tool'],
 				});
 			});
 
@@ -1042,17 +1054,225 @@ describe('SystemAgentExecutionService', () => {
 				};
 				attachmentService.listForSystemAgentThread.mockResolvedValue([
 					{ ...file, fileId: 'out-1', source: 'sandbox' },
+					{ ...file, fileId: 'run-1', source: 'tool' },
 					{ ...file, fileId: 'up-1', source: 'system_chat' },
 				]);
 
 				await expect(turnFiles?.listFiles()).resolves.toEqual([
 					{ ...file, fileId: 'out-1', origin: 'sandbox' },
+					{ ...file, fileId: 'run-1', origin: 'workflow' },
 					{ ...file, fileId: 'up-1', origin: 'upload' },
 				]);
 				expect(attachmentService.listForSystemAgentThread).toHaveBeenCalledWith('thread-1', {
 					agentId: AGENT_ID,
 					resourceId: 'system-chat:user-1',
-					sources: ['system_chat', 'sandbox'],
+					sources: ['system_chat', 'sandbox', 'tool'],
+				});
+			});
+
+			it('gives a file of the thread as binary data that points to the stored bytes', async () => {
+				const { turn, attachmentService } = await startTurnWithAttachment();
+				attachmentService.getForSystemAgent.mockResolvedValue({
+					id: 'att-1',
+					threadId: 'thread-1',
+					binaryDataId: 'filesystem-v2:agents/att-1',
+					fileName: 'outputs/hat.png',
+					mimeType: 'image/png',
+					fileSizeBytes: 3,
+				} as never);
+				attachmentService.hasStoredData.mockResolvedValue(true);
+
+				await expect(turn.readFileBinary('att-1')).resolves.toEqual({
+					id: 'filesystem-v2:agents/att-1',
+					data: 'filesystem-v2',
+					mimeType: 'image/png',
+					fileName: 'hat.png',
+					fileExtension: 'png',
+					bytes: 3,
+				});
+				expect(attachmentService.getForSystemAgent).toHaveBeenCalledWith('att-1', {
+					agentId: AGENT_ID,
+					resourceId: 'system-chat:user-1',
+					sources: ['system_chat', 'sandbox', 'tool'],
+				});
+			});
+
+			it('gives no binary data for a file of another thread or a file whose bytes are gone', async () => {
+				const { turn, attachmentService } = await startTurnWithAttachment();
+				attachmentService.getForSystemAgent.mockResolvedValueOnce({
+					id: 'att-1',
+					threadId: 'thread-2',
+				} as never);
+				await expect(turn.readFileBinary('att-1')).resolves.toBeUndefined();
+
+				attachmentService.getForSystemAgent.mockResolvedValueOnce({
+					id: 'att-1',
+					threadId: 'thread-1',
+				} as never);
+				attachmentService.hasStoredData.mockResolvedValue(false);
+				await expect(turn.readFileBinary('att-1')).resolves.toBeUndefined();
+			});
+
+			describe('storing a workflow output file', () => {
+				const binary = { id: 'filesystem-v2:run/1', data: 'filesystem-v2', mimeType: 'image/png' };
+				const stored = { fileId: 'f-1', fileName: 'a.png', mimeType: 'image/png', sizeBytes: 3 };
+				const source = { workflowId: 'wf-1', grantedBinaryIds: ['filesystem-v2:granted'] };
+
+				it('stores a binary of the workflow that ran in the system chat of the user', async () => {
+					const { turn, fileBridge, binaryDataAccess } = await startTurnWithAttachment();
+					binaryDataAccess.assertIsAllowed.mockResolvedValue();
+					fileBridge.adoptBinary.mockResolvedValue(stored);
+
+					await expect(turn.storeWorkflowFile(binary, source)).resolves.toBe(stored);
+					expect(binaryDataAccess.assertIsAllowed).toHaveBeenCalledWith(binary.id, 'wf-1', [
+						'filesystem-v2:granted',
+					]);
+					expect(fileBridge.adoptBinary).toHaveBeenCalledWith(
+						binary,
+						{
+							agentId: thread.agentId,
+							projectId: thread.projectId,
+							threadId: 'thread-1',
+							resourceId: 'system-chat:user-1',
+						},
+						undefined,
+						{ reuseSameFile: true },
+					);
+				});
+
+				const threadFile = {
+					id: 'upload-1',
+					fileName: 'a.png',
+					mimeType: 'image/png',
+					fileSizeBytes: 3,
+				} as AgentChatAttachment;
+				const passedOn = { ...binary, fileName: 'a.png' };
+
+				it('gives the file of the thread that a run passed on, marked passedOn, without a copy', async () => {
+					const { turn, fileBridge, attachmentService, binaryDataAccess } =
+						await startTurnWithAttachment();
+					attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(threadFile);
+					attachmentService.hasStoredData.mockResolvedValue(true);
+
+					await expect(turn.storeWorkflowFile(passedOn, source)).resolves.toEqual({
+						fileId: 'upload-1',
+						fileName: 'a.png',
+						mimeType: 'image/png',
+						sizeBytes: 3,
+						passedOn: true,
+					});
+					expect(fileBridge.adoptBinary).not.toHaveBeenCalled();
+					expect(attachmentService.findSystemAgentThreadFileByBinary).toHaveBeenCalledWith(
+						'thread-1',
+						binary.id,
+						{
+							agentId: AGENT_ID,
+							resourceId: 'system-chat:user-1',
+							sources: ['system_chat', 'sandbox', 'tool'],
+						},
+					);
+					expect(binaryDataAccess.assertIsAllowed).not.toHaveBeenCalled();
+				});
+
+				it('stores a new file when a run renames or retypes a file of the thread', async () => {
+					const { turn, fileBridge, attachmentService, binaryDataAccess } =
+						await startTurnWithAttachment();
+					attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(threadFile);
+					attachmentService.hasStoredData.mockResolvedValue(true);
+					fileBridge.adoptBinary.mockResolvedValue(stored);
+
+					for (const changed of [
+						{ ...passedOn, fileName: 'b.png' },
+						{ ...passedOn, mimeType: 'image/jpeg' },
+					]) {
+						await expect(turn.storeWorkflowFile(changed, source)).resolves.toBe(stored);
+						expect(fileBridge.adoptBinary).toHaveBeenLastCalledWith(
+							changed,
+							expect.anything(),
+							undefined,
+							{ reuseSameFile: true },
+						);
+					}
+					// The file of the thread proves access to the bytes.
+					expect(binaryDataAccess.assertIsAllowed).not.toHaveBeenCalled();
+				});
+
+				it('skips a file of the thread whose bytes are gone', async () => {
+					const { turn, fileBridge, attachmentService } = await startTurnWithAttachment();
+					attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(threadFile);
+					attachmentService.hasStoredData.mockResolvedValue(false);
+
+					await expect(turn.storeWorkflowFile(passedOn, source)).resolves.toEqual({
+						fileName: 'a.png',
+						reason: 'the file is no longer stored',
+					});
+					expect(attachmentService.hasStoredData).toHaveBeenCalledWith(threadFile);
+					expect(fileBridge.adoptBinary).not.toHaveBeenCalled();
+				});
+
+				it('skips a binary of another workflow that is not a file of the thread', async () => {
+					const { turn, fileBridge } = await startTurnWithAttachment();
+
+					await expect(
+						turn.storeWorkflowFile({ ...binary, fileName: 'a.png' }, source),
+					).resolves.toEqual({
+						fileName: 'a.png',
+						reason: 'the file does not belong to this workflow',
+					});
+					expect(fileBridge.adoptBinary).not.toHaveBeenCalled();
+				});
+
+				it('skips the file with a reason instead of an error when a lookup fails, because the run already happened', async () => {
+					const { turn, fileBridge, attachmentService } = await startTurnWithAttachment();
+					attachmentService.findSystemAgentThreadFileByBinary.mockRejectedValue(
+						new Error('database down'),
+					);
+
+					await expect(turn.storeWorkflowFile(binary, source)).resolves.toEqual({
+						fileName: 'file',
+						reason: 'the file could not be stored',
+					});
+					expect(fileBridge.adoptBinary).not.toHaveBeenCalled();
+				});
+
+				it('only looks up a passed-on file of the thread with passedOnOnly, and never stores a new file', async () => {
+					const { turn, fileBridge, attachmentService, binaryDataAccess } =
+						await startTurnWithAttachment();
+					attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(threadFile);
+					attachmentService.hasStoredData.mockResolvedValue(true);
+					const passedOnOnly = { passedOnOnly: true };
+
+					await expect(turn.storeWorkflowFile(passedOn, source, passedOnOnly)).resolves.toEqual(
+						expect.objectContaining({ fileId: 'upload-1', passedOn: true }),
+					);
+					await expect(
+						turn.storeWorkflowFile({ ...passedOn, fileName: 'b.png' }, source, passedOnOnly),
+					).resolves.toBeUndefined();
+					attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(null);
+					await expect(
+						turn.storeWorkflowFile(binary, source, passedOnOnly),
+					).resolves.toBeUndefined();
+					expect(fileBridge.adoptBinary).not.toHaveBeenCalled();
+					expect(binaryDataAccess.assertIsAllowed).not.toHaveBeenCalled();
+				});
+
+				it('skips the file with a reason when storage cannot take it', async () => {
+					const { turn, fileBridge } = await startTurnWithAttachment();
+					// The bridge logs a storage error and gives no file.
+					fileBridge.adoptBinary.mockResolvedValue(undefined);
+
+					await expect(
+						turn.storeWorkflowFile({ data: 'aGk=', mimeType: 'text/plain' }, source),
+					).resolves.toEqual({ fileName: 'file', reason: 'the file could not be stored' });
+				});
+
+				it('stores inline binary data without an access check', async () => {
+					const { turn, fileBridge, binaryDataAccess } = await startTurnWithAttachment();
+					const inline = { data: 'aGk=', mimeType: 'text/plain' };
+					fileBridge.adoptBinary.mockResolvedValue(stored);
+
+					await expect(turn.storeWorkflowFile(inline, source)).resolves.toBe(stored);
+					expect(binaryDataAccess.assertIsAllowed).not.toHaveBeenCalled();
 				});
 			});
 
@@ -1099,9 +1319,25 @@ describe('SystemAgentExecutionService', () => {
 
 			expect(attachmentService.getFileStore).toHaveBeenCalledWith(
 				{ agentId: AGENT_ID, projectId: 'project-1' },
-				'anthropic',
+				resolveModelCapabilities('anthropic').attachments,
 			);
 			expect(handle.agent.fileStore).toHaveBeenCalledWith(store);
+		});
+
+		it('passes resolved model attachment capabilities to the attachment store for multi-vendor gateways', async () => {
+			const { service, handle, attachmentService } = setup([textChunk]);
+			Object.assign(handle.agent.snapshot, {
+				model: { provider: 'google-vertex', name: 'gemini-4-neon' },
+			});
+			const store = mock<ReturnType<AgentChatAttachmentService['getFileStore']>>();
+			attachmentService.getFileStore.mockReturnValue(store);
+
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+			expect(attachmentService.getFileStore).toHaveBeenCalledWith(
+				{ agentId: AGENT_ID, projectId: 'project-1' },
+				{ image: true, pdf: true, audio: true },
+			);
 		});
 
 		it('keeps the host persistence when the provider run options set one', async () => {

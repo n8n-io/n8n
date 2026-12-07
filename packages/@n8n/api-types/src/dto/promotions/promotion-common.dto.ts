@@ -44,3 +44,13 @@ export const expectedPreviewRevisionSchema = z
 			'The `revision` of the reviewed preview. The operation builds the preview again. ' +
 			'When it differs, the operation returns status `preview-changed` and changes nothing.',
 	});
+
+export const confirmPromoteMissingDependenciesSchema = z
+	.boolean()
+	.optional()
+	.openapi({
+		description:
+			'Promotes without the dependencies in `missingDependencies`. ' +
+			'Without it, a Promote that has missing dependencies returns status `missing-dependencies` and pushes nothing. ' +
+			'Without `expectedPreviewRevision`, it covers every missing dependency when the Promote runs, including those that are not in the reviewed result.',
+	});

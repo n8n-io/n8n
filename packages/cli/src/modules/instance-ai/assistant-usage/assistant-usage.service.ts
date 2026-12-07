@@ -50,11 +50,11 @@ function toTokenRows(
 }
 
 /**
- * Records what users do with the n8n Assistant on the Agents runtime, and what
- * the Assistant does for them: the actions that Auto mode approves, the resources
- * that it creates and changes, and the tokens of its model calls. The records
- * outlive threads, so the history stays when users delete their conversations.
- * Each record is best effort: a failure is logged, and never affects the turn.
+ * Records what users do with the n8n Assistant, and what the Assistant does for
+ * them: the actions that Auto mode approves, the resources that it creates and
+ * changes, and the tokens of its model calls. The records outlive threads, so the
+ * history stays when users delete their conversations. Each record is best
+ * effort: a failure is logged, and never affects the turn.
  */
 @Service()
 export class AssistantUsageService {

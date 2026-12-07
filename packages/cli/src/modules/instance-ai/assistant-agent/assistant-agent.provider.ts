@@ -18,7 +18,9 @@ import {
 	type InstanceAiResourceAttachment,
 	type InstanceAiThreadSubject,
 	type InstanceAiWorkflowAttachment,
-	isAttachmentMediaTypeSupported,
+	type ProviderAttachmentCapabilities,
+	isMediaTypeSupportedByCapabilities,
+	resolveModelCapabilities,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig, type AiConfig } from '@n8n/config';
@@ -55,7 +57,7 @@ import type {
 } from '@/modules/agents/system-agents/system-agent.types';
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import { TelemetryProxy } from '@n8n/backend-services';
-import { redactTelemetryText, TELEMETRY_EVENT } from '@n8n/telemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 
 import { buildPreferencesAppliedTelemetry } from '../ai-preferences-telemetry';
@@ -342,7 +344,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			this.trackRunEnd(
 				{ threadId: turn.thread.id, userId: turn.user.id, runId: options.runId },
 				aborted ? 'cancelled' : 'errored',
-				{ error, errorSource: 'exception' },
+				{ errorSource: 'exception' },
 			);
 			this.errorReporter.endRun(options.runId, errorReporting);
 			await trace?.finish({ status: aborted ? 'cancelled' : 'errored', error });
@@ -407,13 +409,17 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		const { sandboxFiles } = turn;
 		// Set when the agent is built, before any tool runs. The tools are built
 		// with the agent, so `canView` must exist before then.
-		const model: { provider?: string } = {};
+		const model: { attachments?: ProviderAttachmentCapabilities } = {};
 		environment.context.storedFiles = {
 			read: async (fileId) => await turn.readFile(fileId),
+			// Workflow runs take conversation files and return their files, as the workflow tools of project agents do.
+			readBinary: async (fileId) => await turn.readFileBinary(fileId),
+			storeWorkflowFile: async (binary, source, options) =>
+				await turn.storeWorkflowFile(binary, source, options),
 			// The files list of the chat has the same flag.
 			...(sandboxFiles ? { list: async () => await sandboxFiles.listFiles() } : {}),
 			// The same check as the file store, which loads only these types for the model.
-			canView: (mimeType) => isAttachmentMediaTypeSupported(model.provider, mimeType),
+			canView: (mimeType) => isMediaTypeSupportedByCapabilities(model.attachments, mimeType),
 		};
 		if (sandboxFiles) {
 			const { context } = environment;
@@ -474,7 +480,9 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			generateTitle: true,
 			...(trace ? { tracing: trace.context } : {}),
 		});
-		model.provider = agent.snapshot.model.provider ?? undefined;
+		const { provider, name } = agent.snapshot.model;
+		const modelId = provider && name ? `${provider}/${name}` : (provider ?? undefined);
+		model.attachments = resolveModelCapabilities(modelId).attachments;
 		if (turn.type === 'start') await this.snapshotAttachedAgents(environment, contextAttachments);
 
 		// The setup card that this resume answers, when it answers one.
@@ -699,13 +707,14 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	/**
 	 * Sends the events of a settled turn segment, as the current runtime does.
-	 * A suspended segment reports only the text before its card. Only a start
-	 * turn has preferences, so a resume does not report them again.
+	 * A suspended segment sends the message event only when it wrote text before
+	 * its card. Only a start turn has preferences, so a resume does not report
+	 * them again.
 	 */
 	private trackSettledTurn(
 		turn: SystemAgentTurn<AssistantSandboxLease>,
 		runId: string,
-		{ status, error }: SystemAgentTurnOutcome,
+		{ status }: SystemAgentTurnOutcome,
 		segment: {
 			errorSource: 'stream' | 'exception';
 			modelId: ModelConfig;
@@ -741,13 +750,12 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		if (status === 'completed' || (status === 'suspended' && segment.replyText)) {
 			this.telemetry.track('Builder sent message', {
 				...scope,
-				message: redactTelemetryText(segment.replyText),
 				...(status === 'suspended' ? { is_intermediate: true } : {}),
 			});
 		}
 		if (status === 'completed') this.telemetry.track('Builder satisfied user intent', scope);
 		if (status !== 'suspended') {
-			this.trackRunEnd({ threadId, userId, runId }, status, { ...segment, error });
+			this.trackRunEnd({ threadId, userId, runId }, status, segment);
 		}
 	}
 
@@ -758,7 +766,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		details: {
 			promptVersion?: string;
 			modelId?: ModelConfig;
-			error?: unknown;
 			errorSource?: 'stream' | 'exception';
 		} = {},
 	): void {
@@ -778,9 +785,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		if (status !== 'errored') return;
 		this.telemetry.track('Builder generation errored', {
 			...props,
-			error_message: redactTelemetryText(
-				details.error === undefined ? 'unknown' : getErrorMessage(details.error),
-			),
 			error_source: details.errorSource,
 		});
 	}

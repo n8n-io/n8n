@@ -23,6 +23,7 @@ import { AgentDefinitionService } from './agent-definition.service';
 import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentSetupCompletionService } from './agent-setup-completion.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import { AgentSkillVersionTelemetryService } from './agent-skill-version-telemetry.service';
 import type { Agent, ProjectAgent } from './entities/agent.entity';
 import { toAgentDocument, type AgentSkillRefs } from './json-config/agent-document';
 import {
@@ -142,6 +143,7 @@ export class AgentIntegrationPersistenceService {
 		private readonly definitionService: AgentDefinitionService,
 		private readonly transactionRunner: TransactionRunner,
 		private readonly urlService: UrlService,
+		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
 	) {}
 
 	/**
@@ -242,13 +244,15 @@ export class AgentIntegrationPersistenceService {
 		return parseResult.data;
 	}
 
-	private recordIntegrationMutation(
+	private async recordIntegrationMutation(
 		agent: ProjectAgent,
 		skillRefs: AgentSkillRefs,
 		previousIntegrations: AgentIntegrationConfig[],
 		context: CredentialIntegrationMutationContext,
-	): void {
+	): Promise<void> {
 		const config = agent.schema ? toAgentDocument(agent.schema, skillRefs) : null;
+		const draftSkillPinState =
+			await this.skillVersionTelemetry.collectDraftSkillPinState(skillRefs);
 		this.modificationTelemetry.record({
 			agent,
 			config,
@@ -261,6 +265,7 @@ export class AgentIntegrationPersistenceService {
 				previousIntegrations,
 				agent.integrations ?? [],
 			),
+			draftSkillPinState,
 		});
 	}
 	private async applyIntegrationAttempt(
@@ -303,7 +308,7 @@ export class AgentIntegrationPersistenceService {
 		this.runtimeCacheService.clearRuntimes(agent.id);
 		this.eventService.emit('agent-saved', { agentId: agent.id });
 		await written.emitSetupCompleted?.();
-		this.recordIntegrationMutation(agent, skillRefs, current, context);
+		await this.recordIntegrationMutation(agent, skillRefs, current, context);
 
 		return { agent, changed: true, published, ...(removed ? { removed } : {}) };
 	}

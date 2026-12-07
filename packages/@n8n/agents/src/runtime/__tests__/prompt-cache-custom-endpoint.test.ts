@@ -1,4 +1,7 @@
+import { z } from 'zod';
+
 import { Agent } from '../../sdk/agent';
+import { Tool } from '../../sdk/tool';
 import type { StreamChunk } from '../../types';
 import {
 	PROMPT_CACHE_PARAMS_ERROR_MESSAGE,
@@ -96,5 +99,79 @@ describe('OpenAI prompt cache fields', () => {
 
 		expect(errors.length).toBeGreaterThan(0);
 		for (const error of errors) expect(error).toBeInstanceOf(PromptCacheParamsError);
+	});
+});
+
+describe('Anthropic call-level cache marker', () => {
+	const stop = () =>
+		Response.json(
+			{ type: 'error', error: { type: 'invalid_request_error', message: 'stop' } },
+			{ status: 400 },
+		);
+	const callOptions = { providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } } };
+
+	function makeAnthropicAgent(firstReply: () => Response = stop) {
+		const bodies: Array<Record<string, unknown>> = [];
+		const fakeFetch: typeof fetch = async (_input, init) => {
+			if (typeof init?.body !== 'string') return stop();
+			bodies.push(JSON.parse(init.body) as Record<string, unknown>);
+			return bodies.length === 1 ? firstReply() : stop();
+		};
+		const agent = new Agent('anthropic-agent')
+			.model({ id: 'anthropic/claude-sonnet-5-5', apiKey: 'sk-test' })
+			.instructions('You are helpful.')
+			.modelFetch(fakeFetch);
+		return { agent, bodies };
+	}
+
+	it('goes out on the last message, not as a request-level field', async () => {
+		const { agent, bodies } = makeAnthropicAgent();
+
+		await agent.generate('hi', callOptions);
+
+		expect(bodies[0]).not.toHaveProperty('cache_control');
+		expect(bodies[0].messages).toEqual([
+			{
+				role: 'user',
+				content: [{ type: 'text', text: 'hi', cache_control: { type: 'ephemeral' } }],
+			},
+		]);
+	});
+
+	it('goes out on the last tool result of a tool message', async () => {
+		const toolUse = (id: string) => ({ type: 'tool_use', id, name: 'lookup', input: { q: id } });
+		const { agent, bodies } = makeAnthropicAgent(() =>
+			Response.json({
+				id: 'msg_1',
+				type: 'message',
+				role: 'assistant',
+				model: 'claude-sonnet-5-5',
+				content: [toolUse('toolu_1'), toolUse('toolu_2')],
+				stop_reason: 'tool_use',
+				stop_sequence: null,
+				usage: { input_tokens: 1, output_tokens: 1 },
+			}),
+		);
+		agent.tool(
+			new Tool('lookup')
+				.description('Looks up a value')
+				.input(z.object({ q: z.string() }))
+				.handler(async ({ q }) => await Promise.resolve({ value: q }))
+				.build(),
+		);
+
+		await agent.generate('hi', callOptions);
+
+		const messages = bodies[1].messages as Array<{ content: unknown[] }>;
+		expect(bodies[1]).not.toHaveProperty('cache_control');
+		expect(messages.at(-1)?.content).toEqual([
+			{ type: 'tool_result', tool_use_id: 'toolu_1', content: expect.anything() },
+			{
+				type: 'tool_result',
+				tool_use_id: 'toolu_2',
+				content: expect.anything(),
+				cache_control: { type: 'ephemeral' },
+			},
+		]);
 	});
 });

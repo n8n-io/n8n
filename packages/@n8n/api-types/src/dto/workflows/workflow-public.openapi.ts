@@ -333,6 +333,11 @@ export const includeParentFolderOpenApi: ZodOpenAPIMetadata = {
 		'Whether to add `parentFolder` to each workflow. `parentFolder` holds the ID of the folder that contains the workflow, or is `null` at the project root.',
 };
 
+export const isArchivedFilterOpenApi: ZodOpenAPIMetadata = {
+	description:
+		'Whether the workflows are archived. Leave this parameter unset to return archived and non-archived workflows.',
+};
+
 /** `ZodOpenAPIMetadata` is a union, which will not assign into a nested `properties` slot. */
 function nestingDescriptor(schema: Record<string, unknown>): ZodOpenAPIMetadata {
 	return schema;

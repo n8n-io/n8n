@@ -103,6 +103,7 @@ export const AGENT_SESSION_ORIGINS = [
 	'teams',
 	'webhook',
 	'public_api',
+	'mcp_server',
 ] as const;
 
 export type AgentSessionStatus = (typeof AGENT_SESSION_STATUSES)[number];
@@ -710,6 +711,8 @@ const agentListItemShape = {
 	 * skill-only changes without loading the agent.
 	 */
 	skillVersions: agentSkillVersionsSchema.optional(),
+	/** Whether the published version includes n8n Chat (`false` when unpublished). */
+	publishedIncludesN8nChat: z.boolean().optional(),
 };
 
 /**

@@ -34,8 +34,10 @@ import { useRoute, useRouter } from 'vue-router';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { isString } from '@/app/utils/typeGuards';
 import AgentChatPanel from '@/features/agents/components/AgentChatPanel.vue';
+import type { AgentChatSend } from '@/features/agents/types';
 import CreditWarningBanner from '@/features/ai/assistant/components/Agent/CreditWarningBanner.vue';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
+import { useOnboardingPromptEdits } from '@/features/ai/instanceAi/onboardingPromptTelemetry'; // Experiment cleanup (162_onboarding_builds_prompt)
 import { useN8nAssistantIdentity } from '@/features/agents/n8nChatPage/composables/useN8nAssistantIdentity';
 import AssistantAtMentionPicker from '@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue';
 import type { WorkflowArtifactReference } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
@@ -347,6 +349,13 @@ function messageReferences(context: Record<string, unknown> | undefined): unknow
 }
 
 const panel = useTemplateRef<InstanceType<typeof AgentChatPanel>>('panel');
+// Experiment cleanup (162_onboarding_builds_prompt)
+const onboardingPrompt = handoff.firstMessage?.onboardingPrompt;
+useOnboardingPromptEdits(
+	() => panel.value?.getInputElement(),
+	() => onboardingPrompt?.tracking,
+);
+// EOF Experiment cleanup
 
 provide(
 	ASSISTANT_PREFERENCE_CARDS,
@@ -374,7 +383,7 @@ function assertCreditsAvailable(): void {
 // True from when the hand-off message is queued in the chat until it is sent.
 let sendsStashedFirstMessage = false;
 
-function beforeSend(): void {
+function beforeSend(message: AgentChatSend): void {
 	// Checked first, so a send refused for credits keeps the hand-off message for a
 	// later send or a reload.
 	assertCreditsAvailable();
@@ -386,6 +395,16 @@ function beforeSend(): void {
 			throw new Error('The hand-off message was sent already');
 		}
 	}
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	if (onboardingPrompt && message.isFirstMessage) {
+		message.onAccepted(
+			onboardingPrompt.tracking.onAccepted(
+				message.text,
+				message.fromQueuedMessage ? onboardingPrompt.mode : 'manual',
+			),
+		);
+	}
+	// EOF Experiment cleanup
 }
 
 const trace = useAssistantAgentTrace({
@@ -605,6 +624,7 @@ const workflowDrafts = useAssistantWorkflowDrafts({
 	liveRunId: () => thread.artifactTurns.find((turn) => turn.isLive)?.id,
 });
 const draftPreview = useDraftWorkflowPreview({
+	thread,
 	threadId: () => props.threadId,
 	turns: () => thread.artifactTurns,
 	workflowDrafts: () => workflowDrafts.drafts.value,
@@ -807,7 +827,10 @@ async function handleFixWithAiFromOffer(): Promise<void> {
 const isAgentTestDockOpen = ref(false);
 const agentPreviewChatTarget = useTemplateRef<HTMLElement>('agentPreviewChatTarget');
 
-function openAgentChatPreview(agentId: string, projectId: string): boolean {
+const requestedAgentPreviewSession = ref<{ agentId: string; threadId: string }>();
+
+function openAgentChatPreview(agentId: string, projectId: string, sessionId?: string): boolean {
+	requestedAgentPreviewSession.value = sessionId ? { agentId, threadId: sessionId } : undefined;
 	preview.openAgentPreview(agentId, projectId);
 	isAgentTestDockOpen.value = true;
 	return true;
@@ -817,6 +840,16 @@ watch(
 	[() => preview.activeTabId.value, () => preview.isPreviewVisible.value],
 	([tabId, visible], [previousTabId]) => {
 		if (tabId !== previousTabId || !visible) isAgentTestDockOpen.value = false;
+	},
+	{ flush: 'sync' },
+);
+
+// A clicked card wins only while its dock is open. A hand-off closes the dock, so a later hand-off
+// for the same agent shows its own session.
+watch(
+	isAgentTestDockOpen,
+	(open) => {
+		if (!open) requestedAgentPreviewSession.value = undefined;
 	},
 	{ flush: 'sync' },
 );
@@ -835,13 +868,15 @@ function handleAgentTestDockOpenChange(open: boolean): void {
 // is sent, so the stored session is older until the targets load again.
 const lastHandoffSession = ref<{ agentId: string; threadId: string }>();
 
-/** The test chat session that the preview shows: the last hand-off, else the stored one. */
+/** The test chat session that the preview shows: a clicked card, the last hand-off, else the stored one. */
 const activeAgentPreviewSessionId = computed(() => {
 	const agentId = preview.activeAgentId.value;
 	// Check the agent of each session, so a hand-off for one agent keeps the stored session of another.
-	return [lastHandoffSession.value, agentTargets.state.value?.previewSession].find(
-		(session) => session?.agentId === agentId,
-	)?.threadId;
+	return [
+		requestedAgentPreviewSession.value,
+		lastHandoffSession.value,
+		agentTargets.state.value?.previewSession,
+	].find((session) => session?.agentId === agentId)?.threadId;
 });
 
 /** The user asks the Assistant about a test chat of the agent preview. */

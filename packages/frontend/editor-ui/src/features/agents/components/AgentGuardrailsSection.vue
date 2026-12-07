@@ -42,12 +42,15 @@ const props = withDefaults(
 		validationIssues?: AgentConfigValidationIssue[];
 		/** Write access to the agent's configurations, for the modal's add-reviewer flow. */
 		approvalContext?: AgentHitlContext;
+		/** Whether tool guardrails are available on this instance (the approvals module). */
+		toolGuardrailsEnabled?: boolean;
 	}>(),
 	{
 		tools: () => [],
 		disabled: false,
 		validationIssues: () => [],
 		approvalContext: undefined,
+		toolGuardrailsEnabled: true,
 	},
 );
 
@@ -172,6 +175,7 @@ function onModalRemove() {
 <template>
 	<div :class="$style.section" data-testid="agent-guardrails-section">
 		<AgentPanelDisclosure
+			v-if="toolGuardrailsEnabled"
 			:title="i18n.baseText('agents.builder.guardrails.title')"
 			:description="i18n.baseText('agents.builder.guardrails.description')"
 			default-open

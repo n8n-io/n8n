@@ -21,8 +21,10 @@ import ProjectPolicyIcon from '../components/ProjectPolicyIcon.vue';
 import { createProjectPolicy } from '../type-availability-policies.api';
 import { PROJECT_POLICY_VIEW } from '../type-availability-policies.constants';
 
-const { projects } = defineProps<{
+const { projects, initialProjectId } = defineProps<{
 	projects: ProjectPolicySummary[];
+	/** The project that the select starts with when the dialog opens. */
+	initialProjectId?: string;
 }>();
 
 const open = defineModel<boolean>('open', { default: false });
@@ -45,7 +47,9 @@ const picked = computed(() => projects.find((project) => project.projectId === p
 
 watch(open, (isOpen) => {
 	if (!isOpen) return;
-	projectId.value = undefined;
+	projectId.value = projects.some((project) => project.projectId === initialProjectId)
+		? initialProjectId
+		: undefined;
 	error.value = undefined;
 });
 
