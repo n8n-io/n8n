@@ -3012,7 +3012,12 @@ describe('Assistant availability', () => {
 // Settings opens a synced skill as it does any skill with `canEdit: false`: `readOnly` is set.
 // `syncedFrom.canStopSyncing` tells if the user has the edit permission on the skill.
 describe('availability of a synced skill', () => {
-	const syncedSkill = { name: 'Tone', description: 'Writing style', instructions: 'Be brief.' };
+	const syncedSkill: AgentSkill = {
+		name: 'Tone',
+		description: 'Writing style',
+		instructions: 'Be brief.',
+		references: [{ path: 'references/guide.md', content: 'Read this.' }],
+	};
 
 	function renderSynced(canStopSyncing: boolean, onConfirm = vi.fn()) {
 		return renderModal({
@@ -3052,6 +3057,18 @@ describe('availability of a synced skill', () => {
 		expect(queryByTestId('agent-skill-name-input')).not.toBeInTheDocument();
 		expect(queryByTestId('agent-skill-add-reference')).not.toBeInTheDocument();
 		expect(queryByTestId('agent-skill-menu-change-scope')).not.toBeInTheDocument();
+		expect(getByTestId('agent-skill-description-text')).toHaveTextContent('Writing style');
+		expect(getByTestId('agent-skill-instructions-text')).toBeInTheDocument();
+		expect(queryByTestId('agent-skill-description-input')).not.toBeInTheDocument();
+		expect(queryByTestId('agent-skill-instructions-editor')).not.toBeInTheDocument();
+
+		await userEvent.click(getByTestId('agent-skill-reference-nav-item-references-guide-md'));
+		expect(getByTestId('agent-skill-reference-text')).toHaveTextContent('Read this.');
+		expect(queryByTestId('agent-skill-reference-name-input')).not.toBeInTheDocument();
+		expect(queryByTestId('agent-skill-reference-editor')).not.toBeInTheDocument();
+		expect(
+			queryByTestId('agent-skill-reference-nav-item-references-guide-md-remove'),
+		).not.toBeInTheDocument();
 
 		await userEvent.click(getByTestId('agent-skill-menu-assistant'));
 		await userEvent.click(getByTestId('agent-skill-menu-mcp'));
