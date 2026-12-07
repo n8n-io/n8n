@@ -435,6 +435,7 @@ export {
 	buildCredentialDestinationGrantKey,
 	buildDataTablesSessionGrantKey,
 	buildOwnedDataTableGrantKey,
+	buildAppBindSessionGrantKey,
 	buildWorkflowActionSessionGrantKey,
 	buildWorkspaceSessionGrantKey,
 	buildCleanupTestExecutionsSessionGrantKey,

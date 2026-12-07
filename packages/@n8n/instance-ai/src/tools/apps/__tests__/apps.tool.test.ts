@@ -111,6 +111,7 @@ function setup(metadata: Record<string, unknown> = {}) {
 	const trackTelemetry = vi.fn();
 	const onArtifactChanged = vi.fn();
 	const logger = { warn: vi.fn() };
+	const sessionApprovedToolKeys = new Set<string>();
 	const context = {
 		userId: 'user-1',
 		threadId: 'thread-1',
@@ -121,6 +122,11 @@ function setup(metadata: Record<string, unknown> = {}) {
 		trackTelemetry,
 		onArtifactChanged,
 		logger,
+		sessionApprovedToolKeys,
+		grantSessionToolApproval: vi.fn(async (key: string) => {
+			sessionApprovedToolKeys.add(key);
+			await Promise.resolve();
+		}),
 	} as unknown as InstanceAiContext;
 	vi.mocked(readBaseVersion).mockResolvedValue(undefined);
 	vi.mocked(checkOutDraft).mockResolvedValue(null);
@@ -421,14 +427,77 @@ describe('app tools', () => {
 			return ctx;
 		}
 
+		const approved = { resumeData: { approved: true } };
+
+		it('asks the user before it binds a resource and saves nothing until then', async () => {
+			const { tool, appService } = withBindings();
+			const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+
+			await executeTool(tool('bind'), { appId: SERVER_ID, binding: tasks }, { suspend });
+
+			expect(suspend).toHaveBeenCalledWith({
+				requestId: expect.any(String),
+				message: 'Give the app access to data table t1 (read) as "tasks"',
+				resourceName: 'Todos',
+				severity: 'warning',
+			});
+			expect(appService.setBindings).not.toHaveBeenCalled();
+		});
+
+		it('saves nothing when the user denies the binding', async () => {
+			const { tool, appService } = withBindings();
+
+			const result = await executeTool(
+				tool('bind'),
+				{ appId: SERVER_ID, binding: tasks },
+				{ resumeData: { approved: false } },
+			);
+
+			expect(result).toEqual({ denied: true, reason: 'User denied the action' });
+			expect(appService.setBindings).not.toHaveBeenCalled();
+		});
+
+		it('binds the same resource again without asking after an always-allow approval', async () => {
+			const { tool, appService } = withBindings();
+			const suspend = vi.fn();
+
+			await executeTool(
+				tool('bind'),
+				{ appId: SERVER_ID, binding: tasks },
+				{ resumeData: { approved: true, scope: 'session' } },
+			);
+			await executeTool(tool('bind'), { appId: SERVER_ID, binding: tasks }, { suspend });
+
+			expect(suspend).not.toHaveBeenCalled();
+			expect(appService.setBindings).toHaveBeenCalledTimes(2);
+		});
+
+		it.each([
+			{ name: 'once', resumeData: { approved: true }, binding: tasks },
+			{
+				name: 'for other permissions',
+				resumeData: { approved: true, scope: 'session' },
+				binding: { ...tasks, permissions: ['read' as const, 'delete' as const] },
+			},
+		])('asks again after an approval $name', async ({ resumeData, binding }) => {
+			const { tool } = withBindings();
+			const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+
+			await executeTool(tool('bind'), { appId: SERVER_ID, binding }, { resumeData });
+			await executeTool(tool('bind'), { appId: SERVER_ID, binding: tasks }, { suspend });
+
+			expect(suspend).toHaveBeenCalled();
+		});
+
 		it('replaces the binding with the same key and keeps the others', async () => {
 			const { tool, appService, onArtifactChanged } = withBindings();
 			const writable = { ...tasks, permissions: ['read' as const, 'insert' as const] };
 
-			const result = await executeTool(tool('bind'), {
-				appId: SERVER_ID,
-				binding: writable,
-			});
+			const result = await executeTool(
+				tool('bind'),
+				{ appId: SERVER_ID, binding: writable },
+				approved,
+			);
 
 			expect(result).toEqual(saved);
 			expect(appService.setBindings).toHaveBeenCalledWith(SERVER_ID, 'v1', [submit, writable]);
@@ -447,7 +516,7 @@ describe('app tools', () => {
 			});
 			appService.setBindings.mockResolvedValue(saved);
 
-			await executeTool(tool('bind'), { appId: SERVER_ID, binding: tasks });
+			await executeTool(tool('bind'), { appId: SERVER_ID, binding: tasks }, approved);
 
 			expect(appService.setBindings).toHaveBeenCalledWith(SERVER_ID, null, [tasks]);
 		});
@@ -701,13 +770,13 @@ describe('app tools', () => {
 		expect(zodToJsonSchema(inputSchema)).toMatchObject({ type: 'object' });
 	});
 
-	it('names each tool after its action and lets only create_app suspend', () => {
+	it('names each tool after its action and lets only create_app and bind_app_resource suspend', () => {
 		const { tool } = setup();
 		const suspending = APP_TOOL_ACTIONS.map(tool)
 			.filter(({ suspendSchema }) => suspendSchema !== undefined)
 			.map(({ name }) => name);
 
 		expect(APP_TOOL_ACTIONS.map((action) => tool(action).name)).toEqual(APP_TOOL_NAMES);
-		expect(suspending).toEqual(['create_app']);
+		expect(suspending).toEqual(['create_app', 'bind_app_resource']);
 	});
 });
