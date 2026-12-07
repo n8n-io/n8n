@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { baseUrl, bearerHeaders, byName, getJson } from '../request';
 import type { ListModelsFn, ProviderModel } from '../types';
 
-const DISCOVERY_TIMEOUT_MS = 10_000;
+const REQUEST_TIMEOUT_MS = 10_000;
+const METADATA_TIMEOUT_MS = 30_000;
 const METADATA_CONCURRENCY = 4;
 
 const tagsSchema = z.object({ models: z.array(z.unknown()) });
@@ -17,9 +18,10 @@ const showSchema = z.object({
 export const listOllamaModels: ListModelsFn = async (options) => {
 	const base = baseUrl(options, 'http://localhost:11434');
 	const headers = options.apiKey ? bearerHeaders(options) : {};
-	const signal = AbortSignal.timeout(DISCOVERY_TIMEOUT_MS);
 	const data = tagsSchema.parse(
-		await getJson(`${base}/api/tags`, headers, options, 'ollama', { signal }),
+		await getJson(`${base}/api/tags`, headers, options, 'ollama', {
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+		}),
 	);
 	const names = new Set<string>();
 	for (const entry of data.models) {
@@ -29,8 +31,13 @@ export const listOllamaModels: ListModelsFn = async (options) => {
 
 	const models: ProviderModel[] = [];
 	const modelNames = [...names];
+	const metadataDeadline = AbortSignal.timeout(METADATA_TIMEOUT_MS);
 	// Limit concurrent metadata requests to avoid overloading a local server.
 	for (let offset = 0; offset < modelNames.length; offset += METADATA_CONCURRENCY) {
+		if (metadataDeadline.aborted) {
+			for (const name of modelNames.slice(offset)) models.push({ id: name, name });
+			break;
+		}
 		const batch = await Promise.all(
 			modelNames
 				.slice(offset, offset + METADATA_CONCURRENCY)
@@ -43,7 +50,14 @@ export const listOllamaModels: ListModelsFn = async (options) => {
 								{ ...headers, 'Content-Type': 'application/json' },
 								options,
 								'ollama',
-								{ method: 'POST', body: JSON.stringify({ model: name }), signal },
+								{
+									method: 'POST',
+									body: JSON.stringify({ model: name }),
+									signal: AbortSignal.any([
+										metadataDeadline,
+										AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+									]),
+								},
 							),
 						);
 						const { capabilities, model_info: info } = details;

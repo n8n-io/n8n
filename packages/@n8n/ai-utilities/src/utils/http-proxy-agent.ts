@@ -224,6 +224,11 @@ export async function proxyFetch({
 	}
 }
 
+/** Apply the AI response limit without changing the request transport. */
+export function limitAiResponseBody(response: Response): Response {
+	return limitResponseBody(response, responseSizeLimit);
+}
+
 /**
  * A drop-in for an SDK's `fetch` option that applies n8n's AI transport
  * policy. Today that policy bounds the decoded response body; wrap the SDK's
@@ -234,7 +239,7 @@ export async function proxyFetch({
 export async function aiClientFetch(...args: Parameters<typeof fetch>): Promise<Response> {
 	assertOutgoingFetchHeaders(args[0], args[1]);
 	try {
-		return limitResponseBody(await fetch(...args), responseSizeLimit);
+		return limitAiResponseBody(await fetch(...args));
 	} catch (error) {
 		rethrowCredentialHeaderTypeError(error);
 		throw error;

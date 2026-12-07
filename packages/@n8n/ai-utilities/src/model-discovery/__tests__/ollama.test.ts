@@ -1,4 +1,4 @@
-import { UserError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import { listModelsForProvider } from '../index';
 
@@ -54,6 +54,9 @@ describe('Ollama model discovery', () => {
 			},
 		]);
 		expect(fetch).toHaveBeenCalledTimes(4);
+		const signals = fetch.mock.calls.map(([, init]) => init?.signal);
+		expect(signals.every((signal) => signal instanceof AbortSignal)).toBe(true);
+		expect(new Set(signals).size).toBe(4);
 		expect(fetch).toHaveBeenCalledWith(
 			'https://models.example.com/ollama/api/show',
 			expect.objectContaining({
@@ -62,6 +65,30 @@ describe('Ollama model discovery', () => {
 				headers: { Authorization: 'Bearer proxy-key', 'Content-Type': 'application/json' },
 			}),
 		);
+	});
+
+	it('keeps the remaining model names without requesting metadata after the deadline', async () => {
+		const deadline = new AbortController();
+		const timeout = AbortSignal.timeout;
+		const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+			return ms === 30_000 ? deadline.signal : timeout(ms);
+		});
+		try {
+			const names = ['chat-a', 'chat-b', 'chat-c', 'chat-d', 'chat-e'];
+			const fetch = vi
+				.fn<typeof globalThis.fetch>()
+				.mockResolvedValueOnce(json({ models: names.map((name) => ({ name })) }))
+				.mockImplementation(async () => {
+					deadline.abort();
+					return json({ capabilities: ['completion'] });
+				});
+			const models = await listModelsForProvider('ollama', { apiKey: '', fetch });
+			expect(models.map((model) => model.id)).toEqual(names);
+			expect(models.at(-1)).toEqual({ id: 'chat-e', name: 'chat-e' });
+			expect(fetch).toHaveBeenCalledTimes(5);
+		} finally {
+			timeoutSpy.mockRestore();
+		}
 	});
 
 	it('accepts an empty server without an API key', async () => {

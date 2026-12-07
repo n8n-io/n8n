@@ -792,7 +792,7 @@ export function createModel(
 	// Collect credential fields: strip `id`, pass the rest to Zod validation.
 	let credFields: Record<string, unknown> = {};
 	if (typeof config !== 'string') {
-		const { id: _id, ...rest } = config;
+		const { id: _id, fetchWrapper: _fetchWrapper, ...rest } = config;
 		credFields = rest;
 	}
 	// Host configs (e.g. Instance AI's `{ id, url }` for OpenAI-compatible
@@ -815,7 +815,9 @@ export function createModel(
 	}
 
 	// Caller-injected transport wins; fall back to the ambient env-proxy resolver.
-	const transport = fetch ?? getProxyFetch();
+	const baseFetch = fetch ?? getProxyFetch();
+	const wrapFetch = typeof config === 'string' ? undefined : config.fetchWrapper;
+	const transport = wrapFetch ? wrapFetch(baseFetch ?? globalFetch) : baseFetch;
 	const resolvedFetch = telemetry?.traceModelRequests
 		? traceModelRequests(transport ?? globalFetch, telemetry, provider, modelName)
 		: transport;

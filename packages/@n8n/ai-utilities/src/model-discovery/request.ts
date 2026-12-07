@@ -1,6 +1,9 @@
+import { limitResponseBody } from '@n8n/backend-network/transport';
 import { UserError } from '@n8n/errors';
 
 import type { ListModelsFn, ListModelsOptions, ProviderModel } from './types';
+
+const MAX_DISCOVERY_RESPONSE_BYTES = 4 * 1024 * 1024;
 
 /**
  * Undici accepts only ByteString header names and values.
@@ -60,13 +63,16 @@ export function rethrowCredentialHeaderTypeError(error: unknown): void {
 	}
 }
 
+type JsonRequestOptions = Pick<RequestInit, 'signal'> &
+	({ method?: 'GET'; body?: never } | { method: 'POST'; body: BodyInit });
+
 /** Request provider JSON. Treat rejected credentials as user errors. */
 export async function getJson(
 	url: string,
 	headers: Record<string, string>,
 	options: ListModelsOptions,
 	provider: string,
-	request: Pick<RequestInit, 'method' | 'body' | 'signal'> = {},
+	request: JsonRequestOptions = {},
 ): Promise<unknown> {
 	const fetchFn = options.fetch ?? globalThis.fetch;
 	const requestHeaders = { ...headers, ...options.headers };
@@ -77,6 +83,7 @@ export async function getJson(
 		headers: requestHeaders,
 	});
 	if (!response.ok) {
+		void response.body?.cancel().catch(() => {});
 		if (response.status === 401 || response.status === 403) {
 			throw new UserError(
 				"Models couldn't be loaded. Check that the selected credential is valid and has the required permissions, then try again.",
@@ -84,12 +91,16 @@ export async function getJson(
 			);
 		}
 
-		const body = await response.text().catch(() => '');
+		throw new Error(`Failed to list ${provider} models (status ${response.status})`);
+	}
+	try {
+		return await limitResponseBody(response, { maxBytes: MAX_DISCOVERY_RESPONSE_BYTES }).json();
+	} catch {
+		request.signal?.throwIfAborted();
 		throw new Error(
-			`Failed to list ${provider} models (status ${response.status})${body ? `: ${body.slice(0, 500)}` : ''}`,
+			`Failed to read ${provider} model data. The response must be valid JSON and no larger than 4 MiB.`,
 		);
 	}
-	return await response.json();
 }
 
 /** Resolve the API base: caller override or the provider default, without a trailing slash. */

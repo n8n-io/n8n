@@ -13,6 +13,7 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
+import { createAuthFetch, resolveAllowedDomains } from '@/utils/auth-fetch';
 
 import type { ModelChoice } from './model-lookup.types';
 import { AzureFoundryDeploymentsService } from '../azure-foundry-deployments.service';
@@ -260,10 +261,19 @@ export class BuilderModelLiveLookupService {
 		const headers = this.getOpenAiHeaders(provider, credentialData);
 
 		try {
+			const baseFetch = createAiProxyFetch(this.outboundHttp);
+			const fetch =
+				provider === 'ollama'
+					? createAuthFetch({
+							baseFetch,
+							initialHeaders: {},
+							allowedDomains: resolveAllowedDomains(credentialData),
+						})
+					: baseFetch;
 			const models = await listModelsForProvider(provider, {
 				apiKey,
 				baseURL,
-				fetch: createAiProxyFetch(this.outboundHttp),
+				fetch,
 				...(headers ? { headers } : {}),
 			});
 
