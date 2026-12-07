@@ -63,8 +63,10 @@ export type {
 	StaleQueuedStep,
 	StaleRunningStep,
 	StaleSettledStep,
-	StepKindFields,
+	GraphStepRecord,
+	SpawnedStepRecord,
 	StepRecord,
+	StepRecordBase,
 	StepStore,
 	StepSummary,
 } from './step-store';

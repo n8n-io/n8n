@@ -2,6 +2,7 @@ import { In, type Repository } from '@n8n/typeorm';
 import { describe, expect, it, vi } from 'vitest';
 
 import { UnexpectedError } from '../../common';
+import type { StepKind } from '../../execution/execution.types';
 import type { WorkflowStepExecution } from '../entities';
 import { TypeOrmStepStore } from '../typeorm-step-store';
 
@@ -54,13 +55,7 @@ describe('TypeOrmStepStore row mapping', () => {
 	it('maps a graph row to the graph kind and only the fields of a step record', async () => {
 		const step = await storeReturning(row()).loadStep('step-1');
 
-		expect(step).toEqual({
-			...recordFields,
-			kind: 'graph',
-			declaringStepId: null,
-			round: null,
-			position: null,
-		});
+		expect(step).toEqual({ ...recordFields, kind: 'graph' });
 	});
 
 	it('maps a spawned row with its declaring step, round and position', async () => {
@@ -92,6 +87,17 @@ describe('TypeOrmStepStore row mapping', () => {
 		);
 	});
 
+	it('rejects a row with an unknown kind', async () => {
+		const store = storeReturning(
+			row({ kind: 'other' as StepKind, declaringStepId: 'agent-step', round: 2, position: 3 }),
+		);
+
+		const load = store.loadStep('step-1');
+
+		await expect(load).rejects.toThrow(UnexpectedError);
+		await expect(load).rejects.toThrow('step step-1 has an unknown kind: other');
+	});
+
 	it.each([
 		{
 			method: 'loadAllGraphSteps',
@@ -115,9 +121,7 @@ describe('TypeOrmStepStore row mapping', () => {
 			const repo = { find: vi.fn().mockResolvedValue([row()]) };
 			const store = new TypeOrmStepStore(repo as unknown as Repository<WorkflowStepExecution>);
 
-			expect(await read(store)).toEqual([
-				{ ...recordFields, kind: 'graph', declaringStepId: null, round: null, position: null },
-			]);
+			expect(await read(store)).toEqual([{ ...recordFields, kind: 'graph' }]);
 			expect(repo.find).toHaveBeenCalledWith(expect.objectContaining({ where }));
 		},
 	);
@@ -169,13 +173,7 @@ describe('TypeOrmStepStore row mapping', () => {
 
 		expect(query.andWhere).toHaveBeenCalledWith("step.kind = 'graph'");
 		expect(steps).toEqual({
-			'tool@0': {
-				...recordFields,
-				kind: 'graph',
-				declaringStepId: null,
-				round: null,
-				position: null,
-			},
+			'tool@0': { ...recordFields, kind: 'graph' },
 		});
 	});
 

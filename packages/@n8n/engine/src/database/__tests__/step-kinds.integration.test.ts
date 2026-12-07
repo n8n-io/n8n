@@ -622,12 +622,9 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				round: 2,
 				position: 3,
 			});
-			expect(await stepStore().loadStep(declaringStepId)).toMatchObject({
-				kind: 'graph',
-				declaringStepId: null,
-				round: null,
-				position: null,
-			});
+			const declaringStep = await stepStore().loadStep(declaringStepId);
+			expect(declaringStep.kind).toBe('graph');
+			expect(declaringStep).not.toHaveProperty('declaringStepId');
 		});
 
 		it('is claimed as a graph step is, and the claim returns its key', async () => {

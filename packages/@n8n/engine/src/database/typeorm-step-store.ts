@@ -40,8 +40,8 @@ import {
 	type StaleQueuedStep,
 	type StaleRunningStep,
 	type StaleSettledStep,
-	type StepKindFields,
 	type StepRecord,
+	type StepRecordBase,
 	type StepStore,
 	type StepSummary,
 } from '../execution/step-store';
@@ -80,8 +80,8 @@ type ClaimedStepRow = {
 };
 type DueStepRow = { id: string; execution_id: string };
 
-/** A step row as the table holds it, before `toStepRecord` checks its kind columns. */
-type StepRow = Omit<StepRecord, keyof StepKindFields> & {
+/** A step row as the table holds it; `toStepRecord` narrows it by `kind`. */
+type StepRow = StepRecordBase & {
 	kind: StepKind;
 	declaringStepId: string | null;
 	round: number | null;
@@ -94,7 +94,7 @@ type StepRow = Omit<StepRecord, keyof StepKindFields> & {
  * guarantees the kind columns; the test here gives the type system the same.
  */
 function toStepRecord(row: StepRow): StepRecord {
-	const fields = {
+	const fields: StepRecordBase = {
 		id: row.id,
 		executionId: row.executionId,
 		nodeId: row.nodeId,
@@ -108,15 +108,18 @@ function toStepRecord(row: StepRow): StepRecord {
 		error: row.error,
 	};
 	if (row.kind === 'graph') {
-		return { ...fields, kind: 'graph', declaringStepId: null, round: null, position: null };
+		return { ...fields, kind: 'graph' };
+	} else if (row.kind === 'spawned') {
+		const { kind, declaringStepId, round, position } = row;
+		if (declaringStepId === null || round === null || position === null) {
+			throw new UnexpectedError(
+				`step ${row.id} is a ${kind} step without a declaring step, round and position`,
+			);
+		}
+		return { ...fields, kind, declaringStepId, round, position };
+	} else {
+		throw new UnexpectedError(`step ${row.id} has an unknown kind: ${String(row.kind)}`);
 	}
-	const { kind, declaringStepId, round, position } = row;
-	if (declaringStepId === null || round === null || position === null) {
-		throw new UnexpectedError(
-			`step ${row.id} is a ${kind} step without a declaring step, round and position`,
-		);
-	}
-	return { ...fields, kind, declaringStepId, round, position };
 }
 
 /**

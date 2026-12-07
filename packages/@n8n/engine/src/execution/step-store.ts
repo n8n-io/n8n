@@ -2,7 +2,6 @@ import type {
 	StepError,
 	StepKey,
 	StepKeyId,
-	StepKind,
 	ResumeCause,
 	StepSlots,
 	StepStatus,
@@ -27,28 +26,27 @@ export type NewStepRecord = { nodeId: string; iteration: number } & (
 	| { status: Extract<StepStatus, 'completed'>; outputs: StepSlots }
 );
 
-/**
- * The columns of a step row that only a spawned step fills. A graph step has
- * none of them: the database rejects a row that has some.
- */
-export type StepKindFields =
-	| { kind: Extract<StepKind, 'graph'>; declaringStepId: null; round: null; position: null }
-	| {
-			kind: Exclude<StepKind, 'graph'>;
-			/** The step that declared the action. */
-			declaringStepId: string;
-			/** The round of the declaring step in which the step was declared. */
-			round: number;
-			/** Where the step is among the actions of its round. */
-			position: number;
-	  };
+/** What running and settling a step needs of its row. */
+export type StepRecord = GraphStepRecord | SpawnedStepRecord;
 
-/**
- * Type of what running and settling a step needs of its row
- */
-export type StepRecord = StepRecordFields & StepKindFields;
+/** A step that runs a node of the workflow graph. */
+export interface GraphStepRecord extends StepRecordBase {
+	kind: 'graph';
+}
 
-interface StepRecordFields {
+/** A step that another step declared as one of its actions. */
+export interface SpawnedStepRecord extends StepRecordBase {
+	kind: 'spawned';
+	/** The step that declared the action. */
+	declaringStepId: string;
+	/** The round of the declaring step in which the step was declared. */
+	round: number;
+	/** Where the step is among the actions of its round. */
+	position: number;
+}
+
+/** The fields that every kind of step has. */
+export interface StepRecordBase {
 	id: string;
 	executionId: string;
 	nodeId: string;
