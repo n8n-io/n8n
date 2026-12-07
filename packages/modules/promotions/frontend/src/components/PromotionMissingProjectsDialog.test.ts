@@ -103,9 +103,11 @@ describe('PromotionMissingProjectsDialog', () => {
 			props: { open: true, environmentName: 'Development', projects: [billing] },
 		});
 
-		await userEvent.click(await screen.findByRole('checkbox', { name: 'Billing' }));
+		// Picking the admin selects the project, without a click on its checkbox.
+		await screen.findByTestId(`promotion-missing-project-${billing.id}`);
 		await userEvent.click(within(row(billing.id)).getByRole('combobox'));
 		await userEvent.click(await screen.findByText('Alice Smith'));
+		expect(within(row(billing.id)).getByRole('checkbox', { name: 'Billing' })).toBeChecked();
 		await userEvent.click(screen.getByRole('button', { name: 'Add 1 missing project' }));
 
 		expect(
