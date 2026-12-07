@@ -266,6 +266,22 @@ describe('v2/components/Combobox', () => {
 			});
 		});
 
+		it('should render an icon object and an emoji in the menu and the trigger', async () => {
+			const items = [
+				{ value: '1', label: 'Personal', icon: { type: 'icon' as const, value: 'user' } },
+				{ value: '2', label: 'Team', icon: { type: 'emoji' as const, value: '🚀' } },
+			];
+
+			const wrapper = render(Combobox, {
+				props: { items, modelValue: '2', defaultOpen: true },
+			});
+
+			const { popover } = await getPopoverContainer();
+			expect(popover.querySelector('[data-icon="user"]')).toBeVisible();
+			expect(within(popover).getByRole('option', { name: /Team/ })).toHaveTextContent('🚀');
+			expect(wrapper.getByTestId('combobox')).toHaveTextContent('🚀');
+		});
+
 		it('should render items with disabled state', async () => {
 			const items: ComboboxItem[] = [
 				{ value: '1', label: 'Option 1' },

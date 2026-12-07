@@ -4,6 +4,7 @@ import { computed, useCssModule } from 'vue';
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
 
 import type { ComboboxItemSlots, ComboboxOptionBase } from './Combobox.types';
+import ComboboxLeadingIcon from './ComboboxLeadingIcon.vue';
 import { ComboboxItem, ComboboxItemIndicator } from './reka-ui';
 
 defineOptions({ inheritAttrs: false });
@@ -31,7 +32,7 @@ const filterText = computed(() =>
 		@select="props.onSelect?.($event)"
 	>
 		<slot name="item-leading" :item="props" :ui="{ class: $style.itemLeading }">
-			<Icon v-if="props.icon" :icon="props.icon" :class="$style.itemLeading" size="large" />
+			<ComboboxLeadingIcon v-if="props.icon" :icon="props.icon" :class="$style.itemLeading" />
 		</slot>
 
 		<span :class="$style.itemText">
