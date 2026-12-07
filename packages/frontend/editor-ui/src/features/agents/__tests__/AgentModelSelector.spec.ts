@@ -272,6 +272,7 @@ async function mountSelector(
 	extraProps: {
 		credentialModalAppendToBody?: boolean;
 		boundCredentialId?: string | null;
+		requireBoundManagedCredential?: boolean;
 		selectedModel?: AgentModelOption | null;
 		modelsByProvider?: AgentModelsByProvider;
 	} = {},
@@ -704,10 +705,7 @@ describe('AgentModelSelector', () => {
 	it('shows n8n Connect (not "credentials missing") for a managed credential', async () => {
 		// No own credential for the provider, but the selection is the managed tag —
 		// derived from `credentials`, so every caller gets this without opting in.
-		const wrapper = await mountSelector(
-			{ anthropic: AI_GATEWAY_MANAGED_TAG },
-			{ boundCredentialId: AI_GATEWAY_MANAGED_TAG },
-		);
+		const wrapper = await mountSelector({ anthropic: AI_GATEWAY_MANAGED_TAG });
 		const dropdown = getDropdown(wrapper);
 
 		expect(dropdown.props('credentialsMissing')).toBe(false);
@@ -715,13 +713,22 @@ describe('AgentModelSelector', () => {
 		expect(dropdown.props('selectedCredentialName')).toBe('Gateway credits');
 	});
 
-	it('flags credentials missing when the managed default is not bound to the config', async () => {
+	it('flags credentials missing for the main model when the managed default is not bound', async () => {
 		const wrapper = await mountSelector(
 			{ anthropic: AI_GATEWAY_MANAGED_TAG },
-			{ boundCredentialId: null },
+			{ boundCredentialId: null, requireBoundManagedCredential: true },
 		);
 
 		expect(getDropdown(wrapper).props('credentialsMissing')).toBe(true);
+	});
+
+	it('accepts a bound managed credential for the main model', async () => {
+		const wrapper = await mountSelector(
+			{ anthropic: AI_GATEWAY_MANAGED_TAG },
+			{ boundCredentialId: AI_GATEWAY_MANAGED_TAG, requireBoundManagedCredential: true },
+		);
+
+		expect(getDropdown(wrapper).props('credentialsMissing')).toBe(false);
 	});
 
 	it('keeps the warning hidden while Gateway credits load on mount and remount', async () => {

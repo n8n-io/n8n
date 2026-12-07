@@ -92,6 +92,7 @@ const {
 	projectId,
 	warnMissingCredentials = false,
 	boundCredentialId = null,
+	requireBoundManagedCredential = false,
 	disabled = false,
 	credentialModalAppendToBody = false,
 } = defineProps<{
@@ -107,6 +108,12 @@ const {
 	 * whether the saved config can run.
 	 */
 	boundCredentialId?: string | null;
+	/**
+	 * Set for the agent's main model, where validation requires a saved credential:
+	 * a managed (Gateway credits) default only counts once the config persists it.
+	 * Memory and sub-agent pickers fall back to the main credential, so they leave it off.
+	 */
+	requireBoundManagedCredential?: boolean;
 	disabled?: boolean;
 	/** Render credential modals outside the current container. */
 	credentialModalAppendToBody?: boolean;
@@ -192,10 +199,12 @@ const selectedCredentialName = computed(() =>
 		: selectedCredential.value?.name,
 );
 
-// A managed selection only counts as saved when the host has persisted the managed tag.
-// An unbound default (e.g. an Assistant-built agent) still fails validation, so warn.
+// For the main model, an unbound managed default (e.g. an Assistant-built agent) still
+// fails validation, so it only counts once the host has persisted the managed tag.
 const isManagedCredentialBound = computed(
-	() => isManagedCredential.value && boundCredentialId === AI_GATEWAY_MANAGED_TAG,
+	() =>
+		isManagedCredential.value &&
+		(!requireBoundManagedCredential || boundCredentialId === AI_GATEWAY_MANAGED_TAG),
 );
 
 const isCredentialsMissing = computed(
