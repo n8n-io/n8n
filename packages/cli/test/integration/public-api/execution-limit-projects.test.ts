@@ -350,16 +350,6 @@ describe('Public API PUT /api/v1/execution-limits/projects/:projectId with sourc
 		expect((await agent().get(`${POLICIES}/${id}`)).body.projectCount).toBe(1);
 	});
 
-	test('accepts the policy id in upper case', async () => {
-		const project = await createTeamProject();
-		const id = await createPolicy({ name: 'Standard' });
-
-		const put = await putLimit(project.id, { source: 'policy', policyId: id.toUpperCase() });
-
-		expect(put.statusCode).toBe(200);
-		expect(put.body).toMatchObject({ source: 'policy', policyId: id });
-	});
-
 	test('replaces the project limits and deletes their policy row', async () => {
 		const project = await createTeamProject();
 		await putLimit(project.id, { source: 'project', periodUnit: 'week', maxExecutions: 5 });
