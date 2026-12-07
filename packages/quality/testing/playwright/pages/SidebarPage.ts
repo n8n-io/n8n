@@ -82,10 +82,12 @@ export class SidebarPage extends BasePage {
 	/** Open the Workflows page of a project from the Projects panel. */
 	async clickProjectMenuItem(projectName: string) {
 		await this.openProjectsPanel();
-		// The exact label, so a project whose name contains this one does not match.
+		// The whole label, so a project whose name contains this one does not match. The API
+		// helper adds a unique suffix to the name, such as "Project 1 (a1b2c3d4)".
+		const escaped = projectName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 		const label = this.getProjectsList()
 			.getByTestId('app-nav-projects-toggle')
-			.getByText(projectName, { exact: true });
+			.getByText(new RegExp(`^${escaped}( \\([\\w-]+\\))?$`));
 		// The label sits in the toggle, the toggle in the project's row, and the row in the project.
 		const toggle = label.locator('..');
 		const project = toggle.locator('..').locator('..');
