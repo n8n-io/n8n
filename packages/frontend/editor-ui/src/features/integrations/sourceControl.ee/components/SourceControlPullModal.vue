@@ -52,10 +52,12 @@ import {
 	N8nNewBadge,
 	N8nNotice,
 	N8nScrollArea,
+	N8nSelect2,
 	N8nText,
 	N8nTooltip,
+	type SelectOptionBase,
+	type SelectValue,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 defineOptions({ inheritAttrs: false });
 type SourceControlledFileType = SourceControlledFile['type'];
@@ -91,7 +93,11 @@ const isLoading = ref(false);
 // Auto-publish selection
 const autoPublish = ref<AutoPublishMode>('none');
 
-const autoPublishOptions = computed(() => {
+interface AutoPublishOption extends SelectOptionBase<AutoPublishMode> {
+	description: string;
+}
+
+const autoPublishOptions = computed<AutoPublishOption[]>(() => {
 	const workflows = status.value.filter((f) => f.type === SOURCE_CONTROL_FILE_TYPE.workflow);
 	const hasPublishedWorkflows = workflows.some((w) => w.isLocalPublished && w.status !== 'created');
 
@@ -120,6 +126,16 @@ const autoPublishOptions = computed(() => {
 		},
 	];
 });
+
+function autoPublishDescription(value: SelectValue | undefined) {
+	return autoPublishOptions.value.find((option) => option.value === value)?.description;
+}
+
+function onAutoPublishSelect(value: SelectValue | undefined) {
+	if (value === 'none' || value === 'published' || value === 'all') {
+		autoPublish.value = value;
+	}
+}
 
 // A blocked workflow is not overwritten, so it does not make the pull an override.
 const hasModifiedWorkflows = computed(() => {
@@ -563,27 +579,24 @@ onMounted(() => {
 				<N8nText tag="div" bold size="medium" color="text-dark">
 					{{ i18n.baseText('settings.sourceControl.modals.pull.autoPublish.title') }}
 				</N8nText>
-				<N8nSelect
-					v-model="autoPublish"
+				<N8nSelect2
+					:model-value="autoPublish"
+					:items="autoPublishOptions"
 					size="medium"
+					item-overflow="wrap"
 					:class="$style.select"
 					data-test-id="auto-publish-select"
+					@update:model-value="onAutoPublishSelect"
 				>
-					<N8nOption
-						v-for="option in autoPublishOptions"
-						:key="option.value"
-						:value="option.value"
-						:label="option.label"
-						:disabled="option.disabled"
-					>
+					<template #item-label="{ item }">
 						<div :class="$style.listOption">
-							<N8nText bold>{{ option.label }}</N8nText>
-							<N8nText v-if="option.description" size="small" color="text-light">
-								{{ option.description }}
+							<N8nText bold>{{ item.label }}</N8nText>
+							<N8nText v-if="autoPublishDescription(item.value)" size="small" color="text-light">
+								{{ autoPublishDescription(item.value) }}
 							</N8nText>
 						</div>
-					</N8nOption>
-				</N8nSelect>
+					</template>
+				</N8nSelect2>
 			</div>
 			<div style="display: flex; flex: 1">
 				<div :class="$style.tabs">

@@ -1520,7 +1520,7 @@ describe('SourceControlPushModal', () => {
 
 			sourceControlStore.getAggregatedStatus.mockResolvedValue(status);
 
-			const { getByTestId, getAllByTestId, getByText } = renderModal({
+			const { getByTestId, getAllByTestId, getByText, findByRole } = renderModal({
 				pinia,
 				props: {
 					data: {
@@ -1545,10 +1545,7 @@ describe('SourceControlPushModal', () => {
 
 			await userEvent.click(getByTestId('source-control-status-filter'));
 
-			const menu = getAllByTestId('source-control-status-filter-option')[0]
-				.parentElement as HTMLElement;
-
-			await userEvent.click(within(menu).getByText('New'));
+			await userEvent.click(await findByRole('option', { name: 'New' }));
 			await waitFor(() => {
 				const items = getAllByTestId('source-control-push-modal-file-checkbox');
 				expect(items[0].parentElement).toHaveTextContent('Created Workflow');
@@ -1806,7 +1803,7 @@ describe('SourceControlPushModal', () => {
 
 			sourceControlStore.getAggregatedStatus.mockResolvedValue(status);
 
-			const { getByTestId, getAllByTestId, queryAllByTestId, getByText } = renderModal({
+			const { getByTestId, getAllByTestId, queryAllByTestId, getByText, getByRole } = renderModal({
 				pinia,
 				props: {
 					data: {
@@ -1829,18 +1826,11 @@ describe('SourceControlPushModal', () => {
 
 			expect(getByTestId('source-control-status-filter')).toBeVisible();
 
-			await userEvent.click(
-				within(getByTestId('source-control-status-filter')).getByRole('combobox'),
-			);
+			await userEvent.click(getByTestId('source-control-status-filter'));
 
-			await waitFor(() =>
-				expect(getAllByTestId('source-control-status-filter-option')[0]).toBeVisible(),
-			);
+			await waitFor(() => expect(getByRole('option', { name: 'New' })).toBeVisible());
 
-			const menu = getAllByTestId('source-control-status-filter-option')[0]
-				.parentElement as HTMLElement;
-
-			await userEvent.click(within(menu).getByText('New'));
+			await userEvent.click(getByRole('option', { name: 'New' }));
 			await waitFor(() => {
 				expect(queryAllByTestId('source-control-push-modal-file-checkbox')).toHaveLength(0);
 				expect(getByTestId('source-control-filters-reset')).toBeInTheDocument();
