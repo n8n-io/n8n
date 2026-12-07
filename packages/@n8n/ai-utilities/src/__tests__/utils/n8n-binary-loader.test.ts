@@ -3,7 +3,8 @@ import type { Document } from '@langchain/core/documents';
 import type { TextSplitter } from '@langchain/textsplitters';
 import type { IBinaryData, IExecuteFunctions, INode, INodeExecutionData } from 'n8n-workflow';
 import { BINARY_ENCODING, NodeOperationError } from 'n8n-workflow';
-import { existsSync } from 'fs';
+import { existsSync, readdirSync } from 'fs';
+import { tmpdir } from 'os';
 import { Readable } from 'stream';
 import type { Mock } from 'vitest';
 import type { DeepMockProxy } from 'vitest-mock-extended';
@@ -361,6 +362,51 @@ describe('N8nBinaryLoader', () => {
 			await expect(loader.processItem(epubItem, 0)).rejects.toThrow('Invalid EPUB');
 
 			expect(existsSync(tmpFilePassedToLoader())).toBe(false);
+		});
+
+		it('should remove the temporary file when the EPUB cannot be written to it', async () => {
+			const epubTmpFiles = () => readdirSync(tmpdir()).filter((f) => f.startsWith('epub-loader-'));
+			const before = epubTmpFiles();
+			vi.spyOn(Blob.prototype, 'arrayBuffer').mockRejectedValueOnce(new Error('Read failed'));
+
+			const loader = new N8nBinaryLoader(mockContext, '', 'data');
+			await expect(loader.processItem(epubItem, 0)).rejects.toThrow('Read failed');
+
+			expect(EPubLoader).not.toHaveBeenCalled();
+			expect(epubTmpFiles()).toEqual(before);
+		});
+	});
+
+	describe('loaders that read the data directly', () => {
+		const processWith = async (loaderType: string, mimeType: string) => {
+			mockContext.getNodeParameter.mockImplementation((param: string) => {
+				if (param === 'binaryMode') return 'singleFile';
+				if (param === 'loader') return loaderType;
+				return undefined;
+			});
+			const binaryData: IBinaryData = {
+				mimeType,
+				data: Buffer.from('file bytes').toString(BINARY_ENCODING),
+			};
+			mockContext.helpers.assertBinaryData.mockReturnValue(binaryData);
+
+			const loader = new N8nBinaryLoader(mockContext, '', 'data');
+			return await loader.processItem({ json: {}, binary: { data: binaryData } }, 0);
+		};
+
+		it('should process DOCX file', async () => {
+			const result = await processWith(
+				'docxLoader',
+				'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+			);
+
+			expect(result).toEqual([expect.objectContaining({ pageContent: 'docx content' })]);
+		});
+
+		it('should process markdown file with the text loader', async () => {
+			const result = await processWith('textLoader', 'text/markdown');
+
+			expect(result).toEqual([expect.objectContaining({ pageContent: 'text content' })]);
 		});
 	});
 
