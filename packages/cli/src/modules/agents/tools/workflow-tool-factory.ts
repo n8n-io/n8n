@@ -94,6 +94,9 @@ import { getRunOperationContext } from '../utils/run-operation-context';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 
+const ENGINE_V2_WAIT_UNSUPPORTED_MESSAGE =
+	"Waiting workflows on engine v2 aren't supported as agent tools yet. The workflow was stopped.";
+
 /** Only a bounded wait due within this window is blocked on; longer ones go to HITL. */
 const WAIT_POLL_ELIGIBLE_MS = 60_000;
 
@@ -571,6 +574,13 @@ async function executeEngineV2Workflow(
 	if (outcome.kind === 'aborted') {
 		await cancelEngineV2Run(executionId);
 		throw context.abortSignal?.reason ?? new OperationalError('The workflow run was cancelled');
+	}
+
+	// The Wait-node handoff and polling read v1 executions only, so a paused v2 run
+	// cannot be parked or resumed. Stop it and say so, instead of a silent 'waiting'.
+	if (outcome.kind === 'paused') {
+		await cancelEngineV2Run(executionId);
+		throw new UserError(ENGINE_V2_WAIT_UNSUPPORTED_MESSAGE);
 	}
 
 	const { EngineV2ExecutionReader } = await import(

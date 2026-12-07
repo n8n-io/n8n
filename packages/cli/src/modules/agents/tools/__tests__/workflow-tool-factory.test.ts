@@ -1966,6 +1966,15 @@ describe('executeWorkflow → engine v2 workflows', () => {
 		expect(result).toMatchObject({ executionId: v2Id, status: 'error', error: 'HTTP 500' });
 	});
 
+	it('stops a v2 run that pauses and tells the agent it is unsupported', async () => {
+		const { cancelExecution } = setup({ kind: 'paused' }, { status: 'waiting' });
+
+		await expect(
+			executeWorkflow(v2Workflow, triggerNode, {}, buildContext(vi.fn())),
+		).rejects.toThrow("Waiting workflows on engine v2 aren't supported as agent tools yet");
+		expect(cancelExecution).toHaveBeenCalledWith(v2Id);
+	});
+
 	it('propagates a start failure from the v2 run', async () => {
 		const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
 		runAndWait.mockRejectedValue(new Error('Engine v2 is not available'));
