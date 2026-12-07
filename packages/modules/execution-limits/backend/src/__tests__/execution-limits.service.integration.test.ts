@@ -1792,6 +1792,24 @@ describe('ExecutionLimitsService', () => {
 				expect(page.items.map(({ projectId }) => projectId)).toEqual([ids[1]]);
 			});
 
+			it('leaves out a project that loses its policy after the page read, and keeps it in the count', async () => {
+				const kept = await projectWithPolicy({});
+				const lost = await projectWithPolicy({});
+				const findLimitsOfProjects = assignmentService.findLimitsOfProjects.bind(assignmentService);
+				// The policy is removed between the page read and the policy read.
+				vi.spyOn(assignmentService, 'findLimitsOfProjects').mockImplementationOnce(
+					async (projectIds) => {
+						await assignmentService.removeProjectLimits(lost.projectId, USER_ID);
+						return await findLimitsOfProjects(projectIds);
+					},
+				);
+
+				const page = await service.listProjectUsage({ offset: 0, limit: 10 });
+
+				expect(page.count).toBe(2);
+				expect(page.items.map(({ projectId }) => projectId)).toEqual([kept.projectId]);
+			});
+
 			it('returns an empty page when no project has a policy', async () => {
 				await createTeamProject();
 
