@@ -345,45 +345,22 @@ describe('Internal API /rest/execution-limits/projects/.../usage', () => {
 			expect(response.body.data).toMatchObject({ policyId, policyName: null, maxExecutions: 5 });
 		});
 
-		test('reads a project with no policy over the given period with null limit and policy fields, and rejects it with 400 without a period', async () => {
+		test('returns 200 with the project ID and null for every other field for a project with no policy', async () => {
 			const project = await createTeamProject();
 
-			const withPeriod = await testServer
-				.authAgentFor(owner)
-				.get(projectUsagePath(project.id))
-				.query({ period: 'day' });
-			const withoutPeriod = await testServer.authAgentFor(owner).get(projectUsagePath(project.id));
-
-			expect(withPeriod.statusCode).toBe(200);
-			expect(withPeriod.body.data).toMatchObject({
-				periodUnit: 'day',
-				periodStart: new Date().toISOString().slice(0, 10),
-				maxExecutions: null,
-				remaining: null,
-				workflowExecutions: 0,
-				policyId: null,
-				policyName: null,
-			});
-			expect(withoutPeriod.statusCode).toBe(400);
-		});
-
-		test('counts over the given period and keeps the period unit and the limit of the policy', async () => {
-			const project = await createTeamProject();
-			await givePolicy(project.id, { name: 'Team', periodUnit: 'month', maxExecutions: 50 });
-			await countProjectToday(project.id, 12);
-
-			const response = await testServer
-				.authAgentFor(owner)
-				.get(projectUsagePath(project.id))
-				.query({ period: 'day' });
+			const response = await testServer.authAgentFor(owner).get(projectUsagePath(project.id));
 
 			expect(response.statusCode).toBe(200);
-			expect(response.body.data).toMatchObject({
-				periodUnit: 'month',
-				periodStart: new Date().toISOString().slice(0, 10),
-				maxExecutions: 50,
-				workflowExecutions: 12,
-				remaining: 38,
+			expect(response.body.data).toEqual({
+				periodUnit: null,
+				periodStart: null,
+				resetsAt: null,
+				maxExecutions: null,
+				workflowExecutions: null,
+				remaining: null,
+				projectId: project.id,
+				policyId: null,
+				policyName: null,
 			});
 		});
 
@@ -402,10 +379,7 @@ describe('Internal API /rest/execution-limits/projects/.../usage', () => {
 			const own = await createTeamProject(undefined, projectAdmin);
 			const other = await createTeamProject();
 
-			const ownResponse = await testServer
-				.authAgentFor(projectAdmin)
-				.get(projectUsagePath(own.id))
-				.query({ period: 'day' });
+			const ownResponse = await testServer.authAgentFor(projectAdmin).get(projectUsagePath(own.id));
 			const otherResponse = await testServer
 				.authAgentFor(projectAdmin)
 				.get(projectUsagePath(other.id));

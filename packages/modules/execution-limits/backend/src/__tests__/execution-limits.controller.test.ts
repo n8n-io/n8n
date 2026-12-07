@@ -111,29 +111,27 @@ describe('ExecutionLimitsController handlers', () => {
 		lastCountedAt: null,
 	});
 
-	it('getProjectUsage forwards the period and maps the usage and the policy to the project usage DTO', async () => {
+	it('getProjectUsage maps the usage and the policy to the project usage DTO', async () => {
 		service.getProjectUsage.mockResolvedValue({
 			projectId: 'p1',
 			usage: projectUsage('p1', 30),
 			limits: { periodUnit: 'week', maxExecutions: 50, policy: { id: 'policy-1', name: 'Team' } },
 		});
 
-		expect(
-			await controller.getProjectUsage(mock<AuthenticatedRequest>(), undefined, 'p1', {
-				period: 'week',
-			}),
-		).toEqual({
-			projectId: 'p1',
-			periodUnit: 'week',
-			periodStart: '2026-11-30',
-			resetsAt: '2026-12-07T00:00:00.000Z',
-			maxExecutions: 50,
-			workflowExecutions: 30,
-			remaining: 20,
-			policyId: 'policy-1',
-			policyName: 'Team',
-		});
-		expect(service.getProjectUsage).toHaveBeenCalledExactlyOnceWith('p1', 'week');
+		expect(await controller.getProjectUsage(mock<AuthenticatedRequest>(), undefined, 'p1')).toEqual(
+			{
+				projectId: 'p1',
+				periodUnit: 'week',
+				periodStart: '2026-11-30',
+				resetsAt: '2026-12-07T00:00:00.000Z',
+				maxExecutions: 50,
+				workflowExecutions: 30,
+				remaining: 20,
+				policyId: 'policy-1',
+				policyName: 'Team',
+			},
+		);
+		expect(service.getProjectUsage).toHaveBeenCalledExactlyOnceWith('p1');
 	});
 
 	it('putInstanceLimit forwards fields, user id and loginId from request context', async () => {

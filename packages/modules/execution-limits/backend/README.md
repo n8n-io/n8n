@@ -35,9 +35,8 @@ The project usage API reads through `ExecutionLimitsService.getProjectUsage()`. 
 the policy of the project with `resolveProjectPolicies`, the same rule as the limit check,
 and counts the project over the period of its policy.
 
-- A given period changes only the period of the count. The limits stay those of the policy.
-- A team project with no policy has no period of its own. It needs a given period, and it
-  has no limit.
+- A team project with no policy has no period to count over, so its usage and its limits are
+  `null`.
 - A personal project is not found, because it cannot have a policy yet.
 
 A period is a sum of UTC days. A week starts on Monday. Main and webhook processes hold

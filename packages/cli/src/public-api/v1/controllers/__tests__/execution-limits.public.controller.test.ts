@@ -90,7 +90,7 @@ describe('ExecutionLimitsPublicController with the module disabled', () => {
 	it('answers 503 before touching the service', async () => {
 		await expect(controller.getInstanceExecutionLimit()).rejects.toThrow(ServiceUnavailableError);
 		await expect(controller.getInstanceExecutionUsage()).rejects.toThrow(ServiceUnavailableError);
-		await expect(controller.getProjectExecutionUsage(req, res, 'p1', {})).rejects.toThrow(
+		await expect(controller.getProjectExecutionUsage(req, res, 'p1')).rejects.toThrow(
 			ServiceUnavailableError,
 		);
 		await expect(
@@ -177,13 +177,11 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 		},
 	});
 
-	it('getProjectExecutionUsage forwards the period and maps the usage and the policy to the project usage DTO', async () => {
+	it('getProjectExecutionUsage maps the usage and the policy to the project usage DTO', async () => {
 		service.getProjectUsage.mockResolvedValue(projectUsage('p1'));
 
 		expect(
-			await controller.getProjectExecutionUsage(mock<AuthenticatedRequest>(), res, 'p1', {
-				period: 'day',
-			}),
+			await controller.getProjectExecutionUsage(mock<AuthenticatedRequest>(), res, 'p1'),
 		).toEqual({
 			projectId: 'p1',
 			periodUnit: 'day',
@@ -195,7 +193,6 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 			policyId: 'policy-1',
 			policyName: 'Team',
 		});
-		expect(service.getProjectUsage).toHaveBeenCalledExactlyOnceWith('p1', 'day');
 	});
 
 	it('putInstanceExecutionLimit forwards fields, user id and loginId', async () => {

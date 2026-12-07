@@ -1276,44 +1276,22 @@ describe('ExecutionLimitsService', () => {
 				});
 			});
 
-			it('reads a project with no policy over the given period, with null limits', async () => {
+			it('returns null usage and null limits for a project with no policy, even when it has executions', async () => {
+				await service.updateSettings({ periodUnit: 'day', instanceMaxExecutions: 100 }, USER_ID);
 				const project = await createTeamProject();
 				await countToday(project.id, 4);
 
-				expect(await service.getProjectUsage(project.id, 'day')).toMatchObject({
-					usage: { period: periodRange('day', NOW), executions: 4 },
+				expect(await service.getProjectUsage(project.id)).toEqual({
+					projectId: project.id,
+					usage: null,
 					limits: null,
-				});
-			});
-
-			it('rejects a project with no policy and no period with BadRequestError', async () => {
-				const project = await createTeamProject();
-
-				await expect(service.getProjectUsage(project.id)).rejects.toThrow(BadRequestError);
-			});
-
-			it('counts over the given period and keeps the limits of the policy', async () => {
-				const { projectId, policyId } = await projectWithPolicy({
-					name: 'Team',
-					periodUnit: 'week',
-					maxExecutions: 50,
-				});
-				await countToday(projectId, 3);
-
-				expect(await service.getProjectUsage(projectId, 'day')).toMatchObject({
-					usage: { period: periodRange('day', NOW), executions: 3 },
-					limits: {
-						periodUnit: 'week',
-						maxExecutions: 50,
-						policy: { id: policyId, name: 'Team' },
-					},
 				});
 			});
 
 			it('returns 0 executions for a project with no usage in the period', async () => {
 				const { projectId } = await projectWithPolicy({});
 
-				expect((await service.getProjectUsage(projectId)).usage.executions).toBe(0);
+				expect((await service.getProjectUsage(projectId)).usage?.executions).toBe(0);
 			});
 
 			it('uses the same policy as the limit check for a project with two policies', async () => {

@@ -1,10 +1,6 @@
 import '../../openapi-extend';
 import { z } from 'zod';
 
-import {
-	executionLimitPeriodUnitSchema,
-	type ExecutionLimitPeriodUnit,
-} from '../../schemas/execution-limit-settings.schema';
 import { Z } from '../../zod-class';
 import {
 	ExecutionUsageDto,
@@ -12,12 +8,41 @@ import {
 	type ExecutionUsageSource,
 } from './execution-usage.dto';
 
-/** Read-only execution usage of one team project. Shared by the internal and the public API. */
-export class ProjectExecutionUsageDto extends ExecutionUsageDto.extend({
-	periodUnit: executionLimitPeriodUnitSchema.openapi({
-		description:
-			'The period of the policy of the project, or the given `period` when the project has no policy. `periodStart`, `resetsAt`, and `workflowExecutions` use the given `period` when there is one.',
+const NO_POLICY = 'Null when the project has no policy.';
+const usageShape = ExecutionUsageDto.schema.shape;
+
+/**
+ * Read-only execution usage of one team project. Shared by the internal and the public API.
+ * A project with no policy has no period to count over, so every field but `projectId` is null.
+ */
+export class ProjectExecutionUsageDto extends Z.class({
+	...usageShape,
+	periodUnit: usageShape.periodUnit.nullable().openapi({
+		description: `The period of the policy of the project. ${NO_POLICY}`,
 		example: 'month',
+	}),
+	periodStart: usageShape.periodStart.nullable().openapi({
+		format: 'date',
+		description: `The first UTC day of the current period. ${NO_POLICY}`,
+		example: '2026-11-01',
+	}),
+	resetsAt: usageShape.resetsAt.nullable().openapi({
+		description: `Start of the next period, at 00:00 UTC. ${NO_POLICY}`,
+		example: '2026-12-01T00:00:00.000Z',
+	}),
+	maxExecutions: usageShape.maxExecutions.openapi({
+		description:
+			'Maximum executions allowed for the project per period. Null when the policy has no maximum, or the project has no policy.',
+		example: 100_000,
+	}),
+	workflowExecutions: usageShape.workflowExecutions.nullable().openapi({
+		description: `Workflow executions counted in the current period. ${NO_POLICY}`,
+		example: 42_500,
+	}),
+	remaining: usageShape.remaining.openapi({
+		description:
+			'Executions left before the limit is reached, never below 0. Null when the policy has no maximum, or the project has no policy.',
+		example: 57_500,
 	}),
 	projectId: z.string().openapi({
 		description: 'The ID of the team project.',
@@ -36,32 +61,34 @@ export class ProjectExecutionUsageDto extends ExecutionUsageDto.extend({
 	}),
 }) {}
 
-export class ProjectExecutionUsageQueryDto extends Z.class({
-	period: executionLimitPeriodUnitSchema.optional().openapi({
-		description:
-			'The period to count the executions over. The limit and the policy stay the same. Required when the project has no policy.',
-		example: 'week',
-	}),
-}) {}
-
 /** The limit of a project, with the policy that sets it. `null` when the project has no policy. */
 export type ProjectLimitsSource = {
-	periodUnit: ExecutionLimitPeriodUnit;
 	maxExecutions: number | null;
 	policy: { id: string; name: string | null };
 } | null;
 
-/** Keeps the public fields only. */
+/** Keeps the public fields only. `null` usage means that the project has no policy. */
 export function toProjectExecutionUsage(
 	projectId: string,
-	usage: ExecutionUsageSource,
+	usage: ExecutionUsageSource | null,
 	limits: ProjectLimitsSource,
 ): ProjectExecutionUsageDto {
-	return {
-		...toExecutionUsage(usage, limits?.maxExecutions ?? null),
-		periodUnit: limits?.periodUnit ?? usage.period.unit,
+	const policy = {
 		projectId,
 		policyId: limits?.policy.id ?? null,
 		policyName: limits?.policy.name ?? null,
 	};
+	if (!usage) {
+		return {
+			periodUnit: null,
+			periodStart: null,
+			resetsAt: null,
+			maxExecutions: null,
+			workflowExecutions: null,
+			remaining: null,
+			...policy,
+		};
+	}
+
+	return { ...toExecutionUsage(usage, limits?.maxExecutions ?? null), ...policy };
 }

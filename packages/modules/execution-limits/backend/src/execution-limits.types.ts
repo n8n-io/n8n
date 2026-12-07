@@ -15,12 +15,13 @@ export type LimitPolicyRef = { id: string; name: string | null };
 /** The limits of one project, with the policy that sets them. */
 export type ProjectLimits = ExecutionLimits & { policy: LimitPolicyRef };
 
-/** The usage of one team project. `null` limits mean that the project has no policy. */
-export type ProjectUsage = {
-	projectId: string;
-	usage: ExecutionUsage;
-	limits: ProjectLimits | null;
-};
+/**
+ * The usage of one team project. A project with no policy has no period to count over, so
+ * its usage and its limits are `null`.
+ */
+export type ProjectUsage =
+	| { projectId: string; usage: ExecutionUsage; limits: ProjectLimits }
+	| { projectId: string; usage: null; limits: null };
 
 /** What an admin sets on a shared policy. */
 export type SharedPolicyInput = ExecutionLimits & { name: string };

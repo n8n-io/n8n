@@ -2,7 +2,6 @@ import {
 	ExecutionUsageDto,
 	InstanceExecutionLimitDto,
 	ProjectExecutionUsageDto,
-	ProjectExecutionUsageQueryDto,
 	projectIdParamSchema,
 	PutInstanceExecutionLimitDto,
 	toExecutionUsage,
@@ -27,7 +26,6 @@ import {
 	Param,
 	PublicApiController,
 	Put,
-	Query,
 } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { ServiceUnavailableError } from '@n8n/errors';
@@ -105,7 +103,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve the execution usage of a project')
 	@ApiDescription(
-		`${PREVIEW}\n\nReturns the execution usage of one team project for the current period of its policy, or of the given \`period\`: the period unit, the start date of the period, the time of the next reset, the execution limit, the workflow executions counted, the executions that remain, and the policy that sets the limit.\n\n${PROJECT_USAGE_RULES}\n- A \`period\` changes only the period of the count: \`periodStart\`, \`resetsAt\`, and \`workflowExecutions\` use it. \`periodUnit\`, \`maxExecutions\`, \`policyId\`, and \`policyName\` stay those of the policy, and \`remaining\` is \`maxExecutions\` minus \`workflowExecutions\`. So when \`period\` is not the period of the policy, \`remaining\` is not the number of executions that the limit still allows.\n- When the project has no policy, \`period\` is required, because the project has no period of its own. Without it, returns 400. \`periodUnit\` is the given \`period\`, and \`maxExecutions\`, \`remaining\`, \`policyId\`, and \`policyName\` are \`null\`.\n- Returns 404 when no team project has this ID. A personal project also returns 404.`,
+		`${PREVIEW}\n\nReturns the execution usage of one team project for the current period of its policy: the period unit, the start date of the period, the time of the next reset, the execution limit, the workflow executions counted, the executions that remain, and the policy that sets the limit.\n\n${PROJECT_USAGE_RULES}\n- When the project has no policy, it has no period to count over. Returns 200, and every field but \`projectId\` is \`null\`.\n- Returns 404 when no team project has this ID. A personal project also returns 404.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ProjectExecutionUsageDto)
@@ -115,9 +113,8 @@ export class ExecutionLimitsPublicController {
 		_req: AuthenticatedRequest,
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
-		@Query query: ProjectExecutionUsageQueryDto,
 	): Promise<ProjectExecutionUsageDto> {
-		const { usage, limits } = await (await this.service()).getProjectUsage(projectId, query.period);
+		const { usage, limits } = await (await this.service()).getProjectUsage(projectId);
 
 		return toProjectExecutionUsage(projectId, usage, limits);
 	}
