@@ -333,7 +333,7 @@ export class AgentDecisionWorkflowService {
 			if (!scope) throw new OperationalError('Approval execution scope is unavailable');
 			const { WorkflowRunner } = await import('@/workflow-runner.js');
 			const requestedAt = new Date();
-			// Keep the trigger input flat for existing decision workflows.
+			// Keep the original argument shape. Redact secrets because child executions are saved.
 			const toolInput = argumentsRedacted ? undefined : buildApprovalArgs(input);
 			const timeoutAt = configuration.expirySeconds
 				? new Date(

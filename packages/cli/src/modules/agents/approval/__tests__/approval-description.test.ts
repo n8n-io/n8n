@@ -130,8 +130,11 @@ describe('approval descriptions', () => {
 	it.each([
 		{ value: 'configured-private-value', summary: 'Update record.', description: 'Update record.' },
 		{ value: 'configured-private-value', summary: 'Use configured-private-value.' },
+		{ value: 'Private Code', summary: 'Use PRIVATE\n  CODE.' },
+		{ value: 'Code42', summary: 'Use Ｃｏｄｅ４２.' },
 		{ value: 'a', summary: 'Update record.', description: 'Update record.' },
 		{ value: 42, summary: 'Use code 42.' },
+		{ value: 42, summary: 'Use code 142.', description: 'Use code 142.' },
 	])(
 		'keeps fixed node values masked in the approval request ($summary)',
 		async ({ value, summary, description }) => {
@@ -195,6 +198,23 @@ describe('approval descriptions', () => {
 
 		const payload = suspend.mock.calls[0][0];
 		expect(payload.args.parameters).toEqual({ credentials: '[REDACTED]' });
+		expect(payload).not.toHaveProperty('description');
+	});
+
+	it.each([
+		'Authorization: Bearer short',
+		"={{ $fromAI('header', '', 'string', 'Authorization: Bearer short') }}",
+	])('omits the summary when a configured header needs redaction (%s)', async (header) => {
+		const { wrapped, context, suspend } = setup(z.object({}), {
+			kind: 'node',
+			nodeType: 'example',
+			nodeParameters: { header },
+		});
+
+		await wrapped.handler?.({ __approvalDescription: 'Use the default header.' }, context);
+
+		const payload = suspend.mock.calls[0][0];
+		expect(payload.args.parameters).toEqual({ header: 'Authorization: [REDACTED]' });
 		expect(payload).not.toHaveProperty('description');
 	});
 

@@ -222,6 +222,10 @@ export function buildApprovalArgs(input: unknown, entry?: ToolRegistryEntry): un
 	};
 }
 
+function normalizeSummaryText(text: string): string {
+	return text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
 function summaryCouldExposeNodeParameter(
 	value: unknown,
 	input: Record<string, unknown>,
@@ -239,22 +243,20 @@ function summaryCouldExposeNodeParameter(
 	if (typeof value !== 'string' && typeof value !== 'number') return false;
 
 	if (typeof value === 'string') {
-		// The display resolver does not support all expressions.
-		if (masked && (value.includes('$fromAI') || (value.startsWith('=') && value.includes('{{')))) {
-			return true;
-		}
-		const resolved = resolveTemplatesInString(value, input);
-		if (!isDeepStrictEqual(resolved, resolveTemplatesInString(value, {}))) {
-			return masked || !isDeepStrictEqual(resolved, sanitizeExecutionLogValue(resolved));
-		}
+		const isTemplate = value.includes('$fromAI') || (value.startsWith('=') && value.includes('{{'));
+		// The display resolver does not support all expressions in masked parameters.
+		if (masked && isTemplate) return true;
+		const resolved = isTemplate ? resolveTemplatesInString(value, input) : value;
+		if (!isDeepStrictEqual(resolved, sanitizeExecutionLogValue(resolved))) return true;
 	}
 
 	// A fixed value does not hide the summary unless the summary repeats it.
-	if (!masked || value === '') return false;
-	const text = String(value);
+	if (!masked) return false;
+	const text = normalizeSummaryText(String(value));
+	if (!text) return false;
 	return text.length > 3
 		? summary.includes(text)
-		: new RegExp(`(?<!\\w)${escapeRegExp(text)}(?!\\w)`).test(summary);
+		: new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(text)}(?![\\p{L}\\p{N}_])`, 'u').test(summary);
 }
 
 export function approvalSummaryNeedsRedaction(
@@ -265,7 +267,11 @@ export function approvalSummaryNeedsRedaction(
 	return (
 		!isDeepStrictEqual(input, sanitizeExecutionLogValue(input)) ||
 		(entry?.nodeParameters !== undefined &&
-			summaryCouldExposeNodeParameter(entry.nodeParameters, isRecord(input) ? input : {}, summary))
+			summaryCouldExposeNodeParameter(
+				entry.nodeParameters,
+				isRecord(input) ? input : {},
+				normalizeSummaryText(summary),
+			))
 	);
 }
 

@@ -234,7 +234,18 @@ describe('Request from agent workflow approval', () => {
 			const input = {
 				value: 'review me',
 				recipients: ['reviewer@example.com', 'owner@example.com'],
-				changes: { count: 4, enabled: false, details: { note: 'Review this change' } },
+				changes: {
+					count: 4,
+					enabled: false,
+					details: { note: 'Review this change', password: 'private-value' },
+				},
+			};
+			const safeInput = {
+				...input,
+				changes: {
+					...input.changes,
+					details: { ...input.changes.details, password: '[REDACTED]' },
+				},
 			};
 			const result = await wrapped.handler?.(input, {
 				...context,
@@ -248,9 +259,9 @@ describe('Request from agent workflow approval', () => {
 			const args = node
 				? {
 						parameters: { destination: input.value, nodeCredentialType: '[REDACTED]' },
-						input,
+						input: safeInput,
 					}
-				: input;
+				: safeInput;
 			expect(context.emitEvent).toHaveBeenCalledWith({
 				type: AgentEvent.ToolApproval,
 				phase: 'requested',
@@ -273,6 +284,7 @@ describe('Request from agent workflow approval', () => {
 			expect(result).toBe(immediate ? 'executed' : 'waiting');
 			expect(handler).toHaveBeenCalledTimes(immediate ? 1 : 0);
 			if (immediate) {
+				expect(handler).toHaveBeenCalledWith(input, expect.anything());
 				expect(context.suspend).not.toHaveBeenCalled();
 				expect(context.emitEvent).toHaveBeenLastCalledWith(
 					expect.objectContaining({ phase: 'resolved', response: { approved: true } }),
@@ -293,7 +305,7 @@ describe('Request from agent workflow approval', () => {
 					toolName: 'write',
 					...(redacted
 						? { argumentsRedacted: true }
-						: { toolInput: input, description: 'Update the destination.' }),
+						: { toolInput: safeInput, description: 'Update the destination.' }),
 				}),
 				expect.objectContaining({
 					agentRun: expect.objectContaining({
