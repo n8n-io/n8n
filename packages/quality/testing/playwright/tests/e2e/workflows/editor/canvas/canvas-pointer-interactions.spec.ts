@@ -4,8 +4,6 @@ import { test, expect } from '../../../../../fixtures/base';
 import type { n8nPage } from '../../../../../pages/n8nPage';
 
 const WORKFLOW_FIXTURE = 'Simple_chain_4nodes.json';
-const NODE_NAMES = ['Manual', 'Set', 'Wait', 'Set1'];
-const CONNECTION_COUNT = 3;
 const DRAG_DISTANCE = 120;
 const DRAG_STEPS = 10;
 const SELECTION_MARGIN = 40;
@@ -19,6 +17,17 @@ async function getLocatorBox(locator: Locator) {
 
 async function getBox(n8n: n8nPage, nodeName: string) {
 	return await getLocatorBox(n8n.canvas.nodeByName(nodeName));
+}
+
+/** Checks that only the renamed `Set` node is selected and that the edges of the chain are drawn. */
+async function expectOnlySelectedWithEdges(n8n: n8nPage, renamedName: string) {
+	await expect(n8n.canvas.nodeByName(renamedName)).toHaveClass(/selected/);
+	for (const name of ['Manual', 'Wait', 'Set1']) {
+		await expect(n8n.canvas.nodeByName(name)).not.toHaveClass(/selected/);
+	}
+	await expect(n8n.canvas.connectionBetweenNodes('Manual', renamedName)).toBeAttached();
+	await expect(n8n.canvas.connectionBetweenNodes(renamedName, 'Wait')).toBeAttached();
+	await expect(n8n.canvas.connectionBetweenNodes('Wait', 'Set1')).toBeAttached();
 }
 
 /** Pans with Space held, as a user does. Keeps the mouse button down until `beforeRelease` is done. */
@@ -87,7 +96,9 @@ test.describe(
 				);
 				await n8n.page.mouse.up();
 
-				await expect(n8n.canvas.getSelectedNodes()).toHaveCount(3);
+				for (const name of ['Set', 'Wait', 'Set1']) {
+					await expect(n8n.canvas.nodeByName(name)).toHaveClass(/selected/);
+				}
 				await expect(n8n.canvas.nodeByName('Manual')).not.toHaveClass(/selected/);
 			});
 
@@ -127,7 +138,7 @@ test.describe(
 			});
 
 			test('should render the background pattern', async ({ n8n }) => {
-				await expect(n8n.canvas.getBackgroundPatternDots()).toHaveCount(1);
+				await expect(n8n.canvas.getBackgroundPatternDots()).toBeAttached();
 			});
 
 			test('should keep a node selected with its edges after a rename and an execution', async ({
@@ -135,33 +146,21 @@ test.describe(
 			}) => {
 				await n8n.canvasComposer.renameNodeViaShortcut('Set', 'Renamed');
 
-				const renamed = n8n.canvas.nodeByName('Renamed');
-				await expect(renamed).toHaveClass(/selected/);
-				await expect(n8n.canvas.getSelectedNodes()).toHaveCount(1);
-				await expect(n8n.canvas.nodeConnections()).toHaveCount(CONNECTION_COUNT);
-				await expect(n8n.canvas.connectionBetweenNodes('Manual', 'Renamed')).toBeAttached();
-				await expect(n8n.canvas.connectionBetweenNodes('Renamed', 'Wait')).toBeAttached();
+				await expectOnlySelectedWithEdges(n8n, 'Renamed');
 
 				await n8n.canvas.clickExecuteWorkflowButton();
 				await expect(
 					n8n.notifications.getNotificationByTitleOrContent('Workflow executed successfully'),
 				).toBeVisible();
 
-				await expect(renamed).toHaveClass(/selected/);
-				await expect(n8n.canvas.getSelectedNodes()).toHaveCount(1);
-				await expect(n8n.canvas.nodeConnections()).toHaveCount(CONNECTION_COUNT);
-				await expect(n8n.canvas.connectionBetweenNodes('Manual', 'Renamed')).toBeAttached();
-				await expect(n8n.canvas.connectionBetweenNodes('Renamed', 'Wait')).toBeAttached();
-				for (const name of NODE_NAMES.filter((nodeName) => nodeName !== 'Set')) {
-					await expect(n8n.canvas.nodeByName(name)).not.toHaveClass(/selected/);
-				}
+				await expectOnlySelectedWithEdges(n8n, 'Renamed');
 			});
 
 			test('should open the node creator on a click on a connected output handle', async ({
 				n8n,
 			}) => {
 				const handle = n8n.canvas.getNodeOutputHandle('Set');
-				await expect(n8n.canvas.canvasNodePlusEndpointByName('Set')).toHaveCount(0);
+				await expect(n8n.canvas.canvasNodePlusEndpointByName('Set')).not.toBeAttached();
 
 				await handle.click();
 

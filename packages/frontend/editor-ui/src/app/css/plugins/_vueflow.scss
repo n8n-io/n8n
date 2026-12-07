@@ -130,6 +130,11 @@
 .vue-flow__pane {
 	cursor: grab;
 
+	// Vue Flow sets the pane cursors on this pseudo-element. Use the pane cursors below.
+	&::before {
+		cursor: inherit;
+	}
+
 	&.selection {
 		cursor: default;
 	}
