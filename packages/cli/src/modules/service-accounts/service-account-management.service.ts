@@ -18,13 +18,13 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
-import { isBuiltInRole, SERVICE_ACCOUNT_FORBIDDEN_SCOPES } from '@n8n/permissions';
+import { isBuiltInRole, SERVICE_ACCOUNT_ALLOWED_SCOPES } from '@n8n/permissions';
 import { randomUUID } from 'node:crypto';
 import { validate as isUuid } from 'uuid';
 
 import { OAuthClientRepository } from '@/modules/oauth-server/database/repositories/oauth-client.repository';
 
-const forbiddenScopes: ReadonlySet<string> = new Set(SERVICE_ACCOUNT_FORBIDDEN_SCOPES);
+const allowedScopes: ReadonlySet<string> = new Set(SERVICE_ACCOUNT_ALLOWED_SCOPES);
 
 /**
  * Creates and reads the service accounts that admins manage. The accounts of
@@ -107,8 +107,8 @@ export class ServiceAccountManagementService {
 
 	/**
 	 * A service account holds the member role or a custom global role. Never
-	 * owner, admin or the role of agents, and never a role that can manage
-	 * people, roles or service accounts.
+	 * owner, admin or the role of agents. A custom role may hold only the scopes
+	 * in `SERVICE_ACCOUNT_ALLOWED_SCOPES`.
 	 */
 	private async resolveRole(slug: string): Promise<Role> {
 		if (isBuiltInRole(slug)) {
@@ -126,10 +126,12 @@ export class ServiceAccountManagementService {
 			throw new ForbiddenError(`The role "${slug}" is not available in your current license.`);
 		}
 
-		const denied = role.scopes.map((scope) => scope.slug).filter((s) => forbiddenScopes.has(s));
-		if (denied.length > 0) {
+		const notAllowed = role.scopes
+			.map((scope) => scope.slug)
+			.filter((scope) => !allowedScopes.has(scope));
+		if (notAllowed.length > 0) {
 			throw new BadRequestError(
-				`A service account cannot have the role "${slug}", because the role can manage people, roles or service accounts (${denied.join(', ')})`,
+				`A service account cannot have the role "${slug}", because the role holds scopes that a service account cannot have: ${notAllowed.join(', ')}. Remove them from the role, or use another role.`,
 			);
 		}
 		return role;

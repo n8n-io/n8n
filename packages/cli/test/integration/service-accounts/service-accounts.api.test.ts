@@ -113,11 +113,14 @@ describe('POST /service-accounts', () => {
 	});
 
 	test('accepts a licensed custom global role', async () => {
-		const role = await createCustomRoleWithScopeSlugs(['workflow:list'], {
-			slug: 'global:integration',
-			roleType: 'global',
-			displayName: 'Integration',
-		});
+		const role = await createCustomRoleWithScopeSlugs(
+			['tag:list', 'user:list', 'credential:list'],
+			{
+				slug: 'global:integration',
+				roleType: 'global',
+				displayName: 'Integration',
+			},
+		);
 
 		const account = await createOk({ role: role.slug });
 
@@ -139,7 +142,7 @@ describe('POST /service-accounts', () => {
 	});
 
 	test('refuses a custom role that can manage people', async () => {
-		const role = await createCustomRoleWithScopeSlugs(['workflow:list', 'user:create'], {
+		const role = await createCustomRoleWithScopeSlugs(['tag:list', 'user:create'], {
 			slug: 'global:user-manager',
 			roleType: 'global',
 			displayName: 'User manager',
@@ -149,6 +152,20 @@ describe('POST /service-accounts', () => {
 
 		expect(response.statusCode).toBe(400);
 		expect(response.body.message).toContain('user:create');
+	});
+
+	test('refuses a custom role with a scope outside the allow list', async () => {
+		const role = await createCustomRoleWithScopeSlugs(['tag:list', 'apiKey:create'], {
+			slug: 'global:key-holder',
+			roleType: 'global',
+			displayName: 'Key holder',
+		});
+
+		const response = await create(owner, { name: 'Bot', role: role.slug });
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.message).toContain('apiKey:create');
+		expect(response.body.message).not.toContain('tag:list');
 	});
 
 	test('refuses a project role', async () => {
