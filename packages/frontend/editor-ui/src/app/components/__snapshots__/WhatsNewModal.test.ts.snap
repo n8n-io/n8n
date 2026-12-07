@@ -6,7 +6,7 @@ exports[`WhatsNewModal > should not render update button when no version updates
   data-test-id="whats-new-item-1"
 >
   <h2
-    class="n8n-heading size-xlarge bold"
+    class="n8n-text step-xl bold"
   >
     
     Convert to sub-workflow

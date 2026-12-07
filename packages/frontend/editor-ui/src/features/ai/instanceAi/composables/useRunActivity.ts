@@ -134,6 +134,7 @@ function findWaitingConfirmation(node: InstanceAiAgentNode): InstanceAiConfirmat
 }
 
 function waitingLabelKey(confirmation: InstanceAiConfirmation): BaseTextKey {
+	if (confirmation.setupRequests?.length) return 'instanceAi.activity.waiting.setup';
 	if (confirmation.credentialRequests?.length || confirmation.credentialFlow) {
 		return 'instanceAi.activity.waiting.credentials';
 	}

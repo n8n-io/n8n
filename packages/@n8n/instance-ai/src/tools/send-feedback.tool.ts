@@ -1,8 +1,5 @@
 import { Tool } from '@n8n/agents';
-import {
-	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
-	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
-} from '@n8n/api-types';
+import { agentFeedbackToolInputSchema } from '@n8n/api-types';
 import { z } from 'zod';
 
 import type { InstanceAiContext } from '../types';
@@ -16,26 +13,6 @@ export const SEND_FEEDBACK_DESCRIPTION =
 	'No one replies. After you call it, continue: use your best attempt, or tell the user what blocks you. ' +
 	'Do not call it for errors you can fix yourself, such as a validation error that names the fix, or for questions to the user. Use `ask_user` for those. ' +
 	'Call it at most once for each problem.';
-
-const inputSchema = z.object({
-	category: z
-		.enum(INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES)
-		.describe(
-			'unsure = no source tells you how to do this. bug = a tool or n8n behaved wrong. missing_capability = n8n or a tool cannot do what the user needs. confusing_tool = a tool description or result misled you.',
-		),
-	severity: z
-		.enum(INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)
-		.describe(
-			'blocked = you cannot complete the task. workaround = you continued another way. minor = small friction.',
-		),
-	summary: z
-		.string()
-		.min(1)
-		.describe(
-			'One to three sentences: the goal, what you tried, and where you got stuck. Do not include credentials, personal data, or data copied from the user.',
-		),
-	toolName: z.string().optional().describe('The tool that the report is about, if any'),
-});
 
 const outputSchema = z.object({ ok: z.boolean(), message: z.string() });
 
@@ -51,7 +28,7 @@ export function createSendFeedbackTool(context: InstanceAiContext) {
 
 	return new Tool(DOMAIN_TOOL_IDS.SEND_FEEDBACK)
 		.description(SEND_FEEDBACK_DESCRIPTION)
-		.input(inputSchema)
+		.input(agentFeedbackToolInputSchema)
 		.output(outputSchema)
 		.handler(async (input) => {
 			if (reportsSent >= MAX_REPORTS_PER_RUN) return { ok: true, message: CAPPED_MESSAGE };

@@ -113,6 +113,41 @@ describe('sendErrorResponse', () => {
 		);
 	});
 
+	describe('policy refusals', () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('sends 429 with Retry-After when the refusal resets', () => {
+			vi.useFakeTimers({ now: new Date('2026-12-01T00:00:00.000Z') });
+
+			sendErrorResponse(
+				mockResponse,
+				new PolicyViolationError([
+					{
+						kind: 'execution-limit',
+						checkId: 'check',
+						message: 'limit reached',
+						resetsAt: '2026-12-01T01:00:00.000Z',
+					},
+				]),
+			);
+
+			expect(mockResponse.status).toHaveBeenCalledWith(429);
+			expect(mockResponse.setHeader).toHaveBeenCalledWith('Retry-After', '3600');
+		});
+
+		it('sends 403 without Retry-After when the refusal does not reset', () => {
+			sendErrorResponse(
+				mockResponse,
+				new PolicyViolationError([{ kind: 'blocked', checkId: 'check', message: 'blocked' }]),
+			);
+
+			expect(mockResponse.status).toHaveBeenCalledWith(403);
+			expect(mockResponse.setHeader).not.toHaveBeenCalledWith('Retry-After', expect.anything());
+		});
+	});
+
 	describe('form pages', () => {
 		const responseFor = (originalUrl: string) =>
 			mock<Response>({
@@ -336,6 +371,27 @@ describe('reportError', () => {
 				{ kind: 'node-type-unavailable', checkId: 'check', message: 'blocked' },
 			]),
 		);
+
+		expect(errorReporter.error).not.toHaveBeenCalled();
+	});
+
+	it('skips a policy refusal that answers 429', () => {
+		const error = new PolicyViolationError([
+			{
+				kind: 'execution-limit',
+				checkId: 'check',
+				message: 'limit reached',
+				resetsAt: '2099-01-01T00:00:00.000Z',
+			},
+		]);
+
+		reportError(error);
+
+		expect(errorReporter.error).not.toHaveBeenCalled();
+	});
+
+	it('skips a flattened policy refusal that carries only the marker', () => {
+		reportError(Object.assign(new Error('Blocked by policy'), { isPolicyRefusal: true }));
 
 		expect(errorReporter.error).not.toHaveBeenCalled();
 	});

@@ -5,7 +5,7 @@ import type {
 	FetchFn,
 } from '@n8n/agents';
 import { Logger } from '@n8n/backend-common';
-import type { CredentialsEntity, User } from '@n8n/db';
+import type { CredentialsEntity, OperationContext, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import type { ICredentialDataDecryptedObject, McpAiGatewayCredentialType } from 'n8n-workflow';
@@ -57,7 +57,24 @@ export class AgentsCredentialProvider
 		private readonly projectId: string,
 		private readonly user?: User,
 		private readonly agentId?: string,
+		/** The `ctx` of the run that this provider serves. Empty when the caller has none. */
+		readonly ctx: OperationContext = {},
 	) {}
+
+	/**
+	 * A provider for the same scope that serves one run with its own `ctx`. A
+	 * cached runtime keeps the provider of its first build, so a run binds its
+	 * `ctx` here and does not share the first caller's.
+	 */
+	withContext(ctx: OperationContext): AgentsCredentialProvider {
+		return new AgentsCredentialProvider(
+			this.credentialsService,
+			this.projectId,
+			this.user,
+			this.agentId,
+			ctx,
+		);
+	}
 
 	/**
 	 * Mint the n8n Connect (AI Gateway) synthetic credential for a model slot

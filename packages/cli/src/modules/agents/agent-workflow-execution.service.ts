@@ -5,7 +5,12 @@ import type {
 	CredentialProvider,
 	StreamChunk,
 } from '@n8n/agents';
-import type { AgentJsonConfig, AgentSkill, BudgetGuardrailConfig } from '@n8n/api-types';
+import type {
+	AgentJsonConfig,
+	AgentSkill,
+	AgentToolGuardrailConfig,
+	BudgetGuardrailConfig,
+} from '@n8n/api-types';
 import {
 	AGENT_WORKFLOW_TRIGGER_TYPE,
 	formatAgentConfigZodError,
@@ -14,9 +19,11 @@ import {
 	sanitizeAgentSkillBodies,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { AiConfig, AgentsConfig } from '@n8n/config';
+import { AiConfig, AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
+import { AGENT_APPROVAL_MODULE } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import { context } from '@opentelemetry/api';
+import type { LanguageModel } from 'ai';
 import type { JSONSchema7 } from 'json-schema';
 import {
 	jsonParse,
@@ -39,7 +46,10 @@ import type {
 	AgentRuntimeInstrumentation,
 	PrepareWorkflowAgentForEval,
 } from './evaluation/agent-evaluation.contracts';
-import { AgentRuntimeReconstructionService } from './agent-runtime-reconstruction.service';
+import {
+	AgentRuntimeReconstructionService,
+	type ReconstructedAgentRuntime,
+} from './agent-runtime-reconstruction.service';
 import { AgentsSettingsService } from './agents-settings.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import {
@@ -52,8 +62,11 @@ import {
 	buildAgentTurnMetrics,
 } from './agent-telemetry';
 import { AgentTurnExecutionService } from './agent-turn-execution.service';
-import { withBudgetGuardrail } from './budget-guardrail';
+import { budgetChargeOptions, withBudgetGuardrail } from './budget-guardrail';
 import type { ExecutionRecorder, MessageRecord } from './execution-recorder';
+import { withToolGuardrails } from './tool-guardrails';
+import type { ToolGuardrailApprovalContext } from './guardrail-approval';
+import type { ToolRegistry } from './tool-registry';
 import { encodeIntegrationMessageContext } from './integrations/integration-message-context';
 import { IntegrationMessageContextService } from './integrations/integration-message-context.service';
 import { fromAgentDocument, toAgentDocument } from './json-config/agent-document';
@@ -112,6 +125,16 @@ interface WorkflowAgentStreamParams {
 	};
 	recordingParams?: StartExecutionParams;
 	budget?: BudgetGuardrailConfig;
+	/** Saved tool guardrail config. Absent when the agent has none. */
+	toolGuardrails?: AgentToolGuardrailConfig[];
+	/** Model instance for the jailbreak/nsfw/topicalAlignment guardrail kinds. */
+	guardrailModel?: LanguageModel;
+	guardrailWorkflowContext?: ReconstructedAgentRuntime['guardrailWorkflowContext'];
+	guardrailModelId?: string;
+	/** Registry resolving guardrail tool refs to runtime tool names. */
+	toolRegistry?: ToolRegistry;
+	/** Approval identity for `approval`-response guardrails. Absent when none is configured. */
+	guardrailApproval?: ToolGuardrailApprovalContext;
 	streamObserver?: WorkflowAgentStreamObserver;
 	sandboxScope?: { projectId: string; principalHash: AgentSandboxPrincipalHash };
 	/**
@@ -293,6 +316,12 @@ export class AgentWorkflowExecutionService {
 		agent?: BuiltAgent;
 		budget?: BudgetGuardrailConfig;
 		modelCredentialGatewayManaged?: boolean;
+		toolGuardrails?: AgentToolGuardrailConfig[];
+		guardrailModel?: LanguageModel;
+		guardrailWorkflowContext?: ReconstructedAgentRuntime['guardrailWorkflowContext'];
+		guardrailModelId?: string;
+		toolRegistry?: ToolRegistry;
+		guardrailApproval?: ToolGuardrailApprovalContext;
 		error?: string;
 	}> {
 		if (!runSource.agent.schema) {
@@ -324,6 +353,12 @@ export class AgentWorkflowExecutionService {
 				...applied,
 				budget: reconstructed.budget,
 				modelCredentialGatewayManaged: reconstructed.modelCredentialGatewayManaged,
+				toolGuardrails: reconstructed.toolGuardrails,
+				guardrailModel: reconstructed.guardrailModel,
+				guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
+				guardrailModelId: reconstructed.guardrailModelId,
+				toolRegistry: reconstructed.toolRegistry,
+				guardrailApproval: reconstructed.guardrailApproval,
 			};
 		} catch (e) {
 			return {
@@ -356,6 +391,12 @@ export class AgentWorkflowExecutionService {
 		agent?: BuiltAgent;
 		budget?: BudgetGuardrailConfig;
 		modelCredentialGatewayManaged?: boolean;
+		toolGuardrails?: AgentToolGuardrailConfig[];
+		guardrailModel?: LanguageModel;
+		guardrailWorkflowContext?: ReconstructedAgentRuntime['guardrailWorkflowContext'];
+		guardrailModelId?: string;
+		toolRegistry?: ToolRegistry;
+		guardrailApproval?: ToolGuardrailApprovalContext;
 		error?: string;
 	}> {
 		try {
@@ -378,6 +419,12 @@ export class AgentWorkflowExecutionService {
 				...applied,
 				budget: reconstructed.budget,
 				modelCredentialGatewayManaged: reconstructed.modelCredentialGatewayManaged,
+				toolGuardrails: reconstructed.toolGuardrails,
+				guardrailModel: reconstructed.guardrailModel,
+				guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
+				guardrailModelId: reconstructed.guardrailModelId,
+				toolRegistry: reconstructed.toolRegistry,
+				guardrailApproval: reconstructed.guardrailApproval,
 			};
 		} catch (e) {
 			return {
@@ -490,6 +537,12 @@ export class AgentWorkflowExecutionService {
 			recordingParams,
 			sandboxScope,
 			budget,
+			toolGuardrails,
+			guardrailModel,
+			guardrailWorkflowContext,
+			guardrailModelId,
+			toolRegistry,
+			guardrailApproval,
 		} = params;
 		const telemetry = await this.agentRunTracingService.build({
 			agentId: telemetryAgentId,
@@ -507,7 +560,16 @@ export class AgentWorkflowExecutionService {
 		const messageContext = recordingParams
 			? await this.integrationMessageContextService.getLatest(threadId)
 			: null;
-		return withBudgetGuardrail(
+		const budgetInput = {
+			budget,
+			sessionId: threadId,
+			// Spend stays on the telemetry id so an inline run still has a
+			// month bucket. The email uses the saved agent the node targets.
+			agentId: telemetryAgentId,
+			...(savedAgentId ? { alertAgentId: savedAgentId } : {}),
+			...(params.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+		};
+		const options = withBudgetGuardrail(
 			{
 				// The memory store scopes message reads by `resourceId` (the
 				// "per-user scope"; chat integrations pass the chat user id there).
@@ -536,16 +598,26 @@ export class AgentWorkflowExecutionService {
 				...modelStreamStallOptions(this.aiConfig),
 				...(telemetry ? { telemetry } : {}),
 			},
-			{
-				budget,
-				sessionId: threadId,
-				// Spend stays on the telemetry id so an inline run still has a
-				// month bucket. The email uses the saved agent the node targets.
-				agentId: telemetryAgentId,
-				...(savedAgentId ? { alertAgentId: savedAgentId } : {}),
-				...(params.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
-			},
+			budgetInput,
 		);
+		// A workflow-invoked agent runs the same guardrail config a chat run
+		// does: the reconstruction result carries it alongside the registry it
+		// resolves refs against.
+		if (!toolGuardrails || !toolRegistry) return options;
+		return withToolGuardrails(options, {
+			toolGuardrails,
+			toolRegistry,
+			guardrailModel,
+			guardrailWorkflowContext,
+			guardrailModelId,
+			budget: budgetChargeOptions(budgetInput),
+			// The guardrail approval routing must honour the same execution-data
+			// redaction setting as the tool-review path above.
+			guardrailApproval:
+				guardrailApproval && params.approvalArgumentsRedacted
+					? { ...guardrailApproval, argumentsRedacted: true }
+					: guardrailApproval,
+		});
 	}
 
 	private recordWorkflowChunk(
@@ -731,9 +803,12 @@ export class AgentWorkflowExecutionService {
 		if (
 			workflowContext?.supportsSuspension &&
 			!workflowContext.continuation &&
-			!this.agentsConfig.humanReviewEnabled
+			!(await isHumanReviewEnabled(this.agentsConfig))
 		)
-			throw new UserError('Message an Agent version 4 requires human review to be enabled');
+			throw new UserError(
+				'Message an Agent version 4 requires human review to be enabled. ' +
+					`Set N8N_AGENTS_MODULES=${AGENT_APPROVAL_MODULE} on this instance, or use version 3.1 of the node.`,
+			);
 		return await this.executeForWorkflowInternal({
 			agentId,
 			message,
@@ -792,6 +867,12 @@ export class AgentWorkflowExecutionService {
 			budget,
 			snapshot,
 			modelCredentialGatewayManaged,
+			toolGuardrails,
+			guardrailModel,
+			guardrailWorkflowContext,
+			guardrailModelId,
+			toolRegistry,
+			guardrailApproval,
 		} = prepared;
 		// Filled by `beforeFinalize` when the run waits for a human review.
 		const suspension: { waiting?: { runId: string; executionIds: string[] } } = {};
@@ -803,6 +884,12 @@ export class AgentWorkflowExecutionService {
 				runType,
 				budget,
 				modelCredentialGatewayManaged,
+				toolGuardrails,
+				guardrailModel,
+				guardrailWorkflowContext,
+				guardrailModelId,
+				toolRegistry,
+				guardrailApproval,
 				recordingParams: { ...recordingParams, agentName: agentInstance.name },
 				...(sandboxScope
 					? { sandboxScope: { projectId, principalHash: sandboxScope.principalHash } }
@@ -934,6 +1021,12 @@ export class AgentWorkflowExecutionService {
 			runType: snapshot.runType,
 			budget: reconstructed.budget,
 			modelCredentialGatewayManaged: reconstructed.modelCredentialGatewayManaged,
+			toolGuardrails: reconstructed.toolGuardrails,
+			guardrailModel: reconstructed.guardrailModel,
+			guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
+			guardrailModelId: reconstructed.guardrailModelId,
+			toolRegistry: reconstructed.toolRegistry,
+			guardrailApproval: reconstructed.guardrailApproval,
 			snapshot,
 			resume: { runId: continuation.runId, toolCallId: call.toolCallId },
 		};
@@ -1017,6 +1110,12 @@ export class AgentWorkflowExecutionService {
 			snapshot,
 			resume: undefined,
 			modelCredentialGatewayManaged: compiled.modelCredentialGatewayManaged,
+			toolGuardrails: compiled.toolGuardrails,
+			guardrailModel: compiled.guardrailModel,
+			guardrailWorkflowContext: compiled.guardrailWorkflowContext,
+			guardrailModelId: compiled.guardrailModelId,
+			toolRegistry: compiled.toolRegistry,
+			guardrailApproval: compiled.guardrailApproval,
 		};
 	}
 
@@ -1073,6 +1172,12 @@ export class AgentWorkflowExecutionService {
 			| 'budget'
 			| 'resume'
 			| 'modelCredentialGatewayManaged'
+			| 'toolGuardrails'
+			| 'guardrailModel'
+			| 'guardrailWorkflowContext'
+			| 'guardrailModelId'
+			| 'toolRegistry'
+			| 'guardrailApproval'
 			| 'beforeFinalize'
 		>,
 	): Promise<WorkflowAgentRunOutcome> {
@@ -1177,6 +1282,12 @@ export class AgentWorkflowExecutionService {
 				runType,
 				budget: compiled.budget,
 				modelCredentialGatewayManaged: compiled.modelCredentialGatewayManaged,
+				toolGuardrails: compiled.toolGuardrails,
+				guardrailModel: compiled.guardrailModel,
+				guardrailWorkflowContext: compiled.guardrailWorkflowContext,
+				guardrailModelId: compiled.guardrailModelId,
+				toolRegistry: compiled.toolRegistry,
+				guardrailApproval: compiled.guardrailApproval,
 			});
 			this.trackInlineRun(params, syntheticAgentId, runType, runtimeConfig, run);
 			return this.buildWorkflowResult({ run, session: null, outputSchema });

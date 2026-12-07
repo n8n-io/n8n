@@ -5,6 +5,7 @@ import {
 } from '@n8n/agents';
 import { APPROVAL_RESUME_SCHEMA } from '@n8n/agents/tool';
 import { zodToJsonSchema } from '@n8n/ai-utilities/json-schema';
+import { toolCallSimulationSchema, type ToolCallSimulation } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import { ForbiddenError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
@@ -278,6 +279,92 @@ describe('AgentTestRunService', () => {
 		);
 	});
 
+	it('continues a public_api session on the published version in the caller scope', async () => {
+		const { service, agentExecutionService, agentExecutionOrchestratorService } = makeService();
+		agentExecutionService.canUsePublicApiThread.mockResolvedValue(true);
+		agentExecutionOrchestratorService.executeForPublicApiPublished.mockImplementation(
+			async function* (config) {
+				yield { type: 'text-delta', id: 'text-1', delta: 'Hello' };
+				config.onExecutionRecorded?.('execution-1');
+			},
+		);
+
+		const result = await service.executePublishedRun({
+			agentId,
+			projectId,
+			message: 'Hi',
+			user,
+			sessionId: 'session-1',
+		});
+
+		expect(agentExecutionService.canUsePublicApiThread).toHaveBeenCalledWith(
+			'session-1',
+			projectId,
+			agentId,
+			user.id,
+			'existing',
+		);
+		expect(agentExecutionOrchestratorService.executeForPublicApiPublished).toHaveBeenCalledWith(
+			expect.objectContaining({
+				agentId,
+				projectId,
+				user,
+				memory: { threadId: 'session-1', resourceId: 'public-api:user-1' },
+				sessionMode: 'existing',
+			}),
+		);
+		expect(result).toEqual({
+			status: 'completed',
+			response: 'Hello',
+			sessionId: 'session-1',
+			executionId: 'execution-1',
+		});
+	});
+
+	it('mints a public_api session id when none is given', async () => {
+		const { service, agentExecutionService, agentExecutionOrchestratorService } = makeService();
+		agentExecutionOrchestratorService.executeForPublicApiPublished.mockImplementation(
+			async function* (config) {
+				config.onExecutionRecorded?.('execution-2');
+				yield* [];
+			},
+		);
+
+		const result = await service.executePublishedRun({
+			agentId,
+			projectId,
+			message: 'Hi',
+			user,
+		});
+
+		expect(agentExecutionService.canUsePublicApiThread).not.toHaveBeenCalled();
+		expect(result).toMatchObject({ status: 'completed', executionId: 'execution-2' });
+		if (result.status !== 'completed') throw new Error('Expected a completed run');
+		expect(result.sessionId).toEqual(expect.any(String));
+		expect(agentExecutionOrchestratorService.executeForPublicApiPublished).toHaveBeenCalledWith(
+			expect.objectContaining({
+				memory: { threadId: result.sessionId, resourceId: 'public-api:user-1' },
+				sessionMode: 'new',
+			}),
+		);
+	});
+
+	it('returns session_not_found for a public_api session the caller cannot use', async () => {
+		const { service, agentExecutionService, agentExecutionOrchestratorService } = makeService();
+		agentExecutionService.canUsePublicApiThread.mockResolvedValue(false);
+
+		await expect(
+			service.executePublishedRun({
+				agentId,
+				projectId,
+				message: 'Hi',
+				user,
+				sessionId: 'session-1',
+			}),
+		).resolves.toEqual({ status: 'session_not_found' });
+		expect(agentExecutionOrchestratorService.executeForPublicApiPublished).not.toHaveBeenCalled();
+	});
+
 	it('returns partial text and every suspension for a continued session', async () => {
 		const { service, agentExecutionOrchestratorService } = makeService();
 		const chunks: StreamChunk[] = [
@@ -455,6 +542,25 @@ describe('AgentTestRunService', () => {
 			agentId,
 			runId: 'run-2',
 			resourceId: 'draft-chat:user-1',
+		});
+	});
+
+	it('cancels a suspended run in the memory scope the caller passes', async () => {
+		const { service, agentExecutionOrchestratorService } = makeService();
+		agentExecutionOrchestratorService.cancelChatRun.mockResolvedValue(true);
+
+		await expect(
+			service.cancelSuspendedRuns({
+				agentId,
+				userId: user.id,
+				suspensions: [{ runId: 'run-1' }],
+				resourceId: 'public-api:user-1',
+			}),
+		).resolves.toBe(true);
+		expect(agentExecutionOrchestratorService.cancelChatRun).toHaveBeenCalledWith({
+			agentId,
+			runId: 'run-1',
+			resourceId: 'public-api:user-1',
 		});
 	});
 
@@ -670,6 +776,47 @@ describe('AgentTestRunService', () => {
 			});
 		});
 
+		it('stores the same decision that it streams, with its evidence', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			const session = mock<SimulationSession>({ worldId: 'world-1' });
+			const decisions: Record<string, ToolCallSimulation> = {
+				'tc-1': {
+					route: 'simulated',
+					reason: 'served_from_world',
+					evidence: ['real_read', 'world_write'],
+				},
+				'tc-2': { route: 'simulated', reason: 'served_from_world' },
+			};
+			session.takeDecision.mockImplementation((toolCallId) => decisions[toolCallId]);
+			simulationSessions.openForDraftRun.mockResolvedValue(session);
+			const onChunk = vi.fn();
+
+			const result = await runWithStream(
+				service,
+				agentExecutionOrchestratorService,
+				[toolResult('tc-1'), toolResult('tc-2')],
+				onChunk,
+			);
+
+			expect(onChunk.mock.calls).toEqual([
+				[{ ...toolResult('tc-1'), simulation: decisions['tc-1'] }],
+				[{ ...toolResult('tc-2'), simulation: decisions['tc-2'] }],
+			]);
+			const stored = result.simulation?.toolCalls;
+			expect(stored).toEqual(
+				Object.entries(decisions).map(([toolCallId, decision]) => ({
+					toolCallId,
+					toolName: 'send_slack',
+					...decision,
+				})),
+			);
+			// No evidence key appears for a decision that has none.
+			expect(Object.keys(stored?.[1] ?? {})).not.toContain('evidence');
+			for (const call of stored ?? []) {
+				expect(toolCallSimulationSchema.safeParse(call).success).toBe(true);
+			}
+		});
+
 		it('resolves the session for a resumed draft run too', async () => {
 			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
 			const session = mock<SimulationSession>({ worldId: 'world-1' });
@@ -696,6 +843,112 @@ describe('AgentTestRunService', () => {
 			expect(result).toMatchObject({
 				simulation: { toolCalls: [expect.objectContaining({ route: 'blocked' })] },
 			});
+		});
+
+		it('captures tool call input for simulated calls and records local tool calls', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			const session = mock<SimulationSession>({ worldId: 'world-1' });
+			session.takeDecision.mockImplementation((toolCallId) =>
+				toolCallId === 'tc-1'
+					? { route: 'simulated_made_up', reason: 'invented_by_llm' }
+					: undefined,
+			);
+			// The session reports local calls itself. `tc-quiet` sent nothing and is neither.
+			session.takeLocalCall.mockImplementation((toolCallId) => toolCallId === 'tc-local');
+			simulationSessions.openForDraftRun.mockResolvedValue(session);
+
+			const result = await runWithStream(service, agentExecutionOrchestratorService, [
+				{
+					type: 'tool-call',
+					toolCallId: 'tc-1',
+					toolName: 'send_email',
+					input: { to: 'user@example.com', subject: 'Hello' },
+				},
+				{
+					type: 'tool-result',
+					toolCallId: 'tc-1',
+					toolName: 'send_email',
+					output: { ok: true },
+					isError: false,
+				},
+				{
+					type: 'tool-call',
+					toolCallId: 'tc-local',
+					toolName: 'load_skill',
+					input: { name: 'triage' },
+				},
+				{
+					type: 'tool-result',
+					toolCallId: 'tc-local',
+					toolName: 'load_skill',
+					output: { loaded: true },
+					isError: false,
+				},
+				{
+					type: 'tool-result',
+					toolCallId: 'tc-quiet',
+					toolName: 'read_records',
+					output: [],
+					isError: false,
+				},
+			]);
+
+			expect(result.simulation).toEqual({
+				worldId: 'world-1',
+				toolCalls: [
+					{
+						toolCallId: 'tc-1',
+						toolName: 'send_email',
+						route: 'simulated_made_up',
+						reason: 'invented_by_llm',
+						input: { to: 'user@example.com', subject: 'Hello' },
+					},
+				],
+				localToolCalls: [{ toolCallId: 'tc-local', toolName: 'load_skill' }],
+			});
+		});
+
+		it('forwards chatMode test on executeDraftRun and resumePreparedDraftRun', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			agentExecutionOrchestratorService.executeForChat.mockImplementation(async function* (config) {
+				await config.simulation?.(config.memory.threadId);
+				yield* [];
+				config.onExecutionRecorded?.('execution-1');
+			});
+			agentExecutionOrchestratorService.resumeForChat.mockImplementation(async function* (config) {
+				await config.simulation?.('session-1');
+				yield* [];
+				config.onExecutionRecorded?.('execution-2');
+			});
+
+			await service.executeDraftRun({
+				agentId,
+				projectId,
+				user,
+				message: 'Send email',
+				credentialProvider,
+				chatMode: 'test',
+			});
+
+			expect(simulationSessions.openForDraftRun).toHaveBeenCalledWith(
+				expect.objectContaining({ testRunRequested: true }),
+			);
+
+			simulationSessions.openForDraftRun.mockClear();
+
+			await service.resumePreparedDraftRun({
+				agentId,
+				projectId,
+				runId: 'run-1',
+				toolCallId: 'tc-1',
+				resumeData: { approved: true },
+				user,
+				chatMode: 'test',
+			});
+
+			expect(simulationSessions.openForDraftRun).toHaveBeenCalledWith(
+				expect.objectContaining({ testRunRequested: true }),
+			);
 		});
 	});
 });

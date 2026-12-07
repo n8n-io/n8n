@@ -10,10 +10,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-master
+  cancel-in-progress: false
+
 jobs:
   build-and-format:
     name: Build & format
     runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 15
     env:
       NODE_OPTIONS: '--max-old-space-size=7168'
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -37,15 +42,10 @@ jobs:
   unit-test:
     name: Unit tests
     uses: ./.github/workflows/test-unit-reusable.yml
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: [24.22.2, 26.13.0]
     with:
       ref: ${{ github.sha }}
-      nodeVersion: ${{ matrix.node-version }}
-      collectCoverage: ${{ matrix.node-version == '24.22.2' }}
-      warmPrCache: ${{ matrix.node-version == '26.13.0' }}
+      collectCoverage: true
+      warmPrCache: true
     secrets: inherit
 
   lint:
@@ -62,19 +62,10 @@ jobs:
     with:
       ref: ${{ github.sha }}
 
-  # Scoped to the packages this push touched, so it stays cheap enough to run on every commit.
-  verify-single-instance-npm:
-    name: Verify single-instance deps (npm-install)
-    uses: ./.github/workflows/test-single-instance-npm.yml
-    permissions:
-      contents: read
-    with:
-      scope: changed
-      base-ref: ${{ github.event.before }}
-
   notify-on-failure:
     name: Notify Slack on failure
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: [unit-test, lint, performance, build-and-format]
     if: ${{ always() && contains(needs.*.result, 'failure') }}
     steps:

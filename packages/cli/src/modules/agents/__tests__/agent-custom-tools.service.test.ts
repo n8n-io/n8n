@@ -10,6 +10,7 @@ import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
 
 import type { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentCustomToolsService } from '../agent-custom-tools.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
@@ -71,6 +72,7 @@ function makeService() {
 			mock<EventService>(),
 			agentUpdateBroadcaster,
 			modificationTelemetry,
+			mock<AgentSkillVersionTelemetryService>(),
 		),
 		createAgentSkillRefsService(),
 		mock<AgentDefinitionService>(),

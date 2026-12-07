@@ -41,42 +41,44 @@ export const promotionVariableScopeSchema = z.discriminatedUnion('kind', [
 ]);
 
 /**
- * The package reader keeps an expression for each leaf. It also keeps a plain value of a field
- * that decides which other fields show, such as a toggle or an auth type.
+ * The package reader keeps an expression for each leaf. It also keeps a setting of the credential
+ * type, such as a toggle, a dropdown or a number, and the allowed domains list.
  */
-export type PromotionCredentialExpressionValue =
+export type PromotionCredentialDataValue =
 	| string
+	| number
 	| boolean
-	| PromotionCredentialExpressionValue[]
-	| { [key: string]: PromotionCredentialExpressionValue };
+	| PromotionCredentialDataValue[]
+	| { [key: string]: PromotionCredentialDataValue };
 
-const expressionValueComponentName = 'PromotionCredentialExpressionValue';
-export const promotionCredentialExpressionValueRef = {
-	$ref: `#/components/schemas/${expressionValueComponentName}`,
+const dataValueComponentName = 'PromotionCredentialDataValue';
+export const promotionCredentialDataValueRef = {
+	$ref: `#/components/schemas/${dataValueComponentName}`,
 };
 
 // Describe recursive branches explicitly because the OpenAPI generator cannot inspect z.lazy.
-const promotionCredentialExpressionValueSchema: z.ZodType<PromotionCredentialExpressionValue> = z
+const promotionCredentialDataValueSchema: z.ZodType<PromotionCredentialDataValue> = z
 	.union([
 		z.string(),
+		z.number(),
 		z.boolean(),
-		z.array(z.lazy(() => promotionCredentialExpressionValueSchema)).openapi({
+		z.array(z.lazy(() => promotionCredentialDataValueSchema)).openapi({
 			type: 'array',
-			items: promotionCredentialExpressionValueRef,
+			items: promotionCredentialDataValueRef,
 		}),
-		z.record(z.lazy(() => promotionCredentialExpressionValueSchema)).openapi({
+		z.record(z.lazy(() => promotionCredentialDataValueSchema)).openapi({
 			type: 'object',
-			additionalProperties: promotionCredentialExpressionValueRef,
+			additionalProperties: promotionCredentialDataValueRef,
 		}),
 	])
-	.openapi(expressionValueComponentName, {
+	.openapi(dataValueComponentName, {
 		description:
-			'Values can be strings, booleans, arrays, or nested objects. A string leaf is an expression, ' +
-			'except the plain value of a field that decides which other fields show.',
+			'Values can be strings, numbers, booleans, arrays, or nested objects. A string leaf is an ' +
+			'expression, except a setting of the credential type or the allowed domains list.',
 	});
 
 export const promotionCredentialExpressionDataSchema = z
-	.record(promotionCredentialExpressionValueSchema)
+	.record(promotionCredentialDataValueSchema)
 	.openapi({
 		description: 'Credential expressions.',
 	});
@@ -90,6 +92,10 @@ const credentialSchema = z.object({
 });
 
 export const promotionMissingCredentialBindingSchema = credentialSchema.extend({
+	consumers: z.array(promotionBindingConsumerSchema).openapi({
+		description:
+			'Workflows that use the credential. Empty for a selected credential that no workflow uses.',
+	}),
 	ownerProject: promotionBindingProjectSchema,
 	expressionData: promotionCredentialExpressionDataSchema.optional(),
 });
@@ -175,7 +181,6 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 	credentialConflictSchema.extend({ code: z.literal('missing-id') }),
 	credentialConflictSchema.extend({ code: z.literal('conflicting-types') }),
 	credentialConflictSchema.extend({ code: z.literal('unknown-type') }),
-	credentialConflictSchema.extend({ code: z.literal('unknown-owner') }),
 	credentialConflictSchema.extend({
 		code: z.literal('type-mismatch'),
 		targetType: z.string(),
@@ -258,13 +263,115 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 	}),
 ]);
 
-export const promotionBindingWarningSchema = z.object({
+const promotionVariableShadowedWarningSchema = z.object({
 	kind: z.literal('variable'),
 	code: z.literal('variable-shadowed'),
 	name: z.string().min(1),
 	scope: z.object({ kind: z.literal('global') }),
 	consumers: consumersSchema,
 });
+
+export const promotionMissingDependencyKindSchema = z.enum(['credential', 'variable', 'workflow']);
+
+/**
+ * Where a missing dependency stands for the user:
+ * - `needs-action`: Apply only. The user can resolve it on this instance.
+ * - `outside-access`: it is in a project that the user cannot access, or the branch does not hold
+ *   it under a project (Apply, reason `not-on-branch`). The user cannot resolve it here.
+ * - `other-project`: Promote only. It is in another project that the user can access. Promote does not include it.
+ * - `personal`: Promote only. It is in a personal project, which a promotion does not carry.
+ */
+export const promotionMissingDependencyGroupSchema = z.enum([
+	'needs-action',
+	'outside-access',
+	'other-project',
+	'personal',
+]);
+
+/**
+ * Promote reports `not-on-branch` and `personal-project`. Apply reports the other reasons, and
+ * `not-on-branch` for a dependency that this instance lacks and that the branch does not hold
+ * under a project.
+ */
+export const promotionMissingDependencyReasonSchema = z.enum([
+	'not-on-branch',
+	'personal-project',
+	'not-on-instance',
+	'not-shared',
+	'type-mismatch',
+	'unknown-type',
+	'incompatible-usage-scope',
+	'archived',
+	'caller-policy',
+]);
+
+/**
+ * A credential, variable, sub-workflow or error workflow that a workflow of the operation uses,
+ * and that is not on the branch after a Promote, or not usable on this instance after an Apply.
+ * It never names the owner of the dependency. It names the project only when the user can read it.
+ */
+export const promotionMissingDependencySchema = z
+	.object({
+		kind: promotionMissingDependencyKindSchema.openapi({
+			description: 'A sub-workflow and an error workflow are both `workflow`.',
+		}),
+		id: sourceId.optional().openapi({
+			description: 'The id that the workflows reference. A variable has no id.',
+		}),
+		name: z.string(),
+		credentialType: z.string().min(1).optional(),
+		group: promotionMissingDependencyGroupSchema.openapi({
+			description:
+				'`needs-action` (Apply): you can resolve it on this instance. ' +
+				'`outside-access`: it is in a project that you cannot access, or (Apply, reason `not-on-branch`) the branch does not hold it under a project. ' +
+				'`other-project` (Promote): it is in another project that you can access, and this Promote does not include it. ' +
+				'`personal` (Promote): it is in a personal project, which a promotion does not carry.',
+		}),
+		reason: promotionMissingDependencyReasonSchema,
+		accessible: z.boolean().openapi({
+			description: 'Whether you can access the project that holds the dependency.',
+		}),
+		project: promotionBindingProjectSchema.optional().openapi({
+			description:
+				'The team project that holds the dependency. Only an entry of the group `other-project` has it, because you can access that project.',
+		}),
+		blocking: z.boolean().openapi({
+			description:
+				'Whether the dependency stops the operation. When false, the operation continues without it if the request has `confirmMissingDependencies: true`. Always false for a Promote.',
+		}),
+		condition: z.enum(['target-selected', 'target-not-selected']).optional().openapi({
+			description:
+				'Only in the Apply preview of a project, for a workflow entry. The entry holds only when the selection includes (`target-selected`) or does not include (`target-not-selected`) the workflow with this `id`. Without it, the entry holds for every selection.',
+		}),
+		consumers: z.array(promotionBindingConsumerSchema).openapi({
+			description:
+				'Workflows that use the dependency. Empty only for a selected credential that no workflow uses.',
+		}),
+	})
+	.refine(({ kind, consumers }) => kind === 'credential' || consumers.length > 0, {
+		message: 'Only a credential can have no consumers',
+		path: ['consumers'],
+	})
+	.openapi('PromotionMissingDependency');
+
+/** A dependency that a workflow references and that does not exist on the source instance. */
+export const promotionDependencyWarningSchema = z
+	.object({
+		kind: promotionMissingDependencyKindSchema,
+		code: z.literal('missing-on-source'),
+		id: sourceId.optional(),
+		name: z.string(),
+		consumers: consumersSchema,
+	})
+	.openapi('PromotionDependencyWarning');
+
+/** What an Apply reports without stopping. A `missing-on-source` warning needs no confirmation. */
+export const promotionApplyWarningSchema = z
+	.discriminatedUnion('code', [
+		promotionVariableShadowedWarningSchema,
+		promotionDependencyWarningSchema,
+	])
+	.openapi('PromotionApplyWarning');
 
 /**
  * What stops an Apply. Source IDs define creation scope.
@@ -287,7 +394,13 @@ export const promotionApplyCheckSchema = z
 		),
 		accessRequirements: z.array(promotionBindingAccessRequirementSchema),
 		conflicts: z.array(promotionBindingConflictSchema),
-		warnings: z.array(promotionBindingWarningSchema),
+		warnings: z.array(promotionApplyWarningSchema),
+		missingDependencies: z.array(promotionMissingDependencySchema).openapi({
+			description:
+				'Every credential, variable, sub-workflow and error workflow that the applied workflows use, and that is not usable on this instance after the Apply. ' +
+				'An entry of the group `needs-action` can also be in `missingBindings`, `accessRequirements` or `conflicts`, which hold the details to resolve it. ' +
+				'An entry of the group `outside-access` is only in this list.',
+		}),
 	})
 	// One component for the Apply results and the Apply preview.
 	.openapi('PromotionApplyCheck');
@@ -314,3 +427,11 @@ export type PromotionBindingConflict = z.infer<typeof promotionBindingConflictSc
 export type PromotionDataTableChange = z.infer<typeof promotionDataTableChangeSchema>;
 export type PromotionApplyCheck = z.infer<typeof promotionApplyCheckSchema>;
 export type PromotionPreviewCheck = z.infer<typeof promotionPreviewCheckSchema>;
+export type PromotionMissingDependencyKind = z.infer<typeof promotionMissingDependencyKindSchema>;
+export type PromotionMissingDependencyGroup = z.infer<typeof promotionMissingDependencyGroupSchema>;
+export type PromotionMissingDependencyReason = z.infer<
+	typeof promotionMissingDependencyReasonSchema
+>;
+export type PromotionMissingDependency = z.infer<typeof promotionMissingDependencySchema>;
+export type PromotionDependencyWarning = z.infer<typeof promotionDependencyWarningSchema>;
+export type PromotionApplyWarning = z.infer<typeof promotionApplyWarningSchema>;

@@ -1,6 +1,6 @@
 {
   "name": "@n8n/leases",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Contracts for leases held by one process in a cluster",
   "scripts": {
     "clean": "rimraf dist .turbo",
@@ -19,6 +19,9 @@
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "dependencies": {
+    "@n8n/errors": "workspace:*"
+  },
   "files": [
     "dist/**/*"
   ],

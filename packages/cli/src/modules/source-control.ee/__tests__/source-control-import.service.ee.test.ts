@@ -1,5 +1,7 @@
 import type { SourceControlledFile } from '@n8n/api-types';
-import type { Logger } from '@n8n/backend-common';
+import type { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { AppGrantRevocation } from '@n8n/backend-module-apps';
+import { Container } from '@n8n/di';
 import type { PolicyCleared, PolicyViolation } from '@n8n/decorators';
 import {
 	type Variables,
@@ -27,14 +29,18 @@ import {
 	type WorkflowRepository,
 	type WorkflowPublishedVersionRepository,
 } from '@n8n/db';
-import { In } from '@n8n/typeorm';
+import { In, QueryFailedError } from '@n8n/typeorm';
 import type { EntityManager } from '@n8n/typeorm';
 import * as fastGlob from 'fast-glob';
 import { type InstanceSettings } from 'n8n-core';
+import type { IWorkflowSettings } from 'n8n-workflow';
 import fsp from 'node:fs/promises';
 import { mockServiceAccount } from '@test/mock-objects';
 
 vi.mock('node:fs/promises');
+vi.mock('@n8n/backend-module-apps', () => ({
+	AppGrantRevocation: class AppGrantRevocation {},
+}));
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -51,6 +57,7 @@ import {
 } from '@n8n/backend-module-data-table';
 
 import type { RedactionEnforcementService } from '@/modules/redaction/redaction-enforcement.service';
+import { raisePolicyToFloor } from '@/modules/redaction/redaction-policy';
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import type { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
@@ -98,6 +105,7 @@ describe('SourceControlImportService', () => {
 	const dataTableDDLService = mock<DataTableDDLService>();
 	const redactionEnforcementService = mock<RedactionEnforcementService>();
 	const deprecatedNodesValidationService = mock<DeprecatedNodesValidationService>();
+	const moduleRegistry = mock<ModuleRegistry>();
 	const policyEnforcementService = mock<PolicyEnforcementService>();
 	policyEnforcementService.hasChecksFor.mockReturnValue(true);
 	policyEnforcementService.enforceContentImport.mockResolvedValue(mock());
@@ -156,6 +164,7 @@ describe('SourceControlImportService', () => {
 		workflowFinderService,
 		deprecatedNodesValidationService,
 		mock(),
+		moduleRegistry,
 	);
 
 	const globMock = fastGlob.default as unknown as Mock<(...args: string[]) => Promise<string[]>>;
@@ -163,6 +172,7 @@ describe('SourceControlImportService', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		moduleRegistry.isActive.mockReturnValue(false);
 		sharedWorkflowRepository.syncImportedWorkflowOwner.mockResolvedValue(false);
 		workflowPublishGuard.assertCanPublish.mockResolvedValue(undefined);
 		// Default: nothing is published, so pull deletions never wait on an unpublish.
@@ -1040,6 +1050,8 @@ describe('SourceControlImportService', () => {
 				folderRepository.find.mockResolvedValue([]);
 				workflowRepository.upsertImportedContent.mockResolvedValue('workflow1');
 				userRepository.findOne.mockResolvedValue(mockPerson);
+				workflowService.deactivateWorkflow.mockResolvedValue(mock());
+				workflowService.activateWorkflowFromSourceControlPull.mockResolvedValue(mock());
 			});
 
 			it('should preserve existing active state of an active workflow with autoPublish="none"', async () => {
@@ -1347,9 +1359,11 @@ describe('SourceControlImportService', () => {
 				});
 
 				workflowRepository.findByIds.mockResolvedValue([existingWorkflow1, existingWorkflow2]);
-				fsReadFile
-					.mockResolvedValueOnce(JSON.stringify(mockWorkflowData1))
-					.mockResolvedValueOnce(JSON.stringify(mockWorkflowData2));
+				const filesByPath: Record<string, unknown> = {
+					[mockWorkflowFile1]: mockWorkflowData1,
+					[mockWorkflowFile2]: mockWorkflowData2,
+				};
+				fsReadFile.mockImplementation(async (file) => JSON.stringify(filesByPath[file as string]));
 
 				const candidates = [
 					mock<SourceControlledFile>({ file: mockWorkflowFile1, id: 'workflow1' }),
@@ -1521,7 +1535,7 @@ describe('SourceControlImportService', () => {
 				workflowRepository.findByIds.mockResolvedValue([existingWorkflow]);
 				fsReadFile.mockResolvedValue(JSON.stringify(mockWorkflowData));
 				// Simulate unpublish failure
-				workflowService.deactivateWorkflow.mockRejectedValue(new Error('Deactivation failed'));
+				workflowService.deactivateWorkflow.mockRejectedValueOnce(new Error('Deactivation failed'));
 
 				const candidates = [
 					mock<SourceControlledFile>({ file: mockWorkflowFile, id: 'workflow1' }),
@@ -1611,6 +1625,166 @@ describe('SourceControlImportService', () => {
 					},
 				]);
 			});
+
+			it('should attach publish errors and details to the matching workflow when reordered', async () => {
+				const parent = {
+					id: 'wf-parent',
+					name: 'Parent',
+					versionId: 'v-parent',
+					nodes: [
+						{
+							id: 'noop-parent',
+							name: 'NoOp',
+							type: 'n8n-nodes-base.noOp',
+							typeVersion: 1,
+							position: [0, 0],
+							parameters: {},
+						},
+						{
+							id: 'call-child',
+							name: 'Call Child',
+							type: 'n8n-nodes-base.executeWorkflow',
+							typeVersion: 1.2,
+							position: [200, 0],
+							parameters: {
+								source: 'database',
+								workflowId: { __rl: true, mode: 'id', value: 'wf-child' },
+							},
+						},
+					],
+					connections: {},
+					parentFolderId: null,
+				};
+				const child = {
+					id: 'wf-child',
+					name: 'Child',
+					versionId: 'v-child',
+					nodes: [],
+					connections: {},
+					parentFolderId: null,
+				};
+
+				workflowRepository.findByIds.mockResolvedValue([]);
+				const filesByPath: Record<string, unknown> = {
+					'/mock/parent.json': parent,
+					'/mock/child.json': child,
+				};
+				fsReadFile.mockImplementation(async (file) => JSON.stringify(filesByPath[file as string]));
+				workflowService.activateWorkflowFromSourceControlPull
+					.mockRejectedValueOnce(
+						new WorkflowPublishBlockedError({
+							reason: 'review_pending',
+							workflowReviewRequestId: 'review-child',
+						}),
+					)
+					.mockRejectedValueOnce(new Error('Child workflow is not published'));
+
+				const candidates = [
+					mock<SourceControlledFile>({ file: '/mock/parent.json', id: 'wf-parent' }),
+					mock<SourceControlledFile>({ file: '/mock/child.json', id: 'wf-child' }),
+				];
+
+				const result = await service.importWorkflowFromWorkFolder(candidates, mockUserId, 'all');
+
+				expect(fsReadFile.mock.calls.map(([file]) => file)).toEqual([
+					'/mock/parent.json',
+					'/mock/child.json',
+					'/mock/child.json',
+					'/mock/parent.json',
+				]);
+				expect(workflowRepository.upsertImportedContent).toHaveBeenCalledWith(
+					expect.objectContaining({
+						id: 'wf-parent',
+						nodes: parent.nodes,
+					}),
+					expect.anything(),
+				);
+				expect(result).toEqual([
+					{
+						id: 'wf-parent',
+						name: '/mock/parent.json',
+						publishingError: 'Child workflow is not published',
+					},
+					{
+						id: 'wf-child',
+						name: '/mock/child.json',
+						publishingError: expect.stringContaining('review is open'),
+						publishingErrorDetails: {
+							reason: 'review_pending',
+							workflowReviewRequestId: 'review-child',
+						},
+					},
+				]);
+			});
+
+			it('should warn on circular sub-workflow references and still publish acyclic workflows first', async () => {
+				const callNode = (targetId: string) => ({
+					id: `call-${targetId}`,
+					name: `Call ${targetId}`,
+					type: 'n8n-nodes-base.executeWorkflow',
+					typeVersion: 1.2,
+					position: [0, 0],
+					parameters: {
+						source: 'database',
+						workflowId: { __rl: true, mode: 'id', value: targetId },
+					},
+				});
+
+				workflowRepository.findByIds.mockResolvedValue([]);
+				const filesByPath: Record<string, unknown> = {
+					'/mock/wf-parent.json': {
+						id: 'wf-parent',
+						name: 'Parent',
+						versionId: 'v1',
+						nodes: [callNode('wf-child')],
+						connections: {},
+						parentFolderId: null,
+					},
+					'/mock/wf-cycle-a.json': {
+						id: 'wf-cycle-a',
+						name: 'Cycle A',
+						versionId: 'v1',
+						nodes: [callNode('wf-cycle-b')],
+						connections: {},
+						parentFolderId: null,
+					},
+					'/mock/wf-cycle-b.json': {
+						id: 'wf-cycle-b',
+						name: 'Cycle B',
+						versionId: 'v1',
+						nodes: [callNode('wf-cycle-a')],
+						connections: {},
+						parentFolderId: null,
+					},
+					'/mock/wf-child.json': {
+						id: 'wf-child',
+						name: 'Child',
+						versionId: 'v1',
+						nodes: [],
+						connections: {},
+						parentFolderId: null,
+					},
+				};
+				fsReadFile.mockImplementation(async (file) => JSON.stringify(filesByPath[file as string]));
+
+				const candidates = [
+					mock<SourceControlledFile>({ file: '/mock/wf-parent.json', id: 'wf-parent' }),
+					mock<SourceControlledFile>({ file: '/mock/wf-cycle-a.json', id: 'wf-cycle-a' }),
+					mock<SourceControlledFile>({ file: '/mock/wf-cycle-b.json', id: 'wf-cycle-b' }),
+					mock<SourceControlledFile>({ file: '/mock/wf-child.json', id: 'wf-child' }),
+				];
+
+				await service.importWorkflowFromWorkFolder(candidates, mockUserId, 'all');
+
+				expect(mockLogger.warn).toHaveBeenCalledWith(
+					'Could not order pulled workflows: [wf-cycle-a, wf-cycle-b] are in or depend on a circular sub-workflow reference. Importing them last in original order.',
+				);
+				expect(
+					workflowService.activateWorkflowFromSourceControlPull.mock.calls.map(
+						([, workflowId]) => workflowId,
+					),
+				).toEqual(['wf-child', 'wf-parent', 'wf-cycle-a', 'wf-cycle-b']);
+			});
 		});
 
 		describe('redaction policy enforcement', () => {
@@ -1630,71 +1804,82 @@ describe('SourceControlImportService', () => {
 				workflowRepository.upsertImportedContent.mockResolvedValue('1');
 			});
 
-			it('rejects an import when the incoming policy differs and enforcement is on', async () => {
-				const mockWorkflowFile = '/mock/workflow1.json';
-				const existingWorkflow = Object.assign(new WorkflowEntity(), {
-					id: '1',
-					settings: { redactionPolicy: 'all' },
+			const workflowFile = (id: string, settings?: Record<string, unknown>) =>
+				JSON.stringify({
+					id,
+					name: `Workflow ${id}`,
+					active: false,
+					nodes: [],
+					connections: {},
+					versionId: 'v1',
+					parentFolderId: null,
+					...(settings ? { settings } : {}),
 				});
-				workflowRepository.findByIds.mockResolvedValue([existingWorkflow]);
 
-				fsReadFile.mockResolvedValueOnce(
-					JSON.stringify({
-						id: '1',
-						name: 'Workflow 1',
-						active: false,
-						nodes: [],
-						connections: {},
-						versionId: 'v1',
-						parentFolderId: null,
-						settings: { redactionPolicy: 'none' },
-					}),
+			const upsertedPolicy = (callIndex = 0) =>
+				(
+					workflowRepository.upsertImportedContent.mock.calls[callIndex][0].settings as
+						| IWorkflowSettings
+						| undefined
+				)?.redactionPolicy;
+
+			beforeEach(() => {
+				workflowRepository.findByIds.mockResolvedValue([]);
+				workflowHistoryService.findVersion.mockResolvedValue(null);
+				redactionEnforcementService.raiseImportedPolicyToFloor.mockImplementation(async (policy) =>
+					raisePolicyToFloor(policy, 'production'),
 				);
-
-				redactionEnforcementService.assertPolicyChangeAllowed.mockRejectedValueOnce(
-					new Error('Workflow redaction policy cannot be weaker than the instance floor.'),
-				);
-
-				const candidates = [mock<SourceControlledFile>({ file: mockWorkflowFile, id: '1' })];
-
-				await expect(service.importWorkflowFromWorkFolder(candidates, mockUserId)).rejects.toThrow(
-					'Workflow redaction policy cannot be weaker than the instance floor.',
-				);
-
-				expect(redactionEnforcementService.assertPolicyChangeAllowed).toHaveBeenCalledWith(
-					'all',
-					'none',
-				);
-				expect(workflowRepository.upsertImportedContent).not.toHaveBeenCalled();
 			});
 
-			it('allows the import to proceed when enforcement is off', async () => {
-				const mockWorkflowFile = '/mock/workflow1.json';
-				const existingWorkflow = Object.assign(new WorkflowEntity(), {
-					id: '1',
-					settings: { redactionPolicy: 'all' },
-				});
-				workflowRepository.findByIds.mockResolvedValue([existingWorkflow]);
-
-				fsReadFile.mockResolvedValueOnce(
-					JSON.stringify({
-						id: '1',
-						name: 'Workflow 1',
-						active: false,
-						nodes: [],
-						connections: {},
-						versionId: 'v1',
-						parentFolderId: null,
-						settings: { redactionPolicy: 'none' },
-					}),
-				);
-
-				// Default mock returns undefined (no throw) — simulating enforcement off.
-				const candidates = [mock<SourceControlledFile>({ file: mockWorkflowFile, id: '1' })];
+			it.each([
+				['none', 'non-manual'],
+				['manual-only', 'all'],
+				['non-manual', 'non-manual'],
+				['all', 'all'],
+			])('stores a pulled %s policy as %s under a production floor', async (incoming, expected) => {
+				fsReadFile.mockResolvedValueOnce(workflowFile('1', { redactionPolicy: incoming }));
+				const candidates = [mock<SourceControlledFile>({ file: '/mock/1.json', id: '1' })];
 
 				await service.importWorkflowFromWorkFolder(candidates, mockUserId);
 
-				expect(workflowRepository.upsertImportedContent).toHaveBeenCalled();
+				expect(upsertedPolicy()).toBe(expected);
+				expect(workflowHistoryService.saveVersion).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: expected }),
+					}),
+					'1',
+				);
+			});
+
+			it('imports every workflow when one has a below-floor policy', async () => {
+				// Simulates the floor check that rejects a below-floor policy. The pull must not run it.
+				redactionEnforcementService.assertPolicyChangeAllowed.mockRejectedValueOnce(
+					new Error('Workflow redaction policy cannot be weaker than the instance floor.'),
+				);
+				fsReadFile
+					.mockResolvedValueOnce(workflowFile('1', { redactionPolicy: 'none' }))
+					.mockResolvedValueOnce(workflowFile('2', { redactionPolicy: 'all' }));
+				const candidates = [
+					mock<SourceControlledFile>({ file: '/mock/1.json', id: '1' }),
+					mock<SourceControlledFile>({ file: '/mock/2.json', id: '2' }),
+				];
+
+				const result = await service.importWorkflowFromWorkFolder(candidates, mockUserId);
+
+				expect(result.map((r) => r.id)).toEqual(['1', '2']);
+				expect(upsertedPolicy(0)).toBe('non-manual');
+				expect(upsertedPolicy(1)).toBe('all');
+			});
+
+			it('does not set a policy when the pulled workflow has none', async () => {
+				fsReadFile.mockResolvedValueOnce(workflowFile('1', { executionOrder: 'v1' }));
+				const candidates = [mock<SourceControlledFile>({ file: '/mock/1.json', id: '1' })];
+
+				await service.importWorkflowFromWorkFolder(candidates, mockUserId);
+
+				expect(redactionEnforcementService.raiseImportedPolicyToFloor).not.toHaveBeenCalled();
+				expect(upsertedPolicy()).toBeUndefined();
 			});
 		});
 
@@ -1950,21 +2135,21 @@ describe('SourceControlImportService', () => {
 		});
 
 		it('should skip credential files with invalid JSON', async () => {
-			// ARRANGE
 			globMock.mockResolvedValue(['/mock/credential_good.json', '/mock/credential_bad.json']);
 			fsReadFile.mockImplementation(async (file: string) =>
 				file.includes('bad')
-					? 'not json'
+					? '{"apiKey": super-secret-value}'
 					: JSON.stringify({ id: 'cred1', name: 'Good', type: 'oauth2' }),
 			);
 
-			// ACT
 			const result = await service.getRemoteCredentialsFromFiles(globalAdminContext);
 
-			// ASSERT
 			expect(result).toHaveLength(1);
 			expect(result[0]).toEqual(expect.objectContaining({ id: 'cred1' }));
-			expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringContaining('credential_bad.json'));
+			expect(mockLogger.warn).toHaveBeenCalledWith(
+				'Failed to parse credential from file /mock/credential_bad.json: invalid JSON format',
+			);
+			expect(JSON.stringify(mockLogger.warn.mock.calls)).not.toContain('super-secr');
 		});
 
 		it('should skip credentials that are instance credentials locally, for any caller', async () => {
@@ -2245,6 +2430,53 @@ describe('SourceControlImportService', () => {
 				}),
 				['id'],
 			);
+		});
+
+		it('skips a credential candidate with invalid JSON instead of failing the pull', async () => {
+			const candidates: SourceControlledFile[] = [
+				{
+					file: '/mock/credential_stubs/cred1.json',
+					id: 'cred1',
+					name: 'Good Credential',
+					type: 'credential',
+					status: 'created',
+					location: 'local',
+					conflict: false,
+					updatedAt: '',
+				},
+				{
+					file: '/mock/credential_stubs/cred2.json',
+					id: 'cred2',
+					name: 'Broken Credential',
+					type: 'credential',
+					status: 'created',
+					location: 'local',
+					conflict: false,
+					updatedAt: '',
+				},
+			];
+
+			fsReadFile
+				.mockResolvedValueOnce(
+					JSON.stringify({ id: 'cred1', name: 'Good Credential', type: 'oauth2Api', data: {} }),
+				)
+				.mockResolvedValueOnce('{"apiKey": super-secret-value}');
+			credentialsRepository.find.mockResolvedValue([]);
+			sharedCredentialsRepository.find.mockResolvedValue([]);
+			credentialsRepository.upsert.mockResolvedValue({
+				identifiers: [],
+				generatedMaps: [],
+				raw: [],
+			});
+
+			const result = await service.importCredentialsFromWorkFolder(candidates, mockUserId);
+
+			expect(result).toHaveLength(1);
+			expect(result[0]).toEqual({ id: 'cred1', name: 'Good Credential', type: 'oauth2Api' });
+			expect(mockLogger.warn).toHaveBeenCalledWith(
+				'Failed to parse credential from file /mock/credential_stubs/cred2.json: invalid JSON format',
+			);
+			expect(JSON.stringify(mockLogger.warn.mock.calls)).not.toContain('super-secr');
 		});
 
 		it('should skip credential files flagged as instance credentials', async () => {
@@ -3237,6 +3469,28 @@ describe('SourceControlImportService', () => {
 			expect(credential.contentImportPolicy).toEqual({ violations: [], checkErrors });
 		});
 
+		it('skips a credential file with invalid JSON instead of failing the preview', async () => {
+			fsReadFile.mockImplementation(async (path) =>
+				path === '/mock/cred-bad.json'
+					? '{"apiKey": super-secret-value}'
+					: JSON.stringify({ id: 'cred1', type: 'slackApi', ownedBy: null }),
+			);
+
+			await service.previewContentImportPolicy(
+				[
+					file({ file: '/mock/cred-good.json', id: 'cred1', type: 'credential' }),
+					file({ file: '/mock/cred-bad.json', id: 'cred2', type: 'credential' }),
+				],
+				userId,
+			);
+
+			expect(policyEnforcementService.evaluateContentImport).toHaveBeenCalledTimes(1);
+			expect(mockLogger.warn).toHaveBeenCalledWith(
+				'Failed to parse credential from file /mock/cred-bad.json: invalid JSON format',
+			);
+			expect(JSON.stringify(mockLogger.warn.mock.calls)).not.toContain('super-secr');
+		});
+
 		it('resolves each owner once', async () => {
 			const owner = { type: 'team', teamId: 'team-1', teamName: 'Team 1' };
 			projectRepository.findOne.mockResolvedValue(
@@ -3278,6 +3532,34 @@ describe('SourceControlImportService', () => {
 			const result = await service.getRemoteVariablesFromFile();
 
 			expect(result).toHaveLength(0);
+		});
+	});
+
+	describe('importVariablesFromWorkFolder', () => {
+		it('keeps the local value when adopting a same-key variable with a different id', async () => {
+			// The local instance created VAR1 independently (id local1, real value set);
+			// Git tracks it under the upstream id remote1 with the sync placeholder value ''.
+			variablesRepository.find.mockResolvedValue([mock<Variables>({ id: 'local1', key: 'VAR1' })]);
+			variablesRepository.upsert.mockRejectedValueOnce(
+				new QueryFailedError(
+					'insert',
+					[],
+					Object.assign(new Error('duplicate key'), { code: '23505' }),
+				),
+			);
+			fsReadFile.mockResolvedValue(
+				JSON.stringify([{ id: 'remote1', key: 'VAR1', value: '', type: 'string' }]),
+			);
+
+			await service.importVariablesFromWorkFolder(
+				mock<SourceControlledFile>({ file: '/mock/n8n/git/variable_stubs.json' }),
+			);
+
+			const updateCall = variablesRepository.update.mock.calls.at(-1);
+			expect(updateCall?.[0]).toEqual({ key: 'VAR1' });
+			expect(updateCall?.[1]).toMatchObject({ id: 'remote1' });
+			// The remote '' is the sync placeholder for an instance-local value: keep the local one.
+			expect(updateCall?.[1]?.value).toBeUndefined();
 		});
 	});
 
@@ -4458,6 +4740,24 @@ describe('SourceControlImportService', () => {
 
 		describe('deleteTeamProjectsNotInWorkfolder', () => {
 			const user = Object.assign(new User(), { id: 'user-1' });
+
+			it('revokes app grants before the project rows go away', async () => {
+				const candidates = [
+					mock<SourceControlledFile>({ id: 'project-1' }),
+					mock<SourceControlledFile>({ id: 'project-2' }),
+				];
+				sharedWorkflowRepository.find.mockResolvedValue([]);
+				moduleRegistry.isActive.mockReturnValue(true);
+				const revokeProjects = vi.fn();
+				Container.set(AppGrantRevocation, { revokeProjects } as unknown as AppGrantRevocation);
+
+				await service.deleteTeamProjectsNotInWorkfolder(user, candidates, []);
+
+				expect(revokeProjects).toHaveBeenCalledExactlyOnceWith(['project-1', 'project-2'], {});
+				expect(revokeProjects.mock.invocationCallOrder[0]).toBeLessThan(
+					projectRepository.delete.mock.invocationCallOrder[0],
+				);
+			});
 
 			it('should delete candidate files', async () => {
 				const candidates = [

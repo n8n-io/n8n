@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AppBinding, AppBindingKind, AppResponse } from '@n8n/api-types';
-import { N8nHeading, N8nSettingsRowGroup, N8nText } from '@n8n/design-system';
+import { N8nSettingsRowGroup, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, onMounted } from 'vue';
 
@@ -87,9 +87,9 @@ onMounted(load);
 <template>
 	<N8nSettingsRowGroup data-test-id="app-configure-connections">
 		<div :class="$style.header">
-			<N8nHeading tag="h2" size="medium" color="text-dark">
+			<N8nText tag="h2" step="md" color="text-dark">
 				{{ i18n.baseText('apps.configure.connections.title') }}
-			</N8nHeading>
+			</N8nText>
 			<N8nText size="small" color="text-light">
 				{{ i18n.baseText('apps.configure.connections.description') }}
 			</N8nText>
