@@ -1,6 +1,7 @@
 import { NodeOperationError, type IExecuteFunctions, type INodeExecutionData } from 'n8n-workflow';
 
 import * as audio from './audio';
+import * as decision from './decision';
 import * as document from './document';
 import * as file from './file';
 import * as fileSearch from './fileSearch';
@@ -25,6 +26,9 @@ export async function router(this: IExecuteFunctions) {
 	switch (googleGeminiTypeData.resource) {
 		case 'audio':
 			execute = audio[googleGeminiTypeData.operation].execute;
+			break;
+		case 'decision':
+			execute = decision[googleGeminiTypeData.operation].execute;
 			break;
 		case 'document':
 			execute = document[googleGeminiTypeData.operation].execute;

@@ -2,6 +2,7 @@
 import { NodeConnectionTypes, type INodeTypeDescription } from 'n8n-workflow';
 
 import * as audio from './audio';
+import * as decision from './decision';
 import * as document from './document';
 import * as file from './file';
 import * as fileSearch from './fileSearch';
@@ -18,13 +19,22 @@ export const versionDescription: INodeTypeDescription = {
 	defaultVersion: 1.2,
 	subtitle: '={{ $parameter["operation"] + ": " + $parameter["resource"] }}',
 	description:
-		'Message Gemini, analyze documents and audio, generate images and video, and search files',
+		'Message Gemini, analyze documents and audio, generate images and video, search files, and answer decision questions',
 	defaults: {
 		name: 'Google Gemini',
 	},
 	usableAsTool: true,
 	codex: {
-		alias: ['LangChain', 'video', 'document', 'audio', 'transcribe', 'assistant'],
+		alias: [
+			'LangChain',
+			'video',
+			'document',
+			'audio',
+			'transcribe',
+			'assistant',
+			'decision',
+			'classify',
+		],
 		categories: ['AI'],
 		subcategories: {
 			AI: ['Agents', 'Miscellaneous', 'Root Nodes'],
@@ -67,6 +77,10 @@ export const versionDescription: INodeTypeDescription = {
 					value: 'audio',
 				},
 				{
+					name: 'Decision',
+					value: 'decision',
+				},
+				{
 					name: 'Document',
 					value: 'document',
 				},
@@ -94,6 +108,7 @@ export const versionDescription: INodeTypeDescription = {
 			default: 'text',
 		},
 		...audio.description,
+		...decision.description,
 		...document.description,
 		...file.description,
 		...fileSearch.description,

@@ -5,6 +5,7 @@ type NodeMap = {
 	image: 'analyze' | 'generate';
 	video: 'analyze' | 'generate' | 'download';
 	audio: 'transcribe' | 'analyze';
+	decision: 'answerQuestions';
 	document: 'analyze';
 	file: 'upload';
 	fileSearch: 'createStore' | 'deleteStore' | 'listStores' | 'uploadToStore';
