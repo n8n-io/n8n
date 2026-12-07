@@ -1476,6 +1476,14 @@ export class SystemAgentExecutionService {
 					: {}),
 				onExecutionStarted: (id, threadId, inputMessageIds) => {
 					executionId = id;
+					try {
+						handle.onExecutionStarted?.(id);
+					} catch (error) {
+						this.logger.warn('System agent execution-started hook failed', {
+							threadId: thread.id,
+							error,
+						});
+					}
 					onExecutionStarted?.(id, threadId, inputMessageIds);
 				},
 				onRecorderCreated: (recorder) => hostEvents.attach(recorder),

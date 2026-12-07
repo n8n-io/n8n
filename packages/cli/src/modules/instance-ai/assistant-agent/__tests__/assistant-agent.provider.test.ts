@@ -529,12 +529,18 @@ describe('AssistantAgentProvider', () => {
 		it('records the message of a start turn as Assistant usage when the turn starts', async () => {
 			const { provider, usageService, eventService } = setup();
 
-			await provider.prepareTurn(startTurn());
+			const handle = await provider.prepareTurn(startTurn());
 
 			expect(usageService.recordAction).toHaveBeenCalledWith(
 				{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
 				{ type: 'message-sent' },
 			);
+			// The audit event waits until the runtime admits the turn.
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'assistant-message-sent',
+				expect.anything(),
+			);
+			handle.onExecutionStarted?.('exec-1');
 			expect(eventService.emit).toHaveBeenCalledWith('assistant-message-sent', {
 				user: expect.objectContaining({ id: 'user-1' }),
 				threadId: 'thread-1',
@@ -1449,6 +1455,7 @@ describe('AssistantAgentProvider', () => {
 				const { provider, usageService, eventService } = setup();
 
 				const handle = await provider.prepareTurn(resumeTurn([open('tc-1', card('req-1'))]));
+				handle.onExecutionStarted?.('exec-1');
 				await handle.onSettled?.({ executionId: 'exec-1', status: 'completed' });
 
 				expect(usageService.recordAction).toHaveBeenCalledTimes(1);
@@ -1475,10 +1482,11 @@ describe('AssistantAgentProvider', () => {
 			it('records an "always allow" answer as a session approval', async () => {
 				const { provider, eventService } = setup();
 
-				await provider.prepareTurn({
+				const handle = await provider.prepareTurn({
 					...resumeTurn([open('tc-1', card('req-1'))]),
 					resumeData: { approved: true, scope: 'session' },
 				});
+				handle.onExecutionStarted?.('exec-1');
 
 				expect(eventService.emit).toHaveBeenCalledWith(
 					'assistant-approval-decided',
@@ -1486,13 +1494,26 @@ describe('AssistantAgentProvider', () => {
 				);
 			});
 
+			it('records no approval when the runtime does not admit the answer', async () => {
+				const { provider, eventService } = setup();
+
+				// The runtime rejects the turn, for example a second answer to the same card.
+				await provider.prepareTurn(resumeTurn([open('tc-1', card('req-1'))]));
+
+				expect(eventService.emit).not.toHaveBeenCalledWith(
+					'assistant-approval-decided',
+					expect.anything(),
+				);
+			});
+
 			it('records no approval for the answer to a card that collects input', async () => {
 				const { provider, eventService } = setup();
 
-				await provider.prepareTurn({
+				const handle = await provider.prepareTurn({
 					...resumeTurn([open('tc-1', { requestId: 'req-1', inputType: 'text' })]),
 					resumeData: { approved: false },
 				});
+				handle.onExecutionStarted?.('exec-1');
 
 				expect(eventService.emit).not.toHaveBeenCalledWith(
 					'assistant-approval-decided',

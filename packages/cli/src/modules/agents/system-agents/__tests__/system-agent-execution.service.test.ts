@@ -1895,6 +1895,37 @@ describe('SystemAgentExecutionService', () => {
 			);
 		});
 
+		it('tells the provider when the runtime admits the turn, and survives a failing hook', async () => {
+			const { service, checkpointStorage, turnExecutionService, handle } = setup([textChunk]);
+			checkpointStorage.load.mockResolvedValue({
+				persistence: { threadId: 'thread-1' },
+			} as never);
+			checkpointStorage.findSuspendedForThread.mockResolvedValue(suspendedCheckpoint() as never);
+			turnExecutionService.execute.mockImplementation(async function* (config) {
+				await config.prepare();
+				config.onExecutionStarted?.('exec-resume', 'thread-1', []);
+				yield textChunk;
+				await config.onBeforeFinalize?.({ executionId: 'exec-resume', status: 'completed' });
+			});
+			handle.onExecutionStarted = vi.fn(() => {
+				throw new Error('hook failed');
+			});
+			const onExecutionStarted = vi.fn();
+
+			await service.resumeRun({
+				agentId: AGENT_ID,
+				user,
+				runId: 'run-1',
+				toolCallId: 'tc-1',
+				resumeData: {},
+				send: vi.fn(),
+				onExecutionStarted,
+			});
+
+			expect(handle.onExecutionStarted).toHaveBeenCalledWith('exec-resume');
+			expect(onExecutionStarted).toHaveBeenCalledWith('exec-resume', 'thread-1', []);
+		});
+
 		it('reports the admitted execution and does not tie the resumed turn to the request', async () => {
 			const { service, checkpointStorage, turnExecutionService, prepared } = setup([textChunk]);
 			checkpointStorage.load.mockResolvedValue({

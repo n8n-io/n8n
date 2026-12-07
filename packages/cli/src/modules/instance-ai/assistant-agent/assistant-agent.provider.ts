@@ -408,7 +408,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		// Recorded when the turn starts, so a long turn or a restart does not move or lose it.
 		// Not awaited: the record must not delay the turn.
 		if (userAction) void this.usageService.recordAction(usageScope, userAction);
-		this.emitUserActionAudit(turn, runId);
 		const { trace, errorReporting, experimentGates, contextAttachments, proxyRunConfig } = setup;
 		// The editor events of the turn carry the run id of the backend events.
 		turn.emitTransientHostEvent(ASSISTANT_RUN_EVENT, { runId });
@@ -585,6 +584,9 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				if (instruction) trace?.recordHostInstruction(instruction);
 				return instruction;
 			},
+			// Only an admitted turn records what the user did: the runtime can still reject
+			// a turn after this point, for example a second answer to the same card.
+			onExecutionStarted: () => this.emitUserActionAudit(turn, runId),
 			onChunk: (chunk) => {
 				trace?.observeChunk(chunk);
 				contextTurn.observeChunk(chunk);

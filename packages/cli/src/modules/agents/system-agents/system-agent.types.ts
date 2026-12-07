@@ -262,6 +262,13 @@ export interface SystemAgentTurnHandle {
 	>;
 	onChunk?: (chunk: AgentExecutionStreamChunk) => void;
 	/**
+	 * Called once when the runtime admits the turn and records its execution,
+	 * before the model runs. A turn that the runtime rejects, for example a
+	 * second answer to the same card, never calls it. A failing hook only logs
+	 * a warning.
+	 */
+	onExecutionStarted?: (executionId: string) => void;
+	/**
 	 * Runs the turn inside a context of the provider, such as the active span
 	 * of its trace. The runtime calls it once and runs the whole turn in `run`,
 	 * so model calls, tools and the settle hook see the same context. It must
