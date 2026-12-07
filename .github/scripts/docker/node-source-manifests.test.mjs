@@ -25,7 +25,7 @@ function context(overrides = {}) {
 		'github.repository_owner': 'n8n-io',
 		'matrix.image.repo': 'node-patched',
 		'env.REPO': 'node-patched',
-		'env.NODE_VERSION': '26.13.0',
+		'env.TAG_VERSION': '26.13.0',
 		'github.sha': 'commit',
 		'github.run_id': '100',
 		'github.run_attempt': '2',
@@ -48,11 +48,13 @@ function buildImages(values) {
 		);
 }
 
-function publish({ missingImage = '', previousExecution, failedBuild } = {}) {
-	const values = context();
+function publish({ missingImage = '', previousExecution, failedBuild, tagVersion } = {}) {
+	const values = context(tagVersion && { 'env.TAG_VERSION': tagVersion });
 	const images = new Map();
 	if (previousExecution) {
-		for (const { tag } of buildImages(context(previousExecution))) images.set(tag, 'previous');
+		for (const { tag } of buildImages(context({ ...values, ...previousExecution }))) {
+			images.set(tag, 'previous');
+		}
 	}
 	for (const { tag, arch, stage } of buildImages(values)) {
 		if (failedBuild?.arch === arch && failedBuild.stage === stage) continue;
@@ -93,7 +95,7 @@ ${render(manifestStep.run, values)}`,
 			encoding: 'utf8',
 			env: {
 				...process.env,
-				NODE_VERSION: values['env.NODE_VERSION'],
+				TAG_VERSION: values['env.TAG_VERSION'],
 				STAGING_TAG: values['env.STAGING_TAG'],
 				IMAGES: [...images].map(([tag, generation]) => `${tag} ${generation}`).join('\n'),
 			},
@@ -141,6 +143,20 @@ describe('Node source image manifests', () => {
 			`${repository}:26.13.0-commit-dev`,
 		]);
 		assert.deepEqual(createdTags.sort(), expectedTags.sort());
+	});
+
+	it('publishes separate Debian tags in both registries', () => {
+		const tagVersion = '26.13.0-debian';
+		const result = publish({ tagVersion });
+		assert.equal(result.status, 0, result.stderr);
+		const createdTags = result.stdout.match(/^create .*$/gm);
+		assert.deepEqual(
+			createdTags,
+			repositories.flatMap((repository) => [
+				`create ${repository}:${tagVersion}-dev`,
+				`create ${repository}:${tagVersion}-commit-dev`,
+			]),
+		);
 	});
 
 	it('restricts the workflow to n8n-io/n8n and skips downstream jobs when prepare is skipped', () => {
