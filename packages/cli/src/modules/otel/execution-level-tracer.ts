@@ -256,7 +256,8 @@ export class ExecutionLevelTracer {
 				this.activeNodeSpansByExecutionId.set(params.executionId, executionNodes);
 			}
 
-			// A run of the same name replaces this entry. End the old span so its children keep an exported parent.
+			// A run of the same name replaces this entry. End the old span so its children
+			// keep an exported parent.
 			const replaced = executionNodes.get(params.node.name);
 			if (replaced) {
 				replaced.span.setAttribute(ATTR.NODE_TERMINATION_REASON, 'replaced_by_concurrent_run');
