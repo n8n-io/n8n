@@ -727,18 +727,6 @@ describe('WorkflowSettingsVue', () => {
 			);
 		};
 
-		it('should render the engine type row as the first row, directly above Execution Logic', async () => {
-			const { getByTestId } = createComponent({ pinia });
-			await flushPromises();
-
-			const row = getByTestId('workflow-settings-engine-type');
-			expect(row.parentElement).toBe(getByTestId('workflow-settings-dialog'));
-			expect(row.previousElementSibling).toBeNull();
-			expect(
-				row.nextElementSibling?.querySelector('[data-test-id="workflow-settings-execution-order"]'),
-			).not.toBeNull();
-		});
-
 		it('should not render the engine type row when the engine-v2 module is inactive', async () => {
 			deactivateEngineV2Module();
 

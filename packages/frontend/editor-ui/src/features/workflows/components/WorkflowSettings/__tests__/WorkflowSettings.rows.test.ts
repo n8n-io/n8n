@@ -8,7 +8,7 @@ import { createTestNode, createTestWorkflow } from '@/__tests__/mocks';
 import type { IWorkflowDb } from '@/Interface';
 import { createComponentRenderer } from '@/__tests__/render';
 import { getDropdownItems, getTooltip, hoverTooltipTrigger, mockedStore } from '@/__tests__/utils';
-import { TIME_SAVED_NODE_TYPE } from '@/app/constants';
+import { EnterpriseEditionFeature, TIME_SAVED_NODE_TYPE } from '@/app/constants';
 import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
@@ -40,6 +40,17 @@ vi.mock('vue-router', async () => ({
 	RouterLink: { template: '<a><slot /></a>' },
 }));
 
+vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/rest-api-client')>()),
+	getCredentialResolvers: vi.fn().mockResolvedValue([]),
+	getCredentialResolverTypes: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock('@n8n/rest-api-client/api/security-settings', () => ({
+	getSecuritySettings: vi.fn().mockResolvedValue({ redactionEnforcement: { floor: 'off' } }),
+	updateSecuritySettings: vi.fn(),
+}));
+
 const renderComponent = createComponentRenderer(WorkflowSettingsVue, {
 	global: { stubs: workflowSettingsStubs },
 });
@@ -60,6 +71,122 @@ describe('WorkflowSettings rows', () => {
 		await flushPromises();
 		return rendered;
 	}
+
+	describe('sections', () => {
+		type SectionFlags = { sharing?: boolean; mcp?: boolean; otel?: boolean };
+
+		// Turns on the flags that show the optional rows. Every flag is on by default.
+		function setupSections({ sharing = true, mcp = true, otel = true }: SectionFlags = {}) {
+			const activeModules = ['engine-v2', 'dynamic-credentials', 'redaction'];
+			if (mcp) activeModules.push('mcp');
+			if (otel) activeModules.push('otel');
+			context = setupWorkflowSettingsTest({ activeModules });
+			context.settingsStore.settings.envFeatureFlags = { N8N_ENV_FEAT_DYNAMIC_CREDENTIALS: true };
+			context.settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = sharing;
+			context.settingsStore.settings.enterprise.otelCustomSpanAttributes = otel;
+			context.settingsStore.moduleSettings = {
+				mcp: {
+					mcpAccessEnabled: true,
+					mcpManagedByEnv: false,
+					autoExposeNewWorkflows: false,
+					preferencesEnabled: false,
+				},
+				otel: { enabled: true },
+			};
+			// The resolver turns on production redaction, which shows the caller redaction row.
+			context.workflowDocumentStore.setSettings({
+				executionOrder: 'v1',
+				engineType: 'v1',
+				callerPolicy: 'workflowsFromAList',
+				credentialResolverId: 'resolver-1',
+				executionTimeout: 60,
+				timeSavedMode: 'fixed',
+			});
+		}
+
+		// The test ids of the controls in each section, in the order that the user sees them.
+		const sectionRows: Record<string, string[]> = {
+			Executions: [
+				'workflow-settings-engine-type-select',
+				'workflow-settings-execution-order',
+				'workflow-settings-error-workflow',
+				'workflow-settings-credential-resolver',
+				'workflow-settings-timezone',
+				'workflow-settings-timeout-workflow',
+				'workflow-settings-timeout-hours',
+				'workflow-settings-timeout-minutes',
+				'workflow-settings-timeout-seconds',
+			],
+			Access: [
+				'workflow-caller-policy-select',
+				'workflow-caller-policy-workflow-ids',
+				// The MCP row and its switch share one test id.
+				'workflow-settings-available-in-mcp',
+				'workflow-settings-available-in-mcp',
+			],
+			'Execution data': [
+				'workflow-settings-save-failed-executions',
+				'workflow-settings-save-success-executions',
+				'workflow-settings-save-manual-executions',
+				'workflow-settings-save-execution-progress',
+				'workflow-settings-redact-production-select',
+				'workflow-settings-redact-manual-select',
+				'workflow-settings-redact-caller-executions',
+			],
+			Insights: ['workflow-settings-time-saved-mode', 'workflow-settings-time-saved-per-execution'],
+			Observability: ['workflow-settings-custom-telemetry-tags'],
+		};
+		const knownRowTestIds = new Set(Object.values(sectionRows).flat());
+
+		function getSection(rendered: RenderResult, title: string): HTMLElement {
+			const section = rendered.getByRole('heading', { name: title }).closest('section');
+			if (!section) throw new Error(`Section "${title}" not found`);
+			return section;
+		}
+
+		function rowTestIdsIn(section: HTMLElement): string[] {
+			return Array.from(section.querySelectorAll('[data-test-id]'))
+				.map((element) => element.getAttribute('data-test-id') ?? '')
+				.filter((testId) => knownRowTestIds.has(testId));
+		}
+
+		it.each(Object.entries(sectionRows))(
+			'shows the rows of "%s" in order',
+			async (title, expectedRows) => {
+				setupSections();
+
+				const rendered = await renderSettings();
+
+				expect(rowTestIdsIn(getSection(rendered, title))).toEqual(expectedRows);
+			},
+		);
+
+		it.each([
+			{ flags: { sharing: true, mcp: false }, shown: true },
+			{ flags: { sharing: false, mcp: true }, shown: true },
+			{ flags: { sharing: false, mcp: false }, shown: false },
+		])('shows the Access section: $shown, with $flags', async ({ flags, shown }) => {
+			setupSections(flags);
+
+			const rendered = await renderSettings();
+
+			expect(rendered.queryByRole('heading', { name: 'Access' }) !== null).toBe(shown);
+		});
+
+		it.each([
+			{ otel: true, shown: true },
+			{ otel: false, shown: false },
+		])(
+			'shows the Observability section: $shown, with the licence: $otel',
+			async ({ otel, shown }) => {
+				setupSections({ otel });
+
+				const rendered = await renderSettings();
+
+				expect(rendered.queryByRole('heading', { name: 'Observability' }) !== null).toBe(shown);
+			},
+		);
+	});
 
 	describe('execution data', () => {
 		it.each([

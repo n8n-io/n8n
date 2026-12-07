@@ -31,6 +31,7 @@ import {
 	N8nLink,
 	N8nIconButton,
 	N8nSelect2,
+	N8nSettingsRowGroup,
 	N8nSwitch,
 	N8nText,
 	N8nTooltip,
@@ -1319,838 +1320,907 @@ onBeforeUnmount(() => {
 					:class="$style['workflow-settings']"
 					data-test-id="workflow-settings-dialog"
 				>
-					<div
-						v-if="isEngineTypeSettingVisible"
-						data-test-id="workflow-settings-engine-type"
-						:class="$style.row"
-					>
-						<div :class="$style['setting-name']">
-							{{ i18n.baseText('workflowSettings.engineType') }}
-							<N8nTooltip placement="top">
-								<template #content>
-									<div v-text="helpTexts.engineType"></div>
-								</template>
-								<N8nIcon icon="circle-help" />
-							</N8nTooltip>
-							<N8nTooltip v-if="isEngineTypeChangePendingPublish" placement="top">
-								<template #content>
-									{{ i18n.baseText('workflowSettings.engineType.appliesOnPublish') }}
-								</template>
-								<N8nBadge
-									variant="warning"
-									leading-icon="clock"
-									:class="$style['engine-type-pending-badge']"
-									data-test-id="workflow-settings-engine-type-pending-publish"
-								>
-									{{ i18n.baseText('workflowSettings.engineType.appliesOnPublish.badge') }}
-								</N8nBadge>
-							</N8nTooltip>
-						</div>
-						<div class="ignore-key-press-canvas">
-							<N8nSelect2
-								size="medium"
-								item-overflow="wrap"
-								:model-value="engineType"
-								:items="engineTypeItems"
-								:disabled="isWorkflowSettingsReadOnly"
-								data-test-id="workflow-settings-engine-type-select"
-								@update:model-value="onEngineTypeChange"
+					<section :class="$style.section">
+						<N8nText tag="h2" step="md" color="text-dark">
+							{{ i18n.baseText('workflowSettings.sections.executions') }}
+						</N8nText>
+						<N8nSettingsRowGroup :class="$style.panel">
+							<div
+								v-if="isEngineTypeSettingVisible"
+								data-test-id="workflow-settings-engine-type"
+								:class="$style.row"
 							>
-								<template #item-label="{ item }">
-									<div class="list-option">
-										<div class="option-headline">{{ item.label }}</div>
-										<div class="option-description">{{ engineTypeDescription(item.value) }}</div>
-									</div>
-								</template>
-							</N8nSelect2>
-						</div>
-					</div>
-					<div v-if="isExecutionLogicSettingVisible" :class="$style.row">
-						<div :class="$style['setting-name']">
-							{{ i18n.baseText('workflowSettings.executionLogic') }}
-						</div>
-						<div class="ignore-key-press-canvas">
-							<N8nSelect2
-								size="medium"
-								item-overflow="wrap"
-								:model-value="executionLogic"
-								:items="executionLogicItems"
-								:placeholder="i18n.baseText('workflowSettings.executionLogic.placeholder')"
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								data-test-id="workflow-settings-execution-order"
-								@update:model-value="onExecutionLogicSelect"
-							>
-								<template #item-label="{ item }">
-									<div class="list-option">
-										<div class="option-headline">{{ item.label }}</div>
-										<div
-											v-n8n-html="executionLogicDescription(item.value)"
-											class="option-description"
-										></div>
-									</div>
-								</template>
-							</N8nSelect2>
-						</div>
-					</div>
-
-					<div data-test-id="error-workflow" :class="$style.row">
-						<div :class="$style['setting-name']">
-							{{ i18n.baseText('workflowSettings.errorWorkflow') }}
-							<N8nTooltip placement="top">
-								<template #content>
-									<div v-n8n-html="helpTexts.errorWorkflow"></div>
-								</template>
-								<N8nIcon icon="circle-help" />
-							</N8nTooltip>
-						</div>
-						<div class="ignore-key-press-canvas">
-							<N8nCombobox2
-								v-model="workflowSettings.errorWorkflow"
-								size="medium"
-								clearable
-								:items="errorWorkflowItems"
-								:loading="errorWorkflowsLoading"
-								:placeholder="i18n.baseText('workflowSettings.errorWorkflow.placeholder')"
-								ignore-filter
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								data-test-id="workflow-settings-error-workflow"
-								@update:search-term="onErrorWorkflowSearchTerm"
-							>
-								<template #item-trailing="{ item, ui }">
-									<N8nTooltip
-										v-if="item.disabled"
-										as-child
-										:content="i18n.baseText('resourceLocator.workflow.inactive.tooltip')"
-										placement="top"
-									>
-										<N8nIcon
-											v-bind="ui"
-											icon="triangle-alert"
-											size="small"
-											:class="$style.inactiveIcon"
-											data-test-id="error-workflow-disabled"
-										/>
+								<div :class="$style['setting-name']">
+									{{ i18n.baseText('workflowSettings.engineType') }}
+									<N8nTooltip placement="top">
+										<template #content>
+											<div v-text="helpTexts.engineType"></div>
+										</template>
+										<N8nIcon icon="circle-help" />
 									</N8nTooltip>
-								</template>
-							</N8nCombobox2>
-						</div>
-					</div>
-					<div
-						v-if="isCredentialResolverEnabled"
-						data-test-id="credential-resolver"
-						:class="$style.row"
-					>
-						<div :class="$style['setting-name']">
-							{{ i18n.baseText('workflowSettings.credentialResolver') }}
-							<N8nTooltip placement="top">
-								<template #content>
-									<div v-text="helpTexts.credentialResolver"></div>
-								</template>
-								<N8nIcon icon="circle-help" />
-							</N8nTooltip>
-						</div>
-						<div class="ignore-key-press-canvas">
-							<div :class="$style['credential-resolver-container']">
-								<N8nSelect
-									ref="credentialResolverSelectRef"
-									v-model="selectedResolverId"
-									:placeholder="i18n.baseText('workflowSettings.credentialResolver.placeholder')"
-									filterable
-									clearable
-									:disabled="
-										readOnlyEnv || !workflowPermissions.update || !canListCredentialResolvers
-									"
-									:limit-popper-width="true"
-									data-test-id="workflow-settings-credential-resolver"
-								>
-									<N8nOption
-										v-for="resolver in credentialResolvers"
-										:key="resolver.id"
-										:label="resolver.name"
-										:value="resolver.id"
+									<N8nTooltip v-if="isEngineTypeChangePendingPublish" placement="top">
+										<template #content>
+											{{ i18n.baseText('workflowSettings.engineType.appliesOnPublish') }}
+										</template>
+										<N8nBadge
+											variant="warning"
+											leading-icon="clock"
+											:class="$style['engine-type-pending-badge']"
+											data-test-id="workflow-settings-engine-type-pending-publish"
+										>
+											{{ i18n.baseText('workflowSettings.engineType.appliesOnPublish.badge') }}
+										</N8nBadge>
+									</N8nTooltip>
+								</div>
+								<div class="ignore-key-press-canvas">
+									<N8nSelect2
+										size="medium"
+										item-overflow="wrap"
+										:model-value="engineType"
+										:items="engineTypeItems"
+										:disabled="isWorkflowSettingsReadOnly"
+										data-test-id="workflow-settings-engine-type-select"
+										@update:model-value="onEngineTypeChange"
 									>
-									</N8nOption>
-									<template v-if="canCreateCredentialResolver" #footer>
-										<button
-											type="button"
-											:class="$style['create-new-button']"
+										<template #item-label="{ item }">
+											<div class="list-option">
+												<div class="option-headline">{{ item.label }}</div>
+												<div class="option-description">
+													{{ engineTypeDescription(item.value) }}
+												</div>
+											</div>
+										</template>
+									</N8nSelect2>
+								</div>
+							</div>
+							<div v-if="isExecutionLogicSettingVisible" :class="$style.row">
+								<div :class="$style['setting-name']">
+									{{ i18n.baseText('workflowSettings.executionLogic') }}
+								</div>
+								<div class="ignore-key-press-canvas">
+									<N8nSelect2
+										size="medium"
+										item-overflow="wrap"
+										:model-value="executionLogic"
+										:items="executionLogicItems"
+										:placeholder="i18n.baseText('workflowSettings.executionLogic.placeholder')"
+										:disabled="readOnlyEnv || !workflowPermissions.update"
+										data-test-id="workflow-settings-execution-order"
+										@update:model-value="onExecutionLogicSelect"
+									>
+										<template #item-label="{ item }">
+											<div class="list-option">
+												<div class="option-headline">{{ item.label }}</div>
+												<div
+													v-n8n-html="executionLogicDescription(item.value)"
+													class="option-description"
+												></div>
+											</div>
+										</template>
+									</N8nSelect2>
+								</div>
+							</div>
+							<div data-test-id="error-workflow" :class="$style.row">
+								<div :class="$style['setting-name']">
+									{{ i18n.baseText('workflowSettings.errorWorkflow') }}
+									<N8nTooltip placement="top">
+										<template #content>
+											<div v-n8n-html="helpTexts.errorWorkflow"></div>
+										</template>
+										<N8nIcon icon="circle-help" />
+									</N8nTooltip>
+								</div>
+								<div class="ignore-key-press-canvas">
+									<N8nCombobox2
+										v-model="workflowSettings.errorWorkflow"
+										size="medium"
+										clearable
+										:items="errorWorkflowItems"
+										:loading="errorWorkflowsLoading"
+										:placeholder="i18n.baseText('workflowSettings.errorWorkflow.placeholder')"
+										ignore-filter
+										:disabled="readOnlyEnv || !workflowPermissions.update"
+										data-test-id="workflow-settings-error-workflow"
+										@update:search-term="onErrorWorkflowSearchTerm"
+									>
+										<template #item-trailing="{ item, ui }">
+											<N8nTooltip
+												v-if="item.disabled"
+												as-child
+												:content="i18n.baseText('resourceLocator.workflow.inactive.tooltip')"
+												placement="top"
+											>
+												<N8nIcon
+													v-bind="ui"
+													icon="triangle-alert"
+													size="small"
+													:class="$style.inactiveIcon"
+													data-test-id="error-workflow-disabled"
+												/>
+											</N8nTooltip>
+										</template>
+									</N8nCombobox2>
+								</div>
+							</div>
+							<div
+								v-if="isCredentialResolverEnabled"
+								data-test-id="credential-resolver"
+								:class="$style.row"
+							>
+								<div :class="$style['setting-name']">
+									{{ i18n.baseText('workflowSettings.credentialResolver') }}
+									<N8nTooltip placement="top">
+										<template #content>
+											<div v-text="helpTexts.credentialResolver"></div>
+										</template>
+										<N8nIcon icon="circle-help" />
+									</N8nTooltip>
+								</div>
+								<div class="ignore-key-press-canvas">
+									<div :class="$style['credential-resolver-container']">
+										<N8nSelect
+											ref="credentialResolverSelectRef"
+											v-model="selectedResolverId"
+											:placeholder="
+												i18n.baseText('workflowSettings.credentialResolver.placeholder')
+											"
+											filterable
+											clearable
+											:disabled="
+												readOnlyEnv || !workflowPermissions.update || !canListCredentialResolvers
+											"
+											:limit-popper-width="true"
+											data-test-id="workflow-settings-credential-resolver"
+										>
+											<N8nOption
+												v-for="resolver in credentialResolvers"
+												:key="resolver.id"
+												:label="resolver.name"
+												:value="resolver.id"
+											>
+											</N8nOption>
+											<template v-if="canCreateCredentialResolver" #footer>
+												<button
+													type="button"
+													:class="$style['create-new-button']"
+													:disabled="readOnlyEnv || !workflowPermissions.update"
+													data-test-id="workflow-settings-credential-resolver-create-new"
+													@click="handleCreateNewResolver"
+												>
+													<N8nIcon size="xsmall" icon="plus" />
+													{{ i18n.baseText('workflowSettings.credentialResolver.createNew') }}
+												</button>
+											</template>
+										</N8nSelect>
+										<N8nIconButton
+											v-if="isSelectedResolverEditable && canUpdateCredentialResolver"
+											variant="ghost"
+											icon="pen"
+											size="small"
 											:disabled="readOnlyEnv || !workflowPermissions.update"
-											data-test-id="workflow-settings-credential-resolver-create-new"
-											@click="handleCreateNewResolver"
-										>
-											<N8nIcon size="xsmall" icon="plus" />
-											{{ i18n.baseText('workflowSettings.credentialResolver.createNew') }}
-										</button>
-									</template>
-								</N8nSelect>
-								<N8nIconButton
-									v-if="isSelectedResolverEditable && canUpdateCredentialResolver"
-									variant="ghost"
-									icon="pen"
-									size="small"
-									:disabled="readOnlyEnv || !workflowPermissions.update"
-									:title="i18n.baseText('workflowSettings.credentialResolver.edit')"
-									data-test-id="workflow-settings-credential-resolver-edit"
-									@click="handleEditResolver"
-								/>
+											:title="i18n.baseText('workflowSettings.credentialResolver.edit')"
+											data-test-id="workflow-settings-credential-resolver-edit"
+											@click="handleEditResolver"
+										/>
+									</div>
+								</div>
 							</div>
-						</div>
-					</div>
-					<template v-if="isSharingEnabled">
-						<div data-test-id="workflow-caller-policy" :class="$style.row">
-							<div :class="$style['setting-name']">
-								{{ i18n.baseText('workflowSettings.callerPolicy') }}
-								<N8nTooltip placement="top">
-									<template #content>
-										<div v-text="helpTexts.workflowCallerPolicy"></div>
-									</template>
-									<N8nIcon icon="circle-help" />
-								</N8nTooltip>
+							<div :class="$style.row">
+								<div :class="$style['setting-name']">
+									{{ i18n.baseText('workflowSettings.timezone') }}
+									<N8nTooltip placement="top">
+										<template #content>
+											<div v-text="helpTexts.timezone"></div>
+										</template>
+										<N8nIcon icon="circle-help" />
+									</N8nTooltip>
+								</div>
+								<div class="ignore-key-press-canvas">
+									<N8nCombobox2
+										v-model="workflowSettings.timezone"
+										:items="timezones"
+										:placeholder="i18n.baseText('workflowSettings.timezone.placeholder')"
+										:empty-text="i18n.baseText('workflowSettings.timezone.noMatch')"
+										size="medium"
+										:disabled="readOnlyEnv || !workflowPermissions.update"
+										data-test-id="workflow-settings-timezone"
+									/>
+								</div>
 							</div>
+							<div>
+								<div :class="$style.row">
+									<div :class="$style['setting-name']">
+										{{ i18n.baseText('workflowSettings.timeoutWorkflow') }}
+										<N8nTooltip placement="top">
+											<template #content>
+												<div v-text="helpTexts.executionTimeoutToggle"></div>
+											</template>
+											<N8nIcon icon="circle-help" />
+										</N8nTooltip>
+									</div>
+									<div>
+										<div>
+											<N8nSwitch
+												size="large"
+												:disabled="readOnlyEnv || !workflowPermissions.update"
+												:aria-label="i18n.baseText('workflowSettings.timeoutWorkflow')"
+												:model-value="(workflowSettings.executionTimeout ?? -1) > -1"
+												data-test-id="workflow-settings-timeout-workflow"
+												@update:model-value="toggleTimeout"
+											/>
+										</div>
+									</div>
+								</div>
+								<div
+									v-if="(workflowSettings.executionTimeout ?? -1) > -1"
+									data-test-id="workflow-settings-timeout-form"
+								>
+									<div :class="$style.row">
+										<div :class="$style['setting-name']">
+											{{ i18n.baseText('workflowSettings.timeoutAfter') }}
+											<N8nTooltip placement="top">
+												<template #content>
+													<div v-text="helpTexts.executionTimeout"></div>
+												</template>
+												<N8nIcon icon="circle-help" />
+											</N8nTooltip>
+										</div>
+										<div :class="$style['timeout-fields']">
+											<N8nInput
+												:disabled="readOnlyEnv || !workflowPermissions.update"
+												:model-value="timeoutHMS.hours"
+												:min="0"
+												data-test-id="workflow-settings-timeout-hours"
+												@update:model-value="(value: string) => setTheTimeout('hours', value)"
+											>
+												<template #append>{{ i18n.baseText('workflowSettings.hours') }}</template>
+											</N8nInput>
+											<N8nInput
+												:disabled="readOnlyEnv || !workflowPermissions.update"
+												:model-value="timeoutHMS.minutes"
+												:min="0"
+												data-test-id="workflow-settings-timeout-minutes"
+												:max="60"
+												@update:model-value="(value: string) => setTheTimeout('minutes', value)"
+											>
+												<template #append>{{ i18n.baseText('workflowSettings.minutes') }}</template>
+											</N8nInput>
+											<N8nInput
+												:disabled="readOnlyEnv || !workflowPermissions.update"
+												:model-value="timeoutHMS.seconds"
+												:min="0"
+												data-test-id="workflow-settings-timeout-seconds"
+												:max="60"
+												@update:model-value="(value: string) => setTheTimeout('seconds', value)"
+											>
+												<template #append>{{ i18n.baseText('workflowSettings.seconds') }}</template>
+											</N8nInput>
+										</div>
+									</div>
+								</div>
+							</div>
+						</N8nSettingsRowGroup>
+					</section>
+					<section v-if="isSharingEnabled || isMCPEnabled" :class="$style.section">
+						<N8nText tag="h2" step="md" color="text-dark">
+							{{ i18n.baseText('workflowSettings.sections.access') }}
+						</N8nText>
+						<N8nSettingsRowGroup :class="$style.panel">
+							<div v-if="isSharingEnabled">
+								<div data-test-id="workflow-caller-policy" :class="$style.row">
+									<div :class="$style['setting-name']">
+										{{ i18n.baseText('workflowSettings.callerPolicy') }}
+										<N8nTooltip placement="top">
+											<template #content>
+												<div v-text="helpTexts.workflowCallerPolicy"></div>
+											</template>
+											<N8nIcon icon="circle-help" />
+										</N8nTooltip>
+									</div>
 
-							<div class="ignore-key-press-canvas">
-								<N8nSelect2
-									size="medium"
-									:model-value="workflowSettings.callerPolicy"
-									:items="callerPolicyItems"
-									:disabled="
-										readOnlyEnv ||
-										!workflowPermissions.update ||
-										nodeTypesStore.isNodeTypeUnavailable(EXECUTE_WORKFLOW_NODE_TYPE)
-									"
-									:placeholder="i18n.baseText('workflowSettings.selectOption')"
-									data-test-id="workflow-caller-policy-select"
-									@update:model-value="onCallerPolicyChange"
-								/>
-							</div>
-						</div>
-						<div v-if="workflowSettings.callerPolicy === 'workflowsFromAList'" :class="$style.row">
-							<div :class="$style['setting-name']">
-								<span :class="$style['caller-ids-connector']" aria-hidden="true">└─</span>
-								<span :class="$style['caller-ids-label']">{{
-									i18n.baseText('workflowSettings.callerIds')
-								}}</span>
-								<N8nTooltip placement="top">
-									<template #content>
-										<div v-text="helpTexts.workflowCallerIds"></div>
-									</template>
-									<N8nIcon icon="circle-help" />
-								</N8nTooltip>
-							</div>
-							<div class="ignore-key-press-canvas">
-								<N8nInput
-									v-model="workflowSettings.callerIds"
-									:disabled="readOnlyEnv || !workflowPermissions.update"
-									:placeholder="i18n.baseText('workflowSettings.callerIds.placeholder')"
-									type="text"
-									data-test-id="workflow-caller-policy-workflow-ids"
-									@update:model-value="onCallerIdsInput"
-								/>
-							</div>
-						</div>
-					</template>
-					<div :class="$style.row">
-						<div :class="$style['setting-name']">
-							{{ i18n.baseText('workflowSettings.timezone') }}
-							<N8nTooltip placement="top">
-								<template #content>
-									<div v-text="helpTexts.timezone"></div>
-								</template>
-								<N8nIcon icon="circle-help" />
-							</N8nTooltip>
-						</div>
-						<div class="ignore-key-press-canvas">
-							<N8nCombobox2
-								v-model="workflowSettings.timezone"
-								:items="timezones"
-								:placeholder="i18n.baseText('workflowSettings.timezone.placeholder')"
-								:empty-text="i18n.baseText('workflowSettings.timezone.noMatch')"
-								size="medium"
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								data-test-id="workflow-settings-timezone"
-							/>
-						</div>
-					</div>
-					<div :class="$style.row">
-						<div :class="$style['setting-name']">
-							{{ i18n.baseText('workflowSettings.saveDataErrorExecution') }}
-							<N8nTooltip placement="top">
-								<template #content>
-									<div v-text="helpTexts.saveDataErrorExecution"></div>
-								</template>
-								<N8nIcon icon="circle-help" />
-							</N8nTooltip>
-						</div>
-						<div class="ignore-key-press-canvas">
-							<N8nSelect2
-								size="medium"
-								:model-value="workflowSettings.saveDataErrorExecution"
-								:items="saveDataErrorItems"
-								:placeholder="i18n.baseText('workflowSettings.selectOption')"
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								data-test-id="workflow-settings-save-failed-executions"
-								@update:model-value="onSaveDataErrorChange"
-							/>
-						</div>
-					</div>
-					<div :class="$style.row">
-						<div :class="$style['setting-name']">
-							{{ i18n.baseText('workflowSettings.saveDataSuccessExecution') }}
-							<N8nTooltip placement="top">
-								<template #content>
-									<div v-text="helpTexts.saveDataSuccessExecution"></div>
-								</template>
-								<N8nIcon icon="circle-help" />
-							</N8nTooltip>
-						</div>
-						<div class="ignore-key-press-canvas">
-							<N8nSelect2
-								size="medium"
-								:model-value="workflowSettings.saveDataSuccessExecution"
-								:items="saveDataSuccessItems"
-								:placeholder="i18n.baseText('workflowSettings.selectOption')"
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								data-test-id="workflow-settings-save-success-executions"
-								@update:model-value="onSaveDataSuccessChange"
-							/>
-						</div>
-					</div>
-					<div :class="$style.row">
-						<div :class="$style['setting-name']">
-							{{ i18n.baseText('workflowSettings.saveManualExecutions') }}
-							<N8nTooltip placement="top">
-								<template #content>
-									<div v-text="helpTexts.saveManualExecutions"></div>
-								</template>
-								<N8nIcon icon="circle-help" />
-							</N8nTooltip>
-						</div>
-						<div class="ignore-key-press-canvas">
-							<N8nSelect2
-								size="medium"
-								:model-value="booleanChoiceValue(workflowSettings.saveManualExecutions)"
-								:items="saveManualItems"
-								:placeholder="i18n.baseText('workflowSettings.selectOption')"
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								data-test-id="workflow-settings-save-manual-executions"
-								@update:model-value="onSaveManualExecutionsChange"
-							/>
-						</div>
-					</div>
-					<div :class="$style.row">
-						<div :class="$style['setting-name']">
-							{{ i18n.baseText('workflowSettings.saveExecutionProgress') }}
-							<N8nTooltip placement="top">
-								<template #content>
-									<div v-text="helpTexts.saveExecutionProgress"></div>
-								</template>
-								<N8nIcon icon="circle-help" />
-							</N8nTooltip>
-						</div>
-						<div class="ignore-key-press-canvas">
-							<N8nSelect2
-								size="medium"
-								:model-value="booleanChoiceValue(workflowSettings.saveExecutionProgress)"
-								:items="saveProgressItems"
-								:placeholder="i18n.baseText('workflowSettings.selectOption')"
-								:disabled="readOnlyEnv || !workflowPermissions.update"
-								data-test-id="workflow-settings-save-execution-progress"
-								@update:model-value="onSaveExecutionProgressChange"
-							/>
-						</div>
-					</div>
-					<template v-if="isRedactionSettingVisible">
-						<div data-test-id="workflow-settings-redaction-policy" :class="$style.row">
-							<div
-								:class="[
-									$style['setting-name'],
-									{
-										[$style['setting-name--disabled']]:
-											!isDataRedactionLicensed || isProductionRedactionLocked,
-									},
-								]"
-							>
-								{{ i18n.baseText('workflowSettings.redactProductionData') }}
-								<N8nIcon
-									v-if="isProductionRedactionLocked"
-									icon="lock"
-									size="xsmall"
-									style="opacity: 1"
-									:data-test-id="
-										productionRedactionLockReason === 'floor'
-											? 'workflow-settings-redaction-floor-lock'
-											: undefined
-									"
-								/>
-								<N8nBadge
-									v-if="!isDataRedactionLicensed"
-									:class="[$style['upgrade-badge'], 'ml-4xs']"
-									@click="goToDataRedactionUpgrade"
+									<div class="ignore-key-press-canvas">
+										<N8nSelect2
+											size="medium"
+											:model-value="workflowSettings.callerPolicy"
+											:items="callerPolicyItems"
+											:disabled="
+												readOnlyEnv ||
+												!workflowPermissions.update ||
+												nodeTypesStore.isNodeTypeUnavailable(EXECUTE_WORKFLOW_NODE_TYPE)
+											"
+											:placeholder="i18n.baseText('workflowSettings.selectOption')"
+											data-test-id="workflow-caller-policy-select"
+											@update:model-value="onCallerPolicyChange"
+										/>
+									</div>
+								</div>
+								<div
+									v-if="workflowSettings.callerPolicy === 'workflowsFromAList'"
+									:class="$style.row"
 								>
-									{{ i18n.baseText('generic.upgrade') }}
-								</N8nBadge>
-								<N8nTooltip placement="top">
-									<template #content>
-										<div>
-											{{ helpTexts.redactProductionData }}
-											<N8nLink
-												:to="EXECUTION_DATA_REDACTION_DOCS_URL"
-												size="small"
-												new-window
-												data-test-id="redact-production-data-docs-link"
-											>
-												{{ i18n.baseText('generic.learnMore') }}
-											</N8nLink>
-										</div>
-									</template>
-									<N8nIcon icon="circle-help" />
-								</N8nTooltip>
-							</div>
-							<div
-								class="ignore-key-press-canvas"
-								:class="{ [$style['setting-name--disabled']]: isProductionRedactionLocked }"
-							>
-								<N8nTooltip
-									:disabled="!isProductionRedactionLocked"
-									:enterable="true"
-									placement="top"
-								>
-									<template #content>
-										<span v-if="productionRedactionLockReason === 'floor'">{{
-											i18n.baseText('workflowSettings.redactionFloorNotice')
+									<div :class="$style['setting-name']">
+										<span :class="$style['caller-ids-connector']" aria-hidden="true">└─</span>
+										<span :class="$style['caller-ids-label']">{{
+											i18n.baseText('workflowSettings.callerIds')
 										}}</span>
-										<span v-else
-											>{{ i18n.baseText('workflowSettings.redactionPermissionNotice') }}
-											<span
-												:class="$style['permission-notice-link']"
-												@click="redactionMembersModalOpen = true"
-												>{{
-													i18n.baseText('workflowSettings.redactionPermissionNotice.viewUsers')
-												}}</span
-											></span
-										>
-									</template>
+										<N8nTooltip placement="top">
+											<template #content>
+												<div v-text="helpTexts.workflowCallerIds"></div>
+											</template>
+											<N8nIcon icon="circle-help" />
+										</N8nTooltip>
+									</div>
+									<div class="ignore-key-press-canvas">
+										<N8nInput
+											v-model="workflowSettings.callerIds"
+											:disabled="readOnlyEnv || !workflowPermissions.update"
+											:placeholder="i18n.baseText('workflowSettings.callerIds.placeholder')"
+											type="text"
+											data-test-id="workflow-caller-policy-workflow-ids"
+											@update:model-value="onCallerIdsInput"
+										/>
+									</div>
+								</div>
+							</div>
+							<div
+								v-if="isMCPEnabled"
+								data-test-id="workflow-settings-available-in-mcp"
+								:class="$style.row"
+							>
+								<div :class="$style['setting-name']">
+									<label for="availableInMCP">
+										{{ i18n.baseText('workflowSettings.availableInMCP') }}
+										<N8nTooltip placement="top">
+											<template #content>
+												{{ mcpToggleTooltip }}
+											</template>
+											<N8nIcon icon="circle-help" />
+										</N8nTooltip>
+									</label>
+								</div>
+								<div>
+									<div>
+										<N8nTooltip placement="top" :disabled="!mcpToggleDisabled">
+											<template #content>
+												{{ mcpToggleTooltip }}
+											</template>
+											<N8nSwitch
+												id="availableInMCP"
+												size="large"
+												:disabled="mcpToggleDisabled"
+												:model-value="workflowSettings.availableInMCP ?? false"
+												data-test-id="workflow-settings-available-in-mcp"
+												@update:model-value="toggleAvailableInMCP"
+											/>
+										</N8nTooltip>
+									</div>
+								</div>
+							</div>
+						</N8nSettingsRowGroup>
+					</section>
+					<section :class="$style.section">
+						<N8nText tag="h2" step="md" color="text-dark">
+							{{ i18n.baseText('workflowSettings.sections.executionData') }}
+						</N8nText>
+						<N8nSettingsRowGroup :class="$style.panel">
+							<div :class="$style.row">
+								<div :class="$style['setting-name']">
+									{{ i18n.baseText('workflowSettings.saveDataErrorExecution') }}
+									<N8nTooltip placement="top">
+										<template #content>
+											<div v-text="helpTexts.saveDataErrorExecution"></div>
+										</template>
+										<N8nIcon icon="circle-help" />
+									</N8nTooltip>
+								</div>
+								<div class="ignore-key-press-canvas">
 									<N8nSelect2
 										size="medium"
-										:model-value="redactProductionData"
-										:items="redactionItems"
-										:disabled="
-											!isDataRedactionLicensed ||
-											readOnlyEnv ||
-											isProductionRedactionLocked ||
-											workflowHasDynamicCredentials
-										"
+										:model-value="workflowSettings.saveDataErrorExecution"
+										:items="saveDataErrorItems"
 										:placeholder="i18n.baseText('workflowSettings.selectOption')"
-										data-test-id="workflow-settings-redact-production-select"
-										@update:model-value="onRedactProductionDataChange"
+										:disabled="readOnlyEnv || !workflowPermissions.update"
+										data-test-id="workflow-settings-save-failed-executions"
+										@update:model-value="onSaveDataErrorChange"
 									/>
-								</N8nTooltip>
+								</div>
 							</div>
-						</div>
-						<div v-if="workflowHasDynamicCredentials" :class="$style.row">
-							<div :class="$style['control-column']">
-								<N8nText size="small" color="text-light" :class="$style.dataRedactionHint">
-									{{
-										i18n.baseText('workflowSettings.redactProductionData.dynamicCredentialsHint')
-									}}
-								</N8nText>
-							</div>
-						</div>
-						<div :class="$style.row">
-							<div
-								:class="[
-									$style['setting-name'],
-									{
-										[$style['setting-name--disabled']]:
-											!isDataRedactionLicensed ||
-											isManualRedactionLocked ||
-											isManualRedactionDisabledByProduction,
-									},
-								]"
-							>
-								{{ i18n.baseText('workflowSettings.redactManualData') }}
-								<N8nIcon
-									v-if="isManualRedactionLocked"
-									icon="lock"
-									size="xsmall"
-									style="opacity: 1"
-									:data-test-id="
-										manualRedactionLockReason === 'floor'
-											? 'workflow-settings-redaction-floor-lock'
-											: undefined
-									"
-								/>
-								<N8nBadge
-									v-if="!isDataRedactionLicensed"
-									:class="[$style['upgrade-badge'], 'ml-4xs']"
-									@click="goToDataRedactionUpgrade"
-								>
-									{{ i18n.baseText('generic.upgrade') }}
-								</N8nBadge>
-								<N8nTooltip placement="top">
-									<template #content>
-										<div>
-											{{ helpTexts.redactManualData }}
-											<N8nLink
-												:to="EXECUTION_DATA_REDACTION_DOCS_URL"
-												size="small"
-												new-window
-												data-test-id="redact-manual-data-docs-link"
-											>
-												{{ i18n.baseText('generic.learnMore') }}
-											</N8nLink>
-										</div>
-									</template>
-									<N8nIcon icon="circle-help" />
-								</N8nTooltip>
-							</div>
-							<div
-								class="ignore-key-press-canvas"
-								:class="{
-									[$style['setting-name--disabled']]:
-										isManualRedactionLocked || isManualRedactionDisabledByProduction,
-								}"
-							>
-								<N8nTooltip
-									:disabled="!isManualRedactionLocked && !isManualRedactionDisabledByProduction"
-									:enterable="true"
-									placement="top"
-								>
-									<template #content>
-										<span v-if="manualRedactionLockReason === 'floor'">{{
-											i18n.baseText('workflowSettings.redactionFloorNotice')
-										}}</span>
-										<span v-else-if="isManualRedactionLocked"
-											>{{ i18n.baseText('workflowSettings.redactionPermissionNotice') }}
-											<span
-												:class="$style['permission-notice-link']"
-												@click="redactionMembersModalOpen = true"
-												>{{
-													i18n.baseText('workflowSettings.redactionPermissionNotice.viewUsers')
-												}}</span
-											></span
-										>
-										<span v-else-if="isManualRedactionDisabledByProduction">{{
-											i18n.baseText('workflowSettings.redactManualData.requiresProductionHint')
-										}}</span>
-									</template>
+							<div :class="$style.row">
+								<div :class="$style['setting-name']">
+									{{ i18n.baseText('workflowSettings.saveDataSuccessExecution') }}
+									<N8nTooltip placement="top">
+										<template #content>
+											<div v-text="helpTexts.saveDataSuccessExecution"></div>
+										</template>
+										<N8nIcon icon="circle-help" />
+									</N8nTooltip>
+								</div>
+								<div class="ignore-key-press-canvas">
 									<N8nSelect2
 										size="medium"
-										:model-value="redactManualData"
-										:items="redactionItems"
-										:disabled="
-											!isDataRedactionLicensed ||
-											readOnlyEnv ||
-											isManualRedactionLocked ||
-											isManualRedactionDisabledByProduction
-										"
+										:model-value="workflowSettings.saveDataSuccessExecution"
+										:items="saveDataSuccessItems"
 										:placeholder="i18n.baseText('workflowSettings.selectOption')"
-										data-test-id="workflow-settings-redact-manual-select"
-										@update:model-value="onRedactManualDataChange"
+										:disabled="readOnlyEnv || !workflowPermissions.update"
+										data-test-id="workflow-settings-save-success-executions"
+										@update:model-value="onSaveDataSuccessChange"
 									/>
-								</N8nTooltip>
+								</div>
 							</div>
-						</div>
-						<div
-							v-if="isCallerRedactionSettingVisible"
-							:class="$style.row"
-							data-test-id="workflow-settings-redact-caller-executions-row"
-						>
-							<div
-								:class="[
-									$style['setting-name'],
-									{
-										[$style['setting-name--disabled']]:
-											!isDataRedactionLicensed || isCallerRedactionLocked,
-									},
-								]"
-							>
-								{{ i18n.baseText('workflowSettings.redactCallerExecutions') }}
-								<N8nIcon
-									v-if="isCallerRedactionLocked"
-									icon="lock"
-									size="xsmall"
-									style="opacity: 1"
-								/>
-								<N8nTooltip placement="top">
-									<template #content>
-										<div>
-											{{ helpTexts.redactCallerExecutions }}
-											<N8nLink
-												:to="EXECUTION_DATA_REDACTION_DOCS_URL"
-												size="small"
-												new-window
-												data-test-id="redact-caller-executions-docs-link"
-											>
-												{{ i18n.baseText('generic.learnMore') }}
-											</N8nLink>
-										</div>
-									</template>
-									<N8nIcon icon="circle-help" />
-								</N8nTooltip>
-							</div>
-							<div>
-								<N8nTooltip :disabled="!isCallerRedactionLocked" :enterable="true" placement="top">
-									<template #content>
-										{{ i18n.baseText('workflowSettings.redactionPermissionNotice') }}
-										<span
-											:class="$style['permission-notice-link']"
-											@click="redactionMembersModalOpen = true"
-											>{{
-												i18n.baseText('workflowSettings.redactionPermissionNotice.viewUsers')
-											}}</span
-										>
-									</template>
-									<N8nSwitch
-										:class="$style['setting-switch']"
-										size="large"
-										:disabled="!isDataRedactionLicensed || readOnlyEnv || isCallerRedactionLocked"
-										:aria-label="i18n.baseText('workflowSettings.redactCallerExecutions')"
-										:model-value="workflowSettings.redactCallerExecutions !== false"
-										data-test-id="workflow-settings-redact-caller-executions"
-										@update:model-value="toggleRedactCallerExecutions"
+							<div :class="$style.row">
+								<div :class="$style['setting-name']">
+									{{ i18n.baseText('workflowSettings.saveManualExecutions') }}
+									<N8nTooltip placement="top">
+										<template #content>
+											<div v-text="helpTexts.saveManualExecutions"></div>
+										</template>
+										<N8nIcon icon="circle-help" />
+									</N8nTooltip>
+								</div>
+								<div class="ignore-key-press-canvas">
+									<N8nSelect2
+										size="medium"
+										:model-value="booleanChoiceValue(workflowSettings.saveManualExecutions)"
+										:items="saveManualItems"
+										:placeholder="i18n.baseText('workflowSettings.selectOption')"
+										:disabled="readOnlyEnv || !workflowPermissions.update"
+										data-test-id="workflow-settings-save-manual-executions"
+										@update:model-value="onSaveManualExecutionsChange"
 									/>
-								</N8nTooltip>
+								</div>
 							</div>
-						</div>
-					</template>
-					<div :class="$style.row">
-						<div :class="$style['setting-name']">
-							{{ i18n.baseText('workflowSettings.timeoutWorkflow') }}
-							<N8nTooltip placement="top">
-								<template #content>
-									<div v-text="helpTexts.executionTimeoutToggle"></div>
-								</template>
-								<N8nIcon icon="circle-help" />
-							</N8nTooltip>
-						</div>
-						<div>
-							<div>
-								<N8nSwitch
-									:class="$style['setting-switch']"
-									size="large"
-									:disabled="readOnlyEnv || !workflowPermissions.update"
-									:aria-label="i18n.baseText('workflowSettings.timeoutWorkflow')"
-									:model-value="(workflowSettings.executionTimeout ?? -1) > -1"
-									data-test-id="workflow-settings-timeout-workflow"
-									@update:model-value="toggleTimeout"
-								/>
-							</div>
-						</div>
-					</div>
-					<div
-						v-if="(workflowSettings.executionTimeout ?? -1) > -1"
-						data-test-id="workflow-settings-timeout-form"
-					>
-						<div :class="$style.row">
-							<div :class="$style['setting-name']">
-								{{ i18n.baseText('workflowSettings.timeoutAfter') }}
-								<N8nTooltip placement="top">
-									<template #content>
-										<div v-text="helpTexts.executionTimeout"></div>
-									</template>
-									<N8nIcon icon="circle-help" />
-								</N8nTooltip>
-							</div>
-							<div :class="$style['timeout-fields']">
-								<N8nInput
-									:disabled="readOnlyEnv || !workflowPermissions.update"
-									:model-value="timeoutHMS.hours"
-									:min="0"
-									data-test-id="workflow-settings-timeout-hours"
-									@update:model-value="(value: string) => setTheTimeout('hours', value)"
-								>
-									<template #append>{{ i18n.baseText('workflowSettings.hours') }}</template>
-								</N8nInput>
-								<N8nInput
-									:disabled="readOnlyEnv || !workflowPermissions.update"
-									:model-value="timeoutHMS.minutes"
-									:min="0"
-									data-test-id="workflow-settings-timeout-minutes"
-									:max="60"
-									@update:model-value="(value: string) => setTheTimeout('minutes', value)"
-								>
-									<template #append>{{ i18n.baseText('workflowSettings.minutes') }}</template>
-								</N8nInput>
-								<N8nInput
-									:disabled="readOnlyEnv || !workflowPermissions.update"
-									:model-value="timeoutHMS.seconds"
-									:min="0"
-									data-test-id="workflow-settings-timeout-seconds"
-									:max="60"
-									@update:model-value="(value: string) => setTheTimeout('seconds', value)"
-								>
-									<template #append>{{ i18n.baseText('workflowSettings.seconds') }}</template>
-								</N8nInput>
-							</div>
-						</div>
-					</div>
-					<div
-						v-if="isMCPEnabled"
-						data-test-id="workflow-settings-available-in-mcp"
-						:class="$style.row"
-					>
-						<div :class="$style['setting-name']">
-							<label for="availableInMCP">
-								{{ i18n.baseText('workflowSettings.availableInMCP') }}
-								<N8nTooltip placement="top">
-									<template #content>
-										{{ mcpToggleTooltip }}
-									</template>
-									<N8nIcon icon="circle-help" />
-								</N8nTooltip>
-							</label>
-						</div>
-						<div>
-							<div>
-								<N8nTooltip placement="top" :disabled="!mcpToggleDisabled">
-									<template #content>
-										{{ mcpToggleTooltip }}
-									</template>
-									<N8nSwitch
-										id="availableInMCP"
-										:class="$style['setting-switch']"
-										size="large"
-										:disabled="mcpToggleDisabled"
-										:model-value="workflowSettings.availableInMCP ?? false"
-										data-test-id="workflow-settings-available-in-mcp"
-										@update:model-value="toggleAvailableInMCP"
+							<div :class="$style.row">
+								<div :class="$style['setting-name']">
+									{{ i18n.baseText('workflowSettings.saveExecutionProgress') }}
+									<N8nTooltip placement="top">
+										<template #content>
+											<div v-text="helpTexts.saveExecutionProgress"></div>
+										</template>
+										<N8nIcon icon="circle-help" />
+									</N8nTooltip>
+								</div>
+								<div class="ignore-key-press-canvas">
+									<N8nSelect2
+										size="medium"
+										:model-value="booleanChoiceValue(workflowSettings.saveExecutionProgress)"
+										:items="saveProgressItems"
+										:placeholder="i18n.baseText('workflowSettings.selectOption')"
+										:disabled="readOnlyEnv || !workflowPermissions.update"
+										data-test-id="workflow-settings-save-execution-progress"
+										@update:model-value="onSaveExecutionProgressChange"
 									/>
-								</N8nTooltip>
+								</div>
 							</div>
-						</div>
-					</div>
-					<div :class="$style.row">
-						<div :class="$style['setting-name']">
-							<label for="timeSavedPerExecution">
-								{{ i18n.baseText('workflowSettings.timeSavedPerExecution') }}
-								<N8nTooltip placement="top">
-									<template #content>
-										{{ i18n.baseText('workflowSettings.timeSavedPerExecution.tooltip') }}
-									</template>
-									<N8nIcon icon="circle-help" />
-								</N8nTooltip>
-							</label>
-						</div>
-						<div>
-							<div class="ignore-key-press-canvas">
-								<N8nSelect2
-									size="medium"
-									:model-value="workflowSettings.timeSavedMode"
-									:items="timeSavedModeOptions"
-									:disabled="readOnlyEnv || !workflowPermissions.update"
-									data-test-id="workflow-settings-time-saved-mode"
-									@update:model-value="onTimeSavedModeChange"
-								/>
-							</div>
-						</div>
-					</div>
-					<div v-if="workflowSettings.timeSavedMode === 'fixed'" :class="$style.row">
-						<div :class="$style['control-column']">
-							<div :class="$style['time-saved-input']">
-								<N8nInputNumber
-									id="timeSavedPerExecution"
-									v-model="workflowSettings.timeSavedPerExecution"
-									controls-position="right"
-									size="medium"
-									:controls="true"
-									:class="$style.timeSavedPerExecution"
-									:disabled="readOnlyEnv || !workflowPermissions.update"
-									data-test-id="workflow-settings-time-saved-per-execution"
-									:min="0"
-									:precision="0"
-									@update:model-value="updateTimeSavedPerExecution"
-								/>
-								<span>{{ i18n.baseText('workflowSettings.timeSavedPerExecution.hint') }}</span>
-							</div>
-						</div>
-					</div>
-					<div
-						v-if="workflowSettings.timeSavedMode === 'fixed' && hasSavedTimeNodes"
-						:class="$style.row"
-					>
-						<div :class="$style['control-column']">
-							<div :class="$style['time-saved-content']">
-								<div :class="$style['time-saved-warning']">
-									<span
-										v-n8n-html="
-											i18n.baseText('workflowSettings.timeSavedPerExecution.fixedTabWarning', {
-												interpolate: {
-													link: `<a href='#' class='${$style['time-saved-link']}' data-action='openSavedTimeNodeCreator'>${i18n.baseText('workflowSettings.timeSavedPerExecution.fixedTabWarning.link')}</a>`,
+							<template v-if="isRedactionSettingVisible">
+								<div>
+									<div data-test-id="workflow-settings-redaction-policy" :class="$style.row">
+										<div
+											:class="[
+												$style['setting-name'],
+												{
+													[$style['setting-name--disabled']]:
+														!isDataRedactionLicensed || isProductionRedactionLocked,
 												},
-											})
-										"
-									></span>
+											]"
+										>
+											{{ i18n.baseText('workflowSettings.redactProductionData') }}
+											<N8nIcon
+												v-if="isProductionRedactionLocked"
+												icon="lock"
+												size="xsmall"
+												style="opacity: 1"
+												:data-test-id="
+													productionRedactionLockReason === 'floor'
+														? 'workflow-settings-redaction-floor-lock'
+														: undefined
+												"
+											/>
+											<N8nBadge
+												v-if="!isDataRedactionLicensed"
+												:class="[$style['upgrade-badge'], 'ml-4xs']"
+												@click="goToDataRedactionUpgrade"
+											>
+												{{ i18n.baseText('generic.upgrade') }}
+											</N8nBadge>
+											<N8nTooltip placement="top">
+												<template #content>
+													<div>
+														{{ helpTexts.redactProductionData }}
+														<N8nLink
+															:to="EXECUTION_DATA_REDACTION_DOCS_URL"
+															size="small"
+															new-window
+															data-test-id="redact-production-data-docs-link"
+														>
+															{{ i18n.baseText('generic.learnMore') }}
+														</N8nLink>
+													</div>
+												</template>
+												<N8nIcon icon="circle-help" />
+											</N8nTooltip>
+										</div>
+										<div
+											class="ignore-key-press-canvas"
+											:class="{ [$style['setting-name--disabled']]: isProductionRedactionLocked }"
+										>
+											<N8nTooltip
+												:disabled="!isProductionRedactionLocked"
+												:enterable="true"
+												placement="top"
+											>
+												<template #content>
+													<span v-if="productionRedactionLockReason === 'floor'">{{
+														i18n.baseText('workflowSettings.redactionFloorNotice')
+													}}</span>
+													<span v-else
+														>{{ i18n.baseText('workflowSettings.redactionPermissionNotice') }}
+														<span
+															:class="$style['permission-notice-link']"
+															@click="redactionMembersModalOpen = true"
+															>{{
+																i18n.baseText(
+																	'workflowSettings.redactionPermissionNotice.viewUsers',
+																)
+															}}</span
+														></span
+													>
+												</template>
+												<N8nSelect2
+													size="medium"
+													:model-value="redactProductionData"
+													:items="redactionItems"
+													:disabled="
+														!isDataRedactionLicensed ||
+														readOnlyEnv ||
+														isProductionRedactionLocked ||
+														workflowHasDynamicCredentials
+													"
+													:placeholder="i18n.baseText('workflowSettings.selectOption')"
+													data-test-id="workflow-settings-redact-production-select"
+													@update:model-value="onRedactProductionDataChange"
+												/>
+											</N8nTooltip>
+										</div>
+									</div>
+									<div
+										v-if="workflowHasDynamicCredentials"
+										:class="[$style.row, $style['hint-row']]"
+									>
+										<div :class="$style['control-column']">
+											<N8nText size="small" color="text-light" :class="$style.dataRedactionHint">
+												{{
+													i18n.baseText(
+														'workflowSettings.redactProductionData.dynamicCredentialsHint',
+													)
+												}}
+											</N8nText>
+										</div>
+									</div>
 								</div>
-							</div>
-						</div>
-					</div>
-					<!-- Minutes saved section (only shown in fixed mode) -->
-					<!-- Active nodes section (only shown in dynamic mode when nodes exist) -->
-					<div
-						v-if="workflowSettings.timeSavedMode === 'dynamic' && hasSavedTimeNodes"
-						:class="$style.row"
-					>
-						<div :class="$style['control-column']">
-							<div :class="$style['time-saved-content']">
-								<div :class="$style['time-saved-nodes-active']">
-									<div :class="$style['nodes-active-wrapper']">
-										<N8nIcon icon="clock" :class="$style['nodes-active-icon']" />
-										<div :class="$style['nodes-active-content']">
-											<div :class="$style['nodes-active-title']">
-												{{
-													i18n.baseText('workflowSettings.timeSavedPerExecution.nodesDetected', {
-														interpolate: { count: savedTimeNodes.length },
-													})
-												}}
-											</div>
-											<div :class="$style['nodes-active-hint']">
-												{{
-													i18n.baseText('workflowSettings.timeSavedPerExecution.nodesDetected.hint')
-												}}
+								<div :class="$style.row">
+									<div
+										:class="[
+											$style['setting-name'],
+											{
+												[$style['setting-name--disabled']]:
+													!isDataRedactionLicensed ||
+													isManualRedactionLocked ||
+													isManualRedactionDisabledByProduction,
+											},
+										]"
+									>
+										{{ i18n.baseText('workflowSettings.redactManualData') }}
+										<N8nIcon
+											v-if="isManualRedactionLocked"
+											icon="lock"
+											size="xsmall"
+											style="opacity: 1"
+											:data-test-id="
+												manualRedactionLockReason === 'floor'
+													? 'workflow-settings-redaction-floor-lock'
+													: undefined
+											"
+										/>
+										<N8nBadge
+											v-if="!isDataRedactionLicensed"
+											:class="[$style['upgrade-badge'], 'ml-4xs']"
+											@click="goToDataRedactionUpgrade"
+										>
+											{{ i18n.baseText('generic.upgrade') }}
+										</N8nBadge>
+										<N8nTooltip placement="top">
+											<template #content>
+												<div>
+													{{ helpTexts.redactManualData }}
+													<N8nLink
+														:to="EXECUTION_DATA_REDACTION_DOCS_URL"
+														size="small"
+														new-window
+														data-test-id="redact-manual-data-docs-link"
+													>
+														{{ i18n.baseText('generic.learnMore') }}
+													</N8nLink>
+												</div>
+											</template>
+											<N8nIcon icon="circle-help" />
+										</N8nTooltip>
+									</div>
+									<div
+										class="ignore-key-press-canvas"
+										:class="{
+											[$style['setting-name--disabled']]:
+												isManualRedactionLocked || isManualRedactionDisabledByProduction,
+										}"
+									>
+										<N8nTooltip
+											:disabled="!isManualRedactionLocked && !isManualRedactionDisabledByProduction"
+											:enterable="true"
+											placement="top"
+										>
+											<template #content>
+												<span v-if="manualRedactionLockReason === 'floor'">{{
+													i18n.baseText('workflowSettings.redactionFloorNotice')
+												}}</span>
+												<span v-else-if="isManualRedactionLocked"
+													>{{ i18n.baseText('workflowSettings.redactionPermissionNotice') }}
+													<span
+														:class="$style['permission-notice-link']"
+														@click="redactionMembersModalOpen = true"
+														>{{
+															i18n.baseText('workflowSettings.redactionPermissionNotice.viewUsers')
+														}}</span
+													></span
+												>
+												<span v-else-if="isManualRedactionDisabledByProduction">{{
+													i18n.baseText('workflowSettings.redactManualData.requiresProductionHint')
+												}}</span>
+											</template>
+											<N8nSelect2
+												size="medium"
+												:model-value="redactManualData"
+												:items="redactionItems"
+												:disabled="
+													!isDataRedactionLicensed ||
+													readOnlyEnv ||
+													isManualRedactionLocked ||
+													isManualRedactionDisabledByProduction
+												"
+												:placeholder="i18n.baseText('workflowSettings.selectOption')"
+												data-test-id="workflow-settings-redact-manual-select"
+												@update:model-value="onRedactManualDataChange"
+											/>
+										</N8nTooltip>
+									</div>
+								</div>
+								<div
+									v-if="isCallerRedactionSettingVisible"
+									:class="$style.row"
+									data-test-id="workflow-settings-redact-caller-executions-row"
+								>
+									<div
+										:class="[
+											$style['setting-name'],
+											{
+												[$style['setting-name--disabled']]:
+													!isDataRedactionLicensed || isCallerRedactionLocked,
+											},
+										]"
+									>
+										{{ i18n.baseText('workflowSettings.redactCallerExecutions') }}
+										<N8nIcon
+											v-if="isCallerRedactionLocked"
+											icon="lock"
+											size="xsmall"
+											style="opacity: 1"
+										/>
+										<N8nTooltip placement="top">
+											<template #content>
+												<div>
+													{{ helpTexts.redactCallerExecutions }}
+													<N8nLink
+														:to="EXECUTION_DATA_REDACTION_DOCS_URL"
+														size="small"
+														new-window
+														data-test-id="redact-caller-executions-docs-link"
+													>
+														{{ i18n.baseText('generic.learnMore') }}
+													</N8nLink>
+												</div>
+											</template>
+											<N8nIcon icon="circle-help" />
+										</N8nTooltip>
+									</div>
+									<div>
+										<N8nTooltip
+											:disabled="!isCallerRedactionLocked"
+											:enterable="true"
+											placement="top"
+										>
+											<template #content>
+												{{ i18n.baseText('workflowSettings.redactionPermissionNotice') }}
+												<span
+													:class="$style['permission-notice-link']"
+													@click="redactionMembersModalOpen = true"
+													>{{
+														i18n.baseText('workflowSettings.redactionPermissionNotice.viewUsers')
+													}}</span
+												>
+											</template>
+											<N8nSwitch
+												size="large"
+												:disabled="
+													!isDataRedactionLicensed || readOnlyEnv || isCallerRedactionLocked
+												"
+												:aria-label="i18n.baseText('workflowSettings.redactCallerExecutions')"
+												:model-value="workflowSettings.redactCallerExecutions !== false"
+												data-test-id="workflow-settings-redact-caller-executions"
+												@update:model-value="toggleRedactCallerExecutions"
+											/>
+										</N8nTooltip>
+									</div>
+								</div>
+							</template>
+						</N8nSettingsRowGroup>
+					</section>
+					<section :class="$style.section">
+						<N8nText tag="h2" step="md" color="text-dark">
+							{{ i18n.baseText('workflowSettings.sections.insights') }}
+						</N8nText>
+						<N8nSettingsRowGroup :class="$style.panel">
+							<div>
+								<div :class="$style.row">
+									<div :class="$style['setting-name']">
+										<label for="timeSavedPerExecution">
+											{{ i18n.baseText('workflowSettings.timeSavedPerExecution') }}
+											<N8nTooltip placement="top">
+												<template #content>
+													{{ i18n.baseText('workflowSettings.timeSavedPerExecution.tooltip') }}
+												</template>
+												<N8nIcon icon="circle-help" />
+											</N8nTooltip>
+										</label>
+									</div>
+									<div>
+										<div class="ignore-key-press-canvas">
+											<N8nSelect2
+												size="medium"
+												:model-value="workflowSettings.timeSavedMode"
+												:items="timeSavedModeOptions"
+												:disabled="readOnlyEnv || !workflowPermissions.update"
+												data-test-id="workflow-settings-time-saved-mode"
+												@update:model-value="onTimeSavedModeChange"
+											/>
+										</div>
+									</div>
+								</div>
+								<div v-if="workflowSettings.timeSavedMode === 'fixed'" :class="$style.row">
+									<div :class="$style['control-column']">
+										<div :class="$style['time-saved-input']">
+											<N8nInputNumber
+												id="timeSavedPerExecution"
+												v-model="workflowSettings.timeSavedPerExecution"
+												controls-position="right"
+												size="medium"
+												:controls="true"
+												:class="$style.timeSavedPerExecution"
+												:disabled="readOnlyEnv || !workflowPermissions.update"
+												data-test-id="workflow-settings-time-saved-per-execution"
+												:min="0"
+												:precision="0"
+												@update:model-value="updateTimeSavedPerExecution"
+											/>
+											<span>{{
+												i18n.baseText('workflowSettings.timeSavedPerExecution.hint')
+											}}</span>
+										</div>
+									</div>
+								</div>
+								<div
+									v-if="workflowSettings.timeSavedMode === 'fixed' && hasSavedTimeNodes"
+									:class="$style.row"
+								>
+									<div :class="$style['control-column']">
+										<div :class="$style['time-saved-content']">
+											<div :class="$style['time-saved-warning']">
+												<span
+													v-n8n-html="
+														i18n.baseText(
+															'workflowSettings.timeSavedPerExecution.fixedTabWarning',
+															{
+																interpolate: {
+																	link: `<a href='#' class='${$style['time-saved-link']}' data-action='openSavedTimeNodeCreator'>${i18n.baseText('workflowSettings.timeSavedPerExecution.fixedTabWarning.link')}</a>`,
+																},
+															},
+														)
+													"
+												></span>
 											</div>
 										</div>
 									</div>
-									<a
-										href="#"
-										:class="$style['add-more-link']"
-										data-action="openSavedTimeNodeCreator"
-									>
-										{{
-											i18n.baseText('workflowSettings.timeSavedPerExecution.nodesDetected.addMore')
-										}}
-									</a>
+								</div>
+								<div
+									v-if="workflowSettings.timeSavedMode === 'dynamic' && hasSavedTimeNodes"
+									:class="$style.row"
+								>
+									<div :class="$style['control-column']">
+										<div :class="$style['time-saved-content']">
+											<div :class="$style['time-saved-nodes-active']">
+												<div :class="$style['nodes-active-wrapper']">
+													<N8nIcon icon="clock" :class="$style['nodes-active-icon']" />
+													<div :class="$style['nodes-active-content']">
+														<div :class="$style['nodes-active-title']">
+															{{
+																i18n.baseText(
+																	'workflowSettings.timeSavedPerExecution.nodesDetected',
+																	{
+																		interpolate: { count: savedTimeNodes.length },
+																	},
+																)
+															}}
+														</div>
+														<div :class="$style['nodes-active-hint']">
+															{{
+																i18n.baseText(
+																	'workflowSettings.timeSavedPerExecution.nodesDetected.hint',
+																)
+															}}
+														</div>
+													</div>
+												</div>
+												<a
+													href="#"
+													:class="$style['add-more-link']"
+													data-action="openSavedTimeNodeCreator"
+												>
+													{{
+														i18n.baseText(
+															'workflowSettings.timeSavedPerExecution.nodesDetected.addMore',
+														)
+													}}
+												</a>
+											</div>
+										</div>
+									</div>
+								</div>
+								<div
+									v-if="workflowSettings.timeSavedMode === 'dynamic' && !hasSavedTimeNodes"
+									:class="$style.row"
+								>
+									<div :class="$style['control-column']">
+										<div :class="$style['time-saved-content']">
+											<div :class="$style['time-saved-no-nodes']">
+												<div :class="$style['no-nodes-title']">
+													{{
+														i18n.baseText('workflowSettings.timeSavedPerExecution.noNodesDetected')
+													}}
+												</div>
+												<div :class="$style['no-nodes-hint']">
+													{{
+														i18n.baseText(
+															'workflowSettings.timeSavedPerExecution.noNodesDetected.hint',
+														)
+													}}
+												</div>
+											</div>
+										</div>
+									</div>
 								</div>
 							</div>
-						</div>
-					</div>
-					<!-- No nodes detected section (only shown in dynamic mode when no nodes) -->
-					<div
-						v-if="workflowSettings.timeSavedMode === 'dynamic' && !hasSavedTimeNodes"
-						:class="$style.row"
-					>
-						<div :class="$style['control-column']">
-							<div :class="$style['time-saved-content']">
-								<div :class="$style['time-saved-no-nodes']">
-									<div :class="$style['no-nodes-title']">
-										{{ i18n.baseText('workflowSettings.timeSavedPerExecution.noNodesDetected') }}
-									</div>
-									<div :class="$style['no-nodes-hint']">
-										{{
-											i18n.baseText('workflowSettings.timeSavedPerExecution.noNodesDetected.hint')
-										}}
-									</div>
-								</div>
-							</div>
-						</div>
-					</div>
-					<WorkflowCustomTelemetryTags
-						v-if="settingsStore.isOtelCustomSpanAttributesEnabled"
-						v-model="workflowSettings.customTelemetryTags"
-						:is-read-only="isWorkflowSettingsReadOnly"
-						:save-tags="saveCustomTelemetryTags"
-						@validity-change="hasCustomTelemetryTagErrors = $event"
-					/>
+						</N8nSettingsRowGroup>
+					</section>
+					<section v-if="settingsStore.isOtelCustomSpanAttributesEnabled" :class="$style.section">
+						<N8nText tag="h2" step="md" color="text-dark">
+							{{ i18n.baseText('workflowSettings.sections.observability') }}
+						</N8nText>
+						<N8nSettingsRowGroup :class="$style.panel">
+							<WorkflowCustomTelemetryTags
+								v-model="workflowSettings.customTelemetryTags"
+								:is-read-only="isWorkflowSettingsReadOnly"
+								:save-tags="saveCustomTelemetryTags"
+								@validity-change="hasCustomTelemetryTagErrors = $event"
+							/>
+						</N8nSettingsRowGroup>
+					</section>
 				</div>
 			</N8nDialogBody>
 			<N8nDialogFooter>
@@ -2184,10 +2254,21 @@ onBeforeUnmount(() => {
 	font-size: var(--font-size--sm);
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--3xs);
+	gap: var(--spacing--lg);
+}
 
-	.setting-switch {
-		padding: var(--spacing--md) 0;
+.section {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--xs);
+}
+
+.panel {
+	padding-inline: var(--spacing--sm);
+
+	// Each direct child is one setting with its dependent rows. The panel padding insets the divider.
+	> * + * {
+		border-top: var(--border-width) var(--border-style) var(--border-color--subtle);
 	}
 }
 
@@ -2196,6 +2277,14 @@ onBeforeUnmount(() => {
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 	column-gap: var(--spacing--2xs);
 	align-items: center;
+	box-sizing: border-box;
+	min-height: var(--height--3xl);
+	padding-block: var(--spacing--xs);
+}
+
+.hint-row {
+	min-height: 0;
+	padding-top: 0;
 }
 
 // A row with no label puts its content in the control column.

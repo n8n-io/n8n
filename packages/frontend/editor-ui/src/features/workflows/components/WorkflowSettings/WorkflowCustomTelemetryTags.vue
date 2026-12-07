@@ -396,12 +396,15 @@ const onModalOpenChange = (open: boolean) => {
 	display: contents;
 }
 
+// Same grid and height as a settings row in WorkflowSettings.vue.
 .customTelemetryTags {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 	column-gap: var(--spacing--2xs);
-	margin-top: var(--spacing--xs);
-	align-items: start;
+	align-items: center;
+	box-sizing: border-box;
+	min-height: var(--height--3xl);
+	padding-block: var(--spacing--xs);
 }
 
 .settingName {
