@@ -461,6 +461,51 @@ describe('ExecutionLimitAssignmentRepository', () => {
 
 			expect(found).toBe(policyId);
 		});
+
+		describe('findScopePolicy', () => {
+			it('finds the id, name, period and maximum of the policy of the scope', async () => {
+				const policyId = await insertPolicy({
+					name: 'Personal cap',
+					periodUnit: 'week',
+					maxExecutions: 7,
+				});
+				await assignPolicyToScope(policyId, 'personalProjects');
+
+				expect(await repository.findScopePolicy('personalProjects', {})).toEqual({
+					policyId,
+					name: 'Personal cap',
+					periodUnit: 'week',
+					maxExecutions: 7,
+				});
+			});
+
+			it('finds a policy with no maximum', async () => {
+				await assignPolicyToScope(await insertPolicy({ maxExecutions: null }), 'personalProjects');
+
+				expect(await repository.findScopePolicy('personalProjects', {})).toMatchObject({
+					maxExecutions: null,
+				});
+			});
+
+			it('finds nothing for a scope with no policy', async () => {
+				expect(await repository.findScopePolicy('personalProjects', {})).toBeNull();
+			});
+
+			it('ignores the policy of another scope', async () => {
+				await assignPolicyToScope(await insertPolicy(), 'newProjects');
+
+				expect(await repository.findScopePolicy('personalProjects', {})).toBeNull();
+			});
+
+			it('finds the lowest policy id when a scope has two policies', async () => {
+				const ids = [await insertPolicy(), await insertPolicy()];
+				for (const id of ids) await assignPolicyToScope(id, 'personalProjects');
+
+				expect(await repository.findScopePolicy('personalProjects', {})).toMatchObject({
+					policyId: ids.sort()[0],
+				});
+			});
+		});
 	});
 
 	describe('findProjectsOfPolicy', () => {

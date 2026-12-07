@@ -1,4 +1,8 @@
-import { executionLimitSettingsSchema, type ExecutionLimitSettings } from '@n8n/api-types';
+import {
+	executionLimitSettingsSchema,
+	type ExecutionLimitSettings,
+	type ProjectType,
+} from '@n8n/api-types';
 import { Service } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
 
@@ -38,8 +42,11 @@ export class ExecutionLimitsService {
 	 * at every execution start. `null` means that this process has not loaded the limits yet.
 	 * A `null` project has the instance limit only.
 	 */
-	getApplicableLimits(projectId: string | null): ApplicableLimits | null {
-		return this.snapshot.read(projectId);
+	getApplicableLimits(
+		projectId: string | null,
+		projectType: ProjectType | null,
+	): ApplicableLimits | null {
+		return this.snapshot.read(projectId, projectType);
 	}
 
 	/** The period, the instance limit and the default limit for new projects. */

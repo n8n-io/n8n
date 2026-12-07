@@ -75,6 +75,9 @@ audit. Each policy write still reloads the limits in memory.
   project-specific limits, the assignment repository deletes that policy, so no policy with
   no name stays without its project.
 - Only a team project can get a policy. A personal project is rejected.
+- Every personal project takes the policy of the `personalProjects` scope. No assignment row
+  is written: the limits in memory apply it, so a change reaches every personal project at
+  the next reload. Each personal project counts its own executions.
 - A `null` maximum is no limit. A new or changed limit cannot be above the instance limit
   when its period fits in the instance period: the same period, or a day. A week does not
   fit in a month. A lower instance limit is accepted later, and the policy stays as it is.
@@ -94,6 +97,8 @@ it at boot, and it checks the licence on each call.
   rule is `countsTowardExecutionLimit` in `@n8n/backend-services`.
 - A run is refused when its project or the instance has reached its limit. The
   violation gives the scope, the limit, the usage and the reset time.
+- The check knows that a project is personal from `projectType` in the admission context.
+  With no type, it uses the assignments of the project, so a personal project has no limit.
 - The check reads memory only. It writes nothing. A refused run gets no execution row,
   so it adds nothing to the usage.
 - The check fails open. If the limits or the usage are not loaded, or a read throws, it

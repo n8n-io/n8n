@@ -30,6 +30,9 @@ export type PolicyAssignmentRow = ExecutionLimits & {
 	name: string | null;
 };
 
+/** The policy of a scope, with its values. */
+export type ScopePolicyRow = Omit<PolicyAssignmentRow, 'projectId'>;
+
 class AssignmentTable extends BaseRepository<ExecutionLimitPolicyAssignment> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(ExecutionLimitPolicyAssignment, dataSource.manager, transactionRunner);
@@ -206,13 +209,28 @@ export class ExecutionLimitAssignmentRepository {
 		scope: ExecutionLimitPolicyScope,
 		ctx: OperationContext,
 	): Promise<string | null> {
-		const row = await this.table.managerFor(ctx).findOne(ExecutionLimitPolicyScopeAssignment, {
-			where: { scope },
-			select: { policyId: true },
-			order: { policyId: 'ASC' },
-		});
+		return (await this.findScopePolicy(scope, ctx))?.policyId ?? null;
+	}
 
-		return row?.policyId ?? null;
+	/** The policy of the scope, with its limits. The lowest policy id wins if there are several. */
+	async findScopePolicy(
+		scope: ExecutionLimitPolicyScope,
+		ctx: OperationContext,
+	): Promise<ScopePolicyRow | null> {
+		const row = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(ExecutionLimitPolicyScopeAssignment, 'assignment')
+			.innerJoin(ExecutionLimitPolicy, 'policy', 'policy.id = assignment.policyId')
+			.select('policy.id', 'policyId')
+			.addSelect('policy.name', 'name')
+			.addSelect('policy.periodUnit', 'periodUnit')
+			.addSelect('policy.maxExecutions', 'maxExecutions')
+			.where('assignment.scope = :scope', { scope })
+			.orderBy('policy.id', 'ASC')
+			.limit(1)
+			.getRawOne<ScopePolicyRow>();
+
+		return row ?? null;
 	}
 
 	/** Reads a shared policy or the project-specific limits of a project: a `null` name. */

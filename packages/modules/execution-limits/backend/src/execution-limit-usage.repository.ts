@@ -6,6 +6,7 @@ import {
 	dbNowLiteral,
 	type OperationContext,
 	parseDbTime,
+	Project,
 	toDialectQuery,
 	TransactionRunner,
 } from '@n8n/db';
@@ -141,22 +142,35 @@ export class ExecutionLimitUsageRepository {
 		const params: [string, string, ...string[]] = periodUnit
 			? [firstDay, lastDay, periodUnit]
 			: [firstDay, lastDay];
-		const rows = await this.sumRows<TotalsRow & { projectId: string }>(
-			`SELECT u."projectId" AS "projectId", ${TOTALS}
-			FROM ${this.escapedName(ExecutionLimitUsage)} u
-			WHERE ${COUNTED_DAYS}
-				AND EXISTS (
-					SELECT 1
-					FROM ${this.escapedName(ExecutionLimitPolicyAssignment)} a
-					INNER JOIN ${this.escapedName(ExecutionLimitPolicy)} p ON p."id" = a."policyId"
-					WHERE a."projectId" = u."projectId"
-						AND p."maxExecutions" IS NOT NULL${periodFilter}
-				)
-			GROUP BY u."projectId"`,
+		return await this.sumByProject(
+			'',
+			`AND EXISTS (
+				SELECT 1
+				FROM ${this.escapedName(ExecutionLimitPolicyAssignment)} a
+				INNER JOIN ${this.escapedName(ExecutionLimitPolicy)} p ON p."id" = a."policyId"
+				WHERE a."projectId" = u."projectId"
+					AND p."maxExecutions" IS NOT NULL${periodFilter}
+			)`,
 			params,
 			ctx,
 		);
-		return new Map(rows.map((row) => [row.projectId, toTotals(row)]));
+	}
+
+	/**
+	 * The usage of each personal project, in one query. A project with no usage row in the
+	 * range is not in the result. Reads `execution_limit_usage` and `project`.
+	 */
+	async sumUsageOfPersonalProjects(
+		firstDay: string,
+		lastDay: string,
+		ctx: OperationContext,
+	): Promise<Map<string, UsageTotals>> {
+		return await this.sumByProject(
+			`INNER JOIN ${this.escapedName(Project)} pr ON pr."id" = u."projectId"`,
+			'AND pr."type" = \'personal\'',
+			[firstDay, lastDay],
+			ctx,
+		);
 	}
 
 	/**
@@ -179,6 +193,24 @@ export class ExecutionLimitUsageRepository {
 	private escapedName(entity: new () => ObjectLiteral): string {
 		const { connection } = this.projectTable.manager;
 		return connection.driver.escape(connection.getMetadata(entity).tableName);
+	}
+
+	/** The usage rows of the range, as `u`, summed for each project that `join` and `filter` keep. */
+	private async sumByProject(
+		join: string,
+		filter: string,
+		params: readonly [firstDay: string, lastDay: string, ...rest: string[]],
+		ctx: OperationContext,
+	): Promise<Map<string, UsageTotals>> {
+		const rows = await this.sumRows<TotalsRow & { projectId: string }>(
+			`SELECT u."projectId" AS "projectId", ${TOTALS}
+			FROM ${this.escapedName(ExecutionLimitUsage)} u ${join}
+			WHERE ${COUNTED_DAYS} ${filter}
+			GROUP BY u."projectId"`,
+			params,
+			ctx,
+		);
+		return new Map(rows.map((row) => [row.projectId, toTotals(row)]));
 	}
 
 	/** `params` starts with the first and the last day. A range with no day reads nothing. */

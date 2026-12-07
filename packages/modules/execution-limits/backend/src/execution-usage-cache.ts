@@ -181,9 +181,14 @@ export class ExecutionUsageCache {
 		const scopes = limits.limitedScopes
 			.filter(({ limit }) => unit === undefined || limit.periodUnit === unit)
 			.map(({ scope }) => scope.type);
-		const projects = scopes.includes('project')
+		const teamProjects = scopes.includes('project')
 			? await this.repository.sumUsageOfLimitedProjects(firstDay, lastDay, {}, unit)
 			: NO_TOTALS.projects;
+		const personalProjects = scopes.includes('personalProjects')
+			? await this.repository.sumUsageOfPersonalProjects(firstDay, lastDay, {})
+			: NO_TOTALS.projects;
+		// A project id in both results has the same totals in both, so the merge loses nothing.
+		const projects = new Map([...teamProjects, ...personalProjects]);
 		const instance = scopes.includes('instance')
 			? await this.repository.sumInstanceUsage(firstDay, lastDay, {})
 			: NO_USAGE;

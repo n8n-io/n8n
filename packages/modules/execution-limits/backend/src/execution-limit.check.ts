@@ -57,7 +57,7 @@ export class ExecutionLimitPolicyCheck implements RegisteredPolicyCheck {
 		if (!this.licenseState.isExecutionLimitsLicensed()) return [];
 
 		// Execution limits apply to workflow runs only.
-		const { artifact, projectId, mode, source } = context;
+		const { artifact, projectId, projectType, mode, source } = context;
 		if (artifact.kind !== 'workflow') return [];
 
 		const counts = countsTowardExecutionLimit({
@@ -69,7 +69,7 @@ export class ExecutionLimitPolicyCheck implements RegisteredPolicyCheck {
 		});
 		if (!counts) return [];
 
-		const limits = this.limitsService.getApplicableLimits(projectId);
+		const limits = this.limitsService.getApplicableLimits(projectId, projectType);
 		if (!limits) {
 			this.logUnknownUsage('The execution limits are not loaded', context);
 			return [];
@@ -79,7 +79,7 @@ export class ExecutionLimitPolicyCheck implements RegisteredPolicyCheck {
 			projectId === null
 				? null
 				: this.reachedLimit(
-						{ type: 'project', projectId },
+						{ type: 'project', projectId, projectType },
 						limits.project?.maxExecutions ?? null,
 						context,
 						limits.project?.policy,

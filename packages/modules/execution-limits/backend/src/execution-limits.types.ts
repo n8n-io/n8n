@@ -1,6 +1,5 @@
 import type {
 	ExecutionLimitPeriodUnit,
-	ExecutionLimitPolicyAssignableScope,
 	ExecutionLimitSettings,
 	ResolvedProjectLimit,
 } from '@n8n/api-types';
@@ -50,10 +49,10 @@ export type PageRequest = { offset: number; limit: number };
 /** One page of items, and the number of items on all pages. */
 export type Page<T> = { items: T[]; count: number };
 
-/** The scope that a write can assign a policy to. The public API param schema lists them. */
+/** The scopes that a write can assign a policy to. */
 export type AssignablePolicyScope = Extract<
 	ExecutionLimitPolicyScope,
-	ExecutionLimitPolicyAssignableScope
+	'newProjects' | 'personalProjects'
 >;
 
 /**

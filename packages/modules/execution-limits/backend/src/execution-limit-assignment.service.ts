@@ -176,7 +176,10 @@ export class ExecutionLimitAssignmentService {
 		});
 	}
 
-	/** New team projects then get this shared policy. Existing projects keep their policy. */
+	/**
+	 * `newProjects`: new team projects get this policy, and existing projects keep theirs.
+	 * `personalProjects`: every personal project takes this policy, at the next reload.
+	 */
 	async assignPolicyToScope(
 		policyId: string,
 		scope: AssignablePolicyScope,
