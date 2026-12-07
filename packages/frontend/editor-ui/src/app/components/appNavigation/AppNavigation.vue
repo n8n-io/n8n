@@ -794,7 +794,7 @@ onBeforeUnmount(() => {
 
 // Match the constants in `appNavigation.constants.ts`.
 $rail-width: 52px;
-$labeled-rail-width: 72px;
+$labeled-rail-width: 64px;
 $panel-width: 240px;
 
 .navigation {
