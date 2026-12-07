@@ -1,42 +1,26 @@
 <script lang="ts" setup>
 import WorkflowExecutionAnnotationPanel from './WorkflowExecutionAnnotationPanel.ee.vue';
 import WorkflowExecutionAnnotationTags from './WorkflowExecutionAnnotationTags.ee.vue';
+import ExecutionPreviewHeader from './ExecutionPreviewHeader.vue';
 import ExecutionPreviewHost from './ExecutionPreviewHost.vue';
-import { useExecutionDebugging } from '../../composables/useExecutionDebugging';
-import type { IExecutionUIData } from '../../composables/useExecutionHelpers';
-import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
-import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
+import type { IExecutionUIData } from '@/features/execution/executions/composables/useExecutionHelpers';
+import { useExecutionHelpers } from '@/features/execution/executions/composables/useExecutionHelpers';
+import type { ExecutionRetryMode } from '@/features/execution/executions/executions.types';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
-import { useMessage } from '@/app/composables/useMessage';
-import { EnterpriseEditionFeature, MODAL_CONFIRM, VIEWS } from '@/app/constants';
-import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
-import { formatBytes } from '@n8n/utils/number/bytes';
+import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
-import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
-import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
-import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import type { AnnotationVote, ExecutionSummary } from 'n8n-workflow';
-import { computed, ref, watch } from 'vue';
+import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useExecutionsStore } from '../../executions.store';
+import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/wizardSidepanel.store';
-import { useWorkflowHistoryStore } from '@/features/workflows/workflowHistory/workflowHistory.store';
 import { useAddExecutionToDataset } from '@/features/ai/evaluation.ee/composables/useAddExecutionToDataset';
 
-import {
-	N8nButton,
-	N8nDropdownMenu,
-	N8nIconButton,
-	N8nSpinner,
-	N8nText,
-	N8nTooltip,
-	type DropdownMenuExposed,
-} from '@n8n/design-system';
-import VoteButtons from './VoteButtons.vue';
+import { N8nButton, N8nSpinner, N8nText } from '@n8n/design-system';
 
 const props = defineProps<{
 	execution?: ExecutionSummary;
@@ -49,17 +33,15 @@ const emit = defineEmits<{
 }>();
 
 const route = useRoute();
+const router = useRouter();
 const locale = useI18n();
 const { showError } = useToast();
 
 const executionHelpers = useExecutionHelpers();
-const message = useMessage();
-const executionDebugging = useExecutionDebugging();
 const workflowsListStore = useWorkflowsListStore();
-const sourceControlStore = useSourceControlStore();
-const collaborationStore = useCollaborationStore();
 const settingsStore = useSettingsStore();
-const retryDropdownRef = ref<DropdownMenuExposed | null>(null);
+const executionsStore = useExecutionsStore();
+const evaluationsWizardStore = useEvaluationsWizardSidepanelStore();
 const workflowId = useInjectWorkflowId();
 const workflowPermissions = computed(
 	() =>
@@ -74,66 +56,8 @@ const nodeId = computed(() => route.params.nodeId as string);
 const executionUIDetails = computed<IExecutionUIData | null>(() =>
 	props.execution ? executionHelpers.getUIDetails(props.execution) : null,
 );
-const debugButtonData = computed(() =>
-	props.execution?.status === 'success'
-		? {
-				text: locale.baseText('executionsList.debug.button.copyToEditor'),
-				type: 'secondary' as const,
-			}
-		: {
-				text: locale.baseText('executionsList.debug.button.debugInEditor'),
-				type: 'primary' as const,
-			},
-);
-const isRetriable = computed(
-	() => !!props.execution && executionHelpers.isExecutionRetriable(props.execution),
-);
-const retryItems = computed(() => [
-	{
-		id: 'current-workflow',
-		label: locale.baseText('executionsList.retryWithCurrentlySavedWorkflow'),
-	},
-	{
-		id: 'original-workflow',
-		label: locale.baseText('executionsList.retryWithOriginalWorkflow'),
-	},
-]);
-
-// Read from the per-execution data store that ExecutionPreviewHost below already
-// fills, so no extra request is needed. Keyed by execution id, not by document scope.
-const redactionInfo = computed(
-	() =>
-		useExecutionDataStore(createExecutionDataId(executionId.value)).execution?.data?.redactionInfo,
-);
-// Copying to the editor pins the fetched items. Without a reveal, the fetch
-// returns empty placeholders, so pinning would erase real node data. The reason
-// is deliberately not named: end-user credential data is unrevealable to
-// everyone but the executing user, so no scope can unblock it.
-const pinBlockedByRedaction = computed(
-	() => redactionInfo.value?.isRedacted === true && redactionInfo.value.canReveal !== true,
-);
-const debugDisabledReason = computed(() => {
-	if (workflowPermissions.value.update) {
-		if (workflowsListStore.getWorkflowById(workflowId.value)?.isArchived) {
-			return locale.baseText('executionsList.debug.button.archived.tooltip');
-		}
-		if (sourceControlStore.preferences.branchReadOnly) {
-			return locale.baseText('readOnlyEnv.showMessage.workflows.message');
-		}
-		if (collaborationStore.shouldBeReadOnly) {
-			return locale.baseText('executionsList.debug.button.collaborationReadOnly.tooltip');
-		}
-	}
-	if (pinBlockedByRedaction.value) {
-		return locale.baseText('executionsList.debug.button.redacted.tooltip');
-	}
-	return undefined;
-});
 
 const { isFeatureEnabled: isAddToDatasetFeatureEnabled } = useAddExecutionToDataset(workflowId);
-
-const router = useRouter();
-const evaluationsWizardStore = useEvaluationsWizardSidepanelStore();
 
 const showAddToDataset = computed(
 	() =>
@@ -163,127 +87,21 @@ const isAnnotationEnabled = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.AdvancedExecutionFilters],
 );
 
-const hasAnnotation = computed(
-	() =>
-		!!props.execution?.annotation &&
-		(props.execution?.annotation.vote || props.execution?.annotation.tags.length > 0),
-);
-
-const executionsStore = useExecutionsStore();
-const workflowHistoryStore = useWorkflowHistoryStore();
-
-const workflowVersion = ref<WorkflowVersion | null>(null);
-
-const workflowVersionLabel = computed(() => {
-	if (!workflowVersion.value) return undefined;
-
-	return workflowVersion.value.name ?? locale.baseText('executionDetails.versionAutosave');
-});
-
-const workflowVersionTooltip = computed(() => {
-	if (!workflowVersion.value) return undefined;
-
-	const { date, time } = convertToDisplayDate(workflowVersion.value.createdAt);
-
-	return locale.baseText('executionDetails.versionTooltip', {
-		interpolate: { date: `${date} ${time}` },
-	});
-});
-
-const workflowVersionRoute = computed(() => {
-	if (!workflowVersion.value) return null;
-
-	return {
-		name: VIEWS.WORKFLOW_HISTORY,
-		params: {
-			workflowId: workflowVersion.value.workflowId,
-			versionId: workflowVersion.value.versionId,
-		},
-	};
-});
-
-const executionMetaText = computed(() => {
-	if (!executionUIDetails.value) return null;
-
-	if (executionUIDetails.value.showTimestamp === false) {
-		return null;
-	}
-
-	if (executionUIDetails.value.name === 'running') {
-		return locale.baseText('executionDetails.runningTimeRunning', {
-			interpolate: { time: executionUIDetails.value.runningTime },
-		});
-	}
-
-	if (executionUIDetails.value.name !== 'waiting') {
-		return locale.baseText('executionDetails.runningTimeFinished', {
-			interpolate: { time: executionUIDetails.value.runningTime ?? 'unknown' },
-		});
-	}
-
-	return null;
-});
-
-const executionDataSize = computed(() => {
-	if (!props.execution) return null;
-	const total = (props.execution.jsonSizeBytes ?? 0) + (props.execution.binaryDataSizeBytes ?? 0);
-	return total > 0 ? formatBytes(total) : null;
-});
-
-watch(
-	() => props.execution?.workflowVersionId,
-	async (versionId) => {
-		workflowVersion.value = null;
-		if (!versionId || !props.execution?.workflowId) return;
-		try {
-			const version = await workflowHistoryStore.getWorkflowVersion(
-				props.execution.workflowId,
-				versionId,
-			);
-			// Guard against stale response if execution changed during fetch
-			if (props.execution?.workflowVersionId === versionId) {
-				workflowVersion.value = version;
-			}
-		} catch {
-			// Version may have been pruned — silently ignore
-		}
-	},
-	{ immediate: true },
-);
-
 const activeExecution = computed(() => {
 	return executionsStore.activeExecution as ExecutionSummary & {
 		customData?: Record<string, string>;
 	};
 });
 
-const vote = computed(() => activeExecution.value?.annotation?.vote || null);
-
-async function onDeleteExecution(): Promise<void> {
-	// Prepend the message with a note about annotations if they exist
-	const confirmationText = [
-		hasAnnotation.value && locale.baseText('executionDetails.confirmMessage.annotationsNote'),
-		locale.baseText('executionDetails.confirmMessage.message'),
-	]
-		.filter(Boolean)
-		.join(' ');
-
-	const deleteConfirmed = await message.confirm(
-		confirmationText,
-		locale.baseText('executionDetails.confirmMessage.headline'),
-		{
-			type: 'warning',
-			confirmButtonText: locale.baseText('executionDetails.confirmMessage.confirmButtonText'),
-			cancelButtonText: '',
-		},
-	);
-	if (deleteConfirmed !== MODAL_CONFIRM) {
-		return;
+// The store updates `activeExecution` after a vote, so the header shows its annotation.
+const headerExecution = computed(() => {
+	if (!props.execution || activeExecution.value?.id !== props.execution.id) {
+		return props.execution;
 	}
-	emit('deleteCurrentExecution');
-}
+	return { ...props.execution, annotation: activeExecution.value.annotation };
+});
 
-function handleRetryClick(command: string) {
+function onRetry(command: ExecutionRetryMode) {
 	if (props.execution) {
 		emit('retryExecution', { execution: props.execution, command });
 	}
@@ -293,26 +111,17 @@ function handleStopClick() {
 	emit('stopExecution');
 }
 
-function onRetryButtonBlur(event: FocusEvent) {
-	// Hide dropdown when clicking outside of current document
-	if (retryDropdownRef.value && event.relatedTarget === null) {
-		retryDropdownRef.value.close();
-	}
-}
-
-const onVoteClick = async (voteValue: AnnotationVote) => {
+async function onVote(vote: AnnotationVote | null) {
 	if (!activeExecution.value) {
 		return;
 	}
 
-	const voteToSet = voteValue === vote.value ? null : voteValue;
-
 	try {
-		await executionsStore.annotateExecution(activeExecution.value.id, { vote: voteToSet });
+		await executionsStore.annotateExecution(activeExecution.value.id, { vote });
 	} catch (e) {
 		showError(e, 'executionAnnotationView.vote.error');
 	}
-};
+}
 </script>
 
 <template>
@@ -342,158 +151,20 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 		</N8nButton>
 	</div>
 	<div v-else-if="executionUIDetails" :class="$style.previewContainer">
-		<div
-			v-if="execution"
-			:class="$style.executionDetails"
-			:data-test-id="`execution-preview-details-${executionId}`"
+		<ExecutionPreviewHeader
+			v-if="headerExecution"
+			:execution="headerExecution"
+			:workflow-permissions="workflowPermissions"
+			:execution-permissions="executionPermissions"
+			@retry="onRetry"
+			@delete="emit('deleteCurrentExecution')"
+			@stop="handleStopClick"
+			@vote="onVote"
 		>
-			<div :class="$style.executionDetailsLeft">
-				<div :class="$style.executionTitle">
-					<N8nText size="large" color="text-dark" :bold="true" data-test-id="execution-time">{{
-						executionUIDetails?.startTime
-					}}</N8nText
-					><VoteButtons
-						v-if="isAnnotationEnabled && execution"
-						data-test-id="execution-preview-vote-buttons"
-						:vote="vote"
-						:class="$style.voteButtons"
-						@vote-click="onVoteClick"
-					/>
-				</div>
-				<div :class="$style.executionDetailsInfo">
-					<N8nSpinner v-if="executionUIDetails?.name === 'running'" size="small" class="mr-4xs" />
-					<N8nText
-						size="medium"
-						:class="[$style.status, $style[executionUIDetails.name]]"
-						data-test-id="execution-preview-label"
-					>
-						{{ executionUIDetails.label }}
-					</N8nText>
-					{{ ' ' }}
-					<N8nText
-						v-if="executionUIDetails?.showTimestamp === false"
-						color="text-base"
-						size="medium"
-					>
-						<template v-if="executionDataSize">| {{ executionDataSize }}</template>
-						| ID#{{ execution.id }}
-						<template v-if="workflowVersionLabel && workflowVersionRoute">
-							|
-							<N8nText color="text-light">
-								<N8nTooltip :content="workflowVersionTooltip" placement="bottom">
-									<RouterLink
-										:class="$style.versionLink"
-										data-test-id="execution-preview-version-link"
-										:to="workflowVersionRoute"
-									>
-										{{ workflowVersionLabel }}
-									</RouterLink>
-								</N8nTooltip>
-							</N8nText>
-						</template>
-					</N8nText>
-					<N8nText
-						v-else-if="executionMetaText"
-						color="text-base"
-						size="medium"
-						data-test-id="execution-preview-id"
-					>
-						{{ executionMetaText }}
-						<template v-if="executionDataSize">| {{ executionDataSize }}</template>
-						| ID#{{ execution.id }}
-						<template v-if="workflowVersionLabel && workflowVersionRoute">
-							|
-							<N8nText color="text-light">
-								<N8nTooltip :content="workflowVersionTooltip" placement="bottom">
-									<RouterLink
-										:class="$style.versionLink"
-										data-test-id="execution-preview-version-link"
-										:to="workflowVersionRoute"
-									>
-										{{ workflowVersionLabel }}
-									</RouterLink>
-								</N8nTooltip>
-							</N8nText>
-						</template>
-					</N8nText>
-				</div>
-				<div v-if="execution.mode === 'retry'" :class="$style.executionDetailsRetry">
-					<N8nText color="text-base" size="small">
-						{{ locale.baseText('executionDetails.retry') }}
-						<RouterLink
-							:class="$style.executionLink"
-							:to="{
-								name: VIEWS.EXECUTION_PREVIEW,
-								params: {
-									workflowId: execution.workflowId,
-									executionId: execution.retryOf,
-								},
-							}"
-						>
-							#{{ execution.retryOf }}
-						</RouterLink>
-					</N8nText>
-				</div>
-				<WorkflowExecutionAnnotationTags
-					v-if="isAnnotationEnabled && execution"
-					:execution="execution"
-				/>
-			</div>
-
-			<div :class="$style.actions">
-				<RouterLink
-					v-slot="{ href, navigate }"
-					custom
-					:to="{
-						name: VIEWS.EXECUTION_DEBUG,
-						params: {
-							workflowId: execution.workflowId,
-							executionId: execution.id,
-						},
-					}"
-				>
-					<N8nTooltip as-child :content="debugDisabledReason" :disabled="!debugDisabledReason">
-						<template #content>{{ debugDisabledReason }}</template>
-						<N8nButton
-							size="medium"
-							variant="outline"
-							:class="$style.debugLink"
-							:href="workflowPermissions.update && !debugDisabledReason ? href : undefined"
-							:disabled="!workflowPermissions.update || !!debugDisabledReason"
-							:focusable-when-disabled="!!debugDisabledReason"
-							data-test-id="execution-debug-button"
-							@click="
-								executionDebugging.handleDebugLinkClick($event);
-								navigate($event);
-							"
-						>
-							{{ debugButtonData.text }}
-						</N8nButton>
-					</N8nTooltip>
-				</RouterLink>
-
-				<N8nDropdownMenu
-					v-if="isRetriable"
-					ref="retryDropdownRef"
-					:items="retryItems"
-					placement="bottom-end"
-					@select="handleRetryClick"
-				>
-					<template #trigger>
-						<span class="retry-button">
-							<N8nIconButton
-								variant="outline"
-								size="medium"
-								:title="locale.baseText('executionsList.retryExecution')"
-								:disabled="!workflowPermissions.update"
-								icon="redo-2"
-								data-test-id="execution-preview-retry-button"
-								@blur="onRetryButtonBlur"
-							/>
-						</span>
-					</template>
-				</N8nDropdownMenu>
-
+			<template v-if="isAnnotationEnabled" #tags>
+				<WorkflowExecutionAnnotationTags :execution="headerExecution" />
+			</template>
+			<template #actions>
 				<N8nButton
 					v-if="showAddToDataset"
 					variant="outline"
@@ -510,18 +181,8 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 					v-if="isAnnotationEnabled && activeExecution"
 					:execution="activeExecution"
 				/>
-
-				<N8nIconButton
-					variant="outline"
-					:title="locale.baseText('executionDetails.deleteExecution')"
-					:disabled="!executionPermissions.delete"
-					icon="trash-2"
-					size="medium"
-					data-test-id="execution-preview-delete-button"
-					@click="onDeleteExecution"
-				/>
-			</div>
-		</div>
+			</template>
+		</ExecutionPreviewHeader>
 
 		<ExecutionPreviewHost
 			:class="$style.previewHost"
@@ -540,56 +201,9 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 	overflow: hidden;
 }
 
-.executionDetails {
-	flex-shrink: 0;
-	padding: var(--spacing--md);
-	width: 100%;
-	display: flex;
-	justify-content: space-between;
-	align-items: flex-start;
-	background-color: var(--background--surface);
-
-	> div:last-child {
-		display: flex;
-		align-items: center;
-	}
-}
-
 .previewHost {
 	flex: 1;
 	min-height: 0;
-}
-
-.executionDetailsLeft {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--5xs);
-}
-
-.executionTitle {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
-}
-
-.voteButtons {
-	margin-bottom: 2px;
-}
-
-.running {
-	color: var(--color--warning);
-}
-
-.waiting {
-	color: var(--color--secondary);
-}
-
-.success {
-	color: var(--color--success);
-}
-
-.error {
-	color: var(--color--danger);
 }
 
 .newInfo,
@@ -605,46 +219,5 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 	width: 240px;
 	margin-top: var(--spacing--lg);
 	text-align: center;
-}
-
-.debugLink {
-	a > span {
-		display: block;
-		padding: var(--button--padding--vertical, var(--spacing--xs))
-			var(--button--padding--horizontal, var(--spacing--md));
-	}
-}
-
-.actions {
-	display: flex;
-	gap: var(--spacing--2xs);
-}
-
-.highlightDataButton {
-	height: 30px;
-	width: 30px;
-}
-
-.highlightDataButtonActive {
-	width: auto;
-}
-
-.highlightDataButtonOpen {
-	color: var(--color--primary);
-	background-color: var(--button--color--background--secondary--hover);
-	border-color: var(--button--border-color--secondary--hover-active-focus);
-}
-
-.versionLink {
-	color: var(--color--text--tint-1);
-	text-decoration: none;
-
-	&:hover {
-		text-decoration: underline;
-	}
-}
-
-.badge {
-	border: 0;
 }
 </style>

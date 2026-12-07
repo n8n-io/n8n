@@ -2375,6 +2375,7 @@
 	"executionAnnotationView.tag.error": "Unable to save annotation tags",
 	"executionAnnotationView.addTag": "Add tag",
 	"executionAnnotationView.chooseOrCreateATag": "Choose or create a tag",
+	"executionPreviewDialog.title": "Execution preview",
 	"executionsFilter.annotation.tags": "Execution tags",
 	"executionsFilter.annotation.rating": "Rating",
 	"executionsFilter.annotation.rating.all": "Any rating",

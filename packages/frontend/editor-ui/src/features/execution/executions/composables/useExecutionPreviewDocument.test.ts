@@ -37,8 +37,9 @@ vi.mock('@n8n/composables/useToast', () => {
 	};
 });
 
+const trackMock = vi.hoisted(() => vi.fn());
 vi.mock('@n8n/composables/useTelemetry', () => ({
-	useTelemetry: () => ({ track: vi.fn() }),
+	useTelemetry: () => ({ track: trackMock }),
 }));
 
 vi.mock('@/app/composables/useExternalHooks', () => ({
@@ -279,6 +280,46 @@ describe('useExecutionPreviewDocument', () => {
 
 			expect(previousToast.close).toHaveBeenCalled();
 			expect(nextToast.close).not.toHaveBeenCalled();
+		});
+
+		it('closes the error toast when the preview is disposed', async () => {
+			const toast = { close: vi.fn() };
+			showMessage.mockReturnValueOnce(toast);
+			workflowsStore.getExecution = vi.fn().mockResolvedValue(createFailedExecution(EXECUTION_ID));
+
+			const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
+			await preview.load();
+			preview.dispose();
+
+			expect(toast.close).toHaveBeenCalled();
+		});
+	});
+
+	describe('open telemetry', () => {
+		beforeEach(() => trackMock.mockClear());
+
+		it('sends the source of the preview', async () => {
+			const preview = useExecutionPreviewDocument({
+				executionId: () => EXECUTION_ID,
+				source: 'assistant_artifact',
+			});
+			await preview.load();
+
+			expect(trackMock).toHaveBeenCalledTimes(1);
+			expect(trackMock).toHaveBeenCalledWith(
+				'User opened read-only execution',
+				expect.objectContaining({ workflow_id: WORKFLOW_ID, source: 'assistant_artifact' }),
+			);
+		});
+
+		it('sends no source for the executions tab', async () => {
+			const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
+			await preview.load();
+
+			expect(trackMock).toHaveBeenCalledWith(
+				'User opened read-only execution',
+				expect.not.objectContaining({ source: expect.anything() }),
+			);
 		});
 	});
 

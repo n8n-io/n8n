@@ -11,14 +11,20 @@ import {
 	WorkflowIdKey,
 	type EditorEnabledFeatures,
 } from '@/app/constants/injectionKeys';
-import { useExecutionPreviewDocument } from '@/features/execution/executions/composables/useExecutionPreviewDocument';
+import {
+	useExecutionPreviewDocument,
+	type ExecutionPreviewSource,
+} from '@/features/execution/executions/composables/useExecutionPreviewDocument';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
-import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { CanvasEventBusKey } from '@/features/workflows/canvas/canvas.eventBus';
+import type { CanvasEventBusEvents } from '@/features/workflows/canvas/canvas.types';
+import { createEventBus } from '@n8n/utils/event-bus';
 
 const props = defineProps<{
 	workflowId: string;
 	executionId: string;
 	nodeId?: string;
+	source?: ExecutionPreviewSource;
 }>();
 
 const i18n = useI18n();
@@ -33,8 +39,18 @@ provide(
 	computed(() => props.workflowId),
 );
 
-const preview = useExecutionPreviewDocument({ executionId: () => props.executionId });
+const preview = useExecutionPreviewDocument({
+	executionId: () => props.executionId,
+	source: props.source,
+});
 provide(WorkflowDocumentStoreKey, preview.documentStore);
+
+// The preview canvas can render next to another canvas (the editor kept alive
+// behind the executions tab, or the Assistant artifact behind a dialog). Its own
+// bus keeps preview-only events, such as the connection re-apply on a version
+// switch, from reaching that other canvas and its document.
+const canvasEventBus = createEventBus<CanvasEventBusEvents>();
+provide(CanvasEventBusKey, canvasEventBus);
 
 // Mirrors the old iframe knobs: the preview is always read-only, AI editing
 // affordances are superseded, and execution result toasts are owned by the
@@ -112,6 +128,13 @@ watch(() => props.nodeId, openDeepLinkedNode);
 onUnmounted(() => {
 	preview.dispose();
 });
+
+const isNodeDetailsViewOpen = computed(() => {
+	const documentStore = preview.documentStore.value;
+	return documentStore ? !!useNDVStore(documentStore.documentId).activeNodeName : false;
+});
+
+defineExpose({ isNodeDetailsViewOpen });
 </script>
 
 <template>

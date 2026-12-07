@@ -5,6 +5,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { DateTime } from 'luxon';
+import { createRouter, createWebHistory } from 'vue-router';
 import type { ExecutionStatus } from 'n8n-workflow';
 
 import { createComponentRenderer } from '@/__tests__/render';
@@ -12,9 +13,40 @@ import type {
 	ExecutionSummaryWithScopes,
 	IExecutionsListResponse,
 } from '@/features/execution/executions/executions.types';
+import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
 import WorkflowExecutionsMenu from './WorkflowExecutionsMenu.vue';
 
 const trackMock = vi.hoisted(() => vi.fn());
+const { confirmMock, previewLoadMock, previewDisposeMock } = vi.hoisted(() => ({
+	confirmMock: vi.fn(),
+	previewLoadMock: vi.fn(),
+	previewDisposeMock: vi.fn(),
+}));
+
+vi.mock('@/app/composables/useMessage', () => ({
+	useMessage: () => ({ confirm: confirmMock }),
+}));
+
+// The preview loads real stores and a canvas. Keep its lifecycle observable only.
+vi.mock('@/features/execution/executions/composables/useExecutionPreviewDocument', async () => {
+	const { ref, shallowRef } = await import('vue');
+	return {
+		useExecutionPreviewDocument: vi.fn(() => ({
+			documentStore: shallowRef(null),
+			execution: shallowRef(null),
+			isLoading: ref(false),
+			loadError: ref(null),
+			isProductionExecutionPreview: ref(false),
+			load: previewLoadMock,
+			dispose: previewDisposeMock,
+		})),
+	};
+});
+
+vi.mock('@/app/views/NodeView.vue', () => ({ default: { template: '<div />' } }));
+vi.mock('@/features/execution/logs/components/LogsPanel.vue', () => ({
+	default: { template: '<div />' },
+}));
 
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal()),
@@ -99,10 +131,24 @@ function requests() {
 		.mock.calls.map(([, , , body]) => body as { filter: { status?: string[] }; cursor?: string });
 }
 
+const router = createRouter({
+	history: createWebHistory(),
+	routes: [
+		{ path: '/', name: 'home', component: { template: '<div />' } },
+		...[VIEWS.EXECUTION_PREVIEW, VIEWS.EXECUTION_DEBUG, VIEWS.WORKFLOW_HISTORY].map((name) => ({
+			path: `/${name}/:workflowId/:executionId?/:versionId?`,
+			name,
+			component: { template: '<div />' },
+		})),
+	],
+});
+
 const renderComponent = createComponentRenderer(WorkflowExecutionsMenu, {
+	global: { plugins: [router] },
 	props: {
 		workflowId: 'wf-1',
-		workflowPermissions: { execute: true },
+		workflowPermissions: { execute: true, update: true },
+		executionPermissions: { delete: true },
 	},
 });
 
@@ -385,5 +431,133 @@ describe('WorkflowExecutionsMenu', () => {
 			TELEMETRY_EVENT.WORKFLOW.USER_OPENED_WORKFLOW_EXECUTIONS_MENU,
 			{ workflow_id: 'wf-1', execution_count: 2 },
 		);
+	});
+	describe('preview dialog', () => {
+		type Request = { method: string; url: string };
+
+		function serve(rows: ExecutionSummaryWithScopes[]) {
+			vi.mocked(makeRestApiRequest).mockImplementation(async (_context, method, url) => {
+				if (method === 'GET' && url === '/executions') return page(rows);
+				if (url.endsWith('/retry')) return { status: 'success' };
+				return undefined;
+			});
+		}
+
+		function calls(): Request[] {
+			return vi
+				.mocked(makeRestApiRequest)
+				.mock.calls.map(([, method, url]) => ({ method, url: url as string }));
+		}
+
+		function listRequestCount() {
+			return calls().filter((call) => call.method === 'GET' && call.url === '/executions').length;
+		}
+
+		async function selectExecution(index = 0) {
+			const menu = await openMenu();
+			await userEvent.click(within(menu).getAllByTestId('workflow-executions-menu-item')[index]);
+			return await screen.findByTestId('execution-preview-dialog');
+		}
+
+		beforeEach(() => {
+			confirmMock.mockReset();
+			previewLoadMock.mockReset();
+			previewDisposeMock.mockReset();
+		});
+
+		it('opens the preview of the selected execution', async () => {
+			serve([execution('2', 'success'), execution('1', 'error')]);
+			renderComponent();
+
+			const dialog = await selectExecution(1);
+
+			expect(within(dialog).getByTestId('execution-preview-details-1')).toBeInTheDocument();
+			expect(within(dialog).getByTestId('execution-preview-host')).toBeInTheDocument();
+			await waitFor(() => expect(previewLoadMock).toHaveBeenCalled());
+		});
+
+		it('closes and disposes the preview stores', async () => {
+			serve([execution('1', 'success')]);
+			renderComponent();
+			const dialog = await selectExecution();
+
+			await userEvent.click(within(dialog).getByTestId('dialog-close-button'));
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('execution-preview-dialog')).not.toBeInTheDocument(),
+			);
+			expect(previewDisposeMock).toHaveBeenCalledTimes(1);
+		});
+
+		it('shows the running state with a stop action, then stops and refreshes', async () => {
+			serve([execution('1', 'running')]);
+			renderComponent();
+			const dialog = await selectExecution();
+
+			expect(within(dialog).queryByTestId('execution-preview-host')).not.toBeInTheDocument();
+			expect(within(dialog).getByText(/Execution is running/)).toBeInTheDocument();
+			const listRequestsBefore = listRequestCount();
+
+			await userEvent.click(within(dialog).getByTestId('execution-preview-stop-button'));
+
+			await waitFor(() =>
+				expect(calls()).toContainEqual({ method: 'POST', url: '/executions/1/stop' }),
+			);
+			await waitFor(() => expect(listRequestCount()).toBeGreaterThan(listRequestsBefore));
+		});
+
+		it('retries from the header and refreshes the list', async () => {
+			serve([execution('1', 'error')]);
+			renderComponent();
+			const dialog = await selectExecution();
+			const listRequestsBefore = listRequestCount();
+
+			await userEvent.click(within(dialog).getByTestId('execution-preview-retry-button'));
+			await userEvent.click(await screen.findByText(/Retry with original workflow/));
+
+			await waitFor(() =>
+				expect(calls()).toContainEqual({ method: 'POST', url: '/executions/1/retry' }),
+			);
+			await waitFor(() => expect(listRequestCount()).toBeGreaterThan(listRequestsBefore));
+		});
+
+		it('retries from the menu row and refreshes the list', async () => {
+			serve([execution('1', 'error')]);
+			renderComponent();
+			const menu = await openMenu();
+			const listRequestsBefore = listRequestCount();
+
+			await userEvent.click(within(menu).getByTestId('workflow-executions-menu-retry'));
+			await userEvent.click(await screen.findByText('Retry with current version'));
+
+			await waitFor(() =>
+				expect(calls()).toContainEqual({ method: 'POST', url: '/executions/1/retry' }),
+			);
+			expect(vi.mocked(makeRestApiRequest)).toHaveBeenCalledWith(
+				expect.anything(),
+				'POST',
+				'/executions/1/retry',
+				{ loadWorkflow: true },
+			);
+			await waitFor(() => expect(listRequestCount()).toBeGreaterThan(listRequestsBefore));
+		});
+
+		it('deletes the execution, closes the dialog and refreshes the list', async () => {
+			confirmMock.mockResolvedValue(MODAL_CONFIRM);
+			serve([execution('2', 'success'), execution('1', 'success')]);
+			renderComponent();
+			const dialog = await selectExecution(1);
+			const listRequestsBefore = listRequestCount();
+			serve([execution('2', 'success')]);
+
+			await userEvent.click(within(dialog).getByTestId('execution-preview-delete-button'));
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('execution-preview-dialog')).not.toBeInTheDocument(),
+			);
+			expect(calls()).toContainEqual({ method: 'POST', url: '/executions/delete' });
+			expect(listRequestCount()).toBeGreaterThan(listRequestsBefore);
+			expect(previewDisposeMock).toHaveBeenCalled();
+		});
 	});
 });

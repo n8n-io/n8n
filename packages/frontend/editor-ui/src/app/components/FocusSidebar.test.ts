@@ -198,7 +198,7 @@ describe('FocusSidebar', () => {
 
 		it('should show node name as focus tab label when node is selected but no parameter is focused', async () => {
 			const graphNode = createCanvasGraphNode({ id: 'n0' });
-			const vueFlow = useVueFlow('w0');
+			const vueFlow = useVueFlow(createWorkflowDocumentId('w0'));
 			const rendered = renderComponent({});
 
 			vueFlow.addNodes([graphNode]);

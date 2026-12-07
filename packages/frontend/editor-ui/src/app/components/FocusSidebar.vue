@@ -3,7 +3,6 @@ import { useFocusPanelStore } from '@/app/stores/focusPanel.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
 import { useSetupPanelStore } from '@/features/setupPanel/setupPanel.store';
-import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import { useTelemetryContext } from '@/app/composables/useTelemetryContext';
@@ -35,14 +34,14 @@ const emit = defineEmits<{
 
 const wrapperRef = useTemplateRef('wrapper');
 
-const workflowId = useInjectWorkflowId();
 const focusPanelStore = useFocusPanelStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 const experimentalNdvStore = useExperimentalNdvStore();
 const setupPanelStore = useSetupPanelStore();
 const telemetry = useTelemetry();
 const deviceSupport = useDeviceSupport();
-const vueFlow = useVueFlow(workflowId.value);
+// The canvas is keyed by document, so canvases of the same workflow stay apart.
+const vueFlow = useVueFlow(workflowDocumentStore.value.documentId);
 const activeElement = useActiveElement();
 
 useTelemetryContext({ view_shown: 'focus_panel' });

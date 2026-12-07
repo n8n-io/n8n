@@ -18,7 +18,11 @@ import {
 } from '@/app/constants/injectionKeys';
 import type { WorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
-import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import {
+	canvasEventBus,
+	injectCanvasEventBus,
+	type CanvasEventBus,
+} from '@/features/workflows/canvas/canvas.eventBus';
 import ExecutionPreviewHost from './ExecutionPreviewHost.vue';
 
 const {
@@ -45,6 +49,7 @@ const {
 		documentStore: undefined as ShallowRef<WorkflowDocumentStore | null> | undefined,
 		documentStoreOnBeforeUnmount: undefined as WorkflowDocumentStore | null | undefined,
 		enabledFeatures: undefined as Ref<Record<string, unknown>> | undefined,
+		canvasEventBus: undefined as CanvasEventBus | undefined,
 	},
 }));
 
@@ -80,6 +85,7 @@ vi.mock('@/app/views/NodeView.vue', () => ({
 			injected.workflowId = inject(WorkflowIdKey);
 			injected.documentStore = inject(WorkflowDocumentStoreKey);
 			injected.enabledFeatures = inject(EditorEnabledFeaturesKey);
+			injected.canvasEventBus = injectCanvasEventBus();
 			onBeforeUnmount(() => {
 				injected.documentStoreOnBeforeUnmount = injected.documentStore?.value;
 			});
@@ -235,8 +241,53 @@ describe('ExecutionPreviewHost', () => {
 		expect(mockPreview.documentStore.value).toBeNull();
 	});
 
+	async function renderAndSpyOnPreviewBus(executionId: string) {
+		const result = renderComponent({
+			props: { workflowId: 'test-workflow', executionId },
+		});
+		await waitFor(() => expect(injected.canvasEventBus).toBeDefined());
+		const emitSpy = vi.spyOn(injected.canvasEventBus!, 'emit');
+		return { ...result, emitSpy };
+	}
+
+	it('gives the preview canvas its own event bus', async () => {
+		await renderAndSpyOnPreviewBus('execution-1');
+
+		expect(injected.canvasEventBus).not.toBe(canvasEventBus);
+	});
+
+	it('does not change the connections of another canvas document when switching versions', async () => {
+		const otherDocument = { connections: { Trigger: { main: [[]] } } };
+		const otherCanvasListener = vi.fn((connections: typeof otherDocument.connections) => {
+			otherDocument.connections = connections;
+		});
+		canvasEventBus.on('setConnections:onNodesInit', otherCanvasListener);
+		let loadIndex = 0;
+		mockLoad.mockImplementation(async () => {
+			mockPreview.documentStore.value = {
+				...mockDocumentStore,
+				documentId: `test-workflow@execution-preview/v${loadIndex + 1}`,
+				connectionsBySourceNode: { [`Preview ${loadIndex}`]: { main: [[]] } },
+			};
+			mockPreview.execution.value = { id: `execution-${loadIndex + 1}` } as IExecutionResponse;
+			loadIndex += 1;
+		});
+
+		try {
+			const { rerender, emitSpy } = await renderAndSpyOnPreviewBus('execution-1');
+			await rerender({ executionId: 'execution-2' });
+
+			await waitFor(() =>
+				expect(emitSpy).toHaveBeenCalledWith('setConnections:onNodesInit', expect.anything()),
+			);
+			expect(otherCanvasListener).not.toHaveBeenCalled();
+			expect(otherDocument.connections).toEqual({ Trigger: { main: [[]] } });
+		} finally {
+			canvasEventBus.off('setConnections:onNodesInit', otherCanvasListener);
+		}
+	});
+
 	it('defers the fit until canvas re-init when switching to a different workflow version', async () => {
-		const emitSpy = vi.spyOn(canvasEventBus, 'emit');
 		const documentIds = [
 			'test-workflow@execution-preview/v1',
 			'test-workflow@execution-preview/v2',
@@ -251,9 +302,7 @@ describe('ExecutionPreviewHost', () => {
 			loadIndex += 1;
 		});
 
-		const { rerender } = renderComponent({
-			props: { workflowId: 'test-workflow', executionId: 'execution-1' },
-		});
+		const { rerender, emitSpy } = await renderAndSpyOnPreviewBus('execution-1');
 		// Let the first-load fit land, then clear so we assert only on the switch.
 		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView'));
 		emitSpy.mockClear();
@@ -266,7 +315,6 @@ describe('ExecutionPreviewHost', () => {
 	});
 
 	it('fits immediately when switching between executions of the same version', async () => {
-		const emitSpy = vi.spyOn(canvasEventBus, 'emit');
 		mockLoad.mockImplementation(async () => {
 			mockPreview.documentStore.value = {
 				...mockDocumentStore,
@@ -275,9 +323,7 @@ describe('ExecutionPreviewHost', () => {
 			mockPreview.execution.value = { id: 'execution' } as IExecutionResponse;
 		});
 
-		const { rerender } = renderComponent({
-			props: { workflowId: 'test-workflow', executionId: 'execution-1' },
-		});
+		const { rerender, emitSpy } = await renderAndSpyOnPreviewBus('execution-1');
 		await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
 
 		emitSpy.mockClear();

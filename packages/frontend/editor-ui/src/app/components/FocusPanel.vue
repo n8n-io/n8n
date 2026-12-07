@@ -50,7 +50,6 @@ import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useSetupPanelStore } from '@/features/setupPanel/setupPanel.store';
 
 import { N8nIcon, N8nInfoTip, N8nInput, N8nSegmentControl, N8nText } from '@n8n/design-system';
-import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 defineOptions({ name: 'FocusPanel' });
 
 const props = defineProps<{
@@ -70,7 +69,6 @@ const inputField = ref<InstanceType<typeof N8nInput> | HTMLElement>();
 const locale = useI18n();
 const nodeHelpers = useNodeHelpers();
 const focusPanelStore = useFocusPanelStore();
-const workflowId = useInjectWorkflowId();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 const workflowExecutionStateStore = computed(() =>
 	useWorkflowExecutionStateStore(workflowDocumentStore.value.documentId),
@@ -82,7 +80,8 @@ const nodeSettingsParameters = useNodeSettingsParameters();
 const environmentsStore = useEnvironmentsStore();
 const experimentalNdvStore = useExperimentalNdvStore();
 const ndvStore = injectNDVStore();
-const vueFlow = useVueFlow(workflowId.value);
+// The canvas is keyed by document, so canvases of the same workflow stay apart.
+const vueFlow = useVueFlow(workflowDocumentStore.value.documentId);
 const { renameNode } = useCanvasOperations();
 
 const resolvedParameter = computed(() => focusPanelStore.resolvedParameter);

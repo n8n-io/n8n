@@ -150,7 +150,7 @@ describe('FocusPanel', () => {
 
 		it('should render node parameters when a node is selected on canvas', async () => {
 			const graphNode = createCanvasGraphNode({ id: 'n0' });
-			const vueFlow = useVueFlow('w0');
+			const vueFlow = useVueFlow(createWorkflowDocumentId('w0'));
 			const rendered = renderComponent({});
 
 			vueFlow.addNodes([graphNode]);
@@ -164,7 +164,7 @@ describe('FocusPanel', () => {
 
 		it('should render the parameters when a node is selected on canvas and a parameter is selected', async () => {
 			const graphNode = createCanvasGraphNode({ id: 'n0' });
-			const vueFlow = useVueFlow('w0');
+			const vueFlow = useVueFlow(createWorkflowDocumentId('w0'));
 			const rendered = renderComponent({});
 
 			vueFlow.addNodes([graphNode]);

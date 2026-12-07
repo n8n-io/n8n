@@ -635,6 +635,29 @@ export class InstanceAiPage extends BasePage {
 		return this.page.getByRole('dialog').getByTestId('output-panel');
 	}
 
+	// ── Executions ────────────────────────────────────────────────────────────────
+
+	getExecutionsMenuButton(): Locator {
+		return this.getPreviewCanvas().getByTestId('workflow-executions-menu-button');
+	}
+
+	/** The menu content is teleported to the body, outside the artifact. */
+	getExecutionsMenuItems(): Locator {
+		return this.page
+			.getByTestId('workflow-executions-menu')
+			.getByTestId('workflow-executions-menu-item');
+	}
+
+	getExecutionPreviewDialog(): Locator {
+		return this.page.getByTestId('execution-preview-dialog');
+	}
+
+	getExecutionPreviewDialogNodeByName(nodeName: string): Locator {
+		return this.getExecutionPreviewDialog().locator(
+			`[data-test-id="canvas-node"][data-node-name="${nodeName}"]`,
+		);
+	}
+
 	// ── Artifacts ─────────────────────────────────────────────────────
 
 	getArtifactPanelLinkByName(name: string | RegExp): Locator {

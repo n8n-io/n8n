@@ -77,6 +77,9 @@ const isNewWorkflow = computed(() => {
 const workflowPermissions = computed(
 	() => getResourcePermissions(workflowDocumentStore?.value?.scopes).workflow,
 );
+const executionPermissions = computed(
+	() => getResourcePermissions(workflowDocumentStore?.value?.scopes).execution,
+);
 
 const readOnly = computed(
 	() => sourceControlStore.preferences.branchReadOnly || collaborationStore.shouldBeReadOnly,
@@ -398,6 +401,7 @@ onBeforeUnmount(() => {
 				v-if="showExecutionsMenu && !isNewWorkflow"
 				:workflow-id="id"
 				:workflow-permissions="workflowPermissions"
+				:execution-permissions="executionPermissions"
 			/>
 			<WorkflowHeaderDraftPublishActions
 				:id="id"

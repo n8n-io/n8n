@@ -38,8 +38,13 @@ import {
 } from '@/features/ai/instanceAi/workflowErrorNudge/composables/useWorkflowErrorNudge';
 import { useLogsStore } from '@/app/stores/logs.store';
 
+/** Surface that shows the preview, sent as `source` in the open telemetry event. */
+export type ExecutionPreviewSource = 'assistant_artifact';
+
 export interface UseExecutionPreviewDocumentOptions {
 	executionId: MaybeRefOrGetter<string>;
+	/** Omit for the executions tab. */
+	source?: ExecutionPreviewSource;
 }
 
 /**
@@ -291,6 +296,7 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 				workflow_id: data.workflowData.id,
 				execution_mode: data.mode,
 				execution_finished: data.finished,
+				...(options.source ? { source: options.source } : {}),
 			});
 		} catch (error) {
 			if (requestId === latestLoadRequestId) {
@@ -330,6 +336,10 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 
 	function dispose() {
 		latestLoadRequestId += 1;
+
+		// The toast has no duration, so it would stay after the preview closes.
+		executionErrorToast?.close();
+		executionErrorToast = undefined;
 
 		// Every preview document shares the executions-tab workflow id. Use the
 		// tracked id rather than `documentStore.value` — the latter is nulled by a
