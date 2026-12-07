@@ -1585,7 +1585,7 @@ describe('ExecutionLimitsService', () => {
 			]);
 		});
 
-		it('reports a policy removed from a scope with no policy id', async () => {
+		it('reports a policy removed from a scope with the id it had', async () => {
 			const policy = await newPolicy();
 			await assignmentService.assignPolicyToScope(policy.id, 'newProjects', ACTOR);
 			clearReports();
@@ -1596,10 +1596,16 @@ describe('ExecutionLimitsService', () => {
 				expect.objectContaining({
 					action: 'unassigned',
 					target: 'newProjects',
-					policyId: null,
+					policyId: policy.id,
 					projectCount: null,
 				}),
 			]);
+		});
+
+		it('reports nothing when the scope has no policy to remove', async () => {
+			await assignmentService.unassignPolicyFromScope('personalProjects', ACTOR);
+
+			expect(assignmentsUpdated).toEqual([]);
 		});
 
 		it('reports an update of the instance limit with the instance values', async () => {

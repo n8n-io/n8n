@@ -24,8 +24,10 @@ import {
 import { Container } from '@n8n/di';
 import { ServiceUnavailableError } from '@n8n/errors';
 import type { Response } from 'express';
-import { publicApiActor } from './execution-limit-write-actor';
+
 import type { PublicApiRequest } from '@/public-api/public-api-client';
+
+import { publicApiActor } from './execution-limit-write-actor';
 
 const tags = ['ExecutionLimits'];
 

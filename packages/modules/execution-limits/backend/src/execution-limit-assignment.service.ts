@@ -155,13 +155,16 @@ export class ExecutionLimitAssignmentService {
 		actor: LimitWriteActor,
 	): Promise<void> {
 		await this.writer.commit(actor, async (ctx) => {
+			const policyId = await this.assignmentRepository.findScopePolicyId(scope, ctx);
+			if (policyId === null) return unaudited(undefined);
+
 			await this.assignmentRepository.deleteScopeAssignment(scope, ctx);
 
 			return unaudited(undefined, {
 				kind: 'assignmentsUpdated',
 				action: 'unassigned',
 				target: scope,
-				policyId: null,
+				policyId,
 				projectCount: null,
 			});
 		});

@@ -89,7 +89,7 @@ export type LimitAssignmentsUpdated = {
 	kind: 'assignmentsUpdated';
 	action: 'assigned' | 'unassigned';
 	target: 'projects' | Exclude<ExecutionLimitPolicyScope, 'instance'>;
-	policyId: string | null;
+	policyId: string;
 	projectCount: number | null;
 };
 

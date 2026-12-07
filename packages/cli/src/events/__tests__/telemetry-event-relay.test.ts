@@ -1930,13 +1930,13 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should keep null policy id and project count when a scope loses its policy', () => {
+		it('should keep a null project count when a scope loses its policy', () => {
 			eventService.emit('execution-limit-policy-assignments-updated', {
 				userId: 'user-1',
 				publicApi: 'n8n_cli',
 				action: 'unassigned',
 				target: 'personalProjects',
-				policyId: null,
+				policyId: 'policy-1',
 				projectCount: null,
 			});
 
@@ -1945,7 +1945,7 @@ describe('TelemetryEventRelay', () => {
 				expect.objectContaining({
 					action: 'unassigned',
 					target: 'personalProjects',
-					policy_id: null,
+					policy_id: 'policy-1',
 					project_count: null,
 				}),
 			);

@@ -89,16 +89,19 @@ describe('execution limit events', () => {
 			expect(getEventValidationError(event, { ...assignments, target })).toBeNull();
 		});
 
-		it('accepts a scope that loses its policy with null policy id and project count', () => {
+		it('accepts a scope that loses its policy with a null project count', () => {
 			expect(
 				getEventValidationError(event, {
 					...assignments,
 					action: 'unassigned',
 					target: 'newProjects',
-					policy_id: null,
 					project_count: null,
 				}),
 			).toBeNull();
+		});
+
+		it('rejects a null policy id', () => {
+			expect(getEventValidationError(event, { ...assignments, policy_id: null })).not.toBeNull();
 		});
 
 		it('rejects an unknown action', () => {
