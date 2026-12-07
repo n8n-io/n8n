@@ -15,6 +15,18 @@ describe('CanvasBackground', () => {
 		expect(html()).toMatchSnapshot();
 	});
 
+	it('should place the dots where Vue Flow 1 placed them', () => {
+		const { container } = renderComponent({
+			props: { striped: false, viewport: { x: 0, y: 0, zoom: 1 } },
+		});
+
+		// Vue Flow 1 moved the pattern 1px more than half a grid step
+		expect(container.querySelector('pattern')).toHaveAttribute(
+			'patternTransform',
+			'translate(-9,-9)',
+		);
+	});
+
 	it('should render the striped pattern when striped is true', () => {
 		const { getByTestId } = renderComponent({
 			props: { striped: true, viewport: { x: 0, y: 0, zoom: 1 } },

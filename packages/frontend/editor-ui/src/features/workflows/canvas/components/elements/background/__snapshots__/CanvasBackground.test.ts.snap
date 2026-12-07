@@ -2,7 +2,7 @@
 
 exports[`CanvasBackground > should render the background with the correct gap 1`] = `
 "<svg style="--xy-background-pattern-color-props: var(--canvas--dot--color);" class="vue-flow__background vue-flow__container" data-test-id="canvas-background">
-  <pattern id="pattern-canvas" x="0" y="0" width="16" height="16" patternTransform="translate(-8,-8)" patternUnits="userSpaceOnUse">
+  <pattern id="pattern-canvas" x="0" y="0" width="16" height="16" patternTransform="translate(-9,-9)" patternUnits="userSpaceOnUse">
     <circle class="vue-flow__background-pattern dots" cx="0.5" cy="0.5" r="0.5"></circle>
   </pattern>
   <rect x="0" y="0" width="100%" height="100%" fill="url(#pattern-canvas)"></rect>
