@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
 	classifyMergeQueueFailure,
+	extractBranchProtectionIssues,
 	extractFailingJobs,
 	extractOverrideReason,
 	findValidOverride,
@@ -149,7 +150,7 @@ describe('extractFailingJobs & strike tracking', () => {
 		});
 	});
 
-	it('formats distinct comments for collateral, strike 1, and strike 2', () => {
+	it('formats distinct comments with GitHub alert callouts for strike 1, strike 2, and BRANCH_PROTECTIONS', () => {
 		const collateral = formatRemovalComment({
 			reason: 'CI_FAILURE',
 			headSha: SHA_A,
@@ -159,6 +160,28 @@ describe('extractFailingJobs & strike tracking', () => {
 			timestamp: T1,
 		});
 		assert.match(collateral, /collateral behind failing PR #44247/);
+		assert.doesNotMatch(collateral, /> \[!(?:WARNING|CAUTION)\]/);
+
+		const strike1 = formatRemovalComment({
+			reason: 'CI_FAILURE',
+			headSha: SHA_A,
+			strikes: 1,
+			strikeAt: T1,
+			diagnosis: {
+				kind: 'head',
+				failedRun: { name: 'CI', html_url: 'https://example.com/run/1' },
+			},
+			failingJobs: [
+				{
+					name: 'Unit tests / Backend',
+					htmlUrl: 'https://example.com/job/1',
+					failedSteps: ['Test'],
+				},
+			],
+			timestamp: T1,
+		});
+		assert.match(strike1, /^<!-- merge-queue-removal .+ -->\n\n> \[!WARNING\]\n/);
+		assert.match(strike1, /> - \[Unit tests \/ Backend\]\(https:\/\/example\.com\/job\/1\)/);
 
 		const strike2 = formatRemovalComment({
 			reason: 'CI_FAILURE',
@@ -178,8 +201,205 @@ describe('extractFailingJobs & strike tracking', () => {
 			],
 			timestamp: T2,
 		});
+		assert.match(strike2, /^<!-- merge-queue-removal .+ -->\n\n> \[!CAUTION\]\n/);
 		assert.match(strike2, /Merge queue blocked on `aaaaaaa` \(2 head-of-chain CI failures\)/);
 		assert.match(strike2, /\/merge-queue-override <reason>/);
+
+		const branchProtectionsWithDetails = formatRemovalComment({
+			reason: 'BRANCH_PROTECTIONS',
+			headSha: SHA_A,
+			strikes: 1,
+			strikeAt: T1,
+			diagnosis: { kind: 'unknown' },
+			failingJobs: [],
+			branchProtectionIssues: [
+				'Required review approval is missing (including any required code owner reviews).',
+				'Failing check: [Merge Queue Guard](https://example.com/check/1) (`failure`)',
+			],
+			timestamp: T2,
+		});
+		assert.match(
+			branchProtectionsWithDetails,
+			/^<!-- merge-queue-removal .+ -->\n\n> \[!WARNING\]\n/,
+		);
+		assert.match(branchProtectionsWithDetails, /> Unmet requirements:/);
+		assert.match(branchProtectionsWithDetails, /> - Required review approval is missing/);
+		assert.match(
+			branchProtectionsWithDetails,
+			/> - Failing check: \[Merge Queue Guard\]\(https:\/\/example\.com\/check\/1\) \(`failure`\)/,
+		);
+
+		const branchProtectionsFallback = formatRemovalComment({
+			reason: 'BRANCH_PROTECTIONS',
+			headSha: SHA_A,
+			strikes: 0,
+			diagnosis: { kind: 'unknown' },
+			failingJobs: [],
+			branchProtectionIssues: [],
+			timestamp: T2,
+		});
+		assert.match(branchProtectionsFallback, /^<!-- merge-queue-removal .+ -->\n\n> \[!WARNING\]\n/);
+		assert.match(branchProtectionsFallback, /Could not identify the specific unmet rule/);
+	});
+});
+
+describe('extractBranchProtectionIssues', () => {
+	it('extracts draft, conflict, behind, and review decision blockers', () => {
+		const issues = extractBranchProtectionIssues({
+			prState: {
+				isDraft: true,
+				mergeable: 'CONFLICTING',
+				mergeStateStatus: 'BEHIND',
+				reviewDecision: 'CHANGES_REQUESTED',
+				unresolvedReviewThreads: 2,
+			},
+			checkRuns: [],
+		});
+		assert.deepEqual(issues, [
+			'PR is marked as a draft (mark it ready for review).',
+			'PR has merge conflicts with the base branch.',
+			'PR branch is behind the base branch (update or rebase on the base branch).',
+			'Changes requested by a reviewer (address or dismiss requested changes).',
+		]);
+
+		const reviewRequired = extractBranchProtectionIssues({
+			prState: {
+				isDraft: false,
+				mergeable: 'MERGEABLE',
+				mergeStateStatus: 'BLOCKED',
+				reviewDecision: 'REVIEW_REQUIRED',
+				unresolvedReviewThreads: 0,
+			},
+			checkRuns: [],
+		});
+		assert.deepEqual(reviewRequired, [
+			'Required review approval is missing (including any required code owner reviews).',
+		]);
+	});
+
+	it('deduplicates check runs, excludes current notify run, filters rollups when specific checks exist, and caps long lists', () => {
+		const issues = extractBranchProtectionIssues({
+			prState: { mergeStateStatus: 'BLOCKED', reviewDecision: 'APPROVED' },
+			currentRunId: '900',
+			checkRuns: [
+				// Old failed run superseded by newer successful re-run: must NOT be reported
+				{
+					id: 10,
+					name: 'Lint',
+					status: 'completed',
+					conclusion: 'failure',
+					html_url: 'https://example.com/actions/runs/100/job/10',
+				},
+				{
+					id: 20,
+					name: 'Lint',
+					status: 'completed',
+					conclusion: 'success',
+					html_url: 'https://example.com/actions/runs/101/job/20',
+				},
+				// Current notify workflow run: must be excluded
+				{
+					id: 30,
+					name: 'notify',
+					status: 'in_progress',
+					conclusion: null,
+					html_url: 'https://example.com/actions/runs/900/job/30',
+				},
+				// Different run whose ID starts with '900' must NOT be excluded
+				{
+					id: 31,
+					name: 'E2E',
+					status: 'queued',
+					conclusion: null,
+					html_url: 'https://example.com/actions/runs/9001/job/31',
+				},
+				// Rollup failure alongside concrete failure: rollup filtered out
+				{
+					id: 40,
+					name: 'Required PR Quality Checks',
+					status: 'completed',
+					conclusion: 'failure',
+					html_url: 'https://example.com/actions/runs/200/job/40',
+				},
+				{
+					id: 41,
+					name: 'Merge Queue Guard',
+					status: 'completed',
+					conclusion: 'failure',
+					html_url: 'https://example.com/actions/runs/200/job/41',
+				},
+				// Passing/neutral/skipped checks: ignored
+				{ id: 50, name: 'Skipped Job', status: 'completed', conclusion: 'skipped' },
+				{ id: 51, name: 'Neutral Job', status: 'completed', conclusion: 'neutral' },
+			],
+		});
+		assert.deepEqual(issues, [
+			'Failing check: [Merge Queue Guard](https://example.com/actions/runs/200/job/41) (`failure`)',
+			'Pending check: [E2E](https://example.com/actions/runs/9001/job/31) (`queued`)',
+		]);
+
+		// When only a rollup check failed, keep it instead of returning nothing
+		const rollupOnly = extractBranchProtectionIssues({
+			prState: null,
+			checkRuns: [{ id: 1, name: 'Required Checks', status: 'completed', conclusion: 'failure' }],
+		});
+		assert.deepEqual(rollupOnly, ['Failing check: `Required Checks` (`failure`)']);
+
+		// More than 10 failing checks are capped with overflow count
+		const manyFailing = Array.from({ length: 12 }, (_, i) => ({
+			id: i + 1,
+			name: `Check ${i + 1}`,
+			status: 'completed',
+			conclusion: 'failure',
+		}));
+		const capped = extractBranchProtectionIssues({ prState: null, checkRuns: manyFailing });
+		assert.equal(capped.length, 1);
+		assert.match(
+			capped[0],
+			/^Failing checks: `Check 1` \(`failure`\), .+, `Check 10` \(`failure`\) \(\+2 more\)$/,
+		);
+	});
+
+	it('falls back to unresolved review threads or generic mergeStateStatus only when no primary blocker exists', () => {
+		assert.deepEqual(
+			extractBranchProtectionIssues({
+				prState: {
+					mergeStateStatus: 'BLOCKED',
+					reviewDecision: 'APPROVED',
+					unresolvedReviewThreads: 1,
+				},
+				checkRuns: [],
+			}),
+			['1 unresolved review conversation.'],
+		);
+
+		assert.deepEqual(
+			extractBranchProtectionIssues({
+				prState: {
+					mergeStateStatus: 'BLOCKED',
+					reviewDecision: 'APPROVED',
+					unresolvedReviewThreads: 0,
+				},
+				checkRuns: [],
+			}),
+			['Blocked by a branch protection rule or ruleset (`mergeStateStatus: BLOCKED`).'],
+		);
+
+		assert.deepEqual(
+			extractBranchProtectionIssues({
+				prState: { mergeStateStatus: 'UNSTABLE', reviewDecision: 'APPROVED' },
+				checkRuns: [],
+			}),
+			['One or more status checks failed or are pending (`mergeStateStatus: UNSTABLE`).'],
+		);
+
+		assert.deepEqual(
+			extractBranchProtectionIssues({
+				prState: { mergeStateStatus: 'CLEAN', reviewDecision: 'APPROVED' },
+				checkRuns: [],
+			}),
+			[],
+		);
 	});
 });
 
@@ -284,8 +504,10 @@ describe('override parsing & check/notify/override end-to-end', () => {
 		});
 	});
 
-	it('runNotify at strike 2 re-requests Merge Queue Guard, sends webhook when configured, and preserves strikes on non-CI removals', async () => {
+	it('runNotify deletes old comment and posts fresh comment at bottom, re-requests Merge Queue Guard at strike 2, and preserves strikes on non-CI removals', async () => {
 		const rerequested = [];
+		const deletedComments = [];
+		const createdComments = [];
 		const updatedComments = [];
 		const fetchCalls = [];
 		const origFetch = globalThis.fetch;
@@ -334,6 +556,8 @@ describe('override parsing & check/notify/override end-to-end', () => {
 					},
 					issues: {
 						listComments: {},
+						deleteComment: async (args) => deletedComments.push(args),
+						createComment: async (args) => createdComments.push(args),
 						updateComment: async (args) => updatedComments.push(args),
 					},
 					checks: {
@@ -351,7 +575,7 @@ describe('override parsing & check/notify/override end-to-end', () => {
 				head: { sha: SHA_A },
 			};
 
-			// Non-CI removal preserves existing strike 1
+			// Non-CI removal deletes old comment, posts fresh comment, and preserves existing strike 1
 			await runNotify({
 				octokit: makeOctokit([]),
 				owner: 'n8n-io',
@@ -362,13 +586,16 @@ describe('override parsing & check/notify/override end-to-end', () => {
 				webhookToken: 'tok',
 				now: T2,
 			});
+			assert.deepEqual(deletedComments, [{ owner: 'n8n-io', repo: 'n8n', comment_id: 99 }]);
+			assert.equal(updatedComments.length, 0);
+			assert.equal(createdComments.length, 1);
 			assert.match(
-				updatedComments.at(-1).body,
+				createdComments.at(-1).body,
 				new RegExp(`sha=${SHA_A} strikes=1 strike_at=${T1}`),
 			);
 			assert.equal(fetchCalls.length, 0);
 
-			// Strike 2 re-requests completed check run and fires webhook (even if webhook unset case skips)
+			// Strike 2 deletes old comment, posts [!CAUTION] fresh comment, re-requests guard, and fires webhook
 			await runNotify({
 				octokit: makeOctokit([
 					{ id: 701, status: 'in_progress', completed_at: null },
@@ -382,6 +609,10 @@ describe('override parsing & check/notify/override end-to-end', () => {
 				webhookToken: 'tok',
 				now: T2,
 			});
+			assert.equal(deletedComments.length, 2);
+			assert.equal(createdComments.length, 2);
+			assert.equal(updatedComments.length, 0);
+			assert.match(createdComments.at(-1).body, /> \[!CAUTION\]/);
 			assert.deepEqual(rerequested, [{ owner: 'n8n-io', repo: 'n8n', check_run_id: 700 }]);
 			assert.equal(fetchCalls.length, 1);
 			assert.equal(fetchCalls[0].body.strikes, 2);
@@ -402,6 +633,228 @@ describe('override parsing & check/notify/override end-to-end', () => {
 		} finally {
 			globalThis.fetch = origFetch;
 		}
+	});
+
+	it('runNotify falls back to updateComment when deleteComment fails and creates fresh comment on 404', async () => {
+		const pr = {
+			number: 42,
+			html_url: 'https://github.com/n8n-io/n8n/pull/42',
+			title: 'feat: test',
+			user: { login: 'alice' },
+			head: { sha: SHA_A },
+		};
+		const existingSticky = {
+			id: 99,
+			user: { login: 'github-actions[bot]' },
+			body: `${formatRemovalMarker({ sha: SHA_A, strikes: 1, strikeAt: T1 })}\nold`,
+		};
+
+		// Non-404 delete failure falls back to updateComment
+		const createdOnPermErr = [];
+		const updatedOnPermErr = [];
+		await runNotify({
+			octokit: {
+				paginate: async () => [existingSticky],
+				rest: {
+					issues: {
+						listComments: {},
+						deleteComment: async () => {
+							const err = new Error('forbidden');
+							err.status = 403;
+							throw err;
+						},
+						createComment: async (args) => createdOnPermErr.push(args),
+						updateComment: async (args) => updatedOnPermErr.push(args),
+					},
+				},
+			},
+			owner: 'n8n-io',
+			repo: 'n8n',
+			pr,
+			reason: 'CI_TIMEOUT',
+			now: T2,
+		});
+		assert.equal(createdOnPermErr.length, 0);
+		assert.equal(updatedOnPermErr.length, 1);
+		assert.equal(updatedOnPermErr[0].comment_id, 99);
+
+		// 404 on deleteComment means old comment is already gone -> post fresh comment
+		const createdOn404 = [];
+		const updatedOn404 = [];
+		await runNotify({
+			octokit: {
+				paginate: async () => [existingSticky],
+				rest: {
+					issues: {
+						listComments: {},
+						deleteComment: async () => {
+							const err = new Error('not found');
+							err.status = 404;
+							throw err;
+						},
+						createComment: async (args) => createdOn404.push(args),
+						updateComment: async (args) => updatedOn404.push(args),
+					},
+				},
+			},
+			owner: 'n8n-io',
+			repo: 'n8n',
+			pr,
+			reason: 'CI_TIMEOUT',
+			now: T2,
+		});
+		assert.equal(updatedOn404.length, 0);
+		assert.equal(createdOn404.length, 1);
+	});
+
+	it('runNotify diagnoses BRANCH_PROTECTIONS via GraphQL + check runs, falls back to REST, and stays non-fatal on API errors', async () => {
+		const pr = {
+			number: 42,
+			html_url: 'https://github.com/n8n-io/n8n/pull/42',
+			title: 'feat: test',
+			user: { login: 'alice' },
+			head: { sha: SHA_A },
+		};
+		const existingSticky = {
+			id: 77,
+			user: { login: 'github-actions[bot]' },
+			body: `${formatRemovalMarker({ sha: SHA_A, strikes: 1, strikeAt: T1 })}\nold`,
+		};
+
+		// GraphQL + check runs diagnosis
+		const createdGraphql = [];
+		const deletedGraphql = [];
+		await runNotify({
+			octokit: {
+				paginate: async () => [existingSticky],
+				graphql: async () => ({
+					repository: {
+						pullRequest: {
+							isDraft: false,
+							mergeable: 'MERGEABLE',
+							mergeStateStatus: 'BLOCKED',
+							reviewDecision: 'REVIEW_REQUIRED',
+							reviewThreads: { nodes: [] },
+						},
+					},
+				}),
+				rest: {
+					issues: {
+						listComments: {},
+						deleteComment: async (args) => deletedGraphql.push(args),
+						createComment: async (args) => createdGraphql.push(args),
+						updateComment: async () => {
+							throw new Error('should not update when delete succeeds');
+						},
+					},
+					checks: {
+						listForRef: async () => ({
+							data: {
+								check_runs: [
+									{
+										id: 1,
+										name: 'Merge Queue Guard',
+										status: 'completed',
+										conclusion: 'failure',
+										html_url: 'https://example.com/actions/runs/50/job/1',
+									},
+									{
+										id: 2,
+										name: 'notify',
+										status: 'in_progress',
+										conclusion: null,
+										html_url: 'https://example.com/actions/runs/999/job/2',
+									},
+								],
+							},
+						}),
+					},
+				},
+			},
+			owner: 'n8n-io',
+			repo: 'n8n',
+			pr,
+			reason: 'BRANCH_PROTECTIONS',
+			now: T2,
+			currentRunId: '999',
+		});
+		assert.deepEqual(deletedGraphql, [{ owner: 'n8n-io', repo: 'n8n', comment_id: 77 }]);
+		assert.equal(createdGraphql.length, 1);
+		assert.match(createdGraphql[0].body, new RegExp(`sha=${SHA_A} strikes=1 strike_at=${T1}`));
+		assert.match(createdGraphql[0].body, /> \[!WARNING\]/);
+		assert.match(createdGraphql[0].body, /Required review approval is missing/);
+		assert.match(
+			createdGraphql[0].body,
+			/Failing check: \[Merge Queue Guard\]\(https:\/\/example\.com\/actions\/runs\/50\/job\/1\) \(`failure`\)/,
+		);
+		assert.doesNotMatch(createdGraphql[0].body, /Pending check/);
+
+		// GraphQL fails -> falls back to REST pulls.get
+		const createdRestFallback = [];
+		await runNotify({
+			octokit: {
+				paginate: async () => [],
+				graphql: async () => {
+					throw new Error('graphql down');
+				},
+				rest: {
+					pulls: {
+						get: async () => ({
+							data: { draft: false, mergeable: false, mergeable_state: 'dirty' },
+						}),
+					},
+					checks: {
+						listForRef: async () => ({ data: { check_runs: [] } }),
+					},
+					issues: {
+						listComments: {},
+						createComment: async (args) => createdRestFallback.push(args),
+					},
+				},
+			},
+			owner: 'n8n-io',
+			repo: 'n8n',
+			pr,
+			reason: 'BRANCH_PROTECTIONS',
+			now: T2,
+		});
+		assert.equal(createdRestFallback.length, 1);
+		assert.match(createdRestFallback[0].body, /PR has merge conflicts with the base branch/);
+
+		// All diagnostic queries fail -> non-fatal, still posts [!WARNING] comment
+		const createdApiFail = [];
+		await runNotify({
+			octokit: {
+				paginate: async () => [],
+				graphql: async () => {
+					throw new Error('graphql error');
+				},
+				rest: {
+					pulls: {
+						get: async () => {
+							throw new Error('rest error');
+						},
+					},
+					checks: {
+						listForRef: async () => {
+							throw new Error('checks error');
+						},
+					},
+					issues: {
+						listComments: {},
+						createComment: async (args) => createdApiFail.push(args),
+					},
+				},
+			},
+			owner: 'n8n-io',
+			repo: 'n8n',
+			pr,
+			reason: 'BRANCH_PROTECTIONS',
+			now: T2,
+		});
+		assert.equal(createdApiFail.length, 1);
+		assert.match(createdApiFail[0].body, /> \[!WARNING\]/);
+		assert.match(createdApiFail[0].body, /Could not identify the specific unmet rule/);
 	});
 
 	it('runOverride rejects non-write users/missing reasons and re-requests guard + reacts +1 on valid override', async () => {
