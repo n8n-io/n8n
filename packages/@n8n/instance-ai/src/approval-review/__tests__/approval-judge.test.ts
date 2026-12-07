@@ -34,6 +34,14 @@ function block(prompt: string, name: 'conversation' | 'action'): unknown {
 	return JSON.parse(match[1]);
 }
 
+describe('APPROVAL_JUDGE_INSTRUCTIONS', () => {
+	it('says that archiving a published workflow also unpublishes it', () => {
+		expect(APPROVAL_JUDGE_INSTRUCTIONS).toContain(
+			'archiving a published workflow also unpublishes it',
+		);
+	});
+});
+
 describe('renderApprovalJudgePrompt', () => {
 	const olderMessagesNote = { role: 'note', text: 'Older messages are left out.' };
 

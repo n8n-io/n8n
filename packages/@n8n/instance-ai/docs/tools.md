@@ -33,9 +33,10 @@ Every action passes two checks in order:
    permissions stricter. Manual keeps a user's MCP permissions as they are.
 2. **Mode.** An action set to Ask first suspends for approval. Manual shows the
    card. Auto reviews the suspension first, in `src/approval-review/`:
-   - fixed rules in `pending-approval.ts` decide first: actions that remove,
-     stop or replace something always show the card, small additions run, and
-     an MCP call too long for the judge to read in full shows the card;
+   - fixed rules in `pending-approval.ts` decide first through
+     `routeApproval`: some actions (for example, deleting a credential or a
+     data table) always show the card, small additions run, and an MCP call
+     too long for the judge to read in full shows the card;
    - every other plain approval, including web fetches, web searches and MCP
      tool calls, goes to the judge model, which approves or asks. An error or
      a timeout shows the card. For a `custom/` model the prompt also states the
@@ -572,8 +573,9 @@ workflow is configured correctly before suggesting the user run or publish it.
 
 ### `restore_workflow_version` *(conditional — requires license)*
 
-Restore a workflow to a previous version (overwrites current draft). HITL
-approval required. This does not publish the restored draft. A production rollback
+Restore a workflow to a previous version (overwrites current draft). When the
+action is set to Ask first, it suspends for approval, and the approval mode
+decides if the card shows. This does not publish the restored draft. A production rollback
 must also use the publish action and its normal approval flow.
 
 | Field | Type | Required | Description |

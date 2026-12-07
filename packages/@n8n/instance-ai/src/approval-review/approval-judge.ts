@@ -129,7 +129,7 @@ n8n is a workflow automation product. The Assistant builds and changes workflows
 Facts about n8n that help you judge how easy an action is to undo:
 - Saving a workflow edit keeps the earlier version, so the user can restore it. Naming or describing a version only labels it, and naming the current version is how a backup is made.
 - Saving a workflow edit does not run it. A saved step that sends messages or writes data does nothing until the workflow runs, so judge an edit by whether the user asked for that change.
-- Archiving a workflow can be undone. Unpublishing stops its triggers until it is published again.
+- Archiving a workflow can be undone, but archiving a published workflow also unpublishes it, and unarchiving does not publish it again. Unpublishing stops its triggers until it is published again, and published workflows that call it fail until then.
 - A run of a workflow, a node execution or an MCP call can send messages, write to other services or spend money, and that cannot be undone.
 
 You get two blocks of JSON:
