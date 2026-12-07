@@ -119,13 +119,41 @@ export class GymSimulationBackend implements SimulationBackend {
 			worldId: tenant.id,
 			backend: this.id,
 			handleRequest: async (request, call) => await this.handleRequest(gym, tenant, request, call),
-			credentialValues: async (credentialType) => {
-				const signing = SIGNING_SECRET_FIELDS[credentialType];
-				if (!signing || !this.isOpen(tenant)) return undefined;
-				const secret = await tenant.signingSecret(signing.vendor);
-				return secret ? { [signing.field]: secret } : undefined;
-			},
+			credentialValues: async (credentialType) =>
+				await this.credentialValues(tenant, credentialType),
 		};
+	}
+
+	/**
+	 * A tool waits for these values before it sends a request. So a Gym that fails or never
+	 * settles gives no value: the credential keeps its placeholder and the tool call goes on.
+	 */
+	private async credentialValues(
+		tenant: AgentSimulationGymTenant,
+		credentialType: string,
+	): Promise<Record<string, string> | undefined> {
+		const signing = SIGNING_SECRET_FIELDS[credentialType];
+		if (!signing || !this.isOpen(tenant)) return undefined;
+		const deadline = new AbortController();
+		const timer = setTimeout(() => deadline.abort(), GYM_CALL_TIMEOUT_MS);
+		try {
+			const secret = await untilSettled(
+				tenant.signingSecret(signing.vendor),
+				undefined,
+				deadline.signal,
+			);
+			// closeWorld can run while the tenant looks up the secret.
+			if (!secret || !this.isOpen(tenant)) return undefined;
+			return { [signing.field]: secret };
+		} catch (error) {
+			this.logger.warn('The test world gave no credential value', {
+				credentialType,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return undefined;
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 
 	async closeWorld(worldId: string): Promise<void> {
