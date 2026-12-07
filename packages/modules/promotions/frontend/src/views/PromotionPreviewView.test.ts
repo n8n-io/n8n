@@ -931,9 +931,11 @@ describe('PromotionPreviewView', () => {
 		);
 		const message = showMessage.mock.calls[0]?.[0].message;
 		const toast = renderToast(defineComponent({ render: () => message }));
-		const link = toast.getByRole('link', { name: 'View merge request' });
+		expect(toast.container).toHaveTextContent('A merge request was opened.');
+		const link = toast.getByRole('link', { name: 'merge request' });
 		expect(link).toHaveAttribute('href', 'https://gitlab.example/mr/3');
 		expect(link).toHaveAttribute('target', '_blank');
+		expect(link).toHaveStyle({ textDecoration: 'underline' });
 		expect(toast.queryByText(/Pushed to/)).not.toBeInTheDocument();
 	});
 
@@ -955,6 +957,29 @@ describe('PromotionPreviewView', () => {
 		const toast = renderToast(defineComponent({ render: () => message }));
 		expect(toast.getByText('Pushed to promotion/p1.')).toBeInTheDocument();
 		expect(toast.getByText('No merge request was opened.')).toBeInTheDocument();
+	});
+
+	it('should link the merge request words when n8n could not record the review', async () => {
+		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
+			promoted({
+				git: { branchName: 'promotion/p1', commitSha: COMMIT_SHA },
+				warnings: [{ message: 'ignored by the ui', linkUrl: 'https://gitlab.example/mr/9' }],
+			}),
+		);
+
+		const { getByTestId } = await render();
+		await promote(getByTestId);
+
+		const message = showMessage.mock.calls[0]?.[0].message;
+		const toast = renderToast(defineComponent({ render: () => message }));
+		expect(toast.getByText('Pushed to promotion/p1.')).toBeInTheDocument();
+		expect(toast.container).toHaveTextContent(
+			'The merge request was opened, but n8n could not record the review. Review it on GitLab.',
+		);
+		expect(toast.getByRole('link', { name: 'merge request' })).toHaveAttribute(
+			'href',
+			'https://gitlab.example/mr/9',
+		);
 	});
 
 	it('should apply only the workflows without blockers, once, at the commit of the check', async () => {
@@ -1793,7 +1818,7 @@ describe('PromotionPreviewView', () => {
 
 			const message = showMessage.mock.calls[0]?.[0].message;
 			const toast = renderToast(defineComponent({ render: () => message }));
-			expect(toast.getByRole('link', { name: 'View merge request' })).toBeVisible();
+			expect(toast.getByRole('link', { name: 'merge request' })).toBeVisible();
 			expect(toast.getByText('1 dependency is not included.')).toBeVisible();
 		});
 

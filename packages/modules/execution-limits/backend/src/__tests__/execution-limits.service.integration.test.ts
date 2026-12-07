@@ -283,7 +283,7 @@ describe('ExecutionLimitsService', () => {
 				{ periodUnit: 'week', maxExecutions: 5 },
 				USER_ID,
 			);
-			await assignmentService.removeProjectSpecificLimits(project.id, USER_ID);
+			await assignmentService.removeProjectLimits(project.id, USER_ID);
 			await assignmentService.assignPolicyToScope(id, 'newProjects', USER_ID);
 			await assignmentService.unassignPolicyFromScope('newProjects', USER_ID);
 			await policyService.deletePolicy(id, USER_ID);
@@ -704,6 +704,15 @@ describe('ExecutionLimitsService', () => {
 			expect(await policyIdsOf(project.id)).toEqual([policyId]);
 		});
 
+		it('returns the policy that it assigned', async () => {
+			const project = await createTeamProject();
+			const policyId = await insertPolicy({ name: 'Named', periodUnit: 'week', maxExecutions: 3 });
+
+			await expect(
+				assignmentService.assignPolicyToProjects(policyId, [project.id], USER_ID),
+			).resolves.toEqual({ id: policyId, name: 'Named', periodUnit: 'week', maxExecutions: 3 });
+		});
+
 		it('gives the policy to each project', async () => {
 			const [first, second] = [await createTeamProject(), await createTeamProject()];
 			const policyId = await insertPolicy({ maxExecutions: 15 });
@@ -876,11 +885,10 @@ describe('ExecutionLimitsService', () => {
 		it('creates a policy with no name and its assignment', async () => {
 			const project = await createTeamProject();
 
-			await expect(
-				assignmentService.setProjectSpecificLimits(project.id, limits, USER_ID),
-			).resolves.toEqual(limits);
+			const result = await assignmentService.setProjectSpecificLimits(project.id, limits, USER_ID);
 
 			const [policyId] = await policyIdsOf(project.id);
+			expect(result).toEqual({ ...limits, policy: { id: policyId, name: null } });
 			expect(await findPolicyRow(policyId)).toEqual({
 				id: policyId,
 				name: null,
@@ -940,17 +948,18 @@ describe('ExecutionLimitsService', () => {
 			expect(await policyIdsOf(project.id)).toEqual([own]);
 		});
 
-		it('removes the project-specific limits, and leaves a named policy as it is', async () => {
+		it('removes the project-specific limits and the named policy assignment', async () => {
 			const [withOwn, withNamed] = [await createTeamProject(), await createTeamProject()];
 			const own = await setProjectSpecific(withOwn.id, limits);
 			const named = await insertPolicy();
 			await assignPolicyToProject(named, withNamed.id);
 
-			await assignmentService.removeProjectSpecificLimits(withOwn.id, USER_ID);
-			await assignmentService.removeProjectSpecificLimits(withNamed.id, USER_ID);
+			await assignmentService.removeProjectLimits(withOwn.id, USER_ID);
+			await assignmentService.removeProjectLimits(withNamed.id, USER_ID);
 
 			expect(await findPolicyRow(own)).toBeNull();
-			expect(await policyIdsOf(withNamed.id)).toEqual([named]);
+			expect(await policyIdsOf(withNamed.id)).toEqual([]);
+			expect(await findPolicyRow(named)).not.toBeNull();
 		});
 
 		it('rejects limits above the instance limit, for a personal project and for an unknown project', async () => {
@@ -992,7 +1001,7 @@ describe('ExecutionLimitsService', () => {
 
 			await expect(
 				assignmentService.setProjectSpecificLimits(project.id, monthly, USER_ID),
-			).resolves.toEqual(monthly);
+			).resolves.toMatchObject(monthly);
 			await expect(
 				assignmentService.setProjectSpecificLimits(
 					project.id,
@@ -1006,7 +1015,7 @@ describe('ExecutionLimitsService', () => {
 					{ ...monthly, periodUnit: 'week' },
 					USER_ID,
 				),
-			).resolves.toEqual({ ...monthly, periodUnit: 'week' });
+			).resolves.toMatchObject({ ...monthly, periodUnit: 'week' });
 		});
 
 		describe('a project with project-specific limits and a named policy', () => {
@@ -1040,13 +1049,14 @@ describe('ExecutionLimitsService', () => {
 				expect((await policyRows()).map(({ id }) => id).sort()).toEqual([named, next].sort());
 			});
 
-			it('removeProjectSpecificLimits deletes the project-specific policy and keeps the named policy', async () => {
+			it('removeProjectLimits deletes the project-specific policy and the named assignment, and keeps the named policy', async () => {
 				const { projectId, own, named } = await seed();
 
-				await assignmentService.removeProjectSpecificLimits(projectId, USER_ID);
+				await assignmentService.removeProjectLimits(projectId, USER_ID);
 
 				expect(await findPolicyRow(own)).toBeNull();
-				expect(await policyIdsOf(projectId)).toEqual([named]);
+				expect(await policyIdsOf(projectId)).toEqual([]);
+				expect(await findPolicyRow(named)).not.toBeNull();
 			});
 
 			it('setProjectSpecificLimits changes that policy and makes it the only policy', async () => {
@@ -1058,6 +1068,279 @@ describe('ExecutionLimitsService', () => {
 				expect(await findPolicyRow(named)).not.toBeNull();
 				expect(await policyIdsOf(projectId)).toEqual([own]);
 			});
+		});
+	});
+
+	describe('project limit of a team project', () => {
+		const createPersonalProject = async () => {
+			const projects = Container.get(ProjectRepository);
+			return await projects.save(projects.create({ name: 'Personal', type: 'personal' }));
+		};
+
+		it('reads null for a project with no assignment', async () => {
+			const project = await createTeamProject();
+
+			await expect(assignmentService.getProjectLimits(project.id)).resolves.toBeNull();
+		});
+
+		it('reads the project-specific limits with a null policy name', async () => {
+			const project = await createTeamProject();
+			const limits = { periodUnit: 'week' as const, maxExecutions: 20 };
+			await assignmentService.setProjectSpecificLimits(project.id, limits, USER_ID);
+			const [ownId] = await policyIdsOf(project.id);
+
+			await expect(assignmentService.getProjectLimits(project.id)).resolves.toEqual({
+				...limits,
+				policy: { id: ownId, name: null },
+			});
+		});
+
+		it('reads the id and name of a named policy', async () => {
+			const project = await createTeamProject();
+			const named = await insertPolicy({ name: 'Standard', periodUnit: 'day', maxExecutions: 7 });
+			await assignPolicyToProject(named, project.id);
+
+			await expect(assignmentService.getProjectLimits(project.id)).resolves.toEqual({
+				periodUnit: 'day',
+				maxExecutions: 7,
+				policy: { id: named, name: 'Standard' },
+			});
+		});
+
+		it('reads a maximum of null as is', async () => {
+			const project = await createTeamProject();
+			await assignmentService.setProjectSpecificLimits(
+				project.id,
+				{ periodUnit: 'month', maxExecutions: null },
+				USER_ID,
+			);
+
+			await expect(assignmentService.getProjectLimits(project.id)).resolves.toMatchObject({
+				periodUnit: 'month',
+				maxExecutions: null,
+				policy: { name: null },
+			});
+		});
+
+		it('picks the named policy when it is stricter than the project-specific limits', async () => {
+			const project = await createTeamProject();
+			const own = await insertPolicy({ name: null, periodUnit: 'month', maxExecutions: 50 });
+			const named = await insertPolicy({ name: 'Strict', periodUnit: 'month', maxExecutions: 10 });
+			await assignPolicyToProject(own, project.id);
+			await assignPolicyToProject(named, project.id);
+
+			await expect(assignmentService.getProjectLimits(project.id)).resolves.toEqual({
+				periodUnit: 'month',
+				maxExecutions: 10,
+				policy: { id: named, name: 'Strict' },
+			});
+		});
+
+		it('picks the project-specific limits when they are stricter than the named policy', async () => {
+			const project = await createTeamProject();
+			const own = await insertPolicy({ name: null, periodUnit: 'month', maxExecutions: 10 });
+			const named = await insertPolicy({ name: 'Loose', periodUnit: 'month', maxExecutions: 50 });
+			await assignPolicyToProject(own, project.id);
+			await assignPolicyToProject(named, project.id);
+
+			await expect(assignmentService.getProjectLimits(project.id)).resolves.toEqual({
+				periodUnit: 'month',
+				maxExecutions: 10,
+				policy: { id: own, name: null },
+			});
+		});
+
+		it('compares policies with different periods by their daily rate', async () => {
+			const project = await createTeamProject();
+			const weekly = await insertPolicy({ name: 'Weekly', periodUnit: 'week', maxExecutions: 70 });
+			const daily = await insertPolicy({ name: 'Daily', periodUnit: 'day', maxExecutions: 5 });
+			await assignPolicyToProject(weekly, project.id);
+			await assignPolicyToProject(daily, project.id);
+
+			const result = await assignmentService.getProjectLimits(project.id);
+
+			expect(result).toMatchObject({ policy: { id: daily, name: 'Daily' } });
+		});
+
+		it('reads the last write after a project-specific limit replaces a named policy', async () => {
+			const project = await createTeamProject();
+			const named = await insertPolicy({ name: 'Named', maxExecutions: 10 });
+			await assignPolicyToProject(named, project.id);
+			const limits = { periodUnit: 'month' as const, maxExecutions: 500 };
+
+			await assignmentService.setProjectSpecificLimits(project.id, limits, USER_ID);
+
+			await expect(assignmentService.getProjectLimits(project.id)).resolves.toMatchObject({
+				...limits,
+				policy: { name: null },
+			});
+		});
+
+		it('setProjectLimit with source project sets project-specific limits', async () => {
+			const project = await createTeamProject();
+
+			const result = await assignmentService.setProjectLimit(
+				project.id,
+				{ source: 'project', periodUnit: 'week', maxExecutions: 20 },
+				USER_ID,
+			);
+
+			const [ownId] = await policyIdsOf(project.id);
+			expect(result).toEqual({
+				periodUnit: 'week',
+				maxExecutions: 20,
+				policy: { id: ownId, name: null },
+			});
+			expect(await findPolicyRow(ownId)).toMatchObject({ name: null, maxExecutions: 20 });
+		});
+
+		it('setProjectLimit with source policy assigns the policy and returns its limits', async () => {
+			const project = await createTeamProject();
+			const named = await insertPolicy({ name: 'Standard', periodUnit: 'day', maxExecutions: 7 });
+
+			const result = await assignmentService.setProjectLimit(
+				project.id,
+				{ source: 'policy', policyId: named },
+				USER_ID,
+			);
+
+			expect(result).toEqual({
+				periodUnit: 'day',
+				maxExecutions: 7,
+				policy: { id: named, name: 'Standard' },
+			});
+			expect(await policyIdsOf(project.id)).toEqual([named]);
+		});
+
+		it('setProjectLimit with source policy replaces project-specific limits', async () => {
+			const project = await createTeamProject();
+			const own = await setProjectSpecific(project.id, { periodUnit: 'week', maxExecutions: 5 });
+			const named = await insertPolicy();
+
+			await assignmentService.setProjectLimit(
+				project.id,
+				{ source: 'policy', policyId: named },
+				USER_ID,
+			);
+
+			expect(await policyIdsOf(project.id)).toEqual([named]);
+			expect(await findPolicyRow(own)).toBeNull();
+		});
+
+		it('setProjectLimit with source project replaces a named policy and keeps that policy', async () => {
+			const project = await createTeamProject();
+			const named = await insertPolicy();
+			await assignPolicyToProject(named, project.id);
+
+			await assignmentService.setProjectLimit(
+				project.id,
+				{ source: 'project', periodUnit: 'week', maxExecutions: 5 },
+				USER_ID,
+			);
+
+			expect(await policyIdsOf(project.id)).not.toContain(named);
+			expect(await findPolicyRow(named)).not.toBeNull();
+		});
+
+		it('setProjectLimit with source policy throws NotFoundError for an unknown policy', async () => {
+			const project = await createTeamProject();
+
+			await expect(
+				assignmentService.setProjectLimit(
+					project.id,
+					{ source: 'policy', policyId: UNKNOWN_POLICY_ID },
+					USER_ID,
+				),
+			).rejects.toThrow(NotFoundError);
+			expect(await policyIdsOf(project.id)).toEqual([]);
+		});
+
+		it('setProjectLimit with source policy throws NotFoundError for the id of project-specific limits', async () => {
+			const [source, target] = [await createTeamProject(), await createTeamProject()];
+			const own = await setProjectSpecific(source.id, { periodUnit: 'week', maxExecutions: 5 });
+
+			await expect(
+				assignmentService.setProjectLimit(target.id, { source: 'policy', policyId: own }, USER_ID),
+			).rejects.toThrow(NotFoundError);
+			expect(await policyIdsOf(target.id)).toEqual([]);
+		});
+
+		it('setProjectLimit throws NotFoundError for an unknown project and BadRequestError for a personal project', async () => {
+			const personal = await createPersonalProject();
+			const named = await insertPolicy();
+
+			await expect(
+				assignmentService.setProjectLimit(
+					'unknown-project',
+					{ source: 'policy', policyId: named },
+					USER_ID,
+				),
+			).rejects.toThrow(NotFoundError);
+			await expect(
+				assignmentService.setProjectLimit(
+					personal.id,
+					{ source: 'policy', policyId: named },
+					USER_ID,
+				),
+			).rejects.toThrow(BadRequestError);
+			await expect(
+				assignmentService.setProjectLimit(
+					personal.id,
+					{ source: 'project', periodUnit: 'week', maxExecutions: 5 },
+					USER_ID,
+				),
+			).rejects.toThrow(BadRequestError);
+		});
+
+		it('setProjectLimit with source project rejects a maximum above the instance limit', async () => {
+			await service.updateSettings({ instanceMaxExecutions: 10 }, USER_ID);
+			const project = await createTeamProject();
+
+			await expect(
+				assignmentService.setProjectLimit(
+					project.id,
+					{ source: 'project', periodUnit: 'month', maxExecutions: 11 },
+					USER_ID,
+				),
+			).rejects.toThrow(BadRequestError);
+			expect(await policyIdsOf(project.id)).toEqual([]);
+		});
+
+		it('getProjectLimits throws NotFoundError for an unknown project', async () => {
+			await expect(assignmentService.getProjectLimits('unknown-project')).rejects.toThrow(
+				NotFoundError,
+			);
+		});
+
+		it('getProjectLimits throws BadRequestError for a personal project', async () => {
+			const personal = await createPersonalProject();
+
+			await expect(assignmentService.getProjectLimits(personal.id)).rejects.toThrow(
+				BadRequestError,
+			);
+		});
+
+		it('removeProjectLimits throws NotFoundError for an unknown project', async () => {
+			await expect(
+				assignmentService.removeProjectLimits('unknown-project', USER_ID),
+			).rejects.toThrow(NotFoundError);
+		});
+
+		it('removeProjectLimits throws BadRequestError for a personal project', async () => {
+			const personal = await createPersonalProject();
+
+			await expect(assignmentService.removeProjectLimits(personal.id, USER_ID)).rejects.toThrow(
+				BadRequestError,
+			);
+		});
+
+		it('removeProjectLimits emits no event and writes no audit row for an invalid project', async () => {
+			await expect(
+				assignmentService.removeProjectLimits('unknown-project', USER_ID),
+			).rejects.toThrow(NotFoundError);
+
+			expect(events).toEqual([]);
+			expect(await readAuditRows()).toEqual([]);
 		});
 	});
 
