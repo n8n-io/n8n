@@ -9,7 +9,11 @@ import {
 	type Viewport,
 	type ZoomTo,
 } from '@xyflow/vue';
-import { CanvasNodeRenderType, type CanvasNode } from '@/features/workflows/canvas/canvas.types';
+import {
+	CanvasNodeRenderType,
+	type CanvasNode,
+	type CanvasNodeOrGroup,
+} from '@/features/workflows/canvas/canvas.types';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { CANVAS_ZOOMED_VIEW_EXPERIMENT, NDV_IN_FOCUS_PANEL_EXPERIMENT } from '@/app/constants';
 import type { INodeUi } from '@/Interface';
@@ -99,7 +103,7 @@ export const useExperimentalNdvStore = defineStore('experimentalNdv', () => {
 		canvasDimensions: Dimensions;
 		selectedNodes: Array<InternalNode<CanvasNode>>;
 		setViewport: SetViewport;
-		fitView: FitView;
+		fitView: FitView<CanvasNodeOrGroup>;
 		zoomTo: ZoomTo;
 		setCenter: SetCenter;
 	}

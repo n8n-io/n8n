@@ -253,13 +253,22 @@ export function isInternalCanvasNode(
 	return !isCanvasGroupNode(node);
 }
 
+/**
+ * The two ends of a connection. Vue Flow 2 always gives both handle ids, but n8n also builds
+ * connections that leave them out, so here they are optional.
+ */
+export type CanvasConnectionEndpoints = Omit<Connection, 'sourceHandle' | 'targetHandle'> & {
+	sourceHandle?: string | null;
+	targetHandle?: string | null;
+};
+
 export type CanvasConnectionData = {
 	source: CanvasConnectionPort;
 	target: CanvasConnectionPort;
 	status?: 'success' | 'error' | 'pinned' | 'running';
 	maxConnections?: number;
 	// Real workflow endpoints behind this collapsed-group edge, one per merged connection.
-	canonicals?: Connection[];
+	canonicals?: CanvasConnectionEndpoints[];
 };
 
 export type CanvasConnection = DefaultEdge<CanvasConnectionData>;

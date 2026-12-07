@@ -82,6 +82,7 @@ import {
 import type {
 	CanvasConnection,
 	CanvasConnectionCreateData,
+	CanvasConnectionEndpoints,
 	CanvasConnectionPort,
 	CanvasNode,
 	CanvasNodeMoveEvent,
@@ -118,7 +119,7 @@ import {
 	getAgentNodeHandleOffset,
 	isAgentNodeV2,
 } from '@/features/agents/utils/agentNode';
-import type { Connection, Rect } from '@xyflow/vue';
+import type { Rect } from '@xyflow/vue';
 import type {
 	IConnection,
 	IConnections,
@@ -1462,14 +1463,14 @@ export function useCanvasOperations() {
 			);
 			const nodeId = node.id;
 			const nodeHandle = createInputConnectionHandle(connectionType);
-			const connectionFromHitlToTarget: Connection = {
+			const connectionFromHitlToTarget: CanvasConnectionEndpoints = {
 				target: lastInteractedWithNodeConnection.target,
 				targetHandle: lastInteractedWithNodeConnection.targetHandle,
 				source: nodeId,
 				sourceHandle: nodeHandle,
 			};
 
-			const connectionFromSourceToHitl: Connection = {
+			const connectionFromSourceToHitl: CanvasConnectionEndpoints = {
 				source: lastInteractedWithNodeConnection.source,
 				sourceHandle: lastInteractedWithNodeConnection.sourceHandle,
 				target: nodeId,
@@ -2489,7 +2490,7 @@ export function useCanvasOperations() {
 	}
 
 	function createConnection(
-		connection: Connection,
+		connection: CanvasConnectionEndpoints,
 		{
 			trackHistory = false,
 			keepPristine = false,
@@ -2669,7 +2670,7 @@ export function useCanvasOperations() {
 	}
 
 	function deleteConnection(
-		connection: Connection,
+		connection: CanvasConnectionEndpoints,
 		{ trackHistory = false, trackBulk = true, validateNodeGroups = true } = {},
 	) {
 		const sourceNode = workflowDocumentStore.value.getNodeById(connection.source);

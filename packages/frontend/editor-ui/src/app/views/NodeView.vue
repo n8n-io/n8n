@@ -920,7 +920,7 @@ function onCreateConnectionCancelled(
 		return;
 	}
 
-	uiStore.lastInteractedWithNodeId = event.nodeId;
+	uiStore.lastInteractedWithNodeId = event.nodeId ?? undefined;
 	uiStore.lastInteractedWithNodeHandle = event.handleId;
 	uiStore.lastCancelledConnectionPosition = [position.x, position.y];
 

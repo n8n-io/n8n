@@ -30,6 +30,7 @@ import type { NodeCreatorOpenSource } from '@/Interface';
 import type {
 	CanvasConnection,
 	CanvasEventBusEvents,
+	CanvasGroupNode,
 	CanvasGroupNodeData,
 	CanvasNode,
 	CanvasNodeData,
@@ -578,7 +579,9 @@ const soleSelectedGroupId = computed<string | null>(() => {
 });
 
 const soleSelectedEmptyGroup = computed(() => {
-	const selectedGroups = selectedNodesAndGroups.value.filter(isCanvasGroupNode);
+	const selectedGroups = selectedNodesAndGroups.value.filter((node): node is CanvasGroupNode =>
+		isCanvasGroupNode(node),
+	);
 	if (selectedGroups.length !== 1) return false;
 
 	const groupNode = selectedGroups[0];
@@ -825,7 +828,9 @@ const selectedCanvasGroupId = computed(() => {
 });
 watch(selectedCanvasGroupId, (id) => emit('update:selected-group', id), { immediate: true });
 
-watch(selectedNodesAndGroups, (nodes) => emit('update:selected-nodes', nodes), { immediate: true });
+watch(selectedNodesAndGroups, (nodes) => emit('update:selected-nodes', [...nodes]), {
+	immediate: true,
+});
 
 watch(
 	() => chatPanelStore.isOpen,
@@ -1321,7 +1326,7 @@ function onSetNodeDeactivated(id: string) {
 }
 
 function clearSelectedNodes() {
-	removeSelectedNodes(selectedNodesAndGroups.value);
+	removeSelectedNodes([...selectedNodesAndGroups.value]);
 }
 
 watch(
@@ -1468,7 +1473,7 @@ const connectingHandle = ref<ConnectStartEvent>();
 const connectedHandle = ref<Connection>();
 
 function getEmptyGroupAnchorFromCanvasNode(
-	nodeId: string | undefined,
+	nodeId: string | null | undefined,
 ): { nodeId: string; isCollapsed: boolean } | undefined {
 	if (!nodeId) return undefined;
 	const node = getNode(nodeId);
@@ -1760,6 +1765,15 @@ const groupNodeFallbackDataById = computed(() =>
 		return acc;
 	}, {}),
 );
+
+// The data of each group title bar. Vue Flow keeps the live data, the props are the fallback.
+const groupNodeDataById = computed(() => {
+	const dataById = { ...groupNodeFallbackDataById.value };
+	for (const node of graphNodes.value) {
+		if (node.data && 'group' in node.data) dataById[node.id] = node.data;
+	}
+	return dataById;
+});
 
 /**
  * Context menu
@@ -2243,7 +2257,7 @@ defineExpose({
 		<template #node-canvas-node-group="nodeProps">
 			<CanvasNodeGroupTitleBar
 				v-bind="nodeProps"
-				:data="nodeProps.data ?? groupNodeFallbackDataById[nodeProps.id]"
+				:data="groupNodeDataById[nodeProps.id]"
 				:autofocus-group-id="autofocusGroupTitleId"
 				:read-only="readOnly || suppressInteraction"
 				:can-extract="extractableGroupIds.has(parseCanvasGroupNodeId(nodeProps.id) ?? '')"
@@ -2260,7 +2274,7 @@ defineExpose({
 		</template>
 
 		<template #node-canvas-node="nodeProps">
-			<slot name="node" v-bind="{ nodeProps }">
+			<slot name="node" v-bind="{ nodeProps: { ...nodeProps, data: nodeDataById[nodeProps.id] } }">
 				<Node
 					v-bind="nodeProps"
 					:data="nodeDataById[nodeProps.id]"
@@ -2296,9 +2310,15 @@ defineExpose({
 		</template>
 
 		<template #edge-canvas-edge="edgeProps">
-			<slot name="edge" v-bind="{ edgeProps, arrowHeadMarkerId }">
+			<!-- Vue Flow 2 types edge data as optional. The mapping gives every canvas edge data. -->
+			<slot
+				v-if="edgeProps.data"
+				name="edge"
+				v-bind="{ edgeProps: { ...edgeProps, data: edgeProps.data }, arrowHeadMarkerId }"
+			>
 				<Edge
 					v-bind="edgeProps"
+					:data="edgeProps.data"
 					:marker-end="`url(#${arrowHeadMarkerId})`"
 					:read-only="readOnly"
 					:hovered="edgesHoveredById[edgeProps.id]"

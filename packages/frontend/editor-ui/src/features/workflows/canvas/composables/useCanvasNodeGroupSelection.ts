@@ -130,7 +130,7 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 	function applySelection(target: Set<string>, currentIds: Set<string>) {
 		const targetNodes = [...target].map((id) => getNode(id)).filter(isPresent);
 		if (targetNodes.length === 0) {
-			removeSelectedNodes(getSelectedNodes.value);
+			removeSelectedNodes([...getSelectedNodes.value]);
 			return;
 		}
 		// addSelectedNodes replaces the selection outside multi-selection mode

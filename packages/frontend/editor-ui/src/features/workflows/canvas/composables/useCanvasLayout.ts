@@ -12,6 +12,7 @@ import {
 	type CanvasGroupNode,
 	type CanvasLayoutNode,
 	type CanvasNode,
+	type CanvasNodeData,
 	type CanvasNodeOrGroup,
 } from '../canvas.types';
 import { isPresent } from '@/app/utils/typesUtils';
