@@ -7,7 +7,9 @@ import {
 	type InstanceAiToolCallState,
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
-import { computed, inject } from 'vue';
+import { computed, inject, ref } from 'vue';
+import N8nChatActionCard from '@/features/agents/components/interactive/N8nChatActionCard.vue';
+import type { N8nChatResumeValue } from '@/features/ai/shared/agentsChat/n8nChatInteraction';
 import {
 	buildTimelineBlocks,
 	extractArtifacts,
@@ -21,6 +23,8 @@ import {
 import { isContextPreferencesEnabled } from '@/features/settings/context/context.utils';
 import { INSTANCE_AI_EMBED_SUBJECT_KEY, isEmbedSubject } from '../embed/instanceAiEmbed.types';
 import { useThread } from '../instanceAi.store';
+import { INSTANCE_AI_PREFILL_TYPE_FALLBACK } from '../prefills';
+import { parseRenderCard, renderCardActionToPrompt } from '../richCard.utils';
 import AgentSection from './AgentSection.vue';
 import AnsweredQuestions from './AnsweredQuestions.vue';
 import { toAnsweredQuestionsToolCall } from '@/features/ai/instanceAi/assistantAgent/assistantAnsweredQuestions';
@@ -256,6 +260,27 @@ function resolveAppBlueprint(tc: InstanceAiToolCallState): AppBlueprint | undefi
 	}
 	return tc.confirmation?.appBlueprint;
 }
+
+const resolvedRichCards = ref<Record<string, N8nChatResumeValue>>({});
+
+function isRichCardDisabled(toolCallId: string): boolean {
+	return (
+		resolvedRichCards.value[toolCallId] !== undefined ||
+		!canActOnPreferenceCard.value ||
+		thread.isStreaming ||
+		thread.isSendingMessage
+	);
+}
+
+function onRichCardSubmit(tc: InstanceAiToolCallState, resumeData: N8nChatResumeValue): void {
+	const cardInput = parseRenderCard(tc.result, tc.args);
+	if (!cardInput || isRichCardDisabled(tc.toolCallId)) return;
+	resolvedRichCards.value = { ...resolvedRichCards.value, [tc.toolCallId]: resumeData };
+	const prompt = renderCardActionToPrompt(cardInput, resumeData);
+	void thread.sendMessage(prompt, {
+		authorship: { kind: 'prefill', prefillType: INSTANCE_AI_PREFILL_TYPE_FALLBACK },
+	});
+}
 </script>
 
 <template>
@@ -332,6 +357,19 @@ function resolveAppBlueprint(tc: InstanceAiToolCallState): AppBlueprint | undefi
 						:run-id="props.runId ?? ''"
 						:read-only="!canActOnPreferenceCard"
 						:class="$style.timelineItem"
+					/>
+
+					<!-- A rich summary card rendered by render_card -->
+					<N8nChatActionCard
+						v-else-if="
+							block.type === 'rich-card' &&
+							parseRenderCard(block.toolCall.result, block.toolCall.args)
+						"
+						:input="parseRenderCard(block.toolCall.result, block.toolCall.args)!"
+						:resolved-value="resolvedRichCards[block.toolCall.toolCallId]"
+						:disabled="isRichCardDisabled(block.toolCall.toolCallId)"
+						:class="$style.timelineItem"
+						@submit="onRichCardSubmit(block.toolCall, $event)"
 					/>
 
 					<!-- The run is live but a committed answer settled the block behind it -->
