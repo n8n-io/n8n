@@ -304,8 +304,6 @@ describe('PromotionResourceTree', () => {
 					graph,
 					selected,
 					inclusion: resolveInclusion(graph, selected),
-					includedChanges: 0,
-					totalChanges: 0,
 					disabled: new Set(),
 					locked: false,
 					direction: 'promote',
