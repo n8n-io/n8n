@@ -352,7 +352,7 @@ catalogs:
     pinia: ^2.2.4
     unplugin-icons: ^23.0.1
     vite-svg-loader: 5.1.0
-    vue: ^3.5.13
+    vue: ^3.5.27
     vue-chartjs: ^5.2.0
     vue-i18n: 11.4.14
     vue-markdown-render: ^2.3.1
@@ -500,8 +500,6 @@ overrides:
   socks@2: 2.8.9
   brace-expansion@5: 5.0.12
   '@tootallnate/once@2': 2.0.1
-  '@vue/server-renderer@3.5.26': 3.5.42
-  '@vue/shared@3.5.26': 3.5.42
   '@opentelemetry/exporter-prometheus@<=0.217.0': 0.217.0
   '@opentelemetry/sdk-node@<=0.217.0': 0.217.0
   '@daytona/sdk@0.205.1>@aws-sdk/client-s3': 3.808.0
