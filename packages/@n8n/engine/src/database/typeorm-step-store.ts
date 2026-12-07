@@ -36,6 +36,7 @@ import {
 import {
 	StepNotFoundError,
 	type DueStep,
+	type GraphStepRecord,
 	type NewStepRecord,
 	type StaleQueuedStep,
 	type StaleRunningStep,
@@ -120,6 +121,14 @@ function toStepRecord(row: StepRow): StepRecord {
 	} else {
 		throw new UnexpectedError(`step ${row.id} has an unknown kind: ${String(row.kind)}`);
 	}
+}
+
+function toGraphStepRecord(row: StepRow): GraphStepRecord {
+	const record = toStepRecord(row);
+	if (record.kind !== 'graph') {
+		throw new UnexpectedError(`step ${row.id} is a ${record.kind} step, not a graph step`);
+	}
+	return record;
 }
 
 /**
@@ -583,7 +592,7 @@ export class TypeOrmStepStore implements StepStore {
 	async loadGraphStepsByKeys(
 		executionId: string,
 		keys: StepKey[],
-	): Promise<Record<StepKeyId, StepRecord>> {
+	): Promise<Record<StepKeyId, GraphStepRecord>> {
 		if (keys.length === 0) return {};
 
 		const { fragment, parameters } = stepKeyFilter(keys);
@@ -593,7 +602,7 @@ export class TypeOrmStepStore implements StepStore {
 			.andWhere("step.kind = 'graph'")
 			.andWhere(fragment, parameters)
 			.getMany();
-		return Object.fromEntries(rows.map((row) => [stepKeyId(row), toStepRecord(row)]));
+		return Object.fromEntries(rows.map((row) => [stepKeyId(row), toGraphStepRecord(row)]));
 	}
 
 	async loadGraphStepSummariesByKeys(
@@ -642,21 +651,24 @@ export class TypeOrmStepStore implements StepStore {
 		return Object.fromEntries(rows.map((row) => [row.nodeId, row]));
 	}
 
-	async loadAllGraphSteps(executionId: string): Promise<StepRecord[]> {
+	async loadAllGraphSteps(executionId: string): Promise<GraphStepRecord[]> {
 		const rows = await this.repo.find({
 			where: { executionId, kind: 'graph' },
 			order: { nodeId: 'ASC', iteration: 'ASC' },
 		});
-		return rows.map((row) => toStepRecord(row));
+		return rows.map((row) => toGraphStepRecord(row));
 	}
 
-	async loadGraphStepsByNodeIds(executionId: string, nodeIds: string[]): Promise<StepRecord[]> {
+	async loadGraphStepsByNodeIds(
+		executionId: string,
+		nodeIds: string[],
+	): Promise<GraphStepRecord[]> {
 		if (nodeIds.length === 0) return [];
 		const rows = await this.repo.find({
 			where: { executionId, kind: 'graph', nodeId: In(nodeIds) },
 			order: { nodeId: 'ASC', iteration: 'ASC' },
 		});
-		return rows.map((row) => toStepRecord(row));
+		return rows.map((row) => toGraphStepRecord(row));
 	}
 
 	async loadWaitingSteps(executionId: string): Promise<StepRecord[]> {
@@ -674,7 +686,7 @@ export class TypeOrmStepStore implements StepStore {
 		return await this.repo.exists({ where: { executionId, kind: 'graph', status: 'failed' } });
 	}
 
-	async loadFailedGraphSteps(executionId: string): Promise<StepRecord[]> {
+	async loadFailedGraphSteps(executionId: string): Promise<GraphStepRecord[]> {
 		// `updated_at` stops changing when a step settles (later writes keep it, see
 		// `KEEP_UPDATED_AT`). Keep this order in sync with `toV1RunExecutionData` in
 		// @n8n/node-engine-compatibility: steps by creation, then a stable sort by
@@ -683,7 +695,7 @@ export class TypeOrmStepStore implements StepStore {
 			where: { executionId, kind: 'graph', status: 'failed' },
 			order: { updatedAt: 'ASC', createdAt: 'ASC', nodeId: 'ASC', iteration: 'ASC' },
 		});
-		return rows.map((row) => toStepRecord(row));
+		return rows.map((row) => toGraphStepRecord(row));
 	}
 }
 

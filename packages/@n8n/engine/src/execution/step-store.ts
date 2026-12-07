@@ -354,7 +354,7 @@ export interface StepStore {
 	loadGraphStepsByKeys(
 		executionId: string,
 		keys: StepKey[],
-	): Promise<Record<StepKeyId, StepRecord>>;
+	): Promise<Record<StepKeyId, GraphStepRecord>>;
 
 	/**
 	 * Planning view of the given keys' graph step rows, keyed by `stepKeyId`;
@@ -389,10 +389,10 @@ export interface StepStore {
 	 * has produced so far and cannot know in advance which steps a given
 	 * expression names. TODO(CAT-3017): load selectively instead.
 	 */
-	loadAllGraphSteps(executionId: string): Promise<StepRecord[]>;
+	loadAllGraphSteps(executionId: string): Promise<GraphStepRecord[]>;
 
 	/** The graph steps of the given nodes, every pass of each, with their outputs. */
-	loadGraphStepsByNodeIds(executionId: string, nodeIds: string[]): Promise<StepRecord[]>;
+	loadGraphStepsByNodeIds(executionId: string, nodeIds: string[]): Promise<GraphStepRecord[]>;
 
 	/**
 	 * Every step of the execution in the `waiting` status, of any kind, with its
@@ -420,5 +420,5 @@ export interface StepStore {
 	 * first. The read path and the error workflow report the first one as the
 	 * failure of the execution.
 	 */
-	loadFailedGraphSteps(executionId: string): Promise<StepRecord[]>;
+	loadFailedGraphSteps(executionId: string): Promise<GraphStepRecord[]>;
 }
