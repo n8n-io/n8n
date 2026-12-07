@@ -2836,6 +2836,41 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
+		it('should track `workflow-created` for a `ui` create and not for an `n8n-ai` create', async () => {
+			const event: RelayEventMap['workflow-created'] = {
+				user: {
+					id: 'user123',
+					email: 'user@example.com',
+					firstName: 'John',
+					lastName: 'Doe',
+					role: { slug: GLOBAL_OWNER_ROLE.slug },
+				},
+				workflow: mock<IWorkflowBase>({
+					id: 'workflow123',
+					name: 'Test Workflow',
+					nodes: [],
+					connections: {},
+					staticData: {},
+				}),
+				publicApi: false,
+				projectId: 'project123',
+				projectType: 'personal',
+			};
+
+			eventService.emit('workflow-created', { ...event, source: 'n8n-ai' });
+			await flushPromises();
+
+			expect(telemetry.track).not.toHaveBeenCalledWith('User created workflow', expect.anything());
+
+			eventService.emit('workflow-created', { ...event, source: 'ui' });
+			await flushPromises();
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				'User created workflow',
+				expect.objectContaining({ workflow_id: 'workflow123', source: 'ui' }),
+			);
+		});
+
 		it('should track OTEL custom telemetry tag counts on `workflow-created` event', async () => {
 			const event: RelayEventMap['workflow-created'] = {
 				user: {

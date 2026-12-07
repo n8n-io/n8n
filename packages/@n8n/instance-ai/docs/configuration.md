@@ -7,11 +7,18 @@ deployments, admins can override the model credential and model name in Instance
 The sandbox provider is also overridable there (via the sandbox connection); a provider
 persisted in settings takes precedence over `N8N_INSTANCE_AI_SANDBOX_PROVIDER`.
 
+The on/off switches `N8N_INSTANCE_AI_ENABLED`, `N8N_INSTANCE_AI_SANDBOX_ENABLED`,
+`N8N_INSTANCE_AI_BROWSER_USE_ENABLED`, and `N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED` work the
+other way. When one of them is set, it wins over the saved value, and the settings page locks
+the switch. A save stores only the values that an admin changed. Older versions saved every
+value, including values copied from env vars. When the env var is unset, such a saved value
+still applies.
+
 ### Core
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `N8N_INSTANCE_AI_ENABLED` | boolean | unset | Whether the n8n Assistant is on when no admin has turned it on or off in Settings > Assistant. When unset, it's off on the Enterprise plan and on for all other plans. A choice saved in Settings > Assistant overrides this variable. |
+| `N8N_INSTANCE_AI_ENABLED` | boolean | unset | Whether the n8n Assistant is on. When set, it overrides the choice in Settings > Assistant, and admins can't change it there. When unset, the choice in Settings > Assistant applies, and without one, it's off on the Enterprise plan and on for all other plans. |
 | `N8N_INSTANCE_AI_MODEL` | string | `anthropic/claude-opus-5-5` | LLM model in `provider/model` format for built-in providers, or a bare model name when `N8N_INSTANCE_AI_MODEL_URL` is set. The effective model must be non-empty for the agent to run successfully. To keep Opus 4.8: `anthropic/claude-opus-4-8`. Vertex models: `google-vertex/gemini-4-neon`, `google-vertex/claude-opus-5-5`, or `google-vertex-anthropic/claude-opus-5-5`. |
 | `N8N_INSTANCE_AI_MODEL_URL` | string | `''` | Base URL for an OpenAI-compatible endpoint (e.g. `http://localhost:1234/v1` for LM Studio). When set, model requests go to this URL instead of the built-in provider. An `openai/<model>` on a URL that is not OpenAI's own API gets no default reasoning effort, because the gateway behind the URL can serve any model. The model's own default applies. |
 | `N8N_INSTANCE_AI_MODEL_API_KEY` | string | `''` | Explicit API key for the environment-selected model. It works with built-in providers and custom endpoints. When it is empty, built-in providers can use their standard API-key environment variable. Some local endpoints do not require a key. |

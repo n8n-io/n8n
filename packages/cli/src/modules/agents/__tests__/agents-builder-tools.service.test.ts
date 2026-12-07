@@ -759,8 +759,45 @@ describe('AgentsBuilderToolsService', () => {
 			expect(result).toEqual(expect.objectContaining({ ok: true, configMutated: true, agentId }));
 		});
 
+		it('agent_builder_finish_setup offers only the credentials that the agent can use', async () => {
+			const { service, agentsService, credentialsPermissionChecker } = makeService();
+			agentsService.listBuilderChatIntegrations.mockResolvedValue([]);
+			agentsService.findById.mockResolvedValue(makeAgent(baseConfig));
+			// The agent's list leaves out personal credentials; the general list would include them.
+			credentialService.list.mockResolvedValue([
+				{ id: 'personal', name: 'My Notion', type: 'notionApi' },
+			]);
+			credentialProvider.list.mockResolvedValue([
+				{ id: 'colleague', name: 'Their Notion', type: 'notionApi' },
+			]);
+			credentialsPermissionChecker.filterUsableThroughOwnAccess.mockImplementation(
+				async (_user, credentials) => credentials.filter((c) => c.id !== 'colleague'),
+			);
+			const suspend = vi.fn(async (payload: unknown) => payload);
+
+			const tool = getJsonTool(service, BUILDER_TOOLS.FINISH_SETUP);
+			await tool.handler!(
+				{ credentialRequests: [{ credentialType: 'notionApi', purpose: 'Read pages' }] },
+				{ ...ctx, suspend } as never,
+			);
+
+			expect(credentialService.list).not.toHaveBeenCalled();
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					credentialRequests: [
+						{
+							credentialType: 'notionApi',
+							reason: 'Read pages',
+							existingCredentials: [],
+							target: 'agent',
+						},
+					],
+				}),
+			);
+		});
+
 		it('agent_builder_finish_setup writes the resolved credential and path-bound answer into the config', async () => {
-			const { service, agentsService, nodeTypes } = makeService();
+			const { service, agentsService, nodeTypes, credentialsPermissionChecker } = makeService();
 			const gmailTool = (name: string, nodeParameters: Record<string, unknown> = {}) => ({
 				type: 'node' as const,
 				name,
@@ -797,9 +834,12 @@ describe('AgentsBuilderToolsService', () => {
 					credentials: [{ name: 'gmailOAuth2' }],
 				},
 			} as unknown as ReturnType<NodeTypesProxy['getByNameAndVersion']>);
-			credentialService.list.mockResolvedValue([
+			credentialProvider.list.mockResolvedValue([
 				{ id: 'g1', name: 'Gmail account', type: 'gmailOAuth2' },
 			]);
+			credentialsPermissionChecker.filterUsableThroughOwnAccess.mockImplementation(
+				async (_user, credentials) => credentials,
+			);
 
 			const tool = getJsonTool(service, BUILDER_TOOLS.FINISH_SETUP);
 			const input = {

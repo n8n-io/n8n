@@ -36,7 +36,9 @@ const emit = defineEmits<{
 	'update:required': [projectId: string, required: boolean];
 }>();
 
-const tableOptions = defineModel<TableOptions>('tableOptions', { default: () => ({}) });
+const tableOptions = defineModel<TableOptions>('tableOptions', {
+	default: () => ({ page: 0, itemsPerPage: 10, sortBy: [] }),
+});
 
 const i18n = useI18n();
 
