@@ -9,12 +9,14 @@ import type { McpCaller } from './mcp-upstream';
 import { OnceByKey } from './once-by-key';
 import { clip, errText, resultText } from './result-text';
 import {
+	addressValues,
 	dropUnprovenIds,
 	fillPointers,
 	idsInArgs,
 	missingIds,
 	provenIds,
 	knownText,
+	opaqueValues,
 	removeUnprovenLiterals,
 	type PointerContext,
 	type UnprovenLiteral,
@@ -31,7 +33,8 @@ export interface PlanHydratorDeps {
 	tenant: string;
 	upstream: McpCaller;
 	gym: McpCaller;
-	readTools: ReadonlySet<string>;
+	// Only a tool that this accepts can reach the real service.
+	readTools: { has(tool: string): boolean };
 	// Plan format and service part, see hydration-prompts.ts.
 	instructions: string;
 	llm: PlanLlm;
@@ -45,6 +48,13 @@ export interface PlanHydratorDeps {
 	gymFirst?: ReadonlySet<string>;
 	// The gym takes a seed of an entity that it has and adds the new children, see SeededEntities.
 	keepParents?: boolean;
+	// Ids are no UUIDs. An id that the real data shows word for word stays in the plan.
+	opaqueIds?: boolean;
+	// What a seed already holds. Vendors of one tenant share it.
+	seeded?: SeededEntities;
+	// True when a read of one entity shows only some of its fields (a metadata read with `fields`).
+	// A later read that shows more then seeds the entity again.
+	partialRead?: (args: Record<string, unknown>) => boolean;
 }
 
 interface Verify {
@@ -202,7 +212,7 @@ export class PlanHydrator implements Hydrator {
 	private readonly seeded: SeededEntities;
 
 	constructor(private readonly deps: PlanHydratorDeps) {
-		this.seeded = new SeededEntities({ keepParents: deps.keepParents });
+		this.seeded = deps.seeded ?? new SeededEntities({ keepParents: deps.keepParents });
 	}
 
 	async hydrate(
@@ -315,7 +325,8 @@ export class PlanHydrator implements Hydrator {
 		}
 		const trace: { sent?: unknown } = {};
 		// A read that is not a lookup of one entity (a list, a search, a query) shows fewer fields.
-		const shallow = verify !== undefined && !DETAIL_TOOL.test(tool);
+		const shallow =
+			verify !== undefined && (!DETAIL_TOOL.test(tool) || this.deps.partialRead?.(args) === true);
 		let problem = await this.apply(plan, ctx, verify, false, trace, shallow);
 		for (let repair = 0; problem !== undefined && repair < MAX_REPAIRS; repair++) {
 			Container.get(Logger).info(
@@ -446,11 +457,16 @@ export class PlanHydrator implements Hydrator {
 		const { admin, tenant } = this.deps;
 		const proven = provenIds(ctx.result, ctx.reads, ctx.args);
 		const known = knownText(ctx.result, ctx.reads, ctx.args);
+		// Case matters for an id such as a spreadsheet id. The args of a write are what the agent wrote,
+		// so only the address of a real read (it has `verify`) names real ids.
+		const opaque = this.deps.opaqueIds
+			? opaqueValues(ctx.result, ctx.reads, verify ? addressValues(ctx.args) : [])
+			: undefined;
 		const flagged: UnprovenLiteral[] = [];
 		// Pointers first, then ids and text: only data of the real call is left.
 		const clean = (value: unknown): unknown => {
 			const checked = removeUnprovenLiterals(
-				dropUnprovenIds(fillPointers(value, ctx), proven),
+				dropUnprovenIds(fillPointers(value, ctx), proven, opaque),
 				known,
 			);
 			flagged.push(...checked.flagged);

@@ -74,7 +74,7 @@ env:
 
 jobs:
   test:
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || inputs.runner }}
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
@@ -94,6 +94,9 @@ jobs:
 
       - name: Setup Environment
         uses: ./.github/actions/setup-nodejs
+        with:
+          # Container runs test the prebuilt Docker image and only need host Playwright deps.
+          build-command: ${{ inputs.test-mode == 'docker-artifact' && 'pnpm --filter=n8n-playwright build:host-deps' || 'pnpm build' }}
         env:
           QA_METRICS_WEBHOOK_URL: ${{ secrets.QA_METRICS_WEBHOOK_URL }}
           QA_METRICS_WEBHOOK_USER: ${{ secrets.QA_METRICS_WEBHOOK_USER }}

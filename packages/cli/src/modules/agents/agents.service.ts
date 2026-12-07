@@ -24,7 +24,7 @@ import {
 } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
-import { GlobalConfig } from '@n8n/config';
+import { AgentsConfig } from '@n8n/config';
 import {
 	In,
 	isUniqueConstraintError,
@@ -71,6 +71,7 @@ import { AgentKnowledgeService } from './agent-knowledge.service';
 import { AgentPolicyService } from './agent-policy.service';
 import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import { AgentSkillVersionTelemetryService } from './agent-skill-version-telemetry.service';
 import { AgentTestChatService } from './agent-test-chat.service';
 import { AgentsSettingsService } from './agents-settings.service';
 import { Agent, type ProjectAgent } from './entities/agent.entity';
@@ -99,7 +100,10 @@ import type {
 	AgentSkillWriter,
 	PlannedAgentDestinations,
 } from './utils/agent-definition';
-import { buildAgentMutationEvent } from './agent-modification-telemetry.service';
+import {
+	buildAgentMutationEvent,
+	type AgentCreationEvent,
+} from './agent-modification-telemetry.service';
 import { FolderService } from '@/services/folder.service';
 
 type CreateAgentOptions =
@@ -195,11 +199,12 @@ export class AgentsService {
 		private readonly n8nChatFlag: N8nChatFlagService,
 		private readonly definitionService: AgentDefinitionService,
 		private readonly approvalCleanup: AgentApprovalCleanupService,
-		private readonly globalConfig: GlobalConfig,
 		private readonly tagService: TagService,
 		private readonly folderService: FolderService,
 		private readonly licenseState: LicenseState,
 		private readonly agentServiceAccount: AgentServiceAccountService,
+		private readonly agentsConfig: AgentsConfig,
+		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
 	) {}
 
 	/**
@@ -289,6 +294,7 @@ export class AgentsService {
 				...(options.tools ? { tools: options.tools as Agent['tools'] } : {}),
 				versionId: uuid(),
 				availableInMCP: options.availableInMCP ?? false,
+				collectTraces: this.agentsConfig.allowReportingTraces,
 			}),
 			{ projectId },
 		);
@@ -424,10 +430,25 @@ export class AgentsService {
 	): Promise<void> {
 		if (!user) return;
 		if (createdBy) {
-			this.saveCompletion.configurationCreated(
-				{ agent, config, projectId: agent.projectId, user, by: createdBy },
-				pushRef,
-			);
+			const creationEvent: AgentCreationEvent = {
+				agent,
+				config,
+				projectId: agent.projectId,
+				user,
+				by: createdBy,
+			};
+			if (initialConfig !== undefined) {
+				creationEvent.draftSkillPinState = await this.skillVersionTelemetry.recordVersionChanges({
+					agentId: agent.id,
+					projectId: agent.projectId,
+					userId: user.id,
+					surface: createdBy,
+					origin: 'explicit',
+					previousSkillRefs: [],
+					nextSkillRefs: skillRefs,
+				});
+			}
+			await this.saveCompletion.configurationCreated(creationEvent, pushRef);
 		} else {
 			this.eventService.emit('agent-saved', { agentId: agent.id });
 		}
@@ -510,6 +531,8 @@ export class AgentsService {
 				integrations,
 				tools: definition.tools,
 				availableInMCP: metadata?.availableInMCP ?? false,
+				// Only the package importer creates from a definition. The new owner opts in.
+				collectTraces: false,
 				versionId: uuid(),
 				activeVersionId: null,
 				setupCompletedAt: null,
@@ -677,8 +700,8 @@ export class AgentsService {
 	}
 
 	/**
-	 * Checks a tag write would succeed: tags enabled, the agent in the given
-	 * project, every tag id existing. Returns the tags in request order.
+	 * Checks that the agent is in the given project and every tag id exists.
+	 * Returns the tags in request order.
 	 * Callers that write tags after another write (the config update) validate
 	 * first, so a rejected tag list cannot leave that earlier write committed.
 	 */
@@ -687,7 +710,6 @@ export class AgentsService {
 		projectId: string,
 		tagIds: string[],
 	): Promise<TagEntity[]> {
-		this.assertTagsEnabled();
 		const agent = await this.agentRepository.findByIdAndProjectId(agentId, projectId);
 		if (!agent) {
 			throw new NotFoundError(`Agent "${agentId}" not found`);
@@ -716,20 +738,13 @@ export class AgentsService {
 	}
 
 	/**
-	 * Validates requested tags before an agent is created, so a disabled-tags
-	 * instance or a missing tag id cannot leave a half-created agent behind.
+	 * Validates requested tags before an agent is created, so a missing tag id
+	 * cannot leave a half-created agent behind.
 	 * Returns the tag entities for the create response.
 	 */
 	private async resolveCreateTags(tagIds: string[] | undefined): Promise<TagEntity[] | undefined> {
 		if (tagIds === undefined) return undefined;
-		this.assertTagsEnabled();
 		return await this.resolveAgentTags(tagIds);
-	}
-
-	private assertTagsEnabled(): void {
-		if (this.globalConfig.tags.disabled) {
-			throw new BadRequestError('Tags are disabled on this instance');
-		}
 	}
 
 	async findImportCandidates(
@@ -1122,9 +1137,9 @@ export class AgentsService {
 		};
 		if (!schema) {
 			// New agents start available in n8n Chat while their creator is in the
-			// experiment. Duplicates and seeded configs keep their own channels;
-			// internal creates without a user get none.
-			if (user && (await this.n8nChatFlag.isEnabledFor(user))) {
+			// experiment (variant C suggests it in the builder instead). Duplicates and
+			// seeded configs keep their own channels; internal creates without a user get none.
+			if (user && (await this.n8nChatFlag.isAddedToNewAgentsFor(user))) {
 				defaultConfig.integrations = [{ type: N8N_CHAT_INTEGRATION_TYPE, credentialId: '' }];
 			}
 			return decomposeJsonConfig(defaultConfig);
@@ -1278,8 +1293,6 @@ function toChatListItem(agent: ProjectAgent): AgentChatListItem {
 		...(description ? { description } : {}),
 		availableInChat,
 		project: { id: agent.projectId, name: agent.project.name },
-		attachments: getProviderAttachmentCapabilities(
-			schema?.model ? splitModelId(schema.model).provider : undefined,
-		),
+		attachments: getProviderAttachmentCapabilities(schema?.model),
 	};
 }

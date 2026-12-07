@@ -1,3 +1,4 @@
+import type { Logger } from '@n8n/backend-common';
 import type { OperationContext, Transaction, User } from '@n8n/db';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -63,6 +64,7 @@ describe('AgentKnowledgeService', () => {
 	let projectDeletion: Mocked<AgentProjectDeletionRepository>;
 	let knowledgeFileCleanupService: Mocked<KnowledgeFileCleanupService>;
 	let collectionCatalogService: Mocked<KnowledgeCollectionCatalogService>;
+	let logger: Mocked<Logger>;
 	let service: AgentKnowledgeService;
 
 	function makeService(
@@ -76,6 +78,7 @@ describe('AgentKnowledgeService', () => {
 			projectDeletion,
 			knowledgeFileCleanupService,
 			collectionCatalogService,
+			logger,
 		);
 	}
 
@@ -91,6 +94,8 @@ describe('AgentKnowledgeService', () => {
 		);
 		knowledgeFileCleanupService = mock<KnowledgeFileCleanupService>();
 		collectionCatalogService = mock<KnowledgeCollectionCatalogService>();
+		logger = mock<Logger>();
+		logger.scoped.mockReturnValue(logger);
 		service = makeService();
 	});
 
@@ -116,6 +121,41 @@ describe('AgentKnowledgeService', () => {
 			projectId,
 			expect.any(Function),
 		);
+	});
+
+	it('uploads text files with the agent scope, inside the project-deletion fence', async () => {
+		const ctx: OperationContext = { trx: mock<Transaction>() };
+		projectDeletion.withWritableProject.mockImplementation(
+			async (_projectId, write) => await write(ctx),
+		);
+		const files = [{ fileName: 'checkin.md', content: 'Check-in starts at 3 pm.' }];
+		knowledgeFileService.uploadTextFiles.mockImplementation(async (_scope, _files, fence) => {
+			await expect(fence(async (writeCtx) => writeCtx)).resolves.toBe(ctx);
+			return [uploadedFile];
+		});
+
+		await expect(service.uploadTextFiles(agentId, projectId, files)).resolves.toEqual([
+			uploadedFile,
+		]);
+
+		expect(knowledgeFileService.uploadTextFiles).toHaveBeenCalledWith(
+			scope,
+			files,
+			expect.any(Function),
+		);
+	});
+
+	it('refuses text files for an archived agent and writes nothing', async () => {
+		agentRepository.findByIdAndProjectId.mockResolvedValue({
+			id: agentId,
+			projectId,
+			isArchived: true,
+		} as never);
+
+		await expect(
+			service.uploadTextFiles(agentId, projectId, [{ fileName: 'a.md', content: 'a' }]),
+		).rejects.toThrow(BadRequestError);
+		expect(knowledgeFileService.uploadTextFiles).not.toHaveBeenCalled();
 	});
 
 	it('lists the files of the agent through the knowledge module', async () => {
@@ -232,6 +272,11 @@ describe('AgentKnowledgeService', () => {
 				'uploadFiles',
 				async () => await service.uploadFiles(agentId, projectId, [makeMulterFile()]),
 			],
+			[
+				'uploadTextFiles',
+				async () =>
+					await service.uploadTextFiles(agentId, projectId, [{ fileName: 'a.md', content: 'a' }]),
+			],
 			['listFiles', async () => await service.listFiles(agentId, projectId)],
 			['warmKnowledgeSandbox', async () => await service.warmKnowledgeSandbox(agentId, projectId)],
 			['deleteFile', async () => await service.deleteFile(agentId, projectId, 'file-1')],
@@ -240,6 +285,7 @@ describe('AgentKnowledgeService', () => {
 
 			expect(agentRepository.findByIdAndProjectId).not.toHaveBeenCalled();
 			expect(knowledgeFileService.uploadFiles).not.toHaveBeenCalled();
+			expect(knowledgeFileService.uploadTextFiles).not.toHaveBeenCalled();
 			expect(knowledgeFileService.listFiles).not.toHaveBeenCalled();
 			expect(knowledgeFileService.deleteFile).not.toHaveBeenCalled();
 			expect(knowledgeRetrievalService.warmSandbox).not.toHaveBeenCalled();
@@ -322,7 +368,57 @@ describe('AgentKnowledgeService', () => {
 					BadRequestError,
 				);
 				expect(collectionCatalogService[catalogMethod]).not.toHaveBeenCalled();
+				expect(knowledgeRetrievalService.destroySandboxWithoutFiles).not.toHaveBeenCalled();
 			});
+		});
+
+		it('keeps the sandbox as it is after an add', async () => {
+			await service.addCollection(user, agentId, projectId, 'collection-1');
+
+			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).not.toHaveBeenCalled();
+			expect(knowledgeRetrievalService.destroySandbox).not.toHaveBeenCalled();
+		});
+
+		it('drops a sandbox left without files after a remove', async () => {
+			const calls: string[] = [];
+			collectionCatalogService.removeAgent.mockImplementation(async () => {
+				calls.push('remove');
+			});
+			knowledgeRetrievalService.destroySandboxWithoutFiles.mockImplementation(async () => {
+				calls.push('sandbox');
+			});
+
+			await service.removeCollection(user, agentId, projectId, 'collection-1');
+
+			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).toHaveBeenCalledExactlyOnceWith(
+				scope,
+			);
+			expect(calls).toEqual(['remove', 'sandbox']);
+		});
+
+		it('keeps the sandbox when the remove fails', async () => {
+			collectionCatalogService.removeAgent.mockRejectedValue(new NotFoundError('gone'));
+
+			await expect(
+				service.removeCollection(user, agentId, projectId, 'collection-1'),
+			).rejects.toThrow(NotFoundError);
+			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).not.toHaveBeenCalled();
+		});
+
+		it('logs a failed sandbox check after the remove and still resolves, so the caller clears the runtime', async () => {
+			knowledgeRetrievalService.destroySandboxWithoutFiles.mockRejectedValue(
+				new Error('database is locked'),
+			);
+
+			await expect(
+				service.removeCollection(user, agentId, projectId, 'collection-1'),
+			).resolves.toBeUndefined();
+
+			expect(collectionCatalogService.removeAgent).toHaveBeenCalledOnce();
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to check the knowledge sandbox after a collection remove',
+				{ agentId, projectId, error: 'database is locked' },
+			);
 		});
 	});
 });

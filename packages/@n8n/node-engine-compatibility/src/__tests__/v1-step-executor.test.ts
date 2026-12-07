@@ -382,6 +382,100 @@ describe('V1StepExecutor', () => {
 		expect(JSON.stringify(chunks)).not.toContain('boom from node');
 	});
 
+	describe('Always Output Data', () => {
+		const graphReturningNothing = (alwaysOutputData?: boolean) =>
+			converter.convert(
+				v1Workflow(
+					[
+						{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+						{ id: 'n', name: 'Subject', type: 'test.returnsNothing', alwaysOutputData },
+					],
+					manualTriggerTo('Subject'),
+				),
+			);
+
+		it('emits one empty item linked to every input item when the node returns nothing', async () => {
+			const graph = graphReturningNothing(true);
+			const result = await testStepExecutor(graph).execute(
+				stepRequest(graph, 'n', items({ a: 1 }, { a: 2 })),
+			);
+			expect(result.outputs).toEqual([
+				[
+					{
+						json: {},
+						pairedItem: [
+							{ item: 0, input: 0 },
+							{ item: 1, input: 0 },
+						],
+					},
+				],
+			]);
+		});
+
+		it('emits one empty item with no links when the node had no input', async () => {
+			const graph = graphReturningNothing(true);
+			const result = await testStepExecutor(graph).execute(stepRequest(graph, 'n', items()));
+			expect(result.outputs).toEqual([[{ json: {}, pairedItem: [] }]]);
+		});
+
+		it('leaves the output of a node that returned items alone', async () => {
+			const graph = converter.convert(
+				v1Workflow(
+					[
+						{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+						{ id: 'n', name: 'Subject', type: 'test.echoParam', alwaysOutputData: true },
+					],
+					manualTriggerTo('Subject'),
+				),
+			);
+			const result = await testStepExecutor(graph).execute(stepRequest(graph, 'n', items({})));
+			expect(result.outputs).toEqual([[{ json: { message: '' } }]]);
+		});
+
+		const graphWithTwoOutputs = (type: string) =>
+			converter.convert(
+				v1Workflow(
+					[
+						{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+						{ id: 'n', name: 'Subject', type, alwaysOutputData: true },
+					],
+					manualTriggerTo('Subject'),
+				),
+			);
+
+		it('leaves an empty first output alone when another output has items', async () => {
+			const graph = graphWithTwoOutputs('test.secondOutputOnly');
+			const result = await testStepExecutor(graph).execute(
+				stepRequest(graph, 'n', items({ a: 1 })),
+			);
+			expect(result.outputs).toEqual([null, [{ json: { a: 1 }, pairedItem: { item: 0 } }]]);
+		});
+
+		it('emits one empty item on the first output when every output is empty', async () => {
+			const graph = graphWithTwoOutputs('test.twoEmptyOutputs');
+			const result = await testStepExecutor(graph).execute(
+				stepRequest(graph, 'n', items({ a: 1 })),
+			);
+			expect(result.outputs).toEqual([[{ json: {}, pairedItem: [{ item: 0, input: 0 }] }], null]);
+		});
+
+		it('emits one empty item when only an undeclared slot has items', async () => {
+			const graph = graphWithTwoOutputs('test.returnsUndeclaredSlot');
+			const result = await testStepExecutor(graph).execute(
+				stepRequest(graph, 'n', items({ a: 1 })),
+			);
+			expect(result.outputs?.[0]).toEqual([{ json: {}, pairedItem: [{ item: 0, input: 0 }] }]);
+		});
+
+		it('leaves the empty output alone when the setting is off', async () => {
+			const graph = graphReturningNothing();
+			const result = await testStepExecutor(graph).execute(
+				stepRequest(graph, 'n', items({ a: 1 })),
+			);
+			expect(result.outputs).toEqual([null]);
+		});
+	});
+
 	it('propagates cleanup errors when the node succeeded', async () => {
 		const graph = graphWith('test.succeedsWithFailingCleanup');
 		const execution = testStepExecutor(graph).execute(stepRequest(graph, 'n', items({ a: 1 })));
@@ -983,6 +1077,7 @@ describe('sub-workflows', () => {
 		graph: subWorkflowGraph,
 		workflow: { id: 'sub-workflow', name: 'Sub-workflow' },
 		triggerOutputs: [[{ json: { a: 1 } }]],
+		resolveErrorWorkflowOnFailure: true,
 	};
 	const input = items({ a: 1 }, { a: 2 });
 	const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -1040,6 +1135,24 @@ describe('sub-workflows', () => {
 			],
 		});
 	});
+
+	it.each([true, false])(
+		'passes resolveErrorWorkflowOnFailure %s from the host into the declaration',
+		async (resolveErrorWorkflowOnFailure) => {
+			const { graph, executor } = executorWith('test.runsSubWorkflow', {
+				resolveSubWorkflow: vi
+					.fn()
+					.mockResolvedValue({ ...resolved, resolveErrorWorkflowOnFailure }),
+			});
+
+			const result = await executor.execute(stepRequest(graph, 'n', input));
+
+			// Read through the engine's declaration type, so a renamed field fails to compile.
+			expect(result.subExecution?.resolveErrorWorkflowOnFailure).toBe(
+				resolveErrorWorkflowOnFailure,
+			);
+		},
+	);
 
 	it('starts a fire-and-forget call as a detached sub-execution and keeps the node outputs', async () => {
 		const { graph, executor } = executorWith('test.firesSubWorkflow');

@@ -32,6 +32,7 @@ import { PrometheusSystemTaskMetricsService } from './system-task-metrics.servic
 import { PrometheusTokenExchangeMetricsService } from './token-exchange-metrics.service';
 import { PrometheusVersionMetricsService } from './version-metrics.service';
 import { PrometheusWebhookAndFormMetricsService } from './webhook-and-form-metrics.service';
+import { PrometheusWorkflowEngineMetricsService } from './workflow-engine-metrics.service';
 import { PrometheusWorkflowExecutionDurationMetricsService } from './workflow-execution-duration-metrics.service';
 import { PrometheusWorkflowInfoMetricsService } from './workflow-info-metrics.service';
 import { PrometheusWorkflowPublicationMetricsService } from './workflow-publication-metrics.service';
@@ -51,6 +52,7 @@ export class PrometheusMetricsService {
 		route: PrometheusRouteMetricsService,
 		roleInstance: PrometheusInstanceRoleMetricsService,
 		activeWorkflow: PrometheusActiveWorkflowMetricsService,
+		workflowEngine: PrometheusWorkflowEngineMetricsService,
 		workflowExecutionDuration: PrometheusWorkflowExecutionDurationMetricsService,
 		workflowStatistics: PrometheusWorkflowStatisticsMetricsService,
 		executionData: PrometheusExecutionDataMetricsService,
@@ -84,6 +86,7 @@ export class PrometheusMetricsService {
 			route,
 			roleInstance,
 			activeWorkflow,
+			workflowEngine,
 			workflowExecutionDuration,
 			workflowStatistics,
 			executionData,

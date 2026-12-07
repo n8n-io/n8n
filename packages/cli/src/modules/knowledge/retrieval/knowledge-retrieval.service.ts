@@ -62,6 +62,15 @@ export class KnowledgeRetrievalService implements KnowledgeRetriever {
 		await this.sandboxProviderProxy.destroy(scope);
 	}
 
+	/** Deletes the sandbox unless the scope still has a file to mirror. */
+	async destroySandboxWithoutFiles(scope: KnowledgeConsumerScope): Promise<void> {
+		if (await this.hasFilesToMirror(scope)) {
+			return;
+		}
+
+		await this.sandboxProviderProxy.destroy(scope);
+	}
+
 	async findFiles(
 		scope: KnowledgeConsumerScope,
 		request: FindKnowledgeFilesRequest,

@@ -15,7 +15,21 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import picocolors from 'picocolors';
 
+import { isPolicyRefusal } from './policy/policy-violation.error';
 import { applySandboxCSP } from './webhooks/webhook-response-headers';
+
+type HasRetryAfter = { retryAfterSeconds(): number | undefined };
+
+function hasRetryAfter(error: Error): error is Error & HasRetryAfter {
+	return 'retryAfterSeconds' in error && typeof error.retryAfterSeconds === 'function';
+}
+
+export function setRetryAfterHeader(res: Response, error: Error): void {
+	if (res.headersSent || !hasRetryAfter(error)) return;
+
+	const seconds = error.retryAfterSeconds();
+	if (seconds !== undefined) res.setHeader('Retry-After', String(seconds));
+}
 
 /**
  * Sends `stream` as the body of `res` and destroys `stream` however the call ends.
@@ -157,6 +171,8 @@ export function sendErrorResponse(res: Response, error: Error) {
 		response.stacktrace = error.stack;
 	}
 
+	setRetryAfterHeader(res, error);
+
 	// res.json() does not override a Content-Type set earlier; force JSON here.
 	res.setHeader('Content-Type', 'application/json');
 	res.status(status).json(response);
@@ -166,6 +182,8 @@ export function sendErrorResponse(res: Response, error: Error) {
 export { isUniqueConstraintError };
 
 export function reportError(error: Error, options?: ReportingOptions) {
+	if (isPolicyRefusal(error)) return;
+
 	if (!isResponseError(error) || error.httpStatusCode > 404) {
 		Container.get(ErrorReporter).error(error, options);
 	}

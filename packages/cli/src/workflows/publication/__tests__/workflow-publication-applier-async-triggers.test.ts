@@ -30,6 +30,7 @@ import type { OwnershipService } from '@/services/ownership.service';
 import type { Telemetry } from '@/telemetry';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { WorkflowPublicationApplier } from '@/workflows/publication/workflow-publication-applier';
+import { WorkflowPublicationLifecycleLock } from '@/workflows/publication/workflow-publication-lifecycle-lock';
 import type { AsyncTriggerRegistrar } from '@/workflows/triggers/async-trigger-registrar';
 import type {
 	NonWebhookTriggerRegistrar,
@@ -102,6 +103,7 @@ describe('WorkflowPublicationApplier with an async trigger registrar', () => {
 		mock<ActivationErrorsService>(),
 		tracing,
 		mock<EventService>(),
+		new WorkflowPublicationLifecycleLock(),
 	);
 
 	const applier = new WorkflowPublicationApplier(

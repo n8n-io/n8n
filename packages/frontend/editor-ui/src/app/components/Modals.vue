@@ -9,7 +9,6 @@ import {
 	DELETE_SECRETS_PROVIDER_MODAL_KEY,
 	FROM_AI_PARAMETERS_MODAL_KEY,
 	IMPORT_CURL_MODAL_KEY,
-	IMPORT_WORKFLOW_URL_MODAL_KEY,
 	VERSIONS_MODAL_KEY,
 	NEW_ASSISTANT_SESSION_MODAL,
 	NPS_SURVEY_MODAL_KEY,
@@ -54,6 +53,7 @@ import {
 } from '@/features/settings/users/users.constants';
 import { COMMUNITY_PLUS_ENROLLMENT_MODAL } from '@/features/settings/usage/usage.constants';
 import {
+	CREATE_FOLDER_MODAL_KEY,
 	DELETE_FOLDER_MODAL_KEY,
 	MOVE_FOLDER_MODAL_KEY,
 } from '@/features/core/folders/folders.constants';
@@ -91,6 +91,9 @@ const CommunityPackageManageConfirmModal = defineAsyncComponent(
 const CommunityPlusEnrollmentModal = defineAsyncComponent(
 	lazyModalLoaders[COMMUNITY_PLUS_ENROLLMENT_MODAL],
 );
+const CreateFolderModal = defineAsyncComponent(
+	async () => await import('@/features/core/folders/components/CreateFolderModal.vue'),
+);
 const CredentialEdit = defineAsyncComponent(lazyModalLoaders[CREDENTIAL_EDIT_MODAL_KEY]);
 const CredentialsSelectModal = defineAsyncComponent(lazyModalLoaders[CREDENTIAL_SELECT_MODAL_KEY]);
 const DebugPaywallModal = defineAsyncComponent(lazyModalLoaders[DEBUG_PAYWALL_MODAL_KEY]);
@@ -110,9 +113,6 @@ const DeleteSecretsProviderModal = defineAsyncComponent(
 const FromAiParametersModal = defineAsyncComponent(lazyModalLoaders[FROM_AI_PARAMETERS_MODAL_KEY]);
 const ImportCurlModal = defineAsyncComponent(lazyModalLoaders[IMPORT_CURL_MODAL_KEY]);
 const BinaryDataViewModal = defineAsyncComponent(lazyModalLoaders[BINARY_DATA_VIEW_MODAL_KEY]);
-const ImportWorkflowUrlModal = defineAsyncComponent(
-	lazyModalLoaders[IMPORT_WORKFLOW_URL_MODAL_KEY],
-);
 const InviteUsersModal = defineAsyncComponent(lazyModalLoaders[INVITE_USER_MODAL_KEY]);
 const PersonalizationModal = defineAsyncComponent(lazyModalLoaders[PERSONALIZATION_MODAL_KEY]);
 const ProjectMoveResourceModal = defineAsyncComponent(
@@ -200,10 +200,6 @@ const TrialIntroModal = defineAsyncComponent(lazyModalLoaders[TRIAL_INTRO_MODAL_
 			<template #default="{ modalName, active, data }">
 				<DuplicateWorkflowDialog :data="data" :is-active="active" :modal-name="modalName" />
 			</template>
-		</ModalRoot>
-
-		<ModalRoot :name="IMPORT_WORKFLOW_URL_MODAL_KEY">
-			<ImportWorkflowUrlModal />
 		</ModalRoot>
 
 		<ModalRoot :name="PERSONALIZATION_MODAL_KEY">
@@ -361,11 +357,7 @@ const TrialIntroModal = defineAsyncComponent(lazyModalLoaders[TRIAL_INTRO_MODAL_
 		</ModalRoot>
 		<ModalRoot :name="PROJECT_MOVE_RESOURCE_MODAL">
 			<template #default="{ modalName, data }">
-				<ProjectMoveResourceModal
-					data-test-id="project-move-resource-modal"
-					:modal-name="modalName"
-					:data="data"
-				/>
+				<ProjectMoveResourceModal :modal-name="modalName" :data="data" />
 			</template>
 		</ModalRoot>
 		<ModalRoot :name="NEW_ASSISTANT_SESSION_MODAL">
@@ -377,6 +369,12 @@ const TrialIntroModal = defineAsyncComponent(lazyModalLoaders[TRIAL_INTRO_MODAL_
 		<ModalRoot :name="COMMUNITY_PLUS_ENROLLMENT_MODAL">
 			<template #default="{ modalName, data }">
 				<CommunityPlusEnrollmentModal :modal-name="modalName" :data="data" />
+			</template>
+		</ModalRoot>
+
+		<ModalRoot :name="CREATE_FOLDER_MODAL_KEY">
+			<template #default="{ modalName, data }">
+				<CreateFolderModal :modal-name="modalName" :data="data" />
 			</template>
 		</ModalRoot>
 
