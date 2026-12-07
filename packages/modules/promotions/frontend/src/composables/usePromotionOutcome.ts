@@ -32,7 +32,8 @@ export function usePromotionOutcome() {
 				pushed: i18n.baseText('promotions.result.pushed', {
 					interpolate: { branch: result.git.branchName },
 				}),
-				viewMergeRequest: i18n.baseText('promotions.result.viewMergeRequest'),
+				mergeRequest: i18n.baseText('promotions.result.mergeRequest'),
+				mergeRequestOpened: i18n.baseText('promotions.result.mergeRequestOpened'),
 				reviewNotRecorded: i18n.baseText('promotions.result.reviewNotRecorded'),
 				notIncluded: notIncludedNote(i18n, result),
 			}),

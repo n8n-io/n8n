@@ -1513,8 +1513,7 @@ describe('PromotionsService', () => {
 				expect(reviewsService.openMergeRequest).not.toHaveBeenCalled();
 				expect(gitlab.warnings).toEqual([
 					{
-						message:
-							'The push succeeded, but n8n could not record the promotion run, so no merge request was opened.',
+						message: 'Pushed, but no merge request was opened.',
 					},
 				]);
 			});

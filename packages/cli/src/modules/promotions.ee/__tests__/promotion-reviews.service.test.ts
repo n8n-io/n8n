@@ -159,7 +159,7 @@ describe('PromotionReviewsService', () => {
 		await expect(service.openMergeRequest(input, actor, push, 'run-1')).resolves.toEqual({
 			warnings: [
 				{
-					message: 'No merge request was opened: GitLab is not available. Try again later.',
+					message: 'No merge request was opened. GitLab is not available. Try again later.',
 				},
 			],
 		});
@@ -172,7 +172,7 @@ describe('PromotionReviewsService', () => {
 		await expect(service.openMergeRequest(input, actor, push, 'run-1')).resolves.toEqual({
 			warnings: [
 				{
-					message: `The merge request ${mergeRequest.web_url} was opened, but n8n could not record the review. Review it on GitLab.`,
+					message: `A merge request (${mergeRequest.web_url}) was opened, but n8n couldn't record the review.`,
 					linkUrl: mergeRequest.web_url,
 				},
 			],

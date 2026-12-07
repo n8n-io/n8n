@@ -464,7 +464,7 @@ export class PromotionsService {
 				warnings: [
 					{
 						message: opensMergeRequest
-							? 'The push succeeded, but n8n could not record the promotion run, so no merge request was opened.'
+							? 'Pushed, but no merge request was opened.'
 							: 'The push succeeded, but n8n could not record the promotion run.',
 					},
 				],
