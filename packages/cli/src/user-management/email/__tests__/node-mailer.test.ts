@@ -1,6 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 import { readFile } from 'fs/promises';
 import Handlebars from 'handlebars';
@@ -54,25 +55,24 @@ describe('NodeMailer', () => {
 	let errorReporter: Mocked<ErrorReporter>;
 
 	beforeEach(() => {
+		Container.reset();
 		errorReporter = mockInstance(ErrorReporter);
-		logger = mock<Logger>();
-		nodeMailer = new NodeMailer(
-			mockInstance(GlobalConfig, {
-				userManagement: {
-					emails: {
-						smtp: {
-							host: 'smtp.test.com',
-							port: 587,
-							secure: false,
-							startTLS: true,
-							sender: 'noreply@test.com',
-							auth: { user: '', pass: '', serviceClient: '', privateKey: '' },
-						},
+		logger = mockInstance(Logger);
+		mockInstance(GlobalConfig, {
+			userManagement: {
+				emails: {
+					smtp: {
+						host: 'smtp.test.com',
+						port: 587,
+						secure: false,
+						startTLS: true,
+						sender: 'noreply@test.com',
+						auth: { user: '', pass: '', serviceClient: '', privateKey: '' },
 					},
 				},
-			}),
-			logger,
-		);
+			},
+		});
+		nodeMailer = Container.get(NodeMailer);
 
 		mockTransport = mock<Transporter>();
 		mockTransport.sendMail.mockResolvedValue(undefined);

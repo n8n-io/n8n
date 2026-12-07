@@ -371,6 +371,28 @@ describe('TaskBrokerServer', () => {
 				expect(socket.write).toHaveBeenCalledWith('HTTP/1.1 500 Internal Server Error\r\n\r\n');
 				expect(socket.destroy).toHaveBeenCalled();
 			});
+
+			it('should omit requestUrl when request.url is undefined and still report the 500 error', async () => {
+				const { server, errorReporter } = createServer();
+				const socket = createSocket();
+
+				// @ts-expect-error Private property
+				await server.handleUpgradeRequest(
+					mock<TaskBrokerServerInitRequest>({
+						url: undefined,
+						headers: {},
+					}),
+					socket,
+					Buffer.from(''),
+				);
+
+				expect(errorReporter.error).toHaveBeenCalledTimes(1);
+				expect(errorReporter.error).toHaveBeenCalledWith(expect.any(Error), {
+					extra: {},
+				});
+				expect(socket.write).toHaveBeenCalledWith('HTTP/1.1 500 Internal Server Error\r\n\r\n');
+				expect(socket.destroy).toHaveBeenCalled();
+			});
 		});
 	});
 });

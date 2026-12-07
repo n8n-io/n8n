@@ -263,11 +263,18 @@ describe('WorkflowIndexService', () => {
 						prompt: 'private customer text',
 					},
 				}),
+				createNode({
+					id: 'node-3',
+					type: 'n8n-nodes-base.executeWorkflow',
+					parameters: {
+						workflowId: ['secret-array-value'],
+					},
+				}),
 			]);
 
 			await service.updateIndexForDraft(workflow);
 
-			expect(mockErrorReporter.warn).toHaveBeenCalledTimes(2);
+			expect(mockErrorReporter.warn).toHaveBeenCalledTimes(3);
 			expect(mockErrorReporter.warn).toHaveBeenNthCalledWith(
 				1,
 				'While indexing, could not determine called workflow ID from n8n-nodes-base.executeWorkflow node node-1',
@@ -288,11 +295,22 @@ describe('WorkflowIndexService', () => {
 					},
 				},
 			);
+			expect(mockErrorReporter.warn).toHaveBeenNthCalledWith(
+				3,
+				'While indexing, could not determine called workflow ID from n8n-nodes-base.executeWorkflow node node-3',
+				{
+					extra: {
+						nodeType: 'n8n-nodes-base.executeWorkflow',
+						workflowIdValueType: 'array',
+					},
+				},
+			);
 
 			const serializedCalls = JSON.stringify(mockErrorReporter.warn.mock.calls);
 			expect(serializedCalls).not.toContain('alice@example.com');
 			expect(serializedCalls).not.toContain('secret-token-value');
 			expect(serializedCalls).not.toContain('private customer text');
+			expect(serializedCalls).not.toContain('secret-array-value');
 			expect(serializedCalls).not.toContain('customerEmail');
 		});
 
