@@ -1325,6 +1325,18 @@ describe('InstanceAiSettingsService', () => {
 			expect(service.isInstanceAiEnabled()).toBe(true);
 		});
 
+		it('keeps the plan default and warns when the keep-on query fails', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			threadRepository.exists.mockRejectedValue(new Error('db down'));
+
+			await expect(service.loadFromDb()).resolves.toBeUndefined();
+
+			expect(service.isInstanceAiEnabled()).toBe(false);
+			expect(logger.warn).toHaveBeenCalledWith('Failed to keep n8n Assistant on at startup', {
+				error: 'db down',
+			});
+		});
+
 		it('does not overwrite a choice saved before it got the lock', async () => {
 			license.isEnterprisePlan.mockReturnValue(true);
 			threadRepository.exists.mockResolvedValue(true);

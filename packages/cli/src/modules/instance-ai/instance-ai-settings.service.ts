@@ -425,7 +425,13 @@ export class InstanceAiSettingsService {
 		if (sandboxStatus.unavailableReason) {
 			logger.warn(`Sandbox unavailable: ${sandboxStatus.unavailableReason}`);
 		}
-		await this.keepEnabledIfInUse();
+		try {
+			await this.keepEnabledIfInUse();
+		} catch (error) {
+			logger.warn('Failed to keep n8n Assistant on at startup', {
+				error: ensureError(error).message,
+			});
+		}
 	}
 
 	/**
