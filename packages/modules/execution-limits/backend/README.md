@@ -31,6 +31,14 @@ Read usage through `ExecutionUsageService` only, so each reader sees the same co
 The usage API reads through `ExecutionLimitsService.getInstanceUsage()`. That method is
 the one place that selects the period unit and the limit for the instance usage.
 
+The project usage API reads through `ExecutionLimitsService.getProjectUsage()`. It selects
+the policy of the project with `resolveProjectPolicies`, the same rule as the limit check,
+and counts the project over the period of its policy.
+
+- A team project with no policy has no period to count over, so its usage and its limits are
+  `null`.
+- A personal project is not found, because it cannot have a policy yet.
+
 A period is a sum of UTC days. A week starts on Monday. Main and webhook processes hold
 the usage in memory, and a timer reloads it every 5 seconds. The count can be up to
 about 10 seconds old. If a reload fails, the last count stays in use until a reload
@@ -63,8 +71,8 @@ audit. Each policy write still reloads the limits in memory.
 - A `null` maximum is no limit. A new or changed limit cannot be above the instance limit
   when its period fits in the instance period: the same period, or a day. A week does not
   fit in a month. A lower instance limit is accepted later, and the policy stays as it is.
-- A new team project gets no policy. It still gets a row in `project_execution_limit` from
-  `defaultProjectMaxExecutions`, but nothing reads that table, so the row sets no limit.
+- A new team project gets the policy of the `newProjects` scope when the instance is licensed.
+  A later change to that scope keeps current projects as they are.
 - A deleted policy removes its assignments.
 - A project delete takes no lock when the project has no policy. Project-specific limits
   that are set on the project at the same moment can stay as a policy with no project. It

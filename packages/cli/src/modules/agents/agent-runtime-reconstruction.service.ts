@@ -1113,6 +1113,7 @@ export class AgentRuntimeReconstructionService {
 						config.model,
 						config.credential,
 						credentialProvider,
+						{ responsesApiEnabled: config.config?.responsesApiEnabled },
 					)
 				: config.model;
 			return {
@@ -1537,7 +1538,7 @@ export class AgentRuntimeReconstructionService {
 		throwIfAborted(abortSignal);
 		agent.nativeToolDeferral({ eagerToolNames: harnessEagerToolNames(params) });
 
-		agent.tool(createGetEnvironmentTool());
+		agent.tool(createGetEnvironmentTool(params.instrumentation?.pinnedClock));
 		const parentWorkspaceHandle = await this.attachWorkspaceAndKnowledge(params);
 		throwIfAborted(abortSignal);
 		if (runtimeProfile === 'top-level') {

@@ -61,7 +61,10 @@ export class PromotionCredentialSelectionService {
 		}
 	}
 
-	/** The credentials of the project that the user cannot read. Apply refuses to select them. */
+	/**
+	 * The credentials of the project that the user cannot read. The Apply preview hides them, and
+	 * Apply refuses to select them.
+	 */
 	async findUnreadableOwnedIds(
 		user: User,
 		projectId: string,

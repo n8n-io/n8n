@@ -1,5 +1,5 @@
 import { InvalidGrantError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import { Logger } from '@n8n/backend-common';
+import type { Logger } from '@n8n/backend-common';
 import { testDb, testModules } from '@n8n/backend-test-utils';
 import { AuthIdentity, type Person, User, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { mock } from 'vitest-mock-extended';
 
 import {
+	type EventService,
 	ProtectedResourceRegistry,
 	type UrlService,
 	UserDeactivationHooks,
@@ -110,6 +111,7 @@ beforeAll(async () => {
 		registry,
 		urls,
 		gate,
+		mock<EventService>(),
 	);
 	server = new OAuthServerService(
 		mock(),

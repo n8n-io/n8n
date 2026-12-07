@@ -10,6 +10,7 @@ import {
 	getMcpServersSettings,
 	getToolDetail,
 	listMcpServerToolCalls,
+	trackMcpServerPublicShareClick,
 	updateMcpServersSettings,
 } from '../mcp-servers.api';
 
@@ -127,6 +128,19 @@ describe('settings requests', () => {
 		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'PUT', '/mcp-servers/settings', {
 			enabled: false,
 		});
+	});
+	it('posts signed-out share page clicks to the public click endpoint', async () => {
+		await trackMcpServerPublicShareClick(context, 'sales-tools', {
+			client: 'cursor',
+			method: 'deep_link',
+		});
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'POST',
+			'/mcp-servers/share/sales-tools/public/click',
+			{ client: 'cursor', method: 'deep_link' },
+		);
 	});
 });
 

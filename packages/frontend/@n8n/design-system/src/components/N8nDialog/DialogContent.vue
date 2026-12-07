@@ -115,11 +115,13 @@ const needsFallbackDescription = computed(() => !!props.ariaDescription);
  * It is mounted outside the dialog, so a click on it looks like an outside click.
  *
  * Element Plus dropdowns teleport to the body. CodeMirror suggestion tooltips
- * mount in `#cm-tooltip-container`.
+ * mount in `#cm-tooltip-container`. Toasts mount on the body too. Closing a
+ * toast must not close the dialog.
  *
  * TODO: Drop the Element Plus selectors once those components use Reka UI.
  */
-const PORTALED_INTERACTIVE_SELECTOR = '.el-popper, .el-select-dropdown, .el-overlay, .cm-tooltip';
+const PORTALED_INTERACTIVE_SELECTOR =
+	'.el-popper, .el-select-dropdown, .el-overlay, .el-notification, .cm-tooltip';
 
 function handleInteractOutside(e: Event) {
 	const target = e.target instanceof Element ? e.target : null;
@@ -363,6 +365,7 @@ function handleEscapeKeyDown(event: KeyboardEvent) {
    That closes a CodeMirror suggestion list without applying the selected value,
    and the list cannot scroll. */
 .el-popper,
+.el-notification,
 .cm-tooltip {
 	pointer-events: auto;
 }

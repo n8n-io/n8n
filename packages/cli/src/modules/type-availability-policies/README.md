@@ -494,6 +494,14 @@ it does not fail the next write of another admin. A stale `version` still fails 
 the `409` for several attachments or a shared document does not apply, because the call changes
 no document.
 
+The response holds the policy that the call left, and `access`: the access of each type under that
+version, in the shape of the matching `GET .../access`. The node instance route takes the same
+`includeUninstalledCommunityTypes` query as its read. The server evaluates the access from the
+rules that it wrote, not from a new read, so `access` always has the version of the response and
+the client needs no second read. The inputs that can fail (the instance policy of a project write,
+the hidden types, the community node catalog) are read before the write, so that a saved change
+does not return an error.
+
 ### Usage counts of each credential type
 
 `GET /credential-type-policies/usage` and `GET /projects/:projectId/credential-type-policies/usage`

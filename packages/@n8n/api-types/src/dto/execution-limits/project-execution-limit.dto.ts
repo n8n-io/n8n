@@ -1,0 +1,112 @@
+import '../../openapi-extend';
+import { z } from 'zod';
+
+import {
+	executionLimitMaxExecutionsSchema,
+	executionLimitPeriodUnitSchema,
+	executionLimitPolicyIdSchema,
+	type ExecutionLimitPeriodUnit,
+} from '../../schemas/execution-limit-settings.schema';
+import { Z } from '../../zod-class';
+
+const projectExecutionLimitShape = {
+	source: z.enum(['none', 'project', 'policy']).openapi({
+		description:
+			'Where the limit of the project comes from: `none` (no limit), `project` (the limits of this project only) or `policy` (a named policy).',
+		example: 'policy',
+	}),
+	policyId: z.string().nullable().openapi({
+		format: 'uuid',
+		description: 'The ID of the named policy when `source` is `policy`, else null.',
+	}),
+	policyName: z.string().nullable().openapi({
+		description: 'The name of the named policy when `source` is `policy`, else null.',
+		example: 'Standard team',
+	}),
+	periodUnit: executionLimitPeriodUnitSchema.nullable().openapi({
+		description:
+			'The period over which the project counts its executions. Null when `source` is `none`.',
+		example: 'month',
+	}),
+	maxExecutions: executionLimitMaxExecutionsSchema.nullable().openapi({
+		description: 'Maximum executions of the project per period, or null for no limit.',
+		example: 10_000,
+	}),
+};
+
+/** The limit that applies to one project, and where it comes from. */
+export class ProjectExecutionLimitDto extends Z.class(projectExecutionLimitShape) {}
+
+const putProjectExecutionLimitSchema = z.discriminatedUnion('source', [
+	z
+		.object({
+			source: z.literal('project'),
+			periodUnit: executionLimitPeriodUnitSchema.openapi({
+				description: 'The period over which the project counts its executions.',
+				example: 'month',
+			}),
+			maxExecutions: executionLimitMaxExecutionsSchema.nullable().openapi({
+				description: 'Maximum executions of the project per period, or null for no limit.',
+				example: 10_000,
+			}),
+		})
+		.strict()
+		.openapi({ description: 'Limits for this project only.' }),
+	z
+		.object({
+			source: z.literal('policy'),
+			policyId: executionLimitPolicyIdSchema.openapi({
+				format: 'uuid',
+				description: 'The ID of the named policy to give to the project.',
+			}),
+		})
+		.strict()
+		.openapi({ description: 'A named policy.' }),
+]);
+
+/** `source: project` sets limits for this project only, `source: policy` gives it a named policy. */
+export type PutProjectExecutionLimitDto = z.infer<typeof putProjectExecutionLimitSchema>;
+export const PutProjectExecutionLimitDto = class {
+	static schema = putProjectExecutionLimitSchema;
+
+	static safeParse(data: unknown) {
+		return putProjectExecutionLimitSchema.safeParse(data);
+	}
+
+	static parse(data: unknown): PutProjectExecutionLimitDto {
+		return putProjectExecutionLimitSchema.parse(data);
+	}
+};
+
+/** The limit of one project as the module resolves it. A `null` policy name means own limits. */
+export type ResolvedProjectLimit = {
+	periodUnit: ExecutionLimitPeriodUnit;
+	maxExecutions: number | null;
+	policy: { id: string; name: string | null };
+};
+
+/** `null` means the project has no limit. */
+export function toProjectExecutionLimit(
+	limit: ResolvedProjectLimit | null,
+): ProjectExecutionLimitDto {
+	if (!limit) {
+		return {
+			source: 'none',
+			policyId: null,
+			policyName: null,
+			periodUnit: null,
+			maxExecutions: null,
+		};
+	}
+
+	const { policy, periodUnit, maxExecutions } = limit;
+	const isNamed = policy.name !== null;
+
+	return {
+		source: isNamed ? 'policy' : 'project',
+		policyId: isNamed ? policy.id : null,
+		policyName: policy.name,
+		periodUnit,
+		maxExecutions,
+	};
+}

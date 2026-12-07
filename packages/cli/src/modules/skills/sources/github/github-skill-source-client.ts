@@ -139,6 +139,23 @@ export class GitHubSkillSourceClient extends SkillSourceClient {
 
 	private readonly heads = new Map<string, Promise<string>>();
 
+	private readonly catalogDownloads = pLimit(2);
+	private readonly catalogFiles = new LRUCache<string, string>({
+		maxSize: 4 * 1024 * 1024,
+		sizeCalculation: (text) => Math.max(1, Buffer.byteLength(text)),
+		fetchMethod: async (url) => {
+			const file = await this.catalogDownloads(
+				async () =>
+					await this.send({ url, method: 'GET', disableFollowRedirect: true }, undefined, {
+						bytes: this.archiveLimits.maxFileBytes,
+						reason: 'archive_too_large',
+						message: 'The catalog file is too large.',
+					}),
+			);
+			return file.toString('utf8');
+		},
+	});
+
 	/**
 	 * Archives by commit and folder. An expired entry is dropped on its own, so it frees its
 	 * memory. A pending download has size 1 until it resolves.
@@ -158,6 +175,11 @@ export class GitHubSkillSourceClient extends SkillSourceClient {
 	constructor(outboundHttp: OutboundHttp) {
 		super();
 		this.http = outboundHttp.requests({ timeout: TIMEOUT_MS, headers: { 'User-Agent': 'n8n' } });
+	}
+
+	async readPublicFile(repositoryUrl: string, revision: string, path: string): Promise<string> {
+		const { owner, repository } = parseGitHubLink(repositoryUrl);
+		return await this.catalogFiles.forceFetch(publicFileUrl(owner, repository, revision, path));
 	}
 
 	handles(input: string): boolean {
@@ -521,7 +543,7 @@ export class GitHubSkillSourceClient extends SkillSourceClient {
 					}
 				: {
 						// Public file reads do not count against the REST API rate limit.
-						url: `https://raw.githubusercontent.com/${o}/${r}/${sha}/${file.split('/').map(encodeURIComponent).join('/')}`,
+						url: publicFileUrl(owner, repository, sha, file),
 					};
 		const tooLarge = archiveTooLarge(path);
 		const deadline = new AbortController();
@@ -661,6 +683,7 @@ export class GitHubSkillSourceClient extends SkillSourceClient {
 			body?: Buffer;
 			headers?: Record<string, string>;
 			abortSignal?: AbortSignal;
+			disableFollowRedirect?: boolean;
 		},
 		auth: SkillSourceAuth | undefined,
 		limit: ResponseLimit,
@@ -687,6 +710,11 @@ export class GitHubSkillSourceClient extends SkillSourceClient {
 		if (!isSuccess(statusCode)) throwForStatus(statusCode, headers, auth);
 		return Buffer.from(response.body as ArrayBuffer);
 	}
+}
+
+function publicFileUrl(owner: string, repository: string, revision: string, path: string) {
+	const segments = [owner, repository, revision, ...path.split('/')];
+	return `https://raw.githubusercontent.com/${segments.map(encodeURIComponent).join('/')}`;
 }
 
 function isSuccess(statusCode: number): boolean {
