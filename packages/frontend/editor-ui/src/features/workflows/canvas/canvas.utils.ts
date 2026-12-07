@@ -16,7 +16,7 @@ import type {
 	CanvasNodeDefaultRenderLabelSize,
 } from './canvas.types';
 import { CanvasConnectionMode } from './canvas.types';
-import type { Connection } from '@xyflow/vue';
+import { Position, type Connection, type InternalNode, type XYPosition } from '@xyflow/vue';
 import { isValidCanvasConnectionMode, isValidNodeConnectionType } from '@/app/utils/typeGuards';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import { NODE_MIN_INPUT_ITEMS_COUNT } from '@/app/constants';
@@ -468,4 +468,33 @@ export function shouldIgnoreCanvasShortcut(
 		el.closest('[role="dialog"]') !== null ||
 		el.closest('.ignore-key-press-canvas') !== null
 	);
+}
+
+/**
+ * Returns where an edge ends on its target handle, in flow coordinates, as Vue Flow draws it.
+ * Vue Flow 2 edges do not hold this position. Returns `undefined` when Vue Flow has not
+ * measured the handle.
+ */
+export function getEdgeTargetPosition(
+	edge: { targetHandle?: string | null },
+	targetNode: InternalNode | undefined,
+): XYPosition | undefined {
+	const handleBounds = targetNode?.internals.handleBounds;
+	const handle = [...(handleBounds?.target ?? []), ...(handleBounds?.source ?? [])].find(
+		({ id }) => id === edge.targetHandle,
+	);
+	if (!targetNode || !handle) return undefined;
+
+	const x = targetNode.internals.positionAbsolute.x + handle.x;
+	const y = targetNode.internals.positionAbsolute.y + handle.y;
+	switch (handle.position) {
+		case Position.Top:
+			return { x: x + handle.width / 2, y };
+		case Position.Bottom:
+			return { x: x + handle.width / 2, y: y + handle.height };
+		case Position.Right:
+			return { x: x + handle.width, y: y + handle.height / 2 };
+		default:
+			return { x, y: y + handle.height / 2 };
+	}
 }

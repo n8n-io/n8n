@@ -77,7 +77,6 @@ import {
 	getNodesBounds,
 	MarkerType,
 	MiniMap,
-	Position,
 	storeToRefs,
 	useVueFlow,
 	useVueFlowStore,
@@ -92,6 +91,7 @@ import {
 } from 'n8n-workflow';
 import {
 	createCanvasConnectionHandleString,
+	getEdgeTargetPosition,
 	shouldIgnoreCanvasShortcut,
 	type CanvasRenderData,
 } from '../canvas.utils';
@@ -147,6 +147,9 @@ import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
 import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
 
 const $style = useCssModule();
+
+// The root is a slots provider, not VueFlow, so pass the class and style of callers to VueFlow
+defineOptions({ inheritAttrs: false });
 
 type NodeDragEvent = VueFlowNodeDragEvent<CanvasNodeOrGroup>;
 type NodeMouseEvent = VueFlowNodeMouseEvent<CanvasNodeOrGroup>;
@@ -1282,7 +1285,22 @@ function getDeleteWholeGroupIds() {
 // Last header-click toggle, for double-click suppression in onNodeClick.
 let lastHeaderToggle: { groupId: string; at: number } | undefined;
 
+// Where the last pointer press on the canvas was. Vue Flow 2 also reports a click after a drag
+// that did not move the node, for example a drag smaller than the snap grid. Vue Flow 1 did not.
+let lastPointerDownPosition: XYPosition | undefined;
+
+function onCanvasPointerDown(event: PointerEvent) {
+	lastPointerDownPosition = { x: event.clientX, y: event.clientY };
+}
+
+function hasPointerMovedSincePress(event: MouseEvent | TouchEvent) {
+	if (!lastPointerDownPosition || !(event instanceof MouseEvent)) return false;
+	return event.clientX !== lastPointerDownPosition.x || event.clientY !== lastPointerDownPosition.y;
+}
+
 function onNodeClick({ event, node }: NodeMouseEvent) {
+	if (hasPointerMovedSincePress(event)) return;
+
 	if (isCanvasGroupNode(node)) {
 		// Modifier clicks keep VueFlow's multi-select behavior (cmd/ctrl+click).
 		if (event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -1588,24 +1606,6 @@ onEdgeMouseEnter(({ edge }) => {
 	edgesHoveredById.value = { [edge.id]: true };
 });
 
-/** Returns the y coordinate where an edge ends, at its target handle. */
-function getEdgeTargetY(edge: CanvasConnection): number | undefined {
-	const targetNode = getInternalNode(edge.target);
-	const handleBounds = targetNode?.internals.handleBounds;
-	const handle = [...(handleBounds?.target ?? []), ...(handleBounds?.source ?? [])].find(
-		({ id }) => id === edge.targetHandle,
-	);
-	if (!targetNode || !handle) return undefined;
-
-	const offsetInHandle =
-		handle.position === Position.Top
-			? 0
-			: handle.position === Position.Bottom
-				? handle.height
-				: handle.height / 2;
-	return targetNode.internals.positionAbsolute.y + handle.y + offsetInHandle;
-}
-
 onEdgeMouseMove(
 	useThrottleFn(({ edge, event }: EdgeMouseEvent<CanvasConnection>) => {
 		const type = edge.data?.source.type;
@@ -1613,7 +1613,7 @@ onEdgeMouseMove(
 			return;
 		}
 
-		const targetY = getEdgeTargetY(edge);
+		const targetY = getEdgeTargetPosition(edge, getInternalNode(edge.target))?.y;
 		if (targetY === undefined) {
 			return;
 		}
@@ -1719,7 +1719,9 @@ function onClickPane(event: MouseEvent) {
 
 async function onFitBounds(nodes: CanvasNodeOrGroup[]) {
 	const internalNodes = nodes.map(({ id }) => getInternalNode(id)).filter(isPresent);
-	await fitBounds(getNodesBounds(internalNodes), { padding: FIT_BOUNDS_PADDING });
+	await fitBounds(getNodesBounds(internalNodes, { nodeLookup: vueFlowStore.nodeLookup }), {
+		padding: FIT_BOUNDS_PADDING,
+	});
 }
 
 async function onFitView() {
@@ -1747,10 +1749,10 @@ async function onResetZoom() {
 }
 
 function onPaneMove({ event }: { event: unknown }) {
-	// The event object is either D3ZoomEvent or WheelEvent.
-	// Here I'm ignoring D3ZoomEvent because it's not necessarily followed by a moveEnd event.
-	// This can be simplified once https://github.com/bcakmakoglu/vue-flow/issues/1908 is resolved
-	if (isInPanningMode.value || event instanceof WheelEvent) {
+	// Show the minimap when the user pans: in panning mode, or with a wheel that does not zoom.
+	// A wheel with Ctrl or Meta, or a trackpad pinch, zooms.
+	const isWheelPan = event instanceof WheelEvent && !event.ctrlKey && !event.metaKey;
+	if (isInPanningMode.value || isWheelPan) {
 		isPaneMoving.value = true;
 	}
 }
@@ -1759,12 +1761,13 @@ function onPaneMoveEnd() {
 	isPaneMoving.value = false;
 }
 
-function onViewportChange() {
-	emit('viewport:change', viewport.value, dimensions.value);
+// Vue Flow 2 emits `viewport-change` before it updates its store, so use the viewport of the event
+function onViewportChange(nextViewport: Viewport = viewport.value) {
+	emit('viewport:change', nextViewport, dimensions.value);
 }
 
 // The viewport boundaries change when the pane resizes, also when the transform stays the same
-watch(dimensions, onViewportChange);
+watch(dimensions, () => onViewportChange());
 
 // #AI-716: Due to a bug in vue-flow reactivity, the node data is not updated when the node is added
 // resulting in outdated data. We use this computed property as a workaround to get the latest node data.
@@ -2305,6 +2308,7 @@ defineExpose({
 
 		<template #default>
 			<VueFlow
+				v-bind="$attrs"
 				:node-types="CANVAS_NODE_TYPES"
 				:edge-types="CANVAS_EDGE_TYPES"
 				:id="id"
@@ -2356,6 +2360,7 @@ defineExpose({
 				@dragover="onDragOver"
 				@drop="onDrop"
 				@viewport-change="onViewportChange"
+				@pointerdown.capture="onCanvasPointerDown"
 			>
 				<template #connection-line="connectionLineProps">
 					<CanvasConnectionLine v-bind="connectionLineProps" />

@@ -22,6 +22,7 @@ import {
 	type CanvasEventBusEvents,
 	type CanvasGroupNode,
 	type CanvasNode,
+	type CanvasNodeMoveEvent,
 	type CanvasNodeOrGroup,
 } from '../canvas.types';
 import {
@@ -68,7 +69,7 @@ import { mockedStore } from '@/__tests__/utils';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { defaultSettings } from '@n8n/frontend-test-utils';
 import { NodeConnectionTypes } from 'n8n-workflow';
-import { DEFAULT_NODE_SIZE, NODE_X_SPACING } from '@/app/utils/nodeViewUtils';
+import { DEFAULT_NODE_SIZE, GRID_SIZE, NODE_X_SPACING } from '@/app/utils/nodeViewUtils';
 
 // Instantiates a store that derives the workflow id from the route. These tests run
 // without a router, so resolve the id directly.
@@ -1547,6 +1548,9 @@ describe('Canvas', () => {
 		// The position that Vue Flow dragged and snapped the node to
 		const draggedPosition = getTestVueFlow().getNode('1')?.position;
 		expect(draggedPosition).not.toEqual({ x: 100, y: 100 });
+		// Vue Flow snaps the dragged node to the grid
+		expect(draggedPosition!.x % GRID_SIZE).toBe(0);
+		expect(draggedPosition!.y % GRID_SIZE).toBe(0);
 		expect(emitted()['update:nodes:position']).toEqual([
 			[
 				[
@@ -3324,6 +3328,10 @@ describe('Canvas', () => {
 
 		it('does not change a node or an edge object in place', async () => {
 			const errors: unknown[] = [];
+			workflowDocumentStore.setNodes([
+				createTestNode({ id: 'node-1', name: 'Node 1', position: [0, 0] }),
+				createTestNode({ id: 'node-2', name: 'Node 2', position: [160, 0] }),
+			]);
 			workflowDocumentStore.setNodeGroups([
 				{ id: 'g1', name: 'Group 1', nodeIds: ['node-1', 'node-2'] },
 			]);
@@ -3344,7 +3352,7 @@ describe('Canvas', () => {
 				createCanvasConnection(node2, node3),
 			];
 
-			const { container, rerender } = renderComponent({
+			const { container, emitted, rerender } = renderComponent({
 				props: { nodes: [node1, node2, node3, group], connections },
 				global: {
 					provide: { [NodeGroupViewKey as symbol]: createNodeGroupViewMock(false) },
@@ -3389,6 +3397,9 @@ describe('Canvas', () => {
 				node: moved(dragged, 40),
 				nodes: [moved(dragged, 40)],
 			});
+			expect(emitted<[CanvasNodeMoveEvent[]]>()['update:nodes:position']?.at(-1)?.[0]).toEqual([
+				{ id: 'node-1', position: moved(dragged, 40).position },
+			]);
 
 			// Drag the group by its title bar
 			const titleBar = vueFlow.getNode(group.id)!;
@@ -3403,6 +3414,11 @@ describe('Canvas', () => {
 				node: moved(titleBar, 80),
 				nodes: [moved(titleBar, 80)],
 			});
+			// Dragging the title bar moves the members of the group
+			expect(emitted<[CanvasNodeMoveEvent[]]>()['update:nodes:position']?.at(-1)?.[0]).toEqual([
+				{ id: 'node-1', position: { x: 80, y: 0 } },
+				{ id: 'node-2', position: { x: 240, y: 0 } },
+			]);
 
 			// Update the props with new objects, as the mapping does after a workflow change
 			await rerender({
@@ -3449,6 +3465,98 @@ describe('Canvas', () => {
 			await rerender({ nodes: [{ ...hiddenNode, hidden: undefined }] });
 
 			await waitFor(() => expect(updateNodeInternals).toHaveBeenCalledWith(['node-1']));
+		});
+
+		it('shows the minimap for a wheel pan but not for a wheel zoom', async () => {
+			const { container, getByTestId } = renderComponent({
+				props: { nodes: [createCanvasNodeElement({ id: 'node-1' })] },
+			});
+			await waitFor(() => expect(container.querySelector('.vue-flow')).toBeInTheDocument());
+			const vueFlow = getTestVueFlow();
+			const viewport = { x: 0, y: 0, zoom: 1 };
+
+			await vueFlow.emits.move({ event: new WheelEvent('wheel', { ctrlKey: true }), viewport });
+			await nextTick();
+			expect(getByTestId('canvas-minimap')).not.toBeVisible();
+
+			await vueFlow.emits.move({ event: new WheelEvent('wheel'), viewport });
+			await waitFor(() => expect(getByTestId('canvas-minimap')).toBeVisible());
+		});
+
+		it('emits the viewport after a change, not the viewport before it', async () => {
+			const { container, emitted } = renderComponent({
+				props: { nodes: [createCanvasNodeElement({ id: 'node-1' })] },
+			});
+			await waitFor(() => expect(container.querySelector('.vue-flow')).toBeInTheDocument());
+
+			await getTestVueFlow().setViewport({ x: 10, y: 20, zoom: 1.5 });
+
+			await waitFor(() =>
+				expect(emitted<[{ zoom: number }]>()['viewport:change']?.at(-1)?.[0]).toEqual({
+					x: 10,
+					y: 20,
+					zoom: 1.5,
+				}),
+			);
+		});
+
+		it('keeps a multi-selection when the pointer moved between press and click', async () => {
+			const nodes = [
+				createCanvasNodeElement({ id: 'node-1' }),
+				createCanvasNodeElement({ id: 'node-2', position: { x: 300, y: 100 } }),
+			];
+			const { container } = renderComponent({ props: { nodes } });
+			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
+			const vueFlow = getTestVueFlow();
+			vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!, vueFlow.getNode('node-2')!]);
+			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(2));
+			const nodeElement = container.querySelector('[data-id="node-1"]')!;
+
+			// A drag smaller than the snap grid moves no node, so Vue Flow still reports a click
+			await fireEvent.pointerDown(nodeElement, { clientX: 10, clientY: 10 });
+			await fireEvent.click(nodeElement, { clientX: 14, clientY: 13 });
+			await nextTick();
+			expect(vueFlow.getSelectedNodes.value).toHaveLength(2);
+
+			await fireEvent.pointerDown(nodeElement, { clientX: 10, clientY: 10 });
+			await fireEvent.click(nodeElement, { clientX: 10, clientY: 10 });
+			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(1));
+		});
+
+		it('passes the class of the caller to Vue Flow', async () => {
+			const { container } = renderComponent({ props: { class: 'caller-class' } });
+
+			await waitFor(() => expect(container.querySelector('.vue-flow')).toHaveClass('caller-class'));
+		});
+
+		it('reconciles the group selection when the members of a group change', async () => {
+			workflowDocumentStore.setNodeGroups([
+				{ id: 'g1', name: 'Group 1', nodeIds: ['node-1', 'node-2'] },
+			]);
+			const nodes = [
+				createCanvasNodeElement({ id: 'node-1' }),
+				createCanvasNodeElement({ id: 'node-2', position: { x: 200, y: 0 } }),
+				createCanvasNodeElement({ id: 'node-3', position: { x: 400, y: 0 } }),
+			];
+			const group = createCanvasGroupNode({ nodeIds: ['node-1', 'node-2'] });
+			const { container, rerender } = renderComponent({
+				props: { nodes: [...nodes, group] },
+				global: { provide: { [NodeGroupViewKey as symbol]: createNodeGroupViewMock(false) } },
+			});
+			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(4));
+			const vueFlow = getTestVueFlow();
+			vueFlow.addSelectedNodes([vueFlow.getNode(group.id)!]);
+			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(3));
+
+			// node-3 joins the group but is not selected, so the group is no longer fully selected
+			workflowDocumentStore.setNodeGroups([
+				{ id: 'g1', name: 'Group 1', nodeIds: ['node-1', 'node-2', 'node-3'] },
+			]);
+			await rerender({
+				nodes: [...nodes, createCanvasGroupNode({ nodeIds: ['node-1', 'node-2', 'node-3'] })],
+			});
+
+			await waitFor(() => expect(vueFlow.getNode(group.id)?.selected).toBe(false));
 		});
 
 		it('emits the id of a node that is selected', async () => {

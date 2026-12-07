@@ -52,10 +52,15 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 	// stays the same. Reconcile only when the selected ids change.
 	const selectedIdsKey = computed(() => [...selectedIds.value].sort().join('|'));
 
+	// Mounted group title bars with their members, so that a change of members reconciles too
 	const mountedGroupNodeIdsKey = computed(() =>
 		nodes.value
 			.filter(isCanvasGroupNode)
-			.map((node) => node.id)
+			.map((node) => {
+				const groupId = parseCanvasGroupNodeId(node.id);
+				const memberIds = groupId === undefined ? [] : (deps.getGroupById(groupId)?.nodeIds ?? []);
+				return `${node.id}:${memberIds.join(',')}`;
+			})
 			.sort()
 			.join('|'),
 	);

@@ -38,7 +38,9 @@ export function useCanvasNodeHover(
 						return [];
 					}
 
-					const nodeRect = getNodesBounds([vueFlowNode]);
+					const nodeRect = getNodesBounds([vueFlowNode], {
+						nodeLookup: vueFlowState.nodeLookup,
+					});
 					const hitBox = getHitBox(nodeRect);
 
 					if (

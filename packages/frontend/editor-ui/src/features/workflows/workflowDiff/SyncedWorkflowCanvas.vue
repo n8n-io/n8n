@@ -133,8 +133,10 @@ watch(selectedDetailId, (id) => {
 	const desiredPixelPadding = height * 5;
 	const nodeBoundingSize = Math.max(width, height);
 	const paddingRatio = desiredPixelPadding / nodeBoundingSize;
-	// Vue Flow 2 reads a number as pixels. Convert the ratio to the percentage that gives the same space.
-	const padding: PaddingWithUnit = `${(paddingRatio / (2 * (1 + paddingRatio))) * 100}%`;
+	// Vue Flow 2 reads a number as pixels. Convert the ratio to the percentage that gives the same
+	// space. A node that Vue Flow has not measured yet has no size, so it gets the default padding.
+	const padding: PaddingWithUnit | undefined =
+		nodeBoundingSize > 0 ? `${(paddingRatio / (2 * (1 + paddingRatio))) * 100}%` : undefined;
 	void fitView({ nodes: [{ id: node.id }], padding, duration: 500 });
 });
 </script>

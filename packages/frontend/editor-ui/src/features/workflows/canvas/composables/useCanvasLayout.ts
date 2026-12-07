@@ -33,6 +33,7 @@ import {
 import { computed, type ComputedRef, type Ref } from 'vue';
 import {
 	computeNodeDisplaySize,
+	getEdgeTargetPosition,
 	getMainHandleOffset,
 	parseCanvasConnectionHandleString,
 	type CanvasRenderData,
@@ -74,9 +75,8 @@ type CanvasLayoutNodeDictionary = Record<string, CanvasLayoutNode>;
 type LayoutConnection = {
 	source: string;
 	target: string;
-	targetX?: number;
-	targetY?: number;
 	sourceHandle?: string | null;
+	targetHandle?: string | null;
 };
 
 type CanvasLayoutTargetData = {
@@ -514,8 +514,8 @@ export function useCanvasLayout(
 			emittedConnectionKeys.add(key);
 			const remappedConnection = { ...connection, source, target };
 			if (targetUnitId) {
-				delete remappedConnection.targetX;
-				delete remappedConnection.targetY;
+				// Order the connection by the position of the unit, not of a handle in it
+				delete remappedConnection.targetHandle;
 			}
 			result.push(remappedConnection);
 		}
@@ -556,11 +556,10 @@ export function useCanvasLayout(
 
 	/** Returns the target position used to order layout connections. */
 	function positionFromEdge(edge: LayoutConnection): XYPosition {
-		if (typeof edge.targetX === 'number' && typeof edge.targetY === 'number') {
-			return { x: edge.targetX, y: edge.targetY };
-		}
-
-		return findNode(edge.target)?.position ?? { x: 0, y: 0 };
+		return (
+			getEdgeTargetPosition(edge, getInternalNode(edge.target)) ??
+			findNode(edge.target)?.position ?? { x: 0, y: 0 }
+		);
 	}
 
 	/** Returns measured node dimensions when VueFlow has a usable value. */

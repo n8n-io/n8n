@@ -39,12 +39,24 @@
 }
 
 /**
+ * Background
+ */
+
+// Vue Flow 2 paints a dark colour behind the pattern in dark mode. Vue Flow 1 painted nothing,
+// so the canvas background colour of n8n shows.
+.vue-flow__background {
+	background-color: transparent;
+}
+
+/**
  * Minimap
  */
 
 .vue-flow__minimap {
 	height: 120px;
 	overflow: hidden;
+	// The panel margin of Vue Flow, which the n8n reset removes (see Selection below)
+	margin: 15px;
 	margin-bottom: calc(48px + 2 * var(--spacing--xs));
 	border: var(--border);
 	border-radius: var(--radius);
@@ -52,6 +64,19 @@
 
 	.minimap-node-default {
 		fill: var(--color--foreground--shade-1);
+	}
+
+	&.pannable {
+		cursor: grab;
+
+		&:active {
+			cursor: grabbing;
+		}
+	}
+
+	// Vue Flow 1 used a fixed mask colour, also in dark mode
+	.vue-flow__minimap-mask {
+		color-scheme: light;
 	}
 
 	.minimap-node-n8n-nodes-base-stickyNote {
@@ -108,9 +133,11 @@
  */
 
 // Vue Flow 2 puts its own styles in `@layer xyflow`, so the unlayered n8n reset styles win
-// over them. Set the selection colours of Vue Flow again here.
+// over them. Set the selection colours of Vue Flow again here. Vue Flow 1 used the light
+// colours also in dark mode.
 .vue-flow__selection,
 .vue-flow__nodesselection-rect {
+	color-scheme: light;
 	background: var(--xy-selection-background-color-default);
 	border: var(--xy-selection-border-default);
 }
