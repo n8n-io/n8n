@@ -631,6 +631,7 @@ export const RemoteSearch = {
 					:items="singleSearch.items"
 					:empty-text="singleSearch.emptyText"
 					:loading="singleSearch.loading"
+					remote
 					clearable
 					placeholder="Search workflows..."
 					@update:search-term="singleSearch.onSearchTerm"
@@ -653,6 +654,7 @@ export const RemoteSearch = {
 					:items="multipleSearch.items"
 					:empty-text="multipleSearch.emptyText"
 					:loading="multipleSearch.loading"
+					remote
 					multiple
 					clearable
 					placeholder="Search workflows..."
@@ -670,7 +672,7 @@ export const RemoteSearch = {
 		docs: {
 			description: {
 				story:
-					'Replace `items` when `update:searchTerm` fires. Keep selected options in `items` so tags keep their labels. Set `loading` while the request runs.',
+					'Set `remote` so the menu shows the items the parent provides. Replace `items` when `update:searchTerm` fires. Keep selected options in `items` so tags keep their labels. Set `loading` while the request runs.',
 			},
 		},
 	},
