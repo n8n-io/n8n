@@ -4124,6 +4124,11 @@ export class InstanceAiAdapterService {
 				const result = await bindings().getBindings(projectId, appId);
 				return { ...result, types: renderBindingTypes(result.bindings) };
 			},
+			describeBinding: async (binding) => {
+				const { bindings } = await services('app:read');
+				const described = await bindings().describeBinding(user, projectId, binding);
+				return described ? { name: described.name } : null;
+			},
 			setBindings: async (appId, baseVersionId, next) => {
 				const { bindings, renderBindingTypes } = await services('app:update');
 				const dto = SetAppBindingsDto.parse({ baseVersionId, bindings: next });

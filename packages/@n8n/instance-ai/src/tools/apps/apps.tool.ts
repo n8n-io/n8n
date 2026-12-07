@@ -365,14 +365,15 @@ function createCreateAppTool(context: InstanceAiContext) {
 		.build();
 }
 
-function describeBinding(binding: AppBinding): string {
+/** Names the resource when it is known, otherwise falls back to its ID. */
+function describeBinding(binding: AppBinding, name: string | undefined): string {
 	switch (binding.kind) {
 		case 'workflow':
-			return `workflow ${binding.workflowId}`;
+			return `workflow "${name ?? binding.workflowId}"`;
 		case 'dataTable':
-			return `data table ${binding.dataTableId} (${binding.permissions.join(', ')})`;
+			return `data table "${name ?? binding.dataTableId}" (${binding.permissions.join(', ')})`;
 		case 'agent':
-			return `agent ${binding.agentId} (${binding.permissions.join(', ')})`;
+			return `agent "${name ?? binding.agentId}" (${binding.permissions.join(', ')})`;
 	}
 }
 
@@ -399,10 +400,13 @@ function createBindAppTool(context: InstanceAiContext) {
 					}
 					const grantKey = buildAppBindSessionGrantKey(appId, binding);
 					if (!resumeData && context.sessionApprovedToolKeys?.has(grantKey) !== true) {
-						const app = await apps.getApp(appId);
+						const [app, resource] = await Promise.all([
+							apps.getApp(appId),
+							apps.describeBinding(binding),
+						]);
 						return await ctx.suspend({
 							requestId: nanoid(),
-							message: `Give the app access to ${describeBinding(binding)} as "${binding.key}"`,
+							message: `Give the app access to ${describeBinding(binding, resource?.name)}`,
 							resourceName: app.name,
 							severity: 'warning',
 						});

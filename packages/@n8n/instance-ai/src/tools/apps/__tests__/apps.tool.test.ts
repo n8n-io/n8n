@@ -429,19 +429,42 @@ describe('app tools', () => {
 
 		const approved = { resumeData: { approved: true } };
 
-		it('asks the user before it binds a resource and saves nothing until then', async () => {
+		it.each([
+			{ name: 'by its name', described: { name: 'Tasks' }, shown: '"Tasks"' },
+			{ name: 'by its ID when it has no name', described: null, shown: '"t1"' },
+		])(
+			'asks the user before it binds a resource, $name, and saves nothing until then',
+			async ({ described, shown }) => {
+				const { tool, appService } = withBindings();
+				appService.describeBinding.mockResolvedValue(described);
+				const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+
+				await executeTool(tool('bind'), { appId: SERVER_ID, binding: tasks }, { suspend });
+
+				expect(suspend).toHaveBeenCalledWith({
+					requestId: expect.any(String),
+					message: `Give the app access to data table ${shown} (read)`,
+					resourceName: 'Todos',
+					severity: 'warning',
+				});
+				expect(appService.describeBinding).toHaveBeenCalledWith(tasks);
+				expect(appService.setBindings).not.toHaveBeenCalled();
+			},
+		);
+
+		it('reports a resource that the user cannot bind before it asks', async () => {
 			const { tool, appService } = withBindings();
-			const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+			appService.describeBinding.mockRejectedValue(new Error('You cannot use data table "t1".'));
+			const suspend = vi.fn();
 
-			await executeTool(tool('bind'), { appId: SERVER_ID, binding: tasks }, { suspend });
+			const result = await executeTool(
+				tool('bind'),
+				{ appId: SERVER_ID, binding: tasks },
+				{ suspend },
+			);
 
-			expect(suspend).toHaveBeenCalledWith({
-				requestId: expect.any(String),
-				message: 'Give the app access to data table t1 (read) as "tasks"',
-				resourceName: 'Todos',
-				severity: 'warning',
-			});
-			expect(appService.setBindings).not.toHaveBeenCalled();
+			expect(result).toEqual({ error: 'You cannot use data table "t1".' });
+			expect(suspend).not.toHaveBeenCalled();
 		});
 
 		it('saves nothing when the user denies the binding', async () => {
