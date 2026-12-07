@@ -1,6 +1,9 @@
 import {
 	dbNowLiteral,
 	dbNowPlusMsLiteral,
+	dbClockNowLiteral,
+	dbStatementStartLiteral,
+	dbStatementStartPlusMsLiteral,
 	laterOfColumnAndNowPlusMsLiteral,
 	parseDbTime,
 } from '../dialect-time';
@@ -9,6 +12,38 @@ describe('dbNowLiteral', () => {
 	it('uses millisecond precision on both dialects', () => {
 		expect(dbNowLiteral(true)).toBe('CURRENT_TIMESTAMP(3)');
 		expect(dbNowLiteral(false)).toBe("STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')");
+	});
+});
+
+describe('dbClockNowLiteral', () => {
+	it('reads the time of evaluation at millisecond precision on postgres', () => {
+		expect(dbClockNowLiteral(true)).toBe('clock_timestamp()::timestamptz(3)');
+	});
+
+	it('equals dbNowLiteral on sqlite', () => {
+		expect(dbClockNowLiteral(false)).toBe(dbNowLiteral(false));
+	});
+});
+
+describe('dbStatementStartLiteral', () => {
+	it('reads the statement start time at millisecond precision on postgres', () => {
+		expect(dbStatementStartLiteral(true)).toBe('statement_timestamp()::timestamptz(3)');
+	});
+
+	it('equals dbNowLiteral on sqlite', () => {
+		expect(dbStatementStartLiteral(false)).toBe(dbNowLiteral(false));
+	});
+});
+
+describe('dbStatementStartPlusMsLiteral', () => {
+	it('offsets the statement start time by whole milliseconds on postgres', () => {
+		expect(dbStatementStartPlusMsLiteral(true, 1500.4)).toBe(
+			"statement_timestamp()::timestamptz(3) + (1500 || ' milliseconds')::interval",
+		);
+	});
+
+	it('equals dbNowPlusMsLiteral on sqlite', () => {
+		expect(dbStatementStartPlusMsLiteral(false, 1500)).toBe(dbNowPlusMsLiteral(false, 1500));
 	});
 });
 

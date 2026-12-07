@@ -346,6 +346,10 @@ Once merged, migrations are immutable. Write a new migration. To remove a column
 
 **One narrow exception:** a change that does not alter the result of `up()`. For example, a guard that lets `up()` finish when its column already exists, or a log line in `down()`. Instances that ran the old version and instances that run the new version end with the same schema. Give the reason in the PR description.
 
+### Backporting a migration
+
+Backport a migration only together with a fix that the [backport conventions](../../../.github/backport_conventions.md#when-to-backport) allow. Merge it to `master` first, then copy it without changes. See [backport conventions](../../../.github/backport_conventions.md#migrations).
+
 ### Don't parameterize values that aren't user input
 
 Inline literals where the value is from the migration itself. Named parameters are for runtime values; constants in the migration body can sit directly in the SQL.
@@ -435,7 +439,7 @@ All six require a final options parameter with `recreatesOnSqlite: true` — Typ
    }
    ```
 
-**How `withFKsDisabled` works:** The migration wrapper calls `PRAGMA foreign_keys=OFF` before `up()`/`down()`, runs the migration inside a manual transaction, then re-enables foreign keys. This prevents CASCADE from firing during the internal table drop. It also sets `transaction = false` to avoid TypeORM's default transaction (since SQLite can't nest transactions with PRAGMA changes).
+**How `withFKsDisabled` works:** On SQLite, the migration executor turns foreign keys off (`PRAGMA foreign_keys = OFF`) before the transaction opens. It then runs the migration and updates the `migrations` table in one transaction, so the rebuild and the `migrations` row commit together. After commit or rollback, the executor turns foreign keys back on. This stops `CASCADE` from firing during the table drop. On rollback (`down`), the executor disables foreign keys only when `withFKsDisabled = true`, so ordinary reverts keep `ON DELETE CASCADE` active.
 
 > **Note:** On Postgres, these methods use `ALTER TABLE` directly and don't recreate the table. The risk is SQLite-specific.
 
@@ -790,7 +794,7 @@ Count source vs temp before swapping; throw on mismatch. Silent row loss during 
 
 ### Atomic SQL within the migration's transaction
 
-Some migrations override with `transaction = false as const` for big DDL on engines that disallow it inside a transaction. The DSL/wrapper sets `transaction = false` automatically when `withFKsDisabled = true`. Otherwise, leave transactions alone — TypeORM wraps each migration in one by default.
+Some migrations override with `transaction = false as const` for big DDL on engines that disallow it inside a transaction. Otherwise, leave transactions alone — TypeORM wraps each migration in one by default.
 
 ---
 

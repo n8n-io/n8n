@@ -29,6 +29,7 @@ import {
 	hashAgentSandboxPrincipal,
 } from '../../agent-sandbox-principal';
 import { AgentBackgroundJobService } from '../../background/agent-background-job.service';
+import { withSkillWorkflowTools } from '../../utils/skill-workflow-tools';
 import { InstrumentedRunUnsupportedError } from '../instrumented-run-guard';
 import {
 	executeWorkflow,
@@ -403,12 +404,9 @@ describe('executeWorkflow → instrumented runs stay on main', () => {
 		...workflow,
 		settings: { engineType: 'v2' },
 	} as unknown as WorkflowEntity;
-	const offloadBefore = process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
 
-	function setQueue(mode: 'regular' | 'queue', offload?: 'true') {
+	function setQueue(mode: 'regular' | 'queue') {
 		Container.set(ExecutionsConfig, { mode } as ExecutionsConfig);
-		if (offload) process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = offload;
-		else delete process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
 	}
 
 	async function runInstrumented(
@@ -436,8 +434,6 @@ describe('executeWorkflow → instrumented runs stay on main', () => {
 
 	afterEach(() => {
 		Container.reset();
-		if (offloadBefore === undefined) delete process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-		else process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = offloadBefore;
 	});
 
 	it('refuses an Engine v2 workflow before it starts', async () => {
@@ -459,34 +455,28 @@ describe('executeWorkflow → instrumented runs stay on main', () => {
 		expect(run).toHaveBeenCalledOnce();
 	});
 
-	it('runs a manual workflow in queue mode while manual runs stay on main', async () => {
+	it('still runs a manual workflow in queue mode when it is not instrumented', async () => {
 		setQueue('queue');
 		const run = vi.fn().mockResolvedValue('exec-1');
 
-		await runInstrumented(workflow, run);
+		await executeWorkflow(workflow, triggerNode, {}, buildContext(run), false);
 
 		expect(run).toHaveBeenCalledOnce();
 	});
 
-	it('refuses a manual workflow in queue mode when manual runs go to workers', async () => {
-		setQueue('queue', 'true');
-		const run = vi.fn().mockResolvedValue('exec-1');
+	it.each(['manual', 'integrated'] as const)(
+		'runs an instrumented %s workflow in queue mode with its hooks',
+		async (executionMode) => {
+			setQueue('queue');
+			const run = vi.fn().mockResolvedValue('exec-1');
 
-		await expect(runInstrumented(workflow, run)).rejects.toThrow(
-			'This workflow would run on a queue worker',
-		);
-		expect(run).not.toHaveBeenCalled();
-	});
+			await runInstrumented(workflow, run, executionMode);
 
-	it('refuses an integrated workflow in queue mode, which always goes to workers', async () => {
-		setQueue('queue');
-		const run = vi.fn().mockResolvedValue('exec-1');
-
-		await expect(runInstrumented(workflow, run, 'integrated')).rejects.toThrow(
-			InstrumentedRunUnsupportedError,
-		);
-		expect(run).not.toHaveBeenCalled();
-	});
+			const runData = run.mock.calls[0][0] as IWorkflowExecutionDataProcess;
+			// The runner keeps a run with this hook on main, see `runsOnQueueWorker`.
+			expect(runData.configureAdditionalData).toBeDefined();
+		},
+	);
 
 	it('stops a run that paused and refuses its result', async () => {
 		setQueue('regular');
@@ -1104,6 +1094,17 @@ describe('workflow tool → parentAgentRun stamping', () => {
 		expect(executionData?.parentAgentRun).toEqual(
 			expect.objectContaining({ publishedN8nChat: true, userId: 'user-1' }),
 		);
+	});
+
+	it('stamps the person who asked on a published run that has no user in its context', async () => {
+		const executionData = await runToolWith(
+			{ agentId: 'agent-1', integrationType: N8N_CHAT_INTEGRATION_TYPE, publishedN8nChat: true },
+			{ ...agentCtx, hostContext: { requester: { id: 'user-2', type: 'person' } } },
+		);
+
+		const agentRun = executionData?.parentAgentRun;
+		expect(agentRun?.requesterId).toBe('user-2');
+		expect(agentRun?.userId).toBeUndefined();
 	});
 
 	it('omits the preview marker for every other draft surface', async () => {
@@ -1834,5 +1835,57 @@ describe('workflow tool → file input', () => {
 		const stored = bridge.adoptFromItems.mock.calls[0][2];
 		expect(stored?.get('fs:x')).toEqual(inputFile);
 		expect(output).toMatchObject({ data: { Edit: [{ binary: { data: 'aid-1' } }] } });
+	});
+});
+
+describe('workflow tool → workflow that a skill mentions', () => {
+	beforeEach(() => {
+		Container.set(ExecutionPersistence, {
+			findSingleExecution: vi
+				.fn()
+				.mockResolvedValue({ status: 'success', data: { resultData: { runData: {} } } }),
+		} as unknown as ExecutionPersistence);
+	});
+
+	afterEach(() => {
+		Container.reset();
+	});
+
+	it('builds a tool that runs the workflow of a link in the skill body', async () => {
+		const { config } = withSkillWorkflowTools(
+			{
+				name: 'Agent',
+				model: 'anthropic/claude-sonnet-5-5',
+				instructions: 'Be helpful',
+				skills: [{ type: 'skill', id: 'skill-1' }],
+			},
+			{
+				'skill-1': {
+					name: 'Lookup',
+					description: 'Looks up a customer',
+					instructions: 'Call [Lookup workflow](n8n://workflow/wf-1) first.',
+				},
+			},
+		);
+		const [descriptor] = config.tools ?? [];
+		if (descriptor?.type !== 'workflow') throw new Error('Expected a workflow tool');
+		const workflowLoader = mock<CallableWorkflowLoader>();
+		workflowLoader.loadWorkflow.mockResolvedValue(workflow);
+		const run = vi.fn().mockResolvedValue('exec-1');
+
+		const tool = await resolveWorkflowTool(
+			descriptor,
+			buildContext(run, { workflowLoader, projectId: 'project-1' }),
+		);
+		await tool.handler?.({}, {} as never);
+
+		expect(tool.name).toBe('workflow_wf-1');
+		expect(tool.description).toContain('Workflow ID: wf-1.');
+		expect(workflowLoader.loadWorkflow).toHaveBeenCalledWith(
+			'project-1',
+			{ workflowId: 'wf-1', workflowName: 'Lookup workflow' },
+			{ usePublishedVersion: false },
+		);
+		expect(run).toHaveBeenCalledTimes(1);
 	});
 });

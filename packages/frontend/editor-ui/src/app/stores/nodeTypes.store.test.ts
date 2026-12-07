@@ -147,24 +147,24 @@ describe('useNodeTypesStore', () => {
 			expect(store.isNodeTypeModuleDisabled(MESSAGE_AN_AGENT)).toBe(true);
 		});
 
-		it('only offers the approval nodes when Agents and Human Review are enabled', () => {
+		it('only offers the approval nodes when Agents and the approval module are enabled', () => {
 			const settingsStore = useSettingsStore();
 			const gate = vi
 				.spyOn(settingsStore, 'isAgentModuleActive')
 				.mockImplementation(
 					(feature) =>
-						feature === 'human-review' &&
+						feature === 'approval' &&
 						activeModules.includes('agents') &&
 						activeModules.includes(feature),
 				);
 
 			for (const name of decisionNodes) expect(visibleNames()).not.toContain(name);
 
-			activeModules = ['agents', 'human-review'];
+			activeModules = ['agents', 'approval'];
 			for (const name of decisionNodes) expect(store.isNodeTypeModuleDisabled(name)).toBe(false);
-			expect(gate).toHaveBeenCalledWith('human-review');
+			expect(gate).toHaveBeenCalledWith('approval');
 
-			activeModules = ['human-review'];
+			activeModules = ['approval'];
 			for (const name of decisionNodes) expect(store.isNodeTypeModuleDisabled(name)).toBe(true);
 		});
 

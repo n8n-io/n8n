@@ -28,6 +28,7 @@ exports[`CanvasNodeDefault > configurable > should render configurable node corr
   >
     <div
       class="label"
+      title="Test Node"
     >
       Test Node
     </div>
@@ -63,6 +64,7 @@ exports[`CanvasNodeDefault > configuration > should render configurable configur
   >
     <div
       class="label"
+      title="Test Node"
     >
       Test Node
     </div>
@@ -98,6 +100,7 @@ exports[`CanvasNodeDefault > configuration > should render configuration node co
   >
     <div
       class="label"
+      title="Test Node"
     >
       Test Node
     </div>
@@ -140,6 +143,7 @@ exports[`CanvasNodeDefault > should render node correctly 1`] = `
   >
     <div
       class="label"
+      title="Test Node"
     >
       Test Node
     </div>
@@ -182,6 +186,7 @@ exports[`CanvasNodeDefault > trigger > should render trigger node correctly 1`] 
   >
     <div
       class="label"
+      title="Test Node"
     >
       Test Node
     </div>

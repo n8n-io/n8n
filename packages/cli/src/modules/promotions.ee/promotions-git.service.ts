@@ -37,7 +37,12 @@ import {
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { deleteTrash, isMissing, moveToTrash } from './promotion-working-directory.service';
 import { PromotionGitError, PromotionLocalGitError } from './promotions-git.error';
-import { buildHttpsGitConfig, buildSshCommand, generateSshKeyPair } from './promotions-git.utils';
+import {
+	buildHttpsGitConfig,
+	buildPromotionCaPathConfig,
+	buildSshCommand,
+	generateSshKeyPair,
+} from './promotions-git.utils';
 import type { PromotionGitCredentials } from './promotions.types';
 
 /** Where one environment keeps its checkout and its pinned host keys. */
@@ -981,7 +986,11 @@ export class PromotionsGitService {
 		try {
 			let git: SimpleGit;
 			if (credentials.authType === 'token') {
-				const config = [...options.config, ...buildHttpsGitConfig({ repositoryUrl: remoteUrl })];
+				const config = [
+					...options.config,
+					...buildHttpsGitConfig({ repositoryUrl: remoteUrl }),
+					...buildPromotionCaPathConfig(),
+				];
 
 				git = simpleGit({
 					...options,
@@ -1020,7 +1029,7 @@ export class PromotionsGitService {
 		}
 	}
 
-	// Timeouts are retryable. Other Git output can hold secrets, so the response only gets fixed text.
+	// Git output can hold text from the Git host, so the response and the log get fixed text only.
 	private mapGitError(error: unknown, ctx: { environmentId: string; branchName: string }): Error {
 		if (error instanceof BadRequestError || error instanceof ServiceUnavailableError) return error;
 
@@ -1029,30 +1038,50 @@ export class PromotionsGitService {
 			return new ServiceUnavailableError('The Git operation timed out. Please try again.');
 		}
 
-		const lockFile = error instanceof GitError ? findExistingLockFile(error.message) : undefined;
-		this.logger.warn('Git operation failed', lockFile ? { ...ctx, lockFile } : ctx);
-		if (!isRemoteGitError(error)) return new PromotionLocalGitError(GIT_FAILURE_MESSAGE);
-		return new PromotionGitError(explainRemoteGitFailure(error.message) ?? GIT_FAILURE_MESSAGE);
+		const output = error instanceof GitError ? error.message : '';
+		const remote = isRemoteGitError(error);
+		// A remote command can also stop for a local cause, for example a clone into a full disk.
+		const failure = explainGitFailure(
+			output,
+			remote ? [...CLIENT_GIT_FAILURES, ...REMOTE_GIT_FAILURES] : LOCAL_GIT_FAILURES,
+		);
+		const cause = failure?.cause ?? 'unknown';
+		const httpStatus = failure ? undefined : findHttpStatus(output);
+		// The text console prints only the message, so the message carries the cause.
+		this.logger.warn(
+			httpStatus
+				? `Git operation failed (${cause}, HTTP ${httpStatus})`
+				: `Git operation failed (${cause})`,
+			{ ...ctx, cause, ...(httpStatus && { httpStatus }) },
+		);
+		const message = failure?.message ?? GIT_FAILURE_MESSAGE;
+		return remote ? new PromotionGitError(message) : new PromotionLocalGitError(message);
 	}
 }
 
-const GIT_FAILURE_MESSAGE = 'Could not complete the Git operation';
+const GIT_FAILURE_MESSAGE =
+	'Could not complete the Git operation. If it keeps failing, check the n8n server logs.';
+
+type GitFailures = ReadonlyArray<{ cause: string; message: string; lines: RegExp[] }>;
 
 // Each pattern matches a whole line that Git or OpenSSH prints, so `remote:` lines and text
 // inside a URL cannot match. SSH server text has no prefix, so it is not filtered.
-// Checked with Git 2.55 and OpenSSH 10.3.
-const REMOTE_GIT_FAILURES: ReadonlyArray<{ message: string; lines: RegExp[] }> = [
+// Checked with Git 2.55, OpenSSH 10.3, and libcurl 8.5, 8.7, 8.14, and 8.21 (wording differs).
+const REMOTE_GIT_FAILURES: GitFailures = [
 	{
+		cause: 'http_authentication',
 		message: 'Git authentication failed. Check the provider credentials.',
 		// Git: HTTP 401 after the credentials were sent
 		lines: [/^fatal: Authentication failed for '.*'$/],
 	},
 	{
+		cause: 'ssh_authentication',
 		message: "SSH authentication failed. Check that the Git host has the provider's public key.",
 		// OpenSSH: the server rejected every offered method
 		lines: [/^(?:\S+@\S+: )?Permission denied \([\w,-]+\)\.$/],
 	},
 	{
+		cause: 'repository_unavailable',
 		message:
 			"The Git repository is unavailable or access was denied. Check the repository URL and the provider's permissions.",
 		// Git: HTTP 404, then HTTP 403 through libcurl
@@ -1062,30 +1091,120 @@ const REMOTE_GIT_FAILURES: ReadonlyArray<{ message: string; lines: RegExp[] }> =
 		],
 	},
 	{
+		cause: 'host_unreachable',
 		message: 'Could not reach the Git host. Check the repository hostname and network connection.',
-		// libcurl, then OpenSSH: DNS lookup or connection failed
+		// libcurl, then OpenSSH: DNS lookup or connection failed, also through a proxy
 		lines: [
-			/^fatal: unable to access '.*': Could not resolve host: \S+$/,
-			/^fatal: unable to access '.*': Failed to connect to \S+ port \d+(?: after \d+ ms)?: [^:]+$/,
+			/^fatal: unable to access '.*': Could not resolve host: \S+(?: \([^()]*\))?$/,
+			/^fatal: unable to access '.*': Failed to connect to \S+(?: port \d+)?(?: over proxy \S+)?(?: after \d+ ms)?: [^:]+$/,
 			/^ssh: Could not resolve hostname \S+: .+$/,
 			/^ssh: connect to host \S+ port \d+: .+$/,
 		],
 	},
 	{
+		cause: 'ssh_host_key',
 		message:
 			"Could not verify the Git host's SSH key. Ask your administrator to check the trusted host key.",
 		// OpenSSH: the host key is not the pinned one
 		lines: [/^Host key verification failed\.$/],
 	},
+	{
+		cause: 'certificate_untrusted',
+		message:
+			"Could not verify the Git host's certificate. If the Git host uses a private certificate authority, add its certificate to /opt/custom-certificates or set GIT_SSL_CAINFO on the n8n server.",
+		// libcurl with LibreSSL or OpenSSL, then GnuTLS: the issuer is not trusted
+		lines: [
+			/^fatal: unable to access '.*': SSL certificate (?:problem|OpenSSL verify result): (?:unable to get local issuer certificate|self[- ]signed certificate(?: in certificate chain)?)(?: \(\d+\))?$/,
+			/^fatal: unable to access '.*': server verification failed: certificate signer not trusted\. \(CAfile: .+\)$/,
+		],
+	},
+	{
+		cause: 'certificate_unverified',
+		message:
+			"Could not verify the Git host's certificate. Check that it is valid and has not expired. If the Git host uses a private certificate authority, add its certificate to /opt/custom-certificates or set GIT_SSL_CAINFO on the n8n server.",
+		// libcurl 8.5 with GnuTLS prints this for an untrusted and for an expired certificate
+		lines: [/^fatal: unable to access '.*': server certificate verification failed\. CAfile: .+$/],
+	},
+	{
+		cause: 'certificate_expired',
+		message:
+			"The Git host's certificate has expired. Ask the Git host's administrator to renew it.",
+		lines: [
+			/^fatal: unable to access '.*': SSL certificate (?:problem|OpenSSL verify result): certificate has expired(?: \(\d+\))?$/,
+			/^fatal: unable to access '.*': server verification failed: certificate has expired\. \(CAfile: .+\)$/,
+		],
+	},
+	{
+		cause: 'certificate_hostname',
+		message:
+			"The Git host's certificate does not match the hostname in the repository URL. Check the repository URL.",
+		lines: [
+			/^fatal: unable to access '.*': SSL: no alternative certificate subject name matches target (?:host ?name|ipv4 address) '[^']*'$/,
+			/^fatal: unable to access '.*': SSL: certificate subject name \(.+\) does not match target host ?name '[^']*'$/,
+			// libcurl 8.7 and 8.21, for a certificate without alternative names
+			/^fatal: unable to access '.*': SSL: certificate subject name '[^']*' does not match target host ?name '[^']*'$/,
+		],
+	},
+	{
+		cause: 'tls_handshake',
+		message:
+			'Could not open a secure connection to the Git host. Check the protocol (http or https) and port in the repository URL, and any proxy between n8n and the Git host.',
+		// libcurl: the TLS handshake failed, for example https on a plain http port
+		lines: [
+			/^fatal: unable to access '.*': TLS connect error: .+$/,
+			/^fatal: unable to access '.*': (?:GnuTLS, handshake failed|gnutls_handshake\(\) failed): .+$/,
+			/^fatal: unable to access '.*': LibreSSL\/[\d.]+: error:[\dA-F]+:SSL routines:.+$/,
+		],
+	},
+	{
+		cause: 'server_error',
+		message:
+			'The Git host returned a server error. Try again later. If it keeps failing, check that the Git host is available.',
+		lines: [/^fatal: unable to access '.*': The requested URL returned error: 5\d\d$/],
+	},
+	{
+		cause: 'proxy_authentication',
+		message:
+			'The proxy server asked for authentication. Check the user name and password in the proxy URL of the n8n server.',
+		lines: [/^fatal: unable to access '.*': CONNECT tunnel failed, response 407$/],
+	},
+	{
+		cause: 'proxy_refused',
+		message:
+			'The proxy server refused the connection to the Git host. Ask your network administrator to allow the Git host.',
+		lines: [/^fatal: unable to access '.*': CONNECT tunnel failed, response 403$/],
+	},
+	{
+		cause: 'push_rejected',
+		message:
+			'The Git host rejected the push. Check the branch protection and push rules of the branch on the Git host.',
+		// simple-git pushes with --porcelain. A server hook declined it, for example branch protection.
+		lines: [/^!\t\S+:\S+\t\[remote rejected\] \(pre-receive hook declined\)$/],
+	},
+	{
+		cause: 'branch_behind',
+		message:
+			'The branch on the Git host has changes that n8n does not have yet. Try again to include them.',
+		lines: [/^!\t\S+:\S+\t\[rejected\] \((?:fetch first|non-fast-forward)\)$/],
+	},
 ];
 
-/** Returns fixed text only for one clear cause. Several causes mean the evidence is unclear. */
-function explainRemoteGitFailure(output: string): string | undefined {
+/** Returns a failure only for one clear cause. Several causes mean the evidence is unclear. */
+function explainGitFailure(output: string, failures: GitFailures) {
 	const lines = output.split(/\r?\n|\r/);
-	const matches = REMOTE_GIT_FAILURES.filter((failure) =>
+	const matches = failures.filter((failure) =>
 		lines.some((line) => failure.lines.some((pattern) => pattern.test(line))),
 	);
-	return matches.length === 1 ? matches[0].message : undefined;
+	return matches.length === 1 ? matches[0] : undefined;
+}
+
+const HTTP_STATUS =
+	/^fatal: unable to access '[^'\n]*': The requested URL returned error: (\d{3})$/m;
+
+/** Only the status number, because other text in Git's output can come from the Git host. */
+function findHttpStatus(output: string): number | undefined {
+	const status = HTTP_STATUS.exec(output)?.[1];
+	return status ? Number(status) : undefined;
 }
 
 const REMOTE_GIT_COMMANDS = new Set(['clone', 'fetch', 'push', 'pull', 'ls-remote']);
@@ -1114,10 +1233,43 @@ function isRemoteGitError(error: unknown): error is GitError {
 const LOCK_FILE_EXISTS =
 	/^(?:error|fatal): (?:cannot lock ref '[^'\n]*': )?Unable to create '([^'\n]+\.lock)': File exists\.$/m;
 
-/** Returns only the path of the lock file. The rest of Git's output can hold secrets. */
-function findExistingLockFile(output: string): string | undefined {
-	return LOCK_FILE_EXISTS.exec(output)?.[1];
-}
+// n8n removes a lock file when it is older than STALE_GIT_LOCK_AGE_MS.
+const CHECKOUT_LOCKED = {
+	cause: 'checkout_locked',
+	message: 'A Git lock file blocks the n8n checkout. Try again in a few minutes.',
+};
+
+// Git says this for a failed read and for a failed write.
+const CHECKOUT_PERMISSION_DENIED = {
+	cause: 'checkout_permission_denied',
+	message:
+		"n8n can't read or write its Git checkout. Check that the n8n process can read and write the n8n user folder.",
+};
+
+const DISK_FULL = {
+	cause: 'disk_full',
+	message: 'The n8n server is out of disk space. Free up disk space and try again.',
+};
+
+// Failures of a local Git command. Only the n8n server prints these.
+const LOCAL_GIT_FAILURES: GitFailures = [
+	{ ...CHECKOUT_LOCKED, lines: [LOCK_FILE_EXISTS] },
+	{ ...CHECKOUT_PERMISSION_DENIED, lines: [/^(?:fatal|error): .+: Permission denied$/] },
+	{ ...DISK_FULL, lines: [/^fatal: .+: No space left on device$/] },
+];
+
+// Over SSH, Git relays Git host errors without a prefix, so remote commands get client-only lines.
+const CLIENT_GIT_FAILURES: GitFailures = [
+	{ ...CHECKOUT_LOCKED, lines: [LOCK_FILE_EXISTS] },
+	{
+		...CHECKOUT_PERMISSION_DENIED,
+		lines: [
+			/^fatal: could not create work tree dir '[^']*': Permission denied$/,
+			/^error: cannot open '[^']*FETCH_HEAD': Permission denied$/,
+		],
+	},
+	{ ...DISK_FULL, lines: [/^fatal: write error: No space left on device$/] },
+];
 
 /**
  * The lock files that can exist, as paths inside `gitDir`. Ref names can contain `/`, so a

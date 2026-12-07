@@ -346,20 +346,6 @@ describe('AppPublishDialog', () => {
 			);
 		});
 
-		it('says the whole instance for an app that the whole instance can open', async () => {
-			vi.mocked(getProject).mockResolvedValue({
-				id: 'project-1',
-				name: 'Sales',
-				type: 'team',
-			} as Project);
-			renderComponent({ props: { app: testApp({ visibility: 'instance' }) } });
-			await flushPromises();
-
-			expect(screen.getByTestId('app-publish-availability')).toHaveTextContent(
-				'This app will be available to everyone in your n8n instance',
-			);
-		});
-
 		it('has no access control', async () => {
 			renderComponent();
 			await screen.findByTestId('app-publish-name');

@@ -10,7 +10,7 @@ import {
 	AllowAllAdmittance,
 	createDataSource,
 	createEngineRuntime,
-	createInMemoryWorkQueues,
+	createInMemoryWorkQueueFactory,
 	mintIdentityToken,
 	noopExecutionResponseSender,
 	SharedSecretIdentityVerifier,
@@ -111,7 +111,7 @@ export class EngineTestRuntime {
 			admittance: new AllowAllAdmittance(),
 			identityVerifier: new SharedSecretIdentityVerifier(AUTH_SECRET),
 			responseSender: noopExecutionResponseSender,
-			queues: createInMemoryWorkQueues(),
+			workQueueFactory: createInMemoryWorkQueueFactory(),
 			logger: this.options.logger,
 			externalDependencies: ({ executionStore, stepStore }) => {
 				const finishExecution = executionStore.finishExecution.bind(executionStore);
@@ -198,6 +198,19 @@ export class EngineTestRuntime {
 		// The steps tell where the execution stalled.
 		const { steps = [] } = await this.getExecution(executionId);
 		throw new ExecutionStalledError(executionId, steps);
+	}
+
+	/**
+	 * Cancels an execution, so it does not run on beside the next one. An
+	 * execution that ended before the cancel is not an error.
+	 */
+	async cancelExecution(executionId: string): Promise<void> {
+		const response = await this.request('POST', `/api/workflow-executions/${executionId}/cancel`);
+		if (response.status !== 200 && response.status !== 409) {
+			throw new Error(`Cannot cancel execution ${executionId}: ${response.status}`);
+		}
+		// Nobody waits for this execution any more.
+		this.finished.delete(executionId);
 	}
 
 	async getExecution(executionId: string): Promise<ExecutionSnapshot> {

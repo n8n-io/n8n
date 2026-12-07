@@ -6,7 +6,8 @@ import {
 	type UpdateAppDto,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nCard, N8nInput, N8nText, useMessage } from '@n8n/design-system';
+import { N8nCard, N8nInput, N8nText } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';

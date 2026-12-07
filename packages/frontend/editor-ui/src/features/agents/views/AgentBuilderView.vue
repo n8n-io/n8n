@@ -49,6 +49,7 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
+import { useAgentAttentionFlags } from '@/features/agents/composables/useAgentAttentionFlags';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
@@ -86,7 +87,9 @@ import type {
 	AgentSkill,
 } from '../types';
 import { useAgentBuilderTelemetry } from '../composables/useAgentBuilderTelemetry';
+import { useAgentTestScenariosExperiment } from '@/experiments/agentTestScenarios/useAgentTestScenariosExperiment';
 import { useAgentsN8nChatFlag } from '../composables/useAgentsN8nChatFlag';
+import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import { useAgentArchive } from '../composables/useAgentArchive';
 import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
@@ -149,6 +152,7 @@ import {
 import {
 	AGENT_CONFIG_WRITE_KEY,
 	AGENT_BUILDER_STANDALONE_KEY,
+	AGENT_SESSION_ASSISTANT_KEY,
 	type AgentConfigWrite,
 } from '../components/agentBuilderInjectionKeys';
 import AgentBuilderChatMode from '../components/AgentBuilderChatMode.vue';
@@ -166,6 +170,13 @@ import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.re
 import AgentTestHeader from '../components/AgentTestHeader.vue';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
 import AgentTestDock from '../components/AgentTestDock.vue';
+import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
+import AgentTestChatSubHeader from '../components/chatMode/AgentTestChatSubHeader.vue';
+import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActionsModal.vue';
+import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
+import { extractHeldActions } from '../components/chatMode/heldActions';
+import { useAgentHeldActions } from '../components/chatMode/useAgentHeldActions';
+import { useAgentSafeTestingFlag } from '../composables/useAgentSafeTestingFlag';
 import AgentVersionHistoryPanel from '../components/VersionHistory/AgentVersionHistoryPanel.vue';
 import {
 	buildInstanceAiAgentPreviewHandoffContext,
@@ -257,7 +268,11 @@ const rootStore = useRootStore();
 const pushConnectionStore = usePushConnectionStore();
 const projectsStore = useProjectsStore();
 const telemetry = useTelemetry();
-const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
+// Variant C does not add Chat to new agents: the builder suggests it ("Chat · Suggested") instead.
+const { isVariantC: isAgentsN8nChatVariantC } = useAgentsN8nChatVariantC();
+const isN8nChatFlagOn = useAgentsN8nChatFlag();
+const isAgentsN8nChatFlag = computed(() => isN8nChatFlagOn.value && !isAgentsN8nChatVariantC.value);
+const { shouldShow: showTestScenariosEmptyState } = useAgentTestScenariosExperiment();
 const { trackClickedTraceDetailsFromTestPanel } = useAgentTelemetry();
 const instanceAiAvailable = useInstanceAiAvailable();
 const instanceAiReady = useInstanceAiReady();
@@ -991,6 +1006,7 @@ const {
 	isDeletingSession,
 	setSessionInUrl,
 	clearContinueSessionParam,
+	waitForSessionInUrl,
 	onSessionPick,
 	onNewChat,
 	markSessionCreated,
@@ -1113,10 +1129,22 @@ function onSetupTaskPublishAgent() {
 const tasksReloadKey = ref(0);
 const versionHistoryPanel = useTemplateRef<{ refresh: () => Promise<void> }>('versionHistoryPanel');
 const previewChatPage = useTemplateRef<InstanceType<typeof AgentTestChatPage>>('previewChatPage');
+const isSafeTestingEnabled = useAgentSafeTestingFlag();
+const panelChatMode = computed<'test' | undefined>(() =>
+	isSafeTestingEnabled.value ? 'test' : undefined,
+);
+const heldActionsState = useAgentHeldActions({
+	projectId,
+	agentId,
+	sessionId: effectiveSessionId,
+});
+
 const previewDock = useTemplateRef<InstanceType<typeof AgentTestDock>>('previewDock');
 const executionsCount = computed(() => sessionsStore.threads.length);
+const { count: sessionErrorCount } = useAgentAttentionFlags(projectId, agentId);
 const { activeMainTab, mainTabOptions, executionsDescription } = useAgentBuilderMainTabs({
 	executionsCount,
+	failedSessionCount: sessionErrorCount,
 	routeBacked: computed(() => !isArtifactMode.value),
 });
 
@@ -1885,6 +1913,11 @@ const mcpAutosave = useAgentConfigAutosave<McpAvailabilitySnapshot>({
 	},
 });
 
+function onCollectTracesUpdated(collectTraces: boolean) {
+	if (!agent.value) return;
+	agent.value = { ...agent.value, collectTraces };
+}
+
 function onToggleMcpAccess(enabled: boolean) {
 	if (!agent.value) return;
 	// Acquire the write lock before persisting any change.
@@ -1984,6 +2017,17 @@ const runConfigWrite: AgentConfigWrite = async (write) => {
 		}
 	}
 };
+provide(AGENT_SESSION_ASSISTANT_KEY, {
+	isAvailable: computed(() => !isArtifactMode.value && instanceAiReady.value),
+	async handoff(params) {
+		/** A child session can target a different Agent. The panel guards the current route. */
+		if (params.projectId !== projectId.value) return false;
+		return await handoffToAssistantPanel(
+			buildInstanceAiAgentPreviewHandoffContext(params),
+			params.initialDraft,
+		);
+	},
+});
 provide(AGENT_CONFIG_WRITE_KEY, runConfigWrite);
 
 async function flushAutosave(): Promise<AutosaveResult> {
@@ -2004,11 +2048,24 @@ async function flushAutosaveIgnoringResult(): Promise<void> {
 	await flushAutosave();
 }
 
-/** The embedded assistant waits to mint its thread until a list-view starter is applied. */
+/** A failed save must not block a message to the embedded assistant, which can help fix the config. */
+async function flushAutosaveBeforeAssistantSend(): Promise<void> {
+	try {
+		await flushAutosave();
+	} catch {
+		// The autosave already showed its own error toast.
+	}
+}
+
+/**
+ * The embedded assistant waits to mint its thread until a list-view starter is applied.
+ * A failed save must not leave the panel without a thread: the failed edit stays queued
+ * for a retry, and the assistant can help fix the config.
+ */
 async function beforeAiNewThread(): Promise<void> {
 	const gate = starterReady;
 	await gate?.promise;
-	await flushAutosaveIgnoringResult();
+	await flushAutosaveBeforeAssistantSend();
 }
 
 useEventListener(document, 'keydown', (event) => {
@@ -2017,9 +2074,27 @@ useEventListener(document, 'keydown', (event) => {
 	void flushAutosave().catch(() => {});
 });
 
-async function flushPendingRouteDraftBeforeNavigation() {
-	if (!isRouteAgentPending.value || !isUnsaved.value) return;
-	await flushAutosave();
+/** Resolves false when the user chooses to stay on the agent after a failed save. */
+async function flushPendingRouteDraftBeforeNavigation(): Promise<boolean> {
+	if (!isRouteAgentPending.value || !isUnsaved.value) return true;
+	try {
+		await flushAutosave();
+		return true;
+	} catch {
+		// The autosave already showed its error toast. A save that keeps failing (e.g. an
+		// imported skill from another project) must not trap the user on this agent.
+		const choice = await openAgentConfirmationModal({
+			title: locale.baseText('agents.builder.leaveUnsaved.title'),
+			description: locale.baseText('agents.builder.leaveUnsaved.description'),
+			confirmButtonText: locale.baseText('agents.builder.leaveUnsaved.confirm'),
+			cancelButtonText: locale.baseText('agents.builder.leaveUnsaved.cancel'),
+			isDestructive: true,
+		});
+		if (choice !== MODAL_CONFIRM) return false;
+		// Drop the failed edits so the unmount flush does not retry them.
+		cancelQueuedAutosaves();
+		return true;
+	}
 }
 
 onBeforeRouteLeave(flushPendingRouteDraftBeforeNavigation);
@@ -2028,14 +2103,14 @@ onBeforeRouteUpdate(async (to) => {
 		? to.params.projectId[0]
 		: to.params.projectId;
 	const nextAgentId = Array.isArray(to.params.agentId) ? to.params.agentId[0] : to.params.agentId;
-	if (nextProjectId === projectId.value && nextAgentId === agentId.value) return;
+	if (nextProjectId === projectId.value && nextAgentId === agentId.value) return true;
 	if (isRouteAgentPending.value) {
-		await flushPendingRouteDraftBeforeNavigation();
-		return;
+		return await flushPendingRouteDraftBeforeNavigation();
 	}
 	// An in-place switch skips the unmount flush, so persist queued edits here.
 	// A failed save rejects and cancels the switch, so the edit stays for a retry.
 	await flushAutosave();
+	return true;
 });
 
 async function beforePreviewSend() {
@@ -2047,6 +2122,11 @@ async function beforePreviewSend() {
 		showError(error, locale.baseText('agents.builder.preview.sendError'));
 		throw error;
 	}
+}
+
+async function beforeTestScenariosGenerate() {
+	await flushAutosave();
+	await ensureAgentPersisted();
 }
 
 /**
@@ -2162,6 +2242,7 @@ async function refreshValidationBeforePublish(): Promise<boolean> {
 	const unpublishedWorkflows = unpublishedWorkflowTools(
 		configValidation.value.issues,
 		localConfig.value?.tools ?? [],
+		localConfig.value?.hitlConfigurations ?? [],
 	);
 
 	if (unpublishedWorkflows.length > 0) {
@@ -2240,6 +2321,7 @@ const caps = useAgentCapabilitiesActions({
 	beforeAgentMutation: flushAutosaveIgnoringResult,
 	refreshAgentAfterMutation: onConfigUpdated,
 	validationIssues: computed(() => configValidation.value?.issues ?? []),
+	canEditAgent: effectiveCanEditAgent,
 	scheduleConfigUpdate: onConfigFieldUpdate,
 	scheduleSkillSave: ({ skillId, skill, availableTo }) => {
 		// Acquire the write lock before persisting any change.
@@ -2324,11 +2406,7 @@ async function applyTemplateConfig(template: AgentTemplate): Promise<boolean> {
 	// sync — the template's draft entries plus a default n8n Chat it kept.
 	connectedTriggers.value = (next.integrations ?? []).map((i) => i.type);
 	templateApplied.value = true;
-	// Persist the agent and flush the config autosave before sending the chat
-	// message. The chat's `beforeSend` hook calls `flushAutosave` too — if we
-	// send first, a failed save (e.g. invalid tool fields in draft mode)
-	// rejects `beforeSend` and the chat message is never sent. Flushing here
-	// drains the queue so `beforeSend` resolves immediately.
+	// Persist the template config before the task writes and the chat message.
 	const targetProjectId = projectId.value;
 	const targetAgentId = agentId.value;
 	try {
@@ -2946,6 +3024,7 @@ function draftAgentResource(personalisation: AgentJsonConfig['personalisation'])
 		project: null,
 		isArchived: false,
 		availableInMCP: false,
+		collectTraces: false,
 		isRunnable: false,
 		hasPublishHistory: false,
 		hasVersionHistory: false,
@@ -3421,9 +3500,11 @@ function onRemoveVectorStore(vectorStore: AgentJsonVectorStoreConfig) {
 	});
 }
 
-function onContinueLoaded({ sessionId, count }: AgentContinueLoadedEvent) {
+async function onContinueLoaded({ sessionId, count }: AgentContinueLoadedEvent) {
+	if (count !== 0) return;
+	// A new session loads no history, so this can run before its id is in the URL.
+	await waitForSessionInUrl();
 	if (
-		count === 0 &&
 		currentSessionIsEphemeral.value &&
 		sessionId === effectiveSessionId.value &&
 		sessionId === continueSessionId.value
@@ -3655,7 +3736,7 @@ useKeybindings({
 						:launch="instanceAiEmbedLaunch"
 						:thread-id="aiThreadId"
 						:before-new-thread="beforeAiNewThread"
-						:before-send="flushAutosaveIgnoringResult"
+						:before-send="flushAutosaveBeforeAssistantSend"
 						data-testid="agent-ai-chat-panel"
 						@update:thread-id="onAiThreadIdChange"
 						@update:building="embeddedAiBuilding = $event"
@@ -3665,7 +3746,7 @@ useKeybindings({
 						<template v-if="inlineTestChat" #composer-footer>
 							<AgentBuilderChatDisclaimer />
 						</template>
-						<template v-if="inlineTestChat" #composer-start>
+						<template v-if="inlineTestChat" #composer-header>
 							<AgentBuilderChatMode
 								:model-value="chatMode"
 								:disabled="chatModeBusy"
@@ -3710,17 +3791,40 @@ useKeybindings({
 					:local-config="localConfig"
 					:connected-triggers="connectedTriggers"
 					:effective-session-id="effectiveSessionId"
+					:show-test-scenarios="showTestScenariosEmptyState"
 					:new-session="currentSessionIsEphemeral"
+					:initial-prompt="taskPreviewPrompt"
 					:can-send-to-assistant="isArtifactMode ? instanceAiAvailable : instanceAiReady"
 					:dismissed-fix-tool-call-ids="dismissedFixToolCallIds"
 					:before-send="beforePreviewSend"
+					:before-generate="beforeTestScenariosGenerate"
 					budget-cards
 					:increase-budget="effectiveCanEditAgent ? onPreviewIncreaseBudget : undefined"
+					:chat-mode="panelChatMode"
 					@continue-loaded="onContinueLoaded"
 					@session-created="markSessionCreated"
+					@new-session="startNewPreviewSession"
 					@open-build="returnToBuilderFromPreview"
 					@send-to-assistant="onSendPreviewToAssistant"
-				/>
+					@initial-consumed="taskPreviewPrompt = undefined"
+				>
+					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+						<AgentTestRunEmptyState
+							:agent-config="localConfig"
+							:agent-name="localConfig?.name || agentName"
+							@select-prompt="sendPrompt"
+						/>
+					</template>
+					<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
+						<AgentHeldActionsTray
+							:actions="extractHeldActions(toolCalls)"
+							:committed="heldActionsState.committedByReply.value[groupId]"
+							:busy="heldActionsState.committingReplyId.value === groupId"
+							:run-disabled="!complete || !effectiveSessionId"
+							@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
+						/>
+					</template>
+				</AgentTestChatPage>
 
 				<AgentBuilderEditorColumn
 					ref="editorColumn"
@@ -3762,6 +3866,7 @@ useKeybindings({
 					:hide-preview-button="inlineTestChat"
 					:prevent-scroll="isPreviewDockResizing"
 					:config-validation-issues="configValidation?.issues ?? []"
+					:publish-ready="isPublishReady"
 					:preview-disabled-reason="previewDisabledReason"
 					@update:config="onConfigFieldUpdate"
 					@update:budget-config="onBudgetSettingsSave"
@@ -3782,6 +3887,7 @@ useKeybindings({
 					@trigger-removed="caps.onTriggerRemoved"
 					@toggle-task="caps.onToggleTask"
 					@toggle-mcp-access="onToggleMcpAccess"
+					@update:collect-traces="onCollectTracesUpdated"
 					@tasks-changed="() => onConfigUpdated()"
 					@preview-task="onPreviewTask"
 					@agent-changed="refreshAgentAfterIntegrationChange"
@@ -3862,13 +3968,16 @@ useKeybindings({
 							:effective-session-id="effectiveSessionId"
 							:new-session="currentSessionIsEphemeral"
 							:initial-prompt="taskPreviewPrompt"
+							:show-test-scenarios="showTestScenariosEmptyState"
 							:can-delete-session="canDeletePreviewSession"
 							:is-deleting-session="isDeletingSession"
 							:can-send-to-assistant="isArtifactMode ? instanceAiAvailable : instanceAiReady"
 							:dismissed-fix-tool-call-ids="dismissedFixToolCallIds"
 							:before-send="beforePreviewSend"
+							:before-generate="beforeTestScenariosGenerate"
 							budget-cards
 							:increase-budget="effectiveCanEditAgent ? onPreviewIncreaseBudget : undefined"
+							:chat-mode="panelChatMode"
 							@view-trace="viewPreviewTrace"
 							@new-session="startNewPreviewSession"
 							@delete-session="onDeletePreviewSession"
@@ -3880,10 +3989,29 @@ useKeybindings({
 							@open-build="!isArtifactMode && setChatMode('build')"
 							@initial-consumed="taskPreviewPrompt = undefined"
 						>
+							<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+								<AgentTestRunEmptyState
+									:agent-config="localConfig"
+									:agent-name="localConfig?.name || agentName"
+									@select-prompt="sendPrompt"
+								/>
+							</template>
+							<template v-if="isSafeTestingEnabled" #sub-header>
+								<AgentTestChatSubHeader :sent-count="heldActionsState.sentCount.value" />
+							</template>
+							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
+								<AgentHeldActionsTray
+									:actions="extractHeldActions(toolCalls)"
+									:committed="heldActionsState.committedByReply.value[groupId]"
+									:busy="heldActionsState.committingReplyId.value === groupId"
+									:run-disabled="!complete || !effectiveSessionId"
+									@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
+								/>
+							</template>
 							<template v-if="inlineTestChat" #composer-footer>
 								<AgentBuilderChatDisclaimer />
 							</template>
-							<template v-if="inlineTestChat" #composer-start>
+							<template v-if="inlineTestChat" #composer-header>
 								<AgentBuilderChatMode
 									:model-value="chatMode"
 									:disabled="chatModeBusy"
@@ -3899,6 +4027,15 @@ useKeybindings({
 				</Teleport>
 			</template>
 		</div>
+		<AgentRunHeldActionsModal
+			v-if="isSafeTestingEnabled"
+			v-model:open="heldActionsState.confirmModalOpen.value"
+			:actions="heldActionsState.pendingActions.value"
+			:busy="heldActionsState.committingReplyId.value !== null"
+			:error="heldActionsState.commitError.value"
+			@confirm="heldActionsState.confirmCommit"
+			@cancel="heldActionsState.cancelConfirmModal"
+		/>
 	</div>
 </template>
 

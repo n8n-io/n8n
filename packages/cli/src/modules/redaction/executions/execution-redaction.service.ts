@@ -329,45 +329,103 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 * with no elevated scopes would be asked. The owner and admins are implicit
 	 * members of every team project, so credentials shared with a team project
 	 * count for them, and credentials that only a personal project holds do not.
+	 *
+	 * One exception follows the run check: in a workflow of their own personal
+	 * project, a viewer with an instance-wide `credential:use` may run any
+	 * credential, so its own nodes' credentials are checked with that scope.
+	 * Credentials that sub-workflows reported still need the viewer's own access.
 	 */
 	private async resolveCredentialInaccessibleExecutions(
 		executions: RedactableExecution[],
 		user: User,
 	): Promise<Map<RedactableExecution, string[]>> {
-		const credentialIdsByExecution = new Map<RedactableExecution, string[]>();
-		const allCredentialIds = new Set<string>();
+		const credentialIdsByExecution = new Map<
+			RedactableExecution,
+			{ own: string[]; reported: string[] }
+		>();
 		for (const execution of executions) {
-			// The execution's own nodes, plus what its sub-workflows reported onto the calling
-			// nodes' tasks: their output is embedded here.
-			const credentialIds = [
-				...new Set([
-					...this.credentialsPermissionChecker.getCredentialIdsForNodes(
-						execution.workflowData.nodes,
-					),
-					...runDataUsedCredentialIds(execution.data.resultData?.runData),
-				]),
+			const own = [
+				...new Set(
+					this.credentialsPermissionChecker.getCredentialIdsForNodes(execution.workflowData.nodes),
+				),
 			];
-			if (credentialIds.length === 0) continue;
-			credentialIdsByExecution.set(execution, credentialIds);
-			for (const id of credentialIds) allCredentialIds.add(id);
+			// What sub-workflows reported onto the calling nodes' tasks: their output is embedded here.
+			// A credential that an own node also uses follows the own-node rule: the viewer already
+			// sees its data in that node, so the same credential in a sub-workflow adds no access.
+			const reported = [
+				...new Set(runDataUsedCredentialIds(execution.data.resultData?.runData)),
+			].filter((id) => !own.includes(id));
+			if (own.length === 0 && reported.length === 0) continue;
+			credentialIdsByExecution.set(execution, { own, reported });
 		}
-		if (allCredentialIds.size === 0) return new Map();
+		if (credentialIdsByExecution.size === 0) return new Map();
 
-		const inaccessibleIds =
-			await this.credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser(
-				user,
-				[...allCredentialIds],
-				{ ignoreGlobalUseScope: true },
-			);
-		if (inaccessibleIds.length === 0) return new Map();
+		const ownWorkflowIds = await this.findWorkflowsUsingAnyCredential(
+			[...credentialIdsByExecution.keys()],
+			user,
+		);
 
-		const inaccessibleIdSet = new Set(inaccessibleIds);
+		const ownAccessIds = new Set<string>();
+		const globalUseIds = new Set<string>();
+		for (const [execution, { own, reported }] of credentialIdsByExecution) {
+			const ownNodeIds = ownWorkflowIds.has(execution.workflowId) ? globalUseIds : ownAccessIds;
+			for (const id of own) ownNodeIds.add(id);
+			for (const id of reported) ownAccessIds.add(id);
+		}
+
+		const [inaccessibleToOwnAccess, inaccessibleToGlobalUse] = await Promise.all([
+			this.resolveInaccessible(user, ownAccessIds, { ignoreGlobalUseScope: true }),
+			this.resolveInaccessible(user, globalUseIds, { ignoreGlobalUseScope: false }),
+		]);
+
 		const result = new Map<RedactableExecution, string[]>();
-		for (const [execution, credentialIds] of credentialIdsByExecution) {
-			const inaccessible = credentialIds.filter((id) => inaccessibleIdSet.has(id));
+		for (const [execution, { own, reported }] of credentialIdsByExecution) {
+			const inaccessibleOwn = ownWorkflowIds.has(execution.workflowId)
+				? inaccessibleToGlobalUse
+				: inaccessibleToOwnAccess;
+			const inaccessible = [
+				...own.filter((id) => inaccessibleOwn.has(id)),
+				...reported.filter((id) => inaccessibleToOwnAccess.has(id)),
+			];
 			if (inaccessible.length > 0) result.set(execution, inaccessible);
 		}
 		return result;
+	}
+
+	/** The workflows among `executions` in which `user` may use any credential, as a run allows. */
+	private async findWorkflowsUsingAnyCredential(
+		executions: RedactableExecution[],
+		user: User,
+	): Promise<Set<string>> {
+		const workflowIds = [...new Set(executions.map((e) => e.workflowId))];
+		const results = await Promise.all(
+			workflowIds.map(
+				async (workflowId) =>
+					[
+						workflowId,
+						await this.credentialsPermissionChecker.usesAnyCredentialInOwnWorkflow(
+							user,
+							workflowId,
+						),
+					] as const,
+			),
+		);
+		return new Set(results.filter(([, usesAny]) => usesAny).map(([workflowId]) => workflowId));
+	}
+
+	private async resolveInaccessible(
+		user: User,
+		credentialIds: Set<string>,
+		options: { ignoreGlobalUseScope: boolean },
+	): Promise<Set<string>> {
+		if (credentialIds.size === 0) return new Set();
+		return new Set(
+			await this.credentialsPermissionChecker.resolveInaccessibleCredentialIdsForUser(
+				user,
+				[...credentialIds],
+				options,
+			),
+		);
 	}
 
 	/**

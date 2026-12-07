@@ -7,6 +7,7 @@ const counts = (restricted: number, optedIn: number) => ({
 	restricted,
 	optedIn,
 	effective: { allowed: 0, restricted: 0 },
+	version: 1,
 });
 
 const project = (node: [number, number], credential: [number, number]) =>

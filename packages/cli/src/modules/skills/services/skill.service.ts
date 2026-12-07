@@ -7,6 +7,7 @@ import {
 	type CreateSkillDto,
 	type ListSkillAgentsQueryDto,
 	type ListSkillsQueryDto,
+	type SkillCreateMethod,
 	type SkillAgentOption,
 	type SkillDetail,
 	type SkillListCollapsedSource,
@@ -22,16 +23,17 @@ import {
 	type SkillVersionSummary,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { ProjectScopeService } from '@n8n/backend-services';
+import { InstanceWriteAccessService, ProjectScopeService } from '@n8n/backend-services';
 import {
 	accountSummary,
+	SharedWorkflowRepository,
 	TransactionRunner,
 	UserRepository,
 	type OperationContext,
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
+import { ConflictError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 
@@ -40,6 +42,7 @@ import type { Skill, SkillSource } from '../database/entities/skill.entity';
 import { SkillSourceRepository } from '../database/repositories/skill-source.repository';
 import {
 	SkillRepository,
+	type SkillGroupSize,
 	type SkillListSort,
 	type SkillMatchFilter,
 	type SkillVisibility,
@@ -58,6 +61,8 @@ import {
 	trimmedName,
 	withTrimmedName,
 	type LatestSkill,
+	type McpServerSkillOption,
+	type McpServerSkillCheck,
 	type McpSkillContent,
 	type McpSkillFile,
 	type McpSkillListItem,
@@ -71,10 +76,18 @@ import { compareSkillFilePaths, skillContentHash } from '../utils/skill-content-
 import { skillGroupPage, type SkillSourceGroup } from '../utils/skill-group-page';
 import { getSkillHash } from '../utils/skill-hash';
 import { withUnsentSkillFiles } from '../utils/skill-model-update';
-import { AssistantSkillsFlagGate } from './assistant-skills-flag-gate';
+import { withSkillWorkflowMentionHint } from '../utils/skill-workflow-mention-hint';
+import {
+	addedWorkflowMentionIds,
+	hasWorkflowMentions,
+	INSTANCE_SKILL_WORKFLOWS_MESSAGE,
+	mentionedWorkflowIds,
+	skillWithWorkflowsMoveMessage,
+} from '../utils/skill-workflow-mentions';
 import { SkillAccessService } from './skill-access.service';
 import { SkillRuntimeService } from './skill-runtime.service';
 import { SkillSyncFlagGate } from './skill-sync-flag-gate';
+import { WorkflowsInSkillsFlagGate } from './workflows-in-skills-flag-gate';
 import { SkillSyncedFromService } from './skill-synced-from.service';
 import {
 	blocksDelete,
@@ -100,6 +113,23 @@ const LIST_SORTS: Record<SkillSortOption, SkillListSort> = {
 	'updatedAt:desc': { by: 'updatedAt', order: 'DESC' },
 };
 
+/**
+ * Orders source groups for an update sort: by the newest skill when descending, by the
+ * oldest when ascending. A source without matching skills goes after the others. A name
+ * sort leaves the groups in repository order.
+ */
+function compareByUpdate(
+	a: SkillGroupSize | undefined,
+	b: SkillGroupSize | undefined,
+	sort: SkillListSort | undefined,
+): number {
+	if (sort?.by === 'name') return 0;
+	if (!a || !b) return Number(!a) - Number(!b);
+	return sort?.order === 'ASC'
+		? a.firstUpdatedAt - b.firstUpdatedAt
+		: b.lastUpdatedAt - a.lastUpdatedAt;
+}
+
 function toMcpSkillContent(row: ResolvedSkillRow): McpSkillContent {
 	return {
 		id: row.skill.id,
@@ -124,6 +154,15 @@ function assertUnchangedSince(
 	}
 }
 
+function createMethodOf(
+	source: SkillTelemetrySource,
+	method: SkillCreateMethod | undefined,
+): SkillTelemetryMethod {
+	if (source === 'ui') return method ?? 'manual';
+	if (source === 'api') return 'api';
+	return 'ai';
+}
+
 function assertHasInstructions(skill: AgentSkill): void {
 	if (!hasSkillInstructions(skill.instructions)) {
 		throw new UserError(SKILL_INSTRUCTIONS_REQUIRED_MESSAGE);
@@ -141,6 +180,9 @@ function toVersionSummary(
 		createdAt: version.createdAt.toISOString(),
 	};
 }
+
+const STALE_SKILL_MESSAGE =
+	'The skill was changed somewhere else. Reload to get the latest version.';
 
 /**
  * User actions on skills and the rules of every write: list, read, create, save, move and
@@ -161,12 +203,58 @@ export class SkillService {
 		private readonly skillAccess: SkillAccessService,
 		private readonly skillRuntime: SkillRuntimeService,
 		private readonly skillsTelemetry: SkillsTelemetry,
-		private readonly assistantSkillsFlagGate: AssistantSkillsFlagGate,
 		private readonly syncedFrom: SkillSyncedFromService,
 		private readonly sourceRepository: SkillSourceRepository,
 		private readonly skillSyncFlagGate: SkillSyncFlagGate,
 		private readonly sourceClients: SkillSourceClientRegistry,
+		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
+		private readonly instanceWriteAccess: InstanceWriteAccessService,
+		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 	) {}
+
+	assertWritable(): void {
+		if (this.instanceWriteAccess.isReadOnly()) {
+			throw new ForbiddenError('Cannot modify Skills on a protected instance.');
+		}
+	}
+
+	/** Callers must check access to each returned Skill before reading its content. */
+	async findIdsInProjects(projectIds: string[]): Promise<string[]> {
+		return await this.skillRepository.findIdsInProjects(projectIds);
+	}
+
+	async isSourceManaged(skillId: string, ctx: OperationContext = {}): Promise<boolean> {
+		return await this.sourceRepository.isLinked(skillId, ctx);
+	}
+
+	async countFollowingAgents(skillId: string): Promise<number> {
+		return (await this.skillUsage.findFollowingAgentIds(skillId, {})).length;
+	}
+
+	/** The caller checks delete access before opening its transaction. */
+	async assertCanDelete(skillId: string, ctx: OperationContext = {}): Promise<void> {
+		this.assertWritable();
+		if ((await this.skillUsage.findUsingAgentIds(skillId, ctx)).length > 0) {
+			throw new ConflictError('A consumer still uses this Skill. Remove its references first.');
+		}
+	}
+
+	/** Recheck a reviewed deletion under the same lock used by Skill edits. */
+	async deleteChecked(checked: LatestSkill, ctx: OperationContext): Promise<void> {
+		await this.txRunner.run(ctx, async (txCtx) => {
+			await this.skillRepository.lockForEdit([checked.id], txCtx);
+			const latest = (await this.skillRepository.findLatestSaved([checked.id], txCtx)).get(
+				checked.id,
+			);
+			if (!latest) throw new ConflictError('The Skill was removed after planning.');
+			assertUnchangedSince(latest, checked.versionId, checked.target);
+			await this.assertCanDelete(checked.id, txCtx);
+			if (await this.isSourceManaged(checked.id, txCtx)) {
+				throw new ConflictError('The destination Skill is managed by a source.');
+			}
+			await this.deleteSkill(checked.id, 'all', txCtx);
+		});
+	}
 
 	// ---------------------------------------------------------------- user actions
 
@@ -259,16 +347,16 @@ export class SkillService {
 					.map((source) => source.id)
 			: undefined;
 		const groupedMatch = { ...match, searchSourceIds };
-		const counts = new Map(
+		const sizes = new Map(
 			(await this.skillRepository.findSourceGroupSizes(visibility, groupedMatch)).map((group) => [
 				group.sourceId,
-				group.count,
+				group,
 			]),
 		);
 		const groups: SkillSourceGroup[] = sources
 			.filter(
 				(source) =>
-					counts.has(source.id) ||
+					sizes.has(source.id) ||
 					(includeEmptySources && (!search || searchSourceIds?.includes(source.id))),
 			)
 			.map((source) => {
@@ -281,12 +369,13 @@ export class SkillService {
 			})
 			.sort(
 				(a, b) =>
+					compareByUpdate(sizes.get(a.id), sizes.get(b.id), match.sort) ||
 					a.repository.localeCompare(b.repository) ||
 					a.path.localeCompare(b.path) ||
 					a.id.localeCompare(b.id),
 			)
-			.map(({ id }) => ({ sourceId: id, count: counts.get(id) ?? 0 }));
-		const localCount = counts.get(null);
+			.map(({ id }) => ({ sourceId: id, count: sizes.get(id)?.count ?? 0 }));
+		const localCount = sizes.get(null)?.count;
 		if (localCount) groups.push({ sourceId: null, count: localCount });
 		const page = skillGroupPage(groups, pageIndex, take, focusSourceId);
 		const openGroups = page.groups.filter(
@@ -367,21 +456,36 @@ export class SkillService {
 			take,
 			availableToMCP: true,
 		});
+		return { count: page.count, skills: await this.mcpListItems(page.skills, isKnown) };
+	}
+
+	/**
+	 * The latest saved version of these skills, in the given order, for one MCP list page.
+	 * Reads no content for a version that `isKnown` accepts.
+	 */
+	private async mcpListItems(
+		skills: Skill[],
+		isKnown: (versionId: string) => boolean,
+	): Promise<McpSkillListItem[]> {
 		const versionIds = await this.skillRepository.findLatestVersionIds(
-			page.skills.map((skill) => skill.id),
+			skills.map((skill) => skill.id),
 		);
 		const rows = await this.skillRepository.findVersionsByIds(
 			[...versionIds.values()].filter((versionId) => !isKnown(versionId)),
 		);
-		return {
-			count: page.count,
-			skills: page.skills.flatMap((skill) => {
-				const versionId = versionIds.get(skill.id);
-				if (!versionId) return [];
-				const row = rows.get(versionId);
-				return [{ id: skill.id, versionId, ...(row ? { content: toMcpSkillContent(row) } : {}) }];
-			}),
-		};
+		const hintsWorkflowMentions = await this.workflowsInSkillsFlagGate.isEnabled();
+		const contents = new Map(
+			[...rows].map(
+				([versionId, row]) =>
+					[versionId, withMentionHint(toMcpSkillContent(row), hintsWorkflowMentions)] as const,
+			),
+		);
+		return skills.flatMap((skill) => {
+			const versionId = versionIds.get(skill.id);
+			if (!versionId) return [];
+			const content = contents.get(versionId);
+			return [{ id: skill.id, versionId, ...(content ? { content } : {}) }];
+		});
 	}
 
 	/** The latest saved version of a project or instance skill, for the MCP skills extension. */
@@ -394,7 +498,10 @@ export class SkillService {
 		) {
 			return null;
 		}
-		return { ...toMcpSkillContent(row), ...(await this.mcpOriginOf(skillId)) };
+		return {
+			...withMentionHint(toMcpSkillContent(row), await this.workflowsInSkillsFlagGate.isEnabled()),
+			...(await this.mcpOriginOf(skillId)),
+		};
 	}
 
 	/**
@@ -410,11 +517,162 @@ export class SkillService {
 		) {
 			return null;
 		}
-		const found = await this.skillRepository.findLatestFile(skillId, path);
+		return await this.latestMcpFile(skill, path);
+	}
+
+	// ---------------------------------------------------------- custom MCP servers
+
+	/**
+	 * Whether each skill can be a skill of a custom MCP server in this project. A server can
+	 * serve a skill of the project or an instance skill. The server gives its skills to every
+	 * person who connects, because its tools run as the project. `availableToMCP` does not apply.
+	 * With `reader`, a skill that this user cannot read answers like a deleted one: a builder
+	 * adds only the skills that they can read.
+	 */
+	async checkForMcpServer(
+		projectId: string,
+		skillIds: string[],
+		reader?: User,
+	): Promise<Map<string, McpServerSkillCheck>> {
+		const ids = [...new Set(skillIds)];
+		const [skills, summaries, canRead] = await Promise.all([
+			this.skillRepository.findByIds(ids),
+			this.skillRepository.findLatestSummaries(ids),
+			reader ? this.skillAccess.accessCheck(reader, 'read') : () => true,
+		]);
+		const byId = new Map(skills.map((skill) => [skill.id, skill]));
+		return new Map(
+			ids.map((skillId): [string, McpServerSkillCheck] => {
+				const skill = byId.get(skillId);
+				const summary = summaries.get(skillId);
+				if (!skill || !summary || !canRead(skill)) {
+					return [skillId, { available: false, reason: 'deleted' }];
+				}
+				if (!isServableBy(skill, projectId)) {
+					return [skillId, { available: false, reason: 'moved' }];
+				}
+				return [
+					skillId,
+					{
+						available: true,
+						name: summary.name,
+						description: summary.description,
+						scope: skill.projectId ? 'project' : 'instance',
+					},
+				];
+			}),
+		);
+	}
+
+	/**
+	 * The skills of the project and the instance skills, by name, for the skill picker of a server.
+	 * The skills of the project are left out when `user` cannot read them.
+	 */
+	async searchForMcpServer(
+		user: User,
+		projectId: string,
+		{ search, take }: { search?: string; take: number },
+	): Promise<{ count: number; skills: McpServerSkillOption[] }> {
+		const canReadProject = await this.skillAccess.canAccess(user, { projectId }, 'read');
+		const visibility = visibilityOf(canReadProject ? [projectId] : []);
+		const page = await this.skillRepository.findVisiblePage(visibility, {
+			attachableToProjectId: projectId,
+			search: search?.trim() || undefined,
+			sort: { by: 'name', order: 'ASC' },
+			skip: 0,
+			take,
+		});
+		const summaries = await this.skillRepository.findLatestSummaries(
+			page.skills.map((skill) => skill.id),
+		);
+		return {
+			count: page.count,
+			skills: page.skills.flatMap((skill) => {
+				const summary = summaries.get(skill.id);
+				if (!summary) return [];
+				return [
+					{
+						id: skill.id,
+						name: summary.name,
+						description: summary.description,
+						scope: skill.projectId ? ('project' as const) : ('instance' as const),
+					},
+				];
+			}),
+		};
+	}
+
+	/**
+	 * One page of the skills of a custom MCP server, in the order of `skillIds`. Skills that the
+	 * server cannot serve are left out, as for `checkForMcpServer`.
+	 */
+	async listForMcpServer(
+		projectId: string,
+		skillIds: string[],
+		skip: number,
+		take: number,
+		isKnown: (versionId: string) => boolean = () => false,
+	): Promise<{ count: number; skills: McpSkillListItem[] }> {
+		const servable = await this.servableSkills(projectId, skillIds);
+		return {
+			count: servable.length,
+			skills: await this.mcpListItems(servable.slice(skip, skip + take), isKnown),
+		};
+	}
+
+	/** The latest saved version of one skill of a custom MCP server. */
+	async readForMcpServer(projectId: string, skillId: string): Promise<McpSkillContent | null> {
+		const row = (await this.skillRepository.findLatestSaved([skillId])).get(skillId);
+		if (!row || !isServableBy(row.skill, projectId)) return null;
+		return withMentionHint(
+			toMcpSkillContent(row),
+			await this.workflowsInSkillsFlagGate.isEnabled(),
+		);
+	}
+
+	/**
+	 * The latest saved version of one skill of a custom MCP server, as the builder sees it.
+	 * `null` when `user` cannot read the skill.
+	 */
+	async readForMcpServerBuilder(
+		user: User,
+		projectId: string,
+		skillId: string,
+	): Promise<McpSkillContent | null> {
+		const row = (await this.skillRepository.findLatestSaved([skillId])).get(skillId);
+		if (!row || !isServableBy(row.skill, projectId)) return null;
+		if (!(await this.skillAccess.canAccess(user, row.skill, 'read'))) return null;
+		return toMcpSkillContent(row);
+	}
+
+	/** One file of the latest saved version of one skill of a custom MCP server. */
+	async readFileForMcpServer(
+		projectId: string,
+		skillId: string,
+		path: string,
+	): Promise<McpSkillFile | null> {
+		const [skill] = await this.skillRepository.findByIds([skillId]);
+		if (!skill || !isServableBy(skill, projectId)) return null;
+		return await this.latestMcpFile(skill, path);
+	}
+
+	private async servableSkills(projectId: string, skillIds: string[]): Promise<Skill[]> {
+		const ids = [...new Set(skillIds)];
+		const byId = new Map(
+			(await this.skillRepository.findByIds(ids)).map((skill) => [skill.id, skill]),
+		);
+		return ids.flatMap((skillId) => {
+			const skill = byId.get(skillId);
+			return skill && isServableBy(skill, projectId) ? [skill] : [];
+		});
+	}
+
+	private async latestMcpFile(skill: Skill, path: string): Promise<McpSkillFile | null> {
+		const found = await this.skillRepository.findLatestFile(skill.id, path);
 		if (!found) return null;
 		const { name, file } = found;
 		return {
-			id: skillId,
+			id: skill.id,
 			projectId: skill.projectId,
 			name,
 			file: {
@@ -422,7 +680,7 @@ export class SkillService {
 				content: file.content,
 				...(file.isBinary ? { isBinary: true as const } : {}),
 			},
-			...(await this.mcpOriginOf(skillId)),
+			...(await this.mcpOriginOf(skill.id)),
 		};
 	}
 
@@ -456,13 +714,9 @@ export class SkillService {
 		payload: CreateSkillDto,
 		source: SkillTelemetrySource = 'ui',
 	): Promise<SkillDetail> {
-		if (
-			payload.availableToAssistant !== undefined &&
-			!(await this.assistantSkillsFlagGate.isEnabled())
-		) {
-			throw new UserError("The n8n Assistant can't use skills on this instance.");
-		}
+		this.assertWritable();
 		const target = await this.skillAccess.resolveCreateTarget(user, payload);
+		await this.skillAccess.assertCanReadMentionedWorkflows(user, payload.skill);
 		const input = {
 			checkNameTaken: true,
 			target,
@@ -487,10 +741,14 @@ export class SkillService {
 			user.id,
 			[{ id, ...target }],
 			source,
-			source === 'ui' ? (payload.method ?? 'manual') : 'ai',
+			createMethodOf(source, payload.method),
 		);
-		// No second access check: a custom role can create skills it cannot read later.
-		const [skill] = await this.skillRepository.findByIds([id]);
+		return await this.getAfterWrite(user, id);
+	}
+
+	/** No second access check: a custom role can create or move skills it cannot read later. */
+	async getAfterWrite(user: User, skillId: string): Promise<SkillDetail> {
+		const [skill] = await this.skillRepository.findByIds([skillId]);
 		if (!skill) throw new NotFoundError('Skill not found');
 		return await this.toDetail(user, skill);
 	}
@@ -509,12 +767,7 @@ export class SkillService {
 			keepUnnamedBinaryFiles?: boolean;
 		} = {},
 	): Promise<SkillSaveResponse> {
-		if (
-			payload.availableToAssistant !== undefined &&
-			!(await this.assistantSkillsFlagGate.isEnabled())
-		) {
-			throw new NotFoundError('Skill not found');
-		}
+		this.assertWritable();
 		const skill = await this.skillAccess.requireAccess(user, skillId, 'update');
 		const { scope, projectId, availableToAssistant, availableToMCP, ...update } = payload;
 		if (options.keepUnnamedBinaryFiles && update.references) {
@@ -531,6 +784,28 @@ export class SkillService {
 		const moves = target !== undefined && target.projectId !== skill.projectId;
 
 		const checkedSource = moves ? await this.skillAccess.assertCanMove(user, skillId) : undefined;
+
+		if (
+			addedWorkflowMentionIds({
+				instructions: update.instructions ?? '',
+				references: update.references,
+			}).length > 0
+		) {
+			const latest = (await this.findLatest([skillId])).get(skillId);
+			if (latest) {
+				if (getSkillHash(latest.skill) !== update.baseSkillHash) {
+					throw new ConflictError(STALE_SKILL_MESSAGE);
+				}
+				await this.skillAccess.assertCanReadMentionedWorkflows(
+					user,
+					{
+						instructions: update.instructions ?? latest.skill.instructions,
+						references: update.references ?? latest.skill.references,
+					},
+					latest.skill,
+				);
+			}
+		}
 
 		if (!moves && availableToAssistant === undefined && availableToMCP === undefined) {
 			const { followingAgentIds: _following, ...saved } = await this.saveTrusted(
@@ -553,6 +828,7 @@ export class SkillService {
 			if (moves) {
 				await this.moveTrusted(skillId, target, undefined, ctx, {
 					nameAfterMove: update.name,
+					contentAfterMove: { instructions: update.instructions, references: update.references },
 					checkedSource,
 					agentProjectIds: agentProjectIds ?? 'all',
 				});
@@ -625,6 +901,7 @@ export class SkillService {
 	}
 
 	async delete(user: User, skillId: string, source: SkillTelemetrySource = 'ui'): Promise<void> {
+		this.assertWritable();
 		const skill = await this.skillAccess.requireAccess(user, skillId, 'delete');
 		// The conflict message names only the agents the user may read, as the detail does.
 		const agentProjectIds = await this.projectScopeService.getProjectIds(user, ['agent:read']);
@@ -653,9 +930,11 @@ export class SkillService {
 		},
 		ctx: OperationContext = {},
 	): Promise<string> {
+		this.assertWritable();
 		return await this.txRunner.run(ctx, async (txCtx) => {
 			const skill = withTrimmedName(input.skill);
 			assertHasInstructions(skill);
+			await this.assertNoWorkflowsInInstanceSkill(input.target, skill);
 			await this.skillRepository.lockNames(txCtx);
 			if (input.checkNameTaken) {
 				await this.assertNameFree(skill.name, input.target, undefined, txCtx);
@@ -705,6 +984,7 @@ export class SkillService {
 			sourceRevision?: string;
 		} = {},
 	): Promise<SkillSaveResult> {
+		this.assertWritable();
 		const { saved, following } = await this.txRunner.run(ctx, async (txCtx) => {
 			await this.skillRepository.lockForEdit([skillId], txCtx);
 			const latest = (await this.skillRepository.findLatestSaved([skillId], txCtx)).get(skillId);
@@ -722,9 +1002,7 @@ export class SkillService {
 			// Only a new name is trimmed, so a save never renames a skill it did not rename.
 			if (changes.name !== undefined) changes.name = trimmedName(changes.name);
 			if (baseSkillHash !== getSkillHash(current)) {
-				throw new ConflictError(
-					'The skill was changed somewhere else. Reload to get the latest version.',
-				);
+				throw new ConflictError(STALE_SKILL_MESSAGE);
 			}
 			const skill: AgentSkill = { ...current, ...changes };
 			// Reads return files sorted by path. Sort here too, so the returned skill hashes the same
@@ -749,6 +1027,7 @@ export class SkillService {
 			if (!allowSynced && (await this.sourceRepository.isLinked(skillId, txCtx))) {
 				throw new SkillSyncedError(latest.version.name, sourceLabelOf(latest.skill.source));
 			}
+			await this.assertNoWorkflowsInInstanceSkill(latest.skill, skill);
 			if (skillNameKey(skill.name) !== skillNameKey(current.name)) {
 				await this.skillRepository.lockNames(txCtx);
 			}
@@ -789,11 +1068,13 @@ export class SkillService {
 		ctx: OperationContext = {},
 		{
 			nameAfterMove,
+			contentAfterMove,
 			checkedSource,
 			agentProjectIds = 'all',
 			movingSourceId,
 		}: SkillMoveOptions = {},
 	): Promise<void> {
+		this.assertWritable();
 		await this.txRunner.run(ctx, async (txCtx) => {
 			await this.skillRepository.lockForEdit([skillId], txCtx);
 			// `assertCanMove` ran before the lock. If another move changed the scope since,
@@ -827,6 +1108,7 @@ export class SkillService {
 				(id) => id !== keepAgentId,
 			);
 			await this.assertAgentsKeepAccess(others, target, agentProjectIds, txCtx);
+			await this.assertWorkflowsStayInProject(skillId, target, contentAfterMove, txCtx);
 			await this.skillRepository.lockNames(txCtx);
 			// The new scope must not already hold a name like the one the skill has after the move.
 			if (name) await this.assertNameFree(name, target, skillId, txCtx);
@@ -840,6 +1122,7 @@ export class SkillService {
 		checkedTarget: SkillTarget,
 		ctx: OperationContext = {},
 	): Promise<void> {
+		this.assertWritable();
 		await this.txRunner.run(ctx, async (txCtx) => {
 			await this.lockInCheckedTarget(skillId, checkedTarget, txCtx);
 			await this.skillRepository.setAssistantAvailability(skillId, available, txCtx);
@@ -852,6 +1135,7 @@ export class SkillService {
 		checkedTarget: SkillTarget,
 		ctx: OperationContext = {},
 	): Promise<void> {
+		this.assertWritable();
 		await this.txRunner.run(ctx, async (txCtx) => {
 			await this.lockInCheckedTarget(skillId, checkedTarget, txCtx);
 			await this.skillRepository.updateAvailableToMCP(skillId, available, txCtx);
@@ -939,8 +1223,9 @@ export class SkillService {
 		target: SkillTarget,
 		exceptSkillId: string | undefined,
 		ctx: OperationContext,
+		plannedNames?: ReadonlyMap<string, string>,
 	): Promise<void> {
-		if (await this.isNameTaken(name, target, exceptSkillId, ctx)) {
+		if (await this.isNameTaken(name, target, exceptSkillId, ctx, plannedNames)) {
 			throw new SkillNameTakenError(name);
 		}
 	}
@@ -956,12 +1241,13 @@ export class SkillService {
 		oldName: string,
 		newName: string,
 		ctx: OperationContext = {},
+		plannedNames?: ReadonlyMap<string, string>,
 	): Promise<void> {
 		// A rename that only changes case or separators keeps the name key, so it can
 		// clash with nothing new. The legacy rule skipped it too.
 		if (skillNameKey(newName) === skillNameKey(oldName)) return;
-		await this.assertNameFree(newName, target, skillId, ctx);
-		await this.skillUsage.assertRenameKeepsNamesApart(skillId, oldName, newName, ctx);
+		await this.assertNameFree(newName, target, skillId, ctx, plannedNames);
+		await this.skillUsage.assertRenameKeepsNamesApart(skillId, oldName, newName, ctx, plannedNames);
 	}
 
 	/**
@@ -973,13 +1259,61 @@ export class SkillService {
 		target: SkillTarget,
 		exceptSkillId: string | undefined,
 		ctx: OperationContext = {},
+		plannedNames?: ReadonlyMap<string, string>,
 	): Promise<boolean> {
 		// Callers may pass a whole skill, so only its target goes to the query.
 		const names = await this.skillRepository.findLatestNamesInTarget(
 			{ projectId: target.projectId },
 			ctx,
 		);
-		return isNameTaken(name, names, exceptSkillId);
+		return isNameTaken(
+			name,
+			names.map((entry) => ({ ...entry, name: plannedNames?.get(entry.skillId) ?? entry.name })),
+			exceptSkillId,
+		);
+	}
+
+	private async assertNoWorkflowsInInstanceSkill(
+		target: SkillTarget,
+		skill: Pick<AgentSkill, 'instructions' | 'references'>,
+	): Promise<void> {
+		if (target.projectId !== null || !hasWorkflowMentions(skill)) return;
+		if (!(await this.workflowsInSkillsFlagGate.isEnabled())) return;
+		throw new UserError(INSTANCE_SKILL_WORKFLOWS_MESSAGE);
+	}
+
+	private async assertWorkflowsStayInProject(
+		skillId: string,
+		target: SkillTarget,
+		contentAfterMove: SkillMoveOptions['contentAfterMove'],
+		ctx: OperationContext,
+	): Promise<void> {
+		if (!(await this.workflowsInSkillsFlagGate.isEnabled())) return;
+		const latest = (
+			await this.skillRepository.findLatestSaved([skillId], ctx, { textOnly: true })
+		).get(skillId);
+		const projectId = latest?.skill.projectId;
+		if (!latest || projectId === null || projectId === target.projectId) return;
+		const stored = toAgentSkill(latest);
+		const content = {
+			instructions: contentAfterMove?.instructions ?? stored.instructions,
+			references: contentAfterMove?.references ?? stored.references,
+		};
+		if (!hasWorkflowMentions(content)) return;
+		if (await this.areWorkflowsOwnedBy(mentionedWorkflowIds(content), target.projectId, ctx)) {
+			return;
+		}
+		throw new ConflictError(skillWithWorkflowsMoveMessage(target.projectId === null));
+	}
+
+	/** Whether the project owns every workflow. An instance target owns no workflow. */
+	private async areWorkflowsOwnedBy(
+		workflowIds: string[],
+		projectId: string | null,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		if (projectId === null) return false;
+		return await this.sharedWorkflowRepository.isOwnerOfAllWorkflows(projectId, workflowIds, ctx);
 	}
 
 	/** Refuses a move that takes the skill away from one of `agentIds`. The rule is `findLosingAgents`. */
@@ -1045,7 +1379,10 @@ export class SkillService {
 			skill: content,
 			skillHash: getSkillHash(content),
 			usedBy,
-			syncedFrom,
+			syncedFrom: syncedFrom && {
+				...syncedFrom,
+				canStopSyncing: item.canStopSyncing && syncedFrom.canStopSyncing,
+			},
 		};
 	}
 
@@ -1077,6 +1414,7 @@ export class SkillService {
 	}
 
 	private async toListItems(user: User, skills: Skill[]): Promise<SkillListItem[]> {
+		const writable = !this.instanceWriteAccess.isReadOnly();
 		const ids = skills.map((skill) => skill.id);
 		const [latest, usage, projects, creators, canEdit, canDelete, synced, skillSyncOn] =
 			await Promise.all([
@@ -1110,11 +1448,11 @@ export class SkillService {
 				availableToAssistant: skill.availableToAssistant,
 				availableToMCP: skill.availableToMCP,
 				// The source holds the content of a synced skill, so n8n cannot edit it.
-				canEdit: canEdit(skill) && !synced.has(skill.id),
-				canDelete: canDelete(skill),
+				canEdit: writable && canEdit(skill) && !synced.has(skill.id),
+				canDelete: writable && canDelete(skill),
 				// Stop syncing needs the update permission of the scope that the skill shares with its source.
 				// The route answers 404 while the Skill Sync flag is off for the user.
-				canStopSyncing: skillSyncOn && synced.has(skill.id) && canEdit(skill),
+				canStopSyncing: writable && skillSyncOn && synced.has(skill.id) && canEdit(skill),
 				syncState: synced.get(skill.id)?.state ?? null,
 				sourceId: synced.get(skill.id)?.sourceId ?? null,
 				createdAt: skill.createdAt.toISOString(),
@@ -1144,4 +1482,17 @@ function sourceLabelOf(source: SkillSource): string {
  */
 function visibilityOf(projectIds: string[] | null): SkillVisibility {
 	return { projectIds: projectIds ?? 'all' };
+}
+
+/** A custom MCP server serves the skills of its project and the instance skills. */
+function isServableBy(skill: Pick<Skill, 'projectId'>, projectId: string): boolean {
+	return skill.projectId === null || skill.projectId === projectId;
+}
+
+function withMentionHint(
+	content: McpSkillContent,
+	hintsWorkflowMentions: boolean,
+): McpSkillContent {
+	if (!hintsWorkflowMentions) return content;
+	return { ...content, skill: withSkillWorkflowMentionHint(content.skill) };
 }

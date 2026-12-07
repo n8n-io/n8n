@@ -52,11 +52,7 @@ const publishError = ref<string | null>(null);
 const unpublished = computed(() => resources.value.filter(({ published }) => !published));
 const toPublish = computed(() => unpublished.value.filter(({ canPublish }) => canPublish));
 const skipped = computed(() => unpublished.value.filter(({ canPublish }) => !canPublish));
-// Apps from before project-only access can still be open to the whole instance.
 const availability = computed(() => {
-	if (props.app.visibility === 'instance') {
-		return { before: i18n.baseText('apps.publish.dialog.availability.instance') };
-	}
 	if (!project.value) {
 		return { before: i18n.baseText('apps.publish.dialog.availability.projectFallback') };
 	}
