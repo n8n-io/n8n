@@ -144,6 +144,7 @@ async function call<T>(
 // the tab lives on. Terminating the data worker frees the database lock for the next tab at once.
 window.addEventListener('pagehide', () => {
 	if (!connection) return;
+	// The released tab lock drops the tab too, so a failed call during unload changes nothing.
 	void connection.coordinator.unregisterTab(connection.tabId).catch(() => undefined);
 	connection.close();
 	connection = null;

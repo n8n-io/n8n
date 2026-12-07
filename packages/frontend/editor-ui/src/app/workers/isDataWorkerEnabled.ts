@@ -9,5 +9,7 @@ import { usePostHog } from '@/app/stores/posthog.store';
  * module, which starts the SharedWorker and the Worker.
  */
 export function isDataWorkerEnabled(): boolean {
-	return usePostHog().isFeatureEnabled(FRONTEND_DATA_WORKER_EXPERIMENT.name);
+	// The same check as `isFeatureEnabled`, on this flag's own value. Tests that turn on every
+	// feature through a mock of `isFeatureEnabled` then keep loading node types as before.
+	return usePostHog().getVariant(FRONTEND_DATA_WORKER_EXPERIMENT.name) === true;
 }
