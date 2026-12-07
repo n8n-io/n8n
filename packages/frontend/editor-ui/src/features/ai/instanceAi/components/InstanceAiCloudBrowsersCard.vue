@@ -4,7 +4,7 @@
  * read-only live view that opens the browser tab, and a stop button. A finished task stays, with
  * no browser, until its result reaches the assistant.
  */
-import { N8nHeading, N8nIcon, N8nIconButton, type IconName } from '@n8n/design-system';
+import { N8nText, N8nIcon, N8nIconButton, type IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, inject } from 'vue';
 
@@ -75,9 +75,9 @@ function subtitleOf(task: CloudBrowserTask): string {
 	<div v-if="rows.length > 0" :class="$style.group" data-test-id="instance-ai-cloud-browsers">
 		<div :class="$style.section">
 			<div :class="$style.sectionHeader">
-				<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+				<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 					{{ i18n.baseText('instanceAi.cloudBrowser.cardTitle') }}
-				</N8nHeading>
+				</N8nText>
 			</div>
 
 			<div
@@ -121,6 +121,7 @@ function subtitleOf(task: CloudBrowserTask): string {
 					<iframe
 						v-if="liveViewUrl"
 						:src="liveViewUrl"
+						class="ph-no-capture"
 						:class="$style.thumbnailFrame"
 						:data-cloud-browser-task-id="task.taskId"
 						:data-cloud-browser-window-id="windowId"

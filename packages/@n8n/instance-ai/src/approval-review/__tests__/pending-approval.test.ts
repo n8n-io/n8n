@@ -125,6 +125,25 @@ describe('routeApproval', () => {
 		expect(routeApproval({ toolName: 'publish_agent', args: {} })).toBe('always-ask');
 	});
 
+	it('always asks before a workflow run with conversation files, and lets the judge decide other runs', () => {
+		expect(
+			routeApproval({
+				toolName: 'run_workflow',
+				args: { workflowId: 'wf-1', files: { data: 'f1' } },
+			}),
+		).toBe('always-ask');
+		expect(
+			routeApproval({ toolName: 'run_workflow', args: { workflowId: 'wf-1', files: {} } }),
+		).toBe('judge');
+		expect(routeApproval({ toolName: 'run_workflow', args: { workflowId: 'wf-1' } })).toBe('judge');
+		expect(
+			routeApproval({
+				toolName: 'execute_node',
+				args: { type: 'n8n-nodes-base.set', input: [{ json: {}, files: { data: 'f1' } }] },
+			}),
+		).toBe('always-ask');
+	});
+
 	it('always asks before a skill is deleted, and lets the judge decide other skill changes', () => {
 		expect(routeApproval({ toolName: 'skills', args: { action: 'delete', skillId: 's1' } })).toBe(
 			'always-ask',
@@ -135,6 +154,24 @@ describe('routeApproval', () => {
 		expect(routeApproval({ toolName: 'skills', args: { action: 'update', skillId: 's1' } })).toBe(
 			'judge',
 		);
+	});
+
+	it('always asks before a custom MCP server or one of its tools is removed, and lets the judge decide other changes', () => {
+		expect(
+			routeApproval({ toolName: 'custom-mcp-servers', args: { action: 'delete', serverId: 's1' } }),
+		).toBe('always-ask');
+		expect(
+			routeApproval({
+				toolName: 'custom-mcp-servers',
+				args: { action: 'remove-tool', serverId: 's1', toolId: 't1' },
+			}),
+		).toBe('always-ask');
+		expect(
+			routeApproval({
+				toolName: 'custom-mcp-servers',
+				args: { action: 'add-tools', serverId: 's1', workflowIds: ['w1'] },
+			}),
+		).toBe('judge');
 	});
 
 	it.each([

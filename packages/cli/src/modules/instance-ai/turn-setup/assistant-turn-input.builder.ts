@@ -19,7 +19,7 @@ import {
 	type ApplicableAiPreferences,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
-import { type User } from '@n8n/db';
+import { isPerson, ProjectRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import {
 	classifyAttachments,
@@ -34,6 +34,7 @@ import {
 	observeWorkflowSetupStates,
 	orchestratorAgentId,
 	parseAppTargets,
+	parseMcpServerTarget,
 	parsePendingAppTarget,
 	saveAgentBuilderTarget,
 	type InstanceAiContext,
@@ -65,8 +66,10 @@ import { InstanceAiSkillsService, SKILLS } from '../instance-ai-skills.service';
 import {
 	asStoredThreadContextSection,
 	buildAppTargetsBlock,
+	buildMcpServerTargetBlock,
 	buildAutoApprovalModeBlock,
 	buildCurrentDateTimeBlock,
+	buildCurrentUserBlock,
 	buildInstanceUrlsBlock,
 	buildOnboardingSkillBlock,
 	buildPastConversationsBlock,
@@ -87,6 +90,9 @@ import {
 	buildMigrationReportContextBlock,
 	resolveMigrationReportFinding,
 } from '../migration-report-handoff';
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+import { resolveUnpublishedWorkflowsReminderHandoff } from '../unpublished-workflows-reminder/unpublished-workflows-reminder-handoff';
+// EOF Experiment cleanup
 import { ONBOARDING_OPENING } from '../onboarding-opening';
 import { type OrchestratorResumeReason } from '../tracing';
 
@@ -248,6 +254,7 @@ export class AssistantTurnInputBuilder {
 		private readonly aiPreferenceService: AiPreferenceService,
 		private readonly aiPreferenceSettingsService: AiPreferenceSettingsService,
 		private readonly preferencesNoteService: InstanceAiPreferencesNoteService,
+		private readonly projectRepository: ProjectRepository,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.defaultTimeZone = globalConfig.generic.timezone;
@@ -291,6 +298,7 @@ export class AssistantTurnInputBuilder {
 			instanceContextEnabled,
 			skillScope,
 			preferencesNoteVariant,
+			unpublishedWorkflowsReminderEnabled, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 		} = environment;
 		const { eventBus } = runtime;
 		const {
@@ -362,6 +370,16 @@ export class AssistantTurnInputBuilder {
 				finding,
 				skill.instructions,
 			);
+		} else if (
+			handoffContext?.source === 'unpublished-workflows-reminder' &&
+			unpublishedWorkflowsReminderEnabled
+		) {
+			// Experiment cleanup (P-GROX-1813 unpublished workflows reminder): remove this branch.
+			// Only the treatment arm gets the publish helper, and only for a workflow that the
+			// server finds eligible. Others get the plain hand-off block.
+			handoffContextBlock =
+				(await resolveUnpublishedWorkflowsReminderHandoff(handoffContext, user)) ??
+				buildHandoffContextBlock(handoffContext);
 		} else {
 			handoffContextBlock = buildHandoffContextBlock(handoffContext);
 		}
@@ -491,15 +509,20 @@ export class AssistantTurnInputBuilder {
 						threadArtifacts,
 						contextAttachments,
 						loadReplayedHistory,
+						message,
 					)
 				: '';
-		const appTargetsBlock =
+		const [appTargetsBlock, mcpServerTargetBlock] =
 			resumeReason === undefined
-				? await this.resolveAppTargetsBlock(context, thread?.metadata ?? {})
-				: '';
-		const [boundProject, pastConversationsSection] = await Promise.all([
+				? await Promise.all([
+						this.resolveAppTargetsBlock(context, thread?.metadata ?? {}),
+						this.resolveMcpServerTargetBlock(context, thread?.metadata ?? {}),
+					])
+				: ['', ''];
+		const [boundProject, pastConversationsSection, currentUserBlock] = await Promise.all([
 			this.resolveBoundProject(context),
 			isOpeningTurn ? conversationHistory?.getPastConversationsSection() : undefined,
+			resumeReason === undefined ? this.resolveCurrentUserBlock(user) : undefined,
 		]);
 		const projectSection = boundProject ? getProjectContextSection(boundProject) : undefined;
 		// Every user turn, not only the opening one, so a preference saved in another
@@ -524,7 +547,9 @@ export class AssistantTurnInputBuilder {
 			onboardingSkill ? buildOnboardingSkillBlock(onboardingSkill) : undefined,
 			threadArtifactsBlock,
 			appTargetsBlock,
+			mcpServerTargetBlock,
 			projectSection ? buildProjectContextBlock(projectSection) : undefined,
+			currentUserBlock,
 			resumeReason === undefined
 				? buildInstanceUrlsBlock({
 						webhookBaseUrl: this.webhookBaseUrl,
@@ -645,6 +670,33 @@ export class AssistantTurnInputBuilder {
 	}
 
 	/**
+	 * The custom MCP server of the page that opened the thread, read per turn so that a
+	 * rename reaches the model. A server that is gone, or a service that is off, sends nothing.
+	 */
+	private async resolveMcpServerTargetBlock(
+		context: InstanceAiContext,
+		metadata: Record<string, unknown>,
+	): Promise<string> {
+		const target = parseMcpServerTarget(metadata);
+		const service = context.customMcpServerService;
+		if (!target || !service) return '';
+		try {
+			const server = await service.getServer({
+				serverId: target.serverId,
+				projectId: target.projectId,
+			});
+			return buildMcpServerTargetBlock(server);
+		} catch (error) {
+			// The server can be gone, or the user can have lost access. The turn runs without it.
+			this.logger.warn('Assistant could not name the custom MCP server of this thread', {
+				serverId: target.serverId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return '';
+		}
+	}
+
+	/**
 	 * The bound project for the per-turn blocks, or undefined when it cannot be named
 	 * (no bound project, no workspace adapter, a project we can't read).
 	 *
@@ -684,6 +736,33 @@ export class AssistantTurnInputBuilder {
 			});
 			return undefined;
 		}
+	}
+
+	/**
+	 * Names the user on every user turn, so the fact survives when older history is
+	 * compacted. Best-effort: without the personal project the block still names the user.
+	 */
+	private async resolveCurrentUserBlock(user: User): Promise<string | undefined> {
+		if (!isPerson(user)) return undefined;
+
+		let personalProjectId: string | undefined;
+		try {
+			personalProjectId = (await this.projectRepository.getPersonalProjectForUser(user.id))?.id;
+		} catch (error) {
+			this.logger.warn('Assistant could not read the personal project of the user', {
+				userId: user.id,
+				error: getErrorMessage(error),
+			});
+		}
+
+		return buildCurrentUserBlock({
+			id: user.id,
+			firstName: user.firstName,
+			lastName: user.lastName,
+			email: user.email,
+			role: user.role?.displayName,
+			personalProjectId,
+		});
 	}
 
 	/**
@@ -809,8 +888,10 @@ export class AssistantTurnInputBuilder {
 		context: InstanceAiThreadArtifactsContext | undefined,
 		attachments: InstanceAiResourceAttachment[],
 		loadHistory: () => Promise<AgentDbMessage[]>,
+		/** The user's text, whose inline mentions the block lists apart from hand-offs. */
+		message?: string,
 	): Promise<string> {
-		const freshBlock = buildThreadArtifactsBlock(context, attachments);
+		const freshBlock = buildThreadArtifactsBlock(context, attachments, message);
 		if (!freshBlock) return '';
 		// A hand-off always rides its own turn: the parser rebuilds the attachments from it.
 		if (attachments.length > 0) return freshBlock;

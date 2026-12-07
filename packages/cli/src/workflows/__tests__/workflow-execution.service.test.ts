@@ -14,6 +14,7 @@ import type {
 	WorkflowHistory,
 	WorkflowRepository,
 } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { toITaskData } from '@test/helpers';
@@ -113,7 +114,7 @@ const secondHackerNewsNode: INode = {
 const mockOwnershipService = () => {
 	const ownershipService = mock<OwnershipService>();
 	ownershipService.getWorkflowProjectCached.mockResolvedValue(
-		mock<Project>({ id: 'test-project-id', name: 'Test Project' }),
+		mock<Project>({ id: 'test-project-id', name: 'Test Project', type: 'team' }),
 	);
 	return ownershipService;
 };
@@ -287,6 +288,7 @@ describe('WorkflowExecutionService', () => {
 		});
 		const cursor = { lastItemId: 'a' };
 		const pollItems = [[{ json: { id: 1 } }]];
+		const admission = mock<PolicyCleared<'executionAdmission'>>();
 		let responsePromise: MockProxy<IDeferredPromise<IExecuteResponsePromiseData>>;
 
 		const runPolledWorkflow = async (items: INodeExecutionData[][] = pollItems) =>
@@ -329,7 +331,15 @@ describe('WorkflowExecutionService', () => {
 			});
 			workflowRunner.run.mockResolvedValue('exec-9');
 			workflowRunner.establishContextForPersistence.mockResolvedValue(undefined);
-			workflowRunner.prepareNewExecution.mockResolvedValue(undefined);
+			workflowRunner.prepareNewExecution.mockResolvedValue({ admission });
+		});
+
+		test('passes the admission token of the poll to the cursor commit', async () => {
+			await runPolledWorkflow();
+
+			expect(pollCursorService.commitWithExecution).toHaveBeenCalledWith(
+				expect.objectContaining({ admission }),
+			);
 		});
 
 		test('commits the poll items as the trigger data of a new execution for the polled node', async () => {
@@ -452,7 +462,7 @@ describe('WorkflowExecutionService', () => {
 			const callOrder: string[] = [];
 			workflowRunner.prepareNewExecution.mockImplementation(async () => {
 				callOrder.push('prepare');
-				return undefined;
+				return { admission };
 			});
 			pollCursorService.commitWithExecution.mockImplementation(async ({ payload }) => {
 				callOrder.push('commit');
@@ -886,6 +896,7 @@ describe('WorkflowExecutionService', () => {
 				dirtyNodeNames: runPayload.dirtyNodeNames,
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -991,6 +1002,7 @@ describe('WorkflowExecutionService', () => {
 				userId,
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -1057,6 +1069,7 @@ describe('WorkflowExecutionService', () => {
 				triggerToStartFrom: { name: pinnedTrigger.name },
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -1119,6 +1132,7 @@ describe('WorkflowExecutionService', () => {
 				triggerToStartFrom: runPayload.triggerToStartFrom,
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -1449,6 +1463,27 @@ describe('WorkflowExecutionService', () => {
 					expect(result).toEqual({ executionId: 'fake-execution-id' });
 				});
 
+				test('passes the telemetry metadata to the run', async () => {
+					const workflowData = toWorkflowData([formTriggerNode]);
+					const runPayload: WorkflowRequest.FullManualExecutionFromUnknownTriggerPayload = {
+						destinationNode: { nodeName: hackerNewsNode.name, mode: 'inclusive' },
+					};
+					defaultTestWebhooks.needsTriggerEvent.mockResolvedValue(false);
+					workflowRunner.run.mockResolvedValue('fake-execution-id');
+
+					await workflowExecutionService.executeManually({
+						workflowData,
+						payload: runPayload,
+						user,
+						waitForWebhook: false,
+						telemetryMetadata: { origin: { caller: 'public_api' } },
+					});
+
+					expect(workflowRunner.run).toHaveBeenCalledWith(
+						expect.objectContaining({ telemetryMetadata: { origin: { caller: 'public_api' } } }),
+					);
+				});
+
 				test('throws a 409 conflict for a run from a known trigger and registers no webhook', async () => {
 					const workflowData = toWorkflowData([formTriggerNode]);
 					const runPayload: WorkflowRequest.FullManualExecutionFromKnownTriggerPayload = {
@@ -1757,15 +1792,12 @@ describe('WorkflowExecutionService', () => {
 		});
 	});
 
-	describe('offloading manual executions to workers', () => {
-		let originalOffloadManualExecutionsToWorkers: string | undefined;
+	describe('manual executions in queue mode', () => {
 		let globalConfigMock: GlobalConfig;
 		let workflowRunnerMock: MockProxy<WorkflowRunner>;
 		let service: WorkflowExecutionService;
 
 		beforeEach(() => {
-			originalOffloadManualExecutionsToWorkers = process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-			process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = 'true';
 			globalConfigMock = mock<GlobalConfig>({ executions: { mode: 'queue' } });
 			workflowRunnerMock = mock<WorkflowRunner>();
 			workflowRunnerMock.run.mockResolvedValue('fake-execution-id');
@@ -1794,11 +1826,6 @@ describe('WorkflowExecutionService', () => {
 		});
 
 		afterEach(() => {
-			if (originalOffloadManualExecutionsToWorkers === undefined) {
-				delete process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-			} else {
-				process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = originalOffloadManualExecutionsToWorkers;
-			}
 			vi.clearAllMocks();
 		});
 
@@ -2293,7 +2320,7 @@ describe('WorkflowExecutionService', () => {
 			);
 
 			expect(workflowRunnerMock.run).not.toHaveBeenCalled();
-			const [payload] = executionPersistence.create.mock.calls[0];
+			const [payload] = executionPersistence.createRecordWithoutRun.mock.calls[0];
 			expect(payload.data.resultData.failedBeforeStart).toBe('policy');
 		});
 

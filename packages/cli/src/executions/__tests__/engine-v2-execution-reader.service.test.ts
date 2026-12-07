@@ -46,6 +46,7 @@ const snapshot = (overrides: Partial<ExecutionSnapshot> = {}): ExecutionSnapshot
 	graph: { nodes: [{ id: 'trigger-id', name: 'Trigger', type: 'trigger' }], edges: [], seeded: [] },
 	workflow: workflowDocument(),
 	parent: null,
+	errorSource: null,
 	createdAt: '2026-08-25T10:00:00.000Z',
 	updatedAt: '2026-08-25T10:00:05.000Z',
 	finishedAt: '2026-08-25T10:00:05.000Z',
@@ -429,6 +430,30 @@ describe('EngineV2ExecutionReader', () => {
 			const result = await reader.findOne(EXECUTION_ID, [WORKFLOW_ID]);
 
 			expect(result?.mode).toBe('integrated');
+		});
+
+		describe('an error execution', () => {
+			const errorSource = { executionId: 'failed-exec', workflowId: 'failed-wf' };
+
+			beforeEach(() => {
+				dataPlane.getExecution.mockResolvedValue(
+					snapshot({ mode: 'production', hostMode: 'error', errorSource, steps: [step()] }),
+				);
+			});
+
+			it('should report the error mode, as v1 does', async () => {
+				const result = await reader.findOne(EXECUTION_ID, [WORKFLOW_ID]);
+
+				expect(result?.mode).toBe('error');
+			});
+
+			it('should note the failed execution as the parent on the trigger task', async () => {
+				const result = await reader.findOne(EXECUTION_ID, [WORKFLOW_ID]);
+
+				expect(result?.data.resultData.runData.Trigger[0].metadata).toEqual({
+					parentExecution: errorSource,
+				});
+			});
 		});
 
 		it('should leave stoppedAt unset while the execution is unfinished', async () => {

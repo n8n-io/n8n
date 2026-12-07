@@ -165,11 +165,19 @@ export const wrappedComponentBans = [
 	},
 	{
 		library: 'element-plus',
+		names: ['ElDialog'],
+		componentPaths: ['dialog'],
+		templateNames: ['el-dialog', 'ElDialog'],
+		allowedFolders: ['components/N8nDialog'],
+		replacement: 'N8nDialog',
+	},
+	{
+		library: 'element-plus',
 		names: ['ElMenu', 'ElSubMenu', 'ElMenuItem'],
 		componentPaths: ['menu', 'menu-item', 'sub-menu'],
 		templateNames: ['el-menu', 'ElMenu', 'el-sub-menu', 'ElSubMenu', 'el-menu-item', 'ElMenuItem'],
-		allowedFolders: ['components/N8nNavigationDropdown'],
-		replacement: 'N8nNavigationDropdown',
+		allowedFolders: [],
+		replacement: 'N8nDropdownMenu',
 	},
 	{
 		library: 'element-plus',

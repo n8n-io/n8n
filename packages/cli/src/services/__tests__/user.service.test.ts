@@ -128,13 +128,22 @@ describe('UserService', () => {
 				mfaEnabled: false,
 				mfaSecret: 'test',
 				mfaRecoveryCodes: ['test'],
+				sessionGeneration: 2,
 				updatedAt: new Date(),
 				authIdentities: [],
 				role: GLOBAL_MEMBER_ROLE,
 			});
 
 			type MaybeSensitiveProperties = Partial<
-				Pick<Person, 'password' | 'updatedAt' | 'authIdentities' | 'mfaSecret' | 'mfaRecoveryCodes'>
+				Pick<
+					Person,
+					| 'password'
+					| 'updatedAt'
+					| 'authIdentities'
+					| 'mfaSecret'
+					| 'mfaRecoveryCodes'
+					| 'sessionGeneration'
+				>
 			>;
 
 			// to prevent typechecking from blocking assertions
@@ -145,6 +154,7 @@ describe('UserService', () => {
 			expect(publicUser.authIdentities).toBeUndefined();
 			expect(publicUser.mfaSecret).toBeUndefined();
 			expect(publicUser.mfaRecoveryCodes).toBeUndefined();
+			expect(publicUser.sessionGeneration).toBeUndefined();
 		});
 
 		it('returns only the public fields of a service account', async () => {
@@ -1142,8 +1152,11 @@ describe('UserService', () => {
 		const personalProject = Object.assign(new Project(), { id: 'personal-1', type: 'personal' });
 		const transfereeProject = Object.assign(new Project(), { id: 'team-1', type: 'team' });
 		const ownershipTransferService = mock<OwnershipTransferService>();
+		const afterUserDeleted = vi.fn<() => Promise<void>>();
 
 		beforeEach(() => {
+			afterUserDeleted.mockResolvedValue(undefined);
+			ownershipTransferService.finalizeUserDeletion.mockResolvedValue(afterUserDeleted);
 			userRepository.findByIdWithRole.mockResolvedValue(userToDelete);
 			projectRepository.getPersonalProjectForUserOrFail.mockResolvedValue(personalProject);
 			projectService.findProject.mockResolvedValue(transfereeProject);
@@ -1207,6 +1220,22 @@ describe('UserService', () => {
 			expect(userRepository.deleteAccount).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalled();
 			expect(externalHooks.run).not.toHaveBeenCalled();
+		});
+
+		it('runs the module work that waits for the commit only after the commit', async () => {
+			const events: string[] = [];
+			transactions.run.mockImplementationOnce(async (ctx, run) => {
+				const result = await run(ctx);
+				events.push('commit');
+				return result;
+			});
+			afterUserDeleted.mockImplementationOnce(async () => {
+				events.push('module work');
+			});
+
+			await userService.deleteUser(actor, userToDelete.id);
+
+			expect(events).toEqual(['commit', 'module work']);
 		});
 
 		it.each([

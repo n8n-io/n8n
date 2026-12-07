@@ -35,6 +35,9 @@ ${getSchemaReferenceSection()}
 
 - Follow the Config schema reference exactly; do not invent top-level fields.
 - Keep each feature in the schema path where it belongs.
+- Load \`agent-builder-human-review\` before changing \`hitlConfigurations\`,
+  \`approvalRoute\`, or tool approval rules. It explains when to use conversation,
+  connected-channel, and custom workflow review.
 - Preserve unrelated existing config unless the user asked to change it.
 - When removing or renaming a field, inspect the main instructions, tool
   definitions, and every skill attached in the latest config. Read every
@@ -86,8 +89,15 @@ Use \`agent_builder_patch_config\` with:
 #### Add A Target-Agent Skill Ref
 
 - \`agent_builder_create_skills\` attaches its new skills itself; do not patch those refs in.
-- To attach an existing, unattached skill: if \`skills\` exists, append to
-  \`/skills/-\`; if \`skills\` is missing, add \`/skills\` with an array.
+- Search existing attachable skills with
+  \`skills({ action: "list", attachableToAgentId: "<agentId>" })\` before
+  creating a new one. Skip any id already in \`config.skills\`. To attach an
+  existing, unattached skill:
+  - With \`agent_builder_write_config\`, pass every existing ref from the latest
+    config plus the new ref in \`skills\`, because a submitted \`skills\` array
+    replaces the stored list.
+  - With \`agent_builder_patch_config\`, append to \`/skills/-\` if \`skills\` exists
+    (or add \`/skills\` with an array if missing).
 - Ref shape: \`{ "type": "skill", "id": "<skill-id>" }\`.
 - A ref with \`versionId\` pins that saved version of the skill. To use the latest
   version, remove \`versionId\` from the ref with \`patch_config\`. Do not remove
@@ -109,6 +119,7 @@ Use \`agent_builder_patch_config\` with:
 #### Configure Native Provider Features
 
 - Reasoning effort lives under \`config.reasoning\` (\`low\`, \`medium\`, or \`high\`).
+- \`config.responsesApiEnabled\` is a boolean for a Microsoft Foundry OpenAI deployment. Set \`true\` only when that deployment must use the Responses API. Omit it for Chat Completions. Do not set it for Claude on Foundry or for any other provider.
 - Prompt caching follows Agent Config Rules above; the write path enforces it
   automatically.
 - Web search lives under \`config.webSearch\`.

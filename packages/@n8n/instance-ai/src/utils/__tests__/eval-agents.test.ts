@@ -60,6 +60,11 @@ const MODEL_ENV_KEYS = [
 	'N8N_INSTANCE_AI_EVAL_JUDGE_EFFORT',
 	'N8N_INSTANCE_AI_EVAL_USAGE_LOG',
 	'N8N_INSTANCE_AI_MODEL_REQUEST_LABELS',
+	'N8N_INSTANCE_AI_VERTEX_PROJECT_ID',
+	'N8N_INSTANCE_AI_VERTEX_LOCATION',
+	'N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON',
+	'GOOGLE_VERTEX_PROJECT',
+	'GOOGLE_VERTEX_LOCATION',
 ];
 
 function resetModelEnv(): void {
@@ -349,6 +354,34 @@ describe('eval agent model config', () => {
 			apiKey: 'anthropic-eval-key',
 			url: undefined,
 		});
+	});
+
+	it('reuses Vertex service-account credentials when inheriting a google-vertex/* builder model', () => {
+		process.env.N8N_INSTANCE_AI_MODEL = 'google-vertex/gemini-4-neon';
+		process.env.N8N_INSTANCE_AI_VERTEX_LOCATION = 'us-central1';
+		process.env.N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON = JSON.stringify({
+			project_id: 'from-json',
+			client_email: 'svc@from-json.iam.gserviceaccount.com',
+			private_key: 'pem-key',
+		});
+
+		createEvalAgent('test-agent', { instructions: 'Do the task.' });
+
+		expect(mockAgentInstances[0]?.model).toHaveBeenCalledWith({
+			id: 'google-vertex/gemini-4-neon',
+			project: 'from-json',
+			location: 'us-central1',
+			clientEmail: 'svc@from-json.iam.gserviceaccount.com',
+			privateKey: 'pem-key',
+		});
+	});
+
+	it('throws a clear Vertex error when google-vertex/* credentials are incomplete', () => {
+		process.env.N8N_INSTANCE_AI_MODEL = 'google-vertex/gemini-4-neon';
+
+		expect(() => createEvalAgent('test-agent', { instructions: 'Do the task.' })).toThrow(
+			/Missing Google Vertex credentials/,
+		);
 	});
 });
 

@@ -7,21 +7,41 @@
  * the newest digest of the pinned tag, then scans the pinned and the newest
  * digest with Trivy on each platform. The newest digest is a candidate when it
  * removes at least one finding. A candidate is ready when its publisher is
- * verified and it is at least 24 hours old (see applyGate).
+ * verified and it is at least 24 hours old (see applyGate). When no digest of
+ * the tag removes a finding, the moving tag of the line shows whether a newer
+ * patch does (see classifyNoFix), and a person updates the version.
  *
- * Usage: node base-image-candidates.mjs [--out <file>] [--skip-gate]
+ * A newer patch of the Node minor (see findNodePatch) updates all Node pins
+ * and NODE_VERSION in one PR, so the Alpine and the Debian images stay aligned.
+ *
+ * A publisher can push a new digest of a tag more often than once a day, or
+ * push a digest that fails the publisher check. When the newest digest is not
+ * ready, the newest digest of the same tag that an earlier run saw and that
+ * passed the publisher check and the gate takes its place (see pickFallback).
+ * --earlier is the directory of the candidates files of the earlier runs.
+ *
+ * Usage: node base-image-candidates.mjs [--out <file>] [--earlier <dir>] [--skip-gate]
  * Needs docker buildx, trivy, cosign, and a login to each private registry
  * (dhi.io). Writes the result as JSON to --out and to $GITHUB_STEP_SUMMARY,
  * and ready=<count> to $GITHUB_OUTPUT.
  */
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
+import { readNodeVersion } from '../resolve-node-version.mjs';
 import { verifyPublisher } from './base-image-publisher.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
@@ -50,6 +70,13 @@ export function readPin(hcl, name) {
 	if (!ref) throw new Error(`${name} is not pinned as <repository>:<tag>@sha256:<digest>`);
 	return { name, ref: match[1], ...ref.groups };
 }
+
+/**
+ * The severities that Trivy gives, the most severe first. The scans keep every
+ * fixable finding: each scanner takes the severity from another source, so a
+ * finding that Trivy rates Low can be High in another scanner.
+ */
+export const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'];
 
 /** Reduces a Trivy JSON report to the fixable findings and the installed package names. */
 export function summarizeReport(report) {
@@ -82,24 +109,166 @@ export function compareScans(pinned, newest) {
 		removed: pinned.findings.filter((finding) => !newestKeys.has(keyOf(finding))),
 		added: newest.findings.filter((finding) => !pinnedKeys.has(keyOf(finding))),
 		addedPackages: newest.packages.filter((name) => !pinnedPackages.has(name)),
+		remaining: newest.findings,
 	};
 }
 
-/** The result for one source. `scans` holds { platform, pinned, newest } entries. */
+/**
+ * The result for one source. `scans` holds { platform, pinned, newest } entries.
+ * When the tag has no newer digest, `newest` is the scan of the pinned digest.
+ */
 export function evaluateSource(pin, newestDigest, scans) {
 	const result = {
 		source: pin.name,
 		pinned: pin.ref,
 		newest: `${pin.repository}:${pin.tag}@${newestDigest}`,
 	};
-	if (newestDigest === pin.digest) return { ...result, status: 'current', platforms: [] };
-
 	const platforms = scans.map(({ platform, pinned, newest }) => ({
 		platform,
 		...compareScans(pinned, newest),
 	}));
-	const removes = platforms.some((platform) => platform.removed.length > 0);
-	return { ...result, status: removes ? 'candidate' : 'no-fix', platforms };
+	if (platforms.some((platform) => platform.removed.length > 0))
+		return { ...result, status: 'candidate', platforms };
+	const remains = scans.some(({ newest }) => newest.findings.length > 0);
+	return { ...result, status: remains ? 'no-fix' : 'current', platforms };
+}
+
+/** The moving tag of a pinned tag's line: the same tag without the patch number. */
+export function movingTagOf(tag) {
+	const match = /^(\d+\.\d+)\.\d+(-.+)?$/.exec(tag);
+	return match ? `${match[1]}${match[2] ?? ''}` : null;
+}
+
+/**
+ * The pins of the Node version. A Node patch changes them together with
+ * NODE_VERSION, so the Alpine and the Debian images run the same Node. The
+ * builder images compile the native addons and give the runners their Node.
+ */
+export const NODE_PINS = ['DHI_REF', 'DEBIAN_DHI_REF', 'BUILDER_IMAGE', 'DEBIAN_BUILDER_IMAGE'];
+
+export const NODE_RELEASES_URL = 'https://nodejs.org/dist/index.json';
+
+const patchOf = (version) => Number(version.split('.')[2]);
+
+/**
+ * The patches of the same Node minor that are newer than `current`, newest
+ * first. `releases` is the release list of nodejs.org.
+ */
+export function newerPatches(releases, current) {
+	const [major, minor] = current.split('.');
+	return releases
+		.map((release) => ({
+			version: String(release.version).replace(/^v/, ''),
+			security: release.security === true,
+		}))
+		.filter(({ version }) => {
+			const parts = version.split('.');
+			return (
+				parts.length === 3 &&
+				parts[0] === major &&
+				parts[1] === minor &&
+				/^\d+$/.test(parts[2]) &&
+				patchOf(version) > patchOf(current)
+			);
+		})
+		.sort((a, b) => patchOf(b.version) - patchOf(a.version));
+}
+
+/** The tag of a Node pin for another version: 26.13.0-alpine3.24-dev -> 26.13.1-alpine3.24-dev. */
+export function retag(tag, from, to) {
+	return tag.startsWith(`${from}-`) ? `${to}${tag.slice(from.length)}` : null;
+}
+
+/**
+ * The newest patch of the Node minor that every Node pin publishes.
+ * `resolve(repository, tag)` returns the digest of a tag, or null. Returns null
+ * when nodejs.org has no newer patch. Otherwise `pins` holds the new tag and
+ * digest of each pin (empty when no newer patch is complete), and `waiting`
+ * holds the newest patch and the tags that it waits for. `security` tells
+ * whether nodejs.org marks a patch up to `to` as a security release.
+ */
+export function findNodePatch(hcl, releases, resolve) {
+	const from = readNodeVersion(hcl);
+	const pins = NODE_PINS.map((name) => readPin(hcl, name));
+	const misaligned = pins.filter((pin) => !retag(pin.tag, from, from)).map((pin) => pin.name);
+	if (misaligned.length > 0) return { from, to: null, pins: [], waiting: null, misaligned };
+
+	const patches = newerPatches(releases, from);
+	if (patches.length === 0) return null;
+	let waiting = null;
+	for (const { version } of patches) {
+		const found = pins.map((pin) => {
+			const tag = retag(pin.tag, from, version);
+			return { pin, tag, digest: resolve(pin.repository, tag) };
+		});
+		const missing = found.filter((entry) => !entry.digest);
+		if (missing.length === 0) {
+			const security = patches.some(
+				(patch) => patch.security && patchOf(patch.version) <= patchOf(version),
+			);
+			return { from, to: version, security, pins: found, waiting };
+		}
+		waiting ??= {
+			version,
+			tags: missing.map((entry) => `${entry.pin.repository}:${entry.tag}`),
+		};
+	}
+	return { from, to: null, pins: [], waiting };
+}
+
+/**
+ * Holds the Node patch back until every Node pin is ready: one PR changes them
+ * all. A ready pin takes the status of the first pin that is not ready.
+ */
+export function holdNodePatch(results) {
+	const members = results.filter((result) => result.nodePatch);
+	const blockers = members.filter((result) => result.status !== 'ready');
+	if (blockers.length === 0) return results;
+	return results.map((result) =>
+		result.nodePatch && result.status === 'ready'
+			? { ...result, status: blockers[0].status, heldBy: blockers.map((blocker) => blocker.source) }
+			: result,
+	);
+}
+
+/** The Node release list of nodejs.org, or the error of the request. */
+async function nodeReleases() {
+	try {
+		const response = await fetch(NODE_RELEASES_URL, { signal: AbortSignal.timeout(30_000) });
+		if (!response.ok) throw new Error(`${NODE_RELEASES_URL} returned ${response.status}`);
+		return { releases: await response.json() };
+	} catch (error) {
+		console.log(`No Node patch check: ${error.message}`);
+		return { error: error.message };
+	}
+}
+
+/**
+ * The result that tells the alerts that the run could not check for a Node
+ * patch: nodejs.org or a registry failed. It has no platforms, so the PRs and
+ * the report skip it.
+ */
+export function nodeCheckFailed(hcl, error) {
+	const version = readNodeVersion(hcl);
+	return {
+		source: 'NODE_VERSION',
+		status: 'node-check-failed',
+		pinned: version,
+		newest: version,
+		platforms: [],
+		error,
+	};
+}
+
+/**
+ * Classifies a source whose newest digest leaves fixable findings. When the
+ * moving tag points to a newer patch that removes a finding, a person must
+ * update the version. Otherwise the upstream has no fix yet.
+ */
+export function classifyNoFix(result, moving) {
+	if (!moving?.platforms.some((platform) => platform.removed.length > 0))
+		return { ...result, status: 'no-upstream-fix' };
+	return { ...result, status: 'version-update', versionUpdate: moving };
 }
 
 export const GATE_MS = 24 * 60 * 60 * 1000;
@@ -108,8 +277,9 @@ export const GATE_MS = 24 * 60 * 60 * 1000;
  * Applies the publisher check, the 24-hour gate and the package-set rule to a
  * candidate. A digest is ready when its publisher is verified and it is at
  * least 24 hours old. A manual run skips the gate. A digest that adds a
- * package, or that skipped the gate, is ready without auto-merge, so that a
- * person reviews it.
+ * package, that skipped the gate, or whose publish time comes from the DHI log
+ * is ready without auto-merge, so that a person reviews it. `group` names its PR: `daily`, `review`, or `node` for a
+ * Node patch, which a person reviews.
  */
 export function applyGate(candidate, publisher, { now, skipGate }) {
 	const checked = { ...candidate, publisher };
@@ -119,30 +289,119 @@ export function applyGate(candidate, publisher, { now, skipGate }) {
 		return { ...checked, status: publisher.publishedAt ? 'in-24h-gate' : 'no-publish-time' };
 	}
 	const addsPackage = candidate.platforms.some((platform) => platform.addedPackages.length > 0);
-	return { ...checked, status: 'ready', autoMerge: !addsPackage && !gated, gateSkipped: gated };
+	// A publish time from the DHI log is weaker than Rekor, so a person reviews it.
+	const weakTime = publisher.timeSource === 'dhi-log';
+	const autoMerge = !addsPackage && !gated && !weakTime && !candidate.nodePatch;
+	const group = candidate.nodePatch ? 'node' : autoMerge ? 'daily' : 'review';
+	return { ...checked, status: 'ready', autoMerge, group, gateSkipped: gated };
 }
 
-function resolveNewestDigest(pin) {
+/**
+ * The results of the earlier runs, from their candidates files in
+ * `<dir>/<artifact id>/base-image-candidates.json`. A file that is missing or
+ * not valid gives no results.
+ */
+export function readEarlierResults(dir) {
+	if (!dir || !existsSync(dir)) return [];
+	return readdirSync(dir).flatMap((entry) => {
+		try {
+			const results = JSON.parse(
+				readFileSync(path.join(dir, entry, 'base-image-candidates.json'), 'utf8'),
+			);
+			return Array.isArray(results) ? results : [];
+		} catch {
+			return [];
+		}
+	});
+}
+
+/** The digests that the earlier runs saw, keyed by `<repository>:<tag>`. */
+export function seenDigests(earlierResults) {
+	const seen = new Map();
+	for (const result of earlierResults) {
+		for (const ref of [result?.newest, result?.notPinned?.newest]) {
+			const match = typeof ref === 'string' ? PINNED_REF.exec(ref) : null;
+			if (!match) continue;
+			const key = `${match.groups.repository}:${match.groups.tag}`;
+			if (!seen.has(key)) seen.set(key, new Set());
+			seen.get(key).add(match.groups.digest);
+		}
+	}
+	return seen;
+}
+
+/**
+ * Of the earlier digests of a tag, `{ digest, publisher }` each, the newest
+ * that passed the publisher check and the 24-hour gate, or null.
+ */
+export function pickFallback(checked, now) {
+	const passed = checked.filter(
+		({ publisher }) =>
+			publisher.verified &&
+			publisher.publishedAt &&
+			now - Date.parse(publisher.publishedAt) >= GATE_MS,
+	);
+	passed.sort((a, b) => Date.parse(b.publisher.publishedAt) - Date.parse(a.publisher.publishedAt));
+	return passed[0] ?? null;
+}
+
+/**
+ * The newest digest of a tag gets a fallback when it is in the 24-hour gate,
+ * fails the publisher check, or has no publish time.
+ */
+export const FALLBACK_STATUSES = ['in-24h-gate', 'unverified', 'no-publish-time'];
+
+/** The result of an earlier digest, with the newest digest that the run did not pin. */
+export function withNotPinned(result, newest) {
+	return {
+		...result,
+		notPinned: {
+			newest: newest.newest,
+			status: newest.status,
+			publishedAt: newest.publisher?.publishedAt ?? null,
+			error: newest.publisher?.error ?? null,
+		},
+	};
+}
+
+/** Why the run did not pin the newest digest, for the PR body and the job summary. */
+export function notPinnedReason(notPinned) {
+	if (notPinned.status === 'in-24h-gate')
+		return `is less than 24 hours old (published ${notPinned.publishedAt})`;
+	if (notPinned.status === 'unverified')
+		return `failed the publisher check${notPinned.error ? ` (${notPinned.error})` : ''}`;
+	return 'has no publish time';
+}
+
+/**
+ * The digest of a tag, or null when the registry does not have the tag. Any
+ * other error stops the Node patch check, so a registry error never looks
+ * like a missing patch.
+ */
+function findDigest(repository, tag) {
+	try {
+		return resolveDigest(repository, tag);
+	} catch (error) {
+		if (/: not found\b/.test(String(error.stderr ?? ''))) return null;
+		throw error;
+	}
+}
+
+function resolveDigest(repository, tag) {
 	const out = execFileSync(
 		'docker',
-		[
-			'buildx',
-			'imagetools',
-			'inspect',
-			`${pin.repository}:${pin.tag}`,
-			'--format',
-			'{{json .Manifest}}',
-		],
-		{ encoding: 'utf8' },
+		['buildx', 'imagetools', 'inspect', `${repository}:${tag}`, '--format', '{{json .Manifest}}'],
+		{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
 	);
 	const digest = JSON.parse(out).digest;
 	if (!/^sha256:[0-9a-f]{64}$/.test(digest ?? '')) {
-		throw new Error(`No digest for ${pin.repository}:${pin.tag}`);
+		throw new Error(`No digest for ${repository}:${tag}`);
 	}
 	return digest;
 }
 
-function scan(ref, platform, workDir) {
+/** Scans an image for fixable OS findings on one platform. */
+export function scan(ref, platform, workDir) {
 	const output = path.join(workDir, 'trivy.json');
 	execFileSync(
 		'trivy',
@@ -158,8 +417,6 @@ function scan(ref, platform, workDir) {
 			'--pkg-types',
 			'os',
 			'--ignore-unfixed',
-			'--severity',
-			'CRITICAL,HIGH,MEDIUM',
 			'--list-all-pkgs',
 			'--format',
 			'json',
@@ -174,65 +431,226 @@ function scan(ref, platform, workDir) {
 
 const count = (findings) => {
 	const by = (severity) => findings.filter((finding) => finding.severity === severity).length;
-	return `${by('CRITICAL')} C / ${by('HIGH')} H / ${by('MEDIUM')} M`;
+	return `${by('CRITICAL')} C / ${by('HIGH')} H / ${by('MEDIUM')} M / ${by('LOW')} L / ${by('UNKNOWN')} U`;
 };
 
+/** The Node patch lines of the job summary. `nodePatch` is the result of findNodePatch. */
+export function renderNodePatch(results, nodePatch) {
+	if (!nodePatch) return [];
+	if (nodePatch.misaligned) {
+		return [
+			`- The Node pins do not all use \`NODE_VERSION\` \`${nodePatch.from}\`: ${nodePatch.misaligned.map((name) => `\`${name}\``).join(', ')}. A person aligns them.`,
+		];
+	}
+	const lines = [];
+	if (nodePatch.to) {
+		const members = results.filter((result) => result.nodePatch);
+		const status = members.every((result) => result.status === 'ready')
+			? 'ready'
+			: members.map((result) => `\`${result.source}\` ${result.status}`).join(', ');
+		lines.push(
+			`- Node \`${nodePatch.from}\` → \`${nodePatch.to}\`${nodePatch.security ? ' (security release)' : ''}: ${status}.`,
+		);
+	}
+	if (nodePatch.waiting) {
+		lines.push(
+			`- Node \`${nodePatch.waiting.version}\` waits for: ${nodePatch.waiting.tags.map((tag) => `\`${tag}\``).join(', ')}.`,
+		);
+	}
+	return lines;
+}
+
 /** A Markdown table of the results for the job summary. */
-export function renderSummary(results) {
+export function renderSummary(results, nodePatch = null) {
 	const lines = [
 		'## Base image candidates',
 		'',
-		'| Source | Status | Published | Auto-merge | Platform | Removed | Added | New packages |',
-		'| --- | --- | --- | --- | --- | --- | --- | --- |',
+		'| Source | Status | Published | Auto-merge | Platform | Removed | Added | Left | New packages |',
+		'| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
 	];
 	const errors = [];
+	const notes = [];
+	const fallbacks = [];
 	for (const result of results) {
+		if (result.versionUpdate) {
+			// The same finding on each platform counts once.
+			const removed = [
+				...new Map(
+					result.versionUpdate.platforms
+						.flatMap((platform) => platform.removed)
+						.map((finding) => [keyOf(finding), finding]),
+				).values(),
+			];
+			notes.push(
+				`- \`${result.source}\`: version update needed. \`${result.versionUpdate.ref}\` removes ${count(removed)}.`,
+			);
+		}
+		if (result.notPinned) {
+			fallbacks.push(
+				`- \`${result.source}\`: the newest digest \`${result.notPinned.newest}\` ${notPinnedReason(result.notPinned)}. The run takes the newest earlier digest that passed the publisher check and the 24-hour gate.`,
+			);
+		}
 		const published = result.publisher?.publishedAt ?? '-';
 		const autoMerge = result.autoMerge === undefined ? '-' : result.autoMerge ? 'yes' : 'no';
 		const head = `| \`${result.source}\` | ${result.status} | ${published} | ${autoMerge}`;
 		if (result.publisher?.error) errors.push(`- \`${result.source}\`: ${result.publisher.error}`);
 		if (result.platforms.length === 0) {
-			lines.push(`${head} | - | - | - | - |`);
+			lines.push(`${head} | - | - | - | - | - |`);
 			continue;
 		}
 		for (const platform of result.platforms) {
 			lines.push(
-				`${head} | ${platform.platform} | ${count(platform.removed)} | ${count(platform.added)} | ${platform.addedPackages.join(', ') || '-'} |`,
+				`${head} | ${platform.platform} | ${count(platform.removed)} | ${count(platform.added)} | ${count(platform.remaining)} | ${platform.addedPackages.join(', ') || '-'} |`,
 			);
 		}
 	}
+	const node = renderNodePatch(results, nodePatch);
+	if (node.length > 0) lines.push('', '### Node patch', '', ...node);
+	if (fallbacks.length > 0) lines.push('', '### Earlier digests', '', ...fallbacks);
+	if (notes.length > 0) lines.push('', '### Needs a person', '', ...notes);
 	if (errors.length > 0) lines.push('', '### Publisher errors', '', ...errors);
 	return `${lines.join('\n')}\n`;
 }
 
+/**
+ * The newest earlier digest of the tag that passed the publisher check and the
+ * 24-hour gate, when the newest digest did not (see FALLBACK_STATUSES), or
+ * null. A Docker Official Image gives no publish time for an earlier digest,
+ * so it gets no fallback.
+ */
+async function findFallback(result, seen, pinnedDigest) {
+	if (!FALLBACK_STATUSES.includes(result.status)) return null;
+	const { repository, tag, digest } = PINNED_REF.exec(result.newest).groups;
+	const checked = [];
+	for (const earlier of seen.get(`${repository}:${tag}`) ?? []) {
+		if (earlier === digest || earlier === pinnedDigest) continue;
+		const publisher = await verifyPublisher({ repository, tag }, earlier, PLATFORMS);
+		checked.push({ digest: earlier, publisher });
+	}
+	const fallback = pickFallback(checked, Date.now());
+	if (fallback) console.log(`${result.source}: ${digest} is ${result.status}, try ${fallback.digest}`);
+	return fallback;
+}
+
 async function main() {
 	const { values } = parseArgs({
-		options: { out: { type: 'string' }, 'skip-gate': { type: 'boolean', default: false } },
+		options: {
+			out: { type: 'string' },
+			earlier: { type: 'string' },
+			'skip-gate': { type: 'boolean', default: false },
+		},
 	});
 	const hcl = readFileSync(BAKE_FILE, 'utf8');
+	const seen = seenDigests(readEarlierResults(values.earlier));
+	const gate = () => ({ now: Date.now(), skipGate: values['skip-gate'] });
 	const workDir = mkdtempSync(path.join(tmpdir(), 'base-image-candidates-'));
-	const results = [];
+	let results = [];
+	let nodePatch = null;
 	try {
+		const scansOf = new Map();
 		for (const name of SOURCES) {
 			const pin = readPin(hcl, name);
-			const newestDigest = resolveNewestDigest(pin);
-			const newestRef = `${pin.repository}@${newestDigest}`;
-			const pinnedRef = `${pin.repository}@${pin.digest}`;
-			const scans =
-				newestDigest === pin.digest
-					? []
-					: PLATFORMS.map((platform) => ({
-							platform,
-							pinned: scan(pinnedRef, platform, workDir),
-							newest: scan(newestRef, platform, workDir),
-						}));
+			const newestDigest = resolveDigest(pin.repository, pin.tag);
+			const scans = PLATFORMS.map((platform) => {
+				const pinned = scan(`${pin.repository}@${pin.digest}`, platform, workDir);
+				const newest =
+					newestDigest === pin.digest
+						? pinned
+						: scan(`${pin.repository}@${newestDigest}`, platform, workDir);
+				return { platform, pinned, newest };
+			});
+			scansOf.set(name, scans);
 			let result = evaluateSource(pin, newestDigest, scans);
+			if (result.status === 'no-fix') {
+				// A pinned tag can freeze on its patch. The moving tag of the line shows a newer patch.
+				const movingTag = movingTagOf(pin.tag);
+				let movingDigest = null;
+				try {
+					if (movingTag) movingDigest = resolveDigest(pin.repository, movingTag);
+				} catch {
+					// Not every line publishes a moving tag. The source stays no-upstream-fix.
+					console.log(`${name}: no moving tag ${pin.repository}:${movingTag}`);
+				}
+				let moving = null;
+				if (movingDigest && movingDigest !== newestDigest) {
+					moving = {
+						ref: `${pin.repository}:${movingTag}@${movingDigest}`,
+						platforms: scans.map(({ platform, newest }) => ({
+							platform,
+							...compareScans(newest, scan(`${pin.repository}@${movingDigest}`, platform, workDir)),
+						})),
+					};
+				}
+				result = classifyNoFix(result, moving);
+			}
 			if (result.status === 'candidate') {
 				const publisher = await verifyPublisher(pin, newestDigest, PLATFORMS);
-				result = applyGate(result, publisher, { now: Date.now(), skipGate: values['skip-gate'] });
+				result = applyGate(result, publisher, gate());
+				const fallback = await findFallback(result, seen, pin.digest);
+				if (fallback) {
+					const fallbackScans = scans.map(({ platform, pinned }) => ({
+						platform,
+						pinned,
+						newest: scan(`${pin.repository}@${fallback.digest}`, platform, workDir),
+					}));
+					// The earlier digest must also remove a finding.
+					const earlier = evaluateSource(pin, fallback.digest, fallbackScans);
+					if (earlier.status === 'candidate')
+						result = withNotPinned(applyGate(earlier, fallback.publisher, gate()), result);
+				}
 			}
 			console.log(`${name}: ${result.status} (${result.newest})`);
 			results.push(result);
+		}
+
+		// The Node patch replaces the results of its pins: one PR changes them all.
+		const { releases, error: releasesError } = await nodeReleases();
+		let error = releasesError;
+		try {
+			nodePatch = releases ? findNodePatch(hcl, releases, findDigest) : null;
+		} catch (registryError) {
+			error =
+				String(registryError.stderr ?? '')
+					.trim()
+					.split('\n')
+					.at(-1) || registryError.message;
+			console.log(`No Node patch check: ${error}`);
+		}
+		if (error) results.push(nodeCheckFailed(hcl, error));
+		for (const { pin, tag, digest } of nodePatch?.pins ?? []) {
+			const scans = scansOf.get(pin.name);
+			const candidateOf = (candidateDigest) => ({
+				source: pin.name,
+				pinned: pin.ref,
+				newest: `${pin.repository}:${tag}@${candidateDigest}`,
+				status: 'candidate',
+				// The builder images give the release images only their Node, so no scan covers them.
+				platforms: scans
+					? scans.map(({ platform, pinned }) => ({
+							platform,
+							...compareScans(
+								pinned,
+								scan(`${pin.repository}@${candidateDigest}`, platform, workDir),
+							),
+						}))
+					: [],
+				nodePatch: { from: nodePatch.from, to: nodePatch.to, security: nodePatch.security },
+			});
+			const publisher = await verifyPublisher({ ...pin, tag }, digest, PLATFORMS);
+			let result = applyGate(candidateOf(digest), publisher, gate());
+			const fallback = await findFallback(result, seen, pin.digest);
+			if (fallback)
+				result = withNotPinned(
+					applyGate(candidateOf(fallback.digest), fallback.publisher, gate()),
+					result,
+				);
+			const index = results.findIndex((entry) => entry.source === pin.name);
+			if (index === -1) results.push(result);
+			else results[index] = result;
+		}
+		results = holdNodePatch(results);
+		for (const result of results.filter((entry) => entry.nodePatch)) {
+			console.log(`${result.source}: Node ${nodePatch.to}, ${result.status} (${result.newest})`);
 		}
 	} finally {
 		rmSync(workDir, { recursive: true, force: true });
@@ -240,7 +658,7 @@ async function main() {
 
 	if (values.out) writeFileSync(values.out, `${JSON.stringify(results, null, 2)}\n`);
 	if (process.env.GITHUB_STEP_SUMMARY)
-		appendFileSync(process.env.GITHUB_STEP_SUMMARY, renderSummary(results));
+		appendFileSync(process.env.GITHUB_STEP_SUMMARY, renderSummary(results, nodePatch));
 	if (process.env.GITHUB_OUTPUT) {
 		const ready = results.filter((result) => result.status === 'ready').length;
 		appendFileSync(process.env.GITHUB_OUTPUT, `ready=${ready}\n`);

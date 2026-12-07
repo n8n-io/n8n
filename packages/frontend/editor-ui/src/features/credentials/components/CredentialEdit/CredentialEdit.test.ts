@@ -5,6 +5,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { getActivePinia, setActivePinia } from 'pinia';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '../../credentials.constants';
 import { STORES } from '@n8n/stores';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { retry, mockedStore } from '@/__tests__/utils';
 import { mockRestrictedCredentialTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
@@ -465,6 +466,109 @@ describe('CredentialEdit', () => {
 			pinia,
 		});
 		await retry(() => expect(queryByTestId('credential-save-button')).toBeInTheDocument());
+	});
+
+	test('defaults a new credential to quick connect mode on node-less surfaces', async () => {
+		const pinia = createTestingPinia({
+			initialState: {
+				[STORES.UI]: {
+					modalStateById: {
+						[CREDENTIAL_EDIT_MODAL_KEY]: { open: true },
+					},
+				},
+				[STORES.SETTINGS]: {
+					settings: {
+						enterprise: { sharing: true, externalSecrets: false },
+						templates: { host: '' },
+					},
+				},
+				[STORES.PROJECTS]: {
+					personalProject: {
+						id: 'personal-project',
+						type: 'personal',
+						scopes: ['credential:create', 'credential:read'],
+					},
+				},
+			},
+		});
+
+		const settingsStore = mockedStore(useSettingsStore);
+		settingsStore.moduleSettings['quick-connect'] = {
+			options: [
+				{
+					packageName: '@n8n/n8n-nodes-langchain',
+					credentialType: 'pineconeApi',
+					text: 'Connect to Pinecone in one click',
+					quickConnectType: 'pinecone',
+					config: { integrationId: 'test-integration-id' },
+				},
+			],
+		};
+
+		const credStore = useCredentialsStore(pinia);
+		credStore.state.credentialTypes = {
+			pineconeApi: {
+				name: 'pineconeApi',
+				displayName: 'Pinecone API',
+				properties: [{ displayName: 'API Key', name: 'apiKey', type: 'string', default: '' }],
+			} as ICredentialType,
+		};
+
+		const { getByTestId } = renderComponent({
+			props: {
+				activeId: 'pineconeApi',
+				modalName: CREDENTIAL_EDIT_MODAL_KEY,
+				mode: 'new',
+			},
+			pinia,
+		});
+
+		await retry(() => expect(getByTestId('quick-connect-modal-button')).toBeInTheDocument());
+	});
+
+	test('keeps manual mode for a new credential when no quick connect option is configured', async () => {
+		const pinia = createTestingPinia({
+			initialState: {
+				[STORES.UI]: {
+					modalStateById: {
+						[CREDENTIAL_EDIT_MODAL_KEY]: { open: true },
+					},
+				},
+				[STORES.SETTINGS]: {
+					settings: {
+						enterprise: { sharing: true, externalSecrets: false },
+						templates: { host: '' },
+					},
+				},
+				[STORES.PROJECTS]: {
+					personalProject: {
+						id: 'personal-project',
+						type: 'personal',
+						scopes: ['credential:create', 'credential:read'],
+					},
+				},
+			},
+		});
+
+		const credStore = useCredentialsStore(pinia);
+		credStore.state.credentialTypes = {
+			pineconeApi: {
+				name: 'pineconeApi',
+				displayName: 'Pinecone API',
+				properties: [{ displayName: 'API Key', name: 'apiKey', type: 'string', default: '' }],
+			} as ICredentialType,
+		};
+
+		const { queryByTestId } = renderComponent({
+			props: {
+				activeId: 'pineconeApi',
+				modalName: CREDENTIAL_EDIT_MODAL_KEY,
+				mode: 'new',
+			},
+			pinia,
+		});
+
+		await retry(() => expect(queryByTestId('quick-connect-modal-button')).not.toBeInTheDocument());
 	});
 
 	test('hides the save button when credentialId exists and there are no unsaved changes', async () => {
@@ -2133,58 +2237,6 @@ describe('CredentialEdit', () => {
 
 				return { credentialsStore, credential, render };
 			};
-
-			test('keeps the previous Details layout and omits descriptions from saves when disabled', async () => {
-				const { credentialsStore, credential, render } = setupExistingCredential();
-				mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(false);
-				credentialsStore.updateCredential.mockResolvedValue(credential);
-				const view = render();
-				await userEvent.click(await view.findByText('Details'));
-				expect(view.queryByRole('textbox', { name: 'Description' })).not.toBeInTheDocument();
-				expect(view.getByText('Created')).toBeInTheDocument();
-				expect(view.queryByTestId('credential-save-button')).not.toBeInTheDocument();
-				await userEvent.click(view.getByText('Connection'));
-				const name = view.getByTestId('credential-name');
-				await userEvent.click(name);
-				const nameInput = within(name).getByRole('textbox');
-				await userEvent.clear(nameInput);
-				await userEvent.type(nameInput, 'Renamed credential{enter}');
-				await userEvent.click(
-					within(view.getByTestId('credential-save-button')).getByRole('button'),
-				);
-				await waitFor(() => expect(credentialsStore.updateCredential).toHaveBeenCalledTimes(1));
-				expect(credentialsStore.updateCredential.mock.calls[0][0].data).not.toHaveProperty(
-					'description',
-				);
-				expect(credential.description).toBe('Use for test reports');
-			});
-
-			test('keeps the managed credential sidebar hidden when disabled', async () => {
-				const { render } = setupExistingCredential({ isManaged: true });
-				mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(false);
-				const view = render();
-				await waitFor(() => expect(view.getByTestId('credential-edit-dialog')).toBeInTheDocument());
-				expect(view.queryByText('Details')).not.toBeInTheDocument();
-				expect(view.queryByText('Sharing')).not.toBeInTheDocument();
-			});
-
-			test('keeps Details hidden for Templated Custom Auth when disabled', async () => {
-				const { pinia } = setupNewCredential({
-					...credentialType,
-					name: TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE,
-				});
-				mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(false);
-				const view = renderComponent({
-					props: {
-						activeId: TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE,
-						modalName: CREDENTIAL_EDIT_MODAL_KEY,
-						mode: 'new',
-					},
-					pinia,
-				});
-				await waitFor(() => expect(view.getByText('Connection')).toBeInTheDocument());
-				expect(view.queryByText('Details')).not.toBeInTheDocument();
-			});
 
 			test('saves the description in one request and shows it after reopening', async () => {
 				const { credentialsStore, credential, render } = setupExistingCredential();

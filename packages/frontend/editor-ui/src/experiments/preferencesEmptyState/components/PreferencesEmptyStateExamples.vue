@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { useI18n } from '@n8n/i18n';
-import { N8nButton, N8nCard, N8nHeading, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nCard, N8nIcon, N8nText } from '@n8n/design-system';
 
 import {
 	PREFERENCE_EXAMPLE_CARDS,
@@ -22,9 +22,9 @@ function useExample(card: PreferenceExampleCard) {
 
 <template>
 	<div :class="$style.emptyState" data-test-id="preferences-empty-state-examples">
-		<N8nHeading tag="h2" size="medium" bold>
+		<N8nText tag="h2" step="md" bold>
 			{{ i18n.baseText('experiments.preferencesEmptyState.examples.title') }}
-		</N8nHeading>
+		</N8nText>
 		<N8nText color="text-light" :class="$style.description">
 			{{ i18n.baseText('experiments.preferencesEmptyState.examples.description') }}
 		</N8nText>

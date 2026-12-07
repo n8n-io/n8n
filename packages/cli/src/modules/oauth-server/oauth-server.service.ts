@@ -17,12 +17,17 @@ import type { McpClientConnectedPeriod, McpClientTypeFilter } from '@n8n/api-typ
 import { getMcpClientType, MCP_CLIENT_TYPE_FILTER_BUCKETS } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, UrlService } from '@n8n/backend-services';
-import { ProtectedResourceRegistry, type ProtectedResource } from '@n8n/backend-services/auth';
+import {
+	ProtectedResourceRegistry,
+	type ProtectedResource,
+	advertisedScopesOf,
+} from '@n8n/backend-services/auth';
 import { GlobalConfig } from '@n8n/config';
-import { INSTANCE_MCP_RESOURCE_ID } from '@n8n/constants';
-import { accountSummary, isPerson, type User } from '@n8n/db';
+import { INSTANCE_MCP_RESOURCE_ID, Time } from '@n8n/constants';
+import { accountSummary, isPerson, type OperationContext, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { hasGlobalScope } from '@n8n/permissions';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type { Response } from 'express';
 
 import { AuthService } from '@/auth/auth.service';
@@ -34,8 +39,13 @@ import { OAuthClientRepository } from './database/repositories/oauth-client.repo
 import { UserConsentRepository } from './database/repositories/oauth-user-consent.repository';
 import { OAuthAuthorizationCodeService } from './oauth-authorization-code.service';
 import { OAuthConsentService } from './oauth-consent.service';
-import { OAuthSessionPayload, OAuthSessionService } from './oauth-session.service';
+import {
+	OAUTH_SESSION_EXPIRY_MS,
+	OAuthSessionPayload,
+	OAuthSessionService,
+} from './oauth-session.service';
 import { OAuthGrantService } from './oauth-grant.service';
+import type { OAuthFlowOutcome, OAuthFlowStep } from './oauth-server.events';
 import { OAuthTokenService } from './oauth-token.service';
 import { OAuthClientLimitReachedError } from './oauth.errors';
 import { isSameProtectedResource } from './resource-identity';
@@ -93,7 +103,7 @@ export type ConnectedOAuthClientOwner = {
 /** A client the user has consented to, enriched with the grant details of the consent. */
 export type ConnectedOAuthClient = Omit<
 	OAuthClient,
-	'clientSecret' | 'clientSecretExpiresAt' | 'setUpdateDate'
+	'clientSecret' | 'clientSecretExpiresAt' | 'serviceAccountId' | 'credentials' | 'setUpdateDate'
 > & {
 	grantedAt: number;
 	scopes: string[];
@@ -139,6 +149,14 @@ function sortOwners(owners: ConnectedOAuthClientOwner[]): ConnectedOAuthClientOw
 const MAX_REDIRECT_URI_LENGTH = 2048;
 
 /**
+ * How long a registered client may wait for its first consent before the
+ * client limit can reclaim its slot. A sign-in must reach consent within one
+ * session, which starts at /authorize, shortly after registration. The margin
+ * covers that gap.
+ */
+const UNCONSENTED_CLIENT_GRACE_MS = OAUTH_SESSION_EXPIRY_MS + 5 * Time.minutes.toMilliseconds;
+
+/**
  * OAuth 2.1 server implementation shared by all registered protected resources.
  * Implements MCP SDK OAuthServerProvider interface for client registration, authorization, and token management
  */
@@ -179,7 +197,7 @@ export class OAuthServerService implements OAuthServerProvider {
 				// Some clients echo back the `scope` they saw on registration and
 				// reject responses that include `scope: ''`. Omit the field
 				// entirely when no scopes are advertised.
-				const supportedScopes = this.resourceRegistry.getAllScopes();
+				const supportedScopes = await this.resourceRegistry.getAllAdvertisedScopes();
 
 				return {
 					client_id: client.id,
@@ -223,20 +241,60 @@ export class OAuthServerService implements OAuthServerProvider {
 		};
 	}
 
-	/** Returns true when the instance is already at or above the registered-client cap. */
-	async isClientLimitReached(): Promise<boolean> {
-		const clientCount = await this.oauthClientRepository.countRegistered({});
-		return clientCount >= this.globalConfig.endpoints.mcpMaxRegisteredClients;
+	/**
+	 * Returns true when one more client fits under the registered-client cap.
+	 * At the cap, it first deletes the clients that never received a consent
+	 * within the grace period, then counts again.
+	 */
+	async hasRoomForNewClient(): Promise<boolean> {
+		const limit = this.globalConfig.endpoints.mcpMaxRegisteredClients;
+		if ((await this.oauthClientRepository.countRegistered({})) < limit) {
+			return true;
+		}
+
+		let deleted: number;
+		try {
+			deleted = await this.oauthClientRepository.deleteUnconsentedCreatedBefore(
+				this.unconsentedClientCutoff(),
+				{},
+			);
+		} catch (error) {
+			// Reject as at the cap, rather than fail the registration request.
+			this.logger.error('Failed to delete OAuth clients that never received consent', { error });
+			return false;
+		}
+
+		if (deleted > 0) {
+			this.logger.info('Deleted OAuth clients that never received consent to free client slots', {
+				deleted,
+				limit,
+			});
+		}
+
+		// Count again even if this call deleted nothing: a concurrent request may have freed slots.
+		return (await this.oauthClientRepository.countRegistered({})) < limit;
 	}
 
+	/**
+	 * The count leaves out the clients that the next registration would delete,
+	 * so `atCapacity` is true only when a registration would be rejected.
+	 */
 	async getInstanceClientStats(): Promise<{
 		count: number;
 		limit: number;
 		atCapacity: boolean;
 	}> {
-		const count = await this.oauthClientRepository.countRegistered({});
+		const count = await this.oauthClientRepository.countRegisteredInUse(
+			this.unconsentedClientCutoff(),
+			{},
+		);
 		const limit = this.globalConfig.endpoints.mcpMaxRegisteredClients;
 		return { count, limit, atCapacity: count >= limit };
+	}
+
+	/** Clients without a consent that were created before this time can be deleted. */
+	private unconsentedClientCutoff(): Date {
+		return new Date(Date.now() - UNCONSENTED_CLIENT_GRACE_MS);
 	}
 
 	/**
@@ -422,17 +480,50 @@ export class OAuthServerService implements OAuthServerProvider {
 		return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
 	}
 
+	/** Telemetry only. A failing listener must not change the result of the OAuth flow. */
+	private recordFlowStep(
+		step: OAuthFlowStep,
+		outcome: OAuthFlowOutcome,
+		resourceUrl: string | undefined,
+		resource?: ProtectedResource,
+	): void {
+		try {
+			this.eventService.emit('oauth-flow-step', {
+				step,
+				outcome,
+				...(resourceUrl !== undefined && { resourceUrl }),
+				...(resource?.surface !== undefined && { surface: resource.surface }),
+			});
+		} catch (error) {
+			this.logger.warn('Could not record an OAuth flow step', {
+				error: ensureError(error).message,
+			});
+		}
+	}
+
+	private grantErrorOutcome(error: unknown): OAuthFlowOutcome {
+		if (error instanceof InvalidGrantError) return 'invalid_grant';
+		if (error instanceof InvalidResourceIndicatorError || error instanceof InvalidTargetError) {
+			return 'invalid_target';
+		}
+		return 'error';
+	}
+
 	async authorize(
 		client: OAuthClientInformationFull,
 		params: AuthorizationParams,
 		res: Response,
 	): Promise<void> {
 		this.logger.debug('Starting OAuth authorization', { clientId: client.client_id });
+		const rawResource = params.resource?.toString();
+		let targetResource: ProtectedResource | undefined;
+		const recordStep = (outcome: OAuthFlowOutcome) =>
+			this.recordFlowStep('authorize', outcome, rawResource, targetResource);
 
 		try {
-			const resource = await this.resolveAndValidateResourceIndicator(params.resource?.toString());
+			const resource = await this.resolveAndValidateResourceIndicator(rawResource);
 
-			const targetResource = resource
+			targetResource = resource
 				? await this.resourceRegistry.getByResourceUrl(resource)
 				: this.resourceRegistry.getDefaultResource();
 
@@ -444,6 +535,7 @@ export class OAuthServerService implements OAuthServerProvider {
 					clientId: client.client_id,
 					resource: targetResource.getResourceUrl(),
 				});
+				recordStep('unavailable');
 				res.status(400).json({
 					error: 'invalid_target',
 					error_description: 'Resource is not available for authorization',
@@ -460,6 +552,7 @@ export class OAuthServerService implements OAuthServerProvider {
 						attemptedUri: params.redirectUri,
 					},
 				);
+				recordStep('invalid_request');
 				res.status(400).json({
 					error: 'invalid_request',
 					error_description: 'Redirect URI not in allowed list',
@@ -469,7 +562,7 @@ export class OAuthServerService implements OAuthServerProvider {
 
 			// Unknown requested scopes (e.g. `openid`) are dropped rather than
 			// rejected — the user picks the effective scopes on the consent screen.
-			const supportedScopes = targetResource?.scopes ?? [];
+			const supportedScopes = targetResource ? await advertisedScopesOf(targetResource) : [];
 			const requestedScopes = params.scopes?.filter((scope) => supportedScopes.includes(scope));
 
 			const sessionPayload: OAuthSessionPayload = {
@@ -484,11 +577,13 @@ export class OAuthServerService implements OAuthServerProvider {
 			const autoApproval = await this.tryAutoApproveConsent(res, sessionPayload, client);
 
 			if (autoApproval) {
+				recordStep('ok');
 				res.redirect(autoApproval.redirectUrl);
 				return;
 			}
 
 			const flowId = this.oauthSessionService.createSession(res, sessionPayload);
+			recordStep('ok');
 			res.redirect(`/oauth/consent?flow=${flowId}`);
 		} catch (error) {
 			if (error instanceof InvalidResourceIndicatorError) {
@@ -497,6 +592,7 @@ export class OAuthServerService implements OAuthServerProvider {
 					resource: error.resource,
 					expectedResource: error.expectedResource,
 				});
+				recordStep('invalid_target');
 				res.status(400).json({
 					error: 'invalid_target',
 					error_description: 'Invalid resource indicator',
@@ -504,6 +600,7 @@ export class OAuthServerService implements OAuthServerProvider {
 				return;
 			}
 
+			recordStep('error');
 			this.logger.error('Error in authorize method', { error, clientId: client.client_id });
 			res.status(500).json({ error: 'server_error', error_description: 'Internal server error' });
 		}
@@ -526,90 +623,109 @@ export class OAuthServerService implements OAuthServerProvider {
 		redirectUri?: string,
 		resource?: URL,
 	): Promise<OAuthTokens> {
-		const authRecord = await this.authorizationCodeService.findAuthorizationCode(
-			authorizationCode,
-			client.client_id,
-			redirectUri,
-		);
-
-		if (!authRecord) {
-			throw new InvalidGrantError('Invalid authorization code');
-		}
-
 		const resourceStr = resource?.toString();
-		const tokenResource = await this.resolveAndValidateResourceIndicator(resourceStr);
+		let resolvedResourceUrl = resourceStr;
+		let grantedResource: ProtectedResource | undefined;
 
-		// RFC 8707 §2.2: the authorization request's resource applies to the whole grant, so
-		// the token request may only name the resource the user approved. A code carrying no
-		// resource was approved against the registry's default resource — that is what the
-		// consent screen showed — so the token request may only name that one.
-		const approvedResource =
-			authRecord.resource ?? this.resourceRegistry.getDefaultResource()?.getResourceUrl();
-
-		if (
-			tokenResource &&
-			!(
-				approvedResource &&
-				(await isSameProtectedResource(this.resourceRegistry, tokenResource, approvedResource))
-			)
-		) {
-			throw new InvalidResourceIndicatorError(tokenResource, approvedResource ?? 'none');
-		}
-
-		const grantedResource = approvedResource
-			? await this.resourceRegistry.getByResourceUrl(approvedResource)
-			: this.resourceRegistry.getDefaultResource();
-
-		const tokens = await this.grantService.runForActiveUser(authRecord.userId, async (ctx) => {
-			await this.authorizationCodeService.markAuthorizationCodeAsUsed(authorizationCode, ctx);
-
-			const grantedScopes = authRecord.scope;
-
-			const { accessToken, refreshToken, audience } = this.tokenService.generateTokenPair(
-				authRecord.userId,
+		try {
+			const authRecord = await this.authorizationCodeService.findAuthorizationCode(
+				authorizationCode,
 				client.client_id,
-				approvedResource,
-				grantedScopes,
+				redirectUri,
 			);
 
-			await this.tokenService.saveTokenPair(
-				accessToken,
-				refreshToken,
-				client.client_id,
-				authRecord.userId,
-				grantedScopes,
-				audience,
-				ctx,
-			);
+			if (!authRecord) {
+				throw new InvalidGrantError('Invalid authorization code');
+			}
 
-			return {
-				access_token: accessToken,
-				token_type: 'Bearer',
-				expires_in: this.tokenService.getAccessTokenExpirySeconds(),
-				refresh_token: refreshToken,
-				// RFC 6749 §5.1: REQUIRED when the granted scopes differ from the
-				// requested ones — the user picks them on the consent screen.
-				scope: grantedScopes.join(' '),
-			};
-		});
-		// Completion of the authorization-code grant is the point at which the user
-		// has finished the OAuth flow for this client. The authorization server is
-		// shared by every protected resource on the instance (MCP, forms, ...), so
-		// only grants targeting the instance MCP server count as MCP usage.
-		if (grantedResource?.id === INSTANCE_MCP_RESOURCE_ID) {
-			this.eventService.emit('mcp-oauth-completed', {
-				userId: authRecord.userId,
-				clientId: client.client_id,
-				clientName: client.client_name,
+			if (authRecord.resource) {
+				resolvedResourceUrl = authRecord.resource;
+			}
+
+			const tokenResource = await this.resolveAndValidateResourceIndicator(resourceStr);
+
+			// RFC 8707 §2.2: the authorization request's resource applies to the whole grant, so
+			// the token request may only name the resource the user approved. A code carrying no
+			// resource was approved against the registry's default resource — that is what the
+			// consent screen showed — so the token request may only name that one.
+			const approvedResource =
+				authRecord.resource ?? this.resourceRegistry.getDefaultResource()?.getResourceUrl();
+
+			if (
+				tokenResource &&
+				!(
+					approvedResource &&
+					(await isSameProtectedResource(this.resourceRegistry, tokenResource, approvedResource))
+				)
+			) {
+				throw new InvalidResourceIndicatorError(tokenResource, approvedResource ?? 'none');
+			}
+
+			grantedResource = approvedResource
+				? await this.resourceRegistry.getByResourceUrl(approvedResource)
+				: this.resourceRegistry.getDefaultResource();
+
+			const tokens = await this.grantService.runForActiveUser(authRecord.userId, async (ctx) => {
+				await this.authorizationCodeService.markAuthorizationCodeAsUsed(authorizationCode, ctx);
+
+				const grantedScopes = authRecord.scope;
+
+				const { accessToken, refreshToken, audience } = this.tokenService.generateTokenPair(
+					authRecord.userId,
+					client.client_id,
+					approvedResource,
+					grantedScopes,
+				);
+
+				await this.tokenService.saveTokenPair(
+					accessToken,
+					refreshToken,
+					client.client_id,
+					authRecord.userId,
+					grantedScopes,
+					audience,
+					ctx,
+				);
+
+				return {
+					access_token: accessToken,
+					token_type: 'Bearer',
+					expires_in: this.tokenService.getAccessTokenExpirySeconds(),
+					refresh_token: refreshToken,
+					// RFC 6749 §5.1: REQUIRED when the granted scopes differ from the
+					// requested ones — the user picks them on the consent screen.
+					scope: grantedScopes.join(' '),
+				};
 			});
+			// Completion of the authorization-code grant is the point at which the user
+			// has finished the OAuth flow for this client. The authorization server is
+			// shared by every protected resource on the instance (MCP, forms, ...), so
+			// only grants targeting the instance MCP server count as MCP usage.
+			if (grantedResource?.id === INSTANCE_MCP_RESOURCE_ID) {
+				this.eventService.emit('mcp-oauth-completed', {
+					userId: authRecord.userId,
+					clientId: client.client_id,
+					clientName: client.client_name,
+				});
+			}
+
+			this.recordFlowStep('token', 'ok', resolvedResourceUrl, grantedResource);
+
+			this.logger.debug('OAuth token exchange succeeded', {
+				clientId: client.client_id,
+				userId: authRecord.userId,
+			});
+
+			return tokens;
+		} catch (error) {
+			this.recordFlowStep(
+				'token',
+				this.grantErrorOutcome(error),
+				resolvedResourceUrl,
+				grantedResource,
+			);
+			throw error;
 		}
-
-		this.logger.debug('OAuth token exchange succeeded', {
-			clientId: client.client_id,
-			userId: authRecord.userId,
-		});
-
-		return tokens;
 	}
 
 	// `resource` (when present) is normalized and validated against the registry here, then
@@ -622,12 +738,24 @@ export class OAuthServerService implements OAuthServerProvider {
 		_scopes?: string[],
 		resource?: URL,
 	): Promise<OAuthTokens> {
-		const resourceStr = resource?.toString();
-		return await this.tokenService.validateAndRotateRefreshToken(
-			refreshToken,
-			client.client_id,
-			await this.resolveAndValidateResourceIndicator(resourceStr),
-		);
+		let targetResourceUrl = resource?.toString();
+		try {
+			const validatedResource = await this.resolveAndValidateResourceIndicator(targetResourceUrl);
+			if (validatedResource) targetResourceUrl = validatedResource;
+			const tokens = await this.tokenService.validateAndRotateRefreshToken(
+				refreshToken,
+				client.client_id,
+				validatedResource,
+				(grantedResource) => {
+					targetResourceUrl = grantedResource;
+				},
+			);
+			this.recordFlowStep('refresh', 'ok', targetResourceUrl);
+			return tokens;
+		} catch (error) {
+			this.recordFlowStep('refresh', this.grantErrorOutcome(error), targetResourceUrl);
+			throw error;
+		}
 	}
 
 	async verifyAccessToken(token: string): Promise<AuthInfo> {
@@ -728,6 +856,11 @@ export class OAuthServerService implements OAuthServerProvider {
 		});
 	}
 
+	async revokeVirtualClients(clientIds: string[], ctx: OperationContext): Promise<void> {
+		const removed = await this.oauthClientRepository.removeVirtualClients(clientIds, ctx);
+		if (removed > 0) this.logger.debug('Revoked virtual OAuth clients', { clientIds, removed });
+	}
+
 	/**
 	 * Get OAuth clients users have consented to (excluding sensitive data),
 	 * together with the grant details of each consent. `ownership: 'all'`
@@ -781,7 +914,9 @@ export class OAuthServerService implements OAuthServerProvider {
 					});
 
 		const clients: ConnectedOAuthClient[] = consents.map((consent) => {
-			const { clientSecret, clientSecretExpiresAt, ...sanitizedClient } = consent.client;
+			// The owner column serves service accounts only; the listing keeps its shape.
+			const { clientSecret, clientSecretExpiresAt, serviceAccountId, ...sanitizedClient } =
+				consent.client;
 			return {
 				...sanitizedClient,
 				// bigint columns come back as strings on Postgres

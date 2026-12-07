@@ -8,6 +8,7 @@ import type { Scope } from '../types.ee';
  */
 export const PROJECT_CUSTOM_ROLE_OPERATIONS = {
 	app: ['read', 'list', 'create', 'update', 'delete'],
+	mcpServer: ['read', 'list', 'connect', 'create', 'update', 'delete'],
 	project: ['read', 'update', 'delete', 'export', 'manageMembers'],
 	folder: ['read', 'update', 'create', 'move', 'delete'],
 	workflow: [
@@ -90,6 +91,18 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 		View: ['app:list', 'app:read'],
 		Manage: ['app:list', 'app:read', 'app:create', 'app:update', 'app:delete'],
 	},
+	mcpServer: {
+		// No `mcpServer:connect`: a global scope skips the project membership check, and only
+		// members of the project that owns a server may connect. Connect comes from a project role.
+		View: ['mcpServer:list', 'mcpServer:read'],
+		Manage: [
+			'mcpServer:list',
+			'mcpServer:read',
+			'mcpServer:create',
+			'mcpServer:update',
+			'mcpServer:delete',
+		],
+	},
 	settings: {
 		// Grants access to every instance Settings page, including MCP and n8n
 		// Assistant management. MCP and n8n Assistant also have their own narrower
@@ -133,6 +146,7 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'instanceAi:manage',
 			'instanceAi:message',
 			'instanceAi:gateway', // Browser Use pairing
+			'mcpServer:manage', // Custom MCP servers
 			'mcp:manage', // Instance-level MCP
 			'mcp:oauth', // MCP OAuth clients
 			'mcpApiKey:create', // MCP personal API key

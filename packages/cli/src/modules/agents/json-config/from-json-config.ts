@@ -726,7 +726,7 @@ async function resolveEpisodicMemoryJsonConfig(
 	};
 }
 
-async function resolveModelConfig(
+export async function resolveModelConfig(
 	config: AgentJsonConfig,
 	credentialProvider: CredentialProvider,
 ): Promise<ModelConfig> {
@@ -736,6 +736,7 @@ async function resolveModelConfig(
 		config.model,
 		config.credential,
 		credentialProvider,
+		{ responsesApiEnabled: config.config?.responsesApiEnabled },
 	);
 }
 

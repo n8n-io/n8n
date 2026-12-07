@@ -63,6 +63,7 @@ export type PubSubCommandMap = {
 	};
 	'reload-agents-settings': never;
 	'reload-mcp-settings': never;
+	'reload-mcp-servers-settings': never;
 	'reload-skill-sync-settings': never;
 	'reload-ai-preference-settings': never;
 
@@ -189,6 +190,11 @@ export type PubSubCommandMap = {
 		userIds: string[];
 	};
 
+	'relay-agent-thread-title-update': {
+		data: PushPayload<'agentThreadTitleUpdated'>;
+		userIds: string[];
+	};
+
 	'relay-agent-update': {
 		data: PushPayload<'agentUpdated'>;
 		userIds: string[];
@@ -213,6 +219,14 @@ export type PubSubCommandMap = {
 	/** Ask main instances to deliver background job results to the parent thread. */
 	'wake-agent-background-job': {
 		threadId: string;
+	};
+
+	/** Ask other mains to drop their simulated world of a test chat that the user reset. */
+	'reset-agent-test-run': {
+		userId: string;
+		projectId: string;
+		agentId: string;
+		testChatId: string;
 	};
 
 	'clear-test-webhooks': {
