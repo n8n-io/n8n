@@ -84,6 +84,32 @@ describe('useModelCatalog', () => {
 		expect(mocks.getProviderModels).toHaveBeenCalledWith({}, 'project-1', 'ollama', 'server-2');
 	});
 
+	it('fills in metadata from the catalog without overriding verified values', async () => {
+		mocks.getModelCatalog.mockResolvedValue({
+			openai: provider('openai', {
+				'gpt-4o': model('gpt-4o', 'GPT-4o'),
+				o3: { ...model('o3'), reasoning: true },
+			}),
+		});
+		mocks.getProviderModels.mockResolvedValue({
+			provider: 'openai',
+			verified: true,
+			models: [{ id: 'gpt-4o', name: 'Custom GPT-4o', toolCall: false }],
+		});
+		const { useModelCatalog } = await import('../composables/useModelCatalog');
+		const { ensureLoaded, getModelInfo } = useModelCatalog();
+		await ensureLoaded('project-1');
+		getModelInfo('openai', 'gpt-4o', 'credential');
+		await flushAsync();
+		expect(getModelInfo('openai', 'gpt-4o', 'credential')).toEqual({
+			id: 'gpt-4o',
+			name: 'Custom GPT-4o',
+			toolCall: false,
+			reasoning: false,
+		});
+		expect(getModelInfo('openai', 'o3', 'credential')?.reasoning).toBe(true);
+	});
+
 	it('returns models for the agent providers that have selected credentials', async () => {
 		mocks.getModelCatalog.mockResolvedValue({
 			openai: provider('openai', {

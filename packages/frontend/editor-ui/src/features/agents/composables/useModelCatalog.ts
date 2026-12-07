@@ -110,12 +110,15 @@ export function useModelCatalog() {
 		credentialId?: string,
 	): ModelInfo | undefined {
 		const projectId = activeProjectId.value;
+		const catalogModel =
+			provider === 'ollama' ? undefined : catalog.value[provider]?.models[modelId];
 		if (projectId && credentialId && isAgentModelProvider(provider)) {
 			ensureVerifiedModels(projectId, provider, credentialId);
 			const models = verifiedModelsByKey.value[`${projectId}|${provider}|${credentialId}`];
-			if (models) return models.find((model) => model.id === modelId);
+			const verifiedModel = models?.find((model) => model.id === modelId);
+			if (verifiedModel) return { ...catalogModel, ...verifiedModel };
 		}
-		return provider === 'ollama' ? undefined : catalog.value[provider]?.models[modelId];
+		return catalogModel;
 	}
 
 	/**

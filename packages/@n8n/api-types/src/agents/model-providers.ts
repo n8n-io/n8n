@@ -1,7 +1,6 @@
 export const AGENT_MODEL_PROVIDERS = [
 	'openai',
 	'anthropic',
-	'ollama',
 	'google',
 	'google-vertex',
 	'azure-openai',
@@ -17,6 +16,7 @@ export const AGENT_MODEL_PROVIDERS = [
 	'moonshotai',
 	'alibaba',
 	'minimax',
+	'ollama',
 ] as const;
 
 /** Canonical `provider/model-name` validation shared by API schemas and editor parsing. */

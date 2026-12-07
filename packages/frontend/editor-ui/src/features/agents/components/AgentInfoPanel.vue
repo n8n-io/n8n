@@ -103,6 +103,13 @@ const effectiveCredentials = computed(() => {
 	return { ...base, [provider]: credential };
 });
 
+const pendingOllamaCredential = ref<string | null>(null);
+const pickerCredentials = computed(() =>
+	pendingOllamaCredential.value
+		? { ...effectiveCredentials.value, ollama: pendingOllamaCredential.value }
+		: effectiveCredentials.value,
+);
+
 const pendingDefaultProvider = ref<AgentModelProvider | null>(null);
 // True while the current model was auto-applied by the resolver (not yet
 // touched by the user). Drives the “you can change it” hint under the picker.
@@ -110,6 +117,12 @@ const defaultModelHint = ref(false);
 
 const filteredAgents = computed<AgentModelsByProvider>(() =>
 	getModelsForPicker(effectiveCredentials.value),
+);
+
+const pickerModels = computed(() =>
+	pendingOllamaCredential.value
+		? getModelsForPicker(pickerCredentials.value)
+		: filteredAgents.value,
 );
 
 const selectedAgent = computed<AgentModelOption | null>(() => {
@@ -137,7 +150,10 @@ const selectedAgent = computed<AgentModelOption | null>(() => {
 });
 
 function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' = 'user') {
-	const credentialId = effectiveCredentials.value?.[selection.provider];
+	const credentialId =
+		source === 'user'
+			? pickerCredentials.value?.[selection.provider]
+			: effectiveCredentials.value?.[selection.provider];
 	if (!credentialId) {
 		showError(new Error(i18n.baseText('credentials.noResults')), i18n.baseText('error'));
 		return;
@@ -161,6 +177,10 @@ function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' =
 	// A default applied by the resolver surfaces a hint so the user knows they
 	// can change it; any explicit user pick clears the hint.
 	defaultModelHint.value = source === 'auto';
+	if (selection.provider === 'ollama' && pendingOllamaCredential.value) {
+		selectCredential('ollama', credentialId);
+		pendingOllamaCredential.value = null;
+	}
 	emit(
 		'update:config',
 		{
@@ -224,6 +244,10 @@ watch(
 );
 
 function onSelectCredential(provider: AgentModelProvider, credentialId: string | null) {
+	if (provider === 'ollama') {
+		pendingOllamaCredential.value = credentialId;
+		return;
+	}
 	selectCredential(provider, credentialId);
 	const parsed = parseModelString(modelToString(props.config?.model));
 	if (parsed?.provider === provider && credentialId) {
@@ -289,8 +313,8 @@ defineExpose({ focusInstructions, focusModel });
 						ref="modelSelector"
 						:disabled="props.disabled"
 						:selected-model="selectedAgent"
-						:credentials="effectiveCredentials"
-						:models-by-provider="filteredAgents"
+						:credentials="pickerCredentials"
+						:models-by-provider="pickerModels"
 						:is-loading="isLoading"
 						:project-id="projectId"
 						:warn-missing-credentials="true"
@@ -298,6 +322,7 @@ defineExpose({ focusInstructions, focusModel });
 						data-testid="agent-model-selector"
 						@change="onModelChange"
 						@select-credential="onSelectCredential"
+						@close="pendingOllamaCredential = null"
 					/>
 					<N8nCallout
 						v-if="defaultModelHint && !props.disabled"

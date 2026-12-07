@@ -325,6 +325,16 @@ describe('AgentModelSelector', () => {
 			data: { credentialType: 'ollamaApi' },
 		});
 	});
+	it('notifies the host when the dropdown closes', async () => {
+		const wrapper = await mountSelector({ ollama: null }, { selectedModel: null });
+		const dropdown = getDropdown(wrapper);
+		dropdown.vm.$emit('update:modelValue', true);
+		expect(wrapper.emitted('close')).toBeUndefined();
+
+		dropdown.vm.$emit('update:modelValue', false);
+		expect(wrapper.emitted('close')).toEqual([[]]);
+	});
+
 	beforeEach(() => {
 		setActivePinia(createTestingPinia());
 		vi.clearAllMocks();
