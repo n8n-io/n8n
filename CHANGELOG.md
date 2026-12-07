@@ -1,3 +1,6 @@
+## [1.123.104](https://github.com/n8n-io/n8n/compare/n8n@1.123.103...n8n@1.123.104) (2026-12-07)
+
+
 ## [1.123.103](https://github.com/n8n-io/n8n/compare/n8n@1.123.102...n8n@1.123.103) (2026-12-02)
 
 
