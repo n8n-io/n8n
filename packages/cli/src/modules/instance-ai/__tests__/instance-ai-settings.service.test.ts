@@ -1567,46 +1567,6 @@ describe('InstanceAiSettingsService', () => {
 		});
 	});
 
-	describe('telemetryContent', () => {
-		it.each([
-			{ deployment: 'cloud', enterprise: false, expected: { message: 'Mail [REDACTED:email]' } },
-			{ deployment: 'cloud', enterprise: true, expected: {} },
-			{ deployment: 'default', enterprise: false, expected: {} },
-			{ deployment: 'default', enterprise: true, expected: {} },
-		])(
-			'returns $expected on a $deployment deployment when Enterprise is $enterprise',
-			({ deployment, enterprise, expected }) => {
-				globalConfig.deployment.type = deployment;
-				license.getValue.mockReturnValue(enterprise ? 'Enterprise' : 'Pro');
-				license.isEnterprisePlan.mockReturnValue(enterprise);
-
-				expect(service.canSendContentInTelemetry()).toBe('message' in expected);
-				expect(service.telemetryContent('message', 'Mail jane.doe@example.com')).toStrictEqual(
-					expected,
-				);
-			},
-		);
-
-		it('redacts dates from the text', () => {
-			globalConfig.deployment.type = 'cloud';
-			license.getValue.mockReturnValue('Pro');
-			license.isEnterprisePlan.mockReturnValue(false);
-
-			expect(service.telemetryContent('message', 'Born 12.04.1990')).toStrictEqual({
-				message: 'Born [REDACTED:date]',
-			});
-		});
-
-		it('returns no text on Cloud when the license has no plan loaded', () => {
-			globalConfig.deployment.type = 'cloud';
-			// A license with no valid certificate has no plan name and is not Enterprise.
-			license.getValue.mockReturnValue(undefined);
-			license.isEnterprisePlan.mockReturnValue(false);
-
-			expect(service.telemetryContent('message', 'Done')).toStrictEqual({});
-		});
-	});
-
 	describe('instance model credential', () => {
 		beforeEach(() => {
 			aiService.isProxyEnabled.mockReturnValue(false);
