@@ -98,14 +98,52 @@ describe('AgentModelComparisonListView', () => {
 		);
 	});
 
-	it('opens the report of a comparison', async () => {
+	it('opens the report when the row is clicked', async () => {
 		const wrapper = await mountList();
 
-		await wrapper.findAll('[data-test-id="comparison-list-open"]')[1].trigger('click');
+		await wrapper.findAll('[data-test-id="comparison-list-row"]')[1].trigger('click');
 
 		expect(state.routerPush).toHaveBeenCalledWith({
 			name: 'AgentModelComparisonReportView',
 			params: { projectId: 'p-1', agentId: 'a-1', comparisonId: 'cmp-2' },
+		});
+	});
+
+	it('opens the report with the keyboard', async () => {
+		const wrapper = await mountList();
+
+		await wrapper.findAll('[data-test-id="comparison-list-row"]')[0].trigger('keydown.enter');
+
+		expect(state.routerPush).toHaveBeenCalledWith({
+			name: 'AgentModelComparisonReportView',
+			params: { projectId: 'p-1', agentId: 'a-1', comparisonId: 'cmp-1' },
+		});
+	});
+
+	it('has no Open button', async () => {
+		const wrapper = await mountList();
+
+		expect(wrapper.find('[data-test-id="comparison-list-open"]').exists()).toBe(false);
+	});
+
+	it('does not open the report when the user deletes a comparison', async () => {
+		const wrapper = await mountList();
+
+		await wrapper.findAll('[data-test-id="comparison-list-delete"]')[0].trigger('click');
+		await flushPromises();
+
+		expect(state.routerPush).not.toHaveBeenCalled();
+	});
+
+	it('goes back to the Sessions tab of the agent', async () => {
+		const wrapper = await mountList();
+
+		await wrapper.get('[data-test-id="comparison-list-back"]').trigger('click');
+
+		expect(state.routerPush).toHaveBeenCalledWith({
+			name: 'AgentBuilderView',
+			params: { projectId: 'p-1', agentId: 'a-1' },
+			query: { section: '__executions' },
 		});
 	});
 
@@ -146,16 +184,5 @@ describe('AgentModelComparisonListView', () => {
 		await mountList([]);
 
 		expect(state.showError).toHaveBeenCalledWith(error, 'agentComparison.list.loadError');
-	});
-
-	it('goes back to the sessions', async () => {
-		const wrapper = await mountList();
-
-		await wrapper.get('[data-test-id="comparison-list-back"]').trigger('click');
-
-		expect(state.routerPush).toHaveBeenCalledWith({
-			name: 'AgentSessionsListView',
-			params: { projectId: 'p-1', agentId: 'a-1' },
-		});
 	});
 });

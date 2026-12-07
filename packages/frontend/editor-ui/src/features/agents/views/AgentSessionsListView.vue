@@ -10,6 +10,7 @@ import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
 import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
 import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 import AgentGoldCaseToggle from '@/features/agents/components/AgentGoldCaseToggle.vue';
+import AgentGoldMedalIcon from '@/features/agents/components/AgentGoldMedalIcon.vue';
 import { useAgentEvalsFlag } from '@/features/ai/evaluation.ee/composables/useAgentEvalsFlag';
 import {
 	AGENT_MODEL_COMPARISON_LIST_VIEW,
@@ -110,6 +111,40 @@ watch(
 	{ immediate: true },
 );
 
+// Shows only the gold cases. A gold case can be on a page that is not loaded yet, so the filter
+// loads pages until it has found every gold case, up to a limit.
+const MAX_GOLD_FILTER_PAGES = 20;
+const goldOnly = ref(false);
+const goldCaseCount = computed(() => goldCasesStore.goldCases.length);
+const visibleThreads = computed(() =>
+	goldOnly.value
+		? sessionsStore.threads.filter((thread) => goldCasesStore.stateFor(thread.id) === 'gold')
+		: sessionsStore.threads,
+);
+
+async function loadRemainingGoldCases() {
+	for (let page = 0; page < MAX_GOLD_FILTER_PAGES; page++) {
+		if (
+			!goldOnly.value ||
+			!sessionsStore.nextCursor ||
+			visibleThreads.value.length >= goldCaseCount.value
+		) {
+			return;
+		}
+		try {
+			await sessionsStore.loadMore(projectId.value, agentId.value);
+		} catch (error) {
+			toast.showError(error, i18n.baseText('agentSessions.showError.load'));
+			return;
+		}
+	}
+}
+
+function toggleGoldOnly() {
+	goldOnly.value = !goldOnly.value;
+	if (goldOnly.value) void loadRemainingGoldCases();
+}
+
 function openCompareModal() {
 	uiStore.openModalWithData({
 		name: AGENT_MODEL_COMPARISON_MODAL_KEY,
@@ -152,6 +187,11 @@ const hasActiveFilters = computed(() => {
 		Boolean(endDate) ||
 		sessionIds !== undefined
 	);
+});
+
+const emptyMessageKey = computed(() => {
+	if (goldOnly.value) return 'agentSessions.goldCase.filter.empty';
+	return hasActiveFilters.value ? 'agentSessions.emptyWithFilters' : 'agentSessions.empty';
 });
 
 /** AgentBuilderView provides the Assistant. It is available when Instance AI is ready. */
@@ -484,7 +524,12 @@ async function onFiltersChange(value: AgentSessionFilters) {
 </script>
 
 <template>
-	<div :class="[$style.wrapper, { [$style.embedded]: props.embedded }]">
+	<div
+		:class="[
+			$style.wrapper,
+			{ [$style.embedded]: props.embedded, [$style.standalone]: !props.embedded },
+		]"
+	>
 		<div :class="$style.filters">
 			<N8nCheckbox
 				v-model="sessionsStore.autoRefresh"
@@ -493,6 +538,19 @@ async function onFiltersChange(value: AgentSessionFilters) {
 				@update:model-value="onAutoRefreshChange"
 			/>
 			<div :class="$style.toolbar">
+				<N8nButton
+					v-if="goldCaseEnabled"
+					:variant="goldOnly ? 'outline' : 'ghost'"
+					size="small"
+					:class="{ [$style.goldFilterActive]: goldOnly }"
+					:aria-pressed="goldOnly"
+					data-test-id="agent-sessions-gold-filter"
+					@click="toggleGoldOnly"
+				>
+					<AgentGoldMedalIcon :filled="goldOnly" />
+					{{ i18n.baseText('agentSessions.goldCase.filter.label') }}
+					<N8nText size="small" color="text-light">{{ goldCaseCount }}</N8nText>
+				</N8nButton>
 				<template v-if="comparisonEnabled">
 					<N8nButton
 						variant="ghost"
@@ -529,7 +587,7 @@ async function onFiltersChange(value: AgentSessionFilters) {
 			<N8nTableBase :class="$style.sessionsTable">
 				<tbody>
 					<tr
-						v-for="thread in sessionsStore.threads"
+						v-for="thread in visibleThreads"
 						:key="thread.id"
 						:class="$style.clickableRow"
 						:data-status="thread.status"
@@ -606,22 +664,15 @@ async function onFiltersChange(value: AgentSessionFilters) {
 							</td>
 						</tr>
 					</template>
-					<tr
-						v-if="!sessionsStore.loading && !sessionsStore.threads.length"
-						:class="$style.lastRow"
-					>
+					<tr v-if="!sessionsStore.loading && !visibleThreads.length" :class="$style.lastRow">
 						<td :colspan="columnCount" style="text-align: center; padding: var(--spacing--lg)">
-							<template v-if="!sessionsStore.threads.length && !sessionsStore.loading">
+							<template v-if="!visibleThreads.length && !sessionsStore.loading">
 								<div :class="$style.emptyState">
 									<span data-test-id="agent-sessions-empty">
-										{{
-											i18n.baseText(
-												hasActiveFilters ? 'agentSessions.emptyWithFilters' : 'agentSessions.empty',
-											)
-										}}
+										{{ i18n.baseText(emptyMessageKey) }}
 									</span>
 									<span
-										v-if="!hasActiveFilters"
+										v-if="!hasActiveFilters && !goldOnly"
 										:class="$style.emptyStateDescription"
 										data-test-id="agent-sessions-empty-description"
 									>
@@ -670,6 +721,18 @@ async function onFiltersChange(value: AgentSessionFilters) {
 	height: auto;
 	padding: 0;
 	overflow-y: visible;
+}
+
+// The standalone route has no builder around it, so it keeps the width of the other list pages.
+.standalone {
+	width: 100%;
+	max-width: var(--content-container--width);
+	margin-inline: auto;
+	box-sizing: border-box;
+}
+
+.goldFilterActive {
+	color: var(--color--warning);
 }
 
 .tableContainer {

@@ -100,6 +100,23 @@ describe('AgentGoldCaseToggle', () => {
 		expect(onRowClick).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		['gold', 'true'],
+		['rejected', 'false'],
+		['empty', 'false'],
+	] as const)('fills the medal only for a gold case (%s)', (state, filled) => {
+		const wrapper = render({ state, variant: 'pill' });
+
+		expect(wrapper.get('[data-test-id="agent-gold-medal-icon"]').attributes('data-filled')).toBe(
+			filled,
+		);
+	});
+
+	it('shows the medal in both variants', () => {
+		expect(render({ state: 'gold', variant: 'icon' }).find('svg').exists()).toBe(true);
+		expect(render({ state: 'gold', variant: 'pill' }).find('svg').exists()).toBe(true);
+	});
+
 	it('does not emit when it is disabled', async () => {
 		const wrapper = render({ state: 'empty', variant: 'pill', disabled: true });
 

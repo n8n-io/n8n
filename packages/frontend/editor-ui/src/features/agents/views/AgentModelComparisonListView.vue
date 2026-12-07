@@ -8,12 +8,14 @@ import { computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { MODAL_CONFIRM } from '@/app/constants';
+import PageViewLayout from '@/app/components/layouts/PageViewLayout.vue';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.store';
 import { useAgentConfirmationModal } from '@/features/agents/composables/useAgentConfirmationModal';
 import {
+	AGENT_BUILDER_VIEW,
 	AGENT_MODEL_COMPARISON_REPORT_VIEW,
-	AGENT_SESSIONS_LIST_VIEW,
+	EXECUTIONS_SECTION_KEY,
 } from '@/features/agents/constants';
 
 const i18n = useI18n();
@@ -57,10 +59,12 @@ function openReport(comparisonId: string) {
 	});
 }
 
+// The Sessions list of the builder, with its tabs. The standalone Sessions route has no tabs.
 function goBack() {
 	void router.push({
-		name: AGENT_SESSIONS_LIST_VIEW,
+		name: AGENT_BUILDER_VIEW,
 		params: { projectId: projectId.value, agentId: agentId.value },
+		query: { section: EXECUTIONS_SECTION_KEY },
 	});
 }
 
@@ -81,82 +85,88 @@ async function onDelete(comparisonId: string) {
 </script>
 
 <template>
-	<div :class="$style.view">
-		<div :class="$style.header">
-			<N8nButton variant="ghost" size="small" data-test-id="comparison-list-back" @click="goBack">
-				<N8nIcon icon="arrow-left" />
-				{{ i18n.baseText('agentComparison.list.back') }}
-			</N8nButton>
-			<N8nText tag="h2" size="large" bold>{{
-				i18n.baseText('agentComparison.list.title')
-			}}</N8nText>
-		</div>
+	<div :class="$style.scroll">
+		<PageViewLayout>
+			<template #header>
+				<div :class="$style.header">
+					<N8nButton
+						variant="ghost"
+						size="small"
+						data-test-id="comparison-list-back"
+						@click="goBack"
+					>
+						<N8nIcon icon="arrow-left" />
+						{{ i18n.baseText('agentComparison.list.back') }}
+					</N8nButton>
+					<N8nText tag="h2" size="large" bold>{{
+						i18n.baseText('agentComparison.list.title')
+					}}</N8nText>
+				</div>
+			</template>
 
-		<N8nText
-			v-if="comparisonsStore.summaries.length === 0"
-			color="text-light"
-			data-test-id="comparison-list-empty"
-		>
-			{{ i18n.baseText('agentComparison.list.empty') }}
-		</N8nText>
+			<N8nText
+				v-if="comparisonsStore.summaries.length === 0"
+				color="text-light"
+				data-test-id="comparison-list-empty"
+			>
+				{{ i18n.baseText('agentComparison.list.empty') }}
+			</N8nText>
 
-		<N8nTableBase v-else :class="$style.table">
-			<tbody>
-				<tr
-					v-for="summary in comparisonsStore.summaries"
-					:key="summary.id"
-					data-test-id="comparison-list-row"
-				>
-					<td>
-						<N8nBadge>{{ i18n.baseText(STATUS_KEYS[summary.status]) }}</N8nBadge>
-					</td>
-					<td>
-						<N8nText size="small">
-							{{ [summary.baselineModelKey, ...summary.modelKeys].map(modelName).join(', ') }}
-						</N8nText>
-					</td>
-					<td>
-						<N8nText size="small" color="text-light">{{ formatDate(summary.createdAt) }}</N8nText>
-					</td>
-					<td>
-						<N8nText size="small" color="text-light">
-							{{
-								i18n.baseText('agentComparison.report.progress', {
-									interpolate: { finished: summary.finishedRuns, total: summary.totalRuns },
-								})
-							}}
-						</N8nText>
-					</td>
-					<td :class="$style.actions">
-						<N8nButton
-							variant="outline"
-							size="small"
-							data-test-id="comparison-list-open"
-							@click="openReport(summary.id)"
-						>
-							{{ i18n.baseText('agentComparison.list.open') }}
-						</N8nButton>
-						<N8nButton
-							variant="ghost"
-							size="small"
-							data-test-id="comparison-list-delete"
-							@click="onDelete(summary.id)"
-						>
-							{{ i18n.baseText('agentComparison.list.delete') }}
-						</N8nButton>
-					</td>
-				</tr>
-			</tbody>
-		</N8nTableBase>
+			<N8nTableBase v-else :class="$style.table">
+				<tbody>
+					<tr
+						v-for="summary in comparisonsStore.summaries"
+						:key="summary.id"
+						:class="$style.row"
+						tabindex="0"
+						data-test-id="comparison-list-row"
+						@click="openReport(summary.id)"
+						@keydown.enter.self="openReport(summary.id)"
+					>
+						<td>
+							<N8nBadge>{{ i18n.baseText(STATUS_KEYS[summary.status]) }}</N8nBadge>
+						</td>
+						<td>
+							<N8nText size="small">
+								{{ [summary.baselineModelKey, ...summary.modelKeys].map(modelName).join(', ') }}
+							</N8nText>
+						</td>
+						<td>
+							<N8nText size="small" color="text-light">{{ formatDate(summary.createdAt) }}</N8nText>
+						</td>
+						<td>
+							<N8nText size="small" color="text-light">
+								{{
+									i18n.baseText('agentComparison.report.progress', {
+										interpolate: { finished: summary.finishedRuns, total: summary.totalRuns },
+									})
+								}}
+							</N8nText>
+						</td>
+						<td :class="$style.actions">
+							<N8nButton
+								variant="ghost"
+								size="small"
+								data-test-id="comparison-list-delete"
+								@click.stop="onDelete(summary.id)"
+							>
+								{{ i18n.baseText('agentComparison.list.delete') }}
+							</N8nButton>
+						</td>
+					</tr>
+				</tbody>
+			</N8nTableBase>
+		</PageViewLayout>
 	</div>
 </template>
 
 <style module lang="scss">
-.view {
+.scroll {
 	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--md);
-	padding: var(--spacing--md);
+	justify-content: center;
+	height: 100%;
+	min-height: 0;
+	overflow-y: auto;
 }
 
 .header {
@@ -164,6 +174,17 @@ async function onDelete(comparisonId: string) {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--xs);
+	margin-bottom: var(--spacing--md);
+}
+
+.row {
+	cursor: pointer;
+
+	&:hover,
+	&:focus-visible {
+		background-color: var(--color--background--light-1);
+		outline: none;
+	}
 }
 
 .table {

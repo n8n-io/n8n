@@ -222,6 +222,11 @@ vi.mock('@/features/ai/evaluation.ee/composables/useAgentEvalsFlag', () => ({
 vi.mock('@/features/agents/agentGoldCases.store', () => ({
 	useAgentGoldCasesStore: () => ({
 		stateFor: (threadId: string) => goldCases.state[threadId] ?? 'empty',
+		get goldCases() {
+			return Object.entries(goldCases.state)
+				.filter(([, state]) => state === 'gold')
+				.map(([threadId]) => ({ threadId, state: 'gold' }));
+		},
 		load: goldCases.load,
 		setState: goldCases.setState,
 	}),
@@ -950,5 +955,108 @@ describe('AgentSessionsListView model comparison entry points', () => {
 		const wrapper = await mountView();
 
 		expect(wrapper.find('[data-test-id="agent-compare-models"]').exists()).toBe(false);
+	});
+});
+
+describe('AgentSessionsListView gold case filter', () => {
+	beforeEach(() => {
+		goldCases.enabled.value = true;
+		agentPermissions.canUpdate.value = true;
+		goldCases.state = {};
+		goldCases.load.mockReset().mockResolvedValue(undefined);
+		loadMore.mockReset().mockResolvedValue(undefined);
+	});
+
+	afterEach(() => {
+		goldCases.enabled.value = false;
+	});
+
+	const filterButton = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
+		wrapper.find('[data-test-id="agent-sessions-gold-filter"]');
+	const listedRows = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
+		wrapper.findAll('[data-test-id="agent-session-list-item"]').map((row) => row.attributes());
+
+	it('shows a gold cases filter with the number of gold cases', async () => {
+		goldCases.state = { 'thread-1': 'gold', 'thread-9': 'gold' };
+		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
+		await flushPromises();
+
+		expect(filterButton(wrapper).exists()).toBe(true);
+		expect(filterButton(wrapper).text()).toContain('agentSessions.goldCase.filter.label');
+		expect(filterButton(wrapper).text()).toContain('2');
+	});
+
+	it('shows no filter when the evals flag is off or the user cannot update the agent', async () => {
+		goldCases.enabled.value = false;
+		const off = await mountView();
+		await flushPromises();
+		expect(filterButton(off).exists()).toBe(false);
+
+		goldCases.enabled.value = true;
+		agentPermissions.canUpdate.value = false;
+		const noScope = await mountView();
+		await flushPromises();
+		expect(filterButton(noScope).exists()).toBe(false);
+	});
+
+	it('shows only the gold cases while the filter is on', async () => {
+		goldCases.state = { 'thread-2': 'gold' };
+		const wrapper = await mountView({
+			threads: [makeThread({ id: 'thread-1' }), makeThread({ id: 'thread-2' })],
+		});
+		await flushPromises();
+		expect(listedRows(wrapper)).toHaveLength(2);
+
+		await filterButton(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(listedRows(wrapper)).toHaveLength(1);
+		expect(filterButton(wrapper).attributes('aria-pressed')).toBe('true');
+
+		await filterButton(wrapper).trigger('click');
+		await flushPromises();
+		expect(listedRows(wrapper)).toHaveLength(2);
+	});
+
+	it('says that there is no gold case when the filter is on and none shows', async () => {
+		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
+		await flushPromises();
+
+		await filterButton(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(listedRows(wrapper)).toHaveLength(0);
+		expect(wrapper.get('[data-test-id="agent-sessions-empty"]').text()).toContain(
+			'agentSessions.goldCase.filter.empty',
+		);
+	});
+
+	it('loads the next pages while a gold case is not on a loaded page', async () => {
+		goldCases.state = { 'thread-1': 'gold', 'thread-5': 'gold' };
+		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
+		storeState.nextCursor = 'cursor-2';
+		loadMore.mockImplementation(async () => {
+			storeState.threads = [...storeState.threads, makeThread({ id: 'thread-5' })];
+			storeState.nextCursor = null;
+			await Promise.resolve();
+		});
+		await flushPromises();
+
+		await filterButton(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(loadMore).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not load more pages when every gold case is already loaded', async () => {
+		goldCases.state = { 'thread-1': 'gold' };
+		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
+		storeState.nextCursor = 'cursor-2';
+		await flushPromises();
+
+		await filterButton(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(loadMore).not.toHaveBeenCalled();
 	});
 });
