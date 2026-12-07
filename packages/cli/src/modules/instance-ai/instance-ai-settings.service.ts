@@ -37,12 +37,13 @@ import {
 	type VertexAnthropicModelConfig,
 } from '@n8n/instance-ai';
 import { hasGlobalScope } from '@n8n/permissions';
-import { redactTelemetryText } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type { ICredentialDataDecryptedObject, IUserSettings } from 'n8n-workflow';
 import { jsonParse } from 'n8n-workflow';
 
+import { getCredentialEventFlags } from '@/credentials/credential-event-flags';
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { CREDENTIAL_TO_MODEL_PROVIDER } from '@/utils/credential-model-provider';
 import {
 	InstanceCredentialBroker,
@@ -282,6 +283,12 @@ interface PersistedAdminSettings {
 	cloudBrowserSavedLoginSites?: string[];
 }
 
+/** A provider connection that an update created, kept until the update commits. */
+interface CreatedConnection {
+	credential: CredentialsEntity;
+	data: Record<string, unknown>;
+}
+
 interface PreparedConnection {
 	event: 'create' | 'update';
 	expectedCredentialId: string | null;
@@ -356,6 +363,7 @@ export class InstanceAiSettingsService {
 		private readonly license: License,
 		private readonly threadRepository: InstanceAiThreadRepository,
 		private readonly cloudBrowserService: InstanceAiCloudBrowserService,
+		private readonly credentialsOverwrites: CredentialsOverwrites,
 	) {
 		this.config = globalConfig.instanceAi;
 		this.deploymentConfig = globalConfig.deployment;
@@ -366,33 +374,6 @@ export class InstanceAiSettingsService {
 	/** Whether this instance is running on the cloud platform. */
 	private get isCloud(): boolean {
 		return this.deploymentConfig.type === 'cloud';
-	}
-
-	/**
-	 * Reply text and error text can contain the content of the instance owner.
-	 * Only a Cloud instance with a loaded plan below Enterprise sends this text as telemetry.
-	 */
-	canSendContentInTelemetry(): boolean {
-		// Resolved on every read because the license plan can change at runtime.
-		// A license with no valid certificate reports the Community plan, so the plan name must exist.
-		return (
-			this.isCloud &&
-			this.license.getValue('planName') !== undefined &&
-			!this.license.isEnterprisePlan()
-		);
-	}
-
-	/**
-	 * Returns one redacted text property for a telemetry event. Returns no
-	 * property when the instance must not send content, so the event keeps its
-	 * ids, counts and status. Dates are redacted too, because Assistant text can
-	 * hold a date of birth.
-	 */
-	telemetryContent<K extends string>(key: K, text: string): { [P in K]?: string } {
-		const content: { [P in K]?: string } = {};
-		if (this.canSendContentInTelemetry())
-			content[key] = redactTelemetryText(text, { redactDates: true });
-		return content;
 	}
 
 	/** Whether the AI service proxy is active (model, search, sandbox managed externally). */
@@ -703,6 +684,7 @@ export class InstanceAiSettingsService {
 						: settingsUpdate.sandboxProvider,
 		);
 		await this.runConnectionHooks([modelPrepared, searchPrepared, sandboxPrepared]);
+		const createdConnections: CreatedConnection[] = [];
 		const { previous, next, credentialSelection, previousSelection } =
 			await this.dbLockService.withLockContext(DbLock.INSTANCE_AI_SETTINGS, async (ctx) => {
 				if (user && modelConnection !== undefined) {
@@ -712,6 +694,7 @@ export class InstanceAiSettingsService {
 						'n8n Assistant model',
 						modelConnection,
 						ctx,
+						createdConnections,
 						modelPrepared,
 					);
 				}
@@ -722,6 +705,7 @@ export class InstanceAiSettingsService {
 						'n8n Assistant web search',
 						searchConnection,
 						ctx,
+						createdConnections,
 						searchPrepared,
 					);
 				}
@@ -730,6 +714,7 @@ export class InstanceAiSettingsService {
 						user,
 						sandboxConnection,
 						ctx,
+						createdConnections,
 						sandboxPrepared,
 					);
 					daytonaCredentialId = sandbox.daytonaCredentialId;
@@ -883,6 +868,8 @@ export class InstanceAiSettingsService {
 				};
 			});
 		this.applyAdminSettings(next);
+		// Emitted after the commit, so a rolled-back update records no credential.
+		if (user) this.emitConnectionsCreated(user, createdConnections);
 		this.emitSettingsUpdated(previous, this.snapshotAdminSettings(), {
 			previous: previousSelection,
 			next: credentialSelection,
@@ -914,10 +901,36 @@ export class InstanceAiSettingsService {
 		}
 	}
 
+	/** Records provider connections that an admin created, as the credentials controller does. */
+	private emitConnectionsCreated(user: User, connections: CreatedConnection[]): void {
+		for (const { credential, data } of connections) {
+			// The update is committed, so a failure here must not fail the request.
+			try {
+				this.eventService.emit('credentials-created', {
+					user,
+					credentialType: credential.type,
+					credentialId: credential.id,
+					credentialName: credential.name,
+					credentialDescriptionLength: credential.description?.length ?? 0,
+					publicApi: false,
+					isDynamic: credential.isResolvable ?? false,
+					...getCredentialEventFlags(this.credentialsOverwrites, credential.type, data),
+				});
+			} catch (error) {
+				Container.get(Logger)
+					.scoped('instance-ai')
+					.warn('Failed to emit credentials-created for a provider connection', {
+						credentialId: credential.id,
+						error: ensureError(error).message,
+					});
+			}
+		}
+	}
+
 	/**
 	 * Creates or updates the credential behind a connection. Returns the credential
 	 * id to assign (null clears). Credential rows remain reusable when an assignment
-	 * is replaced or cleared.
+	 * is replaced or cleared. A new credential is added to `created`.
 	 */
 	private async upsertConnection(
 		user: User,
@@ -925,6 +938,7 @@ export class InstanceAiSettingsService {
 		name: string,
 		connection: InstanceAiConnectionUpdate | null,
 		ctx: OperationContext,
+		created: CreatedConnection[],
 		prepared?: PreparedConnection,
 	): Promise<string | null> {
 		if (connection === null) return null;
@@ -970,11 +984,12 @@ export class InstanceAiSettingsService {
 			data: connection.data,
 			usageScope: 'instance',
 		};
-		const created = await this.credentialsService.createInstanceCredential(dto, user, ctx, {
+		const credential = await this.credentialsService.createInstanceCredential(dto, user, ctx, {
 			skipExternalHooks: true,
 			encryptedData: prepared.encryptedData,
 		});
-		return created.id;
+		created.push({ credential, data: dto.data });
+		return credential.id;
 	}
 
 	private async prepareConnection(
@@ -1059,6 +1074,7 @@ export class InstanceAiSettingsService {
 		user: User,
 		connection: InstanceAiConnectionUpdate | null,
 		ctx: OperationContext,
+		created: CreatedConnection[],
 		prepared?: PreparedConnection,
 	): Promise<{
 		daytonaCredentialId: string | null;
@@ -1074,6 +1090,7 @@ export class InstanceAiSettingsService {
 					name,
 					null,
 					ctx,
+					created,
 				),
 				n8nSandboxCredentialId: await this.upsertConnection(
 					user,
@@ -1081,6 +1098,7 @@ export class InstanceAiSettingsService {
 					name,
 					null,
 					ctx,
+					created,
 				),
 			};
 		}
@@ -1092,6 +1110,7 @@ export class InstanceAiSettingsService {
 					name,
 					connection,
 					ctx,
+					created,
 					prepared,
 				),
 				n8nSandboxCredentialId: await this.upsertConnection(
@@ -1100,6 +1119,7 @@ export class InstanceAiSettingsService {
 					name,
 					null,
 					ctx,
+					created,
 				),
 				sandboxProvider: 'daytona',
 			};
@@ -1112,6 +1132,7 @@ export class InstanceAiSettingsService {
 					name,
 					connection,
 					ctx,
+					created,
 					prepared,
 				),
 				daytonaCredentialId: await this.upsertConnection(
@@ -1120,6 +1141,7 @@ export class InstanceAiSettingsService {
 					name,
 					null,
 					ctx,
+					created,
 				),
 				sandboxProvider: 'n8n-sandbox',
 			};

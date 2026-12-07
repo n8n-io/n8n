@@ -1,21 +1,26 @@
 <script setup lang="ts">
 import { reactivePick } from '@vueuse/core';
 import { CheckboxIndicator, CheckboxRoot, Label, Primitive, useForwardProps } from 'reka-ui';
-import { computed, useAttrs, useId } from 'vue';
+import { computed, useAttrs, useId, useModel } from 'vue';
 
 import type { CheckboxEmits, CheckboxProps, CheckboxSlots } from './Checkbox.types';
 import Icon from '../../../components/N8nIcon/Icon.vue';
 
 defineOptions({ inheritAttrs: false });
 
-const props = defineProps<CheckboxProps>();
+// The model is declared without `defineModel`, because its types reject a default of `undefined`.
+// With the default `undefined`, Vue does not cast a missing value to `false`,
+// so the checkbox stays uncontrolled and uses `defaultValue`.
+const props = withDefaults(defineProps<CheckboxProps>(), {
+	modelValue: undefined,
+});
 const slots = defineSlots<CheckboxSlots>();
 const emit = defineEmits<CheckboxEmits>();
 const uuid = computed(() => props.id ?? useId());
 
 const rootProps = useForwardProps(reactivePick(props, 'required', 'value', 'defaultValue'));
 
-const modelValue = defineModel<boolean>({ default: undefined });
+const modelValue = useModel(props, 'modelValue');
 const computedValue = computed(() => (props.indeterminate ? 'indeterminate' : modelValue.value));
 
 const attrs = useAttrs();

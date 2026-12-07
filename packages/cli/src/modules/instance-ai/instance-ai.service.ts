@@ -299,8 +299,6 @@ function getAbortReason(signal: AbortSignal): string {
 
 /** Error details for the 'Builder generation errored' telemetry event. */
 type RunFinishErrorInfo = {
-	/** Raw error message — the SSE run-finish payload carries the user-facing reason instead. */
-	errorMessage?: string;
 	/** 'stream' = the run reported an error but terminated cleanly; 'exception' = the run loop threw. */
 	errorSource?: 'stream' | 'exception';
 };
@@ -1349,10 +1347,7 @@ export class InstanceAiService {
 					status: 'errored',
 					reason: QUOTA_EXHAUSTED_USER_MESSAGE,
 					errorCode: 'quota_exhausted',
-					errorInfo: {
-						errorMessage: abortReason.message,
-						errorSource: 'exception',
-					},
+					errorInfo: { errorSource: 'exception' },
 					messageGroupId: suspended.messageGroupId,
 					user: suspended.user,
 					...(suspended.modelId !== undefined ? { modelId: suspended.modelId } : {}),
@@ -3072,7 +3067,6 @@ export class InstanceAiService {
 					this.telemetry.track('Builder sent message', {
 						thread_id: threadId,
 						...(promptVersion ? { prompt_version: promptVersion } : {}),
-						...this.settingsService.telemetryContent('message', intermediateText),
 						is_intermediate: true,
 					});
 				}
@@ -3228,12 +3222,7 @@ export class InstanceAiService {
 				errorReason: userFacingErrorMessage,
 				...(result.status === 'errored'
 					? {
-							errorInfo: {
-								errorMessage: terminalError
-									? getErrorMessage(terminalError)
-									: 'Instance AI stream errored',
-								errorSource: 'stream' as const,
-							},
+							errorInfo: { errorSource: 'stream' as const },
 						}
 					: {}),
 			});
@@ -3253,7 +3242,6 @@ export class InstanceAiService {
 				this.telemetry.track('Builder sent message', {
 					thread_id: threadId,
 					...(promptVersion ? { prompt_version: promptVersion } : {}),
-					...this.settingsService.telemetryContent('message', outputText),
 				});
 				this.telemetry.track('Builder satisfied user intent', {
 					thread_id: threadId,
@@ -3400,7 +3388,6 @@ export class InstanceAiService {
 				archivedWorkflowIds,
 				user.id,
 				{
-					errorMessage,
 					errorSource: 'exception',
 					promptVersion,
 					contextReach,
@@ -3889,7 +3876,7 @@ export class InstanceAiService {
 					runId,
 					status: 'errored',
 					reason: OPERATIONAL_ERROR_USER_MESSAGE,
-					errorInfo: { errorMessage: rebuildFailure, errorSource: 'exception' },
+					errorInfo: { errorSource: 'exception' },
 					messageGroupId,
 					user: activeUser,
 					...(modelId !== undefined ? { modelId } : {}),
@@ -4174,7 +4161,6 @@ export class InstanceAiService {
 					this.telemetry.track('Builder sent message', {
 						thread_id: opts.threadId,
 						...(promptVersion ? { prompt_version: promptVersion } : {}),
-						...this.settingsService.telemetryContent('message', intermediateText),
 						is_intermediate: true,
 					});
 				}
@@ -4342,12 +4328,7 @@ export class InstanceAiService {
 				errorReason: userFacingErrorMessage,
 				...(result.status === 'errored'
 					? {
-							errorInfo: {
-								errorMessage: terminalError
-									? getErrorMessage(terminalError)
-									: 'Instance AI resumed stream errored',
-								errorSource: 'stream' as const,
-							},
+							errorInfo: { errorSource: 'stream' as const },
 						}
 					: {}),
 			});
@@ -4370,7 +4351,6 @@ export class InstanceAiService {
 				this.telemetry.track('Builder sent message', {
 					thread_id: opts.threadId,
 					...(promptVersion ? { prompt_version: promptVersion } : {}),
-					...this.settingsService.telemetryContent('message', outputText),
 				});
 				this.telemetry.track('Builder satisfied user intent', {
 					thread_id: opts.threadId,
@@ -4533,7 +4513,6 @@ export class InstanceAiService {
 				archivedWorkflowIds,
 				opts.user.id,
 				{
-					errorMessage,
 					errorSource: 'exception',
 					promptVersion,
 					contextReach,
@@ -4674,7 +4653,7 @@ export class InstanceAiService {
 					status: 'errored',
 					reason: outcome.reason,
 					errorCode: outcome.errorCode,
-					errorInfo: { errorMessage: outcome.errorMessage, errorSource },
+					errorInfo: { errorSource },
 					// The resume trace context is never registered before the claim, so the
 					// message group has to come from the suspended run, not the trace registry.
 					messageGroupId: opts.messageGroupId,
@@ -4899,10 +4878,6 @@ export class InstanceAiService {
 				run_id: runId,
 				...(metadata?.promptVersion ? { prompt_version: metadata.promptVersion } : {}),
 				...this.telemetryModelId(metadata?.modelId),
-				...this.settingsService.telemetryContent(
-					'error_message',
-					metadata?.errorMessage ?? reason ?? 'unknown',
-				),
 				...(metadata?.errorSource ? { error_source: metadata.errorSource } : {}),
 				...(userId ? { user_id: userId } : {}),
 			});
