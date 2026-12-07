@@ -340,7 +340,7 @@ export const isArchivedFilterOpenApi: ZodOpenAPIMetadata = {
 
 export const workflowListSortByOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'Workflow field to sort by. The default is `id`. Sorting by `name` ignores letter case.',
+		'Workflow field to sort by. The default is the workflow ID. Sorting by `name` ignores letter case.',
 	example: 'updatedAt',
 };
 

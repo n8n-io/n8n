@@ -77,7 +77,7 @@ parameters:
         - versionCounter
         - description
         - sourceWorkflowId
-      description: Workflow field to sort by. The default is `id`. Sorting by `name` ignores letter case.
+      description: Workflow field to sort by. The default is the workflow ID. Sorting by `name` ignores letter case.
       example: updatedAt
     required: false
     name: sortBy

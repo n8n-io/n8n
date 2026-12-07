@@ -742,7 +742,7 @@ export const properties: INodeProperties[] = [
 						value: "versionId"
 					}
 				],
-				description: "Workflow field to sort by. The default is `id`. Sorting by `name` ignores letter case.",
+				description: "Workflow field to sort by. The default is the workflow ID. Sorting by `name` ignores letter case.",
 				routing: {
 					send: {
 						type: "query",
