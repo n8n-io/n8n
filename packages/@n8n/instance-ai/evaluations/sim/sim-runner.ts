@@ -15,13 +15,14 @@ import { sleep } from '@n8n/utils/sleep';
 import path from 'node:path';
 
 import { openBuildSpace, repoint, type SimBuildSpace } from './build-space';
-import { scenarioDataFor, type SimCaseInfo } from './case-data';
+import { calledServicesData, scenarioDataFor, type SimCaseInfo } from './case-data';
 import type { SimRequest } from './data-author';
 import {
 	buildCatalog,
 	classifyNode,
 	indexNodeTypes,
 	type NodeCoverage,
+	staticHost,
 	type NodeTypeIndex,
 	type SimCatalog,
 } from './coverage';
@@ -201,18 +202,56 @@ export async function runScenarioInSim(input: {
 	if (triggers.length === 0) reasons.push('the workflow has no trigger node to start from');
 	if (reasons.length > 0) return { kind: 'not-covered', reasons };
 
+	const dataContext = {
+		admin: context.admin,
+		services: context.services,
+		dataDir: context.options.dataDir,
+		request: context.request,
+	};
 	// Written from the case text alone and stored: the data never follows the workflow.
-	const data = await scenarioDataFor(
-		{
-			admin: context.admin,
-			services: context.services,
-			dataDir: context.options.dataDir,
-			request: context.request,
-		},
-		caseInfo,
-		scenario,
-		logger,
+	const stored = await scenarioDataFor(dataContext, caseInfo, scenario, logger);
+	// The workflow can call a service that the case text does not name: the build picked a
+	// provider for a part the user left open. Such a service gets the scenario's data now. The
+	// writer learns which services they are, and nothing else about the workflow.
+	const cannotSignIn = new Set(
+		[...coverage.values()].flatMap((c) => (c.kind === 'mocked' && c.service ? [c.service] : [])),
 	);
+	const unnamed = [
+		...new Set(
+			[...coverage.values()]
+				.flatMap((c) => (c.kind === 'service' ? [c.service] : []))
+				.filter((s) => !stored.services.includes(s.slug) && !cannotSignIn.has(s)),
+		),
+	];
+	const requests = enabled.flatMap((n) => {
+		const c = coverage.get(n.name);
+		const url = n.parameters?.url ?? n.parameters?.endpoint;
+		// Only a node that calls the URL in its parameters: on any other node, a `url` is data.
+		if (c?.kind !== 'service' || !unnamed.includes(c.service) || staticHost(n) === undefined) {
+			return [];
+		}
+		if (typeof url !== 'string') return [];
+		const method = typeof n.parameters?.method === 'string' ? n.parameters.method : 'GET';
+		return [`${method} ${url.slice(0, 300)}`];
+	});
+	const late = await calledServicesData(dataContext, caseInfo, scenario, unnamed, requests, logger);
+	const lateSlugs = Object.keys(late.worlds);
+	const data = {
+		...stored,
+		services: [...stored.services, ...lateSlugs],
+		worlds: { ...stored.worlds, ...late.worlds },
+		faults: [...stored.faults, ...late.faults],
+		notes: [
+			stored.notes,
+			...(lateSlugs.length > 0
+				? [
+						`The data of ${lateSlugs.join(', ')} was written after the build, from the scenario text, the name of the service and the URLs of the workflow's HTTP requests to it. ${late.notes}`,
+					]
+				: []),
+		]
+			.filter((note) => note !== '')
+			.join(' '),
+	};
 	// A node that signs in with the user's own key reaches a service that the case may not
 	// name. With no data for that service, the LLM mock holds what the scenario describes.
 	for (const [name, c] of coverage) {

@@ -25,6 +25,7 @@ import {
 	type SeedError,
 } from './seeding';
 import {
+	CALLED_SERVICES_INSTRUCTIONS,
 	type FailedTry,
 	pickServices,
 	type ScenarioChanges,
@@ -343,6 +344,65 @@ async function writeScenario(
 		);
 	}
 	throw new Error(`sim scenario data did not seed: ${previous?.errors ?? ''}`);
+}
+
+/** What `calledServicesData` wrote, by case, scenario and services: every try of a case gets the same data. */
+const calledData = new Map<string, Promise<Omit<ScenarioData, 'services' | 'ids'>>>();
+
+/**
+ * The scenario's data for services that the built workflow calls and the case text does not
+ * name, such as the search provider that the build picked. The writer gets the names of the
+ * services and the scenario, never the workflow. A service that it leaves out stays empty.
+ */
+export async function calledServicesData(
+	context: CaseDataContext,
+	caseInfo: SimCaseInfo,
+	scenario: ExecutionScenario,
+	services: SimService[],
+	/** Method and URL of each plain HTTP request that the workflow sends to these services. */
+	requests: string[],
+	logger: EvalLogger,
+): Promise<Omit<ScenarioData, 'services' | 'ids'>> {
+	const withGym = authorContext(context);
+	if (!withGym || services.length === 0) return { worlds: {}, arrivals: [], faults: [], notes: '' };
+	const slugs = services.map((s) => s.slug).sort();
+	// ponytail: kept for this process only, so each CI run writes it again; store it on the case when that costs too much.
+	const key = [caseSource(caseInfo), scenarioSource(scenario), ...slugs, sha(requests)].join(':');
+	let written = calledData.get(key);
+	if (!written) {
+		written = authorScenario(withGym, {
+			services,
+			caseWorlds: {},
+			caseIds: [],
+			userRequest: caseInfo.userRequest,
+			scenario,
+			also: [
+				CALLED_SERVICES_INSTRUCTIONS,
+				...(requests.length > 0
+					? [`The workflow's HTTP requests to these services:\n${requests.join('\n')}`]
+					: []),
+			].join('\n\n'),
+			check: async (worlds) =>
+				await trySeed(
+					context,
+					services.filter((s) => worlds[s.slug]),
+					worlds,
+					[],
+					[],
+				),
+		}).then((authored) => {
+			for (const gap of authored.gaps) logger.warn(`    [${scenario.name}] sim gap: ${gap}`);
+			return {
+				worlds: authored.worlds,
+				arrivals: [],
+				faults: authored.faults,
+				notes: authored.notes,
+			};
+		});
+		calledData.set(key, written);
+		written.catch(() => calledData.delete(key));
+	}
+	return await written;
 }
 
 async function readStored(file: string): Promise<SimCaseData | undefined> {
