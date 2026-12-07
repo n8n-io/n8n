@@ -13,9 +13,9 @@ description: >-
 
 # Unit testing
 
-Write a test only when you can name the bug that makes it fail. "The mock was
-not called" is not a bug. "A cancelled order still gets charged" is a bug. If
-you cannot name a bug, do not write the test.
+Write a test only when you can name a bug that the test would catch. "The
+mock was not called" is not a bug. "A cancelled order still gets charged" is a
+bug. If you cannot name such a bug, do not write the test.
 
 Terms:
 
@@ -177,7 +177,7 @@ root [AGENTS.md](../../../AGENTS.md).
 
 ## Before you finish
 
-- Each new test fails for a bug that you can name.
+- Each new test catches a bug that you can name.
 - A bug-fix test failed before the fix.
 - Each assertion checks an effect, not only a mock call.
 - Expected values are literals.
