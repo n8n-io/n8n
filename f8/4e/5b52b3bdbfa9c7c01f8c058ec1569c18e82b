@@ -1,0 +1,24 @@
+.github/WORKFLOWS.md
+  h_52a137d26d774c 184
+.github/scripts/docker/node-source-manifests.test.mjs
+  h_52a137d26d774c 28,51-52,55-57,98,148-161
+.github/workflows/build-node-pc-image.yml
+  h_52a137d26d774c 7-8,57-58,90-95,104,107,110-111,123-124,147,177-182,208,217,221-222,224-225
+docker/AGENTS.md
+  h_52a137d26d774c 51,69-73
+docker/docker-bake.hcl
+  h_52a137d26d774c 57-59,231,256-264
+docker/images/node-pc/Dockerfile
+  h_52a137d26d774c 4,12,20,28-29,35-46,53-54,57,111-112,115-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f84e5b52b3bdbfa9c7c01f8c058ec1569c18e82b",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}
