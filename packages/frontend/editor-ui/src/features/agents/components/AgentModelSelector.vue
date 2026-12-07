@@ -382,7 +382,10 @@ function providerToMenuItem(provider: AgentModelProvider): MenuItem {
 					),
 					label: i18n.baseText('aiGateway.credentialMode.n8nConnect.title'),
 					disabled: false,
-					checked: isAiGatewayManagedSelected,
+					// Mirror the "Credentials missing" badge: an unbound default isn't saved.
+					checked:
+						isAiGatewayManagedSelected &&
+						(!requireBoundManagedCredential || boundCredentialId === AI_GATEWAY_MANAGED_TAG),
 					keepOpen: true,
 					data: {
 						provider,

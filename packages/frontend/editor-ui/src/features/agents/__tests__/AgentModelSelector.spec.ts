@@ -722,6 +722,23 @@ describe('AgentModelSelector', () => {
 		expect(getDropdown(wrapper).props('credentialsMissing')).toBe(true);
 	});
 
+	it.each([
+		{ label: 'main model, unbound', props: { requireBoundManagedCredential: true }, checked: false },
+		{
+			label: 'main model, bound',
+			props: { requireBoundManagedCredential: true, boundCredentialId: AI_GATEWAY_MANAGED_TAG },
+			checked: true,
+		},
+		{ label: 'memory/sub-agent picker, unbound', props: {}, checked: true },
+	])('sets the Gateway credits row checked state ($label)', async ({ props, checked }) => {
+		aiGatewayState.isEnabled.value = true;
+		aiGatewayState.supportedTypes = new Set(['anthropicApi']);
+
+		const wrapper = await mountSelector({ anthropic: AI_GATEWAY_MANAGED_TAG }, props);
+
+		expect(getN8nCreditsItem(wrapper, 'anthropic')?.checked).toBe(checked);
+	});
+
 	it('accepts a bound managed credential for the main model', async () => {
 		const wrapper = await mountSelector(
 			{ anthropic: AI_GATEWAY_MANAGED_TAG },

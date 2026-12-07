@@ -169,6 +169,7 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 			credentials: { type: null, default: null },
 			warnMissingCredentials: { type: null, default: null },
 			modelsByProvider: { type: null, default: null },
+			boundCredentialId: { type: null, default: undefined },
 			requireBoundManagedCredential: { type: Boolean, default: false },
 		},
 		emits: ['change', 'select-credential', 'configure-credential'],
@@ -636,6 +637,20 @@ describe('AgentInfoPanel', () => {
 			const wrapper = mountPanel('# Role', { showModel: true });
 
 			expect(selectorProps(wrapper).requireBoundManagedCredential).toBe(true);
+		});
+
+		it('passes no bound credential for an unbound managed default', () => {
+			credsHolder.value = { anthropic: AI_GATEWAY_MANAGED_TAG };
+
+			const wrapper = mountPanel('# Role', {
+				showModel: true,
+				config: { credential: undefined },
+			});
+
+			const props = selectorProps(wrapper);
+			expect(props.boundCredentialId).toBeNull();
+			expect(props.requireBoundManagedCredential).toBe(true);
+			expect((props.credentials as Record<string, string>).anthropic).toBe(AI_GATEWAY_MANAGED_TAG);
 		});
 
 		it('marks the selection as managed when config uses the n8n Connect tag', () => {
