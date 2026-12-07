@@ -1,11 +1,14 @@
-import type { PutInstanceExecutionLimitDto } from '@n8n/api-types';
+import type { PutInstanceExecutionLimitDto, PutProjectExecutionLimitDto } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
-import { ExecutionLimitsService } from '@n8n/backend-module-execution-limits';
+import {
+	ExecutionLimitAssignmentService,
+	ExecutionLimitsService,
+} from '@n8n/backend-module-execution-limits';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { AuthenticatedRequest, User } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { ServiceUnavailableError } from '@n8n/errors';
+import { NotFoundError, ServiceUnavailableError } from '@n8n/errors';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
@@ -20,12 +23,17 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 		route,
 	}));
 
-	it('mounts at /execution-limits with the instance limit and usage routes', () => {
+	const isWrite = (handlerName: string) => /^(put|delete)/.test(handlerName);
+
+	it('mounts at /execution-limits with the instance and project routes', () => {
 		expect(metadata.basePath).toBe('/execution-limits');
 		expect(routeCases.map(({ handlerName }) => handlerName).sort()).toEqual([
+			'deleteProjectExecutionLimit',
 			'getInstanceExecutionLimit',
 			'getInstanceExecutionUsage',
+			'getProjectExecutionLimit',
 			'putInstanceExecutionLimit',
+			'putProjectExecutionLimit',
 		]);
 	});
 
@@ -33,9 +41,7 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 		'$handlerName requires the matching API key scope',
 		({ handlerName, route }) => {
 			expect(route.apiKeyScope).toBe(
-				handlerName === 'putInstanceExecutionLimit'
-					? 'executionLimit:update'
-					: 'executionLimit:read',
+				isWrite(handlerName) ? 'executionLimit:update' : 'executionLimit:read',
 			);
 		},
 	);
@@ -45,9 +51,7 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 		({ handlerName, route }) => {
 			expect(route.accessScope?.globalOnly).toBe(true);
 			expect(route.accessScope?.scope).toBe(
-				handlerName === 'putInstanceExecutionLimit'
-					? 'executionLimit:update'
-					: 'executionLimit:read',
+				isWrite(handlerName) ? 'executionLimit:update' : 'executionLimit:read',
 			);
 		},
 	);
@@ -61,11 +65,24 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 
 	it.each(routeCases)(
 		'$handlerName starts its summary with Preview: and documents 503',
-		({ route }) => {
+		({ handlerName, route }) => {
+			const isDelete = handlerName === 'deleteProjectExecutionLimit';
+
 			expect(route.summary).toMatch(/^Preview:/);
-			expect(route.successStatus).toBe(200);
-			expect(route.responseDto).toBeDefined();
+			expect(route.successStatus).toBe(isDelete ? 204 : 200);
+			if (isDelete) expect(route.responseDto).toBeUndefined();
+			else expect(route.responseDto).toBeDefined();
 			expect(route.errorResponses?.some((response) => response.status === 503)).toBe(true);
+		},
+	);
+
+	it.each(['getProjectExecutionLimit', 'putProjectExecutionLimit', 'deleteProjectExecutionLimit'])(
+		'%s documents 400 for a personal project and 404 for an unknown project',
+		(handlerName) => {
+			const route = metadata.routes.get(handlerName);
+
+			expect(route?.errorResponses?.some((response) => response.status === 400)).toBe(true);
+			expect(route?.errorResponses?.some((response) => response.status === 404)).toBe(true);
 		},
 	);
 });
@@ -88,6 +105,21 @@ describe('ExecutionLimitsPublicController with the module disabled', () => {
 		).rejects.toThrow(ServiceUnavailableError);
 
 		expect(moduleRegistry.isActive).toHaveBeenCalledWith('execution-limits');
+	});
+
+	it('answers 503 for the project routes', async () => {
+		await expect(controller.getProjectExecutionLimit(req, res, 'project-1')).rejects.toThrow(
+			ServiceUnavailableError,
+		);
+		await expect(
+			controller.putProjectExecutionLimit(req, res, 'project-1', {
+				source: 'policy',
+				policyId: 'policy-1',
+			} as PutProjectExecutionLimitDto),
+		).rejects.toThrow(ServiceUnavailableError);
+		await expect(controller.deleteProjectExecutionLimit(req, res, 'project-1')).rejects.toThrow(
+			ServiceUnavailableError,
+		);
 	});
 });
 
@@ -183,5 +215,139 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 			maxExecutions: 500,
 			defaultProjectMaxExecutions: 100,
 		});
+	});
+});
+
+describe('ExecutionLimitsPublicController project handler bodies', () => {
+	const moduleRegistry = mock<ModuleRegistry>();
+	const assignments = mock<ExecutionLimitAssignmentService>();
+	const controller = new ExecutionLimitsPublicController(moduleRegistry);
+	const res = mock<Response>();
+	const req = mock<AuthenticatedRequest>({
+		user: mock<User>({ id: 'user-1' }),
+		ctx: {
+			security: {
+				subIdentityId: 'login-1',
+			} as AuthenticatedRequest['ctx'] extends { security?: infer S } ? S : never,
+		},
+	});
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		moduleRegistry.isActive.mockReturnValue(true);
+		Container.set(ExecutionLimitAssignmentService, assignments);
+	});
+
+	afterEach(() => {
+		Container.reset();
+	});
+
+	it('getProjectExecutionLimit maps a named policy through the DTO mapper', async () => {
+		assignments.getProjectLimits.mockResolvedValue({
+			periodUnit: 'month',
+			maxExecutions: 100,
+			policy: { id: 'policy-1', name: 'Standard' },
+		});
+
+		const result = await controller.getProjectExecutionLimit(req, res, 'project-1');
+
+		expect(assignments.getProjectLimits).toHaveBeenCalledWith('project-1');
+		expect(result).toEqual({
+			source: 'policy',
+			policyId: 'policy-1',
+			policyName: 'Standard',
+			periodUnit: 'month',
+			maxExecutions: 100,
+		});
+	});
+
+	it('getProjectExecutionLimit maps project-specific limits to source project', async () => {
+		assignments.getProjectLimits.mockResolvedValue({
+			periodUnit: 'week',
+			maxExecutions: null,
+			policy: { id: 'own-1', name: null },
+		});
+
+		expect(await controller.getProjectExecutionLimit(req, res, 'project-1')).toEqual({
+			source: 'project',
+			policyId: null,
+			policyName: null,
+			periodUnit: 'week',
+			maxExecutions: null,
+		});
+	});
+
+	it('getProjectExecutionLimit maps null to source none', async () => {
+		assignments.getProjectLimits.mockResolvedValue(null);
+
+		expect(await controller.getProjectExecutionLimit(req, res, 'project-1')).toEqual({
+			source: 'none',
+			policyId: null,
+			policyName: null,
+			periodUnit: null,
+			maxExecutions: null,
+		});
+	});
+
+	it('putProjectExecutionLimit forwards the body, user id and loginId to setProjectLimit', async () => {
+		assignments.setProjectLimit.mockResolvedValue({
+			periodUnit: 'week',
+			maxExecutions: 5,
+			policy: { id: 'own-1', name: null },
+		});
+		const dto: PutProjectExecutionLimitDto = {
+			source: 'project',
+			periodUnit: 'week',
+			maxExecutions: 5,
+		};
+
+		const result = await controller.putProjectExecutionLimit(req, res, 'project-1', dto);
+
+		expect(assignments.setProjectLimit).toHaveBeenCalledWith('project-1', dto, 'user-1', 'login-1');
+		expect(result).toEqual({
+			source: 'project',
+			policyId: null,
+			policyName: null,
+			periodUnit: 'week',
+			maxExecutions: 5,
+		});
+	});
+
+	it('putProjectExecutionLimit maps a named policy result to source policy', async () => {
+		assignments.setProjectLimit.mockResolvedValue({
+			periodUnit: 'month',
+			maxExecutions: 100,
+			policy: { id: 'policy-1', name: 'Standard' },
+		});
+		const dto: PutProjectExecutionLimitDto = { source: 'policy', policyId: 'policy-1' };
+
+		const result = await controller.putProjectExecutionLimit(req, res, 'project-1', dto);
+
+		expect(assignments.setProjectLimit).toHaveBeenCalledWith('project-1', dto, 'user-1', 'login-1');
+		expect(result).toEqual({
+			source: 'policy',
+			policyId: 'policy-1',
+			policyName: 'Standard',
+			periodUnit: 'month',
+			maxExecutions: 100,
+		});
+	});
+
+	it('putProjectExecutionLimit passes on the error of an unknown policy', async () => {
+		assignments.setProjectLimit.mockRejectedValue(new NotFoundError('Policy not found'));
+		const dto: PutProjectExecutionLimitDto = { source: 'policy', policyId: 'policy-1' };
+
+		await expect(controller.putProjectExecutionLimit(req, res, 'project-1', dto)).rejects.toThrow(
+			NotFoundError,
+		);
+	});
+
+	it('deleteProjectExecutionLimit forwards the project, user id and loginId and returns nothing', async () => {
+		assignments.removeProjectLimits.mockResolvedValue(undefined);
+
+		const result = await controller.deleteProjectExecutionLimit(req, res, 'project-1');
+
+		expect(assignments.removeProjectLimits).toHaveBeenCalledWith('project-1', 'user-1', 'login-1');
+		expect(result).toBeUndefined();
 	});
 });
