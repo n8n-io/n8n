@@ -71,7 +71,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve the instance execution limit')
 	@ApiDescription(
-		'**Preview** — breaking changes may still occur without major version bump.\n\nReturns the instance execution limit, the period unit, and the default limit for new team projects. A fresh instance returns `periodUnit: month`, `maxExecutions: null`, and `defaultProjectMaxExecutions: null`.',
+		`${PREVIEW}\n\nReturns the instance execution limit, the period unit, and the default limit for new team projects. A fresh instance returns \`periodUnit: month\`, \`maxExecutions: null\`, and \`defaultProjectMaxExecutions: null\`.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, InstanceExecutionLimitDto)
@@ -88,7 +88,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve the instance execution usage')
 	@ApiDescription(
-		'**Preview** — breaking changes may still occur without major version bump.\n\nReturns the instance execution usage for the current period: the period unit, the start date of the period, the time of the next reset, the instance execution limit, the workflow executions counted, and the executions that remain. Executions that the limit blocked are not counted. When the instance has no limit, `maxExecutions` and `remaining` are `null`.',
+		`${PREVIEW}\n\nReturns the instance execution usage for the current period: the period unit, the start date of the period, the time of the next reset, the instance execution limit, the workflow executions counted, and the executions that remain. Executions that the limit blocked are not counted. When the instance has no limit, \`maxExecutions\` and \`remaining\` are \`null\`.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ExecutionUsageDto)
@@ -128,7 +128,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:update')
 	@ApiSummary('Preview: Replace the instance execution limit')
 	@ApiDescription(
-		'**Preview** — breaking changes may still occur without major version bump.\n\nReplaces the instance execution limit settings. All three fields are required, and a `GET` response is a valid `PUT` body. `defaultProjectMaxExecutions` cannot be above `maxExecutions`.',
+		`${PREVIEW}\n\nReplaces the instance execution limit settings. All three fields are required, and a \`GET\` response is a valid \`PUT\` body. \`defaultProjectMaxExecutions\` cannot be above \`maxExecutions\`.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, InstanceExecutionLimitDto)
