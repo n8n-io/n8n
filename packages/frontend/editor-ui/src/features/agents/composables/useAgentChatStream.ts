@@ -1203,7 +1203,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			settleOpenReasoning(session);
 			if (session.current) markMessageSuccessIfSettled(session.current);
 			session.current = undefined;
-			messages.value.push(...convertDbMessages([event.message], extensions));
+			messages.value.push(
+				...convertDbMessages([event.message], extensions).map((message) =>
+					message.role === 'user' ? { ...message, continuesRun: true } : message,
+				),
+			);
 		}
 	}
 
@@ -2014,6 +2018,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				role: 'user',
 				content: text,
 				status: 'success',
+				continuesRun: true,
 				createdAt: Date.now(),
 			});
 		}

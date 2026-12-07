@@ -42,7 +42,10 @@ function isOpen(message: ChatMessage): boolean {
  */
 export function settleRejectedToolInputs(chat: readonly ChatMessage[]): void {
 	const calls = chat.flatMap((message) => message.toolCalls ?? []);
-	const lastUser = chat.findLastIndex((message) => message.role === 'user');
+	// A message that continues the run (steering, cancelled approval) does not start a new turn.
+	const lastUser = chat.findLastIndex(
+		(message) => message.role === 'user' && !message.continuesRun,
+	);
 	const lastTurn = chat.slice(lastUser + 1);
 	const lastTurnCalls = new Set(lastTurn.flatMap((message) => message.toolCalls ?? []));
 	const lastTurnOpen = lastTurn.some(isOpen);
