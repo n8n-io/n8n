@@ -22,7 +22,7 @@ import type { VNode } from 'vue';
 import { mock } from 'vitest-mock-extended';
 import { nextTick, ref } from 'vue';
 
-import { getDropdownItems } from '@/__tests__/utils';
+import { getDropdownItems, getDropdownOpener } from '@/__tests__/utils';
 import { RECOMMENDED_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { AgentSkillModalData } from '@/features/agents/components/AgentSkillModal.vue';
@@ -190,7 +190,7 @@ describe('SettingsSkillsView', () => {
 			select.getAttribute('role') === 'combobox'
 				? select
 				: within(select).getAllByRole('combobox')[0];
-		await userEvent.click(combobox);
+		await userEvent.click(getDropdownOpener(combobox));
 		await userEvent.click(await screen.findByRole('option', { name: optionText }));
 		// A multiple select stays open. Close it so the next control can be clicked.
 		await userEvent.keyboard('{Escape}');
@@ -2145,7 +2145,7 @@ describe('SettingsSkillsView', () => {
 					select.getAttribute('role') === 'combobox'
 						? select
 						: within(select).getAllByRole('combobox')[0];
-				await userEvent.click(input);
+				await userEvent.click(getDropdownOpener(input));
 				const items = screen.getAllByRole('option');
 				expect(items.map((item) => item.textContent?.trim())).toEqual([
 					'acme/skills · main · Global',

@@ -41,6 +41,7 @@ import {
 	N8nActionDropdown,
 	N8nButton,
 	N8nCheckbox,
+	N8nCombobox2,
 	N8nEnterpriseReadinessBadge,
 	N8nIcon,
 	N8nInput,
@@ -424,6 +425,12 @@ async function setFilter(key: Exclude<keyof SkillFilters, 'sourceIds'>, value: u
 	// A cleared select reports an empty value, not an empty string.
 	filters.value = { ...filters.value, [key]: typeof value === 'string' ? value : '' };
 	await resetPage();
+}
+
+function onSourceFilter(value: string | string[] | undefined) {
+	const sourceIds = Array.isArray(value) ? value : value ? [value] : [];
+	filters.value = { ...filters.value, sourceIds };
+	void resetPage();
 }
 
 /** Keeps the picked agent, so its name still shows when a later search leaves it out. */
@@ -1288,7 +1295,7 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect2
+					<N8nCombobox2
 						:model-value="filters.createdById || undefined"
 						size="medium"
 						clearable
@@ -1305,15 +1312,15 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect2
-						v-model="filters.sourceIds"
+					<N8nCombobox2
+						:model-value="filters.sourceIds"
 						size="medium"
 						multiple
 						clearable
 						:placeholder="i18n.baseText('settings.context.skills.filter.allSources')"
 						:items="sourceFilterOptions"
 						data-test-id="skills-filter-source"
-						@update:model-value="resetPage"
+						@update:model-value="onSourceFilter"
 					/>
 				</div>
 			</ResourceFiltersDropdown>

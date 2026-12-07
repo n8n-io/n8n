@@ -17,8 +17,10 @@ import {
 	N8nCombobox2,
 	N8nInputLabel,
 	N8nText,
+	updatedIconSet,
+	type IconName,
+	type IconOrEmoji,
 } from '@n8n/design-system';
-import type { IconOrEmoji } from '@n8n/design-system';
 import type { Scope } from '@n8n/permissions';
 import { ResponseError } from '@n8n/rest-api-client';
 
@@ -104,10 +106,22 @@ const projectOptions = computed<ProjectOption[]>(() => {
 	return options;
 });
 
+function isIconName(value: string): value is IconName {
+	return value in updatedIconSet;
+}
+
+/** The closed field draws the leading slot only when the item has an icon. */
+function closedFieldIcon(icon: IconOrEmoji): IconName {
+	if (icon.type === 'icon' && isIconName(icon.value)) return icon.value;
+	// An emoji has no icon name. Any real name keeps the leading slot.
+	return 'layers';
+}
+
 const projectItems = computed(() =>
 	projectOptions.value.map((option) => ({
 		value: option.id,
 		label: option.label,
+		icon: closedFieldIcon(option.icon),
 	})),
 );
 
