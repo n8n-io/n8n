@@ -1,6 +1,8 @@
 import {
 	promotionProviderTypeCapabilities,
-	type PromoteSelectionResultDto,
+	type PromotePackageResultDto,
+	type PromotedResult,
+	type PromotionDirection,
 	type PromotionGitHostConfig,
 	type PromotionProviderConfig,
 } from '@n8n/api-types';
@@ -11,6 +13,7 @@ import { rm } from 'node:fs/promises';
 
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 
+import { PromotionEnvironmentRepository } from '../../database/repositories/promotion-environment.repository';
 import { PromotionProviderRepository } from '../../database/repositories/promotion-provider.repository';
 import { instancePromotionExportRequest } from '../../instance-package';
 import { PromotionCredentialSelectionService } from '../../promotion-credential-selection.service';
@@ -44,6 +47,30 @@ export async function insertTokenProvider({
 	});
 }
 
+/** Stores a project-scope environment that team projects can link to. */
+export async function createProjectEnvironment({
+	providerId,
+	remoteUrl,
+	direction,
+}: {
+	providerId: string;
+	remoteUrl: string;
+	direction: PromotionDirection;
+}) {
+	return await Container.get(PromotionEnvironmentRepository).insertEnvironment({
+		name: `Team ${direction}`,
+		scope: 'projects',
+		providerId,
+		remote: { schemaVersion: 1, remoteUrl },
+		...(direction === 'promote'
+			? {
+					direction,
+					settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+				}
+			: { direction, settings: { schemaVersion: 1, branchName: 'main' } }),
+	});
+}
+
 /** Writes the package that an instance Promote exports, without the Git work of Promote. */
 export async function writeInstancePromotionPackage(user: User, targetDir: string) {
 	await rm(targetDir, { recursive: true, force: true });
@@ -61,8 +88,6 @@ export async function writeInstancePromotionPackage(user: User, targetDir: strin
 }
 
 /** Fails the test unless the selective promote pushed. Narrows the result to its pushed shape. */
-export function expectPushed(
-	result: PromoteSelectionResultDto,
-): asserts result is Extract<PromoteSelectionResultDto, { status: 'promoted' }> {
+export function expectPushed(result: PromotePackageResultDto): asserts result is PromotedResult {
 	if (result.status !== 'promoted') throw new Error(`Expected a push, got "${result.status}"`);
 }

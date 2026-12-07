@@ -11,15 +11,8 @@ import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME, MODAL_CONFIRM } from '@/app/constants';
 import { useMessage } from '@/app/composables/useMessage';
 
-import {
-	N8nBadge,
-	N8nButton,
-	N8nIcon,
-	N8nOption,
-	N8nSelect,
-	N8nText,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nBadge, N8nButton, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 const locale = useI18n();
 
@@ -355,7 +348,13 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 				</N8nOption>
 			</N8nSelect>
 		</N8nTooltip>
-		<ul v-if="listEntries" :class="$style.selectedProjects">
+		<ul
+			v-if="listEntries"
+			:class="[
+				$style.selectedProjects,
+				(!props.static || props.disabledTooltip) && $style.afterLookup,
+			]"
+		>
 			<li v-if="props.homeProject" :class="$style.project" data-test-id="project-sharing-owner">
 				<ProjectSharingInfo :project="props.homeProject">
 					<span v-if="showStaticRole" :class="$style.rectBadge">
@@ -483,18 +482,23 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 }
 
 .selectedProjects {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--2xs);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+
 	li {
-		padding: 0;
-		border-bottom: var(--border);
-
-		&:first-child {
-			padding-top: var(--spacing--md);
-		}
-
-		&:last-child {
-			border-bottom: none;
-		}
+		padding-block: 0;
+		padding-inline: var(--spacing--xs);
+		border-radius: var(--radius);
+		background-color: light-dark(var(--background--subtle), var(--background--surface));
 	}
+}
+
+.afterLookup {
+	margin-top: var(--spacing--xs);
 }
 
 .projectRoleSelect {

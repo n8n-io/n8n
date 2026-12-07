@@ -49,6 +49,9 @@ export class Person extends User implements IUser {
 
 	declare mfaRecoveryCodes: string[];
 
+	/** Part of the session hash. Increment it to end every earlier session of the user. */
+	declare sessionGeneration: number;
+
 	@Column({ type: 'date', nullable: true })
 	lastActiveAt?: Date | null;
 

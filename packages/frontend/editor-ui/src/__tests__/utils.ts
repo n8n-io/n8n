@@ -55,8 +55,7 @@ export const SETTINGS_STORE_DEFAULT_STATE: ISettingsState = {
 	saveManualExecutions: false,
 };
 
-const openRekaMenuSelector =
-	'[role="combobox"][aria-expanded="true"][aria-controls*="reka-select"]';
+const openRekaMenuSelector = '[role="combobox"][aria-expanded="true"][aria-controls*="reka-"]';
 
 export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 	// An open Reka menu blocks pointer events on the rest of the page.
@@ -86,13 +85,15 @@ export const getDropdownItems = async (dropdownTriggerParent: HTMLElement) => {
 		document.body.style.pointerEvents = previousPointerEvents;
 	}
 
-	const selectContentId = combobox.getAttribute('aria-controls');
-	if (selectContentId?.includes('reka-select')) {
+	const contentId = combobox.getAttribute('aria-controls');
+	if (contentId?.includes('reka-')) {
 		const content = await waitFor(() => {
-			const node = document.getElementById(selectContentId);
+			const node = document.getElementById(contentId);
 			expect(node).toBeInTheDocument();
 			return node as HTMLElement;
 		});
+		// The menu is portaled onto the body. Keep it clickable after the dialog lock returns.
+		content.style.pointerEvents = 'auto';
 		return content.querySelectorAll('[role="option"]');
 	}
 

@@ -5,7 +5,7 @@ import { MAX_SLOT_INDEX } from '../graph';
 
 export const MAX_TRIGGER_SLOTS = MAX_SLOT_INDEX + 1;
 
-const stepTypeSchema = z.enum(['trigger', 'v1-node', 'wait', 'subworkflow', 'batch']);
+const stepTypeSchema = z.enum(['trigger', 'v1-node', 'wait', 'subworkflow', 'batch', 'attached']);
 
 // Non-empty: lifecycle events reship both as identifiers.
 const graphNodeSchema = z.object({
@@ -14,6 +14,16 @@ const graphNodeSchema = z.object({
 	type: stepTypeSchema,
 	config: z.unknown().optional(),
 	idempotent: z.boolean().optional(),
+	actionTargetKinds: z.array(z.string().min(1)).optional(),
+});
+
+// No default for `inputIndex`: a host can relay a graph that it did not parse,
+// so the field must always be present (see the resolve contract in cli).
+const graphAttachmentSchema = z.object({
+	from: z.string().min(1),
+	to: z.string().min(1),
+	kind: z.string().min(1),
+	inputIndex: z.number().int().nonnegative(),
 });
 
 const graphEdgeSchema = z.object({
@@ -30,6 +40,7 @@ const graphEdgeSchema = z.object({
 export const workflowGraphSchema = z.object({
 	nodes: z.array(graphNodeSchema),
 	edges: z.array(graphEdgeSchema),
+	attachments: z.array(graphAttachmentSchema).optional(),
 });
 
 /** Trigger output slots. Empty means "no payload": send `null` or omit instead. */

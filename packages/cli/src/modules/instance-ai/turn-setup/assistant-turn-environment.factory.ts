@@ -22,6 +22,7 @@ import {
 	createWorkflowDraftPublisher,
 	isSetupPanelEnabled,
 	orchestratorAgentId,
+	tokenUsageToBuilderUsageItems,
 	type InstanceAiContext,
 	type InstanceAiTraceContext,
 	type ModelConfig,
@@ -41,6 +42,8 @@ import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 import { AiUsageService } from '@/services/ai-usage.service';
 import { AiService } from '@/services/ai.service';
 import { ProxyTokenManager } from '@/services/proxy-token-manager';
+import { AgentsBuilderService } from '@/modules/agents/builder/agents-builder.service';
+import { isAgentsAccessEnabled } from '../agents-access';
 import { InstanceAiApprovalModeService } from '../approval-review/approval-mode.service';
 import { InstanceAiApprovalReviewerFactory } from '../approval-review/approval-reviewer.factory';
 import { resolveBrowserUseState } from '../browser/browser-use-availability';
@@ -237,6 +240,25 @@ export class AssistantTurnEnvironmentFactory {
 		);
 	}
 
+	/**
+	 * Whether this turn may build agents: the Agents feature must be enabled and
+	 * the user needs agent create-or-update scopes in the thread's project. The
+	 * builder service is resolved lazily behind the Agents gate, so a disabled
+	 * or missing Agents module never blocks constructing the factory, and a
+	 * failed check turns agent building off instead of failing the turn.
+	 */
+	private async resolveAgentBuilderEnabled(user: User, projectId: string): Promise<boolean> {
+		try {
+			if (!isAgentsAccessEnabled()) return false;
+			return await Container.get(AgentsBuilderService).canUseBuilder(user, projectId);
+		} catch (error) {
+			this.logger.warn('Failed to resolve the agent builder gate; agent building disabled', {
+				error: getErrorMessage(error),
+			});
+			return false;
+		}
+	}
+
 	async create(
 		params: AssistantTurnEnvironmentParams,
 		runtime: AssistantTurnRuntime,
@@ -327,11 +349,17 @@ export class AssistantTurnEnvironmentFactory {
 		// starts a build, so a thread that left gets the tool no more.
 		const onboardingThread =
 			thread?.metadata?.source === 'onboarding' && !thread.metadata.onboardingLeft;
+		// Builder mode needs agent create-or-update scopes in the thread's project. Without
+		// them the orchestrator gets no builder tools, so it says it cannot build instead of
+		// failing per tool call and building the agent somewhere else.
+		const agentBuilderEnabled = await this.resolveAgentBuilderEnabled(user, boundProjectId);
+		const claimHelperUsage = this.creditService.helperUsageClaimer(user, threadId, runId);
 		const context = this.adapterService.createContext(user, {
 			searchProxyConfig,
 			pushRef,
 			threadId,
 			projectId: boundProjectId,
+			agentBuilderEnabled,
 			// Read per call: the overrides can change while the run is in progress.
 			getCredentialIdAllowlist: () => this.turnOverrides.getCredentialIdAllowlist(threadId),
 			shouldBypassCredentialTest: (credentialId: string) =>
@@ -353,7 +381,10 @@ export class AssistantTurnEnvironmentFactory {
 			workflowsInSkillsEnabled,
 			modelId,
 			utilityModelId,
-			onHelperUsage: this.creditService.helperUsageClaimer(user, threadId, runId),
+			onHelperUsage: async (report) => {
+				runtime.recordModelUsage?.(tokenUsageToBuilderUsageItems(report.model, report.usage));
+				await claimHelperUsage(report);
+			},
 			modelFetch: labeledModelFetch,
 			catalogFetch: baseModelFetch,
 			allowSendingParameterValues,
@@ -399,6 +430,8 @@ export class AssistantTurnEnvironmentFactory {
 				modelFetch: labeledModelFetch,
 				requestLabels: this.instanceAiConfig.modelRequestLabels,
 				getTracing: () => orchestrationContext.tracing,
+				recordModelUsage: runtime.recordModelUsage,
+				recordAutoApproval: runtime.recordAutoApproval,
 			});
 		}
 

@@ -21,6 +21,15 @@ parameters:
     in: query
   - schema:
       type: string
+      enum:
+        - 'true'
+        - 'false'
+      description: Whether the workflows are archived. Leave this parameter unset to return archived and non-archived workflows.
+    required: false
+    name: isArchived
+    in: query
+  - schema:
+      type: string
     required: false
     name: tags
     in: query

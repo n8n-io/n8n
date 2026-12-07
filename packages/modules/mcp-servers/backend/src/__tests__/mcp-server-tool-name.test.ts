@@ -36,6 +36,11 @@ describe('uniqueToolName', () => {
 		expect(uniqueToolName('get_campaign_numbers', new Set(['other']))).toBe('get_campaign_numbers');
 	});
 
+	it('adds _2 to a name that the skill tools use', () => {
+		expect(uniqueToolName('list_skills', new Set())).toBe('list_skills_2');
+		expect(uniqueToolName('read_skill', new Set())).toBe('read_skill_2');
+	});
+
 	it('adds _2 to a name that exists', () => {
 		expect(uniqueToolName('report', new Set(['report']))).toBe('report_2');
 	});
@@ -48,5 +53,11 @@ describe('uniqueToolName', () => {
 		const base = 'a'.repeat(64);
 
 		expect(uniqueToolName(base, new Set([base]))).toBe(`${'a'.repeat(62)}_2`);
+	});
+});
+
+describe('mcpServerToolNameSchema', () => {
+	it.each(['list_skills', 'read_skill'])('refuses "%s", which the skill tools use', (name) => {
+		expect(mcpServerToolNameSchema.safeParse(name).success).toBe(false);
 	});
 });
