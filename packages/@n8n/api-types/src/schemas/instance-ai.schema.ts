@@ -2912,6 +2912,11 @@ export interface InstanceAiEnvManagedFields {
 		apiKey: boolean;
 		url: boolean;
 	};
+	/** The switches below are set by env vars, which win over saved values. */
+	enabled: boolean;
+	sandboxEnabled: boolean;
+	browserUseEnabled: boolean;
+	cloudBrowserEnabled: boolean;
 }
 
 /**
