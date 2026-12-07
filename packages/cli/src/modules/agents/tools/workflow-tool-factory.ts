@@ -575,11 +575,15 @@ function findEngineV2UnsupportedWait(
 	// Only what the run can reach from its trigger: another path (a Form Trigger
 	// into a Form node, say) never runs here. This includes the sub-nodes (tools, models)
 	// attached to a reachable node, which are wired in over `ai_*` connections.
-	const reachable = getExecutableNodeNames(
-		workflow.connections,
-		mapConnectionsByDestination(workflow.connections),
-		triggerNode.name,
-	);
+	// A disabled node does not run, so the sub-nodes wired into it do not either: only its
+	// `main` inputs stay, as the run passes its data through.
+	const byDestination = mapConnectionsByDestination(workflow.connections);
+	for (const node of workflow.nodes ?? []) {
+		if (node.disabled && byDestination[node.name]) {
+			byDestination[node.name] = { main: byDestination[node.name].main ?? [] };
+		}
+	}
+	const reachable = getExecutableNodeNames(workflow.connections, byDestination, triggerNode.name);
 	return workflow.nodes?.find((node) => {
 		if (node.disabled || !reachable.has(node.name)) return false;
 		const { operation, resume } = node.parameters ?? {};

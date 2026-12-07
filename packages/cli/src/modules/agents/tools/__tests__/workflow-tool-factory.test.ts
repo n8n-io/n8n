@@ -2111,6 +2111,35 @@ describe('executeWorkflow → engine v2 workflows', () => {
 			expect(runAndWait).not.toHaveBeenCalled();
 		});
 
+		it('runs a workflow whose disabled AI Agent has a send-and-wait tool', async () => {
+			const { runAndWait } = setup(
+				{ kind: 'finished', status: 'success' },
+				{ status: 'success', data: { resultData: { runData: {} } } },
+			);
+			const agent = waitingNode({
+				name: 'AI Agent',
+				type: '@n8n/n8n-nodes-langchain.agent',
+				disabled: true,
+			});
+			const tool = waitingNode({
+				name: 'Slack Tool',
+				type: 'n8n-nodes-base.slackTool',
+				parameters: { operation: 'sendAndWait' },
+			});
+			const target = {
+				...v2Workflow,
+				nodes: [triggerNode, agent, tool],
+				connections: {
+					[triggerNode.name]: { main: [[{ node: agent.name, type: 'main', index: 0 }]] },
+					[tool.name]: { ai_tool: [[{ node: agent.name, type: 'ai_tool', index: 0 }]] },
+				},
+			} as unknown as WorkflowEntity;
+
+			await executeWorkflow(target, triggerNode, {}, buildContext(vi.fn()));
+
+			expect(runAndWait).toHaveBeenCalledOnce();
+		});
+
 		it('runs a workflow whose AI Agent with a waiting tool is on an unreachable branch', async () => {
 			const { runAndWait } = setup(
 				{ kind: 'finished', status: 'success' },
