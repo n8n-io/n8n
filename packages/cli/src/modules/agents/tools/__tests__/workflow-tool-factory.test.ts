@@ -1977,6 +1977,32 @@ describe('executeWorkflow → engine v2 workflows', () => {
 		expect(cancelExecution).toHaveBeenCalledWith(v2Id);
 	});
 
+	it('does not hang on a cancel that never resolves, and still reports the timeout', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const { cancelExecution } = setup({ kind: 'timeout' }, { status: 'running' });
+			cancelExecution.mockReturnValue(new Promise(() => {}));
+			const logger = mock<Logger>();
+			Container.set(Logger, logger);
+
+			let settled = false;
+			const pending = executeWorkflow(v2Workflow, triggerNode, {}, buildContext(vi.fn()));
+			void pending.finally(() => {
+				settled = true;
+			});
+			for (let i = 0; i < 20 && !settled; i++) await vi.advanceTimersByTimeAsync(5_000);
+
+			expect(settled).toBe(true);
+			await expect(pending).resolves.toMatchObject({ status: 'error' });
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to cancel an engine v2 workflow tool run',
+				expect.objectContaining({ executionId: v2Id }),
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('propagates a start failure from the v2 run', async () => {
 		const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
 		runAndWait.mockRejectedValue(new Error('Engine v2 is not available'));

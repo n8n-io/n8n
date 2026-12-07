@@ -16,6 +16,7 @@ import { Container } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { sleep } from '@n8n/utils/sleep';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import { collectBinaryDataIds } from 'n8n-core';
 import { DateTime } from 'luxon';
 import type {
@@ -93,6 +94,9 @@ import { getRunOperationContext } from '../utils/run-operation-context';
 // ---------------------------------------------------------------------------
 
 const DEFAULT_TIMEOUT_MS = 120_000;
+
+/** Same bound as the engine v2 run awaiter puts on a cancel. */
+const ENGINE_V2_CANCEL_TIMEOUT_MS = 5_000;
 
 const ENGINE_V2_WAIT_UNSUPPORTED_MESSAGE =
 	"This workflow paused at a Wait node. Workflows that wait aren't supported as agent tools on engine v2 yet. The run was stopped.";
@@ -549,9 +553,18 @@ async function cancelEngineV2Run(executionId: string): Promise<void> {
 		const { EngineDataPlaneProxyService } = await import(
 			'@/services/engine-data-plane-proxy.service.js'
 		);
-		await Container.get(EngineDataPlaneProxyService).cancelExecution(executionId as ExecutionIdV2);
-	} catch {
-		// A failed cancel must not hide the outcome of the wait.
+		// The data plane client sets no request timeout, so bound the wait on it.
+		await withTimeout(
+			Container.get(EngineDataPlaneProxyService).cancelExecution(executionId as ExecutionIdV2),
+			ENGINE_V2_CANCEL_TIMEOUT_MS,
+			() => new OperationalError('Cancelling the engine v2 run timed out'),
+		);
+	} catch (error) {
+		// A failed or slow cancel must not hide the outcome of the wait.
+		Container.get(Logger).warn('Failed to cancel an engine v2 workflow tool run', {
+			executionId,
+			error: error instanceof Error ? error.message : String(error),
+		});
 	}
 }
 
