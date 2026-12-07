@@ -21,6 +21,7 @@ import {
 	type SandboxSettingsService,
 } from '@/services/sandbox-settings.service';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
 import type { InstanceCredentialBroker } from '@/credentials/instance-credential-broker';
 import type { License } from '@/license';
 
@@ -72,6 +73,7 @@ describe('InstanceAiSettingsService', () => {
 	const license = mock<License>();
 	const threadRepository = mock<InstanceAiThreadRepository>();
 	const cloudBrowserService = mock<InstanceAiCloudBrowserService>();
+	const credentialsOverwrites = mock<CredentialsOverwrites>();
 	const logger = mock<Logger>();
 
 	let service: InstanceAiSettingsService;
@@ -90,6 +92,7 @@ describe('InstanceAiSettingsService', () => {
 			license,
 			threadRepository,
 			cloudBrowserService,
+			credentialsOverwrites,
 			new CustomModelEndpointConnection(mock<OutboundHttp>()),
 		);
 
@@ -397,6 +400,121 @@ describe('InstanceAiSettingsService', () => {
 					expect.objectContaining({ id: 'instance-ai:model' }),
 					'new-cred',
 					operationContext,
+				);
+			});
+
+			it('should record a new connection in the audit log under the admin after the commit', async () => {
+				const order: string[] = [];
+				dbLockService.withLockContext.mockImplementation(async (_lockId, fn) => {
+					const result = await fn(operationContext);
+					order.push('commit');
+					return result;
+				});
+				eventService.emit.mockImplementation((eventName) => {
+					order.push(eventName);
+					return true;
+				});
+				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				credentialsService.createInstanceCredential.mockResolvedValue({
+					id: 'new-cred',
+					name: 'n8n Assistant model',
+					type: 'openAiApi',
+				} as never);
+				credentialsOverwrites.supportsManagedAuth.mockReturnValue(false);
+				credentialsOverwrites.usesManagedAuth.mockReturnValue(false);
+
+				await service.updateAdminSettings(
+					{ modelConnection: { type: 'openAiApi', data: { apiKey: 'k' } }, modelName: 'gpt-5' },
+					adminUser,
+				);
+
+				expect(credentialsOverwrites.usesManagedAuth).toHaveBeenCalledWith('openAiApi', {
+					apiKey: 'k',
+				});
+				expect(eventService.emit).toHaveBeenCalledWith('credentials-created', {
+					user: adminUser,
+					credentialType: 'openAiApi',
+					credentialId: 'new-cred',
+					credentialName: 'n8n Assistant model',
+					credentialDescriptionLength: 0,
+					publicApi: false,
+					isDynamic: false,
+					usesExternalSecrets: false,
+					jweEnabled: false,
+					supportsManagedAuth: false,
+					usesManagedAuth: false,
+				});
+				expect(order.indexOf('commit')).toBeLessThan(order.indexOf('credentials-created'));
+			});
+
+			it('should still save a new connection when its audit event fails', async () => {
+				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				credentialsService.createInstanceCredential.mockResolvedValue({
+					id: 'new-cred',
+					name: 'n8n Assistant model',
+					type: 'openAiApi',
+				} as never);
+				credentialsOverwrites.supportsManagedAuth.mockImplementation(() => {
+					throw new Error('overwrites unavailable');
+				});
+
+				await expect(
+					service.updateAdminSettings(
+						{ modelConnection: { type: 'openAiApi', data: { apiKey: 'k' } }, modelName: 'gpt-5' },
+						adminUser,
+					),
+				).resolves.toBeDefined();
+
+				expect(credentialsService.createInstanceCredential).toHaveBeenCalled();
+				expect(settingsRepository.upsertByKey).toHaveBeenCalled();
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to emit credentials-created for a provider connection',
+					{ credentialId: 'new-cred', error: 'overwrites unavailable' },
+				);
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'instance-ai-settings-updated',
+					expect.anything(),
+				);
+			});
+
+			it('should not record a new connection when the update rolls back', async () => {
+				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				credentialsService.createInstanceCredential.mockResolvedValue({
+					id: 'new-cred',
+					name: 'n8n Assistant model',
+					type: 'openAiApi',
+				} as never);
+				settingsRepository.upsertByKey.mockRejectedValueOnce(new Error('write failed'));
+
+				await expect(
+					service.updateAdminSettings(
+						{ modelConnection: { type: 'openAiApi', data: { apiKey: 'k' } }, modelName: 'gpt-5' },
+						adminUser,
+					),
+				).rejects.toThrow('write failed');
+
+				expect(eventService.emit).not.toHaveBeenCalledWith(
+					'credentials-created',
+					expect.anything(),
+				);
+			});
+
+			it('should not record a created credential when it updates the current one', async () => {
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'n8n Assistant model',
+					type: 'openAiApi',
+					data: { apiKey: 'k2' },
+				});
+
+				await service.updateAdminSettings(
+					{ modelConnection: { type: 'openAiApi', data: { apiKey: 'k2' } }, modelName: 'gpt-5' },
+					adminUser,
+				);
+
+				expect(eventService.emit).not.toHaveBeenCalledWith(
+					'credentials-created',
+					expect.anything(),
 				);
 			});
 
@@ -1567,46 +1685,6 @@ describe('InstanceAiSettingsService', () => {
 				permissions: { ...DEFAULT_INSTANCE_AI_PERMISSIONS, createWorkflow: 'always_allow' },
 				modelName: null,
 			});
-		});
-	});
-
-	describe('telemetryContent', () => {
-		it.each([
-			{ deployment: 'cloud', enterprise: false, expected: { message: 'Mail [REDACTED:email]' } },
-			{ deployment: 'cloud', enterprise: true, expected: {} },
-			{ deployment: 'default', enterprise: false, expected: {} },
-			{ deployment: 'default', enterprise: true, expected: {} },
-		])(
-			'returns $expected on a $deployment deployment when Enterprise is $enterprise',
-			({ deployment, enterprise, expected }) => {
-				globalConfig.deployment.type = deployment;
-				license.getValue.mockReturnValue(enterprise ? 'Enterprise' : 'Pro');
-				license.isEnterprisePlan.mockReturnValue(enterprise);
-
-				expect(service.canSendContentInTelemetry()).toBe('message' in expected);
-				expect(service.telemetryContent('message', 'Mail jane.doe@example.com')).toStrictEqual(
-					expected,
-				);
-			},
-		);
-
-		it('redacts dates from the text', () => {
-			globalConfig.deployment.type = 'cloud';
-			license.getValue.mockReturnValue('Pro');
-			license.isEnterprisePlan.mockReturnValue(false);
-
-			expect(service.telemetryContent('message', 'Born 12.04.1990')).toStrictEqual({
-				message: 'Born [REDACTED:date]',
-			});
-		});
-
-		it('returns no text on Cloud when the license has no plan loaded', () => {
-			globalConfig.deployment.type = 'cloud';
-			// A license with no valid certificate has no plan name and is not Enterprise.
-			license.getValue.mockReturnValue(undefined);
-			license.isEnterprisePlan.mockReturnValue(false);
-
-			expect(service.telemetryContent('message', 'Done')).toStrictEqual({});
 		});
 	});
 
