@@ -366,6 +366,18 @@ describe('InstanceAiOnboardingWizard', () => {
 			expect(inputFor(await screen.findByTestId('assistant-model-api-format'))).toBeDisabled();
 		});
 
+		it('hides the control while the model name is one that always uses Chat Completions', async () => {
+			renderWizard({ pinia: savedCustomEndpoint().pinia });
+			await screen.findByTestId('assistant-model-api-format');
+			const modelName = inputFor(screen.getByTestId('assistant-model-name'));
+
+			await fireEvent.update(modelName, 'moonshotai/Kimi-K3');
+			await waitFor(() => expect(screen.queryByTestId('assistant-model-api-format')).toBeNull());
+
+			await fireEvent.update(modelName, 'gateway-model');
+			expect(await screen.findByTestId('assistant-model-api-format')).toBeVisible();
+		});
+
 		it('verifies and saves the chosen format', async () => {
 			const { pinia, store } = savedCustomEndpoint();
 			renderWizard({ pinia, props: { editMode: true } });

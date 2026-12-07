@@ -7,6 +7,7 @@ import type {
 	InstanceAiVerificationFailure,
 	InstanceAiVerificationResponse,
 } from '@n8n/api-types';
+import { hasCustomModelDefaults } from '@n8n/api-types';
 import {
 	N8nBadge,
 	N8nButton,
@@ -126,11 +127,13 @@ const modelConnectionLocked = computed(() => store.settings?.envManaged?.model?.
 const modelNameLocked = computed(() => store.settings?.envManaged?.model?.model === true);
 const modelApiFormatLocked = computed(() => store.settings?.envManaged?.model?.apiFormat === true);
 // Only an OpenAI-compatible endpoint with its own URL has a choice of API format.
+// A model with built-in defaults always uses Chat Completions, so it has none.
 const showModelApiFormat = computed(
 	() =>
 		modelProvider.value === 'custom' &&
 		!modelConnectionLocked.value &&
-		!selectedExistingCredentialId.value,
+		!selectedExistingCredentialId.value &&
+		!hasCustomModelDefaults(modelName.value),
 );
 // A hidden or environment-managed control leaves the choice out of the requests.
 const chosenModelApiFormat = computed<InstanceAiModelApiFormat>(() =>
