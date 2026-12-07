@@ -204,7 +204,7 @@ function openWorkflow() {
 						<N8nIcon
 							:icon="isCreating ? 'loader-circle' : 'plus'"
 							:spin="isCreating"
-							size="large"
+							size="medium"
 						/>
 						{{ i18n.baseText('generic.create.workflow') }}
 					</button>
@@ -278,25 +278,30 @@ function openWorkflow() {
 	}
 }
 
+/* Mirrors a regular select option: same width, padding, font, and hover color. */
 .createWorkflow {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--3xs);
-	width: calc(100% - 2 * var(--spacing--4xs));
-	margin: 0 var(--spacing--4xs);
-	padding: var(--spacing--4xs) var(--spacing--2xs);
-	font-weight: var(--font-weight--medium);
-	font-size: var(--font-size--2xs);
+	width: 100%;
+	margin: 0;
+	padding: var(--spacing--2xs) var(--spacing--md);
+	font-size: var(--font-size--sm);
+	line-height: var(--line-height--md);
+	text-align: left;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	background-color: transparent;
 	color: var(--color--text--shade-1);
 	border: 0;
-	border-radius: var(--radius);
+	border-radius: 0;
 
 	&:not([disabled]) {
 		cursor: pointer;
 
 		&:hover {
-			background-color: var(--background--hover);
+			background-color: var(--color--background);
 		}
 	}
 
