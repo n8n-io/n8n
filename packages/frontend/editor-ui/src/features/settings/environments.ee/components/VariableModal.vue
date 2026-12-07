@@ -9,12 +9,15 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nText,
+	N8nIcon,
 	N8nCombobox2,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
+	updatedIconSet,
 	type ComboboxItem,
 	type ComboboxSeparatorItem,
+	type IconName,
 	type IconOrEmoji,
 } from '@n8n/design-system';
 import type { Rule, RuleGroup } from '@/Interface';
@@ -172,12 +175,23 @@ const projectOptions = computed<ScopeOption[]>(() => {
 /** The new select rejects an empty string. This value means the global scope. */
 const GLOBAL_SCOPE = 'global';
 
+function isIconName(value: string): value is IconName {
+	return value in updatedIconSet;
+}
+
+/** The closed field draws the leading slot only when the item has an icon. */
+function closedFieldIcon(icon: IconOrEmoji): IconName {
+	if (icon.type === 'icon' && isIconName(icon.value)) return icon.value;
+	// An emoji has no icon name. Any real name keeps the leading slot.
+	return 'layers';
+}
+
 const scopeItems = computed((): ComboboxItem[] => {
 	const [global, ...projects] = projectOptions.value.map((option) => ({
 		value: option.value || GLOBAL_SCOPE,
 		label: option.label,
 		disabled: option.disabled,
-		icon: option.icon,
+		icon: closedFieldIcon(option.icon),
 	}));
 	if (!global || projects.length === 0) return global ? [global] : [];
 	const separator: ComboboxSeparatorItem = { type: 'separator' };
@@ -185,6 +199,16 @@ const scopeItems = computed((): ComboboxItem[] => {
 });
 
 const scopeValue = computed(() => form.projectId || GLOBAL_SCOPE);
+
+function scopeIcon(value: string): IconOrEmoji {
+	const projectId = value === GLOBAL_SCOPE ? '' : value;
+	return (
+		projectOptions.value.find((option) => option.value === projectId)?.icon ?? {
+			type: 'icon',
+			value: 'database',
+		}
+	);
+}
 
 function onScopeSelect(value: string | string[] | undefined) {
 	if (typeof value !== 'string') return;
@@ -363,7 +387,17 @@ onMounted(async () => {
 							size="large"
 							data-test-id="variable-modal-scope-select"
 							@update:model-value="onScopeSelect"
-						/>
+						>
+							<template #item-leading="{ item, ui }">
+								<span
+									v-if="scopeIcon(item.value).type === 'emoji'"
+									:class="[ui.class, $style.menuItemEmoji]"
+								>
+									{{ scopeIcon(item.value).value }}
+								</span>
+								<N8nIcon v-else :icon="scopeIcon(item.value).value" size="large" v-bind="ui" />
+							</template>
+						</N8nCombobox2>
 					</N8nInputLabel>
 				</div>
 			</div>
@@ -402,5 +436,11 @@ onMounted(async () => {
 	justify-content: flex-end;
 	align-items: center;
 	gap: var(--spacing--xs);
+}
+
+.menuItemEmoji {
+	font-size: var(--font-size--sm);
+	/* The trigger sets line-height: 0. The emoji needs its own line box. */
+	line-height: 1;
 }
 </style>

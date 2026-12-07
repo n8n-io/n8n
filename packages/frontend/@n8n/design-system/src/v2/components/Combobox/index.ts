@@ -3,7 +3,6 @@ export { default as N8nCombobox2Item } from './ComboboxItem.vue';
 export type {
 	ComboboxEmits,
 	ComboboxGroupItem,
-	ComboboxIcon,
 	ComboboxItem,
 	ComboboxItemSlots,
 	ComboboxOptionBase,

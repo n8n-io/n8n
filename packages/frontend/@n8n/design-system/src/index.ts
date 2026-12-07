@@ -42,7 +42,6 @@ export type { ComboboxItemProps } from './v2/components/Combobox/reka-ui';
 export type {
 	ComboboxEmits,
 	ComboboxGroupItem,
-	ComboboxIcon,
 	ComboboxItem,
 	ComboboxItemSlots,
 	ComboboxOptionBase,

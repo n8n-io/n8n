@@ -29,7 +29,6 @@ import type {
 	ComboboxValue,
 } from './Combobox.types';
 import N8nComboboxItem from './ComboboxItem.vue';
-import ComboboxLeadingIcon from './ComboboxLeadingIcon.vue';
 import {
 	ComboboxAnchor,
 	ComboboxContent,
@@ -441,11 +440,11 @@ function onInputBlur() {
 			>
 				<span v-if="!props.multiple && selectedItem?.icon" :class="$style.leadingIcon">
 					<slot name="item-leading" :item="selectedItem" :ui="{ class: $style.leadingIconGlyph }">
-						<ComboboxLeadingIcon :icon="selectedItem.icon" :class="$style.leadingIconGlyph" />
+						<Icon :icon="selectedItem.icon" :class="$style.leadingIconGlyph" size="large" />
 					</slot>
 				</span>
 				<span v-else-if="!props.multiple && props.icon" :class="$style.leadingIcon">
-					<ComboboxLeadingIcon :icon="props.icon" :class="$style.leadingIconGlyph" />
+					<Icon :icon="props.icon" :class="$style.leadingIconGlyph" size="large" />
 				</span>
 			</template>
 

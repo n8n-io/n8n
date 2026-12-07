@@ -941,30 +941,6 @@ export const WithIcons = {
 	},
 } satisfies Story;
 
-export const WithIconOrEmoji = {
-	name: 'With Icon Or Emoji',
-	render: (args) => ({
-		components: { Combobox },
-		setup() {
-			const value = ref(args.modelValue);
-			return { args, value };
-		},
-		template: `
-		<div style="${storyContainerStyle}">
-			<Combobox v-bind="args" v-model="value" />
-		</div>
-		`,
-	}),
-	args: {
-		items: [
-			{ value: 'global', label: 'Global', icon: 'database' },
-			{ value: 'personal', label: 'Personal', icon: { type: 'icon', value: 'user' } },
-			{ value: 'team', label: 'Team', icon: { type: 'emoji', value: '🚀' } },
-		],
-		modelValue: 'team',
-	},
-} satisfies Story;
-
 export const WithSlots = {
 	render: (args) => ({
 		components: { Combobox, N8nIcon },
