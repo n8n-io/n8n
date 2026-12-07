@@ -13,7 +13,7 @@ import {
 	getLatestDeletedDataTableIds,
 	getLatestAgentArtifactResult,
 	getLatestSkillArtifactResult,
-	getLatestAppArtifactResult,
+	getLatestAppPreviewResult,
 	getAppWriteVersionIds,
 	getMcpServerMutationEvents,
 	getExecutionResultsByWorkflow,
@@ -828,9 +828,9 @@ export function useCanvasPreview({
 		{ flush: 'sync' },
 	);
 
-	// --- Auto-open the tab of a skill or app that the assistant wrote ---
-	// Only a successful write counts: a skill create or update, an app create or
-	// commit. Reading, listing or mentioning one does not open it.
+	// --- Auto-open the tab of a skill or app that the assistant works on ---
+	// Only a skill create or update, or an app open or commit, counts. Reading,
+	// listing or mentioning one does not open it.
 
 	function showLatestToolArtifact<T extends { toolCallId: string }>(
 		getLatest: (turns: readonly ArtifactTurn[]) => T | undefined,
@@ -863,7 +863,7 @@ export function useCanvasPreview({
 		},
 	);
 	showLatestToolArtifact(
-		getLatestAppArtifactResult,
+		getLatestAppPreviewResult,
 		(result) => result.appId,
 		(id) => {
 			if (activeTabId.value === id) appRefreshKey.value++;

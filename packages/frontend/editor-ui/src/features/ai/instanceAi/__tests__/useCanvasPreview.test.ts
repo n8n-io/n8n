@@ -1480,15 +1480,21 @@ describe('useCanvasPreview', () => {
 	describe('auto-open app preview', () => {
 		const app = { id: 'app-1', name: 'Todos', projectId: 'project-1' };
 
-		function appCall(toolCallId: string, toolName: string, args: Record<string, unknown> = {}) {
+		function appCall(
+			toolCallId: string,
+			toolName: string,
+			args: Record<string, unknown> = {},
+			result: Record<string, unknown> = { app, versionId: 'v1' },
+		) {
 			return makeMessage({
 				agentTree: makeAgentNode({
-					toolCalls: [
-						makeToolCall({ toolCallId, toolName, args, result: { app, versionId: 'v1' } }),
-					],
+					toolCalls: [makeToolCall({ toolCallId, toolName, args, result })],
 				}),
 			});
 		}
+
+		const openAppCall = (toolCallId: string, result: Record<string, unknown> = {}) =>
+			appCall(toolCallId, 'open_app', { appId: app.id }, { path: 'apps/app-1', ...result });
 
 		function registerApp(thread: MockThread) {
 			const nextProduced = new Map(thread.producedArtifacts);
@@ -1496,11 +1502,16 @@ describe('useCanvasPreview', () => {
 			thread.producedArtifacts = nextProduced;
 		}
 
-		test('opens an app the assistant created and reloads it on each commit', async () => {
+		test('opens an app when the assistant opens it, not when it creates it, and reloads it on each commit', async () => {
 			const ctx = setup();
 			registerApp(ctx.thread);
 
 			ctx.thread.messages = [appCall('tc-create', 'create_app')];
+			await nextTick();
+
+			expect(ctx.isPreviewVisible.value).toBe(false);
+
+			ctx.thread.messages = [...ctx.thread.messages, openAppCall('tc-open')];
 			await nextTick();
 
 			expect(ctx.activeApp.value).toEqual({ id: 'app-1', projectId: 'project-1' });
@@ -1554,6 +1565,28 @@ describe('useCanvasPreview', () => {
 
 			expect(ctx.activeApp.value).toBeNull();
 			expect(ctx.isPreviewVisible.value).toBe(false);
+		});
+
+		test('does not open an app folder that was open already', async () => {
+			const ctx = setup();
+			registerApp(ctx.thread);
+
+			ctx.thread.messages = [openAppCall('tc-open', { alreadyOpen: true })];
+			await nextTick();
+
+			expect(ctx.isPreviewVisible.value).toBe(false);
+		});
+
+		test('shows an opened app once its tab joins the thread', async () => {
+			const ctx = setup();
+
+			ctx.thread.messages = [openAppCall('tc-open')];
+			await nextTick();
+			registerApp(ctx.thread);
+			await nextTick();
+
+			expect(ctx.activeApp.value).toEqual({ id: 'app-1', projectId: 'project-1' });
+			expect(ctx.isPreviewVisible.value).toBe(true);
 		});
 
 		test('opens an app linked to the thread', async () => {

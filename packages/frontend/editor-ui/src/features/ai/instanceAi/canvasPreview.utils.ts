@@ -536,11 +536,31 @@ export function isAppInLiveTurn(turns: readonly ArtifactTurn[], appId: string): 
 	);
 }
 
-/** The latest app that the assistant created or committed with the app tools. */
-export function getLatestAppArtifactResult(
+/** The app that a finished `open_app` call put into the workspace, unless it was open already. */
+function getOpenedAppId(tc: ArtifactToolCall): string | undefined {
+	if (tc.toolName !== SHARED_BUILDER_TOOL_NAMES.OPEN_APP || tc.isLoading) return undefined;
+	const result = unwrapUntrustedToolResult(tc.result);
+	if (!isRecord(result) || typeof result.path !== 'string' || result.alreadyOpen === true) {
+		return undefined;
+	}
+	return typeof tc.args.appId === 'string' ? tc.args.appId : undefined;
+}
+
+/**
+ * The latest app that the assistant opened or committed with the app tools. Its
+ * preview opens then, not on `create_app`, because the app has no build before.
+ */
+export function getLatestAppPreviewResult(
 	turns: readonly ArtifactTurn[],
-): ToolArtifactResult<AppArtifact> | undefined {
-	return getLatestToolArtifactResult(turns, getAppArtifactFromToolCall);
+): ToolArtifactResult<{ appId: string }> | undefined {
+	return getLatestToolArtifactResult(turns, (tc) => {
+		const appId =
+			getOpenedAppId(tc) ??
+			(tc.toolName === SHARED_BUILDER_TOOL_NAMES.COMMIT_APP
+				? getAppArtifactFromToolCall(tc)?.appId
+				: undefined);
+		return appId ? { appId } : undefined;
+	});
 }
 
 /** `DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS` in `@n8n/instance-ai`, which the editor does not import. */

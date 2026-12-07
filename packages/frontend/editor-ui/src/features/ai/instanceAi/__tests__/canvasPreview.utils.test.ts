@@ -40,8 +40,8 @@ const getActiveSelectedAgentIds = (node: InstanceAiAgentNode) =>
 	utils.getActiveSelectedAgentIds(turns(node));
 const getLatestSkillArtifactResult = (node: InstanceAiAgentNode) =>
 	utils.getLatestSkillArtifactResult(turns(node));
-const getLatestAppArtifactResult = (node: InstanceAiAgentNode) =>
-	utils.getLatestAppArtifactResult(turns(node));
+const getLatestAppPreviewResult = (node: InstanceAiAgentNode) =>
+	utils.getLatestAppPreviewResult(turns(node));
 const getAppWriteVersionIds = (node: InstanceAiAgentNode) =>
 	utils.getAppWriteVersionIds(turns(node));
 
@@ -1668,15 +1668,17 @@ describe('getAppWriteVersionIds', () => {
 	});
 });
 
-describe('getLatestAppArtifactResult', () => {
-	test('returns the latest app write, also from a child agent', () => {
+describe('getLatestAppPreviewResult', () => {
+	const app = { id: 'app-1', name: 'One', projectId: 'project-1' };
+
+	test('returns the latest app commit, also from a child agent', () => {
 		const root = makeAgentNode({
 			toolCalls: [
 				makeToolCall({
-					toolCallId: 'tc-create',
-					toolName: 'create_app',
-					args: {},
-					result: { app: { id: 'app-1', name: 'One', projectId: 'project-1' } },
+					toolCallId: 'tc-open',
+					toolName: 'open_app',
+					args: { appId: 'app-1' },
+					result: { path: 'apps/app-1', baseVersionId: 'v1' },
 				}),
 			],
 			children: [
@@ -1694,12 +1696,37 @@ describe('getLatestAppArtifactResult', () => {
 			],
 		});
 
-		expect(getLatestAppArtifactResult(root)).toEqual({
-			appId: 'app-2',
-			name: 'Two',
-			projectId: 'project-1',
-			toolCallId: 'tc-commit',
+		expect(getLatestAppPreviewResult(root)).toEqual({ appId: 'app-2', toolCallId: 'tc-commit' });
+	});
+
+	test('returns an app that the assistant opened', () => {
+		const root = makeAgentNode({
+			toolCalls: [
+				makeToolCall({
+					toolCallId: 'tc-open',
+					toolName: 'open_app',
+					args: { appId: 'app-1' },
+					result: { path: 'apps/app-1', baseVersionId: 'v1' },
+				}),
+			],
 		});
+
+		expect(getLatestAppPreviewResult(root)).toEqual({ appId: 'app-1', toolCallId: 'tc-open' });
+	});
+
+	test.each([
+		['create_app', {}, { app }],
+		[
+			'open_app',
+			{ appId: 'app-1' },
+			{ path: 'apps/app-1', baseVersionId: 'v1', alreadyOpen: true },
+		],
+		['open_app', { appId: 'app-1' }, { error: 'App not found' }],
+		['commit_app', { appId: 'app-1' }, { error: 'There are no staged changes.' }],
+	])('ignores a %s call with result %j', (toolName, args, result) => {
+		const root = makeAgentNode({ toolCalls: [makeToolCall({ toolName, args, result })] });
+
+		expect(getLatestAppPreviewResult(root)).toBeUndefined();
 	});
 });
 
